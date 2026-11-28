@@ -1,0 +1,326 @@
+// SPDX-FileCopyrightText: 2026 The Hermitbox Authors
+//
+// SPDX-License-Identifier: AGPL-3.0-only
+
+//! The control plane fleet.rs joins and enrolls against, served in-process over TLS: a fleet CA of
+//! its own, the endpoint's enrollment and renewal answers, and the faults a test can ask of them.
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use bytes::Bytes;
+use hermitboxd::protocol::wire::{EnrollRequest, EnrollResponse, HeartbeatResponse, RenewRequest, RenewResponse};
+use http_body_util::{BodyExt, Full};
+use hyper::body::Incoming;
+use hyper::server::conn::http1;
+use hyper::{Request, Response, StatusCode};
+use hyper_util::rt::TokioIo;
+use rcgen::{
+    BasicConstraints, CertificateParams, CertificateSigningRequestParams, DnType, ExtendedKeyUsagePurpose, IsCa,
+    Issuer, KeyPair, KeyUsagePurpose, PublicKeyData,
+};
+use rustls_pki_types::pem::PemObject;
+use rustls_pki_types::{CertificateDer, PrivateKeyDer};
+
+use super::support;
+
+/// A fleet CA, as the control plane holds it: its key signs every node's certificates.
+pub(super) struct Ca {
+    pub(super) issuer: Issuer<'static, KeyPair>,
+    pub(super) pem: String,
+}
+
+impl Ca {
+    pub(super) fn new(name: &str) -> Self {
+        let key = KeyPair::generate().unwrap();
+        let mut params = CertificateParams::new(Vec::<String>::new()).unwrap();
+        params.is_ca = IsCa::Ca(BasicConstraints::Constrained(0));
+        params.key_usages = vec![KeyUsagePurpose::KeyCertSign, KeyUsagePurpose::DigitalSignature];
+        params.distinguished_name.push(DnType::CommonName, name);
+        let pem = params.self_signed(&key).unwrap().pem();
+        Self { issuer: Issuer::new(params, key), pem }
+    }
+
+    /// A certificate for `key` under `name`: serverAuth, or clientAuth.
+    pub(super) fn issue(&self, key: &impl PublicKeyData, name: &str, server: bool) -> String {
+        let mut params = CertificateParams::new(vec![name.to_owned()]).unwrap();
+        params.extended_key_usages =
+            vec![if server { ExtendedKeyUsagePurpose::ServerAuth } else { ExtendedKeyUsagePurpose::ClientAuth }];
+        params.key_usages = vec![KeyUsagePurpose::DigitalSignature];
+        params.signed_by(key, &self.issuer).unwrap().pem()
+    }
+}
+
+/// How the control plane answers an enrollment.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Answer {
+    /// As a control plane does.
+    Issue,
+    /// Spends the token and never answers: the node waits until it is restarted.
+    Never,
+    /// Spends the token and drops the connection: the answer is lost on the way.
+    Lost,
+    /// Names a CA the node wasn't provisioned with.
+    OtherCa,
+    /// Names the fleet CA, its PEM written with CRLF line ends.
+    Crlf,
+    /// A sandbox certificate for another key than the one asked for.
+    WrongKey,
+}
+
+/// How the control plane answers a renewal.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(super) enum Renewal {
+    /// As a control plane does.
+    #[default]
+    Issue,
+    /// As a control plane does, the fleet CA's PEM written with CRLF line ends.
+    Crlf,
+    /// Refuses: the control plane is down, say.
+    Refuse,
+    /// Names a CA the node wasn't provisioned with.
+    OtherCa,
+    /// A sandbox certificate for another key than the one asked for.
+    WrongKey,
+}
+
+/// What the control plane holds, and what it was asked.
+#[derive(Default)]
+pub(super) struct State {
+    /// Each token, and who spent it: the key its request was for, and the node it made.
+    pub(super) tokens: HashMap<String, Option<(Vec<u8>, String)>>,
+    /// How the next enrollments are answered, in order; then `Issue`.
+    pub(super) answers: Vec<Answer>,
+    /// Every enrollment asked for: its token, and the key its request was for.
+    pub(super) enrollments: Vec<(String, Vec<u8>)>,
+    /// Whether heartbeat answers ask the node to renew, and how its renewal is answered.
+    pub(super) renew: bool,
+    pub(super) renewal: Renewal,
+    /// Every heartbeat: the client certificate it came with.
+    pub(super) beats: Vec<Vec<u8>>,
+    /// Every renewal asked for: the client certificate it came with, and the key its request was
+    /// for.
+    pub(super) renewals: Vec<(Vec<u8>, Vec<u8>)>,
+}
+
+pub(super) struct Shared {
+    pub(super) ca: Ca,
+    pub(super) state: Mutex<State>,
+}
+
+pub(super) struct ControlPlane {
+    pub(super) url: String,
+    pub(super) shared: Arc<Shared>,
+}
+
+impl ControlPlane {
+    pub(super) async fn start() -> Self {
+        Self::start_after(Duration::ZERO).await
+    }
+
+    /// One whose port refuses connections for `delay`, as an endpoint still coming up does.
+    pub(super) async fn start_after(delay: Duration) -> Self {
+        let shared = Arc::new(Shared { ca: Ca::new("test fleet CA"), state: Mutex::default() });
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let url = format!("https://{address}");
+        let acceptor = tokio_rustls::TlsAcceptor::from(endpoint_tls(&shared.ca));
+        let serving = shared.clone();
+        tokio::spawn(async move {
+            let listener = if delay.is_zero() {
+                listener
+            } else {
+                drop(listener);
+                tokio::time::sleep(delay).await;
+                tokio::net::TcpListener::bind(address).await.unwrap()
+            };
+            while let Ok((tcp, _)) = listener.accept().await {
+                let (acceptor, shared) = (acceptor.clone(), serving.clone());
+                tokio::spawn(async move {
+                    let Ok(tls) = acceptor.accept(tcp).await else { return };
+                    let peer = tls.get_ref().1.peer_certificates().and_then(|c| c.first()).map(|c| c.to_vec());
+                    let service =
+                        hyper::service::service_fn(move |request| answer(shared.clone(), peer.clone(), request));
+                    let _ = http1::Builder::new().serve_connection(TokioIo::new(tls), service).await;
+                });
+            }
+        });
+        Self { url, shared }
+    }
+
+    pub(super) fn ca_pem(&self) -> &str {
+        &self.shared.ca.pem
+    }
+
+    /// A new one-time token.
+    pub(super) fn token(&self) -> String {
+        let token = uuid::Uuid::new_v4().to_string();
+        self.shared.state.lock().unwrap().tokens.insert(token.clone(), None);
+        token
+    }
+
+    pub(super) fn answer_next(&self, answer: Answer) {
+        self.shared.state.lock().unwrap().answers.push(answer);
+    }
+
+    pub(super) fn enrollments(&self) -> Vec<(String, Vec<u8>)> {
+        self.shared.state.lock().unwrap().enrollments.clone()
+    }
+
+    /// The node a token made, once spent.
+    pub(super) fn node_of(&self, token: &str) -> Option<String> {
+        self.shared.state.lock().unwrap().tokens.get(token).cloned().flatten().map(|(_, node)| node)
+    }
+
+    /// From now on heartbeat answers ask the node to renew, and its renewal is answered so.
+    pub(super) fn ask_to_renew(&self, renewal: Renewal) {
+        let mut state = self.shared.state.lock().unwrap();
+        (state.renew, state.renewal) = (true, renewal);
+    }
+
+    pub(super) fn beats(&self) -> Vec<Vec<u8>> {
+        self.shared.state.lock().unwrap().beats.clone()
+    }
+
+    pub(super) fn renewals(&self) -> Vec<(Vec<u8>, Vec<u8>)> {
+        self.shared.state.lock().unwrap().renewals.clone()
+    }
+
+    pub(super) async fn until(&self, what: &str, done: impl Fn(&State) -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            let finished = done(&self.shared.state.lock().unwrap());
+            if finished {
+                return;
+            }
+            assert!(Instant::now() < deadline, "the control plane never saw {what}");
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }
+}
+
+/// The endpoint's own TLS: a certificate for 127.0.0.1 from the fleet CA, and client certificates
+/// from it checked when one is presented (an enrollment presents none).
+fn endpoint_tls(ca: &Ca) -> Arc<rustls::ServerConfig> {
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let key = KeyPair::generate().unwrap();
+    let chain = vec![CertificateDer::from_pem_slice(ca.issue(&key, "127.0.0.1", true).as_bytes()).unwrap()];
+    let mut roots = rustls::RootCertStore::empty();
+    roots.add(CertificateDer::from_pem_slice(ca.pem.as_bytes()).unwrap()).unwrap();
+    let clients = rustls::server::WebPkiClientVerifier::builder_with_provider(Arc::new(roots), provider.clone())
+        .allow_unauthenticated()
+        .build()
+        .unwrap();
+    let config = rustls::ServerConfig::builder_with_provider(provider)
+        .with_protocol_versions(&[&rustls::version::TLS13])
+        .unwrap()
+        .with_client_cert_verifier(clients)
+        .with_single_cert(chain, PrivateKeyDer::from_pem_slice(key.serialize_pem().as_bytes()).unwrap())
+        .unwrap();
+    Arc::new(config)
+}
+
+type Answered = Result<Response<Full<Bytes>>, std::io::Error>;
+
+fn json(status: StatusCode, body: &impl serde::Serialize) -> Answered {
+    let body = Full::new(Bytes::from(serde_json::to_vec(body).unwrap()));
+    Ok(Response::builder().status(status).header(hyper::header::CONTENT_TYPE, "application/json").body(body).unwrap())
+}
+
+fn refused(status: StatusCode, code: &str) -> Answered {
+    json(status, &serde_json::json!({ "error": { "code": code, "message": code } }))
+}
+
+/// `peer` is the client certificate the connection came with, if any.
+async fn answer(shared: Arc<Shared>, peer: Option<Vec<u8>>, request: Request<Incoming>) -> Answered {
+    let path = request.uri().path().to_owned();
+    let body = request.into_body().collect().await.map_err(std::io::Error::other)?.to_bytes();
+    match (path.as_str(), peer) {
+        ("/fleet/v1/enroll", _) => enroll(&shared, serde_json::from_slice(&body).unwrap()).await,
+        ("/fleet/v1/ca.pem", _) => Ok(Response::new(Full::new(Bytes::from(shared.ca.pem.clone())))),
+        (path, None) if path.starts_with("/fleet/v1/nodes/") => {
+            refused(StatusCode::UNAUTHORIZED, "certificate_required")
+        }
+        (path, Some(peer)) if path.ends_with("/heartbeat") => {
+            let mut state = shared.state.lock().unwrap();
+            state.beats.push(peer);
+            let answer = HeartbeatResponse {
+                lifecycle: "active".into(),
+                fences: Vec::new(),
+                heartbeat_seconds: Some(1),
+                lease_seconds: Some(120),
+                renew: state.renew,
+                upgrade: None,
+            };
+            json(StatusCode::OK, &answer)
+        }
+        (path, Some(peer)) if path.ends_with("/renew") => renew(&shared, peer, serde_json::from_slice(&body).unwrap()),
+        _ => refused(StatusCode::NOT_FOUND, "no_route"),
+    }
+}
+
+/// As the control plane enrolls: a token is spent once, and a spent one is answered again only
+/// for the key that spent it, with fresh certificates for the same node.
+async fn enroll(shared: &Shared, request: EnrollRequest) -> Answered {
+    let key = CertificateSigningRequestParams::from_pem(&request.csr_pem).expect("a valid request").public_key;
+    let (node, answer) = {
+        let mut state = shared.state.lock().unwrap();
+        state.enrollments.push((request.token.clone(), key.der_bytes().to_vec()));
+        let node = match state.tokens.get(&request.token) {
+            None => return refused(StatusCode::FORBIDDEN, "invalid_token"),
+            Some(None) => uuid::Uuid::new_v4().to_string(),
+            Some(Some((spender, node))) if spender.as_slice() == key.der_bytes() => node.clone(),
+            Some(Some(_)) => return refused(StatusCode::FORBIDDEN, "invalid_token"),
+        };
+        state.tokens.insert(request.token, Some((key.der_bytes().to_vec(), node.clone())));
+        let answer = if state.answers.is_empty() { Answer::Issue } else { state.answers.remove(0) };
+        (node, answer)
+    };
+    let ca_pem = match answer {
+        Answer::Never => return std::future::pending().await,
+        Answer::Lost => return Err(std::io::Error::other("the answer is lost on the way")),
+        Answer::OtherCa => Ca::new("another CA").pem,
+        Answer::Crlf => shared.ca.pem.replace('\n', "\r\n"),
+        Answer::Issue | Answer::WrongKey => shared.ca.pem.clone(),
+    };
+    let name = format!("{node}.nodes.test.fleet");
+    let server_cert_pem = match answer {
+        Answer::WrongKey => shared.ca.issue(&KeyPair::generate().unwrap(), &name, true),
+        _ => shared.ca.issue(&key, &name, true),
+    };
+    json(
+        StatusCode::OK,
+        &EnrollResponse {
+            node_id: node,
+            deployment_id: "test".into(),
+            server_cert_pem,
+            client_cert_pem: shared.ca.issue(&key, &name, false),
+            ca_pem,
+            allowed_clients: vec![support::CLIENT.into()],
+            heartbeat_seconds: 5,
+        },
+    )
+}
+
+/// New certificates for the key in the request, asked for with the node's current certificate.
+fn renew(shared: &Shared, peer: Vec<u8>, request: RenewRequest) -> Answered {
+    let key = CertificateSigningRequestParams::from_pem(&request.csr_pem).expect("a valid request").public_key;
+    let renewal = {
+        let mut state = shared.state.lock().unwrap();
+        state.renewals.push((peer, key.der_bytes().to_vec()));
+        state.renewal
+    };
+    let name = format!("{}.nodes.test.fleet", request.node_id);
+    let (server_cert_pem, ca_pem) = match renewal {
+        Renewal::Refuse => return refused(StatusCode::SERVICE_UNAVAILABLE, "unavailable"),
+        Renewal::Issue => (shared.ca.issue(&key, &name, true), shared.ca.pem.clone()),
+        Renewal::Crlf => (shared.ca.issue(&key, &name, true), shared.ca.pem.replace('\n', "\r\n")),
+        Renewal::OtherCa => (shared.ca.issue(&key, &name, true), Ca::new("another CA").pem),
+        Renewal::WrongKey => (shared.ca.issue(&KeyPair::generate().unwrap(), &name, true), shared.ca.pem.clone()),
+    };
+    json(
+        StatusCode::OK,
+        &RenewResponse { server_cert_pem, client_cert_pem: shared.ca.issue(&key, &name, false), ca_pem },
+    )
+}

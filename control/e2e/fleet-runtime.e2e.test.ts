@@ -653,7 +653,7 @@ describe.skipIf(!ready)('hermitboxd upgrading itself to the hermitboxd the node 
   // The endpoint serves a copy, so the release's signature can go beside it.
   const served = join(dir, 'served', 'hermitboxd')
   const releaseKey = join(dir, 'release-key.pub')
-  const { publicKey, privateKey } = generateKeyPairSync('ed25519')
+  const { publicKey, privateKey } = generateKeyPairSync('ml-dsa-65')
   /**
    * `hermitboxd.sig` beside `path`, as hermitboxd's release workflow signs a release: its version and
    * sha256, here with this test's own key, which the node is given.
