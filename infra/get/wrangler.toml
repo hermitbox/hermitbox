@@ -1,13 +1,12 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-# The installer's Worker (src/index.ts), behind the short name and the long one. It bundles from the
+# The installer's Worker (src/index.ts), at hbx.sh. It bundles from the
 # repository's root install, which provides http-status-codes; it has no package.json.
 name = "hermitbox-get"
 main = "src/index.ts"
 compatibility_date = "2026-11-01"
 workers_dev = false
 
-# Custom Domains: Cloudflare makes each name's DNS record and certificate itself.
+# A Custom Domain: Cloudflare makes its DNS record and certificate itself.
 routes = [
   { pattern = "hbx.sh", custom_domain = true },
-  { pattern = "get.hermitbox.dev", custom_domain = true },
 ]

@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 /**
- * The installer at hbx.sh and get.hermitbox.dev: `curl -fsSL hbx.sh | sh` runs the newest release's
+ * The installer at hbx.sh: `curl -fsSL hbx.sh | sh` runs the newest release's
  * install.sh, and `/v<version>` a pinned one. The script is the release's own asset on GitHub,
  * passed through byte for byte; this Worker adds nothing to it and verifies nothing itself (the
  * script verifies what it downloads). A browser is sent to the project instead of a shell script.
