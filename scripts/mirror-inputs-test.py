@@ -147,10 +147,12 @@ class UploadTests(unittest.TestCase):
         self.assertIn('::warning title=Input mirror::Not mirrored', self.output)
         self.assertIn('1 failed', self.output)
 
-    def test_an_unreachable_mirror_warns_without_failing(self):
+    def test_an_unreachable_mirror_warns_without_failing_and_stops_at_once(self):
+        self.pins.write_text(json.dumps([{'sha256': DIGEST}, {'sha256': hashlib.sha256(OTHER).hexdigest()}]))
         self.environ['HERMITBOX_INPUT_MIRROR'] = 'http://127.0.0.1:1'
         self.assertEqual(self.run_script(self.vm), 0)
-        self.assertIn('::warning title=Input mirror::Not mirrored', self.output)
+        self.assertIn('::warning title=Input mirror::The mirror is unreachable', self.output)
+        self.assertIn('0 uploaded, 0 present, 0 skipped, 1 failed', self.output)
 
     def test_a_job_without_an_oidc_token_uploads_nothing(self):
         del self.environ['ACTIONS_ID_TOKEN_REQUEST_TOKEN']
