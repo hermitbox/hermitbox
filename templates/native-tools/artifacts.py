@@ -1,22 +1,15 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Verify official tool archives before delegating extraction to standard archive owners."""
-import hashlib
-import json
 import pathlib
 import subprocess
 import tempfile
-import urllib.request
 import zipfile
 
-root = pathlib.Path(__file__).parent
-for artifact in json.loads((root / "artifacts.json").read_text()):
-    cached=pathlib.Path("/build-cache",artifact["name"]+".download")
-    if cached.is_file():data=cached.read_bytes()
-    else:
-        with urllib.request.urlopen(artifact["url"],timeout=30) as response:
-            data=response.read()
-    if hashlib.sha256(data).hexdigest() != artifact["sha256"]:
-        raise SystemExit("Artifact hash mismatch: " + artifact["name"])
+import inputs
+
+for artifact in inputs.ARTIFACTS:
+    # The build cache the workflow filled (inputs.py), or the same retrieval for what it lacks.
+    data = inputs.read(artifact, "/build-cache")
     with tempfile.NamedTemporaryFile() as archive:
         archive.write(data)
         archive.flush()

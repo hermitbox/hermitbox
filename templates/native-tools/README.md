@@ -21,7 +21,10 @@ drives it against real loopback answers and temporary caches, without dpkg or ho
 The same layer adds Mountpoint S3 1.24.0 (Apache-2.0 with bundled third-party
 notices), rclone 1.76.0 (MIT with vendor notices), and noVNC 1.7.0 (MPL-2.0 with
 BSD/OFL and asset notices). [artifacts.json](artifacts.json) pins their hashes and
-source URLs. Full external-program notices are installed under
+source URLs. [inputs.py](inputs.py) reads them under the same retry policy and input mirror as
+the packages; every workflow that builds this image fills its build cache with it first
+(`python3 templates/native-tools/inputs.py templates/native-tools/cache`), and `artifacts.py`
+takes them from there. Full external-program notices are installed under
 `/opt/hermitbox/native-tools/notices`; [rclone's module review summary](../../docs/licences/rclone-modules.json)
 records the review scope; resolved versions remain in the pinned source. The rclone test variant removes the Mountpoint
 launcher so acceptance exercises the real fallback rather than a directory mirror.
