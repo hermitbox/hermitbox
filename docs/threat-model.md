@@ -2,12 +2,15 @@
 
 # Threat model
 
-What hermitbox defends, against whom, where its trust boundaries are, and the invariants a change
-must keep. Reviewers, human or automated, use it to judge whether a change weakens hermitbox. It
-describes the code on `main`; each mechanism names the file that implements it. A change that
-moves a boundary updates this page in the same pull request and says why.
+Hermitbox isolates untrusted sandbox workloads from the host, from each other, and from fleet
+credentials. The sections below define the adversaries, trust boundaries, invariants, and accepted
+limits on `main`; any change that moves a boundary updates the threat model in the same pull
+request.
 
-## What hermitbox protects
+Reviewers, human or automated, use it to judge whether a change weakens Hermitbox. Each mechanism
+names the file that implements it, and a change that moves a boundary says why.
+
+## What Hermitbox protects
 
 - **The host from its sandboxes.** A workload can't read or write the host's files, credentials
   or other sandboxes' data, can't reach the host's own services, and can't take more memory, CPU
@@ -18,7 +21,7 @@ moves a boundary updates this page in the same pull request and says why.
   never damages the current data, a snapshot is never lost as the only copy, and a secret value
   never appears in a record, label, log, view or error.
 - **The fleet's control.** Only an enrolled node with its own key talks to control; only control
-  calls a node; a copy of a sandbox never runs twice; a node runs only a signed hermitboxd.
+  calls a node; a copy of a sandbox never runs twice; a node runs only a signed `hermitboxd`.
 - **The public API and edge.** A credential reaches only what it was issued for, and only the
   edge's fronts face the internet.
 
@@ -37,7 +40,7 @@ moves a boundary updates this page in the same pull request and says why.
   isolation, another image, another user, or a capability the host doesn't give.
 
 Out of scope: the host's own root, the operator and whoever holds the operator token or the fleet
-CA key, physical access, and bugs in the kernel itself, except where hermitbox chooses a tier
+CA key, physical access, and bugs in the kernel itself, except where Hermitbox chooses a tier
 because of them (the `vm` tier's own kernel; [tiers.md](tiers.md) on choosing one).
 
 ## Trust boundaries
@@ -45,7 +48,7 @@ because of them (the `vm` tier's own kernel; [tiers.md](tiers.md) on choosing on
 ### Sandbox and host
 
 What crosses: exec, files, logs, stats, port forwarding and the agent's own reports; the data
-directory, written by the workload and read by hermitboxd; images and specs. Host policy lives in
+directory, written by the workload and read by `hermitboxd`; images and specs. Host policy lives in
 the host's configuration, not in requests ([`src/config.rs`](../src/config.rs)), and each
 backend fills every isolation setting from it.
 
@@ -59,7 +62,7 @@ backend fills every isolation setting from it.
 
 Never trusted from the sandbox side:
 
-- **Its data directory.** Every walk hermitboxd or the agent makes is descriptor-relative with
+- **Its data directory.** Every walk `hermitboxd` or the agent makes is descriptor-relative with
   `O_NOFOLLOW` at each step, refuses special files, and never leaves the directory
   ([`src/tree.rs`](../src/tree.rs), [`agent/src/files.rs`](../agent/src/files.rs),
   [`src/tarball.rs`](../src/tarball.rs)).
@@ -78,7 +81,7 @@ Never trusted from the sandbox side:
 
 - **Containers** are kept from each other's addresses by the bridge's inter-container switch, and
   from each other's published ports by the nftables table ([`src/isolation.rs`](../src/isolation.rs)).
-  They share the host kernel and may share a numeric uid ([host-capabilities.md](host-capabilities.md)).
+  They share the host kernel and can share a numeric uid ([host-capabilities.md](host-capabilities.md)).
 - **Process sandboxes** can't read each other's data or `/proc` (Landlock). With separate UIDs they
   can't signal each other. With kernel network policy, a host address reaches only the sandbox's
   own sockets ([bpf.md](bpf.md)); without it they share the host's network and must be mutually
@@ -93,7 +96,7 @@ Never trusted from the sandbox side:
 ### Sandbox and network
 
 - **Egress.** `network: none` is the boundary on every tier. Hostname policy (`egress`) runs only
-  through gateways hermitboxd owns: a dedicated bridge and root firewall for containers
+  through gateways `hermitboxd` owns: a dedicated bridge and root firewall for containers
   ([`src/runtime/docker/egress.rs`](../src/runtime/docker/egress.rs)), eBPF redirects for process
   sandboxes ([`src/runtime/process/network.rs`](../src/runtime/process/network.rs)), guest rules
   plus host gateways on the `vm` tier. Address rules (`egressAddresses`) are the process tier's,
@@ -109,7 +112,7 @@ Never trusted from the sandbox side:
   answer, refuse private ones and redirects, and keep TLS verification
   ([`agent/src/transfer_target.rs`](../agent/src/transfer_target.rs),
   [`control/src/webhook-target.ts`](../control/src/webhook-target.ts)).
-- **Ingress** reaches a sandbox only on ports hermitboxd published for it, from the edge or control.
+- **Ingress** reaches a sandbox only on ports `hermitboxd` published for it, from the edge or control.
 
 Never trusted from the network side: DNS answers, proxy variables in the sandbox, raw IP targets,
 a guest's own firewall.
@@ -130,15 +133,15 @@ a guest's own firewall.
   ([`control/src/ledger.ts`](../control/src/ledger.ts)). Every mutating node verb checks it with
   `check_epoch` ([`src/manager/error.rs`](../src/manager/error.rs)): start, suspend, exec, export,
   snapshot and restore need exactly the copy's epoch; stop, kill and delete accept it or newer;
-  a superseded copy refuses all but teardown. A fence stops a copy, keeps its data, and never
+  a superseded copy refuses everything except stop, kill and delete. A fence stops a copy, keeps its data, and never
   starts it again ([`src/manager/fence.rs`](../src/manager/fence.rs)). A move fills the new copy
   before it fences the old one ([`control/src/rehoming.ts`](../control/src/rehoming.ts)), and the
   edge closes connections from older epochs ([`edge/src/routes.ts`](../edge/src/routes.ts)).
 - **Execution lease.** A node restarts or resumes on its own only while its last heartbeat's lease
   lasts ([`src/manager/fleet.rs`](../src/manager/fleet.rs), [`src/manager/restarts.rs`](../src/manager/restarts.rs)).
-  No timer declares a host lost: an operator confirms it after fencing it outside hermitbox
-  ([operations.md](operations.md)). The opt-in object-store lease adds a watchdog that freezes and
-  kills a leased cgroup when its term ends, and control displaces a copy only after winning a
+  No timer declares a host lost: an operator confirms it after fencing it outside Hermitbox
+  ([operations.md](operations.md)). The opt-in object-store lease adds a watchdog that freezes (`cgroup.freeze`)
+  and kills a leased cgroup when its term ends, and control displaces a copy only after winning a
   conditional fence in the store ([`src/store_lease/guard.rs`](../src/store_lease/guard.rs),
   [`control/src/store-lease.ts`](../control/src/store-lease.ts), [store-lease.md](store-lease.md)).
 - **Never trusted from control:** a request for weaker isolation than host policy, an image outside
@@ -218,7 +221,7 @@ a guest's own firewall.
    never enter the spec digest ([`src/protocol/spec.rs`](../src/protocol/spec.rs)); control seals
    them at rest ([`control/src/sealed-secrets.ts`](../control/src/sealed-secrets.ts)); signing keys
    stay out of records and responses ([`agent/src/auth.rs`](../agent/src/auth.rs)).
-5. **No listener on a public address unless it is meant to be.** An unauthenticated listener may
+5. **No listener on a public address unless it is meant to be.** An unauthenticated listener can
    bind only loopback or a private address (`private_or_loopback` in [`src/config.rs`](../src/config.rs));
    workload ports are private; the edge's fronts are the intended public ones.
 6. **Certificate checks are never loosened.** mTLS stays TLS 1.3 with client certificates, and no
@@ -236,13 +239,13 @@ a guest's own firewall.
     container start whose answer timed out is inspected, never repeated ([tiers.md](tiers.md)).
 11. **Copyleft code is never linked.** `deny.toml` admits permissive licences; GPL and LGPL programs
     run as separate executables; every licence is in [decisions.md](decisions.md) before use.
-12. **Only signed hermitboxd runs on a node,** and never an older one (`src/upgrade/trust.rs`).
+12. **Only signed `hermitboxd` runs on a node,** and never an older one (`src/upgrade/trust.rs`).
 
 ## Known limits and accepted risks
 
 - **The process tier shares the host kernel.** A kernel escape from a process sandbox escapes its
   enclosing container. In the plain mode it has no PID, mount or network namespace.
-- **Shared-UID process sandboxes** (an ordinary-user install) share per-UID limits and may signal
+- **Shared-UID process sandboxes** (an ordinary-user install) share per-UID limits and can signal
   each other and same-user services. Use them only for mutually trusted work; creation can require
   `separate-users`.
 - **Without kernel network policy,** Internet-enabled process sandboxes can dial the host's and
@@ -252,7 +255,7 @@ a guest's own firewall.
 - **Wasm** shares one sidecar with no per-VM CPU rate; host service limits bound it as a whole.
 - **Containers** share the host kernel; rootless Docker is refused at `data-owner-mapping`; Podman
   has no host firewall.
-- **The `vm` tier** needs x86_64 and KVM that hermitboxd's user can open. Elsewhere it is off and a
+- **The `vm` tier** needs x86_64 and KVM that `hermitboxd`'s user can open. Elsewhere it is off and a
   `vm` request is refused. A move between two VM nodes is untested ([vm.md](vm.md)).
 - **The store lease** is an opt-in prototype with stated assumptions, not a hard real-time fence.
   Without it, failover waits for an operator's confirmed fence.
@@ -263,6 +266,6 @@ a guest's own firewall.
   curves ([`src/tls.rs`](../src/tls.rs)); public WebPKI certificates and SSH host keys (Ed25519,
   [`agent/src/tools/ssh.rs`](../agent/src/tools/ssh.rs)) are classical too.
 
-## Reporting
+## Report a vulnerability
 
 Report a weakness privately, as [SECURITY.md](../SECURITY.md) says. Don't open a public issue.
