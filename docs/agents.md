@@ -1,6 +1,6 @@
 ---
 title: Use Hermitbox with your agent
-description: Connect Claude, Cursor, VS Code, Codex or ChatGPT to Hermitbox through hermitbox mcp.
+description: Connect Claude, Cursor, VS Code or Codex to Hermitbox through hermitbox mcp.
 ---
 
 # Use Hermitbox with your agent

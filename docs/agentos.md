@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 
-# agentOS on hermitbox
+# agentOS on Hermitbox
 
 The `wasm` backend runs one agentOS VM per sandbox. hermitboxd owns the VMs through the published
 Rust client and a separate native sidecar. Control retains placement, projects, units, epochs,

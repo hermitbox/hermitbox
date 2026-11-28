@@ -2,7 +2,7 @@
 title: Connect the CLI
 ---
 
-1. Install the CLI with the [one-command installer](../index.md#one-command-to-install-the-cli).
+1. Install the CLI with the [one-command installer](../install.md).
 2. Export `HERMITBOX_API_URL` and `HERMITBOX_API_KEY` privately. If welcome reports `container`, also
    export `HERMITBOX_IMAGE=alpine:3.22`; leave `HERMITBOX_IMAGE` unset for process or Wasm.
 3. Run this block. It prints hello and removes its sandbox.

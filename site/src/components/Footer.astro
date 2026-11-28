@@ -17,7 +17,7 @@ const page = routePath('agents')
     <div class="hb-agent__prompt"><q title={prompt}>{promptLabel}</q><button class="hb-agent__copy hb-agent__copy--primary" type="button" data-copy-text={prompt} aria-label="Copy the prompt for your agent"><Fragment set:html={art.copy} /><span>copy prompt</span></button></div>
   </div>
   <div class="hb-agent__row">
-    <span class="hb-agent__label">or one click</span>
+    <span class="hb-agent__label">or add to your agent</span>
     <div class="hb-agent__targets">
       {agents.map(([id, name]) => <a class="hb-agent__target" href={`${page}#${id}`}><Fragment set:html={art.plug} /><small>add to</small>{name}</a>)}
     </div>
