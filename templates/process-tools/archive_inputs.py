@@ -4,8 +4,8 @@
 These operations are independent of runtime assembly and execute no package hooks. Runtime
 acquisition has its own protected worker and does not import these build-time routines.
 Retrieval waits out an archive's brief outage and tries the archive's mirrors (`mirrors.json`)
-under the templates' one retry policy (`../archive_retry.py`); the pinned digest alone decides
-whether the bytes are accepted.
+under the templates' one retry policy (`../archive_retry.py`), after the input mirror's copy of
+the pinned digest; the pinned digest alone decides whether the bytes are accepted.
 """
 import hashlib
 import json
@@ -43,15 +43,18 @@ def addresses(url):
     return [url]
 
 
-def download(url, destination):
-    """Write the bytes of url, or of a mirror's copy, under the shared retry policy."""
+def download(url, destination, sha256=None):
+    """Write the bytes of url, or of a mirror's copy, under the shared retry policy.
+
+    With sha256 the input mirror's copy is read first (archive_retry.sources).
+    """
     def save(response):
         with destination.open("wb") as output:
             shutil.copyfileobj(response, output)
             # An HTTPResponse bounded read may return EOF with declared bytes still unread.
             if remaining := getattr(response, "length", None):
                 raise ConnectionError(f"Archive response ended with {remaining} bytes missing")
-    archive_retry.request(url, save, mirrors=addresses(url)[1:])
+    archive_retry.request(url, save, mirrors=addresses(url)[1:], sha256=sha256)
 
 
 def acquire(item, cache):
@@ -62,7 +65,7 @@ def acquire(item, cache):
             raise ValueError(f"Cached digest mismatch: {item['name']}")
         return target
     partial = target.with_suffix(".download")
-    download(item["url"], partial)
+    download(item["url"], partial, item["sha256"])
     if digest(partial) != item["sha256"]:
         raise ValueError(f"Downloaded digest mismatch: {item['name']}")
     partial.rename(target)

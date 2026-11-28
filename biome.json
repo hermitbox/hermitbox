@@ -15,6 +15,7 @@
       "!sdk/typescript/dist/**",
       "!control/src/providers/openapi/**",
       "integrations/**",
+      "infra/**",
       "!integrations/**/dist/**",
       "site/**",
       "!site/node_modules/**",

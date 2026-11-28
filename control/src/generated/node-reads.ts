@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 The Hermitbox Authors
 // SPDX-License-Identifier: AGPL-3.0-only
-// Generated from openapi/node-reads.openapi.json; sha256 f79ad9d7db540ad1d49678e213be2066ac3d1511b23fdc2efa89be0cf9f99996.
+// Generated from openapi/node-reads.openapi.json; sha256 619f7855927c178684d99c3ea49f84feae074bb32fad2b87457cbde387fb6199.
 export type paths = Record<string, never>;
 export type webhooks = Record<string, never>;
 export interface components {
@@ -359,8 +359,8 @@ export interface components {
         UpgradeOffer: {
             sha256: string;
             /**
-             * @description The release's Ed25519 signature of `version` and `sha256`, in hex: its `hermitboxd.sig`,
-             *     which the control plane passes on (upgrade/trust.rs). A node that lists `signed-upgrade`
+             * @description The release's ML-DSA-65 (FIPS 204) signature of `version` and `sha256`, in hex: its
+             *     `hermitboxd.sig`, which the control plane passes on (upgrade/trust.rs). A node that lists `signed-upgrade`
              *     installs nothing without it.
              */
             signature?: string | null;

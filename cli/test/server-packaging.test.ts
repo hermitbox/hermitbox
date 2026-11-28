@@ -17,7 +17,7 @@ import {
 test('server packaging signs the files shipped for each release architecture', () => {
   const dir = mkdtempSync(join(tmpdir(), 'hermitbox-server-packaging-'))
   try {
-    const { publicKey, privateKey } = generateKeyPairSync('ed25519')
+    const { publicKey, privateKey } = generateKeyPairSync('ml-dsa-65')
     const key = join(dir, 'fixture.key')
     writeFileSync(key, privateKey.export({ format: 'pem', type: 'pkcs8' }), { mode: 0o600 })
     const sign = (arch: string, ...image: string[]) =>
@@ -40,6 +40,12 @@ test('server packaging signs the files shipped for each release architecture', (
       expect(parseServerManifest(manifest, HERMITBOX_VERSION, arch)).toEqual(expected)
     }
     expect(sign('x64', 'latest').exitCode).not.toBe(0)
+    // A release is signed only with an ML-DSA-65 key.
+    const ed25519 = generateKeyPairSync('ed25519').privateKey.export({ format: 'pem', type: 'pkcs8' })
+    writeFileSync(key, ed25519, { mode: 0o600 })
+    const refused = sign('x64')
+    expect(refused.exitCode).not.toBe(0)
+    expect(refused.stderr.toString()).toContain('ml-dsa-65 private key')
     rmSync(join(dir, releaseAsset('hermitboxd.sig', 'arm64')))
     expect(sign('arm64').exitCode).not.toBe(0)
   } finally {

@@ -136,14 +136,11 @@ jobs:
         run: |
           [ -n "$RELEASE_KEY" ] || { echo "The release environment has no HERMITBOXD_RELEASE_KEY."; exit 1; }
           printf 'hermitboxd release\n%s\n%s\n' "$version" "$(sha256sum arm64/hermitboxd | cut -d' ' -f1)" > statement
-          printf '%s\n' "$RELEASE_KEY" | openssl pkey -pubout -out release-key.pub
-          grep -qxF "$(sed -n 2p release-key.pub)" deploy/release-keys.pem ||
-            { echo "HERMITBOXD_RELEASE_KEY's public half isn't in deploy/release-keys.pem."; exit 1; }
-          printf '%s\n' "$RELEASE_KEY" | openssl pkeyutl -sign -inkey /dev/stdin -rawin -in statement -out arm64/hermitboxd.sig
-          openssl pkeyutl -verify -pubin -inkey release-key.pub -rawin -in statement -sigfile arm64/hermitboxd.sig
+          # ML-DSA-65 with Bun: the runner's OpenSSL has none. It refuses a key whose public half
+          # isn't in deploy/release-keys.pem, and checks each signature before writing it.
+          bun control/tools/release-sign.ts sign statement arm64/hermitboxd.sig
           bun control/tools/join-bootstrap.ts arm64/hermitboxd arm64/hermitbox-agent "$RUNNER_TEMP/join-bootstrap.statement"
-          printf '%s\n' "$RELEASE_KEY" | openssl pkeyutl -sign -inkey /dev/stdin -rawin -in "$RUNNER_TEMP/join-bootstrap.statement" -out arm64/hermitboxd.bootstrap.sig
-          openssl pkeyutl -verify -pubin -inkey release-key.pub -rawin -in "$RUNNER_TEMP/join-bootstrap.statement" -sigfile arm64/hermitboxd.bootstrap.sig
+          bun control/tools/release-sign.ts sign "$RUNNER_TEMP/join-bootstrap.statement" arm64/hermitboxd.bootstrap.sig
       - name: Put the signature in the image
         run: printf 'FROM %s\nCOPY hermitboxd.sig /hermitboxd.sig\nCOPY hermitboxd.bootstrap.sig /hermitboxd.bootstrap.sig\n' "$IMAGE:$version-linux-arm64" | docker build -q -t "$IMAGE:$version-linux-arm64" -f - arm64
       - name: Pack and sign the ordinary-user runtime
@@ -162,7 +159,7 @@ jobs:
           bun control/tools/bundle-sign.ts arm64 "$key"
           digest=$(sha256sum arm64/hermitbox-bundle-linux-arm64.tar.gz | cut -d' ' -f1)
           printf 'hermitbox host bundle\n%s\n%s\n' "$version" "$digest" > "$RUNNER_TEMP/host-bundle.statement"
-          openssl pkeyutl -verify -pubin -inkey release-key.pub -rawin -in "$RUNNER_TEMP/host-bundle.statement" -sigfile arm64/hermitbox-bundle-linux-arm64.tar.gz.sig
+          bun control/tools/release-sign.ts verify "$RUNNER_TEMP/host-bundle.statement" arm64/hermitbox-bundle-linux-arm64.tar.gz.sig
       - name: Name the files for aarch64
         run: |
           mkdir dist
@@ -294,14 +291,9 @@ jobs:
         run: |
           [ -n "$RELEASE_KEY" ] || { echo "The release environment has no HERMITBOXD_RELEASE_KEY."; exit 1; }
           printf 'hermitboxd release\n%s\n%s\n' "$version" "$(sha256sum dist/hermitboxd | cut -d' ' -f1)" > statement
-          printf '%s\n' "$RELEASE_KEY" | openssl pkey -pubout -out release-key.pub
-          grep -qxF "$(sed -n 2p release-key.pub)" deploy/release-keys.pem ||
-            { echo "HERMITBOXD_RELEASE_KEY's public half isn't in deploy/release-keys.pem."; exit 1; }
-          printf '%s\n' "$RELEASE_KEY" | openssl pkeyutl -sign -inkey /dev/stdin -rawin -in statement -out dist/hermitboxd.sig
-          openssl pkeyutl -verify -pubin -inkey release-key.pub -rawin -in statement -sigfile dist/hermitboxd.sig
+          bun control/tools/release-sign.ts sign statement dist/hermitboxd.sig
           bun control/tools/join-bootstrap.ts dist/hermitboxd dist/hermitbox-agent "$RUNNER_TEMP/join-bootstrap.statement"
-          printf '%s\n' "$RELEASE_KEY" | openssl pkeyutl -sign -inkey /dev/stdin -rawin -in "$RUNNER_TEMP/join-bootstrap.statement" -out dist/hermitboxd.bootstrap.sig
-          openssl pkeyutl -verify -pubin -inkey release-key.pub -rawin -in "$RUNNER_TEMP/join-bootstrap.statement" -sigfile dist/hermitboxd.bootstrap.sig
+          bun control/tools/release-sign.ts sign "$RUNNER_TEMP/join-bootstrap.statement" dist/hermitboxd.bootstrap.sig
           (cd dist && sha256sum -- * > SHA256SUMS && cat SHA256SUMS)
       # Beside the binary in the image too, for the control plane that carries it to pass on.
       - name: Put the signature in the image
@@ -340,11 +332,11 @@ jobs:
           bun control/tools/bundle-sign.ts dist "$key"
           digest=$(sha256sum dist/hermitbox-bundle-linux-x64.tar.gz | cut -d' ' -f1)
           printf 'hermitbox host bundle\n%s\n%s\n' "$version" "$digest" > "$RUNNER_TEMP/host-bundle.statement"
-          openssl pkeyutl -verify -pubin -inkey release-key.pub -rawin -in "$RUNNER_TEMP/host-bundle.statement" -sigfile dist/hermitbox-bundle-linux-x64.tar.gz.sig
+          bun control/tools/release-sign.ts verify "$RUNNER_TEMP/host-bundle.statement" dist/hermitbox-bundle-linux-x64.tar.gz.sig
           sh deploy/render-installer.sh dist "$version"
           for arch in x64 arm64; do
             manifest=$(bun control/tools/server-sign.ts dist "$key" "$arch" "$IMAGE_DIGEST")
-            openssl pkeyutl -verify -pubin -inkey release-key.pub -rawin -in "$manifest" -sigfile "$manifest.sig"
+            bun control/tools/release-sign.ts verify "$manifest" "$manifest.sig"
           done
           rm -f dist/SHA256SUMS
           (cd dist && sha256sum -- * > SHA256SUMS)
@@ -407,7 +399,7 @@ jobs:
           gh attestation verify oci://$IMAGE:$version -R $GITHUB_REPOSITORY
           \`\`\`
 
-          \`hermitboxd.sig\` is the release key's signature that nodes check before they upgrade
+          \`hermitboxd.sig\` is the release key's ML-DSA-65 signature that nodes check before they upgrade
           (the README's "Verify a release").
           NOTES
           gh release create "v$version" dist/* --draft --target "$SHA" \
