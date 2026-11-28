@@ -10,16 +10,31 @@ title: Connect webhooks
 ```ts
 import { writeFileSync } from 'node:fs'
 import { Hermitbox } from 'hermitbox'
-const { HERMITBOX_API_URL: url, HERMITBOX_API_KEY: key, HERMITBOX_WEBHOOK_URL: receiver, HERMITBOX_WEBHOOK_FILE: file } = process.env
-if (!url || !key || !receiver || !file) throw new Error('Set the four webhook environment variables')
-const hermitbox = new Hermitbox({ url, key })
-const hook = await hermitbox.webhook({ url: receiver, kinds: ['created', 'deleted'] })
+
+// The receiver and the secret's file come from the environment.
+const receiver = process.env.HERMITBOX_WEBHOOK_URL
+const file = process.env.HERMITBOX_WEBHOOK_FILE
+if (!receiver || !file) throw new Error('Set HERMITBOX_WEBHOOK_URL and HERMITBOX_WEBHOOK_FILE')
+
+// Connect with the URL and key from the environment.
+const hb = new Hermitbox({
+  url: process.env.HERMITBOX_API_URL!,
+  key: process.env.HERMITBOX_API_KEY!,
+})
+
+// Register the receiver for sandbox creation and deletion.
+const hook = await hb.webhook({ url: receiver, kinds: ['created', 'deleted'] })
+
 try {
-  writeFileSync(file, JSON.stringify({ id: hook.id, secret: hook.secret }) + '\n', { mode: 0o600, flag: 'wx' })
+  // Save the signing secret once, to a new private file.
+  const saved = JSON.stringify({ id: hook.id, secret: hook.secret }) + '\n'
+  writeFileSync(file, saved, { mode: 0o600, flag: 'wx' })
 } catch (error) {
+  // Without the saved secret the registration is useless, so remove it.
   await hook.delete()
   throw error
 }
+
 console.log('Webhook registered')
 ```
 

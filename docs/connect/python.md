@@ -8,16 +8,27 @@ title: Connect Python
 
 ```python
 import os
+
 from hermitbox import Hermitbox
-with Hermitbox(url=os.environ['HERMITBOX_API_URL'], key=os.environ['HERMITBOX_API_KEY']) as hermitbox:
-    defaults = hermitbox.project()['defaults']
-    options = {'image': 'alpine:3.22'} if defaults['isolation'] == 'container' else {}
-    box = hermitbox.sandbox(isolation=defaults['isolation'], **options)
+
+# Connect with the URL and key from the environment.
+with Hermitbox(
+    url=os.environ['HERMITBOX_API_URL'],
+    key=os.environ['HERMITBOX_API_KEY'],
+) as hb:
+    # Use the install's default tier. A container also needs an image.
+    isolation = hb.project()['defaults']['isolation']
+    image = {'image': 'alpine:3.22'} if isolation == 'container' else {}
+    box = hb.sandbox(isolation=isolation, **image)
+
     try:
+        # Run a command and stop if it failed.
         result = box.run('echo hello')
-        print(result.stdout)
-        assert result.code == 0
+        if result.code != 0:
+            raise RuntimeError(result.stderr)
+        print(result.stdout)  # hello
     finally:
+        # Delete the sandbox, even when something failed.
         box.delete()
 ```
 

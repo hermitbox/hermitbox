@@ -8,10 +8,12 @@ title: Connect the CLI
 3. Run this block. It prints hello and removes its sandbox.
 
 ```sh
-set -eu
-set --
-if [ -n "${HERMITBOX_IMAGE:-}" ]; then set -- --image "$HERMITBOX_IMAGE"; fi
-hermitbox run "$@" -- echo hello
+# A container host needs an image; process and Wasm hosts must not get one.
+if [ -n "${HERMITBOX_IMAGE:-}" ]; then
+  hermitbox run --image "$HERMITBOX_IMAGE" -- echo hello
+else
+  hermitbox run -- echo hello
+fi
 ```
 
 Images require the container tier and its engine. Process and Wasm refuse them; the block

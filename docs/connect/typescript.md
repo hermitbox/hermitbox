@@ -8,20 +8,30 @@ title: Connect a TypeScript backend
 
 ```ts
 import { Hermitbox } from 'hermitbox'
-const { HERMITBOX_API_URL: url, HERMITBOX_API_KEY: key } = process.env
-if (!url || !key) throw new Error('Set HERMITBOX_API_URL and HERMITBOX_API_KEY')
-const hermitbox = new Hermitbox({ url, key })
-const defaults = (await hermitbox.project()).defaults
-if (!defaults) throw new Error('The install did not report its default tier')
-const box = await hermitbox.sandbox({
-  isolation: defaults.isolation,
-  ...(defaults.isolation === 'container' ? { image: 'alpine:3.22' } : {}),
+
+// Connect with the URL and key from the environment.
+const hb = new Hermitbox({
+  url: process.env.HERMITBOX_API_URL!,
+  key: process.env.HERMITBOX_API_KEY!,
 })
+
+// Use the install's default tier. A container also needs an image.
+const { defaults } = await hb.project()
+if (!defaults) throw new Error('The install did not report its default tier')
+const { isolation } = defaults
+const box = await hb.sandbox(
+  isolation === 'container' ? { isolation, image: 'alpine:3.22' } : { isolation },
+)
+
 try {
+  // Run a command and stop if it failed.
   const result = await box.run('echo hello')
-  console.log(result.stdout)
-  if (result.code !== 0) throw new Error('Command failed')
-} finally { await box.delete() }
+  if (result.code !== 0) throw new Error(result.stderr)
+  console.log(result.stdout) // hello
+} finally {
+  // Delete the sandbox, even when something failed.
+  await box.delete()
+}
 ```
 
 Keep this on the server: browser bundles must never contain a project key. On serverless
