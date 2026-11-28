@@ -1,14 +1,14 @@
 # Capabilities
 
-Each row links to the code or the document that implements it, and every implementation is
-exercised by the existing unit, Docker or end-to-end CI suites; measurements are in
-[speed](speed.md). hermitbox's local tools require the prepared images and the host policy in
-[native tools](native-tools.md); [tiers](tiers.md) states their limits.
+Each row names a Hermitbox capability and links to the code or the document that implements it.
+Measurements are in [speed](speed.md), and [tiers](tiers.md) states each tier's limits.
+Hermitbox's local tools require the prepared images and the host policy in
+[native tools](native-tools.md).
 
-hermitbox is **open source under AGPL-3.0-only**. What you embed or copy into your own project (the
+Hermitbox is **open source under AGPL-3.0-only**. What you embed or copy into your own project (the
 SDKs, the integrations, the GitHub Action and the stack templates) is Apache-2.0.
 
-| Capability | hermitbox |
+| Capability | Hermitbox |
 | --- | --- |
 | Create from image | [yes, container and vm tiers](../control/src/public-model.ts) |
 | Create from snapshot | [yes](../control/src/public-model.ts) |
@@ -37,7 +37,7 @@ SDKs, the integrations, the GitHub Action and the stack templates) is Apache-2.0
 | Egress allowlist including DNS | [yes, container host policy](../src/runtime/docker/egress.rs); [process sandboxes in the kernel where the host grants it](bpf.md) |
 | Internet off | [yes, tier-specific enforcement](tiers.md) |
 | Sleep with memory | [yes, suspension by tier](tiers.md) |
-| Pause | [yes](tiers.md) |
+| Sleep (disk kept) | [yes](tiers.md) |
 | Auto-resume on request | [yes, edge hold and wake](../control/src/edge-service.ts) |
 | Snapshot | [yes](../control/src/sandboxes.ts) |
 | Fork | [yes, snapshot forks](../control/src/sandboxes.ts) |
@@ -67,15 +67,10 @@ SDKs, the integrations, the GitHub Action and the stack templates) is Apache-2.0
 | Machine providers and autoscale | [yes, owned-node adapters](providers.md) |
 | Source availability and licence | [AGPL-3.0-only](../LICENSE.md); SDKs, integrations, GitHub Action and stack templates [Apache-2.0](../LICENSES/Apache-2.0.txt) |
 
-Process desktop and HTTP SSH are tested as an ordinary user on the signed installation, through
-both SDKs and the installed CLI. [Startup measurements](speed.md) give thirty samples per tool and
-the different resource guarantees of containers and processes.
+## Guarantees by tier
 
-## hermitbox's guarantees by tier
-
-Each hermitbox sandbox reports the [guarantees](host-capabilities.md) its tier gives on that host,
-and a create can `require` any of them. The node computes them in
-[`tier_guarantees`](../src/manager/store_lease.rs); a guarantee a node doesn't announce is false.
+Each Hermitbox sandbox reports the [guarantees](host-capabilities.md) its tier gives on that host,
+and a create can `require` any of them. A guarantee a node doesn't announce is false.
 
 - `own-kernel`: vm only.
 - `memory-limit`: container when the engine enforces it, and vm (the guest's RAM).
@@ -94,3 +89,10 @@ The vm tier runs only where KVM works: as an ordinary user, or as root through i
 worker service, which the server preset installs. Its guarantees, network policy and limits are
 in [vm.md](vm.md), with what is tested, and its thirty-sample measurements in
 [tiers.md](tiers.md#vm-tier-measurements).
+
+## How this is tested
+
+Every implementation in the table is exercised by the unit, Docker or end-to-end CI suites.
+Process desktop and HTTP SSH are tested as an ordinary user on the signed installation, through
+both SDKs and the installed CLI. [Startup measurements](speed.md) give thirty samples per tool and
+the different resource guarantees of containers and processes.

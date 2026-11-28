@@ -1,9 +1,11 @@
 # Process browser adapter
 
+Exposes headless Chromium over an abstract Unix socket for process-tier sandboxes. The adapter
+maps each authorized client to its own browser-target session and preserves upstream errors.
+
 Puppeteer Core owns Chromium's debugging-pipe framing, CDP IDs and sessions; ws owns WebSocket
-framing. The adapter maps each authorized client to its own browser-target session, preserves
-upstream errors and serves over an abstract Unix listener. Chromium's sandbox is mandatory.
-The host installs the browser-only policy and private proc namespace before this program starts.
+framing. Chromium's sandbox is mandatory, and the host installs the browser-only policy and private
+proc namespace before this program starts.
 
 Parts (`browser/`):
 
@@ -17,3 +19,5 @@ Parts (`browser/`):
 broker adapter and the Rust Unix client. It changes no public browser URL or CDP
 message. The process launcher requires the browser's sandbox inside private
 namespaces and never accepts `--no-sandbox`.
+
+See [native tools](../../../docs/native-tools.md) for the browser tool and its host policy.
