@@ -9,7 +9,7 @@
 
 <p>
   <a href="../../README.md">Hermitbox</a> ·
-  <a href="../../docs/README.md">Docs</a>
+  <a href="https://docs.hermitbox.dev/">Docs</a>
 </p>
 
 These files pin and verify the VM tier's inputs before a monitor or kernel is executed, and

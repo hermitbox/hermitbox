@@ -11,7 +11,7 @@
 
 <p>
   <a href="../../README.md">Hermitbox</a> ·
-  <a href="../../docs/README.md">Docs</a>
+  <a href="https://docs.hermitbox.dev/">Docs</a>
 </p>
 
 Read [PROPOSAL.md](PROPOSAL.md) for the missing upstream interface and supported surface.

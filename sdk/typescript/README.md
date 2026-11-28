@@ -9,7 +9,7 @@
 
 <p>
   <a href="https://github.com/hermitbox/hermitbox#readme">Hermitbox</a> ·
-  <a href="https://github.com/hermitbox/hermitbox/blob/main/docs/README.md">Docs</a>
+  <a href="https://docs.hermitbox.dev/">Docs</a>
 </p>
 
 ## Install

@@ -10,9 +10,10 @@
 </p>
 
 <p align="center">
-  <a href="docs/README.md">Docs</a> ·
-  <a href="docs/agents.md">Use with your agent</a> ·
-  <a href="docs/tiers.md">Isolation tiers</a> ·
+  <a href="https://hermitbox.dev/">Website</a> ·
+  <a href="https://docs.hermitbox.dev/">Docs</a> ·
+  <a href="https://docs.hermitbox.dev/agents/">Use with your agent</a> ·
+  <a href="https://docs.hermitbox.dev/tiers/">Isolation tiers</a> ·
   <a href="LICENSE.md">Licence</a>
 </p>
 
@@ -46,10 +47,10 @@ Prove it works: create a sandbox, run `echo hello` in it, show me the output, th
 Or add it to your agent:
 
 <p>
-  <a href="docs/agents.md#claude"><img alt="add to Claude" src=".github/assets/add-to-claude.png" height="28"></a>
-  <a href="docs/agents.md#cursor"><img alt="add to Cursor" src=".github/assets/add-to-cursor.png" height="28"></a>
-  <a href="docs/agents.md#vs-code"><img alt="add to VS Code" src=".github/assets/add-to-vscode.png" height="28"></a>
-  <a href="docs/agents.md#codex"><img alt="add to Codex" src=".github/assets/add-to-codex.png" height="28"></a>
+  <a href="https://docs.hermitbox.dev/agents/#claude"><img alt="add to Claude" src=".github/assets/add-to-claude.png" height="28"></a>
+  <a href="https://docs.hermitbox.dev/agents/#cursor"><img alt="add to Cursor" src=".github/assets/add-to-cursor.png" height="28"></a>
+  <a href="https://docs.hermitbox.dev/agents/#vs-code"><img alt="add to VS Code" src=".github/assets/add-to-vscode.png" height="28"></a>
+  <a href="https://docs.hermitbox.dev/agents/#codex"><img alt="add to Codex" src=".github/assets/add-to-codex.png" height="28"></a>
 </p>
 
 ## Quickstart
@@ -230,7 +231,7 @@ TLS, upgrades and recovery.
   </picture>
 </p>
 
-[Documentation](docs/README.md) · [Architecture](docs/architecture.md) ·
+[Documentation](https://docs.hermitbox.dev/) · [Architecture](docs/architecture.md) ·
 [HTTP API](control/openapi/hermitbox.openapi.json) · [Contributing](CONTRIBUTING.md)
 
 Hermitbox is open source under [AGPL-3.0-only](LICENSE.md). The SDKs, integrations, Action and

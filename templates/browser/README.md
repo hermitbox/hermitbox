@@ -9,7 +9,7 @@
 
 <p>
   <a href="../../README.md">Hermitbox</a> ·
-  <a href="../../docs/README.md">Docs</a>
+  <a href="https://docs.hermitbox.dev/">Docs</a>
 </p>
 
 The donor is the official Playwright 1.65.0 Ubuntu noble image, pinned to its

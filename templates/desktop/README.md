@@ -9,7 +9,7 @@
 
 <p>
   <a href="../../README.md">Hermitbox</a> ·
-  <a href="../../docs/README.md">Docs</a>
+  <a href="https://docs.hermitbox.dev/">Docs</a>
 </p>
 
 [Dockerfile](Dockerfile) inherits the versioned native-tools image; its layer and

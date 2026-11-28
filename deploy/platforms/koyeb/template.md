@@ -9,7 +9,7 @@
 
 <p>
   <a href="../../../README.md">Hermitbox</a> ·
-  <a href="../../../docs/README.md">Docs</a>
+  <a href="https://docs.hermitbox.dev/">Docs</a>
 </p>
 
 Prepare one web service from `ghcr.io/hermitbox/hermitbox:0.2.0`, port `8080`, HTTP route `/`,

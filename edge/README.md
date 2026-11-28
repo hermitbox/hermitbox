@@ -9,7 +9,7 @@
 
 <p>
   <a href="../README.md">Hermitbox</a> ·
-  <a href="../docs/README.md">Docs</a>
+  <a href="https://docs.hermitbox.dev/">Docs</a>
 </p>
 
 Run `bun edge/src/agent.ts` with the edge token shared with control. TLS SNI, HTTP/1.1 Host and
