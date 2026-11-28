@@ -183,6 +183,7 @@ Each line records one choice hermitbox has made and why. A change that makes a n
 - A proof counts for every commit with the same git tree as the commits its runs were dispatched on, since equal trees are byte-identical content; a run's tree comes from its `head_commit` so the look back over the newest 300 dispatches costs no extra calls, and only a dispatch of `proof.yml` from the default branch with `sha` posts it for a commit that has no runs.
 - A quick push or a pull request runs only the suites its changed files reach. A file nobody named reaches every suite, and a job outside them still runs and passes with its steps skipped.
 - Rust jobs compile through sccache from a cache that only pushes to main publish; branches, pull requests and dispatches read it.
+- Control's end-to-end suites run in 4 shards balanced by bun's `--timings` from `.github/e2e-timings.json` (per-file durations a CI run measured), and the acceptance steps that read none of their output run in their own job beside them, because one runner took them in series for over two hours on every proof.
 - Every pinned build input is fetched under one retry policy and checked against its digest, so a registry outage gets a retry, never a rerun until it passes.
 - Ubuntu test fixtures try an ordered list of signed mirrors until one serves every index; apt's signature checks keep the plain-HTTP mirror safe.
 - `hermitboxd`'s dependencies pass `cargo deny`, `Cargo.lock` is committed, and every build runs with `--locked`, because the daemon runs as root on every node.
