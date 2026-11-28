@@ -75,11 +75,15 @@ export class SandboxLifetime {
         AND at>=${since}::timestamptz ${after ? sql`AND at>${after}::timestamptz` : sql``}
         ORDER BY at LIMIT 2000`,
     )
-    return page.map((point) => ({ at: toDate(point.at).toISOString(), metrics: point.metrics }))
+    // The cursor keeps Postgres's own value: an ISO string drops its microseconds.
+    return page.map((point) => ({
+      cursor: point.at,
+      sample: { at: toDate(point.at).toISOString(), metrics: point.metrics },
+    }))
   }
   async metrics(id: string, project: string, since?: string) {
     await this.boxes.record(id, project)
-    if (since) return { samples: await this.history(id, since) }
+    if (since) return { samples: (await this.history(id, since)).map((point) => point.sample) }
     return this.latest(id)
   }
   private async latest(id: string, since?: string): Promise<{ at: string | null; metrics: unknown }> {
@@ -116,9 +120,9 @@ export class SandboxLifetime {
         const page = await this.history(id, since, cursor)
         for (const point of page) {
           if (ended()) return
-          previous = point
+          previous = point.sample
           yield previous
-          cursor = point.at
+          cursor = point.cursor
         }
         if (page.length < 2000) break
       }

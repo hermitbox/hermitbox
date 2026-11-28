@@ -195,3 +195,31 @@ test.skipIf(!hasDatabase)(
     }
   },
 )
+
+test.skipIf(!hasDatabase)('metrics history pages past samples within one millisecond', async () => {
+  const ctx = await publicContext()
+  try {
+    const response = await ctx.request(
+      '/sandboxes',
+      'POST',
+      { image: 'alpine:3.22', start: false },
+      'top-pages',
+    )
+    expect(response.status).toBe(StatusCodes.CREATED)
+    const { id } = (await response.json()) as { id: string }
+    // 2001 samples one microsecond apart: the first page's last one shares its millisecond with the next.
+    await ctx.db.execute(
+      sql`INSERT INTO sandbox_metrics(sandbox,at,metrics) SELECT ${id}, '2026-11-01T01:00:00Z'::timestamptz + n * interval '1 microsecond', jsonb_build_object('n', n) FROM generate_series(0, 2000) n`,
+    )
+    const stream = await ctx.request(
+      `/sandboxes/${id}/metrics/stream?since=2026-11-01T00:00:00.000Z&follow=false`,
+    )
+    const samples = (await stream.text())
+      .trim()
+      .split('\n')
+      .map((line) => (JSON.parse(line) as { metrics: { n: number } }).metrics.n)
+    expect(samples).toEqual(Array.from({ length: 2001 }, (_, n) => n))
+  } finally {
+    await ctx.close()
+  }
+})
