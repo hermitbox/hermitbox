@@ -9,19 +9,30 @@
 
 <p>
   <a href="../../../README.md">Hermitbox</a> ·
-  <a href="../../../docs/README.md">Docs</a>
+  <a href="https://docs.hermitbox.dev/">Docs</a>
 </p>
 
-Prepare one web service from `ghcr.io/hermitbox/hermitbox:0.2.0`, port `8080`, HTTP route `/`,
-HTTP health check `/healthz`, one instance, at least 2 GiB memory. Create and attach a
-persistent volume at `/var/lib/hermitbox` in the same region before the first start.
-Set `PORT=8080` and `HERMITBOX_HOSTING_PLATFORM=koyeb`. Keep privileged mode off.
-No template secret generator is documented; omit HERMITBOX_BOOTSTRAP_API_KEY and read the
-once-only apiKey in the first successful service log. KOYEB_PUBLIC_DOMAIN supplies the origin.
+Prepare one web service in the Koyeb dashboard with these fields:
 
-Koyeb's deploy button cannot attach the required volume. Do not publish a stateless button:
-prepare this service with its volume in the dashboard. See
-[hosting](../../../docs/hosting.md#koyeb) for the storage and kernel boundaries.
+| Field | Value |
+| --- | --- |
+| Image | `ghcr.io/hermitbox/hermitbox:0.2.0` |
+| Port | `8080` |
+| HTTP route | `/` |
+| HTTP health check | `/healthz` |
+| Instances | 1 |
+| Memory | At least 2 GiB |
+| Volume | Persistent, at `/var/lib/hermitbox`, in the same region, attached before the first start |
+| Privileged mode | Off |
+| `PORT` | `8080` |
+| `HERMITBOX_HOSTING_PLATFORM` | `koyeb` |
+
+No template secret generator is documented, so omit `HERMITBOX_BOOTSTRAP_API_KEY` and read the
+once-only `apiKey` in the first successful service log. `KOYEB_PUBLIC_DOMAIN` supplies the origin.
+
+Koyeb's deploy button cannot attach a persistent volume, so create this service and its volume in
+the Koyeb dashboard. See [hosting](../../../docs/hosting.md#koyeb) for the storage and kernel
+boundaries.
 
 <p align="center">
   <picture>

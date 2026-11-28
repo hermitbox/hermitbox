@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset=".github/assets/header-dark.png">
-    <img alt="hermitbox: sandboxes on Linux hosts you own" src=".github/assets/header-light.png" width="100%">
+    <img alt="Hermitbox: sandboxes on Linux hosts you own" src=".github/assets/header-light.png" width="100%">
   </picture>
 </p>
 
@@ -10,9 +10,10 @@
 </p>
 
 <p align="center">
-  <a href="docs/README.md">Docs</a> ·
-  <a href="docs/agents.md">Use with your agent</a> ·
-  <a href="docs/tiers.md">Isolation tiers</a> ·
+  <a href="https://hermitbox.dev/">Website</a> ·
+  <a href="https://docs.hermitbox.dev/">Docs</a> ·
+  <a href="https://docs.hermitbox.dev/agents/">Use with your agent</a> ·
+  <a href="https://docs.hermitbox.dev/tiers/">Isolation tiers</a> ·
   <a href="LICENSE.md">Licence</a>
 </p>
 
@@ -30,7 +31,7 @@ It installs Hermitbox, starts it, and prints its API URL and key. Try it:
 ~/.local/bin/hermitbox run -- echo hello
 ```
 
-### Or connect your agent
+### Connect your agent
 
 Paste this into any agent that can run commands on your machine:
 
@@ -46,10 +47,10 @@ Prove it works: create a sandbox, run `echo hello` in it, show me the output, th
 Or add it to your agent:
 
 <p>
-  <a href="docs/agents.md#claude"><img alt="add to Claude" src=".github/assets/add-to-claude.png" height="28"></a>
-  <a href="docs/agents.md#cursor"><img alt="add to Cursor" src=".github/assets/add-to-cursor.png" height="28"></a>
-  <a href="docs/agents.md#vs-code"><img alt="add to VS Code" src=".github/assets/add-to-vscode.png" height="28"></a>
-  <a href="docs/agents.md#codex"><img alt="add to Codex" src=".github/assets/add-to-codex.png" height="28"></a>
+  <a href="https://docs.hermitbox.dev/agents/#claude"><img alt="Add to Claude" src=".github/assets/add-to-claude.png" height="28"></a>
+  <a href="https://docs.hermitbox.dev/agents/#cursor"><img alt="Add to Cursor" src=".github/assets/add-to-cursor.png" height="28"></a>
+  <a href="https://docs.hermitbox.dev/agents/#vs-code"><img alt="Add to VS Code" src=".github/assets/add-to-vscode.png" height="28"></a>
+  <a href="https://docs.hermitbox.dev/agents/#codex"><img alt="Add to Codex" src=".github/assets/add-to-codex.png" height="28"></a>
 </p>
 
 ## Quickstart
@@ -203,11 +204,16 @@ const hb = new Hermitbox({
 })
 
 // Ask for a container from an image.
-const box = await hb.sandbox({ isolation: 'container', image: 'alpine:3.22' })
+const box = await hb.sandbox({
+  isolation: 'container',
+  image: 'alpine:3.22',
+})
 
+// Run a command directly without a shell.
 const result = await box.run(['cat', '/etc/alpine-release'])
 console.log(result.stdout.trimEnd()) // 3.22.x
 
+// Delete it when you're done.
 await box.delete()
 ```
 
@@ -230,7 +236,7 @@ TLS, upgrades and recovery.
   </picture>
 </p>
 
-[Documentation](docs/README.md) · [Architecture](docs/architecture.md) ·
+[Documentation](https://docs.hermitbox.dev/) · [Architecture](docs/architecture.md) ·
 [HTTP API](control/openapi/hermitbox.openapi.json) · [Contributing](CONTRIBUTING.md)
 
 Hermitbox is open source under [AGPL-3.0-only](LICENSE.md). The SDKs, integrations, Action and

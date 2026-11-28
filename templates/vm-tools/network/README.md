@@ -2,8 +2,8 @@
 
 These programs wrap gvisor-tap-vsock for the VM comparison and closed runtime profile. They
 stay separate from the kernel fixture's Go module so dependency selection cannot change its
-closure. The runtime seam can select the closed profile with trusted guest hostname policy;
-that acceptance path enables no automatically selected VM tier or guarantee by itself.
+closure. The runtime seam can select the closed profile with trusted guest hostname policy.
+Selecting it enables no VM tier or guarantee by itself.
 
 Parts (`network/`):
 
@@ -24,13 +24,17 @@ Parts (`network/`):
 
 The guest-facing Unix listener accepts only the packet-connect route; mapping the library's
 unrestricted host Mux into vsock would also expose management. The library owns every frame and
-TCP/IP operation. `virtualnetwork.New` keeps its stack private, so the production profiles
-assemble the same exported parts themselves and put each TCP, UDP and ICMP forwarder behind the
-host's admission: a guest whose kernel drops its own firewall still reaches only what hermitboxd
-named.
+TCP/IP operation.
 
-The additional closed TAP parser adopts only an already attached inherited queue, verifies
-its name and TAP/no-packet-info flags with the real kernel, and uses the existing maintained
-BESS packet transport. It creates no management listener or host NAT alias. Its ordinary-user
-process, root bridge/firewall handoff and worker placement still require integration and real
-privileged acceptance; parser metadata alone does not advertise those host capabilities.
+`virtualnetwork.New` keeps its stack private, so the production profiles assemble the same
+exported parts themselves. They put each TCP, UDP and ICMP forwarder behind the host's admission:
+a guest whose kernel drops its own firewall still reaches only what `hermitboxd` named.
+
+The additional closed TAP parser adopts only an already attached inherited queue and verifies its
+name and TAP/no-packet-info flags with the real kernel. It uses the existing maintained BESS
+packet transport and creates no management listener or host NAT alias.
+
+Its ordinary-user process, root bridge/firewall handoff and worker placement need their own
+integration and privileged acceptance; parser metadata alone advertises no host capability.
+
+See [VM tools](../README.md) and [the VM tier](../../../docs/vm.md).

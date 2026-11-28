@@ -39,6 +39,12 @@ export function withoutFrame(body: string) {
   return `${body.slice(at(nodes[title], 'start'), at(nodes[title], 'end'))}${body.slice(after, end)}`.trim()
 }
 
+/** Gives a twin whose page carries no `# Title` of its own, such as the splash landing page, its title
+ * and description, so every twin opens with an `h1` and a summary. */
+export function titled(markdown: string, title: string, description?: string) {
+  return /^#\s/.test(markdown) ? markdown : [`# ${title}`, description, markdown].filter(Boolean).join('\n\n')
+}
+
 /** Rewrites a page's relative links: another page's to its twin, any other file's to GitHub at `sha`. */
 export function twinMarkdown(page: Page, routes: Map<string, string>, sha: string) {
   const body = withoutFrame(source(page.file).body)
@@ -105,11 +111,11 @@ export function writeLlms(directory: string, pages: Page[], sha: string) {
   const routes = new Map(pages.map((page) => [page.file, twinPath(page.id)]))
   const entries = pages.map((page) => {
     const { title, data } = source(page.file)
-    const markdown = twinMarkdown(page, routes, sha)
+    const description = typeof data.description === 'string' ? data.description : undefined
+    const markdown = titled(twinMarkdown(page, routes, sha), title, description)
     const file = join(directory, twinPath(page.id).slice(routePath('index').length))
     mkdirSync(dirname(file), { recursive: true })
     writeFileSync(file, `${markdown}\n`)
-    const description = typeof data.description === 'string' ? data.description : undefined
     return { page, title, description, markdown }
   })
   const used = new Set<string>()
@@ -125,7 +131,7 @@ export function writeLlms(directory: string, pages: Page[], sha: string) {
   const index = [
     '# Hermitbox',
     '',
-    '> Hermitbox runs sandboxes on Linux hosts you own. Install it with `curl -fsSL https://hbx.sh | sh` as an ordinary user; it asks nothing. Connect an agent to `hermitbox mcp`, which reads the credentials the installer saved. Each link below is a page as Markdown.',
+    '> Hermitbox runs sandboxes on Linux hosts you own. Install it on Linux (`x86_64` or `aarch64`), with no root and no Docker, using `curl -fsSL https://hbx.sh | sh`; it asks nothing. Connect an agent to `hermitbox mcp`, which reads the credentials the installer saved. Each link below is a page as Markdown.',
     '',
     `Everything in one file: ${absolute(`${routePath('index')}llms-full.txt`)}`,
   ]

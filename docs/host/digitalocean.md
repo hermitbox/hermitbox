@@ -2,15 +2,18 @@
 title: Host on DigitalOcean
 ---
 
-[Use a rented machine](own-machine.md).
+# Host on DigitalOcean
 
-App Platform has no persistent volumes, and none of its three storage paths keeps the complete install. Use the shipped cloud-init machine path to retain state; no stateless App Platform button is provided.
+Deploy Hermitbox on a DigitalOcean Droplet with persistent disk using cloud-init. DigitalOcean
+App Platform has no persistent volumes, so it cannot retain a complete Hermitbox install. Follow
+[Host on your own machine](own-machine.md) with the shipped cloud-init user data to keep state
+across restarts.
 
-Read [the full setup and what is tested](../hosting.md#digitalocean-app-platform) before deploying.
 The rented-machine path installs its container engine and host firewall policy; it attaches no
-KVM device. Container admission must enforce that policy. See the [machine guide](own-machine.md)
-and [tier report](../hosting.md#tiers-and-guarantees) for the actual boundary. No live deployment
-has been tested.
+KVM device. Container admission must enforce that policy. Read
+[DigitalOcean App Platform notes](../hosting.md#digitalocean-app-platform) and
+[tiers and guarantees](../hosting.md#tiers-and-guarantees) for storage limits and tier details.
 
-Open the service's address when it is healthy. Its welcome page states the key location and
-configured tier; enter the key there to connect, then choose a [caller guide](../connect.md).
+Reach the service through an SSH tunnel or your HTTPS endpoint once it is healthy. Its welcome
+page shows the first-start key location in the journal and the configured tier; enter the key
+there, then choose a [caller guide](../connect.md).

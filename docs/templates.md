@@ -17,10 +17,11 @@ const box = await hb.sandbox({ template: 'my-api' })
 
 `hb.template({ name, from, copy, run, env, user, require, workdir, ready, start, sparePorts })`
 prepares a sandbox with the files and process APIs, snapshots it, and registers an immutable
-version. `copy` stays local; only the build plan and the finished snapshot reach control. A failed
-build cleans up its sandbox. `template.rebuild()` creates the next version. The Python sync and
-async clients accept the same fields. Each `run` and `ready` command has up to ten minutes, and a
-failed one says how it ended.
+version. `copy` stays local; only the build plan and the finished snapshot reach control.
+
+A failed build cleans up its sandbox, and `template.rebuild()` creates the next version. The Python
+sync and async clients accept the same fields. Each `run` and `ready` command has up to ten minutes,
+and a failed one says how it ended.
 
 `hermitbox template build -f hermitbox.template.ts` runs that builder from the CLI.
 `hermitbox template create` supplies built-in plans for `python-interpreter`, `node-interpreter`,
@@ -38,7 +39,7 @@ development server. The fleet also warms copies on other eligible nodes. To sele
 a different pinned image or build explicitly, use `hermitbox template create nextjs`.
 
 ```ts
-const box = await hermitbox.sandbox({ template: 'nextjs' })
+const box = await hb.sandbox({ template: 'nextjs' })
 console.log(box.previewUrl)
 ```
 
@@ -53,15 +54,17 @@ Choose `vite-react` for React or `vue` for Vue. Both use the same pinned Node ru
 
 ## Node HTTP APIs
 
-Choose `express`, `hono` or `fastify` to fork a working HTTP API on a container-capable node. Each starter uses the same pinned Node image as Next.js. The first build installs its locked dependencies and tests the root JSON route over HTTP. Each fork starts its own server on port 3000 and returns its preview URL once the route answers. Edit `app.mjs` to change the response at that URL. Run `npm test` to exercise the routes and `npm run build` to check the JavaScript entry points.
+Choose `express`, `hono` or `fastify` to fork a working HTTP API on a container-capable node. Each starter uses the same pinned Node image as Next.js. The first build installs its locked dependencies and tests the root JSON route over HTTP.
+
+Each fork starts its own server on port 3000 and returns its preview URL once the route answers. Edit `app.mjs` to change the response at that URL. Run `npm test` to exercise the routes and `npm run build` to check the JavaScript entry points.
 
 ## SvelteKit
 
 Choose `sveltekit` for a SvelteKit web project. The warm build serves the production Node adapter's output over HTTP to check the home page. Each fork starts Vite on port 5173 and returns the ready preview URL. Edit `src/routes/+page.svelte` to see the page update. Use `npm run build` and `npm start` to run the production server.
 
-## A database or cache alongside a project
+## Databases and caches
 
-Request `hermitbox.sandbox({ template: 'nextjs', services: ['postgres'] })` to start the project with its own PostgreSQL database. Its application receives `DATABASE_URL`. Each fork owns the database files under `/data` and PostgreSQL listens on container loopback. The plain starter has a separate snapshot. Preparing the composed starter verifies the PostgreSQL archive for the project image’s architecture and C library before extracting it.
+Request `hb.sandbox({ template: 'nextjs', services: ['postgres'] })` to start the project with its own PostgreSQL database. Its application receives `DATABASE_URL`. Each fork owns the database files under `/data` and PostgreSQL listens on container loopback. The plain starter has a separate snapshot. Preparing the composed starter verifies the PostgreSQL archive for the project image’s architecture and C library before extracting it.
 
 Choose `services: ['redis']` for a fork with its own loopback cache. Its application receives `REDIS_URL`. The server waits for that fork’s Redis process to answer before launching the application. Its append-only log lives in the fork’s persistent data directory.
 
@@ -73,14 +76,31 @@ Repositories imported on one of these pinned images can request the same service
 
 `hermitbox template from <repo>` prepares the current commit of an HTTPS repository or a local
 Git checkout and starts a fork. It prints the commit, selected image, install and start commands,
-port, sandbox ID and preview URL. A local import uses the committed files. The build runs inside
-a sandbox. Node projects use their npm scripts and lockfile. Python projects use their
-`pyproject.toml` or `requirements.txt`; Django, FastAPI and Flask have starter commands. Native imports recognize Go modules, Cargo binary projects, Rack applications and PHP public document roots. Cargo honors a checked-in lockfile. Java projects use their committed Maven wrapper or a standalone `Main.java`. A configured Spring Boot plugin and launcher select its development server. .NET imports select a single executable or web project, binding ASP.NET Core to the requested port. Supply `--start` for libraries and ambiguous entry points.
+port, sandbox ID and preview URL. A local import uses the committed files, and the build runs inside
+a sandbox.
+
+The importer recognizes:
+
+- Node projects, through their npm scripts and lockfile.
+- Python projects, through their `pyproject.toml` or `requirements.txt`; Django, FastAPI and Flask
+  have starter commands.
+- Go modules, Rack applications and PHP public document roots.
+- Cargo binary projects, honoring a checked-in lockfile.
+- Java projects, through their committed Maven wrapper or a standalone `Main.java`. A configured
+  Spring Boot plugin and launcher select its development server.
+- .NET projects, selecting a single executable or web project and binding ASP.NET Core to the
+  requested port.
+
+Supply `--start` for libraries and ambiguous entry points.
 
 The importer reads development-container image and port settings and a Dockerfile's base,
 exposed port and command. Use `--image <reference@sha256:digest>` for a custom built image.
-Override individual guesses with `--port`, `--install`, `--start` and `--check`. Python commands run in a virtual environment under `/data`. The project needs
-an HTTP entry point and container service. The node's image policy must admit the selected image. Imports follow the project's resource defaults. Use `--units` to request a specific CPU and memory allocation.
+Override individual guesses with `--port`, `--install`, `--start` and `--check`. Python commands
+run in a virtual environment under `/data`.
+
+The project needs an HTTP entry point and container service, and the node's image policy must admit
+the selected image. Imports follow the project's resource defaults; use `--units` to request a
+specific CPU and memory allocation.
 
 ## Astro
 
@@ -116,13 +136,19 @@ Choose `sqlite` or `duckdb` for a seeded database and a JSON preview on port 800
 
 Choose `node` for a Node project using the built-in HTTP server, test runner and file watcher. Edit `store.mjs` to update its preview on port 3000. Choose `postgres` or `redis` to start a fork-local database with the same JSON preview. Updating row 1 of PostgreSQL’s `messages` table or Redis’s `message` key changes the next preview response. Each project’s `AGENTS.md` includes its client command.
 
+## TypeScript runtimes and APIs
+
 Choose `bun` or `deno` for a TypeScript HTTP project running on the selected runtime. Edit `app.ts` to update the response. Both projects include native tests and a watched preview on port 3000.
 
 Choose `nestjs` for a TypeScript NestJS API. Run `npm test` to check the API and `npm run build` to compile it. Each fork starts Nest in watch mode.
 
+## Native HTTP projects
+
 Choose `go`, `ruby` or `php` for a native HTTP project on a container host. Edit `main.go`, `message.rb` or `public/index.php` and reload the preview. The Go project rebuilds automatically. Each project has tests and an `AGENTS.md` with its run and build commands.
 
 Choose `rust` or `axum` for a Rust HTTP service with a locked Cargo build, source tests and an editable preview.
+
+## Other web frameworks
 
 Choose `java`, `dotnet` or `aspnet` to run the JDK HTTP server, a .NET socket server or an ASP.NET Core API. Edit `Main.java` or `Program.cs` to update the running project.
 
@@ -148,7 +174,11 @@ Choose `llama-cpp` for a local chat preview and an OpenAI-compatible `v1/chat/co
 
 ## Vector stores
 
-Choose `qdrant` or `chroma` to start a persistent vector database with an editable similarity-search page. The sample compares three coordinates for each point. Edit `vectors.json` to update the starter points on the next request. You can also use the native database API from the fork. Qdrant listens on loopback port 6333 and Chroma on 8001. The preview returns a point’s title when supplied and otherwise its native ID.
+Choose `qdrant` or `chroma` to start a persistent vector database with an editable similarity-search page. The sample compares three coordinates for each point. Edit `vectors.json` to update the starter points on the next request.
+
+You can also use the native database API from the fork. Qdrant listens on loopback port 6333 and Chroma on 8001. The preview returns a point’s title when supplied and otherwise its native ID.
+
+## Relational and document databases
 
 Choose `mongodb` on a self-hosted node to pull the pinned upstream MongoDB Community image and prepare a local snapshot. Edit `query.json` to filter, project or sort the fork’s inventory documents. The database listens on a private Unix socket.
 
@@ -156,31 +186,48 @@ Choose `mysql` for a fork-local MySQL database and an editable SQL preview. Edit
 
 Choose `pgvector` for PostgreSQL’s native vector extension. The JSON preview executes `query.sql` against the fork-local database. Change its coordinates and refresh to see the new nearest point, or connect with the bundled `psql` client to add your own data and indexes.
 
+## Chat starters
+
 Choose `ai-sdk-chat`, `mastra`, `openai-agents` or `crewai` for chat through the selected SDK. Each runs the CPU model in the same fork and returns its application’s preview. The project reads `instructions.txt` for each message and serves edits to `public/index.html` on refresh.
 
+## Browser automation
+
 Choose `playwright`, `puppeteer` or `browser-use` on a container node that reports the Chromium sandbox guarantee. Edit `page.html` and select **Run browser test** in the preview. The selected SDK drives the sample page in Chromium, clicks its counter and returns the screenshot. The browser and the browser-use controller run inside the fork as an ordinary user.
+
+## Graphical desktop
 
 Choose `desktop` for the editable graphical note and terminal. The project serves the note's contents in its preview, while `box.desktop()` opens the graphical session with an expiring access URL. Edit `notes.txt` through the file API or save it from the graphical editor.
 
 ## Coding agents
 
-Run `hermitbox create codex` to open Codex in a sandbox. `hermitbox create --list` prints the agent names.
-hermitbox tries VM, gVisor, container and process in that order, reports the tier that accepted the
-sandbox, and installs the recipe in that sandbox. When a private cache is available, the CLI saves
-the ID of a snapshot taken before the agent starts. Later sessions on this machine can use it for
-the same endpoint, project and recipe. A concurrent cold start can install its own copy. The sandbox needs outbound
-access to the package registry on its first build. On the process tier hermitbox fetches the checksum-pinned Node or Python runtime into sandbox data.
+Run `hermitbox create codex` to open Codex in a sandbox. `hermitbox create --list` prints the agent
+names.
+
+Hermitbox tries VM, gVisor, container and process in that order, reports the tier that accepted the
+sandbox, and installs the recipe in that sandbox. The sandbox needs outbound access to the package
+registry on its first build. On the process tier Hermitbox fetches the checksum-pinned Node or
+Python runtime into sandbox data.
+
+When a private cache is available, the CLI saves the ID of a snapshot taken before the agent starts.
+Later sessions on this machine can use it for the same endpoint, project and recipe. A concurrent
+cold start can install its own copy.
 
 Sign in at the agent's own prompt, or use `hermitbox create codex --env OPENAI_API_KEY` with the
-variable already set in your environment. hermitbox forwards its value directly to the interactive
-process. With forwarded keys, creation chooses gVisor, container or process so a VM memory
-snapshot cannot retain a key. Pass fresh keys at creation, or sign in interactively inside the
-sandbox. Reattaching a running process keeps its environment. Agent sign-in files stay in the
-sandbox's data. Leaving the agent keeps the sandbox running until its idle deadline.
-`hermitbox connect ID` wakes it and opens another agent session. A disconnected terminal can be
-reattached with the printed process ID. `hermitbox fork ID` forks a snapshot and `hermitbox sandbox stop ID`
-stops the sandbox.
+variable already set in your environment. Hermitbox forwards its value directly to the interactive
+process.
+
+With forwarded keys, creation chooses gVisor, container or process so a VM memory snapshot cannot
+retain a key. Pass fresh keys at creation, or sign in interactively inside the sandbox. Reattaching
+a running process keeps its environment.
+
+Agent sign-in files stay in the sandbox's data, and leaving the agent keeps the sandbox running
+until its idle deadline:
+
+- `hermitbox connect <sandbox-id>` wakes it and opens another agent session. A disconnected
+  terminal can be reattached with the printed process ID.
+- `hermitbox fork <sandbox-id>` forks a snapshot.
+- `hermitbox sandbox stop <sandbox-id>` stops the sandbox.
 
 Generic installations accept a pinned npm or pip package and its executable, such as
 `hermitbox create npm:opencode-ai@1.19.6 --bin opencode`. An HTTPS release takes the URL of a Linux
-executable, `--bin NAME` and `--sha256 DIGEST` for the sandbox architecture.
+executable, `--bin <name>` and `--sha256 <digest>` for the sandbox architecture.

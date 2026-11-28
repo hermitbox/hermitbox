@@ -1,8 +1,7 @@
 # Native desktop worker
 
-This closed worker starts unchanged Xvfb, Chromium, xdotool, scrot, x11vnc,
-noVNC and websockify. Hosted worker and installed SDK/edge acceptance track integration
-in the progress record; the bundle and corresponding sources have no live release yet.
+This closed worker starts unchanged Xvfb, Chromium, xdotool, scrot, x11vnc, noVNC and websockify
+for process-tier desktops.
 
 Parts (`desktop/`):
 
@@ -12,3 +11,5 @@ Parts (`desktop/`):
 - `policy.py`: bind the existing token-file resolver to wall-clock expiry.
 - `protocol.json`: private adapter paths and websockify's documented Unix target marker.
 - `ssh-shell`: enter the existing embedded shell with inherited guest restrictions.
+
+See [native tools](../../../docs/native-tools.md) for the desktop tool and its host policy.

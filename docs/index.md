@@ -27,9 +27,31 @@ Then run your first command:
 ~/.local/bin/hermitbox run -- echo hello
 ```
 
-## Your first sandbox
+## Connect your agent
 
-Set `HERMITBOX_API_URL` and `HERMITBOX_API_KEY` to the values the installer printed.
+Paste this into any agent that can run commands on your machine:
+
+```text
+Install Hermitbox on this machine and connect yourself to it.
+Run `curl -fsSL https://hbx.sh | sh` as my ordinary user, never with sudo.
+Then add `hermitbox mcp` to your MCP settings by its absolute path (~/.local/bin/hermitbox).
+It reads the credentials the installer saved, so never copy a key into a config file or this chat.
+For anything else, follow https://docs.hermitbox.dev/llms.txt.
+Prove it works: create a sandbox, run `echo hello` in it, show me the output, then delete it.
+```
+
+Or set it up by hand: [Claude](agents.md#claude) · [Cursor](agents.md#cursor) ·
+[VS Code](agents.md#vs-code) · [Codex](agents.md#codex)
+
+## Quickstart
+
+Install the TypeScript SDK from the release:
+
+```sh
+npm install https://github.com/hermitbox/hermitbox/releases/download/v0.2.0/hermitbox-0.2.0.tgz
+```
+
+Set `HERMITBOX_API_URL` and `HERMITBOX_API_KEY` to the values the installer printed. Then:
 
 ```ts
 import { Hermitbox } from 'hermitbox'
@@ -51,7 +73,7 @@ console.log(result.stdout) // hello
 await box.delete()
 ```
 
-## Where to go next
+## Next steps
 
 - [Use with your agent](agents.md): Claude, Cursor, VS Code and Codex over MCP.
 - [Connect your code](connect.md): TypeScript, Python, the CLI, GitHub Actions and HTTP.

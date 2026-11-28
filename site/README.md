@@ -9,47 +9,65 @@
 
 <p>
   <a href="../README.md">Hermitbox</a> ·
-  <a href="../docs/README.md">Docs</a>
+  <a href="https://docs.hermitbox.dev/">Docs</a>
 </p>
 
-Astro Starlight reads canonical `docs/` Markdown and both SDK READMEs directly. No second
-Markdown tree is generated. Astro, Starlight, Pagefind and parsers are pinned in this
-directory's independent lockfile; they stay out of the release image workspace.
+This directory builds the documentation at docs.hermitbox.dev. Astro Starlight reads the canonical `docs/` Markdown and
+both SDK READMEs directly; no second Markdown tree is generated. Astro, Starlight, Pagefind and the
+parsers are pinned in this directory's own lockfile, so they stay out of the release image
+workspace. The `hermitbox-docs` Worker in `infra/docs/` serves the build.
 
-Run `bun site/check.ts` from the checkout for dependency setup with scripts disabled, build,
-canonical body/coverage verification, local links/anchors and TypeScript checks. `bun run check`
-also runs these checks and their negative regressions. Builds and preview disable telemetry.
+## Check and preview
 
-For local preview use `bun run --cwd site preview --port 4329`; use Astro's printed address.
-Stop it with `./node_modules/.bin/astro preview stop` from `site/`.
-Open `site/review/index.html` directly for file review. It keeps the generator's rendered
-content, styles and relative links; its notice explains that search and interactive navigation
-need the full HTTP site. `site/dist/v<version>/` contains that full site and local Pagefind index.
-CI's `hermitbox-site-review` artifact contains both `dist/` and `review/`.
+Build the site and check it: canonical bodies and coverage, local links and anchors, and
+TypeScript. Dependencies install with scripts disabled, and builds send no telemetry.
 
-The existing end-to-end job builds this site and runs every connect block against real hermitboxd
-on container and process defaults. Node imports the release SDK build. Python, the real CLI,
-the Action's composite shell and the reference MCP client execute the extracted blocks.
-Webhook registration saves a private secret file; CI verifies real signed lifecycle deliveries
-and removes its registration. Agent account/UI flows and live platform deployments are not claimed.
+```sh
+bun site/check.ts
+```
 
-Publication is off by default. A maintainer may run `bun site/publish.ts` with
-`HERMITBOX_SITE_PUBLISH=1`, `HERMITBOX_SITE_URL` and `HERMITBOX_SITE_PUBLISH_DIR` in its environment.
-The directory must already exist and be served at that URL's base path by an existing static host.
-The command requires a clean checkout at the exact local release tag, builds and checks that
-source, verifies its file inventory/checksums and stages an immutable `v<version>/` directory.
-It retains previous versions and atomically updates its own root index. It refuses an unowned
-index, symlinks, changed versions, untracked public assets and mismatched build addresses.
-Nothing in this task enables publication or configures a host, account, DNS, TLS or repository setting.
+`bun run check` runs the same checks and their negative tests. To preview the built site, run:
 
-Set the same optional `HERMITBOX_SITE_URL` on a control service to enable welcome links for its
-running version. Image startup forwards it privately. Unset means no invented documentation
-hostname. The publisher retains old versions so older running installs keep their guide URLs.
-The current release tag predates this source; publish only a future release that includes it.
+```sh
+bun run --cwd site preview --port 4329
+```
 
-`bun control/tools/release.ts generate` updates the Action guide from the Cargo-owned version;
-the existing release check rejects drift. Generated artifacts retain upstream third-party
-licences/notices without copying those packages' implementations into the repository.
+Use the address Astro prints, and stop it with `./node_modules/.bin/astro preview stop` from
+`site/`.
+
+To review the files without a server, open `site/review/index.html`. It keeps the rendered content,
+styles and relative links; its notice says that search and navigation need the full HTTP site.
+`site/dist/v<version>/` holds that full site and its Pagefind index. CI's `hermitbox-site-review`
+artifact contains both `dist/` and `review/`.
+
+## How this is tested
+
+The end-to-end job builds this site and runs every connect block against a real `hermitboxd`, on
+the container and process defaults. Node imports the release SDK build. Python, the real CLI, the
+Action's composite shell and the reference MCP client run the extracted blocks.
+
+Webhook registration saves a private secret file. CI checks real signed lifecycle deliveries, then
+removes its registration.
+
+## Publish
+
+Publication is off by default. A maintainer can run `bun site/publish.ts` with
+`HERMITBOX_SITE_PUBLISH=1`, `HERMITBOX_SITE_URL` and `HERMITBOX_SITE_PUBLISH_DIR` set. The
+directory must exist and be served at that URL's base path.
+
+The command needs a clean checkout at the exact local release tag. It builds and checks that
+source, verifies its file inventory and checksums, and stages an immutable `v<version>/` directory.
+
+It keeps previous versions and atomically updates its own root index. It refuses an index it doesn't
+own, symlinks, changed versions, untracked public assets and mismatched build addresses.
+
+Set the same optional `HERMITBOX_SITE_URL` on a control service to link its welcome page to the
+guide for its running version. Image startup passes it on privately; unset, no documentation
+address is invented. Because old versions are kept, older installs keep their guide addresses.
+
+`bun control/tools/release.ts generate` updates the Action guide from the version Cargo owns, and
+the release check rejects drift. Generated artifacts keep upstream third-party licences and notices
+without copying those packages' code into the repository.
 
 <p align="center">
   <picture>

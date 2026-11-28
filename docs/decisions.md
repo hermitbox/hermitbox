@@ -1,18 +1,18 @@
 # Decisions
 
-Each line records one choice hermitbox has made and why. A change that makes a new choice adds a line under its subject, and a choice that replaces an older one replaces its line. Third-party software is recorded here, with its version and licence, before hermitbox uses it.
+Each line records one choice Hermitbox has made and why. A change that makes a new choice adds a line under its subject, and a choice that replaces an older one replaces its line. Third-party software is recorded here, with its version and licence, before Hermitbox uses it.
 
 ## Licence and contributions
 
-- hermitbox is AGPL-3.0-only (LICENSE.md). What users embed or copy into their own projects (`sdk/`, `integrations/`, `action/`, `templates/stacks/`) is Apache-2.0, so using it puts no AGPL terms on their code. The CLI is AGPL-3.0-only, because it bundles control's code.
+- Hermitbox is AGPL-3.0-only (LICENSE.md). What users embed or copy into their own projects (`sdk/`, `integrations/`, `action/`, `templates/stacks/`) is Apache-2.0, so using it puts no AGPL terms on their code. The CLI is AGPL-3.0-only, because it bundles control's code.
 - Copyright is held by The Hermitbox Authors (NOTICE). Contributions come in under the Individual CLA in `cla/INDIVIDUAL.md`, adapted from Apache's, so other licence terms stay possible. A released version keeps the licence it shipped under.
 - The process tier's kernel programs in `bpf/` are `GPL-2.0-only OR BSD-2-Clause` and declare "Dual BSD/GPL" to the kernel, so the kernel admits the GPL-only helpers they call; the Rust that loads them stays AGPL-3.0-only. REUSE.toml gives the compiled object the same dual licence, and `LICENSES/` holds the SPDX texts.
 - Every file carries SPDX lines checked by REUSE. Generated licence-header strings inside source use REUSE's narrow ignore directives, so a generator's output is not misread as a header.
-- hermitbox never links or copies the code of a control plane that integrates with it over the API, and that control plane never links hermitbox's, because their licences differ; the two talk over hermitbox's APIs only.
+- Hermitbox never links or copies the code of a control plane that integrates with it over the API, and that control plane never links Hermitbox's, because their licences differ; the two talk over Hermitbox's APIs only.
 
 ## Architecture
 
-- hermitbox has three parts: `hermitboxd` on each host (Rust), the control service (TypeScript on Bun, with Postgres) and the edge (TypeScript on Bun). Control decides what runs; a node never does, and control reaches a host only through `hermitboxd`'s mutual-TLS API.
+- Hermitbox has three parts: `hermitboxd` on each host (Rust), the control service (TypeScript on Bun, with Postgres) and the edge (TypeScript on Bun). Control decides what runs; a node never does, and control reaches a host only through `hermitboxd`'s mutual-TLS API.
 - The daemon and `hermitbox-agent` share one Cargo workspace and one release version. The agent's token contract is small, so the daemon does not link the agent's server, shell or file watcher.
 - Control writes intent before it asks a node, keeps sandbox intent in its own table, serializes work with Postgres advisory locks on a separate pool, and runs upkeep on a serialized one-minute interval, because that needs no job-queue library. Advisory locks are polled without holding a database connection while waiting, so nested region and sandbox operations cannot exhaust the pool.
 - An epoch names one placement. Every mutating node request carries it, so an older handle can never change a newer copy; a move fences and retires the old copy, and the edge closes connections from older epochs.
@@ -22,7 +22,7 @@ Each line records one choice hermitbox has made and why. A change that makes a n
 - Store-lease authority is bounded by the store's HTTP Date and CLOCK_BOOTTIME and fences two seconds early. A lease is bound to a fresh in-memory daemon session, so a disk-cloned or restarted node cannot reuse it. Whole-host pauses and hostile hosts are outside its guarantee.
 - Automatic scaling is off by default. When on, it grows one fitting host after two room refusals, releases hosts one region at a time with healthy survivors, and never releases a manually owned, lost or unknown host.
 - The autoscaler orders hosts of the machine the served `hermitboxd` is built for, read from its ELF header, and orders none when that binary is missing or for another machine.
-- A sandbox kept to one node (a stack copy's fork) stays on it through every wake, restore and move, and is refused where that node cannot take it, because its prepared files may be native to that node.
+- A sandbox kept to one node (a stack copy's fork) stays on it through every wake, restore and move, and is refused where that node cannot take it, because its prepared files might be native to that node.
 
 ## Node protocol and formats
 
@@ -40,7 +40,7 @@ Each line records one choice hermitbox has made and why. A change that makes a n
 ## Isolation and security
 
 - The hardening is the host's. A request can narrow host policy but never relax it, and a deployment's requirements are combined with each request's, so a request cannot erase them.
-- A request that names a tier or a guarantee gets it or a refusal naming what is missing. hermitbox chooses a backend only when the request leaves the choice open, and reports the choice.
+- A request that names a tier or a guarantee gets it or a refusal naming what is missing. Hermitbox chooses a backend only when the request leaves the choice open, and reports the choice.
 - API and operator listeners bind to loopback by default. Remote clients reach the API through TLS, and workload ports are reachable only from the configured control and edge sources.
 - A node accepts a client certificate only when its leaf states the clientAuth extended key usage, because RFC 5280 otherwise lets a general-purpose certificate from the same CA pass.
 - TLS in `hermitboxd` is rustls with ring, and OpenSSL, native-tls and AWS-LC are banned in `deny.toml`, so no host carries an OpenSSL to patch.
@@ -88,7 +88,7 @@ Each line records one choice hermitbox has made and why. A change that makes a n
 - As root, VMs are served by `hermitboxd-vm-worker.service`, because the daemon's own unit keeps no devices, namespaces or network-administration capability. Each root monitor runs under the jailer with a uid and gid of its own, and its network is a CNI TAP behind a default-drop bridge.
 - VM memory sleep uses Firecracker's full snapshots only, because its diff snapshots are a developer preview. A memory image records its host class and monitor digest and restores only on a match; otherwise the disk boots cold.
 - A wake renames a memory image before loading it, so one image is never restored twice. Guest init sets the clock and mixes host entropy on resume, because the guest kernel has no VMGenID.
-- Cloud Hypervisor is not added as a second monitor: its live migration still needs the disk at the same path on both hosts, and hermitbox's VM disks are local files that must be copied anyway.
+- Cloud Hypervisor is not added as a second monitor: its live migration still needs the disk at the same path on both hosts, and Hermitbox's VM disks are local files that must be copied anyway.
 - The VM monitor is built from Firecracker's source with a static GNU C library toolchain, so its C library matches the launcher's confinement, and its seccomp policy is derived from Firecracker's published one.
 - Releases are built for x86_64 and aarch64. The process tool bundle and the VM bundle are x86_64's for now, so native tools and `vm` report themselves off on aarch64 with the reason; `wasm` is off there too, because the pinned sidecar is x86_64's.
 
@@ -96,7 +96,7 @@ Each line records one choice hermitbox has made and why. A change that makes a n
 
 - The agent runs processes with their own identities and process groups, bounded replay and bounded queues, so a disconnected client does not own a process's life.
 - Exec, logs, terminals and files go through the agent and edge; persistent data is still reached through the node's file routes while compute is stopped or sleeping.
-- Every exec a hermitbox client starts has a deadline by default, and the agent refuses one longer than its token allows.
+- Every exec a Hermitbox client starts has a deadline by default, and the agent refuses one longer than its token allows.
 - Terminals use portable-pty, and the agent embeds the Brush shell as a fallback when an image has no `/bin/sh`, so shell execution never needs an image utility.
 - File transfers stream through bounded spools and chunks, JSON file reads keep a 1 MiB bound, and sync is an upsert by SHA-256. Chunked writes to one path are serialized by an advisory lock.
 - Sandbox names are unique in a project while data exists; a name-only lookup finds the sandbox, and an option with a source creates one.
@@ -104,7 +104,7 @@ Each line records one choice hermitbox has made and why. A change that makes a n
 - Templates are built through the sandbox's own files and commands, snapshotted only after ready succeeds, and warmed on each eligible node that advertises the template's tier.
 - SSH uses short-lived Ed25519 client keys made in agent memory, ephemeral host keys and public `authorized_keys` only. A lease ends at the earliest of token expiry, five minutes and the idle interval, and the CLI passes keys to ssh-agent on stdin, never through a key file. Managed SSH servers set `Compression no`, because the bundled OpenSSH offers only delayed compression after authentication.
 - S3 mounts use a trusted mount worker in its own mount namespace. Mount credentials are sealed before creation, delivered by a scoped agent request and left out of every view.
-- Browser, desktop and interpreter kernels wrap maintained programs (Chromium's headless shell, Xvfb with xdotool, x11vnc with noVNC and websockify, ipykernel and IJavascript), so hermitbox implements no browser, X11, RFB or kernel protocol. IJavascript is the JavaScript kernel, because it returns structured results and errors where other kernels print them as console text.
+- Browser, desktop and interpreter kernels wrap maintained programs (Chromium's headless shell, Xvfb with xdotool, x11vnc with noVNC and websockify, ipykernel and IJavascript), so Hermitbox implements no browser, X11, RFB or kernel protocol. IJavascript is the JavaScript kernel, because it returns structured results and errors where other kernels print them as console text.
 - Process-tier tools use host glibc and never ship one. The core browser and kernel bundle needs glibc 2.34 and the desktop 2.36, and an older host gets a refusal naming the minimum.
 - The native tool bundle uses unmodified upstream runtimes (python-build-standalone, Node's official tarball, Chrome's headless shell) with small launchers, instead of rewriting binaries.
 - The browser runs in a pre-confinement worker under bubblewrap with private user, PID and mount namespaces, and Chromium's own sandbox stays on.
@@ -114,7 +114,7 @@ Each line records one choice hermitbox has made and why. A change that makes a n
 
 ## Storage, snapshots and transfer
 
-- Snapshot and fork copy persistent files, not memory, except that a VM fork on one node may take its source's memory image.
+- Snapshot and fork copy persistent files, not memory, except that a VM fork on one node can take its source's memory image.
 - A node-local snapshot restores only into its own workload; a fork waits for the source's upload and uses the stored archive.
 - An archive upload that finishes after its snapshot was deleted cannot bring it back, because completion needs an uploading row.
 - A restore stages the whole copy and checks it before it touches current data, and locks source and target in ID order until publication.
@@ -153,7 +153,7 @@ Each line records one choice hermitbox has made and why. A change that makes a n
 - Control serves a Prometheus registry on the operator listener and opt-in OpenTelemetry tracing. Labels use route patterns, and traces exclude bodies, URLs and credentials.
 - The welcome page is served by control's own listener and keeps an entered key only in page memory.
 - The documentation site is static with local search, built from `docs/` and published only by an explicit maintainer step.
-- The capability page (`docs/compare.md`) lists hermitbox's own capabilities, each linked to the code or document that implements it, and names no other product.
+- The capability page (`docs/compare.md`) lists Hermitbox's own capabilities, each linked to the code or document that implements it, and names no other product.
 
 ## Installation and hosts
 
@@ -200,16 +200,16 @@ Each line records one choice hermitbox has made and why. A change that makes a n
 - Every pinned build input is fetched under one retry policy and checked against its digest, so a registry outage gets a retry, never a rerun until it passes.
 - The documentation is served by the `hermitbox-docs` Worker (`infra/docs/`) over Workers Static Assets: pages stay under `/v<version>/`, an address without a version goes to the same page of the version the Worker was built with, and `/llms.txt` and `/llms-full.txt` answer with that version's files so agents have one stable address. Every host but docs.hermitbox.dev answers with `X-Robots-Tag: noindex`, so the workers.dev preview is never indexed.
 - Every documentation page carries the agent panel (the install line, the copy-prompt and a link per agent to `docs/agents.md`), a Markdown twin at its route plus `.md` linked with `rel="alternate"`, and the site has `llms.txt` and `llms-full.txt` after llmstxt.org, all generated at build from the canonical Markdown (`site/tools/llms.ts`) so they never drift from the pages.
-- `docs/agents.md` uses only each agent's documented install form (Cursor's install link, `claude mcp add`, `code --add-mcp`, `codex mcp add`), points at `~/.local/bin/hermitbox` because agents started from a desktop may not have it on `PATH`, and says ChatGPT has nothing to add until a public MCP endpoint exists, since `hermitbox mcp --http` is loopback-only.
+- `docs/agents.md` uses only each agent's documented install form (Cursor's install link, `claude mcp add`, `code --add-mcp`, `codex mcp add`), points at `~/.local/bin/hermitbox` because agents started from a desktop might not have it on `PATH`, and says ChatGPT has nothing to add until a public MCP endpoint exists, since `hermitbox mcp --http` is loopback-only.
 - A pinned build input whose digest CI knows is read first from the input mirror at cache.hbx.sh (`infra/cache/`, a Cloudflare Worker over R2 keyed by SHA-256), then from its upstream, because upstream outages caused most of CI's flaky failures. The mirror is untrusted by design: a reader keeps only bytes that match its pinned digest, and a miss, an error or other bytes go upstream at once without spending the retry budget.
 - Only main's push runs write to the input mirror, authenticated by the run's GitHub OIDC token (issuer, audience, repository, ref and event checked in the Worker), so no credential is stored anywhere. A write is kept only when its bytes hash to the digest it is written under, and an input over Cloudflare's 100 MB request body limit stays upstream-only.
 - The mirror's Worker checks the token with jose's `jwtVerify` and `createRemoteJWKSet`, restricted to RS256, GitHub's issuer and the mirror's audience, and checks the run's repository, ref and event itself; it hashes an upload with Workers' DigestStream as it streams, because a 100 MB body buffered whole does not fit a Worker's 128 MB of memory.
 - A stack in a user's project (`templates/stacks/`) never reads the input mirror: it reaches only the upstreams it pins.
 - The native tool image's archives (`templates/native-tools/artifacts.json`) reach its build cache through `templates/native-tools/inputs.py` under the same policy, in CI and in the release alike, because the release's in-build download had neither the mirror nor a retry.
-- Every request to the input mirror and to a pinned upstream names hermitbox and its repository in its User-Agent (`archive_retry.USER_AGENT`), because the Browser Integrity Check in front of hbx.sh refuses urllib's own `Python-urllib/x.y`.
+- Every request to the input mirror and to a pinned upstream names Hermitbox and its repository in its User-Agent (`archive_retry.USER_AGENT`), because the Browser Integrity Check in front of hbx.sh refuses urllib's own `Python-urllib/x.y`.
 - Ubuntu test fixtures try an ordered list of signed mirrors until one serves every index; apt's signature checks keep the plain-HTTP mirror safe.
 - `hermitboxd`'s dependencies pass `cargo deny`, `Cargo.lock` is committed, and every build runs with `--locked`, because the daemon runs as root on every node.
-- Every signature hermitbox verifies for a release, a join bootstrap or a host bundle is ML-DSA-65 (FIPS 204), because every key hermitbox holds is post-quantum; a node and the CLI refuse a release key of any other algorithm, naming it.
+- Every signature Hermitbox verifies for a release, a join bootstrap or a host bundle is ML-DSA-65 (FIPS 204), because every key Hermitbox holds is post-quantum; a node and the CLI refuse a release key of any other algorithm, naming it.
 - `release.yml` and the preview workflows sign and check with Bun's node:crypto (`control/tools/release-sign.ts`), because the runners' OpenSSL 3.0 has no ML-DSA; the private key is read from the environment, never from a command line.
 
 ## SDKs, CLI and integrations
@@ -222,23 +222,23 @@ Each line records one choice hermitbox has made and why. A change that makes a n
 - Every installer and the CLI find the client credential file through one function: an explicit path, else the user's configuration directory.
 - `hermitbox create` tries the tiers in order and deletes each attempt a tier refuses.
 - Framework adapters (AI SDKs, agent frameworks) are optional, separate entry points; their tests use scripted models, so none needs a model account.
-- Integrations with Rivet, sandbox-agent, celld and OpenOrange are separate packages that talk to hermitbox over its public API and never bundle the other project's code.
+- Integrations with Rivet, sandbox-agent, celld and OpenOrange are separate packages that talk to Hermitbox over its public API and never bundle the other project's code.
 - The GitHub Action is a thin shell over the CLI; an empty image input selects the default tier.
-- Coding agents install in the user's sandbox from pinned upstream packages; hermitbox ships the recipes and no agent binaries.
+- Coding agents install in the user's sandbox from pinned upstream packages; Hermitbox ships the recipes and no agent binaries.
 
 ## Third-party software and licences
 
 ### Policy
 
-- hermitbox wraps maintained open-source programs at pinned versions and records each licence here before use. Each pin is checked against its publisher's digest or signature.
-- Copyleft programs (GPL, LGPL, and MPL where noted) run as separate, unmodified programs and are never linked or copied into hermitbox. Images and bundles keep every upstream notice, and corresponding sources, recipes and patches ship as separate source assets.
-- `hermitboxd`'s Rust dependencies may use only Apache-2.0, Apache-2.0 WITH LLVM-exception, BSD-3-Clause, ISC, MIT, Unicode-3.0 and Zlib (`deny.toml`), so its binary carries no obligation beyond its own licence and the notices.
+- Hermitbox wraps maintained open-source programs at pinned versions and records each licence here before use. Each pin is checked against its publisher's digest or signature.
+- Copyleft programs (GPL, LGPL, and MPL where noted) run as separate, unmodified programs and are never linked or copied into Hermitbox. Images and bundles keep every upstream notice, and corresponding sources, recipes and patches ship as separate source assets.
+- `hermitboxd`'s Rust dependencies can use only Apache-2.0, Apache-2.0 WITH LLVM-exception, BSD-3-Clause, ISC, MIT, Unicode-3.0 and Zlib (`deny.toml`), so its binary carries no obligation beyond its own licence and the notices.
 - `deny.toml` grants four narrow exceptions, each for one locked crate: notify 8.2.1 (CC0-1.0), terminfo 0.9.0 (WTFPL, the embedded shell's terminfo parser), webpki-roots 1.0.11 (CDLA-Permissive-2.0, Mozilla CA data; its licence and notice ship with the image and release, `deploy/webpki-roots.NOTICE`) and option-ext 0.2.0 (MPL-2.0, an unmodified file-level dependency of the Jupyter client; its source and licence are linked in `interpreter.md`, and no source is vendored).
 - webpki-root-certs 1.0.12 (CDLA-Permissive-2.0, the same terms) is selected only for other platforms and is absent from the shipped Linux graph.
 - RUSTSEC-2026-0543 (chrono unmaintained) is the one ignored advisory, because the maintained shell, Jupyter and agentOS releases still require chrono.
 - Inventories of resolved packages and their notices: [interpreter base](licences/interpreter-base.json), [Python interpreter](licences/python-interpreter.json), [Node interpreter](licences/node-interpreter.json), [Node canvas](licences/node-canvas.json), [browser](licences/browser.json), [desktop Python](licences/desktop-python.json), [native tools (Debian)](licences/native-tools-debian.json), [Playwright](licences/playwright.json), [rclone modules](licences/rclone-modules.json), [standalone Python](licences/python-standalone.json), [micromamba builder](licences/micromamba-builder.json), [earlier conda-forge prefix lock](licences/conda-prefix.lock.json) and [VM kernel configuration inspection](licences/firecracker-kernel.json).
 
-### Rust crates linked into hermitboxd and the agent
+### Rust crates linked into `hermitboxd` and the agent
 
 - agentOS client 0.4.7 (Apache-2.0), pinned with its sidecar.
 - Jupyter: jupyter-zmq-client 3.0.1 and jupyter-protocol 2.0.3 (BSD-3-Clause) and zeromq 0.7.0 (MIT), with async-io 2.6.0, concurrent-queue 2.5.0, futures-lite 2.6.1, parking 2.2.1 and polling 3.11.0 (Apache-2.0 OR MIT); asynchronous-codec 0.7.0 and redox_users 0.5.3 (MIT); crossbeam-queue 0.3.14, crossbeam-utils 0.8.23, dirs 6.0.0, dirs-sys 0.5.0 and hermit-abi 0.5.3 (MIT OR Apache-2.0); saa 5.6.2, scc 3.8.8 and sdd 4.8.11 (Apache-2.0); sha1_smol 1.0.1 (BSD-3-Clause); and option-ext 0.2.0 (MPL-2.0, exception above).
@@ -333,7 +333,7 @@ Each line records one choice hermitbox has made and why. A change that makes a n
 - Retrieval starters: LangGraph 1.2.24 and LlamaIndex Core 0.14.26 (MIT), with the vector servers Qdrant 1.20.2 and Chroma 1.5.9 (Apache-2.0).
 - Go 1.27.4 (BSD-3-Clause); Ruby 4.0.10 (Ruby or BSD-2-Clause) with WEBrick 1.9.2 (Ruby or BSD-2-Clause), Rails 8.1.4.1, Rackup 2.3.1 and tzinfo-data 1.2026.6 (MIT); PHP 8.5.13 (PHP License 3.01) with Laravel 13.44.1 and Composer 2.11.3 (MIT); Rust 1.99.1 with tiny_http 0.12.0 (MIT or Apache-2.0), Axum 0.8.9 and Tokio 1.54.1 (MIT); Elixir 1.20.5 on OTP 29 with Phoenix 1.8.17 and Bandit 1.15.0 (MIT) and Jason 1.4.5 (Apache-2.0).
 - Eclipse Temurin OpenJDK 21.0.13.1+2 (GPL-2.0-only with the Classpath exception) with Spring Boot 4.2.0, Apache Maven 3.10.2 and Maven Wrapper 3.3.4 (Apache-2.0); the .NET SDK 10.0.404 with .NET and ASP.NET Core 10.0.15 (MIT).
-- Databases: PostgreSQL 17.12 from the release's pins (PostgreSQL licence) with pgvector 0.8.7 (PostgreSQL licence) and nss_wrapper (BSD-3-Clause); Redis 7.0.15 from Debian bookworm and Redis 7.2.17 from Alpine (BSD-3-Clause); MySQL Community 8.4 (GPL-2.0-only with additional permissions); MongoDB Community 8.0 (Server Side Public License v1), whose image the operator's node pulls and hermitbox does not ship.
+- Databases: PostgreSQL 17.12 from the release's pins (PostgreSQL licence) with pgvector 0.8.7 (PostgreSQL licence) and nss_wrapper (BSD-3-Clause); Redis 7.0.15 from Debian bookworm and Redis 7.2.17 from Alpine (BSD-3-Clause); MySQL Community 8.4 (GPL-2.0-only with additional permissions); MongoDB Community 8.0 (Server Side Public License v1), whose image the operator's node pulls and Hermitbox does not ship.
 - Local model starters: the llama.cpp CPU server b12723 (MIT) with the Q4_K_M quantization of SmolLM2-135M-Instruct (Apache-2.0) from a pinned upstream revision, checked by its GGUF digest.
 - The stacks' private service supervisor uses the official Node 24.22.3 Alpine image, with Node's notices and the GCC runtime libraries' GPL-3.0 and Runtime Library Exception.
 
@@ -347,7 +347,7 @@ Each line records one choice hermitbox has made and why. A change that makes a n
 - Diagnostics run as separate programs and are never shipped: GNU readelf 2.44 (GPL-3.0-or-later), strace (LGPL-2.1-or-later), GNU coreutils (GPL-3.0-or-later), util-linux mount (GPL-2.0-or-later, libmount LGPL-2.1-or-later), curl (curl licence) and OpenSSL 3 (Apache-2.0).
 - Ajv 8.20.0 and ajv-formats 3.0.1 (MIT) validate platform templates against their owners' schemas.
 - The documentation site uses the Hermitbox design system's `tokens.css`, `components/bundle.css`, `components/bundle.js` and fonts, vendored unchanged under `site/public/design-system/` and pinned by SHA-256 in `site/design-system.lock.json` (`site/tools/design.ts` fails the build on any other byte); the fonts are Redaction, Departure Mono and Schibsted Grotesk, all OFL-1.1 (`LICENSES/OFL-1.1.txt`, served beside them).
-- The docs' copy buttons use `site/src/copy.js`, not the design system's `bindCopy`, which shows "copied" even when the clipboard refuses: ours says so only after the write succeeds and otherwise shows the full text selected to copy by hand.
+- The docs' copy buttons use `site/src/copy.js`, not the design system's `bindCopy`, which shows "copied" even when the clipboard refuses: Hermitbox's copy handler reports "copied" only after the write succeeds and otherwise shows the full text selected to copy by hand.
 - Each pull request from this repository that touches the documentation uploads a preview version of `hermitbox-docs` (`.github/workflows/docs-preview.yml`, `infra/docs/preview.sh`), served at `pr-<n>-docs.priv.hbx.sh` and `<commit>-docs.priv.hbx.sh` and linked in one comment on the pull request; uploading never changes production, the job is not a required check, and fork pull requests get no preview because they have no secrets.
 - The README carries the design system's GitHub art (header, states strip, divider, feature sprites, add-to-agent badges), copied unchanged into `.github/assets/` and shown dark or light through `<picture>`; its first and last TypeScript blocks stay the quickstart and the container example that acceptance runs.
 - Wrangler 4.169.0 (MIT OR Apache-2.0) deploys the Workers in `infra/`, run with `bunx` at that version and never shipped.

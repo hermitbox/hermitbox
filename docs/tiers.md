@@ -2,6 +2,9 @@
 
 # Sandbox tiers
 
+Hermitbox runs sandboxes across five isolation tiers, from rootless processes to KVM virtual
+machines. A request that names a tier gets it, or a refusal that says what the host is missing.
+
 | Tier | Runs | Needs |
 | --- | --- | --- |
 | `process` | Native commands as your user | Nothing extra |
@@ -9,8 +12,6 @@
 | `container` | Images | Docker or Podman |
 | `gvisor` | Images, under gVisor | Docker with gVisor's `runsc` |
 | `vm` | amd64 images with their own kernel | x86_64 with KVM |
-
-A request that names a tier gets it, or a refusal that says what the host is missing.
 
 A node with `runtime = "auto"` serves every backend its measured host capabilities permit.
 Container, VM, process and Wasm workloads can coexist under one capacity and reservation ledger.
@@ -20,15 +21,20 @@ A named unavailable tier is refused; it is never substituted.
 For an unnamed request, control chooses container, then VM, then process, then Wasm among healthy nodes
 that meet `require` and accept the supplied source: images need containers or VMs, image-free requests
 use process or Wasm, and package requests need Wasm. Snapshots and templates retain their saved
-tier. The [VM tier](vm.md) needs working KVM, ordinary-user monitor confinement and the
-signed installation's immutable bundle descriptor; hermitboxd running as root serves it through its
+tier.
+
+The [VM tier](vm.md) needs working KVM, ordinary-user monitor confinement and the signed
+installation's immutable bundle descriptor; `hermitboxd` running as root serves it through its
 separate VM worker. Its measurements are [below](#vm-tier-measurements).
+
 `HERMITBOX_DEFAULT_ISOLATION=process` fixes one tier; a comma-separated list changes the priority.
 Local installations retain this preference across user-manager restarts and upgrades.
+
 The image and local installations use auto mode by default. Without an engine, the usual first choice
 is **process**, with Wasm available alongside it. Set `HERMITBOX_RUNTIME` to `container`, `process`
 or `wasm` to serve only that backend. Local installations save the selected runtime for restarts
-and upgrades. Both doctors list enabled tiers and reasons for those that are off.
+and upgrades, and both doctors list enabled tiers and reasons for those that are off.
+
 Each workload records its chosen tier at creation and keeps it across restarts. A missing
 record can be rebuilt from its runtime label. An unreadable record stays on disk, and
 the node reports it for repair.
@@ -87,21 +93,24 @@ the node's available capabilities, and legacy/rootful reporting retains its exis
 
 `control/bench/tiers.ts one-box|image output-prefix` runs all three tiers from the same release
 source and build profile on the same runner. Container and process are the reference cohorts
-and wasm is the added candidate. Both CI jobs upload their measurement summaries, on failure
-too.
+and wasm is the added candidate.
 
 Each requested latency and incremental memory cohort has 30 samples; nearest-rank p50 and
 p90 are computed from every successful sample, with partial counts retained on failure.
 Concurrent admission records all 30 attempted waves, including capacity refusals;
 only waves that admit all 50 enter the full-50 latency and memory percentiles.
+
 Cold creation uses a new sandbox identity, no template and a locally available runtime image.
 It includes API admission and running acknowledgement. `true` and `echo hi` use the real agent
 through the edge. Cold and 50-way cohorts use an explicit common 256 MiB / 100 CPU-millis unit;
 hot and package cohorts use two units, 512 MiB / 200 CPU-millis. These measurement
 configurations are not a capacity claim or a replacement for the product's normal unit
-defaults. A declared 2× CPU admission overcommit lets fifty idle 100-CPU-millis sandboxes fit
+defaults.
+
+A declared 2× CPU admission overcommit lets fifty idle 100-CPU-millis sandboxes fit
 the four-core runner; the reports record it. Node memory capacity uses the actual host with its
 normal reservation; fifty idle sandboxes request 12,800 MiB on the observed 16 GiB-class runner.
+
 Enforcement differs: container uses cgroups, process uses a cgroup of its own where the host
 delegates one and native limits and priority otherwise, and wasm uses virtual heap/process
 bounds in a shared worker without a per-VM CPU-rate quota. Equal requests do not imply identical
@@ -125,20 +134,23 @@ its memory read and deletion are outside that latency timer.
 Every wave issues all 50 requests without retry or downsizing. After all responses settle,
 `concurrentCapacity` records the requested count, confirmed running count, refused count,
 elapsed time, baseline and current context PSS, paired PSS delta, and each refusal's code,
-HTTP status, message and count, **before deleting any successful creation**. A structured SDK
+HTTP status, message and count, **before deleting any successful creation**.
+
+A structured SDK
 `no_room` response produces `capacity_refused`; the tier's final status is `capacity_limited`
 if any wave is refused. This is a successful measurement. Later waves and tiers still run.
-Partial waves do not count as full-50 latency successes. All other creation errors, invalid
+Partial waves do not count as full-50 latency successes.
+
+All other creation errors, invalid
 running results, missing memory readings and failed cleanup remain fatal. The public API also
 uses `no_room` for unavailable admission, so a refusal is an observed admission result, not proof
 that physical RAM alone set the limit or that the fitted count is a universal maximum.
-After the checkpoint, teardown deletes every admitted sandbox once, in sequence, outside the
-creation timer and memory reading. All fifty creation requests remain concurrent. Teardown
+
+After the checkpoint, cleanup deletes every admitted sandbox once, in sequence, outside the
+creation timer and memory reading. All fifty creation requests remain concurrent. Cleanup
 does not add a second fifty-way mutation load; every delete is attempted and any failure is
 fatal, without retry. Raw failures retain nested SDK phase/status/code/public-message evidence
 while omitting request details, private error text and stacks.
-The one-box and ordinary-image jobs upload these raw records and append every wave's
-running/refused counts, memory and refusal to their GitHub job summaries, including on failure.
 
 The one-box collector reuses its node across all thirty 50-way batches. Its temporary listener
 pool is derived below the host kernel's ephemeral range so outgoing connections cannot race
@@ -201,7 +213,7 @@ observation, rather than establishing a physical memory ceiling or a runner-inde
 maximum. This node had no prior workload or retained allocator history, so its PSS is not
 comparable with the reused-node CI memory below. Neither set of totals measures memory per VM.
 
-## gVisor tier and the namespaced process mode
+## gVisor and namespaced process
 
 The server preset installs the pinned static release agent automatically. An independently
 configured gVisor agent must also be a static ELF; a GNU debug build with an image-controlled
@@ -219,12 +231,17 @@ The `gvisor` tier is the container backend with the engine's gVisor `runsc` runt
 20261109.0, Apache-2.0, deploy/gvisor.json): the same images, limits, ports, bridge and firewall,
 served beside containers wherever the engine lists `runsc`. A request naming `container` is never
 run by runsc and one naming `gvisor` never by runc. Each sandbox runs on gVisor's own kernel, not
-the host's (`uname -r` differs; `own-kernel` stays a VM's). What gVisor can't do as a container
-does is handled or refused by name: a node exec's deadline is kept inside the sandbox by the
-injected agent (`hermitbox-agent exec-deadline`), and only an agent-less workload's exec past its
-deadline is refused (`exec-timeout`); hostname egress policies are refused (Docker's embedded
-resolver is unreachable from gVisor's network stack); host FUSE devices are never mapped into
-it. Its syscall-heavy figure below is the systrap platform's cost per system call: runsc
+the host's (`uname -r` differs; `own-kernel` stays a VM's).
+
+What gVisor can't do as a container does is handled or refused by name:
+
+- The injected agent (`hermitbox-agent exec-deadline`) keeps a node exec's deadline inside the
+  sandbox. Only an agent-less workload's exec past its deadline is refused (`exec-timeout`).
+- Hostname egress policies are refused: Docker's embedded resolver is unreachable from gVisor's
+  network stack.
+- Host FUSE devices are never mapped into it.
+
+Its syscall-heavy figure below is the systrap platform's cost per system call: runsc
 already runs with directfs, the rootfs overlay and systrap's fast path, its documented defaults.
 Every tool and interpreter template (the Python and Node kernels, the browser, the desktop and
 SSH) runs on it, the browser with its own sandbox off and reported off, as in a default Docker
@@ -269,14 +286,14 @@ the host kernel's own.
 | Shell | Static agent fallback | Static agent fallback | Static agent shell | Static agent shell | Verified agentOS coreutils shell | The image's shell |
 | Isolation | Shared host kernel, namespaces and cgroups | gVisor's user-space kernel inside the container's namespaces and cgroups | Landlock, seccomp, process groups; dedicated UIDs when root; shared host network, policed in the kernel where `kernel-network-policy` is on, otherwise mutually trusted Internet workloads | The same Landlock, seccomp and limits inside its own user, mount, PID and IPC namespaces, a private /tmp, and its own empty network for network none; otherwise the host's network, policed as the plain mode's | Virtual kernel, WebAssembly and V8; shared unprivileged sidecar | Its own kernel on KVM; Firecracker monitor under Landlock and seccomp as an ordinary user; own network stack or none |
 | Kernel per sandbox | No | gVisor's own kernel per sandbox; not a guest kernel | No | No | No native kernel; a virtual kernel per VM | Yes, Linux 6.18.56 in each guest |
-| CPU enforcement | Per-sandbox cgroup quota and weight | The container's cgroup quota and weight | Where hermitboxd's cgroup is delegated, the sandbox's own cgroup quota (`cpu-limit`, [process-tier.md](process-tier.md#limits)); elsewhere admission reservation and best-effort nice, a ceiling refused; weights refused | As the plain process mode | Admission reservation; hard CPU limits/weights refused | Whole vCPUs, the guest's size; fractions and weights refused |
+| CPU enforcement | Per-sandbox cgroup quota and weight | The container's cgroup quota and weight | Where `hermitboxd`'s cgroup is delegated, the sandbox's own cgroup quota (`cpu-limit`, [process-tier.md](process-tier.md#limits)); elsewhere admission reservation and best-effort nice, a ceiling refused; weights refused | As the plain process mode | Admission reservation; hard CPU limits/weights refused | Whole vCPUs, the guest's size; fractions and weights refused |
 | Sleep retains files | Yes | Yes | Yes | Yes | SQLite root and explicit persistent data mount | Yes, its ext4 disk |
 | Egress policy | Bridge firewall (`host-firewall` with root's firewall loaded); hostname egress through host gateways | The container's bridge firewall; hostname egress refused | Where `kernel-network-policy` is on (root, the server preset's unit included, or CAP_BPF and CAP_NET_ADMIN with a delegated cgroup): per-sandbox cgroup programs give `host-firewall`, hostname egress, address rules and, from other machines, only the published ports ([bpf.md](bpf.md)); elsewhere only `network: none` | As the plain process mode, the same programs on its cgroup | `network: none`; hostname egress refused | Guest firewall and host-owned gateways ([vm.md](vm.md)) |
 | Application ingress | TCP/UDP according to host policy | TCP/UDP according to host policy; no hostname egress policy | Host TCP according to policy | Host TCP according to policy; none with network none, whose agent answers on listeners the node passes in | HTTP over TCP; no UDP, raw TCP, TLS passthrough or app WebSockets | Declared TCP through host-owned relays; UDP refused |
-| Sleep retains processes and terminals | Frozen container | Frozen sandbox | Its cgroup frozen where it has one, else a suspended process group | As the plain process mode | No; VM is disposed and recreated | As an ordinary user, yes: the guest's memory is written beside its disk and restored on a host of the same class; otherwise the guest stops and boots again |
+| Sleep retains processes and terminals | Suspended container | Suspended sandbox | Its cgroup suspended where it has one, else a suspended process group | As the plain process mode | No; VM is disposed and recreated | As an ordinary user, yes: the guest's memory is written beside its disk and restored on a host of the same class; otherwise the guest stops and boots again |
 
 agentOS 0.4.7 has no per-VM suspend operation in its published client. Suspending its shared
-sidecar would pause unrelated sandboxes, so it cannot implement sleep that retains processes.
+sidecar would also suspend unrelated sandboxes, so it cannot implement sleep that retains processes.
 The additive `memory-sleep` guarantee is false on this tier; data sleep still works. The collector
 records that unsupported alternative with n=0 and measures disposal plus recreation with
 filesystem validation instead.
@@ -386,8 +403,8 @@ above: cold create varies between runners by about a second at p50.
 Measured on a hosted `ubuntu-24.04` runner with KVM, as the runner's ordinary user, by
 `memory_acceptance` through the runtime a sandbox uses: an Alpine guest with 256 MiB and one vCPU,
 whose entrypoint keeps a counter going, slept and woken thirty times in a row. A sleep is the
-guest's signed freeze of its workload, flush and hold, the pause, the full snapshot into the
-runtime's private state and the monitor's retirement; a wake is the restore, the guest's signed
+guest's signed suspension of its workload, a flush and hold of its disk, the monitor stopping its
+vCPUs, the full snapshot into the runtime's private state and the monitor's retirement; a wake is the restore, the guest's signed
 resume (clock, host entropy and gateway ports) and its agent's answer through a new forwarder.
 
 | Measurement, ordinary-user VM, n=30 | p50 / p90 |
@@ -406,8 +423,9 @@ agent's first answer (126 to 132 ms).
 Three forks with memory of one sleeping source were made in 1.63 to 2.18 ms (a copy of the disk
 and links to the memory); two woke in 193.07 and 201.89 ms. The two forks and the source then each
 ran the source's process under its own hostname, and the 32 bytes each read from `/dev/urandom`
-first after its wake differed between all three; each fork refused the source's agent token. The
-source's workload appended 16 random bytes a line to its disk every 10 ms: the third fork,
+first after its wake differed between all three; each fork refused the source's agent token.
+
+The source's workload appended 16 random bytes a line to its disk every 10 ms: the third fork,
 refused its restore by another host class, booted the flushed disk with all 84 lines the memory
 held, and the first line each restored copy drew after its restore differed between all three.
 The guest kernel has no VM generation ID driver (`0` in each guest, as its configuration says),
@@ -452,12 +470,15 @@ milliseconds, n=30 for every cell.
 **The 100 ms goal is missed.** Forced-Wasm SDK create-to-first-byte p50 is **2,960.64 ms**;
 compiled `hermitbox run -- echo hello` first-byte p50 is **2,947.15 ms**. The normal process default
 is **990.38 ms** through the SDK and **968.53 ms** through the compiled CLI. These measurements
-include fresh creation and API running acknowledgement. The observed Wasm components are
+include fresh creation and API running acknowledgement.
+
+The observed Wasm components are
 **2,048.53 ms** to create acknowledgement and **907.84 ms** from acknowledgement to first echo;
 process is **983.06 ms** and **7.67 ms**, respectively. Percentiles of components do not add
-exactly to the percentile of their sum. The pinned sidecar's VM/root initialization and first
-command through its process/output bridge are on this measured path; a millisecond VM boot does
-not describe end-to-end hermitbox creation. These component timings locate the cost, without
+exactly to the percentile of their sum.
+
+The pinned sidecar's VM/root initialization and first command through its process/output bridge
+are on this measured path; a millisecond VM boot does not describe end-to-end Hermitbox creation. These component timings locate the cost, without
 claiming an isolated profiler attribution. No pre-created sandbox or relaxed product limit is
 used.
 
@@ -485,18 +506,27 @@ remains missed.
 
 ## Policy and convenience tools
 
-Hostname egress allow/deny is available on container nodes that announce
-`egress-hostnames` after root firewall installation. Each such sandbox has a dedicated bridge
-and HTTP/TLS gateways; no sandbox proxy setting can bypass the firewall. An ordinary-user node
-whose only tier is `vm` announces it too, with guest rules and host-owned gateways
-([vm.md](vm.md#as-an-ordinary-user)). A process node announces it, with `egress-addresses`, where its
-kernel network policy is on ([bpf.md](bpf.md)); elsewhere process and wasm return an explicit refusal.
-`network:none` remains the all-tiers network boundary.
-Workdir uses the `workload-options` feature; user selection is restricted to the operator
-container user. Metrics use cached tier counters and preserve null where unavailable.
-These policy fields are refused when the destination no longer announces the feature,
-including on a wake whose specification is unchanged. They are never silently dropped.
-The default Internet network remains compatible with old nodes.
-Git requires an image/userland installation on native tiers. The verified optional wasm Git
-package is staged with the distribution and loaded only on request. Stateful shells use pipes
-on every tier.
+- **Hostname egress.** Allow and deny lists are available on container nodes that announce
+  `egress-hostnames` after root firewall installation. Each such sandbox has a dedicated bridge
+  and HTTP/TLS gateways, and no sandbox proxy setting can bypass the firewall.
+- **Egress on other tiers.** An ordinary-user node whose only tier is `vm` announces
+  `egress-hostnames` too, with guest rules and host-owned gateways ([vm.md](vm.md#as-an-ordinary-user)).
+  A process node announces it, with `egress-addresses`, where its kernel network policy is on
+  ([bpf.md](bpf.md)); elsewhere process and wasm return an explicit refusal.
+- **No network.** `network:none` remains the all-tiers network boundary. The default Internet
+  network remains compatible with old nodes.
+- **Workdir and user.** Workdir uses the `workload-options` feature; user selection is restricted
+  to the operator container user.
+- **Metrics.** Metrics use cached tier counters and preserve null where unavailable.
+- **Git and shells.** Git needs an image or userland installation on native tiers. The verified
+  optional wasm Git package is staged with the distribution and loaded only on request. Stateful
+  shells use pipes on every tier.
+
+These policy fields are refused when the destination no longer announces the feature, including on
+a wake whose specification is unchanged. They are never silently dropped.
+
+## How this is tested
+
+The one-box and ordinary-image CI jobs upload their measurement summaries and raw records, on
+failure too. They append every wave's running and refused counts, memory and refusal to their
+GitHub job summaries.

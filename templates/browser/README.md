@@ -9,25 +9,37 @@
 
 <p>
   <a href="../../README.md">Hermitbox</a> ·
-  <a href="../../docs/README.md">Docs</a>
+  <a href="https://docs.hermitbox.dev/">Docs</a>
 </p>
 
-The donor is the official Playwright 1.65.0 Ubuntu noble image, pinned to its
-amd64 digest in [Dockerfile](Dockerfile). Its seven audited layers and 515
-package notices are summarized in [the image review](../../docs/licences/playwright.json);
-Ubuntu packages retain their licences under `/usr/share/doc`.
+A container image with Chromium's headless shell for the Hermitbox browser tool, reached through
+loopback listeners and expiring preview tokens. See [native-tools.md](../../docs/native-tools.md).
 
-The final image contains Chromium headless shell revision 1254, version
-158.0.8127.18 (BSD and retained third-party notices), and FFmpeg revision 1013
-(LGPL-2.1 and retained notices). The donor's full Chromium includes proprietary
-Widevine: that tree, Firefox and WebKit are removed before the sanitized filesystem
-is copied into a scratch final image. Thus no published layer contains Widevine.
-The headless shell keeps Chromium's sandbox enabled.
+## Contents
 
-[package-lock.json](package-lock.json) pins playwright-core 1.65.0 (Apache-2.0),
-http-proxy 1.18.1 and its MIT dependencies. [The npm review summary](../../docs/licences/browser.json) records the scope; full package licences and notices are installed under `/opt/hermitbox/browser/node_modules`. The launch and proxy wrappers are
-AGPL-3.0-only; browser and proxy listeners bind to loopback and preview access
-requires an expiring token. See [native-tools.md](../../docs/native-tools.md).
+The donor is the official Playwright 1.65.0 Ubuntu noble image, pinned to its amd64 digest in
+[Dockerfile](Dockerfile).
+
+The final image contains Chromium headless shell revision 1254, version 158.0.8127.18 (BSD and
+retained third-party notices), and FFmpeg revision 1013 (LGPL-2.1 and retained notices). The
+headless shell keeps Chromium's sandbox enabled.
+
+The donor's full Chromium includes proprietary Widevine. The build removes that tree, Firefox and
+WebKit before it copies the sanitized filesystem into a scratch final image, so no published layer
+contains Widevine.
+
+[package-lock.json](package-lock.json) pins playwright-core 1.65.0 (Apache-2.0), http-proxy 1.18.1
+and its MIT dependencies. The launch and proxy wrappers are AGPL-3.0-only; browser and proxy
+listeners bind to loopback and preview access requires an expiring token.
+
+## Licences
+
+The donor's seven audited layers and 515 package notices are summarized in
+[the image review](../../docs/licences/playwright.json); Ubuntu packages retain their licences
+under `/usr/share/doc`.
+
+[The npm review summary](../../docs/licences/browser.json) records the scope; full package
+licences and notices are installed under `/opt/hermitbox/browser/node_modules`.
 
 <p align="center">
   <picture>

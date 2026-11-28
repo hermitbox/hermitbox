@@ -2,10 +2,14 @@
 title: Connect GitHub Actions
 ---
 
-1. Host hermitbox at an address your Actions runner can reach; hosted runners cannot reach a private loopback install.
+# Connect GitHub Actions
+
+Run a command inside a Hermitbox sandbox from a GitHub Actions workflow step.
+
+1. Host Hermitbox at an address your Actions runner can reach; hosted runners cannot reach a private loopback install.
 2. Set repository Actions variable `HERMITBOX_API_URL` and secret `HERMITBOX_API_KEY`. Set variable
    `HERMITBOX_IMAGE` to `alpine:3.22` for containers; leave it empty for process or Wasm.
-3. Put this step in a workflow job. The Action runs hello and cleans up its sandbox.
+3. Put this step in a workflow job. The Action runs `echo hello` and deletes its sandbox.
 
 ```yaml
 - uses: hermitbox/hermitbox/action@v0.2.0

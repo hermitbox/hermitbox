@@ -9,8 +9,11 @@
 
 <p>
   <a href="https://github.com/hermitbox/hermitbox#readme">Hermitbox</a> ·
-  <a href="https://github.com/hermitbox/hermitbox/blob/main/docs/README.md">Docs</a>
+  <a href="https://docs.hermitbox.dev/">Docs</a>
 </p>
+
+Run and manage Hermitbox sandboxes from TypeScript and Node.js. Create sandboxes, run commands,
+stream output, transfer files, snapshot, and fork over the Hermitbox API.
 
 ## Install
 
@@ -52,21 +55,24 @@ On a host whose default tier is `process` or `wasm`, leave out `image`.
 
 ## Reference
 
-Durations are positive seconds or `s`, `m`, `h`, `d` strings. String commands use `sh -c`;
-argv bypasses the shell. Commands default to persistent storage; `cwd` overrides it.
-Paths are relative to persistent storage (`/data`). Binary data streams through the agent while
-running and through the node while stopped. No shell tools are required for file operations.
-Commands receive one generated idempotency key per call; no mutation retries automatically.
-Output capture and observation queues are bounded. Overflow is explicit; the result remains
-available. A missing exit is an unknown outcome. Disconnect does not terminate the process.
-`HermitboxError` preserves status, code and details. Credentials never enter serialized views.
+Durations are positive seconds or `s`, `m`, `h`, `d` strings. String commands use `sh -c`, and
+argv bypasses the shell. Commands run in persistent storage unless `cwd` overrides it.
+
+Paths are relative to persistent storage (`/data`). Binary data streams through the agent while the
+sandbox runs and through the node while it is stopped. File operations need no shell tools.
+
+Each call carries one generated idempotency key, and no mutation retries automatically. Output
+capture and observation queues are bounded: overflow is explicit, and the result stays available.
+
+A missing exit is an unknown outcome, and a disconnect does not end the process. `HermitboxError`
+keeps the status, code and details. Credentials never enter serialized views.
 
 | Method | Behavior |
 | --- | --- |
-| `hermitbox.sandbox(options \| id)` | Create with env, labels, name, workdir, user, autoDelete, egress, metadata or repo; name-only looks up; lookup wakes unless wake:false. |
-| `hermitbox.sandboxes(filters)` | Filter project handles by name, labels and state. |
-| `hermitbox.project()` | Project usage and limits. |
-| `hermitbox.run(image, command, options)` | Create, run and delete in a finally block. |
+| `hb.sandbox(options \| id)` | Create with env, labels, name, workdir, user, autoDelete, egress, metadata or repo; name-only looks up; lookup wakes unless wake:false. |
+| `hb.sandboxes(filters)` | Filter project handles by name, labels and state. |
+| `hb.project()` | Project usage and limits. |
+| `hb.run(image, command, options)` | Create, run and delete in a finally block. |
 | `box.run(command, options)` | Start immediately; return a native promise of the bounded result. |
 | `box.stream(command, options)` | Start immediately; iterate live {stream, data} chunks once. |
 | `stream.lines()` | Iterate complete stdout/stderr lines. |
@@ -156,11 +162,11 @@ available. A missing exit is an unknown outcome. Disconnect does not terminate t
 | `box.setIdle(duration)` | Set the idle timeout within the project ceiling. |
 | `box.metrics(options)` | Latest node sample, or retained minute series with since. |
 | `box.waitUntil(state, timeout)` | Poll the public state until reached or timed out. |
-| `hermitbox.template(options)` | Build copy/run/ready on a node and publish a snapshot version. |
+| `hb.template(options)` | Build copy/run/ready on a node and publish a snapshot version. |
 | `template.rebuild()` | Build a new immutable version from the same local context. |
-| `hermitbox.templates()` | List project template versions. |
-| `hermitbox.webhook(options)` | Register lifecycle delivery and show its secret once. |
-| `hermitbox.webhooks()` | List registrations without secrets. |
+| `hb.templates()` | List project template versions. |
+| `hb.webhook(options)` | Register lifecycle delivery and show its secret once. |
+| `hb.webhooks()` | List registrations without secrets. |
 | `webhook.delete()` | Delete this registration. |
 | `webhook.deadletters()` | Inspect exhausted deliveries. |
 
@@ -168,15 +174,28 @@ available. A missing exit is an unknown outcome. Disconnect does not terminate t
 exported with `Hermitbox`, `Sandbox`, `Snapshot`, `Process`, `Terminal`, `Files` and `HermitboxError`.
 See [agent security](../../docs/agent.md) and [tiers](../../docs/tiers.md).
 
-Git defaults to `repo`; clone changes that handle’s path. Tokens use a one-call credential helper, never a credential file. Public clone requires permitted internet and Git in the image/userland (the wasm Git package is staged on demand).
-Shells use serialized pipes with independent stdout/stderr markers. Search/tar budgets and link refusals are in [agent security](../../docs/agent.md).
-Container hostname egress requires the advertised host firewall feature; process sandboxes take it where their node announces kernel network policy ([bpf](../../docs/bpf.md)), and wasm refuses it with the tier named. Webhook signatures and retry limits are in [the API reference](../../docs/api.md).
-Git clone/push/pull default to five minutes; other Git operations use the normal command budget. Every method accepts a timeout override. Wasm clones keep metadata in persistent guest storage and checkout files in data; both survive stop and snapshots. Automatic background maintenance and all Git trace destinations are disabled during helper calls.
+Git works in `repo` by default, and a clone changes that handle's path. Tokens go through a
+one-call credential helper, never a credential file. A public clone needs permitted internet access
+and Git in the image or userland; the wasm tier stages its Git package on demand.
 
+Git clone, push and pull default to five minutes, and other Git operations use the normal command
+budget. Every method accepts a timeout override. Background maintenance and every Git trace
+destination stay off during helper calls.
 
-With the sandbox root in scope, the AI tools can also snapshot, fork an owned
-snapshot, sleep and wake the bound sandbox. Read-only access and subdirectory
-scopes omit these whole-sandbox actions.
+Wasm clones keep metadata in persistent guest storage and checkout files in data, and both survive
+stop and snapshots.
+
+Shells use serialized pipes with independent stdout and stderr markers. Search and tar budgets and
+link refusals are in [agent security](../../docs/agent.md).
+
+Container hostname egress needs the host firewall feature its node advertises. Process sandboxes
+take it where their node announces kernel network policy ([bpf](../../docs/bpf.md)), and wasm refuses
+it, naming the tier. Webhook signatures and retry limits are in [the API reference](../../docs/api.md).
+
+## AI integrations
+
+With the sandbox root in scope, the AI tools can also snapshot, fork an owned snapshot, sleep and
+wake the bound sandbox. Read-only access and subdirectory scopes omit these whole-sandbox actions.
 
 ### Vercel AI SDK
 
@@ -187,13 +206,11 @@ lets the model inspect files under `src`. Use `allow` to select individual tool 
 Large results identify the sandbox path and SDK method for the full contents.
 [Runnable example](../../examples/ai-vercel/read-project.ts)
 
-
 ### OpenAI Agents SDK
 
 Import `hermitboxTools` from `hermitbox/ai/openai` and pass its result to an Agent's
 `tools`. It accepts the same sandbox, directory and access options as the Vercel adapter.
 [Scripted runner example](../../examples/ai-openai/read-project.ts)
-
 
 ### Anthropic Messages SDK
 
@@ -201,7 +218,6 @@ Pass the result of `hermitboxTools(box, options)` from `hermitbox/ai/anthropic` 
 `client.beta.messages.toolRunner`. The runner sends the selected sandbox tools
 with the message and returns their results on its next turn.
 [Messages runner example](../../examples/ai-anthropic/read-project.ts)
-
 
 ### LangChain and LangGraph
 
@@ -225,14 +241,15 @@ Mastra accepts the tool record from `hermitbox/ai/mastra` in its Agent.
 LlamaIndex workflows accept the function tools from `hermitbox/ai/llamaindex`.
 [LlamaIndex project reader](../../examples/ai-llamaindex/read-project.ts)
 
-### Commands and ports for the model
+### Commands and ports
 
 `hermitboxTools(box, { commands: [['npm', 'test']], ports: [3000] })` lets the model run
 that exact argument vector and open the selected preview port. The run tool waits for the exit
-status. A background start returns a process ID for the output tool. Results include a truncation
-flag and a pointer to the SDK stream when output exceeds the model's budget. Vercel streams
-preliminary chunks. Mastra and LangGraph pass the chunks to the active stream writer. Read-only and
-subdirectory catalogs omit task and preview tools.
+status, and a background start returns a process ID for the output tool.
+
+Results include a truncation flag and a pointer to the SDK stream when output exceeds the model's
+budget. Vercel streams preliminary chunks, and Mastra and LangGraph pass the chunks to the active
+stream writer. Read-only and subdirectory catalogs omit task and preview tools.
 
 ### Rivet sandbox provider
 

@@ -2,10 +2,12 @@
 title: Connect Cursor
 ---
 
-On the machine where you ran the installer, the one-step setup is in [Use with your agent](../../agents.md):
-it needs no key. This page is for a remote install.
+# Connect Cursor
 
-1. Install the [hermitbox CLI](../cli.md) on the machine running Cursor's MCP process.
+Connect Cursor to a remote Hermitbox install over stdio.
+On the machine where you ran the installer, use the keyless setup in [Use with your agent](../../agents.md).
+
+1. Install the [Hermitbox CLI](../cli.md) on the machine running Cursor's MCP process.
 2. Start Cursor with `HERMITBOX_API_URL` and `HERMITBOX_API_KEY` in its private environment.
 3. Merge this into `.cursor/mcp.json`, restart, and ask for project defaults, a sandbox,
    hello and cleanup. Supply an image only for a container default.
@@ -14,8 +16,13 @@ it needs no key. This page is for a remote install.
 {
   "mcpServers": {
     "hermitbox": {
-      "type": "stdio", "command": "hermitbox", "args": ["mcp"],
-      "env": { "HERMITBOX_API_URL": "${env:HERMITBOX_API_URL}", "HERMITBOX_API_KEY": "${env:HERMITBOX_API_KEY}" }
+      "type": "stdio",
+      "command": "hermitbox",
+      "args": ["mcp"],
+      "env": {
+        "HERMITBOX_API_URL": "${env:HERMITBOX_API_URL}",
+        "HERMITBOX_API_KEY": "${env:HERMITBOX_API_KEY}"
+      }
     }
   }
 }

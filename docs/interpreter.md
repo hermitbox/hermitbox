@@ -1,25 +1,31 @@
 # Code interpreters
 
-A language context is a supervised process inside a native container or supported process sandbox. Its variables
-survive calls. The interpreter templates automatically start warming the default context at agent startup;
-`box.python()` or `box.javascript()` reuses it and waits for its Jupyter-ready handshake. HTTP health stays responsive while scientific imports warm. Named contexts are independent. The process
-appears in `box.processes()` and its id/PID appears in `box.kernels()`.
+Run persistent Python and JavaScript code contexts inside a container or process sandbox. Variables
+survive across calls, and plots return as PNG bytes.
 
 ```sh
+# Warm the Python and Node interpreter templates.
 hermitbox template create python-interpreter
 hermitbox template create node-interpreter
+
+# Run Python in a sandbox from the warmed template.
 hermitbox sandbox python -c 'print(2+2)'
 ```
 
-The CLI without an id creates and deletes a sandbox from the warmed Python template. With an
-id it attaches to that sandbox. Without `-c` it keeps a multiline REPL; Jupyter's `is_complete`
+The CLI without a sandbox ID creates and deletes a sandbox from the warmed Python template. With
+an ID it attaches to that sandbox. Without `-c` it keeps a multiline REPL; Jupyter's `is_complete`
 reply decides when to submit input. Ctrl-C interrupts the kernel.
+
+## Run code in a context
 
 ### Start a context
 
 ```ts
 // A sandbox from the warmed Python template.
-const box = await hb.sandbox({ template: 'python-interpreter', isolation: 'container' })
+const box = await hb.sandbox({
+  template: 'python-interpreter',
+  isolation: 'container',
+})
 
 // The default Python context, already warming.
 const py = await box.python()
@@ -75,21 +81,33 @@ await analysis.close()
 ### Interrupt, restart and close
 
 ```ts
+// Interrupt running code, restart the kernel, then close the context.
 await py.interrupt()
 await py.restart()
 await py.close()
 
+// Delete the sandbox when you're done.
 await box.delete()
 ```
 
 Python has the same handles in synchronous and asynchronous client contexts. `result.png` is
-`bytes`; TypeScript returns `Uint8Array`. Python `kernel.run` in an asynchronous context starts
-an eager task, so an interrupt can be issued while awaiting that task. `stream` yields events
-as they arrive. Every MIME bundle and its metadata remains available in `result.results` and
+`bytes`; TypeScript returns `Uint8Array`.
+
+Python `kernel.run` in an asynchronous context starts an eager task, so an interrupt can be issued
+while awaiting that task. `stream` yields events as they arrive.
+
+Every MIME bundle and its metadata remains available in `result.results` and
 `result.events`; the convenience views search the last representation of each MIME type.
 `stdout`, `stderr` and structured `error = {name, value, traceback}` remain separate.
 
 ## Agent contract
+
+The interpreter templates start warming the default context at agent startup, and `box.python()`
+or `box.javascript()` reuses it and waits for its Jupyter-ready handshake. HTTP health stays
+responsive while scientific imports warm. Named contexts are independent.
+
+A context is a supervised process: it appears in `box.processes()`, and its ID and PID appear in
+`box.kernels()`.
 
 The [Rust-owned agent document](../agent/openapi.json) advertises `kernelsVersion: 1` on health,
 independently of agent API version 2. Public control and node protocols are unchanged.
@@ -113,30 +131,37 @@ independently of agent API version 2. Public control and node protocols are unch
 | `done` | Nullable `executionCount`, `status` (`ok`, `error`, or an explicit transport/timeout state). |
 
 Language errors are result data. Missing completion or a broken transport is an unknown outcome;
-neither SDK retries code. A dead context stays dead until explicitly restarted. Executions are
-serialized per context; interrupt/close do not wait on the execution mutex. Queues and capture
-are bounded, timeouts enforce capability limits, and timeout kills the kernel instead of
-allowing its code to continue silently. The default is 30 seconds, or the token's lower ceiling
+neither SDK retries code. A dead context stays dead until explicitly restarted.
+
+Executions are serialized per context; interrupt/close do not wait on the execution mutex. Queues
+and capture are bounded, timeouts enforce capability limits, and timeout kills the kernel instead of
+allowing its code to continue silently.
+
+The default timeout is 30 seconds, or the token's lower ceiling
 when a project sets one; the SDKs send a timeout only when the caller names it, so the agent's
 default applies otherwise. Each sandbox holds at most 16 contexts.
+
 MCP tools `run_python` and `run_javascript` use these same owners and return image MIME output
 as MCP image content, alongside text events.
 
 Connection files are mode 0600 in a private temporary directory outside persistent data.
 Container Jupyter channels use a random HMAC key on sandbox-local loopback. Process kernels
 use abstract Unix sockets inside the supervisor's enforced Landlock ABI 6 scope; they add no
-TCP listener. A plain pathname socket is insufficient for shared-UID isolation. The owner's
+TCP listener.
+
+A plain pathname socket is insufficient for shared-UID isolation. The owner's
 connection succeeds while a separate same-UID agent cannot connect. Fresh signed scope proof from every managed peer is required; unverified
 legacy peers or unknown process history keep native tools off with a reason.
 
 The agent launches kernel executables directly, never a `jupyter` command. Container images
 run as the sandbox user with existing resource limits. Process kernels lazily fetch the
 [verified upstream bundle](native-tools.md#process-tools), using its unchanged Python/Node
-builds, bundle-owned libraries and host glibc >=2.34. They currently refuse `network: none`
-because private channels cannot yet be prebound under that policy; ordinary egress denial
-remains enforced. Wasm refuses native contexts. CI runs both installed kernels through
-the TypeScript and sync/async Python SDKs, including state, charts, errors, interrupt and
-restart. Startup measurements are in [speed.md](speed.md).
+builds, bundle-owned libraries and host glibc >=2.34.
+
+They currently refuse `network: none` because private channels cannot yet be prebound under that
+policy; ordinary egress denial remains enforced. Wasm refuses native contexts. Startup measurements
+are in [speed.md](speed.md).
+
 Snapshots preserve data, not live Python variables; waking a stopped sandbox starts a fresh
 kernel. Live state exists only while that kernel survives.
 
@@ -178,6 +203,11 @@ API without copying upstream code or implementing a wire server.
 
 Python preloads NumPy, pandas and pyplot, renders inline PNG/SVG with Agg, and registers JSON
 representations for scalar values and DataFrame rows. Other installed scientific packages load
-on demand. Measurements and their limits are in [speed.md](speed.md). The
+on demand. Measurements and their limits are in [speed.md](speed.md).
+
+## How this is tested
+
+CI runs both installed kernels through the TypeScript and sync/async Python SDKs, including state,
+charts, errors, interrupt and restart. The
 [acceptance suite](../control/e2e/interpreter.e2e.test.ts) covers both templates, both SDK modes,
 state, named contexts, PNG, traceback, interrupt, restart, dead processes, MCP and the CLI.
