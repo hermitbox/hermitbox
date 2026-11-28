@@ -182,6 +182,7 @@ Each line records one choice hermitbox has made and why. A change that makes a n
 - `proof.yml` posts a `proof` status from the newest dispatch of each of the four proving workflows on a commit. Main's ruleset requires `proof`, a pull request, and no force-push or deletion, because a skipped job counts as passed and so cannot carry this.
 - A quick push or a pull request runs only the suites its changed files reach. A file nobody named reaches every suite, and a job outside them still runs and passes with its steps skipped.
 - Rust jobs compile through sccache from a cache that only pushes to main publish; branches, pull requests and dispatches read it.
+- Control's end-to-end suites run in 4 shards balanced by bun's `--timings` from `.github/e2e-timings.json` (per-file durations a CI run measured), and the acceptance steps that read none of their output run in their own job beside them, because one runner took them in series for over two hours on every proof.
 - Every pinned build input is fetched under one retry policy and checked against its digest, so a registry outage gets a retry, never a rerun until it passes.
 - Ubuntu test fixtures try an ordered list of signed mirrors until one serves every index; apt's signature checks keep the plain-HTTP mirror safe.
 - `hermitboxd`'s dependencies pass `cargo deny`, `Cargo.lock` is committed, and every build runs with `--locked`, because the daemon runs as root on every node.
