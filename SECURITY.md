@@ -4,7 +4,8 @@ Please don't open a public issue for a security problem.
 
 ## Reporting
 
-Report it privately on GitHub: **[Report a vulnerability](https://github.com/hermitbox/hermitbox/security/advisories/new)**.
+Report it privately on GitHub: **[Report a vulnerability](https://github.com/hermitbox/hermitbox/security/advisories/new)**,
+or by email to `security@hermitbox.dev`.
 Say what is affected, how to reproduce it, and what someone could do with it. You will hear back,
 and you'll be told when it is fixed and whether you want to be credited.
 
