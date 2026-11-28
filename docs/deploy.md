@@ -2,7 +2,7 @@
 # Deploy the release image
 
 ```sh
-docker run -p 8080:8080 ghcr.io/hermitbox/hermitbox:0.2.0
+docker run -p 8080:8080 ghcr.io/hermitbox/hermitbox:0.2.1
 ```
 
 Open the public root address for the welcome page and caller examples. If HERMITBOX_BOOTSTRAP_API_KEY is set, it supplies the first key and is never logged; otherwise the first successful start prints the initial API key once. See [hosting](hosting.md) for platform files and exact validation boundaries. Set HERMITBOX_API_URL to
@@ -21,7 +21,7 @@ The [one-command installer](install.md) runs the same supervisor as an ordinary 
 Docker creates the image's state volume automatically. For a named persistent volume:
 
 ```sh
-docker run --name hermitbox -p 8080:8080 -v hermitbox:/var/lib/hermitbox ghcr.io/hermitbox/hermitbox:0.2.0
+docker run --name hermitbox -p 8080:8080 -v hermitbox:/var/lib/hermitbox ghcr.io/hermitbox/hermitbox:0.2.1
 ```
 
 `docker compose up --build` uses the root docker-compose.yml with a named state volume.

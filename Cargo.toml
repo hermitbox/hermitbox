@@ -160,7 +160,7 @@ default-members = [".", "agent"]
 resolver = "3"
 
 [workspace.package]
-version = "0.2.0"
+version = "0.2.1"
 
 [workspace.dependencies]
 hermitbox-agent = { path = "agent", version = "0.2", default-features = false }
