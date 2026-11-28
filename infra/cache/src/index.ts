@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 /**
- * The input mirror at cache.hermitbox.dev: pinned build inputs CI downloads, kept in R2 under
+ * The input mirror at cache.hbx.sh: pinned build inputs CI downloads, kept in R2 under
  * their SHA-256 so a run reads them here when their upstream is down. Anyone may read; readers
  * check every digest themselves, so the mirror is a cache they never trust. Only main's CI writes
  * (`oidc.ts`), and a write is kept only when its bytes hash to the name it is written under.

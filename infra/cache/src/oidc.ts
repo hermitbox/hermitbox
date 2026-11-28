@@ -30,7 +30,7 @@ export const POLICY: Policy = {
   issuer: GITHUB_ACTIONS,
   // GitHub's OIDC discovery document names this key set (GITHUB_ACTIONS/.well-known/openid-configuration).
   jwks: `${GITHUB_ACTIONS}/.well-known/jwks`,
-  audience: 'https://cache.hermitbox.dev',
+  audience: 'https://cache.hbx.sh',
   repository: 'hermitbox/hermitbox',
   ref: 'refs/heads/main',
   events: ['push', 'workflow_dispatch'],

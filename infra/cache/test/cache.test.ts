@@ -19,7 +19,7 @@ import { Keys, POLICY } from '../src/oidc.ts'
 const sha256 = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex')
 const BYTES = new TextEncoder().encode('pinned upstream archive\u0000')
 const DIGEST = sha256(BYTES)
-const ORIGIN = 'https://cache.hermitbox.dev'
+const ORIGIN = 'https://cache.hbx.sh'
 
 async function collect(stream: ReadableStream<Uint8Array>) {
   return new Uint8Array(await new Response(stream).arrayBuffer())

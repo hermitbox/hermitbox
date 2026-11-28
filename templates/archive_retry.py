@@ -40,7 +40,7 @@ NETWORK_ERRORS = (urllib.error.URLError, ConnectionError, TimeoutError, ssl.SSLE
                   http.client.HTTPException)
 # The content-addressed copy of pinned inputs that main's CI keeps (infra/cache/). An empty
 # HERMITBOX_INPUT_MIRROR turns it off.
-INPUT_MIRROR = 'https://cache.hermitbox.dev'
+INPUT_MIRROR = 'https://cache.hbx.sh'
 # A mirror that answers at all answers at once; a stalled one costs this, not the origin's timeout.
 MIRROR_TIMEOUT = datetime.timedelta(seconds=10).total_seconds()
 SHA256 = re.compile(r'[0-9a-f]{64}')

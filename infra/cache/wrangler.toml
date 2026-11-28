@@ -6,9 +6,9 @@ main = "src/index.ts"
 compatibility_date = "2026-11-01"
 workers_dev = false
 
-# A Custom Domain: Cloudflare makes cache.hermitbox.dev's DNS record and certificate itself.
+# A Custom Domain: Cloudflare makes cache.hbx.sh's DNS record and certificate itself.
 routes = [
-  { pattern = "cache.hermitbox.dev", custom_domain = true },
+  { pattern = "cache.hbx.sh", custom_domain = true },
 ]
 
 [[r2_buckets]]

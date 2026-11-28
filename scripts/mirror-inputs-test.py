@@ -114,7 +114,7 @@ class UploadTests(unittest.TestCase):
         self.assertEqual(self.methods(), [('HEAD', path), ('GET', '/token'), ('PUT', path)])
         token_request = self.server.requests[1]
         self.assertEqual(urllib.parse.parse_qs(urllib.parse.urlsplit(token_request[1]).query),
-                         {'api-version': ['2.0'], 'audience': ['https://cache.hermitbox.dev']})
+                         {'api-version': ['2.0'], 'audience': ['https://cache.hbx.sh']})
         self.assertEqual(self.server.requests[2][2]['Authorization'], 'Bearer ' + ID_TOKEN)
         self.assertIn('1 uploaded, 0 present, 0 skipped, 0 failed', self.output)
 
