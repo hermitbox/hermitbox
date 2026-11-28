@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 /** Owned installation paths and no-follow preflight. The user preset never writes beyond
  * its home, including when XDG variables or existing links point elsewhere. */
-import { existsSync, lstatSync, realpathSync } from 'node:fs'
+import { existsSync, lstatSync, readFileSync, realpathSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { clientConfigPath } from './client-config.ts'
@@ -37,10 +37,38 @@ export function ownedPath(path: string, home: string, uid = process.getuid?.()) 
       }
     }
     const entry = lstatSync(current)
-    if (entry.isSymbolicLink() || entry.uid !== uid || entry.mode & 0o022)
+    const groupWritable = (entry.mode & 0o020) !== 0 && !privateGroup(entry.gid, uid)
+    if (entry.isSymbolicLink() || entry.uid !== uid || entry.mode & 0o002 || groupWritable)
       throw new Error(`Managed path must be owned and not writable by others: ${current}`)
   }
   return resolve(path)
+}
+/** Whether `gid` is the user-private group of `uid`: the owner's primary group, with no other
+ * member and no other account's primary group, as /etc/passwd and /etc/group say. Group write on such
+ * a group (umask 002, the default on Debian and Ubuntu) reaches the owner alone. This is the rule of
+ * Debian's OpenSSH for the same check. A group the files don't list (from LDAP, say) is not private. */
+export function privateGroup(gid: number, uid: number | undefined, files = accountFiles()) {
+  if (uid === undefined) return false
+  const accounts = files.passwd.split('\n').map((line) => line.split(':'))
+  const owner = accounts.find((fields) => fields[2] === String(uid))
+  if (owner?.[3] !== String(gid)) return false
+  if (accounts.some((fields) => fields[3] === String(gid) && fields[2] !== String(uid))) return false
+  const group = files.group
+    .split('\n')
+    .map((line) => line.split(':'))
+    .find((fields) => fields[2] === String(gid))
+  if (group === undefined) return false
+  return (group[3] ?? '').split(',').every((member) => member === '' || member === owner[0])
+}
+function accountFiles() {
+  const read = (path: string) => {
+    try {
+      return readFileSync(path, 'utf8')
+    } catch {
+      return ''
+    }
+  }
+  return { passwd: read('/etc/passwd'), group: read('/etc/group') }
 }
 export function userPaths(env = process.env, home = realpathSync(homedir())): LocalPaths {
   const base = (name: string, fallback: string) =>

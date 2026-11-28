@@ -68,6 +68,16 @@ test.skipIf(!hasDatabase)(
         { at: from, metrics: sample },
         { at: next, metrics: { ...sample, cpuCores: 0.13 } },
       ])
+      expect(await (await ctx.request(`/sandboxes/${id}/metrics`)).json()).toEqual({
+        at: next,
+        metrics: { ...sample, cpuCores: 0.13 },
+      })
+      expect(await (await ctx.request(`/sandboxes/${id}/metrics?since=${from}`)).json()).toEqual({
+        samples: [
+          { at: from, metrics: sample },
+          { at: next, metrics: { ...sample, cpuCores: 0.13 } },
+        ],
+      })
       expect(calls.every((method) => method.startsWith('GET '))).toBe(true)
       expect(calls).toContain(`GET /v1/sandboxes/${id}/metrics/stream`)
       expect((await ctx.request(`/sandboxes/${id}/metrics/stream?since=bad&follow=false`)).status).toBe(
