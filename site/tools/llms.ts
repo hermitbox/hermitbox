@@ -25,12 +25,12 @@ const external = (value: string) => /^(?:[a-z][a-z\d+.-]*:|\/\/|#)/i.test(value)
 /** Rewrites a page's relative links: another page's to its twin, any other file's to GitHub at `sha`. */
 export function twinMarkdown(page: Page, routes: Map<string, string>, sha: string) {
   const { body } = source(page.file)
-  const links: Array<{ start: number; end: number; url: string }> = []
+  const links: Array<{ start: number; end: number; url: string; kind: string }> = []
   const visit = (node: Node) => {
     if ((node.type === 'link' || node.type === 'definition') && node.url && !external(node.url)) {
       const start = node.position?.start.offset
       const end = node.position?.end.offset
-      if (start !== undefined && end !== undefined) links.push({ start, end, url: node.url })
+      if (start !== undefined && end !== undefined) links.push({ start, end, url: node.url, kind: node.type })
     }
     for (const child of node.children ?? []) visit(child)
   }
@@ -52,9 +52,25 @@ export function twinMarkdown(page: Page, routes: Map<string, string>, sha: strin
       })()
       replacement = `https://github.com/hermitbox/hermitbox/${kind}/${sha}/${file}${target.hash}`
     }
+    // The destination follows the label: after the last `](` of a link, after `]:` of a definition.
+    // Searching from there leaves a label that repeats its destination (`[tiers.md](tiers.md)`) alone.
     const text = out.slice(link.start, link.end)
-    out = out.slice(0, link.start) + text.replace(link.url, replacement) + out.slice(link.end)
+    const from = link.kind === 'definition' ? text.indexOf(']:') : text.lastIndexOf('](')
+    const at = text.indexOf(link.url, Math.max(from, 0))
+    if (from < 0 || at < 0) throw new Error(`Cannot place the destination of ${link.url} in ${page.file}`)
+    out = out.slice(0, link.start + at) + replacement + out.slice(link.start + at + link.url.length)
   }
+  const left: string[] = []
+  const check = (node: Node) => {
+    // Without a configured origin, a twin's links are root-relative (`/v0.2.0/tiers.md`), which is resolved.
+    const url = node.url
+    if ((node.type === 'link' || node.type === 'definition') && url && !external(url) && !url.startsWith('/'))
+      left.push(url)
+    for (const child of node.children ?? []) check(child)
+  }
+  check(fromMarkdown(out) as Node)
+  if (left.length)
+    throw new Error(`Relative links left in the Markdown twin of ${page.file}: ${left.join(', ')}`)
   return out.trim()
 }
 
