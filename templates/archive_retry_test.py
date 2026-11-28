@@ -311,5 +311,25 @@ class InputMirrorTests(ArchiveFixture):
         self.assertEqual(headers.get('User-Agent'), 'fixture')
 
 
+class IdentityTests(ArchiveFixture):
+    def test_every_request_names_hermitbox_and_its_repository(self):
+        mirrored = self.input_mirror()
+        self.server.script['/archive'] = [HTTPStatus.SERVICE_UNAVAILABLE, PAYLOAD]
+        self.assertEqual(self.retrieve(sha256=DIGEST), PAYLOAD)
+        self.assertEqual(self.paths(), [mirrored, '/archive', '/archive'])
+        agents = {headers.get('User-Agent') for _, headers in self.server.requests}
+        self.assertEqual(agents, {archive_retry.USER_AGENT})
+        self.assertIn('https://github.com/hermitbox/hermitbox', archive_retry.USER_AGENT)
+        self.assertNotIn('Python-urllib', archive_retry.USER_AGENT)
+
+    def test_a_callers_own_user_agent_is_kept_whatever_its_case(self):
+        self.server.script['/archive'] = [PAYLOAD]
+        self.assertEqual(self.retrieve(headers={'user-agent': 'fixture'}), PAYLOAD)
+        (_, headers), = self.server.requests
+        self.assertEqual(headers.get('User-Agent'), 'fixture')
+        self.assertEqual(archive_retry.identified({'Accept': 'x'}),
+                         {'Accept': 'x', 'User-Agent': archive_retry.USER_AGENT})
+
+
 if __name__ == '__main__':
     unittest.main()
