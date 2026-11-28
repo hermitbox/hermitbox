@@ -22,7 +22,7 @@ const page = routePath('agents')
       {agents.map(([id, name]) => <a class="hb-agent__target" href={`${page}#${id}`}><Fragment set:html={art.plug} /><small>add to</small>{name}</a>)}
     </div>
   </div>
-  <div class="hb-agent__foot">agents can read every page: <a href={`${routePath('index')}llms.txt`}>llms.txt</a> · <a href={`${routePath('index')}llms-full.txt`}>llms-full.txt</a></div>
+  <div class="hb-agent__foot">Linux (x86_64 or aarch64), no root, no Docker. Agents can read every page: <a href={`${routePath('index')}llms.txt`}>llms.txt</a> · <a href={`${routePath('index')}llms-full.txt`}>llms-full.txt</a></div>
 </section>
 <Default />
 <script src="../copy.js"></script>

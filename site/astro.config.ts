@@ -44,7 +44,7 @@ export default defineConfig({
       sidebar: [
         { label: 'Use with your agent', link: '/agents/' },
         {
-          label: 'Host hermitbox',
+          label: 'Host Hermitbox',
           items: [{ label: 'Overview', link: '/hosting/' }, { autogenerate: { directory: 'host' } }],
         },
         {

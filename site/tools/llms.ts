@@ -131,7 +131,7 @@ export function writeLlms(directory: string, pages: Page[], sha: string) {
   const index = [
     '# Hermitbox',
     '',
-    '> Hermitbox runs sandboxes on Linux hosts you own. Install it with `curl -fsSL https://hbx.sh | sh` as an ordinary user; it asks nothing. Connect an agent to `hermitbox mcp`, which reads the credentials the installer saved. Each link below is a page as Markdown.',
+    '> Hermitbox runs sandboxes on Linux hosts you own. Install it on Linux (`x86_64` or `aarch64`), with no root and no Docker, using `curl -fsSL https://hbx.sh | sh`; it asks nothing. Connect an agent to `hermitbox mcp`, which reads the credentials the installer saved. Each link below is a page as Markdown.',
     '',
     `Everything in one file: ${absolute(`${routePath('index')}llms-full.txt`)}`,
   ]
