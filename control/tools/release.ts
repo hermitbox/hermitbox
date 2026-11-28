@@ -4,6 +4,7 @@
 /** Build the CLI/control/edge binaries and deterministic runtime assets for the same Cargo release. */
 import { cpSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { lockfileDrift } from './release-lockfiles.ts'
 
 const root = new URL('../../', import.meta.url).pathname
 const version = /^version = "([^"]+)"/m.exec(readFileSync(join(root, 'Cargo.toml'), 'utf8'))?.[1]
@@ -30,6 +31,8 @@ if (mode !== 'build' && mode !== 'build-cli') {
 }
 if (mode === 'check') {
   if (readFileSync(target, 'utf8') !== contents) throw new Error('Release version drift')
+  const drift = lockfileDrift(root)
+  if (drift.length > 0) throw new Error(`Cargo.lock release version drift:\n${drift.join('\n')}`)
   process.exit(0)
 }
 mkdirSync(join(root, 'control/src/generated'), { recursive: true })
