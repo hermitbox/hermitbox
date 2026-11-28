@@ -32,6 +32,13 @@ test('an address without a version goes to the current version', async () => {
     expect(answer.headers.get('location')).toBe(location)
   }
 })
+test("a version's root without its slash goes to that version's index", async () => {
+  const answer = await get(CURRENT.slice(0, -1))
+  expect(answer.status).toBe(StatusCodes.MOVED_TEMPORARILY)
+  expect(answer.headers.get('location')).toBe(CURRENT)
+  const older = await get('/v0.1.0?x=1')
+  expect(older.headers.get('location')).toBe('/v0.1.0/?x=1')
+})
 test('llms.txt is served from the current version at the root', async () => {
   const answer = await get('/llms.txt')
   expect(answer.status).toBe(StatusCodes.OK)

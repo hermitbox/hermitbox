@@ -16,7 +16,7 @@ import { HERMITBOX_VERSION } from '../../../control/src/generated/release.ts'
 
 export const PRODUCTION_HOST = 'docs.hermitbox.dev'
 export const CURRENT = `/v${HERMITBOX_VERSION}/`
-const VERSIONED = /^\/v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?\//
+const VERSIONED = /^\/v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\/|$)/
 const AGENT_FILES = new Set(['/llms.txt', '/llms-full.txt'])
 
 type Env = { ASSETS: { fetch(request: Request): Promise<Response> } }
@@ -46,7 +46,15 @@ export default {
     let answer: Response
     if (AGENT_FILES.has(url.pathname))
       answer = await asset(env, request, url, `${CURRENT}${url.pathname.slice(1)}`)
-    else if (VERSIONED.test(url.pathname)) answer = await asset(env, request, url, url.pathname + url.search)
+    else if (VERSIONED.test(url.pathname))
+      // A version's root without its slash (`/v0.2.0`) goes to its index, like every other directory.
+      answer =
+        url.pathname.endsWith('/') || url.pathname.split('/').length > 2
+          ? await asset(env, request, url, url.pathname + url.search)
+          : new Response(null, {
+              status: StatusCodes.MOVED_TEMPORARILY,
+              headers: { location: `${url.pathname}/${url.search}` },
+            })
     else
       answer = new Response(null, {
         status: StatusCodes.MOVED_TEMPORARILY,
