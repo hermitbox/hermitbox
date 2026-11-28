@@ -38,6 +38,16 @@ function moved(): Response {
   return new Response(null, { status: StatusCodes.MOVED_TEMPORARILY, headers: { location: REPOSITORY } })
 }
 
+/**
+ * The release host failed. Answered as a script, not an HTTP error: `curl -f` drops an error's
+ * body, so `sh` would run nothing and succeed. This way the install stops, with the reason.
+ */
+function failed(method: string): Response {
+  return new Response(method === 'HEAD' ? null : absent('the release host answered an error; try again'), {
+    headers: { 'content-type': SCRIPT, 'cache-control': 'no-store' },
+  })
+}
+
 async function script(
   asset: string,
   missing: string,
@@ -46,25 +56,25 @@ async function script(
 ): Promise<Response> {
   // By status: a found script keeps its lifetime, a missing one is asked again within a minute (a
   // release published after someone asked must show), and an error is never kept.
-  const upstream = await fetch(asset, {
-    redirect: 'follow',
-    cf: {
-      cacheEverything: true,
-      cacheTtlByStatus: { '200-299': cacheSeconds, '404': MISSING_CACHE_S, '400-599': 0 },
-    },
-  })
+  let upstream: Response
+  try {
+    upstream = await fetch(asset, {
+      redirect: 'follow',
+      cf: {
+        cacheEverything: true,
+        cacheTtlByStatus: { '200-299': cacheSeconds, '404': MISSING_CACHE_S, '400-599': 0 },
+      },
+    })
+  } catch {
+    // No answer at all (a refused or reset connection) stops the install the same way an error does.
+    return failed(method)
+  }
   if (upstream.status === StatusCodes.NOT_FOUND) {
     return new Response(method === 'HEAD' ? null : absent(missing), {
       headers: { 'content-type': SCRIPT, 'cache-control': `public, max-age=${MISSING_CACHE_S}` },
     })
   }
-  if (!upstream.ok) {
-    // Answered as a script, not an HTTP error: `curl -f` drops an error's body, so `sh` would run
-    // nothing and succeed. This way the install stops, with the reason.
-    return new Response(method === 'HEAD' ? null : absent('the release host answered an error; try again'), {
-      headers: { 'content-type': SCRIPT, 'cache-control': 'no-store' },
-    })
-  }
+  if (!upstream.ok) return failed(method)
   return new Response(method === 'HEAD' ? null : upstream.body, {
     headers: { 'content-type': SCRIPT, 'cache-control': `public, max-age=${cacheSeconds}` },
   })

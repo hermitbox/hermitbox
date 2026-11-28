@@ -9,7 +9,7 @@
  *
  * Not for Cloudflare's own streams, which the stand-ins below replace with node:crypto.
  */
-import { beforeEach, expect, test } from 'bun:test'
+import { afterEach, beforeEach, expect, setSystemTime, test } from 'bun:test'
 import { createHash } from 'node:crypto'
 import { StatusCodes } from 'http-status-codes'
 import { MINUTE_MS, MINUTE_S } from '../../../control/src/durations.ts'
@@ -101,18 +101,19 @@ beforeEach(async () => {
   const jwk = await crypto.subtle.exportKey('jwk', pair.publicKey)
   fetched = []
   now = Date.parse('2026-11-28T12:00:00Z')
-  const keys = new Keys(
-    POLICY.jwks,
-    async (url) => {
-      fetched.push(url)
-      return Response.json({
-        keys: [{ kty: jwk.kty, n: jwk.n, e: jwk.e, kid: KID, alg: 'RS256', use: 'sig' }],
-      })
-    },
-    () => now,
-  )
+  setSystemTime(now)
+  const keys = new Keys(POLICY.jwks, async (url) => {
+    fetched.push(url)
+    return Response.json({
+      keys: [{ kty: jwk.kty, n: jwk.n, e: jwk.e, kid: KID, alg: 'RS256', use: 'sig' }],
+    })
+  })
   bucket = new MemoryBucket()
   worker = mirror(keys, platform)
+})
+
+afterEach(() => {
+  setSystemTime()
 })
 
 const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url')
@@ -314,9 +315,11 @@ test('the key set is kept, and fetched again only when stale or for an unknown k
   await put(BYTES, DIGEST, await token({}, { kid: 'rotated-key' }))
   expect(fetched).toHaveLength(1)
   now += 2 * MINUTE_MS
+  setSystemTime(now)
   await put(BYTES, DIGEST, await token({}, { kid: 'rotated-key' }))
   expect(fetched).toHaveLength(2)
   now += 11 * MINUTE_MS
+  setSystemTime(now)
   await put(BYTES)
   expect(fetched).toHaveLength(3)
 })
