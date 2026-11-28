@@ -12,10 +12,37 @@ export default defineConfig({
   build: { inlineStylesheets: 'always' },
   integrations: [
     starlight({
-      title: 'hermitbox',
+      title: 'Hermitbox',
       description: 'Sandboxes on Linux hosts you own.',
+      favicon: '/favicon.svg',
       customCss: ['./src/style.css'],
+      // The design system, vendored unchanged under public/design-system/ (design-system.lock.json).
+      head: [
+        { tag: 'link', attrs: { rel: 'stylesheet', href: `${base}design-system/tokens.css` } },
+        { tag: 'link', attrs: { rel: 'stylesheet', href: `${base}design-system/components/bundle.css` } },
+      ],
+      components: {
+        Footer: './src/components/Footer.astro',
+        Head: './src/components/Head.astro',
+        SiteTitle: './src/components/SiteTitle.astro',
+      },
+      // Code is deep water in both themes, square, in the design system's mono.
+      expressiveCode: {
+        themes: ['github-dark-default'],
+        styleOverrides: {
+          borderRadius: '0',
+          borderColor: 'var(--border-strong)',
+          codeBackground: 'var(--code-bg)',
+          codeFontFamily: 'var(--font-mono)',
+          uiFontFamily: 'var(--font-mono)',
+          frames: {
+            editorTabBarBackground: 'var(--surface-sunk)',
+            terminalTitlebarBackground: 'var(--surface-sunk)',
+          },
+        },
+      },
       sidebar: [
+        { label: 'Use with your agent', link: '/agents/' },
         {
           label: 'Host hermitbox',
           items: [{ label: 'Overview', link: '/hosting/' }, { autogenerate: { directory: 'host' } }],

@@ -1,0 +1,67 @@
+name: Docs preview
+
+# Each pull request from this repository that touches the documentation gets a preview version of
+# hermitbox-docs at pr-<n>-docs.priv.hbx.sh and <commit>-docs.priv.hbx.sh, linked in one comment on
+# it. Uploading a version never changes production. Fork pull requests get none: they have no
+# secrets. Not a required check.
+on:
+  pull_request:
+    types: [opened, reopened, synchronize]
+    paths:
+      - 'docs/**'
+      - 'site/**'
+      - 'infra/docs/**'
+      - 'sdk/typescript/README.md'
+      - 'sdk/python/README.md'
+      - '.github/workflows/docs-preview.yml'
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: docs-preview-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  preview:
+    name: Docs preview
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PREVIEW_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: c498b3e3af06d8f6316dc6cbe97a4695
+      GH_TOKEN: ${{ github.token }}
+      PR: ${{ github.event.pull_request.number }}
+      SHA: ${{ github.event.pull_request.head.sha }}
+    steps:
+      - name: The upload token is set
+        id: token
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+            echo '::notice::No CLOUDFLARE_PREVIEW_TOKEN secret yet, so no preview.'
+            echo 'ready=false' >> "$GITHUB_OUTPUT"
+          else
+            echo 'ready=true' >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.token.outputs.ready == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - if: steps.token.outputs.ready == 'true'
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.5
+      - if: steps.token.outputs.ready == 'true'
+        run: bun install --frozen-lockfile --ignore-scripts
+      - if: steps.token.outputs.ready == 'true'
+        run: bun install --frozen-lockfile --ignore-scripts
+        working-directory: site
+      - name: Build the documentation as docs.hermitbox.dev serves it
+        if: steps.token.outputs.ready == 'true'
+        env:
+          HERMITBOX_SITE_URL: https://docs.hermitbox.dev/
+        run: bun site/tools/build.ts
+      - if: steps.token.outputs.ready == 'true'
+        run: infra/docs/preview.sh docs infra/docs

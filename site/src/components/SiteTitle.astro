@@ -1,0 +1,8 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-only
+/** The design system's pixel lockup in place of Starlight's text title. */
+import { art } from '../agent.ts'
+
+const { siteTitleHref } = Astro.locals.starlightRoute
+---
+<a href={siteTitleHref} class="site-title hb-logo" aria-label="Hermitbox documentation home" set:html={art.logo} />
