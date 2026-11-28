@@ -9,8 +9,7 @@ or public HTTPS installation has been tested.
 
 This server path needs root, systemd, Docker and the host firewall policy. On a host without
 them, the [installer](../install.md) selects a preset that fits, an ordinary user's included.
-The image uses container isolation
-when that engine and policy are available; a requested unavailable capability is refused.
+The image uses container isolation when that engine and policy are available; a requested unavailable capability is refused.
 
 Keep the state directory. The default service address is HTTP on loopback: use an SSH
 tunnel to reach it. Public HTTPS requires your existing DNS/TLS setup and `HERMITBOX_PUBLIC_URL`.

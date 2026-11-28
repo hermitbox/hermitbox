@@ -1,4 +1,16 @@
-# hermitbox documentation site
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../.github/assets/header-dark.png">
+    <img alt="Hermitbox: sandboxes on Linux hosts you own" src="../.github/assets/header-light.png" width="100%">
+  </picture>
+</p>
+
+# Hermitbox documentation site
+
+<p>
+  <a href="../README.md">Hermitbox</a> ·
+  <a href="../docs/README.md">Docs</a>
+</p>
 
 Astro Starlight reads canonical `docs/` Markdown and both SDK READMEs directly. No second
 Markdown tree is generated. Astro, Starlight, Pagefind and parsers are pinned in this
@@ -38,3 +50,12 @@ The current release tag predates this source; publish only a future release that
 `bun control/tools/release.ts generate` updates the Action guide from the Cargo-owned version;
 the existing release check rejects drift. Generated artifacts retain upstream third-party
 licences/notices without copying those packages' implementations into the repository.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../.github/assets/divider-dark.png">
+    <img alt="" src="../.github/assets/divider-light.png" width="100%">
+  </picture>
+</p>
+
+Part of [Hermitbox](../README.md), sandboxes on Linux hosts you own. [AGPL-3.0-only](../LICENSE.md).

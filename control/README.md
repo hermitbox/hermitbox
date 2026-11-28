@@ -1,11 +1,31 @@
-# hermitbox control
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../.github/assets/header-dark.png">
+    <img alt="Hermitbox: sandboxes on Linux hosts you own" src="../.github/assets/header-light.png" width="100%">
+  </picture>
+</p>
+
+# Hermitbox control
+
+<p>
+  <a href="../README.md">Hermitbox</a> ·
+  <a href="../docs/README.md">Docs</a>
+</p>
 
 Control places sandboxes on nodes, owns epochs and durable intent in Postgres, and keeps snapshots in an S3-compatible store. Nodes enroll and heartbeat over mutual TLS. Only an operator declares a host lost; silence changes health and stops new placements.
 
 Run `bun install --frozen-lockfile` at the repository root, then `bun control/src/main.ts`. The daemon is built separately with `cargo build --locked`. A local Postgres can be started with:
 
 ```sh
-docker run -d --name hermitbox-postgres -e POSTGRES_USER=hermitbox -e POSTGRES_PASSWORD=local-only -e POSTGRES_DB=hermitbox -p 127.0.0.1:5432:5432 postgres:17-alpine
+# A local Postgres for development, reachable only from this machine.
+docker run -d --name hermitbox-postgres \
+  -e POSTGRES_USER=hermitbox \
+  -e POSTGRES_PASSWORD=local-only \
+  -e POSTGRES_DB=hermitbox \
+  -p 127.0.0.1:5432:5432 \
+  postgres:17-alpine
+
+# Point control at it.
 export DATABASE_URL=postgres://hermitbox:local-only@127.0.0.1:5432/hermitbox
 ```
 
@@ -226,3 +246,12 @@ list. New lists contain public verification keys and port manifests; short-lived
 capabilities are added after persistence and never stored in route JSON. Agent activity and
 spare assignments travel on existing node heartbeats. Projects reserve spare-port quota at
 creation, with no quota query on expose. See [the agent contract](../docs/agent.md).
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../.github/assets/divider-dark.png">
+    <img alt="" src="../.github/assets/divider-light.png" width="100%">
+  </picture>
+</p>
+
+Part of [Hermitbox](../README.md), sandboxes on Linux hosts you own. [AGPL-3.0-only](../LICENSE.md).

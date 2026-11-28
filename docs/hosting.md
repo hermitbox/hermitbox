@@ -21,6 +21,12 @@ the key again. CI also runs each platform's own validator where one works withou
 
 ## Tiers and guarantees
 
+On managed platforms (Coolify, Fly.io, Koyeb, Railway and Render), the image uses the process
+policy where the kernel enforces Landlock and seccomp, and the platform files attach no nested
+engine or KVM. Process workloads share one UID, so run only work that trusts each other, and
+internet-enabled process workloads share host networking. No live deployment on these platforms
+has been tested.
+
 No platform name proves a kernel capability. The welcome page reports the configured default
 isolation and says that it does not show the host probe report. Node admission refuses
 requests it cannot enforce. These templates add no privilege, engine socket, device or host

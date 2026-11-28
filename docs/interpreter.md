@@ -15,20 +15,71 @@ The CLI without an id creates and deletes a sandbox from the warmed Python templ
 id it attaches to that sandbox. Without `-c` it keeps a multiline REPL; Jupyter's `is_complete`
 reply decides when to submit input. Ctrl-C interrupts the kernel.
 
+### Start a context
+
 ```ts
-const box = await hermitbox.sandbox({ template: 'python-interpreter', isolation: 'container' })
-try {
-  await box.write('sales.csv', 'sales\n10\n20\n')
-  const py = await box.python()
-  const r = await py.run('import pandas as pd; df = pd.read_csv("sales.csv"); df.describe()')
-  console.log(r.text, r.html, r.json)
-  const chart = await py.run('plt.plot([1,2,3]); plt.show()')
-  await Bun.write('chart.png', chart.png!)
-  for await (const event of py.stream('for i in range(3): print(i)')) console.log(event)
-  const analysis = await box.python({ context: 'analysis' })
-  await analysis.close()
-  await py.interrupt(); await py.restart(); await py.close()
-} finally { await box.delete() }
+// A sandbox from the warmed Python template.
+const box = await hb.sandbox({ template: 'python-interpreter', isolation: 'container' })
+
+// The default Python context, already warming.
+const py = await box.python()
+```
+
+### Run code
+
+```ts
+await box.write('sales.csv', 'sales\n10\n20\n')
+
+// Variables live on between calls.
+const summary = await py.run(`
+import pandas as pd
+df = pd.read_csv('sales.csv')
+df.describe()
+`)
+console.log(summary.text)
+```
+
+`summary.html` and `summary.json` hold the other representations.
+
+### Save a chart
+
+```ts
+import { writeFile } from 'node:fs/promises'
+
+// Plots come back as PNG bytes.
+const chart = await py.run(`
+import matplotlib.pyplot as plt
+plt.plot([1, 2, 3])
+plt.show()
+`)
+await writeFile('chart.png', chart.png!)
+```
+
+### Stream output
+
+```ts
+// Events arrive while the code runs.
+for await (const event of py.stream('for i in range(3): print(i)')) {
+  console.log(event)
+}
+```
+
+### Use another context
+
+```ts
+// A named context keeps its own variables.
+const analysis = await box.python({ context: 'analysis' })
+await analysis.close()
+```
+
+### Interrupt, restart and close
+
+```ts
+await py.interrupt()
+await py.restart()
+await py.close()
+
+await box.delete()
 ```
 
 Python has the same handles in synchronous and asynchronous client contexts. `result.png` is

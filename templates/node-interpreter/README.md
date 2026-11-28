@@ -1,4 +1,16 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/header-dark.png">
+    <img alt="Hermitbox: sandboxes on Linux hosts you own" src="../../.github/assets/header-light.png" width="100%">
+  </picture>
+</p>
+
 # JavaScript interpreter image
+
+<p>
+  <a href="../../README.md">Hermitbox</a> ·
+  <a href="../../docs/README.md">Docs</a>
+</p>
 
 Build: `docker build -t alpine:hermitbox-node-interpreter templates/node-interpreter`.
 Register/warm with `hermitbox template create node-interpreter --image alpine:hermitbox-node-interpreter`.
@@ -24,3 +36,12 @@ package downloads in a proxy environment without retaining that CA in the image.
 [Interpreter usage and maintenance limits](../../docs/interpreter.md).
 
 Charts use Chart.js 4.6.1 (MIT) and napi-rs/canvas 1.1.0 (MIT; bundled Skia and Chromium BSD-3-Clause notices). The image also ships the upstream canvas/Chromium and Skia licence texts in `/opt/hermitbox/notices`. The [native canvas dependency review summary](../../docs/licences/node-canvas.json) summarizes its Rust build-graph review; complete notices remain with the image. A documented Node VM `breakOnSigint` preload gives NEL a non-destructive interrupt; no Jupyter message implementation is added.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/divider-dark.png">
+    <img alt="" src="../../.github/assets/divider-light.png" width="100%">
+  </picture>
+</p>
+
+Part of [Hermitbox](../../README.md), sandboxes on Linux hosts you own. [AGPL-3.0-only](../../LICENSE.md).

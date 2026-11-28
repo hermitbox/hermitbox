@@ -1,6 +1,18 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 
-# hermitbox for RivetKit
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/header-dark.png">
+    <img alt="Hermitbox: sandboxes on Linux hosts you own" src="../../.github/assets/header-light.png" width="100%">
+  </picture>
+</p>
+
+# Hermitbox for RivetKit
+
+<p>
+  <a href="../../README.md">Hermitbox</a> ·
+  <a href="../../docs/README.md">Docs</a>
+</p>
 
 This optional package depends on the public SDK and pinned RivetKit 3.0.1. Nothing in the daemon,
 control or edge imports it. `sandboxActor(client)` keeps session notes and one sandbox id in
@@ -17,11 +29,28 @@ Run the coding-agent example with HERMITBOX_API_URL and HERMITBOX_API_KEY on the
 bun integrations/rivet/example/main.ts
 ```
 
-A client connects with `createClient<typeof registry>()` from `rivetkit/client`, gets
-`client.codingAgent.getOrCreate([sessionId])`, calls `remember` for its session memory, then
-`make({image:'alpine:3.22', entrypoint:['sh','-c','while :; do sleep 1; done']})` and
-`exec({command:['sh','-c','echo hello > /data/hello']}, commandId)` for its shell. Read `memory()`
-and the exec result to feed a model of your choice; no model credential is needed for the example.
+A client uses the actor like this:
+
+```ts
+import { createClient } from 'rivetkit/client'
+import type { registry } from './example/main.ts'
+
+// One actor per session.
+const client = createClient<typeof registry>()
+const agent = client.codingAgent.getOrCreate([sessionId])
+
+// Make a sandbox that stays up.
+await agent.make({
+  image: 'alpine:3.22',
+  entrypoint: ['sh', '-c', 'while :; do sleep 1; done'],
+})
+
+// Run a command in it. The command id makes a retry safe.
+await agent.exec({ command: ['sh', '-c', 'echo hello > /data/hello'] }, commandId)
+```
+
+`remember` keeps session notes, and `memory()` reads them back with the exec results, for a model
+of your choice. The example needs no model credential.
 `sleep()` puts both actor and sandbox to sleep; the next actor call invokes the wake hook.
 Configure Rivet authentication before exposing the actor host to untrusted clients.
 
@@ -47,3 +76,12 @@ The loop records the command/key before execution, stores tool results in actor 
 the actor/sandbox afterwards. An unknown exec outcome stops the loop: inspect the recorded key
 before requesting another run. Model calls are not part of credential-free CI; CI exercises the
 same actor's durable memory, real shell, sleep/wake and destruction against the public engine.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/divider-dark.png">
+    <img alt="" src="../../.github/assets/divider-light.png" width="100%">
+  </picture>
+</p>
+
+Part of [Hermitbox](../../README.md), sandboxes on Linux hosts you own. [Apache-2.0](../../LICENSES/Apache-2.0.txt).

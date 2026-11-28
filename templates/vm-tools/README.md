@@ -1,4 +1,16 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/header-dark.png">
+    <img alt="Hermitbox: sandboxes on Linux hosts you own" src="../../.github/assets/header-light.png" width="100%">
+  </picture>
+</p>
+
 # VM tier inputs
+
+<p>
+  <a href="../../README.md">Hermitbox</a> ·
+  <a href="../../docs/README.md">Docs</a>
+</p>
 
 These files pin and verify the VM tier's inputs before a monitor or kernel is executed, and
 assemble its separate runtime and corresponding-source release assets (`build.sh`,
@@ -67,3 +79,12 @@ hermitbox builds no kernel of its own.
 The kernel probe measures launch to a validated EROFS/overlay/ext4 report over real vsock.
 It keeps every sample and failed serial log. These minimal fixture measurements do not prove
 production create, image pulling, agent latency, networking, monitor confinement or VM support.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/divider-dark.png">
+    <img alt="" src="../../.github/assets/divider-light.png" width="100%">
+  </picture>
+</p>
+
+Part of [Hermitbox](../../README.md), sandboxes on Linux hosts you own. [AGPL-3.0-only](../../LICENSE.md).

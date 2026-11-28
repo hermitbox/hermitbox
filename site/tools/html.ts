@@ -67,15 +67,42 @@ export function rewriteSourceLinks(directory: string, pages: Page[]) {
           : `https://github.com/hermitbox/hermitbox/${lstatSync(full).isDirectory() ? 'tree' : 'blob'}/${sha}/${file}${target.hash}`,
       )
     }
+    dropReadmeFrame(content)
     dropRepeatedTitle(content)
     writeFileSync(html, serialize(document))
   }
 }
+const isElement = (node: Tree.Node): node is Tree.Element => 'tagName' in node
+const framed = (node: Tree.Node) =>
+  elements(node).some((item) => item.tagName === 'img' && attr(item, 'src')?.includes('/.github/assets/'))
+/** A README's frame is for GitHub and the package registries: the header art before its title, the
+ * link row after it, and the divider and closing line at its end. The docs site has its own. */
+function dropReadmeFrame(content: Tree.Element) {
+  const nodes = content.childNodes
+  const art = nodes.filter((node) => isElement(node) && framed(node))
+  const title = nodes.findIndex((node) => isElement(node) && node.tagName === 'h1')
+  if (!art.length || title < 0) return
+  const last = nodes.indexOf(art[art.length - 1] as Tree.ChildNode)
+  const kept = nodes.filter((node, index) => {
+    if (index < title) return !art.includes(node) && isElement(node)
+    if (last > title && index >= last) return false
+    return true
+  })
+  const row = kept.slice(kept.indexOf(nodes[title] as Tree.ChildNode) + 1).find(isElement)
+  const links = row?.childNodes.filter(isElement) ?? []
+  content.childNodes = kept.filter(
+    (node) =>
+      !(node === row && row.tagName === 'p' && links.length && links.every((link) => link.tagName === 'a')),
+  )
+}
 /** Canonical pages open with `# Title`, which Starlight already renders as the page's one `<h1>`.
  * The repeat becomes an empty anchor with the same id, so links to it still land. */
 function dropRepeatedTitle(content: Tree.Element) {
-  const first = content.childNodes.find((node): node is Tree.Element => 'tagName' in node)
-  if (first?.tagName !== 'h1') return
+  // The title may follow a header picture; it is the first top-level <h1>.
+  const first = content.childNodes.find(
+    (node): node is Tree.Element => 'tagName' in node && node.tagName === 'h1',
+  )
+  if (!first) return
   const anchor = parse(`<span id="${attr(first, 'id') ?? ''}"></span>`)
   const span = elements(anchor).find((node) => node.tagName === 'span')
   if (!span) return

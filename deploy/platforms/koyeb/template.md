@@ -1,4 +1,16 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../../../.github/assets/header-dark.png">
+    <img alt="Hermitbox: sandboxes on Linux hosts you own" src="../../../.github/assets/header-light.png" width="100%">
+  </picture>
+</p>
+
 # Koyeb service fields
+
+<p>
+  <a href="../../../README.md">Hermitbox</a> ·
+  <a href="../../../docs/README.md">Docs</a>
+</p>
 
 Prepare one web service from `ghcr.io/hermitbox/hermitbox:0.2.0`, port `8080`, HTTP route `/`,
 HTTP health check `/healthz`, one instance, at least 2 GiB memory. Create and attach a
@@ -10,3 +22,12 @@ once-only apiKey in the first successful service log. KOYEB_PUBLIC_DOMAIN suppli
 Koyeb's deploy button cannot attach the required volume. Do not publish a stateless button:
 prepare this service with its volume in the dashboard. See
 [hosting](../../../docs/hosting.md#koyeb) for the storage and kernel boundaries.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../../../.github/assets/divider-dark.png">
+    <img alt="" src="../../../.github/assets/divider-light.png" width="100%">
+  </picture>
+</p>
+
+Part of [Hermitbox](../../../README.md), sandboxes on Linux hosts you own. [AGPL-3.0-only](../../../LICENSE.md).

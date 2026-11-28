@@ -2,8 +2,9 @@
 title: Connect to your install
 ---
 
-Open your install's welcome page to find its key location and reported tier. Keep the key in
-your caller's private environment. Each guide has three steps and one block to copy.
+The installer prints the API URL and key and saves them privately; a server install also shows
+them on its welcome page, with its default tier. Keep the key in your caller's private
+environment. Each guide has three steps and one block to copy.
 
 - [TypeScript backend](connect/typescript.md), including serverless callers
 - [Python](connect/python.md)

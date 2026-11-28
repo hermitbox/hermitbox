@@ -1,4 +1,16 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../../../.github/assets/header-dark.png">
+    <img alt="Hermitbox: sandboxes on Linux hosts you own" src="../../../.github/assets/header-light.png" width="100%">
+  </picture>
+</p>
+
 # Railway template fields
+
+<p>
+  <a href="../../../README.md">Hermitbox</a> ·
+  <a href="../../../docs/README.md">Docs</a>
+</p>
 
 No account or template has been published. In Template Composer add one image service:
 
@@ -19,3 +31,12 @@ Give the service enough memory for embedded Postgres, store and sandboxes (start
 The generated key stays in service Variables. Keep the volume across redeploys.
 Once a maintainer publishes the template, its returned deploy URL is the button target;
 no invented template ID is usable. See [hosting](../../../docs/hosting.md#railway).
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../../../.github/assets/divider-dark.png">
+    <img alt="" src="../../../.github/assets/divider-light.png" width="100%">
+  </picture>
+</p>
+
+Part of [Hermitbox](../../../README.md), sandboxes on Linux hosts you own. [AGPL-3.0-only](../../../LICENSE.md).

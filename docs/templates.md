@@ -1,22 +1,32 @@
 # Templates from code
 
-`hermitbox.template({ name, from, copy, run, env, user, require, workdir, ready, start, sparePorts })` prepares a
-sandbox using the existing files and process APIs, snapshots it, and registers an immutable
-version. `copy` stays local; only the build plan and completed snapshot reach control. Failed
-builds clean up their sandbox. `template.rebuild()` creates the next version. The Python sync
-and async clients accept the same plan fields. Each `run` and `ready` command has up to ten
-minutes, not an interactive command's thirty seconds, and a failed one says how it ended.
+A template is a sandbox prepared once and saved, so every sandbox made from it starts ready.
 
-`hermitbox template build -f hermitbox.template.ts` runs that builder. `hermitbox template create` supplies
-built-in plans for `python-interpreter`, `node-interpreter`, `desktop`, `browser` and `tools`.
-`--image` selects an operator-built image. Use `hermitbox.sandbox({ template: name })` after warming.
-See [interpreters](interpreter.md) and [native tools](native-tools.md) for their dependencies,
-capabilities, host prerequisites and security limits. Creation from a ready template clones its
-snapshot; it never repeats package installation on the caller's first command.
+```ts
+// Copy the project in, install its dependencies, and save the result.
+const template = await hb.template({
+  name: 'my-api',
+  from: 'node:22',
+  copy: [['./', 'app']],
+  run: ['cd /data/app && npm ci'],
+})
 
-The implementation is [the SDK builder](../sdk/typescript/src/template.ts),
-[version registration](../control/src/code-templates.ts), and
-[the built-in CLI plans](../cli/src/builtin-template.ts), covered by SDK, public API and deployment CI.
+// Each sandbox from it starts with the dependencies installed.
+const box = await hb.sandbox({ template: 'my-api' })
+```
+
+`hb.template({ name, from, copy, run, env, user, require, workdir, ready, start, sparePorts })`
+prepares a sandbox with the files and process APIs, snapshots it, and registers an immutable
+version. `copy` stays local; only the build plan and the finished snapshot reach control. A failed
+build cleans up its sandbox. `template.rebuild()` creates the next version. The Python sync and
+async clients accept the same fields. Each `run` and `ready` command has up to ten minutes, and a
+failed one says how it ended.
+
+`hermitbox template build -f hermitbox.template.ts` runs that builder from the CLI.
+`hermitbox template create` supplies built-in plans for `python-interpreter`, `node-interpreter`,
+`desktop`, `browser` and `tools`; `--image` selects an operator-built image. Creating from a ready
+template clones its snapshot and never repeats the install. See [interpreters](interpreter.md) and
+[native tools](native-tools.md) for their dependencies, host prerequisites and limits.
 
 ## Next.js project
 

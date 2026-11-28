@@ -7,6 +7,22 @@ refusal. Wasm refuses native tools. Measurements are in [speed](speed.md).
 These tools wrap existing programs; the agent owns scoped routes and the edge owns access.
 `toolsVersion` is separate from the stable agent API version.
 
+## A browser and a kernel
+
+```ts
+// A process sandbox on a host that can run the sandboxed browser.
+const box = await hb.sandbox({ isolation: 'process', require: ['browser-sandbox'] })
+
+// Take a screenshot, or drive the browser over CDP.
+const page = await box.browser.screenshot('https://example.com')
+const { url: cdp } = await box.browser()
+
+// Run Python in the same box.
+const python = await box.python()
+const answer = await python.run('6 * 7')
+console.log(answer.text) // 42
+```
+
 ## Process tools
 
 A release carrying `process-tools.json` beside its installed agent supplies a digest-pinned
@@ -21,6 +37,8 @@ Older agents that cannot verify a sealed host-owned cache report native tools un
 policed hosts until upgraded. Their ordinary per-user cache behavior remains supported.
 Placement and capability probes never fetch tools. Source-only builds without
 the descriptor name the missing artifact and keep these tools off.
+
+### Host requirements
 
 The upstream builds are python-build-standalone CPython 3.12.16 (20261110), Node's official
 24.22.1 tarball and Chrome Headless Shell 158.0.8127.18. Small launchers select the bundle's
@@ -44,14 +62,6 @@ the same expiring browser capability through the edge; no browser TCP listener i
 policy. An operator can enable namespaces in the host policy; the user installer changes no
 sysctl, LSM profile or container policy.
 
-```ts
-const box = await hermitbox.sandbox({ isolation: 'process', require: ['browser-sandbox'] })
-const page = await box.browser.screenshot('https://example.com')
-const { url: cdp } = await box.browser()
-const python = await box.python()
-console.log((await python.run('6 * 7')).text)
-```
-
 ### Process desktops and SSH
 
 The full desktop/OpenSSH component requires x86_64 Linux with host glibc **2.36** or later,
@@ -66,8 +76,10 @@ is exposed. The same desktop methods and expiring noVNC URL work through the HTT
 No window manager runs by default.
 
 ```ts
-const box = await hermitbox.sandbox({
-  isolation: 'process', units: 4, requiredTools: ['desktop', 'ssh'],
+const box = await hb.sandbox({
+  isolation: 'process',
+  units: 4,
+  requiredTools: ['desktop', 'ssh'],
 })
 const png = await box.desktop.screenshot()
 await box.desktop.click(100, 100)
@@ -162,7 +174,7 @@ requires that guarantee is refused. Legacy agents remain strict. The process bro
 requires Chromium's sandbox and refuses a host that cannot provide it.
 
 ```ts
-const box = await hermitbox.sandbox({ template: 'desktop', units: 2 })
+const box = await hb.sandbox({ template: 'desktop', units: 2 })
 const { url } = await box.desktop()
 const png = await box.desktop.screenshot()
 await box.desktop.click(100, 100)
@@ -182,7 +194,7 @@ checks wall-clock expiry. Requests are not logged with tokens. An authenticated 
 use `screenshot`, `click`, `type` and `key`; screenshots are native PNG image content.
 
 ```ts
-const browser = await hermitbox.sandbox({ template: 'browser', units: 4 })
+const browser = await hb.sandbox({ template: 'browser', units: 4 })
 const { url: cdp } = await browser.browser()
 // Official Playwright: chromium.connectOverCDP(cdp)
 const page = await browser.browser.screenshot('https://example.com')
@@ -196,7 +208,7 @@ Screenshots require HTTP(S) URLs without embedded credentials and return bounded
 The browser's network access is the sandbox's own network policy.
 
 ```ts
-const tools = await hermitbox.sandbox({ template: 'tools', idle: '10m' })
+const tools = await hb.sandbox({ template: 'tools', idle: '10m' })
 const { host, port, user, key, hostKey } = await tools.ssh()
 // Pin hostKey and pass key to an SSH client in memory.
 await tools.ssh.revoke()
@@ -222,14 +234,26 @@ the Python call in async mode. The connection carries OpenSSH bytes without inte
 them. Registration requires a live edge advertising a transport the agent can serve.
 
 ```ts
-const mounted = await hermitbox.sandbox({
+// Mount a bucket prefix at /mnt/data.
+const mounted = await hb.sandbox({
   image: 'ghcr.io/hermitbox/hermitbox-tools:<release-version>',
-  mounts: [{ bucket: 's3://my-bucket/prefix', path: '/mnt/data', readOnly: false,
-    credentials: { accessKeyId: process.env.S3_ACCESS_KEY!,
-      secretAccessKey: process.env.S3_SECRET_KEY!, region: 'us-east-1',
-      endpoint: 'https://storage.example.com' } }],
+  mounts: [
+    {
+      bucket: 's3://my-bucket/prefix',
+      path: '/mnt/data',
+      readOnly: false,
+      credentials: {
+        accessKeyId: process.env.S3_ACCESS_KEY!,
+        secretAccessKey: process.env.S3_SECRET_KEY!,
+        region: 'us-east-1',
+        endpoint: 'https://storage.example.com',
+      },
+    },
+  ],
 })
-console.log(await mounted.mounts()) // source/path/backend/state, never credentials
+
+// Lists source, path, backend and state, never the credentials.
+console.log(await mounted.mounts())
 ```
 
 A mounts-only create uses the prepared tools image when no source is supplied; production
