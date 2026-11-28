@@ -47,6 +47,14 @@ test('with no release the script says so and fails', async () => {
   expect(ran.stderr.toString()).toContain(REPOSITORY)
 })
 
+test('a release host error still answers a script that fails', async () => {
+  globalThis.fetch = (async () => new Response('busy', { status: StatusCodes.SERVICE_UNAVAILABLE })) as typeof fetch
+  const answer = await curl('/')
+  expect(answer.status).toBe(StatusCodes.OK)
+  expect(answer.headers.get('cache-control')).toBe('no-store')
+  expect(await answer.text()).toBe(absent('the release host answered an error; try again'))
+})
+
 test('a browser is sent to the project, and other paths too', async () => {
   releases({})
   const page = await worker.fetch(

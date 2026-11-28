@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 /**
- * The installer at hbx.sh: `curl -fsSL hbx.sh | sh` runs the newest release's
+ * The installer at hbx.sh: `curl -fsSL https://hbx.sh | sh` runs the newest release's
  * install.sh, and `/v<version>` a pinned one. The script is the release's own asset on GitHub,
  * passed through byte for byte; this Worker adds nothing to it and verifies nothing itself (the
  * script verifies what it downloads). A browser is sent to the project instead of a shell script.
@@ -44,8 +44,9 @@ async function script(asset: string, missing: string, cacheSeconds: number, meth
     })
   }
   if (!upstream.ok) {
+    // Answered as a script, not an HTTP error: `curl -f` drops an error's body, so `sh` would run
+    // nothing and succeed. This way the install stops, with the reason.
     return new Response(method === 'HEAD' ? null : absent('the release host answered an error; try again'), {
-      status: StatusCodes.BAD_GATEWAY,
       headers: { 'content-type': SCRIPT, 'cache-control': 'no-store' },
     })
   }
