@@ -3,9 +3,9 @@ name: Rootless engines
 on:
   # A dispatch on a worker branch (k and a digit, or codex/) proves it, with the branch's own copy
   # of this file. That branch's push starts a run whose jobs all skip: it takes no runner and only
-  # cancels a proof of an older commit. main's pushes run every job.
+  # cancels a proof of an older commit. main's pushes run every job but for a version alone.
   workflow_dispatch:
-  # Every push to main runs every job, whatever it changed.
+  # Every push to main runs every job, whatever it changed, but one that only raises the version.
   push:
     branches:
       - main
@@ -16,11 +16,17 @@ on:
   # engine suites read anything it changes.
   pull_request:
 
+# On main only the newest push needs testing: it cancels the run in progress, except a release's (a
+# push that changes Cargo.toml has a group of its own, as in ci.yml). Dispatches keep the branch's
+# group, apart from its pushes.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: >-
+    ${{ github.workflow }}-${{ github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+    'push-' || '' }}${{ github.ref }}
   # On a worker branch only its newest commit needs proving: its push cancels an older proof.
   cancel-in-progress: >-
-    ${{ startsWith(github.ref, 'refs/heads/k0') || startsWith(github.ref, 'refs/heads/k1') ||
+    ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' ||
+    startsWith(github.ref, 'refs/heads/k0') || startsWith(github.ref, 'refs/heads/k1') ||
     startsWith(github.ref, 'refs/heads/k2') || startsWith(github.ref, 'refs/heads/k3') ||
     startsWith(github.ref, 'refs/heads/k4') || startsWith(github.ref, 'refs/heads/k5') ||
     startsWith(github.ref, 'refs/heads/k6') || startsWith(github.ref, 'refs/heads/k7') ||
@@ -37,41 +43,47 @@ defaults:
 jobs:
   # A pull request that changes none of what the engine suites read skips them, and the run still
   # reports. A worker branch's proof skips them unless a file the branch changed reaches Rootless
-  # engines (scripts/changed-suites.sh, where a file nobody named reaches every suite). Only pull
-  # requests and dispatches ask, and a dispatch on any other branch takes the suites, as every
-  # other run.
+  # engines (scripts/changed-suites.sh, where a file nobody named reaches every suite), and a proof
+  # or a push to main that only raises the version skips them too. Every run but a worker branch's
+  # push asks; a dispatch on any other branch takes the suites, as every other run.
   changes:
     name: Find what changed
-    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+    if: github.event_name != 'push' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     permissions:
       contents: read
       pull-requests: read
+      # A push to main asks whether the four workflows passed on its parent.
+      actions: read
     outputs:
       engines: ${{ steps.filter.outputs.engines || steps.suites.outputs.engines || 'true' }}
     steps:
-      - name: Whether this dispatch proves a worker branch
+      - name: Whether this run proves a worker branch, or is a push to main
         id: scope
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name != 'pull_request'
         env:
+          EVENT: ${{ github.event_name }}
           BRANCH: ${{ github.ref_name }}
         run: |
           shopt -s nocasematch
           proof=false
-          case "$BRANCH" in k[0-9]*|codex/*) proof=true ;; esac
-          echo "proof=$proof" | tee -a "$GITHUB_OUTPUT"
-      - if: steps.scope.outputs.proof == 'true'
+          main=false
+          case "$EVENT:$BRANCH" in workflow_dispatch:k[0-9]*|workflow_dispatch:codex/*) proof=true ;; esac
+          if [ "$EVENT" = push ] && [ "$BRANCH" = main ]; then main=true; fi
+          printf 'proof=%s\nmain=%s\n' "$proof" "$main" | tee -a "$GITHUB_OUTPUT"
+      - if: steps.scope.outputs.proof == 'true' || steps.scope.outputs.main == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          # The suites step compares the branch with main's history.
+          # The suites step compares the branch with main's history, or main with its parent.
           fetch-depth: 0
       - name: Which suites the files the branch changed reach
         id: suites
-        if: steps.scope.outputs.proof == 'true'
+        if: steps.scope.outputs.proof == 'true' || steps.scope.outputs.main == 'true'
         uses: ./.github/actions/changed-suites
         with:
-          narrow: 'true'
+          narrow: ${{ steps.scope.outputs.proof }}
+          release: 'true'
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         if: github.event_name == 'pull_request'
         id: filter
@@ -103,8 +115,7 @@ jobs:
     # Forks, other branches, main's pushes and other dispatches run it as before, a pull request
     # only when it changes what this reads.
     if: >-
-      !cancelled() && (github.event_name != 'pull_request' && github.event_name != 'workflow_dispatch' ||
-      needs.changes.outputs.engines == 'true') &&
+      !cancelled() && needs.changes.outputs.engines == 'true' &&
       (github.event_name != 'push' || github.ref == 'refs/heads/main') && (
       github.event_name != 'pull_request' ||
       github.event.pull_request.head.repo.full_name != github.repository ||

@@ -47,7 +47,9 @@ test('the signed bundle releases the leaf runners while native install acceptanc
     expect(jobs[name]).toBeDefined()
     expect(jobs[name].needs).toContain('bundle')
   }
-  for (const name of ['containers', 'booted', 'user-engine', 'server']) expect(jobs[name].needs).toBe('bundle')
+  // `changes` only says whether a change that is only a version skips the bundle's acceptance.
+  for (const name of ['containers', 'booted', 'user-engine', 'server'])
+    expect(jobs[name].needs).toEqual(['changes', 'bundle'])
   const commands = parts.flatMap((name) => jobs[name].steps.map((step) => step.run)).join('\n')
   const producer = jobs.bundle.steps.map((step) => step.run).join('\n')
   for (const script of ['deploy/native-host-acceptance.sh', 'native-container-acceptance.sh', 'deploy/bundle-smoke.sh']) {
@@ -106,7 +108,9 @@ test('the parallel parts run every tool check, cohort and VM acceptance exactly 
 test('one job retains every part under the artifact name the evidence always had', () => {
   const evidence = jobs['native-evidence']
   for (const name of parts) expect(evidence.needs).toContain(name)
-  expect(evidence.if).toBe("${{ !cancelled() && needs.bundle.result == 'success' }}")
+  expect(evidence.if).toBe(
+    "${{ !cancelled() && needs.bundle.result == 'success' && needs.changes.outputs.release != 'true' }}",
+  )
   const download = evidence.steps.find((step) => step.with?.pattern)
   expect(download?.with?.pattern).toBe(`${NATIVE_EVIDENCE}-*`)
   expect(download?.with?.['digest-mismatch']).toBe('error')
