@@ -72,6 +72,16 @@ test('a release host error still answers a script that fails', async () => {
   expect(await answer.text()).toBe(absent('the release host answered an error; try again'))
 })
 
+test('a release host that never answers still answers a script that fails', async () => {
+  globalThis.fetch = (async () => {
+    throw new TypeError('connection reset')
+  }) as typeof fetch
+  const answer = await curl('/')
+  expect(answer.status).toBe(StatusCodes.OK)
+  expect(answer.headers.get('cache-control')).toBe('no-store')
+  expect(await answer.text()).toBe(absent('the release host answered an error; try again'))
+})
+
 test('a browser is sent to the project, and other paths too', async () => {
   releases({})
   const page = await worker.fetch(
