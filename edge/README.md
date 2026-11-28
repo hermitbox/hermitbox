@@ -12,15 +12,29 @@
   <a href="https://docs.hermitbox.dev/">Docs</a>
 </p>
 
-Run `bun edge/src/agent.ts` with the edge token shared with control. TLS SNI, HTTP/1.1 Host and
-raw TCP port fronts forward original bytes without TLS termination or application messages.
-The sandbox owns its TLS certificate. HTTP and TLS fronts bind only after the first route list
-is applied. Raw ports and extra TLS listeners are added individually; updates retain other routes.
+The Hermitbox edge is the public entry point for sandboxes. It forwards TLS, HTTP and raw TCP
+connections to the sandbox that owns them and holds a connection while control wakes it.
+
+Run it with the edge token shared with control:
+
+```sh
+bun edge/src/agent.ts
+```
+
+TLS SNI, HTTP/1.1 Host and raw TCP port fronts forward original bytes without TLS termination or
+application messages. The sandbox owns its TLS certificate.
+
+HTTP and TLS fronts bind only after the first route list is applied. Raw ports and extra TLS
+listeners are added individually; updates retain other routes.
+
+## Network access
 
 The private network must allow the edge to reach control's API listener and the node's allocated
-ports, and allow only edge addresses in hermitboxd's `network.edge_ips`. Control alone reaches its
-management API and control-audience ports. Keep ops/metrics private. A node needs no public
-address. Do not expose Docker, Postgres or S3 administration to the internet.
+ports, and allow only edge addresses in `hermitboxd`'s `network.edge_ips`. Control alone reaches
+its management API and control-audience ports.
+
+Keep ops/metrics private. A node needs no public address. Do not expose Docker, Postgres or S3
+administration to the internet.
 
 | Environment | Default |
 | --- | --- |
@@ -44,24 +58,38 @@ address. Do not expose Docker, Postgres or S3 administration to the internet.
 | HERMITBOX_EDGE_SERVER_CONNECTIONS_BURST | 100 |
 | HERMITBOX_EDGE_SERVER_OPEN_CONNECTIONS | 300 |
 
+## Routing and ports
+
 Control's `HERMITBOX_EDGE_PORT_RANGE` defaults to `20000-20100`. A public port's `front` is http, tls or
 port; default http (tls when `tls: true`). `tls: true` uses the spec's port as the extra public
 TLS port; otherwise TLS uses 443. Use aliases to give multiple HTTP/TLS ports distinct hostnames.
+
 Raw port allocations survive moves and wait ten minutes after deletion before reuse. Public UDP
 is refused; private UDP remains supported by the node. No PROXY header is added.
 
+## Wake and sessions
+
 Connections waiting for one sandbox share a wake request. Leaving one connection does not cancel
 another's wake. No bytes are sent to a waiting client; ingress buffering and the monotonic hold
-are bounded. After splice, the hold timer no longer governs the connection. A higher epoch
+are bounded.
+
+After splice, the hold timer no longer governs the connection. A higher epoch
 closes older connections, even if a port/address is reused, and delayed older routes are ignored.
-Route deletion closes its connections. Session refreshes every 30 seconds keep control's idle
+Route deletion closes its connections.
+
+Session refreshes every 30 seconds keep control's idle
 policy aware of long-lived connections; stale sessions expire after two minutes.
+
+## Metrics and testing
 
 The private /metrics listener reports routes/version held, a route-freshness lag indicator,
 current holds, wake answers/outcomes, refusals by limit, report failures and stale closes. Labels
-never contain an address or sandbox id. Failed polling keeps held routes; failed wakes close the
-waiting connection within its hold. For a one-host deployment leave control on loopback and
-point HERMITBOX_CONTROL_URL at it. Run `bun run check` for unit tests; real daemon e2e belongs to CI.
+never contain an address or sandbox id.
+
+Failed polling keeps held routes; failed wakes close the waiting connection within its hold. For a
+one-host deployment leave control on loopback and point `HERMITBOX_CONTROL_URL` at it.
+
+Run `bun run check` for unit tests and `bun run e2e` for daemon-backed end-to-end tests.
 
 <p align="center">
   <picture>
