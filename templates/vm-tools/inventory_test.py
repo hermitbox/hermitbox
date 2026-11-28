@@ -71,6 +71,36 @@ class InventoryTests(ArchiveFixture):
         self.assertEqual(list((self.root / 'cache').iterdir()), [])
         self.assertEqual(self.clock.waits, [])
 
+    def test_the_input_mirror_is_read_first_over_https(self):
+        mirrored = self.input_mirror(self.https)
+        self.server.script[mirrored] = [PAYLOAD]
+        self.assertEqual(self.acquire(mirrors=[self.https + '/mirror']), hashlib.sha256(PAYLOAD).hexdigest())
+        self.assertEqual(self.paths(), [mirrored])
+        self.assertEqual(self.server.requests[0][1].get('User-Agent'), 'hermitbox-vm-input-inventory')
+        self.assertEqual((self.root / 'cache' / (hashlib.sha256(PAYLOAD).hexdigest() + '.archive')).read_bytes(),
+                         PAYLOAD)
+
+    def test_other_bytes_from_the_input_mirror_never_enter_the_cache(self):
+        mirrored = self.input_mirror(self.https)
+        self.server.script[mirrored] = [b'x' * len(PAYLOAD)]
+        self.server.script['/archive'] = [PAYLOAD]
+        self.assertEqual(self.acquire(), hashlib.sha256(PAYLOAD).hexdigest())
+        self.assertEqual(self.paths(), [mirrored, '/archive'])
+        self.assertEqual(self.clock.waits, [])
+
+    def test_a_plain_http_input_mirror_is_refused(self):
+        self.input_mirror()
+        with self.assertRaisesRegex(ValueError, 'requires HTTPS'):
+            self.acquire()
+        self.assertEqual(self.paths(), [])
+
+    def test_metadata_never_goes_to_the_input_mirror(self):
+        self.input_mirror(self.https)
+        with patch.object(inventory, 'API', self.https), self.assertRaisesRegex(ValueError, 'cannot leave'):
+            inventory.request(self.https + '/metadata', lambda response: response.read(), authenticated=True,
+                              sha256=hashlib.sha256(PAYLOAD).hexdigest())
+        self.assertEqual(self.paths(), [])
+
     def test_authenticated_metadata_never_follows_a_redirect(self):
         self.server.script['/metadata'] = [(HTTPStatus.FOUND, self.https + '/other')]
         self.server.script['/other'] = [b'{}']
