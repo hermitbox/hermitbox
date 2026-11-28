@@ -45,9 +45,12 @@ esac
             archive.add(self.image, arcname=self.image.name)
 
         self.command = self.directory / "producer.sh"
-        _, separator, body = WORKFLOW.read_text().partition(
-            "      - name: Save the release image under every tag the suites use\n        run: |\n"
+        _, separator, step = WORKFLOW.read_text().partition(
+            "      - name: Save the release image under every tag the suites use\n"
         )
+        self.assertTrue(separator, "Release image producer step is missing")
+        # The step's other keys (its `if:`) come before its run block.
+        _, separator, body = step.partition("        run: |\n")
         self.assertTrue(separator, "Release image producer step is missing its run block")
         lines = takewhile(lambda line: not line.strip() or line.startswith("          "),
                           body.splitlines(keepends=True))
