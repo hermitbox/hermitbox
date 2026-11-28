@@ -12,7 +12,7 @@ Run a command inside a Hermitbox sandbox from a GitHub Actions workflow step.
 3. Put this step in a workflow job. The Action runs `echo hello` and deletes its sandbox.
 
 ```yaml
-- uses: hermitbox/hermitbox/action@v0.2.0
+- uses: hermitbox/hermitbox/action@v0.2.1
   with:
     url: ${{ vars.HERMITBOX_API_URL }}
     key: ${{ secrets.HERMITBOX_API_KEY }}

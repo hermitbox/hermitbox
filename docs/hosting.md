@@ -14,7 +14,7 @@ volume and serves Hermitbox on port `8080`, with readiness at `/healthz`.
 | DigitalOcean | A rented machine with cloud-init, since App Platform has no volumes | [Host on DigitalOcean](host/digitalocean.md) |
 | Own machine | The server installation from cloud-init, with Docker and its firewall policy | [Host on your own machine](host/own-machine.md) |
 
-The templates name the release image by version, `0.2.0`. Render builds the repository
+The templates name the release image by version, `0.2.1`. Render builds the repository
 Dockerfile, so its button uses the source directly. The platform documentation linked below was
 checked on 2026-11-14; see each platform's own pricing link.
 

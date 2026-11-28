@@ -5,7 +5,7 @@ Run the all-in-one Hermitbox release image with Docker or any container host. Th
 control, edge, the node daemon, embedded Postgres, and an S3-compatible store.
 
 ```sh
-docker run -p 8080:8080 ghcr.io/hermitbox/hermitbox:0.2.0
+docker run -p 8080:8080 ghcr.io/hermitbox/hermitbox:0.2.1
 ```
 
 ## First start
@@ -50,7 +50,7 @@ docker run \
   --name hermitbox \
   -p 8080:8080 \
   -v hermitbox:/var/lib/hermitbox \
-  ghcr.io/hermitbox/hermitbox:0.2.0
+  ghcr.io/hermitbox/hermitbox:0.2.1
 ```
 
 `docker compose up --build` uses the root docker-compose.yml with a named state volume.

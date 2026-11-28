@@ -68,20 +68,29 @@ export class SandboxLifetime {
       return this.boxes.get(id, project)
     })
   }
-  private history(id: string, since: string, after?: string) {
-    return rows<{ at: string; metrics: unknown }>(
+  private async history(id: string, since: string, after?: string) {
+    const page = await rows<{ at: string; metrics: unknown }>(
       this.db,
       sql`SELECT at,metrics FROM sandbox_metrics WHERE sandbox=${id}
         AND at>=${since}::timestamptz ${after ? sql`AND at>${after}::timestamptz` : sql``}
         ORDER BY at LIMIT 2000`,
     )
+    // The cursor keeps Postgres's own value: an ISO string drops its microseconds.
+    return page.map((point) => ({
+      cursor: point.at,
+      sample: { at: toDate(point.at).toISOString(), metrics: point.metrics },
+    }))
   }
   async metrics(id: string, project: string, since?: string) {
     await this.boxes.record(id, project)
-    if (since) return { samples: await this.history(id, since) }
+    if (since) return { samples: (await this.history(id, since)).map((point) => point.sample) }
     return this.latest(id)
   }
-  private async latest(id: string, since?: string) {
+  private async latest(id: string, since?: string): Promise<{ at: string | null; metrics: unknown }> {
+    const raw = await this.latestRow(id, since)
+    return { at: raw.at === null ? null : toDate(raw.at).toISOString(), metrics: raw.metrics }
+  }
+  private async latestRow(id: string, since?: string) {
     const row = await one<{ at: string; metrics: unknown }>(
       this.db,
       sql`SELECT o.observed_at AS at, o.report->'metrics' AS metrics FROM fleet_observations o JOIN fleet_placements p ON p.node_id=o.node_id AND p.workload=o.workload AND p.epoch=o.epoch WHERE p.workload=${id} AND o.report->'metrics' IS NOT NULL AND o.report->'metrics' <> 'null'::jsonb
@@ -111,9 +120,9 @@ export class SandboxLifetime {
         const page = await this.history(id, since, cursor)
         for (const point of page) {
           if (ended()) return
-          previous = { at: toDate(point.at).toISOString(), metrics: point.metrics }
+          previous = point.sample
           yield previous
-          cursor = point.at
+          cursor = point.cursor
         }
         if (page.length < 2000) break
       }
@@ -121,8 +130,7 @@ export class SandboxLifetime {
     }
     while (!ended()) {
       await this.boxes.record(id, project)
-      const raw = await this.latest(id, since)
-      const point = { at: toDate(raw.at)?.toISOString() ?? null, metrics: raw.metrics }
+      const point = await this.latest(id, since)
       if (
         (!since || point.at !== null) &&
         (!previous?.at || (point.at && point.at >= previous.at)) &&

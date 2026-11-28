@@ -8,6 +8,7 @@ import { bootstrapInstall } from './bootstrap-install.ts'
 import { readClientConfig } from './client-config.ts'
 import { doctor } from './doctor.ts'
 import { down } from './down.ts'
+import { helpFor } from './help.ts'
 import { key } from './key.ts'
 import { node } from './node.ts'
 import { project } from './project.ts'
@@ -17,6 +18,11 @@ import { upgrade } from './upgrade.ts'
 
 if (process.argv[2] === '--version') {
   console.log(`hermitbox ${HERMITBOX_VERSION}`)
+  process.exit(0)
+}
+const help = helpFor(process.argv.slice(2))
+if (help !== undefined) {
+  console.log(help)
   process.exit(0)
 }
 const [group, ...args] = process.argv.slice(2)
@@ -60,7 +66,7 @@ try {
                                     ? await (await import('./create-agent.ts')).agentCommand(group, args)
                                     : (() => {
                                         throw new Error(
-                                          'usage: hermitbox up|down|upgrade|node|key|project|sandbox|create|connect|fork|run|mcp|template',
+                                          `Unknown command: ${group}. Run 'hermitbox --help' for the commands.`,
                                         )
                                       })()
   if (result !== undefined) console.log(JSON.stringify(result, null, 2))
