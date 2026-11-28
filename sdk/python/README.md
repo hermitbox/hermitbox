@@ -1,4 +1,16 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/hermitbox/hermitbox/main/.github/assets/header-dark.png">
+    <img alt="Hermitbox: sandboxes on Linux hosts you own" src="https://raw.githubusercontent.com/hermitbox/hermitbox/main/.github/assets/header-light.png" width="100%">
+  </picture>
+</p>
+
 # Python SDK
+
+<p>
+  <a href="https://github.com/hermitbox/hermitbox#readme">Hermitbox</a> ·
+  <a href="https://github.com/hermitbox/hermitbox/blob/main/docs/README.md">Docs</a>
+</p>
 
 ## Install
 
@@ -228,3 +240,12 @@ that exact argument vector and open the selected preview port. The run tool wait
 status. A background start returns a process ID for the output tool. Results include a truncation
 flag and a pointer to the SDK stream when output exceeds the model's budget. Read-only and
 subdirectory catalogs omit task and preview tools.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/hermitbox/hermitbox/main/.github/assets/divider-dark.png">
+    <img alt="" src="https://raw.githubusercontent.com/hermitbox/hermitbox/main/.github/assets/divider-light.png" width="100%">
+  </picture>
+</p>
+
+Part of [Hermitbox](https://github.com/hermitbox/hermitbox#readme), sandboxes on Linux hosts you own. [Apache-2.0](https://github.com/hermitbox/hermitbox/blob/main/LICENSES/Apache-2.0.txt).

@@ -74,8 +74,11 @@ export function rewriteSourceLinks(directory: string, pages: Page[]) {
 /** Canonical pages open with `# Title`, which Starlight already renders as the page's one `<h1>`.
  * The repeat becomes an empty anchor with the same id, so links to it still land. */
 function dropRepeatedTitle(content: Tree.Element) {
-  const first = content.childNodes.find((node): node is Tree.Element => 'tagName' in node)
-  if (first?.tagName !== 'h1') return
+  // The title may follow a header picture; it is the first top-level <h1>.
+  const first = content.childNodes.find(
+    (node): node is Tree.Element => 'tagName' in node && node.tagName === 'h1',
+  )
+  if (!first) return
   const anchor = parse(`<span id="${attr(first, 'id') ?? ''}"></span>`)
   const span = elements(anchor).find((node) => node.tagName === 'span')
   if (!span) return

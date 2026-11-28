@@ -1,4 +1,16 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/header-dark.png">
+    <img alt="Hermitbox: sandboxes on Linux hosts you own" src="../../.github/assets/header-light.png" width="100%">
+  </picture>
+</p>
+
 # Desktop image
+
+<p>
+  <a href="../../README.md">Hermitbox</a> ·
+  <a href="../../docs/README.md">Docs</a>
+</p>
 
 [Dockerfile](Dockerfile) inherits the versioned native-tools image; its layer and
 package licences are listed in [the native-tools README](../native-tools/README.md).
@@ -16,3 +28,12 @@ metadata; no LGPL implementation is copied here.
 The launcher runs as the sandbox user, binds VNC and websockify to loopback, and
 uses expiring per-session preview tokens. See [native-tools.md](../../docs/native-tools.md)
 for the SDK and deployment configuration.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/divider-dark.png">
+    <img alt="" src="../../.github/assets/divider-light.png" width="100%">
+  </picture>
+</p>
+
+Part of [Hermitbox](../../README.md), sandboxes on Linux hosts you own. [AGPL-3.0-only](../../LICENSE.md).

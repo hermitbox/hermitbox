@@ -1,4 +1,16 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/header-dark.png">
+    <img alt="Hermitbox: sandboxes on Linux hosts you own" src="../../.github/assets/header-light.png" width="100%">
+  </picture>
+</p>
+
 # Browser image
+
+<p>
+  <a href="../../README.md">Hermitbox</a> ·
+  <a href="../../docs/README.md">Docs</a>
+</p>
 
 The donor is the official Playwright 1.65.0 Ubuntu noble image, pinned to its
 amd64 digest in [Dockerfile](Dockerfile). Its seven audited layers and 515
@@ -16,3 +28,12 @@ The headless shell keeps Chromium's sandbox enabled.
 http-proxy 1.18.1 and its MIT dependencies. [The npm review summary](../../docs/licences/browser.json) records the scope; full package licences and notices are installed under `/opt/hermitbox/browser/node_modules`. The launch and proxy wrappers are
 AGPL-3.0-only; browser and proxy listeners bind to loopback and preview access
 requires an expiring token. See [native-tools.md](../../docs/native-tools.md).
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../../.github/assets/divider-dark.png">
+    <img alt="" src="../../.github/assets/divider-light.png" width="100%">
+  </picture>
+</p>
+
+Part of [Hermitbox](../../README.md), sandboxes on Linux hosts you own. [AGPL-3.0-only](../../LICENSE.md).

@@ -1,4 +1,16 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/hermitbox/hermitbox/main/.github/assets/header-dark.png">
+    <img alt="Hermitbox: sandboxes on Linux hosts you own" src="https://raw.githubusercontent.com/hermitbox/hermitbox/main/.github/assets/header-light.png" width="100%">
+  </picture>
+</p>
+
 # TypeScript SDK
+
+<p>
+  <a href="https://github.com/hermitbox/hermitbox#readme">Hermitbox</a> ·
+  <a href="https://github.com/hermitbox/hermitbox/blob/main/docs/README.md">Docs</a>
+</p>
 
 ## Install
 
@@ -229,3 +241,12 @@ Rivet's sandbox provider is a separate entry point, `hermitbox/provider`:
 an edge preview. See [the integration guide](../../docs/integrations/rivet.md) and
 [the runnable example](../../examples/rivet-provider.ts), including the current OpenOrange
 registration and required-guarantee boundaries.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/hermitbox/hermitbox/main/.github/assets/divider-dark.png">
+    <img alt="" src="https://raw.githubusercontent.com/hermitbox/hermitbox/main/.github/assets/divider-light.png" width="100%">
+  </picture>
+</p>
+
+Part of [Hermitbox](https://github.com/hermitbox/hermitbox#readme), sandboxes on Linux hosts you own. [Apache-2.0](https://github.com/hermitbox/hermitbox/blob/main/LICENSES/Apache-2.0.txt).

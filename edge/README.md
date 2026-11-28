@@ -1,4 +1,16 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../.github/assets/header-dark.png">
+    <img alt="Hermitbox: sandboxes on Linux hosts you own" src="../.github/assets/header-light.png" width="100%">
+  </picture>
+</p>
+
 # Edge
+
+<p>
+  <a href="../README.md">Hermitbox</a> ·
+  <a href="../docs/README.md">Docs</a>
+</p>
 
 Run `bun edge/src/agent.ts` with the edge token shared with control. TLS SNI, HTTP/1.1 Host and
 raw TCP port fronts forward original bytes without TLS termination or application messages.
@@ -50,3 +62,12 @@ current holds, wake answers/outcomes, refusals by limit, report failures and sta
 never contain an address or sandbox id. Failed polling keeps held routes; failed wakes close the
 waiting connection within its hold. For a one-host deployment leave control on loopback and
 point HERMITBOX_CONTROL_URL at it. Run `bun run check` for unit tests; real daemon e2e belongs to CI.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../.github/assets/divider-dark.png">
+    <img alt="" src="../.github/assets/divider-light.png" width="100%">
+  </picture>
+</p>
+
+Part of [Hermitbox](../README.md), sandboxes on Linux hosts you own. [AGPL-3.0-only](../LICENSE.md).
