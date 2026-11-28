@@ -23,7 +23,8 @@
       "!site/review/**",
       "!site/.astro/**",
       "!site/.build/**",
-      "!site/bun.lock"
+      "!site/bun.lock",
+      "!site/public/design-system/**"
     ]
   },
   "formatter": {

@@ -71,3 +71,10 @@ path = "templates/process-tools/notices/**"
 precedence = "override"
 SPDX-FileCopyrightText = "Upstream contributors (see each retained notice)"
 SPDX-License-Identifier = "LicenseRef-Third-Party-Notices"
+
+# The design system's fonts, vendored unchanged into the docs site (site/design-system.lock.json).
+[[annotations]]
+path = ["site/public/design-system/fonts/**", "site/public/OFL-1.1.txt"]
+precedence = "override"
+SPDX-FileCopyrightText = ["MCKL (Redaction)", "Helena Zhang (Departure Mono)", "Schibsted Media Group (Schibsted Grotesk)"]
+SPDX-License-Identifier = "OFL-1.1"

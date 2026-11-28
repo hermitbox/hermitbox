@@ -3,6 +3,7 @@
 
 **Install and connect.** [Install](install.md) · [Hosting](hosting.md) ·
 [Deploy the release image](deploy.md) · [Connect your code](connect.md) ·
+[Use with your agent](agents.md) ·
 [TypeScript SDK](../sdk/typescript/README.md) · [Python SDK](../sdk/python/README.md).
 
 **Hosts.** [Render](host/render.md) · [Railway](host/railway.md) · [Fly.io](host/fly.md) ·

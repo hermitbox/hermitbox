@@ -1,0 +1,15 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-only
+/** Starlight's head, plus each page's Markdown twin and the llms.txt index for agents. The 404
+ * page has no canonical address of its own, so its canonical link is left out. */
+import { twinPath } from '../../tools/llms.ts'
+import { routePath } from '../../tools/settings.ts'
+
+const { id, head } = Astro.locals.starlightRoute
+const missing = id === '404'
+const twin = missing ? undefined : twinPath(id || 'index')
+const tags = head.filter(({ tag, attrs }) => !(missing && tag === 'link' && attrs?.rel === 'canonical'))
+---
+{tags.map(({ tag: Tag, attrs, content }) => <Tag {...attrs} set:html={content} />)}
+{twin && <link rel="alternate" type="text/markdown" href={twin} title="This page as Markdown" />}
+<link rel="describedby" type="text/markdown" href={`${routePath('index')}llms.txt`} />

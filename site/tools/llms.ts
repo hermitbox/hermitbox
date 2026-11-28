@@ -1,0 +1,110 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+/** The documentation for agents, after llmstxt.org: `llms.txt` (an index of every page),
+ * `llms-full.txt` (every page in one file) and a Markdown twin of each page at its route plus `.md`.
+ * Twins are the canonical Markdown with its links made absolute; HTML rendering belongs to Starlight. */
+import { lstatSync, mkdirSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { fromMarkdown } from 'mdast-util-from-markdown'
+import type { Page } from './html.ts'
+import { address, routePath } from './settings.ts'
+import { root, source } from './sources.ts'
+
+type Node = {
+  type: string
+  url?: string
+  position?: { start: { offset?: number }; end: { offset?: number } }
+  children?: Node[]
+}
+
+/** Where a page's twin is served, relative to the site's origin. */
+export const twinPath = (id: string) =>
+  id === 'index' ? `${routePath(id)}index.md` : `${routePath(id).replace(/\/$/, '')}.md`
+const absolute = (path: string) => `${address.origin ?? ''}${path}`
+const external = (value: string) => /^(?:[a-z][a-z\d+.-]*:|\/\/|#)/i.test(value)
+
+/** Rewrites a page's relative links: another page's to its twin, any other file's to GitHub at `sha`. */
+export function twinMarkdown(page: Page, routes: Map<string, string>, sha: string) {
+  const { body } = source(page.file)
+  const links: Array<{ start: number; end: number; url: string }> = []
+  const visit = (node: Node) => {
+    if ((node.type === 'link' || node.type === 'definition') && node.url && !external(node.url)) {
+      const start = node.position?.start.offset
+      const end = node.position?.end.offset
+      if (start !== undefined && end !== undefined) links.push({ start, end, url: node.url })
+    }
+    for (const child of node.children ?? []) visit(child)
+  }
+  visit(fromMarkdown(body) as Node)
+  let out = body
+  for (const link of links.sort((a, b) => b.start - a.start)) {
+    const target = new URL(link.url, `https://source.invalid/${page.file}`)
+    const file = decodeURIComponent(target.pathname.slice(1)).replace(/\/$/, '')
+    const twin = routes.get(file) ?? routes.get(`${file}/README.md`)
+    let replacement: string
+    if (twin) replacement = `${absolute(twin)}${target.hash}`
+    else {
+      const kind = (() => {
+        try {
+          return lstatSync(join(root, file)).isDirectory() ? 'tree' : 'blob'
+        } catch {
+          return 'blob'
+        }
+      })()
+      replacement = `https://github.com/hermitbox/hermitbox/${kind}/${sha}/${file}${target.hash}`
+    }
+    const text = out.slice(link.start, link.end)
+    out = out.slice(0, link.start) + text.replace(link.url, replacement) + out.slice(link.end)
+  }
+  return out.trim()
+}
+
+const sections: Array<[string, (id: string) => boolean]> = [
+  ['Start', (id) => ['index', 'install', 'agents', 'hosting', 'connect', 'mcp', 'tiers'].includes(id)],
+  ['Connect', (id) => id.startsWith('connect/') || id.startsWith('sdk/')],
+  ['Hosts', (id) => id.startsWith('host/')],
+  ['Reference', () => true],
+]
+const optional = new Set(['decisions', 'compare', 'protocol', 'store-lease', 'bpf', 'speed', 'threat-model'])
+
+export function writeLlms(directory: string, pages: Page[], sha: string) {
+  const routes = new Map(pages.map((page) => [page.file, twinPath(page.id)]))
+  const entries = pages.map((page) => {
+    const { title, data } = source(page.file)
+    const markdown = twinMarkdown(page, routes, sha)
+    const file = join(directory, twinPath(page.id).slice(routePath('index').length))
+    mkdirSync(dirname(file), { recursive: true })
+    writeFileSync(file, `${markdown}\n`)
+    const description = typeof data.description === 'string' ? data.description : undefined
+    return { page, title, description, markdown }
+  })
+  const used = new Set<string>()
+  const list = (filter: (id: string) => boolean) =>
+    entries
+      .filter(({ page }) => !used.has(page.id) && !optional.has(page.id) && filter(page.id))
+      .map((entry) => {
+        used.add(entry.page.id)
+        return `- [${entry.title}](${absolute(twinPath(entry.page.id))})${entry.description ? `: ${entry.description}` : ''}`
+      })
+  const index = [
+    '# Hermitbox',
+    '',
+    '> Hermitbox runs sandboxes on Linux hosts you own. Install it with `curl -fsSL https://hbx.sh | sh` as an ordinary user; it asks nothing. Connect an agent to `hermitbox mcp`, which reads the credentials the installer saved. Each link below is a page as Markdown.',
+    '',
+    `Everything in one file: ${absolute(`${routePath('index')}llms-full.txt`)}`,
+  ]
+  for (const [name, filter] of sections) {
+    const items = list(filter)
+    if (items.length) index.push('', `## ${name}`, '', ...items)
+  }
+  const extra = entries.filter(({ page }) => optional.has(page.id))
+  index.push(
+    '',
+    '## Optional',
+    '',
+    ...extra.map((entry) => `- [${entry.title}](${absolute(twinPath(entry.page.id))})`),
+  )
+  writeFileSync(join(directory, 'llms.txt'), `${index.join('\n')}\n`)
+  const full = entries.map(({ page, markdown }) => `<!-- ${absolute(routePath(page.id))} -->\n\n${markdown}`)
+  writeFileSync(join(directory, 'llms-full.txt'), `${full.join('\n\n---\n\n')}\n`)
+  return entries.length
+}

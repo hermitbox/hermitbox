@@ -1,0 +1,31 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-only
+/** Starlight's footer, after the design system's agent panel: every page hands Hermitbox to an agent. */
+import Default from '@astrojs/starlight/components/Footer.astro'
+import { routePath } from '../../tools/settings.ts'
+import { agents, art, installLine, prompt, promptLabel } from '../agent.ts'
+
+const page = routePath('agents')
+---
+<section class="hb hb-agent hb-agent--compact docs-agent" aria-label="Use Hermitbox with your agent">
+  <div class="hb-agent__row">
+    <span class="hb-agent__label">run it yourself</span>
+    <div class="hb-agent__cmd"><code><span class="p">$</span>{installLine}</code><button class="hb-agent__copy" type="button" data-copy={installLine} aria-label="Copy the install line"><Fragment set:html={art.copy} /><span>copy</span></button></div>
+  </div>
+  <div class="hb-agent__row">
+    <span class="hb-agent__label">or ask your agent</span>
+    <div class="hb-agent__prompt"><q title={prompt}>{promptLabel}</q><button class="hb-agent__copy hb-agent__copy--primary" type="button" data-copy={prompt} aria-label="Copy the prompt for your agent"><Fragment set:html={art.copy} /><span>copy prompt</span></button></div>
+  </div>
+  <div class="hb-agent__row">
+    <span class="hb-agent__label">or one click</span>
+    <div class="hb-agent__targets">
+      {agents.map(([id, name]) => <a class="hb-agent__target" href={`${page}#${id}`}><Fragment set:html={art.plug} /><small>add to</small>{name}</a>)}
+    </div>
+  </div>
+  <div class="hb-agent__foot">agents can read every page: <a href={`${routePath('index')}llms.txt`}>llms.txt</a> · <a href={`${routePath('index')}llms-full.txt`}>llms-full.txt</a></div>
+</section>
+<Default />
+<script is:inline defer src={`${routePath('index')}design-system/components/bundle.js`}></script>
+<script is:inline>
+  addEventListener('DOMContentLoaded', () => window.Hermitbox && window.Hermitbox.bindCopy(document))
+</script>

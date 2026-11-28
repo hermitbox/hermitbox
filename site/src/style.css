@@ -1,17 +1,99 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
-:root {
-  --sl-color-accent-low: #073c3b;
-  --sl-color-accent: #10b8a4;
-  --sl-color-accent-high: #a4f2df;
-  --sl-font: system-ui, sans-serif;
-}
+/* Starlight in the Hermitbox design system: its colours, fonts and square shapes come from the
+ * vendored tokens.css (loaded first, never edited), which switches with Starlight's own data-theme:
+ * Deep for dark, Paper for light. Unlayered, so these win over Starlight's layered defaults. */
+:root,
 :root[data-theme="light"] {
-  --sl-color-accent-low: #d3f7ee;
-  --sl-color-accent: #007b70;
-  --sl-color-accent-high: #00443c;
+  --sl-font: var(--font-sans);
+  --sl-font-mono: var(--font-mono);
+  --sl-color-accent-low: var(--coral-soft);
+  --sl-color-accent: var(--coral);
+  --sl-color-accent-high: var(--coral-ink);
+  --sl-color-text-accent: var(--sea-ink);
+  --sl-color-white: var(--ink);
+  --sl-color-gray-1: var(--ink);
+  --sl-color-gray-2: var(--ink-muted);
+  --sl-color-gray-3: var(--ink-subtle);
+  --sl-color-gray-4: var(--border-control);
+  --sl-color-gray-5: var(--border-strong);
+  --sl-color-gray-6: var(--surface);
+  --sl-color-gray-7: var(--surface-sunk);
+  --sl-color-black: var(--bg);
+  --sl-color-bg: var(--bg);
+  --sl-color-bg-nav: var(--bg);
+  --sl-color-bg-sidebar: var(--surface-sunk);
+  --sl-color-bg-inline-code: var(--surface-sunk);
+  --sl-color-hairline: var(--border);
+  --sl-color-hairline-light: var(--border);
+  --sl-color-hairline-shade: var(--border);
+  --sl-sidebar-width: var(--sidebar-width);
+  --sl-content-width: var(--prose-max);
 }
-.sl-markdown-content pre {
-  border-radius: 0.65rem;
+body {
+  background: var(--bg);
+}
+.site-title svg {
+  display: block;
+  height: 24px;
+  width: auto;
+  color: var(--ink);
+  image-rendering: pixelated;
+}
+h1#_top,
+.sl-markdown-content :is(h1, h2) {
+  font-family: var(--font-heading);
+  font-weight: 400;
+  letter-spacing: -0.3px;
+}
+.hero h1 {
+  font-family: var(--font-display);
+  font-weight: 400;
+}
+.sl-markdown-content h3 {
+  font-family: var(--font-sans);
+  font-weight: 650;
+}
+.sl-markdown-content :is(pre, .expressive-code *),
+.sl-markdown-content code,
+:is(button, input, .sl-link-button, .card, starlight-tabs *, .starlight-aside, site-search *) {
+  border-radius: 0;
+}
+.sl-markdown-content code:not(pre code) {
+  font-size: 0.9em;
+  padding: 1px 5px;
+}
+.sl-link-button.primary {
+  background: var(--coral);
+  border-color: var(--coral);
+  color: var(--on-coral);
+  font-family: var(--font-mono);
+}
+.sl-link-button.secondary {
+  font-family: var(--font-mono);
+}
+.pagination-links a {
+  border-radius: 0;
+  box-shadow: none;
+  border-color: var(--border-strong);
+}
+.pagination-links a:hover {
+  border-color: var(--ink);
+}
+.sidebar-content a[aria-current="page"],
+.sidebar-content a[aria-current="page"]:hover {
+  background: var(--surface-hover);
+  color: var(--ink);
+  box-shadow: inset 2px 0 0 var(--coral);
+}
+.docs-agent {
+  margin-top: 3rem;
+  max-width: none;
+}
+.docs-agent a {
+  color: var(--sea-ink);
+}
+.docs-agent .hb-agent__target {
+  color: var(--ink);
 }
 /* Legacy Markdown already has its title; Starlight renders that same title above the body.
  * Keep the canonical heading and its scroll target, with one visible and accessible title. */

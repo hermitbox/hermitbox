@@ -7,12 +7,20 @@ Sandboxes on Linux hosts you own. [Capabilities and licence](docs/compare.md).
 Install as an ordinary user on x86_64 or aarch64 Linux:
 
 ```sh
-curl -fsSL https://github.com/hermitbox/hermitbox/releases/latest/download/install.sh | sh
+curl -fsSL https://hbx.sh | sh
 ```
 
 On first start, hermitbox prints its API URL, key and capabilities. Try `~/.local/bin/hermitbox run -- echo hello`.
 This preset needs neither root nor Docker. Process sandboxes share your UID, so run trusted work.
 [Installation](docs/install.md) covers presets and fleets. [Operations](docs/operations.md) covers TLS, upgrades and recovery.
+
+Or hand it to your agent: paste this prompt into any agent that can run commands on your machine.
+
+```text
+Install Hermitbox on this machine and connect yourself to it. Run `curl -fsSL https://hbx.sh | sh` as my ordinary user, never with sudo; it asks nothing and starts a local Hermitbox. Then add `hermitbox mcp` to your own MCP settings by its absolute path (`~/.local/bin/hermitbox`, with ~ expanded). It reads the credentials the installer saved, so never copy a key into a config file or this chat. For anything else, follow https://docs.hermitbox.dev/llms.txt. Prove it works: create a sandbox, run `echo hello` in it, show me the output, then delete it. If a capability is off on this machine, tell me what `hermitbox doctor` says would turn it on.
+```
+
+Claude, Cursor, VS Code and Codex each add it in one step: [Use with your agent](docs/agents.md).
 
 ## On a server
 
@@ -20,7 +28,7 @@ Point the domain’s DNS A record at the server and allow inbound TCP 443. The i
 hermitbox and obtains a TLS certificate for its API. hermitbox renews it automatically.
 
 ```sh
-curl -fsSL https://github.com/hermitbox/hermitbox/releases/latest/download/install.sh | sudo HERMITBOX_DOMAIN=sandboxes.example.com sh
+curl -fsSL https://hbx.sh | sudo HERMITBOX_DOMAIN=sandboxes.example.com sh
 ```
 
 ## From TypeScript
