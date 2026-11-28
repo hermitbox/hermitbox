@@ -1,0 +1,33 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copy buttons (`data-copy-text`): "copied" only after the clipboard took the text. When it refuses,
+// the full text replaces the button's neighbouring code or quote, selected, to copy by hand. The
+// design system's own bindCopy reports success either way, so it is not used.
+for (const button of document.querySelectorAll('[data-copy-text]')) {
+  button.addEventListener('click', async () => {
+    const text = button.dataset.copyText ?? ''
+    const label = button.querySelector('span') ?? button
+    const before = label.textContent
+    const show = (word, copied) => {
+      if (copied) button.setAttribute('data-copied', '')
+      label.textContent = word
+      setTimeout(() => {
+        button.removeAttribute('data-copied')
+        label.textContent = before
+      }, 2000)
+    }
+    try {
+      await navigator.clipboard.writeText(text)
+      show('copied', true)
+    } catch {
+      const shown = button.parentElement?.querySelector('code, q')
+      if (shown) {
+        shown.textContent = text
+        const range = document.createRange()
+        range.selectNodeContents(shown)
+        getSelection()?.removeAllRanges()
+        getSelection()?.addRange(range)
+      }
+      show('copy by hand', false)
+    }
+  })
+}
