@@ -172,7 +172,7 @@ a guest's own firewall.
 
 - **Upgrades** ([`src/upgrade/trust.rs`](../src/upgrade/trust.rs)). Before anything is downloaded,
   a node checks that the offered version is `MAJOR.MINOR.PATCH` and no older than its own, and that
-  the offer carries an Ed25519 signature, by one of the public keys compiled in from
+  the offer carries an ML-DSA-65 signature (FIPS 204), by one of the public keys compiled in from
   [`deploy/release-keys.pem`](../deploy/release-keys.pem) (a release key and a recovery key), over
   exactly `hermitboxd release`, the version and the lowercase sha256, one per line. It then keeps
   the download only if its sha256 matches and it prints the offered version, and rolls back if it
@@ -258,8 +258,8 @@ a guest's own firewall.
   Without it, failover waits for an operator's confirmed fence.
 - **A compromised fleet CA** cuts nodes off until each re-enrolls; dual CA trust isn't implemented.
 - **The edge sees agent and exposed-port traffic in clear,** since it terminates that TLS.
-- **Not post-quantum today:** release, bundle and join signatures and sandbox capabilities are
-  Ed25519; the node mTLS key exchange uses rustls's ring provider, whose groups are X25519 and NIST
+- **Not post-quantum today:** release, bundle and join signatures are ML-DSA-65, but sandbox
+  capabilities are Ed25519; the node mTLS key exchange uses rustls's ring provider, whose groups are X25519 and NIST
   curves ([`src/tls.rs`](../src/tls.rs)); public WebPKI certificates and SSH host keys (Ed25519,
   [`agent/src/tools/ssh.rs`](../agent/src/tools/ssh.rs)) are classical too.
 
