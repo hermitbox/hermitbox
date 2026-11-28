@@ -53,7 +53,7 @@ CLI independently from the project's release distribution on the joining node, t
 returned command (`export HERMITBOX_JOIN_TOKEN='<token>' && sudo --preserve-env=HERMITBOX_JOIN_TOKEN hermitbox node join`)
 as a user who may use sudo, and append `--allow-image <prefix>` for each
 permitted image. Never pass the token as `sudo HERMITBOX_JOIN_TOKEN=<token> hermitbox …`: that puts it in
-sudo's own arguments, which every account on the host can read while the join runs. The local CLI verifies the bootstrap with compiled release keys; the fleet CA
+sudo's own arguments, which every account on the host can read while the join runs. The local CLI verifies the bootstrap's ML-DSA-65 signature with compiled release keys; the fleet CA
 authenticates transport only. The authenticated script pins both executable digests before any
 installation or execution. `--verify-only` checks the artifacts without installing them. Unsigned
 preview builds cannot bootstrap remote hosts. Provider cloud-init installs the verifier from
@@ -163,7 +163,13 @@ line. That re-enrolls the same node without discarding its placements. A failed 
 restores the prior identity where possible; inspect its journal. Replacing a compromised fleet
 CA cuts nodes off until each re-enrolls under the new CA; dual CA trust is not implemented.
 
-Deploy the daemon, control, edge and clients from one release. Control serves the signed daemon
+Deploy the daemon, control, edge and clients from one release. Every signature a release
+carries (`hermitboxd.sig`, the join bootstrap's, the host bundles' and the server asset
+manifests') is ML-DSA-65 (FIPS 204). `release.yml` makes them with Bun
+(`control/tools/release-sign.ts`), since the runners' OpenSSL has no ML-DSA, from the `release`
+environment's `HERMITBOXD_RELEASE_KEY`: an ML-DSA-65 PKCS#8 private key, in the seed form or
+the seed-and-expanded form `openssl genpkey` writes, whose public half is in
+`deploy/release-keys.pem`, or the release stops. Control serves the signed daemon
 release to enrolled nodes; one healthy node per region upgrades at a time. A node keeps hermitboxd.prev
 and rolls back if its new daemon cannot reconcile and get an accepted heartbeat. Regions stop
 on a failed rollout. HERMITBOX_UPGRADES=off stops offers. Verify release attestations and SHA256SUMS
@@ -200,8 +206,8 @@ running containers cause a reload rather than an automatic restart.
 The release includes `install.sh` in SHA256SUMS and the release attestation. On Linux x86_64
 and aarch64 the script verifies the server CLI before invoking it, or the bootstrap archive
 before extracting it. An alternate release mirror must serve bytes matching the same digest.
-For the server preset, the CLI then verifies the asset manifest with its compiled release
-keys. The signed manifest identifies the CLI's release and architecture and pins the service
+For the server preset, the CLI then verifies the asset manifest's ML-DSA-65 signature with its
+compiled release keys. The signed manifest identifies the CLI's release and architecture and pins the service
 binaries, signature files, control archive, namespace helper archive, and VM descriptor when
 included, and the release image's multi-architecture index digest. For a local install with
 `--from-dir`, put `hermitbox-server-assets-linux-ARCH.sha256` and its `.sig` file

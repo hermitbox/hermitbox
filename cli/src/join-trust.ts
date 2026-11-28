@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 /** Independent release-key authentication for fleet bootstrap; fleet data never supplies trusted keys. */
-import { createPublicKey, verify } from 'node:crypto'
 import { HERMITBOX_VERSION } from '../../control/src/generated/release.ts'
 import { type BootstrapOffer, bootstrapStatement } from '../../control/src/join-bootstrap.ts'
 import { JOIN_TOKEN_PREFIX } from '../../control/src/join-token.ts'
+import { RELEASE_SIGNATURE_BYTES, signedByReleaseKey } from '../../control/src/release-signature.ts'
 import releaseKeys from '../../deploy/release-keys.pem' with { type: 'text' }
 
 export function joinTarget(token: string) {
@@ -44,7 +44,8 @@ export function verifyBootstrapOffer(value: unknown, trustedKeys = releaseKeys):
     typeof offer.version !== 'string' ||
     typeof offer.sha256 !== 'string' ||
     typeof offer.signature !== 'string' ||
-    !/^[a-f0-9]{128}$/i.test(offer.signature)
+    offer.signature.length !== RELEASE_SIGNATURE_BYTES * 2 ||
+    !/^[a-f0-9]+$/i.test(offer.signature)
   )
     throw new Error('Bootstrap has no valid release signature')
   const offered = versionParts(offer.version),
@@ -54,19 +55,7 @@ export function verifyBootstrapOffer(value: unknown, trustedKeys = releaseKeys):
     if ((offered[i] ?? 0n) > (minimum[i] ?? 0n)) break
   }
   const statement = Buffer.from(bootstrapStatement(offer.version, offer.sha256))
-  // Node crypto accepts one RFC 7468 SubjectPublicKeyInfo PEM block per createPublicKey call.
-  const keys = trustedKeys.match(/-----BEGIN PUBLIC KEY-----[\s\S]*?-----END PUBLIC KEY-----/g) ?? []
-  const valid = keys.some((pem) => {
-    try {
-      const key = createPublicKey(pem)
-      return (
-        key.asymmetricKeyType === 'ed25519' &&
-        verify(null, statement, key, Buffer.from(offer.signature as string, 'hex'))
-      )
-    } catch {
-      return false
-    }
-  })
+  const valid = signedByReleaseKey(trustedKeys, statement, Buffer.from(offer.signature, 'hex'))
   if (!valid) throw new Error('Bootstrap signature is not from a trusted release key')
   return offer as BootstrapOffer
 }

@@ -35,10 +35,8 @@ import { StatusCodes } from 'http-status-codes'
 import nodeSchema from '../../openapi/node-writes.openapi.json' with { type: 'json' }
 import { SECOND_MS } from './durations.ts'
 import { BOOTSTRAP_SIGNATURE_SUFFIX, bootstrapOffer, joinBootstrapScript } from './join-bootstrap.ts'
+import { RELEASE_SIGNATURE_BYTES } from './release-signature.ts'
 import type { UpgradeOffer } from './wire.ts'
-
-/** An Ed25519 signature's length: `hermitboxd.sig` is one, raw, as `openssl pkeyutl -sign` writes it. */
-const SIGNATURE_BYTES = 64
 
 /**
  * The release's signature beside `bin` (`<bin>.sig`), in hex; null when there is none, saying so
@@ -47,7 +45,7 @@ const SIGNATURE_BYTES = 64
 async function signatureOf(bin: string, suffix = '.sig'): Promise<string | null> {
   const signature = await readFile(`${bin}${suffix}`).catch(() => null)
   if (signature === null) return null
-  if (signature.length === SIGNATURE_BYTES) return signature.toString('hex')
+  if (signature.length === RELEASE_SIGNATURE_BYTES) return signature.toString('hex')
   console.error(`fleet: ${bin}.sig is ${signature.length} bytes, not a signature, so it isn't passed on`)
   return null
 }

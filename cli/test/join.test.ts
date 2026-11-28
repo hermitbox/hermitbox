@@ -70,7 +70,7 @@ async function servedBootstrap() {
   const pems = await FleetCa.generate('signed-bootstrap')
   const ca = await FleetCa.fromPem(pems.certPem, pems.keyPem)
   const identity = await ca.identity('signed-bootstrap', 'server', 1, { ips: ['127.0.0.1'] })
-  const keys = generateKeyPairSync('ed25519')
+  const keys = generateKeyPairSync('ml-dsa-65')
   const publicKey = keys.publicKey.export({ format: 'pem', type: 'spki' }).toString()
   const marker = join(dir, 'binary-executed')
   const binary = Buffer.from(`#!/bin/sh\nprintf executed > ${quote(marker)}\n`)
@@ -206,6 +206,12 @@ test('endpoint keys, release rollback and another signing domain cannot authoriz
       'trusted release key',
     )
     expect(verifyBootstrapOffer(c.state.offer, c.publicKey).sha256).toBe(c.state.offer.sha256)
+    // An Ed25519 key and its signature are no release's, whatever they sign.
+    const ed25519 = generateKeyPairSync('ed25519')
+    const statement = Buffer.from(bootstrapStatement(c.state.offer.version, c.state.offer.sha256))
+    const legacy = { ...c.state.offer, signature: sign(null, statement, ed25519.privateKey).toString('hex') }
+    const legacyKey = ed25519.publicKey.export({ format: 'pem', type: 'spki' }).toString()
+    expect(() => verifyBootstrapOffer(legacy, legacyKey)).toThrow('no valid release signature')
     c.state.offer.version = '0.0.0'
     c.resign()
     expect(() => verifyBootstrapOffer(c.state.offer, c.publicKey)).toThrow('older')
