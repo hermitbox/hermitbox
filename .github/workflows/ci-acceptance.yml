@@ -1,11 +1,11 @@
 name: CI acceptance
 
 # CI's acceptance of the installed product, called by ci.yml in the same run: one job builds the
-# debug daemon and the release image once, and the end-to-end suites and the one-box install take
-# both from it. Not a workflow of its own: it has no trigger but ci.yml's call, and ci.yml decides
-# when it runs. A called workflow gets neither the caller's env nor its concurrency (github.workflow
-# would name the caller and the call would wait on itself), so it sets its own env and permissions
-# and no concurrency.
+# debug daemon and the release image once, and the end-to-end shards, the acceptance suites beside
+# them and the one-box install take both from it. Not a workflow of its own: it has no trigger but
+# ci.yml's call, and ci.yml decides when it runs. A called workflow gets neither the caller's env
+# nor its concurrency (github.workflow would name the caller and the call would wait on itself), so
+# it sets its own env and permissions and no concurrency.
 on:
   workflow_call:
     inputs:
@@ -73,11 +73,278 @@ jobs:
           # A consumer can be rerun 30 days after the original run and still wait for a runner.
           retention-days: '35'
 
+  # control/e2e and cli/e2e, split across runners by bun's --shard. bun balances the shards by the
+  # per-file durations in .github/e2e-timings.json (a file it has no duration for counts by file),
+  # so every shard takes the same files from the same commit. Each shard writes the durations it
+  # measured, and the evidence job below merges them for refreshing that file. The setup is what
+  # the suites read; the acceptance steps that ran after them on one runner are the suites job's.
   e2e:
     name: Control end to end
     needs: build
     runs-on: ubuntu-24.04
-    timeout-minutes: 180
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    services:
+      postgres:
+        image: mirror.gcr.io/library/postgres:17-alpine
+        env:
+          POSTGRES_USER: hermitbox
+          POSTGRES_PASSWORD: hermitbox-test
+          POSTGRES_DB: hermitbox
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U hermitbox"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgres://hermitbox:hermitbox-test@127.0.0.1:5432/hermitbox
+      HERMITBOX_SANDBOX_AGENT_IMAGE: hermitbox-sandbox-agent-test:local
+      S3_TEST_ENDPOINT: http://127.0.0.1:9000
+      S3_TEST_CONTAINER: hermitbox-s3
+      HERMITBOXD_SUDO: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: site/.node-version
+      - run: bun install --frozen-lockfile
+      - name: Pull the test images
+        run: |
+          sh scripts/pull-rustfs.sh
+          for wait in 2 5 10 20 40 0; do
+            docker pull -q mirror.gcr.io/library/alpine:3.22 && break
+            [ "$wait" = 0 ] && exit 1
+            sleep "$wait"
+          done
+          docker tag mirror.gcr.io/library/alpine:3.22 alpine:3.22
+      - name: Build an image without shell or utilities
+        run: |
+          printf 'FROM scratch\n' > "$RUNNER_TEMP/empty.Dockerfile"
+          docker build -t alpine:hermitbox-empty -f "$RUNNER_TEMP/empty.Dockerfile" "$RUNNER_TEMP"
+      - name: Build the TLS sandbox fixture
+        run: |
+          printf 'FROM mirror.gcr.io/library/alpine:3.22\nRUN apk add --no-cache openssl busybox-extras ca-certificates git curl\n' > "$RUNNER_TEMP/tls.Dockerfile"
+          docker build -t alpine:hermitbox-tls -f "$RUNNER_TEMP/tls.Dockerfile" "$RUNNER_TEMP"
+      - name: Start an S3 store
+        run: >-
+          docker run -d --name hermitbox-s3 -p 9000:9000 -e RUSTFS_ACCESS_KEY=blockly-test
+          -e RUSTFS_SECRET_KEY=blockly-test-secret ghcr.io/rustfs/rustfs:1.0.0 /data
+      - name: Fetch the build job's daemon and release image
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ci-release-build
+          path: ${{ runner.temp }}/ci-release-build
+          digest-mismatch: error
+      # An artifact keeps no file mode, so the daemon is installed executable.
+      - name: Take the static daemon for isolated nodes from the release image
+        id: static
+        run: |
+          (cd "$RUNNER_TEMP/ci-release-build" && sha256sum -c SHA256SUMS)
+          install -D -m 0755 "$RUNNER_TEMP/ci-release-build/hermitboxd-debug" target/debug/hermitboxd
+          gzip -dc "$RUNNER_TEMP/ci-release-build/hermitbox-release-image.tar.gz" | docker load
+          rm "$RUNNER_TEMP/ci-release-build/hermitbox-release-image.tar.gz"
+          id=$(docker create hermitbox-static-test)
+          docker cp "$id:/hermitboxd" "$RUNNER_TEMP/hermitboxd"
+          docker cp "$id:/usr/local/bin/hermitbox" "$RUNNER_TEMP/hermitbox-cli"
+          docker cp "$id:/usr/local/lib/hermitbox/hermitbox-agent" "$RUNNER_TEMP/hermitbox-agent"
+          docker cp "$id:/usr/local/lib/hermitbox/agentos" "$RUNNER_TEMP/agentos"
+          sudo install -d -m 0755 /usr/local/lib/hermitbox
+          sudo mv "$RUNNER_TEMP/agentos" /usr/local/lib/hermitbox/agentos
+          sudo chown -R root:root /usr/local/lib/hermitbox/agentos
+          echo "HERMITBOX_AGENTOS_DISTRIBUTION=/usr/local/lib/hermitbox/agentos" >> "$GITHUB_ENV"
+          docker rm "$id"
+          sudo install -D -m 0755 "$RUNNER_TEMP/hermitbox-agent" /usr/local/lib/hermitbox/hermitbox-agent
+          docker builder prune --all --force
+          df -h .
+      - name: Prepare Python agent acceptance
+        if: ${{ !cancelled() && steps.static.outcome == 'success' }}
+        run: |
+          python3 -m venv .venv-agent-python
+          .venv-agent-python/bin/pip install -e sdk/python
+      - name: Build the site and Node SDK for live callers
+        if: ${{ !cancelled() && steps.static.outcome == 'success' }}
+        run: |
+          bun run --cwd sdk/typescript build
+          bun site/check.ts
+      - name: Prepare native tool host policy
+        if: ${{ !cancelled() && steps.static.outcome == 'success' }}
+        run: |
+          sudo modprobe fuse
+          if [ -r /sys/module/apparmor/parameters/enabled ] && [ "$(cat /sys/module/apparmor/parameters/enabled)" = Y ]; then
+            if ! command -v apparmor_parser > /dev/null; then
+              sudo apt-get update
+              sudo apt-get install -y apparmor
+            fi
+            sudo apparmor_parser -r deploy/hermitbox-native-tools.apparmor
+            echo 'HERMITBOX_NATIVE_TOOLS_APPARMOR=hermitbox-native-tools' >> "$GITHUB_ENV"
+          fi
+          sudo install -m 600 deploy/native-tools-seccomp.json /usr/local/lib/hermitbox/native-tools-seccomp.json
+          npm ci --ignore-scripts --prefix templates/browser
+      # The templates' base images come from registries that refuse a pull now and then (a mirror
+      # under a burst, Microsoft's registry answering 503), and a build that fails on its FROM
+      # line fails the whole suite. Each base is pulled first, with the same retries as above;
+      # the Dockerfiles name them by digest, so the build then finds every base local.
+      - name: Pull the template base images
+        if: ${{ !cancelled() && steps.static.outcome == 'success' }}
+        run: |
+          while read -r image; do
+            for wait in 2 5 10 20 40 0; do
+              docker pull -q "$image" && break
+              [ "$wait" = 0 ] && exit 1
+              sleep "$wait"
+            done
+          done < <(sed -n 's/^FROM \([^ ]*[.][^ ]*\).*/\1/p' templates/*/Dockerfile | sort -u)
+      - name: Build native tool templates
+        if: ${{ !cancelled() && steps.static.outcome == 'success' }}
+        run: |
+          python3 -m unittest discover -s templates/native-tools -p '*_test.py'
+          mkdir -p templates/native-tools/cache
+          while IFS=$'\t' read -r name url digest; do
+            archive="templates/native-tools/cache/$name.download"
+            curl --config .github/download.curlrc -fsSL "$url" -o "$archive"
+            printf '%s  %s\n' "$digest" "$archive" | sha256sum -c -
+          done < <(jq -r '.[] | [.name, .url, .sha256] | @tsv' templates/native-tools/artifacts.json)
+          docker build -t alpine:hermitbox-native-tools -f templates/native-tools/Dockerfile .
+          docker build -t alpine:hermitbox-desktop --build-arg NATIVE_IMAGE=alpine:hermitbox-native-tools templates/desktop
+          docker build -t alpine:hermitbox-rclone-tools --build-arg NATIVE_IMAGE=alpine:hermitbox-native-tools -f templates/native-tools/rclone.Dockerfile templates/native-tools
+          docker build -t alpine:hermitbox-browser templates/browser
+      - name: Build the interpreter templates
+        if: ${{ !cancelled() && steps.static.outcome == 'success' }}
+        run: |
+          docker build -t alpine:hermitbox-python-interpreter templates/python-interpreter
+          docker build -t alpine:hermitbox-node-interpreter templates/node-interpreter
+      - name: Prepare the OpenOrange provider proposal
+        if: ${{ !cancelled() && steps.static.outcome == 'success' }}
+        run: bun control/tools/open-orange-patch.ts
+      - name: This shard of the end-to-end suites
+        if: ${{ !cancelled() && steps.static.outcome == 'success' }}
+        env:
+          HERMITBOX_PYTHON: ${{ github.workspace }}/.venv-agent-python/bin/python
+          HERMITBOX_MCP_CLI: ${{ runner.temp }}/hermitbox-cli
+          HERMITBOXD_BIN: ${{ github.workspace }}/target/debug/hermitboxd
+          HERMITBOXD_STATIC_BIN: ${{ runner.temp }}/hermitboxd
+          HERMITBOX_INTERPRETER_MEASUREMENTS: ${{ runner.temp }}/interpreter-measurements.json
+          HERMITBOX_INTERPRETER_IMAGE_MEASUREMENTS: ${{ runner.temp }}/interpreter-create-to-image.json
+          HERMITBOX_NATIVE_MEASUREMENTS: ${{ runner.temp }}/native-tools-measurements.json
+          HERMITBOX_COMPARE_LINKS: ${{ runner.temp }}/compare-links.json
+          HERMITBOX_NATIVE_TOOLS_SECCOMP: /usr/local/lib/hermitbox/native-tools-seccomp.json
+          SHARD: ${{ matrix.shard }}
+          SHARDS: ${{ strategy.job-total }}
+        run: >-
+          bun test control/e2e cli/e2e --shard="$SHARD/$SHARDS"
+          --timings="$RUNNER_TEMP/e2e-timings.json" --timings=.github/e2e-timings.json --update-timings
+          --reporter=junit --reporter-outfile "$RUNNER_TEMP/e2e.xml"
+      # Whatever this shard's files measured: the measurement files come from one file each, so
+      # from one shard. The evidence job gathers them under the names the docs give.
+      - name: Save this shard's results and measurements
+        if: always()
+        uses: ./.github/actions/upload-evidence
+        with:
+          name: control-e2e-${{ matrix.shard }}
+          path: |
+            ${{ runner.temp }}/e2e.xml
+            ${{ runner.temp }}/e2e-timings.json
+            ${{ runner.temp }}/native-tools-measurements.json
+            ${{ runner.temp }}/compare-links.json
+            ${{ runner.temp }}/interpreter-measurements.json
+            ${{ runner.temp }}/interpreter-create-to-image.json
+          if-no-files-found: error
+          # As long as the build artifact, so a rerun of the evidence job finds every shard's.
+          retention-days: '35'
+
+  # The shards' results and measurements, as one artifact each, as the single end-to-end job
+  # saved them, and one summary.
+  e2e-evidence:
+    name: Control end-to-end measurements
+    needs: [build, e2e]
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Fetch every shard's results
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: control-e2e-*
+          path: ${{ runner.temp }}/control-e2e
+          digest-mismatch: error
+      - name: Gather the measurements and merge the durations
+        run: |
+          shards="$RUNNER_TEMP/control-e2e"
+          for name in native-tools-measurements.json compare-links.json interpreter-measurements.json interpreter-create-to-image.json; do
+            mapfile -t found < <(find "$shards" -name "$name")
+            if [ "${#found[@]}" -gt 1 ]; then
+              echo "More than one shard wrote $name" >&2
+              exit 1
+            fi
+            if [ "${#found[@]}" = 1 ]; then cp "${found[0]}" "$RUNNER_TEMP/$name"; fi
+          done
+          for dir in "$shards"/control-e2e-*; do
+            if [ -f "$dir/e2e.xml" ]; then cp "$dir/e2e.xml" "$RUNNER_TEMP/e2e-${dir##*-}.xml"; fi
+          done
+          mapfile -t timings < <(find "$shards" -name e2e-timings.json)
+          if [ "${#timings[@]}" -gt 0 ]; then
+            jq -s '{version: 1, files: (map(.files) | add | to_entries | sort_by(.key) | from_entries)}' \
+              "${timings[@]}" > "$RUNNER_TEMP/e2e-timings.json"
+          fi
+      - name: Save native tool measurements and citations
+        if: always()
+        uses: ./.github/actions/upload-evidence
+        with:
+          name: native-tools-measurements
+          path: |
+            ${{ runner.temp }}/native-tools-measurements.json
+            ${{ runner.temp }}/compare-links.json
+            ${{ runner.temp }}/e2e-*.xml
+          if-no-files-found: error
+      - name: Summarize native tool measurements
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/native-tools-measurements.json" ]; then
+            jq '.after.summary' "$RUNNER_TEMP/native-tools-measurements.json" >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Save interpreter measurements
+        if: always()
+        uses: ./.github/actions/upload-evidence
+        with:
+          name: interpreter-measurements
+          path: |
+            ${{ runner.temp }}/interpreter-measurements.json
+            ${{ runner.temp }}/interpreter-create-to-image.json
+          if-no-files-found: error
+      - name: Summarize interpreter measurements
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/interpreter-measurements.json" ]; then
+            jq '.summary' "$RUNNER_TEMP/interpreter-measurements.json" >> "$GITHUB_STEP_SUMMARY"
+          fi
+      # This run's measured durations, to copy over .github/e2e-timings.json when they drift.
+      - name: Save the measured end-to-end durations
+        if: always()
+        uses: ./.github/actions/upload-evidence
+        with:
+          name: control-e2e-timings
+          path: ${{ runner.temp }}/e2e-timings.json
+          if-no-files-found: warn
+
+  # The acceptance steps that read none of the end-to-end suites' output, beside the shards: the
+  # live provider, Compose and hosting checks, the wasm tier, two nodes as root, Rivet and celld,
+  # the store lease, the gVisor tier and the host measurements. The host changes they make
+  # (Docker's cgroup driver, gVisor's runtime) stay on this runner.
+  suites:
+    name: Tiers, nodes, integrations and hosting
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
     services:
       postgres:
         image: mirror.gcr.io/library/postgres:17-alpine
@@ -303,53 +570,6 @@ jobs:
         run: |
           docker build -t alpine:hermitbox-python-interpreter templates/python-interpreter
           docker build -t alpine:hermitbox-node-interpreter templates/node-interpreter
-      - name: Prepare the OpenOrange provider proposal
-        if: ${{ !cancelled() && steps.static.outcome == 'success' }}
-        run: bun control/tools/open-orange-patch.ts
-      - run: bun run e2e --reporter=junit --reporter-outfile "$RUNNER_TEMP/e2e.xml"
-        if: ${{ !cancelled() && steps.static.outcome == 'success' }}
-        env:
-          HERMITBOX_PYTHON: ${{ github.workspace }}/.venv-agent-python/bin/python
-          HERMITBOX_MCP_CLI: ${{ runner.temp }}/hermitbox-cli
-          HERMITBOXD_BIN: ${{ github.workspace }}/target/debug/hermitboxd
-          HERMITBOXD_STATIC_BIN: ${{ runner.temp }}/hermitboxd
-          HERMITBOX_INTERPRETER_MEASUREMENTS: ${{ runner.temp }}/interpreter-measurements.json
-          HERMITBOX_INTERPRETER_IMAGE_MEASUREMENTS: ${{ runner.temp }}/interpreter-create-to-image.json
-          HERMITBOX_NATIVE_MEASUREMENTS: ${{ runner.temp }}/native-tools-measurements.json
-          HERMITBOX_COMPARE_LINKS: ${{ runner.temp }}/compare-links.json
-          HERMITBOX_NATIVE_TOOLS_SECCOMP: /usr/local/lib/hermitbox/native-tools-seccomp.json
-      - name: Save native tool measurements and citations
-        if: always()
-        uses: ./.github/actions/upload-evidence
-        with:
-          name: native-tools-measurements
-          path: |
-            ${{ runner.temp }}/native-tools-measurements.json
-            ${{ runner.temp }}/compare-links.json
-            ${{ runner.temp }}/e2e.xml
-          if-no-files-found: error
-      - name: Summarize native tool measurements
-        if: always()
-        run: |
-          if [ -f "$RUNNER_TEMP/native-tools-measurements.json" ]; then
-            jq '.after.summary' "$RUNNER_TEMP/native-tools-measurements.json" >> "$GITHUB_STEP_SUMMARY"
-          fi
-      - name: Save interpreter measurements
-        if: always()
-        uses: ./.github/actions/upload-evidence
-        with:
-          name: interpreter-measurements
-          path: |
-            ${{ runner.temp }}/interpreter-measurements.json
-            ${{ runner.temp }}/interpreter-create-to-image.json
-          if-no-files-found: error
-      - name: Summarize interpreter measurements
-        if: always()
-        run: |
-          if [ -f "$RUNNER_TEMP/interpreter-measurements.json" ]; then
-            jq '.summary' "$RUNNER_TEMP/interpreter-measurements.json" >> "$GITHUB_STEP_SUMMARY"
-          fi
-
 
       - name: Agent suite on the wasm tier
         if: ${{ !cancelled() && steps.static.outcome == 'success' }}
