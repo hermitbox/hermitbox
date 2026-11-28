@@ -1,6 +1,6 @@
 # Koyeb service fields
 
-Prepare one web service from `ghcr.io/hermitbox/hermitbox:0.1.0`, port `8080`, HTTP route `/`,
+Prepare one web service from `ghcr.io/hermitbox/hermitbox:0.2.0`, port `8080`, HTTP route `/`,
 HTTP health check `/healthz`, one instance, at least 2 GiB memory. Create and attach a
 persistent volume at `/var/lib/hermitbox` in the same region before the first start.
 Set `PORT=8080` and `HERMITBOX_HOSTING_PLATFORM=koyeb`. Keep privileged mode off.

@@ -8,7 +8,7 @@ title: Connect GitHub Actions
 3. Put this step in a workflow job. The Action runs hello and cleans up its sandbox.
 
 ```yaml
-- uses: hermitbox/hermitbox/action@v0.1.0
+- uses: hermitbox/hermitbox/action@v0.2.0
   with:
     url: ${{ vars.HERMITBOX_API_URL }}
     key: ${{ secrets.HERMITBOX_API_KEY }}
