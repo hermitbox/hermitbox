@@ -11,22 +11,27 @@
 #   hosts       Any host: the host bundle, the CLI that installs it, and the hosts it installs on.
 #   vm          VM experiments: the VM runtime, its images and KVM.
 #   engines     Rootless engines: the daemon against rootless Docker and Podman.
+#   release     The change only raises the version (scripts/version-only.py, RELEASE true): it
+#               reaches none of the suites above but the workspaces', and runs the release's
+#               builds and version checks instead, whatever FILE lists.
 #
 # A file reaches every suite unless it is named below as read by some alone, so a new kind of file
 # is tested everywhere until someone names it here. No FILE, or an empty one, reaches every suite.
 #
-#   scripts/changed-suites.sh FILE
+#   scripts/changed-suites.sh FILE [RELEASE]
 set -euo pipefail
 shopt -s extglob
 
 suites=(rust workspaces acceptance hosts vm engines)
-for suite in "${suites[@]}"; do printf -v "$suite" false; done
+for suite in "${suites[@]}" release; do printf -v "$suite" false; done
 reach() {
   local suite
   for suite in "$@"; do printf -v "$suite" true; done
 }
 
-if [ ! -s "${1:-}" ]; then
+if [ "${2:-}" = true ]; then
+  reach workspaces release
+elif [ ! -s "${1:-}" ]; then
   reach "${suites[@]}"
 else
   while IFS= read -r file; do
@@ -68,4 +73,4 @@ else
     esac
   done < "$1"
 fi
-for suite in "${suites[@]}"; do printf '%s=%s\n' "$suite" "${!suite}"; done | tee -a "${GITHUB_OUTPUT:-/dev/null}"
+for suite in "${suites[@]}" release; do printf '%s=%s\n' "$suite" "${!suite}"; done | tee -a "${GITHUB_OUTPUT:-/dev/null}"

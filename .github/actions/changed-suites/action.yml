@@ -2,12 +2,18 @@ name: Suites a change reaches
 description: >-
   Lists the files a change touches and says which suites they reach (scripts/changed-suites.sh).
   A pull request's files are those it changes against its base (the merge commit's first parent);
-  any other run's, those its branch changed since it left main. Needs a checkout with main's
-  history (fetch-depth 0). Without `narrow`, or with any list that can't be read whole, it lists
-  nothing, and nothing listed reaches every suite.
+  any other run's, those its branch changed since it left main. With `release`, a change that only
+  raises the version (scripts/version-only.py) takes the release's builds alone: a proof's against
+  where its branch left main, a push to main's against its parent, and that only once the parent's
+  four push workflows passed. Needs a checkout with main's history (fetch-depth 0). Without
+  `narrow`, or with any list that can't be read whole, it lists nothing, and nothing listed reaches
+  every suite.
 inputs:
   narrow:
     description: "'true' to list the change's files and run only the suites they reach"
+    default: 'false'
+  release:
+    description: "'true' to run only the release's builds when the change only raises the version"
     default: 'false'
 outputs:
   rust:
@@ -28,33 +34,81 @@ outputs:
   engines:
     description: Rootless engines
     value: ${{ steps.suites.outputs.engines }}
+  release:
+    description: The change only raises the version, so only the release's builds and checks run
+    value: ${{ steps.suites.outputs.release }}
 runs:
   using: composite
   steps:
-    - name: Files this change touches
-      if: inputs.narrow == 'true'
+    # A pull request's base is its merge commit's first parent, and so is a push to main's; any
+    # other run's is where its branch left main.
+    - name: Where this change starts
+      id: base
+      if: inputs.narrow == 'true' || inputs.release == 'true'
       shell: bash
       env:
         EVENT: ${{ github.event_name }}
+        REF: ${{ github.ref }}
       run: |
-        list="$RUNNER_TEMP/changed-files"
-        if [ "$EVENT" = pull_request ]; then
-          base=HEAD^1
+        if [ "$EVENT" = pull_request ] || [ "$EVENT:$REF" = push:refs/heads/main ]; then
+          base=$(git rev-parse --verify --quiet 'HEAD^1') || base=
         elif git fetch --no-tags --quiet origin main; then
           base=$(git merge-base HEAD FETCH_HEAD) || base=
         else
           base=
         fi
+        echo "base=$base" | tee -a "$GITHUB_OUTPUT"
+    - name: Files this change touches
+      if: inputs.narrow == 'true'
+      shell: bash
+      env:
+        BASE: ${{ steps.base.outputs.base }}
+      run: |
+        list="$RUNNER_TEMP/changed-files"
         # Without rename detection a moved file lists both its paths, so moving a file out of a
         # suite's reach still reaches that suite.
-        if [ -n "$base" ] && git diff --no-renames --name-only "$base" HEAD > "$list.partial"; then
+        if [ -n "$BASE" ] && git diff --no-renames --name-only "$BASE" HEAD > "$list.partial"; then
           mv "$list.partial" "$list"
-          echo "Files changed against $(git rev-parse --short "$base"): $(wc -l < "$list")"
+          echo "Files changed against $(git rev-parse --short "$BASE"): $(wc -l < "$list")"
         else
           rm -f "$list.partial"
           echo 'No list of changed files; every suite runs'
         fi
+    - name: Whether this change only raises the version
+      id: version
+      if: inputs.release == 'true' && steps.base.outputs.base != ''
+      shell: bash
+      env:
+        BASE: ${{ steps.base.outputs.base }}
+      run: python3 scripts/version-only.py "$BASE" HEAD
+    # Main skips the suites for a version alone only where they passed on the commit before it: the
+    # newest push run of each of the four workflows on the parent succeeded. No answer is a no.
+    - name: Whether the parent's four push workflows passed
+      id: parent
+      if: steps.version.outputs.version-only == 'true' && github.event_name == 'push'
+      shell: bash
+      env:
+        BASE: ${{ steps.base.outputs.base }}
+        GH_TOKEN: ${{ github.token }}
+        REPOSITORY: ${{ github.repository }}
+      run: |
+        passed=false
+        if runs=$(gh api --method GET "repos/$REPOSITORY/actions/runs" -f branch=main -f event=push \
+          -f "head_sha=$BASE" -f per_page=100); then
+          passed=$(jq -r --arg repo "$REPOSITORY" --arg sha "$BASE" '
+            [.workflow_runs[] | select(.event == "push" and .head_branch == "main" and .head_sha == $sha
+              and .repository.full_name == $repo and .head_repository.full_name == $repo)] as $runs
+            | [".github/workflows/ci.yml", ".github/workflows/any-host.yml",
+               ".github/workflows/any-host-vm.yml", ".github/workflows/engines.yml"]
+            | all(. as $path | $runs | map(select(.path == $path)) | sort_by(.id) | last
+                | . != null and .status == "completed" and .conclusion == "success")' <<< "$runs") || passed=false
+        fi
+        echo "passed=$passed" | tee -a "$GITHUB_OUTPUT"
     - name: Which suites those files reach
       id: suites
       shell: bash
-      run: bash scripts/changed-suites.sh "$RUNNER_TEMP/changed-files"
+      env:
+        RELEASE: >-
+          ${{ steps.version.outputs.version-only == 'true' &&
+          (github.event_name != 'push' || steps.parent.outputs.passed == 'true') }}
+      run: bash scripts/changed-suites.sh "$RUNNER_TEMP/changed-files" "$RELEASE"

@@ -161,7 +161,8 @@ test('a fresh bundle runner verifies both VM archives before installing the exac
 
 test('booted runners take their inputs from the bundle job without checking out Git', () => {
   expect(booted.steps.some((step) => step.uses?.startsWith('actions/checkout@'))).toBe(false)
-  expect(booted.needs).toBe('bundle')
+  // `changes` only says whether a change that is only a version skips the bundle's acceptance.
+  expect(booted.needs).toEqual(['changes', 'bundle'])
   expect(bundle.outputs?.['booted-inputs-sha256']).toBe('${{ steps.booted_inputs.outputs.sha256 }}')
   expect(unpack?.env?.HERMITBOX_BOOTED_INPUTS_SHA256).toBe('${{ needs.bundle.outputs.booted-inputs-sha256 }}')
   const upload = bundle.steps.find((step) => step.with?.name === 'booted-inputs')

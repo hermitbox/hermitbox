@@ -18,6 +18,7 @@ const checked = "needs.changes.outputs.code == 'true' && needs.changes.outputs.s
 const full = "needs.changes.outputs.code == 'true' && needs.changes.outputs.scope == 'full'"
 const acceptance =
   "needs.changes.outputs.code == 'true' && (needs.changes.outputs.scope == 'full' || " +
+  "needs.changes.outputs.scope == 'release' || " +
   "needs.changes.outputs.scope == 'proof' && needs.changes.outputs.acceptance == 'true')"
 // Each job's own condition, which the aggregate's list of expected jobs follows.
 const conditions: Record<string, string | undefined> = {
@@ -39,6 +40,7 @@ type Run = {
   rust?: string
   workspaces?: string
   acceptance?: string
+  release?: string
   eligible: string[]
 }
 const always = ['changes', 'subject']
@@ -52,6 +54,10 @@ const runs: Run[] = [
   { name: 'quick worker push', event: 'push', code: 'true', scope: 'quick', rust: 'false', eligible: [...always, ...suites] },
   { name: 'worker proof', event: 'workflow_dispatch', code: 'true', scope: 'proof', eligible: [...always, ...suites, 'acceptance'] },
   { name: 'worker proof outside acceptance', event: 'workflow_dispatch', code: 'true', scope: 'proof', rust: 'false', acceptance: 'false', eligible: [...always, ...suites] },
+  // A proof or a push to main that only raises the version: every job but the arm64 image, with
+  // Acceptance building alone.
+  { name: 'version-only proof', event: 'workflow_dispatch', code: 'true', scope: 'release', rust: 'false', acceptance: 'false', release: 'true', eligible: [...always, ...suites, 'acceptance'] },
+  { name: 'version-only push', event: 'push', code: 'true', scope: 'release', rust: 'false', acceptance: 'false', release: 'true', eligible: [...always, ...suites, 'acceptance'] },
   { name: 'worker pull request', event: 'pull_request', code: 'true', scope: 'none', rust: 'false', workspaces: 'false', eligible: always },
   { name: 'docs-only pull request', event: 'pull_request', code: 'false', scope: 'full', rust: 'false', eligible: always },
 ]
@@ -62,8 +68,9 @@ function aggregate(run: Run, results: Record<string, string>): { passes: boolean
     check.needs.map((name) => {
       const result = results[name] ?? (run.eligible.includes(name) ? 'success' : 'skipped')
       if (name !== 'changes') return [name, { result, outputs: {} }]
-      const { code, scope, rust = 'true', workspaces = 'true', acceptance = 'true' } = run
-      return [name, { result, outputs: result === 'success' ? { code, scope, rust, workspaces, acceptance } : {} }]
+      const { code, scope, rust = 'true', workspaces = 'true', acceptance = 'true', release = 'false' } = run
+      const outputs = { code, scope, rust, workspaces, acceptance, release }
+      return [name, { result, outputs: result === 'success' ? outputs : {} }]
     }),
   )
   const result = Bun.spawnSync(['bash', '-e', '-o', 'pipefail', '-c', step.run], {
@@ -121,6 +128,11 @@ const suiteCases = [
   ['worker proof outside acceptance', { workspaces: 'false' }, true],
   ['worker pull request', { rust: '', workspaces: '' }, true],
   ['docs-only pull request', { rust: '', workspaces: '' }, true],
+  // A version alone never drops the workspaces' checks, and its scope comes with its answer.
+  ['version-only push', { workspaces: 'false' }, false],
+  ['version-only push', { release: 'false' }, false],
+  ['version-only proof', { workspaces: '' }, false],
+  ['version-only proof', { rust: 'true', acceptance: 'true' }, true],
 ] as const
 
 for (const [name, change, passes] of suiteCases) {

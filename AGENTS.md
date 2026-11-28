@@ -117,6 +117,10 @@ ran there, never that they passed on a machine where they didn't run.
 
 - A release is a pull request that raises `version` in `Cargo.toml`, and nothing else does.
   `release.yml` tags and publishes it once CI passes on that commit of `main`. Never push a tag by hand.
+- It raises every version field `scripts/version-only.py` lists (the manifests, both lockfiles'
+  `hermitboxd` and `hermitbox-agent`, the agent's OpenAPI document, the generated `release.ts`, the
+  Action's pin and the image tags) and changes nothing else, so its proof and its push to main run
+  the short set (CI, below). A field left behind, or any other edit, runs everything.
 - The control service, the edge, the CLI and the SDKs release with the daemon, from the same tag.
 
 ## CI
@@ -139,7 +143,7 @@ too, the release included.
   on its newest commit. When the last of them finishes, `proof.yml` posts the `proof` status on that
   commit, and main's ruleset requires it before a pull request merges. A commit whose tree equals
   a proven commit's is proved by `gh workflow run proof.yml -f sha=<sha>`, no new runs needed.
-  Pushes to main run everything.
+  Pushes to main run everything but a version alone (below).
 - **A quick push, a proof or a pull request runs the suites its files reach**: a worker branch's
   files are those it changed since it left main, a pull request's those it changes against its
   base. `scripts/changed-suites.sh` decides, through `.github/actions/changed-suites`, for CI and
@@ -152,7 +156,19 @@ too, the release included.
   VM runtime's files. A CI job outside them
   still runs and passes with that suite's steps skipped, so the aggregate never sees it missing.
   A file nobody named there reaches everything. Other dispatches, the schedule and pushes to main
-  run everything.
+  run everything, but for a version alone.
+- **A change that only raises the version runs a short set**, as a proof and as a push to main:
+  `scripts/version-only.py` decides from its content, against the same base, and the action passes
+  `release` to `changed-suites.sh`. CI runs its checks and workspaces (the CLI's build,
+  `release:check`, `openapi:check`, `docs:check`), the VM image helper's `--locked` build, the schema
+  checks (`protocol::schema` and the agent's) and Acceptance's build alone, which checks the version
+  the image's programs say; Any host builds the host bundle and skips its acceptance and arm64; VM
+  experiments and Rootless engines skip. Main takes it only when the parent's newest push runs of
+  all four workflows succeeded, and otherwise runs everything.
+- **On main a newer push replaces the older push's runs** in Any host, VM experiments and Rootless
+  engines. CI's runs on main are never cancelled (a newer one waits, and only the newest waiting run
+  is kept), because `release.yml` publishes only after CI passes on the release commit. Main's
+  schedule and dispatches keep a group apart from its pushes.
 - **Rust jobs compile through sccache** (`.github/actions/rust-build-cache`), from the cache the
   same job left on main's newest push. Only main's pushes publish one.
 
