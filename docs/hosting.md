@@ -6,7 +6,7 @@ this install's caller examples; the page keeps it only for the current request i
 Examples reference `HERMITBOX_API_KEY`, never its value. Keep your state volume across replacements.
 The image exposes only port `8080` (`PORT` overrides it), with readiness at `/healthz`.
 
-The templates name the release image by version, `0.2.0`. Render builds the repository
+The templates name the release image by version, `0.2.1`. Render builds the repository
 Dockerfile, so its button uses the source directly. The platform documentation linked below was
 checked on 2026-11-14. These files create no account and publish no marketplace listing; where a
 platform needs a published template, its owner publishes it. See each platform's own pricing
