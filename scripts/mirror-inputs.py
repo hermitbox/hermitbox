@@ -9,6 +9,9 @@ caches), it hashes each file and uploads those whose SHA-256 a committed pin nam
 GitHub OIDC token for the mirror's audience. The mirror is a cache: an upload that fails is a
 warning, and this script never fails the job for one.
 
+Every request names hermitbox as archive_retry's do (`archive_retry.USER_AGENT`), since the
+mirror's Browser Integrity Check refuses urllib's own User-Agent.
+
 Not for reading inputs (templates/archive_retry.py) or for anything no pin names.
 
     scripts/mirror-inputs.py [--pins FILE]... DIRECTORY...
@@ -114,7 +117,8 @@ class Token:
         if self.value is None or self.clock() - self.at > TOKEN_KEPT:
             separator = '&' if urllib.parse.urlsplit(self.url).query else '?'
             address = f'{self.url}{separator}audience={urllib.parse.quote(AUDIENCE, safe="")}'
-            request = urllib.request.Request(address, headers={'Authorization': 'bearer ' + self.bearer})
+            headers = archive_retry.identified({'Authorization': 'bearer ' + self.bearer})
+            request = urllib.request.Request(address, headers=headers)
             with urllib.request.urlopen(request, timeout=REQUEST_TIMEOUT) as response:
                 self.value = json.load(response)['value']
             self.at = self.clock()
@@ -122,7 +126,7 @@ class Token:
 
 
 def present(base, sha256):
-    request = urllib.request.Request(f'{base}/sha256/{sha256}', method='HEAD')
+    request = urllib.request.Request(f'{base}/sha256/{sha256}', method='HEAD', headers=archive_retry.identified())
     try:
         with urllib.request.urlopen(request, timeout=REQUEST_TIMEOUT):
             return True
@@ -138,8 +142,8 @@ def upload(base, sha256, path, token):
     with path.open('rb') as body:
         request = urllib.request.Request(
             f'{base}/sha256/{sha256}', data=body, method='PUT',
-            headers={'Authorization': 'Bearer ' + token, 'Content-Length': str(size),
-                     'Content-Type': 'application/octet-stream'})
+            headers=archive_retry.identified({'Authorization': 'Bearer ' + token, 'Content-Length': str(size),
+                                              'Content-Type': 'application/octet-stream'}))
         with urllib.request.urlopen(request, timeout=REQUEST_TIMEOUT):
             pass
 

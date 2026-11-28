@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# The documentation's Worker (src/index.ts) over the built site (site/dist/v<version>/), bundled
+# from the repository's root install like infra/get. Until the maintainers make docs.hermitbox.dev
+# public it answers only on its workers.dev address: no route or custom domain here. Preview versions
+# (infra/docs/preview.sh, .github/workflows/docs-preview.yml) answer at pr-<n>-docs.priv.hbx.sh.
+name = "hermitbox-docs"
+main = "src/index.ts"
+compatibility_date = "2026-11-01"
+workers_dev = true
+preview_urls = true
+
+[assets]
+directory = "../../site/dist"
+binding = "ASSETS"
+run_worker_first = true
+not_found_handling = "none"
+html_handling = "auto-trailing-slash"

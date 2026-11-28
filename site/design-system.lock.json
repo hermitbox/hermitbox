@@ -1,0 +1,17 @@
+{
+  "source": "https://claude.ai/artifact/UEdfq9j15HrdpbhCy3Aexf",
+  "version": "1795865510-b0d4",
+  "read": "2026-11-28",
+  "note": "Vendored unchanged from the design system's project/ folder. Never edited here: refresh all files from a newer version and update these digests together.",
+  "files": {
+    "components/bundle.css": "119a1ccf8b02168a48da2389c5a73bd0beaada5640d3931fda95d59322d8f44e",
+    "components/bundle.js": "c74faecb4ac7b74cf8840e40ea23bfab48d6de1261fcfea92c858f4679b17d1b",
+    "fonts/DepartureMono-Regular.woff2": "5b4fed1daa90708aa9c6ee1190abca9dc22164a1c1def0020386e46b61038cfb",
+    "fonts/Redaction20-Bold.woff2": "5cf9fd819449b70c87f14652eab477246256a0596252a45256beec4870aa5a8e",
+    "fonts/Redaction20-Regular.woff2": "2d97de61b090a66ee20b9650a3361705a6cfd40910a4b9541a230b57be2b72a1",
+    "fonts/Redaction50-Bold.woff2": "fe82ef88fcfad795213cc62717d7ed72069719be9dc32b531ada5a1467725d60",
+    "fonts/Redaction50-Regular.woff2": "235dd4f59620c355c8cddd29aebe7bffa7c323cb0dddb6064da60facd8927f31",
+    "fonts/SchibstedGrotesk-Variable.woff2": "0710caa3e5fb5736c5b6a83ca16631f391ffd339957ca6d7534e15b25ba30921",
+    "tokens.css": "2cb58182698724771b41ffb2e09ae2d806be8facd1b712553b05b056c14ec7f6"
+  }
+}

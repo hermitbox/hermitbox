@@ -16,7 +16,7 @@ hero:
 ## One command to install the CLI
 
 ```sh
-curl -fsSL https://github.com/hermitbox/hermitbox/releases/latest/download/install.sh | sh
+curl -fsSL https://hbx.sh | sh
 ```
 
 The current installer supports Linux x86_64. Running the current one-box server on your own

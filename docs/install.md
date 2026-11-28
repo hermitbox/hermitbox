@@ -12,7 +12,7 @@ capabilities that need host changes. Credentials are also saved privately.
 ## Laptop or VM without root
 
 ```sh
-curl -fsSL https://github.com/hermitbox/hermitbox/releases/latest/download/install.sh | sh
+curl -fsSL https://hbx.sh | sh
 ```
 
 An ordinary account gets the user preset without sudo, Docker or a system manager.
@@ -48,7 +48,7 @@ Point a DNS A record at the server and allow inbound TCP 443 for HTTPS and
 certificate validation. The edge needs local TCP ports 80 and 443 for its HTTP and TLS fronts.
 
 ```sh
-curl -fsSL https://github.com/hermitbox/hermitbox/releases/latest/download/install.sh | sudo HERMITBOX_DOMAIN=sandboxes.example.com sh
+curl -fsSL https://hbx.sh | sudo HERMITBOX_DOMAIN=sandboxes.example.com sh
 ```
 
 A systemd host gets Docker, nftables, persistent database/object-store Docker volumes,
@@ -65,7 +65,7 @@ Existing domains stay immutable. See
 ## Inside a container
 
 ```sh
-curl -fsSL https://github.com/hermitbox/hermitbox/releases/latest/download/install.sh | sh
+curl -fsSL https://hbx.sh | sh
 ```
 
 An ordinary account still gets user. Root in a container gets container, with
@@ -89,7 +89,7 @@ access. See [deployment](deploy.md) for Render, external stores and image tiers.
 
 ```sh
 export HERMITBOX_JOIN_TOKEN='<fleet token>'
-curl -fsSL https://github.com/hermitbox/hermitbox/releases/latest/download/install.sh | sudo --preserve-env=HERMITBOX_JOIN_TOKEN HERMITBOX_PRESET=node sh
+curl -fsSL https://hbx.sh | sudo --preserve-env=HERMITBOX_JOIN_TOKEN HERMITBOX_PRESET=node sh
 ```
 
 The token stays in the environment, which only the account that set it and root can read; a

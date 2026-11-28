@@ -2,11 +2,15 @@
 /** Build with the maintained generator, check all pages/links and export a file-readable review.
  * Parts (tools/): sources.ts owns canonical parity; settings.ts owns version/address;
  * html.ts owns parsed links/export; artifact.ts owns hashes/provenance; notices.ts retains legal text;
- * publish.ts owns immutable exports; build.ts orchestrates checks. This command never publishes. */
+ * llms.ts writes llms.txt, llms-full.txt and each page's Markdown twin; design.ts checks the vendored
+ * design system; publish.ts owns immutable exports; build.ts orchestrates checks. This command never
+ * publishes. */
 import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileDigests, sourceGit } from './artifact.ts'
+import { checkDesignSystem } from './design.ts'
 import { checkLinks, files, offlineHtml, type Page, rewriteSourceLinks } from './html.ts'
+import { writeLlms } from './llms.ts'
 import { writeNotices } from './notices.ts'
 import { address, base, version } from './settings.ts'
 import { root, site } from './sources.ts'
@@ -25,6 +29,8 @@ const directory = join(site, 'dist', `v${version}`)
 const pages: Page[] = JSON.parse(readFileSync(join(site, '.build/sources.json'), 'utf8'))
 rewriteSourceLinks(directory, pages)
 writeNotices(directory)
+writeLlms(directory, pages, sourceGit(root, 'rev-parse', 'HEAD'))
+checkDesignSystem(directory)
 const count = checkLinks(directory)
 const review = join(site, 'review')
 cpSync(directory, review, { recursive: true, dereference: false })
