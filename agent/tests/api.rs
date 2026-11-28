@@ -159,9 +159,8 @@ async fn mcp_runs_real_processes_and_enforces_file_and_timeout_authority() {
     let timeout =
         call(&agent, &token, "POST", "/_hermitbox/mcp", rpc("run", json!({"command":"true","timeout":11}))).await.1;
     assert_eq!(timeout["result"]["isError"], true);
-    let notification =
-        call(&agent, &token, "POST", "/_hermitbox/mcp", json!({"jsonrpc":"2.0","method":"notifications/initialized"}))
-            .await;
+    let notice = json!({"jsonrpc":"2.0","method":"notifications/initialized"});
+    let notification = call(&agent, &token, "POST", "/_hermitbox/mcp", notice).await;
     assert_eq!(notification.0, StatusCode::ACCEPTED);
     let initialized = call(
         &agent,
@@ -430,14 +429,8 @@ async fn terminal_has_a_controlling_pty_and_resizes() {
             file: None,
         })
         .unwrap();
-    let (status, _) = call(
-        &agent,
-        &token,
-        "POST",
-        &format!("/_hermitbox/processes/{}/resize", process.id),
-        json!({"cols":80,"rows":24}),
-    )
-    .await;
+    let resize = format!("/_hermitbox/processes/{}/resize", process.id);
+    let (status, _) = call(&agent, &token, "POST", &resize, json!({"cols":80,"rows":24})).await;
     assert_eq!(status, StatusCode::NO_CONTENT);
     process.write(b"next\n").await.unwrap();
     drop(events);
@@ -790,14 +783,8 @@ async fn kernels_that_fail_their_first_start_free_their_context() {
     }
     let (_dir, agent, token) = fixture().await;
     for n in 0..17 {
-        let (status, body) = call(
-            &agent,
-            &token,
-            "POST",
-            "/_hermitbox/kernels",
-            json!({"language":"javascript","context":format!("c{n}")}),
-        )
-        .await;
+        let kernel = json!({"language":"javascript","context":format!("c{n}")});
+        let (status, body) = call(&agent, &token, "POST", "/_hermitbox/kernels", kernel).await;
         assert!(!status.is_success(), "{body}");
         assert_ne!(body["error"]["code"], "kernel_capacity", "{body}");
     }
