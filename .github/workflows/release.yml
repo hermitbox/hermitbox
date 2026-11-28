@@ -7,6 +7,9 @@ name: Release
 # ghcr.io/hermitbox/hermitboxd:<version>, one image for x86_64 and aarch64. x86_64's files keep their
 # first names; aarch64's carry the machine after the stem (hermitboxd-linux-arm64.sig), each built
 # natively on GitHub's standard runner for it.
+# The template images (ghcr.io/hermitbox/hermitbox-<template>:<version>) follow once the release is
+# out, built from the same commit, pushed and attested by the templates job; one that fails fails
+# the run, and re-running the failed jobs builds them again.
 # Any other commit does nothing. Agents never push tags; this does.
 on:
   # Safe here: the job runs only for CI on a push to this repository's main, never a fork's run.
@@ -211,7 +214,6 @@ jobs:
     env:
       IMAGE: ghcr.io/hermitbox/hermitboxd
       RELEASE_IMAGE: ghcr.io/hermitbox/hermitbox
-      TEMPLATE_IMAGE: ghcr.io/hermitbox/hermitbox-sandbox-agent
       GH_TOKEN: ${{ github.token }}
       SHA: ${{ needs.version.outputs.sha }}
       version: ${{ needs.version.outputs.version }}
@@ -377,34 +379,6 @@ jobs:
           (cd dist && sha256sum -- * > SHA256SUMS)
           du -h dist/hermitbox-*-linux-x64.tar.gz | tee -a "$GITHUB_STEP_SUMMARY"
           echo "Additional host bundle packaging: $(($(date +%s)-started)) seconds" | tee -a "$GITHUB_STEP_SUMMARY"
-      - name: Build and publish the sandbox-agent template
-        id: template
-        run: |
-          docker build -t "$TEMPLATE_IMAGE:$version" integrations/rivet/template
-          docker push -q "$TEMPLATE_IMAGE:$version"
-          digest=$(docker inspect --format '{{index .RepoDigests 0}}' "$TEMPLATE_IMAGE:$version" | cut -d@ -f2)
-          echo "digest=$digest" >> "$GITHUB_OUTPUT"
-      - name: Build and publish the interpreter templates
-        run: |
-          for template in python-interpreter node-interpreter; do
-            image="ghcr.io/hermitbox/hermitbox-$template:$version"
-            docker build -t "$image" "templates/$template"
-            docker push -q "$image"
-          done
-      - name: Build and publish native tool templates
-        run: |
-          image="ghcr.io/hermitbox/hermitbox-tools:$version"
-          docker build -t "$image" -f templates/native-tools/Dockerfile .
-          docker push -q "$image"
-          docker build -t "ghcr.io/hermitbox/hermitbox-desktop:$version" --build-arg "NATIVE_IMAGE=$image" templates/desktop
-          docker push -q "ghcr.io/hermitbox/hermitbox-desktop:$version"
-          docker build -t "ghcr.io/hermitbox/hermitbox-browser:$version" templates/browser
-          docker push -q "ghcr.io/hermitbox/hermitbox-browser:$version"
-      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
-        with:
-          subject-name: ${{ env.TEMPLATE_IMAGE }}
-          subject-digest: ${{ steps.template.outputs.digest }}
-          push-to-registry: true
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-name: ${{ env.IMAGE }}
@@ -440,3 +414,80 @@ jobs:
           gh release create "v$version" dist/* --draft --target "$SHA" \
             --title "hermitboxd $version" --notes-file notes.md
           gh release edit "v$version" --draft=false --latest
+
+  # The template images, at the release's version, once the release is out: a slow or failing
+  # template never holds back the binaries, the install line or the main image. Each is attested
+  # like the release's own image. No signing key here, so no release environment.
+  templates:
+    name: Build and publish the template images
+    needs: [version, release]
+    if: github.ref == 'refs/heads/main' && needs.version.outputs.new == 'true' && needs.version.outputs.sha != ''
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    env:
+      REGISTRY: ghcr.io/hermitbox
+      GH_TOKEN: ${{ github.token }}
+      SHA: ${{ needs.version.outputs.sha }}
+      version: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.SHA }}
+          persist-credentials: false
+      # Read as CI's builds of the same image read them (ci-acceptance.yml): the input mirror,
+      # then each pinned address with retries.
+      - name: Fetch the native tool inputs
+        run: python3 templates/native-tools/inputs.py templates/native-tools/cache
+      - name: Build and publish the template images
+        id: build
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          publish() { # output name, image name, then docker build's arguments
+            local output=$1 image="$REGISTRY/$2:$version" digest
+            shift 2
+            docker build -t "$image" "$@"
+            docker push -q "$image"
+            digest=$(docker inspect --format '{{index .RepoDigests 0}}' "$image" | cut -d@ -f2)
+            [[ $digest =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "No pushed digest for $image" >&2; exit 1; }
+            echo "$output=$digest" >> "$GITHUB_OUTPUT"
+          }
+          publish agent hermitbox-sandbox-agent integrations/rivet/template
+          publish python hermitbox-python-interpreter templates/python-interpreter
+          publish node hermitbox-node-interpreter templates/node-interpreter
+          publish tools hermitbox-tools -f templates/native-tools/Dockerfile .
+          publish desktop hermitbox-desktop --build-arg "NATIVE_IMAGE=$REGISTRY/hermitbox-tools:$version" templates/desktop
+          publish browser hermitbox-browser templates/browser
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.REGISTRY }}/hermitbox-sandbox-agent
+          subject-digest: ${{ steps.build.outputs.agent }}
+          push-to-registry: true
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.REGISTRY }}/hermitbox-python-interpreter
+          subject-digest: ${{ steps.build.outputs.python }}
+          push-to-registry: true
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.REGISTRY }}/hermitbox-node-interpreter
+          subject-digest: ${{ steps.build.outputs.node }}
+          push-to-registry: true
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.REGISTRY }}/hermitbox-tools
+          subject-digest: ${{ steps.build.outputs.tools }}
+          push-to-registry: true
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.REGISTRY }}/hermitbox-desktop
+          subject-digest: ${{ steps.build.outputs.desktop }}
+          push-to-registry: true
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.REGISTRY }}/hermitbox-browser
+          subject-digest: ${{ steps.build.outputs.browser }}
+          push-to-registry: true

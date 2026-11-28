@@ -5,11 +5,17 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-type Step = { id?: string; run?: string; uses?: string; with?: { ref?: string } }
+type Step = {
+  id?: string
+  name?: string
+  run?: string
+  uses?: string
+  with?: { ref?: string; 'subject-name'?: string; 'subject-digest'?: string; 'push-to-registry'?: boolean }
+}
 type Job = {
   if: string
   needs?: string | string[]
-  env?: { SHA?: string }
+  env?: Record<string, string>
   environment?: string
   permissions?: Record<string, string>
   outputs?: { sha?: string }
@@ -32,6 +38,7 @@ const green = {
   repository,
   head_repository: repository,
 }
+const readText = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8')
 const checkout = (step: Step) => step.uses?.startsWith('actions/checkout@')
 const version = jobs.version
 const proof = version.steps.slice(0, version.steps.findIndex(checkout)).find((step) => step.id === 'proof')
@@ -145,6 +152,69 @@ test('signing and publication take their checkout and tag target from the verifi
   }
   expect(jobs.release.steps.find((step) => step.run?.includes('gh release create'))?.run).toContain(
     '--target "$SHA"',
+  )
+})
+
+const attests = (step: Step) => step.uses?.startsWith('actions/attest-build-provenance@')
+
+test('the release is published before, and without waiting for, the template images', () => {
+  const release = jobs.release.steps
+  const publish = release.findIndex((step) => step.run?.includes('gh release create'))
+  expect(publish).toBe(release.length - 1)
+  // The release job builds no template image; process and VM tools are release files.
+  for (const step of release)
+    expect(step.run ?? '', step.name).not.toMatch(/templates\/(?!process-tools|vm-tools)|rivet\/template/)
+  const templates = jobs.templates
+  expect([templates.needs].flat()).toEqual(['version', 'release'])
+  expect(templates.if).toBe(jobs.release.if)
+  // No signing key: the templates are not built in the release environment.
+  expect(templates.environment).toBeUndefined()
+  expect(templates.permissions).toEqual({
+    contents: 'read',
+    packages: 'write',
+    'id-token': 'write',
+    attestations: 'write',
+  })
+  expect(templates.env?.SHA).toBe('${{ needs.version.outputs.sha }}')
+  expect(templates.env?.version).toBe('${{ needs.version.outputs.version }}')
+  expect(templates.steps.find(checkout)?.with?.ref).toBe('${{ env.SHA }}')
+})
+
+test('the template job fetches its inputs as CI does, then attests every image it pushes', () => {
+  const steps = jobs.templates.steps
+  const fetch = 'python3 templates/native-tools/inputs.py templates/native-tools/cache'
+  const acceptance = readText('.github/workflows/ci-acceptance.yml')
+  expect(acceptance).toContain(fetch)
+  expect(acceptance).not.toContain('native-tools/artifacts.json')
+  const fetched = steps.findIndex((step) => step.run?.trim() === fetch)
+  const built = steps.findIndex((step) => /^\s*publish /m.test(step.run ?? ''))
+  expect(fetched).toBeGreaterThan(steps.findIndex(checkout))
+  expect(built).toBeGreaterThan(fetched)
+  const build = steps[built]
+  const published = [...(build.run ?? '').matchAll(/^\s*publish (\w+) (hermitbox-[a-z-]+) /gm)].map(
+    ([, output, image]) => ({ output, image }),
+  )
+  expect(published.map(({ image }) => image)).toEqual([
+    'hermitbox-sandbox-agent',
+    'hermitbox-python-interpreter',
+    'hermitbox-node-interpreter',
+    'hermitbox-tools',
+    'hermitbox-desktop',
+    'hermitbox-browser',
+  ])
+  // Every image at the release's version; the one build is publish's, which pushes and records it.
+  expect(build.run).toContain('image="$REGISTRY/$2:$version"')
+  expect(build.run?.match(/docker build /g)).toHaveLength(1)
+  expect(build.run).toContain('docker push -q "$image"')
+  expect(build.run).toContain('echo "$output=$digest" >> "$GITHUB_OUTPUT"')
+  expect(jobs.templates.env?.REGISTRY).toBe('ghcr.io/hermitbox')
+  const attested = steps.slice(built + 1).filter(attests)
+  expect(attested.map((step) => step.with)).toEqual(
+    published.map(({ output, image }) => ({
+      'subject-name': `\${{ env.REGISTRY }}/${image}`,
+      'subject-digest': `\${{ steps.${build.id}.outputs.${output} }}`,
+      'push-to-registry': true,
+    })),
   )
 })
 

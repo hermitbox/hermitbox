@@ -228,12 +228,7 @@ jobs:
         if: ${{ !cancelled() && steps.static.outcome == 'success' }}
         run: |
           python3 -m unittest discover -s templates/native-tools -p '*_test.py'
-          mkdir -p templates/native-tools/cache
-          while IFS=$'\t' read -r name url digest; do
-            archive="templates/native-tools/cache/$name.download"
-            curl --config .github/download.curlrc -fsSL "$url" -o "$archive"
-            printf '%s  %s\n' "$digest" "$archive" | sha256sum -c -
-          done < <(jq -r '.[] | [.name, .url, .sha256] | @tsv' templates/native-tools/artifacts.json)
+          python3 templates/native-tools/inputs.py templates/native-tools/cache
           docker build -t alpine:hermitbox-native-tools -f templates/native-tools/Dockerfile .
           docker build -t alpine:hermitbox-desktop --build-arg NATIVE_IMAGE=alpine:hermitbox-native-tools templates/desktop
           docker build -t alpine:hermitbox-rclone-tools --build-arg NATIVE_IMAGE=alpine:hermitbox-native-tools -f templates/native-tools/rclone.Dockerfile templates/native-tools
@@ -578,12 +573,7 @@ jobs:
         if: ${{ !cancelled() && steps.static.outcome == 'success' }}
         run: |
           python3 -m unittest discover -s templates/native-tools -p '*_test.py'
-          mkdir -p templates/native-tools/cache
-          while IFS=$'\t' read -r name url digest; do
-            archive="templates/native-tools/cache/$name.download"
-            curl --config .github/download.curlrc -fsSL "$url" -o "$archive"
-            printf '%s  %s\n' "$digest" "$archive" | sha256sum -c -
-          done < <(jq -r '.[] | [.name, .url, .sha256] | @tsv' templates/native-tools/artifacts.json)
+          python3 templates/native-tools/inputs.py templates/native-tools/cache
           docker build -t alpine:hermitbox-native-tools -f templates/native-tools/Dockerfile .
           docker build -t alpine:hermitbox-desktop --build-arg NATIVE_IMAGE=alpine:hermitbox-native-tools templates/desktop
           docker build -t alpine:hermitbox-rclone-tools --build-arg NATIVE_IMAGE=alpine:hermitbox-native-tools -f templates/native-tools/rclone.Dockerfile templates/native-tools

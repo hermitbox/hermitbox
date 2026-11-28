@@ -118,6 +118,12 @@ class UploadTests(unittest.TestCase):
         self.assertEqual(self.server.requests[2][2]['Authorization'], 'Bearer ' + ID_TOKEN)
         self.assertIn('1 uploaded, 0 present, 0 skipped, 0 failed', self.output)
 
+    def test_every_request_names_hermitbox_not_urllib(self):
+        self.assertEqual(self.run_script(self.process), 0)
+        self.assertEqual([method for method, _ in self.methods()], ['HEAD', 'GET', 'PUT'])
+        for method, _, headers in self.server.requests:
+            self.assertEqual(headers.get('User-Agent'), mirror_inputs.archive_retry.USER_AGENT, method)
+
     def test_what_the_mirror_has_is_not_sent_again(self):
         self.server.kept['/sha256/' + DIGEST] = PINNED
         self.assertEqual(self.run_script(self.vm), 0)

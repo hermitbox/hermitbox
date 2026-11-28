@@ -44,6 +44,9 @@ INPUT_MIRROR = 'https://cache.hbx.sh'
 # A mirror that answers at all answers at once; a stalled one costs this, not the origin's timeout.
 MIRROR_TIMEOUT = datetime.timedelta(seconds=10).total_seconds()
 SHA256 = re.compile(r'[0-9a-f]{64}')
+# Every request says who asks: the Browser Integrity Check in front of the input mirror refuses
+# urllib's own "Python-urllib/x.y". A caller that names its own User-Agent keeps it.
+USER_AGENT = 'hermitbox (+https://github.com/hermitbox/hermitbox)'
 # Once the mirror can't be reached, the rest of this process's downloads go straight upstream.
 _mirror_unreachable = False
 
@@ -58,6 +61,14 @@ def transient(error):
     if isinstance(error, urllib.error.HTTPError):
         return transient_status(error.code)
     return True
+
+
+def identified(headers=None):
+    """A copy of headers that carries USER_AGENT, unless it names a User-Agent of its own."""
+    asked = dict(headers or {})
+    if not any(name.lower() == 'user-agent' for name in asked):
+        asked['User-Agent'] = USER_AGENT
+    return asked
 
 
 def input_mirror():
@@ -112,7 +123,7 @@ def _from_input_mirror(address, sha256, consume, open_response, headers):
     if _mirror_unreachable:
         return False, None
     # No credential meant for an origin goes to the mirror.
-    asked = {name: value for name, value in (headers or {}).items() if name.lower() != 'authorization'}
+    asked = {name: value for name, value in identified(headers).items() if name.lower() != 'authorization'}
     try:
         response = open_response(urllib.request.Request(address, headers=asked), timeout=MIRROR_TIMEOUT)
     except urllib.error.HTTPError as error:
@@ -162,7 +173,7 @@ def request(url, consume, mirrors=(), opener=None, headers=None, sha256=None):
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 raise failure
-            asked = dict(headers or {})
+            asked = identified(headers)
             if attempted:
                 asked['Cache-Control'] = 'no-cache'  # A cache in between may keep a failed answer.
             attempted = True
