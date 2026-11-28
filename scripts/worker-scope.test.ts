@@ -173,7 +173,11 @@ for (const [name, suite, gated] of proven) {
       const needs = [job.needs ?? []].flat()
       expect(needs.length, id).toBeGreaterThan(0)
       expect(needs, id).not.toContain('changes')
-      if (name === 'any-host') expect(job.if, id).toBeUndefined()
+      // A job may run past a failed part (to keep its evidence), but never without what it needs.
+      if (name === 'any-host' && job.if !== undefined) {
+        expect(flat(job.if), id).toContain('!cancelled() && ')
+        expect(needs.some((need) => flat(job.if).includes(`needs.${need}.result == 'success'`)), id).toBe(true)
+      }
     }
   })
 }
