@@ -39,9 +39,45 @@ defaults:
     shell: bash
 
 jobs:
+  # A worker branch's proof skips every other job unless a file the branch changed reaches Any host
+  # (scripts/changed-suites.sh, where a file nobody named reaches every suite); the run still
+  # reports. Only dispatches ask, and a dispatch on any other branch runs every job, as every other
+  # run. The jobs below wait on release-build, process-tools or arm64, so those three carry it.
+  changes:
+    name: Find what changed
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    outputs:
+      hosts: ${{ steps.suites.outputs.hosts || 'true' }}
+    steps:
+      - name: Whether this dispatch proves a worker branch
+        id: scope
+        env:
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          shopt -s nocasematch
+          proof=false
+          case "$BRANCH" in k[0-9]*|codex/*) proof=true ;; esac
+          echo "proof=$proof" | tee -a "$GITHUB_OUTPUT"
+      - if: steps.scope.outputs.proof == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The suites step compares the branch with main's history.
+          fetch-depth: 0
+      - name: Which suites the files the branch changed reach
+        id: suites
+        if: steps.scope.outputs.proof == 'true'
+        uses: ./.github/actions/changed-suites
+        with:
+          narrow: 'true'
+
   release-build:
     name: Compile release programs
-    if: github.event_name != 'push' || github.ref == 'refs/heads/main'
+    needs: changes
+    if: >-
+      !cancelled() && (github.event_name != 'push' || github.ref == 'refs/heads/main') &&
+      (github.event_name != 'workflow_dispatch' || needs.changes.outputs.hosts == 'true')
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
@@ -61,7 +97,10 @@ jobs:
           cache-to: type=gha,scope=hermitbox-host-programs-amd64,mode=max,ignore-error=true
   process-tools:
     name: Relocatable upstream process tools
-    if: github.event_name != 'push' || github.ref == 'refs/heads/main'
+    needs: changes
+    if: >-
+      !cancelled() && (github.event_name != 'push' || github.ref == 'refs/heads/main') &&
+      (github.event_name != 'workflow_dispatch' || needs.changes.outputs.hosts == 'true')
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:
@@ -964,7 +1003,10 @@ jobs:
   # the process and container tiers, and the tier report with wasm and vm off and why.
   arm64:
     name: arm64 one command and tier report
-    if: github.event_name != 'push' || github.ref == 'refs/heads/main'
+    needs: changes
+    if: >-
+      !cancelled() && (github.event_name != 'push' || github.ref == 'refs/heads/main') &&
+      (github.event_name != 'workflow_dispatch' || needs.changes.outputs.hosts == 'true')
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 60
     steps:

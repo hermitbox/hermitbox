@@ -1,37 +1,71 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: AGPL-3.0-only
-# Which of CI's suites a change can reach, from the files it touches (FILE: one path a line).
-# Writes rust=true|false (the daemon's Rust suites: format, clippy, cargo's tests, the kernel
-# policy, the BPF verifier, cargo-deny) and workspaces=true|false (the TypeScript and Python
-# workspaces' build and checks) to $GITHUB_OUTPUT.
+# Which suites a change can reach, from the files it touches (FILE: one path a line). Writes, each
+# true or false, to $GITHUB_OUTPUT:
 #
-# A file reaches both unless it is named below as read by one side alone, so a new kind of file is
-# tested everywhere until someone names it here. No FILE, or an empty one, reaches both.
+#   rust        CI's Rust suites: format, clippy, cargo's tests, the kernel policy, the BPF
+#               verifier, cargo-deny.
+#   workspaces  CI's TypeScript and Python workspaces: their build and checks.
+#   acceptance  CI's acceptance of the installed product (ci-acceptance.yml): the daemon and
+#               release image, the end-to-end suites, the one-box install.
+#   hosts       Any host: the host bundle, the CLI that installs it, and the hosts it installs on.
+#   vm          VM experiments: the VM runtime, its images and KVM.
+#   engines     Rootless engines: the daemon against rootless Docker and Podman.
+#
+# A file reaches every suite unless it is named below as read by some alone, so a new kind of file
+# is tested everywhere until someone names it here. No FILE, or an empty one, reaches every suite.
 #
 #   scripts/changed-suites.sh FILE
 set -euo pipefail
+shopt -s extglob
 
-rust=false
-workspaces=false
+suites=(rust workspaces acceptance hosts vm engines)
+for suite in "${suites[@]}"; do printf -v "$suite" false; done
+reach() {
+  local suite
+  for suite in "$@"; do printf -v "$suite" true; done
+}
+
 if [ ! -s "${1:-}" ]; then
-  rust=true
-  workspaces=true
+  reach "${suites[@]}"
 else
   while IFS= read -r file; do
     case "$file" in
-      # Never read by cargo, the Rust tests or the steps that run them. Prose is read by the
-      # workspaces' own checks (docs/api.md is generated, the README's example runs).
-      control/* | edge/* | sdk/typescript/* | sdk/python/* | integrations/* | biome.json | tsconfig.json \
-        | docs/* | *.md) workspaces=true ;;
-      # Read by cargo and the Rust tests alone. agent/openapi.json, openapi/, Cargo.toml and
-      # rust-toolchain.toml are read by both sides.
-      src/* | agent/src/* | agent/tests/* | agent/examples/* | agent/benches/* | tests/* | bpf/* \
-        | vm-image/* | Cargo.lock | agent/Cargo.toml | clippy.toml | rustfmt.toml | deny.toml) rust=true ;;
-      *)
-        rust=true
-        workspaces=true
-        ;;
+      # Prose the product or its acceptance reads too. The README's examples run on Any host's
+      # hosts and in the one-box install, which also carries LICENSE.md. The SDKs' READMEs and
+      # docs/connect's blocks run against a real daemon, docs/compare.md's links are checked
+      # there, and the release build reads docs/connect/action.md. docs/upstream/ and
+      # docs/integrations/ feed acceptance's patches and examples, docs/licences/ the bundles.
+      README.md | LICENSE.md | docs/connect/* | docs/licences/*) reach workspaces acceptance hosts ;;
+      sdk/typescript/README.md | sdk/python/README.md | docs/compare.md | docs/upstream/* | docs/integrations/*)
+        reach workspaces acceptance ;;
+      # The rest of docs/ and the prose at the top: read by the workspaces' own checks alone (the
+      # site, docs/api.md is generated).
+      docs/* | +([!/]).md) reach workspaces ;;
+      # Prose inside another directory: never cargo's, but a template may carry it as a file.
+      *.md) reach workspaces acceptance hosts vm engines ;;
+      # The workspaces' tests: their checks, and the end-to-end suites that import them.
+      control/test/* | control/e2e/* | edge/test/* | sdk/typescript/test/* | integrations/*/test/* \
+        | integrations/*/e2e/*) reach workspaces acceptance ;;
+      # The release image carries sdk/python's pyproject.toml alone; acceptance runs the SDK.
+      sdk/python/pyproject.toml) reach workspaces acceptance hosts ;;
+      sdk/python/* | tsconfig.json) reach workspaces acceptance ;;
+      biome.json) reach workspaces ;;
+      # Compiled into the CLI, control and edge, which the host bundle and the release image carry.
+      control/* | edge/* | sdk/typescript/* | integrations/*) reach workspaces acceptance hosts ;;
+      # The VM runtime's Rust, as VM experiments' pull requests name it.
+      src/runtime/vm.rs | src/runtime/vm/* | src/config/vm.rs | src/probe/kvm.rs | agent/src/vm_* \
+        | agent/src/transfer_target.rs) reach rust acceptance hosts vm engines ;;
+      agent/tests/vm_* | tests/vm.rs) reach rust vm engines ;;
+      vm-image/*) reach rust vm hosts ;;
+      # The daemon and its guest agent, built into every image and bundle. agent/openapi.json,
+      # openapi/, Cargo.toml and rust-toolchain.toml are read by every side.
+      src/* | agent/src/* | bpf/* | Cargo.lock | agent/Cargo.toml) reach rust acceptance hosts engines ;;
+      # Cargo's tests: no image or bundle carries them.
+      tests/* | agent/tests/* | agent/examples/* | agent/benches/*) reach rust engines ;;
+      clippy.toml | rustfmt.toml | deny.toml) reach rust ;;
+      *) reach "${suites[@]}" ;;
     esac
   done < "$1"
 fi
-printf 'rust=%s\nworkspaces=%s\n' "$rust" "$workspaces" | tee -a "${GITHUB_OUTPUT:-/dev/null}"
+for suite in "${suites[@]}"; do printf '%s=%s\n' "$suite" "${!suite}"; done | tee -a "${GITHUB_OUTPUT:-/dev/null}"

@@ -38,7 +38,7 @@ jobs:
   # A change to nothing but prose skips the rest, and `scope` says which of the rest this run needs.
   # `check` still reports, so it can stay required. `rust` and `workspaces` say which suites the
   # changed files can reach; a job outside them still runs and reports, with its suite's steps
-  # skipped.
+  # skipped. `acceptance` says whether a proof runs the installed product's acceptance.
   changes:
     name: Find what changed
     runs-on: ubuntu-24.04
@@ -50,11 +50,12 @@ jobs:
       scope: ${{ steps.scope.outputs.scope }}
       rust: ${{ steps.suites.outputs.rust }}
       workspaces: ${{ steps.suites.outputs.workspaces }}
+      acceptance: ${{ steps.suites.outputs.acceptance }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          # The files step below compares with main's history or the pull request's base.
+          # The suites step below compares with main's history or the pull request's base.
           fetch-depth: 0
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         if: github.event_name == 'pull_request'
@@ -69,9 +70,10 @@ jobs:
               - '!.github/CODEOWNERS'
               - '!.github/pull_request_template.md'
               - '!.github/dependabot.yml'
-      # full: every job. quick: a worker branch's push (k and a digit, or codex/), whose proof is a
-      # dispatch of CI, Any host, VM experiments and Rootless engines on the branch: the jobs below
-      # but the installed product's acceptance, the arm64 image and the gVisor tier. none: a pull
+      # full: every job. quick: a worker branch's push (k and a digit, or codex/): the jobs below
+      # but the installed product's acceptance, the arm64 image and the gVisor tier. proof: a
+      # dispatch on such a branch, which proves it with Any host, VM experiments and Rootless
+      # engines: the jobs full runs, acceptance only when the change reaches it. none: a pull
       # request from such a branch of this repository, whose push and proof runs test its commits:
       # only what reads the pull request itself.
       - name: Which jobs this run needs
@@ -84,41 +86,24 @@ jobs:
         run: |
           shopt -s nocasematch
           scope=full
-          case "$EVENT:$BRANCH" in push:k[0-9]*|push:codex/*) scope=quick ;; esac
+          case "$EVENT:$BRANCH" in
+            push:k[0-9]*|push:codex/*) scope=quick ;;
+            workflow_dispatch:k[0-9]*|workflow_dispatch:codex/*) scope=proof ;;
+          esac
           if [ "$EVENT" = pull_request ] && [ "$SAME_REPOSITORY" = true ]; then
             case "$HEAD" in k[0-9]*|codex/*) scope=none ;; esac
           fi
           echo "scope=$scope" | tee -a "$GITHUB_OUTPUT"
-      # Only a worker branch's quick push, which its proof by dispatch follows, and a pull request
-      # narrow the suites. A quick push takes every file its branch changed since it left main,
-      # a pull request every file it changes against its base (the merge commit's first parent).
-      # Every other run, and any list that can't be read whole, leaves no list: every suite runs.
-      - name: Files this change touches
-        id: files
-        if: steps.scope.outputs.scope == 'quick' || github.event_name == 'pull_request'
-        env:
-          EVENT: ${{ github.event_name }}
-        run: |
-          list="$RUNNER_TEMP/changed-files"
-          if [ "$EVENT" = pull_request ]; then
-            base=HEAD^1
-          elif git fetch --no-tags --quiet origin main; then
-            base=$(git merge-base HEAD FETCH_HEAD) || base=
-          else
-            base=
-          fi
-          # Without rename detection a moved file lists both its paths, so moving a file out of a
-          # suite's reach still reaches that suite.
-          if [ -n "$base" ] && git diff --no-renames --name-only "$base" HEAD > "$list.partial"; then
-            mv "$list.partial" "$list"
-            echo "Files changed against $(git rev-parse --short "$base"): $(wc -l < "$list")"
-          else
-            rm -f "$list.partial"
-            echo 'No list of changed files; every suite runs'
-          fi
-      - name: Which suites those files reach
+      # Only a worker branch's quick push and proof, and a pull request, narrow the suites: a pull
+      # request by every file it changes against its base, a worker branch by every file it changed
+      # since it left main. Every other run lists no files, and so takes every suite.
+      - name: Which suites the files this change touches reach
         id: suites
-        run: bash scripts/changed-suites.sh "$RUNNER_TEMP/changed-files"
+        uses: ./.github/actions/changed-suites
+        with:
+          narrow: >-
+            ${{ steps.scope.outputs.scope == 'quick' || steps.scope.outputs.scope == 'proof' ||
+            github.event_name == 'pull_request' }}
 
   # Its Rust steps run when the change reaches the Rust suites; the checks of every file always do.
   test:
@@ -532,13 +517,13 @@ jobs:
         if: ${{ !cancelled() && needs.changes.outputs.rust == 'true' }}
         run: CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER=sudo cargo test --locked --test docker -- --ignored --test-threads 2
       # The same suite on the gvisor tier, with gVisor's runsc at deploy/gvisor.json's pin
-      # registered with the runner's Docker. Last, since registering it restarts Docker. In full runs
-      # only: a worker branch's quick push leaves the gvisor tier to its proof.
+      # registered with the runner's Docker. Last, since registering it restarts Docker. Not in a
+      # worker branch's quick push, which leaves the gvisor tier to its proof.
       - name: Register gVisor's runsc with Docker
-        if: ${{ !cancelled() && needs.changes.outputs.scope == 'full' && needs.changes.outputs.rust == 'true' }}
+        if: ${{ !cancelled() && needs.changes.outputs.scope != 'quick' && needs.changes.outputs.rust == 'true' }}
         run: sudo deploy/gvisor.sh
       - name: Docker integration tests on the gvisor tier
-        if: ${{ !cancelled() && needs.changes.outputs.scope == 'full' && needs.changes.outputs.rust == 'true' }}
+        if: ${{ !cancelled() && needs.changes.outputs.scope != 'quick' && needs.changes.outputs.rust == 'true' }}
         timeout-minutes: 40
         env:
           HERMITBOX_TEST_GVISOR: '1'
@@ -548,7 +533,7 @@ jobs:
       # Upgrade between two pinned releases with a sandbox running; actual host executables
       # must keep the old version there and use the server preset's new pin on a new sandbox.
       - name: gVisor runtime path upgrade
-        if: ${{ !cancelled() && needs.changes.outputs.scope == 'full' && needs.changes.outputs.rust == 'true' }}
+        if: ${{ !cancelled() && needs.changes.outputs.scope != 'quick' && needs.changes.outputs.rust == 'true' }}
         run: sudo env "PATH=$PATH" bun deploy/gvisor-upgrade.ts
       - name: Docker and kernel failure evidence
         if: failure()
@@ -696,11 +681,14 @@ jobs:
       - run: bun scripts/check-control-structure.ts
 
   # The installed product's acceptance, in ci-acceptance.yml: one build of the daemon and release
-  # image, the end-to-end suites and the one-box install.
+  # image, the end-to-end suites and the one-box install. A worker branch's proof runs it when the
+  # files the branch changed reach it.
   acceptance:
     name: Acceptance
     needs: changes
-    if: needs.changes.outputs.code == 'true' && needs.changes.outputs.scope == 'full'
+    if: >-
+      needs.changes.outputs.code == 'true' && (needs.changes.outputs.scope == 'full' ||
+      needs.changes.outputs.scope == 'proof' && needs.changes.outputs.acceptance == 'true')
     uses: ./.github/workflows/ci-acceptance.yml
     with:
       measure_hermitbox: ${{ inputs.measure_hermitbox || false }}
@@ -780,8 +768,8 @@ jobs:
       # Every job this run's event, scope and code must run has succeeded, and a job may be skipped
       # only where its own condition leaves it out. Each condition is the job's `if` above, and a job
       # this list doesn't name must succeed. The suites `changes` found are read as well: a run that
-      # lists no changed files (anything but a pull request or a quick push) reaches every suite, so
-      # a job's suite steps can't be skipped there unseen.
+      # lists no changed files (anything but a pull request, a quick push or a proof) reaches every
+      # suite, so a job's suite steps can't be skipped there unseen.
       - name: Check every job this run needs ran and passed
         env:
           NEEDS: ${{ toJSON(needs) }}
@@ -792,10 +780,11 @@ jobs:
             | ($c.code == "true") as $code
             | ($code and $c.scope != "none") as $checked
             | ($code and $c.scope == "full") as $full
+            | ($code and $c.scope == "proof") as $proof
             | {
                 changes: true, subject: true,
                 test: $checked, kernels: $checked, "supply-chain": $checked, control: $checked,
-                acceptance: $full,
+                acceptance: ($full or ($proof and $c.acceptance == "true")),
                 image: ($full and ($event == "pull_request" or $event == "merge_group"))
               } as $expected
             | (to_entries[]
@@ -803,10 +792,10 @@ jobs:
                 | .key as $job
                 | select(.value.result != "skipped" or ($expected | has($job) | not) or $expected[$job])
                 | "\(.key): \(.value.result), and this run needs it to succeed"),
-              (select($checked) | ("rust", "workspaces") as $suite
+              (select($checked) | ("rust", "workspaces", "acceptance") as $suite
                 | select(($c[$suite] // "") | IN("true", "false") | not)
                 | "changes: no answer for the \($suite) suites"),
-              (select($checked and $c.scope == "full" and $event != "pull_request") | ("rust", "workspaces") as $suite
+              (select($full and $event != "pull_request") | ("rust", "workspaces", "acceptance") as $suite
                 | select($c[$suite] != "true")
                 | "changes: the \($suite) suites were left out of a run that lists no changed files")
           ')

@@ -16,6 +16,9 @@ if (!step) throw new Error('Missing aggregate step that reads job results')
 
 const checked = "needs.changes.outputs.code == 'true' && needs.changes.outputs.scope != 'none'"
 const full = "needs.changes.outputs.code == 'true' && needs.changes.outputs.scope == 'full'"
+const acceptance =
+  "needs.changes.outputs.code == 'true' && (needs.changes.outputs.scope == 'full' || " +
+  "needs.changes.outputs.scope == 'proof' && needs.changes.outputs.acceptance == 'true')"
 // Each job's own condition, which the aggregate's list of expected jobs follows.
 const conditions: Record<string, string | undefined> = {
   changes: undefined,
@@ -24,7 +27,7 @@ const conditions: Record<string, string | undefined> = {
   kernels: checked,
   'supply-chain': checked,
   control: checked,
-  acceptance: full,
+  acceptance,
   image: `${full} && (github.event_name == 'pull_request' || github.event_name == 'merge_group')`,
 }
 
@@ -35,6 +38,7 @@ type Run = {
   scope: string
   rust?: string
   workspaces?: string
+  acceptance?: string
   eligible: string[]
 }
 const always = ['changes', 'subject']
@@ -46,6 +50,8 @@ const runs: Run[] = [
   { name: 'dispatch', event: 'workflow_dispatch', code: 'true', scope: 'full', eligible: [...always, ...suites, 'acceptance'] },
   { name: 'schedule', event: 'schedule', code: 'true', scope: 'full', eligible: [...always, ...suites, 'acceptance'] },
   { name: 'quick worker push', event: 'push', code: 'true', scope: 'quick', rust: 'false', eligible: [...always, ...suites] },
+  { name: 'worker proof', event: 'workflow_dispatch', code: 'true', scope: 'proof', eligible: [...always, ...suites, 'acceptance'] },
+  { name: 'worker proof outside acceptance', event: 'workflow_dispatch', code: 'true', scope: 'proof', rust: 'false', acceptance: 'false', eligible: [...always, ...suites] },
   { name: 'worker pull request', event: 'pull_request', code: 'true', scope: 'none', rust: 'false', workspaces: 'false', eligible: always },
   { name: 'docs-only pull request', event: 'pull_request', code: 'false', scope: 'full', rust: 'false', eligible: always },
 ]
@@ -56,8 +62,8 @@ function aggregate(run: Run, results: Record<string, string>): { passes: boolean
     check.needs.map((name) => {
       const result = results[name] ?? (run.eligible.includes(name) ? 'success' : 'skipped')
       if (name !== 'changes') return [name, { result, outputs: {} }]
-      const { code, scope, rust = 'true', workspaces = 'true' } = run
-      return [name, { result, outputs: result === 'success' ? { code, scope, rust, workspaces } : {} }]
+      const { code, scope, rust = 'true', workspaces = 'true', acceptance = 'true' } = run
+      return [name, { result, outputs: result === 'success' ? { code, scope, rust, workspaces, acceptance } : {} }]
     }),
   )
   const result = Bun.spawnSync(['bash', '-e', '-o', 'pipefail', '-c', step.run], {
@@ -100,12 +106,19 @@ const byName = (name: string) => runs.find((run) => run.name === name) as Run
 const suiteCases = [
   ['full push', { rust: 'false' }, false],
   ['full push', { workspaces: 'false' }, false],
+  ['full push', { acceptance: 'false' }, false],
+  ['schedule', { acceptance: '' }, false],
   ['dispatch', { rust: '' }, false],
   ['merge group', { workspaces: 'false' }, false],
   ['full pull request', { rust: 'false' }, true],
   ['full pull request', { workspaces: '' }, false],
   ['quick worker push', { rust: 'false', workspaces: 'true' }, true],
   ['quick worker push', { workspaces: '' }, false],
+  ['quick worker push', { acceptance: '' }, false],
+  ['worker proof', { rust: 'false', workspaces: 'false' }, true],
+  ['worker proof', { workspaces: '' }, false],
+  ['worker proof', { acceptance: '' }, false],
+  ['worker proof outside acceptance', { workspaces: 'false' }, true],
   ['worker pull request', { rust: '', workspaces: '' }, true],
   ['docs-only pull request', { rust: '', workspaces: '' }, true],
 ] as const

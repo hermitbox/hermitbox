@@ -1,0 +1,60 @@
+name: Suites a change reaches
+description: >-
+  Lists the files a change touches and says which suites they reach (scripts/changed-suites.sh).
+  A pull request's files are those it changes against its base (the merge commit's first parent);
+  any other run's, those its branch changed since it left main. Needs a checkout with main's
+  history (fetch-depth 0). Without `narrow`, or with any list that can't be read whole, it lists
+  nothing, and nothing listed reaches every suite.
+inputs:
+  narrow:
+    description: "'true' to list the change's files and run only the suites they reach"
+    default: 'false'
+outputs:
+  rust:
+    description: CI's Rust suites
+    value: ${{ steps.suites.outputs.rust }}
+  workspaces:
+    description: CI's TypeScript and Python workspaces
+    value: ${{ steps.suites.outputs.workspaces }}
+  acceptance:
+    description: CI's acceptance of the installed product
+    value: ${{ steps.suites.outputs.acceptance }}
+  hosts:
+    description: Any host
+    value: ${{ steps.suites.outputs.hosts }}
+  vm:
+    description: VM experiments
+    value: ${{ steps.suites.outputs.vm }}
+  engines:
+    description: Rootless engines
+    value: ${{ steps.suites.outputs.engines }}
+runs:
+  using: composite
+  steps:
+    - name: Files this change touches
+      if: inputs.narrow == 'true'
+      shell: bash
+      env:
+        EVENT: ${{ github.event_name }}
+      run: |
+        list="$RUNNER_TEMP/changed-files"
+        if [ "$EVENT" = pull_request ]; then
+          base=HEAD^1
+        elif git fetch --no-tags --quiet origin main; then
+          base=$(git merge-base HEAD FETCH_HEAD) || base=
+        else
+          base=
+        fi
+        # Without rename detection a moved file lists both its paths, so moving a file out of a
+        # suite's reach still reaches that suite.
+        if [ -n "$base" ] && git diff --no-renames --name-only "$base" HEAD > "$list.partial"; then
+          mv "$list.partial" "$list"
+          echo "Files changed against $(git rev-parse --short "$base"): $(wc -l < "$list")"
+        else
+          rm -f "$list.partial"
+          echo 'No list of changed files; every suite runs'
+        fi
+    - name: Which suites those files reach
+      id: suites
+      shell: bash
+      run: bash scripts/changed-suites.sh "$RUNNER_TEMP/changed-files"

@@ -52,19 +52,44 @@ defaults:
     shell: bash
 
 jobs:
-  # A pull request that changes no VM code skips the KVM acceptance, and the run still reports.
-  # Only pull requests ask; every other run takes the acceptance.
+  # A pull request that changes no VM code skips the KVM acceptance, and the run still reports. A
+  # worker branch's proof skips it unless a file the branch changed reaches VM experiments
+  # (scripts/changed-suites.sh, where a file nobody named reaches every suite). Only pull requests
+  # and dispatches ask, and a dispatch on any other branch takes the acceptance, as every other run.
   changes:
     name: Find what changed
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     permissions:
       contents: read
       pull-requests: read
     outputs:
-      vm: ${{ steps.filter.outputs.vm }}
+      vm: ${{ steps.filter.outputs.vm || steps.suites.outputs.vm || 'true' }}
     steps:
+      - name: Whether this dispatch proves a worker branch
+        id: scope
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          shopt -s nocasematch
+          proof=false
+          case "$BRANCH" in k[0-9]*|codex/*) proof=true ;; esac
+          echo "proof=$proof" | tee -a "$GITHUB_OUTPUT"
+      - if: steps.scope.outputs.proof == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The suites step compares the branch with main's history.
+          fetch-depth: 0
+      - name: Which suites the files the branch changed reach
+        id: suites
+        if: steps.scope.outputs.proof == 'true'
+        uses: ./.github/actions/changed-suites
+        with:
+          narrow: 'true'
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        if: github.event_name == 'pull_request'
         id: filter
         with:
           filters: |
@@ -90,11 +115,12 @@ jobs:
     outputs:
       runtime-available: ${{ steps.vm-bundle.outcome == 'success' && steps.vm-inventory-upload.outcome == 'success' }}
     # A worker branch's push skips this and so memory, and so does a pull request from a worker
-    # branch of this repository: a dispatch on that branch proves its commits. Forks, other
-    # branches, main's pushes, dispatches and the schedule run it as before, a pull
-    # request only when it changes VM code.
+    # branch of this repository: a dispatch on that branch proves its commits, when they reach VM
+    # experiments. Forks, other branches, main's pushes, other dispatches and the schedule run it
+    # as before, a pull request only when it changes VM code.
     if: >-
-      !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.vm == 'true') &&
+      !cancelled() && (github.event_name != 'pull_request' && github.event_name != 'workflow_dispatch' ||
+      needs.changes.outputs.vm == 'true') &&
       (github.event_name != 'push' || github.ref == 'refs/heads/main') && (
       github.event_name != 'pull_request' ||
       github.event.pull_request.head.repo.full_name != github.repository ||

@@ -35,7 +35,9 @@ const unpack = booted.steps.find((step) => step.name === 'Verify and unpack boot
 test('bundle packaging reuses release programs built alongside the native tools', () => {
   const producer = jobs['release-build']
   expect(producer).toBeDefined()
-  expect(producer.needs).toBeUndefined()
+  // It waits on nothing but the finding of whether a proof reaches Any host.
+  expect(producer.needs).toBe('changes')
+  expect(jobs['process-tools'].needs).toBe('changes')
   expect(producer.if).toBe(jobs['process-tools'].if)
   expect(bundle.needs).toContain('release-build')
   expect(bundle.needs).toContain('process-tools')

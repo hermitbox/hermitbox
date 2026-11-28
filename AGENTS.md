@@ -132,18 +132,27 @@ too, the release included.
   fix (a mirror, a retry), not a rerun until it passes.
 - **A worker branch is proved on demand.** Worker branch names start with `k` followed by a digit
   or with `codex/`, ignoring case. A push runs CI's quick jobs, and Any host, VM experiments and
-  Rootless engines skip every job. CI checks only the title and body on a worker pull request
+  Rootless engines skip every job. A proof is a dispatch on the branch, and runs what the branch's
+  changes reach (below). CI checks only the title and body on a worker pull request
   from this repository. CI uses full scope for fork pull requests.
   The branch lands once all four, dispatched on it (`gh workflow run <file> --ref <branch>`), pass
   on its newest commit. When the last of them finishes, `proof.yml` posts the `proof` status on that
   commit, and main's ruleset requires it before a pull request merges. A commit whose tree equals
   a proven commit's is proved by `gh workflow run proof.yml -f sha=<sha>`, no new runs needed.
   Pushes to main run everything.
-- **A quick push or a pull request runs the suites its files reach** (CI's
-  `scripts/changed-suites.sh`; the `changes` jobs of VM experiments and Rootless engines, for pull
-  requests). A CI job outside them still runs and passes with that suite's steps skipped, so the
-  aggregate never sees it missing. A file nobody named there reaches everything. Dispatches, the
-  schedule and pushes to main run everything.
+- **A quick push, a proof or a pull request runs the suites its files reach**: a worker branch's
+  files are those it changed since it left main, a pull request's those it changes against its
+  base. `scripts/changed-suites.sh` decides, through `.github/actions/changed-suites`, for CI and
+  for a proof's Any host, VM experiments and Rootless engines; their pull requests keep their own
+  `changes` filters. A proof's CI runs acceptance and the gvisor tier only when the change reaches
+  them, and Any host, VM experiments and Rootless engines skip every job but `changes` when it
+  doesn't reach theirs: a docs-only proof runs CI's checks and workspaces alone, a TypeScript one
+  adds acceptance and Any host (the CLI and the bundle compile control and the SDK), and a Rust one
+  runs CI's Rust suites, acceptance, Any host and Rootless engines, and VM experiments only for the
+  VM runtime's files. A CI job outside them
+  still runs and passes with that suite's steps skipped, so the aggregate never sees it missing.
+  A file nobody named there reaches everything. Other dispatches, the schedule and pushes to main
+  run everything.
 - **Rust jobs compile through sccache** (`.github/actions/rust-build-cache`), from the cache the
   same job left on main's newest push. Only main's pushes publish one.
 
