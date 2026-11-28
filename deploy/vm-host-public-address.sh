@@ -12,7 +12,7 @@
 # (agent/src/transfer_target.rs, SPECIAL_V4), and nothing a job reaches. Uses sudo.
 set -euo pipefail
 address=192.88.99.1
-device=hermitbox-public0
+device=hermitbox-pub0
 case "${1:?Say up or down}" in
   up)
     if ! ip -4 -o addr show dev "$device" 2>/dev/null | grep -q " $address/32 "; then

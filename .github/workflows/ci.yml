@@ -264,7 +264,7 @@ jobs:
         run: >-
           bun test scripts/worker-scope.test.ts scripts/ci-acceptance.test.ts scripts/ci-aggregate.test.ts
           scripts/vm-job-time.test.ts scripts/changed-suites.test.ts scripts/rust-build-cache.test.ts
-          scripts/proof.test.ts scripts/public-tree.test.ts
+          scripts/proof.test.ts scripts/public-tree.test.ts scripts/host-limits.test.ts
       # Every file says whose it is and under what license, by its own SPDX lines or REUSE.toml.
       - name: Licenses
         run: pipx run reuse==6.2.0 lint
