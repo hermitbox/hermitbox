@@ -9,7 +9,7 @@ engine=${1:?docker or podman}
 case "$engine" in docker|podman) ;; *) exit 2 ;; esac
 [ "$(id -u)" != 0 ]
 python3 -m unittest discover -s deploy -p engine_pause_test.py
-root="${RUNNER_TEMP:?}/hermitbox-engine-$engine"
+root="${RUNNER_TEMP:?}/engine-$engine"
 mkdir -p "$root/bin" "$root/run" "$root/data" "$root/exec"
 chmod 700 "$root" "$root/run" "$root/data" "$root/exec"
 manifest=.github/engine-versions.json

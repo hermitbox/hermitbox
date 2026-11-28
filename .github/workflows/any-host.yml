@@ -353,10 +353,12 @@ jobs:
         run: |
           bash deploy/host-artifacts.test.sh
           python3 -m unittest discover -s deploy -p 'artifact_read_test.py'
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
       - name: Create an isolated preview signing identity
         run: |
-          openssl genpkey -algorithm ED25519 -out "$RUNNER_TEMP/preview.key"
-          openssl pkey -in "$RUNNER_TEMP/preview.key" -pubout -out "$RUNNER_TEMP/preview.pub"
+          bun control/tools/release-sign.ts keygen "$RUNNER_TEMP/preview.key" "$RUNNER_TEMP/preview.pub"
       - &fetch_process_runtime
         name: Fetch the producing job's native runtime
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -453,9 +455,6 @@ jobs:
           docker run --rm --entrypoint /bin/sh hermitbox-host-bundle -c 'cat /source/deploy/postgresql.json' > host-artifacts/postgresql.json
           docker run --rm --entrypoint /usr/local/bin/hermitbox hermitbox-host-bundle --version
           echo "Bundle build: $(($(date +%s)-HERMITBOX_BUILD_STARTED)) seconds" | tee -a "$GITHUB_STEP_SUMMARY"
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version-file: package.json
       - run: bun install --frozen-lockfile
       - name: Sign the preview archive and finish its manifest
         run: |
@@ -475,8 +474,7 @@ jobs:
           rm -r "$server/namespaces"
           mv "$stage/hermitbox-namespaces.tar.gz" "$server/"
           # These enrollment signature fixtures are used only for local enrollment.
-          head -c 64 /dev/zero > "$server/hermitboxd.sig"
-          head -c 64 /dev/zero > "$server/hermitboxd.bootstrap.sig"
+          bun control/tools/release-sign.ts placeholder "$server/hermitboxd.sig" "$server/hermitboxd.bootstrap.sig"
           bun control/tools/server-sign.ts "$server" "$RUNNER_TEMP/preview.key" x64
           rm "$RUNNER_TEMP/preview.key"
           # The server job extracts the binaries and VM descriptor from the same host bundle.
@@ -950,10 +948,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
       - name: Create an isolated preview signing identity
         run: |
-          openssl genpkey -algorithm ED25519 -out "$RUNNER_TEMP/preview.key"
-          openssl pkey -in "$RUNNER_TEMP/preview.key" -pubout -out "$RUNNER_TEMP/preview.pub"
+          bun control/tools/release-sign.ts keygen "$RUNNER_TEMP/preview.key" "$RUNNER_TEMP/preview.pub"
       - name: Build the release image and its host bundle natively on arm64
         run: |
           test "$(uname -m)" = aarch64
@@ -980,9 +980,6 @@ jobs:
           assert tiers['wasm']['state'] == 'off' and 'x86_64' in tiers['wasm']['evidence'], tiers['wasm']
           assert tiers['vm']['state'] != 'on', tiers['vm']
           PY
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version-file: package.json
       - run: bun install --frozen-lockfile
       - name: Sign the preview archive and finish its manifest
         run: |

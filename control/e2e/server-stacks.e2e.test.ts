@@ -49,11 +49,17 @@ for (const name of [...Object.keys(sources), 'postgres', 'redis']) {
               : ['.hermitbox/services/redis-cli', 'SET', 'message', 'Changed project']
           expect((await box.run(args)).code).toBe(0)
         }
+        // A compiled stack (dotnet watch, go, java) rebuilds and restarts before it serves the
+        // edit, which on a two-vCPU runner can take longer than the default wait.
         for (const address of urls) {
-          await until('project preview reflects edit', async () => {
-            const response = await c.app(address)
-            return response.ok && (await response.json()).message === 'Changed project'
-          })
+          await until(
+            'project preview reflects edit',
+            async () => {
+              const response = await c.app(address)
+              return response.ok && (await response.json()).message === 'Changed project'
+            },
+            2 * MINUTE_MS,
+          )
         }
       })
     },

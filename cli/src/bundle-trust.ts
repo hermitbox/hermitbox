@@ -1,8 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 /** Authenticate the complete archive before extraction. Trust comes from the compiled release
  * keys, never an environment variable, download server, archive or fleet endpoint. */
-import { createPublicKey, verify } from 'node:crypto'
 import { bundleStatement } from '../../control/src/bundle-release.ts'
+import {
+  RELEASE_KEY_TYPE,
+  RELEASE_SIGNATURE_BYTES,
+  signedByReleaseKey,
+} from '../../control/src/release-signature.ts'
 import productionKeys from '../../deploy/release-keys.pem' with { type: 'text' }
 
 // An isolated CI compilation can substitute a fixture public key. Normal release builds do
@@ -26,12 +30,8 @@ export function verifyReleaseSignature(
   signature: Uint8Array,
   keys = compiledKeys,
 ) {
-  if (signature.length !== 64) throw new Error(`${artifact} signature must be Ed25519`)
-  const valid = (keys.match(/-----BEGIN PUBLIC KEY-----[\s\S]*?-----END PUBLIC KEY-----/g) ?? []).some(
-    (pem) => {
-      const key = createPublicKey(pem)
-      return key.asymmetricKeyType === 'ed25519' && verify(null, statement, key, signature)
-    },
-  )
-  if (!valid) throw new Error(`${artifact} signature is not from a trusted release key`)
+  if (signature.length !== RELEASE_SIGNATURE_BYTES)
+    throw new Error(`${artifact} signature must be ${RELEASE_KEY_TYPE}`)
+  if (!signedByReleaseKey(keys, statement, signature))
+    throw new Error(`${artifact} signature is not from a trusted release key`)
 }

@@ -698,8 +698,8 @@ With the node's clientAuth certificate, every `heartbeat_seconds` (5).
 - `upgrade: { "version": "0.3.0", "sha256": "…", "signature": "…" }` offers the node the hermitboxd
   the endpoint serves at `GET /fleet/v1/blocklyd`, to a node that lists `self-upgrade`; the answer
   leaves it out otherwise, and a node without the feature ignores it. `signature` is the release's
-  `hermitboxd.sig` in hex: release.yml's Ed25519 signature of the version and sha256, by a key only
-  that workflow holds ([`src/upgrade/trust.rs`](../src/upgrade/trust.rs) says what is signed). A
+  `hermitboxd.sig` in hex: release.yml's ML-DSA-65 (FIPS 204) signature of the version and sha256,
+  by a key only that workflow holds ([`src/upgrade/trust.rs`](../src/upgrade/trust.rs) says what is signed). A
   node that lists `signed-upgrade` takes an offer only with a signature a key compiled into it
   made for that version and sha256, and only of a version no older than its own; it downloads
   nothing otherwise, and reports the offer failed. A control plane with no signature for its

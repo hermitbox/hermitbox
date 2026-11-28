@@ -13,6 +13,11 @@ hermitboxd runs as root beside Docker's socket on every host of a fleet, so a wa
 TLS, out of a workload's data directory, or around the limits it puts on workloads is what matters
 most. [The threat model](docs/threat-model.md) says what it is meant to hold, against whom.
 
+Every signature hermitbox checks for a release, a fleet join's bootstrap or a host bundle is
+ML-DSA-65 (FIPS 204), by the release or recovery key in `deploy/release-keys.pem`; a node and the
+CLI refuse a key of any other algorithm. A way to have either take a signature no release key
+made is in scope.
+
 ## Scope
 
 This repository: hermitboxd, the control service, the edge, the CLI, the SDKs, their deploy files
