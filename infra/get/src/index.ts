@@ -56,15 +56,17 @@ async function script(
 ): Promise<Response> {
   // By status: a found script keeps its lifetime, a missing one is asked again within a minute (a
   // release published after someone asked must show), and an error is never kept.
+  // `cf` is the Workers runtime's own fetch option, unknown to the DOM and Bun types.
+  const init: RequestInit & { cf: Record<string, unknown> } = {
+    redirect: 'follow',
+    cf: {
+      cacheEverything: true,
+      cacheTtlByStatus: { '200-299': cacheSeconds, '404': MISSING_CACHE_S, '400-599': 0 },
+    },
+  }
   let upstream: Response
   try {
-    upstream = await fetch(asset, {
-      redirect: 'follow',
-      cf: {
-        cacheEverything: true,
-        cacheTtlByStatus: { '200-299': cacheSeconds, '404': MISSING_CACHE_S, '400-599': 0 },
-      },
-    })
+    upstream = await fetch(asset, init)
   } catch {
     // No answer at all (a refused or reset connection) stops the install the same way an error does.
     return failed(method)

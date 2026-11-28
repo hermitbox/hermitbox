@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 /** Boot checksum-pinned cloud distributions with the shipped user-data, using unreleased local
- * artifacts. QEMU, cloud-init and Docker remain separate programs; no provider is contacted. */
+ * artifacts. QEMU, cloud-init and Docker remain separate programs; no provider is contacted.
+ * HERMITBOX_CLOUD_INIT_IMAGE names one distribution of the inventory to boot alone, as each of
+ * CI's cloud-init runners does; without it every distribution boots in turn. */
 
 import { randomBytes } from 'node:crypto'
 import {
@@ -31,6 +33,9 @@ async function command(args: string[], env = process.env) {
   if (await child.exited) throw new Error(`${args[0]} failed: ${errors.slice(-2048)}`)
   return output
 }
+const only = process.env.HERMITBOX_CLOUD_INIT_IMAGE
+const selected = only ? images.filter((image) => image.name === only) : images
+if (selected.length === 0) throw new Error(`No cloud image in the inventory is named ${only}`)
 if (!(await command(['qemu-system-x86_64', '--version'])).includes('version 8.2.2'))
   throw new Error('Expected pinned QEMU 8.2.2')
 for (const [name, version] of [
@@ -66,7 +71,7 @@ try {
     acceleration = 'kvm'
   } catch {}
 
-  for (const image of images) {
+  for (const image of selected) {
     const directory = join(root, image.name.replaceAll(' ', '-'))
     mkdirSync(directory)
     const base = join(directory, 'base.img'),
