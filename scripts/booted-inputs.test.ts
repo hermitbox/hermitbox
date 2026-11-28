@@ -46,7 +46,8 @@ test('bundle packaging reuses release programs built alongside the native tools'
   const cache = build?.with?.['cache-from']
   expect(cache).toMatch(/^type=gha,scope=.+/)
   expect(build?.with?.['cache-to']).toContain(`${cache},mode=max`)
-  expect(assemble?.with?.['cache-from']).toBe(cache)
+  // First the compilers release-build saved in this run, then main's release image layers.
+  expect(String(assemble?.with?.['cache-from']).split('\n')[0]).toBe(cache)
   expect(assemble?.with?.context).toBe('.')
   expect(assemble?.with?.target).toBe('bundle')
   expect(assemble?.with?.tags).toBe('hermitbox-host-bundle')

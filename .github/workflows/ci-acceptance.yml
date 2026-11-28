@@ -24,7 +24,8 @@ jobs:
   # The daemon the suites run (debug: only debug builds take HERMITBOXD_TEST_VERSION) and the release
   # image, built once from this commit. The image is saved once under every tag the suites use. The
   # suites' one artifact is this run's alone: no job downloads another run's, and only this job
-  # makes it. The Rust build cache is the only thing it reads from another run.
+  # makes it. The Rust build cache and the release image's layer cache, both main's, are the only
+  # things it reads from another run.
   build:
     name: Build the daemon and release image
     runs-on: ubuntu-24.04
@@ -53,10 +54,32 @@ jobs:
         if: ${{ !cancelled() }}
         with:
           name: acceptance-build
+      # Its own builder, so no other docker build in the job changes driver. Every layer, the
+      # dependency compile above all, comes from the cache main's last push saved; only main's
+      # pushes save one, so a branch reads main's and never writes its own.
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        id: buildx
+        with:
+          use: false
       - name: Build the release image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        env:
+          DOCKER_BUILD_RECORD_UPLOAD: 'false'
+        with:
+          builder: ${{ steps.buildx.outputs.name }}
+          context: .
+          # The image as docker build made it: no attestation manifests beside it.
+          provenance: false
+          sbom: false
+          tags: hermitbox-release
+          load: true
+          cache-from: type=gha,scope=hermitbox-release-amd64
+          cache-to: >-
+            ${{ github.event_name == 'push' && github.ref == 'refs/heads/main'
+            && 'type=gha,scope=hermitbox-release-amd64,mode=max,ignore-error=true' || '' }}
+      - name: Save the release image under every tag the suites use
         run: |
           set -o pipefail
-          docker build -t hermitbox-release .
           docker run --rm hermitbox-release --version
           docker tag hermitbox-release hermitbox-static-test
           docker tag hermitbox-release hermitbox-one-box-release

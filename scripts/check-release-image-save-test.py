@@ -28,7 +28,7 @@ class ReleaseImageSave(unittest.TestCase):
         docker.write_text("""#!/bin/sh
 set -eu
 case "$1" in
-    build|run|tag) ;;
+    run|tag) ;;
     save)
         cat "$DOCKER_SAVE_FIXTURE"
         exit "$DOCKER_SAVE_STATUS"
@@ -46,7 +46,7 @@ esac
 
         self.command = self.directory / "producer.sh"
         _, separator, body = WORKFLOW.read_text().partition(
-            "      - name: Build the release image\n        run: |\n"
+            "      - name: Save the release image under every tag the suites use\n        run: |\n"
         )
         self.assertTrue(separator, "Release image producer step is missing its run block")
         lines = takewhile(lambda line: not line.strip() or line.startswith("          "),

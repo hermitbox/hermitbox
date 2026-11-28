@@ -439,7 +439,10 @@ jobs:
           context: .
           target: bundle
           build-args: HERMITBOX_PREVIEW_PUBLIC_KEY
-          cache-from: type=gha,scope=hermitbox-host-programs-amd64
+          # The compilers from release-build; the other stages from main's release image cache.
+          cache-from: |
+            type=gha,scope=hermitbox-host-programs-amd64
+            type=gha,scope=hermitbox-release-amd64
           tags: hermitbox-host-bundle
           load: true
       - name: Extract the bundle from the built image
@@ -951,14 +954,45 @@ jobs:
         with:
           persist-credentials: false
       - name: Create an isolated preview signing identity
-        run: |
-          openssl genpkey -algorithm ED25519 -out "$RUNNER_TEMP/preview.key"
-          openssl pkey -in "$RUNNER_TEMP/preview.key" -pubout -out "$RUNNER_TEMP/preview.pub"
-      - name: Build the release image and its host bundle natively on arm64
+        id: identity
         run: |
           test "$(uname -m)" = aarch64
-          started=$(date +%s)
-          docker build --target bundle --build-arg "HERMITBOX_PREVIEW_PUBLIC_KEY=$(cat "$RUNNER_TEMP/preview.pub")" -t hermitbox-host-bundle .
+          openssl genpkey -algorithm ED25519 -out "$RUNNER_TEMP/preview.key"
+          openssl pkey -in "$RUNNER_TEMP/preview.key" -pubout -out "$RUNNER_TEMP/preview.pub"
+          {
+            echo "started=$(date +%s)"
+            echo 'public-key<<PEM'
+            cat "$RUNNER_TEMP/preview.pub"
+            echo PEM
+          } >> "$GITHUB_OUTPUT"
+      # Its own builder, so the acceptance's docker builds keep the default one. Layers come from
+      # the cache main's last push saved here; only main's pushes save one.
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        id: buildx
+        with:
+          use: false
+      - name: Build the release image and its host bundle natively on arm64
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        env:
+          DOCKER_BUILD_RECORD_UPLOAD: 'false'
+          HERMITBOX_PREVIEW_PUBLIC_KEY: ${{ steps.identity.outputs.public-key }}
+        with:
+          builder: ${{ steps.buildx.outputs.name }}
+          context: .
+          target: bundle
+          build-args: HERMITBOX_PREVIEW_PUBLIC_KEY
+          provenance: false
+          sbom: false
+          tags: hermitbox-host-bundle
+          load: true
+          cache-from: type=gha,scope=hermitbox-host-bundle-arm64
+          cache-to: >-
+            ${{ github.event_name == 'push' && github.ref == 'refs/heads/main'
+            && 'type=gha,scope=hermitbox-host-bundle-arm64,mode=max,ignore-error=true' || '' }}
+      - name: Take the bundle and the daemon from the built image
+        env:
+          HERMITBOX_BUILD_STARTED: ${{ steps.identity.outputs.started }}
+        run: |
           mkdir host-artifacts
           id=$(docker create hermitbox-host-bundle)
           docker cp "$id:/bundle/." host-artifacts/
@@ -968,7 +1002,7 @@ jobs:
           grep -q 'ARM aarch64' "$RUNNER_TEMP/arm64-binaries.txt"
           docker run --rm --entrypoint /usr/local/bin/hermitbox hermitbox-host-bundle --version
           du -h host-artifacts/* | tee -a "$GITHUB_STEP_SUMMARY"
-          echo "arm64 image and bundle build: $(($(date +%s)-started)) seconds" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "arm64 image and bundle build: $(($(date +%s)-HERMITBOX_BUILD_STARTED)) seconds" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Report every tier, wasm and vm off with their reasons
         run: |
           "$RUNNER_TEMP/hermitboxd" probe --json > "$RUNNER_TEMP/arm64-probe.json"
