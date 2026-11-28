@@ -20,7 +20,8 @@
     "cli/**/*.ts",
     "sdk/typescript/**/*.ts",
     "edge/**/*.ts",
-    "integrations/**/*.ts"
+    "integrations/**/*.ts",
+    "infra/**/*.ts"
   ],
   "exclude": [
     "node_modules"

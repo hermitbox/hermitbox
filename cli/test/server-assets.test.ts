@@ -9,7 +9,7 @@ import { releaseAsset } from '../../control/src/bundle-release.ts'
 import { HERMITBOX_VERSION } from '../../control/src/generated/release.ts'
 import { OPTIONAL_RELEASE_FILES, RELEASE_FILES, releaseFiles } from '../src/up-assets.ts'
 
-const keys = generateKeyPairSync('ed25519')
+const keys = generateKeyPairSync('ml-dsa-65')
 const trusted = keys.publicKey.export({ type: 'spki', format: 'pem' }).toString()
 const verifyFiles: (source?: string, trustedKeys?: string) => Promise<string> = releaseFiles
 const manifest = `hermitbox-server-assets-linux-${process.arch}.sha256`

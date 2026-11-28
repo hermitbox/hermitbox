@@ -142,6 +142,8 @@ jobs:
         run: python3 scripts/check-celld-asset-test.py
       - name: Check BPF toolchain acquisition
         run: python3 scripts/check-bpf-toolchain-test.py
+      - name: Check input mirror uploads
+        run: python3 scripts/mirror-inputs-test.py
       # Report native journal prerequisites before compilation; unsupported hosts stay unknown.
       - name: Native journal host metadata
         continue-on-error: true
@@ -264,7 +266,8 @@ jobs:
         run: >-
           bun test scripts/worker-scope.test.ts scripts/ci-acceptance.test.ts scripts/ci-aggregate.test.ts
           scripts/vm-job-time.test.ts scripts/changed-suites.test.ts scripts/rust-build-cache.test.ts
-          scripts/proof.test.ts scripts/public-tree.test.ts scripts/image-layer-cache.test.ts
+          scripts/proof.test.ts scripts/public-tree.test.ts scripts/host-limits.test.ts
+          scripts/image-layer-cache.test.ts
       # Every file says whose it is and under what license, by its own SPDX lines or REUSE.toml.
       - name: Licenses
         run: pipx run reuse==6.2.0 lint

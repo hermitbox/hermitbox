@@ -1,0 +1,322 @@
+// SPDX-FileCopyrightText: 2026 The Hermitbox Authors
+//
+// SPDX-License-Identifier: AGPL-3.0-only
+
+/**
+ * The input mirror's Worker against an in-memory R2 and a generated signing key: its routes, who
+ * may write (each check of the OIDC token), the digest that decides what is kept, and its size
+ * limit. GitHub's key set is a stub serving the generated key; no network is reached.
+ *
+ * Not for Cloudflare's own streams, which the stand-ins below replace with node:crypto.
+ */
+import { beforeEach, expect, test } from 'bun:test'
+import { createHash } from 'node:crypto'
+import { StatusCodes } from 'http-status-codes'
+import { MINUTE_MS, MINUTE_S } from '../../../control/src/durations.ts'
+import { type Bucket, MAX_INPUT_BYTES, mirror, type Platform } from '../src/index.ts'
+import { Keys, POLICY } from '../src/oidc.ts'
+
+const sha256 = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex')
+const BYTES = new TextEncoder().encode('pinned upstream archive\u0000')
+const DIGEST = sha256(BYTES)
+const ORIGIN = 'https://cache.hbx.sh'
+
+async function collect(stream: ReadableStream<Uint8Array>) {
+  return new Uint8Array(await new Response(stream).arrayBuffer())
+}
+
+/** R2 as the Worker sees it, refusing a put whose bytes miss its sha256 as R2 does. */
+class MemoryBucket implements Bucket {
+  objects = new Map<string, Uint8Array<ArrayBuffer>>()
+  puts = 0
+  async head(key: string) {
+    const found = this.objects.get(key)
+    return found ? { size: found.byteLength } : null
+  }
+  async get(key: string) {
+    const found = this.objects.get(key)
+    return found
+      ? { size: found.byteLength, body: new Response(found).body as ReadableStream<Uint8Array> }
+      : null
+  }
+  async put(key: string, value: ReadableStream<Uint8Array>, options: { sha256: string }) {
+    this.puts += 1
+    const bytes = await collect(value)
+    if (sha256(bytes) !== options.sha256)
+      throw new Error('put: The SHA-256 checksum you specified did not match')
+    this.objects.set(key, bytes)
+    return {}
+  }
+  async delete(key: string) {
+    this.objects.delete(key)
+  }
+}
+
+const platform: Platform = {
+  sha256() {
+    const hash = createHash('sha256')
+    let done: (digest: ArrayBuffer) => void = () => {}
+    const digest = new Promise<ArrayBuffer>((resolve) => {
+      done = resolve
+    })
+    const writable = new WritableStream<Uint8Array>({
+      write: (chunk) => void hash.update(chunk),
+      close: () => done(new Uint8Array(hash.digest()).buffer),
+    })
+    return { writable, digest }
+  },
+  fixedLength(length) {
+    let seen = 0
+    return new TransformStream({
+      transform(chunk, controller) {
+        seen += chunk.byteLength
+        controller.enqueue(chunk)
+      },
+      flush() {
+        if (seen !== length) throw new Error(`FixedLengthStream did not see all expected bytes`)
+      },
+    })
+  },
+}
+
+let signer: CryptoKey
+let fetched: string[]
+let now: number
+let bucket: MemoryBucket
+let worker: ReturnType<typeof mirror>
+const KID = 'fixture-key'
+
+beforeEach(async () => {
+  const pair = await crypto.subtle.generateKey(
+    {
+      name: 'RSASSA-PKCS1-v1_5',
+      modulusLength: 2048,
+      publicExponent: new Uint8Array([1, 0, 1]),
+      hash: 'SHA-256',
+    },
+    true,
+    ['sign', 'verify'],
+  )
+  signer = pair.privateKey
+  const jwk = await crypto.subtle.exportKey('jwk', pair.publicKey)
+  fetched = []
+  now = Date.parse('2026-11-28T12:00:00Z')
+  const keys = new Keys(
+    POLICY.jwks,
+    async (url) => {
+      fetched.push(url)
+      return Response.json({
+        keys: [{ kty: jwk.kty, n: jwk.n, e: jwk.e, kid: KID, alg: 'RS256', use: 'sig' }],
+      })
+    },
+    () => now,
+  )
+  bucket = new MemoryBucket()
+  worker = mirror(keys, platform)
+})
+
+const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url')
+
+async function token(claims: Record<string, unknown> = {}, header: Record<string, unknown> = {}) {
+  const seconds = Math.floor(now / 1000)
+  const body = {
+    iss: POLICY.issuer,
+    aud: POLICY.audience,
+    repository: 'hermitbox/hermitbox',
+    ref: 'refs/heads/main',
+    event_name: 'push',
+    iat: seconds,
+    nbf: seconds,
+    exp: seconds + 5 * MINUTE_S,
+    ...claims,
+  }
+  const signed = `${encode({ alg: 'RS256', typ: 'JWT', kid: KID, ...header })}.${encode(body)}`
+  const signature = await crypto.subtle.sign('RSASSA-PKCS1-v1_5', signer, new TextEncoder().encode(signed))
+  return `${signed}.${Buffer.from(signature).toString('base64url')}`
+}
+
+async function put(
+  bytes: Uint8Array<ArrayBuffer>,
+  digest = DIGEST,
+  bearer?: string,
+  headers: Record<string, string> = {},
+) {
+  const authorization = bearer ?? (await token())
+  return worker.fetch(
+    new Request(`${ORIGIN}/sha256/${digest}`, {
+      method: 'PUT',
+      body: bytes,
+      headers: {
+        Authorization: `Bearer ${authorization}`,
+        'Content-Length': String(bytes.byteLength),
+        ...headers,
+      },
+    }),
+    { INPUTS: bucket },
+  )
+}
+
+const ask = (path: string, method = 'GET') =>
+  worker.fetch(new Request(ORIGIN + path, { method }), { INPUTS: bucket })
+
+test('a kept input is served immutable under its digest, GET and HEAD alike', async () => {
+  expect((await put(BYTES)).status).toBe(StatusCodes.OK)
+  const got = await ask(`/sha256/${DIGEST}`)
+  expect(got.status).toBe(StatusCodes.OK)
+  expect(new Uint8Array(await got.arrayBuffer())).toEqual(BYTES)
+  expect(got.headers.get('Content-Type')).toBe('application/octet-stream')
+  expect(got.headers.get('Content-Length')).toBe(String(BYTES.byteLength))
+  expect(got.headers.get('Cache-Control')).toBe('public, max-age=31536000, immutable')
+  expect(got.headers.get('ETag')).toBe(`"${DIGEST}"`)
+  const head = await ask(`/sha256/${DIGEST}`, 'HEAD')
+  expect(head.status).toBe(StatusCodes.OK)
+  expect(head.headers.get('Content-Length')).toBe(String(BYTES.byteLength))
+  expect(await head.text()).toBe('')
+})
+
+test('nothing but a lowercase digest path is served', async () => {
+  expect((await ask(`/sha256/${DIGEST}`)).status).toBe(StatusCodes.NOT_FOUND)
+  expect((await ask(`/sha256/${DIGEST}`, 'HEAD')).status).toBe(StatusCodes.NOT_FOUND)
+  bucket.objects.set(`sha256/${DIGEST}`, BYTES)
+  for (const path of [
+    '/',
+    `/sha256/${DIGEST.toUpperCase()}`,
+    `/sha256/${DIGEST}/`,
+    `/sha256/${DIGEST.slice(1)}`,
+    `/sha512/${DIGEST}`,
+    `/inputs/sha256/${DIGEST}`,
+  ]) {
+    expect((await ask(path)).status).toBe(StatusCodes.NOT_FOUND)
+  }
+  for (const method of ['POST', 'DELETE', 'PATCH']) {
+    const refused = await ask(`/sha256/${DIGEST}`, method)
+    expect(refused.status).toBe(StatusCodes.METHOD_NOT_ALLOWED)
+    expect(refused.headers.get('Allow')).toBe('GET, HEAD, PUT')
+  }
+  expect(bucket.objects.size).toBe(1)
+})
+
+test('bytes that do not hash to their name are refused and never kept', async () => {
+  const other = new TextEncoder().encode('other bytes of the same name')
+  expect((await put(other)).status).toBe(StatusCodes.BAD_REQUEST)
+  expect(bucket.objects.size).toBe(0)
+  expect((await ask(`/sha256/${DIGEST}`)).status).toBe(StatusCodes.NOT_FOUND)
+})
+
+test('other bytes are removed even where the store does not check the digest itself', async () => {
+  const careless = new MemoryBucket()
+  careless.put = async (key, value) => {
+    careless.objects.set(key, await collect(value))
+    return {}
+  }
+  bucket = careless
+  expect((await put(new TextEncoder().encode('other bytes'))).status).toBe(StatusCodes.BAD_REQUEST)
+  expect(careless.objects.size).toBe(0)
+})
+
+test('a write is idempotent: a kept input is answered without writing again', async () => {
+  expect((await put(BYTES)).status).toBe(StatusCodes.OK)
+  expect((await put(BYTES)).status).toBe(StatusCodes.OK)
+  expect(bucket.puts).toBe(1)
+})
+
+test('a body over the limit, or longer than it declared, is refused', async () => {
+  const declared = await put(BYTES, DIGEST, undefined, { 'Content-Length': String(MAX_INPUT_BYTES + 1) })
+  expect(declared.status).toBe(StatusCodes.REQUEST_TOO_LONG)
+  expect(bucket.puts).toBe(0)
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(BYTES)
+      controller.enqueue(BYTES)
+      controller.close()
+    },
+  })
+  const longer = await worker.fetch(
+    new Request(`${ORIGIN}/sha256/${DIGEST}`, {
+      method: 'PUT',
+      body,
+      headers: { Authorization: `Bearer ${await token()}`, 'Content-Length': String(BYTES.byteLength) },
+    }),
+    { INPUTS: bucket },
+  )
+  expect(longer.status).toBe(StatusCodes.REQUEST_TOO_LONG)
+  expect(bucket.objects.size).toBe(0)
+})
+
+test('a write names its length', async () => {
+  const request = new Request(`${ORIGIN}/sha256/${DIGEST}`, {
+    method: 'PUT',
+    headers: { Authorization: `Bearer ${await token()}` },
+  })
+  expect((await worker.fetch(request, { INPUTS: bucket })).status).toBe(StatusCodes.LENGTH_REQUIRED)
+})
+
+test('a write without a token, or with one that proves nothing, is unauthenticated', async () => {
+  const anonymous = await worker.fetch(
+    new Request(`${ORIGIN}/sha256/${DIGEST}`, { method: 'PUT', body: BYTES }),
+    { INPUTS: bucket },
+  )
+  expect(anonymous.status).toBe(StatusCodes.UNAUTHORIZED)
+  const [header, , signature] = (await token()).split('.')
+  const forged = `${header}.${encode({ iss: POLICY.issuer, aud: POLICY.audience, repository: 'hermitbox/hermitbox' })}.${signature}`
+  const seconds = Math.floor(now / 1000)
+  const unsigned = `${encode({ alg: 'none', kid: KID })}.${encode({ iss: POLICY.issuer })}.`
+  const refused = {
+    'a forged signature': forged,
+    'an unsigned token': unsigned,
+    'not a JWT': 'opaque-token',
+    'another algorithm': await token({}, { alg: 'HS256' }),
+    'an unknown key': await token({}, { kid: 'another-key' }),
+    'another issuer': await token({ iss: 'https://issuer.invalid' }),
+    'another audience': await token({ aud: 'https://another.invalid' }),
+    'no audience': await token({ aud: undefined }),
+    'an expired token': await token({ exp: seconds - 2 * MINUTE_S }),
+    'a token not valid yet': await token({ nbf: seconds + 2 * MINUTE_S }),
+    'a token issued in the future': await token({ iat: seconds + 2 * MINUTE_S }),
+    'a token with no expiry': await token({ exp: undefined }),
+  }
+  for (const [name, bearer] of Object.entries(refused)) {
+    const answer = await put(BYTES, DIGEST, bearer)
+    expect({ name, status: answer.status }).toEqual({ name, status: StatusCodes.UNAUTHORIZED })
+  }
+  expect(bucket.puts).toBe(0)
+})
+
+test('only a push or dispatch run of main of hermitbox/hermitbox may write', async () => {
+  const forbidden = {
+    'a fork': { repository: 'someone/hermitbox' },
+    'another branch': { ref: 'refs/heads/feature' },
+    'a tag': { ref: 'refs/tags/v1.0.0' },
+    'a pull request': { event_name: 'pull_request', ref: 'refs/pull/1/merge' },
+    'a pull request target run of main': { event_name: 'pull_request_target' },
+    'a schedule': { event_name: 'schedule' },
+  }
+  for (const [name, claims] of Object.entries(forbidden)) {
+    const answer = await put(BYTES, DIGEST, await token(claims))
+    expect({ name, status: answer.status }).toEqual({ name, status: StatusCodes.FORBIDDEN })
+  }
+  expect(bucket.puts).toBe(0)
+  expect((await put(BYTES, DIGEST, await token({ event_name: 'workflow_dispatch' }))).status).toBe(
+    StatusCodes.OK,
+  )
+})
+
+test('a small clock difference is allowed', async () => {
+  const seconds = Math.floor(now / 1000)
+  const skewed = await token({ iat: seconds + 30, nbf: seconds + 30, exp: seconds - 30 })
+  expect((await put(BYTES, DIGEST, skewed)).status).toBe(StatusCodes.OK)
+})
+
+test('the key set is kept, and fetched again only when stale or for an unknown key', async () => {
+  await put(BYTES)
+  await put(BYTES)
+  expect(fetched).toEqual([POLICY.jwks])
+  await put(BYTES, DIGEST, await token({}, { kid: 'rotated-key' }))
+  expect(fetched).toHaveLength(1)
+  now += 2 * MINUTE_MS
+  await put(BYTES, DIGEST, await token({}, { kid: 'rotated-key' }))
+  expect(fetched).toHaveLength(2)
+  now += 11 * MINUTE_MS
+  await put(BYTES)
+  expect(fetched).toHaveLength(3)
+})

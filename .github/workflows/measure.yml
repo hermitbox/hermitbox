@@ -191,8 +191,7 @@ jobs:
       - run: bun install --frozen-lockfile
       - name: Build the CLI with the preview signing identity
         run: |
-          openssl genpkey -algorithm ED25519 -out "$RUNNER_TEMP/preview.key"
-          openssl pkey -in "$RUNNER_TEMP/preview.key" -pubout -out "$RUNNER_TEMP/preview.pub"
+          bun control/tools/release-sign.ts keygen "$RUNNER_TEMP/preview.key" "$RUNNER_TEMP/preview.pub"
           HERMITBOX_PREVIEW_PUBLIC_KEY="$(cat "$RUNNER_TEMP/preview.pub")" bun run release:build
       - name: Preserve the daemon and release compiler space
         run: |
@@ -244,8 +243,7 @@ jobs:
           # The image archive and SDK fixtures coexist with the host's five GiB disk reserve.
           sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
           df -h .
-          head -c 64 /dev/zero > dist/hermitboxd.sig
-          head -c 64 /dev/zero > dist/hermitboxd.bootstrap.sig
+          bun control/tools/release-sign.ts placeholder dist/hermitboxd.sig dist/hermitboxd.bootstrap.sig
           bun control/tools/server-sign.ts dist "$RUNNER_TEMP/preview.key" x64
           rm "$RUNNER_TEMP/preview.key"
           (cd dist && sha256sum -- * > SHA256SUMS)

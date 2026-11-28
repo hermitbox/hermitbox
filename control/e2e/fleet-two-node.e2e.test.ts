@@ -319,7 +319,7 @@ describe.skipIf(!ready)('FleetRuntime across two nodes', () => {
   let h1: RuntimeHandle
   let lastSnapshot: SnapshotHandle
   let joinPoint: JoinPoint
-  const bootstrapKeys = generateKeyPairSync('ed25519')
+  const bootstrapKeys = generateKeyPairSync('ml-dsa-65')
   const bootstrapPublic = bootstrapKeys.publicKey.export({ format: 'pem', type: 'spki' }).toString()
 
   const exec = async (handle: RuntimeHandle, command: string) =>

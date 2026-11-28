@@ -16,7 +16,7 @@ curl -fsSL https://github.com/hermitbox/hermitbox/releases/latest/download/insta
 ```
 
 An ordinary account gets the user preset without sudo, Docker or a system manager.
-The signed release bundle includes PostgreSQL, RustFS, control, edge, hermitboxd and its
+The release bundle, signed with the ML-DSA-65 release keys, includes PostgreSQL, RustFS, control, edge, hermitboxd and its
 agent. Data, configuration, state and runtime sockets follow absolute XDG paths
 below home; defaults are `~/.local/share/hermitbox`, `~/.config/hermitbox`,
 `~/.local/state/hermitbox` and `~/.cache/hermitbox-runtime/hermitbox`. An XDG path escaping home
@@ -109,7 +109,7 @@ reference permits that digest alone. Repeat enrollment keeps the node’s saved 
 See [operations](operations.md) for issuing a token and node policy.
 
 Set `HERMITBOX_NO_UP=1` on the installer process to install only the CLI. Preview builds
-are signed with a separate identity and cannot replace production release keys.
+are signed with a separate ML-DSA-65 identity and cannot replace production release keys.
 
 Local installations use every supported tier by default. To serve one backend, set
 `HERMITBOX_RUNTIME` to `container`, `process` or `wasm` when installing. Restarts and

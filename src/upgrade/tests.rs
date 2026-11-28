@@ -132,7 +132,7 @@ async fn serving(binary: Option<Vec<u8>>) -> String {
 }
 
 /// An offer of `version` and `sha256`, signed for them by `key`.
-fn signed(key: &rcgen::KeyPair, version: &str, sha256: &str) -> UpgradeOffer {
+fn signed(key: &trust::TestKey, version: &str, sha256: &str) -> UpgradeOffer {
     UpgradeOffer {
         version: version.into(),
         sha256: sha256.into(),

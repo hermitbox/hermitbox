@@ -19,6 +19,7 @@ import { HERMITBOX_VERSION } from '../src/generated/release.ts'
 import { bootstrapHash, bootstrapStatement, joinBootstrapScript } from '../src/join-bootstrap.ts'
 import { hermitboxdRelease, joinRoutes } from '../src/join-routes.ts'
 import { caSha256 } from '../src/join-token.ts'
+import { RELEASE_SIGNATURE_BYTES } from '../src/release-signature.ts'
 import type { UpgradeOffer } from '../src/wire.ts'
 
 describe('the join routes', () => {
@@ -90,7 +91,7 @@ describe('the join routes', () => {
       bootstrapHash(readFileSync(bin)),
       bootstrapHash(readFileSync(agentBin)),
     )
-    const key = generateKeyPairSync('ed25519')
+    const key = generateKeyPairSync('ml-dsa-65')
     const signature = sign(
       null,
       Buffer.from(bootstrapStatement(HERMITBOX_VERSION, bootstrapHash(script))),
@@ -140,7 +141,7 @@ describe('the join routes', () => {
     const bin = join(dir, 'signed')
     writeFileSync(bin, '#!/bin/sh\necho "hermitboxd 0.3.0"\n')
     chmodSync(bin, 0o755)
-    const signature = Buffer.alloc(64, 7)
+    const signature = Buffer.alloc(RELEASE_SIGNATURE_BYTES, 7)
     writeFileSync(`${bin}.sig`, signature)
     const release = await hermitboxdRelease(bin)
     expect(release).toEqual({
@@ -151,6 +152,9 @@ describe('the join routes', () => {
     // What `hermitboxd upgrade` asks for.
     expect(await (await get(bin, 'blocklyd.json', release)).json()).toEqual(release)
     writeFileSync(`${bin}.sig`, 'not a signature')
+    expect(await hermitboxdRelease(bin)).not.toHaveProperty('signature')
+    // An Ed25519 signature's length is no release's.
+    writeFileSync(`${bin}.sig`, sign(null, Buffer.from('x'), generateKeyPairSync('ed25519').privateKey))
     expect(await hermitboxdRelease(bin)).not.toHaveProperty('signature')
   })
 })

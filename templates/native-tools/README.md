@@ -13,7 +13,9 @@ copied into this repository. Rebuilds verify every archive against
 `install.py` exposes verified archive retrieval without installing anything on import. Its
 downloads follow the templates' one retry policy, `../archive_retry.py`, copied unchanged into
 the image: transport errors, HTTP 429 and every 5xx are tried again with doubling waits within
-about three minutes; other refusals and digest mismatches fail at once. `install_test.py`
+about three minutes; other refusals and digest mismatches fail at once. Each package is read
+first from the input mirror by its digest (`HERMITBOX_INPUT_MIRROR`, empty to turn it off), and a
+miss or other bytes go to the pinned address at once. `install_test.py`
 drives it against real loopback answers and temporary caches, without dpkg or host changes.
 
 The same layer adds Mountpoint S3 1.24.0 (Apache-2.0 with bundled third-party

@@ -22,7 +22,7 @@ def download(package, temporary, cache=pathlib.Path('/build-cache')):
     if cached.is_file():
         data = cached.read_bytes()
     else:
-        data = archive_retry.request(package['url'], lambda response: response.read())
+        data = archive_retry.request(package['url'], lambda response: response.read(), sha256=package['sha256'])
     if hashlib.sha256(data).hexdigest() != package['sha256']:
         raise SystemExit('Package hash mismatch: ' + package['package'])
     path.write_bytes(data)

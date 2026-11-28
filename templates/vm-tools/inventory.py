@@ -41,21 +41,25 @@ class HttpsRedirect(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(request, response, code, message, headers, url)
 
 
-def request(url, consume, authenticated=False, mirrors=()):
-    """consume(response) under the shared retry policy; mirrors share the origin's deadline."""
+def request(url, consume, authenticated=False, mirrors=(), sha256=None):
+    """consume(response) under the shared retry policy; mirrors share the origin's deadline.
+
+    With sha256 the input mirror's copy is read first (archive_retry.sources).
+    """
     mirrors = tuple(mirrors)
-    for source in (url, *mirrors):
+    for source in archive_retry.sources(url, sha256, mirrors):
         if urllib.parse.urlsplit(source).scheme != 'https':
             raise ValueError('VM inventory requires HTTPS')
     headers = {'User-Agent': 'hermitbox-vm-input-inventory'}
     if authenticated:
-        if mirrors or urllib.parse.urlsplit(url).netloc != urllib.parse.urlsplit(API).netloc:
+        elsewhere = urllib.parse.urlsplit(url).netloc != urllib.parse.urlsplit(API).netloc
+        if mirrors or sha256 is not None or elsewhere:
             raise ValueError('Inventory token cannot leave the GitHub API origin')
         token = os.environ.get('GH_TOKEN')
         if token:
             headers['Authorization'] = 'Bearer ' + token
     opener = urllib.request.build_opener(NoRedirect() if authenticated else HttpsRedirect())
-    return archive_retry.request(url, consume, mirrors=mirrors, opener=opener, headers=headers)
+    return archive_retry.request(url, consume, mirrors=mirrors, opener=opener, headers=headers, sha256=sha256)
 
 
 def api(path):
@@ -108,7 +112,7 @@ def acquire(url, expected_size, expected_digest, declared_digest=None, cache=Non
         return actual
 
     def download(consume):
-        return request(url, consume, mirrors=mirrors)
+        return request(url, consume, mirrors=mirrors, sha256=expected_digest)
     if cache is not None:
         cache.mkdir(parents=True, exist_ok=True, mode=0o700)
         cached = cache / (expected_digest + '.archive')
