@@ -16,7 +16,7 @@
 **Isolation.** [Tiers](tiers.md) · [Capabilities](compare.md) ·
 [Host capabilities and guarantees](host-capabilities.md) · [Process isolation](process-tier.md) ·
 [Kernel network policy](bpf.md) · [Virtual machines](vm.md) · [agentOS](agentos.md) ·
-[Container engines](docker-api.md).
+[Container engines](docker-api.md) · [Threat model](threat-model.md).
 
 **Running a fleet.** [Architecture](architecture.md) · [Operations](operations.md) ·
 [Node protocol](protocol.md) · [Machine providers](providers.md) ·
