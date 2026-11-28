@@ -155,7 +155,7 @@ jobs:
         env:
           ENGINE: ${{ matrix.engine }}
         run: |
-          path="$RUNNER_TEMP/hermitbox-engine-$ENGINE/engine.log"
+          path="$RUNNER_TEMP/engine-$ENGINE/engine.log"
           if [ -f "$path" ]; then tail -100 "$path"; fi
       - uses: ./.github/actions/rust-build-cache/save
         if: ${{ !cancelled() }}

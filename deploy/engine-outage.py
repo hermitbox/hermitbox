@@ -16,7 +16,7 @@ cli = sys.argv[1]
 retained = subprocess.run([cli, 'sandbox', 'get', sys.argv[2]], check=True, capture_output=True, text=True, timeout=5)
 assert json.loads(retained.stdout)['isolation'] == 'container', 'The retained outage canary must be a container'
 endpoint = Path(os.environ['HERMITBOX_TEST_ENGINE_SOCKET'])
-owned = Path(os.environ['RUNNER_TEMP']) / ('hermitbox-engine-' + os.environ['HERMITBOX_TEST_ENGINE'])
+owned = Path(os.environ['RUNNER_TEMP']) / ('engine-' + os.environ['HERMITBOX_TEST_ENGINE'])
 with paused(endpoint, owned):
     answer = subprocess.run([cli, 'run', '--isolation', 'process', '--', 'echo', 'alive'],
                             check=True, capture_output=True, text=True, timeout=45)
