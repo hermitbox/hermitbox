@@ -136,7 +136,9 @@ too, the release included.
   from this repository. CI uses full scope for fork pull requests.
   The branch lands once all four, dispatched on it (`gh workflow run <file> --ref <branch>`), pass
   on its newest commit. When the last of them finishes, `proof.yml` posts the `proof` status on that
-  commit, and main's ruleset requires it before a pull request merges. Pushes to main run everything.
+  commit, and main's ruleset requires it before a pull request merges. A commit whose tree equals
+  a proven commit's is proved by `gh workflow run proof.yml -f sha=<sha>`, no new runs needed.
+  Pushes to main run everything.
 - **A quick push or a pull request runs the suites its files reach** (CI's
   `scripts/changed-suites.sh`; the `changes` jobs of VM experiments and Rootless engines, for pull
   requests). A CI job outside them still runs and passes with that suite's steps skipped, so the
