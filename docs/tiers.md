@@ -2,6 +2,16 @@
 
 # Sandbox tiers
 
+| Tier | Runs | Needs |
+| --- | --- | --- |
+| `process` | Native commands as your user | Nothing extra |
+| `wasm` | agentOS registry packages | Nothing extra |
+| `container` | Images | Docker or Podman |
+| `gvisor` | Images, under gVisor | Docker with gVisor's `runsc` |
+| `vm` | amd64 images with their own kernel | x86_64 with KVM |
+
+A request that names a tier gets it, or a refusal that says what the host is missing.
+
 A node with `runtime = "auto"` serves every backend its measured host capabilities permit.
 Container, VM, process and Wasm workloads can coexist under one capacity and reservation ledger.
 Each workload keeps its chosen tier for its lifetime and reports that tier's guarantees.

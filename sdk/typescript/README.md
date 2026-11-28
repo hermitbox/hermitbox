@@ -1,19 +1,44 @@
 # TypeScript SDK
 
-```ts
-import { Hermitbox } from 'hermitbox'
-const { HERMITBOX_API_URL: url, HERMITBOX_API_KEY: key } = process.env
-if (!url || !key) throw new Error('Set HERMITBOX_API_URL and HERMITBOX_API_KEY')
-const hermitbox = new Hermitbox({ url, key })
-const box = await hermitbox.sandbox({ image: 'node:22', idle: '10m' })
-try {
-  await box.write('hello.js', 'console.log("hello")')
-  const result = await box.run('node /data/hello.js')
-  console.log(result.stdout); if (result.code !== 0) throw new Error('Command failed')
-} finally { await box.delete() }
+## Install
+
+```sh
+npm install https://github.com/hermitbox/hermitbox/releases/download/v0.2.0/hermitbox-0.2.0.tgz
 ```
 
-Install `hermitbox`.
+Set `HERMITBOX_API_URL` and `HERMITBOX_API_KEY` to the values the installer printed.
+
+## Quickstart
+
+```ts
+import { Hermitbox } from 'hermitbox'
+
+// Connect with the URL and key the installer printed.
+const hb = new Hermitbox({
+  url: process.env.HERMITBOX_API_URL!,
+  key: process.env.HERMITBOX_API_KEY!,
+})
+
+// Create a container sandbox that sleeps after ten idle minutes.
+const box = await hb.sandbox({ image: 'node:22', idle: '10m' })
+
+try {
+  // Write a file and run it.
+  await box.write('hello.js', 'console.log("hello")')
+  const result = await box.run('node /data/hello.js')
+
+  // Stop if the command failed.
+  if (result.code !== 0) throw new Error(result.stderr)
+  console.log(result.stdout) // hello
+} finally {
+  // Delete it, even when something failed.
+  await box.delete()
+}
+```
+
+On a host whose default tier is `process` or `wasm`, leave out `image`.
+
+## Reference
 
 Durations are positive seconds or `s`, `m`, `h`, `d` strings. String commands use `sh -c`;
 argv bypasses the shell. Commands default to persistent storage; `cwd` overrides it.
@@ -172,17 +197,25 @@ Pass `hermitboxTools(box, options)` from `hermitbox/ai/langchain` to a LangChain
 agent's `tools` or a LangGraph tool node.
 [Graph-backed agent example](../../examples/ai-langchain/read-project.ts)
 
-For the Claude Agent SDK, pass the tools from `hermitbox/ai/claude` to
+### Claude Agent SDK
+
+Pass the tools from `hermitbox/ai/claude` to
 `createSdkMcpServer`. Limit the session to that server and its selected tools.
 [Claude project reader](../../examples/ai-claude/read-project.ts)
+
+### Mastra
 
 Mastra accepts the tool record from `hermitbox/ai/mastra` in its Agent.
 [Mastra project reader](../../examples/ai-mastra/read-project.ts)
 
+### LlamaIndex
+
 LlamaIndex workflows accept the function tools from `hermitbox/ai/llamaindex`.
 [LlamaIndex project reader](../../examples/ai-llamaindex/read-project.ts)
 
-For project tasks, `hermitboxTools(box, { commands: [['npm', 'test']], ports: [3000] })` lets the model run
+### Commands and ports for the model
+
+`hermitboxTools(box, { commands: [['npm', 'test']], ports: [3000] })` lets the model run
 that exact argument vector and open the selected preview port. The run tool waits for the exit
 status. A background start returns a process ID for the output tool. Results include a truncation
 flag and a pointer to the SDK stream when output exceeds the model's budget. Vercel streams

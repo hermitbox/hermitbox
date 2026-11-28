@@ -1,19 +1,47 @@
 # Python SDK
 
-```python
-import os
-from hermitbox import Hermitbox
-with Hermitbox(url=os.environ['HERMITBOX_API_URL'], key=os.environ['HERMITBOX_API_KEY']) as hermitbox:
-    box = hermitbox.sandbox(image='node:22', idle='10m')
-    try:
-        box.write('hello.js', 'console.log("hello")')
-        result = box.run('node /data/hello.js')
-        print(result.stdout)
-        assert result.code == 0
-    finally: box.delete()
+## Install
+
+On Python 3.12 or later:
+
+```sh
+pip install https://github.com/hermitbox/hermitbox/releases/download/v0.2.0/hermitbox-0.2.0-py3-none-any.whl
 ```
 
-Install `hermitbox` on Python 3.12+.
+Set `HERMITBOX_API_URL` and `HERMITBOX_API_KEY` to the values the installer printed.
+
+## Quickstart
+
+```python
+import os
+
+from hermitbox import Hermitbox
+
+# Connect with the URL and key the installer printed.
+with Hermitbox(
+    url=os.environ['HERMITBOX_API_URL'],
+    key=os.environ['HERMITBOX_API_KEY'],
+) as hb:
+    # Create a container sandbox that sleeps after ten idle minutes.
+    box = hb.sandbox(image='node:22', idle='10m')
+
+    try:
+        # Write a file and run it.
+        box.write('hello.js', 'console.log("hello")')
+        result = box.run('node /data/hello.js')
+
+        # Stop if the command failed.
+        if result.code != 0:
+            raise RuntimeError(result.stderr)
+        print(result.stdout)  # hello
+    finally:
+        # Delete it, even when something failed.
+        box.delete()
+```
+
+On a host whose default tier is `process` or `wasm`, leave out `image`.
+
+## Reference
 
 Durations are positive seconds or `s`, `m`, `h`, `d` strings. String commands use `sh -c`;
 argv bypasses the shell. Commands default to persistent storage; `cwd` overrides it.
@@ -183,9 +211,13 @@ Install `hermitbox[ai-llamaindex]` to pass the tools returned by
 `hermitbox.ai.llamaindex.hermitbox_tools` to a LlamaIndex function agent.
 [LlamaIndex example](../../examples/ai-llamaindex/read_project.py)
 
+### CrewAI
+
 Install `hermitbox[ai-crewai]` for CrewAI tools. Use the asynchronous agent
 entry point with your AsyncSandbox.
 [CrewAI example](../../examples/ai-crewai/read_project.py)
+
+### Google ADK
 
 Install `hermitbox[ai-adk]` for Google ADK tools. The ADK selects
 websockets 15.0.1. The regular SDK also supports 17.4.
