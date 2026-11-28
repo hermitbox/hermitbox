@@ -1,53 +1,93 @@
 // SPDX-FileCopyrightText: 2026 The Hermitbox Authors
 // SPDX-License-Identifier: AGPL-3.0-only
 /**
- * CI's choice of suites from the files a change touches (scripts/changed-suites.sh), and the
- * workflow wiring around it: only a worker branch's quick push and a pull request narrow the
- * suites, a narrowed job still reports success, and every other run takes everything.
+ * CI's choice of suites from the files a change touches (scripts/changed-suites.sh and the
+ * changed-suites action that runs it), and the wiring around it in ci.yml: only a worker branch's
+ * quick push and proof and a pull request narrow the suites, a narrowed CI job still reports
+ * success, and every other run takes everything. What the script says a file reaches is held to
+ * what reads it: VM experiments' and Rootless engines' pull-request filters, and the imports of the
+ * code the release builds compile and the end-to-end suites run. The other workflows' wiring is
+ * worker-scope.test.ts's.
  */
 import { expect, test } from 'bun:test'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join, normalize, relative } from 'node:path'
 
 const root = join(import.meta.dir, '..')
+const names = ['rust', 'workspaces', 'acceptance', 'hosts', 'vm', 'engines'] as const
+type Suite = (typeof names)[number]
 
-function suites(files: string[] | null) {
+function run(files: string[] | null) {
   const dir = mkdtempSync(join(tmpdir(), 'hermitbox-changed-suites-'))
   try {
     const list = join(dir, 'files')
     const output = join(dir, 'output')
     if (files) writeFileSync(list, files.map((file) => `${file}\n`).join(''))
     writeFileSync(output, '')
-    const run = Bun.spawnSync(['bash', join(root, 'scripts', 'changed-suites.sh'), list], {
+    const result = Bun.spawnSync(['bash', join(root, 'scripts', 'changed-suites.sh'), list], {
       env: { ...process.env, GITHUB_OUTPUT: output },
     })
-    expect(run.exitCode, run.stderr.toString()).toBe(0)
+    expect(result.exitCode, result.stderr.toString()).toBe(0)
     return Object.fromEntries(
       readFileSync(output, 'utf8')
         .trim()
         .split('\n')
         .map((line) => line.split('=')),
-    )
+    ) as Record<Suite, string>
   } finally {
     rmSync(dir, { recursive: true })
   }
 }
 
-const both = { rust: 'true', workspaces: 'true' }
-const rustOnly = { rust: 'true', workspaces: 'false' }
-const workspacesOnly = { rust: 'false', workspaces: 'true' }
+/** The suites a list of files reaches, by name. */
+function suites(files: string[] | null): Suite[] {
+  const answer = run(files)
+  expect(Object.keys(answer).sort()).toEqual([...names].sort())
+  for (const value of Object.values(answer)) expect(['true', 'false']).toContain(value)
+  return names.filter((name) => answer[name] === 'true')
+}
+
+const every = [...names]
 
 test('a change reaches the suites that read its files', () => {
-  expect(suites(['control/src/registry.ts', 'edge/src/agent.ts', 'sdk/typescript/src/index.ts'])).toEqual(
-    workspacesOnly,
-  )
-  expect(suites(['docs/vm.md', 'README.md'])).toEqual(workspacesOnly)
-  expect(suites(['src/runtime/vm.rs', 'agent/src/kernels.rs', 'tests/vm.rs', 'Cargo.lock'])).toEqual(rustOnly)
-  expect(suites(['src/main.rs', 'control/src/main.ts'])).toEqual(both)
+  const cases: [string[], Suite[]][] = [
+    // Prose: the workspaces' checks alone.
+    [['docs/vm.md', 'docs/fleet.md', 'AGENTS.md', 'CONTRIBUTING.md'], ['workspaces']],
+    // Prose the installed product runs or carries, or that acceptance checks.
+    [['README.md'], ['workspaces', 'acceptance', 'hosts']],
+    [['docs/connect/action.md', 'docs/licences/micromamba-builder.json'], ['workspaces', 'acceptance', 'hosts']],
+    [['docs/compare.md', 'sdk/typescript/README.md', 'sdk/python/README.md'], ['workspaces', 'acceptance']],
+    [['docs/upstream/open-orange/change.patch', 'docs/integrations/rivet.md'], ['workspaces', 'acceptance']],
+    // Prose inside another directory may be a template's file: every suite but cargo's.
+    [['templates/stacks/nextjs/AGENTS.md'], ['workspaces', 'acceptance', 'hosts', 'vm', 'engines']],
+    // TypeScript compiled into the CLI, control and edge.
+    [
+      ['control/src/registry.ts', 'edge/src/agent.ts', 'sdk/typescript/src/index.ts', 'integrations/rivet/src/index.ts'],
+      ['workspaces', 'acceptance', 'hosts'],
+    ],
+    [['sdk/python/pyproject.toml'], ['workspaces', 'acceptance', 'hosts']],
+    // The workspaces' tests, which the end-to-end suites import, and the Python SDK.
+    [
+      ['control/test/nodes.ts', 'control/e2e/site.e2e.test.ts', 'edge/test/agent.test.ts', 'sdk/typescript/test/fixtures/chart.cjs'],
+      ['workspaces', 'acceptance'],
+    ],
+    [['integrations/celld/e2e/run.test.ts', 'sdk/python/hermitbox/client.py', 'tsconfig.json'], ['workspaces', 'acceptance']],
+    [['biome.json'], ['workspaces']],
+    // The daemon and its guest agent.
+    [['src/main.rs', 'agent/src/kernels.rs', 'bpf/network.bpf.o', 'Cargo.lock'], ['rust', 'acceptance', 'hosts', 'engines']],
+    [['src/runtime/vm/instance.rs', 'agent/src/vm_guest.rs'], ['rust', 'acceptance', 'hosts', 'vm', 'engines']],
+    [['tests/vm.rs', 'agent/tests/vm_boot.rs'], ['rust', 'vm', 'engines']],
+    [['vm-image/src/main.rs'], ['rust', 'hosts', 'vm']],
+    [['tests/docker.rs', 'tests/fixtures/workload-full.json', 'agent/examples/kernel-bench.rs'], ['rust', 'engines']],
+    [['clippy.toml', 'rustfmt.toml', 'deny.toml'], ['rust']],
+    // Both sides at once.
+    [['src/main.rs', 'control/src/main.ts'], ['rust', 'workspaces', 'acceptance', 'hosts', 'engines']],
+  ]
+  for (const [files, expected] of cases) expect(suites(files), files.join(' ')).toEqual(expected)
 })
 
-test('files either side reads, and files nobody named, reach both', () => {
+test('files every side reads, and files nobody named, reach every suite', () => {
   for (const file of [
     'Cargo.toml',
     'rust-toolchain.toml',
@@ -55,42 +95,139 @@ test('files either side reads, and files nobody named, reach both', () => {
     'openapi/public.json',
     'cli/src/main.ts',
     'deploy/install.sh',
+    'deploy/vm/vm-bundle.json',
     'templates/vm-tools/image-inputs.json',
     'scripts/setup-bpf-toolchain.sh',
     '.github/workflows/ci.yml',
+    '.github/actions/changed-suites/action.yml',
     'package.json',
     'bun.lock',
     'Dockerfile',
+    'site/check.ts',
     'something-new/file',
   ]) {
-    expect(suites([file]), file).toEqual(both)
-    expect(suites(['docs/vm.md', file]), file).toEqual(both)
-    expect(suites(['src/main.rs', file]), file).toEqual(both)
+    expect(suites([file]), file).toEqual(every)
+    expect(suites(['docs/vm.md', file]), file).toEqual(every)
+    expect(suites(['src/main.rs', file]), file).toEqual(every)
   }
 })
 
-test('no list of files, or an empty one, reaches both', () => {
-  expect(suites(null)).toEqual(both)
-  expect(suites([])).toEqual(both)
+test('no list of files, or an empty one, reaches every suite', () => {
+  expect(suites(null)).toEqual(every)
+  expect(suites([])).toEqual(every)
 })
 
-type Step = { id?: string; name?: string; if?: string; run?: string }
+type Step = { id?: string; name?: string; if?: string; run?: string; uses?: string; with?: Record<string, string> }
 type Job = { if?: string; needs?: string | string[]; outputs?: Record<string, string>; steps: Step[] }
-const ci = Bun.YAML.parse(readFileSync(join(root, '.github', 'workflows', 'ci.yml'), 'utf8')) as {
-  jobs: Record<string, Job>
+const workflow = (name: string) =>
+  Bun.YAML.parse(readFileSync(join(root, '.github', 'workflows', `${name}.yml`), 'utf8')) as {
+    jobs: Record<string, Job>
+  }
+
+/** Paths a pull-request filter's globs name, made concrete: `**` and `*` each become a name. */
+function filtered(name: string, suite: string): string[] {
+  const filter = workflow(name).jobs.changes.steps.find(({ id }) => id === 'filter')
+  const globs = Bun.YAML.parse(filter?.with?.filters ?? '') as Record<string, string[]>
+  expect(globs[suite]?.length, `${name}'s ${suite} filter`).toBeGreaterThan(0)
+  return (globs[suite] ?? []).map((glob) => glob.replaceAll('**', 'nested/file.rs').replaceAll('*', 'named'))
 }
 
-test('only a quick worker push and a pull request read the changed files', () => {
-  const { changes } = ci.jobs
-  const files = changes.steps.find(({ id }) => id === 'files')
-  expect(files?.if).toBe("steps.scope.outputs.scope == 'quick' || github.event_name == 'pull_request'")
+test("every file a pull request's filter sends to VM experiments or Rootless engines, a proof sends too", () => {
+  for (const file of filtered('any-host-vm', 'vm')) expect(suites([file]), file).toContain('vm')
+  for (const file of filtered('engines', 'engines')) expect(suites([file]), file).toContain('engines')
+})
+
+/** Workspace packages by name, for imports such as `hermitbox` or `hermitbox/ai`. */
+const packages = new Map<string, { dir: string; exports: Record<string, string | Record<string, string>> }>()
+for (const dir of JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).workspaces as string[]) {
+  const manifest = JSON.parse(readFileSync(join(root, dir, 'package.json'), 'utf8'))
+  packages.set(manifest.name, { dir, exports: manifest.exports ?? {} })
+}
+
+function resolve(from: string, specifier: string): string | undefined {
+  if (specifier.startsWith('.')) {
+    const path = relative(root, normalize(join(root, dirname(from), specifier)))
+    return existsSync(join(root, path)) ? path : undefined
+  }
+  const name = specifier.startsWith('@') ? specifier.split('/').slice(0, 2).join('/') : specifier.split('/')[0]
+  const found = packages.get(name ?? '')
+  if (!found) return undefined
+  const entry = found.exports[`.${specifier.slice(name?.length ?? 0)}`]
+  const target = typeof entry === 'string' ? entry : (entry?.bun ?? entry?.import)
+  return target ? relative(root, normalize(join(root, found.dir, target))) : undefined
+}
+
+/** Every file of this repository the given files import, theirs included, transitively. */
+function imported(starts: string[]): string[] {
+  const seen = new Set<string>()
+  const pending = [...starts]
+  while (pending.length) {
+    const file = pending.pop() as string
+    if (seen.has(file)) continue
+    seen.add(file)
+    if (!/\.[cm]?[jt]sx?$/.test(file)) continue
+    const source = readFileSync(join(root, file), 'utf8')
+    for (const match of source.matchAll(/(?:\bfrom|\bimport)\s*\(?\s*['"]([^'"]+)['"]/g)) {
+      const path = resolve(file, match[1] as string)
+      if (path) pending.push(path)
+    }
+  }
+  return [...seen].sort()
+}
+
+test('the code the release builds compile and Any host signs with reaches Any host and acceptance', () => {
+  // release.ts's own list of the programs it compiles, as [source, name] pairs.
+  const release = readFileSync(join(root, 'control/tools/release.ts'), 'utf8')
+  const programs = [...release.matchAll(/\['([a-z/.-]+\.ts)', 'hermitbox[a-z-]*'\]/g)].map((m) => m[1] as string)
+  expect(programs).toContain('control/src/main.ts')
+  const anyHost = readFileSync(join(root, '.github/workflows/any-host.yml'), 'utf8')
+  const tools = [...anyHost.matchAll(/\bbun (control\/tools\/[a-z-]+\.ts)/g)].map((m) => m[1] as string)
+  expect(tools).toContain('control/tools/bundle-sign.ts')
+  const files = imported([...programs, ...tools, 'control/tools/release.ts', 'deploy/image.ts'])
+  expect(files.length).toBeGreaterThan(100)
+  for (const file of files) expect(suites([file]), file).toEqual(expect.arrayContaining(['acceptance', 'hosts']))
+})
+
+test('the end-to-end suites and everything they import reach acceptance', () => {
+  const suitesOf = (dir: string) =>
+    readdirSync(join(root, dir), { recursive: true, encoding: 'utf8' })
+      .filter((file) => file.endsWith('.ts'))
+      .map((file) => join(dir, file))
+  const files = imported([...suitesOf('control/e2e'), ...suitesOf('cli/e2e')])
+  expect(files).toContain('control/test/nodes.ts')
+  for (const file of files) expect(suites([file]), file).toContain('acceptance')
+})
+
+const ci = workflow('ci')
+const action = Bun.YAML.parse(
+  readFileSync(join(root, '.github', 'actions', 'changed-suites', 'action.yml'), 'utf8'),
+) as { inputs: Record<string, { default?: string }>; outputs: Record<string, { value: string }>; runs: { steps: Step[] } }
+
+test('the action lists the files only when asked, and says every suite', () => {
+  const [files, chosen] = action.runs.steps
+  expect(action.inputs.narrow?.default).toBe('false')
+  expect(files?.if).toBe("inputs.narrow == 'true'")
   // A moved file counts at both its paths, so moving one out of a suite's reach still reaches it.
   expect(files?.run).toContain('git diff --no-renames --name-only')
+  // A pull request against its base; anything else against where its branch left main.
+  expect(files?.run).toContain('base=HEAD^1')
+  expect(files?.run).toContain('git merge-base HEAD FETCH_HEAD')
+  expect(chosen?.id).toBe('suites')
+  expect(chosen?.run).toBe('bash scripts/changed-suites.sh "$RUNNER_TEMP/changed-files"')
+  expect(Object.keys(action.outputs).sort()).toEqual([...names].sort())
+  for (const name of names) expect(action.outputs[name]?.value).toBe(`\${{ steps.suites.outputs.${name} }}`)
+})
+
+test("only CI's quick worker push and proof and a pull request read the changed files", () => {
+  const { changes } = ci.jobs
   const chosen = changes.steps.find(({ id }) => id === 'suites')
-  expect(chosen?.run).toContain('scripts/changed-suites.sh')
-  // Skipped, the file step leaves no list, and no list reaches both: every other run takes all.
-  expect(changes.outputs?.rust).toBe('${{ steps.suites.outputs.rust }}')
-  expect(changes.outputs?.workspaces).toBe('${{ steps.suites.outputs.workspaces }}')
+  expect(chosen?.uses).toBe('./.github/actions/changed-suites')
+  expect(chosen?.with?.narrow?.replace(/\s+/g, ' ')).toBe(
+    "${{ steps.scope.outputs.scope == 'quick' || steps.scope.outputs.scope == 'proof' || github.event_name == 'pull_request' }}",
+  )
+  // Not narrowed, the action leaves no list, and no list reaches every suite: every other run takes all.
+  for (const name of ['rust', 'workspaces', 'acceptance'])
+    expect(changes.outputs?.[name]).toBe(`\${{ steps.suites.outputs.${name} }}`)
 })
 
 test('a narrowed job still runs and reports, so the aggregate never sees it skipped', () => {
@@ -108,4 +245,17 @@ test('a narrowed job still runs and reports, so the aggregate never sees it skip
   // cargo test itself never runs for a change outside the Rust suites.
   const cargoTest = ci.jobs.test.steps.find((step) => step.run?.includes('cargo test --locked --no-fail-fast'))
   expect(cargoTest?.if).toContain("needs.changes.outputs.rust == 'true'")
+})
+
+test("a proof runs the gvisor tier when it reaches Rust, and acceptance when it reaches that", () => {
+  const gvisor = ci.jobs.test.steps.filter((step) => step.if?.includes('HERMITBOX_TEST_GVISOR') || /gVisor|gvisor tier/.test(step.name ?? ''))
+  expect(gvisor.length).toBe(3)
+  for (const step of gvisor) {
+    expect(step.if, step.name).toContain("needs.changes.outputs.scope != 'quick'")
+    expect(step.if, step.name).toContain("needs.changes.outputs.rust == 'true'")
+  }
+  expect(ci.jobs.acceptance.if?.replace(/\s+/g, ' ')).toBe(
+    "needs.changes.outputs.code == 'true' && (needs.changes.outputs.scope == 'full' || " +
+      "needs.changes.outputs.scope == 'proof' && needs.changes.outputs.acceptance == 'true')",
+  )
 })
