@@ -16,6 +16,8 @@ import { MINUTE_S } from '../../../control/src/durations.ts'
 export const REPOSITORY = 'https://github.com/hermitbox/hermitbox'
 /** How long the edge keeps an answer for the newest release: a new release reaches users this fast. */
 const LATEST_CACHE_S = 5 * MINUTE_S
+/** How long a missing release is remembered at the edge before GitHub is asked again. */
+const MISSING_CACHE_S = MINUTE_S
 /** A pinned version's script never changes. */
 const PINNED_CACHE_S = 365 * 24 * 60 * MINUTE_S
 const VERSION = /^\/v(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)(?:\/install\.sh)?\/?$/
@@ -37,10 +39,18 @@ function moved(): Response {
 }
 
 async function script(asset: string, missing: string, cacheSeconds: number, method: string): Promise<Response> {
-  const upstream = await fetch(asset, { redirect: 'follow', cf: { cacheTtl: cacheSeconds, cacheEverything: true } })
+  // By status: a found script keeps its lifetime, a missing one is asked again within a minute (a
+  // release published after someone asked must show), and an error is never kept.
+  const upstream = await fetch(asset, {
+    redirect: 'follow',
+    cf: {
+      cacheEverything: true,
+      cacheTtlByStatus: { '200-299': cacheSeconds, '404': MISSING_CACHE_S, '400-599': 0 },
+    },
+  })
   if (upstream.status === StatusCodes.NOT_FOUND) {
     return new Response(method === 'HEAD' ? null : absent(missing), {
-      headers: { 'content-type': SCRIPT, 'cache-control': `public, max-age=${LATEST_CACHE_S}` },
+      headers: { 'content-type': SCRIPT, 'cache-control': `public, max-age=${MISSING_CACHE_S}` },
     })
   }
   if (!upstream.ok) {

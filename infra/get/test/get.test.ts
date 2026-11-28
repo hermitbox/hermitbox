@@ -6,16 +6,19 @@ import worker, { absent, REPOSITORY } from '../src/index.ts'
 
 const realFetch = globalThis.fetch
 const asked: string[] = []
+const caching: unknown[] = []
 function releases(assets: Record<string, string>) {
-  globalThis.fetch = (async (input: RequestInfo | URL) => {
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit & { cf?: unknown }) => {
     const url = String(input)
     asked.push(url)
+    caching.push(init?.cf)
     return url in assets ? new Response(assets[url]) : new Response('Not Found', { status: StatusCodes.NOT_FOUND })
   }) as typeof fetch
 }
 afterEach(() => {
   globalThis.fetch = realFetch
   asked.length = 0
+  caching.length = 0
 })
 const curl = (path: string, method = 'GET') =>
   worker.fetch(new Request(`https://hbx.sh${path}`, { method, headers: { 'user-agent': 'curl/8.5.0', accept: '*/*' } }))
@@ -34,6 +37,15 @@ test('a pinned version reads its own release', async () => {
   releases({ [`${REPOSITORY}/releases/download/v0.2.0/install.sh`]: '#!/bin/sh\necho pinned\n' })
   expect(await (await curl('/v0.2.0')).text()).toBe('#!/bin/sh\necho pinned\n')
   expect(await (await curl('/v0.2.0/install.sh')).text()).toBe('#!/bin/sh\necho pinned\n')
+})
+
+test('only a found script is cached for long; a missing one for a minute, an error never', async () => {
+  releases({})
+  await curl('/v0.2.0')
+  expect(caching[0]).toEqual({
+    cacheEverything: true,
+    cacheTtlByStatus: { '200-299': 365 * 24 * 60 * 60, '404': 60, '400-599': 0 },
+  })
 })
 
 test('with no release the script says so and fails', async () => {
