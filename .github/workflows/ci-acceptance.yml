@@ -256,6 +256,8 @@ jobs:
             ${{ runner.temp }}/interpreter-measurements.json
             ${{ runner.temp }}/interpreter-create-to-image.json
           if-no-files-found: error
+          # As long as the build artifact, so a rerun of the evidence job finds every shard's.
+          retention-days: '35'
 
   # The shards' results and measurements, as one artifact each, as the single end-to-end job
   # saved them, and one summary.
