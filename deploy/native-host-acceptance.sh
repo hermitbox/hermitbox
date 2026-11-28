@@ -2,6 +2,9 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Prepare a disposable hosted runner, then run every installer/tool call as a fresh ordinary
 # account without engine access. No production install acquires root or changes host trust.
+# HERMITBOX_NATIVE_CHECKS and HERMITBOX_NATIVE_SAMPLES choose this runner's share of the tool
+# checks and timing cohorts (deploy/native-samples.ts); HERMITBOX_NATIVE_HOST_INSTALL=off only
+# prepares the fixture that deploy/native-container-acceptance.sh reads.
 set -euo pipefail
 hermitbox_native_artifacts="$RUNNER_TEMP/native-distribution"
 hermitbox_native_trust="$RUNNER_TEMP/native-host-trust"
@@ -123,6 +126,11 @@ if [ "${HERMITBOX_NATIVE_VM:-off}" = on ]; then
   done
 fi
 printf '%s\n' "$hermitbox_native_fixture" > "$RUNNER_TEMP/native-fixture-path"
+if [ "${HERMITBOX_NATIVE_HOST_INSTALL:-on}" = off ]; then exit 0; fi
+hermitbox_native_share=(HERMITBOX_NATIVE_CHECKS="${HERMITBOX_NATIVE_CHECKS:-on}")
+if [ -n "${HERMITBOX_NATIVE_SAMPLES+set}" ]; then
+  hermitbox_native_share+=(HERMITBOX_NATIVE_SAMPLES="$HERMITBOX_NATIVE_SAMPLES")
+fi
 sudo cp -a sdk/python /home/hermitboxtools/sdk-source
 sudo chown -R hermitboxtools:hermitboxtools /home/hermitboxtools/sdk-source
 cd "$hermitbox_native_fixture"
@@ -132,4 +140,5 @@ sudo -u hermitboxtools -H env -i HOME=/home/hermitboxtools PATH=/usr/local/bin:/
   HERMITBOX_MEASURE_VM="${HERMITBOX_MEASURE_VM:-off}" \
   HERMITBOX_VM_SOURCE="${HERMITBOX_VM_SOURCE:-}" HERMITBOX_VM_CI_URL="${HERMITBOX_VM_CI_URL:-}" HERMITBOX_VM_HOST_PUBLIC_ADDRESS="$hermitbox_vm_public" \
   HERMITBOX_NATIVE_BROWSER=on HERMITBOX_NATIVE_VM="${HERMITBOX_NATIVE_VM:-off}" HERMITBOX_NATIVE_MEASUREMENTS=/home/hermitboxtools/native-process-measurements.json \
+  "${hermitbox_native_share[@]}" \
   /bin/sh deploy/native-user-acceptance.sh | tee "$RUNNER_TEMP/native-user-acceptance.log"

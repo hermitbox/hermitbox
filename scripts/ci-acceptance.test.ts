@@ -3,8 +3,19 @@
 
 import { expect, test } from 'bun:test'
 
-type Step = { name?: string; uses?: string; run?: string; with?: Record<string, string> }
-type Job = { needs?: string | string[]; strategy?: { matrix: { shard: number[] } }; steps: Step[] }
+type Step = {
+  name?: string
+  uses?: string
+  run?: string
+  with?: Record<string, string>
+  env?: Record<string, string>
+}
+type Job = {
+  needs?: string | string[]
+  if?: string
+  strategy?: { matrix: { shard?: number[]; image?: string[] } }
+  steps: Step[]
+}
 
 const file = Bun.file(new URL('../.github/workflows/ci-acceptance.yml', import.meta.url))
 const { jobs } = Bun.YAML.parse(await file.text()) as { jobs: Record<string, Job> }
@@ -14,7 +25,7 @@ test('the shared acceptance build survives a consumer rerun requested on day 30'
   const upload = jobs.build.steps.find(step => step.with?.name === artifact)
   // Actions can queue a consumer on the last rerun day before it reaches the download.
   expect(Number(upload?.with?.['retention-days'])).toBeGreaterThan(30)
-  for (const name of ['e2e', 'suites', 'one-box']) {
+  for (const name of ['e2e', 'suites', 'one-box', 'cloud-init']) {
     const consumer = jobs[name]
     expect(consumer.needs).toBe('build')
     const downloadsBuild = consumer.steps.some(step =>
@@ -39,4 +50,19 @@ test('every end-to-end shard runs its share by the recorded timings, and the evi
   expect(jobs['e2e-evidence'].needs).toContain('e2e')
   const fetched = jobs['e2e-evidence'].steps.find(step => step.uses?.startsWith('actions/download-artifact@'))
   expect(fetched?.with?.pattern).toBe('control-e2e-*')
+})
+
+test('every distribution of the cloud-init inventory boots on its own runner, on the schedule and on dispatch', async () => {
+  const inventory = await Bun.file(
+    new URL('../deploy/platforms/cloud-init/images.json', import.meta.url),
+  ).json()
+  const job = jobs['cloud-init']
+  expect(job.strategy?.matrix.image).toEqual(inventory.map((image: { name: string }) => image.name))
+  expect(job.if).toBe("github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'")
+  const boot = job.steps.find(step => step.run?.includes('control/bench/hosting-cloud-init.ts'))
+  expect(boot?.env?.HERMITBOX_CLOUD_INIT_IMAGE).toBe('${{ matrix.image }}')
+  expect(boot?.env?.HERMITBOX_CLOUD_INIT_IMAGE_ARCHIVE).toBeDefined()
+  // Each distribution boots once, on its own runner: the one-box job boots none.
+  const oneBoxBoots = jobs['one-box'].steps.some(step => step.run?.includes('hosting-cloud-init.ts'))
+  expect(oneBoxBoots).toBe(false)
 })

@@ -80,9 +80,10 @@ sorted thirty-sample cohort.
 Images, templates and the native bundle are cached before timing. Each fresh process supervisor
 still verifies its bundle's complete inventory. Both tiers request four default units; containers
 enforce one CPU core and 2 GiB, while process CPU and memory guarantees are off. The tiers run on
-separate hosted runners. The process tier runs as an ordinary installed account on x86_64 with
-host glibc 2.39, Landlock ABI 8 and no engine access, driven through TypeScript, the CLI and
-both Python SDK modes over the HTTP-only edge.
+separate hosted runners, and the process tier's cohorts on three runners at once, each cohort whole
+on one; their report is joined only when the runners' host facts agree. The process tier runs as an
+ordinary installed account on x86_64 with host glibc 2.39, Landlock ABI 8 and no engine access,
+driven through TypeScript, the CLI and both Python SDK modes over the HTTP-only edge.
 
 On the container tier, the interpreter execution budgets hold in the same run: trivial p90
 3.8 ms and chart p90 111.9 ms, with the clock points and limits of the deployment cohort above.
