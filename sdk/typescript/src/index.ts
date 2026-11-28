@@ -46,12 +46,18 @@ export type {
 } from './transport.ts'
 export { HermitboxError } from './transport.ts'
 export type { WebhookOptions, WebhookView } from './webhook.ts'
-export type HermitboxOptions = { url: string; key: string; fetch?: typeof fetch }
+/** `url` and `key` default to `HERMITBOX_API_URL` and `HERMITBOX_API_KEY` where a process environment exists. */
+export type HermitboxOptions = { url?: string; key?: string; fetch?: typeof fetch }
+const environment = (name: string) =>
+  (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.[name]
 
 export class Hermitbox {
   #http: Transport
-  constructor(options: HermitboxOptions) {
-    this.#http = new Transport(options)
+  constructor(options: HermitboxOptions = {}) {
+    const url = options.url ?? environment('HERMITBOX_API_URL')
+    const key = options.key ?? environment('HERMITBOX_API_KEY')
+    if (!url || !key) throw new Error('Set HERMITBOX_API_URL and HERMITBOX_API_KEY, or pass url and key')
+    this.#http = new Transport({ ...options, url, key })
   }
   async sandbox(options: string | SandboxOptions = {}, lookup: { wake?: boolean } = {}) {
     if (

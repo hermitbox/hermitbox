@@ -1,43 +1,59 @@
 ---
-title: hermitbox
-description: Sandboxes on Linux hosts you own.
+title: Hermitbox
+description: Sandboxes for your agents, on Linux machines you own.
 template: splash
 hero:
-  title: Sandboxes on Linux hosts you own
-  tagline: Run, sleep, snapshot and connect with the isolation your host can enforce.
+  title: Hermitbox
+  tagline: Run commands, keep files, sleep when idle, and snapshot or fork, from one API.
   actions:
-    - text: Host hermitbox
-      link: hosting/
-    - text: Connect your code
-      link: connect/
+    - text: Install
+      link: install/
+    - text: Use with your agent
+      link: agents/
       variant: secondary
 ---
 
-## One command to install the CLI
+## Install
+
+On Linux (x86_64 or aarch64), as your own user. No root, no Docker.
 
 ```sh
 curl -fsSL https://hbx.sh | sh
 ```
 
-The current installer supports Linux x86_64. Running the current one-box server on your own
-machine requires root, systemd and its container runtime. Managed-service images can use the
-process tier without a nested engine when their kernel enforces its policy.
-[Choose a host](hosting.md) for the exact prerequisites and the welcome page.
+Then run your first command:
 
-## Host where your state lives
+```sh
+~/.local/bin/hermitbox run -- echo hello
+```
 
-[Deploy on Render](https://render.com/deploy?repo=https://github.com/hermitbox/hermitbox) ·
-[Railway](host/railway.md) · [Fly.io](host/fly.md) ·
-[Koyeb](host/koyeb.md) · [Coolify](host/coolify.md) ·
-[A machine of your own](host/own-machine.md)
+## Your first sandbox
 
-Render builds the source. The other links prepare the existing platform files; no catalog
-publication is implied. Keep the persistent volume and read the [current tier limits](tiers.md)
-before choosing a workload.
+Set `HERMITBOX_API_URL` and `HERMITBOX_API_KEY` to the values the installer printed.
 
-## One API, several ways in
+```ts
+import { Hermitbox } from 'hermitbox'
 
-Use TypeScript, Python, the CLI, GitHub Actions, MCP or HTTP. hermitbox keeps scheduling in control
-and host policy on the node. A named isolation or capability is enforced or refused.
+// Connect with the URL and key the installer printed.
+const hb = new Hermitbox({
+  url: process.env.HERMITBOX_API_URL!,
+  key: process.env.HERMITBOX_API_KEY!,
+})
 
-[Explore the API](api.md) · [Compare tiers](tiers.md) · [Read the documentation](README.md)
+// Create a sandbox on the host's default tier.
+const box = await hb.sandbox()
+
+// Run a command in it.
+const result = await box.run('echo hello')
+console.log(result.stdout) // hello
+
+// Delete it when you're done.
+await box.delete()
+```
+
+## Where to go next
+
+- [Use with your agent](agents.md): Claude, Cursor, VS Code and Codex over MCP.
+- [Connect your code](connect.md): TypeScript, Python, the CLI, GitHub Actions and HTTP.
+- [Host Hermitbox](hosting.md): your own machine, a server, or a platform.
+- [Isolation tiers](tiers.md): what each tier guarantees, and what it needs.

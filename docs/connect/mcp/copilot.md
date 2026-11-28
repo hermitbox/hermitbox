@@ -2,6 +2,9 @@
 title: Connect VS Code and Copilot
 ---
 
+On the machine where you ran the installer, the one-step setup is in [Use with your agent](../../agents.md):
+it needs no key. This page is for a remote install.
+
 1. Install the [hermitbox CLI](../cli.md) where the Copilot MCP process runs.
 2. Start VS Code with `HERMITBOX_API_URL` and `HERMITBOX_API_KEY` in its private environment.
 3. Merge this into `~/.copilot/mcp-config.json`, restart the native agent harness, and ask for

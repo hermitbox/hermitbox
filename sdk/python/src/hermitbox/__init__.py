@@ -16,11 +16,15 @@ from .generated.models import Sandbox as _SandboxView,MakeRequest
 from .run import RunResult
 from urllib.parse import quote as _quote,urlencode as _urlencode
 import json as _json
+import os as _os
 
 __all__=['Hermitbox','Sandbox','Snapshot','Process','Terminal','Files','HermitboxError','RunResult','MakeRequest']
 
 class Hermitbox:
-    def __init__(self,*,url,key,transport=None,timeout=None):
+    def __init__(self,*,url=None,key=None,transport=None,timeout=None):
+        url=url if url is not None else _os.environ.get('HERMITBOX_API_URL')
+        key=key if key is not None else _os.environ.get('HERMITBOX_API_KEY')
+        if not url or not key:raise ValueError('Set HERMITBOX_API_URL and HERMITBOX_API_KEY, or pass url and key')
         self._url,self._key,self._options=url,key,{'transport':transport,'timeout':timeout}
         self._http=None
     def _transport(self):

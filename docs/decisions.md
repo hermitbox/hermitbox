@@ -214,6 +214,7 @@ Each line records one choice hermitbox has made and why. A change that makes a n
 
 ## SDKs, CLI and integrations
 
+- The TypeScript and Python clients read `HERMITBOX_API_URL` and `HERMITBOX_API_KEY` when `url` and `key` are not passed; passed values win, and with neither the error says what to set. Additive before the first stable API; the TypeScript client reads the environment only where a process environment exists. Published examples keep passing both until a release carries the default, since v0.2.0 requires them.
 - The SDKs expose sandbox and snapshot handles over a thin generated transport, and generate defaults and duration units from the control contract.
 - TypeScript `run` uses native promises and asynchronous Python uses eager asyncio tasks. Collected output is bounded by the agent's capture limit while streams keep receiving.
 - The SDKs generate default idempotency keys for create, fork and exec, and keep caller-supplied keys.

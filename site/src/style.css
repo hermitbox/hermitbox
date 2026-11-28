@@ -95,12 +95,3 @@ h1#_top,
 .docs-agent .hb-agent__target {
   color: var(--ink);
 }
-/* Legacy Markdown already has its title; Starlight renders that same title above the body.
- * Keep the canonical heading and its scroll target, with one visible and accessible title. */
-.sl-markdown-content > h1:first-child {
-  block-size: 0;
-  margin: 0;
-  padding: 0;
-  overflow: hidden;
-  visibility: hidden;
-}

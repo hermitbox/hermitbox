@@ -2,6 +2,9 @@
 title: Connect agents over MCP
 ---
 
+On the machine where you ran the installer, the one-step setup is in [Use with your agent](../agents.md):
+it needs no key. This page is for a remote install.
+
 1. Install the [hermitbox CLI](cli.md) on the machine running your agent.
 2. Launch the agent with `HERMITBOX_API_URL` and `HERMITBOX_API_KEY` in its private environment.
 3. Merge this into project `.mcp.json`, restart, and ask for project defaults, a sandbox,
