@@ -7,7 +7,20 @@
 FROM mirror.gcr.io/library/rust:1.99.1-alpine3.24@sha256:27cd9befd4a05d6f6eb407c3e28365f5092f008bfc5946207cca76ae5179ef23 AS build
 RUN apk add --no-cache musl-dev file
 WORKDIR /src
+# The dependencies compile in a layer of their own, from the workspace's manifests alone, so a
+# change to the crates' sources reuses it from the build cache. Empty stand-ins take the place of
+# every target the manifests name, with the same set of targets as the real build so the
+# dependencies compile exactly as they do for it. Cleaning both crates afterwards leaves nothing of
+# the stand-ins for the real build to take as fresh.
 COPY Cargo.toml Cargo.lock ./
+COPY agent/Cargo.toml agent/Cargo.toml
+RUN mkdir -p src agent/src tests/compat \
+ && touch src/lib.rs agent/src/lib.rs tests/compat/formats.rs \
+ && echo 'fn main() {}' > src/main.rs \
+ && cp src/main.rs agent/src/main.rs \
+ && cargo build --locked --release \
+ && cargo clean --locked --release --package hermitboxd --package hermitbox-agent \
+ && rm -r src agent/src tests
 COPY src src
 # The process tier's kernel programs, compiled from bpf/network.bpf.c and embedded by src/bpf/.
 COPY bpf/network.bpf.o bpf/network.bpf.o
