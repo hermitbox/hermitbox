@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 /** Exercise a real ordinary-user installation through its public API and edge. Existing Python
- * SDK acceptance runs unchanged; this script retains raw process-tier timing samples only. */
+ * SDK acceptance runs unchanged; this script retains raw process-tier timing samples only.
+ * HERMITBOX_NATIVE_CHECKS=off skips the tool checks and HERMITBOX_NATIVE_SAMPLES names the cohorts
+ * to time, or none (native-samples.ts), so separate runners can share the work. */
 import assert from 'node:assert/strict'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -16,6 +18,7 @@ import { Hermitbox, type Sandbox } from '../sdk/typescript/src/index.ts'
 import { Transport } from '../sdk/typescript/src/transport.ts'
 import { hostProbe } from './host-probe.ts'
 import { interactiveAcceptance, nativeSshCommand } from './native-interactive-acceptance.ts'
+import { NATIVE_SAMPLE_COUNT, type NativeSampleKind, selectedSamples } from './native-samples.ts'
 
 const credential = readClientConfig()
 assert(credential, 'Installed CLI credentials are required')
@@ -67,7 +70,10 @@ function version(name: string) {
   return pinned.version
 }
 assert(['on', 'off'].includes(process.env.HERMITBOX_NATIVE_BROWSER ?? ''))
-const samples: Record<string, number[]> = {}
+const checks = process.env.HERMITBOX_NATIVE_CHECKS ?? 'on'
+assert(['on', 'off'].includes(checks))
+const sampled = selectedSamples(process.env.HERMITBOX_NATIVE_SAMPLES)
+const samples: Partial<Record<NativeSampleKind, number[]>> = {}
 const pngSignature = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10])
 
 function png(bytes: Uint8Array | undefined) {
@@ -151,7 +157,7 @@ const chart = {
   python: 'plt.plot([1,2,3]); plt.show()',
   javascript: "$$.mime({'image/png':require('./chart.cjs')().toString('base64')})",
 }
-for (const language of ['python', 'javascript'] as const) {
+for (const language of checks === 'on' ? (['python', 'javascript'] as const) : []) {
   const box = await make()
   try {
     await box.write('chart.cjs', readFileSync('sdk/typescript/test/fixtures/chart.cjs'))
@@ -229,39 +235,41 @@ for (const language of ['python', 'javascript'] as const) {
     await box.delete()
   }
 }
-const box = await make(browserOn)
-try {
-  if (browserOn) {
-    png(await box.browser.screenshot(await browserPage(box)))
-    const access = await box.browser()
-    await cdp(access.url)
-    await python(box, 'browser')
-    await box.refresh()
-    assert.equal(box.guarantees?.['browser-sandbox'], true)
-    console.log(
-      JSON.stringify({
-        installed: true,
-        browser: true,
-        screenshot: true,
-        edgeCdp: true,
-        bothPythonModes: true,
-      }),
-    )
-  } else {
-    await assert.rejects(make(true), /browser-sandbox/)
-    await assert.rejects(box.browser(), /user namespaces/)
-    await assert.rejects(box.desktop(), /user namespaces/)
-    await assert.rejects(box.ssh(), /user namespaces/)
-    await box.refresh()
-    assert.equal(box.guarantees?.['browser-sandbox'], false)
-    console.log(
-      JSON.stringify({ installed: true, browserRefused: true, reason: 'user namespaces', kernels: true }),
-    )
+if (checks === 'on') {
+  const box = await make(browserOn)
+  try {
+    if (browserOn) {
+      png(await box.browser.screenshot(await browserPage(box)))
+      const access = await box.browser()
+      await cdp(access.url)
+      await python(box, 'browser')
+      await box.refresh()
+      assert.equal(box.guarantees?.['browser-sandbox'], true)
+      console.log(
+        JSON.stringify({
+          installed: true,
+          browser: true,
+          screenshot: true,
+          edgeCdp: true,
+          bothPythonModes: true,
+        }),
+      )
+    } else {
+      await assert.rejects(make(true), /browser-sandbox/)
+      await assert.rejects(box.browser(), /user namespaces/)
+      await assert.rejects(box.desktop(), /user namespaces/)
+      await assert.rejects(box.ssh(), /user namespaces/)
+      await box.refresh()
+      assert.equal(box.guarantees?.['browser-sandbox'], false)
+      console.log(
+        JSON.stringify({ installed: true, browserRefused: true, reason: 'user namespaces', kernels: true }),
+      )
+    }
+  } finally {
+    await box.delete()
   }
-} finally {
-  await box.delete()
 }
-if (browserOn) {
+if (checks === 'on' && browserOn)
   await interactiveAcceptance({
     make: () => make(false, ['desktop', 'ssh']),
     png,
@@ -269,6 +277,26 @@ if (browserOn) {
     command,
     cli: installed.paths.cli,
   })
+/** One sandbox of a cohort: milliseconds from before its creation to its first validated result,
+ * ending before its deletion. */
+async function sample(kind: NativeSampleKind) {
+  const started = performance.now()
+  const box = await make(false, kind === 'desktop' ? ['desktop'] : kind === 'ssh' ? ['ssh'] : undefined)
+  try {
+    if (kind === 'desktop') png(await box.desktop.screenshot())
+    else if (kind === 'ssh') await nativeSshCommand(box)
+    else if (kind === 'browser') png(await box.browser.screenshot(await browserPage(box)))
+    else {
+      await box.write('chart.cjs', readFileSync('sdk/typescript/test/fixtures/chart.cjs'))
+      const kernel = kind === 'python' ? await box.python() : await box.javascript()
+      png((await kernel.run(chart[kind])).png)
+    }
+    return performance.now() - started
+  } finally {
+    await box.delete()
+  }
+}
+if (browserOn && sampled.length > 0) {
   const measurementsPath = process.env.HERMITBOX_NATIVE_MEASUREMENTS
   assert(measurementsPath)
   const retainStartupSamples = () => {
@@ -277,26 +305,15 @@ if (browserOn) {
       `${JSON.stringify({ uid: process.getuid?.(), preset: 'user', isolation: 'process', architecture: host.architecture, hostCLibrary: host.cLibrary, landlockAbi: host.landlockAbi, unit: 'ms', point: 'create-to-first-image', samplePoints: { ssh: 'create-to-command' }, samples }, null, 2)}\n`,
     )
   }
-  for (const kind of ['browser', 'python', 'javascript', 'desktop', 'ssh'] as const) {
-    samples[kind] = []
-    for (let sample = 0; sample < 30; sample++) {
-      const started = performance.now()
-      const box = await make(false, kind === 'desktop' ? ['desktop'] : kind === 'ssh' ? ['ssh'] : undefined)
-      try {
-        if (kind === 'desktop') png(await box.desktop.screenshot())
-        else if (kind === 'ssh') await nativeSshCommand(box)
-        else if (kind === 'browser') png(await box.browser.screenshot(await browserPage(box)))
-        else {
-          await box.write('chart.cjs', readFileSync('sdk/typescript/test/fixtures/chart.cjs'))
-          const kernel = kind === 'python' ? await box.python() : await box.javascript()
-          png((await kernel.run(chart[kind])).png)
-        }
-        samples[kind].push(performance.now() - started)
-        retainStartupSamples()
-      } finally {
-        await box.delete()
-      }
+  // Without the tool checks before them, one untimed sandbox per cohort caches what they would.
+  if (checks === 'off') for (const kind of sampled) await sample(kind)
+  for (const kind of sampled) {
+    const cohort: number[] = []
+    samples[kind] = cohort
+    for (let index = 0; index < NATIVE_SAMPLE_COUNT; index++) {
+      cohort.push(await sample(kind))
+      retainStartupSamples()
     }
-    assert.equal(samples[kind].length, 30)
+    assert.equal(cohort.length, NATIVE_SAMPLE_COUNT)
   }
 }
