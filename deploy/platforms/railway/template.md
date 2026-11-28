@@ -5,7 +5,7 @@ No account or template has been published. In Template Composer add one image se
 | Field | Value |
 | --- | --- |
 | Name | hermitbox |
-| Image | ghcr.io/hermitbox/hermitbox:0.1.0 |
+| Image | ghcr.io/hermitbox/hermitbox:0.2.0 |
 | Replicas | 1 |
 | Volume mount | /var/lib/hermitbox |
 | Public networking | Generate domain, target port 8080 |
