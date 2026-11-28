@@ -1,8 +1,11 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 # MCP
 
-`hermitbox mcp` exposes this project's sandboxes through stdio. Set HERMITBOX_API_URL and HERMITBOX_API_KEY
-in the process environment. Standard output contains only MCP messages. The optional command
+`hermitbox mcp` exposes this project's sandboxes through stdio. On the machine where you ran the
+installer, it reads the credentials the installer saved, so no key goes in any agent's config: each
+agent's one step is in [Use with your agent](agents.md). For a remote install, set
+`HERMITBOX_API_URL` and `HERMITBOX_API_KEY` in the agent's environment, never in a file you share.
+Standard output contains only MCP messages. The optional command
 `hermitbox mcp --http 8090` instead serves stateless Streamable HTTP on
 `http://127.0.0.1:8090/mcp`; every request needs `Authorization: Bearer <project-key>`.
 The HTTP listener checks Host and Origin and binds loopback.
@@ -65,8 +68,4 @@ resources are `hermitbox://sandbox/state` and `hermitbox://sandbox/logs`. Browse
 refused. The agent can be built without this optional surface using
 `cargo build -p hermitbox-agent --no-default-features --features server`.
 
-Both surfaces negotiate MCP 2025-11-25 with the released TypeScript reference SDK 1.32.2.
-Current 2026-07-28 clients use the specification's legacy-server fallback. No modern protocol
-revision or unsupported capability is advertised. Tests use the actual reference client over
-both CLI transports; CI also runs real commands and reads files through the CLI and sandbox
-endpoints.
+Both surfaces speak MCP 2025-11-25.

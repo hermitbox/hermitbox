@@ -1,19 +1,27 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
-# Install hermitbox
-
-The installer supports Linux on x86_64 and aarch64 and takes the release built for
-the host's machine. On aarch64, `wasm`, `vm` and the native process tools are off and
-say why: their pinned agentOS sidecar, VM bundle and tool bundle are x86_64's. It
-measures the host, selects a preset and starts without questions. `hermitbox up --check` prints its plan without downloads or
-configuration changes; `--preset user|container|server|node` overrides detection.
-The first successful start prints the API URL, initial key, available tier and
-capabilities that need host changes. Credentials are also saved privately.
-
-## Laptop or VM without root
+# Install Hermitbox
 
 ```sh
 curl -fsSL https://hbx.sh | sh
 ```
+
+It runs as your own user on Linux (x86_64 or aarch64), asks nothing, and starts Hermitbox. It prints
+the API URL and a key, and saves them privately.
+
+Check that it works:
+
+```sh
+~/.local/bin/hermitbox run -- echo hello
+```
+
+`hermitbox up --check` prints the plan without changing anything. `--preset user|container|server|node`
+overrides what the installer detected.
+
+## How the user preset works
+
+The installer takes the release built for the host's machine. On aarch64, `wasm`, `vm` and the
+native process tools are off and say why: their pinned agentOS sidecar, VM bundle and tool bundle
+are x86_64's.
 
 An ordinary account gets the user preset without sudo, Docker or a system manager.
 The release bundle, signed with the ML-DSA-65 release keys, includes PostgreSQL, RustFS, control, edge, hermitboxd and its

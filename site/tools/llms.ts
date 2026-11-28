@@ -74,8 +74,10 @@ export function twinMarkdown(page: Page, routes: Map<string, string>, sha: strin
   return out.trim()
 }
 
+/** The order agents meet the documentation in: overview, install, agents, then connect and host. */
+const start = ['index', 'install', 'agents', 'connect', 'hosting', 'tiers', 'mcp']
 const sections: Array<[string, (id: string) => boolean]> = [
-  ['Start', (id) => ['index', 'install', 'agents', 'hosting', 'connect', 'mcp', 'tiers'].includes(id)],
+  ['Start', (id) => start.includes(id)],
   ['Connect', (id) => id.startsWith('connect/') || id.startsWith('sdk/')],
   ['Hosts', (id) => id.startsWith('host/')],
   ['Reference', () => true],
@@ -94,8 +96,10 @@ export function writeLlms(directory: string, pages: Page[], sha: string) {
     return { page, title, description, markdown }
   })
   const used = new Set<string>()
+  const rank = (id: string) => (start.includes(id) ? start.indexOf(id) : start.length)
   const list = (filter: (id: string) => boolean) =>
-    entries
+    [...entries]
+      .sort((a, b) => rank(a.page.id) - rank(b.page.id))
       .filter(({ page }) => !used.has(page.id) && !optional.has(page.id) && filter(page.id))
       .map((entry) => {
         used.add(entry.page.id)

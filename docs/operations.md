@@ -1,7 +1,7 @@
 <!-- SPDX-FileCopyrightText: 2026 The Hermitbox Authors -->
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 
-# Operating hermitbox
+# Operating Hermitbox
 
 The operator API owns node identity, lifecycle,
 placement and history; the public API owns sandbox lifecycles. Nodes never choose assignments.

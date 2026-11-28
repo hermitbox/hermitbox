@@ -67,8 +67,20 @@ export function rewriteSourceLinks(directory: string, pages: Page[]) {
           : `https://github.com/hermitbox/hermitbox/${lstatSync(full).isDirectory() ? 'tree' : 'blob'}/${sha}/${file}${target.hash}`,
       )
     }
+    dropRepeatedTitle(content)
     writeFileSync(html, serialize(document))
   }
+}
+/** Canonical pages open with `# Title`, which Starlight already renders as the page's one `<h1>`.
+ * The repeat becomes an empty anchor with the same id, so links to it still land. */
+function dropRepeatedTitle(content: Tree.Element) {
+  const first = content.childNodes.find((node): node is Tree.Element => 'tagName' in node)
+  if (first?.tagName !== 'h1') return
+  const anchor = parse(`<span id="${attr(first, 'id') ?? ''}"></span>`)
+  const span = elements(anchor).find((node) => node.tagName === 'span')
+  if (!span) return
+  span.parentNode = content
+  content.childNodes[content.childNodes.indexOf(first)] = span
 }
 export function localTarget(value: string, from: string) {
   if (value.startsWith('data:')) return undefined

@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
-# Hosting hermitbox
+# Hosting Hermitbox
 
 Open the service's HTTPS address to find its key location and connect. Enter the key to see
 this install's caller examples; the page keeps it only for the current request in this tab.

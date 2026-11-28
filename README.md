@@ -18,20 +18,19 @@
 
 ## Install
 
+On Linux (x86_64 or aarch64), as your own user. No root, no Docker.
+
 ```sh
 curl -fsSL https://hbx.sh | sh
 ```
 
-It asks nothing and runs as your user, without root or Docker. When it finishes, it prints an API
-URL and a key.
-
-Try it from the CLI:
+It installs Hermitbox, starts it, and prints its API URL and key. Try it:
 
 ```sh
 ~/.local/bin/hermitbox run -- echo hello
 ```
 
-### Or let your agent do it
+### Or connect your agent
 
 Paste this into any agent that can run commands on your machine:
 
@@ -44,85 +43,118 @@ For anything else, follow https://docs.hermitbox.dev/llms.txt.
 Prove it works: create a sandbox, run `echo hello` in it, show me the output, then delete it.
 ```
 
-Or add it in one step:
+Or add it to your agent:
 
 <p>
   <a href="docs/agents.md#claude"><img alt="add to Claude" src=".github/assets/add-to-claude.png" height="28"></a>
   <a href="docs/agents.md#cursor"><img alt="add to Cursor" src=".github/assets/add-to-cursor.png" height="28"></a>
   <a href="docs/agents.md#vs-code"><img alt="add to VS Code" src=".github/assets/add-to-vscode.png" height="28"></a>
   <a href="docs/agents.md#codex"><img alt="add to Codex" src=".github/assets/add-to-codex.png" height="28"></a>
-  <a href="docs/agents.md#chatgpt"><img alt="add to ChatGPT" src=".github/assets/add-to-chatgpt.png" height="28"></a>
 </p>
 
 ## Quickstart
 
-Add the TypeScript SDK, `hermitbox-<version>.tgz`, from the
-[latest release](https://github.com/hermitbox/hermitbox/releases/latest). Then set the URL and key
-the installer printed as `HERMITBOX_API_URL` and `HERMITBOX_API_KEY`.
+Install the TypeScript SDK from the release:
+
+```sh
+npm install https://github.com/hermitbox/hermitbox/releases/download/v0.2.0/hermitbox-0.2.0.tgz
+```
+
+Set `HERMITBOX_API_URL` and `HERMITBOX_API_KEY` to the values the installer printed. Then:
 
 ```ts
 import { Hermitbox } from 'hermitbox'
 
-const hb = new Hermitbox({
-  url: process.env.HERMITBOX_API_URL!,
-  key: process.env.HERMITBOX_API_KEY!,
-})
+// Connect with HERMITBOX_API_URL and HERMITBOX_API_KEY.
+const hb = new Hermitbox()
 
+// Create a sandbox on the host's default tier.
 const box = await hb.sandbox()
 
+// Run a command in it.
 const result = await box.run('echo hello')
 console.log(result.stdout) // hello
 
+// Delete it when you're done.
 await box.delete()
 ```
 
+<details>
+<summary>Python</summary>
+
+```sh
+pip install https://github.com/hermitbox/hermitbox/releases/download/v0.2.0/hermitbox-0.2.0-py3-none-any.whl
+```
+
+```python
+from hermitbox import Hermitbox
+
+# Connect with HERMITBOX_API_URL and HERMITBOX_API_KEY.
+hb = Hermitbox()
+
+# Create a sandbox on the host's default tier.
+box = hb.sandbox()
+
+# Run a command in it.
+result = box.run('echo hello')
+print(result.stdout)  # hello
+
+# Delete it when you're done.
+box.delete()
+```
+
+</details>
+
 [TypeScript SDK](sdk/typescript/README.md) · [Python SDK](sdk/python/README.md)
 
-## One thing at a time
+## What a box can do
 
 ### <img src=".github/assets/crab-terminal.png" width="48" alt=""> Run commands
 
-A string runs through `sh -c`. An array runs the program directly.
-
 ```ts
+// A string runs through sh -c.
+await box.run('ls -la /data')
+
+// An array runs the program directly.
 const result = await box.run(['ls', '-la', '/data'])
-console.log(result.code, result.stdout)
+console.log(result.code) // 0
 ```
 
 ### <img src=".github/assets/crab-files.png" width="48" alt=""> Keep files
 
-Files under `/data` stay with the box, across sleeps and restarts.
-
 ```ts
+// Files under /data stay with the box.
 await box.write('notes.txt', 'remember this')
+
 const notes = await box.read('notes.txt')
+console.log(notes) // remember this
 ```
 
 ### <img src=".github/assets/crab-preview.png" width="48" alt=""> Open a port
 
-Publish a port and get a URL for it.
-
 ```ts
+// Publish port 3000 and get a URL for it.
 const url = await box.expose(3000)
 ```
 
 ### <img src=".github/assets/crab-snapshot.png" width="48" alt=""> Snapshot and fork
 
-Save the box as it is, then start copies from that point.
-
 ```ts
+// Save the box as it is.
 const snapshot = await box.snapshot()
+
+// Start a copy from that point.
 const copy = await snapshot.fork()
 ```
 
 ### <img src=".github/assets/crab-desktop.png" width="48" alt=""> Browsers, desktops, Git and more
 
 A browser with CDP, X11 desktops over noVNC, Git, shells, webhooks and events:
-[native tools](docs/native-tools.md), [the SDK reference](sdk/typescript/README.md).
+[native tools](docs/native-tools.md) and [the SDK reference](sdk/typescript/README.md).
 
-## One crab, one box
+## Lifecycle
 
-Every sandbox is a hermit crab in a cardboard box. What the crab is doing is the sandbox's state.
+Every sandbox moves through six states.
 
 <p align="center">
   <picture>
@@ -131,14 +163,15 @@ Every sandbox is a hermit crab in a cardboard box. What the crab is doing is the
   </picture>
 </p>
 
-A sleeping box keeps its data, and wakes on the next call or connection:
-
 ```ts
+// Sleep: compute stops, the data stays.
 await box.sleep()
+
+// Wake it yourself, or let the next command or connection wake it.
 await box.wake()
 ```
 
-## Choose the walls
+## Isolation tiers
 
 | Tier | Runs | Needs |
 | --- | --- | --- |
@@ -151,16 +184,14 @@ await box.wake()
 Ask for a tier and you get it, or a refusal that says what the host is missing.
 [Tier comparison](docs/tiers.md), [VM requirements](docs/vm.md).
 
-A container box needs Docker or Podman, or a server install:
+A container needs Docker or Podman on the host, or a server install:
 
 ```ts
 import { Hermitbox } from 'hermitbox'
 
-const hb = new Hermitbox({
-  url: process.env.HERMITBOX_API_URL!,
-  key: process.env.HERMITBOX_API_KEY!,
-})
+const hb = new Hermitbox()
 
+// Ask for a container from an image.
 const box = await hb.sandbox({ isolation: 'container', image: 'alpine:3.22' })
 
 const result = await box.run(['cat', '/etc/alpine-release'])
@@ -171,8 +202,8 @@ await box.delete()
 
 ## On a server
 
-Point a domain's DNS A record at the server and allow TCP 443. The installer gets a TLS certificate
-for the API and renews it.
+On a Linux server with root, point a domain's DNS A record at it and allow TCP 443. The installer
+gets a TLS certificate for the API and renews it.
 
 ```sh
 curl -fsSL https://hbx.sh | sudo HERMITBOX_DOMAIN=sandboxes.example.com sh
