@@ -12,7 +12,9 @@ function releases(assets: Record<string, string>) {
     const url = String(input)
     asked.push(url)
     caching.push(init?.cf)
-    return url in assets ? new Response(assets[url]) : new Response('Not Found', { status: StatusCodes.NOT_FOUND })
+    return url in assets
+      ? new Response(assets[url])
+      : new Response('Not Found', { status: StatusCodes.NOT_FOUND })
   }) as typeof fetch
 }
 afterEach(() => {
@@ -21,7 +23,9 @@ afterEach(() => {
   caching.length = 0
 })
 const curl = (path: string, method = 'GET') =>
-  worker.fetch(new Request(`https://hbx.sh${path}`, { method, headers: { 'user-agent': 'curl/8.5.0', accept: '*/*' } }))
+  worker.fetch(
+    new Request(`https://hbx.sh${path}`, { method, headers: { 'user-agent': 'curl/8.5.0', accept: '*/*' } }),
+  )
 
 test('the newest release installer is passed through unchanged', async () => {
   releases({ [`${REPOSITORY}/releases/latest/download/install.sh`]: '#!/bin/sh\necho real\n' })
@@ -60,7 +64,8 @@ test('with no release the script says so and fails', async () => {
 })
 
 test('a release host error still answers a script that fails', async () => {
-  globalThis.fetch = (async () => new Response('busy', { status: StatusCodes.SERVICE_UNAVAILABLE })) as typeof fetch
+  globalThis.fetch = (async () =>
+    new Response('busy', { status: StatusCodes.SERVICE_UNAVAILABLE })) as typeof fetch
   const answer = await curl('/')
   expect(answer.status).toBe(StatusCodes.OK)
   expect(answer.headers.get('cache-control')).toBe('no-store')

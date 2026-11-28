@@ -38,7 +38,12 @@ function moved(): Response {
   return new Response(null, { status: StatusCodes.MOVED_TEMPORARILY, headers: { location: REPOSITORY } })
 }
 
-async function script(asset: string, missing: string, cacheSeconds: number, method: string): Promise<Response> {
+async function script(
+  asset: string,
+  missing: string,
+  cacheSeconds: number,
+  method: string,
+): Promise<Response> {
   // By status: a found script keeps its lifetime, a missing one is asked again within a minute (a
   // release published after someone asked must show), and an error is never kept.
   const upstream = await fetch(asset, {
