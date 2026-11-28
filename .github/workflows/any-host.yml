@@ -19,11 +19,18 @@ on:
       - '[kK][0-9]*/**'
       - '[cC][oO][dD][eE][xX]/**'
 
+# On a worker branch only its newest commit needs proving: its push cancels an older proof. On main
+# only the newest push needs testing: it cancels the run in progress, except a release's (a push
+# that changes Cargo.toml has a group of its own, as in ci.yml). The schedule and dispatches keep
+# the branch's group, apart from its pushes.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  # On a worker branch only its newest commit needs proving: its push cancels an older proof.
+  group: >-
+    ${{ github.workflow }}-${{ github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+    (contains(github.event.head_commit.modified, 'Cargo.toml') && format('release-{0}-', github.sha) ||
+    'push-') || '' }}${{ github.ref }}
   cancel-in-progress: >-
-    ${{ startsWith(github.ref, 'refs/heads/k0') || startsWith(github.ref, 'refs/heads/k1') ||
+    ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' ||
+    startsWith(github.ref, 'refs/heads/k0') || startsWith(github.ref, 'refs/heads/k1') ||
     startsWith(github.ref, 'refs/heads/k2') || startsWith(github.ref, 'refs/heads/k3') ||
     startsWith(github.ref, 'refs/heads/k4') || startsWith(github.ref, 'refs/heads/k5') ||
     startsWith(github.ref, 'refs/heads/k6') || startsWith(github.ref, 'refs/heads/k7') ||
@@ -41,43 +48,50 @@ defaults:
 jobs:
   # A worker branch's proof skips every other job unless a file the branch changed reaches Any host
   # (scripts/changed-suites.sh, where a file nobody named reaches every suite); the run still
-  # reports. Only dispatches ask, and a dispatch on any other branch runs every job, as every other
-  # run. The jobs below wait on release-build, process-tools or arm64, so those three carry it.
+  # reports. A proof, or a push to main, that only raises the version (`release`) builds the host
+  # bundle and skips its acceptance and arm64. Every run but a worker branch's push runs this, and
+  # any other run takes every job. The jobs below wait on release-build, process-tools or arm64, so
+  # those three carry it, and the bundle's acceptance asks for `release` itself.
   changes:
     name: Find what changed
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name != 'push' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     outputs:
       hosts: ${{ steps.suites.outputs.hosts || 'true' }}
+      release: ${{ steps.suites.outputs.release || 'false' }}
     steps:
-      - name: Whether this dispatch proves a worker branch
+      - name: Whether this run proves a worker branch, or is a push to main
         id: scope
         env:
+          EVENT: ${{ github.event_name }}
           BRANCH: ${{ github.ref_name }}
         run: |
           shopt -s nocasematch
           proof=false
-          case "$BRANCH" in k[0-9]*|codex/*) proof=true ;; esac
-          echo "proof=$proof" | tee -a "$GITHUB_OUTPUT"
-      - if: steps.scope.outputs.proof == 'true'
+          main=false
+          case "$EVENT:$BRANCH" in workflow_dispatch:k[0-9]*|workflow_dispatch:codex/*) proof=true ;; esac
+          if [ "$EVENT" = push ] && [ "$BRANCH" = main ]; then main=true; fi
+          printf 'proof=%s\nmain=%s\n' "$proof" "$main" | tee -a "$GITHUB_OUTPUT"
+      - if: steps.scope.outputs.proof == 'true' || steps.scope.outputs.main == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          # The suites step compares the branch with main's history.
+          # The suites step compares the branch with main's history, or main with its parent.
           fetch-depth: 0
       - name: Which suites the files the branch changed reach
         id: suites
-        if: steps.scope.outputs.proof == 'true'
+        if: steps.scope.outputs.proof == 'true' || steps.scope.outputs.main == 'true'
         uses: ./.github/actions/changed-suites
         with:
-          narrow: 'true'
+          narrow: ${{ steps.scope.outputs.proof }}
+          release: 'true'
 
   release-build:
     name: Compile release programs
     needs: changes
     if: >-
       !cancelled() && (github.event_name != 'push' || github.ref == 'refs/heads/main') &&
-      (github.event_name != 'workflow_dispatch' || needs.changes.outputs.hosts == 'true')
+      (needs.changes.outputs.hosts == 'true' || needs.changes.outputs.release == 'true')
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
@@ -100,7 +114,7 @@ jobs:
     needs: changes
     if: >-
       !cancelled() && (github.event_name != 'push' || github.ref == 'refs/heads/main') &&
-      (github.event_name != 'workflow_dispatch' || needs.changes.outputs.hosts == 'true')
+      (needs.changes.outputs.hosts == 'true' || needs.changes.outputs.release == 'true')
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:
@@ -616,9 +630,11 @@ jobs:
   # The bundle's runtime acceptance, shared by runners that run in parallel: the installed tools and
   # their five startup cohorts (deploy/native-samples.ts), the VM tier, and the release image's
   # userland. Each retains its own observations; native-evidence joins them as installed-native-tools.
+  # It and every other job that installs the bundle skip a change that only raises the version.
   native-install:
     name: Bundle runtime acceptance, ${{ matrix.title }}
-    needs: bundle
+    needs: [changes, bundle]
+    if: needs.changes.outputs.release != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     strategy:
@@ -691,7 +707,8 @@ jobs:
 
   native-vm:
     name: Bundle runtime acceptance, installed VM
-    needs: [bundle, vm-artifacts]
+    needs: [changes, bundle, vm-artifacts]
+    if: needs.changes.outputs.release != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: ${{ inputs.measure_hermitbox && 120 || 80 }}
     steps:
@@ -742,7 +759,8 @@ jobs:
 
   native-image:
     name: Bundle runtime acceptance, release image userland
-    needs: bundle
+    needs: [changes, bundle]
+    if: needs.changes.outputs.release != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -809,8 +827,8 @@ jobs:
 
   native-evidence:
     name: Retain installed native observations and all thirty samples
-    needs: [bundle, native-install, native-vm, native-image]
-    if: ${{ !cancelled() && needs.bundle.result == 'success' }}
+    needs: [changes, bundle, native-install, native-vm, native-image]
+    if: ${{ !cancelled() && needs.bundle.result == 'success' && needs.changes.outputs.release != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -835,7 +853,8 @@ jobs:
 
   containers:
     name: Ordinary user in ${{ matrix.distro }} Docker
-    needs: bundle
+    needs: [changes, bundle]
+    if: needs.changes.outputs.release != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:
@@ -912,7 +931,8 @@ jobs:
 
   booted:
     name: Ordinary user in booted ${{ matrix.distro }}
-    needs: bundle
+    needs: [changes, bundle]
+    if: needs.changes.outputs.release != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     strategy:
@@ -961,7 +981,8 @@ jobs:
 
   user-engine:
     name: User preset with rootless ${{ matrix.engine }}
-    needs: bundle
+    needs: [changes, bundle]
+    if: needs.changes.outputs.release != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     strategy:
@@ -1005,7 +1026,8 @@ jobs:
 
   server:
     name: Domainless sudo bootstrap
-    needs: bundle
+    needs: [changes, bundle]
+    if: needs.changes.outputs.release != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -1120,7 +1142,7 @@ jobs:
     needs: changes
     if: >-
       !cancelled() && (github.event_name != 'push' || github.ref == 'refs/heads/main') &&
-      (github.event_name != 'workflow_dispatch' || needs.changes.outputs.hosts == 'true')
+      needs.changes.outputs.hosts == 'true'
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 60
     steps:

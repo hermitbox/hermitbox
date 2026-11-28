@@ -16,12 +16,20 @@ on:
         type: boolean
         default: false
 
+# A worker branch needs only its newest push or proof, and main only its newest push: a newer one
+# cancels the run in progress. A push to main that changes Cargo.toml, as every release does, has a
+# group of its own, so no later push cancels it and release.yml still publishes from its CI (a group
+# can't read the version, so a Cargo.toml change that isn't a release finishes too). Main's schedule
+# and dispatches keep the branch's group, apart from its pushes. Elsewhere a run is never cancelled;
+# a newer one waits, and only the newest waiting run is kept.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  # A worker branch needs only its newest push or proof: a newer one cancels the run in progress.
-  # Elsewhere a run is never cancelled; a newer one waits, and only the newest waiting run is kept.
+  group: >-
+    ${{ github.workflow }}-${{ github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+    (contains(github.event.head_commit.modified, 'Cargo.toml') && format('release-{0}-', github.sha) ||
+    'push-') || '' }}${{ github.ref }}
   cancel-in-progress: >-
-    ${{ startsWith(github.ref, 'refs/heads/k0') || startsWith(github.ref, 'refs/heads/k1') ||
+    ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' ||
+    startsWith(github.ref, 'refs/heads/k0') || startsWith(github.ref, 'refs/heads/k1') ||
     startsWith(github.ref, 'refs/heads/k2') || startsWith(github.ref, 'refs/heads/k3') ||
     startsWith(github.ref, 'refs/heads/k4') || startsWith(github.ref, 'refs/heads/k5') ||
     startsWith(github.ref, 'refs/heads/k6') || startsWith(github.ref, 'refs/heads/k7') ||
@@ -38,19 +46,23 @@ jobs:
   # A change to nothing but prose skips the rest, and `scope` says which of the rest this run needs.
   # `check` still reports, so it can stay required. `rust` and `workspaces` say which suites the
   # changed files can reach; a job outside them still runs and reports, with its suite's steps
-  # skipped. `acceptance` says whether a proof runs the installed product's acceptance.
+  # skipped. `acceptance` says whether a proof runs the installed product's acceptance. `release`
+  # says the change only raises the version, and makes the scope `release`.
   changes:
     name: Find what changed
     runs-on: ubuntu-24.04
     permissions:
       contents: read
       pull-requests: read
+      # A push to main asks whether the four workflows passed on its parent.
+      actions: read
     outputs:
       code: ${{ github.event_name != 'pull_request' || steps.filter.outputs.code == 'true' }}
-      scope: ${{ steps.scope.outputs.scope }}
+      scope: ${{ steps.suites.outputs.release == 'true' && 'release' || steps.scope.outputs.scope }}
       rust: ${{ steps.suites.outputs.rust }}
       workspaces: ${{ steps.suites.outputs.workspaces }}
       acceptance: ${{ steps.suites.outputs.acceptance }}
+      release: ${{ steps.suites.outputs.release }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -75,7 +87,9 @@ jobs:
       # dispatch on such a branch, which proves it with Any host, VM experiments and Rootless
       # engines: the jobs full runs, acceptance only when the change reaches it. none: a pull
       # request from such a branch of this repository, whose push and proof runs test its commits:
-      # only what reads the pull request itself.
+      # only what reads the pull request itself. release, from the suites step: a proof or a push to
+      # main that only raises the version, which runs the release's builds and version checks and
+      # no acceptance.
       - name: Which jobs this run needs
         id: scope
         env:
@@ -96,7 +110,8 @@ jobs:
           echo "scope=$scope" | tee -a "$GITHUB_OUTPUT"
       # Only a worker branch's quick push and proof, and a pull request, narrow the suites: a pull
       # request by every file it changes against its base, a worker branch by every file it changed
-      # since it left main. Every other run lists no files, and so takes every suite.
+      # since it left main. Every other run lists no files, and so takes every suite. A proof and a
+      # push to main ask whether the change only raises the version.
       - name: Which suites the files this change touches reach
         id: suites
         uses: ./.github/actions/changed-suites
@@ -104,6 +119,9 @@ jobs:
           narrow: >-
             ${{ steps.scope.outputs.scope == 'quick' || steps.scope.outputs.scope == 'proof' ||
             github.event_name == 'pull_request' }}
+          release: >-
+            ${{ steps.scope.outputs.scope == 'proof' || steps.scope.outputs.scope == 'full' &&
+            github.event_name == 'push' && github.ref == 'refs/heads/main' }}
 
   # Its Rust steps run when the change reaches the Rust suites; the checks of every file always do.
   test:
@@ -181,27 +199,40 @@ jobs:
           print(json.dumps(report, sort_keys=True))
           PY
       # rust-toolchain.toml names the one Rust, with clippy and rustfmt; rustup installs it from there.
+      # A change that only raises the version takes these up to the VM image helper's lockfile, and
+      # the release's Rust checks after it.
       - name: Rust from rust-toolchain.toml
         id: rust
-        if: needs.changes.outputs.rust == 'true'
+        if: needs.changes.outputs.rust == 'true' || needs.changes.outputs.release == 'true'
         run: |
           rustup toolchain install
           echo "version=$(rustc --version | cut -d' ' -f2)" >> "$GITHUB_OUTPUT"
       # The release image builds with its own Rust, from the Dockerfile's base image tag.
       - name: The Dockerfile's Rust is the same
-        if: needs.changes.outputs.rust == 'true'
+        if: needs.changes.outputs.rust == 'true' || needs.changes.outputs.release == 'true'
         env:
           RUST: ${{ steps.rust.outputs.version }}
         run: grep -q "^FROM mirror.gcr.io/library/rust:$RUST-" Dockerfile || { grep '^FROM ' Dockerfile; exit 1; }
       # Compiled crates come from main's last run of this job, whatever branch this is; sccache
       # keys each on its sources, flags and this rustc, so a changed crate or Rust compiles anew.
       - uses: ./.github/actions/rust-build-cache
-        if: needs.changes.outputs.rust == 'true'
+        if: needs.changes.outputs.rust == 'true' || needs.changes.outputs.release == 'true'
         with:
           name: ci-test
       - name: Check the VM image helper's lockfile
-        if: needs.changes.outputs.rust == 'true'
+        if: needs.changes.outputs.rust == 'true' || needs.changes.outputs.release == 'true'
         run: cargo metadata --locked --manifest-path vm-image/Cargo.toml --format-version 1 --filter-platform x86_64-unknown-linux-musl > /dev/null
+      # What a version left behind breaks on the Rust side: the VM image helper's lockfile names the
+      # daemon's version, and the committed OpenAPI documents, the agent's with the crate's version,
+      # must be what the types say. The root workspace builds --locked in Acceptance's build.
+      - name: The VM image helper builds from its lockfile
+        if: needs.changes.outputs.release == 'true'
+        run: cargo build --locked --manifest-path vm-image/Cargo.toml
+      - name: The committed schemas are what the types and the version say
+        if: needs.changes.outputs.release == 'true'
+        run: |
+          cargo test --locked --lib protocol::schema
+          cargo test --locked -p hermitbox-agent --test schema
       - if: needs.changes.outputs.rust == 'true'
         run: cargo fmt --check
       # The process tier's embedded programs are bpf/network.bpf.c as the pinned distribution
@@ -252,7 +283,7 @@ jobs:
           bun test scripts/worker-scope.test.ts scripts/ci-acceptance.test.ts scripts/ci-aggregate.test.ts
           scripts/vm-job-time.test.ts scripts/changed-suites.test.ts scripts/rust-build-cache.test.ts
           scripts/proof.test.ts scripts/public-tree.test.ts scripts/host-limits.test.ts
-          scripts/image-layer-cache.test.ts
+          scripts/image-layer-cache.test.ts scripts/version-only.test.ts
       # Every file says whose it is and under what license, by its own SPDX lines or REUSE.toml.
       - name: Licenses
         run: pipx run reuse==6.2.0 lint
@@ -682,16 +713,19 @@ jobs:
 
   # The installed product's acceptance, in ci-acceptance.yml: one build of the daemon and release
   # image, the end-to-end suites and the one-box install. A worker branch's proof runs it when the
-  # files the branch changed reach it.
+  # files the branch changed reach it. A change that only raises the version runs its build alone,
+  # which checks the version the image's programs say.
   acceptance:
     name: Acceptance
     needs: changes
     if: >-
       needs.changes.outputs.code == 'true' && (needs.changes.outputs.scope == 'full' ||
+      needs.changes.outputs.scope == 'release' ||
       needs.changes.outputs.scope == 'proof' && needs.changes.outputs.acceptance == 'true')
     uses: ./.github/workflows/ci-acceptance.yml
     with:
       measure_hermitbox: ${{ inputs.measure_hermitbox || false }}
+      build_only: ${{ needs.changes.outputs.scope == 'release' }}
     secrets: inherit
     # Its build reads the Rust build cache, main's artifact.
     permissions:
@@ -769,7 +803,8 @@ jobs:
       # only where its own condition leaves it out. Each condition is the job's `if` above, and a job
       # this list doesn't name must succeed. The suites `changes` found are read as well: a run that
       # lists no changed files (anything but a pull request, a quick push or a proof) reaches every
-      # suite, so a job's suite steps can't be skipped there unseen.
+      # suite, so a job's suite steps can't be skipped there unseen; a change that only raises the
+      # version (scope release) still runs the workspaces' checks.
       - name: Check every job this run needs ran and passed
         env:
           NEEDS: ${{ toJSON(needs) }}
@@ -781,10 +816,11 @@ jobs:
             | ($code and $c.scope != "none") as $checked
             | ($code and $c.scope == "full") as $full
             | ($code and $c.scope == "proof") as $proof
+            | ($code and $c.scope == "release") as $release
             | {
                 changes: true, subject: true,
                 test: $checked, kernels: $checked, "supply-chain": $checked, control: $checked,
-                acceptance: ($full or ($proof and $c.acceptance == "true")),
+                acceptance: ($full or $release or ($proof and $c.acceptance == "true")),
                 image: ($full and ($event == "pull_request" or $event == "merge_group"))
               } as $expected
             | (to_entries[]
@@ -797,7 +833,9 @@ jobs:
                 | "changes: no answer for the \($suite) suites"),
               (select($full and $event != "pull_request") | ("rust", "workspaces", "acceptance") as $suite
                 | select($c[$suite] != "true")
-                | "changes: the \($suite) suites were left out of a run that lists no changed files")
+                | "changes: the \($suite) suites were left out of a run that lists no changed files"),
+              (select($release and ($c.release != "true" or $c.workspaces != "true"))
+                | "changes: a release scope without the release and workspaces answers")
           ')
           if [ -n "$problems" ]; then
             printf '%s\n' "$problems" >&2

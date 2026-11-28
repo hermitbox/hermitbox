@@ -6,8 +6,9 @@
  * quick push and proof and a pull request narrow the suites, a narrowed CI job still reports
  * success, and every other run takes everything. What the script says a file reaches is held to
  * what reads it: VM experiments' and Rootless engines' pull-request filters, and the imports of the
- * code the release builds compile and the end-to-end suites run. The other workflows' wiring is
- * worker-scope.test.ts's.
+ * code the release builds compile and the end-to-end suites run. A change that only raises the
+ * version (version-only.test.ts) takes the release's set instead, whatever its files. The other
+ * workflows' wiring is worker-scope.test.ts's.
  */
 import { expect, test } from 'bun:test'
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -18,33 +19,33 @@ const root = join(import.meta.dir, '..')
 const names = ['rust', 'workspaces', 'acceptance', 'hosts', 'vm', 'engines'] as const
 type Suite = (typeof names)[number]
 
-function run(files: string[] | null) {
+function run(files: string[] | null, release?: string) {
   const dir = mkdtempSync(join(tmpdir(), 'hermitbox-changed-suites-'))
   try {
     const list = join(dir, 'files')
     const output = join(dir, 'output')
     if (files) writeFileSync(list, files.map((file) => `${file}\n`).join(''))
     writeFileSync(output, '')
-    const result = Bun.spawnSync(['bash', join(root, 'scripts', 'changed-suites.sh'), list], {
-      env: { ...process.env, GITHUB_OUTPUT: output },
-    })
+    const args = ['bash', join(root, 'scripts', 'changed-suites.sh'), list, ...(release ? [release] : [])]
+    const result = Bun.spawnSync(args, { env: { ...process.env, GITHUB_OUTPUT: output } })
     expect(result.exitCode, result.stderr.toString()).toBe(0)
     return Object.fromEntries(
       readFileSync(output, 'utf8')
         .trim()
         .split('\n')
         .map((line) => line.split('=')),
-    ) as Record<Suite, string>
+    ) as Record<Suite | 'release', string>
   } finally {
     rmSync(dir, { recursive: true })
   }
 }
 
-/** The suites a list of files reaches, by name. */
-function suites(files: string[] | null): Suite[] {
-  const answer = run(files)
-  expect(Object.keys(answer).sort()).toEqual([...names].sort())
+/** The suites a list of files reaches, by name, when the change is more than a version. */
+function suites(files: string[] | null, release?: string): Suite[] {
+  const answer = run(files, release)
+  expect(Object.keys(answer).sort()).toEqual([...names, 'release'].sort())
   for (const value of Object.values(answer)) expect(['true', 'false']).toContain(value)
+  expect(answer.release).toBe('false')
   return names.filter((name) => answer[name] === 'true')
 }
 
@@ -117,7 +118,32 @@ test('no list of files, or an empty one, reaches every suite', () => {
   expect(suites([])).toEqual(every)
 })
 
-type Step = { id?: string; name?: string; if?: string; run?: string; uses?: string; with?: Record<string, string> }
+test('a change that only raises the version takes the workspaces and the release, whatever it lists', () => {
+  for (const files of [null, [], ['Cargo.toml', 'Cargo.lock'], ['src/main.rs']]) {
+    expect(run(files, 'true')).toEqual({
+      rust: 'false',
+      workspaces: 'true',
+      acceptance: 'false',
+      hosts: 'false',
+      vm: 'false',
+      engines: 'false',
+      release: 'true',
+    })
+  }
+  // Anything but true is a change like any other.
+  expect(suites(['docs/vm.md'], 'false')).toEqual(['workspaces'])
+  expect(suites(null, '')).toEqual(every)
+})
+
+type Step = {
+  id?: string
+  name?: string
+  if?: string
+  run?: string
+  uses?: string
+  with?: Record<string, string>
+  env?: Record<string, string>
+}
 type Job = { if?: string; needs?: string | string[]; outputs?: Record<string, string>; steps: Step[] }
 const workflow = (name: string) =>
   Bun.YAML.parse(readFileSync(join(root, '.github', 'workflows', `${name}.yml`), 'utf8')) as {
@@ -204,18 +230,33 @@ const action = Bun.YAML.parse(
 ) as { inputs: Record<string, { default?: string }>; outputs: Record<string, { value: string }>; runs: { steps: Step[] } }
 
 test('the action lists the files only when asked, and says every suite', () => {
-  const [files, chosen] = action.runs.steps
+  const [base, files, version, parent, chosen] = action.runs.steps
   expect(action.inputs.narrow?.default).toBe('false')
+  expect(action.inputs.release?.default).toBe('false')
+  expect(base?.id).toBe('base')
+  expect(base?.if).toBe("inputs.narrow == 'true' || inputs.release == 'true'")
+  // A pull request and a push to main against their parent; anything else against where its
+  // branch left main.
+  expect(base?.run).toContain('[ "$EVENT" = pull_request ] || [ "$EVENT:$REF" = push:refs/heads/main ]')
+  expect(base?.run).toContain("base=$(git rev-parse --verify --quiet 'HEAD^1')")
+  expect(base?.run).toContain('git merge-base HEAD FETCH_HEAD')
   expect(files?.if).toBe("inputs.narrow == 'true'")
   // A moved file counts at both its paths, so moving one out of a suite's reach still reaches it.
-  expect(files?.run).toContain('git diff --no-renames --name-only')
-  // A pull request against its base; anything else against where its branch left main.
-  expect(files?.run).toContain('base=HEAD^1')
-  expect(files?.run).toContain('git merge-base HEAD FETCH_HEAD')
+  expect(files?.run).toContain('git diff --no-renames --name-only "$BASE" HEAD')
+  // The same base decides whether the change is only a version, and main also asks its parent.
+  expect(version?.id).toBe('version')
+  expect(version?.if).toBe("inputs.release == 'true' && steps.base.outputs.base != ''")
+  expect(version?.run).toBe('python3 scripts/version-only.py "$BASE" HEAD')
+  expect(parent?.id).toBe('parent')
+  expect(parent?.if).toBe("steps.version.outputs.version-only == 'true' && github.event_name == 'push'")
   expect(chosen?.id).toBe('suites')
-  expect(chosen?.run).toBe('bash scripts/changed-suites.sh "$RUNNER_TEMP/changed-files"')
-  expect(Object.keys(action.outputs).sort()).toEqual([...names].sort())
-  for (const name of names) expect(action.outputs[name]?.value).toBe(`\${{ steps.suites.outputs.${name} }}`)
+  expect(chosen?.run).toBe('bash scripts/changed-suites.sh "$RUNNER_TEMP/changed-files" "$RELEASE"')
+  expect(chosen?.env?.RELEASE?.replace(/\s+/g, ' ')).toBe(
+    "${{ steps.version.outputs.version-only == 'true' && (github.event_name != 'push' || steps.parent.outputs.passed == 'true') }}",
+  )
+  expect(Object.keys(action.outputs).sort()).toEqual([...names, 'release'].sort())
+  for (const name of [...names, 'release'])
+    expect(action.outputs[name]?.value).toBe(`\${{ steps.suites.outputs.${name} }}`)
 })
 
 test("only CI's quick worker push and proof and a pull request read the changed files", () => {
@@ -226,8 +267,49 @@ test("only CI's quick worker push and proof and a pull request read the changed 
     "${{ steps.scope.outputs.scope == 'quick' || steps.scope.outputs.scope == 'proof' || github.event_name == 'pull_request' }}",
   )
   // Not narrowed, the action leaves no list, and no list reaches every suite: every other run takes all.
-  for (const name of ['rust', 'workspaces', 'acceptance'])
+  for (const name of ['rust', 'workspaces', 'acceptance', 'release'])
     expect(changes.outputs?.[name]).toBe(`\${{ steps.suites.outputs.${name} }}`)
+})
+
+test("CI's proof and main's push ask whether the change is only a version, and take scope release", () => {
+  const { changes } = ci.jobs
+  const chosen = changes.steps.find(({ id }) => id === 'suites')
+  expect(chosen?.with?.release?.replace(/\s+/g, ' ')).toBe(
+    "${{ steps.scope.outputs.scope == 'proof' || steps.scope.outputs.scope == 'full' && github.event_name == 'push' && github.ref == 'refs/heads/main' }}",
+  )
+  expect(changes.outputs?.scope).toBe(
+    "${{ steps.suites.outputs.release == 'true' && 'release' || steps.scope.outputs.scope }}",
+  )
+  // Main's push reads its parent's runs.
+  expect((changes as Job & { permissions?: Record<string, string> }).permissions?.actions).toBe('read')
+  // The release's Rust: the toolchain and cache, the VM image helper's lockfile and build, the schemas.
+  const release = "needs.changes.outputs.release == 'true'"
+  const runs = ci.jobs.test.steps.filter((step) => step.if?.includes(release))
+  expect(runs.map((step) => step.name ?? step.uses?.split('@')[0])).toEqual([
+    'Rust from rust-toolchain.toml',
+    "The Dockerfile's Rust is the same",
+    './.github/actions/rust-build-cache',
+    "Check the VM image helper's lockfile",
+    'The VM image helper builds from its lockfile',
+    'The committed schemas are what the types and the version say',
+  ])
+  const commands = runs.map((step) => step.run ?? '').join('\n')
+  expect(commands).toContain('cargo build --locked --manifest-path vm-image/Cargo.toml')
+  expect(commands).toContain('cargo test --locked --lib protocol::schema')
+  expect(commands).toContain('cargo test --locked -p hermitbox-agent --test schema')
+  // Nothing of the Rust suites runs for it: every other Rust step asks for the Rust suites alone.
+  for (const step of ci.jobs.test.steps.filter((step) => step.if?.includes('outputs.rust') && !step.if.includes(release)))
+    expect(step.if, step.name).not.toContain('release')
+  // Acceptance runs its build alone, and the arm64 image builds only for a pull request.
+  const acceptance = ci.jobs.acceptance as Job & { with?: Record<string, string> }
+  expect(acceptance.with?.build_only).toBe("${{ needs.changes.outputs.scope == 'release' }}")
+  expect(ci.jobs.image.if).not.toContain('release')
+  // The workspaces' checks run in full: release:check, openapi:check, docs:check and the CLI's build.
+  const control = ci.jobs.control.steps.map((step) => step.run ?? '').join('\n')
+  expect(control).toContain('bun run release:build')
+  expect(control).toContain('bun run check')
+  const scripts = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).scripts as Record<string, string>
+  for (const check of ['release:check', 'openapi:check', 'docs:check']) expect(scripts.check).toContain(`bun run ${check}`)
 })
 
 test('a narrowed job still runs and reports, so the aggregate never sees it skipped', () => {
@@ -256,6 +338,7 @@ test("a proof runs the gvisor tier when it reaches Rust, and acceptance when it 
   }
   expect(ci.jobs.acceptance.if?.replace(/\s+/g, ' ')).toBe(
     "needs.changes.outputs.code == 'true' && (needs.changes.outputs.scope == 'full' || " +
+      "needs.changes.outputs.scope == 'release' || " +
       "needs.changes.outputs.scope == 'proof' && needs.changes.outputs.acceptance == 'true')",
   )
 })
