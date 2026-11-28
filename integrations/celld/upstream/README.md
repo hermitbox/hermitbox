@@ -8,9 +8,9 @@ Base: denoland/celld `8702f6d186c77698dbfb30cf29e3b1922a88f008`, public release 
 Apply `change.patch` in a fresh checkout:
 
 ```sh
-# Check that the patch applies, then apply it.
-git apply --check change.patch
-git apply change.patch
+# Check that this directory's change.patch applies, then apply it.
+git apply --check <patch-file>
+git apply <patch-file>
 ```
 
 The checker checks out exactly that source, applies the patch and builds the executable. It never

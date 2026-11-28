@@ -9,9 +9,9 @@ Base: public commit `4662e362fb93adcfbfc86bfd51b51855d463f371`. Apply `change.pa
 checkout:
 
 ```sh
-# Check that the patch applies, then apply it.
-git apply --check change.patch
-git apply change.patch
+# Check that this directory's change.patch applies, then apply it.
+git apply --check <patch-file>
+git apply <patch-file>
 ```
 
 ## How this is tested
