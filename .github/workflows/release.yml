@@ -18,6 +18,13 @@ on:
     types: [completed]
     branches: [main]
   workflow_dispatch:
+    inputs:
+      sha:
+        # A release commit on main whose release didn't finish, published by today's workflow; the
+        # same checks hold (a main push CI run passed on it, it raises the version, no tag yet).
+        description: Commit of main to release (default the branch head)
+        required: false
+        default: ''
 
 permissions:
   contents: read
@@ -48,12 +55,15 @@ jobs:
     steps:
       - name: Verify CI for the release commit
         id: proof
+        env:
+          SHA_INPUT: ${{ inputs.sha }}
         run: |
           set -euo pipefail
           case "$GITHUB_EVENT_NAME" in
             workflow_dispatch)
               test "$GITHUB_REF" = refs/heads/main
-              sha=$GITHUB_SHA
+              sha=${SHA_INPUT:-$GITHUB_SHA}
+              [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "sha must be a full commit id" >&2; exit 1; }
               run=$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs" \
                 -f branch=main -f event=push -f "head_sha=$sha" -f per_page=1 | jq '.workflow_runs[0]')
               ;;
@@ -438,10 +448,16 @@ jobs:
         with:
           ref: ${{ env.SHA }}
           persist-credentials: false
+      # The fetcher is this workflow's own, so a release commit from before it existed (published
+      # by a dispatch with `sha`) is fetched the same way; the image's build reads the cache first.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: tooling
+          persist-credentials: false
       # Read as CI's builds of the same image read them (ci-acceptance.yml): the input mirror,
       # then each pinned address with retries.
       - name: Fetch the native tool inputs
-        run: python3 templates/native-tools/inputs.py templates/native-tools/cache
+        run: python3 tooling/templates/native-tools/inputs.py templates/native-tools/cache
       - name: Build and publish the template images
         id: build
         run: |

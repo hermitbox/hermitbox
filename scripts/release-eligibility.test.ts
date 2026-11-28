@@ -178,6 +178,8 @@ test('the release is published before, and without waiting for, the template ima
   expect(templates.env?.SHA).toBe('${{ needs.version.outputs.sha }}')
   expect(templates.env?.version).toBe('${{ needs.version.outputs.version }}')
   expect(templates.steps.find(checkout)?.with?.ref).toBe('${{ env.SHA }}')
+  // The second checkout is the workflow's own commit, for its fetcher.
+  expect(templates.steps.filter(checkout).at(1)?.with?.path).toBe('tooling')
 })
 
 test('the template job fetches its inputs as CI does, then attests every image it pushes', () => {
@@ -186,7 +188,7 @@ test('the template job fetches its inputs as CI does, then attests every image i
   const acceptance = readText('.github/workflows/ci-acceptance.yml')
   expect(acceptance).toContain(fetch)
   expect(acceptance).not.toContain('native-tools/artifacts.json')
-  const fetched = steps.findIndex((step) => step.run?.trim() === fetch)
+  const fetched = steps.findIndex((step) => step.run?.trim() === fetch.replace('python3 ', 'python3 tooling/'))
   const built = steps.findIndex((step) => /^\s*publish /m.test(step.run ?? ''))
   expect(fetched).toBeGreaterThan(steps.findIndex(checkout))
   expect(built).toBeGreaterThan(fetched)
