@@ -16,7 +16,7 @@ import {
 } from '../../control/src/server-release.ts'
 import { imageUnit, localImage, requireReleaseDigest, selectImage, upImage } from '../src/up-image.ts'
 
-const keys = generateKeyPairSync('ed25519')
+const keys = generateKeyPairSync('ml-dsa-65')
 const trusted = keys.publicKey.export({ type: 'spki', format: 'pem' }).toString()
 const signed = 'a'.repeat(64)
 const pinned = `ghcr.io/hermitbox/hermitbox:${HERMITBOX_VERSION}@sha256:${signed}`

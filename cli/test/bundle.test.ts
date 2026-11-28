@@ -23,6 +23,7 @@ import {
   releasedFor,
 } from '../../control/src/bundle-release.ts'
 import { HERMITBOX_VERSION } from '../../control/src/generated/release.ts'
+import { RELEASE_SIGNATURE_BYTES } from '../../control/src/release-signature.ts'
 import { bundleFiles, hashFile } from '../src/bundle-download.ts'
 import { stageBundle } from '../src/bundle-install.ts'
 import { verifyBundleSignature } from '../src/bundle-trust.ts'
@@ -35,7 +36,7 @@ async function fixture(architecture = HOST_MACHINE) {
     source = join(directory, 'release')
   mkdirSync(home, { mode: 0o700 })
   mkdirSync(source)
-  const keys = generateKeyPairSync('ed25519')
+  const keys = generateKeyPairSync('ml-dsa-65')
   const trustedKeys = keys.publicKey.export({ type: 'spki', format: 'pem' }).toString()
   const archive = join(source, HOST_BUNDLE)
   const resign = async () => {
@@ -160,11 +161,30 @@ test('matching attacker checksums cannot authenticate a changed archive', async 
     const signature = sign(
       null,
       Buffer.from(bundleStatement('999.0.0', digest)),
-      generateKeyPairSync('ed25519').privateKey,
+      generateKeyPairSync('ml-dsa-65').privateKey,
     )
     expect(() => verifyBundleSignature(HERMITBOX_VERSION, digest, signature, f.trustedKeys)).toThrow(
       'trusted release key',
     )
+  } finally {
+    f.close()
+  }
+})
+
+test('a release key or signature of any algorithm but ML-DSA-65 is refused', async () => {
+  const f = await fixture()
+  try {
+    const digest = await hashFile(f.archive)
+    const statement = Buffer.from(bundleStatement(HERMITBOX_VERSION, digest))
+    const ed25519 = generateKeyPairSync('ed25519')
+    const trusted = ed25519.publicKey.export({ type: 'spki', format: 'pem' }).toString()
+    const signature = sign(null, statement, ed25519.privateKey)
+    expect(() => verifyBundleSignature(HERMITBOX_VERSION, digest, signature, trusted)).toThrow(
+      'signature must be ml-dsa-65',
+    )
+    expect(() =>
+      verifyBundleSignature(HERMITBOX_VERSION, digest, Buffer.alloc(RELEASE_SIGNATURE_BYTES), trusted),
+    ).toThrow('trusted release key')
   } finally {
     f.close()
   }

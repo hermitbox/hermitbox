@@ -18,6 +18,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { releaseAsset } from '../../control/src/bundle-release.ts'
 import { HERMITBOX_VERSION } from '../../control/src/generated/release.ts'
+import { RELEASE_SIGNATURE_BYTES } from '../../control/src/release-signature.ts'
 import {
   OPTIONAL_RELEASE_FILES,
   parseServerManifest,
@@ -55,7 +56,10 @@ function stager(dir: string, source?: string): Stage {
 /** This machine's signed server manifest, verified against the release keys: each row's sha256. */
 async function signedManifest(stage: Stage, trustedKeys?: string) {
   const name = serverManifestName(process.arch)
-  const paths = [await stage(name, name, MAX_MANIFEST_BYTES), await stage(`${name}.sig`, `${name}.sig`, 64)]
+  const paths = [
+    await stage(name, name, MAX_MANIFEST_BYTES),
+    await stage(`${name}.sig`, `${name}.sig`, RELEASE_SIGNATURE_BYTES),
+  ]
   // The bytes verified are the bytes parsed.
   const [manifest, signature] = paths.map((path) => readFileSync(path)) as [Buffer, Buffer]
   for (const path of paths) unlinkSync(path)

@@ -48,6 +48,9 @@ webpki = { package = "rustls-webpki", version = "0.103", default-features = fals
 rcgen = { version = "0.14", default-features = false, features = ["pem", "ring", "crypto"] }
 # Reads a client certificate's extended key usage, which webpki checks but doesn't expose (api/tls.rs).
 x509-parser = { version = "0.18", default-features = false }
+# Release signatures are ML-DSA-65 (FIPS 204), which ring doesn't have: RustCrypto's pure-Rust one,
+# with its SubjectPublicKeyInfo reader (upgrade/trust.rs).
+ml-dsa = { version = "=0.1.2", default-features = false, features = ["pkcs8"] }
 
 # Trusted exec-owner ELF inspection, using the already locked package.
 object = { version = "=0.39.1", default-features = false, features = ["read_core", "elf", "std"] }
@@ -116,6 +119,9 @@ hermitbox-agent = { workspace = true, features = ["schema"] }
 hermitboxd = { path = ".", features = ["fake"] }
 # The control plane tests/fleet.rs stands in for reads the node's certificate requests.
 rcgen = { version = "0.14", default-features = false, features = ["pem", "ring", "crypto", "x509-parser"] }
+# Release keys and signatures of a test's own (upgrade/trust.rs): the PEM writer and key encoding.
+ml-dsa = { version = "=0.1.2", default-features = false, features = ["pkcs8", "alloc"] }
+spki = { version = "0.8", default-features = false, features = ["pem"] }
 # The wire types' JSON Schema, which only the protocol's schema test reads (src/protocol/schema.rs):
 # the control plane's TypeScript types are generated from it.
 schemars = "=1.2.3"
