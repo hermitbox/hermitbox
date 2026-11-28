@@ -159,6 +159,15 @@ def mirror(directories, pins, base, token):
             upload(base, sha256, path, token.get())
             counts['uploaded'] += 1
             print(f'Mirrored {sha256} from {path}', flush=True)
+        except urllib.error.HTTPError as error:  # It answered: the next input may still go.
+            error.close()
+            counts['failed'] += 1
+            warn(f'Not mirrored: {path}: {error}')
+        except (urllib.error.URLError, OSError) as error:
+            # No answer at all: every other input would wait out its own timeout too, so stop here.
+            counts['failed'] += 1
+            warn(f'The mirror is unreachable, nothing more uploaded: {path}: {error}')
+            break
         except Exception as error:  # A cache that missed one upload is still a cache.
             counts['failed'] += 1
             warn(f'Not mirrored: {path}: {error}')

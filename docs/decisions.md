@@ -188,7 +188,7 @@ Each line records one choice hermitbox has made and why. A change that makes a n
 - Every pinned build input is fetched under one retry policy and checked against its digest, so a registry outage gets a retry, never a rerun until it passes.
 - A pinned build input whose digest CI knows is read first from the input mirror at cache.hbx.sh (`infra/cache/`, a Cloudflare Worker over R2 keyed by SHA-256), then from its upstream, because upstream outages caused most of CI's flaky failures. The mirror is untrusted by design: a reader keeps only bytes that match its pinned digest, and a miss, an error or other bytes go upstream at once without spending the retry budget.
 - Only main's push runs write to the input mirror, authenticated by the run's GitHub OIDC token (issuer, audience, repository, ref and event checked in the Worker), so no credential is stored anywhere. A write is kept only when its bytes hash to the digest it is written under, and an input over Cloudflare's 100 MB request body limit stays upstream-only.
-- The mirror's Worker checks the RS256 token with WebCrypto rather than a JWT library, since it accepts one algorithm from one issuer and the signature check is the runtime's own; it hashes an upload with Workers' DigestStream as it streams, because a 100 MB body buffered whole does not fit a Worker's 128 MB of memory.
+- The mirror's Worker checks the token with jose's `jwtVerify` and `createRemoteJWKSet`, restricted to RS256, GitHub's issuer and the mirror's audience, and checks the run's repository, ref and event itself; it hashes an upload with Workers' DigestStream as it streams, because a 100 MB body buffered whole does not fit a Worker's 128 MB of memory.
 - A stack in a user's project (`templates/stacks/`) never reads the input mirror: it reaches only the upstreams it pins.
 - Ubuntu test fixtures try an ordered list of signed mirrors until one serves every index; apt's signature checks keep the plain-HTTP mirror safe.
 - `hermitboxd`'s dependencies pass `cargo deny`, `Cargo.lock` is committed, and every build runs with `--locked`, because the daemon runs as root on every node.
@@ -293,7 +293,7 @@ Each line records one choice hermitbox has made and why. A change that makes a n
 - util-linux's setpriv (GPL-2.0-or-later) drops credentials as a separate program, and systemd (LGPL-2.1-or-later) supervises user and system services.
 - Bun 1.4.5 (MIT, with its bundled notices) runs control, edge and the CLI; control's lifecycle lock uses the SQLite embedded in Bun.
 - Control uses Hono (MIT), Zod 4 (MIT), http-status-codes 2.3.0 (MIT) and tar-stream 3.2.2 (MIT).
-- The input mirror's Worker (`infra/cache/`) uses http-status-codes 2.3.0 (MIT) from the root install and no other dependency.
+- The input mirror's Worker (`infra/cache/`) uses http-status-codes 2.3.0 (MIT) and jose 6.2.15 (MIT) from the root install.
 - asn1js 3.1.0 (BSD-3-Clause), already locked under @peculiar/x509, reads an ML-DSA release key's PKCS#8 (`control/src/release-signature.ts`), because Bun's crypto reads only RFC 9881's seed form and OpenSSL's genpkey writes the `both` form; the seed is taken and the expanded key left aside, so no ASN.1 is parsed by hand.
 - @prometheus-io/client 0.16.1 (Apache-2.0); OpenTelemetry JavaScript API 1.9.0, core, context-async-hooks and sdk-trace 2.12.0, and the OTLP HTTP trace exporter 0.223.0 (Apache-2.0).
 - MCP TypeScript SDK 1.32.2 (MIT), negotiating MCP revision 2025-11-25.
