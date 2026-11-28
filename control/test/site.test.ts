@@ -6,6 +6,7 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
 import { checkLinks } from '../../site/tools/html.ts'
+import { withoutFrame } from '../../site/tools/llms.ts'
 import { root, site, source, sourceFiles, verifySources } from '../../site/tools/sources.ts'
 import { HERMITBOX_VERSION } from '../src/generated/release.ts'
 import { siteAddress, welcomeConnectGuides } from '../src/site-address.ts'
@@ -85,4 +86,19 @@ test('welcome guide URLs name existing canonical pages of the running version', 
     expect(String(error)).not.toContain('private-not-a-url')
     expect(Object.hasOwn(error as object, 'input')).toBe(false)
   }
+})
+
+test("a README's GitHub frame stays out of its Markdown twin", () => {
+  const art = (name: string) =>
+    `<p align="center">\n  <img alt="" src="https://example.invalid/.github/assets/${name}.png">\n</p>`
+  const body = [
+    art('header-light'),
+    '# Title',
+    '<p>\n  <a href="https://example.invalid/">Home</a> ·\n  <a href="https://example.invalid/docs">Docs</a>\n</p>',
+    'Body text.',
+    art('divider-light'),
+    'Part of [the project](https://example.invalid/).',
+  ].join('\n\n')
+  expect(withoutFrame(body)).toBe('# Title\n\nBody text.')
+  expect(withoutFrame('# Title\n\nBody text.')).toBe('# Title\n\nBody text.')
 })

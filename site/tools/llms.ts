@@ -11,6 +11,8 @@ import { root, source } from './sources.ts'
 
 type Node = {
   type: string
+  depth?: number
+  value?: string
   url?: string
   position?: { start: { offset?: number }; end: { offset?: number } }
   children?: Node[]
@@ -22,9 +24,24 @@ export const twinPath = (id: string) =>
 const absolute = (path: string) => `${address.origin ?? ''}${path}`
 const external = (value: string) => /^(?:[a-z][a-z\d+.-]*:|\/\/|#)/i.test(value)
 
+/** Leaves out a README's frame, the header art, link row, divider and closing line, as the HTML does. */
+export function withoutFrame(body: string) {
+  const nodes = (fromMarkdown(body) as Node).children ?? []
+  const art = nodes.filter((node) => node.type === 'html' && node.value?.includes('/.github/assets/'))
+  const title = nodes.findIndex((node) => node.type === 'heading' && node.depth === 1)
+  if (!art.length || title < 0) return body
+  const at = (node: Node | undefined, edge: 'start' | 'end') => node?.position?.[edge].offset ?? 0
+  const row = nodes[title + 1]
+  const isRow = row?.type === 'html' && /^<p>\s*<a /.test(row.value ?? '')
+  const last = art[art.length - 1]
+  const end = nodes.indexOf(last as Node) > title ? at(last, 'start') : body.length
+  const after = isRow ? at(row, 'end') : at(nodes[title], 'end')
+  return `${body.slice(at(nodes[title], 'start'), at(nodes[title], 'end'))}${body.slice(after, end)}`.trim()
+}
+
 /** Rewrites a page's relative links: another page's to its twin, any other file's to GitHub at `sha`. */
 export function twinMarkdown(page: Page, routes: Map<string, string>, sha: string) {
-  const { body } = source(page.file)
+  const body = withoutFrame(source(page.file).body)
   const links: Array<{ start: number; end: number; url: string; kind: string }> = []
   const visit = (node: Node) => {
     if ((node.type === 'link' || node.type === 'definition') && node.url && !external(node.url)) {
