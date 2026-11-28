@@ -65,7 +65,7 @@ test('with no release the script says so and fails', async () => {
 
 test('a release host error still answers a script that fails', async () => {
   globalThis.fetch = (async () =>
-    new Response('busy', { status: StatusCodes.SERVICE_UNAVAILABLE })) as typeof fetch
+    new Response('busy', { status: StatusCodes.SERVICE_UNAVAILABLE })) as unknown as typeof fetch
   const answer = await curl('/')
   expect(answer.status).toBe(StatusCodes.OK)
   expect(answer.headers.get('cache-control')).toBe('no-store')
@@ -75,7 +75,7 @@ test('a release host error still answers a script that fails', async () => {
 test('a release host that never answers still answers a script that fails', async () => {
   globalThis.fetch = (async () => {
     throw new TypeError('connection reset')
-  }) as typeof fetch
+  }) as unknown as typeof fetch
   const answer = await curl('/')
   expect(answer.status).toBe(StatusCodes.OK)
   expect(answer.headers.get('cache-control')).toBe('no-store')
