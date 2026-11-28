@@ -10,7 +10,7 @@ and you'll be told when it is fixed and whether you want to be credited.
 
 hermitboxd runs as root beside Docker's socket on every host of a fleet, so a way past its mutual
 TLS, out of a workload's data directory, or around the limits it puts on workloads is what matters
-most. The README's "Security model" says what it is meant to hold.
+most. [The threat model](docs/threat-model.md) says what it is meant to hold, against whom.
 
 ## Scope
 
