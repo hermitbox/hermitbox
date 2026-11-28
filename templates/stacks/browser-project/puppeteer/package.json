@@ -1,0 +1,9 @@
+{
+  "name": "hermitbox-puppeteer-project",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "puppeteer-core": "25.17.0"
+  }
+}

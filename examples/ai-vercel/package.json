@@ -1,0 +1,10 @@
+{
+  "name": "hermitbox-example-ai-vercel",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "hermitbox": "workspace:*",
+    "ai": "7.0.181",
+    "zod": "4.4.3"
+  }
+}

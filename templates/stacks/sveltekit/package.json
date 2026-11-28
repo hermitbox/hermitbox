@@ -1,0 +1,19 @@
+{
+  "name": "hermitbox-sveltekit-starter",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "node dev.mjs",
+    "test": "npm run build && node --test project.test.mjs",
+    "build": "vite build",
+    "start": "node build"
+  },
+  "devDependencies": {
+    "@sveltejs/adapter-node": "6.0.5",
+    "@sveltejs/kit": "3.4.0",
+    "@sveltejs/vite-plugin-svelte": "7.3.2",
+    "svelte": "5.59.1",
+    "vite": "8.3.8"
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "commandPath": "/command",
+  "privateHeader": "hermitbox-desktop-private",
+  "vncSocket": "/tmp/hermitbox-desktop/vnc.sock",
+  "webSocket": "/tmp/hermitbox-desktop/web.sock",
+  "unixTargetType": "unix_socket"
+}

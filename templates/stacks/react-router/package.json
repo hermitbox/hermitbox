@@ -1,0 +1,24 @@
+{
+  "name": "hermitbox-react-router-starter",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "node dev.mjs",
+    "test": "npm run build && node --test project.test.mjs",
+    "build": "react-router build",
+    "start": "react-router-serve ./build/server/index.js"
+  },
+  "dependencies": {
+    "@react-router/node": "8.5.3",
+    "@react-router/serve": "8.5.3",
+    "isbot": "5.2.4",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "react-router": "8.5.3"
+  },
+  "devDependencies": {
+    "@react-router/dev": "8.5.3",
+    "vite": "8.3.8"
+  }
+}

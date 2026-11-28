@@ -1,0 +1,9 @@
+{
+  "measurement": "Read-only primary-source configuration inspection. No kernel or VM executed locally; inspect the published Kata candidate next.",
+  "commit": "recorded in 74d8750; measurement revision not recorded",
+  "result": {
+    "selected": false,
+    "reason": "Published configuration disables EROFS; hermitbox requires actual EROFS/overlay/block/vsock boot proof and forbids building a private kernel.",
+    "scope": "Read-only primary-source configuration inspection. No kernel or VM executed locally; inspect the published Kata candidate next."
+  }
+}

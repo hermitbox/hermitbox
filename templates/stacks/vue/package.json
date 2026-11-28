@@ -1,0 +1,18 @@
+{
+  "name": "hermitbox-vue-starter",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "node dev.mjs",
+    "test": "node --test project.test.mjs",
+    "build": "vite build"
+  },
+  "dependencies": {
+    "vue": "3.5.46"
+  },
+  "devDependencies": {
+    "vite": "8.3.8",
+    "@vitejs/plugin-vue": "6.0.11"
+  }
+}

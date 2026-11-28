@@ -1,0 +1,685 @@
+name: CI acceptance
+
+# CI's acceptance of the installed product, called by ci.yml in the same run: one job builds the
+# debug daemon and the release image once, and the end-to-end suites and the one-box install take
+# both from it. Not a workflow of its own: it has no trigger but ci.yml's call, and ci.yml decides
+# when it runs. A called workflow gets neither the caller's env nor its concurrency (github.workflow
+# would name the caller and the call would wait on itself), so it sets its own env and permissions
+# and no concurrency.
+on:
+  workflow_call:
+    inputs:
+      measure_hermitbox:
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  HERMITBOX_CLOUD_INIT_PACKAGE: cloud-init=26.2-0ubuntu1~24.04.2
+
+jobs:
+  # The daemon the suites run (debug: only debug builds take HERMITBOXD_TEST_VERSION) and the release
+  # image, built once from this commit. The image is saved once under every tag the suites use. The
+  # suites' one artifact is this run's alone: no job downloads another run's, and only this job
+  # makes it. The Rust build cache is the only thing it reads from another run.
+  build:
+    name: Build the daemon and release image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      # The Rust build cache is main's artifact.
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - uses: ./.github/actions/rust-build-cache
+        with:
+          name: acceptance-build
+      - name: Build the current daemon
+        env:
+          CARGO_PROFILE_DEV_DEBUG: '0'
+        run: |
+          cargo build --locked
+          install -D -m 0755 target/debug/hermitboxd "$RUNNER_TEMP/ci-release-build/hermitboxd-debug"
+          cargo clean
+      # Before the release image, which compiles inside its own build and not through this cache.
+      - uses: ./.github/actions/rust-build-cache/save
+        if: ${{ !cancelled() }}
+        with:
+          name: acceptance-build
+      - name: Build the release image
+        run: |
+          set -o pipefail
+          docker build -t hermitbox-release .
+          docker run --rm hermitbox-release --version
+          docker tag hermitbox-release hermitbox-static-test
+          docker tag hermitbox-release hermitbox-one-box-release
+          docker save hermitbox-release hermitbox-static-test hermitbox-one-box-release \
+            | gzip -1 > "$RUNNER_TEMP/ci-release-build/hermitbox-release-image.tar.gz"
+          (cd "$RUNNER_TEMP/ci-release-build" && sha256sum -- * > SHA256SUMS && du -h -- *)
+      # A rerun of this job replaces its own artifact: upload-evidence overwrites on its retry.
+      - uses: ./.github/actions/upload-evidence
+        with:
+          name: ci-release-build
+          path: ${{ runner.temp }}/ci-release-build/
+          compression-level: '0'
+          if-no-files-found: error
+          # A consumer can be rerun 30 days after the original run and still wait for a runner.
+          retention-days: '35'
+
+  e2e:
+    name: Control end to end
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    services:
+      postgres:
+        image: mirror.gcr.io/library/postgres:17-alpine
+        env:
+          POSTGRES_USER: hermitbox
+          POSTGRES_PASSWORD: hermitbox-test
+          POSTGRES_DB: hermitbox
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U hermitbox"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgres://hermitbox:hermitbox-test@127.0.0.1:5432/hermitbox
+      HERMITBOX_SANDBOX_AGENT_IMAGE: hermitbox-sandbox-agent-test:local
+      S3_TEST_ENDPOINT: http://127.0.0.1:9000
+      S3_TEST_CONTAINER: hermitbox-s3
+      HERMITBOXD_SUDO: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: site/.node-version
+      - run: rustup toolchain install
+      - run: bun install --frozen-lockfile
+      - name: Pull the test images
+        run: |
+          sh scripts/pull-rustfs-test.sh
+          sh scripts/pull-rustfs.sh
+          for image in mirror.gcr.io/library/alpine:3.22 mirror.gcr.io/library/docker:29-dind mirror.gcr.io/rivetdev/sandbox-agent:0.5.5-full; do
+            for wait in 2 5 10 20 40 0; do
+              docker pull -q "$image" && break
+              [ "$wait" = 0 ] && exit 1
+              sleep "$wait"
+            done
+          done
+          docker tag mirror.gcr.io/library/alpine:3.22 alpine:3.22
+          docker tag mirror.gcr.io/library/docker:29-dind docker:29-dind
+          docker tag mirror.gcr.io/rivetdev/sandbox-agent:0.5.5-full rivetdev/sandbox-agent:0.5.5-full
+      - name: Build an image without shell or utilities
+        run: |
+          printf 'FROM scratch\n' > "$RUNNER_TEMP/empty.Dockerfile"
+          docker build -t alpine:hermitbox-empty -f "$RUNNER_TEMP/empty.Dockerfile" "$RUNNER_TEMP"
+      - name: Build the TLS sandbox fixture
+        run: |
+          printf 'FROM mirror.gcr.io/library/alpine:3.22\nRUN apk add --no-cache openssl busybox-extras ca-certificates git curl\n' > "$RUNNER_TEMP/tls.Dockerfile"
+          docker build -t alpine:hermitbox-tls -f "$RUNNER_TEMP/tls.Dockerfile" "$RUNNER_TEMP"
+      - name: Start an S3 store
+        run: >-
+          docker run -d --name hermitbox-s3 -p 9000:9000 -e RUSTFS_ACCESS_KEY=blockly-test
+          -e RUSTFS_SECRET_KEY=blockly-test-secret ghcr.io/rustfs/rustfs:1.0.0 /data
+      - name: Fetch the build job's daemon and release image
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ci-release-build
+          path: ${{ runner.temp }}/ci-release-build
+          digest-mismatch: error
+      # An artifact keeps no file mode, so the daemon is installed executable.
+      - name: Take the static daemon for isolated nodes from the release image
+        id: static
+        run: |
+          (cd "$RUNNER_TEMP/ci-release-build" && sha256sum -c SHA256SUMS)
+          install -D -m 0755 "$RUNNER_TEMP/ci-release-build/hermitboxd-debug" target/debug/hermitboxd
+          gzip -dc "$RUNNER_TEMP/ci-release-build/hermitbox-release-image.tar.gz" | docker load
+          rm "$RUNNER_TEMP/ci-release-build/hermitbox-release-image.tar.gz"
+          id=$(docker create hermitbox-static-test)
+          docker cp "$id:/hermitboxd" "$RUNNER_TEMP/hermitboxd"
+          docker cp "$id:/usr/local/bin/hermitbox" "$RUNNER_TEMP/hermitbox-cli"
+          docker cp "$id:/usr/local/lib/hermitbox/hermitbox-agent" "$RUNNER_TEMP/hermitbox-agent"
+          docker cp "$id:/usr/local/lib/hermitbox/agentos" "$RUNNER_TEMP/agentos"
+          sudo install -d -m 0755 /usr/local/lib/hermitbox
+          sudo mv "$RUNNER_TEMP/agentos" /usr/local/lib/hermitbox/agentos
+          sudo chown -R root:root /usr/local/lib/hermitbox/agentos
+          echo "HERMITBOX_AGENTOS_DISTRIBUTION=/usr/local/lib/hermitbox/agentos" >> "$GITHUB_ENV"
+          docker rm "$id"
+          sudo install -D -m 0755 "$RUNNER_TEMP/hermitbox-agent" /usr/local/lib/hermitbox/hermitbox-agent
+          docker builder prune --all --force
+          df -h .
+      - name: Check live provider credentials
+        # Live infrastructure credentials are only read by a trusted main push. Do not use
+        # a prior step's mutable environment flag as the trust decision.
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          HETZNER_TOKEN: ${{ secrets.HERMITBOX_HETZNER_TOKEN }}
+        run: |
+          if [ -n "$HETZNER_TOKEN" ]; then
+            echo 'HAS_HETZNER=true' >> "$GITHUB_ENV"
+          else
+            echo '::notice::Skipping Hetzner live provisioning because HERMITBOX_HETZNER_TOKEN is absent'
+          fi
+      # The box installs the released CLI and joins only on a release-signed bootstrap offer, so
+      # control hands it the release's own hermitboxd and hermitbox-agent with their signature, not this
+      # run's build. join.sh and daemon.json are this checkout's: a change to either needs a new
+      # release before the live step can pass again. The release of this version is published
+      # only after this run passes (release.yml), so a commit that bumps the version has no
+      # release yet: the live step skips, visibly, and the next push to main runs it on the
+      # release. Requiring it here would block the release that unblocks it.
+      - name: Fetch the release-signed bootstrap
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && env.HAS_HETZNER == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
+          if gh release view "v$version" -R "$GITHUB_REPOSITORY" > /dev/null 2> "$RUNNER_TEMP/release.err"; then
+            gh release download "v$version" -R "$GITHUB_REPOSITORY" -D "$RUNNER_TEMP/release" \
+              -p hermitboxd -p hermitbox-agent -p hermitboxd.bootstrap.sig -p SHA256SUMS
+            (cd "$RUNNER_TEMP/release" && sha256sum -c --ignore-missing --quiet SHA256SUMS)
+            chmod 0755 "$RUNNER_TEMP/release/hermitboxd" "$RUNNER_TEMP/release/hermitbox-agent"
+            echo 'HAS_RELEASE_BOOTSTRAP=true' >> "$GITHUB_ENV"
+          elif grep -q 'release not found' "$RUNNER_TEMP/release.err"; then
+            echo "::notice::Skipping Hetzner live provisioning because v$version isn't released yet; its release follows this run, and the next push to main runs the live step on it"
+          else
+            cat "$RUNNER_TEMP/release.err"
+            exit 1
+          fi
+      - name: Hetzner acquire, sandbox and release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && env.HAS_HETZNER == 'true' && env.HAS_RELEASE_BOOTSTRAP == 'true'
+        env:
+          HERMITBOX_HETZNER_TOKEN: ${{ secrets.HERMITBOX_HETZNER_TOKEN }}
+          HERMITBOXD_STATIC_BIN: ${{ runner.temp }}/release/hermitboxd
+          HERMITBOX_AGENT_BIN: ${{ runner.temp }}/release/hermitbox-agent
+        run: bun test control/e2e/hetzner.e2e.test.ts
+      - name: Compose service and persistent credentials
+        if: ${{ !cancelled() && steps.static.outcome == 'success' }}
+        run: bun control/bench/compose-image.ts
+      - name: Prepare Python agent acceptance
+        if: ${{ !cancelled() && steps.static.outcome == 'success' }}
+        run: |
+          python3 -m venv .venv-agent-python
+          .venv-agent-python/bin/pip install -e sdk/python
+      - name: Build the site and Node SDK for live callers
+        if: ${{ !cancelled() && steps.static.outcome == 'success' }}
+        id: site
+        run: |
+          bun run --cwd sdk/typescript build
+          bun site/check.ts
+      - name: Save the static site and file review
+        if: ${{ !cancelled() && steps.site.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: hermitbox-site-review
+          path: |
+            site/dist/
+            site/review/
+          if-no-files-found: error
+      - name: Validate hosting files and run welcome callers
+        if: ${{ !cancelled() && steps.static.outcome == 'success' }}
+        shell: bash
+        run: |
+          umask 077
+          hosting_log="$RUNNER_TEMP/hosting-acceptance.log"
+          report_hosting_failure() {
+            status=$?
+            if [ "$status" -ne 0 ] && [ -f "$hosting_log" ]; then
+              {
+                printf '\n### Hosting acceptance failure\n\n```text\n'
+                tail -n 40 "$hosting_log"
+                printf '\n```\n'
+              } >> "$GITHUB_STEP_SUMMARY"
+              message=$(tail -n 40 "$hosting_log")
+              message=${message//'%'/'%25'}
+              message=${message//$'\r'/'%0D'}
+              message=${message//$'\n'/'%0A'}
+              printf '::error title=Hosting acceptance failed::%s\n' "$message"
+            fi
+            return "$status"
+          }
+          trap report_hosting_failure EXIT
+          sudo apt-get update 2>&1 | tee "$hosting_log"
+          sudo apt-get install -y "$HERMITBOX_CLOUD_INIT_PACKAGE" 2>&1 | tee -a "$hosting_log"
+          bun control/tools/hosting-validate.ts 2>&1 | tee -a "$hosting_log"
+          bun control/bench/hosting-image.ts 2>&1 | tee -a "$hosting_log"
+      # These carry the same condition as the suite they feed: a live Hetzner failure above must
+      # not skip them, or the suite runs without its images and fails for the wrong reason.
+      - name: Prepare native tool host policy
+        if: ${{ !cancelled() && steps.static.outcome == 'success' }}
+        run: |
+          sudo modprobe fuse
+          if [ -r /sys/module/apparmor/parameters/enabled ] && [ "$(cat /sys/module/apparmor/parameters/enabled)" = Y ]; then
+            if ! command -v apparmor_parser > /dev/null; then
+              sudo apt-get update
+              sudo apt-get install -y apparmor
+            fi
+            sudo apparmor_parser -r deploy/hermitbox-native-tools.apparmor
+            echo 'HERMITBOX_NATIVE_TOOLS_APPARMOR=hermitbox-native-tools' >> "$GITHUB_ENV"
+          fi
+          sudo install -m 600 deploy/native-tools-seccomp.json /usr/local/lib/hermitbox/native-tools-seccomp.json
+          npm ci --ignore-scripts --prefix templates/browser
+      # The templates' base images come from registries that refuse a pull now and then (a mirror
+      # under a burst, Microsoft's registry answering 503), and a build that fails on its FROM
+      # line fails the whole suite. Each base is pulled first, with the same retries as above;
+      # the Dockerfiles name them by digest, so the build then finds every base local.
+      - name: Pull the template base images
+        if: ${{ !cancelled() && steps.static.outcome == 'success' }}
+        run: |
+          while read -r image; do
+            for wait in 2 5 10 20 40 0; do
+              docker pull -q "$image" && break
+              [ "$wait" = 0 ] && exit 1
+              sleep "$wait"
+            done
+          done < <(sed -n 's/^FROM \([^ ]*[.][^ ]*\).*/\1/p' templates/*/Dockerfile | sort -u)
+      - name: Build native tool templates
+        if: ${{ !cancelled() && steps.static.outcome == 'success' }}
+        run: |
+          python3 -m unittest discover -s templates/native-tools -p '*_test.py'
+          mkdir -p templates/native-tools/cache
+          while IFS=$'\t' read -r name url digest; do
+            archive="templates/native-tools/cache/$name.download"
+            curl --config .github/download.curlrc -fsSL "$url" -o "$archive"
+            printf '%s  %s\n' "$digest" "$archive" | sha256sum -c -
+          done < <(jq -r '.[] | [.name, .url, .sha256] | @tsv' templates/native-tools/artifacts.json)
+          docker build -t alpine:hermitbox-native-tools -f templates/native-tools/Dockerfile .
+          docker build -t alpine:hermitbox-desktop --build-arg NATIVE_IMAGE=alpine:hermitbox-native-tools templates/desktop
+          docker build -t alpine:hermitbox-rclone-tools --build-arg NATIVE_IMAGE=alpine:hermitbox-native-tools -f templates/native-tools/rclone.Dockerfile templates/native-tools
+          docker build -t alpine:hermitbox-browser templates/browser
+      - name: Build the interpreter templates
+        if: ${{ !cancelled() && steps.static.outcome == 'success' }}
+        run: |
+          docker build -t alpine:hermitbox-python-interpreter templates/python-interpreter
+          docker build -t alpine:hermitbox-node-interpreter templates/node-interpreter
+      - name: Prepare the OpenOrange provider proposal
+        if: ${{ !cancelled() && steps.static.outcome == 'success' }}
+        run: bun control/tools/open-orange-patch.ts
+      - run: bun run e2e --reporter=junit --reporter-outfile "$RUNNER_TEMP/e2e.xml"
+        if: ${{ !cancelled() && steps.static.outcome == 'success' }}
+        env:
+          HERMITBOX_PYTHON: ${{ github.workspace }}/.venv-agent-python/bin/python
+          HERMITBOX_MCP_CLI: ${{ runner.temp }}/hermitbox-cli
+          HERMITBOXD_BIN: ${{ github.workspace }}/target/debug/hermitboxd
+          HERMITBOXD_STATIC_BIN: ${{ runner.temp }}/hermitboxd
+          HERMITBOX_INTERPRETER_MEASUREMENTS: ${{ runner.temp }}/interpreter-measurements.json
+          HERMITBOX_INTERPRETER_IMAGE_MEASUREMENTS: ${{ runner.temp }}/interpreter-create-to-image.json
+          HERMITBOX_NATIVE_MEASUREMENTS: ${{ runner.temp }}/native-tools-measurements.json
+          HERMITBOX_COMPARE_LINKS: ${{ runner.temp }}/compare-links.json
+          HERMITBOX_NATIVE_TOOLS_SECCOMP: /usr/local/lib/hermitbox/native-tools-seccomp.json
+      - name: Save native tool measurements and citations
+        if: always()
+        uses: ./.github/actions/upload-evidence
+        with:
+          name: native-tools-measurements
+          path: |
+            ${{ runner.temp }}/native-tools-measurements.json
+            ${{ runner.temp }}/compare-links.json
+            ${{ runner.temp }}/e2e.xml
+          if-no-files-found: error
+      - name: Summarize native tool measurements
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/native-tools-measurements.json" ]; then
+            jq '.after.summary' "$RUNNER_TEMP/native-tools-measurements.json" >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Save interpreter measurements
+        if: always()
+        uses: ./.github/actions/upload-evidence
+        with:
+          name: interpreter-measurements
+          path: |
+            ${{ runner.temp }}/interpreter-measurements.json
+            ${{ runner.temp }}/interpreter-create-to-image.json
+          if-no-files-found: error
+      - name: Summarize interpreter measurements
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/interpreter-measurements.json" ]; then
+            jq '.summary' "$RUNNER_TEMP/interpreter-measurements.json" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+
+      - name: Agent suite on the wasm tier
+        if: ${{ !cancelled() && steps.static.outcome == 'success' }}
+        run: bun test control/e2e/agent.e2e.test.ts control/e2e/wasm.e2e.test.ts control/e2e/field.e2e.test.ts
+        env:
+          HERMITBOX_TEST_TIER: wasm
+          HERMITBOXD_SUDO: '0'
+          HERMITBOX_PYTHON: ${{ github.workspace }}/.venv-agent-python/bin/python
+          HERMITBOX_MCP_CLI: ${{ runner.temp }}/hermitbox-cli
+          HERMITBOXD_BIN: ${{ runner.temp }}/hermitboxd
+      - name: Two isolated nodes as root
+        if: ${{ !cancelled() && steps.static.outcome == 'success' }}
+        env:
+          HERMITBOXD_STATIC_BIN: ${{ runner.temp }}/hermitboxd
+        run: sudo -E env "PATH=$PATH" "$(command -v bun)" test control/e2e/fleet-two-node.e2e.test.ts
+
+      - name: Fetch the pinned celld and rusty_v8 archives
+        if: ${{ !cancelled() && steps.static.outcome == 'success' }}
+        id: celld-assets
+        env:
+          HERMITBOX_ASSET_API_TOKEN: ${{ github.token }}
+        run: |
+          export CURL_HOME="$RUNNER_TEMP/hermitbox-upstream-curl"
+          install -d -m 700 "$CURL_HOME"
+          install -m 600 .github/download.curlrc "$CURL_HOME/.curlrc"
+          while IFS=$'\t' read -r name url source digest; do
+            sh integrations/celld/upstream/fetch-asset.sh "$url" "$source" "$digest" "$RUNNER_TEMP/$name.gz"
+          done < <(jq -r '.[] | [.name, .url, .source, .sha256] | @tsv' integrations/celld/upstream/releases.json)
+      - name: Install the pinned celld public release
+        if: ${{ !cancelled() && steps.celld-assets.outcome == 'success' }}
+        id: celld
+        run: |
+          gzip -dc "$RUNNER_TEMP/celld.gz" > "$RUNNER_TEMP/celld"
+          chmod +x "$RUNNER_TEMP/celld"
+          "$RUNNER_TEMP/celld" --version
+      - name: Build the versioned sandbox-agent template
+        if: ${{ !cancelled() && steps.static.outcome == 'success' }}
+        run: docker build -t "$HERMITBOX_SANDBOX_AGENT_IMAGE" integrations/rivet/template
+      - name: Build the public Rivet and agentOS patches
+        if: ${{ !cancelled() && steps.static.outcome == 'success' }}
+        run: bun integrations/rivet/upstream/check.ts "$RUNNER_TEMP/hermitbox-rivet-patches"
+      - name: Build the public celld engine patch
+        if: ${{ !cancelled() && steps.celld-assets.outcome == 'success' }}
+        env:
+          CURL_HOME: ${{ runner.temp }}/hermitbox-upstream-curl
+          RUSTY_V8_ARCHIVE: ${{ runner.temp }}/rusty-v8.gz
+        run: bun integrations/celld/upstream/check.ts "$RUNNER_TEMP/hermitbox-celld-patch"
+      - name: Rivet self-hosted actor and celld Worker
+        if: ${{ !cancelled() && steps.celld.outcome == 'success' }}
+        env:
+          CELLD_BIN: ${{ runner.temp }}/celld
+          CELLD_ESBUILD: ${{ github.workspace }}/node_modules/.bin/esbuild
+          HERMITBOX_CELLD_MEASUREMENTS: ${{ runner.temp }}/celld-native-measurements.json
+          HERMITBOX_DOCKER_SPIKE_REPORT: ${{ runner.temp }}/docker-api-spike.json
+          HERMITBOXD_BIN: ${{ github.workspace }}/target/debug/hermitboxd
+        run: bun run integration:e2e
+
+      - name: Save native celld measurements
+        if: always()
+        uses: ./.github/actions/upload-evidence
+        with:
+          name: celld-native-measurements
+          path: |
+            ${{ runner.temp }}/celld-native-measurements.json
+            ${{ runner.temp }}/docker-api-spike.json
+          if-no-files-found: error
+
+      - name: Configure the isolated lease test host
+        if: ${{ !cancelled() && steps.static.outcome == 'success' }}
+        id: lease-host
+        run: |
+          sudo python3 - <<'PYCFG'
+          import json
+          from pathlib import Path
+          p = Path('/etc/docker/daemon.json')
+          config = json.loads(p.read_text()) if p.exists() else {}
+          config['exec-opts'] = ['native.cgroupdriver=cgroupfs']
+          p.write_text(json.dumps(config))
+          PYCFG
+          sudo systemctl restart docker
+          docker start hermitbox-s3
+          for id in $(docker ps -aq --filter ancestor=mirror.gcr.io/library/postgres:17-alpine); do
+            docker start "$id"
+            for attempt in $(seq 1 30); do
+              docker exec "$id" pg_isready -U hermitbox && break
+              [ "$attempt" = 30 ] && exit 1
+              sleep 1
+            done
+          done
+      - name: Store cut, watchdog and conditional recovery
+        if: ${{ !cancelled() && steps.lease-host.outcome == 'success' }}
+        env:
+          HERMITBOX_LEASE_E2E: '1'
+          HERMITBOXD_BIN: ${{ github.workspace }}/target/debug/hermitboxd
+          HERMITBOX_LEASE_MEASUREMENTS: ${{ runner.temp }}/store-lease-measurements.json
+        run: bun test control/e2e/store-lease.e2e.test.ts
+      - name: Lease measurements
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/store-lease-measurements.json" ]; then cat "$RUNNER_TEMP/store-lease-measurements.json" >> "$GITHUB_STEP_SUMMARY"; fi
+      # The native tool and interpreter templates on the gvisor tier, with runsc at
+      # deploy/gvisor.json's pin registered with this runner's Docker. Last: registering restarts it.
+      - name: Register gVisor's runsc for the tool templates
+        if: ${{ !cancelled() && steps.static.outcome == 'success' }}
+        id: gvisor-host
+        run: |
+          sudo deploy/gvisor.sh
+          docker start hermitbox-s3
+          for id in $(docker ps -aq --filter ancestor=mirror.gcr.io/library/postgres:17-alpine); do
+            docker start "$id"
+            for attempt in $(seq 1 30); do
+              docker exec "$id" pg_isready -U hermitbox && break
+              [ "$attempt" = 30 ] && exit 1
+              sleep 1
+            done
+          done
+      - name: Native tool and interpreter templates on the gvisor tier
+        if: ${{ !cancelled() && steps.gvisor-host.outcome == 'success' }}
+        env:
+          HERMITBOX_TEST_GVISOR: '1'
+          HERMITBOX_GVISOR_TOOLS: ${{ runner.temp }}/gvisor-tools.json
+          HERMITBOXD_BIN: ${{ github.workspace }}/target/debug/hermitboxd
+          HERMITBOXD_STATIC_BIN: ${{ runner.temp }}/hermitboxd
+          HERMITBOX_NATIVE_TOOLS_SECCOMP: /usr/local/lib/hermitbox/native-tools-seccomp.json
+        run: bun test control/e2e/gvisor-tools.e2e.test.ts
+      - name: gVisor tool template results
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/gvisor-tools.json" ]; then cat "$RUNNER_TEMP/gvisor-tools.json"; cat "$RUNNER_TEMP/gvisor-tools.json" >> "$GITHUB_STEP_SUMMARY"; fi
+      - name: Measure process, container, gVisor and Wasm
+        if: inputs.measure_hermitbox
+        env:
+          HERMITBOXD_BIN: ${{ github.workspace }}/target/debug/hermitboxd
+          HERMITBOXD_STATIC_BIN: ${{ runner.temp }}/hermitboxd
+          HERMITBOX_IMAGE_TEST: hermitbox-static-test:latest
+        run: |
+          python3 -m unittest discover -s control/tools -p 'tier_memory_test.py'
+          bun control/bench/baseline-host.ts "$RUNNER_TEMP/hermitbox-host-baseline"
+          tee -a "$GITHUB_STEP_SUMMARY" < "$RUNNER_TEMP/hermitbox-host-baseline.md"
+      - name: Measure idle server zswap compression
+        if: inputs.measure_hermitbox
+        run: |
+          python3 -m unittest discover -s control/tools -p 'baseline_zswap_test.py'
+          sudo --preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT,RUNNER_TEMP \
+            python3 control/tools/baseline-zswap.py "$RUNNER_TEMP/hermitbox-zswap-baseline.json" --node "$(command -v node)"
+          {
+            printf '\n| Measurement | State | Result |\n| --- | --- | --- |\n'
+            jq -r '"| zswap | " + .status + " | " + ((.logicalToCompressedRatio // .reason // "") | tostring) + " |"' \
+              "$RUNNER_TEMP/hermitbox-zswap-baseline.json"
+          } >> "$GITHUB_STEP_SUMMARY"
+          jq -r '
+            def number_value: numbers // "unavailable";
+            def safe_reason:
+              if .reason | IN(
+                "requires a disposable GitHub-hosted runner",
+                "requires an Ubuntu 24.04 runner",
+                "requires sudo from the ordinary runner user",
+                "the development server requires an ordinary runner UID and GID",
+                "runner temporary directory is unavailable",
+                "memory.stat lacks zswap or zswapped for the measurement cgroup",
+                "host kernel exposes no zswap enable setting",
+                "host kernel reports an unknown zswap enable state",
+                "host cgroup v2 does not enable the top-level memory controller",
+                "cgroup v2 does not expose reclaim, swap and freeze for the fixture",
+                "host could not activate an owned scratch swap file",
+                "the cgroup zswap counters did not stabilize",
+                "reclaim did not place at least 1 MiB of new pages in the zswap pool"
+              ) then .reason
+              elif (.reason | type) == "string" and (.reason | startswith("memory.reclaim refused with ")) then
+                "memory.reclaim refused the request"
+              else "reason unavailable"
+              end;
+            if .status == "measured" then
+              "zswap measured, logical-to-compressed ratio \(.logicalToCompressedRatio | number_value), new logical bytes \(.newLogicalBytes | number_value), new compressed bytes \(.newCompressedBytes | number_value)"
+            elif .status == "unsupported" or .status == "unconfirmed" then
+              "zswap \(.status), logical-to-compressed ratio unavailable (\(safe_reason))"
+            else "zswap measurement failed"
+            end
+          ' "$RUNNER_TEMP/hermitbox-zswap-baseline.json"
+      - name: Retain the host baseline
+        if: ${{ !cancelled() && inputs.measure_hermitbox }}
+        uses: ./.github/actions/upload-evidence
+        with:
+          name: hermitbox-host-baseline
+          path: |
+            ${{ runner.temp }}/hermitbox-host-baseline.*
+            ${{ runner.temp }}/hermitbox-zswap-baseline.json
+          if-no-files-found: error
+
+  one-box:
+    name: One box and Action
+    needs: build
+    env:
+      HERMITBOX_HTTP_DIAGNOSTICS: '1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+      - run: bun install --frozen-lockfile
+      - name: Build the CLI with the preview signing identity
+        run: |
+          openssl genpkey -algorithm ED25519 -out "$RUNNER_TEMP/preview.key"
+          openssl pkey -in "$RUNNER_TEMP/preview.key" -pubout -out "$RUNNER_TEMP/preview.pub"
+          HERMITBOX_PREVIEW_PUBLIC_KEY="$(cat "$RUNNER_TEMP/preview.pub")" bun run release:build
+      - name: Fetch the build job's daemon and release image
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ci-release-build
+          path: ${{ runner.temp }}/ci-release-build
+          digest-mismatch: error
+      # The image archive is the one the host install below loads again.
+      - name: Take the static agent release asset from the release image
+        run: |
+          (cd "$RUNNER_TEMP/ci-release-build" && sha256sum -c SHA256SUMS)
+          install -m 0755 "$RUNNER_TEMP/ci-release-build/hermitboxd-debug" dist/hermitboxd
+          mv "$RUNNER_TEMP/ci-release-build/hermitbox-release-image.tar.gz" "$RUNNER_TEMP/hermitbox-one-box-image.tar.gz"
+          gzip -dc "$RUNNER_TEMP/hermitbox-one-box-image.tar.gz" | docker load
+          id=$(docker create hermitbox-one-box-release)
+          docker cp "$id:/usr/local/lib/hermitbox/hermitbox-agent" dist/hermitbox-agent
+          mkdir "$RUNNER_TEMP/release-lib"
+          docker cp "$id:/usr/local/lib/hermitbox/namespaces" "$RUNNER_TEMP/release-lib/namespaces"
+          sh deploy/namespace-archive.sh "$RUNNER_TEMP/release-lib" dist/hermitbox-namespaces.tar.gz
+          docker cp "$id:/hermitboxd" "$RUNNER_TEMP/hermitboxd-k14"
+          docker cp "$id:/usr/local/lib/hermitbox/agentos" "$RUNNER_TEMP/agentos"
+          sudo install -d -m 0755 /usr/local/lib/hermitbox
+          sudo mv "$RUNNER_TEMP/agentos" /usr/local/lib/hermitbox/agentos
+          sudo chown -R root:root /usr/local/lib/hermitbox/agentos
+          echo "HERMITBOX_AGENTOS_DISTRIBUTION=/usr/local/lib/hermitbox/agentos" >> "$GITHUB_ENV"
+          docker rm -v "$id"
+          docker image rm hermitbox-release hermitbox-static-test hermitbox-one-box-release
+      - name: Prepare the unreleased build artifacts
+        run: |
+          # Placement still needs real disk above its host floor.
+          # The image archive and SDK fixtures coexist with the host's five GiB disk reserve.
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
+          df -h .
+          head -c 64 /dev/zero > dist/hermitboxd.sig
+          head -c 64 /dev/zero > dist/hermitboxd.bootstrap.sig
+          bun control/tools/server-sign.ts dist "$RUNNER_TEMP/preview.key" x64
+          rm "$RUNNER_TEMP/preview.key"
+          (cd dist && sha256sum -- * > SHA256SUMS)
+          docker pull -q mirror.gcr.io/library/alpine:3.22
+          docker tag mirror.gcr.io/library/alpine:3.22 alpine:3.22
+          docker pull -q mirror.gcr.io/library/node:22
+          docker tag mirror.gcr.io/library/node:22 node:22
+          python3 -m http.server 9876 --bind 127.0.0.1 --directory dist > "$RUNNER_TEMP/artifact-server.log" 2>&1 &
+          printf 'Defaults env_keep += "HERMITBOX_RELEASE_BASE_URL HERMITBOX_DOMAIN HERMITBOX_PROBE_DIAGNOSTICS"\n' | sudo tee /etc/sudoers.d/hermitbox-ci-artifacts >/dev/null
+      - name: Boot cloud-init distribution matrix
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        env:
+          HERMITBOX_CLOUD_INIT_IMAGE_ARCHIVE: ${{ runner.temp }}/hermitbox-one-box-image.tar.gz
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qemu-system-x86 qemu-utils cloud-image-utils genisoimage "$HERMITBOX_CLOUD_INIT_PACKAGE"
+          bun control/bench/hosting-cloud-init.ts
+      - name: One-command HTTPS install and Pebble renewal
+        id: up
+        env:
+          HERMITBOX_PROBE_DIAGNOSTICS: '1'
+        run: bash deploy/server-acme-acceptance.sh http://127.0.0.1:9876
+      - name: Run hello through the compiled CLI
+        env:
+          HERMITBOX_API_URL: http://127.0.0.1:8082
+          HERMITBOX_API_KEY: ${{ steps.up.outputs.key }}
+        run: |
+          [ "$(dist/hermitbox run --image alpine:3.22 -- echo hello)" = hello ]
+      - uses: ./action
+        with:
+          url: http://127.0.0.1:8082
+          key: ${{ steps.up.outputs.key }}
+          image: alpine:3.22
+          run: echo hello
+          snapshot: 'true'
+        env:
+          HERMITBOX_ACTION_CLI: ${{ github.workspace }}/dist/hermitbox
+      - name: Python against the one-box control
+        env:
+          HERMITBOX_API_URL: http://127.0.0.1:8082
+          HERMITBOX_API_KEY: ${{ steps.up.outputs.key }}
+        run: |
+          python3 -m venv .venv-python
+          .venv-python/bin/pip install -e sdk/python
+          .venv-python/bin/python -m unittest discover -s sdk/python/test -v
+          .venv-python/bin/python sdk/python/e2e/handles.py
+          bun control/tools/readme-example.ts sdk/typescript/README.md ts bun -
+          bun control/tools/readme-example.ts sdk/python/README.md python .venv-python/bin/python -
+      # The installed unit's hermitboxd proved kernel network policy for process sandboxes, as
+      # the root installed acceptance on main checks too.
+      - name: Kernel network policy in the installed server's hermitboxd
+        run: sh deploy/server-network-policy.sh
+
+      - name: Install and repeat the release image on the host
+        if: ${{ !cancelled() && steps.up.outcome == 'success' }}
+        run: |
+          trap 'sudo python3 control/tools/image-diagnostics.py /var/lib/hermitbox-image' ERR
+          sudo systemctl stop hermitbox-api-tls hermitbox-edge hermitbox-control hermitboxd hermitbox-postgres hermitbox-store
+          docker image rm mirror.gcr.io/library/node:22
+          gzip -dc "$RUNNER_TEMP/hermitbox-one-box-image.tar.gz" | docker load
+          rm "$RUNNER_TEMP/hermitbox-one-box-image.tar.gz"
+          df -h .
+          sudo dist/hermitbox up --image hermitbox-one-box-release --domain sandboxes.example.com
+          curl -fsS http://127.0.0.1:8080/healthz | jq -e '.isolation == "container"'
+          [ "$(HERMITBOX_API_URL=http://127.0.0.1:8080 dist/hermitbox run --image alpine:3.22 -- echo hello)" = hello ]
+          sudo dist/hermitbox up --image hermitbox-one-box-release --domain sandboxes.example.com
+          [ "$(HERMITBOX_API_URL=http://127.0.0.1:8080 dist/hermitbox run --image alpine:3.22 -- echo hello)" = hello ]
+
+      - name: Service journals on failure
+        if: failure()
+        run: |
+          sudo journalctl -u hermitbox-api-tls -u hermitbox-control -u hermitbox-edge -u hermitbox-postgres -u hermitbox-store -u hermitboxd --no-pager -n 150
+          free -m
+          ps -eo pid,ppid,comm,rss --sort=-rss | head -20
+          sudo journalctl -k --since '-5 min' --no-pager -n 100 | grep -Ei 'oom|killed process|out of memory' || true
+          bun -e '
+            import { edgeConfig } from "./edge/src/config.ts"
+            import { SECOND_MS } from "./control/src/durations.ts"
+            const config = edgeConfig({ HERMITBOX_EDGE_TOKEN: "diagnostics".repeat(4) })
+            try {
+              const response = await fetch("http://" + config.metricsHost + ":" + config.metricsPort + "/metrics", {
+                signal: AbortSignal.timeout(5 * SECOND_MS),
+              })
+              if (!response.ok) throw new Error("Metrics unavailable")
+              console.log(await response.text())
+            } catch { console.log("Edge metrics unavailable") }
+          '
+      - name: Stop the loopback Pebble fixture
+        if: always()
+        run: bash deploy/server-acme-acceptance.sh cleanup

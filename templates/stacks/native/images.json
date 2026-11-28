@@ -1,0 +1,13 @@
+{
+  "go": "mirror.gcr.io/library/golang:1.27.4-alpine@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280",
+  "ruby": "mirror.gcr.io/library/ruby:4.0-alpine@sha256:9d3416708d4f434a62bf265a865deab75d376cc1d260c71651c9fb8708dbb2e7",
+  "php": "mirror.gcr.io/library/php:8.5-cli-alpine@sha256:b9d7db51a2b83c41420ba04de0b90e6078d4b6440e5cc480fc4dc51b18e0b6db",
+  "rust": "mirror.gcr.io/library/rust:1.99.1-alpine3.24@sha256:27cd9befd4a05d6f6eb407c3e28365f5092f008bfc5946207cca76ae5179ef23",
+  "java": "mirror.gcr.io/library/eclipse-temurin:21-jdk-alpine@sha256:c07bb82e004a166b5d3d63b84ad70e2e822f228505e2e0c0b8dfdc2890d22f13",
+  "dotnet": "mcr.microsoft.com/dotnet/sdk:10.0-alpine@sha256:0294f285d062afacc8b5f6d7febb0cd4ee879320e5585fa15f2f4ebf1feb9ba7",
+  "llama": "ghcr.io/ggml-org/llama.cpp:server@sha256:b0cd5490eefff30b40dcd47f7249a7d7211136908f73fe440a2a86b35a22b23b",
+  "elixir": "mirror.gcr.io/library/elixir:1.20.5-otp-29-alpine@sha256:4d35769da01630e0e623a439a6487b892f724b8698bd98fbefdd487048e5f909",
+  "mysql": "mirror.gcr.io/library/mysql:8.4.13.1@sha256:8c233bad33d520a7aae1c1e619c3a9775f4a1ba2d463d692fada04ec7f40be00",
+  "mongodb": "mirror.gcr.io/library/mongo:8.0.38-noble@sha256:52afee5c058069f3b4c1517eaf65a8326d9f58ce4ef4fd076043b8eab6905112",
+  "desktop": "docker.io/jlesage/baseimage-gui:debian-12-v4.15.0@sha256:9649ba8d2ba6618905a6eaaf1f5328817fea6bd7568750c5fc59e81105c4635c"
+}

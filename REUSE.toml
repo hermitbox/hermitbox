@@ -1,0 +1,73 @@
+# What isn't Rust and can't carry its own license lines (configuration, fixtures, the lockfile,
+# docs, the API's description, CI): all of it is hermitboxd's, under the same license as the code,
+# apart from what customers embed (below).
+# `reuse lint` checks every file is covered, by its own lines or by this.
+version = 1
+
+[[annotations]]
+path = "site/notices/svelte-MIT.txt"
+precedence = "override"
+SPDX-FileCopyrightText = "2016-23 Svelte contributors (see retained notice)"
+SPDX-License-Identifier = "MIT"
+
+[[annotations]]
+path = "**"
+precedence = "closest"
+SPDX-FileCopyrightText = "2026 The Hermitbox Authors"
+SPDX-License-Identifier = "AGPL-3.0-only"
+
+# What a customer embeds or copies into their own project (the SDKs, the integrations, the
+# Action and the stack templates) is Apache-2.0, so using it puts no AGPL terms on their code.
+# Later tables win, so this one comes straight after the default.
+[[annotations]]
+path = ["sdk/**", "integrations/**", "action/**", "templates/stacks/**"]
+precedence = "closest"
+SPDX-FileCopyrightText = "2026 The Hermitbox Authors"
+SPDX-License-Identifier = "Apache-2.0"
+
+# Compiled from bpf/network.bpf.c by bpf/build.sh; they carry that source's licence.
+[[annotations]]
+path = ["bpf/network.bpf.o", "bpf/rejected.bpf.o"]
+precedence = "override"
+SPDX-FileCopyrightText = "2026 The Hermitbox Authors"
+SPDX-License-Identifier = "GPL-2.0-only OR BSD-2-Clause"
+
+[[annotations]]
+path = "templates/node-interpreter/notices/canvas.txt"
+SPDX-FileCopyrightText = ["2020 LongYinan", "2015 The Chromium Authors"]
+SPDX-License-Identifier = "MIT AND BSD-3-Clause"
+
+[[annotations]]
+path = "templates/node-interpreter/notices/skia.txt"
+SPDX-FileCopyrightText = "2011 Google Inc."
+SPDX-License-Identifier = "BSD-3-Clause"
+
+[[annotations]]
+path = "templates/native-tools/notices/**"
+precedence = "override"
+SPDX-FileCopyrightText = "Upstream contributors (see each retained notice)"
+SPDX-License-Identifier = "LicenseRef-Third-Party-Notices"
+
+[[annotations]]
+path = "deploy/native-tools-seccomp.json"
+precedence = "override"
+SPDX-FileCopyrightText = "Microsoft Corporation and Docker contributors"
+SPDX-License-Identifier = "Apache-2.0"
+
+[[annotations]]
+path = "deploy/hermitbox-native-tools.apparmor"
+precedence = "override"
+SPDX-FileCopyrightText = "The Moby Authors"
+SPDX-License-Identifier = "Apache-2.0"
+
+[[annotations]]
+path = "deploy/notices/**"
+precedence = "override"
+SPDX-FileCopyrightText = "Upstream contributors (see each retained notice)"
+SPDX-License-Identifier = "LicenseRef-Third-Party-Notices"
+
+[[annotations]]
+path = "templates/process-tools/notices/**"
+precedence = "override"
+SPDX-FileCopyrightText = "Upstream contributors (see each retained notice)"
+SPDX-License-Identifier = "LicenseRef-Third-Party-Notices"

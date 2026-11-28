@@ -1,0 +1,207 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+/** Install or resume the shared supervisor on a host. Release staging precedes activation;
+ * the short lifecycle transaction never spans a foreground supervisor's lifetime. */
+import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
+import { join } from 'node:path'
+import { HTTP_FRONT_PORT } from '../../control/src/edge-headers.ts'
+import { selectedRelease } from './bundle-download.ts'
+import { type BundleMetadata, retainBundle, stageBundle } from './bundle-install.ts'
+import { option } from './sandbox.ts'
+import { activateCli, localDirectories, localSummary } from './up-local-activate.ts'
+import { inspectLocal } from './up-local-check.ts'
+import { acquireLifecycle } from './up-local-lock.ts'
+import { configuredPort, localPort } from './up-local-network.ts'
+import { localIsolation, localRequirements } from './up-local-policy.ts'
+import { followLocal, launchLocal, localReady, stopLocal } from './up-local-process.ts'
+import { installProfiles } from './up-local-profile.ts'
+import {
+  clearPendingUserUnit,
+  type LocalInstallation,
+  readInstallation,
+  readOwnedText,
+  supersedePendingUserUnit,
+  supervisor,
+  writeInstallation,
+} from './up-local-record.ts'
+import { containerPaths, userPaths } from './up-paths.ts'
+import type { Preset } from './up-preset.ts'
+import { prepareUserUnit, startUserUnit, stopUserUnit, userUnit } from './up-user-unit.ts'
+
+export function localPaths(preset: Preset) {
+  return preset === 'user' ? userPaths() : containerPaths()
+}
+export async function runInstalled(preset: Preset) {
+  const paths = localPaths(preset)
+  if (!existsSync(join(paths.config, 'installation.json')))
+    throw new Error('No managed installation; run hermitbox up')
+  const unlock = acquireLifecycle(paths.operation)
+  let child: Bun.Subprocess | undefined
+  try {
+    const record = readInstallation(paths)
+    if (!record) throw new Error('No managed installation; run hermitbox up')
+    if (supervisor(record)) throw new Error('hermitbox is already running')
+    localDirectories(paths)
+    child = launchLocal(record)
+    await localReady(record, child)
+    clearPendingUserUnit(record)
+  } catch (error) {
+    child?.kill('SIGTERM')
+    throw error
+  } finally {
+    unlock()
+  }
+  await followLocal(child)
+}
+// Called under the lifecycle lock. Repeated starts can use the same retained bundle.
+async function releaseUnitForForeground(expected: LocalInstallation, refusal: unknown) {
+  const paths = expected.paths
+  const current = readInstallation(paths)
+  if (
+    !current ||
+    current.pendingUserUnit !== expected.pendingUserUnit ||
+    !current.userUnit ||
+    current.bundle !== expected.bundle ||
+    supervisor(current) ||
+    readOwnedText(paths.unit) !== userUnit(paths)
+  )
+    throw refusal
+  // A failed enable --now may already have enabled the unit or queued a start.
+  await stopUserUnit(paths, false)
+  if (supervisor(current)) throw refusal
+  current.userUnit = false
+  delete current.pendingUserUnit
+  writeInstallation(current)
+  return current
+}
+export async function upLocal(args: string[], preset: 'user' | 'container', upgrading = false) {
+  const paths = localPaths(preset)
+  const port = configuredPort()
+  localRequirements()
+  localIsolation()
+  const observed = readInstallation(paths)
+  let initial = await inspectLocal(preset, { installation: observed })
+  // This probe and all path checks finish before the first persistent mutation.
+  mkdirSync(paths.home, { recursive: true, mode: 0o755 })
+  let unlock = acquireLifecycle(paths.operation)
+  let child: Bun.Subprocess | undefined
+  let record: LocalInstallation | undefined
+  let action = 'Keep this foreground supervisor running; use a terminal multiplexer to keep it after logout'
+  let startUnit = false
+  try {
+    const previous = readInstallation(paths)
+    if (previous && port !== undefined && port !== Number(new URL(previous.apiUrl).port || HTTP_FRONT_PORT))
+      throw new Error('The existing gateway port is immutable; migrate public API origins before changing it')
+    const require = localRequirements(previous?.require)
+    const defaultIsolation = localIsolation(previous?.defaultIsolation)
+    if (previous?.runtime !== observed?.runtime || previous?.engineSocket !== observed?.engineSocket)
+      initial = await inspectLocal(preset, { installation: previous })
+    if (upgrading && !previous) throw new Error('No managed installation; run hermitbox up first')
+    if (previous) supersedePendingUserUnit(previous)
+    if (previous && !upgrading) {
+      const engineSocket =
+        previous.engineSocket ?? (previous.runtime === 'auto' ? initial.engineSocket : undefined)
+      record = { ...previous, ...(engineSocket ? { engineSocket } : {}), require, defaultIsolation }
+      if (
+        JSON.stringify(previous.require ?? []) !== JSON.stringify(require) ||
+        JSON.stringify(previous.defaultIsolation) !== JSON.stringify(defaultIsolation) ||
+        previous.engineSocket !== record.engineSocket
+      ) {
+        if (previous.userUnit) await stopUserUnit(paths, false)
+        await stopLocal(previous)
+        record.userUnit = false
+        delete record.pendingUserUnit
+      }
+    } else {
+      localDirectories(paths)
+      const source = option(args, '--from-dir')
+      const selected = await selectedRelease(upgrading, source)
+      const staged = await stageBundle(paths, { source, ...selected })
+      try {
+        const checked = await inspectLocal(preset, {
+          bundle: staged.unpacked,
+          temporary: staged.temporary,
+          installation: previous,
+        })
+        if (previous) {
+          const old = JSON.parse(readFileSync(join(previous.bundle, 'bundle.json'), 'utf8')) as BundleMetadata
+          if (old.postgres.major !== staged.metadata.postgres.major)
+            throw new Error(
+              'PostgreSQL major upgrades require an explicit database migration; current state was kept',
+            )
+        }
+        const bundle = retainBundle(paths, staged)
+        if (previous?.userUnit) await stopUserUnit(paths, false)
+        if (previous) await stopLocal(previous)
+        record = {
+          version: staged.metadata.version,
+          digest: staged.digest,
+          bundle,
+          preset,
+          tier: checked.tier,
+          ...(checked.engineSocket ? { engineSocket: checked.engineSocket } : {}),
+          runtime: checked.runtime,
+          apiUrl: previous?.apiUrl ?? `http://127.0.0.1:${await localPort(port)}`,
+          clientConfig: paths.client,
+          paths,
+          userUnit: false,
+          enabledLinger: previous?.enabledLinger ?? false,
+          profiles: previous?.profiles,
+          require,
+          defaultIsolation,
+        }
+      } finally {
+        rmSync(staged.temporary, { recursive: true, force: true })
+      }
+    }
+    activateCli(record)
+    if (supervisor(record)?.ready) {
+      await localReady(record)
+      await localSummary(record, record.userUnit ? 'systemctl --user status hermitbox' : action)
+      return
+    }
+    writeInstallation(record)
+    if (preset === 'user') {
+      record.profiles = installProfiles(paths, record.profiles)
+      writeInstallation(record)
+      const current = record
+      const unit = await prepareUserUnit(paths, initial.probe, record.enabledLinger, () => {
+        current.enabledLinger = true
+        writeInstallation(current)
+      })
+      if (record.userUnit && !unit.enabled)
+        record = await releaseUnitForForeground(
+          record,
+          new Error('Could not confirm the user unit can be stopped for foreground supervision'),
+        )
+      record.userUnit = unit.enabled
+      if (unit.enabled && (!previous?.userUnit || previous.pendingUserUnit))
+        record.pendingUserUnit ??= crypto.randomUUID()
+      record.enabledLinger = unit.enabledLinger
+      action = unit.action
+      startUnit = unit.enabled
+    }
+    writeInstallation(record)
+    if (startUnit) {
+      // The unit invokes runInstalled, which acquires its own lifecycle lock.
+      unlock()
+      try {
+        await startUserUnit(paths)
+      } catch (refusal) {
+        if (!record.pendingUserUnit) throw refusal
+        unlock = acquireLifecycle(paths.operation, 'existing')
+        record = await releaseUnitForForeground(record, refusal)
+        startUnit = false
+        action = 'The systemd user unit could not start; keep the foreground supervisor running'
+      }
+    }
+    if (!startUnit) child = launchLocal(record)
+    await localReady(record, child)
+    await localSummary(record, action)
+  } catch (error) {
+    child?.kill('SIGTERM')
+    throw error
+  } finally {
+    unlock()
+  }
+  if (child) await followLocal(child)
+}

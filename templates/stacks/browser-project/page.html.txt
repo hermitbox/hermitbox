@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Garden counter</title>
+<h1>Garden counter</h1>
+<button type="button">Water the garden</button>
+<output>0</output>
+<script>
+document.querySelector('button').addEventListener('click', () => {
+  const output = document.querySelector('output');
+  output.textContent = String(Number(output.textContent) + 1);
+});
+</script>
+</html>

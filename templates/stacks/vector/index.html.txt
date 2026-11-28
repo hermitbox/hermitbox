@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vector search</title>
+<main>
+  <h1>Vector search</h1>
+  <p>The sample points describe light, moisture and heat. Search for the nearest growing conditions.</p>
+  <form><label>Coordinates <input required name="v" value="1,0,0"></label><button>Find nearest</button></form>
+  <output aria-live="polite"></output>
+</main>
+<script type="module">
+const form = document.querySelector('form');
+const output = document.querySelector('output');
+form.addEventListener('submit', async event => {
+  event.preventDefault();
+  const base = new URL(location.href);
+  if (!base.pathname.endsWith('/')) base.pathname += '/';
+  const url = new URL('nearest', base);
+  url.searchParams.set('v', form.elements.v.value);
+  try {
+    const response = await fetch(url);
+    const result = await response.json();
+    output.textContent = response.ok ? result.nearest.join(', ') : result.error;
+  } catch { output.textContent = 'Could not reach the vector database'; }
+});
+</script>
+</html>

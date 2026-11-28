@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Local assistant</title>
+<style>body{max-width:40rem;margin:4rem auto;padding:0 1rem;font:1rem/1.6 system-ui}textarea,pre{width:100%;box-sizing:border-box;white-space:pre-wrap}button{margin:1rem 0;padding:.4rem 1rem}</style>
+<main>
+  <h1>Local assistant</h1>
+  <form><label>Message<textarea name="message" rows="3" maxlength="1500" required></textarea></label><button>Send</button></form>
+  <pre aria-live="polite"></pre>
+</main>
+<script type="module">
+const form = document.querySelector('form'), answer = document.querySelector('pre');
+form.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  form.querySelector('button').disabled = true;
+  answer.textContent = 'Generating…';
+  try {
+    const base = new URL(location.href);
+    if (!base.pathname.endsWith('/')) base.pathname += '/';
+    const response = await fetch(new URL('chat', base), {
+      method: 'POST', headers: {'content-type':'application/json'}, body: JSON.stringify({message:form.elements.message.value})
+    });
+    if (!response.ok) throw Error('The assistant could not answer.');
+    answer.textContent = (await response.json()).answer;
+  } catch (error) { answer.textContent = error.message; }
+  finally { form.querySelector('button').disabled = false; }
+});
+</script>
+</html>

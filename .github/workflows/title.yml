@@ -1,0 +1,36 @@
+name: Title
+
+# A pull request's title becomes its squash commit's subject on main, and its body that commit's
+# message: the title fits in 50 characters and neither mentions anyone (AGENTS.md, "Commits").
+# It runs again whenever the title or body is edited, which CI's pull request runs don't, so main's
+# ruleset can require it.
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: title-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  title:
+    name: Pull request title
+    if: github.event.pull_request.user.type != 'Bot'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The title fits in 50 characters
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: printf '%s\n' "$TITLE" | scripts/check-subject.sh
+      - name: The title and body mention nobody
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: scripts/check-mentions.sh --pr

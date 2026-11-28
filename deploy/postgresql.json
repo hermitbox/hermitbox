@@ -1,0 +1,14 @@
+{
+  "version": "17.12.0",
+  "major": "17",
+  "url": "https://github.com/theseus-rs/postgresql-binaries/releases/download/17.12.0/postgresql-17.12.0-x86_64-unknown-linux-gnu.tar.gz",
+  "sha256": "af316b6e42266ec0a153bdc9194e0b1b5f12c9ce4f0b13d9a96dfca77d9aaecc",
+  "source": "https://github.com/theseus-rs/postgresql-binaries/tree/17.12.0",
+  "license": "PostgreSQL",
+  "machines": {
+    "aarch64": {
+      "url": "https://github.com/theseus-rs/postgresql-binaries/releases/download/17.12.0/postgresql-17.12.0-aarch64-unknown-linux-gnu.tar.gz",
+      "sha256": "9b3ca376cbdecb297711f9b09bfe834ae0f7c231042de58b7cb4bb2c0a526301"
+    }
+  }
+}

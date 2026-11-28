@@ -1,0 +1,11 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+set -eu
+root=$(CDPATH= cd -- "$(dirname -- "$0")/redis" && pwd)
+case "$(uname -m)" in
+  x86_64) triple=x86_64-linux-gnu ;;
+  aarch64) triple=aarch64-linux-gnu ;;
+  *) exit 1 ;;
+esac
+export LD_LIBRARY_PATH="$root/usr/lib/$triple:$root/lib/$triple:$root/usr/lib"
+exec "$root/usr/bin/redis-cli" "$@"

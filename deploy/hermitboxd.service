@@ -1,0 +1,111 @@
+# hermitboxd as a systemd service (Cubepals' docs/fleet-operations.md, "Adding a node").
+#
+# The hardening below narrows what hermitboxd's own process can touch. It cannot narrow what it
+# can do through the Docker socket, which is root-equivalent: that is limited only by hermitboxd's
+# code (it asks Docker for nothing but hardened workload containers) and by who can call
+# its API (mutual TLS). See README, "Security model".
+#
+# The binary is /var/lib/hermitboxd/bin/hermitboxd, which /usr/local/bin/hermitboxd links to: the state
+# directory is the one place this unit lets hermitboxd write, so it can upgrade itself there with
+# nothing more opened up (src/cli/upgrade.rs).
+#
+# Fleet mode: provisioning writes the fleet CA to /etc/hermitboxd/fleet-ca.pem and the one-time
+# enrollment token to /var/lib/hermitboxd/enrollment-token (hermitboxd deletes it once used, and /etc
+# is read-only to it here). The identity it enrolls with stays under /var/lib/hermitboxd/identity.
+
+[Unit]
+Description=hermitbox node daemon
+Documentation=https://github.com/hermitbox/hermitbox
+# After, not Requires: hermitboxd outlives Docker restarts, reports Docker as down, and resyncs.
+# The VM worker holds root's VM authority (deploy/hermitboxd-vm-worker.service); without it, or
+# on a host it skips, hermitboxd reports the vm tier off.
+After=network-online.target docker.service hermitboxd-vm-worker.service
+Wants=network-online.target docker.service hermitboxd-vm-worker.service
+
+[Service]
+Type=exec
+# Before anything else: workloads kept off this host, and off the ports hermitboxd serves on the
+# private network (src/isolation.rs). "+" runs it as root outside the sandbox below, so the rules
+# are root's own; it fails only where nftables can't take the rules, and then nothing starts.
+ExecStartPre=+/usr/local/bin/hermitboxd isolate --config /etc/hermitboxd/hermitboxd.toml
+# The directory on the BPF filesystem where process sandboxes' programs are pinned (docs/bpf.md);
+# "+" makes it outside the sandbox, "-" lets a host without that filesystem start without it.
+ExecStartPre=-+mkdir -p -m 0700 /sys/fs/bpf/hermitbox
+# Refuses to start only on what it always refused (an invalid config, a state directory it can't
+# own); everything else doctor finds goes to the journal as a warning.
+ExecStartPre=/usr/local/bin/hermitboxd doctor --preflight --config /etc/hermitboxd/hermitboxd.toml
+ExecStart=/usr/local/bin/hermitboxd serve --config /etc/hermitboxd/hermitboxd.toml
+# After any stop: a hermitboxd just upgraded to that exited before it came up is swapped back for
+# the one before it, which this runs. "-": there is none until the first upgrade.
+ExecStopPost=-/var/lib/hermitboxd/bin/hermitboxd.prev upgrade --exited --config /etc/hermitboxd/hermitboxd.toml
+Restart=always
+RestartSec=2
+# SIGTERM drains requests for up to shutdown_grace_seconds; containers are not hermitboxd's
+# children and keep running. Process sandboxes are, in cgroups below this unit's: they stop with
+# it, as VMs stop with the VM worker.
+KillSignal=SIGTERM
+TimeoutStopSec=45
+# Workloads (their workloads.oom_score_adj) go before hermitboxd when the host runs out of memory.
+OOMScoreAdjust=-500
+LimitNOFILE=65536
+# Snapshots, exports and restores work at nice 19 (src/priority.rs); this lets their threads come
+# back to nice 0 afterwards, and no higher.
+LimitNICE=+0
+
+StateDirectory=hermitboxd
+StateDirectoryMode=0700
+ConfigurationDirectory=hermitboxd
+
+# The process tier (docs/process-tier.md) gives each sandbox a cgroup of its own below this unit's,
+# with its memory, CPU and process limits, and attaches its network policy's programs there
+# (docs/bpf.md). Of /sys/fs/cgroup only this unit's subtree is writable, and of /sys only its pin
+# directory; the rest stays read-only. hermitboxd's own processes live in the hermitbox-daemon leaf, since
+# a cgroup that gives its children controllers holds no process (systemd 254 and later put them
+# there; before, hermitboxd moves itself there as the unit's only process).
+Delegate=yes
+DelegateSubgroup=hermitbox-daemon
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+# ProtectKernelTunables= would also make /sys read-only; it is left off (below), so this does.
+ReadOnlyPaths=/sys
+ReadWritePaths=/var/lib/hermitboxd /run/docker.sock /var/run/docker.sock
+ReadWritePaths=-/sys/fs/cgroup/system.slice/hermitboxd.service -/sys/fs/bpf/hermitbox
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+# A process sandbox starts through the namespace helper as PID 1 of its own PID namespace, with
+# a /proc of its own (src/runtime/process/namespaces.rs). The kernel mounts a new /proc in a user
+# namespace only where this unit's /proc has nothing mounted over it, so ProtectKernelTunables=,
+# ProtectKernelLogs= and ProtectHostname= stay off: each mounts over parts of /proc (the last
+# over /proc/sys/kernel/hostname and domainname). What they did besides is kept: syslog(2),
+# sethostname(2) and setdomainname(2) are refused here, /proc/kmsg opens only with CAP_SYSLOG
+# and the host's names change only with CAP_SYS_ADMIN, both outside the bounding set, and
+# PrivateDevices= has no /dev/kmsg.
+SystemCallFilter=~syslog sethostname setdomainname
+SystemCallErrorNumber=EPERM
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+# Exactly the namespaces the helper takes: user, mount, PID, IPC and, for network none, network.
+RestrictNamespaces=user mnt pid ipc net
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+# No MemoryDenyWriteExecute: process sandboxes inherit this unit's system call filters, and that
+# one refuses every just-in-time compiler (Node, the JVM, WebAssembly runtimes) without a word.
+# hermitboxd holds its own process to it instead, without passing it on (prctl PR_SET_MDWE, Linux 6.6;
+# src/write_execute.rs), and logs whether it could.
+SystemCallArchitectures=native
+# Netlink only so the process tier hears of this host's address changes and keeps every
+# sandbox's rules for them (docs/bpf.md); no raw sockets.
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+# chown data directories to the workload user, remove trashed data it owns, kill a timed-out
+# exec by host pid; SETUID and SETGID start each process sandbox as a user of the uid pool; BPF
+# and NET_ADMIN load and attach its programs. With netlink, NET_ADMIN could also change routes
+# and the firewall, which the Docker socket, already root, reaches anyway; hermitboxd sends none.
+CapabilityBoundingSet=CAP_CHOWN CAP_DAC_OVERRIDE CAP_FOWNER CAP_KILL CAP_SETUID CAP_SETGID CAP_BPF CAP_NET_ADMIN
+AmbientCapabilities=
+
+[Install]
+WantedBy=multi-user.target

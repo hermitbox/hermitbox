@@ -1,0 +1,232 @@
+{
+  "sandbox_read": {
+    "description": "Read a UTF-8 file with bounded output",
+    "readOnly": true,
+    "scope": "directory",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "maxLength": 4096
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    }
+  },
+  "sandbox_write": {
+    "description": "Write a UTF-8 file",
+    "readOnly": false,
+    "scope": "directory",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "maxLength": 4096
+        },
+        "text": {
+          "type": "string",
+          "maxLength": 1048576
+        }
+      },
+      "required": [
+        "path",
+        "text"
+      ],
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    }
+  },
+  "sandbox_list_files": {
+    "description": "List files in a sandbox directory",
+    "readOnly": true,
+    "scope": "directory",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "maxLength": 4096,
+          "default": "."
+        }
+      },
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "required": []
+    }
+  },
+  "sandbox_search": {
+    "description": "Search UTF-8 sandbox files for a regular expression",
+    "readOnly": true,
+    "scope": "directory",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "maxLength": 4096,
+          "default": "."
+        },
+        "pattern": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32768
+        }
+      },
+      "required": [
+        "pattern"
+      ],
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    }
+  },
+  "sandbox_snapshot": {
+    "description": "Snapshot sandbox data",
+    "readOnly": false,
+    "scope": "sandbox",
+    "parameters": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "required": []
+    }
+  },
+  "sandbox_fork": {
+    "description": "Fork a snapshot into a new sandbox",
+    "readOnly": false,
+    "scope": "sandbox",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "snapshot": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "key": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "snapshot"
+      ],
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    }
+  },
+  "sandbox_sleep": {
+    "description": "Put the sandbox to sleep",
+    "readOnly": false,
+    "scope": "sandbox",
+    "parameters": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "required": []
+    }
+  },
+  "sandbox_wake": {
+    "description": "Wake the sandbox",
+    "readOnly": false,
+    "scope": "sandbox",
+    "parameters": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "required": []
+    }
+  },
+  "sandbox_run": {
+    "description": "Run a command and collect its bounded output",
+    "readOnly": false,
+    "scope": "sandbox",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "command": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "maxItems": 256
+        }
+      },
+      "required": [
+        "command"
+      ],
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    }
+  },
+  "sandbox_start": {
+    "description": "Start a background process and return its ID",
+    "readOnly": false,
+    "scope": "sandbox",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "command": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "maxItems": 256
+        }
+      },
+      "required": [
+        "command"
+      ],
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    }
+  },
+  "sandbox_output": {
+    "description": "Collect bounded output from a process started by these tools",
+    "readOnly": false,
+    "scope": "sandbox",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "process": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "process"
+      ],
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    }
+  },
+  "sandbox_expose": {
+    "description": "Expose an application using a preallocated spare port",
+    "readOnly": false,
+    "scope": "sandbox",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        }
+      },
+      "required": [
+        "port"
+      ],
+      "additionalProperties": false,
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    }
+  }
+}

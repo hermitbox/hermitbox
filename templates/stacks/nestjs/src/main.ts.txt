@@ -1,0 +1,12 @@
+// SPDX-License-Identifier: Apache-2.0
+import 'reflect-metadata'
+import { NestFactory } from '@nestjs/core'
+import { AppModule } from './app.module.js'
+
+export async function listen(port: number) {
+  const app = await NestFactory.create(AppModule)
+  await app.listen(port, '127.0.0.1')
+  return app
+}
+
+if (import.meta.main) void listen(Number(process.env.PORT ?? 3000))

@@ -1,0 +1,216 @@
+{
+  "uid": "hermitbox-host",
+  "title": "hermitbox host",
+  "schemaVersion": 39,
+  "version": 1,
+  "time": {
+    "from": "now-1h",
+    "to": "now"
+  },
+  "refresh": "30s",
+  "templating": {
+    "list": [
+      {
+        "name": "prometheus",
+        "label": "Prometheus",
+        "type": "datasource",
+        "query": "prometheus"
+      },
+      {
+        "name": "instance",
+        "label": "Scrape target",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "${prometheus}"
+        },
+        "query": "label_values(hermitboxd_info, instance)",
+        "refresh": 1,
+        "multi": false,
+        "includeAll": false
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "Workloads",
+      "description": "Workloads on the selected node by lifecycle state.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${prometheus}"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "hermitboxd_workloads{instance=\"$instance\"}",
+          "legendFormat": "{{state}}",
+          "range": true
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "Reconciliation issues",
+      "description": "Outstanding issues on this host and its workloads.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${prometheus}"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "hermitboxd_issues{instance=\"$instance\"}",
+          "legendFormat": "Issues",
+          "range": true
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "Sandbox working set",
+      "description": "Total working-set bytes from the latest workload measurements.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${prometheus}"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(hermitboxd_workload_memory_working_set_bytes{instance=\"$instance\"})",
+          "legendFormat": "Working set",
+          "range": true
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "title": "Operation latency (p95)",
+      "description": "95th percentile elapsed time by workload operation.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${prometheus}"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.95, sum by (le, op) (rate(hermitboxd_operation_duration_seconds_bucket{instance=\"$instance\"}[$__rate_interval])))",
+          "legendFormat": "{{op}}",
+          "range": true
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "title": "Daemon resident memory",
+      "description": "Resident bytes used by hermitboxd.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${prometheus}"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 16,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "hermitboxd_process_resident_memory_bytes{instance=\"$instance\"}",
+          "legendFormat": "Daemon RSS",
+          "range": true
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "title": "Allocated host ports",
+      "description": "Host ports held by workloads.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${prometheus}"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 16,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "hermitboxd_ports_allocated{instance=\"$instance\"}",
+          "legendFormat": "Allocated",
+          "range": true
+        }
+      ]
+    }
+  ]
+}

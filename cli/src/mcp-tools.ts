@@ -1,0 +1,220 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+/** Optional MCP tools and resources over the public SDK. This adapter owns no placement,
+ * credentials, filesystem access or retry loop; project admission stays in the public API. */
+
+import { Server } from '@modelcontextprotocol/sdk/server/index.js'
+import {
+  CallToolRequestSchema,
+  ErrorCode,
+  ListResourcesRequestSchema,
+  ListResourceTemplatesRequestSchema,
+  ListToolsRequestSchema,
+  McpError,
+  ReadResourceRequestSchema,
+} from '@modelcontextprotocol/sdk/types.js'
+import type { Hermitbox } from 'hermitbox'
+import { z } from 'zod/v3'
+import { zodToJsonSchema } from 'zod-to-json-schema'
+import { HERMITBOX_VERSION } from '../../control/src/generated/release.ts'
+import { lifecycleTools } from '../../sdk/typescript/src/ai-catalog.ts'
+import { fileTools, readFileText } from '../../sdk/typescript/src/ai-files.ts'
+import { processTools } from '../../sdk/typescript/src/ai-process.ts'
+import { SDK_DEFAULTS } from '../../sdk/typescript/src/generated/defaults.ts'
+
+const id = z.string().min(1).max(128)
+const FILE_BYTES = SDK_DEFAULTS.captureBytes
+const command = z.union([z.string().min(1).max(FILE_BYTES), processTools.sandbox_run.inputSchema.command])
+const text = (value: unknown) => ({
+  content: [{ type: 'text' as const, text: JSON.stringify(value ?? null) }],
+})
+async function answer(operation: () => Promise<unknown>) {
+  try {
+    return text(await operation())
+  } catch (error) {
+    return { ...text({ error: error instanceof Error ? error.message : 'Operation failed' }), isError: true }
+  }
+}
+async function read(client: Hermitbox, sandbox: string, file: string) {
+  const result = await readFileText(await client.sandbox(sandbox, { wake: false }), file, FILE_BYTES)
+  if (result.truncated) throw new Error('MCP file reads are limited to 1 MiB; use the SDK for streaming')
+  return result.text
+}
+export function mcpServer(client: Hermitbox) {
+  const server = new Server(
+    { name: 'hermitbox', version: HERMITBOX_VERSION },
+    { capabilities: { tools: {}, resources: {} } },
+  )
+  const tools = new Map<
+    string,
+    { description: string; schema: z.AnyZodObject; call: (args: unknown) => ReturnType<typeof answer> }
+  >()
+  function registerTool<T extends z.ZodRawShape>(
+    name: string,
+    options: { description: string; inputSchema: T },
+    handler: (args: z.infer<z.ZodObject<T>>) => ReturnType<typeof answer>,
+  ) {
+    const schema = z.object(options.inputSchema).strict()
+    tools.set(name, { description: options.description, schema, call: (args) => handler(schema.parse(args)) })
+  }
+  server.setRequestHandler(ListToolsRequestSchema, async () => ({
+    tools: [...tools].map(([name, tool]) => ({
+      name,
+      description: tool.description,
+      inputSchema: {
+        ...zodToJsonSchema(tool.schema, { target: 'jsonSchema7', $refStrategy: 'none' }),
+        type: 'object' as const,
+      },
+    })),
+  }))
+  server.setRequestHandler(CallToolRequestSchema, async (request) => {
+    const tool = tools.get(request.params.name)
+    if (!tool) throw new McpError(ErrorCode.InvalidParams, 'Unknown tool')
+    try {
+      return await tool.call(request.params.arguments ?? {})
+    } catch (error) {
+      return {
+        ...text({ error: error instanceof z.ZodError ? 'Invalid tool arguments' : 'Tool failed' }),
+        isError: true,
+      }
+    }
+  })
+  registerTool(
+    'sandbox_create',
+    {
+      description: 'Create a sandbox from an image, template or the process userland',
+      inputSchema: {
+        image: z.string().optional(),
+        template: z.string().optional(),
+        units: z.number().int().positive().optional(),
+        key: z.string().optional(),
+      },
+    },
+    ({ key, ...options }) => answer(async () => client.sandbox({ ...options, idempotencyKey: key })),
+  )
+  registerTool('sandbox_list', { description: 'List sandboxes in this project', inputSchema: {} }, () =>
+    answer(async () => ({ sandboxes: await client.sandboxes() })),
+  )
+  registerTool('sandbox_get', { description: 'Read sandbox state', inputSchema: { id } }, ({ id }) =>
+    answer(() => client.sandbox(id, { wake: false })),
+  )
+  registerTool(
+    'sandbox_delete',
+    { description: 'Permanently delete a sandbox and its data', inputSchema: { id } },
+    ({ id }) => answer(() => (async () => (await client.sandbox(id, { wake: false })).delete())()),
+  )
+  const run = { id, command, timeout: z.number().int().positive().optional(), key: z.string().optional() }
+  registerTool(
+    'sandbox_run',
+    { description: processTools.sandbox_run.description, inputSchema: run },
+    ({ id, command, timeout, key }) =>
+      answer(async () => (await client.sandbox(id)).run(command, { timeout, idempotencyKey: key })),
+  )
+  registerTool(
+    'sandbox_start',
+    { description: processTools.sandbox_start.description, inputSchema: run },
+    ({ id, command, timeout, key }) =>
+      answer(
+        async () => (await (await client.sandbox(id)).spawn(command, { timeout, idempotencyKey: key })).view,
+      ),
+  )
+  registerTool(
+    'sandbox_read',
+    {
+      description: fileTools.sandbox_read.description,
+      inputSchema: { id, ...fileTools.sandbox_read.inputSchema },
+    },
+    ({ id, path }) => answer(async () => ({ text: await read(client, id, path) })),
+  )
+  registerTool(
+    'sandbox_write',
+    {
+      description: fileTools.sandbox_write.description,
+      inputSchema: { id, ...fileTools.sandbox_write.inputSchema },
+    },
+    ({ id, path, text }) => answer(async () => (await client.sandbox(id, { wake: false })).write(path, text)),
+  )
+  registerTool(
+    'sandbox_list_files',
+    {
+      description: fileTools.sandbox_list_files.description,
+      inputSchema: { id, ...fileTools.sandbox_list_files.inputSchema },
+    },
+    ({ id, path }) => answer(async () => (await client.sandbox(id, { wake: false })).files.list(path)),
+  )
+  registerTool(
+    'sandbox_search',
+    {
+      description: fileTools.sandbox_search.description,
+      inputSchema: { id, ...fileTools.sandbox_search.inputSchema },
+    },
+    ({ id, path, pattern }) =>
+      answer(async () => (await client.sandbox(id, { wake: false })).files.grep(pattern, { paths: [path] })),
+  )
+  registerTool(
+    'sandbox_snapshot',
+    { description: lifecycleTools.sandbox_snapshot.description, inputSchema: { id } },
+    ({ id }) => answer(() => (async () => (await client.sandbox(id, { wake: false })).snapshot())()),
+  )
+  registerTool('sandbox_fork', lifecycleTools.sandbox_fork, ({ snapshot, key }) =>
+    answer(() => client.sandbox({ snapshot, idempotencyKey: key ?? crypto.randomUUID() })),
+  )
+  for (const action of ['sleep', 'wake'] as const)
+    registerTool(
+      `sandbox_${action}`,
+      { description: lifecycleTools[`sandbox_${action}`].description, inputSchema: { id } },
+      ({ id }) =>
+        answer(() =>
+          (async () => ({ sandbox: await (await client.sandbox(id, { wake: false }))[action]() }))(),
+        ),
+    )
+  registerTool(
+    'sandbox_expose',
+    {
+      description: processTools.sandbox_expose.description,
+      inputSchema: { id, ...processTools.sandbox_expose.inputSchema },
+    },
+    ({ id, port }) => answer(async () => (await client.sandbox(id)).expose(port)),
+  )
+  registerTool(
+    'project_usage',
+    { description: 'Read this project’s usage and limits', inputSchema: {} },
+    () => answer(() => client.project()),
+  )
+  server.setRequestHandler(ListResourceTemplatesRequestSchema, async () => ({
+    resourceTemplates: ['state', 'logs'].map((kind) => ({
+      name: `sandbox_${kind}`,
+      uriTemplate: `hermitbox://sandboxes/{id}/${kind}`,
+      mimeType: 'application/json',
+    })),
+  }))
+  server.setRequestHandler(ListResourcesRequestSchema, async () => ({
+    resources: (await client.sandboxes()).flatMap((box) =>
+      ['state', 'logs'].map((kind) => ({
+        name: `${box.id} ${kind}`,
+        uri: `hermitbox://sandboxes/${box.id}/${kind}`,
+        mimeType: 'application/json',
+      })),
+    ),
+  }))
+  server.setRequestHandler(ReadResourceRequestSchema, async (request) => {
+    const url = new URL(request.params.uri),
+      match = /^\/([^/]+)\/(state|logs)$/.exec(url.pathname)
+    if (url.protocol !== 'hermitbox:' || url.hostname !== 'sandboxes' || !match)
+      throw new McpError(ErrorCode.InvalidParams, 'Unknown resource')
+    const sandbox = match[1] as string
+    return {
+      contents: [
+        {
+          uri: url.href,
+          mimeType: 'application/json',
+          text: JSON.stringify(
+            match[2] === 'state'
+              ? await client.sandbox(sandbox, { wake: false })
+              : await Array.fromAsync((await client.sandbox(sandbox)).logs({ follow: false, tail: 200 })),
+          ),
+        },
+      ],
+    }
+  })
+  return server
+}

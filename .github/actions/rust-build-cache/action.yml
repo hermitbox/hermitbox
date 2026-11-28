@@ -1,0 +1,71 @@
+name: Rust build cache
+description: >-
+  Compile this job's Rust through sccache, starting from the cache that main's newest push left
+  for the same job. Pair it with ./.github/actions/rust-build-cache/save at the end of the job.
+inputs:
+  name:
+    description: This job's cache, unique within its workflow run (a matrix job names its entry)
+    required: true
+  token:
+    description: A token that may read this repository's Actions artifacts (actions read)
+    default: ${{ github.token }}
+runs:
+  using: composite
+  steps:
+    # sccache (Apache-2.0) at a pinned release, checked against install-action's recorded digest.
+    # Without it the job compiles as before, with a warning: the cache only saves time.
+    - id: install
+      continue-on-error: true
+      uses: taiki-e/install-action@1e29709c0ec63babbe8f266397a465f29a825f91 # v2.87.31
+      with:
+        tool: sccache@0.18.0
+    - name: Find main's newest cache for this job
+      id: source
+      if: steps.install.outcome == 'success'
+      continue-on-error: true
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        HERMITBOX_CACHE_NAME: rust-build-cache-${{ inputs.name }}
+      run: bash "$GITHUB_ACTION_PATH/source.sh"
+    # A cache that doesn't arrive only means a cold build, never a failed job.
+    - name: Fetch it
+      id: fetch
+      if: steps.source.outputs.run-id != ''
+      continue-on-error: true
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        name: rust-build-cache-${{ inputs.name }}
+        path: ${{ runner.temp }}/rust-build-cache
+        run-id: ${{ steps.source.outputs.run-id }}
+        repository: ${{ github.repository }}
+        github-token: ${{ inputs.token }}
+        digest-mismatch: error
+    # Every later cargo in the job compiles through sccache. Incremental compilation is off: sccache
+    # can't cache it, and a runner's empty target directory gains nothing from it.
+    - name: Compile through sccache
+      shell: bash
+      env:
+        FETCH: ${{ steps.fetch.outcome }}
+        SCCACHE_DIR: ${{ runner.temp }}/rust-build-cache
+        SCCACHE_CACHE_SIZE: 3G
+        SCCACHE_IDLE_TIMEOUT: '0'
+      run: |
+        # Half a download is discarded whole rather than read.
+        if [ "$FETCH" = failure ]; then
+          rm -rf "$SCCACHE_DIR"
+          echo 'Rust build cache: the download failed; compiling cold' | tee -a "$GITHUB_STEP_SUMMARY"
+        fi
+        mkdir -p "$SCCACHE_DIR"
+        if ! command -v sccache > /dev/null || ! sccache --start-server; then
+          echo '::warning::sccache did not start; this job compiles without the Rust build cache'
+          exit 0
+        fi
+        {
+          echo RUSTC_WRAPPER=sccache
+          echo "SCCACHE_DIR=$SCCACHE_DIR"
+          echo "SCCACHE_CACHE_SIZE=$SCCACHE_CACHE_SIZE"
+          echo "SCCACHE_IDLE_TIMEOUT=$SCCACHE_IDLE_TIMEOUT"
+          echo CARGO_INCREMENTAL=0
+        } >> "$GITHUB_ENV"
+        du -sh "$SCCACHE_DIR"

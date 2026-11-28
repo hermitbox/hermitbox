@@ -1,0 +1,160 @@
+[package]
+name = "hermitboxd"
+version.workspace = true
+edition = "2024"
+rust-version = "1.99"
+license = "AGPL-3.0-only"
+publish = false
+repository = "https://github.com/hermitbox/hermitbox"
+description = "hermitbox node daemon: runs sandboxes on a Linux host through Docker, for a control plane that places them."
+
+[[bin]]
+name = "hermitboxd"
+path = "src/main.rs"
+
+[[test]]
+name = "formats"
+path = "tests/compat/formats.rs"
+
+[dependencies]
+# Same-version Apache-2.0 client for the separately shipped agentOS sidecar.
+agentos-client = "=0.4.7"
+agentos-sidecar-client = "=0.4.7"
+hermitbox-agent = { workspace = true, features = ["fs", "mcp"] }
+# Async runtime, HTTP server and middleware. axum is tokio's own router over hyper; the TLS accept
+# loop is written by hand over tokio-rustls so the verified client certificate reaches handlers.
+tokio = { version = "1.53", features = ["rt-multi-thread", "macros", "signal", "net", "time", "sync", "fs", "io-util"] }
+tokio-util = { version = "0.7", features = ["rt", "io", "codec"] }
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+axum = { version = "0.8", default-features = false, features = ["json", "query", "http1", "tokio", "matched-path"] }
+# The client side is for the node's own calls out: enrollment and heartbeats to the control plane,
+# archives to and from presigned object-store URLs. One connection per call, no pool.
+hyper = { version = "1", features = ["server", "http1", "http2", "client"] }
+hyper-util = { version = "0.1.21", features = ["server", "server-graceful", "tokio", "service", "http1"] }
+tower = { version = "0.5", features = ["util"] }
+http-body-util = "0.1"
+bytes = { version = "1", features = ["serde"] }
+httpdate = "1.0.3"
+ipnet = "2"
+# Maintained DNS transaction/codec owner; host resolver transport is independent of guest framing.
+hickory-net = { version = "=0.26.3", default-features = false, features = ["tokio"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-no-provider", "stream"] }
+
+# TLS: rustls with the ring provider (no C/cmake toolchain beyond cc), mutual authentication.
+rustls = { version = "0.23.45", default-features = false, features = ["ring", "std", "logging", "tls12"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "logging", "tls12"] }
+rustls-pki-types = { version = "1.15", features = ["std"] }
+webpki = { package = "rustls-webpki", version = "0.103", default-features = false, features = ["std", "ring"] }
+rcgen = { version = "0.14", default-features = false, features = ["pem", "ring", "crypto"] }
+# Reads a client certificate's extended key usage, which webpki checks but doesn't expose (api/tls.rs).
+x509-parser = { version = "0.18", default-features = false }
+
+# Trusted exec-owner ELF inspection, using the already locked package.
+object = { version = "=0.39.1", default-features = false, features = ["read_core", "elf", "std"] }
+
+# Docker Engine API client (unix socket, hyper 1).
+bollard = { version = "0.21.1", default-features = false, features = ["pipe"] }
+
+# Data, config, errors, CLI.
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "1.1"
+thiserror = "2"
+anyhow = "1"
+clap = { version = "4.6", features = ["derive"] }
+sha2 = "0.11"
+# The existing TLS/agent crypto backend also streams large distribution digests.
+ring = "0.17"
+# Archives in Blockly's existing format: a gzip tarball of the data directory.
+tar = { version = "0.4", default-features = false }
+flate2 = "1"
+hex = "0.4"
+# The join token is base64url JSON. rcgen's pem already brings this version in; bollard brings 0.22,
+# so the lock holds both whichever this names.
+base64 = "0.23"
+time = { version = "0.3", features = ["formatting", "parsing", "serde-well-known"] }
+uuid = { version = "1", features = ["v4"] }
+# Files replaced whole (durable.rs): a temp file beside each, named at random and made exclusively.
+tempfile = "3"
+
+# Observability.
+opentelemetry = { version = "=0.33.1", default-features = false, features = ["trace"] }
+opentelemetry_sdk = { version = "=0.33.1", default-features = false, features = ["trace"] }
+opentelemetry-http = { version = "=0.33.1", default-features = false }
+opentelemetry-otlp = { version = "=0.33.1", default-features = false, features = ["trace", "http-proto", "http-json", "reqwest-blocking-client"] }
+# The maintained exporter uses reqwest 0.13. Use the node's existing ring provider for HTTPS.
+reqwest-otel = { package = "reqwest", version = "0.13.5", default-features = false, features = ["rustls-no-provider"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["fmt", "json", "env-filter"] }
+prometheus-client = "0.25"
+procfs = { version = "=0.18.0", default-features = false }
+
+# Linux: kill a timed-out exec by host pid, statvfs for disk space, FICLONE, CLOCK_BOOTTIME.
+rustix = { version = "1", features = ["fs", "process", "param", "time", "thread", "mount", "net", "event"] }
+# Typed kernel route lookups for the hostname gateway.
+rtnetlink = "=0.24.0"
+# adjtimex, which rustix doesn't wrap: whether the clock is synchronised (doctor).
+libc = "0.2.189"
+async-trait = "0.1"
+podman-api-stubs = "=0.9.0"
+oci-spec = { version = "=0.10.0", default-features = false, features = ["runtime", "image", "distribution"] }
+# Loads the process tier's cgroup programs (bpf/) from Rust alone: libbpf-rs would link libelf,
+# which is copyleft (docs/decisions.md).
+aya = { version = "=0.16.0", default-features = false }
+
+[target.'cfg(target_arch = "x86_64")'.dependencies]
+kvm-ioctls = "=0.24.0"
+kvm-bindings = "=0.14.0"
+
+[features]
+# The fake container runtime (src/runtime/fake.rs), for tests only: the tests in tests/ turn it on
+# through the dev-dependency below, and a release build never has it.
+fake = []
+
+[dev-dependencies]
+hermitbox-agent = { workspace = true, features = ["schema"] }
+hermitboxd = { path = ".", features = ["fake"] }
+# The control plane tests/fleet.rs stands in for reads the node's certificate requests.
+rcgen = { version = "0.14", default-features = false, features = ["pem", "ring", "crypto", "x509-parser"] }
+# The wire types' JSON Schema, which only the protocol's schema test reads (src/protocol/schema.rs):
+# the control plane's TypeScript types are generated from it.
+schemars = "=1.2.3"
+# The parser aya loads with, so a test can hold the embedded object to the names src/bpf names.
+aya-obj = "=0.6.0"
+
+# The lint policy, here so a local `cargo clippy` holds what CI's does (`-D warnings` makes these
+# warnings errors there). Chosen lints, not clippy::pedantic wholesale.
+[lints.rust]
+# Each unsafe block (adjtimex in src/doctor/host.rs, ioprio in src/priority.rs) says why with an
+# `expect`.
+unsafe_code = "deny"
+# Its only users are main.rs and tests/: what they use is `pub`, the rest `pub(crate)` (lib.rs).
+unreachable_pub = "warn"
+
+[lints.clippy]
+undocumented_unsafe_blocks = "warn"
+use_self = "warn"
+cast_lossless = "warn"
+derive_partial_eq_without_eq = "warn"
+redundant_closure_for_method_calls = "warn"
+unused_async = "warn"
+mod_module_files = "warn"
+
+[profile.release]
+# A small, self-contained daemon: size and startup matter more than the last few percent.
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
+panic = "abort"
+
+[workspace]
+members = ["agent"]
+exclude = ["vm-image"]
+default-members = [".", "agent"]
+resolver = "3"
+
+[workspace.package]
+version = "0.1.0"
+
+[workspace.dependencies]
+hermitbox-agent = { path = "agent", version = "0.1", default-features = false }

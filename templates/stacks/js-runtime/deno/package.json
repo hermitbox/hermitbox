@@ -1,0 +1,14 @@
+{
+  "name": "hermitbox-deno-starter",
+  "private": true,
+  "type": "module",
+  "version": "1.0.0",
+  "scripts": {
+    "dev": "deno run --watch --allow-env=PORT --allow-net=127.0.0.1 app.ts",
+    "test": "deno test app.test.ts",
+    "build": "deno check app.ts app.test.ts"
+  },
+  "dependencies": {
+    "deno": "2.9.6"
+  }
+}

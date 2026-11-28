@@ -1,0 +1,10 @@
+{
+  "name": "hermitbox-example-ai-mastra",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "hermitbox": "workspace:*",
+    "@mastra/core": "1.86.0",
+    "zod": "4.4.3"
+  }
+}

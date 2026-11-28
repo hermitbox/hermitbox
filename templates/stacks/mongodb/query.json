@@ -1,0 +1,5 @@
+{
+  "filter": {},
+  "projection": { "_id": 0, "item": 1, "quantity": 1 },
+  "sort": { "item": 1 }
+}

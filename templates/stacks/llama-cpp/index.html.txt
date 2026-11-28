@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Local model chat</title>
+<style>body{max-width:42rem;margin:4rem auto;padding:0 1rem;font:1rem/1.5 system-ui}textarea,pre{display:block;width:100%;box-sizing:border-box;white-space:pre-wrap}button{margin:1rem 0;padding:.5rem 1rem}</style>
+<main>
+  <h1>Local model chat</h1>
+  <p>This sandbox runs SmolLM2 on its CPU. Try a short question.</p>
+  <form><label>Message<textarea name="prompt" rows="3" required maxlength="1500"></textarea></label><button>Send</button></form>
+  <pre aria-live="polite"></pre>
+</main>
+<script type="module">
+const form = document.querySelector('form');
+const answer = document.querySelector('pre');
+form.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const button = form.querySelector('button');
+  button.disabled = true;
+  answer.textContent = 'Generating…';
+  try {
+    const base = new URL(location.href);
+    if (!base.pathname.endsWith('/')) base.pathname += '/';
+    const response = await fetch(new URL('v1/chat/completions', base), {
+      method: 'POST', headers: {'content-type':'application/json'},
+      body: JSON.stringify({model:'smollm2',messages:[{role:'user',content:form.elements.prompt.value}],max_tokens:80})
+    });
+    if (!response.ok) throw Error('The model could not process this request.');
+    const reply = await response.json();
+    answer.textContent = reply.choices[0].message.content;
+  } catch (error) { answer.textContent = error.message; }
+  finally { button.disabled = false; }
+});
+</script>
+</html>

@@ -1,0 +1,8 @@
+Third-party legal notices
+
+Files covered by this identifier are retained copyright, licence and attribution notices,
+not program implementations. Each file reproduces its upstream terms verbatim; those terms
+and the authors identified in the file apply. This identifier does not relicense them under
+AGPL-3.0-only or create additional permissions. Full versioned inventories, primary notices and corresponding-source inputs accompany the
+distributed tools and CI artifacts. docs/licences retains short review summaries
+and the two full reviews consumed by the process-tool build.

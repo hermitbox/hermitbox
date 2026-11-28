@@ -1,0 +1,15 @@
+{
+  "name": "hermitbox-astro-starter",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "node dev.mjs",
+    "test": "npm run build && node --test project.test.mjs",
+    "build": "astro build",
+    "preview": "astro preview"
+  },
+  "devDependencies": {
+    "astro": "7.4.13"
+  }
+}

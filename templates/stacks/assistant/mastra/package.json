@@ -1,0 +1,11 @@
+{
+  "name": "hermitbox-mastra-project",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@mastra/core": "1.86.0",
+    "@ai-sdk/openai-compatible": "3.0.94",
+    "zod": "4.4.3"
+  }
+}

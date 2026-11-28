@@ -1,0 +1,163 @@
+name: Rootless engines
+
+on:
+  # A dispatch on a worker branch (k and a digit, or codex/) proves it, with the branch's own copy
+  # of this file. That branch's push starts a run whose jobs all skip: it takes no runner and only
+  # cancels a proof of an older commit. main's pushes run every job.
+  workflow_dispatch:
+  # Every push to main runs every job, whatever it changed.
+  push:
+    branches:
+      - main
+      - '[kK][0-9]*'
+      - '[kK][0-9]*/**'
+      - '[cC][oO][dD][eE][xX]/**'
+  # Every pull request starts a run, so the workflow always reports; `changes` says whether the
+  # engine suites read anything it changes.
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  # On a worker branch only its newest commit needs proving: its push cancels an older proof.
+  cancel-in-progress: >-
+    ${{ startsWith(github.ref, 'refs/heads/k0') || startsWith(github.ref, 'refs/heads/k1') ||
+    startsWith(github.ref, 'refs/heads/k2') || startsWith(github.ref, 'refs/heads/k3') ||
+    startsWith(github.ref, 'refs/heads/k4') || startsWith(github.ref, 'refs/heads/k5') ||
+    startsWith(github.ref, 'refs/heads/k6') || startsWith(github.ref, 'refs/heads/k7') ||
+    startsWith(github.ref, 'refs/heads/k8') || startsWith(github.ref, 'refs/heads/k9') ||
+    startsWith(github.ref, 'refs/heads/codex/') }}
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  # A pull request that changes none of what the engine suites read skips them, and the run still
+  # reports. Only pull requests ask; every other run takes the suites.
+  changes:
+    name: Find what changed
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      engines: ${{ steps.filter.outputs.engines }}
+    steps:
+      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        id: filter
+        with:
+          filters: |
+            engines:
+              - 'src/**'
+              - 'tests/docker*'
+              - 'tests/docker/**'
+              - 'Cargo.*'
+              - '.github/engine-versions.json'
+              - '.github/workflows/engines.yml'
+              - '.github/actions/**'
+              - 'scripts/setup-test-engine.sh'
+              - 'scripts/engine-ownership.py'
+              - 'scripts/engine-api-probe.py'
+              - 'scripts/engine-ownership-second.py'
+              - 'tests/engine_ownership.py'
+              - 'tests/fixtures/ingress-service.c'
+              - 'tests/fixtures/rootless-bridge-failure.json'
+              - '.github/k22-ownership.json'
+              - 'agent/**'
+
+  engine:
+    name: Rootless ${{ matrix.engine }}
+    needs: changes
+    # A worker branch's push skips this, and so does a pull request from a worker branch of this
+    # repository: a dispatch on that branch proves its commits. Forks, other branches, main's
+    # and main's pushes and dispatches run it as before, a pull request only when it changes what
+    # this reads.
+    if: >-
+      !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.engines == 'true') &&
+      (github.event_name != 'push' || github.ref == 'refs/heads/main') && (
+      github.event_name != 'pull_request' ||
+      github.event.pull_request.head.repo.full_name != github.repository ||
+      !(startsWith(github.head_ref, 'k0') || startsWith(github.head_ref, 'k1') ||
+        startsWith(github.head_ref, 'k2') || startsWith(github.head_ref, 'k3') ||
+        startsWith(github.head_ref, 'k4') || startsWith(github.head_ref, 'k5') ||
+        startsWith(github.head_ref, 'k6') || startsWith(github.head_ref, 'k7') ||
+        startsWith(github.head_ref, 'k8') || startsWith(github.head_ref, 'k9') ||
+        startsWith(github.head_ref, 'codex/')))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    permissions:
+      contents: read
+      # The Rust build cache is main's artifact.
+      actions: read
+    env:
+      HERMITBOX_PROBE_DIAGNOSTICS: '1'
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [docker, podman]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Release compilation space
+        run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
+      - name: Rust from rust-toolchain.toml
+        id: rust
+        run: |
+          rustup toolchain install
+          echo "version=$(rustc --version | cut -d' ' -f2)" >> "$GITHUB_OUTPUT"
+      - uses: ./.github/actions/rust-build-cache
+        with:
+          name: engines-${{ matrix.engine }}
+      - name: Start the engine as the runner user
+        run: bash scripts/setup-test-engine.sh "${{ matrix.engine }}"
+      - name: Read bounded engine metadata timings
+        run: timeout 20s python3 scripts/engine-api-probe.py
+      - name: Real engine controller and cold sleep cases
+        env:
+          HERMITBOX_ENGINE_MEASUREMENTS: ${{ runner.temp }}/engine-measurements.json
+        run: cargo test --locked --test docker engine -- --ignored --test-threads 1
+      - name: Static protected ingress fixture
+        if: matrix.engine == 'docker'
+        run: |
+          RUSTFLAGS='-C target-feature=+crt-static' cargo build --locked -p hermitbox-agent --bin hermitbox-agent --target x86_64-unknown-linux-gnu
+          echo "HERMITBOX_INTERNAL_INGRESS_AGENT=$GITHUB_WORKSPACE/target/x86_64-unknown-linux-gnu/debug/hermitbox-agent" >> "$GITHUB_ENV"
+      - name: Real rootless private ingress transport
+        if: matrix.engine == 'docker'
+        run: |
+          echo "Kernel protected-exec policy:"
+          cat /proc/sys/fs/suid_dumpable || true
+          cargo test --locked -p hermitboxd --lib engine_private_exec_ingress -- --ignored --test-threads 1
+      - name: Measure default, host and keep-id data ownership
+        if: ${{ !cancelled() && env.DOCKER_HOST != '' }}
+        run: python3 scripts/engine-ownership.py
+      - name: Measure second data-owner alternatives
+        if: ${{ !cancelled() && matrix.engine == 'docker' && env.DOCKER_HOST != '' }}
+        run: |
+          python3 tests/engine_ownership.py
+          image=$(jq -er '.image.reference' .github/engine-versions.json)
+          python3 scripts/engine-ownership-second.py --manifest .github/k22-ownership.json --image "$image" --output "$RUNNER_TEMP/ownership-second.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: rootless-${{ matrix.engine }}-measurements
+          path: |
+            ${{ runner.temp }}/engine-measurements.json
+            ${{ runner.temp }}/ownership-second.json
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Bounded engine diagnostics on failure
+        if: failure()
+        env:
+          ENGINE: ${{ matrix.engine }}
+        run: |
+          path="$RUNNER_TEMP/hermitbox-engine-$ENGINE/engine.log"
+          if [ -f "$path" ]; then tail -100 "$path"; fi
+      - uses: ./.github/actions/rust-build-cache/save
+        if: ${{ !cancelled() }}
+        with:
+          name: engines-${{ matrix.engine }}

@@ -1,0 +1,16 @@
+{
+  "name": "hermitbox-hono-starter",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node --watch dev.mjs",
+    "start": "node dev.mjs",
+    "test": "node --test app.test.mjs",
+    "build": "node --check app.mjs && node --check dev.mjs"
+  },
+  "dependencies": {
+    "@hono/node-server": "2.1.11",
+    "hono": "4.13.22"
+  }
+}

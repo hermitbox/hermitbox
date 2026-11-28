@@ -1,0 +1,24 @@
+{
+  "name": "hermitbox-expo-web-starter",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "main": "index.js",
+  "scripts": {
+    "dev": "node dev.mjs",
+    "test": "npm run build && node --test project.test.mjs",
+    "build": "expo export --platform web --max-workers 2"
+  },
+  "dependencies": {
+    "@expo/metro-runtime": "58.0.17",
+    "expo": "58.0.26",
+    "react": "19.3.0",
+    "react-dom": "19.3.0",
+    "react-native": "0.88.1",
+    "react-native-web": "0.21.4"
+  },
+  "devDependencies": {
+    "babel-preset-expo": "58.0.26",
+    "httpxy": "0.5.6"
+  }
+}

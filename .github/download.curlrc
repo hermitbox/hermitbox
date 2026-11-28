@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Only external GET download steps select this configuration through CURL_HOME.
+fail
+retry = 12
+retry-delay = 2
+retry-max-time = 180
+retry-connrefused
+connect-timeout = 10
+max-time = 45

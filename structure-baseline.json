@@ -1,0 +1,12 @@
+{
+  "cycles": {
+    "src/protocol.rs ↔ src/protocol/exec.rs ↔ src/protocol/lifecycle.rs ↔ src/protocol/node.rs ↔ src/protocol/spec.rs ↔ src/protocol/spec/validate.rs ↔ src/protocol/transfer.rs ↔ src/protocol/workload.rs": {
+      "n": 8,
+      "reason": "The split re-exports every part from protocol.rs so outsiders keep their paths, and the parts take shared types (FieldError, Proto, Resources) from protocol.rs."
+    },
+    "src/manager.rs ↔ src/metrics.rs": {
+      "n": 2,
+      "reason": "What is left of the manager.rs ↔ logs.rs ↔ node.rs ↔ metrics.rs cycle once manager.rs stopped re-exporting lines_of and WorkloadSample: metrics.rs reads the Manager that holds its Metrics."
+    }
+  }
+}

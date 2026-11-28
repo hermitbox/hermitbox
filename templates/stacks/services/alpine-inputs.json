@@ -1,0 +1,30 @@
+{
+  "node-amd64": {
+    "url": "https://mirror.gcr.io/v2/library/node/blobs/sha256:86781d25d3989ead8f09c45716da0159c1dd0be2c753a51f15b6c60f4b9a97db",
+    "sha256": "86781d25d3989ead8f09c45716da0159c1dd0be2c753a51f15b6c60f4b9a97db"
+  },
+  "postgres-amd64": {
+    "url": "https://github.com/theseus-rs/postgresql-binaries/releases/download/17.12.0/postgresql-17.12.0-x86_64-unknown-linux-musl.tar.gz",
+    "sha256": "7d8c14c474d12d3521847a35d139e19af874802505965e05d5e939e267717c50"
+  },
+  "node-arm64": {
+    "url": "https://mirror.gcr.io/v2/library/node/blobs/sha256:5990dbc8d622cb596f58f9515f179915723cd1126e3b5264bfc403a1430e880d",
+    "sha256": "5990dbc8d622cb596f58f9515f179915723cd1126e3b5264bfc403a1430e880d"
+  },
+  "postgres-arm64": {
+    "url": "https://github.com/theseus-rs/postgresql-binaries/releases/download/17.12.0/postgresql-17.12.0-aarch64-unknown-linux-musl.tar.gz",
+    "sha256": "82c5331d3c9b3c3041c6bb19369f5d07372045141e44793e22c37fa7d1562db4"
+  },
+  "node-license": {
+    "url": "https://raw.githubusercontent.com/nodejs/node/v24.22.3/LICENSE",
+    "sha256": "5888dbb9a1d2b18f2c3e6c5f6af1b39de658372b402a0577b002777f14c62ace"
+  },
+  "gcc-license": {
+    "url": "https://raw.githubusercontent.com/gcc-mirror/gcc/releases/gcc-15.2.0/COPYING3",
+    "sha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903"
+  },
+  "gcc-runtime-exception": {
+    "url": "https://raw.githubusercontent.com/gcc-mirror/gcc/releases/gcc-15.2.0/COPYING.RUNTIME",
+    "sha256": "9d6b43ce4d8de0c878bf16b54d8e7a10d9bd42b75178153e3af6a815bdc90f74"
+  }
+}

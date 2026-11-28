@@ -1,0 +1,56 @@
+name: Proof
+
+# A head is proven when CI, Any host, Rootless engines and VM experiments, each dispatched on it
+# from this repository, passed on that exact commit (AGENTS.md, "A worker branch is proved on
+# demand"). Each time one of them finishes, this records the head's state as the `proof` commit
+# status, which main's ruleset requires before a pull request merges.
+on:
+  # Safe here: the job checks out nothing and reads only the Actions API for this repository.
+  workflow_run: # zizmor: ignore[dangerous-triggers]
+    workflows: [CI, Any host, Rootless engines, VM experiments]
+    types: [completed]
+
+permissions: {}
+
+concurrency:
+  group: proof-${{ github.event.workflow_run.head_sha }}
+  cancel-in-progress: false
+
+jobs:
+  proof:
+    name: Four workflows on this head
+    if: >-
+      github.event.workflow_run.event == 'workflow_dispatch'
+      && github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      statuses: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Record the head's proof
+        id: proof
+        run: |
+          set -euo pipefail
+          sha=$(jq -er '.workflow_run.head_sha | select(test("^[0-9a-f]{40}$"))' "$GITHUB_EVENT_PATH")
+          runs=$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/runs" \
+            -f event=workflow_dispatch -f "head_sha=$sha" -f per_page=100)
+          # The newest dispatch of each workflow decides: a later failure outweighs an earlier pass.
+          state=$(jq -r --arg sha "$sha" --arg repo "$GITHUB_REPOSITORY" '
+            [.workflow_runs[] | select(.event == "workflow_dispatch" and .head_sha == $sha
+              and .repository.full_name == $repo and .head_repository.full_name == $repo)] as $mine
+            | [".github/workflows/ci.yml", ".github/workflows/any-host.yml",
+               ".github/workflows/engines.yml", ".github/workflows/any-host-vm.yml"]
+            | map(. as $path | $mine | map(select(.path == $path)) | sort_by(.id) | last)
+            | if any(.[]; . == null or .status != "completed") then "pending"
+              elif all(.[]; .conclusion == "success") then "success"
+              else "failure" end' <<< "$runs")
+          case $state in
+            success) said='All four workflows passed on this commit' ;;
+            pending) said='Waiting for all four workflows, dispatched on this commit' ;;
+            *) said='A workflow dispatched on this commit did not pass' ;;
+          esac
+          gh api --method POST "repos/$GITHUB_REPOSITORY/statuses/$sha" \
+            -f "state=$state" -f context=proof -f "description=$said" > /dev/null
+          echo "state=$state" >> "$GITHUB_OUTPUT"

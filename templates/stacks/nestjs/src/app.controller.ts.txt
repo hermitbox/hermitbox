@@ -1,0 +1,10 @@
+// SPDX-License-Identifier: Apache-2.0
+import { Controller, Get } from '@nestjs/common'
+
+@Controller()
+export class AppController {
+  @Get()
+  index() {
+    return { message: 'Welcome to hermitbox' }
+  }
+}

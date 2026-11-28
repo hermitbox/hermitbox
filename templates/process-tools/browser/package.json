@@ -1,0 +1,10 @@
+{
+  "name": "hermitbox-process-browser",
+  "private": true,
+  "version": "0.0.0",
+  "license": "AGPL-3.0-only",
+  "dependencies": {
+    "puppeteer-core": "25.17.0",
+    "ws": "8.22.1"
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "name": "hermitbox-solidstart-starter",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "node dev.mjs",
+    "test": "npm run build && node --test project.test.mjs",
+    "build": "vite build",
+    "start": "node .output/server/index.mjs"
+  },
+  "dependencies": {
+    "@solidjs/start": "2.2.3",
+    "solid-js": "1.9.20"
+  },
+  "devDependencies": {
+    "nitro": "3.0.261103-rc",
+    "vite": "8.3.8"
+  }
+}

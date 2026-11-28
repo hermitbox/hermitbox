@@ -1,0 +1,74 @@
+// SPDX-FileCopyrightText: 2026 The Hermitbox Authors
+// SPDX-License-Identifier: AGPL-3.0-only
+
+/** The hermitbox binary: operator commands and public sandbox workflows. */
+import { HermitboxError } from 'hermitbox'
+import { HERMITBOX_VERSION } from '../../control/src/generated/release.ts'
+import { bootstrapInstall } from './bootstrap-install.ts'
+import { readClientConfig } from './client-config.ts'
+import { doctor } from './doctor.ts'
+import { down } from './down.ts'
+import { key } from './key.ts'
+import { node } from './node.ts'
+import { project } from './project.ts'
+import { run, sandbox } from './sandbox.ts'
+import { up } from './up.ts'
+import { upgrade } from './upgrade.ts'
+
+if (process.argv[2] === '--version') {
+  console.log(`hermitbox ${HERMITBOX_VERSION}`)
+  process.exit(0)
+}
+const [group, ...args] = process.argv.slice(2)
+try {
+  const result =
+    group === 'bootstrap-install'
+      ? bootstrapInstall(args)
+      : group === 'config' && args[0] === 'key'
+        ? (() => {
+            const saved = readClientConfig()
+            if (!saved) throw new Error('No CLI credentials')
+            console.log(saved.key)
+          })()
+        : group === 'doctor'
+          ? await doctor(args)
+          : group === 'webhook'
+            ? await (await import('./webhook.ts')).webhook(args)
+            : group === 'templates'
+              ? await (await import('./template.ts')).template(['ls'])
+              : group === 'template'
+                ? await (await import('./template.ts')).template(args)
+                : group === 'mcp'
+                  ? await (await import('./mcp.ts')).mcp(args)
+                  : group === 'up'
+                    ? await up(args)
+                    : group === 'down'
+                      ? await down(args)
+                      : group === 'upgrade'
+                        ? await upgrade(args)
+                        : group === 'node'
+                          ? await node(args)
+                          : group === 'key'
+                            ? await key(args)
+                            : group === 'project'
+                              ? await project(args)
+                              : group === 'sandbox'
+                                ? await sandbox(args)
+                                : group === 'run'
+                                  ? await run(args)
+                                  : group === 'create' || group === 'connect' || group === 'fork'
+                                    ? await (await import('./create-agent.ts')).agentCommand(group, args)
+                                    : (() => {
+                                        throw new Error(
+                                          'usage: hermitbox up|down|upgrade|node|key|project|sandbox|create|connect|fork|run|mcp|template',
+                                        )
+                                      })()
+  if (result !== undefined) console.log(JSON.stringify(result, null, 2))
+} catch (error) {
+  console.error(error instanceof Error ? error.message : 'Command failed')
+  if (error instanceof Error && 'traceId' in error && typeof error.traceId === 'string')
+    console.error(`Trace ID: ${error.traceId}`)
+  if (error instanceof HermitboxError && error.details !== undefined)
+    console.error(JSON.stringify(error.details))
+  process.exitCode = 1
+}

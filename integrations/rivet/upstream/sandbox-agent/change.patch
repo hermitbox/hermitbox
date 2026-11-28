@@ -1,0 +1,189 @@
+diff --git a/sandbox-agent/docs/content/docs/deploy/hermitbox.mdx b/sandbox-agent/docs/content/docs/deploy/hermitbox.mdx
+new file mode 100644
+index 0000000..bf8508a
+--- /dev/null
++++ b/sandbox-agent/docs/content/docs/deploy/hermitbox.mdx
+@@ -0,0 +1,30 @@
++---
++title: "hermitbox"
++description: "Use a warmed sandbox-agent template on your hermitbox fleet."
++---
++
++Build and release the template from the hermitbox repository, then prepare it on the container tier:
++
++```sh
++hermitbox template create sandbox-agent
++```
++
++```typescript
++import { Hermitbox } from "hermitbox";
++import { SandboxAgent } from "sandbox-agent";
++import { hermitbox } from "sandbox-agent/hermitbox";
++
++const client = new Hermitbox({ url: process.env.HERMITBOX_API_URL!, key: process.env.HERMITBOX_API_KEY! });
++const agent = await SandboxAgent.start({ sandbox: hermitbox(client, {
++  key: crypto.randomUUID(), template: "sandbox-agent",
++}) });
++const result = await agent.runProcess({ command: "sh", args: ["-c", "echo hello"], cwd: "/data" });
++await agent.destroySandbox();
++```
++
++The key stays in the service closure. Use a durable creation key when recovering an uncertain
++create response. Reconnect wakes the existing sandbox; pause preserves data and destroy removes
++it. The server uses private control ingress, so run this service on the fleet's allowed control
++network. The warmed image contains the server; no mutable installer is downloaded at boot.
++An explicit image and server port may be selected instead of a template. Images require a
++container-tier node; hermitbox's host policy remains authoritative.
+diff --git a/sandbox-agent/sdks/typescript/package.json b/sandbox-agent/sdks/typescript/package.json
+index 7f6935f..988cbb0 100644
+--- a/sandbox-agent/sdks/typescript/package.json
++++ b/sandbox-agent/sdks/typescript/package.json
+@@ -54,6 +54,10 @@
+     "./sprites": {
+       "types": "./dist/providers/sprites.d.ts",
+       "import": "./dist/providers/sprites.js"
++    },
++    "./hermitbox": {
++      "types": "./dist/providers/hermitbox.d.ts",
++      "import": "./dist/providers/hermitbox.js"
+     }
+   },
+   "peerDependencies": {
+@@ -65,7 +69,8 @@
+     "dockerode": ">=4.0.0",
+     "get-port": ">=7.0.0",
+     "modal": ">=0.1.0",
+-    "computesdk": ">=0.1.0"
++    "computesdk": ">=0.1.0",
++    "hermitbox": ">=0.1.0"
+   },
+   "peerDependenciesMeta": {
+     "@cloudflare/sandbox": {
+@@ -94,11 +99,15 @@
+     },
+     "computesdk": {
+       "optional": true
++    },
++    "hermitbox": {
++      "optional": true
+     }
+   },
+   "dependencies": {
+     "@sandbox-agent/cli-shared": "workspace:*",
+-    "acp-http-client": "workspace:*"
++    "acp-http-client": "workspace:*",
++    "http-status-codes": "2.3.0"
+   },
+   "files": [
+     "dist"
+diff --git a/sandbox-agent/sdks/typescript/src/providers/hermitbox.ts b/sandbox-agent/sdks/typescript/src/providers/hermitbox.ts
+new file mode 100644
+index 0000000..009192a
+--- /dev/null
++++ b/sandbox-agent/sdks/typescript/src/providers/hermitbox.ts
+@@ -0,0 +1,61 @@
++// Copyright 2026 The Hermitbox Authors. Apache-2.0 license.
++import { type MakeRequest, type Hermitbox } from "hermitbox";
++import { StatusCodes } from "http-status-codes";
++import type { SandboxProvider } from "./types.ts";
++// The versioned template is prepared through hermitbox's CLI before selecting this provider.
++const SANDBOX_AGENT_PORT = 3000;
++const SANDBOX_AGENT_TEMPLATE = "sandbox-agent";
++export function hermitbox(
++  client: Hermitbox,
++  options: {
++    key: string
++    image?: string
++    template?: string
++    agentPort?: number
++    spec?: Omit<MakeRequest, 'image' | 'ports' | 'entrypoint' | 'start'>
++  },
++): SandboxProvider {
++  async function remove(id:string) {
++    try {await (await client.sandbox(id, { wake: false })).delete()}
++    catch(error){if(!(error instanceof Error && 'status' in error && error.status===StatusCodes.GONE))throw error}
++  }
++
++  if (options.image && options.template) throw new Error('Choose image or template')
++  const port = options.agentPort ?? SANDBOX_AGENT_PORT
++  return {
++    name: 'hermitbox',
++    defaultCwd: '/data',
++    async create() {
++      const made = await client.sandbox({
++        isolation: 'container',
++        ...options.spec,
++        ...(options.image
++          ? { image: options.image }
++          : { template: options.template ?? SANDBOX_AGENT_TEMPLATE }),
++        idempotencyKey: options.key,
++        start: true,
++        entrypoint: ['sandbox-agent', 'server', '--no-token', '--host', '0.0.0.0', '--port', String(port)],
++        ports: [{ name: 'agent', port, protocol: 'tcp', audience: 'private' }],
++      })
++      return made.id
++    },
++    async destroy(id) {
++      await remove(id)
++    },
++    async kill(id) {
++      await remove(id)
++    },
++    async pause(id) {
++      await (await client.sandbox(id, { wake: false })).sleep()
++    },
++    async reconnect(id) {
++      await (await client.sandbox(id, { wake: false })).wake()
++    },
++    async getUrl(id) {
++      const endpoint = (await (await client.sandbox(id, { wake: false })).endpoints()).find((p) => p.name === 'agent')
++      if (!endpoint) throw new Error('Sandbox has no private agent endpoint')
++      const host = endpoint.host.includes(':') ? `[${endpoint.host}]` : endpoint.host
++      return `http://${host}:${endpoint.port}`
++    },
++  }
++}
+diff --git a/sandbox-agent/sdks/typescript/tests/providers/hermitbox.test.ts b/sandbox-agent/sdks/typescript/tests/providers/hermitbox.test.ts
+new file mode 100644
+index 0000000..440dd00
+--- /dev/null
++++ b/sandbox-agent/sdks/typescript/tests/providers/hermitbox.test.ts
+@@ -0,0 +1,18 @@
++import { expect, test } from "vitest";
++import { Hermitbox } from "hermitbox";
++import { hermitbox } from "../../src/providers/hermitbox.ts";
++
++test("hermitbox names the target and preserves durable template creation", async () => {
++  const requests: Request[] = [];
++  const client = new Hermitbox({url:"http://control.invalid",key:"fixture-key",fetch:(async (input,init)=>{
++    const request = new Request(input,init);requests.push(request);return Response.json({id:"sandbox-one"});
++  }) as typeof fetch});
++  const provider = hermitbox(client,{key:"durable-key",template:"sandbox-agent"});
++  expect(provider.name).toBe("hermitbox");
++  expect(await provider.create()).toBe("sandbox-one");
++  expect(requests[0]!.headers.get("idempotency-key")).toBe("durable-key");
++  const body = await requests[0]!.json();
++  expect(body.template).toBe("sandbox-agent");
++  expect(body.image).toBeUndefined();
++  expect(body.ports[0].audience).toBe("private");
++});
+diff --git a/sandbox-agent/sdks/typescript/tsup.config.ts b/sandbox-agent/sdks/typescript/tsup.config.ts
+index 0080eef..55b5f71 100644
+--- a/sandbox-agent/sdks/typescript/tsup.config.ts
++++ b/sandbox-agent/sdks/typescript/tsup.config.ts
+@@ -4,6 +4,7 @@ export default defineConfig({
+   entry: [
+     "src/index.ts",
+     "src/providers/local.ts",
++    "src/providers/hermitbox.ts",
+     "src/providers/e2b.ts",
+     "src/providers/daytona.ts",
+     "src/providers/agentcomputer.ts",
+@@ -26,6 +27,7 @@ export default defineConfig({
+     "@vercel/sandbox",
+     "dockerode",
+     "get-port",
++    "hermitbox",
+     "modal",
+     "computesdk",
+   ],

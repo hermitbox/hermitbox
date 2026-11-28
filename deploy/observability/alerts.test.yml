@@ -1,0 +1,60 @@
+# SPDX-FileCopyrightText: 2026 The Hermitbox Authors
+# SPDX-License-Identifier: AGPL-3.0-only
+rule_files: [alerts.yml]
+evaluation_interval: 1m
+tests:
+  - interval: 1m
+    input_series:
+      - series: 'hermitboxd_issues{instance="node-a"}'
+        values: '0x3 1x12 0x2'
+      - series: 'hermitbox_control_fleet_metrics_available{instance="control-a"}'
+        values: '1x3 0x12 1x2'
+      - series: 'hermitbox_control_archive_upload_queue{instance="control-a",state="failed"}'
+        values: '0x3 2x12 0x2'
+      - series: 'hermitbox_control_archive_upload_queue{instance="control-b",state="uploading"}'
+        values: '4x20'
+      - series: 'hermitbox_edge_version_lag{instance="edge-a"}'
+        values: '0x3 1x12 0x2'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: HermitboxFleetMetricsUnavailable
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: HermitboxFleetMetricsUnavailable
+        exp_alerts:
+          - exp_labels: { instance: control-a, severity: warning }
+            exp_annotations:
+              summary: "Control at control-a cannot read the archive and lease ledger."
+      - eval_time: 6m
+        alertname: HermitboxEdgeRoutesBehind
+        exp_alerts:
+          - exp_labels: { instance: edge-a, severity: warning }
+            exp_annotations:
+              summary: "The edge at edge-a has fallen behind the route feed."
+      - eval_time: 13m
+        alertname: HermitboxNodeReconciliationIssues
+        exp_alerts: []
+      - eval_time: 14m
+        alertname: HermitboxNodeReconciliationIssues
+        exp_alerts:
+          - exp_labels: { instance: node-a, severity: warning }
+            exp_annotations:
+              summary: "The node at node-a has unresolved reconciliation issues."
+      - eval_time: 14m
+        alertname: HermitboxArchiveUploadFailures
+        exp_alerts:
+          - exp_labels: { instance: control-a, severity: warning, state: failed }
+            exp_annotations:
+              summary: "Control at control-a reports archive uploads that need retry."
+      - eval_time: 17m
+        alertname: HermitboxNodeReconciliationIssues
+        exp_alerts: []
+      - eval_time: 17m
+        alertname: HermitboxArchiveUploadFailures
+        exp_alerts: []
+      - eval_time: 17m
+        alertname: HermitboxEdgeRoutesBehind
+        exp_alerts: []
+      - eval_time: 17m
+        alertname: HermitboxFleetMetricsUnavailable
+        exp_alerts: []

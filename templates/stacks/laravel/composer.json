@@ -1,0 +1,20 @@
+{
+  "name": "hermitbox/laravel-api",
+  "description": "A Laravel JSON API",
+  "type": "project",
+  "license": "Apache-2.0",
+  "require": {
+    "php": "^8.3",
+    "ext-curl": "*",
+    "laravel/framework": "13.44.1"
+  },
+  "autoload": {
+    "psr-4": {
+      "App\\": "app/"
+    }
+  },
+  "scripts": {
+    "test": "@php tests/routes.php",
+    "build": "@php artisan optimize"
+  }
+}

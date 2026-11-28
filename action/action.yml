@@ -1,0 +1,74 @@
+name: hermitbox sandbox
+description: Run a workflow command inside an isolated hermitbox sandbox
+inputs:
+  url:
+    description: Public control API URL
+    required: true
+  key:
+    description: Public API key
+    required: true
+  image:
+    description: Sandbox image (empty uses the default tier; ignored with from-snapshot)
+    default: alpine:3.22
+  run:
+    description: Shell command executed inside the sandbox
+    required: true
+  snapshot:
+    description: Keep a snapshot at the end
+    default: 'false'
+  from-snapshot:
+    description: Start from an existing snapshot
+    default: ''
+outputs:
+  snapshot:
+    description: Retained snapshot id, when requested
+    value: ${{ steps.run.outputs.snapshot }}
+runs:
+  using: composite
+  steps:
+    - id: run
+      shell: bash
+      env:
+        HERMITBOX_API_URL: ${{ inputs.url }}
+        HERMITBOX_API_KEY: ${{ inputs.key }}
+        HERMITBOX_IMAGE: ${{ inputs.image }}
+        HERMITBOX_COMMAND: ${{ inputs.run }}
+        HERMITBOX_SNAPSHOT: ${{ inputs.snapshot }}
+        HERMITBOX_FROM_SNAPSHOT: ${{ inputs.from-snapshot }}
+        HERMITBOX_ACTION_REF: ${{ github.action_ref }}
+      run: |
+        set -euo pipefail
+        [[ "$HERMITBOX_API_KEY" != *$'\n'* && "$HERMITBOX_API_KEY" != *$'\r'* ]]
+        printf '::add-mask::%s\n' "$HERMITBOX_API_KEY"
+        dir=$(mktemp -d "$RUNNER_TEMP/hermitbox-action.XXXXXX")
+        trap 'rm -rf "$dir"' EXIT
+        if [ -n "${HERMITBOX_ACTION_CLI:-}" ]; then
+          cp "$HERMITBOX_ACTION_CLI" "$dir/hermitbox"
+          cp "$(dirname "$HERMITBOX_ACTION_CLI")/SHA256SUMS" "$dir/SHA256SUMS"
+        else
+          [[ "$HERMITBOX_ACTION_REF" =~ ^v[0-9]+\.[0-9]+\.[0-9]+[-+a-zA-Z0-9.]*$ ]] || { echo 'Use this Action at a release version tag.'; exit 1; }
+          base="https://github.com/hermitbox/hermitbox/releases/download/$HERMITBOX_ACTION_REF"
+          curl -fsSL "$base/hermitbox" -o "$dir/hermitbox"
+          curl -fsSL "$base/SHA256SUMS" -o "$dir/SHA256SUMS"
+        fi
+        (cd "$dir" && awk '$2 == "hermitbox"' SHA256SUMS | sha256sum -c --status)
+        chmod 0755 "$dir/hermitbox"
+        args=(run)
+        if [ -n "$HERMITBOX_FROM_SNAPSHOT" ]; then
+          args+=(--from-snapshot "$HERMITBOX_FROM_SNAPSHOT")
+        elif [ -n "$HERMITBOX_IMAGE" ]; then
+          args+=(--image "$HERMITBOX_IMAGE")
+        fi
+        case "$HERMITBOX_SNAPSHOT" in
+          true) args+=(--snapshot --snapshot-output "$dir/snapshot") ;;
+          false) ;;
+          *) echo 'snapshot must be true or false'; exit 1 ;;
+        esac
+        status=0
+        "$dir/hermitbox" "${args[@]}" -- sh -c "$HERMITBOX_COMMAND" || status=$?
+        if [ -f "$dir/snapshot" ]; then
+          read -r snapshot < "$dir/snapshot"
+          [[ "$snapshot" =~ ^[a-f0-9-]{36}$ ]]
+          printf 'snapshot=%s\n' "$snapshot" >> "$GITHUB_OUTPUT"
+        fi
+        exit "$status"

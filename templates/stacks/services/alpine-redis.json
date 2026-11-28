@@ -1,0 +1,30 @@
+{
+  "image": "mirror.gcr.io/library/redis:7.2-alpine@sha256:2f66de68111e64c3927859f158f8e666066dae2b97d9f82770a6f37a5aa1c335",
+  "version": "7.2.17",
+  "source": {
+    "url": "https://codeload.github.com/redis/redis/tar.gz/refs/tags/7.2.17",
+    "sha256": "c4a315a3ab32d864624605a7faf70df906f05a186054bfb84997c78440660748"
+  },
+  "openssl": {
+    "LICENSE.txt": {
+      "url": "https://raw.githubusercontent.com/openssl/openssl/openssl-3.5.9/LICENSE.txt",
+      "sha256": "7d5450cb2d142651b8afa315b5f238efc805dad827d91ba367d8516bc9d49e7a"
+    },
+    "AUTHORS.md": {
+      "url": "https://raw.githubusercontent.com/openssl/openssl/openssl-3.5.9/AUTHORS.md",
+      "sha256": "b9f638dfc06b59c2d3b808186c3b30f713805a5db390f5b77b1703ac58acb83e"
+    }
+  },
+  "platforms": {
+    "x64": {
+      "manifest": "sha256:a2c8f9d7c49c74ebd2945e3798c71606545c5f0d90d03e9ec4a2bb8d4f56df36",
+      "libraries": "sha256:710f3da1112f360bed5d2908205aeee86b9d04ecd471354cf7049a2f0bdb5c72",
+      "binaries": "sha256:4bda9ae471e2c8263cdf38914d9354fe314b8798bf41120850babe9df9c5cd57"
+    },
+    "arm64": {
+      "manifest": "sha256:c4e9dd6da9d37486815525bd1454175070ae0fc397fbc6772378facd17cc7a6b",
+      "libraries": "sha256:fea5b91588ca539ff8a89d7d5df6c6d65d6ab7bd89145ba57f32c302cf02ffbe",
+      "binaries": "sha256:e433f00df4cc4932bfff9e8eb5fab95ece4ef2a43598d504440bffe61fdfa0fb"
+    }
+  }
+}

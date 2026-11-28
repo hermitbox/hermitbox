@@ -1,0 +1,23 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+services:
+  - type: web
+    name: hermitbox
+    runtime: docker
+    plan: standard
+    healthCheckPath: /healthz
+    disk:
+      name: hermitbox-state
+      mountPath: /var/lib/hermitbox
+      sizeGB: 10
+    envVars:
+      - key: HERMITBOX_BOOTSTRAP_API_KEY
+        generateValue: true
+      - key: HERMITBOX_HOSTING_PLATFORM
+        value: render
+      - key: DATABASE_URL
+        fromDatabase:
+          name: hermitbox-database
+          property: connectionString
+databases:
+  - name: hermitbox-database
+    plan: basic-256mb

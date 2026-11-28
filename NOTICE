@@ -1,0 +1,9 @@
+hermitbox
+Copyright 2026 The Hermitbox Authors
+
+hermitbox is licensed under AGPL-3.0-only (LICENSE.md). What a customer embeds or copies into their
+own project, sdk/, integrations/, action/ and templates/stacks/, is licensed under Apache-2.0
+(LICENSES/Apache-2.0.txt). REUSE.toml and each file's SPDX lines say which applies.
+
+Contributions are accepted under the Individual Contributor License Agreement (cla/INDIVIDUAL.md),
+which licenses them to The Hermitbox Authors.

@@ -1,0 +1,29 @@
+# SPDX-FileCopyrightText: 2026 The Hermitbox Authors
+# SPDX-License-Identifier: AGPL-3.0-only
+groups:
+  - name: hermitbox
+    rules:
+      - alert: HermitboxNodeReconciliationIssues
+        expr: hermitboxd_issues > 0
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "The node at {{ $labels.instance }} has unresolved reconciliation issues."
+      - alert: HermitboxFleetMetricsUnavailable
+        expr: hermitbox_control_fleet_metrics_available == 0
+        for: 2m
+        labels: { severity: warning }
+        annotations:
+          summary: "Control at {{ $labels.instance }} cannot read the archive and lease ledger."
+      - alert: HermitboxArchiveUploadFailures
+        expr: hermitbox_control_archive_upload_queue{state="failed"} > 0
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "Control at {{ $labels.instance }} reports archive uploads that need retry."
+      - alert: HermitboxEdgeRoutesBehind
+        expr: hermitbox_edge_version_lag > 0
+        for: 2m
+        labels: { severity: warning }
+        annotations:
+          summary: "The edge at {{ $labels.instance }} has fallen behind the route feed."

@@ -1,0 +1,18 @@
+{
+  "amd64": [
+    {
+      "name": "pgvector",
+      "version": "0.8.7-1.pgdg12+1",
+      "url": "https://apt-archive.postgresql.org/pub/repos/apt/pool/main/p/pgvector/postgresql-17-pgvector_0.8.7-1.pgdg12+1_amd64.deb",
+      "sha256": "acb5569b6a5bb71d5968205a4da15911ff3b2a15a57a2a9d765560882f53e3ea"
+    }
+  ],
+  "arm64": [
+    {
+      "name": "pgvector",
+      "version": "0.8.7-1.pgdg12+1",
+      "url": "https://apt-archive.postgresql.org/pub/repos/apt/pool/main/p/pgvector/postgresql-17-pgvector_0.8.7-1.pgdg12+1_arm64.deb",
+      "sha256": "fa2280ed2592c5de4d84287ec0183908112f07548cf226868349e92675eea8d7"
+    }
+  ]
+}

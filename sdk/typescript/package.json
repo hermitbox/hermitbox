@@ -1,0 +1,126 @@
+{
+  "name": "hermitbox",
+  "version": "0.1.0",
+  "type": "module",
+  "license": "Apache-2.0",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "bun": "./src/index.ts",
+      "import": "./dist/index.js"
+    },
+    "./ai": {
+      "types": "./src/ai.ts",
+      "bun": "./src/ai.ts",
+      "import": "./dist/ai.js"
+    },
+    "./ai/openai": {
+      "types": "./src/ai-openai.ts",
+      "bun": "./src/ai-openai.ts",
+      "import": "./dist/ai-openai.js"
+    },
+    "./ai/anthropic": {
+      "types": "./src/ai-anthropic.ts",
+      "bun": "./src/ai-anthropic.ts",
+      "import": "./dist/ai-anthropic.js"
+    },
+    "./ai/langchain": {
+      "types": "./src/ai-langchain.ts",
+      "bun": "./src/ai-langchain.ts",
+      "import": "./dist/ai-langchain.js"
+    },
+    "./ai/claude": {
+      "types": "./src/ai-claude.ts",
+      "bun": "./src/ai-claude.ts",
+      "import": "./dist/ai-claude.js"
+    },
+    "./ai/mastra": {
+      "types": "./src/ai-mastra.ts",
+      "bun": "./src/ai-mastra.ts",
+      "import": "./dist/ai-mastra.js"
+    },
+    "./ai/llamaindex": {
+      "types": "./src/ai-llamaindex.ts",
+      "bun": "./src/ai-llamaindex.ts",
+      "import": "./dist/ai-llamaindex.js"
+    },
+    "./provider": {
+      "types": "./src/provider.ts",
+      "bun": "./src/provider.ts",
+      "import": "./dist/provider.js"
+    }
+  },
+  "files": [
+    "src",
+    "README.md",
+    "dist",
+    "LICENSE.md"
+  ],
+  "dependencies": {
+    "@opentelemetry/api": "1.9.0",
+    "@opentelemetry/core": "2.12.0",
+    "@opentelemetry/sdk-trace": "2.12.0",
+    "http-status-codes": "2.3.0",
+    "tar-stream": "3.2.2"
+  },
+  "devDependencies": {
+    "ai": "7.0.181",
+    "zod": "4.4.3",
+    "@openai/agents": "0.22.0",
+    "zod-to-json-schema": "3.25.1",
+    "@anthropic-ai/sdk": "1.14.0",
+    "@langchain/core": "1.5.1",
+    "@langchain/langgraph": "1.7.5",
+    "langchain": "1.6.8",
+    "@anthropic-ai/claude-agent-sdk": "0.3.332",
+    "@mastra/core": "1.86.0",
+    "llamaindex": "0.12.1",
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "@llamaindex/core": "0.6.22",
+    "@llamaindex/workflow": "1.1.24",
+    "@rivet-dev/sandbox-adapter": "0.5.6"
+  },
+  "peerDependencies": {
+    "ai": "^7.0.181",
+    "zod": "^4.4.3",
+    "@openai/agents": "^0.22.0",
+    "zod-to-json-schema": "^3.25.1",
+    "@anthropic-ai/sdk": "^1.14.0",
+    "@langchain/core": "^1.5.1",
+    "@anthropic-ai/claude-agent-sdk": "^0.3.332",
+    "@mastra/core": "^1.86.0",
+    "@llamaindex/core": "^0.6.22"
+  },
+  "peerDependenciesMeta": {
+    "ai": {
+      "optional": true
+    },
+    "zod": {
+      "optional": true
+    },
+    "@openai/agents": {
+      "optional": true
+    },
+    "zod-to-json-schema": {
+      "optional": true
+    },
+    "@anthropic-ai/sdk": {
+      "optional": true
+    },
+    "@langchain/core": {
+      "optional": true
+    },
+    "@anthropic-ai/claude-agent-sdk": {
+      "optional": true
+    },
+    "@mastra/core": {
+      "optional": true
+    },
+    "@llamaindex/core": {
+      "optional": true
+    }
+  },
+  "scripts": {
+    "build": "bun build src/index.ts src/ai.ts src/ai-openai.ts src/ai-anthropic.ts src/ai-langchain.ts src/ai-claude.ts src/ai-mastra.ts src/ai-llamaindex.ts --external '@anthropic-ai/claude-agent-sdk/*' --external '@mastra/core/*' --external '@llamaindex/core/*' --external '@langchain/core/*' --external '@anthropic-ai/sdk' --external '@openai/agents' --external 'zod-to-json-schema' --external 'ai' --external 'zod/*' --target node --format esm --outdir dist && bun build src/provider.ts --target node --format esm --packages=external --outfile dist/provider.js"
+  }
+}

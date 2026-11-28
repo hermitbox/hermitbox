@@ -1,0 +1,17 @@
+name: Cache verified VM inputs
+description: Restore the digest-named downloads shared by VM packaging and experiments
+runs:
+  using: composite
+  steps:
+    - name: Restore pinned VM archives
+      id: archives
+      if: github.event_name != 'schedule'
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/vm-archives/*.archive
+        key: hermitbox-vm-archives-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('templates/vm-tools/candidates.json', 'templates/vm-tools/*-inputs.json', 'templates/vm-tools/kernel-source.json') }}
+    - name: Record whether the VM archives were restored
+      shell: bash
+      env:
+        CACHE_HIT: ${{ steps.archives.outputs.cache-hit }}
+      run: echo "VM upstream archives cache hit = ${CACHE_HIT:-false}" >> "$GITHUB_STEP_SUMMARY"

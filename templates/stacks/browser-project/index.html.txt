@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Browser project</title>
+<style>body{max-width:44rem;margin:4rem auto;padding:0 1rem;font:1rem/1.5 system-ui}img{max-width:100%;display:block;margin-top:1rem}button{padding:.5rem}</style>
+<main><h1>Browser project</h1>
+<p><a href="./page">Open the sample page</a> or run its browser test.</p>
+<button type="button">Run browser test</button><p role="status"></p><img alt="Latest browser screenshot" hidden></main>
+<script type="module">
+const button=document.querySelector('button'),status=document.querySelector('[role=status]'),image=document.querySelector('img');
+const base=new URL(location.href);if(!base.pathname.endsWith('/'))base.pathname+='/';
+document.querySelector('a').href=new URL('page',base).href;
+button.addEventListener('click',async()=>{
+  button.disabled=true;status.textContent='Running…';
+  try{
+    const response=await fetch(new URL('run',base),{method:'POST'});
+    if(!response.ok)throw Error('The browser could not complete this run.');
+    const result=await response.json();
+    status.textContent=result.heading+' · counter '+result.count;
+    image.hidden=false;image.src='data:image/png;base64,'+result.screenshot;
+  }catch(error){status.textContent=error.message}
+  finally{button.disabled=false}
+});
+</script></html>

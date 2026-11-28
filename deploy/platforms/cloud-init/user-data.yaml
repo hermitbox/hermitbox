@@ -1,0 +1,8 @@
+#cloud-config
+# SPDX-License-Identifier: AGPL-3.0-only
+# Runs once as root. HERMITBOX_NO_UP=1 has the installer put only the CLI on the machine, so the
+# release image is the one installation, as on the hosting platforms.
+package_update: true
+packages: [curl, ca-certificates]
+runcmd:
+  - [sh, -c, 'curl --fail --silent --show-error --location https://github.com/hermitbox/hermitbox/releases/latest/download/install.sh -o /run/hermitbox-install.sh && HERMITBOX_NO_UP=1 sh /run/hermitbox-install.sh && hermitbox up --image']
