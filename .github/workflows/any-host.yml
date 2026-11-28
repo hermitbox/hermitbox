@@ -26,8 +26,7 @@ on:
 concurrency:
   group: >-
     ${{ github.workflow }}-${{ github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-    (contains(github.event.head_commit.modified, 'Cargo.toml') && format('release-{0}-', github.sha) ||
-    'push-') || '' }}${{ github.ref }}
+    'push-' || '' }}${{ github.ref }}
   cancel-in-progress: >-
     ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' ||
     startsWith(github.ref, 'refs/heads/k0') || startsWith(github.ref, 'refs/heads/k1') ||

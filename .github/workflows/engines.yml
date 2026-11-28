@@ -22,8 +22,7 @@ on:
 concurrency:
   group: >-
     ${{ github.workflow }}-${{ github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-    (contains(github.event.head_commit.modified, 'Cargo.toml') && format('release-{0}-', github.sha) ||
-    'push-') || '' }}${{ github.ref }}
+    'push-' || '' }}${{ github.ref }}
   # On a worker branch only its newest commit needs proving: its push cancels an older proof.
   cancel-in-progress: >-
     ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' ||

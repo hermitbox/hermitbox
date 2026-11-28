@@ -32,8 +32,7 @@ on:
 concurrency:
   group: >-
     ${{ github.workflow }}-${{ github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-    (contains(github.event.head_commit.modified, 'Cargo.toml') && format('release-{0}-', github.sha) ||
-    'push-') || '' }}${{ github.event_name == 'workflow_dispatch' &&
+    'push-' || '' }}${{ github.event_name == 'workflow_dispatch' &&
     !(startsWith(github.ref, 'refs/heads/k0') || startsWith(github.ref, 'refs/heads/k1') ||
     startsWith(github.ref, 'refs/heads/k2') || startsWith(github.ref, 'refs/heads/k3') ||
     startsWith(github.ref, 'refs/heads/k4') || startsWith(github.ref, 'refs/heads/k5') ||

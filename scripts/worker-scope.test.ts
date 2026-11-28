@@ -113,10 +113,13 @@ for (const name of workflows) {
     const worker = prefixes.map((prefix) => `startsWith(github.ref, 'refs/heads/${prefix}')`).join(' || ')
     const main = "github.event_name == 'push' && github.ref == 'refs/heads/main'"
     const vm = name === 'any-host-vm'
-    const cancel = vm ? `github.event_name == 'pull_request' || ${main} || ${worker}` : `${main} || ${worker}`
-    const release =
-      `\${{ ${main} && (contains(github.event.head_commit.modified, 'Cargo.toml') && ` +
-      "format('release-{0}-', github.sha) || 'push-') || '' }}"
+    const ci = name === 'ci'
+    const cancel = vm
+      ? `github.event_name == 'pull_request' || ${main} || ${worker}`
+      : ci
+        ? worker
+        : `${main} || ${worker}`
+    const release = `\${{ ${main} && 'push-' || '' }}`
     const dispatch = vm
       ? `\${{ github.event_name == 'workflow_dispatch' && !(${worker}) && 'dispatch-' || '' }}`
       : ''
@@ -124,24 +127,20 @@ for (const name of workflows) {
     expect(workflow.concurrency.group).toBe(`\${{ github.workflow }}-${release}${dispatch}\${{ github.ref }}`)
   })
 
-  test(`${name}: a newer push to main cancels an older run, but never a release's`, () => {
-    const at = (event: string, ref: string, modified: string[] = ['src/main.rs'], sha = 'a1') =>
-      concurrency(workflow, { workflow: name, event_name: event, ref, sha, event: { head_commit: { modified } } })
+  test(`${name}: a newer push to main replaces an older run, but never CI's`, () => {
+    const at = (event: string, ref: string, sha = 'a1') =>
+      concurrency(workflow, { workflow: name, event_name: event, ref, sha, event: {} })
     const push = at('push', 'refs/heads/main')
-    const later = at('push', 'refs/heads/main', ['docs/vm.md'], 'b2')
-    // Main's pushes share one group and each cancels the run before it.
-    expect(push).toEqual({ group: `${name}-push-refs/heads/main`, cancel: true })
-    expect(later).toEqual(push)
-    // A push that changes Cargo.toml, as a release does, is alone in its group: nothing cancels it.
-    const release = at('push', 'refs/heads/main', ['Cargo.toml', 'Cargo.lock'], 'c3')
-    expect(release.group).toBe(`${name}-release-c3-refs/heads/main`)
-    expect(at('push', 'refs/heads/main', ['Cargo.toml'], 'd4').group).not.toBe(release.group)
+    // Main's pushes share one group. CI's run is never cancelled, since release.yml publishes only
+    // after CI passes on the release commit; the other three cancel the run before them.
+    expect(push).toEqual({ group: `${name}-push-refs/heads/main`, cancel: name !== 'ci' })
+    expect(at('push', 'refs/heads/main', 'b2')).toEqual(push)
     // The schedule and dispatches on main keep their own group and cancel nothing.
     const kept = { group: `${name}-${name === 'any-host-vm' ? 'dispatch-' : ''}refs/heads/main`, cancel: false }
     expect(at('workflow_dispatch', 'refs/heads/main')).toEqual(kept)
     expect(at('schedule', 'refs/heads/main')).toEqual({ group: `${name}-refs/heads/main`, cancel: false })
     // A worker branch's push and proof share their group and cancel; another branch's never.
-    expect(at('push', 'refs/heads/k15-topic', ['Cargo.toml'])).toEqual({ group: `${name}-refs/heads/k15-topic`, cancel: true })
+    expect(at('push', 'refs/heads/k15-topic')).toEqual({ group: `${name}-refs/heads/k15-topic`, cancel: true })
     expect(at('workflow_dispatch', 'refs/heads/k15-topic')).toEqual({ group: `${name}-refs/heads/k15-topic`, cancel: true })
     expect(at('push', 'refs/heads/topic')).toEqual({ group: `${name}-refs/heads/topic`, cancel: false })
     expect(at('pull_request', 'refs/pull/7/merge').cancel).toBe(name === 'any-host-vm')

@@ -165,10 +165,10 @@ too, the release included.
   the image's programs say; Any host builds the host bundle and skips its acceptance and arm64; VM
   experiments and Rootless engines skip. Main takes it only when the parent's newest push runs of
   all four workflows succeeded, and otherwise runs everything.
-- **On main only the newest push is tested.** A newer push cancels the older push's runs in
-  progress, except a push that changes `Cargo.toml`, as every release does: it has a concurrency
-  group of its own, so its CI finishes and `release.yml` publishes. Main's schedule and dispatches
-  keep a group apart from its pushes.
+- **On main a newer push replaces the older push's runs** in Any host, VM experiments and Rootless
+  engines. CI's runs on main are never cancelled (a newer one waits, and only the newest waiting run
+  is kept), because `release.yml` publishes only after CI passes on the release commit. Main's
+  schedule and dispatches keep a group apart from its pushes.
 - **Rust jobs compile through sccache** (`.github/actions/rust-build-cache`), from the cache the
   same job left on main's newest push. Only main's pushes publish one.
 
