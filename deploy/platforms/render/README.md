@@ -13,7 +13,7 @@
 </p>
 
 Render reads the [root Blueprint](../../../render.yaml). Keeping one copy prevents drift.
-See [hosting](../../../docs/hosting.md#render) for the button and validation boundary.
+See [hosting](../../../docs/hosting.md#render) for the deploy button and host requirements.
 
 <p align="center">
   <picture>
