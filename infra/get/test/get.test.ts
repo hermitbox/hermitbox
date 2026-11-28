@@ -1,0 +1,67 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+/** The installer Worker's routing, against a stubbed release host. */
+import { afterEach, expect, test } from 'bun:test'
+import { StatusCodes } from 'http-status-codes'
+import worker, { absent, REPOSITORY } from '../src/index.ts'
+
+const realFetch = globalThis.fetch
+const asked: string[] = []
+function releases(assets: Record<string, string>) {
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = String(input)
+    asked.push(url)
+    return url in assets ? new Response(assets[url]) : new Response('Not Found', { status: StatusCodes.NOT_FOUND })
+  }) as typeof fetch
+}
+afterEach(() => {
+  globalThis.fetch = realFetch
+  asked.length = 0
+})
+const curl = (path: string, method = 'GET') =>
+  worker.fetch(new Request(`https://hbx.sh${path}`, { method, headers: { 'user-agent': 'curl/8.5.0', accept: '*/*' } }))
+
+test('the newest release installer is passed through unchanged', async () => {
+  releases({ [`${REPOSITORY}/releases/latest/download/install.sh`]: '#!/bin/sh\necho real\n' })
+  for (const path of ['/', '/install.sh']) {
+    const answer = await curl(path)
+    expect(answer.status).toBe(StatusCodes.OK)
+    expect(answer.headers.get('content-type')).toStartWith('text/x-shellscript')
+    expect(await answer.text()).toBe('#!/bin/sh\necho real\n')
+  }
+})
+
+test('a pinned version reads its own release', async () => {
+  releases({ [`${REPOSITORY}/releases/download/v0.2.0/install.sh`]: '#!/bin/sh\necho pinned\n' })
+  expect(await (await curl('/v0.2.0')).text()).toBe('#!/bin/sh\necho pinned\n')
+  expect(await (await curl('/v0.2.0/install.sh')).text()).toBe('#!/bin/sh\necho pinned\n')
+})
+
+test('with no release the script says so and fails', async () => {
+  releases({})
+  const answer = await curl('/')
+  expect(answer.status).toBe(StatusCodes.OK)
+  expect(await answer.text()).toBe(absent('there is no release yet'))
+  expect(await (await curl('/v9.9.9')).text()).toBe(absent('there is no release v9.9.9'))
+  const ran = Bun.spawnSync(['sh', '-c', absent('there is no release yet')])
+  expect(ran.exitCode).toBe(1)
+  expect(ran.stderr.toString()).toContain(REPOSITORY)
+})
+
+test('a browser is sent to the project, and other paths too', async () => {
+  releases({})
+  const page = await worker.fetch(
+    new Request('https://hbx.sh/', { headers: { 'user-agent': 'Mozilla/5.0', accept: 'text/html,*/*' } }),
+  )
+  expect(page.status).toBe(StatusCodes.MOVED_TEMPORARILY)
+  expect(page.headers.get('location')).toBe(REPOSITORY)
+  expect((await curl('/docs')).headers.get('location')).toBe(REPOSITORY)
+  expect(asked).toEqual([])
+})
+
+test('only GET and HEAD are answered', async () => {
+  releases({ [`${REPOSITORY}/releases/latest/download/install.sh`]: 'x' })
+  expect((await curl('/', 'POST')).status).toBe(StatusCodes.METHOD_NOT_ALLOWED)
+  const head = await curl('/', 'HEAD')
+  expect(head.status).toBe(StatusCodes.OK)
+  expect(await head.text()).toBe('')
+})
