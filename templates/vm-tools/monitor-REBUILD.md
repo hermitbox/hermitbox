@@ -16,6 +16,8 @@ With Python 3.11+, Git, binutils, a host C compiler, system libseccomp and rustu
    `sources` in the standalone monitor component). Keep its `inputs.json` and original
    Firecracker archive together. `build-tools/monitor-inputs.json` pins the compiler and every
    additional source/notice download. All downloads require matching byte counts and SHA-256.
+   Each is read first from Hermitbox's input mirror, whose bytes count only when they match;
+   `HERMITBOX_INPUT_MIRROR=` (empty) reads every input from its upstream alone.
 2. Run `python3 build-tools/monitor_prepare.py --root /absolute/private/sdk --cache /absolute/private/cache`.
 3. Run `python3 build-tools/monitor_build.py --sources "$PWD" --sdk /absolute/private/sdk --root /absolute/private/build --target-dir /absolute/private/target`.
 

@@ -67,3 +67,36 @@ for (const [name, steps, path] of [
     expect(restores[0].if).toBe("github.event_name != 'schedule'")
   })
 }
+
+test('main alone, after its pushes, copies verified inputs to the input mirror, with OIDC and no secret', async () => {
+  type Job = { permissions?: Record<string, string>; steps: Step[] }
+  const workflows = {
+    'any-host.yml': host as Record<string, Job>,
+    'any-host-vm.yml': vm as Record<string, Job>,
+    'ci.yml': (await yaml('.github/workflows/ci.yml')).jobs as Record<string, Job>,
+    'ci-acceptance.yml': (await yaml('.github/workflows/ci-acceptance.yml')).jobs as Record<string, Job>,
+    'engines.yml': (await yaml('.github/workflows/engines.yml')).jobs as Record<string, Job>,
+  }
+  const expected: Record<string, string[]> = {
+    'any-host.yml/process-tools': ['"$RUNNER_TEMP/tool-inputs"'],
+    'any-host.yml/vm-artifacts': ['"$RUNNER_TEMP/vm-archives"'],
+    'any-host-vm.yml/inputs': ['"$RUNNER_TEMP/vm-archives"', '"$RUNNER_TEMP/vm-network-archives"'],
+  }
+  const uploading: string[] = []
+  const identified: string[] = []
+  for (const [file, jobs] of Object.entries(workflows)) {
+    for (const [name, job] of Object.entries(jobs)) {
+      if (job.permissions?.['id-token'] === 'write') identified.push(`${file}/${name}`)
+      const steps = job.steps ?? []
+      const upload = steps.findIndex((step) => step.run?.includes('scripts/mirror-inputs.py'))
+      if (upload < 0) continue
+      uploading.push(`${file}/${name}`)
+      const step = steps[upload]
+      expect(step.if).toBe("${{ !cancelled() && github.ref == 'refs/heads/main' && github.event_name == 'push' }}")
+      expect(step.run).toBe(`python3 scripts/mirror-inputs.py ${expected[`${file}/${name}`]?.join(' ')}`)
+      expect(JSON.stringify(step)).not.toContain('secrets.')
+    }
+  }
+  expect(uploading.sort()).toEqual(Object.keys(expected).sort())
+  expect(identified.sort()).toEqual(Object.keys(expected).sort())
+})

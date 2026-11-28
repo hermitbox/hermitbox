@@ -6,10 +6,12 @@ suite drives the same policy through archive_inputs. No public archive or creden
 needed, and the HTTPS shim exists only inside these tests.
 """
 import contextlib
+import hashlib
 from http import HTTPStatus
 import http.client
 import http.server
 import io
+import os
 from pathlib import Path
 import tempfile
 import threading
@@ -21,6 +23,7 @@ import urllib.request
 import archive_retry
 
 PAYLOAD = b'complete immutable archive\x00\xff'
+DIGEST = hashlib.sha256(PAYLOAD).hexdigest()
 
 
 class Clock:
@@ -93,6 +96,11 @@ class ArchiveFixture(unittest.TestCase):
         mocked_time = patch.object(archive_retry, 'time', self.clock)
         mocked_time.start()
         self.addCleanup(mocked_time.stop)
+        # No suite reaches the real input mirror; its own tests point it at this server.
+        for mocked in [patch.dict(os.environ, {'HERMITBOX_INPUT_MIRROR': ''}),
+                       patch.object(archive_retry, '_mirror_unreachable', False)]:
+            mocked.start()
+            self.addCleanup(mocked.stop)
         # This fixture never uses an inherited proxy for its local HTTP transport.
         build_opener = urllib.request.build_opener
         self.opener = build_opener(urllib.request.ProxyHandler({}), LoopbackHTTPS())
@@ -108,9 +116,14 @@ class ArchiveFixture(unittest.TestCase):
     def paths(self):
         return [path for path, _ in self.server.requests]
 
-    def retrieve(self, path='/archive', mirrors=()):
+    def retrieve(self, path='/archive', mirrors=(), sha256=None, headers=None):
         return archive_retry.request(self.http + path, lambda response: response.read(),
-                                     opener=self.opener, mirrors=mirrors)
+                                     opener=self.opener, mirrors=mirrors, sha256=sha256, headers=headers)
+
+    def input_mirror(self, base=None):
+        """Point the input mirror at this server's /inputs, answering for PAYLOAD's digest there."""
+        os.environ['HERMITBOX_INPUT_MIRROR'] = (base or self.http) + '/inputs/'
+        return '/inputs/sha256/' + DIGEST
 
 
 class RetryTests(ArchiveFixture):
@@ -209,6 +222,93 @@ class RetryTests(ArchiveFixture):
         self.assertEqual(refused.exception.code, HTTPStatus.SERVICE_UNAVAILABLE)
         self.assertLessEqual(sum(self.clock.waits), archive_retry.RETRY_BUDGET)
         self.assertEqual(len(self.paths()), len(self.clock.waits) + 1)
+
+
+class InputMirrorTests(ArchiveFixture):
+    def test_a_known_digest_puts_the_input_mirror_first(self):
+        mirrored = self.input_mirror()
+        self.assertEqual(archive_retry.sources(self.http + '/archive', DIGEST, [self.http + '/mirror']),
+                         [self.http + mirrored, self.http + '/archive', self.http + '/mirror'])
+        self.assertEqual(archive_retry.sources(self.http + '/archive'), [self.http + '/archive'])
+        os.environ['HERMITBOX_INPUT_MIRROR'] = ''
+        self.assertEqual(archive_retry.sources(self.http + '/archive', DIGEST), [self.http + '/archive'])
+        for wrong in [DIGEST.upper(), DIGEST[:-1], 'sha256:' + DIGEST]:
+            with self.subTest(digest=wrong), self.assertRaises(ValueError):
+                archive_retry.sources(self.http + '/archive', wrong)
+
+    def test_the_default_mirror_is_the_project_cache(self):
+        del os.environ['HERMITBOX_INPUT_MIRROR']
+        self.assertEqual(archive_retry.sources('https://upstream.invalid/a', DIGEST)[0],
+                         archive_retry.INPUT_MIRROR + '/sha256/' + DIGEST)
+
+    def test_a_mirrored_input_never_reaches_upstream(self):
+        mirrored = self.input_mirror()
+        self.server.script[mirrored] = [PAYLOAD]
+        self.assertEqual(self.retrieve(sha256=DIGEST), PAYLOAD)
+        self.assertEqual(self.paths(), [mirrored])
+
+    def test_a_missing_copy_goes_upstream_at_once(self):
+        mirrored = self.input_mirror()
+        self.server.script['/archive'] = [PAYLOAD]
+        self.assertEqual(self.retrieve(sha256=DIGEST), PAYLOAD)
+        self.assertEqual(self.paths(), [mirrored, '/archive'])
+        self.assertEqual(self.clock.waits, [])
+        # The origin's first answer is its first try: the mirror's miss asks no cache to refresh.
+        self.assertIsNone(self.server.requests[1][1].get('Cache-Control'))
+
+    def test_other_bytes_from_the_mirror_go_upstream(self):
+        mirrored = self.input_mirror()
+        for answer in [b'x' * len(PAYLOAD), PAYLOAD[:-1], Interrupted(PAYLOAD)]:
+            with self.subTest(answer=answer):
+                self.server.requests.clear()
+                self.server.script[mirrored] = [answer]
+                self.server.script['/archive'] = [PAYLOAD]
+                self.assertEqual(self.retrieve(sha256=DIGEST), PAYLOAD)
+                self.assertEqual(self.paths(), [mirrored, '/archive'])
+                self.assertEqual(self.clock.waits, [])
+
+    def test_a_failing_mirror_spends_no_retry_budget(self):
+        mirrored = self.input_mirror()
+        self.server.script[mirrored] = [HTTPStatus.SERVICE_UNAVAILABLE]
+        self.server.script['/archive'] = [HTTPStatus.BAD_GATEWAY, PAYLOAD]
+        self.assertEqual(self.retrieve(sha256=DIGEST), PAYLOAD)
+        self.assertEqual(self.paths(), [mirrored, '/archive', '/archive'])
+        self.assertEqual(self.clock.waits, [archive_retry.FIRST_RETRY_WAIT])
+
+    def test_a_refused_pin_still_fails_after_a_mirror_miss(self):
+        mirrored = self.input_mirror()
+        with self.assertRaises(urllib.error.HTTPError) as refused:
+            self.retrieve(sha256=DIGEST, mirrors=(self.http + '/mirror',))
+        self.assertEqual(refused.exception.code, HTTPStatus.NOT_FOUND)
+        self.assertEqual(self.paths(), [mirrored, '/archive'])
+
+    def test_an_unreachable_mirror_is_asked_once_per_process(self):
+        self.input_mirror('http://127.0.0.1:1')  # The reserved tcpmux port: nothing listens there.
+        self.server.script['/archive'] = [PAYLOAD]
+        opened = []
+
+        class Recording:
+            def open(inner, request, timeout):
+                opened.append((request.full_url, timeout))
+                return self.opener.open(request, timeout=timeout)
+
+        for _ in range(2):
+            self.assertEqual(archive_retry.request(self.http + '/archive', lambda response: response.read(),
+                                                   opener=Recording(), sha256=DIGEST), PAYLOAD)
+        self.assertEqual([url for url, _ in opened],
+                         ['http://127.0.0.1:1/inputs/sha256/' + DIGEST, self.http + '/archive', self.http + '/archive'])
+        self.assertEqual(opened[0][1], archive_retry.MIRROR_TIMEOUT)
+        self.assertEqual(self.clock.waits, [])
+
+    def test_an_origin_credential_never_reaches_the_mirror(self):
+        mirrored = self.input_mirror()
+        self.server.script[mirrored] = [PAYLOAD]
+        self.assertEqual(self.retrieve(sha256=DIGEST, headers={'Authorization': 'Bearer fixture',
+                                                               'User-Agent': 'fixture'}), PAYLOAD)
+        (path, headers), = self.server.requests
+        self.assertEqual(path, mirrored)
+        self.assertNotIn('Authorization', headers)
+        self.assertEqual(headers.get('User-Agent'), 'fixture')
 
 
 if __name__ == '__main__':

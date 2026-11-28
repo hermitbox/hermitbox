@@ -12,6 +12,7 @@ from http import HTTPStatus
 import http.server
 import io
 import json
+import os
 from pathlib import Path
 import tempfile
 import threading
@@ -85,6 +86,16 @@ class AcquireTests(unittest.TestCase):
         clock = patch.object(archive_retry, 'time', self.clock)
         clock.start()
         self.addCleanup(clock.stop)
+        # No test reaches the real input mirror; input_mirror points it at this server.
+        for mocked in [patch.dict(os.environ, {'HERMITBOX_INPUT_MIRROR': ''}),
+                       patch.object(archive_retry, '_mirror_unreachable', False)]:
+            mocked.start()
+            self.addCleanup(mocked.stop)
+
+    def input_mirror(self):
+        """Make this server's /inputs the input mirror; return where it keeps PAYLOAD."""
+        os.environ['HERMITBOX_INPUT_MIRROR'] = self.base + '/inputs'
+        return '/inputs/sha256/' + hashlib.sha256(PAYLOAD).hexdigest()
 
     def item(self, path):
         return dict(name='input', url=self.base + path, sha256=hashlib.sha256(PAYLOAD).hexdigest())
@@ -249,6 +260,25 @@ class AcquireTests(unittest.TestCase):
         self.assertEqual(self.acquire(self.item('/debian/pool/input.deb')).read_bytes(), PAYLOAD)
         self.assertEqual(self.server.requests, ['/debian/pool/input.deb', '/mirror/debian/pool/input.deb',
                                                 '/debian/pool/input.deb', '/debian/pool/input.deb'])
+
+    def test_the_input_mirror_is_read_before_the_archive_and_its_mirrors(self):
+        self.mirror()
+        mirrored = self.input_mirror()
+        self.server.script[mirrored] = [PAYLOAD]
+        item = self.item('/debian/pool/input.deb')
+        self.assertEqual(self.acquire(item).read_bytes(), PAYLOAD)
+        self.assertEqual(self.server.requests, [mirrored])
+        self.assertEqual(self.clock.waits, [])
+
+    def test_other_bytes_from_the_input_mirror_are_replaced_by_the_archive(self):
+        mirrored = self.input_mirror()
+        self.server.script[mirrored] = [b'x' * len(PAYLOAD)]
+        self.server.script['/input.tar'] = [PAYLOAD]
+        item = self.item('/input.tar')
+        self.assertEqual(self.acquire(item).read_bytes(), PAYLOAD)
+        self.assertEqual(self.server.requests, [mirrored, '/input.tar'])
+        self.assertEqual(self.clock.waits, [])
+        self.assertIn('Input mirror skipped', self.log)
 
     def test_a_refused_pin_is_not_looked_for_on_mirrors(self):
         self.mirror()

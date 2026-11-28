@@ -18,11 +18,6 @@ ML-DSA-65 (FIPS 204), by the release or recovery key in `deploy/release-keys.pem
 CLI refuse a key of any other algorithm. A way to have either take a signature no release key
 made is in scope.
 
-Every signature hermitbox checks for a release, a fleet join's bootstrap or a host bundle is
-ML-DSA-65 (FIPS 204), by the release or recovery key in `deploy/release-keys.pem`; a node and the
-CLI refuse a key of any other algorithm. A way to have either take a signature no release key
-made is in scope.
-
 ## Scope
 
 This repository: hermitboxd, the control service, the edge, the CLI, the SDKs, their deploy files

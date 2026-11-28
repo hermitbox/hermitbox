@@ -110,6 +110,8 @@ jobs:
       contents: read
       # The Rust build cache is main's artifact.
       actions: read
+      # GitHub's OIDC token authenticates main's uploads to the input mirror; nothing is stored.
+      id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -472,6 +474,11 @@ jobs:
         if: ${{ !cancelled() && steps.vm-rust.outcome == 'success' }}
         with:
           name: vm-inputs
+      # The input mirror (infra/cache/) keeps the pinned inputs this run verified, so later runs
+      # read them there when their upstream is down. It is a cache: a failed upload only warns.
+      - name: Mirror the verified inputs
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' && github.event_name == 'push' }}
+        run: python3 scripts/mirror-inputs.py "$RUNNER_TEMP/vm-archives" "$RUNNER_TEMP/vm-network-archives"
 
   # Memory sleep and forks with memory, on their own runner so neither job nears its time limit:
   # the first job took 23 of its 30 minutes with them. They run the VM runtime that job built and

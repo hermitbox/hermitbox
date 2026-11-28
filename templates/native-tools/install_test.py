@@ -71,6 +71,20 @@ class InstallTests(ArchiveFixture):
         self.assertEqual(self.paths(), ['/package'])
         self.assertEqual(self.clock.waits, [])
 
+    def test_the_input_mirror_is_read_before_the_package_archive(self):
+        mirrored = self.input_mirror()
+        self.server.script[mirrored] = [PAYLOAD]
+        self.assertEqual(self.download().read_bytes(), PAYLOAD)
+        self.assertEqual(self.paths(), [mirrored])
+
+    def test_other_bytes_from_the_input_mirror_are_replaced_by_the_archive(self):
+        mirrored = self.input_mirror()
+        self.server.script[mirrored] = [b'x' * len(PAYLOAD)]
+        self.server.script['/package'] = [PAYLOAD]
+        self.assertEqual(self.download().read_bytes(), PAYLOAD)
+        self.assertEqual(self.paths(), [mirrored, '/package'])
+        self.assertEqual(self.clock.waits, [])
+
     def test_a_cache_hit_is_verified_without_contacting_the_origin(self):
         (self.cache / self.package['archive']).write_bytes(PAYLOAD)
         self.assertEqual(self.download().read_bytes(), PAYLOAD)
