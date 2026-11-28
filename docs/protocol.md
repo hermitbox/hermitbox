@@ -1,15 +1,15 @@
-# hermitboxd protocol v1
+# Node protocol v1
+
+The control plane talks to one `hermitboxd` per host over **HTTPS with mutual TLS**, JSON bodies,
+under `/v1`. The vocabulary is *workloads*: a spec (image, environment, resources, storage,
+ports, stop behaviour) that `hermitboxd` keeps on this host, running or stopped. Nothing in the
+protocol names Docker.
 
 > The Rust types in [`src/protocol.rs`](../src/protocol.rs) and
-> [`src/protocol/wire.rs`](../src/protocol/wire.rs) are the source of truth; this page describes them.
+> [`src/protocol/wire.rs`](../src/protocol/wire.rs) are the source of truth.
 > The control service uses [generated node API types](../control/src/wire.ts).
 > Before the first public release, protocol changes update both ends together. From that release,
 > changes within a major version are additive and adjacent releases interoperate.
-
-The control plane talks to one hermitboxd per host over **HTTPS with mutual TLS**, JSON bodies,
-under `/v1`. The vocabulary is *workloads*: a spec (image, environment, resources, storage,
-ports, stop behaviour) that hermitboxd keeps on this host, running or stopped. Nothing in the
-protocol names Docker.
 
 ## Conventions
 
@@ -26,22 +26,24 @@ protocol names Docker.
     verifies that name.
 - **Versioning.** The major version is in the path (`/v1`). Every response carries
   `blocklyd-protocol: 1`. `GET /v1/health` lists `protocol.supported` and `features`.
-  - hermitboxd refuses unknown request fields with `422 invalid_request`. Control checks the
+  - `hermitboxd` refuses unknown request fields with `422 invalid_request`. Control checks the
     capabilities reported by the node before requesting an operation that depends on them.
-- **Request ids.** Send `x-request-id` (1–64 of `[A-Za-z0-9_-]`) to correlate. hermitboxd echoes
+- **Request ids.** Send `x-request-id` (1–64 of `[A-Za-z0-9_-]`) to correlate. `hermitboxd` echoes
   it, or generates one, and logs it with every line about that request.
 - **Caching.** Every response is `cache-control: no-store`.
 - **Workload ids.** 1–63 of `a-z 0-9 -`, starting and ending with a letter or digit. A UUID is
   valid. Anything else in the path gets `400 invalid_workload_id` before any handler runs.
 - **Errors.** Every error but a `405` (which has no body) and a `stop` body over the size limit
   (a plain-text `413`) has the same shape. The `code` is the contract; the `message` is for people
-  and may change.
+  and might change.
 
   ```json
   { "error": { "code": "precondition_failed", "message": "…", "details": { "currentSpecDigest": "sha256:…" } } }
   ```
 
-## Idempotency: every verb is safe to repeat
+## Idempotency
+
+Every verb is safe to repeat.
 
 | Verb | Repeating it |
 |---|---|
@@ -50,9 +52,9 @@ protocol names Docker.
 | `POST …/suspend` | Already suspended → `200 {changed: false}`. |
 | `POST …/stop`, `POST …/kill` | Already stopped → `200 {changed: false}`. |
 | `DELETE …` | Already gone → `200 {existed: false}`. |
-| `POST …/exec` | Not idempotent by nature. Send `Idempotency-Key`: hermitboxd runs the command once per key (10 minutes, in memory) and returns the first answer to repeats. The same key with a different request gets `422 idempotency_key_reused`. Failures aren't cached. |
+| `POST …/exec` | Not idempotent by nature. Send `Idempotency-Key`: `hermitboxd` runs the command once per key (10 minutes, in memory) and returns the first answer to repeats. The same key with a different request gets `422 idempotency_key_reused`. Failures aren't cached. |
 
-Operations on one workload are serialized on hermitboxd: a concurrent duplicate waits for the
+Operations on one workload are serialized on `hermitboxd`: a concurrent duplicate waits for the
 first, then finds the work done. Operations run to completion even when the client disconnects
 mid-request, so a retry after a dropped connection finds a finished stop rather than half of
 one.
@@ -61,22 +63,22 @@ one.
 
 A fleet control plane gives every new home of a workload a **placement epoch**, a number that only
 rises: the first placement, each move, restore and recovery. It sends it with every mutating
-request in the `blocklyd-epoch` header, and hermitboxd stores it with the copy (in its record and as
+request in the `blocklyd-epoch` header, and `hermitboxd` stores it with the copy (in its record and as
 the container label `blocklyd.epoch`). Each verb checks it against the copy's own:
 
 | Verb | Rule | Why |
 |---|---|---|
-| `PUT` (ensure) | Its epoch, or a newer one, which takes the copy over | A new placement may land on a node that already holds an older copy |
+| `PUT` (ensure) | Its epoch, or a newer one, which takes the copy over | A new placement can land on a node that already holds an older copy |
 | `POST …/start`, `…/suspend`, `…/exec`, `…/export`, `…/snapshots`, `…/restore` | Exactly its epoch | Running a copy, copying it out or filling it is only ever for the current placement (a restore for a new epoch PUTs it first) |
-| `POST …/stop`, `…/kill`, `DELETE` | Its epoch or any newer one | A newer placement may always tear an older copy down |
+| `POST …/stop`, `…/kill`, `DELETE` | Its epoch or any newer one | A newer placement can always stop, kill or delete an older copy |
 | `…/snapshots/{snapshot}/upload`, `DELETE …/snapshots/{snapshot}` | None | A snapshot never changes, whichever placement made it |
 
 - **Older** than the copy's: `409 stale_epoch` (`details.askedEpoch`, `details.currentEpoch`).
-- **Newer** where only exactly its own will do: `409 epoch_ahead`: PUT the spec with that epoch first.
+- **Newer** where only exactly its own matches: `409 epoch_ahead`: PUT the spec with that epoch first.
 - **No header** for a copy that has one: `428 epoch_required`. A workload made without an epoch keeps
   the single-node protocol: none is asked for, and none is checked.
-- **A superseded copy** (fenced: see `…/fence`) refuses everything but teardown with
-  `409 superseded`, and is never started again, by anyone, including hermitboxd's own restarts. Only a
+- **A superseded copy** (fenced: see `…/fence`) refuses everything except stop, kill and delete with
+  `409 superseded`, and is never started again, by anyone, including `hermitboxd`'s own restarts. Only a
   PUT for an epoch newer than the one that superseded it brings it back.
 
 ## Endpoints
@@ -101,14 +103,14 @@ the container label `blocklyd.epoch`). Each verb checks it against the copy's ow
 }
 ```
 
-`status` is `degraded` while the runtime is unreachable or hermitboxd hasn't reconciled with it
+`status` is `degraded` while the runtime is unreachable or `hermitboxd` hasn't reconciled with it
 yet.
 
 ### `GET /v1/node`
 
 Host facts and capacity:
 - node and deployment
-- hermitboxd version, uptime, resident memory and CPU time
+- `hermitboxd` version, uptime, resident memory and CPU time
 - kernel, CPUs, load, memory, disk under the state directory, trash size
 - `capacity`: `allocatableMemoryMb`, `runningMemoryMb`, `provisionedMemoryMb`, ports total and
   allocated
@@ -120,19 +122,19 @@ Host facts and capacity:
   (`unreadable_record`), a container with no valid workload id (`unlabelled_container`), one
   with no record and no readable record label (`unrecoverable_container`), or a snapshot whose
   `snapshot.json` can't be read, or a name under `snapshots/` that isn't a snapshot's
-  (`unreadable_snapshot`, found when hermitboxd starts and left alone)
+  (`unreadable_snapshot`, found when `hermitboxd` starts and left alone)
 - `daemon`: version, start time, uptime, resident memory, CPU time
 - `fleet` (fleet mode): node id, control plane, the lifecycle it last said, the last contact and its
   age, the last error and latency, heartbeats answered and failed, the execution lease left
   (`leaseRemainingSeconds`), and when it last renewed its certificates in this run
   (`certificateRenewedAt`)
 
-### `GET /v1/workloads[?changedSince=<RFC 3339>]`
+### `GET /v1/workloads[?changedSince=<rfc3339>]`
 
 `200 { "workloads": [WorkloadView…], "observedAt": "…" }`. With `changedSince`, it lists only
 workloads whose state changed, or whose record was updated, at or after that time. This is the
 level-triggered listing the control plane's `observeChanged` needs: one call per host, answered from
-hermitboxd's own observations.
+`hermitboxd`'s own observations.
 
 ### `PUT /v1/workloads/{id}` — ensure
 
@@ -142,7 +144,7 @@ Body: `WorkloadSpec`.
 {
   "image": "ghcr.io/example/http-app:1.0",
   "entrypoint": null,
-  "env": { "APP_MODE": "TRUE", "TYPE": "VANILLA", "VERSION": "1.21.8", "MEMORY": "2304M" },
+  "env": { "APP_MODE": "production", "PORT": "8080" },
   "secrets": { "APP_TOKEN": "…" },
   "resources": { "memoryMb": 3072, "cpuMillis": 2000, "cpuWeight": null, "pidsLimit": null },
   "storage": { "mountPath": "/data", "sizeGb": 5 },
@@ -170,18 +172,18 @@ Body: `WorkloadSpec`.
 | `storage.sizeGb` | 1–4096. Reported against measured use; **not enforced** in v1. |
 | `ports` | ≤ 8. Names `[a-z][a-z0-9-]{0,15}` are unique. `(protocol, containerPort)` pairs are unique. `audience` is a non-empty subset of `edge` and `control`. |
 | `stop.timeoutSeconds` | 1–600. The grace between the signal and the kill. |
-| `restart` | `no` or `on-failure`. `maxRetries` is 0–10, and 0 means never. hermitboxd restarts a failed workload itself, after a short backoff: every container's Docker restart policy is `no`, because Docker's `on-failure` restarts containers after an unclean reboot. It never restarts one after a requested stop, once it is fenced, or, in fleet mode, without the execution lease: the last heartbeat answer's `leaseSeconds`, counted from when that beat was sent (`restart_requires_contact_seconds` if the answer names none). A restart is admitted against memory as a start is: one that doesn't fit isn't made, and the workload stays `crashed` with the issue `insufficient_capacity`. A restart it withholds is not tried later. The retries a run has used are kept in the workload's record, so a restart of hermitboxd doesn't hand them out again; a requested start or a new spec begins a new run. After the host restarts, it resumes what was running when the host went down: in fleet mode only once it holds a lease, after applying the fences of the answer that granted it. After a restart of hermitboxd alone, in the same boot, it resumes nothing (see "After the host restarts"). |
+| `restart` | `no` or `on-failure`. `maxRetries` is 0–10, and 0 means never. `hermitboxd` restarts a failed workload itself, after a short backoff: every container's Docker restart policy is `no`, because Docker's `on-failure` restarts containers after an unclean reboot. It never restarts one after a requested stop, once it is fenced, or, in fleet mode, without the execution lease: the last heartbeat answer's `leaseSeconds`, counted from when that beat was sent (`restart_requires_contact_seconds` if the answer names none). A restart is admitted against memory as a start is: one that doesn't fit isn't made, and the workload stays `crashed` with the issue `insufficient_capacity`. A restart it withholds is not tried later. The retries a run has used are kept in the workload's record, so a restart of `hermitboxd` doesn't hand them out again; a requested start or a new spec begins a new run. After the host restarts, it resumes what was running when the host went down: in fleet mode only once it holds a lease, after applying the fences of the answer that granted it. After a restart of `hermitboxd` alone, in the same boot, it resumes nothing (see "After the host restarts"). |
 | `labels` | ≤ 32. Keys `[a-z0-9._/-]`. The `blocklyd.` prefix is reserved. Values ≤ 256. |
-| `resumesOn` | Optional, ≤ 128 characters. What a suspended workload may wake into from memory: see "Semantics". Not part of the spec digest. Announced as the feature `suspend`. |
+| `resumesOn` | Optional, ≤ 128 characters. What a suspended workload can wake into from memory: see "Semantics". Not part of the spec digest. Announced as the feature `suspend`. |
 
 Every validation problem comes back at once: `422 invalid_request`, with `details.fields` a
 list of `{field, problem}`.
 
 **Semantics.** Ensure means "this workload exists with this spec", as HTTP `PUT` does.
-- **Absent:** hermitboxd creates it, stopped. `201 Created`, `outcome: "created"`.
+- **Absent:** `hermitboxd` creates it, stopped. `201 Created`, `outcome: "created"`.
 - **Present with the same spec and secret values:** nothing happens. `200`,
   `outcome: "unchanged"`.
-- **Present with a different spec** (or a rotated secret): hermitboxd makes a new generation.
+- **Present with a different spec** (or a rotated secret): `hermitboxd` makes a new generation.
   - It pulls the new image first; if that fails, nothing is touched.
   - It stops the old container gracefully and makes a new one on the **same data** and the
     **same host ports** for port names that remain.
@@ -206,7 +208,7 @@ Conditional headers, standard HTTP:
 
 Responses carry `ETag: "<specDigest>"`. The spec digest is `sha256:` over the canonical JSON of
 the spec without secret values. Changed secrets are detected by comparing the container's
-environment instead, since hermitboxd keeps no copy of them.
+environment instead, since `hermitboxd` keeps no copy of them.
 
 Refusals:
 
@@ -226,7 +228,7 @@ Refusals:
 
 ```json
 {
-  "id": "mc-1",
+  "id": "sb-1",
   "generation": 1,
   "epoch": 3,
   "supersededBy": null,
@@ -249,7 +251,7 @@ Refusals:
   "labels": { "blockly.sandbox": "…" },
   "secretNames": ["APP_TOKEN"],
   "issues": [],
-  "locate": { "containerName": "blockly-staging-mc-1", "containerId": "…", "dataDir": "/var/lib/hermitboxd/workloads/mc-1/data" },
+  "locate": { "containerName": "blockly-staging-sb-1", "containerId": "…", "dataDir": "/var/lib/hermitboxd/workloads/sb-1/data" },
   "createdAt": "…",
   "updatedAt": "…"
 }
@@ -266,23 +268,23 @@ Refusals:
 | `stopped` | Exited after a requested stop, or with code 0, 130 or 143. | `stopped` |
 | `crashed` | Exited with a failure on its own, or `exit.oomKilled`. | `crashed` (with `exit`) |
 | `restarting` | The restart policy is bringing it back. | `starting`, plus `lastFailureAt` as `failedAt` |
-| `missing` | hermitboxd has a record but the runtime lost the container. | `absent` |
+| `missing` | `hermitboxd` has a record but the runtime lost the container. | `absent` |
 | `retained` | Compute removed on request, data kept. | `absent` |
 | `unknown` | The runtime can't be asked right now. | `unknown` |
 | `fenced` | Superseded by a newer placement: stopped, kept, never started again. | `stopped` (the fleet adapter never reports a stale copy as the sandbox) |
-| `suspended` | Frozen on request (`…/suspend`), its memory kept; a start resumes it. Only a workload asked to suspend is ever in it. | asleep, its memory kept |
+| `suspended` | Suspended on request (`…/suspend`), its memory kept; a start resumes it. Only a workload asked to suspend is ever in it. | asleep, its memory kept |
 
 A few fields need a word:
 - **`endpoints`** is the control plane's `endpoint(handle, port, audience)`: per audience, the host
   addresses and port where the edge or the control plane reaches it. IPv6 is `[addr]:port`.
-- **`restartCount`** counts hermitboxd's restarts after failures since the last requested start or
-  new spec. It survives restarts of hermitboxd.
+- **`restartCount`** counts `hermitboxd`'s restarts after failures since the last requested start or
+  new spec. It survives restarts of `hermitboxd`.
 - **`issues`** lists what reconciliation or an operation found. The codes: `container_missing`,
   `create_incomplete`, `record_rebuilt`, `digest_mismatch`, `port_mismatch`, `port_conflict`,
   `port_out_of_range`, `duplicate_container`, `unexpected_container`, `over_storage`,
   `insufficient_capacity` (a restart after a failure didn't fit in memory; it stays until the
   workload is started or replaced), and `restore_finished` (a restore cut short by a crash after its
-  data was complete was finished when hermitboxd started: whoever asked for it may not have heard).
+  data was complete was finished when `hermitboxd` started: whoever asked for it might not have heard).
 - **`pendingSpecDigest`**, present only while one waits: the digest of a spec a `PUT` deferred
   while the workload was suspended, put in place at its next boot.
 - **`locate`** is for operators. It is informational, never a contract.
@@ -307,7 +309,7 @@ workload puts a deferred spec in place first.
 
 ### `POST /v1/workloads/{id}/suspend`
 
-With the epoch header (exact). Freezes a running workload with Docker's cgroup freezer (pause): its
+With the epoch header (exact). Suspends a running workload with Docker's cgroup freezer: its
 processes stop where they are and its memory is kept, until a start resumes it. A suspended
 workload holds its memory on the node, as a running one does, and counts against what the node
 gives out.
@@ -315,12 +317,12 @@ gives out.
 - `409 not_running` for a workload that isn't running.
 - Stop, kill, fence and delete reach a suspended workload as a running one: a stop's signal arrives
   as it thaws, so it saves on the way out. Export answers it as it answers a running one. Exec needs
-  a running process, and a frozen one runs nothing: `409 not_running`.
+  a running process, and a suspended one runs nothing: `409 not_running`.
 
 ### `POST /v1/workloads/{id}/stop`
 
 The body is optional: `{ "timeoutSeconds": 1–600 }` overrides the spec's grace.
-- hermitboxd sends `stop.signal`, waits the grace, then kills.
+- `hermitboxd` sends `stop.signal`, waits the grace, then kills.
 - `200 PowerResponse`. `forced: true` means the grace ran out and the workload was killed
   without saving.
 - The request returns once the workload has exited, so it can take up to grace + 30 s.
@@ -334,7 +336,7 @@ workload that isn't running from being restarted or resumed.
 
 ### `DELETE /v1/workloads/{id}[?data=keep|delete]`
 
-- **`keep`** (the default): hermitboxd removes the container (stopping it gracefully first if it
+- **`keep`** (the default): `hermitboxd` removes the container (stopping it gracefully first if it
   runs) and releases its ports.
   - The data stays. The workload becomes `retained`, and a later PUT brings its compute back.
   - This is the control plane's `decommission`.
@@ -353,14 +355,14 @@ The body is `{ "command": ["argv", …], "timeoutSeconds": 1–600 }`, with a 30
 ≤ 256 arguments of ≤ 128 KiB each (Linux's own limit), ≤ 1 MiB in all.
 - It runs **inside the workload**, as the workload's user, with its limits. It never runs on the
   host.
-- hermitboxd adds no shell. Send `["sh", "-c", script, name, args…]` for one: a control plane
+- `hermitboxd` adds no shell. Send `["sh", "-c", script, name, args…]` for one: a control plane
   does.
 - Output is capped at 1 MiB per stream (`stdoutTruncated`, `stderrTruncated`).
-- **On timeout hermitboxd kills the command, and every process it started, by host pid.** Docker
+- **On timeout `hermitboxd` kills the command, and every process it started, by host pid.** Docker
   has no API to do that ([moby/moby#35703](https://github.com/moby/moby/issues/35703)).
   - Each pid is checked against the container's cgroup first, in case it was reused.
   - `timedOut: true`, `killed: true`.
-- The workload must be running (`409 not_running`). hermitboxd checks that, and the epoch, under the
+- The workload must be running (`409 not_running`). `hermitboxd` checks that, and the epoch, under the
   workload's lock, then runs the command in the container it found, by id, without holding the
   lock: a stop or a fence never waits for an exec. If the workload stops or is replaced in between,
   the command runs nowhere else: `409 not_running`.
@@ -368,11 +370,11 @@ The body is `{ "command": ["argv", …], "timeoutSeconds": 1–600 }`, with a 30
 
 `200 ExecResponse { exitCode, stdout, stderr, stdoutTruncated, stderrTruncated, timedOut, killed, durationMs }`.
 
-### `GET /v1/workloads/{id}/logs[?tail=N&since=<unix>&follow=true]`
+### `GET /v1/workloads/{id}/logs[?tail=<count>&since=<unix>&follow=true]`
 
 `application/x-ndjson`, one JSON object per line:
 
-```
+```json
 {"ts":"2026-09-28T02:16:32.123Z","stream":"stdout","line":"application ready"}
 {"event":"end","reason":"complete"}
 ```
@@ -407,7 +409,7 @@ Body: `{ "currentEpoch": N }`: the control plane says which epoch is current.
   policy is set to `no` again, and it is stopped if it runs. The answer says `changed: false`, so a
   repeated fence is harmless too.
 - A fence the runtime couldn't carry out (it didn't answer) is an error, but the mark stands:
-  nothing starts the copy again, and hermitboxd stops it itself once a resync finds it running.
+  nothing starts the copy again, and `hermitboxd` stops it itself once a resync finds it running.
 - Needs no epoch header: it is itself the statement of which epoch is current.
 - Heartbeat answers carry the same instruction (below); this endpoint is for fencing at once.
 
@@ -417,15 +419,15 @@ Body: `{ "currentEpoch": N }`: the control plane says which epoch is current.
 
 Body: `{ "url": "…", "headers": { … }, "quiesced": false, "exclude": ["libraries"] }`, with the
 epoch header (exact).
-- hermitboxd writes the workload's data directory as a **gzip tarball of `./`-relative paths**,
+- `hermitboxd` writes the workload's data directory as a **gzip tarball of `./`-relative paths**,
   the control plane's archive format, to a spool file under its state directory while hashing it, then
   `PUT`s it to the presigned `url` with a known length. Gzip's fastest level: region files are
   compressed already.
 - `exclude` names entries at the top of the data to leave out (at most 64 plain names): what the
   image makes again when it is missing, so a move carries the data and not application bundles.
-- Only a stopped workload exports, unless `quiesced: true` says the caller paused its saving
-  (for example, flushing and pausing an application writer). A superseded copy never exports.
-- The data belongs to the workload, which can rearrange it while it is read. hermitboxd reads it
+- Only a stopped workload exports, unless `quiesced: true` says the caller quiesced its saving
+  (for example, flushing and quiescing an application writer). A superseded copy never exports.
+- The data belongs to the workload, which can rearrange it while it is read. `hermitboxd` reads it
   relative to directories it already holds open, with `O_NOFOLLOW` at every step: a symlink is
   archived as a symlink and never followed, an entry swapped mid-read is skipped, and a file that
   grows while it is read is cut at the size its header states. Nothing outside the data directory
@@ -434,8 +436,8 @@ epoch header (exact).
 
 **In parts.** One PUT carries at most `transfer.max_put_mb` (default 5115, 5 GiB less 5 MiB:
 Cloudflare R2's limit, the strictest of the S3-compatible stores). For a larger archive the body
-may also carry `"parts": { "partSize": 67108864, "urls": ["…", "…"], "headers": { … } }`: an S3
-multipart upload the control plane has begun, a presigned URL for each part, in order. hermitboxd
+can also carry `"parts": { "partSize": 67108864, "urls": ["…", "…"], "headers": { … } }`: an S3
+multipart upload the control plane has begun, a presigned URL for each part, in order. `hermitboxd`
 packs first, then decides:
 - An archive no larger than one PUT goes to `url`, whether parts were offered or not; their URLs
   are never called, and the control plane drops the upload.
@@ -444,7 +446,7 @@ packs first, then decides:
   length declared, one after another. A part whose PUT fails on the network or answers 5xx, 408
   or 429 is sent again, up to three times in all; any other answer, or a part with no `ETag`,
   fails the export (`502 transfer_failed`). The response then carries `parts: [{ number, etag
-  }]`, from 1, which the control plane completes the upload with. hermitboxd holds no credentials
+  }]`, from 1, which the control plane completes the upload with. `hermitboxd` holds no credentials
   for the store, so it never completes or aborts an upload itself.
 - A larger one without parts, or with too few, is `422 archive_too_large` with
   `details.sizeBytes` (the archive's size) and `details.limitBytes` (one PUT's limit, or what
@@ -453,23 +455,23 @@ packs first, then decides:
 
 `partSize` is 5 MiB to 5 GiB less 5 MiB, and `urls` 1 to 10,000 of them, or the request is `422
 invalid_request` (`parts.partSize`, `parts.urls`) before anything is packed. The body still has
-to fit `max_body_bytes` (2 MiB by default, about 2,000 presigned URLs); the control plane's control plane
+to fit `max_body_bytes` (2 MiB by default, about 2,000 presigned URLs); the control plane
 offers about 64, larger parts for a larger archive. A node that lists the `multipart-upload`
 feature takes `parts`; an older one refuses the field as unknown.
 
 `200 ExportResponse { sizeBytes, sha256, format: "tar.gz", entries, durationMs, parts? }`. Upload
 failures are `502 transfer_failed`; too little disk for the spool is `507 insufficient_disk`, up
-front or once free disk falls under the floor while the spool is written (hermitboxd looks every
+front or once free disk falls under the floor while the spool is written (`hermitboxd` looks every
 256 MiB, within a file too). Data whose files state more than 256 GiB in all, more than a restore
 unpacks, gets the same answer before the file that takes it past is read: a sparse file counts at
 the size it states.
 
 ### `POST /v1/workloads/{id}/restore`
 
-Body: `{ "url": "…", "sha256": "…" }`, `{ "snapshot": "<snapshot id>" }` or
-`{ "fork": { "workload": "<id>", "snapshot": "<snapshot id>" } }` (feature `local-forks`), with the
+Body: `{ "url": "…", "sha256": "…" }`, `{ "snapshot": "<snapshot-id>" }` or
+`{ "fork": { "workload": "<id>", "snapshot": "<snapshot-id>" } }` (feature `local-forks`), with the
 epoch header (exact). The workload must exist (PUT first) and be stopped.
-- **From a URL**, hermitboxd downloads the archive to a spool file, and checks its sha256 when one is
+- **From a URL**, `hermitboxd` downloads the archive to a spool file, and checks its sha256 when one is
   given, before anything changes: `422 checksum_mismatch` leaves the data alone. It unpacks into a
   fresh directory beside the data: regular files and directories only (links, devices and the like
   are skipped and counted); no absolute paths or `..`; files opened with `O_NOFOLLOW`; modes masked
@@ -487,13 +489,13 @@ epoch header (exact). The workload must exist (PUT first) and be stopped.
 - **Disk.** A restore from a URL is refused up front (`507 insufficient_disk`) when free disk is
   already under `min_free_disk_mb`, or when the archive's announced length (`Content-Length`)
   wouldn't fit above it, and stopped with the same answer if free disk falls under the floor while
-  it downloads or unpacks (hermitboxd looks every 256 MiB). One from a snapshot needs the snapshot's
+  it downloads or unpacks (`hermitboxd` looks every 256 MiB). One from a snapshot needs the snapshot's
   full size free above the floor, shared blocks or not, and is stopped the same way while it
   copies. Either way the data is left as it was.
 - Then it swaps the directories in one atomic exchange (`renameat2`), so a crash leaves the old
   data in place or the new, never neither, and the data it replaced goes to the host's trash. On a
   filesystem that can't exchange it renames twice instead. A restore a crash cuts short is settled
-  when hermitboxd starts: one whose new data was complete is finished (issue `restore_finished`),
+  when `hermitboxd` starts: one whose new data was complete is finished (issue `restore_finished`),
   any other is removed, and the data is as it was.
 
 `200 RestoreResponse { sizeBytes, sha256, entries, skipped, unpackedBytes, previousData, durationMs }`
@@ -501,7 +503,7 @@ epoch header (exact). The workload must exist (PUT first) and be stopped.
 
 ### `POST /v1/workloads/{id}/snapshots`
 
-Body: `{ "id": "<snapshot id>", "quiesced": false }`, with the epoch header (exact). The id is the
+Body: `{ "id": "<snapshot-id>", "quiesced": false }`, with the epoch header (exact). The id is the
 caller's (the control plane's archive id, a UUID; the workload-id rules apply).
 - A copy of the data directory into `workloads/<id>/snapshots/<snapshot>/`, beside the data and
   never mounted into the workload. On a filesystem that shares blocks (XFS with reflink, btrfs)
@@ -516,7 +518,7 @@ caller's (the control plane's archive id, a UUID; the workload-id rules apply).
   with that memory; its snapshot's `memory` names it, for a fork on this node.
 - Asking again with the same id answers `200` with the snapshot already made (`created: false`).
   A snapshot interrupted by a crash has no `snapshot.json` and is redone; what it had copied is
-  removed when hermitboxd starts, as are spool files a crash left.
+  removed when `hermitboxd` starts, as are spool files a crash left.
 
 `201 SnapshotResponse { created, snapshot: SnapshotView }`, where `SnapshotView` is `{ id,
 workload, epoch, createdAt, sizeBytes, files, method: "reflink" | "copy", quiesced, specDigest,
@@ -543,14 +545,14 @@ along) is not an error. During an upload of it: `409 snapshot_busy`.
 ### Ops listener (plain HTTP, loopback by default)
 
 It asks for no certificate, so `ops.listen` is loopback or a private address (10.0.0.0/8,
-172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10, fc00::/7, fe80::/10): hermitboxd refuses to start with
+172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10, fc00::/7, fe80::/10): `hermitboxd` refuses to start with
 0.0.0.0, `::` or a public address.
 
 | Path | |
 |---|---|
 | `GET /healthz` | `200 ok` while the process runs. For systemd and liveness checks. |
-| `GET /readyz` | `200` once Docker answers and hermitboxd has reconciled; `503` otherwise. |
-| `GET /metrics` | OpenMetrics text: operations, durations, HTTP, auth failures, reconciliations, runtime events, workloads by state, ports, issues, per-workload memory, CPU and disk, snapshot bytes, hermitboxd's own RSS and CPU, and in fleet mode heartbeats, contact age, the execution lease left and certificate renewals. |
+| `GET /readyz` | `200` once Docker answers and `hermitboxd` has reconciled; `503` otherwise. |
+| `GET /metrics` | OpenMetrics text: operations, durations, HTTP, auth failures, reconciliations, runtime events, workloads by state, ports, issues, per-workload memory, CPU and disk, snapshot bytes, `hermitboxd`'s own RSS and CPU, and in fleet mode heartbeats, contact age, the execution lease left and certificate renewals. |
 
 ## Error codes
 
@@ -593,7 +595,7 @@ checked before it is used:
 - `GET /fleet/v1/join.sh`: [`control/src/join.sh`](../control/src/join.sh), with
   [`deploy/daemon.json`](../deploy/daemon.json) written into it. Fetched over TLS checked against
   that CA.
-- `GET /fleet/v1/blocklyd` and `GET /fleet/v1/blocklyd.sha256`: the static hermitboxd the control
+- `GET /fleet/v1/blocklyd` and `GET /fleet/v1/blocklyd.sha256`: the static `hermitboxd` the control
   plane's image carries, and `<sha256 hex>  hermitboxd`, which `sha256sum -c` reads. Without the
   binary both are `404`, in plain text saying why.
 
@@ -602,8 +604,8 @@ heartbeat's answer makes (below), `{ "version": "…", "sha256": "…", "signatu
 checks the same way.
 
 **The join token.** `bk1.` and base64url (no padding) of
-`{"u": "<endpoint URL>", "h": "<sha256 hex of ca.pem as served>", "d": "<deployment>", "s": "<secret>"}`,
-and `"n": "<node id>"` in a token that re-enrolls a node. `hermitboxd join` and enrollment read it
+`{"u": "<endpoint-url>", "h": "<ca-pem-sha256>", "d": "<deployment>", "s": "<secret>"}`,
+and `"n": "<node-id>"` in a token that re-enrolls a node. `hermitboxd join` and enrollment read it
 ([`src/fleet/token.rs`](../src/fleet/token.rs)); only `s` is sent to `enroll`, once `d` is the
 configuration's deployment and `h` matches `fleet.ca`. A bare token, the secret alone, is still
 accepted everywhere a token is. The region, labels and the node to re-enroll are kept with the
@@ -623,20 +625,20 @@ token's secret (the control plane takes a whole join token too, and looks up its
   features, the API address to dial, edge and control addresses, capacity, labels.
 - The key behind the CSR is made on the node and never leaves it. The CSR's subject and names are
   ignored: the control plane names the node.
-- **One key until answered.** hermitboxd writes the key to `identity/enroll-key.pem` (0600) before
+- **One key until answered.** `hermitboxd` writes the key to `identity/enroll-key.pem` (0600) before
   its first attempt, and every attempt asks for it until one is answered, after a restart too. A
   spent token presented again with a CSR for the key that spent it gets a fresh answer for the
   same node, so an answer lost on the way (a timeout, a connection reset once the control plane
   had answered) is asked for again.
 - The answer: `{ nodeId, deploymentId, serverCertPem, clientCertPem, caPem, allowedClients,
   heartbeatSeconds }`. Two certificates for the node's one key: serverAuth for its API, clientAuth
-  for its heartbeats. hermitboxd ignores this `heartbeatSeconds`: it beats every `heartbeat_seconds`
+  for its heartbeats. `hermitboxd` ignores this `heartbeatSeconds`: it beats every `heartbeat_seconds`
   of its own configuration until a heartbeat answer names another interval (1–60 seconds). Between beats it sends one
   as soon as a workload's state, epoch or ports change, at most once a second.
 - `caPem` must be the certificate in `fleet.ca`, compared as DER rather than as PEM text: from then
-  on the node trusts that CA for the control plane and for who may call its API. An answer naming
+  on the node trusts that CA for the control plane and for who can call its API. An answer naming
   another is refused, and no identity is written.
-- hermitboxd writes `identity/` (the enrollment key becomes `node.key`, 0600), then deletes the
+- `hermitboxd` writes `identity/` (the enrollment key becomes `node.key`, 0600), then deletes the
   enrollment key and the token file. `node.json`, which says "enrolled", goes last, once both
   certificates are known to be for the key: an answer the node can't use leaves it unenrolled, to
   ask again. An unknown or expired token, or a spent one presented with another key, is
@@ -682,11 +684,11 @@ With the node's clientAuth certificate, every `heartbeat_seconds` (5).
     "heartbeatSeconds": 5, "leaseSeconds": 120 }
   ```
 
-  hermitboxd applies each fence as `POST …/fence` would, **then** takes the lease, so nothing the
+  `hermitboxd` applies each fence as `POST …/fence` would, **then** takes the lease, so nothing the
   lease allows can be a copy the same answer superseded. Each fence is marked at once and carried
   out in the background: the next beats go out on time while a fenced copy's grace runs out.
 - **The execution lease** (`leaseSeconds`, counted from when the node sent the beat): while it
-  lasts, hermitboxd may act on its own: restart a workload that failed, per its spec's policy, and
+  lasts, `hermitboxd` can act on its own: restart a workload that failed, per its spec's policy, and
   resume one the host went down under (below). Without one (no answer yet in this run, or none for
   longer than the lease) it does neither. A node the control plane holds `lost` gets `0`. Requests
   carry their own authority (the epoch) and don't need the lease. A control plane that names no
@@ -695,26 +697,29 @@ With the node's clientAuth certificate, every `heartbeat_seconds` (5).
   only stops what the node would do unasked.
 - `renew: true` says the node's certificates end within the control plane's renewal window. The
   answer leaves `renew` out otherwise.
-- `upgrade: { "version": "0.3.0", "sha256": "…", "signature": "…" }` offers the node the hermitboxd
+- `upgrade: { "version": "0.3.0", "sha256": "…", "signature": "…" }` offers the node the `hermitboxd`
   the endpoint serves at `GET /fleet/v1/blocklyd`, to a node that lists `self-upgrade`; the answer
   leaves it out otherwise, and a node without the feature ignores it. `signature` is the release's
   `hermitboxd.sig` in hex: release.yml's ML-DSA-65 (FIPS 204) signature of the version and sha256,
-  by a key only that workflow holds ([`src/upgrade/trust.rs`](../src/upgrade/trust.rs) says what is signed). A
-  node that lists `signed-upgrade` takes an offer only with a signature a key compiled into it
-  made for that version and sha256, and only of a version no older than its own; it downloads
-  nothing otherwise, and reports the offer failed. A control plane with no signature for its
-  hermitboxd offers it to none of them. hermitboxd downloads it over this same mutual TLS and installs
-  it only if its sha256 is the one offered and `--version` prints the version offered. It keeps the binary it ran as `hermitboxd.prev`, renames the new one into place under the
-  state directory (`bin/hermitboxd`, which `/usr/local/bin/hermitboxd` links to), and exits cleanly
-  so systemd starts it; workloads keep running. The new binary is on trial
-  (`upgrade/trial.json`) until it has reconciled and a heartbeat is accepted, within 120 seconds;
-  otherwise it puts `hermitboxd.prev` back and exits. One that can't start at all is put back by
-  the unit's `ExecStopPost` (`hermitboxd.prev upgrade --exited`), and so is one still on trial 240
-  seconds after it started (a startup that hangs), which exits. The binary put back reports
-  `upgradeFailed`. A download that fails for want of the control plane is tried again a minute
-  later, while the offer stands; any other failure is reported. The control plane offers it to
-  one node per region at a time ([operations](operations.md#certificates-and-upgrades)).
-- A workload may include a `hostnameGateway` sample. Control accepts samples only for the
+  by a key only that workflow holds ([`src/upgrade/trust.rs`](../src/upgrade/trust.rs) says what is signed).
+  - A node that lists `signed-upgrade` takes an offer only with a signature a key compiled into it
+    made for that version and sha256, and only of a version no older than its own; it downloads
+    nothing otherwise, and reports the offer failed. A control plane with no signature for its
+    `hermitboxd` offers it to none of them.
+  - `hermitboxd` downloads it over this same mutual TLS and installs it only if its sha256 is the one
+    offered and `--version` prints the version offered. It keeps the binary it ran as
+    `hermitboxd.prev`, renames the new one into place under the state directory (`bin/hermitboxd`,
+    which `/usr/local/bin/hermitboxd` links to), and exits cleanly so systemd starts it; workloads
+    keep running.
+  - The new binary is on trial (`upgrade/trial.json`) until it has reconciled and a heartbeat is
+    accepted, within 120 seconds; otherwise it puts `hermitboxd.prev` back and exits. One that
+    can't start at all is put back by the unit's `ExecStopPost` (`hermitboxd.prev upgrade --exited`),
+    and so is one still on trial 240 seconds after it started (a startup that hangs), which exits.
+    The binary put back reports `upgradeFailed`.
+  - A download that fails for want of the control plane is tried again a minute later, while the
+    offer stands; any other failure is reported. The control plane offers it to one node per
+    region at a time ([operations](operations.md#certificates-and-upgrades)).
+- A workload can include a `hostnameGateway` sample. Control accepts samples only for the
   placement's enrolled node and epoch. Optional observations share at most 256 KiB of the
   heartbeat's 4 MiB body after core state and any upgrade failure. When copies share the
   budget, the next acknowledged heartbeat resumes with the next copy.
@@ -729,7 +734,7 @@ With the node's clientAuth certificate, every `heartbeat_seconds` (5).
 
 With the node's current clientAuth certificate: `{ "nodeId": "…", "csrPem": "…" }` for a **new**
 key made on the node. The answer is `{ serverCertPem, clientCertPem, caPem }`.
-- hermitboxd writes the new key and certificates as the next generation (`node-N.key`, `node-N.pem`,
+- `hermitboxd` writes the new key and certificates as the next generation (`node-N.key`, `node-N.pem`,
   `client-N.pem`), checks they load and that both certificates are for the new key, then rewrites
   `node.json` to name generation N. That rename is the switch: a crash anywhere leaves one whole
   generation in use.
@@ -744,17 +749,19 @@ key made on the node. The answer is `{ serverCertPem, clientCertPem, caPem }`.
 
 ## After the host restarts
 
-hermitboxd records, per workload, the boot of the host (the kernel's boot id) in which it last saw
+`hermitboxd` records, per workload, the boot of the host (the kernel's boot id) in which it last saw
 it running, and clears it once it sees it stop in that same boot. After the host restarts, a
 workload still marked with an earlier boot, never asked to stop, not superseded, and with an
-`on-failure` restart policy was running when the host went down. It reads `restarting`, and is
-started again once hermitboxd holds a lease (single-node: at once). A fence in the same answer wins;
-a node held `lost` gives the resume up, and forgets it. A restart of hermitboxd alone, in the same
+`on-failure` restart policy was running when the host went down.
+
+It reads `restarting`, and is started again once `hermitboxd` holds a lease (single-node: at once).
+A fence in the same answer wins;
+a node held `lost` gives the resume up, and forgets it. A restart of `hermitboxd` alone, in the same
 boot, resumes nothing: what died while it was down is reported, not restarted.
 
-A `suspended` workload's frozen process is gone with the host: after the restart it reads
+A `suspended` workload's suspended process is gone with the host: after the restart it reads
 `stopped`, is never resumed, and a start boots it afresh on its data, with a deferred spec put in
-place first. A restart of hermitboxd alone leaves it suspended.
+place first. A restart of `hermitboxd` alone leaves it suspended.
 
 ## How a control plane maps onto it
 
@@ -779,7 +786,7 @@ A control plane keeps the node, epoch and host ports in whatever handle it issue
 | `locate` | Node, region, epoch and container name, from the handle. |
 | `tag` | A no-op; labels are fixed at creation. |
 | `prices` | A share of the node's monthly cost (its `monthly_cost_cents` label), by memory. |
-| `LogSource.recent` / `tail` | `GET logs?tail=N` / `?tail=0&follow=true`. |
+| `LogSource.recent` / `tail` | `GET logs?tail=<count>` / `?tail=0&follow=true`. |
 
 ## Format names
 
@@ -791,16 +798,21 @@ features and Docker daemon configuration stay until protocol v2.
 
 ## Optional store lease
 
-A host configured with store_lease.enabled announces `store-lease` in health/heartbeats after
-its independent cgroup watchdog passes startup checks. Other hosts do not announce it. Control
-first GETs `/v1/workloads/{id}/store-lease` for its fresh daemon-session identity, then may POST that endpoint with the ordinary epoch header and the additive
-`StoreLeaseGrant` schema before starting the copy. The grant's presigned URLs stay in memory;
-records and labels keep format v1 unchanged. A missing or expired grant refuses starts and exec
-with `409 store_lease_required`. Expiry freezes/kills the leased cgroup and reports issue
-`store_lease_expired`. This includes stopped/suspended placements that retain a grant for wake.
+A host configured with `store_lease.enabled` announces `store-lease` in health/heartbeats after
+its independent cgroup watchdog passes startup checks. Other hosts do not announce it.
+
+Control first GETs `/v1/workloads/{id}/store-lease` for its fresh daemon-session identity, then
+can POST that endpoint with the ordinary epoch header and the additive `StoreLeaseGrant` schema
+before starting the copy. The grant's presigned URLs stay in memory; records and labels keep
+format v1 unchanged.
+
+A missing or expired grant refuses starts and exec with `409 store_lease_required`. Expiry
+freezes (`cgroup.freeze`) and kills the leased cgroup and reports issue `store_lease_expired`.
+This includes stopped/suspended placements that retain a grant for wake.
+
 See [store-lease.md](store-lease.md) for conditional takeover, host prerequisites, fault model
-and maintenance behavior. The existing execution lease and all
-feature-off behavior remain as described above.
+and maintenance behavior. The existing execution lease and all feature-off behavior remain as
+described above.
 
 ## Live exec
 
@@ -809,10 +821,13 @@ ExecRequest, epoch header and Idempotency-Key as `/exec`. Its NDJSON ExecEvent v
 stdout/stderr (`data`, `truncated`), exit (`code`, `timedOut`, `killed`, `durationMs`), and an
 error envelope for failure after headers. Validation before attachment retains HTTP errors.
 The Rust schema owns these shapes. `/exec` still returns its existing buffered JSON response.
+
 Both endpoints share the same idempotency cache; a cached stream replays bounded output, and
 concurrent callers wait for the original command. Active keys are never evicted for capacity;
-new keys are refused with exec_busy until room is available. Existing failure/retry semantics
-are unchanged: callers must inspect uncertain outcomes and never retry a command blindly.
+new keys are refused with `exec_busy` until room is available.
+
+Existing failure/retry semantics are unchanged: callers must inspect uncertain outcomes and never
+retry a command blindly.
 
 Docker output uses 16 KiB payloads with two queues of eight frames, per-stream UTF-8 decoding,
 and backpressure. Output retains the existing per-stream bound and truncation flags. The
@@ -820,7 +835,7 @@ command timeout includes waiting for a queue and still kills the verified contai
 tree. Disconnecting HTTP does not cancel command containment or authorize a second execution.
 The v1 wire retains this endpoint. Control and SDK commands use the sandbox agent.
 
-### Isolation selection
+## Isolation selection
 
 The optional workload-spec field `isolation` accepts `container`, `gvisor`, `process`, `wasm`
 and `vm`. When a caller omits it, the node uses its configured default. It refuses an explicit
@@ -835,7 +850,7 @@ The local host document preserves its capability fields and adds `tiers`, each w
 evidence and action. `hermitboxd probe --config <file>` applies that configuration’s tier selection
 without starting compute. `hermitbox doctor` uses an owned managed configuration when it finds one.
 
-### Tier-scoped optional capabilities
+## Tier-scoped optional capabilities
 
 A backend capability is advertised for the ready tier that provides it. For example,
 `tier-container:network-policy` means a ready container backend can enforce the requested
