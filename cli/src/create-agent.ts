@@ -136,7 +136,7 @@ async function enter(box: Sandbox, env: Record<string, string>, processId?: stri
 
 export async function agentCommand(group: 'create' | 'connect' | 'fork', args: string[]) {
   const [name, ...rest] = args
-  if (group === 'create' && (name === '--list' || name === '--help')) {
+  if (group === 'create' && name === '--list') {
     console.log(
       'hermitbox create AGENT [--env NAME] | npm:PACKAGE@VERSION | pip:PACKAGE==VERSION | HTTPS_URL\nGeneric installs require --bin NAME. HTTPS releases also require --sha256 DIGEST.',
     )
