@@ -15,7 +15,7 @@
 These files pin and verify the VM tier's inputs before a monitor or kernel is executed, and
 assemble its separate runtime and corresponding-source release assets (`build.sh`,
 `release.sh`, `bundle.py`). They build no kernel and substitute no emulation. Whether a node
-serves the tier is hermitboxd's decision, from its own probe and the installed descriptor
+serves the tier is `hermitboxd`'s decision, from its own probe and the installed descriptor
 ([docs/vm.md](../../docs/vm.md)).
 
 Parts (`vm-tools/`):
@@ -71,14 +71,15 @@ Parts (`vm-tools/`):
 
 The inventory workflow records upstream asset identities, actual byte hashes and source commits.
 Its downloads must match the committed primary-release digests before an experiment boots a
-guest. A candidate inventory is not kernel, network or confinement proof. The Firecracker CI
-kernel configuration ([record](../../docs/licences/firecracker-kernel.json)) lacks EROFS, so the
-tier uses Kata's published kernel, with its exact upstream and configuration sources retained.
-hermitbox builds no kernel of its own.
+guest. A candidate inventory is not kernel, network or confinement proof.
+
+The Firecracker CI kernel configuration ([record](../../docs/licences/firecracker-kernel.json))
+lacks EROFS. The tier therefore uses Kata's published kernel and retains its exact upstream and
+configuration sources. Hermitbox builds no kernel of its own.
 
 The kernel probe measures launch to a validated EROFS/overlay/ext4 report over real vsock.
-It keeps every sample and failed serial log. These minimal fixture measurements do not prove
-production create, image pulling, agent latency, networking, monitor confinement or VM support.
+It keeps every sample and failed serial log. These are minimal fixture measurements, not figures
+for production create, image pulls, agent latency, networking or monitor confinement.
 
 <p align="center">
   <picture>
