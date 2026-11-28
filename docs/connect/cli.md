@@ -2,9 +2,14 @@
 title: Connect the CLI
 ---
 
+# Connect the CLI
+
+Run a one-shot command in a sandbox from your shell with the Hermitbox CLI.
+
 1. Install the CLI with the [one-command installer](../install.md).
-2. Export `HERMITBOX_API_URL` and `HERMITBOX_API_KEY` privately. If welcome reports `container`, also
-   export `HERMITBOX_IMAGE=alpine:3.22`; leave `HERMITBOX_IMAGE` unset for process or Wasm.
+2. Export `HERMITBOX_API_URL` and `HERMITBOX_API_KEY` privately. If your install defaults to
+   `container`, also export `HERMITBOX_IMAGE=alpine:3.22`; leave `HERMITBOX_IMAGE` unset for
+   `process` or `wasm`.
 3. Run this block. It prints hello and removes its sandbox.
 
 ```sh
@@ -16,6 +21,8 @@ else
 fi
 ```
 
-Images require the container tier and its engine. Process and Wasm refuse them; the block
-keeps that refusal. Welcome supplies an exact block for its configured tier.
-See [host boundaries](../hosting.md#tiers-and-guarantees).
+Images need the container tier and its engine. Process and Wasm refuse them, and the block keeps
+that refusal.
+
+A server install's welcome page also prints an exact block for its configured tier. See
+[host boundaries](../hosting.md#tiers-and-guarantees).
