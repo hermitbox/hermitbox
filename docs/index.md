@@ -34,8 +34,11 @@ Set `HERMITBOX_API_URL` and `HERMITBOX_API_KEY` to the values the installer prin
 ```ts
 import { Hermitbox } from 'hermitbox'
 
-// Connect with HERMITBOX_API_URL and HERMITBOX_API_KEY.
-const hb = new Hermitbox()
+// Connect with the URL and key the installer printed.
+const hb = new Hermitbox({
+  url: process.env.HERMITBOX_API_URL!,
+  key: process.env.HERMITBOX_API_KEY!,
+})
 
 // Create a sandbox on the host's default tier.
 const box = await hb.sandbox()
