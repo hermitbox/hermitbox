@@ -14,13 +14,14 @@ Agents started from a desktop may not have either on `PATH`, so each step names 
 
 Any agent that can run commands on your machine can do the whole setup from this prompt:
 
-> Install Hermitbox on this machine and connect yourself to it. Run `curl -fsSL https://hbx.sh | sh`
-> as my ordinary user, never with sudo; it asks nothing and starts a local Hermitbox. Then add
-> `hermitbox mcp` to your own MCP settings by its absolute path (`~/.local/bin/hermitbox`, with ~
-> expanded). It reads the credentials the installer saved, so never copy a key into a config file or
-> this chat. For anything else, follow `https://docs.hermitbox.dev/llms.txt`. Prove it works: create a
-> sandbox, run `echo hello` in it, show me the output, then delete it. If a capability is off on
-> this machine, tell me what `hermitbox doctor` says would turn it on.
+```text
+Install Hermitbox on this machine and connect yourself to it.
+Run `curl -fsSL https://hbx.sh | sh` as my ordinary user, never with sudo.
+Then add `hermitbox mcp` to your MCP settings by its absolute path (~/.local/bin/hermitbox).
+It reads the credentials the installer saved, so never copy a key into a config file or this chat.
+For anything else, follow https://docs.hermitbox.dev/llms.txt.
+Prove it works: create a sandbox, run `echo hello` in it, show me the output, then delete it.
+```
 
 ## Claude
 
