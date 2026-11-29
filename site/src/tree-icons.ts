@@ -5,6 +5,8 @@
  * made by tools/logos.ts), and the check that fails the build when a sidebar entry has none. A
  * page the map doesn't name takes its section's icon. Not for drawing new icons, which the design
  * system does, and not for the sidebar's order or labels, which astro.config.ts holds. */
+import { existsSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { logoIcons } from './logos.ts'
 
 /** Each icon's pixel path, by its name in the design system. */
@@ -230,6 +232,33 @@ export function checkSidebarIcons(
     throw new Error(`Sidebar entries without an icon: ${problems.join(', ')}`)
 }
 
+/** Logos whose mark doesn't survive the 12-cell grid: the sidebar draws the owner's own vector
+ * file instead, unchanged but for its colour, which is the current colour like every icon. */
+const vectorLogos = new Set<TreeIcon>(['claude'])
+
+/** The official file's viewBox and path data, read as published in logos/. */
+function vector(name: TreeIcon) {
+  // The site builds from site/ and its tests run from the repository's root.
+  const file = [
+    join(process.cwd(), 'logos', `${name}.svg`),
+    join(process.cwd(), 'site', 'logos', `${name}.svg`),
+  ].find((path) => existsSync(path))
+  if (!file) throw new Error(`logos/${name}.svg is missing`)
+  const svg = readFileSync(file, 'utf8')
+  const viewBox = /viewBox="([^"]+)"/.exec(svg)?.[1]
+  const paths = [...svg.matchAll(/<path[^>]*\sd="([^"]+)"/g)].map(
+    (match) => match[1],
+  )
+  if (!viewBox || paths.length === 0)
+    throw new Error(`logos/${name}.svg has no viewBox or path`)
+  return { viewBox, d: paths.join(' ') }
+}
+
 /** An icon or a logo as inline SVG, drawn in the current colour like every other icon. */
-export const treeIcon = (name: TreeIcon) =>
-  `<svg class="hb-icon" width="12" height="12" viewBox="0 0 12 12" shape-rendering="crispEdges" aria-hidden="true"><path fill="currentColor" d="${sidebarIcons[name]}"/></svg>`
+export const treeIcon = (name: TreeIcon) => {
+  if (vectorLogos.has(name)) {
+    const { viewBox, d } = vector(name)
+    return `<svg class="hb-icon" width="12" height="12" viewBox="${viewBox}" aria-hidden="true"><path fill="currentColor" d="${d}"/></svg>`
+  }
+  return `<svg class="hb-icon" width="12" height="12" viewBox="0 0 12 12" shape-rendering="crispEdges" aria-hidden="true"><path fill="currentColor" d="${sidebarIcons[name]}"/></svg>`
+}
