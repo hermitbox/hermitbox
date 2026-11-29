@@ -1,8 +1,8 @@
 #!/bin/sh
 # SPDX-License-Identifier: AGPL-3.0-only
-# Compiles the process tier's cgroup programs into the object pryxd embeds (src/bpf/object.rs),
+# Compiles the process tier's cgroup programs into the object hermitboxd embeds (src/bpf/object.rs),
 # with Ubuntu 24.04's clang 18, llvm-strip 18 and libbpf-dev 1.3 headers (docs/decisions.md),
-# and the same source with PRYX_REJECTED into rejected.bpf.o, whose last program the verifier
+# and the same source with HERMITBOX_REJECTED into rejected.bpf.o, whose last program the verifier
 # refuses (tests/process_network.rs). CI builds both again and requires the same bytes: run this
 # and commit both objects with a change.
 set -eu
@@ -18,4 +18,4 @@ build() {
   mv "$object.new" "$object"
 }
 build network.bpf.o
-build rejected.bpf.o -DPRYX_REJECTED
+build rejected.bpf.o -DHERMITBOX_REJECTED

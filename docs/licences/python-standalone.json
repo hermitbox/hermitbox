@@ -1,7 +1,7 @@
 {
   "release": "20261110",
   "sourceCommit": "9244801782b78e4c4afc5c82a4524aa2101d3298",
-  "buildProjectLicence": "MPL-2.0; complete licence read; build scripts not linked or copied into pryx",
+  "buildProjectLicence": "MPL-2.0; complete licence read; build scripts not linked or copied into Hermitbox",
   "runtimeVersion": "3.12.16",
   "runtimeTarget": "x86_64-unknown-linux-gnu",
   "crtFeatures": [
@@ -289,5 +289,5 @@
       ]
     }
   ],
-  "retention": "Preserve the complete notices from the matching full archive, including Sleepycat and corresponding-source directions for Berkeley DB and CPython. The unmodified interpreter is a separate program, never linked into pryx."
+  "retention": "Preserve the complete notices from the matching full archive, including Sleepycat and corresponding-source directions for Berkeley DB and CPython. The unmodified interpreter is a separate program, never linked into Hermitbox."
 }

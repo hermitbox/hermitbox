@@ -2,14 +2,14 @@
 /*
  * A process sandbox's network policy, attached to its own cgroup. Each program
  * has one job: the address hooks allow, refuse or redirect one destination by
- * the rule pryxd wrote for it; the receive hooks put back the address a
+ * the rule hermitboxd wrote for it; the receive hooks put back the address a
  * redirected DNS answer came from; the socket hook refuses what the address
  * hooks don't police and marks the sockets the sandbox made; the ingress hook
  * takes from off this host only the answers to what the sandbox dialled and the
- * ports pryxd published for it; the packet hooks count, check where each
+ * ports hermitboxd published for it; the packet hooks count, check where each
  * connection's SYN and each datagram lands on this host, and hold what leaves
  * it to the address its header names. Only IP and transport headers are read;
- * pryxd decides every policy rule.
+ * hermitboxd decides every policy rule.
  */
 #include <linux/bpf.h>
 #include <linux/if_ether.h>
@@ -27,17 +27,17 @@ char LICENSE[] SEC("license") = "Dual BSD/GPL";
 
 struct {
     __uint(type, BPF_MAP_TYPE_LPM_TRIE);
-    __uint(max_entries, PRYX_RULES);
+    __uint(max_entries, HERMITBOX_RULES);
     __uint(map_flags, BPF_F_NO_PREALLOC);
-    __type(key, struct pryx_key);
-    __type(value, struct pryx_rule);
+    __type(key, struct hermitbox_key);
+    __type(value, struct hermitbox_rule);
 } rules SEC(".maps");
 
 struct {
     __uint(type, BPF_MAP_TYPE_ARRAY);
     __uint(max_entries, 1);
     __type(key, __u32);
-    __type(value, struct pryx_config);
+    __type(value, struct hermitbox_config);
 } config SEC(".maps");
 
 struct {
@@ -55,25 +55,25 @@ struct {
      * child. */
     __uint(map_flags, BPF_F_NO_PREALLOC);
     __type(key, int);
-    __type(value, struct pryx_socket);
+    __type(value, struct hermitbox_socket);
 } sockets SEC(".maps");
 
 struct {
     __uint(type, BPF_MAP_TYPE_LRU_HASH);
-    __uint(max_entries, PRYX_PEERS);
-    __type(key, struct pryx_peer);
+    __uint(max_entries, HERMITBOX_PEERS);
+    __type(key, struct hermitbox_peer);
     __type(value, __u8);
 } peers SEC(".maps");
 
 struct {
     __uint(type, BPF_MAP_TYPE_PERCPU_ARRAY);
-    __uint(max_entries, PRYX_COUNTERS);
+    __uint(max_entries, HERMITBOX_COUNTERS);
     __type(key, __u32);
-    __type(value, struct pryx_counter);
+    __type(value, struct hermitbox_counter);
 } counters SEC(".maps");
 
 static __always_inline void count(__u32 index, __u64 bytes) {
-    struct pryx_counter *counter = bpf_map_lookup_elem(&counters, &index);
+    struct hermitbox_counter *counter = bpf_map_lookup_elem(&counters, &index);
 
     if (counter) {
         counter->packets += 1;
@@ -82,19 +82,20 @@ static __always_inline void count(__u32 index, __u64 bytes) {
 }
 
 static __always_inline int refuse(void) {
-    count(PRYX_REFUSED_ADDRESSES, 0);
+    count(HERMITBOX_REFUSED_ADDRESSES, 0);
     return 0;
 }
 
-static __always_inline __u8 classify(struct pryx_key *key,
+static __always_inline __u8 classify(struct hermitbox_key *key,
                                      __u16 port,
                                      __u32 protocol) {
-    struct pryx_rule *rule = bpf_map_lookup_elem(&rules, key);
-    __u8 bit = protocol == IPPROTO_TCP ? PRYX_TCP : PRYX_UDP;
+    struct hermitbox_rule *rule = bpf_map_lookup_elem(&rules, key);
+    __u8 bit = protocol == IPPROTO_TCP ? HERMITBOX_TCP : HERMITBOX_UDP;
 
-    /* pryxd always writes ::/0, so a miss means the policy isn't there yet. */
+    /* hermitboxd always writes ::/0, so a miss means the policy isn't there
+     * yet. */
     if (!rule) {
-        return PRYX_DENY;
+        return HERMITBOX_DENY;
     }
 
     /*
@@ -104,8 +105,8 @@ static __always_inline __u8 classify(struct pryx_key *key,
      * offset on each path (Spectre v1 hardening).
      */
 #pragma clang loop unroll(full)
-    for (int i = 0; i < PRYX_PORT_ENTRIES; i++) {
-        const volatile struct pryx_ports *ports = &rule->ports[i];
+    for (int i = 0; i < HERMITBOX_PORT_ENTRIES; i++) {
+        const volatile struct hermitbox_ports *ports = &rule->ports[i];
         __u16 low = ports->low, high = ports->high;
         __u8 protocols = ports->protocols, verdict = ports->verdict;
 
@@ -138,11 +139,11 @@ static __always_inline __u8 socket_role(void *ctx,
     }
 
     if (!sk) {
-        return PRYX_ROLE_NONE;
+        return HERMITBOX_ROLE_NONE;
     }
 
     found = bpf_sk_storage_get(&owners, sk, 0, 0);
-    role = found ? *found : PRYX_ROLE_NONE;
+    role = found ? *found : HERMITBOX_ROLE_NONE;
     bpf_sk_release(sk);
     return role;
 }
@@ -156,7 +157,8 @@ static __always_inline int held(void *ctx,
                                 __u8 role) {
     __u8 found = socket_role(ctx, tuple, size, protocol);
 
-    return role == PRYX_ROLE_NONE ? found != PRYX_ROLE_NONE : found == role;
+    return role == HERMITBOX_ROLE_NONE ? found != HERMITBOX_ROLE_NONE
+                                       : found == role;
 }
 
 static __always_inline int held4(struct bpf_sock_addr *ctx,
@@ -171,13 +173,13 @@ static __always_inline int held4(struct bpf_sock_addr *ctx,
     return held(ctx, &tuple, sizeof(tuple.ipv4), protocol, role);
 }
 
-static __always_inline __u16 gateway_port(struct pryx_config *gateway,
+static __always_inline __u16 gateway_port(struct hermitbox_config *gateway,
                                           __u8 verdict) {
-    if (verdict == PRYX_GATEWAY_HTTP) {
+    if (verdict == HERMITBOX_GATEWAY_HTTP) {
         return gateway->http;
     }
 
-    if (verdict == PRYX_GATEWAY_TLS) {
+    if (verdict == HERMITBOX_GATEWAY_TLS) {
         return gateway->tls;
     }
 
@@ -194,9 +196,9 @@ static __always_inline __u16 gateway_port(struct pryx_config *gateway,
  */
 static __always_inline int
 dialled(struct bpf_sock_addr *ctx, __u32 address[4], __u16 port, __u8 verdict) {
-    __u8 answered = verdict == PRYX_ALLOW || verdict == PRYX_RESOLVER;
-    struct pryx_peer peer = {};
-    struct pryx_socket *own;
+    __u8 answered = verdict == HERMITBOX_ALLOW || verdict == HERMITBOX_RESOLVER;
+    struct hermitbox_peer peer = {};
+    struct hermitbox_socket *own;
     __u8 seen = 1;
 
     if (ctx->protocol == IPPROTO_UDP) {
@@ -227,7 +229,7 @@ dialled(struct bpf_sock_addr *ctx, __u32 address[4], __u16 port, __u8 verdict) {
  * came from there. */
 static __always_inline void
 remember(struct bpf_sock_addr *ctx, __u32 address[4], __u16 port) {
-    struct pryx_socket *own = bpf_sk_storage_get(&sockets, ctx->sk, 0, 0);
+    struct hermitbox_socket *own = bpf_sk_storage_get(&sockets, ctx->sk, 0, 0);
 
     if (!own) {
         return;
@@ -246,7 +248,8 @@ static __always_inline int mapped(__u32 address[4]) {
         && address[2] == bpf_htonl(0xffff);
 }
 
-static __always_inline void key_of(struct pryx_key *key, __u32 address[4]) {
+static __always_inline void key_of(struct hermitbox_key *key,
+                                   __u32 address[4]) {
     key->prefixlen = 128;
     __builtin_memcpy(key->address, address, sizeof(key->address));
 }
@@ -256,8 +259,8 @@ static __always_inline int decide4(struct bpf_sock_addr *ctx) {
     __u32 address[4] = {0, 0, bpf_htonl(0xffff), ctx->user_ip4};
     __u16 port = (__u16)ctx->user_port;
     __u32 protocol = ctx->protocol;
-    struct pryx_config *gateway;
-    struct pryx_key key;
+    struct hermitbox_config *gateway;
+    struct hermitbox_key key;
     __u32 zero = 0;
     __u16 redirect;
     __u8 verdict;
@@ -268,18 +271,18 @@ static __always_inline int decide4(struct bpf_sock_addr *ctx) {
 
     key_of(&key, address);
     verdict = classify(&key, bpf_ntohs(port), protocol);
-    if (verdict == PRYX_ALLOW || verdict == PRYX_RESOLVER) {
+    if (verdict == HERMITBOX_ALLOW || verdict == HERMITBOX_RESOLVER) {
         return dialled(ctx, address, port, verdict) ? 1 : refuse();
     }
 
-    if (verdict == PRYX_OWNED) {
-        return held4(ctx, ctx->user_ip4, port, protocol, PRYX_ROLE_NONE)
+    if (verdict == HERMITBOX_OWNED) {
+        return held4(ctx, ctx->user_ip4, port, protocol, HERMITBOX_ROLE_NONE)
                     && dialled(ctx, address, port, verdict)
                  ? 1
                  : refuse();
     }
 
-    if (verdict < PRYX_GATEWAY_HTTP || verdict > PRYX_GATEWAY_DNS) {
+    if (verdict < HERMITBOX_GATEWAY_HTTP || verdict > HERMITBOX_GATEWAY_DNS) {
         return refuse();
     }
 
@@ -290,12 +293,13 @@ static __always_inline int decide4(struct bpf_sock_addr *ctx) {
 
     redirect = gateway_port(gateway, verdict);
     if (!redirect
-        || !held4(ctx, gateway->gateway, redirect, protocol, PRYX_ROLE_GATEWAY)
+        || !held4(
+            ctx, gateway->gateway, redirect, protocol, HERMITBOX_ROLE_GATEWAY)
         || !dialled(ctx, address, port, verdict)) {
         return refuse();
     }
 
-    if (verdict == PRYX_GATEWAY_DNS) {
+    if (verdict == HERMITBOX_GATEWAY_DNS) {
         remember(ctx, address, port);
     }
 
@@ -312,8 +316,8 @@ static __always_inline int decide6(struct bpf_sock_addr *ctx) {
     __u16 port = (__u16)ctx->user_port;
     __u32 protocol = ctx->protocol;
     struct bpf_sock_tuple tuple = {};
-    struct pryx_config *gateway;
-    struct pryx_key key;
+    struct hermitbox_config *gateway;
+    struct hermitbox_key key;
     __u32 zero = 0;
     __u16 redirect;
     __u8 verdict;
@@ -324,13 +328,13 @@ static __always_inline int decide6(struct bpf_sock_addr *ctx) {
 
     key_of(&key, address);
     verdict = classify(&key, bpf_ntohs(port), protocol);
-    if (verdict == PRYX_ALLOW || verdict == PRYX_RESOLVER) {
+    if (verdict == HERMITBOX_ALLOW || verdict == HERMITBOX_RESOLVER) {
         return dialled(ctx, address, port, verdict) ? 1 : refuse();
     }
 
-    if (verdict == PRYX_OWNED) {
+    if (verdict == HERMITBOX_OWNED) {
         if (mapped(address)) {
-            if (!held4(ctx, address[3], port, protocol, PRYX_ROLE_NONE)) {
+            if (!held4(ctx, address[3], port, protocol, HERMITBOX_ROLE_NONE)) {
                 return refuse();
             }
         } else {
@@ -341,7 +345,7 @@ static __always_inline int decide6(struct bpf_sock_addr *ctx) {
                       &tuple,
                       sizeof(tuple.ipv6),
                       protocol,
-                      PRYX_ROLE_NONE)) {
+                      HERMITBOX_ROLE_NONE)) {
                 return refuse();
             }
         }
@@ -349,7 +353,7 @@ static __always_inline int decide6(struct bpf_sock_addr *ctx) {
         return dialled(ctx, address, port, verdict) ? 1 : refuse();
     }
 
-    if (verdict < PRYX_GATEWAY_HTTP || verdict > PRYX_GATEWAY_DNS) {
+    if (verdict < HERMITBOX_GATEWAY_HTTP || verdict > HERMITBOX_GATEWAY_DNS) {
         return refuse();
     }
 
@@ -360,12 +364,13 @@ static __always_inline int decide6(struct bpf_sock_addr *ctx) {
 
     redirect = gateway_port(gateway, verdict);
     if (!redirect
-        || !held4(ctx, gateway->gateway, redirect, protocol, PRYX_ROLE_GATEWAY)
+        || !held4(
+            ctx, gateway->gateway, redirect, protocol, HERMITBOX_ROLE_GATEWAY)
         || !dialled(ctx, address, port, verdict)) {
         return refuse();
     }
 
-    if (verdict == PRYX_GATEWAY_DNS) {
+    if (verdict == HERMITBOX_GATEWAY_DNS) {
         remember(ctx, address, port);
     }
 
@@ -404,10 +409,10 @@ int sendmsg6(struct bpf_sock_addr *ctx) {
 }
 
 /* An answer from the DNS gateway names the server the query was sent to. */
-static __always_inline struct pryx_socket *
+static __always_inline struct hermitbox_socket *
 answered(struct bpf_sock_addr *ctx, __u32 address, __u16 port) {
-    struct pryx_config *gateway;
-    struct pryx_socket *own;
+    struct hermitbox_config *gateway;
+    struct hermitbox_socket *own;
     __u32 zero = 0;
 
     gateway = bpf_map_lookup_elem(&config, &zero);
@@ -427,7 +432,7 @@ answered(struct bpf_sock_addr *ctx, __u32 address, __u16 port) {
 SEC("cgroup/recvmsg4")
 
 int recvmsg4(struct bpf_sock_addr *ctx) {
-    struct pryx_socket *own =
+    struct hermitbox_socket *own =
         answered(ctx, ctx->user_ip4, (__u16)ctx->user_port);
 
     if (own && mapped(own->address)) {
@@ -441,7 +446,7 @@ int recvmsg4(struct bpf_sock_addr *ctx) {
 SEC("cgroup/recvmsg6")
 
 int recvmsg6(struct bpf_sock_addr *ctx) {
-    struct pryx_socket *own;
+    struct hermitbox_socket *own;
 
     if (ctx->user_ip6[0] != 0 || ctx->user_ip6[1] != 0
         || ctx->user_ip6[2] != bpf_htonl(0xffff)) {
@@ -466,29 +471,29 @@ int recvmsg6(struct bpf_sock_addr *ctx) {
 SEC("cgroup/sock_create")
 
 int sock_create(struct bpf_sock *sk) {
-    struct pryx_socket *own;
+    struct hermitbox_socket *own;
     __u8 *owner;
 
     if (sk->protocol != IPPROTO_TCP && sk->protocol != IPPROTO_UDP) {
-        count(PRYX_REFUSED_SOCKETS, 0);
+        count(HERMITBOX_REFUSED_SOCKETS, 0);
         return 0;
     }
 
     owner = bpf_sk_storage_get(&owners, sk, 0, BPF_SK_STORAGE_GET_F_CREATE);
     own = bpf_sk_storage_get(&sockets, sk, 0, BPF_SK_STORAGE_GET_F_CREATE);
     if (!owner || !own) {
-        count(PRYX_REFUSED_SOCKETS, 0);
+        count(HERMITBOX_REFUSED_SOCKETS, 0);
         return 0;
     }
 
-    *owner = PRYX_ROLE_SANDBOX;
+    *owner = HERMITBOX_ROLE_SANDBOX;
     return 1;
 }
 
-/* Whether pryxd published this port for the sandbox: its agent's, which the
- * edge dials. */
+/* Whether hermitboxd published this port for the sandbox: its agent's, which
+ * the edge dials. */
 static __always_inline int published(__u32 port) {
-    struct pryx_config *settings;
+    struct hermitbox_config *settings;
     __u32 zero = 0;
 
     settings = bpf_map_lookup_elem(&config, &zero);
@@ -498,7 +503,7 @@ static __always_inline int published(__u32 port) {
 
     /* Unrolled, each read at a constant offset, as classify's. */
 #pragma clang loop unroll(full)
-    for (int i = 0; i < PRYX_PUBLISHED_PORTS; i++) {
+    for (int i = 0; i < HERMITBOX_PUBLISHED_PORTS; i++) {
         const volatile __u16 *slot = &settings->published[i];
         __u16 value = *slot;
 
@@ -520,7 +525,7 @@ static __always_inline int published(__u32 port) {
  * extension headers isn't read further, so it is no answer.
  */
 static __always_inline int answers(struct __sk_buff *skb) {
-    struct pryx_peer peer = {};
+    struct hermitbox_peer peer = {};
     __u32 header;
 
     peer.cookie = bpf_get_socket_cookie(skb);
@@ -562,18 +567,18 @@ static __always_inline int answers(struct __sk_buff *skb) {
  * From this host (loopback carries everything local) anything reaches the
  * sandbox's sockets, as the address hooks already decided; from off it, only
  * what answers a destination the sandbox dialled (on TCP its connection, on UDP
- * a peer that socket sent to), and TCP to a port pryxd published. Everything
- * else is dropped, as a container's undeclared port is out of reach.
+ * a peer that socket sent to), and TCP to a port hermitboxd published.
+ * Everything else is dropped, as a container's undeclared port is out of reach.
  */
 SEC("cgroup_skb/ingress")
 
 int ingress(struct __sk_buff *skb) {
     struct bpf_sock *sk = skb->sk;
-    struct pryx_socket *own;
+    struct hermitbox_socket *own;
     struct bpf_sock *full;
 
-    count(PRYX_INGRESS, skb->len);
-    if (skb->ingress_ifindex == PRYX_LOOPBACK) {
+    count(HERMITBOX_INGRESS, skb->len);
+    if (skb->ingress_ifindex == HERMITBOX_LOOPBACK) {
         return 1;
     }
 
@@ -607,7 +612,7 @@ int ingress(struct __sk_buff *skb) {
         return 1;
     }
 drop:
-    count(PRYX_REFUSED_INGRESS, skb->len);
+    count(HERMITBOX_REFUSED_INGRESS, skb->len);
     return 0;
 }
 
@@ -615,7 +620,7 @@ drop:
  * route. */
 struct packet {
     struct bpf_sock_tuple tuple;
-    struct pryx_key key;
+    struct hermitbox_key key;
     __u32 protocol;
     __u16 port;
     /* A TCP segment that opens a connection: only it picks the socket the
@@ -700,7 +705,7 @@ static __always_inline int packet_tuple(struct __sk_buff *skb,
          * headers are bounded here; malformed, fragment, encrypted and excess
          * chains fail closed. */
 #pragma clang loop unroll(full)
-        for (int i = 0; i < PRYX_IPV6_OPTIONS; i++) {
+        for (int i = 0; i < HERMITBOX_IPV6_OPTIONS; i++) {
             struct ipv6_opt_hdr option;
 
             if (packet->protocol == IPPROTO_TCP
@@ -718,7 +723,7 @@ static __always_inline int packet_tuple(struct __sk_buff *skb,
                 return 0;
             }
 
-            offset += ((__u32)option.hdrlen + 1) * PRYX_IPV6_OPTION_BYTES;
+            offset += ((__u32)option.hdrlen + 1) * HERMITBOX_IPV6_OPTION_BYTES;
             if (offset > skb->len) {
                 return 0;
             }
@@ -737,7 +742,7 @@ static __always_inline int packet_tuple(struct __sk_buff *skb,
  * previously accepted descriptor. */
 static __always_inline int tcp_response(struct __sk_buff *skb) {
     struct bpf_sock *full;
-    struct pryx_socket *own;
+    struct hermitbox_socket *own;
 
     if (!skb->sk) {
         return 0;
@@ -790,19 +795,19 @@ time_wait(struct __sk_buff *skb, struct bpf_sock_tuple *tuple, __u32 size) {
  * connection, so it is no role: refused.
  */
 static __always_inline __u8 waiting_role(__u8 role) {
-    struct pryx_config *settings;
+    struct hermitbox_config *settings;
     __u32 zero = 0;
 
-    if (role == PRYX_ROLE_GATEWAY) {
+    if (role == HERMITBOX_ROLE_GATEWAY) {
         return role;
     }
 
     settings = bpf_map_lookup_elem(&config, &zero);
-    if (role == PRYX_ROLE_SANDBOX && settings && settings->own_uid) {
+    if (role == HERMITBOX_ROLE_SANDBOX && settings && settings->own_uid) {
         return role;
     }
 
-    return PRYX_ROLE_NONE;
+    return HERMITBOX_ROLE_NONE;
 }
 
 static __always_inline __u8 packet_role(struct __sk_buff *skb,
@@ -817,7 +822,7 @@ static __always_inline __u8 packet_role(struct __sk_buff *skb,
     if (skb->protocol == bpf_htons(ETH_P_IP)) {
         role = socket_role(
             skb, &packet->tuple, sizeof(packet->tuple.ipv4), packet->protocol);
-        if (role != PRYX_ROLE_NONE || !packet->syn
+        if (role != HERMITBOX_ROLE_NONE || !packet->syn
             || !time_wait(skb, &packet->tuple, sizeof(packet->tuple.ipv4))) {
             return role;
         }
@@ -830,7 +835,7 @@ static __always_inline __u8 packet_role(struct __sk_buff *skb,
 
     role = socket_role(
         skb, &packet->tuple, sizeof(packet->tuple.ipv6), packet->protocol);
-    if (role != PRYX_ROLE_NONE || !packet->syn
+    if (role != HERMITBOX_ROLE_NONE || !packet->syn
         || !time_wait(skb, &packet->tuple, sizeof(packet->tuple.ipv6))) {
         return role;
     }
@@ -856,7 +861,7 @@ static __always_inline __u8 packet_role(struct __sk_buff *skb,
  */
 static __always_inline int
 sent(struct __sk_buff *skb, struct packet *packet, int local) {
-    __u8 role = PRYX_ROLE_NONE, verdict;
+    __u8 role = HERMITBOX_ROLE_NONE, verdict;
 
     if (local) {
         if (packet->protocol == IPPROTO_TCP && !packet->syn) {
@@ -866,25 +871,25 @@ sent(struct __sk_buff *skb, struct packet *packet, int local) {
         role = packet_role(skb, packet);
         /* A rewritten gateway is an internal transport, not the requested
          * upstream address. */
-        if (role == PRYX_ROLE_GATEWAY) {
+        if (role == HERMITBOX_ROLE_GATEWAY) {
             return 1;
         }
     }
 
     verdict = classify(&packet->key, bpf_ntohs(packet->port), packet->protocol);
-    if (verdict == PRYX_RESOLVER) {
+    if (verdict == HERMITBOX_RESOLVER) {
         return 1;
     }
 
     if (!local) {
-        return verdict == PRYX_ALLOW;
+        return verdict == HERMITBOX_ALLOW;
     }
 
-    if (verdict == PRYX_DENY) {
+    if (verdict == HERMITBOX_DENY) {
         return 0;
     }
 
-    return role == PRYX_ROLE_SANDBOX;
+    return role == HERMITBOX_ROLE_SANDBOX;
 }
 
 SEC("cgroup_skb/egress")
@@ -893,11 +898,11 @@ int egress(struct __sk_buff *skb) {
     /* ip_finish_output/ip6_finish_output set skb->dev from the current kernel
      * route before this hook, and ip_mc_finish_output keeps the link's for a
      * broadcast's local copy. */
-    int local = skb->ifindex == PRYX_LOOPBACK;
+    int local = skb->ifindex == HERMITBOX_LOOPBACK;
     struct packet packet = {};
     int allowed;
 
-    count(PRYX_EGRESS, skb->len);
+    count(HERMITBOX_EGRESS, skb->len);
     if (!packet_tuple(skb, &packet)) {
         /* Off this host, only what the host's own IPsec sealed after the
          * address hooks ran: no sandbox socket makes these headers. Anything
@@ -914,7 +919,7 @@ int egress(struct __sk_buff *skb) {
     if (!allowed) {
         return refuse();
     }
-#ifdef PRYX_REJECTED
+#ifdef HERMITBOX_REJECTED
     /*
      * bpf/rejected.bpf.o only: a verdict no cgroup_skb program may return, so
      * the verifier refuses the last program of the set and a test sees the set

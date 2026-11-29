@@ -2,7 +2,7 @@
   "name": "micromamba",
   "version": "2.10.0",
   "build": "0",
-  "role": "External unmodified build-time solver; never linked into pryx or included in the runtime tool bundle",
+  "role": "External unmodified build-time solver; never linked into Hermitbox or included in the runtime tool bundle",
   "license": "BSD-3-Clause AND MIT AND OpenSSL",
   "source": "https://github.com/mamba-org/mamba/tree/2.10.0",
   "feedstockCommit": "fb9532644220b0c7261e072339de9c124f7bf8cb",
