@@ -118,6 +118,7 @@ function peer(version = 2, isolation: 'container' | 'wasm' = 'container') {
   let data = ''
   let failure: string | undefined
   let restarting = 0
+  let dropping = 0
   let maxExecSeconds: number | null = null
   const view = () => ({
     id: 'box',
@@ -194,6 +195,12 @@ function peer(version = 2, isolation: 'container' | 'wasm' = 'container') {
         return Response.json({ sandbox: view() })
       }
       if (path === '/_hermitbox/processes') {
+        if (method === 'POST' && dropping > 0) {
+          dropping--
+          return new Response('Agent unavailable', {
+            status: StatusCodes.BAD_GATEWAY,
+          })
+        }
         if (method === 'GET')
           return Response.json({
             processes: [{ id: 'proc', pid: 1, running: true, result: null }],
@@ -334,6 +341,9 @@ function peer(version = 2, isolation: 'container' | 'wasm' = 'container') {
     },
     restart: (answers: number) => {
       restarting = answers
+    },
+    drop: (starts: number) => {
+      dropping = starts
     },
   }
 }
@@ -673,4 +683,26 @@ test('a fork of a template project comes back with its preview ready', async () 
   expect(
     p.calls.slice(before).filter((call) => call.path === '/_hermitbox/ports'),
   ).toHaveLength(1)
+})
+
+test('a preview wait can be shortened', async () => {
+  const p = peer()
+  const box = await p.client.sandbox({ template: 'project' })
+  await box.preparePreview({ timeout: '15s' })
+  const checks = p.calls.filter(
+    (call) => call.path === '/_hermitbox/processes' && call.method === 'POST',
+  )
+  expect(checks.at(-1)?.body.timeout).toBe(15)
+})
+
+test('a preview check cut off by a restart runs again', async () => {
+  const p = peer()
+  p.drop(2)
+  const box = await p.client.sandbox({ template: 'project' })
+  expect(box.previewUrl).toBe('https://box-3000.test')
+  expect(
+    p.calls.filter(
+      (call) => call.path === '/_hermitbox/processes' && call.method === 'POST',
+    ),
+  ).toHaveLength(3)
 })
