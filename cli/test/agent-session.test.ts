@@ -3,12 +3,8 @@
 import { expect, test } from 'bun:test'
 import { readFileSync, statSync } from 'node:fs'
 import { posix } from 'node:path'
+import { agentRecipe, agents, agentTemplate } from 'hermitbox/coding-agents'
 import { StatusCodes } from 'http-status-codes'
-import {
-  agentRecipe,
-  agents,
-  agentTemplate,
-} from '../src/coding-agent-catalog.ts'
 import { defaultAllowedImages } from '../src/up-images.ts'
 
 async function connect(

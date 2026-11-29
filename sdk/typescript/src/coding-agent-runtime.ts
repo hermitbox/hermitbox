@@ -1,16 +1,11 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: Apache-2.0
 /** A process-tier template can bootstrap the same pinned runtimes as the host tool bundle. */
 
-import x64 from '../../templates/process-tools/artifacts.json'
-import arm from '../../templates/process-tools/artifacts-aarch64.json'
+import { AGENT_RUNTIMES } from './generated/coding-agents.ts'
 
 export function portableRuntime(kind: 'node' | 'python-standalone') {
-  const branches = [
-    ['x86_64', x64],
-    ['aarch64', arm],
-  ] as const
-  const choices = branches.map(([arch, entries]) => {
-    const artifact = entries.find((a) => a.name === kind)
+  const choices = Object.entries(AGENT_RUNTIMES).map(([arch, runtimes]) => {
+    const artifact = runtimes[kind]
     if (!artifact) throw new Error(`Missing pinned ${kind} for ${arch}`)
     return `${arch}) url='${artifact.url}'; digest='${artifact.sha256}' ;;`
   })

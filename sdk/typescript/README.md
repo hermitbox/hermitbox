@@ -21,7 +21,8 @@ stream output, transfer files, snapshot, and fork over the Hermitbox API.
 npm install https://github.com/hermitbox/hermitbox/releases/download/v0.2.1/hermitbox-0.2.1.tgz
 ```
 
-Set `HERMITBOX_API_URL` and `HERMITBOX_API_KEY` to the values the installer printed.
+On the machine you installed on, the SDK reads the URL and key the installer saved. Elsewhere, set
+`HERMITBOX_API_URL` and `HERMITBOX_API_KEY` to the values the installer printed.
 
 ## Quickstart
 
@@ -247,6 +248,14 @@ status, and a background start returns a process ID for the output tool.
 Results include a truncation flag and a pointer to the SDK stream when output exceeds the model's
 budget. Vercel streams preliminary chunks, and Mastra and LangGraph pass the chunks to the active
 stream writer. Read-only and subdirectory catalogs omit task and preview tools.
+
+### Coding agents
+
+`hermitbox/coding-agents` installs any agent `hermitbox create` lists into a sandbox you already
+have, on that sandbox's tier: `installCodingAgent(box, 'claude')` returns the launcher, and
+`codingAgentTask('claude', prompt)` the command and environment that give Claude Code or Codex one
+task to finish without a terminal. Run it with `box.stream(task.command, { env: { ...task.env,
+ANTHROPIC_API_KEY } })`, so the key reaches only that run.
 
 ### Rivet sandbox provider
 

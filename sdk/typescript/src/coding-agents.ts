@@ -1,13 +1,21 @@
-// SPDX-License-Identifier: AGPL-3.0-only
-/** Coding-agent recipes identify public upstream packages. Installation runs inside the sandbox. */
+// SPDX-License-Identifier: Apache-2.0
+/** Coding agents for any sandbox: recipes that identify public upstream packages at pinned
+ * versions, the install plan each tier runs inside the sandbox, and a headless task for the
+ * agents that take one. The CLI's `hermitbox create <agent>` opens these in a terminal; an app
+ * installs one into its own sandbox with `installCodingAgent`. Not for creating sandboxes or
+ * caching their snapshots, which stay with the caller.
+ * Parts (`./`): `coding-agent-release.ts` installs verified release archives;
+ * `coding-agent-runtime.ts` bootstraps the process tier's portable runtimes. */
 
 import { createHash } from 'node:crypto'
-import type { TemplateOptions } from 'hermitbox'
-import codingImages from '../../templates/coding-agents/images.json'
 import { installAgentRelease } from './coding-agent-release.ts'
 import { portableRuntime } from './coding-agent-runtime.ts'
+import { CODING_IMAGES as codingImages } from './generated/coding-agents.ts'
+import type { Sandbox } from './handles.ts'
+import { prepareTemplate, type TemplateOptions } from './template.ts'
+import { HermitboxError } from './transport.ts'
 
-type Recipe = {
+export type Recipe = {
   source: 'npm' | 'pip' | 'binary' | 'goose' | 'crush' | 'cursor'
   spec: string
   bin: string
@@ -16,6 +24,10 @@ type Recipe = {
   args?: string[]
   /** The memory its terminal needs to reach its first prompt, where the default unit is too small. */
   memoryMb?: number
+  /** The arguments that give it one task to finish without a terminal, before the task's text. */
+  task?: string[]
+  /** What its headless run needs in its environment, beside the caller's keys. */
+  taskEnv?: Record<string, string>
 }
 export type AgentTier = 'vm' | 'gvisor' | 'container' | 'process'
 
@@ -30,11 +42,35 @@ const pip = (spec: string, bin: string): Recipe => ({
   bin,
 })
 export const agents = new Map<string, Recipe>([
-  ['claude', npm('@anthropic-ai/claude-code@2.1.332', 'claude')],
+  // A sandbox is where skipping permission prompts is meant to happen; IS_SANDBOX lets it as root.
+  [
+    'claude',
+    {
+      ...npm('@anthropic-ai/claude-code@2.1.332', 'claude'),
+      task: [
+        '--output-format',
+        'stream-json',
+        '--verbose',
+        '--permission-mode',
+        'bypassPermissions',
+        '-p',
+      ],
+      taskEnv: { IS_SANDBOX: '1' },
+    },
+  ],
   // Hermitbox owns the terminal process. Codex's separate background server also requires procps.
   [
     'codex',
-    { ...npm('@openai/codex@0.172.0', 'codex'), args: ['--no-daemon'] },
+    {
+      ...npm('@openai/codex@0.172.0', 'codex'),
+      args: ['--no-daemon'],
+      task: [
+        'exec',
+        '--json',
+        '--skip-git-repo-check',
+        '--dangerously-bypass-approvals-and-sandbox',
+      ],
+    },
   ],
   ['opencode', npm('opencode-ai@1.19.6', 'opencode')],
   ['gemini', npm('@google/gemini-cli@0.71.1', 'gemini')],
@@ -130,14 +166,16 @@ export function agentTemplate(
   recipe: Recipe,
   isolation: AgentTier,
   image = recipe.source === 'npm' ? codingImages.node : codingImages.python,
+  /** Fetch the pinned runtime the agent needs, as the process tier always does, when the
+   * sandbox doesn't have it. */
+  portable = isolation === 'process',
 ): TemplateOptions {
   const { bin, source, spec } = recipe
   const root = `"$PWD/${directory}"`
   const executable = `${root}/bin/${bin}`
-  const runtime =
-    isolation === 'process'
-      ? portableRuntime(source === 'npm' ? 'node' : 'python-standalone')
-      : ''
+  const runtime = portable
+    ? portableRuntime(source === 'npm' ? 'node' : 'python-standalone')
+    : ''
   const prefix = `umask 077; mkdir -p ${root}/bin ${root}/home; export HOME=${root}/home${runtime ? `; ${runtime}` : ''}`
   const args = [...(recipe.args ?? []).map(quote), '"$@"'].join(' ')
   let install: string
@@ -168,4 +206,69 @@ export function agentTemplate(
     .digest('hex')
     .slice(0, 16)
   return { name: `coding-${bin}-${isolation}-${hash}`, ...plan }
+}
+
+const tiers: readonly AgentTier[] = ['vm', 'gvisor', 'container', 'process']
+
+/** Install a coding agent into a running sandbox, on that sandbox's own tier, and return the
+ * command that starts it in the sandbox's working directory. A listed agent takes its name; a
+ * package or release takes `bin` (and `sha256` for a release), as `hermitbox create` does. */
+export async function installCodingAgent(
+  box: Sandbox,
+  name: string,
+  options: { bin?: string; sha256?: string } = {},
+) {
+  const isolation = box.isolation as AgentTier
+  if (!tiers.includes(isolation))
+    throw new HermitboxError(
+      0,
+      'unsupported',
+      `Coding agents install on the ${tiers.join(', ')} tiers, not ${box.isolation}`,
+    )
+  const recipe = agentRecipe(name, options.bin, options.sha256)
+  // A sandbox made from another image may lack the agent's runtime; the pinned one is fetched
+  // with curl, as the process tier does, and without curl the install is refused by name.
+  const needs = recipe.source === 'npm' ? 'npm' : 'python3'
+  const found = await box.run([
+    'sh',
+    '-c',
+    `command -v ${needs} >/dev/null && echo present || { command -v curl >/dev/null && echo portable || echo missing; }`,
+  ])
+  const runtime = found.stdout.trim()
+  if (runtime === 'missing')
+    throw new HermitboxError(
+      0,
+      'unsupported',
+      `${recipe.bin} needs ${needs}, which this sandbox lacks, or curl to fetch a pinned runtime`,
+    )
+  await prepareTemplate(
+    box,
+    agentTemplate(
+      recipe,
+      isolation,
+      undefined,
+      isolation === 'process' || runtime === 'portable',
+    ),
+  )
+  return { launcher: agentLauncher, bin: recipe.bin }
+}
+
+/** The command and environment that give a listed agent one task to finish without a terminal,
+ * after `installCodingAgent`. Its output is the agent's own: Claude Code's and Codex's are JSON
+ * lines. Keys go in the caller's environment for the run, never on disk. */
+export function codingAgentTask(name: string, prompt: string) {
+  const recipe = agents.get(name)
+  if (!recipe?.task)
+    throw new HermitboxError(
+      0,
+      'unsupported',
+      `${name} has no headless task here; agents with one: ${[...agents]
+        .filter(([, known]) => known.task)
+        .map(([known]) => known)
+        .join(', ')}`,
+    )
+  return {
+    command: [agentLauncher, ...recipe.task, prompt],
+    env: { ...recipe.taskEnv },
+  }
 }

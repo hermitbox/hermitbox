@@ -61,7 +61,8 @@ Install the TypeScript SDK from the release:
 npm install https://github.com/hermitbox/hermitbox/releases/download/v0.2.1/hermitbox-0.2.1.tgz
 ```
 
-Set `HERMITBOX_API_URL` and `HERMITBOX_API_KEY` to the values the installer printed. Then:
+On the machine you installed on, the SDK reads the URL and key the installer saved. Elsewhere, set
+`HERMITBOX_API_URL` and `HERMITBOX_API_KEY` to the values the installer printed. Then:
 
 ```ts
 import { Hermitbox } from 'hermitbox'
