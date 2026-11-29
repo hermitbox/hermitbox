@@ -8,23 +8,23 @@ description: Sandboxes are created, started, stopped, put to sleep, woken, reste
 A sandbox is created, started, stopped, put to sleep, woken, rested, snapshotted, forked and
 deleted. Every verb but `delete` keeps the sandbox's data; they differ in what else they keep.
 
-| Verb | SDK | What it keeps | What it releases |
+| Verb | SDK | Afterwards | Released |
 | --- | --- | --- | --- |
-| `create` | `hb.sandbox(options)` | A new sandbox from an image, a snapshot or a template | Nothing |
-| `start` | `box.start()` | Data; boots or resumes compute | Nothing |
-| `stop` | `box.stop()` | Data and its node | Processes and memory |
-| `sleep` | `box.sleep()` | Data, and memory and processes where the tier can suspend | Compute, or only CPU time when suspended |
-| `wake` | `box.wake()` | Whatever sleep or rest kept | Nothing |
-| `rest` | `box.rest()` | A snapshot in the object store | Compute and local data on the node |
-| `snapshot` | `box.snapshot()` | A copy of the data directory | Nothing; a running sandbox restarts |
+| `create` | `hb.sandbox(options)` | A new sandbox from an image, a snapshot or a template, started unless `start: false` | Nothing |
+| `start` | `box.start()` | Running, with its data | Nothing |
+| `stop` | `box.stop()` | Stopped; data stays on its node | Processes and memory |
+| `sleep` | `box.sleep()` | Sleeping with its data, and with memory and processes where the tier suspends | CPU, and memory when the tier stops instead |
+| `wake` | `box.wake()` | Running again, with whatever sleep or rest kept | Nothing |
+| `rest` | `box.rest()` | Resting; a snapshot in the object store | Compute and local data on the node |
+| `snapshot` | `box.snapshot()` | A saved copy of the data directory | Nothing; a running sandbox restarts |
 | `fork` | `snapshot.fork()` | A new, independent sandbox from a snapshot | Nothing |
-| `delete` | `box.delete()` | Nothing | Compute, data and the sandbox's snapshots |
+| `delete` | `box.delete()` | Gone | Compute, data and the sandbox's snapshots |
 
 The HTTP API uses the same verbs: `POST /v1/sandboxes/<sandbox-id>/start`, `/stop`, `/sleep`,
 `/wake` and `/rest`, `POST /v1/sandboxes/<sandbox-id>/snapshots` for a snapshot, and
 `POST /v1/snapshots/<snapshot-id>/sandboxes` for a fork.
 
-## States
+## Sandbox states
 
 A sandbox reports one of these in `box.state`:
 
@@ -48,7 +48,7 @@ processes and terminals across sleep:
 - `process`, always.
 - `container`, on a rootful engine with memory limits.
 - `vm`, as an ordinary user, once its start test has restored a guest on that host.
-- `wasm` never does: sleep disposes its virtual machine and keeps its data.
+- `wasm` never does: sleep ends its processes and keeps its data.
 
 A sandbox wakes in any of these ways:
 
@@ -88,7 +88,7 @@ that long. With `autoDelete` as well, it deletes the sandbox instead.
 placement stay on the node. `box.start()` boots compute again from those files, and an `entrypoint`
 runs again from the beginning.
 
-## Rest
+## Rest and restore
 
 `box.rest()` takes a snapshot, uploads it to the object store, and only then releases the
 sandbox's compute and local data. If the upload doesn't complete, the local data stays and rest
@@ -122,7 +122,7 @@ copy = snapshot.fork()
 A fork is a new sandbox with its own ID and agent key, on the snapshot's tier. Changes to one never
 reach the other. `snapshot.delete()` removes a snapshot, except while a template version uses it.
 
-## Delete
+## Delete a sandbox
 
 `box.delete()` removes the sandbox's compute, data and snapshots, and retires its addresses. It is
 refused while a template still uses the sandbox's data. After a `ttl` passes, access stops at once

@@ -18,7 +18,7 @@ Container, VM, process and Wasm workloads can coexist under one capacity and res
 Each workload keeps its chosen tier for its lifetime and reports that tier's guarantees.
 A named unavailable tier is refused; it is never substituted.
 
-For an unnamed request, control chooses container, then VM, then process, then Wasm among healthy nodes
+For an unnamed request, control chooses container, then VM, then gVisor, then process, then Wasm among healthy nodes
 that meet `require` and accept the supplied source: images need containers or VMs, image-free requests
 use process or Wasm, and package requests need Wasm. Snapshots and templates retain their saved
 tier.

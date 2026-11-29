@@ -20,7 +20,7 @@ missing.
 Only `vm` boots its own kernel. By default a node serves every tier its measured host capabilities
 allow, side by side, and `hermitbox doctor` lists the tiers it serves and why the others are off.
 
-## Process
+## Process tier
 
 The `process` tier runs each sandbox as confined Linux processes, with no host privilege. Landlock
 keeps it out of other sandboxes' data and `/proc`, and a seccomp filter denies mounts, `ptrace`,
@@ -39,7 +39,7 @@ What else it gets depends on the host:
 
 The [process isolation](../reference/process-tier.md) reference covers each mode.
 
-## Wasm
+## Wasm tier
 
 The `wasm` tier runs software built for WebAssembly inside agentOS's virtual kernel. All wasm
 sandboxes on a node share one sidecar, so they share a fault domain and its CPU. Ingress is HTTP
@@ -57,7 +57,7 @@ runtime. Each sandbox's system calls go to gVisor's user-space kernel, not the h
 more: one-byte reads and writes cost about 26 times what they cost in a container. Hostname egress
 is refused on this tier.
 
-## Virtual machine
+## Virtual machine tier
 
 The `vm` tier boots each sandbox in a Firecracker virtual machine with its own Linux kernel. It
 needs an image, and as an ordinary user it can sleep with memory. See

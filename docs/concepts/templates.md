@@ -66,7 +66,7 @@ Each `run` and `ready` command has up to ten minutes. A failed step says how it 
 code, a signal or a timeout), and the build deletes its sandbox. The CLI runs the same builder from
 a file: `hermitbox template build -f hermitbox.template.ts`.
 
-## Versions
+## Template versions
 
 Each build registers a new, numbered version, and a version never changes. `template.rebuild()`
 builds the next one from the same local files. New sandboxes start from the newest version, and

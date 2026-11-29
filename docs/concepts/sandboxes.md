@@ -49,7 +49,7 @@ box.delete()
 | Limits | Units of memory and CPU, timers and project quotas |
 | Tier | `process`, `wasm`, `container`, `gvisor` or `vm`, fixed at creation |
 
-## Commands
+## Run commands
 
 Every sandbox runs a Hermitbox agent that starts commands and serves files. `box.run` waits for the
 result, `box.stream` yields output as it arrives, and `box.spawn` starts a background process.
@@ -83,7 +83,7 @@ Treat everything outside the data directory as temporary. By default a container
 filesystem is read-only and its `/tmp` lives in memory. File operations work while the sandbox is
 stopped or sleeping too: the node serves them without starting compute.
 
-## Ports
+## Ports and endpoints
 
 A sandbox can declare ports at creation, each `public` or `private`. Public ports get an address on
 the edge, and private ones are reachable only on the fleet's private network. A sandbox also has
@@ -96,12 +96,13 @@ them, and a connection that arrives through the edge wakes a sleeping sandbox.
 
 `network: 'none'` cuts a sandbox off on every tier. With `internet`, egress rules for hostnames or
 addresses apply where the node enforces them, and a node that can't refuses them by name.
-`box.network('none')` replaces a running sandbox's compute with the new policy and keeps its data.
+`box.network('none')` replaces a running or stopped sandbox's compute with the new policy and
+keeps its data.
 
 Resources come in units: one unit is 512 MiB and 250 CPU millis unless the operator sets other
 values. How strictly a tier enforces them differs, and [Isolation tiers](isolation.md) says how.
 
-Timers end or idle a sandbox for you. `ttl` sets a deadline after which access stops and the
+Timers put a sandbox to sleep or end it for you. `ttl` sets a deadline after which access stops and the
 sandbox is deleted. `idle` sleeps it after that long without activity, or deletes it when
 `autoDelete` is set. `box.keepAlive(duration)` extends access and counts as activity. Project
 ceilings bound all three.
