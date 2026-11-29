@@ -123,11 +123,11 @@ export class Builder {
         labels: { ...base.labels, [ATTEMPT]: attempt },
       })
     } catch (error) {
-      // Only a refusal of the request itself; a made sandbox that failed later is not retried.
+      // Only the placement's refusal (no node offers the guarantee, as `hermitbox create`
+      // reads it too); a made sandbox that failed later is not retried.
       if (
         !(error instanceof HermitboxError) ||
-        error.status < StatusCodes.BAD_REQUEST ||
-        error.status >= StatusCodes.INTERNAL_SERVER_ERROR
+        !['no_room', 'unsupported'].includes(error.code)
       )
         throw error
       refused = `${error.code}: ${error.message}`
