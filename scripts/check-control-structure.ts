@@ -11,7 +11,22 @@ const response = await fetch(source)
 if (!response.ok) throw new Error(`Structure source returned ${response.status}`)
 const original = await response.text()
 if (!/^const SCOPE = .+$/m.test(original)) throw new Error('Structure source scope changed')
-const expanded = original.replace(/^const SCOPE = .+$/m, "const SCOPE = new RegExp('^(src|tests|examples|benches|agent|control|cli|edge|sdk|integrations)/')")
+// The limits AGENTS.md sets for readable, multi-line formatting; CI's Structure step raises
+// the same two constants.
+const limits: [RegExp, string][] = [
+  [/^const FILE_LINES = 800$/m, 'const FILE_LINES = 1250'],
+  [/^const BLOCK_LINES = 600$/m, 'const BLOCK_LINES = 750'],
+]
+let expanded = original.replace(
+  /^const SCOPE = .+$/m,
+  "const SCOPE = new RegExp('^(src|tests|examples|benches|agent|control|cli|edge|sdk|integrations)/')",
+)
+for (const [pattern, value] of limits) {
+  if (!pattern.test(expanded)) {
+    throw new Error(`Structure source limit changed: ${pattern}`)
+  }
+  expanded = expanded.replace(pattern, value)
+}
 mkdirSync('target', { recursive: true })
 const path = join(process.cwd(), 'target', 'check-control-structure.ts')
 writeFileSync(path, expanded)
