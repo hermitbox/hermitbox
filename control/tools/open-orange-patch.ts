@@ -68,7 +68,7 @@ writeFileSync(
   JSON.stringify({
     extends: join(root, 'tsconfig.json'),
     compilerOptions: {
-      baseUrl: root,
+      // Each path below is absolute, so no baseUrl: TypeScript 6 refuses it.
       paths: {
         '@rivet-dev/sandbox-adapter': [
           declaration('sdk/typescript', '@rivet-dev/sandbox-adapter'),
