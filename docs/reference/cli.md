@@ -730,7 +730,7 @@ hermitbox project create \
 
 ### `config`
 
-Print the API key that `hermitbox up` saved for you.
+Print the API key that `hermitbox up` saved for you. `hermitbox config` alone prints its help.
 
 ```txt
 hermitbox config key
