@@ -7,7 +7,6 @@ import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
 import { checkLinks } from '../../site/tools/html.ts'
 import { titled, withoutFrame } from '../../site/tools/llms.ts'
-import { earlierReleases } from '../../site/tools/releases.ts'
 import { root, site, source, sourceFiles, verifySources } from '../../site/tools/sources.ts'
 import { HERMITBOX_VERSION } from '../src/generated/release.ts'
 import { siteAddress, welcomeConnectGuides } from '../src/site-address.ts'
@@ -108,22 +107,4 @@ test('a twin without its own title opens with the page title and description', (
   expect(titled('## Install', 'Hermitbox', 'Sandboxes.')).toBe('# Hermitbox\n\nSandboxes.\n\n## Install')
   expect(titled('## Install', 'Hermitbox')).toBe('# Hermitbox\n\n## Install')
   expect(titled('# Install\n\nBody.', 'Other')).toBe('# Install\n\nBody.')
-})
-
-test('each earlier release builds from the last commit that carried its version', () => {
-  const changes = [
-    { commit: 'c4', before: '0.3.0', after: '0.3.1' },
-    { commit: 'c3', before: '0.2.1', after: '0.3.0' },
-    { commit: 'c2', before: '0.2.0', after: '0.2.1' },
-    { commit: 'c1', before: '0.1.0', after: '0.2.0' },
-    { commit: 'c0', before: '0.1.0', after: '0.1.0' },
-  ]
-  const released = new Set(['0.2.0', '0.2.1', '0.3.0', '0.3.1'])
-  expect([...earlierReleases(changes, released, '0.3.1')]).toEqual([
-    ['0.3.0', 'c4^'],
-    ['0.2.1', 'c3^'],
-    ['0.2.0', 'c2^'],
-  ])
-  expect([...earlierReleases(changes, new Set(['0.2.0']), '0.3.1')]).toEqual([['0.2.0', 'c2^']])
-  expect([...earlierReleases(changes.slice(2), released, '0.2.1')]).toEqual([['0.2.0', 'c2^']])
 })

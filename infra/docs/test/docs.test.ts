@@ -2,8 +2,7 @@
 /** The documentation Worker's routing, against a stubbed static-assets binding. */
 import { expect, test } from 'bun:test'
 import { StatusCodes } from 'http-status-codes'
-import worker, { CURRENT, movedTo, PRODUCTION_HOST } from '../src/index.ts'
-import { MOVED } from '../src/moved.ts'
+import worker, { CURRENT, PRODUCTION_HOST } from '../src/index.ts'
 
 const files: Record<string, string> = {
   [`${CURRENT}`]: '<h1>docs</h1>',
@@ -58,22 +57,4 @@ test('a missing versioned page answers 404 with the 404 page', async () => {
 test('only the production host may be indexed', async () => {
   expect((await get(CURRENT)).headers.get('x-robots-tag')).toBe('noindex, nofollow')
   expect((await get(CURRENT, PRODUCTION_HOST)).headers.get('x-robots-tag')).toBeNull()
-})
-test("a moved page's old address goes to its new one, on the current version only", async () => {
-  for (const [path, location] of [
-    [`${CURRENT}tiers/`, `${CURRENT}reference/tiers/`],
-    [`${CURRENT}connect/mcp/claude.md`, `${CURRENT}integrations/claude.md`],
-    [`${CURRENT}host/railway/`, `${CURRENT}hosting/railway/`],
-    [`${CURRENT}install/?x=1`, `${CURRENT}get-started/install/?x=1`],
-  ]) {
-    const answer = await get(path)
-    expect(answer.status).toBe(StatusCodes.MOVED_PERMANENTLY)
-    expect(answer.headers.get('location')).toBe(location)
-  }
-  expect(movedTo('/v0.1.0/tiers/')).toBeUndefined()
-  expect(movedTo(`${CURRENT}nothing/`)).toBeUndefined()
-  expect((await get(`${CURRENT}tiers.md`)).status).toBe(StatusCodes.OK)
-})
-test('every moved page points at a page that is not itself moved', () => {
-  for (const target of Object.values(MOVED)) expect(MOVED[target]).toBeUndefined()
 })

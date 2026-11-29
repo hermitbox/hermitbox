@@ -13,7 +13,6 @@
  */
 import { StatusCodes } from 'http-status-codes'
 import { HERMITBOX_VERSION } from '../../../control/src/generated/release.ts'
-import { MOVED } from './moved.ts'
 
 export const PRODUCTION_HOST = 'docs.hermitbox.dev'
 export const CURRENT = `/v${HERMITBOX_VERSION}/`
@@ -34,26 +33,9 @@ const headersFor = (url: URL, answer: Response) => {
   return headers
 }
 
-const MOVED_ROUTES = Object.keys(MOVED).sort((a, b) => b.length - a.length)
-
-/** Where a moved page of the current version lives now (moved.ts), or undefined. The longest moved
- * route wins, so `connect/mcp/claude` is not read as a page below `connect`. */
-export function movedTo(path: string): string | undefined {
-  if (!path.startsWith(CURRENT)) return undefined
-  const rest = path.slice(CURRENT.length)
-  const route = MOVED_ROUTES.find((route) => rest.startsWith(`${route}/`) || rest.startsWith(`${route}.md`))
-  return route === undefined ? undefined : `${CURRENT}${MOVED[route]}${rest.slice(route.length)}`
-}
-
 async function asset(env: Env, request: Request, url: URL, path: string): Promise<Response> {
   const answer = await env.ASSETS.fetch(new Request(new URL(path, url), request))
   if (answer.status !== StatusCodes.NOT_FOUND) return answer
-  const moved = movedTo(url.pathname)
-  if (moved)
-    return new Response(null, {
-      status: StatusCodes.MOVED_PERMANENTLY,
-      headers: { location: `${moved}${url.search}` },
-    })
   const missing = await env.ASSETS.fetch(new Request(new URL(`${CURRENT}404`, url), request))
   return new Response(missing.body, { status: StatusCodes.NOT_FOUND, headers: missing.headers })
 }
