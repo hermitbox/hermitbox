@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 /**
- * Where nodes reach the control plane (hermitboxd's docs/protocol.md, "The control plane's
+ * Where nodes reach the control plane (hermitboxd's docs/reference/protocol.md, "The control plane's
  * endpoint"): HTTPS with the fleet CA's certificate, on the deployment's private network.
  *
  * - `POST /fleet/v1/enroll`: a one-time token and a CSR, with no client certificate yet.

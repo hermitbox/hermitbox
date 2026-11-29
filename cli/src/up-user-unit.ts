@@ -33,7 +33,7 @@ ${Object.entries(environment)
 Restart=on-failure
 RestartSec=${(2 * SECOND_MS) / SECOND_MS}
 KillMode=process
-# Process sandboxes' memory, CPU and process limits (docs/process-tier.md): this unit's cgroup is
+# Process sandboxes' memory, CPU and process limits (docs/reference/process-tier.md): this unit's cgroup is
 # hermitbox's to give each sandbox one of its own, with the service's processes in its hermitbox-daemon leaf.
 Delegate=yes
 DelegateSubgroup=hermitbox-daemon

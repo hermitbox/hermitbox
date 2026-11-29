@@ -2,7 +2,7 @@
 /** The agent panel's words and art for every docs page: the install line, the copy-prompt and the
  * agents in the design system's order, each linked to its section of the agents page. The pixel
  * art is the design system's own, copied verbatim (version 1795865510-b0d4). Not for the steps
- * themselves, which docs/agents.md holds as canonical Markdown. */
+ * themselves, which docs/get-started/agents.md holds as canonical Markdown. */
 
 export const installLine = 'curl -fsSL https://hbx.sh | sh'
 export const promptLabel = 'Install Hermitbox and set it up for me'

@@ -16,7 +16,7 @@
 //!
 //! Only tests derive the schemas, so none of this reaches the binary. A test fails when a committed
 //! document is not what the types say; `HERMITBOXD_WRITE_SCHEMA=1 cargo test --lib protocol::schema`
-//! writes them again. The documents don't describe the API's paths: those are in docs/protocol.md.
+//! writes them again. The documents don't describe the API's paths: those are in docs/reference/protocol.md.
 
 use std::path::Path;
 

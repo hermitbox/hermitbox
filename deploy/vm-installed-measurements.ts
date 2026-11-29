@@ -90,7 +90,7 @@ async function helperMemory(sdk: Hermitbox, socket: string, root: number, sample
   }
 }
 
-/** Each cohort as docs/tiers.md names it, so the job log carries every figure the artifact does. */
+/** Each cohort as docs/reference/tiers.md names it, so the job log carries every figure the artifact does. */
 const FIGURES = [
   ['cold_create_running_ms', 'Cold create to running', 'ms'],
   ['create_first_output_ms', 'Create to first output', 'ms'],

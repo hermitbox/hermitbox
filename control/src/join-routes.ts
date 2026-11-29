@@ -5,7 +5,7 @@
 /**
  * What a new host fetches from the node endpoint before it has an identity, with no
  * authentication: nothing here is secret, and the host checks each piece before using it
- * (docs/fleet-operations.md, "Adding a node"; hermitboxd's docs/protocol.md).
+ * (docs/fleet-operations.md, "Adding a node"; hermitboxd's docs/reference/protocol.md).
  *
  * - `GET /fleet/v1/ca.pem`: the fleet CA, fetched without trusting the connection and checked
  *   against the join token's hash.

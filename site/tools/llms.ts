@@ -97,15 +97,32 @@ export function twinMarkdown(page: Page, routes: Map<string, string>, sha: strin
   return out.trim()
 }
 
-/** The order agents meet the documentation in: overview, install, agents, then connect and host. */
-const start = ['index', 'install', 'agents', 'connect', 'hosting', 'tiers', 'mcp']
+/** The order agents meet the documentation in: the introduction, then getting started. */
+const start = [
+  'index',
+  'get-started/quickstart',
+  'get-started/install',
+  'get-started/agents',
+  'get-started/connect',
+]
+/** The sections of llms.txt, in the sidebar's order (site/astro.config.ts). */
 const sections: Array<[string, (id: string) => boolean]> = [
-  ['Start', (id) => start.includes(id)],
-  ['Connect', (id) => id.startsWith('connect/') || id.startsWith('sdk/')],
-  ['Hosts', (id) => id.startsWith('host/')],
+  ['Get started', (id) => start.includes(id) || id.startsWith('get-started/')],
+  ['Concepts', (id) => id.startsWith('concepts/')],
+  ['Guides', (id) => id.startsWith('guides/')],
+  ['Integrations', (id) => id.startsWith('integrations/')],
+  ['Hosting', (id) => id.startsWith('hosting/')],
   ['Reference', () => true],
 ]
-const optional = new Set(['decisions', 'compare', 'protocol', 'store-lease', 'bpf', 'speed', 'threat-model'])
+const optional = new Set([
+  'decisions',
+  'reference/capabilities',
+  'reference/protocol',
+  'reference/store-lease',
+  'reference/bpf',
+  'reference/speed',
+  'reference/threat-model',
+])
 
 export function writeLlms(directory: string, pages: Page[], sha: string) {
   const routes = new Map(pages.map((page) => [page.file, twinPath(page.id)]))

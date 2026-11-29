@@ -7,9 +7,9 @@ hero:
   tagline: Run commands, keep files, sleep when idle, and snapshot or fork, from one API.
   actions:
     - text: Install
-      link: install/
+      link: get-started/quickstart/
     - text: Use with your agent
-      link: agents/
+      link: get-started/agents/
       variant: secondary
 ---
 
@@ -40,8 +40,8 @@ For anything else, follow https://docs.hermitbox.dev/llms.txt.
 Prove it works: create a sandbox, run `echo hello` in it, show me the output, then delete it.
 ```
 
-Or set it up by hand: [Claude](agents.md#claude) · [Cursor](agents.md#cursor) ·
-[VS Code](agents.md#vs-code) · [Codex](agents.md#codex)
+Or set it up by hand: [Claude](get-started/agents.md#claude) · [Cursor](get-started/agents.md#cursor) ·
+[VS Code](get-started/agents.md#vs-code) · [Codex](get-started/agents.md#codex)
 
 ## Quickstart
 
@@ -75,7 +75,7 @@ await box.delete()
 
 ## Next steps
 
-- [Use with your agent](agents.md): Claude, Cursor, VS Code and Codex over MCP.
-- [Connect your code](connect.md): TypeScript, Python, the CLI, GitHub Actions and HTTP.
-- [Host Hermitbox](hosting.md): your own machine, a server, or a platform.
-- [Isolation tiers](tiers.md): what each tier guarantees, and what it needs.
+- [Use with your agent](get-started/agents.md): Claude, Cursor, VS Code and Codex over MCP.
+- [Connect your code](get-started/connect.md): TypeScript, Python, the CLI, GitHub Actions and HTTP.
+- [Host Hermitbox](hosting/index.md): your own machine, a server, or a platform.
+- [Isolation tiers](reference/tiers.md): what each tier guarantees, and what it needs.

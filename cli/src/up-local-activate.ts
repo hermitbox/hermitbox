@@ -60,7 +60,7 @@ export async function localSummary(record: LocalInstallation, action: string) {
     capabilities['process-limits'] = {
       state: 'unknown',
       evidence: 'The running service has no recorded process limit evidence',
-      action: 'See docs/process-tier.md for process limit support',
+      action: 'See docs/reference/process-tier.md for process limit support',
     }
   } else if (memory && cpu) {
     capabilities['process-limits'] = { state: 'on' }

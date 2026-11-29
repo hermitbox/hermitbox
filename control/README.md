@@ -187,7 +187,7 @@ The committed OpenAPI document is in `control/openapi/hermitbox.openapi.json`. R
 Create accepts the node's resources/storage/restart shapes, entrypoint, env, secrets and labels;
 public ports use `{name,port,protocol,audience}`. Isolation is container, process, wasm or vm; placement requires the node's announced tier. The
 packages field accepts agentOS registry names only on wasm nodes advertising wasm-packages.
-See [the tier comparison](../docs/tiers.md) and [the agentOS backend](../docs/agentos.md).
+See [the tier comparison](../docs/reference/tiers.md) and [the agentOS backend](../docs/integrations/agentos.md).
 
 The daemon's image policy and limits remain final authority. Defaults are one 512 MiB/250 CPU-millis unit,
 1 GiB declared storage mounted at /data, no ports, no TTL/idle timer, start true.
@@ -232,7 +232,7 @@ ETags avoid unchanged bodies. POST /wake, /ping-wake, /idle, /sessions and /visi
 activity.
 
 The contract is control/openapi/edge.openapi.json; generated edge types are checked
-for drift. See edge/README.md and docs/edge.md for fronts, network policy and measurements.
+for drift. See edge/README.md and docs/reference/edge.md for fronts, network policy and measurements.
 
 Public port views now include publicPort. Container-only private UDP still works; the public
 edge accepts TCP. An unready or sleeping route names 0.0.0.0:0. A running public sandbox is
@@ -252,7 +252,7 @@ control inserts only its hash once with name initial. Revocation survives contro
 The bootstrap key is never logged by control. Up records its one-time display before printing, so a
 crash there might require a new operator-created key. Node enrollment retains its existing private
 identity files; the invoking user also gets only the public API credential in a private CLI
-file after up drops privileges. See docs/operations.md for both storage exceptions.
+file after up drops privileges. See docs/guides/operate.md for both storage exceptions.
 
 ## Machine providers
 
@@ -295,7 +295,7 @@ region-to-provider map. Defaults: `HERMITBOX_REGION_MEMORY_FLOOR_MB=0`, `HERMITB
 a successful placement clears the streak. Pending acquisitions suppress additional growth.
 
 Shrink drains, stores every live snapshot, retires, then returns only tracked managed hosts.
-See [providers](../docs/providers.md) for safety, limitations and measurement status.
+See [providers](../docs/guides/add-machines.md) for safety, limitations and measurement status.
 
 ## Experimental store lease
 
@@ -307,7 +307,7 @@ and displaces a copy only after an expired-object CAS fence.
 
 It keeps the node active and restores
 a ready stored snapshot elsewhere under a new epoch. Missing data/capacity stays blocked.
-[store-lease](../docs/store-lease.md) documents the required cgroupfs/watchdog/non-suspending host
+[store-lease](../docs/reference/store-lease.md) documents the required cgroupfs/watchdog/non-suspending host
 policy, maintenance effects, measured-versus-modeled costs, and fault experiments.
 
 ## Sandbox agents
@@ -326,7 +326,7 @@ capabilities are added after persistence and never stored in route JSON.
 
 Agent activity and
 spare assignments travel on existing node heartbeats. Projects reserve spare-port quota at
-creation, with no quota query on expose. See [the agent contract](../docs/agent.md).
+creation, with no quota query on expose. See [the agent contract](../docs/reference/sandbox-agent.md).
 
 <p align="center">
   <picture>

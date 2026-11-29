@@ -4,7 +4,7 @@
 
 //! hermitboxd: hermitbox's node daemon. It runs sandboxes on a Linux host through
 //! Docker, for a control plane that places them: alone on one host, or as one node of many. See
-//! README.md, and docs/protocol.md for the API.
+//! README.md, and docs/reference/protocol.md for the API.
 //!
 //! Its only users are `main.rs` and the tests in `tests/`: what they use is `pub`, the rest is
 //! `pub(crate)`, and `unreachable_pub` (Cargo.toml's `[lints]`) keeps it that way.

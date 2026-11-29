@@ -87,7 +87,7 @@ idle_seconds = 120                             # a transfer that receives nothin
 # them above and add this section; `hermitboxd join`, given the token on standard input, writes this form, with only
 # deployment_id and [fleet]. The control plane names the node, issues its certificates for a key
 # the node makes itself, and allows only its own client name to call the API. See
-# Cubepals' docs/fleet.md §3 ("Trust") and this repository's docs/protocol.md, "The control
+# Cubepals' docs/fleet.md §3 ("Trust") and this repository's docs/reference/protocol.md, "The control
 # plane's endpoint".
 #
 # In fleet mode these may be left out: hermitboxd works them out from the host at each start, and

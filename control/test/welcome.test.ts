@@ -41,8 +41,8 @@ describe.skipIf(!hasDatabase)('install welcome', () => {
       expect(page.headers.get('cache-control')).toBe('no-store')
       expect(page.headers.get('content-security-policy')).toContain("frame-ancestors 'none'")
       expect(html).toContain('Render → service → Environment')
-      expect(html).toContain(`https://docs.example.test/guide/v${HERMITBOX_VERSION}/connect/typescript/`)
-      expect(html).toContain(`https://docs.example.test/guide/v${HERMITBOX_VERSION}/connect/webhooks/`)
+      expect(html).toContain(`https://docs.example.test/guide/v${HERMITBOX_VERSION}/get-started/typescript/`)
+      expect(html).toContain(`https://docs.example.test/guide/v${HERMITBOX_VERSION}/guides/webhooks/`)
       for (const hidden of [
         key,
         'process',

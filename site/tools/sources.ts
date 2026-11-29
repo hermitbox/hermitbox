@@ -68,9 +68,32 @@ export function verifySources(
   for (const file of expected.keys()) if (!seen.has(file)) throw new Error(`Page missing from site: ${file}`)
   return pages.sort((a, b) => a.file.localeCompare(b.file))
 }
+/** The pages whose one code block runs against a real hermitboxd in CI (control/tools/site-callers.ts). */
+export const callerPages = [
+  'docs/get-started/cli.md',
+  'docs/get-started/http.md',
+  'docs/get-started/python.md',
+  'docs/get-started/typescript.md',
+  'docs/guides/webhooks.md',
+  'docs/integrations/claude.md',
+  'docs/integrations/codex.md',
+  'docs/integrations/cursor.md',
+  'docs/integrations/github-actions.md',
+  'docs/integrations/mcp.md',
+  'docs/integrations/rivet-harness.md',
+  'docs/integrations/vscode.md',
+]
+/** The caller pages that configure an agent's MCP client. */
+export const mcpPages = [
+  'integrations/mcp',
+  'integrations/claude',
+  'integrations/cursor',
+  'integrations/codex',
+  'integrations/vscode',
+]
 export function callerBlocks() {
   return sourceFiles()
-    .filter((file) => file.startsWith('docs/connect/'))
+    .filter((file) => callerPages.includes(file))
     .map((file) => {
       const document = fromMarkdown(source(file).body)
       type Node = { type: string; lang?: string | null; value?: string; children?: Node[] }

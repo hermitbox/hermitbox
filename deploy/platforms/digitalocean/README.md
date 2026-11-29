@@ -17,7 +17,7 @@ volumes. Managed Postgres and Spaces cannot retain this release's fleet identity
 data, so a `deploy.template.yaml` or App Platform button would silently lose state on replacement.
 
 Use the [cloud-init file](../cloud-init/user-data.yaml) on a rented machine instead. See
-[hosting](../../../docs/hosting.md#digitalocean-app-platform) for the three storage paths checked.
+[hosting](../../../docs/hosting/index.md#digitalocean-app-platform) for the three storage paths checked.
 
 <p align="center">
   <picture>

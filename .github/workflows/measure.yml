@@ -3,7 +3,7 @@ name: Measure
 # The speed and capacity measurements of the current build: shell, agent and process paths, the
 # three-tier comparisons and the one-box project admission. They take hours, so they run nightly and on demand rather than on every push
 # or pull request; ci.yml runs the tests. The budgets they assert still fail the run, and the
-# artifacts keep the names docs/speed.md and docs/tiers.md read them by.
+# artifacts keep the names docs/reference/speed.md and docs/reference/tiers.md read them by.
 on:
   schedule:
     - cron: '41 2 * * *'

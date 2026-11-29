@@ -5,53 +5,53 @@ Guides and references for installing, hosting, and connecting to Hermitbox.
 
 ## Install and connect
 
-- [Install](install.md)
-- [Hosting](hosting.md)
-- [Deploy the release image](deploy.md)
-- [Connect your code](connect.md)
-- [Use with your agent](agents.md)
+- [Install](get-started/install.md)
+- [Hosting](hosting/index.md)
+- [Deploy the release image](hosting/container.md)
+- [Connect your code](get-started/connect.md)
+- [Use with your agent](get-started/agents.md)
 - [TypeScript SDK](../sdk/typescript/README.md)
 - [Python SDK](../sdk/python/README.md)
 
 ## Hosts
 
-- [Render](host/render.md)
-- [Railway](host/railway.md)
-- [Fly.io](host/fly.md)
-- [Koyeb](host/koyeb.md)
-- [Coolify](host/coolify.md)
-- [DigitalOcean](host/digitalocean.md)
-- [A machine of your own](host/own-machine.md)
+- [Render](hosting/render.md)
+- [Railway](hosting/railway.md)
+- [Fly.io](hosting/fly.md)
+- [Koyeb](hosting/koyeb.md)
+- [Coolify](hosting/coolify.md)
+- [DigitalOcean](hosting/digitalocean.md)
+- [A machine of your own](hosting/own-machine.md)
 
 ## Sandboxes
 
-- [API](api.md)
-- [Sandbox agent](agent.md)
-- [Templates](templates.md)
-- [Code interpreters](interpreter.md)
-- [Native tools](native-tools.md): desktop, browser, SSH and bucket tools
-- [MCP](mcp.md)
+- [API](reference/api.md)
+- [Sandbox agent](reference/sandbox-agent.md)
+- [Templates](guides/templates-from-code.md)
+- [Code interpreters](guides/code-interpreter.md)
+- [Native tools](guides/browser-and-desktop.md): desktop, browser, SSH and bucket tools
+- [MCP](reference/mcp.md)
 
 ## Isolation
 
-- [Tiers](tiers.md)
-- [Capabilities](compare.md)
-- [Host capabilities and guarantees](host-capabilities.md)
-- [Process isolation](process-tier.md)
-- [Kernel network policy](bpf.md)
-- [Virtual machines](vm.md)
-- [agentOS](agentos.md)
-- [Container engines](docker-api.md)
-- [Threat model](threat-model.md)
+- [Tiers](reference/tiers.md)
+- [Capabilities](reference/capabilities.md)
+- [Host capabilities and guarantees](reference/host-capabilities.md)
+- [Process isolation](reference/process-tier.md)
+- [Kernel network policy](reference/bpf.md)
+- [Virtual machines](guides/virtual-machines.md)
+- [agentOS](integrations/agentos.md)
+- [Container engines](guides/docker-clients.md)
+- [Threat model](reference/threat-model.md)
 
 ## Fleet operations
 
-- [Architecture](architecture.md)
-- [Operations](operations.md)
-- [Node protocol](protocol.md)
-- [Machine providers](providers.md)
-- [Object-store execution lease](store-lease.md)
-- [Edge client timeouts](edge.md)
+- [Architecture](reference/architecture.md)
+- [Operations](guides/operate.md)
+- [Node protocol](reference/protocol.md)
+- [Machine providers](guides/add-machines.md)
+- [Object-store execution lease](reference/store-lease.md)
+- [Edge client timeouts](reference/edge.md)
 
 ## Integrations
 
@@ -60,5 +60,5 @@ Guides and references for installing, hosting, and connecting to Hermitbox.
 
 ## Reference
 
-- [Measurements](speed.md)
+- [Measurements](reference/speed.md)
 - [Decisions](decisions.md)

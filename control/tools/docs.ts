@@ -249,6 +249,6 @@ lines.push(
   'Create flags include `--name`, `--labels`, `--metadata`, `--env`, `--workdir`, `--user`, `--auto-delete` and `--egress`, or `--spec` JSON. `sandbox ls` accepts `--name`, `--labels` and `--state`, and `events` accepts `--since` and `--follow`. Git uses `repo` by default; `clone --path` changes only that SDK handle.',
 )
 const output = `${lines.join('\n')}\n`,
-  path = new URL('docs/api.md', root)
+  path = new URL('docs/reference/api.md', root)
 if (process.argv[2] === 'generate') writeFileSync(path, output)
 else if (readFileSync(path, 'utf8') !== output) throw new Error('API documentation drift')

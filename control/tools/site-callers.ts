@@ -16,6 +16,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { Hermitbox } from 'hermitbox'
 import { z } from 'zod'
+import { mcpPages } from '../../site/tools/sources.ts'
 import { MINUTE_MS } from '../src/durations.ts'
 import { HERMITBOX_VERSION } from '../src/generated/release.ts'
 import { WELCOME_IMAGE } from '../src/welcome-examples.ts'
@@ -30,17 +31,8 @@ export function siteMcpConfiguration(
   code: string,
   environment: NodeJS.ProcessEnv,
 ) {
-  if (
-    ![
-      'connect/mcp',
-      'connect/mcp/claude',
-      'connect/mcp/cursor',
-      'connect/mcp/codex',
-      'connect/mcp/copilot',
-    ].includes(id)
-  )
-    throw new Error('Unsupported MCP client configuration')
-  const codex = id === 'connect/mcp/codex'
+  if (!mcpPages.includes(id)) throw new Error('Unsupported MCP client configuration')
+  const codex = id === 'integrations/codex'
   if (language !== (codex ? 'toml' : 'json')) throw new Error('MCP configuration language drift')
   if (codex) {
     z.strictObject({
@@ -56,7 +48,7 @@ export function siteMcpConfiguration(
     }).parse(Bun.TOML.parse(code))
   } else {
     const reference = (name: string) =>
-      id === 'connect/mcp/cursor' ? '${env:' + name + '}' : '${' + name + '}'
+      id === 'integrations/cursor' ? '${env:' + name + '}' : '${' + name + '}'
     const program = {
       ...mcpProgram,
       type: z.literal('stdio'),
@@ -66,7 +58,7 @@ export function siteMcpConfiguration(
       }),
     }
     const server =
-      id === 'connect/mcp/copilot'
+      id === 'integrations/vscode'
         ? z.strictObject({ ...program, tools: z.tuple([z.literal('*')]) })
         : z.strictObject(program)
     z.strictObject({ mcpServers: z.strictObject({ hermitbox: server }) }).parse(JSON.parse(code))
@@ -164,7 +156,7 @@ export async function runSiteCallers(options: {
       const block = guide.codes[0]
       if (guide.codes.length !== 1 || !block) throw new Error(`Unexecuted caller blocks: ${guide.file}`)
       let output: string
-      if (guide.id === 'connect/webhooks') {
+      if (guide.id === 'guides/webhooks') {
         if (block.language !== 'ts') throw new Error('Webhook language drift')
         output = await node(block.code)
         const file = webhookFile
@@ -182,7 +174,7 @@ export async function runSiteCallers(options: {
           await run(['hermitbox', 'webhook', 'rm', registration.id])
         }
         if (!output.includes('Webhook registered')) throw new Error('Webhook block did not finish')
-      } else if (guide.id === 'connect/rivet') {
+      } else if (guide.id === 'integrations/rivet-harness') {
         if (block.language !== 'ts') throw new Error('Provider language drift')
         output = await node(`${block.code}
 const actor = { actorId: crypto.randomUUID(), client: () => undefined }
@@ -196,16 +188,16 @@ try {
   console.log('hello')
 } finally { await sandboxProvider.destroy(actor, id) }
 `)
-      } else if (guide.id === 'connect/typescript') {
+      } else if (guide.id === 'get-started/typescript') {
         if (block.language !== 'ts') throw new Error('Backend language drift')
         output = await node(block.code)
-      } else if (block.language === 'python' && guide.id === 'connect/python') {
+      } else if (block.language === 'python' && guide.id === 'get-started/python') {
         output = await run([options.python, '-'], block.code)
-      } else if (block.language === 'sh' && ['connect/cli', 'connect/http'].includes(guide.id)) {
+      } else if (block.language === 'sh' && ['get-started/cli', 'get-started/http'].includes(guide.id)) {
         output = await run(['sh', '-c', block.code])
-        if (guide.id === 'connect/http' && !JSON.parse(output).defaults)
+        if (guide.id === 'get-started/http' && !JSON.parse(output).defaults)
           throw new Error('HTTP block did not read the project')
-      } else if (guide.id === 'connect/action' && block.language === 'yaml') {
+      } else if (guide.id === 'integrations/github-actions' && block.language === 'yaml') {
         const step = siteActionStep(block.code)
         const action = Bun.YAML.parse(readFileSync('action/action.yml', 'utf8')) as {
           runs: { steps: Array<{ run: string }> }
@@ -231,7 +223,7 @@ try {
           },
           true,
         )
-      } else if (guide.id === 'connect/mcp' || guide.id.startsWith('connect/mcp/')) {
+      } else if (mcpPages.includes(guide.id)) {
         const config = siteMcpConfiguration(guide.id, block.language, block.code, environment)
         output = await run(
           [process.execPath, 'cli/src/hosting-mcp-check.ts'],
@@ -240,7 +232,7 @@ try {
         )
       } else throw new Error(`No live executor for ${guide.file}: ${block.language}`)
       if (
-        !['connect/http', 'connect/webhooks'].includes(guide.id) &&
+        !['get-started/http', 'guides/webhooks'].includes(guide.id) &&
         !output.split('\n').some((line) => line.trim() === 'hello')
       )
         throw new Error(`Site caller output differs: ${guide.file}`)

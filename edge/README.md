@@ -46,7 +46,7 @@ administration to the internet.
 | HERMITBOX_EDGE_TLS_PORT | 443 |
 | HERMITBOX_EDGE_METRICS_HOST | 127.0.0.1 |
 | HERMITBOX_EDGE_METRICS_PORT | 9090 |
-| HERMITBOX_EDGE_HOLD_SECONDS | 5, from the measurements in docs/edge.md |
+| HERMITBOX_EDGE_HOLD_SECONDS | 5, from the measurements in docs/reference/edge.md |
 | HERMITBOX_EDGE_GREETING_SECONDS | 5 |
 | HERMITBOX_EDGE_BUFFER_BYTES | 65536, across greeting and hold |
 | HERMITBOX_EDGE_REQUEST_SECONDS | 3, each control request |

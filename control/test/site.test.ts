@@ -77,8 +77,8 @@ test('welcome guide URLs name existing canonical pages of the running version', 
   const ids = new Set(sourceFiles().map((file) => source(file).id))
   expect(welcomeConnectGuides()).toEqual([])
   for (const guide of welcomeConnectGuides('https://docs.example.test/manual/')) {
-    expect(ids.has(`connect/${guide.id}`)).toBe(true)
-    expect(guide.url).toBe(`https://docs.example.test/manual/v${HERMITBOX_VERSION}/connect/${guide.id}/`)
+    expect(ids.has(guide.id)).toBe(true)
+    expect(guide.url).toBe(`https://docs.example.test/manual/v${HERMITBOX_VERSION}/${guide.id}/`)
   }
   expect(() => siteAddress('private-not-a-url')).toThrow()
   try {

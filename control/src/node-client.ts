@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 /**
- * The control plane's client for hermitboxd's API (hermitboxd's docs/protocol.md): mutual TLS with
+ * The control plane's client for hermitboxd's API (hermitboxd's docs/reference/protocol.md): mutual TLS with
  * the control plane's own client certificate, the fleet CA as the only root, and the node's name,
  * which the control plane chose at enrollment, as what the node's certificate must say. An address
  * is only where to dial; it never identifies a node.

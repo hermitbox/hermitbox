@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: AGPL-3.0-only
 
-//! The node's side of the control plane's endpoint (docs/protocol.md, "The control plane's
+//! The node's side of the control plane's endpoint (docs/reference/protocol.md, "The control plane's
 //! endpoint"): joining with a pasted token, enrollment, and renewal when a heartbeat answer asks
 //! for it. Against a control
 //! plane served in-process over TLS: a fleet CA of its own vouches for it and signs the

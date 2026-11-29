@@ -54,12 +54,17 @@ const every = [...names]
 test('a change reaches the suites that read its files', () => {
   const cases: [string[], Suite[]][] = [
     // Prose: the workspaces' checks alone.
-    [['docs/vm.md', 'docs/fleet.md', 'AGENTS.md', 'CONTRIBUTING.md'], ['workspaces']],
+    [['docs/guides/virtual-machines.md', 'docs/fleet.md', 'AGENTS.md', 'CONTRIBUTING.md'], ['workspaces']],
     // Prose the installed product runs or carries, or that acceptance checks.
     [['README.md'], ['workspaces', 'acceptance', 'hosts']],
-    [['docs/connect/action.md', 'docs/licences/micromamba-builder.json'], ['workspaces', 'acceptance', 'hosts']],
-    [['docs/compare.md', 'sdk/typescript/README.md', 'sdk/python/README.md'], ['workspaces', 'acceptance']],
-    [['docs/upstream/open-orange/change.patch', 'docs/integrations/rivet.md'], ['workspaces', 'acceptance']],
+    [
+      ['docs/integrations/github-actions.md', 'docs/integrations/rivet.md', 'docs/licences/micromamba-builder.json'],
+      ['workspaces', 'acceptance', 'hosts'],
+    ],
+    [['docs/get-started/typescript.md', 'docs/guides/webhooks.md'], ['workspaces', 'acceptance', 'hosts']],
+    [['docs/get-started/install.md', 'docs/concepts/lifecycle.md'], ['workspaces']],
+    [['docs/reference/capabilities.md', 'sdk/typescript/README.md', 'sdk/python/README.md'], ['workspaces', 'acceptance']],
+    [['docs/upstream/open-orange/change.patch'], ['workspaces', 'acceptance']],
     // Prose inside another directory may be a template's file: every suite but cargo's.
     [['templates/stacks/nextjs/AGENTS.md'], ['workspaces', 'acceptance', 'hosts', 'vm', 'engines']],
     // TypeScript compiled into the CLI, control and edge.
@@ -108,7 +113,7 @@ test('files every side reads, and files nobody named, reach every suite', () => 
     'something-new/file',
   ]) {
     expect(suites([file]), file).toEqual(every)
-    expect(suites(['docs/vm.md', file]), file).toEqual(every)
+    expect(suites(['docs/guides/virtual-machines.md', file]), file).toEqual(every)
     expect(suites(['src/main.rs', file]), file).toEqual(every)
   }
 })
@@ -131,7 +136,7 @@ test('a change that only raises the version takes the workspaces and the release
     })
   }
   // Anything but true is a change like any other.
-  expect(suites(['docs/vm.md'], 'false')).toEqual(['workspaces'])
+  expect(suites(['docs/guides/virtual-machines.md'], 'false')).toEqual(['workspaces'])
   expect(suites(null, '')).toEqual(every)
 })
 

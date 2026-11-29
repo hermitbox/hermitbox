@@ -13,7 +13,7 @@
 </p>
 
 A container image with Chromium's headless shell for the Hermitbox browser tool, reached through
-loopback listeners and expiring preview tokens. See [native-tools.md](../../docs/native-tools.md).
+loopback listeners and expiring preview tokens. See [native-tools.md](../../docs/guides/browser-and-desktop.md).
 
 ## Contents
 

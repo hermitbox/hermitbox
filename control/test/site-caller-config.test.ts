@@ -3,7 +3,7 @@
  * accept through ambient credentials or ignored vendor fields. No agent account is involved. */
 import { expect, test } from 'bun:test'
 import { ZodError } from 'zod'
-import { callerBlocks } from '../../site/tools/sources.ts'
+import { callerBlocks, mcpPages } from '../../site/tools/sources.ts'
 import { siteActionStep, siteMcpConfiguration } from '../tools/site-callers.ts'
 
 const guides = callerBlocks()
@@ -19,7 +19,7 @@ function guide(id: string) {
 }
 
 test('every canonical MCP guide supplies its own complete credential environment', () => {
-  for (const page of guides.filter((page) => page.id.startsWith('connect/mcp'))) {
+  for (const page of guides.filter((page) => page.id.startsWith('integrations/mcp'))) {
     const block = guide(page.id)
     expect(siteMcpConfiguration(block.id, block.language, block.code, environment)).toEqual({
       command: 'hermitbox',
@@ -30,7 +30,7 @@ test('every canonical MCP guide supplies its own complete credential environment
 })
 
 test('Codex cannot pass through missing or duplicate environment grants', () => {
-  const block = guide('connect/mcp/codex')
+  const block = guide('integrations/codex')
   const missing = block.code.replace(/^env_vars.*$/m, '')
   expect(() => siteMcpConfiguration(block.id, block.language, missing, environment)).toThrow(ZodError)
   const duplicate = block.code.replace('"HERMITBOX_API_KEY"', '"HERMITBOX_API_URL"')
@@ -38,7 +38,7 @@ test('Codex cannot pass through missing or duplicate environment grants', () => 
 })
 
 test('Cursor needs its documented transport and variable syntax', () => {
-  const block = guide('connect/mcp/cursor')
+  const block = guide('integrations/cursor')
   const config = JSON.parse(block.code)
   delete config.mcpServers.hermitbox.type
   expect(() => siteMcpConfiguration(block.id, block.language, JSON.stringify(config), environment)).toThrow(
@@ -50,7 +50,7 @@ test('Cursor needs its documented transport and variable syntax', () => {
 })
 
 test('missing MCP environment mappings and disabled servers cannot be ignored', () => {
-  const block = guide('connect/mcp/claude')
+  const block = guide('integrations/claude')
   const config = JSON.parse(block.code)
   delete config.mcpServers.hermitbox.env.HERMITBOX_API_KEY
   expect(() => siteMcpConfiguration(block.id, block.language, JSON.stringify(config), environment)).toThrow(
@@ -65,7 +65,7 @@ test('missing MCP environment mappings and disabled servers cannot be ignored', 
 })
 
 test('Copilot tool filtering and additional servers must be executed or refused', () => {
-  const block = guide('connect/mcp/copilot')
+  const block = guide('integrations/vscode')
   const config = JSON.parse(block.code)
   config.mcpServers.hermitbox.tools = []
   expect(() => siteMcpConfiguration(block.id, block.language, JSON.stringify(config), environment)).toThrow(
@@ -79,7 +79,7 @@ test('Copilot tool filtering and additional servers must be executed or refused'
 })
 
 test('Action blocks cannot hide unexecuted steps, conditions or inputs', () => {
-  const block = guide('connect/action')
+  const block = guide('integrations/github-actions')
   expect(siteActionStep(block.code).with.run).toBe('echo hello')
   expect(() => siteActionStep(`${block.code}\n- run: exit 1\n`)).toThrow(ZodError)
   expect(() => siteActionStep(block.code.replace('  with:', '  if: false\n  with:'))).toThrow(ZodError)

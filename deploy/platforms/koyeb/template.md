@@ -31,7 +31,7 @@ No template secret generator is documented, so omit `HERMITBOX_BOOTSTRAP_API_KEY
 once-only `apiKey` in the first successful service log. `KOYEB_PUBLIC_DOMAIN` supplies the origin.
 
 Koyeb's deploy button cannot attach a persistent volume, so create this service and its volume in
-the Koyeb dashboard. See [hosting](../../../docs/hosting.md#koyeb) for the storage and kernel
+the Koyeb dashboard. See [hosting](../../../docs/hosting/index.md#koyeb) for the storage and kernel
 boundaries.
 
 <p align="center">

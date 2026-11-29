@@ -14,7 +14,7 @@
 
 The shared base image for the Hermitbox native tools: SSH, FUSE and object-store mounts, and the
 X11 desktop, as unmodified external programs. This image grants no host capability or isolation
-exception by itself; see [native-tools.md](../../docs/native-tools.md) for the explicit host policy.
+exception by itself; see [native-tools.md](../../docs/guides/browser-and-desktop.md) for the explicit host policy.
 
 ## Base image
 
