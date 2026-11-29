@@ -1,0 +1,35 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-only
+/** The design system's docs shell (`.hb-docs`) in place of Starlight's frame: the sticky header,
+ * the tree, then the article and the rail that TwoColumnContent draws. Below 860px the tree is a
+ * drawer behind the header's "menu", opened with the popover API. */
+import { hasRail } from '../page.ts'
+
+const route = Astro.locals.starlightRoute
+const columns = route.hasSidebar ? (hasRail(route) ? 'all' : 'tree') : 'article'
+---
+<div class="hb hb-docs">
+  <header class="hb-dhead"><slot name="header" /></header>
+  <div class="hb-dshell" data-columns={columns}>
+    {route.hasSidebar && <nav class="hb-tree" id="hb-tree" aria-label="Docs"><slot name="sidebar" /></nav>}
+    <slot />
+  </div>
+</div>
+<script>
+  // The tree is a popover only where it is a drawer; elsewhere a popover would hide it.
+  const tree = document.getElementById('hb-tree')
+  const narrow = matchMedia('(max-width: 860px)')
+  const fit = () => {
+    if (!tree) return
+    if (narrow.matches) tree.setAttribute('popover', '')
+    else {
+      if (tree.matches(':popover-open')) tree.hidePopover()
+      tree.removeAttribute('popover')
+    }
+  }
+  fit()
+  narrow.addEventListener('change', fit)
+  tree?.addEventListener('click', (event) => {
+    if (narrow.matches && (event.target as Element).closest('a')) tree.hidePopover()
+  })
+</script>

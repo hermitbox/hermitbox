@@ -1,28 +1,15 @@
 ---
 // SPDX-License-Identifier: AGPL-3.0-only
-/** Starlight's footer, after the design system's agent panel: every page hands Hermitbox to an agent. */
-import Default from '@astrojs/starlight/components/Footer.astro'
-import { routePath } from '../../tools/settings.ts'
-import { agents, art, installLine, prompt, promptLabel } from '../agent.ts'
+/** The end of every page: the agent panel (install pages carry it under their title instead),
+ * the pager, then the sea floor (`.hb-dfloor`), a night shoreline with two crabs asleep. */
+import Pagination from 'virtual:starlight/components/Pagination'
+import { isInstallPage } from '../page.ts'
+import AgentPanel from './AgentPanel.astro'
 
-const page = routePath('get-started/agents')
+const route = Astro.locals.starlightRoute
 ---
-<section class="hb hb-agent hb-agent--compact docs-agent" aria-label="Use Hermitbox with your agent">
-  <div class="hb-agent__row">
-    <span class="hb-agent__label">run it yourself</span>
-    <div class="hb-agent__cmd"><code><span class="p">$</span>{installLine}</code><button class="hb-agent__copy" type="button" data-copy-text={installLine} aria-label="Copy the install line"><Fragment set:html={art.copy} /><span>copy</span></button></div>
-  </div>
-  <div class="hb-agent__row">
-    <span class="hb-agent__label">or ask your agent</span>
-    <div class="hb-agent__prompt"><q title={prompt}>{promptLabel}</q><button class="hb-agent__copy hb-agent__copy--primary" type="button" data-copy-text={prompt} aria-label="Copy the prompt for your agent"><Fragment set:html={art.copy} /><span>copy prompt</span></button></div>
-  </div>
-  <div class="hb-agent__row">
-    <span class="hb-agent__label">or add to your agent</span>
-    <div class="hb-agent__targets">
-      {agents.map(([id, name]) => <a class="hb-agent__target" href={`${page}#${id}`}><Fragment set:html={art.plug} /><small>add to</small>{name}</a>)}
-    </div>
-  </div>
-  <div class="hb-agent__foot">Linux (x86_64 or aarch64), no root, no Docker. Agents can read every page: <a href={`${routePath('index')}llms.txt`}>llms.txt</a> · <a href={`${routePath('index')}llms-full.txt`}>llms-full.txt</a></div>
-</section>
-<Default />
+{!isInstallPage(route) && <AgentPanel />}
+<Pagination />
+<div class="hb-dfloor" data-hb-scene data-time="night" data-crabs="2" data-asleep data-nowander data-px="3" data-sky="0" data-shore="0.18" data-clouds="0" data-seed="11" data-fade-top="page" data-fade-rows="18" data-pagefind-ignore><div class="hb-dfloor__cap">the floor · nothing below this line</div></div>
 <script src="../copy.js"></script>
+<script src="../design.ts"></script>

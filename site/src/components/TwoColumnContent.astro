@@ -1,0 +1,10 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-only
+/** The article column (`.hb-dmain`) and, where the page has one, the rail (`.hb-drail`) with
+ * the depth gauge. Without the rail, the sea floor stops at the article's edge. */
+import { hasRail } from '../page.ts'
+
+const rail = hasRail(Astro.locals.starlightRoute)
+---
+<div class="hb-dmain" style={rail ? undefined : '--dx-floor-r: -48px'}><slot /></div>
+{rail && <aside class="hb-drail" aria-label="On this page"><slot name="right-sidebar" /></aside>}
