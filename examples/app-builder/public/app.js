@@ -172,9 +172,16 @@ function metrics(sample) {
   $('metrics').replaceChildren(table)
 }
 
+/** Follow the project's events, its sandbox's metrics and, while the Logs tab is open, its logs.
+ * A new project, sandbox (after a step back) or logging mode reconnects; the server replays the
+ * project's events so far, so the steps are drawn again from them. */
 function follow(project) {
+  const key = `${project.id} ${project.sandbox} ${state.tab === 'logs'}`
+  if (state.following === key) return
+  state.following = key
   state.events?.close()
   $('logs').textContent = ''
+  $('steps').replaceChildren()
   const events = new EventSource(
     `/api/projects/${project.id}/events${state.tab === 'logs' ? '?logs' : ''}`,
   )
@@ -196,6 +203,7 @@ function follow(project) {
       state.project = fresh
       showVersions(fresh)
       showStatus(fresh)
+      follow(fresh)
       if (event.type === 'project') await showFrames(fresh)
       if (event.type === 'version')
         for (const view of document.querySelectorAll('iframe'))
@@ -209,14 +217,10 @@ function follow(project) {
 
 async function open(id) {
   const project = await call(`/api/projects/${id}`)
-  const changed = state.project?.id !== id
   state.project = project
   $('workspace').hidden = false
   $('name').textContent = project.name
-  if (changed) {
-    $('steps').replaceChildren()
-    follow(project)
-  }
+  follow(project)
   showStatus(project)
   showVersions(project)
   await showFrames(project)
@@ -225,14 +229,13 @@ async function open(id) {
 
 async function showTab(tab) {
   state.tab = tab
-  $('sleep').onclick = () => act(`/api/projects/${state.project.id}/sleep`, {})
   for (const button of document.querySelectorAll('[data-tab]'))
     button.classList.toggle('on', button.dataset.tab === tab)
   for (const panel of document.querySelectorAll('.tab'))
     panel.hidden = panel.id !== tab
   const project = state.project
   if (!project) return
-  if (tab === 'logs' || tab === 'metrics') follow(project)
+  follow(project)
   if (tab === 'database') {
     $('database').textContent = 'Reading the database…'
     const tables = await call(`/api/projects/${project.id}/database`).catch(
@@ -320,6 +323,7 @@ $('prompt').onsubmit = async (event) => {
 }
 for (const button of document.querySelectorAll('[data-tab]'))
   button.onclick = () => showTab(button.dataset.tab)
+$('sleep').onclick = () => act(`/api/projects/${state.project.id}/sleep`, {})
 $('do-export').onclick = async () => {
   $('exported').textContent = 'Exporting…'
   try {
