@@ -5,7 +5,6 @@ import { expect, test } from 'bun:test'
 import {
   mkdirSync,
   mkdtempSync,
-  readFileSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -17,13 +16,11 @@ import { checkSidebarIcons, treeIcon } from '../../site/src/tree-icons.ts'
 import { checkLinks } from '../../site/tools/html.ts'
 import { titled, withoutFrame } from '../../site/tools/llms.ts'
 import {
-  cellPath,
   checkLogos,
-  logoCells,
-  readCellMap,
+  logoIcon,
   readSources,
   renderLogos,
-  sourceCells,
+  transformPath,
 } from '../../site/tools/logos.ts'
 import {
   checkAgentPrompts,
@@ -233,8 +230,11 @@ test('every sidebar entry resolves to an icon, named in the failure', () => {
 
 test('the sidebar logos are what the converter makes of their sources', () => {
   checkLogos()
-  expect(treeIcon('cursor')).toContain(logoIcons.cursor)
-  expect(treeIcon('cursor')).toContain('fill="currentColor"')
+  const cursor = treeIcon('cursor')
+  expect(cursor).toContain(`viewBox="${logoIcons.cursor.viewBox}"`)
+  expect(cursor).toContain(logoIcons.cursor.paths[0].d)
+  expect(cursor).toContain('fill="currentColor"')
+  expect(cursor).not.toContain('crispEdges')
   expect(() => checkLogos(`${renderLogos()}\n`)).toThrow('src/logos.ts')
   const sources = readSources()
   expect(() =>
@@ -242,59 +242,41 @@ test('the sidebar logos are what the converter makes of their sources', () => {
       cursor: { ...sources.cursor, sha256: '0'.repeat(64) },
     }),
   ).toThrow('logos/cursor.svg differs')
-  // A cell map replaces the rasterised grid, and its source's digest is still checked.
-  const mapped = Object.entries(sources).find(([, logo]) => logo.cells)
-  if (!mapped) throw new Error('No logo has a cell map')
-  const [name, logo] = mapped
-  expect(cellPath(sourceCells(logo))).not.toBe(
-    cellPath(
-      logoCells(
-        readFileSync(join(site, 'logos', logo.file), 'utf8'),
-        logo.threshold,
-        logo.draw,
-      ),
-    ),
-  )
-  expect(() =>
-    renderLogos({ [name]: { ...logo, sha256: '0'.repeat(64) } }),
-  ).toThrow(`logos/${logo.file} differs`)
-  expect(readCellMap(`${'#'.repeat(12)}\n`.repeat(12))[11][11]).toBe(true)
-  expect(() => readCellMap(`${'#'.repeat(12)}\n`.repeat(11))).toThrow(
-    '12 lines',
-  )
-  expect(() => readCellMap(`${'#x'.repeat(6)}\n`.repeat(12))).toThrow(
-    '12 lines',
-  )
   expect(() => renderLogos({ cloud: sources.cursor })).toThrow(
     'design system icon',
   )
 })
 
-test('a logo is rasterised to unit rects by its covered share', () => {
-  // The left half and a sliver along the top: the half fills its cells, the sliver none.
-  const svg =
-    '<svg viewBox="0 0 24 24"><path d="M0 0h12v24H0z"/><path d="m12 0h12v.5H12Z"/></svg>'
-  const cells = logoCells(svg, 0.5)
-  expect(cells.every((row) => row.join() === cells[0].join())).toBe(true)
-  expect(cellPath(cells)).toStartWith('M0 0h6v1h-6zM0 1h6v1h-6z')
-  expect(cellPath(logoCells(svg, 0.01))).toStartWith('M0 0h12v1h-12z')
-  // Transforms, arcs, the evenodd rule and strokes, fitted to the grid by their bounds.
-  const ring =
-    '<svg><g transform="translate(5 5) scale(2)"><path fill-rule="evenodd" d="M0 6a6 6 0 1 0 12 0a6 6 0 1 0-12 0M3 6a3 3 0 1 0 6 0a3 3 0 1 0-6 0"/></g></svg>'
-  const hole = logoCells(ring, 0.5)
-  expect(hole[6][6]).toBe(false)
-  expect(hole[6][1]).toBe(true)
-  const outline = logoCells(
-    '<svg><rect x="1" y="1" width="10" height="10" fill="none" stroke="black" stroke-width="2"/><rect width="99" height="99" fill="white"/></svg>',
-    0.5,
-    [0],
+test('a logo is its source vector, transformed, chosen and knocked out', () => {
+  // Path data without a transform is kept byte for byte, with its fill rule.
+  const d = 'M1.5.5h9v9h-9zm2 2v5h5v-5z'
+  expect(
+    logoIcon(
+      `<svg viewBox="0 0 99 99"><path fill-rule="evenodd" d="${d}"/></svg>`,
+    ),
+  ).toEqual({ viewBox: '1.5 0.5 9 9', paths: [{ d, evenodd: true }] })
+  // Transforms are applied exactly, arcs included; a mirror flips an arc's sweep.
+  expect(transformPath('M0 0h2a1 1 0 0 1 1 1z', [2, 0, 0, 3, 10, 20])).toBe(
+    'M10 20L14 20A2 3 0 0 1 16 23Z',
   )
-  expect(outline[0].every(Boolean)).toBe(true)
-  expect(outline[6][6]).toBe(false)
-  expect(() =>
-    logoCells('<svg><text>OS</text><path d="M0 0h1v1z"/></svg>', 0.5, [0]),
-  ).toThrow('text')
-  expect(() => logoCells('<svg><path d="M0 0h1v1z"/></svg>', 0.5, [3])).toThrow(
-    'no element 3',
+  expect(transformPath('M0 0a1 1 0 0 1 1 1', [-1, 0, 0, 1, 0, 0])).toBe(
+    'M0 0A1 1 0 0 0 -1 1',
+  )
+  // A stroked rect is its band; a lockup draws only the elements named.
+  const tile =
+    '<svg><rect width="10" height="10" fill="#000"/><rect x="2" y="2" width="6" height="6" fill="none" stroke="#fff" stroke-width="2"/><path d="M4.5 4.5h1v1h-1z" fill="#fff"/><text>Name</text></svg>'
+  const knocked = logoIcon(tile, [0], [1, 2])
+  expect(knocked.viewBox).toBe('0 0 10 10')
+  expect(knocked.paths).toEqual([
+    {
+      d: 'M0 0H10V10H0ZM1 1H9V9H1ZM3 3H7V7H3ZM4.5 4.5h1v1h-1z',
+      evenodd: true,
+    },
+  ])
+  expect(logoIcon(tile, [2]).viewBox).toBe('4.5 4.5 1 1')
+  expect(() => logoIcon(tile)).toThrow('text')
+  expect(() => logoIcon(tile, [9])).toThrow('no element 9')
+  expect(() => logoIcon('<svg><path stroke="#000" d="M0 0h1"/></svg>')).toThrow(
+    'stroke',
   )
 })

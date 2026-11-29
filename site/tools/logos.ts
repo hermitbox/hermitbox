@@ -1,19 +1,19 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-/** The docs sidebar's product logos: each source SVG in logos/ (as its owner publishes it, listed
- * with its source and digest in logos/sources.json) rasterised onto the sidebar's 12×12 grid and
- * written to src/logos.ts as unit-rect path data, the form the design system's icons take.
+/** The docs sidebar's product logos: each product's official vector mark, from its source SVG in
+ * logos/ (as its owner publishes it, listed with its source and digest in logos/sources.json),
+ * written to src/logos.ts as a viewBox and path data that the sidebar draws at icon size in the
+ * current colour.
  *
- * The drawn elements (all painted ones unless sources.json names them by index) are fitted to the
- * grid by their bounds with their proportions kept, and a cell is on when they cover at least the
- * logo's threshold of it, sampled 16×16 per cell. Fills follow their fill rule, strokes their
- * width, and transforms are applied; colours, masks, clips and filters are not, so a mark is drawn
- * in one colour. A logo whose `cells` names a cell map in logos/ (12 lines of 12 `#` or `.`, set
- * by hand against the source at 8×) takes that map instead: it is that logo's recorded source of
- * truth, and its source's digest is still checked. `bun tools/logos.ts` writes src/logos.ts,
- * `--check` (and the site build) fails when a source's digest or the generated file differs,
- * `--list <name>` prints a source's elements with their indices, and `--raster <name>` prints the
- * rasterised grid a cell map starts from. Not for choosing which page shows a logo, which
- * src/tree-icons.ts does, and not for the design system's own icons. */
+ * A logo draws every painted element of its source, or the elements sources.json names in `draw`
+ * (the mark out of a lockup, or a mask's outline), each as its own path with its own fill rule.
+ * The elements named in `knock` are cut out of them: they and the drawn ones become one evenodd
+ * path, so a light shape over a dark one stays a hole in the one-colour mark. Transforms are
+ * applied to the path data; rects, circles, ellipses and polygons become paths, and a stroked
+ * rect its exact outline. Path data is otherwise kept as published. The viewBox is the drawn
+ * mark's bounds. `bun tools/logos.ts` writes src/logos.ts, `--check` (and the site build) fails
+ * when a source's digest or the generated file differs, and `--list <name>` prints a source's
+ * elements with their indices. Not for choosing which page shows a logo, which src/tree-icons.ts
+ * does, and not for the design system's own icons. */
 import { createHash } from 'node:crypto'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -21,9 +21,6 @@ import { parseFragment, type DefaultTreeAdapterTypes as Tree } from 'parse5'
 import { treeIcons } from '../src/tree-icons.ts'
 import { site } from './sources.ts'
 
-/** The sidebar icon grid, in cells. */
-export const grid = 12
-const samples = 16
 const curveSteps = 24
 
 export type LogoSource = {
@@ -34,30 +31,36 @@ export type LogoSource = {
   source: string
   /** The day the source was read. */
   read: string
-  /** The share of a cell the mark must cover to fill it. */
-  threshold: number
   /** The elements drawn, by their index in `--list`; every painted element when left out. */
   draw?: number[]
-  /** A cell map in logos/ that replaces the rasterised grid. */
-  cells?: string
+  /** Elements cut out of the drawn ones, by their index in `--list`. */
+  knock?: number[]
+}
+/** A logo as the sidebar draws it: its viewBox and its paths, filled in the current colour. */
+export type LogoIcon = {
+  viewBox: string
+  paths: readonly { d: string; evenodd: boolean }[]
 }
 type Point = [number, number]
 type Matrix = [number, number, number, number, number, number]
 type Subpath = { points: Point[]; closed: boolean }
-/** One geometry element, in its own coordinates, with what it paints. */
+/** One geometry element: its painted area as path data in its own coordinates, and its transform. */
 export type Shape = {
   index: number
   tag: string
-  subpaths: Subpath[]
+  d: string
+  evenodd: boolean
   matrix: Matrix
-  inverse: Matrix
-  fill?: 'nonzero' | 'evenodd'
-  stroke?: number
+  /** Whether it paints anything: a fill, or a stroke the converter can outline. */
+  paints: boolean
+  /** Why it can't be drawn as a vector, when it can't. */
+  unsupported?: string
   /** Inside defs, a mask, a clip path or another element that never paints by itself. */
   hidden: boolean
 }
 
 const identity: Matrix = [1, 0, 0, 1, 0, 0]
+const isIdentity = (m: Matrix) => m.every((value, i) => value === identity[i])
 const multiply = (m: Matrix, n: Matrix): Matrix => [
   m[0] * n[0] + m[2] * n[1],
   m[1] * n[0] + m[3] * n[1],
@@ -66,18 +69,6 @@ const multiply = (m: Matrix, n: Matrix): Matrix => [
   m[0] * n[4] + m[2] * n[5] + m[4],
   m[1] * n[4] + m[3] * n[5] + m[5],
 ]
-const invert = (m: Matrix): Matrix => {
-  const det = m[0] * m[3] - m[1] * m[2]
-  if (!det) throw new Error('A logo element has a flat transform')
-  return [
-    m[3] / det,
-    -m[1] / det,
-    -m[2] / det,
-    m[0] / det,
-    (m[2] * m[5] - m[3] * m[4]) / det,
-    (m[1] * m[4] - m[0] * m[5]) / det,
-  ]
-}
 const apply = (m: Matrix, [x, y]: Point): Point => [
   m[0] * x + m[2] * y + m[4],
   m[1] * x + m[3] * y + m[5],
@@ -280,36 +271,134 @@ export function pathSubpaths(d: string) {
   return subpaths
 }
 
-const ellipse = (cx: number, cy: number, rx: number, ry: number) =>
-  Array.from({ length: 96 }, (_, i): Point => {
-    const t = (i / 96) * 2 * Math.PI
-    return [cx + rx * Math.cos(t), cy + ry * Math.sin(t)]
-  })
+/** A number as path data writes it: at most four decimals, no trailing zeros. */
+const format = (value: number) => {
+  const text = Number(value.toFixed(4)).toString()
+  return text === '-0' ? '0' : text
+}
 
-/** A rect with its rounded corners, as SVG sizes them. */
-function rectPoints(get: (name: string) => number | undefined): Point[] {
-  const [x, y] = [get('x') ?? 0, get('y') ?? 0]
-  const [width, height] = [get('width') ?? 0, get('height') ?? 0]
-  const rx = Math.min(get('rx') ?? get('ry') ?? 0, width / 2)
-  const ry = Math.min(get('ry') ?? get('rx') ?? 0, height / 2)
-  if (!rx || !ry)
-    return [
-      [x, y],
-      [x + width, y],
-      [x + width, y + height],
-      [x, y + height],
-    ]
-  const corner = (cx: number, cy: number, from: number): Point[] =>
-    Array.from({ length: 13 }, (_, i): Point => {
-      const t = from + (i / 12) * (Math.PI / 2)
-      return [cx + rx * Math.cos(t), cy + ry * Math.sin(t)]
-    })
+/** Path data with a transform applied: absolute M, L, C, Q, A and Z, curves and arcs exact. */
+export function transformPath(d: string, m: Matrix) {
+  if (isIdentity(m)) return d
+  const tokens = d.match(/[a-zA-Z]|[-+]?(?:\d*\.\d+|\d+\.?)(?:[eE][-+]?\d+)?/g)
+  if (!tokens) return ''
+  const out: string[] = []
+  const point = (p: Point) => apply(m, p).map(format).join(' ')
+  const det = m[0] * m[3] - m[1] * m[2]
+  let at: Point = [0, 0]
+  let start: Point = [0, 0]
+  let control: Point | undefined
+  let controlKind = ''
+  let index = 0
+  let command = ''
+  while (index < tokens.length) {
+    if (/^[a-zA-Z]$/.test(tokens[index])) command = tokens[index++]
+    const upper = command.toUpperCase()
+    const arity = commandArity[upper]
+    if (arity === undefined)
+      throw new Error(`Logo path command ${command} is not supported`)
+    const relative = command !== upper
+    if (upper === 'A')
+      for (const flag of [3, 4]) {
+        const token = tokens[index + flag]
+        if (token && /^[01]\d/.test(token))
+          tokens.splice(index + flag, 1, token[0], token.slice(1))
+      }
+    const values = tokens.slice(index, index + arity).map(Number)
+    if (values.length < arity || values.some(Number.isNaN))
+      throw new Error(`Logo path command ${command} lacks its numbers`)
+    index += arity
+    const abs = (i: number): Point =>
+      relative
+        ? [at[0] + values[i], at[1] + values[i + 1]]
+        : [values[i], values[i + 1]]
+    const reflected = (kind: string): Point =>
+      control && controlKind === kind
+        ? [2 * at[0] - control[0], 2 * at[1] - control[1]]
+        : at
+    let next = at
+    let nextControl: Point | undefined
+    if (upper === 'M') {
+      next = abs(0)
+      start = next
+      out.push(`M${point(next)}`)
+      command = relative ? 'l' : 'L'
+    } else if (upper === 'L' || upper === 'H' || upper === 'V') {
+      next =
+        upper === 'L'
+          ? abs(0)
+          : upper === 'H'
+            ? [relative ? at[0] + values[0] : values[0], at[1]]
+            : [at[0], relative ? at[1] + values[0] : values[0]]
+      out.push(`L${point(next)}`)
+    } else if (upper === 'C' || upper === 'S') {
+      const first = upper === 'C' ? abs(0) : reflected('C')
+      nextControl = upper === 'C' ? abs(2) : abs(0)
+      next = upper === 'C' ? abs(4) : abs(2)
+      out.push(`C${point(first)} ${point(nextControl)} ${point(next)}`)
+    } else if (upper === 'Q' || upper === 'T') {
+      nextControl = upper === 'Q' ? abs(0) : reflected('Q')
+      next = upper === 'Q' ? abs(2) : abs(0)
+      out.push(`Q${point(nextControl)} ${point(next)}`)
+    } else if (upper === 'A') {
+      next = abs(5)
+      // The ellipse's axes after the transform: the eigenvectors of N·Nᵀ, N = M·R(φ)·diag(rx, ry).
+      const phi = (values[2] * Math.PI) / 180
+      const [c, s] = [Math.cos(phi), Math.sin(phi)]
+      const n = [
+        (m[0] * c + m[2] * s) * values[0],
+        (m[1] * c + m[3] * s) * values[0],
+        (-m[0] * s + m[2] * c) * values[1],
+        (-m[1] * s + m[3] * c) * values[1],
+      ]
+      const e = n[0] ** 2 + n[2] ** 2
+      const f = n[0] * n[1] + n[2] * n[3]
+      const g = n[1] ** 2 + n[3] ** 2
+      const half = Math.sqrt(((e - g) / 2) ** 2 + f ** 2)
+      let angle = (Math.atan2(2 * f, e - g) / 2) * (180 / Math.PI)
+      let rx = Math.sqrt((e + g) / 2 + half)
+      let ry = Math.sqrt(Math.max(0, (e + g) / 2 - half))
+      // The same ellipse, written with its angle nearest to the x axis.
+      if (Math.abs(angle) > 45) {
+        ;[rx, ry] = [ry, rx]
+        angle -= Math.sign(angle) * 90
+      }
+      const sweep = det < 0 ? 1 - values[4] : values[4]
+      out.push(
+        `A${format(rx)} ${format(ry)} ${format(angle)} ${values[3]} ${sweep} ${point(next)}`,
+      )
+    } else {
+      next = start
+      out.push('Z')
+    }
+    control = nextControl
+    controlKind = 'CS'.includes(upper) ? 'C' : 'QT'.includes(upper) ? 'Q' : ''
+    at = next
+  }
+  return out.join('')
+}
+
+/** A rect, rounded as SVG sizes its corners, as path data. */
+function rectPath(
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  rxIn: number,
+  ryIn: number,
+) {
+  const rx = Math.min(rxIn, width / 2)
+  const ry = Math.min(ryIn, height / 2)
+  const [n, e, s, w] = [y, x + width, y + height, x].map(format)
+  if (!rx || !ry) return `M${w} ${n}H${e}V${s}H${w}Z`
+  const arc = (px: number, py: number) =>
+    `A${format(rx)} ${format(ry)} 0 0 1 ${format(px)} ${format(py)}`
   return [
-    ...corner(x + width - rx, y + ry, -Math.PI / 2),
-    ...corner(x + width - rx, y + height - ry, 0),
-    ...corner(x + rx, y + height - ry, Math.PI / 2),
-    ...corner(x + rx, y + ry, Math.PI),
-  ]
+    `M${format(x + rx)} ${n}H${format(x + width - rx)}`,
+    `${arc(x + width, y + ry)}V${format(y + height - ry)}`,
+    `${arc(x + width - rx, y + height)}H${format(x + rx)}`,
+    `${arc(x, y + height - ry)}V${format(y + ry)}${arc(x + rx, y)}Z`,
+  ].join('')
 }
 
 const geometry = new Set([
@@ -337,6 +426,79 @@ const unpainted = new Set([
 type Style = Record<string, string>
 const inherited = ['fill', 'fill-rule', 'stroke', 'stroke-width']
 
+/** Each geometry element's painted area as path data, from its attributes and paint. */
+function outline(
+  tag: string,
+  attrs: Record<string, string>,
+  fill: boolean,
+  stroke: number | undefined,
+): Pick<Shape, 'd' | 'evenodd' | 'unsupported'> {
+  const get = (name: string) =>
+    attrs[name] === undefined ? undefined : numbers(attrs[name])[0]
+  if (tag === 'rect') {
+    const [x, y, width, height] = ['x', 'y', 'width', 'height'].map(
+      (name) => get(name) ?? 0,
+    )
+    const rx = get('rx') ?? get('ry') ?? 0
+    const ry = get('ry') ?? get('rx') ?? 0
+    if (!stroke)
+      return { d: rectPath(x, y, width, height, rx, ry), evenodd: false }
+    // A rect's stroke is the band between the rect grown and shrunk by half its width.
+    const h = stroke / 2
+    const outer = rectPath(
+      x - h,
+      y - h,
+      width + stroke,
+      height + stroke,
+      rx && rx + h,
+      ry && ry + h,
+    )
+    if (fill) return { d: outer, evenodd: false }
+    const inner = rectPath(
+      x + h,
+      y + h,
+      width - stroke,
+      height - stroke,
+      Math.max(rx - h, 0),
+      Math.max(ry - h, 0),
+    )
+    return { d: outer + inner, evenodd: true }
+  }
+  const unsupported = stroke
+    ? `its ${tag} has a stroke, which has no exact outline here`
+    : undefined
+  if (tag === 'path') return { d: attrs.d ?? '', evenodd: false, unsupported }
+  if (tag === 'circle' || tag === 'ellipse') {
+    const [cx, cy] = [get('cx') ?? 0, get('cy') ?? 0]
+    const rx = (tag === 'circle' ? get('r') : get('rx')) ?? 0
+    const ry = (tag === 'circle' ? get('r') : get('ry')) ?? 0
+    const arc = (px: number) =>
+      `A${format(rx)} ${format(ry)} 0 1 0 ${format(px)} ${format(cy)}`
+    return {
+      d: `M${format(cx - rx)} ${format(cy)}${arc(cx + rx)}${arc(cx - rx)}Z`,
+      evenodd: false,
+      unsupported,
+    }
+  }
+  if (tag === 'polygon' || tag === 'polyline') {
+    const list = numbers(attrs.points ?? '')
+    const pairs = Array.from(
+      { length: list.length / 2 },
+      (_, i) => `${format(list[2 * i])} ${format(list[2 * i + 1])}`,
+    )
+    return {
+      d: `M${pairs.join('L')}${tag === 'polygon' ? 'Z' : ''}`,
+      evenodd: false,
+      unsupported,
+    }
+  }
+  return {
+    d: '',
+    evenodd: false,
+    unsupported: `its ${tag} has no outline to draw`,
+  }
+}
+
 /** Every geometry element of an SVG in document order, with its transform and paint. */
 export function svgShapes(svg: string) {
   const fragment = parseFragment(svg)
@@ -351,9 +513,7 @@ export function svgShapes(svg: string) {
   const visit = (node: Tree.ChildNode, each: (node: Tree.Element) => void) => {
     if (!('tagName' in node)) return
     each(node)
-    const children =
-      node.tagName === 'template' ? [] : (node.childNodes as Tree.ChildNode[])
-    for (const child of children) visit(child, each)
+    for (const child of node.childNodes as Tree.ChildNode[]) visit(child, each)
   }
   const roots = fragment.childNodes as Tree.ChildNode[]
   for (const root of roots)
@@ -389,68 +549,18 @@ export function svgShapes(svg: string) {
       own.display === 'none' ||
       attrs.display === 'none'
     if (geometry.has(node.tagName)) {
-      const get = (name: string) =>
-        attrs[name] === undefined ? undefined : numbers(attrs[name])[0]
-      const list = numbers(attrs.points ?? '')
-      const pairs = Array.from(
-        { length: list.length / 2 },
-        (_, i): Point => [list[2 * i], list[2 * i + 1]],
-      )
-      const subpaths: Record<string, () => Subpath[]> = {
-        path: () => pathSubpaths(attrs.d ?? ''),
-        rect: () => [{ points: rectPoints(get), closed: true }],
-        circle: () => [
-          {
-            points: ellipse(
-              get('cx') ?? 0,
-              get('cy') ?? 0,
-              get('r') ?? 0,
-              get('r') ?? 0,
-            ),
-            closed: true,
-          },
-        ],
-        ellipse: () => [
-          {
-            points: ellipse(
-              get('cx') ?? 0,
-              get('cy') ?? 0,
-              get('rx') ?? 0,
-              get('ry') ?? 0,
-            ),
-            closed: true,
-          },
-        ],
-        polygon: () => [{ points: pairs, closed: true }],
-        polyline: () => [{ points: pairs, closed: false }],
-        line: () => [
-          {
-            points: [
-              [get('x1') ?? 0, get('y1') ?? 0],
-              [get('x2') ?? 0, get('y2') ?? 0],
-            ],
-            closed: false,
-          },
-        ],
-        text: () => [],
-      }
       const width = numbers(style['stroke-width'] ?? '1')[0] ?? 1
+      const fill = style.fill !== 'none'
+      const stroke =
+        style.stroke && style.stroke !== 'none' && width > 0 ? width : undefined
+      const shape = outline(node.tagName, attrs, fill, stroke)
       shapes.push({
         index: shapes.length,
         tag: node.tagName,
-        subpaths: subpaths[node.tagName](),
+        ...shape,
+        evenodd: shape.evenodd || (fill && style['fill-rule'] === 'evenodd'),
         matrix,
-        inverse: invert(matrix),
-        fill:
-          style.fill === 'none'
-            ? undefined
-            : style['fill-rule'] === 'evenodd'
-              ? 'evenodd'
-              : 'nonzero',
-        stroke:
-          style.stroke && style.stroke !== 'none' && width > 0
-            ? width
-            : undefined,
+        paints: fill || stroke !== undefined,
         hidden,
       })
     }
@@ -462,114 +572,47 @@ export function svgShapes(svg: string) {
   return shapes
 }
 
-/** Whether a point (in the shape's own coordinates) is painted by its fill or its stroke. */
-function paints(shape: Shape, [x, y]: Point) {
-  let winding = 0
-  let crossings = 0
-  for (const { points, closed } of shape.subpaths)
-    for (let i = 0; i < points.length; i++) {
-      const last = i === points.length - 1
-      const [x0, y0] = points[i]
-      const [x1, y1] = points[last ? 0 : i + 1]
-      if (shape.stroke && (closed || !last)) {
-        const [dx, dy] = [x1 - x0, y1 - y0]
-        const length = dx * dx + dy * dy
-        const t = length
-          ? Math.max(0, Math.min(1, ((x - x0) * dx + (y - y0) * dy) / length))
-          : 0
-        if (Math.hypot(x - x0 - t * dx, y - y0 - t * dy) <= shape.stroke / 2)
-          return true
-      }
-      if (!shape.fill || (y0 <= y ? y1 <= y : y1 > y)) continue
-      const cross = (x1 - x0) * (y - y0) - (x - x0) * (y1 - y0)
-      if (y1 > y0 && cross > 0) winding++
-      else if (y1 <= y0 && cross < 0) winding--
-      else continue
-      crossings++
-    }
-  return shape.fill === 'evenodd' ? crossings % 2 === 1 : winding !== 0
-}
-
-/** The shapes a logo draws: those `draw` names, or every painted one. */
-export function drawnShapes(svg: string, draw?: number[]) {
-  const shapes = svgShapes(svg)
-  const chosen = draw
-    ? draw.map((index) => {
+/** The shapes named by index, or every painted shape that shows. */
+function pick(shapes: Shape[], indices: number[] | undefined, what: string) {
+  const chosen = indices
+    ? indices.map((index) => {
         if (!shapes[index]) throw new Error(`A logo has no element ${index}`)
         return shapes[index]
       })
-    : shapes.filter((shape) => !shape.hidden && (shape.fill || shape.stroke))
+    : shapes.filter((shape) => !shape.hidden && shape.paints)
   for (const shape of chosen)
-    if (shape.tag === 'text')
-      throw new Error('A logo draws text, which has no outline to rasterise')
-  if (!chosen.some((shape) => shape.subpaths.length))
-    throw new Error('A logo draws nothing')
+    if (shape.unsupported)
+      throw new Error(
+        `A logo ${what} element ${shape.index}, but ${shape.unsupported}`,
+      )
   return chosen
 }
 
-/** Each cell's covered share, the drawn shapes fitted to the grid by their bounds. */
-export function coverage(svg: string, draw?: number[]) {
-  const shapes = drawnShapes(svg, draw)
-  const corners = shapes.flatMap((shape) => {
-    const pad = (shape.stroke ?? 0) / 2
-    return shape.subpaths.flatMap(({ points }) =>
-      points.flatMap(([x, y]) =>
-        [
-          [x - pad, y - pad],
-          [x + pad, y - pad],
-          [x - pad, y + pad],
-          [x + pad, y + pad],
-        ].map((point) => apply(shape.matrix, point as Point)),
-      ),
-    )
-  })
-  const xs = corners.map(([x]) => x)
-  const ys = corners.map(([, y]) => y)
-  const box = {
-    x: Math.min(...xs),
-    y: Math.min(...ys),
-    width: Math.max(...xs) - Math.min(...xs),
-    height: Math.max(...ys) - Math.min(...ys),
-  }
-  const scale = grid / Math.max(box.width, box.height)
-  const left = (grid - box.width * scale) / 2
-  const top = (grid - box.height * scale) / 2
-  return Array.from({ length: grid }, (_, row) =>
-    Array.from({ length: grid }, (_, column) => {
-      let hits = 0
-      for (let sy = 0; sy < samples; sy++)
-        for (let sx = 0; sx < samples; sx++) {
-          const point: Point = [
-            box.x + (column + (sx + 0.5) / samples - left) / scale,
-            box.y + (row + (sy + 0.5) / samples - top) / scale,
-          ]
-          if (
-            shapes.some((shape) => paints(shape, apply(shape.inverse, point)))
-          )
-            hits++
-        }
-      return hits / samples ** 2
-    }),
+/** A logo's mark as the sidebar draws it, from its source SVG. */
+export function logoIcon(svg: string, draw?: number[], knock?: number[]) {
+  const shapes = svgShapes(svg)
+  const drawn = pick(shapes, draw, 'draws')
+  if (!drawn.length) throw new Error('A logo draws nothing')
+  const cut = knock ? pick(shapes, knock, 'cuts out') : []
+  const points = drawn.flatMap((shape) =>
+    pathSubpaths(shape.d).flatMap(({ points }) =>
+      points.map((point) => apply(shape.matrix, point)),
+    ),
   )
+  const xs = points.map(([x]) => x)
+  const ys = points.map(([, y]) => y)
+  // The bounds, rounded outward to two decimals.
+  const left = Math.floor(Math.min(...xs) * 100) / 100
+  const top = Math.floor(Math.min(...ys) * 100) / 100
+  const right = Math.ceil(Math.max(...xs) * 100) / 100
+  const bottom = Math.ceil(Math.max(...ys) * 100) / 100
+  const viewBox = [left, top, right - left, bottom - top].map(format).join(' ')
+  const path = (shape: Shape) => transformPath(shape.d, shape.matrix)
+  const paths = cut.length
+    ? [{ d: [...drawn, ...cut].map(path).join(''), evenodd: true }]
+    : drawn.map((shape) => ({ d: path(shape), evenodd: shape.evenodd }))
+  return { viewBox, paths } satisfies LogoIcon
 }
-
-/** Cells as the design system's icons draw them: one unit-high rect per run, row by row. */
-export function cellPath(cells: boolean[][]) {
-  const runs: string[] = []
-  cells.forEach((row, y) => {
-    for (let x = 0; x < row.length; x++) {
-      if (!row[x]) continue
-      let width = 1
-      while (row[x + width]) width++
-      runs.push(`M${x} ${y}h${width}v1h-${width}z`)
-      x += width - 1
-    }
-  })
-  return runs.join('')
-}
-
-export const logoCells = (svg: string, threshold: number, draw?: number[]) =>
-  coverage(svg, draw).map((row) => row.map((share) => share >= threshold))
 
 const sourcesPath = join(site, 'logos/sources.json')
 const outputPath = join(site, 'src/logos.ts')
@@ -585,46 +628,26 @@ function sourceText(logo: LogoSource) {
   return bytes.toString('utf8')
 }
 
-/** A cell map: 12 lines of 12 cells, `#` filled and `.` empty. */
-export function readCellMap(text: string, file = 'cell map') {
-  const rows = text.replace(/\n$/, '').split('\n')
-  if (rows.length !== grid || rows.some((row) => !/^[#.]{12}$/.test(row)))
-    throw new Error(`${file} is not 12 lines of 12 # or . cells`)
-  return rows.map((row) => [...row].map((cell) => cell === '#'))
-}
-
-/** A logo's cells: its cell map when it has one, else its source rasterised. */
-export function sourceCells(logo: LogoSource) {
-  const text = sourceText(logo)
-  if (!logo.cells) return logoCells(text, logo.threshold, logo.draw)
-  return readCellMap(
-    readFileSync(join(site, 'logos', logo.cells), 'utf8'),
-    `logos/${logo.cells}`,
-  )
-}
-
 /** src/logos.ts as the converter writes it, after checking every source's digest. */
 export function renderLogos(sources = readSources()) {
-  const entries = Object.entries(sources).sort(([a], [b]) => a.localeCompare(b))
-  const lines = entries.map(([name, logo]) => {
-    if (Object.hasOwn(treeIcons, name))
-      throw new Error(`Logo ${name} has the name of a design system icon`)
-    const cells = sourceCells(logo)
-    const key = /^[a-z]+$/.test(name) ? name : `'${name}'`
-    // Biome keeps a key of four characters or fewer on its value's line.
-    return `  ${key}:${key.length > 4 ? '\n    ' : ' '}'${cellPath(cells)}',`
-  })
+  const icons = Object.fromEntries(
+    Object.entries(sources)
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([name, logo]) => {
+        if (Object.hasOwn(treeIcons, name))
+          throw new Error(`Logo ${name} has the name of a design system icon`)
+        return [name, logoIcon(sourceText(logo), logo.draw, logo.knock)]
+      }),
+  )
   return [
     // REUSE-IgnoreStart
     '// SPDX-License-Identifier: AGPL-3.0-only',
     // REUSE-IgnoreEnd
     '/** Generated by tools/logos.ts from logos/sources.json: never edited by hand. Each product',
-    " * logo as 12×12 pixel path data, in the form of the design system's icons. */",
+    ' * logo as its official vector mark: a viewBox and path data, drawn in the current colour. */',
     '',
     '/** Each logo, by the name src/tree-icons.ts uses for it. */',
-    'export const logoIcons = {',
-    ...lines,
-    '} as const',
+    `export const logoIcons = ${JSON.stringify(icons, null, 2)} as const`,
     '',
   ].join('\n')
 }
@@ -639,14 +662,7 @@ export function checkLogos(rendered = renderLogos()) {
 
 if (import.meta.main) {
   const list = process.argv.indexOf('--list')
-  const raster = process.argv.indexOf('--raster')
-  if (raster > 0) {
-    const logo = readSources()[process.argv[raster + 1]]
-    if (!logo)
-      throw new Error('--raster takes a logo name from logos/sources.json')
-    for (const row of logoCells(sourceText(logo), logo.threshold, logo.draw))
-      console.log(row.map((cell) => (cell ? '#' : '.')).join(''))
-  } else if (list > 0) {
+  if (list > 0) {
     const logo = readSources()[process.argv[list + 1]]
     if (!logo)
       throw new Error('--list takes a logo name from logos/sources.json')
@@ -655,8 +671,9 @@ if (import.meta.main) {
         shape.index,
         shape.tag,
         shape.hidden ? 'hidden' : 'shown',
-        shape.fill ? `fill ${shape.fill}` : 'no fill',
-        shape.stroke ? `stroke ${shape.stroke}` : 'no stroke',
+        shape.paints ? 'paints' : 'no paint',
+        shape.evenodd ? 'evenodd' : 'nonzero',
+        shape.unsupported ?? '',
       )
   } else if (process.argv.includes('--check')) checkLogos()
   else writeFileSync(outputPath, renderLogos())

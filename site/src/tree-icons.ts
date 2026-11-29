@@ -5,8 +5,6 @@
  * made by tools/logos.ts), and the check that fails the build when a sidebar entry has none. A
  * page the map doesn't name takes its section's icon. Not for drawing new icons, which the design
  * system does, and not for the sidebar's order or labels, which astro.config.ts holds. */
-import { existsSync, readFileSync } from 'node:fs'
-import { join } from 'node:path'
 import { logoIcons } from './logos.ts'
 
 /** Each icon's pixel path, by its name in the design system. */
@@ -94,7 +92,6 @@ export const treeIcons = {
     'M4 1h4v1h-4zM3 2h1v1h-1zM8 2h1v1h-1zM3 3h1v1h-1zM8 3h1v1h-1zM4 4h1v1h-1zM7 4h1v1h-1zM5 5h2v1h-2zM4 6h1v1h-1zM7 6h1v1h-1zM0 7h2v1h-2zM3 7h1v1h-1zM8 7h1v1h-1zM10 7h2v1h-2zM0 8h3v1h-3zM9 8h3v1h-3zM0 9h2v1h-2zM10 9h2v1h-2z',
 } as const
 /** Every name a sidebar entry may take: the design system's icons and the product logos. */
-const sidebarIcons: Record<string, string> = { ...treeIcons, ...logoIcons }
 export type TreeIcon = keyof typeof treeIcons | keyof typeof logoIcons
 
 /** Sections and subsections, by their label in the sidebar. */
@@ -205,7 +202,8 @@ export function checkSidebarIcons(
   const routes = new Set<string>()
   const labels = new Set<string>()
   const known = (icon: string | undefined) =>
-    icon !== undefined && Object.hasOwn(sidebarIcons, icon)
+    icon !== undefined &&
+    (Object.hasOwn(treeIcons, icon) || Object.hasOwn(logoIcons, icon))
   const walk = (items: Item[], section?: TreeIcon) => {
     for (const item of items) {
       if ('items' in item) {
@@ -232,33 +230,18 @@ export function checkSidebarIcons(
     throw new Error(`Sidebar entries without an icon: ${problems.join(', ')}`)
 }
 
-/** Logos whose mark doesn't survive the 12-cell grid: the sidebar draws the owner's own vector
- * file instead, unchanged but for its colour, which is the current colour like every icon. */
-const vectorLogos = new Set<TreeIcon>(['claude'])
-
-/** The official file's viewBox and path data, read as published in logos/. */
-function vector(name: TreeIcon) {
-  // The site builds from site/ and its tests run from the repository's root.
-  const file = [
-    join(process.cwd(), 'logos', `${name}.svg`),
-    join(process.cwd(), 'site', 'logos', `${name}.svg`),
-  ].find((path) => existsSync(path))
-  if (!file) throw new Error(`logos/${name}.svg is missing`)
-  const svg = readFileSync(file, 'utf8')
-  const viewBox = /viewBox="([^"]+)"/.exec(svg)?.[1]
-  const paths = [...svg.matchAll(/<path[^>]*\sd="([^"]+)"/g)].map(
-    (match) => match[1],
-  )
-  if (!viewBox || paths.length === 0)
-    throw new Error(`logos/${name}.svg has no viewBox or path`)
-  return { viewBox, d: paths.join(' ') }
-}
-
-/** An icon or a logo as inline SVG, drawn in the current colour like every other icon. */
+/** An icon or a logo as inline SVG, drawn in the current colour like every other icon: a design
+ * icon on its 12-pixel grid, a logo as its official vector mark at the same size. */
 export const treeIcon = (name: TreeIcon) => {
-  if (vectorLogos.has(name)) {
-    const { viewBox, d } = vector(name)
-    return `<svg class="hb-icon" width="12" height="12" viewBox="${viewBox}" aria-hidden="true"><path fill="currentColor" d="${d}"/></svg>`
+  if (Object.hasOwn(logoIcons, name)) {
+    const { viewBox, paths } = logoIcons[name as keyof typeof logoIcons]
+    const drawn = paths
+      .map(
+        ({ d, evenodd }) =>
+          `<path fill="currentColor"${evenodd ? ' fill-rule="evenodd"' : ''} d="${d}"/>`,
+      )
+      .join('')
+    return `<svg class="hb-icon" width="12" height="12" viewBox="${viewBox}" aria-hidden="true">${drawn}</svg>`
   }
-  return `<svg class="hb-icon" width="12" height="12" viewBox="0 0 12 12" shape-rendering="crispEdges" aria-hidden="true"><path fill="currentColor" d="${sidebarIcons[name]}"/></svg>`
+  return `<svg class="hb-icon" width="12" height="12" viewBox="0 0 12 12" shape-rendering="crispEdges" aria-hidden="true"><path fill="currentColor" d="${treeIcons[name as keyof typeof treeIcons]}"/></svg>`
 }

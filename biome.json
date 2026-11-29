@@ -25,7 +25,8 @@
       "!site/.build",
       "!site/bun.lock",
       "!site/public/design-system",
-      "!site/logos/*.svg"
+      "!site/logos/*.svg",
+      "!site/src/logos.ts"
     ]
   },
   "formatter": {
