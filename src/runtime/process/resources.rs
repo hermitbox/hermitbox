@@ -134,9 +134,24 @@ pub(super) fn release(cgroup: &Path) -> Result<(), RuntimeError> {
     if usage.oom_kills.is_some_and(|kills| kills > 0) {
         tracing::info!(cgroup = %cgroup.display(), oom_kills = usage.oom_kills, "process sandbox's commands passed its memory.max");
     }
-    crate::cgroup::fence_cgroup(cgroup).map_err(failed)?;
-    crate::cgroup::wait_empty(cgroup).map_err(failed)?;
-    crate::cgroup::remove_cgroup(cgroup).map_err(failed)
+    let stopped = crate::cgroup::fence_cgroup(cgroup)
+        .and_then(|()| crate::cgroup::wait_empty(cgroup))
+        .and_then(|()| crate::cgroup::remove_cgroup(cgroup));
+    released(stopped, cgroup).map_err(failed)
+}
+
+/// A cgroup that disappears while it is being stopped (the kernel or another release removed it
+/// after the check above) is released, not a failure.
+fn released(stopped: std::io::Result<()>, cgroup: &Path) -> std::io::Result<()> {
+    match stopped {
+        Err(problem)
+            if problem.kind() == std::io::ErrorKind::NotFound
+                && fs::symlink_metadata(cgroup).is_err_and(|gone| gone.kind() == std::io::ErrorKind::NotFound) =>
+        {
+            Ok(())
+        }
+        other => other,
+    }
 }
 
 impl Entry {
@@ -379,6 +394,15 @@ mod tests {
     #[test]
     fn releasing_a_cgroup_that_is_gone_is_done() {
         release(Path::new("/nonexistent-hermitbox-cgroup")).unwrap();
+    }
+
+    #[test]
+    fn a_cgroup_that_vanishes_while_stopping_is_released() {
+        let root = tempfile::tempdir().unwrap();
+        let vanished = std::io::Error::from(std::io::ErrorKind::NotFound);
+        released(Err(vanished), &root.path().join("gone")).unwrap();
+        let still_there = std::io::Error::from(std::io::ErrorKind::NotFound);
+        assert_eq!(released(Err(still_there), root.path()).unwrap_err().kind(), std::io::ErrorKind::NotFound);
     }
 
     #[test]
