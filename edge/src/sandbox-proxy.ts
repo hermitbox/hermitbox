@@ -436,6 +436,7 @@ export class SandboxProxy {
       request.signal,
       AbortSignal.timeout(this.holdMs),
     ])
+    const woke = Boolean(route.state)
     if (route.state) {
       const ready = await this.hold.ready(route, signal)
       if (exposedPort === undefined) destination = ready.destination
@@ -523,17 +524,32 @@ export class SandboxProxy {
       () => cancelled.abort(),
     )
     let response: Response
+    const bodiless = ['GET', 'HEAD'].includes(request.method)
     try {
-      response = await fetch(target, {
-        method: request.method,
-        headers,
-        body: ['GET', 'HEAD'].includes(request.method)
-          ? undefined
-          : request.body,
-        signal: AbortSignal.any([request.signal, cancelled.signal]),
-        redirect: 'manual',
-        decompress: false,
-      })
+      for (;;) {
+        try {
+          response = await fetch(target, {
+            method: request.method,
+            headers,
+            body: bodiless ? undefined : request.body,
+            signal: AbortSignal.any([request.signal, cancelled.signal]),
+            redirect: 'manual',
+            decompress: false,
+          })
+          break
+        } catch (error) {
+          // A sandbox this request woke can answer before its app listens again, and the agent
+          // closes a forward the app refuses. A request without a body waits for the app, within
+          // the same hold as the wake.
+          if (
+            !(woke && exposedPort !== undefined && bodiless) ||
+            signal.aborted ||
+            !isConnectionDrop(error)
+          )
+            throw error
+          await Bun.sleep(SECOND_MS / 10)
+        }
+      }
     } catch (error) {
       untrack()
       throw error
@@ -720,4 +736,13 @@ export class SandboxProxy {
     }
     return undefined
   }
+}
+
+/** The connection to an agent dropped or was refused, as when nothing yet listens behind it. */
+function isConnectionDrop(error: unknown) {
+  const code =
+    error && typeof error === 'object' && 'code' in error
+      ? String(error.code)
+      : ''
+  return ['ECONNRESET', 'ECONNREFUSED'].includes(code)
 }
