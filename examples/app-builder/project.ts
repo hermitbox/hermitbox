@@ -5,6 +5,7 @@
  * sleeps when idle and wakes when its preview is opened. Everything goes through the public SDK.
  * Not for HTTP (serve.ts), agents (agents.ts), or what the sandbox shows of itself (inspect.ts). */
 import {
+  type Duration,
   type Hermitbox,
   HermitboxError,
   type Sandbox,
@@ -54,6 +55,8 @@ const KEEP_OFF_HOST: NonNullable<SandboxOptions['require']> = ['host-firewall']
 const LABEL = 'app-builder.project'
 const ATTEMPT = 'app-builder.attempt'
 const TURN_TIMEOUT = '20m'
+/** How long a turn waits for the preview before the agent starts anyway. */
+const REPAIR_WAIT = '15s'
 
 export class Builder {
   readonly store: Store<Project>
@@ -152,11 +155,11 @@ export class Builder {
   }
 
   /** The project's sandbox, awake, with its preview ready. */
-  async awake(project: Project) {
+  async awake(project: Project, previewWait?: Duration) {
     const box = await this.hb.sandbox(project.sandbox, { wake: true })
     if (box.state === 'stopped') await box.start()
     if (box.state !== 'running') await box.waitUntil('running')
-    await box.preparePreview()
+    await box.preparePreview({ timeout: previewWait })
     if (box.previewUrl && box.previewUrl !== project.previewUrl)
       this.save({ ...project, previewUrl: box.previewUrl })
     return box
@@ -174,7 +177,26 @@ export class Builder {
     this.emit(id, { type: 'turn', running: true, prompt })
     try {
       let project = this.get(id)
-      const box = await this.awake(project)
+      // A broken preview mustn't stop the turn that repairs it: wait for it briefly, then go on.
+      let box: Sandbox
+      try {
+        // The handle that prepared the preview is the one whose snapshot waits for it again.
+        box = await this.awake(project, REPAIR_WAIT)
+      } catch (error) {
+        if (
+          !(error instanceof HermitboxError) ||
+          error.code !== 'template_not_ready'
+        )
+          throw error
+        this.emit(id, {
+          type: 'step',
+          step: {
+            kind: 'text',
+            text: "The preview isn't answering; the agent works on it anyway.",
+          },
+        })
+        box = await this.hb.sandbox(project.sandbox, { wake: false })
+      }
       if (!project.agentIn.includes(box.id)) {
         this.emit(id, {
           type: 'step',

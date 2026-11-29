@@ -182,6 +182,8 @@ function follow(project) {
   state.events?.close()
   $('logs').textContent = ''
   $('steps').replaceChildren()
+  // The replayed events say whether this project is building; until then it isn't.
+  $('send').disabled = false
   const events = new EventSource(
     `/api/projects/${project.id}/events${state.tab === 'logs' ? '?logs' : ''}`,
   )
@@ -200,6 +202,8 @@ function follow(project) {
       (event.type === 'project' && event.project.id === state.project?.id)
     ) {
       const fresh = await call(`/api/projects/${project.id}`)
+      // Another project may have been opened while this was on its way.
+      if (state.events !== events) return
       state.project = fresh
       showVersions(fresh)
       showStatus(fresh)
@@ -217,6 +221,7 @@ function follow(project) {
 
 async function open(id) {
   const project = await call(`/api/projects/${id}`)
+  const changed = state.project?.id !== id
   state.project = project
   $('workspace').hidden = false
   $('name').textContent = project.name
@@ -225,6 +230,9 @@ async function open(id) {
   showVersions(project)
   await showFrames(project)
   await refreshProjects()
+  // What the Database or Isolation tab shows belongs to the project open now.
+  if (changed && ['database', 'reach'].includes(state.tab))
+    await showTab(state.tab)
 }
 
 async function showTab(tab) {
@@ -241,6 +249,7 @@ async function showTab(tab) {
     const tables = await call(`/api/projects/${project.id}/database`).catch(
       (error) => error,
     )
+    if (state.project?.id !== project.id) return
     if (tables instanceof Error) {
       $('database').textContent = tables.message
       return
@@ -263,6 +272,7 @@ async function showTab(tab) {
     const tries = await call(`/api/projects/${project.id}/reach`).catch(
       (error) => error,
     )
+    if (state.project?.id !== project.id) return
     if (tries instanceof Error) {
       $('reach').textContent = tries.message
       return
