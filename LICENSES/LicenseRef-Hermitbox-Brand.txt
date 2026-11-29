@@ -1,0 +1,5 @@
+Copyright The Hermitbox Authors. All rights reserved.
+
+The files this identifier covers are Hermitbox's own brand: its logo, mascot, wordmark and brand
+artwork. They are not licensed under AGPL-3.0-only, Apache-2.0 or any other licence in this
+repository, and no permission to use, copy, modify or distribute them is granted.

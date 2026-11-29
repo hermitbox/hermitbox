@@ -97,3 +97,16 @@ path = ["site/public/design-system/fonts/**", "site/public/OFL-1.1.txt"]
 precedence = "override"
 SPDX-FileCopyrightText = ["MCKL (Redaction)", "Helena Zhang (Departure Mono)", "Schibsted Media Group (Schibsted Grotesk)"]
 SPDX-License-Identifier = "OFL-1.1"
+
+# Hermitbox's own logo, mascot and brand artwork: all rights reserved, not under any licence here.
+[[annotations]]
+path = [
+  ".github/assets/crab-*.png",
+  ".github/assets/header-*.png",
+  ".github/assets/divider-*.png",
+  ".github/assets/states-*.png",
+  "site/public/favicon.svg",
+]
+precedence = "override"
+SPDX-FileCopyrightText = "2026 The Hermitbox Authors"
+SPDX-License-Identifier = "LicenseRef-Hermitbox-Brand"
