@@ -22,7 +22,7 @@
   "scripts": {
     "check": "bun site/check.ts && bun run lint && bun run typecheck && bun run openapi:check && bun run docs:check && bun run release:check && bun run test",
     "lint": "biome check control cli sdk/typescript edge integrations deploy site infra",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "bun node_modules/typescript-native/bin/tsc --noEmit",
     "test": "bun test --timeout 30000 control/test cli/test sdk/typescript/test edge/test integrations/rivet/test integrations/celld/test infra/cache/test infra/docs/test",
     "e2e": "bun test control/e2e cli/e2e",
     "openapi:generate": "bun control/tools/openapi.ts generate && bun sdk/typescript/generate-agent.ts generate && bun sdk/typescript/generate-model-tools.ts generate",
@@ -47,6 +47,7 @@
     "http-status-codes": "2.3.0",
     "jose": "6.2.15",
     "openapi-typescript": "7.13.0",
-    "typescript": "7.0.2"
+    "typescript": "6.0.3",
+    "typescript-native": "npm:typescript@7.0.2"
   }
 }
