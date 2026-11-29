@@ -35,18 +35,18 @@ pub(crate) const COUNTERS: &str = "counters";
 /// Every map, in the order they are pinned and opened again.
 pub(crate) const MAPS: [&str; 6] = [RULES, CONFIG, OWNERS, SOCKETS, PEERS, COUNTERS];
 
-/// `PRYX_PORT_ENTRIES` and `PRYX_RULES`.
+/// `HERMITBOX_PORT_ENTRIES` and `HERMITBOX_RULES`.
 pub(crate) const PORT_ENTRIES: usize = 24;
 pub(crate) const MAX_RULES: usize = 1024;
-/// `PRYX_PUBLISHED_PORTS`: a request's own ports, its agent's and every spare it may hold.
+/// `HERMITBOX_PUBLISHED_PORTS`: a request's own ports, its agent's and every spare it may hold.
 pub(crate) const PUBLISHED_PORTS: usize =
     crate::protocol::MAX_PORTS + hermitbox_agent::contract::MAX_SPARE_PORTS as usize + 1;
-/// `sizeof(struct pryx_ports)`, `struct pryx_rule`, `struct pryx_config`, `struct pryx_socket`.
+/// `sizeof(struct hermitbox_ports)`, `struct hermitbox_rule`, `struct hermitbox_config`, `struct hermitbox_socket`.
 const PORTS_BYTES: usize = 8;
 pub(crate) const RULE_BYTES: usize = 8 + PORT_ENTRIES * PORTS_BYTES;
 pub(crate) const CONFIG_BYTES: usize = 12 + PUBLISHED_PORTS * 2 + 2;
 pub(crate) const SOCKET_BYTES: usize = 24;
-/// `struct pryx_counter`: packets, then bytes.
+/// `struct hermitbox_counter`: packets, then bytes.
 pub(crate) type Counter = [u64; 2];
 
 /// `enum hermitbox_verdict`.
@@ -61,11 +61,11 @@ pub(crate) enum Verdict {
     Resolver = 6,
 }
 
-/// `PRYX_TCP` and `PRYX_UDP`.
+/// `HERMITBOX_TCP` and `HERMITBOX_UDP`.
 pub(crate) const TCP: u8 = 1;
 pub(crate) const UDP: u8 = 2;
 
-/// `PRYX_ROLE_GATEWAY`: a listener hermitboxd serves for one sandbox.
+/// `HERMITBOX_ROLE_GATEWAY`: a listener hermitboxd serves for one sandbox.
 pub(crate) const ROLE_GATEWAY: u8 = 2;
 
 /// `enum hermitbox_counter_index`.
@@ -93,7 +93,7 @@ pub(crate) struct Rule {
 }
 
 impl Rule {
-    /// `struct pryx_rule`, in this host's byte order; None past `PORT_ENTRIES`.
+    /// `struct hermitbox_rule`, in this host's byte order; None past `PORT_ENTRIES`.
     pub(crate) fn bytes(&self) -> Option<[u8; RULE_BYTES]> {
         if self.ports.len() > PORT_ENTRIES {
             return None;
@@ -112,7 +112,7 @@ impl Rule {
     }
 }
 
-/// `struct pryx_config`: the gateway's IPv4 address and its HTTP, TLS and DNS ports, the ports
+/// `struct hermitbox_config`: the gateway's IPv4 address and its HTTP, TLS and DNS ports, the ports
 /// published for the sandbox, and whether no other owner runs as its UID; None past
 /// `PUBLISHED_PORTS`.
 pub(crate) fn config_bytes(
@@ -146,9 +146,9 @@ mod tests {
         maps::Map,
     };
 
-    /// `PRYX_COUNTERS`: one slot per `CounterIndex`.
+    /// `HERMITBOX_COUNTERS`: one slot per `CounterIndex`.
     const COUNTER_SLOTS: u32 = CounterIndex::RefusedIngress as u32 + 1;
-    /// `PRYX_PEERS`, and `sizeof(struct pryx_peer)`: a socket's cookie, a peer's address and port.
+    /// `HERMITBOX_PEERS`, and `sizeof(struct hermitbox_peer)`: a socket's cookie, a peer's address and port.
     /// Only the programs read the map, so nothing else names them.
     const MAX_PEERS: u32 = 4096;
     const PEER_BYTES: u32 = 32;
