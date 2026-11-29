@@ -1,0 +1,97 @@
+{
+  "claude": {
+    "file": "claude.svg",
+    "sha256": "6d53db4be375e899c937c26cf16684a80d6e869b1928d72b37748bef2560e219",
+    "source": "https://www.anthropic.com/press-kit (https://assets.claude.com/ae59ca4ca194dac9c9dc3bc78c5829468cb0e8af.zip, sha256 c68ac92df86c825f95177e24016fcc9a8863a3fd4ca344fe6f0700b2c1e07151), Anthropic media resources/Anthropic logos/Claude logos/3 Claude Spark/SVG/Claude Spark - Clay.svg",
+    "read": "2026-11-29",
+    "threshold": 0.4
+  },
+  "coolify": {
+    "file": "coolify.svg",
+    "sha256": "798599776bda5ab04512ba16311dc6ff9e17a94f0f20deb35d51907977dbacb9",
+    "source": "https://github.com/coollabsio/coolify/blob/f55221789d0f39a1157de2e4728b5538cb916d33/public/coolify-logo-monochrome.svg",
+    "read": "2026-11-29",
+    "threshold": 0.5
+  },
+  "cursor": {
+    "file": "cursor.svg",
+    "sha256": "c483c02f78eb2619778fdd959e72a9adfac4844854472cd2653d4cbfd60e4d71",
+    "source": "https://cursor.com/brand (https://ptht05hbb1ssoooe.public.blob.vercel-storage.com/assets/brand/cursor-brand-assets.zip, sha256 97488a7751914e60f9ff532bc33810cdeaebdddc017548abe6ca2bc29bbc3928), General Logos/Cube/SVG/CUBE_2D_LIGHT.svg",
+    "read": "2026-11-29",
+    "threshold": 0.4
+  },
+  "digitalocean": {
+    "file": "digitalocean.svg",
+    "sha256": "f46c7f2bd019a4cf4d35635fa1dca94ff27b3ce10f1cc6090b63ae80c495c955",
+    "source": "https://www.digitalocean.com/press/brand (https://web-platforms.sfo2.cdn.digitaloceanspaces.com/DO%20Logo%20Assets.zip, sha256 b9849e9e15a4b4036094edba372e72b5191b62e42d0ee46636c44ee8bb8c317b), DigitalOcean-Logos/Logos-RGB/Horizontal/svg/logo-horizontal-black-RGB.svg",
+    "read": "2026-11-29",
+    "threshold": 0.5,
+    "draw": [0, 1, 2, 3]
+  },
+  "docker": {
+    "file": "docker.svg",
+    "sha256": "1dc3f65bc4255375fc6c2c6fc7ab6159eb7083b372ff5925d63e0ce28676c7d5",
+    "source": "https://www.docker.com/app/uploads/brand/logo/docker-mark-ether.svg",
+    "read": "2026-11-29",
+    "threshold": 0.5
+  },
+  "fly": {
+    "file": "fly.svg",
+    "sha256": "c0db1160612daace64e76fca4664bd90e9d24dd1c9ca9c5d47bc767b6f2e73b0",
+    "source": "https://docs.fly.io/about/brand (https://mintcdn.com/fly-io/v-XOGeVK6s4rQ-4y/images/brand/brandmark-dark.svg)",
+    "read": "2026-11-29",
+    "threshold": 0.5,
+    "draw": [1]
+  },
+  "github": {
+    "file": "github.svg",
+    "sha256": "693d7abe6f899646cc2e96856723b45e95f71885a54910b2749f6decdf7e1ee1",
+    "source": "https://brand.github.com/foundations/logo (https://brand.github.com/GitHub_Logos.zip, sha256 e2a67d6cc51d990a52c46c1cf6bcab688db4830982174bca50e0be7a5c2f3194), GitHub Logos/SVG/GitHub_Invertocat_Black.svg",
+    "read": "2026-11-29",
+    "threshold": 0.5
+  },
+  "koyeb": {
+    "file": "koyeb.svg",
+    "sha256": "cda6e1a23bb3426733e8486b48cf04debafff1aa75d24160b3d3f2689cca1432",
+    "source": "https://www.koyeb.com/brand (https://www.koyeb.com/static/images/logos/koyeb-logomark-dark.svg)",
+    "read": "2026-11-29",
+    "threshold": 0.5
+  },
+  "openai": {
+    "file": "openai.svg",
+    "sha256": "75c1e9fffa5e8c437bec1d67197a73992bca45d166c6ff23215185dea8fae92a",
+    "source": "https://openai.com/brand/ (https://cdn.openai.com/brand/openai-logos.zip, sha256 c54e85ab5884228f89f0230dd8effa8d588cad78166fe954135f4afa553222db), OpenAI-logos/SVGs/OAI_OpenAI-Blossom_Black.svg",
+    "read": "2026-11-29",
+    "threshold": 0.45
+  },
+  "railway": {
+    "file": "railway.svg",
+    "sha256": "a09b7759ca3e50156117f9eb3843a4a5dd8eb727d379fa60dd20315797b390a9",
+    "source": "https://railway.com/brand/logo-dark.svg",
+    "read": "2026-11-29",
+    "threshold": 0.5
+  },
+  "render": {
+    "file": "render.svg",
+    "sha256": "c5f3790ed18ab18658cffae2bab49cc7e699955f534de013107f14f2f8398aed",
+    "source": "https://render.com/newsroom Brand Kit (https://cdn.sanity.io/files/hvk0tap5/production/40134cba8baae95e988e65d2a0675c2521e9c731.zip, sha256 052739f3bca966cd23326284e1eb7d402c53ae6f5d597a15523cccb7200805fc), Render Brand Kit/Logos/Black/Render logomark - Black.svg",
+    "read": "2026-11-29",
+    "threshold": 0.5
+  },
+  "rivet": {
+    "file": "rivet.svg",
+    "sha256": "9c5f26fa6277633e5b3a5ca98e22660166539a15b93664972f727efbc4af1e19",
+    "source": "https://rivet.dev/brand/ (https://rivet.dev/rivet-brand-kit.zip, sha256 d44c367345b226713d17683fe6dad5060c15176515dc9e77bb6669fcccdce529), rivet-icon.svg",
+    "read": "2026-11-29",
+    "threshold": 0.5,
+    "draw": [1, 2]
+  },
+  "vscode": {
+    "file": "vscode.svg",
+    "sha256": "74ad401c6487a0dc5af1f6b2935556ab2d3553ae45effc7e1697b4d117d046b6",
+    "source": "https://code.visualstudio.com/brand (https://code.visualstudio.com/assets/branding/visual-studio-code-icons.zip, sha256 04c5292a117bbc619f1ce574cc59b6c5e2e26374d6e64b92619e848612f2d9cb), visual-studio-code-icons/vscode.svg",
+    "read": "2026-11-29",
+    "threshold": 0.5,
+    "draw": [0]
+  }
+}

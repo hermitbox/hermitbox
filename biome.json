@@ -24,7 +24,8 @@
       "!site/.astro",
       "!site/.build",
       "!site/bun.lock",
-      "!site/public/design-system"
+      "!site/public/design-system",
+      "!site/logos/*.svg"
     ]
   },
   "formatter": {

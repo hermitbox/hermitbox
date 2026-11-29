@@ -72,6 +72,25 @@ precedence = "override"
 SPDX-FileCopyrightText = "Upstream contributors (see each retained notice)"
 SPDX-License-Identifier = "LicenseRef-Third-Party-Notices"
 
+# Product logos the docs sidebar draws (site/logos/sources.json), kept as their owners publish them.
+[[annotations]]
+path = "site/logos/*.svg"
+precedence = "override"
+SPDX-FileCopyrightText = "Each product's owner (see site/logos/sources.json)"
+SPDX-License-Identifier = "LicenseRef-Product-Marks"
+
+[[annotations]]
+path = "site/logos/coolify.svg"
+precedence = "override"
+SPDX-FileCopyrightText = "2025 Andras Bacsai"
+SPDX-License-Identifier = "Apache-2.0"
+
+[[annotations]]
+path = "site/notices/product-logos.txt"
+precedence = "override"
+SPDX-FileCopyrightText = "Upstream contributors (see each retained notice)"
+SPDX-License-Identifier = "LicenseRef-Third-Party-Notices"
+
 # The design system's fonts, vendored unchanged into the docs site (site/design-system.lock.json).
 [[annotations]]
 path = ["site/public/design-system/fonts/**", "site/public/OFL-1.1.txt"]

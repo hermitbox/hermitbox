@@ -11,9 +11,17 @@ import {
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
-import { checkSidebarIcons } from '../../site/src/tree-icons.ts'
+import { logoIcons } from '../../site/src/logos.ts'
+import { checkSidebarIcons, treeIcon } from '../../site/src/tree-icons.ts'
 import { checkLinks } from '../../site/tools/html.ts'
 import { titled, withoutFrame } from '../../site/tools/llms.ts'
+import {
+  cellPath,
+  checkLogos,
+  logoCells,
+  readSources,
+  renderLogos,
+} from '../../site/tools/logos.ts'
 import {
   checkAgentPrompts,
   hasSteps,
@@ -186,6 +194,11 @@ test('every sidebar entry resolves to an icon, named in the failure', () => {
     ],
   }
   checkSidebarIcons([{ label: 'Introduction', link: '/' }, guides], map)
+  // A product logo is an icon name like the design system's.
+  checkSidebarIcons([{ label: 'Introduction', link: '/' }, guides], {
+    ...map,
+    pages: { ...map.pages, 'guides/webhooks': 'cursor' },
+  })
   expect(() =>
     checkSidebarIcons([{ label: 'Changelog', link: '/changelog/' }, guides], {
       ...map,
@@ -213,4 +226,49 @@ test('every sidebar entry resolves to an icon, named in the failure', () => {
   expect(() =>
     checkSidebarIcons([{ label: 'Introduction', link: '/' }], map),
   ).toThrow('mapped page guides/webhooks is not in the sidebar')
+})
+
+test('the sidebar logos are what the converter makes of their sources', () => {
+  checkLogos()
+  expect(treeIcon('cursor')).toContain(logoIcons.cursor)
+  expect(treeIcon('cursor')).toContain('fill="currentColor"')
+  expect(() => checkLogos(`${renderLogos()}\n`)).toThrow('src/logos.ts')
+  const sources = readSources()
+  expect(() =>
+    renderLogos({
+      cursor: { ...sources.cursor, sha256: '0'.repeat(64) },
+    }),
+  ).toThrow('logos/cursor.svg differs')
+  expect(() => renderLogos({ cloud: sources.cursor })).toThrow(
+    'design system icon',
+  )
+})
+
+test('a logo is rasterised to unit rects by its covered share', () => {
+  // The left half and a sliver along the top: the half fills its cells, the sliver none.
+  const svg =
+    '<svg viewBox="0 0 24 24"><path d="M0 0h12v24H0z"/><path d="m12 0h12v.5H12Z"/></svg>'
+  const cells = logoCells(svg, 0.5)
+  expect(cells.every((row) => row.join() === cells[0].join())).toBe(true)
+  expect(cellPath(cells)).toStartWith('M0 0h6v1h-6zM0 1h6v1h-6z')
+  expect(cellPath(logoCells(svg, 0.01))).toStartWith('M0 0h12v1h-12z')
+  // Transforms, arcs, the evenodd rule and strokes, fitted to the grid by their bounds.
+  const ring =
+    '<svg><g transform="translate(5 5) scale(2)"><path fill-rule="evenodd" d="M0 6a6 6 0 1 0 12 0a6 6 0 1 0-12 0M3 6a3 3 0 1 0 6 0a3 3 0 1 0-6 0"/></g></svg>'
+  const hole = logoCells(ring, 0.5)
+  expect(hole[6][6]).toBe(false)
+  expect(hole[6][1]).toBe(true)
+  const outline = logoCells(
+    '<svg><rect x="1" y="1" width="10" height="10" fill="none" stroke="black" stroke-width="2"/><rect width="99" height="99" fill="white"/></svg>',
+    0.5,
+    [0],
+  )
+  expect(outline[0].every(Boolean)).toBe(true)
+  expect(outline[6][6]).toBe(false)
+  expect(() =>
+    logoCells('<svg><text>OS</text><path d="M0 0h1v1z"/></svg>', 0.5, [0]),
+  ).toThrow('text')
+  expect(() => logoCells('<svg><path d="M0 0h1v1z"/></svg>', 0.5, [3])).toThrow(
+    'no element 3',
+  )
 })
