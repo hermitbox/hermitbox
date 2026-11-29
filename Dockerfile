@@ -4,7 +4,7 @@
 # The default entrypoint chooses process isolation without an engine socket; --version and
 # explicit node subcommands delegate to /hermitboxd. All build bases are reviewed digest pins, each a
 # multi-platform index, so the same file builds the image natively on x86_64 and on aarch64.
-FROM mirror.gcr.io/library/rust:1.99.1-alpine3.24@sha256:27cd9befd4a05d6f6eb407c3e28365f5092f008bfc5946207cca76ae5179ef23 AS build
+FROM mirror.gcr.io/library/rust:1.100.0-alpine3.24@sha256:8d0e82abfdf9a38071e07cabc5afba4ddbe077631a80e4e742a760c38beadc33 AS build
 RUN apk add --no-cache musl-dev file
 WORKDIR /src
 # The dependencies compile in a layer of their own, from the workspace's manifests alone, so a
