@@ -1,13 +1,13 @@
 ---
-title: Use Hermitbox with your agent
-description: Connect Claude, Cursor, VS Code or Codex to Hermitbox through hermitbox mcp.
+title: Connect your agent
+description: Give Hermitbox to Claude, Cursor, VS Code, Codex or any MCP client through hermitbox mcp.
 ---
 
-# Use Hermitbox with your agent
+# Connect your agent
 
-Connect Claude, Cursor, VS Code, or Codex to Hermitbox through `hermitbox mcp` over stdio. On a
-machine where you ran `curl -fsSL https://hbx.sh | sh`, it reads the saved credentials
-automatically, so no key goes in any agent's config.
+Give Hermitbox to your AI agent with one prompt, or add `hermitbox mcp` to the agent yourself. On
+the machine where you ran the installer, `hermitbox mcp` reads the saved credentials, so no key
+goes in any agent's config.
 
 ## Ask your agent
 
@@ -24,7 +24,7 @@ Prove it works: create a sandbox, run `echo hello` in it, show me the output, th
 
 The ordinary-user install puts the CLI in `~/.local/bin/hermitbox`, and a root install puts it in
 `/usr/local/bin/hermitbox`. Agents started from a desktop might not have either on `PATH`, so each
-step below names the full path.
+command below names the full path.
 
 ## Claude
 
@@ -34,8 +34,9 @@ Claude Code adds the server for your user with one command:
 claude mcp add --transport stdio --scope user hermitbox -- ~/.local/bin/hermitbox mcp
 ```
 
-Check it with `claude mcp get hermitbox`. A one-click Claude Desktop extension is not published
-yet; in Claude Desktop, give Claude the prompt above.
+Check it with `claude mcp get hermitbox`. A Claude Desktop extension is not published yet, so in
+Claude Desktop, give Claude the prompt above. To reach a remote install, see
+[Claude](../integrations/claude.md).
 
 ## Cursor
 
@@ -48,6 +49,8 @@ Cursor expands `${userHome}` itself.
 { "command": "${userHome}/.local/bin/hermitbox", "args": ["mcp"] }
 ```
 
+To reach a remote install, see [Cursor](../integrations/cursor.md).
+
 ## VS Code
 
 VS Code adds the server to your user profile with one command:
@@ -56,23 +59,34 @@ VS Code adds the server to your user profile with one command:
 code --add-mcp "{\"name\":\"hermitbox\",\"type\":\"stdio\",\"command\":\"$HOME/.local/bin/hermitbox\",\"args\":[\"mcp\"]}"
 ```
 
-Copilot's agent mode lists the Hermitbox tools after a reload.
+Copilot's agent mode lists the Hermitbox tools after a reload. To reach a remote install, see
+[VS Code](../integrations/vscode.md).
 
 ## Codex
+
+Codex adds the server with one command:
 
 ```sh
 codex mcp add hermitbox -- ~/.local/bin/hermitbox mcp
 ```
 
-It lands in `~/.codex/config.toml` as `[mcp_servers.hermitbox]`.
+It lands in `~/.codex/config.toml` as `[mcp_servers.hermitbox]`. To reach a remote install, see
+[Codex](../integrations/codex.md).
 
 ## ChatGPT
 
 ChatGPT on the web connects to a public MCP endpoint over HTTPS. Hermitbox's MCP server listens
-only on this machine ([MCP](../reference/mcp.md)), so there is nothing for ChatGPT to add yet. Give the prompt
-to an agent that runs on your machine, or use Codex.
+only on this machine, so there is nothing for ChatGPT to add yet. Give the prompt to an agent that
+runs on your machine, or use Codex. See [ChatGPT](../integrations/chatgpt.md).
+
+## Any MCP client
+
+Add a stdio server whose command is `~/.local/bin/hermitbox` with the argument `mcp`. Each client
+names its settings file and variable syntax differently. [Any MCP client](../integrations/mcp.md)
+shows the configuration for a remote install.
 
 ## What the server offers
 
-[MCP](../reference/mcp.md) lists the tools, the loopback HTTP transport and their limits. Host admission
-enforces [tier limits](../reference/tiers.md); an agent cannot grant a capability the host lacks.
+[MCP tools](../reference/mcp.md) lists the tools, the loopback HTTP transport and their limits.
+Host admission enforces [tier limits](../reference/tiers.md), so an agent cannot grant a
+capability the host lacks.
