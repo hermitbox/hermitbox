@@ -17,10 +17,12 @@ use std::os::unix::fs::MetadataExt;
 use std::sync::OnceLock;
 
 /// The account files, read once: they name accounts, which a running daemon doesn't see change.
+/// Tests see none, so every group write is refused whatever host or user runs them; this module's
+/// own tests give `private_group` its files.
 fn accounts() -> &'static (String, String) {
     static FILES: OnceLock<(String, String)> = OnceLock::new();
     FILES.get_or_init(|| {
-        let read = |path| std::fs::read_to_string(path).unwrap_or_default();
+        let read = |path| if cfg!(test) { String::new() } else { std::fs::read_to_string(path).unwrap_or_default() };
         (read("/etc/passwd"), read("/etc/group"))
     })
 }
