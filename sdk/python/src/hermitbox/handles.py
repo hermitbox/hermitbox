@@ -24,7 +24,7 @@ from .run import CommandStream, AsyncCommandStream
 
 def _restarting(error):
     """While a sandbox restarts, the edge answers that its agent is unavailable."""
-    return isinstance(error,_httpx.TransportError) or error.status in (_HTTPStatus.BAD_GATEWAY,_HTTPStatus.SERVICE_UNAVAILABLE,_HTTPStatus.GATEWAY_TIMEOUT)
+    return isinstance(error,_httpx.TransportError) or error.code=='not_running' or error.status in (_HTTPStatus.BAD_GATEWAY,_HTTPStatus.SERVICE_UNAVAILABLE,_HTTPStatus.GATEWAY_TIMEOUT)
 
 class Snapshot:
     def __init__(self, http, view, sandbox): self._http,self._view,self._sandbox=http,view,sandbox
@@ -73,8 +73,16 @@ class Sandbox:
             return
         if self.state != 'running':
             raise HermitboxError(0, {'error': {'code': 'template_not_ready', 'message': 'Template sandbox is not running', 'details': {'sandboxId': self.id}}})
+        started = _time.monotonic()
+        asked = SDK_DEFAULTS['templateStepTimeoutSeconds'] if timeout is None else min(SDK_DEFAULTS['templateStepTimeoutSeconds'], seconds(timeout))
+        # A new or restarted sandbox's agent can take a while to answer, and its token with it.
+        while True:
+            try:self._agent.raw('/_hermitbox/health',timeout=max(started+asked-_time.monotonic(),0.001));break
+            except (HermitboxError,_httpx.TransportError) as error:
+                if not _restarting(error) or _time.monotonic()>started+asked:raise
+                _time.sleep(0.1)
         limit = _step_timeout(self.exec_limit_seconds())
-        deadline = _time.monotonic() + (limit if timeout is None else min(limit, seconds(timeout)))
+        deadline = started + min(limit, asked)
         # A sandbox that restarts as this runs cuts the check off: wait for its agent, check again.
         while True:
             while True:
@@ -182,8 +190,16 @@ class AsyncSandbox(Sandbox):
             return
         if self.state != 'running':
             raise HermitboxError(0, {'error': {'code': 'template_not_ready', 'message': 'Template sandbox is not running', 'details': {'sandboxId': self.id}}})
+        started = _time.monotonic()
+        asked = SDK_DEFAULTS['templateStepTimeoutSeconds'] if timeout is None else min(SDK_DEFAULTS['templateStepTimeoutSeconds'], seconds(timeout))
+        # A new or restarted sandbox's agent can take a while to answer, and its token with it.
+        while True:
+            try:await self._agent.raw('/_hermitbox/health',timeout=max(started+asked-_time.monotonic(),0.001));break
+            except (HermitboxError,_httpx.TransportError) as error:
+                if not _restarting(error) or _time.monotonic()>started+asked:raise
+                await _asyncio.sleep(0.1)
         limit = _step_timeout(await self.exec_limit_seconds())
-        deadline = _time.monotonic() + (limit if timeout is None else min(limit, seconds(timeout)))
+        deadline = started + min(limit, asked)
         while True:
             while True:
                 try:await self._agent.raw('/_hermitbox/health',timeout=max(deadline-_time.monotonic(),0.001));break
