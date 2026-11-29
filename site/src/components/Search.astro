@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 /** Search as the design system draws it: a prompt with pixel keycaps in the header, and a square
  * dialog (`.hb-dsearchbox`) whose results are tree rows, over the Pagefind index Starlight builds.
+ * It lives in the header, which persists across the client router's page swaps.
  * The empty state is the crab looking both ways. The offline review disables the button, as it
  * does inside any `site-search`. */
 import { routePath } from '../../tools/settings.ts'
@@ -40,10 +41,27 @@ import { routePath } from '../../tools/settings.ts'
   const base = import.meta.env.BASE_URL.replace(/\/?$/, '/')
   const shown = 8
 
+  // The header persists across page swaps, which moves this element and may call
+  // connectedCallback again: it binds once. The shortcut belongs to the document, bound once.
+  addEventListener('keydown', (event) => {
+    if (!((event.metaKey || event.ctrlKey) && event.key === 'k')) return
+    const dialog = document.querySelector<HTMLDialogElement>('site-search dialog')
+    if (!dialog) return
+    event.preventDefault()
+    if (dialog.open) dialog.close()
+    else document.querySelector<HTMLButtonElement>('[data-open-search]')?.click()
+  })
+  document.addEventListener('astro:before-preparation', () =>
+    document.querySelector<HTMLDialogElement>('site-search dialog')?.close(),
+  )
+
   class SiteSearch extends HTMLElement {
     #pagefind: Promise<Pagefind> | undefined
     #player: Player | undefined
+    #bound = false
     connectedCallback() {
+      if (this.#bound) return
+      this.#bound = true
       const open = this.querySelector<HTMLButtonElement>('[data-open-search]')
       const dialog = this.querySelector('dialog')
       const input = this.querySelector<HTMLInputElement>('[data-search-input]')
@@ -62,15 +80,9 @@ import { routePath } from '../../tools/settings.ts'
       }
       open.addEventListener('click', show)
       open.disabled = false
-      addEventListener('keydown', (event) => {
-        if ((event.metaKey || event.ctrlKey) && event.key === 'k') {
-          event.preventDefault()
-          if (dialog.open) dialog.close()
-          else show()
-        }
-      })
       dialog.addEventListener('click', (event) => {
-        if (event.target === dialog) dialog.close()
+        const target = event.target as Element
+        if (target === dialog || target.closest('a[href]')) dialog.close()
       })
       const rows = () => [...list.querySelectorAll<HTMLAnchorElement>('a[data-row]')]
       const select = (row: HTMLAnchorElement | undefined) => {

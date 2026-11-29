@@ -1,9 +1,10 @@
 ---
 // SPDX-License-Identifier: AGPL-3.0-only
 /** Starlight's head, plus each page's Markdown twin and the llms.txt index for agents, the fonts
- * the first screen draws with (preloaded, so they arrive with the stylesheet instead of after it).
- * The 404
+ * the first screen draws with (preloaded, so they arrive with the stylesheet instead of after it),
+ * and Astro's client router, which swaps only the article and the rail between pages. The 404
  * page has no canonical address of its own, so its canonical link is left out. */
+import { ClientRouter } from 'astro:transitions'
 import { designFont } from '../../tools/design.ts'
 import { twinPath } from '../../tools/llms.ts'
 import { routePath } from '../../tools/settings.ts'
@@ -33,3 +34,4 @@ const fonts = [
 {twin && <link rel="alternate" type="text/markdown" href={twin} title="This page as Markdown" />}
 <link rel="describedby" type="text/markdown" href={`${routePath('index')}llms.txt`} />
 {fonts.map((href) => <link rel="preload" as="font" type="font/woff2" href={href} crossorigin />)}
+<ClientRouter />

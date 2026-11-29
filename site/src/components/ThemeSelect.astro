@@ -24,6 +24,8 @@ const choices = [
   })()
 </script>
 <script>
+  import type { TransitionBeforeSwapEvent } from 'astro:transitions/client'
+
   type Choice = 'dark' | 'light' | 'auto'
   const key = 'starlight-theme'
   const light = matchMedia('(prefers-color-scheme: light)')
@@ -35,28 +37,39 @@ const choices = [
       return 'auto'
     }
   }
+  const resolved = (choice: Choice) =>
+    choice === 'auto' ? (light.matches ? 'light' : 'dark') : choice
   const show = (choice: Choice) => {
-    document.documentElement.dataset.theme =
-      choice === 'auto' ? (light.matches ? 'light' : 'dark') : choice
+    document.documentElement.dataset.theme = resolved(choice)
     for (const button of document.querySelectorAll<HTMLElement>(
       '[data-hb-theme] button',
     ))
-      button.setAttribute('aria-pressed', String(button.dataset.choice === choice))
+      button.setAttribute(
+        'aria-pressed',
+        String(button.dataset.choice === choice),
+      )
   }
-  const choose = (choice: Choice) => {
+  // Bound once, on the document: the switches persist across page swaps, and the drawer's copy
+  // may be new after a page without the tree.
+  document.addEventListener('click', (event) => {
+    const button = (event.target as Element).closest<HTMLElement>(
+      '[data-hb-theme] button',
+    )
+    if (!button) return
+    const choice = (button.dataset.choice as Choice) ?? 'auto'
     try {
       localStorage.setItem(key, choice === 'auto' ? '' : choice)
     } catch {}
     show(choice)
-  }
-  for (const button of document.querySelectorAll<HTMLElement>(
-    '[data-hb-theme] button',
-  ))
-    button.addEventListener('click', () =>
-      choose((button.dataset.choice as Choice) ?? 'auto'),
-    )
+  })
   light.addEventListener('change', () => {
     if (load() === 'auto') show('auto')
   })
-  show(load())
+  // A swapped page arrives with Starlight's default `data-theme`; it takes the reader's theme
+  // before it is shown, so deep and paper never flash.
+  document.addEventListener('astro:before-swap', (event) => {
+    const { newDocument } = event as TransitionBeforeSwapEvent
+    newDocument.documentElement.dataset.theme = resolved(load())
+  })
+  document.addEventListener('astro:page-load', () => show(load()))
 </script>

@@ -17,6 +17,8 @@ export default defineConfig({
   outDir: `./dist/v${version}`,
   trailingSlash: 'always',
   build: { inlineStylesheets: 'always' },
+  // Links load on hover, and the client router swaps only what changes between pages.
+  prefetch: { prefetchAll: true, defaultStrategy: 'hover' },
   // Code is deep water in both themes, in the design system's code tokens and code frame.
   markdown: {
     shikiConfig: { theme: deepWater, transformers: [codeFrame] },

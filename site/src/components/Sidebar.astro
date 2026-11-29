@@ -33,15 +33,36 @@ const open = (entry: Extract<SidebarEntry, { type: 'group' }>) =>
 ))}
 <div class="hb-tree__foot">hermitbox {version} · AGPL-3.0<div class="hb-tree__theme"><ThemeSelect /></div></div>
 <script>
-  for (const header of document.querySelectorAll<HTMLElement>('.hb-tree__hd')) {
-    header.addEventListener('click', () => {
-      const group = header.closest('.hb-tree__grp')
-      if (!group) return
-      const open = !group.hasAttribute('data-open')
-      group.toggleAttribute('data-open', open)
-      header.setAttribute('aria-expanded', String(open))
-      const toggle = header.querySelector('.hb-tree__tog')
-      if (toggle) toggle.textContent = open ? '−' : `+${header.dataset.count}`
-    })
+  // The tree persists across page swaps, so its toggles are bound once, on the document, and the
+  // current page (the crab, its group, the groups open around it) is marked again on each page.
+  const show = (header: HTMLElement, open: boolean) => {
+    header.closest('.hb-tree__grp')?.toggleAttribute('data-open', open)
+    header.setAttribute('aria-expanded', String(open))
+    const toggle = header.querySelector('.hb-tree__tog')
+    if (toggle) toggle.textContent = open ? '−' : `+${header.dataset.count}`
   }
+  document.addEventListener('click', (event) => {
+    const header = (event.target as Element).closest<HTMLElement>(
+      '.hb-tree__hd',
+    )
+    const group = header?.closest('.hb-tree__grp')
+    if (header && group) show(header, !group.hasAttribute('data-open'))
+  })
+  const mark = () => {
+    const here = location.pathname
+    for (const link of document.querySelectorAll<HTMLAnchorElement>(
+      '.hb-tree a[href]',
+    )) {
+      if (new URL(link.href).pathname === here)
+        link.setAttribute('aria-current', 'page')
+      else link.removeAttribute('aria-current')
+    }
+    for (const group of document.querySelectorAll('.hb-tree .hb-tree__grp')) {
+      const current = group.querySelector('a[aria-current="page"]') !== null
+      group.toggleAttribute('data-current', current)
+      const header = group.querySelector<HTMLElement>(':scope > .hb-tree__hd')
+      if (current && header) show(header, true)
+    }
+  }
+  document.addEventListener('astro:page-load', mark)
 </script>
