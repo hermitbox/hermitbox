@@ -126,7 +126,7 @@ coverage, so use the server preset on the engine host for image workloads.
 ## Platform that runs images
 
 ```sh
-docker run -p 8080:8080 -v hermitbox:/var/lib/hermitbox ghcr.io/hermitbox/hermitbox:0.2.1
+docker run -p 8080:8080 -v hermitbox:/var/lib/hermitbox ghcr.io/hermitbox/hermitbox:0.2.2
 ```
 
 The same supervisor runs inside the release image. The first key appears once in its log. Keep the
