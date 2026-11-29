@@ -9,8 +9,11 @@
 
 <p>
   <a href="https://github.com/hermitbox/hermitbox#readme">Hermitbox</a> ·
-  <a href="https://github.com/hermitbox/hermitbox/blob/main/docs/README.md">Docs</a>
+  <a href="https://docs.hermitbox.dev/">Docs</a>
 </p>
+
+Run and manage Hermitbox sandboxes from Python, synchronously or with asyncio. Create sandboxes, run
+commands, stream output, transfer files, snapshot, and fork over the Hermitbox API.
 
 ## Install
 
@@ -55,27 +58,31 @@ On a host whose default tier is `process` or `wasm`, leave out `image`.
 
 ## Reference
 
-Durations are positive seconds or `s`, `m`, `h`, `d` strings. String commands use `sh -c`;
-argv bypasses the shell. Commands default to persistent storage; `cwd` overrides it.
-Paths are relative to persistent storage (`/data`). Binary data streams through the agent while
-running and through the node while stopped. No shell tools are required for file operations.
-Commands receive one generated idempotency key per call; no mutation retries automatically.
-Output capture and observation queues are bounded. Overflow is explicit; the result remains
-available. A missing exit is an unknown outcome. Disconnect does not terminate the process.
-`HermitboxError` preserves status, code and details. Credentials never enter serialized views.
+Durations are positive seconds or `s`, `m`, `h`, `d` strings. String commands use `sh -c`, and
+argv bypasses the shell. Commands run in persistent storage unless `cwd` overrides it.
 
-Use `async with Hermitbox(url=..., key=...) as hermitbox` for asynchronous handles with the same names.
-Await I/O methods and `run`; use `async for` on streams. `stream.result()` is awaited.
-Sync `run` returns `RunResult` immediately after completion; it needs no `wait()` call.
-Python result fields use snake_case (`timed_out`, `stdout_truncated`, `duration_ms`).
-Create/process identity uses `key=`, options use keyword arguments, and `timeout=` accepts durations.
+Paths are relative to persistent storage (`/data`). Binary data streams through the agent while the
+sandbox runs and through the node while it is stopped. File operations need no shell tools.
+
+Each call carries one generated idempotency key, and no mutation retries automatically. Output
+capture and observation queues are bounded: overflow is explicit, and the result stays available.
+
+A missing exit is an unknown outcome, and a disconnect does not end the process. `HermitboxError`
+keeps the status, code and details. Credentials never enter serialized views.
+
+Use `async with Hermitbox(url=..., key=...) as hb:` for asynchronous handles with the same names.
+Await I/O methods, `run` and `stream.result()`, and use `async for` on streams.
+
+Sync `run` returns a `RunResult` once the command completes, with no `wait()` call. Result fields
+use snake_case (`timed_out`, `stdout_truncated`, `duration_ms`). Create and process identity uses
+`key=`, options are keyword arguments, and `timeout=` accepts durations.
 
 | Method | Behavior |
 | --- | --- |
-| `hermitbox.sandbox(options \| id)` | Create with env, labels, name, workdir, user, autoDelete, egress, metadata or repo; name-only looks up; lookup wakes unless wake:false. |
-| `hermitbox.sandboxes(filters)` | Filter project handles by name, labels and state. |
-| `hermitbox.project()` | Project usage and limits. |
-| `hermitbox.run(image, command, options)` | Create, run and delete in a finally block. |
+| `hb.sandbox(id \| **options)` | Create with `env`, `labels`, `name`, `workdir`, `user`, `autoDelete`, `egress`, `metadata` or `repo`; `name=` alone looks up; lookup wakes unless `wake=False`. |
+| `hb.sandboxes(filters)` | Filter project handles by name, labels and state. |
+| `hb.project()` | Project usage and limits. |
+| `hb.run(image, command, options)` | Create, run and delete in a finally block. |
 | `box.run(command, options)` | Start now; return the result (a native asyncio Task on the async handle). |
 | `box.stream(command, options)` | Start now; iterate live chunks once, synchronously or asynchronously. |
 | `stream.lines()` | Iterate complete stdout/stderr lines. |
@@ -126,12 +133,12 @@ Create/process identity uses `key=`, options use keyword arguments, and `timeout
 | `files.list(path)` | List directory entries. |
 | `files.stat(path)` | Read file metadata. |
 | `files.mkdir(path)` | Create directories. |
-| `files.move(from, to)` | Move a persistent entry. |
+| `files.move(source, target)` | Move a persistent entry. |
 | `files.delete(path)` | Delete a persistent entry. |
 | `files.watch(path)` | Ready frame, then bounded changes. |
 | `files.url(path, method)` | Grant one file operation for at most one minute. |
-| `files.upload(local, remote, options)` | Stream caller disk to the sandbox with onProgress. |
-| `files.download(remote, local, options)` | Stream to caller disk with onProgress. |
+| `files.upload(local, remote, options)` | Stream caller disk to the sandbox with `on_progress`. |
+| `files.download(remote, local, options)` | Stream to caller disk with `on_progress`. |
 | `box.processes()` | List retained process handles. |
 | `box.kill_all()` | Signal all running processes once. |
 | `process.wait_for_port(port, options)` | Await owned TCP or HTTP readiness; timeout and early exit differ. |
@@ -152,7 +159,7 @@ Create/process identity uses `key=`, options use keyword arguments, and `timeout
 | `box.git.clone(url, options)` | Clone public/HTTPS credentials with path, branch and depth. |
 | `box.git.status()` | Parsed clean flag and entries, plus raw result. |
 | `box.git.diff(options)` | Parsed patch, optionally staged, plus raw result. |
-| `box.git.branch(name?)` | List or create branches, plus raw result. |
+| `box.git.branch(name=None)` | List or create branches, plus raw result. |
 | `box.git.checkout(ref, options)` | Checkout or create a branch, plus raw result. |
 | `box.git.add(paths)` | Stage paths without shell interpolation. |
 | `box.git.commit(message, options)` | Commit with optional author; return hash and raw result. |
@@ -164,52 +171,62 @@ Create/process identity uses `key=`, options use keyword arguments, and `timeout
 | `box.set_idle(duration)` | Set the idle timeout within the project ceiling. |
 | `box.metrics(options)` | Latest node sample, or retained minute series with since. |
 | `box.wait_until(state, timeout)` | Poll the public state until reached or timed out. |
-| `hermitbox.template(options)` | Build copy/run/ready on a node with from_, publish a snapshot version. |
+| `hb.template(options)` | Build copy/run/ready on a node with from_, publish a snapshot version. |
 | `template.rebuild()` | Build a new immutable version from the same local context. |
-| `hermitbox.templates()` | List project template versions. |
-| `hermitbox.webhook(options)` | Register lifecycle delivery and show its secret once. |
-| `hermitbox.webhooks()` | List registrations without secrets. |
+| `hb.templates()` | List project template versions. |
+| `hb.webhook(options)` | Register lifecycle delivery and show its secret once. |
+| `hb.webhooks()` | List registrations without secrets. |
 | `webhook.delete()` | Delete this registration. |
 | `webhook.deadletters()` | Inspect exhausted deliveries. |
 
 Handles expose `id`, `state`, `isolation`, `units` and `files`. Option and result models are
-exported alongside the seven handle/error classes. Models come from the committed OpenAPI;
-`python sdk/python/generate.py check` checks generation with the pinned generator lock.
+exported alongside the seven handle and error classes. Models come from the committed OpenAPI.
 See [agent security](../../docs/agent.md) and [tiers](../../docs/tiers.md).
 
-Git defaults to `repo`; clone changes that handle’s path. Tokens use a one-call credential helper, never a credential file. Public clone requires permitted internet and Git in the image/userland (the wasm Git package is staged on demand).
-Shells use serialized pipes with independent stdout/stderr markers. Search/tar budgets and link refusals are in [agent security](../../docs/agent.md).
-Container hostname egress requires the advertised host firewall feature; process sandboxes take it where their node announces kernel network policy ([bpf](../../docs/bpf.md)), and wasm refuses it with the tier named. Webhook signatures and retry limits are in [the API reference](../../docs/api.md).
-Git clone/push/pull default to five minutes; other Git operations use the normal command budget. Every method accepts a timeout override. Wasm clones keep metadata in persistent guest storage and checkout files in data; both survive stop and snapshots. Automatic background maintenance and all Git trace destinations are disabled during helper calls.
+Git works in `repo` by default, and a clone changes that handle's path. Tokens go through a
+one-call credential helper, never a credential file. A public clone needs permitted internet access
+and Git in the image or userland; the wasm tier stages its Git package on demand.
 
+Git clone, push and pull default to five minutes, and other Git operations use the normal command
+budget. Every method accepts a timeout override. Background maintenance and every Git trace
+destination stay off during helper calls.
 
-With the sandbox root in scope, the AI tools can also snapshot, fork an owned
-snapshot, sleep and wake the bound sandbox. Read-only access and subdirectory
-scopes omit these whole-sandbox actions.
+Wasm clones keep metadata in persistent guest storage and checkout files in data, and both survive
+stop and snapshots.
 
-### Anthropic Messages SDK
+Shells use serialized pipes with independent stdout and stderr markers. Search and tar budgets and
+link refusals are in [agent security](../../docs/agent.md).
 
-Install `hermitbox[ai-anthropic]` and pass an existing asynchronous sandbox
-handle to `hermitbox_tools(box)` from `hermitbox.ai.anthropic`. The tools read,
-write, list and search sandbox files. Set `read_only=True` or pass an `allow`
-list of tool names to limit access, and `cwd="project"` to scope the paths.
-[Messages runner example](../../examples/ai-anthropic/read_project.py)
+Container hostname egress needs the host firewall feature its node advertises. Process sandboxes
+take it where their node announces kernel network policy ([bpf](../../docs/bpf.md)), and wasm refuses
+it, naming the tier. Webhook signatures and retry limits are in [the API reference](../../docs/api.md).
 
+## AI integrations
+
+Each adapter's `hermitbox_tools(box)` takes an existing asynchronous sandbox handle. Its tools read,
+write, list and search sandbox files. Set `read_only=True` or pass an `allow` list of tool names to
+limit access, and `cwd="src"` to scope the paths.
+
+With the sandbox root in scope, the AI tools can also snapshot, fork an owned snapshot, sleep and
+wake the bound sandbox. Read-only access and subdirectory scopes omit these whole-sandbox actions.
 
 ### OpenAI Agents SDK
 
 Install `hermitbox[ai-openai]` and pass the tools from
-`hermitbox.ai.openai.hermitbox_tools(box)` to an Agent. The same directory
-and tool selection options apply.
+`hermitbox.ai.openai.hermitbox_tools(box)` to an Agent.
 [Agents runner example](../../examples/ai-openai/read_project.py)
 
+### Anthropic Messages SDK
+
+Install `hermitbox[ai-anthropic]` and pass the tools from
+`hermitbox.ai.anthropic.hermitbox_tools(box)` to the Messages tool runner.
+[Messages runner example](../../examples/ai-anthropic/read_project.py)
 
 ### Pydantic AI
 
 Install `hermitbox[ai-pydantic]` and pass
 `hermitbox.ai.pydantic.hermitbox_tools(box)` as an Agent's `tools`.
 [Pydantic AI example](../../examples/ai-pydantic/read_project.py)
-
 
 ### LangChain and LangGraph
 
@@ -218,6 +235,8 @@ Install `hermitbox[ai-langchain]`. The LangChain structured tools returned by
 LangChain agents. With `stream_mode="custom"`, project tasks emit bounded stdout
 and stderr chunks as they arrive. The tool result includes the exit status.
 [LangGraph-backed agent example](../../examples/ai-langchain/read_project.py)
+
+### LlamaIndex
 
 Install `hermitbox[ai-llamaindex]` to pass the tools returned by
 `hermitbox.ai.llamaindex.hermitbox_tools` to a LlamaIndex function agent.
@@ -235,11 +254,14 @@ Install `hermitbox[ai-adk]` for Google ADK tools. The ADK selects
 websockets 15.0.1. The regular SDK also supports 17.4.
 [ADK example](../../examples/ai-adk/read_project.py)
 
+### Commands and ports
+
 For project tasks, `hermitbox_tools(box, commands=[['npm', 'test']], ports=[3000])` lets the model run
 that exact argument vector and open the selected preview port. The run tool waits for the exit
-status. A background start returns a process ID for the output tool. Results include a truncation
-flag and a pointer to the SDK stream when output exceeds the model's budget. Read-only and
-subdirectory catalogs omit task and preview tools.
+status, and a background start returns a process ID for the output tool.
+
+Results include a truncation flag and a pointer to the SDK stream when output exceeds the model's
+budget. Read-only and subdirectory catalogs omit task and preview tools.
 
 <p align="center">
   <picture>

@@ -5,10 +5,9 @@ description: Connect Claude, Cursor, VS Code or Codex to Hermitbox through hermi
 
 # Use Hermitbox with your agent
 
-`hermitbox mcp` is an MCP server over stdio. After `curl -fsSL https://hbx.sh | sh`, it reads the
-credentials the installer saved, so no key goes in any agent's config. The ordinary-user install
-puts the CLI in `~/.local/bin/hermitbox`; a root install puts it in `/usr/local/bin/hermitbox`.
-Agents started from a desktop may not have either on `PATH`, so each step names the full path.
+Connect Claude, Cursor, VS Code, or Codex to Hermitbox through `hermitbox mcp` over stdio. On a
+machine where you ran `curl -fsSL https://hbx.sh | sh`, it reads the saved credentials
+automatically, so no key goes in any agent's config.
 
 ## Ask your agent
 
@@ -22,6 +21,10 @@ It reads the credentials the installer saved, so never copy a key into a config 
 For anything else, follow https://docs.hermitbox.dev/llms.txt.
 Prove it works: create a sandbox, run `echo hello` in it, show me the output, then delete it.
 ```
+
+The ordinary-user install puts the CLI in `~/.local/bin/hermitbox`, and a root install puts it in
+`/usr/local/bin/hermitbox`. Agents started from a desktop might not have either on `PATH`, so each
+step below names the full path.
 
 ## Claude
 
@@ -53,7 +56,7 @@ VS Code adds the server to your user profile with one command:
 code --add-mcp "{\"name\":\"hermitbox\",\"type\":\"stdio\",\"command\":\"$HOME/.local/bin/hermitbox\",\"args\":[\"mcp\"]}"
 ```
 
-Copilot's agent mode lists the hermitbox tools after a reload.
+Copilot's agent mode lists the Hermitbox tools after a reload.
 
 ## Codex
 

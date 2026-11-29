@@ -1,11 +1,8 @@
 # Architecture
 
-hermitboxd runs containers, restricted native process trees or agentOS WebAssembly VMs and owns
-their local files. Control owns desired sandbox state,
-placement epochs and the Postgres ledger, and reaches hosts only through hermitboxd's mutual-TLS API.
-Edge is the public entry point: it polls routes, reads TLS SNI or HTTP Host (or uses a dedicated
-TCP port), holds bytes while control wakes a sandbox, then relays them. Applications receive
-no platform greeting and need no application-specific integration.
+`hermitboxd` runs sandboxes on each host and owns their local files. Control owns desired sandbox
+state, placement epochs and the Postgres ledger, and reaches hosts only through `hermitboxd`'s
+mutual-TLS API.
 
 ```mermaid
 flowchart LR
@@ -18,6 +15,10 @@ flowchart LR
   hermitboxd --> Sandbox
   hermitboxd -->|presigned transfers| S3
 ```
+
+Edge is the public entry point: it polls routes, reads TLS SNI or HTTP Host (or uses a dedicated
+TCP port), holds bytes while control wakes a sandbox, then relays them. Applications receive
+no platform greeting and need no application-specific integration.
 
 Make persists intent before asking a node, then places and boots (or provisions stopped).
 Sleep keeps data and tries to suspend process memory; without that node feature it stops.
@@ -34,26 +35,35 @@ removes data and snapshots too.
 
 Prices come from operator/provider configuration, never product constants. Suspension still
 uses memory; stopped sandboxes still use local disk; resting copies use store space and transfer
-requests. XFS reflink shares unchanged blocks; other filesystems may require a full copy.
-The container tier fixes capabilities, filesystem mounts, network rules and allowed image prefixes
-through host policy. The process tier uses the bundled userland, Landlock, seccomp, rlimits and
-sampled resident memory without creating namespaces; its weaker boundary is described in
-[process-tier.md](process-tier.md). The wasm tier uses a virtual kernel with WebAssembly and V8
-in a shared unprivileged sidecar; SQLite and the explicit data mount survive recreation, while
-processes and terminals end on sleep. Its limits and API mapping are in [agentos.md](agentos.md).
-The vm tier boots each sandbox in a Firecracker virtual machine with its own kernel. A node
-announces it only where KVM works for hermitboxd's ordinary user and a signed installation supplies
-its bundle; a root node serves it only through the separate VM worker service ([vm.md](vm.md)). [tiers.md](tiers.md) compares the
-tiers. Placement enforces the requested isolation tier. A sandbox request cannot loosen host
-policy. Workload ports are private; only configured control/edge sources may dial them.
+requests. XFS reflink shares unchanged blocks; other filesystems make a full copy.
 
-An epoch names one placement. Every mutating node request carries blocklyd-epoch; older handles
+## Isolation tiers
+
+- **Container** fixes capabilities, filesystem mounts, network rules and allowed image prefixes
+  through host policy.
+- **Process** uses the bundled userland, Landlock, seccomp, rlimits and sampled resident memory
+  without creating namespaces; its weaker boundary is described in
+  [process-tier.md](process-tier.md).
+- **Wasm** uses a virtual kernel with WebAssembly and V8 in a shared unprivileged sidecar; SQLite
+  and the explicit data mount survive recreation, while processes and terminals end on sleep. Its
+  limits and API mapping are in [agentos.md](agentos.md).
+- **VM** boots each sandbox in a Firecracker virtual machine with its own kernel. A node announces
+  it only where KVM works for `hermitboxd`'s ordinary user and a signed installation supplies its
+  bundle; a root node serves it only through the separate VM worker service ([vm.md](vm.md)).
+
+[tiers.md](tiers.md) compares the tiers. Placement enforces the requested isolation tier. A
+sandbox request cannot loosen host policy. Workload ports are private; only configured
+control/edge sources can dial them.
+
+## Epochs and failures
+
+An epoch names one placement. Every mutating node request carries `blocklyd-epoch`; older handles
 cannot affect a newer copy. Moves fence and retire the old copy, and the edge closes connections
 from older epochs. The control execution lease permits autonomous restart only while current;
 its expiry does not stop an already running sandbox. Operator-confirmed loss remains necessary
 for failover when the optional store lease is off.
 
-| Failure | hermitbox behavior | Caller sees |
+| Failure | Hermitbox behavior | Caller sees |
 | --- | --- | --- |
 | Daemon crash | Containers continue; the owned wasm worker stops, retaining files for a fresh control ensure | Operations wait/fail; data stays |
 | Docker restart | live-restore keeps containers; otherwise report stopped/crashed | Unavailable operations until recovery |
@@ -69,6 +79,7 @@ for failover when the optional store lease is off.
 
 The node protocol keeps its original v1 wire/on-disk names. Rust generates node OpenAPI;
 Zod generates public and edge contracts; clients and documentation are checked for drift.
+
 Control's durable create identity survives retries, while uncertain execs are never replayed
 blindly. Secrets are excluded from views/events and node digests, and API keys are hash-only.
 See [protocol.md](protocol.md) for exact node semantics, [operations.md](operations.md) for

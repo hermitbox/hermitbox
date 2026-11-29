@@ -6,38 +6,38 @@ latency, memory and capacity measurements are in [tiers.md](tiers.md).
 ## Interpreter execution
 
 These samples come from one Linux x86_64 development host, through authenticated agent HTTP on
-loopback. Both sides use CPython 3.12.14 and the same pinned scientific wheels. The baseline
-launches a fresh Python process with NumPy, pandas and pyplot imported, measured directly at its
-supervisor without HTTP overhead, which favours the baseline. A fresh process has no kernel to
-reuse or restart, so those rows have no baseline. CPU and database checks ran on the same host;
-these are observations, not a capacity claim for a dedicated machine.
+loopback.
 
 | Operation | Fresh process p50 / p90 ms | Persistent kernel p50 / p90 ms |
 | --- | --- | --- |
-| Trivial `1+1` | 1237.4 / 2428.3 | 13.1 / 30.7 |
+| Minimal `1+1` | 1237.4 / 2428.3 | 13.1 / 30.7 |
 | PNG chart | 1943.6 / 2733.0 | 435.8 / 559.0 |
 | First execution after reusing `python()` | Unavailable | 16.5 / 32.7 |
 | Restart and Jupyter-ready handshake | Unavailable | 3530.3 / 5345.8 |
 
-Both p90 budgets hold: trivial execution below 50 ms, a chart below 1 second.
-[The collector](../agent/examples/kernel-bench.rs) executes and validates every sample, with
-the same TCP_NODELAY setting as the real bootstrap.
+Both p90 budgets hold: minimal execution below 50 ms, a chart below 1 second.
 
-The deployment cohort runs in [the end-to-end suite](../control/e2e/interpreter.e2e.test.ts),
-through the real control and edge. Its sandboxes request four default units (one CPU core,
-2 GiB); the collector sets these explicitly, so the budgets are not attributed to an unspecified
-CPU quota. CI uploads every observation as `interpreter-measurements` and prints p50 and p90 in
-the job summary.
+Both sides use CPython 3.12.14 and the same pinned scientific wheels. The baseline launches a
+fresh Python process with NumPy, pandas and pyplot imported, measured directly at its supervisor
+without HTTP overhead, which favours the baseline. A fresh process has no kernel to reuse or
+restart, so those rows have no baseline.
+
+CPU and database checks ran on the same host. These are observations, not a capacity claim for a
+dedicated machine.
+
+The deployment cohort runs through the real control and edge. Its sandboxes request four default
+units (one CPU core, 2 GiB); the collector sets these explicitly, so the budgets are not
+attributed to an unspecified CPU quota.
 
 | Operation | n | p50 ms | p90 ms |
 | --- | --- | --- | --- |
 | First run after `python()` on a warm-template clone | 30 | 5.8 | 6.2 |
-| Trivial `1+1`, loopback | 30 | 5.1 | 5.7 |
+| Minimal `1+1`, loopback | 30 | 5.1 | 5.7 |
 | PNG chart, loopback | 30 | 156.4 | 162.0 |
 | Restart and ready handshake, loopback | 30 | 1621.3 | 1651.6 |
 
 The first-run timer starts after `python()` opens the warmed kernel; it does not measure sandbox
-creation. With a single default unit instead of four, the trivial loopback p90 is 81.6 ms, over
+creation. With a single default unit instead of four, the minimal loopback p90 is 81.6 ms, over
 the 50 ms budget.
 
 ## Native tools
@@ -45,8 +45,7 @@ the 50 ms budget.
 The native deployment suite collects warm-template create-to-first-PNG samples for the desktop
 and the browser through the real control and edge, at four default units (one CPU core,
 2 GiB). Browser time includes starting its local deterministic page server and rendering the
-page. CI uploads the report as `native-tools-measurements` and prints p50 and p90 in the job
-summary.
+page.
 
 | Operation | n | p50 ms | p90 ms |
 | --- | --- | --- | --- |
@@ -79,11 +78,23 @@ sorted thirty-sample cohort.
 
 Images, templates and the native bundle are cached before timing. Each fresh process supervisor
 still verifies its bundle's complete inventory. Both tiers request four default units; containers
-enforce one CPU core and 2 GiB, while process CPU and memory guarantees are off. The tiers run on
-separate hosted runners, and the process tier's cohorts on three runners at once, each cohort whole
-on one; their report is joined only when the runners' host facts agree. The process tier runs as an
-ordinary installed account on x86_64 with host glibc 2.39, Landlock ABI 8 and no engine access,
-driven through TypeScript, the CLI and both Python SDK modes over the HTTP-only edge.
+enforce one CPU core and 2 GiB, while process CPU and memory guarantees are off.
 
-On the container tier, the interpreter execution budgets hold in the same run: trivial p90
+The tiers run on separate hosted runners, and the process tier's cohorts on three runners at once,
+each cohort whole on one; their report is joined only when the runners' host facts agree. The
+process tier runs as an ordinary installed account on x86_64 with host glibc 2.39, Landlock ABI 8
+and no engine access. It is driven through TypeScript, the CLI and both Python SDK modes over the
+HTTP-only edge.
+
+On the container tier, the interpreter execution budgets hold in the same run: minimal p90
 3.8 ms and chart p90 111.9 ms, with the clock points and limits of the deployment cohort above.
+
+## How this is tested
+
+- [The interpreter collector](../agent/examples/kernel-bench.rs) executes and validates every
+  sample, with the same TCP_NODELAY setting as the real bootstrap.
+- The deployment cohort runs in [the end-to-end suite](../control/e2e/interpreter.e2e.test.ts).
+  CI uploads every observation as `interpreter-measurements` and prints p50 and p90 in the job
+  summary.
+- The native deployment suite's report is uploaded as `native-tools-measurements`, with p50 and
+  p90 in the job summary.

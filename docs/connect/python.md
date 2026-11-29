@@ -2,6 +2,10 @@
 title: Connect Python
 ---
 
+# Connect Python
+
+Create a sandbox, run a command, and delete it from Python with the Hermitbox SDK.
+
 1. Install `hermitbox` in your application's Python environment.
 2. Set `HERMITBOX_API_URL` and `HERMITBOX_API_KEY` in that process's private environment.
 3. Run this with the same Python interpreter.

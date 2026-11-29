@@ -9,50 +9,72 @@
 
 <p>
   <a href="../../README.md">Hermitbox</a> ·
-  <a href="../../docs/README.md">Docs</a>
+  <a href="https://docs.hermitbox.dev/">Docs</a>
 </p>
 
 This bundle runs the process tier's browser and Python/Node kernels for an ordinary user,
-without Docker. Its inputs are upstream distributions that relocate by design: python-build-standalone CPython 3.12.16 (20261110), Node's official 24.22.1
-tarball and Chrome Headless Shell 158.0.8127.18. [artifacts.json](artifacts.json) pins every
-archive by SHA-256. The Python install-only interpreter matches the separately pinned full
+without Docker.
+
+Its inputs are upstream distributions that relocate by design: python-build-standalone CPython
+3.12.16 (20261110), Node's official 24.22.1 tarball and Chrome Headless Shell 158.0.8127.18.
+[artifacts.json](artifacts.json) pins every archive by SHA-256. The Python install-only interpreter matches the separately pinned full
 build exactly; retain that build's complete runtime notices and linkage metadata.
+
+## Host glibc requirements
 
 Launchers set the library path to the bundle's own libraries and execute the unchanged
 upstream binaries through **host glibc**. No binary rewriting, private loader or private glibc
-belongs in this bundle. The complete locked dependency set requires host glibc **2.34**
-(debugpy's attach helper sets the measured floor). The host probe reports its actual version; tools whose minimum
-cannot be met stay off with that reason. The completed bundle is verified by digest and fetched
+belongs in this bundle.
+
+The complete locked dependency set requires host glibc **2.34** (debugpy's attach helper sets the
+measured floor). The host probe reports its actual version; tools whose minimum cannot be met stay
+off with that reason.
+
+The completed bundle is verified by digest and fetched
 only when a sandbox first asks for a native tool. Its cache and private runtime state stay
 outside persistent sandbox data.
 
+## Libraries and licences
+
 [libraries.lock.json](libraries.lock.json) pins only library/font inputs from conda-forge.
 Their complete notices, source directions, FreeType FTL choice and libev BSD choice remain
-required. Python wheels and Node kernel packages use the existing hash-locked interpreter
+required.
+
+Python wheels and Node kernel packages use the existing hash-locked interpreter
 inputs. [The standalone-Python review](../../docs/licences/python-standalone.json)
 records PSF/CNRI and dependency licences, including the optional Berkeley DB extension's
 Sleepycat source obligations. These are separate external programs and libraries, never linked
-into hermitbox. The Node runtime and headless shell notices match those reviewed for the
-container images. The separate desktop component carries
+into Hermitbox. The Node runtime and headless shell notices match those reviewed for the
+container images.
+
+The separate desktop component carries
 unchanged Debian headful Chromium and its complete own library/source closure; Widevine is excluded.
 Its host glibc minimum is **2.36**, independently of the core browser/kernel minimum.
 
 A conda-prefix layout with a private loader is not used; its
 [lock](../../docs/licences/conda-prefix.lock.json) is kept for reference and is not a build input.
 
+## Corresponding sources
+
 `sources.py` builds the separate corresponding-source release asset from the digest-pinned
 `sources.lock.json`, retaining upstream archives and the exact binary packages' complete
 recipes and patches. Runtime notices record that asset's descriptor; asking for a tool never
-downloads its sources. Both assets must accompany production publication. Source collection
-never runs a package recipe or modifies an upstream binary.
-The combined source asset also retains every full desktop DSC/original/Debian input and the
+downloads its sources.
+
+Both assets must accompany production publication. Source collection never runs a package recipe
+or modifies an upstream binary. The combined source asset also retains every full desktop DSC/original/Debian input and the
 complete noVNC/websockify sources.
+
+## Release metadata
 
 The release build writes its generated descriptor under `deploy/process-tools/` before image
 packaging. Both the full signed host bundle and the bootstrap retain it beside the actual
 agent executable. The large runtime and source assets remain outside those installations.
+
 A source-only image build without generated metadata keeps native tools unavailable with
 the existing missing-artifact reason.
+
+## Files
 
 Parts (`process-tools/`):
 

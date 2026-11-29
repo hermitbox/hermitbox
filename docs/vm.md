@@ -7,8 +7,14 @@ an ordinary OCI image. [Firecracker](https://github.com/firecracker-microvm/fire
 monitor and KVM runs the guest. The sandbox's agent runs inside the guest and serves exec,
 files, logs, stats and ports as on every other tier.
 
-Ask for it by name, `isolation: "vm"` in the SDKs or `hermitbox run --isolation vm --image alpine
--- uname -r`, or require one of its guarantees. A `vm` request is placed only on a node that
+Ask for it by name, `isolation: "vm"` in the SDKs or from the CLI, or require one of its
+guarantees:
+
+```sh
+hermitbox run --isolation vm --image alpine:3.22 -- uname -r
+```
+
+A `vm` request is placed only on a node that
 announces the tier; where none does, it is refused with `no_room` naming `vm`. It is never run
 on another tier. A request that leaves the tier open and has an image goes to a container first,
 then a VM, in control's default order ([tiers](tiers.md)).
@@ -32,20 +38,20 @@ is on when all of these hold:
 
 - **x86_64 Linux.** The published monitor and kernel are x86_64 only. Images must be
   `linux/amd64`.
-- **KVM this user can open.** `/dev/kvm` opens read/write for hermitboxd's user, and a VM can be
-  created on it: the probe runs a one-page guest that halts, and hermitboxd creates a VM at start. A
+- **KVM this user can open.** `/dev/kvm` opens read/write for `hermitboxd`'s user, and a VM can be
+  created on it: the probe runs a one-page guest that halts, and `hermitboxd` creates a VM at start. A
   device file alone is not enough. Nothing falls back to emulation.
-- **An ordinary user, or root's VM worker.** hermitboxd running as root serves the tier only through
+- **An ordinary user, or root's VM worker.** `hermitboxd` running as root serves the tier only through
   the separate `hermitboxd-vm-worker.service`; without it, a container's root included, the tier is
   off with "The root VM worker is not serving". See [As root](#as-root).
 - **Landlock ABI 3,** fully enforced, as for the process tier: it confines the monitor.
 - **A signed installation.** It carries `vm-bundle.json`, a small read-only descriptor, beside
-  its `hermitbox-agent`, and hermitboxd finds it there; `[vm] bundle = "<path>"` names another place. The
-  descriptor and agent must be owned by hermitboxd's user or root, in directories no other user can
+  its `hermitbox-agent`, and `hermitboxd` finds it there; `[vm] bundle = "<path>"` names another place. The
+  descriptor and agent must be owned by `hermitboxd`'s user or root, in directories no other user can
   write. A build from source has no descriptor and leaves the tier off.
 
 The descriptor pins one release asset by size, SHA-256 and inventory. The asset is fetched on
-first use and cached under hermitboxd's state directory; installing asks nothing more. Every file in
+first use and cached under `hermitboxd`'s state directory; installing asks nothing more. Every file in
 it is checked against the inventory (size, digest and mode) before any of its programs runs. A
 mismatch refuses the work and runs nothing.
 
@@ -57,13 +63,13 @@ mismatch refuses the work and runs nothing.
 | Jailer | Firecracker 1.18.0's published `jailer` | Apache-2.0 | Confines the monitor as root |
 | Kernel | Kata Containers 4.3.1's published `vmlinux-6.18.56-208`, unchanged | GPL-2.0 | The guest's kernel |
 | Filesystem tools | Alpine 3.24's erofs-utils 1.9.1 and e2fsprogs 1.47.4, unchanged | GPL-2.0, with LGPL, BSD and MIT parts | Build EROFS layers and ext4 disks |
-| Packet helper | gvisor-tap-vsock 0.9.0 in hermitbox's `network-proxy` | Apache-2.0 | The ordinary user's guest network |
+| Packet helper | gvisor-tap-vsock 0.9.0 in Hermitbox's `network-proxy` | Apache-2.0 | The ordinary user's guest network |
 | Guest firewall | nftables 1.1.6, in the read-only bootstrap image | GPL-2.0 | Guest rules set before image code |
 | Root TAP | CNI plugins 1.10.0's `tap` | Apache-2.0, one MPL-2.0 dependency | Root's TAP device |
 | Guest init and agent | The static `hermitbox-agent`, also the host launcher | AGPL-3.0-only | PID 1 and the sandbox supervisor |
 
 Each licence was recorded in [decisions](decisions.md) before use. The kernel and every GPL
-program are separate files, never linked into hermitboxd. The monitor is built from source so that
+program are separate files, never linked into `hermitboxd`. The monitor is built from source so that
 its C library matches the launcher's confinement. It keeps Firecracker's own restrictive
 seccomp policy; only the libc-specific thread-signal, wait, terminal, file-open and
 file-metadata rules are translated (`openat` where the published policy allows `open`, `statx`
@@ -78,12 +84,12 @@ and devtmpfs mounting. Its source is Linux 6.18.56 from
 patches in Kata's
 [tools/packaging/kernel at 4.3.1](https://github.com/kata-containers/kata-containers/tree/4.3.1/tools/packaging/kernel).
 A release publishes the complete corresponding source, `hermitbox-vm-sources.tar.gz`, beside the
-runtime asset; the runtime's `notices/source-distribution.json` names it by digest. hermitbox builds
+runtime asset; the runtime's `notices/source-distribution.json` names it by digest. Hermitbox builds
 no kernel.
 
 ## How an image becomes a disk
 
-There is no image daemon. hermitboxd runs `hermitbox-vm-image`, a separate helper from the bundle:
+There is no image daemon. `hermitboxd` runs `hermitbox-vm-image`, a separate helper from the bundle:
 
 1. It pulls the manifest and layers with [oci-client](https://crates.io/crates/oci-client),
    anonymously, and checks each layer against its digest and its uncompressed `diff_id`.
@@ -91,47 +97,52 @@ There is no image daemon. hermitboxd runs `hermitbox-vm-image`, a separate helpe
    monitor has interrupts for no more. An image with more is refused before it is fetched.
 2. `mkfs.erofs --tar` turns each layer into a read-only EROFS file, keeping its owners,
    modes and times. Files are cached by layer digest and shared by every sandbox that uses
-   them. A cached layer counts only once its file is complete and its record written. No
-   layer is fetched, expanded or converted past the host's free-space floor
-   (`min_free_disk_mb`); short of room, the layers that no VM on the node needs go first, and
-   the preparation is tried once more. A VM, asleep or stopped included, keeps every layer of
-   the manifest it was first started on, and a starting VM the image it is preparing, so a
-   fork whose parent is gone still boots on its own. A local snapshot alone keeps none: forked
-   or restored once its layers went, it fetches that image again, as on another node.
+   them. A cached layer counts only once its file is complete and its record written.
+
+   No layer is fetched, expanded or converted past the host's free-space floor
+   (`min_free_disk_mb`). Short of room, the layers that no VM on the node needs go first, and
+   the preparation is tried once more.
+
+   A VM, asleep or stopped included, keeps every layer of the manifest it was first started on,
+   and a starting VM the image it is preparing, so a fork whose parent is gone still boots on its
+   own. A local snapshot alone keeps none: forked or restored once its layers went, it fetches
+   that image again, as on another node.
 3. The sandbox gets `vm.ext4`, a sparse file the size of its storage, made by `mke2fs`. It
    holds the overlay's writable layer and the data directory.
 
 The guest boots from a fixed read-only bootstrap image. Its PID 1 is the static agent, which
-receives its configuration and secrets over vsock into memory, never onto a disk. It mounts the
-layers and the ext4 disk, joins them as an overlay, binds the data directory at the mount path,
-mounts `/tmp`, `/run` and `/dev/shm` at the spec's temporary size, sets the hostname and the
-guest's PID limit, applies the guest firewall, and only then starts the agent as the spec's
-non-root user with the image's environment, entrypoint and working directory. The host's
-`allowed_images` policy applies as on the container tier.
+receives its configuration and secrets over vsock into memory, never onto a disk.
 
-## Reaching the guest
+It mounts the layers and the ext4 disk, joins them as an overlay, binds the data directory at the
+mount path, and mounts `/tmp`, `/run` and `/dev/shm` at the spec's temporary size. It sets the
+hostname and the guest's PID limit and applies the guest firewall. Only then does it start the
+agent as the spec's non-root user with the image's environment, entrypoint and working directory.
 
-hermitboxd reaches the agent over vsock, through the monitor's Unix socket. Exec, files, logs and
+The host's `allowed_images` policy applies as on the container tier.
+
+## Reach the guest
+
+`hermitboxd` reaches the agent over vsock, through the monitor's Unix socket. Exec, files, logs and
 stats go there, authenticated as on other tiers. Declared TCP ports are forwarded by host-owned
 relays over the same socket to the guest, and the edge reaches them as on any tier; the
 host-side listeners are private. UDP ports are refused.
 
 A VM's declared and spare ports share 64 simultaneous connections; one more is closed at once,
-and the guest never sees it. The binding hermitboxd marks as reserved, the agent's own, has 64 of its
+and the guest never sees it. The binding `hermitboxd` marks as reserved, the agent's own, has 64 of its
 own that no public connection can use, so exec, files and stats keep working while a public port
 is full.
 
-While a VM is stopped or asleep, its files and logs are still readable and writable: hermitboxd
+While a VM is stopped or asleep, its files and logs are still readable and writable: `hermitboxd`
 boots a short-lived file-only guest on the same disk, with fresh credentials, no network and no
 workload, and shuts it down after.
 
-## Networking
+## Network
 
 ### As an ordinary user
 
 The guest has no TAP device on the host and needs no user namespace or root. A virtual
 interface inside the guest carries Ethernet frames over vsock to the packet helper, an
-unprivileged gvisor-tap-vsock process that makes outbound connections as hermitboxd's user.
+unprivileged gvisor-tap-vsock process that makes outbound connections as `hermitboxd`'s user.
 
 - **The default network** reaches public IPv4 addresses. DNS goes to a host-owned gateway.
   Non-public IPv4 ranges, private, loopback, link-local and metadata among them, are dropped,
@@ -140,76 +151,91 @@ unprivileged gvisor-tap-vsock process that makes outbound connections as hermitb
   gateways that apply the names; everything else is dropped. The node announces
   `egress-hostnames` for the `vm` tier itself, so control sends a VM request's policy even when
   the node's first tier (usually process) has no such gateways, and refuses it for a tier that
-  doesn't announce it. The signed installation's acceptance runs one such rule
-  (`deploy/vm-installed-acceptance.ts`).
+  doesn't announce it.
 - **`network: none`** gives the guest no network device and starts no packet helper. Its
   firewall allows loopback alone.
 
 The trusted init installs the guest rules before any image code runs. The workload runs as a
 non-root user with no capabilities, so it cannot change them, and every process it starts is
 refused new vsock sockets, so it cannot reach the packet transport around them. The packet
-helper itself runs under the launcher's Landlock and seccomp policy: it may open outbound
+helper itself runs under the launcher's Landlock and seccomp policy: it can open outbound
 Internet sockets and routing netlink sockets, which only read how the host routes, and no
 listeners, other netlink families or Unix sockets.
 
 The packet helper also decides on the host, so a guest kernel that drops its own rules does not
 widen them. Before it dials any TCP, UDP or ICMP flow it refuses loopback, link-local and
 metadata, private, multicast and broadcast destinations, and any address the host itself would
-receive. It dials from the host's own network, so it asks the kernel how each new flow's
-destination is routed when the flow asks, and refuses one the kernel would deliver locally: the
-host's own addresses on every interface, public ones included, as the container tier's firewall
-refuses a workload's connections to its host. hermitboxd passes every guest's egress
-policy, and the helper refuses to start without one, so it also reaches the gateway address only
-at the gateway ports hermitboxd names (HTTP, TLS and DNS under a hostname allowlist, DNS alone
-otherwise), refuses the agent's other non-public networks, and on a hostname allowlist refuses
-every public address. The ordinary user's helper runs no resolver of its own, so its guest's DNS
-reaches only hermitboxd's gateway. As root, the bridged packet stack gets the same policy with no
-gateway port; its guest resolves at the stack's own gateway, which answers from the host's
-resolvers.
+receive.
+
+It dials from the host's own network, so it asks the kernel how each new flow's destination is
+routed when the flow asks. It refuses one the kernel would deliver locally: the host's own
+addresses on every interface, public ones included, as the container tier's firewall refuses a
+workload's connections to its host.
+
+`hermitboxd` passes every guest's egress policy, and the helper refuses to start without one. So it
+also reaches the gateway address only at the gateway ports `hermitboxd` names (HTTP, TLS and DNS
+under a hostname allowlist, DNS alone otherwise). It refuses the agent's other non-public
+networks, and on a hostname allowlist refuses every public address.
+
+The ordinary user's helper runs no resolver of its own, so its guest's DNS reaches only
+`hermitboxd`'s gateway. As root, the bridged packet stack gets the same policy with no gateway port;
+its guest resolves at the stack's own gateway, which answers from the host's resolvers.
 
 ### As root
 
 As root, the tier is served by a separate service, `hermitboxd-vm-worker.service`, which
-`hermitboxd join` writes beside hermitboxd's unit and hermitboxd's unit wants. hermitboxd's own unit keeps its
-sandbox (no devices, no namespaces, four capabilities); the worker runs `hermitboxd vm-worker` as
-root, holds the VM authority and answers hermitboxd over two private root-owned sockets in hermitboxd's
-state directory. It serves one hermitboxd at a time: when that hermitboxd stops, the VMs it served stop
-with it, and the worker starts again for the next one. On a host without the tier it skips
-itself, and hermitboxd reports the tier off with its name. Each
-guest gets a TAP device in its own anonymous network namespace behind default-drop nftables
+`hermitboxd join` writes beside `hermitboxd`'s unit and `hermitboxd`'s unit wants. `hermitboxd`'s own unit keeps its
+sandbox (no devices, no namespaces, four capabilities).
+
+The worker runs `hermitboxd vm-worker` as root, holds the VM authority and answers `hermitboxd` over
+two private root-owned sockets in `hermitboxd`'s state directory. It serves one `hermitboxd` at a time:
+when that `hermitboxd` stops, the VMs it served stop with it, and the worker starts again for the
+next one. On a host without the tier it skips itself, and `hermitboxd` reports the tier off with its
+name.
+
+Each guest gets a TAP device in its own anonymous network namespace behind default-drop nftables
 rules, read back before the monitor starts. Hostname policy uses the same gateways, listening
 inside that namespace; the default network crosses a filtered bridge into a confined ordinary
-packet stack. The host's own routes, forwarding settings and firewall are not changed. A
-release lists `vm-bundle.json`, and the server preset (`sudo hermitbox up`) installs it beside the
+packet stack. The host's own routes, forwarding settings and firewall are not changed.
+
+A release lists `vm-bundle.json`, and the server preset (`sudo hermitbox up`) installs it beside the
 root agent, where the worker finds it; the runtime it pins is fetched on the first VM create.
+
 An install that names no `--allow-image` then admits, besides `alpine:` and `node:`, exactly the
 images the bundle is proven with ([image-inputs.json](../templates/vm-tools/image-inputs.json)),
 each by its full digest reference, which admits that digest and no other. They are ordinary
 `allowed_images` entries in `/etc/hermitboxd/hermitboxd.toml`: an operator who removes them or narrows the
 list narrows the tier with it, and adds prefixes there for other images, as for containers.
 
-## Sleep, snapshot, fork, export, restore, move
+## Lifecycle and snapshots
 
-- **Sleep with memory**, for an ordinary user's tier. At start, hermitboxd sleeps and wakes a
+- **Sleep with memory**, for an ordinary user's tier. At start, `hermitboxd` sleeps and wakes a
   file-only guest on a scratch disk; once that passes, the tier reports `memory-sleep` and
-  control's sleep suspends instead of stopping. A suspend asks the guest's init, with a request
-  signed for that boot, to freeze its workload's cgroup, flush its disk and hold a connection to
-  the host; the monitor is then paused, writes a full snapshot of its state and memory, and exits.
-  The workload runs again only once a resume has stepped the clock, reseeded it and brought its
-  network back, or once the host gives the sleep up. The two files go into
-  hermitboxd's private state for the VM tier, owned by hermitboxd's user and readable by no one else, as
-  the disk is; they never go into a snapshot, an export, a rest or a transfer.
+  control's sleep suspends instead of stopping.
+
+  A suspend asks the guest's init, with a request signed for that boot, to freeze
+  (`cgroup.freeze`) its workload's cgroup, flush its disk and hold a connection to the host.
+  Firecracker then pauses the guest's vCPUs, the monitor writes a full snapshot of its state and
+  memory, and it exits. The workload runs again only once a resume has stepped the clock,
+  reseeded it and brought its network back, or once the host gives the sleep up.
+
+  The two files go into `hermitboxd`'s private state for the VM tier, owned by `hermitboxd`'s user and
+  readable by no one else, as the disk is; they never go into a snapshot, an export, a rest or a
+  transfer.
 - **Wake with memory** restores that snapshot on the same node, when the host's class still
   matches: the CPU model and its features, the host kernel and the monitor's build, all
   recorded at sleep, and the disk is the very file the sleep left. Processes, terminals and
-  `/tmp` carry on. The monitor's vsock reset ends init's held connection; init then takes a
-  signed resume from the host, steps the wall clock to the host's, mixes host entropy into its
-  pool, points its redirects at the gateways this wake listens on (their ports are new, and the
-  resume names them), starts its network helper again and reopens its sleep listener. Open TCP
-  connections don't survive. A host of another class, a changed disk or a restore that fails is never
-  retried: the memory is discarded, the guest boots from its disk with everything written before
-  the sleep, and the start answers `resumed: false`. Memory never leaves its node, so a wake
-  anywhere else is a cold boot.
+  `/tmp` carry on.
+
+  The monitor's vsock reset ends init's held connection. Init then takes a signed resume from the
+  host, steps the wall clock to the host's, mixes host entropy into its pool, and points its
+  redirects at the gateways this wake listens on (their ports are new, and the resume names them).
+  It starts its network helper again and reopens its sleep listener. Open TCP connections don't
+  survive.
+
+  A host of another class, a changed disk or a restore that fails is never retried: the memory is
+  discarded, the guest boots from its disk with everything written before the sleep, and the start
+  answers `resumed: false`. Memory never leaves its node, so a wake anywhere else is a cold boot.
 - **Sleep** without memory (root's VM worker, or before the start test passes) stops the guest
   and keeps its disk. **Wake** boots it again from that disk, on an API call or a held edge
   connection. A suspend request is refused, and control takes the stop path without asking.
@@ -217,25 +243,28 @@ list narrows the tier with it, and adds prefixes there for other images, as for 
   stopping it ends the memory as a kill would. A snapshot or an export of it copies its disk as
   the sleep flushed it, unrepaired (a boot of the copy checks it first), and leaves it asleep
   with its memory. Removing a sandbox removes its memory, and
-  hermitboxd's start removes any memory file no sandbox's record names. Differential snapshots are not used: their
+  `hermitboxd`'s start removes any memory file no sandbox's record names. Differential snapshots are not used: their
   upstream calls them a preview.
 - **Fork with memory**, on one node: a guest asleep with its memory gives a new sandbox a copy of
   its disk and the same memory file, and the fork wakes running the source's processes under its
   own sandbox, agent key, boot nonce and hostname, which its resume hands it before its agent
   serves anything. Its init then has the kernel rekey its random generator from host entropy, so
-  each fork draws random bytes of its own (the pinned kernel has no VM generation ID driver). A
-  fork keeps everything of its source's spec the memory holds: image, sizes, mounts, user,
-  network, variables, secrets and ports. Through the APIs it is a fork from a snapshot: control
-  snapshots a sleeping VM sandbox without waking it (the snapshot names the memory), places a fork
-  from that snapshot on the node that holds it when that node has room, and the node's restore
-  (`fork`, feature `local-forks`) takes the memory too while the source still sleeps with it and
-  the fork's spec differs only in what is each sandbox's own; the fork's first start then resumes
-  (`resumed: true`). Any other fork, and every fork on another node, copies the disk and boots it.
+  each fork draws random bytes of its own (the pinned kernel has no VM generation ID driver).
+
+  A fork keeps everything of its source's spec the memory holds: image, sizes, mounts, user,
+  network, variables, secrets and ports. Through the APIs it is a fork from a snapshot. Control
+  snapshots a sleeping VM sandbox without waking it (the snapshot names the memory), and places a
+  fork from that snapshot on the node that holds it when that node has room.
+
+  The node's restore (`fork`, feature `local-forks`) takes the memory too while the source still
+  sleeps with it and the fork's spec differs only in what is each sandbox's own; the fork's first
+  start then resumes (`resumed: true`). Any other fork, and every fork on another node, copies the
+  disk and boots it.
 - **Stop** sends the guest's init a signed request over vsock, carrying the spec's stop grace.
   Init stops the workload with SIGTERM or SIGINT (other stop signals are refused), gives it that
   whole grace before killing what remains, remounts its disks read-only and flushes them, then
-  writes a signed record, bound to that boot, of the clean disk and the exit status; hermitboxd
-  reads it from the console. hermitboxd waits the grace plus 15 seconds for that; a guest still
+  writes a signed record, bound to that boot, of the clean disk and the exit status; `hermitboxd`
+  reads it from the console. `hermitboxd` waits the grace plus 15 seconds for that; a guest still
   running then is killed and reported as killed, and one that exits without that record has an
   unknown exit.
 - **Snapshot, fork, export, restore and move** copy the stopped disk with the same file walk the
@@ -260,7 +289,7 @@ lifetime lease and then confines it:
   are refused.
 - **Landlock's abstract-socket scope**, where the kernel has it (Landlock ABI 6): no abstract
   Unix socket outside its own domain.
-- It is not dumpable, and the kernel kills it when hermitboxd exits. Its one-shot bootstrap socket
+- It is not dumpable, and the kernel kills it when `hermitboxd` exits. Its one-shot bootstrap socket
   hands the guest's secrets only to a peer with the monitor's own PID.
 
 As root, the monitor runs under Firecracker's unchanged jailer, as a non-root uid and gid of its
@@ -291,47 +320,51 @@ output's admitted size.
 - Images are pulled anonymously; registry credentials are not used on this tier.
 - The workload runs as a non-root numeric user. `packages` (the Wasm tier's registry
   packages) are refused.
-- When hermitboxd stops or crashes, its guests stop with it; their disks are kept and checked.
+- When `hermitboxd` stops or crashes, its guests stop with it; their disks are kept and checked.
 - Bucket mounts are refused. Desktop and SSH are not announced on this tier, and the browser and
   interpreter tools are not tested on this tier. Software in the image runs as in any image.
 
 ## Where KVM exists
 
-hermitbox measures the host; a provider's name decides nothing.
+Hermitbox measures the host; a provider's name decides nothing.
 
 - **Bare-metal x86_64 servers and Linux laptops or desktops** whose CPU has Intel VT-x or AMD-V
   turned on in firmware: the `kvm_intel` or `kvm_amd` module creates `/dev/kvm`. A `vmx` or
   `svm` flag in `/proc/cpuinfo` shows the CPU offers it.
 - **Who can open it** comes from the distribution's udev rules, often a `kvm` group. `hermitbox doctor`
-  shows whether hermitboxd's user can.
+  shows whether `hermitboxd`'s user can.
 - **A virtual machine** has KVM only when its hypervisor exposes nested virtualisation. It is
   opt-in on AWS (some Intel families), Google Cloud and Azure, and absent on Hetzner Cloud and on
   arm64 virtual machines. Bare-metal cloud instances expose it directly.
-- **GitHub's hosted `ubuntu-24.04` runners** have `/dev/kvm`; hermitbox's VM CI runs on them, granting
+- **GitHub's hosted `ubuntu-24.04` runners** have `/dev/kvm`; Hermitbox's VM CI runs on them, granting
   the runner's user access in the job, on every pull request that changes VM code.
 - **A container** can be given `/dev/kvm` with `--device /dev/kvm`, without `--privileged`;
-  hermitboxd inside must run as an ordinary user for this tier.
+  `hermitboxd` inside must run as an ordinary user for this tier.
 - **arm64 hosts** keep the tier off.
 
-## What is tested
+## How this is tested
 
 CI's VM job runs on real KVM. It covers the runtime as an ordinary user on Alpine 3.24.4 and
 Debian trixie-slim (create, exec, files, logs, stats, stop, cold wake, copy and fork, the loss of
-hermitboxd, both network policies), strict monitor shutdown, the confined filesystem programs,
+`hermitboxd`, both network policies), strict monitor shutdown, the confined filesystem programs,
 root jailer boots, the root lifecycle with both network policies, and the node API over mutual
 TLS: the tier's discovery in auto mode, its announced guarantees, snapshot and restore.
 
 The installed acceptance (`deploy/vm-installed-acceptance.ts`) runs against the signed
 installation, as an ordinary user and as root through the server preset and its VM worker
-(`deploy/server-vm-acceptance.sh`, on the node configuration as the install wrote it). Through
-both SDKs and the edge, on Alpine and Debian, it covers run, a file round trip, a declared port
-through the edge, sleep and cold wake from the edge, snapshot, a fork with its own edge port,
-delete, the default network's firewall (a public address answers, a listener on the host's own
-address does not), and one hostname egress rule that control sends to the vm tier of a node
-whose first tier is process. Its guarantee checks are that a guest can't read a host-only file,
-can't signal hermitboxd, and reports a kernel other than the host's; the root lifecycle runs them
-too (`src/runtime/vm/instance/root_acceptance.rs`). The ordinary user's run ends with a purge. On
-a host without KVM, a `vm` create is refused with `no_room` naming it
+(`deploy/server-vm-acceptance.sh`, on the node configuration as the install wrote it).
+
+Through both SDKs and the edge, on Alpine and Debian, it covers run, a file round trip, a declared
+port through the edge, sleep and cold wake from the edge, snapshot, a fork with its own edge port,
+and delete. It also covers the default network's firewall (a public address answers, a listener
+on the host's own address does not), and one hostname egress rule that control sends to the vm
+tier of a node whose first tier is process.
+
+Its guarantee checks are that a guest can't read a host-only file, can't signal `hermitboxd`, and
+reports a kernel other than the host's; the root lifecycle runs them too
+(`src/runtime/vm/instance/root_acceptance.rs`). The ordinary user's run ends with a purge.
+
+On a host without KVM, a `vm` create is refused with `no_room` naming it
 (`control/bench/mixed-tiers.ts`).
 
 Thirty-sample create measurements are in [tiers](tiers.md#vm-tier-measurements). On a minimal

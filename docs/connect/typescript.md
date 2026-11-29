@@ -2,6 +2,10 @@
 title: Connect a TypeScript backend
 ---
 
+# Connect a TypeScript backend
+
+Create a sandbox, run a command, and delete it from a Node or Bun backend with the TypeScript SDK.
+
 1. Install `hermitbox` in your Node backend with its package manager.
 2. Set `HERMITBOX_API_URL` and `HERMITBOX_API_KEY` in the backend's private environment.
 3. Run this module with your application's normal TypeScript runner or build.
@@ -35,7 +39,9 @@ try {
 ```
 
 Keep this on the server: browser bundles must never contain a project key. On serverless
-platforms, await work inside the request lifetime or use a supported background worker;
-an unawaited promise may be terminated. Long streams need a runtime that permits their duration.
-The host tier still controls [capabilities and isolation](../tiers.md).
+platforms, await work inside the request lifetime or use a supported background worker; the
+platform can stop an unawaited promise when the request ends.
+
+Long streams need a runtime that permits their duration. The host tier still controls
+[capabilities and isolation](../tiers.md).
 [SDK reference](../../sdk/typescript/README.md).

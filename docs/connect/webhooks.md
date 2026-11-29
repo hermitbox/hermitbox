@@ -2,6 +2,10 @@
 title: Connect webhooks
 ---
 
+# Connect webhooks
+
+Register an HTTPS endpoint for sandbox lifecycle events and save its signing secret to a private file.
+
 1. Prepare your HTTPS receiver and choose a new file in an existing private directory for its signing secret.
 2. Set `HERMITBOX_API_URL`, `HERMITBOX_API_KEY`, `HERMITBOX_WEBHOOK_URL` and `HERMITBOX_WEBHOOK_FILE` privately;
    install `hermitbox` in the Node program that registers the receiver.
@@ -14,7 +18,9 @@ import { Hermitbox } from 'hermitbox'
 // The receiver and the secret's file come from the environment.
 const receiver = process.env.HERMITBOX_WEBHOOK_URL
 const file = process.env.HERMITBOX_WEBHOOK_FILE
-if (!receiver || !file) throw new Error('Set HERMITBOX_WEBHOOK_URL and HERMITBOX_WEBHOOK_FILE')
+if (!receiver || !file) {
+  throw new Error('Set HERMITBOX_WEBHOOK_URL and HERMITBOX_WEBHOOK_FILE')
+}
 
 // Connect with the URL and key from the environment.
 const hb = new Hermitbox({
@@ -41,5 +47,6 @@ console.log('Webhook registered')
 The file is created without overwriting an existing path; the block never prints the secret.
 Verify timestamp and HMAC on the exact received bytes, deduplicate delivery IDs and acknowledge
 promptly. [Signing, retries and dead letters](../api.md#lifecycle-webhooks) describe the receiver contract.
+
 Private destinations need the host's allowlist; a caller cannot relax it. Events still reflect
 the selected [tier's lifecycle limits](../tiers.md).
