@@ -1,15 +1,8 @@
-Product logos in the docs sidebar
+Coolify logo
 
-The docs sidebar shows 12x12 pixel renderings of these products' marks, made by
-site/tools/logos.ts from the files in site/logos/, beside links to the pages about using
-Hermitbox with them. The marks belong to their owners. Hermitbox is not affiliated with,
-sponsored or endorsed by them.
-
-- Cursor and the Cursor cube are marks of Anysphere, Inc. Source: the brand assets at
-  https://cursor.com/brand (General Logos/Cube/SVG/CUBE_2D_LIGHT.svg).
-- Coolify and its logo are the Coolify project's. Source:
-  https://github.com/coollabsio/coolify/blob/f55221789d0f39a1157de2e4728b5538cb916d33/public/coolify-logo-monochrome.svg,
-  distributed under the Apache License 2.0, whose text from that repository follows.
+site/logos/coolify.svg is public/coolify-logo-monochrome.svg from
+https://github.com/coollabsio/coolify at commit f55221789d0f39a1157de2e4728b5538cb916d33,
+under the Apache License 2.0, whose text from that repository follows.
 
                                 Apache License
                            Version 2.0, January 2004

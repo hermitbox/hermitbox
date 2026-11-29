@@ -74,9 +74,9 @@ SPDX-License-Identifier = "LicenseRef-Third-Party-Notices"
 
 # Product logos the docs sidebar draws (site/logos/sources.json), kept as their owners publish them.
 [[annotations]]
-path = "site/logos/cursor.svg"
+path = "site/logos/*.svg"
 precedence = "override"
-SPDX-FileCopyrightText = "Anysphere, Inc."
+SPDX-FileCopyrightText = "Each product's owner (see site/logos/sources.json)"
 SPDX-License-Identifier = "LicenseRef-Product-Marks"
 
 [[annotations]]

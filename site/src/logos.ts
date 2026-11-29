@@ -4,8 +4,29 @@
 
 /** Each logo, by the name src/tree-icons.ts uses for it. */
 export const logoIcons = {
+  claude:
+    'M3 0h1v1h-1zM3 1h2v1h-2zM6 1h2v1h-2zM9 1h1v1h-1zM1 2h1v1h-1zM4 2h1v1h-1zM6 2h1v1h-1zM8 2h2v1h-2zM1 3h2v1h-2zM4 3h6v1h-6zM3 4h6v1h-6zM4 5h8v1h-8zM3 6h8v1h-8zM3 7h6v1h-6zM10 7h2v1h-2zM2 8h1v1h-1zM4 8h6v1h-6zM3 9h2v1h-2zM6 9h5v1h-5zM3 10h1v1h-1zM5 10h1v1h-1zM8 10h1v1h-1zM5 11h1v1h-1z',
   coolify:
     'M2 0h9v1h-9zM2 1h10v1h-10zM0 2h2v1h-2zM3 2h9v1h-9zM0 3h3v1h-3zM0 4h3v1h-3zM0 5h3v1h-3zM0 6h3v1h-3zM0 7h3v1h-3zM0 8h3v1h-3zM1 9h10v1h-10zM2 10h10v1h-10zM3 11h9v1h-9z',
   cursor:
     'M5 0h2v1h-2zM3 1h6v1h-6zM1 2h10v1h-10zM1 3h1v1h-1zM10 3h1v1h-1zM1 4h3v1h-3zM10 4h1v1h-1zM1 5h4v1h-4zM9 5h2v1h-2zM1 6h5v1h-5zM9 6h2v1h-2zM1 7h5v1h-5zM8 7h3v1h-3zM1 8h5v1h-5zM8 8h3v1h-3zM1 9h5v1h-5zM7 9h4v1h-4zM3 10h3v1h-3zM7 10h2v1h-2zM5 11h2v1h-2z',
+  digitalocean:
+    'M4 0h4v1h-4zM2 1h8v1h-8zM1 2h4v1h-4zM7 2h4v1h-4zM1 3h2v1h-2zM9 3h2v1h-2zM0 4h3v1h-3zM9 4h3v1h-3zM0 5h2v1h-2zM10 5h2v1h-2zM10 6h2v1h-2zM4 7h2v1h-2zM9 7h3v1h-3zM1 8h1v1h-1zM4 8h2v1h-2zM9 8h2v1h-2zM1 9h1v1h-1zM4 9h2v1h-2zM7 9h4v1h-4zM2 10h2v1h-2zM6 10h4v1h-4zM6 11h2v1h-2z',
+  docker:
+    'M2 2h3v1h-3zM6 2h2v1h-2zM10 2h2v1h-2zM0 3h5v1h-5zM6 3h6v1h-6zM0 4h6v1h-6zM7 4h4v1h-4zM0 5h7v1h-7zM8 5h2v1h-2zM0 6h10v1h-10zM0 7h10v1h-10zM0 8h9v1h-9zM2 9h6v1h-6z',
+  fly: 'M5 0h4v1h-4zM4 1h5v1h-5zM4 2h6v1h-6zM4 3h6v1h-6zM5 4h4v1h-4zM5 5h3v1h-3zM6 6h2v1h-2zM6 7h2v1h-2zM4 9h2v1h-2zM3 10h5v1h-5zM2 11h4v1h-4zM9 11h1v1h-1z',
+  github:
+    'M4 0h4v1h-4zM2 1h8v1h-8zM1 2h10v1h-10zM1 3h2v1h-2zM9 3h2v1h-2zM0 4h3v1h-3zM9 4h3v1h-3zM0 5h2v1h-2zM10 5h2v1h-2zM0 6h3v1h-3zM9 6h3v1h-3zM0 7h3v1h-3zM9 7h3v1h-3zM0 8h4v1h-4zM8 8h4v1h-4zM1 9h1v1h-1zM7 9h4v1h-4zM2 10h2v1h-2zM8 10h2v1h-2zM3 11h1v1h-1zM8 11h1v1h-1z',
+  koyeb:
+    'M5 0h2v1h-2zM3 1h6v1h-6zM2 2h8v1h-8zM0 3h5v1h-5zM7 3h5v1h-5zM0 4h3v1h-3zM5 4h2v1h-2zM9 4h3v1h-3zM0 5h2v1h-2zM4 5h4v1h-4zM10 5h2v1h-2zM2 6h8v1h-8zM0 7h5v1h-5zM7 7h5v1h-5zM0 8h3v1h-3zM5 8h2v1h-2zM9 8h3v1h-3zM0 9h2v1h-2zM4 9h4v1h-4zM10 9h2v1h-2zM2 10h8v1h-8zM4 11h1v1h-1zM7 11h1v1h-1z',
+  openai:
+    'M4 0h3v1h-3zM3 1h1v1h-1zM6 1h4v1h-4zM2 2h1v1h-1zM4 2h2v1h-2zM10 2h1v1h-1zM1 3h2v1h-2zM4 3h1v1h-1zM6 3h3v1h-3zM10 3h1v1h-1zM0 4h1v1h-1zM2 4h1v1h-1zM4 4h4v1h-4zM10 4h1v1h-1zM0 5h1v1h-1zM2 5h1v1h-1zM4 5h1v1h-1zM7 5h2v1h-2zM11 5h1v1h-1zM0 6h1v1h-1zM3 6h2v1h-2zM7 6h1v1h-1zM9 6h1v1h-1zM11 6h1v1h-1zM1 7h1v1h-1zM4 7h4v1h-4zM9 7h1v1h-1zM11 7h1v1h-1zM1 8h1v1h-1zM3 8h3v1h-3zM7 8h1v1h-1zM9 8h2v1h-2zM1 9h1v1h-1zM6 9h2v1h-2zM9 9h1v1h-1zM2 10h4v1h-4zM8 10h1v1h-1zM5 11h3v1h-3z',
+  railway:
+    'M4 0h4v1h-4zM2 1h8v1h-8zM1 2h10v1h-10zM8 3h3v1h-3zM1 4h7v1h-7zM9 4h3v1h-3zM0 5h9v1h-9zM10 5h2v1h-2zM10 6h2v1h-2zM9 7h3v1h-3zM1 8h10v1h-10zM1 9h10v1h-10zM2 10h8v1h-8zM4 11h4v1h-4z',
+  render:
+    'M7 0h4v1h-4zM6 1h6v1h-6zM6 2h6v1h-6zM6 3h6v1h-6zM5 4h7v1h-7zM4 5h7v1h-7zM0 6h6v1h-6zM0 7h6v1h-6zM0 8h6v1h-6zM0 9h6v1h-6zM0 10h6v1h-6zM0 11h6v1h-6z',
+  rivet:
+    'M2 0h8v1h-8zM1 1h1v1h-1zM10 1h1v1h-1zM0 2h1v1h-1zM11 2h1v1h-1zM0 3h1v1h-1zM4 3h1v1h-1zM6 3h1v1h-1zM11 3h1v1h-1zM0 4h1v1h-1zM3 4h5v1h-5zM11 4h1v1h-1zM0 5h1v1h-1zM3 5h2v1h-2zM6 5h2v1h-2zM11 5h1v1h-1zM0 6h1v1h-1zM3 6h2v1h-2zM6 6h2v1h-2zM11 6h1v1h-1zM0 7h1v1h-1zM3 7h2v1h-2zM6 7h3v1h-3zM11 7h1v1h-1zM0 8h1v1h-1zM4 8h1v1h-1zM7 8h2v1h-2zM11 8h1v1h-1zM0 9h1v1h-1zM11 9h1v1h-1zM1 10h1v1h-1zM10 10h1v1h-1zM2 11h8v1h-8z',
+  vscode:
+    'M8 0h2v1h-2zM7 1h5v1h-5zM6 2h6v1h-6zM0 3h2v1h-2zM5 3h7v1h-7zM0 4h7v1h-7zM9 4h3v1h-3zM1 5h5v1h-5zM9 5h3v1h-3zM1 6h5v1h-5zM9 6h3v1h-3zM0 7h7v1h-7zM9 7h3v1h-3zM0 8h2v1h-2zM5 8h7v1h-7zM6 9h6v1h-6zM7 10h5v1h-5zM8 11h2v1h-2z',
 } as const

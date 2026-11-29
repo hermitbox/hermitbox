@@ -252,10 +252,23 @@ test('a logo is rasterised to unit rects by its covered share', () => {
   expect(cells.every((row) => row.join() === cells[0].join())).toBe(true)
   expect(cellPath(cells)).toStartWith('M0 0h6v1h-6zM0 1h6v1h-6z')
   expect(cellPath(logoCells(svg, 0.01))).toStartWith('M0 0h12v1h-12z')
+  // Transforms, arcs, the evenodd rule and strokes, fitted to the grid by their bounds.
+  const ring =
+    '<svg><g transform="translate(5 5) scale(2)"><path fill-rule="evenodd" d="M0 6a6 6 0 1 0 12 0a6 6 0 1 0-12 0M3 6a3 3 0 1 0 6 0a3 3 0 1 0-6 0"/></g></svg>'
+  const hole = logoCells(ring, 0.5)
+  expect(hole[6][6]).toBe(false)
+  expect(hole[6][1]).toBe(true)
+  const outline = logoCells(
+    '<svg><rect x="1" y="1" width="10" height="10" fill="none" stroke="black" stroke-width="2"/><rect width="99" height="99" fill="white"/></svg>',
+    0.5,
+    [0],
+  )
+  expect(outline[0].every(Boolean)).toBe(true)
+  expect(outline[6][6]).toBe(false)
   expect(() =>
-    logoCells(
-      '<svg viewBox="0 0 2 2"><path d="M0 0A1 1 0 0 1 2 2"/></svg>',
-      0.5,
-    ),
-  ).toThrow('not supported')
+    logoCells('<svg><text>OS</text><path d="M0 0h1v1z"/></svg>', 0.5, [0]),
+  ).toThrow('text')
+  expect(() => logoCells('<svg><path d="M0 0h1v1z"/></svg>', 0.5, [3])).toThrow(
+    'no element 3',
+  )
 })

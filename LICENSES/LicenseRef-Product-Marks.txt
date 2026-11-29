@@ -1,6 +1,5 @@
 Product marks
 
-Files covered by this identifier are another product's logo or mark, kept byte for byte as its
-owner publishes it. Their owner keeps every right in them, including its trademarks. Hermitbox
-holds them only to draw that product's mark beside a link to the page about using Hermitbox with
-it, and this identifier neither licenses them under AGPL-3.0-only nor grants any other permission.
+Files covered by this identifier are a product's mark, kept byte for byte as its owner publishes
+it; site/logos/sources.json names each file's source. Its owner keeps every right in it. This
+identifier does not license it under AGPL-3.0-only or grant any other permission.
