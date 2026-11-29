@@ -117,6 +117,7 @@ function peer(version = 2, isolation: 'container' | 'wasm' = 'container') {
   let state = 'sleeping'
   let data = ''
   let failure: string | undefined
+  let restarting = 0
   let maxExecSeconds: number | null = null
   const view = () => ({
     id: 'box',
@@ -152,8 +153,15 @@ function peer(version = 2, isolation: 'container' | 'wasm' = 'container') {
           epoch: 1,
           maxExecSeconds,
         })
-      if (path === '/_hermitbox/health')
+      if (path === '/_hermitbox/health') {
+        if (restarting > 0) {
+          restarting--
+          return new Response('Agent unavailable', {
+            status: StatusCodes.BAD_GATEWAY,
+          })
+        }
         return Response.json({ status: 'ok', apiVersion: version })
+      }
       if (path === '/v1/sandboxes' && method === 'GET')
         return Response.json({ sandboxes: [view()] })
       if (
@@ -323,6 +331,9 @@ function peer(version = 2, isolation: 'container' | 'wasm' = 'container') {
     },
     cap: (seconds: number | null) => {
       maxExecSeconds = seconds
+    },
+    restart: (answers: number) => {
+      restarting = answers
     },
   }
 }
@@ -635,16 +646,31 @@ test('a template probes the project before exposing its preview and retains fail
   )
 })
 
+test('a snapshot returns once the restarted sandbox serves its preview again', async () => {
+  const p = peer()
+  const box = await p.client.sandbox({ template: 'project' })
+  p.restart(3)
+  const before = p.calls.length
+  await box.snapshot()
+  const after = p.calls.slice(before).map((call) => call.path)
+  expect(
+    after.filter((path) => path === '/_hermitbox/health').length,
+  ).toBeGreaterThanOrEqual(4)
+  expect(after.at(-1)).toBe('/_hermitbox/ports')
+  expect(box.previewUrl).toBe('https://box-3000.test')
+})
+
 test('a fork of a template project comes back with its preview ready', async () => {
   const p = peer()
   const box = await p.client.sandbox({ template: 'project' })
   const snapshot = await box.snapshot()
+  const before = p.calls.length
   const fork = await snapshot.fork()
   expect(fork.id).toBe('fork')
   expect(fork.previewUrl).toBe('https://box-3000.test')
   const stopped = await snapshot.fork({ start: false })
   expect(stopped.previewUrl).toBeUndefined()
   expect(
-    p.calls.filter((call) => call.path === '/_hermitbox/ports'),
-  ).toHaveLength(2)
+    p.calls.slice(before).filter((call) => call.path === '/_hermitbox/ports'),
+  ).toHaveLength(1)
 })

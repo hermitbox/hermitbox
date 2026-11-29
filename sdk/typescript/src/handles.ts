@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 /** Sandbox and snapshot handles compose the stable raw API. State changes follow server responses and refresh is explicit. */
 
+import { StatusCodes } from 'http-status-codes'
 import { Agent, type Process, type StartOptions } from './agent.ts'
 import { type Duration, seconds } from './duration.ts'
 import { type FileData, Files } from './files.ts'
@@ -272,12 +273,44 @@ export class Sandbox {
   readStream(path: string) {
     return this.files.readStream(path)
   }
+  /** A snapshot of a running sandbox restarts it to copy its data whole. When this handle has
+   * prepared the sandbox's preview, this returns once it serves again: its agent answers and the
+   * preview passes its readiness check, as after the create or fork that prepared it. */
   async snapshot() {
-    return new Snapshot(
-      this.#api,
-      await this.#api.request<SnapshotView>(this.path('/snapshots'), 'POST'),
-      this.id,
+    const view = await this.#api.request<SnapshotView>(
+      this.path('/snapshots'),
+      'POST',
     )
+    if (this.state === 'running' && this.#previewUrl !== undefined)
+      await this.serving()
+    return new Snapshot(this.#api, view, this.id)
+  }
+  private async serving() {
+    this.#agent.invalidate()
+    const deadline =
+      Date.now() +
+      SDK_DEFAULTS.templateStepTimeoutSeconds * SDK_DEFAULTS.secondMs
+    for (;;) {
+      try {
+        await this.#agent.request('/_hermitbox/health')
+        break
+      } catch (error) {
+        // While it restarts, the edge answers that the agent is unavailable.
+        const restarting =
+          error instanceof TypeError ||
+          (error instanceof HermitboxError &&
+            [
+              StatusCodes.BAD_GATEWAY,
+              StatusCodes.SERVICE_UNAVAILABLE,
+              StatusCodes.GATEWAY_TIMEOUT,
+            ].includes(error.status))
+        if (!restarting || Date.now() > deadline) throw error
+        await new Promise((resolve) =>
+          setTimeout(resolve, SDK_DEFAULTS.secondMs / 10),
+        )
+      }
+    }
+    await this.preparePreview()
   }
   async snapshots() {
     return (
