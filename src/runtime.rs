@@ -13,6 +13,7 @@
 //! - `router.rs`: immutable workload routes over the available backends.
 //! - `configured.rs`: construction from host-owned backend settings.
 //! - `limits.rs`: refusal of limits an engine cannot enforce.
+//! - `peers.rs`: whether another account can write a path the daemon trusts.
 //! - `egress.rs`: hostname-checked HTTP/TLS gateways and DNS resolution.
 //! - `engine.rs`: ordered local engine discovery and bounded read-only selection.
 //! - `docker.rs`: the Docker Engine API, over the local unix socket.
@@ -32,6 +33,7 @@ pub mod fake;
 pub mod files;
 pub mod limits;
 pub(crate) mod logs;
+pub(crate) mod peers;
 pub mod process;
 pub mod router;
 pub mod vm;

@@ -64,8 +64,8 @@ export async function stageBundle(
       stdout: 'ignore',
       stderr: 'pipe',
     })
-    const [, status] = await Promise.all([new Response(extract.stderr).text(), extract.exited])
-    if (status) throw new Error('Host bundle extraction failed')
+    const [stderr, status] = await Promise.all([new Response(extract.stderr).text(), extract.exited])
+    if (status) throw new Error(`Host bundle extraction failed: ${stderr.trim() || `tar exited ${status}`}`)
     const vm = join(unpacked, 'bin/vm-bundle.json')
     if (existsSync(vm)) {
       if (!lstatSync(vm).isFile()) throw new Error('Signed VM descriptor must be a regular file')

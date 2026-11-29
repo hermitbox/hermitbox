@@ -79,7 +79,7 @@ pub(super) fn ancestors(path: &Path) -> io::Result<()> {
         let meta = fs::symlink_metadata(parent)?;
         let sticky = meta.uid() == 0 && meta.mode() & libc::S_ISVTX != 0;
         if !meta.is_dir()
-            || (!sticky && meta.mode() & 0o022 != 0)
+            || (!sticky && crate::runtime::peers::path_writable_by_peers(parent, &meta))
             || (meta.uid() != 0 && meta.uid() != rustix::process::geteuid().as_raw())
         {
             return Err(invalid());
@@ -138,7 +138,10 @@ impl Bundle {
             .open(root.join("manifest.json"))
             .map_err(error)?;
         let meta = manifest.metadata().map_err(error)?;
-        if !meta.is_file() || meta.len() > MAX_MANIFEST_BYTES || meta.mode() & 0o022 != 0 {
+        if !meta.is_file()
+            || meta.len() > MAX_MANIFEST_BYTES
+            || crate::runtime::peers::file_writable_by_peers(&manifest, &meta)
+        {
             return Err(error(invalid()));
         }
         let mut bytes = Vec::new();
