@@ -3,13 +3,14 @@
  * curl for live links and filesystem stat for local implementation links. */
 import { expect, test } from 'bun:test'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { dirname, resolve } from 'node:path'
 import { MINUTE_MS } from '../src/durations.ts'
 
 test(
   'every capability page link resolves',
   async () => {
-    const document = readFileSync('docs/reference/capabilities.md', 'utf8')
+    const page = 'docs/reference/capabilities.md'
+    const document = readFileSync(page, 'utf8')
     const links = [
       ...new Set(
         [...document.matchAll(/\]\(([^)]+)\)/g)].map((m) => m[1] as string),
@@ -41,7 +42,9 @@ test(
             )
             await new Response(child.stderr).text()
             ok = (await child.exited) === 0
-          } else ok = existsSync(resolve('docs', url.split('#')[0] ?? ''))
+          }
+          // A relative link resolves from the page's own directory, as a reader's does.
+          else ok = existsSync(resolve(dirname(page), url.split('#')[0] ?? ''))
           results.push({ url, checkedAt: new Date().toISOString(), ok })
         }
       }),
