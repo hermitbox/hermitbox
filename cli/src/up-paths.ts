@@ -37,7 +37,8 @@ export function ownedPath(path: string, home: string, uid = process.getuid?.()) 
       }
     }
     const entry = lstatSync(current)
-    const groupWritable = (entry.mode & 0o020) !== 0 && !privateGroup(entry.gid, uid)
+    const groupWritable =
+      (entry.mode & 0o020) !== 0 && (!privateGroup(entry.gid, uid) || extendedAcl(current))
     if (entry.isSymbolicLink() || entry.uid !== uid || entry.mode & 0o002 || groupWritable)
       throw new Error(`Managed path must be owned and not writable by others: ${current}`)
   }
@@ -45,8 +46,9 @@ export function ownedPath(path: string, home: string, uid = process.getuid?.()) 
 }
 /** Whether `gid` is the user-private group of `uid`: the owner's primary group, with no other
  * member and no other account's primary group, as /etc/passwd and /etc/group say. Group write on such
- * a group (umask 002, the default on Debian and Ubuntu) reaches the owner alone. This is the rule of
- * Debian's OpenSSH for the same check. A group the files don't list (from LDAP, say) is not private. */
+ * a group (umask 002, the default on Debian and Ubuntu) reaches the owner alone, unless the path has
+ * an extended ACL (`extendedAcl`). This is the rule of Debian's OpenSSH and of hermitboxd's
+ * runtime/peers.rs. A group the files don't list (from LDAP, say) is not private. */
 export function privateGroup(gid: number, uid: number | undefined, files = accountFiles()) {
   if (uid === undefined) return false
   const accounts = files.passwd.split('\n').map((line) => line.split(':'))
@@ -59,6 +61,19 @@ export function privateGroup(gid: number, uid: number | undefined, files = accou
     .find((fields) => fields[2] === String(gid))
   if (group === undefined) return false
   return (group[3] ?? '').split(',').every((member) => member === '' || member === owner[0])
+}
+let gnuLs: boolean | undefined
+/** Whether `path` carries an extended ACL, whose mask the group bits then are: GNU ls prints `+`
+ * after the mode of such a path. Any other ls can't tell, so the answer is yes there. */
+export function extendedAcl(path: string) {
+  const env = { ...process.env, LC_ALL: 'C' }
+  gnuLs ??= Bun.spawnSync(['ls', '--version'], { stdout: 'pipe', stderr: 'ignore', env })
+    .stdout.toString()
+    .includes('GNU coreutils')
+  if (!gnuLs) return true
+  const listing = Bun.spawnSync(['ls', '-ld', '--', path], { stdout: 'pipe', stderr: 'ignore', env })
+  if (listing.exitCode !== 0) return true
+  return listing.stdout.toString()[10] === '+'
 }
 function accountFiles() {
   const read = (path: string) => {

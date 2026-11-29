@@ -106,7 +106,7 @@ pub(crate) async fn require_configured_process_agent(
 pub(crate) fn protected(path: &Path, allow_root: bool) -> Option<PathBuf> {
     let metadata = std::fs::symlink_metadata(path).ok()?;
     if !metadata.is_file()
-        || super::peers::writable_by_peers(&metadata)
+        || super::peers::path_writable_by_peers(path, &metadata)
         || metadata.mode() & 0o111 == 0
         || (metadata.uid() != rustix::process::geteuid().as_raw() && !(allow_root && metadata.uid() == 0))
     {
@@ -116,7 +116,7 @@ pub(crate) fn protected(path: &Path, allow_root: bool) -> Option<PathBuf> {
     for parent in path.ancestors().skip(1) {
         let metadata = std::fs::symlink_metadata(parent).ok()?;
         if !metadata.is_dir()
-            || super::peers::writable_by_peers(&metadata)
+            || super::peers::path_writable_by_peers(parent, &metadata)
             || (metadata.uid() != rustix::process::geteuid().as_raw() && metadata.uid() != 0)
         {
             return None;

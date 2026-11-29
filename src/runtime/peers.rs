@@ -3,29 +3,23 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 //! Whether another account can write a path the daemon trusts: world write always counts, group
-//! write counts unless the group is its owner's private group. Debian and Ubuntu give every
-//! account its own group and a umask of 002, so a `~/.local` that any tool created is 775 there;
-//! refusing it left an ordinary user's install with no isolation tier. The rule is the one
-//! Debian's OpenSSH and the CLI's `up-paths.ts` use: the group is private when it is the owner's
-//! primary group, no other account has it as its primary group, and it lists no member but the
-//! owner, as `/etc/passwd` and `/etc/group` say. A group those files don't list (from LDAP, say)
-//! is not private.
+//! write counts unless the group is its owner's private group and the path has no extended ACL.
+//! Debian and Ubuntu give every account its own group and a umask of 002, so a `~/.local` that any
+//! tool created is 775 there; refusing it left an ordinary user's install with no isolation tier.
+//! The rule is the one Debian's OpenSSH and the CLI's `up-paths.ts` use: the group is private when
+//! it is the owner's primary group, no other account has it as its primary group, and it lists no
+//! member but the owner, as `/etc/passwd` and `/etc/group` say. A group those files don't list
+//! (from LDAP, say) is not private. With an extended ACL the group bits are the ACL's mask, which
+//! named users and groups share, so group write is refused there whatever the group.
 //!
 //! Not for ownership checks, which each caller keeps, or for private directories (mode 0o077).
 
+use std::os::fd::AsFd;
 use std::os::unix::fs::MetadataExt;
-use std::sync::OnceLock;
+use std::path::Path;
 
-/// The account files, read once: they name accounts, which a running daemon doesn't see change.
-/// Tests see none, so every group write is refused whatever host or user runs them; this module's
-/// own tests give `private_group` its files.
-fn accounts() -> &'static (String, String) {
-    static FILES: OnceLock<(String, String)> = OnceLock::new();
-    FILES.get_or_init(|| {
-        let read = |path| if cfg!(test) { String::new() } else { std::fs::read_to_string(path).unwrap_or_default() };
-        (read("/etc/passwd"), read("/etc/group"))
-    })
-}
+/// The access ACL's extended attribute; a file with only the owner, group and other entries has none.
+const ACCESS_ACL: &str = "system.posix_acl_access";
 
 /// Whether `gid` is `uid`'s private group, by the two files' contents.
 pub(crate) fn private_group(uid: u32, gid: u32, passwd: &str, group: &str) -> bool {
@@ -48,8 +42,24 @@ pub(crate) fn private_group(uid: u32, gid: u32, passwd: &str, group: &str) -> bo
     entry.get(3).copied().unwrap_or("").split(',').all(|member| member.is_empty() || Some(&member) == owner.first())
 }
 
-/// Whether an account other than the owner can write through `metadata`'s permission bits.
-pub(crate) fn writable_by_peers(metadata: &std::fs::Metadata) -> bool {
+/// Whether the owner's private group holds the group bits. The account files are read on each
+/// call, so an account that joins the group is seen at the next check. Tests see none, so every
+/// group write is refused whatever host or user runs them; this module's own tests give
+/// `private_group` its files.
+fn group_is_owners(metadata: &std::fs::Metadata) -> bool {
+    if cfg!(test) {
+        return false;
+    }
+    let read = |path| std::fs::read_to_string(path).unwrap_or_default();
+    private_group(metadata.uid(), metadata.gid(), &read("/etc/passwd"), &read("/etc/group"))
+}
+
+/// An extended ACL is present, or the answer is unknown. No ACL support on the filesystem means none.
+fn extended_acl(query: rustix::io::Result<usize>) -> bool {
+    !matches!(query, Err(rustix::io::Errno::NODATA | rustix::io::Errno::NOTSUP))
+}
+
+fn writable(metadata: &std::fs::Metadata, acl: impl FnOnce() -> bool) -> bool {
     let mode = metadata.mode();
     if mode & 0o002 != 0 {
         return true;
@@ -57,13 +67,23 @@ pub(crate) fn writable_by_peers(metadata: &std::fs::Metadata) -> bool {
     if mode & 0o020 == 0 {
         return false;
     }
-    let (passwd, group) = accounts();
-    !private_group(metadata.uid(), metadata.gid(), passwd, group)
+    acl() || !group_is_owners(metadata)
+}
+
+/// Whether an account other than the owner can write `path` (not followed if it is a link), whose
+/// `symlink_metadata` is `metadata`.
+pub(crate) fn path_writable_by_peers(path: &Path, metadata: &std::fs::Metadata) -> bool {
+    writable(metadata, || extended_acl(rustix::fs::lgetxattr_query(path, ACCESS_ACL)))
+}
+
+/// Whether an account other than the owner can write the open `file`, whose metadata is `metadata`.
+pub(crate) fn file_writable_by_peers(file: impl AsFd, metadata: &std::fs::Metadata) -> bool {
+    writable(metadata, || extended_acl(rustix::fs::fgetxattr_query(file, ACCESS_ACL)))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::private_group;
+    use super::{extended_acl, private_group};
 
     const PASSWD: &str =
         "root:x:0:0::/root:/bin/sh\nada:x:1000:1000::/home/ada:/bin/sh\nbob:x:1001:1001::/home/bob:/bin/sh\n";
@@ -82,5 +102,13 @@ mod tests {
         assert!(!private_group(1000, 1000, PASSWD, ""));
         assert!(!private_group(1000, 1001, PASSWD, "bob:x:1001:\n"));
         assert!(!private_group(1003, 1003, PASSWD, "carl:x:1003:\n"));
+    }
+
+    #[test]
+    fn only_a_missing_acl_or_no_acl_support_counts_as_none() {
+        assert!(!extended_acl(Err(rustix::io::Errno::NODATA)));
+        assert!(!extended_acl(Err(rustix::io::Errno::NOTSUP)));
+        assert!(extended_acl(Ok(44)));
+        assert!(extended_acl(Err(rustix::io::Errno::ACCESS)));
     }
 }
