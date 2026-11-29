@@ -1,17 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 /** Launch coding agents through the ordinary template, sandbox and interactive process APIs. */
 import { type Hermitbox, HermitboxError, type Sandbox } from 'hermitbox'
-import { StatusCodes } from 'http-status-codes'
-import { MINUTE_S } from '../../control/src/durations.ts'
-import { prepareTemplate } from '../../sdk/typescript/src/template.ts'
-import { agentSnapshotCache } from './coding-agent-cache.ts'
 import {
   type AgentTier,
   agentLauncher,
   agentRecipe,
   agents,
   agentTemplate,
-} from './coding-agent-catalog.ts'
+} from 'hermitbox/coding-agents'
+import { StatusCodes } from 'http-status-codes'
+import { MINUTE_S } from '../../control/src/durations.ts'
+import { prepareTemplate } from '../../sdk/typescript/src/template.ts'
+import { agentSnapshotCache } from './coding-agent-cache.ts'
 import { publicClient, publicCredentials } from './sandbox.ts'
 import { terminal } from './sandbox-data.ts'
 

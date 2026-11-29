@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 /** Release downloads identify the installer and must authenticate their bytes before writing the executable. */
 import { expect, test } from 'bun:test'
-import { installAgentRelease } from '../src/coding-agent-release.ts'
+import { installAgentRelease } from '../../sdk/typescript/src/coding-agent-release.ts'
 
 test.each([
   ['cursor', '2026.11.22-e9042b2'],
