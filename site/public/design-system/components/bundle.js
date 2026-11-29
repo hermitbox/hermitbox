@@ -689,8 +689,11 @@
   }
   // docs depth gauge: <nav class="hb-depth" data-hb-depth> … <div class="hb-depth__track"><ol>…</ol><i class="hb-pip hb-depth__crab" data-state="running"></i></div>
   // Marks the section you are reading, moves the crab to it, and fills empty depth labels (1 m per 48 px of page).
+  // Returns a handle { nav, mark(i), destroy() }. Calling depth() again on the same nav returns the same handle.
+  // destroy() removes the window scroll and resize listeners and the link listeners. A page swap without a reload
+  // must call it for the old page's gauge before removing it: Hermitbox.depth(oldNav).destroy().
   function depth(nav, o) {
-    if (nav._hbd) return; nav._hbd = 1; o = o || {};
+    if (nav._hbd) return nav._hbd; o = o || {};
     var links = Array.prototype.slice.call(nav.querySelectorAll('a[href^="#"]')), crab = nav.querySelector('.hb-depth__crab'), track = nav.querySelector('.hb-depth__track') || nav;
     var heads = links.map(function (a) { return document.getElementById(decodeURIComponent(a.getAttribute('href').slice(1))); });
     var top0 = heads[0] ? heads[0].getBoundingClientRect().top + scrollY : 0;
@@ -699,17 +702,31 @@
       links.forEach(function (a, j) { if (j === i) a.setAttribute('aria-current', 'true'); else a.removeAttribute('aria-current'); });
       if (crab && links[i]) { var r = links[i].getBoundingClientRect(), t = track.getBoundingClientRect(); crab.style.transform = 'translateY(' + Math.round(r.top - t.top + r.height / 2 - 7) + 'px)'; }
     }
+    function current() { return Math.max(0, links.findIndex(function (a) { return a.getAttribute('aria-current') === 'true'; })); }
     function spy() {
       var off = (o.offset || 96), cur = 0;
       heads.forEach(function (h, i) { if (h && h.getBoundingClientRect().top - off <= 0) cur = i; });
       if (innerHeight + scrollY >= document.documentElement.scrollHeight - 2) cur = heads.length - 1;
       mark(cur);
     }
-    links.forEach(function (a, i) { a.addEventListener('click', function () { setTimeout(function () { mark(i); }, 0); }); });
+    function onResize() { mark(current()); }
+    var clicks = links.map(function (a, i) { var f = function () { setTimeout(function () { mark(i); }, 0); }; a.addEventListener('click', f); return f; });
     var start = links.findIndex(function (a) { return a.getAttribute('aria-current') === 'true'; });
     if (start >= 0) mark(start); else spy();
-    if (!o.static && !nav.hasAttribute('data-static')) addEventListener('scroll', spy, { passive: true });
-    addEventListener('resize', function () { var i = links.findIndex(function (a) { return a.getAttribute('aria-current') === 'true'; }); mark(Math.max(0, i)); });
+    var spying = !o.static && !nav.hasAttribute('data-static');
+    if (spying) addEventListener('scroll', spy, { passive: true });
+    addEventListener('resize', onResize);
+    var handle = {
+      nav: nav, mark: mark,
+      destroy: function () {
+        if (spying) removeEventListener('scroll', spy, { passive: true });
+        removeEventListener('resize', onResize);
+        links.forEach(function (a, i) { a.removeEventListener('click', clicks[i]); });
+        if (nav._hbd === handle) nav._hbd = null;
+      }
+    };
+    nav._hbd = handle;
+    return handle;
   }
   // docs theme switch: <div class="hb-dtheme"><button>deep</button><button>paper</button><button>auto</button></div>
   // Reflects and sets data-theme on <html> (dark = deep, light = paper; auto follows the system).
