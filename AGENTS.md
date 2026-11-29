@@ -143,7 +143,8 @@ too, the release included.
   from this repository. CI uses full scope for fork pull requests.
   The branch lands once all four, dispatched on it (`gh workflow run <file> --ref <branch>`), pass
   on its newest commit. When the last of them finishes, `proof.yml` posts the `proof` status on that
-  commit, and main's ruleset requires it before a pull request merges. A commit whose tree equals
+  commit. Main's ruleset requires only the title check: a change to code lands proved, and one that
+  changes no behaviour (documentation, formatting) may land on its title alone. A commit whose tree equals
   a proven commit's is proved by `gh workflow run proof.yml -f sha=<sha>`, no new runs needed.
   Pushes to main run everything but a version alone (below).
 - **A quick push, a proof or a pull request runs the suites its files reach**: a worker branch's
