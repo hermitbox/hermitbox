@@ -166,14 +166,16 @@ export function agentTemplate(
   recipe: Recipe,
   isolation: AgentTier,
   image = recipe.source === 'npm' ? codingImages.node : codingImages.python,
+  /** Fetch the pinned runtime the agent needs, as the process tier always does, when the
+   * sandbox doesn't have it. */
+  portable = isolation === 'process',
 ): TemplateOptions {
   const { bin, source, spec } = recipe
   const root = `"$PWD/${directory}"`
   const executable = `${root}/bin/${bin}`
-  const runtime =
-    isolation === 'process'
-      ? portableRuntime(source === 'npm' ? 'node' : 'python-standalone')
-      : ''
+  const runtime = portable
+    ? portableRuntime(source === 'npm' ? 'node' : 'python-standalone')
+    : ''
   const prefix = `umask 077; mkdir -p ${root}/bin ${root}/home; export HOME=${root}/home${runtime ? `; ${runtime}` : ''}`
   const args = [...(recipe.args ?? []).map(quote), '"$@"'].join(' ')
   let install: string
@@ -224,7 +226,30 @@ export async function installCodingAgent(
       `Coding agents install on the ${tiers.join(', ')} tiers, not ${box.isolation}`,
     )
   const recipe = agentRecipe(name, options.bin, options.sha256)
-  await prepareTemplate(box, agentTemplate(recipe, isolation))
+  // A sandbox made from another image may lack the agent's runtime; the pinned one is fetched
+  // with curl, as the process tier does, and without curl the install is refused by name.
+  const needs = recipe.source === 'npm' ? 'npm' : 'python3'
+  const found = await box.run([
+    'sh',
+    '-c',
+    `command -v ${needs} >/dev/null && echo present || { command -v curl >/dev/null && echo portable || echo missing; }`,
+  ])
+  const runtime = found.stdout.trim()
+  if (runtime === 'missing')
+    throw new HermitboxError(
+      0,
+      'unsupported',
+      `${recipe.bin} needs ${needs}, which this sandbox lacks, or curl to fetch a pinned runtime`,
+    )
+  await prepareTemplate(
+    box,
+    agentTemplate(
+      recipe,
+      isolation,
+      undefined,
+      isolation === 'process' || runtime === 'portable',
+    ),
+  )
   return { launcher: agentLauncher, bin: recipe.bin }
 }
 

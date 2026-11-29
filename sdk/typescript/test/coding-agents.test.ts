@@ -8,14 +8,16 @@ import {
 } from '../src/coding-agents.ts'
 import type { Sandbox } from '../src/index.ts'
 
-function standIn(isolation: string) {
+function standIn(isolation: string, runtime = 'present') {
   const ran: string[] = []
   const box = {
     isolation,
     files: { mkdir: async () => undefined },
     write: async () => undefined,
     execLimitSeconds: async () => undefined,
-    run: async (command: string) => {
+    run: async (command: string | string[]) => {
+      if (Array.isArray(command))
+        return { code: 0, stdout: `${runtime}\n`, stderr: '' }
       ran.push(command)
       return { code: 0, stdout: '', stderr: '' }
     },
@@ -38,6 +40,18 @@ test('the process tier bootstraps its own runtime, and wasm is refused by name',
   expect(process.ran[0]).toContain('uname -m')
   await expect(
     installCodingAgent(standIn('wasm').box, 'claude'),
+  ).rejects.toMatchObject({ code: 'unsupported' })
+})
+
+test('a sandbox without the runtime fetches the pinned one, or is refused without curl', async () => {
+  const portable = standIn('container', 'portable')
+  await installCodingAgent(portable.box, 'claude')
+  expect(portable.ran[0]).toContain('uname -m')
+  const present = standIn('container')
+  await installCodingAgent(present.box, 'claude')
+  expect(present.ran[0]).not.toContain('uname -m')
+  await expect(
+    installCodingAgent(standIn('container', 'missing').box, 'claude'),
   ).rejects.toMatchObject({ code: 'unsupported' })
 })
 
