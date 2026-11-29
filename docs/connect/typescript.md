@@ -13,11 +13,8 @@ Create a sandbox, run a command, and delete it from a Node or Bun backend with t
 ```ts
 import { Hermitbox } from 'hermitbox'
 
-// Connect with the URL and key from the environment.
-const hb = new Hermitbox({
-  url: process.env.HERMITBOX_API_URL!,
-  key: process.env.HERMITBOX_API_KEY!,
-})
+// Connect with HERMITBOX_API_URL and HERMITBOX_API_KEY from the environment.
+const hb = new Hermitbox()
 
 // Use the install's default tier. A container also needs an image.
 const { defaults } = await hb.project()

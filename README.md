@@ -58,7 +58,7 @@ Or add it to your agent:
 Install the TypeScript SDK from the release:
 
 ```sh
-npm install https://github.com/hermitbox/hermitbox/releases/download/v0.2.0/hermitbox-0.2.0.tgz
+npm install https://github.com/hermitbox/hermitbox/releases/download/v0.2.1/hermitbox-0.2.1.tgz
 ```
 
 Set `HERMITBOX_API_URL` and `HERMITBOX_API_KEY` to the values the installer printed. Then:
@@ -66,11 +66,8 @@ Set `HERMITBOX_API_URL` and `HERMITBOX_API_KEY` to the values the installer prin
 ```ts
 import { Hermitbox } from 'hermitbox'
 
-// Connect with the URL and key the installer printed.
-const hb = new Hermitbox({
-  url: process.env.HERMITBOX_API_URL!,
-  key: process.env.HERMITBOX_API_KEY!,
-})
+// Connect with HERMITBOX_API_URL and HERMITBOX_API_KEY from the environment.
+const hb = new Hermitbox()
 
 // Create a sandbox on the host's default tier.
 const box = await hb.sandbox()
@@ -87,19 +84,14 @@ await box.delete()
 <summary>Python</summary>
 
 ```sh
-pip install https://github.com/hermitbox/hermitbox/releases/download/v0.2.0/hermitbox-0.2.0-py3-none-any.whl
+pip install https://github.com/hermitbox/hermitbox/releases/download/v0.2.1/hermitbox-0.2.1-py3-none-any.whl
 ```
 
 ```python
-import os
-
 from hermitbox import Hermitbox
 
-# Connect with the URL and key the installer printed.
-hb = Hermitbox(
-    url=os.environ['HERMITBOX_API_URL'],
-    key=os.environ['HERMITBOX_API_KEY'],
-)
+# Connect with HERMITBOX_API_URL and HERMITBOX_API_KEY from the environment.
+hb = Hermitbox()
 
 # Create a sandbox on the host's default tier.
 box = hb.sandbox()
@@ -198,10 +190,7 @@ A container needs Docker or Podman on the host, or a server install:
 ```ts
 import { Hermitbox } from 'hermitbox'
 
-const hb = new Hermitbox({
-  url: process.env.HERMITBOX_API_URL!,
-  key: process.env.HERMITBOX_API_KEY!,
-})
+const hb = new Hermitbox()
 
 // Ask for a container from an image.
 const box = await hb.sandbox({

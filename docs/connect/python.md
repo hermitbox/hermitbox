@@ -11,15 +11,10 @@ Create a sandbox, run a command, and delete it from Python with the Hermitbox SD
 3. Run this with the same Python interpreter.
 
 ```python
-import os
-
 from hermitbox import Hermitbox
 
-# Connect with the URL and key from the environment.
-with Hermitbox(
-    url=os.environ['HERMITBOX_API_URL'],
-    key=os.environ['HERMITBOX_API_KEY'],
-) as hb:
+# Connect with HERMITBOX_API_URL and HERMITBOX_API_KEY from the environment.
+with Hermitbox() as hb:
     # Use the install's default tier. A container also needs an image.
     isolation = hb.project()['defaults']['isolation']
     image = {'image': 'alpine:3.22'} if isolation == 'container' else {}
