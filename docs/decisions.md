@@ -111,6 +111,7 @@ Each line records one choice Hermitbox has made and why. A change that makes a n
 - No image contains Chromium's Widevine module, because its terms forbid redistribution; images use only the open-source headless shell.
 - MCP is optional, behind the CLI and the agent's `mcp` build feature. Sandbox MCP uses only the sandbox's scoped capability and has no fleet or project-key client.
 - Coding-agent sessions use the agent's PTY API. A supplied session key keeps the session out of automatic VM placement, because VM sleep can write guest memory to a file.
+- The coding-agent catalog (its recipes, install plans and the process tier's runtime bootstrap) moves from the CLI to the TypeScript SDK as `hermitbox/coding-agents`, under the SDK's Apache-2.0, so an app installs an agent into a sandbox it already has (`installCodingAgent`) and gives Claude Code or Codex a headless task (`codingAgentTask`) with the same pins `hermitbox create` uses; the SDK carries a generated copy of the image and runtime pins (`generate-coding-agents.ts`), since its package holds no templates.
 
 ## Storage, snapshots and transfer
 
