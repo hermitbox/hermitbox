@@ -32,7 +32,13 @@ class Snapshot:
     def id(self): return self._view.id
     def fork(self, *, key=None, **options):
         view=self._http.request(f'/v1/snapshots/{quote(self.id,safe="")}/sandboxes','POST',make_options(options),key or str(uuid4()))
-        return Sandbox(self._http,SandboxView.from_dict(view))
+        box=Sandbox(self._http,SandboxView.from_dict(view))
+        if options.get('start',True) is not False and box._view.template_preview and box.state=='running':
+            try:box.prepare_preview()
+            except BaseException as error:
+                if isinstance(error,HermitboxError):error.details={'sandboxId':box.id,'cause':error.details}
+                error.add_note('Sandbox retained for inspection: '+box.id);raise
+        return box
     def delete(self): return self._http.request(f'/v1/sandboxes/{quote(self._sandbox,safe="")}/snapshots/{quote(self.id,safe="")}','DELETE')
 
 class Sandbox:
@@ -145,7 +151,13 @@ class Sandbox:
 class AsyncSnapshot(Snapshot):
     async def fork(self,*,key=None,**options):
         view=await self._http.request(f'/v1/snapshots/{quote(self.id,safe="")}/sandboxes','POST',make_options(options),key or str(uuid4()))
-        return AsyncSandbox(self._http,SandboxView.from_dict(view))
+        box=AsyncSandbox(self._http,SandboxView.from_dict(view))
+        if options.get('start',True) is not False and box._view.template_preview and box.state=='running':
+            try:await box.prepare_preview()
+            except BaseException as error:
+                if isinstance(error,HermitboxError):error.details={'sandboxId':box.id,'cause':error.details}
+                error.add_note('Sandbox retained for inspection: '+box.id);raise
+        return box
     async def delete(self):return await self._http.request(f'/v1/sandboxes/{quote(self._sandbox,safe="")}/snapshots/{quote(self.id,safe="")}','DELETE')
 
 class AsyncSandbox(Sandbox):

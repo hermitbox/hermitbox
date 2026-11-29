@@ -66,6 +66,8 @@ class Peer:
             name=request.url.params['path']
             if method=='PUT':self.archives[name]=request.content;return httpx.Response(HTTPStatus.NO_CONTENT)
             return httpx.Response(HTTPStatus.OK,content=self.archives[name])
+        if path.startswith('/v1/snapshots/') and path.endswith('/sandboxes'):
+            return response({**self.view(), 'id': 'fork', 'state': 'stopped' if body.get('start') is False else 'running', 'templatePreview': {'port': 3000, 'check': ['probe']}})
         if path.endswith('/snapshots'):return response({'id':'00000000-0000-4000-8000-000000000001'})
         if '/templates/' in path and path.endswith('/versions'):return response(dict(id='template',name='named',version=1,snapshot=body['snapshot']))
         if path=='/v1/templates':return response({'templates':[]})
@@ -108,6 +110,19 @@ class Field(unittest.IsolatedAsyncioTestCase):
             after = [entry[0] for entry in peer.calls[before:]]
             self.assertGreaterEqual(after.count('/_hermitbox/health'), 4)
             self.assertEqual(after[-1], '/_hermitbox/ports')
+        await self.both(exercise)
+
+    async def test_fork_preview(self):
+        async def exercise(client, peer):
+            box = await take(client.sandbox(template='project'))
+            snapshot = await take(box.snapshot())
+            before = len(peer.calls)
+            fork = await take(snapshot.fork())
+            self.assertEqual(fork.preview_url, 'https://box-3000.test')
+            stopped = await take(snapshot.fork(start=False))
+            self.assertIsNone(stopped.preview_url)
+            ports = [entry for entry in peer.calls[before:] if entry[0] == '/_hermitbox/ports']
+            self.assertEqual(len(ports), 1)
         await self.both(exercise)
 
     async def test_processes(self):
