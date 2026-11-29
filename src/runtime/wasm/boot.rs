@@ -52,7 +52,7 @@ pub(super) fn verify(path: &Path, expected: &str) -> Result<(), RuntimeError> {
         let metadata = std::fs::symlink_metadata(parent).map_err(super::error)?;
         let sticky_root = metadata.uid() == 0 && metadata.mode() & libc::S_ISVTX != 0;
         if !metadata.is_dir()
-            || (!sticky_root && metadata.mode() & 0o022 != 0)
+            || (!sticky_root && crate::runtime::peers::writable_by_peers(&metadata))
             || (metadata.uid() != rustix::process::geteuid().as_raw() && metadata.uid() != 0)
         {
             return Err(super::error("Unsafe agentOS distribution ancestor"));
@@ -62,7 +62,7 @@ pub(super) fn verify(path: &Path, expected: &str) -> Result<(), RuntimeError> {
         std::fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW).open(path).map_err(super::error)?;
     let metadata = file.metadata().map_err(super::error)?;
     if !metadata.is_file()
-        || metadata.mode() & 0o022 != 0
+        || crate::runtime::peers::writable_by_peers(&metadata)
         || (metadata.uid() != rustix::process::geteuid().as_raw() && metadata.uid() != 0)
     {
         return Err(super::error("Unsafe agentOS distribution file"));

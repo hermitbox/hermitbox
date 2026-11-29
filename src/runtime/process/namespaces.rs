@@ -39,7 +39,7 @@ pub(crate) fn helper(agent: &Path) -> Result<PathBuf, String> {
     let info = std::fs::symlink_metadata(&path)
         .map_err(|_| "This installation has no namespace helper; install a release that carries it".to_string())?;
     let own = rustix::process::geteuid().as_raw();
-    if !info.is_file() || info.mode() & 0o022 != 0 || (info.uid() != own && info.uid() != 0) {
+    if !info.is_file() || crate::runtime::peers::writable_by_peers(&info) || (info.uid() != own && info.uid() != 0) {
         return Err("The namespace helper is not a protected installation file".into());
     }
     Ok(path)

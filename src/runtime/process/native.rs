@@ -36,7 +36,7 @@ fn descriptor(binary: &Path) -> Result<Artifact, RuntimeError> {
     let own = rustix::process::geteuid().as_raw();
     if !info.is_file()
         || (info.uid() != own && info.uid() != rustix::process::Uid::ROOT.as_raw())
-        || info.mode() & 0o022 != 0
+        || crate::runtime::peers::writable_by_peers(&info)
     {
         return Err(error("Unsafe process tool artifact descriptor"));
     }
@@ -78,7 +78,10 @@ const RETIRED: &str = ".retired-";
 
 fn checked_base(base: &Path) -> Result<(), RuntimeError> {
     let info = fs::symlink_metadata(base).map_err(error)?;
-    if !info.is_dir() || info.uid() != rustix::process::geteuid().as_raw() || info.mode() & 0o022 != 0 {
+    if !info.is_dir()
+        || info.uid() != rustix::process::geteuid().as_raw()
+        || crate::runtime::peers::writable_by_peers(&info)
+    {
         return Err(error("Unsafe process tool root"));
     }
     Ok(())
@@ -94,7 +97,10 @@ fn artifact_ancestry(path: &Path) -> Result<(), RuntimeError> {
     for ancestor in path.ancestors() {
         let info = fs::symlink_metadata(ancestor).map_err(error)?;
         let sticky = info.uid() == 0 && info.mode() & libc::S_ISVTX != 0;
-        if !info.is_dir() || (info.uid() != own && info.uid() != 0) || (!sticky && info.mode() & 0o022 != 0) {
+        if !info.is_dir()
+            || (info.uid() != own && info.uid() != 0)
+            || (!sticky && crate::runtime::peers::writable_by_peers(&info))
+        {
             return Err(error("Unsafe native artifact storage ancestry"));
         }
     }

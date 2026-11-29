@@ -53,7 +53,7 @@ fn regular(path: &Path) -> io::Result<File> {
     let file = OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK).open(path)?;
     let metadata = file.metadata()?;
     if !metadata.is_file()
-        || metadata.mode() & 0o022 != 0
+        || crate::runtime::peers::writable_by_peers(&metadata)
         || (metadata.uid() != rustix::process::geteuid().as_raw() && metadata.uid() != 0)
     {
         return Err(io::Error::new(io::ErrorKind::PermissionDenied, "Unsafe VM filesystem component file"));
