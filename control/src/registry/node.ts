@@ -30,7 +30,8 @@ export class Refused extends Error {
   }
 }
 
-export const sha256 = (data: string | Buffer) => createHash('sha256').update(data).digest('hex')
+export const sha256 = (data: string | Buffer) =>
+  createHash('sha256').update(data).digest('hex')
 
 export interface RegistryOptions {
   deployment: string
@@ -101,14 +102,22 @@ export const NODE_COLUMNS = sql.raw(
    EXTRACT(EPOCH FROM now() - n.upgrade_at)::float8 AS upgrade_age`,
 )
 
-export async function getNode(q: Queryable, id: string, forUpdate = false): Promise<NodeRow | null> {
+export async function getNode(
+  q: Queryable,
+  id: string,
+  forUpdate = false,
+): Promise<NodeRow | null> {
   return one<NodeRow>(
     q,
     sql`SELECT ${NODE_COLUMNS} FROM fleet_nodes n WHERE n.id = ${id} ${sql.raw(forUpdate ? 'FOR UPDATE' : '')}`,
   )
 }
 
-export function healthOf(node: NodeRow, thresholds: Thresholds, listeningSeconds: number): Health {
+export function healthOf(
+  node: NodeRow,
+  thresholds: Thresholds,
+  listeningSeconds: number,
+): Health {
   return deriveHealth(
     {
       ageSeconds: node.age,
@@ -121,4 +130,5 @@ export function healthOf(node: NodeRow, thresholds: Thresholds, listeningSeconds
 }
 
 /** Placement decisions in one region run one at a time, so two can't count the same room. */
-export const lockRegion = (t: Queryable, regionKey: string) => lock(t, `fleet:region:${regionKey}`)
+export const lockRegion = (t: Queryable, regionKey: string) =>
+  lock(t, `fleet:region:${regionKey}`)

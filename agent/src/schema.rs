@@ -67,7 +67,11 @@ pub fn document() -> serde_json::Value {
         ("post", "/_hermitbox/desktop/key", Some("Key")),
         ("post", "/_hermitbox/desktop/scroll", Some("Scroll")),
         ("post", "/_hermitbox/browser", None),
-        ("post", "/_hermitbox/browser/screenshot", Some("BrowserShot")),
+        (
+            "post",
+            "/_hermitbox/browser/screenshot",
+            Some("BrowserShot"),
+        ),
         ("post", "/_hermitbox/ssh", None),
         ("delete", "/_hermitbox/ssh", None),
         ("get", "/_hermitbox/ssh/{id}", None),
@@ -90,10 +94,18 @@ pub fn document() -> serde_json::Value {
         ("get", "/_hermitbox/kernels", None),
         ("post", "/_hermitbox/kernels", Some("KernelOpen")),
         ("delete", "/_hermitbox/kernels/{id}", None),
-        ("post", "/_hermitbox/kernels/{id}/execute", Some("KernelRun")),
+        (
+            "post",
+            "/_hermitbox/kernels/{id}/execute",
+            Some("KernelRun"),
+        ),
         ("post", "/_hermitbox/kernels/{id}/interrupt", None),
         ("post", "/_hermitbox/kernels/{id}/restart", None),
-        ("post", "/_hermitbox/kernels/{id}/complete", Some("KernelComplete")),
+        (
+            "post",
+            "/_hermitbox/kernels/{id}/complete",
+            Some("KernelComplete"),
+        ),
     ] {
         let mut operation = serde_json::json!({"x-hermitbox-agent-version":crate::contract::API_VERSION,"responses":{"200":{"description":"Completed"},"204":{"description":"Completed without content"}}});
         if let Some(schema) = schema {

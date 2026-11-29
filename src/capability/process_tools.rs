@@ -3,33 +3,46 @@
 use super::{Capability, State};
 
 pub(crate) fn prerequisite(architecture: &str, host: &str) -> Capability {
-    let policy: serde_json::Value =
-        serde_json::from_str(include_str!("../../templates/process-tools/compatibility.json"))
-            .expect("committed bundle compatibility");
-    let target = policy["architecture"].as_str().expect("bundle architecture");
-    let minimum = policy["hostGlibcMinimum"].as_str().expect("bundle glibc minimum");
+    let policy: serde_json::Value = serde_json::from_str(include_str!(
+        "../../templates/process-tools/compatibility.json"
+    ))
+    .expect("committed bundle compatibility");
+    let target = policy["architecture"]
+        .as_str()
+        .expect("bundle architecture");
+    let minimum = policy["hostGlibcMinimum"]
+        .as_str()
+        .expect("bundle glibc minimum");
     for_minimum(architecture, host, target, minimum, "Native process tools")
 }
 
 pub(crate) fn desktop_prerequisite(architecture: &str, host: &str) -> Capability {
-    let policy: serde_json::Value =
-        serde_json::from_str(include_str!("../../templates/process-tools/compatibility.json"))
-            .expect("committed bundle compatibility");
-    let desktop: serde_json::Value =
-        serde_json::from_str(include_str!("../../templates/process-tools/desktop-full.json"))
-            .expect("committed desktop compatibility");
+    let policy: serde_json::Value = serde_json::from_str(include_str!(
+        "../../templates/process-tools/compatibility.json"
+    ))
+    .expect("committed bundle compatibility");
+    let desktop: serde_json::Value = serde_json::from_str(include_str!(
+        "../../templates/process-tools/desktop-full.json"
+    ))
+    .expect("committed desktop compatibility");
     for_minimum(
         architecture,
         host,
-        policy["architecture"].as_str().expect("bundle architecture"),
-        desktop["hostGlibcMinimum"].as_str().expect("desktop host minimum"),
+        policy["architecture"]
+            .as_str()
+            .expect("bundle architecture"),
+        desktop["hostGlibcMinimum"]
+            .as_str()
+            .expect("desktop host minimum"),
         "Native process desktop tools",
     )
 }
 
 pub(crate) fn desktop_capability(ready: &Result<(), String>) -> Capability {
     match ready {
-        Ok(()) => Capability::on("Native process desktop bundle, host glibc and private namespaces are available"),
+        Ok(()) => Capability::on(
+            "Native process desktop bundle, host glibc and private namespaces are available",
+        ),
         Err(reason) => Capability::new(
             State::Off,
             reason.clone(),
@@ -45,9 +58,9 @@ pub(crate) fn ssh_capability(ready: &Result<(), String>, supported: bool) -> Cap
             format!("Native SSH prerequisite: {reason}"),
             "Inspect the native OpenSSH component, glibc, private IPC and user namespaces",
         ),
-        Ok(()) if supported => {
-            Capability::on("Native OpenSSH bundle, compatible agent and private process transport are available")
-        }
+        Ok(()) if supported => Capability::on(
+            "Native OpenSSH bundle, compatible agent and private process transport are available",
+        ),
         Ok(()) => Capability::new(
             State::Off,
             "The installed process agent does not announce native SSH support",
@@ -56,8 +69,15 @@ pub(crate) fn ssh_capability(ready: &Result<(), String>, supported: bool) -> Cap
     }
 }
 
-fn for_minimum(architecture: &str, host: &str, target: &str, minimum: &str, tool: &str) -> Capability {
-    let action = format!("Use a {target} host with glibc {minimum} or newer for native process tools");
+fn for_minimum(
+    architecture: &str,
+    host: &str,
+    target: &str,
+    minimum: &str,
+    tool: &str,
+) -> Capability {
+    let action =
+        format!("Use a {target} host with glibc {minimum} or newer for native process tools");
     if architecture != target {
         return Capability::new(
             State::Off,
@@ -68,12 +88,18 @@ fn for_minimum(architecture: &str, host: &str, target: &str, minimum: &str, tool
     let observed = (host.contains("glibc") || host.contains("GLIBC") || host.contains("GNU libc"))
         .then(|| version(host))
         .flatten();
-    if observed.is_some_and(|observed| observed >= version(minimum).expect("bundle minimum version")) {
+    if observed
+        .is_some_and(|observed| observed >= version(minimum).expect("bundle minimum version"))
+    {
         Capability::on(format!(
             "Host {host} meets process-tool glibc {minimum}; tools still require their own readiness"
         ))
     } else {
-        Capability::new(State::Off, format!("{tool} require host glibc >= {minimum}; observed {host}"), action)
+        Capability::new(
+            State::Off,
+            format!("{tool} require host glibc >= {minimum}; observed {host}"),
+            action,
+        )
     }
 }
 
@@ -96,7 +122,13 @@ mod tests {
 
     #[test]
     fn old_and_non_glibc_hosts_keep_the_tools_off_with_the_observed_reason() {
-        for host in ["glibc 2.9", "glibc 2.27", "glibc 2.33", "musl libc; Version 2.40", "unknown"] {
+        for host in [
+            "glibc 2.9",
+            "glibc 2.27",
+            "glibc 2.33",
+            "musl libc; Version 2.40",
+            "unknown",
+        ] {
             let answer = prerequisite("x86_64", host);
             assert_eq!(answer.state, State::Off);
             assert!(answer.evidence.contains(host));
@@ -117,7 +149,13 @@ mod tests {
             assert!(desktop.evidence.contains(host));
             assert!(desktop.evidence.contains("2.36"));
         }
-        assert_eq!(desktop_prerequisite("x86_64", "glibc 2.36").state, State::On);
-        assert_eq!(desktop_prerequisite("x86_64", "musl libc; Version 2.40").state, State::Off);
+        assert_eq!(
+            desktop_prerequisite("x86_64", "glibc 2.36").state,
+            State::On
+        );
+        assert_eq!(
+            desktop_prerequisite("x86_64", "musl libc; Version 2.40").state,
+            State::Off
+        );
     }
 }

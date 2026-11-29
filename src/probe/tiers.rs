@@ -4,7 +4,13 @@
 use super::{Capability, Report, State};
 
 pub(super) fn read(report: &mut Report) {
-    let engines = ["docker", "docker-user", "podman", "podman-user", "engine-env"];
+    let engines = [
+        "docker",
+        "docker-user",
+        "podman",
+        "podman-user",
+        "engine-env",
+    ];
     let container = if let Some(policy) = report.capabilities.get("engine-container-policy")
         && policy.state != State::On
     {
@@ -22,21 +28,25 @@ pub(super) fn read(report: &mut Report) {
             "Start an engine and grant this user access to its socket",
         )
     };
-    let process = crate::runtime::configured::process_available(report.capabilities.get("separate-users"));
+    let process =
+        crate::runtime::configured::process_available(report.capabilities.get("separate-users"));
     let mut config = crate::config::WasmConfig::default();
     if let Some(path) = std::env::var_os("HERMITBOX_AGENTOS_DISTRIBUTION") {
         config.distribution = path.into();
     }
     let wasm = crate::runtime::configured::wasm_available(&config);
-    let vm = report.capabilities.get("kvm").filter(|capability| capability.state != State::On).cloned().unwrap_or_else(
-        || {
+    let vm = report
+        .capabilities
+        .get("kvm")
+        .filter(|capability| capability.state != State::On)
+        .cloned()
+        .unwrap_or_else(|| {
             Capability::new(
                 State::Off,
                 "VM requires a configured immutable host bundle descriptor",
                 "Run hermitbox doctor with the installed node configuration",
             )
-        },
-    );
+        });
     let gvisor = match report.capabilities.get("engine-gvisor") {
         Some(gvisor) if container.state == State::On => gvisor.clone(),
         _ => container.clone(),

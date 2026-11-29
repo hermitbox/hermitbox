@@ -9,10 +9,14 @@ import type { Hermitbox, Process, Sandbox } from 'hermitbox'
 import { output } from '../../sdk/typescript/src/agent.ts'
 
 export async function terminal(box: Pick<Sandbox | Process, 'terminal'>) {
-  const term = await box.terminal({ cols: process.stdout.columns ?? 80, rows: process.stdout.rows ?? 24 })
+  const term = await box.terminal({
+    cols: process.stdout.columns ?? 80,
+    rows: process.stdout.rows ?? 24,
+  })
   const raw = process.stdin.isRaw
   const send = (data: Buffer) => term.stdin.write(data)
-  const resize = () => term.resize(process.stdout.columns ?? 80, process.stdout.rows ?? 24)
+  const resize = () =>
+    term.resize(process.stdout.columns ?? 80, process.stdout.rows ?? 24)
   const restoreMode = () => {
     if (process.stdin.isTTY) process.stdin.setRawMode(raw)
   }
@@ -21,7 +25,8 @@ export async function terminal(box: Pick<Sandbox | Process, 'terminal'>) {
       restoreMode()
     } finally {
       // A signal can terminate the client before the stream's finally block runs.
-      if (process.listenerCount('SIGHUP') === 0) process.kill(process.pid, 'SIGHUP')
+      if (process.listenerCount('SIGHUP') === 0)
+        process.kill(process.pid, 'SIGHUP')
     }
   }
   try {
@@ -40,7 +45,9 @@ export async function terminal(box: Pick<Sandbox | Process, 'terminal'>) {
       }
       if (chunk.type !== 'stdout' && chunk.type !== 'stderr') continue
       if (!process.stdout.write(chunk.data))
-        await new Promise<void>((resolve) => process.stdout.once('drain', resolve))
+        await new Promise<void>((resolve) =>
+          process.stdout.once('drain', resolve),
+        )
     }
     return status
   } finally {
@@ -53,11 +60,16 @@ export async function terminal(box: Pick<Sandbox | Process, 'terminal'>) {
   }
 }
 
-export async function copy(client: Hermitbox, source: string, destination: string) {
+export async function copy(
+  client: Hermitbox,
+  source: string,
+  destination: string,
+) {
   const remote = /^([^/:]+):(.*)$/
   const from = remote.exec(source),
     to = remote.exec(destination)
-  if (Boolean(from) === Boolean(to)) throw new Error('cp needs one sandbox:path and one local path')
+  if (Boolean(from) === Boolean(to))
+    throw new Error('cp needs one sandbox:path and one local path')
   const match = (from ?? to) as RegExpExecArray
   const box = await client.sandbox(match[1] as string, { wake: false })
   const path = match[2] || '.'

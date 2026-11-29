@@ -87,7 +87,10 @@ const TOKEN_LINE_BYTES: u64 = 16 * 1024;
 /// The token from the first line of `input`, as a pipe, a private file or a terminal gives it.
 pub fn read_token(input: impl BufRead) -> anyhow::Result<String> {
     let mut line = String::new();
-    input.take(TOKEN_LINE_BYTES).read_line(&mut line).context("reading the join token from standard input")?;
+    input
+        .take(TOKEN_LINE_BYTES)
+        .read_line(&mut line)
+        .context("reading the join token from standard input")?;
     let token = line.trim();
     if token.is_empty() {
         bail!("hermitboxd join reads the bk1. token from standard input, and it was empty");
@@ -97,8 +100,9 @@ pub fn read_token(input: impl BufRead) -> anyhow::Result<String> {
 
 /// Does it, and returns what to tell the operator.
 pub async fn join(options: Join) -> anyhow::Result<String> {
-    let token = JoinToken::decode(&options.token)
-        .map_err(|e| anyhow!("{e}. hermitboxd join takes the bk1. token `bun scripts/fleet.ts token` prints"))?;
+    let token = JoinToken::decode(&options.token).map_err(|e| {
+        anyhow!("{e}. hermitboxd join takes the bk1. token `bun scripts/fleet.ts token` prints")
+    })?;
     let root = options.root.as_path();
     if root == Path::new("/") && !rustix::process::geteuid().is_root() {
         bail!("hermitboxd join writes to /etc and installs a service: run it as root");
@@ -106,7 +110,9 @@ pub async fn join(options: Join) -> anyhow::Result<String> {
     let config_file = options.config.as_path();
     let shown = config_file.display();
     let existing = std::fs::read_to_string(under(root, config_file)).ok();
-    let text = existing.clone().unwrap_or_else(|| configuration(&token, options.address, &options.allow_images));
+    let text = existing
+        .clone()
+        .unwrap_or_else(|| configuration(&token, options.address, &options.allow_images));
     let config = Config::parse(&text, config_file, root)?;
     let state_dir = under(root, &config.state_dir);
     let enrolled = Identity::load(&state_dir)?;
@@ -139,7 +145,9 @@ pub async fn join(options: Join) -> anyhow::Result<String> {
                 )
             }
             Some(_) if !options.start => {
-                bail!("re-enrolling restarts hermitboxd and waits for its first heartbeat: run it without --no-start")
+                bail!(
+                    "re-enrolling restarts hermitboxd and waits for its first heartbeat: run it without --no-start"
+                )
             }
             Some(_) => {}
         }
@@ -156,12 +164,17 @@ pub async fn join(options: Join) -> anyhow::Result<String> {
             token.deployment_id
         );
     }
-    let token_file = fleet.enrollment_token_file.as_deref().unwrap_or(Path::new(TOKEN));
+    let token_file = fleet
+        .enrollment_token_file
+        .as_deref()
+        .unwrap_or(Path::new(TOKEN));
     let ca = fetch_ca(&token).await?;
     if options.start && root == Path::new("/") {
         super::port_reservation::reserve(config.network.port_range, root)?;
     }
-    let service = Systemd { program: options.systemctl.clone() };
+    let service = Systemd {
+        program: options.systemctl.clone(),
+    };
 
     if let Some(identity) = &enrolled {
         preflight(root, config_file).await?;
@@ -180,7 +193,11 @@ pub async fn join(options: Join) -> anyhow::Result<String> {
 
     let mut written = Vec::new();
     for (path, contents, mode) in [
-        (config_file, existing.is_none().then_some(text.as_bytes()), 0o644),
+        (
+            config_file,
+            existing.is_none().then_some(text.as_bytes()),
+            0o644,
+        ),
         (fleet.ca.as_path(), Some(ca.as_slice()), 0o644),
         (token_file, Some(options.token.trim().as_bytes()), 0o600),
     ] {
@@ -193,7 +210,14 @@ pub async fn join(options: Join) -> anyhow::Result<String> {
     if options.start {
         start_service(root, config_file, &written, &service).await?;
     }
-    Ok(report(&token, &config, config_file, existing.is_some(), &written, options.start))
+    Ok(report(
+        &token,
+        &config,
+        config_file,
+        existing.is_some(),
+        &written,
+        options.start,
+    ))
 }
 
 /// hermitboxd's systemd units as this release ships them, under `root`: each written whole where what
@@ -223,7 +247,12 @@ fn write_whole(target: &Path, contents: &[u8], mode: u32) -> anyhow::Result<()> 
     Ok(())
 }
 
-async fn start_service(root: &Path, config_file: &Path, written: &[String], service: &Systemd) -> anyhow::Result<()> {
+async fn start_service(
+    root: &Path,
+    config_file: &Path,
+    written: &[String],
+    service: &Systemd,
+) -> anyhow::Result<()> {
     preflight(root, config_file)
         .await
         .with_context(|| format!("wrote {}, and left hermitboxd stopped", written.join(", ")))?;
@@ -237,7 +266,12 @@ async fn start_service(root: &Path, config_file: &Path, written: &[String], serv
 /// `hermitboxd doctor --preflight`, as the unit runs it before each start: what it finds is shown
 /// now, and a failure stops the join before hermitboxd is started.
 async fn preflight(root: &Path, config_file: &Path) -> anyhow::Result<()> {
-    let report = doctor::run(&doctor::Options { config: under(root, config_file), preflight: true, fix: false }).await;
+    let report = doctor::run(&doctor::Options {
+        config: under(root, config_file),
+        preflight: true,
+        fix: false,
+    })
+    .await;
     print!("{}", report.text(true));
     anyhow::ensure!(
         report.ok(),
@@ -269,17 +303,42 @@ fn configuration(token: &JoinToken, address: Option<IpAddr>, allow_images: &[Str
     }
     text += &format!(
         "\n[workloads]\nallowed_images = {}\n",
-        toml::Value::Array(allow_images.iter().cloned().map(toml::Value::String).collect())
+        toml::Value::Array(
+            allow_images
+                .iter()
+                .cloned()
+                .map(toml::Value::String)
+                .collect()
+        )
     );
-    text + &format!("\n[fleet]\nurl = {}\nca = \"{CA}\"\nenrollment_token_file = \"{TOKEN}\"\n", quoted(&token.url))
+    text + &format!(
+        "\n[fleet]\nurl = {}\nca = \"{CA}\"\nenrollment_token_file = \"{TOKEN}\"\n",
+        quoted(&token.url)
+    )
 }
 
-fn report(token: &JoinToken, config: &Config, file: &Path, kept: bool, written: &[String], started: bool) -> String {
-    let mut out = format!("Joined this host to deployment {}, at {}.\n", token.deployment_id, token.url);
+fn report(
+    token: &JoinToken,
+    config: &Config,
+    file: &Path,
+    kept: bool,
+    written: &[String],
+    started: bool,
+) -> String {
+    let mut out = format!(
+        "Joined this host to deployment {}, at {}.\n",
+        token.deployment_id, token.url
+    );
     if !config.inferred.is_empty() {
-        out += &format!("Worked out from this host; set any of them in {} to override:\n", file.display());
+        out += &format!(
+            "Worked out from this host; set any of them in {} to override:\n",
+            file.display()
+        );
         for inferred in &config.inferred {
-            out += &format!("  {} = {}    ({})\n", inferred.key, inferred.value, inferred.from);
+            out += &format!(
+                "  {} = {}    ({})\n",
+                inferred.key, inferred.value, inferred.from
+            );
         }
     }
     if kept {
@@ -308,21 +367,29 @@ async fn fetch_ca(token: &JoinToken) -> anyhow::Result<Vec<u8>> {
     let began = Instant::now();
     let mut wait = Duration::from_secs(1);
     let (status, body) = loop {
-        let failed = match client::get_small(&url, Some(tls.clone()), 64 * 1024, CONTROL_PLANE_CALL).await {
-            Ok((status, body)) => {
-                if !status.is_server_error() && status != StatusCode::TOO_MANY_REQUESTS {
-                    break (status, body);
+        let failed =
+            match client::get_small(&url, Some(tls.clone()), 64 * 1024, CONTROL_PLANE_CALL).await {
+                Ok((status, body)) => {
+                    if !status.is_server_error() && status != StatusCode::TOO_MANY_REQUESTS {
+                        break (status, body);
+                    }
+                    anyhow!("{url} answered HTTP {status}")
                 }
-                anyhow!("{url} answered HTTP {status}")
-            }
-            Err(client::ClientError::Body(_, e)) => return Err(anyhow!("fetching {url}: {e}")),
-            Err(e) if e.is_transient() => anyhow::Error::new(e),
-            Err(e) => return Err(anyhow::Error::new(e).context(format!("fetching the fleet CA from {url}"))),
-        };
+                Err(client::ClientError::Body(_, e)) => return Err(anyhow!("fetching {url}: {e}")),
+                Err(e) if e.is_transient() => anyhow::Error::new(e),
+                Err(e) => {
+                    return Err(
+                        anyhow::Error::new(e).context(format!("fetching the fleet CA from {url}"))
+                    );
+                }
+            };
         if began.elapsed() + wait >= CA_WAIT {
             return Err(failed.context(format!("fetching the fleet CA from {url}")));
         }
-        println!("The fleet CA's endpoint doesn't answer yet ({failed:#}): asking again in {} s.", wait.as_secs());
+        println!(
+            "The fleet CA's endpoint doesn't answer yet ({failed:#}): asking again in {} s.",
+            wait.as_secs()
+        );
         tokio::time::sleep(wait).await;
         wait = (wait * 2).min(Duration::from_secs(5));
     };
@@ -363,7 +430,12 @@ impl ServerCertVerifier for PinnedByHash {
         cert: &CertificateDer<'_>,
         dss: &DigitallySignedStruct,
     ) -> Result<HandshakeSignatureValid, rustls::Error> {
-        rustls::crypto::verify_tls12_signature(message, cert, dss, &self.0.signature_verification_algorithms)
+        rustls::crypto::verify_tls12_signature(
+            message,
+            cert,
+            dss,
+            &self.0.signature_verification_algorithms,
+        )
     }
 
     fn verify_tls13_signature(
@@ -372,7 +444,12 @@ impl ServerCertVerifier for PinnedByHash {
         cert: &CertificateDer<'_>,
         dss: &DigitallySignedStruct,
     ) -> Result<HandshakeSignatureValid, rustls::Error> {
-        rustls::crypto::verify_tls13_signature(message, cert, dss, &self.0.signature_verification_algorithms)
+        rustls::crypto::verify_tls13_signature(
+            message,
+            cert,
+            dss,
+            &self.0.signature_verification_algorithms,
+        )
     }
 
     fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
@@ -384,7 +461,10 @@ impl ServerCertVerifier for PinnedByHash {
 mod tests {
     #[test]
     fn the_token_is_the_first_line_of_standard_input() {
-        assert_eq!(super::read_token(&b"bk1.e30\nignored\n"[..]).unwrap(), "bk1.e30");
+        assert_eq!(
+            super::read_token(&b"bk1.e30\nignored\n"[..]).unwrap(),
+            "bk1.e30"
+        );
         assert_eq!(super::read_token(&b"  bk1.e30"[..]).unwrap(), "bk1.e30");
         assert!(super::read_token(&b"\n"[..]).is_err());
     }
@@ -393,15 +473,30 @@ mod tests {
     fn the_units_are_rewritten_only_where_they_differ_from_the_shipped_ones() {
         let root = tempfile::tempdir().unwrap();
         let path = |unit: &str| root.path().join(unit.trim_start_matches('/'));
-        assert_eq!(super::install_units(root.path()).unwrap(), [super::UNIT, super::VM_WORKER_UNIT]);
-        assert_eq!(std::fs::read_to_string(path(super::UNIT)).unwrap(), super::UNIT_FILE);
-        assert_eq!(std::fs::read_to_string(path(super::VM_WORKER_UNIT)).unwrap(), super::VM_WORKER_UNIT_FILE);
+        assert_eq!(
+            super::install_units(root.path()).unwrap(),
+            [super::UNIT, super::VM_WORKER_UNIT]
+        );
+        assert_eq!(
+            std::fs::read_to_string(path(super::UNIT)).unwrap(),
+            super::UNIT_FILE
+        );
+        assert_eq!(
+            std::fs::read_to_string(path(super::VM_WORKER_UNIT)).unwrap(),
+            super::VM_WORKER_UNIT_FILE
+        );
         assert!(super::install_units(root.path()).unwrap().is_empty());
         // A unit an earlier release wrote, before the namespaces the helper takes were allowed.
-        let earlier = super::UNIT_FILE.replace("RestrictNamespaces=user mnt pid ipc net", "RestrictNamespaces=yes");
+        let earlier = super::UNIT_FILE.replace(
+            "RestrictNamespaces=user mnt pid ipc net",
+            "RestrictNamespaces=yes",
+        );
         assert_ne!(earlier, super::UNIT_FILE);
         std::fs::write(path(super::UNIT), earlier).unwrap();
         assert_eq!(super::install_units(root.path()).unwrap(), [super::UNIT]);
-        assert_eq!(std::fs::read_to_string(path(super::UNIT)).unwrap(), super::UNIT_FILE);
+        assert_eq!(
+            std::fs::read_to_string(path(super::UNIT)).unwrap(),
+            super::UNIT_FILE
+        );
     }
 }

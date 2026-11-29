@@ -16,7 +16,14 @@ import { heartbeat } from '../src/registry.ts'
 import { FleetRuntime } from '../src/runtime-engine.ts'
 import { Sandboxes } from '../src/sandboxes.ts'
 import { FlakyStore, Nodes } from './flow-nodes.ts'
-import { beat, enrollNode, freshDatabase, registryOptions, testCa, testSeal } from './nodes.ts'
+import {
+  beat,
+  enrollNode,
+  freshDatabase,
+  registryOptions,
+  testCa,
+  testSeal,
+} from './nodes.ts'
 export async function publicContext(
   logger?: Logger,
   features: string[] = [],
@@ -59,7 +66,12 @@ export async function publicContext(
       const remote = id ? peers.get(id) : undefined
       if (!remote) throw new Error('Missing peer')
       const origin = new URL(remote.url).origin
-      return fetch(new Request(origin + new URL(request.url).pathname + new URL(request.url).search, request))
+      return fetch(
+        new Request(
+          origin + new URL(request.url).pathname + new URL(request.url).search,
+          request,
+        ),
+      )
     },
   })
   const engine = new FleetRuntime({
@@ -98,11 +110,28 @@ export async function publicContext(
     )
   await report()
   await engine.refreshRegistry()
-  const boxes = new Sandboxes(fresh.db, engine, locks, client, testSeal(), templateLocks)
-  const api = createPublicApi({ db: fresh.db, boxes, nodes: client, domain: 'sandboxes.test' })
+  const boxes = new Sandboxes(
+    fresh.db,
+    engine,
+    locks,
+    client,
+    testSeal(),
+    templateLocks,
+  )
+  const api = createPublicApi({
+    db: fresh.db,
+    boxes,
+    nodes: client,
+    domain: 'sandboxes.test',
+  })
   api.agents.localOrigin = proxy.url.origin
   const credential = await createKey(fresh.db, 'default', 'test')
-  const request = (path: string, method = 'GET', body?: unknown, key?: string) =>
+  const request = (
+    path: string,
+    method = 'GET',
+    body?: unknown,
+    key?: string,
+  ) =>
     api.app.request(`http://control.test/v1${path}`, {
       method,
       headers: {

@@ -3,7 +3,10 @@
 
 /** The published sandbox-agent provider interface over hermitbox; agentOS uses its real process client, including stdin and background processes. */
 
-import type { AgentOsSandboxClient, AgentOsSandboxProvider } from '@rivet-dev/agentos-core'
+import type {
+  AgentOsSandboxClient,
+  AgentOsSandboxProvider,
+} from '@rivet-dev/agentos-core'
 import type { Hermitbox, MakeRequest } from 'hermitbox'
 import { StatusCodes } from 'http-status-codes'
 import { SandboxAgent, type SandboxProvider } from 'sandbox-agent'
@@ -23,11 +26,19 @@ export function hermitboxProvider(
     try {
       await (await client.sandbox(id, { wake: false })).delete()
     } catch (error) {
-      if (!(error instanceof Error && 'status' in error && error.status === StatusCodes.GONE)) throw error
+      if (
+        !(
+          error instanceof Error &&
+          'status' in error &&
+          error.status === StatusCodes.GONE
+        )
+      )
+        throw error
     }
   }
 
-  if (options.image && options.template) throw new Error('Choose image or template')
+  if (options.image && options.template)
+    throw new Error('Choose image or template')
   const port = options.agentPort ?? SANDBOX_AGENT_PORT
   return {
     name: 'hermitbox',
@@ -41,7 +52,15 @@ export function hermitboxProvider(
           : { template: options.template ?? SANDBOX_AGENT_TEMPLATE }),
         idempotencyKey: options.key,
         start: true,
-        entrypoint: ['sandbox-agent', 'server', '--no-token', '--host', '0.0.0.0', '--port', String(port)],
+        entrypoint: [
+          'sandbox-agent',
+          'server',
+          '--no-token',
+          '--host',
+          '0.0.0.0',
+          '--port',
+          String(port),
+        ],
         ports: [{ name: 'agent', port, protocol: 'tcp', audience: 'private' }],
       })
       return made.id
@@ -59,11 +78,13 @@ export function hermitboxProvider(
       await (await client.sandbox(id, { wake: false })).wake()
     },
     async getUrl(id) {
-      const endpoint = (await (await client.sandbox(id, { wake: false })).endpoints()).find(
-        (p) => p.name === 'agent',
-      )
+      const endpoint = (
+        await (await client.sandbox(id, { wake: false })).endpoints()
+      ).find((p) => p.name === 'agent')
       if (!endpoint) throw new Error('Sandbox has no private agent endpoint')
-      const host = endpoint.host.includes(':') ? `[${endpoint.host}]` : endpoint.host
+      const host = endpoint.host.includes(':')
+        ? `[${endpoint.host}]`
+        : endpoint.host
       return `http://${host}:${endpoint.port}`
     },
   }
@@ -74,7 +95,9 @@ export function agentOsProvider(
 ): AgentOsSandboxProvider {
   return {
     async start() {
-      const server = await SandboxAgent.start({ sandbox: hermitboxProvider(client, options) })
+      const server = await SandboxAgent.start({
+        sandbox: hermitboxProvider(client, options),
+      })
       return new Proxy(server, {
         get(target, property) {
           if (property === 'dispose') return () => target.destroySandbox()

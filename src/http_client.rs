@@ -63,7 +63,9 @@ impl ClientError {
             // connection failing mid-handshake (a reset, an early close), as it may at any time.
             Self::Tls(_, e) => {
                 e.kind() != std::io::ErrorKind::InvalidData
-                    && !e.get_ref().is_some_and(<dyn std::error::Error + Send + Sync>::is::<rustls::Error>)
+                    && !e
+                        .get_ref()
+                        .is_some_and(<dyn std::error::Error + Send + Sync>::is::<rustls::Error>)
             }
             Self::BadUrl(_) | Self::NoTls(_) => false,
         }
@@ -74,7 +76,9 @@ trait Io: AsyncRead + AsyncWrite + Unpin + Send {}
 impl<T: AsyncRead + AsyncWrite + Unpin + Send> Io for T {}
 
 pub(crate) fn full(bytes: impl Into<Bytes>) -> Body {
-    Full::new(bytes.into()).map_err(|never| match never {}).boxed()
+    Full::new(bytes.into())
+        .map_err(|never| match never {})
+        .boxed()
 }
 
 pub(crate) fn empty() -> Body {
@@ -85,17 +89,22 @@ pub(crate) fn empty() -> Body {
 pub(crate) async fn file_body(path: &Path) -> std::io::Result<(Body, u64)> {
     let file = tokio::fs::File::open(path).await?;
     let length = file.metadata().await?.len();
-    let stream = tokio_util::io::ReaderStream::with_capacity(file, 256 * 1024).map(|chunk| chunk.map(Frame::data));
+    let stream = tokio_util::io::ReaderStream::with_capacity(file, 256 * 1024)
+        .map(|chunk| chunk.map(Frame::data));
     Ok((BodyExt::boxed(StreamBody::new(stream)), length))
 }
 
 /// `length` bytes of a file from `offset` as a streaming body: one part of an upload in parts.
-pub(crate) async fn file_range_body(path: &Path, offset: u64, length: u64) -> std::io::Result<Body> {
+pub(crate) async fn file_range_body(
+    path: &Path,
+    offset: u64,
+    length: u64,
+) -> std::io::Result<Body> {
     use tokio::io::{AsyncReadExt, AsyncSeekExt};
     let mut file = tokio::fs::File::open(path).await?;
     file.seek(std::io::SeekFrom::Start(offset)).await?;
-    let stream =
-        tokio_util::io::ReaderStream::with_capacity(file.take(length), 256 * 1024).map(|chunk| chunk.map(Frame::data));
+    let stream = tokio_util::io::ReaderStream::with_capacity(file.take(length), 256 * 1024)
+        .map(|chunk| chunk.map(Frame::data));
     Ok(BodyExt::boxed(StreamBody::new(stream)))
 }
 
@@ -118,8 +127,11 @@ fn config_with(
     identity: Option<(Vec<CertificateDer<'static>>, PrivateKeyDer<'static>)>,
     tls13_only: bool,
 ) -> Result<Arc<rustls::ClientConfig>, rustls::Error> {
-    let versions: &[&rustls::SupportedProtocolVersion] =
-        if tls13_only { &[&rustls::version::TLS13] } else { rustls::DEFAULT_VERSIONS };
+    let versions: &[&rustls::SupportedProtocolVersion] = if tls13_only {
+        &[&rustls::version::TLS13]
+    } else {
+        rustls::DEFAULT_VERSIONS
+    };
     let builder = rustls::ClientConfig::builder_with_provider(crate::tls::provider())
         .with_protocol_versions(versions)?
         .with_root_certificates(store);
@@ -144,11 +156,15 @@ pub(crate) fn public_tls() -> Result<Arc<rustls::ClientConfig>, String> {
 }
 
 pub(crate) fn public_bundle() -> Result<&'static Path, String> {
-    ["/etc/ssl/certs/ca-certificates.crt", "/etc/ssl/cert.pem", "/etc/pki/tls/certs/ca-bundle.crt"]
-        .into_iter()
-        .map(Path::new)
-        .find(|path| path.exists())
-        .ok_or_else(|| "no system CA bundle found".into())
+    [
+        "/etc/ssl/certs/ca-certificates.crt",
+        "/etc/ssl/cert.pem",
+        "/etc/pki/tls/certs/ca-bundle.crt",
+    ]
+    .into_iter()
+    .map(Path::new)
+    .find(|path| path.exists())
+    .ok_or_else(|| "no system CA bundle found".into())
 }
 
 /// TLS settings that trust the roots in `bundle`. A root that doesn't parse is left out, as rustls
@@ -177,26 +193,49 @@ pub(crate) async fn send(
     timeout: Duration,
 ) -> Result<Response<Incoming>, ClientError> {
     let shown = redact(url);
-    let uri: Uri = url.parse().map_err(|_| ClientError::BadUrl(shown.clone()))?;
+    let uri: Uri = url
+        .parse()
+        .map_err(|_| ClientError::BadUrl(shown.clone()))?;
     let https = match uri.scheme_str() {
         Some("https") => true,
         Some("http") => false,
         _ => return Err(ClientError::BadUrl(shown)),
     };
-    let authority = uri.authority().ok_or_else(|| ClientError::BadUrl(shown.clone()))?.as_str().to_owned();
-    let host = uri.host().ok_or_else(|| ClientError::BadUrl(shown.clone()))?;
-    let bare_host = host.trim_start_matches('[').trim_end_matches(']').to_owned();
+    let authority = uri
+        .authority()
+        .ok_or_else(|| ClientError::BadUrl(shown.clone()))?
+        .as_str()
+        .to_owned();
+    let host = uri
+        .host()
+        .ok_or_else(|| ClientError::BadUrl(shown.clone()))?;
+    let bare_host = host
+        .trim_start_matches('[')
+        .trim_end_matches(']')
+        .to_owned();
     let port = uri.port_u16().unwrap_or(if https { 443 } else { 80 });
-    let target = if bare_host.contains(':') { format!("[{bare_host}]:{port}") } else { format!("{bare_host}:{port}") };
+    let target = if bare_host.contains(':') {
+        format!("[{bare_host}]:{port}")
+    } else {
+        format!("{bare_host}:{port}")
+    };
 
     let exchange = async {
-        let tcp = TcpStream::connect(&target).await.map_err(|e| ClientError::Connect(shown.clone(), e))?;
+        let tcp = TcpStream::connect(&target)
+            .await
+            .map_err(|e| ClientError::Connect(shown.clone(), e))?;
         let _ = tcp.set_nodelay(true);
         let stream: Box<dyn Io> = if https {
             let tls = tls.ok_or_else(|| ClientError::NoTls(shown.clone()))?;
-            let name =
-                ServerName::try_from(bare_host.clone()).map_err(|_| ClientError::BadUrl(shown.clone()))?.to_owned();
-            Box::new(TlsConnector::from(tls).connect(name, tcp).await.map_err(|e| ClientError::Tls(shown.clone(), e))?)
+            let name = ServerName::try_from(bare_host.clone())
+                .map_err(|_| ClientError::BadUrl(shown.clone()))?
+                .to_owned();
+            Box::new(
+                TlsConnector::from(tls)
+                    .connect(name, tcp)
+                    .await
+                    .map_err(|e| ClientError::Tls(shown.clone(), e))?,
+            )
         } else {
             Box::new(tcp)
         };
@@ -207,14 +246,24 @@ pub(crate) async fn send(
             let _ = connection.await;
         });
         let path = uri.path_and_query().map_or("/", |p| p.as_str());
-        let mut request = Request::builder().method(method).uri(path).header(HOST, authority);
+        let mut request = Request::builder()
+            .method(method)
+            .uri(path)
+            .header(HOST, authority);
         for (name, value) in headers {
             request = request.header(*name, value);
         }
-        let request = request.body(body).map_err(|e| ClientError::Http(shown.clone(), e.to_string()))?;
-        sender.send_request(request).await.map_err(|e| ClientError::Http(shown.clone(), e.to_string()))
+        let request = request
+            .body(body)
+            .map_err(|e| ClientError::Http(shown.clone(), e.to_string()))?;
+        sender
+            .send_request(request)
+            .await
+            .map_err(|e| ClientError::Http(shown.clone(), e.to_string()))
     };
-    tokio::time::timeout(timeout, exchange).await.map_err(|_| ClientError::Timeout(redact(url), timeout))?
+    tokio::time::timeout(timeout, exchange)
+        .await
+        .map_err(|_| ClientError::Timeout(redact(url), timeout))?
 }
 
 /// A private file stream bounds connection setup, not the time needed to upload its body.
@@ -229,7 +278,9 @@ pub(crate) async fn local_stream(
 ) -> Result<Response<Incoming>, ClientError> {
     let shown = redact(&format!("http://{endpoint}{path}"));
     let establish = async {
-        let tcp = TcpStream::connect(endpoint).await.map_err(|e| ClientError::Connect(shown.clone(), e))?;
+        let tcp = TcpStream::connect(endpoint)
+            .await
+            .map_err(|e| ClientError::Connect(shown.clone(), e))?;
         let _ = tcp.set_nodelay(true);
         let (sender, connection) = hyper::client::conn::http1::handshake(TokioIo::new(tcp))
             .await
@@ -239,19 +290,32 @@ pub(crate) async fn local_stream(
         });
         Ok::<_, ClientError>(sender)
     };
-    let mut sender =
-        tokio::time::timeout(timeout, establish).await.map_err(|_| ClientError::Timeout(shown.clone(), timeout))??;
-    let mut request = Request::builder().method(method).uri(path).header(HOST, endpoint.to_string());
+    let mut sender = tokio::time::timeout(timeout, establish)
+        .await
+        .map_err(|_| ClientError::Timeout(shown.clone(), timeout))??;
+    let mut request = Request::builder()
+        .method(method)
+        .uri(path)
+        .header(HOST, endpoint.to_string());
     for (name, value) in headers {
         request = request.header(*name, value);
     }
-    let request = request.body(body).map_err(|e| ClientError::Http(shown.clone(), e.to_string()))?;
-    sender.send_request(request).await.map_err(|e| ClientError::Http(shown, e.to_string()))
+    let request = request
+        .body(body)
+        .map_err(|e| ClientError::Http(shown.clone(), e.to_string()))?;
+    sender
+        .send_request(request)
+        .await
+        .map_err(|e| ClientError::Http(shown, e.to_string()))
 }
 
 /// Reads a whole (small) response body, refusing more than `limit` bytes.
 pub(crate) async fn read_body(response: Response<Incoming>, limit: usize) -> Result<Bytes, String> {
-    Limited::new(response.into_body(), limit).collect().await.map(Collected::to_bytes).map_err(|e| e.to_string())
+    Limited::new(response.into_body(), limit)
+        .collect()
+        .await
+        .map(Collected::to_bytes)
+        .map_err(|e| e.to_string())
 }
 
 /// A GET whose answer is small: its status, and its body, refusing more than `limit` bytes.
@@ -265,10 +329,14 @@ pub(crate) async fn get_small(
     let exchange = async {
         let response = send(Method::GET, url, &[], empty(), tls, timeout).await?;
         let status = response.status();
-        let body = read_body(response, limit).await.map_err(|e| ClientError::Body(redact(url), e))?;
+        let body = read_body(response, limit)
+            .await
+            .map_err(|e| ClientError::Body(redact(url), e))?;
         Ok((status, body))
     };
-    tokio::time::timeout(timeout, exchange).await.map_err(|_| ClientError::Timeout(redact(url), timeout))?
+    tokio::time::timeout(timeout, exchange)
+        .await
+        .map_err(|_| ClientError::Timeout(redact(url), timeout))?
 }
 
 /// A JSON request and its JSON answer, over mutual TLS. Non-2xx answers become an error that
@@ -283,11 +351,14 @@ pub(crate) async fn json<Req: serde::Serialize, Resp: serde::de::DeserializeOwne
     timeout: Duration,
 ) -> Result<Resp, JsonError> {
     let body = serde_json::to_vec(request).map_err(|e| JsonError::Local(e.to_string()))?;
-    let headers =
-        [(CONTENT_TYPE.as_str(), "application/json".to_owned()), (CONTENT_LENGTH.as_str(), body.len().to_string())];
+    let headers = [
+        (CONTENT_TYPE.as_str(), "application/json".to_owned()),
+        (CONTENT_LENGTH.as_str(), body.len().to_string()),
+    ];
     let exchange = async {
-        let response =
-            send(method, url, &headers, full(body), Some(tls), timeout).await.map_err(JsonError::Transport)?;
+        let response = send(method, url, &headers, full(body), Some(tls), timeout)
+            .await
+            .map_err(JsonError::Transport)?;
         let status = response.status();
         // A connection lost after the head is lost like any other: asked again.
         let bytes = read_body(response, 4 * 1024 * 1024)
@@ -299,7 +370,10 @@ pub(crate) async fn json<Req: serde::Serialize, Resp: serde::de::DeserializeOwne
         .await
         .map_err(|_| JsonError::Transport(ClientError::Timeout(redact(url), timeout)))??;
     if !status.is_success() {
-        return Err(JsonError::Status(status, String::from_utf8_lossy(&bytes).chars().take(500).collect()));
+        return Err(JsonError::Status(
+            status,
+            String::from_utf8_lossy(&bytes).chars().take(500).collect(),
+        ));
     }
     serde_json::from_slice(&bytes).map_err(|e| JsonError::Local(format!("unexpected answer: {e}")))
 }
@@ -318,7 +392,9 @@ impl JsonError {
     pub(crate) fn is_transient(&self) -> bool {
         match self {
             Self::Transport(e) => e.is_transient(),
-            Self::Status(code, _) => code.is_server_error() || *code == StatusCode::TOO_MANY_REQUESTS,
+            Self::Status(code, _) => {
+                code.is_server_error() || *code == StatusCode::TOO_MANY_REQUESTS
+            }
             Self::Local(_) => false,
         }
     }
@@ -331,7 +407,9 @@ mod tests {
     #[tokio::test]
     async fn a_timed_out_request_releases_its_actual_connection() {
         use tokio::io::AsyncReadExt;
-        let listener = tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+        let listener = tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))
+            .await
+            .unwrap();
         let url = format!("http://{}/pending", listener.local_addr().unwrap());
         let peer = tokio::spawn(async move {
             let (mut socket, _) = listener.accept().await.unwrap();
@@ -339,7 +417,9 @@ mod tests {
             socket.read_to_end(&mut request).await.unwrap();
             assert!(!request.is_empty());
         });
-        let error = get_small(&url, None, 4096, Duration::from_millis(100)).await.unwrap_err();
+        let error = get_small(&url, None, 4096, Duration::from_millis(100))
+            .await
+            .unwrap_err();
         assert!(matches!(error, ClientError::Timeout(..)));
         tokio::time::timeout(Duration::from_secs(1), peer)
             .await
@@ -352,7 +432,10 @@ mod tests {
     async fn answering(answer: &'static [u8], close: bool) -> String {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let url = format!("http://{}/fleet/v1/nodes/n1/heartbeat", listener.local_addr().unwrap());
+        let url = format!(
+            "http://{}/fleet/v1/nodes/n1/heartbeat",
+            listener.local_addr().unwrap()
+        );
         tokio::spawn(async move {
             let mut held = Vec::new();
             while let Ok((mut socket, _)) = listener.accept().await {
@@ -369,9 +452,12 @@ mod tests {
     /// Calls `url` as a heartbeat does, under `limit`; the test fails rather than hangs.
     async fn ask(url: &str, limit: Duration) -> Result<serde_json::Value, JsonError> {
         let tls = tls_config(Vec::new(), None, true).unwrap();
-        tokio::time::timeout(limit + Duration::from_secs(5), json(Method::POST, url, &(), tls, limit))
-            .await
-            .expect("waited past the caller's limit")
+        tokio::time::timeout(
+            limit + Duration::from_secs(5),
+            json(Method::POST, url, &(), tls, limit),
+        )
+        .await
+        .expect("waited past the caller's limit")
     }
 
     #[tokio::test]
@@ -379,18 +465,31 @@ mod tests {
         let head = b"HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: 100\r\n\r\n{\"lifecycle\"";
         let url = answering(head, false).await;
         let err = ask(&url, Duration::from_millis(300)).await.unwrap_err();
-        assert!(matches!(err, JsonError::Transport(ClientError::Timeout(..))), "{err}");
-        assert!(err.is_transient(), "asked again, as any answer that didn't come");
+        assert!(
+            matches!(err, JsonError::Transport(ClientError::Timeout(..))),
+            "{err}"
+        );
+        assert!(
+            err.is_transient(),
+            "asked again, as any answer that didn't come"
+        );
     }
 
     #[tokio::test]
     async fn an_answer_cut_short_is_asked_again_and_one_that_isnt_json_is_not() {
         let cut = b"HTTP/1.1 200 OK\r\ncontent-length: 100\r\n\r\n{\"lifecycle\"";
-        let err = ask(&answering(cut, true).await, Duration::from_secs(5)).await.unwrap_err();
-        assert!(matches!(err, JsonError::Transport(ClientError::Http(..))), "{err}");
+        let err = ask(&answering(cut, true).await, Duration::from_secs(5))
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(err, JsonError::Transport(ClientError::Http(..))),
+            "{err}"
+        );
         assert!(err.is_transient());
         let garbled = b"HTTP/1.1 200 OK\r\ncontent-length: 9\r\n\r\nnot json!";
-        let err = ask(&answering(garbled, false).await, Duration::from_secs(5)).await.unwrap_err();
+        let err = ask(&answering(garbled, false).await, Duration::from_secs(5))
+            .await
+            .unwrap_err();
         assert!(matches!(err, JsonError::Local(_)), "{err}");
         assert!(!err.is_transient(), "the same answer would come again");
     }
@@ -400,12 +499,23 @@ mod tests {
         let head = b"HTTP/1.1 200 OK\r\ncontent-length: 100\r\n\r\n9f86d081";
         let url = answering(head, false).await;
         let limit = Duration::from_millis(300);
-        let asked = tokio::time::timeout(limit + Duration::from_secs(5), get_small(&url, None, 64 * 1024, limit));
-        let err = asked.await.expect("waited past the caller's limit").unwrap_err();
+        let asked = tokio::time::timeout(
+            limit + Duration::from_secs(5),
+            get_small(&url, None, 64 * 1024, limit),
+        );
+        let err = asked
+            .await
+            .expect("waited past the caller's limit")
+            .unwrap_err();
         assert!(matches!(err, ClientError::Timeout(..)), "{err}");
         let big = b"HTTP/1.1 200 OK\r\ncontent-length: 9\r\n\r\nnot small";
-        let err = get_small(&answering(big, false).await, None, 4, limit).await.unwrap_err();
-        assert!(matches!(err, ClientError::Body(..)), "over the size limit: {err}");
+        let err = get_small(&answering(big, false).await, None, 4, limit)
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(err, ClientError::Body(..)),
+            "over the size limit: {err}"
+        );
     }
 
     #[test]
@@ -418,7 +528,10 @@ mod tests {
         std::fs::write(&bundle, format!("{broken}{good}")).unwrap();
         bundle_tls(&bundle).expect("the root that parses is trusted");
         let roots = crate::tls::load_certs(&bundle).unwrap();
-        assert!(tls_config(roots, None, true).is_err(), "a fleet CA that doesn't parse is still refused");
+        assert!(
+            tls_config(roots, None, true).is_err(),
+            "a fleet CA that doesn't parse is still refused"
+        );
         std::fs::write(&bundle, broken).unwrap();
         let none = bundle_tls(&bundle).unwrap_err();
         assert!(none.contains("holds no root that parses"), "{none}");
@@ -429,12 +542,18 @@ mod tests {
         use std::io::{Error, ErrorKind};
         let tls = |e: Error| ClientError::Tls("https://cp.example".into(), e);
         let unknown = rustls::Error::InvalidCertificate(rustls::CertificateError::UnknownIssuer);
-        assert!(!tls(Error::new(ErrorKind::InvalidData, unknown)).is_transient(), "a certificate from another CA");
+        assert!(
+            !tls(Error::new(ErrorKind::InvalidData, unknown)).is_transient(),
+            "a certificate from another CA"
+        );
         assert!(
             !tls(Error::other(rustls::Error::General("no versions".into()))).is_transient(),
             "settings rustls refused"
         );
-        assert!(tls(Error::from(ErrorKind::UnexpectedEof)).is_transient(), "closed mid-handshake");
+        assert!(
+            tls(Error::from(ErrorKind::UnexpectedEof)).is_transient(),
+            "closed mid-handshake"
+        );
         assert!(tls(Error::from(ErrorKind::ConnectionReset)).is_transient());
         assert!(!ClientError::BadUrl("ftp://cp.example".into()).is_transient());
         assert!(!ClientError::NoTls("https://cp.example".into()).is_transient());

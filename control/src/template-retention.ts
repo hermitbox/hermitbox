@@ -4,7 +4,10 @@ import { sql } from 'drizzle-orm'
 import type { Db } from './database.ts'
 import { one } from './sql.ts'
 
-export function templateRetains(db: Db, item: { snapshot: string } | { sandbox: string }) {
+export function templateRetains(
+  db: Db,
+  item: { snapshot: string } | { sandbox: string },
+) {
   if ('snapshot' in item)
     return one(
       db,

@@ -10,7 +10,8 @@ async function available(port: number) {
   })
   const address = server.address()
   await new Promise<void>((resolve) => server.close(() => resolve()))
-  if (!address || typeof address === 'string') throw new Error('Could not allocate a loopback listener')
+  if (!address || typeof address === 'string')
+    throw new Error('Could not allocate a loopback listener')
   return address.port
 }
 export function configuredPort() {
@@ -18,7 +19,9 @@ export function configuredPort() {
   const port = Number(process.env.PORT)
   const minimum = process.getuid?.() === 0 ? 1 : 1025
   if (!Number.isInteger(port) || port < minimum || port > 65535)
-    throw new Error(`The local gateway PORT must be an integer from ${minimum} to 65535`)
+    throw new Error(
+      `The local gateway PORT must be an integer from ${minimum} to 65535`,
+    )
   return port
 }
 export async function localPort(explicit?: number) {

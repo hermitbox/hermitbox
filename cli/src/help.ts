@@ -7,7 +7,12 @@
 
 const docs = 'https://docs.hermitbox.dev'
 
-type Page = { summary: string; usage: string[]; sections: [string, [string, string][]][]; examples: string[] }
+type Page = {
+  summary: string
+  usage: string[]
+  sections: [string, [string, string][]][]
+  examples: string[]
+}
 
 const root: Page = {
   summary: 'Hermitbox runs sandboxes on Linux hosts you own.',
@@ -17,17 +22,26 @@ const root: Page = {
       'Sandboxes',
       [
         ['run', 'Create a sandbox, run one command in it, and delete it'],
-        ['sandbox', 'Create and manage sandboxes: exec, sleep, wake, snapshot, fork, delete'],
+        [
+          'sandbox',
+          'Create and manage sandboxes: exec, sleep, wake, snapshot, fork, delete',
+        ],
         ['create', 'Start a coding agent in a new sandbox'],
         ['connect', "Reattach to a coding agent's session in a sandbox"],
         ['fork', 'Copy a sandbox through a snapshot and start the copy'],
-        ['template', 'List, create or build templates (alias: templates, to list)'],
+        [
+          'template',
+          'List, create or build templates (alias: templates, to list)',
+        ],
       ],
     ],
     [
       'Agents and integrations',
       [
-        ['mcp', 'Run the MCP server over stdio, or over loopback HTTP with --http'],
+        [
+          'mcp',
+          'Run the MCP server over stdio, or over loopback HTTP with --http',
+        ],
         ['webhook', 'Create, list and delete webhook endpoints'],
       ],
     ],
@@ -35,7 +49,10 @@ const root: Page = {
       'Host and fleet',
       [
         ['up', 'Install or start Hermitbox on this host'],
-        ['down', 'Stop Hermitbox on this host (--purge also removes its files)'],
+        [
+          'down',
+          'Stop Hermitbox on this host (--purge also removes its files)',
+        ],
         ['upgrade', 'Upgrade Hermitbox to the newest signed release'],
         ['doctor', 'Check this host, the fleet or a metrics endpoint'],
         ['node', 'Join this host to a fleet, or manage fleet nodes'],
@@ -67,14 +84,26 @@ const pages: Record<string, Page> = {
       [
         'Options',
         [
-          ['--isolation <tier>', 'process, wasm, container, gvisor or vm; left out, the host chooses'],
-          ['--image <image>', 'The image to start from (needed for container, gvisor and vm)'],
-          ['--snapshot', 'Keep a snapshot of the sandbox after the command, and print its id'],
+          [
+            '--isolation <tier>',
+            'process, wasm, container, gvisor or vm; left out, the host chooses',
+          ],
+          [
+            '--image <image>',
+            'The image to start from (needed for container, gvisor and vm)',
+          ],
+          [
+            '--snapshot',
+            'Keep a snapshot of the sandbox after the command, and print its id',
+          ],
           ['--timeout <duration>', 'Stop the command after this long'],
         ],
       ],
     ],
-    examples: ['hermitbox run -- echo hello', 'hermitbox run --isolation vm --image alpine:3.22 -- uname -r'],
+    examples: [
+      'hermitbox run -- echo hello',
+      'hermitbox run --isolation vm --image alpine:3.22 -- uname -r',
+    ],
   },
   sandbox: {
     summary: 'Create and manage sandboxes.',
@@ -83,17 +112,29 @@ const pages: Record<string, Page> = {
       [
         'Verbs',
         [
-          ['create', 'Create a sandbox (--image, --isolation, --name, --labels, --ttl, --idle)'],
+          [
+            'create',
+            'Create a sandbox (--image, --isolation, --name, --labels, --ttl, --idle)',
+          ],
           ['ls', 'List sandboxes (--state, --labels)'],
           ['get', "Show a sandbox's record"],
-          ['exec', 'Run a command in a sandbox: exec <sandbox-id> -- <command...>'],
+          [
+            'exec',
+            'Run a command in a sandbox: exec <sandbox-id> -- <command...>',
+          ],
           ['python', 'Run Python code in a sandbox'],
           ['ssh, terminal', 'Open a shell in a sandbox'],
           ['cp', 'Copy files into or out of a sandbox'],
-          ['logs, events, top, why', "Read a sandbox's logs, events, measurements and decisions"],
+          [
+            'logs, events, top, why',
+            "Read a sandbox's logs, events, measurements and decisions",
+          ],
           ['start, stop, sleep, wake, rest', 'Change whether a sandbox runs'],
           ['snapshot, fork', 'Snapshot a sandbox, or fork a copy from it'],
-          ['expose, unexpose, endpoints', "Publish, withdraw or list a sandbox's ports"],
+          [
+            'expose, unexpose, endpoints',
+            "Publish, withdraw or list a sandbox's ports",
+          ],
           ['network', "Change a sandbox's network"],
           ['mcp-url', "Print a sandbox's own MCP URL"],
           ['rm', 'Delete a sandbox'],
@@ -119,19 +160,30 @@ const pages: Record<string, Page> = {
       [
         'Options',
         [
-          ['--env <name>', 'Pass this environment variable, by name, into the sandbox'],
-          ['--bin <name>', 'The program to start, for a package or an HTTPS release'],
+          [
+            '--env <name>',
+            'Pass this environment variable, by name, into the sandbox',
+          ],
+          [
+            '--bin <name>',
+            'The program to start, for a package or an HTTPS release',
+          ],
           ['--sha256 <digest>', "The HTTPS release's SHA-256 digest"],
           ['--list', 'List the agents Hermitbox knows'],
         ],
       ],
     ],
-    examples: ['hermitbox create --list', 'hermitbox create claude --env ANTHROPIC_API_KEY'],
+    examples: [
+      'hermitbox create --list',
+      'hermitbox create claude --env ANTHROPIC_API_KEY',
+    ],
   },
   connect: {
     summary: "Reattach to a coding agent's session in a sandbox.",
     usage: ['hermitbox connect <sandbox-id> [--process <process-id>]'],
-    sections: [['Options', [['--process <process-id>', 'The session to reattach to']]]],
+    sections: [
+      ['Options', [['--process <process-id>', 'The session to reattach to']]],
+    ],
     examples: ['hermitbox connect <sandbox-id>'],
   },
   fork: {
@@ -151,25 +203,45 @@ const pages: Record<string, Page> = {
     examples: ['hermitbox template ls'],
   },
   mcp: {
-    summary: 'Run the Hermitbox MCP server for an agent, with the saved credentials.',
+    summary:
+      'Run the Hermitbox MCP server for an agent, with the saved credentials.',
     usage: ['hermitbox mcp', 'hermitbox mcp --http <port>'],
-    sections: [['Options', [['--http <port>', 'Listen on http://127.0.0.1:<port>/mcp instead of stdio']]]],
+    sections: [
+      [
+        'Options',
+        [
+          [
+            '--http <port>',
+            'Listen on http://127.0.0.1:<port>/mcp instead of stdio',
+          ],
+        ],
+      ],
+    ],
     examples: ['hermitbox mcp', 'hermitbox mcp --http 8765'],
   },
   webhook: {
     summary: 'Create, list and delete webhook endpoints.',
     usage: ['hermitbox webhook <create|ls|rm|deadletters> [options]'],
-    sections: [['Options', [['--kinds <kinds>', 'The event kinds an endpoint receives']]]],
+    sections: [
+      [
+        'Options',
+        [['--kinds <kinds>', 'The event kinds an endpoint receives']],
+      ],
+    ],
     examples: ['hermitbox webhook ls'],
   },
   up: {
-    summary: 'Install or start Hermitbox on this host, with the preset this host fits.',
+    summary:
+      'Install or start Hermitbox on this host, with the preset this host fits.',
     usage: ['hermitbox up [--preset <preset>] [--check]'],
     sections: [
       [
         'Options',
         [
-          ['--preset <preset>', 'Overrule the detected preset (user, container, server or node)'],
+          [
+            '--preset <preset>',
+            'Overrule the detected preset (user, container, server or node)',
+          ],
           ['--check', 'Check this host for the preset, without installing'],
         ],
       ],
@@ -183,8 +255,14 @@ const pages: Record<string, Page> = {
       [
         'Options',
         [
-          ['--preset <preset>', 'Overrule the detected preset (user or container)'],
-          ['--purge', "Also delete Hermitbox's files and sandboxes on this host"],
+          [
+            '--preset <preset>',
+            'Overrule the detected preset (user or container)',
+          ],
+          [
+            '--purge',
+            "Also delete Hermitbox's files and sandboxes on this host",
+          ],
         ],
       ],
     ],
@@ -197,7 +275,8 @@ const pages: Record<string, Page> = {
     examples: ['hermitbox upgrade'],
   },
   doctor: {
-    summary: 'Check this host, the fleet or a metrics endpoint, and say what each tier needs.',
+    summary:
+      'Check this host, the fleet or a metrics endpoint, and say what each tier needs.',
     usage: ['hermitbox doctor [--fleet | --metrics <url>] [--json]'],
     sections: [
       [
@@ -212,7 +291,8 @@ const pages: Record<string, Page> = {
     examples: ['hermitbox doctor', 'hermitbox doctor --json'],
   },
   node: {
-    summary: 'Join this host to a fleet, or manage fleet nodes (operator token).',
+    summary:
+      'Join this host to a fleet, or manage fleet nodes (operator token).',
     usage: [
       'hermitbox node join',
       'hermitbox node <ls|get|summary|events|drain|undrain|retire|release|lost|reinstate|clear-quarantine> [<node-id>]',
@@ -224,13 +304,18 @@ const pages: Record<string, Page> = {
   },
   key: {
     summary: 'Create or revoke API keys (operator token).',
-    usage: ['hermitbox key create --project <project> [--name <name>]', 'hermitbox key revoke <key-id>'],
+    usage: [
+      'hermitbox key create --project <project> [--name <name>]',
+      'hermitbox key revoke <key-id>',
+    ],
     sections: [],
     examples: ['hermitbox key create --project default'],
   },
   project: {
     summary: 'Create and manage projects (operator token).',
-    usage: ['hermitbox project <create|set|freeze|unfreeze|rm> [<project>] [options]'],
+    usage: [
+      'hermitbox project <create|set|freeze|unfreeze|rm> [<project>] [options]',
+    ],
     sections: [],
     examples: ['hermitbox project create --name staging'],
   },
@@ -244,16 +329,33 @@ const pages: Record<string, Page> = {
 pages.templates = pages.template as Page
 
 function render(page: Page, name?: string) {
-  const width = Math.max(0, ...page.sections.flatMap(([, rows]) => rows.map(([left]) => left.length)))
-  const lines = [page.summary, '', 'Usage:', ...page.usage.map((line) => `  ${line}`)]
+  const width = Math.max(
+    0,
+    ...page.sections.flatMap(([, rows]) => rows.map(([left]) => left.length)),
+  )
+  const lines = [
+    page.summary,
+    '',
+    'Usage:',
+    ...page.usage.map((line) => `  ${line}`),
+  ]
   for (const [title, rows] of page.sections)
-    lines.push('', `${title}:`, ...rows.map(([left, right]) => `  ${left.padEnd(width)}  ${right}`))
+    lines.push(
+      '',
+      `${title}:`,
+      ...rows.map(([left, right]) => `  ${left.padEnd(width)}  ${right}`),
+    )
   lines.push('', 'Examples:', ...page.examples.map((line) => `  ${line}`), '')
-  lines.push(name ? `Docs: ${docs}` : `Run 'hermitbox <command> --help' for details. Docs: ${docs}`)
+  lines.push(
+    name
+      ? `Docs: ${docs}`
+      : `Run 'hermitbox <command> --help' for details. Docs: ${docs}`,
+  )
   return lines.join('\n')
 }
 
-const asksHelp = (word: string | undefined) => word === '-h' || word === '--help'
+const asksHelp = (word: string | undefined) =>
+  word === '-h' || word === '--help'
 
 /** The help to print for these arguments, or undefined when they ask for none. A `--` ends the
  * search, so `run -- grep --help` runs grep. */

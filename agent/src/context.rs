@@ -59,9 +59,18 @@ impl Agent {
     /// Runs `answer` with the sandbox, epoch, signing key and public key this agent answers as:
     /// a fork's, once it has one, otherwise its own.
     pub fn as_identity<T>(&self, answer: impl FnOnce(&str, u64, &SigningKey, &str) -> T) -> T {
-        let forked = self.forked.read().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
+        let forked = self
+            .forked
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
         match forked {
-            Some(forked) => answer(&forked.sandbox, forked.epoch, &forked.key, &forked.public_key),
+            Some(forked) => answer(
+                &forked.sandbox,
+                forked.epoch,
+                &forked.key,
+                &forked.public_key,
+            ),
             None => answer(&self.sandbox, self.epoch, &self.key, &self.public_key),
         }
     }
@@ -71,7 +80,11 @@ pub struct Failure(pub StatusCode, pub &'static str, pub String);
 
 impl IntoResponse for Failure {
     fn into_response(self) -> Response {
-        (self.0, Json(serde_json::json!({"error":{"code":self.1,"message":self.2}}))).into_response()
+        (
+            self.0,
+            Json(serde_json::json!({"error":{"code":self.1,"message":self.2}})),
+        )
+            .into_response()
     }
 }
 

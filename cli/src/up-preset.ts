@@ -34,13 +34,17 @@ export function localProblem(
   filesystem: boolean,
   tier = 'process',
 ): string | undefined {
-  if (process.platform !== 'linux') return 'Linux is required; run hermitbox on a Linux host'
+  if (process.platform !== 'linux')
+    return 'Linux is required; run hermitbox on a Linux host'
   if (!releasedFor(probe.architecture))
     return `This release is built for x86_64 and aarch64; detected ${probe.architecture}`
   if (preset === 'user' && process.getuid?.() === 0)
     return 'The user preset needs an ordinary user; run this command without sudo'
   if (tier === 'process' && !filesystem)
     return 'Process tier requires fully enforceable Landlock ABI 3; enable Landlock in the kernel and permit its syscalls, or run hermitbox on a host that provides it'
-  if (process.getuid?.() === 0 && probe.capabilities['separate-users']?.state !== 'on')
+  if (
+    process.getuid?.() === 0 &&
+    probe.capabilities['separate-users']?.state !== 'on'
+  )
     return 'Embedded PostgreSQL cannot run as root: allow SETUID and SETGID for the container service user, or run this command as an ordinary user'
 }

@@ -18,9 +18,13 @@ import { ManualProvider } from './providers/manual.ts'
 import { type Provider, shapeSchema } from './providers/provider.ts'
 
 export type { Bootstrap, Host, Provider, Shape } from './providers/provider.ts'
-export function createProviders(env: Record<string, string | undefined>, deployment: string) {
+export function createProviders(
+  env: Record<string, string | undefined>,
+  deployment: string,
+) {
   const providers = new Map<string, Provider>()
-  const number = (name: string) => z.number().int().positive().parse(Number(env[name]))
+  const number = (name: string) =>
+    z.number().int().positive().parse(Number(env[name]))
   if (env.HERMITBOX_HETZNER_TOKEN)
     providers.set(
       'hetzner',
@@ -40,7 +44,9 @@ export function createProviders(env: Record<string, string | undefined>, deploym
         token: env.HERMITBOX_BOAT_TOKEN,
         deployment,
         region: env.HERMITBOX_BOAT_REGION ?? 'boat',
-        catalog: z.array(shapeSchema).parse(JSON.parse(env.HERMITBOX_BOAT_SHAPES ?? '[]')),
+        catalog: z
+          .array(shapeSchema)
+          .parse(JSON.parse(env.HERMITBOX_BOAT_SHAPES ?? '[]')),
         networkSetup: env.HERMITBOX_BOAT_NETWORK_SETUP ?? '',
         privateAddressCommand: env.HERMITBOX_BOAT_PRIVATE_ADDRESS_COMMAND ?? '',
       }),
@@ -50,12 +56,18 @@ export function createProviders(env: Record<string, string | undefined>, deploym
       'manual',
       new ManualProvider({
         address: env.HERMITBOX_MANUAL_ADDRESS,
-        ...(env.HERMITBOX_MANUAL_SSH_ADDRESS ? { sshAddress: env.HERMITBOX_MANUAL_SSH_ADDRESS } : {}),
+        ...(env.HERMITBOX_MANUAL_SSH_ADDRESS
+          ? { sshAddress: env.HERMITBOX_MANUAL_SSH_ADDRESS }
+          : {}),
         region: env.HERMITBOX_MANUAL_REGION ?? 'default',
-        shape: shapeSchema.parse(JSON.parse(env.HERMITBOX_MANUAL_SHAPE ?? '{}')),
+        shape: shapeSchema.parse(
+          JSON.parse(env.HERMITBOX_MANUAL_SHAPE ?? '{}'),
+        ),
         keyPath: env.HERMITBOX_MANUAL_SSH_KEY,
         user: env.HERMITBOX_MANUAL_SSH_USER,
-        ...(env.HERMITBOX_MANUAL_SSH_PORT ? { port: number('HERMITBOX_MANUAL_SSH_PORT') } : {}),
+        ...(env.HERMITBOX_MANUAL_SSH_PORT
+          ? { port: number('HERMITBOX_MANUAL_SSH_PORT') }
+          : {}),
       }),
     )
   return providers

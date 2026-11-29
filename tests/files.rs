@@ -14,30 +14,61 @@ use support::{CLIENT, client, fixture, id, pki, request, serve, spec};
 async fn stopped_files_stream_with_exact_epochs_and_refuse_links() {
     let f = fixture("").await;
     let key = id("files");
-    f.manager.ensure(key.clone(), spec(), Precondition::None, Some(7)).await.unwrap();
+    f.manager
+        .ensure(key.clone(), spec(), Precondition::None, Some(7))
+        .await
+        .unwrap();
     let pki = pki(f.dir.path());
     let me = client(&pki.ca, CLIENT);
     let server = serve(f.manager.clone()).await;
     let path = "/v1/workloads/files/files/content?path=src/blob";
     let bytes = vec![0x42; 3 * 1024 * 1024];
-    let result =
-        request(server.addr, &pki.ca.pem, Some(&me), "PUT", path, &[("blocklyd-epoch", "6")], Some(bytes.clone()))
-            .await
-            .unwrap();
+    let result = request(
+        server.addr,
+        &pki.ca.pem,
+        Some(&me),
+        "PUT",
+        path,
+        &[("blocklyd-epoch", "6")],
+        Some(bytes.clone()),
+    )
+    .await
+    .unwrap();
     assert_eq!(result.status, StatusCode::CONFLICT);
-    let result =
-        request(server.addr, &pki.ca.pem, Some(&me), "PUT", path, &[("blocklyd-epoch", "7")], Some(bytes.clone()))
-            .await
-            .unwrap();
-    assert_eq!(result.status, StatusCode::NO_CONTENT, "{}", String::from_utf8_lossy(&result.body));
+    let result = request(
+        server.addr,
+        &pki.ca.pem,
+        Some(&me),
+        "PUT",
+        path,
+        &[("blocklyd-epoch", "7")],
+        Some(bytes.clone()),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        result.status,
+        StatusCode::NO_CONTENT,
+        "{}",
+        String::from_utf8_lossy(&result.body)
+    );
     use std::os::unix::fs::MetadataExt;
     let owner = f.manager.config.data_owner_ids();
     for path in ["src", "src/blob"] {
         let metadata = std::fs::metadata(f.manager.store.data_dir(&key).join(path)).unwrap();
         assert_eq!((metadata.uid(), metadata.gid()), owner);
     }
-    let result =
-        request(server.addr, &pki.ca.pem, Some(&me), "GET", path, &[("blocklyd-epoch", "7")], None).await.unwrap();
+    let result = request(
+        server.addr,
+        &pki.ca.pem,
+        Some(&me),
+        "GET",
+        path,
+        &[("blocklyd-epoch", "7")],
+        None,
+    )
+    .await
+    .unwrap();
     assert_eq!(result.status, StatusCode::OK);
     assert_eq!(result.body, bytes);
     let result = request(
@@ -78,5 +109,8 @@ async fn stopped_files_stream_with_exact_epochs_and_refuse_links() {
     .unwrap();
     assert_eq!(result.status, StatusCode::NOT_FOUND);
     assert_eq!(result.json()["error"]["code"], "file_not_found");
-    assert_eq!(f.manager.view(&key).unwrap().state, hermitboxd::protocol::WorkloadState::Created);
+    assert_eq!(
+        f.manager.view(&key).unwrap().state,
+        hermitboxd::protocol::WorkloadState::Created
+    );
 }

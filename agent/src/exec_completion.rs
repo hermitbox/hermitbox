@@ -38,18 +38,30 @@ impl Key {
         bytes.fill(0);
         Ok(key)
     }
-    pub fn write(&self, output: &mut impl Write, code: i32, timed_out: bool) -> std::io::Result<()> {
+    pub fn write(
+        &self,
+        output: &mut impl Write,
+        code: i32,
+        timed_out: bool,
+    ) -> std::io::Result<()> {
         let payload = format!("{code} {}", u8::from(timed_out));
         let signature = hmac::sign(&self.0, payload.as_bytes());
         output.write_all(PREFIX)?;
-        writeln!(output, "{payload} {}", base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(signature.as_ref()))?;
+        writeln!(
+            output,
+            "{payload} {}",
+            base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(signature.as_ref())
+        )?;
         output.flush()
     }
     /// Authenticates the final footer and removes only that footer from the retained tail.
     /// No secret, untrusted payload or signature is returned on rejection.
     pub fn verify(&self, tail: &mut Vec<u8>, exit: Option<i64>) -> Option<Completion> {
-        let start = tail.windows(PREFIX.len()).rposition(|part| part == PREFIX)?;
-        let body = std::str::from_utf8(tail.get(start + PREFIX.len()..)?.strip_suffix(b"\n")?).ok()?;
+        let start = tail
+            .windows(PREFIX.len())
+            .rposition(|part| part == PREFIX)?;
+        let body =
+            std::str::from_utf8(tail.get(start + PREFIX.len()..)?.strip_suffix(b"\n")?).ok()?;
         let mut fields = body.split(' ');
         let code: i32 = fields.next()?.parse().ok()?;
         let timed_out = match fields.next()? {
@@ -57,7 +69,9 @@ impl Key {
             "1" => true,
             _ => return None,
         };
-        let signature = base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(fields.next()?).ok()?;
+        let signature = base64::engine::general_purpose::URL_SAFE_NO_PAD
+            .decode(fields.next()?)
+            .ok()?;
         if fields.next().is_some() || exit != Some(i64::from(code)) {
             return None;
         }
@@ -77,14 +91,27 @@ mod tests {
         let mut bytes = b"user stderr".to_vec();
         key.write(&mut bytes, 23, false).unwrap();
         let mut wrong = bytes.clone();
-        assert!(Key::fresh().unwrap().0.verify(&mut wrong, Some(23)).is_none());
+        assert!(
+            Key::fresh()
+                .unwrap()
+                .0
+                .verify(&mut wrong, Some(23))
+                .is_none()
+        );
         assert!(key.verify(&mut bytes.clone(), Some(24)).is_none());
         let completed = key.verify(&mut bytes, Some(23)).unwrap();
         assert_eq!(completed.code, 23);
         assert!(!completed.timed_out);
         assert_eq!(bytes, b"user stderr");
         let mut forged = Vec::new();
-        Key::fresh().unwrap().0.write(&mut forged, 128 + libc::SIGKILL, true).unwrap();
-        assert!(key.verify(&mut forged, Some(i64::from(128 + libc::SIGKILL))).is_none());
+        Key::fresh()
+            .unwrap()
+            .0
+            .write(&mut forged, 128 + libc::SIGKILL, true)
+            .unwrap();
+        assert!(
+            key.verify(&mut forged, Some(i64::from(128 + libc::SIGKILL)))
+                .is_none()
+        );
     }
 }

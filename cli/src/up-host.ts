@@ -20,16 +20,33 @@ import { MINUTE_MS, SECOND_MS } from '../../control/src/durations.ts'
 import daemonJson from '../../deploy/daemon.json'
 import gvisor from '../../deploy/gvisor.json'
 import { writeChanged } from './up-files.ts'
-export type InstallCommand = (args: string[], quiet?: boolean, redactions?: string[]) => Promise<void>
-export function hostInstallProblem(docker: boolean, nft: boolean, distribution: string): string | null {
-  if ((docker && nft) || ['debian', 'ubuntu'].includes(distribution)) return null
-  const missing = [!docker && 'Docker', !nft && 'nftables'].filter(Boolean).join(' and ')
+export type InstallCommand = (
+  args: string[],
+  quiet?: boolean,
+  redactions?: string[],
+) => Promise<void>
+export function hostInstallProblem(
+  docker: boolean,
+  nft: boolean,
+  distribution: string,
+): string | null {
+  if ((docker && nft) || ['debian', 'ubuntu'].includes(distribution))
+    return null
+  const missing = [!docker && 'Docker', !nft && 'nftables']
+    .filter(Boolean)
+    .join(' and ')
   return `Missing ${missing}; automatic package installation is unavailable on ${distribution}. Install ${missing} with this distribution's package manager, then run hermitbox up`
 }
 export function checkHostRuntime() {
   const release = readFileSync('/etc/os-release', 'utf8')
-  const distribution = /^ID=(.*)$/m.exec(release)?.[1]?.replaceAll('"', '') ?? 'unknown Linux distribution'
-  const problem = hostInstallProblem(Boolean(Bun.which('docker')), Boolean(Bun.which('nft')), distribution)
+  const distribution =
+    /^ID=(.*)$/m.exec(release)?.[1]?.replaceAll('"', '') ??
+    'unknown Linux distribution'
+  const problem = hostInstallProblem(
+    Boolean(Bun.which('docker')),
+    Boolean(Bun.which('nft')),
+    distribution,
+  )
   if (problem) throw new Error(problem)
 }
 const DOCKER_INSTALL = `set -eu
@@ -74,7 +91,8 @@ const PROXY_RELOAD_VALIDATION_MAJOR = 25
 /** Anchor proc lookups to the identified daemon task, so PID reuse cannot select another
  * command line. Argument values stay private; only the proxy flag's presence leaves here. */
 export function dockerProxyArgument(pid: number): boolean {
-  if (!Number.isSafeInteger(pid) || pid <= 1) throw new Error('Docker service has no active daemon PID')
+  if (!Number.isSafeInteger(pid) || pid <= 1)
+    throw new Error('Docker service has no active daemon PID')
   const directory = openSync(
     `/proc/${pid}`,
     constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW,
@@ -91,7 +109,9 @@ export function dockerProxyArgument(pid: number): boolean {
       .toString()
       .split('\0')
       .some(
-        (argument) => argument === DOCKER_PROXY_ARGUMENT || argument.startsWith(`${DOCKER_PROXY_ARGUMENT}=`),
+        (argument) =>
+          argument === DOCKER_PROXY_ARGUMENT ||
+          argument.startsWith(`${DOCKER_PROXY_ARGUMENT}=`),
       )
   } finally {
     closeSync(directory)
@@ -99,23 +119,33 @@ export function dockerProxyArgument(pid: number): boolean {
 }
 
 function serviceProxyArgument(): boolean {
-  const child = Bun.spawnSync(['systemctl', 'show', 'docker', '--property=MainPID', '--value'], {
-    stdout: 'pipe',
-    stderr: 'ignore',
-    timeout: SECOND_MS,
-  })
-  if (child.exitCode !== 0) throw new Error('Cannot identify Docker service for a safe live runtime reload')
+  const child = Bun.spawnSync(
+    ['systemctl', 'show', 'docker', '--property=MainPID', '--value'],
+    {
+      stdout: 'pipe',
+      stderr: 'ignore',
+      timeout: SECOND_MS,
+    },
+  )
+  if (child.exitCode !== 0)
+    throw new Error(
+      'Cannot identify Docker service for a safe live runtime reload',
+    )
   return dockerProxyArgument(Number(child.stdout.toString().trim()))
 }
 
 function dockerMajor(): number {
-  const child = Bun.spawnSync(['docker', 'version', '--format', '{{.Server.Version}}'], {
-    stdout: 'pipe',
-    stderr: 'ignore',
-    timeout: SECOND_MS,
-  })
+  const child = Bun.spawnSync(
+    ['docker', 'version', '--format', '{{.Server.Version}}'],
+    {
+      stdout: 'pipe',
+      stderr: 'ignore',
+      timeout: SECOND_MS,
+    },
+  )
   const major = /^(\d+)\./.exec(child.stdout.toString().trim())?.[1]
-  if (child.exitCode !== 0 || !major) throw new Error('Cannot identify Docker proxy reload requirements')
+  if (child.exitCode !== 0 || !major)
+    throw new Error('Cannot identify Docker proxy reload requirements')
   return Number(major)
 }
 
@@ -127,15 +157,20 @@ export function dockerReloadConfiguration<T extends Record<string, unknown>>(
   commandLineProxy: () => boolean = serviceProxyArgument,
   engineMajor: () => number = dockerMajor,
 ): T & { 'userland-proxy-path'?: string } {
-  if (configuration['userland-proxy'] !== true || 'userland-proxy-path' in configuration) return configuration
+  if (
+    configuration['userland-proxy'] !== true ||
+    'userland-proxy-path' in configuration
+  )
+    return configuration
   if (engineMajor() < PROXY_RELOAD_VALIDATION_MAJOR) return configuration
   if (commandLineProxy())
     throw new Error(
       'Live gVisor registration is unavailable: Docker sets userland-proxy-path by command line',
     )
   const proxy =
-    DOCKER_LIBEXEC_DIRECTORIES.map((directory) => find(join(directory, 'docker-proxy'))).find(Boolean) ??
-    find('docker-proxy')
+    DOCKER_LIBEXEC_DIRECTORIES.map((directory) =>
+      find(join(directory, 'docker-proxy')),
+    ).find(Boolean) ?? find('docker-proxy')
   if (!proxy)
     throw new Error(
       'Docker enables userland-proxy but docker-proxy is unavailable; install the engine proxy binary',
@@ -145,7 +180,9 @@ export function dockerReloadConfiguration<T extends Record<string, unknown>>(
 
 /** The pinned release's architecture is explicit whenever the server leaves the tier off. */
 export function gvisorInstallProblem(arch: string): string | null {
-  return arch === 'x64' ? null : `the pinned gVisor release supports x64; this host is ${arch}`
+  return arch === 'x64'
+    ? null
+    : `the pinned gVisor release supports x64; this host is ${arch}`
 }
 
 /** gVisor's runsc at deploy/gvisor.json's release, checked against its SHA-512, unpacked as is. */
@@ -156,19 +193,36 @@ export async function installGvisor(
   release = gvisor,
 ) {
   const runsc = join(prefix, 'runsc')
-  const installed = existsSync(runsc) ? Bun.spawnSync([runsc, '--version'], { stderr: 'ignore' }) : undefined
-  if (installed?.exitCode === 0 && installed.stdout.toString().includes(`runsc version ${release.version}\n`))
+  const installed = existsSync(runsc)
+    ? Bun.spawnSync([runsc, '--version'], { stderr: 'ignore' })
+    : undefined
+  if (
+    installed?.exitCode === 0 &&
+    installed.stdout.toString().includes(`runsc version ${release.version}\n`)
+  )
     return verifyGvisor(run, prefix)
   const response = await fetch(url)
-  if (!response.ok) throw new Error(`the gVisor release answered ${response.status}`)
+  if (!response.ok)
+    throw new Error(`the gVisor release answered ${response.status}`)
   const bytes = new Uint8Array(await response.arrayBuffer())
-  if (new Bun.CryptoHasher('sha512').update(bytes).digest('hex') !== release.sha512)
+  if (
+    new Bun.CryptoHasher('sha512').update(bytes).digest('hex') !==
+    release.sha512
+  )
     throw new Error('the gVisor release does not match its pinned SHA-512')
   const staged = `${prefix}.new`
   rmSync(staged, { recursive: true, force: true })
   mkdirSync(staged, { recursive: true, mode: 0o755 })
   writeFileSync(join(staged, 'gvisor.tar'), Bun.zstdDecompressSync(bytes))
-  await run(['tar', '-x', '--no-same-owner', '-f', join(staged, 'gvisor.tar'), '-C', staged])
+  await run([
+    'tar',
+    '-x',
+    '--no-same-owner',
+    '-f',
+    join(staged, 'gvisor.tar'),
+    '-C',
+    staged,
+  ])
   rmSync(join(staged, 'gvisor.tar'))
   await verifyGvisor(run, staged)
   rmSync(prefix, { recursive: true, force: true })
@@ -201,11 +255,14 @@ async function verifyGvisor(run: InstallCommand, prefix: string) {
 export async function waitForGvisorRuntime(
   expected: string,
   read = async (timeoutMs: number) => {
-    const child = Bun.spawn(['docker', 'info', '--format', '{{json .Runtimes}}'], {
-      stdout: 'pipe',
-      stderr: 'ignore',
-      timeout: timeoutMs,
-    })
+    const child = Bun.spawn(
+      ['docker', 'info', '--format', '{{json .Runtimes}}'],
+      {
+        stdout: 'pipe',
+        stderr: 'ignore',
+        timeout: timeoutMs,
+      },
+    )
     const text = await new Response(child.stdout).text()
     if ((await child.exited) !== 0) return null
     try {
@@ -218,11 +275,16 @@ export async function waitForGvisorRuntime(
 ) {
   while (performance.now() < deadline) {
     // Bun.spawn refuses a timeout that isn't a whole number of milliseconds.
-    const timeoutMs = Math.max(SECOND_MS, Math.ceil(deadline - performance.now()))
+    const timeoutMs = Math.max(
+      SECOND_MS,
+      Math.ceil(deadline - performance.now()),
+    )
     if ((await read(timeoutMs))?.runsc?.path === expected) return
     await Bun.sleep(SECOND_MS)
   }
-  throw new Error('Docker did not register the pinned gVisor executable; inspect its service journal')
+  throw new Error(
+    'Docker did not register the pinned gVisor executable; inspect its service journal',
+  )
 }
 
 export async function configureHostRuntime(run: InstallCommand) {
@@ -245,19 +307,26 @@ export async function configureHostRuntime(run: InstallCommand) {
       await installGvisor(run)
       runtimes = { runtimes: gvisorRuntimes(existing) }
     } catch (error) {
-      console.error(`gvisor tier off: ${error instanceof Error ? error.message : error}`)
+      console.error(
+        `gvisor tier off: ${error instanceof Error ? error.message : error}`,
+      )
     }
   const configuration = { ...existing, ...daemonJson, ...runtimes }
-  const desired = JSON.stringify(configuration, null, 2) + '\n'
+  const desired = `${JSON.stringify(configuration, null, 2)}\n`
   const current = existsSync('/etc/docker/daemon.json')
     ? readFileSync('/etc/docker/daemon.json', 'utf8')
     : null
   if (current !== desired) {
-    const running = Bun.spawnSync(['docker', 'ps', '-q']).stdout.toString().trim()
+    const running = Bun.spawnSync(['docker', 'ps', '-q'])
+      .stdout.toString()
+      .trim()
     if (
       writeChanged(
         '/etc/docker/daemon.json',
-        running ? JSON.stringify(dockerReloadConfiguration(configuration), null, 2) + '\n' : desired,
+        running
+          ? JSON.stringify(dockerReloadConfiguration(configuration), null, 2) +
+              '\n'
+          : desired,
         0o644,
       )
     ) {
@@ -265,5 +334,6 @@ export async function configureHostRuntime(run: InstallCommand) {
       else await run(['systemctl', 'restart', 'docker'])
     }
   }
-  if (runtimes.runtimes) await waitForGvisorRuntime(join(GVISOR_PREFIX, gvisor.version, 'runsc'))
+  if (runtimes.runtimes)
+    await waitForGvisorRuntime(join(GVISOR_PREFIX, gvisor.version, 'runsc'))
 }

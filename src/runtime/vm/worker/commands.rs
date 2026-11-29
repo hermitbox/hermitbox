@@ -22,22 +22,62 @@ pub enum Command {
     Capabilities,
     Info,
     Limits,
-    EnsureNetwork { name: String, labels: BTreeMap<String, String> },
-    EnsureInternalNetwork { name: String, labels: BTreeMap<String, String> },
-    NetworkIsolated { name: String },
-    EnsureImage { image: String, timeout: Duration },
-    Create { spec: Box<ContainerSpec> },
-    Start { name: String },
-    Stop { name: String, signal: String, grace: Duration },
-    Kill { name: String },
-    Pause { name: String },
-    Unpause { name: String },
-    DisableRestart { name: String },
-    Remove { name: String },
-    Inspect { name: String },
-    List { filters: Vec<String> },
-    Exec { name: String, command: Vec<String>, timeout: Duration, max_output: usize },
-    Stats { name: String },
+    EnsureNetwork {
+        name: String,
+        labels: BTreeMap<String, String>,
+    },
+    EnsureInternalNetwork {
+        name: String,
+        labels: BTreeMap<String, String>,
+    },
+    NetworkIsolated {
+        name: String,
+    },
+    EnsureImage {
+        image: String,
+        timeout: Duration,
+    },
+    Create {
+        spec: Box<ContainerSpec>,
+    },
+    Start {
+        name: String,
+    },
+    Stop {
+        name: String,
+        signal: String,
+        grace: Duration,
+    },
+    Kill {
+        name: String,
+    },
+    Pause {
+        name: String,
+    },
+    Unpause {
+        name: String,
+    },
+    DisableRestart {
+        name: String,
+    },
+    Remove {
+        name: String,
+    },
+    Inspect {
+        name: String,
+    },
+    List {
+        filters: Vec<String>,
+    },
+    Exec {
+        name: String,
+        command: Vec<String>,
+        timeout: Duration,
+        max_output: usize,
+    },
+    Stats {
+        name: String,
+    },
 }
 
 /// The worker runtime's fixed answers to the backend's synchronous questions, read once by
@@ -72,7 +112,8 @@ impl Capabilities {
 }
 
 fn encode(value: impl Serialize) -> Result<Value, RuntimeError> {
-    serde_json::to_value(value).map_err(|_| RuntimeError::Other("Cannot encode private worker result".into()))
+    serde_json::to_value(value)
+        .map_err(|_| RuntimeError::Other("Cannot encode private worker result".into()))
 }
 
 async fn execute(runtime: &dyn ContainerRuntime, command: Command) -> Result<Value, RuntimeError> {
@@ -80,15 +121,23 @@ async fn execute(runtime: &dyn ContainerRuntime, command: Command) -> Result<Val
         Command::Capabilities => encode(Capabilities::of(runtime)?),
         Command::Info => encode(runtime.info().await?),
         Command::Limits => encode(runtime.resource_limits().await?),
-        Command::EnsureNetwork { name, labels } => encode(runtime.ensure_network(&name, &labels).await?),
+        Command::EnsureNetwork { name, labels } => {
+            encode(runtime.ensure_network(&name, &labels).await?)
+        }
         Command::EnsureInternalNetwork { name, labels } => {
             encode(runtime.ensure_internal_network(&name, &labels).await?)
         }
         Command::NetworkIsolated { name } => encode(runtime.network_isolated(&name).await?),
-        Command::EnsureImage { image, timeout } => encode(runtime.ensure_image(&image, timeout).await?),
+        Command::EnsureImage { image, timeout } => {
+            encode(runtime.ensure_image(&image, timeout).await?)
+        }
         Command::Create { spec } => encode(runtime.create(&spec).await?),
         Command::Start { name } => encode(runtime.start(&name).await?),
-        Command::Stop { name, signal, grace } => encode(runtime.stop(&name, &signal, grace).await?),
+        Command::Stop {
+            name,
+            signal,
+            grace,
+        } => encode(runtime.stop(&name, &signal, grace).await?),
         Command::Kill { name } => encode(runtime.kill(&name).await?),
         Command::Pause { name } => encode(runtime.pause(&name).await?),
         Command::Unpause { name } => encode(runtime.unpause(&name).await?),
@@ -96,9 +145,12 @@ async fn execute(runtime: &dyn ContainerRuntime, command: Command) -> Result<Val
         Command::Remove { name } => encode(runtime.remove(&name).await?),
         Command::Inspect { name } => encode(runtime.inspect(&name).await?),
         Command::List { filters } => encode(runtime.list(&filters).await?),
-        Command::Exec { name, command, timeout, max_output } => {
-            encode(runtime.exec(&name, &command, timeout, max_output).await?)
-        }
+        Command::Exec {
+            name,
+            command,
+            timeout,
+            max_output,
+        } => encode(runtime.exec(&name, &command, timeout, max_output).await?),
         Command::Stats { name } => encode(runtime.stats(&name).await?),
     }
 }
@@ -124,7 +176,11 @@ async fn control(
     };
     let command = match serde_json::from_slice::<Command>(&bytes) {
         Ok(command) => command,
-        Err(_) => return Json(Err(RuntimeError::Other("Invalid private worker command".into()))),
+        Err(_) => {
+            return Json(Err(RuntimeError::Other(
+                "Invalid private worker command".into(),
+            )));
+        }
     };
     // A dropped connection cannot cancel an admitted non-idempotent operation.
     Json(
@@ -133,7 +189,11 @@ async fn control(
             execute(dispatch.runtime.as_ref(), command).await
         })
         .await
-        .unwrap_or_else(|_| Err(RuntimeError::Unavailable("Private worker operation ended without an answer".into()))),
+        .unwrap_or_else(|_| {
+            Err(RuntimeError::Unavailable(
+                "Private worker operation ended without an answer".into(),
+            ))
+        }),
     )
 }
 
@@ -154,19 +214,29 @@ mod tests {
 
     #[tokio::test]
     async fn actual_runtime_answers_and_errors_keep_their_owner_types_over_http() {
-        let root = tempfile::Builder::new().permissions(fs::Permissions::from_mode(0o700)).tempdir().unwrap();
+        let root = tempfile::Builder::new()
+            .permissions(fs::Permissions::from_mode(0o700))
+            .tempdir()
+            .unwrap();
         let socket = root.path().join("worker.sock");
         let owner = rustix::process::geteuid().as_raw();
-        let endpoint = super::super::transport::Endpoint::bind(&socket, owner).await.unwrap();
+        let endpoint = super::super::transport::Endpoint::bind(&socket, owner)
+            .await
+            .unwrap();
         // Exercise the transport with the actual rootless backend; installed workers accept
         // only VmRuntime, whose actual KVM acceptance runs in the existing optional job.
         let runtime = Arc::new(ProcessRuntime::new(root.path(), Default::default()).unwrap());
         let (lifetime, accepted) = tokio::net::UnixStream::pair().unwrap();
         let (authority, retired) = Authority::watch(accepted, owner, async { Ok(()) }).unwrap();
-        let lifetime = super::super::authority::Owner::ready(lifetime).await.unwrap();
+        let lifetime = super::super::authority::Owner::ready(lifetime)
+            .await
+            .unwrap();
         let cancel = CancellationToken::new();
-        let server =
-            tokio::spawn(super::super::http::serve(endpoint, app(runtime.clone(), authority.clone()), cancel.clone()));
+        let server = tokio::spawn(super::super::http::serve(
+            endpoint,
+            app(runtime.clone(), authority.clone()),
+            cancel.clone(),
+        ));
         let name = uuid::Uuid::new_v4().to_string();
         let answer: Result<Option<ContainerInfo>, RuntimeError> = super::super::http::control(
             &socket,
@@ -177,11 +247,17 @@ mod tests {
         .await
         .unwrap();
         assert!(answer.unwrap().is_none());
-        let actual = runtime.ensure_image(&name, Duration::from_secs(1)).await.unwrap_err();
+        let actual = runtime
+            .ensure_image(&name, Duration::from_secs(1))
+            .await
+            .unwrap_err();
         let answer: Result<bool, RuntimeError> = super::super::http::control(
             &socket,
             owner,
-            &Command::EnsureImage { image: name, timeout: Duration::from_secs(1) },
+            &Command::EnsureImage {
+                image: name,
+                timeout: Duration::from_secs(1),
+            },
             Instant::now() + Duration::from_secs(2),
         )
         .await
@@ -189,28 +265,45 @@ mod tests {
         let received = answer.unwrap_err();
         assert!(matches!(received, RuntimeError::Other(_)));
         assert_eq!(received.to_string(), actual.to_string());
-        let command = Command::Inspect { name: uuid::Uuid::new_v4().to_string() };
+        let command = Command::Inspect {
+            name: uuid::Uuid::new_v4().to_string(),
+        };
         let foreign = tokio::process::Command::new("curl")
-            .args(["--silent", "--show-error", "--noproxy", "*", "--unix-socket"])
+            .args([
+                "--silent",
+                "--show-error",
+                "--noproxy",
+                "*",
+                "--unix-socket",
+            ])
             .arg(&socket)
-            .args(["--header", "Content-Type: application/json", "--data-binary"])
+            .args([
+                "--header",
+                "Content-Type: application/json",
+                "--data-binary",
+            ])
             .arg(serde_json::to_string(&command).unwrap())
             .arg(format!("http://localhost{CONTROL_PATH}"))
             .output()
             .await
             .unwrap();
         assert!(foreign.status.success());
-        let answer: Result<Option<ContainerInfo>, RuntimeError> = serde_json::from_slice(&foreign.stdout).unwrap();
+        let answer: Result<Option<ContainerInfo>, RuntimeError> =
+            serde_json::from_slice(&foreign.stdout).unwrap();
         assert!(
             matches!(answer, Err(RuntimeError::Unavailable(_))),
             "Another actual HTTP client PID borrowed frontend authority"
         );
         drop(lifetime);
         authority.cancellation().cancelled().await;
-        let answer: Result<Option<ContainerInfo>, RuntimeError> =
-            super::super::http::control(&socket, owner, &command, Instant::now() + Duration::from_secs(2))
-                .await
-                .unwrap();
+        let answer: Result<Option<ContainerInfo>, RuntimeError> = super::super::http::control(
+            &socket,
+            owner,
+            &command,
+            Instant::now() + Duration::from_secs(2),
+        )
+        .await
+        .unwrap();
         assert!(matches!(answer, Err(RuntimeError::Unavailable(_))));
         retired.await.unwrap().unwrap();
         cancel.cancel();

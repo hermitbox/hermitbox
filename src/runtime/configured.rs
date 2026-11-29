@@ -23,8 +23,11 @@ pub async fn create(config: &Config) -> anyhow::Result<Arc<dyn ContainerRuntime>
             // Root's VM authority is the separate worker's; this daemon holds only its lifetime.
             Arc::new(super::vm::worker::frontend::Frontend::installed(&config.state_dir).await?)
         } else {
-            let runtime =
-                super::vm::instance::VmRuntime::new(&config.state_dir, super::vm::policy::settings(config)?).await?;
+            let runtime = super::vm::instance::VmRuntime::new(
+                &config.state_dir,
+                super::vm::policy::settings(config)?,
+            )
+            .await?;
             // The tier announces memory sleep only once this host's restore test has passed.
             runtime.probe_memory_sleep_in_background();
             Arc::new(runtime)
@@ -38,17 +41,24 @@ pub async fn create(config: &Config) -> anyhow::Result<Arc<dyn ContainerRuntime>
         };
         Arc::new(
             // Limits first: the daemon may move into its own leaf only before it starts any child.
-            crate::runtime::process::ProcessRuntime::new(&config.state_dir, config.process.clone())?
-                .with_configured_agent(config.workloads.agent_binary.clone())
-                .with_resources()
-                .with_network(served)
-                .await,
+            crate::runtime::process::ProcessRuntime::new(
+                &config.state_dir,
+                config.process.clone(),
+            )?
+            .with_configured_agent(config.workloads.agent_binary.clone())
+            .with_resources()
+            .with_network(served)
+            .await,
         )
     } else {
-        anyhow::ensure!(config.docker.enabled, "the container tier is disabled by this host preset");
+        anyhow::ensure!(
+            config.docker.enabled,
+            "the container tier is disabled by this host preset"
+        );
         let socket = super::engine::socket(&config.docker).await?;
         let docker = container(config, &socket)?;
-        if let Ok(Ok(info)) = tokio::time::timeout(super::engine::PROBE_TIMEOUT, docker.info()).await
+        if let Ok(Ok(info)) =
+            tokio::time::timeout(super::engine::PROBE_TIMEOUT, docker.info()).await
             && let Some(problem) = info.container_policy_problem
         {
             anyhow::bail!(problem);
@@ -68,7 +78,10 @@ pub(crate) async fn create_with_reasons(config: &Config) -> anyhow::Result<Const
     if config.runtime == RuntimeKind::Auto {
         auto(config).await
     } else {
-        Ok(Construction { runtime: create(config).await?, unavailable: BTreeMap::new() })
+        Ok(Construction {
+            runtime: create(config).await?,
+            unavailable: BTreeMap::new(),
+        })
     }
 }
 
@@ -83,26 +96,38 @@ pub(crate) async fn availability_with_kernel_policy(
 ) -> BTreeMap<&'static str, Option<String>> {
     let mut available = host_availability(config).await;
     if available["process"].is_none()
-        && let Err(reason) =
-            super::agent_metadata::require_configured_process_agent(&config.workloads.agent_binary, kernel_policy).await
+        && let Err(reason) = super::agent_metadata::require_configured_process_agent(
+            &config.workloads.agent_binary,
+            kernel_policy,
+        )
+        .await
     {
         available.insert("process", Some(reason.into()));
     }
     available
 }
 
-async fn host_availability(config: &Config) -> std::collections::BTreeMap<&'static str, Option<String>> {
+async fn host_availability(
+    config: &Config,
+) -> std::collections::BTreeMap<&'static str, Option<String>> {
     let process = if matches!(config.runtime, RuntimeKind::Auto | RuntimeKind::Process) {
         process_available(None)
     } else {
-        Capability::new(State::Off, "configuration selects another tier", "Set runtime = auto")
+        Capability::new(
+            State::Off,
+            "configuration selects another tier",
+            "Set runtime = auto",
+        )
     };
     let docker = async {
         let socket = super::engine::socket(&config.docker).await?;
-        let docker = container(config, &socket).map_err(|error| super::RuntimeError::Other(error.to_string()))?;
+        let docker = container(config, &socket)
+            .map_err(|error| super::RuntimeError::Other(error.to_string()))?;
         tokio::time::timeout(super::engine::PROBE_TIMEOUT, docker.info())
             .await
-            .map_err(|_| super::RuntimeError::Unavailable("container policy probe timed out".into()))?
+            .map_err(|_| {
+                super::RuntimeError::Unavailable("container policy probe timed out".into())
+            })?
     };
     let engine = if !matches!(config.runtime, RuntimeKind::Auto | RuntimeKind::Container) {
         Err("configuration selects another tier".to_string())
@@ -111,18 +136,25 @@ async fn host_availability(config: &Config) -> std::collections::BTreeMap<&'stat
     } else {
         docker.await.map_err(|error| error.to_string())
     };
-    let container =
-        engine.as_ref().map_or_else(|error| Some(error.clone()), |info| info.container_policy_problem.clone());
+    let container = engine.as_ref().map_or_else(
+        |error| Some(error.clone()),
+        |info| info.container_policy_problem.clone(),
+    );
     // gVisor is the container backend with another engine runtime, so it needs that tier first.
     let gvisor = if config.runtime != RuntimeKind::Auto {
         Some("configuration selects another tier".into())
     } else {
-        container.clone().or_else(|| engine.as_ref().ok().and_then(super::docker::gvisor_problem))
+        container
+            .clone()
+            .or_else(|| engine.as_ref().ok().and_then(super::docker::gvisor_problem))
     };
     std::collections::BTreeMap::from([
         ("container", container),
         (crate::protocol::Isolation::Gvisor.as_str(), gvisor),
-        ("process", (process.state != State::On).then_some(process.evidence)),
+        (
+            "process",
+            (process.state != State::On).then_some(process.evidence),
+        ),
         ("vm", {
             if !matches!(config.runtime, RuntimeKind::Auto | RuntimeKind::Vm) {
                 Some("configuration selects another tier".into())
@@ -131,7 +163,9 @@ async fn host_availability(config: &Config) -> std::collections::BTreeMap<&'stat
                     .err()
                     .map(|problem| problem.to_string())
             } else {
-                super::vm::policy::settings(config).err().map(|problem| problem.to_string())
+                super::vm::policy::settings(config)
+                    .err()
+                    .map(|problem| problem.to_string())
             }
         }),
         ("wasm", {
@@ -168,7 +202,13 @@ async fn auto(config: &Config) -> anyhow::Result<Construction> {
     let mut backends = Vec::new();
     let mut reasons = Vec::new();
     let mut unavailable = BTreeMap::new();
-    for tier in ["container", crate::protocol::Isolation::Gvisor.as_str(), "process", "wasm", "vm"] {
+    for tier in [
+        "container",
+        crate::protocol::Isolation::Gvisor.as_str(),
+        "process",
+        "wasm",
+        "vm",
+    ] {
         if let Some(reason) = &available[tier] {
             unavailable.insert(tier, reason.clone());
             reasons.push(format!("{tier}: {reason}"));
@@ -207,18 +247,25 @@ async fn auto(config: &Config) -> anyhow::Result<Construction> {
     if backends.is_empty() {
         anyhow::bail!("No isolation tier is available: {}", reasons.join("; "));
     }
-    Ok(Construction { runtime: Arc::new(super::router::Router::new(backends)?), unavailable })
+    Ok(Construction {
+        runtime: Arc::new(super::router::Router::new(backends)?),
+        unavailable,
+    })
 }
 
 fn container(config: &Config, socket: &std::path::Path) -> anyhow::Result<DockerRuntime> {
-    let mut docker = DockerRuntime::new(socket)?.with_oom_journal(&config.state_dir).with_native_tools(
-        config.docker.native_tools_seccomp.as_deref(),
-        config.docker.native_fuse,
-        config.docker.native_tools_apparmor.as_deref(),
-    )?;
+    let mut docker = DockerRuntime::new(socket)?
+        .with_oom_journal(&config.state_dir)
+        .with_native_tools(
+            config.docker.native_tools_seccomp.as_deref(),
+            config.docker.native_fuse,
+            config.docker.native_tools_apparmor.as_deref(),
+        )?;
     docker = docker.with_internal_ingress_agent(&config.workloads.agent_binary);
-    docker.ownership =
-        super::docker::ownership::Policy { user: config.workloads.user, owner: config.workloads.data_owner };
+    docker.ownership = super::docker::ownership::Policy {
+        user: config.workloads.user,
+        owner: config.workloads.data_owner,
+    };
     Ok(docker)
 }
 
@@ -231,7 +278,9 @@ pub(crate) fn process_available(separate: Option<&Capability>) -> Capability {
         );
     }
     if rustix::process::geteuid().is_root() {
-        let measured = separate.cloned().unwrap_or_else(|| crate::capability::child("probe-separate-users"));
+        let measured = separate
+            .cloned()
+            .unwrap_or_else(|| crate::capability::child("probe-separate-users"));
         if measured.state != State::On {
             return measured;
         }
@@ -248,7 +297,9 @@ pub(crate) fn wasm_available(config: &crate::config::WasmConfig) -> Capability {
     }
     let library = crate::capability::c_library().to_ascii_lowercase();
     if std::env::consts::ARCH != "x86_64"
-        || !(library.contains("glibc") || library.contains("gnu libc") || library.contains("gnu c library"))
+        || !(library.contains("glibc")
+            || library.contains("gnu libc")
+            || library.contains("gnu c library"))
     {
         return Capability::new(
             State::Off,
@@ -261,9 +312,11 @@ pub(crate) fn wasm_available(config: &crate::config::WasmConfig) -> Capability {
     crate::capability::probe_phase("wasm-distribution-complete");
     match distribution {
         Ok(()) => Capability::on("The pinned agentOS binary and packages are verified"),
-        Err(error) => {
-            Capability::new(State::Off, error.to_string(), "Install the pinned agentOS distribution for this host")
-        }
+        Err(error) => Capability::new(
+            State::Off,
+            error.to_string(),
+            "Install the pinned agentOS distribution for this host",
+        ),
     }
 }
 
@@ -284,18 +337,30 @@ mod tests {
         if rustix::process::geteuid().is_root() {
             return;
         }
-        let directory = tempfile::tempdir_in(std::env::var_os("HOME").expect("the test runner has a home")).unwrap();
+        let directory =
+            tempfile::tempdir_in(std::env::var_os("HOME").expect("the test runner has a home"))
+                .unwrap();
         let binary = directory.path().join("agent");
-        fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/agent-metadata"), &binary).unwrap();
+        fs::copy(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/agent-metadata"),
+            &binary,
+        )
+        .unwrap();
         fs::set_permissions(&binary, fs::Permissions::from_mode(0o700)).unwrap();
         let metadata_path = binary.with_extension("json");
         let legacy = r#"{"browserPolicy":true}"#;
         fs::write(&metadata_path, legacy).unwrap();
-        assert_eq!(crate::runtime::protected_agent(&binary, true).as_ref(), Some(&binary));
-        let metadata = crate::runtime::agent_metadata::query(&binary).await.unwrap();
+        assert_eq!(
+            crate::runtime::protected_agent(&binary, true).as_ref(),
+            Some(&binary)
+        );
+        let metadata = crate::runtime::agent_metadata::query(&binary)
+            .await
+            .unwrap();
         assert!(metadata.process_environment_version < VERSION);
         assert_eq!(
-            crate::runtime::agent_metadata::require_configured_process_agent(&binary, Some(false)).await,
+            crate::runtime::agent_metadata::require_configured_process_agent(&binary, Some(false))
+                .await,
             Err(UNSUPPORTED)
         );
         let filesystem = hermitbox_agent::process_capabilities::probe().filesystem;
@@ -328,34 +393,63 @@ listen = "127.0.0.1:0"
                 .with_configured_agent(binary.clone()),
         );
         if filesystem {
-            assert!(matches!(runtime.info().await, Err(RuntimeError::Unavailable(reason)) if reason == UNSUPPORTED));
+            assert!(
+                matches!(runtime.info().await, Err(RuntimeError::Unavailable(reason)) if reason == UNSUPPORTED)
+            );
         }
         let store = Store::open(&config.state_dir).unwrap();
-        let manager = Manager::new(Arc::new(config), runtime, store, Arc::new(Metrics::new()), Arc::new(|_, _| true));
+        let manager = Manager::new(
+            Arc::new(config),
+            runtime,
+            store,
+            Arc::new(Metrics::new()),
+            Arc::new(|_, _| true),
+        );
         let reconcile = manager.reconcile(Records::FromDisk).await;
         assert_eq!(reconcile.error, None);
         assert!(manager.reconciled());
-        assert!(!manager.docker_up(), "complete inventory must not admit placement on an unready process runtime");
-        let current = serde_json::json!({"browserPolicy":true,"processEnvironmentVersion":VERSION}).to_string();
+        assert!(
+            !manager.docker_up(),
+            "complete inventory must not admit placement on an unready process runtime"
+        );
+        let current = serde_json::json!({"browserPolicy":true,"processEnvironmentVersion":VERSION})
+            .to_string();
         if filesystem {
             fs::write(&metadata_path, &current).unwrap();
             let tiers = availability(&manager.config).await;
             assert!(
-                tiers["process"].as_deref().is_some_and(|reason| reason.contains("depends on")),
+                tiers["process"]
+                    .as_deref()
+                    .is_some_and(|reason| reason.contains("depends on")),
                 "Offline tier checks must report an unmeasured kernel prerequisite for the legacy agent"
             );
         }
         for (compatible, metadata) in [(false, legacy), (true, current.as_str()), (false, legacy)] {
             fs::write(&metadata_path, metadata).unwrap();
-            let capability =
-                crate::runtime::agent_metadata::require_configured_process_agent(&binary, Some(false)).await;
-            assert_eq!(capability, if compatible { Ok(()) } else { Err(UNSUPPORTED) });
+            let capability = crate::runtime::agent_metadata::require_configured_process_agent(
+                &binary,
+                Some(false),
+            )
+            .await;
+            assert_eq!(
+                capability,
+                if compatible { Ok(()) } else { Err(UNSUPPORTED) }
+            );
             let advertised = compatible && filesystem;
             let health = manager.health().await;
             assert_eq!(health.docker, advertised);
-            assert!(health.features.iter().any(|feature| feature == "default-tier-process"));
+            assert!(
+                health
+                    .features
+                    .iter()
+                    .any(|feature| feature == "default-tier-process")
+            );
             for feature in ["tier-process", "tier-process:agent"] {
-                assert_eq!(health.features.iter().any(|entry| entry == feature), advertised, "{feature}");
+                assert_eq!(
+                    health.features.iter().any(|entry| entry == feature),
+                    advertised,
+                    "{feature}"
+                );
             }
         }
     }

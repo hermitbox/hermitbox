@@ -2,7 +2,14 @@
 /** Real interprocess SQLite locking survives a killed owner and refuses filesystem aliases.
  * It serializes lifecycle mutations; it is not the lifetime lock of a running supervisor. */
 import { expect, test } from 'bun:test'
-import { linkSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import {
+  linkSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { SECOND_MS } from '../../control/src/durations.ts'
@@ -23,11 +30,15 @@ test('a real competing process is refused and a killed owner releases the lock',
     const first = await reader.read()
     if (first.done) throw new Error(await new Response(child.stderr).text())
     expect(new TextDecoder().decode(first.value)).toContain('held')
-    expect(() => acquireLifecycle(path)).toThrow('Another hermitbox lifecycle operation')
+    expect(() => acquireLifecycle(path)).toThrow(
+      'Another hermitbox lifecycle operation',
+    )
     child.kill('SIGKILL')
     await child.exited
     const release = acquireLifecycle(path)
-    expect(() => acquireLifecycle(path)).toThrow('Another hermitbox lifecycle operation')
+    expect(() => acquireLifecycle(path)).toThrow(
+      'Another hermitbox lifecycle operation',
+    )
     release()
     release()
     acquireLifecycle(path)()

@@ -18,8 +18,17 @@ export default defineConfig({
       customCss: ['./src/style.css'],
       // The design system, vendored unchanged under public/design-system/ (design-system.lock.json).
       head: [
-        { tag: 'link', attrs: { rel: 'stylesheet', href: `${base}design-system/tokens.css` } },
-        { tag: 'link', attrs: { rel: 'stylesheet', href: `${base}design-system/components/bundle.css` } },
+        {
+          tag: 'link',
+          attrs: { rel: 'stylesheet', href: `${base}design-system/tokens.css` },
+        },
+        {
+          tag: 'link',
+          attrs: {
+            rel: 'stylesheet',
+            href: `${base}design-system/components/bundle.css`,
+          },
+        },
       ],
       components: {
         Footer: './src/components/Footer.astro',
@@ -45,7 +54,10 @@ export default defineConfig({
         { label: 'Use with your agent', link: '/agents/' },
         {
           label: 'Host Hermitbox',
-          items: [{ label: 'Overview', link: '/hosting/' }, { autogenerate: { directory: 'host' } }],
+          items: [
+            { label: 'Overview', link: '/hosting/' },
+            { autogenerate: { directory: 'host' } },
+          ],
         },
         {
           label: 'Connect',

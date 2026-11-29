@@ -310,6 +310,13 @@ jobs:
         run: |
           curl -fsSL https://raw.githubusercontent.com/cubepals/cubepals/e264c475d05aa31ec8871b2ceb8c421cf7370200/scripts/check-structure.ts \
             -o "$RUNNER_TEMP/check-structure.ts"
+          # The code is formatted multi-line (Biome at 80 columns, rustfmt's defaults at 100), so the
+          # same logic spans more lines than the upstream limits were set for: 1250 per file and 750
+          # per block here. The run fails if upstream renames either constant.
+          sed -i 's/^const FILE_LINES = 800$/const FILE_LINES = 1250/; s/^const BLOCK_LINES = 600$/const BLOCK_LINES = 750/' \
+            "$RUNNER_TEMP/check-structure.ts"
+          grep -qx 'const FILE_LINES = 1250' "$RUNNER_TEMP/check-structure.ts"
+          grep -qx 'const BLOCK_LINES = 750' "$RUNNER_TEMP/check-structure.ts"
           bun "$RUNNER_TEMP/check-structure.ts"
           if [ "$RUST" = true ]; then bun "$RUNNER_TEMP/check-structure.ts" --rust; fi
       # As the runner's own user, not root: data goes to the test's user (tests/support). Every

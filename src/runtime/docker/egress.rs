@@ -35,7 +35,11 @@ pub(crate) fn ruleset() -> String {
 pub(crate) fn mark_ready() -> std::io::Result<()> {
     let temporary = format!("{READY}.{}", std::process::id());
     let mut options = std::fs::OpenOptions::new();
-    options.write(true).create_new(true).mode(0o444).custom_flags(libc::O_NOFOLLOW);
+    options
+        .write(true)
+        .create_new(true)
+        .mode(0o444)
+        .custom_flags(libc::O_NOFOLLOW);
     use std::io::Write;
     let result = (|| {
         let mut file = options.open(&temporary)?;
@@ -50,14 +54,19 @@ pub(crate) fn mark_ready() -> std::io::Result<()> {
 }
 pub(crate) fn ready() -> bool {
     let result = (|| -> std::io::Result<bool> {
-        let mut file =
-            std::fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK).open(READY)?;
+        let mut file = std::fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+            .open(READY)?;
         let metadata = file.metadata()?;
-        if !metadata.is_file() || metadata.uid() != 0 || metadata.permissions().mode() & 0o022 != 0 {
+        if !metadata.is_file() || metadata.uid() != 0 || metadata.permissions().mode() & 0o022 != 0
+        {
             return Ok(false);
         }
         let mut bytes = Vec::new();
-        file.by_ref().take(VERSION.len() as u64 + 1).read_to_end(&mut bytes)?;
+        file.by_ref()
+            .take(VERSION.len() as u64 + 1)
+            .read_to_end(&mut bytes)?;
         Ok(bytes == VERSION)
     })();
     result.unwrap_or(false)
@@ -75,7 +84,11 @@ pub(super) struct Egress {
 }
 impl Egress {
     pub(super) async fn activity(&self, container: &str) -> Option<Snapshot> {
-        self.held.lock().await.get(&name(container)).map(|(_, _, guard)| guard.activity())
+        self.held
+            .lock()
+            .await
+            .get(&name(container))
+            .map(|(_, _, guard)| guard.activity())
     }
     /// Puts a policy's workload on its own bridge and serves it. Returns the resolver the
     /// container must be given (`--dns`), if it has a policy.
@@ -84,14 +97,23 @@ impl Egress {
         runtime: &DockerRuntime,
         spec: &mut ContainerSpec,
     ) -> Result<Option<IpAddr>, RuntimeError> {
-        let Some(policy) = spec.egress.clone() else { return Ok(None) };
+        let Some(policy) = spec.egress.clone() else {
+            return Ok(None);
+        };
         if !ready() {
             return Err(error("host firewall has not announced egress-hostnames"));
         }
-        crate::runtime::egress::require_routes().await.map_err(error)?;
+        crate::runtime::egress::require_routes()
+            .await
+            .map_err(error)?;
         let network = name(&spec.name);
         let docker = runtime.docker()?;
-        match quick("inspect egress network", docker.inspect_network(&network, None::<InspectNetworkOptions>)).await {
+        match quick(
+            "inspect egress network",
+            docker.inspect_network(&network, None::<InspectNetworkOptions>),
+        )
+        .await
+        {
             Ok(_) => {}
             Err(RuntimeError::NotFound(_)) => {
                 let request = NetworkCreateRequest {
@@ -111,7 +133,10 @@ impl Egress {
         }
         let resolver = self.listen(runtime, &network, policy.clone()).await?;
         spec.network = network;
-        spec.labels.insert(POLICY_LABEL.into(), serde_json::to_string(&policy).map_err(error)?);
+        spec.labels.insert(
+            POLICY_LABEL.into(),
+            serde_json::to_string(&policy).map_err(error)?,
+        );
         Ok(Some(resolver))
     }
     /// Serves the bridge `network` under `policy`, once; returns its gateway, where its resolver is.
@@ -123,14 +148,22 @@ impl Egress {
     ) -> Result<IpAddr, RuntimeError> {
         let mut held = self.held.lock().await;
         if let Some((existing, gateway, _)) = held.get(network) {
-            return if existing == &policy { Ok(*gateway) } else { Err(error("bridge has another policy")) };
+            return if existing == &policy {
+                Ok(*gateway)
+            } else {
+                Err(error("bridge has another policy"))
+            };
         }
         if !ready() {
             return Err(error("host firewall is unavailable"));
         }
-        let info =
-            quick("inspect egress bridge", runtime.docker()?.inspect_network(network, None::<InspectNetworkOptions>))
-                .await?;
+        let info = quick(
+            "inspect egress bridge",
+            runtime
+                .docker()?
+                .inspect_network(network, None::<InspectNetworkOptions>),
+        )
+        .await?;
         let options = info.options.unwrap_or_default();
         if options.get(ICC_OPTION).map(String::as_str) != Some("false")
             || options.get(BRIDGE_NAME_OPTION).map(String::as_str) != Some(network)
@@ -142,16 +175,30 @@ impl Egress {
             .ipam
             .and_then(|ipam| ipam.config)
             .and_then(|configs| {
-                configs
-                    .into_iter()
-                    .find(|c| c.gateway.as_ref().is_some_and(|ip| ip.parse::<std::net::Ipv4Addr>().is_ok()))
+                configs.into_iter().find(|c| {
+                    c.gateway
+                        .as_ref()
+                        .is_some_and(|ip| ip.parse::<std::net::Ipv4Addr>().is_ok())
+                })
             })
             .ok_or_else(|| error("missing gateway"))?;
-        let gateway: IpAddr = config.gateway.ok_or_else(|| error("missing gateway"))?.parse().map_err(error)?;
-        let subnet: ipnet::IpNet = config.subnet.ok_or_else(|| error("missing subnet"))?.parse().map_err(error)?;
+        let gateway: IpAddr = config
+            .gateway
+            .ok_or_else(|| error("missing gateway"))?
+            .parse()
+            .map_err(error)?;
+        let subnet: ipnet::IpNet = config
+            .subnet
+            .ok_or_else(|| error("missing subnet"))?
+            .parse()
+            .map_err(error)?;
         let (_, guard) = listeners::listen(
             gateway,
-            listeners::Ports { http: HTTP_PORT, tls: TLS_PORT, dns: DNS_PORT },
+            listeners::Ports {
+                http: HTTP_PORT,
+                tls: TLS_PORT,
+                dns: DNS_PORT,
+            },
             subnet,
             policy.clone().into(),
             MAX_CONNECTIONS,
@@ -166,20 +213,42 @@ impl Egress {
         runtime: &DockerRuntime,
         info: &bollard::models::ContainerInspectResponse,
     ) -> Result<(), RuntimeError> {
-        let Some(encoded) =
-            info.config.as_ref().and_then(|c| c.labels.as_ref()).and_then(|labels| labels.get(POLICY_LABEL))
+        let Some(encoded) = info
+            .config
+            .as_ref()
+            .and_then(|c| c.labels.as_ref())
+            .and_then(|labels| labels.get(POLICY_LABEL))
         else {
             return Ok(());
         };
-        let name = info.name.as_deref().ok_or_else(|| error("missing name"))?.trim_start_matches('/');
-        self.listen(runtime, &self::name(name), serde_json::from_str(encoded).map_err(error)?).await.map(|_| ())
+        let name = info
+            .name
+            .as_deref()
+            .ok_or_else(|| error("missing name"))?
+            .trim_start_matches('/');
+        self.listen(
+            runtime,
+            &self::name(name),
+            serde_json::from_str(encoded).map_err(error)?,
+        )
+        .await
+        .map(|_| ())
     }
-    pub(super) async fn stop(&self, runtime: &DockerRuntime, container: &str) -> Result<(), RuntimeError> {
+    pub(super) async fn stop(
+        &self,
+        runtime: &DockerRuntime,
+        container: &str,
+    ) -> Result<(), RuntimeError> {
         let name = name(container);
         if self.held.lock().await.remove(&name).is_none() {
             return Ok(());
         }
-        match quick("remove egress network", runtime.docker()?.remove_network(&name)).await {
+        match quick(
+            "remove egress network",
+            runtime.docker()?.remove_network(&name),
+        )
+        .await
+        {
             Ok(()) | Err(RuntimeError::NotFound(_)) => Ok(()),
             Err(e) => Err(e),
         }

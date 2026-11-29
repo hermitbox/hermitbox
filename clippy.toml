@@ -1,7 +1,9 @@
 # Thresholds for the complexity lints the structure check runs with --rust (CI's `structure` step,
 # Cubepals' scripts/check-structure.ts), where what already breaks them is baselined. too_many_lines and
 # cognitive_complexity are off in an ordinary `cargo clippy`; too_many_arguments is on there, at
-# the same threshold. These are clippy's defaults, written out so they can be found.
-too-many-lines-threshold = 100
+# the same threshold. These are clippy's defaults, written out so they can be found, except
+# too_many_lines: the code is formatted multi-line (rustfmt's defaults at 100 columns), so the same
+# function spans more lines than clippy's default of 100 was set for.
+too-many-lines-threshold = 190
 cognitive-complexity-threshold = 25
 too-many-arguments-threshold = 7

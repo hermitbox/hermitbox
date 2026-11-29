@@ -33,7 +33,9 @@ impl Binding {
             IpAddr::V6(ip) => ip.is_loopback() || ip.is_unique_local(),
         };
         if !private || guest_port == 0 {
-            return Err(error("VM ingress requires explicit private host addresses and nonzero service ports"));
+            return Err(error(
+                "VM ingress requires explicit private host addresses and nonzero service ports",
+            ));
         }
         Ok(Self {
             host,
@@ -45,7 +47,10 @@ impl Binding {
 
     /// The agent's own binding, with its own connection pool.
     pub fn agent(host: IpAddr, host_port: u16, guest_port: u16) -> Result<Self, RuntimeError> {
-        Ok(Self { reserved: true, ..Self::service(host, host_port, guest_port)? })
+        Ok(Self {
+            reserved: true,
+            ..Self::service(host, host_port, guest_port)?
+        })
     }
 }
 
@@ -62,7 +67,9 @@ impl Forwarder {
         deadline: Instant,
     ) -> Result<Self, RuntimeError> {
         if bindings.is_empty() || concurrency == 0 {
-            return Err(error("VM forwarding requires admitted bindings and positive concurrency"));
+            return Err(error(
+                "VM forwarding requires admitted bindings and positive concurrency",
+            ));
         }
         let configuration = serde_json::json!({"socket": socket,
             "forward": {"bindings": bindings, "concurrency": concurrency, "parent": std::process::id()}});
@@ -77,12 +84,23 @@ impl Forwarder {
             return Err(error("VM forwarding configuration exceeds its bound"));
         }
         let mut command = tokio::process::Command::new(binary);
-        command.env_clear().stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).kill_on_drop(true);
+        command
+            .env_clear()
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .kill_on_drop(true);
         #[cfg(test)]
         command.stderr(Stdio::inherit());
         let mut child = command.spawn().map_err(error)?;
-        let mut input = child.stdin.take().ok_or_else(|| error("Missing VM forwarding input pipe"))?;
-        let output = child.stdout.take().ok_or_else(|| error("Missing VM forwarding readiness pipe"))?;
+        let mut input = child
+            .stdin
+            .take()
+            .ok_or_else(|| error("Missing VM forwarding input pipe"))?;
+        let output = child
+            .stdout
+            .take()
+            .ok_or_else(|| error("Missing VM forwarding readiness pipe"))?;
         let addresses = tokio::time::timeout_at(deadline, async {
             input.write_all(&message).await.map_err(error)?;
             input.shutdown().await.map_err(error)?;
@@ -104,12 +122,16 @@ impl Forwarder {
                         || (binding.port != 0 && binding.port != address.port())
                 })
             {
-                return Err(error("VM forwarding readiness differs from admitted host bindings"));
+                return Err(error(
+                    "VM forwarding readiness differs from admitted host bindings",
+                ));
             }
             Ok(addresses)
         })
         .await
-        .map_err(|_| RuntimeError::Timeout("VM forwarding readiness exceeded its deadline".into()))??;
+        .map_err(|_| {
+            RuntimeError::Timeout("VM forwarding readiness exceeded its deadline".into())
+        })??;
         if child.try_wait().map_err(error)?.is_some() {
             return Err(error("VM forwarder exited during readiness"));
         }
@@ -136,9 +158,17 @@ mod tests {
 
     #[test]
     fn only_the_agent_binding_is_reserved_on_the_wire() {
-        let service = serde_json::to_value(Binding::service(Ipv4Addr::LOCALHOST.into(), 42001, 3000).unwrap()).unwrap();
-        assert_eq!(service, serde_json::json!({"host": "127.0.0.1", "port": 42001, "guestPort": service["guestPort"]}));
-        let agent = serde_json::to_value(Binding::agent(Ipv4Addr::LOCALHOST.into(), 42002, 3000).unwrap()).unwrap();
+        let service = serde_json::to_value(
+            Binding::service(Ipv4Addr::LOCALHOST.into(), 42001, 3000).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            service,
+            serde_json::json!({"host": "127.0.0.1", "port": 42001, "guestPort": service["guestPort"]})
+        );
+        let agent =
+            serde_json::to_value(Binding::agent(Ipv4Addr::LOCALHOST.into(), 42002, 3000).unwrap())
+                .unwrap();
         assert_eq!(agent["reserved"], true);
         assert_eq!(agent["guestPort"], service["guestPort"]);
         assert!(Binding::agent(Ipv4Addr::UNSPECIFIED.into(), 42003, 3000).is_err());

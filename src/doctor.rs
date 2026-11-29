@@ -74,7 +74,10 @@ impl Report {
     pub fn text(&self, preflight: bool) -> String {
         let mut out = String::new();
         for change in self.fixed.iter().flat_map(|f| &f.changes) {
-            out.push_str(&format!("fixed  {}\n       undo: {}\n", change.done, change.undo));
+            out.push_str(&format!(
+                "fixed  {}\n       undo: {}\n",
+                change.done, change.undo
+            ));
         }
         for next in self.fixed.iter().flat_map(|f| &f.next) {
             out.push_str(&format!("next   {next}\n"));
@@ -86,7 +89,10 @@ impl Report {
                 Status::Warn => "warn",
                 Status::Fail => "FAIL",
             };
-            out.push_str(&format!("{status}   {:width$}  {}\n", check.name, check.detail));
+            out.push_str(&format!(
+                "{status}   {:width$}  {}\n",
+                check.name, check.detail
+            ));
             if let Some(fix) = &check.fix {
                 out.push_str(&format!("       {:width$}  fix: {fix}\n", ""));
             }
@@ -94,7 +100,9 @@ impl Report {
         let (warnings, failures) = (self.count(Status::Warn), self.count(Status::Fail));
         out.push_str(&match (failures, preflight) {
             (0, true) => format!("{warnings} warning(s); hermitboxd starts.\n"),
-            (_, true) => format!("{failures} failure(s); hermitboxd can't start until they are fixed.\n"),
+            (_, true) => {
+                format!("{failures} failure(s); hermitboxd can't start until they are fixed.\n")
+            }
             (0, false) => format!("{warnings} warning(s), no failures.\n"),
             (_, false) => format!("{failures} failure(s), {warnings} warning(s).\n"),
         });
@@ -124,13 +132,27 @@ pub async fn run(options: &Options) -> Report {
             changes: Vec::new(),
             next: vec!["Nothing changed: --fix needs a valid configuration first".into()],
         });
-        let report = Report { checks: vec![config_check], fixed };
-        return if options.preflight { report.for_preflight() } else { report };
+        let report = Report {
+            checks: vec![config_check],
+            fixed,
+        };
+        return if options.preflight {
+            report.for_preflight()
+        } else {
+            report
+        };
     };
     let endpoint_error = docker::endpoint(&mut config).await;
     let runtime: Option<Box<dyn ContainerRuntime>> = (config.docker.enabled
-        && matches!(config.runtime, crate::config::RuntimeKind::Container | crate::config::RuntimeKind::Auto))
-    .then(|| DockerRuntime::new(&config.docker.socket).ok().map(|r| Box::new(r) as Box<dyn ContainerRuntime>))
+        && matches!(
+            config.runtime,
+            crate::config::RuntimeKind::Container | crate::config::RuntimeKind::Auto
+        ))
+    .then(|| {
+        DockerRuntime::new(&config.docker.socket)
+            .ok()
+            .map(|r| Box::new(r) as Box<dyn ContainerRuntime>)
+    })
     .flatten();
     let daemon_json = Path::new(DAEMON_JSON);
     let fixed = match (options.fix, &runtime) {
@@ -151,46 +173,61 @@ pub async fn run(options: &Options) -> Report {
             if let Some(runtime) = runtime
                 && runtime.info().await.is_ok()
             {
-                checks.extend(docker::checks(runtime.as_ref(), &config.docker.network, daemon_json).await);
+                checks.extend(
+                    docker::checks(runtime.as_ref(), &config.docker.network, daemon_json).await,
+                );
             }
         }
         (crate::config::RuntimeKind::Process, _) => {
-            checks.push(if hermitbox_agent::process_capabilities::probe().filesystem {
-                Check::pass("process.landlock", "Landlock ABI 3 filesystem confinement is enforceable")
-            } else {
-                Check::fail(
-                    "process.landlock",
-                    hermitbox_agent::process_capabilities::FILESYSTEM_UNAVAILABLE,
-                    "Boot a kernel with Landlock ABI 3 or later enabled",
-                )
-                .gating()
-            });
+            checks.push(
+                if hermitbox_agent::process_capabilities::probe().filesystem {
+                    Check::pass(
+                        "process.landlock",
+                        "Landlock ABI 3 filesystem confinement is enforceable",
+                    )
+                } else {
+                    Check::fail(
+                        "process.landlock",
+                        hermitbox_agent::process_capabilities::FILESYSTEM_UNAVAILABLE,
+                        "Boot a kernel with Landlock ABI 3 or later enabled",
+                    )
+                    .gating()
+                },
+            );
         }
         (crate::config::RuntimeKind::Wasm, _) => {
-            checks.push(match crate::runtime::wasm::check_distribution(&config.wasm) {
-                Ok(()) => Check::pass("wasm.distribution", "verified agentOS binary and packages"),
-                Err(error) => Check::fail(
-                    "wasm.distribution",
-                    error.to_string(),
-                    "Stage the pinned agentOS distribution with scripts/fetch-agentos.py",
-                )
-                .gating(),
-            });
+            checks.push(
+                match crate::runtime::wasm::check_distribution(&config.wasm) {
+                    Ok(()) => {
+                        Check::pass("wasm.distribution", "verified agentOS binary and packages")
+                    }
+                    Err(error) => Check::fail(
+                        "wasm.distribution",
+                        error.to_string(),
+                        "Stage the pinned agentOS distribution with scripts/fetch-agentos.py",
+                    )
+                    .gating(),
+                },
+            );
         }
         (crate::config::RuntimeKind::Vm, _) => (),
-        (_, Some(runtime)) => {
-            checks.extend(docker::checks(runtime.as_ref(), &config.docker.network, daemon_json).await)
-        }
+        (_, Some(runtime)) => checks
+            .extend(docker::checks(runtime.as_ref(), &config.docker.network, daemon_json).await),
         (_, None) => checks.push(Check::warn(
             "docker",
-            format!("docker.socket {} isn't a path hermitboxd can use", config.docker.socket.display()),
+            format!(
+                "docker.socket {} isn't a path hermitboxd can use",
+                config.docker.socket.display()
+            ),
             format!(
                 "Set docker.socket to Docker's unix socket, usually {}",
                 crate::config::DockerConfig::default().socket.display()
             ),
         )),
     }
-    if config.runtime == crate::config::RuntimeKind::Container && config.workloads.allowed_images.is_empty() {
+    if config.runtime == crate::config::RuntimeKind::Container
+        && config.workloads.allowed_images.is_empty()
+    {
         checks.push(Check::warn(
             "workloads.allowed_images",
             "no image prefix is allowed on this host",
@@ -198,12 +235,21 @@ pub async fn run(options: &Options) -> Report {
         ));
     }
     checks.extend(state::checks(&config, &options.config));
-    checks.push(network::ports(&config, &state::held_ports(&config.state_dir)));
+    checks.push(network::ports(
+        &config,
+        &state::held_ports(&config.state_dir),
+    ));
     checks.extend(network::listeners(&config));
-    checks.push(host::machine_id(std::fs::read_to_string("/etc/machine-id").ok().as_deref()));
+    checks.push(host::machine_id(
+        std::fs::read_to_string("/etc/machine-id").ok().as_deref(),
+    ));
     checks.push(host::clock());
     let report = Report { checks, fixed };
-    if options.preflight { report.for_preflight() } else { report }
+    if options.preflight {
+        report.for_preflight()
+    } else {
+        report
+    }
 }
 
 #[cfg(test)]
@@ -228,14 +274,28 @@ mod tests {
         assert!(!gated.ok());
         gated = gated.for_preflight();
         assert!(!gated.ok(), "an invalid config still stops it");
-        assert_eq!(gated.checks[1].status, Status::Warn, "a public api.listen is a warning in preflight");
+        assert_eq!(
+            gated.checks[1].status,
+            Status::Warn,
+            "a public api.listen is a warning in preflight"
+        );
 
         let mut survivable = report();
         survivable.checks.remove(0);
-        assert!(!survivable.ok(), "without --preflight, a failure is a failure");
+        assert!(
+            !survivable.ok(),
+            "without --preflight, a failure is a failure"
+        );
         let survivable = survivable.for_preflight();
-        assert!(survivable.ok(), "hermitboxd starts with Docker down and a public api.listen, as it always has");
-        assert!(survivable.text(true).ends_with("2 warning(s); hermitboxd starts.\n"));
+        assert!(
+            survivable.ok(),
+            "hermitboxd starts with Docker down and a public api.listen, as it always has"
+        );
+        assert!(
+            survivable
+                .text(true)
+                .ends_with("2 warning(s); hermitboxd starts.\n")
+        );
     }
 
     #[test]

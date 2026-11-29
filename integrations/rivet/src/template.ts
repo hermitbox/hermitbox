@@ -27,7 +27,14 @@ export function sandboxAgentTemplate(image = SANDBOX_AGENT_IMAGE): MakeRequest {
       '--port',
       String(SANDBOX_AGENT_PORT),
     ],
-    ports: [{ name: 'agent', port: SANDBOX_AGENT_PORT, protocol: 'tcp', audience: 'private' }],
+    ports: [
+      {
+        name: 'agent',
+        port: SANDBOX_AGENT_PORT,
+        protocol: 'tcp',
+        audience: 'private',
+      },
+    ],
     start: true,
   }
 }

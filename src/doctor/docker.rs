@@ -19,7 +19,10 @@ use crate::runtime::{ContainerRuntime, RuntimeError, RuntimeInfo};
 pub(super) async fn endpoint(config: &mut crate::config::Config) -> Option<String> {
     let mut endpoint_error = None;
     if config.docker.enabled
-        && matches!(config.runtime, crate::config::RuntimeKind::Container | crate::config::RuntimeKind::Auto)
+        && matches!(
+            config.runtime,
+            crate::config::RuntimeKind::Container | crate::config::RuntimeKind::Auto
+        )
         && config.docker.discover
     {
         match crate::runtime::engine::socket(&config.docker).await {
@@ -49,9 +52,9 @@ pub(crate) fn deploy_daemon_json() -> Map<String, Value> {
 /// `daemon.json` as it is on disk: Ok(None) when there is none.
 pub(crate) fn read_daemon_json(path: &Path) -> Result<Option<Map<String, Value>>, String> {
     match std::fs::read_to_string(path) {
-        Ok(text) => {
-            serde_json::from_str(&text).map(Some).map_err(|e| format!("{} isn't a JSON object: {e}", path.display()))
-        }
+        Ok(text) => serde_json::from_str(&text)
+            .map(Some)
+            .map_err(|e| format!("{} isn't a JSON object: {e}", path.display())),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(format!("can't read {}: {e}", path.display())),
     }
@@ -60,16 +63,27 @@ pub(crate) fn read_daemon_json(path: &Path) -> Result<Option<Map<String, Value>>
 async fn waited<T>(call: impl Future<Output = Result<T, RuntimeError>>) -> Result<T, RuntimeError> {
     tokio::time::timeout(DOCKER_WAIT, call)
         .await
-        .unwrap_or_else(|_| Err(RuntimeError::Timeout(format!("Docker didn't answer in {}s", DOCKER_WAIT.as_secs()))))
+        .unwrap_or_else(|_| {
+            Err(RuntimeError::Timeout(format!(
+                "Docker didn't answer in {}s",
+                DOCKER_WAIT.as_secs()
+            )))
+        })
 }
 
-pub(crate) async fn checks(runtime: &dyn ContainerRuntime, network: &str, daemon_json: &Path) -> Vec<Check> {
+pub(crate) async fn checks(
+    runtime: &dyn ContainerRuntime,
+    network: &str,
+    daemon_json: &Path,
+) -> Vec<Check> {
     let on_disk = read_daemon_json(daemon_json);
     let mut checks = Vec::new();
     match waited(runtime.info()).await {
         Err(e) => checks.push(Check::warn(
             "docker",
-            format!("can't reach Docker ({e}); hermitboxd starts anyway and reports Docker as down"),
+            format!(
+                "can't reach Docker ({e}); hermitboxd starts anyway and reports Docker as down"
+            ),
             "Start Docker (systemctl start docker), or install it from Docker's apt repository",
         )),
         Ok(info) => {
@@ -84,8 +98,14 @@ pub(crate) async fn checks(runtime: &dyn ContainerRuntime, network: &str, daemon
             checks.extend(engine_limits(&info));
             checks.push(cgroup(&info));
             checks.push(live_restore(&info));
-            checks.push(isolation(network, waited(runtime.network_isolated(network)).await));
-            checks.push(log_driver(&info, on_disk.as_ref().ok().and_then(Option::as_ref)));
+            checks.push(isolation(
+                network,
+                waited(runtime.network_isolated(network)).await,
+            ));
+            checks.push(log_driver(
+                &info,
+                on_disk.as_ref().ok().and_then(Option::as_ref),
+            ));
         }
     }
     checks.push(compare(daemon_json, &on_disk));
@@ -95,7 +115,11 @@ pub(crate) async fn checks(runtime: &dyn ContainerRuntime, network: &str, daemon
 fn engine_limits(info: &RuntimeInfo) -> Vec<Check> {
     let mut checks = Vec::new();
     if let Some(problem) = &info.container_policy_problem {
-        checks.push(Check::warn("docker.policy", problem, "Select a supported Docker engine with docker.socket"));
+        checks.push(Check::warn(
+            "docker.policy",
+            problem,
+            "Select a supported Docker engine with docker.socket",
+        ));
     }
     if info.rootless {
         for (name, on, action) in [
@@ -114,7 +138,11 @@ fn engine_limits(info: &RuntimeInfo) -> Vec<Check> {
                 false,
                 "Use a rootful engine with an enforceable freezer; sleep stops to disk on this engine",
             ),
-            ("docker.host-firewall", false, "Use the server preset with its root-owned firewall"),
+            (
+                "docker.host-firewall",
+                false,
+                "Use the server preset with its root-owned firewall",
+            ),
         ] {
             checks.push(if on {
                 Check::pass(name, "the engine reports enforcement available")
@@ -142,7 +170,11 @@ fn engine_limits(info: &RuntimeInfo) -> Vec<Check> {
             checks.push(match available {
                 Some(true) => Check::pass(name, "the local kernel prerequisite is available"),
                 Some(false) => Check::warn(name, "the local kernel prerequisite is off", action),
-                None => Check::warn(name, "the local kernel prerequisite could not be established", action),
+                None => Check::warn(
+                    name,
+                    "the local kernel prerequisite could not be established",
+                    action,
+                ),
             });
         }
     }
@@ -172,7 +204,10 @@ fn cgroup(info: &RuntimeInfo) -> Check {
 
 fn live_restore(info: &RuntimeInfo) -> Check {
     if info.live_restore == Some(true) {
-        return Check::pass("docker.live_restore", "live-restore is on: servers outlive a Docker restart");
+        return Check::pass(
+            "docker.live_restore",
+            "live-restore is on: servers outlive a Docker restart",
+        );
     }
     Check::warn(
         "docker.live_restore",
@@ -193,7 +228,9 @@ fn isolation(network: &str, isolated: Result<Option<bool>, RuntimeError>) -> Che
         ),
         Ok(None) => Check::pass(
             "docker.network",
-            format!("{network} doesn't exist yet; hermitboxd makes it with inter-container traffic off"),
+            format!(
+                "{network} doesn't exist yet; hermitboxd makes it with inter-container traffic off"
+            ),
         ),
         Ok(Some(false)) => Check::warn(
             "docker.network",
@@ -215,22 +252,45 @@ fn log_driver(info: &RuntimeInfo, on_disk: Option<&Map<String, Value>>) -> Check
     let driver = info.log_driver.as_deref().unwrap_or("unknown");
     // daemon.json's log-opts are Docker's only while the driver it names is the one running: a
     // file written since Docker started isn't applied yet.
-    let applied = on_disk.is_some_and(|d| d.get("log-driver").and_then(Value::as_str).unwrap_or("json-file") == driver);
-    let max_size = applied && on_disk.and_then(|d| d.get("log-opts")).and_then(|o| o.get("max-size")).is_some();
+    let applied = on_disk.is_some_and(|d| {
+        d.get("log-driver")
+            .and_then(Value::as_str)
+            .unwrap_or("json-file")
+            == driver
+    });
+    let max_size = applied
+        && on_disk
+            .and_then(|d| d.get("log-opts"))
+            .and_then(|o| o.get("max-size"))
+            .is_some();
     match driver {
-        "local" | "journald" | "none" => Check::pass("docker.log_driver", format!("log driver {driver} is bounded")),
-        "json-file" if max_size => Check::pass("docker.log_driver", "log driver json-file, with a max-size"),
+        "local" | "journald" | "none" => Check::pass(
+            "docker.log_driver",
+            format!("log driver {driver} is bounded"),
+        ),
+        "json-file" if max_size => {
+            Check::pass("docker.log_driver", "log driver json-file, with a max-size")
+        }
         _ => Check::warn(
             "docker.log_driver",
-            format!("log driver {driver} may not be bounded: containers hermitboxd didn't make can fill the disk"),
-            format!("Set \"log-driver\": \"local\" in {} (hermitboxd doctor --fix does)", super::DAEMON_JSON),
+            format!(
+                "log driver {driver} may not be bounded: containers hermitboxd didn't make can fill the disk"
+            ),
+            format!(
+                "Set \"log-driver\": \"local\" in {} (hermitboxd doctor --fix does)",
+                super::DAEMON_JSON
+            ),
         ),
     }
 }
 
 /// Settings in the control plane's daemon.json that the host's lacks or sets otherwise.
 pub(crate) fn differences(on_disk: &Map<String, Value>) -> Vec<String> {
-    deploy_daemon_json().into_iter().filter(|(k, v)| on_disk.get(k) != Some(v)).map(|(k, _)| k).collect()
+    deploy_daemon_json()
+        .into_iter()
+        .filter(|(k, v)| on_disk.get(k) != Some(v))
+        .map(|(k, _)| k)
+        .collect()
 }
 
 fn compare(path: &Path, on_disk: &Result<Option<Map<String, Value>>, String>) -> Check {
@@ -239,20 +299,34 @@ fn compare(path: &Path, on_disk: &Result<Option<Map<String, Value>>, String>) ->
         path.display()
     );
     match on_disk {
-        Err(e) => Check::warn("docker.daemon_json", e.clone(), format!("Correct {}", path.display())),
+        Err(e) => Check::warn(
+            "docker.daemon_json",
+            e.clone(),
+            format!("Correct {}", path.display()),
+        ),
         Ok(None) => Check::warn(
             "docker.daemon_json",
-            format!("{} doesn't exist: Docker runs on its defaults", path.display()),
+            format!(
+                "{} doesn't exist: Docker runs on its defaults",
+                path.display()
+            ),
             fix,
         ),
         Ok(Some(settings)) => match differences(settings).as_slice() {
             [] => Check::pass(
                 "docker.daemon_json",
-                format!("{} has every setting deploy/daemon.json has", path.display()),
+                format!(
+                    "{} has every setting deploy/daemon.json has",
+                    path.display()
+                ),
             ),
             keys => Check::warn(
                 "docker.daemon_json",
-                format!("{} differs from deploy/daemon.json in {}", path.display(), keys.join(", ")),
+                format!(
+                    "{} differs from deploy/daemon.json in {}",
+                    path.display(),
+                    keys.join(", ")
+                ),
                 fix,
             ),
         },
@@ -266,7 +340,10 @@ mod tests {
     use crate::runtime::fake::FakeRuntime;
 
     fn by_name<'a>(checks: &'a [Check], name: &str) -> &'a Check {
-        checks.iter().find(|c| c.name == name).unwrap_or_else(|| panic!("no {name} in {checks:?}"))
+        checks
+            .iter()
+            .find(|c| c.name == name)
+            .unwrap_or_else(|| panic!("no {name} in {checks:?}"))
     }
 
     fn healthy() -> FakeRuntime {
@@ -288,7 +365,10 @@ mod tests {
         let path = dir.path().join("daemon.json");
         std::fs::write(&path, DEPLOY_DAEMON_JSON).unwrap();
         let checks = checks(&healthy(), "blockly-workloads", &path).await;
-        assert!(checks.iter().all(|c| c.status == Status::Pass), "{checks:?}");
+        assert!(
+            checks.iter().all(|c| c.status == Status::Pass),
+            "{checks:?}"
+        );
         assert_eq!(checks.len(), 6);
     }
 
@@ -299,7 +379,13 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let checks = checks(&fake, "blockly-workloads", &dir.path().join("daemon.json")).await;
         let names: Vec<_> = checks.iter().map(|c| (c.name, c.status)).collect();
-        assert_eq!(names, [("docker", Status::Warn), ("docker.daemon_json", Status::Warn)]);
+        assert_eq!(
+            names,
+            [
+                ("docker", Status::Warn),
+                ("docker.daemon_json", Status::Warn)
+            ]
+        );
         assert!(checks.iter().all(|c| c.fix.is_some()));
     }
 
@@ -315,16 +401,32 @@ mod tests {
         *fake.network_isolated.lock().unwrap() = Some(false);
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("daemon.json");
-        std::fs::write(&path, r#"{"live-restore": false, "log-driver": "json-file"}"#).unwrap();
+        std::fs::write(
+            &path,
+            r#"{"live-restore": false, "log-driver": "json-file"}"#,
+        )
+        .unwrap();
         let checks = checks(&fake, "blockly-workloads", &path).await;
-        for name in
-            ["docker.live_restore", "docker.cgroup", "docker.network", "docker.log_driver", "docker.daemon_json"]
-        {
+        for name in [
+            "docker.live_restore",
+            "docker.cgroup",
+            "docker.network",
+            "docker.log_driver",
+            "docker.daemon_json",
+        ] {
             assert_eq!(by_name(&checks, name).status, Status::Warn, "{name}");
         }
-        assert!(by_name(&checks, "docker.daemon_json").detail.contains("live-restore"));
         assert!(
-            by_name(&checks, "docker.network").fix.as_deref().unwrap().contains("docker network rm blockly-workloads")
+            by_name(&checks, "docker.daemon_json")
+                .detail
+                .contains("live-restore")
+        );
+        assert!(
+            by_name(&checks, "docker.network")
+                .fix
+                .as_deref()
+                .unwrap()
+                .contains("docker network rm blockly-workloads")
         );
     }
 
@@ -352,10 +454,18 @@ mod tests {
     }
     #[test]
     fn a_rootless_engine_explains_missing_enforcement_and_slow_storage() {
-        let info = RuntimeInfo { rootless: true, storage_driver: Some("vfs".into()), ..Default::default() };
+        let info = RuntimeInfo {
+            rootless: true,
+            storage_driver: Some("vfs".into()),
+            ..Default::default()
+        };
         let checks = engine_limits(&info);
         assert_eq!(checks.len(), 8);
-        assert!(checks.iter().all(|check| check.status == Status::Warn && check.fix.is_some()));
+        assert!(
+            checks
+                .iter()
+                .all(|check| check.status == Status::Warn && check.fix.is_some())
+        );
         for name in [
             "docker.memory-limit",
             "docker.cpu-limit",
@@ -368,6 +478,9 @@ mod tests {
         ] {
             assert!(!by_name(&checks, name).fix.as_ref().unwrap().is_empty());
         }
-        assert!(engine_limits(&RuntimeInfo::default()).is_empty(), "retain rootful doctor's existing checks");
+        assert!(
+            engine_limits(&RuntimeInfo::default()).is_empty(),
+            "retain rootful doctor's existing checks"
+        );
     }
 }

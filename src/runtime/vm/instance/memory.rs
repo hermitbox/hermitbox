@@ -65,7 +65,10 @@ pub(super) struct Source {
 
 /// The encoded agent signing key a spec carries, as its bootstrap hands it to the guest.
 pub(super) fn agent_secret(spec: &ContainerSpec) -> Result<String, RuntimeError> {
-    let boot = spec.agent.as_ref().ok_or_else(|| error("VM agent bootstrap is missing"))?;
+    let boot = spec
+        .agent
+        .as_ref()
+        .ok_or_else(|| error("VM agent bootstrap is missing"))?;
     spec.env
         .iter()
         .find(|(name, _)| name == &boot.secret_env)
@@ -74,8 +77,16 @@ pub(super) fn agent_secret(spec: &ContainerSpec) -> Result<String, RuntimeError>
 }
 
 /// The CPU fields of the first processor that decide which guest CPU state a host can take.
-const CPU_FIELDS: [&str; 8] =
-    ["vendor_id", "cpu family", "model", "stepping", "CPU implementer", "CPU architecture", "CPU variant", "CPU part"];
+const CPU_FIELDS: [&str; 8] = [
+    "vendor_id",
+    "cpu family",
+    "model",
+    "stepping",
+    "CPU implementer",
+    "CPU architecture",
+    "CPU variant",
+    "CPU part",
+];
 pub(super) const STATE: &str = "state";
 pub(super) const MEMORY: &str = "memory";
 /// The guest's own flush and the host's hold, before any pause.
@@ -89,32 +100,47 @@ impl Class {
         let first = cpuinfo.split("\n\n").next().unwrap_or_default();
         let field = |name: &str| {
             first.lines().find_map(|line| {
-                line.split_once(':').filter(|(key, _)| key.trim() == name).map(|(_, value)| value.trim().to_owned())
+                line.split_once(':')
+                    .filter(|(key, _)| key.trim() == name)
+                    .map(|(_, value)| value.trim().to_owned())
             })
         };
         let mut cpu = CPU_FIELDS
             .iter()
             .filter_map(|&name| field(name).map(|value| format!("{name}={value}")))
             .collect::<Vec<_>>();
-        let flags = field("flags").or_else(|| field("Features")).unwrap_or_default();
-        cpu.push(format!("flags={}", &super::super::filesystems::sha256(flags.as_bytes()).map_err(error)?[..16]));
+        let flags = field("flags")
+            .or_else(|| field("Features"))
+            .unwrap_or_default();
+        cpu.push(format!(
+            "flags={}",
+            &super::super::filesystems::sha256(flags.as_bytes()).map_err(error)?[..16]
+        ));
         Ok(Self {
             cpu: cpu.join(" "),
-            kernel: fs::read_to_string("/proc/sys/kernel/osrelease").map_err(error)?.trim().to_owned(),
-            monitor: super::super::filesystems::sha256(File::open(monitor).map_err(error)?).map_err(error)?,
+            kernel: fs::read_to_string("/proc/sys/kernel/osrelease")
+                .map_err(error)?
+                .trim()
+                .to_owned(),
+            monitor: super::super::filesystems::sha256(File::open(monitor).map_err(error)?)
+                .map_err(error)?,
         })
     }
 }
 
 pub(super) fn path_text(path: &Path) -> Result<&str, RuntimeError> {
-    path.to_str().ok_or_else(|| error("VM memory paths must be UTF-8"))
+    path.to_str()
+        .ok_or_else(|| error("VM memory paths must be UTF-8"))
 }
 
 impl VmRuntime {
     /// The private directory one sandbox's memory image lives in.
     pub(super) fn memory_directory(&self, entry: &Entry) -> Result<PathBuf, RuntimeError> {
         let lease = self.lease(entry)?;
-        let name = lease.file_stem().and_then(|name| name.to_str()).ok_or_else(|| error("Invalid VM lease name"))?;
+        let name = lease
+            .file_stem()
+            .and_then(|name| name.to_str())
+            .ok_or_else(|| error("Invalid VM lease name"))?;
         Ok(self.state.root.join("memory").join(name))
     }
 
@@ -145,7 +171,9 @@ impl VmRuntime {
             Err(problem) => return Err(error(problem)),
         }
         fs::rename(&directory, &consumed).map_err(error)?;
-        File::open(self.state.root.join("memory")).and_then(|directory| directory.sync_all()).map_err(error)?;
+        File::open(self.state.root.join("memory"))
+            .and_then(|directory| directory.sync_all())
+            .map_err(error)?;
         entry.memory = None;
         self.save_entry(entry.clone())?;
         Ok(consumed)
@@ -168,7 +196,10 @@ impl VmRuntime {
         .await?;
         if !status.is_success() {
             // The monitor's fault message names its own state and paths, never guest secrets.
-            return Err(error(format!("VM monitor refused {status}: {}", String::from_utf8_lossy(&body))));
+            return Err(error(format!(
+                "VM monitor refused {status}: {}",
+                String::from_utf8_lossy(&body)
+            )));
         }
         Ok(())
     }
@@ -182,8 +213,9 @@ impl VmRuntime {
             return Err(RuntimeError::Unavailable(ROOT_REFUSAL.into()));
         }
         let live = self.state.live.lock().unwrap().get(&entry.id).cloned();
-        let live =
-            live.ok_or_else(|| RuntimeError::Conflict("A VM sleeps with its memory only while it runs".into()))?;
+        let live = live.ok_or_else(|| {
+            RuntimeError::Conflict("A VM sleeps with its memory only while it runs".into())
+        })?;
         let mut live = live.lock().await;
         let bundle = self.bundle().await?;
         self.discard_memory(&mut entry)?;
@@ -218,9 +250,19 @@ impl VmRuntime {
     /// directory and its monitor never runs again. A failure after the guest was asked to sleep
     /// and before the snapshot exists tells it, signed, to go on as the original
     /// (`recover`); a guest that doesn't then answer as its agent is retired.
-    async fn freeze(&self, bundle: &Bundle, entry: &Entry, live: &mut Live) -> Result<Image, RuntimeError> {
-        if live.shutdown_requested || live.killing || live.monitor.exited().map_err(error)?.is_some() {
-            return Err(RuntimeError::Conflict("A VM sleeps with its memory only while it runs".into()));
+    async fn freeze(
+        &self,
+        bundle: &Bundle,
+        entry: &Entry,
+        live: &mut Live,
+    ) -> Result<Image, RuntimeError> {
+        if live.shutdown_requested
+            || live.killing
+            || live.monitor.exited().map_err(error)?.is_some()
+        {
+            return Err(RuntimeError::Conflict(
+                "A VM sleeps with its memory only while it runs".into(),
+            ));
         }
         if bundle.bootstrap().metadata.vm_sleep_version < vm_sleep::RECOVER_VERSION {
             return Err(RuntimeError::Unavailable(OLD_INIT.into()));
@@ -231,8 +273,14 @@ impl VmRuntime {
         directory(&self.state.root.join("memory"))?;
         directory(&store)?;
         match crate::host::disk(&store) {
-            Some((_, available)) if available >= memory_bytes.saturating_add(self.state.settings.free_floor_bytes) => {}
-            _ => return Err(error("VM memory sleep would pass the host's free-space floor")),
+            Some((_, available))
+                if available
+                    >= memory_bytes.saturating_add(self.state.settings.free_floor_bytes) => {}
+            _ => {
+                return Err(error(
+                    "VM memory sleep would pass the host's free-space floor",
+                ));
+            }
         }
         let boot = live._directory.path().to_owned();
         let (state, memory) = (boot.join("memory.state"), boot.join("memory.bin"));
@@ -241,12 +289,22 @@ impl VmRuntime {
         let hold = match self.hold(bundle, entry, live, &recovery.sleep).await {
             Ok(hold) => hold,
             Err(problem) => {
-                return Err(Self::recover(bundle, entry, live, &recovery, Ok(()), [&state, &memory], problem).await);
+                return Err(Self::recover(
+                    bundle,
+                    entry,
+                    live,
+                    &recovery,
+                    Ok(()),
+                    [&state, &memory],
+                    problem,
+                )
+                .await);
             }
         };
         let api = boot.join("api");
         let snapshot_timeout =
-            Duration::from_secs(memory_bytes.div_ceil(SNAPSHOT_FLOOR_BYTES_PER_SECOND)) + GUEST_TIMEOUT;
+            Duration::from_secs(memory_bytes.div_ceil(SNAPSHOT_FLOOR_BYTES_PER_SECOND))
+                + GUEST_TIMEOUT;
         let taken = async {
             Self::monitor_action(bundle, &api, json!({"action": "pause"}), GUEST_TIMEOUT).await?;
             Self::monitor_action(
@@ -262,34 +320,56 @@ impl VmRuntime {
             let problem = with_exit(problem, &mut live.monitor);
             // Only a resume the monitor confirms lets the guest go on where it was. Unconfirmed,
             // the guest may stay paused or its monitor still be writing the files.
-            let resumed = Self::monitor_action(bundle, &api, json!({"action": "resume"}), GUEST_TIMEOUT).await;
+            let resumed =
+                Self::monitor_action(bundle, &api, json!({"action": "resume"}), GUEST_TIMEOUT)
+                    .await;
             drop(hold);
-            return Err(Self::recover(bundle, entry, live, &recovery, resumed, [&state, &memory], problem).await);
+            return Err(Self::recover(
+                bundle,
+                entry,
+                live,
+                &recovery,
+                resumed,
+                [&state, &memory],
+                problem,
+            )
+            .await);
         }
         let Recovery { sleep, .. } = recovery;
         live.killing = true;
         tokio::time::timeout(crate::runtime::ENGINE_PROBE_TIMEOUT, live.monitor.kill())
             .await
-            .map_err(|_| RuntimeError::Timeout("VM monitor retirement after its snapshot is unconfirmed".into()))?
+            .map_err(|_| {
+                RuntimeError::Timeout(
+                    "VM monitor retirement after its snapshot is unconfirmed".into(),
+                )
+            })?
             .map_err(error)?;
         drop(hold);
         live.forwarder.stop().await.map_err(error)?;
         if let Some(network) = &mut live.network {
             network.stop().await.map_err(error)?;
         }
-        let _ = tokio::time::timeout(crate::runtime::ENGINE_PROBE_TIMEOUT, live.monitor.finish_serial()).await;
+        let _ = tokio::time::timeout(
+            crate::runtime::ENGINE_PROBE_TIMEOUT,
+            live.monitor.finish_serial(),
+        )
+        .await;
         for (from, to) in [(&state, STATE), (&memory, MEMORY)] {
             fs::set_permissions(from, fs::Permissions::from_mode(0o600)).map_err(error)?;
             fs::rename(from, store.join(to)).map_err(error)?;
         }
-        File::open(&store).and_then(|directory| directory.sync_all()).map_err(error)?;
+        File::open(&store)
+            .and_then(|directory| directory.sync_all())
+            .map_err(error)?;
         tracing::info!(sandbox = %entry.id, milliseconds = started.elapsed().as_millis(), "VM slept with its memory");
         Ok(Image {
             id: sleep,
             publishing_fork: false,
             bootstrap_sha256: bundle.bootstrap().image_sha256.clone(),
             class,
-            disk: disk::Stamp::current(&entry.spec.data_dir)?.ok_or_else(|| error("VM disk is missing after sleep"))?,
+            disk: disk::Stamp::current(&entry.spec.data_dir)?
+                .ok_or_else(|| error("VM disk is missing after sleep"))?,
             nonce: live.nonce.clone(),
             memory_bytes: entry.spec.memory_bytes,
             nano_cpus: entry.spec.nano_cpus,
@@ -313,15 +393,29 @@ impl VmRuntime {
     ) -> RuntimeError {
         let recovered = async {
             resumed?;
-            let boot = entry.spec.agent.as_ref().ok_or_else(|| error("VM agent bootstrap is missing"))?;
+            let boot = entry
+                .spec
+                .agent
+                .as_ref()
+                .ok_or_else(|| error("VM agent bootstrap is missing"))?;
             let key = agent::key(&entry.spec)?;
-            let recover = vm_sleep::recover(&key, &live.nonce, &boot.sandbox, boot.epoch, &recovery.sleep);
+            let recover = vm_sleep::recover(
+                &key,
+                &live.nonce,
+                &boot.sandbox,
+                boot.epoch,
+                &recovery.sleep,
+            );
             let monitor = live.monitor.pid().and_then(|pid| i32::try_from(pid).ok());
             // Running vCPUs do not confirm that init has taken its recovery, rebuilt the reset
             // network transport and thawed the agent's workload cgroup; its agent's answer does.
             let transport = bundle.root().join("bin/vm-transport");
-            let ready =
-                agent::recovery_health(&transport, &live.channel, &entry.spec, Instant::now() + GUEST_TIMEOUT, || {
+            let ready = agent::recovery_health(
+                &transport,
+                &live.channel,
+                &entry.spec,
+                Instant::now() + GUEST_TIMEOUT,
+                || {
                     if live.monitor.exited().map_err(error)?.is_some() {
                         return Err(error("VM monitor exited during snapshot recovery"));
                     }
@@ -329,7 +423,8 @@ impl VmRuntime {
                         return Err(error("VM forwarder exited during snapshot recovery"));
                     }
                     Ok(())
-                });
+                },
+            );
             tokio::select! {
                 ready = ready => ready,
                 problem = serve_recovery(&recovery.listener, monitor, &recover) => Err(problem),
@@ -341,27 +436,50 @@ impl VmRuntime {
             return problem;
         };
         live.killing = true;
-        let killed = tokio::time::timeout(crate::runtime::ENGINE_PROBE_TIMEOUT, live.monitor.kill()).await;
+        let killed =
+            tokio::time::timeout(crate::runtime::ENGINE_PROBE_TIMEOUT, live.monitor.kill()).await;
         let retirement = if matches!(killed, Ok(Ok(()))) {
             files.iter().for_each(|file| drop(fs::remove_file(file)));
             "the guest was retired"
         } else {
             "monitor retirement remains unconfirmed and its lease is retained"
         };
-        error(format!("{problem}; its recovery failed too: {unrecovered}; {retirement}"))
+        error(format!(
+            "{problem}; its recovery failed too: {unrecovered}; {retirement}"
+        ))
     }
 
     /// The guest's flush and its held connection, which ends when this guest is resumed or
     /// given up on. Its peer must be this boot's monitor.
-    async fn hold(&self, bundle: &Bundle, entry: &Entry, live: &Live, sleep: &str) -> Result<UnixStream, RuntimeError> {
+    async fn hold(
+        &self,
+        bundle: &Bundle,
+        entry: &Entry,
+        live: &Live,
+        sleep: &str,
+    ) -> Result<UnixStream, RuntimeError> {
         let deadline = Instant::now() + GUEST_TIMEOUT;
-        let path = PathBuf::from(format!("{}_{}", live.channel.display(), vm_sleep::HOLD_PORT));
+        let path = PathBuf::from(format!(
+            "{}_{}",
+            live.channel.display(),
+            vm_sleep::HOLD_PORT
+        ));
         let _ = fs::remove_file(&path);
         let listener = UnixListener::bind(&path).map_err(error)?;
         let _bound = Bound(path.clone());
         fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).map_err(error)?;
-        let boot = entry.spec.agent.as_ref().ok_or_else(|| error("VM agent bootstrap is missing"))?;
-        let request = vm_sleep::request(&agent::key(&entry.spec)?, &live.nonce, &boot.sandbox, boot.epoch, Some(sleep));
+        let boot = entry
+            .spec
+            .agent
+            .as_ref()
+            .ok_or_else(|| error("VM agent bootstrap is missing"))?;
+        let request = vm_sleep::request(
+            &agent::key(&entry.spec)?,
+            &live.nonce,
+            &boot.sandbox,
+            boot.epoch,
+            Some(sleep),
+        );
         let (status, _) = super::super::transport::request(
             &bundle.root().join("bin/vm-transport"),
             &json!({"socket": live.channel, "port": vm_sleep::PORT, "sleep": request}),
@@ -394,10 +512,15 @@ impl VmRuntime {
         }
         let own = self.clone();
         tokio::spawn(async move {
-            let outcome = own.probe_memory_sleep().await.map_err(|problem| problem.to_string());
+            let outcome = own
+                .probe_memory_sleep()
+                .await
+                .map_err(|problem| problem.to_string());
             match &outcome {
                 Ok(()) => tracing::info!("VM memory sleep passed its restore test"),
-                Err(problem) => tracing::warn!(%problem, "VM memory sleep is off: its restore test failed"),
+                Err(problem) => {
+                    tracing::warn!(%problem, "VM memory sleep is off: its restore test failed")
+                }
             }
             *own.state.memory_sleep.lock().unwrap() = Some(outcome);
         });
@@ -456,9 +579,12 @@ impl VmRuntime {
         let image = self.freeze(bundle, &entry, &mut inner.live).await;
         drop(inner);
         // Never journaled, so nothing to consume: a crash leaves only files the next start sweeps.
-        let mut live = self.thaw(bundle, &entry, &image?, &self.memory_directory(&entry)?).await?;
+        let mut live = self
+            .thaw(bundle, &entry, &image?, &self.memory_directory(&entry)?)
+            .await?;
         live.killing = true;
-        let _ = tokio::time::timeout(crate::runtime::ENGINE_PROBE_TIMEOUT, live.monitor.kill()).await;
+        let _ =
+            tokio::time::timeout(crate::runtime::ENGINE_PROBE_TIMEOUT, live.monitor.kill()).await;
         live.forwarder.stop().await.map_err(error)
     }
 }
@@ -467,7 +593,11 @@ impl VmRuntime {
 fn probe_specification(data: &Path) -> Result<ContainerSpec, RuntimeError> {
     use crate::runtime::{AgentBoot, PortBinding};
     let sandbox = format!("memory-probe-{}", uuid::Uuid::new_v4().simple());
-    let secret_env = format!("{}{}", hermitbox_agent::contract::SECRET_ENV_PREFIX, uuid::Uuid::new_v4().simple());
+    let secret_env = format!(
+        "{}{}",
+        hermitbox_agent::contract::SECRET_ENV_PREFIX,
+        uuid::Uuid::new_v4().simple()
+    );
     let (_, encoded) = hermitbox_agent::auth::SigningKey::generate().map_err(error)?;
     // Any fixed non-root guest identity: the guest runs no workload and owns only scratch data.
     const PROBE_ID: u32 = 1000;
@@ -537,7 +667,11 @@ async fn retired(live: &mut Live) {
     if let Some(network) = &mut live.network {
         let _ = network.stop().await;
     }
-    let _ = tokio::time::timeout(crate::runtime::ENGINE_PROBE_TIMEOUT, live.monitor.finish_serial()).await;
+    let _ = tokio::time::timeout(
+        crate::runtime::ENGINE_PROBE_TIMEOUT,
+        live.monitor.finish_serial(),
+    )
+    .await;
 }
 
 /// One sleep's name and the resume channel its recovery is served on, bound before the guest is
@@ -550,12 +684,20 @@ struct Recovery {
 
 impl Recovery {
     fn bind(live: &Live) -> Result<Self, RuntimeError> {
-        let path = PathBuf::from(format!("{}_{}", live.channel.display(), vm_sleep::RESUME_PORT));
+        let path = PathBuf::from(format!(
+            "{}_{}",
+            live.channel.display(),
+            vm_sleep::RESUME_PORT
+        ));
         let _ = fs::remove_file(&path);
         let listener = UnixListener::bind(&path).map_err(error)?;
         let bound = Bound(path);
         fs::set_permissions(&bound.0, fs::Permissions::from_mode(0o600)).map_err(error)?;
-        Ok(Self { sleep: uuid::Uuid::new_v4().simple().to_string(), listener, _bound: bound })
+        Ok(Self {
+            sleep: uuid::Uuid::new_v4().simple().to_string(),
+            listener,
+            _bound: bound,
+        })
     }
 }
 
@@ -573,12 +715,21 @@ impl Drop for Bound {
 pub(super) fn sweep(memory: &Path, entries: &BTreeMap<String, Entry>) -> Result<(), RuntimeError> {
     let mut kept = std::collections::HashSet::new();
     for entry in entries.values().filter(|entry| entry.memory.is_some()) {
-        let sandbox = &entry.spec.agent.as_ref().ok_or_else(|| error("VM requires its authenticated agent"))?.sandbox;
+        let sandbox = &entry
+            .spec
+            .agent
+            .as_ref()
+            .ok_or_else(|| error("VM requires its authenticated agent"))?
+            .sandbox;
         kept.insert(super::super::filesystems::sha256(sandbox.as_bytes()).map_err(error)?);
     }
     for path in fs::read_dir(memory).map_err(error)? {
         let path = path.map_err(error)?.path();
-        if path.file_name().and_then(|name| name.to_str()).is_some_and(|name| kept.contains(name)) {
+        if path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| kept.contains(name))
+        {
             continue;
         }
         tracing::info!(memory = %path.display(), "VM memory no journal names is removed");
@@ -590,17 +741,22 @@ pub(super) fn sweep(memory: &Path, entries: &BTreeMap<String, Entry>) -> Result<
         };
         removed.map_err(error)?;
     }
-    File::open(memory).and_then(|directory| directory.sync_all()).map_err(error)
+    File::open(memory)
+        .and_then(|directory| directory.sync_all())
+        .map_err(error)
 }
 
 /// What a host whose bundle's guest init predates `vm_sleep::RECOVER_VERSION` says of memory sleep.
-pub(super) const OLD_INIT: &str =
-    "This VM bundle's guest init could run a copy of its memory before its resume; memory sleep needs a newer bundle";
+pub(super) const OLD_INIT: &str = "This VM bundle's guest init could run a copy of its memory before its resume; memory sleep needs a newer bundle";
 
 /// Answers every connection from the guest's `monitor` on a sleep's resume channel with its signed
 /// recovery, and anything else with nothing, until the listener fails; the caller ends it once the
 /// guest's agent answers.
-async fn serve_recovery(listener: &UnixListener, monitor: Option<i32>, recover: &vm_sleep::Recover) -> RuntimeError {
+async fn serve_recovery(
+    listener: &UnixListener,
+    monitor: Option<i32>,
+    recover: &vm_sleep::Recover,
+) -> RuntimeError {
     use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt};
     let mut line = match serde_json::to_vec(recover) {
         Ok(line) => line,
@@ -618,18 +774,31 @@ async fn serve_recovery(listener: &UnixListener, monitor: Option<i32>, recover: 
         // Its acknowledgement says init took it; the agent's answer is what the caller waits for.
         if socket.write_all(&line).await.is_ok() {
             let mut acknowledgement = Vec::new();
-            let _ = tokio::io::BufReader::new((&mut socket).take(16)).read_until(b'\n', &mut acknowledgement).await;
+            let _ = tokio::io::BufReader::new((&mut socket).take(16))
+                .read_until(b'\n', &mut acknowledgement)
+                .await;
         }
     }
 }
 
-pub(super) const ROOT_REFUSAL: &str = "VM memory sleep runs as an ordinary user; the root VM worker stops its guests";
+pub(super) const ROOT_REFUSAL: &str =
+    "VM memory sleep runs as an ordinary user; the root VM worker stops its guests";
 
 /// A sandbox's boot directory, named for it, so a restore finds the monitor's sockets at the
 /// paths its snapshot names. Whatever a previous boot of it left there is removed first.
-pub(super) fn sandbox_directory(boots: &Path, lease: &Path) -> Result<tempfile::TempDir, RuntimeError> {
-    let stem = lease.file_stem().and_then(|name| name.to_str()).ok_or_else(|| error("Invalid VM lease name"))?;
-    let name = format!("s-{}", stem.get(..12).ok_or_else(|| error("Invalid VM lease name"))?);
+pub(super) fn sandbox_directory(
+    boots: &Path,
+    lease: &Path,
+) -> Result<tempfile::TempDir, RuntimeError> {
+    let stem = lease
+        .file_stem()
+        .and_then(|name| name.to_str())
+        .ok_or_else(|| error("Invalid VM lease name"))?;
+    let name = format!(
+        "s-{}",
+        stem.get(..12)
+            .ok_or_else(|| error("Invalid VM lease name"))?
+    );
     match fs::remove_dir_all(boots.join(&name)) {
         Ok(()) => (),
         Err(problem) if problem.kind() == std::io::ErrorKind::NotFound => (),
@@ -651,9 +820,14 @@ mod recovery_tests {
     #[tokio::test]
     async fn a_failed_sleep_tells_only_its_monitor_signed_to_go_on_as_the_original() {
         let root = tempfile::tempdir().unwrap();
-        let path = root.path().join(format!("channel_{}", vm_sleep::RESUME_PORT));
+        let path = root
+            .path()
+            .join(format!("channel_{}", vm_sleep::RESUME_PORT));
         let (key, _) = hermitbox_agent::auth::SigningKey::generate().unwrap();
-        let (nonce, sleep) = (uuid::Uuid::new_v4().simple().to_string(), uuid::Uuid::new_v4().simple().to_string());
+        let (nonce, sleep) = (
+            uuid::Uuid::new_v4().simple().to_string(),
+            uuid::Uuid::new_v4().simple().to_string(),
+        );
         let ours = i32::try_from(std::process::id()).ok();
         let answer = |monitor: Option<i32>| {
             let listener = UnixListener::bind(&path).unwrap();
@@ -666,9 +840,15 @@ mod recovery_tests {
         let mut socket = UnixStream::connect(&path).await.unwrap();
         let mut line = Vec::new();
         let read = tokio::time::timeout(Duration::from_secs(5), async {
-            tokio::io::BufReader::new(&mut socket).read_until(b'\n', &mut line).await
+            tokio::io::BufReader::new(&mut socket)
+                .read_until(b'\n', &mut line)
+                .await
         });
-        assert_eq!(read.await.unwrap().unwrap(), 0, "only the monitor is answered");
+        assert_eq!(
+            read.await.unwrap().unwrap(),
+            0,
+            "only the monitor is answered"
+        );
         serving.abort();
         let _ = serving.await;
         fs::remove_file(&path).unwrap();
@@ -676,12 +856,28 @@ mod recovery_tests {
         let serving = answer(ours);
         let mut socket = UnixStream::connect(&path).await.unwrap();
         let mut line = Vec::new();
-        tokio::io::BufReader::new(&mut socket).read_until(b'\n', &mut line).await.unwrap();
+        tokio::io::BufReader::new(&mut socket)
+            .read_until(b'\n', &mut line)
+            .await
+            .unwrap();
         let recover: vm_sleep::Recover = serde_json::from_slice(&line).unwrap();
-        assert!(vm_sleep::verify_recover(&recover, &key.public_key(), &nonce, "one", 3, &sleep));
-        assert!(serde_json::from_slice::<vm_sleep::Resume>(&line).is_err(), "a recovery is never a resume");
+        assert!(vm_sleep::verify_recover(
+            &recover,
+            &key.public_key(),
+            &nonce,
+            "one",
+            3,
+            &sleep
+        ));
+        assert!(
+            serde_json::from_slice::<vm_sleep::Resume>(&line).is_err(),
+            "a recovery is never a resume"
+        );
         socket.write_all(b"true\n").await.unwrap();
-        assert!(!serving.is_finished(), "the guest may ask again until its agent answers");
+        assert!(
+            !serving.is_finished(),
+            "the guest may ask again until its agent answers"
+        );
         serving.abort();
     }
 }
@@ -702,22 +898,46 @@ mod sweep_tests {
         });
         let entry = |id: &str, image: Option<&serde_json::Value>| -> Entry {
             let spec = super::super::tests::spec(root.path(), "alpine:3.24");
-            serde_json::from_value(serde_json::json!({"id": id, "spec": spec, "code": 0, "memory": image})).unwrap()
+            serde_json::from_value(
+                serde_json::json!({"id": id, "spec": spec, "code": 0, "memory": image}),
+            )
+            .unwrap()
         };
         let name = |entry: &Entry| {
-            super::super::super::filesystems::sha256(entry.spec.agent.as_ref().unwrap().sandbox.as_bytes()).unwrap()
+            super::super::super::filesystems::sha256(
+                entry.spec.agent.as_ref().unwrap().sandbox.as_bytes(),
+            )
+            .unwrap()
         };
         let (asleep, awake) = (entry("vm-asleep", Some(&image)), entry("vm-awake", None));
-        let entries = BTreeMap::from([(asleep.id.clone(), asleep.clone()), (awake.id.clone(), awake.clone())]);
-        for directory in [name(&asleep), name(&awake), format!("{}.consumed", name(&asleep)), "removed".into()] {
+        let entries = BTreeMap::from([
+            (asleep.id.clone(), asleep.clone()),
+            (awake.id.clone(), awake.clone()),
+        ]);
+        for directory in [
+            name(&asleep),
+            name(&awake),
+            format!("{}.consumed", name(&asleep)),
+            "removed".into(),
+        ] {
             fs::create_dir(memory.join(&directory)).unwrap();
             fs::write(memory.join(&directory).join(MEMORY), b"guest secrets").unwrap();
         }
         fs::write(memory.join("stray"), b"guest secrets").unwrap();
         std::os::unix::fs::symlink(root.path(), memory.join("link")).unwrap();
         sweep(&memory, &entries).unwrap();
-        let left: Vec<_> = fs::read_dir(&memory).unwrap().map(|entry| entry.unwrap().file_name()).collect();
-        assert_eq!(left, [std::ffi::OsString::from(name(&asleep))], "Only the sleeping guest's image is kept");
-        assert!(root.path().exists(), "A link is removed, never what it names");
+        let left: Vec<_> = fs::read_dir(&memory)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        assert_eq!(
+            left,
+            [std::ffi::OsString::from(name(&asleep))],
+            "Only the sleeping guest's image is kept"
+        );
+        assert!(
+            root.path().exists(),
+            "A link is removed, never what it names"
+        );
     }
 }

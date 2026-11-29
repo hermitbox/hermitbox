@@ -14,12 +14,19 @@ pub(crate) struct Ingress {
 }
 
 impl Ingress {
-    pub(crate) fn bind(ports: impl IntoIterator<Item = u16>, cid: u32, base: u32) -> io::Result<Self> {
+    pub(crate) fn bind(
+        ports: impl IntoIterator<Item = u16>,
+        cid: u32,
+        base: u32,
+    ) -> io::Result<Self> {
         if !crate::vm_boot::guest_cid(cid)
             || (rustix::process::getpid() != rustix::process::Pid::INIT
                 && rustix::process::getppid() != Some(rustix::process::Pid::INIT))
         {
-            return Err(io::Error::new(io::ErrorKind::PermissionDenied, "VM ingress requires the guest supervisor"));
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "VM ingress requires the guest supervisor",
+            ));
         }
         let mut tasks = JoinSet::new();
         // Bind every listener before any accept loop starts. A partial failure drops
@@ -31,9 +38,12 @@ impl Ingress {
                 let stream = (base != 0).then_some((port, crate::vm_boot::stream_port(port), true));
                 std::iter::once(raw).chain(stream)
             })
-            .map(|(port, address, framed)| VsockListener::bind(VsockAddr::new(cid, address)).map(|l| (port, l, framed)))
+            .map(|(port, address, framed)| {
+                VsockListener::bind(VsockAddr::new(cid, address)).map(|l| (port, l, framed))
+            })
             .collect::<io::Result<Vec<_>>>()?;
-        crate::vm_policy::enter().map_err(|_| io::Error::other("VM packet-transport policy is unavailable"))?;
+        crate::vm_policy::enter()
+            .map_err(|_| io::Error::other("VM packet-transport policy is unavailable"))?;
         for (port, listener, framed) in listeners {
             tasks.spawn(async move {
                 let mut connections = JoinSet::new();

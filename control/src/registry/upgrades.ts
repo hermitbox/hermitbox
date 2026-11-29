@@ -40,10 +40,14 @@ function parse(version: string | null | undefined): Version | null {
 }
 
 /** Whether `version` is older than `than`. A version that isn't `x.y.z` is never older. */
-export function isOlder(version: string | null | undefined, than: string): boolean {
+export function isOlder(
+  version: string | null | undefined,
+  than: string,
+): boolean {
   const [a, b] = [parse(version), parse(than)]
   if (a === null || b === null) return false
-  for (let i = 0; i < 3; i++) if ((a[i] ?? 0) !== (b[i] ?? 0)) return (a[i] ?? 0) < (b[i] ?? 0)
+  for (let i = 0; i < 3; i++)
+    if ((a[i] ?? 0) !== (b[i] ?? 0)) return (a[i] ?? 0) < (b[i] ?? 0)
   return false
 }
 
@@ -62,16 +66,22 @@ function skipped(
 ): string | null {
   if (node.duplicate_seen_at !== null) return 'quarantined'
   if (node.lifecycle !== 'active') return node.lifecycle
-  if (!node.features.includes(SELF_UPGRADE)) return 'it upgrades by hand: too old to upgrade itself'
+  if (!node.features.includes(SELF_UPGRADE))
+    return 'it upgrades by hand: too old to upgrade itself'
   if (node.features.includes(SIGNED_UPGRADE) && !release.signature)
     return 'it takes only a signed hermitboxd, and this one has no hermitboxd.sig beside it'
   return null
 }
 
 /** `release` as a node that lists `features` is offered it: with the signature only if it reads one. */
-function offering(release: UpgradeOffer, features: readonly string[]): UpgradeOffer {
+function offering(
+  release: UpgradeOffer,
+  features: readonly string[],
+): UpgradeOffer {
   const { signature, ...offer } = release
-  return features.includes(SIGNED_UPGRADE) && signature ? { ...offer, signature } : offer
+  return features.includes(SIGNED_UPGRADE) && signature
+    ? { ...offer, signature }
+    : offer
 }
 
 async function mark(
@@ -83,10 +93,14 @@ async function mark(
   await t.execute(sql`
     UPDATE fleet_nodes SET upgrade_state = ${state}, upgrade_at = now(), upgrade_error = ${data.reason ?? null}
     WHERE id = ${node.id}`)
-  await event(t, state === 'upgraded' ? 'node.upgraded' : 'node.upgrade_failed', {
-    node: node.id,
-    data,
-  })
+  await event(
+    t,
+    state === 'upgraded' ? 'node.upgraded' : 'node.upgrade_failed',
+    {
+      node: node.id,
+      data,
+    },
+  )
 }
 
 /**
@@ -109,7 +123,8 @@ export async function rollout(
     return undefined
   }
   if (!release) return undefined
-  if (offered && node.upgrade_version === release.version) return follow(t, node, request, release)
+  if (offered && node.upgrade_version === release.version)
+    return follow(t, node, request, release)
   return offer(t, node, request, release)
 }
 
@@ -124,7 +139,8 @@ async function follow(
   const minutes = UPGRADE_TIMEOUT_SECONDS / MINUTE_S
   const { version } = release
   if (!isOlder(request.daemonVersion, version)) {
-    if (request.runtimeUp && request.reconciled) await mark(t, node, 'upgraded', { version })
+    if (request.runtimeUp && request.reconciled)
+      await mark(t, node, 'upgraded', { version })
     else if (late)
       await mark(t, node, 'failed', {
         version,
@@ -140,7 +156,9 @@ async function follow(
   if (node.lifecycle === 'active' && node.duplicate_seen_at === null)
     return offering(release, request.features)
   // Drained, lost or quarantined while offered: the offer is withdrawn and the region moves on.
-  await t.execute(sql`UPDATE fleet_nodes SET upgrade_state = NULL, upgrade_at = now() WHERE id = ${node.id}`)
+  await t.execute(
+    sql`UPDATE fleet_nodes SET upgrade_state = NULL, upgrade_at = now() WHERE id = ${node.id}`,
+  )
   return undefined
 }
 
@@ -152,8 +170,13 @@ async function offer(
   release: UpgradeOffer,
 ): Promise<UpgradeOffer | undefined> {
   if (!isOlder(request.daemonVersion, release.version)) return undefined
-  if (node.upgrade_version === release.version && node.upgrade_state === 'failed') return undefined
-  if (skipped({ ...node, features: request.features }, release) !== null) return undefined
+  if (
+    node.upgrade_version === release.version &&
+    node.upgrade_state === 'failed'
+  )
+    return undefined
+  if (skipped({ ...node, features: request.features }, release) !== null)
+    return undefined
   if (!request.runtimeUp || !request.reconciled) return undefined
 
   // One node per region: two beats from one region decide one after the other.
@@ -178,14 +201,22 @@ async function offer(
 }
 
 /** A failed node offered the release again, which resumes its region's rollout. */
-export async function retryUpgrade(q: Queryable, nodeId: string, by: string): Promise<void> {
+export async function retryUpgrade(
+  q: Queryable,
+  nodeId: string,
+  by: string,
+): Promise<void> {
   const cleared = await exec(
     q,
     sql`UPDATE fleet_nodes SET upgrade_state = NULL, upgrade_at = now(), upgrade_error = NULL
         WHERE id = ${nodeId} AND upgrade_state = 'failed'`,
   )
   if (cleared === 0)
-    throw new Refused(StatusCodes.CONFLICT, 'not_failed', 'this node has no failed upgrade to retry')
+    throw new Refused(
+      StatusCodes.CONFLICT,
+      'not_failed',
+      'this node has no failed upgrade to retry',
+    )
   await event(q, 'node.upgrade_retried', { node: nodeId, data: { by } })
 }
 
@@ -207,7 +238,10 @@ export interface UpgradeView {
 }
 
 /** Every node that isn't retired, and where it is in the rollout of `release`. */
-export async function upgradeSummaries(q: Queryable, release: UpgradeOffer | null): Promise<UpgradeView[]> {
+export async function upgradeSummaries(
+  q: Queryable,
+  release: UpgradeOffer | null,
+): Promise<UpgradeView[]> {
   const nodes = await rows<NodeRow>(
     q,
     sql`SELECT n.*, EXTRACT(EPOCH FROM now() - n.upgrade_at)::float8 AS upgrade_age FROM fleet_nodes n
@@ -225,14 +259,18 @@ export async function upgradeSummaries(q: Queryable, release: UpgradeOffer | nul
 }
 
 /** Where one node is in the rollout of `release`, as `UpgradeView` says. */
-function placeOf(n: NodeRow, release: UpgradeOffer | null): Pick<UpgradeView, 'state' | 'reason'> {
+function placeOf(
+  n: NodeRow,
+  release: UpgradeOffer | null,
+): Pick<UpgradeView, 'state' | 'reason'> {
   const ours = release !== null && n.upgrade_version === release.version
   if (release === null || !isOlder(n.daemon_version, release.version))
     return {
       state: ours && n.upgrade_state === 'upgraded' ? 'upgraded' : 'current',
       reason: null,
     }
-  if (ours && n.upgrade_state === 'failed') return { state: 'failed', reason: n.upgrade_error }
+  if (ours && n.upgrade_state === 'failed')
+    return { state: 'failed', reason: n.upgrade_error }
   if (ours && n.upgrade_state === 'offered') {
     const late = (n.upgrade_age ?? 0) > UPGRADE_TIMEOUT_SECONDS
     return {

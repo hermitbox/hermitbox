@@ -15,7 +15,10 @@ test('NDJSON carries split UTF-8, final lines and cancels its source', async () 
       c.close()
     },
   })
-  expect(await Array.fromAsync(ndjson(new Response(stream)))).toEqual([{ data: 'é' }, { last: true }])
+  expect(await Array.fromAsync(ndjson(new Response(stream)))).toEqual([
+    { data: 'é' },
+    { last: true },
+  ])
 })
 test('a refused mutation carries its envelope and is sent once', async () => {
   let count = 0
@@ -25,13 +28,17 @@ test('a refused mutation carries its envelope and is sent once', async () => {
     fetch: (async (request, options) => {
       count++
       expect(String(request)).toEndWith('/v1/sandboxes')
-      expect(new Headers(options?.headers).get('authorization')).toBe('Bearer test')
+      expect(new Headers(options?.headers).get('authorization')).toBe(
+        'Bearer test',
+      )
       return Response.json(
         { error: { code: 'no_room', message: 'No room' } },
         { status: StatusCodes.SERVICE_UNAVAILABLE },
       )
     }) as typeof fetch,
   })
-  await expect(client.sandbox({ image: 'alpine' })).rejects.toBeInstanceOf(HermitboxError)
+  await expect(client.sandbox({ image: 'alpine' })).rejects.toBeInstanceOf(
+    HermitboxError,
+  )
   expect(count).toBe(1)
 })

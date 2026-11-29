@@ -22,11 +22,20 @@ function standIn(dir: string, written: string, exit = 0) {
 test('up restarts hermitboxd only when the installed hermitboxd rewrote one of its units', () => {
   const dir = mkdtempSync(join(tmpdir(), 'hermitbox-units-test-'))
   try {
-    expect(nodeUnits(standIn(dir, '/etc/systemd/system/hermitboxd.service\n'), '/srv/root')).toBe(true)
-    expect(readFileSync(join(dir, 'args'), 'utf8').trim()).toBe('install-units --root /srv/root')
+    expect(
+      nodeUnits(
+        standIn(dir, '/etc/systemd/system/hermitboxd.service\n'),
+        '/srv/root',
+      ),
+    ).toBe(true)
+    expect(readFileSync(join(dir, 'args'), 'utf8').trim()).toBe(
+      'install-units --root /srv/root',
+    )
     expect(nodeUnits(standIn(dir, ''))).toBe(false)
     expect(readFileSync(join(dir, 'args'), 'utf8').trim()).toBe('install-units')
-    expect(() => nodeUnits(standIn(dir, '', 1))).toThrow('hermitboxd could not write its units')
+    expect(() => nodeUnits(standIn(dir, '', 1))).toThrow(
+      'hermitboxd could not write its units',
+    )
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

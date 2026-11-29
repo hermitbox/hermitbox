@@ -12,14 +12,19 @@ for (const project of ['python', 'go']) {
     try {
       for (const service of ['postgres', 'redis'] as const) {
         const variant = await enrollStack(c.db, 'default', project, [service])
-        if (!variant?.stack?.serviceEntrypoint) throw new Error('Missing composed service entrypoint')
+        if (!variant?.stack?.serviceEntrypoint)
+          throw new Error('Missing composed service entrypoint')
         const stored = await one<{ name: string; env: Record<string, string> }>(
           c.db,
           sql`SELECT name, spec->'env' AS env FROM templates WHERE id=${variant.id}`,
         )
         expect(stored?.name).toBe(`${project}+${service}`)
-        expect(stored?.env[service === 'postgres' ? 'DATABASE_URL' : 'REDIS_URL']).toContain('127.0.0.1')
-        expect(variant.stack.serviceEntrypoint[0]).toStartWith('/data/.hermitbox/services/')
+        expect(
+          stored?.env[service === 'postgres' ? 'DATABASE_URL' : 'REDIS_URL'],
+        ).toContain('127.0.0.1')
+        expect(variant.stack.serviceEntrypoint[0]).toStartWith(
+          '/data/.hermitbox/services/',
+        )
       }
     } finally {
       await c.close()

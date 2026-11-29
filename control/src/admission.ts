@@ -16,7 +16,12 @@
 import { sql } from 'drizzle-orm'
 
 import type { Db, Queryable } from './database.ts'
-import { type Ledger, type PlacementRow, placementOf, StaleHandle } from './ledger.ts'
+import {
+  type Ledger,
+  type PlacementRow,
+  placementOf,
+  StaleHandle,
+} from './ledger.ts'
 import type { NodeChoice } from './node-choice.ts'
 import { NodeRefused, NodeUnreachable } from './node-client.ts'
 import type { PlacementRequest } from './placement.ts'
@@ -27,7 +32,11 @@ import type { EnsureResponse, PowerResponse } from './wire.ts'
 import type { WorkloadApi } from './workload-api.ts'
 
 /** A node's refusals that mean "no room here", which the port calls RuntimeFull. */
-export const NO_ROOM = new Set(['insufficient_capacity', 'no_free_ports', 'insufficient_disk'])
+export const NO_ROOM = new Set([
+  'insufficient_capacity',
+  'no_free_ports',
+  'insufficient_disk',
+])
 
 export class Admission {
   readonly #db: Db
@@ -109,7 +118,8 @@ export class Admission {
     } catch (error) {
       if (error instanceof NodeRefused && NO_ROOM.has(error.code)) {
         // The node's admission is the final arbiter: a first placement it refuses is undone.
-        if (created) await this.#ledger.undoRefused(key, epoch, node.id, error.code)
+        if (created)
+          await this.#ledger.undoRefused(key, epoch, node.id, error.code)
         throw new RuntimeFull(this.#provider, `${node.name}: ${error.message}`)
       }
       throw error
@@ -167,31 +177,50 @@ export class Admission {
     let changed = false
     for (const { workload } of held) {
       try {
-        if (await answered(this.#db, node.id, await this.#api.view(node, workload))) changed = true
+        if (
+          await answered(
+            this.#db,
+            node.id,
+            await this.#api.view(node, workload),
+          )
+        )
+          changed = true
       } catch (error) {
-        if (!(error instanceof NodeRefused || error instanceof NodeUnreachable)) throw error
+        if (!(error instanceof NodeRefused || error instanceof NodeUnreachable))
+          throw error
       }
     }
     return changed
   }
 
   /** Claims room to run on `node`, then starts the copy there: RuntimeFull when it has none now. */
-  async startOn(node: NodeRow, key: string, epoch: number, region: string): Promise<void> {
+  async startOn(
+    node: NodeRow,
+    key: string,
+    epoch: number,
+    region: string,
+  ): Promise<void> {
     const why = await this.#db.transaction(async (t) => {
       await lockRegion(t, region)
       const row = await placementOf(t, key, true)
-      if (row === null || Number(row.epoch) !== epoch || row.node_id !== node.id)
+      if (
+        row === null ||
+        Number(row.epoch) !== epoch ||
+        row.node_id !== node.id
+      )
         throw new StaleHandle('The placement changed before it could start')
       return this.claim(t, row, {
         memoryMb: row.memory_mb,
         cpuMillis: row.cpu_millis,
       })
     })
-    if (why !== null) throw new RuntimeFull(this.#provider, `${node.name}: ${why}`)
+    if (why !== null)
+      throw new RuntimeFull(this.#provider, `${node.name}: ${why}`)
     try {
       await this.power(node, key, epoch, 'start')
     } catch (error) {
-      if (!(error instanceof NodeRefused && NO_ROOM.has(error.code))) throw error
+      if (!(error instanceof NodeRefused && NO_ROOM.has(error.code)))
+        throw error
       await this.unclaim(key, epoch)
       throw new RuntimeFull(this.#provider, `${node.name}: ${error.message}`)
     }

@@ -105,8 +105,15 @@ pub(super) fn walk_at_most(
 ) -> io::Result<Walked> {
     let fd = rustix::fs::open(root, dir_flags(), Mode::empty())?;
     let meta = Meta::from(&rustix::fs::fstat(&fd)?);
-    let mut walked = Walked { dirs: 1, ..Walked::default() };
-    visit(Entry { path: Path::new(""), meta, kind: Kind::Dir })?;
+    let mut walked = Walked {
+        dirs: 1,
+        ..Walked::default()
+    };
+    visit(Entry {
+        path: Path::new(""),
+        meta,
+        kind: Kind::Dir,
+    })?;
     let mut path = PathBuf::new();
     descend(&fd, &mut path, 0, exclude, max_entries, visit, &mut walked)?;
     Ok(walked)
@@ -131,7 +138,10 @@ fn descend(
     walked: &mut Walked,
 ) -> io::Result<()> {
     if depth >= MAX_DEPTH {
-        return Err(io::Error::other(format!("{} nests deeper than {MAX_DEPTH} directories", path.display())));
+        return Err(io::Error::other(format!(
+            "{} nests deeper than {MAX_DEPTH} directories",
+            path.display()
+        )));
     }
     let mut names: Vec<CString> = Vec::new();
     for entry in Dir::read_from(dir)? {
@@ -165,22 +175,34 @@ fn descend(
         };
         path.push(OsStr::from_bytes(name.to_bytes()));
         let result = match FileType::from_raw_mode(stat.st_mode) {
-            FileType::Directory => match rustix::fs::openat(dir, name.as_c_str(), dir_flags(), Mode::empty()) {
-                Ok(child) => {
-                    let meta = Meta::from(&rustix::fs::fstat(&child)?);
-                    walked.dirs += 1;
-                    visit(Entry { path, meta, kind: Kind::Dir })
-                        .and_then(|()| descend(&child, path, depth + 1, exclude, max_entries, visit, walked))
+            FileType::Directory => {
+                match rustix::fs::openat(dir, name.as_c_str(), dir_flags(), Mode::empty()) {
+                    Ok(child) => {
+                        let meta = Meta::from(&rustix::fs::fstat(&child)?);
+                        walked.dirs += 1;
+                        visit(Entry {
+                            path,
+                            meta,
+                            kind: Kind::Dir,
+                        })
+                        .and_then(|()| {
+                            descend(&child, path, depth + 1, exclude, max_entries, visit, walked)
+                        })
+                    }
+                    Err(e) if vanished(e) => {
+                        walked.skipped += 1;
+                        Ok(())
+                    }
+                    Err(e) => Err(e.into()),
                 }
-                Err(e) if vanished(e) => {
-                    walked.skipped += 1;
-                    Ok(())
-                }
-                Err(e) => Err(e.into()),
-            },
+            }
             FileType::RegularFile => {
                 // NONBLOCK: a FIFO swapped in after the stat would otherwise hang the open.
-                let flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::CLOEXEC | OFlags::NONBLOCK | OFlags::NOCTTY;
+                let flags = OFlags::RDONLY
+                    | OFlags::NOFOLLOW
+                    | OFlags::CLOEXEC
+                    | OFlags::NONBLOCK
+                    | OFlags::NOCTTY;
                 match rustix::fs::openat(dir, name.as_c_str(), flags, Mode::empty()) {
                     Ok(fd) => {
                         let stat = rustix::fs::fstat(&fd)?;
@@ -189,7 +211,11 @@ fn descend(
                             walked.files += 1;
                             walked.bytes = walked.bytes.saturating_add(meta.size);
                             let mut file = File::from(fd);
-                            visit(Entry { path, meta, kind: Kind::File(&mut file) })
+                            visit(Entry {
+                                path,
+                                meta,
+                                kind: Kind::File(&mut file),
+                            })
                         } else {
                             walked.skipped += 1;
                             Ok(())
@@ -208,7 +234,11 @@ fn descend(
                 Ok(target) => {
                     walked.links += 1;
                     let target = PathBuf::from(OsStr::from_bytes(target.as_bytes()));
-                    visit(Entry { path, meta: Meta::from(&stat), kind: Kind::Link(&target) })
+                    visit(Entry {
+                        path,
+                        meta: Meta::from(&stat),
+                        kind: Kind::Link(&target),
+                    })
                 }
                 Err(e) if vanished(e) || e == Errno::INVAL => {
                     walked.skipped += 1;
@@ -244,12 +274,17 @@ pub(super) const ST_BLOCK_BYTES: u64 = 512;
 /// Bytes allocated to an entry, and the filesystem it is on.
 #[allow(clippy::unnecessary_cast)] // The field types differ between architectures.
 fn allocated(stat: &rustix::fs::Stat) -> (u64, u64) {
-    (stat.st_blocks.max(0) as u64 * ST_BLOCK_BYTES, stat.st_dev as u64)
+    (
+        stat.st_blocks.max(0) as u64 * ST_BLOCK_BYTES,
+        stat.st_dev as u64,
+    )
 }
 
 fn count(dir: OwnedFd, device: u64, depth: usize, total: &mut u64) -> io::Result<()> {
     if depth >= MAX_DEPTH {
-        return Err(io::Error::other(format!("a tree nests deeper than {MAX_DEPTH} directories")));
+        return Err(io::Error::other(format!(
+            "a tree nests deeper than {MAX_DEPTH} directories"
+        )));
     }
     let mut entries = Dir::new(dir)?;
     while let Some(entry) = entries.read() {
@@ -305,13 +340,18 @@ pub(crate) struct NoRoom(pub(crate) String);
 
 impl NoRoom {
     /// Tells `room` the bytes written so far; its refusal stops the write.
-    pub(crate) fn ask(room: &mut dyn FnMut(u64) -> Result<(), String>, written: u64) -> io::Result<()> {
+    pub(crate) fn ask(
+        room: &mut dyn FnMut(u64) -> Result<(), String>,
+        written: u64,
+    ) -> io::Result<()> {
         room(written).map_err(|message| io::Error::other(Self(message)))
     }
 
     /// What `room` said, if `e` is its refusal.
     pub(crate) fn of(e: &io::Error) -> Option<&str> {
-        e.get_ref()?.downcast_ref::<Self>().map(|refused| refused.0.as_str())
+        e.get_ref()?
+            .downcast_ref::<Self>()
+            .map(|refused| refused.0.as_str())
     }
 }
 
@@ -325,7 +365,11 @@ pub(crate) struct Progress<'a> {
 
 impl<'a> Progress<'a> {
     pub(crate) fn new(room: &'a mut dyn FnMut(u64) -> Result<(), String>) -> Self {
-        Self { room, bytes: 0, next: ROOM_STEP }
+        Self {
+            room,
+            bytes: 0,
+            next: ROOM_STEP,
+        }
     }
 
     /// Refuses a file of `size` bytes that would take the tree past `MAX_BYTES`, before any of it
@@ -344,9 +388,15 @@ impl<'a> Progress<'a> {
     pub(super) fn add(&mut self, n: u64) -> io::Result<()> {
         self.bytes = self.bytes.saturating_add(n);
         if self.bytes > MAX_BYTES {
-            return Err(io::Error::other(NoRoom(format!("the data grew past {MAX_BYTES} bytes as it was read"))));
+            return Err(io::Error::other(NoRoom(format!(
+                "the data grew past {MAX_BYTES} bytes as it was read"
+            ))));
         }
-        if self.bytes >= self.next { self.ask() } else { Ok(()) }
+        if self.bytes >= self.next {
+            self.ask()
+        } else {
+            Ok(())
+        }
     }
 
     /// Tells `room` the bytes so far; its refusal stops the write.
@@ -357,7 +407,10 @@ impl<'a> Progress<'a> {
 
     /// `inner`, counted as it is read.
     pub(crate) fn reading<R: Read>(&mut self, inner: R) -> impl Read {
-        Counted { inner, progress: self }
+        Counted {
+            inner,
+            progress: self,
+        }
     }
 }
 

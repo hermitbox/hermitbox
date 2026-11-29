@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 /** A private registration handle holds the creation-only secret; collection reads omit it. */
 import type { Transport } from './transport.ts'
-export type WebhookOptions = import('./generated/api.ts').components['schemas']['WebhookRequest']
-export type WebhookView = import('./generated/api.ts').components['schemas']['Webhook']
+export type WebhookOptions =
+  import('./generated/api.ts').components['schemas']['WebhookRequest']
+export type WebhookView =
+  import('./generated/api.ts').components['schemas']['Webhook']
 export class Webhook {
   constructor(
     private http: Transport,
@@ -13,7 +15,10 @@ export class Webhook {
     return this.view.id
   }
   delete() {
-    return this.http.request<{ existed: boolean }>(`/v1/webhooks/${encodeURIComponent(this.id)}`, 'DELETE')
+    return this.http.request<{ existed: boolean }>(
+      `/v1/webhooks/${encodeURIComponent(this.id)}`,
+      'DELETE',
+    )
   }
   async deadletters() {
     return (

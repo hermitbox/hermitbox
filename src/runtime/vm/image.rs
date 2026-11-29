@@ -74,14 +74,19 @@ pub fn outcome(response: Response) -> Result<Prepared, RuntimeError> {
     match response {
         Ok(prepared) => Ok(prepared),
         Err(Failure::CacheInvalid) => Err(RuntimeError::ImageCacheInvalid),
-        Err(Failure::Timeout) => Err(RuntimeError::Timeout("VM image helper exceeded its deadline".into())),
+        Err(Failure::Timeout) => Err(RuntimeError::Timeout(
+            "VM image helper exceeded its deadline".into(),
+        )),
         Err(Failure::Refused(problem) | Failure::Room(problem)) => Err(error(problem)),
     }
 }
 
 /// Executable and request paths are supplied only by verified host configuration, after
 /// allowed-image admission. Killing a timed-out helper never retries a mutation or repairs cache.
-pub async fn exchange(binary: &std::path::Path, request: &Request) -> Result<Response, RuntimeError> {
+pub async fn exchange(
+    binary: &std::path::Path,
+    request: &Request,
+) -> Result<Response, RuntimeError> {
     let timeout = Duration::from_secs(request.timeout_seconds);
     let bytes = serde_json::to_vec(request).map_err(error)?;
     if bytes.len() as u64 > MAX_REQUEST_BYTES || timeout.is_zero() {
@@ -95,7 +100,10 @@ pub async fn exchange(binary: &std::path::Path, request: &Request) -> Result<Res
             .kill_on_drop(true)
             .spawn()
             .map_err(error)?;
-        let mut input = child.stdin.take().ok_or_else(|| error("Missing VM image input pipe"))?;
+        let mut input = child
+            .stdin
+            .take()
+            .ok_or_else(|| error("Missing VM image input pipe"))?;
         input.write_all(&bytes).await.map_err(error)?;
         input.shutdown().await.map_err(error)?;
         drop(input);
@@ -121,7 +129,10 @@ pub async fn exchange(binary: &std::path::Path, request: &Request) -> Result<Res
 }
 
 /// [`exchange`], with the answer as the runtime's error.
-pub async fn prepare(binary: &std::path::Path, request: &Request) -> Result<Prepared, RuntimeError> {
+pub async fn prepare(
+    binary: &std::path::Path,
+    request: &Request,
+) -> Result<Prepared, RuntimeError> {
     outcome(exchange(binary, request).await?)
 }
 
@@ -130,8 +141,16 @@ mod tests {
     #[test]
     fn an_image_with_more_layers_than_a_guest_boots_is_refused_by_name() {
         super::admit_layers(super::MAX_LAYERS).unwrap();
-        let refused = super::admit_layers(super::MAX_LAYERS + 1).unwrap_err().to_string();
-        assert!(refused.contains(&format!("{} layers", super::MAX_LAYERS + 1)), "{refused}");
-        assert!(refused.contains(&format!("at most {}", super::MAX_LAYERS)), "{refused}");
+        let refused = super::admit_layers(super::MAX_LAYERS + 1)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            refused.contains(&format!("{} layers", super::MAX_LAYERS + 1)),
+            "{refused}"
+        );
+        assert!(
+            refused.contains(&format!("at most {}", super::MAX_LAYERS)),
+            "{refused}"
+        );
     }
 }

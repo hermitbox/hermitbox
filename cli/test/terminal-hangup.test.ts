@@ -13,7 +13,9 @@ test('SIGHUP restores the interactive terminal and keeps its signal exit status'
     },
   })
   const before = [tty.inputFlags, tty.outputFlags, tty.localFlags]
-  const module = fileURLToPath(new URL('../src/sandbox-data.ts', import.meta.url))
+  const module = fileURLToPath(
+    new URL('../src/sandbox-data.ts', import.meta.url),
+  )
   const child = Bun.spawn(
     [
       process.execPath,

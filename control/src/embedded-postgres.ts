@@ -17,8 +17,12 @@ export async function ensureEmbeddedDatabase(host: string, password: string) {
   try {
     // CREATE DATABASE must run outside a transaction. Keep the check and creation under one
     // session lock in the maintenance database; closing the connection releases it on error too.
-    await client.query("SELECT pg_advisory_lock(hashtextextended('hermitbox:embedded-database', 0))")
-    const exists = await client.query("SELECT FROM pg_database WHERE datname = 'hermitbox'")
+    await client.query(
+      "SELECT pg_advisory_lock(hashtextextended('hermitbox:embedded-database', 0))",
+    )
+    const exists = await client.query(
+      "SELECT FROM pg_database WHERE datname = 'hermitbox'",
+    )
     if (!exists.rowCount) await client.query('CREATE DATABASE hermitbox')
   } finally {
     await client.end()

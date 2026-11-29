@@ -29,14 +29,21 @@ export class FleetLogSource implements LogSource {
     if (node === null) return []
     const lines: LogLine[] = []
     const path = `/v1/workloads/${decodeHandle(handle).key}/logs?tail=${Math.min(Math.max(limit, 1), 10_000)}`
-    for await (const line of this.#nodes.lines(node, path, AbortSignal.timeout(30 * SECOND_MS))) {
+    for await (const line of this.#nodes.lines(
+      node,
+      path,
+      AbortSignal.timeout(30 * SECOND_MS),
+    )) {
       const entry = parse(line)
       if (entry !== null) lines.push(entry)
     }
     return lines
   }
 
-  async *tail(handle: RuntimeHandle, signal: AbortSignal): AsyncIterable<LogLine> {
+  async *tail(
+    handle: RuntimeHandle,
+    signal: AbortSignal,
+  ): AsyncIterable<LogLine> {
     const node = this.#runtime.nodeAddress(handle)
     if (node === null) return
     const path = `/v1/workloads/${decodeHandle(handle).key}/logs?tail=0&follow=true`

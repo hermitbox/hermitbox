@@ -27,7 +27,13 @@ test('project limits parse numbers, durations, image prefixes and expiry', () =>
     allowedImages: ['alpine:', 'node:'],
     key: true,
   })
-  expect(Date.parse(options.expiresAt as string)).toBeGreaterThanOrEqual(before + DAY_MS)
-  expect(Date.parse(options.expiresAt as string)).toBeLessThanOrEqual(Date.now() + DAY_MS)
-  expect(projectOptions(['set', 'p', '--max-units', 'unlimited'])).toEqual({ maxUnits: null })
+  expect(Date.parse(options.expiresAt as string)).toBeGreaterThanOrEqual(
+    before + DAY_MS,
+  )
+  expect(Date.parse(options.expiresAt as string)).toBeLessThanOrEqual(
+    Date.now() + DAY_MS,
+  )
+  expect(projectOptions(['set', 'p', '--max-units', 'unlimited'])).toEqual({
+    maxUnits: null,
+  })
 })

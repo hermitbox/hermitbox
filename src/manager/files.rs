@@ -32,12 +32,18 @@ impl Drop for Reservation {
 }
 impl DataAccess {
     pub(crate) fn location(&self) -> &DataLocation {
-        self.location.as_ref().expect("Data access remains open until cleanup")
+        self.location
+            .as_ref()
+            .expect("Data access remains open until cleanup")
     }
     pub(crate) async fn finish(mut self) -> Result<(), NodeError> {
         if let Some(DataLocation::Remote(service)) = self.location.take() {
-            let (manager, id, guard, reservation) =
-                (self.manager.clone(), self.id.clone(), self.guard.take(), self.reservation.take());
+            let (manager, id, guard, reservation) = (
+                self.manager.clone(),
+                self.id.clone(),
+                self.guard.take(),
+                self.reservation.take(),
+            );
             tokio::spawn(retire(service, manager, id, guard, reservation))
                 .await
                 .map_err(|_| NodeError::Internal("File service cleanup task failed".into()))??;
@@ -57,7 +63,10 @@ async fn retire(
     if let Err(problem) = &result {
         manager.set_issue(
             &id,
-            Issue::new(IssueCode::RuntimeUnavailable, format!("File service cleanup failed: {problem}")),
+            Issue::new(
+                IssueCode::RuntimeUnavailable,
+                format!("File service cleanup failed: {problem}"),
+            ),
         );
     }
     result.map_err(Into::into)
@@ -65,8 +74,12 @@ async fn retire(
 impl Drop for DataAccess {
     fn drop(&mut self) {
         if let Some(DataLocation::Remote(service)) = self.location.take() {
-            let (manager, id, guard, reservation) =
-                (self.manager.clone(), self.id.clone(), self.guard.take(), self.reservation.take());
+            let (manager, id, guard, reservation) = (
+                self.manager.clone(),
+                self.id.clone(),
+                self.guard.take(),
+                self.reservation.take(),
+            );
             if let Ok(runtime) = tokio::runtime::Handle::try_current() {
                 runtime.spawn(retire(service, manager, id, guard, reservation));
             }
@@ -91,7 +104,10 @@ impl Manager {
         if runtime.uses_remote_data() {
             // Publish the reservation before admission, so competing file sessions count it.
             self.state.lock().unwrap().copying.insert(id.clone());
-            let reservation = Reservation { state: self.state.clone(), id: id.clone() };
+            let reservation = Reservation {
+                state: self.state.clone(),
+                id: id.clone(),
+            };
             self.admit(id, u64::from(record.spec.resources.memory_mb))?;
             let request = crate::runtime::files::Request {
                 name: record.container_name,
@@ -103,7 +119,11 @@ impl Manager {
                 memory_bytes: i64::from(record.spec.resources.memory_mb) * 1024 * 1024,
                 storage_bytes: u64::from(record.spec.storage.size_gb) * 1024 * 1024 * 1024,
                 pids_limit: i64::from(
-                    record.spec.resources.pids_limit.unwrap_or(self.config.workloads.default_pids_limit),
+                    record
+                        .spec
+                        .resources
+                        .pids_limit
+                        .unwrap_or(self.config.workloads.default_pids_limit),
                 ),
                 tmp_size_mb: self.config.workloads.tmp_size_mb,
                 log_max_size_mb: self.config.workloads.log_max_size_mb,
@@ -122,8 +142,11 @@ impl Manager {
             .await
             .map_err(|_| NodeError::Internal("File service preparation task failed".into()))?;
         }
-        let directory = DataDir::open_owned(&runtime.data_path(&self.store.data_dir(id)), self.data_owner(id)?)
-            .map_err(file_error)?;
+        let directory = DataDir::open_owned(
+            &runtime.data_path(&self.store.data_dir(id)),
+            self.data_owner(id)?,
+        )
+        .map_err(file_error)?;
         Ok(DataAccess {
             location: Some(DataLocation::Host(directory)),
             guard: Some(guard),
@@ -143,7 +166,9 @@ pub(crate) fn file_error(error: std::io::Error) -> NodeError {
         NodeError::FileNotFound
     } else if matches!(
         error.kind(),
-        std::io::ErrorKind::InvalidInput | std::io::ErrorKind::PermissionDenied | std::io::ErrorKind::NotADirectory
+        std::io::ErrorKind::InvalidInput
+            | std::io::ErrorKind::PermissionDenied
+            | std::io::ErrorKind::NotADirectory
     ) || error.raw_os_error() == Some(libc::ELOOP)
     {
         NodeError::Invalid(vec![crate::protocol::FieldError {
@@ -151,6 +176,9 @@ pub(crate) fn file_error(error: std::io::Error) -> NodeError {
             problem: "file operation was refused".into(),
         }])
     } else {
-        NodeError::Io { what: "sandbox file".into(), source: error }
+        NodeError::Io {
+            what: "sandbox file".into(),
+            source: error,
+        }
     }
 }

@@ -10,8 +10,12 @@ const SQLITE_BUSY = 'SQLITE_BUSY'
 // SQLite closes an unreachable Database during GC. Keep a strong reference until the
 // explicit release, including callers that keep only the ownership effect.
 const held = new Map<string, Database>()
-export function acquireLifecycle(path: string, mode: 'create' | 'existing' = 'create') {
-  if (held.has(path)) throw new Error('Another hermitbox lifecycle operation is active')
+export function acquireLifecycle(
+  path: string,
+  mode: 'create' | 'existing' = 'create',
+) {
+  if (held.has(path))
+    throw new Error('Another hermitbox lifecycle operation is active')
   const fd = openSync(
     path,
     constants.O_RDWR |
@@ -23,16 +27,30 @@ export function acquireLifecycle(path: string, mode: 'create' | 'existing' = 'cr
   let database: Database | undefined
   try {
     const info = fstatSync(fd)
-    if (!info.isFile() || info.uid !== process.getuid?.() || info.mode & 0o077 || info.nlink !== 1)
-      throw new Error('Lifecycle lock must be an owner-only regular file with one link')
-    database = new Database(path, sqlite.SQLITE_OPEN_READWRITE | sqlite.SQLITE_OPEN_NOFOLLOW)
-    database.exec('PRAGMA busy_timeout=0; PRAGMA journal_mode=MEMORY; BEGIN EXCLUSIVE')
+    if (
+      !info.isFile() ||
+      info.uid !== process.getuid?.() ||
+      info.mode & 0o077 ||
+      info.nlink !== 1
+    )
+      throw new Error(
+        'Lifecycle lock must be an owner-only regular file with one link',
+      )
+    database = new Database(
+      path,
+      sqlite.SQLITE_OPEN_READWRITE | sqlite.SQLITE_OPEN_NOFOLLOW,
+    )
+    database.exec(
+      'PRAGMA busy_timeout=0; PRAGMA journal_mode=MEMORY; BEGIN EXCLUSIVE',
+    )
     held.set(path, database)
   } catch (error) {
     database?.close()
     closeSync(fd)
     if (error instanceof SQLiteError && error.code === SQLITE_BUSY)
-      throw new Error('Another hermitbox lifecycle operation is active; let it finish before retrying')
+      throw new Error(
+        'Another hermitbox lifecycle operation is active; let it finish before retrying',
+      )
     throw error
   }
   let released = false

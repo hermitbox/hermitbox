@@ -28,16 +28,29 @@ for (const timing of ['during the wait', 'before the barrier'] as const)
       })
       let peer: ReturnType<typeof agentContext> | undefined
       try {
-        const made = await (await c.request('/sandboxes', 'POST', { image: 'alpine:3.22' })).json()
+        const made = await (
+          await c.request('/sandboxes', 'POST', { image: 'alpine:3.22' })
+        ).json()
         const old = c.peers.get(made.id)
         const row = await c.boxes.record(made.id)
         if (!old || !row.handle) throw new Error('Missing old placement peer')
         const ref = decodeHandle(row.handle)
-        const target = await enrollNode(c.db, await testCa(), 'recovery-target', {
-          region: 'default',
-          apiAddress: '10.0.0.2:7443',
-        })
-        await heartbeat(c.db, registryOptions(), target.id, target.sha, beat(target, 'target', 1))
+        const target = await enrollNode(
+          c.db,
+          await testCa(),
+          'recovery-target',
+          {
+            region: 'default',
+            apiAddress: '10.0.0.2:7443',
+          },
+        )
+        await heartbeat(
+          c.db,
+          registryOptions(),
+          target.id,
+          target.sha,
+          beat(target, 'target', 1),
+        )
         await c.boxes.engine.refreshRegistry()
         peer = agentContext(made.id)
         peer.route.epoch = ref.epoch + 1
@@ -51,12 +64,19 @@ for (const timing of ['during the wait', 'before the barrier'] as const)
           return {
             token: issuer.token({ epoch }),
             expiresAt:
-              Math.floor(Date.now() / SECOND_MS) + nodeContract['x-hermitbox-agent'].tokenLifetimeSeconds,
+              Math.floor(Date.now() / SECOND_MS) +
+              nodeContract['x-hermitbox-agent'].tokenLifetimeSeconds,
             epoch,
             agent: issuer.route.agent?.manifest,
           }
         }
-        const service = new EdgeService(c.db, c.boxes, 'sandboxes.test', undefined, c.agents)
+        const service = new EdgeService(
+          c.db,
+          c.boxes,
+          'sandboxes.test',
+          undefined,
+          c.agents,
+        )
         const before = await service.routes(true)
         await sawEdge(c.db, 'generation-ack', before.version)
         // This committed lifecycle change requires a new edge acknowledgment.
@@ -78,10 +98,12 @@ for (const timing of ['during the wait', 'before the barrier'] as const)
         }
         let issued = false
         waiting = true
-        const issuance = c.agents.token(made.id, 'default', 'http://127.0.0.1/v1').then((answer) => {
-          issued = true
-          return answer
-        })
+        const issuance = c.agents
+          .token(made.id, 'default', 'http://127.0.0.1/v1')
+          .then((answer) => {
+            issued = true
+            return answer
+          })
         if (timing === 'before the barrier') await observed.promise
         else {
           await pending.promise

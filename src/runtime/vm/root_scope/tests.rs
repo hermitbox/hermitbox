@@ -53,7 +53,11 @@ fn rejected_rights_close_every_delivered_file() {
         )
         .unwrap();
         assert!(handoff::receive(&receiver, &metadata).is_err());
-        assert_eq!(count(), before, "Rejected SCM_RIGHTS leaked file references");
+        assert_eq!(
+            count(),
+            before,
+            "Rejected SCM_RIGHTS leaked file references"
+        );
     }
 }
 
@@ -65,7 +69,13 @@ async fn actual_root_gateway_adoption_and_lease_retirement() {
     let before = fs::read_link("/proc/self/ns/net").unwrap();
     let root = tempfile::tempdir().unwrap();
     let lease_path = root.path().join("monitor.lock");
-    let lease = fs::OpenOptions::new().read(true).write(true).create_new(true).mode(0o600).open(&lease_path).unwrap();
+    let lease = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&lease_path)
+        .unwrap();
     rustix::fs::flock(&lease, rustix::fs::FlockOperation::LockExclusive).unwrap();
     let program = PathBuf::from(std::env::var_os("HERMITBOX_VM_ROOT_SCOPE_TEST_PROGRAM").unwrap());
     let mut scope = Scope::start(
@@ -75,11 +85,20 @@ async fn actual_root_gateway_adoption_and_lease_retirement() {
             boots: root.path(),
             lease: &lease_path,
             owner: (
-                std::env::var("HERMITBOX_VM_ROOT_TEST_UID").unwrap().parse().unwrap(),
-                std::env::var("HERMITBOX_VM_ROOT_TEST_GID").unwrap().parse().unwrap(),
+                std::env::var("HERMITBOX_VM_ROOT_TEST_UID")
+                    .unwrap()
+                    .parse()
+                    .unwrap(),
+                std::env::var("HERMITBOX_VM_ROOT_TEST_GID")
+                    .unwrap()
+                    .parse()
+                    .unwrap(),
             ),
         },
-        EgressPolicy { allow: Vec::new(), deny: Vec::new() },
+        EgressPolicy {
+            allow: Vec::new(),
+            deny: Vec::new(),
+        },
         8,
         Instant::now() + Duration::from_secs(30),
     )
@@ -87,7 +106,11 @@ async fn actual_root_gateway_adoption_and_lease_retirement() {
     .unwrap();
     let namespace = scope.namespace().unwrap();
     assert_ne!(fs::read_link(&namespace).unwrap(), before);
-    let http = format!("http://{}:{}/", scope.profile()["host"].as_str().unwrap(), scope.ports().0);
+    let http = format!(
+        "http://{}:{}/",
+        scope.profile()["host"].as_str().unwrap(),
+        scope.ports().0
+    );
     let client = Command::new("/usr/bin/python3")
         .args([
             "-c",
@@ -110,13 +133,27 @@ except urllib.error.HTTPError as response:
         .output()
         .await
         .unwrap();
-    assert!(client.status.success(), "{}", String::from_utf8_lossy(&client.stderr));
-    assert_eq!(String::from_utf8_lossy(&client.stdout).trim(), hyper::StatusCode::FORBIDDEN.as_str());
+    assert!(
+        client.status.success(),
+        "{}",
+        String::from_utf8_lossy(&client.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&client.stdout).trim(),
+        hyper::StatusCode::FORBIDDEN.as_str()
+    );
     assert_eq!(fs::read_link("/proc/self/ns/net").unwrap(), before);
     let mut stop = Box::pin(scope.stop());
-    assert!(tokio::time::timeout(Duration::from_millis(200), &mut stop).await.is_err());
+    assert!(
+        tokio::time::timeout(Duration::from_millis(200), &mut stop)
+            .await
+            .is_err()
+    );
     rustix::fs::flock(&lease, rustix::fs::FlockOperation::Unlock).unwrap();
-    tokio::time::timeout(Duration::from_secs(10), &mut stop).await.unwrap().unwrap();
+    tokio::time::timeout(Duration::from_secs(10), &mut stop)
+        .await
+        .unwrap()
+        .unwrap();
     drop(stop);
     assert!(scope.namespace().is_err());
     assert_eq!(fs::read_link("/proc/self/ns/net").unwrap(), before);
@@ -125,7 +162,13 @@ except urllib.error.HTTPError as response:
     }
 }
 
-async fn bridge_adoption(root: &Path, program: &Path, lease: &fs::File, before: &Path, packet: bool) {
+async fn bridge_adoption(
+    root: &Path,
+    program: &Path,
+    lease: &fs::File,
+    before: &Path,
+    packet: bool,
+) {
     let lease_path = root.join("monitor.lock");
     rustix::fs::flock(lease, rustix::fs::FlockOperation::LockExclusive).unwrap();
     let programs = program.parent().unwrap();
@@ -135,13 +178,22 @@ async fn bridge_adoption(root: &Path, program: &Path, lease: &fs::File, before: 
         boots: root,
         lease: &lease_path,
         owner: (
-            std::env::var("HERMITBOX_VM_ROOT_TEST_UID").unwrap().parse().unwrap(),
-            std::env::var("HERMITBOX_VM_ROOT_TEST_GID").unwrap().parse().unwrap(),
+            std::env::var("HERMITBOX_VM_ROOT_TEST_UID")
+                .unwrap()
+                .parse()
+                .unwrap(),
+            std::env::var("HERMITBOX_VM_ROOT_TEST_GID")
+                .unwrap()
+                .parse()
+                .unwrap(),
         ),
     };
     let agent = programs.join("bridge-agent");
     let proxy = programs.join("bridge-packet");
-    let programs = BridgePrograms { agent: &agent, packet: &proxy };
+    let programs = BridgePrograms {
+        agent: &agent,
+        packet: &proxy,
+    };
     let deadline = Instant::now() + Duration::from_secs(30);
     let mut bridge = if packet {
         Scope::start_packet(paths, programs, deadline).await
@@ -150,37 +202,85 @@ async fn bridge_adoption(root: &Path, program: &Path, lease: &fs::File, before: 
     }
     .unwrap();
     let identity = if packet {
-        bridge.start_packet_stack(8, Instant::now() + Duration::from_secs(15)).await.unwrap();
+        bridge
+            .start_packet_stack(8, Instant::now() + Duration::from_secs(15))
+            .await
+            .unwrap();
         assert!(bridge.packet_alive().unwrap());
-        Some(rustix::io::dup(bridge.resources.as_ref().unwrap().identity.as_ref().unwrap()).unwrap())
+        Some(
+            rustix::io::dup(
+                bridge
+                    .resources
+                    .as_ref()
+                    .unwrap()
+                    .identity
+                    .as_ref()
+                    .unwrap(),
+            )
+            .unwrap(),
+        )
     } else {
         None
     };
     assert_ne!(fs::read_link(bridge.namespace().unwrap()).unwrap(), before);
     let queue = bridge.packet_queue().unwrap();
-    assert_eq!(rustix::io::fcntl_getfd(&queue).unwrap(), rustix::io::FdFlags::CLOEXEC);
+    assert_eq!(
+        rustix::io::fcntl_getfd(&queue).unwrap(),
+        rustix::io::FdFlags::CLOEXEC
+    );
     assert!(!bridge.packet_tap().is_empty());
     assert_eq!(fs::read_link("/proc/self/ns/net").unwrap(), before);
     let mut stop = Box::pin(bridge.stop());
-    assert!(tokio::time::timeout(Duration::from_millis(200), &mut stop).await.is_err());
+    assert!(
+        tokio::time::timeout(Duration::from_millis(200), &mut stop)
+            .await
+            .is_err()
+    );
     if let Some(identity) = &identity {
-        let mut descriptor = [rustix::event::PollFd::new(identity, rustix::event::PollFlags::IN)];
+        let mut descriptor = [rustix::event::PollFd::new(
+            identity,
+            rustix::event::PollFlags::IN,
+        )];
         assert_eq!(
-            rustix::event::poll(&mut descriptor, Some(&rustix::event::Timespec { tv_sec: 0, tv_nsec: 0 })).unwrap(),
+            rustix::event::poll(
+                &mut descriptor,
+                Some(&rustix::event::Timespec {
+                    tv_sec: 0,
+                    tv_nsec: 0
+                })
+            )
+            .unwrap(),
             0,
             "Packet process retired before its monitor lease cleared"
         );
     }
     rustix::fs::flock(lease, rustix::fs::FlockOperation::Unlock).unwrap();
-    tokio::time::timeout(Duration::from_secs(10), &mut stop).await.unwrap().unwrap();
+    tokio::time::timeout(Duration::from_secs(10), &mut stop)
+        .await
+        .unwrap()
+        .unwrap();
     drop(stop);
     if let Some(identity) = identity {
-        let mut descriptor = [rustix::event::PollFd::new(&identity, rustix::event::PollFlags::IN)];
+        let mut descriptor = [rustix::event::PollFd::new(
+            &identity,
+            rustix::event::PollFlags::IN,
+        )];
         assert_eq!(
-            rustix::event::poll(&mut descriptor, Some(&rustix::event::Timespec { tv_sec: 0, tv_nsec: 0 })).unwrap(),
+            rustix::event::poll(
+                &mut descriptor,
+                Some(&rustix::event::Timespec {
+                    tv_sec: 0,
+                    tv_nsec: 0
+                })
+            )
+            .unwrap(),
             1
         );
-        assert!(descriptor[0].revents().contains(rustix::event::PollFlags::IN));
+        assert!(
+            descriptor[0]
+                .revents()
+                .contains(rustix::event::PollFlags::IN)
+        );
         assert!(bridge.packet_alive().is_err());
     }
     assert!(bridge.packet_queue().is_err());

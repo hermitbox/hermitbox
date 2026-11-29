@@ -21,7 +21,12 @@ import { decodeHandle, type FleetRef } from './handle.ts'
 import { type Ledger, type PlacementRow, StaleHandle } from './ledger.ts'
 import { NodeRefused, NodeUnreachable } from './node-client.ts'
 import type { NodeRow } from './registry.ts'
-import { type ProgressSink, RuntimeFull, type RuntimeHandle, type RuntimeSpec } from './runtime-model.ts'
+import {
+  type ProgressSink,
+  RuntimeFull,
+  type RuntimeHandle,
+  type RuntimeSpec,
+} from './runtime-model.ts'
 import { keyedDigest } from './sealed-secrets.ts'
 import { event, one } from './sql.ts'
 import type { EnsureResponse, WorkloadView } from './wire.ts'
@@ -29,10 +34,22 @@ import type { WorkloadApi } from './workload-api.ts'
 import { requireWorkloadFeatures } from './workload-capabilities.ts'
 
 /** Node states in which a workload waited on to run never will without being asked again. */
-const NOT_STARTING = new Set(['stopped', 'crashed', 'missing', 'retained', 'fenced', 'suspended'])
+const NOT_STARTING = new Set([
+  'stopped',
+  'crashed',
+  'missing',
+  'retained',
+  'fenced',
+  'suspended',
+])
 
 /** A start's refusals that a PUT answers: the node lost the copy's container, or holds no compute for it. */
-const PUT_AGAIN = new Set(['not_found', 'not_created', 'container_missing', 'no_compute'])
+const PUT_AGAIN = new Set([
+  'not_found',
+  'not_created',
+  'container_missing',
+  'no_compute',
+])
 
 /** The node's feature for `POST …/suspend`, `resumesOn` and a start's `resumed` (hermitboxd's docs/protocol.md). */
 const SUSPEND_FEATURE = 'suspend'
@@ -43,7 +60,8 @@ const POLL_PAUSE_MS = 0.5 * SECOND_MS
  * Blockly's digest of a spec as sent, secrets included, which the node's own leaves out. It is keyed
  * (`sealed-secrets.ts`): the stored digest of a spec with secrets in it must not test a guess of them.
  */
-const sentDigest = (key: Buffer, spec: RuntimeSpec) => keyedDigest(key, JSON.stringify(spec))
+const sentDigest = (key: Buffer, spec: RuntimeSpec) =>
+  keyedDigest(key, JSON.stringify(spec))
 
 const notInTime = () => new Error('The workload did not start in time')
 
@@ -53,16 +71,21 @@ function within<T>(signal: AbortSignal, work: Promise<T>): Promise<T> {
     const abort = () => reject(notInTime())
     if (signal.aborted) return abort()
     signal.addEventListener('abort', abort, { once: true })
-    work.then(resolve, reject).finally(() => signal.removeEventListener('abort', abort))
+    work
+      .then(resolve, reject)
+      .finally(() => signal.removeEventListener('abort', abort))
   })
 }
 
 /** Whether the copy runs: it throws where the copy is another placement's, or won't start unasked. */
 function runs(view: WorkloadView, epoch: number): boolean {
-  if (view.epoch !== epoch) throw new StaleHandle('The copy on the node belongs to another placement')
+  if (view.epoch !== epoch)
+    throw new StaleHandle('The copy on the node belongs to another placement')
   if (view.state === 'running') return true
   if (!NOT_STARTING.has(view.state)) return false
-  const exit = view.exit ? ` (exit ${view.exit.code}${view.exit.oomKilled ? ', out of memory' : ''})` : ''
+  const exit = view.exit
+    ? ` (exit ${view.exit.code}${view.exit.oomKilled ? ', out of memory' : ''})`
+    : ''
   throw new Error(`The workload is ${view.state}${exit}`)
 }
 
@@ -119,8 +142,11 @@ export class Power {
     const key = row.workload
     const epoch = Number(row.epoch)
     const digest = sentDigest(this.#digestKey, spec)
-    const unchanged = !created && row.state === 'placed' && row.sent_digest === digest
-    const sent = unchanged ? null : await this.#send(row, node, spec, digest, created, progress)
+    const unchanged =
+      !created && row.state === 'placed' && row.sent_digest === digest
+    const sent = unchanged
+      ? null
+      : await this.#send(row, node, spec, digest, created, progress)
     const handle =
       sent?.handle ??
       this.#ledger.handleOf({
@@ -136,20 +162,41 @@ export class Power {
       return handle
     }
     await progress.step(asleep ? 'resuming' : 'booting')
-    const started = await this.#admission.power(node, key, epoch, 'start', !created).catch((error) => {
-      if (sent === null && error instanceof NodeRefused && PUT_AGAIN.has(error.code)) return null
-      throw error
-    })
+    const started = await this.#admission
+      .power(node, key, epoch, 'start', !created)
+      .catch((error) => {
+        if (
+          sent === null &&
+          error instanceof NodeRefused &&
+          PUT_AGAIN.has(error.code)
+        )
+          return null
+        throw error
+      })
     // The node lost what the ledger says it holds: the spec again, then the start.
     if (started === null) {
-      const renewed = await this.wake({ ...row, sent_digest: null }, node, spec, progress, false)
-      await event(this.#db, 'sandbox.restarted', { workload: key, epoch, data: { why: 'missing_copy' } })
+      const renewed = await this.wake(
+        { ...row, sent_digest: null },
+        node,
+        spec,
+        progress,
+        false,
+      )
+      await event(this.#db, 'sandbox.restarted', {
+        workload: key,
+        epoch,
+        data: { why: 'missing_copy' },
+      })
       return renewed
     }
     if (!asleep && started.resumed === true) await progress.step('resuming')
     else if (asleep && started.resumed === false) {
       await progress.step('booting')
-      await event(this.#db, 'sandbox.restarted', { workload: key, epoch, data: { why: 'resume_failed' } })
+      await event(this.#db, 'sandbox.restarted', {
+        workload: key,
+        epoch,
+        data: { why: 'resume_failed' },
+      })
     }
     const known = sent === null ? row.spec_digest : sent.nodeDigest
     if (started.resumed !== true && started.workload.specDigest !== known)
@@ -159,7 +206,11 @@ export class Power {
   }
 
   /** A changed spec to a placed copy, replacing only the one the ledger last knew it to run. */
-  async apply(row: PlacementRow, node: NodeRow, spec: RuntimeSpec): Promise<RuntimeHandle> {
+  async apply(
+    row: PlacementRow,
+    node: NodeRow,
+    spec: RuntimeSpec,
+  ): Promise<RuntimeHandle> {
     const epoch = Number(row.epoch)
     const ensured = await this.#put(node, row.workload, spec, epoch, {
       ifMatch: row.spec_digest,
@@ -178,7 +229,11 @@ export class Power {
    */
   async sleep(ref: FleetRef, node: NodeRow): Promise<'suspended' | 'stopped'> {
     this.#running.delete(ref.key)
-    if (this.#suspend && node.features.includes(SUSPEND_FEATURE) && (await this.#keepsMemory(ref, node))) {
+    if (
+      this.#suspend &&
+      node.features.includes(SUSPEND_FEATURE) &&
+      (await this.#keepsMemory(ref, node))
+    ) {
       try {
         await this.#api.power(node, ref.key, ref.epoch, 'suspend')
         return 'suspended'
@@ -198,12 +253,17 @@ export class Power {
   /** The placed copy owns the memory guarantee and must still belong to this epoch. */
   async #keepsMemory(ref: FleetRef, node: NodeRow): Promise<boolean> {
     const view = await this.#api.view(node, ref.key, true)
-    if (view.epoch !== ref.epoch) throw new StaleHandle('The copy on the node belongs to another placement')
+    if (view.epoch !== ref.epoch)
+      throw new StaleHandle('The copy on the node belongs to another placement')
     return view.guarantees?.['memory-sleep'] === true
   }
 
   /** A stop, or a kill, which gives the copy's claim on its node back. */
-  async halt(ref: FleetRef, node: NodeRow, verb: 'stop' | 'kill'): Promise<void> {
+  async halt(
+    ref: FleetRef,
+    node: NodeRow,
+    verb: 'stop' | 'kill',
+  ): Promise<void> {
     this.#running.delete(ref.key)
     await this.#admission.power(node, ref.key, ref.epoch, verb)
   }
@@ -213,7 +273,11 @@ export class Power {
    * the copy runs, or is in a state it won't leave unasked, or the signal ends the wait: each read
    * is bounded by what is left of it, and one the node doesn't answer is asked again.
    */
-  async waitRunning(ref: FleetRef, node: NodeRow, signal: AbortSignal): Promise<void> {
+  async waitRunning(
+    ref: FleetRef,
+    node: NodeRow,
+    signal: AbortSignal,
+  ): Promise<void> {
     const answered = this.#running.get(ref.key)
     this.#running.delete(ref.key)
     if (answered === ref.epoch) return
@@ -225,7 +289,11 @@ export class Power {
   }
 
   /** The copy as its node sees it, or null where the node didn't answer and there is time left. */
-  #read(node: NodeRow, key: string, signal: AbortSignal): Promise<WorkloadView | null> {
+  #read(
+    node: NodeRow,
+    key: string,
+    signal: AbortSignal,
+  ): Promise<WorkloadView | null> {
     return within(signal, this.#api.view(node, key, true)).catch((error) => {
       if (error instanceof NodeUnreachable && !signal.aborted) return null
       throw error
@@ -254,10 +322,16 @@ export class Power {
           wake: row.state === 'placed',
         })
     const deferred = ensured.outcome === 'deferred'
-    const handle = await this.#ledger.settle(row.workload, node, epoch, ensured.workload, {
-      digest,
-      deferred,
-    })
+    const handle = await this.#ledger.settle(
+      row.workload,
+      node,
+      epoch,
+      ensured.workload,
+      {
+        digest,
+        deferred,
+      },
+    )
     return {
       handle,
       asleep: ensured.workload.state === 'suspended',
@@ -276,7 +350,11 @@ export class Power {
     try {
       const answer = await this.#api.put(node, key, spec, epoch, options)
       if (answer.restarted)
-        await event(this.#db, 'sandbox.restarted', { workload: key, epoch, data: { why: 'spec_changed' } })
+        await event(this.#db, 'sandbox.restarted', {
+          workload: key,
+          epoch,
+          data: { why: 'spec_changed' },
+        })
       return answer
     } catch (error) {
       if (error instanceof NodeRefused && NO_ROOM.has(error.code))

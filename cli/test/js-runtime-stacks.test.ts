@@ -10,12 +10,15 @@ for (const name of ['bun', 'deno']) {
     if (!plan?.files) throw new Error('Missing runtime project')
     const lock = JSON.parse(plan.files['package-lock.json'])
     const manifest = JSON.parse(plan.files['package.json'])
-    expect(lock.packages[`node_modules/${name}`].version).toBe(manifest.dependencies[name])
+    expect(lock.packages[`node_modules/${name}`].version).toBe(
+      manifest.dependencies[name],
+    )
     const bins =
       name === 'bun'
         ? ['@oven/bun-linux-x64', '@oven/bun-linux-aarch64']
         : ['@deno/linux-x64-glibc', '@deno/linux-arm64-glibc']
-    for (const bin of bins) expect(lock.packages[`node_modules/${bin}`].integrity).toMatch(/^sha512-/)
+    for (const bin of bins)
+      expect(lock.packages[`node_modules/${bin}`].integrity).toMatch(/^sha512-/)
     expect(manifest.scripts.dev).toContain(name)
     expect(plan.files['app.ts']).toContain('Ready to edit')
     expect(plan.preview?.port).toBe(3000)

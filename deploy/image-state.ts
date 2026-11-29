@@ -23,7 +23,12 @@ import { SECOND_MS } from '../control/src/durations.ts'
 import { ensureEmbeddedDatabase } from '../control/src/embedded-postgres.ts'
 import { newSecretKey } from '../control/src/sealed-secrets.ts'
 import { ensureBucket } from '../control/src/store-bootstrap.ts'
-import { bundleBinary, embeddedUser, postgresBinary, privateDirectory } from './local-layout.ts'
+import {
+  bundleBinary,
+  embeddedUser,
+  postgresBinary,
+  privateDirectory,
+} from './local-layout.ts'
 
 import { createPrivateFile } from './private-file.ts'
 
@@ -40,13 +45,26 @@ export async function credentials(root: string) {
   mkdirSync(root, { recursive: true, mode: 0o711 })
   const rootInfo = lstatSync(root)
   if (!rootInfo.isDirectory() || rootInfo.uid !== process.getuid?.())
-    throw Object.assign(new Error('Unsafe state directory'), { code: 'UNSAFE_STATE' })
-  chmodSync(root, process.env.HERMITBOX_LOCAL_PRESET && process.getuid?.() !== 0 ? 0o700 : 0o711)
+    throw Object.assign(new Error('Unsafe state directory'), {
+      code: 'UNSAFE_STATE',
+    })
+  chmodSync(
+    root,
+    process.env.HERMITBOX_LOCAL_PRESET && process.getuid?.() !== 0
+      ? 0o700
+      : 0o711,
+  )
   const privateDir = privateDirectory(root)
   mkdirSync(privateDir, { recursive: true, mode: 0o700 })
   const privateInfo = lstatSync(privateDir)
-  if (!privateInfo.isDirectory() || privateInfo.uid !== process.getuid?.() || privateInfo.mode & 0o077)
-    throw Object.assign(new Error('Unsafe private directory'), { code: 'UNSAFE_PRIVATE' })
+  if (
+    !privateInfo.isDirectory() ||
+    privateInfo.uid !== process.getuid?.() ||
+    privateInfo.mode & 0o077
+  )
+    throw Object.assign(new Error('Unsafe private directory'), {
+      code: 'UNSAFE_PRIVATE',
+    })
   const path = join(privateDir, 'credentials.json')
   if (!existsSync(path)) {
     const ca = await FleetCa.generate('hermitbox')
@@ -70,7 +88,9 @@ export async function credentials(root: string) {
   try {
     const info = fstatSync(fd)
     if (!info.isFile() || info.uid !== process.getuid?.() || info.mode & 0o077)
-      throw Object.assign(new Error('Unsafe credential file'), { code: 'UNSAFE_CREDENTIALS' })
+      throw Object.assign(new Error('Unsafe credential file'), {
+        code: 'UNSAFE_CREDENTIALS',
+      })
     encoded = readFileSync(fd, 'utf8')
   } finally {
     closeSync(fd)
@@ -91,7 +111,11 @@ export async function credentials(root: string) {
   createPrivateFile(path, JSON.stringify({ ...values, secrets }), true)
   return { ...values, secrets }
 }
-export async function until(label: string, work: () => Promise<boolean>, seconds = 30) {
+export async function until(
+  label: string,
+  work: () => Promise<boolean>,
+  seconds = 30,
+) {
   const deadline = Date.now() + seconds * SECOND_MS
   do {
     if (await work().catch(() => false)) return
@@ -101,7 +125,15 @@ export async function until(label: string, work: () => Promise<boolean>, seconds
 }
 export function supervisedCommand(args: string[]) {
   return process.env.HERMITBOX_LOCAL_PRESET
-    ? [bundleBinary('tini', 'tini'), '-s', '-g', '-p', PARENT_DEATH_SIGNAL, '--', ...args]
+    ? [
+        bundleBinary('tini', 'tini'),
+        '-s',
+        '-g',
+        '-p',
+        PARENT_DEATH_SIGNAL,
+        '--',
+        ...args,
+      ]
     : args
 }
 export function serviceCommand(args: string[]) {
@@ -121,7 +153,10 @@ export function serviceCommand(args: string[]) {
 export function privateLog(root: string, name: string) {
   const fd = openSync(
     join(privateDirectory(root), `${name}.log`),
-    constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT | constants.O_NOFOLLOW,
+    constants.O_WRONLY |
+      constants.O_APPEND |
+      constants.O_CREAT |
+      constants.O_NOFOLLOW,
     0o600,
   )
   const info = fstatSync(fd)
@@ -141,20 +176,34 @@ export async function embedded(
   if (!database) {
     const directory = join(root, 'postgres')
     mkdirSync(directory, { recursive: true, mode: 0o700 })
-    if (process.getuid?.() === 0) chownSync(directory, serviceIds().uid, serviceIds().gid)
+    if (process.getuid?.() === 0)
+      chownSync(directory, serviceIds().uid, serviceIds().gid)
     const data = join(directory, 'data')
     const socket = options.local ? join(options.runtime, 'postgres') : directory
     mkdirSync(socket, { recursive: true, mode: 0o700 })
-    if (process.getuid?.() === 0) chownSync(socket, serviceIds().uid, serviceIds().gid)
+    if (process.getuid?.() === 0)
+      chownSync(socket, serviceIds().uid, serviceIds().gid)
     const environment = { ...process.env }
     if (process.getuid?.() !== 0 || options.local) {
       const ids =
-        process.getuid?.() === 0 ? serviceIds() : { uid: process.getuid?.(), gid: process.getgid?.() }
-      const passwd = join(options.local ? directory : privateDirectory(root), 'passwd'),
-        group = join(options.local ? directory : privateDirectory(root), 'group')
-      writeFileSync(passwd, `hermitbox:x:${ids.uid}:${ids.gid}:hermitbox:${directory}:/bin/sh\n`, {
-        mode: 0o600,
-      })
+        process.getuid?.() === 0
+          ? serviceIds()
+          : { uid: process.getuid?.(), gid: process.getgid?.() }
+      const passwd = join(
+          options.local ? directory : privateDirectory(root),
+          'passwd',
+        ),
+        group = join(
+          options.local ? directory : privateDirectory(root),
+          'group',
+        )
+      writeFileSync(
+        passwd,
+        `hermitbox:x:${ids.uid}:${ids.gid}:hermitbox:${directory}:/bin/sh\n`,
+        {
+          mode: 0o600,
+        },
+      )
       writeFileSync(group, `hermitbox:x:${ids.gid}:\n`, { mode: 0o600 })
       if (process.getuid?.() === 0) {
         chownSync(passwd, serviceIds().uid, serviceIds().gid)
@@ -162,7 +211,9 @@ export async function embedded(
       }
       Object.assign(environment, {
         ...(!process.env.HERMITBOX_BUNDLE_DIR
-          ? { LD_PRELOAD: `/usr/lib/${HOST_MACHINE}-linux-gnu/libnss_wrapper.so` }
+          ? {
+              LD_PRELOAD: `/usr/lib/${HOST_MACHINE}-linux-gnu/libnss_wrapper.so`,
+            }
           : {}),
         NSS_WRAPPER_PASSWD: passwd,
         NSS_WRAPPER_GROUP: group,
@@ -170,10 +221,13 @@ export async function embedded(
     }
     const log = privateLog(root, 'postgres')
     if (!existsSync(join(data, 'PG_VERSION'))) {
-      const initialized = options.local ? join(directory, `data-next-${randomUUID()}`) : data
+      const initialized = options.local
+        ? join(directory, `data-next-${randomUUID()}`)
+        : data
       const password = join(directory, 'password')
       writeFileSync(password, values.password, { mode: 0o600 })
-      if (process.getuid?.() === 0) chownSync(password, serviceIds().uid, serviceIds().gid)
+      if (process.getuid?.() === 0)
+        chownSync(password, serviceIds().uid, serviceIds().gid)
       const init = Bun.spawn(
         serviceCommand([
           postgresBinary('initdb'),
@@ -188,7 +242,8 @@ export async function embedded(
         ]),
         { env: environment, stdout: log, stderr: log },
       )
-      if (await init.exited) throw new Error('Embedded Postgres initialization failed')
+      if (await init.exited)
+        throw new Error('Embedded Postgres initialization failed')
       if (options.local) renameSync(initialized, data)
     }
     const postgres = Bun.spawn(
@@ -224,14 +279,18 @@ export async function embedded(
           { stdout: 'ignore', stderr: 'ignore' },
         ).exitCode === 0,
     )
-    await ensureEmbeddedDatabase(options.local ? socket : '127.0.0.1', values.password)
+    await ensureEmbeddedDatabase(
+      options.local ? socket : '127.0.0.1',
+      values.password,
+    )
     database = options.local
       ? `postgres://hermitbox:${values.password}@localhost/hermitbox?host=${encodeURIComponent(socket)}`
       : `postgres://hermitbox:${values.password}@127.0.0.1:5432/hermitbox`
   }
   const external = Boolean(process.env.S3_ENDPOINT)
   const s3 = {
-    endpoint: process.env.S3_ENDPOINT ?? `http://127.0.0.1:${options.storePort}`,
+    endpoint:
+      process.env.S3_ENDPOINT ?? `http://127.0.0.1:${options.storePort}`,
     bucket: process.env.S3_BUCKET ?? 'hermitbox-snapshots',
     accessKeyId: process.env.S3_ACCESS_KEY ?? values.access,
     secretAccessKey: process.env.S3_SECRET_KEY ?? values.storeSecret,
@@ -239,20 +298,27 @@ export async function embedded(
   if (!external) {
     const directory = join(root, 'objects')
     mkdirSync(directory, { recursive: true, mode: 0o700 })
-    if (process.getuid?.() === 0) chownSync(directory, serviceIds().uid, serviceIds().gid)
+    if (process.getuid?.() === 0)
+      chownSync(directory, serviceIds().uid, serviceIds().gid)
     const log = privateLog(root, 'store')
     children.push(
-      Bun.spawn(serviceCommand([bundleBinary('rustfs', '/usr/local/bin/rustfs'), directory]), {
-        env: {
-          ...process.env,
-          RUSTFS_ADDRESS: `127.0.0.1:${options.storePort}`,
-          RUSTFS_CONSOLE_ENABLE: 'false',
-          RUSTFS_ACCESS_KEY: s3.accessKeyId,
-          RUSTFS_SECRET_KEY: s3.secretAccessKey,
+      Bun.spawn(
+        serviceCommand([
+          bundleBinary('rustfs', '/usr/local/bin/rustfs'),
+          directory,
+        ]),
+        {
+          env: {
+            ...process.env,
+            RUSTFS_ADDRESS: `127.0.0.1:${options.storePort}`,
+            RUSTFS_CONSOLE_ENABLE: 'false',
+            RUSTFS_ACCESS_KEY: s3.accessKeyId,
+            RUSTFS_SECRET_KEY: s3.secretAccessKey,
+          },
+          stdout: log,
+          stderr: log,
         },
-        stdout: log,
-        stderr: log,
-      }),
+      ),
     )
   }
   await until('Object store', async () => {

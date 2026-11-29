@@ -11,8 +11,9 @@ use super::{
     data_client, http, streams,
 };
 use crate::runtime::{
-    ContainerInfo, ContainerRuntime, ContainerSpec, DataCopyLease, ExecOutput, LogChunk, LogOptions, NetworkReport,
-    RawStats, RuntimeError, RuntimeEvent, RuntimeInfo, files, limits, vm::instance::ISOLATION,
+    ContainerInfo, ContainerRuntime, ContainerSpec, DataCopyLease, ExecOutput, LogChunk,
+    LogOptions, NetworkReport, RawStats, RuntimeError, RuntimeEvent, RuntimeInfo, files, limits,
+    vm::instance::ISOLATION,
 };
 use async_trait::async_trait;
 use futures_util::stream::BoxStream;
@@ -62,14 +63,18 @@ impl Frontend {
             match tokio::time::timeout_at(deadline, Owner::connect(&lifetime, uid)).await {
                 Ok(Ok(owner)) => break owner,
                 Ok(Err(problem))
-                    if matches!(problem.kind(), io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused)
-                        && Instant::now() < deadline =>
+                    if matches!(
+                        problem.kind(),
+                        io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused
+                    ) && Instant::now() < deadline =>
                 {
                     tokio::time::sleep(Duration::from_millis(100)).await
                 }
                 Ok(Err(problem)) => return Err(refused(problem)),
                 Err(_) => {
-                    return Err(RuntimeError::Timeout("The root VM worker did not acknowledge hermitboxd".into()));
+                    return Err(RuntimeError::Timeout(
+                        "The root VM worker did not acknowledge hermitboxd".into(),
+                    ));
                 }
             }
         };
@@ -91,23 +96,42 @@ impl Frontend {
 
     /// The worker's UID is fixed host policy; the kernel proves each socket's peer.
     pub async fn connect(lifetime: &Path, socket: &Path, uid: u32) -> Result<Self, RuntimeError> {
-        Self::serving(Owner::connect(lifetime, uid).await.map_err(refused)?, socket, uid).await
+        Self::serving(
+            Owner::connect(lifetime, uid).await.map_err(refused)?,
+            socket,
+            uid,
+        )
+        .await
     }
 
     async fn serving(lifetime: Owner, socket: &Path, uid: u32) -> Result<Self, RuntimeError> {
-        let answer: Result<Capabilities, RuntimeError> =
-            http::control(socket, uid, &Command::Capabilities, deadline(Duration::ZERO)).await?;
+        let answer: Result<Capabilities, RuntimeError> = http::control(
+            socket,
+            uid,
+            &Command::Capabilities,
+            deadline(Duration::ZERO),
+        )
+        .await?;
         Ok(Self {
             socket: socket.into(),
             uid,
             capabilities: answer?,
-            data: data_client::Client { socket: socket.into(), uid, timeout: OPERATION },
+            data: data_client::Client {
+                socket: socket.into(),
+                uid,
+                timeout: OPERATION,
+            },
             _lifetime: lifetime,
         })
     }
 
-    async fn call<T: DeserializeOwned>(&self, command: Command, own: Duration) -> Result<T, RuntimeError> {
-        let answer: Result<T, RuntimeError> = http::control(&self.socket, self.uid, &command, deadline(own)).await?;
+    async fn call<T: DeserializeOwned>(
+        &self,
+        command: Command,
+        own: Duration,
+    ) -> Result<T, RuntimeError> {
+        let answer: Result<T, RuntimeError> =
+            http::control(&self.socket, self.uid, &command, deadline(own)).await?;
         answer
     }
 }
@@ -132,7 +156,11 @@ impl ContainerRuntime for Frontend {
     fn requires_stopped_data_copy(&self) -> bool {
         self.capabilities.requires_stopped_data_copy
     }
-    async fn data_copy_lease(&self, sandbox: &str, data: &Path) -> Result<DataCopyLease, RuntimeError> {
+    async fn data_copy_lease(
+        &self,
+        sandbox: &str,
+        data: &Path,
+    ) -> Result<DataCopyLease, RuntimeError> {
         self.data.copy(sandbox, data).await
     }
     fn supports_agent(&self) -> bool {
@@ -158,46 +186,105 @@ impl ContainerRuntime for Frontend {
         name: &str,
         labels: &BTreeMap<String, String>,
     ) -> Result<NetworkReport, RuntimeError> {
-        self.call(Command::EnsureNetwork { name: name.into(), labels: labels.clone() }, Duration::ZERO).await
+        self.call(
+            Command::EnsureNetwork {
+                name: name.into(),
+                labels: labels.clone(),
+            },
+            Duration::ZERO,
+        )
+        .await
     }
-    async fn ensure_internal_network(&self, name: &str, labels: &BTreeMap<String, String>) -> Result<(), RuntimeError> {
-        self.call(Command::EnsureInternalNetwork { name: name.into(), labels: labels.clone() }, Duration::ZERO).await
+    async fn ensure_internal_network(
+        &self,
+        name: &str,
+        labels: &BTreeMap<String, String>,
+    ) -> Result<(), RuntimeError> {
+        self.call(
+            Command::EnsureInternalNetwork {
+                name: name.into(),
+                labels: labels.clone(),
+            },
+            Duration::ZERO,
+        )
+        .await
     }
     async fn network_isolated(&self, name: &str) -> Result<Option<bool>, RuntimeError> {
-        self.call(Command::NetworkIsolated { name: name.into() }, Duration::ZERO).await
+        self.call(
+            Command::NetworkIsolated { name: name.into() },
+            Duration::ZERO,
+        )
+        .await
     }
     async fn ensure_image(&self, image: &str, timeout: Duration) -> Result<bool, RuntimeError> {
-        self.call(Command::EnsureImage { image: image.into(), timeout }, timeout).await
+        self.call(
+            Command::EnsureImage {
+                image: image.into(),
+                timeout,
+            },
+            timeout,
+        )
+        .await
     }
     async fn create(&self, spec: &ContainerSpec) -> Result<String, RuntimeError> {
-        self.call(Command::Create { spec: Box::new(spec.clone()) }, Duration::ZERO).await
+        self.call(
+            Command::Create {
+                spec: Box::new(spec.clone()),
+            },
+            Duration::ZERO,
+        )
+        .await
     }
     async fn start(&self, name: &str) -> Result<(), RuntimeError> {
-        self.call(Command::Start { name: name.into() }, Duration::ZERO).await
+        self.call(Command::Start { name: name.into() }, Duration::ZERO)
+            .await
     }
     async fn stop(&self, name: &str, signal: &str, grace: Duration) -> Result<(), RuntimeError> {
-        self.call(Command::Stop { name: name.into(), signal: signal.into(), grace }, grace).await
+        self.call(
+            Command::Stop {
+                name: name.into(),
+                signal: signal.into(),
+                grace,
+            },
+            grace,
+        )
+        .await
     }
     async fn kill(&self, name: &str) -> Result<(), RuntimeError> {
-        self.call(Command::Kill { name: name.into() }, Duration::ZERO).await
+        self.call(Command::Kill { name: name.into() }, Duration::ZERO)
+            .await
     }
     async fn pause(&self, name: &str) -> Result<(), RuntimeError> {
-        self.call(Command::Pause { name: name.into() }, Duration::ZERO).await
+        self.call(Command::Pause { name: name.into() }, Duration::ZERO)
+            .await
     }
     async fn unpause(&self, name: &str) -> Result<(), RuntimeError> {
-        self.call(Command::Unpause { name: name.into() }, Duration::ZERO).await
+        self.call(Command::Unpause { name: name.into() }, Duration::ZERO)
+            .await
     }
     async fn disable_restart(&self, name: &str) -> Result<(), RuntimeError> {
-        self.call(Command::DisableRestart { name: name.into() }, Duration::ZERO).await
+        self.call(
+            Command::DisableRestart { name: name.into() },
+            Duration::ZERO,
+        )
+        .await
     }
     async fn remove(&self, name: &str) -> Result<(), RuntimeError> {
-        self.call(Command::Remove { name: name.into() }, Duration::ZERO).await
+        self.call(Command::Remove { name: name.into() }, Duration::ZERO)
+            .await
     }
     async fn inspect(&self, name: &str) -> Result<Option<ContainerInfo>, RuntimeError> {
-        self.call(Command::Inspect { name: name.into() }, Duration::ZERO).await
+        self.call(Command::Inspect { name: name.into() }, Duration::ZERO)
+            .await
     }
     async fn list(&self, filters: &[String]) -> Result<Vec<ContainerInfo>, RuntimeError> {
-        self.call(Command::List { filters: filters.to_vec() }, Duration::ZERO).await
+        self.call(
+            Command::List {
+                filters: filters.to_vec(),
+            },
+            Duration::ZERO,
+        )
+        .await
     }
     async fn exec(
         &self,
@@ -206,15 +293,40 @@ impl ContainerRuntime for Frontend {
         timeout: Duration,
         max_output: usize,
     ) -> Result<ExecOutput, RuntimeError> {
-        self.call(Command::Exec { name: name.into(), command: command.to_vec(), timeout, max_output }, timeout).await
+        self.call(
+            Command::Exec {
+                name: name.into(),
+                command: command.to_vec(),
+                timeout,
+                max_output,
+            },
+            timeout,
+        )
+        .await
     }
-    fn logs(&self, name: &str, options: LogOptions) -> BoxStream<'static, Result<LogChunk, RuntimeError>> {
-        streams::logs(&self.socket, self.uid, name.into(), options, deadline(Duration::ZERO))
+    fn logs(
+        &self,
+        name: &str,
+        options: LogOptions,
+    ) -> BoxStream<'static, Result<LogChunk, RuntimeError>> {
+        streams::logs(
+            &self.socket,
+            self.uid,
+            name.into(),
+            options,
+            deadline(Duration::ZERO),
+        )
     }
     async fn stats(&self, name: &str) -> Result<Option<RawStats>, RuntimeError> {
-        self.call(Command::Stats { name: name.into() }, Duration::ZERO).await
+        self.call(Command::Stats { name: name.into() }, Duration::ZERO)
+            .await
     }
     fn events(&self, filters: &[String]) -> BoxStream<'static, Result<RuntimeEvent, RuntimeError>> {
-        streams::events(&self.socket, self.uid, filters.to_vec(), deadline(Duration::ZERO))
+        streams::events(
+            &self.socket,
+            self.uid,
+            filters.to_vec(),
+            deadline(Duration::ZERO),
+        )
     }
 }

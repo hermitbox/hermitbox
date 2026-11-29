@@ -7,7 +7,12 @@ import { sql } from 'drizzle-orm'
 import type { Db } from './database.ts'
 import { rows } from './sql.ts'
 
-export const events = (db: Db, sandbox: string, since?: string, after?: string) =>
+export const events = (
+  db: Db,
+  sandbox: string,
+  since?: string,
+  after?: string,
+) =>
   rows(
     db,
     sql`
@@ -37,7 +42,11 @@ export async function explanations(db: Db, sandbox: string) {
   const recent = await rows<{
     at: string
     kind: string
-    data: { source?: string; why?: string; considered?: { refusalKind?: string }[] }
+    data: {
+      source?: string
+      why?: string
+      considered?: { refusalKind?: string }[]
+    }
   }>(
     db,
     sql`SELECT at, kind, data FROM fleet_events WHERE workload=${sandbox}
@@ -46,23 +55,42 @@ export async function explanations(db: Db, sandbox: string) {
       ORDER BY at DESC, id DESC LIMIT 100`,
   )
   return recent.map(({ at, kind, data }) => {
-    const explain = (reason: string, message: string) => ({ at: new Date(at).toISOString(), reason, message })
+    const explain = (reason: string, message: string) => ({
+      at: new Date(at).toISOString(),
+      reason,
+      message,
+    })
     switch (kind) {
       case 'sandbox.sleep_requested':
         return explain('sleep_request', 'A request put the sandbox to sleep.')
       case 'sandbox.idle_slept':
-        return explain('idle_timeout', 'The sandbox slept after its idle timeout elapsed.')
+        return explain(
+          'idle_timeout',
+          'The sandbox slept after its idle timeout elapsed.',
+        )
       case 'sandbox.woken':
-        if (data.source === 'edge') return explain('edge_request', 'An incoming connection woke the sandbox.')
+        if (data.source === 'edge')
+          return explain(
+            'edge_request',
+            'An incoming connection woke the sandbox.',
+          )
         if (data.source === 'request')
-          return explain('wake_request', 'A start or wake request woke the sandbox.')
-        return explain('wake', 'The sandbox woke. The recorded event does not identify its trigger.')
+          return explain(
+            'wake_request',
+            'A start or wake request woke the sandbox.',
+          )
+        return explain(
+          'wake',
+          'The sandbox woke. The recorded event does not identify its trigger.',
+        )
       case 'placement.refused': {
         const refusals = [
           ...new Set(
             (data.considered ?? [])
               .map((c) => c.refusalKind)
-              .filter((c): c is string => c !== undefined && refusalClasses.has(c)),
+              .filter(
+                (c): c is string => c !== undefined && refusalClasses.has(c),
+              ),
           ),
         ]
         return {
@@ -76,7 +104,10 @@ export async function explanations(db: Db, sandbox: string) {
         }
       }
       case 'placement.restored':
-        return explain('placement_restored', 'The sandbox data was restored from an archive.')
+        return explain(
+          'placement_restored',
+          'The sandbox data was restored from an archive.',
+        )
       case 'placement.moved_for_room':
         return explain(
           'capacity_move',
@@ -84,17 +115,29 @@ export async function explanations(db: Db, sandbox: string) {
         )
       case 'placement.rehomed':
         if (data.why === 'recover')
-          return explain('host_recovery', 'The controller selected another host to recover this sandbox.')
-        return explain('new_placement', 'The controller assigned the sandbox to another host.')
+          return explain(
+            'host_recovery',
+            'The controller selected another host to recover this sandbox.',
+          )
+        return explain(
+          'new_placement',
+          'The controller assigned the sandbox to another host.',
+        )
       default:
         if (data.why === 'spec_changed')
-          return explain('spec_changed', 'The host restarted the sandbox to apply a changed specification.')
+          return explain(
+            'spec_changed',
+            'The host restarted the sandbox to apply a changed specification.',
+          )
         return data.why === 'resume_failed'
           ? explain(
               'resume_failed',
               'The host booted the sandbox because it could not resume its saved memory.',
             )
-          : explain('missing_copy', 'The runtime needed a fresh copy before it could start the sandbox.')
+          : explain(
+              'missing_copy',
+              'The runtime needed a fresh copy before it could start the sandbox.',
+            )
     }
   })
 }

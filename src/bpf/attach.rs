@@ -4,7 +4,9 @@
 //! A restarted daemon finds them by their pins and checks each link is still the one it made;
 //! detaching removes the pins, which detaches the programs and frees the maps. What the rules
 //! say is `rules.rs`; which cgroup and pin directory is `host.rs`.
-use super::object::{self, CONFIG_BYTES, Counter, CounterIndex, PROGRAMS, RULE_BYTES, Rule, SOCKET_BYTES};
+use super::object::{
+    self, CONFIG_BYTES, Counter, CounterIndex, PROGRAMS, RULE_BYTES, Rule, SOCKET_BYTES,
+};
 use aya::{
     EbpfLoader,
     maps::{Array, LpmTrie, Map, MapData, PerCpuArray, SkStorage, lpm_trie::Key},
@@ -68,10 +70,19 @@ const LOG_TAIL: usize = 1500;
 /// A verifier's refusal, with the end of the log that says why.
 fn load_error(name: &str, problem: aya::programs::ProgramError) -> String {
     match problem {
-        aya::programs::ProgramError::LoadError { io_error, verifier_log } => {
+        aya::programs::ProgramError::LoadError {
+            io_error,
+            verifier_log,
+        } => {
             let log = verifier_log.to_string();
-            let start = log.char_indices().map(|(index, _)| index).find(|index| log.len() - index <= LOG_TAIL);
-            format!("{REJECTED} {name}: {io_error}\n{}", &log[start.unwrap_or(log.len())..])
+            let start = log
+                .char_indices()
+                .map(|(index, _)| index)
+                .find(|index| log.len() - index <= LOG_TAIL);
+            format!(
+                "{REJECTED} {name}: {io_error}\n{}",
+                &log[start.unwrap_or(log.len())..]
+            )
         }
         other => error(&format!("loading {name}"), other),
     }
@@ -101,8 +112,14 @@ pub(crate) fn remove_pins(pins: &Path) -> Result<(), String> {
         Err(problem) => return Err(error("reading pins", problem)),
     };
     // Links first, so no program runs against a half-removed policy.
-    let mut paths: Vec<PathBuf> = entries.filter_map(|entry| entry.ok().map(|entry| entry.path())).collect();
-    paths.sort_by_key(|path| !path.file_name().is_some_and(|name| name.to_string_lossy().starts_with("link-")));
+    let mut paths: Vec<PathBuf> = entries
+        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+        .collect();
+    paths.sort_by_key(|path| {
+        !path
+            .file_name()
+            .is_some_and(|name| name.to_string_lossy().starts_with("link-"))
+    });
     for path in paths {
         match fs::remove_file(&path) {
             Ok(()) => {}
@@ -144,45 +161,75 @@ impl Programs {
         rules: &BTreeMap<Ipv6Net, Rule>,
         config: [u8; CONFIG_BYTES],
     ) -> Result<Self, String> {
-        let mut ebpf = EbpfLoader::new().load(elf).map_err(|problem| error("loading the object", problem))?;
+        let mut ebpf = EbpfLoader::new()
+            .load(elf)
+            .map_err(|problem| error("loading the object", problem))?;
         let take = |name: &str| -> Result<Map, String> {
-            let map = ebpf.take_map(name).ok_or_else(|| format!("the object has no {name} map"))?;
-            map.pin(map_pin(pins, name)).map_err(|problem| error(&format!("pinning {name}"), problem))?;
+            let map = ebpf
+                .take_map(name)
+                .ok_or_else(|| format!("the object has no {name} map"))?;
+            map.pin(map_pin(pins, name))
+                .map_err(|problem| error(&format!("pinning {name}"), problem))?;
             Ok(map)
         };
         let maps = object::MAPS.map(take);
         let mut programs = Self::from_maps(pins, maps, Vec::new())?;
         programs.write(rules, config)?;
-        let directory = fs::File::open(cgroup).map_err(|problem| error("opening the cgroup", problem))?;
+        let directory =
+            fs::File::open(cgroup).map_err(|problem| error("opening the cgroup", problem))?;
         for name in PROGRAMS {
-            let program = ebpf.program_mut(name).ok_or_else(|| format!("the object has no {name} program"))?;
+            let program = ebpf
+                .program_mut(name)
+                .ok_or_else(|| format!("the object has no {name} program"))?;
             let link = match program {
                 Program::CgroupSockAddr(program) => {
-                    program.load().map_err(|problem| load_error(name, problem))?;
+                    program
+                        .load()
+                        .map_err(|problem| load_error(name, problem))?;
                     let id = program.attach(&directory, LINKED);
-                    let link = program.take_link(id.map_err(|problem| error(&format!("attaching {name}"), problem))?);
+                    let link = program.take_link(
+                        id.map_err(|problem| error(&format!("attaching {name}"), problem))?,
+                    );
                     FdLink::try_from(link.map_err(|problem| error(name, problem))?)
                 }
                 Program::CgroupSock(program) => {
-                    program.load().map_err(|problem| load_error(name, problem))?;
+                    program
+                        .load()
+                        .map_err(|problem| load_error(name, problem))?;
                     let id = program.attach(&directory, LINKED);
-                    let link = program.take_link(id.map_err(|problem| error(&format!("attaching {name}"), problem))?);
+                    let link = program.take_link(
+                        id.map_err(|problem| error(&format!("attaching {name}"), problem))?,
+                    );
                     FdLink::try_from(link.map_err(|problem| error(name, problem))?)
                 }
                 Program::CgroupSkb(program) => {
-                    program.load().map_err(|problem| load_error(name, problem))?;
-                    let direction =
-                        if name == "ingress" { CgroupSkbAttachType::Ingress } else { CgroupSkbAttachType::Egress };
+                    program
+                        .load()
+                        .map_err(|problem| load_error(name, problem))?;
+                    let direction = if name == "ingress" {
+                        CgroupSkbAttachType::Ingress
+                    } else {
+                        CgroupSkbAttachType::Egress
+                    };
                     let id = program.attach(&directory, direction, LINKED);
-                    let link = program.take_link(id.map_err(|problem| error(&format!("attaching {name}"), problem))?);
+                    let link = program.take_link(
+                        id.map_err(|problem| error(&format!("attaching {name}"), problem))?,
+                    );
                     FdLink::try_from(link.map_err(|problem| error(name, problem))?)
                 }
                 _ => return Err(format!("{name} is not a cgroup program")),
             }
             .map_err(|problem| error(&format!("{name} has no kernel link"), problem))?;
-            let info = link.info().map_err(|problem| error(&format!("reading {name}'s link"), problem))?;
-            link.pin(link_pin(pins, name)).map_err(|problem| error(&format!("pinning {name}"), problem))?;
-            programs.attachments.push(Attachment { program: name.into(), link: info.id(), id: info.program_id() });
+            let info = link
+                .info()
+                .map_err(|problem| error(&format!("reading {name}'s link"), problem))?;
+            link.pin(link_pin(pins, name))
+                .map_err(|problem| error(&format!("pinning {name}"), problem))?;
+            programs.attachments.push(Attachment {
+                program: name.into(),
+                link: info.id(),
+                id: info.program_id(),
+            });
         }
         Ok(programs)
     }
@@ -200,7 +247,8 @@ impl Programs {
             owners: SkStorage::try_from(owners?).map_err(|problem| error("owners", problem))?,
             _sockets: SkStorage::try_from(sockets?).map_err(|problem| error("sockets", problem))?,
             _peers: peers?,
-            counters: PerCpuArray::try_from(counters?).map_err(|problem| error("counters", problem))?,
+            counters: PerCpuArray::try_from(counters?)
+                .map_err(|problem| error("counters", problem))?,
             attachments,
         })
     }
@@ -214,14 +262,19 @@ impl Programs {
             let link: FdLink = PinnedLink::from_pin(link_pin(pins, &attachment.program))
                 .map_err(|problem| error(&format!("{}'s pin", attachment.program), problem))?
                 .into();
-            let info = link.info().map_err(|problem| error(&format!("{}'s link", attachment.program), problem))?;
+            let info = link
+                .info()
+                .map_err(|problem| error(&format!("{}'s link", attachment.program), problem))?;
             if info.id() != attachment.link || info.program_id() != attachment.id {
-                return Err(format!("{}'s link is not the one this daemon attached", attachment.program));
+                return Err(format!(
+                    "{}'s link is not the one this daemon attached",
+                    attachment.program
+                ));
             }
         }
         let open = |name: &str| -> Result<Map, String> {
-            let data =
-                MapData::from_pin(map_pin(pins, name)).map_err(|problem| error(&format!("{name}'s pin"), problem))?;
+            let data = MapData::from_pin(map_pin(pins, name))
+                .map_err(|problem| error(&format!("{name}'s pin"), problem))?;
             Map::from_map_data(data).map_err(|problem| error(name, problem))
         };
         Self::from_maps(pins, object::MAPS.map(open), recorded.to_vec())
@@ -229,19 +282,33 @@ impl Programs {
 
     /// Replaces every rule and the gateway's ports. Rules no longer wanted are removed after the
     /// new ones are in, so no lookup misses in between.
-    pub(crate) fn write(&mut self, rules: &BTreeMap<Ipv6Net, Rule>, config: [u8; CONFIG_BYTES]) -> Result<(), String> {
+    pub(crate) fn write(
+        &mut self,
+        rules: &BTreeMap<Ipv6Net, Rule>,
+        config: [u8; CONFIG_BYTES],
+    ) -> Result<(), String> {
         if rules.len() > object::MAX_RULES {
-            return Err(format!("the policy needs {} prefixes; at most {} fit", rules.len(), object::MAX_RULES));
+            return Err(format!(
+                "the policy needs {} prefixes; at most {} fit",
+                rules.len(),
+                object::MAX_RULES
+            ));
         }
-        self.config.set(0, &config, 0).map_err(|problem| error("writing the gateway", problem))?;
+        self.config
+            .set(0, &config, 0)
+            .map_err(|problem| error("writing the gateway", problem))?;
         for (prefix, rule) in rules {
-            let bytes = rule.bytes().ok_or_else(|| format!("{prefix} has too many port ranges"))?;
+            let bytes = rule
+                .bytes()
+                .ok_or_else(|| format!("{prefix} has too many port ranges"))?;
             self.rules
                 .insert(&key(prefix), &bytes, 0)
                 .map_err(|problem| error(&format!("writing {prefix}"), problem))?;
         }
-        let wanted: std::collections::BTreeSet<(u32, [u8; 16])> =
-            rules.keys().map(|prefix| (u32::from(prefix.prefix_len()), prefix.network().octets())).collect();
+        let wanted: std::collections::BTreeSet<(u32, [u8; 16])> = rules
+            .keys()
+            .map(|prefix| (u32::from(prefix.prefix_len()), prefix.network().octets()))
+            .collect();
         let stale: Vec<Key<[u8; 16]>> = self
             .rules
             .keys()
@@ -249,20 +316,29 @@ impl Programs {
             .filter(|key| !wanted.contains(&(key.prefix_len(), key.data())))
             .collect();
         for key in stale {
-            self.rules.remove(&key).map_err(|problem| error("removing a stale rule", problem))?;
+            self.rules
+                .remove(&key)
+                .map_err(|problem| error("removing a stale rule", problem))?;
         }
         Ok(())
     }
 
     /// Marks a socket hermitboxd serves this sandbox, so its programs let the sandbox reach it.
     pub(crate) fn admit_gateway(&mut self, socket: &impl AsRawFd) -> Result<(), String> {
-        self.owners.insert(socket, &object::ROLE_GATEWAY, 0).map_err(|problem| error("marking a gateway", problem))
+        self.owners
+            .insert(socket, &object::ROLE_GATEWAY, 0)
+            .map_err(|problem| error("marking a gateway", problem))
     }
 
     pub(crate) fn counts(&self) -> Result<Counts, String> {
         let read = |index: CounterIndex| -> Result<Counter, String> {
-            let values = self.counters.get(&(index as u32), 0).map_err(|problem| error("reading counters", problem))?;
-            Ok(values.iter().fold([0, 0], |sum, value| [sum[0] + value[0], sum[1] + value[1]]))
+            let values = self
+                .counters
+                .get(&(index as u32), 0)
+                .map_err(|problem| error("reading counters", problem))?;
+            Ok(values
+                .iter()
+                .fold([0, 0], |sum, value| [sum[0] + value[0], sum[1] + value[1]]))
         };
         Ok(Counts {
             ingress: read(CounterIndex::Ingress)?,

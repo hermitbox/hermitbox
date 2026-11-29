@@ -7,9 +7,16 @@ use serde_json::Value;
 use std::{path::Path, process::Stdio};
 use tokio::{io::AsyncReadExt, process::Command, time::Instant};
 
-pub(super) async fn read(mut output: impl tokio::io::AsyncRead + Unpin, limit: usize) -> Result<Value, RuntimeError> {
+pub(super) async fn read(
+    mut output: impl tokio::io::AsyncRead + Unpin,
+    limit: usize,
+) -> Result<Value, RuntimeError> {
     let mut bytes = Vec::new();
-    (&mut output).take(limit as u64 + 1).read_to_end(&mut bytes).await.map_err(error)?;
+    (&mut output)
+        .take(limit as u64 + 1)
+        .read_to_end(&mut bytes)
+        .await
+        .map_err(error)?;
     if bytes.len() > limit {
         return Err(error("VM packet helper output exceeds its bound"));
     }
@@ -28,10 +35,17 @@ pub(super) async fn load(program: &Path, deadline: Instant) -> Result<Value, Run
         .spawn()
         .map_err(error)?;
     tokio::time::timeout_at(deadline, async {
-        let output = metadata.stdout.take().ok_or_else(|| error("Missing packet helper metadata pipe"))?;
+        let output = metadata
+            .stdout
+            .take()
+            .ok_or_else(|| error("Missing packet helper metadata pipe"))?;
         let metadata_value = read(output, hermitbox_agent::contract::MAX_REQUEST_BYTES).await?;
-        if !metadata.wait().await.map_err(error)?.success() || !metadata_value["production"].is_object() {
-            return Err(error("VM packet helper did not export its production profile"));
+        if !metadata.wait().await.map_err(error)?.success()
+            || !metadata_value["production"].is_object()
+        {
+            return Err(error(
+                "VM packet helper did not export its production profile",
+            ));
         }
         Ok(metadata_value["production"].clone())
     })
@@ -45,7 +59,11 @@ pub(super) fn guest(
     unrestricted: bool,
 ) -> Result<hermitbox_agent::vm_boot::Network, RuntimeError> {
     use hermitbox_agent::vm_boot::{self, NetworkPolicy, Redirect};
-    let text = |name: &str| profile[name].as_str().ok_or_else(|| error("VM packet helper omitted its network profile"));
+    let text = |name: &str| {
+        profile[name]
+            .as_str()
+            .ok_or_else(|| error("VM packet helper omitted its network profile"))
+    };
     let port = |name: &str| {
         profile[name]
             .as_u64()
@@ -65,9 +83,18 @@ pub(super) fn guest(
         policy: Some(NetworkPolicy {
             unrestricted,
             host: text("host")?.parse().map_err(error)?,
-            http: Redirect { source: port("http")?, target: ports.http },
-            tls: Redirect { source: port("tls")?, target: ports.tls },
-            dns: Redirect { source: port("dns")?, target: ports.dns },
+            http: Redirect {
+                source: port("http")?,
+                target: ports.http,
+            },
+            tls: Redirect {
+                source: port("tls")?,
+                target: ports.tls,
+            },
+            dns: Redirect {
+                source: port("dns")?,
+                target: ports.dns,
+            },
             dhcp_client: port("dhcpClient")?,
             dhcp_server: port("dhcpServer")?,
         }),

@@ -9,7 +9,10 @@ import { join } from 'node:path'
 import { StatusCodes } from 'http-status-codes'
 
 test('engine acquisition uses authenticated mirror bytes and refuses corruption from every source', async () => {
-  const script = readFileSync(new URL('../../scripts/setup-test-engine.sh', import.meta.url), 'utf8')
+  const script = readFileSync(
+    new URL('../../scripts/setup-test-engine.sh', import.meta.url),
+    'utf8',
+  )
   const fetch = script.match(/^fetch\(\) \{\n[\s\S]*?^\}/m)?.[0]
   if (!fetch) throw new Error('The engine acquisition function is missing')
   const directory = mkdtempSync(join(tmpdir(), 'hermitbox-engine-fetch-'))
@@ -22,7 +25,8 @@ test('engine acquisition uses authenticated mirror bytes and refuses corruption 
     fetch(request) {
       const path = new URL(request.url).pathname
       requests.push(path)
-      if (path === '/missing') return new Response(null, { status: StatusCodes.NOT_FOUND })
+      if (path === '/missing')
+        return new Response(null, { status: StatusCodes.NOT_FOUND })
       return new Response(path === '/valid' ? content : 'corrupted package')
     },
   })
@@ -56,11 +60,20 @@ test('engine acquisition uses authenticated mirror bytes and refuses corruption 
     for (const primary of ['/missing', '/corrupt']) {
       const result = await acquire(primary, '/valid', primary.slice(1))
       expect(result.code, result.stderr).toBe(0)
-      expect(new Uint8Array(await Bun.file(result.output).arrayBuffer())).toEqual(content)
+      expect(
+        new Uint8Array(await Bun.file(result.output).arrayBuffer()),
+      ).toEqual(content)
     }
     const refused = await acquire('/corrupt', '/corrupt', 'refused')
     expect(refused.code).not.toBe(0)
-    expect(requests).toEqual(['/missing', '/valid', '/corrupt', '/valid', '/corrupt', '/corrupt'])
+    expect(requests).toEqual([
+      '/missing',
+      '/valid',
+      '/corrupt',
+      '/valid',
+      '/corrupt',
+      '/corrupt',
+    ])
   } finally {
     server.stop(true)
     rmSync(directory, { recursive: true, force: true })

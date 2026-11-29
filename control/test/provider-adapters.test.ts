@@ -37,7 +37,10 @@ test('Hetzner attaches the explicit network/firewall and sends bootstrap only in
         },
         { status: StatusCodes.CREATED },
       )
-    return Response.json({ servers: [], meta: { pagination: { next_page: null } } })
+    return Response.json({
+      servers: [],
+      meta: { pagination: { next_page: null } },
+    })
   }) as typeof fetch
   const p = new HetznerProvider({
     token: 'test-provider-token',
@@ -78,7 +81,8 @@ test('Hetzner offers its arm64 server types beside x86, each named by its archit
   })
   const send = (async (input) => {
     const path = new URL(String(input)).pathname
-    if (path.endsWith('/pricing')) return Response.json({ pricing: { currency: 'TEST' } })
+    if (path.endsWith('/pricing'))
+      return Response.json({ pricing: { currency: 'TEST' } })
     return Response.json({
       server_types: [type('cx-test', 'x86', 2), type('cax-test', 'arm', 2)],
       meta: { pagination: { next_page: null } },
@@ -124,7 +128,13 @@ test('Boat keeps bootstrap contents out of command arguments and uses native cre
       headers.push(new Headers(options.headers))
       expect(body.noEnv).toBe(true)
       return Response.json({
-        sandbox: { id: 'bx_23456789', name: 'test', type: 'small', state: 'ready', labels: body.labels },
+        sandbox: {
+          id: 'bx_23456789',
+          name: 'test',
+          type: 'small',
+          state: 'ready',
+          labels: body.labels,
+        },
       })
     }
     return Response.json({ sandboxes: [], pageInfo: { hasMore: false } })
@@ -160,7 +170,10 @@ test('manual SSH preserves host verification and keeps join bytes on stdin', asy
       return ''
     },
   })
-  await p.acquire('default', shape, 'request', { line: 'echo JOIN_SECRET', allowedImages: ['alpine:'] })
+  await p.acquire('default', shape, 'request', {
+    line: 'echo JOIN_SECRET',
+    allowedImages: ['alpine:'],
+  })
   expect(args).toContain('StrictHostKeyChecking=yes')
   expect(args.join(' ')).not.toContain('JOIN_SECRET')
   expect(stdin).toContain('JOIN_SECRET')

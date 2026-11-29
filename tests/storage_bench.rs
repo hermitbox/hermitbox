@@ -50,7 +50,11 @@ fn world(root: &Path, megabytes: usize) {
     }
     fs::create_dir_all(root.join("world/playerdata")).unwrap();
     for i in 0..2000 {
-        fs::write(root.join(format!("world/playerdata/{i:08x}.dat")), noise(2048)).unwrap();
+        fs::write(
+            root.join(format!("world/playerdata/{i:08x}.dat")),
+            noise(2048),
+        )
+        .unwrap();
     }
     fs::write(root.join("server.properties"), "level-name=world\n").unwrap();
     fs::create_dir_all(root.join("libraries")).unwrap();
@@ -61,7 +65,11 @@ fn world(root: &Path, megabytes: usize) {
 /// files and works through every byte. The seconds it took.
 fn boot(root: &Path) -> f64 {
     let mut files = vec![root.join("libraries/server.jar")];
-    files.extend(fs::read_dir(root.join("world/playerdata")).unwrap().map(|entry| entry.unwrap().path()));
+    files.extend(
+        fs::read_dir(root.join("world/playerdata"))
+            .unwrap()
+            .map(|entry| entry.unwrap().path()),
+    );
     let started = Instant::now();
     let mut hasher = Sha256::new();
     for _ in 0..BOOT_ROUNDS {
@@ -90,7 +98,11 @@ fn boot_beside_exports(data: &Path, spools: &Path, level: bool) -> f64 {
                         if std::mem::take(&mut first) {
                             started.fetch_add(1, Ordering::Relaxed);
                         }
-                        if done.load(Ordering::Relaxed) { Err("the boot is over".into()) } else { Ok(()) }
+                        if done.load(Ordering::Relaxed) {
+                            Err("the boot is over".into())
+                        } else {
+                            Ok(())
+                        }
                     });
                     let _ = fs::remove_file(&spool);
                     round += 1;
@@ -120,20 +132,36 @@ fn free(path: &Path) -> u64 {
 #[test]
 #[ignore = "a benchmark: run it on purpose, on the disk it should measure"]
 fn snapshot_archive_and_restore_costs() {
-    let megabytes: usize = std::env::var("BENCH_WORLD_MB").ok().and_then(|v| v.parse().ok()).unwrap_or(1024);
-    let base = std::env::var("BENCH_DIR").map(Into::into).unwrap_or_else(|_| std::env::temp_dir());
+    let megabytes: usize = std::env::var("BENCH_WORLD_MB")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(1024);
+    let base = std::env::var("BENCH_DIR")
+        .map(Into::into)
+        .unwrap_or_else(|_| std::env::temp_dir());
     let dir = tempfile::tempdir_in(base).unwrap();
     let data = dir.path().join("data");
     fs::create_dir(&data).unwrap();
     world(&data, megabytes);
-    let me = (rustix::process::getuid().as_raw(), rustix::process::getgid().as_raw());
+    let me = (
+        rustix::process::getuid().as_raw(),
+        rustix::process::getgid().as_raw(),
+    );
     let mb = |bytes: u64| bytes as f64 / (1024.0 * 1024.0);
     let rate = |bytes: u64, secs: f64| mb(bytes) / secs;
-    println!("world: {:.0} MB on disk, reflink: {}", mb(used(&data)), hermitboxd::tree::reflink_supported(dir.path()));
+    println!(
+        "world: {:.0} MB on disk, reflink: {}",
+        mb(used(&data)),
+        hermitboxd::tree::reflink_supported(dir.path())
+    );
 
     let before = free(dir.path());
     let started = Instant::now();
-    let copied = hermitboxd::tree::copy_tree(&data, &dir.path().join("snapshot"), None, &[], &mut |_| Ok(())).unwrap();
+    let copied =
+        hermitboxd::tree::copy_tree(&data, &dir.path().join("snapshot"), None, &[], &mut |_| {
+            Ok(())
+        })
+        .unwrap();
     let took = started.elapsed().as_secs_f64();
     println!(
         "snapshot: {:.2} s ({:.0} MB/s), method {}, {} files, disk taken {:.0} MB",
@@ -145,9 +173,13 @@ fn snapshot_archive_and_restore_costs() {
     );
 
     let started = Instant::now();
-    let packed =
-        hermitboxd::tarball::pack(&dir.path().join("snapshot"), &dir.path().join("all.tar.gz"), &[], &mut |_| Ok(()))
-            .unwrap();
+    let packed = hermitboxd::tarball::pack(
+        &dir.path().join("snapshot"),
+        &dir.path().join("all.tar.gz"),
+        &[],
+        &mut |_| Ok(()),
+    )
+    .unwrap();
     let took = started.elapsed().as_secs_f64();
     println!(
         "archive (everything): {:.2} s ({:.0} MB/s in), {:.0} MB out, {} entries",
@@ -158,18 +190,34 @@ fn snapshot_archive_and_restore_costs() {
     );
 
     let started = Instant::now();
-    let moved =
-        hermitboxd::tarball::pack(&data, &dir.path().join("move.tar.gz"), &["libraries".to_owned()], &mut |_| Ok(()))
-            .unwrap();
+    let moved = hermitboxd::tarball::pack(
+        &data,
+        &dir.path().join("move.tar.gz"),
+        &["libraries".to_owned()],
+        &mut |_| Ok(()),
+    )
+    .unwrap();
     let took = started.elapsed().as_secs_f64();
-    println!("archive (a move, without libraries/): {:.2} s, {:.0} MB out", took, mb(moved.size_bytes));
+    println!(
+        "archive (a move, without libraries/): {:.2} s, {:.0} MB out",
+        took,
+        mb(moved.size_bytes)
+    );
 
     let started = Instant::now();
-    let unpacked =
-        hermitboxd::tarball::unpack(&dir.path().join("all.tar.gz"), &dir.path().join("restored"), me, &mut |_| Ok(()))
-            .unwrap();
+    let unpacked = hermitboxd::tarball::unpack(
+        &dir.path().join("all.tar.gz"),
+        &dir.path().join("restored"),
+        me,
+        &mut |_| Ok(()),
+    )
+    .unwrap();
     let took = started.elapsed().as_secs_f64();
-    println!("restore from an archive: {:.2} s ({:.0} MB/s out)", took, rate(unpacked.bytes, took));
+    println!(
+        "restore from an archive: {:.2} s ({:.0} MB/s out)",
+        took,
+        rate(unpacked.bytes, took)
+    );
 
     let started = Instant::now();
     hermitboxd::tree::copy_tree(

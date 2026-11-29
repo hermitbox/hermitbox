@@ -86,12 +86,18 @@ impl Relays {
         runtime: &DockerRuntime,
         info: &ContainerInspectResponse,
     ) -> Result<(), RuntimeError> {
-        let Some(encoded) =
-            info.config.as_ref().and_then(|c| c.labels.as_ref()).and_then(|l| l.get(LABEL_INTERNAL_BINDINGS))
+        let Some(encoded) = info
+            .config
+            .as_ref()
+            .and_then(|c| c.labels.as_ref())
+            .and_then(|l| l.get(LABEL_INTERNAL_BINDINGS))
         else {
             return Ok(());
         };
-        let id = info.id.as_deref().ok_or_else(|| error("missing container identity"))?;
+        let id = info
+            .id
+            .as_deref()
+            .ok_or_else(|| error("missing container identity"))?;
         let name = info.name.as_deref().unwrap_or(id).trim_start_matches('/');
         if info.state.as_ref().and_then(|s| s.running) != Some(true) {
             self.stop(id).await;
@@ -117,7 +123,10 @@ impl Relays {
         if bindings.is_empty() {
             return Ok(());
         }
-        let start = info.state.as_ref().and_then(|state| state.started_at.clone());
+        let start = info
+            .state
+            .as_ref()
+            .and_then(|state| state.started_at.clone());
         let mut held = self.held.lock().await;
         if held.get(id).is_some_and(|lease| lease.start == start) {
             return Ok(());
@@ -146,7 +155,11 @@ impl Relays {
                             n.ip_address
                                 .as_deref()
                                 .and_then(|v| v.parse::<IpAddr>().ok())
-                                .or_else(|| n.global_ipv6_address.as_deref().and_then(|v| v.parse().ok()))
+                                .or_else(|| {
+                                    n.global_ipv6_address
+                                        .as_deref()
+                                        .and_then(|v| v.parse().ok())
+                                })
                         })
                     })
                     .ok_or_else(|| error("missing private container address"))
@@ -174,7 +187,12 @@ impl Relays {
             }
         }
 
-        let lease = Lease { name: name.into(), start, cancel: CancellationToken::new(), tasks: TaskTracker::new() };
+        let lease = Lease {
+            name: name.into(),
+            start,
+            cancel: CancellationToken::new(),
+            tasks: TaskTracker::new(),
+        };
         for (listener, target) in listeners {
             let cancel = lease.cancel.clone();
             let capacity = self.capacity.clone();
@@ -208,7 +226,8 @@ fn declared(
     if record.spec.network != crate::protocol::NetworkMode::None {
         return Ok(Vec::new());
     }
-    let bindings = bindings.map_err(|_| error("network-policy private binding record is malformed"))?;
+    let bindings =
+        bindings.map_err(|_| error("network-policy private binding record is malformed"))?;
     if !bindings.iter().all(|binding| {
         record.ports.iter().any(|port| {
             port.container_port == binding.container_port
@@ -216,7 +235,9 @@ fn declared(
                 && port.protocol == binding.protocol
         })
     }) {
-        return Err(error("network-policy private bindings do not match the host-written port record"));
+        return Err(error(
+            "network-policy private bindings do not match the host-written port record",
+        ));
     }
     Ok(bindings)
 }
@@ -347,7 +368,11 @@ async fn udp_peer(
     target: SocketAddr,
     mut input: mpsc::Receiver<Vec<u8>>,
 ) -> std::io::Result<()> {
-    let bind = if target.is_ipv4() { "0.0.0.0:0" } else { "[::]:0" };
+    let bind = if target.is_ipv4() {
+        "0.0.0.0:0"
+    } else {
+        "[::]:0"
+    };
     let socket = UdpSocket::bind(bind).await?;
     socket.connect(target).await?;
     let mut response = vec![0; DATAGRAM_BYTES];
@@ -391,13 +416,21 @@ mod tests {
         client.read_exact(&mut reply).await.unwrap();
         assert_eq!(&reply, b"reply");
         cancel.cancel();
-        assert_eq!(tokio::time::timeout(Duration::from_secs(1), client.read(&mut reply)).await.unwrap().unwrap(), 0);
+        assert_eq!(
+            tokio::time::timeout(Duration::from_secs(1), client.read(&mut reply))
+                .await
+                .unwrap()
+                .unwrap(),
+            0
+        );
     }
     /// A running container carrying the supplied bindings and optional node record.
     fn container(label: &str, record: Option<&str>) -> ContainerInspectResponse {
         use bollard::models::{ContainerConfig, ContainerState, EndpointSettings, NetworkSettings};
-        let endpoint =
-            EndpointSettings { ip_address: Some(std::net::Ipv4Addr::LOCALHOST.to_string()), ..Default::default() };
+        let endpoint = EndpointSettings {
+            ip_address: Some(std::net::Ipv4Addr::LOCALHOST.to_string()),
+            ..Default::default()
+        };
         let mut labels = HashMap::from([(LABEL_INTERNAL_BINDINGS.to_owned(), label.to_owned())]);
         if let Some(record) = record {
             labels.insert(LABEL_RECORD.to_owned(), record.to_owned());
@@ -405,8 +438,14 @@ mod tests {
         ContainerInspectResponse {
             id: Some("owned".into()),
             name: Some("/owned".into()),
-            state: Some(ContainerState { running: Some(true), ..Default::default() }),
-            config: Some(ContainerConfig { labels: Some(labels), ..Default::default() }),
+            state: Some(ContainerState {
+                running: Some(true),
+                ..Default::default()
+            }),
+            config: Some(ContainerConfig {
+                labels: Some(labels),
+                ..Default::default()
+            }),
             network_settings: Some(NetworkSettings {
                 networks: Some(HashMap::from([("attached".to_owned(), endpoint)])),
                 ..Default::default()
@@ -416,7 +455,9 @@ mod tests {
     }
 
     async fn listens(port: u16) -> bool {
-        TcpStream::connect((std::net::Ipv4Addr::LOCALHOST, port)).await.is_ok()
+        TcpStream::connect((std::net::Ipv4Addr::LOCALHOST, port))
+            .await
+            .is_ok()
     }
 
     #[tokio::test(flavor = "current_thread")]
@@ -432,18 +473,26 @@ mod tests {
         let udp_address = reserved_udp.local_addr().unwrap();
         let blocker = std::net::TcpListener::bind((loopback, 0)).unwrap();
         let blocked_address = blocker.local_addr().unwrap();
-        let bindings =
-            [(tcp_address, Proto::Tcp, 8080), (udp_address, Proto::Udp, 8081), (blocked_address, Proto::Tcp, 8082)]
-                .map(|(address, protocol, container_port)| PortBinding {
-                    container_port,
-                    protocol,
-                    host_ips: vec![address.ip()],
-                    host_port: address.port(),
-                });
+        let bindings = [
+            (tcp_address, Proto::Tcp, 8080),
+            (udp_address, Proto::Udp, 8081),
+            (blocked_address, Proto::Tcp, 8082),
+        ]
+        .map(|(address, protocol, container_port)| PortBinding {
+            container_port,
+            protocol,
+            host_ips: vec![address.ip()],
+            host_port: address.port(),
+        });
         let label = serde_json::to_string(&bindings).unwrap();
         let record = crate::labels::private_record("fixture", &bindings);
         drop((reserved_tcp, reserved_udp));
-        assert!(relays.ensure(&runtime, &container(&label, Some(&record))).await.is_err());
+        assert!(
+            relays
+                .ensure(&runtime, &container(&label, Some(&record)))
+                .await
+                .is_err()
+        );
 
         // Try immediately, before a detached task can observe cancellation on this executor.
         let rebound_tcp = std::net::TcpListener::bind(tcp_address);
@@ -451,8 +500,14 @@ mod tests {
         let unrecorded = relays.held.lock().await.is_empty();
         relays.stop("owned").await;
         assert!(unrecorded, "A partial relay must not be recorded");
-        drop(rebound_tcp.expect("The earlier TCP listener must be released before setup reports failure"));
-        drop(rebound_udp.expect("The earlier UDP socket must be released before setup reports failure"));
+        drop(
+            rebound_tcp
+                .expect("The earlier TCP listener must be released before setup reports failure"),
+        );
+        drop(
+            rebound_udp
+                .expect("The earlier UDP socket must be released before setup reports failure"),
+        );
     }
 
     #[tokio::test]
@@ -466,7 +521,10 @@ mod tests {
         let metadata_calls = Arc::new(AtomicUsize::new(0));
         let calls = metadata_calls.clone();
         let app = Router::new()
-            .route("/containers/owned/json", get(|| async { Json(container("[]", None)) }))
+            .route(
+                "/containers/owned/json",
+                get(|| async { Json(container("[]", None)) }),
+            )
             .fallback(move || {
                 let calls = calls.clone();
                 async move {
@@ -479,11 +537,20 @@ mod tests {
         let cancel = CancellationToken::new();
         runtime.relays.held.lock().await.insert(
             "owned".into(),
-            Lease { name: "owned".into(), start: None, cancel: cancel.clone(), tasks: TaskTracker::new() },
+            Lease {
+                name: "owned".into(),
+                start: None,
+                cancel: cancel.clone(),
+                tasks: TaskTracker::new(),
+            },
         );
 
         let inspected = runtime.inspect("owned").await;
-        assert_eq!(metadata_calls.load(Ordering::Relaxed), 0, "empty bindings queried metadata: {inspected:?}");
+        assert_eq!(
+            metadata_calls.load(Ordering::Relaxed),
+            0,
+            "empty bindings queried metadata: {inspected:?}"
+        );
         assert_eq!(inspected.unwrap().unwrap().id, "owned");
         assert!(cancel.is_cancelled());
         assert!(runtime.relays.held.lock().await.is_empty());
@@ -496,8 +563,11 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let runtime = DockerRuntime::new(&directory.path().join("unused.sock")).unwrap();
         *runtime.info.lock().unwrap() = Some(super::super::RuntimeInfo::default());
-        let port =
-            std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).unwrap().local_addr().unwrap().port();
+        let port = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
         let binding = PortBinding {
             container_port: 8080,
             protocol: Proto::Tcp,
@@ -506,27 +576,55 @@ mod tests {
         };
         let label = serde_json::to_string(std::slice::from_ref(&binding)).unwrap();
         let record = crate::labels::private_record("fixture", std::slice::from_ref(&binding));
-        relays.ensure(&runtime, &container(&label, Some(&record))).await.unwrap();
+        relays
+            .ensure(&runtime, &container(&label, Some(&record)))
+            .await
+            .unwrap();
         assert!(listens(port).await);
         let mut mismatch = binding;
         mismatch.container_port += 1;
         let mismatched = serde_json::to_string(&[mismatch]).unwrap();
-        assert!(relays.ensure(&runtime, &container(&mismatched, Some(&record))).await.is_err());
-        assert!(!listens(port).await, "a mismatched record must retire its listener");
-        assert!(relays.ensure(&runtime, &container("malformed", Some(&record))).await.is_err());
+        assert!(
+            relays
+                .ensure(&runtime, &container(&mismatched, Some(&record)))
+                .await
+                .is_err()
+        );
+        assert!(
+            !listens(port).await,
+            "a mismatched record must retire its listener"
+        );
+        assert!(
+            relays
+                .ensure(&runtime, &container("malformed", Some(&record)))
+                .await
+                .is_err()
+        );
 
         let mut historical: LabelRecord = serde_json::from_str(&record).unwrap();
         historical.spec.network = crate::protocol::NetworkMode::Internet;
         historical.spec_digest = historical.spec.digest();
         let historical = serde_json::to_string(&historical).unwrap();
         for untrusted in [None, Some(historical.as_str())] {
-            relays.ensure(&runtime, &container(&label, untrusted)).await.unwrap();
+            relays
+                .ensure(&runtime, &container(&label, untrusted))
+                .await
+                .unwrap();
             assert!(!listens(port).await);
-            relays.ensure(&runtime, &container("malformed", untrusted)).await.unwrap();
+            relays
+                .ensure(&runtime, &container("malformed", untrusted))
+                .await
+                .unwrap();
         }
 
-        *runtime.info.lock().unwrap() = Some(super::super::RuntimeInfo { podman: true, ..Default::default() });
-        relays.ensure(&runtime, &container(&label, Some(&record))).await.unwrap();
+        *runtime.info.lock().unwrap() = Some(super::super::RuntimeInfo {
+            podman: true,
+            ..Default::default()
+        });
+        relays
+            .ensure(&runtime, &container(&label, Some(&record)))
+            .await
+            .unwrap();
         assert!(!listens(port).await, "Podman owns its published ingress");
     }
 
@@ -548,10 +646,16 @@ mod tests {
             client.send_to(text, address).await.unwrap();
             let mut bytes = [0; 8];
             let (size, from) =
-                tokio::time::timeout(Duration::from_secs(1), backend.recv_from(&mut bytes)).await.unwrap().unwrap();
+                tokio::time::timeout(Duration::from_secs(1), backend.recv_from(&mut bytes))
+                    .await
+                    .unwrap()
+                    .unwrap();
             backend.send_to(&bytes[..size], from).await.unwrap();
             let (size, _) =
-                tokio::time::timeout(Duration::from_secs(1), client.recv_from(&mut bytes)).await.unwrap().unwrap();
+                tokio::time::timeout(Duration::from_secs(1), client.recv_from(&mut bytes))
+                    .await
+                    .unwrap()
+                    .unwrap();
             assert_eq!(&bytes[..size], text);
         }
         cancel.cancel();

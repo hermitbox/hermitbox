@@ -13,21 +13,18 @@ describe('partPlan', () => {
     expect(MAX_PUT_BYTES).toBe(5 * GIB - 5 * MIB)
   })
 
-  test.each([
-    MAX_PUT_BYTES + 1,
-    6 * GIB,
-    50 * GIB,
-    300 * GIB,
-    30 * 1024 * GIB,
-  ])('an archive of %d bytes fits its parts, whole MiB each, within what S3 and R2 take', (size) => {
-    const { partSize, count } = partPlan(size)
-    expect(partSize % MIB).toBe(0)
-    expect(partSize).toBeGreaterThanOrEqual(8 * MIB)
-    expect(partSize).toBeLessThanOrEqual(4 * GIB)
-    expect(count).toBeLessThanOrEqual(10_000)
-    // Room for an archive packed again a little larger.
-    expect(partSize * count).toBeGreaterThan(size * 1.03)
-  })
+  test.each([MAX_PUT_BYTES + 1, 6 * GIB, 50 * GIB, 300 * GIB, 30 * 1024 * GIB])(
+    'an archive of %d bytes fits its parts, whole MiB each, within what S3 and R2 take',
+    (size) => {
+      const { partSize, count } = partPlan(size)
+      expect(partSize % MIB).toBe(0)
+      expect(partSize).toBeGreaterThanOrEqual(8 * MIB)
+      expect(partSize).toBeLessThanOrEqual(4 * GIB)
+      expect(count).toBeLessThanOrEqual(10_000)
+      // Room for an archive packed again a little larger.
+      expect(partSize * count).toBeGreaterThan(size * 1.03)
+    },
+  )
 
   test('about as many parts as asked, unless the parts would be larger than any store takes', () => {
     expect(partPlan(6 * GIB).count).toBeLessThanOrEqual(65)

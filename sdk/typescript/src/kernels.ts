@@ -19,11 +19,14 @@ function checked(value: unknown): KernelEvent {
   if (!value || typeof value !== 'object')
     throw new HermitboxError(0, 'agent_protocol', 'Invalid kernel event')
   const event = value as Record<string, unknown>
-  const count = (v: unknown) => v === null || (typeof v === 'number' && Number.isSafeInteger(v) && v >= 0)
-  const object = (v: unknown) => v !== null && typeof v === 'object' && !Array.isArray(v)
+  const count = (v: unknown) =>
+    v === null || (typeof v === 'number' && Number.isSafeInteger(v) && v >= 0)
+  const object = (v: unknown) =>
+    v !== null && typeof v === 'object' && !Array.isArray(v)
   const valid =
     event.type === 'stream'
-      ? ['stdout', 'stderr'].includes(String(event.stream)) && typeof event.text === 'string'
+      ? ['stdout', 'stderr'].includes(String(event.stream)) &&
+        typeof event.text === 'string'
       : event.type === 'result' || event.type === 'display'
         ? object(event.data) &&
           object(event.metadata) &&
@@ -33,8 +36,11 @@ function checked(value: unknown): KernelEvent {
             typeof event.value === 'string' &&
             Array.isArray(event.traceback) &&
             event.traceback.every((line) => typeof line === 'string')
-          : event.type === 'done' && typeof event.status === 'string' && count(event.executionCount)
-  if (!valid) throw new HermitboxError(0, 'agent_protocol', 'Invalid kernel event')
+          : event.type === 'done' &&
+            typeof event.status === 'string' &&
+            count(event.executionCount)
+  if (!valid)
+    throw new HermitboxError(0, 'agent_protocol', 'Invalid kernel event')
   return value as KernelEvent
 }
 
@@ -50,14 +56,23 @@ export class KernelResult {
   append(event: KernelEvent) {
     this.bytes += new TextEncoder().encode(JSON.stringify(event)).length
     if (this.bytes > SDK_DEFAULTS.captureBytes * 2)
-      throw new HermitboxError(0, 'output_overflow', 'Kernel result exceeded capture budget')
+      throw new HermitboxError(
+        0,
+        'output_overflow',
+        'Kernel result exceeded capture budget',
+      )
     this.events.push(event)
     if (event.type === 'stream') {
       if (event.stream === 'stdout') this.stdout += event.text
       else this.stderr += event.text
-    } else if (event.type === 'result' || event.type === 'display') this.results.push(event)
+    } else if (event.type === 'result' || event.type === 'display')
+      this.results.push(event)
     else if (event.type === 'error')
-      this.error = { name: event.name, value: event.value, traceback: event.traceback }
+      this.error = {
+        name: event.name,
+        value: event.value,
+        traceback: event.traceback,
+      }
     else {
       this.executionCount = event.executionCount
       this.status = event.status
@@ -84,7 +99,8 @@ export class KernelResult {
   get png(): Uint8Array | undefined {
     const value = this.mime('image/png')
     if (value === undefined) return undefined
-    if (typeof value !== 'string') throw new HermitboxError(0, 'agent_protocol', 'Invalid kernel PNG')
+    if (typeof value !== 'string')
+      throw new HermitboxError(0, 'agent_protocol', 'Invalid kernel PNG')
     try {
       return Uint8Array.from(atob(value), (c) => c.charCodeAt(0))
     } catch {
@@ -98,7 +114,11 @@ export class Kernel {
     private agent: Agent,
     private view: KernelView,
   ) {}
-  static async open(agent: Agent, language: KernelView['language'], options: KernelOptions = {}) {
+  static async open(
+    agent: Agent,
+    language: KernelView['language'],
+    options: KernelOptions = {},
+  ) {
     await agent.requireKernels(KERNEL_DEFAULTS.version)
     return new Kernel(
       agent,
@@ -126,23 +146,43 @@ export class Kernel {
   private path(suffix = '') {
     return `/_hermitbox/kernels/${encodeURIComponent(this.id)}${suffix}`
   }
-  stream(code: string, options: KernelRunOptions = {}): AsyncIterable<KernelEvent> {
+  stream(
+    code: string,
+    options: KernelRunOptions = {},
+  ): AsyncIterable<KernelEvent> {
     // An omitted timeout is the agent's to choose: its default, bounded by the token's ceiling.
     const started = this.agent.raw(
       this.path('/execute'),
       'POST',
-      JSON.stringify(options.timeout === undefined ? { code } : { code, timeout: seconds(options.timeout) }),
+      JSON.stringify(
+        options.timeout === undefined
+          ? { code }
+          : { code, timeout: seconds(options.timeout) },
+      ),
       { 'content-type': 'application/json' },
     )
     void started.catch(() => {})
     let consumed = false
     return {
       async *[Symbol.asyncIterator]() {
-        if (consumed) throw new HermitboxError(0, 'stream_consumed', 'Kernel streams have one consumer')
+        if (consumed)
+          throw new HermitboxError(
+            0,
+            'stream_consumed',
+            'Kernel streams have one consumer',
+          )
         consumed = true
         let done = false
-        for await (const value of ndjson<unknown>(await started, SDK_DEFAULTS.captureBytes * 2)) {
-          if (done) throw new HermitboxError(0, 'agent_protocol', 'Kernel sent data after done')
+        for await (const value of ndjson<unknown>(
+          await started,
+          SDK_DEFAULTS.captureBytes * 2,
+        )) {
+          if (done)
+            throw new HermitboxError(
+              0,
+              'agent_protocol',
+              'Kernel sent data after done',
+            )
           const event = checked(value)
           done = event.type === 'done'
           yield event
@@ -156,19 +196,29 @@ export class Kernel {
       },
     }
   }
-  async run(code: string, options: KernelRunOptions = {}): Promise<KernelResult> {
+  async run(
+    code: string,
+    options: KernelRunOptions = {},
+  ): Promise<KernelResult> {
     const result = new KernelResult()
     for await (const event of this.stream(code, options)) result.append(event)
     return result
   }
   complete(code: string) {
-    return this.agent.request<{ status: string; indent?: string }>(this.path('/complete'), 'POST', { code })
+    return this.agent.request<{ status: string; indent?: string }>(
+      this.path('/complete'),
+      'POST',
+      { code },
+    )
   }
   interrupt() {
     return this.agent.request<void>(this.path('/interrupt'), 'POST')
   }
   async restart() {
-    this.view = await this.agent.request<KernelView>(this.path('/restart'), 'POST')
+    this.view = await this.agent.request<KernelView>(
+      this.path('/restart'),
+      'POST',
+    )
     return this
   }
   close() {

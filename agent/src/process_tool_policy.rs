@@ -51,7 +51,10 @@ impl Policy {
             .and_then(|path| path.to_str())
             .ok_or_else(|| std::io::Error::other("Native scratch path escapes its host-owned root"))
     }
-    pub(crate) fn scratch_directory(&self, path: &std::path::Path) -> std::io::Result<std::fs::File> {
+    pub(crate) fn scratch_directory(
+        &self,
+        path: &std::path::Path,
+    ) -> std::io::Result<std::fs::File> {
         crate::paths::DataDir::open(&self.scratch)?.directory_handle(self.scratch_path(path)?, true)
     }
     pub(crate) fn scratch_output(&self, path: &std::path::Path) -> std::io::Result<std::fs::File> {
@@ -82,12 +85,24 @@ mod tests {
             desktop_on: None,
             desktop_unavailable: None,
         };
-        assert!(policy.scratch_directory(&scratch.join("session/home")).is_err());
+        assert!(
+            policy
+                .scratch_directory(&scratch.join("session/home"))
+                .is_err()
+        );
         assert!(policy.scratch_output(&scratch.join("session/log")).is_err());
         assert_eq!(std::fs::read_dir(&foreign).unwrap().count(), 0);
-        assert!(policy.scratch_output(&scratch.join("../foreign/log")).is_err());
+        assert!(
+            policy
+                .scratch_output(&scratch.join("../foreign/log"))
+                .is_err()
+        );
         policy.scratch_directory(&scratch.join("own/home")).unwrap();
-        policy.scratch_output(&scratch.join("own/log")).unwrap().write_all(b"own log").unwrap();
+        policy
+            .scratch_output(&scratch.join("own/log"))
+            .unwrap()
+            .write_all(b"own log")
+            .unwrap();
         assert_eq!(std::fs::read(scratch.join("own/log")).unwrap(), b"own log");
     }
 

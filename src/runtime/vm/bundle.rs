@@ -68,7 +68,10 @@ pub struct Bootstrap {
 }
 
 fn invalid() -> io::Error {
-    io::Error::new(io::ErrorKind::InvalidData, "VM bundle differs from its pinned inventory")
+    io::Error::new(
+        io::ErrorKind::InvalidData,
+        "VM bundle differs from its pinned inventory",
+    )
 }
 
 pub(super) fn ancestors(path: &Path) -> io::Result<()> {
@@ -96,13 +99,20 @@ fn private(path: &Path) -> io::Result<()> {
         Err(problem) => return Err(problem),
     }
     let meta = fs::symlink_metadata(path)?;
-    if !meta.is_dir() || meta.uid() != rustix::process::geteuid().as_raw() || meta.mode() & 0o077 != 0 {
+    if !meta.is_dir()
+        || meta.uid() != rustix::process::geteuid().as_raw()
+        || meta.mode() & 0o077 != 0
+    {
         return Err(invalid());
     }
     Ok(())
 }
 
-fn compatible(bootstrap: &Bootstrap, expected: &BTreeMap<PathBuf, Member>, digest: &str) -> Result<(), RuntimeError> {
+fn compatible(
+    bootstrap: &Bootstrap,
+    expected: &BTreeMap<PathBuf, Member>,
+    digest: &str,
+) -> Result<(), RuntimeError> {
     if bootstrap.network_probe.is_some()
         || bootstrap.filesystem_manifest_sha256 != digest
         || bootstrap.agent_sha256 != expected[Path::new("bin/vm-launcher")].sha256
@@ -112,19 +122,24 @@ fn compatible(bootstrap: &Bootstrap, expected: &BTreeMap<PathBuf, Member>, diges
         || bootstrap.metadata.vm_service_port_base != hermitbox_agent::vm_boot::SERVICE_PORT_BASE
         || bootstrap.metadata.vm_stream_port_base != hermitbox_agent::vm_boot::STREAM_PORT_BASE
         || bootstrap.metadata.vm_stream_version != hermitbox_agent::vm_boot::STREAM_VERSION
-        || bootstrap.metadata.vm_files_version != hermitbox_agent::bootstrap_capabilities::VM_FILES_VERSION
+        || bootstrap.metadata.vm_files_version
+            != hermitbox_agent::bootstrap_capabilities::VM_FILES_VERSION
         || !bootstrap.metadata.vm_shutdown_signals
         || bootstrap.metadata.vm_firewall_version != hermitbox_agent::vm_boot::FIREWALL_VERSION
         || bootstrap.metadata.vm_firewall_directory != hermitbox_agent::vm_boot::FIREWALL_DIRECTORY
         || bootstrap.metadata.vm_firewall_program != hermitbox_agent::vm_boot::FIREWALL_PROGRAM
         || bootstrap.metadata.vm_firewall_loader != hermitbox_agent::vm_boot::FIREWALL_LOADER
-        || bootstrap.metadata.vm_network_policy_version != hermitbox_agent::vm_boot::NETWORK_POLICY_VERSION
+        || bootstrap.metadata.vm_network_policy_version
+            != hermitbox_agent::vm_boot::NETWORK_POLICY_VERSION
         || bootstrap.metadata.vm_packet_port != hermitbox_agent::vm_boot::PACKET_PORT
         || !bootstrap.metadata.vm_packet_proxy
         || bootstrap.metadata.vm_guest_policy_version != hermitbox_agent::vm_policy::VERSION
-        || bootstrap.metadata.native_syscall_version != hermitbox_agent::bootstrap_capabilities::NATIVE_SYSCALL_VERSION
+        || bootstrap.metadata.native_syscall_version
+            != hermitbox_agent::bootstrap_capabilities::NATIVE_SYSCALL_VERSION
     {
-        return Err(error("VM launcher and trusted guest bootstrap are incompatible"));
+        return Err(error(
+            "VM launcher and trusted guest bootstrap are incompatible",
+        ));
     }
     Ok(())
 }
@@ -145,8 +160,13 @@ impl Bundle {
             return Err(error(invalid()));
         }
         let mut bytes = Vec::new();
-        (&mut manifest).take(MAX_MANIFEST_BYTES + 1).read_to_end(&mut bytes).map_err(error)?;
-        if bytes.len() as u64 > MAX_MANIFEST_BYTES || sha256(bytes.as_slice()).map_err(error)? != digest {
+        (&mut manifest)
+            .take(MAX_MANIFEST_BYTES + 1)
+            .read_to_end(&mut bytes)
+            .map_err(error)?;
+        if bytes.len() as u64 > MAX_MANIFEST_BYTES
+            || sha256(bytes.as_slice()).map_err(error)? != digest
+        {
             return Err(error(invalid()));
         }
         let inventory: Inventory = serde_json::from_slice(&bytes).map_err(error)?;
@@ -157,7 +177,10 @@ impl Bundle {
         for member in inventory.files {
             if member.path.as_os_str().is_empty()
                 || member.path == Path::new("manifest.json")
-                || member.path.components().any(|part| !matches!(part, Component::Normal(_)))
+                || member
+                    .path
+                    .components()
+                    .any(|part| !matches!(part, Component::Normal(_)))
                 || member.mode & !0o755 != 0
             {
                 return Err(error(invalid()));
@@ -166,7 +189,10 @@ impl Bundle {
                 return Err(error(invalid()));
             }
         }
-        if REQUIRED.iter().any(|path| !expected.contains_key(Path::new(path))) {
+        if REQUIRED
+            .iter()
+            .any(|path| !expected.contains_key(Path::new(path)))
+        {
             return Err(error(invalid()));
         }
         let mut seen = BTreeSet::new();
@@ -177,7 +203,8 @@ impl Bundle {
                 return Err(invalid());
             }
             match entry.kind {
-                crate::tree::Kind::Dir if expected.keys().any(|path| path.starts_with(entry.path)) => (),
+                crate::tree::Kind::Dir
+                    if expected.keys().any(|path| path.starts_with(entry.path)) => {}
                 crate::tree::Kind::File(file) if entry.path == Path::new("manifest.json") => {
                     if sha256(file)? != digest {
                         return Err(invalid());
@@ -204,15 +231,22 @@ impl Bundle {
         }
         let component = root.join("filesystem");
         let digest = &expected[Path::new("filesystem/filesystem-manifest.json")].sha256;
-        let filesystems = FilesystemTools::verified(&component, digest, &root.join("bin/vm-launcher"))?;
+        let filesystems =
+            FilesystemTools::verified(&component, digest, &root.join("bin/vm-launcher"))?;
         let bootstrap_member = &expected[Path::new("bootstrap/bootstrap.json")];
         if bootstrap_member.bytes > MAX_MANIFEST_BYTES {
             return Err(error(invalid()));
         }
-        let bootstrap: Bootstrap =
-            serde_json::from_slice(&fs::read(root.join("bootstrap/bootstrap.json")).map_err(error)?).map_err(error)?;
+        let bootstrap: Bootstrap = serde_json::from_slice(
+            &fs::read(root.join("bootstrap/bootstrap.json")).map_err(error)?,
+        )
+        .map_err(error)?;
         compatible(&bootstrap, &expected, digest)?;
-        Ok(Self { root: root.into(), filesystems, bootstrap })
+        Ok(Self {
+            root: root.into(),
+            filesystems,
+            bootstrap,
+        })
     }
 
     pub fn bootstrap(&self) -> &Bootstrap {
@@ -226,15 +260,25 @@ impl Bundle {
         &self.filesystems
     }
 
-    pub async fn acquire(cache: &Path, downloads: &Path, artifact: &Artifact) -> Result<Self, RuntimeError> {
+    pub async fn acquire(
+        cache: &Path,
+        downloads: &Path,
+        artifact: &Artifact,
+    ) -> Result<Self, RuntimeError> {
         private(cache).map_err(error)?;
         private(downloads).map_err(error)?;
-        let root = hermitbox_agent::process_tools::acquire_artifact(cache.into(), downloads.into(), artifact.clone())
-            .await
-            .map_err(error)?;
+        let root = hermitbox_agent::process_tools::acquire_artifact(
+            cache.into(),
+            downloads.into(),
+            artifact.clone(),
+        )
+        .await
+        .map_err(error)?;
         let digest = artifact.manifest_sha256.clone();
-        tokio_util::task::AbortOnDropHandle::new(tokio::task::spawn_blocking(move || Self::verified(&root, &digest)))
-            .await
-            .map_err(error)?
+        tokio_util::task::AbortOnDropHandle::new(tokio::task::spawn_blocking(move || {
+            Self::verified(&root, &digest)
+        }))
+        .await
+        .map_err(error)?
     }
 }

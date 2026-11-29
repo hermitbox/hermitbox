@@ -5,8 +5,15 @@
 import { z } from 'zod'
 import { agentViewSchema } from './node-contract.ts'
 export const EdgeRoute = z.object({
-  ssh: z.object({ targetPort: z.number().int().min(1).max(65535), session: z.uuid() }).optional(),
-  agent: z.object({ manifest: agentViewSchema, routeToken: z.string().optional() }).optional(),
+  ssh: z
+    .object({
+      targetPort: z.number().int().min(1).max(65535),
+      session: z.uuid(),
+    })
+    .optional(),
+  agent: z
+    .object({ manifest: agentViewSchema, routeToken: z.string().optional() })
+    .optional(),
   id: z.string(),
   sandbox: z.string(),
   hostname: z.string(),
@@ -22,7 +29,11 @@ export type EdgeRoute = z.infer<typeof EdgeRoute>
 export type EdgeRoutes = z.infer<typeof EdgeRoutes>
 export const WakeRequest = z.object({ route: z.string() })
 export const WakeResult = z.union([
-  z.object({ outcome: z.literal('ready'), destination: z.string(), epoch: z.number().int() }),
+  z.object({
+    outcome: z.literal('ready'),
+    destination: z.string(),
+    epoch: z.number().int(),
+  }),
   z.object({ outcome: z.literal('starting') }),
   z.object({ outcome: z.literal('denied'), reason: z.string() }),
 ])

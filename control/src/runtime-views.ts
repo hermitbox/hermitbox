@@ -101,8 +101,16 @@ export class RuntimeViews {
    */
   async observe(handle: RuntimeHandle): Promise<RuntimeObservation> {
     const ref = decodeHandle(handle)
-    const row = await one<ObservedRow>(this.#o.db, sql`${OBSERVE_SQL} WHERE p.workload = ${ref.key}`)
-    return observeReport(row, ref, await listeningSeconds(this.#o.db), this.#o.thresholds)
+    const row = await one<ObservedRow>(
+      this.#o.db,
+      sql`${OBSERVE_SQL} WHERE p.workload = ${ref.key}`,
+    )
+    return observeReport(
+      row,
+      ref,
+      await listeningSeconds(this.#o.db),
+      this.#o.thresholds,
+    )
   }
 
   async *observeChanged(since: Date): AsyncIterable<{
@@ -113,9 +121,17 @@ export class RuntimeViews {
     // Reports land up to a heartbeat late, and health changes with time alone.
     const after = since.getTime() - 60_000
     const listening = await listeningSeconds(this.#o.db)
-    const found = await rows<ObservedRow>(this.#o.db, sql`${OBSERVE_SQL} WHERE p.state <> 'released'`)
+    const found = await rows<ObservedRow>(
+      this.#o.db,
+      sql`${OBSERVE_SQL} WHERE p.state <> 'released'`,
+    )
     for (const row of found) {
-      const observation = observeReport(row, null, listening, this.#o.thresholds)
+      const observation = observeReport(
+        row,
+        null,
+        listening,
+        this.#o.thresholds,
+      )
       if (observation.at.getTime() < after) continue
       yield {
         key: row.workload as RuntimeKey,
@@ -136,7 +152,11 @@ export class RuntimeViews {
     if (ref.node === null) return true
     if (ref.region !== this.#region(placement.regionKey)) return false
     const node = this.#known.get(ref.node)
-    return node === undefined || node.lifecycle === 'active' || node.lifecycle === 'lost'
+    return (
+      node === undefined ||
+      node.lifecycle === 'active' ||
+      node.lifecycle === 'lost'
+    )
   }
 
   sameCompute(a: RuntimeHandle, b: RuntimeHandle): boolean {
@@ -150,7 +170,10 @@ export class RuntimeViews {
     key: RuntimeKey
     handle: RuntimeHandle
   }> {
-    const placed = await rows<ObservedRow>(this.#o.db, sql`${OBSERVE_SQL} WHERE p.state <> 'released'`)
+    const placed = await rows<ObservedRow>(
+      this.#o.db,
+      sql`${OBSERVE_SQL} WHERE p.state <> 'released'`,
+    )
     for (const row of placed)
       yield {
         key: row.workload as RuntimeKey,
@@ -196,10 +219,13 @@ export class RuntimeViews {
   endpoint(handle: RuntimeHandle, port: string, audience: Audience): Endpoint {
     const ref = decodeHandle(handle)
     const hostPort = ref.ports[port]
-    if (hostPort === undefined) throw new Error(`This runtime exposes no port named ${port}`)
+    if (hostPort === undefined)
+      throw new Error(`This runtime exposes no port named ${port}`)
     const node = ref.node === null ? undefined : this.#known.get(ref.node)
     const host =
-      audience === 'edge' ? (node?.edgeHost ?? ref.edgeHost) : (node?.controlHost ?? ref.controlHost)
+      audience === 'edge'
+        ? (node?.edgeHost ?? ref.edgeHost)
+        : (node?.controlHost ?? ref.controlHost)
     // A released server's route is asleep: its endpoint is never dialled, and can't be.
     return { host: host ?? 'unplaced.invalid', port: hostPort }
   }
@@ -224,14 +250,25 @@ export class RuntimeViews {
    * overcommit in placed sandboxes: a server's share is its memory's part of that. Null where the
    * operator gave the node no cost.
    */
-  prices(handle: RuntimeHandle, size: { memoryMb: number; storageGb: number }): RuntimePrices | null {
+  prices(
+    handle: RuntimeHandle,
+    size: { memoryMb: number; storageGb: number },
+  ): RuntimePrices | null {
     const ref = decodeHandle(handle)
     const node = ref.node === null ? undefined : this.#known.get(ref.node)
-    if (node === undefined || node.monthlyCents === null || node.allocatableMemoryMb <= 0) return null
-    const placeable = node.allocatableMemoryMb * this.#o.placement.memoryOvercommit
+    if (
+      node === undefined ||
+      node.monthlyCents === null ||
+      node.allocatableMemoryMb <= 0
+    )
+      return null
+    const placeable =
+      node.allocatableMemoryMb * this.#o.placement.memoryOvercommit
     return {
       runningHourCents: 0,
-      storageMonthCents: Math.round((node.monthlyCents * size.memoryMb) / placeable),
+      storageMonthCents: Math.round(
+        (node.monthlyCents * size.memoryMb) / placeable,
+      ),
     }
   }
 }

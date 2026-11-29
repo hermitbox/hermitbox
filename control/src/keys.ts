@@ -12,7 +12,8 @@ import { OPERATOR_BASE } from './operator-api.ts'
 import { ensureProject, projectRow } from './project-admission.ts'
 import { one, rows } from './sql.ts'
 
-export const hashKey = (key: string) => createHash('sha256').update(key).digest('hex')
+export const hashKey = (key: string) =>
+  createHash('sha256').update(key).digest('hex')
 export async function createKey(db: Db, project: string, name: string) {
   await ensureProject(db, project)
   const key = `hermitbox_${randomBytes(32).toString('base64url')}`
@@ -23,21 +24,38 @@ export async function createKey(db: Db, project: string, name: string) {
   return { id, name, project, key }
 }
 export const authenticate = (db: Db, key: string) =>
-  one<{ id: string; project: string; expiresAt: string | null; expired: boolean }>(
+  one<{
+    id: string
+    project: string
+    expiresAt: string | null
+    expired: boolean
+  }>(
     db,
     sql`SELECT k.id,k.project,p.expires_at::text AS "expiresAt",COALESCE(p.expires_at<=now(),false) AS expired FROM keys k JOIN projects p ON p.id=k.project WHERE hash = ${hashKey(key)} AND revoked_at IS NULL AND p.state<>'deleted'`,
   )
 export function withKeys(app: Hono, db: Db, project: string) {
   app.post(`${OPERATOR_BASE}/keys`, async (c) => {
     const body = await c.req.json().catch(() => null)
-    if (typeof body?.name !== 'string' || !body.name.trim() || body.name.length > 128)
+    if (
+      typeof body?.name !== 'string' ||
+      !body.name.trim() ||
+      body.name.length > 128
+    )
       return c.json(
-        { error: { code: 'invalid_request', details: [{ field: 'name', problem: '1 to 128 characters' }] } },
+        {
+          error: {
+            code: 'invalid_request',
+            details: [{ field: 'name', problem: '1 to 128 characters' }],
+          },
+        },
         StatusCodes.UNPROCESSABLE_ENTITY,
       )
     const target = body.project ?? project
     if (typeof target !== 'string')
-      return c.json({ error: { code: 'invalid_request' } }, StatusCodes.UNPROCESSABLE_ENTITY)
+      return c.json(
+        { error: { code: 'invalid_request' } },
+        StatusCodes.UNPROCESSABLE_ENTITY,
+      )
     await projectRow(db, target)
     const created = await createKey(db, target, body.name)
     auditTarget(c, { project: target, keyId: created.id })

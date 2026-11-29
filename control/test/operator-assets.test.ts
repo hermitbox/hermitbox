@@ -9,10 +9,22 @@ const root = new URL('../../deploy/observability/', import.meta.url)
 type Dashboard = {
   uid: string
   templating: { list: { type: string; name: string }[] }
-  panels: { id: number; title: string; datasource: { uid: string }; targets: { expr: string }[] }[]
+  panels: {
+    id: number
+    title: string
+    datasource: { uid: string }
+    targets: { expr: string }[]
+  }[]
 }
 type Rules = {
-  groups: { rules: { alert: string; expr: string; for: string; annotations: { summary: string } }[] }[]
+  groups: {
+    rules: {
+      alert: string
+      expr: string
+      for: string
+      annotations: { summary: string }
+    }[]
+  }[]
 }
 
 for (const [name, signals] of Object.entries({
@@ -31,30 +43,43 @@ for (const [name, signals] of Object.entries({
   ],
 })) {
   test(`the ${name} dashboard can select its datasource and query published signals`, async () => {
-    const dashboard: Dashboard = await Bun.file(new URL(`${name}.json`, root)).json()
+    const dashboard: Dashboard = await Bun.file(
+      new URL(`${name}.json`, root),
+    ).json()
     expect(dashboard.uid).toBe(`hermitbox-${name}`)
-    const source = dashboard.templating.list.find((v) => v.type === 'datasource')
+    const source = dashboard.templating.list.find(
+      (v) => v.type === 'datasource',
+    )
     const target = dashboard.templating.list.find((v) => v.type === 'query')
     expect(source?.name).toBe('prometheus')
     expect(target?.name).toBe('instance')
     const expressions = dashboard.panels.flatMap((panel) => {
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: Grafana's own datasource variable, kept literal
       expect(panel.datasource.uid).toBe('${prometheus}')
       expect(panel.title.length).toBeGreaterThan(0)
       return panel.targets.map((query) => query.expr)
     })
-    expect(new Set(dashboard.panels.map((p) => p.id)).size).toBe(dashboard.panels.length)
-    for (const expression of expressions) expect(expression).toContain('instance="$instance"')
-    for (const signal of signals) expect(expressions.some((e) => e.includes(signal))).toBe(true)
+    expect(new Set(dashboard.panels.map((p) => p.id)).size).toBe(
+      dashboard.panels.length,
+    )
+    for (const expression of expressions)
+      expect(expression).toContain('instance="$instance"')
+    for (const signal of signals)
+      expect(expressions.some((e) => e.includes(signal))).toBe(true)
   })
 }
 
 test('host and fleet alerts cover reported failures and retain sustained-incident hold times', async () => {
-  const { groups } = Bun.YAML.parse(await Bun.file(new URL('alerts.yml', root)).text()) as Rules
+  const { groups } = Bun.YAML.parse(
+    await Bun.file(new URL('alerts.yml', root)).text(),
+  ) as Rules
   const rules = groups.flatMap((g) => g.rules)
   const expected = {
     HermitboxNodeReconciliationIssues: 'hermitboxd_issues > 0',
-    HermitboxFleetMetricsUnavailable: 'hermitbox_control_fleet_metrics_available == 0',
-    HermitboxArchiveUploadFailures: 'hermitbox_control_archive_upload_queue{state="failed"} > 0',
+    HermitboxFleetMetricsUnavailable:
+      'hermitbox_control_fleet_metrics_available == 0',
+    HermitboxArchiveUploadFailures:
+      'hermitbox_control_archive_upload_queue{state="failed"} > 0',
     HermitboxEdgeRoutesBehind: 'hermitbox_edge_version_lag > 0',
   }
   for (const [name, expression] of Object.entries(expected)) {

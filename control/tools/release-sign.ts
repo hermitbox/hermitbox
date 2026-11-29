@@ -34,7 +34,8 @@ const usage = [
 ].join('\n')
 
 const [command, ...files] = process.argv.slice(2)
-const spki = (key: ReturnType<typeof createPublicKey>) => key.export({ type: 'spki', format: 'der' })
+const spki = (key: ReturnType<typeof createPublicKey>) =>
+  key.export({ type: 'spki', format: 'der' })
 
 if (command === 'sign' && files.length === 2) {
   const [statementFile, signatureFile] = files as [string, string]
@@ -42,26 +43,45 @@ if (command === 'sign' && files.length === 2) {
   if (!pem) throw new Error('RELEASE_KEY holds no private key')
   const key = releasePrivateKey(pem)
   const published = spki(createPublicKey(key))
-  if (!releaseKeys(releaseKeysPem).some((trusted) => spki(trusted).equals(published)))
-    throw new Error("RELEASE_KEY's public half isn't in deploy/release-keys.pem")
+  if (
+    !releaseKeys(releaseKeysPem).some((trusted) =>
+      spki(trusted).equals(published),
+    )
+  )
+    throw new Error(
+      "RELEASE_KEY's public half isn't in deploy/release-keys.pem",
+    )
   const statement = readFileSync(statementFile)
   const signature = signRelease(key, statement)
   if (!signedByReleaseKey(releaseKeysPem, statement, signature))
-    throw new Error(`The ${RELEASE_KEY_TYPE} signature of ${statementFile} doesn't verify`)
+    throw new Error(
+      `The ${RELEASE_KEY_TYPE} signature of ${statementFile} doesn't verify`,
+    )
   writeFileSync(signatureFile, signature)
 } else if (command === 'verify' && files.length === 2) {
   const [statementFile, signatureFile] = files as [string, string]
-  if (!signedByReleaseKey(releaseKeysPem, readFileSync(statementFile), readFileSync(signatureFile)))
+  if (
+    !signedByReleaseKey(
+      releaseKeysPem,
+      readFileSync(statementFile),
+      readFileSync(signatureFile),
+    )
+  )
     throw new Error(
       `${signatureFile} isn't a release key's ${RELEASE_KEY_TYPE} signature of ${statementFile}`,
     )
 } else if (command === 'keygen' && files.length === 2) {
   const [privateFile, publicFile] = files as [string, string]
   const { privateKey, publicKey } = generateKeyPairSync(RELEASE_KEY_TYPE)
-  writeFileSync(privateFile, privateKey.export({ type: 'pkcs8', format: 'pem' }), { mode: 0o600 })
+  writeFileSync(
+    privateFile,
+    privateKey.export({ type: 'pkcs8', format: 'pem' }),
+    { mode: 0o600 },
+  )
   writeFileSync(publicFile, publicKey.export({ type: 'spki', format: 'pem' }))
 } else if (command === 'placeholder' && files.length > 0) {
-  for (const file of files) writeFileSync(file, Buffer.alloc(RELEASE_SIGNATURE_BYTES))
+  for (const file of files)
+    writeFileSync(file, Buffer.alloc(RELEASE_SIGNATURE_BYTES))
 } else {
   throw new Error(usage)
 }

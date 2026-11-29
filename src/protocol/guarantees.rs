@@ -33,6 +33,10 @@ impl Guarantee {
     ];
     /// The guarantee name used in health features and workload reports.
     pub fn feature(self) -> String {
-        serde_json::to_value(self).expect("a guarantee serializes as a string").as_str().unwrap().to_owned()
+        serde_json::to_value(self)
+            .expect("a guarantee serializes as a string")
+            .as_str()
+            .unwrap()
+            .to_owned()
     }
 }

@@ -23,7 +23,10 @@ import { SDK_DEFAULTS } from '../../sdk/typescript/src/generated/defaults.ts'
 
 const id = z.string().min(1).max(128)
 const FILE_BYTES = SDK_DEFAULTS.captureBytes
-const command = z.union([z.string().min(1).max(FILE_BYTES), processTools.sandbox_run.inputSchema.command])
+const command = z.union([
+  z.string().min(1).max(FILE_BYTES),
+  processTools.sandbox_run.inputSchema.command,
+])
 const text = (value: unknown) => ({
   content: [{ type: 'text' as const, text: JSON.stringify(value ?? null) }],
 })
@@ -31,12 +34,24 @@ async function answer(operation: () => Promise<unknown>) {
   try {
     return text(await operation())
   } catch (error) {
-    return { ...text({ error: error instanceof Error ? error.message : 'Operation failed' }), isError: true }
+    return {
+      ...text({
+        error: error instanceof Error ? error.message : 'Operation failed',
+      }),
+      isError: true,
+    }
   }
 }
 async function read(client: Hermitbox, sandbox: string, file: string) {
-  const result = await readFileText(await client.sandbox(sandbox, { wake: false }), file, FILE_BYTES)
-  if (result.truncated) throw new Error('MCP file reads are limited to 1 MiB; use the SDK for streaming')
+  const result = await readFileText(
+    await client.sandbox(sandbox, { wake: false }),
+    file,
+    FILE_BYTES,
+  )
+  if (result.truncated)
+    throw new Error(
+      'MCP file reads are limited to 1 MiB; use the SDK for streaming',
+    )
   return result.text
 }
 export function mcpServer(client: Hermitbox) {
@@ -46,7 +61,11 @@ export function mcpServer(client: Hermitbox) {
   )
   const tools = new Map<
     string,
-    { description: string; schema: z.AnyZodObject; call: (args: unknown) => ReturnType<typeof answer> }
+    {
+      description: string
+      schema: z.AnyZodObject
+      call: (args: unknown) => ReturnType<typeof answer>
+    }
   >()
   function registerTool<T extends z.ZodRawShape>(
     name: string,
@@ -54,14 +73,21 @@ export function mcpServer(client: Hermitbox) {
     handler: (args: z.infer<z.ZodObject<T>>) => ReturnType<typeof answer>,
   ) {
     const schema = z.object(options.inputSchema).strict()
-    tools.set(name, { description: options.description, schema, call: (args) => handler(schema.parse(args)) })
+    tools.set(name, {
+      description: options.description,
+      schema,
+      call: (args) => handler(schema.parse(args)),
+    })
   }
   server.setRequestHandler(ListToolsRequestSchema, async () => ({
     tools: [...tools].map(([name, tool]) => ({
       name,
       description: tool.description,
       inputSchema: {
-        ...zodToJsonSchema(tool.schema, { target: 'jsonSchema7', $refStrategy: 'none' }),
+        ...zodToJsonSchema(tool.schema, {
+          target: 'jsonSchema7',
+          $refStrategy: 'none',
+        }),
         type: 'object' as const,
       },
     })),
@@ -73,7 +99,12 @@ export function mcpServer(client: Hermitbox) {
       return await tool.call(request.params.arguments ?? {})
     } catch (error) {
       return {
-        ...text({ error: error instanceof z.ZodError ? 'Invalid tool arguments' : 'Tool failed' }),
+        ...text({
+          error:
+            error instanceof z.ZodError
+              ? 'Invalid tool arguments'
+              : 'Tool failed',
+        }),
         isError: true,
       }
     }
@@ -81,7 +112,8 @@ export function mcpServer(client: Hermitbox) {
   registerTool(
     'sandbox_create',
     {
-      description: 'Create a sandbox from an image, template or the process userland',
+      description:
+        'Create a sandbox from an image, template or the process userland',
       inputSchema: {
         image: z.string().optional(),
         template: z.string().optional(),
@@ -89,32 +121,58 @@ export function mcpServer(client: Hermitbox) {
         key: z.string().optional(),
       },
     },
-    ({ key, ...options }) => answer(async () => client.sandbox({ ...options, idempotencyKey: key })),
+    ({ key, ...options }) =>
+      answer(async () => client.sandbox({ ...options, idempotencyKey: key })),
   )
-  registerTool('sandbox_list', { description: 'List sandboxes in this project', inputSchema: {} }, () =>
-    answer(async () => ({ sandboxes: await client.sandboxes() })),
+  registerTool(
+    'sandbox_list',
+    { description: 'List sandboxes in this project', inputSchema: {} },
+    () => answer(async () => ({ sandboxes: await client.sandboxes() })),
   )
-  registerTool('sandbox_get', { description: 'Read sandbox state', inputSchema: { id } }, ({ id }) =>
-    answer(() => client.sandbox(id, { wake: false })),
+  registerTool(
+    'sandbox_get',
+    { description: 'Read sandbox state', inputSchema: { id } },
+    ({ id }) => answer(() => client.sandbox(id, { wake: false })),
   )
   registerTool(
     'sandbox_delete',
-    { description: 'Permanently delete a sandbox and its data', inputSchema: { id } },
-    ({ id }) => answer(() => (async () => (await client.sandbox(id, { wake: false })).delete())()),
+    {
+      description: 'Permanently delete a sandbox and its data',
+      inputSchema: { id },
+    },
+    ({ id }) =>
+      answer(() =>
+        (async () => (await client.sandbox(id, { wake: false })).delete())(),
+      ),
   )
-  const run = { id, command, timeout: z.number().int().positive().optional(), key: z.string().optional() }
+  const run = {
+    id,
+    command,
+    timeout: z.number().int().positive().optional(),
+    key: z.string().optional(),
+  }
   registerTool(
     'sandbox_run',
     { description: processTools.sandbox_run.description, inputSchema: run },
     ({ id, command, timeout, key }) =>
-      answer(async () => (await client.sandbox(id)).run(command, { timeout, idempotencyKey: key })),
+      answer(async () =>
+        (await client.sandbox(id)).run(command, {
+          timeout,
+          idempotencyKey: key,
+        }),
+      ),
   )
   registerTool(
     'sandbox_start',
     { description: processTools.sandbox_start.description, inputSchema: run },
     ({ id, command, timeout, key }) =>
       answer(
-        async () => (await (await client.sandbox(id)).spawn(command, { timeout, idempotencyKey: key })).view,
+        async () =>
+          (
+            await (
+              await client.sandbox(id)
+            ).spawn(command, { timeout, idempotencyKey: key })
+          ).view,
       ),
   )
   registerTool(
@@ -123,7 +181,8 @@ export function mcpServer(client: Hermitbox) {
       description: fileTools.sandbox_read.description,
       inputSchema: { id, ...fileTools.sandbox_read.inputSchema },
     },
-    ({ id, path }) => answer(async () => ({ text: await read(client, id, path) })),
+    ({ id, path }) =>
+      answer(async () => ({ text: await read(client, id, path) })),
   )
   registerTool(
     'sandbox_write',
@@ -131,7 +190,10 @@ export function mcpServer(client: Hermitbox) {
       description: fileTools.sandbox_write.description,
       inputSchema: { id, ...fileTools.sandbox_write.inputSchema },
     },
-    ({ id, path, text }) => answer(async () => (await client.sandbox(id, { wake: false })).write(path, text)),
+    ({ id, path, text }) =>
+      answer(async () =>
+        (await client.sandbox(id, { wake: false })).write(path, text),
+      ),
   )
   registerTool(
     'sandbox_list_files',
@@ -139,7 +201,10 @@ export function mcpServer(client: Hermitbox) {
       description: fileTools.sandbox_list_files.description,
       inputSchema: { id, ...fileTools.sandbox_list_files.inputSchema },
     },
-    ({ id, path }) => answer(async () => (await client.sandbox(id, { wake: false })).files.list(path)),
+    ({ id, path }) =>
+      answer(async () =>
+        (await client.sandbox(id, { wake: false })).files.list(path),
+      ),
   )
   registerTool(
     'sandbox_search',
@@ -148,23 +213,48 @@ export function mcpServer(client: Hermitbox) {
       inputSchema: { id, ...fileTools.sandbox_search.inputSchema },
     },
     ({ id, path, pattern }) =>
-      answer(async () => (await client.sandbox(id, { wake: false })).files.grep(pattern, { paths: [path] })),
+      answer(async () =>
+        (await client.sandbox(id, { wake: false })).files.grep(pattern, {
+          paths: [path],
+        }),
+      ),
   )
   registerTool(
     'sandbox_snapshot',
-    { description: lifecycleTools.sandbox_snapshot.description, inputSchema: { id } },
-    ({ id }) => answer(() => (async () => (await client.sandbox(id, { wake: false })).snapshot())()),
+    {
+      description: lifecycleTools.sandbox_snapshot.description,
+      inputSchema: { id },
+    },
+    ({ id }) =>
+      answer(() =>
+        (async () => (await client.sandbox(id, { wake: false })).snapshot())(),
+      ),
   )
-  registerTool('sandbox_fork', lifecycleTools.sandbox_fork, ({ snapshot, key }) =>
-    answer(() => client.sandbox({ snapshot, idempotencyKey: key ?? crypto.randomUUID() })),
+  registerTool(
+    'sandbox_fork',
+    lifecycleTools.sandbox_fork,
+    ({ snapshot, key }) =>
+      answer(() =>
+        client.sandbox({
+          snapshot,
+          idempotencyKey: key ?? crypto.randomUUID(),
+        }),
+      ),
   )
   for (const action of ['sleep', 'wake'] as const)
     registerTool(
       `sandbox_${action}`,
-      { description: lifecycleTools[`sandbox_${action}`].description, inputSchema: { id } },
+      {
+        description: lifecycleTools[`sandbox_${action}`].description,
+        inputSchema: { id },
+      },
       ({ id }) =>
         answer(() =>
-          (async () => ({ sandbox: await (await client.sandbox(id, { wake: false }))[action]() }))(),
+          (async () => ({
+            sandbox: await (await client.sandbox(id, { wake: false }))[
+              action
+            ](),
+          }))(),
         ),
     )
   registerTool(
@@ -173,7 +263,8 @@ export function mcpServer(client: Hermitbox) {
       description: processTools.sandbox_expose.description,
       inputSchema: { id, ...processTools.sandbox_expose.inputSchema },
     },
-    ({ id, port }) => answer(async () => (await client.sandbox(id)).expose(port)),
+    ({ id, port }) =>
+      answer(async () => (await client.sandbox(id)).expose(port)),
   )
   registerTool(
     'project_usage',
@@ -210,7 +301,12 @@ export function mcpServer(client: Hermitbox) {
           text: JSON.stringify(
             match[2] === 'state'
               ? await client.sandbox(sandbox, { wake: false })
-              : await Array.fromAsync((await client.sandbox(sandbox)).logs({ follow: false, tail: 200 })),
+              : await Array.fromAsync(
+                  (await client.sandbox(sandbox)).logs({
+                    follow: false,
+                    tail: 200,
+                  }),
+                ),
           ),
         },
       ],

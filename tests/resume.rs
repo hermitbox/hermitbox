@@ -40,7 +40,14 @@ fn daemon(dir: &Path, fake: &Arc<FakeRuntime>, boot: &str, fleet: bool) -> Arc<M
     }
     let store = Store::open(&config.state_dir).unwrap();
     let probe: hermitboxd::ports::Probe = Arc::new(|_, _| true);
-    Manager::with_boot(Arc::new(config), fake.clone(), store, Arc::new(Metrics::new()), probe, Some(boot.into()))
+    Manager::with_boot(
+        Arc::new(config),
+        fake.clone(),
+        store,
+        Arc::new(Metrics::new()),
+        probe,
+        Some(boot.into()),
+    )
 }
 
 /// Boot one: the workload runs. Then the host shuts down, and Docker stops it on the way.
@@ -49,7 +56,10 @@ async fn running_then_host_down(fleet: bool) -> (tempfile::TempDir, Arc<FakeRunt
     let fake = Arc::new(FakeRuntime::new());
     let first = daemon(dir.path(), &fake, "boot-1", fleet);
     first.reconcile(Records::FromDisk).await;
-    first.ensure(id("w"), spec(), Precondition::None, Some(1)).await.unwrap();
+    first
+        .ensure(id("w"), spec(), Precondition::None, Some(1))
+        .await
+        .unwrap();
     first.start(id("w"), Some(1)).await.unwrap();
     fake.crash(NAME, exit_by(libc::SIGTERM), false);
     (dir, fake)
@@ -75,11 +85,23 @@ async fn a_workload_the_host_went_down_under_comes_back_by_itself() {
     let (dir, fake) = running_then_host_down(false).await;
     let second = daemon(dir.path(), &fake, "boot-2", false);
     second.reconcile(Records::FromDisk).await;
-    assert_eq!(second.view(&id("w")).unwrap().state, WorkloadState::Restarting, "coming back, not stopped");
+    assert_eq!(
+        second.view(&id("w")).unwrap().state,
+        WorkloadState::Restarting,
+        "coming back, not stopped"
+    );
     tokio::spawn(second.clone().restart_supervisor(CancellationToken::new()));
     until(&second, WorkloadState::Running).await;
-    assert_eq!(fake.count_calls("start "), 2, "the requested start, then the resume");
-    assert_eq!(second.view(&id("w")).unwrap().restart_count, 0, "a restart of the host isn't a failure");
+    assert_eq!(
+        fake.count_calls("start "),
+        2,
+        "the requested start, then the resume"
+    );
+    assert_eq!(
+        second.view(&id("w")).unwrap().restart_count,
+        0,
+        "a restart of the host isn't a failure"
+    );
 }
 
 #[tokio::test]
@@ -87,8 +109,15 @@ async fn in_a_fleet_the_resume_waits_for_the_lease() {
     let (dir, fake) = running_then_host_down(true).await;
     let second = after_restart(dir.path(), &fake, true).await;
     tokio::time::sleep(QUIET).await;
-    assert_eq!(second.view(&id("w")).unwrap().state, WorkloadState::Restarting);
-    assert_eq!(fake.count_calls("start "), 1, "nothing starts before the control plane answers");
+    assert_eq!(
+        second.view(&id("w")).unwrap().state,
+        WorkloadState::Restarting
+    );
+    assert_eq!(
+        fake.count_calls("start "),
+        1,
+        "nothing starts before the control plane answers"
+    );
     second.fleet_contact(Ok(Lifecycle::Active), Duration::from_millis(3));
     second.grant_lease(Some(120), Instant::now());
     until(&second, WorkloadState::Running).await;
@@ -102,7 +131,10 @@ async fn a_lease_too_long_to_count_is_held_rather_than_stopping_hermitboxd() {
     second.grant_lease(Some(u64::MAX), Instant::now());
     until(&second, WorkloadState::Running).await;
     let metrics = second.metrics.render(&second);
-    assert!(metrics.contains("hermitboxd_fleet_lease_remaining_seconds "), "{metrics}");
+    assert!(
+        metrics.contains("hermitboxd_fleet_lease_remaining_seconds "),
+        "{metrics}"
+    );
 }
 
 #[tokio::test]
@@ -129,7 +161,11 @@ async fn a_fence_in_the_same_answer_wins_over_the_resume() {
     second.grant_lease(Some(120), Instant::now());
     tokio::time::sleep(QUIET).await;
     assert_eq!(second.view(&id("w")).unwrap().state, WorkloadState::Fenced);
-    assert_eq!(fake.count_calls("start "), 1, "the copy placed elsewhere is the one that runs");
+    assert_eq!(
+        fake.count_calls("start "),
+        1,
+        "the copy placed elsewhere is the one that runs"
+    );
 }
 
 #[tokio::test]
@@ -143,7 +179,11 @@ async fn a_fence_the_heartbeat_hands_off_wins_over_the_resume_too() {
     second.grant_lease(Some(120), Instant::now());
     tokio::time::sleep(QUIET).await;
     assert_eq!(second.view(&id("w")).unwrap().state, WorkloadState::Fenced);
-    assert_eq!(fake.count_calls("start "), 1, "the copy placed elsewhere is the one that runs");
+    assert_eq!(
+        fake.count_calls("start "),
+        1,
+        "the copy placed elsewhere is the one that runs"
+    );
 }
 
 #[tokio::test]
@@ -156,7 +196,10 @@ async fn a_stop_while_the_resume_waits_for_the_lease_keeps_the_workload_stopped(
     second.grant_lease(Some(120), Instant::now());
     tokio::time::sleep(QUIET).await;
     let view = second.view(&id("w")).unwrap();
-    assert_eq!((view.state, fake.count_calls("start ")), (WorkloadState::Stopped, 1));
+    assert_eq!(
+        (view.state, fake.count_calls("start ")),
+        (WorkloadState::Stopped, 1)
+    );
 }
 
 #[tokio::test]
@@ -168,12 +211,19 @@ async fn a_fence_the_disk_couldnt_record_still_keeps_the_copy_from_resuming() {
     let record = dir.path().join("state/workloads/w/workload.json");
     std::fs::remove_file(&record).unwrap();
     std::fs::create_dir_all(record.join("in-the-way")).unwrap();
-    assert!(second.fence(id("w"), 2).await.is_err(), "the fence couldn't be recorded");
+    assert!(
+        second.fence(id("w"), 2).await.is_err(),
+        "the fence couldn't be recorded"
+    );
     // The heartbeat grants the lease all the same.
     second.fleet_contact(Ok(Lifecycle::Active), Duration::from_millis(3));
     second.grant_lease(Some(120), Instant::now());
     tokio::time::sleep(QUIET).await;
-    assert_eq!(fake.count_calls("start "), 1, "a superseded copy never runs again");
+    assert_eq!(
+        fake.count_calls("start "),
+        1,
+        "a superseded copy never runs again"
+    );
     assert_eq!(second.view(&id("w")).unwrap().state, WorkloadState::Fenced);
 }
 
@@ -185,7 +235,10 @@ async fn what_had_stopped_before_the_host_went_down_stays_stopped() {
     first.reconcile(Records::FromDisk).await;
     // One stopped on request; one that exited on its own, which hermitboxd saw.
     for w in ["asked", "quit"] {
-        first.ensure(id(w), spec(), Precondition::None, None).await.unwrap();
+        first
+            .ensure(id(w), spec(), Precondition::None, None)
+            .await
+            .unwrap();
         first.start(id(w), None).await.unwrap();
     }
     first.stop(id("asked"), None, None).await.unwrap();
@@ -196,9 +249,17 @@ async fn what_had_stopped_before_the_host_went_down_stays_stopped() {
     tokio::spawn(second.clone().restart_supervisor(CancellationToken::new()));
     tokio::time::sleep(QUIET).await;
     for w in ["asked", "quit"] {
-        assert_eq!(second.view(&id(w)).unwrap().state, WorkloadState::Stopped, "{w}");
+        assert_eq!(
+            second.view(&id(w)).unwrap().state,
+            WorkloadState::Stopped,
+            "{w}"
+        );
     }
-    assert_eq!(fake.count_calls("start "), 2, "only the two requested starts");
+    assert_eq!(
+        fake.count_calls("start "),
+        2,
+        "only the two requested starts"
+    );
 }
 
 #[tokio::test]

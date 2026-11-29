@@ -13,13 +13,19 @@ use std::path::{Component, Path};
 use rustix::fs::{self, AtFlags, Dir, FileType, Mode, OFlags};
 use serde::Serialize;
 
-const DIRECTORY: OFlags = OFlags::RDONLY.union(OFlags::DIRECTORY).union(OFlags::NOFOLLOW).union(OFlags::CLOEXEC);
+const DIRECTORY: OFlags = OFlags::RDONLY
+    .union(OFlags::DIRECTORY)
+    .union(OFlags::NOFOLLOW)
+    .union(OFlags::CLOEXEC);
 const MAX_COMPONENTS: usize = 128;
 const MAX_LIST: usize = 100_000;
 /// Linux's links to this process's open descriptors, documented by proc_pid_fd(5).
 const DESCRIPTORS: &str = "/proc/self/fd";
 
-pub struct DataDir(OwnedFd, Option<(rustix::process::Uid, rustix::process::Gid)>);
+pub struct DataDir(
+    OwnedFd,
+    Option<(rustix::process::Uid, rustix::process::Gid)>,
+);
 
 #[derive(Clone, Debug, Serialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -35,7 +41,9 @@ fn components(path: &str) -> io::Result<Vec<&str>> {
     let mut parts = Vec::new();
     for component in Path::new(path).components() {
         match component {
-            Component::Normal(name) => parts.push(name.to_str().ok_or(io::ErrorKind::InvalidInput)?),
+            Component::Normal(name) => {
+                parts.push(name.to_str().ok_or(io::ErrorKind::InvalidInput)?)
+            }
             Component::CurDir => {}
             _ => return Err(io::ErrorKind::PermissionDenied.into()),
         }
@@ -54,7 +62,12 @@ fn info(name: &str, stat: fs::Stat) -> FileInfo {
         _ => "other",
     };
     #[allow(clippy::unnecessary_cast)]
-    FileInfo { name: name.into(), kind, size: stat.st_size.max(0) as u64, modified: stat.st_mtime as i64 }
+    FileInfo {
+        name: name.into(),
+        kind,
+        size: stat.st_size.max(0) as u64,
+        modified: stat.st_mtime as i64,
+    }
 }
 
 impl DataDir {
@@ -68,7 +81,10 @@ impl DataDir {
 
     pub fn open_owned(path: &Path, owner: (u32, u32)) -> io::Result<Self> {
         let mut directory = Self::open(path)?;
-        directory.1 = Some((rustix::process::Uid::from_raw(owner.0), rustix::process::Gid::from_raw(owner.1)));
+        directory.1 = Some((
+            rustix::process::Uid::from_raw(owner.0),
+            rustix::process::Gid::from_raw(owner.1),
+        ));
         Ok(directory)
     }
 
@@ -117,7 +133,12 @@ impl DataDir {
         let fd = fs::openat(
             dir,
             name,
-            OFlags::WRONLY | OFlags::CREATE | OFlags::APPEND | OFlags::NOFOLLOW | OFlags::CLOEXEC | OFlags::NONBLOCK,
+            OFlags::WRONLY
+                | OFlags::CREATE
+                | OFlags::APPEND
+                | OFlags::NOFOLLOW
+                | OFlags::CLOEXEC
+                | OFlags::NONBLOCK,
             Mode::from_raw_mode(0o600),
         )?;
         if FileType::from_raw_mode(fs::fstat(&fd)?.st_mode) != FileType::RegularFile {
@@ -134,7 +155,11 @@ impl DataDir {
         let parts = components(path)?;
         let (parent, name) = self.parent(&parts, true)?;
         let (temporary, fd) = loop {
-            let temporary = format!(".hermitbox-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed));
+            let temporary = format!(
+                ".hermitbox-{}-{}",
+                std::process::id(),
+                NEXT.fetch_add(1, Ordering::Relaxed)
+            );
             match fs::openat(
                 &parent,
                 temporary.as_str(),
@@ -169,7 +194,12 @@ impl DataDir {
         let parts = components(path)?;
         let (dir, name) = self.parent(&parts, write)?;
         let flags = OFlags::NOFOLLOW | OFlags::CLOEXEC | OFlags::NONBLOCK;
-        let flags = flags | if write { OFlags::WRONLY | OFlags::CREATE } else { OFlags::RDONLY };
+        let flags = flags
+            | if write {
+                OFlags::WRONLY | OFlags::CREATE
+            } else {
+                OFlags::RDONLY
+            };
         let fd = fs::openat(dir, name, flags, Mode::from_raw_mode(0o644))?;
         if FileType::from_raw_mode(fs::fstat(&fd)?.st_mode) != FileType::RegularFile {
             return Err(io::ErrorKind::PermissionDenied.into());
@@ -188,7 +218,10 @@ impl DataDir {
             return Ok(info(".", fs::fstat(&self.0)?));
         }
         let (dir, name) = self.parent(&parts, false)?;
-        Ok(info(name, fs::statat(dir, name, AtFlags::SYMLINK_NOFOLLOW)?))
+        Ok(info(
+            name,
+            fs::statat(dir, name, AtFlags::SYMLINK_NOFOLLOW)?,
+        ))
     }
 
     pub fn list(&self, path: &str) -> io::Result<Vec<FileInfo>> {
@@ -197,8 +230,14 @@ impl DataDir {
         let mut entries = Vec::new();
         for entry in Dir::read_from(&fd)? {
             let entry = entry?;
-            let name = entry.file_name().to_str().map_err(|_| io::ErrorKind::InvalidData)?;
-            if name == "." || name == ".." || (parts.is_empty() && name == crate::contract::STATE_DIRECTORY) {
+            let name = entry
+                .file_name()
+                .to_str()
+                .map_err(|_| io::ErrorKind::InvalidData)?;
+            if name == "."
+                || name == ".."
+                || (parts.is_empty() && name == crate::contract::STATE_DIRECTORY)
+            {
                 continue;
             }
             let stat = fs::statat(&fd, name, AtFlags::SYMLINK_NOFOLLOW)?;
@@ -226,15 +265,27 @@ impl DataDir {
             return Ok(());
         }
         let (parent, name) = self.parent(&parts, false)?;
-        let target = fs::openat(parent, name, OFlags::PATH | OFlags::NOFOLLOW | OFlags::CLOEXEC, Mode::empty())?;
-        if !matches!(FileType::from_raw_mode(fs::fstat(&target)?.st_mode), FileType::RegularFile | FileType::Directory)
-        {
+        let target = fs::openat(
+            parent,
+            name,
+            OFlags::PATH | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+            Mode::empty(),
+        )?;
+        if !matches!(
+            FileType::from_raw_mode(fs::fstat(&target)?.st_mode),
+            FileType::RegularFile | FileType::Directory
+        ) {
             return Err(io::ErrorKind::PermissionDenied.into());
         }
         // O_PATH needs no read access. Following its proc link addresses the pinned inode,
         // never a user path that could have been replaced since openat, on older kernels too.
         let pinned = format!("{DESCRIPTORS}/{}", target.as_raw_fd());
-        fs::chmodat(fs::CWD, pinned.as_str(), Mode::from_raw_mode(mode), AtFlags::empty())?;
+        fs::chmodat(
+            fs::CWD,
+            pinned.as_str(),
+            Mode::from_raw_mode(mode),
+            AtFlags::empty(),
+        )?;
         Ok(())
     }
 
@@ -289,7 +340,11 @@ mod tests {
             ])
             .output()
             .unwrap();
-        assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
     }
 
     #[test]
@@ -298,7 +353,10 @@ mod tests {
         let data = DataDir::open(dir.path()).unwrap();
         data.write("one/two").unwrap().write_all(b"hello").unwrap();
         let mut read = String::new();
-        data.read("one/two").unwrap().read_to_string(&mut read).unwrap();
+        data.read("one/two")
+            .unwrap()
+            .read_to_string(&mut read)
+            .unwrap();
         assert_eq!(read, "hello");
         assert_eq!(data.list("one").unwrap()[0].size, 5);
         data.move_to("one/two", "three/file").unwrap();
@@ -319,7 +377,14 @@ mod tests {
     #[test]
     fn a_fifo_is_refused_without_waiting_for_a_writer() {
         let dir = tempfile::tempdir().unwrap();
-        fs::mknodat(fs::CWD, dir.path().join("fifo"), FileType::Fifo, Mode::from_raw_mode(0o600), 0).unwrap();
+        fs::mknodat(
+            fs::CWD,
+            dir.path().join("fifo"),
+            FileType::Fifo,
+            Mode::from_raw_mode(0o600),
+            0,
+        )
+        .unwrap();
         let data = DataDir::open(dir.path()).unwrap();
         assert!(data.read("fifo").is_err());
         assert!(data.write("fifo").is_err());
@@ -351,15 +416,29 @@ mod tests {
         let outside = tempfile::tempdir().unwrap();
         let target = outside.path().join("file");
         std::fs::write(&target, b"outside").unwrap();
-        let original = fs::statat(fs::CWD, &target, AtFlags::empty()).unwrap().st_mode;
+        let original = fs::statat(fs::CWD, &target, AtFlags::empty())
+            .unwrap()
+            .st_mode;
         symlink(&target, dir.path().join("link")).unwrap();
         symlink(outside.path(), dir.path().join("escape")).unwrap();
-        fs::mknodat(fs::CWD, dir.path().join("fifo"), FileType::Fifo, Mode::from_raw_mode(0o600), 0).unwrap();
+        fs::mknodat(
+            fs::CWD,
+            dir.path().join("fifo"),
+            FileType::Fifo,
+            Mode::from_raw_mode(0o600),
+            0,
+        )
+        .unwrap();
         let data = DataDir::open(dir.path()).unwrap();
         for path in ["link", "escape", "escape/file", "fifo"] {
             assert!(data.chmod(path, 0o600).is_err(), "{path}");
         }
-        assert_eq!(fs::statat(fs::CWD, &target, AtFlags::empty()).unwrap().st_mode, original);
+        assert_eq!(
+            fs::statat(fs::CWD, &target, AtFlags::empty())
+                .unwrap()
+                .st_mode,
+            original
+        );
         assert_eq!(std::fs::read(&target).unwrap(), b"outside");
     }
 }

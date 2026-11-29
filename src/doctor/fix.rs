@@ -36,10 +36,15 @@ pub struct Fixed {
     pub(crate) next: Vec<String>,
 }
 
-pub(crate) async fn apply(config: &Config, runtime: &dyn ContainerRuntime, daemon_json: &Path) -> Fixed {
+pub(crate) async fn apply(
+    config: &Config,
+    runtime: &dyn ContainerRuntime,
+    daemon_json: &Path,
+) -> Fixed {
     let mut fixed = Fixed::default();
     let servers = runtime.list(&[format!("{LABEL_MANAGED}=true")]).await;
-    if has_workloads(&config.state_dir) || servers.as_ref().is_ok_and(|servers| !servers.is_empty()) {
+    if has_workloads(&config.state_dir) || servers.as_ref().is_ok_and(|servers| !servers.is_empty())
+    {
         fixed.next.push(
             "Nothing changed: this host already runs hermitboxd servers, and --fix changes only a host without any"
                 .into(),
@@ -61,7 +66,9 @@ pub(crate) async fn apply(config: &Config, runtime: &dyn ContainerRuntime, daemo
                 done: format!("made {} (mode 0700)", dir.display()),
                 undo: format!("rm -r {}", dir.display()),
             }),
-            Err(e) => fixed.next.push(format!("Couldn't make the state directory: {e}")),
+            Err(e) => fixed
+                .next
+                .push(format!("Couldn't make the state directory: {e}")),
         }
     }
     fixed
@@ -85,7 +92,8 @@ fn daemon_settings(path: &Path) -> Result<Option<Change>, String> {
         return Ok(None);
     }
     let backup = on_disk.as_ref().map(|_| backup_path(path));
-    let text = serde_json::to_string_pretty(&Value::Object(merged(on_disk))).expect("serializes") + "\n";
+    let text =
+        serde_json::to_string_pretty(&Value::Object(merged(on_disk))).expect("serializes") + "\n";
     let write = || -> std::io::Result<()> {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
@@ -99,7 +107,12 @@ fn daemon_settings(path: &Path) -> Result<Option<Change>, String> {
     write().map_err(|e| format!("couldn't write {}: {e}", path.display()))?;
     Ok(Some(match backup {
         Some(backup) => Change {
-            done: format!("set {} in {} (the old file is {})", keys.join(", "), path.display(), backup.display()),
+            done: format!(
+                "set {} in {} (the old file is {})",
+                keys.join(", "),
+                path.display(),
+                backup.display()
+            ),
             undo: format!("mv {} {}", backup.display(), path.display()),
         },
         None => Change {
@@ -123,7 +136,10 @@ fn backup_path(path: &Path) -> PathBuf {
 /// with any, a reload applies live-restore and the rest waits.
 async fn apply_to_docker(runtime: &dyn ContainerRuntime, reachable: bool, fixed: &mut Fixed) {
     if !reachable {
-        fixed.next.push("Start Docker (systemctl start docker); it reads the new daemon.json when it starts".into());
+        fixed.next.push(
+            "Start Docker (systemctl start docker); it reads the new daemon.json when it starts"
+                .into(),
+        );
         return;
     }
     let containers = runtime.list(&[]).await.map(|all| all.len());
@@ -137,7 +153,10 @@ async fn apply_to_docker(runtime: &dyn ContainerRuntime, reachable: bool, fixed:
                  container runs"
             )),
         ),
-        Err(_) => ("reload", Some("Restart Docker (systemctl restart docker) once no container runs".to_owned())),
+        Err(_) => (
+            "reload",
+            Some("Restart Docker (systemctl restart docker) once no container runs".to_owned()),
+        ),
     };
     let done = std::process::Command::new("systemctl")
         .args([verb, "docker"])
@@ -151,7 +170,9 @@ async fn apply_to_docker(runtime: &dyn ContainerRuntime, reachable: bool, fixed:
             undo: format!("undo daemon.json as above, then systemctl {verb} docker"),
         });
     } else {
-        fixed.next.push(format!("systemctl {verb} docker didn't work; {verb} Docker yourself to apply daemon.json"));
+        fixed.next.push(format!(
+            "systemctl {verb} docker didn't work; {verb} Docker yourself to apply daemon.json"
+        ));
     }
     fixed.next.extend(then);
 }
@@ -188,25 +209,42 @@ mod tests {
         let path = dir.path().join("docker/daemon.json");
         let change = daemon_settings(&path).unwrap().expect("written");
         assert_eq!(change.undo, format!("rm {}", path.display()));
-        assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o644);
-        assert!(daemon_settings(&path).unwrap().is_none(), "nothing left to change");
+        assert_eq!(
+            std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+            0o644
+        );
+        assert!(
+            daemon_settings(&path).unwrap().is_none(),
+            "nothing left to change"
+        );
 
         std::fs::write(&path, r#"{"live-restore": false}"#).unwrap();
         let change = daemon_settings(&path).unwrap().expect("written");
         let backup = dir.path().join("docker/daemon.json.bak");
-        assert_eq!(std::fs::read_to_string(&backup).unwrap(), r#"{"live-restore": false}"#);
+        assert_eq!(
+            std::fs::read_to_string(&backup).unwrap(),
+            r#"{"live-restore": false}"#
+        );
         assert!(change.done.contains("live-restore"), "{}", change.done);
         assert!(change.undo.starts_with("mv "));
         std::fs::write(&path, "{}").unwrap();
         daemon_settings(&path).unwrap();
-        assert_eq!(std::fs::read_to_string(&backup).unwrap(), r#"{"live-restore": false}"#, "the first backup stays");
+        assert_eq!(
+            std::fs::read_to_string(&backup).unwrap(),
+            r#"{"live-restore": false}"#,
+            "the first backup stays"
+        );
         let mut beside: Vec<_> = std::fs::read_dir(dir.path().join("docker"))
             .unwrap()
             .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
             .filter(|name| !name.starts_with("daemon.json.bak."))
             .collect();
         beside.sort();
-        assert_eq!(beside, ["daemon.json", "daemon.json.bak"], "no file it staged is left");
+        assert_eq!(
+            beside,
+            ["daemon.json", "daemon.json.bak"],
+            "no file it staged is left"
+        );
     }
 
     #[tokio::test]

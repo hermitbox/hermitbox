@@ -12,12 +12,16 @@ import { nodePortLow } from './runtime-config.ts'
 
 // Closed ephemeral probes can immediately become an outbound connection's source port.
 // Keep fixture listeners below both the kernel ephemeral range and workload port pools.
-const listenerLow = Math.max(1, Number(readFileSync('/proc/sys/net/ipv4/ip_unprivileged_port_start', 'utf8')))
+const listenerLow = Math.max(
+  1,
+  Number(readFileSync('/proc/sys/net/ipv4/ip_unprivileged_port_start', 'utf8')),
+)
 const listenerHigh = nodePortLow('000', 0) - 1
 const allocated = new Set<number>()
 const MAX_PORT_PROBES = 64
 export async function freePort(): Promise<number> {
-  if (listenerHigh <= listenerLow) throw new Error('No room for fixture listeners below workload ports')
+  if (listenerHigh <= listenerLow)
+    throw new Error('No room for fixture listeners below workload ports')
   for (let attempt = 0; attempt < MAX_PORT_PROBES; attempt++) {
     const port = randomInt(listenerLow, listenerHigh + 1)
     if (allocated.has(port)) continue
@@ -34,7 +38,8 @@ export async function freePort(): Promise<number> {
   }
   throw new Error('No unused fixture listener found within the probe budget')
 }
-export const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+export const sleep = (ms: number) =>
+  new Promise((resolve) => setTimeout(resolve, ms))
 export async function until<T>(
   what: string,
   check: () => Promise<T | null | undefined | false>,

@@ -25,12 +25,17 @@ test('the public isolation field and current SDK report every selected tier', as
     const client = new Hermitbox({
       url: 'http://control.test',
       key: ctx.credential.key,
-      fetch: ((input, init) => ctx.app.fetch(new Request(input, init))) as typeof fetch,
+      fetch: ((input, init) =>
+        ctx.app.fetch(new Request(input, init))) as typeof fetch,
     })
     const boxes = await client.sandboxes()
     const expected = Object.fromEntries(ISOLATIONS.map((tier) => [tier, tier]))
-    expect(Object.fromEntries(boxes.map((box) => [box.id, box.toJSON().isolation]))).toEqual(expected)
-    expect(Object.fromEntries(boxes.map((box) => [box.id, box.isolation]))).toEqual(expected)
+    expect(
+      Object.fromEntries(boxes.map((box) => [box.id, box.toJSON().isolation])),
+    ).toEqual(expected)
+    expect(
+      Object.fromEntries(boxes.map((box) => [box.id, box.isolation])),
+    ).toEqual(expected)
     for (const box of boxes) {
       const tier: Isolation = box.isolation
       const { isolation, ...rest } = box.toJSON()

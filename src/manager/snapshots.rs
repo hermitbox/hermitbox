@@ -26,7 +26,8 @@ impl Manager {
             let _guard = lock.lock().await;
             let started = Instant::now();
             let result = own.snapshot_locked(&id, request, epoch).await;
-            own.metrics.operation("snapshot", &result, started.elapsed());
+            own.metrics
+                .operation("snapshot", &result, started.elapsed());
             result
         })
         .await
@@ -43,7 +44,10 @@ impl Manager {
         let record = self.record(id)?;
         check_epoch(&record, epoch, EpochRule::Exact)?;
         if let Some(existing) = self.store.snapshot(id, &request.id) {
-            return Ok(SnapshotResponse { created: false, snapshot: existing });
+            return Ok(SnapshotResponse {
+                created: false,
+                snapshot: existing,
+            });
         }
         if record.phase == Phase::Creating {
             return Err(NodeError::Conflict {
@@ -52,7 +56,10 @@ impl Manager {
             });
         }
         let running = self.observe_fork_target(&record).await?.is_some_and(|i| {
-            matches!(i.status, ContainerStatus::Running | ContainerStatus::Restarting | ContainerStatus::Paused)
+            matches!(
+                i.status,
+                ContainerStatus::Running | ContainerStatus::Restarting | ContainerStatus::Paused
+            )
         });
         if running && !request.quiesced {
             return Err(NodeError::Conflict {
@@ -63,7 +70,11 @@ impl Manager {
         // Asleep with its memory outside it (a VM's): that memory, which a fork from this snapshot
         // on this node can take while the workload still sleeps with it.
         let memory = if running && self.suspension(id).suspended() {
-            self.note(self.record_runtime(&record)?.memory_image(&record.container_name).await)?
+            self.note(
+                self.record_runtime(&record)?
+                    .memory_image(&record.container_name)
+                    .await,
+            )?
         } else {
             None
         };
@@ -73,7 +84,9 @@ impl Manager {
         // free, copies could pile up on a node near its floor and need that space later.
         let need = {
             let data = data.clone();
-            tokio::task::spawn_blocking(move || crate::tarball::tree_bytes(&data)).await.unwrap_or(0)
+            tokio::task::spawn_blocking(move || crate::tarball::tree_bytes(&data))
+                .await
+                .unwrap_or(0)
         };
         self.admit_disk(need, "a snapshot")?;
         let into = {
@@ -133,7 +146,10 @@ impl Manager {
             took_ms = view.duration_ms,
             "snapshot taken"
         );
-        Ok(SnapshotResponse { created: true, snapshot: view })
+        Ok(SnapshotResponse {
+            created: true,
+            snapshot: view,
+        })
     }
 
     /// A fork into `id` (created, never started) from another workload's snapshot that takes that
@@ -161,8 +177,12 @@ impl Manager {
             .store
             .snapshot(&fork.workload, &fork.snapshot)
             .ok_or_else(|| NodeError::SnapshotNotFound(fork.snapshot.to_string()))?;
-        let Some(image) = view.memory else { return Ok(None) };
-        let Ok(source) = self.record(&fork.workload) else { return Ok(None) };
+        let Some(image) = view.memory else {
+            return Ok(None);
+        };
+        let Ok(source) = self.record(&fork.workload) else {
+            return Ok(None);
+        };
         if source.id == *id
             || self.record_tier(&source) != self.record_tier(record)
             || !self.suspension(&source.id).suspended()
@@ -196,7 +216,8 @@ impl Manager {
             started_at: now_str(),
             receipt,
         };
-        self.publish_memory_fork(record, &source, &image, intent).await
+        self.publish_memory_fork(record, &source, &image, intent)
+            .await
     }
 
     async fn publish_memory_fork(
@@ -209,9 +230,19 @@ impl Manager {
         let id = &record.id;
         let runtime = self.record_runtime(record)?;
         let target_image = intent.image.clone();
-        let suspend = SuspendRecord { fork_intent: Some(intent), ..self.suspension(id) };
+        let suspend = SuspendRecord {
+            fork_intent: Some(intent),
+            ..self.suspension(id)
+        };
         self.save_suspension(id, suspend).await?;
-        let result = runtime.fork_memory(&source.container_name, &record.container_name, image, &target_image).await;
+        let result = runtime
+            .fork_memory(
+                &source.container_name,
+                &record.container_name,
+                image,
+                &target_image,
+            )
+            .await;
         // A runtime error may follow publication. Only a positively observed uncommitted target
         // can fall back to a disk-only fork; a failed observation leaves the intent for recovery.
         let observed = self.observe(record).await?;
@@ -223,7 +254,9 @@ impl Manager {
             tracing::info!(workload = %id, source = %source.id, %problem, "the fork copies the snapshot's disk without its memory");
             return Ok(None);
         }
-        Err(NodeError::RuntimeUnavailable("The memory fork's paused target identity is unconfirmed".into()))
+        Err(NodeError::RuntimeUnavailable(
+            "The memory fork's paused target identity is unconfirmed".into(),
+        ))
     }
 
     /// A locked lifecycle or data-copy request must know whether its target already holds a
@@ -245,11 +278,22 @@ impl Manager {
         observed: Option<&ContainerInfo>,
     ) -> Result<Option<RestoreResponse>, NodeError> {
         let mut suspend = self.suspension(&record.id);
-        let Some(intent) = suspend.fork_intent.take() else { return Ok(None) };
-        let unconfirmed =
-            || NodeError::RuntimeUnavailable("The pending memory fork's target identity is unconfirmed".into());
-        let info = observed.filter(|i| fork_target_matches(&intent.receipt, record, i)).ok_or_else(unconfirmed)?;
-        let image = self.note(self.record_runtime(record)?.memory_image(&record.container_name).await)?;
+        let Some(intent) = suspend.fork_intent.take() else {
+            return Ok(None);
+        };
+        let unconfirmed = || {
+            NodeError::RuntimeUnavailable(
+                "The pending memory fork's target identity is unconfirmed".into(),
+            )
+        };
+        let info = observed
+            .filter(|i| fork_target_matches(&intent.receipt, record, i))
+            .ok_or_else(unconfirmed)?;
+        let image = self.note(
+            self.record_runtime(record)?
+                .memory_image(&record.container_name)
+                .await,
+        )?;
         if info.status == ContainerStatus::Created && image.is_none() {
             self.save_suspension(&record.id, suspend).await?;
             return Ok(None);
@@ -259,7 +303,10 @@ impl Manager {
         }
         let mut receipt = intent.receipt;
         if let Some(started) = parse_time(Some(&intent.started_at)) {
-            receipt.response.duration_ms = (now() - started).whole_milliseconds().try_into().unwrap_or(0);
+            receipt.response.duration_ms = (now() - started)
+                .whole_milliseconds()
+                .try_into()
+                .unwrap_or(0);
         }
         let response = receipt.response.clone();
         suspend.suspended_at = Some(now_str());
@@ -290,7 +337,9 @@ impl Manager {
 
     pub fn snapshots(&self, id: &WorkloadId) -> Result<SnapshotList, NodeError> {
         self.record(id)?;
-        Ok(SnapshotList { snapshots: self.store.snapshots(id) })
+        Ok(SnapshotList {
+            snapshots: self.store.snapshots(id),
+        })
     }
 
     /// Removes a snapshot. Nothing to remove is not an error: the workload or the snapshot may
@@ -301,7 +350,13 @@ impl Manager {
         snapshot: SnapshotId,
     ) -> Result<SnapshotDeleteResponse, NodeError> {
         let guard = self.lock_for(&id).lock_owned().await;
-        if self.state.lock().unwrap().uploading.contains(&(id.clone(), snapshot.clone())) {
+        if self
+            .state
+            .lock()
+            .unwrap()
+            .uploading
+            .contains(&(id.clone(), snapshot.clone()))
+        {
             return Err(NodeError::Conflict {
                 code: ConflictCode::SnapshotBusy,
                 message: "the snapshot is being uploaded; delete it once that ends".into(),
@@ -322,7 +377,11 @@ impl Manager {
 
     /// Removes a snapshot's tree, finished or not, off the async threads. Returns whether there was
     /// one.
-    async fn remove_snapshot(&self, id: &WorkloadId, snapshot: &SnapshotId) -> Result<bool, NodeError> {
+    async fn remove_snapshot(
+        &self,
+        id: &WorkloadId,
+        snapshot: &SnapshotId,
+    ) -> Result<bool, NodeError> {
         let (store, id, snapshot) = (self.store.clone(), id.clone(), snapshot.clone());
         Ok(blocking(move || store.remove_snapshot(&id, &snapshot)).await??)
     }
@@ -346,14 +405,22 @@ impl Manager {
                 if self.store.snapshot(&id, &snapshot).is_none() {
                     return Err(NodeError::SnapshotNotFound(snapshot.to_string()));
                 }
-                self.mark_uploading(&id, &snapshot).ok_or_else(|| NodeError::Conflict {
-                    code: ConflictCode::SnapshotBusy,
-                    message: "this snapshot is being uploaded already".into(),
-                })?
+                self.mark_uploading(&id, &snapshot)
+                    .ok_or_else(|| NodeError::Conflict {
+                        code: ConflictCode::SnapshotBusy,
+                        message: "this snapshot is being uploaded already".into(),
+                    })?
             };
             let root = self.store.snapshot_dir(&id, &snapshot).join("data");
-            let packed =
-                self.pack_and_put(root, Vec::new(), &request.url, &request.headers, request.parts.as_ref()).await;
+            let packed = self
+                .pack_and_put(
+                    root,
+                    Vec::new(),
+                    &request.url,
+                    &request.headers,
+                    request.parts.as_ref(),
+                )
+                .await;
             drop(uploading);
             let (packed, parts) = packed?;
             tracing::info!(

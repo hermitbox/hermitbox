@@ -14,7 +14,12 @@ import agentContract from '../../agent/openapi.json'
 import type { Queryable } from './database.ts'
 import { type Guarantee, guarantees } from './guarantees.ts'
 import type { Thresholds } from './health.ts'
-import { engineTier, type Isolation, nodeFeature, nodeIsolations } from './isolation.ts'
+import {
+  engineTier,
+  type Isolation,
+  nodeFeature,
+  nodeIsolations,
+} from './isolation.ts'
 import {
   type Considered,
   type Decision,
@@ -30,12 +35,21 @@ import { RuntimeFull, type RuntimeSpec } from './runtime-model.ts'
 import { workloadFeatures } from './workload-capabilities.ts'
 
 /** What a node must support to hold a fleet workload. */
-export const NEEDS = ['placement-epochs', 'data-transfer', 'local-snapshots', 'export-exclude']
+export const NEEDS = [
+  'placement-epochs',
+  'data-transfer',
+  'local-snapshots',
+  'export-exclude',
+]
 
 export const describe = (considered: readonly Considered[]) =>
-  considered.length === 0 ? 'no nodes' : considered.map((c) => `${c.name}: ${c.reason}`).join('; ')
+  considered.length === 0
+    ? 'no nodes'
+    : considered.map((c) => `${c.name}: ${c.reason}`).join('; ')
 
-export const missingGuarantees = (considered: readonly Considered[]): Guarantee[] => [
+export const missingGuarantees = (
+  considered: readonly Considered[],
+): Guarantee[] => [
   ...new Set(considered.flatMap((node) => node.missingGuarantees ?? [])),
 ]
 
@@ -44,7 +58,14 @@ export const placementRefused = (
   considered: readonly Considered[],
   isolation?: Isolation,
   requiredTools: readonly import('./tool-capabilities.ts').RequiredTool[] = [],
-) => new RuntimeFull(provider, describe(considered), missingGuarantees(considered), isolation, requiredTools)
+) =>
+  new RuntimeFull(
+    provider,
+    describe(considered),
+    missingGuarantees(considered),
+    isolation,
+    requiredTools,
+  )
 
 export class NodeChoice {
   readonly #o: {
@@ -79,17 +100,21 @@ export class NodeChoice {
       memoryLimit:
         engineTier(spec.isolation) &&
         (spec.resources.allowUnenforcedMemory === false ||
-          (spec.resources.allowUnenforcedMemory !== true && spec.resourceDefaults?.memory === false)),
+          (spec.resources.allowUnenforcedMemory !== true &&
+            spec.resourceDefaults?.memory === false)),
       cpuMillis: reservedCpu(spec.resources, this.#o.cpuMillisPerGb),
       cpuLimits:
-        spec.resources.cpuWeight != null || (spec.resources.cpuMillis != null && !spec.resourceDefaults?.cpu),
+        spec.resources.cpuWeight != null ||
+        (spec.resources.cpuMillis != null && !spec.resourceDefaults?.cpu),
       cpuWeight: spec.resources.cpuWeight != null,
       diskGb: spec.storage.sizeGb,
       ports: spec.ports.length + (spec.agent ? 1 + (spec.sparePorts ?? 0) : 0),
       regionKey: region,
       needs: [
         ...NEEDS,
-        ...(spec.fuseMounts ? [agentContract['x-hermitbox-tools'].fuseFeature] : []),
+        ...(spec.fuseMounts
+          ? [agentContract['x-hermitbox-tools'].fuseFeature]
+          : []),
         ...workloadFeatures(spec),
         ...(spec.isolation === 'wasm' ? ['wasm-packages'] : []),
         ...(spec.agent || (spec.sparePorts ?? 0) > 0 ? ['agent'] : []),
@@ -110,7 +135,8 @@ export class NodeChoice {
     needs: readonly string[] = [],
   ): Promise<Isolation | undefined> {
     const nodes = await this.#views(q)
-    const mapped = region === undefined ? undefined : (this.#o.regionMap?.[region] ?? region)
+    const mapped =
+      region === undefined ? undefined : (this.#o.regionMap?.[region] ?? region)
     return order.find((tier) =>
       nodes.some(
         (node) =>
@@ -128,7 +154,11 @@ export class NodeChoice {
 
   /** The node placement would choose now, read in `q` (the caller's transaction, where it has one). */
   async choose(q: Queryable, request: PlacementRequest): Promise<Decision> {
-    const decision = selectNode(request, await this.#views(q), this.#o.placement)
+    const decision = selectNode(
+      request,
+      await this.#views(q),
+      this.#o.placement,
+    )
     this.#o.reportSelection?.(decision)
     return decision
   }
@@ -141,7 +171,12 @@ export class NodeChoice {
   ): Promise<string | null> {
     const node = (await this.#views(q)).find((n) => n.id === row.node_id)
     if (node === undefined) return 'its node has left the fleet'
-    return startRefusal(node, request, this.#o.placement, await holdsMemory(q, row.workload))
+    return startRefusal(
+      node,
+      request,
+      this.#o.placement,
+      await holdsMemory(q, row.workload),
+    )
   }
 
   async #views(q: Queryable): Promise<NodeView[]> {

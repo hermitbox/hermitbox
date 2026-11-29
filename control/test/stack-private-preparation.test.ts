@@ -13,7 +13,9 @@ test('first-use preparation writes and executes on the assigned node without a p
   const c = await publicContext(undefined, ['workload-options'])
   try {
     if (!c.boxes.projects) throw Error('Missing project admission')
-    await new Projects(c.boxes.projects, c.boxes).set('default', { maxExecTimeout: 23 })
+    await new Projects(c.boxes.projects, c.boxes).set('default', {
+      maxExecTimeout: 23,
+    })
     const edges = new EdgeService(c.db, c.boxes, 'sandboxes.test')
     let builder: { id: string; node: string; epoch: number } | undefined
     const prepare = c.model.prepareStack
@@ -26,7 +28,9 @@ test('first-use preparation writes and executes on the assigned node without a p
       builder = { id, node, epoch }
       expect(box.internal).toBe(true)
       expect(box.state).toBe('running')
-      expect((await edges.routes(true)).routes.some((r) => r.sandbox === id)).toBe(false)
+      expect(
+        (await edges.routes(true)).routes.some((r) => r.sandbox === id),
+      ).toBe(false)
       await prepare(plan, id, project)
     }
 
@@ -34,7 +38,10 @@ test('first-use preparation writes and executes on the assigned node without a p
     const request = c.agents.request.bind(c.agents)
     c.agents.request = async (origin, path, init) => {
       const id = new URL(origin).pathname.split('/')[2]
-      if (id === builder?.id && !(await edges.routes(true)).routes.some((r) => r.sandbox === id))
+      if (
+        id === builder?.id &&
+        !(await edges.routes(true)).routes.some((r) => r.sandbox === id)
+      )
         return new Response(null, { status: StatusCodes.NOT_FOUND })
       return request(origin, path, init)
     }
@@ -51,7 +58,10 @@ test('first-use preparation writes and executes on the assigned node without a p
       ])
       const body = await new Response(options.body).text()
       files.set(url.searchParams.get('path') ?? '', body)
-      return transfer(node, method, path, { ...options, body: new Response(body).body ?? undefined })
+      return transfer(node, method, path, {
+        ...options,
+        body: new Response(body).body ?? undefined,
+      })
     }
     const reply = await c.request('/sandboxes', 'POST', { template: 'nextjs' })
     expect(reply.status, await reply.clone().text()).toBe(StatusCodes.CREATED)
@@ -61,12 +71,24 @@ test('first-use preparation writes and executes on the assigned node without a p
     const execPath = `/v1/workloads/${builder.id}/exec`
     const commands = c.nodes.calls.filter((r) => r.path === execPath)
     for (const r of commands) {
-      expect([r.node, r.method, r.epoch]).toEqual([builder.node, 'POST', builder.epoch])
+      expect([r.node, r.method, r.epoch]).toEqual([
+        builder.node,
+        'POST',
+        builder.epoch,
+      ])
       expect(r.body).toMatchObject({ timeoutSeconds: 23 })
     }
     for (const step of [...plan.run, plan.ready])
-      expect(commands.some((r) => (r.body as { command: string[] }).command.includes(step))).toBe(true)
-    expect(c.nodes.calls.some((r) => r.path === `/v1/workloads/${builder?.id}/agent-token`)).toBe(false)
+      expect(
+        commands.some((r) =>
+          (r.body as { command: string[] }).command.includes(step),
+        ),
+      ).toBe(true)
+    expect(
+      c.nodes.calls.some(
+        (r) => r.path === `/v1/workloads/${builder?.id}/agent-token`,
+      ),
+    ).toBe(false)
   } finally {
     await c.close()
   }
@@ -79,7 +101,9 @@ test('stack preparation rejects public sandboxes and builders belonging to anoth
     if (!prepare) throw Error('Missing stack preparation')
     c.model.prepareStack = async (plan, id, project) => {
       const before = c.nodes.calls.length
-      await expect(prepare(plan, id, 'another-project')).rejects.toMatchObject({ code: 'not_found' })
+      await expect(prepare(plan, id, 'another-project')).rejects.toMatchObject({
+        code: 'not_found',
+      })
       expect(c.nodes.calls).toHaveLength(before)
       await prepare(plan, id, project)
     }
@@ -87,7 +111,9 @@ test('stack preparation rejects public sandboxes and builders belonging to anoth
     expect(reply.status, await reply.clone().text()).toBe(StatusCodes.CREATED)
     const { id } = await reply.json()
     const before = c.nodes.calls.length
-    await expect(prepare(nextProject(), id, 'default')).rejects.toMatchObject({ code: 'not_running' })
+    await expect(prepare(nextProject(), id, 'default')).rejects.toMatchObject({
+      code: 'not_running',
+    })
     expect(c.nodes.calls).toHaveLength(before)
   } finally {
     await c.close()
@@ -112,9 +138,12 @@ for (const change of ['reduce timeout', 'stop builder'] as const) {
         const id = /^\/v1\/workloads\/([^/]+)\/exec$/.exec(path)?.[1]
         const result = await call<T>(node, method, path, options)
         if (id) {
-          timeouts.push((options.body as { timeoutSeconds: number }).timeoutSeconds)
+          timeouts.push(
+            (options.body as { timeoutSeconds: number }).timeoutSeconds,
+          )
           if (timeouts.length === 1) {
-            if (change === 'reduce timeout') await projects.set('default', { maxExecTimeout: 1 })
+            if (change === 'reduce timeout')
+              await projects.set('default', { maxExecTimeout: 1 })
             else await c.boxes.stop(id, 'default')
           }
         }
@@ -125,9 +154,13 @@ for (const change of ['reduce timeout', 'stop builder'] as const) {
         writes++
         return transfer(...args)
       }
-      const reply = await c.request('/sandboxes', 'POST', { template: 'nextjs' })
+      const reply = await c.request('/sandboxes', 'POST', {
+        template: 'nextjs',
+      })
       if (change === 'reduce timeout') {
-        expect(reply.status, await reply.clone().text()).toBe(StatusCodes.CREATED)
+        expect(reply.status, await reply.clone().text()).toBe(
+          StatusCodes.CREATED,
+        )
         expect(timeouts.length).toBeGreaterThan(1)
         expect(timeouts.slice(1).every((timeout) => timeout === 1)).toBe(true)
       } else {
@@ -144,12 +177,16 @@ test('a project with execution disabled receives its quota error before any priv
   const c = await publicContext(undefined, ['workload-options'])
   try {
     if (!c.boxes.projects) throw Error('Missing project admission')
-    await new Projects(c.boxes.projects, c.boxes).set('default', { maxExecTimeout: 0 })
+    await new Projects(c.boxes.projects, c.boxes).set('default', {
+      maxExecTimeout: 0,
+    })
     const reply = await c.request('/sandboxes', 'POST', { template: 'nextjs' })
     expect(await reply.json()).toMatchObject({
       error: { code: 'limit_exceeded', details: { name: 'maxExecTimeout' } },
     })
-    expect(c.nodes.calls.some((call) => call.path.endsWith('/exec'))).toBe(false)
+    expect(c.nodes.calls.some((call) => call.path.endsWith('/exec'))).toBe(
+      false,
+    )
   } finally {
     await c.close()
   }

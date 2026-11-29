@@ -30,9 +30,14 @@ export interface JoinPoint {
  * sha256 of the CA certificate, byte for byte as `/fleet/v1/ca.pem` serves it, so `sha256sum -c`
  * can check it on a host with nothing else installed.
  */
-export const caSha256 = (caPem: string) => createHash('sha256').update(caPem).digest('hex')
+export const caSha256 = (caPem: string) =>
+  createHash('sha256').update(caPem).digest('hex')
 
-export function joinToken(join: JoinPoint, secret: string, node?: string): string {
+export function joinToken(
+  join: JoinPoint,
+  secret: string,
+  node?: string,
+): string {
   const payload = {
     u: join.url,
     h: caSha256(join.caPem),
@@ -47,7 +52,12 @@ export function joinToken(join: JoinPoint, secret: string, node?: string): strin
 export function secretOf(token: string): string {
   if (!token.startsWith(JOIN_TOKEN_PREFIX)) return token
   try {
-    const payload = JSON.parse(Buffer.from(token.slice(JOIN_TOKEN_PREFIX.length), 'base64url').toString())
+    const payload = JSON.parse(
+      Buffer.from(
+        token.slice(JOIN_TOKEN_PREFIX.length),
+        'base64url',
+      ).toString(),
+    )
     return typeof payload?.s === 'string' ? payload.s : token
   } catch {
     return token
@@ -67,7 +77,11 @@ export const JOIN_TOKEN_ENV = 'HERMITBOX_JOIN_TOKEN'
  * `--preserve-env`. `sudo HERMITBOX_JOIN_TOKEN=… hermitbox` would put the token in sudo's arguments, which
  * every account can read while the join runs. A script that already runs as root takes `root`.
  */
-export function joinCommand(_join: JoinPoint, token: string, as: 'sudo' | 'root' = 'sudo'): string {
+export function joinCommand(
+  _join: JoinPoint,
+  token: string,
+  as: 'sudo' | 'root' = 'sudo',
+): string {
   const quoted = `'${token.replaceAll("'", "'\\''")}'`
   return as === 'root'
     ? `${JOIN_TOKEN_ENV}=${quoted} hermitbox node join`

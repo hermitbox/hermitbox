@@ -40,7 +40,8 @@ export async function renew(
     )
   return db.transaction(async (t) => {
     const node = await getNode(t, nodeId, true)
-    if (node === null) throw new Refused(StatusCodes.NOT_FOUND, 'unknown_node', 'no such node')
+    if (node === null)
+      throw new Refused(StatusCodes.NOT_FOUND, 'unknown_node', 'no such node')
     if (node.lifecycle === 'retired' || node.lifecycle === 'lost')
       throw new Refused(
         StatusCodes.FORBIDDEN,
@@ -48,7 +49,11 @@ export async function renew(
         `a ${node.lifecycle} node's certificates are not renewed`,
       )
     if (node.duplicate_seen_at !== null)
-      throw new Refused(StatusCodes.FORBIDDEN, 'quarantined', 'two hosts beat with this identity')
+      throw new Refused(
+        StatusCodes.FORBIDDEN,
+        'quarantined',
+        'two hosts beat with this identity',
+      )
     if (certificateOf(node, peerCertSha256) !== 'current')
       throw new Refused(
         StatusCodes.FORBIDDEN,
@@ -56,9 +61,18 @@ export async function renew(
         "only the node's current certificate may renew",
       )
     const issued = await ca
-      .issueForNode(request.csrPem, nodeId, options.deployment, options.certDays)
+      .issueForNode(
+        request.csrPem,
+        nodeId,
+        options.deployment,
+        options.certDays,
+      )
       .catch((error) => {
-        throw new Refused(StatusCodes.BAD_REQUEST, 'invalid_csr', (error as Error).message)
+        throw new Refused(
+          StatusCodes.BAD_REQUEST,
+          'invalid_csr',
+          (error as Error).message,
+        )
       })
     await t.execute(sql`
       UPDATE fleet_nodes SET next_cert_sha256 = ${issued.client.sha256},

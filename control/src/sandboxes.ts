@@ -29,7 +29,11 @@ import {
   runtimeKey,
   type SnapshotHandle,
 } from './runtime-model.ts'
-import { type SealedAt, type SecretSeal, UnreadableSecrets } from './sealed-secrets.ts'
+import {
+  type SealedAt,
+  type SecretSeal,
+  UnreadableSecrets,
+} from './sealed-secrets.ts'
 import { withSessionLock } from './session-lock.ts'
 import { event, jsonb, one, rows } from './sql.ts'
 import { templateRetains } from './template-retention.ts'
@@ -115,7 +119,8 @@ export class SandboxError extends Error {
   }
 }
 function storedTier(spec: SandboxSpec): Isolation {
-  if (!ISOLATIONS.includes(spec.isolation)) throw new Error('Stored sandbox has no valid isolation tier')
+  if (!ISOLATIONS.includes(spec.isolation))
+    throw new Error('Stored sandbox has no valid isolation tier')
   return spec.isolation
 }
 export function runtimeSpec(spec: SandboxSpec): RuntimeSpec {
@@ -124,11 +129,17 @@ export function runtimeSpec(spec: SandboxSpec): RuntimeSpec {
   // Use the saved reservation on both create and wake. The project unit may have changed since creation.
   const resources = spec.resources
   const needsProcessCeiling =
-    spec.isolation === 'process' && spec.require?.includes('cpu-limit') && resources.cpuMillis == null
+    spec.isolation === 'process' &&
+    spec.require?.includes('cpu-limit') &&
+    resources.cpuMillis == null
   return {
     require: spec.require,
-    ...(spec.requiredTools?.length ? { requiredTools: spec.requiredTools } : {}),
-    ...(spec.resourceDefaults ? { resourceDefaults: spec.resourceDefaults } : {}),
+    ...(spec.requiredTools?.length
+      ? { requiredTools: spec.requiredTools }
+      : {}),
+    ...(spec.resourceDefaults
+      ? { resourceDefaults: spec.resourceDefaults }
+      : {}),
     image: spec.image,
     ...(spec.fuseMounts ? { fuseMounts: true } : {}),
     packages: spec.packages,
@@ -156,7 +167,8 @@ export function runtimeSpec(spec: SandboxSpec): RuntimeSpec {
     })),
     stop: {
       signal: spec.stop?.signal ?? (defaults.stop.default.signal as 'SIGTERM'),
-      timeoutSeconds: spec.stop?.timeoutSeconds ?? defaults.stop.default.timeoutSeconds,
+      timeoutSeconds:
+        spec.stop?.timeoutSeconds ?? defaults.stop.default.timeoutSeconds,
     },
     restart: spec.restart,
     labels: spec.labels ?? {},
@@ -167,7 +179,11 @@ export function runtimeSpec(spec: SandboxSpec): RuntimeSpec {
  * `spec` with its secrets opened for `at`. A record whose secrets don't open fails alone, with its
  * own refusal: the rest of its project, listed or used, never depends on it.
  */
-export function openedSpec<T extends object>(seal: SecretSeal, at: SealedAt, spec: T): T {
+export function openedSpec<T extends object>(
+  seal: SecretSeal,
+  at: SealedAt,
+  spec: T,
+): T {
   try {
     return seal.opened(at, spec)
   } catch (error) {
@@ -181,7 +197,11 @@ export function openedSpec<T extends object>(seal: SecretSeal, at: SealedAt, spe
 /** A sandbox row with its spec's secrets opened (`openedSpec`). */
 export const openedRow = (seal: SecretSeal, row: SandboxRow): SandboxRow => ({
   ...row,
-  spec: openedSpec(seal, { record: 'sandbox', owner: row.project, id: row.id }, row.spec),
+  spec: openedSpec(
+    seal,
+    { record: 'sandbox', owner: row.project, id: row.id },
+    row.spec,
+  ),
 })
 
 type SnapshotPublication = (q: Queryable, snapshot: string) => Promise<unknown>
@@ -201,14 +221,19 @@ async function pinnedNode(
     q,
     sql`SELECT node FROM template_copies WHERE template=${options.stackTemplate} AND snapshot=${options.snapshot ?? null}`,
   )
-  if (!home) throw new SandboxError('no_room', 'The stack copy is no longer available')
+  if (!home)
+    throw new SandboxError('no_room', 'The stack copy is no longer available')
   if (options.onlyNode && options.onlyNode !== home.node)
-    throw new SandboxError('invalid_request', 'The stack copy is on another node')
+    throw new SandboxError(
+      'invalid_request',
+      'The stack copy is on another node',
+    )
   return home.node
 }
 
 /** The placement option that keeps `row` to its node, for every restore and start of it. */
-const pin = (row: SandboxRow) => (row.only_node ? { onlyNode: row.only_node } : undefined)
+const pin = (row: SandboxRow) =>
+  row.only_node ? { onlyNode: row.only_node } : undefined
 /** Why a sandbox kept to `node` is not moved off it, nor rebuilt elsewhere when that node is lost. */
 const keptMessage = (node: string) =>
   `The sandbox is kept to node ${node}, which prepared its files; it is not moved to another node`
@@ -253,13 +278,26 @@ export class Sandboxes {
     return withSessionLock(this.locks, key, work)
   }
 
-  withTemplateLock<T>(template: string, node: string, work: () => Promise<T>): Promise<T> {
+  withTemplateLock<T>(
+    template: string,
+    node: string,
+    work: () => Promise<T>,
+  ): Promise<T> {
     // Building a copy also needs lifecycle locks; keep their connections available.
-    return withSessionLock(this.templateLocks, `sandbox:template:${template}:${node}`, work)
+    return withSessionLock(
+      this.templateLocks,
+      `sandbox:template:${template}:${node}`,
+      work,
+    )
   }
 
   /** The sandbox's row, its secrets opened unless `open` is false, for a use that never reads them. */
-  async record(id: string, project?: string, allowExpired = false, open = true): Promise<SandboxRow> {
+  async record(
+    id: string,
+    project?: string,
+    allowExpired = false,
+    open = true,
+  ): Promise<SandboxRow> {
     const row = await one<SandboxRow>(
       this.db,
       sql`SELECT *, expires_at <= now() AS past_ttl FROM sandboxes WHERE id = ${id}`,
@@ -303,10 +341,16 @@ export class Sandboxes {
             ON o.node_id=n.id AND o.workload=${row.id} AND o.epoch=${ref.epoch} WHERE n.id=${ref.node}`,
         )
       : null
-    const files = row.handle && this.engine.nodeAddress(row.handle)?.features?.includes('files')
+    const files =
+      row.handle &&
+      this.engine.nodeAddress(row.handle)?.features?.includes('files')
     return {
       name: row.spec.name,
-      guarantees: workloadGuarantees(observed?.features ?? [], tier, observed?.report?.guarantees),
+      guarantees: workloadGuarantees(
+        observed?.features ?? [],
+        tier,
+        observed?.report?.guarantees,
+      ),
       labels: row.spec.labels,
       metadata: row.spec.metadata,
       templatePreview: row.spec.templatePreview,
@@ -326,7 +370,11 @@ export class Sandboxes {
       endpoints: ref
         ? Object.keys(ref.ports).map((name) => ({
             name,
-            ...this.engine.endpoint(row.handle as RuntimeHandle, name, 'control'),
+            ...this.engine.endpoint(
+              row.handle as RuntimeHandle,
+              name,
+              'control',
+            ),
           }))
         : [],
       usage: row.usage,
@@ -349,28 +397,41 @@ export class Sandboxes {
       },
     }
   }
-  private async state(id: string, state: SandboxState, activity = false): Promise<void> {
+  private async state(
+    id: string,
+    state: SandboxState,
+    activity = false,
+  ): Promise<void> {
     const changed = await one<{ project: string; mounted: boolean }>(
       this.db,
       sql`UPDATE sandboxes SET route_listed_version = CASE WHEN state <> ${state} THEN NULL ELSE route_listed_version END, state = ${state}, updated_at = now(), activity_at = CASE WHEN ${activity} THEN now() ELSE activity_at END WHERE id = ${id} RETURNING project,COALESCE((spec->>'fuseMounts')::boolean,false) AS mounted`,
     )
-    if (state === 'running' && changed?.mounted) await this.afterRunning?.(id, changed.project)
+    if (state === 'running' && changed?.mounted)
+      await this.afterRunning?.(id, changed.project)
     await event(this.db, `sandbox.${state}`, { workload: id })
   }
-  async make(project: string, spec: SandboxSpec, options: MakeOptions = {}): Promise<Sandbox> {
+  async make(
+    project: string,
+    spec: SandboxSpec,
+    options: MakeOptions = {},
+  ): Promise<Sandbox> {
     // Upkeep can retry a stored intent directly, before public request validation.
     savedAddressNetwork.parse(spec)
     const id = options.id ?? randomUUID()
     return this.exclusive(id, async () => {
       const insert = async (q: Queryable, prepared: SandboxSpec) => {
         if (prepared.autoDelete && !prepared.idle)
-          throw new SandboxError('invalid_request', 'autoDelete requires an idle duration')
+          throw new SandboxError(
+            'invalid_request',
+            'autoDelete requires an idle duration',
+          )
         const onlyNode = await pinnedNode(q, options)
         const inserted = await q
           .execute(sql`INSERT INTO sandboxes (id, project, spec, region, expires_at, start_requested, source_snapshot, only_node, internal, public_ports, quota_running)
         VALUES (${id}, ${project}, ${jsonb(this.seal.stored({ record: 'sandbox', owner: project, id }, prepared))}, ${options.region ?? 'default'}, CASE WHEN ${prepared.ttl ?? null}::double precision IS NULL THEN NULL ELSE now() + (${prepared.ttl ?? null} * interval '1 second') END, ${options.start !== false}, ${options.snapshot ?? null}, ${onlyNode}, ${options.internal ?? false}, ${jsonb(options.publicPorts ?? [])},${options.start !== false}) ON CONFLICT (id) DO NOTHING RETURNING id`)
           .catch((error: unknown) => {
-            const cause = error instanceof Error && error.cause ? error.cause : error
+            const cause =
+              error instanceof Error && error.cause ? error.cause : error
             if (
               cause &&
               typeof cause === 'object' &&
@@ -379,10 +440,14 @@ export class Sandboxes {
               'constraint' in cause &&
               cause.constraint === 'sandbox_project_name'
             )
-              throw new SandboxError('name_conflict', 'Sandbox name is already in use')
+              throw new SandboxError(
+                'name_conflict',
+                'Sandbox name is already in use',
+              )
             throw error
           })
-        if (inserted.rowCount) await event(q, 'sandbox.created', { workload: id })
+        if (inserted.rowCount)
+          await event(q, 'sandbox.created', { workload: id })
         await options.admit?.(q)
       }
       if (this.projects)
@@ -391,8 +456,9 @@ export class Sandboxes {
           id,
           spec,
           options.start !== false,
-          (options.publicPorts ?? []).filter((port) => (port as { audience?: string }).audience === 'public')
-            .length,
+          (options.publicPorts ?? []).filter(
+            (port) => (port as { audience?: string }).audience === 'public',
+          ).length,
           insert,
           options.autoSpares,
         )
@@ -402,16 +468,25 @@ export class Sandboxes {
       }
       const row = await this.record(id, project)
       if (!isDeepStrictEqual(row.spec, spec))
-        throw new SandboxError('idempotency_key_reused', 'Sandbox id has another spec')
+        throw new SandboxError(
+          'idempotency_key_reused',
+          'Sandbox id has another spec',
+        )
       options.onAdmitted?.(row.id)
-      if (row.state !== 'creating' && row.state !== 'failed') return this.view(row)
-      if (options.start !== false && !row.quota_running) await this.projects?.start(project, id, row.spec)
+      if (row.state !== 'creating' && row.state !== 'failed')
+        return this.view(row)
+      if (options.start !== false && !row.quota_running)
+        await this.projects?.start(project, id, row.spec)
       try {
         if (row.source_snapshot) {
           const snap = await this.snapshotRecord(row.source_snapshot, project)
           const handle =
             row.handle ??
-            (await this.engine.adopt(runtimeKey(id), { regionKey: row.region }, runtimeSpec(spec)))
+            (await this.engine.adopt(
+              runtimeKey(id),
+              { regionKey: row.region },
+              runtimeSpec(spec),
+            ))
           await this.sink(id).handle(handle)
           const restored = await this.engine.restore(
             handle,
@@ -420,7 +495,8 @@ export class Sandboxes {
             this.sink(id),
             pin(row),
           )
-          if (options.start !== false) await this.sink(id).handle(await this.engine.start(restored))
+          if (options.start !== false)
+            await this.sink(id).handle(await this.engine.start(restored))
         } else {
           await this.engine.ensureProvisioned(
             runtimeKey(id),
@@ -433,7 +509,11 @@ export class Sandboxes {
             row.only_node ?? undefined,
           )
         }
-        await this.state(id, options.start === false ? 'stopped' : 'running', true)
+        await this.state(
+          id,
+          options.start === false ? 'stopped' : 'running',
+          true,
+        )
         await this.placement?.succeeded(row.region)
         return this.get(id, project)
       } catch (error) {
@@ -449,14 +529,27 @@ export class Sandboxes {
   async start(id: string, project?: string) {
     return this.wake(id, project)
   }
-  async network(id: string, project: string, network: NonNullable<WorkloadSpec['network']>) {
+  async network(
+    id: string,
+    project: string,
+    network: NonNullable<WorkloadSpec['network']>,
+  ) {
     return this.exclusive(id, async () => {
       const row = await this.record(id, project)
       if (!row.handle || !['running', 'stopped'].includes(row.state))
-        throw new SandboxError('not_running', 'Wake or stop the sandbox before changing network policy')
+        throw new SandboxError(
+          'not_running',
+          'Wake or stop the sandbox before changing network policy',
+        )
       const node = await this.engine.home(row.handle)
-      if (!node || !nodeFeature(node.features ?? [], 'network-policy', row.spec.isolation))
-        throw new SandboxError('unsupported', 'This node has no network-policy feature')
+      if (
+        !node ||
+        !nodeFeature(node.features ?? [], 'network-policy', row.spec.isolation)
+      )
+        throw new SandboxError(
+          'unsupported',
+          'This node has no network-policy feature',
+        )
       const spec = { ...row.spec, network }
       const next = runtimeSpec(spec)
       if ((row.spec.network ?? 'internet') === network) return
@@ -467,10 +560,17 @@ export class Sandboxes {
       await this.db.execute(
         sql`UPDATE sandboxes SET handle=${handle},state=${row.state},updated_at=now(),activity_at=now() WHERE id=${id}`,
       )
-      await event(this.db, 'sandbox.network', { workload: id, data: { network } })
+      await event(this.db, 'sandbox.network', {
+        workload: id,
+        data: { network },
+      })
     })
   }
-  async wake(id: string, project?: string, source: 'request' | 'edge' = 'request'): Promise<SandboxWake> {
+  async wake(
+    id: string,
+    project?: string,
+    source: 'request' | 'edge' = 'request',
+  ): Promise<SandboxWake> {
     return this.exclusive(id, async () => {
       const row = await this.record(id, project)
       const spec = runtimeSpec(row.spec)
@@ -480,7 +580,8 @@ export class Sandboxes {
       try {
         if (restoring) {
           const [snap] = await this.snapshots(id, row.project)
-          if (!snap || !row.handle) throw new SandboxError('not_found', 'No snapshot to restore')
+          if (!snap || !row.handle)
+            throw new SandboxError('not_found', 'No snapshot to restore')
           await this.state(id, 'restoring')
           const handle = await this.engine.restore(
             row.handle,
@@ -506,12 +607,17 @@ export class Sandboxes {
         await this.placement?.succeeded(row.region)
         await this.state(id, 'running', true)
         if (row.state === 'sleeping' || row.state === 'resting')
-          await event(this.db, 'sandbox.woken', { workload: id, data: { source } })
+          await event(this.db, 'sandbox.woken', {
+            workload: id,
+            data: { source },
+          })
         return {
           sandbox: await this.get(id, row.project),
           tier: restoring
             ? 'restored'
-            : steps.findLast((step) => step === 'resuming' || step === 'booting') === 'resuming'
+            : steps.findLast(
+                  (step) => step === 'resuming' || step === 'booting',
+                ) === 'resuming'
               ? 'resumed'
               : 'booted',
         }
@@ -519,32 +625,45 @@ export class Sandboxes {
         await this.state(id, row.state)
         if (
           !row.quota_running &&
-          (error instanceof RuntimeFull || (error instanceof NodeRefused && error.code === 'unsupported'))
+          (error instanceof RuntimeFull ||
+            (error instanceof NodeRefused && error.code === 'unsupported'))
         )
           await this.projects?.stopped(id)
-        if (error instanceof RuntimeFull) await this.placement?.refused(row.region, row.spec)
+        if (error instanceof RuntimeFull)
+          await this.placement?.refused(row.region, row.spec)
         throw error
       }
     })
   }
-  async stop(id: string, project?: string, allowExpired = false): Promise<Sandbox> {
+  async stop(
+    id: string,
+    project?: string,
+    allowExpired = false,
+  ): Promise<Sandbox> {
     return this.exclusive(id, async () => {
       // Project freeze must stop retained builders even after TTL, without deleting their snapshots.
       // Stopping never reads secrets, so a sandbox whose secrets don't open still stops.
       const expired = allowExpired && project === undefined
       const row = await this.record(id, project, expired, false)
       if (project !== undefined) await this.projects?.write(row.project)
-      if (row.handle && row.state !== 'resting') await this.engine.stop(row.handle)
+      if (row.handle && row.state !== 'resting')
+        await this.engine.stop(row.handle)
       await this.projects?.stopped(id)
       await this.state(id, row.state === 'resting' ? 'resting' : 'stopped')
       return this.view(await this.record(id, row.project, expired, false))
     })
   }
-  async sleep(id: string, project?: string): Promise<{ sandbox: Sandbox; tier: 'suspended' | 'stopped' }> {
+  async sleep(
+    id: string,
+    project?: string,
+  ): Promise<{ sandbox: Sandbox; tier: 'suspended' | 'stopped' }> {
     return this.exclusive(id, async () => {
       const row = await this.record(id, project)
       if (project !== undefined) await this.projects?.write(row.project)
-      const tier = row.handle && row.state !== 'resting' ? await this.engine.sleep(row.handle) : 'stopped'
+      const tier =
+        row.handle && row.state !== 'resting'
+          ? await this.engine.sleep(row.handle)
+          : 'stopped'
       if (tier === 'stopped') await this.projects?.stopped(id)
       await this.state(id, row.state === 'resting' ? 'resting' : 'sleeping')
       if (row.state !== 'resting' && row.state !== 'sleeping')
@@ -563,17 +682,25 @@ export class Sandboxes {
       return this.capture(row, true, publish)
     })
   }
-  private async capture(row: SandboxRow, resume = true, publish?: SnapshotPublication) {
+  private async capture(
+    row: SandboxRow,
+    resume = true,
+    publish?: SnapshotPublication,
+  ) {
     if (!row.handle || row.state === 'resting')
       throw new SandboxError('not_stopped', 'Sandbox has no local data')
-    const reservation = await this.projects?.reserveSnapshot(row.project, row.id)
+    const reservation = await this.projects?.reserveSnapshot(
+      row.project,
+      row.id,
+    )
     const running = row.state === 'running'
     // A VM is copied asleep, keeping the memory a fork on its node takes (hermitboxd's local-forks).
     const asleep = row.state === 'sleeping' && row.spec.isolation === 'vm'
     let captured: SnapshotHandle | undefined
     let accepted = false
     try {
-      if (running || (row.state === 'sleeping' && !asleep)) await this.engine.stop(row.handle)
+      if (running || (row.state === 'sleeping' && !asleep))
+        await this.engine.stop(row.handle)
       if (!asleep) await this.state(row.id, 'stopped')
       const snap = await this.engine.snapshot(row.handle)
       captured = snap.snapshot
@@ -585,11 +712,21 @@ export class Sandboxes {
         await publish?.(q, id)
       }
       if (this.projects && reservation)
-        await this.projects.snapshot(row.project, reservation, snap.sizeBytes, insert)
+        await this.projects.snapshot(
+          row.project,
+          reservation,
+          snap.sizeBytes,
+          insert,
+        )
       else if (publish) await this.db.transaction(insert)
       else await insert(this.db)
       accepted = true
-      return { id, handle: snap.snapshot, sizeBytes: snap.sizeBytes, at: snap.at }
+      return {
+        id,
+        handle: snap.snapshot,
+        sizeBytes: snap.sizeBytes,
+        at: snap.at,
+      }
     } finally {
       if (captured && !accepted) await this.engine.deleteSnapshot(captured)
       if (reservation) await this.projects?.releaseSnapshot(reservation)
@@ -617,7 +754,13 @@ export class Sandboxes {
     )
     if (!row) throw new SandboxError('not_found', 'No such snapshot')
     storedTier(row.spec)
-    const spec = open ? openedSpec(this.seal, { record: 'snapshot', owner: project, id }, row.spec) : row.spec
+    const spec = open
+      ? openedSpec(
+          this.seal,
+          { record: 'snapshot', owner: project, id },
+          row.spec,
+        )
+      : row.spec
     return { ...row, spec }
   }
   async deleteSnapshot(id: string, snapshot: string, project?: string) {
@@ -629,9 +772,13 @@ export class Sandboxes {
         this.db,
         sql`SELECT sandbox FROM sandbox_snapshots WHERE id = ${snapshot}`,
       )
-      if (held?.sandbox !== id) throw new SandboxError('not_found', 'No such snapshot')
+      if (held?.sandbox !== id)
+        throw new SandboxError('not_found', 'No such snapshot')
       if (await templateRetains(this.db, { snapshot }))
-        throw new SandboxError('forbidden', 'Snapshot is retained by a template')
+        throw new SandboxError(
+          'forbidden',
+          'Snapshot is retained by a template',
+        )
       await this.engine.deleteSnapshot(snap.handle)
       await this.db.execute(
         sql`UPDATE sandbox_snapshots SET deleted_at = now(), spec = spec - 'secrets' WHERE id = ${snapshot}`,
@@ -656,26 +803,49 @@ export class Sandboxes {
         for (const archive of pending) {
           const result = await this.engine.upload(archive.id)
           if (result === 'failed' || Date.now() - began >= TRANSFER_MS)
-            throw new SandboxError('not_stopped', 'Snapshot upload did not complete; local data is retained')
+            throw new SandboxError(
+              'not_stopped',
+              'Snapshot upload did not complete; local data is retained',
+            )
         }
         await pause(SECOND_MS)
       }
-      await this.sink(id).handle(await this.engine.release(row.handle as RuntimeHandle))
+      await this.sink(id).handle(
+        await this.engine.release(row.handle as RuntimeHandle),
+      )
       await this.projects?.stopped(id)
       await this.state(id, 'resting')
       return this.get(id, row.project)
     })
   }
-  async delete(id: string, project?: string, expired = false): Promise<{ existed: boolean }> {
+  async delete(
+    id: string,
+    project?: string,
+    expired = false,
+  ): Promise<{ existed: boolean }> {
     return this.exclusive(id, () => this.deleteLocked(id, project, expired))
   }
-  private async deleteLocked(id: string, project?: string, expired = false): Promise<{ existed: boolean }> {
-    const row = await one<SandboxRow>(this.db, sql`SELECT * FROM sandboxes WHERE id = ${id}`)
-    if (!row || row.deleted_at || (project !== undefined && row.project !== project))
+  private async deleteLocked(
+    id: string,
+    project?: string,
+    expired = false,
+  ): Promise<{ existed: boolean }> {
+    const row = await one<SandboxRow>(
+      this.db,
+      sql`SELECT * FROM sandboxes WHERE id = ${id}`,
+    )
+    if (
+      !row ||
+      row.deleted_at ||
+      (project !== undefined && row.project !== project)
+    )
       return { existed: false }
     if (project !== undefined) await this.projects?.write(row.project)
     if (await templateRetains(this.db, { sandbox: id }))
-      throw new SandboxError('forbidden', 'Sandbox data is retained by a template')
+      throw new SandboxError(
+        'forbidden',
+        'Sandbox data is retained by a template',
+      )
     await this.engine.destroy(row.handle ?? runtimeKey(id))
     await this.db.execute(
       sql`UPDATE sandboxes SET deleted_at = now(), expired = ${expired}, updated_at = now(), spec = spec - 'secrets' WHERE id = ${id}`,
@@ -699,7 +869,8 @@ export class Sandboxes {
     await this.exclusive(id, async () => {
       const row = await this.record(id)
       if (!row.handle || row.state === 'resting') return
-      if (row.only_node) throw new SandboxError('unsupported', keptMessage(row.only_node))
+      if (row.only_node)
+        throw new SandboxError('unsupported', keptMessage(row.only_node))
       const spec = runtimeSpec(row.spec)
       const ref = decodeHandle(row.handle)
       const node = ref.node ? await getNode(this.db, ref.node) : null
@@ -713,7 +884,11 @@ export class Sandboxes {
           this.db,
           sql`SELECT s.handle FROM sandbox_snapshots s JOIN fleet_archives a ON a.id = s.id WHERE s.sandbox = ${id} AND s.deleted_at IS NULL AND a.status = 'ready' ORDER BY s.created_at DESC LIMIT 1`,
         )
-        if (!snapshot) throw new SandboxError('not_found', 'A lost node has no uploaded snapshot to rebuild')
+        if (!snapshot)
+          throw new SandboxError(
+            'not_found',
+            'A lost node has no uploaded snapshot to rebuild',
+          )
         from = snapshot.handle
       } else await this.engine.stop(row.handle)
       const handle = await this.engine.relocate(
@@ -724,7 +899,8 @@ export class Sandboxes {
         from,
       )
       await this.sink(id).handle(handle)
-      if (row.state === 'running') await this.sink(id).handle(await this.engine.start(handle))
+      if (row.state === 'running')
+        await this.sink(id).handle(await this.engine.start(handle))
     })
   }
   async sleepIfIdle(id: string): Promise<void> {
@@ -743,7 +919,9 @@ export class Sandboxes {
         await event(this.db, 'sandbox.idle_deleted', { workload: id })
         return
       }
-      const tier = idle.handle ? await this.engine.sleep(idle.handle) : 'stopped'
+      const tier = idle.handle
+        ? await this.engine.sleep(idle.handle)
+        : 'stopped'
       if (tier === 'stopped') await this.projects?.stopped(id)
       await this.state(id, 'sleeping')
       await event(this.db, 'sandbox.idle_slept', { workload: id })

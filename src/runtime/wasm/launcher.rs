@@ -26,7 +26,10 @@ pub(super) fn private_directory(path: &Path) -> std::io::Result<()> {
         std::fs::DirBuilder::new().mode(0o700).create(path)?;
     }
     let metadata = std::fs::symlink_metadata(path)?;
-    if !metadata.is_dir() || metadata.uid() != rustix::process::geteuid().as_raw() || metadata.mode() & 0o077 != 0 {
+    if !metadata.is_dir()
+        || metadata.uid() != rustix::process::geteuid().as_raw()
+        || metadata.mode() & 0o077 != 0
+    {
         return Err(std::io::ErrorKind::PermissionDenied.into());
     }
     Ok(())
@@ -39,22 +42,40 @@ pub(super) fn prepare(
     owner: (u32, u32),
 ) -> Result<PathBuf, super::RuntimeError> {
     private_directory(root).map_err(super::error)?;
-    let home = root.parent().ok_or_else(|| super::error("Missing wasm state parent"))?.join("wasm-worker-home");
+    let home = root
+        .parent()
+        .ok_or_else(|| super::error("Missing wasm state parent"))?
+        .join("wasm-worker-home");
     worker_directory(&home, owner).map_err(super::error)?;
     worker_directory(&home.join("tmp"), owner).map_err(super::error)?;
-    let config = Config { binary: binary.into(), lock: root.join("sidecar.lock"), home, owner };
-    crate::durable::write_atomic(&root.join(CONFIG), &serde_json::to_vec(&config).map_err(super::error)?, 0o600)
+    let config = Config {
+        binary: binary.into(),
+        lock: root.join("sidecar.lock"),
+        home,
+        owner,
+    };
+    crate::durable::write_atomic(
+        &root.join(CONFIG),
+        &serde_json::to_vec(&config).map_err(super::error)?,
+        0o600,
+    )
+    .map_err(super::error)?;
+    let executable = executable
+        .map(Path::to_path_buf)
+        .map(Ok)
+        .unwrap_or_else(std::env::current_exe)
         .map_err(super::error)?;
-    let executable =
-        executable.map(Path::to_path_buf).map(Ok).unwrap_or_else(std::env::current_exe).map_err(super::error)?;
     let path = root.join(NAME);
     match std::fs::symlink_metadata(&path) {
         Ok(metadata)
-            if metadata.file_type().is_symlink() && std::fs::read_link(&path).map_err(super::error)? == executable => {}
+            if metadata.file_type().is_symlink()
+                && std::fs::read_link(&path).map_err(super::error)? == executable => {}
         Ok(_) => return Err(super::error("Unsafe agentOS launcher path")),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             std::os::unix::fs::symlink(executable, &path).map_err(super::error)?;
-            File::open(root).and_then(|f| f.sync_all()).map_err(super::error)?;
+            File::open(root)
+                .and_then(|f| f.sync_all())
+                .map_err(super::error)?;
         }
         Err(e) => return Err(super::error(e)),
     }
@@ -62,15 +83,25 @@ pub(super) fn prepare(
 }
 
 pub(super) fn invoked() -> bool {
-    std::env::args_os().next().and_then(|p| PathBuf::from(p).file_name().map(|s| s == NAME)).unwrap_or(false)
+    std::env::args_os()
+        .next()
+        .and_then(|p| PathBuf::from(p).file_name().map(|s| s == NAME))
+        .unwrap_or(false)
 }
 
 pub(super) fn execute() -> std::io::Result<std::convert::Infallible> {
     let parent = rustix::process::getppid();
-    let invoked = PathBuf::from(std::env::args_os().next().ok_or(std::io::ErrorKind::InvalidInput)?);
+    let invoked = PathBuf::from(
+        std::env::args_os()
+            .next()
+            .ok_or(std::io::ErrorKind::InvalidInput)?,
+    );
     let root = invoked.parent().ok_or(std::io::ErrorKind::InvalidInput)?;
     private_directory(root)?;
-    let file = OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW).open(root.join(CONFIG))?;
+    let file = OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW)
+        .open(root.join(CONFIG))?;
     let metadata = file.metadata()?;
     if !metadata.is_file()
         || metadata.len() > 8192
@@ -89,7 +120,10 @@ pub(super) fn execute() -> std::io::Result<std::convert::Infallible> {
         .custom_flags(libc::O_NOFOLLOW)
         .open(&config.lock)?;
     let metadata = lock.metadata()?;
-    if !metadata.is_file() || metadata.mode() & 0o077 != 0 || metadata.uid() != rustix::process::geteuid().as_raw() {
+    if !metadata.is_file()
+        || metadata.mode() & 0o077 != 0
+        || metadata.uid() != rustix::process::geteuid().as_raw()
+    {
         return Err(std::io::ErrorKind::PermissionDenied.into());
     }
     rustix::fs::flock(&lock, rustix::fs::FlockOperation::NonBlockingLockExclusive)?;
@@ -118,9 +152,15 @@ pub(super) fn execute() -> std::io::Result<std::convert::Infallible> {
         "SSL_CERT_DIR",
         "NODE_EXTRA_CA_CERTS",
     ];
-    let selected =
-        environment.into_iter().filter_map(|key| std::env::var_os(key).map(|value| (key, value))).collect::<Vec<_>>();
-    command.env_clear().envs(selected).env("HOME", &config.home).env("TMPDIR", config.home.join("tmp"));
+    let selected = environment
+        .into_iter()
+        .filter_map(|key| std::env::var_os(key).map(|value| (key, value)))
+        .collect::<Vec<_>>();
+    command
+        .env_clear()
+        .envs(selected)
+        .env("HOME", &config.home)
+        .env("TMPDIR", config.home.join("tmp"));
     Err(command.args(std::env::args_os().skip(1)).exec())
 }
 
@@ -167,7 +207,9 @@ pub(super) fn traverse(path: &Path, state: &Path, owner: (u32, u32)) -> std::io:
                 std::fs::set_permissions(parent, std::fs::Permissions::from_mode(0o711))?;
             }
         } else if metadata.mode() & 0o001 == 0 {
-            return Err(std::io::Error::other("wasm state parents must allow worker traversal"));
+            return Err(std::io::Error::other(
+                "wasm state parents must allow worker traversal",
+            ));
         }
     }
     Ok(())

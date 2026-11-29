@@ -16,12 +16,19 @@ async fn repeated_normal_exit_inspections_do_not_wait_for_future_events() {
     let runtime = gvisor::engine_runtime(&socket).with_oom_journal(directory.path());
     runtime.info().await.unwrap();
     let image = "alpine:3.22";
-    runtime.ensure_image(image, Duration::from_secs(120)).await.unwrap();
-    let engine = bollard::Docker::connect_with_unix(socket.to_str().unwrap(), 60, bollard::API_DEFAULT_VERSION)
-        .unwrap()
-        .negotiate_version()
+    runtime
+        .ensure_image(image, Duration::from_secs(120))
         .await
         .unwrap();
+    let engine = bollard::Docker::connect_with_unix(
+        socket.to_str().unwrap(),
+        60,
+        bollard::API_DEFAULT_VERSION,
+    )
+    .unwrap()
+    .negotiate_version()
+    .await
+    .unwrap();
     let name = format!("normal-exit-{dep}");
     let options = CreateContainerOptionsBuilder::new().name(&name).build();
     let made = engine
@@ -33,7 +40,8 @@ async fn repeated_normal_exit_inspections_do_not_wait_for_future_events() {
                 labels: Some([(LABEL_DEPLOYMENT.to_owned(), dep)].into_iter().collect()),
                 host_config: Some(HostConfig {
                     network_mode: Some("none".into()),
-                    runtime: gvisor::on_gvisor().then(|| hermitboxd::runtime::docker::GVISOR_RUNTIME.into()),
+                    runtime: gvisor::on_gvisor()
+                        .then(|| hermitboxd::runtime::docker::GVISOR_RUNTIME.into()),
                     ..Default::default()
                 }),
                 ..Default::default()
@@ -42,12 +50,24 @@ async fn repeated_normal_exit_inspections_do_not_wait_for_future_events() {
         .await
         .unwrap();
     runtime.start(&made.id).await.unwrap();
-    let exit = engine.wait_container(&made.id, None).next().await.unwrap().unwrap();
+    let exit = engine
+        .wait_container(&made.id, None)
+        .next()
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(exit.status_code, 0);
     {
-        let path = directory.path().join("docker-oom").join(format!("{}.json", made.id));
-        let receipt: serde_json::Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
-        assert!(receipt["pending"].is_null(), "the real normal start must be confirmed");
+        let path = directory
+            .path()
+            .join("docker-oom")
+            .join(format!("{}.json", made.id));
+        let receipt: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        assert!(
+            receipt["pending"].is_null(),
+            "the real normal start must be confirmed"
+        );
         assert_eq!(receipt["bound"]["invocation"].as_str().unwrap().len(), 32);
         assert!(
             receipt["bound"]["started"].is_string(),
@@ -58,16 +78,26 @@ async fn repeated_normal_exit_inspections_do_not_wait_for_future_events() {
     // normal exit. This budget covers ordinary local API work without waiting on that timer.
     let observed = tokio::time::timeout(Duration::from_secs(2), async {
         for _ in 0..4 {
-            let info = serde_json::to_value(runtime.inspect(&made.id).await.unwrap().unwrap()).unwrap();
+            let info =
+                serde_json::to_value(runtime.inspect(&made.id).await.unwrap().unwrap()).unwrap();
             assert_eq!(info["id"], made.id);
-            assert_eq!(info["status"], serde_json::to_value(hermitboxd::runtime::ContainerStatus::Exited).unwrap());
+            assert_eq!(
+                info["status"],
+                serde_json::to_value(hermitboxd::runtime::ContainerStatus::Exited).unwrap()
+            );
             assert_eq!(info["exit_code"], 0);
-            assert_eq!(info["oom_killed"], false, "normal exits never become OOM evidence");
+            assert_eq!(
+                info["oom_killed"], false,
+                "normal exits never become OOM evidence"
+            );
         }
     })
     .await;
     runtime.remove(&made.id).await.unwrap();
-    assert!(observed.is_ok(), "normal-exit inspection waited for future event cutoffs");
+    assert!(
+        observed.is_ok(),
+        "normal-exit inspection waited for future event cutoffs"
+    );
 }
 
 #[tokio::test]
@@ -95,7 +125,9 @@ async fn the_memory_limit_is_hard_and_an_oom_kill_is_reported() {
             64,
         );
         spec.restart.max_retries = 0;
-        m.ensure(id(&name), spec, Precondition::None, None).await.unwrap();
+        m.ensure(id(&name), spec, Precondition::None, None)
+            .await
+            .unwrap();
         m.start(id(&name), None).await.unwrap();
         let deadline = Instant::now() + Duration::from_secs(30);
         loop {
@@ -111,13 +143,21 @@ async fn the_memory_limit_is_hard_and_an_oom_kill_is_reported() {
                     view.state,
                     view.exit
                 );
-                assert_eq!(view.exit.unwrap().code, hermitboxd::runtime::exit_by(libc::SIGKILL));
+                assert_eq!(
+                    view.exit.unwrap().code,
+                    hermitboxd::runtime::exit_by(libc::SIGKILL)
+                );
                 // A fresh backend has no live event cache. Reopen the same private state
                 // context to recover the bound host receipt across daemon restart.
                 // Erase the real owner's Docker flag/history on both tiers. This assertion can
                 // pass only through production journal evidence for this physical OOM.
-                let recovered = fresh_without_engine_oom(dir.path(), &view.locate.container_id.unwrap()).await;
-                assert_eq!(serde_json::to_value(recovered).unwrap()["oom_killed"], true, "fresh backend trial {trial}");
+                let recovered =
+                    fresh_without_engine_oom(dir.path(), &view.locate.container_id.unwrap()).await;
+                assert_eq!(
+                    serde_json::to_value(recovered).unwrap()["oom_killed"],
+                    true,
+                    "fresh backend trial {trial}"
+                );
                 break;
             }
             tokio::time::sleep(Duration::from_millis(300)).await;
@@ -136,10 +176,19 @@ async fn a_real_sigkill_without_memory_pressure_is_not_reported_as_oom() {
     manager.reconcile(Records::FromDisk).await;
     let mut spec = shell("exec sleep 300", 64);
     spec.restart.max_retries = 0;
-    manager.ensure(id("killed"), spec, Precondition::None, None).await.unwrap();
+    manager
+        .ensure(id("killed"), spec, Precondition::None, None)
+        .await
+        .unwrap();
     manager.start(id("killed"), None).await.unwrap();
-    let container = manager.view(&id("killed")).unwrap().locate.container_id.unwrap();
-    let runtime = gvisor::engine_runtime(&DockerConfig::default().socket).with_oom_journal(dir.path());
+    let container = manager
+        .view(&id("killed"))
+        .unwrap()
+        .locate
+        .container_id
+        .unwrap();
+    let runtime =
+        gvisor::engine_runtime(&DockerConfig::default().socket).with_oom_journal(dir.path());
     runtime.kill(&container).await.unwrap();
     let deadline = Instant::now() + Duration::from_secs(30);
     loop {
@@ -147,18 +196,28 @@ async fn a_real_sigkill_without_memory_pressure_is_not_reported_as_oom() {
         let view = manager.view(&id("killed")).unwrap();
         if let Some(exit) = view.exit {
             assert_eq!(exit.code, hermitboxd::runtime::exit_by(libc::SIGKILL));
-            assert!(!exit.oom_killed, "a real signal kill is not a memory-controller receipt");
+            assert!(
+                !exit.oom_killed,
+                "a real signal kill is not a memory-controller receipt"
+            );
             break;
         }
-        assert!(Instant::now() < deadline, "the real killed workload did not exit");
+        assert!(
+            Instant::now() < deadline,
+            "the real killed workload did not exit"
+        );
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
-    let recovered = serde_json::to_value(fresh_without_engine_oom(dir.path(), &container).await).unwrap();
+    let recovered =
+        serde_json::to_value(fresh_without_engine_oom(dir.path(), &container).await).unwrap();
     assert_eq!(recovered["oom_killed"], false);
     cleanup(&manager, &["killed"]).await;
 }
 
-async fn fresh_without_engine_oom(state: &std::path::Path, container: &str) -> hermitboxd::runtime::ContainerInfo {
+async fn fresh_without_engine_oom(
+    state: &std::path::Path,
+    container: &str,
+) -> hermitboxd::runtime::ContainerInfo {
     let socket = DockerConfig::default().socket;
     let gap = oom_engine::EvidenceGap::new(&socket, container).await;
     let fresh = gvisor::engine_runtime(gap.socket()).with_oom_journal(state);
@@ -179,8 +238,11 @@ async fn failure_evidence(id: Option<&str>) {
         return;
     };
     let socket = DockerConfig::default().socket;
-    let Ok(docker) = bollard::Docker::connect_with_unix(socket.to_str().unwrap(), 3, bollard::API_DEFAULT_VERSION)
-    else {
+    let Ok(docker) = bollard::Docker::connect_with_unix(
+        socket.to_str().unwrap(),
+        3,
+        bollard::API_DEFAULT_VERSION,
+    ) else {
         eprintln!("OOM_FAILURE_EVIDENCE engine client unavailable");
         return;
     };
@@ -210,16 +272,28 @@ async fn failure_evidence(id: Option<&str>) {
                 }),
             })
         );
-        eprintln!("OOM_FAILURE_KERNEL {}", current_leaf_events(&docker, id, &inspect).await);
+        eprintln!(
+            "OOM_FAILURE_KERNEL {}",
+            current_leaf_events(&docker, id, &inspect).await
+        );
         let now = time::OffsetDateTime::now_utc();
-        let since = (now - time::Duration::minutes(1)).unix_timestamp().to_string();
+        let since = (now - time::Duration::minutes(1))
+            .unix_timestamp()
+            .to_string();
         let until = now.unix_timestamp().saturating_add(1).to_string();
         let filters = HashMap::from([
             ("type".to_owned(), vec!["container".to_owned()]),
             ("container".to_owned(), vec![id.to_owned()]),
-            ("event".to_owned(), vec!["oom".to_owned(), "start".to_owned(), "die".to_owned()]),
+            (
+                "event".to_owned(),
+                vec!["oom".to_owned(), "start".to_owned(), "die".to_owned()],
+            ),
         ]);
-        let options = EventsOptionsBuilder::new().since(&since).until(&until).filters(&filters).build();
+        let options = EventsOptionsBuilder::new()
+            .since(&since)
+            .until(&until)
+            .filters(&filters)
+            .build();
         let mut events = docker.events(Some(options));
         while let Some(event) = events.next().await {
             let event = event?;
@@ -237,7 +311,10 @@ async fn failure_evidence(id: Option<&str>) {
                     .unwrap_or_default()
                     .into_iter()
                     .filter(|component| {
-                        matches!(component.name.as_str(), "Engine" | "containerd" | "runc" | "docker-init")
+                        matches!(
+                            component.name.as_str(),
+                            "Engine" | "containerd" | "runc" | "docker-init"
+                        )
                     })
                     .map(|component| {
                         let version = diagnostic_version(&component.version).map(str::to_owned);
@@ -268,7 +345,9 @@ async fn failure_evidence(id: Option<&str>) {
 fn diagnostic_version(version: &str) -> Option<&str> {
     (!version.is_empty()
         && version.len() <= 128
-        && version.bytes().all(|byte| byte.is_ascii_alphanumeric() || b".+-_".contains(&byte)))
+        && version
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b".+-_".contains(&byte)))
     .then_some(version)
 }
 
@@ -287,33 +366,51 @@ async fn current_leaf_events(
     if id.len() != 64 || !id.bytes().all(|byte| byte.is_ascii_hexdigit()) {
         return missing("immutable_id_unconfirmed");
     }
-    let Some(state) = inspect.state.as_ref() else { return missing("no_owner_state") };
-    let Some(pid) = state.pid.filter(|pid| *pid > 0) else { return missing("no_live_owner_pid") };
+    let Some(state) = inspect.state.as_ref() else {
+        return missing("no_owner_state");
+    };
+    let Some(pid) = state.pid.filter(|pid| *pid > 0) else {
+        return missing("no_live_owner_pid");
+    };
     if inspect.id.as_deref() != Some(id) || state.started_at.as_ref().is_none_or(String::is_empty) {
         return missing("owner_identity_unconfirmed");
     }
     let Ok(membership) = std::fs::read_to_string(format!("/proc/{pid}/cgroup")) else {
         return missing("membership_unavailable");
     };
-    let Some(group) = membership.lines().find_map(|line| line.strip_prefix("0::/")) else {
+    let Some(group) = membership
+        .lines()
+        .find_map(|line| line.strip_prefix("0::/"))
+    else {
         return missing("unified_membership_unavailable");
     };
     let group = Path::new(group);
-    if !group.components().all(|part| matches!(part, Component::Normal(_)))
-        || !group.file_name().is_some_and(|leaf| leaf.to_string_lossy().contains(id))
+    if !group
+        .components()
+        .all(|part| matches!(part, Component::Normal(_)))
+        || !group
+            .file_name()
+            .is_some_and(|leaf| leaf.to_string_lossy().contains(id))
     {
         return missing("owned_leaf_unconfirmed");
     }
     let root = Path::new("/sys/fs/cgroup").join(group);
-    let Ok(before) = std::fs::metadata(&root) else { return missing("leaf_unavailable") };
+    let Ok(before) = std::fs::metadata(&root) else {
+        return missing("leaf_unavailable");
+    };
     let mut files = std::collections::BTreeMap::new();
     for name in ["memory.events.local", "memory.events"] {
-        let Ok(text) = std::fs::read_to_string(root.join(name)) else { continue };
+        let Ok(text) = std::fs::read_to_string(root.join(name)) else {
+            continue;
+        };
         let counters = text
             .lines()
             .filter_map(|line| {
                 let (key, value) = line.split_once(' ')?;
-                if !matches!(key, "low" | "high" | "max" | "oom" | "oom_kill" | "oom_group_kill") {
+                if !matches!(
+                    key,
+                    "low" | "high" | "max" | "oom" | "oom_kill" | "oom_group_kill"
+                ) {
                     return None;
                 }
                 let number = value.parse::<u64>().ok()?;
@@ -333,16 +430,19 @@ async fn current_leaf_events(
             }
         }
     }
-    let Ok(after) = std::fs::metadata(&root) else { return missing("leaf_disappeared") };
+    let Ok(after) = std::fs::metadata(&root) else {
+        return missing("leaf_disappeared");
+    };
     if before.dev() != after.dev() || before.ino() != after.ino() {
         return missing("leaf_identity_changed");
     }
-    let Ok(current) = docker.inspect_container(id, None).await else { return missing("owner_recheck_unavailable") };
+    let Ok(current) = docker.inspect_container(id, None).await else {
+        return missing("owner_recheck_unavailable");
+    };
     if current.id.as_deref() != Some(id)
-        || !current
-            .state
-            .as_ref()
-            .is_some_and(|current| current.pid == Some(pid) && current.started_at == state.started_at)
+        || !current.state.as_ref().is_some_and(|current| {
+            current.pid == Some(pid) && current.started_at == state.started_at
+        })
     {
         return missing("owner_identity_changed");
     }

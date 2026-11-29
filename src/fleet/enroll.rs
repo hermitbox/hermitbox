@@ -34,7 +34,11 @@ use crate::tls::load_certs;
 
 /// The node's identity: the one on disk, or a new one from enrollment. Retries while the
 /// control plane can't be reached (a host is often up before it is); gives up on a refusal.
-pub async fn ensure_identity(config: &Config, fleet: &FleetConfig, facts: NodeFacts) -> anyhow::Result<Identity> {
+pub async fn ensure_identity(
+    config: &Config,
+    fleet: &FleetConfig,
+    facts: NodeFacts,
+) -> anyhow::Result<Identity> {
     if let Some(identity) = Identity::load(&config.state_dir)? {
         if identity.file.deployment_id != config.deployment_id {
             bail!(
@@ -66,8 +70,8 @@ pub async fn ensure_identity(config: &Config, fleet: &FleetConfig, facts: NodeFa
     if token.is_empty() {
         bail!("the enrollment token {} is empty", token_file.display());
     }
-    let token =
-        secret_of(&token, config, fleet).with_context(|| format!("the enrollment token {}", token_file.display()))?;
+    let token = secret_of(&token, config, fleet)
+        .with_context(|| format!("the enrollment token {}", token_file.display()))?;
 
     let key = Identity::enrollment_key(&config.state_dir).context("the enrollment key")?;
     let csr = rcgen::CertificateParams::new(Vec::<String>::new())
@@ -79,11 +83,23 @@ pub async fn ensure_identity(config: &Config, fleet: &FleetConfig, facts: NodeFa
     let roots = load_certs(&fleet.ca).context("the fleet CA certificate")?;
     let tls = client::tls_config(roots.clone(), None, true).context("TLS to the control plane")?;
     let url = format!("{}{FLEET_API}/enroll", fleet.url.trim_end_matches('/'));
-    let request = EnrollRequest { token, csr_pem: csr, facts };
+    let request = EnrollRequest {
+        token,
+        csr_pem: csr,
+        facts,
+    };
 
     let mut wait = Duration::from_secs(1);
     let response: EnrollResponse = loop {
-        match client::json(Method::POST, &url, &request, tls.clone(), client::CONTROL_PLANE_CALL).await {
+        match client::json(
+            Method::POST,
+            &url,
+            &request,
+            tls.clone(),
+            client::CONTROL_PLANE_CALL,
+        )
+        .await
+        {
             Ok(response) => break response,
             Err(e) if e.is_transient() => {
                 warn!(error = %e, retry_in_s = wait.as_secs(), "enrollment: control plane not reachable yet");
@@ -91,7 +107,10 @@ pub async fn ensure_identity(config: &Config, fleet: &FleetConfig, facts: NodeFa
                 wait = (wait * 2).min(Duration::from_secs(30));
             }
             Err(JsonError::Status(code, body)) => {
-                bail!("the control plane refused enrollment (HTTP {}): {body}", code.as_u16())
+                bail!(
+                    "the control plane refused enrollment (HTTP {}): {body}",
+                    code.as_u16()
+                )
             }
             Err(e) => bail!("enrollment failed: {e}"),
         }
@@ -148,9 +167,14 @@ fn secret_of(text: &str, config: &Config, fleet: &FleetConfig) -> anyhow::Result
         return Ok(text.to_owned());
     };
     if join.deployment_id != config.deployment_id {
-        bail!("it is for deployment {}, and this node is configured for {}", join.deployment_id, config.deployment_id);
+        bail!(
+            "it is for deployment {}, and this node is configured for {}",
+            join.deployment_id,
+            config.deployment_id
+        );
     }
-    let ca = std::fs::read(&fleet.ca).with_context(|| format!("reading fleet.ca {}", fleet.ca.display()))?;
+    let ca = std::fs::read(&fleet.ca)
+        .with_context(|| format!("reading fleet.ca {}", fleet.ca.display()))?;
     if !join.names_ca(&ca) {
         bail!(
             "it names a fleet CA other than {} (sha256 {}): the token and the CA come from different control planes",
@@ -166,7 +190,9 @@ fn forget_enrollment_key(state_dir: &Path) {
     match std::fs::remove_file(&path) {
         Ok(()) => {}
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-        Err(e) => warn!(error = %e, path = %path.display(), "couldn't remove the enrollment key; remove it by hand"),
+        Err(e) => {
+            warn!(error = %e, path = %path.display(), "couldn't remove the enrollment key; remove it by hand")
+        }
     }
 }
 

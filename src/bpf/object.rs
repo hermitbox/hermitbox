@@ -14,8 +14,17 @@ pub(crate) fn digest() -> String {
 }
 
 /// Each program, in the order they are attached: the decisions first, the counters last.
-pub(crate) const PROGRAMS: [&str; 9] =
-    ["sock_create", "connect4", "connect6", "sendmsg4", "sendmsg6", "recvmsg4", "recvmsg6", "ingress", "egress"];
+pub(crate) const PROGRAMS: [&str; 9] = [
+    "sock_create",
+    "connect4",
+    "connect6",
+    "sendmsg4",
+    "sendmsg6",
+    "recvmsg4",
+    "recvmsg6",
+    "ingress",
+    "egress",
+];
 
 pub(crate) const RULES: &str = "rules";
 pub(crate) const CONFIG: &str = "config";
@@ -162,23 +171,48 @@ mod tests {
         named.sort_unstable();
         assert_eq!(maps, named);
         assert_eq!(object.license.to_str().unwrap(), "Dual BSD/GPL");
-        assert_eq!(sizes(&object.maps[RULES]), (4 + 16, RULE_BYTES as u32, MAX_RULES as u32));
+        assert_eq!(
+            sizes(&object.maps[RULES]),
+            (4 + 16, RULE_BYTES as u32, MAX_RULES as u32)
+        );
         assert_eq!(sizes(&object.maps[CONFIG]), (4, CONFIG_BYTES as u32, 1));
-        assert_eq!(object.maps[OWNERS].value_size(), std::mem::size_of::<u8>() as u32);
-        assert_eq!(object.maps[OWNERS].map_flags(), BPF_F_NO_PREALLOC | BPF_F_CLONE);
+        assert_eq!(
+            object.maps[OWNERS].value_size(),
+            std::mem::size_of::<u8>() as u32
+        );
+        assert_eq!(
+            object.maps[OWNERS].map_flags(),
+            BPF_F_NO_PREALLOC | BPF_F_CLONE
+        );
         assert_eq!(object.maps[SOCKETS].value_size(), SOCKET_BYTES as u32);
         assert_eq!(object.maps[SOCKETS].map_flags(), BPF_F_NO_PREALLOC);
         assert_eq!(sizes(&object.maps[PEERS]), (PEER_BYTES, 1, MAX_PEERS));
-        assert_eq!(sizes(&object.maps[COUNTERS]), (4, std::mem::size_of::<Counter>() as u32, COUNTER_SLOTS));
+        assert_eq!(
+            sizes(&object.maps[COUNTERS]),
+            (4, std::mem::size_of::<Counter>() as u32, COUNTER_SLOTS)
+        );
     }
 
     #[test]
     fn the_rejected_object_differs_only_in_its_last_program() {
         let rejected: &[u8] = aya::include_bytes_aligned!("../../bpf/rejected.bpf.o");
-        let (ours, theirs) = (Object::parse(OBJECT).unwrap(), Object::parse(rejected).unwrap());
-        let names = |object: &Object| object.programs.keys().cloned().collect::<std::collections::BTreeSet<_>>();
+        let (ours, theirs) = (
+            Object::parse(OBJECT).unwrap(),
+            Object::parse(rejected).unwrap(),
+        );
+        let names = |object: &Object| {
+            object
+                .programs
+                .keys()
+                .cloned()
+                .collect::<std::collections::BTreeSet<_>>()
+        };
         assert_eq!(names(&ours), names(&theirs));
-        assert_eq!(PROGRAMS.last(), Some(&"egress"), "the verifier refuses the set's last program");
+        assert_eq!(
+            PROGRAMS.last(),
+            Some(&"egress"),
+            "the verifier refuses the set's last program"
+        );
     }
 
     #[test]
@@ -187,8 +221,15 @@ mod tests {
         let bytes = config_bytes(std::net::Ipv4Addr::LOCALHOST, [1, 2, 3], &ports, true).unwrap();
         assert_eq!(&bytes[10..12], &(PUBLISHED_PORTS as u16).to_ne_bytes());
         assert_eq!(&bytes[12..14], &1u16.to_ne_bytes());
-        assert_eq!(&bytes[CONFIG_BYTES - 4..CONFIG_BYTES - 2], &(PUBLISHED_PORTS as u16).to_ne_bytes());
-        assert_eq!(&bytes[CONFIG_BYTES - 2..], &[1, 0], "own_uid, then the reserved byte");
+        assert_eq!(
+            &bytes[CONFIG_BYTES - 4..CONFIG_BYTES - 2],
+            &(PUBLISHED_PORTS as u16).to_ne_bytes()
+        );
+        assert_eq!(
+            &bytes[CONFIG_BYTES - 2..],
+            &[1, 0],
+            "own_uid, then the reserved byte"
+        );
         let shared = config_bytes(std::net::Ipv4Addr::LOCALHOST, [1, 2, 3], &ports, false).unwrap();
         assert_eq!(shared[CONFIG_BYTES - 2], 0);
         let too_many: Vec<u16> = (0..=PUBLISHED_PORTS as u16).collect();
@@ -197,10 +238,30 @@ mod tests {
 
     #[test]
     fn a_rule_encodes_its_ports_in_order_and_refuses_too_many() {
-        let ports = Ports { low: 80, high: 443, protocols: TCP | UDP, verdict: Verdict::Allow };
-        let bytes = Rule { fallback: Verdict::Owned, ports: vec![ports] }.bytes().unwrap();
+        let ports = Ports {
+            low: 80,
+            high: 443,
+            protocols: TCP | UDP,
+            verdict: Verdict::Allow,
+        };
+        let bytes = Rule {
+            fallback: Verdict::Owned,
+            ports: vec![ports],
+        }
+        .bytes()
+        .unwrap();
         assert_eq!(&bytes[..2], &[Verdict::Owned as u8, 1]);
-        assert_eq!(&bytes[8..14], &[80u16.to_ne_bytes(), 443u16.to_ne_bytes(), [3, 1]].concat()[..]);
-        assert!(Rule { fallback: Verdict::Deny, ports: vec![ports; PORT_ENTRIES + 1] }.bytes().is_none());
+        assert_eq!(
+            &bytes[8..14],
+            &[80u16.to_ne_bytes(), 443u16.to_ne_bytes(), [3, 1]].concat()[..]
+        );
+        assert!(
+            Rule {
+                fallback: Verdict::Deny,
+                ports: vec![ports; PORT_ENTRIES + 1]
+            }
+            .bytes()
+            .is_none()
+        );
     }
 }

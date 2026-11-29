@@ -55,7 +55,11 @@ export class SandboxUpkeep {
         this.boxes.db,
         sql`SELECT 1 FROM store_lease_fences WHERE workload=${row.id} AND node_id=${ref.node} AND epoch=${ref.epoch}`,
       )
-      if (node?.lifecycle === 'lost' || node?.lifecycle === 'draining' || storeFence) {
+      if (
+        node?.lifecycle === 'lost' ||
+        node?.lifecycle === 'draining' ||
+        storeFence
+      ) {
         await this.boxes.relocate(row.id).catch(async () => {
           await event(this.boxes.db, 'sandbox.relocation_failed', {
             workload: row.id,
@@ -70,7 +74,9 @@ export class SandboxUpkeep {
             'GET',
             `/v1/workloads/${encodeURIComponent(row.id)}/stats`,
           )
-          await this.boxes.db.execute(sql`UPDATE sandboxes SET usage = ${jsonb(usage)} WHERE id = ${row.id}`)
+          await this.boxes.db.execute(
+            sql`UPDATE sandboxes SET usage = ${jsonb(usage)} WHERE id = ${row.id}`,
+          )
         } catch {
           /* A missing report leaves the last sample intact. */
         }
@@ -89,7 +95,11 @@ export class SandboxUpkeep {
           else throw error
         })
         .catch((error) =>
-          console.error('TTL cleanup failed', row.id, error instanceof Error ? error.name : 'error'),
+          console.error(
+            'TTL cleanup failed',
+            row.id,
+            error instanceof Error ? error.name : 'error',
+          ),
         )
     const idle = await rows<{ id: string }>(
       this.boxes.db,
@@ -99,7 +109,11 @@ export class SandboxUpkeep {
       await this.boxes
         .sleepIfIdle(row.id)
         .catch((error) =>
-          console.error('Idle sleep failed', row.id, error instanceof Error ? error.name : 'error'),
+          console.error(
+            'Idle sleep failed',
+            row.id,
+            error instanceof Error ? error.name : 'error',
+          ),
         )
   }
 }

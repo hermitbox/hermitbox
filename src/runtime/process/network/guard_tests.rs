@@ -31,7 +31,10 @@ impl Fixture {
         assert!(
             wait_for_route(Duration::from_secs(5), || {
                 let routes = Command::new("ip")
-                    .args([family, "route", "show", "table", "local", "type", "local", "exact", cidr, "dev", "lo"])
+                    .args([
+                        family, "route", "show", "table", "local", "type", "local", "exact", cidr,
+                        "dev", "lo",
+                    ])
                     .output()
                     .unwrap();
                 assert!(
@@ -61,7 +64,9 @@ fn wait_for_route(timeout: Duration, mut present: impl FnMut() -> bool) -> bool 
 #[test]
 fn route_setup_waits_for_publication_and_reports_an_absent_route() {
     let mut observations = [false, true].into_iter();
-    assert!(wait_for_route(Duration::from_secs(5), || observations.next().unwrap()));
+    assert!(wait_for_route(Duration::from_secs(5), || observations
+        .next()
+        .unwrap()));
     assert_eq!(observations.len(), 0);
     assert!(!wait_for_route(Duration::ZERO, || false));
 }
@@ -74,7 +79,9 @@ impl Drop for Fixture {
             let _ = child.wait();
         }
         for cidr in self.addresses.drain(..) {
-            let _ = Command::new("ip").args(["address", "del", cidr, "dev", "lo"]).status();
+            let _ = Command::new("ip")
+                .args(["address", "del", cidr, "dev", "lo"])
+                .status();
         }
     }
 }
@@ -85,8 +92,15 @@ fn cgroup_metadata_uncertainty_cannot_detach_recorded_defenses() {
     let cgroups = root.path().join("cgroups");
     std::fs::write(&cgroups, b"metadata lookup must fail with ENOTDIR").unwrap();
     let network = Network::new(
-        Host { cgroups, pins: root.path().join("pins"), delegated: false },
-        Served { ports: 42000..=42999, api_port: 7443 },
+        Host {
+            cgroups,
+            pins: root.path().join("pins"),
+            delegated: false,
+        },
+        Served {
+            ports: 42000..=42999,
+            api_port: 7443,
+        },
         root.path(),
     );
     let pins = network.host.pin_directory(&network.key("route-guard"));
@@ -94,7 +108,10 @@ fn cgroup_metadata_uncertainty_cannot_detach_recorded_defenses() {
     let retained = pins.join("link-fixture");
     std::fs::write(&retained, b"fixture pin must remain").unwrap();
     assert!(network.release("route-guard").is_err());
-    assert!(retained.is_file(), "metadata failure cannot authorize detaching the old programs");
+    assert!(
+        retained.is_file(),
+        "metadata failure cannot authorize detaching the old programs"
+    );
 }
 
 #[tokio::test]
@@ -107,7 +124,14 @@ async fn newly_local_routes_are_refused_on_every_attempt_with_address_refresh_bl
     let root = tempfile::tempdir().unwrap();
     let host = Host::find().unwrap_or_else(|problem| panic!("{}", problem.evidence));
     let mut fixture = Fixture {
-        network: Network::new(host, Served { ports: 42000..=42999, api_port: 7443 }, root.path()),
+        network: Network::new(
+            host,
+            Served {
+                ports: 42000..=42999,
+                api_port: 7443,
+            },
+            root.path(),
+        ),
         child: None,
         addresses: Vec::new(),
     };
@@ -125,7 +149,9 @@ async fn newly_local_routes_are_refused_on_every_attempt_with_address_refresh_bl
     let (_, cgroup) = fixture.network.prepare(&spec).await.unwrap();
     // Deliberately do not start Network::watch: the map stays at the old snapshot for the
     // whole test. Unlike an eventual-refusal retry, the very first packet must be refused.
-    let snapshot = fixture.network.held.lock().unwrap()[&spec.name].host.clone();
+    let snapshot = fixture.network.held.lock().unwrap()[&spec.name]
+        .host
+        .clone();
     for address in ["198.51.100.79", "2001:db8::79"] {
         assert!(!snapshot.own.contains(&address.parse::<IpAddr>().unwrap()));
     }
@@ -137,36 +163,67 @@ async fn newly_local_routes_are_refused_on_every_attempt_with_address_refresh_bl
     ]
     .map(|port| port.to_string());
     let mut command = Command::new("python3");
-    command.args(["-I", "-u", "-c", include_str!("route_fixture.py"), "198.51.100.79", "2001:db8::79"]);
-    command.args(&ports).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::inherit());
+    command.args([
+        "-I",
+        "-u",
+        "-c",
+        include_str!("route_fixture.py"),
+        "198.51.100.79",
+        "2001:db8::79",
+    ]);
+    command
+        .args(&ports)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::inherit());
     host::drop_ambient_on_exec(&mut command);
-    fixture.child = Some(fixture.network.spawn_verified(&spec.name, &mut command).unwrap());
+    fixture.child = Some(
+        fixture
+            .network
+            .spawn_verified(&spec.name, &mut command)
+            .unwrap(),
+    );
     let child = fixture.child.as_mut().unwrap();
     let mut input = child.stdin.take().unwrap();
     let mut output = BufReader::new(child.stdout.take().unwrap());
     let mut line = String::new();
     output.read_line(&mut line).unwrap();
-    assert_eq!(line.trim(), "ready", "owned IPv4/IPv6 TCP replies and IPv6 UDP options work");
+    assert_eq!(
+        line.trim(),
+        "ready",
+        "owned IPv4/IPv6 TCP replies and IPv6 UDP options work"
+    );
     fixture.add("198.51.100.79/32");
     fixture.add("2001:db8::79/128");
     writeln!(input, "go").unwrap();
     for attempt in 0..10 {
         line.clear();
         output.read_line(&mut line).unwrap();
-        assert_eq!(line.trim(), format!("refused {attempt}"), "first and every repeated dial is refused");
+        assert_eq!(
+            line.trim(),
+            format!("refused {attempt}"),
+            "first and every repeated dial is refused"
+        );
         for socket in [&tcp4, &tcp6] {
             assert!(
-                socket.accept().is_err_and(|problem| problem.kind() == std::io::ErrorKind::WouldBlock),
+                socket
+                    .accept()
+                    .is_err_and(|problem| problem.kind() == std::io::ErrorKind::WouldBlock),
                 "no stale-rule TCP connection reached the host on attempt {attempt}"
             );
         }
         for socket in [&udp4, &udp6] {
             assert!(
-                socket.recv_from(&mut [0; 64]).is_err_and(|problem| problem.kind() == std::io::ErrorKind::WouldBlock),
+                socket
+                    .recv_from(&mut [0; 64])
+                    .is_err_and(|problem| problem.kind() == std::io::ErrorKind::WouldBlock),
                 "no connected or unconnected UDP datagram reached the host on attempt {attempt}"
             );
         }
-        assert_eq!(fixture.network.held.lock().unwrap()[&spec.name].host, snapshot);
+        assert_eq!(
+            fixture.network.held.lock().unwrap()[&spec.name].host,
+            snapshot
+        );
         writeln!(input, "checked").unwrap();
     }
     assert!(fixture.child.as_mut().unwrap().wait().unwrap().success());

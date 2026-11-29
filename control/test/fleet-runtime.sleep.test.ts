@@ -31,9 +31,18 @@ import {
 import { DEFAULTS } from '../src/placement.ts'
 import { heartbeat, nodeSummaries } from '../src/registry.ts'
 import { FleetRuntime } from '../src/runtime-engine.ts'
-import { type ProgressSink, type RuntimeKey, type RuntimeSpec, runtimeKey } from '../src/runtime-model.ts'
+import {
+  type ProgressSink,
+  type RuntimeKey,
+  type RuntimeSpec,
+  runtimeKey,
+} from '../src/runtime-model.ts'
 import { rows } from '../src/sql.ts'
-import type { WorkloadReport, WorkloadState, WorkloadView } from '../src/wire.ts'
+import type {
+  WorkloadReport,
+  WorkloadState,
+  WorkloadView,
+} from '../src/wire.ts'
 import { MemoryStore } from './memory-store.ts'
 import {
   beat,
@@ -76,7 +85,12 @@ class Nodes {
   readonly hang: string[] = []
   readonly unreachable: string[] = []
 
-  async call<T>(node: NodeAddress, method: string, path: string, options: CallOptions = {}): Promise<T> {
+  async call<T>(
+    node: NodeAddress,
+    method: string,
+    path: string,
+    options: CallOptions = {},
+  ): Promise<T> {
     const line = `${method} ${path.replace(/^\/v1\/workloads\/[^/?]+/, '')}`
     this.calls.push({
       node: node.id,
@@ -107,12 +121,22 @@ class Nodes {
       )
   }
 
-  #answer(where: string, workload: string, line: string, options: CallOptions): unknown {
+  #answer(
+    where: string,
+    workload: string,
+    line: string,
+    options: CallOptions,
+  ): unknown {
     const copy = this.copies.get(where)
     if (line === 'GET ') return this.#view(workload, copy)
     if (line === 'PUT ') return this.#put(where, workload, copy, options)
     if (copy === undefined)
-      throw new NodeRefused(StatusCodes.NOT_FOUND, 'not_found', 'no such workload', null)
+      throw new NodeRefused(
+        StatusCodes.NOT_FOUND,
+        'not_found',
+        'no such workload',
+        null,
+      )
     const power = (state: WorkloadState, more: { resumed?: boolean } = {}) => {
       const changed = copy.state !== state
       copy.state = state
@@ -125,7 +149,12 @@ class Nodes {
     }
     if (line === 'POST /suspend') {
       if (copy.state !== 'running' && copy.state !== 'suspended')
-        throw new NodeRefused(StatusCodes.CONFLICT, 'not_running', 'not running', null)
+        throw new NodeRefused(
+          StatusCodes.CONFLICT,
+          'not_running',
+          'not running',
+          null,
+        )
       return power('suspended')
     }
     if (line === 'POST /start') return this.#start(copy, power)
@@ -134,7 +163,10 @@ class Nodes {
   }
 
   /** A start resumes a suspended copy; any other boots it, putting a deferred spec in place first. */
-  #start(copy: Copy, power: (state: WorkloadState, more?: { resumed?: boolean }) => unknown) {
+  #start(
+    copy: Copy,
+    power: (state: WorkloadState, more?: { resumed?: boolean }) => unknown,
+  ) {
     if (copy.state === 'suspended') return power('running', { resumed: true })
     if (copy.pending !== null) {
       copy.digest = copy.pending.digest
@@ -144,15 +176,25 @@ class Nodes {
     return power('running')
   }
 
-  #put(where: string, workload: string, copy: Copy | undefined, options: CallOptions) {
+  #put(
+    where: string,
+    workload: string,
+    copy: Copy | undefined,
+    options: CallOptions,
+  ) {
     const body = options.body as { secrets?: object; resumesOn?: string }
     const digest = nodeDigest(body)
     const resumesOn = body.resumesOn ?? null
     const ifMatch = options.headers?.['if-match']
     if (ifMatch !== undefined && ifMatch !== `"${copy?.digest}"`)
-      throw new NodeRefused(StatusCodes.PRECONDITION_FAILED, 'precondition_failed', 'the spec changed', {
-        currentSpecDigest: copy?.digest,
-      })
+      throw new NodeRefused(
+        StatusCodes.PRECONDITION_FAILED,
+        'precondition_failed',
+        'the spec changed',
+        {
+          currentSpecDigest: copy?.digest,
+        },
+      )
     if (copy === undefined) {
       const made: Copy = {
         memorySleep: true,
@@ -178,7 +220,11 @@ class Nodes {
       copy.pending = null
       return answer('unchanged')
     }
-    if (copy.state === 'suspended' && resumesOn !== null && resumesOn === copy.resumesOn) {
+    if (
+      copy.state === 'suspended' &&
+      resumesOn !== null &&
+      resumesOn === copy.resumesOn
+    ) {
       copy.pending = { digest, resumesOn }
       return answer('deferred')
     }
@@ -189,11 +235,18 @@ class Nodes {
 
   #view(workload: string, copy: Copy | undefined): WorkloadView {
     if (copy === undefined)
-      throw new NodeRefused(StatusCodes.NOT_FOUND, 'not_found', 'no such workload', null)
+      throw new NodeRefused(
+        StatusCodes.NOT_FOUND,
+        'not_found',
+        'no such workload',
+        null,
+      )
     return {
       ...(copy.memorySleep === undefined
         ? {}
-        : { guarantees: { ...guarantees([]), 'memory-sleep': copy.memorySleep } }),
+        : {
+            guarantees: { ...guarantees([]), 'memory-sleep': copy.memorySleep },
+          }),
       id: workload,
       isolation: 'container',
       generation: 1,
@@ -279,12 +332,18 @@ async function running(name: string, features = FEATURES) {
   await pulse(node, features)
   await suspending.refreshRegistry()
   const key: RuntimeKey = runtimeKey(randomUUID())
-  const handle = await suspending.ensureProvisioned(key, { regionKey: name }, SPEC, quiet)
+  const handle = await suspending.ensureProvisioned(
+    key,
+    { regionKey: name },
+    SPEC,
+    quiet,
+  )
   await pulse(node, features)
   return { node, key, handle, since: nodes.calls.length }
 }
 
-const callsSince = (from: number) => nodes.calls.slice(from).map((c) => `${c.line} t${c.timeoutMs ?? '-'}`)
+const callsSince = (from: number) =>
+  nodes.calls.slice(from).map((c) => `${c.line} t${c.timeoutMs ?? '-'}`)
 
 function recorder(): { sink: ProgressSink; seen: string[] } {
   const seen: string[] = []
@@ -310,7 +369,8 @@ const digests = async (key: string) =>
     )
   )[0]
 const claimed = async (node: string) =>
-  (await nodeSummaries(db, THRESHOLDS)).find((n) => n.id === node)?.running.memoryMb
+  (await nodeSummaries(db, THRESHOLDS)).find((n) => n.id === node)?.running
+    .memoryMb
 
 beforeAll(async () => {
   if (!hasDatabase) return
@@ -338,227 +398,284 @@ afterAll(async () => {
   await drop?.()
 })
 
-describe.skipIf(!hasDatabase)('FleetRuntime asleep, with hermitboxd in memory', () => {
-  test('wake refuses an unchanged spec after its node loses workload options', async () => {
-    const features = [...FEATURES, 'workload-options']
-    const { node } = await running('lost-options', features)
-    const key = runtimeKey(randomUUID())
-    const spec = { ...SPEC, workdir: '/data/work' }
-    const handle = await suspending.ensureProvisioned(key, { regionKey: 'lost-options' }, spec, quiet)
-    await suspending.sleep(handle)
-    await pulse(node, FEATURES)
-    await suspending.refreshRegistry()
-    const held = await claimed(node.id)
-    const since = nodes.calls.length
-    await expect(
-      suspending.ensureProvisioned(key, { regionKey: 'lost-options' }, spec, quiet),
-    ).rejects.toThrow('workload-options')
-    expect(nodes.calls.slice(since).some((call) => /PUT|POST \/start/.test(call.line))).toBe(false)
-    expect(await claimed(node.id)).toBe(held)
-  })
-  test('with the switch off, a sleep stops and gives its room back', async () => {
-    const { node, handle, since } = await running('off')
-    await stopping.refreshRegistry()
-    expect(await stopping.sleep(handle)).toBe('stopped')
-    expect(callsSince(since)).toEqual(['POST /stop t600000'])
-    await pulse(node)
-    expect(await claimed(node.id)).toBe(0)
-  })
+describe.skipIf(!hasDatabase)(
+  'FleetRuntime asleep, with hermitboxd in memory',
+  () => {
+    test('wake refuses an unchanged spec after its node loses workload options', async () => {
+      const features = [...FEATURES, 'workload-options']
+      const { node } = await running('lost-options', features)
+      const key = runtimeKey(randomUUID())
+      const spec = { ...SPEC, workdir: '/data/work' }
+      const handle = await suspending.ensureProvisioned(
+        key,
+        { regionKey: 'lost-options' },
+        spec,
+        quiet,
+      )
+      await suspending.sleep(handle)
+      await pulse(node, FEATURES)
+      await suspending.refreshRegistry()
+      const held = await claimed(node.id)
+      const since = nodes.calls.length
+      await expect(
+        suspending.ensureProvisioned(
+          key,
+          { regionKey: 'lost-options' },
+          spec,
+          quiet,
+        ),
+      ).rejects.toThrow('workload-options')
+      expect(
+        nodes.calls
+          .slice(since)
+          .some((call) => /PUT|POST \/start/.test(call.line)),
+      ).toBe(false)
+      expect(await claimed(node.id)).toBe(held)
+    })
+    test('with the switch off, a sleep stops and gives its room back', async () => {
+      const { node, handle, since } = await running('off')
+      await stopping.refreshRegistry()
+      expect(await stopping.sleep(handle)).toBe('stopped')
+      expect(callsSince(since)).toEqual(['POST /stop t600000'])
+      await pulse(node)
+      expect(await claimed(node.id)).toBe(0)
+    })
 
-  test('on a node without the feature, a sleep stops', async () => {
-    const { handle, since } = await running('no-feature', FEATURES.slice(0, -1))
-    expect(await suspending.sleep(handle)).toBe('stopped')
-    expect(callsSince(since)).toEqual(['POST /stop t600000'])
-  })
+    test('on a node without the feature, a sleep stops', async () => {
+      const { handle, since } = await running(
+        'no-feature',
+        FEATURES.slice(0, -1),
+      )
+      expect(await suspending.sleep(handle)).toBe('stopped')
+      expect(callsSince(since)).toEqual(['POST /stop t600000'])
+    })
 
-  test('a reported off memory guarantee stops without a suspend request', async () => {
-    const { node, key, handle, since } = await running('memory-off', FEATURES)
-    const copy = nodes.copies.get(`${node.id}/${key}`)!
-    copy.memorySleep = false
-    expect(await suspending.sleep(handle)).toBe('stopped')
-    expect(callsSince(since)).toEqual(['GET  t5000', 'POST /stop t600000'])
-    await pulse(node)
-    expect(await claimed(node.id)).toBe(0)
-  })
-  test('a new node with an unknown memory guarantee stops directly', async () => {
-    const { node, key, handle, since } = await running('memory-unknown', [
-      ...FEATURES,
-      nodeContract['x-hermitbox-resources'].unenforcedMemoryFeature,
-    ])
-    delete nodes.copies.get(`${node.id}/${key}`)!.memorySleep
-    expect(await suspending.sleep(handle)).toBe('stopped')
-    expect(callsSince(since)).toEqual(['GET  t5000', 'POST /stop t600000'])
-  })
-  test('a reported on copy guarantee keeps the suspend path', async () => {
-    const { node, key, handle, since } = await running('memory-on', [
-      ...FEATURES,
-      nodeContract['x-hermitbox-resources'].unenforcedMemoryFeature,
-    ])
-    nodes.copies.get(`${node.id}/${key}`)!.memorySleep = true
-    expect(await suspending.sleep(handle)).toBe('suspended')
-    expect(callsSince(since)).toEqual(['GET  t5000', 'POST /suspend t60000'])
-  })
-  test('a changed epoch refuses sleep before any mutation', async () => {
-    const { node, key, handle, since } = await running('memory-stale', [
-      ...FEATURES,
-      nodeContract['x-hermitbox-resources'].unenforcedMemoryFeature,
-    ])
-    nodes.copies.get(`${node.id}/${key}`)!.epoch++
-    await expect(suspending.sleep(handle)).rejects.toThrow('another placement')
-    expect(callsSince(since)).toEqual(['GET  t5000'])
-  })
-  test('an unreachable memory read never sends a power mutation', async () => {
-    const { handle, since } = await running('memory-unreachable', [
-      ...FEATURES,
-      nodeContract['x-hermitbox-resources'].unenforcedMemoryFeature,
-    ])
-    nodes.unreachable.push('GET ')
-    await expect(suspending.sleep(handle)).rejects.toBeInstanceOf(NodeUnreachable)
-    expect(callsSince(since)).toEqual(['GET  t5000'])
-  })
+    test('a reported off memory guarantee stops without a suspend request', async () => {
+      const { node, key, handle, since } = await running('memory-off', FEATURES)
+      const copy = nodes.copies.get(`${node.id}/${key}`)!
+      copy.memorySleep = false
+      expect(await suspending.sleep(handle)).toBe('stopped')
+      expect(callsSince(since)).toEqual(['GET  t5000', 'POST /stop t600000'])
+      await pulse(node)
+      expect(await claimed(node.id)).toBe(0)
+    })
+    test('a new node with an unknown memory guarantee stops directly', async () => {
+      const { node, key, handle, since } = await running('memory-unknown', [
+        ...FEATURES,
+        nodeContract['x-hermitbox-resources'].unenforcedMemoryFeature,
+      ])
+      delete nodes.copies.get(`${node.id}/${key}`)!.memorySleep
+      expect(await suspending.sleep(handle)).toBe('stopped')
+      expect(callsSince(since)).toEqual(['GET  t5000', 'POST /stop t600000'])
+    })
+    test('a reported on copy guarantee keeps the suspend path', async () => {
+      const { node, key, handle, since } = await running('memory-on', [
+        ...FEATURES,
+        nodeContract['x-hermitbox-resources'].unenforcedMemoryFeature,
+      ])
+      nodes.copies.get(`${node.id}/${key}`)!.memorySleep = true
+      expect(await suspending.sleep(handle)).toBe('suspended')
+      expect(callsSince(since)).toEqual(['GET  t5000', 'POST /suspend t60000'])
+    })
+    test('a changed epoch refuses sleep before any mutation', async () => {
+      const { node, key, handle, since } = await running('memory-stale', [
+        ...FEATURES,
+        nodeContract['x-hermitbox-resources'].unenforcedMemoryFeature,
+      ])
+      nodes.copies.get(`${node.id}/${key}`)!.epoch++
+      await expect(suspending.sleep(handle)).rejects.toThrow(
+        'another placement',
+      )
+      expect(callsSince(since)).toEqual(['GET  t5000'])
+    })
+    test('an unreachable memory read never sends a power mutation', async () => {
+      const { handle, since } = await running('memory-unreachable', [
+        ...FEATURES,
+        nodeContract['x-hermitbox-resources'].unenforcedMemoryFeature,
+      ])
+      nodes.unreachable.push('GET ')
+      await expect(suspending.sleep(handle)).rejects.toBeInstanceOf(
+        NodeUnreachable,
+      )
+      expect(callsSince(since)).toEqual(['GET  t5000'])
+    })
 
-  test('a copy not running is stopped, as one the node won’t suspend', async () => {
-    const { handle, since } = await running('not-running')
-    await suspending.stop(handle)
-    expect(await suspending.sleep(handle)).toBe('stopped')
-    expect(callsSince(since)).toEqual([
-      'POST /stop t600000',
-      'GET  t5000',
-      'POST /suspend t60000',
-      'POST /stop t600000',
-    ])
-  })
+    test('a copy not running is stopped, as one the node won’t suspend', async () => {
+      const { handle, since } = await running('not-running')
+      await suspending.stop(handle)
+      expect(await suspending.sleep(handle)).toBe('stopped')
+      expect(callsSince(since)).toEqual([
+        'POST /stop t600000',
+        'GET  t5000',
+        'POST /suspend t60000',
+        'POST /stop t600000',
+      ])
+    })
 
-  test('a sleep suspends, keeps its room, and the wake resumes it with one call', async () => {
-    const { node, key, handle, since } = await running('resume')
-    expect(await suspending.sleep(handle)).toBe('suspended')
-    expect(await suspending.sleep(handle)).toBe('suspended')
-    await pulse(node)
-    expect(await claimed(node.id)).toBe(1024)
-    expect((await suspending.observe(handle)).state).toBe('stopped')
-    const { sink, seen } = recorder()
-    const woken = await suspending.ensureProvisioned(key, { regionKey: 'resume' }, SPEC, sink)
-    await suspending.waitRunning(woken, AbortSignal.timeout(SECOND_MS))
-    expect(woken).toBe(handle)
-    expect(callsSince(since)).toEqual([
-      'GET  t5000',
-      'POST /suspend t60000',
-      'GET  t5000',
-      'POST /suspend t60000',
-      'POST /start t30000',
-    ])
-    expect(seen).toEqual(['allocating', 'handle e1', 'resuming'])
-  })
-})
+    test('a sleep suspends, keeps its room, and the wake resumes it with one call', async () => {
+      const { node, key, handle, since } = await running('resume')
+      expect(await suspending.sleep(handle)).toBe('suspended')
+      expect(await suspending.sleep(handle)).toBe('suspended')
+      await pulse(node)
+      expect(await claimed(node.id)).toBe(1024)
+      expect((await suspending.observe(handle)).state).toBe('stopped')
+      const { sink, seen } = recorder()
+      const woken = await suspending.ensureProvisioned(
+        key,
+        { regionKey: 'resume' },
+        SPEC,
+        sink,
+      )
+      await suspending.waitRunning(woken, AbortSignal.timeout(SECOND_MS))
+      expect(woken).toBe(handle)
+      expect(callsSince(since)).toEqual([
+        'GET  t5000',
+        'POST /suspend t60000',
+        'GET  t5000',
+        'POST /suspend t60000',
+        'POST /start t30000',
+      ])
+      expect(seen).toEqual(['allocating', 'handle e1', 'resuming'])
+    })
+  },
+)
 
-describe.skipIf(!hasDatabase)('FleetRuntime woken, with hermitboxd in memory', () => {
-  test('a change only a start reads waits, asleep, for the next boot', async () => {
-    const { node, key, handle, since } = await running('deferred')
-    const ran = (await digests(key))?.spec_digest
-    await suspending.sleep(handle)
-    await pulse(node)
-    const changed = { ...SPEC, env: { MOTD: 'Back soon' } }
-    const { sink, seen } = recorder()
-    await suspending.ensureProvisioned(key, { regionKey: 'deferred' }, changed, sink)
-    expect(seen).toEqual(['allocating', 'compute', 'handle e1', 'resuming'])
-    expect(callsSince(since)).toEqual([
-      'GET  t5000',
-      'POST /suspend t60000',
-      'PUT  t125000',
-      'POST /start t30000',
-    ])
-    // It runs what it slept on, so the node's digest is unknown until the change boots.
-    expect(nodes.copies.get(`${node.id}/${key}`)?.digest).toBe(ran ?? '')
-    expect((await digests(key))?.spec_digest).toBeNull()
+describe.skipIf(!hasDatabase)(
+  'FleetRuntime woken, with hermitboxd in memory',
+  () => {
+    test('a change only a start reads waits, asleep, for the next boot', async () => {
+      const { node, key, handle, since } = await running('deferred')
+      const ran = (await digests(key))?.spec_digest
+      await suspending.sleep(handle)
+      await pulse(node)
+      const changed = { ...SPEC, env: { MOTD: 'Back soon' } }
+      const { sink, seen } = recorder()
+      await suspending.ensureProvisioned(
+        key,
+        { regionKey: 'deferred' },
+        changed,
+        sink,
+      )
+      expect(seen).toEqual(['allocating', 'compute', 'handle e1', 'resuming'])
+      expect(callsSince(since)).toEqual([
+        'GET  t5000',
+        'POST /suspend t60000',
+        'PUT  t125000',
+        'POST /start t30000',
+      ])
+      // It runs what it slept on, so the node's digest is unknown until the change boots.
+      expect(nodes.copies.get(`${node.id}/${key}`)?.digest).toBe(ran ?? '')
+      expect((await digests(key))?.spec_digest).toBeNull()
 
-    await suspending.stop(handle)
-    await pulse(node)
-    const after = nodes.calls.length
-    const boot = recorder()
-    await suspending.ensureProvisioned(key, { regionKey: 'deferred' }, changed, boot.sink)
-    expect(callsSince(after)).toEqual(['POST /start t30000'])
-    expect(boot.seen).toEqual(['allocating', 'handle e1', 'booting'])
-    const booted = nodes.copies.get(`${node.id}/${key}`)?.digest
-    expect(booted).not.toBe(ran)
-    expect((await digests(key))?.spec_digest).toBe(booted ?? '')
-  })
+      await suspending.stop(handle)
+      await pulse(node)
+      const after = nodes.calls.length
+      const boot = recorder()
+      await suspending.ensureProvisioned(
+        key,
+        { regionKey: 'deferred' },
+        changed,
+        boot.sink,
+      )
+      expect(callsSince(after)).toEqual(['POST /start t30000'])
+      expect(boot.seen).toEqual(['allocating', 'handle e1', 'booting'])
+      const booted = nodes.copies.get(`${node.id}/${key}`)?.digest
+      expect(booted).not.toBe(ran)
+      expect((await digests(key))?.spec_digest).toBe(booted ?? '')
+    })
 
-  test('a rotated secret is sent, since the node’s digest leaves secrets out', async () => {
-    const { key, handle, since } = await running('secret')
-    await suspending.stop(handle)
-    await suspending.ensureProvisioned(
-      key,
-      { regionKey: 'secret' },
-      { ...SPEC, secrets: { RCON_PASSWORD: 'two' } },
-      quiet,
-    )
-    expect(callsSince(since)).toEqual(['POST /stop t600000', 'PUT  t125000', 'POST /start t30000'])
-  })
+    test('a rotated secret is sent, since the node’s digest leaves secrets out', async () => {
+      const { key, handle, since } = await running('secret')
+      await suspending.stop(handle)
+      await suspending.ensureProvisioned(
+        key,
+        { regionKey: 'secret' },
+        { ...SPEC, secrets: { RCON_PASSWORD: 'two' } },
+        quiet,
+      )
+      expect(callsSince(since)).toEqual([
+        'POST /stop t600000',
+        'PUT  t125000',
+        'POST /start t30000',
+      ])
+    })
 
-  test('a start of a copy the node lost sends the spec again, then starts', async () => {
-    const { node, key, handle, since } = await running('lost')
-    await suspending.stop(handle)
-    nodes.copies.delete(`${node.id}/${key}`)
-    await suspending.ensureProvisioned(key, { regionKey: 'lost' }, SPEC, quiet)
-    expect(
-      await rows(
-        db,
-        sql`SELECT data->>'why' AS reason FROM fleet_events WHERE workload=${key} AND kind='sandbox.restarted'`,
-      ),
-    ).toEqual([{ reason: 'missing_copy' }])
-    expect(callsSince(since)).toEqual([
-      'POST /stop t600000',
-      'POST /start t30000',
-      'PUT  t125000',
-      'POST /start t30000',
-    ])
-  })
-})
+    test('a start of a copy the node lost sends the spec again, then starts', async () => {
+      const { node, key, handle, since } = await running('lost')
+      await suspending.stop(handle)
+      nodes.copies.delete(`${node.id}/${key}`)
+      await suspending.ensureProvisioned(
+        key,
+        { regionKey: 'lost' },
+        SPEC,
+        quiet,
+      )
+      expect(
+        await rows(
+          db,
+          sql`SELECT data->>'why' AS reason FROM fleet_events WHERE workload=${key} AND kind='sandbox.restarted'`,
+        ),
+      ).toEqual([{ reason: 'missing_copy' }])
+      expect(callsSince(since)).toEqual([
+        'POST /stop t600000',
+        'POST /start t30000',
+        'PUT  t125000',
+        'POST /start t30000',
+      ])
+    })
+  },
+)
 
-describe.skipIf(!hasDatabase)('FleetRuntime applying and waiting, with hermitboxd in memory', () => {
-  test('an apply replaces only the spec the ledger last saw', async () => {
-    const { node, key, handle, since } = await running('apply')
-    const ran = (await digests(key))?.spec_digest
-    await suspending.apply(handle, { ...SPEC, env: { MOTD: 'New' } })
-    expect(nodes.calls[since]?.headers).toEqual({ 'if-match': `"${ran}"` })
-    const copy = nodes.copies.get(`${node.id}/${key}`)
-    if (copy !== undefined) copy.digest = 'sha256:elsewhere'
-    const refused = suspending.apply(handle, SPEC)
-    await expect(refused).rejects.toThrow('the spec changed')
-  })
+describe.skipIf(!hasDatabase)(
+  'FleetRuntime applying and waiting, with hermitboxd in memory',
+  () => {
+    test('an apply replaces only the spec the ledger last saw', async () => {
+      const { node, key, handle, since } = await running('apply')
+      const ran = (await digests(key))?.spec_digest
+      await suspending.apply(handle, { ...SPEC, env: { MOTD: 'New' } })
+      expect(nodes.calls[since]?.headers).toEqual({ 'if-match': `"${ran}"` })
+      const copy = nodes.copies.get(`${node.id}/${key}`)
+      if (copy !== undefined) copy.digest = 'sha256:elsewhere'
+      const refused = suspending.apply(handle, SPEC)
+      await expect(refused).rejects.toThrow('the spec changed')
+    })
 
-  test('only a node-confirmed replacement records a spec-change restart for apply or wake', async () => {
-    const { key, handle } = await running('restart-reason')
-    const changed = { ...SPEC, env: { MOTD: 'First change' } }
-    await suspending.apply(handle, changed)
-    await suspending.apply(handle, changed)
-    await suspending.ensureProvisioned(
-      key,
-      { regionKey: 'restart-reason' },
-      { ...SPEC, env: { MOTD: 'Next change' } },
-      quiet,
-    )
-    expect(
-      await rows(
-        db,
-        sql`SELECT data->>'why' AS reason FROM fleet_events WHERE workload=${key} AND kind='sandbox.restarted' ORDER BY id`,
-      ),
-    ).toEqual([{ reason: 'spec_changed' }, { reason: 'spec_changed' }])
-  })
+    test('only a node-confirmed replacement records a spec-change restart for apply or wake', async () => {
+      const { key, handle } = await running('restart-reason')
+      const changed = { ...SPEC, env: { MOTD: 'First change' } }
+      await suspending.apply(handle, changed)
+      await suspending.apply(handle, changed)
+      await suspending.ensureProvisioned(
+        key,
+        { regionKey: 'restart-reason' },
+        { ...SPEC, env: { MOTD: 'Next change' } },
+        quiet,
+      )
+      expect(
+        await rows(
+          db,
+          sql`SELECT data->>'why' AS reason FROM fleet_events WHERE workload=${key} AND kind='sandbox.restarted' ORDER BY id`,
+        ),
+      ).toEqual([{ reason: 'spec_changed' }, { reason: 'spec_changed' }])
+    })
 
-  test('the wait for running asks again past an unreachable node, and ends with its signal', async () => {
-    const { handle } = await running('poll')
-    await suspending.stop(handle)
-    await suspending.start(handle)
-    nodes.unreachable.push('GET ')
-    const since = nodes.calls.length
-    await suspending.waitRunning(handle, AbortSignal.timeout(5 * SECOND_MS))
-    expect(callsSince(since)).toEqual(['GET  t5000', 'GET  t5000'])
+    test('the wait for running asks again past an unreachable node, and ends with its signal', async () => {
+      const { handle } = await running('poll')
+      await suspending.stop(handle)
+      await suspending.start(handle)
+      nodes.unreachable.push('GET ')
+      const since = nodes.calls.length
+      await suspending.waitRunning(handle, AbortSignal.timeout(5 * SECOND_MS))
+      expect(callsSince(since)).toEqual(['GET  t5000', 'GET  t5000'])
 
-    nodes.hang.push('GET ')
-    const started = Date.now()
-    const wait = suspending.waitRunning(handle, AbortSignal.timeout(0.2 * SECOND_MS))
-    await expect(wait).rejects.toThrow('The workload did not start in time')
-    expect(Date.now() - started).toBeLessThan(2_000)
-  })
-})
+      nodes.hang.push('GET ')
+      const started = Date.now()
+      const wait = suspending.waitRunning(
+        handle,
+        AbortSignal.timeout(0.2 * SECOND_MS),
+      )
+      await expect(wait).rejects.toThrow('The workload did not start in time')
+      expect(Date.now() - started).toBeLessThan(2_000)
+    })
+  },
+)

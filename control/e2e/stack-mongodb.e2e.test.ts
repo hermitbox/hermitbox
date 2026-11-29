@@ -39,7 +39,10 @@ test(
       expect(update.code).toBe(0)
       await box.write(
         'query.json',
-        JSON.stringify({ filter: { item: 'apples' }, projection: { _id: 0, quantity: 1 } }),
+        JSON.stringify({
+          filter: { item: 'apples' },
+          projection: { _id: 0, quantity: 1 },
+        }),
       )
       await check(box, [{ quantity: 9 }])
       await box.delete()

@@ -12,7 +12,12 @@ export class FakeProvider implements Provider {
   loseNextReply = false
   loseNextReleaseReply = false
   constructor(readonly catalog: Shape[]) {}
-  async acquire(region: string, shape: Shape, key: string, _bootstrap: Bootstrap) {
+  async acquire(
+    region: string,
+    shape: Shape,
+    key: string,
+    _bootstrap: Bootstrap,
+  ) {
     let host = this.hosts.get(key)
     if (!host) {
       this.creates++

@@ -26,28 +26,49 @@ fn observe_refusal(problem: &io::Error, host: &str, policy: &ObservedPolicy, ser
     if let Some(cause) = problem.get_ref()
         && cause.is::<AddressRefusal>()
     {
-        policy.journal.record(host, service, activity::Outcome::Denied);
+        policy
+            .journal
+            .record(host, service, activity::Outcome::Denied);
     }
 }
 pub(super) fn allowed(host: &str, policy: &Policy) -> bool {
-    let Policy::Names(policy) = policy else { return true };
+    let Policy::Names(policy) = policy else {
+        return true;
+    };
     fn matches(host: &str, rule: &str) -> bool {
-        rule.strip_prefix("*.").map_or(host == rule, |suffix| host.ends_with(&format!(".{suffix}")))
+        rule.strip_prefix("*.")
+            .map_or(host == rule, |suffix| host.ends_with(&format!(".{suffix}")))
     }
-    !policy.deny.iter().any(|rule| matches(host, rule)) && policy.allow.iter().any(|rule| matches(host, rule))
+    !policy.deny.iter().any(|rule| matches(host, rule))
+        && policy.allow.iter().any(|rule| matches(host, rule))
 }
-async fn resolve(host: &str, port: u16, policy: &ObservedPolicy, refused: &Refused) -> io::Result<Vec<SocketAddr>> {
-    let service = if port == 443 { Service::Tls } else { Service::Http };
+async fn resolve(
+    host: &str,
+    port: u16,
+    policy: &ObservedPolicy,
+    refused: &Refused,
+) -> io::Result<Vec<SocketAddr>> {
+    let service = if port == 443 {
+        Service::Tls
+    } else {
+        Service::Http
+    };
     if !policy.allows(host, service) {
         return Err(denied());
     }
     if host.parse::<IpAddr>().is_ok() {
-        policy.journal.record(host, service, activity::Outcome::Denied);
+        policy
+            .journal
+            .record(host, service, activity::Outcome::Denied);
         return Err(denied());
     }
-    pin_routes(tokio::net::lookup_host((host, port)).await?, refused, route::lookup)
-        .await
-        .inspect_err(|problem| observe_refusal(problem, host, policy, service))
+    pin_routes(
+        tokio::net::lookup_host((host, port)).await?,
+        refused,
+        route::lookup,
+    )
+    .await
+    .inspect_err(|problem| observe_refusal(problem, host, policy, service))
 }
 
 /// Keep the DNS result immutable. A definitively unreachable answer can be omitted (e.g. AAAA
@@ -68,11 +89,16 @@ async fn pin_routes(
             Route::Local => return Err(refused_address()),
         }
     }
-    if pinned.is_empty() { Err(denied()) } else { Ok(pinned) }
+    if pinned.is_empty() {
+        Err(denied())
+    } else {
+        Ok(pinned)
+    }
 }
 
 fn permitted_address(peer: SocketAddr, refused: &Refused) -> bool {
-    hermitbox_agent::transfer_target::public_address(peer.ip().to_canonical()) && !refused.names(peer)
+    hermitbox_agent::transfer_target::public_address(peer.ip().to_canonical())
+        && !refused.names(peer)
 }
 
 /// Check the established TCP endpoints before HTTP or TLS writes its first byte. Query again
@@ -94,8 +120,16 @@ async fn check_connected(
 }
 
 async fn connect(addresses: &[SocketAddr], refused: &Refused) -> io::Result<TcpStream> {
-    let stream = tokio::time::timeout(CONNECT, TcpStream::connect(addresses)).await.map_err(|_| denied())??;
-    check_connected(stream.peer_addr()?, stream.local_addr()?, refused, route::lookup).await?;
+    let stream = tokio::time::timeout(CONNECT, TcpStream::connect(addresses))
+        .await
+        .map_err(|_| denied())??;
+    check_connected(
+        stream.peer_addr()?,
+        stream.local_addr()?,
+        refused,
+        route::lookup,
+    )
+    .await?;
     Ok(stream)
 }
 pub(in crate::runtime) fn serve(
@@ -109,12 +143,15 @@ pub(in crate::runtime) fn serve(
 ) {
     tokio::spawn(async move {
         loop {
-            let accepted = tokio::select! {()=cancel.cancelled()=>break,result=listener.accept()=>result};
+            let accepted =
+                tokio::select! {()=cancel.cancelled()=>break,result=listener.accept()=>result};
             let Ok((stream, peer)) = accepted else { break };
             if !subnet.contains(&peer.ip()) {
                 continue;
             }
-            let Ok(permit) = capacity.clone().try_acquire_owned() else { continue };
+            let Ok(permit) = capacity.clone().try_acquire_owned() else {
+                continue;
+            };
             let (policy, refused) = (policy.clone(), refused.clone());
             let cancel = cancel.clone();
             tokio::spawn(async move {
@@ -126,12 +163,14 @@ pub(in crate::runtime) fn serve(
                         let app = Router::new().fallback(move |request: Request| {
                             let (policy, refused) = (policy.clone(), refused.clone());
                             async move {
-                                forward_http(request, &policy, &refused).await.unwrap_or_else(|_| {
-                                    Response::builder()
-                                        .status(StatusCode::FORBIDDEN)
-                                        .body(Body::from("Egress hostname refused"))
-                                        .expect("static response")
-                                })
+                                forward_http(request, &policy, &refused)
+                                    .await
+                                    .unwrap_or_else(|_| {
+                                        Response::builder()
+                                            .status(StatusCode::FORBIDDEN)
+                                            .body(Body::from("Egress hostname refused"))
+                                            .expect("static response")
+                                    })
                             }
                         });
                         let _ = hyper::server::conn::http1::Builder::new()
@@ -144,21 +183,35 @@ pub(in crate::runtime) fn serve(
         }
     });
 }
-async fn forward_http(request: Request, policy: &ObservedPolicy, refused: &Refused) -> io::Result<Response> {
-    let fields: Vec<_> = request.headers().get_all(hyper::header::HOST).iter().collect();
+async fn forward_http(
+    request: Request,
+    policy: &ObservedPolicy,
+    refused: &Refused,
+) -> io::Result<Response> {
+    let fields: Vec<_> = request
+        .headers()
+        .get_all(hyper::header::HOST)
+        .iter()
+        .collect();
     if fields.len() != 1 {
         return Err(denied());
     }
     let authority = fields[0].to_str().map_err(|_| denied())?;
-    let host = authority.strip_suffix(":80").unwrap_or(authority).to_ascii_lowercase();
+    let host = authority
+        .strip_suffix(":80")
+        .unwrap_or(authority)
+        .to_ascii_lowercase();
     if host.is_empty() || host.contains([':', '/', '\\', '@']) {
         return Err(denied());
     }
-    let addresses =
-        tokio::time::timeout(CONNECT, resolve(&host, 80, policy, refused)).await.map_err(|_| denied())??;
-    exchange_http(request, &addresses, refused, || policy.reached(&host, Service::Http))
+    let addresses = tokio::time::timeout(CONNECT, resolve(&host, 80, policy, refused))
         .await
-        .inspect_err(|problem| observe_refusal(problem, &host, policy, Service::Http))
+        .map_err(|_| denied())??;
+    exchange_http(request, &addresses, refused, || {
+        policy.reached(&host, Service::Http)
+    })
+    .await
+    .inspect_err(|problem| observe_refusal(problem, &host, policy, Service::Http))
 }
 /// One HTTP exchange over the already checked connection, without proxy, redirect or a second
 /// resolver. Hyper owns framing and streams both bodies; the gateway's lifetime still bounds it.
@@ -170,7 +223,12 @@ async fn exchange_http(
 ) -> io::Result<Response> {
     let upstream = connect(addresses, refused).await?;
     on_connect();
-    let path = request.uri().path_and_query().map_or("/", |path| path.as_str()).parse().map_err(|_| denied())?;
+    let path = request
+        .uri()
+        .path_and_query()
+        .map_or("/", |path| path.as_str())
+        .parse()
+        .map_err(|_| denied())?;
     *request.uri_mut() = path;
     *request.version_mut() = hyper::Version::HTTP_11;
     for name in [
@@ -185,19 +243,33 @@ async fn exchange_http(
     ] {
         request.headers_mut().remove(name);
     }
-    let (mut sender, connection) =
-        hyper::client::conn::http1::handshake(TokioIo::new(upstream)).await.map_err(io::Error::other)?;
+    let (mut sender, connection) = hyper::client::conn::http1::handshake(TokioIo::new(upstream))
+        .await
+        .map_err(io::Error::other)?;
     tokio::spawn(async move {
         let _ = tokio::time::timeout(Duration::from_secs(600), connection).await;
     });
-    let upstream = sender.send_request(request).await.map_err(io::Error::other)?;
+    let upstream = sender
+        .send_request(request)
+        .await
+        .map_err(io::Error::other)?;
     let (mut parts, body) = upstream.into_parts();
-    for name in ["connection", "transfer-encoding", "upgrade", "keep-alive", "trailer"] {
+    for name in [
+        "connection",
+        "transfer-encoding",
+        "upgrade",
+        "keep-alive",
+        "trailer",
+    ] {
         parts.headers.remove(name);
     }
     Ok(Response::from_parts(parts, Body::new(body)))
 }
-async fn forward_tls(mut downstream: TcpStream, policy: &ObservedPolicy, refused: &Refused) -> io::Result<()> {
+async fn forward_tls(
+    mut downstream: TcpStream,
+    policy: &ObservedPolicy,
+    refused: &Refused,
+) -> io::Result<()> {
     let mut prefix = Vec::new();
     let host = tokio::time::timeout(CONNECT, async {
         loop {
@@ -223,8 +295,9 @@ async fn forward_tls(mut downstream: TcpStream, policy: &ObservedPolicy, refused
     })
     .await
     .map_err(|_| denied())??;
-    let addresses =
-        tokio::time::timeout(CONNECT, resolve(&host, 443, policy, refused)).await.map_err(|_| denied())??;
+    let addresses = tokio::time::timeout(CONNECT, resolve(&host, 443, policy, refused))
+        .await
+        .map_err(|_| denied())??;
     let mut upstream = connect(&addresses, refused)
         .await
         .inspect_err(|problem| observe_refusal(problem, &host, policy, Service::Tls))?;
@@ -279,7 +352,11 @@ fn server_name(bytes: &[u8]) -> io::Result<String> {
                     if name.is_some() {
                         return Err(denied());
                     }
-                    name = Some(std::str::from_utf8(value).map_err(|_| denied())?.to_ascii_lowercase());
+                    name = Some(
+                        std::str::from_utf8(value)
+                            .map_err(|_| denied())?
+                            .to_ascii_lowercase(),
+                    );
                 }
             }
         }
@@ -290,7 +367,9 @@ fn server_name(bytes: &[u8]) -> io::Result<String> {
             p.is_empty()
                 || p.starts_with('-')
                 || p.ends_with('-')
-                || !p.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
+                || !p
+                    .bytes()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
         })
     {
         return Err(denied());
@@ -343,44 +422,87 @@ mod hello_tests {
     }
     #[tokio::test]
     async fn raw_ip_policy_entries_cannot_bypass_hostname_enforcement() {
-        let policy = Policy::Names(EgressPolicy { allow: vec!["127.0.0.1".into()], deny: vec![] });
+        let policy = Policy::Names(EgressPolicy {
+            allow: vec!["127.0.0.1".into()],
+            deny: vec![],
+        });
         assert_eq!(
-            resolve("127.0.0.1", 80, &policy.into(), &Refused::default()).await.unwrap_err().kind(),
+            resolve("127.0.0.1", 80, &policy.into(), &Refused::default())
+                .await
+                .unwrap_err()
+                .kind(),
             io::ErrorKind::PermissionDenied
         );
     }
     #[tokio::test]
     async fn this_hosts_own_and_refused_upstreams_are_never_dialled() {
         // Public addresses outside documentation ranges, so only the rule under test decides.
-        let (public, public6): (IpAddr, IpAddr) = ("93.184.215.14".parse().unwrap(), "2606:2800::1".parse().unwrap());
+        let (public, public6): (IpAddr, IpAddr) = (
+            "93.184.215.14".parse().unwrap(),
+            "2606:2800::1".parse().unwrap(),
+        );
         // The kernel's answer for this host's own IPv4 addresses, loopback and the rest (an IPv6
         // one may still be tentative, which no route reaches yet).
         let at = |address: IpAddr| SocketAddr::new(address, 443);
-        assert_eq!(route::lookup(at("127.0.0.1".parse().unwrap()), None).await.unwrap(), Route::Local);
-        for own in crate::bpf::host::addresses().unwrap().own.into_iter().filter(IpAddr::is_ipv4) {
-            assert_eq!(route::lookup(at(own), None).await.unwrap(), Route::Local, "{own} is this host's");
+        assert_eq!(
+            route::lookup(at("127.0.0.1".parse().unwrap()), None)
+                .await
+                .unwrap(),
+            Route::Local
+        );
+        for own in crate::bpf::host::addresses()
+            .unwrap()
+            .own
+            .into_iter()
+            .filter(IpAddr::is_ipv4)
+        {
+            assert_eq!(
+                route::lookup(at(own), None).await.unwrap(),
+                Route::Local,
+                "{own} is this host's"
+            );
         }
-        assert!(!matches!(route::lookup(at(public), None).await, Ok(Route::Local)));
+        assert!(!matches!(
+            route::lookup(at(public), None).await,
+            Ok(Route::Local)
+        ));
         let none = Refused::default();
         let mapped = IpAddr::V6(std::net::Ipv4Addr::new(93, 184, 215, 14).to_ipv6_mapped());
         // A sandbox's own deny holds on its ports, for IPv4 and its mapped spelling alike.
         let refused = Refused::new(&[
-            Destination { prefix: "93.184.215.0/24".parse().unwrap(), ports: Some((443, 443)) },
-            Destination { prefix: "2606:2800::/32".parse().unwrap(), ports: None },
+            Destination {
+                prefix: "93.184.215.0/24".parse().unwrap(),
+                ports: Some((443, 443)),
+            },
+            Destination {
+                prefix: "2606:2800::/32".parse().unwrap(),
+                ports: None,
+            },
         ]);
         assert!(refused.names(SocketAddr::new(public, 443)));
         assert!(refused.names(SocketAddr::new(mapped, 443)));
         assert!(!refused.names(SocketAddr::new(public, 80)));
         assert!(refused.names(SocketAddr::new(public6, 80)));
         assert!(!none.names(SocketAddr::new(public, 443)));
-        for refused_upstream in
-            [SocketAddr::new(public, 443), SocketAddr::new(mapped, 443), SocketAddr::new(public6, 80)]
-        {
-            assert!(!permitted_address(refused_upstream, &refused), "{refused_upstream}");
+        for refused_upstream in [
+            SocketAddr::new(public, 443),
+            SocketAddr::new(mapped, 443),
+            SocketAddr::new(public6, 80),
+        ] {
+            assert!(
+                !permitted_address(refused_upstream, &refused),
+                "{refused_upstream}"
+            );
         }
         // Non-public addresses stay refused whatever else holds.
-        assert!(!permitted_address(SocketAddr::new("10.0.0.1".parse().unwrap(), 443), &none));
-        assert!(!permitted_address(SocketAddr::new("127.0.0.1".parse().unwrap(), 443), &none));
+        assert!(!permitted_address(
+            SocketAddr::new("10.0.0.1".parse().unwrap(), 443),
+            &none
+        ));
+        assert!(!permitted_address(
+            SocketAddr::new("127.0.0.1".parse().unwrap(), 443),
+            &none
+        ));
     }
     #[tokio::test]
     async fn only_reachable_public_answers_are_pinned() {
@@ -388,7 +510,11 @@ mod hello_tests {
         let v6 = "[2606:2800::1]:80".parse().unwrap();
         let classified = async |peer, source: Option<SocketAddr>| {
             assert!(source.is_none());
-            Ok(if peer == v4 { Route::Unicast } else { Route::Unreachable })
+            Ok(if peer == v4 {
+                Route::Unicast
+            } else {
+                Route::Unreachable
+            })
         };
         let none = Refused::default();
         assert_eq!(pin_routes([v6, v4], &none, classified).await.unwrap(), [v4]);
@@ -429,7 +555,9 @@ mod hello_tests {
                 Ok(observed)
             };
             assert_eq!(
-                check_connected(peer, source, &Refused::default(), classified).await.is_ok(),
+                check_connected(peer, source, &Refused::default(), classified)
+                    .await
+                    .is_ok(),
                 observed == Route::Unicast
             );
         }
@@ -437,11 +565,16 @@ mod hello_tests {
     #[tokio::test]
     async fn an_allowed_public_name_resolves_through_a_gateway_without_address_rules() {
         // Where this host resolves names at all, the gateway's own resolution admits one allowed.
-        let Ok(found) = tokio::net::lookup_host(("example.com", 80)).await else { return };
+        let Ok(found) = tokio::net::lookup_host(("example.com", 80)).await else {
+            return;
+        };
         if found.count() == 0 {
             return;
         }
-        let policy = Policy::Names(EgressPolicy { allow: vec!["example.com".into()], deny: vec![] });
+        let policy = Policy::Names(EgressPolicy {
+            allow: vec!["example.com".into()],
+            deny: vec![],
+        });
         let resolved = resolve("example.com", 80, &policy.into(), &Refused::default()).await;
         assert!(resolved.is_ok_and(|addresses| !addresses.is_empty()));
     }
@@ -464,8 +597,12 @@ mod hello_tests {
 
     #[tokio::test]
     async fn a_connection_to_this_host_is_seen_as_one() {
-        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
-        let stream = TcpStream::connect(listener.local_addr().unwrap()).await.unwrap();
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .unwrap();
+        let stream = TcpStream::connect(listener.local_addr().unwrap())
+            .await
+            .unwrap();
         assert!(
             check_connected(
                 stream.peer_addr().unwrap(),
@@ -480,7 +617,9 @@ mod hello_tests {
 
     #[tokio::test]
     async fn http_writes_nothing_when_a_pinned_destination_has_become_local() {
-        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .unwrap();
         let address = listener.local_addr().unwrap();
         // Feed the immutable address list after resolution, as when its route became local
         // between that preflight and the connection. The actual HTTP path must write nothing.
@@ -490,13 +629,21 @@ mod hello_tests {
             .header(hyper::header::HOST, "allowed.example")
             .body(Body::from("fixture body must never leave"))
             .unwrap();
-        let refused = exchange_http(request, &[address], &Refused::default(), || panic!("unverified connection"))
-            .await
-            .unwrap_err();
+        let refused = exchange_http(request, &[address], &Refused::default(), || {
+            panic!("unverified connection")
+        })
+        .await
+        .unwrap_err();
         assert_eq!(refused.kind(), io::ErrorKind::PermissionDenied);
         let (mut stream, _) = listener.accept().await.unwrap();
         let mut bytes = Vec::new();
-        tokio::time::timeout(CONNECT, stream.read_to_end(&mut bytes)).await.unwrap().unwrap();
-        assert!(bytes.is_empty(), "neither HTTP headers nor body reached the host service");
+        tokio::time::timeout(CONNECT, stream.read_to_end(&mut bytes))
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(
+            bytes.is_empty(),
+            "neither HTTP headers nor body reached the host service"
+        );
     }
 }

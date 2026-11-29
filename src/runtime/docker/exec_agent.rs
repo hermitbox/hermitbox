@@ -49,10 +49,15 @@ fn staged(binary: &Path, data: &Path) -> std::io::Result<PathBuf> {
     // self-contained agent, never an image-supplied ELF interpreter or preload library.
     let image = std::fs::read(staged.path())?;
     if !static_image(&image)? {
-        return Err(std::io::Error::new(std::io::ErrorKind::Unsupported, "exec owner must be a static ELF"));
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::Unsupported,
+            "exec owner must be a static ELF",
+        ));
     }
     drop(image);
-    staged.as_file().set_permissions(Permissions::from_mode(0o111))?;
+    staged
+        .as_file()
+        .set_permissions(Permissions::from_mode(0o111))?;
     staged.as_file().sync_all()?;
     let target = parent.join(format!("exec-agent-{}", hex::encode(digest.finalize())));
     // Retire the writer before publication; no process may exec a still-writable inode.
@@ -76,8 +81,12 @@ pub(super) fn static_binary(binary: &Path) -> std::io::Result<bool> {
 
 fn static_image(image: &[u8]) -> std::io::Result<bool> {
     use object::read::elf::ProgramHeader;
-    let elf = object::read::elf::ElfFile64::<object::Endianness>::parse(image).map_err(std::io::Error::other)?;
-    Ok(!elf.elf_program_headers().iter().any(|header| header.p_type(elf.endian()) == object::elf::PT_INTERP))
+    let elf = object::read::elf::ElfFile64::<object::Endianness>::parse(image)
+        .map_err(std::io::Error::other)?;
+    Ok(!elf
+        .elf_program_headers()
+        .iter()
+        .any(|header| header.p_type(elf.endian()) == object::elf::PT_INTERP))
 }
 
 pub(super) fn protected(path: &Path) -> bool {
@@ -89,7 +98,9 @@ pub(super) fn protected(path: &Path) -> bool {
         .file_name()
         .and_then(|name| name.to_str())
         .and_then(|name| name.strip_prefix("exec-agent-"))
-        .is_some_and(|digest| digest.len() == 64 && digest.bytes().all(|byte| byte.is_ascii_hexdigit()));
+        .is_some_and(|digest| {
+            digest.len() == 64 && digest.bytes().all(|byte| byte.is_ascii_hexdigit())
+        });
     named
         && file.is_file()
         && file.nlink() == 1
@@ -103,17 +114,29 @@ fn protected_directory(path: &Path) -> bool {
     path.ancestors().all(|parent| {
         std::fs::symlink_metadata(parent).is_ok_and(|directory| {
             directory.is_dir()
-                && (directory.mode() & 0o022 == 0 || (directory.uid() == 0 && directory.mode() & 0o1000 != 0))
+                && (directory.mode() & 0o022 == 0
+                    || (directory.uid() == 0 && directory.mode() & 0o1000 != 0))
                 && (directory.uid() == own || directory.uid() == 0)
         })
     })
 }
 
 /// Always set the owner label, including zero: absence would inherit an image's forged claim.
-pub(super) async fn negotiate(binary: &Path, labels: &mut std::collections::BTreeMap<String, String>) {
-    let capabilities = crate::runtime::agent_metadata::query(binary).await.unwrap_or_default();
-    labels.insert(crate::labels::LABEL_EXEC_COMPLETION.into(), capabilities.exec_completion_version.to_string());
-    labels.insert(crate::labels::LABEL_INTERNAL_INGRESS.into(), capabilities.internal_ingress_version.to_string());
+pub(super) async fn negotiate(
+    binary: &Path,
+    labels: &mut std::collections::BTreeMap<String, String>,
+) {
+    let capabilities = crate::runtime::agent_metadata::query(binary)
+        .await
+        .unwrap_or_default();
+    labels.insert(
+        crate::labels::LABEL_EXEC_COMPLETION.into(),
+        capabilities.exec_completion_version.to_string(),
+    );
+    labels.insert(
+        crate::labels::LABEL_INTERNAL_INGRESS.into(),
+        capabilities.internal_ingress_version.to_string(),
+    );
 }
 
 #[cfg(test)]
@@ -123,14 +146,24 @@ mod tests {
     async fn image_labels_cannot_enable_a_legacy_agents_completion_protocol() {
         let dir = tempfile::tempdir().unwrap();
         let agent = dir.path().join("agent");
-        std::os::unix::fs::symlink(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/agent-metadata"), &agent)
-            .unwrap();
+        std::os::unix::fs::symlink(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/agent-metadata"),
+            &agent,
+        )
+        .unwrap();
         std::fs::write(agent.with_extension("json"), "{}").unwrap();
         let mut spec = super::super::tests::spec();
-        spec.labels.insert(crate::labels::LABEL_EXEC_COMPLETION.into(), "1".into());
+        spec.labels
+            .insert(crate::labels::LABEL_EXEC_COMPLETION.into(), "1".into());
         negotiate(&agent, &mut spec.labels).await;
         let body = super::super::container::body_of(&spec);
-        assert_eq!(body.labels.unwrap().get(crate::labels::LABEL_EXEC_COMPLETION).map(String::as_str), Some("0"));
+        assert_eq!(
+            body.labels
+                .unwrap()
+                .get(crate::labels::LABEL_EXEC_COMPLETION)
+                .map(String::as_str),
+            Some("0")
+        );
     }
 
     #[test]
@@ -145,7 +178,11 @@ mod tests {
                 cc.arg("-static");
             }
             let result = cc.arg(&source).arg("-o").arg(&binary).output().unwrap();
-            assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+            assert!(
+                result.status.success(),
+                "{}",
+                String::from_utf8_lossy(&result.stderr)
+            );
             binary
         };
         let static_binary = compile("static-agent", true);
@@ -156,9 +193,17 @@ mod tests {
         assert!(protected(&copied));
         assert_eq!(before.mode() & 0o7777, 0o111);
         assert_eq!(stage(&static_binary, &data).unwrap(), copied);
-        assert_eq!(std::fs::symlink_metadata(&copied).unwrap().ino(), before.ino());
+        assert_eq!(
+            std::fs::symlink_metadata(&copied).unwrap().ino(),
+            before.ino()
+        );
         let dynamic = compile("dynamic-agent", false);
-        assert!(stage(&dynamic, &data).unwrap_err().to_string().contains("static release agent"));
+        assert!(
+            stage(&dynamic, &data)
+                .unwrap_err()
+                .to_string()
+                .contains("static release agent")
+        );
     }
 
     #[test]
@@ -186,6 +231,11 @@ mod tests {
         assert!(protected(&protected_copy));
         std::fs::set_permissions(installation.path(), Permissions::from_mode(0o777)).unwrap();
         assert!(!protected(&protected_copy));
-        assert!(stage(&binary, &data).unwrap_err().to_string().contains("protected execute-only agent"));
+        assert!(
+            stage(&binary, &data)
+                .unwrap_err()
+                .to_string()
+                .contains("protected execute-only agent")
+        );
     }
 }

@@ -13,7 +13,8 @@ test(
   'SolidStart forks a ready app and serves its route and edited page on both previews',
   async () => {
     const plan = builtinTemplate('solidstart')
-    if (!plan?.from || !plan.preview) throw new Error('Missing SolidStart project')
+    if (!plan?.from || !plan.preview)
+      throw new Error('Missing SolidStart project')
     const { port } = plan.preview
     await withStackDeployment({ allowedImages: [plan.from] }, async (c) => {
       const box = await c.sdk.sandbox({ template: 'solidstart' })
@@ -25,7 +26,9 @@ test(
         expect(response.status).toBe(StatusCodes.OK)
         const html = await response.text()
         expect(html).toContain('Welcome to hermitbox')
-        const client = html.match(/<script[^>]+src="([^"]*\/src\/entry-client\.jsx)"/)?.[1]
+        const client = html.match(
+          /<script[^>]+src="([^"]*\/src\/entry-client\.jsx)"/,
+        )?.[1]
         if (!client) throw new Error('Missing SolidStart development client')
         const module = await c.app(new URL(client, url).href)
         expect(module.status).toBe(StatusCodes.OK)
@@ -33,12 +36,16 @@ test(
         await module.arrayBuffer()
       }
       const client = await c.app(new URL('@vite/client', alias).href)
-      const token = (await client.text()).match(/const wsToken = "([^"]+)"/)?.[1]
+      const token = (await client.text()).match(
+        /const wsToken = "([^"]+)"/,
+      )?.[1]
       if (!token) throw new Error('Missing SolidStart development socket token')
       const hot = new URL(alias)
       hot.protocol = 'ws:'
       hot.searchParams.set('token', token)
-      const socket = new WebSocket(hot.href, 'vite-hmr', { headers: { origin: alias.origin } })
+      const socket = new WebSocket(hot.href, 'vite-hmr', {
+        headers: { origin: alias.origin },
+      })
       try {
         const signal = AbortSignal.timeout(30 * SECOND_MS)
         const [connected] = await once(socket, 'message', { signal })
@@ -50,13 +57,18 @@ test(
         try {
           const file = 'src/app.jsx'
           const source = await box.read(file)
-          await box.write(file, source.replace('Welcome to hermitbox', 'Edited SolidStart page'))
+          await box.write(
+            file,
+            source.replace('Welcome to hermitbox', 'Edited SolidStart page'),
+          )
           let updated = false
           for await (const [data] of events) {
             const frame = JSON.parse(String(data))
             if (
               frame.type === 'update' &&
-              frame.updates.some((item: { path: string }) => item.path === '/src/app.jsx')
+              frame.updates.some(
+                (item: { path: string }) => item.path === '/src/app.jsx',
+              )
             ) {
               updated = true
               break
@@ -71,7 +83,9 @@ test(
       }
       for (const url of urls)
         await until('SolidStart page reload', async () =>
-          (await (await c.app(url.href)).text()).includes('Edited SolidStart page'),
+          (await (await c.app(url.href)).text()).includes(
+            'Edited SolidStart page',
+          ),
         )
     })
   },

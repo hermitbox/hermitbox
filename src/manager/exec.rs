@@ -35,12 +35,16 @@ impl Manager {
     ) -> Result<ExecResponse, NodeError> {
         request.validate().map_err(NodeError::Invalid)?;
         check_epoch(&self.record(&id)?, epoch, EpochRule::Exact)?;
-        let Some(key) = key else { return self.exec_once(&id, &request, epoch, output).await };
+        let Some(key) = key else {
+            return self.exec_once(&id, &request, epoch, output).await;
+        };
         let fingerprint = request.fingerprint(&id);
         let cell = reserve(&mut self.exec_keys.lock().unwrap(), &key, fingerprint)?;
         // One run per key; a duplicate waits for it and gets its answer. Failures aren't cached,
         // so a retry after one runs the command again.
-        let response = cell.get_or_try_init(|| self.exec_once(&id, &request, epoch, output)).await?;
+        let response = cell
+            .get_or_try_init(|| self.exec_once(&id, &request, epoch, output))
+            .await?;
         Ok(response.clone())
     }
 
@@ -59,16 +63,29 @@ impl Manager {
             // container under the same name, and the command must not run there.
             let execution = match output {
                 Some(sender) => {
-                    self.runtime.exec_stream(&container, &request.command, timeout, MAX_EXEC_OUTPUT, sender).await
+                    self.runtime
+                        .exec_stream(
+                            &container,
+                            &request.command,
+                            timeout,
+                            MAX_EXEC_OUTPUT,
+                            sender,
+                        )
+                        .await
                 }
-                None => self.runtime.exec(&container, &request.command, timeout, MAX_EXEC_OUTPUT).await,
+                None => {
+                    self.runtime
+                        .exec(&container, &request.command, timeout, MAX_EXEC_OUTPUT)
+                        .await
+                }
             };
             let out = match self.note(execution) {
                 Ok(out) => out,
                 Err(RuntimeError::NotFound(_) | RuntimeError::Conflict(_)) => {
                     return Err(NodeError::Conflict {
                         code: ConflictCode::NotRunning,
-                        message: "the workload stopped or was replaced before the command ran".into(),
+                        message: "the workload stopped or was replaced before the command ran"
+                            .into(),
                     });
                 }
                 Err(e) => return Err(e.into()),
@@ -98,7 +115,11 @@ impl Manager {
         let record = self.record(id)?;
         check_epoch(&record, epoch, EpochRule::Exact)?;
         self.require_store_lease(&record)?;
-        let info = if record.phase == Phase::Active { self.inspect(&record.container_name).await? } else { None };
+        let info = if record.phase == Phase::Active {
+            self.inspect(&record.container_name).await?
+        } else {
+            None
+        };
         match info {
             Some(info) if info.status == ContainerStatus::Running => Ok(info.id),
             _ => Err(NodeError::Conflict {
@@ -115,7 +136,9 @@ fn reserve(
     fingerprint: String,
 ) -> Result<Arc<OnceCell<ExecResponse>>, NodeError> {
     let now = Instant::now();
-    cache.entries.retain(|_, (_, cell, at)| Arc::strong_count(cell) > 1 || now.duration_since(*at) < IDEMPOTENCY_TTL);
+    cache.entries.retain(|_, (_, cell, at)| {
+        Arc::strong_count(cell) > 1 || now.duration_since(*at) < IDEMPOTENCY_TTL
+    });
     if !cache.entries.contains_key(key)
         && cache.entries.len() >= IDEMPOTENCY_MAX
         && let Some(oldest) = cache
@@ -138,7 +161,9 @@ fn reserve(
                 });
             }
             let cell = Arc::new(OnceCell::new());
-            cache.entries.insert(key.to_owned(), (fingerprint, cell.clone(), now));
+            cache
+                .entries
+                .insert(key.to_owned(), (fingerprint, cell.clone(), now));
             cell
         }
     })
@@ -159,13 +184,22 @@ mod tests {
         }
         let duplicate = reserve(&mut cache, "0", "fingerprint".into()).unwrap();
         assert!(Arc::ptr_eq(&duplicate, &active[0]));
-        assert!(matches!(reserve(&mut cache, "0", "different".into()), Err(NodeError::IdempotencyMismatch)));
+        assert!(matches!(
+            reserve(&mut cache, "0", "different".into()),
+            Err(NodeError::IdempotencyMismatch)
+        ));
         assert!(matches!(
             reserve(&mut cache, "new", "fingerprint".into()),
-            Err(NodeError::Conflict { code: ConflictCode::ExecBusy, .. })
+            Err(NodeError::Conflict {
+                code: ConflictCode::ExecBusy,
+                ..
+            })
         ));
         active.pop();
         assert!(reserve(&mut cache, "new", "fingerprint".into()).is_ok());
-        assert!(Arc::ptr_eq(&reserve(&mut cache, "0", "fingerprint".into()).unwrap(), &active[0]));
+        assert!(Arc::ptr_eq(
+            &reserve(&mut cache, "0", "fingerprint".into()).unwrap(),
+            &active[0]
+        ));
     }
 }

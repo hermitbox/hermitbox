@@ -17,12 +17,22 @@ import { Agent } from '../sdk/typescript/src/agent.ts'
 import { Hermitbox, type Sandbox } from '../sdk/typescript/src/index.ts'
 import { Transport } from '../sdk/typescript/src/transport.ts'
 import { hostProbe } from './host-probe.ts'
-import { interactiveAcceptance, nativeSshCommand } from './native-interactive-acceptance.ts'
-import { NATIVE_SAMPLE_COUNT, type NativeSampleKind, selectedSamples } from './native-samples.ts'
+import {
+  interactiveAcceptance,
+  nativeSshCommand,
+} from './native-interactive-acceptance.ts'
+import {
+  NATIVE_SAMPLE_COUNT,
+  type NativeSampleKind,
+  selectedSamples,
+} from './native-samples.ts'
 
 const credential = readClientConfig()
 assert(credential, 'Installed CLI credentials are required')
-assert(process.getuid?.() !== 0, 'Native acceptance must run as an ordinary user')
+assert(
+  process.getuid?.() !== 0,
+  'Native acceptance must run as an ordinary user',
+)
 if (process.argv[2] === 'readme-quickstart') {
   process.env.HERMITBOX_API_URL = credential.url
   process.env.HERMITBOX_API_KEY = credential.key
@@ -41,10 +51,18 @@ assert.equal(installed.preset, 'user')
 assert.equal(installed.tier, 'process')
 const browserOn = process.env.HERMITBOX_NATIVE_BROWSER === 'on'
 const host = await hostProbe(join(installed.bundle, 'bin/hermitboxd'))
-const doctor = JSON.parse(await command([installed.paths.cli, 'doctor', '--json'], process.env))
-assert.equal(doctor.capabilities['process-desktop'].state, browserOn ? 'on' : 'off')
+const doctor = JSON.parse(
+  await command([installed.paths.cli, 'doctor', '--json'], process.env),
+)
+assert.equal(
+  doctor.capabilities['process-desktop'].state,
+  browserOn ? 'on' : 'off',
+)
 assert.equal(doctor.capabilities['process-ssh'].state, browserOn ? 'on' : 'off')
-const systemGlibc = Bun.spawnSync(['getconf', 'GNU_LIBC_VERSION'], { stdout: 'pipe', stderr: 'pipe' })
+const systemGlibc = Bun.spawnSync(['getconf', 'GNU_LIBC_VERSION'], {
+  stdout: 'pipe',
+  stderr: 'pipe',
+})
 assert.equal(systemGlibc.exitCode, 0)
 assert.equal(host.cLibrary, systemGlibc.stdout.toString().trim())
 const nodeConfig = Bun.TOML.parse(
@@ -52,7 +70,9 @@ const nodeConfig = Bun.TOML.parse(
 ) as Record<string, unknown>
 const nodeState = nodeConfig.state_dir
 assert(typeof nodeState === 'string')
-const descriptor = JSON.parse(readFileSync(join(installed.bundle, 'bin/process-tools.json'), 'utf8'))
+const descriptor = JSON.parse(
+  readFileSync(join(installed.bundle, 'bin/process-tools.json'), 'utf8'),
+)
 const runtimeRoot = join(
   String(nodeState),
   'process-tools',
@@ -60,7 +80,9 @@ const runtimeRoot = join(
   'cache',
   descriptor.sha256,
 )
-const inputs = JSON.parse(readFileSync('templates/process-tools/artifacts.json', 'utf8')) as {
+const inputs = JSON.parse(
+  readFileSync('templates/process-tools/artifacts.json', 'utf8'),
+) as {
   name: string
   version: string
 }[]
@@ -80,17 +102,28 @@ function png(bytes: Uint8Array | undefined) {
   assert(bytes && bytes.length > 100)
   assert.deepEqual(bytes.subarray(0, pngSignature.length), pngSignature)
 }
-async function command(argv: string[], env: Record<string, string | undefined>) {
+async function command(
+  argv: string[],
+  env: Record<string, string | undefined>,
+) {
   const child = Bun.spawn(argv, { env, stdout: 'pipe', stderr: 'pipe' })
   const [code, out, error] = await Promise.all([
     child.exited,
     new Response(child.stdout).text(),
     new Response(child.stderr).text(),
   ])
-  assert.equal(code, 0, `Installed client acceptance failed: ${error.slice(-2000)}`)
+  assert.equal(
+    code,
+    0,
+    `Installed client acceptance failed: ${error.slice(-2000)}`,
+  )
   return out
 }
-async function python(box: Sandbox, kind: string, extra: Record<string, string> = {}) {
+async function python(
+  box: Sandbox,
+  kind: string,
+  extra: Record<string, string> = {},
+) {
   const interpreter = process.env.HERMITBOX_PYTHON ?? 'python3'
   const env = {
     ...process.env,
@@ -116,19 +149,26 @@ async function cdp(url: string) {
   assert.equal(without.status, StatusCodes.FORBIDDEN)
   const websocket = new WebSocket(url.replace(/^http/, 'ws'))
   await new Promise<void>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error('Installed edge CDP deadline')), 10 * SECOND_MS)
+    const timer = setTimeout(
+      () => reject(new Error('Installed edge CDP deadline')),
+      10 * SECOND_MS,
+    )
     websocket.onerror = () => {
       clearTimeout(timer)
       reject(new Error('Installed edge refused CDP'))
     }
-    websocket.onopen = () => websocket.send(JSON.stringify({ id: 1, method: 'Browser.getVersion' }))
+    websocket.onopen = () =>
+      websocket.send(JSON.stringify({ id: 1, method: 'Browser.getVersion' }))
     websocket.onmessage = (event) => {
       const result = JSON.parse(String(event.data))
       if (result.id !== 1) return
       clearTimeout(timer)
       try {
         assert.match(result.result.product, /Chrome/)
-        assert.equal(result.result.product.split('/').at(-1), version('headless-shell'))
+        assert.equal(
+          result.result.product.split('/').at(-1),
+          version('headless-shell'),
+        )
         resolve()
       } catch (error) {
         reject(error)
@@ -136,7 +176,10 @@ async function cdp(url: string) {
     }
   }).finally(() => websocket.close())
 }
-async function make(requireBrowser = false, requiredTools?: ('desktop' | 'ssh')[]) {
+async function make(
+  requireBrowser = false,
+  requiredTools?: ('desktop' | 'ssh')[],
+) {
   const box = await sdk.sandbox({
     isolation: 'process',
     units: 4,
@@ -148,21 +191,42 @@ async function make(requireBrowser = false, requiredTools?: ('desktop' | 'ssh')[
   return box
 }
 async function browserPage(box: Sandbox) {
-  await box.write('index.html', '<!doctype html><h1>Installed native browser 漢字 😀</h1>')
-  const server = await box.spawn(['python3', '-m', 'http.server', '3000', '--bind', '127.0.0.1'])
+  await box.write(
+    'index.html',
+    '<!doctype html><h1>Installed native browser 漢字 😀</h1>',
+  )
+  const server = await box.spawn([
+    'python3',
+    '-m',
+    'http.server',
+    '3000',
+    '--bind',
+    '127.0.0.1',
+  ])
   await server.waitForPort(3000)
   return 'http://127.0.0.1:3000'
 }
 const chart = {
   python: 'plt.plot([1,2,3]); plt.show()',
-  javascript: "$$.mime({'image/png':require('./chart.cjs')().toString('base64')})",
+  javascript:
+    "$$.mime({'image/png':require('./chart.cjs')().toString('base64')})",
 }
-for (const language of checks === 'on' ? (['python', 'javascript'] as const) : []) {
+for (const language of checks === 'on'
+  ? (['python', 'javascript'] as const)
+  : []) {
   const box = await make()
   try {
-    await box.write('chart.cjs', readFileSync('sdk/typescript/test/fixtures/chart.cjs'))
-    const kernel = language === 'python' ? await box.python() : await box.javascript()
-    assert.equal((await kernel.run(language === 'python' ? 'value=40' : 'var value=40')).status, 'ok')
+    await box.write(
+      'chart.cjs',
+      readFileSync('sdk/typescript/test/fixtures/chart.cjs'),
+    )
+    const kernel =
+      language === 'python' ? await box.python() : await box.javascript()
+    assert.equal(
+      (await kernel.run(language === 'python' ? 'value=40' : 'var value=40'))
+        .status,
+      'ok',
+    )
     assert.equal((await kernel.run('value+2')).text, '42')
     png((await kernel.run(chart[language])).png)
     const runtime = JSON.parse(
@@ -174,10 +238,19 @@ for (const language of checks === 'on' ? (['python', 'javascript'] as const) : [
         )
       ).stdout.trim(),
     )
-    assert.equal(runtime.version, version(language === 'python' ? 'python-standalone' : 'node'))
-    assert(runtime.executable.startsWith(`${join(runtimeRoot, language === 'python' ? 'python' : 'node')}/`))
+    assert.equal(
+      runtime.version,
+      version(language === 'python' ? 'python-standalone' : 'node'),
+    )
+    assert(
+      runtime.executable.startsWith(
+        `${join(runtimeRoot, language === 'python' ? 'python' : 'node')}/`,
+      ),
+    )
     const error = await kernel.run(
-      language === 'python' ? "raise ValueError('known')" : "throw new Error('known')",
+      language === 'python'
+        ? "raise ValueError('known')"
+        : "throw new Error('known')",
     )
     assert.match(error.error?.value ?? '', /known/)
     assert(error.error && error.error.traceback.length > 0)
@@ -187,7 +260,11 @@ for (const language of checks === 'on' ? (['python', 'javascript'] as const) : [
         ? "print('interrupt-ready',flush=True)\nwhile True: pass"
         : "console.log('interrupt-ready');while(true){}",
     )) {
-      if (!interrupted && event.type === 'stream' && event.text.includes('interrupt-ready')) {
+      if (
+        !interrupted &&
+        event.type === 'stream' &&
+        event.text.includes('interrupt-ready')
+      ) {
         interrupted = true
         await kernel.interrupt()
       }
@@ -203,7 +280,10 @@ for (const language of checks === 'on' ? (['python', 'javascript'] as const) : [
     if (language === 'python') {
       const agent = new Agent(new Transport(credential), box.id)
       const rpc = await agent.request<{
-        result: { content: { type: string; mimeType?: string }[]; isError?: boolean }
+        result: {
+          content: { type: string; mimeType?: string }[]
+          isError?: boolean
+        }
       }>('/_hermitbox/mcp', 'POST', {
         jsonrpc: '2.0',
         id: 1,
@@ -211,9 +291,23 @@ for (const language of checks === 'on' ? (['python', 'javascript'] as const) : [
         params: { name: 'run_python', arguments: { code: chart.python } },
       })
       assert(!rpc.result.isError)
-      assert(rpc.result.content.some((part) => part.type === 'image' && part.mimeType === 'image/png'))
+      assert(
+        rpc.result.content.some(
+          (part) => part.type === 'image' && part.mimeType === 'image/png',
+        ),
+      )
       assert.equal(
-        await command([installed.paths.cli, 'sandbox', 'python', box.id, '-c', 'print(2+2)'], process.env),
+        await command(
+          [
+            installed.paths.cli,
+            'sandbox',
+            'python',
+            box.id,
+            '-c',
+            'print(2+2)',
+          ],
+          process.env,
+        ),
         '4\n',
       )
     }
@@ -228,7 +322,9 @@ for (const language of checks === 'on' ? (['python', 'javascript'] as const) : [
         version: runtime.version,
         interrupt: true,
         restart: true,
-        ...(language === 'python' ? { mcpRunPython: true, installedCli: true } : {}),
+        ...(language === 'python'
+          ? { mcpRunPython: true, installedCli: true }
+          : {}),
       }),
     )
   } finally {
@@ -262,7 +358,12 @@ if (checks === 'on') {
       await box.refresh()
       assert.equal(box.guarantees?.['browser-sandbox'], false)
       console.log(
-        JSON.stringify({ installed: true, browserRefused: true, reason: 'user namespaces', kernels: true }),
+        JSON.stringify({
+          installed: true,
+          browserRefused: true,
+          reason: 'user namespaces',
+          kernels: true,
+        }),
       )
     }
   } finally {
@@ -281,14 +382,22 @@ if (checks === 'on' && browserOn)
  * ending before its deletion. */
 async function sample(kind: NativeSampleKind) {
   const started = performance.now()
-  const box = await make(false, kind === 'desktop' ? ['desktop'] : kind === 'ssh' ? ['ssh'] : undefined)
+  const box = await make(
+    false,
+    kind === 'desktop' ? ['desktop'] : kind === 'ssh' ? ['ssh'] : undefined,
+  )
   try {
     if (kind === 'desktop') png(await box.desktop.screenshot())
     else if (kind === 'ssh') await nativeSshCommand(box)
-    else if (kind === 'browser') png(await box.browser.screenshot(await browserPage(box)))
+    else if (kind === 'browser')
+      png(await box.browser.screenshot(await browserPage(box)))
     else {
-      await box.write('chart.cjs', readFileSync('sdk/typescript/test/fixtures/chart.cjs'))
-      const kernel = kind === 'python' ? await box.python() : await box.javascript()
+      await box.write(
+        'chart.cjs',
+        readFileSync('sdk/typescript/test/fixtures/chart.cjs'),
+      )
+      const kernel =
+        kind === 'python' ? await box.python() : await box.javascript()
       png((await kernel.run(chart[kind])).png)
     }
     return performance.now() - started

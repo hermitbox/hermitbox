@@ -15,7 +15,9 @@ function option(args: string[], name: string) {
   return value
 }
 function duration(text: string) {
-  return /^\d+(?:\.\d+)?$/.test(text) ? seconds(Number(text)) : seconds(text as Duration)
+  return /^\d+(?:\.\d+)?$/.test(text)
+    ? seconds(Number(text))
+    : seconds(text as Duration)
 }
 export async function field(
   box: Sandbox,
@@ -46,7 +48,9 @@ export async function field(
     case 'wait-port':
     case 'wait-log':
     case 'wait-exit': {
-      const process = (await box.processes()).find((process) => process.id === first)
+      const process = (await box.processes()).find(
+        (process) => process.id === first,
+      )
       if (!process) throw new Error('No such process')
       const timeout = option(args, '--timeout')
         ? duration(option(args, '--timeout') as string)
@@ -68,7 +72,11 @@ export async function field(
       const command = option(args, '--command')
       const input =
         command === undefined
-          ? createInterface({ input: process.stdin, output: process.stdout, terminal: process.stdin.isTTY })
+          ? createInterface({
+              input: process.stdin,
+              output: process.stdout,
+              terminal: process.stdin.isTTY,
+            })
           : undefined
       try {
         for await (const line of input ?? [command as string]) {
@@ -90,7 +98,9 @@ export async function field(
       result = await box.files.find(first ?? '**/*')
       break
     case 'grep':
-      result = await box.files.grep(first ?? '', { paths: (option(args, '--paths') ?? '.').split(',') })
+      result = await box.files.grep(first ?? '', {
+        paths: (option(args, '--paths') ?? '.').split(','),
+      })
       break
     case 'replace':
       result = await box.files.replace(first ?? '', args[1] ?? '', {
@@ -98,10 +108,14 @@ export async function field(
       })
       break
     case 'chmod':
-      result = await box.files.chmod(args[1] ?? '', Number.parseInt(first ?? '', 8))
+      result = await box.files.chmod(
+        args[1] ?? '',
+        Number.parseInt(first ?? '', 8),
+      )
       break
     case 'sync':
-      if (!first || !args[1]) throw new Error('sync needs local and remote directories')
+      if (!first || !args[1])
+        throw new Error('sync needs local and remote directories')
       result = await box.sync(first, args[1])
       break
     case 'keep-alive':
@@ -132,14 +146,17 @@ export async function field(
       const value = args[1]
       const tokenEnv = option(args, '--token-env')
       const token = tokenEnv ? process.env[tokenEnv] : undefined
-      if (tokenEnv && !token) throw new Error('Token environment variable is empty')
+      if (tokenEnv && !token)
+        throw new Error('Token environment variable is empty')
       switch (command) {
         case 'clone':
           if (!value) throw new Error('git clone needs a URL')
           result = await box.git.clone(value, {
             path: option(args, '--path'),
             branch: option(args, '--branch'),
-            depth: option(args, '--depth') ? Number(option(args, '--depth')) : undefined,
+            depth: option(args, '--depth')
+              ? Number(option(args, '--depth'))
+              : undefined,
             token,
           })
           break
@@ -153,7 +170,9 @@ export async function field(
           result = await box.git.branch(value)
           break
         case 'checkout':
-          result = await box.git.checkout(value ?? '', { create: args.includes('--create') })
+          result = await box.git.checkout(value ?? '', {
+            create: args.includes('--create'),
+          })
           break
         case 'add':
           result = await box.git.add(args.slice(1))
@@ -163,7 +182,9 @@ export async function field(
           const parsed = author ? /^(.*?) <([^>]+)>$/.exec(author) : undefined
           if (author && !parsed) throw new Error('author is Name <email>')
           result = await box.git.commit(value ?? '', {
-            author: parsed ? { name: parsed[1] as string, email: parsed[2] as string } : undefined,
+            author: parsed
+              ? { name: parsed[1] as string, email: parsed[2] as string }
+              : undefined,
           })
           break
         }
@@ -175,11 +196,15 @@ export async function field(
           break
         case 'log':
           result = await box.git.log({
-            limit: option(args, '--limit') ? Number(option(args, '--limit')) : undefined,
+            limit: option(args, '--limit')
+              ? Number(option(args, '--limit'))
+              : undefined,
           })
           break
         default:
-          throw new Error('git needs clone|status|diff|branch|checkout|add|commit|push|pull|log')
+          throw new Error(
+            'git needs clone|status|diff|branch|checkout|add|commit|push|pull|log',
+          )
       }
       break
     }

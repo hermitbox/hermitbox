@@ -25,7 +25,11 @@ export class CodeTemplates {
     private db: Db,
     private boxes: Sandboxes,
   ) {}
-  async register(project: string, name: string, body: z.infer<typeof versionSchema>) {
+  async register(
+    project: string,
+    name: string,
+    body: z.infer<typeof versionSchema>,
+  ) {
     const owner = await one<{ sandbox: string }>(
       this.db,
       sql`SELECT s.sandbox FROM sandbox_snapshots s JOIN sandboxes b ON b.id=s.sandbox WHERE s.id=${body.snapshot} AND b.project=${project}`,
@@ -54,7 +58,13 @@ export class CodeTemplates {
         await tx.execute(
           sql`UPDATE sandboxes SET internal=true WHERE id=(SELECT sandbox FROM sandbox_snapshots WHERE id=${snapshot.id}) AND project=${project}`,
         )
-        return { id: template.id, name, version, snapshot: body.snapshot, start: body.start }
+        return {
+          id: template.id,
+          name,
+          version,
+          snapshot: body.snapshot,
+          start: body.start,
+        }
       })
     })
   }

@@ -26,7 +26,11 @@ impl Frontend {
         Self::run(listener, Service::Agent(router))
     }
 
-    pub(super) fn forward(listener: TcpListener, network: Arc<super::network::Network>, port: u16) -> Self {
+    pub(super) fn forward(
+        listener: TcpListener,
+        network: Arc<super::network::Network>,
+        port: u16,
+    ) -> Self {
         Self::run(listener, Service::Application(network, port))
     }
 
@@ -66,7 +70,10 @@ impl Frontend {
             }
             connections.shutdown().await;
         });
-        Self { stop, task: Some(task) }
+        Self {
+            stop,
+            task: Some(task),
+        }
     }
 
     pub(super) async fn shutdown(mut self) -> Result<(), super::RuntimeError> {
@@ -102,24 +109,31 @@ mod tests {
         let entered = Arc::new(tokio::sync::Notify::new());
         let recorded = wrote.clone();
         let started = entered.clone();
-        let router = Router::new().route("/live", axum::routing::get(|| async { "live" })).route(
-            "/write",
-            axum::routing::put(move |body: axum::body::Body| {
-                let recorded = recorded.clone();
-                let started = started.clone();
-                async move {
-                    started.notify_one();
-                    let _ = axum::body::to_bytes(body, 1024).await.unwrap();
-                    recorded.store(true, Ordering::Release);
-                    hyper::StatusCode::NO_CONTENT
-                }
-            }),
-        );
-        let listener = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+        let router = Router::new()
+            .route("/live", axum::routing::get(|| async { "live" }))
+            .route(
+                "/write",
+                axum::routing::put(move |body: axum::body::Body| {
+                    let recorded = recorded.clone();
+                    let started = started.clone();
+                    async move {
+                        started.notify_one();
+                        let _ = axum::body::to_bytes(body, 1024).await.unwrap();
+                        recorded.store(true, Ordering::Release);
+                        hyper::StatusCode::NO_CONTENT
+                    }
+                }),
+            );
+        let listener = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))
+            .await
+            .unwrap();
         let address = listener.local_addr().unwrap();
         let frontend = Frontend::start(listener, router);
         let mut keepalive = tokio::net::TcpStream::connect(address).await.unwrap();
-        keepalive.write_all(b"GET /live HTTP/1.1\r\nHost: localhost\r\n\r\n").await.unwrap();
+        keepalive
+            .write_all(b"GET /live HTTP/1.1\r\nHost: localhost\r\n\r\n")
+            .await
+            .unwrap();
         let mut bytes = [0; 1024];
         let mut response = String::new();
         while !response.ends_with("live") {
@@ -130,14 +144,19 @@ mod tests {
         assert!(response.contains(hyper::StatusCode::OK.as_str()));
         let mut upload = tokio::net::TcpStream::connect(address).await.unwrap();
         upload
-            .write_all(b"PUT /write HTTP/1.1\r\nHost: localhost\r\nContent-Length: 100\r\n\r\npartial")
+            .write_all(
+                b"PUT /write HTTP/1.1\r\nHost: localhost\r\nContent-Length: 100\r\n\r\npartial",
+            )
             .await
             .unwrap();
         entered.notified().await;
         frontend.shutdown().await.unwrap();
         assert!(!wrote.load(Ordering::Acquire));
         for mut stream in [keepalive, upload] {
-            let read = tokio::time::timeout(std::time::Duration::from_secs(5), stream.read(&mut bytes)).await.unwrap();
+            let read =
+                tokio::time::timeout(std::time::Duration::from_secs(5), stream.read(&mut bytes))
+                    .await
+                    .unwrap();
             assert!(matches!(read, Ok(0)) || read.is_err());
         }
     }

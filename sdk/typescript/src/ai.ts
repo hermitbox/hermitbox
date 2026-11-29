@@ -6,7 +6,10 @@ import { type SandboxToolOptions, sandboxTools } from './model-tools.ts'
 
 export type { SandboxToolOptions } from './model-tools.ts'
 
-export function hermitboxTools(box: Sandbox, options: SandboxToolOptions = {}): ToolSet {
+export function hermitboxTools(
+  box: Sandbox,
+  options: SandboxToolOptions = {},
+): ToolSet {
   const tools: ToolSet = {}
   for (const [name, definition] of Object.entries(sandboxTools(box, options))) {
     tools[name] = tool({

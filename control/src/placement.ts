@@ -11,7 +11,12 @@
 import contract from '../../openapi/node-writes.openapi.json'
 import { type Guarantee, guarantees as tierGuarantees } from './guarantees.ts'
 import type { Health } from './health.ts'
-import { CPU_LIMIT_PROBLEM, engineTier, nodeFeature, nodeIsolations } from './isolation.ts'
+import {
+  CPU_LIMIT_PROBLEM,
+  engineTier,
+  nodeFeature,
+  nodeIsolations,
+} from './isolation.ts'
 import type { RuntimeSpec } from './runtime-model.ts'
 
 type Policy = 'balanced' | 'binpack' | 'spread'
@@ -113,13 +118,18 @@ export interface Considered {
   reason: string
 }
 
-export type Decision = { node: NodeView; considered: Considered[] } | { node: null; considered: Considered[] }
+export type Decision =
+  | { node: NodeView; considered: Considered[] }
+  | { node: null; considered: Considered[] }
 
 const MIB = 1024 * 1024
 
 /** The CPU a node can promise, in thousandths of a core, overcommit included. */
 function cpuAllocatable(node: NodeView, overcommit: number): number {
-  return Math.max(0, node.capacity.cpus * 1000 - node.capacity.reservedCpuMillis) * overcommit
+  return (
+    Math.max(0, node.capacity.cpus * 1000 - node.capacity.reservedCpuMillis) *
+    overcommit
+  )
 }
 
 /**
@@ -134,32 +144,54 @@ function refusal(
   if (request.avoid?.includes(node.id)) return ['excluded', 'excluded']
   if (request.only !== undefined && request.only !== node.id)
     return ['requested_node', 'not the node asked for']
-  if (node.lifecycle !== 'active') return ['lifecycle', `lifecycle ${node.lifecycle}`]
+  if (node.lifecycle !== 'active')
+    return ['lifecycle', `lifecycle ${node.lifecycle}`]
   if (node.quarantined) return ['quarantine', 'quarantined: duplicate identity']
   if (node.health !== 'healthy') return ['health', `health ${node.health}`]
-  if (node.regionKey !== request.regionKey) return ['region', `region ${node.regionKey}`]
+  if (node.regionKey !== request.regionKey)
+    return ['region', `region ${node.regionKey}`]
   const guarantees = enforcementRequirements(request, node.features).filter(
-    (name) => !tierGuarantees(node.features, request.isolation ?? 'container')[name],
+    (name) =>
+      !tierGuarantees(node.features, request.isolation ?? 'container')[name],
   )
-  if (guarantees.length) return ['guarantees', `lacks required guarantees: ${guarantees.join(', ')}`]
+  if (guarantees.length)
+    return ['guarantees', `lacks required guarantees: ${guarantees.join(', ')}`]
   if (!nodeIsolations(node.features).includes(request.isolation ?? 'container'))
-    return ['isolation', `isolation tier ${request.isolation ?? 'container'} does not match`]
-  if (request.cpuWeight && !engineTier(request.isolation)) return ['cpu', CPU_LIMIT_PROBLEM]
+    return [
+      'isolation',
+      `isolation tier ${request.isolation ?? 'container'} does not match`,
+    ]
+  if (request.cpuWeight && !engineTier(request.isolation))
+    return ['cpu', CPU_LIMIT_PROBLEM]
   const missing = request.needs.filter(
     (f) => !nodeFeature(node.features, f, request.isolation ?? 'container'),
   )
   if (missing.length > 0) return ['features', `lacks ${missing.join(', ')}`]
-  const memoryFree = node.capacity.allocatableMemoryMb - node.running.memoryMb - options.headroomMb
+  const memoryFree =
+    node.capacity.allocatableMemoryMb -
+    node.running.memoryMb -
+    options.headroomMb
   if (memoryFree < request.memoryMb)
-    return ['memory', `memory: ${memoryFree} MB free after headroom, needs ${request.memoryMb}`]
+    return [
+      'memory',
+      `memory: ${memoryFree} MB free after headroom, needs ${request.memoryMb}`,
+    ]
   const placeable = placeableMemoryMb(node, options) - node.allocated.memoryMb
   if (placeable < request.memoryMb)
-    return ['memory', `memory: ${placeable} MB left to place sandboxes in, needs ${request.memoryMb}`]
-  const cpuFree = cpuAllocatable(node, options.cpuOvercommit) - node.running.cpuMillis
+    return [
+      'memory',
+      `memory: ${placeable} MB left to place sandboxes in, needs ${request.memoryMb}`,
+    ]
+  const cpuFree =
+    cpuAllocatable(node, options.cpuOvercommit) - node.running.cpuMillis
   if (cpuFree < request.cpuMillis)
-    return ['cpu', `cpu: ${Math.floor(cpuFree)}m free, needs ${request.cpuMillis}m`]
+    return [
+      'cpu',
+      `cpu: ${Math.floor(cpuFree)}m free, needs ${request.cpuMillis}m`,
+    ]
   if (node.capacity.diskAvailableBytes !== null) {
-    const diskFreeMb = node.capacity.diskAvailableBytes / MIB - node.capacity.minFreeDiskMb
+    const diskFreeMb =
+      node.capacity.diskAvailableBytes / MIB - node.capacity.minFreeDiskMb
     if (diskFreeMb < request.diskGb * 1024)
       return [
         'disk',
@@ -169,13 +201,19 @@ function refusal(
   // What data sets may grow into, not what they hold today: the sum of what was promised fits the disk.
   if (node.capacity.diskTotalBytes !== null) {
     const promisableGb =
-      ((node.capacity.diskTotalBytes / MIB - node.capacity.minFreeDiskMb) / 1024) * options.diskOvercommit
+      ((node.capacity.diskTotalBytes / MIB - node.capacity.minFreeDiskMb) /
+        1024) *
+      options.diskOvercommit
     const unpromisedGb = promisableGb - node.allocated.diskGb
     if (unpromisedGb < request.diskGb)
-      return ['disk', `disk: ${Math.floor(unpromisedGb)} GB not yet promised, needs ${request.diskGb}`]
+      return [
+        'disk',
+        `disk: ${Math.floor(unpromisedGb)} GB not yet promised, needs ${request.diskGb}`,
+      ]
   }
   const portsFree = node.capacity.portsTotal - node.capacity.portsAllocated
-  if (portsFree < request.ports) return ['ports', `ports: ${portsFree} free, needs ${request.ports}`]
+  if (portsFree < request.ports)
+    return ['ports', `ports: ${portsFree} free, needs ${request.ports}`]
   return null
 }
 
@@ -187,7 +225,9 @@ function enforcementRequirements(
   if (!engineTier(request.isolation)) {
     // A CPU ceiling outside a container engine runs only where its tier announces enforcing it.
     if (request.cpuLimits) required.push('cpu-limit')
-  } else if (features.includes(contract['x-hermitbox-resources'].unenforcedMemoryFeature)) {
+  } else if (
+    features.includes(contract['x-hermitbox-resources'].unenforcedMemoryFeature)
+  ) {
     if (request.memoryLimit) required.push('memory-limit')
     if (request.cpuLimits) required.push('cpu-limit')
   }
@@ -195,7 +235,10 @@ function enforcementRequirements(
 }
 
 /** The memory the sandboxes placed on a node may add up to, running or not. */
-function placeableMemoryMb(node: NodeView, options: Pick<PlacementOptions, 'memoryOvercommit'>): number {
+function placeableMemoryMb(
+  node: NodeView,
+  options: Pick<PlacementOptions, 'memoryOvercommit'>,
+): number {
   return node.capacity.allocatableMemoryMb * options.memoryOvercommit
 }
 
@@ -214,8 +257,10 @@ export function startRefusal(
   const memoryFree = node.capacity.allocatableMemoryMb - node.running.memoryMb
   if (memoryFree < request.memoryMb)
     return `memory: ${memoryFree} MB free beside the sandboxes running there, needs ${request.memoryMb}`
-  const cpuFree = cpuAllocatable(node, options.cpuOvercommit) - node.running.cpuMillis
-  if (cpuFree < request.cpuMillis) return `cpu: ${Math.floor(cpuFree)}m free, needs ${request.cpuMillis}m`
+  const cpuFree =
+    cpuAllocatable(node, options.cpuOvercommit) - node.running.cpuMillis
+  if (cpuFree < request.cpuMillis)
+    return `cpu: ${Math.floor(cpuFree)}m free, needs ${request.cpuMillis}m`
   return null
 }
 
@@ -233,12 +278,21 @@ interface Fit {
  * as its data stays, while what runs changes by the hour. With a memory overcommit of 1 that is
  * the node's own memory and CPU.
  */
-function fit(node: NodeView, request: PlacementRequest, options: PlacementOptions): Fit {
-  const cpu = cpuAllocatable(node, options.cpuOvercommit) * options.memoryOvercommit
+function fit(
+  node: NodeView,
+  request: PlacementRequest,
+  options: PlacementOptions,
+): Fit {
+  const cpu =
+    cpuAllocatable(node, options.cpuOvercommit) * options.memoryOvercommit
   return {
     node,
-    leftoverMb: placeableMemoryMb(node, options) - node.allocated.memoryMb - request.memoryMb,
-    cpuShare: cpu === 0 ? 1 : (node.allocated.cpuMillis + request.cpuMillis) / cpu,
+    leftoverMb:
+      placeableMemoryMb(node, options) -
+      node.allocated.memoryMb -
+      request.memoryMb,
+    cpuShare:
+      cpu === 0 ? 1 : (node.allocated.cpuMillis + request.cpuMillis) / cpu,
   }
 }
 
@@ -255,7 +309,8 @@ function compare(a: Fit, b: Fit, options: PlacementOptions): number {
       const aUnder = a.cpuShare <= options.cpuPressure
       const bUnder = b.cpuShare <= options.cpuPressure
       if (aUnder !== bUnder) return aUnder ? -1 : 1
-      if (!aUnder) return a.cpuShare - b.cpuShare || a.leftoverMb - b.leftoverMb || byId
+      if (!aUnder)
+        return a.cpuShare - b.cpuShare || a.leftoverMb - b.leftoverMb || byId
       return a.leftoverMb - b.leftoverMb || a.cpuShare - b.cpuShare || byId
     }
   }
@@ -270,8 +325,12 @@ export function selectNode(
   const fits: Fit[] = []
   for (const node of nodes) {
     const why = refusal(node, request, options)
-    const missingGuarantees = enforcementRequirements(request, node.features).filter(
-      (name) => !tierGuarantees(node.features, request.isolation ?? 'container')[name],
+    const missingGuarantees = enforcementRequirements(
+      request,
+      node.features,
+    ).filter(
+      (name) =>
+        !tierGuarantees(node.features, request.isolation ?? 'container')[name],
     )
     considered.push({
       node: node.id,
@@ -284,7 +343,9 @@ export function selectNode(
   }
   fits.sort((a, b) => compare(a, b, options))
   const best = fits.find((fit) => fit.node.id === request.prefer) ?? fits[0]
-  return best === undefined ? { node: null, considered } : { node: best.node, considered }
+  return best === undefined
+    ? { node: null, considered }
+    : { node: best.node, considered }
 }
 
 /** CPU a workload is counted for when its spec names none: one core per `perGbMillis` × GB. */
@@ -293,7 +354,10 @@ export function cpuRequest(memoryMb: number, perGbMillis: number): number {
 }
 
 /** Admission counts the larger reservation/ceiling; neither becomes an unenforced quota. */
-export function reservedCpu(resources: RuntimeSpec['resources'], perGbMillis: number): number {
+export function reservedCpu(
+  resources: RuntimeSpec['resources'],
+  perGbMillis: number,
+): number {
   return (
     Math.max(resources.cpuReservationMillis ?? 0, resources.cpuMillis ?? 0) ||
     cpuRequest(resources.memoryMb, perGbMillis)

@@ -60,9 +60,14 @@ impl Backstop {
                 }
             }
         };
-        match std::thread::Builder::new().name("trial-backstop".into()).spawn(watch) {
+        match std::thread::Builder::new()
+            .name("trial-backstop".into())
+            .spawn(watch)
+        {
             Ok(_) => backstop.armed = true,
-            Err(e) => warn!(error = %e, "couldn't arm the trial's backstop; the trial still ends on its own"),
+            Err(e) => {
+                warn!(error = %e, "couldn't arm the trial's backstop; the trial still ends on its own")
+            }
         }
         backstop
     }
@@ -101,9 +106,16 @@ mod tests {
 
     #[test]
     fn a_trial_not_ended_by_the_deadline_stops_the_process_and_one_ended_never_does() {
-        assert_eq!(DEADLINE, Duration::from_secs(240), "startup, then the 120 s trial");
+        assert_eq!(
+            DEADLINE,
+            Duration::from_secs(240),
+            "startup, then the 120 s trial"
+        );
         assert_eq!(due(false, Duration::ZERO), Due::In(DEADLINE));
-        assert_eq!(due(false, Duration::from_secs(100)), Due::In(Duration::from_secs(140)));
+        assert_eq!(
+            due(false, Duration::from_secs(100)),
+            Due::In(Duration::from_secs(140))
+        );
         assert_eq!(due(false, DEADLINE), Due::Now);
         assert_eq!(due(false, DEADLINE * 3), Due::Now);
         for elapsed in [Duration::ZERO, DEADLINE, DEADLINE * 3] {
@@ -117,13 +129,20 @@ mod tests {
         let state = root.path().join("var/lib/hermitboxd");
         let layout = Layout::new(&state, root.path());
         assert!(!Backstop::arm(&state, Instant::now()).armed, "no trial");
-        let trial = |to: String| Trial { from: "0.2.0".into(), to, sha256: "ab".repeat(32) };
+        let trial = |to: String| Trial {
+            from: "0.2.0".into(),
+            to,
+            sha256: "ab".repeat(32),
+        };
         for (path, version) in [(&layout.bin, "0.2.0"), (&layout.next(), "99.0.0")] {
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(path, version).unwrap();
         }
         swap(&layout, &trial("99.0.0".into())).unwrap();
-        assert!(!Backstop::arm(&state, Instant::now()).armed, "a trial for another version");
+        assert!(
+            !Backstop::arm(&state, Instant::now()).armed,
+            "a trial for another version"
+        );
         std::fs::write(layout.next(), "").unwrap();
         swap(&layout, &trial(daemon_version())).unwrap();
         let backstop = Backstop::arm(&state, Instant::now());

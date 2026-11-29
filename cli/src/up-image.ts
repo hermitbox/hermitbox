@@ -22,38 +22,67 @@ type ImageChoice = { reference: string; origin: 'release' | 'operator' }
  * which `selectImage` pins to the signed digest before anything is pulled. */
 export const imageChoice = (args: string[]): ImageChoice => {
   const next = args[args.indexOf('--image') + 1]
-  const named = next && !next.startsWith('--') ? next : process.env.HERMITBOX_IMAGE
+  const named =
+    next && !next.startsWith('--') ? next : process.env.HERMITBOX_IMAGE
   const reference = named ?? `${RELEASE_IMAGE}:${HERMITBOX_VERSION}`
-  if (!/^[a-zA-Z0-9][a-zA-Z0-9._/:@-]*$/.test(reference)) throw new Error('Invalid image reference')
+  if (!/^[a-zA-Z0-9][a-zA-Z0-9._/:@-]*$/.test(reference))
+    throw new Error('Invalid image reference')
   return { reference, origin: named === undefined ? 'release' : 'operator' }
 }
 /** An operator's image as given; this release's only by the index digest its signed server
  * manifest names, never by what the registry or a cached tag says. */
-export async function selectImage(args: string[], source?: string, trustedKeys?: string) {
+export async function selectImage(
+  args: string[],
+  source?: string,
+  trustedKeys?: string,
+) {
   const choice = imageChoice(args)
   if (choice.origin === 'operator') return choice
-  const digest = (await releaseManifest(source, trustedKeys)).get(RELEASE_IMAGE_ENTRY)
-  if (!digest) throw new Error('The signed release names no image digest; name an image after --image')
-  return { reference: `${choice.reference}@sha256:${digest}`, origin: 'release' } satisfies ImageChoice
+  const digest = (await releaseManifest(source, trustedKeys)).get(
+    RELEASE_IMAGE_ENTRY,
+  )
+  if (!digest)
+    throw new Error(
+      'The signed release names no image digest; name an image after --image',
+    )
+  return {
+    reference: `${choice.reference}@sha256:${digest}`,
+    origin: 'release',
+  } satisfies ImageChoice
 }
 /** Refuses a local image that Docker does not hold under the release image's signed digest. */
-export function requireReleaseDigest(reference: string, repoDigests: readonly string[]) {
+export function requireReleaseDigest(
+  reference: string,
+  repoDigests: readonly string[],
+) {
   const digest = reference.slice(reference.indexOf('@') + 1)
-  if (!reference.startsWith(`${RELEASE_IMAGE}:`) || !repoDigests.includes(`${RELEASE_IMAGE}@${digest}`))
+  if (
+    !reference.startsWith(`${RELEASE_IMAGE}:`) ||
+    !repoDigests.includes(`${RELEASE_IMAGE}@${digest}`)
+  )
     throw new Error('The release image does not match its signed digest')
 }
 /** Docker's RepoDigests for `image`, or undefined when Docker holds no image under it. */
 function repoDigests(image: string) {
-  const local = Bun.spawnSync(['docker', 'image', 'inspect', '--format', '{{json .RepoDigests}}', image], {
-    stdout: 'pipe',
-    stderr: 'ignore',
-  })
+  const local = Bun.spawnSync(
+    ['docker', 'image', 'inspect', '--format', '{{json .RepoDigests}}', image],
+    {
+      stdout: 'pipe',
+      stderr: 'ignore',
+    },
+  )
   if (local.exitCode !== 0) return undefined
-  return (JSON.parse(local.stdout.toString() || 'null') as string[] | null) ?? []
+  return (
+    (JSON.parse(local.stdout.toString() || 'null') as string[] | null) ?? []
+  )
 }
 /** Makes the chosen image local, pulling it when Docker holds none, and refuses this release's
  * image unless Docker holds it under the signed digest. */
-export async function localImage(choice: ImageChoice, run: InstallCommand, inspect = repoDigests) {
+export async function localImage(
+  choice: ImageChoice,
+  run: InstallCommand,
+  inspect = repoDigests,
+) {
   let digests = inspect(choice.reference)
   if (digests === undefined) {
     try {
@@ -69,7 +98,8 @@ export async function localImage(choice: ImageChoice, run: InstallCommand, inspe
     }
     digests = inspect(choice.reference)
   }
-  if (choice.origin === 'release') requireReleaseDigest(choice.reference, digests ?? [])
+  if (choice.origin === 'release')
+    requireReleaseDigest(choice.reference, digests ?? [])
 }
 export function imageUnit(image: string) {
   return `[Unit]
@@ -86,12 +116,23 @@ TimeoutStartSec=0
 WantedBy=multi-user.target
 `
 }
-export async function upImage(args: string[], domain: string, run: InstallCommand, trustedKeys?: string) {
+export async function upImage(
+  args: string[],
+  domain: string,
+  run: InstallCommand,
+  trustedKeys?: string,
+) {
   // The image is chosen and its signed digest verified before anything on the host changes.
-  const choice = await selectImage(args, option(args, '--from-dir'), trustedKeys)
+  const choice = await selectImage(
+    args,
+    option(args, '--from-dir'),
+    trustedKeys,
+  )
   const { reference: image, origin } = choice
   for (const unit of ['hermitbox-control', 'hermitboxd'])
-    if (Bun.spawnSync(['systemctl', 'is-active', '--quiet', unit]).exitCode === 0)
+    if (
+      Bun.spawnSync(['systemctl', 'is-active', '--quiet', unit]).exitCode === 0
+    )
       throw new Error(
         'An existing binary installation is active; migrate its state before selecting the image installer',
       )
@@ -99,18 +140,30 @@ export async function upImage(args: string[], domain: string, run: InstallComman
   for (const path of ['/etc/hermitbox', STATE]) {
     if (existsSync(path)) {
       const metadata = lstatSync(path)
-      if (!metadata.isDirectory() || metadata.uid !== 0 || metadata.mode & 0o022)
+      if (
+        !metadata.isDirectory() ||
+        metadata.uid !== 0 ||
+        metadata.mode & 0o022
+      )
         throw new Error('Unsafe image installation directory')
     }
     mkdirSync(path, { recursive: true, mode: path === STATE ? 0o711 : 0o700 })
   }
   await localImage(choice, run)
-  const created = Bun.spawnSync(['docker', 'create', image], { stdout: 'pipe', stderr: 'pipe' })
+  const created = Bun.spawnSync(['docker', 'create', image], {
+    stdout: 'pipe',
+    stderr: 'pipe',
+  })
   if (created.exitCode) throw new Error('Cannot inspect the release image')
   const id = created.stdout.toString().trim()
   try {
     const source = join('/etc/hermitbox', 'image-agent')
-    await run(['docker', 'cp', `${id}:/usr/local/lib/hermitbox/hermitbox-agent`, source])
+    await run([
+      'docker',
+      'cp',
+      `${id}:/usr/local/lib/hermitbox/hermitbox-agent`,
+      source,
+    ])
     const target = nodeSchema['x-hermitbox-agent'].defaultBinary
     mkdirSync(dirname(target), { recursive: true, mode: 0o755 })
     installBinary(source, target)
@@ -138,7 +191,8 @@ export async function upImage(args: string[], domain: string, run: InstallComman
     ) as Record<string, string>),
   }
   for (const value of Object.values(environment))
-    if (/[\r\n]/.test(value)) throw new Error('Image environment values must fit one line')
+    if (/[\r\n]/.test(value))
+      throw new Error('Image environment values must fit one line')
   const environmentChanged = writeChanged(
     '/etc/hermitbox/image.env',
     `${Object.entries(environment)
@@ -146,10 +200,17 @@ export async function upImage(args: string[], domain: string, run: InstallComman
       .join('\n')}\n`,
     0o600,
   )
-  const changed = writeChanged('/etc/systemd/system/hermitbox-image.service', imageUnit(image), 0o644)
+  const changed = writeChanged(
+    '/etc/systemd/system/hermitbox-image.service',
+    imageUnit(image),
+    0o644,
+  )
   await run(['systemctl', 'daemon-reload'])
-  const active = Bun.spawnSync(['systemctl', 'is-active', '--quiet', 'hermitbox-image']).exitCode === 0
-  if (active && (changed || environmentChanged)) await run(['systemctl', 'restart', 'hermitbox-image'])
+  const active =
+    Bun.spawnSync(['systemctl', 'is-active', '--quiet', 'hermitbox-image'])
+      .exitCode === 0
+  if (active && (changed || environmentChanged))
+    await run(['systemctl', 'restart', 'hermitbox-image'])
   else await run(['systemctl', 'enable', '--now', 'hermitbox-image'])
   const deadline = Date.now() + 2 * MINUTE_MS
   let ready = false
@@ -162,7 +223,10 @@ export async function upImage(args: string[], domain: string, run: InstallComman
     } catch {}
     await Bun.sleep(SECOND_MS)
   }
-  if (!ready) throw new Error('Release image did not become healthy; inspect its service journal')
+  if (!ready)
+    throw new Error(
+      'Release image did not become healthy; inspect its service journal',
+    )
   await run([
     '/usr/local/lib/hermitbox/hermitboxd-host',
     'reserve-ports',
@@ -177,7 +241,10 @@ export async function upImage(args: string[], domain: string, run: InstallComman
     process.env.HERMITBOX_BOOTSTRAP_API_KEY ||
     (JSON.parse(readFileSync(privatePath, 'utf8')) as { key: string }).key
   const credentialPath = installClientConfig({ url, key })
-  const imageSource = origin === 'release' ? 'release digest, verified' : 'operator-chosen reference'
+  const imageSource =
+    origin === 'release'
+      ? 'release digest, verified'
+      : 'operator-chosen reference'
   console.log(JSON.stringify({ api: url, image, imageSource, credentialPath }))
   console.log('hermitbox run --image alpine:3.22 -- echo hello')
 }

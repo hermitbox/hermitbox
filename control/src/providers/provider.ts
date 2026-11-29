@@ -36,7 +36,12 @@ export interface Bootstrap {
 export interface Provider {
   readonly name: string
   readonly managed: boolean
-  acquire(region: string, shape: Shape, key: string, bootstrap: Bootstrap): Promise<Host>
+  acquire(
+    region: string,
+    shape: Shape,
+    key: string,
+    bootstrap: Bootstrap,
+  ): Promise<Host>
   bootstrap(host: Host, bootstrap: Bootstrap, key: string): Promise<void>
   release(host: Host, key: string): Promise<void>
   list(key?: string): Promise<Host[]>
@@ -52,7 +57,8 @@ export class ProviderError extends Error {
     this.name = 'ProviderError'
   }
 }
-export const shellQuote = (value: string) => `'${value.replaceAll("'", "'\"'\"'")}'`
+export const shellQuote = (value: string) =>
+  `'${value.replaceAll("'", "'\"'\"'")}'`
 export function bootstrapScript(bootstrap: Bootstrap, key: string) {
   return `set -eu
 install -d -m 0700 /var/lib/hermitbox-provider

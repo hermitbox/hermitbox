@@ -22,7 +22,11 @@ export async function nativeRepository(
       from: images.go,
       install: 'go mod download',
       start: (await exists('main.go')) ? () => 'go run .' : undefined,
-      env: { GOCACHE: '/data/.hermitbox/go-build', GOPATH: '/data/.hermitbox/go', GOTOOLCHAIN: 'local' },
+      env: {
+        GOCACHE: '/data/.hermitbox/go-build',
+        GOPATH: '/data/.hermitbox/go',
+        GOTOOLCHAIN: 'local',
+      },
     }
   if (rust) {
     const locked = (await exists('Cargo.lock')) ? ' --locked' : ''
@@ -30,12 +34,17 @@ export async function nativeRepository(
       stack: 'rust',
       from: images.rust,
       install: `cargo build${locked}`,
-      start: (await exists('src/main.rs')) ? () => `cargo run${locked}` : undefined,
+      start: (await exists('src/main.rs'))
+        ? () => `cargo run${locked}`
+        : undefined,
       env: { CARGO_TARGET_DIR: '/data/.hermitbox/cargo-target' },
     }
   }
   if (ruby) {
-    const [gemfile, lock] = await Promise.all([manifest('Gemfile'), manifest('Gemfile.lock')])
+    const [gemfile, lock] = await Promise.all([
+      manifest('Gemfile'),
+      manifest('Gemfile.lock'),
+    ])
     const installed = (gem: 'puma' | 'rackup') =>
       new RegExp(`^\\s*gem\\s+['"]${gem}['"]`, 'm').test(gemfile ?? '') ||
       new RegExp(`^    ${gem} \\(`, 'm').test(lock ?? '')
@@ -47,7 +56,8 @@ export async function nativeRepository(
       from: images.ruby,
       install: 'bundle install',
       start: puma
-        ? (port: number) => `bundle exec puma -b tcp://127.0.0.1:${port} config.ru`
+        ? (port: number) =>
+            `bundle exec puma -b tcp://127.0.0.1:${port} config.ru`
         : rackup
           ? (port: number) => `bundle exec rackup -o 127.0.0.1 -p ${port}`
           : undefined,
@@ -65,7 +75,10 @@ export async function nativeRepository(
   const pom = await manifest('pom.xml')
   const wrapper = await exists('mvnw')
   if (pom && wrapper) {
-    const build = pom.replace(/<!--[\s\S]*?-->|<pluginManagement>[\s\S]*?<\/pluginManagement>/g, '')
+    const build = pom.replace(
+      /<!--[\s\S]*?-->|<pluginManagement>[\s\S]*?<\/pluginManagement>/g,
+      '',
+    )
     const plugins = build.match(/<plugin>[\s\S]*?<\/plugin>/g) ?? []
     const bootPlugin = plugins.some(
       (plugin) =>
@@ -74,9 +87,16 @@ export async function nativeRepository(
     )
     let spring = false
     if (bootPlugin) {
-      for await (const path of new Bun.Glob('src/main/{java,kotlin}/**/*.{java,kt}').scan(root)) {
+      for await (const path of new Bun.Glob(
+        'src/main/{java,kotlin}/**/*.{java,kt}',
+      ).scan(root)) {
         const source = await manifest(path)
-        if (source && /(?:SpringApplication\s*\.\s*run\s*\(|\brunApplication\s*<)/.test(source)) {
+        if (
+          source &&
+          /(?:SpringApplication\s*\.\s*run\s*\(|\brunApplication\s*<)/.test(
+            source,
+          )
+        ) {
           spring = true
           break
         }
@@ -87,7 +107,8 @@ export async function nativeRepository(
       from: images.java,
       install: 'sh ./mvnw -DskipTests package',
       start: spring
-        ? (port: number) => `sh ./mvnw spring-boot:run -Dspring-boot.run.arguments=--server.port=${port}`
+        ? (port: number) =>
+            `sh ./mvnw spring-boot:run -Dspring-boot.run.arguments=--server.port=${port}`
         : undefined,
       env: { HOME: '/data', MAVEN_USER_HOME: '/data/.hermitbox/maven' },
     }
@@ -107,8 +128,13 @@ export async function nativeRepository(
   if (projectFiles.length) {
     const single = projectFiles.length === 1
     const project = single ? await manifest(projectFiles[0].name) : undefined
-    const web = /<Project\b[^>]*\bSdk\s*=\s*["']Microsoft\.NET\.Sdk\.Web["']/.test(project ?? '')
-    const executable = web || /<OutputType>\s*(?:Exe|WinExe)\s*<\/OutputType>/i.test(project ?? '')
+    const web =
+      /<Project\b[^>]*\bSdk\s*=\s*["']Microsoft\.NET\.Sdk\.Web["']/.test(
+        project ?? '',
+      )
+    const executable =
+      web ||
+      /<OutputType>\s*(?:Exe|WinExe)\s*<\/OutputType>/i.test(project ?? '')
     const path = single ? shellWord(`./${projectFiles[0].name}`) : undefined
     return {
       stack: web ? 'aspnet' : 'dotnet',
@@ -119,7 +145,11 @@ export async function nativeRepository(
           ? (port: number) =>
               `${web ? `ASPNETCORE_URLS=http://127.0.0.1:${port} ` : ''}dotnet run --project ${path} --no-restore --no-launch-profile`
           : undefined,
-      env: { HOME: '/data', DOTNET_CLI_HOME: '/data/.hermitbox/dotnet', DOTNET_CLI_TELEMETRY_OPTOUT: '1' },
+      env: {
+        HOME: '/data',
+        DOTNET_CLI_HOME: '/data/.hermitbox/dotnet',
+        DOTNET_CLI_TELEMETRY_OPTOUT: '1',
+      },
     }
   }
 }

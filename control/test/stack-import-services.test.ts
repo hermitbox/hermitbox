@@ -12,13 +12,22 @@ import { enrollStack } from '../src/stack-templates.ts'
 import { publicContext } from './public-context.ts'
 
 type Context = Awaited<ReturnType<typeof publicContext>>
-async function register(c: Context, name: string, release: string, image = NODE_PROJECT_IMAGE) {
+async function register(
+  c: Context,
+  name: string,
+  release: string,
+  image = NODE_PROJECT_IMAGE,
+) {
   async function create(path: string, body: unknown) {
     const reply = await c.request(path, 'POST', body)
     expect(reply.status, await reply.clone().text()).toBe(StatusCodes.CREATED)
     return reply.json()
   }
-  const box = await create('/sandboxes', { image, env: { RELEASE: release }, sparePorts: 3 })
+  const box = await create('/sandboxes', {
+    image,
+    env: { RELEASE: release },
+    sparePorts: 3,
+  })
   const snapshot = await create(`/sandboxes/${box.id}/snapshots`, {})
   return create(`/templates/${name}/versions`, {
     snapshot: snapshot.id,
@@ -38,19 +47,34 @@ test('services fork the latest imported version by name or ID, including a proje
       spec: { image: NODE_PROJECT_IMAGE },
     })
     expect(declared.status).toBe(StatusCodes.UNPROCESSABLE_ENTITY)
-    const published = await c.request(`/templates/${reserved}/versions`, 'POST', { snapshot: first.snapshot })
+    const published = await c.request(
+      `/templates/${reserved}/versions`,
+      'POST',
+      { snapshot: first.snapshot },
+    )
     expect(published.status).toBe(StatusCodes.UNPROCESSABLE_ENTITY)
     const create = async (template: string, entrypoint?: string[]) => {
-      const response = await c.request('/sandboxes', 'POST', { template, services: ['redis'], entrypoint })
-      expect(response.status, await response.clone().text()).toBe(StatusCodes.CREATED)
+      const response = await c.request('/sandboxes', 'POST', {
+        template,
+        services: ['redis'],
+        entrypoint,
+      })
+      expect(response.status, await response.clone().text()).toBe(
+        StatusCodes.CREATED,
+      )
       return c.boxes.record((await response.json()).id, 'default')
     }
     const initial = await create('nextjs')
     expect(initial.spec.env?.RELEASE).toBe('one')
     expect(initial.spec.env?.REDIS_URL).toBe('redis://127.0.0.1:6379/0')
-    expect(initial.spec.templatePreview).toEqual({ port: 4567, check: ['node', 'ready.mjs'] })
+    expect(initial.spec.templatePreview).toEqual({
+      port: 4567,
+      check: ['node', 'ready.mjs'],
+    })
     expect(initial.spec.sparePorts).toBe(3)
-    expect((await create(first.id)).source_snapshot).toBe(initial.source_snapshot)
+    expect((await create(first.id)).source_snapshot).toBe(
+      initial.source_snapshot,
+    )
     const newer = await register(c, 'nextjs', 'two')
     const second = await create(first.id, ['node', 'custom.mjs'])
     expect(second.source_snapshot).not.toBe(initial.source_snapshot)
@@ -65,12 +89,18 @@ test('services fork the latest imported version by name or ID, including a proje
     const copies =
       await c.db.execute(sql`SELECT t.spec->>'snapshot' AS source, t.stack->'files'->>'.hermitbox/services/app.sh' AS app,
         t.stack->'run' AS install FROM templates t WHERE t.project='default' AND t.stack IS NOT NULL`)
-    expect(copies.rows.map((row) => row.source).sort()).toEqual([first.snapshot, newer.snapshot].sort())
+    expect(copies.rows.map((row) => row.source).sort()).toEqual(
+      [first.snapshot, newer.snapshot].sort(),
+    )
     for (const row of copies.rows) {
       expect(row.app).toBe('node server.mjs')
-      expect(JSON.stringify(row.install)).not.toContain('original setup already ran')
+      expect(JSON.stringify(row.install)).not.toContain(
+        'original setup already ran',
+      )
     }
-    expect(await enrollStack(c.db, 'another-project', first.id, ['redis'])).toBeNull()
+    expect(
+      await enrollStack(c.db, 'another-project', first.id, ['redis']),
+    ).toBeNull()
   } finally {
     await c.close()
   }
@@ -80,7 +110,10 @@ test('a project image with no service recipe cannot fall back to a built-in shar
   const c = await publicContext(undefined, ['workload-options'])
   try {
     await register(c, 'nextjs', 'custom', 'alpine:test')
-    const response = await c.request('/sandboxes', 'POST', { template: 'nextjs', services: ['postgres'] })
+    const response = await c.request('/sandboxes', 'POST', {
+      template: 'nextjs',
+      services: ['postgres'],
+    })
     expect(response.status).toBe(StatusCodes.UNPROCESSABLE_ENTITY)
     expect(await response.text()).toContain('image')
   } finally {
@@ -91,7 +124,8 @@ test('a project image with no service recipe cannot fall back to a built-in shar
 test('service preparation preserves project files and resumes only its own directory', async () => {
   const workdir = await mkdtemp(join(tmpdir(), 'hermitbox-import-'))
   const directory = join(workdir, '.hermitbox/services')
-  const claim = (id: string) => Bun.spawnSync(claimServiceDirectory(workdir, id))
+  const claim = (id: string) =>
+    Bun.spawnSync(claimServiceDirectory(workdir, id))
   try {
     await mkdir(directory, { recursive: true })
     const existing = join(directory, 'app.sh')

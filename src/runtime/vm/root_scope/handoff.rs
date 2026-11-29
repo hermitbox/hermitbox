@@ -99,17 +99,26 @@ pub(super) struct BridgeGrant {
 }
 
 pub(super) fn invalid() -> io::Error {
-    io::Error::new(io::ErrorKind::InvalidData, "Root scope descriptor grant differs from its executable metadata")
+    io::Error::new(
+        io::ErrorKind::InvalidData,
+        "Root scope descriptor grant differs from its executable metadata",
+    )
 }
 
 impl Advertisement {
     pub(super) fn bridge(mut self) -> io::Result<Self> {
         if !self.bridge_host_firewall {
-            return Err(io::Error::new(io::ErrorKind::Unsupported, "Root scope omits its public bridge parser"));
+            return Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "Root scope omits its public bridge parser",
+            ));
         }
         for argument in [&self.bridge_agent_argument, &self.bridge_packet_argument] {
             if argument.strip_prefix("--").is_none_or(|name| {
-                name.is_empty() || !name.bytes().all(|byte| byte.is_ascii_lowercase() || byte == b'-')
+                name.is_empty()
+                    || !name
+                        .bytes()
+                        .all(|byte| byte.is_ascii_lowercase() || byte == b'-')
             }) {
                 return Err(invalid());
             }
@@ -125,8 +134,14 @@ impl Advertisement {
         if self
             .packet_runtime_argument
             .strip_prefix("--")
-            .is_none_or(|name| name.is_empty() || !name.bytes().all(|byte| byte.is_ascii_lowercase() || byte == b'-'))
-            || [&self.bridge_agent_argument, &self.bridge_packet_argument].contains(&&self.packet_runtime_argument)
+            .is_none_or(|name| {
+                name.is_empty()
+                    || !name
+                        .bytes()
+                        .all(|byte| byte.is_ascii_lowercase() || byte == b'-')
+            })
+            || [&self.bridge_agent_argument, &self.bridge_packet_argument]
+                .contains(&&self.packet_runtime_argument)
         {
             return Err(invalid());
         }
@@ -135,7 +150,13 @@ impl Advertisement {
         Ok(self)
     }
     pub(super) fn validate(&self) -> io::Result<()> {
-        self.validate_roles(&[Role::Namespace, Role::Http, Role::Tls, Role::DnsTcp, Role::DnsUdp])
+        self.validate_roles(&[
+            Role::Namespace,
+            Role::Http,
+            Role::Tls,
+            Role::DnsTcp,
+            Role::DnsUdp,
+        ])
     }
     fn validate_roles(&self, expected: &[Role]) -> io::Result<()> {
         if !self.host_firewall {
@@ -176,7 +197,10 @@ pub(super) fn receive(socket: impl AsFd, advertisement: &Advertisement) -> io::R
     })
 }
 
-pub(super) fn receive_bridge(socket: impl AsFd, advertisement: &Advertisement) -> io::Result<BridgeGrant> {
+pub(super) fn receive_bridge(
+    socket: impl AsFd,
+    advertisement: &Advertisement,
+) -> io::Result<BridgeGrant> {
     let (metadata, mut files) = receive_files(socket, advertisement)?;
     if metadata.ipv4_exclusions == 0
         || metadata.packet_tap.is_empty()
@@ -197,24 +221,40 @@ pub(super) fn receive_bridge(socket: impl AsFd, advertisement: &Advertisement) -
     })
 }
 
-pub(super) fn receive_identity(socket: impl AsFd, advertisement: &Advertisement) -> io::Result<OwnedFd> {
+pub(super) fn receive_identity(
+    socket: impl AsFd,
+    advertisement: &Advertisement,
+) -> io::Result<OwnedFd> {
     let mut metadata = advertisement.clone();
     metadata.descriptors = vec![Role::PacketIdentity];
     let (_, mut files) = receive_files(socket, &metadata)?;
     files.remove(&Role::PacketIdentity).ok_or_else(invalid)
 }
 
-fn receive_files(socket: impl AsFd, advertisement: &Advertisement) -> io::Result<(Metadata, BTreeMap<Role, OwnedFd>)> {
+fn receive_files(
+    socket: impl AsFd,
+    advertisement: &Advertisement,
+) -> io::Result<(Metadata, BTreeMap<Role, OwnedFd>)> {
     let mut payload = vec![0; advertisement.max_metadata_bytes];
-    let mut space = vec![MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(advertisement.max_descriptors))];
+    let mut space =
+        vec![MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(advertisement.max_descriptors))];
     let mut control = RecvAncillaryBuffer::new(&mut space);
-    let message =
-        net::recvmsg(socket, &mut [io::IoSliceMut::new(&mut payload)], &mut control, RecvFlags::CMSG_CLOEXEC)?;
+    let message = net::recvmsg(
+        socket,
+        &mut [io::IoSliceMut::new(&mut payload)],
+        &mut control,
+        RecvFlags::CMSG_CLOEXEC,
+    )?;
     // Rustix owns and closes every remaining SCM_RIGHTS entry when the buffer is dropped.
-    if message.flags.intersects(ReturnFlags::TRUNC | ReturnFlags::CTRUNC) || message.bytes == 0 {
+    if message
+        .flags
+        .intersects(ReturnFlags::TRUNC | ReturnFlags::CTRUNC)
+        || message.bytes == 0
+    {
         return Err(invalid());
     }
-    let metadata: Metadata = serde_json::from_slice(&payload[..message.bytes]).map_err(|_| invalid())?;
+    let metadata: Metadata =
+        serde_json::from_slice(&payload[..message.bytes]).map_err(|_| invalid())?;
     if !metadata.host_firewall
         || metadata.version != advertisement.version
         || metadata.descriptors != advertisement.descriptors

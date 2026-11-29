@@ -28,7 +28,8 @@ export const sshAddress = z.object({
   transport: z.enum(['tcp', 'websocket']),
   webSocketUrl: z.url().optional(),
 })
-type View = import('../../sdk/typescript/src/generated/agent.ts').components['schemas']['SshView']
+type View =
+  import('../../sdk/typescript/src/generated/agent.ts').components['schemas']['SshView']
 export class NativeSsh {
   constructor(
     private db: Db,
@@ -37,21 +38,36 @@ export class NativeSsh {
     private domain: string,
     private range: readonly [number, number] = DEFAULT_EDGE_PORT_RANGE,
   ) {}
-  async register(id: string, project: string, input: unknown, requestUrl: string) {
+  async register(
+    id: string,
+    project: string,
+    input: unknown,
+    requestUrl: string,
+  ) {
     const body = sshRequest.parse(input),
       box = await this.boxes.record(id, project)
     if (!box.handle || box.state !== 'running')
-      throw new SandboxError('not_running', 'SSH registration needs a running sandbox')
+      throw new SandboxError(
+        'not_running',
+        'SSH registration needs a running sandbox',
+      )
     const ref = decodeHandle(box.handle),
       credential = await this.agents.controlToken(id, project, requestUrl)
-    const response = await this.agents.request(credential.url, `/_hermitbox/ssh/${body.id}`, {
-      headers: { authorization: `Bearer ${credential.token}` },
-      redirect: 'manual',
-      signal: AbortSignal.timeout(5 * SECOND_MS),
-    })
+    const response = await this.agents.request(
+      credential.url,
+      `/_hermitbox/ssh/${body.id}`,
+      {
+        headers: { authorization: `Bearer ${credential.token}` },
+        redirect: 'manual',
+        signal: AbortSignal.timeout(5 * SECOND_MS),
+      },
+    )
     if (!response.ok) {
       await response.body?.cancel()
-      throw new SandboxError('unsupported', 'Agent did not confirm this SSH lease')
+      throw new SandboxError(
+        'unsupported',
+        'Agent did not confirm this SSH lease',
+      )
     }
     let view = agentSchema('SshView').parse(await response.json()) as View
     if (
@@ -64,27 +80,46 @@ export class NativeSsh {
       throw new SandboxError('invalid_request', 'Invalid SSH lease binding')
     const expiresAt = Math.min(
       view.expiresAt,
-      Math.floor(Date.now() / SECOND_MS + (box.spec.idle ?? Number.POSITIVE_INFINITY)),
+      Math.floor(
+        Date.now() / SECOND_MS + (box.spec.idle ?? Number.POSITIVE_INFINITY),
+      ),
     )
-    if (expiresAt <= Math.floor(Date.now() / SECOND_MS)) throw new SandboxError('gone', 'SSH lease expired')
+    if (expiresAt <= Math.floor(Date.now() / SECOND_MS))
+      throw new SandboxError('gone', 'SSH lease expired')
     if (expiresAt < view.expiresAt) {
-      const shortened = await this.agents.request(credential.url, `/_hermitbox/ssh/${body.id}/expiry`, {
-        method: 'POST',
-        headers: { authorization: `Bearer ${credential.token}`, 'content-type': 'application/json' },
-        body: JSON.stringify({ expiresAt }),
-        redirect: 'manual',
-        signal: AbortSignal.timeout(5 * SECOND_MS),
-      })
+      const shortened = await this.agents.request(
+        credential.url,
+        `/_hermitbox/ssh/${body.id}/expiry`,
+        {
+          method: 'POST',
+          headers: {
+            authorization: `Bearer ${credential.token}`,
+            'content-type': 'application/json',
+          },
+          body: JSON.stringify({ expiresAt }),
+          redirect: 'manual',
+          signal: AbortSignal.timeout(5 * SECOND_MS),
+        },
+      )
       if (!shortened.ok) {
         await shortened.body?.cancel()
-        throw new SandboxError('operation_unknown', 'SSH expiry was not confirmed')
+        throw new SandboxError(
+          'operation_unknown',
+          'SSH expiry was not confirmed',
+        )
       }
       view = agentSchema('SshView').parse(await shortened.json()) as View
     }
     if ((await this.boxes.record(id, project)).handle !== box.handle)
-      throw new SandboxError('gone', 'Sandbox placement changed during SSH registration')
+      throw new SandboxError(
+        'gone',
+        'Sandbox placement changed during SSH registration',
+      )
     if (!(await sshTransport(this.db, view.webSocket)))
-      throw new SandboxError('unsupported', 'No live edge advertises an available SSH transport')
+      throw new SandboxError(
+        'unsupported',
+        'No live edge advertises an available SSH transport',
+      )
     const address = await this.db.transaction(async (t) => {
       await t.execute(
         sql`INSERT INTO sandbox_ssh(id,sandbox,project,epoch,slot,target_port,username,host_key,expires_at) VALUES(${body.id},${id},${project},${ref.epoch},${view.slot},${view.port},${view.user},${view.hostKey},${new Date(expiresAt * SECOND_MS)}) ON CONFLICT(id) DO NOTHING`,
@@ -93,7 +128,8 @@ export class NativeSsh {
         t,
         sql`SELECT sandbox,revoked_at FROM sandbox_ssh WHERE id=${body.id}`,
       )
-      if (lease?.sandbox !== id || lease.revoked_at) throw new SandboxError('gone', 'SSH lease was revoked')
+      if (lease?.sandbox !== id || lease.revoked_at)
+        throw new SandboxError('gone', 'SSH lease was revoked')
       const port: PublicPort = {
         name: `ssh-${body.id}`,
         port: view.slot,
@@ -103,7 +139,8 @@ export class NativeSsh {
       }
       const assigned = await addresses(t, id, [port], this.domain, this.range)
       const address = assigned.find((a) => a.name === port.name)
-      if (!address) throw new SandboxError('no_room', 'SSH address was not allocated')
+      if (!address)
+        throw new SandboxError('no_room', 'SSH address was not allocated')
       await t.execute(
         sql`UPDATE sandboxes SET route_listed_version=NULL,updated_at=clock_timestamp() WHERE id=${id} AND handle=${box.handle}`,
       )
@@ -112,7 +149,10 @@ export class NativeSsh {
     // A fresh port listener exists only after an edge applies and acknowledges this route list.
     while (await routesPending(this.db, id)) await pause(SECOND_MS / 20)
     if ((await this.boxes.record(id, project)).handle !== box.handle)
-      throw new SandboxError('gone', 'Sandbox placement changed during SSH registration')
+      throw new SandboxError(
+        'gone',
+        'Sandbox placement changed during SSH registration',
+      )
     // A front can disappear while the route is waiting for acknowledgements.
     const selection = await sshTransport(this.db, view.webSocket, id)
     if (!selection) {
@@ -121,17 +161,24 @@ export class NativeSsh {
           sql`UPDATE sandbox_ssh SET revoked_at=now() WHERE id=${body.id} AND sandbox=${id} AND project=${project} AND revoked_at IS NULL`,
         )
         await t.execute(
-          sql`UPDATE edge_addresses SET retired_at=now() WHERE sandbox=${id} AND name=${'ssh-' + body.id} AND retired_at IS NULL`,
+          sql`UPDATE edge_addresses SET retired_at=now() WHERE sandbox=${id} AND name=${`ssh-${body.id}`} AND retired_at IS NULL`,
         )
       })
-      throw new SandboxError('unsupported', 'The live SSH transport disappeared during registration')
+      throw new SandboxError(
+        'unsupported',
+        'The live SSH transport disappeared during registration',
+      )
     }
     const incoming = new URL(requestUrl).hostname.replace(/^\[|\]$/g, '')
-    const socket = new URL(`${credential.url.replace(/\/$/, '')}/_hermitbox/ssh/${body.id}/connect`)
+    const socket = new URL(
+      `${credential.url.replace(/\/$/, '')}/_hermitbox/ssh/${body.id}/connect`,
+    )
     socket.protocol = socket.protocol === 'https:' ? 'wss:' : 'ws:'
     return {
       id: body.id,
-      host: ['127.0.0.1', 'localhost', '::1'].includes(incoming) ? incoming : address.hostname,
+      host: ['127.0.0.1', 'localhost', '::1'].includes(incoming)
+        ? incoming
+        : address.hostname,
       port: address.public_port,
       user: view.user,
       hostKey: view.hostKey,
@@ -154,12 +201,16 @@ export class NativeSsh {
     const box = await this.boxes.record(id, project)
     if (box.state === 'running') {
       const credential = await this.agents.controlToken(id, project, requestUrl)
-      const response = await this.agents.request(credential.url, '/_hermitbox/ssh', {
-        method: 'DELETE',
-        headers: { authorization: `Bearer ${credential.token}` },
-        redirect: 'manual',
-        signal: AbortSignal.timeout(5 * SECOND_MS),
-      })
+      const response = await this.agents.request(
+        credential.url,
+        '/_hermitbox/ssh',
+        {
+          method: 'DELETE',
+          headers: { authorization: `Bearer ${credential.token}` },
+          redirect: 'manual',
+          signal: AbortSignal.timeout(5 * SECOND_MS),
+        },
+      )
       await response.body?.cancel()
       if (!response.ok)
         throw new SandboxError(
@@ -217,6 +268,9 @@ export async function sshLeases(
   })
   return { routes, addresses }
 }
-export async function sshRoutes(db: Queryable, box: SandboxRow): Promise<EdgeRoute[]> {
+export async function sshRoutes(
+  db: Queryable,
+  box: SandboxRow,
+): Promise<EdgeRoute[]> {
   return (await sshLeases(db, box)).routes
 }

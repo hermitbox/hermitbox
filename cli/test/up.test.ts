@@ -3,7 +3,13 @@
 
 /** Installer checks are read-only; file and credential operations are idempotent and checksum failures stop installation. */
 import { expect, spyOn, test } from 'bun:test'
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import {
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { MINUTE_MS, SECOND_MS } from '../../control/src/durations.ts'
@@ -13,7 +19,11 @@ import * as joining from '../src/join.ts'
 import { runInstallCommand, up } from '../src/up.ts'
 import { FLEET_HERMITBOXD_BIN, installBinary } from '../src/up-assets.ts'
 import { configurations } from '../src/up-config.ts'
-import { readEnvironment, writeChanged, writeEnvironment } from '../src/up-files.ts'
+import {
+  readEnvironment,
+  writeChanged,
+  writeEnvironment,
+} from '../src/up-files.ts'
 import {
   dockerReloadConfiguration,
   GVISOR_PREFIX,
@@ -23,7 +33,11 @@ import {
   installGvisor,
   waitForGvisorRuntime,
 } from '../src/up-host.ts'
-import { defaultAllowedImages, refreshDefaultImages, replaceDefaultImages } from '../src/up-images.ts'
+import {
+  defaultAllowedImages,
+  refreshDefaultImages,
+  replaceDefaultImages,
+} from '../src/up-images.ts'
 import { container, service } from '../src/up-units.ts'
 
 test('the node preset forwards only the image entries chosen on the host', async () => {
@@ -61,8 +75,12 @@ test('the node preset forwards only the image entries chosen on the host', async
 })
 
 test('unsupported distributions name missing packages before installation', () => {
-  expect(hostInstallProblem(false, false, 'fedora')).toContain('Missing Docker and nftables')
-  expect(hostInstallProblem(true, false, 'fedora')).toContain('Missing nftables')
+  expect(hostInstallProblem(false, false, 'fedora')).toContain(
+    'Missing Docker and nftables',
+  )
+  expect(hostInstallProblem(true, false, 'fedora')).toContain(
+    'Missing nftables',
+  )
   expect(hostInstallProblem(true, true, 'fedora')).toBeNull()
   expect(hostInstallProblem(false, false, 'debian')).toBeNull()
 })
@@ -70,11 +88,17 @@ test('unsupported distributions name missing packages before installation', () =
 test('a server names the unavailable gVisor architecture', () => {
   expect(gvisorInstallProblem('x64')).toBeNull()
   expect(gvisorInstallProblem('arm64')).toContain('this host is arm64')
-  expect(gvisorInstallProblem('riscv64')).toContain('the pinned gVisor release supports x64')
+  expect(gvisorInstallProblem('riscv64')).toContain(
+    'the pinned gVisor release supports x64',
+  )
 })
 
 test('a Docker reload retains explicit proxy policy and completes an enabled proxy path', () => {
-  const existing = { 'userland-proxy': true, 'userland-proxy-path': '/chosen/proxy', unrelated: 'kept' }
+  const existing = {
+    'userland-proxy': true,
+    'userland-proxy-path': '/chosen/proxy',
+    unrelated: 'kept',
+  }
   const missing = () => null
   expect(dockerReloadConfiguration(existing, missing)).toBe(existing)
   const disabled = { 'userland-proxy': false, unrelated: 'kept' }
@@ -88,7 +112,10 @@ test('a Docker reload retains explicit proxy policy and completes an enabled pro
       () => false,
       () => 28,
     ),
-  ).toEqual({ 'userland-proxy': true, 'userland-proxy-path': '/engine/bin/docker-proxy' })
+  ).toEqual({
+    'userland-proxy': true,
+    'userland-proxy-path': '/engine/bin/docker-proxy',
+  })
   expect(() =>
     dockerReloadConfiguration(
       { 'userland-proxy': true },
@@ -117,16 +144,30 @@ test('a Docker reload retains explicit proxy policy and completes an enabled pro
 })
 
 test('the server preset registers runsc beside existing runtimes and refuses a changed release', async () => {
-  expect(gvisorRuntimes({ runtimes: { crun: { path: '/usr/bin/crun' } } }, '/opt/hermitbox/gvisor')).toEqual({
+  expect(
+    gvisorRuntimes(
+      { runtimes: { crun: { path: '/usr/bin/crun' } } },
+      '/opt/hermitbox/gvisor',
+    ),
+  ).toEqual({
     crun: { path: '/usr/bin/crun' },
     runsc: { path: '/opt/hermitbox/gvisor/runsc' },
   })
-  expect(gvisorRuntimes({})).toEqual({ runsc: { path: join(GVISOR_PREFIX, gvisor.version, 'runsc') } })
+  expect(gvisorRuntimes({})).toEqual({
+    runsc: { path: join(GVISOR_PREFIX, gvisor.version, 'runsc') },
+  })
   const dir = mkdtempSync(join(tmpdir(), 'hermitbox-gvisor-'))
-  const server = Bun.serve({ port: 0, fetch: () => new Response('not the pinned release') })
+  const server = Bun.serve({
+    port: 0,
+    fetch: () => new Response('not the pinned release'),
+  })
   const ran: string[][] = []
   try {
-    const install = installGvisor(async (args) => void ran.push(args), join(dir, 'gvisor'), `${server.url}x`)
+    const install = installGvisor(
+      async (args) => void ran.push(args),
+      join(dir, 'gvisor'),
+      `${server.url}x`,
+    )
     await expect(install).rejects.toThrow('does not match its pinned SHA-512')
     expect(ran).toEqual([])
     expect(() => statSync(join(dir, 'gvisor'))).toThrow()
@@ -146,9 +187,9 @@ test('an acknowledged Docker reload waits for the pinned runtime instead of an e
   observed = 0
   await waitForGvisorRuntime(previous, async () => paths[1 - observed++])
   expect(observed).toBe(2)
-  await expect(waitForGvisorRuntime(current, async () => paths[0], performance.now())).rejects.toThrow(
-    'did not register the pinned gVisor executable',
-  )
+  await expect(
+    waitForGvisorRuntime(current, async () => paths[0], performance.now()),
+  ).rejects.toThrow('did not register the pinned gVisor executable')
 })
 
 test('a slow Docker read may take the rest of the wait, not a second', async () => {
@@ -195,7 +236,9 @@ test('root-only environment files and generated secrets are stable on a second r
     expect(second.control.HERMITBOX_CA_KEY).toBe(first.control.HERMITBOX_CA_KEY)
     for (const name of ['control', 'edge', 'store', 'postgres'])
       expect(statSync(join(dir, `${name}.env`)).mode & 0o777).toBe(0o600)
-    writeEnvironment(join(dir, 'escaped.env'), { VALUE: 'quotes" backslash\\ newline\n dollar$ backtick`' })
+    writeEnvironment(join(dir, 'escaped.env'), {
+      VALUE: 'quotes" backslash\\ newline\n dollar$ backtick`',
+    })
     expect(readEnvironment(join(dir, 'escaped.env')).VALUE).toBe(
       'quotes" backslash\\ newline\n dollar$ backtick`',
     )
@@ -215,14 +258,24 @@ test('fleet artifacts migrate the managed path and preserve custom paths and cre
       else delete previous.HERMITBOX_HERMITBOXD_BIN
       writeEnvironment(file, previous)
       const migrated = await configurations('hermitbox.test', dir)
-      expect(migrated.control.HERMITBOX_HERMITBOXD_BIN).toBe(FLEET_HERMITBOXD_BIN)
-      expect(migrated.control.HERMITBOX_CA_KEY).toBe(first.control.HERMITBOX_CA_KEY)
-      expect(migrated.control.HERMITBOX_OPERATOR_TOKEN).toBe(first.control.HERMITBOX_OPERATOR_TOKEN)
+      expect(migrated.control.HERMITBOX_HERMITBOXD_BIN).toBe(
+        FLEET_HERMITBOXD_BIN,
+      )
+      expect(migrated.control.HERMITBOX_CA_KEY).toBe(
+        first.control.HERMITBOX_CA_KEY,
+      )
+      expect(migrated.control.HERMITBOX_OPERATOR_TOKEN).toBe(
+        first.control.HERMITBOX_OPERATOR_TOKEN,
+      )
     }
-    writeEnvironment(file, { ...first.control, HERMITBOX_HERMITBOXD_BIN: '/srv/releases/hermitboxd' })
-    expect((await configurations('hermitbox.test', dir)).control.HERMITBOX_HERMITBOXD_BIN).toBe(
-      '/srv/releases/hermitboxd',
-    )
+    writeEnvironment(file, {
+      ...first.control,
+      HERMITBOX_HERMITBOXD_BIN: '/srv/releases/hermitboxd',
+    })
+    expect(
+      (await configurations('hermitbox.test', dir)).control
+        .HERMITBOX_HERMITBOXD_BIN,
+    ).toBe('/srv/releases/hermitboxd')
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
@@ -249,16 +302,23 @@ test('installing identical binary bytes retains the inode and signature copies p
 test('a server install admits the VM bundle images by digest only with its descriptor', () => {
   const base = defaultAllowedImages(false)
   expect(base.slice(0, 2)).toEqual(['alpine:', 'node:'])
-  expect(base.slice(2).every((ref) => /@sha256:[a-f0-9]{64}$/.test(ref))).toBe(true)
+  expect(base.slice(2).every((ref) => /@sha256:[a-f0-9]{64}$/.test(ref))).toBe(
+    true,
+  )
   const pinned = defaultAllowedImages(true).slice(base.length)
   expect(pinned).toEqual(vmImages.map((image) => image.reference))
-  for (const reference of pinned) expect(reference).toMatch(/^[a-z0-9./-]+@sha256:[0-9a-f]{64}$/)
+  for (const reference of pinned)
+    expect(reference).toMatch(/^[a-z0-9./-]+@sha256:[0-9a-f]{64}$/)
 })
 
 test('a later server run moves only an unchanged default allowlist to the new pins', () => {
   const dir = mkdtempSync(join(tmpdir(), 'hermitbox-images-'))
   try {
-    const previous = ['alpine:', 'node:', `docker.io/library/alpine@sha256:${'1'.repeat(64)}`]
+    const previous = [
+      'alpine:',
+      'node:',
+      `docker.io/library/alpine@sha256:${'1'.repeat(64)}`,
+    ]
     const next = defaultAllowedImages(true)
     const node = (images: string[]) =>
       `deployment_id = "d"\nruntime = "auto"\n\n[workloads]\nallowed_images = ${JSON.stringify(images)}\n\n[fleet]\nurl = "u"\n`
@@ -294,20 +354,30 @@ test('a later server run moves only an unchanged default allowlist to the new pi
   }
 })
 test('units read secrets from protected files and expose storage only on loopback', () => {
-  expect(service('control')).toContain('EnvironmentFile=/etc/hermitbox/control.env')
+  expect(service('control')).toContain(
+    'EnvironmentFile=/etc/hermitbox/control.env',
+  )
   expect(service('edge')).toContain('CAP_NET_BIND_SERVICE')
-  expect(container('postgres', '/usr/bin/docker')).toContain('127.0.0.1:5432:5432')
+  expect(container('postgres', '/usr/bin/docker')).toContain(
+    '127.0.0.1:5432:5432',
+  )
   expect(container('store', '/usr/bin/docker')).toContain('127.0.0.1:9000:9000')
-  expect(container('postgres', '/usr/bin/docker')).not.toContain('POSTGRES_PASSWORD=')
+  expect(container('postgres', '/usr/bin/docker')).not.toContain(
+    'POSTGRES_PASSWORD=',
+  )
 })
 
 test('storage units start their images by index digest, never by a tag alone', () => {
   const started = (name: 'postgres' | 'store') =>
-    / --entrypoint \/bin\/sh (\S+) -c /.exec(container(name, '/usr/bin/docker'))?.[1]
+    / --entrypoint \/bin\/sh (\S+) -c /.exec(
+      container(name, '/usr/bin/docker'),
+    )?.[1]
   expect(started('postgres')).toMatch(
     /^mirror\.gcr\.io\/library\/postgres:17\.12-alpine@sha256:[a-f0-9]{64}$/,
   )
-  expect(started('store')).toMatch(/^ghcr\.io\/rustfs\/rustfs:1\.0\.0@sha256:[a-f0-9]{64}$/)
+  expect(started('store')).toMatch(
+    /^ghcr\.io\/rustfs\/rustfs:1\.0\.0@sha256:[a-f0-9]{64}$/,
+  )
 })
 
 test('failed install commands retain both output streams and redact enrollment tokens', async () => {

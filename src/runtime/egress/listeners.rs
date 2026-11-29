@@ -23,7 +23,10 @@ pub(in crate::runtime) struct Ports {
     pub dns: u16,
 }
 
-pub(in crate::runtime) async fn resolver(address: IpAddr, port: u16) -> io::Result<(UdpSocket, TcpListener)> {
+pub(in crate::runtime) async fn resolver(
+    address: IpAddr,
+    port: u16,
+) -> io::Result<(UdpSocket, TcpListener)> {
     const PORT_ATTEMPTS: usize = 8;
     for _ in 0..PORT_ATTEMPTS {
         let udp = UdpSocket::bind((address, port)).await?;
@@ -33,7 +36,10 @@ pub(in crate::runtime) async fn resolver(address: IpAddr, port: u16) -> io::Resu
             Err(error) => return Err(error),
         }
     }
-    Err(io::Error::new(io::ErrorKind::AddrInUse, "No paired DNS listener port is available"))
+    Err(io::Error::new(
+        io::ErrorKind::AddrInUse,
+        "No paired DNS listener port is available",
+    ))
 }
 
 pub(in crate::runtime) async fn listen(
@@ -72,15 +78,44 @@ pub(in crate::runtime) fn serve(
     refused: Refused,
     capacity: usize,
 ) -> io::Result<(Ports, Guard)> {
-    let ports =
-        Ports { http: http.local_addr()?.port(), tls: tls.local_addr()?.port(), dns: dns_tcp.local_addr()?.port() };
+    let ports = Ports {
+        http: http.local_addr()?.port(),
+        tls: tls.local_addr()?.port(),
+        dns: dns_tcp.local_addr()?.port(),
+    };
     let cancel = CancellationToken::new();
     let policy = ObservedPolicy::from(policy);
-    let guard = Guard { _cancel: cancel.clone().drop_guard(), journal: policy.journal.clone() };
+    let guard = Guard {
+        _cancel: cancel.clone().drop_guard(),
+        journal: policy.journal.clone(),
+    };
     let connections = Arc::new(Semaphore::new(capacity));
-    gateway::serve(http, false, subnet, policy.clone(), refused.clone(), connections.clone(), cancel.clone());
-    gateway::serve(tls, true, subnet, policy.clone(), refused, connections, cancel.clone());
-    dns::serve(dns_udp, dns_tcp, subnet, policy, Arc::new(Semaphore::new(capacity)), cancel);
+    gateway::serve(
+        http,
+        false,
+        subnet,
+        policy.clone(),
+        refused.clone(),
+        connections.clone(),
+        cancel.clone(),
+    );
+    gateway::serve(
+        tls,
+        true,
+        subnet,
+        policy.clone(),
+        refused,
+        connections,
+        cancel.clone(),
+    );
+    dns::serve(
+        dns_udp,
+        dns_tcp,
+        subnet,
+        policy,
+        Arc::new(Semaphore::new(capacity)),
+        cancel,
+    );
     Ok((ports, guard))
 }
 
@@ -100,10 +135,17 @@ mod tests {
     #[tokio::test]
     async fn ephemeral_listeners_enforce_policy_and_retire_together() {
         let address = Ipv4Addr::LOCALHOST;
-        let policy = Policy::Names(EgressPolicy { allow: vec![], deny: vec![] });
+        let policy = Policy::Names(EgressPolicy {
+            allow: vec![],
+            deny: vec![],
+        });
         let (ports, lifetime) = listen(
             address.into(),
-            Ports { http: 0, tls: 0, dns: 0 },
+            Ports {
+                http: 0,
+                tls: 0,
+                dns: 0,
+            },
             ipnet::IpNet::new(address.into(), u32::BITS as u8).unwrap(),
             policy.clone(),
             2,
@@ -132,20 +174,31 @@ mod tests {
         let udp = UdpSocket::bind((address, 0)).await.unwrap();
         udp.send_to(&query, (address, ports.dns)).await.unwrap();
         let mut bytes = [0; 512];
-        let (count, _) =
-            tokio::time::timeout(Duration::from_secs(2), udp.recv_from(&mut bytes)).await.unwrap().unwrap();
+        let (count, _) = tokio::time::timeout(Duration::from_secs(2), udp.recv_from(&mut bytes))
+            .await
+            .unwrap()
+            .unwrap();
         assert_eq!(&bytes[..count], expected);
-        let mut tcp = tokio::net::TcpStream::connect((address, ports.dns)).await.unwrap();
+        let mut tcp = tokio::net::TcpStream::connect((address, ports.dns))
+            .await
+            .unwrap();
         tcp.write_u16(query.len() as u16).await.unwrap();
         tcp.write_all(&query).await.unwrap();
-        let count = tokio::time::timeout(Duration::from_secs(2), tcp.read_u16()).await.unwrap().unwrap();
+        let count = tokio::time::timeout(Duration::from_secs(2), tcp.read_u16())
+            .await
+            .unwrap()
+            .unwrap();
         let mut bytes = vec![0; usize::from(count)];
         tcp.read_exact(&mut bytes).await.unwrap();
         assert_eq!(bytes, expected);
         let observed = serde_json::to_value(lifetime.activity()).unwrap();
         let destinations = observed["destinations"].as_array().unwrap();
         assert_eq!(destinations.len(), 2);
-        assert!(destinations.iter().all(|d| d["host"] == "denied.hermitbox.invalid" && d["outcome"] == "denied"));
+        assert!(
+            destinations
+                .iter()
+                .all(|d| d["host"] == "denied.hermitbox.invalid" && d["outcome"] == "denied")
+        );
         assert!(destinations.iter().any(|d| d["service"] == "dns"));
         assert!(destinations.iter().any(|d| d["service"] == "http"));
         drop(tcp);
@@ -154,24 +207,38 @@ mod tests {
         let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
         loop {
             let tcp = [ports.http, ports.tls, ports.dns].map(|port| bind_tcp(address, port));
-            if tcp.iter().all(Result::is_ok) && std::net::UdpSocket::bind((address, ports.dns)).is_ok() {
+            if tcp.iter().all(Result::is_ok)
+                && std::net::UdpSocket::bind((address, ports.dns)).is_ok()
+            {
                 break;
             }
-            assert!(tokio::time::Instant::now() < deadline, "Cancelled hostname gateways retained listeners");
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "Cancelled hostname gateways retained listeners"
+            );
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
     }
 
     #[tokio::test]
     async fn public_listeners_and_zero_capacity_are_refused() {
-        for (address, capacity) in
-            [(Ipv4Addr::UNSPECIFIED, 1), (Ipv4Addr::new(1, 1, 1, 1), 1), (Ipv4Addr::LOCALHOST, 0)]
-        {
+        for (address, capacity) in [
+            (Ipv4Addr::UNSPECIFIED, 1),
+            (Ipv4Addr::new(1, 1, 1, 1), 1),
+            (Ipv4Addr::LOCALHOST, 0),
+        ] {
             let result = listen(
                 address.into(),
-                Ports { http: 0, tls: 0, dns: 0 },
+                Ports {
+                    http: 0,
+                    tls: 0,
+                    dns: 0,
+                },
                 ipnet::IpNet::new(Ipv4Addr::LOCALHOST.into(), u32::BITS as u8).unwrap(),
-                Policy::Names(EgressPolicy { allow: vec![], deny: vec![] }),
+                Policy::Names(EgressPolicy {
+                    allow: vec![],
+                    deny: vec![],
+                }),
                 capacity,
             )
             .await;

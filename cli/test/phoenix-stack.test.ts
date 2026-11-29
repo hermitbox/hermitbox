@@ -8,10 +8,16 @@ test('Phoenix ships a locked Mix project, native code reload and a ready API pre
   if (!plan?.files) throw new Error('Missing Phoenix starter')
   expect(plan.files['mix.lock']).toContain('{:hex, :phoenix, "1.8.17"')
   expect(plan.files['mix.exs']).toContain('{:bandit, "1.15.0"}')
-  expect(plan.files['lib/hermitbox_web/endpoint.ex']).toContain('Phoenix.CodeReloader')
-  expect(plan.files['lib/hermitbox_web/greeting_controller.ex']).toContain('Welcome to hermitbox')
+  expect(plan.files['lib/hermitbox_web/endpoint.ex']).toContain(
+    'Phoenix.CodeReloader',
+  )
+  expect(plan.files['lib/hermitbox_web/greeting_controller.ex']).toContain(
+    'Welcome to hermitbox',
+  )
   expect(plan.files['AGENTS.md']).toContain('mix test')
-  expect(plan.files['rel/env.sh.eex']).toContain('export RELEASE_DISTRIBUTION=none')
+  expect(plan.files['rel/env.sh.eex']).toContain(
+    'export RELEASE_DISTRIBUTION=none',
+  )
   expect(plan.files['mix.exs']).toContain('cookie: ""')
   expect(plan.preview?.port).toBe(3000)
 })

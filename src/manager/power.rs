@@ -13,7 +13,11 @@ use super::*;
 impl Manager {
     // ─── power ─────────────────────────────────────────────────────────────────────────────
 
-    pub async fn start(self: &Arc<Self>, id: WorkloadId, epoch: Option<u64>) -> Result<PowerResponse, NodeError> {
+    pub async fn start(
+        self: &Arc<Self>,
+        id: WorkloadId,
+        epoch: Option<u64>,
+    ) -> Result<PowerResponse, NodeError> {
         let guard = self.lock_for(&id).lock_owned().await;
         let own = self.clone();
         tokio::spawn(async move {
@@ -27,7 +31,11 @@ impl Manager {
         .map_err(|_| NodeError::Internal("Start task failed".into()))?
     }
 
-    async fn start_locked(self: &Arc<Self>, id: &WorkloadId, epoch: Option<u64>) -> Result<PowerResponse, NodeError> {
+    async fn start_locked(
+        self: &Arc<Self>,
+        id: &WorkloadId,
+        epoch: Option<u64>,
+    ) -> Result<PowerResponse, NodeError> {
         let record = self.record(id)?;
         check_epoch(&record, epoch, EpochRule::Exact)?;
         self.require_store_lease(&record)?;
@@ -41,7 +49,8 @@ impl Manager {
             Phase::Retained => {
                 return Err(NodeError::Conflict {
                     code: ConflictCode::NoCompute,
-                    message: "the workload was decommissioned; PUT its spec to bring it back".into(),
+                    message: "the workload was decommissioned; PUT its spec to bring it back"
+                        .into(),
                 });
             }
             Phase::Active => {}
@@ -49,7 +58,10 @@ impl Manager {
         let Some(info) = self.observe_fork_target(&record).await? else {
             self.set_issue(
                 id,
-                Issue::new(IssueCode::ContainerMissing, "the runtime no longer has this workload's container"),
+                Issue::new(
+                    IssueCode::ContainerMissing,
+                    "the runtime no longer has this workload's container",
+                ),
             );
             return Err(NodeError::Conflict {
                 code: ConflictCode::ContainerMissing,
@@ -59,24 +71,47 @@ impl Manager {
         if info.status == ContainerStatus::Paused && self.suspension(id).suspended() {
             return self.resume_suspended(record).await;
         }
-        if matches!(info.status, ContainerStatus::Running | ContainerStatus::Restarting) {
-            return Ok(PowerResponse { changed: false, forced: false, resumed: None, workload: self.view(id)? });
+        if matches!(
+            info.status,
+            ContainerStatus::Running | ContainerStatus::Restarting
+        ) {
+            return Ok(PowerResponse {
+                changed: false,
+                forced: false,
+                resumed: None,
+                workload: self.view(id)?,
+            });
         }
         self.boot(record, info).await?;
-        Ok(PowerResponse { changed: true, forced: false, resumed: None, workload: self.view(id)? })
+        Ok(PowerResponse {
+            changed: true,
+            forced: false,
+            resumed: None,
+            workload: self.view(id)?,
+        })
     }
 
     /// Starts a workload that isn't running, as a new run with all its retries, with the spec a
     /// `PUT` deferred put in place first.
-    async fn boot(self: &Arc<Self>, mut record: WorkloadRecord, info: ContainerInfo) -> Result<(), NodeError> {
+    async fn boot(
+        self: &Arc<Self>,
+        mut record: WorkloadRecord,
+        info: ContainerInfo,
+    ) -> Result<(), NodeError> {
         let id = record.id.clone();
         let deferred = self.boot_spec(&record, &info);
         self.validate_resources(
             self.record_runtime(&record)?.as_ref(),
-            deferred.as_ref().map_or(&record.spec.resources, |spec| &spec.resources),
+            deferred
+                .as_ref()
+                .map_or(&record.spec.resources, |spec| &spec.resources),
         )
         .await?;
-        let memory = deferred.as_ref().map_or(record.spec.resources.memory_mb, |spec| spec.resources.memory_mb);
+        let memory = deferred
+            .as_ref()
+            .map_or(record.spec.resources.memory_mb, |spec| {
+                spec.resources.memory_mb
+            });
         let mut reservation = self.reserve_start(&id, u64::from(memory))?;
         match deferred {
             Some(spec) => {
@@ -94,7 +129,9 @@ impl Manager {
         record.updated_at = now_str();
         self.save_record(&record).await?;
         reservation.launching();
-        let start = self.note(self.start_compute(self.runtime.as_ref(), &record).await).map_err(|e| port_clash(&id, e));
+        let start = self
+            .note(self.start_compute(self.runtime.as_ref(), &record).await)
+            .map_err(|e| port_clash(&id, e));
         let observation = self.observe(&record).await;
         if observation.is_ok() {
             reservation.observed();
@@ -130,7 +167,9 @@ impl Manager {
                 spec
             }
         };
-        if let Err(problems) = spec.validate(&self.spec_policy(self.record_runtime(record).ok()?.as_ref())) {
+        if let Err(problems) =
+            spec.validate(&self.spec_policy(self.record_runtime(record).ok()?.as_ref()))
+        {
             tracing::warn!(
                 workload = %record.id,
                 deferred = %pending.spec_digest,
@@ -144,7 +183,11 @@ impl Manager {
 
     /// Ends what the workload kept for its suspension: that it was asked to, and, when it boots
     /// without it (`deferred`), the spec it deferred.
-    pub(super) async fn end_suspension(&self, id: &WorkloadId, deferred: bool) -> Result<(), NodeError> {
+    pub(super) async fn end_suspension(
+        &self,
+        id: &WorkloadId,
+        deferred: bool,
+    ) -> Result<(), NodeError> {
         let suspend = self.suspension(id);
         if !suspend.suspended()
             && !(deferred && suspend.pending.is_some())
@@ -156,18 +199,36 @@ impl Manager {
         let pending = if deferred { None } else { suspend.pending };
         self.save_suspension(
             id,
-            SuspendRecord { suspended_at: None, pending, fork_restore: None, fork_intent: None, ..suspend },
+            SuspendRecord {
+                suspended_at: None,
+                pending,
+                fork_restore: None,
+                fork_intent: None,
+                ..suspend
+            },
         )
         .await
     }
 
     /// Resumes a suspended workload: thawed, the same process from the same start, if it comes
     /// back within `resume_timeout_seconds`. Otherwise it is killed and booted afresh on its data.
-    async fn resume_suspended(self: &Arc<Self>, mut record: WorkloadRecord) -> Result<PowerResponse, NodeError> {
-        self.validate_resources(self.record_runtime(&record)?.as_ref(), &record.spec.resources).await?;
+    async fn resume_suspended(
+        self: &Arc<Self>,
+        mut record: WorkloadRecord,
+    ) -> Result<PowerResponse, NodeError> {
+        self.validate_resources(
+            self.record_runtime(&record)?.as_ref(),
+            &record.spec.resources,
+        )
+        .await?;
         let id = record.id.clone();
         let timeout = self.config.workloads.resume_timeout();
-        let thawed = match tokio::time::timeout(timeout, self.runtime.unpause(&record.container_name)).await {
+        let thawed = match tokio::time::timeout(
+            timeout,
+            self.runtime.unpause(&record.container_name),
+        )
+        .await
+        {
             Ok(result) => match self.note(result) {
                 Ok(()) => true,
                 Err(e) if e.is_unavailable() => return Err(e.into()),
@@ -188,7 +249,12 @@ impl Manager {
         if thawed {
             self.end_suspension(&id, false).await?;
             self.observe(&record).await?;
-            return Ok(PowerResponse { changed: true, forced: false, resumed: Some(true), workload: self.view(&id)? });
+            return Ok(PowerResponse {
+                changed: true,
+                forced: false,
+                resumed: Some(true),
+                workload: self.view(&id)?,
+            });
         }
         // Asked for, so the kill reads as a stop, never a crash to restart.
         record.stop_requested_at = Some(now_str());
@@ -202,40 +268,70 @@ impl Manager {
             });
         };
         self.boot(record, info).await?;
-        Ok(PowerResponse { changed: true, forced: false, resumed: Some(false), workload: self.view(&id)? })
+        Ok(PowerResponse {
+            changed: true,
+            forced: false,
+            resumed: Some(false),
+            workload: self.view(&id)?,
+        })
     }
 
     /// Freezes a running workload with its memory kept, until a start resumes it. It keeps
     /// holding that memory on the host, as any frozen container does.
-    pub async fn suspend(self: &Arc<Self>, id: WorkloadId, epoch: Option<u64>) -> Result<PowerResponse, NodeError> {
+    pub async fn suspend(
+        self: &Arc<Self>,
+        id: WorkloadId,
+        epoch: Option<u64>,
+    ) -> Result<PowerResponse, NodeError> {
         let lock = self.lock_for(&id);
         let _guard = lock.lock().await;
         let started = Instant::now();
         let result = self.suspend_locked(&id, epoch).await;
-        self.metrics.operation("suspend", &result, started.elapsed());
+        self.metrics
+            .operation("suspend", &result, started.elapsed());
         result
     }
 
-    async fn suspend_locked(&self, id: &WorkloadId, epoch: Option<u64>) -> Result<PowerResponse, NodeError> {
+    async fn suspend_locked(
+        &self,
+        id: &WorkloadId,
+        epoch: Option<u64>,
+    ) -> Result<PowerResponse, NodeError> {
         let record = self.record(id)?;
         check_epoch(&record, epoch, EpochRule::Exact)?;
         let not_running = || NodeError::Conflict {
             code: ConflictCode::NotRunning,
             message: "only a running workload can be suspended".into(),
         };
-        let info = if record.phase == Phase::Active { self.observe_fork_target(&record).await? } else { None };
+        let info = if record.phase == Phase::Active {
+            self.observe_fork_target(&record).await?
+        } else {
+            None
+        };
         let suspend = self.suspension(id);
         let status = info.map(|i| i.status);
         if status == Some(ContainerStatus::Paused) && suspend.suspended() {
-            return Ok(PowerResponse { changed: false, forced: false, resumed: None, workload: self.view(id)? });
+            return Ok(PowerResponse {
+                changed: false,
+                forced: false,
+                resumed: None,
+                workload: self.view(id)?,
+            });
         }
-        if !matches!(status, Some(ContainerStatus::Running | ContainerStatus::Paused)) {
+        if !matches!(
+            status,
+            Some(ContainerStatus::Running | ContainerStatus::Paused)
+        ) {
             return Err(not_running());
         }
         let tier = self.record_tier(&record);
         let refused = if tier == crate::protocol::Isolation::Vm.as_str() {
             // A VM keeps its memory where its tier's restore test passed; rootless is no bar.
-            !self.tier_guarantees(tier).get(&crate::protocol::Guarantee::MemorySleep).copied().unwrap_or(false)
+            !self
+                .tier_guarantees(tier)
+                .get(&crate::protocol::Guarantee::MemorySleep)
+                .copied()
+                .unwrap_or(false)
         } else {
             self.note_tier(tier, self.record_runtime(&record)?.resource_limits().await)?
                 .is_some_and(|limits| limits.rootless || !limits.memory)
@@ -253,7 +349,12 @@ impl Manager {
         // one, even if hermitboxd dies right after.
         self.save_suspension(
             id,
-            SuspendRecord { suspended_at: Some(now_str()), fork_restore: None, fork_intent: None, ..suspend.clone() },
+            SuspendRecord {
+                suspended_at: Some(now_str()),
+                fork_restore: None,
+                fork_intent: None,
+                ..suspend.clone()
+            },
         )
         .await?;
         if status == Some(ContainerStatus::Running)
@@ -268,7 +369,12 @@ impl Manager {
             });
         }
         self.observe(&record).await?;
-        Ok(PowerResponse { changed: true, forced: false, resumed: None, workload: self.view(id)? })
+        Ok(PowerResponse {
+            changed: true,
+            forced: false,
+            resumed: None,
+            workload: self.view(id)?,
+        })
     }
 
     pub async fn stop(
@@ -293,7 +399,11 @@ impl Manager {
         result
     }
 
-    pub async fn kill(self: &Arc<Self>, id: WorkloadId, epoch: Option<u64>) -> Result<PowerResponse, NodeError> {
+    pub async fn kill(
+        self: &Arc<Self>,
+        id: WorkloadId,
+        epoch: Option<u64>,
+    ) -> Result<PowerResponse, NodeError> {
         let lock = self.lock_for(&id);
         let _guard = lock.lock().await;
         let started = Instant::now();
@@ -312,7 +422,12 @@ impl Manager {
         let mut record = self.record(id)?;
         check_epoch(&record, epoch, EpochRule::Teardown)?;
         if record.phase != Phase::Active {
-            return Ok(PowerResponse { changed: false, forced: false, resumed: None, workload: self.view(id)? });
+            return Ok(PowerResponse {
+                changed: false,
+                forced: false,
+                resumed: None,
+                workload: self.view(id)?,
+            });
         }
         // Whatever the container is doing, nothing hermitboxd would start on its own (a restart
         // after a failure, a resume after the host went down) comes after this. In memory first,
@@ -324,7 +439,10 @@ impl Manager {
         }
         let info = self.observe(&record).await?;
         let running = info.as_ref().is_some_and(|i| {
-            matches!(i.status, ContainerStatus::Running | ContainerStatus::Restarting | ContainerStatus::Paused)
+            matches!(
+                i.status,
+                ContainerStatus::Running | ContainerStatus::Restarting | ContainerStatus::Paused
+            )
         });
         if !running {
             // Already down: the stop is recorded all the same, so it stays down.
@@ -333,7 +451,12 @@ impl Manager {
                 record.updated_at = now_str();
                 self.save_record(&record).await?;
             }
-            return Ok(PowerResponse { changed: false, forced: false, resumed: None, workload: self.view(id)? });
+            return Ok(PowerResponse {
+                changed: false,
+                forced: false,
+                resumed: None,
+                workload: self.view(id)?,
+            });
         }
         // Persisted before the signal, so the exit reads as a stop even if hermitboxd dies now.
         record.stop_requested_at = Some(now_str());
@@ -345,14 +468,26 @@ impl Manager {
             let seconds = grace.unwrap_or(record.spec.stop.timeout_seconds);
             let _stopping = self.mark_stopping(id);
             self.runtime
-                .stop(&record.container_name, record.spec.stop.signal.as_str(), Duration::from_secs(u64::from(seconds)))
+                .stop(
+                    &record.container_name,
+                    record.spec.stop.signal.as_str(),
+                    Duration::from_secs(u64::from(seconds)),
+                )
                 .await
         };
         self.note(result)?;
         self.end_suspension(id, false).await?;
         let after = self.observe(&record).await?;
         // A graceful stop that ended in SIGKILL didn't get to save.
-        let forced = !kill && after.as_ref().is_some_and(|i| i.exit_code == exit_by(libc::SIGKILL) && !i.oom_killed);
-        Ok(PowerResponse { changed: true, forced, resumed: None, workload: self.view(id)? })
+        let forced = !kill
+            && after
+                .as_ref()
+                .is_some_and(|i| i.exit_code == exit_by(libc::SIGKILL) && !i.oom_killed);
+        Ok(PowerResponse {
+            changed: true,
+            forced,
+            resumed: None,
+            workload: self.view(id)?,
+        })
     }
 }

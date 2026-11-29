@@ -44,6 +44,9 @@ fn app(runtime: Arc<dyn ContainerRuntime>, authority: authority::Authority) -> a
 }
 
 /// An installed worker serves only the VM backend.
-pub fn router(runtime: Arc<super::instance::VmRuntime>, authority: authority::Authority) -> axum::Router {
+pub fn router(
+    runtime: Arc<super::instance::VmRuntime>,
+    authority: authority::Authority,
+) -> axum::Router {
     app(runtime, authority)
 }

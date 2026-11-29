@@ -20,9 +20,13 @@ export function observation(
   const now = new Date()
   if (row === null) return { state: 'absent', at: now }
   // The compute this handle names is not the server's any more.
-  if (ref !== null && (Number(row.epoch) !== ref.epoch || row.node_id !== ref.node))
+  if (
+    ref !== null &&
+    (Number(row.epoch) !== ref.epoch || row.node_id !== ref.node)
+  )
     return { state: 'absent', at: toDate(row.updated_at) }
-  if (row.state === 'released') return { state: 'absent', at: toDate(row.updated_at) }
+  if (row.state === 'released')
+    return { state: 'absent', at: toDate(row.updated_at) }
   if (row.state === 'displaced' || row.lifecycle === 'lost')
     return {
       state: 'unknown',
@@ -45,8 +49,12 @@ export function observation(
   if (report === null || Number(row.observed_epoch) !== Number(row.epoch))
     return { state: 'absent', at: toDate(row.updated_at) }
   const at = toDate(row.state_changed_at) ?? now
-  const failedAt = report.lastFailureAt ? { failedAt: new Date(report.lastFailureAt) } : {}
-  const exit = report.exit ? { exit: { code: report.exit.code, oom: report.exit.oomKilled } } : {}
+  const failedAt = report.lastFailureAt
+    ? { failedAt: new Date(report.lastFailureAt) }
+    : {}
+  const exit = report.exit
+    ? { exit: { code: report.exit.code, oom: report.exit.oomKilled } }
+    : {}
   switch (report.state) {
     case 'running':
       return { state: 'running', at, ...failedAt }

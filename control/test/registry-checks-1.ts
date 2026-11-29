@@ -13,7 +13,14 @@ import { THRESHOLDS } from '../src/health.ts'
 import { createToken, enroll, nodeSummaries, retire } from '../src/registry.ts'
 import { rows } from '../src/sql.ts'
 import type { WorkloadReport } from '../src/wire.ts'
-import { beat, enrollNode, facts, nodeKey, registryOptions, report } from './nodes.ts'
+import {
+  beat,
+  enrollNode,
+  facts,
+  nodeKey,
+  registryOptions,
+  report,
+} from './nodes.ts'
 import type { registryContext } from './registry-context.ts'
 
 export function registerRegistry1(ctx: typeof registryContext) {
@@ -73,15 +80,22 @@ export function registerRegistry1(ctx: typeof registryContext) {
       facts: facts('repeat'),
     })
     expect(second.nodeId).toBe(first.nodeId)
-    expect(await rows(ctx.db, sql`SELECT id FROM fleet_nodes WHERE name = 'repeat'`)).toHaveLength(1)
+    expect(
+      await rows(ctx.db, sql`SELECT id FROM fleet_nodes WHERE name = 'repeat'`),
+    ).toHaveLength(1)
     // The certificates it has now are the pinned ones; those it never received are not.
     const node = { id: second.nodeId, sha: pemSha256(second.clientCertPem) }
     await expect(
-      ctx.send({ id: first.nodeId, sha: pemSha256(first.clientCertPem) }, beat(node, 's', 1)),
+      ctx.send(
+        { id: first.nodeId, sha: pemSha256(first.clientCertPem) },
+        beat(node, 's', 1),
+      ),
     ).rejects.toMatchObject({ code: 'certificate_not_current' })
     expect((await ctx.send(node, beat(node, 's', 2))).lifecycle).toBe('active')
     expect(
-      (await ctx.events('node.enrollment_repeated')).filter((e) => e.node_id === first.nodeId),
+      (await ctx.events('node.enrollment_repeated')).filter(
+        (e) => e.node_id === first.nodeId,
+      ),
     ).toHaveLength(1)
     // Another key gets what any token that isn't valid gets.
     const other = await nodeKey()
@@ -125,7 +139,9 @@ export function registerRegistry1(ctx: typeof registryContext) {
     })
     expect(second.nodeId).toBe(a.id)
     const renewed = { id: a.id, sha: pemSha256(second.clientCertPem) }
-    expect((await ctx.send(renewed, beat(renewed, 's', 1))).lifecycle).toBe('active')
+    expect((await ctx.send(renewed, beat(renewed, 's', 1))).lifecycle).toBe(
+      'active',
+    )
     await retire(ctx.db, a.id, 'test')
     await expect(
       enroll(ctx.db, ctx.ca, registryOptions(), {
@@ -149,7 +165,9 @@ export function registerRegistry1(ctx: typeof registryContext) {
   })
   test("a heartbeat needs the node's current certificate", async () => {
     const a = await enrollNode(ctx.db, ctx.ca, 'pin')
-    await expect(ctx.send({ ...a, sha: 'f'.repeat(64) }, beat(a, 's', 1))).rejects.toMatchObject({
+    await expect(
+      ctx.send({ ...a, sha: 'f'.repeat(64) }, beat(a, 's', 1)),
+    ).rejects.toMatchObject({
       code: 'certificate_not_current',
     })
     const answer = await ctx.send(a, beat(a, 's', 1))
@@ -164,11 +182,15 @@ export function registerRegistry1(ctx: typeof registryContext) {
     expect(first.fences).toEqual([{ workload: 'w-moved', currentEpoch: 2 }])
     const after = await ctx.send(
       a,
-      beat(a, 's', 2, [report('w-moved', 1, { state: 'fenced', supersededBy: 2 })]),
+      beat(a, 's', 2, [
+        report('w-moved', 1, { state: 'fenced', supersededBy: 2 }),
+      ]),
     )
     expect(after.fences).toEqual([])
     // The current copy is never fenced.
-    expect((await ctx.send(b, beat(b, 's', 1, [report('w-moved', 2)]))).fences).toEqual([])
+    expect(
+      (await ctx.send(b, beat(b, 's', 1, [report('w-moved', 2)]))).fences,
+    ).toEqual([])
   })
   test('fences a copy of no placement at all, and reports it once', async () => {
     // As after its server was destroyed while this node couldn't be reached.
@@ -177,16 +199,27 @@ export function registerRegistry1(ctx: typeof registryContext) {
     expect(first.fences).toEqual([{ workload: 'w-orphan', currentEpoch: 4 }])
     const fenced = await ctx.send(
       a,
-      beat(a, 's', 2, [report('w-orphan', 3, { state: 'fenced', supersededBy: 4 })]),
+      beat(a, 's', 2, [
+        report('w-orphan', 3, { state: 'fenced', supersededBy: 4 }),
+      ]),
     )
     expect(fenced.fences).toEqual([])
-    expect((await ctx.events('copy.orphaned')).filter((e) => e.workload === 'w-orphan')).toHaveLength(1)
+    expect(
+      (await ctx.events('copy.orphaned')).filter(
+        (e) => e.workload === 'w-orphan',
+      ),
+    ).toHaveLength(1)
   })
   test('never fences a copy a restore in place is taking over', async () => {
     const a = await enrollNode(ctx.db, ctx.ca, 'inplace')
     await ctx.place('w-inplace', a.id, 3, 'placing')
     expect(
-      (await ctx.send(a, beat(a, 's', 1, [report('w-inplace', 2, { state: 'stopped' })]))).fences,
+      (
+        await ctx.send(
+          a,
+          beat(a, 's', 1, [report('w-inplace', 2, { state: 'stopped' })]),
+        )
+      ).fences,
     ).toEqual([])
   })
   test('adopts a newer epoch its own node reports (a restored database), and flags one from elsewhere', async () => {
@@ -200,19 +233,34 @@ export function registerRegistry1(ctx: typeof registryContext) {
     )
     expect(Number(placement?.epoch)).toBe(4)
     await ctx.send(b, beat(b, 's', 1, [report('w-adopt', 9)]))
-    expect((await ctx.events('epoch.conflict')).some((e) => e.workload === 'w-adopt')).toBe(true)
+    expect(
+      (await ctx.events('epoch.conflict')).some(
+        (e) => e.workload === 'w-adopt',
+      ),
+    ).toBe(true)
   })
   test('a delayed beat changes nothing, and a node that reports nothing holds nothing', async () => {
     const a = await enrollNode(ctx.db, ctx.ca, 'late')
-    await ctx.send(a, beat(a, 's', 5, [report('w-late', 1, { state: 'stopped' })]))
-    await ctx.send(a, beat(a, 's', 4, [report('w-late', 1, { state: 'running' })]))
+    await ctx.send(
+      a,
+      beat(a, 's', 5, [report('w-late', 1, { state: 'stopped' })]),
+    )
+    await ctx.send(
+      a,
+      beat(a, 's', 4, [report('w-late', 1, { state: 'running' })]),
+    )
     const [observed] = await rows<{ state: string }>(
       ctx.db,
       sql`SELECT state FROM fleet_observations WHERE workload = 'w-late'`,
     )
     expect(observed?.state).toBe('stopped')
     await ctx.send(a, beat(a, 's', 6, []))
-    expect(await rows(ctx.db, sql`SELECT * FROM fleet_observations WHERE node_id = ${a.id}`)).toHaveLength(0)
+    expect(
+      await rows(
+        ctx.db,
+        sql`SELECT * FROM fleet_observations WHERE node_id = ${a.id}`,
+      ),
+    ).toHaveLength(0)
   })
   test('what a node finds wrong with a workload is kept with its report, for operators to read', async () => {
     const a = await enrollNode(ctx.db, ctx.ca, 'issues')
@@ -220,7 +268,12 @@ export function registerRegistry1(ctx: typeof registryContext) {
       code: 'insufficient_capacity',
       detail: 'not restarted after a failure: no room',
     }
-    await ctx.send(a, beat(a, 's', 1, [report('w-issues', 1, { state: 'crashed', issues: [refused] })]))
+    await ctx.send(
+      a,
+      beat(a, 's', 1, [
+        report('w-issues', 1, { state: 'crashed', issues: [refused] }),
+      ]),
+    )
     const read = async () =>
       (
         await rows<{ report: WorkloadReport }>(
@@ -230,7 +283,10 @@ export function registerRegistry1(ctx: typeof registryContext) {
       )[0]?.report.issues
     expect(await read()).toEqual([refused])
     // Mended, the node says nothing more, and the report says so too.
-    await ctx.send(a, beat(a, 's', 2, [report('w-issues', 1, { state: 'running' })]))
+    await ctx.send(
+      a,
+      beat(a, 's', 2, [report('w-issues', 1, { state: 'running' })]),
+    )
     expect(await read()).toBeUndefined()
   })
   test('an unchanged report writes nothing', async () => {
@@ -258,20 +314,33 @@ export function registerRegistry1(ctx: typeof registryContext) {
     await expect(ctx.send(a, beat(a, 'one', 3))).rejects.toMatchObject({
       code: 'session_replaced',
     })
-    const summary = (await nodeSummaries(ctx.db, THRESHOLDS)).find((n) => n.id === a.id)
+    const summary = (await nodeSummaries(ctx.db, THRESHOLDS)).find(
+      (n) => n.id === a.id,
+    )
     expect(summary?.duplicate_seen_at).toBeNull()
-    expect((await ctx.events('node.daemon_restarted')).some((e) => e.node_id === a.id)).toBe(true)
+    expect(
+      (await ctx.events('node.daemon_restarted')).some(
+        (e) => e.node_id === a.id,
+      ),
+    ).toBe(true)
   })
   test('a second host with the same identity is caught and quarantined', async () => {
     const a = await enrollNode(ctx.db, ctx.ca, 'clone')
-    for (let seq = 1; seq <= 5; seq++) await ctx.send(a, beat(a, 'original', seq))
+    for (let seq = 1; seq <= 5; seq++)
+      await ctx.send(a, beat(a, 'original', seq))
     // A copy of the disk has been beating on its own for a while.
     await expect(ctx.send(a, beat(a, 'clone', 40))).rejects.toMatchObject({
       code: 'duplicate_identity',
     })
-    const summary = (await nodeSummaries(ctx.db, THRESHOLDS)).find((n) => n.id === a.id)
+    const summary = (await nodeSummaries(ctx.db, THRESHOLDS)).find(
+      (n) => n.id === a.id,
+    )
     expect(summary?.duplicate_seen_at).not.toBeNull()
-    expect((await ctx.events('node.duplicate_identity')).filter((e) => e.node_id === a.id)).toHaveLength(1)
+    expect(
+      (await ctx.events('node.duplicate_identity')).filter(
+        (e) => e.node_id === a.id,
+      ),
+    ).toHaveLength(1)
     // The original keeps reporting, and gets nothing new placed on it until an operator decides.
     expect((await ctx.send(a, beat(a, 'original', 6))).lifecycle).toBe('active')
   })

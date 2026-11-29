@@ -25,7 +25,8 @@ import type { SnapshotResponse } from './wire.ts'
 import type { WorkloadApi } from './workload-api.ts'
 
 /** hermitboxd's feature for a restore from another workload's snapshot on its node. */
-const LOCAL_FORKS_FEATURE = nodeSchema['x-hermitbox-snapshots'].localForksFeature
+const LOCAL_FORKS_FEATURE =
+  nodeSchema['x-hermitbox-snapshots'].localForksFeature
 
 export interface ArchiveRow {
   id: string
@@ -66,7 +67,10 @@ export class Archives {
   }
 
   async archiveOf(id: string): Promise<ArchiveRow | null> {
-    return one<ArchiveRow>(this.#db, sql`SELECT * FROM fleet_archives WHERE id = ${id}`)
+    return one<ArchiveRow>(
+      this.#db,
+      sql`SELECT * FROM fleet_archives WHERE id = ${id}`,
+    )
   }
 
   /**
@@ -81,7 +85,9 @@ export class Archives {
     const id = randomUUID()
     const view = await this.#api.view(node, key)
     // A suspended VM's disk is the one its sleep flushed; hermitboxd copies it and leaves it asleep.
-    const quiesced = view.state === 'running' || (view.state === 'suspended' && view.isolation === 'vm')
+    const quiesced =
+      view.state === 'running' ||
+      (view.state === 'suspended' && view.isolation === 'vm')
     await this.#db.execute(sql`
       INSERT INTO fleet_archives (id, workload, purpose, epoch, node_id, status, consistency, captured_at)
       VALUES (${id}, ${key}, 'snapshot', ${epoch}, ${node.id}, 'creating',
@@ -116,9 +122,17 @@ export class Archives {
   async held(row: ArchiveRow): Promise<boolean> {
     if (row.status === 'deleted') return false
     if (row.status === 'ready') return true
-    if (row.local_id === null || row.local_deleted_at !== null || row.node_id === null) return false
+    if (
+      row.local_id === null ||
+      row.local_deleted_at !== null ||
+      row.node_id === null
+    )
+      return false
     const node = await getNode(this.#db, row.node_id)
-    return node !== null && (node.lifecycle === 'active' || node.lifecycle === 'draining')
+    return (
+      node !== null &&
+      (node.lifecycle === 'active' || node.lifecycle === 'draining')
+    )
   }
 
   async deleteSnapshot(archiveId: string): Promise<void> {
@@ -150,7 +164,10 @@ export class Archives {
             () => null,
             (error: unknown) => error,
           )
-    const local = row.local_id !== null && row.local_deleted_at === null && row.node_id !== null
+    const local =
+      row.local_id !== null &&
+      row.local_deleted_at === null &&
+      row.node_id !== null
     const node = !local
       ? null
       : await one<Pick<NodeRow, 'id' | 'api_address'>>(
@@ -159,7 +176,9 @@ export class Archives {
         )
     if (node !== null) {
       await this.#api.dropSnapshot(node, row.workload, row.local_id ?? '')
-      await this.#db.execute(sql`UPDATE fleet_archives SET local_deleted_at = now() WHERE id = ${row.id}`)
+      await this.#db.execute(
+        sql`UPDATE fleet_archives SET local_deleted_at = now() WHERE id = ${row.id}`,
+      )
     }
     if (failed !== null) throw failed
     return !local || node !== null
@@ -184,11 +203,16 @@ export class Archives {
   }
 
   /** A move's copy that no move will use: marked so, and gone from the store, now or by upkeep. */
-  async discardExport(archive: { id: string; objectKey: string }): Promise<void> {
+  async discardExport(archive: {
+    id: string
+    objectKey: string
+  }): Promise<void> {
     await this.#db.execute(
       sql`UPDATE fleet_archives SET status = 'deleted', deleted_at = now() WHERE id = ${archive.id}`,
     )
-    await this.deleteStored(archive.id, archive.objectKey).catch(() => undefined)
+    await this.deleteStored(archive.id, archive.objectKey).catch(
+      () => undefined,
+    )
   }
 
   /**
@@ -221,7 +245,8 @@ export class Archives {
       this.#db,
       sql`SELECT * FROM fleet_archives WHERE workload = ${key} AND object_key IS NOT NULL AND status <> 'deleted'`,
     )
-    for (const archive of archives) await this.#store.delete(archive.object_key ?? '')
+    for (const archive of archives)
+      await this.#store.delete(archive.object_key ?? '')
   }
 
   /** Every copy of a destroyed server marked deleted, in the caller's transaction. */
@@ -242,8 +267,18 @@ export class Archives {
   ): Promise<{ node: string; workload: string; snapshot: string } | null> {
     if (from.kind !== 'snapshot') return null
     const row = await this.archiveOf(decodeSnapshot(from.snapshot).archive)
-    if (row === null || row.workload === targetWorkload || row.status === 'deleted') return null
-    if (row.node_id === null || row.local_id === null || row.local_deleted_at !== null) return null
+    if (
+      row === null ||
+      row.workload === targetWorkload ||
+      row.status === 'deleted'
+    )
+      return null
+    if (
+      row.node_id === null ||
+      row.local_id === null ||
+      row.local_deleted_at !== null
+    )
+      return null
     return { node: row.node_id, workload: row.workload, snapshot: row.local_id }
   }
 
@@ -259,7 +294,9 @@ export class Archives {
   ): Promise<{ fork: { workload: string; snapshot: string } } | null> {
     if (!node.features.includes(LOCAL_FORKS_FEATURE)) return null
     const copy = await this.forkCopy(from, targetWorkload)
-    return copy?.node === node.id ? { fork: { workload: copy.workload, snapshot: copy.snapshot } } : null
+    return copy?.node === node.id
+      ? { fork: { workload: copy.workload, snapshot: copy.snapshot } }
+      : null
   }
 
   /**
@@ -271,10 +308,12 @@ export class Archives {
     nodeId: string,
     targetWorkload: string,
   ): Promise<{ snapshot: string } | { url: string; sha256: string | null }> {
-    if (from.kind === 'archive') return { url: from.download.url, sha256: from.sha256 ?? null }
+    if (from.kind === 'archive')
+      return { url: from.download.url, sha256: from.sha256 ?? null }
     const snap = decodeSnapshot(from.snapshot)
     const row = await this.archiveOf(snap.archive)
-    if (row === null || row.status === 'deleted') throw new Error('That snapshot is gone')
+    if (row === null || row.status === 'deleted')
+      throw new Error('That snapshot is gone')
     if (
       row.workload === targetWorkload &&
       row.node_id === nodeId &&
@@ -283,12 +322,17 @@ export class Archives {
     )
       return { snapshot: row.local_id }
     if (row.status !== 'ready' || row.object_key === null)
-      throw new Error("That snapshot is on another node and isn't in the archive store yet")
+      throw new Error(
+        "That snapshot is on another node and isn't in the archive store yet",
+      )
     return this.fromStore(row.object_key, row.sha256)
   }
 
   /** A copy in the store, as a node restoring from it reads it. */
-  async fromStore(objectKey: string, sha256: string | null): Promise<{ url: string; sha256: string | null }> {
+  async fromStore(
+    objectKey: string,
+    sha256: string | null,
+  ): Promise<{ url: string; sha256: string | null }> {
     return { url: (await this.#store.getUrl(objectKey)).url, sha256 }
   }
 
@@ -305,7 +349,8 @@ export class Archives {
               OR (a.local_id IS NOT NULL AND a.local_deleted_at IS NULL AND ${this.#askable()}))
           ORDER BY a.deleted_at LIMIT ${limit}`,
     )
-    for (const row of deleted) await this.#dropCopies(row).catch(() => undefined)
+    for (const row of deleted)
+      await this.#dropCopies(row).catch(() => undefined)
   }
 
   /**

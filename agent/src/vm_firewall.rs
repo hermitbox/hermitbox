@@ -24,11 +24,21 @@ pub(crate) async fn redirected(network: &vm_boot::Network) -> io::Result<()> {
 /// The same policy for new gateway ports, in place of the one installed at boot, in one
 /// transaction (nft(8): a script's commands commit together), so no packet meets neither.
 pub(crate) async fn replaced(network: &vm_boot::Network) -> io::Result<()> {
-    apply(format!("table inet hermitbox\ndelete table inet hermitbox\n{}", rules(network)?).as_bytes()).await
+    apply(
+        format!(
+            "table inet hermitbox\ndelete table inet hermitbox\n{}",
+            rules(network)?
+        )
+        .as_bytes(),
+    )
+    .await
 }
 
 fn rules(network: &vm_boot::Network) -> io::Result<String> {
-    let policy = network.policy.as_ref().ok_or_else(|| io::Error::other("Missing trusted guest redirects"))?;
+    let policy = network
+        .policy
+        .as_ref()
+        .ok_or_else(|| io::Error::other("Missing trusted guest redirects"))?;
     if policy.unrestricted {
         return Ok(public_network(policy));
     }
@@ -118,12 +128,17 @@ async fn apply(rules: &[u8]) -> io::Result<()> {
         .kill_on_drop(true)
         .spawn()?;
     tokio::time::timeout(Duration::from_secs(5), async {
-        let mut input = child.stdin.take().expect("private firewall input configured");
+        let mut input = child
+            .stdin
+            .take()
+            .expect("private firewall input configured");
         input.write_all(rules).await?;
         input.shutdown().await?;
         drop(input);
         if !child.wait().await?.success() {
-            return Err(io::Error::other("Trusted guest firewall transaction failed"));
+            return Err(io::Error::other(
+                "Trusted guest firewall transaction failed",
+            ));
         }
         Ok(())
     })

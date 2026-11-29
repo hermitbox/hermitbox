@@ -2,7 +2,14 @@
 /** A locally built recipe may reuse its immutable snapshot across CLI invocations. */
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync } from 'node:fs'
+import {
+  closeSync,
+  constants,
+  fstatSync,
+  lstatSync,
+  mkdirSync,
+  openSync,
+} from 'node:fs'
 import { homedir } from 'node:os'
 import { isAbsolute, join } from 'node:path'
 import type { TemplateOptions } from 'hermitbox'
@@ -16,11 +23,18 @@ function claim(path: string) {
   try {
     fd = openSync(
       path,
-      constants.O_CREAT | constants.O_RDWR | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+      constants.O_CREAT |
+        constants.O_RDWR |
+        constants.O_NOFOLLOW |
+        constants.O_NONBLOCK,
       0o600,
     )
     const stat = fstatSync(fd)
-    if (stat.isFile() && stat.uid === process.getuid?.() && !(stat.mode & 0o077)) {
+    if (
+      stat.isFile() &&
+      stat.uid === process.getuid?.() &&
+      !(stat.mode & 0o077)
+    ) {
       const lock = spawnSync('/usr/bin/flock', ['--nonblock', '3'], {
         env: {},
         stdio: ['ignore', 'ignore', 'ignore', fd],
@@ -33,7 +47,11 @@ function claim(path: string) {
   if (fd !== undefined) closeSync(fd)
 }
 
-export function agentSnapshotCache(endpoint: string, project: string, plan: TemplateOptions) {
+export function agentSnapshotCache(
+  endpoint: string,
+  project: string,
+  plan: TemplateOptions,
+) {
   const base = process.env.XDG_CACHE_HOME
   const directory = join(
     base && isAbsolute(base) ? base : join(homedir(), '.cache'),
@@ -48,7 +66,12 @@ export function agentSnapshotCache(endpoint: string, project: string, plan: Temp
   try {
     mkdirSync(directory, { recursive: true, mode: 0o700 })
     const stat = lstatSync(directory)
-    if (!stat.isDirectory() || stat.uid !== process.getuid?.() || (stat.mode & 0o077) !== 0) return
+    if (
+      !stat.isDirectory() ||
+      stat.uid !== process.getuid?.() ||
+      (stat.mode & 0o077) !== 0
+    )
+      return
   } catch {
     return
   }
@@ -64,7 +87,11 @@ export function agentSnapshotCache(endpoint: string, project: string, plan: Temp
     writable: lock !== undefined,
     remember(id: string) {
       try {
-        createPrivateFile(path, JSON.stringify(receipt.parse({ recipe, snapshot: id })), true)
+        createPrivateFile(
+          path,
+          JSON.stringify(receipt.parse({ recipe, snapshot: id })),
+          true,
+        )
         return true
       } catch {
         return false

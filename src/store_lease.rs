@@ -23,9 +23,15 @@ pub(crate) struct Held {
     guard: Mutex<guard::Guard>,
 }
 impl Held {
-    pub(crate) async fn start(id: &str, epoch: u64, node: &str, grant: StoreLeaseGrant) -> Result<Arc<Self>, String> {
+    pub(crate) async fn start(
+        id: &str,
+        epoch: u64,
+        node: &str,
+        grant: StoreLeaseGrant,
+    ) -> Result<Arc<Self>, String> {
         let deadline = client::renew(id, epoch, node, &grant, false).await?;
-        let guard = guard::Guard::start(id, epoch, deadline).map_err(|_| "Cannot start independent cgroup watchdog")?;
+        let guard = guard::Guard::start(id, epoch, deadline)
+            .map_err(|_| "Cannot start independent cgroup watchdog")?;
         let held = Arc::new(Self {
             epoch,
             grant: RwLock::new(grant),
@@ -37,7 +43,9 @@ impl Held {
         tokio::spawn(async move {
             loop {
                 tokio::time::sleep(guard::STEP).await;
-                let Some(held) = monitor.upgrade() else { return };
+                let Some(held) = monitor.upgrade() else {
+                    return;
+                };
                 if !held.live() {
                     held.expire();
                     return;
@@ -102,7 +110,8 @@ pub fn check_policy(state_dir: &std::path::Path, enabled: bool) -> std::io::Resu
         ));
     }
     if enabled {
-        crate::durable::write_atomic(&marker, b"enabled\n", 0o600).map_err(std::io::Error::other)?;
+        crate::durable::write_atomic(&marker, b"enabled\n", 0o600)
+            .map_err(std::io::Error::other)?;
     }
     Ok(())
 }

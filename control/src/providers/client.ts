@@ -22,14 +22,19 @@ export class ProviderClient {
     try {
       response = await this.send(`${this.base.replace(/\/$/, '')}${path}`, {
         method,
-        headers: { authorization: `Bearer ${this.token}`, 'content-type': 'application/json', ...headers },
+        headers: {
+          authorization: `Bearer ${this.token}`,
+          'content-type': 'application/json',
+          ...headers,
+        },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
         signal: AbortSignal.timeout(this.requestMs),
       })
     } catch {
       throw new ProviderError('uncertain', 'Provider did not answer')
     }
-    if (response.status === StatusCodes.NOT_FOUND && method === 'DELETE') return null as T
+    if (response.status === StatusCodes.NOT_FOUND && method === 'DELETE')
+      return null as T
     if (!response.ok)
       throw new ProviderError(
         response.status >= StatusCodes.INTERNAL_SERVER_ERROR ||

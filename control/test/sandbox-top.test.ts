@@ -46,11 +46,24 @@ test.skipIf(!hasDatabase)(
         sql`INSERT INTO sandbox_metrics(sandbox,at,metrics) VALUES (${id},${next},${jsonb({ ...sample, cpuCores: 0.13 })}),(${id},${from},${jsonb(sample)})`,
       )
       const child = Bun.spawn(
-        [process.execPath, 'cli/src/main.ts', 'sandbox', 'top', id, '--since', from, '--once'],
+        [
+          process.execPath,
+          'cli/src/main.ts',
+          'sandbox',
+          'top',
+          id,
+          '--since',
+          from,
+          '--once',
+        ],
         {
           stdout: 'pipe',
           stderr: 'pipe',
-          env: { ...process.env, HERMITBOX_API_URL: server.url.href, HERMITBOX_API_KEY: ctx.credential.key },
+          env: {
+            ...process.env,
+            HERMITBOX_API_URL: server.url.href,
+            HERMITBOX_API_KEY: ctx.credential.key,
+          },
         },
       )
       const [code, out, err] = await Promise.all([
@@ -68,11 +81,17 @@ test.skipIf(!hasDatabase)(
         { at: from, metrics: sample },
         { at: next, metrics: { ...sample, cpuCores: 0.13 } },
       ])
-      expect(await (await ctx.request(`/sandboxes/${id}/metrics`)).json()).toEqual({
+      expect(
+        await (await ctx.request(`/sandboxes/${id}/metrics`)).json(),
+      ).toEqual({
         at: next,
         metrics: { ...sample, cpuCores: 0.13 },
       })
-      expect(await (await ctx.request(`/sandboxes/${id}/metrics?since=${from}`)).json()).toEqual({
+      expect(
+        await (
+          await ctx.request(`/sandboxes/${id}/metrics?since=${from}`)
+        ).json(),
+      ).toEqual({
         samples: [
           { at: from, metrics: sample },
           { at: next, metrics: { ...sample, cpuCores: 0.13 } },
@@ -80,9 +99,13 @@ test.skipIf(!hasDatabase)(
       })
       expect(calls.every((method) => method.startsWith('GET '))).toBe(true)
       expect(calls).toContain(`GET /v1/sandboxes/${id}/metrics/stream`)
-      expect((await ctx.request(`/sandboxes/${id}/metrics/stream?since=bad&follow=false`)).status).toBe(
-        StatusCodes.UNPROCESSABLE_ENTITY,
-      )
+      expect(
+        (
+          await ctx.request(
+            `/sandboxes/${id}/metrics/stream?since=bad&follow=false`,
+          )
+        ).status,
+      ).toBe(StatusCodes.UNPROCESSABLE_ENTITY)
     } finally {
       server.stop(true)
       await ctx.close()
@@ -94,16 +117,27 @@ test.skipIf(!hasDatabase)(
   'metrics follow emits a newly observed measurement and hides it from other projects',
   async () => {
     const ctx = await publicContext()
-    const server = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: ctx.app.fetch })
+    const server = Bun.serve({
+      hostname: '127.0.0.1',
+      port: 0,
+      fetch: ctx.app.fetch,
+    })
     try {
       const { id } = (await (
-        await ctx.request('/sandboxes', 'POST', { image: 'alpine:3.22', start: false })
+        await ctx.request('/sandboxes', 'POST', {
+          image: 'alpine:3.22',
+          start: false,
+        })
       ).json()) as { id: string }
       const url = new URL(`/v1/sandboxes/${id}/metrics/stream`, server.url)
       const other = await createKey(ctx.db, 'other', 'other')
-      expect((await fetch(url, { headers: { authorization: `Bearer ${other.key}` } })).status).toBe(
-        StatusCodes.NOT_FOUND,
-      )
+      expect(
+        (
+          await fetch(url, {
+            headers: { authorization: `Bearer ${other.key}` },
+          })
+        ).status,
+      ).toBe(StatusCodes.NOT_FOUND)
       const response = await fetch(url, {
         headers: { authorization: `Bearer ${ctx.credential.key}` },
         signal: AbortSignal.timeout(4000),
@@ -111,7 +145,10 @@ test.skipIf(!hasDatabase)(
       expect(response.status).toBe(StatusCodes.OK)
       const observations = ndjson(response)
       try {
-        expect((await observations.next()).value).toEqual({ at: null, metrics: null })
+        expect((await observations.next()).value).toEqual({
+          at: null,
+          metrics: null,
+        })
         const at = '2026-11-01T01:00:00.000Z'
         await ctx.db.execute(
           sql`INSERT INTO sandbox_metrics(sandbox,at,metrics) VALUES (${id},${at},${jsonb({ cpuCores: null, networkRxBytes: 256 })})`,
@@ -136,7 +173,10 @@ test.skipIf(!hasDatabase)(
     const ctx = await publicContext()
     try {
       const { id } = await (
-        await ctx.request('/sandboxes', 'POST', { image: 'alpine:3.22', start: false })
+        await ctx.request('/sandboxes', 'POST', {
+          image: 'alpine:3.22',
+          start: false,
+        })
       ).json()
       await ctx.db.execute(sql`INSERT INTO sandbox_metrics(sandbox,at,metrics)
       SELECT ${id}, '2020-01-01T00:00:00Z'::timestamptz + n * interval '1 minute', jsonb_build_object('memoryBytes',n)
@@ -151,7 +191,9 @@ test.skipIf(!hasDatabase)(
       )
       expect(response.status).toBe(StatusCodes.OK)
       const rows: number[] = []
-      for await (const sample of ndjson<{ metrics: { memoryBytes: number } }>(response))
+      for await (const sample of ndjson<{ metrics: { memoryBytes: number } }>(
+        response,
+      ))
         rows.push(sample.metrics.memoryBytes)
       expect(rows).toEqual(Array.from({ length: 2001 }, (_, i) => i))
       await ctx.boxes.delete(id, 'default')
@@ -172,7 +214,10 @@ test.skipIf(!hasDatabase)(
     const ctx = await publicContext()
     try {
       const { id } = await (
-        await ctx.request('/sandboxes', 'POST', { image: 'alpine:3.22', start: false })
+        await ctx.request('/sandboxes', 'POST', {
+          image: 'alpine:3.22',
+          start: false,
+        })
       ).json()
       for (const since of ['0', '2026-02-31T00:00:00Z', 'not-a-date']) {
         for (const path of ['metrics/stream', 'metrics']) {
@@ -180,10 +225,15 @@ test.skipIf(!hasDatabase)(
             `/sandboxes/${id}/${path}?${new URLSearchParams({ since, follow: 'false' })}`,
           )
           await response.body?.cancel()
-          expect(response.status, `${path} since=${since}`).toBe(StatusCodes.UNPROCESSABLE_ENTITY)
+          expect(response.status, `${path} since=${since}`).toBe(
+            StatusCodes.UNPROCESSABLE_ENTITY,
+          )
         }
       }
-      for (const since of ['2024-02-29T11:00:00+03:00', '2024-02-29T08:00:00.123456Z']) {
+      for (const since of [
+        '2024-02-29T11:00:00+03:00',
+        '2024-02-29T08:00:00.123456Z',
+      ]) {
         const response = await ctx.request(
           `/sandboxes/${id}/metrics/stream?${new URLSearchParams({ since, follow: 'false' })}`,
         )
@@ -196,30 +246,35 @@ test.skipIf(!hasDatabase)(
   },
 )
 
-test.skipIf(!hasDatabase)('metrics history pages past samples within one millisecond', async () => {
-  const ctx = await publicContext()
-  try {
-    const response = await ctx.request(
-      '/sandboxes',
-      'POST',
-      { image: 'alpine:3.22', start: false },
-      'top-pages',
-    )
-    expect(response.status).toBe(StatusCodes.CREATED)
-    const { id } = (await response.json()) as { id: string }
-    // 2001 samples one microsecond apart: the first page's last one shares its millisecond with the next.
-    await ctx.db.execute(
-      sql`INSERT INTO sandbox_metrics(sandbox,at,metrics) SELECT ${id}, '2026-11-01T01:00:00Z'::timestamptz + n * interval '1 microsecond', jsonb_build_object('n', n) FROM generate_series(0, 2000) n`,
-    )
-    const stream = await ctx.request(
-      `/sandboxes/${id}/metrics/stream?since=2026-11-01T00:00:00.000Z&follow=false`,
-    )
-    const samples = (await stream.text())
-      .trim()
-      .split('\n')
-      .map((line) => (JSON.parse(line) as { metrics: { n: number } }).metrics.n)
-    expect(samples).toEqual(Array.from({ length: 2001 }, (_, n) => n))
-  } finally {
-    await ctx.close()
-  }
-})
+test.skipIf(!hasDatabase)(
+  'metrics history pages past samples within one millisecond',
+  async () => {
+    const ctx = await publicContext()
+    try {
+      const response = await ctx.request(
+        '/sandboxes',
+        'POST',
+        { image: 'alpine:3.22', start: false },
+        'top-pages',
+      )
+      expect(response.status).toBe(StatusCodes.CREATED)
+      const { id } = (await response.json()) as { id: string }
+      // 2001 samples one microsecond apart: the first page's last one shares its millisecond with the next.
+      await ctx.db.execute(
+        sql`INSERT INTO sandbox_metrics(sandbox,at,metrics) SELECT ${id}, '2026-11-01T01:00:00Z'::timestamptz + n * interval '1 microsecond', jsonb_build_object('n', n) FROM generate_series(0, 2000) n`,
+      )
+      const stream = await ctx.request(
+        `/sandboxes/${id}/metrics/stream?since=2026-11-01T00:00:00.000Z&follow=false`,
+      )
+      const samples = (await stream.text())
+        .trim()
+        .split('\n')
+        .map(
+          (line) => (JSON.parse(line) as { metrics: { n: number } }).metrics.n,
+        )
+      expect(samples).toEqual(Array.from({ length: 2001 }, (_, n) => n))
+    } finally {
+      await ctx.close()
+    }
+  },
+)

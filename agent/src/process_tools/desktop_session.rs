@@ -12,7 +12,10 @@ pub struct Desktop {
 }
 impl Desktop {
     pub(super) fn new(launch: desktop::Launch, child: std::process::Child) -> Self {
-        Self { launch, child: Mutex::new(child) }
+        Self {
+            launch,
+            child: Mutex::new(child),
+        }
     }
     pub(super) fn exited(&self) -> std::io::Result<bool> {
         Ok(self.child.lock().unwrap().try_wait()?.is_some())
@@ -26,11 +29,19 @@ impl Desktop {
         input: Option<&[u8]>,
         timeout: std::time::Duration,
     ) -> Result<Vec<u8>, Failure> {
-        let (name, args) = argv.split_first().ok_or_else(|| failed("Missing desktop command"))?;
-        let input = input.map(std::str::from_utf8).transpose().map_err(|_| failed("Desktop text must be UTF-8"))?;
+        let (name, args) = argv
+            .split_first()
+            .ok_or_else(|| failed("Missing desktop command"))?;
+        let input = input
+            .map(std::str::from_utf8)
+            .transpose()
+            .map_err(|_| failed("Desktop text must be UTF-8"))?;
         let protocol = desktop::protocol();
         let client = reqwest::Client::builder()
-            .unix_socket(std::path::PathBuf::from(format!("\0{}", self.launch.address)))
+            .unix_socket(std::path::PathBuf::from(format!(
+                "\0{}",
+                self.launch.address
+            )))
             .timeout(timeout)
             .build()
             .map_err(|_| failed("Desktop client unavailable"))?;

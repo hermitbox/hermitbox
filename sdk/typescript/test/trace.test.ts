@@ -29,7 +29,9 @@ test('SDK errors expose the request trace without an exporter or a retry', async
     }) as typeof fetch,
   })
   for (let i = 0; i < 2; i++) {
-    const failure = await client.sandbox({ image: 'alpine' }).catch((error: unknown) => error)
+    const failure = await client
+      .sandbox({ image: 'alpine' })
+      .catch((error: unknown) => error)
     expect(failure).toBeInstanceOf(HermitboxError)
     expect(failure).toMatchObject({ traceId: sent[i]?.split('-')[1] })
   }

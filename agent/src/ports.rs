@@ -66,7 +66,13 @@ pub enum PortError {
 
 impl Ports {
     pub async fn bind(sandbox: String, domain: String, count: u16) -> std::io::Result<Arc<Self>> {
-        Self::bind_ports(sandbox, domain, AGENT_PORT, (1..=count).map(|i| AGENT_PORT + i).collect()).await
+        Self::bind_ports(
+            sandbox,
+            domain,
+            AGENT_PORT,
+            (1..=count).map(|i| AGENT_PORT + i).collect(),
+        )
+        .await
     }
 
     pub async fn bind_ports(
@@ -86,7 +92,10 @@ impl Ports {
         checkpoint: Option<DataDir>,
         telemetry: Arc<Telemetry>,
     ) -> std::io::Result<Arc<Self>> {
-        Self::bind_with_forward(sandbox, domain, agent_port, ports, checkpoint, telemetry, None).await
+        Self::bind_with_forward(
+            sandbox, domain, agent_port, ports, checkpoint, telemetry, None,
+        )
+        .await
     }
 
     pub async fn bind_with_forward(
@@ -98,14 +107,23 @@ impl Ports {
         telemetry: Arc<Telemetry>,
         forward: Option<Arc<dyn crate::guest::Forward>>,
     ) -> std::io::Result<Arc<Self>> {
-        if ports.len() > usize::from(MAX_SPARE_PORTS) || ports.contains(&agent_port) || ports.contains(&0) {
+        if ports.len() > usize::from(MAX_SPARE_PORTS)
+            || ports.contains(&agent_port)
+            || ports.contains(&0)
+        {
             return Err(std::io::ErrorKind::InvalidInput.into());
         }
         let mut listeners = Vec::new();
         for port in &ports {
-            listeners.push((*port, vec![TcpListener::bind((std::net::Ipv4Addr::UNSPECIFIED, *port)).await?]));
+            listeners.push((
+                *port,
+                vec![TcpListener::bind((std::net::Ipv4Addr::UNSPECIFIED, *port)).await?],
+            ));
         }
-        Self::bind_listeners(sandbox, domain, agent_port, listeners, checkpoint, telemetry, forward).await
+        Self::bind_listeners(
+            sandbox, domain, agent_port, listeners, checkpoint, telemetry, forward,
+        )
+        .await
     }
 
     /// Embedded runtimes bind the host policy's addresses before handing listeners to the agent.
@@ -119,7 +137,10 @@ impl Ports {
         forward: Option<Arc<dyn crate::guest::Forward>>,
     ) -> std::io::Result<Arc<Self>> {
         let ports = listeners.iter().map(|(port, _)| *port).collect::<Vec<_>>();
-        if ports.len() > usize::from(MAX_SPARE_PORTS) || ports.contains(&agent_port) || ports.contains(&0) {
+        if ports.len() > usize::from(MAX_SPARE_PORTS)
+            || ports.contains(&agent_port)
+            || ports.contains(&0)
+        {
             return Err(std::io::ErrorKind::InvalidInput.into());
         }
         let restored: PortState = match &checkpoint {
@@ -140,12 +161,20 @@ impl Ports {
         let mut slots = Vec::new();
         let mut tasks = Vec::new();
         for (index, (port, listeners)) in listeners.into_iter().enumerate() {
-            let target = watch::channel(
-                restored.targets.get(index).copied().flatten().map(|port| Target { port, session: None }),
-            )
+            let target = watch::channel(restored.targets.get(index).copied().flatten().map(
+                |port| Target {
+                    port,
+                    session: None,
+                },
+            ))
             .0;
             for listener in listeners {
-                tasks.push(tokio::spawn(serve(listener, target.subscribe(), telemetry.clone(), forward.clone())));
+                tasks.push(tokio::spawn(serve(
+                    listener,
+                    target.subscribe(),
+                    telemetry.clone(),
+                    forward.clone(),
+                )));
             }
             slots.push(Slot { port, target });
         }
@@ -171,7 +200,10 @@ impl Ports {
     }
 
     fn persist(&self, held: &[Slot], changed: usize, value: Option<u16>) -> Result<(), PortError> {
-        let revision = self.revision().checked_add(1).ok_or(PortError::Persistence)?;
+        let revision = self
+            .revision()
+            .checked_add(1)
+            .ok_or(PortError::Persistence)?;
         if revision > state::MAX_REVISION {
             return Err(PortError::Persistence);
         }
@@ -180,7 +212,12 @@ impl Ports {
             // after a stop/restart. A paused container keeps them in memory with its SSH keys.
             let mut targets: Vec<_> = held
                 .iter()
-                .map(|s| s.target.borrow().as_ref().and_then(|t| t.session.is_none().then_some(t.port)))
+                .map(|s| {
+                    s.target
+                        .borrow()
+                        .as_ref()
+                        .and_then(|t| t.session.is_none().then_some(t.port))
+                })
                 .collect();
             targets[changed] = value;
             state::write(data, PORTS_PATH, &PortState { revision, targets }, true)
@@ -193,16 +230,32 @@ impl Ports {
 
     /// A VM fork with memory exposes its ports under its own sandbox's name.
     pub(crate) fn rename(&self, sandbox: String) {
-        *self.sandbox.write().unwrap_or_else(std::sync::PoisonError::into_inner) = sandbox;
+        *self
+            .sandbox
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = sandbox;
     }
 
     fn view(&self, slot: &Slot, target: u16) -> Exposed {
-        let sandbox = self.sandbox.read().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
+        let sandbox = self
+            .sandbox
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
         let url = self.public_origin.read().unwrap().as_ref().map_or_else(
             || format!("https://{sandbox}-{target}.{}", self.domain),
-            |origin| format!("{}/sandboxes/{sandbox}/ports/{target}", origin.trim_end_matches('/')),
+            |origin| {
+                format!(
+                    "{}/sandboxes/{sandbox}/ports/{target}",
+                    origin.trim_end_matches('/')
+                )
+            },
         );
-        Exposed { port: target, slot: slot.port, url }
+        Exposed {
+            port: target,
+            slot: slot.port,
+            url,
+        }
     }
 
     pub async fn snapshot(&self) -> PortState {
@@ -212,7 +265,10 @@ impl Ports {
             targets: held
                 .iter()
                 .map(|slot| {
-                    slot.target.borrow().as_ref().and_then(|target| target.session.is_none().then_some(target.port))
+                    slot.target
+                        .borrow()
+                        .as_ref()
+                        .and_then(|target| target.session.is_none().then_some(target.port))
                 })
                 .collect(),
         }
@@ -223,7 +279,13 @@ impl Ports {
             .lock()
             .await
             .iter()
-            .filter_map(|s| s.target.borrow().as_ref().filter(|t| t.session.is_none()).map(|t| self.view(s, t.port)))
+            .filter_map(|s| {
+                s.target
+                    .borrow()
+                    .as_ref()
+                    .filter(|t| t.session.is_none())
+                    .map(|t| self.view(s, t.port))
+            })
             .collect()
     }
 
@@ -232,23 +294,36 @@ impl Ports {
         if target == 0
             || target == self.agent_port
             || held.iter().any(|s| {
-                s.port == target || s.target.borrow().as_ref().is_some_and(|t| t.port == target && t.session.is_some())
+                s.port == target
+                    || s.target
+                        .borrow()
+                        .as_ref()
+                        .is_some_and(|t| t.port == target && t.session.is_some())
             })
         {
             return Err(PortError::Invalid);
         }
-        if let Some(slot) =
-            held.iter().find(|s| s.target.borrow().as_ref().is_some_and(|t| t.port == target && t.session.is_none()))
-        {
+        if let Some(slot) = held.iter().find(|s| {
+            s.target
+                .borrow()
+                .as_ref()
+                .is_some_and(|t| t.port == target && t.session.is_none())
+        }) {
             return Ok(self.view(slot, target));
         }
         if held.iter().filter(|s| s.target.borrow().is_some()).count() >= usize::from(allowed) {
             return Err(PortError::NoSparePort);
         }
-        let index = held.iter().position(|s| s.target.borrow().is_none()).ok_or(PortError::NoSparePort)?;
+        let index = held
+            .iter()
+            .position(|s| s.target.borrow().is_none())
+            .ok_or(PortError::NoSparePort)?;
         self.persist(&held, index, Some(target))?;
         let slot = &held[index];
-        slot.target.send_replace(Some(Target { port: target, session: None }));
+        slot.target.send_replace(Some(Target {
+            port: target,
+            session: None,
+        }));
         Ok(self.view(slot, target))
     }
 
@@ -263,40 +338,71 @@ impl Ports {
 
     pub async fn unexpose(&self, target: u16) -> Result<(), PortError> {
         let held = self.held.lock().await;
-        if held.iter().any(|s| s.target.borrow().as_ref().is_some_and(|t| t.port == target && t.session.is_some())) {
+        if held.iter().any(|s| {
+            s.target
+                .borrow()
+                .as_ref()
+                .is_some_and(|t| t.port == target && t.session.is_some())
+        }) {
             return Err(PortError::Invalid);
         }
-        if let Some(index) = held.iter().position(|s| s.target.borrow().as_ref().is_some_and(|t| t.port == target)) {
+        if let Some(index) = held
+            .iter()
+            .position(|s| s.target.borrow().as_ref().is_some_and(|t| t.port == target))
+        {
             self.persist(&held, index, None)?;
             held[index].target.send_replace(None);
         }
         Ok(())
     }
 
-    pub(crate) async fn expose_ssh(&self, target: u16, session: &str, allowed: u16) -> Result<u16, PortError> {
+    pub(crate) async fn expose_ssh(
+        &self,
+        target: u16,
+        session: &str,
+        allowed: u16,
+    ) -> Result<u16, PortError> {
         let held = self.held.lock().await;
         if target == 0
             || target == self.agent_port
-            || held
-                .iter()
-                .any(|slot| slot.port == target || slot.target.borrow().as_ref().is_some_and(|t| t.port == target))
+            || held.iter().any(|slot| {
+                slot.port == target
+                    || slot
+                        .target
+                        .borrow()
+                        .as_ref()
+                        .is_some_and(|t| t.port == target)
+            })
         {
             return Err(PortError::Invalid);
         }
-        if held.iter().filter(|slot| slot.target.borrow().is_some()).count() >= usize::from(allowed) {
+        if held
+            .iter()
+            .filter(|slot| slot.target.borrow().is_some())
+            .count()
+            >= usize::from(allowed)
+        {
             return Err(PortError::NoSparePort);
         }
-        let index = held.iter().position(|slot| slot.target.borrow().is_none()).ok_or(PortError::NoSparePort)?;
+        let index = held
+            .iter()
+            .position(|slot| slot.target.borrow().is_none())
+            .ok_or(PortError::NoSparePort)?;
         self.persist(&held, index, None)?;
-        held[index].target.send_replace(Some(Target { port: target, session: Some(session.into()) }));
+        held[index].target.send_replace(Some(Target {
+            port: target,
+            session: Some(session.into()),
+        }));
         Ok(held[index].port)
     }
     pub(crate) async fn unexpose_ssh(&self, session: &str) -> Result<(), PortError> {
         let held = self.held.lock().await;
-        if let Some(index) = held
-            .iter()
-            .position(|slot| slot.target.borrow().as_ref().is_some_and(|t| t.session.as_deref() == Some(session)))
-        {
+        if let Some(index) = held.iter().position(|slot| {
+            slot.target
+                .borrow()
+                .as_ref()
+                .is_some_and(|t| t.session.as_deref() == Some(session))
+        }) {
             self.persist(&held, index, None)?;
             held[index].target.send_replace(None);
         }
@@ -349,7 +455,9 @@ async fn serve(
                     TcpStream::connect((std::net::Ipv4Addr::LOCALHOST, port)),
                 )
                 .await;
-                let Ok(Ok(mut upstream)) = connected else { return };
+                let Ok(Ok(mut upstream)) = connected else {
+                    return;
+                };
                 let _ = upstream.set_nodelay(true);
                 if upstream.write_all(&header).await.is_err() {
                     return;
@@ -363,7 +471,11 @@ async fn serve(
     }
 }
 
-async fn forward_header(stream: &mut TcpStream, target: u16, session: Option<&str>) -> std::io::Result<Vec<u8>> {
+async fn forward_header(
+    stream: &mut TcpStream,
+    target: u16,
+    session: Option<&str>,
+) -> std::io::Result<Vec<u8>> {
     // A reused spare must never send an old hostname to its new target. The edge names the
     // logical target in this bounded HTTP preface, which is stripped before reaching the app.
     const MAX_HEADER: usize = 64 * 1024;
@@ -387,7 +499,9 @@ async fn forward_header(stream: &mut TcpStream, target: u16, session: Option<&st
     };
     let mut fields = [httparse::EMPTY_HEADER; 128];
     let mut request = httparse::Request::new(&mut fields);
-    request.parse(&input[..length]).map_err(|_| std::io::ErrorKind::InvalidInput)?;
+    request
+        .parse(&input[..length])
+        .map_err(|_| std::io::ErrorKind::InvalidInput)?;
     let assigned = request
         .headers
         .iter()
@@ -401,16 +515,26 @@ async fn forward_header(stream: &mut TcpStream, target: u16, session: Option<&st
         let requested = request
             .headers
             .iter()
-            .find(|h| h.name.eq_ignore_ascii_case(crate::contract::SSH_FORWARD_HEADER))
+            .find(|h| {
+                h.name
+                    .eq_ignore_ascii_case(crate::contract::SSH_FORWARD_HEADER)
+            })
             .and_then(|h| std::str::from_utf8(h.value).ok());
         if request.method != Some("CONNECT") || requested != Some(session) {
             return Err(std::io::ErrorKind::PermissionDenied.into());
         }
         return Ok(input[length..].to_vec());
     }
-    let line = input.windows(2).position(|p| p == b"\r\n").ok_or(std::io::ErrorKind::InvalidInput)?;
+    let line = input
+        .windows(2)
+        .position(|p| p == b"\r\n")
+        .ok_or(std::io::ErrorKind::InvalidInput)?;
     let mut forwarded = input[..line + 2].to_vec();
-    for header in request.headers.iter().filter(|h| !h.name.eq_ignore_ascii_case(crate::contract::FORWARD_HEADER)) {
+    for header in request
+        .headers
+        .iter()
+        .filter(|h| !h.name.eq_ignore_ascii_case(crate::contract::FORWARD_HEADER))
+    {
         forwarded.extend_from_slice(header.name.as_bytes());
         forwarded.extend_from_slice(b": ");
         forwarded.extend_from_slice(header.value);
@@ -444,13 +568,35 @@ mod ssh_tests {
             crate::contract::FORWARD_HEADER,
             crate::contract::SSH_FORWARD_HEADER
         );
-        assert_eq!(preface(Some("lease-one"), header.as_bytes().to_vec()).await.unwrap(), b"SSH-2.0-client\r\n");
         assert_eq!(
-            preface(Some("lease-two"), header.as_bytes().to_vec()).await.unwrap_err().kind(),
+            preface(Some("lease-one"), header.as_bytes().to_vec())
+                .await
+                .unwrap(),
+            b"SSH-2.0-client\r\n"
+        );
+        assert_eq!(
+            preface(Some("lease-two"), header.as_bytes().to_vec())
+                .await
+                .unwrap_err()
+                .kind(),
             std::io::ErrorKind::PermissionDenied
         );
-        assert!(preface(Some("lease-one"), header.replace("2222", "2223").into_bytes()).await.is_err());
-        assert!(preface(Some("lease-one"), header.replace("CONNECT", "GET").into_bytes()).await.is_err());
+        assert!(
+            preface(
+                Some("lease-one"),
+                header.replace("2222", "2223").into_bytes()
+            )
+            .await
+            .is_err()
+        );
+        assert!(
+            preface(
+                Some("lease-one"),
+                header.replace("CONNECT", "GET").into_bytes()
+            )
+            .await
+            .is_err()
+        );
     }
     #[tokio::test]
     async fn raw_ssh_slots_are_not_http_assignments_or_restored_state() {
@@ -460,7 +606,10 @@ mod ssh_tests {
         let ports = Ports {
             forward: None,
             public_origin: Default::default(),
-            held: Mutex::new(vec![Slot { port: AGENT_PORT + 1, target }]),
+            held: Mutex::new(vec![Slot {
+                port: AGENT_PORT + 1,
+                target,
+            }]),
             sandbox: std::sync::RwLock::new("one".into()),
             domain: "example.test".into(),
             agent_port: AGENT_PORT,
@@ -469,13 +618,26 @@ mod ssh_tests {
             telemetry: Arc::default(),
             tasks: Vec::new(),
         };
-        assert_eq!(ports.expose_ssh(AGENT_PORT + 2, "lease", 1).await.unwrap(), AGENT_PORT + 1);
+        assert_eq!(
+            ports.expose_ssh(AGENT_PORT + 2, "lease", 1).await.unwrap(),
+            AGENT_PORT + 1
+        );
         assert!(ports.list().await.is_empty());
         let snapshot = ports.snapshot().await;
-        assert_eq!(snapshot.targets, vec![None], "SSH leases stay out of HTTP routing metadata");
+        assert_eq!(
+            snapshot.targets,
+            vec![None],
+            "SSH leases stay out of HTTP routing metadata"
+        );
         assert_eq!(snapshot.revision, ports.revision());
-        assert!(matches!(ports.expose(AGENT_PORT + 2, 1).await, Err(PortError::Invalid)));
-        assert!(matches!(ports.unexpose(AGENT_PORT + 2).await, Err(PortError::Invalid)));
+        assert!(matches!(
+            ports.expose(AGENT_PORT + 2, 1).await,
+            Err(PortError::Invalid)
+        ));
+        assert!(matches!(
+            ports.unexpose(AGENT_PORT + 2).await,
+            Err(PortError::Invalid)
+        ));
         let saved: PortState = state::read(&data, PORTS_PATH).unwrap();
         assert_eq!(saved.targets, vec![None]);
         ports.unexpose_ssh("lease").await.unwrap();

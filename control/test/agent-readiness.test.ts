@@ -15,7 +15,9 @@ import { publicContext } from './public-context.ts'
 
 test('cold route readiness leaves admission for a separate command client', async () => {
   const c = await publicContext()
-  const made = await (await c.request('/sandboxes', 'POST', { image: 'alpine:3.22' })).json()
+  const made = await (
+    await c.request('/sandboxes', 'POST', { image: 'alpine:3.22' })
+  ).json()
   const peer = c.peers.get(made.id)
   if (!peer) throw Error('Missing agent protocol peer')
   peer.table.apply({ routes: [] })
@@ -37,9 +39,16 @@ test('cold route readiness leaves admission for a separate command client', asyn
     session: () => {},
   })
   c.agents.localOrigin = `http://127.0.0.1:${(listener.address() as AddressInfo).port}`
-  const publish = setTimeout(() => peer.table.apply({ routes: [peer.route] }), SECOND_MS)
+  const publish = setTimeout(
+    () => peer.table.apply({ routes: [peer.route] }),
+    SECOND_MS,
+  )
   try {
-    const credential = await c.agents.token(made.id, 'default', 'http://127.0.0.1/v1')
+    const credential = await c.agents.token(
+      made.id,
+      'default',
+      'http://127.0.0.1/v1',
+    )
     // Node's agent:false forces a new connection, as the separate CLI process uses in quickstart.
     const status = await new Promise<number | undefined>((resolve, reject) => {
       const call = request(
@@ -47,7 +56,10 @@ test('cold route readiness leaves admission for a separate command client', asyn
         {
           method: 'POST',
           agent: false,
-          headers: { authorization: `Bearer ${credential.token}`, 'content-type': 'application/json' },
+          headers: {
+            authorization: `Bearer ${credential.token}`,
+            'content-type': 'application/json',
+          },
         },
         (response) => {
           response.resume()
@@ -67,8 +79,12 @@ test('cold route readiness leaves admission for a separate command client', asyn
       call.end(JSON.stringify({ command: ['echo', 'hello'] }))
     })
     expect(status).toBe(StatusCodes.CREATED)
-    expect(peer.calls.filter((call) => call === 'POST /_hermitbox/processes')).toHaveLength(1)
-    expect([...gate.sweep()].filter(([key]) => key.startsWith('address-rate '))).toEqual([])
+    expect(
+      peer.calls.filter((call) => call === 'POST /_hermitbox/processes'),
+    ).toHaveLength(1)
+    expect(
+      [...gate.sweep()].filter(([key]) => key.startsWith('address-rate ')),
+    ).toEqual([])
   } finally {
     clearTimeout(publish)
     listener.closeClients()

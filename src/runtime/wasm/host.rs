@@ -28,7 +28,10 @@ pub(super) async fn start(
     ingress: Arc<tokio::sync::Semaphore>,
     owner: (u32, u32),
 ) -> Result<Live, RuntimeError> {
-    let boot = spec.agent.as_ref().ok_or_else(|| super::error("Wasm requires the agent"))?;
+    let boot = spec
+        .agent
+        .as_ref()
+        .ok_or_else(|| super::error("Wasm requires the agent"))?;
     let secret = spec
         .env
         .iter()
@@ -57,9 +60,19 @@ pub(super) async fn start(
     .await
     .map_err(super::error)?;
     ports.set_public_origin(boot.public_origin.clone());
-    let environment = spec.env.iter().filter(|(name, _)| name != &boot.secret_env).cloned().collect();
+    let environment = spec
+        .env
+        .iter()
+        .filter(|(name, _)| name != &boot.secret_env)
+        .cloned()
+        .collect();
     let status = Arc::new(std::sync::atomic::AtomicU8::new(super::VM_RUNNING));
-    let guest = Arc::new(super::process::Guest::new(vm.clone(), environment, spec.mount_path.clone(), status.clone()));
+    let guest = Arc::new(super::process::Guest::new(
+        vm.clone(),
+        environment,
+        spec.mount_path.clone(),
+        status.clone(),
+    ));
     let agent = Arc::new(Agent {
         vm_resources: false,
         file_tasks: Default::default(),
@@ -78,18 +91,33 @@ pub(super) async fn start(
     });
     let mut servers = Vec::new();
     for listener in listeners(agent_binding).await? {
-        servers.push(super::frontend::Frontend::start(listener, hermitbox_agent::server::router(agent.clone())));
+        servers.push(super::frontend::Frontend::start(
+            listener,
+            hermitbox_agent::server::router(agent.clone()),
+        ));
     }
     for binding in &spec.ports {
-        if binding.container_port == boot.agent_port || boot.spare_ports.contains(&binding.container_port) {
+        if binding.container_port == boot.agent_port
+            || boot.spare_ports.contains(&binding.container_port)
+        {
             continue;
         }
         for listener in listeners(binding).await? {
-            servers.push(super::frontend::Frontend::forward(listener, network.clone(), binding.container_port));
+            servers.push(super::frontend::Frontend::forward(
+                listener,
+                network.clone(),
+                binding.container_port,
+            ));
         }
     }
-    let mut live =
-        Live { vm, agent, entrypoint: None, status, servers: Mutex::new(servers), tasks: Mutex::new(Vec::new()) };
+    let mut live = Live {
+        vm,
+        agent,
+        entrypoint: None,
+        status,
+        servers: Mutex::new(servers),
+        tasks: Mutex::new(Vec::new()),
+    };
     if !boot.keep_alive
         && let Some(argv) = spec.entrypoint.as_ref().filter(|argv| !argv.is_empty())
     {
@@ -100,7 +128,11 @@ pub(super) async fn start(
                 Start {
                     command: Command::Argv(argv.clone()),
                     env: Default::default(),
-                    cwd: Some(spec.workdir.clone().unwrap_or_else(|| spec.mount_path.clone())),
+                    cwd: Some(
+                        spec.workdir
+                            .clone()
+                            .unwrap_or_else(|| spec.mount_path.clone()),
+                    ),
                     stdin: false,
                     pty: false,
                     cols: None,
@@ -114,21 +146,33 @@ pub(super) async fn start(
         process.attach_log(live.agent.logs.clone()).await;
         live.entrypoint = Some(process);
     }
-    live.tasks.lock().unwrap().push(tokio::spawn(activity_task(live.agent.clone())));
+    live.tasks
+        .lock()
+        .unwrap()
+        .push(tokio::spawn(activity_task(live.agent.clone())));
     Ok(live)
 }
 
 fn binding(spec: &ContainerSpec, logical: u16) -> Result<&super::PortBinding, RuntimeError> {
-    spec.ports.iter().find(|p| p.container_port == logical).ok_or_else(|| super::error("Missing wasm host port"))
+    spec.ports
+        .iter()
+        .find(|p| p.container_port == logical)
+        .ok_or_else(|| super::error("Missing wasm host port"))
 }
 
-async fn listeners(binding: &super::PortBinding) -> Result<Vec<tokio::net::TcpListener>, RuntimeError> {
+async fn listeners(
+    binding: &super::PortBinding,
+) -> Result<Vec<tokio::net::TcpListener>, RuntimeError> {
     if binding.host_ips.is_empty() {
         return Err(super::error("Missing wasm host binding address"));
     }
     let mut listeners = Vec::new();
     for ip in &binding.host_ips {
-        listeners.push(tokio::net::TcpListener::bind((*ip, binding.host_port)).await.map_err(super::error)?);
+        listeners.push(
+            tokio::net::TcpListener::bind((*ip, binding.host_port))
+                .await
+                .map_err(super::error)?,
+        );
     }
     Ok(listeners)
 }
@@ -211,7 +255,11 @@ mod tests {
         let address = bound[0].local_addr().unwrap();
         assert_eq!(address.ip(), ip);
         assert!(tokio::net::TcpStream::connect(address).await.is_ok());
-        assert!(tokio::net::TcpStream::connect((std::net::Ipv4Addr::LOCALHOST, address.port())).await.is_err());
+        assert!(
+            tokio::net::TcpStream::connect((std::net::Ipv4Addr::LOCALHOST, address.port()))
+                .await
+                .is_err()
+        );
         binding.host_ips.clear();
         assert!(listeners(&binding).await.is_err());
     }

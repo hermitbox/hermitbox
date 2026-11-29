@@ -125,7 +125,10 @@ impl std::fmt::Debug for ContainerSpec {
         f.debug_struct("ContainerSpec")
             .field("name", &self.name)
             .field("image", &self.image)
-            .field("env", &self.env.iter().map(|(k, _)| k.as_str()).collect::<Vec<_>>())
+            .field(
+                "env",
+                &self.env.iter().map(|(k, _)| k.as_str()).collect::<Vec<_>>(),
+            )
             .field("memory_bytes", &self.memory_bytes)
             .field("nano_cpus", &self.nano_cpus)
             .field("ports", &self.ports)
@@ -350,7 +353,9 @@ pub struct DataCopyLease {
 
 impl DataCopyLease {
     pub fn new(release: impl Future<Output = Result<(), RuntimeError>> + Send + 'static) -> Self {
-        Self { release: Box::pin(release) }
+        Self {
+            release: Box::pin(release),
+        }
     }
 
     pub(crate) fn local(guard: impl Send + 'static) -> Self {
@@ -390,7 +395,11 @@ pub trait ContainerRuntime: Send + Sync + 'static {
         false
     }
     fn isolation(&self) -> &'static str {
-        if self.is_process() { "process" } else { "container" }
+        if self.is_process() {
+            "process"
+        } else {
+            "container"
+        }
     }
     fn uses_host_ports(&self) -> bool {
         self.is_process() || self.is_wasm()
@@ -403,7 +412,11 @@ pub trait ContainerRuntime: Send + Sync + 'static {
         false
     }
     /// Held through a data walk; a backend may fence writable compute with a kernel lease.
-    async fn data_copy_lease(&self, _sandbox: &str, _data: &std::path::Path) -> Result<DataCopyLease, RuntimeError> {
+    async fn data_copy_lease(
+        &self,
+        _sandbox: &str,
+        _data: &std::path::Path,
+    ) -> Result<DataCopyLease, RuntimeError> {
         Ok(DataCopyLease::local(()))
     }
     fn uses_remote_data(&self) -> bool {
@@ -426,10 +439,14 @@ pub trait ContainerRuntime: Send + Sync + 'static {
         _image: &str,
         _target_image: &str,
     ) -> Result<(), RuntimeError> {
-        Err(RuntimeError::Unavailable("This backend has no fork with memory".into()))
+        Err(RuntimeError::Unavailable(
+            "This backend has no fork with memory".into(),
+        ))
     }
     async fn data_service(&self, _request: files::Request) -> Result<files::Service, RuntimeError> {
-        Err(RuntimeError::Other("This backend has no remote file service".into()))
+        Err(RuntimeError::Other(
+            "This backend has no remote file service".into(),
+        ))
     }
     fn data_path(&self, root: &std::path::Path) -> PathBuf {
         root.into()
@@ -442,21 +459,31 @@ pub trait ContainerRuntime: Send + Sync + 'static {
         false
     }
     async fn native_browser(&self, _binary: &std::path::Path) -> Result<(), RuntimeError> {
-        Err(RuntimeError::Other("Native process browser is unavailable on this backend".into()))
+        Err(RuntimeError::Other(
+            "Native process browser is unavailable on this backend".into(),
+        ))
     }
     async fn native_desktop(&self, _binary: &std::path::Path) -> Result<(), RuntimeError> {
-        Err(RuntimeError::Other("This runtime does not provide a native process desktop".into()))
+        Err(RuntimeError::Other(
+            "This runtime does not provide a native process desktop".into(),
+        ))
     }
     /// The namespaced process mode for this agent executable, or why it is off here.
     async fn process_namespaces(&self, _binary: &std::path::Path) -> Result<(), RuntimeError> {
-        Err(RuntimeError::Other("Only the process tier has a namespaced mode".into()))
+        Err(RuntimeError::Other(
+            "Only the process tier has a namespaced mode".into(),
+        ))
     }
     fn data_owner(&self, _id: &str) -> Result<Option<(u32, u32)>, RuntimeError> {
         Ok(None)
     }
     /// Before existing compute starts again: refuses when this backend cannot give its workload
     /// identity the data directory as it is now. Reads only.
-    async fn check_data_owner(&self, _name: &str, _data_dir: &std::path::Path) -> Result<(), RuntimeError> {
+    async fn check_data_owner(
+        &self,
+        _name: &str,
+        _data_dir: &std::path::Path,
+    ) -> Result<(), RuntimeError> {
         Ok(())
     }
     fn supports_agent(&self) -> bool {
@@ -499,7 +526,9 @@ pub trait ContainerRuntime: Send + Sync + 'static {
         _name: &str,
         _labels: &BTreeMap<String, String>,
     ) -> Result<(), RuntimeError> {
-        Err(RuntimeError::Other("This runtime has no internal network".into()))
+        Err(RuntimeError::Other(
+            "This runtime has no internal network".into(),
+        ))
     }
     async fn resource_limits(&self) -> Result<Option<limits::ResourceLimits>, RuntimeError> {
         Ok(None)
@@ -516,7 +545,10 @@ pub trait ContainerRuntime: Send + Sync + 'static {
     }
     fn tier_unavailable(&self, _tier: &str) {}
     async fn inventory(&self, labels: &[String]) -> Result<Inventory, RuntimeError> {
-        Ok(Inventory { containers: self.list(labels).await?, unavailable: BTreeMap::new() })
+        Ok(Inventory {
+            containers: self.list(labels).await?,
+            unavailable: BTreeMap::new(),
+        })
     }
     async fn info(&self) -> Result<RuntimeInfo, RuntimeError>;
     async fn ensure_network(
@@ -567,9 +599,16 @@ pub trait ContainerRuntime: Send + Sync + 'static {
     ) -> Result<ExecOutput, RuntimeError> {
         self.exec(container, command, timeout, max_output).await
     }
-    fn logs(&self, name: &str, options: LogOptions) -> BoxStream<'static, Result<LogChunk, RuntimeError>>;
+    fn logs(
+        &self,
+        name: &str,
+        options: LogOptions,
+    ) -> BoxStream<'static, Result<LogChunk, RuntimeError>>;
     async fn stats(&self, name: &str) -> Result<Option<RawStats>, RuntimeError>;
-    fn events(&self, label_filters: &[String]) -> BoxStream<'static, Result<RuntimeEvent, RuntimeError>>;
+    fn events(
+        &self,
+        label_filters: &[String],
+    ) -> BoxStream<'static, Result<RuntimeEvent, RuntimeError>>;
 }
 
 /// The tiers an engine serves: containers, and gVisor through the same engine with `runsc`.
@@ -580,12 +619,15 @@ pub(crate) fn engine_tier(tier: &str) -> bool {
 /// RFC 3339 → time, with Docker's "never" (year 1) as None.
 pub(crate) fn parse_time(value: Option<&str>) -> Option<OffsetDateTime> {
     let value = value?;
-    let parsed = OffsetDateTime::parse(value, &time::format_description::well_known::Rfc3339).ok()?;
+    let parsed =
+        OffsetDateTime::parse(value, &time::format_description::well_known::Rfc3339).ok()?;
     (parsed.year() > 1970).then_some(parsed)
 }
 
 pub(crate) fn format_time(value: OffsetDateTime) -> String {
-    value.format(&time::format_description::well_known::Rfc3339).unwrap_or_else(|_| value.unix_timestamp().to_string())
+    value
+        .format(&time::format_description::well_known::Rfc3339)
+        .unwrap_or_else(|_| value.unix_timestamp().to_string())
 }
 
 #[cfg(test)]

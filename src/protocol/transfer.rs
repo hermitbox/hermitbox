@@ -57,7 +57,12 @@ pub struct ExportRequest {
 /// Top-level names a request may leave out of an archive: plain names, nothing that leads
 /// elsewhere.
 pub(crate) fn validate_exclude(exclude: &[String]) -> Result<(), Vec<FieldError>> {
-    let bad = |problem: &str| Err(vec![FieldError { field: "exclude".into(), problem: problem.into() }]);
+    let bad = |problem: &str| {
+        Err(vec![FieldError {
+            field: "exclude".into(),
+            problem: problem.into(),
+        }])
+    };
     if exclude.len() > 64 {
         return bad("at most 64 names");
     }
@@ -113,9 +118,16 @@ impl PartsTarget {
         }
         let most = MAX_PARTS;
         if self.urls.is_empty() || self.urls.len() as u64 > most {
-            errors.push(FieldError { field: "parts.urls".into(), problem: format!("1 to {most} of them") });
+            errors.push(FieldError {
+                field: "parts.urls".into(),
+                problem: format!("1 to {most} of them"),
+            });
         }
-        if errors.is_empty() { Ok(()) } else { Err(errors) }
+        if errors.is_empty() {
+            Ok(())
+        } else {
+            Err(errors)
+        }
     }
 
     /// How many bytes these parts carry at most.
@@ -207,12 +219,18 @@ impl TryFrom<RestoreRequest> for RestoreSource {
 
     fn try_from(request: RestoreRequest) -> Result<Self, Self::Error> {
         match (request.url, request.snapshot, request.fork) {
-            (Some(url), None, None) => Ok(Self::Url { url, sha256: request.sha256 }),
-            (None, Some(snapshot), None) if request.sha256.is_none() => Ok(Self::Snapshot(snapshot)),
-            (None, None, Some(fork)) if request.sha256.is_none() => Ok(Self::Fork(fork)),
-            (None, Some(_), None) | (None, None, Some(_)) => {
-                Err(vec![FieldError { field: "sha256".into(), problem: "is for an archive's URL".into() }])
+            (Some(url), None, None) => Ok(Self::Url {
+                url,
+                sha256: request.sha256,
+            }),
+            (None, Some(snapshot), None) if request.sha256.is_none() => {
+                Ok(Self::Snapshot(snapshot))
             }
+            (None, None, Some(fork)) if request.sha256.is_none() => Ok(Self::Fork(fork)),
+            (None, Some(_), None) | (None, None, Some(_)) => Err(vec![FieldError {
+                field: "sha256".into(),
+                problem: "is for an archive's URL".into(),
+            }]),
             _ => Err(vec![FieldError {
                 field: "url".into(),
                 problem: "send a url, a snapshot or a fork, one of them".into(),
@@ -224,9 +242,11 @@ impl TryFrom<RestoreRequest> for RestoreSource {
 impl fmt::Debug for RestoreSource {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Url { url, sha256 } => {
-                f.debug_struct("Url").field("url", &redact(url)).field("sha256", sha256).finish()
-            }
+            Self::Url { url, sha256 } => f
+                .debug_struct("Url")
+                .field("url", &redact(url))
+                .field("sha256", sha256)
+                .finish(),
             Self::Snapshot(snapshot) => f.debug_tuple("Snapshot").field(snapshot).finish(),
             Self::Fork(fork) => f.debug_tuple("Fork").field(fork).finish(),
         }
@@ -371,7 +391,9 @@ mod tests {
     #[test]
     fn signatures_never_reach_a_log() {
         assert_eq!(
-            redact("https://r2.example/archives/a.tar.gz?X-Amz-Signature=secret&X-Amz-Credential=key"),
+            redact(
+                "https://r2.example/archives/a.tar.gz?X-Amz-Signature=secret&X-Amz-Credential=key"
+            ),
             "https://r2.example/archives/a.tar.gz"
         );
     }
@@ -379,14 +401,23 @@ mod tests {
     #[test]
     fn a_restore_names_one_source_and_a_fork_names_its_workload_and_snapshot() {
         let source = |body: serde_json::Value| {
-            RestoreSource::try_from(serde_json::from_value::<RestoreRequest>(body).unwrap()).map_err(|_| ())
+            RestoreSource::try_from(serde_json::from_value::<RestoreRequest>(body).unwrap())
+                .map_err(|_| ())
         };
         let fork = serde_json::json!({"workload": "source", "snapshot": "0b6f1f2e-6a47-4c9a-9a39-2f4ac7e51f10"});
-        assert!(matches!(source(serde_json::json!({"fork": fork})), Ok(RestoreSource::Fork(_))));
-        assert!(source(serde_json::json!({"fork": fork, "url": "https://store.example/a"})).is_err());
+        assert!(matches!(
+            source(serde_json::json!({"fork": fork})),
+            Ok(RestoreSource::Fork(_))
+        ));
+        assert!(
+            source(serde_json::json!({"fork": fork, "url": "https://store.example/a"})).is_err()
+        );
         assert!(source(serde_json::json!({"fork": fork, "snapshot": fork["snapshot"]})).is_err());
         assert!(source(serde_json::json!({"fork": fork, "sha256": "ab"})).is_err());
         let unknown = serde_json::json!({"fork": {"workload": "source", "snapshot": fork["snapshot"], "memory": true}});
-        assert!(serde_json::from_value::<RestoreRequest>(unknown).is_err(), "a fork names nothing else");
+        assert!(
+            serde_json::from_value::<RestoreRequest>(unknown).is_err(),
+            "a fork names nothing else"
+        );
     }
 }

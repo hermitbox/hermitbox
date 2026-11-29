@@ -21,7 +21,9 @@ test(
       for (const url of urls) {
         const response = await c.app(url)
         expect(response.status).toBe(StatusCodes.OK)
-        expect(await response.json()).toEqual({ message: 'Welcome to hermitbox' })
+        expect(await response.json()).toEqual({
+          message: 'Welcome to hermitbox',
+        })
       }
       const release = await box.run([
         'sh',
@@ -44,14 +46,22 @@ done
 exit 1`,
       ])
       expect(release.code).toBe(0)
-      expect(JSON.parse(release.stdout)).toEqual({ message: 'Welcome to hermitbox' })
+      expect(JSON.parse(release.stdout)).toEqual({
+        message: 'Welcome to hermitbox',
+      })
       const file = 'lib/hermitbox_web/greeting_controller.ex'
       const source = await box.read(file)
-      await box.write(file, source.replace('Welcome to hermitbox', 'Edited Phoenix route'))
+      await box.write(
+        file,
+        source.replace('Welcome to hermitbox', 'Edited Phoenix route'),
+      )
       for (const url of urls) {
         await until('Phoenix controller reloads', async () => {
           const response = await c.app(url)
-          return response.ok && (await response.json()).message === 'Edited Phoenix route'
+          return (
+            response.ok &&
+            (await response.json()).message === 'Edited Phoenix route'
+          )
         })
       }
     })

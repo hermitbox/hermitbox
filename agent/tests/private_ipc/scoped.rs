@@ -25,11 +25,20 @@ pub(super) fn observe(supported: bool) -> Value {
     let directory = tempfile::tempdir().unwrap();
     if !supported {
         let output = super::restricted(directory.path())
-            .args(["restricted", "/usr/bin/python3", "-c", "print('filesystem-only')"])
+            .args([
+                "restricted",
+                "/usr/bin/python3",
+                "-c",
+                "print('filesystem-only')",
+            ])
             .output()
             .unwrap();
         if hermitbox_agent::process_capabilities::probe().filesystem {
-            assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+            assert!(
+                output.status.success(),
+                "{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
             assert_eq!(output.stdout, b"filesystem-only\n");
         } else {
             assert!(!output.status.success());
@@ -78,8 +87,14 @@ sys.stdin.read(1)
         let result = BufReader::new(stdout).read_line(&mut line);
         let _ = tx.send(result.map(|_| line));
     });
-    let ready = rx.recv_timeout(Duration::from_secs(5)).expect("supervisor readiness deadline").unwrap();
-    assert!(!ready.is_empty(), "supervisor exited before its owner control");
+    let ready = rx
+        .recv_timeout(Duration::from_secs(5))
+        .expect("supervisor readiness deadline")
+        .unwrap();
+    assert!(
+        !ready.is_empty(),
+        "supervisor exited before its owner control"
+    );
     let owner: Value = serde_json::from_str(&ready).unwrap();
     assert_eq!(owner["uid"], rustix::process::geteuid().as_raw());
     assert_eq!(owner["ownerReachable"], true);
@@ -103,14 +118,24 @@ else: raise AssertionError('independent supervisor reached owner socket')
         .arg(&name)
         .output()
         .unwrap();
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
     let peer: Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(peer["uid"], owner["uid"]);
     assert_eq!(peer["refused"], true);
     drop(child.0.stdin.take());
     assert!(child.0.wait().unwrap().success());
     let mut stderr = String::new();
-    child.0.stderr.take().unwrap().read_to_string(&mut stderr).unwrap();
+    child
+        .0
+        .stderr
+        .take()
+        .unwrap()
+        .read_to_string(&mut stderr)
+        .unwrap();
     assert!(stderr.is_empty(), "{stderr}");
     json!({"status":"enforced", "owner":owner, "neighbour":peer,
         "unscopedCallerReachable":unscoped_reachable,

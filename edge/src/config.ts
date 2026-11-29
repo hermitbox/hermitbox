@@ -8,9 +8,13 @@ import { SECOND_MS } from '../../control/src/durations.ts'
 import { tracesEndpoint } from '../../control/src/trace-config.ts'
 
 const positive = z.number().positive()
-export function edgeConfig(env: Record<string, string | undefined> = process.env) {
+export function edgeConfig(
+  env: Record<string, string | undefined> = process.env,
+) {
   const n = (key: string, fallback: number) =>
-    env[`HERMITBOX_EDGE_${key}`] === undefined ? fallback : Number(env[`HERMITBOX_EDGE_${key}`])
+    env[`HERMITBOX_EDGE_${key}`] === undefined
+      ? fallback
+      : Number(env[`HERMITBOX_EDGE_${key}`])
   return z
     .object({
       control: z.url(),
@@ -43,13 +47,19 @@ export function edgeConfig(env: Record<string, string | undefined> = process.env
         }),
       }),
     })
-    .refine((value) => Boolean(value.agentTlsCert) === Boolean(value.agentTlsKey), {
-      message: 'Agent TLS requires both a certificate and private key',
-    })
     .refine(
-      (value) => !value.managedApiTls || (!value.httpOnly && value.publicOrigin?.startsWith('https://')),
+      (value) => Boolean(value.agentTlsCert) === Boolean(value.agentTlsKey),
       {
-        message: 'Managed API TLS requires an HTTPS public origin and a TLS edge',
+        message: 'Agent TLS requires both a certificate and private key',
+      },
+    )
+    .refine(
+      (value) =>
+        !value.managedApiTls ||
+        (!value.httpOnly && value.publicOrigin?.startsWith('https://')),
+      {
+        message:
+          'Managed API TLS requires an HTTPS public origin and a TLS edge',
       },
     )
     .parse({

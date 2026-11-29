@@ -4,10 +4,16 @@
 import { readFileSync } from 'node:fs'
 import { isAbsolute, join, relative, sep } from 'node:path'
 import { GUARANTEES, type Guarantee } from '../../control/src/guarantees.ts'
-import { type IsolationDefault, isIsolationDefault } from '../../control/src/isolation.ts'
+import {
+  type IsolationDefault,
+  isIsolationDefault,
+} from '../../control/src/isolation.ts'
 import type { ImageRuntime } from '../../deploy/image-tier.ts'
 import { createPrivateFile, readOwnedJson } from '../../deploy/private-file.ts'
-import { type ProcessLimits, processStart } from '../../deploy/supervisor-process.ts'
+import {
+  type ProcessLimits,
+  processStart,
+} from '../../deploy/supervisor-process.ts'
 import { type ProfileRecord, validProfile } from './up-local-profile.ts'
 import type { LocalPaths } from './up-paths.ts'
 
@@ -33,10 +39,14 @@ export type LocalInstallation = {
   require?: Guarantee[]
 }
 export function readInstallation(paths: LocalPaths) {
-  const record = readOwnedJson<LocalInstallation>(join(paths.config, 'installation.json'))
+  const record = readOwnedJson<LocalInstallation>(
+    join(paths.config, 'installation.json'),
+  )
   if (!record) return
   const below =
-    typeof record.bundle === 'string' ? relative(join(paths.data, 'releases'), record.bundle) : '..'
+    typeof record.bundle === 'string'
+      ? relative(join(paths.data, 'releases'), record.bundle)
+      : '..'
   if (
     !below ||
     below === '..' ||
@@ -49,23 +59,32 @@ export function readInstallation(paths: LocalPaths) {
       (typeof record.engineSocket !== 'string' ||
         !isAbsolute(record.engineSocket) ||
         /[\0\r\n]/.test(record.engineSocket))) ||
-    (record.defaultIsolation !== undefined && !isIsolationDefault(record.defaultIsolation)) ||
+    (record.defaultIsolation !== undefined &&
+      !isIsolationDefault(record.defaultIsolation)) ||
     !/^[a-f0-9]{64}$/.test(record.digest) ||
     !/^\d+\.\d+\.\d+$/.test(record.version) ||
     JSON.stringify(record.paths) !== JSON.stringify(paths) ||
     record.clientConfig !== paths.client ||
-    (record.pendingUserUnit !== undefined && typeof record.pendingUserUnit !== 'string') ||
+    (record.pendingUserUnit !== undefined &&
+      typeof record.pendingUserUnit !== 'string') ||
     (record.require !== undefined &&
-      (!Array.isArray(record.require) || !record.require.every((name) => GUARANTEES.includes(name)))) ||
+      (!Array.isArray(record.require) ||
+        !record.require.every((name) => GUARANTEES.includes(name)))) ||
     (record.profiles !== undefined &&
       (!Array.isArray(record.profiles) ||
         !record.profiles.every((profile) => validProfile(profile, paths.home))))
   )
-    throw new Error('Invalid managed installation; keep its state and inspect installation.json')
+    throw new Error(
+      'Invalid managed installation; keep its state and inspect installation.json',
+    )
   return record
 }
 export function writeInstallation(record: LocalInstallation) {
-  createPrivateFile(join(record.paths.config, 'installation.json'), `${JSON.stringify(record)}\n`, true)
+  createPrivateFile(
+    join(record.paths.config, 'installation.json'),
+    `${JSON.stringify(record)}\n`,
+    true,
+  )
 }
 export function clearPendingUserUnit(record: LocalInstallation) {
   if (record.pendingUserUnit) {

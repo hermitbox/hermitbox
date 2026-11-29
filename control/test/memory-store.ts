@@ -24,7 +24,8 @@ interface Upload {
   parts: Map<number, Buffer>
 }
 
-const etagOf = (bytes: Buffer) => `"${createHash('md5').update(bytes).digest('hex')}"`
+const etagOf = (bytes: Buffer) =>
+  `"${createHash('md5').update(bytes).digest('hex')}"`
 
 /**
  * An object store in memory, for tests that need the archives capability without S3: it keeps
@@ -84,12 +85,17 @@ export class MemoryStore implements ArchiveStore {
       }
       if (request.method === 'GET') this.downloads++
       const range = /^bytes=(\d+)-(\d+)$/.exec(request.headers.range ?? '')
-      const served = range === null ? bytes : bytes.subarray(Number(range[1]), Number(range[2]) + 1)
+      const served =
+        range === null
+          ? bytes
+          : bytes.subarray(Number(range[1]), Number(range[2]) + 1)
       if (range !== null) response.statusCode = StatusCodes.PARTIAL_CONTENT
       response.setHeader('Content-Length', served.length)
       response.end(request.method === 'HEAD' ? undefined : served)
     })
-    await new Promise<void>((resolve) => this.#server?.listen(0, '127.0.0.1', resolve))
+    await new Promise<void>((resolve) =>
+      this.#server?.listen(0, '127.0.0.1', resolve),
+    )
     this.#url = `http://127.0.0.1:${(this.#server.address() as AddressInfo).port}`
   }
 
@@ -117,13 +123,20 @@ export class MemoryStore implements ArchiveStore {
     }
   }
 
-  async presignParts(key: string, sizeBytes: number, most?: number): Promise<PartsUpload> {
+  async presignParts(
+    key: string,
+    sizeBytes: number,
+    most?: number,
+  ): Promise<PartsUpload> {
     const { partSize, count } = partPlan(sizeBytes, most)
     const id = randomUUID()
     this.uploads.set(id, { key, parts: new Map() })
     return {
       partSize,
-      urls: Array.from({ length: count }, (_, index) => `${this.#url}/__parts/${id}/${index + 1}`),
+      urls: Array.from(
+        { length: count },
+        (_, index) => `${this.#url}/__parts/${id}/${index + 1}`,
+      ),
       headers: {},
       complete: async (parts: readonly PutPart[]) => this.#complete(id, parts),
       abort: async () => {
@@ -145,7 +158,8 @@ export class MemoryStore implements ArchiveStore {
 
   async ingestFromUrl(url: string, sha512: string): Promise<string> {
     const response = await fetch(url)
-    if (!response.ok) throw new Error(`Fetching ${url} answered ${response.status}`)
+    if (!response.ok)
+      throw new Error(`Fetching ${url} answered ${response.status}`)
     return this.#keep(Buffer.from(await response.arrayBuffer()), sha512)
   }
 
@@ -170,7 +184,9 @@ export class MemoryStore implements ArchiveStore {
     const bytes = ordered.map((part) => {
       const held = upload.parts.get(part.number)
       if (held === undefined || etagOf(held) !== part.etag)
-        throw new Error(`Part ${part.number} isn't the one put with ${part.etag}`)
+        throw new Error(
+          `Part ${part.number} isn't the one put with ${part.etag}`,
+        )
       return held
     })
     this.objects.set(upload.key, Buffer.concat(bytes))

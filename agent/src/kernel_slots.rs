@@ -8,4 +8,6 @@ use std::{
 };
 
 #[derive(Default)]
-pub(crate) struct KernelSlots(pub(crate) Mutex<HashMap<(String, String), Arc<dyn Any + Send + Sync>>>);
+pub(crate) struct KernelSlots(
+    pub(crate) Mutex<HashMap<(String, String), Arc<dyn Any + Send + Sync>>>,
+);

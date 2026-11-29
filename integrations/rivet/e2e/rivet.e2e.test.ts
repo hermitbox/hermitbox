@@ -6,7 +6,10 @@ import { expect, test } from 'bun:test'
 import { Hermitbox } from 'hermitbox'
 import { createClient } from 'rivetkit/client'
 import { deployment, ready } from '../../../control/e2e/deployment.ts'
-import { deploymentDiagnostics, rivetDiagnostics } from '../../../control/e2e/diagnostics.ts'
+import {
+  deploymentDiagnostics,
+  rivetDiagnostics,
+} from '../../../control/e2e/diagnostics.ts'
 import { freePort, until } from '../../../control/e2e/waits.ts'
 import { MINUTE_MS } from '../../../control/src/durations.ts'
 import type { registry } from '../example/main.ts'
@@ -19,12 +22,18 @@ test.skipIf(!ready)(
       enginePort = await freePort(),
       httpPort = await freePort()
     const child = Bun.spawn(['bun', 'integrations/rivet/example/main.ts'], {
-      env: { ...d.env, RIVET_HTTP_PORT: String(httpPort), RIVET_ENGINE_PORT: String(enginePort) },
+      env: {
+        ...d.env,
+        RIVET_HTTP_PORT: String(httpPort),
+        RIVET_ENGINE_PORT: String(enginePort),
+      },
       stdout: 'inherit',
       stderr: 'inherit',
     })
     const sdk = new Hermitbox({ url: d.control.apiUrl, key: d.credential.key })
-    const client = createClient<typeof registry>({ endpoint: `http://127.0.0.1:${enginePort}` })
+    const client = createClient<typeof registry>({
+      endpoint: `http://127.0.0.1:${enginePort}`,
+    })
     try {
       await until('Rivet engine health', async () => {
         const response = await fetch(`http://127.0.0.1:${enginePort}/health`, {
@@ -37,21 +46,35 @@ test.skipIf(!ready)(
       const box = await agent.make({
         image: 'alpine:3.22',
         resources: { memoryMb: 128 },
-        entrypoint: ['sh', '-c', 'trap "exit 0" TERM; while :; do sleep 1; done'],
+        entrypoint: [
+          'sh',
+          '-c',
+          'trap "exit 0" TERM; while :; do sleep 1; done',
+        ],
       })
-      expect(await agent.exec({ command: ['echo', 'rivet-shell'] }, crypto.randomUUID())).toContainEqual(
+      expect(
+        await agent.exec(
+          { command: ['echo', 'rivet-shell'] },
+          crypto.randomUUID(),
+        ),
+      ).toContainEqual(
         expect.objectContaining({ type: 'stdout', data: 'rivet-shell\n' }),
       )
       expect((await agent.memory()).notes).toContain('session memory')
       await agent.sleep()
       await until(
         'sandbox sleeps with actor',
-        async () => (await sdk.sandbox(box.id, { wake: false })).state === 'sleeping',
+        async () =>
+          (await sdk.sandbox(box.id, { wake: false })).state === 'sleeping',
       )
       expect((await agent.memory()).sandbox).toBe(box.id)
       expect((await sdk.sandbox(box.id, { wake: false })).state).toBe('running')
       const snapshot = await agent.snapshot()
-      const fork = await agent.fork(snapshot.id, { start: false }, crypto.randomUUID())
+      const fork = await agent.fork(
+        snapshot.id,
+        { start: false },
+        crypto.randomUUID(),
+      )
       await (await sdk.sandbox(fork.id, { wake: false })).delete()
       await agent.destroyActor()
       await until(
@@ -76,7 +99,10 @@ test.skipIf(!ready)(
   'agentOS external sandbox backend runs a real process',
   async () => {
     const d = await deployment({ allowedImages: ['rivetdev/sandbox-agent:'] })
-    const client = new Hermitbox({ url: d.control.apiUrl, key: d.credential.key })
+    const client = new Hermitbox({
+      url: d.control.apiUrl,
+      key: d.credential.key,
+    })
     try {
       if (!process.env.HERMITBOX_PATCH_AGENTOS)
         throw new Error('The public agentOS patch must be built first')

@@ -8,8 +8,18 @@
 use super::*;
 
 impl Manager {
-    pub(crate) fn cached_gateway(&self, id: &WorkloadId) -> Option<crate::runtime::egress::activity::Snapshot> {
-        self.state.lock().unwrap().stats.get(id)?.raw.hostname_gateway.clone()
+    pub(crate) fn cached_gateway(
+        &self,
+        id: &WorkloadId,
+    ) -> Option<crate::runtime::egress::activity::Snapshot> {
+        self.state
+            .lock()
+            .unwrap()
+            .stats
+            .get(id)?
+            .raw
+            .hostname_gateway
+            .clone()
     }
     pub(crate) fn cached_metrics(&self, id: &WorkloadId) -> Option<serde_json::Value> {
         let state = self.state.lock().unwrap();
@@ -23,7 +33,10 @@ impl Manager {
     pub async fn stats(self: &Arc<Self>, id: &WorkloadId) -> Result<StatsView, NodeError> {
         let record = self.record(id)?;
         let info = self.observe(&record).await?;
-        let raw = if info.as_ref().is_some_and(|i| i.status == ContainerStatus::Running) {
+        let raw = if info
+            .as_ref()
+            .is_some_and(|i| i.status == ContainerStatus::Running)
+        {
             self.note(self.runtime.stats(&record.container_name).await)?
         } else {
             None
@@ -44,7 +57,11 @@ impl Manager {
             cpu_seconds_total: s.and_then(|s| s.raw.cpu_total_ns).map(|ns| ns as f64 / 1e9),
             cpu_throttled_periods: s.and_then(|s| s.raw.cpu_throttled_periods),
             // The process tier takes a ceiling only where its cgroup holds it; wasm takes none.
-            cpu_limit_millis: if self.runtime.is_wasm() { None } else { record.spec.resources.cpu_millis },
+            cpu_limit_millis: if self.runtime.is_wasm() {
+                None
+            } else {
+                record.spec.resources.cpu_millis
+            },
             memory_bytes: s.and_then(|s| s.raw.memory_usage),
             memory_working_set_bytes: s.and_then(StatsSample::working_set),
             memory_limit_bytes: s.and_then(|s| s.raw.memory_limit),
@@ -65,8 +82,12 @@ impl Manager {
             let (now_ns, then_ns) = (raw.cpu_total_ns?, prev.raw.cpu_total_ns?);
             (dt >= 0.5 && now_ns >= then_ns).then(|| (now_ns - then_ns) as f64 / 1e9 / dt)
         });
-        let sample =
-            StatsSample { measured_at: now_str(), at, raw, cores: cores.or(state.stats.get(id).and_then(|p| p.cores)) };
+        let sample = StatsSample {
+            measured_at: now_str(),
+            at,
+            raw,
+            cores: cores.or(state.stats.get(id).and_then(|p| p.cores)),
+        };
         state.stats.insert(id.clone(), sample.clone());
         sample
     }
@@ -99,9 +120,13 @@ impl Manager {
     /// blocking work off-thread.
     pub(crate) async fn measure_disk(self: &Arc<Self>) {
         let ids: Vec<WorkloadId> = self.state.lock().unwrap().records.keys().cloned().collect();
-        let dirs: Vec<std::path::PathBuf> = ids.iter().map(|id| self.store.snapshots_dir(id)).collect();
+        let dirs: Vec<std::path::PathBuf> =
+            ids.iter().map(|id| self.store.snapshots_dir(id)).collect();
         let snapshots = tokio::task::spawn_blocking(move || {
-            dirs.iter().filter(|d| d.exists()).filter_map(|d| crate::tree::disk_usage(d).ok()).sum::<u64>()
+            dirs.iter()
+                .filter(|d| d.exists())
+                .filter_map(|d| crate::tree::disk_usage(d).ok())
+                .sum::<u64>()
         })
         .await;
         if let Ok(bytes) = snapshots {
@@ -115,15 +140,17 @@ impl Manager {
                 if state.records.contains_key(&id) {
                     state.disk.insert(id.clone(), (bytes, now()));
                 }
-                let over = state
-                    .records
-                    .get(&id)
-                    .is_some_and(|r| bytes > u64::from(r.spec.storage.size_gb) * 1024 * 1024 * 1024);
+                let over = state.records.get(&id).is_some_and(|r| {
+                    bytes > u64::from(r.spec.storage.size_gb) * 1024 * 1024 * 1024
+                });
                 drop(state);
                 if over {
                     self.set_issue(
                         &id,
-                        Issue::new(IssueCode::OverStorage, "data is larger than the size the spec promised"),
+                        Issue::new(
+                            IssueCode::OverStorage,
+                            "data is larger than the size the spec promised",
+                        ),
                     );
                 } else {
                     self.clear_issue(&id, IssueCode::OverStorage);

@@ -9,7 +9,9 @@ import { DATA_BYTES, measure, REPETITIONS, type Samples } from './report.ts'
 export function creation(tier: Isolation): MakeRequest {
   return {
     isolation: tier,
-    ...(tier === 'container' ? { image: process.env.HERMITBOX_IMAGE_TEST ?? 'hermitbox-static-test' } : {}),
+    ...(tier === 'container'
+      ? { image: process.env.HERMITBOX_IMAGE_TEST ?? 'hermitbox-static-test' }
+      : {}),
     units: 1,
     sparePorts: 0,
   }
@@ -30,14 +32,18 @@ export async function cold(c: Context, tier: Isolation, samples: Samples) {
       samples.idle_pss_bytes?.push(idle)
       samples.idle_increment_pss_bytes?.push(idle - baseline)
       const marker = 'shell-ready'
-      const shell = await box.spawn(['sh', '-c', `printf ${marker}; read value`], {
-        stdin: true,
-        timeout: '30s',
-      })
+      const shell = await box.spawn(
+        ['sh', '-c', `printf ${marker}; read value`],
+        {
+          stdin: true,
+          timeout: '30s',
+        },
+      )
       let greeting = ''
       for await (const chunk of shell.stream()) {
         greeting += chunk.data
-        if (!marker.startsWith(greeting)) throw new Error('Shell readiness output differs')
+        if (!marker.startsWith(greeting))
+          throw new Error('Shell readiness output differs')
         if (greeting === marker) break
       }
       if (greeting !== marker) throw new Error('Shell did not become ready')
@@ -61,18 +67,21 @@ export async function hot(box: Sandbox, samples: Samples) {
     const start = performance.now(),
       run = box.stream('echo hi'),
       stream = run[Symbol.asyncIterator]()
-    if (!(await stream.next()).value?.data) throw new Error('Echo emitted no first byte')
+    if (!(await stream.next()).value?.data)
+      throw new Error('Echo emitted no first byte')
     samples.first_byte_echo_ms.push(performance.now() - start)
     while (!(await stream.next()).done) {}
     const result = await run.result()
-    if (result.code !== 0 || result.stdout !== 'hi\n' || result.stderr !== '') throw new Error('Echo failed')
+    if (result.code !== 0 || result.stdout !== 'hi\n' || result.stderr !== '')
+      throw new Error('Echo failed')
   }
   await box.write('sleep-marker', 'persisted')
   await measure(samples, 'sleep_then_wake_ms', async () => {
     await box.sleep()
     await box.wake()
     return async () => {
-      if ((await box.read('sleep-marker')) !== 'persisted') throw new Error('Sleep lost files')
+      if ((await box.read('sleep-marker')) !== 'persisted')
+        throw new Error('Sleep lost files')
     }
   })
 }
@@ -85,7 +94,8 @@ export async function snapshots(box: Sandbox, samples: Samples) {
         yield chunk.subarray(0, Math.min(left, chunk.length))
     })(),
   )
-  if ((await box.files.stat('payload')).size !== DATA_BYTES) throw new Error('Snapshot dataset differs')
+  if ((await box.files.stat('payload')).size !== DATA_BYTES)
+    throw new Error('Snapshot dataset differs')
   await measure(samples, 'snapshot_100mb_ms', async () => {
     const snapshot = await box.snapshot()
     return async () => {
@@ -98,8 +108,10 @@ export async function snapshots(box: Sandbox, samples: Samples) {
       const fork = await snapshot.fork()
       return async () => {
         try {
-          if ((await fork.files.stat('payload')).size !== DATA_BYTES) throw new Error('Fork lost data')
-          if ((await fork.run('true')).code !== 0) throw new Error('Fork failed to run')
+          if ((await fork.files.stat('payload')).size !== DATA_BYTES)
+            throw new Error('Fork lost data')
+          if ((await fork.run('true')).code !== 0)
+            throw new Error('Fork failed to run')
           await fork.files.delete('payload')
         } finally {
           await fork.delete()
@@ -110,19 +122,43 @@ export async function snapshots(box: Sandbox, samples: Samples) {
     await snapshot.delete()
   }
 }
-export async function packages(c: Context, tier: Isolation, box: Sandbox, samples: Samples) {
+export async function packages(
+  c: Context,
+  tier: Isolation,
+  box: Sandbox,
+  samples: Samples,
+) {
   await box.files.delete('payload')
   for (const [name, program, install] of [
     [
       'pip',
       'pip3',
-      ['install', '--disable-pip-version-check', '--no-cache-dir', 'peppercorn==0.6', '--target'],
+      [
+        'install',
+        '--disable-pip-version-check',
+        '--no-cache-dir',
+        'peppercorn==0.6',
+        '--target',
+      ],
     ],
-    ['npm', 'npm', ['install', '--ignore-scripts', '--no-audit', '--no-fund', 'is-number@7.0.0', '--prefix']],
+    [
+      'npm',
+      'npm',
+      [
+        'install',
+        '--ignore-scripts',
+        '--no-audit',
+        '--no-fund',
+        'is-number@7.0.0',
+        '--prefix',
+      ],
+    ],
   ] as const) {
     const probe = await box.run([program, '--version'])
     if (probe.code !== 0)
-      throw new Error(`${program} availability failed (${probe.code}): ${probe.stderr.slice(-2048)}`)
+      throw new Error(
+        `${program} availability failed (${probe.code}): ${probe.stderr.slice(-2048)}`,
+      )
     let pending: Sandbox | undefined
     try {
       await measure(
@@ -135,10 +171,18 @@ export async function packages(c: Context, tier: Isolation, box: Sandbox, sample
           const result = await fresh.run(
             tier === 'wasm' && name === 'pip'
               ? [program, 'install', 'peppercorn==0.6']
-              : [program, ...install, target, ...(name === 'npm' ? ['--cache', `${target}/.cache`] : [])],
+              : [
+                  program,
+                  ...install,
+                  target,
+                  ...(name === 'npm' ? ['--cache', `${target}/.cache`] : []),
+                ],
             { timeout: '2m' },
           )
-          if (result.code !== 0) throw new Error(`${name} installation failed: ${result.stderr.slice(-2048)}`)
+          if (result.code !== 0)
+            throw new Error(
+              `${name} installation failed: ${result.stderr.slice(-2048)}`,
+            )
           return async () => {
             pending = undefined
             try {
@@ -156,22 +200,31 @@ export async function packages(c: Context, tier: Isolation, box: Sandbox, sample
                     ]
               const verified = await fresh.run(verify)
               if (verified.code !== 0)
-                throw new Error(`${name} package verification failed: ${verified.stderr.slice(-2048)}`)
+                throw new Error(
+                  `${name} package verification failed: ${verified.stderr.slice(-2048)}`,
+                )
             } finally {
               await fresh.delete()
             }
           }
         },
         async () => {
-          pending = await c.sdk.sandbox({ ...creation(tier), units: TIER_BENCH_LARGE_UNITS })
-          if (pending.units !== TIER_BENCH_LARGE_UNITS) throw new Error('Package unit envelope differs')
+          pending = await c.sdk.sandbox({
+            ...creation(tier),
+            units: TIER_BENCH_LARGE_UNITS,
+          })
+          if (pending.units !== TIER_BENCH_LARGE_UNITS)
+            throw new Error('Package unit envelope differs')
           if (tier === 'wasm' && name === 'pip') {
             const absent = await pending.run([
               'python3',
               '-c',
               "import importlib.util; assert importlib.util.find_spec('peppercorn') is None",
             ])
-            if (absent.code !== 0) throw new Error('Package was already available before installation')
+            if (absent.code !== 0)
+              throw new Error(
+                'Package was already available before installation',
+              )
           }
         },
       )

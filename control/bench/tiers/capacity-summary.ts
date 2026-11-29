@@ -40,13 +40,17 @@ export function capacitySummary(reports: CapacityReport[]) {
     )
     for (const wave of outcomes) {
       const refusal = wave.refusals
-        .map((item) => `${item.count}× ${item.code} (HTTP ${item.status}): ${item.message}`)
+        .map(
+          (item) =>
+            `${item.count}× ${item.code} (HTTP ${item.status}): ${item.message}`,
+        )
         .join('; ')
       lines.push(
         `| ${wave.attempt} | ${wave.requested} | ${wave.running} | ${wave.refused} | ${mib(wave.contextPssBytes)} | ${mib(wave.incrementalPssBytes)} | ${wave.elapsedMs.toFixed(2)} | ${cell(refusal || wave.outcome)} |`,
       )
     }
-    if (!outcomes.length) lines.push('', 'No admission outcome was recorded; see the failure log.')
+    if (!outcomes.length)
+      lines.push('', 'No admission outcome was recorded; see the failure log.')
     lines.push('')
   }
   return `${lines.join('\n')}\n`

@@ -23,7 +23,10 @@ const PEER_WAIT: Duration = Duration::from_secs(1);
 const PEER_POLL: Duration = Duration::from_millis(5);
 
 fn denied() -> io::Error {
-    io::Error::new(io::ErrorKind::PermissionDenied, "Forward target ownership could not be established")
+    io::Error::new(
+        io::ErrorKind::PermissionDenied,
+        "Forward target ownership could not be established",
+    )
 }
 
 #[derive(Clone, Copy)]
@@ -33,11 +36,18 @@ struct Identity {
 }
 impl Identity {
     fn read(pid: i32) -> io::Result<Self> {
-        let stat = Process::new(pid).and_then(|p| p.stat()).map_err(|_| denied())?;
-        Ok(Self { pid, ticks: stat.starttime })
+        let stat = Process::new(pid)
+            .and_then(|p| p.stat())
+            .map_err(|_| denied())?;
+        Ok(Self {
+            pid,
+            ticks: stat.starttime,
+        })
     }
     fn matches(&self, process: &Process) -> bool {
-        process.stat().is_ok_and(|stat| stat.starttime == self.ticks)
+        process
+            .stat()
+            .is_ok_and(|stat| stat.starttime == self.ticks)
     }
 }
 
@@ -46,7 +56,9 @@ pub(crate) struct OwnedPeer {
 }
 impl OwnedPeer {
     pub(crate) fn new(pid: u32) -> io::Result<Self> {
-        Ok(Self { root: Identity::read(i32::try_from(pid).map_err(|_| denied())?)? })
+        Ok(Self {
+            root: Identity::read(i32::try_from(pid).map_err(|_| denied())?)?,
+        })
     }
 
     fn sockets(&self) -> io::Result<HashSet<u64>> {
@@ -65,7 +77,9 @@ impl OwnedPeer {
             if seen.len() > MAX_PROCESSES {
                 return Err(denied());
             }
-            let Ok(process) = Process::new(identity.pid) else { continue };
+            let Ok(process) = Process::new(identity.pid) else {
+                continue;
+            };
             if !identity.matches(&process) {
                 continue;
             }
@@ -74,10 +88,17 @@ impl OwnedPeer {
                 for task in tasks.flatten() {
                     if let Ok(pids) = task.children() {
                         for pid in pids {
-                            let Ok(pid) = i32::try_from(pid) else { continue };
-                            let Ok(stat) = Process::new(pid).and_then(|p| p.stat()) else { continue };
+                            let Ok(pid) = i32::try_from(pid) else {
+                                continue;
+                            };
+                            let Ok(stat) = Process::new(pid).and_then(|p| p.stat()) else {
+                                continue;
+                            };
                             if stat.ppid == identity.pid {
-                                children.push(Identity { pid, ticks: stat.starttime });
+                                children.push(Identity {
+                                    pid,
+                                    ticks: stat.starttime,
+                                });
                             }
                         }
                     }
@@ -113,12 +134,16 @@ impl OwnedPeer {
         }
         let sockets = self.sockets()?;
         if !entries()?.iter().any(|entry| {
-            entry.state == TcpState::Listen && entry.local_address.port() == port && sockets.contains(&entry.inode)
+            entry.state == TcpState::Listen
+                && entry.local_address.port() == port
+                && sockets.contains(&entry.inode)
         }) {
             return Err(denied());
         }
-        let stream =
-            TcpStream::connect_timeout(&SocketAddr::new(Ipv4Addr::LOCALHOST.into(), port), FORWARD_CONNECT_TIMEOUT)?;
+        let stream = TcpStream::connect_timeout(
+            &SocketAddr::new(Ipv4Addr::LOCALHOST.into(), port),
+            FORWARD_CONNECT_TIMEOUT,
+        )?;
         let local = canonical(stream.local_addr()?);
         let remote = canonical(stream.peer_addr()?);
         let deadline = Instant::now() + PEER_WAIT;
@@ -173,7 +198,11 @@ mod tests {
     }
     fn server(address: &str) -> (Server, u16) {
         let mut child = Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", "process_peer::tests::owned_peer_fixture", "--nocapture"])
+            .args([
+                "--exact",
+                "process_peer::tests::owned_peer_fixture",
+                "--nocapture",
+            ])
             .env("HERMITBOX_TEST_PEER_ADDRESS", address)
             .stdout(Stdio::piped())
             .spawn()
@@ -191,12 +220,16 @@ mod tests {
 
     #[test]
     fn owned_peer_fixture() {
-        let Ok(address) = std::env::var("HERMITBOX_TEST_PEER_ADDRESS") else { return };
+        let Ok(address) = std::env::var("HERMITBOX_TEST_PEER_ADDRESS") else {
+            return;
+        };
         let listener = TcpListener::bind(address).unwrap();
         println!("peer-port={}", listener.local_addr().unwrap().port());
         std::io::stdout().flush().unwrap();
         let (mut stream, _) = listener.accept().unwrap();
-        stream.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(10)))
+            .unwrap();
         let mut byte = [0];
         stream.read_exact(&mut byte).unwrap();
         stream.write_all(&byte).unwrap();
@@ -208,7 +241,9 @@ mod tests {
             let (mut child, port) = server(address);
             let owner = OwnedPeer::new(child.0.id()).unwrap();
             let mut stream = owner.connect(port).unwrap();
-            stream.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .unwrap();
             stream.write_all(b"x").unwrap();
             let mut byte = [0];
             stream.read_exact(&mut byte).unwrap();
@@ -224,10 +259,16 @@ mod tests {
         foreign.set_nonblocking(true).unwrap();
         let owner = OwnedPeer::new(child.0.id()).unwrap();
         assert_eq!(
-            owner.connect(foreign.local_addr().unwrap().port()).unwrap_err().kind(),
+            owner
+                .connect(foreign.local_addr().unwrap().port())
+                .unwrap_err()
+                .kind(),
             io::ErrorKind::PermissionDenied
         );
-        assert_eq!(foreign.accept().unwrap_err().kind(), io::ErrorKind::WouldBlock);
+        assert_eq!(
+            foreign.accept().unwrap_err().kind(),
+            io::ErrorKind::WouldBlock
+        );
     }
 
     #[test]
@@ -239,9 +280,16 @@ mod tests {
         let connect = std::thread::spawn(move || owner.connect(port));
         let (mut peer, _) = foreign.accept().unwrap();
         peer.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
-        assert_eq!(connect.join().unwrap().unwrap_err().kind(), io::ErrorKind::PermissionDenied);
+        assert_eq!(
+            connect.join().unwrap().unwrap_err().kind(),
+            io::ErrorKind::PermissionDenied
+        );
         let mut byte = [0];
-        assert_eq!(peer.read(&mut byte).unwrap(), 0, "no application bytes may reach a foreign peer");
+        assert_eq!(
+            peer.read(&mut byte).unwrap(),
+            0,
+            "no application bytes may reach a foreign peer"
+        );
     }
 
     #[test]
@@ -250,6 +298,9 @@ mod tests {
         let owner = OwnedPeer::new(child.0.id()).unwrap();
         child.0.kill().unwrap();
         child.0.wait().unwrap();
-        assert_eq!(owner.connect(port).unwrap_err().kind(), io::ErrorKind::PermissionDenied);
+        assert_eq!(
+            owner.connect(port).unwrap_err().kind(),
+            io::ErrorKind::PermissionDenied
+        );
     }
 }

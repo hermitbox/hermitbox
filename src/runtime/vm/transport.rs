@@ -26,7 +26,10 @@ pub async fn request(
     response_limit: usize,
 ) -> Result<(StatusCode, Vec<u8>), RuntimeError> {
     let input = serde_json::to_vec(message).map_err(error)?;
-    if input.len() > hermitbox_agent::contract::MAX_REQUEST_BYTES || response_limit == 0 || timeout.is_zero() {
+    if input.len() > hermitbox_agent::contract::MAX_REQUEST_BYTES
+        || response_limit == 0
+        || timeout.is_zero()
+    {
         return Err(error("VM control request exceeds its host admission bound"));
     }
     // Base64 plus its JSON envelope is bounded before deserialization or decoding.
@@ -44,13 +47,22 @@ pub async fn request(
             .spawn()
             .map_err(error)?;
         // The helper's own refusal text names a path or a failed step, never a credential.
-        let mut complaint = child.stderr.take().ok_or_else(|| error("Missing VM transport error pipe"))?;
+        let mut complaint = child
+            .stderr
+            .take()
+            .ok_or_else(|| error("Missing VM transport error pipe"))?;
         let complaint = tokio::spawn(async move {
             let mut bytes = Vec::new();
-            let _ = (&mut complaint).take(COMPLAINT_BYTES).read_to_end(&mut bytes).await;
+            let _ = (&mut complaint)
+                .take(COMPLAINT_BYTES)
+                .read_to_end(&mut bytes)
+                .await;
             String::from_utf8_lossy(&bytes).trim().to_owned()
         });
-        let mut pipe = child.stdin.take().ok_or_else(|| error("Missing VM transport input pipe"))?;
+        let mut pipe = child
+            .stdin
+            .take()
+            .ok_or_else(|| error("Missing VM transport input pipe"))?;
         pipe.write_all(&input).await.map_err(error)?;
         pipe.shutdown().await.map_err(error)?;
         drop(pipe);
@@ -64,11 +76,15 @@ pub async fn request(
             .await
             .map_err(error)?;
         if output.len() > limit {
-            return Err(error("VM control response exceeds its host admission bound"));
+            return Err(error(
+                "VM control response exceeds its host admission bound",
+            ));
         }
         if !child.wait().await.map_err(error)?.success() {
             let complaint = complaint.await.unwrap_or_default();
-            return Err(error(format!("VM SDK transport exited without a complete response: {complaint}")));
+            return Err(error(format!(
+                "VM SDK transport exited without a complete response: {complaint}"
+            )));
         }
         let response: Response = serde_json::from_slice(&output).map_err(error)?;
         let body = STANDARD.decode(response.body).map_err(error)?;

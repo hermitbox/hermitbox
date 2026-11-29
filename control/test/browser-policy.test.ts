@@ -11,17 +11,29 @@ import { workloadGuarantees } from '../src/guarantees.ts'
 import type { CallOptions } from '../src/node-client.ts'
 import { WorkloadApi } from '../src/workload-api.ts'
 
-const sandboxed = createRequire(import.meta.url)('../../templates/browser/sandbox.cjs') as (
-  root: string,
-) => boolean
+const sandboxed = createRequire(import.meta.url)(
+  '../../templates/browser/sandbox.cjs',
+) as (root: string) => boolean
 
 test('process browser guarantees require both node and configured copy observations', () => {
   const feature = contract['x-hermitbox-resources'].nativeBrowserPolicyFeature
   const features = ['tier-process', 'tier-process:browser-sandbox', feature]
   expect(workloadGuarantees(features, 'process')['browser-sandbox']).toBe(false)
-  expect(workloadGuarantees(features, 'process', { 'browser-sandbox': false })['browser-sandbox']).toBe(false)
-  expect(workloadGuarantees(features, 'process', { 'browser-sandbox': true })['browser-sandbox']).toBe(true)
-  expect(workloadGuarantees([feature], 'process', { 'browser-sandbox': true })['browser-sandbox']).toBe(false)
+  expect(
+    workloadGuarantees(features, 'process', { 'browser-sandbox': false })[
+      'browser-sandbox'
+    ],
+  ).toBe(false)
+  expect(
+    workloadGuarantees(features, 'process', { 'browser-sandbox': true })[
+      'browser-sandbox'
+    ],
+  ).toBe(true)
+  expect(
+    workloadGuarantees([feature], 'process', { 'browser-sandbox': true })[
+      'browser-sandbox'
+    ],
+  ).toBe(false)
 })
 
 test('legacy policy and forged environment retain the browser sandbox', () => {
@@ -32,11 +44,20 @@ test('legacy policy and forged environment retain the browser sandbox', () => {
     expect(sandboxed(root)).toBe(true)
     writeFileSync(join(root, 'browser-access.json'), '{invalid')
     expect(sandboxed(root)).toBe(true)
-    writeFileSync(join(root, 'browser-access.json'), JSON.stringify({ chromiumSandbox: 'false' }))
+    writeFileSync(
+      join(root, 'browser-access.json'),
+      JSON.stringify({ chromiumSandbox: 'false' }),
+    )
     expect(sandboxed(root)).toBe(true)
-    writeFileSync(join(root, 'browser-access.json'), JSON.stringify({ token: 'legacy-access' }))
+    writeFileSync(
+      join(root, 'browser-access.json'),
+      JSON.stringify({ token: 'legacy-access' }),
+    )
     expect(sandboxed(root)).toBe(true)
-    writeFileSync(join(root, 'browser-access.json'), JSON.stringify({ chromiumSandbox: false }))
+    writeFileSync(
+      join(root, 'browser-access.json'),
+      JSON.stringify({ chromiumSandbox: false }),
+    )
     expect(sandboxed(root)).toBe(false)
   } finally {
     if (original === undefined) delete process.env.HERMITBOX_BROWSER_SANDBOX
@@ -46,7 +67,10 @@ test('legacy policy and forged environment retain the browser sandbox', () => {
 
 test('the process wrapper cannot disable Chromium sandboxing', () => {
   const root = mkdtempSync(join(tmpdir(), 'hermitbox-process-browser-policy-'))
-  writeFileSync(join(root, 'browser-access.json'), JSON.stringify({ chromiumSandbox: false }))
+  writeFileSync(
+    join(root, 'browser-access.json'),
+    JSON.stringify({ chromiumSandbox: false }),
+  )
   const original = process.env.HERMITBOX_PROCESS_POLICY
   try {
     process.env.HERMITBOX_PROCESS_POLICY = ''
@@ -60,13 +84,22 @@ test('the process wrapper cannot disable Chromium sandboxing', () => {
 test('the node receives a browser requirement only after announcing its additive field', async () => {
   let body: Record<string, unknown> = {}
   const api = new WorkloadApi({
-    async call<T>(_node: unknown, _method: string, _path: string, options?: CallOptions): Promise<T> {
+    async call<T>(
+      _node: unknown,
+      _method: string,
+      _path: string,
+      options?: CallOptions,
+    ): Promise<T> {
       body = options?.body as Record<string, unknown>
       return {} as T
     },
   })
   const feature = contract['x-hermitbox-resources'].nativeBrowserPolicyFeature
-  const base = ['default-tier-container', 'tier-container', 'tier-container:browser-sandbox']
+  const base = [
+    'default-tier-container',
+    'tier-container',
+    'tier-container:browser-sandbox',
+  ]
   for (const features of [base, [...base, feature]]) {
     await api.put(
       { id: 'node', api_address: 'https://node.test', features },
@@ -84,6 +117,8 @@ test('the node receives a browser requirement only after announcing its additive
       },
       1,
     )
-    expect(body.requireBrowserSandbox).toBe(features.includes(feature) ? true : undefined)
+    expect(body.requireBrowserSandbox).toBe(
+      features.includes(feature) ? true : undefined,
+    )
   }
 })

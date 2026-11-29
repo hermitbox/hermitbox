@@ -17,7 +17,8 @@ export const SDK_DEFAULTS = {
   gitTimeoutSeconds: 5 * MINUTE_S,
   // A template's build steps install and import whole toolchains: not an interactive command.
   templateStepTimeoutSeconds: 10 * MINUTE_S,
-  runTimeoutSeconds: node.components.schemas.ExecRequest.properties.timeoutSeconds.default,
+  runTimeoutSeconds:
+    node.components.schemas.ExecRequest.properties.timeoutSeconds.default,
   sparePorts: 3,
   units: { s: 1, m: MINUTE_S, h: HOUR_S, d: DAY_S },
   fileChunkBytes: 32 * 1024,

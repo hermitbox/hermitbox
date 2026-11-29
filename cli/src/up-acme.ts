@@ -1,6 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 /** Install the pinned TLS service, retain its private state, and verify HTTPS through the edge. */
-import { chmodSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import {
+  chmodSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+} from 'node:fs'
 import { get } from 'node:https'
 import { dirname, join } from 'node:path'
 import { StatusCodes } from 'http-status-codes'
@@ -20,13 +27,22 @@ import {
 import { writeChanged } from './up-files.ts'
 import type { InstallCommand } from './up-host.ts'
 
-const hash = (data: Uint8Array) => new Bun.CryptoHasher('sha512').update(data).digest('hex')
+const hash = (data: Uint8Array) =>
+  new Bun.CryptoHasher('sha512').update(data).digest('hex')
 
 async function installCaddy(run: InstallCommand) {
-  const release = process.arch === 'x64' ? caddy.x64 : process.arch === 'arm64' ? caddy.arm64 : null
+  const release =
+    process.arch === 'x64'
+      ? caddy.x64
+      : process.arch === 'arm64'
+        ? caddy.arm64
+        : null
   if (!release) throw new Error('Managed API TLS supports x86_64 and aarch64')
   const installed = lstatSync(API_TLS_BIN, { throwIfNoEntry: false })
-  if (installed && (!installed.isFile() || installed.uid !== 0 || installed.mode & 0o022))
+  if (
+    installed &&
+    (!installed.isFile() || installed.uid !== 0 || installed.mode & 0o022)
+  )
     throw new Error('Unsafe managed API TLS binary')
   if (installed && hash(readFileSync(API_TLS_BIN)) === release.binarySha512) {
     chmodSync(API_TLS_BIN, 0o755)
@@ -81,11 +97,19 @@ export async function configureApiTls(
   chmodSync(API_TLS_CONFIG, 0o755)
   const binaryChanged = await installCaddy(run)
   if (pebble) {
-    writeChanged(join(API_TLS_CONFIG, PEBBLE_DIRECTORY_FILE), `${pebble.directory}\n`, 0o600)
+    writeChanged(
+      join(API_TLS_CONFIG, PEBBLE_DIRECTORY_FILE),
+      `${pebble.directory}\n`,
+      0o600,
+    )
     writeChanged(join(API_TLS_CONFIG, PEBBLE_ROOT_FILE), pebble.root, 0o600)
   }
   const trustChanged = pebble
-    ? writeChanged(join(API_TLS_CONFIG, PEBBLE_ISSUER_FILE), pebble.issuer, 0o644)
+    ? writeChanged(
+        join(API_TLS_CONFIG, PEBBLE_ISSUER_FILE),
+        pebble.issuer,
+        0o644,
+      )
     : false
   const configChanged = writeChanged(
     join(API_TLS_CONFIG, 'caddy.json'),

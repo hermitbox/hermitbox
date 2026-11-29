@@ -19,11 +19,17 @@ const POLL: Duration = Duration::from_millis(5);
 pub fn run(arguments: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     let millis: u64 = arguments.first().ok_or("Missing exec deadline")?.parse()?;
     let command_arguments = arguments.get(1..).ok_or("Missing deadline command")?;
-    if !matches!(command_arguments.first().map(String::as_str), Some("--" | "--secret-env")) {
+    if !matches!(
+        command_arguments.first().map(String::as_str),
+        Some("--" | "--secret-env")
+    ) {
         return Err("Missing deadline command".into());
     }
     if crate::fuse_namespace::readable(&std::env::current_exe()?) {
-        return Err("exec-timeout refuses a readable owner; protection must hold before process creation".into());
+        return Err(
+            "exec-timeout refuses a readable owner; protection must hold before process creation"
+                .into(),
+        );
     }
     protect_owner(rustix::process::dumpable_behavior()?)?;
     std::io::Write::write_all(&mut std::io::stderr().lock(), crate::exec_completion::READY)?;
@@ -31,12 +37,18 @@ pub fn run(arguments: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     rustix::process::set_child_subreaper(rustix::process::Pid::from_raw(1))?;
     // gVisor exposes task stat ancestry, but not /proc/self/task/*/children.
     procfs::process::all_processes()?;
-    let mut child = match command(command_arguments)?.stdin(std::process::Stdio::null()).process_group(0).spawn() {
+    let mut child = match command(command_arguments)?
+        .stdin(std::process::Stdio::null())
+        .process_group(0)
+        .spawn()
+    {
         Ok(child) => child,
         Err(problem) => {
             // Owner protection and subreaper/procfs admission already succeeded. This fixed
             // spawn has no user pre-exec hook; these errors admit no workload or descendants.
-            let Some(code) = launch_error_code(&problem) else { return Err(problem.into()) };
+            let Some(code) = launch_error_code(&problem) else {
+                return Err(problem.into());
+            };
             let code = i32::from(u8::from(code));
             let mut stderr = std::io::stderr().lock();
             writeln!(stderr, "Cannot start requested command: {problem}")?;
@@ -62,7 +74,9 @@ pub fn run(arguments: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         std::thread::sleep(POLL);
     };
     crate::process_retirement::descendants()?;
-    let code = status.code().unwrap_or_else(|| 128 + status.signal().unwrap_or(libc::SIGKILL));
+    let code = status
+        .code()
+        .unwrap_or_else(|| 128 + status.signal().unwrap_or(libc::SIGKILL));
     key.write(&mut std::io::stderr().lock(), code, timed_out)?;
     std::process::exit(code)
 }
@@ -77,7 +91,9 @@ fn launch_error_code(problem: &std::io::Error) -> Option<ExecutionExitCode> {
     }
 }
 
-pub(crate) fn protect_owner(behavior: rustix::process::DumpableBehavior) -> Result<(), Box<dyn std::error::Error>> {
+pub(crate) fn protect_owner(
+    behavior: rustix::process::DumpableBehavior,
+) -> Result<(), Box<dyn std::error::Error>> {
     use rustix::process::{DumpableBehavior, dumpable_behavior, set_dumpable_behavior};
     // Linux exec uses fs.suid_dumpable for an unreadable image. Both zero and root-only
     // protect it from the workload's uid from creation; gVisor currently always uses zero.
@@ -87,7 +103,9 @@ pub(crate) fn protect_owner(behavior: rustix::process::DumpableBehavior) -> Resu
     // Also suppress root-only core dumps before READY or receiving the private key.
     set_dumpable_behavior(DumpableBehavior::NotDumpable)?;
     if dumpable_behavior()? != DumpableBehavior::NotDumpable {
-        return Err("exec-timeout owner could not disable core dumps before receiving its key".into());
+        return Err(
+            "exec-timeout owner could not disable core dumps before receiving its key".into(),
+        );
     }
     Ok(())
 }
@@ -100,25 +118,39 @@ pub fn clean(arguments: &[String]) -> Result<(), Box<dyn std::error::Error>> {
 }
 
 fn command(arguments: &[String]) -> Result<std::process::Command, Box<dyn std::error::Error>> {
-    let (secret, arguments) = if arguments.first().is_some_and(|argument| argument == "--secret-env") {
-        (Some(arguments.get(1).ok_or("Missing bootstrap name")?), arguments.get(2..).ok_or("Missing exec command")?)
+    let (secret, arguments) = if arguments
+        .first()
+        .is_some_and(|argument| argument == "--secret-env")
+    {
+        (
+            Some(arguments.get(1).ok_or("Missing bootstrap name")?),
+            arguments.get(2..).ok_or("Missing exec command")?,
+        )
     } else {
         (None, arguments)
     };
-    let arguments =
-        if arguments.first().is_some_and(|argument| argument == "--") { &arguments[1..] } else { arguments };
+    let arguments = if arguments.first().is_some_and(|argument| argument == "--") {
+        &arguments[1..]
+    } else {
+        arguments
+    };
     let executable = arguments.first().ok_or("Missing exec command")?;
     let mut command = std::process::Command::new(executable);
     command.args(&arguments[1..]);
     for (name, _) in std::env::vars_os() {
-        if name.as_encoded_bytes().starts_with(crate::contract::SECRET_ENV_PREFIX.as_bytes()) {
+        if name
+            .as_encoded_bytes()
+            .starts_with(crate::contract::SECRET_ENV_PREFIX.as_bytes())
+        {
             command.env_remove(name);
         }
     }
     if let Some(secret) = secret {
         command.env_remove(secret);
     }
-    command.env_remove(crate::contract::MOUNTS_ENV).env_remove(crate::process_policy::POLICY_ENV);
+    command
+        .env_remove(crate::contract::MOUNTS_ENV)
+        .env_remove(crate::process_policy::POLICY_ENV);
     Ok(command)
 }
 
@@ -137,7 +169,13 @@ mod tests {
             let actual = launch_error_code(&std::io::Error::from_raw_os_error(errno)).unwrap();
             assert_eq!(u8::from(actual), u8::from(expected));
         }
-        for errno in [libc::EPERM, libc::EAGAIN, libc::ENOMEM, libc::EIO, libc::EINVAL] {
+        for errno in [
+            libc::EPERM,
+            libc::EAGAIN,
+            libc::ENOMEM,
+            libc::EIO,
+            libc::EINVAL,
+        ] {
             assert!(launch_error_code(&std::io::Error::from_raw_os_error(errno)).is_none());
         }
     }
@@ -173,7 +211,11 @@ mod tests {
                 .env(STATE, state)
                 .output()
                 .unwrap();
-            assert!(output.status.success(), "{state}: {}", String::from_utf8_lossy(&output.stderr));
+            assert!(
+                output.status.success(),
+                "{state}: {}",
+                String::from_utf8_lossy(&output.stderr)
+            );
             assert!(
                 String::from_utf8_lossy(&output.stdout).contains("1 passed"),
                 "the child must run the owned fixture"

@@ -23,7 +23,11 @@ async fn run(root: &Path, name: &str, arguments: &[String], restricted: bool) ->
             private_tmp: None,
         };
         let mut command = Command::new(env!("CARGO_BIN_EXE_hermitbox-agent"));
-        command.env_clear().arg("restricted").arg(&program).env(POLICY_ENV, serde_json::to_string(&policy).unwrap());
+        command
+            .env_clear()
+            .arg("restricted")
+            .arg(&program)
+            .env(POLICY_ENV, serde_json::to_string(&policy).unwrap());
         command
     } else {
         let mut command = Command::new(program);
@@ -36,46 +40,81 @@ async fn run(root: &Path, name: &str, arguments: &[String], restricted: bool) ->
         .env("PATH", "/usr/bin:/bin")
         .env("HOME", root)
         .env("DISPLAY", root.join("private/display"))
-        .env("LD_LIBRARY_PATH", format!("{}/usr/lib/x86_64-linux-gnu:{}/libraries", root.display(), root.display()))
+        .env(
+            "LD_LIBRARY_PATH",
+            format!(
+                "{}/usr/lib/x86_64-linux-gnu:{}/libraries",
+                root.display(),
+                root.display()
+            ),
+        )
         .kill_on_drop(true);
-    tokio::time::timeout(Duration::from_secs(5), command.output()).await.expect("X11 argument probe deadline").unwrap()
+    tokio::time::timeout(Duration::from_secs(5), command.output())
+        .await
+        .expect("X11 argument probe deadline")
+        .unwrap()
 }
 
 #[tokio::test]
 #[ignore = "explicit pinned X11 fixture and hosted process-policy design acceptance"]
 async fn unchanged_x11_programs_reject_private_path_displays_under_process_policy() {
     let root = std::path::PathBuf::from(
-        std::env::var_os("HERMITBOX_DESKTOP_DESIGN_FIXTURE").expect("CI supplies the reviewed X11 fixture"),
+        std::env::var_os("HERMITBOX_DESKTOP_DESIGN_FIXTURE")
+            .expect("CI supplies the reviewed X11 fixture"),
     )
     .canonicalize()
     .unwrap();
-    let fixture: Value = serde_json::from_slice(&std::fs::read(root.join("fixture.json")).unwrap()).unwrap();
+    let fixture: Value =
+        serde_json::from_slice(&std::fs::read(root.join("fixture.json")).unwrap()).unwrap();
     for name in ["Xvfb", "xdotool"] {
         let bytes = std::fs::read(root.join("usr/bin").join(name)).unwrap();
         let digest = ring::digest::digest(&ring::digest::SHA256, &bytes);
-        let actual = digest.as_ref().iter().map(|byte| format!("{byte:02x}")).collect::<String>();
-        assert_eq!(actual, fixture["programs"][name]["sha256"].as_str().unwrap());
+        let actual = digest
+            .as_ref()
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>();
+        assert_eq!(
+            actual,
+            fixture["programs"][name]["sha256"].as_str().unwrap()
+        );
     }
     let filesystem = hermitbox_agent::process_capabilities::probe().filesystem;
     if std::env::var_os("HERMITBOX_DESKTOP_DESIGN_REQUIRE_POLICY").is_some() {
-        assert!(filesystem, "Hosted design acceptance requires actual filesystem enforcement");
+        assert!(
+            filesystem,
+            "Hosted design acceptance requires actual filesystem enforcement"
+        );
         assert!(!rustix::process::geteuid().is_root());
         assert!(hermitbox_agent::process_capabilities::private_ipc_probe().supported());
     }
     let mut records = Vec::new();
     for (name, control, arguments) in [
-        ("Xvfb", "-help", vec![format!(":{}", root.join("private/display").display())]),
+        (
+            "Xvfb",
+            "-help",
+            vec![format!(":{}", root.join("private/display").display())],
+        ),
         ("xdotool", "--version", vec!["getmouselocation".into()]),
     ] {
         let baseline_control = run(&root, name, &[control.into()], false).await;
-        assert!(baseline_control.status.success(), "{name}: {baseline_control:?}");
+        assert!(
+            baseline_control.status.success(),
+            "{name}: {baseline_control:?}"
+        );
         let baseline = run(&root, name, &arguments, false).await;
-        assert!(!baseline.status.success(), "Private-path display unexpectedly worked: {name}");
+        assert!(
+            !baseline.status.success(),
+            "Private-path display unexpectedly worked: {name}"
+        );
         assert!(!baseline.stderr.is_empty());
         let confined_control = run(&root, name, &[control.into()], true).await;
         let confined = run(&root, name, &arguments, true).await;
         if filesystem {
-            assert!(confined_control.status.success(), "{name}: {confined_control:?}");
+            assert!(
+                confined_control.status.success(),
+                "{name}: {confined_control:?}"
+            );
             assert_eq!(confined_control.stdout, baseline_control.stdout);
             assert_eq!(confined_control.stderr, baseline_control.stderr);
             assert_eq!(confined.status.code(), baseline.status.code());
@@ -90,10 +129,12 @@ async fn unchanged_x11_programs_reject_private_path_displays_under_process_polic
                 );
             }
         }
-        records.push(json!({"program":name,"binarySha256":fixture["programs"][name]["sha256"],
+        records.push(
+            json!({"program":name,"binarySha256":fixture["programs"][name]["sha256"],
             "controlWorks":true,"privatePathDisplay":false,"baselineExit":baseline.status.code(),
             "baselineReason":String::from_utf8_lossy(&baseline.stderr).lines().next(),
-            "confinedResultMatchesRealProgram":filesystem}));
+            "confinedResultMatchesRealProgram":filesystem}),
+        );
     }
     let report = json!({"uid":rustix::process::geteuid().as_raw(),"filesystemEnforced":filesystem,
         "programs":records,"packages":fixture["packages"],

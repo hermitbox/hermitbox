@@ -2,7 +2,13 @@
 /** A relocated compiled CLI must reenter its wrapper when Bun reports the ELF loader as
  * execPath. The actual proxy entry reaches the SDK and emits no SSH-transport stdout. */
 import { expect, test } from 'bun:test'
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { StatusCodes } from 'http-status-codes'
@@ -21,13 +27,23 @@ test.skipIf(process.platform !== 'linux' || process.arch !== 'x64')(
       fetch(request) {
         requests.push(new URL(request.url).pathname)
         return Response.json(
-          { error: { code: 'not_found', message: 'loader proxy reached the SDK' } },
+          {
+            error: {
+              code: 'not_found',
+              message: 'loader proxy reached the SDK',
+            },
+          },
           { status: StatusCodes.NOT_FOUND },
         )
       },
     })
     async function invoke(argv: string[], env = process.env) {
-      const child = Bun.spawn(argv, { env, stdin: 'ignore', stdout: 'pipe', stderr: 'pipe' })
+      const child = Bun.spawn(argv, {
+        env,
+        stdin: 'ignore',
+        stdout: 'pipe',
+        stderr: 'pipe',
+      })
       const [code, out, error] = await Promise.all([
         child.exited,
         new Response(child.stdout).text(),

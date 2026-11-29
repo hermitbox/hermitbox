@@ -50,7 +50,8 @@ mod tests {
 
     /// Which side of the test a process is: the one that sets it, or the child that must not have it.
     const SIDE: &str = "HERMITBOX_TEST_WRITE_EXECUTE";
-    const NAME: &str = "write_execute::tests::this_process_refuses_writable_code_and_its_children_dont";
+    const NAME: &str =
+        "write_execute::tests::this_process_refuses_writable_code_and_its_children_dont";
 
     /// Whether an anonymous mapping both writable and executable can be made here.
     fn writable_code() -> bool {
@@ -59,7 +60,14 @@ mod tests {
         unsafe {
             let length = rustix::param::page_size();
             let prot = libc::PROT_READ | libc::PROT_WRITE | libc::PROT_EXEC;
-            let mapped = libc::mmap(std::ptr::null_mut(), length, prot, libc::MAP_PRIVATE | libc::MAP_ANONYMOUS, -1, 0);
+            let mapped = libc::mmap(
+                std::ptr::null_mut(),
+                length,
+                prot,
+                libc::MAP_PRIVATE | libc::MAP_ANONYMOUS,
+                -1,
+                0,
+            );
             if mapped == libc::MAP_FAILED {
                 return false;
             }
@@ -90,7 +98,10 @@ mod tests {
                 let flags = libc::PR_MDWE_REFUSE_EXEC_GAIN | libc::PR_MDWE_NO_INHERIT;
                 assert_eq!(held(), flags.cast_signed());
                 assert!(!writable_code(), "a writable, executable mapping was made");
-                assert!(this_test("child").success(), "a child of the daemon inherited it");
+                assert!(
+                    this_test("child").success(),
+                    "a child of the daemon inherited it"
+                );
             }
             Ok("child") => {
                 assert_eq!(held(), 0);

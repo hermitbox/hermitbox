@@ -8,7 +8,11 @@ import { SandboxError, type SandboxSpec } from './sandboxes.ts'
 import { SDK_DEFAULTS } from './sdk-defaults.ts'
 import { one } from './sql.ts'
 
-export async function importedVersion(db: Db, project: string, template: string) {
+export async function importedVersion(
+  db: Db,
+  project: string,
+  template: string,
+) {
   return one<{
     version: number
     snapshot: string
@@ -37,15 +41,34 @@ export function composeImported(
   service: 'postgres' | 'redis',
 ) {
   if (!version.start)
-    throw new SandboxError('invalid_request', 'A service needs a template with an application start command')
-  if (version.mount !== '/data' || (version.isolation !== 'container' && version.isolation !== 'gvisor'))
-    throw new SandboxError('invalid_request', 'Services require an image-based template with /data storage')
+    throw new SandboxError(
+      'invalid_request',
+      'A service needs a template with an application start command',
+    )
+  if (
+    version.mount !== '/data' ||
+    (version.isolation !== 'container' && version.isolation !== 'gvisor')
+  )
+    throw new SandboxError(
+      'invalid_request',
+      'Services require an image-based template with /data storage',
+    )
   const composed = composeStackService(
-    { name, from: version.image, start: version.start, env: {}, files: {}, run: [] },
+    {
+      name,
+      from: version.image,
+      start: version.start,
+      env: {},
+      files: {},
+      run: [],
+    },
     service,
   )
   if (!composed)
-    throw new SandboxError('invalid_request', 'The imported template image has no compatible service runtime')
+    throw new SandboxError(
+      'invalid_request',
+      'The imported template image has no compatible service runtime',
+    )
   const { plan, entrypoint } = composed
   return {
     spec: makeSchema.parse({

@@ -35,7 +35,9 @@ pub(crate) fn probe_object(programs: &[u8]) -> Result<host::Host, host::Unavaila
     })?;
     // A sandbox's rules name this host's addresses, so they are kept as the host changes.
     drop(host::subscribe().map_err(|problem| host::Unavailable {
-        evidence: format!("this daemon can't hear of changes to the host's addresses (rtnetlink): {problem}"),
+        evidence: format!(
+            "this daemon can't hear of changes to the host's addresses (rtnetlink): {problem}"
+        ),
         action: host::WATCH_ACTION,
     })?);
     let key = format!("probe-{}", std::process::id());
@@ -64,7 +66,12 @@ pub(crate) fn probe_object(programs: &[u8]) -> Result<host::Host, host::Unavaila
     })
     .map_err(|problem| fail(problem, "Report this as a bug"));
     let config = object::config_bytes(std::net::Ipv4Addr::LOCALHOST, [0; 3], &[], false)
-        .ok_or_else(|| fail("the probe's configuration does not fit".into(), "Report this as a bug"));
+        .ok_or_else(|| {
+            fail(
+                "the probe's configuration does not fit".into(),
+                "Report this as a bug",
+            )
+        });
     let attached = rules.and_then(|rules| {
         attach::Programs::attach(programs, &pins, &cgroup, &rules, config?).map_err(|problem| {
             let action = if problem.starts_with(attach::REJECTED) {
@@ -82,12 +89,19 @@ pub(crate) fn probe_object(programs: &[u8]) -> Result<host::Host, host::Unavaila
                 "Delegate this daemon's cgroup to its user",
             )
         });
-        programs.detach().map_err(|problem| fail(problem, "Check the BPF filesystem's permissions"))?;
+        programs
+            .detach()
+            .map_err(|problem| fail(problem, "Check the BPF filesystem's permissions"))?;
         joined
     });
     let removed = host::remove_cgroup(&cgroup);
     joined?;
-    removed.map_err(|problem| fail(format!("removing {}: {problem}", cgroup.display()), "Check cgroup permissions"))?;
+    removed.map_err(|problem| {
+        fail(
+            format!("removing {}: {problem}", cgroup.display()),
+            "Check cgroup permissions",
+        )
+    })?;
     Ok(host)
 }
 
@@ -100,7 +114,11 @@ fn join_probe(cgroup: &std::path::Path) -> std::io::Result<()> {
     let mut command = std::process::Command::new(program);
     host::join_on_exec(&mut command, cgroup)?;
     let status = command.status()?;
-    if status.success() { Ok(()) } else { Err(std::io::Error::other(format!("true(1) exited {status}"))) }
+    if status.success() {
+        Ok(())
+    } else {
+        Err(std::io::Error::other(format!("true(1) exited {status}")))
+    }
 }
 
 /// The probe as the host document reports it.
@@ -121,11 +139,15 @@ mod tests {
     #[test]
     #[ignore = "loads programs into the kernel"]
     fn the_probe_loads_attaches_and_removes_every_program() {
-        let host = super::probe().unwrap_or_else(|problem| panic!("{}: {}", problem.evidence, problem.action));
+        let host = super::probe()
+            .unwrap_or_else(|problem| panic!("{}: {}", problem.evidence, problem.action));
         let leftover = std::fs::read_dir(&host.cgroups)
             .unwrap()
             .filter_map(Result::ok)
-            .any(|entry| entry.file_name().to_string_lossy() == format!("hermitbox-probe-{}", std::process::id()));
+            .any(|entry| {
+                entry.file_name().to_string_lossy()
+                    == format!("hermitbox-probe-{}", std::process::id())
+            });
         assert!(!leftover, "the probe's cgroup was left behind");
     }
 }

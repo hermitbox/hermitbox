@@ -15,9 +15,10 @@ test('Claude Agent SDK serves the selected tool in-process with the bound sandbo
   const { box, paths } = await readableBox('Readme ready')
   const { hermitboxTools } = await import(adapter)
   expect(
-    hermitboxTools(box, { readOnly: true, allow: ['sandbox_read', 'sandbox_write'] }).map(
-      (tool: { name: string }) => tool.name,
-    ),
+    hermitboxTools(box, {
+      readOnly: true,
+      allow: ['sandbox_read', 'sandbox_write'],
+    }).map((tool: { name: string }) => tool.name),
   ).toEqual(['sandbox_read'])
   const options = projectReader(box)
   expect(options.tools).toEqual([])
@@ -28,9 +29,16 @@ test('Claude Agent SDK serves the selected tool in-process with the bound sandbo
   try {
     await server.instance.connect(backend)
     await client.connect(model)
-    expect((await client.listTools()).tools.map((tool) => tool.name)).toEqual(['sandbox_read'])
-    const result = await client.callTool({ name: 'sandbox_read', arguments: { path: 'notes.txt' } })
-    expect(result.content).toEqual([{ type: 'text', text: JSON.stringify({ text: 'Readme ready' }) }])
+    expect((await client.listTools()).tools.map((tool) => tool.name)).toEqual([
+      'sandbox_read',
+    ])
+    const result = await client.callTool({
+      name: 'sandbox_read',
+      arguments: { path: 'notes.txt' },
+    })
+    expect(result.content).toEqual([
+      { type: 'text', text: JSON.stringify({ text: 'Readme ready' }) },
+    ])
     expect(paths).toEqual(['project/notes.txt'])
   } finally {
     await client.close()
@@ -41,7 +49,9 @@ test('Claude Agent SDK serves the selected tool in-process with the bound sandbo
 test('the Claude project example returns its file through the native runner and a scripted model', async () => {
   const home = await mkdtemp(join(tmpdir(), 'hermitbox-claude-'))
   try {
-    const fixture = fileURLToPath(new URL('./fixtures/claude-project.ts', import.meta.url))
+    const fixture = fileURLToPath(
+      new URL('./fixtures/claude-project.ts', import.meta.url),
+    )
     const child = Bun.spawn([process.execPath, fixture], {
       cwd: home,
       env: {

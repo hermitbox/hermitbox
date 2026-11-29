@@ -5,8 +5,16 @@
 /** A store whose deletes fail while `failing` is set, as one that is down does. */
 
 import { StatusCodes } from 'http-status-codes'
-import { type CallOptions, type NodeAddress, NodeRefused } from '../src/node-client.ts'
-import type { WorkloadReport, WorkloadState, WorkloadView } from '../src/wire.ts'
+import {
+  type CallOptions,
+  type NodeAddress,
+  NodeRefused,
+} from '../src/node-client.ts'
+import type {
+  WorkloadReport,
+  WorkloadState,
+  WorkloadView,
+} from '../src/wire.ts'
 import { MemoryStore } from './memory-store.ts'
 import { report } from './nodes.ts'
 
@@ -58,7 +66,12 @@ export class Nodes {
     this.#hooks.push({ match, run })
   }
 
-  async call<T>(node: NodeAddress, method: string, path: string, options: CallOptions = {}): Promise<T> {
+  async call<T>(
+    node: NodeAddress,
+    method: string,
+    path: string,
+    options: CallOptions = {},
+  ): Promise<T> {
     this.calls.push({
       node: node.id,
       method,
@@ -71,7 +84,9 @@ export class Nodes {
     const line = `${method} ${path}`
     const at = this.#hooks.findIndex((hook) => hook.match.test(line))
     const answer = () => this.#answer(node.id, method, path, options)
-    return ((at >= 0 ? await this.#hooks.splice(at, 1)[0]?.run(answer) : undefined) ?? answer()) as T
+    return ((at >= 0
+      ? await this.#hooks.splice(at, 1)[0]?.run(answer)
+      : undefined) ?? answer()) as T
   }
 
   async transfer(
@@ -81,9 +96,12 @@ export class Nodes {
     options: { epoch: number; body?: ReadableStream<Uint8Array> },
   ) {
     const url = new URL(path, 'https://node.test')
-    const workload = /^\/v1\/workloads\/([^/]+)\/files\/content$/.exec(url.pathname)?.[1]
+    const workload = /^\/v1\/workloads\/([^/]+)\/files\/content$/.exec(
+      url.pathname,
+    )?.[1]
     const copy = this.copies.get(`${node.id}/${workload}`)
-    if (method !== 'PUT' || copy?.epoch !== options.epoch) throw new Error('Invalid fixture file write')
+    if (method !== 'PUT' || copy?.epoch !== options.epoch)
+      throw new Error('Invalid fixture file write')
     await options.body?.cancel()
     return new Response(null, { status: StatusCodes.NO_CONTENT })
   }
@@ -105,8 +123,14 @@ export class Nodes {
       )
   }
 
-  #answer(node: string, method: string, path: string, options: CallOptions): unknown {
-    const [, workload = '', rest = ''] = /^\/v1\/workloads\/([^/?]+)(.*)$/.exec(path) ?? []
+  #answer(
+    node: string,
+    method: string,
+    path: string,
+    options: CallOptions,
+  ): unknown {
+    const [, workload = '', rest = ''] =
+      /^\/v1\/workloads\/([^/?]+)(.*)$/.exec(path) ?? []
     const where = `${node}/${workload}`
     const copy = this.copies.get(where)
     const body = (options.body ?? {}) as {
@@ -123,7 +147,12 @@ export class Nodes {
         workload: this.#view(workload, copy),
       }
     }
-    if (method === 'POST' && rest === '/exec' && copy?.state === 'running' && options.epoch === copy.epoch)
+    if (
+      method === 'POST' &&
+      rest === '/exec' &&
+      copy?.state === 'running' &&
+      options.epoch === copy.epoch
+    )
       return {
         exitCode: 0,
         timedOut: false,
@@ -134,14 +163,19 @@ export class Nodes {
         stderrTruncated: false,
         durationMs: 1,
       }
-    if (method === 'POST' && rest === '/agent-token') return this.agentToken?.(workload)
+    if (method === 'POST' && rest === '/agent-token')
+      return this.agentToken?.(workload)
     if (method === 'GET' && rest === '') return this.#view(workload, copy)
     if (method === 'PUT') {
       const made: Copy = {
         isolation: copy?.isolation ?? body.isolation ?? 'container',
         epoch: options.epoch ?? 0,
         state: copy?.state ?? 'created',
-        ports: copy?.ports ?? Object.fromEntries((body.ports ?? []).map((port) => [port.name, this.#port++])),
+        ports:
+          copy?.ports ??
+          Object.fromEntries(
+            (body.ports ?? []).map((port) => [port.name, this.#port++]),
+          ),
       }
       this.copies.set(where, made)
       return {
@@ -151,8 +185,10 @@ export class Nodes {
       }
     }
     if (method === 'POST' && rest === '/start') return power('running')
-    if (method === 'POST' && (rest === '/stop' || rest === '/kill')) return power('stopped')
-    if (method === 'POST' && rest === '/fence') return { ...power('fenced'), stopped: false }
+    if (method === 'POST' && (rest === '/stop' || rest === '/kill'))
+      return power('stopped')
+    if (method === 'POST' && rest === '/fence')
+      return { ...power('fenced'), stopped: false }
     if (method === 'POST' && rest === '/snapshots')
       return {
         created: true,
@@ -169,9 +205,15 @@ export class Nodes {
           durationMs: 1,
         },
       }
-    if (method === 'POST' && (rest === '/export' || /^\/snapshots\/[^/]+\/upload$/.test(rest))) {
+    if (
+      method === 'POST' &&
+      (rest === '/export' || /^\/snapshots\/[^/]+\/upload$/.test(rest))
+    ) {
       const url = body.url ?? ''
-      this.#store.objects.set(decodeURIComponent(url.slice(url.lastIndexOf('/') + 1)), Buffer.from('data!'))
+      this.#store.objects.set(
+        decodeURIComponent(url.slice(url.lastIndexOf('/') + 1)),
+        Buffer.from('data!'),
+      )
       return {
         sizeBytes: 5,
         sha256: 'a'.repeat(64),
@@ -190,7 +232,8 @@ export class Nodes {
         previousData: null,
         durationMs: 1,
       }
-    if (method === 'DELETE' && rest.startsWith('/snapshots/')) return { existed: true }
+    if (method === 'DELETE' && rest.startsWith('/snapshots/'))
+      return { existed: true }
     if (method === 'DELETE') {
       if (rest === '?data=delete') this.copies.delete(where)
       return {
@@ -205,7 +248,12 @@ export class Nodes {
 
   #view(workload: string, copy: Copy | undefined): WorkloadView {
     if (copy === undefined)
-      throw new NodeRefused(StatusCodes.NOT_FOUND, 'not_found', 'no such workload', null)
+      throw new NodeRefused(
+        StatusCodes.NOT_FOUND,
+        'not_found',
+        'no such workload',
+        null,
+      )
     return {
       id: workload,
       isolation: copy.isolation,

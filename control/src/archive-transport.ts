@@ -14,7 +14,12 @@ import https from 'node:https'
 import { StatusCodes } from 'http-status-codes'
 import type { ArchiveStore } from './archive-store.ts'
 import { HOUR_S, MINUTE_MS, MINUTE_S } from './durations.ts'
-import type { ArchiveTarget, DownloadTarget, PutPart, UploadTarget } from './runtime-model.ts'
+import type {
+  ArchiveTarget,
+  DownloadTarget,
+  PutPart,
+  UploadTarget,
+} from './runtime-model.ts'
 
 /** A presigned URL is checked when a transfer starts, so this only has to cover the wait to start. */
 const URL_TTL_SECONDS = 30 * MINUTE_S
@@ -63,11 +68,18 @@ export class FleetStore {
    * target of a copy inside it. An object larger than one PUT carries goes in parts, each read
    * from the store by its range, in order, so the hash is of the whole.
    */
-  async copyTo(key: string, target: ArchiveTarget): Promise<{ sizeBytes: number; sha256: string }> {
+  async copyTo(
+    key: string,
+    target: ArchiveTarget,
+  ): Promise<{ sizeBytes: number; sha256: string }> {
     const held = await this.#store.head(key)
     if (held === null) throw new Error(`The store holds nothing at ${key}`)
     const size = held.sizeBytes
-    const source = await this.#store.presignGet(key, RANGES_TTL_SECONDS, 'browser')
+    const source = await this.#store.presignGet(
+      key,
+      RANGES_TTL_SECONDS,
+      'browser',
+    )
     let hash = createHash('sha256')
     if (size <= target.maxPutBytes) {
       await send(source.url, null, target.put, hash)
@@ -77,11 +89,16 @@ export class FleetStore {
     try {
       const count = Math.ceil(size / parts.partSize)
       if (count > parts.urls.length)
-        throw new Error(`${size} bytes need ${count} parts; the store gave ${parts.urls.length}`)
+        throw new Error(
+          `${size} bytes need ${count} parts; the store gave ${parts.urls.length}`,
+        )
       const put: PutPart[] = []
       for (let number = 1; number <= count; number++) {
         const start = (number - 1) * parts.partSize
-        const range: [number, number] = [start, Math.min(size, start + parts.partSize) - 1]
+        const range: [number, number] = [
+          start,
+          Math.min(size, start + parts.partSize) - 1,
+        ]
         const to = { url: parts.urls[number - 1] ?? '', headers: parts.headers }
         for (let attempt = 1; ; attempt++) {
           // The hash as it stood before this part, so a part sent again is hashed once.
@@ -141,17 +158,25 @@ async function send(
 ): Promise<string> {
   const response = await fetch(
     from,
-    range === null ? {} : { headers: { range: `bytes=${range[0]}-${range[1]}` } },
+    range === null
+      ? {}
+      : { headers: { range: `bytes=${range[0]}-${range[1]}` } },
   )
   if (!response.ok || response.body === null)
-    throw new TransferFailed(`The store answered ${response.status}`, response.status)
+    throw new TransferFailed(
+      `The store answered ${response.status}`,
+      response.status,
+    )
   const length = Number(response.headers.get('content-length') ?? Number.NaN)
   if (!Number.isFinite(length)) throw new Error('The store gave no length')
   if (
     range !== null &&
-    (response.status !== StatusCodes.PARTIAL_CONTENT || length !== range[1] - range[0] + 1)
+    (response.status !== StatusCodes.PARTIAL_CONTENT ||
+      length !== range[1] - range[0] + 1)
   )
-    throw new Error(`The store gave ${length} bytes for a ${range[1] - range[0] + 1}-byte range`)
+    throw new Error(
+      `The store gave ${length} bytes for a ${range[1] - range[0] + 1}-byte range`,
+    )
   const body = response.body
   const url = new URL(to.url)
   const request = url.protocol === 'https:' ? https.request : http.request
@@ -167,17 +192,24 @@ async function send(
         answer.resume()
         if (status >= StatusCodes.MULTIPLE_CHOICES) {
           // Refused, perhaps before the bytes are all sent: what is left of them stays unsent.
-          const refused = new TransferFailed(`The upload got HTTP ${status}`, status)
+          const refused = new TransferFailed(
+            `The upload got HTTP ${status}`,
+            status,
+          )
           reject(refused)
           put.destroy(refused)
           return
         }
-        answer.on('error', (error) => reject(new TransferFailed(error.message, 0)))
+        answer.on('error', (error) =>
+          reject(new TransferFailed(error.message, 0)),
+        )
         answer.on('end', () => resolve(String(answer.headers.etag ?? '')))
       },
     )
     put.on('error', (error) => reject(new TransferFailed(error.message, 0)))
-    put.setTimeout(STALL_MS, () => put.destroy(new Error(`The upload stalled for ${STALL_MS / 1000} s`)))
+    put.setTimeout(STALL_MS, () =>
+      put.destroy(new Error(`The upload stalled for ${STALL_MS / 1000} s`)),
+    )
     // Until the PUT takes more, or has ended: a write to one that ended never drains.
     const drained = () =>
       new Promise<void>((ready) => {
@@ -193,17 +225,26 @@ async function send(
       let sent = 0
       // Leaving the loop early cancels the read, so the store's connection goes too.
       for await (const chunk of body as unknown as AsyncIterable<Uint8Array>) {
-        if (put.destroyed) throw new TransferFailed('The upload ended before its bytes were sent', 0)
+        if (put.destroyed)
+          throw new TransferFailed(
+            'The upload ended before its bytes were sent',
+            0,
+          )
         hash.update(chunk)
         sent += chunk.length
         if (!put.write(chunk)) await drained()
       }
-      if (sent !== length) throw new Error(`The store sent ${sent} of ${length} bytes`)
+      if (sent !== length)
+        throw new Error(`The store sent ${sent} of ${length} bytes`)
       put.end()
     }
     write().catch((error: unknown) => {
       put.destroy()
-      reject(error instanceof TransferFailed ? error : new TransferFailed(String(error), 0))
+      reject(
+        error instanceof TransferFailed
+          ? error
+          : new TransferFailed(String(error), 0),
+      )
     })
   })
 }

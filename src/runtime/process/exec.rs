@@ -18,7 +18,11 @@ impl ProcessRuntime {
         nonce: Option<(&'static str, &str)>,
     ) -> Result<Bytes, RuntimeError> {
         let entry = self.entry(name)?;
-        let boot = entry.spec.agent.as_ref().ok_or_else(|| error("Missing process agent"))?;
+        let boot = entry
+            .spec
+            .agent
+            .as_ref()
+            .ok_or_else(|| error("Missing process agent"))?;
         let key = entry
             .spec
             .env
@@ -49,7 +53,10 @@ impl ProcessRuntime {
         let mut headers = vec![
             ("authorization", format!("Bearer {token}")),
             ("content-type", "application/json".into()),
-            (hermitbox_agent::contract::IDEMPOTENCY_HEADER, uuid::Uuid::new_v4().to_string()),
+            (
+                hermitbox_agent::contract::IDEMPOTENCY_HEADER,
+                uuid::Uuid::new_v4().to_string(),
+            ),
         ];
         if let Some((header, nonce)) = nonce {
             headers.push((header, nonce.into()));
@@ -86,7 +93,11 @@ impl ProcessRuntime {
                 .ok()
                 .and_then(|body| {
                     let refusal = &body["error"];
-                    Some(format!("{}: {}", refusal["code"].as_str()?, refusal["message"].as_str().unwrap_or_default()))
+                    Some(format!(
+                        "{}: {}",
+                        refusal["code"].as_str()?,
+                        refusal["message"].as_str().unwrap_or_default()
+                    ))
                 })
                 .map(|reason| format!(" ({})", reason.chars().take(MAX_REASON).collect::<String>()))
                 .unwrap_or_default();
@@ -103,11 +114,19 @@ impl ProcessRuntime {
         timeout: Duration,
     ) -> Result<serde_json::Value, RuntimeError> {
         let bytes = self.raw(name, method, path, body, timeout, None).await?;
-        if bytes.is_empty() { Ok(serde_json::Value::Null) } else { serde_json::from_slice(&bytes).map_err(error) }
+        if bytes.is_empty() {
+            Ok(serde_json::Value::Null)
+        } else {
+            serde_json::from_slice(&bytes).map_err(error)
+        }
     }
     pub(super) async fn agent_scope_proven(&self, entry: &Entry) -> bool {
-        let Some(pid) = observe::matching_pid(entry.pid, entry.ticks) else { return false };
-        let Some(boot) = &entry.spec.agent else { return false };
+        let Some(pid) = observe::matching_pid(entry.pid, entry.ticks) else {
+            return false;
+        };
+        let Some(boot) = &entry.spec.agent else {
+            return false;
+        };
         let Some(key) = entry
             .spec
             .env
@@ -131,11 +150,15 @@ impl ProcessRuntime {
         else {
             return false;
         };
-        let Ok(response) = serde_json::from_slice::<serde_json::Value>(&response) else { return false };
+        let Ok(response) = serde_json::from_slice::<serde_json::Value>(&response) else {
+            return false;
+        };
         let Some(proof) = response
             .get("processObservation")
             .cloned()
-            .and_then(|value| serde_json::from_value::<hermitbox_agent::process_observation::Proof>(value).ok())
+            .and_then(|value| {
+                serde_json::from_value::<hermitbox_agent::process_observation::Proof>(value).ok()
+            })
         else {
             return false;
         };
@@ -190,7 +213,10 @@ impl ProcessRuntime {
                 timeout,
             )
             .await?;
-        let id = started.get("id").and_then(|v| v.as_str()).ok_or_else(|| error("Process response omitted ID"))?;
+        let id = started
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| error("Process response omitted ID"))?;
         let waited = self
             .request(
                 name,
@@ -204,7 +230,10 @@ impl ProcessRuntime {
         // bounded replay by the same API and never resubmits an uncertain command.
         let mut result = ExecOutput {
             exit_code: waited.get("code").and_then(serde_json::Value::as_i64),
-            timed_out: waited.get("timedOut").and_then(serde_json::Value::as_bool).unwrap_or(false),
+            timed_out: waited
+                .get("timedOut")
+                .and_then(serde_json::Value::as_bool)
+                .unwrap_or(false),
             ..Default::default()
         };
         let replay = self
@@ -217,10 +246,15 @@ impl ProcessRuntime {
                 None,
             )
             .await?;
-        for line in replay.split(|byte| *byte == b'\n').filter(|line| !line.is_empty()) {
+        for line in replay
+            .split(|byte| *byte == b'\n')
+            .filter(|line| !line.is_empty())
+        {
             let event: serde_json::Value = serde_json::from_slice(line).map_err(error)?;
             if event["type"] == "output" {
-                let decoded = STANDARD.decode(event["bytes"].as_str().unwrap_or_default()).map_err(error)?;
+                let decoded = STANDARD
+                    .decode(event["bytes"].as_str().unwrap_or_default())
+                    .map_err(error)?;
                 let (buffer, truncated) = if event["stream"] == "stderr" {
                     (&mut result.stderr, &mut result.stderr_truncated)
                 } else {
@@ -231,7 +265,10 @@ impl ProcessRuntime {
                 buffer.extend_from_slice(&decoded[..decoded.len().min(room)]);
             }
         }
-        result.killed = waited.get("killed").and_then(serde_json::Value::as_bool).unwrap_or(false);
+        result.killed = waited
+            .get("killed")
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(false);
         Ok(result)
     }
 }

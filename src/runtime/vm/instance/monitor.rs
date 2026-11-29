@@ -49,20 +49,35 @@ impl VmRuntime {
         inputs: Inputs<'_>,
         deadline: Instant,
     ) -> Result<Launch, RuntimeError> {
-        let Inputs { directory, disk, network } = inputs;
+        let Inputs {
+            directory,
+            disk,
+            network,
+        } = inputs;
         let (memory, cpus, _, _) = resources(&entry.spec)?;
         let lease = self.lease(entry)?;
         let output = directory.join("monitor.json");
         if let Some(owner) = self.monitor_owner(&entry.id)? {
             if !entry.spec.internal_network && network.is_none() {
-                return Err(RuntimeError::Unavailable("Root VM TAP/firewall integration is not available".into()));
+                return Err(RuntimeError::Unavailable(
+                    "Root VM TAP/firewall integration is not available".into(),
+                ));
             }
-            let id = entry.id.strip_prefix("vm-").ok_or_else(|| error("Invalid root VM identity"))?;
+            let id = entry
+                .id
+                .strip_prefix("vm-")
+                .ok_or_else(|| error("Invalid root VM identity"))?;
             let monitor = bundle.root().join("bin/firecracker");
             let base = self.state.root.join("jails");
             let mut readonly = BTreeMap::from([
-                (PathBuf::from("kernel/vmlinux"), bundle.root().join("kernel/vmlinux")),
-                (PathBuf::from("bootstrap/bootstrap.erofs"), bundle.root().join("bootstrap/bootstrap.erofs")),
+                (
+                    PathBuf::from("kernel/vmlinux"),
+                    bundle.root().join("kernel/vmlinux"),
+                ),
+                (
+                    PathBuf::from("bootstrap/bootstrap.erofs"),
+                    bundle.root().join("bootstrap/bootstrap.erofs"),
+                ),
             ]);
             for (index, layer) in image.layers.iter().enumerate() {
                 readonly.insert(PathBuf::from(format!("layers/{index}")), layer.clone());
@@ -107,7 +122,12 @@ impl VmRuntime {
             jail.add_readonly(Path::new("monitor.json"), &output)?;
             let plan = Plan {
                 program: bundle.root().join("bin/jailer"),
-                arguments: vec!["--api-sock".into(), "/api".into(), "--config-file".into(), "/monitor.json".into()],
+                arguments: vec![
+                    "--api-sock".into(),
+                    "/api".into(),
+                    "--config-file".into(),
+                    "/monitor.json".into(),
+                ],
                 directory: directory.into(),
                 lock: lease,
                 parent: std::process::id(),
@@ -119,10 +139,18 @@ impl VmRuntime {
                     id: id.into(),
                     base,
                     monitor,
-                    namespace: network.map(network::Network::namespace).transpose()?.flatten(),
+                    namespace: network
+                        .map(network::Network::namespace)
+                        .transpose()?
+                        .flatten(),
                 },
             };
-            Ok(Launch { channel, configuration, plan, jail: Some(jail) })
+            Ok(Launch {
+                channel,
+                configuration,
+                plan,
+                jail: Some(jail),
+            })
         } else {
             // Relative paths, so a snapshot names this boot directory's link and socket, and a
             // restore (a fork's included) resolves them in its own sandbox's directory.
@@ -133,14 +161,31 @@ impl VmRuntime {
                 image,
                 Path::new(configuration::DISK_LINK),
                 Path::new(configuration::CHANNEL),
-                configuration::Destination { output: &output, jail: None, tap: None, working: Some(directory) },
+                configuration::Destination {
+                    output: &output,
+                    jail: None,
+                    tap: None,
+                    working: Some(directory),
+                },
                 (memory, cpus),
                 deadline,
             )
             .await?;
-            let plan =
-                plan(bundle, image.layers.clone(), disk.into(), directory, lease, &directory.join("api"), &output);
-            Ok(Launch { channel, configuration, plan, jail: None })
+            let plan = plan(
+                bundle,
+                image.layers.clone(),
+                disk.into(),
+                directory,
+                lease,
+                &directory.join("api"),
+                &output,
+            );
+            Ok(Launch {
+                channel,
+                configuration,
+                plan,
+                jail: None,
+            })
         }
     }
 }
@@ -170,7 +215,9 @@ pub(super) fn resources(spec: &ContainerSpec) -> Result<(u64, u32, u32, u32), Ru
         || spec.pids_limit <= 0
         || spec.tmp_size_mb == 0
     {
-        return Err(error("VM requires whole MiB of memory and positive admitted disk/PID limits"));
+        return Err(error(
+            "VM requires whole MiB of memory and positive admitted disk/PID limits",
+        ));
     }
     if spec.stop_signal != crate::protocol::StopSignal::SIGTERM.as_str()
         && spec.stop_signal != crate::protocol::StopSignal::SIGINT.as_str()
@@ -178,15 +225,27 @@ pub(super) fn resources(spec: &ContainerSpec) -> Result<(u64, u32, u32, u32), Ru
         return Err(error("VM orderly shutdown requires SIGTERM or SIGINT"));
     }
     if spec.cpu_weight_requested {
-        return Err(error("VM CPU weights require host controller integration; this checkpoint cannot enforce them"));
+        return Err(error(
+            "VM CPU weights require host controller integration; this checkpoint cannot enforce them",
+        ));
     }
     let cpus = match spec.nano_cpus {
         Some(n) if n > 0 && n % NANO_CPU == 0 => u32::try_from(n / NANO_CPU).map_err(error)?,
-        Some(_) => return Err(error("VM guest-size CPU limits require a positive whole vCPU count")),
+        Some(_) => {
+            return Err(error(
+                "VM guest-size CPU limits require a positive whole vCPU count",
+            ));
+        }
         None => 1,
     };
-    let (uid, gid) = spec.user.split_once(':').unwrap_or((&spec.user, &spec.user));
-    let (uid, gid) = (uid.parse::<u32>().map_err(error)?, gid.parse::<u32>().map_err(error)?);
+    let (uid, gid) = spec
+        .user
+        .split_once(':')
+        .unwrap_or((&spec.user, &spec.user));
+    let (uid, gid) = (
+        uid.parse::<u32>().map_err(error)?,
+        gid.parse::<u32>().map_err(error)?,
+    );
     if uid == 0 || gid == 0 {
         return Err(error("VM host policy requires non-root numeric guest IDs"));
     }
@@ -194,7 +253,9 @@ pub(super) fn resources(spec: &ContainerSpec) -> Result<(u64, u32, u32, u32), Ru
         return Err(error("A disconnected VM cannot request hostname egress"));
     }
     if !spec.packages.is_empty() {
-        return Err(error("VM images provide their own packages; registry kernels are not enabled for this tier"));
+        return Err(error(
+            "VM images provide their own packages; registry kernels are not enabled for this tier",
+        ));
     }
     if spec.ports.iter().any(|port| port.protocol != Proto::Tcp) {
         return Err(error("VM service forwarding currently supports TCP only"));
@@ -241,7 +302,13 @@ mod tests {
     #[test]
     fn host_monitor_ids_cannot_be_selected_by_an_ordinary_caller() {
         let ids = |uid, gid| Some(monitor_ids::MonitorIds { uid, gid, count: 8 });
-        assert!(owner(ids(rustix::process::Uid::ROOT.as_raw(), rustix::process::Gid::ROOT.as_raw())).is_err());
+        assert!(
+            owner(ids(
+                rustix::process::Uid::ROOT.as_raw(),
+                rustix::process::Gid::ROOT.as_raw()
+            ))
+            .is_err()
+        );
         assert!(owner(ids(u32::MAX, u32::MAX)).is_err());
         let root = rustix::process::geteuid().is_root();
         let uid = rustix::process::geteuid().as_raw().checked_add(1).unwrap();

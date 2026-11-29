@@ -15,7 +15,9 @@ use std::{
     path::{Path, PathBuf},
     process::{ExitStatus, Stdio},
 };
-use tokio::{io::AsyncWriteExt, net::UnixListener, process::Command, task::JoinHandle, time::Instant};
+use tokio::{
+    io::AsyncWriteExt, net::UnixListener, process::Command, task::JoinHandle, time::Instant,
+};
 
 pub struct Machine {
     child: tokio::process::Child,
@@ -49,17 +51,28 @@ impl Machine {
         private(&plan.directory)?;
         let (socket_directory, socket_owner) = match &plan.role {
             vm_monitor::Role::Ordinary => (plan.directory.clone(), None),
-            vm_monitor::Role::Jailer { uid, gid, id, base, monitor, .. } => {
+            vm_monitor::Role::Jailer {
+                uid,
+                gid,
+                id,
+                base,
+                monitor,
+                ..
+            } => {
                 if !rustix::process::geteuid().is_root()
                     || *uid == 0
                     || *gid == 0
                     || *uid == u32::MAX
                     || *gid == u32::MAX
                 {
-                    return Err(error("Jailed VM bootstrap requires root and fixed non-root monitor identities"));
+                    return Err(error(
+                        "Jailed VM bootstrap requires root and fixed non-root monitor identities",
+                    ));
                 }
-                let monitor =
-                    monitor.file_name().and_then(|name| name.to_str()).ok_or_else(|| error("Invalid monitor name"))?;
+                let monitor = monitor
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .ok_or_else(|| error("Invalid monitor name"))?;
                 let root = super::jail::root(base, monitor, id)?;
                 private(&root)?;
                 (root, Some((*uid, *gid)))
@@ -70,14 +83,22 @@ impl Machine {
                 return Err(error("Only a monitor can bootstrap a VM"));
             }
         };
-        if channel.parent() != Some(socket_directory.as_path()) || serial.parent() != Some(plan.directory.as_path()) {
-            return Err(error("VM listeners and serial output must stay in its private launch directory"));
+        if channel.parent() != Some(socket_directory.as_path())
+            || serial.parent() != Some(plan.directory.as_path())
+        {
+            return Err(error(
+                "VM listeners and serial output must stay in its private launch directory",
+            ));
         }
         let bytes = serde_json::to_vec(boot).map_err(error)?;
         if bytes.len() > vm_boot::MAX_BYTES {
             return Err(error("VM secret bootstrap exceeds its fixed bound"));
         }
-        let listener_path = PathBuf::from(format!("{}_{port}", channel.display(), port = vm_boot::PORT));
+        let listener_path = PathBuf::from(format!(
+            "{}_{port}",
+            channel.display(),
+            port = vm_boot::PORT
+        ));
         let listener = UnixListener::bind(&listener_path).map_err(error)?;
         let capture = super::serial::start(serial, serial_limit).map_err(error);
         let (writer, capture) = match capture {
@@ -118,8 +139,13 @@ impl Machine {
             .await
             .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "VM bootstrap was not received"))?
         });
-        let mut machine =
-            Self { child, bootstrap: Some(bootstrap), listener: listener_path, capture, serial_truncated: false };
+        let mut machine = Self {
+            child,
+            bootstrap: Some(bootstrap),
+            listener: listener_path,
+            capture,
+            serial_truncated: false,
+        };
         machine.send_plan(plan, deadline).await?;
         Ok(machine)
     }
@@ -140,18 +166,34 @@ impl Machine {
             || serial.parent() != Some(plan.directory.as_path())
             || listener.parent() != Some(plan.directory.as_path())
         {
-            return Err(error("A restore runs an ordinary monitor in its private launch directory"));
+            return Err(error(
+                "A restore runs an ordinary monitor in its private launch directory",
+            ));
         }
         let (writer, capture) = super::serial::start(serial, serial_limit).map_err(error)?;
         let child = spawn(launcher, writer).map_err(error)?;
-        let mut machine = Self { child, bootstrap: None, listener, capture, serial_truncated: false };
+        let mut machine = Self {
+            child,
+            bootstrap: None,
+            listener,
+            capture,
+            serial_truncated: false,
+        };
         machine.send_plan(plan, deadline).await?;
         Ok(machine)
     }
 
-    async fn send_plan(&mut self, plan: &vm_monitor::Plan, deadline: Instant) -> Result<(), RuntimeError> {
+    async fn send_plan(
+        &mut self,
+        plan: &vm_monitor::Plan,
+        deadline: Instant,
+    ) -> Result<(), RuntimeError> {
         let bytes = serde_json::to_vec(plan).map_err(error)?;
-        let mut input = self.child.stdin.take().ok_or_else(|| error("Missing VM launcher pipe"))?;
+        let mut input = self
+            .child
+            .stdin
+            .take()
+            .ok_or_else(|| error("Missing VM launcher pipe"))?;
         tokio::time::timeout_at(deadline, async {
             input.write_all(&bytes).await?;
             input.shutdown().await
@@ -175,7 +217,9 @@ impl Machine {
                 Err(_) => {
                     sender.abort();
                     let _ = sender.await;
-                    return Err(RuntimeError::Timeout("VM bootstrap delivery exceeded its deadline".into()));
+                    return Err(RuntimeError::Timeout(
+                        "VM bootstrap delivery exceeded its deadline".into(),
+                    ));
                 }
             }
             fs::remove_file(&self.listener).map_err(error)?;
@@ -215,7 +259,10 @@ impl Machine {
 }
 
 /// The launcher, its monitor's output on the capture's socket and its plan to come on stdin.
-fn spawn(launcher: &Path, writer: std::os::unix::net::UnixStream) -> io::Result<tokio::process::Child> {
+fn spawn(
+    launcher: &Path,
+    writer: std::os::unix::net::UnixStream,
+) -> io::Result<tokio::process::Child> {
     let mut command = Command::new(launcher);
     command
         .arg(vm_monitor::MODE)

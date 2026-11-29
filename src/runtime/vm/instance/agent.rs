@@ -9,7 +9,10 @@ use serde_json::{Value, json};
 use tokio::time::Instant;
 
 pub(super) fn key(spec: &ContainerSpec) -> Result<SigningKey, RuntimeError> {
-    let boot = spec.agent.as_ref().ok_or_else(|| error("VM agent bootstrap is missing"))?;
+    let boot = spec
+        .agent
+        .as_ref()
+        .ok_or_else(|| error("VM agent bootstrap is missing"))?;
     spec.env
         .iter()
         .find(|(name, _)| name == &boot.secret_env)
@@ -17,17 +20,28 @@ pub(super) fn key(spec: &ContainerSpec) -> Result<SigningKey, RuntimeError> {
         .ok_or_else(|| error("VM signing material is missing"))
 }
 pub(super) fn endpoint(spec: &ContainerSpec) -> Result<std::net::SocketAddr, RuntimeError> {
-    let boot = spec.agent.as_ref().ok_or_else(|| error("VM agent bootstrap is missing"))?;
+    let boot = spec
+        .agent
+        .as_ref()
+        .ok_or_else(|| error("VM agent bootstrap is missing"))?;
     let binding = spec
         .ports
         .iter()
-        .find(|port| port.container_port == boot.agent_port && port.protocol == crate::protocol::Proto::Tcp)
+        .find(|port| {
+            port.container_port == boot.agent_port && port.protocol == crate::protocol::Proto::Tcp
+        })
         .ok_or_else(|| error("VM agent binding is missing"))?;
-    let ip = binding.host_ips.first().ok_or_else(|| error("VM agent private address is missing"))?;
+    let ip = binding
+        .host_ips
+        .first()
+        .ok_or_else(|| error("VM agent private address is missing"))?;
     Ok(std::net::SocketAddr::new(*ip, binding.host_port))
 }
 fn token(spec: &ContainerSpec, scope: Scope) -> Result<String, RuntimeError> {
-    let boot = spec.agent.as_ref().ok_or_else(|| error("VM agent bootstrap is missing"))?;
+    let boot = spec
+        .agent
+        .as_ref()
+        .ok_or_else(|| error("VM agent bootstrap is missing"))?;
     let now = crate::clock::now().unix_timestamp();
     key(spec)?
         .sign(&Claims {
@@ -42,11 +56,17 @@ fn token(spec: &ContainerSpec, scope: Scope) -> Result<String, RuntimeError> {
         })
         .map_err(error)
 }
-fn headers(spec: &ContainerSpec, scope: Scope) -> Result<[(&'static str, String); 3], RuntimeError> {
+fn headers(
+    spec: &ContainerSpec,
+    scope: Scope,
+) -> Result<[(&'static str, String); 3], RuntimeError> {
     Ok([
         ("authorization", format!("Bearer {}", token(spec, scope)?)),
         ("content-type", "application/json".into()),
-        (hermitbox_agent::contract::IDEMPOTENCY_HEADER, uuid::Uuid::new_v4().to_string()),
+        (
+            hermitbox_agent::contract::IDEMPOTENCY_HEADER,
+            uuid::Uuid::new_v4().to_string(),
+        ),
     ])
 }
 pub(super) async fn raw(
@@ -57,11 +77,12 @@ pub(super) async fn raw(
     timeout: Duration,
 ) -> Result<Vec<u8>, RuntimeError> {
     let endpoint = endpoint(spec)?;
-    let scope = if method == Method::GET && matches!(path, "/_hermitbox/health" | "/_hermitbox/ports") {
-        Scope::Routes
-    } else {
-        Scope::Sandbox
-    };
+    let scope =
+        if method == Method::GET && matches!(path, "/_hermitbox/health" | "/_hermitbox/ports") {
+            Scope::Routes
+        } else {
+            Scope::Sandbox
+        };
     let headers = headers(spec, scope)?;
     let response = crate::http_client::send(
         method,
@@ -96,7 +117,11 @@ pub(super) async fn log_response(
         crate::http_client::local_stream(
             endpoint(spec)?,
             Method::GET,
-            if follow { "/_hermitbox/logs?follow=true" } else { "/_hermitbox/logs" },
+            if follow {
+                "/_hermitbox/logs?follow=true"
+            } else {
+                "/_hermitbox/logs"
+            },
             &headers,
             crate::http_client::empty(),
             crate::runtime::ENGINE_PROBE_TIMEOUT,
@@ -107,13 +132,22 @@ pub(super) async fn log_response(
     .map_err(|problem| RuntimeError::Unavailable(problem.to_string()))
 }
 
-pub(super) async fn snapshot(spec: &ContainerSpec) -> Result<hermitbox_agent::state::Snapshot, RuntimeError> {
+pub(super) async fn snapshot(
+    spec: &ContainerSpec,
+) -> Result<hermitbox_agent::state::Snapshot, RuntimeError> {
     #[derive(serde::Deserialize)]
     struct Health {
         state: hermitbox_agent::state::Snapshot,
     }
     let health: Health = serde_json::from_slice(
-        &raw(spec, Method::GET, "/_hermitbox/health", Value::Null, crate::runtime::ENGINE_PROBE_TIMEOUT).await?,
+        &raw(
+            spec,
+            Method::GET,
+            "/_hermitbox/health",
+            Value::Null,
+            crate::runtime::ENGINE_PROBE_TIMEOUT,
+        )
+        .await?,
     )
     .map_err(error)?;
     Ok(health.state)
@@ -126,7 +160,10 @@ pub(super) async fn recovery_health(
     deadline: Instant,
     mut check_helpers: impl FnMut() -> Result<(), RuntimeError>,
 ) -> Result<(), RuntimeError> {
-    let boot = spec.agent.as_ref().ok_or_else(|| error("VM agent bootstrap is missing"))?;
+    let boot = spec
+        .agent
+        .as_ref()
+        .ok_or_else(|| error("VM agent bootstrap is missing"))?;
     // The SDK's private service port bypasses the TCP forwarder's reserved pool. A frozen agent
     // can leave abandoned probes in that pool until the guest runs and drains their streams.
     let request = json!({
@@ -142,7 +179,9 @@ pub(super) async fn recovery_health(
         check_helpers()?;
         let remaining = deadline.saturating_duration_since(Instant::now());
         if remaining.is_zero() {
-            return Err(RuntimeError::Timeout("VM agent did not recover after a failed snapshot".into()));
+            return Err(RuntimeError::Timeout(
+                "VM agent did not recover after a failed snapshot".into(),
+            ));
         }
         let refused = match super::super::transport::request(
             transport,
@@ -199,7 +238,9 @@ impl VmRuntime {
             .await?,
         )
         .map_err(error)?;
-        let id = started["id"].as_str().ok_or_else(|| error("VM process response omitted ID"))?;
+        let id = started["id"]
+            .as_str()
+            .ok_or_else(|| error("VM process response omitted ID"))?;
         #[cfg(test)]
         eprintln!("VM runtime exec phase: GET wait");
         let waited: Value = serde_json::from_slice(
@@ -223,13 +264,26 @@ impl VmRuntime {
         };
         #[cfg(test)]
         eprintln!("VM runtime exec phase: GET output");
-        let output =
-            raw(&entry.spec, Method::GET, &format!("/_hermitbox/processes/{id}/output"), json!(null), timeout).await?;
-        for line in output.split(|b| *b == b'\n').filter(|line| !line.is_empty()) {
+        let output = raw(
+            &entry.spec,
+            Method::GET,
+            &format!("/_hermitbox/processes/{id}/output"),
+            json!(null),
+            timeout,
+        )
+        .await?;
+        for line in output
+            .split(|b| *b == b'\n')
+            .filter(|line| !line.is_empty())
+        {
             let event: Value = serde_json::from_slice(line).map_err(error)?;
             if event["type"] == "output" {
                 let decoded = STANDARD
-                    .decode(event["bytes"].as_str().ok_or_else(|| error("VM output omitted bytes"))?)
+                    .decode(
+                        event["bytes"]
+                            .as_str()
+                            .ok_or_else(|| error("VM output omitted bytes"))?,
+                    )
                     .map_err(error)?;
                 let (buffer, truncated) = if event["stream"] == "stderr" {
                     (&mut result.stderr, &mut result.stderr_truncated)
@@ -276,19 +330,32 @@ printf '{"status":%s,"body":""}\n' "$status"
         )
         .unwrap();
         fs::set_permissions(&transport, fs::Permissions::from_mode(0o700)).unwrap();
-        fs::write(transport.with_extension("status"), format!("{}\n", StatusCode::OK.as_u16())).unwrap();
+        fs::write(
+            transport.with_extension("status"),
+            format!("{}\n", StatusCode::OK.as_u16()),
+        )
+        .unwrap();
 
         let deadline = || Instant::now() + Duration::from_secs(2);
-        recovery_health(&transport, &channel, &spec, deadline(), || Ok(())).await.unwrap();
+        recovery_health(&transport, &channel, &spec, deadline(), || Ok(()))
+            .await
+            .unwrap();
         assert!(transport.with_extension("closed").is_file());
         let history = fs::read_to_string(transport.with_extension("requests")).unwrap();
-        assert_eq!(history.lines().count(), 2, "One transport drop and one accepted probe");
+        assert_eq!(
+            history.lines().count(),
+            2,
+            "One transport drop and one accepted probe"
+        );
         let boot = spec.agent.as_ref().unwrap();
         let public = key(&spec).unwrap().public_key();
         for request in history.lines() {
             let request: Value = serde_json::from_str(request).unwrap();
             assert_eq!(request["socket"], json!(&channel));
-            assert_eq!(request["port"], hermitbox_agent::vm_boot::service_port(boot.agent_port));
+            assert_eq!(
+                request["port"],
+                hermitbox_agent::vm_boot::service_port(boot.agent_port)
+            );
             assert_eq!(request["method"], Method::GET.as_str());
             assert_eq!(request["path"], "/_hermitbox/health");
             let claims = hermitbox_agent::auth::verify(
@@ -302,9 +369,26 @@ printf '{"status":%s,"body":""}\n' "$status"
             assert_eq!(claims.scope, Scope::Routes);
         }
 
-        fs::write(transport.with_extension("status"), format!("{}\n", StatusCode::FORBIDDEN.as_u16())).unwrap();
-        assert!(recovery_health(&transport, &channel, &spec, deadline(), || Ok(())).await.is_err());
-        assert_eq!(fs::read_to_string(transport.with_extension("requests")).unwrap().lines().count(), 3);
-        assert_eq!(forwarded.accept().unwrap_err().kind(), std::io::ErrorKind::WouldBlock);
+        fs::write(
+            transport.with_extension("status"),
+            format!("{}\n", StatusCode::FORBIDDEN.as_u16()),
+        )
+        .unwrap();
+        assert!(
+            recovery_health(&transport, &channel, &spec, deadline(), || Ok(()))
+                .await
+                .is_err()
+        );
+        assert_eq!(
+            fs::read_to_string(transport.with_extension("requests"))
+                .unwrap()
+                .lines()
+                .count(),
+            3
+        );
+        assert_eq!(
+            forwarded.accept().unwrap_err().kind(),
+            std::io::ErrorKind::WouldBlock
+        );
     }
 }

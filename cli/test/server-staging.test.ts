@@ -19,7 +19,9 @@ for (const signal of ['SIGINT', 'SIGTERM'] as const) {
         return new Response(new ReadableStream({}))
       },
     })
-    const module = fileURLToPath(new URL('../src/up-assets.ts', import.meta.url))
+    const module = fileURLToPath(
+      new URL('../src/up-assets.ts', import.meta.url),
+    )
     const child = Bun.spawn(
       [
         process.execPath,

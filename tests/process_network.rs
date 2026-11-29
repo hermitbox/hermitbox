@@ -91,12 +91,14 @@ print(' '.join(heard))
 static REJECTED: &[u8] = aya::include_bytes_aligned!("../bpf/rejected.bpf.o");
 
 fn agent() -> String {
-    std::env::var("HERMITBOX_TEST_AGENT").expect("HERMITBOX_TEST_AGENT names a trusted hermitbox-agent")
+    std::env::var("HERMITBOX_TEST_AGENT")
+        .expect("HERMITBOX_TEST_AGENT names a trusted hermitbox-agent")
 }
 
 /// The private address and its two listening ports, `address:allowed:other`.
 fn private() -> (String, u16, u16) {
-    let value = std::env::var("HERMITBOX_TEST_PRIVATE").expect("HERMITBOX_TEST_PRIVATE is address:port:port");
+    let value = std::env::var("HERMITBOX_TEST_PRIVATE")
+        .expect("HERMITBOX_TEST_PRIVATE is address:port:port");
     let mut parts = value.split(':');
     let address = parts.next().unwrap().to_owned();
     let mut port = || parts.next().unwrap().parse().unwrap();
@@ -105,8 +107,13 @@ fn private() -> (String, u16, u16) {
 
 /// The machine elsewhere that dials on request, and this host's address it dials, as the edge does.
 fn remote() -> (String, String) {
-    let remote = std::env::var("HERMITBOX_TEST_REMOTE").expect("HERMITBOX_TEST_REMOTE is address:port");
-    (remote, std::env::var("HERMITBOX_TEST_EDGE").expect("HERMITBOX_TEST_EDGE is this host's address there"))
+    let remote =
+        std::env::var("HERMITBOX_TEST_REMOTE").expect("HERMITBOX_TEST_REMOTE is address:port");
+    (
+        remote,
+        std::env::var("HERMITBOX_TEST_EDGE")
+            .expect("HERMITBOX_TEST_EDGE is this host's address there"),
+    )
 }
 
 /// What the machine elsewhere got dialling `port` at the edge's address.
@@ -116,13 +123,18 @@ fn dial(remote: &str, port: u16) -> String {
     write!(stream, "GET /dial?port={port} HTTP/1.0\r\n\r\n").unwrap();
     let mut answer = String::new();
     stream.read_to_string(&mut answer).unwrap();
-    answer.split_once("\r\n\r\n").map(|(_, body)| body.to_owned()).unwrap_or(answer)
+    answer
+        .split_once("\r\n\r\n")
+        .map(|(_, body)| body.to_owned())
+        .unwrap_or(answer)
 }
 
 /// Ports below Linux's ephemeral range (32768 and up), so no outgoing connection holds one.
 /// Agents listen at `edge` as well as loopback when it is given.
 fn extra(ports: u16, edge: Option<&str>) -> String {
-    let edge = edge.map(|address| format!("edge_ips = [\"127.0.0.1\", \"{address}\"]\n")).unwrap_or_default();
+    let edge = edge
+        .map(|address| format!("edge_ips = [\"127.0.0.1\", \"{address}\"]\n"))
+        .unwrap_or_default();
     format!(
         "runtime = \"process\"\n[workloads]\nagent_binary = \"{}\"\n[network]\nport_range = [{ports}, {}]\nport_quarantine_seconds = 0\n{edge}",
         agent(),
@@ -141,12 +153,26 @@ async fn node_at(dir: &std::path::Path, ports: u16, edge: Option<&str>) -> Arc<M
     let config = Arc::new(config(dir, &extra(ports, edge)));
     // In the order `hermitboxd serve` takes them: the store, then the runtime over it.
     let store = hermitboxd::store::Store::open(&config.state_dir).unwrap();
-    let runtime = hermitboxd::runtime::configured::create(&config).await.expect("the process tier starts");
-    let capability = runtime.kernel_network_policy().expect("the process tier reports kernel network policy");
-    assert_eq!(capability.state, hermitboxd::probe::State::On, "{capability:?}");
+    let runtime = hermitboxd::runtime::configured::create(&config)
+        .await
+        .expect("the process tier starts");
+    let capability = runtime
+        .kernel_network_policy()
+        .expect("the process tier reports kernel network policy");
+    assert_eq!(
+        capability.state,
+        hermitboxd::probe::State::On,
+        "{capability:?}"
+    );
     // A port another program holds is skipped, as serve skips it.
     let probe = hermitboxd::ports::bind_probe(config.network.edge_ips.clone());
-    let manager = Manager::new(config, runtime, store, Arc::new(hermitboxd::metrics::Metrics::new()), probe);
+    let manager = Manager::new(
+        config,
+        runtime,
+        store,
+        Arc::new(hermitboxd::metrics::Metrics::new()),
+        probe,
+    );
     manager.refresh_host_probe().await;
     let report = manager.reconcile(Records::FromDisk).await;
     assert!(report.error.is_none(), "{report:?}");
@@ -174,10 +200,18 @@ async fn start(manager: &Arc<Manager>, name: &str, policy: serde_json::Value) {
     if let Err(problem) = manager.start(id(name), None).await {
         panic!("starting {name}: {problem:?}\n{}", diagnostics(manager));
     }
-    let view = until(manager, name, "a running supervisor", |view| view.state == WorkloadState::Running).await;
-    assert!(view.guarantees[&Guarantee::HostFirewall], "{name}'s programs are attached and verified");
+    let view = until(manager, name, "a running supervisor", |view| {
+        view.state == WorkloadState::Running
+    })
+    .await;
+    assert!(
+        view.guarantees[&Guarantee::HostFirewall],
+        "{name}'s programs are attached and verified"
+    );
     // Where CI starts every supervisor in namespaces of its own, through the helper.
-    if std::env::var("HERMITBOX_TEST_NAMESPACES").as_deref() == Ok("on") && !view.guarantees[&Guarantee::PrivatePids] {
+    if std::env::var("HERMITBOX_TEST_NAMESPACES").as_deref() == Ok("on")
+        && !view.guarantees[&Guarantee::PrivatePids]
+    {
         let report = hermitboxd::probe::for_config(&manager.config).await;
         let mode = &report.capabilities[hermitboxd::runtime::process::NAMESPACES];
         panic!("{name} did not start namespaced: {mode:?}\n{view:?}");
@@ -185,22 +219,36 @@ async fn start(manager: &Arc<Manager>, name: &str, policy: serde_json::Value) {
 }
 
 async fn run(manager: &Arc<Manager>, name: &str, command: &[&str]) -> String {
-    let request = ExecRequest { command: command.iter().map(|part| (*part).to_owned()).collect(), timeout_seconds: 40 };
+    let request = ExecRequest {
+        command: command.iter().map(|part| (*part).to_owned()).collect(),
+        timeout_seconds: 40,
+    };
     let response = match manager.exec(id(name), request, None, None).await {
         Ok(response) => response,
-        Err(problem) => panic!("{name} running {command:?}: {problem:?}\n{}", diagnostics(manager)),
+        Err(problem) => panic!(
+            "{name} running {command:?}: {problem:?}\n{}",
+            diagnostics(manager)
+        ),
     };
     response.stdout.trim().to_owned()
 }
 
 async fn connect(manager: &Arc<Manager>, name: &str, address: &str, port: u16) -> String {
-    run(manager, name, &["python3", "-c", CONNECT, address, &port.to_string()]).await
+    run(
+        manager,
+        name,
+        &["python3", "-c", CONNECT, address, &port.to_string()],
+    )
+    .await
 }
 
 async fn assert_refused(manager: &Arc<Manager>, name: &str, address: &str, port: u16) {
     let outcome = connect(manager, name, address, port).await;
     // EPERM: the connect hook refused it before any packet left.
-    assert!(outcome.starts_with("refused 1 "), "{name} -> {address}:{port}: {outcome}");
+    assert!(
+        outcome.starts_with("refused 1 "),
+        "{name} -> {address}:{port}: {outcome}"
+    );
 }
 
 async fn assert_reached(manager: &Arc<Manager>, name: &str, address: &str, port: u16) {
@@ -212,20 +260,48 @@ async fn curl(manager: &Arc<Manager>, name: &str, url: &str) -> String {
     run(
         manager,
         name,
-        &["curl", "--silent", "--output", "/dev/null", "--write-out", "%{http_code}", "--max-time", "20", url],
+        &[
+            "curl",
+            "--silent",
+            "--output",
+            "/dev/null",
+            "--write-out",
+            "%{http_code}",
+            "--max-time",
+            "20",
+            url,
+        ],
     )
     .await
 }
 
 /// `curl` from inside a sandbox with the name pinned to an address (`--resolve`'s `host:port:address`).
 async fn curl_at(manager: &Arc<Manager>, name: &str, url: &str, pinned: &str) -> String {
-    let command = ["curl", "--silent", "--output", "/dev/null", "--write-out", "%{http_code}", "--max-time", "20"];
-    let command: Vec<&str> = command.into_iter().chain(["--resolve", pinned, url]).collect();
+    let command = [
+        "curl",
+        "--silent",
+        "--output",
+        "/dev/null",
+        "--write-out",
+        "%{http_code}",
+        "--max-time",
+        "20",
+    ];
+    let command: Vec<&str> = command
+        .into_iter()
+        .chain(["--resolve", pinned, url])
+        .collect();
     run(manager, name, &command).await
 }
 
 fn agent_port(manager: &Arc<Manager>, name: &str) -> u16 {
-    manager.view(&id(name)).unwrap().agent.expect("a supervisor").port.host_port
+    manager
+        .view(&id(name))
+        .unwrap()
+        .agent
+        .expect("a supervisor")
+        .port
+        .host_port
 }
 
 /// A service of this host's own, on loopback: no sandbox may reach it.
@@ -237,20 +313,35 @@ fn host_service() -> (TcpListener, u16) {
 
 async fn remove(manager: &Arc<Manager>, names: &[&str]) {
     for name in names {
-        manager.delete(id(name), DataDisposition::Delete, Some((*name).to_owned()), None).await.unwrap();
+        manager
+            .delete(
+                id(name),
+                DataDisposition::Delete,
+                Some((*name).to_owned()),
+                None,
+            )
+            .await
+            .unwrap();
     }
 }
 
 /// The sandbox cgroups under this process's own, and the pin directories, that exist now.
 fn kernel_state() -> std::collections::BTreeSet<std::path::PathBuf> {
     let path = std::fs::read_to_string("/proc/self/cgroup").unwrap();
-    let path = path.lines().find_map(|line| line.strip_prefix("0::")).unwrap().trim().to_owned();
+    let path = path
+        .lines()
+        .find_map(|line| line.strip_prefix("0::"))
+        .unwrap()
+        .trim()
+        .to_owned();
     let mountinfo = std::fs::read_to_string("/proc/self/mountinfo").unwrap();
     let mount = mountinfo
         .lines()
         .find_map(|line| {
             let (before, after) = line.split_once(" - ")?;
-            after.starts_with("cgroup2 ").then(|| before.split(' ').nth(4).unwrap().to_owned())
+            after
+                .starts_with("cgroup2 ")
+                .then(|| before.split(' ').nth(4).unwrap().to_owned())
         })
         .unwrap();
     let own = std::path::Path::new(&mount).join(path.trim_start_matches('/'));
@@ -286,10 +377,22 @@ fn diagnostics(manager: &Arc<Manager>) -> String {
         .into_iter()
         .flatten()
         .filter_map(Result::ok)
-        .filter(|entry| entry.path().extension().is_some_and(|extension| extension == "stderr"))
+        .filter(|entry| {
+            entry
+                .path()
+                .extension()
+                .is_some_and(|extension| extension == "stderr")
+        })
         .map(|entry| {
             let text = std::fs::read_to_string(entry.path()).unwrap_or_default();
-            let tail: String = text.chars().rev().take(4000).collect::<Vec<_>>().into_iter().rev().collect();
+            let tail: String = text
+                .chars()
+                .rev()
+                .take(4000)
+                .collect::<Vec<_>>()
+                .into_iter()
+                .rev()
+                .collect();
             format!("{}:\n{tail}", entry.path().display())
         })
         .collect::<Vec<_>>()
@@ -300,33 +403,62 @@ fn diagnostics(manager: &Arc<Manager>) -> String {
 async fn without_the_capability_the_guarantee_is_off_and_policy_is_refused_by_name() {
     let dir = tempfile::tempdir().unwrap();
     let extra = "runtime = \"process\"\n";
-    let runtime = hermitboxd::runtime::configured::create(&config(dir.path(), extra)).await.unwrap();
-    let capability = runtime.kernel_network_policy().expect("the process tier reports kernel network policy");
+    let runtime = hermitboxd::runtime::configured::create(&config(dir.path(), extra))
+        .await
+        .unwrap();
+    let capability = runtime
+        .kernel_network_policy()
+        .expect("the process tier reports kernel network policy");
     let manager = manager_on(dir.path(), runtime, extra);
     manager.refresh_host_probe().await;
     let features = manager.features();
     if capability.state == hermitboxd::probe::State::On {
         // A host that grants it; the ignored cases below prove what it gives.
-        assert!(features.iter().any(|feature| feature == "tier-process:egress-addresses"), "{features:?}");
+        assert!(
+            features
+                .iter()
+                .any(|feature| feature == "tier-process:egress-addresses"),
+            "{features:?}"
+        );
         return;
     }
-    assert!(!capability.evidence.is_empty() && !capability.action.is_empty(), "{capability:?}");
+    assert!(
+        !capability.evidence.is_empty() && !capability.action.is_empty(),
+        "{capability:?}"
+    );
     for absent in ["egress-addresses", "egress-hostnames", "host-firewall"] {
-        assert!(!features.contains(&format!("tier-process:{absent}")), "{absent} in {features:?}");
+        assert!(
+            !features.contains(&format!("tier-process:{absent}")),
+            "{absent} in {features:?}"
+        );
     }
     for (field, policy) in [
         (
             "egressAddresses",
             serde_json::json!({ "egressAddresses": { "allow": [{ "prefix": "192.0.2.1", "ports": [443, 443] }] } }),
         ),
-        ("egress", serde_json::json!({ "egress": { "allow": ["example.com"] } })),
+        (
+            "egress",
+            serde_json::json!({ "egress": { "allow": ["example.com"] } }),
+        ),
     ] {
-        let refused = manager.ensure(id("refused"), sandbox(policy), Precondition::None, None).await.unwrap_err();
-        let hermitboxd::manager::NodeError::Invalid(fields) = refused else { panic!("{field}: {refused:?}") };
+        let refused = manager
+            .ensure(id("refused"), sandbox(policy), Precondition::None, None)
+            .await
+            .unwrap_err();
+        let hermitboxd::manager::NodeError::Invalid(fields) = refused else {
+            panic!("{field}: {refused:?}")
+        };
         let fields = serde_json::to_value(&fields).unwrap();
         assert!(
-            fields.as_array().unwrap().iter().any(|f| f["field"] == field
-                && f["problem"].as_str().is_some_and(|problem| problem.contains("kernel-network-policy"))),
+            fields
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|f| f["field"] == field
+                    && f["problem"]
+                        .as_str()
+                        .is_some_and(|problem| problem.contains("kernel-network-policy"))),
             "{field}: {fields}"
         );
     }
@@ -352,17 +484,51 @@ async fn without_public_internet_a_sandbox_reaches_only_its_allowed_destination(
     start(&manager, "neighbour", serde_json::json!({})).await;
     assert_reached(&manager, "closed", &private, allowed).await;
     assert_refused(&manager, "closed", &private, other).await;
-    for (address, port) in [("1.1.1.1", 853), ("8.8.8.8", 22), ("169.254.169.254", 8080), ("10.255.255.1", 5432)] {
+    for (address, port) in [
+        ("1.1.1.1", 853),
+        ("8.8.8.8", 22),
+        ("169.254.169.254", 8080),
+        ("10.255.255.1", 5432),
+    ] {
         assert_refused(&manager, "closed", address, port).await;
     }
-    for url in ["https://example.com", "http://example.com", "http://1.1.1.1"] {
-        assert_ne!(curl(&manager, "closed", url).await, "200", "{url} through a gateway that names no host");
+    for url in [
+        "https://example.com",
+        "http://example.com",
+        "http://1.1.1.1",
+    ] {
+        assert_ne!(
+            curl(&manager, "closed", url).await,
+            "200",
+            "{url} through a gateway that names no host"
+        );
     }
     assert_refused(&manager, "closed", "127.0.0.1", service).await;
-    assert_refused(&manager, "closed", "127.0.0.1", agent_port(&manager, "neighbour")).await;
-    assert_refused(&manager, "neighbour", "127.0.0.1", agent_port(&manager, "closed")).await;
-    assert_reached(&manager, "closed", "127.0.0.1", agent_port(&manager, "closed")).await;
-    assert_eq!(run(&manager, "closed", &["python3", "-c", OWN_LISTENER]).await, "reached");
+    assert_refused(
+        &manager,
+        "closed",
+        "127.0.0.1",
+        agent_port(&manager, "neighbour"),
+    )
+    .await;
+    assert_refused(
+        &manager,
+        "neighbour",
+        "127.0.0.1",
+        agent_port(&manager, "closed"),
+    )
+    .await;
+    assert_reached(
+        &manager,
+        "closed",
+        "127.0.0.1",
+        agent_port(&manager, "closed"),
+    )
+    .await;
+    assert_eq!(
+        run(&manager, "closed", &["python3", "-c", OWN_LISTENER]).await,
+        "reached"
+    );
     remove(&manager, &["closed", "neighbour"]).await;
     nothing_left(&before);
 }
@@ -373,18 +539,38 @@ async fn hostname_policy_reaches_only_the_named_host_through_the_gateway() {
     let dir = tempfile::tempdir().unwrap();
     let before = kernel_state();
     let manager = node(dir.path(), 21200).await;
-    start(&manager, "named", serde_json::json!({ "egress": { "allow": ["example.com"], "deny": [] } })).await;
+    start(
+        &manager,
+        "named",
+        serde_json::json!({ "egress": { "allow": ["example.com"], "deny": [] } }),
+    )
+    .await;
     assert_eq!(curl(&manager, "named", "https://example.com").await, "200");
-    for url in ["https://example.org", "http://example.org", "http://1.1.1.1", "https://1.1.1.1"] {
+    for url in [
+        "https://example.org",
+        "http://example.org",
+        "http://1.1.1.1",
+        "https://1.1.1.1",
+    ] {
         assert_ne!(curl(&manager, "named", url).await, "200", "{url}");
     }
     // A datagram to any resolver goes to the gateway's, and its answer names the resolver asked.
     assert_eq!(
-        run(&manager, "named", &["python3", "-c", DATAGRAM_DNS, "example.com", "8.8.8.8"]).await,
+        run(
+            &manager,
+            "named",
+            &["python3", "-c", DATAGRAM_DNS, "example.com", "8.8.8.8"]
+        )
+        .await,
         "answered 8.8.8.8 53 0"
     );
     assert_eq!(
-        run(&manager, "named", &["python3", "-c", DATAGRAM_DNS, "example.org", "8.8.8.8"]).await,
+        run(
+            &manager,
+            "named",
+            &["python3", "-c", DATAGRAM_DNS, "example.org", "8.8.8.8"]
+        )
+        .await,
         "answered 8.8.8.8 53 5"
     );
     assert_refused(&manager, "named", "1.1.1.1", 853).await;
@@ -399,8 +585,11 @@ async fn a_named_host_is_not_dialled_at_an_address_the_sandbox_refuses() {
     let before = kernel_state();
     let manager = node(dir.path(), 21700).await;
     // What example.com resolves to here, as the gateway's own lookup finds it: refused on 443.
-    let resolved: Vec<std::net::IpAddr> =
-        tokio::net::lookup_host(("example.com", 443)).await.unwrap().map(|address| address.ip()).collect();
+    let resolved: Vec<std::net::IpAddr> = tokio::net::lookup_host(("example.com", 443))
+        .await
+        .unwrap()
+        .map(|address| address.ip())
+        .collect();
     let deny: Vec<_> = resolved
         .iter()
         .map(|address| {
@@ -419,9 +608,21 @@ async fn a_named_host_is_not_dialled_at_an_address_the_sandbox_refuses() {
     .await;
     // Dialled at an address nothing refuses, the connection reaches the gateway, which resolves
     // the name into a refused upstream and dials nothing; on port 80 nothing is refused.
-    let https = curl_at(&manager, "refusing", "https://example.com", "example.com:443:1.1.1.1").await;
+    let https = curl_at(
+        &manager,
+        "refusing",
+        "https://example.com",
+        "example.com:443:1.1.1.1",
+    )
+    .await;
     assert_ne!(https, "200", "{resolved:?} is refused on 443");
-    let http = curl_at(&manager, "refusing", "http://example.com", "example.com:80:1.1.1.1").await;
+    let http = curl_at(
+        &manager,
+        "refusing",
+        "http://example.com",
+        "example.com:80:1.1.1.1",
+    )
+    .await;
     assert_eq!(http, "200", "the same name on a port nothing refuses");
     remove(&manager, &["refusing"]).await;
     nothing_left(&before);
@@ -443,35 +644,60 @@ async fn public_internet_keeps_the_host_metadata_and_other_sandboxes_off() {
     assert_refused(&manager, "public", "169.254.169.254", 80).await;
     assert_refused(&manager, "public", &private, 21301).await;
     assert_refused(&manager, "public", "127.0.0.1", service).await;
-    assert_refused(&manager, "public", "127.0.0.1", agent_port(&manager, "neighbour")).await;
+    assert_refused(
+        &manager,
+        "public",
+        "127.0.0.1",
+        agent_port(&manager, "neighbour"),
+    )
+    .await;
     if let Ok(address) = std::env::var("HERMITBOX_TEST_HOST_ADDRESS") {
         let wide = TcpListener::bind((Ipv4Addr::UNSPECIFIED, 0)).unwrap();
         let port = wide.local_addr().unwrap().port();
-        assert!(std::net::TcpStream::connect(SocketAddr::new(address.parse().unwrap(), port)).is_ok());
+        assert!(
+            std::net::TcpStream::connect(SocketAddr::new(address.parse().unwrap(), port)).is_ok()
+        );
         assert_refused(&manager, "public", &address, port).await;
     }
-    assert_eq!(run(&manager, "public", &["python3", "-c", OWN_LISTENER]).await, "reached");
+    assert_eq!(
+        run(&manager, "public", &["python3", "-c", OWN_LISTENER]).await,
+        "reached"
+    );
     let refused = manager.ensure(
         id("hole"),
-        sandbox(serde_json::json!({ "egressAddresses": { "allow": [{ "prefix": "127.0.0.0/8" }] } })),
+        sandbox(
+            serde_json::json!({ "egressAddresses": { "allow": [{ "prefix": "127.0.0.0/8" }] } }),
+        ),
         Precondition::None,
         None,
     );
     let refused = refused.await.unwrap_err();
-    assert!(format!("{refused:?}").contains("can't open this host"), "{refused:?}");
+    assert!(
+        format!("{refused:?}").contains("can't open this host"),
+        "{refused:?}"
+    );
     // Rules that fold into more port ranges than one prefix holds are refused, naming the field.
     let nested: Vec<_> = (0..25u16)
         .map(|bits| serde_json::json!({ "prefix": format!("203.0.113.0/{}", 8 + bits), "ports": [1000 + bits, 1000 + bits] }))
         .collect();
     let policy = serde_json::json!({ "egressAddresses": { "deny": nested } });
-    let refused = manager.ensure(id("nested"), sandbox(policy), Precondition::None, None).await.unwrap_err();
-    let hermitboxd::manager::NodeError::Invalid(fields) = refused else { panic!("{refused:?}") };
+    let refused = manager
+        .ensure(id("nested"), sandbox(policy), Precondition::None, None)
+        .await
+        .unwrap_err();
+    let hermitboxd::manager::NodeError::Invalid(fields) = refused else {
+        panic!("{refused:?}")
+    };
     let fields = serde_json::to_value(&fields).unwrap();
     assert!(
-        fields.as_array().unwrap().iter().any(|f| f["field"] == "egressAddresses"
-            && f["problem"]
-                .as_str()
-                .is_some_and(|problem| problem.contains("203.0.113.0/32 would need 25 port ranges"))),
+        fields
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|f| f["field"] == "egressAddresses"
+                && f["problem"].as_str().is_some_and(
+                    |problem| problem.contains("203.0.113.0/32 would need 25 port ranges")
+                )),
         "{fields}"
     );
     remove(&manager, &["public", "neighbour"]).await;
@@ -483,7 +709,10 @@ struct HostAddress(&'static str);
 
 impl HostAddress {
     fn add(address: &'static str) -> Self {
-        let added = std::process::Command::new("ip").args(["address", "add", address, "dev", "lo"]).status().unwrap();
+        let added = std::process::Command::new("ip")
+            .args(["address", "add", address, "dev", "lo"])
+            .status()
+            .unwrap();
         assert!(added.success(), "ip address add {address}: {added}");
         Self(address)
     }
@@ -491,7 +720,9 @@ impl HostAddress {
 
 impl Drop for HostAddress {
     fn drop(&mut self) {
-        let _ = std::process::Command::new("ip").args(["address", "del", self.0, "dev", "lo"]).status();
+        let _ = std::process::Command::new("ip")
+            .args(["address", "del", self.0, "dev", "lo"])
+            .status();
     }
 }
 
@@ -539,16 +770,40 @@ async fn from_off_the_host_only_the_published_ports_are_reached() {
     let (remote, edge) = remote();
     let manager = node_at(dir.path(), 21500, Some(&edge)).await;
     start(&manager, "listening", serde_json::json!({})).await;
-    let elsewhere = run(&manager, "listening", &["python3", "-c", WIDE_LISTENER, &remote, &edge]).await;
-    assert!(elsewhere.starts_with("unreached "), "a port nothing published, from off the host: {elsewhere}");
+    let elsewhere = run(
+        &manager,
+        "listening",
+        &["python3", "-c", WIDE_LISTENER, &remote, &edge],
+    )
+    .await;
+    assert!(
+        elsewhere.starts_with("unreached "),
+        "a port nothing published, from off the host: {elsewhere}"
+    );
     // The agent's port is published: the edge dials it there and its agent answers.
     let published = dial(&remote, agent_port(&manager, "listening"));
-    assert!(published.starts_with("reached HTTP/1."), "the agent's port from off the host: {published}");
+    assert!(
+        published.starts_with("reached HTTP/1."),
+        "the agent's port from off the host: {published}"
+    );
     // An unconnected datagram socket hears, from off the host, only the peer it sent to.
-    let heard = run(&manager, "listening", &["python3", "-c", UDP_PEERS, &remote]).await;
-    assert_eq!(heard, "9001 9001", "IPv4, then IPv4-mapped IPv6: only peer 9001 was sent to");
+    let heard = run(
+        &manager,
+        "listening",
+        &["python3", "-c", UDP_PEERS, &remote],
+    )
+    .await;
+    assert_eq!(
+        heard, "9001 9001",
+        "IPv4, then IPv4-mapped IPv6: only peer 9001 was sent to"
+    );
     let stats = serde_json::to_value(manager.stats(&id("listening")).await.unwrap()).unwrap();
-    assert!(stats["networkRxBytes"].as_u64().is_some_and(|bytes| bytes > 0), "{stats}");
+    assert!(
+        stats["networkRxBytes"]
+            .as_u64()
+            .is_some_and(|bytes| bytes > 0),
+        "{stats}"
+    );
     remove(&manager, &["listening"]).await;
     nothing_left(&before);
 }
@@ -559,24 +814,52 @@ async fn a_program_the_verifier_rejects_turns_the_guarantee_off_and_policy_is_re
     let dir = tempfile::tempdir().unwrap();
     let extra = extra(21600, None);
     let config = config(dir.path(), &extra);
-    let served = hermitboxd::runtime::process::Served { ports: 21600..=21699, api_port: config.api.listen.port() };
-    let runtime = hermitboxd::runtime::process::ProcessRuntime::new(&config.state_dir, config.process.clone())
-        .unwrap()
-        .with_network_programs(served, REJECTED)
-        .await;
-    let capability = runtime.kernel_network_policy().expect("the process tier reports kernel network policy");
-    assert_eq!(capability.state, hermitboxd::probe::State::Off, "{capability:?}");
+    let served = hermitboxd::runtime::process::Served {
+        ports: 21600..=21699,
+        api_port: config.api.listen.port(),
+    };
+    let runtime = hermitboxd::runtime::process::ProcessRuntime::new(
+        &config.state_dir,
+        config.process.clone(),
+    )
+    .unwrap()
+    .with_network_programs(served, REJECTED)
+    .await;
+    let capability = runtime
+        .kernel_network_policy()
+        .expect("the process tier reports kernel network policy");
+    assert_eq!(
+        capability.state,
+        hermitboxd::probe::State::Off,
+        "{capability:?}"
+    );
     // The verifier's own words, about the set's last program.
-    assert!(capability.evidence.contains("the verifier rejected egress"), "{capability:?}");
+    assert!(
+        capability.evidence.contains("the verifier rejected egress"),
+        "{capability:?}"
+    );
     assert!(capability.evidence.contains("R0"), "{capability:?}");
     assert!(capability.action.contains("verifier"), "{capability:?}");
     // The probe left no program of the set attached: its pins and cgroup are gone.
-    let pins = std::path::Path::new("/sys/fs/bpf/hermitbox").join(format!("probe-{}", std::process::id()));
+    let pins =
+        std::path::Path::new("/sys/fs/bpf/hermitbox").join(format!("probe-{}", std::process::id()));
     assert!(!pins.exists(), "{} was left behind", pins.display());
     let manager = manager_on(dir.path(), Arc::new(runtime), &extra);
     manager.refresh_host_probe().await;
-    assert!(!manager.features().iter().any(|feature| feature == "tier-process:egress-addresses"));
-    let policy = serde_json::json!({ "egressAddresses": { "allow": [{ "prefix": "192.0.2.1/32" }] } });
-    let refused = manager.ensure(id("refused"), sandbox(policy), Precondition::None, None).await.unwrap_err();
-    assert!(format!("{refused:?}").contains("kernel-network-policy"), "{refused:?}");
+    assert!(
+        !manager
+            .features()
+            .iter()
+            .any(|feature| feature == "tier-process:egress-addresses")
+    );
+    let policy =
+        serde_json::json!({ "egressAddresses": { "allow": [{ "prefix": "192.0.2.1/32" }] } });
+    let refused = manager
+        .ensure(id("refused"), sandbox(policy), Precondition::None, None)
+        .await
+        .unwrap_err();
+    assert!(
+        format!("{refused:?}").contains("kernel-network-policy"),
+        "{refused:?}"
+    );
 }

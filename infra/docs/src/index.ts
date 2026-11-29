@@ -27,17 +27,32 @@ const headersFor = (url: URL, answer: Response) => {
   headers.set('x-content-type-options', 'nosniff')
   headers.set('referrer-policy', 'strict-origin-when-cross-origin')
   headers.set('x-frame-options', 'DENY')
-  if (url.pathname.endsWith('.md')) headers.set('content-type', 'text/markdown; charset=utf-8')
-  if (url.pathname.endsWith('.txt')) headers.set('content-type', 'text/plain; charset=utf-8')
-  if (url.hostname !== PRODUCTION_HOST) headers.set('x-robots-tag', 'noindex, nofollow')
+  if (url.pathname.endsWith('.md'))
+    headers.set('content-type', 'text/markdown; charset=utf-8')
+  if (url.pathname.endsWith('.txt'))
+    headers.set('content-type', 'text/plain; charset=utf-8')
+  if (url.hostname !== PRODUCTION_HOST)
+    headers.set('x-robots-tag', 'noindex, nofollow')
   return headers
 }
 
-async function asset(env: Env, request: Request, url: URL, path: string): Promise<Response> {
-  const answer = await env.ASSETS.fetch(new Request(new URL(path, url), request))
+async function asset(
+  env: Env,
+  request: Request,
+  url: URL,
+  path: string,
+): Promise<Response> {
+  const answer = await env.ASSETS.fetch(
+    new Request(new URL(path, url), request),
+  )
   if (answer.status !== StatusCodes.NOT_FOUND) return answer
-  const missing = await env.ASSETS.fetch(new Request(new URL(`${CURRENT}404`, url), request))
-  return new Response(missing.body, { status: StatusCodes.NOT_FOUND, headers: missing.headers })
+  const missing = await env.ASSETS.fetch(
+    new Request(new URL(`${CURRENT}404`, url), request),
+  )
+  return new Response(missing.body, {
+    status: StatusCodes.NOT_FOUND,
+    headers: missing.headers,
+  })
 }
 
 export default {
@@ -45,7 +60,12 @@ export default {
     const url = new URL(request.url)
     let answer: Response
     if (AGENT_FILES.has(url.pathname))
-      answer = await asset(env, request, url, `${CURRENT}${url.pathname.slice(1)}`)
+      answer = await asset(
+        env,
+        request,
+        url,
+        `${CURRENT}${url.pathname.slice(1)}`,
+      )
     else if (VERSIONED.test(url.pathname))
       // A version's root without its slash (`/v0.2.0`) goes to its index, like every other directory.
       answer =
@@ -58,7 +78,9 @@ export default {
     else
       answer = new Response(null, {
         status: StatusCodes.MOVED_TEMPORARILY,
-        headers: { location: `${CURRENT}${url.pathname.slice(1)}${url.search}` },
+        headers: {
+          location: `${CURRENT}${url.pathname.slice(1)}${url.search}`,
+        },
       })
     return new Response(answer.body, {
       status: answer.status,

@@ -6,7 +6,12 @@ import { SDK_DEFAULTS } from '../src/generated/defaults.ts'
 import { Hermitbox, HermitboxError } from '../src/index.ts'
 
 test('agent run is live, caches its token and keeps the project key off sandbox requests', async () => {
-  const calls: Array<{ path: string; auth: string | null; key: string | null; body: unknown }> = []
+  const calls: Array<{
+    path: string
+    auth: string | null
+    key: string | null
+    body: unknown
+  }> = []
   const view = {
     id: 'one',
     isolation: 'container',
@@ -33,7 +38,8 @@ test('agent run is live, caches its token and keeps the project key off sandbox 
     fetch: (async (input, init) => {
       const url = new URL(String(input)),
         headers = new Headers(init?.headers)
-      const body = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined
+      const body =
+        typeof init?.body === 'string' ? JSON.parse(init.body) : undefined
       calls.push({
         path: url.pathname,
         auth: headers.get('authorization'),
@@ -44,7 +50,10 @@ test('agent run is live, caches its token and keeps the project key off sandbox 
         if (url.pathname.endsWith('/token'))
           return Response.json({
             token: 'sandbox-token',
-            expiresAt: Date.now() / SDK_DEFAULTS.secondMs + SDK_DEFAULTS.tokenRenewBeforeSeconds + 60,
+            expiresAt:
+              Date.now() / SDK_DEFAULTS.secondMs +
+              SDK_DEFAULTS.tokenRenewBeforeSeconds +
+              60,
             epoch: 1,
             url: 'http://agent',
             publicKey: 'public',
@@ -53,13 +62,20 @@ test('agent run is live, caches its token and keeps the project key off sandbox 
         return Response.json({ sandbox: view })
       }
       if (url.pathname === '/_hermitbox/processes')
-        return Response.json({ id: 'process', pid: 123, running: true, result: null })
+        return Response.json({
+          id: 'process',
+          pid: 123,
+          running: true,
+          result: null,
+        })
       if (url.pathname.endsWith('/output'))
         return new Response(
           new ReadableStream({
             async start(controller) {
               const send = (event: unknown) =>
-                controller.enqueue(new TextEncoder().encode(`${JSON.stringify(event)}\n`))
+                controller.enqueue(
+                  new TextEncoder().encode(`${JSON.stringify(event)}\n`),
+                )
               send({ type: 'output', stream: 'stdout', bytes: btoa('first\n') })
               await gated
               send({ type: 'output', stream: 'stderr', bytes: btoa('last\n') })
@@ -72,10 +88,15 @@ test('agent run is live, caches its token and keeps the project key off sandbox 
     }) as typeof fetch,
   })
   const box = await client.sandbox({ image: 'scratch' })
-  const run = box.stream('printf first', { idempotencyKey: 'run-key', env: { CI: '1' } })
+  const run = box.stream('printf first', {
+    idempotencyKey: 'run-key',
+    env: { CI: '1' },
+  })
   const iterator = run.lines()
   expect(await iterator.next()).toEqual({ done: false, value: 'first' })
-  expect(calls.filter((c) => c.path === '/_hermitbox/processes')).toHaveLength(1)
+  expect(calls.filter((c) => c.path === '/_hermitbox/processes')).toHaveLength(
+    1,
+  )
   finish()
   expect(await iterator.next()).toEqual({ done: false, value: 'last' })
   await iterator.next()
@@ -90,7 +111,9 @@ test('agent run is live, caches its token and keeps the project key off sandbox 
     timeout: SDK_DEFAULTS.runTimeoutSeconds,
   })
   expect(
-    calls.filter((c) => c.path.startsWith('/_hermitbox/')).every((c) => c.auth === 'Bearer sandbox-token'),
+    calls
+      .filter((c) => c.path.startsWith('/_hermitbox/'))
+      .every((c) => c.auth === 'Bearer sandbox-token'),
   ).toBe(true)
   await box.start()
   expect(calls.some((c) => c.path === '/v1/sandboxes/one/start')).toBe(true)
@@ -111,7 +134,12 @@ test('agent mutations are sent once and preserve structured refusal', async () =
           publicKey: 'key',
         })
       if (String(input).includes('/v1/sandboxes/'))
-        return Response.json({ id: 'one', isolation: 'container', state: 'running', endpoints: [] })
+        return Response.json({
+          id: 'one',
+          isolation: 'container',
+          state: 'running',
+          endpoints: [],
+        })
       starts++
       return Response.json(
         { error: { code: 'no_spare_port', message: 'No spare port' } },
@@ -119,12 +147,18 @@ test('agent mutations are sent once and preserve structured refusal', async () =
       )
     }) as typeof fetch,
   })
-  await expect((await client.sandbox('one')).expose(3000)).rejects.toBeInstanceOf(HermitboxError)
+  await expect(
+    (await client.sandbox('one')).expose(3000),
+  ).rejects.toBeInstanceOf(HermitboxError)
   expect(starts).toBe(1)
 })
 
 test('file streams use the agent while running and node data after stop', async () => {
-  const writes: Array<{ host: string; path: string; data: Uint8Array<ArrayBuffer> }> = []
+  const writes: Array<{
+    host: string
+    path: string
+    data: Uint8Array<ArrayBuffer>
+  }> = []
   const view = {
     id: 'one',
     isolation: 'container',
@@ -147,7 +181,8 @@ test('file streams use the agent while running and node data after stop', async 
           publicKey: 'key',
         })
       if (url.pathname === '/v1/sandboxes') return Response.json(view)
-      if (url.pathname.endsWith('/stop')) return Response.json({ sandbox: { ...view, state: 'stopped' } })
+      if (url.pathname.endsWith('/stop'))
+        return Response.json({ sandbox: { ...view, state: 'stopped' } })
       if (init?.method === 'PUT') {
         writes.push({
           host: url.host,

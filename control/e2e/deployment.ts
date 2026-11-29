@@ -27,9 +27,13 @@ import {
 import { createTestBucket } from './test-bucket.ts'
 import { freePort, until } from './waits.ts'
 export const bin =
-  process.env.HERMITBOXD_BIN ?? new URL('../../target/debug/hermitboxd', import.meta.url).pathname
+  process.env.HERMITBOXD_BIN ??
+  new URL('../../target/debug/hermitboxd', import.meta.url).pathname
 export const ready = Boolean(
-  existsSync(bin) && hasDatabase && process.env.S3_TEST_ENDPOINT && existsSync('/var/run/docker.sock'),
+  existsSync(bin) &&
+    hasDatabase &&
+    process.env.S3_TEST_ENDPOINT &&
+    existsSync('/var/run/docker.sock'),
 )
 export const LEASE_TEST = { seconds: 10, renewSeconds: 3 }
 export async function deployment(
@@ -57,7 +61,8 @@ export async function deployment(
     endpoint: process.env.S3_TEST_ENDPOINT ?? '',
     bucket: name,
     accessKeyId: process.env.S3_TEST_ACCESS_KEY_ID ?? 'blockly-test',
-    secretAccessKey: process.env.S3_TEST_SECRET_ACCESS_KEY ?? 'blockly-test-secret',
+    secretAccessKey:
+      process.env.S3_TEST_SECRET_ACCESS_KEY ?? 'blockly-test-secret',
   }
   await createTestBucket(s3.endpoint, s3, s3.bucket)
   const operatorToken = randomBytes(32).toString('hex'),
@@ -67,13 +72,21 @@ export async function deployment(
     HERMITBOX_DEPLOYMENT: name,
     HERMITBOX_DEFAULT_ISOLATION: options.tier,
     HERMITBOX_REPO_IMAGE: options.repoImage,
-    ...(options.nativeTools ? { HERMITBOX_EDGE_PORT_RANGE: nativeEdgePortRange().join('-') } : {}),
+    ...(options.nativeTools
+      ? { HERMITBOX_EDGE_PORT_RANGE: nativeEdgePortRange().join('-') }
+      : {}),
     HERMITBOX_UNIT_MEMORY_MB:
-      process.env.HERMITBOX_TIER_BENCH === '1' ? String(TIER_BENCH_UNIT.memoryMb) : undefined,
+      process.env.HERMITBOX_TIER_BENCH === '1'
+        ? String(TIER_BENCH_UNIT.memoryMb)
+        : undefined,
     HERMITBOX_UNIT_CPU_MILLIS:
-      process.env.HERMITBOX_TIER_BENCH === '1' ? String(TIER_BENCH_UNIT.cpuMillis) : undefined,
+      process.env.HERMITBOX_TIER_BENCH === '1'
+        ? String(TIER_BENCH_UNIT.cpuMillis)
+        : undefined,
     HERMITBOX_CPU_OVERCOMMIT:
-      process.env.HERMITBOX_TIER_BENCH === '1' ? String(TIER_BENCH_CPU_OVERCOMMIT) : undefined,
+      process.env.HERMITBOX_TIER_BENCH === '1'
+        ? String(TIER_BENCH_CPU_OVERCOMMIT)
+        : undefined,
     HERMITBOX_STORE_LEASE: options.storeLease ? 'on' : 'off',
     HERMITBOX_STORE_LEASE_SECONDS: String(LEASE_TEST.seconds),
     HERMITBOX_STORE_LEASE_RENEW_SECONDS: String(LEASE_TEST.renewSeconds),
@@ -108,7 +121,8 @@ export async function deployment(
     tlsPort: 0,
     metricsPort: 0,
   })
-  const edgePort = (edge.listeners.get('http:80')?.address() as AddressInfo).port
+  const edgePort = (edge.listeners.get('http:80')!.address() as AddressInfo)
+    .port
   if (!control.edge.agents) throw new Error('Missing agent capability service')
   control.edge.agents.localOrigin = `http://127.0.0.1:${edgePort}`
   const count = options.nodes ?? 1
@@ -118,7 +132,9 @@ export async function deployment(
     bin: options.binary ?? bin,
     options: {
       ...options,
-      ...(options.nativeTools || options.publicToolOrigin || options.localPreviews
+      ...(options.nativeTools ||
+      options.publicToolOrigin ||
+      options.localPreviews
         ? { agentPublicOrigin: `http://127.0.0.1:${edgePort}` }
         : {}),
     },
@@ -128,8 +144,14 @@ export async function deployment(
   })
   try {
     await until('public node healthy', async () => {
-      const nodes = await nodeSummaries(control.db, { suspectSeconds: 15, unavailableSeconds: 45 })
-      return nodes.length === count && nodes.every((n) => n.derivedHealth === 'healthy') ? nodes : null
+      const nodes = await nodeSummaries(control.db, {
+        suspectSeconds: 15,
+        unavailableSeconds: 45,
+      })
+      return nodes.length === count &&
+        nodes.every((n) => n.derivedHealth === 'healthy')
+        ? nodes
+        : null
     })
   } catch (error) {
     for (const { path, child } of children) {
@@ -182,13 +204,22 @@ export async function deployment(
           // cannot depend on that damaged node completing another request or a graceful drain.
           const force = ['pkill', '-KILL', '-f', '--', `serve --config ${path}`]
           spawnSync(
-            process.env.HERMITBOXD_SUDO === '1' ? 'sudo' : (force[0] ?? 'pkill'),
-            process.env.HERMITBOXD_SUDO === '1' ? ['-n', ...force] : force.slice(1),
+            process.env.HERMITBOXD_SUDO === '1'
+              ? 'sudo'
+              : (force[0] ?? 'pkill'),
+            process.env.HERMITBOXD_SUDO === '1'
+              ? ['-n', ...force]
+              : force.slice(1),
           )
           await child.exited
         }
       }
-      const ids = spawnSync('docker', ['ps', '-aq', '--filter', `label=blocklyd.deployment=${name}`])
+      const ids = spawnSync('docker', [
+        'ps',
+        '-aq',
+        '--filter',
+        `label=blocklyd.deployment=${name}`,
+      ])
         .stdout.toString()
         .split(/\s+/)
         .filter(Boolean)
@@ -196,11 +227,17 @@ export async function deployment(
       await edge.stop()
       await control.stop()
       await fresh.drop()
-      if (process.env.HERMITBOXD_SUDO === '1') spawnSync('sudo', ['-n', 'rm', '-rf', dir])
+      if (process.env.HERMITBOXD_SUDO === '1')
+        spawnSync('sudo', ['-n', 'rm', '-rf', dir])
       else rmSync(dir, { recursive: true, force: true })
       if (options.nativeTools) {
-        const removed = spawnSync('docker', ['network', 'rm', nativeNetworkName(name)])
-        if (removed.status !== 0) throw new Error('Native fixture bridge cleanup failed')
+        const removed = spawnSync('docker', [
+          'network',
+          'rm',
+          nativeNetworkName(name),
+        ])
+        if (removed.status !== 0)
+          throw new Error('Native fixture bridge cleanup failed')
       }
     },
   }

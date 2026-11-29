@@ -26,7 +26,8 @@ import {
 const helper = nodeSchema['x-hermitbox-process'].namespaceHelper
 const run = async (args: string[]) => {
   const child = Bun.spawnSync(args, { stderr: 'pipe' })
-  if (child.exitCode !== 0) throw new Error(`${args[0]} failed: ${child.stderr}`)
+  if (child.exitCode !== 0)
+    throw new Error(`${args[0]} failed: ${child.stderr}`)
 }
 const temporary = (work: (dir: string) => Promise<void>) => async () => {
   const dir = mkdtempSync(join(tmpdir(), 'hermitbox-namespaces-test-'))
@@ -37,12 +38,19 @@ const temporary = (work: (dir: string) => Promise<void>) => async () => {
   }
 }
 // The release's archive, as deploy/namespace-archive.sh packs a staged helper directory.
-async function archive(dir: string, name: string, bwrap: string, extra?: (top: string) => void) {
+async function archive(
+  dir: string,
+  name: string,
+  bwrap: string,
+  extra?: (top: string) => void,
+) {
   const from = join(dir, `${name}-staged`)
   mkdirSync(join(from, 'namespaces/bin'), { recursive: true })
   mkdirSync(join(from, 'namespaces/lib'))
   writeFileSync(join(from, helper), bwrap, { mode: 0o755 })
-  writeFileSync(join(from, 'namespaces/lib/libcap.so.2'), 'library', { mode: 0o644 })
+  writeFileSync(join(from, 'namespaces/lib/libcap.so.2'), 'library', {
+    mode: 0o644,
+  })
   extra?.(join(from, 'namespaces'))
   const path = join(dir, `${name}.tar.gz`)
   await run(['sh', 'deploy/namespace-archive.sh', from, path])
@@ -59,7 +67,10 @@ test(
     expect(readFileSync(join(agent, helper), 'utf8')).toBe('first helper')
     expect(await installNamespaceHelper(first, agent, run)).toBe(false)
 
-    writeFileSync(join(agent, 'namespaces/lib/stale'), 'left by an older release')
+    writeFileSync(
+      join(agent, 'namespaces/lib/stale'),
+      'left by an older release',
+    )
     const second = await archive(dir, 'second', 'second helper')
     expect(await installNamespaceHelper(second, agent, run)).toBe(true)
     expect(readFileSync(join(agent, helper), 'utf8')).toBe('second helper')
@@ -68,11 +79,15 @@ test(
     const linked = await archive(dir, 'linked', 'linked helper', (top) =>
       symlinkSync('/bin/sh', join(top, 'lib/sh')),
     )
-    await expect(installNamespaceHelper(linked, agent, run)).rejects.toThrow('protected files')
+    await expect(installNamespaceHelper(linked, agent, run)).rejects.toThrow(
+      'protected files',
+    )
     const writable = await archive(dir, 'writable', 'writable helper', (top) =>
       chmodSync(join(top, 'lib'), 0o777),
     )
-    await expect(installNamespaceHelper(writable, agent, run)).rejects.toThrow('protected files')
+    await expect(installNamespaceHelper(writable, agent, run)).rejects.toThrow(
+      'protected files',
+    )
     expect(readFileSync(join(agent, helper), 'utf8')).toBe('second helper')
   }),
 )
@@ -98,27 +113,37 @@ test(
     const ran: string[][] = []
     const parser = join(dir, 'bin')
     mkdirSync(parser)
-    writeFileSync(join(parser, 'apparmor_parser'), '#!/bin/sh\nexit 0\n', { mode: 0o755 })
+    writeFileSync(join(parser, 'apparmor_parser'), '#!/bin/sh\nexit 0\n', {
+      mode: 0o755,
+    })
     const path = process.env.PATH
     process.env.PATH = `${parser}:${path}`
     try {
       const record = async (args: string[]) => void ran.push(args)
-      expect(await reconcileNamespaceProfile(hermitboxd, '/agent', record, profile)).toBe(true)
+      expect(
+        await reconcileNamespaceProfile(hermitboxd, '/agent', record, profile),
+      ).toBe(true)
       expect(readFileSync(profile, 'utf8')).toBe(readFileSync(named, 'utf8'))
       expect(ran).toEqual([['apparmor_parser', '-r', profile]])
-      expect(await reconcileNamespaceProfile(hermitboxd, '/agent', record, profile)).toBe(false)
+      expect(
+        await reconcileNamespaceProfile(hermitboxd, '/agent', record, profile),
+      ).toBe(false)
       expect(ran.length).toBe(2)
 
       writeFileSync(named, '')
-      expect(await reconcileNamespaceProfile(hermitboxd, '/agent', record, profile)).toBe(true)
+      expect(
+        await reconcileNamespaceProfile(hermitboxd, '/agent', record, profile),
+      ).toBe(true)
       expect(ran.at(-1)).toEqual(['apparmor_parser', '-R', profile])
       expect(existsSync(profile)).toBe(false)
-      expect(await reconcileNamespaceProfile(hermitboxd, '/agent', record, profile)).toBe(false)
+      expect(
+        await reconcileNamespaceProfile(hermitboxd, '/agent', record, profile),
+      ).toBe(false)
       expect(ran.length).toBe(3)
 
-      await expect(reconcileNamespaceProfile(hermitboxd, '/elsewhere', record, profile)).rejects.toThrow(
-        'could not name',
-      )
+      await expect(
+        reconcileNamespaceProfile(hermitboxd, '/elsewhere', record, profile),
+      ).rejects.toThrow('could not name')
     } finally {
       process.env.PATH = path
     }

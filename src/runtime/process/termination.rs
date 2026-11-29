@@ -10,7 +10,9 @@ use rustix::process::{Pid, PidfdFlags, Signal, pidfd_open, pidfd_send_signal};
 use std::fs;
 
 fn signal(pid: u32, ticks: u64, signal: Signal) {
-    let Some(value) = Pid::from_raw(pid as i32) else { return };
+    let Some(value) = Pid::from_raw(pid as i32) else {
+        return;
+    };
     if let Ok(fd) = pidfd_open(value, PidfdFlags::empty())
         && identity(pid) == Some(ticks)
     {
@@ -20,13 +22,18 @@ fn signal(pid: u32, ticks: u64, signal: Signal) {
 fn stopped(pid: u32) -> bool {
     fs::read_to_string(format!("/proc/{pid}/stat"))
         .ok()
-        .and_then(|text| text.rsplit_once(") ").map(|(_, fields)| fields.starts_with(['T', 't'])))
+        .and_then(|text| {
+            text.rsplit_once(") ")
+                .map(|(_, fields)| fields.starts_with(['T', 't']))
+        })
         .unwrap_or(false)
 }
 impl ProcessRuntime {
     pub(super) async fn freeze_tree(&self, name: &str) -> Result<Vec<(u32, u64)>, RuntimeError> {
         let entry = self.entry(name)?;
-        let Some(root) = matching_pid(entry.pid, entry.ticks) else { return Ok(Vec::new()) };
+        let Some(root) = matching_pid(entry.pid, entry.ticks) else {
+            return Ok(Vec::new());
+        };
         let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
         loop {
             let mut targets = tree(root);

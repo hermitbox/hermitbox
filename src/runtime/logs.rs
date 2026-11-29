@@ -24,15 +24,25 @@ pub(crate) fn records(data: &[u8], options: &LogOptions) -> Result<Vec<LogChunk>
     let mut found = Vec::new();
     for line in data.split(|b| *b == b'\n').filter(|l| !l.is_empty()) {
         let chunk: Chunk = serde_json::from_slice(line).map_err(error)?;
-        if options.since_unix.is_some_and(|since| chunk.at / 1000 < since.max(0) as u64) {
+        if options
+            .since_unix
+            .is_some_and(|since| chunk.at / 1000 < since.max(0) as u64)
+        {
             continue;
         }
-        let Some(stream) = channel(chunk.stream)? else { continue };
+        let Some(stream) = channel(chunk.stream)? else {
+            continue;
+        };
         let decoded = STANDARD.decode(chunk.bytes).map_err(error)?;
-        let stamp =
-            format_time(OffsetDateTime::from_unix_timestamp_nanos(i128::from(chunk.at) * 1_000_000).map_err(error)?);
+        let stamp = format_time(
+            OffsetDateTime::from_unix_timestamp_nanos(i128::from(chunk.at) * 1_000_000)
+                .map_err(error)?,
+        );
         for line in String::from_utf8_lossy(&decoded).split_inclusive('\n') {
-            found.push(LogChunk { stream, bytes: Bytes::from(format!("{stamp} {line}")) });
+            found.push(LogChunk {
+                stream,
+                bytes: Bytes::from(format!("{stamp} {line}")),
+            });
         }
     }
     if let Some(tail) = options.tail {
@@ -47,12 +57,34 @@ mod tests {
     fn logs_decode_timestamps_tail_and_since() {
         let rows = b"{\"process\":\"entry\",\"at\":1000,\"stream\":\"stdout\",\"bytes\":\"b25lXG4=\"}\n{\"process\":\"other\",\"at\":2000,\"stream\":\"stderr\",\"bytes\":\"dHdvCg==\"}\n{\"process\":\"entry\",\"at\":3000,\"stream\":\"end\",\"bytes\":\"\"}\n";
         let gap = br#"{"process":"entry","at":1000,"stream":"gap","bytes":""}"#;
-        assert!(records(gap, &LogOptions::default()).unwrap_err().to_string().contains("gap"));
-        let found = records(rows, &LogOptions { tail: Some(1), ..Default::default() }).unwrap();
+        assert!(
+            records(gap, &LogOptions::default())
+                .unwrap_err()
+                .to_string()
+                .contains("gap")
+        );
+        let found = records(
+            rows,
+            &LogOptions {
+                tail: Some(1),
+                ..Default::default()
+            },
+        )
+        .unwrap();
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].stream, LogStream::Stderr);
         assert!(found[0].bytes.ends_with(b" two\n"));
-        assert!(records(rows, &LogOptions { since_unix: Some(3), ..Default::default() }).unwrap().is_empty());
+        assert!(
+            records(
+                rows,
+                &LogOptions {
+                    since_unix: Some(3),
+                    ..Default::default()
+                }
+            )
+            .unwrap()
+            .is_empty()
+        );
     }
 
     #[test]

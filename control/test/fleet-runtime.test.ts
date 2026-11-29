@@ -18,9 +18,19 @@ import type { Db } from '../src/database.ts'
 import { SECOND_MS } from '../src/durations.ts'
 import { decodeHandle, encodeSnapshot } from '../src/handle.ts'
 import { THRESHOLDS } from '../src/health.ts'
-import { type NodeClient, NodeRefused, NodeUnreachable } from '../src/node-client.ts'
+import {
+  type NodeClient,
+  NodeRefused,
+  NodeUnreachable,
+} from '../src/node-client.ts'
 import { DEFAULTS } from '../src/placement.ts'
-import { confirmLost, drain, heartbeat, nodeSummaries, undrain } from '../src/registry.ts'
+import {
+  confirmLost,
+  drain,
+  heartbeat,
+  nodeSummaries,
+  undrain,
+} from '../src/registry.ts'
 import { FleetRuntime, StaleHandle } from '../src/runtime-engine.ts'
 import {
   type ProgressSink,
@@ -73,7 +83,9 @@ const FEATURES = [
   'multipart-upload',
 ]
 /** A node of an earlier hermitboxd, which sends an archive in one PUT only. */
-const ONE_PUT_ONLY = FEATURES.filter((feature) => feature !== 'multipart-upload')
+const ONE_PUT_ONLY = FEATURES.filter(
+  (feature) => feature !== 'multipart-upload',
+)
 const progress: ProgressSink = { step: async () => {}, handle: async () => {} }
 const TOO_LARGE = () =>
   new NodeRefused(
@@ -109,7 +121,11 @@ describe.skipIf(!hasDatabase)('FleetRuntime, with hermitboxd in memory', () => {
     )
 
   /** Nodes of their own region, healthy, so each test places only on its own. */
-  async function region(name: string, count: number, features = FEATURES): Promise<EnrolledNode[]> {
+  async function region(
+    name: string,
+    count: number,
+    features = FEATURES,
+  ): Promise<EnrolledNode[]> {
     const made: EnrolledNode[] = []
     for (let i = 0; i < count; i++) {
       const n = await enrollNode(db, ca, `${name}-${i}`, { region: name })
@@ -137,11 +153,18 @@ describe.skipIf(!hasDatabase)('FleetRuntime, with hermitboxd in memory', () => {
       sql`SELECT status, object_key, error, local_deleted_at FROM fleet_archives WHERE workload = ${workload}`,
     )
   const ledger = async (node: string) =>
-    (await nodeSummaries(db, THRESHOLDS, { includeRetired: true })).find((n) => n.id === node)
-  const stored = (workload: string) => [...store.objects.keys()].filter((key) => key.includes(workload))
+    (await nodeSummaries(db, THRESHOLDS, { includeRetired: true })).find(
+      (n) => n.id === node,
+    )
+  const stored = (workload: string) =>
+    [...store.objects.keys()].filter((key) => key.includes(workload))
 
   /** A snapshot the node holds a copy of, also uploaded to the store when `objectKey` is given. */
-  async function snapshotOn(node: string, workload: string, objectKey: string | null) {
+  async function snapshotOn(
+    node: string,
+    workload: string,
+    objectKey: string | null,
+  ) {
     const id = randomUUID()
     await db.execute(sql`
       INSERT INTO fleet_archives (id, workload, purpose, epoch, node_id, local_id, object_key, status, consistency, captured_at)
@@ -166,8 +189,14 @@ describe.skipIf(!hasDatabase)('FleetRuntime, with hermitboxd in memory', () => {
   ): Promise<{ key: RuntimeKey; handle: RuntimeHandle; to: string }> {
     const [a, b] = await region(name, 2, features)
     const key = server()
-    const handle = await runtime.ensureProvisioned(key, { regionKey: name }, SPEC, progress)
-    const to = decodeHandle(handle).node === a?.id ? (b?.id ?? '') : (a?.id ?? '')
+    const handle = await runtime.ensureProvisioned(
+      key,
+      { regionKey: name },
+      SPEC,
+      progress,
+    )
+    const to =
+      decodeHandle(handle).node === a?.id ? (b?.id ?? '') : (a?.id ?? '')
     await runtime.requestMove(key, to, 'operator:test')
     return { key, handle, to }
   }
@@ -206,15 +235,25 @@ describe.skipIf(!hasDatabase)('FleetRuntime, with hermitboxd in memory', () => {
     await expect(
       runtime.relocate(handle, { regionKey: 'stale-move' }, SPEC, progress),
     ).rejects.toBeInstanceOf(StaleHandle)
-    expect(await archives(key)).toMatchObject([{ status: 'deleted', object_key: null }])
+    expect(await archives(key)).toMatchObject([
+      { status: 'deleted', object_key: null },
+    ])
     expect(stored(key)).toEqual([])
   })
 
   test('so does a move to make room to start', async () => {
     const [a, b] = await region('stale-room', 2)
     const key = server()
-    const handle = await runtime.ensureProvisioned(key, { regionKey: 'stale-room' }, SPEC, progress)
-    const home = decodeHandle(handle).node === a?.id ? (a as EnrolledNode) : (b as EnrolledNode)
+    const handle = await runtime.ensureProvisioned(
+      key,
+      { regionKey: 'stale-room' },
+      SPEC,
+      progress,
+    )
+    const home =
+      decodeHandle(handle).node === a?.id
+        ? (a as EnrolledNode)
+        : (b as EnrolledNode)
     const away = home === a ? (b as EnrolledNode) : (a as EnrolledNode)
     await runtime.stop(handle)
     // Another server takes its node's room while it sleeps.
@@ -232,16 +271,28 @@ describe.skipIf(!hasDatabase)('FleetRuntime, with hermitboxd in memory', () => {
       )
     })
     await expect(
-      runtime.ensureProvisioned(key, { regionKey: 'stale-room' }, SPEC, progress),
+      runtime.ensureProvisioned(
+        key,
+        { regionKey: 'stale-room' },
+        SPEC,
+        progress,
+      ),
     ).rejects.toBeInstanceOf(StaleHandle)
-    expect(await archives(key)).toMatchObject([{ status: 'deleted', object_key: null }])
+    expect(await archives(key)).toMatchObject([
+      { status: 'deleted', object_key: null },
+    ])
     expect(stored(key)).toEqual([])
   })
 
   test('a server that ran before a move keeps its room where it lands until it starts there', async () => {
     const { key, handle, to } = await moving('claimed-move')
     const from = decodeHandle(handle).node ?? ''
-    const moved = await runtime.relocate(handle, { regionKey: 'claimed-move' }, SPEC, progress)
+    const moved = await runtime.relocate(
+      handle,
+      { regionKey: 'claimed-move' },
+      SPEC,
+      progress,
+    )
     expect(decodeHandle(moved).node).toBe(to)
     expect((await ledger(to))?.running.memoryMb).toBe(1024)
     // Room for a server needing all of that node isn't there now, so the move's start still is.
@@ -261,7 +312,12 @@ describe.skipIf(!hasDatabase)('FleetRuntime, with hermitboxd in memory', () => {
   test('a server that was stopped moves without claiming room to run', async () => {
     const { handle, to } = await moving('stopped-move')
     await runtime.stop(handle)
-    await runtime.relocate(handle, { regionKey: 'stopped-move' }, SPEC, progress)
+    await runtime.relocate(
+      handle,
+      { regionKey: 'stopped-move' },
+      SPEC,
+      progress,
+    )
     expect((await ledger(to))?.running.memoryMb).toBe(0)
   })
 
@@ -272,12 +328,22 @@ describe.skipIf(!hasDatabase)('FleetRuntime, with hermitboxd in memory', () => {
       throw new NodeUnreachable('timeout', 'no answer within 1200000 ms')
     })
     await expect(
-      runtime.ensureProvisioned(key, { regionKey: 'never-made' }, SPEC, progress),
+      runtime.ensureProvisioned(
+        key,
+        { regionKey: 'never-made' },
+        SPEC,
+        progress,
+      ),
     ).rejects.toBeInstanceOf(NodeUnreachable)
     expect((await ledger(n.id))?.running.memoryMb).toBe(1024)
     // Recent: an attempt may still be making it.
     await runtime.upkeep()
-    expect(await rows(db, sql`SELECT 1 FROM fleet_placements WHERE workload = ${key}`)).toHaveLength(1)
+    expect(
+      await rows(
+        db,
+        sql`SELECT 1 FROM fleet_placements WHERE workload = ${key}`,
+      ),
+    ).toHaveLength(1)
     // Old, but its node has been silent since: it may hold the copy, and hasn't said.
     await db.execute(
       sql`UPDATE fleet_placements SET updated_at = now() - interval '31 minutes' WHERE workload = ${key}`,
@@ -286,22 +352,37 @@ describe.skipIf(!hasDatabase)('FleetRuntime, with hermitboxd in memory', () => {
       sql`UPDATE fleet_nodes SET last_heartbeat_at = now() - interval '31 minutes' WHERE id = ${n.id}`,
     )
     await runtime.upkeep()
-    expect(await rows(db, sql`SELECT 1 FROM fleet_placements WHERE workload = ${key}`)).toHaveLength(1)
+    expect(
+      await rows(
+        db,
+        sql`SELECT 1 FROM fleet_placements WHERE workload = ${key}`,
+      ),
+    ).toHaveLength(1)
     // Its node beats again without it: nothing is making it.
     await pulse(n)
     await runtime.upkeep()
-    expect(await rows(db, sql`SELECT 1 FROM fleet_placements WHERE workload = ${key}`)).toEqual([])
+    expect(
+      await rows(
+        db,
+        sql`SELECT 1 FROM fleet_placements WHERE workload = ${key}`,
+      ),
+    ).toEqual([])
     expect((await ledger(n.id))?.running.memoryMb).toBe(0)
-    expect((await events('placement.abandoned', key)).map((e) => e.data)).toEqual([
-      { code: 'never_made', minutes: 30 },
-    ])
+    expect(
+      (await events('placement.abandoned', key)).map((e) => e.data),
+    ).toEqual([{ code: 'never_made', minutes: 30 }])
     const [history] = await rows<{ end_reason: string }>(
       db,
       sql`SELECT end_reason FROM fleet_placement_history WHERE workload = ${key}`,
     )
     expect(history?.end_reason).toBe('abandoned')
     // The next start places it afresh, under a new epoch.
-    const placed = await runtime.ensureProvisioned(key, { regionKey: 'never-made' }, SPEC, progress)
+    const placed = await runtime.ensureProvisioned(
+      key,
+      { regionKey: 'never-made' },
+      SPEC,
+      progress,
+    )
     expect(decodeHandle(placed).epoch).toBe(2)
   })
 
@@ -318,7 +399,12 @@ describe.skipIf(!hasDatabase)('FleetRuntime, with hermitboxd in memory', () => {
       throw new NodeUnreachable('reset', 'connection reset')
     })
     await expect(
-      runtime.ensureProvisioned(key, { regionKey: 'made-late' }, SPEC, progress),
+      runtime.ensureProvisioned(
+        key,
+        { regionKey: 'made-late' },
+        SPEC,
+        progress,
+      ),
     ).rejects.toBeInstanceOf(NodeUnreachable)
     await db.execute(
       sql`UPDATE fleet_placements SET updated_at = now() - interval '31 minutes' WHERE workload = ${key}`,
@@ -341,7 +427,9 @@ describe.skipIf(!hasDatabase)('FleetRuntime, with hermitboxd in memory', () => {
     store.failing = true
     await runtime.deleteSnapshot(snap.handle)
     // The node's copy went; the store's is still there, and its key kept.
-    expect(await archives(key)).toMatchObject([{ status: 'deleted', object_key: objectKey }])
+    expect(await archives(key)).toMatchObject([
+      { status: 'deleted', object_key: objectKey },
+    ])
     expect((await archives(key))[0]?.local_deleted_at).not.toBeNull()
     expect(stored(key)).toEqual([objectKey])
     await runtime.upkeep()
@@ -349,7 +437,9 @@ describe.skipIf(!hasDatabase)('FleetRuntime, with hermitboxd in memory', () => {
     store.failing = false
     await runtime.upkeep()
     expect(stored(key)).toEqual([])
-    expect(await archives(key)).toMatchObject([{ status: 'deleted', object_key: null }])
+    expect(await archives(key)).toMatchObject([
+      { status: 'deleted', object_key: null },
+    ])
   })
 
   test("a deleted snapshot's copy on a lost node is deleted once that node beats again", async () => {
@@ -357,7 +447,9 @@ describe.skipIf(!hasDatabase)('FleetRuntime, with hermitboxd in memory', () => {
     const key = server()
     const snap = await snapshotOn(n.id, key, null)
     const deletes = () =>
-      nodes.calls.filter((c) => c === `${n.id} DELETE /v1/workloads/${key}/snapshots/${snap.id}`)
+      nodes.calls.filter(
+        (c) => c === `${n.id} DELETE /v1/workloads/${key}/snapshots/${snap.id}`,
+      )
     await db.execute(
       sql`UPDATE fleet_nodes SET last_heartbeat_at = now() - interval '10 minutes' WHERE id = ${n.id}`,
     )
@@ -380,7 +472,10 @@ describe.skipIf(!hasDatabase)('FleetRuntime, with hermitboxd in memory', () => {
   })
 
   /** A data of `mib` MiB that a node packs, sending at most 1 MiB in one PUT, for `run`'s length. */
-  async function packing<T>(mib: number, run: (data: Buffer) => Promise<T>): Promise<T> {
+  async function packing<T>(
+    mib: number,
+    run: (data: Buffer) => Promise<T>,
+  ): Promise<T> {
     const data = Buffer.alloc(mib * 1024 ** 2, mib)
     nodes.archive = data
     nodes.maxPut = 1024 ** 2
@@ -418,13 +513,17 @@ describe.skipIf(!hasDatabase)('FleetRuntime, with hermitboxd in memory', () => {
     try {
       await packing(20, async () => {
         const snap = await snapshotOn(n.id, key, null)
-        await db.execute(sql`UPDATE fleet_archives SET size_bytes = ${20 * 1024 ** 2} WHERE id = ${snap.id}`)
+        await db.execute(
+          sql`UPDATE fleet_archives SET size_bytes = ${20 * 1024 ** 2} WHERE id = ${snap.id}`,
+        )
         expect(await runtime.upload(snap.id)).toBe('ready')
         expect(uploadsOf(snap.id)).toHaveLength(1)
       })
       // Expected large, it packed small: one PUT, and the upload in parts begun for it goes.
       const small = await snapshotOn(n.id, key, null)
-      await db.execute(sql`UPDATE fleet_archives SET size_bytes = ${20 * 1024 ** 2} WHERE id = ${small.id}`)
+      await db.execute(
+        sql`UPDATE fleet_archives SET size_bytes = ${20 * 1024 ** 2} WHERE id = ${small.id}`,
+      )
       const aborted = store.aborted
       expect(await runtime.upload(small.id)).toBe('ready')
       expect(store.aborted).toBe(aborted + 1)
@@ -450,7 +549,10 @@ describe.skipIf(!hasDatabase)('FleetRuntime, with hermitboxd in memory', () => {
       const before = store.maxPutBytes
       store.maxPutBytes = 1024 ** 2
       try {
-        const sent = await runtime.exportSnapshot(snap.handle, await store.archiveTarget('elsewhere/copy'))
+        const sent = await runtime.exportSnapshot(
+          snap.handle,
+          await store.archiveTarget('elsewhere/copy'),
+        )
         expect(sent).toEqual({ sizeBytes: data.length, sha256 })
         expect(store.objects.get('elsewhere/copy')).toEqual(data)
         expect(uploadsOf(snap.id)).toEqual([])
@@ -465,11 +567,20 @@ describe.skipIf(!hasDatabase)('FleetRuntime, with hermitboxd in memory', () => {
     const { key, handle, to } = await moving('parts-move')
     const completed = store.completed
     await packing(20, async () => {
-      const moved = await runtime.relocate(handle, { regionKey: 'parts-move' }, SPEC, progress)
+      const moved = await runtime.relocate(
+        handle,
+        { regionKey: 'parts-move' },
+        SPEC,
+        progress,
+      )
       expect(decodeHandle(moved).node).toBe(to)
     })
     expect(store.completed).toBe(completed + 1)
-    expect((await events('snapshot.upload_failed', key)).filter((e) => e.data.purpose === 'move')).toEqual([])
+    expect(
+      (await events('snapshot.upload_failed', key)).filter(
+        (e) => e.data.purpose === 'move',
+      ),
+    ).toEqual([])
   })
 
   test('a snapshot too big for one upload is failed for good, saying why', async () => {
@@ -482,8 +593,12 @@ describe.skipIf(!hasDatabase)('FleetRuntime, with hermitboxd in memory', () => {
     expect(await runtime.upload(snap.id)).toBe('failed')
     const reason =
       'Too big to upload: its archive is 6.0 GB, and one upload to the archive store carries at most 5.0 GB'
-    expect(await archives(key)).toMatchObject([{ status: 'failed', error: reason }])
-    expect((await events('snapshot.upload_failed', key)).map((e) => e.data)).toEqual([
+    expect(await archives(key)).toMatchObject([
+      { status: 'failed', error: reason },
+    ])
+    expect(
+      (await events('snapshot.upload_failed', key)).map((e) => e.data),
+    ).toEqual([
       {
         id: snap.id,
         error: reason,
@@ -494,16 +609,23 @@ describe.skipIf(!hasDatabase)('FleetRuntime, with hermitboxd in memory', () => {
     ])
     // Not sent again: the copy stays on its node, where a restore there still finds it.
     await runtime.uploadPending()
-    expect(nodes.calls.filter((c) => c.endsWith(`/snapshots/${snap.id}/upload`))).toHaveLength(1)
+    expect(
+      nodes.calls.filter((c) => c.endsWith(`/snapshots/${snap.id}/upload`)),
+    ).toHaveLength(1)
     expect(await runtime.goneSnapshots([snap.handle])).toEqual(new Set())
     // Packed for the application (a download, the copy a data rests in), it is refused as what
     // no retry changes.
     nodes.once(/\/upload$/, async () => {
       throw TOO_LARGE()
     })
-    const packed = runtime.exportSnapshot(snap.handle, await store.archiveTarget('elsewhere/archive'))
+    const packed = runtime.exportSnapshot(
+      snap.handle,
+      await store.archiveTarget('elsewhere/archive'),
+    )
     await expect(packed).rejects.toBeInstanceOf(RuntimeUnsupported)
-    await expect(packed).rejects.toThrow('one upload to the archive store carries at most 5.0 GB')
+    await expect(packed).rejects.toThrow(
+      'one upload to the archive store carries at most 5.0 GB',
+    )
   })
 
   test(
@@ -518,10 +640,15 @@ describe.skipIf(!hasDatabase)('FleetRuntime, with hermitboxd in memory', () => {
       const began = Date.now()
       // A query runs when it is awaited, so this one is.
       const finished = setTimeout(async () => {
-        await db.execute(sql`UPDATE fleet_archives SET status = 'local' WHERE id = ${snap.id}`)
+        await db.execute(
+          sql`UPDATE fleet_archives SET status = 'local' WHERE id = ${snap.id}`,
+        )
       }, SECOND_MS)
       try {
-        await runtime.exportSnapshot(snap.handle, await store.archiveTarget('busy/waited'))
+        await runtime.exportSnapshot(
+          snap.handle,
+          await store.archiveTarget('busy/waited'),
+        )
       } finally {
         clearTimeout(finished)
       }
@@ -545,7 +672,10 @@ describe.skipIf(!hasDatabase)('FleetRuntime, with hermitboxd in memory', () => {
           undefined,
         )
       })
-      await runtime.exportSnapshot(snap.handle, await store.archiveTarget('busy/again'))
+      await runtime.exportSnapshot(
+        snap.handle,
+        await store.archiveTarget('busy/again'),
+      )
       expect(uploadsOf(snap.id)).toHaveLength(2)
       expect(store.objects.get('busy/again')?.toString()).toBe('data!')
     },
@@ -576,25 +706,36 @@ describe.skipIf(!hasDatabase)('FleetRuntime, with hermitboxd in memory', () => {
 
   test('a move of a data too big for one upload is declined, and the server runs where it was', async () => {
     const { key, handle, to } = await moving('too-big-move', ONE_PUT_ONLY)
-    const starts = () => nodes.calls.filter((c) => c.endsWith(`/v1/workloads/${key}/start`)).length
+    const starts = () =>
+      nodes.calls.filter((c) => c.endsWith(`/v1/workloads/${key}/start`)).length
     const startedBefore = starts()
     nodes.once(/^POST .*\/export$/, async () => {
       throw TOO_LARGE()
     })
-    const declined = runtime.relocate(handle, { regionKey: 'too-big-move' }, SPEC, progress)
+    const declined = runtime.relocate(
+      handle,
+      { regionKey: 'too-big-move' },
+      SPEC,
+      progress,
+    )
     await expect(declined).rejects.toBeInstanceOf(RuntimeUnsupported)
     await expect(declined).rejects.toThrow(
       'its archive is 6.0 GB, and one upload to the archive store carries at most 5.0 GB',
     )
     expect(await archives(key)).toMatchObject([{ status: 'failed' }])
-    expect((await events('snapshot.upload_failed', key)).map((e) => e.data.purpose)).toEqual(['move'])
+    expect(
+      (await events('snapshot.upload_failed', key)).map((e) => e.data.purpose),
+    ).toEqual(['move'])
     // It stopped to be copied, and runs again where it was, under the same epoch.
     expect(starts()).toBe(startedBefore + 1)
     const [placement] = await rows<{
       node_id: string
       epoch: string
       move_requested_at: string | null
-    }>(db, sql`SELECT node_id, epoch, move_requested_at FROM fleet_placements WHERE workload = ${key}`)
+    }>(
+      db,
+      sql`SELECT node_id, epoch, move_requested_at FROM fleet_placements WHERE workload = ${key}`,
+    )
     expect(placement?.node_id).toBe(decodeHandle(handle).node ?? '')
     expect(Number(placement?.epoch)).toBe(decodeHandle(handle).epoch)
     // The operator's request can never be met, so it is dropped, saying why.
@@ -607,21 +748,33 @@ describe.skipIf(!hasDatabase)('FleetRuntime, with hermitboxd in memory', () => {
     await expect(
       runtime.relocate(handle, { regionKey: 'too-big-move' }, SPEC, progress),
     ).rejects.toBeInstanceOf(RuntimeUnsupported)
-    expect(nodes.calls.slice(since).filter((c) => /\/(stop|export)$/.test(c))).toEqual([])
+    expect(
+      nodes.calls.slice(since).filter((c) => /\/(stop|export)$/.test(c)),
+    ).toEqual([])
     // A move nobody asked for by name (a drain) is declined the same way, and recorded too.
     await drain(db, decodeHandle(handle).node ?? '', 'test')
     await expect(
       runtime.relocate(handle, { regionKey: 'too-big-move' }, SPEC, progress),
     ).rejects.toBeInstanceOf(RuntimeUnsupported)
-    const recorded = (await events('placement.move_declined', key)).map((e) => e.data.requested)
+    const recorded = (await events('placement.move_declined', key)).map(
+      (e) => e.data.requested,
+    )
     expect(recorded.sort()).toEqual([false, true, true])
   })
 
   test('a start whose data is too big to move to a node with room waits for room where it is', async () => {
     const [a, b] = await region('too-big-room', 2, ONE_PUT_ONLY)
     const key = server()
-    const handle = await runtime.ensureProvisioned(key, { regionKey: 'too-big-room' }, SPEC, progress)
-    const home = decodeHandle(handle).node === a?.id ? (a as EnrolledNode) : (b as EnrolledNode)
+    const handle = await runtime.ensureProvisioned(
+      key,
+      { regionKey: 'too-big-room' },
+      SPEC,
+      progress,
+    )
+    const home =
+      decodeHandle(handle).node === a?.id
+        ? (a as EnrolledNode)
+        : (b as EnrolledNode)
     const away = home === a ? (b as EnrolledNode) : (a as EnrolledNode)
     await runtime.stop(handle)
     // Another server takes its node's room while it sleeps.
@@ -636,14 +789,28 @@ describe.skipIf(!hasDatabase)('FleetRuntime, with hermitboxd in memory', () => {
     nodes.once(/^POST .*\/export$/, async () => {
       throw TOO_LARGE()
     })
-    const waits = runtime.ensureProvisioned(key, { regionKey: 'too-big-room' }, SPEC, progress)
+    const waits = runtime.ensureProvisioned(
+      key,
+      { regionKey: 'too-big-room' },
+      SPEC,
+      progress,
+    )
     await expect(waits).rejects.toBeInstanceOf(RuntimeFull)
-    await expect(waits).rejects.toThrow("it can't move to another node: its archive is 6.0 GB")
+    await expect(waits).rejects.toThrow(
+      "it can't move to another node: its archive is 6.0 GB",
+    )
     // The next start knows without copying the data again.
     const since = nodes.calls.length
     await expect(
-      runtime.ensureProvisioned(key, { regionKey: 'too-big-room' }, SPEC, progress),
+      runtime.ensureProvisioned(
+        key,
+        { regionKey: 'too-big-room' },
+        SPEC,
+        progress,
+      ),
     ).rejects.toBeInstanceOf(RuntimeFull)
-    expect(nodes.calls.slice(since).filter((c) => c.endsWith('/export'))).toEqual([])
+    expect(
+      nodes.calls.slice(since).filter((c) => c.endsWith('/export')),
+    ).toEqual([])
   })
 })

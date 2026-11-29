@@ -6,7 +6,9 @@ import { agentDeployment } from './agent-context.ts'
 
 export async function withStackDeployment(
   options: Parameters<typeof agentDeployment>[1],
-  run: (deployment: Awaited<ReturnType<typeof agentDeployment>>) => Promise<void>,
+  run: (
+    deployment: Awaited<ReturnType<typeof agentDeployment>>,
+  ) => Promise<void>,
 ) {
   let finished = false
   const starting = agentDeployment('container', options)

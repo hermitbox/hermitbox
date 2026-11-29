@@ -12,15 +12,23 @@ import { containerPaths } from './up-paths.ts'
 
 function configuredNode() {
   const candidates = [
-    process.env.HERMITBOX_LOCAL_CONFIG_DIR && join(process.env.HERMITBOX_LOCAL_CONFIG_DIR, IMAGE_NODE_CONFIG),
+    process.env.HERMITBOX_LOCAL_CONFIG_DIR &&
+      join(process.env.HERMITBOX_LOCAL_CONFIG_DIR, IMAGE_NODE_CONFIG),
     process.env.HERMITBOX_STATE_DIR &&
       join(
         privateDirectory(
-          stateRoot(process.env.HERMITBOX_STATE_DIR, Boolean(process.env.HERMITBOX_LOCAL_PRESET)),
+          stateRoot(
+            process.env.HERMITBOX_STATE_DIR,
+            Boolean(process.env.HERMITBOX_LOCAL_PRESET),
+          ),
         ),
         IMAGE_NODE_CONFIG,
       ),
-    join(process.env.XDG_CONFIG_HOME ?? join(homedir(), '.config'), 'hermitbox', IMAGE_NODE_CONFIG),
+    join(
+      process.env.XDG_CONFIG_HOME ?? join(homedir(), '.config'),
+      'hermitbox',
+      IMAGE_NODE_CONFIG,
+    ),
     // hermitboxd's documented system configuration, when it belongs to this caller.
     '/etc/hermitboxd/hermitboxd.toml',
   ]
@@ -51,12 +59,19 @@ function configuredNode() {
 }
 
 export async function doctor(args: string[]) {
-  if (args.includes('--fleet') || args.includes('--metrics')) return doctorMetrics(args)
+  if (args.includes('--fleet') || args.includes('--metrics'))
+    return doctorMetrics(args)
   if (args.some((argument) => argument !== '--json'))
-    throw new Error('usage: hermitbox doctor [--fleet | --metrics URL] [--json]')
-  const binary = probeBinary() ?? ['/usr/local/bin/hermitboxd'].find((path) => existsSync(path))
+    throw new Error(
+      'usage: hermitbox doctor [--fleet | --metrics URL] [--json]',
+    )
+  const binary =
+    probeBinary() ??
+    ['/usr/local/bin/hermitboxd'].find((path) => existsSync(path))
   if (!binary)
-    throw new Error('hermitboxd is missing; install hermitbox on this host before running hermitbox doctor')
+    throw new Error(
+      'hermitboxd is missing; install hermitbox on this host before running hermitbox doctor',
+    )
   const config = configuredNode()
   const child = Bun.spawn(
     [
@@ -71,5 +86,6 @@ export async function doctor(args: string[]) {
       stderr: 'inherit',
     },
   )
-  if (await child.exited) throw new Error('The host probe failed; inspect the reported requirement')
+  if (await child.exited)
+    throw new Error('The host probe failed; inspect the reported requirement')
 }

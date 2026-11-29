@@ -9,7 +9,9 @@ test('the desktop project warms native controls and opens an editable desktop no
   expect(plan?.files?.['notes.txt']).toContain('Welcome to hermitbox')
   expect(plan?.files?.['AGENTS.md']).toContain('desktop')
   expect(plan?.preview?.port).toBe(8000)
-  expect(plan?.files?.['bootstrap.sh']).toContain('python/licenses python/PYTHON.json')
+  expect(plan?.files?.['bootstrap.sh']).toContain(
+    'python/licenses python/PYTHON.json',
+  )
   expect(plan?.user).toBe('1000:1000')
   expect(plan?.units).toBeUndefined()
   expect(plan?.sparePorts).toBe(3)

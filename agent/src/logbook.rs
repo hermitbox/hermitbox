@@ -70,7 +70,13 @@ pub struct Logbook {
 impl Logbook {
     pub fn open(path: &Path) -> io::Result<Self> {
         let directory = DataDir::open(path)?;
-        let mut state = State { chunks: VecDeque::new(), bytes: 0, file: None, disk_bytes: 0, failed: false };
+        let mut state = State {
+            chunks: VecDeque::new(),
+            bytes: 0,
+            file: None,
+            disk_bytes: 0,
+            failed: false,
+        };
         match directory.read(LOG_PATH) {
             Ok(mut file) => {
                 let length = file.metadata()?.len();
@@ -91,14 +97,20 @@ impl Logbook {
             Err(e) if e.kind() == io::ErrorKind::NotFound => {}
             Err(e) => return Err(e),
         }
-        Ok(Self { directory, state: Mutex::new(state), sender: broadcast::channel(32).0 })
+        Ok(Self {
+            directory,
+            state: Mutex::new(state),
+            sender: broadcast::channel(32).0,
+        })
     }
 
     pub fn record(&self, process: &str, stream: LogStream, bytes: &str) -> io::Result<()> {
         let chunk = Chunk {
             process: process.into(),
-            at: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis()
-                as u64,
+            at: std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_millis() as u64,
             stream,
             bytes: bytes.into(),
         };
@@ -145,7 +157,13 @@ impl Logbook {
 
     pub fn subscribe(&self) -> (Vec<Frame>, broadcast::Receiver<Frame>) {
         let state = self.state.lock().unwrap();
-        let mut frames = vec![Frame::Replay { chunks: state.chunks.iter().map(|(chunk, _)| chunk.clone()).collect() }];
+        let mut frames = vec![Frame::Replay {
+            chunks: state
+                .chunks
+                .iter()
+                .map(|(chunk, _)| chunk.clone())
+                .collect(),
+        }];
         if state.failed {
             frames.push(Frame::Gap);
         }

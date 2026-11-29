@@ -25,17 +25,22 @@ async fn relay(
     options: LogOptions,
     tx: &tokio::sync::mpsc::Sender<Result<LogChunk, RuntimeError>>,
 ) -> Result<(), Failure> {
-    let response = agent::log_response(spec, options.follow).await.map_err(|problem| {
-        if problem.is_unavailable() || matches!(problem, RuntimeError::Timeout(_)) {
-            Failure::Disconnected
-        } else {
-            Failure::Invalid(problem)
-        }
-    })?;
+    let response = agent::log_response(spec, options.follow)
+        .await
+        .map_err(|problem| {
+            if problem.is_unavailable() || matches!(problem, RuntimeError::Timeout(_)) {
+                Failure::Disconnected
+            } else {
+                Failure::Invalid(problem)
+            }
+        })?;
     if !response.status().is_success() {
         return Err(error(format!("VM agent refused log read: {}", response.status())).into());
     }
-    let body = response.into_body().into_data_stream().map(|part| part.map_err(std::io::Error::other));
+    let body = response
+        .into_body()
+        .into_data_stream()
+        .map(|part| part.map_err(std::io::Error::other));
     let mut reader = tokio_util::io::StreamReader::new(body);
     let mut first = true;
     loop {
@@ -52,7 +57,11 @@ async fn relay(
             Err(problem) => return Err(error(problem).into()),
         };
         if count == 0 {
-            return if options.follow { Err(Failure::Disconnected) } else { Ok(()) };
+            return if options.follow {
+                Err(Failure::Disconnected)
+            } else {
+                Ok(())
+            };
         }
         if line.len() as u64 > MAX_FRAME_BYTES || line.last() != Some(&b'\n') {
             return Err(error("VM log frame is oversized or incomplete; output gap").into());
@@ -68,7 +77,10 @@ async fn relay(
             bytes.extend(serde_json::to_vec(&chunk).map_err(error)?);
             bytes.push(b'\n');
         }
-        let selection = LogOptions { tail: if first { options.tail } else { None }, ..options.clone() };
+        let selection = LogOptions {
+            tail: if first { options.tail } else { None },
+            ..options.clone()
+        };
         for chunk in records(&bytes, &selection)? {
             if tx.send(Ok(chunk)).await.is_err() {
                 return Ok(());
@@ -130,26 +142,50 @@ mod tests {
             logs: Arc::new(hermitbox_agent::logbook::Logbook::open(root.path()).unwrap()),
             data: DataDir::open(root.path()).unwrap(),
             processes: Processes::new(root.path().into(), boot.secret_env.clone()),
-            ports: Ports::bind_ports(boot.sandbox.clone(), "invalid".into(), boot.agent_port, Vec::new())
-                .await
-                .unwrap(),
+            ports: Ports::bind_ports(
+                boot.sandbox.clone(),
+                "invalid".into(),
+                boot.agent_port,
+                Vec::new(),
+            )
+            .await
+            .unwrap(),
             forked: Default::default(),
             retirement_nonce: Default::default(),
         });
-        let listener = tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+        let listener = tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))
+            .await
+            .unwrap();
         spec.ports[0].host_port = listener.local_addr().unwrap().port();
         let router = hermitbox_agent::server::router(agent.clone());
         let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
         agent
             .logs
-            .record("entrypoint", hermitbox_agent::logbook::LogStream::Stdout, &STANDARD.encode(b"one\n"))
+            .record(
+                "entrypoint",
+                hermitbox_agent::logbook::LogStream::Stdout,
+                &STANDARD.encode(b"one\n"),
+            )
             .unwrap();
         agent
             .logs
-            .record("entrypoint", hermitbox_agent::logbook::LogStream::Stderr, &STANDARD.encode(b"two\n"))
+            .record(
+                "entrypoint",
+                hermitbox_agent::logbook::LogStream::Stderr,
+                &STANDARD.encode(b"two\n"),
+            )
             .unwrap();
         let (tx, mut rx) = tokio::sync::mpsc::channel(32);
-        relay(&spec, LogOptions { tail: Some(1), ..Default::default() }, &tx).await.unwrap();
+        relay(
+            &spec,
+            LogOptions {
+                tail: Some(1),
+                ..Default::default()
+            },
+            &tx,
+        )
+        .await
+        .unwrap();
         let chunk = rx.recv().await.unwrap().unwrap();
         assert_eq!(chunk.stream, crate::runtime::LogStream::Stderr);
         assert!(chunk.bytes.ends_with(b" two\n"));
@@ -157,35 +193,80 @@ mod tests {
         let following_spec = spec.clone();
         let (tx, mut rx) = tokio::sync::mpsc::channel(32);
         let following = tokio::spawn(async move {
-            relay(&following_spec, LogOptions { follow: true, tail: Some(1), ..Default::default() }, &tx).await
+            relay(
+                &following_spec,
+                LogOptions {
+                    follow: true,
+                    tail: Some(1),
+                    ..Default::default()
+                },
+                &tx,
+            )
+            .await
         });
         assert!(rx.recv().await.unwrap().unwrap().bytes.ends_with(b" two\n"));
         // A live stream outlasts connection setup; an idle subscriber can still cancel it.
         tokio::time::sleep(crate::runtime::ENGINE_PROBE_TIMEOUT + Duration::from_millis(50)).await;
         agent
             .logs
-            .record("entrypoint", hermitbox_agent::logbook::LogStream::Stdout, &STANDARD.encode(b"three\n"))
+            .record(
+                "entrypoint",
+                hermitbox_agent::logbook::LogStream::Stdout,
+                &STANDARD.encode(b"three\n"),
+            )
             .unwrap();
-        assert!(rx.recv().await.unwrap().unwrap().bytes.ends_with(b" three\n"));
+        assert!(
+            rx.recv()
+                .await
+                .unwrap()
+                .unwrap()
+                .bytes
+                .ends_with(b" three\n")
+        );
         drop(rx);
-        tokio::time::timeout(Duration::from_secs(1), following).await.unwrap().unwrap().unwrap();
+        tokio::time::timeout(Duration::from_secs(1), following)
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
         spec.agent.as_mut().unwrap().epoch += 1;
         let (tx, _rx) = tokio::sync::mpsc::channel(32);
-        assert!(matches!(relay(&spec, LogOptions::default(), &tx).await, Err(Failure::Invalid(_))));
+        assert!(matches!(
+            relay(&spec, LogOptions::default(), &tx).await,
+            Err(Failure::Invalid(_))
+        ));
         server.abort();
     }
 
     #[tokio::test]
     async fn explicit_gaps_and_oversized_or_incomplete_frames_are_errors() {
         for (bytes, follow) in [
-            (format!("{}\n", serde_json::to_string(&Frame::Gap).unwrap()).into_bytes(), false),
-            (vec![b'x'; hermitbox_agent::contract::CAPTURE_BYTES * 4 + 1], false),
-            (serde_json::to_vec(&Frame::Replay { chunks: Vec::new() }).unwrap(), false),
-            (format!("{}\n", serde_json::to_string(&Frame::Replay { chunks: Vec::new() }).unwrap()).into_bytes(), true),
+            (
+                format!("{}\n", serde_json::to_string(&Frame::Gap).unwrap()).into_bytes(),
+                false,
+            ),
+            (
+                vec![b'x'; hermitbox_agent::contract::CAPTURE_BYTES * 4 + 1],
+                false,
+            ),
+            (
+                serde_json::to_vec(&Frame::Replay { chunks: Vec::new() }).unwrap(),
+                false,
+            ),
+            (
+                format!(
+                    "{}\n",
+                    serde_json::to_string(&Frame::Replay { chunks: Vec::new() }).unwrap()
+                )
+                .into_bytes(),
+                true,
+            ),
         ] {
             let root = tempfile::tempdir().unwrap();
             let mut spec = super::super::tests::spec(root.path(), "unused");
-            let listener = tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+            let listener = tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))
+                .await
+                .unwrap();
             spec.ports[0].host_port = listener.local_addr().unwrap().port();
             let router = axum::Router::new().route(
                 "/_hermitbox/logs",
@@ -196,7 +277,15 @@ mod tests {
             );
             let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
             let (tx, _rx) = tokio::sync::mpsc::channel(32);
-            let result = relay(&spec, LogOptions { follow, ..Default::default() }, &tx).await;
+            let result = relay(
+                &spec,
+                LogOptions {
+                    follow,
+                    ..Default::default()
+                },
+                &tx,
+            )
+            .await;
             if follow {
                 assert!(matches!(result, Err(Failure::Disconnected)));
             } else {

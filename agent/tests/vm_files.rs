@@ -21,7 +21,10 @@ use tower::ServiceExt;
 async fn file_service_streams_data_without_executing_or_rewriting_workload_metadata() {
     let directory = tempfile::tempdir().unwrap();
     let data = DataDir::open(directory.path()).unwrap();
-    let ports = state::PortState { revision: 7, targets: vec![Some(3000)] };
+    let ports = state::PortState {
+        revision: 7,
+        targets: vec![Some(3000)],
+    };
     state::write(&data, state::PORTS_PATH, &ports, true).unwrap();
     let before = std::fs::read(directory.path().join(state::PORTS_PATH)).unwrap();
     let (key, _) = SigningKey::generate().unwrap();
@@ -51,10 +54,15 @@ async fn file_service_streams_data_without_executing_or_rewriting_workload_metad
         logs: Arc::new(hermitbox_agent::logbook::Logbook::open(directory.path()).unwrap()),
         data,
         processes: Processes::new(directory.path().into(), "private".into()),
-        ports: Ports::bind("one".into(), "invalid".into(), 0).await.unwrap(),
+        ports: Ports::bind("one".into(), "invalid".into(), 0)
+            .await
+            .unwrap(),
     });
     let app = files_router(agent.clone());
-    let bytes: Vec<u8> = (0..=u8::MAX).cycle().take(hermitbox_agent::contract::MAX_REQUEST_BYTES + 1).collect();
+    let bytes: Vec<u8> = (0..=u8::MAX)
+        .cycle()
+        .take(hermitbox_agent::contract::MAX_REQUEST_BYTES + 1)
+        .collect();
     let request = |method, path, body| {
         Request::builder()
             .method(method)
@@ -65,16 +73,41 @@ async fn file_service_streams_data_without_executing_or_rewriting_workload_metad
     };
     let response = app
         .clone()
-        .oneshot(request("PUT", "/_hermitbox/files/content?path=roundtrip", Body::from(bytes.clone())))
+        .oneshot(request(
+            "PUT",
+            "/_hermitbox/files/content?path=roundtrip",
+            Body::from(bytes.clone()),
+        ))
         .await
         .unwrap();
     assert_eq!(response.status(), StatusCode::NO_CONTENT);
-    let response =
-        app.clone().oneshot(request("GET", "/_hermitbox/files/content?path=roundtrip", Body::empty())).await.unwrap();
+    let response = app
+        .clone()
+        .oneshot(request(
+            "GET",
+            "/_hermitbox/files/content?path=roundtrip",
+            Body::empty(),
+        ))
+        .await
+        .unwrap();
     assert_eq!(response.status(), StatusCode::OK);
-    assert_eq!(response.into_body().collect().await.unwrap().to_bytes(), bytes);
-    for path in ["/_hermitbox/files/list?path=.", "/_hermitbox/files/stat?path=roundtrip", "/_hermitbox/health"] {
-        assert_eq!(app.clone().oneshot(request("GET", path, Body::empty())).await.unwrap().status(), StatusCode::OK);
+    assert_eq!(
+        response.into_body().collect().await.unwrap().to_bytes(),
+        bytes
+    );
+    for path in [
+        "/_hermitbox/files/list?path=.",
+        "/_hermitbox/files/stat?path=roundtrip",
+        "/_hermitbox/health",
+    ] {
+        assert_eq!(
+            app.clone()
+                .oneshot(request("GET", path, Body::empty()))
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::OK
+        );
     }
     for path in [
         "/_hermitbox/processes",
@@ -84,16 +117,36 @@ async fn file_service_streams_data_without_executing_or_rewriting_workload_metad
         "/_hermitbox/ports",
     ] {
         assert_eq!(
-            app.clone().oneshot(request("POST", path, Body::from("{}"))).await.unwrap().status(),
+            app.clone()
+                .oneshot(request("POST", path, Body::from("{}")))
+                .await
+                .unwrap()
+                .status(),
             StatusCode::NOT_FOUND
         );
     }
-    let response =
-        app.clone().oneshot(request("GET", "/_hermitbox/files/content?path=../outside", Body::empty())).await.unwrap();
+    let response = app
+        .clone()
+        .oneshot(request(
+            "GET",
+            "/_hermitbox/files/content?path=../outside",
+            Body::empty(),
+        ))
+        .await
+        .unwrap();
     assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
-    let unauthenticated = Request::builder().uri("/_hermitbox/files/stat?path=roundtrip").body(Body::empty()).unwrap();
-    assert_eq!(app.oneshot(unauthenticated).await.unwrap().status(), StatusCode::UNAUTHORIZED);
+    let unauthenticated = Request::builder()
+        .uri("/_hermitbox/files/stat?path=roundtrip")
+        .body(Body::empty())
+        .unwrap();
+    assert_eq!(
+        app.oneshot(unauthenticated).await.unwrap().status(),
+        StatusCode::UNAUTHORIZED
+    );
     assert!(agent.processes.list().is_empty());
-    assert_eq!(std::fs::read(directory.path().join(state::PORTS_PATH)).unwrap(), before);
+    assert_eq!(
+        std::fs::read(directory.path().join(state::PORTS_PATH)).unwrap(),
+        before
+    );
     assert!(!directory.path().join(state::ACTIVITY_PATH).exists());
 }

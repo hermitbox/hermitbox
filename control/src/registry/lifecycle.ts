@@ -29,10 +29,17 @@ async function transition(
 ): Promise<NodeRow> {
   return db.transaction(async (t) => {
     const node = await getNode(t, id, true)
-    if (node === null) throw new Refused(StatusCodes.NOT_FOUND, 'unknown_node', 'no such node')
+    if (node === null)
+      throw new Refused(StatusCodes.NOT_FOUND, 'unknown_node', 'no such node')
     if (!from.includes(node.lifecycle))
-      throw new Refused(StatusCodes.CONFLICT, 'wrong_lifecycle', `the node is ${node.lifecycle}`)
-    await t.execute(sql`UPDATE fleet_nodes SET lifecycle = ${to}, updated_at = now() WHERE id = ${id}`)
+      throw new Refused(
+        StatusCodes.CONFLICT,
+        'wrong_lifecycle',
+        `the node is ${node.lifecycle}`,
+      )
+    await t.execute(
+      sql`UPDATE fleet_nodes SET lifecycle = ${to}, updated_at = now() WHERE id = ${id}`,
+    )
     await event(t, kind, { node: id, data: { from: node.lifecycle, ...data } })
     return { ...node, lifecycle: to }
   })
@@ -65,9 +72,14 @@ export async function confirmLost(
     )
   return db.transaction(async (t) => {
     const node = await getNode(t, id, true)
-    if (node === null) throw new Refused(StatusCodes.NOT_FOUND, 'unknown_node', 'no such node')
+    if (node === null)
+      throw new Refused(StatusCodes.NOT_FOUND, 'unknown_node', 'no such node')
     if (node.lifecycle !== 'active' && node.lifecycle !== 'draining')
-      throw new Refused(StatusCodes.CONFLICT, 'wrong_lifecycle', `the node is ${node.lifecycle}`)
+      throw new Refused(
+        StatusCodes.CONFLICT,
+        'wrong_lifecycle',
+        `the node is ${node.lifecycle}`,
+      )
     const health = healthOf(node, thresholds, await listeningSeconds(t))
     if ((health === 'healthy' || health === 'degraded') && !options.force)
       throw new Refused(
@@ -111,12 +123,21 @@ export async function confirmLost(
  * whose restore, move or rebuild here hadn't finished (`completing`) is `placing` again, so the next
  * start or retry finishes filling it rather than running it empty.
  */
-export async function reinstate(db: Db, id: string, by: string): Promise<{ restored: string[] }> {
+export async function reinstate(
+  db: Db,
+  id: string,
+  by: string,
+): Promise<{ restored: string[] }> {
   return db.transaction(async (t) => {
     const node = await getNode(t, id, true)
-    if (node === null) throw new Refused(StatusCodes.NOT_FOUND, 'unknown_node', 'no such node')
+    if (node === null)
+      throw new Refused(StatusCodes.NOT_FOUND, 'unknown_node', 'no such node')
     if (node.lifecycle !== 'lost')
-      throw new Refused(StatusCodes.CONFLICT, 'wrong_lifecycle', `the node is ${node.lifecycle}`)
+      throw new Refused(
+        StatusCodes.CONFLICT,
+        'wrong_lifecycle',
+        `the node is ${node.lifecycle}`,
+      )
     await t.execute(sql`
       UPDATE fleet_nodes SET lifecycle = 'active', lost_at = NULL, lost_reason = NULL, fenced_by = NULL,
         updated_at = now() WHERE id = ${id}`)
@@ -141,7 +162,8 @@ export async function reinstate(db: Db, id: string, by: string): Promise<{ resto
 export async function retire(db: Db, id: string, by: string): Promise<void> {
   await db.transaction(async (t) => {
     const node = await getNode(t, id, true)
-    if (node === null) throw new Refused(StatusCodes.NOT_FOUND, 'unknown_node', 'no such node')
+    if (node === null)
+      throw new Refused(StatusCodes.NOT_FOUND, 'unknown_node', 'no such node')
     if (node.lifecycle === 'retired') return
     const held = await rows<{ workload: string }>(
       t,
@@ -163,9 +185,17 @@ export async function retire(db: Db, id: string, by: string): Promise<void> {
   })
 }
 
-export async function clearQuarantine(db: Db, id: string, by: string): Promise<void> {
-  const cleared = await exec(db, sql`UPDATE fleet_nodes SET duplicate_seen_at = NULL WHERE id = ${id}`)
-  if (cleared === 0) throw new Refused(StatusCodes.NOT_FOUND, 'unknown_node', 'no such node')
+export async function clearQuarantine(
+  db: Db,
+  id: string,
+  by: string,
+): Promise<void> {
+  const cleared = await exec(
+    db,
+    sql`UPDATE fleet_nodes SET duplicate_seen_at = NULL WHERE id = ${id}`,
+  )
+  if (cleared === 0)
+    throw new Refused(StatusCodes.NOT_FOUND, 'unknown_node', 'no such node')
   await event(db, 'node.quarantine_cleared', { node: id, data: { by } })
 }
 
@@ -184,9 +214,17 @@ export async function setLabels(
   },
 ): Promise<NodeRow> {
   if (Object.keys(change.set).length === 0 && change.remove.length === 0)
-    throw new Refused(StatusCodes.BAD_REQUEST, 'invalid_request', 'say which labels to set or remove')
+    throw new Refused(
+      StatusCodes.BAD_REQUEST,
+      'invalid_request',
+      'say which labels to set or remove',
+    )
   if (change.remove.some((key) => Object.hasOwn(change.set, key)))
-    throw new Refused(StatusCodes.BAD_REQUEST, 'invalid_request', 'a label is either set or removed')
+    throw new Refused(
+      StatusCodes.BAD_REQUEST,
+      'invalid_request',
+      'a label is either set or removed',
+    )
   const cents = change.set.monthly_cost_cents
   if (cents !== undefined && !/^\d+$/.test(cents))
     throw new Refused(
@@ -196,7 +234,8 @@ export async function setLabels(
     )
   return db.transaction(async (t) => {
     const node = await getNode(t, id, true)
-    if (node === null) throw new Refused(StatusCodes.NOT_FOUND, 'unknown_node', 'no such node')
+    if (node === null)
+      throw new Refused(StatusCodes.NOT_FOUND, 'unknown_node', 'no such node')
     const labels = { ...node.labels, ...change.set }
     for (const key of change.remove) delete labels[key]
     await t.execute(

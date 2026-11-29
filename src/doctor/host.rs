@@ -10,7 +10,9 @@ use super::check::Check;
 /// `machine_id` is /etc/machine-id's contents, None when it can't be read.
 pub(crate) fn machine_id(machine_id: Option<&str>) -> Check {
     match machine_id.map(str::trim) {
-        Some(id) if !id.is_empty() && id != "uninitialized" => Check::pass("machine_id", "/etc/machine-id is set"),
+        Some(id) if !id.is_empty() && id != "uninitialized" => {
+            Check::pass("machine_id", "/etc/machine-id is set")
+        }
         _ => Check::warn(
             "machine_id",
             "/etc/machine-id is missing or empty, as on a copied image: two hosts with one identity are refused by \
@@ -43,7 +45,10 @@ fn clock_verdict(synchronised: Option<bool>) -> Check {
 /// The kernel's own answer (adjtimex, read only) where the process may ask; systemd's otherwise.
 /// The unit's ProtectClock refuses adjtimex, so under systemd the answer is timedatectl's.
 fn synchronised() -> Option<bool> {
-    #[expect(unsafe_code, reason = "adjtimex, which rustix doesn't wrap: the crate's one unsafe block")]
+    #[expect(
+        unsafe_code,
+        reason = "adjtimex, which rustix doesn't wrap: the crate's one unsafe block"
+    )]
     // SAFETY: adjtimex with modes 0 only reads, into a zeroed struct this function owns.
     let (state, status) = unsafe {
         let mut timex: libc::timex = std::mem::zeroed();
@@ -71,7 +76,10 @@ mod tests {
 
     #[test]
     fn a_machine_id_of_its_own_passes() {
-        assert_eq!(machine_id(Some("4f1c2a9e0b5d4c3e8f7a6b5c4d3e2f1a\n")).status, Status::Pass);
+        assert_eq!(
+            machine_id(Some("4f1c2a9e0b5d4c3e8f7a6b5c4d3e2f1a\n")).status,
+            Status::Pass
+        );
         for copied in [None, Some(""), Some("\n"), Some("uninitialized\n")] {
             let check = machine_id(copied);
             assert_eq!(check.status, Status::Warn);

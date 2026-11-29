@@ -11,15 +11,31 @@ import type { Logger } from 'drizzle-orm/logger'
 import { migrate } from 'drizzle-orm/node-postgres/migrator'
 import pg from 'pg'
 import { FleetCa, pemSha256 } from '../src/ca.ts'
-import { createDb, createPool, type Db, migrationsFolder } from '../src/database.ts'
+import {
+  createDb,
+  createPool,
+  type Db,
+  migrationsFolder,
+} from '../src/database.ts'
 import { createToken, enroll, type RegistryOptions } from '../src/registry.ts'
-import { freshDigestKey, keyRing, newSecretKey, SecretSeal } from '../src/sealed-secrets.ts'
-import type { HeartbeatRequest, NodeCapacity, NodeFacts, WorkloadReport } from '../src/wire.ts'
+import {
+  freshDigestKey,
+  keyRing,
+  newSecretKey,
+  SecretSeal,
+} from '../src/sealed-secrets.ts'
+import type {
+  HeartbeatRequest,
+  NodeCapacity,
+  NodeFacts,
+  WorkloadReport,
+} from '../src/wire.ts'
 
 export const hasDatabase = Boolean(process.env.DATABASE_URL)
 
 /** A seal with a fresh key of its own, as a preset generates one. */
-export const testSeal = () => new SecretSeal(keyRing(newSecretKey()), freshDigestKey())
+export const testSeal = () =>
+  new SecretSeal(keyRing(newSecretKey()), freshDigestKey())
 
 /** A database of its own, migrated, for one test file; `drop` removes it. */
 export async function freshDatabase(
@@ -64,13 +80,18 @@ const ALG = { name: 'ECDSA', namedCurve: 'P-256', hash: 'SHA-256' }
 
 /** A node's key and a CSR for it, as hermitboxd makes them. */
 export async function nodeKey(): Promise<{ csrPem: string; keyPem: string }> {
-  const keys = (await webcrypto.subtle.generateKey(ALG, true, ['sign', 'verify'])) as CryptoKeyPair
+  const keys = (await webcrypto.subtle.generateKey(ALG, true, [
+    'sign',
+    'verify',
+  ])) as CryptoKeyPair
   const csr = await x509.Pkcs10CertificateRequestGenerator.create({
     name: 'CN=node',
     keys,
     signingAlgorithm: ALG,
   })
-  const der = Buffer.from(await webcrypto.subtle.exportKey('pkcs8', keys.privateKey)).toString('base64')
+  const der = Buffer.from(
+    await webcrypto.subtle.exportKey('pkcs8', keys.privateKey),
+  ).toString('base64')
   return {
     csrPem: csr.toString('pem'),
     keyPem: `-----BEGIN PRIVATE KEY-----\n${der.replace(/.{64}/g, '$&\n')}\n-----END PRIVATE KEY-----\n`,
@@ -106,7 +127,10 @@ export const capacity = (over: Partial<NodeCapacity> = {}): NodeCapacity => ({
   ...over,
 })
 
-export const facts = (name: string, apiAddress = '10.0.0.1:7443'): NodeFacts => ({
+export const facts = (
+  name: string,
+  apiAddress = '10.0.0.1:7443',
+): NodeFacts => ({
   hostname: name,
   bootId: `boot-${name}`,
   machineIdSha256: `machine-${name}`,
@@ -174,7 +198,11 @@ export async function enrollNode(
   }
 }
 
-export const report = (id: string, epoch: number, over: Partial<WorkloadReport> = {}): WorkloadReport => ({
+export const report = (
+  id: string,
+  epoch: number,
+  over: Partial<WorkloadReport> = {},
+): WorkloadReport => ({
   id,
   epoch,
   supersededBy: null,

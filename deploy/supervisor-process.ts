@@ -3,7 +3,10 @@
 import { readFileSync } from 'node:fs'
 import type { Guarantee } from '../control/src/guarantees.ts'
 
-export type ProcessLimits = Pick<Record<Guarantee, boolean>, 'memory-limit' | 'cpu-limit'>
+export type ProcessLimits = Pick<
+  Record<Guarantee, boolean>,
+  'memory-limit' | 'cpu-limit'
+>
 
 export function processStart(pid: number): string | undefined {
   try {

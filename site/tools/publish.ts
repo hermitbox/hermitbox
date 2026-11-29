@@ -24,7 +24,8 @@ export type SiteManifest = {
   files: Record<string, string>
 }
 const pointerMarker = '<!-- hermitbox documentation version pointer -->'
-const entryExists = (path: string) => readdirSync(dirname(path)).includes(basename(path))
+const entryExists = (path: string) =>
+  readdirSync(dirname(path)).includes(basename(path))
 export function assertDirectory(path: string) {
   const absolute = resolve(path)
   let at = parse(absolute).root
@@ -36,12 +37,18 @@ export function assertDirectory(path: string) {
   }
   return absolute
 }
-export function assertRelease(repository: string, version: string, commit: string) {
+export function assertRelease(
+  repository: string,
+  version: string,
+  commit: string,
+) {
   const git = (...args: string[]) => sourceGit(repository, ...args)
   if (resolve(git('rev-parse', '--show-toplevel')) !== resolve(repository))
     throw new Error('Release checkout path differs')
-  if (!/^[\da-zA-Z.+-]+$/.test(version)) throw new Error('Invalid release version')
-  if (git('status', '--porcelain')) throw new Error('Publish only a clean release checkout')
+  if (!/^[\da-zA-Z.+-]+$/.test(version))
+    throw new Error('Invalid release version')
+  if (git('status', '--porcelain'))
+    throw new Error('Publish only a clean release checkout')
   let released: string
   try {
     released = git('rev-parse', `refs/tags/v${version}^{commit}`)
@@ -70,7 +77,8 @@ export function publishSite(options: {
   const webroot = assertDirectory(options.webroot)
   const artifact = assertDirectory(options.artifact)
   verifyArtifact(artifact, manifest.files)
-  if (!manifest.files['index.html']) throw new Error('Static artifact has no index')
+  if (!manifest.files['index.html'])
+    throw new Error('Static artifact has no index')
   const current = join(webroot, 'index.html')
   if (
     entryExists(current) &&

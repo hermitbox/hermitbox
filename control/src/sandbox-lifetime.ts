@@ -17,11 +17,14 @@ export const metricSince = z.iso
     const date = new Date(value)
     const year = date.getUTCFullYear()
     if (!Number.isFinite(year) || year < 1 || year > 9999) {
-      ctx.addIssue({ code: 'custom', message: 'since must be a calendar timestamp' })
+      ctx.addIssue({
+        code: 'custom',
+        message: 'since must be a calendar timestamp',
+      })
       return z.NEVER
     }
     const fraction = value.match(/\.\d+/)?.[0] ?? ''
-    return date.toISOString().slice(0, 19) + fraction + 'Z'
+    return `${date.toISOString().slice(0, 19) + fraction}Z`
   })
   .optional()
 export const lifetimeSchema = z
@@ -37,7 +40,11 @@ export class SandboxLifetime {
     private db: Db,
     private boxes: Sandboxes,
   ) {}
-  async change(id: string, project: string, body: { keepAlive?: number; ttl?: number; idle?: number }) {
+  async change(
+    id: string,
+    project: string,
+    body: { keepAlive?: number; ttl?: number; idle?: number },
+  ) {
     return this.boxes.exclusive(id, async () => {
       const row = await this.boxes.record(id, project)
       const update = async (
@@ -52,7 +59,10 @@ export class SandboxLifetime {
           limits.expiresAt &&
           Date.now() + ttl * SECOND_MS > Date.parse(limits.expiresAt)
         )
-          throw new SandboxError('forbidden', 'Lifetime would exceed project expiry')
+          throw new SandboxError(
+            'forbidden',
+            'Lifetime would exceed project expiry',
+          )
         const spec = {
           ...row.spec,
           ...(body.ttl === undefined ? {} : { ttl: body.ttl }),
@@ -83,12 +93,21 @@ export class SandboxLifetime {
   }
   async metrics(id: string, project: string, since?: string) {
     await this.boxes.record(id, project)
-    if (since) return { samples: (await this.history(id, since)).map((point) => point.sample) }
+    if (since)
+      return {
+        samples: (await this.history(id, since)).map((point) => point.sample),
+      }
     return this.latest(id)
   }
-  private async latest(id: string, since?: string): Promise<{ at: string | null; metrics: unknown }> {
+  private async latest(
+    id: string,
+    since?: string,
+  ): Promise<{ at: string | null; metrics: unknown }> {
     const raw = await this.latestRow(id, since)
-    return { at: raw.at === null ? null : toDate(raw.at).toISOString(), metrics: raw.metrics }
+    return {
+      at: raw.at === null ? null : toDate(raw.at).toISOString(),
+      metrics: raw.metrics,
+    }
   }
   private async latestRow(id: string, since?: string) {
     const row = await one<{ at: string; metrics: unknown }>(

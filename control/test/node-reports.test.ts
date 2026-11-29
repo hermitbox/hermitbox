@@ -17,7 +17,15 @@ import { Ledger, nextEpoch } from '../src/ledger.ts'
 import { heartbeat, nodeSummaries } from '../src/registry.ts'
 import { rows } from '../src/sql.ts'
 import type { HeartbeatRequest } from '../src/wire.ts'
-import { beat, enrollNode, freshDatabase, hasDatabase, registryOptions, report, testCa } from './nodes.ts'
+import {
+  beat,
+  enrollNode,
+  freshDatabase,
+  hasDatabase,
+  registryOptions,
+  report,
+  testCa,
+} from './nodes.ts'
 
 let db: Db
 let ca: FleetCa
@@ -26,7 +34,8 @@ let drop: () => Promise<void>
 const send = (n: { id: string; sha: string }, request: HeartbeatRequest) =>
   heartbeat(db, registryOptions(), n.id, n.sha, request)
 
-const summary = async (id: string) => (await nodeSummaries(db, THRESHOLDS)).find((n) => n.id === id)
+const summary = async (id: string) =>
+  (await nodeSummaries(db, THRESHOLDS)).find((n) => n.id === id)
 
 /** The session's switch, `seconds` ago. */
 const switchedAgo = (id: string, seconds: number) =>
@@ -38,7 +47,12 @@ const pastInFlight = (id: string) => switchedAgo(id, 20)
 /** Past the new session's hold: the previous session's beat in flight, a heartbeat, and a margin. */
 const pastHold = (id: string) => switchedAgo(id, 30)
 
-async function place(workload: string, nodeId: string, epoch: number, state = 'placed'): Promise<void> {
+async function place(
+  workload: string,
+  nodeId: string,
+  epoch: number,
+  state = 'placed',
+): Promise<void> {
   await db.execute(sql`
     INSERT INTO fleet_placements (workload, node_id, epoch, state, region_key, memory_mb, cpu_millis, disk_gb,
       desired_power, power_changed_at)
@@ -52,7 +66,9 @@ beforeAll(async () => {
   if (!hasDatabase) return
   ;({ db, drop } = await freshDatabase())
   ca = await testCa()
-  await db.execute(sql`INSERT INTO fleet_endpoints VALUES ('test', now() - interval '1 hour', now())`)
+  await db.execute(
+    sql`INSERT INTO fleet_endpoints VALUES ('test', now() - interval '1 hour', now())`,
+  )
 })
 afterAll(() => drop?.())
 
@@ -70,8 +86,12 @@ describe.skipIf(!hasDatabase)('the lease, and who may beat for a node', () => {
       },
     }
     // A copy of the disk boots: a new session while the original still beats.
-    expect((await send(a, beat(a, 'clone', 1, [], elsewhere))).leaseSeconds).toBe(0)
-    expect((await send(a, beat(a, 'clone', 2, [], elsewhere))).leaseSeconds).toBe(0)
+    expect(
+      (await send(a, beat(a, 'clone', 1, [], elsewhere))).leaseSeconds,
+    ).toBe(0)
+    expect(
+      (await send(a, beat(a, 'clone', 2, [], elsewhere))).leaseSeconds,
+    ).toBe(0)
     expect((await summary(a.id))?.edge_host).toBe('10.0.0.5')
     // The original beats on past the in-flight window, and is caught.
     await pastInFlight(a.id)
@@ -79,7 +99,9 @@ describe.skipIf(!hasDatabase)('the lease, and who may beat for a node', () => {
       code: 'duplicate_identity',
     })
     // Quarantined: nothing resumes on its own until an operator decides, and the edge stays put.
-    expect((await send(a, beat(a, 'clone', 3, [], elsewhere))).leaseSeconds).toBe(0)
+    expect(
+      (await send(a, beat(a, 'clone', 3, [], elsewhere))).leaseSeconds,
+    ).toBe(0)
     expect((await summary(a.id))?.edge_host).toBe('10.0.0.5')
   })
 
@@ -88,7 +110,8 @@ describe.skipIf(!hasDatabase)('the lease, and who may beat for a node', () => {
     await place('w-kept-1', a.id, 1)
     await place('w-kept-2', a.id, 1)
     const copies = [report('w-kept-1', 1), report('w-kept-2', 1)]
-    for (let seq = 1; seq <= 3; seq++) await send(a, beat(a, 'original', seq, copies))
+    for (let seq = 1; seq <= 3; seq++)
+      await send(a, beat(a, 'original', seq, copies))
     const observed = () =>
       rows<{ workload: string; state: string }>(
         db,
@@ -98,14 +121,19 @@ describe.skipIf(!hasDatabase)('the lease, and who may beat for a node', () => {
     expect(before).toHaveLength(2)
     expect((await summary(a.id))?.running.memoryMb).toBe(2048)
     await send(a, beat(a, 'clone', 1))
-    await send(a, beat(a, 'clone', 2, [report('w-kept-1', 1, { state: 'stopped' })]))
+    await send(
+      a,
+      beat(a, 'clone', 2, [report('w-kept-1', 1, { state: 'stopped' })]),
+    )
     expect(await observed()).toEqual(before)
     expect((await summary(a.id))?.running.memoryMb).toBe(2048)
     // Caught and quarantined, it changes nothing either.
     await pastInFlight(a.id)
-    await expect(send(a, beat(a, 'original', 4, copies))).rejects.toMatchObject({
-      code: 'duplicate_identity',
-    })
+    await expect(send(a, beat(a, 'original', 4, copies))).rejects.toMatchObject(
+      {
+        code: 'duplicate_identity',
+      },
+    )
     await send(a, beat(a, 'clone', 3))
     expect(await observed()).toEqual(before)
     expect((await summary(a.id))?.running.memoryMb).toBe(2048)
@@ -115,7 +143,8 @@ describe.skipIf(!hasDatabase)('the lease, and who may beat for a node', () => {
     const a = await enrollNode(db, ca, 'clone-edge')
     await place('w-edge', a.id, 1)
     const copies = [report('w-edge', 1)]
-    for (let seq = 1; seq <= 3; seq++) await send(a, beat(a, 'original', seq, copies))
+    for (let seq = 1; seq <= 3; seq++)
+      await send(a, beat(a, 'original', seq, copies))
     const observed = () =>
       rows<{ workload: string; state: string }>(
         db,
@@ -129,9 +158,11 @@ describe.skipIf(!hasDatabase)('the lease, and who may beat for a node', () => {
     expect(await observed()).toEqual(before)
     // The original's next beat, a heartbeat later and a little late, catches the pair.
     await switchedAgo(a.id, 16 + registryOptions().heartbeatSeconds + 3)
-    await expect(send(a, beat(a, 'original', 4, copies))).rejects.toMatchObject({
-      code: 'duplicate_identity',
-    })
+    await expect(send(a, beat(a, 'original', 4, copies))).rejects.toMatchObject(
+      {
+        code: 'duplicate_identity',
+      },
+    )
     expect((await summary(a.id))?.duplicate_seen_at).not.toBeNull()
     expect((await send(a, beat(a, 'clone', 3))).leaseSeconds).toBe(0)
     expect(await observed()).toEqual(before)
@@ -150,12 +181,18 @@ describe.skipIf(!hasDatabase)('the lease, and who may beat for a node', () => {
         control: '10.0.0.7',
       },
     }
-    expect((await send(a, beat(a, 'two', 1, [], rebooted))).leaseSeconds).toBe(0)
+    expect((await send(a, beat(a, 'two', 1, [], rebooted))).leaseSeconds).toBe(
+      0,
+    )
     // Past the in-flight window, it is still held: the old session's next beat may yet come.
     await switchedAgo(a.id, 16)
-    expect((await send(a, beat(a, 'two', 2, [], rebooted))).leaseSeconds).toBe(0)
+    expect((await send(a, beat(a, 'two', 2, [], rebooted))).leaseSeconds).toBe(
+      0,
+    )
     await pastHold(a.id)
-    expect((await send(a, beat(a, 'two', 3, [], rebooted))).leaseSeconds).toBe(120)
+    expect((await send(a, beat(a, 'two', 3, [], rebooted))).leaseSeconds).toBe(
+      120,
+    )
     expect((await summary(a.id))?.edge_host).toBe('10.0.0.7')
   })
 })
@@ -163,17 +200,24 @@ describe.skipIf(!hasDatabase)('the lease, and who may beat for a node', () => {
 describe.skipIf(!hasDatabase)('epochs, as nodes report them', () => {
   test('an epoch past the exact integers is refused', async () => {
     const a = await enrollNode(db, ca, 'epoch-exact')
-    await expect(send(a, beat(a, 's', 1, [report('w-exact', 2 ** 53)]))).rejects.toMatchObject({
+    await expect(
+      send(a, beat(a, 's', 1, [report('w-exact', 2 ** 53)])),
+    ).rejects.toMatchObject({
       code: 'invalid_request',
     })
     await expect(
-      send(a, beat(a, 's', 1, [report('w-exact', 1, { supersededBy: 2 ** 53 })])),
+      send(
+        a,
+        beat(a, 's', 1, [report('w-exact', 1, { supersededBy: 2 ** 53 })]),
+      ),
     ).rejects.toMatchObject({ code: 'invalid_request' })
   })
 
   test('one up to the ceiling is taken, and the epochs after it stay exact', async () => {
     const a = await enrollNode(db, ca, 'epoch-ceiling')
-    await expect(send(a, beat(a, 's', 1, [report('w-high', 2 ** 52 + 1)]))).rejects.toMatchObject({
+    await expect(
+      send(a, beat(a, 's', 1, [report('w-high', 2 ** 52 + 1)])),
+    ).rejects.toMatchObject({
       code: 'invalid_request',
     })
     await send(a, beat(a, 's', 1, [report('w-high', 2 ** 52)]))
@@ -190,45 +234,61 @@ describe.skipIf(!hasDatabase)('epochs, as nodes report them', () => {
     await send(b, beat(b, 's', 1, [report('w-restored', 4)]))
     expect(await nextEpoch(db, 'w-restored')).toBe(5)
     // Given a new home at that epoch, B's copy is fenced.
-    await db.execute(sql`UPDATE fleet_placements SET epoch = 5 WHERE workload = 'w-restored'`)
-    expect((await send(b, beat(b, 's', 2, [report('w-restored', 4)]))).fences).toEqual([
-      { workload: 'w-restored', currentEpoch: 5 },
-    ])
+    await db.execute(
+      sql`UPDATE fleet_placements SET epoch = 5 WHERE workload = 'w-restored'`,
+    )
+    expect(
+      (await send(b, beat(b, 's', 2, [report('w-restored', 4)]))).fences,
+    ).toEqual([{ workload: 'w-restored', currentEpoch: 5 }])
   })
 })
 
-describe.skipIf(!hasDatabase)('a first placement, as its node reports it', () => {
-  test('one whose copy is still being made waits for it, and is undone if it never is', async () => {
-    const ledger = new Ledger({ db, deployment: 'test' })
-    const a = await enrollNode(db, ca, 'pulling')
-    await place('w-pull', a.id, 1, 'placing')
-    await db.execute(
-      sql`UPDATE fleet_placements SET updated_at = now() - interval '31 minutes' WHERE workload = 'w-pull'`,
-    )
-    // The node took the PUT and is pulling the image.
-    await send(a, beat(a, 's', 1, [report('w-pull', 1, { state: 'creating', ports: {} })]))
-    expect(await ledger.finishReported()).toBe(0)
-    expect(await ledger.abandonUnmade()).toBe(0)
-    const state = async () =>
-      (
-        await rows<{ state: string }>(db, sql`SELECT state FROM fleet_placements WHERE workload = 'w-pull'`)
-      )[0]?.state
-    expect(await state()).toBe('placing')
-    // The pull fails, and the node forgets the copy: the placement goes, and its room with it.
-    await send(a, beat(a, 's', 2, []))
-    expect(await ledger.abandonUnmade()).toBe(1)
-    expect(await state()).toBeUndefined()
-    expect((await summary(a.id))?.running.memoryMb).toBe(0)
-  })
+describe.skipIf(!hasDatabase)(
+  'a first placement, as its node reports it',
+  () => {
+    test('one whose copy is still being made waits for it, and is undone if it never is', async () => {
+      const ledger = new Ledger({ db, deployment: 'test' })
+      const a = await enrollNode(db, ca, 'pulling')
+      await place('w-pull', a.id, 1, 'placing')
+      await db.execute(
+        sql`UPDATE fleet_placements SET updated_at = now() - interval '31 minutes' WHERE workload = 'w-pull'`,
+      )
+      // The node took the PUT and is pulling the image.
+      await send(
+        a,
+        beat(a, 's', 1, [
+          report('w-pull', 1, { state: 'creating', ports: {} }),
+        ]),
+      )
+      expect(await ledger.finishReported()).toBe(0)
+      expect(await ledger.abandonUnmade()).toBe(0)
+      const state = async () =>
+        (
+          await rows<{ state: string }>(
+            db,
+            sql`SELECT state FROM fleet_placements WHERE workload = 'w-pull'`,
+          )
+        )[0]?.state
+      expect(await state()).toBe('placing')
+      // The pull fails, and the node forgets the copy: the placement goes, and its room with it.
+      await send(a, beat(a, 's', 2, []))
+      expect(await ledger.abandonUnmade()).toBe(1)
+      expect(await state()).toBeUndefined()
+      expect((await summary(a.id))?.running.memoryMb).toBe(0)
+    })
 
-  test('one whose copy is made is finished from its report', async () => {
-    const ledger = new Ledger({ db, deployment: 'test' })
-    const a = await enrollNode(db, ca, 'made')
-    await place('w-made', a.id, 1, 'placing')
-    await db.execute(
-      sql`UPDATE fleet_placements SET updated_at = now() - interval '1 minute' WHERE workload = 'w-made'`,
-    )
-    await send(a, beat(a, 's', 1, [report('w-made', 1, { state: 'created' })]))
-    expect(await ledger.finishReported()).toBe(1)
-  })
-})
+    test('one whose copy is made is finished from its report', async () => {
+      const ledger = new Ledger({ db, deployment: 'test' })
+      const a = await enrollNode(db, ca, 'made')
+      await place('w-made', a.id, 1, 'placing')
+      await db.execute(
+        sql`UPDATE fleet_placements SET updated_at = now() - interval '1 minute' WHERE workload = 'w-made'`,
+      )
+      await send(
+        a,
+        beat(a, 's', 1, [report('w-made', 1, { state: 'created' })]),
+      )
+      expect(await ledger.finishReported()).toBe(1)
+    })
+  },
+)

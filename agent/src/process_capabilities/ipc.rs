@@ -2,7 +2,9 @@
 //! Exercise Linux abstract Unix socket scoping in disposable Landlock domains. This discovers
 //! a primitive, not native-tool readiness; it creates no TCP listener or persistent file.
 use base64::Engine;
-use landlock::{CompatLevel, Compatible, Ruleset, RulesetAttr, RulesetCreated, RulesetStatus, Scope};
+use landlock::{
+    CompatLevel, Compatible, Ruleset, RulesetAttr, RulesetCreated, RulesetStatus, Scope,
+};
 use ring::rand::SecureRandom;
 use serde::Serialize;
 use std::{
@@ -60,19 +62,31 @@ fn observe() -> IpcProbe {
     if ruleset().is_none() {
         return IpcProbe::default();
     }
-    let mut result = IpcProbe { scope_available: true, ..Default::default() };
-    let Some(address) = address() else { return result };
+    let mut result = IpcProbe {
+        scope_available: true,
+        ..Default::default()
+    };
+    let Some(address) = address() else {
+        return result;
+    };
     let address = Arc::new(address);
     let (ready_tx, ready_rx) = mpsc::channel();
     let (finish_tx, finish_rx) = mpsc::channel();
     let owner_address = address.clone();
-    let Ok(owner) = thread::Builder::new().name("hermitbox-ipc-owner".into()).spawn(move || {
-        let listener = if confined() { owned_socket(&owner_address) } else { None };
-        let reachable = listener.is_some();
-        let _ = ready_tx.send(reachable);
-        // Keep both the creator domain and its listener alive throughout the neighbour attempt.
-        reachable && finish_rx.recv_timeout(DEADLINE).is_ok()
-    }) else {
+    let Ok(owner) = thread::Builder::new()
+        .name("hermitbox-ipc-owner".into())
+        .spawn(move || {
+            let listener = if confined() {
+                owned_socket(&owner_address)
+            } else {
+                None
+            };
+            let reachable = listener.is_some();
+            let _ = ready_tx.send(reachable);
+            // Keep both the creator domain and its listener alive throughout the neighbour attempt.
+            reachable && finish_rx.recv_timeout(DEADLINE).is_ok()
+        })
+    else {
         return result;
     };
     result.owner_reachable = ready_rx.recv_timeout(DEADLINE).ok();
@@ -101,7 +115,10 @@ fn observe() -> IpcProbe {
 fn address() -> Option<SocketAddr> {
     let mut nonce = [0; 24];
     ring::rand::SystemRandom::new().fill(&mut nonce).ok()?;
-    let name = format!("hermitbox-ipc-probe-{}", base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(nonce));
+    let name = format!(
+        "hermitbox-ipc-probe-{}",
+        base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(nonce)
+    );
     SocketAddr::from_abstract_name(name).ok()
 }
 

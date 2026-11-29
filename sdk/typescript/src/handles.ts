@@ -12,7 +12,12 @@ import { Kernel, type KernelOptions, type KernelView } from './kernels.ts'
 import { CommandStream, type RunOptions } from './run.ts'
 import { Shell } from './shell.ts'
 import { nativeTools } from './tools.ts'
-import type { MakeRequest, Sandbox as SandboxView, Snapshot as SnapshotView, Transport } from './transport.ts'
+import type {
+  MakeRequest,
+  Sandbox as SandboxView,
+  Snapshot as SnapshotView,
+  Transport,
+} from './transport.ts'
 import { HermitboxError, ndjson } from './transport.ts'
 export type SandboxOptions = Omit<MakeRequest, 'idle' | 'ttl'> & {
   repo?: string
@@ -38,7 +43,9 @@ export function makeOptions(options: SandboxOptions): MakeRequest {
     ...body,
     ...(idle === undefined ? {} : { idle: seconds(idle) }),
     ...(ttl === undefined ? {} : { ttl: seconds(ttl) }),
-    ...(body.image && !body.entrypoint ? { entrypoint: [...SDK_DEFAULTS.entrypoint] } : {}),
+    ...(body.image && !body.entrypoint
+      ? { entrypoint: [...SDK_DEFAULTS.entrypoint] }
+      : {}),
   }
 }
 export class Snapshot {
@@ -56,7 +63,9 @@ export class Snapshot {
   toJSON() {
     return this.view
   }
-  async fork(options: Omit<SandboxOptions, 'image' | 'snapshot' | 'template'> = {}) {
+  async fork(
+    options: Omit<SandboxOptions, 'image' | 'snapshot' | 'template'> = {},
+  ) {
     return new Sandbox(
       this.#api,
       await this.#api.request<SandboxView>(
@@ -100,7 +109,10 @@ export class Sandbox {
       (command, options) => this.spawn(command, options),
       this.isolation,
     )
-    this.files = new Files(api, view.id, { agent: this.#agent, view: () => this.view })
+    this.files = new Files(api, view.id, {
+      agent: this.#agent,
+      view: () => this.view,
+    })
   }
   get id() {
     return this.view.id
@@ -125,9 +137,14 @@ export class Sandbox {
     const preview = this.view.templatePreview
     if (!preview) return
     if (this.state !== 'running')
-      throw new HermitboxError(0, 'template_not_ready', 'Template sandbox is not running', {
-        sandboxId: this.id,
-      })
+      throw new HermitboxError(
+        0,
+        'template_not_ready',
+        'Template sandbox is not running',
+        {
+          sandboxId: this.id,
+        },
+      )
     const limit = await this.execLimitSeconds()
     const timeout = Math.min(
       limit ?? SDK_DEFAULTS.templateStepTimeoutSeconds,
@@ -135,11 +152,16 @@ export class Sandbox {
     )
     const result = await this.run(preview.check, { timeout })
     if (result.code !== 0)
-      throw new HermitboxError(0, 'template_not_ready', 'The template readiness check failed', {
-        sandboxId: this.id,
-        code: result.code,
-        timedOut: result.timedOut,
-      })
+      throw new HermitboxError(
+        0,
+        'template_not_ready',
+        'The template readiness check failed',
+        {
+          sandboxId: this.id,
+          code: result.code,
+          timedOut: result.timedOut,
+        },
+      )
     this.#previewUrl = await this.expose(preview.port)
   }
   async mcpUrl() {
@@ -180,7 +202,10 @@ export class Sandbox {
     return this.#agent.processes()
   }
   killAll() {
-    return this.#agent.requestV2<{ killed: string[] }>('/_hermitbox/processes/kill-all', 'POST')
+    return this.#agent.requestV2<{ killed: string[] }>(
+      '/_hermitbox/processes/kill-all',
+      'POST',
+    )
   }
   python(options: KernelOptions = {}) {
     return Kernel.open(this.#agent, 'python', options)
@@ -190,13 +215,21 @@ export class Sandbox {
   }
   async kernels() {
     await this.#agent.requireKernels(KERNEL_DEFAULTS.version)
-    return (await this.#agent.request<{ kernels: KernelView[] }>('/_hermitbox/kernels')).kernels
+    return (
+      await this.#agent.request<{ kernels: KernelView[] }>(
+        '/_hermitbox/kernels',
+      )
+    ).kernels
   }
   async shell(options: { cwd?: string; env?: Record<string, string> } = {}) {
-    const view = await this.#agent.requestV2<{ id: string }>('/_hermitbox/shells', 'POST', {
-      cwd: this.view.workdir,
-      ...options,
-    })
+    const view = await this.#agent.requestV2<{ id: string }>(
+      '/_hermitbox/shells',
+      'POST',
+      {
+        cwd: this.view.workdir,
+        ...options,
+      },
+    )
     return new Shell(this.#agent, view.id)
   }
   sync(localDir: string, remoteDir: string) {
@@ -225,13 +258,20 @@ export class Sandbox {
     )
   }
   async snapshots() {
-    return (await this.#api.request<{ snapshots: SnapshotView[] }>(this.path('/snapshots'))).snapshots.map(
-      (view) => new Snapshot(this.#api, view, this.id),
-    )
+    return (
+      await this.#api.request<{ snapshots: SnapshotView[] }>(
+        this.path('/snapshots'),
+      )
+    ).snapshots.map((view) => new Snapshot(this.#api, view, this.id))
   }
   private async action(verb: 'start' | 'stop' | 'sleep' | 'wake' | 'rest') {
     this.#agent.invalidate()
-    this.view = (await this.#api.request<{ sandbox: SandboxView }>(this.path(`/${verb}`), 'POST')).sandbox
+    this.view = (
+      await this.#api.request<{ sandbox: SandboxView }>(
+        this.path(`/${verb}`),
+        'POST',
+      )
+    ).sandbox
     return this
   }
   sleep() {
@@ -272,14 +312,25 @@ export class Sandbox {
     return this.#api.request<{ existed: boolean }>(this.path(), 'DELETE')
   }
   async endpoints() {
-    return (await this.#api.request<{ endpoints: SandboxView['endpoints'] }>(this.path('/endpoints')))
-      .endpoints
+    return (
+      await this.#api.request<{ endpoints: SandboxView['endpoints'] }>(
+        this.path('/endpoints'),
+      )
+    ).endpoints
   }
   logs(options: import('./logs.ts').LogsOptions = {}, signal?: AbortSignal) {
     return this.#agent.logs(options, signal)
   }
-  private async lifetime(body: { keepAlive?: number; ttl?: number; idle?: number }) {
-    this.view = await this.#api.request<SandboxView>(this.path('/lifetime'), 'POST', body)
+  private async lifetime(body: {
+    keepAlive?: number
+    ttl?: number
+    idle?: number
+  }) {
+    this.view = await this.#api.request<SandboxView>(
+      this.path('/lifetime'),
+      'POST',
+      body,
+    )
     return this
   }
   keepAlive(duration: Duration) {
@@ -292,21 +343,33 @@ export class Sandbox {
     return this.lifetime({ idle: seconds(duration) })
   }
   why() {
-    return this.#api.request<components['schemas']['SandboxExplanations']>(this.path('/why'))
+    return this.#api.request<components['schemas']['SandboxExplanations']>(
+      this.path('/why'),
+    )
   }
   metrics(options: { since?: string } = {}) {
     return this.#api.request<{
       at: string | null
       metrics: Record<string, unknown> | null
       samples?: { at: string; metrics: Record<string, unknown> }[]
-    }>(this.path('/metrics') + (options.since ? `?${new URLSearchParams({ since: options.since })}` : ''))
+    }>(
+      this.path('/metrics') +
+        (options.since
+          ? `?${new URLSearchParams({ since: options.since })}`
+          : ''),
+    )
   }
-  async *top(options: { since?: string; follow?: boolean; signal?: AbortSignal } = {}) {
+  async *top(
+    options: { since?: string; follow?: boolean; signal?: AbortSignal } = {},
+  ) {
     const query = new URLSearchParams({
       follow: String(options.follow ?? true),
       ...(options.since ? { since: options.since } : {}),
     })
-    yield* ndjson<{ at: string | null; metrics: Record<string, unknown> | null }>(
+    yield* ndjson<{
+      at: string | null
+      metrics: Record<string, unknown> | null
+    }>(
       await this.#api.raw(
         `${this.path('/metrics/stream')}?${query}`,
         'GET',
@@ -316,26 +379,54 @@ export class Sandbox {
       ),
     )
   }
-  async waitUntil(state: SandboxView['state'], timeout: Duration = SDK_DEFAULTS.runTimeoutSeconds) {
+  async waitUntil(
+    state: SandboxView['state'],
+    timeout: Duration = SDK_DEFAULTS.runTimeoutSeconds,
+  ) {
     const deadline = Date.now() + seconds(timeout) * SDK_DEFAULTS.secondMs
     do {
       await this.refresh()
       if (this.state === state) return this
       if (this.state === 'failed')
-        throw new HermitboxError(0, 'sandbox_failed', 'Sandbox entered failed state')
-      await new Promise((resolve) => setTimeout(resolve, SDK_DEFAULTS.secondMs / 10))
+        throw new HermitboxError(
+          0,
+          'sandbox_failed',
+          'Sandbox entered failed state',
+        )
+      await new Promise((resolve) =>
+        setTimeout(resolve, SDK_DEFAULTS.secondMs / 10),
+      )
     } while (Date.now() < deadline)
-    throw new HermitboxError(0, 'wait_timeout', `Sandbox did not reach ${state}`)
+    throw new HermitboxError(
+      0,
+      'wait_timeout',
+      `Sandbox did not reach ${state}`,
+    )
   }
-  async *events(options: { since?: string; follow?: boolean; signal?: AbortSignal } | string = {}) {
+  async *events(
+    options:
+      | { since?: string; follow?: boolean; signal?: AbortSignal }
+      | string = {},
+  ) {
     if (typeof options === 'string') options = { since: options }
     const query = new URLSearchParams({
       stream: 'true',
       follow: String(options.follow ?? false),
       ...(options.since ? { since: options.since } : {}),
     })
-    yield* ndjson<{ id: string | number; kind: string; at: string; data: unknown }>(
-      await this.#api.raw(`${this.path('/events')}?${query}`, 'GET', undefined, undefined, options.signal),
+    yield* ndjson<{
+      id: string | number
+      kind: string
+      at: string
+      data: unknown
+    }>(
+      await this.#api.raw(
+        `${this.path('/events')}?${query}`,
+        'GET',
+        undefined,
+        undefined,
+        options.signal,
+      ),
     )
   }
 }

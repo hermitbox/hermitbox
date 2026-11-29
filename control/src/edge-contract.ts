@@ -50,10 +50,19 @@ export function edgeContract() {
         [method as string]: {
           security: [{ edgeToken: [] }],
           parameters: [
-            { in: 'header', name: 'x-edge-id', required: true, schema: { type: 'string' } },
+            {
+              in: 'header',
+              name: 'x-edge-id',
+              required: true,
+              schema: { type: 'string' },
+            },
             ...(path === 'routes'
               ? [
-                  { in: 'header', name: 'x-routes-held', schema: { type: 'string' } },
+                  {
+                    in: 'header',
+                    name: 'x-routes-held',
+                    schema: { type: 'string' },
+                  },
                   {
                     in: 'header',
                     name: EDGE_FEATURES_HEADER,
@@ -65,12 +74,21 @@ export function edgeContract() {
               : []),
           ],
           ...(body
-            ? { requestBody: { required: true, content: { 'application/json': { schema: ref(body) } } } }
+            ? {
+                requestBody: {
+                  required: true,
+                  content: { 'application/json': { schema: ref(body) } },
+                },
+              }
             : {}),
           responses: {
-            [response || path === 'ping-wake' ? StatusCodes.OK : StatusCodes.NO_CONTENT]: {
+            [response || path === 'ping-wake'
+              ? StatusCodes.OK
+              : StatusCodes.NO_CONTENT]: {
               description: 'Success',
-              ...(response ? { content: { 'application/json': { schema: ref(response) } } } : {}),
+              ...(response
+                ? { content: { 'application/json': { schema: ref(response) } } }
+                : {}),
             },
             [StatusCodes.UNAUTHORIZED]: { description: 'Edge token refused' },
           },
@@ -82,6 +100,9 @@ export function edgeContract() {
     openapi: '3.1.0',
     info: { title: 'hermitbox edge protocol', version: '1.0.0' },
     paths,
-    components: { schemas, securitySchemes: { edgeToken: { type: 'http', scheme: 'bearer' } } },
+    components: {
+      schemas,
+      securitySchemes: { edgeToken: { type: 'http', scheme: 'bearer' } },
+    },
   }
 }

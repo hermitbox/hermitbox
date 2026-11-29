@@ -22,7 +22,10 @@ pub(super) fn failure(reason: &str) -> RuntimeError {
 }
 
 fn valid_hex(value: &str, length: usize) -> bool {
-    value.len() == length && value.bytes().all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+    value.len() == length
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }
 
 fn boot() -> Result<String, RuntimeError> {
@@ -42,7 +45,10 @@ fn monotonic() -> Result<u64, RuntimeError> {
 }
 
 fn started(info: &ContainerInfo) -> Option<String> {
-    info.started_at.and_then(|time| time.format(&time::format_description::well_known::Rfc3339).ok())
+    info.started_at.and_then(|time| {
+        time.format(&time::format_description::well_known::Rfc3339)
+            .ok()
+    })
 }
 
 pub(super) struct Context {
@@ -52,7 +58,13 @@ pub(super) struct Context {
 
 impl DockerRuntime {
     pub(super) fn journal_context(&self) -> Option<&Context> {
-        self.oom_journal.as_ref().filter(|_| self.info.lock().unwrap().as_ref().is_none_or(|info| !info.podman))
+        self.oom_journal.as_ref().filter(|_| {
+            self.info
+                .lock()
+                .unwrap()
+                .as_ref()
+                .is_none_or(|info| !info.podman)
+        })
     }
 
     /// The daemon's private state root, shared by reconstructed backends on this host.
@@ -60,9 +72,14 @@ impl DockerRuntime {
         let state = if state.is_absolute() {
             state.into()
         } else {
-            std::env::current_dir().map(|directory| directory.join(state)).unwrap_or_else(|_| state.into())
+            std::env::current_dir()
+                .map(|directory| directory.join(state))
+                .unwrap_or_else(|_| state.into())
         };
-        self.oom_journal = Some(Context { state, source: Arc::new(reader::Native) });
+        self.oom_journal = Some(Context {
+            state,
+            source: Arc::new(reader::Native),
+        });
         self
     }
 }
@@ -83,14 +100,23 @@ impl Context {
         if held.receipt.pending.is_some() {
             held.receipt.bound = None;
         }
-        held.receipt.pending = Some(receipt::Pending { prior_started: started(info), boot: None, begin: None });
+        held.receipt.pending = Some(receipt::Pending {
+            prior_started: started(info),
+            boot: None,
+            begin: None,
+        });
         held.save()?;
         if self.available().await.is_err() || reader::sync(&self.source).await.is_err() {
             return Ok(held);
         }
-        let (Ok(boot), Ok(begin)) = (boot(), monotonic()) else { return Ok(held) };
-        held.receipt.pending =
-            Some(receipt::Pending { prior_started: started(info), boot: Some(boot), begin: Some(begin) });
+        let (Ok(boot), Ok(begin)) = (boot(), monotonic()) else {
+            return Ok(held);
+        };
+        held.receipt.pending = Some(receipt::Pending {
+            prior_started: started(info),
+            boot: Some(boot),
+            begin: Some(begin),
+        });
         held.save()?;
         Ok(held)
     }
@@ -108,7 +134,9 @@ impl Context {
             && before.status == info.status;
         let refused = matches!(
             outcome,
-            Err(RuntimeError::NotFound(_) | RuntimeError::Conflict(_) | RuntimeError::PortTaken { .. })
+            Err(RuntimeError::NotFound(_)
+                | RuntimeError::Conflict(_)
+                | RuntimeError::PortTaken { .. })
         );
         if refused && same_state {
             // A definite engine refusal with unchanged owner state preserves the old proof.
@@ -118,7 +146,9 @@ impl Context {
         }
         held.receipt.bound = None;
         held.save()?;
-        let Some(pending) = &held.receipt.pending else { return Ok(()) };
+        let Some(pending) = &held.receipt.pending else {
+            return Ok(());
+        };
         let current = started(info);
         let (Some(pending_boot), Some(begin)) = (&pending.boot, pending.begin) else {
             held.receipt.pending = None;
@@ -135,20 +165,31 @@ impl Context {
             return Err(failure("pending start belongs to another boot"));
         }
         reader::sync(&self.source).await?;
-        let starts = reader::query(&self.source, pending_boot, &info.id, reader::STARTED, None).await?;
+        let starts =
+            reader::query(&self.source, pending_boot, &info.id, reader::STARTED, None).await?;
         let mut fresh = starts.into_iter().filter(|record| record.monotonic > begin);
-        let selected = fresh.next().ok_or_else(|| failure("current scope start receipt is missing"))?;
+        let selected = fresh
+            .next()
+            .ok_or_else(|| failure("current scope start receipt is missing"))?;
         if fresh.next().is_some() {
             return Err(failure("multiple scope starts followed the start barrier"));
         }
-        let actual =
-            quick("confirm scope invocation owner", runtime.docker()?.inspect_container(&info.id, None)).await?;
+        let actual = quick(
+            "confirm scope invocation owner",
+            runtime.docker()?.inspect_container(&info.id, None),
+        )
+        .await?;
         let actual = super::container::info_from(actual);
         if actual.id != info.id || actual.started_at != info.started_at {
-            return Err(failure("Docker start changed while binding scope invocation"));
+            return Err(failure(
+                "Docker start changed while binding scope invocation",
+            ));
         }
-        held.receipt.bound =
-            Some(receipt::Bound { started: current, boot: pending_boot.clone(), invocation: selected.invocation });
+        held.receipt.bound = Some(receipt::Bound {
+            started: current,
+            boot: pending_boot.clone(),
+            invocation: selected.invocation,
+        });
         held.receipt.pending = None;
         held.save()
     }
@@ -181,7 +222,11 @@ impl Context {
         unreachable!("bounded receipt retirement always returns")
     }
 
-    pub(super) async fn inspect(&self, runtime: &DockerRuntime, info: &mut ContainerInfo) -> Result<(), RuntimeError> {
+    pub(super) async fn inspect(
+        &self,
+        runtime: &DockerRuntime,
+        info: &mut ContainerInfo,
+    ) -> Result<(), RuntimeError> {
         if info.oom_killed
             || !matches!(info.status, ContainerStatus::Exited | ContainerStatus::Dead)
             || !self.can_capture()?
@@ -192,13 +237,21 @@ impl Context {
         if held.receipt.pending.is_some() {
             return Ok(());
         }
-        let Some(bound) = &held.receipt.bound else { return Ok(()) };
+        let Some(bound) = &held.receipt.bound else {
+            return Ok(());
+        };
         if Some(&bound.started) != started(info).as_ref() || bound.boot != boot()? {
             return Ok(());
         }
         reader::sync(&self.source).await?;
-        let mut evidence =
-            reader::query(&self.source, &bound.boot, &info.id, reader::OOM, Some(&bound.invocation)).await?;
+        let mut evidence = reader::query(
+            &self.source,
+            &bound.boot,
+            &info.id,
+            reader::OOM,
+            Some(&bound.invocation),
+        )
+        .await?;
         if info.exit_code == crate::runtime::exit_by(libc::SIGKILL) {
             for delay in [100, 300, 600] {
                 if !evidence.is_empty() {
@@ -206,18 +259,29 @@ impl Context {
                 }
                 tokio::time::sleep(std::time::Duration::from_millis(delay)).await;
                 reader::sync(&self.source).await?;
-                evidence =
-                    reader::query(&self.source, &bound.boot, &info.id, reader::OOM, Some(&bound.invocation)).await?;
+                evidence = reader::query(
+                    &self.source,
+                    &bound.boot,
+                    &info.id,
+                    reader::OOM,
+                    Some(&bound.invocation),
+                )
+                .await?;
             }
         }
         // Do not cache negatives: PID 1 can publish the kernel receipt after FinishedAt and
         // after this bounded read. No wall-clock comparison participates in attribution.
         if !evidence.is_empty() {
-            let actual =
-                quick("confirm journal OOM owner", runtime.docker()?.inspect_container(&info.id, None)).await?;
+            let actual = quick(
+                "confirm journal OOM owner",
+                runtime.docker()?.inspect_container(&info.id, None),
+            )
+            .await?;
             let actual = super::container::info_from(actual);
             if actual.id != info.id || actual.started_at != info.started_at {
-                return Err(failure("Docker start changed while observing the OOM receipt"));
+                return Err(failure(
+                    "Docker start changed while observing the OOM receipt",
+                ));
             }
             info.oom_killed = true;
         }

@@ -14,7 +14,9 @@ import type { Db } from './database.ts'
 import { FleetMetrics } from './fleet-metrics.ts'
 
 export function httpRequestLabels(c: Context) {
-  const route = matchedRoutes(c).findLast((match) => match.method !== METHOD_NAME_ALL)?.path ?? 'unmatched'
+  const route =
+    matchedRoutes(c).findLast((match) => match.method !== METHOD_NAME_ALL)
+      ?.path ?? 'unmatched'
   const method = METHODS.includes(c.req.method) ? c.req.method : 'OTHER'
   return { route, method }
 }
@@ -41,7 +43,11 @@ export class ControlMetrics {
     const gauges = [
       ['connections', 'Open PostgreSQL connections', 'totalCount'],
       ['idle', 'Idle PostgreSQL connections', 'idleCount'],
-      ['waiting', 'Requests waiting to borrow a PostgreSQL connection', 'waitingCount'],
+      [
+        'waiting',
+        'Requests waiting to borrow a PostgreSQL connection',
+        'waitingCount',
+      ],
     ] as const
     for (const [name, help, property] of gauges) {
       new Gauge({
@@ -50,7 +56,8 @@ export class ControlMetrics {
         labelNames: ['pool'],
         registers: [this.#registry],
         collect() {
-          for (const [pool, instance] of Object.entries(pools)) this.set({ pool }, instance[property])
+          for (const [pool, instance] of Object.entries(pools))
+            this.set({ pool }, instance[property])
         },
       })
     }
@@ -67,7 +74,10 @@ export class ControlMetrics {
   async scrape() {
     await this.fleet.collect()
     return new Response(await this.#registry.metrics(), {
-      headers: { 'content-type': this.#registry.contentType, 'cache-control': 'no-store' },
+      headers: {
+        'content-type': this.#registry.contentType,
+        'cache-control': 'no-store',
+      },
     })
   }
 }

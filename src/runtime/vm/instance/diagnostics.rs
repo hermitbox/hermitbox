@@ -5,7 +5,9 @@ use super::*;
 use std::io::{Read, Seek, SeekFrom, Write};
 
 pub(super) fn retain(serial: &Path, secrets: &[String]) {
-    let Some(output) = std::env::var_os("HERMITBOX_VM_RUNTIME_DIAGNOSTICS") else { return };
+    let Some(output) = std::env::var_os("HERMITBOX_VM_RUNTIME_DIAGNOSTICS") else {
+        return;
+    };
     if let Err(problem) = retain_to(Path::new(&output), serial, secrets) {
         eprintln!("VM runtime diagnostic retention failed: {problem}");
     }
@@ -16,13 +18,27 @@ pub(super) async fn failed(monitor: &mut Machine, serial: &Path, spec: &Containe
     if monitor.exited().is_ok_and(|status| status.is_none()) {
         let _ = tokio::time::timeout(crate::runtime::ENGINE_PROBE_TIMEOUT, monitor.kill()).await;
     }
-    let _ = tokio::time::timeout(crate::runtime::ENGINE_PROBE_TIMEOUT, monitor.finish_serial()).await;
-    retain(serial, &spec.env.iter().map(|(_, value)| value.clone()).collect::<Vec<_>>());
+    let _ = tokio::time::timeout(
+        crate::runtime::ENGINE_PROBE_TIMEOUT,
+        monitor.finish_serial(),
+    )
+    .await;
+    retain(
+        serial,
+        &spec
+            .env
+            .iter()
+            .map(|(_, value)| value.clone())
+            .collect::<Vec<_>>(),
+    );
 }
 fn retain_to(output: &Path, serial: &Path, secrets: &[String]) -> Result<PathBuf, RuntimeError> {
     directory(output)?;
-    let mut file =
-        OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK).open(serial).map_err(error)?;
+    let mut file = OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(serial)
+        .map_err(error)?;
     let info = file.metadata().map_err(error)?;
     if !info.is_file()
         || info.uid() != rustix::process::geteuid().as_raw()
@@ -35,16 +51,24 @@ fn retain_to(output: &Path, serial: &Path, secrets: &[String]) -> Result<PathBuf
     let start = info.len().saturating_sub(bound);
     file.seek(SeekFrom::Start(start)).map_err(error)?;
     let mut bytes = Vec::new();
-    file.take(bound.min(info.len())).read_to_end(&mut bytes).map_err(error)?;
+    file.take(bound.min(info.len()))
+        .read_to_end(&mut bytes)
+        .map_err(error)?;
     // Discard a truncated line before redaction, including any partial credential at its edge.
     let bytes = if start == 0 {
         bytes.as_slice()
     } else {
-        bytes.iter().position(|byte| *byte == b'\n').map_or(&[][..], |line| &bytes[line + 1..])
+        bytes
+            .iter()
+            .position(|byte| *byte == b'\n')
+            .map_or(&[][..], |line| &bytes[line + 1..])
     };
     // A running monitor may still be writing its last line. Never retain a partial
     // value from that edge either.
-    let bytes = bytes.iter().rposition(|byte| *byte == b'\n').map_or(&[][..], |last| &bytes[..=last]);
+    let bytes = bytes
+        .iter()
+        .rposition(|byte| *byte == b'\n')
+        .map_or(&[][..], |last| &bytes[..=last]);
     let mut redacted = String::from_utf8_lossy(bytes).into_owned();
     for value in secrets.iter().filter(|value| !value.is_empty()) {
         redacted = redacted.replace(value, "[redacted]");

@@ -31,45 +31,80 @@ pub struct Request {
 }
 
 pub fn route(id: Uuid, request: &Request) -> Result<String, RuntimeError> {
-    let mut url = reqwest::Url::parse(&format!("http://hermitbox-worker/runtime/v1/sessions/{id}/files"))
-        .map_err(|_| RuntimeError::Other("Invalid worker file route".into()))?;
+    let mut url = reqwest::Url::parse(&format!(
+        "http://hermitbox-worker/runtime/v1/sessions/{id}/files"
+    ))
+    .map_err(|_| RuntimeError::Other("Invalid worker file route".into()))?;
     url.query_pairs_mut()
-        .append_pair("operation", serde_json::to_value(request.operation).unwrap().as_str().unwrap())
+        .append_pair(
+            "operation",
+            serde_json::to_value(request.operation)
+                .unwrap()
+                .as_str()
+                .unwrap(),
+        )
         .append_pair("path", &request.path);
-    Ok(format!("{}?{}", url.path(), url.query().unwrap_or_default()))
+    Ok(format!(
+        "{}?{}",
+        url.path(),
+        url.query().unwrap_or_default()
+    ))
 }
 
 fn interrupted() -> io::Error {
-    io::Error::new(io::ErrorKind::Interrupted, "Worker data session retired during transfer")
+    io::Error::new(
+        io::ErrorKind::Interrupted,
+        "Worker data session retired during transfer",
+    )
 }
 
 fn input(body: Body, cancel: CancellationToken) -> crate::http_client::Body {
     let body = std::sync::Mutex::new(body.into_data_stream());
     let body = stream::poll_fn(move |context| body.lock().unwrap().poll_next_unpin(context));
-    let chunks = stream::unfold((body, cancel, false), |(mut body, cancel, finished)| async move {
-        if finished {
-            return None;
-        }
-        let item = tokio::select! {
-            () = cancel.cancelled() => Err(interrupted()),
-            item = body.next() => item?.map_err(io::Error::other),
-        };
-        let finished = item.is_err();
-        Some((item.map(hyper::body::Frame::data), (body, cancel, finished)))
-    });
+    let chunks = stream::unfold(
+        (body, cancel, false),
+        |(mut body, cancel, finished)| async move {
+            if finished {
+                return None;
+            }
+            let item = tokio::select! {
+                () = cancel.cancelled() => Err(interrupted()),
+                item = body.next() => item?.map_err(io::Error::other),
+            };
+            let finished = item.is_err();
+            Some((item.map(hyper::body::Frame::data), (body, cancel, finished)))
+        },
+    );
     BodyExt::boxed(http_body_util::StreamBody::new(chunks))
 }
 
-async fn forward(sessions: Sessions, id: Uuid, request: Request, body: Body) -> Result<Response, RuntimeError> {
+async fn forward(
+    sessions: Sessions,
+    id: Uuid,
+    request: Request,
+    body: Body,
+) -> Result<Response, RuntimeError> {
     let session = sessions.get(id).await?;
-    let files =
-        session.files.as_ref().ok_or_else(|| RuntimeError::Other("Worker session is not a file service".into()))?;
+    let files = session
+        .files
+        .as_ref()
+        .ok_or_else(|| RuntimeError::Other("Worker session is not a file service".into()))?;
     let guard = files.clone().read_owned().await;
     if session.cancel.is_cancelled() {
-        return Err(RuntimeError::Unavailable("Worker file session is retiring".into()));
+        return Err(RuntimeError::Unavailable(
+            "Worker file session is retiring".into(),
+        ));
     }
-    let service = guard.as_ref().ok_or_else(|| RuntimeError::Unavailable("Worker file session is closed".into()))?;
-    let response = service.request(request.operation, &request.path, input(body, session.cancel.clone())).await?;
+    let service = guard
+        .as_ref()
+        .ok_or_else(|| RuntimeError::Unavailable("Worker file session is closed".into()))?;
+    let response = service
+        .request(
+            request.operation,
+            &request.path,
+            input(body, session.cancel.clone()),
+        )
+        .await?;
     let (mut parts, body) = response.into_parts();
     parts.headers.remove(hyper::header::CONNECTION);
     parts.headers.remove(hyper::header::TRANSFER_ENCODING);
@@ -97,12 +132,19 @@ async fn forward(sessions: Sessions, id: Uuid, request: Request, body: Body) -> 
             }
         }
     });
-    let chunks = stream::unfold(chunks, |mut chunks| async move { chunks.recv().await.map(|item| (item, chunks)) });
+    let chunks = stream::unfold(chunks, |mut chunks| async move {
+        chunks.recv().await.map(|item| (item, chunks))
+    });
     Ok(Response::from_parts(parts, Body::from_stream(chunks)))
 }
 
 fn failed(problem: RuntimeError) -> Response {
-    (StatusCode::SERVICE_UNAVAILABLE, [(ERROR_HEADER, "1")], Json(problem)).into_response()
+    (
+        StatusCode::SERVICE_UNAVAILABLE,
+        [(ERROR_HEADER, "1")],
+        Json(problem),
+    )
+        .into_response()
 }
 
 async fn request(
@@ -114,7 +156,11 @@ async fn request(
 ) -> Response {
     let permit = match sessions.authority.admit_peer(&peer).await {
         Ok(permit) => permit,
-        Err(_) => return failed(RuntimeError::Unavailable("Worker frontend authority is unavailable".into())),
+        Err(_) => {
+            return failed(RuntimeError::Unavailable(
+                "Worker frontend authority is unavailable".into(),
+            ));
+        }
     };
     // An interrupted HTTP handler cannot abandon a submitted operation or its session guard.
     match tokio::spawn(async move {
@@ -125,10 +171,15 @@ async fn request(
     {
         Ok(Ok(response)) => response,
         Ok(Err(problem)) => failed(problem),
-        Err(_) => failed(RuntimeError::Unavailable("Worker file operation ended without an answer".into())),
+        Err(_) => failed(RuntimeError::Unavailable(
+            "Worker file operation ended without an answer".into(),
+        )),
     }
 }
 
 pub(super) fn router(sessions: Sessions) -> Router {
-    Router::new().route(ROUTE, post(request)).layer(axum::extract::DefaultBodyLimit::disable()).with_state(sessions)
+    Router::new()
+        .route(ROUTE, post(request))
+        .layer(axum::extract::DefaultBodyLimit::disable())
+        .with_state(sessions)
 }

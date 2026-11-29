@@ -10,7 +10,11 @@ import { jsonb, one } from './sql.ts'
 export const EDGE_SAID_EVERY_MS = 20 * SECOND_MS
 export const EDGE_SEEN_MS = 2 * EDGE_SAID_EVERY_MS + 5 * SECOND_MS
 export const EDGE_BEHIND_MS = 15 * SECOND_MS
-export async function shownState(db: Db, id: string, state: SandboxState): Promise<SandboxState> {
+export async function shownState(
+  db: Db,
+  id: string,
+  state: SandboxState,
+): Promise<SandboxState> {
   if (state !== 'running') return state
   return (await routesPending(db, id)) ? 'starting' : state
 }
@@ -21,7 +25,12 @@ export async function routesPending(db: Db, id: string): Promise<boolean> {
   )
   return Boolean(waiting)
 }
-export async function sawEdge(db: Db, id: string, held: number | null, features: string[] = []) {
+export async function sawEdge(
+  db: Db,
+  id: string,
+  held: number | null,
+  features: string[] = [],
+) {
   await db.execute(
     sql`INSERT INTO edges(id,held,synced_at,features) VALUES(${id},${held},(SELECT created_at FROM edge_route_lists WHERE version=${held}),${jsonb(features)}) ON CONFLICT(id) DO UPDATE SET seen_at=clock_timestamp(),held=GREATEST(edges.held,excluded.held),synced_at=GREATEST(edges.synced_at,excluded.synced_at),features=EXCLUDED.features`,
   )

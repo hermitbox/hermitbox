@@ -19,8 +19,17 @@ impl Manager {
     /// anything back on its own.
     pub async fn restart_supervisor(self: Arc<Self>, cancel: tokio_util::sync::CancellationToken) {
         loop {
-            let next = self.state.lock().unwrap().restart_due.values().min().copied();
-            let wait = next.map_or(Duration::from_hours(1), |at| at.saturating_duration_since(Instant::now()));
+            let next = self
+                .state
+                .lock()
+                .unwrap()
+                .restart_due
+                .values()
+                .min()
+                .copied();
+            let wait = next.map_or(Duration::from_hours(1), |at| {
+                at.saturating_duration_since(Instant::now())
+            });
             tokio::select! {
                 () = tokio::time::sleep(wait) => {}
                 () = self.restart_wake.notified() => continue,
@@ -29,7 +38,12 @@ impl Manager {
             let due: Vec<(WorkloadId, Instant)> = {
                 let state = self.state.lock().unwrap();
                 let now = Instant::now();
-                state.restart_due.iter().filter(|(_, at)| **at <= now).map(|(id, at)| (id.clone(), *at)).collect()
+                state
+                    .restart_due
+                    .iter()
+                    .filter(|(_, at)| **at <= now)
+                    .map(|(id, at)| (id.clone(), *at))
+                    .collect()
             };
             for (id, at) in due {
                 let outcome = self.try_restart(&id).await;
@@ -58,8 +72,12 @@ impl Manager {
         let lock = self.lock_for(id);
         // Never waits for the workload's lock: an export holds it for hours, and every other
         // workload's restart would wait behind it. A busy one gets its turn at the next look.
-        let Ok(_guard) = lock.try_lock() else { return Restart::Waiting };
-        let Ok(record) = self.record(id) else { return Restart::Done };
+        let Ok(_guard) = lock.try_lock() else {
+            return Restart::Waiting;
+        };
+        let Ok(record) = self.record(id) else {
+            return Restart::Done;
+        };
         let policy = &record.spec.restart;
         if record.phase != Phase::Active
             || record.superseded_by.is_some()
@@ -70,10 +88,19 @@ impl Manager {
         {
             return Restart::Done;
         }
-        let Ok(Some(info)) = self.observe(&record).await else { return Restart::Done };
+        let Ok(Some(info)) = self.observe(&record).await else {
+            return Restart::Done;
+        };
         // Still failed, and not a requested stop (which reads as stopped, not crashed).
         let suspend = self.state.lock().unwrap().suspend(id);
-        if derive_state(&record, Some(&info), Stopping::NotAsked, suspend, Sight::Current) != WorkloadState::Crashed {
+        if derive_state(
+            &record,
+            Some(&info),
+            Stopping::NotAsked,
+            suspend,
+            Sight::Current,
+        ) != WorkloadState::Crashed
+        {
             return Restart::Done;
         }
         match self.lease() {
@@ -90,13 +117,18 @@ impl Manager {
         }
         // Admitted like any start: memory the host gave out since the failure isn't taken back.
         // Refused, the workload stays crashed, and says why.
-        let mut reservation = match self.reserve_start(id, u64::from(record.spec.resources.memory_mb)) {
+        let mut reservation = match self
+            .reserve_start(id, u64::from(record.spec.resources.memory_mb))
+        {
             Ok(reservation) => reservation,
             Err(e) => {
                 tracing::warn!(workload = %id, error = %e, "not restarting after a failure: no room for it now");
                 self.set_issue(
                     id,
-                    Issue::new(IssueCode::InsufficientCapacity, format!("not restarted after a failure: {e}")),
+                    Issue::new(
+                        IssueCode::InsufficientCapacity,
+                        format!("not restarted after a failure: {e}"),
+                    ),
                 );
                 return Restart::Done;
             }
@@ -110,7 +142,9 @@ impl Manager {
             Ok(()) => {
                 tracing::warn!(workload = %id, attempt = attempt + 1, exit = info.exit_code, "restarted after a failure")
             }
-            Err(e) => tracing::warn!(workload = %id, error = %e, "couldn't restart after a failure"),
+            Err(e) => {
+                tracing::warn!(workload = %id, error = %e, "couldn't restart after a failure")
+            }
         }
         if self.observe(&record).await.is_ok() {
             reservation.observed();
@@ -136,7 +170,9 @@ impl Manager {
     /// in an earlier boot, never asked to stop or to suspend, and stopped now. Each is resumed as its restart
     /// policy would restart a failure, and reads as restarting until then.
     pub(super) fn schedule_resumes(&self) {
-        let Some(boot) = self.boot_id.clone() else { return };
+        let Some(boot) = self.boot_id.clone() else {
+            return;
+        };
         if self.resume_checked.swap(true, Ordering::SeqCst) {
             return;
         }
@@ -146,9 +182,18 @@ impl Manager {
             .values()
             .filter(|r| resumable(r, &boot) && state.suspend(&r.id) == Suspend::NotAsked)
             .filter(|r| {
-                state.observed.get(&r.id).and_then(|o| o.info.as_ref()).is_some_and(|i| {
-                    matches!(i.status, ContainerStatus::Exited | ContainerStatus::Dead | ContainerStatus::Created)
-                })
+                state
+                    .observed
+                    .get(&r.id)
+                    .and_then(|o| o.info.as_ref())
+                    .is_some_and(|i| {
+                        matches!(
+                            i.status,
+                            ContainerStatus::Exited
+                                | ContainerStatus::Dead
+                                | ContainerStatus::Created
+                        )
+                    })
             })
             .map(|r| r.id.clone())
             .collect();
@@ -173,7 +218,9 @@ impl Manager {
     /// a node that comes back after its sandboxes moved never starts them here.
     async fn resume(&self, id: &WorkloadId) -> Restart {
         let lock = self.lock_for(id);
-        let Ok(_guard) = lock.try_lock() else { return Restart::Waiting };
+        let Ok(_guard) = lock.try_lock() else {
+            return Restart::Waiting;
+        };
         let Ok(record) = self.record(id) else {
             self.state.lock().unwrap().resuming.remove(id);
             return Restart::Done;
@@ -198,19 +245,23 @@ impl Manager {
             Err(_) => return Restart::Waiting,
         };
         let stopped = info.as_ref().is_some_and(|i| {
-            matches!(i.status, ContainerStatus::Exited | ContainerStatus::Dead | ContainerStatus::Created)
+            matches!(
+                i.status,
+                ContainerStatus::Exited | ContainerStatus::Dead | ContainerStatus::Created
+            )
         });
         if !stopped {
             self.state.lock().unwrap().resuming.remove(id);
             return Restart::Done;
         }
-        let mut reservation = match self.reserve_start(id, u64::from(record.spec.resources.memory_mb)) {
-            Ok(reservation) => reservation,
-            Err(e) => {
-                tracing::warn!(workload = %id, error = %e, "not resuming: no room for it now");
-                return self.give_up_resume(&record).await;
-            }
-        };
+        let mut reservation =
+            match self.reserve_start(id, u64::from(record.spec.resources.memory_mb)) {
+                Ok(reservation) => reservation,
+                Err(e) => {
+                    tracing::warn!(workload = %id, error = %e, "not resuming: no room for it now");
+                    return self.give_up_resume(&record).await;
+                }
+            };
         self.state.lock().unwrap().resuming.remove(id);
         if self.require_store_lease(&record).is_err() {
             return Restart::Done;
@@ -218,7 +269,9 @@ impl Manager {
         reservation.launching();
         match self.note(self.start_compute(self.runtime.as_ref(), &record).await) {
             Ok(()) => tracing::info!(workload = %id, "resumed: the host restarted under it"),
-            Err(e) => tracing::warn!(workload = %id, error = %e, "couldn't resume after the host restarted"),
+            Err(e) => {
+                tracing::warn!(workload = %id, error = %e, "couldn't resume after the host restarted")
+            }
         }
         if self.observe(&record).await.is_ok() {
             reservation.observed();
@@ -271,7 +324,10 @@ mod tests {
     /// hermitboxd over the in-memory runtime, with `w` running under the default restart policy.
     async fn running() -> (tempfile::TempDir, Arc<FakeRuntime>, Arc<Manager>) {
         let dir = tempfile::tempdir().unwrap();
-        let (uid, gid) = (rustix::process::getuid().as_raw(), rustix::process::getgid().as_raw());
+        let (uid, gid) = (
+            rustix::process::getuid().as_raw(),
+            rustix::process::getgid().as_raw(),
+        );
         let config: Config = toml::from_str(&format!(
             "deployment_id = \"test\"\nnode_id = \"n\"\nstate_dir = \"{}\"\n[api]\nlisten = \"127.0.0.1:0\"\n\
              [workloads]\nallowed_images = [\"alpine:\"]\ndata_owner = \"{uid}:{gid}\"\n\
@@ -349,7 +405,11 @@ mod tests {
         assert!(third.reconcile(Records::FromDisk).await.error.is_none());
         assert_eq!(third.view(&w()).unwrap().state, WorkloadState::Stopped);
         assert!(matches!(third.try_restart(&w()).await, Restart::Done));
-        assert_eq!(fake.count_calls("start "), 1, "neither daemon starts the abandoned resume");
+        assert_eq!(
+            fake.count_calls("start "),
+            1,
+            "neither daemon starts the abandoned resume"
+        );
     }
 
     #[tokio::test]
@@ -362,7 +422,10 @@ mod tests {
             // operation to that wait, without relying on the disk's speed or a timed sleep.
             let _turn = second.disk_writes.lock().unwrap();
             (
-                attempt.as_mut().poll(&mut Context::from_waker(Waker::noop())).is_pending(),
+                attempt
+                    .as_mut()
+                    .poll(&mut Context::from_waker(Waker::noop()))
+                    .is_pending(),
                 second.store.load_all(),
                 second.view(&id),
                 fake.count_calls("start "),
@@ -373,7 +436,11 @@ mod tests {
         let (records, bad) = loaded.unwrap();
         assert!(bad.is_empty());
         assert_eq!(records[0].running_boot.as_deref(), Some("boot-1"));
-        assert_eq!(view.unwrap().state, WorkloadState::Restarting, "the save is still pending");
+        assert_eq!(
+            view.unwrap().state,
+            WorkloadState::Restarting,
+            "the save is still pending"
+        );
         assert_eq!(starts, 1);
         assert!(matches!(attempt.await, Restart::Done));
         stays_stopped_after_another_boot(&second, &fake).await;
@@ -389,7 +456,10 @@ mod tests {
         std::fs::create_dir_all(record.join("in-the-way")).unwrap();
         assert!(matches!(second.try_restart(&w()).await, Restart::Waiting));
         assert_eq!(second.view(&w()).unwrap().state, WorkloadState::Restarting);
-        assert_eq!(second.record(&w()).unwrap().running_boot.as_deref(), Some("boot-1"));
+        assert_eq!(
+            second.record(&w()).unwrap().running_boot.as_deref(),
+            Some("boot-1")
+        );
         assert_eq!(fake.count_calls("start "), 1);
         std::fs::remove_dir_all(&record).unwrap();
         std::fs::rename(&saved, &record).unwrap();

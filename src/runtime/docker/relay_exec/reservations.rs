@@ -21,7 +21,8 @@ type Held = HashMap<Arc<Generation>, OwnedSemaphorePermit>;
 
 impl Generation {
     fn registered(self: &Arc<Self>, held: &Held) -> bool {
-        held.get_key_value(self).is_some_and(|(current, _)| Arc::ptr_eq(current, self))
+        held.get_key_value(self)
+            .is_some_and(|(current, _)| Arc::ptr_eq(current, self))
     }
 
     fn retired(&self, name: &str, result: &Result<ContainerInspectResponse, RuntimeError>) -> bool {
@@ -33,13 +34,21 @@ impl Generation {
     }
 }
 
-fn retired_generation(info: &ContainerInspectResponse, container: &str, start: OffsetDateTime) -> bool {
+fn retired_generation(
+    info: &ContainerInspectResponse,
+    container: &str,
+    start: OffsetDateTime,
+) -> bool {
     use bollard::models::ContainerStateStatusEnum::{DEAD, EXITED};
     if info.id.as_deref() != Some(container) {
         return false;
     }
-    let Some(state) = &info.state else { return false };
-    let Some(observed) = crate::runtime::parse_time(state.started_at.as_deref()) else { return false };
+    let Some(state) = &info.state else {
+        return false;
+    };
+    let Some(observed) = crate::runtime::parse_time(state.started_at.as_deref()) else {
+        return false;
+    };
     observed != start || matches!(state.status, Some(EXITED | DEAD))
 }
 
@@ -106,7 +115,11 @@ impl Reservations {
                 return;
             }
             let id = &generation.container;
-            let result = quick("inspect private ingress retirement", docker.inspect_container(id, None)).await;
+            let result = quick(
+                "inspect private ingress retirement",
+                docker.inspect_container(id, None),
+            )
+            .await;
             if generation.retired(id, &result) {
                 self.release(&generation);
                 return;
@@ -137,13 +150,40 @@ mod tests {
             ..Default::default()
         };
         let id = "fixture-container";
-        let missing_state = ContainerInspectResponse { id: Some(id.into()), ..Default::default() };
-        assert!(!retired_generation(&observation(id, Status::RUNNING, original), id, start));
+        let missing_state = ContainerInspectResponse {
+            id: Some(id.into()),
+            ..Default::default()
+        };
+        assert!(!retired_generation(
+            &observation(id, Status::RUNNING, original),
+            id,
+            start
+        ));
         assert!(!retired_generation(&missing_state, id, start));
-        assert!(!retired_generation(&observation(id, Status::RUNNING, "unknown"), id, start));
-        assert!(!retired_generation(&observation("another-container", Status::EXITED, original), id, start));
-        assert!(retired_generation(&observation(id, Status::EXITED, original), id, start));
-        assert!(retired_generation(&observation(id, Status::DEAD, original), id, start));
-        assert!(retired_generation(&observation(id, Status::RUNNING, replacement), id, start));
+        assert!(!retired_generation(
+            &observation(id, Status::RUNNING, "unknown"),
+            id,
+            start
+        ));
+        assert!(!retired_generation(
+            &observation("another-container", Status::EXITED, original),
+            id,
+            start
+        ));
+        assert!(retired_generation(
+            &observation(id, Status::EXITED, original),
+            id,
+            start
+        ));
+        assert!(retired_generation(
+            &observation(id, Status::DEAD, original),
+            id,
+            start
+        ));
+        assert!(retired_generation(
+            &observation(id, Status::RUNNING, replacement),
+            id,
+            start
+        ));
     }
 }

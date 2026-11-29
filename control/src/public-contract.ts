@@ -25,7 +25,11 @@ import { limitsSchema } from './project-model.ts'
 import { lifetimeSchema } from './sandbox-lifetime.ts'
 import { networkHistorySchema } from './sandbox-network-history.ts'
 import { SDK_DEFAULTS } from './sdk-defaults.ts'
-import { webhookCreatedSchema, webhookSchema, webhookViewSchema } from './webhooks.ts'
+import {
+  webhookCreatedSchema,
+  webhookSchema,
+  webhookViewSchema,
+} from './webhooks.ts'
 
 export function publicContract() {
   const definitions = {
@@ -63,7 +67,9 @@ export function publicContract() {
     Webhook: webhookViewSchema,
     WebhookCreated: webhookCreatedSchema,
     Project: z.object({
-      defaults: z.object({ isolation: z.enum(ISOLATIONS), repoImage: z.string() }).optional(),
+      defaults: z
+        .object({ isolation: z.enum(ISOLATIONS), repoImage: z.string() })
+        .optional(),
       id: z.string(),
       name: z.string(),
       state: z.enum(['active', 'frozen', 'deleted']),
@@ -80,10 +86,15 @@ export function publicContract() {
     }),
   }
   const json = (schema: z.ZodType) => {
-    const { $schema: _, ...result } = z.toJSONSchema(schema, { unrepresentable: 'any', io: 'input' })
+    const { $schema: _, ...result } = z.toJSONSchema(schema, {
+      unrepresentable: 'any',
+      io: 'input',
+    })
     return result
   }
-  const components = Object.fromEntries(Object.entries(definitions).map(([k, v]) => [k, json(v)]))
+  const components = Object.fromEntries(
+    Object.entries(definitions).map(([k, v]) => [k, json(v)]),
+  )
   const ref = (name: string) => ({ $ref: `#/components/schemas/${name}` })
   const paths: Record<string, Record<string, unknown>> = {}
   const operation = (
@@ -103,10 +114,23 @@ export function publicContract() {
         required: true,
         schema: { type: 'string' },
       })),
-      ...query.map((name) => ({ name, in: 'query', required: false, schema: { type: 'string' } })),
+      ...query.map((name) => ({
+        name,
+        in: 'query',
+        required: false,
+        schema: { type: 'string' },
+      })),
     ]
-    if (method === 'post' && (path.endsWith('/exec') || path.endsWith('/sandboxes')))
-      parameters.push({ name: 'Idempotency-Key', in: 'header', required: false, schema: { type: 'string' } })
+    if (
+      method === 'post' &&
+      (path.endsWith('/exec') || path.endsWith('/sandboxes'))
+    )
+      parameters.push({
+        name: 'Idempotency-Key',
+        in: 'header',
+        required: false,
+        schema: { type: 'string' },
+      })
     const errors = Object.fromEntries(
       [
         StatusCodes.UNAUTHORIZED,
@@ -118,7 +142,10 @@ export function publicContract() {
         StatusCodes.SERVICE_UNAVAILABLE,
       ].map((s) => [
         s,
-        { description: 'Request refused', content: { 'application/json': { schema: ref('Error') } } },
+        {
+          description: 'Request refused',
+          content: { 'application/json': { schema: ref('Error') } },
+        },
       ]),
     )
     const entry = paths[path] ?? {}
@@ -127,10 +154,20 @@ export function publicContract() {
       operationId: `${method}_${path.replaceAll(/[^a-zA-Z0-9]+/g, '_')}`,
       security: [{ apiKey: [] }],
       parameters,
-      ...(body ? { requestBody: { required: true, content: { [bodyContent]: { schema: body } } } } : {}),
+      ...(body
+        ? {
+            requestBody: {
+              required: true,
+              content: { [bodyContent]: { schema: body } },
+            },
+          }
+        : {}),
       responses: {
         ...errors,
-        [status]: { description: 'Success', content: { [content]: { schema: response } } },
+        [status]: {
+          description: 'Success',
+          content: { [content]: { schema: response } },
+        },
       },
     }
   }
@@ -140,7 +177,11 @@ export function publicContract() {
     properties: { [key]: { type: 'array', items: schema } },
   })
   const object = { type: 'object', additionalProperties: true }
-  const existed = { type: 'object', required: ['existed'], properties: { existed: { type: 'boolean' } } }
+  const existed = {
+    type: 'object',
+    required: ['existed'],
+    properties: { existed: { type: 'boolean' } },
+  }
   operation('get', '/v1/sandboxes/{id}/why', ref('SandboxExplanations'))
   operation(
     'get',
@@ -152,7 +193,12 @@ export function publicContract() {
     ['before', 'limit'],
   )
   operation('get', '/v1/project', ref('Project'))
-  operation('post', '/v1/sandboxes/{id}/ssh', ref('SshAddress'), ref('SshRegister'))
+  operation(
+    'post',
+    '/v1/sandboxes/{id}/ssh',
+    ref('SshAddress'),
+    ref('SshRegister'),
+  )
   operation('delete', '/v1/sandboxes/{id}/ssh', {
     type: 'object',
     properties: { revoked: { type: 'boolean' } },
@@ -218,7 +264,13 @@ export function publicContract() {
     ['path'],
     'application/octet-stream',
   )
-  operation('post', '/v1/sandboxes', ref('Sandbox'), ref('MakeRequest'), StatusCodes.CREATED)
+  operation(
+    'post',
+    '/v1/sandboxes',
+    ref('Sandbox'),
+    ref('MakeRequest'),
+    StatusCodes.CREATED,
+  )
   operation(
     'get',
     '/v1/sandboxes',
@@ -228,10 +280,21 @@ export function publicContract() {
     'application/json',
     ['labels', 'state', 'name'],
   )
-  operation('post', '/v1/sandboxes/{id}/lifetime', ref('Sandbox'), ref('LifetimeRequest'))
-  operation('get', '/v1/sandboxes/{id}/metrics', object, undefined, StatusCodes.OK, 'application/json', [
-    'since',
-  ])
+  operation(
+    'post',
+    '/v1/sandboxes/{id}/lifetime',
+    ref('Sandbox'),
+    ref('LifetimeRequest'),
+  )
+  operation(
+    'get',
+    '/v1/sandboxes/{id}/metrics',
+    object,
+    undefined,
+    StatusCodes.OK,
+    'application/json',
+    ['since'],
+  )
   operation(
     'post',
     '/v1/templates/{name}/versions',
@@ -240,7 +303,13 @@ export function publicContract() {
     StatusCodes.CREATED,
   )
   operation('get', '/v1/templates/{name}/versions', array('versions', object))
-  operation('post', '/v1/webhooks', ref('WebhookCreated'), ref('WebhookRequest'), StatusCodes.CREATED)
+  operation(
+    'post',
+    '/v1/webhooks',
+    ref('WebhookCreated'),
+    ref('WebhookRequest'),
+    StatusCodes.CREATED,
+  )
   operation('get', '/v1/webhooks', array('webhooks', ref('Webhook')))
   operation('delete', '/v1/webhooks/{id}', existed)
   operation('get', '/v1/webhooks/{id}/deadletters', array('deliveries', object))
@@ -252,7 +321,10 @@ export function publicContract() {
       required: ['sandbox'],
       properties: {
         sandbox: ref('Sandbox'),
-        tier: { type: 'string', enum: ['suspended', 'stopped', 'resumed', 'booted', 'restored'] },
+        tier: {
+          type: 'string',
+          enum: ['suspended', 'stopped', 'resumed', 'booted', 'restored'],
+        },
       },
     })
   operation(
@@ -275,7 +347,12 @@ export function publicContract() {
           line: z.string(),
         }),
         z.object({ event: z.literal('gap'), reason: z.string() }),
-        z.object({ error: z.object({ code: z.literal('not_running'), message: z.string() }) }),
+        z.object({
+          error: z.object({
+            code: z.literal('not_running'),
+            message: z.string(),
+          }),
+        }),
       ]),
     ),
     undefined,
@@ -291,24 +368,43 @@ export function publicContract() {
   operation('get', '/v1/sandboxes/{id}/files/{path}', {
     type: 'object',
     required: ['archiveBase64'],
-    properties: { archiveBase64: { type: 'string', contentEncoding: 'base64' } },
+    properties: {
+      archiveBase64: { type: 'string', contentEncoding: 'base64' },
+    },
   })
-  operation('post', '/v1/sandboxes/{id}/snapshots', ref('Snapshot'), undefined, StatusCodes.CREATED)
-  operation('put', '/v1/sandboxes/{id}/file-chunks/{path}', object, json(chunkWrite))
+  operation(
+    'post',
+    '/v1/sandboxes/{id}/snapshots',
+    ref('Snapshot'),
+    undefined,
+    StatusCodes.CREATED,
+  )
+  operation(
+    'put',
+    '/v1/sandboxes/{id}/file-chunks/{path}',
+    object,
+    json(chunkWrite),
+  )
   operation(
     'get',
     '/v1/sandboxes/{id}/file-chunks/{path}',
     {
       type: 'object',
       required: ['archiveBase64'],
-      properties: { archiveBase64: { type: 'string', contentEncoding: 'base64' } },
+      properties: {
+        archiveBase64: { type: 'string', contentEncoding: 'base64' },
+      },
     },
     undefined,
     StatusCodes.OK,
     'application/json',
     ['offset'],
   )
-  operation('get', '/v1/sandboxes/{id}/snapshots', array('snapshots', ref('Snapshot')))
+  operation(
+    'get',
+    '/v1/sandboxes/{id}/snapshots',
+    array('snapshots', ref('Snapshot')),
+  )
   operation('delete', '/v1/sandboxes/{id}/snapshots/{snapshot}', existed)
   operation(
     'post',
@@ -331,13 +427,22 @@ export function publicContract() {
     'application/json',
     ['since', 'stream', 'follow'],
   )
-  operation('post', '/v1/templates', object, ref('TemplateRequest'), StatusCodes.CREATED)
+  operation(
+    'post',
+    '/v1/templates',
+    object,
+    ref('TemplateRequest'),
+    StatusCodes.CREATED,
+  )
   operation('get', '/v1/templates', array('templates', object))
   return {
     openapi: '3.1.0',
     info: { title: 'hermitbox public API', version: '1.0.0' },
     'x-hermitbox-sdk': SDK_DEFAULTS,
     paths,
-    components: { schemas: components, securitySchemes: { apiKey: { type: 'http', scheme: 'bearer' } } },
+    components: {
+      schemas: components,
+      securitySchemes: { apiKey: { type: 'http', scheme: 'bearer' } },
+    },
   }
 }

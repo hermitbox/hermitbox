@@ -10,7 +10,12 @@ import type { Db } from './database.ts'
 import { SECOND_MS } from './durations.ts'
 import { addresses, DEFAULT_EDGE_PORT_RANGE } from './edge-addresses.ts'
 import { AGENT_ROUTE_PORT, HTTP_FRONT_PORT } from './edge-headers.ts'
-import type { EdgeRoute, EdgeRoutes, SessionEvent, WakeResult } from './edge-schemas.ts'
+import type {
+  EdgeRoute,
+  EdgeRoutes,
+  SessionEvent,
+  WakeResult,
+} from './edge-schemas.ts'
 import { decodeHandle } from './handle.ts'
 
 import { sshLeases } from './native-ssh.ts'
@@ -29,9 +34,15 @@ export class EdgeService {
     readonly portRange: readonly [number, number] = DEFAULT_EDGE_PORT_RANGE,
     readonly agents?: Agents,
   ) {}
-  async routes(includeAgents = false): Promise<EdgeRoutes & { version: number; digest: string }> {
+  async routes(
+    includeAgents = false,
+  ): Promise<EdgeRoutes & { version: number; digest: string }> {
     const all = await rows<
-      SandboxRow & { public_ports: PublicPort[]; observed_agent: unknown; route_updated_at: string }
+      SandboxRow & {
+        public_ports: PublicPort[]
+        observed_agent: unknown
+        route_updated_at: string
+      }
     >(
       this.db,
       sql`SELECT b.*, b.updated_at::text AS route_updated_at, o.report->'agent' AS observed_agent FROM sandboxes b
@@ -43,11 +54,16 @@ export class EdgeService {
     for (const b of all) {
       const ref = b.handle ? decodeHandle(b.handle) : null
       const observed = agentViewSchema.safeParse(b.observed_agent)
-      if (ref?.agent && observed.success && observed.data.publicKey === ref.agent.publicKey)
+      if (
+        ref?.agent &&
+        observed.success &&
+        observed.data.publicKey === ref.agent.publicKey
+      )
         ref.agent = observed.data
       // Lifecycle activity travels on the existing heartbeat, but must not create a new
       // persisted route list every second. Zero is the protocol's unknown/default sentinel.
-      if (ref?.agent) ref.agent = { ...ref.agent, activityAt: 0, activeStreams: 0 }
+      if (ref?.agent)
+        ref.agent = { ...ref.agent, activityAt: 0, activeStreams: 0 }
       if (includeAgents && ref?.agent) {
         const running = b.state === 'running' && ref.node
         routes.push({
@@ -65,12 +81,22 @@ export class EdgeService {
       }
       const ssh = await sshLeases(this.db, b)
       routes.push(...ssh.routes)
-      for (const a of (await addresses(this.db, b.id, b.public_ports, this.domain, this.portRange)).filter(
-        (a) => !ssh.addresses.has(a.name),
-      )) {
+      for (const a of (
+        await addresses(
+          this.db,
+          b.id,
+          b.public_ports,
+          this.domain,
+          this.portRange,
+        )
+      ).filter((a) => !ssh.addresses.has(a.name))) {
         const running = b.state === 'running' && ref?.node
         const endpoint = running
-          ? this.boxes.engine.endpoint(b.handle as NonNullable<SandboxRow['handle']>, a.name, 'edge')
+          ? this.boxes.engine.endpoint(
+              b.handle as NonNullable<SandboxRow['handle']>,
+              a.name,
+              'edge',
+            )
           : null
         routes.push({
           id: `${b.id}:${a.name}`,
@@ -97,7 +123,9 @@ export class EdgeService {
       }
     }
     const digest = fingerprint(
-      routes.some((r) => r.agent) ? { routes, capabilities: this.agents?.capabilityVersion() } : routes,
+      routes.some((r) => r.agent)
+        ? { routes, capabilities: this.agents?.capabilityVersion() }
+        : routes,
     )
     const version = await this.db.transaction(async (t) => {
       await lock(t, 'edge-route-list')
@@ -133,7 +161,13 @@ export class EdgeService {
     }
     // The held version still acknowledges only route placement. Capability recovery changes
     // the response ETag without putting bearer values or refresh metadata in stored lists.
-    return { routes, version, digest: expirations.length ? fingerprint({ digest, expirations }) : digest }
+    return {
+      routes,
+      version,
+      digest: expirations.length
+        ? fingerprint({ digest, expirations })
+        : digest,
+    }
   }
   async route(id: string) {
     return (await this.routes(true)).routes.find((r) => r.id === id)
@@ -180,7 +214,10 @@ export class EdgeService {
       await this.db.execute(
         sql`INSERT INTO sandbox_sessions(id,sandbox) VALUES(${id},${body.sandbox}) ON CONFLICT(id) DO UPDATE SET seen_at=now() WHERE sandbox_sessions.sandbox=excluded.sandbox`,
       )
-    else await this.db.execute(sql`DELETE FROM sandbox_sessions WHERE id=${id} AND sandbox=${body.sandbox}`)
+    else
+      await this.db.execute(
+        sql`DELETE FROM sandbox_sessions WHERE id=${id} AND sandbox=${body.sandbox}`,
+      )
     await this.boxes.touch(body.sandbox)
   }
   async idle(sandbox: string) {

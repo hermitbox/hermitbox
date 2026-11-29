@@ -67,108 +67,108 @@ capture and observation queues are bounded: overflow is explicit, and the result
 A missing exit is an unknown outcome, and a disconnect does not end the process. `HermitboxError`
 keeps the status, code and details. Credentials never enter serialized views.
 
-| Method | Behavior |
-| --- | --- |
-| `hb.sandbox(options \| id)` | Create with env, labels, name, workdir, user, autoDelete, egress, metadata or repo; name-only looks up; lookup wakes unless wake:false. |
-| `hb.sandboxes(filters)` | Filter project handles by name, labels and state. |
-| `hb.project()` | Project usage and limits. |
-| `hb.run(image, command, options)` | Create, run and delete in a finally block. |
-| `box.run(command, options)` | Start immediately; return a native promise of the bounded result. |
-| `box.stream(command, options)` | Start immediately; iterate live {stream, data} chunks once. |
-| `stream.lines()` | Iterate complete stdout/stderr lines. |
-| `stream.result()` | Await the same command result without starting it again. |
-| `box.spawn(command, options)` | Start a process; stdin accepts one-shot string or bytes. |
-| `box.start()` | Start sandbox compute. |
-| `box.stop()` | Stop compute; retain data. |
-| `box.sleep()` | Suspend or stop while retaining data. |
-| `box.wake()` | Resume or recreate compute. |
-| `box.rest()` | Archive data and release compute. |
-| `box.refresh()` | Refresh the view and invalidate its cached capability. |
-| `box.delete()` | Delete sandbox and owned data. |
-| `box.read(path)` | Read UTF-8 persistent data. |
-| `box.readBytes(path)` | Read persistent bytes. |
-| `box.readStream(path)` | Read a byte stream without collecting the file. |
-| `box.write(path, data)` | Write strings, bytes, streams or async iterables. |
-| `box.snapshot()` | Create a snapshot handle. |
-| `box.snapshots()` | List snapshot handles. |
-| `snapshot.fork(options)` | Create a sandbox from the snapshot. |
-| `snapshot.delete()` | Delete the snapshot. |
-| `box.endpoints()` | List assigned application endpoints. |
-| `box.events(options)` | Iterate lifecycle records with since and follow. |
-| `box.logs(options, signal)` | Read or follow agent log history; abort with signal. |
-| `box.terminal(options)` | Open a PTY with optional rows and cols. |
-| `box.mcpUrl()` | Scoped sandbox-local MCP URL. |
-| `box.expose(port)` | Publish a spare port and return its URL. |
-| `box.unexpose(port)` | Release an exposed spare. |
-| `box.network(mode)` | Replace compute with internet or none policy. |
-| `box.toJSON()` | Serialize the public sandbox view. |
-| `process.wait()` | Wait for its terminal status. |
-| `process.events()` | Read agent output/exit frames. |
-| `process.stream()` | Read decoded stdout/stderr chunks. |
-| `process.lines()` | Read complete lines. |
-| `process.stdin.write(data)` | Send string or bytes. |
-| `process.stdin.close()` | Close input. |
-| `process.signal(signal)` | Signal the process. |
-| `process.kill()` | Kill the process. |
-| `process.resize(cols, rows)` | Resize its PTY. |
-| `terminal.stdin.write(data)` | Send terminal input. |
-| `terminal.resize(cols, rows)` | Resize the terminal. |
-| `terminal.signal(signal)` | Signal the terminal process. |
-| `terminal.events()` | Read terminal frames. |
-| `terminal.stream()` | Read terminal output. |
-| `terminal.close()` | Close the terminal. |
-| `files.read(path)` | Read UTF-8 text. |
-| `files.readBytes(path)` | Read bytes. |
-| `files.readStream(path)` | Stream bytes. |
-| `files.write(path, data)` | Write persistent data. |
-| `files.list(path)` | List directory entries. |
-| `files.stat(path)` | Read file metadata. |
-| `files.mkdir(path)` | Create directories. |
-| `files.move(from, to)` | Move a persistent entry. |
-| `files.delete(path)` | Delete a persistent entry. |
-| `files.watch(path)` | Ready frame, then bounded changes. |
-| `files.url(path, method)` | Grant one file operation for at most one minute. |
-| `files.upload(local, remote, options)` | Stream caller disk to the sandbox with onProgress. |
-| `files.download(remote, local, options)` | Stream to caller disk with onProgress. |
-| `box.processes()` | List retained process handles. |
-| `box.killAll()` | Signal all running processes once. |
-| `process.waitForPort(port, options)` | Await owned TCP or HTTP readiness; timeout and early exit differ. |
-| `process.waitForLog(pattern, timeout)` | Await a bounded regular expression match in either stream. |
-| `process.waitForExit(timeout)` | Await exit with a deadline. |
-| `process.logs()` | Read retained process stdout/stderr chunks. |
-| `box.shell(options)` | Open a persistent shell with cwd and env. |
-| `shell.run(command, options)` | Run serially with exact separate streams and exit code. |
-| `shell.close()` | Close and terminate that session. |
-| `files.exists(path)` | Test existence without following links. |
-| `files.find(glob)` | Find relative paths within the agent search budget. |
-| `files.grep(pattern, options)` | Return path, line and matching text; paths scope the search. |
-| `files.replace(pattern, text, options)` | Replace literal text at regex matches; preserve modes. |
-| `files.chmod(path, mode)` | Set ordinary permission bits. |
-| `files.uploadDir(local, remote, options)` | Stream a bounded tar; preserve files and empty directories. |
-| `files.downloadDir(remote, local, options)` | Extract a bounded tar; refuse links and traversal. |
-| `box.sync(local, remote)` | Upsert changed content by SHA-256; never delete. |
-| `box.git.clone(url, options)` | Clone public/HTTPS credentials with path, branch and depth. |
-| `box.git.status()` | Parsed clean flag and entries, plus raw result. |
-| `box.git.diff(options)` | Parsed patch, optionally staged, plus raw result. |
-| `box.git.branch(name?)` | List or create branches, plus raw result. |
-| `box.git.checkout(ref, options)` | Checkout or create a branch, plus raw result. |
-| `box.git.add(paths)` | Stage paths without shell interpolation. |
-| `box.git.commit(message, options)` | Commit with optional author; return hash and raw result. |
-| `box.git.push(options)` | Push with an optional one-call token helper. |
-| `box.git.pull()` | Fast-forward pull, plus raw result. |
-| `box.git.log(options)` | Parsed commit records with limit, plus raw result. |
-| `box.keepAlive(duration)` | Extend access and touch activity within project ceilings. |
-| `box.setTtl(duration)` | Set TTL from now within the project ceiling. |
-| `box.setIdle(duration)` | Set the idle timeout within the project ceiling. |
-| `box.metrics(options)` | Latest node sample, or retained minute series with since. |
-| `box.waitUntil(state, timeout)` | Poll the public state until reached or timed out. |
-| `hb.template(options)` | Build copy/run/ready on a node and publish a snapshot version. |
-| `template.rebuild()` | Build a new immutable version from the same local context. |
-| `hb.templates()` | List project template versions. |
-| `hb.webhook(options)` | Register lifecycle delivery and show its secret once. |
-| `hb.webhooks()` | List registrations without secrets. |
-| `webhook.delete()` | Delete this registration. |
-| `webhook.deadletters()` | Inspect exhausted deliveries. |
+| Method                                      | Behavior                                                                                                                                |
+| ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `hb.sandbox(options \| id)`                 | Create with env, labels, name, workdir, user, autoDelete, egress, metadata or repo; name-only looks up; lookup wakes unless wake:false. |
+| `hb.sandboxes(filters)`                     | Filter project handles by name, labels and state.                                                                                       |
+| `hb.project()`                              | Project usage and limits.                                                                                                               |
+| `hb.run(image, command, options)`           | Create, run and delete in a finally block.                                                                                              |
+| `box.run(command, options)`                 | Start immediately; return a native promise of the bounded result.                                                                       |
+| `box.stream(command, options)`              | Start immediately; iterate live {stream, data} chunks once.                                                                             |
+| `stream.lines()`                            | Iterate complete stdout/stderr lines.                                                                                                   |
+| `stream.result()`                           | Await the same command result without starting it again.                                                                                |
+| `box.spawn(command, options)`               | Start a process; stdin accepts one-shot string or bytes.                                                                                |
+| `box.start()`                               | Start sandbox compute.                                                                                                                  |
+| `box.stop()`                                | Stop compute; retain data.                                                                                                              |
+| `box.sleep()`                               | Suspend or stop while retaining data.                                                                                                   |
+| `box.wake()`                                | Resume or recreate compute.                                                                                                             |
+| `box.rest()`                                | Archive data and release compute.                                                                                                       |
+| `box.refresh()`                             | Refresh the view and invalidate its cached capability.                                                                                  |
+| `box.delete()`                              | Delete sandbox and owned data.                                                                                                          |
+| `box.read(path)`                            | Read UTF-8 persistent data.                                                                                                             |
+| `box.readBytes(path)`                       | Read persistent bytes.                                                                                                                  |
+| `box.readStream(path)`                      | Read a byte stream without collecting the file.                                                                                         |
+| `box.write(path, data)`                     | Write strings, bytes, streams or async iterables.                                                                                       |
+| `box.snapshot()`                            | Create a snapshot handle.                                                                                                               |
+| `box.snapshots()`                           | List snapshot handles.                                                                                                                  |
+| `snapshot.fork(options)`                    | Create a sandbox from the snapshot.                                                                                                     |
+| `snapshot.delete()`                         | Delete the snapshot.                                                                                                                    |
+| `box.endpoints()`                           | List assigned application endpoints.                                                                                                    |
+| `box.events(options)`                       | Iterate lifecycle records with since and follow.                                                                                        |
+| `box.logs(options, signal)`                 | Read or follow agent log history; abort with signal.                                                                                    |
+| `box.terminal(options)`                     | Open a PTY with optional rows and cols.                                                                                                 |
+| `box.mcpUrl()`                              | Scoped sandbox-local MCP URL.                                                                                                           |
+| `box.expose(port)`                          | Publish a spare port and return its URL.                                                                                                |
+| `box.unexpose(port)`                        | Release an exposed spare.                                                                                                               |
+| `box.network(mode)`                         | Replace compute with internet or none policy.                                                                                           |
+| `box.toJSON()`                              | Serialize the public sandbox view.                                                                                                      |
+| `process.wait()`                            | Wait for its terminal status.                                                                                                           |
+| `process.events()`                          | Read agent output/exit frames.                                                                                                          |
+| `process.stream()`                          | Read decoded stdout/stderr chunks.                                                                                                      |
+| `process.lines()`                           | Read complete lines.                                                                                                                    |
+| `process.stdin.write(data)`                 | Send string or bytes.                                                                                                                   |
+| `process.stdin.close()`                     | Close input.                                                                                                                            |
+| `process.signal(signal)`                    | Signal the process.                                                                                                                     |
+| `process.kill()`                            | Kill the process.                                                                                                                       |
+| `process.resize(cols, rows)`                | Resize its PTY.                                                                                                                         |
+| `terminal.stdin.write(data)`                | Send terminal input.                                                                                                                    |
+| `terminal.resize(cols, rows)`               | Resize the terminal.                                                                                                                    |
+| `terminal.signal(signal)`                   | Signal the terminal process.                                                                                                            |
+| `terminal.events()`                         | Read terminal frames.                                                                                                                   |
+| `terminal.stream()`                         | Read terminal output.                                                                                                                   |
+| `terminal.close()`                          | Close the terminal.                                                                                                                     |
+| `files.read(path)`                          | Read UTF-8 text.                                                                                                                        |
+| `files.readBytes(path)`                     | Read bytes.                                                                                                                             |
+| `files.readStream(path)`                    | Stream bytes.                                                                                                                           |
+| `files.write(path, data)`                   | Write persistent data.                                                                                                                  |
+| `files.list(path)`                          | List directory entries.                                                                                                                 |
+| `files.stat(path)`                          | Read file metadata.                                                                                                                     |
+| `files.mkdir(path)`                         | Create directories.                                                                                                                     |
+| `files.move(from, to)`                      | Move a persistent entry.                                                                                                                |
+| `files.delete(path)`                        | Delete a persistent entry.                                                                                                              |
+| `files.watch(path)`                         | Ready frame, then bounded changes.                                                                                                      |
+| `files.url(path, method)`                   | Grant one file operation for at most one minute.                                                                                        |
+| `files.upload(local, remote, options)`      | Stream caller disk to the sandbox with onProgress.                                                                                      |
+| `files.download(remote, local, options)`    | Stream to caller disk with onProgress.                                                                                                  |
+| `box.processes()`                           | List retained process handles.                                                                                                          |
+| `box.killAll()`                             | Signal all running processes once.                                                                                                      |
+| `process.waitForPort(port, options)`        | Await owned TCP or HTTP readiness; timeout and early exit differ.                                                                       |
+| `process.waitForLog(pattern, timeout)`      | Await a bounded regular expression match in either stream.                                                                              |
+| `process.waitForExit(timeout)`              | Await exit with a deadline.                                                                                                             |
+| `process.logs()`                            | Read retained process stdout/stderr chunks.                                                                                             |
+| `box.shell(options)`                        | Open a persistent shell with cwd and env.                                                                                               |
+| `shell.run(command, options)`               | Run serially with exact separate streams and exit code.                                                                                 |
+| `shell.close()`                             | Close and terminate that session.                                                                                                       |
+| `files.exists(path)`                        | Test existence without following links.                                                                                                 |
+| `files.find(glob)`                          | Find relative paths within the agent search budget.                                                                                     |
+| `files.grep(pattern, options)`              | Return path, line and matching text; paths scope the search.                                                                            |
+| `files.replace(pattern, text, options)`     | Replace literal text at regex matches; preserve modes.                                                                                  |
+| `files.chmod(path, mode)`                   | Set ordinary permission bits.                                                                                                           |
+| `files.uploadDir(local, remote, options)`   | Stream a bounded tar; preserve files and empty directories.                                                                             |
+| `files.downloadDir(remote, local, options)` | Extract a bounded tar; refuse links and traversal.                                                                                      |
+| `box.sync(local, remote)`                   | Upsert changed content by SHA-256; never delete.                                                                                        |
+| `box.git.clone(url, options)`               | Clone public/HTTPS credentials with path, branch and depth.                                                                             |
+| `box.git.status()`                          | Parsed clean flag and entries, plus raw result.                                                                                         |
+| `box.git.diff(options)`                     | Parsed patch, optionally staged, plus raw result.                                                                                       |
+| `box.git.branch(name?)`                     | List or create branches, plus raw result.                                                                                               |
+| `box.git.checkout(ref, options)`            | Checkout or create a branch, plus raw result.                                                                                           |
+| `box.git.add(paths)`                        | Stage paths without shell interpolation.                                                                                                |
+| `box.git.commit(message, options)`          | Commit with optional author; return hash and raw result.                                                                                |
+| `box.git.push(options)`                     | Push with an optional one-call token helper.                                                                                            |
+| `box.git.pull()`                            | Fast-forward pull, plus raw result.                                                                                                     |
+| `box.git.log(options)`                      | Parsed commit records with limit, plus raw result.                                                                                      |
+| `box.keepAlive(duration)`                   | Extend access and touch activity within project ceilings.                                                                               |
+| `box.setTtl(duration)`                      | Set TTL from now within the project ceiling.                                                                                            |
+| `box.setIdle(duration)`                     | Set the idle timeout within the project ceiling.                                                                                        |
+| `box.metrics(options)`                      | Latest node sample, or retained minute series with since.                                                                               |
+| `box.waitUntil(state, timeout)`             | Poll the public state until reached or timed out.                                                                                       |
+| `hb.template(options)`                      | Build copy/run/ready on a node and publish a snapshot version.                                                                          |
+| `template.rebuild()`                        | Build a new immutable version from the same local context.                                                                              |
+| `hb.templates()`                            | List project template versions.                                                                                                         |
+| `hb.webhook(options)`                       | Register lifecycle delivery and show its secret once.                                                                                   |
+| `hb.webhooks()`                             | List registrations without secrets.                                                                                                     |
+| `webhook.delete()`                          | Delete this registration.                                                                                                               |
+| `webhook.deadletters()`                     | Inspect exhausted deliveries.                                                                                                           |
 
 `Sandbox` exposes `id`, `state`, `isolation`, `units` and `files`. Result and option types are
 exported with `Hermitbox`, `Sandbox`, `Snapshot`, `Process`, `Terminal`, `Files` and `HermitboxError`.

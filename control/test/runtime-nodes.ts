@@ -5,8 +5,16 @@
 /** Node and object-store doubles used by fleet runtime regression tests. */
 
 import { StatusCodes } from 'http-status-codes'
-import { type CallOptions, type NodeAddress, NodeRefused } from '../src/node-client.ts'
-import type { WorkloadReport, WorkloadState, WorkloadView } from '../src/wire.ts'
+import {
+  type CallOptions,
+  type NodeAddress,
+  NodeRefused,
+} from '../src/node-client.ts'
+import type {
+  WorkloadReport,
+  WorkloadState,
+  WorkloadView,
+} from '../src/wire.ts'
 import { MemoryStore } from './memory-store.ts'
 import { report } from './nodes.ts'
 
@@ -48,7 +56,12 @@ export class Nodes {
     this.#hooks.push({ match, run })
   }
 
-  async call<T>(node: NodeAddress, method: string, path: string, options: CallOptions = {}): Promise<T> {
+  async call<T>(
+    node: NodeAddress,
+    method: string,
+    path: string,
+    options: CallOptions = {},
+  ): Promise<T> {
     const line = `${method} ${path}`
     this.calls.push(`${node.id} ${line}`)
     const at = this.#hooks.findIndex((hook) => hook.match.test(line))
@@ -74,8 +87,14 @@ export class Nodes {
       )
   }
 
-  #answer(node: string, method: string, path: string, options: CallOptions): unknown {
-    const [, workload = '', rest = ''] = /^\/v1\/workloads\/([^/?]+)(.*)$/.exec(path) ?? []
+  #answer(
+    node: string,
+    method: string,
+    path: string,
+    options: CallOptions,
+  ): unknown {
+    const [, workload = '', rest = ''] =
+      /^\/v1\/workloads\/([^/?]+)(.*)$/.exec(path) ?? []
     const where = `${node}/${workload}`
     const copy = this.copies.get(where)
     const body = (options.body ?? {}) as {
@@ -106,9 +125,14 @@ export class Nodes {
       }
     }
     if (method === 'POST' && rest === '/start') return power('running')
-    if (method === 'POST' && (rest === '/stop' || rest === '/kill')) return power('stopped')
-    if (method === 'POST' && rest === '/fence') return { ...power('fenced'), stopped: false }
-    if (method === 'POST' && (rest === '/export' || /^\/snapshots\/[^/]+\/upload$/.test(rest))) {
+    if (method === 'POST' && (rest === '/stop' || rest === '/kill'))
+      return power('stopped')
+    if (method === 'POST' && rest === '/fence')
+      return { ...power('fenced'), stopped: false }
+    if (
+      method === 'POST' &&
+      (rest === '/export' || /^\/snapshots\/[^/]+\/upload$/.test(rest))
+    ) {
       const bytes = this.archive
       const sent = {
         sizeBytes: bytes.length,
@@ -118,24 +142,37 @@ export class Nodes {
         durationMs: 1,
       }
       const refuse = (limitBytes: number) =>
-        new NodeRefused(StatusCodes.UNPROCESSABLE_ENTITY, 'archive_too_large', 'too large', {
-          sizeBytes: bytes.length,
-          limitBytes,
-        })
+        new NodeRefused(
+          StatusCodes.UNPROCESSABLE_ENTITY,
+          'archive_too_large',
+          'too large',
+          {
+            sizeBytes: bytes.length,
+            limitBytes,
+          },
+        )
       if (bytes.length <= this.maxPut) {
         // The URL is the store's own for one object: what lands there is what the node sent.
         const url = body.url ?? ''
-        this.#store.objects.set(decodeURIComponent(url.slice(url.lastIndexOf('/') + 1)), bytes)
+        this.#store.objects.set(
+          decodeURIComponent(url.slice(url.lastIndexOf('/') + 1)),
+          bytes,
+        )
         return sent
       }
       // As hermitboxd does: in parts when they are offered and are enough, else refused unsent.
       const parts = body.parts
       if (parts === undefined) throw refuse(this.maxPut)
       const needed = Math.max(1, Math.ceil(bytes.length / parts.partSize))
-      if (needed > parts.urls.length) throw refuse(parts.partSize * parts.urls.length)
+      if (needed > parts.urls.length)
+        throw refuse(parts.partSize * parts.urls.length)
       const put = parts.urls.slice(0, needed).map((url, index) => {
-        const [, upload = '', number = ''] = /__parts\/([^/]+)\/(\d+)$/.exec(url) ?? []
-        const chunk = bytes.subarray(index * parts.partSize, (index + 1) * parts.partSize)
+        const [, upload = '', number = ''] =
+          /__parts\/([^/]+)\/(\d+)$/.exec(url) ?? []
+        const chunk = bytes.subarray(
+          index * parts.partSize,
+          (index + 1) * parts.partSize,
+        )
         return {
           number: index + 1,
           etag: this.#store.putPart(upload, Number(number), chunk),
@@ -153,7 +190,8 @@ export class Nodes {
         previousData: null,
         durationMs: 1,
       }
-    if (method === 'DELETE' && rest.startsWith('/snapshots/')) return { existed: true }
+    if (method === 'DELETE' && rest.startsWith('/snapshots/'))
+      return { existed: true }
     if (method === 'DELETE') {
       this.copies.delete(where)
       return {
@@ -168,7 +206,12 @@ export class Nodes {
 
   #view(workload: string, copy: Copy | undefined): WorkloadView {
     if (copy === undefined)
-      throw new NodeRefused(StatusCodes.NOT_FOUND, 'not_found', 'no such workload', null)
+      throw new NodeRefused(
+        StatusCodes.NOT_FOUND,
+        'not_found',
+        'no such workload',
+        null,
+      )
     return {
       id: workload,
       isolation: 'container',

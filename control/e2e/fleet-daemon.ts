@@ -8,7 +8,9 @@ import { join } from 'node:path'
 import { MINUTE_MS } from '../src/durations.ts'
 
 const env = process.env
-export const BIN = env.HERMITBOXD_BIN ?? new URL('../../target/debug/hermitboxd', import.meta.url).pathname
+export const BIN =
+  env.HERMITBOXD_BIN ??
+  new URL('../../target/debug/hermitboxd', import.meta.url).pathname
 export const SUDO = env.HERMITBOXD_SUDO === '1'
 
 export interface Daemon {
@@ -30,7 +32,14 @@ export function daemon(home: string, config: string, opsPort: number): Daemon {
     opsPort,
     start: () => {
       const out = openSync(log, 'a')
-      const command = [BIN ?? '', 'serve', '--config', config, '--log-format', 'pretty']
+      const command = [
+        BIN ?? '',
+        'serve',
+        '--config',
+        config,
+        '--log-format',
+        'pretty',
+      ]
       Bun.spawn(SUDO ? ['sudo', '-n', ...command] : command, {
         stdout: out,
         stderr: out,
@@ -38,7 +47,10 @@ export function daemon(home: string, config: string, opsPort: number): Daemon {
     },
     kill: (signal) => {
       const pkill = ['pkill', `-${signal}`, '-f', '--', `--config ${config}`]
-      spawnSync(SUDO ? 'sudo' : (pkill[0] ?? 'pkill'), SUDO ? ['-n', ...pkill] : pkill.slice(1))
+      spawnSync(
+        SUDO ? 'sudo' : (pkill[0] ?? 'pkill'),
+        SUDO ? ['-n', ...pkill] : pkill.slice(1),
+      )
     },
     join: (token) => {
       // `serve --config`, so the pattern never matches the join that runs this.
@@ -56,12 +68,23 @@ export function daemon(home: string, config: string, opsPort: number): Daemon {
         ].join('\n'),
         { mode: 0o755 },
       )
-      const command = [BIN ?? '', 'join', '--config', config, '--systemctl', systemctl]
-      return spawnSync(SUDO ? 'sudo' : (command[0] ?? ''), SUDO ? ['-n', ...command] : command.slice(1), {
-        input: `${token}\n`,
-        encoding: 'utf8',
-        timeout: 3 * MINUTE_MS,
-      })
+      const command = [
+        BIN ?? '',
+        'join',
+        '--config',
+        config,
+        '--systemctl',
+        systemctl,
+      ]
+      return spawnSync(
+        SUDO ? 'sudo' : (command[0] ?? ''),
+        SUDO ? ['-n', ...command] : command.slice(1),
+        {
+          input: `${token}\n`,
+          encoding: 'utf8',
+          timeout: 3 * MINUTE_MS,
+        },
+      )
     },
   }
 }

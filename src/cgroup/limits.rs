@@ -44,7 +44,9 @@ pub(crate) fn write(cgroup: &Path, limits: &Limits) -> io::Result<()> {
             .truncate(true)
             .open(cgroup.join(name))
             .and_then(|mut file| file.write_all(value.as_bytes()))
-            .map_err(|error| io::Error::new(error.kind(), format!("writing {value} to {name}: {error}")))
+            .map_err(|error| {
+                io::Error::new(error.kind(), format!("writing {value} to {name}: {error}"))
+            })
     };
     if let Some(bytes) = limits.memory_bytes {
         set("memory.max", bytes.to_string())?;
@@ -63,20 +65,36 @@ pub(crate) fn write(cgroup: &Path, limits: &Limits) -> io::Result<()> {
 
 /// What `cgroup`'s files say now, read back to prove a write took: the kernel may round.
 pub(crate) fn read(cgroup: &Path) -> io::Result<Limits> {
-    let text = |name: &str| fs::read_to_string(cgroup.join(name)).map(|text| text.trim().to_owned());
-    let number = |text: &str| if text == "max" { Some(None) } else { text.parse::<u64>().ok().map(Some) };
+    let text =
+        |name: &str| fs::read_to_string(cgroup.join(name)).map(|text| text.trim().to_owned());
+    let number = |text: &str| {
+        if text == "max" {
+            Some(None)
+        } else {
+            text.parse::<u64>().ok().map(Some)
+        }
+    };
     let optional = |name: &str| match text(name) {
         Ok(text) => Ok(Some(text)),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
         Err(error) => Err(error),
     };
-    let memory_bytes = optional("memory.max")?.as_deref().and_then(number).flatten();
+    let memory_bytes = optional("memory.max")?
+        .as_deref()
+        .and_then(number)
+        .flatten();
     let cpu_quota_micros = optional("cpu.max")?.and_then(|text| {
         let (quota, period) = text.split_once(' ')?;
-        (period.parse::<u64>().ok()? == CPU_PERIOD_MICROS).then(|| number(quota)).flatten()
+        (period.parse::<u64>().ok()? == CPU_PERIOD_MICROS)
+            .then(|| number(quota))
+            .flatten()
     });
     let pids = optional("pids.max")?.as_deref().and_then(number).flatten();
-    Ok(Limits { memory_bytes, cpu_quota_micros, pids })
+    Ok(Limits {
+        memory_bytes,
+        cpu_quota_micros,
+        pids,
+    })
 }
 
 /// Freezes or thaws every process in `cgroup` at once, then waits until the kernel says it is
@@ -94,7 +112,11 @@ pub(crate) fn freeze(cgroup: &Path, frozen: bool) -> io::Result<()> {
             }
             return Err(io::Error::new(
                 io::ErrorKind::TimedOut,
-                format!("cgroup {} did not {}", cgroup.display(), if frozen { "freeze" } else { "thaw" }),
+                format!(
+                    "cgroup {} did not {}",
+                    cgroup.display(),
+                    if frozen { "freeze" } else { "thaw" }
+                ),
             ));
         }
         std::thread::sleep(std::time::Duration::from_millis(1));
@@ -109,7 +131,13 @@ pub(crate) fn is_frozen(cgroup: &Path) -> io::Result<bool> {
 
 /// A `key value` line's value from a flat-keyed interface file (cpu.stat, memory.events, ...).
 fn field(text: &str, key: &str) -> Option<u64> {
-    text.lines().find_map(|line| line.strip_prefix(key)?.strip_prefix(' ')?.trim().parse().ok())
+    text.lines().find_map(|line| {
+        line.strip_prefix(key)?
+            .strip_prefix(' ')?
+            .trim()
+            .parse()
+            .ok()
+    })
 }
 
 /// What the kernel counted for one cgroup; a field its controller doesn't give is `None`.
@@ -131,11 +159,15 @@ pub(crate) fn usage(cgroup: &Path) -> Usage {
     let memory = text("memory.stat");
     Usage {
         memory_bytes: number("memory.current"),
-        inactive_file_bytes: memory.as_deref().and_then(|text| field(text, "inactive_file")),
+        inactive_file_bytes: memory
+            .as_deref()
+            .and_then(|text| field(text, "inactive_file")),
         cpu_micros: cpu.as_deref().and_then(|text| field(text, "usage_usec")),
         throttled_periods: cpu.as_deref().and_then(|text| field(text, "nr_throttled")),
         pids: number("pids.current"),
-        oom_kills: text("memory.events").as_deref().and_then(|text| field(text, "oom_kill")),
+        oom_kills: text("memory.events")
+            .as_deref()
+            .and_then(|text| field(text, "oom_kill")),
     }
 }
 
@@ -160,26 +192,55 @@ mod tests {
         for file in ["memory.max", "cpu.max", "pids.max"] {
             fs::write(cgroup.path().join(file), "max\n").unwrap();
         }
-        let limits =
-            Limits { memory_bytes: Some(256 * 1024 * 1024), cpu_quota_micros: Some(Some(10_000)), pids: Some(512) };
+        let limits = Limits {
+            memory_bytes: Some(256 * 1024 * 1024),
+            cpu_quota_micros: Some(Some(10_000)),
+            pids: Some(512),
+        };
         // No memory.swap.max: a kernel that accounts no swap has none to forbid.
         write(cgroup.path(), &limits).unwrap();
         assert!(!cgroup.path().join("memory.swap.max").exists());
-        assert_eq!(fs::read_to_string(cgroup.path().join("memory.max")).unwrap(), "268435456");
-        assert_eq!(fs::read_to_string(cgroup.path().join("cpu.max")).unwrap(), "10000 100000");
-        assert_eq!(fs::read_to_string(cgroup.path().join("pids.max")).unwrap(), "512");
+        assert_eq!(
+            fs::read_to_string(cgroup.path().join("memory.max")).unwrap(),
+            "268435456"
+        );
+        assert_eq!(
+            fs::read_to_string(cgroup.path().join("cpu.max")).unwrap(),
+            "10000 100000"
+        );
+        assert_eq!(
+            fs::read_to_string(cgroup.path().join("pids.max")).unwrap(),
+            "512"
+        );
         assert_eq!(read(cgroup.path()).unwrap(), limits);
         fs::write(cgroup.path().join("memory.swap.max"), "max\n").unwrap();
         fs::write(cgroup.path().join("cpu.max"), "max 100000\n").unwrap();
-        write(cgroup.path(), &Limits { cpu_quota_micros: Some(None), ..limits }).unwrap();
-        assert_eq!(fs::read_to_string(cgroup.path().join("memory.swap.max")).unwrap(), "0");
+        write(
+            cgroup.path(),
+            &Limits {
+                cpu_quota_micros: Some(None),
+                ..limits
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            fs::read_to_string(cgroup.path().join("memory.swap.max")).unwrap(),
+            "0"
+        );
         assert_eq!(read(cgroup.path()).unwrap().cpu_quota_micros, Some(None));
     }
 
     #[test]
     fn a_failed_write_is_an_error_naming_the_file() {
         let missing = Path::new("/nonexistent-hermitbox-cgroup");
-        let refused = write(missing, &Limits { pids: Some(64), ..Limits::default() }).unwrap_err();
+        let refused = write(
+            missing,
+            &Limits {
+                pids: Some(64),
+                ..Limits::default()
+            },
+        )
+        .unwrap_err();
         assert!(refused.to_string().contains("pids.max"), "{refused}");
     }
 
@@ -188,13 +249,19 @@ mod tests {
         let cgroup = tempfile::tempdir().unwrap();
         let write = |name: &str, text: &str| fs::write(cgroup.path().join(name), text).unwrap();
         write("memory.current", "1048576\n");
-        write("memory.stat", "anon 4096\nfile 8192\ninactive_file 4096\nactive_file 4096\n");
+        write(
+            "memory.stat",
+            "anon 4096\nfile 8192\ninactive_file 4096\nactive_file 4096\n",
+        );
         write(
             "cpu.stat",
             "usage_usec 2000\nuser_usec 1500\nsystem_usec 500\nnr_periods 20\nnr_throttled 7\nthrottled_usec 900\n",
         );
         write("pids.current", "3\n");
-        write("memory.events", "low 0\nhigh 0\nmax 12\noom 1\noom_kill 1\noom_group_kill 0\n");
+        write(
+            "memory.events",
+            "low 0\nhigh 0\nmax 12\noom 1\noom_kill 1\noom_group_kill 0\n",
+        );
         write("cgroup.events", "populated 1\nfrozen 0\n");
         assert_eq!(
             usage(cgroup.path()),
@@ -212,9 +279,18 @@ mod tests {
         assert!(is_frozen(cgroup.path()).unwrap());
         // A freeze the kernel never finishes is taken back.
         write("cgroup.events", "populated 1\nfrozen 0\n");
-        assert_eq!(freeze(cgroup.path(), true).unwrap_err().kind(), io::ErrorKind::TimedOut);
-        assert_eq!(fs::read_to_string(cgroup.path().join("cgroup.freeze")).unwrap(), "0");
-        assert_eq!(usage(Path::new("/nonexistent-hermitbox-cgroup")), Usage::default());
+        assert_eq!(
+            freeze(cgroup.path(), true).unwrap_err().kind(),
+            io::ErrorKind::TimedOut
+        );
+        assert_eq!(
+            fs::read_to_string(cgroup.path().join("cgroup.freeze")).unwrap(),
+            "0"
+        );
+        assert_eq!(
+            usage(Path::new("/nonexistent-hermitbox-cgroup")),
+            Usage::default()
+        );
     }
 
     /// The kernel holds a cgroup to what `write` wrote: past memory.max a process is OOM-killed
@@ -225,11 +301,18 @@ mod tests {
     fn the_kernel_holds_a_cgroup_to_its_limits() {
         use super::super::delegation::{CPU, MEMORY, delegate};
         use std::os::unix::process::ExitStatusExt;
-        let delegated = delegate().unwrap_or_else(|problem| panic!("{}: {}", problem.evidence, problem.action));
+        let delegated =
+            delegate().unwrap_or_else(|problem| panic!("{}: {}", problem.evidence, problem.action));
         assert!(delegated.has(MEMORY) && delegated.has(CPU), "{delegated:?}");
-        let cgroup = delegated.root.join(format!("hermitbox-limits-test-{}", std::process::id()));
+        let cgroup = delegated
+            .root
+            .join(format!("hermitbox-limits-test-{}", std::process::id()));
         super::super::create_cgroup(&cgroup).unwrap();
-        let limits = Limits { memory_bytes: Some(64 << 20), cpu_quota_micros: Some(Some(10_000)), pids: Some(64) };
+        let limits = Limits {
+            memory_bytes: Some(64 << 20),
+            cpu_quota_micros: Some(Some(10_000)),
+            pids: Some(64),
+        };
         write(&cgroup, &limits).unwrap();
         assert_eq!(read(&cgroup).unwrap(), limits);
         let python = |code: &str| {
@@ -241,7 +324,11 @@ mod tests {
         // Bytes filled, not only reserved, so every page is charged.
         let status = python("b = b'x' * (256 << 20)").status().unwrap();
         assert_eq!(status.signal(), Some(libc::SIGKILL), "{status}");
-        assert!(usage(&cgroup).oom_kills.unwrap_or_default() >= 1, "{:?}", usage(&cgroup));
+        assert!(
+            usage(&cgroup).oom_kills.unwrap_or_default() >= 1,
+            "{:?}",
+            usage(&cgroup)
+        );
         let before = usage(&cgroup);
         let started = std::time::Instant::now();
         let busy = "import time\nend = time.monotonic() + 1\nwhile time.monotonic() < end: pass";
@@ -249,7 +336,10 @@ mod tests {
         let wall = u64::try_from(started.elapsed().as_micros()).unwrap();
         let after = usage(&cgroup);
         let used = after.cpu_micros.unwrap() - before.cpu_micros.unwrap();
-        assert!(after.throttled_periods.unwrap() > before.throttled_periods.unwrap(), "{after:?}");
+        assert!(
+            after.throttled_periods.unwrap() > before.throttled_periods.unwrap(),
+            "{after:?}"
+        );
         // A tenth of a CPU, with room for the interpreter's start and each period's edges.
         assert!(used < wall / 4, "{used} µs of CPU in {wall} µs");
         let mut sleeper = python("import time\ntime.sleep(30)").spawn().unwrap();

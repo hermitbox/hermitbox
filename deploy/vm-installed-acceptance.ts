@@ -4,7 +4,14 @@
  * Private installation records supply credentials; output contains only public proof results.
  * No KVM, network or isolation capability is inferred from a successful artifact build. */
 import assert from 'node:assert/strict'
-import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import {
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs'
 import { homedir, networkInterfaces, release } from 'node:os'
 import { dirname, join } from 'node:path'
 import { readClientConfig } from '../cli/src/client-config.ts'
@@ -20,7 +27,10 @@ import { hostProbe } from './host-probe.ts'
 import { vmMeasurements } from './vm-installed-measurements.ts'
 
 /** The server preset's node as deploy/hermitboxd.service starts it; nothing exports these paths. */
-const SERVER_NODE = { binary: '/usr/local/bin/hermitboxd', config: '/etc/hermitboxd/hermitboxd.toml' }
+const SERVER_NODE = {
+  binary: '/usr/local/bin/hermitboxd',
+  config: '/etc/hermitboxd/hermitboxd.toml',
+}
 
 /** The installation under test. The server preset writes its CLI credential to the home of the
  * user who ran sudo, so a root run is handed it in HERMITBOX_API_URL and HERMITBOX_API_KEY. Only the
@@ -36,11 +46,17 @@ function installation() {
     assert.equal(node.runtime, 'auto')
     // The install itself admitted the VM bundle's images, by digest (cli/src/up-server.ts).
     const allowed = node.workloads?.allowed_images
-    assert(Array.isArray(allowed) && inputs.every((image) => allowed.includes(image.reference)))
+    assert(
+      Array.isArray(allowed) &&
+        inputs.every((image) => allowed.includes(image.reference)),
+    )
     return {
       credential: { url, key },
       apiUrl: url,
-      descriptor: join(dirname(nodeSchema['x-hermitbox-agent'].defaultBinary), 'vm-bundle.json'),
+      descriptor: join(
+        dirname(nodeSchema['x-hermitbox-agent'].defaultBinary),
+        'vm-bundle.json',
+      ),
       configured: SERVER_NODE.config,
       nodeBinary: SERVER_NODE.binary,
       measure: async (_: Hermitbox) => {},
@@ -60,7 +76,8 @@ function installation() {
   }
 }
 
-const { credential, apiUrl, descriptor, configured, nodeBinary, measure } = installation()
+const { credential, apiUrl, descriptor, configured, nodeBinary, measure } =
+  installation()
 assert.equal(statSync(descriptor).mode & 0o777, 0o444)
 const probe = await hostProbe(nodeBinary, process.env, configured)
 assert.equal(probe.tiers.vm?.state, 'on')
@@ -75,7 +92,8 @@ function nodePid() {
     if (!/^\d+$/.test(name)) return []
     try {
       const status = readFileSync(`/proc/${name}/status`, 'utf8')
-      if (Number(status.match(/^Uid:\s+(\d+)/m)?.[1]) !== process.getuid?.()) return []
+      if (Number(status.match(/^Uid:\s+(\d+)/m)?.[1]) !== process.getuid?.())
+        return []
       // Tini carries the wrapper path too; only the loader carries the ELF payload.
       const argv = readFileSync(`/proc/${name}/cmdline`, 'utf8').split('\0')
       return (argv[0] === nodeBinary || argv.includes(`${nodeBinary}.real`)) &&
@@ -84,7 +102,12 @@ function nodePid() {
         ? [Number(name)]
         : []
     } catch (error) {
-      if (['ENOENT', 'ESRCH'].includes((error as NodeJS.ErrnoException).code ?? '')) return []
+      if (
+        ['ENOENT', 'ESRCH'].includes(
+          (error as NodeJS.ErrnoException).code ?? '',
+        )
+      )
+        return []
       throw error
     }
   })
@@ -96,23 +119,29 @@ async function edge(box: Sandbox, proof: string) {
   const endpoint = (await box.endpoints()).find((item) => item.name === 'web')
   assert(endpoint?.hostname)
   await until('retained VM application through installed edge', async () => {
-    const response = await apps.get(`http://${endpoint.hostname}/`, AbortSignal.timeout(30 * SECOND_MS))
+    const response = await apps.get(
+      `http://${endpoint.hostname}/`,
+      AbortSignal.timeout(30 * SECOND_MS),
+    )
     return response.ok && (await response.text()) === proof
   })
 }
 
 async function python(box: Sandbox) {
   assert(credential)
-  const child = Bun.spawn([process.env.HERMITBOX_PYTHON ?? 'python3', 'sdk/python/e2e/vm.py'], {
-    env: {
-      ...process.env,
-      HERMITBOX_API_URL: credential.url,
-      HERMITBOX_API_KEY: credential.key,
-      HERMITBOX_VM_SANDBOX: box.id,
+  const child = Bun.spawn(
+    [process.env.HERMITBOX_PYTHON ?? 'python3', 'sdk/python/e2e/vm.py'],
+    {
+      env: {
+        ...process.env,
+        HERMITBOX_API_URL: credential.url,
+        HERMITBOX_API_KEY: credential.key,
+        HERMITBOX_VM_SANDBOX: box.id,
+      },
+      stdout: 'pipe',
+      stderr: 'pipe',
     },
-    stdout: 'pipe',
-    stderr: 'pipe',
-  })
+  )
   const [code, output, error] = await Promise.all([
     child.exited,
     new Response(child.stdout).text(),
@@ -135,7 +164,10 @@ async function hostListenerDenied(box: Sandbox) {
     .find((item) => item?.family === 'IPv4' && !item.internal)?.address
   assert(address, 'The host has no non-loopback IPv4 address to test')
   const own = process.env.HERMITBOX_VM_HOST_PUBLIC_ADDRESS
-  assert(own, 'Give the host a public address of its own first (deploy/vm-host-public-address.sh)')
+  assert(
+    own,
+    'Give the host a public address of its own first (deploy/vm-host-public-address.sh)',
+  )
   let accepted = 0
   const listener = Bun.listen({
     hostname: '0.0.0.0',
@@ -150,10 +182,17 @@ async function hostListenerDenied(box: Sandbox) {
   })
   try {
     for (const hostname of [address, own]) {
-      const reached = await Bun.connect({ hostname, port: listener.port, socket: { data() {} } })
+      const reached = await Bun.connect({
+        hostname,
+        port: listener.port,
+        socket: { data() {} },
+      })
       reached.end()
     }
-    await until('the host reached its own listener at both addresses', async () => accepted === 2)
+    await until(
+      'the host reached its own listener at both addresses',
+      async () => accepted === 2,
+    )
     const timeout = 10
     const connect = (host: string, port: number) =>
       box.run([
@@ -167,11 +206,23 @@ async function hostListenerDenied(box: Sandbox) {
         String(port),
       ])
     const outside = await connect('1.1.1.1', 443)
-    assert.equal(outside.code, 0, `The guest reached no public address: ${outside.stderr}`)
-    assert.notEqual((await connect(address, listener.port)).code, 0, 'The guest reached a host listener')
+    assert.equal(
+      outside.code,
+      0,
+      `The guest reached no public address: ${outside.stderr}`,
+    )
+    assert.notEqual(
+      (await connect(address, listener.port)).code,
+      0,
+      'The guest reached a host listener',
+    )
     const started = performance.now()
     const refused = await connect(own, listener.port)
-    assert.notEqual(refused.code, 0, "The guest reached a host listener on the host's public address")
+    assert.notEqual(
+      refused.code,
+      0,
+      "The guest reached a host listener on the host's public address",
+    )
     assert(
       performance.now() - started < (timeout * SECOND_MS) / 2,
       `Not refused but dropped: ${refused.stderr}`,
@@ -182,7 +233,10 @@ async function hostListenerDenied(box: Sandbox) {
   }
 }
 
-async function lifecycle(image: (typeof inputs)[number], network: 'internet' | 'none') {
+async function lifecycle(
+  image: (typeof inputs)[number],
+  network: 'internet' | 'none',
+) {
   const box = await sdk.sandbox({
     isolation: 'vm',
     image: image.reference,
@@ -196,13 +250,20 @@ async function lifecycle(image: (typeof inputs)[number], network: 'internet' | '
       '-c',
       'while [ ! -x /data/vm-http ]; do sleep 1; done; cd /data && exec /data/vm-http',
     ],
-    require: ['own-kernel', 'memory-limit', 'cpu-limit', 'private-network', 'private-pids'],
+    require: [
+      'own-kernel',
+      'memory-limit',
+      'cpu-limit',
+      'private-network',
+      'private-pids',
+    ],
   })
   try {
     assert.equal(box.isolation, 'vm')
     assert.equal(box.state, 'running')
     // An ordinary user's tier sleeps with memory once its start test passes; root's worker doesn't.
-    if (process.getuid?.() === 0) assert.equal(box.guarantees?.['memory-sleep'], false)
+    if (process.getuid?.() === 0)
+      assert.equal(box.guarantees?.['memory-sleep'], false)
     else
       await until(
         'installed VM memory sleep after its start test',
@@ -302,7 +363,11 @@ async function egress(image: (typeof inputs)[number]) {
       box.run(['wget', '-q', '-T', String(seconds), '-O', '/dev/null', url])
     const allowed = await get('https://example.com/', 20)
     assert.equal(allowed.code, 0, `Allowed VM egress failed: ${allowed.stderr}`)
-    for (const url of ['https://example.org/', 'http://example.org/', 'http://1.1.1.1/'])
+    for (const url of [
+      'https://example.org/',
+      'http://example.org/',
+      'http://1.1.1.1/',
+    ])
       assert.notEqual((await get(url, 5)).code, 0, `VM egress admitted ${url}`)
     console.log(
       JSON.stringify({
@@ -319,7 +384,8 @@ async function egress(image: (typeof inputs)[number]) {
 }
 
 try {
-  for (const [index, image] of inputs.entries()) await lifecycle(image, index === 0 ? 'none' : 'internet')
+  for (const [index, image] of inputs.entries())
+    await lifecycle(image, index === 0 ? 'none' : 'internet')
   assert(inputs[0])
   await egress(inputs[0])
   await measure(sdk)

@@ -21,9 +21,15 @@ pub(crate) fn check(path: &Path) -> (Check, Option<Config>) {
         Err(e) => {
             let fix = match &e {
                 ConfigError::Read { .. } => {
-                    format!("Write {} (examples/hermitboxd.toml lists every setting), or pass --config", path.display())
+                    format!(
+                        "Write {} (examples/hermitboxd.toml lists every setting), or pass --config",
+                        path.display()
+                    )
                 }
-                _ => format!("Correct {}; examples/hermitboxd.toml lists every setting", path.display()),
+                _ => format!(
+                    "Correct {}; examples/hermitboxd.toml lists every setting",
+                    path.display()
+                ),
             };
             return (Check::fail("config", e.to_string(), fix).gating(), None);
         }
@@ -31,12 +37,26 @@ pub(crate) fn check(path: &Path) -> (Check, Option<Config>) {
     let check = match material(path, &config) {
         // What infer.rs filled in is listed, so an operator sees what the host said about itself.
         Ok(detail) if !config.inferred.is_empty() => {
-            let inferred: Vec<String> =
-                config.inferred.iter().map(|i| format!("{} = {} ({})", i.key, i.value, i.from)).collect();
-            Check::pass("config", format!("{detail}; worked out from this host: {}", inferred.join("; ")))
+            let inferred: Vec<String> = config
+                .inferred
+                .iter()
+                .map(|i| format!("{} = {} ({})", i.key, i.value, i.from))
+                .collect();
+            Check::pass(
+                "config",
+                format!(
+                    "{detail}; worked out from this host: {}",
+                    inferred.join("; ")
+                ),
+            )
         }
         Ok(detail) => Check::pass("config", detail),
-        Err(e) => Check::fail("config", format!("{e:#}"), format!("Correct {}", path.display())).gating(),
+        Err(e) => Check::fail(
+            "config",
+            format!("{e:#}"),
+            format!("Correct {}", path.display()),
+        )
+        .gating(),
     };
     (check, Some(config))
 }
@@ -47,7 +67,12 @@ fn material(path: &Path, config: &Config) -> anyhow::Result<String> {
     match config.mode()? {
         Mode::Standalone(tls) => {
             crate::api::tls::server_config(tls)?;
-            Ok(format!("{} is valid (node {}, deployment {})", path.display(), config.node_id, config.deployment_id))
+            Ok(format!(
+                "{} is valid (node {}, deployment {})",
+                path.display(),
+                config.node_id,
+                config.deployment_id
+            ))
         }
         Mode::Fleet(fleet) => {
             crate::tls::load_certs(&fleet.ca).context("fleet.ca")?;
@@ -63,8 +88,16 @@ fn material(path: &Path, config: &Config) -> anyhow::Result<String> {
                         .enrollment_token_file
                         .as_deref()
                         .context("not enrolled yet and fleet.enrollment_token_file is not set: this node can't join")?;
-                    anyhow::ensure!(token.exists(), "not enrolled yet and {} doesn't exist", token.display());
-                    Ok(format!("{} is valid (fleet mode, will enroll with {})", path.display(), fleet.url))
+                    anyhow::ensure!(
+                        token.exists(),
+                        "not enrolled yet and {} doesn't exist",
+                        token.display()
+                    );
+                    Ok(format!(
+                        "{} is valid (fleet mode, will enroll with {})",
+                        path.display(),
+                        fleet.url
+                    ))
                 }
             }
         }
@@ -80,19 +113,31 @@ mod tests {
     fn a_missing_or_invalid_file_fails_and_stops_hermitboxd() {
         let dir = tempfile::tempdir().unwrap();
         let (verdict, config) = check(&dir.path().join("absent.toml"));
-        assert_eq!((verdict.status, verdict.gates_start, config.is_none()), (Status::Fail, true, true));
+        assert_eq!(
+            (verdict.status, verdict.gates_start, config.is_none()),
+            (Status::Fail, true, true)
+        );
         assert!(verdict.fix.unwrap().contains("examples/hermitboxd.toml"));
 
         let path = dir.path().join("hermitboxd.toml");
-        std::fs::write(&path, "deployment_id = \"Staging\"\n[api]\nlisten = \"127.0.0.1:7443\"\n").unwrap();
+        std::fs::write(
+            &path,
+            "deployment_id = \"Staging\"\n[api]\nlisten = \"127.0.0.1:7443\"\n",
+        )
+        .unwrap();
         let (verdict, config) = check(&path);
-        assert_eq!((verdict.status, verdict.gates_start, config.is_none()), (Status::Fail, true, true));
+        assert_eq!(
+            (verdict.status, verdict.gates_start, config.is_none()),
+            (Status::Fail, true, true)
+        );
     }
 
     #[test]
     fn fleet_mode_without_identity_or_token_fails_but_loads() {
         let dir = tempfile::tempdir().unwrap();
-        let ca = crate::certs::generate(dir.path(), &["localhost".into()], &[], "control", &[]).unwrap().ca_cert;
+        let ca = crate::certs::generate(dir.path(), &["localhost".into()], &[], "control", &[])
+            .unwrap()
+            .ca_cert;
         let path = dir.path().join("hermitboxd.toml");
         let toml = format!(
             "deployment_id = \"staging\"\nstate_dir = \"{}\"\n[api]\nlisten = \"10.0.0.5:7443\"\n\
@@ -104,7 +149,11 @@ mod tests {
         std::fs::write(&path, toml).unwrap();
         let (verdict, config) = check(&path);
         assert_eq!((verdict.status, verdict.gates_start), (Status::Fail, true));
-        assert!(verdict.detail.contains("doesn't exist"), "{}", verdict.detail);
+        assert!(
+            verdict.detail.contains("doesn't exist"),
+            "{}",
+            verdict.detail
+        );
         assert!(config.is_some(), "the other checks still run");
 
         std::fs::write(dir.path().join("token"), "bk1.x").unwrap();

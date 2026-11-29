@@ -8,7 +8,12 @@ import type { RuntimeSpec } from '../src/runtime-model.ts'
 import { WorkloadApi } from '../src/workload-api.ts'
 
 const policy = contract['x-hermitbox-network'].policyFeature
-const features = ['multi-tier', 'tier-container', 'tier-process', `tier-process:${policy}`]
+const features = [
+  'multi-tier',
+  'tier-container',
+  'tier-process',
+  `tier-process:${policy}`,
+]
 const spec: RuntimeSpec = {
   image: '',
   env: {},
@@ -34,9 +39,18 @@ test('a plain capability cannot authorize a spec write for another tier', async 
       return {} as T
     },
   })
-  const node = { id: 'mixed', api_address: 'https://node.test', features: [...features, policy] }
+  const node = {
+    id: 'mixed',
+    api_address: 'https://node.test',
+    features: [...features, policy],
+  }
   await expect(
-    api.put(node, 'container', { ...spec, image: 'alpine', isolation: 'container' }, 1),
+    api.put(
+      node,
+      'container',
+      { ...spec, image: 'alpine', isolation: 'container' },
+      1,
+    ),
   ).rejects.toThrow(policy)
   expect(calls).toBe(0)
   await api.put(node, 'process', { ...spec, isolation: 'process' }, 1)

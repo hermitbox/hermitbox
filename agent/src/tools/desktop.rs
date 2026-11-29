@@ -25,21 +25,44 @@ pub(crate) async fn open(agent: &Agent, claims: &Claims) -> Result<ToolAccess, F
     } else {
         format!("127.0.0.1:{}", super::defaults::VNC_PORT)
     };
-    directory.write("tokens")?.write_all(format!("{token}: {target}\n").as_bytes())?;
-    state::write(&state, "desktop-access.json", &json!({"token":token,"expiresAt":expires_at}))?;
-    let url = agent.ports.expose(super::defaults::DESKTOP_PORT, claims.max_ports).await?.url;
-    let base = reqwest::Url::parse(&url).map_err(|_| state::failure("invalid_url", "Invalid public desktop URL"))?;
-    let path = format!("{}/websockify?token={token}", base.path().trim_end_matches('/'));
-    let path = percent_encoding::utf8_percent_encode(path.trim_start_matches('/'), percent_encoding::NON_ALPHANUMERIC);
+    directory
+        .write("tokens")?
+        .write_all(format!("{token}: {target}\n").as_bytes())?;
+    state::write(
+        &state,
+        "desktop-access.json",
+        &json!({"token":token,"expiresAt":expires_at}),
+    )?;
+    let url = agent
+        .ports
+        .expose(super::defaults::DESKTOP_PORT, claims.max_ports)
+        .await?
+        .url;
+    let base = reqwest::Url::parse(&url)
+        .map_err(|_| state::failure("invalid_url", "Invalid public desktop URL"))?;
+    let path = format!(
+        "{}/websockify?token={token}",
+        base.path().trim_end_matches('/')
+    );
+    let path = percent_encoding::utf8_percent_encode(
+        path.trim_start_matches('/'),
+        percent_encoding::NON_ALPHANUMERIC,
+    );
     Ok(ToolAccess {
         // The page's own query carries the token too, since the native front serves nothing without it.
-        url: format!("{}/vnc.html?token={token}#autoconnect=true&resize=remote&path={path}", url.trim_end_matches('/')),
+        url: format!(
+            "{}/vnc.html?token={token}#autoconnect=true&resize=remote&path={path}",
+            url.trim_end_matches('/')
+        ),
         expires_at,
     })
 }
 fn check_point(point: &Point) -> Result<(), Failure> {
     if point.x > 8191 || point.y > 8191 {
-        return Err(state::failure("invalid_request", "Desktop coordinates exceed the supported display size"));
+        return Err(state::failure(
+            "invalid_request",
+            "Desktop coordinates exceed the supported display size",
+        ));
     }
     Ok(())
 }
@@ -51,7 +74,9 @@ async fn ready(agent: &Agent) -> Result<std::sync::Arc<state::State>, Failure> {
         tools.desktop(state.directory.path()).await?;
         use std::io::Read;
         let mut bytes = Vec::new();
-        std::fs::File::open(state.directory.path().join("desktop-ready.json"))?.take(4096).read_to_end(&mut bytes)?;
+        std::fs::File::open(state.directory.path().join("desktop-ready.json"))?
+            .take(4096)
+            .read_to_end(&mut bytes)?;
         let ready: serde_json::Value = serde_json::from_slice(&bytes)
             .map_err(|_| state::failure("tool_failed", "Invalid private desktop readiness"))?;
         let display = ready["display"]
@@ -60,7 +85,15 @@ async fn ready(agent: &Agent) -> Result<std::sync::Arc<state::State>, Failure> {
             .ok_or_else(|| state::failure("tool_failed", "Invalid private display"))?;
         agent.processes.tools.environment.write().unwrap().extend([
             ("DISPLAY".into(), display.into()),
-            ("XAUTHORITY".into(), state.directory.path().join("Xauthority").to_string_lossy().into_owned()),
+            (
+                "XAUTHORITY".into(),
+                state
+                    .directory
+                    .path()
+                    .join("Xauthority")
+                    .to_string_lossy()
+                    .into_owned(),
+            ),
         ]);
         return Ok(state);
     }
@@ -70,21 +103,45 @@ async fn ready(agent: &Agent) -> Result<std::sync::Arc<state::State>, Failure> {
     state::ready(agent, super::defaults::DESKTOP_PORT).await?;
     Ok(state)
 }
-async fn run(agent: &Agent, claims: &Claims, argv: Vec<String>, input: Option<&[u8]>) -> Result<Vec<u8>, Failure> {
+async fn run(
+    agent: &Agent,
+    claims: &Claims,
+    argv: Vec<String>,
+    input: Option<&[u8]>,
+) -> Result<Vec<u8>, Failure> {
     if agent.processes.kernel_unsupported_tier() == Some("process")
-        && let Some(desktop) = crate::process_tools::configured().and_then(|tools| tools.active_desktop())
+        && let Some(desktop) =
+            crate::process_tools::configured().and_then(|tools| tools.active_desktop())
     {
         return desktop
-            .command(argv, input, std::time::Duration::from_secs(claims.max_exec_seconds.unwrap_or(30).min(30).into()))
+            .command(
+                argv,
+                input,
+                std::time::Duration::from_secs(
+                    claims.max_exec_seconds.unwrap_or(30).min(30).into(),
+                ),
+            )
             .await;
     }
     command::run(agent, claims, argv, input).await
 }
 pub(crate) async fn screenshot(agent: &Agent, claims: &Claims) -> Result<Vec<u8>, Failure> {
     let state = ready(agent).await?;
-    let path = state.directory.path().join(format!("screen-{}.png", uuid::Uuid::new_v4()));
-    let result =
-        run(agent, claims, vec!["scrot".into(), "--silent".into(), path.to_string_lossy().into_owned()], None).await;
+    let path = state
+        .directory
+        .path()
+        .join(format!("screen-{}.png", uuid::Uuid::new_v4()));
+    let result = run(
+        agent,
+        claims,
+        vec![
+            "scrot".into(),
+            "--silent".into(),
+            path.to_string_lossy().into_owned(),
+        ],
+        None,
+    )
+    .await;
     if let Err(error) = result {
         let _ = tokio::fs::remove_file(&path).await;
         return Err(error);
@@ -97,7 +154,13 @@ pub(crate) async fn move_to(agent: &Agent, claims: &Claims, point: Point) -> Res
     run(
         agent,
         claims,
-        vec!["xdotool".into(), "mousemove".into(), "--sync".into(), point.x.to_string(), point.y.to_string()],
+        vec![
+            "xdotool".into(),
+            "mousemove".into(),
+            "--sync".into(),
+            point.x.to_string(),
+            point.y.to_string(),
+        ],
         None,
     )
     .await?;
@@ -150,17 +213,37 @@ pub(crate) async fn key(agent: &Agent, claims: &Claims, key: Key) -> Result<(), 
     ready(agent).await?;
     if key.combo.is_empty()
         || key.combo.len() > 128
-        || !key.combo.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'+')
+        || !key
+            .combo
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'+')
     {
-        return Err(state::failure("invalid_request", "Invalid xdotool key combination"));
+        return Err(state::failure(
+            "invalid_request",
+            "Invalid xdotool key combination",
+        ));
     }
-    run(agent, claims, vec!["xdotool".into(), "key".into(), "--clearmodifiers".into(), key.combo], None).await?;
+    run(
+        agent,
+        claims,
+        vec![
+            "xdotool".into(),
+            "key".into(),
+            "--clearmodifiers".into(),
+            key.combo,
+        ],
+        None,
+    )
+    .await?;
     Ok(())
 }
 pub(crate) async fn scroll(agent: &Agent, claims: &Claims, scroll: Scroll) -> Result<(), Failure> {
     ready(agent).await?;
     if scroll.dx.unsigned_abs() > 100 || scroll.dy.unsigned_abs() > 100 {
-        return Err(state::failure("invalid_request", "Scroll exceeds its action budget"));
+        return Err(state::failure(
+            "invalid_request",
+            "Scroll exceeds its action budget",
+        ));
     }
     // X11 wheel mapping: buttons 4/5 vertical, 6/7 horizontal, documented by xdotool(1).
     for (value, negative, positive) in [(scroll.dy, "4", "5"), (scroll.dx, "6", "7")] {
@@ -173,7 +256,11 @@ pub(crate) async fn scroll(agent: &Agent, claims: &Claims, scroll: Scroll) -> Re
                     "click".into(),
                     "--repeat".into(),
                     value.unsigned_abs().to_string(),
-                    if value < 0 { negative.into() } else { positive.into() },
+                    if value < 0 {
+                        negative.into()
+                    } else {
+                        positive.into()
+                    },
                 ],
                 None,
             )

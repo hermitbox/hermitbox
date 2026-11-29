@@ -50,7 +50,10 @@ const HOLDS = sql.raw(`(
 )`)
 
 /** Whether a server's placement holds memory on its node now, as the ledger counts it. */
-export async function holdsMemory(q: Queryable, workload: string): Promise<boolean> {
+export async function holdsMemory(
+  q: Queryable,
+  workload: string,
+): Promise<boolean> {
   const row = await one<{ holds: boolean }>(
     q,
     sql`SELECT ${HOLDS} AS holds FROM fleet_placements p
@@ -69,7 +72,11 @@ export async function holdsMemory(q: Queryable, workload: string): Promise<boole
  * before an insert can reserve its observation and check the node foreign key.
  * False when nothing changed.
  */
-export async function answered(q: Queryable, nodeId: string, view: WorkloadView): Promise<boolean> {
+export async function answered(
+  q: Queryable,
+  nodeId: string,
+  view: WorkloadView,
+): Promise<boolean> {
   const report: Partial<WorkloadReport> = {
     id: view.id,
     epoch: view.epoch,
@@ -83,9 +90,13 @@ export async function answered(q: Queryable, nodeId: string, view: WorkloadView)
     exit: view.exit,
     restartCount: view.restartCount,
     lastFailureAt: view.lastFailureAt,
-    ports: view.ports && Object.fromEntries(view.ports.map((port) => [port.name, port.hostPort])),
+    ports:
+      view.ports &&
+      Object.fromEntries(view.ports.map((port) => [port.name, port.hostPort])),
   }
-  const complete = Boolean(view.changedAt && view.ports && view.specDigest && view.generation != null)
+  const complete = Boolean(
+    view.changedAt && view.ports && view.specDigest && view.generation != null,
+  )
   return q.transaction(async (t) => {
     const node = await one<{ id: string }>(
       t,
@@ -206,7 +217,9 @@ export async function recordHealth(
   for (const node of found) {
     const to = healthOf(node, thresholds, listening)
     if (to === node.health) continue
-    await db.execute(sql`UPDATE fleet_nodes SET health = ${to}, health_since = now() WHERE id = ${node.id}`)
+    await db.execute(
+      sql`UPDATE fleet_nodes SET health = ${to}, health_since = now() WHERE id = ${node.id}`,
+    )
     await event(db, 'node.health', {
       node: node.id,
       data: {

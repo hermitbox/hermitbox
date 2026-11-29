@@ -36,9 +36,13 @@ export async function operation(
   key: string | undefined,
   body: unknown,
 ) {
-  if (!key) return { id: randomUUID(), state: 'new', response: null } as Operation
+  if (!key)
+    return { id: randomUUID(), state: 'new', response: null } as Operation
   if (key.length > 256 || !key.trim())
-    throw new SandboxError('invalid_request', 'Idempotency-Key is 1 to 256 characters')
+    throw new SandboxError(
+      'invalid_request',
+      'Idempotency-Key is 1 to 256 characters',
+    )
   const digest = fingerprint(body)
   const row = await one<Operation>(
     db,
@@ -48,7 +52,10 @@ export async function operation(
       RETURNING id, fingerprint, response, state`,
   )
   if (!row || row.fingerprint !== digest)
-    throw new SandboxError('idempotency_key_reused', 'Idempotency-Key has another request')
+    throw new SandboxError(
+      'idempotency_key_reused',
+      'Idempotency-Key has another request',
+    )
   return row
 }
 export async function claimExec(db: Db, id: string, sandbox?: string) {

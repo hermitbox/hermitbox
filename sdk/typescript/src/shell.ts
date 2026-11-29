@@ -10,12 +10,19 @@ export class Shell {
     readonly id: string,
   ) {}
   run(command: string, options: { timeout?: Duration } = {}) {
-    return this.agent.requestV2<RunResult>(`/_hermitbox/shells/${encodeURIComponent(this.id)}/run`, 'POST', {
-      command,
-      timeout: seconds(options.timeout ?? SDK_DEFAULTS.runTimeoutSeconds),
-    })
+    return this.agent.requestV2<RunResult>(
+      `/_hermitbox/shells/${encodeURIComponent(this.id)}/run`,
+      'POST',
+      {
+        command,
+        timeout: seconds(options.timeout ?? SDK_DEFAULTS.runTimeoutSeconds),
+      },
+    )
   }
   close() {
-    return this.agent.requestV2<void>(`/_hermitbox/shells/${encodeURIComponent(this.id)}`, 'DELETE')
+    return this.agent.requestV2<void>(
+      `/_hermitbox/shells/${encodeURIComponent(this.id)}`,
+      'DELETE',
+    )
   }
 }

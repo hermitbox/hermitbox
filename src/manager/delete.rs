@@ -47,15 +47,29 @@ impl Manager {
         };
         check_epoch(&record, epoch, EpochRule::Teardown)?;
         let mut removed_container = false;
-        let info = if record.phase == Phase::Retained { None } else { self.inspect(&record.container_name).await? };
+        let info = if record.phase == Phase::Retained {
+            None
+        } else {
+            self.inspect(&record.container_name).await?
+        };
         if let Some(info) = info {
             // Delete while running, or suspended: the workload still gets its graceful stop first.
-            if matches!(info.status, ContainerStatus::Running | ContainerStatus::Restarting | ContainerStatus::Paused) {
+            if matches!(
+                info.status,
+                ContainerStatus::Running | ContainerStatus::Restarting | ContainerStatus::Paused
+            ) {
                 record.stop_requested_at = Some(now_str());
                 self.save_record(&record).await?;
                 let grace = Duration::from_secs(u64::from(record.spec.stop.timeout_seconds));
                 let stopping = self.mark_stopping(id);
-                let stopped = self.runtime.stop(&record.container_name, record.spec.stop.signal.as_str(), grace).await;
+                let stopped = self
+                    .runtime
+                    .stop(
+                        &record.container_name,
+                        record.spec.stop.signal.as_str(),
+                        grace,
+                    )
+                    .await;
                 drop(stopping);
                 // A stop that fails is still followed by a forced removal.
                 if let Err(e) = self.note(stopped)
@@ -83,13 +97,22 @@ impl Manager {
                 record.ports.clear();
                 record.updated_at = now_str();
                 self.save_record(&record).await?;
-                Ok(DeleteResponse { existed: true, removed_container, data: DataOutcome::Kept, trash_path: None })
+                Ok(DeleteResponse {
+                    existed: true,
+                    removed_container,
+                    data: DataOutcome::Kept,
+                    trash_path: None,
+                })
             }
             DataDisposition::Delete => {
                 // In turn with the record's other writes: one waiting for its turn finds no record
                 // left to write, and doesn't bring back the file just trashed.
-                let (turn, state, store, id2) =
-                    (self.disk_writes.clone(), self.state.clone(), self.store.clone(), id.clone());
+                let (turn, state, store, id2) = (
+                    self.disk_writes.clone(),
+                    self.state.clone(),
+                    self.store.clone(),
+                    id.clone(),
+                );
                 let path = blocking(move || {
                     let _turn = turn.lock().unwrap();
                     let path = store.trash(&id2, now().unix_timestamp())?;
@@ -100,13 +123,21 @@ impl Manager {
                     Ok::<_, crate::store::StoreError>(path)
                 })
                 .await??;
-                super::agent_keys::discard(&self.config.state_dir, id)
-                    .map_err(|source| NodeError::Io { what: "removing sandbox signing material".into(), source })?;
+                super::agent_keys::discard(&self.config.state_dir, id).map_err(|source| {
+                    NodeError::Io {
+                        what: "removing sandbox signing material".into(),
+                        source,
+                    }
+                })?;
                 self.data_deleted(id).await?;
                 Ok(DeleteResponse {
                     existed: true,
                     removed_container,
-                    data: if path.is_some() { DataOutcome::Trashed } else { DataOutcome::Absent },
+                    data: if path.is_some() {
+                        DataOutcome::Trashed
+                    } else {
+                        DataOutcome::Absent
+                    },
                     trash_path: path.map(|p| p.to_string_lossy().into_owned()),
                 })
             }

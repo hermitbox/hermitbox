@@ -16,7 +16,10 @@ export type AgentResult = components['schemas']['AgentResult']
 export type AgentProcess = components['schemas']['AgentProcess']
 export type AgentExposed = components['schemas']['AgentExposed']
 export type SandboxToken = components['schemas']['SandboxToken']
-export type StartOptions = Omit<Partial<AgentStart>, 'command' | 'timeout' | 'stdin'> & {
+export type StartOptions = Omit<
+  Partial<AgentStart>,
+  'command' | 'timeout' | 'stdin'
+> & {
   timeout?: Duration
   stdin?: boolean | string | Uint8Array
   idempotencyKey?: string
@@ -43,13 +46,18 @@ export class Agent {
   async token() {
     if (
       this.#credential &&
-      this.#credential.expiresAt > Date.now() / SDK_DEFAULTS.secondMs + SDK_DEFAULTS.tokenRenewBeforeSeconds
+      this.#credential.expiresAt >
+        Date.now() / SDK_DEFAULTS.secondMs +
+          SDK_DEFAULTS.tokenRenewBeforeSeconds
     )
       return this.#credential
     if (!this.#renewing) {
       const generation = this.#generation
       const pending = this.api
-        .request<SandboxToken>(`/v1/sandboxes/${encodeURIComponent(this.id)}/token`, 'POST')
+        .request<SandboxToken>(
+          `/v1/sandboxes/${encodeURIComponent(this.id)}/token`,
+          'POST',
+        )
         .then((credential) => {
           if (generation === this.#generation) this.#credential = credential
           return credential
@@ -61,21 +69,30 @@ export class Agent {
     }
     return this.#renewing
   }
-  async raw(path: string, method = 'GET', body?: BodyInit, headers: HeadersInit = {}, signal?: AbortSignal) {
+  async raw(
+    path: string,
+    method = 'GET',
+    body?: BodyInit,
+    headers: HeadersInit = {},
+    signal?: AbortSignal,
+  ) {
     const token = await this.token()
     return tracedRequest(method, async (traceHeaders, traceId) => {
-      const response = await this.api.fetch(`${token.url.replace(/\/$/, '')}${path}`, {
-        method,
-        redirect: 'manual',
-        signal,
-        body,
-        ...(body instanceof ReadableStream ? { duplex: 'half' } : {}),
-        headers: {
-          ...Object.fromEntries(new Headers(headers)),
-          authorization: `Bearer ${token.token}`,
-          ...traceHeaders,
+      const response = await this.api.fetch(
+        `${token.url.replace(/\/$/, '')}${path}`,
+        {
+          method,
+          redirect: 'manual',
+          signal,
+          body,
+          ...(body instanceof ReadableStream ? { duplex: 'half' } : {}),
+          headers: {
+            ...Object.fromEntries(new Headers(headers)),
+            authorization: `Bearer ${token.token}`,
+            ...traceHeaders,
+          },
         },
-      })
+      )
       if (!response.ok) {
         const value = (await response.json().catch(() => ({}))) as {
           error?: { code?: string; message?: string; details?: unknown }
@@ -91,18 +108,36 @@ export class Agent {
       return response
     })
   }
-  async request<T>(path: string, method = 'GET', body?: unknown, key?: string): Promise<T> {
-    const response = await this.raw(path, method, body === undefined ? undefined : JSON.stringify(body), {
-      ...(body === undefined ? {} : { 'content-type': 'application/json' }),
-      ...(key ? { 'idempotency-key': key } : {}),
-    })
-    return response.status === StatusCodes.NO_CONTENT ? (undefined as T) : (response.json() as Promise<T>)
+  async request<T>(
+    path: string,
+    method = 'GET',
+    body?: unknown,
+    key?: string,
+  ): Promise<T> {
+    const response = await this.raw(
+      path,
+      method,
+      body === undefined ? undefined : JSON.stringify(body),
+      {
+        ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+        ...(key ? { 'idempotency-key': key } : {}),
+      },
+    )
+    return response.status === StatusCodes.NO_CONTENT
+      ? (undefined as T)
+      : (response.json() as Promise<T>)
   }
   requireVersion() {
-    this.#version ??= this.request<{ apiVersion?: number }>('/_hermitbox/health')
+    this.#version ??= this.request<{ apiVersion?: number }>(
+      '/_hermitbox/health',
+    )
       .then((health) => {
         if ((health.apiVersion ?? 1) < SDK_DEFAULTS.agentVersion)
-          throw new HermitboxError(0, 'unsupported', 'This operation requires agent API version 2')
+          throw new HermitboxError(
+            0,
+            'unsupported',
+            'This operation requires agent API version 2',
+          )
       })
       .catch((error) => {
         this.#version = undefined
@@ -111,10 +146,16 @@ export class Agent {
     return this.#version
   }
   requireKernels(version: number) {
-    this.#kernels ??= this.request<{ kernelsVersion?: number }>('/_hermitbox/health')
+    this.#kernels ??= this.request<{ kernelsVersion?: number }>(
+      '/_hermitbox/health',
+    )
       .then((health) => {
         if ((health.kernelsVersion ?? 0) < version)
-          throw new HermitboxError(0, 'unsupported', 'This agent does not provide language kernels')
+          throw new HermitboxError(
+            0,
+            'unsupported',
+            'This agent does not provide language kernels',
+          )
       })
       .catch((error) => {
         this.#kernels = undefined
@@ -123,10 +164,16 @@ export class Agent {
     return this.#kernels
   }
   requireTools(version: number) {
-    this.#tools ??= this.request<{ toolsVersion?: number }>('/_hermitbox/health')
+    this.#tools ??= this.request<{ toolsVersion?: number }>(
+      '/_hermitbox/health',
+    )
       .then((health) => {
         if ((health.toolsVersion ?? 0) < version)
-          throw new HermitboxError(0, 'unsupported', 'This agent does not provide native tools')
+          throw new HermitboxError(
+            0,
+            'unsupported',
+            'This agent does not provide native tools',
+          )
       })
       .catch((error) => {
         this.#tools = undefined
@@ -162,38 +209,52 @@ export class Agent {
       {
         ...body,
         command,
-        ...(stdin === undefined ? {} : { stdin: typeof stdin === 'boolean' ? stdin : true }),
+        ...(stdin === undefined
+          ? {}
+          : { stdin: typeof stdin === 'boolean' ? stdin : true }),
         ...(value === undefined ? {} : { timeout: value }),
       },
       idempotencyKey ?? crypto.randomUUID(),
     )
     const handle = new Process(this, process)
     if (typeof stdin === 'string' || stdin instanceof Uint8Array) {
-      const bytes = typeof stdin === 'string' ? new TextEncoder().encode(stdin) : stdin
+      const bytes =
+        typeof stdin === 'string' ? new TextEncoder().encode(stdin) : stdin
       try {
-        for (let offset = 0; offset < bytes.byteLength; offset += SDK_DEFAULTS.stdinBytes)
-          await handle.stdin.write(bytes.subarray(offset, offset + SDK_DEFAULTS.stdinBytes))
+        for (
+          let offset = 0;
+          offset < bytes.byteLength;
+          offset += SDK_DEFAULTS.stdinBytes
+        )
+          await handle.stdin.write(
+            bytes.subarray(offset, offset + SDK_DEFAULTS.stdinBytes),
+          )
         await handle.stdin.close()
       } catch (error) {
         throw new HermitboxError(
           0,
           'stdin_failed',
           'Input delivery failed; inspect the process before deciding whether to stop it',
-          { processId: process.id, cause: error instanceof Error ? error.message : String(error) },
+          {
+            processId: process.id,
+            cause: error instanceof Error ? error.message : String(error),
+          },
         )
       }
     }
     return handle
   }
   async processes() {
-    return (await this.request<{ processes: AgentProcess[] }>('/_hermitbox/processes')).processes.map(
-      (view) => new Process(this, view),
-    )
+    return (
+      await this.request<{ processes: AgentProcess[] }>('/_hermitbox/processes')
+    ).processes.map((view) => new Process(this, view))
   }
   async process(id: string) {
     return new Process(
       this,
-      await this.request<AgentProcess>(`/_hermitbox/processes/${encodeURIComponent(id)}`),
+      await this.request<AgentProcess>(
+        `/_hermitbox/processes/${encodeURIComponent(id)}`,
+      ),
     )
   }
   expose(port: number) {
@@ -213,7 +274,8 @@ export class Agent {
     await this.socket(path, (socket) => {
       terminal = new Terminal(socket)
     })
-    if (!terminal) throw new HermitboxError(0, 'agent_socket', 'Terminal did not open')
+    if (!terminal)
+      throw new HermitboxError(0, 'agent_socket', 'Terminal did not open')
     if (options.cols !== undefined || options.rows !== undefined)
       terminal.resize(options.cols ?? 80, options.rows ?? 24)
     return terminal
@@ -237,7 +299,10 @@ export class Agent {
       socket.addEventListener('open', () => resolve(), { once: true })
       socket.addEventListener(
         'error',
-        () => reject(new HermitboxError(0, 'agent_socket', 'Agent websocket failed')),
+        () =>
+          reject(
+            new HermitboxError(0, 'agent_socket', 'Agent websocket failed'),
+          ),
         { once: true },
       )
     })
@@ -245,10 +310,13 @@ export class Agent {
   }
 }
 
-export function binaryBody(data: string | Uint8Array): string | Uint8Array<ArrayBuffer> {
+export function binaryBody(
+  data: string | Uint8Array,
+): string | Uint8Array<ArrayBuffer> {
   if (typeof data === 'string') return data
   const buffer = data.buffer
-  if (!(buffer instanceof ArrayBuffer)) throw new TypeError('Binary input requires ArrayBuffer storage')
+  if (!(buffer instanceof ArrayBuffer))
+    throw new TypeError('Binary input requires ArrayBuffer storage')
   return new Uint8Array(buffer, data.byteOffset, data.byteLength)
 }
 export function bytes(encoded: string) {
@@ -268,22 +336,29 @@ export async function* output(events: AsyncIterable<AgentEvent>) {
     if (event.type === 'output') {
       if (event.stream !== 'stdout' && event.stream !== 'stderr')
         throw new HermitboxError(0, 'agent_protocol', 'Unknown output stream')
-      const data = decoders[event.stream].decode(bytes(event.bytes), { stream: true })
+      const data = decoders[event.stream].decode(bytes(event.bytes), {
+        stream: true,
+      })
       if (data) yield { type: event.stream, data, truncated: false } as const
     } else if (event.type === 'exit') {
       for (const stream of ['stdout', 'stderr'] as const) {
         const data = decoders[stream].decode()
         if (data) yield { type: stream, data, truncated: false } as const
       }
-      if (event.result.stdoutTruncated) yield { type: 'stdout', data: '', truncated: true } as const
-      if (event.result.stderrTruncated) yield { type: 'stderr', data: '', truncated: true } as const
+      if (event.result.stdoutTruncated)
+        yield { type: 'stdout', data: '', truncated: true } as const
+      if (event.result.stderrTruncated)
+        yield { type: 'stderr', data: '', truncated: true } as const
       yield { type: 'exit', ...event.result } as const
     } else yield { type: 'stdout', data: '', truncated: true } as const
   }
 }
 export class Process {
   #agent: Agent
-  readonly stdin: { write: (data: string | Uint8Array) => Promise<void>; close: () => Promise<void> }
+  readonly stdin: {
+    write: (data: string | Uint8Array) => Promise<void>
+    close: () => Promise<void>
+  }
   constructor(
     agent: Agent,
     readonly view: AgentProcess,
@@ -310,7 +385,12 @@ export class Process {
   }
   waitForPort(
     port: number,
-    options: { mode?: 'http' | 'tcp'; path?: string; status?: number; timeout?: Duration } = {},
+    options: {
+      mode?: 'http' | 'tcp'
+      path?: string
+      status?: number
+      timeout?: Duration
+    } = {},
   ) {
     return this.#agent.requestV2<{ ready: true }>(this.path('/ready'), 'POST', {
       kind: 'port',
@@ -319,14 +399,23 @@ export class Process {
       timeout: seconds(options.timeout ?? SDK_DEFAULTS.runTimeoutSeconds),
     })
   }
-  waitForLog(pattern: string | RegExp, timeout: Duration = SDK_DEFAULTS.runTimeoutSeconds) {
+  waitForLog(
+    pattern: string | RegExp,
+    timeout: Duration = SDK_DEFAULTS.runTimeoutSeconds,
+  ) {
     if (pattern instanceof RegExp && pattern.flags)
-      throw new TypeError('Pass an unflagged regular expression or use inline regex flags')
-    return this.#agent.requestV2<{ matched: true }>(this.path('/ready'), 'POST', {
-      kind: 'log',
-      pattern: typeof pattern === 'string' ? pattern : pattern.source,
-      timeout: seconds(timeout),
-    })
+      throw new TypeError(
+        'Pass an unflagged regular expression or use inline regex flags',
+      )
+    return this.#agent.requestV2<{ matched: true }>(
+      this.path('/ready'),
+      'POST',
+      {
+        kind: 'log',
+        pattern: typeof pattern === 'string' ? pattern : pattern.source,
+        timeout: seconds(timeout),
+      },
+    )
   }
   waitForExit(timeout: Duration = SDK_DEFAULTS.runTimeoutSeconds) {
     return this.#agent.requestV2<AgentResult>(this.path('/ready'), 'POST', {
@@ -347,19 +436,28 @@ export class Process {
     return this.signal('KILL')
   }
   resize(cols: number, rows: number) {
-    return this.#agent.request<void>(this.path('/resize'), 'POST', { cols, rows })
+    return this.#agent.request<void>(this.path('/resize'), 'POST', {
+      cols,
+      rows,
+    })
   }
   async *events(signal?: AbortSignal) {
-    yield* ndjson<AgentEvent>(await this.#agent.raw(this.path('/output'), 'GET', undefined, {}, signal))
+    yield* ndjson<AgentEvent>(
+      await this.#agent.raw(this.path('/output'), 'GET', undefined, {}, signal),
+    )
   }
   async *stream() {
     for await (const event of output(this.events()))
-      if (event.type === 'stdout' || event.type === 'stderr') yield { stream: event.type, data: event.data }
+      if (event.type === 'stdout' || event.type === 'stderr')
+        yield { stream: event.type, data: event.data }
   }
   async *lines() {
     const rest = { stdout: '', stderr: '' }
     for await (const chunk of this.stream()) {
-      if (rest[chunk.stream].length + chunk.data.length > SDK_DEFAULTS.captureBytes)
+      if (
+        rest[chunk.stream].length + chunk.data.length >
+        SDK_DEFAULTS.captureBytes
+      )
         throw new HermitboxError(
           0,
           'line_too_long',
@@ -383,17 +481,28 @@ export class Terminal {
   private failure?: Error
   readonly stdin: { write: (data: string | Uint8Array) => void }
   constructor(readonly socket: WebSocket) {
-    this.stdin = { write: (data) => socket.send(JSON.stringify({ type: 'stdin', bytes: encoded(data) })) }
+    this.stdin = {
+      write: (data) =>
+        socket.send(JSON.stringify({ type: 'stdin', bytes: encoded(data) })),
+    }
     socket.addEventListener('message', (event) => {
       try {
         this.pending.push(JSON.parse(String(event.data)) as AgentEvent)
       } catch {
-        this.failure = new HermitboxError(0, 'agent_protocol', 'Invalid terminal frame')
+        this.failure = new HermitboxError(
+          0,
+          'agent_protocol',
+          'Invalid terminal frame',
+        )
         socket.close()
         this.ended = true
       }
       if (this.pending.length > 128) {
-        this.failure = new HermitboxError(0, 'agent_backpressure', 'Terminal consumer fell behind')
+        this.failure = new HermitboxError(
+          0,
+          'agent_backpressure',
+          'Terminal consumer fell behind',
+        )
         socket.close()
         this.ended = true
       }
@@ -427,6 +536,7 @@ export class Terminal {
   }
   async *stream() {
     for await (const event of output(this.events()))
-      if (event.type === 'stdout' || event.type === 'stderr') yield { stream: event.type, data: event.data }
+      if (event.type === 'stdout' || event.type === 'stderr')
+        yield { stream: event.type, data: event.data }
   }
 }

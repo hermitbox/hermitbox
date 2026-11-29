@@ -13,10 +13,16 @@ import { afterEach, beforeEach, expect, setSystemTime, test } from 'bun:test'
 import { createHash } from 'node:crypto'
 import { StatusCodes } from 'http-status-codes'
 import { MINUTE_MS, MINUTE_S } from '../../../control/src/durations.ts'
-import { type Bucket, MAX_INPUT_BYTES, mirror, type Platform } from '../src/index.ts'
+import {
+  type Bucket,
+  MAX_INPUT_BYTES,
+  mirror,
+  type Platform,
+} from '../src/index.ts'
 import { Keys, POLICY } from '../src/oidc.ts'
 
-const sha256 = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex')
+const sha256 = (bytes: Uint8Array) =>
+  createHash('sha256').update(bytes).digest('hex')
 const BYTES = new TextEncoder().encode('pinned upstream archive\u0000')
 const DIGEST = sha256(BYTES)
 const ORIGIN = 'https://cache.hbx.sh'
@@ -36,10 +42,17 @@ class MemoryBucket implements Bucket {
   async get(key: string) {
     const found = this.objects.get(key)
     return found
-      ? { size: found.byteLength, body: new Response(found).body as ReadableStream<Uint8Array> }
+      ? {
+          size: found.byteLength,
+          body: new Response(found).body as ReadableStream<Uint8Array>,
+        }
       : null
   }
-  async put(key: string, value: ReadableStream<Uint8Array>, options: { sha256: string }) {
+  async put(
+    key: string,
+    value: ReadableStream<Uint8Array>,
+    options: { sha256: string },
+  ) {
     this.puts += 1
     const bytes = await collect(value)
     if (sha256(bytes) !== options.sha256)
@@ -73,7 +86,8 @@ const platform: Platform = {
         controller.enqueue(chunk)
       },
       flush() {
-        if (seen !== length) throw new Error(`FixedLengthStream did not see all expected bytes`)
+        if (seen !== length)
+          throw new Error(`FixedLengthStream did not see all expected bytes`)
       },
     })
   },
@@ -105,7 +119,16 @@ beforeEach(async () => {
   const keys = new Keys(POLICY.jwks, async (url) => {
     fetched.push(url)
     return Response.json({
-      keys: [{ kty: jwk.kty, n: jwk.n, e: jwk.e, kid: KID, alg: 'RS256', use: 'sig' }],
+      keys: [
+        {
+          kty: jwk.kty,
+          n: jwk.n,
+          e: jwk.e,
+          kid: KID,
+          alg: 'RS256',
+          use: 'sig',
+        },
+      ],
     })
   })
   bucket = new MemoryBucket()
@@ -116,9 +139,13 @@ afterEach(() => {
   setSystemTime()
 })
 
-const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url')
+const encode = (value: unknown) =>
+  Buffer.from(JSON.stringify(value)).toString('base64url')
 
-async function token(claims: Record<string, unknown> = {}, header: Record<string, unknown> = {}) {
+async function token(
+  claims: Record<string, unknown> = {},
+  header: Record<string, unknown> = {},
+) {
   const seconds = Math.floor(now / 1000)
   const body = {
     iss: POLICY.issuer,
@@ -132,7 +159,11 @@ async function token(claims: Record<string, unknown> = {}, header: Record<string
     ...claims,
   }
   const signed = `${encode({ alg: 'RS256', typ: 'JWT', kid: KID, ...header })}.${encode(body)}`
-  const signature = await crypto.subtle.sign('RSASSA-PKCS1-v1_5', signer, new TextEncoder().encode(signed))
+  const signature = await crypto.subtle.sign(
+    'RSASSA-PKCS1-v1_5',
+    signer,
+    new TextEncoder().encode(signed),
+  )
   return `${signed}.${Buffer.from(signature).toString('base64url')}`
 }
 
@@ -167,7 +198,9 @@ test('a kept input is served immutable under its digest, GET and HEAD alike', as
   expect(new Uint8Array(await got.arrayBuffer())).toEqual(BYTES)
   expect(got.headers.get('Content-Type')).toBe('application/octet-stream')
   expect(got.headers.get('Content-Length')).toBe(String(BYTES.byteLength))
-  expect(got.headers.get('Cache-Control')).toBe('public, max-age=31536000, immutable')
+  expect(got.headers.get('Cache-Control')).toBe(
+    'public, max-age=31536000, immutable',
+  )
   expect(got.headers.get('ETag')).toBe(`"${DIGEST}"`)
   const head = await ask(`/sha256/${DIGEST}`, 'HEAD')
   expect(head.status).toBe(StatusCodes.OK)
@@ -177,7 +210,9 @@ test('a kept input is served immutable under its digest, GET and HEAD alike', as
 
 test('nothing but a lowercase digest path is served', async () => {
   expect((await ask(`/sha256/${DIGEST}`)).status).toBe(StatusCodes.NOT_FOUND)
-  expect((await ask(`/sha256/${DIGEST}`, 'HEAD')).status).toBe(StatusCodes.NOT_FOUND)
+  expect((await ask(`/sha256/${DIGEST}`, 'HEAD')).status).toBe(
+    StatusCodes.NOT_FOUND,
+  )
   bucket.objects.set(`sha256/${DIGEST}`, BYTES)
   for (const path of [
     '/',
@@ -211,7 +246,9 @@ test('other bytes are removed even where the store does not check the digest its
     return {}
   }
   bucket = careless
-  expect((await put(new TextEncoder().encode('other bytes'))).status).toBe(StatusCodes.BAD_REQUEST)
+  expect((await put(new TextEncoder().encode('other bytes'))).status).toBe(
+    StatusCodes.BAD_REQUEST,
+  )
   expect(careless.objects.size).toBe(0)
 })
 
@@ -222,7 +259,9 @@ test('a write is idempotent: a kept input is answered without writing again', as
 })
 
 test('a body over the limit, or longer than it declared, is refused', async () => {
-  const declared = await put(BYTES, DIGEST, undefined, { 'Content-Length': String(MAX_INPUT_BYTES + 1) })
+  const declared = await put(BYTES, DIGEST, undefined, {
+    'Content-Length': String(MAX_INPUT_BYTES + 1),
+  })
   expect(declared.status).toBe(StatusCodes.REQUEST_TOO_LONG)
   expect(bucket.puts).toBe(0)
   const body = new ReadableStream<Uint8Array>({
@@ -236,7 +275,10 @@ test('a body over the limit, or longer than it declared, is refused', async () =
     new Request(`${ORIGIN}/sha256/${DIGEST}`, {
       method: 'PUT',
       body,
-      headers: { Authorization: `Bearer ${await token()}`, 'Content-Length': String(BYTES.byteLength) },
+      headers: {
+        Authorization: `Bearer ${await token()}`,
+        'Content-Length': String(BYTES.byteLength),
+      },
     }),
     { INPUTS: bucket },
   )
@@ -249,7 +291,9 @@ test('a write names its length', async () => {
     method: 'PUT',
     headers: { Authorization: `Bearer ${await token()}` },
   })
-  expect((await worker.fetch(request, { INPUTS: bucket })).status).toBe(StatusCodes.LENGTH_REQUIRED)
+  expect((await worker.fetch(request, { INPUTS: bucket })).status).toBe(
+    StatusCodes.LENGTH_REQUIRED,
+  )
 })
 
 test('a write without a token, or with one that proves nothing, is unauthenticated', async () => {
@@ -273,12 +317,17 @@ test('a write without a token, or with one that proves nothing, is unauthenticat
     'no audience': await token({ aud: undefined }),
     'an expired token': await token({ exp: seconds - 2 * MINUTE_S }),
     'a token not valid yet': await token({ nbf: seconds + 2 * MINUTE_S }),
-    'a token issued in the future': await token({ iat: seconds + 2 * MINUTE_S }),
+    'a token issued in the future': await token({
+      iat: seconds + 2 * MINUTE_S,
+    }),
     'a token with no expiry': await token({ exp: undefined }),
   }
   for (const [name, bearer] of Object.entries(refused)) {
     const answer = await put(BYTES, DIGEST, bearer)
-    expect({ name, status: answer.status }).toEqual({ name, status: StatusCodes.UNAUTHORIZED })
+    expect({ name, status: answer.status }).toEqual({
+      name,
+      status: StatusCodes.UNAUTHORIZED,
+    })
   }
   expect(bucket.puts).toBe(0)
 })
@@ -294,17 +343,25 @@ test('only a push or dispatch run of main of hermitbox/hermitbox may write', asy
   }
   for (const [name, claims] of Object.entries(forbidden)) {
     const answer = await put(BYTES, DIGEST, await token(claims))
-    expect({ name, status: answer.status }).toEqual({ name, status: StatusCodes.FORBIDDEN })
+    expect({ name, status: answer.status }).toEqual({
+      name,
+      status: StatusCodes.FORBIDDEN,
+    })
   }
   expect(bucket.puts).toBe(0)
-  expect((await put(BYTES, DIGEST, await token({ event_name: 'workflow_dispatch' }))).status).toBe(
-    StatusCodes.OK,
-  )
+  expect(
+    (await put(BYTES, DIGEST, await token({ event_name: 'workflow_dispatch' })))
+      .status,
+  ).toBe(StatusCodes.OK)
 })
 
 test('a small clock difference is allowed', async () => {
   const seconds = Math.floor(now / 1000)
-  const skewed = await token({ iat: seconds + 30, nbf: seconds + 30, exp: seconds - 30 })
+  const skewed = await token({
+    iat: seconds + 30,
+    nbf: seconds + 30,
+    exp: seconds - 30,
+  })
   expect((await put(BYTES, DIGEST, skewed)).status).toBe(StatusCodes.OK)
 })
 

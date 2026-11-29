@@ -107,7 +107,10 @@ pub struct Metrics {
 }
 
 fn op_buckets() -> impl Iterator<Item = f64> {
-    [0.005, 0.01, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0, 30.0, 60.0, 120.0].into_iter()
+    [
+        0.005, 0.01, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0, 30.0, 60.0, 120.0,
+    ]
+    .into_iter()
 }
 
 impl Default for Metrics {
@@ -120,7 +123,8 @@ impl Metrics {
     pub fn new() -> Self {
         let mut registry = Registry::default();
         let operations = Family::<OpLabels, Counter>::default();
-        let operation_seconds = Family::<OpOnly, Histogram>::new_with_constructor(|| Histogram::new(op_buckets()));
+        let operation_seconds =
+            Family::<OpOnly, Histogram>::new_with_constructor(|| Histogram::new(op_buckets()));
         let http_requests = Family::<HttpLabels, Counter>::default();
         let auth_failures = Family::<Reason, Counter>::default();
         let reconciles = Family::<Outcome, Counter>::default();
@@ -145,30 +149,102 @@ impl Metrics {
         let snapshot_bytes = Gauge::default();
 
         let metrics = registry.sub_registry_with_prefix("hermitboxd");
-        metrics.register("operations", "Workload operations by kind and outcome", operations.clone());
-        metrics.register("operation_duration_seconds", "Time per workload operation", operation_seconds.clone());
-        metrics.register("http_requests", "API requests by route and status", http_requests.clone());
-        metrics.register("auth_failures", "Refused TLS handshakes and unauthorized identities", auth_failures.clone());
-        metrics.register("reconciles", "Reconciliation passes by outcome", reconciles.clone());
-        metrics.register("reconcile_duration_seconds", "Time per reconciliation pass", reconcile_seconds.clone());
-        metrics.register("runtime_events", "Container runtime events seen, by action", runtime_events.clone());
-        metrics.register("info", "hermitboxd version, protocol and node identity", info.clone());
-        metrics.register("uptime_seconds", "Seconds since hermitboxd started", uptime.clone());
+        metrics.register(
+            "operations",
+            "Workload operations by kind and outcome",
+            operations.clone(),
+        );
+        metrics.register(
+            "operation_duration_seconds",
+            "Time per workload operation",
+            operation_seconds.clone(),
+        );
+        metrics.register(
+            "http_requests",
+            "API requests by route and status",
+            http_requests.clone(),
+        );
+        metrics.register(
+            "auth_failures",
+            "Refused TLS handshakes and unauthorized identities",
+            auth_failures.clone(),
+        );
+        metrics.register(
+            "reconciles",
+            "Reconciliation passes by outcome",
+            reconciles.clone(),
+        );
+        metrics.register(
+            "reconcile_duration_seconds",
+            "Time per reconciliation pass",
+            reconcile_seconds.clone(),
+        );
+        metrics.register(
+            "runtime_events",
+            "Container runtime events seen, by action",
+            runtime_events.clone(),
+        );
+        metrics.register(
+            "info",
+            "hermitboxd version, protocol and node identity",
+            info.clone(),
+        );
+        metrics.register(
+            "uptime_seconds",
+            "Seconds since hermitboxd started",
+            uptime.clone(),
+        );
         metrics.register(
             "docker_up",
             "1 when the container runtime answered last time it was asked",
             docker_up.clone(),
         );
         metrics.register("workloads", "Workloads by state", workloads.clone());
-        metrics.register("ports_allocated", "Host ports held by workloads", ports_allocated.clone());
-        metrics.register("ports_capacity", "Host ports this node may hand out, per protocol", ports_capacity.clone());
-        metrics.register("issues", "Open reconciliation issues, host and workload", issues.clone());
-        metrics.register("workload_memory_working_set_bytes", "Memory in use per workload", workload_memory.clone());
-        metrics.register("workload_cpu_cores", "Cores in use per workload over the last sample", workload_cpu.clone());
-        metrics.register("workload_data_bytes", "Data on disk per workload", workload_disk.clone());
-        metrics.register("process_resident_memory_bytes", "hermitboxd's own resident memory", daemon_rss.clone());
-        metrics.register("process_cpu_seconds", "hermitboxd's own CPU time", daemon_cpu.clone());
-        metrics.register("heartbeats", "Heartbeats to the control plane, by outcome (fleet mode)", heartbeats.clone());
+        metrics.register(
+            "ports_allocated",
+            "Host ports held by workloads",
+            ports_allocated.clone(),
+        );
+        metrics.register(
+            "ports_capacity",
+            "Host ports this node may hand out, per protocol",
+            ports_capacity.clone(),
+        );
+        metrics.register(
+            "issues",
+            "Open reconciliation issues, host and workload",
+            issues.clone(),
+        );
+        metrics.register(
+            "workload_memory_working_set_bytes",
+            "Memory in use per workload",
+            workload_memory.clone(),
+        );
+        metrics.register(
+            "workload_cpu_cores",
+            "Cores in use per workload over the last sample",
+            workload_cpu.clone(),
+        );
+        metrics.register(
+            "workload_data_bytes",
+            "Data on disk per workload",
+            workload_disk.clone(),
+        );
+        metrics.register(
+            "process_resident_memory_bytes",
+            "hermitboxd's own resident memory",
+            daemon_rss.clone(),
+        );
+        metrics.register(
+            "process_cpu_seconds",
+            "hermitboxd's own CPU time",
+            daemon_cpu.clone(),
+        );
+        metrics.register(
+            "heartbeats",
+            "Heartbeats to the control plane, by outcome (fleet mode)",
+            heartbeats.clone(),
+        );
         metrics.register(
             "fleet_contact_age_seconds",
             "Seconds since the control plane last answered a heartbeat (fleet mode; -1 before the first)",
@@ -179,7 +255,11 @@ impl Metrics {
             "Seconds this node may still restart a failed workload on its own (fleet mode; -1 without a lease)",
             fleet_lease.clone(),
         );
-        metrics.register("certificate_renewals", "Certificate renewals, by outcome (fleet mode)", renewals.clone());
+        metrics.register(
+            "certificate_renewals",
+            "Certificate renewals, by outcome (fleet mode)",
+            renewals.clone(),
+        );
         metrics.register(
             "snapshot_bytes",
             "Disk local snapshots hold, as their files count it",
@@ -225,47 +305,84 @@ impl Metrics {
                 | NodeError::NotFound(_)
                 | NodeError::SnapshotNotFound(_),
             ) => "refused",
-            Err(NodeError::Conflict { .. } | NodeError::ConfirmationRequired | NodeError::IdempotencyMismatch) => {
-                "refused"
-            }
-            Err(NodeError::InsufficientCapacity(_) | NodeError::InsufficientDisk(_) | NodeError::NoFreePorts(_)) => {
-                "full"
-            }
+            Err(
+                NodeError::Conflict { .. }
+                | NodeError::ConfirmationRequired
+                | NodeError::IdempotencyMismatch,
+            ) => "refused",
+            Err(
+                NodeError::InsufficientCapacity(_)
+                | NodeError::InsufficientDisk(_)
+                | NodeError::NoFreePorts(_),
+            ) => "full",
             Err(NodeError::RuntimeUnavailable(_)) => "runtime_unavailable",
             Err(_) => "error",
         };
-        self.operations.get_or_create(&OpLabels { op: op.into(), outcome: outcome.into() }).inc();
-        self.operation_seconds.get_or_create(&OpOnly { op: op.into() }).observe(took.as_secs_f64());
+        self.operations
+            .get_or_create(&OpLabels {
+                op: op.into(),
+                outcome: outcome.into(),
+            })
+            .inc();
+        self.operation_seconds
+            .get_or_create(&OpOnly { op: op.into() })
+            .observe(took.as_secs_f64());
     }
 
     /// A request the API answered. A client may send any token as its method, and every new label
     /// value is a series kept for good, so only the usual methods are named (`method_label`).
     pub(crate) fn http(&self, method: &Method, route: &str, status: u16) {
         let method = method_label(method).into();
-        self.http_requests.get_or_create(&HttpLabels { method, route: route.into(), status: status.to_string() }).inc();
+        self.http_requests
+            .get_or_create(&HttpLabels {
+                method,
+                route: route.into(),
+                status: status.to_string(),
+            })
+            .inc();
     }
 
     pub(crate) fn auth_failure(&self, reason: &str) {
-        self.auth_failures.get_or_create(&Reason { reason: reason.into() }).inc();
+        self.auth_failures
+            .get_or_create(&Reason {
+                reason: reason.into(),
+            })
+            .inc();
     }
 
     pub(crate) fn reconcile(&self, ok: bool, took: Duration) {
-        self.reconciles.get_or_create(&Outcome { outcome: if ok { "ok" } else { "error" }.into() }).inc();
+        self.reconciles
+            .get_or_create(&Outcome {
+                outcome: if ok { "ok" } else { "error" }.into(),
+            })
+            .inc();
         self.reconcile_seconds.observe(took.as_secs_f64());
     }
 
     pub(crate) fn heartbeat(&self, ok: bool) {
-        self.heartbeats.get_or_create(&Outcome { outcome: if ok { "ok" } else { "error" }.into() }).inc();
+        self.heartbeats
+            .get_or_create(&Outcome {
+                outcome: if ok { "ok" } else { "error" }.into(),
+            })
+            .inc();
     }
 
     pub(crate) fn renewal(&self, ok: bool) {
-        self.renewals.get_or_create(&Outcome { outcome: if ok { "ok" } else { "error" }.into() }).inc();
+        self.renewals
+            .get_or_create(&Outcome {
+                outcome: if ok { "ok" } else { "error" }.into(),
+            })
+            .inc();
     }
 
     pub(crate) fn runtime_event(&self, action: &str) {
         // Health events carry their result after a colon; exec events their command.
         let action = action.split(':').next().unwrap_or(action).trim();
-        self.runtime_events.get_or_create(&ActionLabel { action: action.into() }).inc();
+        self.runtime_events
+            .get_or_create(&ActionLabel {
+                action: action.into(),
+            })
+            .inc();
     }
 
     /// Sets the state gauges from the manager, then encodes everything.
@@ -282,7 +399,11 @@ impl Metrics {
         self.uptime.set(manager.uptime().as_secs_f64());
         self.docker_up.set(i64::from(manager.docker_up()));
         for (state, count) in manager.workloads_by_state() {
-            self.workloads.get_or_create(&StateLabel { state: state.as_str().into() }).set(gauge(count));
+            self.workloads
+                .get_or_create(&StateLabel {
+                    state: state.as_str().into(),
+                })
+                .set(gauge(count));
         }
         let (allocated, capacity) = manager.ports_usage();
         self.ports_allocated.set(i64::from(allocated));
@@ -292,7 +413,9 @@ impl Metrics {
         self.workload_cpu.clear();
         self.workload_disk.clear();
         for sample in manager.workload_samples() {
-            let label = WorkloadLabel { workload: sample.id };
+            let label = WorkloadLabel {
+                workload: sample.id,
+            };
             if let Some(m) = sample.memory_bytes {
                 self.workload_memory.get_or_create(&label).set(gauge(m));
             }
@@ -310,9 +433,12 @@ impl Metrics {
         if let Some(cpu) = process.cpu_seconds {
             self.daemon_cpu.set(cpu);
         }
-        self.fleet_contact_age.set(manager.fleet_contact_age().unwrap_or(-1.0));
-        self.fleet_lease.set(manager.lease_remaining().map_or(-1.0, |d| d.as_secs_f64()));
-        self.snapshot_bytes.set(gauge(manager.snapshot_bytes().unwrap_or(0)));
+        self.fleet_contact_age
+            .set(manager.fleet_contact_age().unwrap_or(-1.0));
+        self.fleet_lease
+            .set(manager.lease_remaining().map_or(-1.0, |d| d.as_secs_f64()));
+        self.snapshot_bytes
+            .set(gauge(manager.snapshot_bytes().unwrap_or(0)));
         let mut out = String::new();
         encode(&mut out, &self.registry).expect("writing to a String");
         out
@@ -349,7 +475,11 @@ mod tests {
         assert_eq!(method_label(&Method::GET), "GET");
         assert_eq!(method_label(&Method::PATCH), "PATCH");
         assert_eq!(method_label(&Method::from_bytes(b"FOO").unwrap()), "other");
-        assert_eq!(method_label(&Method::from_bytes(b"get").unwrap()), "other", "methods are case-sensitive");
+        assert_eq!(
+            method_label(&Method::from_bytes(b"get").unwrap()),
+            "other",
+            "methods are case-sensitive"
+        );
     }
 
     #[test]
@@ -358,8 +488,13 @@ mod tests {
         let mut text = String::new();
         prometheus_client::encoding::text::encode(&mut text, &metrics.registry).unwrap();
         let value = |name: &str| {
-            text.lines().find_map(|line| line.strip_prefix(name)).map(|value| value.parse::<f64>().unwrap())
+            text.lines()
+                .find_map(|line| line.strip_prefix(name))
+                .map(|value| value.parse::<f64>().unwrap())
         };
-        assert_eq!(value("hermitboxd_fleet_lease_remaining_seconds "), Some(metrics.fleet_lease.get()));
+        assert_eq!(
+            value("hermitboxd_fleet_lease_remaining_seconds "),
+            Some(metrics.fleet_lease.get())
+        );
     }
 }

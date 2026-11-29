@@ -39,8 +39,15 @@ pub(crate) fn config(dir: &Path, extra: &str) -> Config {
     // Data goes to the test's own user, so these tests run without root. On a host it goes to the
     // workloads' user, never root: tests/docker.rs says so, and checks it, as root. Root may not own
     // a workload's data, so a test run as root gives it to the workloads' user, as a host does.
-    let (uid, gid) = (rustix::process::getuid().as_raw(), rustix::process::getgid().as_raw());
-    let owner = if uid == 0 { String::new() } else { format!("data_owner = \"{uid}:{gid}\"") };
+    let (uid, gid) = (
+        rustix::process::getuid().as_raw(),
+        rustix::process::getgid().as_raw(),
+    );
+    let owner = if uid == 0 {
+        String::new()
+    } else {
+        format!("data_owner = \"{uid}:{gid}\"")
+    };
     let text = format!(
         r#"
 node_id = "test-node"
@@ -68,9 +75,12 @@ port_quarantine_seconds = 600
     );
     // A test's own TOML is merged over the base, table by table.
     let mut base: toml::Table = toml::from_str(&text).unwrap();
-    let extra: toml::Table = toml::from_str(extra).unwrap_or_else(|e| panic!("test config: {e}\n{extra}"));
+    let extra: toml::Table =
+        toml::from_str(extra).unwrap_or_else(|e| panic!("test config: {e}\n{extra}"));
     merge(&mut base, extra);
-    let config: Config = base.try_into().unwrap_or_else(|e| panic!("test config: {e}"));
+    let config: Config = base
+        .try_into()
+        .unwrap_or_else(|e| panic!("test config: {e}"));
     config.validate().unwrap();
     config
 }
@@ -103,7 +113,11 @@ pub(crate) async fn fixture(extra: &str) -> Fixture {
 }
 
 /// A manager over an existing directory and runtime: a "restarted daemon" is another one.
-pub(crate) fn manager_on(dir: &Path, runtime: Arc<dyn ContainerRuntime>, extra: &str) -> Arc<Manager> {
+pub(crate) fn manager_on(
+    dir: &Path,
+    runtime: Arc<dyn ContainerRuntime>,
+    extra: &str,
+) -> Arc<Manager> {
     manager_probed(dir, runtime, extra, Arc::new(|_, _| true))
 }
 
@@ -149,14 +163,20 @@ pub(crate) fn spec_with(f: impl FnOnce(&mut serde_json::Value)) -> WorkloadSpec 
 /// Looks every 25 ms until `look` says what a test waits for has happened, for up to 30 s: time
 /// enough for a slow CI runner. A test that waits in vain fails with what it last saw rather than
 /// hanging. `look` answers whether it has, and what it saw.
-pub(crate) async fn eventually<T: std::fmt::Debug>(what: &str, mut look: impl AsyncFnMut() -> (bool, T)) -> T {
+pub(crate) async fn eventually<T: std::fmt::Debug>(
+    what: &str,
+    mut look: impl AsyncFnMut() -> (bool, T),
+) -> T {
     let deadline = Instant::now() + Duration::from_secs(30);
     loop {
         let (happened, seen) = look().await;
         if happened {
             return seen;
         }
-        assert!(Instant::now() < deadline, "timed out waiting for {what}; last saw {seen:#?}");
+        assert!(
+            Instant::now() < deadline,
+            "timed out waiting for {what}; last saw {seen:#?}"
+        );
         tokio::time::sleep(Duration::from_millis(25)).await;
     }
 }
@@ -188,8 +208,13 @@ pub(crate) fn pki(dir: &Path) -> Pki {
     std::fs::create_dir_all(&tls).unwrap();
     let ca = certs::authority("test CA").unwrap();
     std::fs::write(tls.join("ca.pem"), &ca.pem).unwrap();
-    let (cert, key) =
-        certs::leaf(&ca, &["localhost".into()], &["127.0.0.1".parse().unwrap()], certs::Role::Server).unwrap();
+    let (cert, key) = certs::leaf(
+        &ca,
+        &["localhost".into()],
+        &["127.0.0.1".parse().unwrap()],
+        certs::Role::Server,
+    )
+    .unwrap();
     std::fs::write(tls.join("node.pem"), &cert).unwrap();
     write_key(&tls.join("node.key"), &key);
     Pki { dir: tls, ca }
@@ -198,7 +223,13 @@ pub(crate) fn pki(dir: &Path) -> Pki {
 fn write_key(path: &Path, key: &str) {
     use std::io::Write;
     use std::os::unix::fs::OpenOptionsExt;
-    let mut f = std::fs::OpenOptions::new().create(true).truncate(true).write(true).mode(0o600).open(path).unwrap();
+    let mut f = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(true)
+        .write(true)
+        .mode(0o600)
+        .open(path)
+        .unwrap();
     f.write_all(key.as_bytes()).unwrap();
 }
 
@@ -238,8 +269,13 @@ pub(crate) async fn serve_with(manager: Arc<Manager>, handshakes: api::Handshake
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     let cancel = CancellationToken::new();
-    let app = api::router(AppState { manager: manager.clone() }, config.api.max_body_bytes)
-        .expect("configure node request tracing");
+    let app = api::router(
+        AppState {
+            manager: manager.clone(),
+        },
+        config.api.max_body_bytes,
+    )
+    .expect("configure node request tracing");
     let task = tokio::spawn(api::serve_tls(
         listener,
         tls,
@@ -247,7 +283,10 @@ pub(crate) async fn serve_with(manager: Arc<Manager>, handshakes: api::Handshake
         app,
         manager,
         cancel.clone(),
-        api::Bounds { grace: Duration::from_secs(2), handshakes },
+        api::Bounds {
+            grace: Duration::from_secs(2),
+            handshakes,
+        },
     ));
     Server { addr, cancel, task }
 }
@@ -260,10 +299,14 @@ pub(crate) struct Response {
 
 impl Response {
     pub(crate) fn json(&self) -> serde_json::Value {
-        serde_json::from_slice(&self.body).unwrap_or_else(|e| panic!("{e}: {}", String::from_utf8_lossy(&self.body)))
+        serde_json::from_slice(&self.body)
+            .unwrap_or_else(|e| panic!("{e}: {}", String::from_utf8_lossy(&self.body)))
     }
     pub(crate) fn code(&self) -> String {
-        self.json()["error"]["code"].as_str().unwrap_or_default().to_owned()
+        self.json()["error"]["code"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned()
     }
 }
 
@@ -284,14 +327,19 @@ pub(crate) async fn tls_over(
         .with_root_certificates(roots);
     let config = match identity {
         Some(id) => {
-            let chain: Vec<_> = CertificateDer::pem_slice_iter(id.cert.as_bytes()).map(Result::unwrap).collect();
+            let chain: Vec<_> = CertificateDer::pem_slice_iter(id.cert.as_bytes())
+                .map(Result::unwrap)
+                .collect();
             let key = PrivateKeyDer::from_pem_slice(id.key.as_bytes()).unwrap();
             builder.with_client_auth_cert(chain, key).unwrap()
         }
         None => builder.with_no_client_auth(),
     };
     let connector = tokio_rustls::TlsConnector::from(Arc::new(config));
-    connector.connect(ServerName::try_from("localhost").unwrap(), tcp).await.map_err(|e| e.to_string())
+    connector
+        .connect(ServerName::try_from("localhost").unwrap(), tcp)
+        .await
+        .map_err(|e| e.to_string())
 }
 
 /// One HTTPS request as `identity` (or anonymously). Err is a refused handshake.
@@ -304,23 +352,41 @@ pub(crate) async fn request(
     headers: &[(&str, &str)],
     body: Option<Vec<u8>>,
 ) -> Result<Response, String> {
-    let tcp = tokio::net::TcpStream::connect(addr).await.map_err(|e| e.to_string())?;
+    let tcp = tokio::net::TcpStream::connect(addr)
+        .await
+        .map_err(|e| e.to_string())?;
     let tls = tls_over(tcp, ca_pem, identity).await?;
-    let (mut sender, conn) =
-        hyper::client::conn::http1::handshake(TokioIo::new(tls)).await.map_err(|e| e.to_string())?;
+    let (mut sender, conn) = hyper::client::conn::http1::handshake(TokioIo::new(tls))
+        .await
+        .map_err(|e| e.to_string())?;
     tokio::spawn(conn);
-    let mut req = hyper::Request::builder().method(method).uri(path).header("host", "localhost");
+    let mut req = hyper::Request::builder()
+        .method(method)
+        .uri(path)
+        .header("host", "localhost");
     for (k, v) in headers {
         req = req.header(*k, *v);
     }
     if body.is_some() {
         req = req.header(hyper::header::CONTENT_TYPE, "application/json");
     }
-    let req = req.body(Full::new(Bytes::from(body.unwrap_or_default()))).unwrap();
+    let req = req
+        .body(Full::new(Bytes::from(body.unwrap_or_default())))
+        .unwrap();
     // With TLS 1.3 a refused client certificate surfaces on the first read, not the handshake.
     let response = sender.send_request(req).await.map_err(|e| e.to_string())?;
     let status = response.status();
     let headers = response.headers().clone();
-    let body = response.into_body().collect().await.map_err(|e| e.to_string())?.to_bytes().to_vec();
-    Ok(Response { status, headers, body })
+    let body = response
+        .into_body()
+        .collect()
+        .await
+        .map_err(|e| e.to_string())?
+        .to_bytes()
+        .to_vec();
+    Ok(Response {
+        status,
+        headers,
+        body,
+    })
 }

@@ -16,7 +16,11 @@ const destination = z.object({ host, service, outcome })
 const incoming = z.object({
   truncated: z.boolean(),
   destinations: z
-    .array(destination.extend({ lastSeenMs: z.number().int().min(0).max(253402300799999) }))
+    .array(
+      destination.extend({
+        lastSeenMs: z.number().int().min(0).max(253402300799999),
+      }),
+    )
     .max(64),
 })
 export const networkHistorySchema = z.object({
@@ -26,11 +30,22 @@ export const networkHistorySchema = z.object({
 })
 
 /** Executed under the heartbeat's node lock. A snapshot can recur across many heartbeats. */
-export async function recordNetworkHistory(db: Queryable, node: string, copies: WorkloadReport[]) {
+export async function recordNetworkHistory(
+  db: Queryable,
+  node: string,
+  copies: WorkloadReport[],
+) {
   const observations = copies.flatMap((copy) => {
-    if (!copy.hostnameGateway || copy.epoch === null || copy.supersededBy !== null) return []
+    if (
+      !copy.hostnameGateway ||
+      copy.epoch === null ||
+      copy.supersededBy !== null
+    )
+      return []
     const parsed = incoming.safeParse(copy.hostnameGateway)
-    return parsed.success ? [{ id: copy.id, epoch: copy.epoch, ...parsed.data }] : []
+    return parsed.success
+      ? [{ id: copy.id, epoch: copy.epoch, ...parsed.data }]
+      : []
   })
   if (!observations.length) return
   const owned = await rows<{ workload: string; epoch: string }>(

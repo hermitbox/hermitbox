@@ -13,7 +13,13 @@ use hermitbox_agent::{
 use serde_json::{Value, json};
 use std::{sync::Arc, time::Instant};
 
-async fn request(client: &reqwest::Client, origin: &str, token: &str, path: &str, body: Value) -> String {
+async fn request(
+    client: &reqwest::Client,
+    origin: &str,
+    token: &str,
+    path: &str,
+    body: Value,
+) -> String {
     let response = client
         .post(format!("{origin}{path}"))
         .bearer_auth(token)
@@ -28,8 +34,14 @@ async fn request(client: &reqwest::Client, origin: &str, token: &str, path: &str
     text
 }
 fn checked(text: &str, mime: &str) {
-    let events: Vec<Value> = text.lines().map(|line| serde_json::from_str(line).unwrap()).collect();
-    assert!(events.iter().any(|event| event["data"].get(mime).is_some()), "{text}");
+    let events: Vec<Value> = text
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert!(
+        events.iter().any(|event| event["data"].get(mime).is_some()),
+        "{text}"
+    );
     assert_eq!(events.last().unwrap()["status"], "ok");
 }
 #[tokio::main]
@@ -64,9 +76,13 @@ async fn main() {
         key,
         data: DataDir::open(dir.path()).unwrap(),
         processes: Processes::new(dir.path().into(), "HERMITBOX_BENCH_SECRET".into()),
-        ports: Ports::bind("bench".into(), "example.test".into(), 0).await.unwrap(),
+        ports: Ports::bind("bench".into(), "example.test".into(), 0)
+            .await
+            .unwrap(),
     });
-    let listener = tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+    let listener = tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))
+        .await
+        .unwrap();
     let origin = format!("http://{}", listener.local_addr().unwrap());
     let server = tokio::spawn(
         axum::serve(
@@ -79,11 +95,15 @@ async fn main() {
     );
     let client = reqwest::Client::new();
     let mut samples = serde_json::Map::new();
-    let count = std::env::var("HERMITBOX_BENCH_N").map_or(30, |n| n.parse::<usize>().expect("positive sample count"));
+    let count = std::env::var("HERMITBOX_BENCH_N")
+        .map_or(30, |n| n.parse::<usize>().expect("positive sample count"));
     assert!(count > 0);
     let imports = "import numpy as np; import pandas as pd; import matplotlib; matplotlib.use('Agg'); import matplotlib.pyplot as plt; ";
     for (name, code) in [
-        ("before_fresh_process_trivial", format!("{imports}print(1+1)")),
+        (
+            "before_fresh_process_trivial",
+            format!("{imports}print(1+1)"),
+        ),
         (
             "before_fresh_process_chart",
             format!(
@@ -117,7 +137,14 @@ async fn main() {
         }
         samples.insert(name.into(), json!(values));
     }
-    let opened = request(&client, &origin, &token, "/_hermitbox/kernels", json!({"language":"python"})).await;
+    let opened = request(
+        &client,
+        &origin,
+        &token,
+        "/_hermitbox/kernels",
+        json!({"language":"python"}),
+    )
+    .await;
     let view: Value = serde_json::from_str(&opened).unwrap();
     let id = view["id"].as_str().unwrap();
     for (name, code, mime) in [
@@ -128,12 +155,24 @@ async fn main() {
         let mut values = Vec::new();
         for _ in 0..count {
             if name == "after_first_run_after_reuse" {
-                request(&client, &origin, &token, "/_hermitbox/kernels", json!({"language":"python"})).await;
+                request(
+                    &client,
+                    &origin,
+                    &token,
+                    "/_hermitbox/kernels",
+                    json!({"language":"python"}),
+                )
+                .await;
             }
             let start = Instant::now();
-            let result =
-                request(&client, &origin, &token, &format!("/_hermitbox/kernels/{id}/execute"), json!({"code":code}))
-                    .await;
+            let result = request(
+                &client,
+                &origin,
+                &token,
+                &format!("/_hermitbox/kernels/{id}/execute"),
+                json!({"code":code}),
+            )
+            .await;
             checked(&result, mime);
             values.push(start.elapsed().as_secs_f64() * 1000.0);
         }
@@ -142,20 +181,35 @@ async fn main() {
     let mut restarts = Vec::new();
     for _ in 0..count {
         let start = Instant::now();
-        request(&client, &origin, &token, &format!("/_hermitbox/kernels/{id}/restart"), json!({})).await;
+        request(
+            &client,
+            &origin,
+            &token,
+            &format!("/_hermitbox/kernels/{id}/restart"),
+            json!({}),
+        )
+        .await;
         restarts.push(start.elapsed().as_secs_f64() * 1000.0);
     }
     samples.insert("after_restart".into(), json!(restarts));
     let mut summary = serde_json::Map::new();
     for (name, values) in &samples {
-        let mut sorted: Vec<f64> = values.as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect();
+        let mut sorted: Vec<f64> = values
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_f64().unwrap())
+            .collect();
         sorted.sort_by(f64::total_cmp);
         summary.insert(name.clone(), json!({"n":sorted.len(),"p50Ms":sorted[(sorted.len() * 50).div_ceil(100) - 1],"p90Ms":sorted[(sorted.len() * 90).div_ceil(100) - 1]}));
     }
     let output = json!({"transport":"authenticated agent HTTP loopback","baseline":"fresh Python process with the same imports","samples":samples,"summary":summary});
     let path = std::env::args().nth(1).expect("output.json required");
     std::fs::write(path, format!("{output:#}\n")).unwrap();
-    println!("{}", serde_json::to_string_pretty(&output["summary"]).unwrap());
+    println!(
+        "{}",
+        serde_json::to_string_pretty(&output["summary"]).unwrap()
+    );
     for view in agent.processes.list() {
         if view.running {
             let process = agent.processes.get(&view.id).unwrap();

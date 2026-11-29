@@ -8,8 +8,16 @@ import {
   type Sandbox,
 } from '../../sdk/typescript/src/index.ts'
 import type { Isolation } from '../src/isolation.ts'
-import { type ConcurrentOutcome, concurrentAttempt } from './tiers/concurrent.ts'
-import { measure, percentile, REPETITIONS, type Samples } from './tiers/report.ts'
+import {
+  type ConcurrentOutcome,
+  concurrentAttempt,
+} from './tiers/concurrent.ts'
+import {
+  measure,
+  percentile,
+  REPETITIONS,
+  type Samples,
+} from './tiers/report.ts'
 
 export const BASELINE_FILE_BYTES = 4 * 1024 * 1024
 const WAVE_SIZES = [1, 10, 50] as const
@@ -25,13 +33,19 @@ export interface BaselineContext {
 export interface TierBaseline {
   tier: Isolation
   samples: Samples
-  concurrentCreates: Array<Omit<ConcurrentOutcome, 'outcome'> & { outcome: 'complete' | 'api_refused' }>
+  concurrentCreates: Array<
+    Omit<ConcurrentOutcome, 'outcome'> & { outcome: 'complete' | 'api_refused' }
+  >
   complete: boolean
   failure?: { phase: string; code: string }
 }
 
 export function baselineFailureCode(error: unknown) {
-  if (error instanceof HermitboxError && /^[a-z][a-z0-9_]{0,63}$/.test(error.code)) return error.code
+  if (
+    error instanceof HermitboxError &&
+    /^[a-z][a-z0-9_]{0,63}$/.test(error.code)
+  )
+    return error.code
   if (error instanceof assert.AssertionError) return 'assertion_failed'
   return 'unexpected_error'
 }
@@ -109,7 +123,10 @@ export async function collectBaseline(
           tier,
           attempt,
           (outcome) => {
-            concurrentCreates.push({ ...outcome, outcome: outcome.refused ? 'api_refused' : 'complete' })
+            concurrentCreates.push({
+              ...outcome,
+              outcome: outcome.refused ? 'api_refused' : 'complete',
+            })
             if (outcome.outcome === 'complete') values.push(outcome.elapsedMs)
           },
           count,
@@ -146,7 +163,8 @@ async function hotSamples(box: Sandbox, samples: Samples) {
   })
   await measure(samples, 'file_write_ms', async () => {
     await box.write(path, data)
-    return async () => assert.equal((await box.files.stat(path)).size, BASELINE_FILE_BYTES)
+    return async () =>
+      assert.equal((await box.files.stat(path)).size, BASELINE_FILE_BYTES)
   })
   await measure(samples, 'file_read_ms', async () => {
     const received = await box.files.readBytes(path)
@@ -168,7 +186,9 @@ async function hotSamples(box: Sandbox, samples: Samples) {
 
   for (const mode of ['read', 'write'] as const) {
     const durations = samples[`file_${mode}_ms`] ?? []
-    samples[`file_${mode}_bytes_per_second`] = durations.map((ms) => (BASELINE_FILE_BYTES * 1_000) / ms)
+    samples[`file_${mode}_bytes_per_second`] = durations.map(
+      (ms) => (BASELINE_FILE_BYTES * 1_000) / ms,
+    )
   }
 }
 
@@ -178,7 +198,11 @@ export function baselineSummary(
   return Object.fromEntries(
     Object.entries(samples).map(([metric, values]) => [
       metric,
-      { n: values.length, p50: percentile(values, 0.5) ?? null, p95: percentile(values, 0.95) ?? null },
+      {
+        n: values.length,
+        p50: percentile(values, 0.5) ?? null,
+        p95: percentile(values, 0.95) ?? null,
+      },
     ]),
   )
 }

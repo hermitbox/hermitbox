@@ -7,10 +7,21 @@ use super::*;
 #[tokio::test]
 async fn sandbox_logs_retain_output_of_public_processes_with_their_identity() {
     let (_dir, agent, token) = fixture().await;
-    let internal = agent.processes.start(request("printf internal-payload"), "internal", Some(2)).unwrap();
+    let internal = agent
+        .processes
+        .start(request("printf internal-payload"), "internal", Some(2))
+        .unwrap();
     assert_eq!(internal.wait().await.code, Some(0));
-    let request = json!({"command":["sh","-c","printf complete"], "env":{"PRIVATE":"unused-fixture-value"}});
-    let (status, view) = call(&agent, &token, "POST", "/_hermitbox/processes", request.clone()).await;
+    let request =
+        json!({"command":["sh","-c","printf complete"], "env":{"PRIVATE":"unused-fixture-value"}});
+    let (status, view) = call(
+        &agent,
+        &token,
+        "POST",
+        "/_hermitbox/processes",
+        request.clone(),
+    )
+    .await;
     assert_eq!(status, StatusCode::CREATED);
     let (_, retry) = call(&agent, &token, "POST", "/_hermitbox/processes", request).await;
     assert_eq!(view["id"], retry["id"]);
@@ -19,9 +30,17 @@ async fn sandbox_logs_retain_output_of_public_processes_with_their_identity() {
     let (status, replay) = call(&agent, &token, "GET", "/_hermitbox/logs", Value::Null).await;
     assert_eq!(status, StatusCode::OK);
     let retained = replay["chunks"].as_array().unwrap();
-    assert!(retained.iter().any(|c| c["process"] == id && c["stream"] == "end"));
+    assert!(
+        retained
+            .iter()
+            .any(|c| c["process"] == id && c["stream"] == "end")
+    );
     let chunks: Vec<_> = retained.iter().filter(|c| c["stream"] != "end").collect();
-    assert_eq!(chunks.len(), 1, "a retried public process has one copy of its output in the sandbox log");
+    assert_eq!(
+        chunks.len(),
+        1,
+        "a retried public process has one copy of its output in the sandbox log"
+    );
     assert_eq!(chunks[0]["process"], id);
     assert_eq!(chunks[0]["stream"], "stdout");
     assert_eq!(chunks[0]["bytes"], "Y29tcGxldGU=");
@@ -36,8 +55,14 @@ async fn shell_logs_contain_application_output_without_internal_command_boundari
     assert_eq!(status, StatusCode::OK);
     let id = shell["id"].as_str().unwrap();
     let path = format!("/_hermitbox/shells/{id}/run");
-    let (status, result) =
-        call(&agent, &token, "POST", &path, json!({"command":"printf visible; printf warning >&2","timeout":1})).await;
+    let (status, result) = call(
+        &agent,
+        &token,
+        "POST",
+        &path,
+        json!({"command":"printf visible; printf warning >&2","timeout":1}),
+    )
+    .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(result["stdout"], "visible");
     let (_, replay) = call(&agent, &token, "GET", "/_hermitbox/logs", Value::Null).await;
@@ -50,5 +75,9 @@ async fn shell_logs_contain_application_output_without_internal_command_boundari
             .collect();
         assert_eq!(bytes, wanted.as_bytes());
     }
-    assert!(chunks.iter().any(|c| c["process"] == id && c["stream"] == "end"));
+    assert!(
+        chunks
+            .iter()
+            .any(|c| c["process"] == id && c["stream"] == "end")
+    );
 }

@@ -29,7 +29,10 @@ impl Progress<'_> {
 
 /// The filesystem can't share blocks between these two files; copying is the only way.
 fn no_reflink(e: Errno) -> bool {
-    matches!(e, Errno::OPNOTSUPP | Errno::XDEV | Errno::NOTTY | Errno::NOSYS | Errno::PERM)
+    matches!(
+        e,
+        Errno::OPNOTSUPP | Errno::XDEV | Errno::NOTTY | Errno::NOSYS | Errno::PERM
+    )
 }
 
 /// Copies `src` to `dst`, which must not exist yet. Files share blocks with the source where the
@@ -61,7 +64,11 @@ pub fn copy_tree(
         let (uid, gid) = owner.unwrap_or((entry.meta.uid, entry.meta.gid));
         match entry.kind {
             Kind::Dir => {
-                let mode = if entry.path.as_os_str().is_empty() { 0o750 } else { 0o755 };
+                let mode = if entry.path.as_os_str().is_empty() {
+                    0o750
+                } else {
+                    0o755
+                };
                 fs::DirBuilder::new().mode(mode).create(&target)?;
                 std::os::unix::fs::lchown(&target, Some(uid), Some(gid))
             }
@@ -92,8 +99,17 @@ pub fn copy_tree(
                 }
                 std::os::unix::fs::fchown(&out, Some(uid), Some(gid))?;
                 out.set_permissions(fs::Permissions::from_mode(entry.meta.mode & 0o755))?;
-                let at = Timespec { tv_sec: entry.meta.mtime, tv_nsec: entry.meta.mtime_nsec as _ };
-                rustix::fs::futimens(&out, &Timestamps { last_access: at, last_modification: at })?;
+                let at = Timespec {
+                    tv_sec: entry.meta.mtime,
+                    tv_nsec: entry.meta.mtime_nsec as _,
+                };
+                rustix::fs::futimens(
+                    &out,
+                    &Timestamps {
+                        last_access: at,
+                        last_modification: at,
+                    },
+                )?;
                 progress.ask()
             }
             Kind::Link(to) => {
@@ -102,7 +118,11 @@ pub fn copy_tree(
             }
         }
     })?;
-    let method = if cloned && !copied { Method::Reflink } else { Method::Copy };
+    let method = if cloned && !copied {
+        Method::Reflink
+    } else {
+        Method::Copy
+    };
     Ok(Copied { walked, method })
 }
 
@@ -113,7 +133,11 @@ pub fn reflink_supported(dir: &Path) -> bool {
     let result = (|| -> io::Result<bool> {
         fs::write(&a, vec![0x5a; 64 * 1024])?;
         let src = File::open(&a)?;
-        let dst = OpenOptions::new().write(true).create_new(true).mode(0o600).open(&b)?;
+        let dst = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&b)?;
         Ok(rustix::fs::ioctl_ficlone(&dst, &src).is_ok())
     })();
     let _ = fs::remove_file(&a);
@@ -150,7 +174,9 @@ fn file(progress: &mut Progress<'_>, source: &mut File, mut target: &File) -> io
             target.set_len(position)?;
             progress.add(hole)?;
         }
-        let Some(start) = data.filter(|start| *start < size) else { break };
+        let Some(start) = data.filter(|start| *start < size) else {
+            break;
+        };
         let end = seek(&*source, SeekFrom::Hole(start))?.min(size);
         if start < position || end <= start {
             return Err(io::Error::other("File extents changed during copy"));
@@ -194,14 +220,23 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let input = directory.path().join("sparse");
         let output = directory.path().join("copy");
-        let mut source = OpenOptions::new().read(true).write(true).create_new(true).open(&input).unwrap();
+        let mut source = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create_new(true)
+            .open(&input)
+            .unwrap();
         let size = 16 * ROOM_STEP;
         source.set_len(size).unwrap();
         let middle = (0..=u8::MAX).cycle().take(64 * 1024).collect::<Vec<_>>();
         source.write_all_at(&middle, size / 2).unwrap();
         source.write_all_at(b"last", size - 4).unwrap();
         let first = seek(&source, SeekFrom::Data(0));
-        let target = OpenOptions::new().write(true).create_new(true).open(&output).unwrap();
+        let target = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&output)
+            .unwrap();
         let mut told = Vec::new();
         let mut room = |bytes| {
             told.push(bytes);

@@ -37,9 +37,14 @@ impl Owner {
         let mut ready = vec![0; READY.len()];
         connection.read_exact(&mut ready).await?;
         if ready != READY {
-            return Err(io::Error::new(io::ErrorKind::PermissionDenied, "Worker lifetime acknowledgement differs"));
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "Worker lifetime acknowledgement differs",
+            ));
         }
-        Ok(Self { _connection: connection })
+        Ok(Self {
+            _connection: connection,
+        })
     }
 }
 
@@ -57,7 +62,10 @@ pub struct Permit {
 }
 
 fn refused() -> io::Error {
-    io::Error::new(io::ErrorKind::PermissionDenied, "Worker frontend authority is absent, different or retiring")
+    io::Error::new(
+        io::ErrorKind::PermissionDenied,
+        "Worker frontend authority is absent, different or retiring",
+    )
 }
 
 impl Authority {
@@ -69,7 +77,10 @@ impl Authority {
         retire: impl Future<Output = io::Result<()>> + Send + 'static,
     ) -> io::Result<(Self, JoinHandle<io::Result<()>>)> {
         let credentials = connection.peer_cred()?;
-        let pid = credentials.pid().filter(|pid| *pid > 0).ok_or_else(refused)?;
+        let pid = credentials
+            .pid()
+            .filter(|pid| *pid > 0)
+            .ok_or_else(refused)?;
         if credentials.uid() != uid {
             return Err(refused());
         }
@@ -86,7 +97,10 @@ impl Authority {
                 connection.write_all(READY).await?;
                 let mut byte = [0];
                 if connection.read(&mut byte).await? != 0 {
-                    return Err(io::Error::new(io::ErrorKind::InvalidData, "Worker lifetime accepts only EOF"));
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        "Worker lifetime accepts only EOF",
+                    ));
                 }
                 Ok(())
             }
@@ -114,7 +128,9 @@ impl Authority {
     }
 
     async fn admit_credentials(&self, credentials: tokio::net::unix::UCred) -> io::Result<Permit> {
-        if credentials.uid() != self.uid || credentials.pid() != Some(self.pid) || self.closing.load(Ordering::Acquire)
+        if credentials.uid() != self.uid
+            || credentials.pid() != Some(self.pid)
+            || self.closing.load(Ordering::Acquire)
         {
             return Err(refused());
         }
@@ -122,7 +138,9 @@ impl Authority {
         if self.closing.load(Ordering::Acquire) {
             return Err(refused());
         }
-        Ok(Permit { _admitted: admitted })
+        Ok(Permit {
+            _admitted: admitted,
+        })
     }
 }
 
@@ -139,18 +157,33 @@ mod tests {
 
     #[tokio::test]
     async fn actual_frontend_eof_drains_operations_before_releasing_compute_authority() {
-        let root = tempfile::Builder::new().permissions(fs::Permissions::from_mode(0o700)).tempdir().unwrap();
+        let root = tempfile::Builder::new()
+            .permissions(fs::Permissions::from_mode(0o700))
+            .tempdir()
+            .unwrap();
         let socket = root.path().join("owner.sock");
         let uid = rustix::process::geteuid().as_raw();
         let endpoint = transport::Endpoint::bind(&socket, uid).await.unwrap();
         let path = socket.clone();
         let connecting = tokio::spawn(async move { Owner::connect(&path, uid).await.unwrap() });
-        let lifetime = timeout(Duration::from_secs(2), endpoint.accept()).await.unwrap().unwrap();
+        let lifetime = timeout(Duration::from_secs(2), endpoint.accept())
+            .await
+            .unwrap()
+            .unwrap();
         let lease_path = root.path().join("compute.lock");
-        let lease =
-            fs::OpenOptions::new().read(true).write(true).create_new(true).mode(0o600).open(&lease_path).unwrap();
+        let lease = fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&lease_path)
+            .unwrap();
         rustix::fs::flock(&lease, rustix::fs::FlockOperation::NonBlockingLockExclusive).unwrap();
-        let observer = fs::OpenOptions::new().read(true).write(true).open(&lease_path).unwrap();
+        let observer = fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(&lease_path)
+            .unwrap();
         let (authority, retirement) = Authority::watch(lifetime, uid, async move {
             drop(lease);
             Ok(())
@@ -172,20 +205,43 @@ mod tests {
             .kill_on_drop(true)
             .spawn()
             .unwrap();
-        let foreign_socket = timeout(Duration::from_secs(2), endpoint.accept()).await.unwrap().unwrap();
-        assert!(authority.admit(&foreign_socket).await.is_err(), "Another actual PID cannot borrow frontend authority");
+        let foreign_socket = timeout(Duration::from_secs(2), endpoint.accept())
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(
+            authority.admit(&foreign_socket).await.is_err(),
+            "Another actual PID cannot borrow frontend authority"
+        );
         foreign.kill().await.unwrap();
         drop(owner);
-        timeout(Duration::from_secs(2), authority.cancellation().cancelled()).await.unwrap();
+        timeout(Duration::from_secs(2), authority.cancellation().cancelled())
+            .await
+            .unwrap();
         assert!(authority.admit(&accepted).await.is_err());
         assert_eq!(
-            rustix::fs::flock(&observer, rustix::fs::FlockOperation::NonBlockingLockExclusive).unwrap_err(),
+            rustix::fs::flock(
+                &observer,
+                rustix::fs::FlockOperation::NonBlockingLockExclusive
+            )
+            .unwrap_err(),
             rustix::io::Errno::WOULDBLOCK
         );
-        assert!(!retirement.is_finished(), "An admitted operation must keep compute authority owned");
+        assert!(
+            !retirement.is_finished(),
+            "An admitted operation must keep compute authority owned"
+        );
         drop(permit);
-        timeout(Duration::from_secs(2), retirement).await.unwrap().unwrap().unwrap();
-        rustix::fs::flock(&observer, rustix::fs::FlockOperation::NonBlockingLockExclusive).unwrap();
+        timeout(Duration::from_secs(2), retirement)
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        rustix::fs::flock(
+            &observer,
+            rustix::fs::FlockOperation::NonBlockingLockExclusive,
+        )
+        .unwrap();
         assert!(authority.admit(&accepted).await.is_err());
         drop(request);
     }

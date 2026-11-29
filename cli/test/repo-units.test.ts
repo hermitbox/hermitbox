@@ -13,13 +13,22 @@ test('repository import requests resource guarantees only for explicit units', a
     hostname: '127.0.0.1',
     port: 0,
     async fetch(request) {
-      if (request.method === 'POST' && new URL(request.url).pathname === '/v1/sandboxes')
+      if (
+        request.method === 'POST' &&
+        new URL(request.url).pathname === '/v1/sandboxes'
+      )
         requests.push((await request.json()) as Record<string, unknown>)
-      return Response.json({ error: { code: 'no_room', message: 'fixture end' } }, { status: 409 })
+      return Response.json(
+        { error: { code: 'no_room', message: 'fixture end' } },
+        { status: 409 },
+      )
     },
   })
   try {
-    await writeFile(join(root, 'package.json'), JSON.stringify({ scripts: { start: 'node app.js' } }))
+    await writeFile(
+      join(root, 'package.json'),
+      JSON.stringify({ scripts: { start: 'node app.js' } }),
+    )
     const git = (args: string[]) => execFileSync('git', ['-C', root, ...args])
     git(['init', '-q'])
     git(['add', 'package.json'])
@@ -35,11 +44,25 @@ test('repository import requests resource guarantees only for explicit units', a
       'Import fixture',
     ])
     for (const args of [[], ['--units', '2']]) {
-      const child = Bun.spawn([process.execPath, 'cli/src/main.ts', 'template', 'from', root, ...args], {
-        env: { ...process.env, HERMITBOX_API_URL: api.url.href, HERMITBOX_API_KEY: 'fixture' },
-        stderr: 'ignore',
-        stdout: 'ignore',
-      })
+      const child = Bun.spawn(
+        [
+          process.execPath,
+          'cli/src/main.ts',
+          'template',
+          'from',
+          root,
+          ...args,
+        ],
+        {
+          env: {
+            ...process.env,
+            HERMITBOX_API_URL: api.url.href,
+            HERMITBOX_API_KEY: 'fixture',
+          },
+          stderr: 'ignore',
+          stdout: 'ignore',
+        },
+      )
       expect(await child.exited).toBe(1)
     }
     expect(requests).toHaveLength(2)

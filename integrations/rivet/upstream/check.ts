@@ -1,11 +1,20 @@
 // SPDX-License-Identifier: Apache-2.0
 /** Apply prepared changes to exact public sources, typecheck and bundle the added adapters,
  * and export those built modules for real CI acceptance. No upstream write or message occurs. */
-import { appendFileSync, existsSync, mkdirSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs'
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs'
 import { join, resolve } from 'node:path'
 
 const repository = resolve(import.meta.dir, '../../..')
-const output = resolve(process.argv[2] ?? join(repository, 'target', 'prepared-rivet'))
+const output = resolve(
+  process.argv[2] ?? join(repository, 'target', 'prepared-rivet'),
+)
 const sourceRoot = process.env.HERMITBOX_PATCH_SOURCE_ROOT
 mkdirSync(output, { recursive: true })
 async function run(args: string[], cwd = repository) {
@@ -46,9 +55,20 @@ async function checkout(name: string, url: string, commit: string) {
 }
 const sandboxCommit = 'f28965688227b981aae908a88b4a96770cf45e6f'
 const agentosCommit = '4662e362fb93adcfbfc86bfd51b51855d463f371'
-const sandbox = await checkout('sandbox-agent', 'https://github.com/rivet-dev/agents', sandboxCommit)
-const agentos = await checkout('agentos', 'https://github.com/rivet-dev/agentos', agentosCommit)
-const provider = join(sandbox, 'sandbox-agent/sdks/typescript/src/providers/hermitbox.ts')
+const sandbox = await checkout(
+  'sandbox-agent',
+  'https://github.com/rivet-dev/agents',
+  sandboxCommit,
+)
+const agentos = await checkout(
+  'agentos',
+  'https://github.com/rivet-dev/agentos',
+  agentosCommit,
+)
+const provider = join(
+  sandbox,
+  'sandbox-agent/sdks/typescript/src/providers/hermitbox.ts',
+)
 const boundary = join(agentos, 'packages/agentos-sandbox/src/hermitbox.ts')
 const config = join(output, 'tsconfig.json')
 writeFileSync(
@@ -87,7 +107,9 @@ for (const [name, entry] of [
       {
         name: 'public-hermitbox-provider',
         setup(builder) {
-          builder.onResolve({ filter: /^sandbox-agent\/hermitbox$/ }, () => ({ path: provider }))
+          builder.onResolve({ filter: /^sandbox-agent\/hermitbox$/ }, () => ({
+            path: provider,
+          }))
         },
       },
     ],
@@ -107,4 +129,11 @@ if (process.env.GITHUB_ENV)
     process.env.GITHUB_ENV,
     `HERMITBOX_PATCH_PROVIDER=${artifacts.provider}\nHERMITBOX_PATCH_AGENTOS=${artifacts.agentos}\n`,
   )
-console.log(JSON.stringify({ sandboxCommit, agentosCommit, typecheck: true, built: Object.keys(artifacts) }))
+console.log(
+  JSON.stringify({
+    sandboxCommit,
+    agentosCommit,
+    typecheck: true,
+    built: Object.keys(artifacts),
+  }),
+)

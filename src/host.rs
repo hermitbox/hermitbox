@@ -17,7 +17,9 @@ pub struct HostFacts {
 }
 
 fn read(path: &str) -> Option<String> {
-    std::fs::read_to_string(path).ok().map(|s| s.trim().to_owned())
+    std::fs::read_to_string(path)
+        .ok()
+        .map(|s| s.trim().to_owned())
 }
 
 fn meminfo(field: &str) -> Option<u64> {
@@ -52,11 +54,19 @@ pub fn facts() -> HostFacts {
 /// does not require a writable cgroup or any additional capability.
 pub fn process_tier_facts() -> HostFacts {
     let mut facts = facts();
-    if let Some(limit) = read("/sys/fs/cgroup/memory.max").and_then(|value| value.parse::<u64>().ok()) {
+    if let Some(limit) =
+        read("/sys/fs/cgroup/memory.max").and_then(|value| value.parse::<u64>().ok())
+    {
         facts.memory_total_bytes = Some(facts.memory_total_bytes.unwrap_or(limit).min(limit));
-        if let Some(used) = read("/sys/fs/cgroup/memory.current").and_then(|value| value.parse::<u64>().ok()) {
-            facts.memory_available_bytes =
-                Some(facts.memory_available_bytes.unwrap_or(limit).min(limit.saturating_sub(used)));
+        if let Some(used) =
+            read("/sys/fs/cgroup/memory.current").and_then(|value| value.parse::<u64>().ok())
+        {
+            facts.memory_available_bytes = Some(
+                facts
+                    .memory_available_bytes
+                    .unwrap_or(limit)
+                    .min(limit.saturating_sub(used)),
+            );
         }
     }
     facts
@@ -83,7 +93,11 @@ pub(crate) struct ProcessFacts {
 pub(crate) fn process() -> ProcessFacts {
     let page = rustix::param::page_size() as u64;
     let rss_bytes = read("/proc/self/statm")
-        .and_then(|s| s.split_whitespace().nth(1).and_then(|p| p.parse::<u64>().ok()))
+        .and_then(|s| {
+            s.split_whitespace()
+                .nth(1)
+                .and_then(|p| p.parse::<u64>().ok())
+        })
         .map(|pages| pages * page);
     let ticks = rustix::param::clock_ticks_per_second() as f64;
     let cpu_seconds = read("/proc/self/stat").and_then(|stat| {
@@ -94,7 +108,10 @@ pub(crate) fn process() -> ProcessFacts {
         let stime: f64 = fields.get(12)?.parse().ok()?;
         Some((utime + stime) / ticks)
     });
-    ProcessFacts { rss_bytes, cpu_seconds }
+    ProcessFacts {
+        rss_bytes,
+        cpu_seconds,
+    }
 }
 
 #[cfg(test)]

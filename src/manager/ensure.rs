@@ -111,19 +111,28 @@ impl Manager {
         let digest = spec.record().digest();
         match (&existing, &precondition) {
             (Some(r), Precondition::IfNoneMatch) => {
-                return Err(NodeError::PreconditionFailed { current: Some(r.spec_digest.clone()) });
+                return Err(NodeError::PreconditionFailed {
+                    current: Some(r.spec_digest.clone()),
+                });
             }
-            (None, Precondition::IfMatch(_)) => return Err(NodeError::PreconditionFailed { current: None }),
+            (None, Precondition::IfMatch(_)) => {
+                return Err(NodeError::PreconditionFailed { current: None });
+            }
             (Some(r), Precondition::IfMatch(want)) if want != "*" && *want != r.spec_digest => {
-                return Err(NodeError::PreconditionFailed { current: Some(r.spec_digest.clone()) });
+                return Err(NodeError::PreconditionFailed {
+                    current: Some(r.spec_digest.clone()),
+                });
             }
             _ => {}
         }
         match existing {
             None => self.create_fresh(id, spec, digest, epoch).await,
             Some(record) => {
-                let info =
-                    if record.phase == Phase::Retained { None } else { self.inspect(&record.container_name).await? };
+                let info = if record.phase == Phase::Retained {
+                    None
+                } else {
+                    self.inspect(&record.container_name).await?
+                };
                 // A new epoch is a new placement: the container is made again, so its labels
                 // (which Docker can't change) carry the epoch it now runs for.
                 let placed_anew = epoch.is_some() && epoch != record.epoch;
@@ -149,9 +158,21 @@ impl Manager {
                     self.remember(id, info).await;
                     // What it runs is what is wanted: a spec deferred before is no longer. The
                     // `resumesOn` a workload was suspended on stays until it wakes.
-                    let resumes_on = if suspend.suspended() { suspend.resumes_on.clone() } else { spec.resumes_on };
+                    let resumes_on = if suspend.suspended() {
+                        suspend.resumes_on.clone()
+                    } else {
+                        spec.resumes_on
+                    };
                     if suspend.pending.is_some() || resumes_on != suspend.resumes_on {
-                        self.save_suspension(id, SuspendRecord { resumes_on, pending: None, ..suspend }).await?;
+                        self.save_suspension(
+                            id,
+                            SuspendRecord {
+                                resumes_on,
+                                pending: None,
+                                ..suspend
+                            },
+                        )
+                        .await?;
                     }
                     return Ok(EnsureResponse {
                         outcome: EnsureOutcome::Unchanged,
@@ -161,8 +182,14 @@ impl Manager {
                 }
                 let asleep = record.phase == Phase::Active
                     && suspend.suspended()
-                    && info.as_ref().is_some_and(|i| i.status == ContainerStatus::Paused);
-                if asleep && !placed_anew && spec.resumes_on.is_some() && spec.resumes_on == suspend.resumes_on {
+                    && info
+                        .as_ref()
+                        .is_some_and(|i| i.status == ContainerStatus::Paused);
+                if asleep
+                    && !placed_anew
+                    && spec.resumes_on.is_some()
+                    && spec.resumes_on == suspend.resumes_on
+                {
                     return self.defer(id, suspend, spec, digest).await;
                 }
                 self.replace(record, info, spec, digest, epoch).await
@@ -178,10 +205,24 @@ impl Manager {
         spec: WorkloadSpec,
         digest: String,
     ) -> Result<EnsureResponse, NodeError> {
-        let pending = PendingSpec { spec_digest: digest, spec: spec.record() };
-        self.save_suspension(id, SuspendRecord { pending: Some(pending), ..suspend }).await?;
+        let pending = PendingSpec {
+            spec_digest: digest,
+            spec: spec.record(),
+        };
+        self.save_suspension(
+            id,
+            SuspendRecord {
+                pending: Some(pending),
+                ..suspend
+            },
+        )
+        .await?;
         self.state.lock().unwrap().pending.insert(id.clone(), spec);
-        Ok(EnsureResponse { outcome: EnsureOutcome::Deferred, restarted: false, workload: self.view(id)? })
+        Ok(EnsureResponse {
+            outcome: EnsureOutcome::Deferred,
+            restarted: false,
+            workload: self.view(id)?,
+        })
     }
 
     /// Ports for a spec. Those named in `keep` (a previous generation) keep their host port, so
@@ -197,7 +238,10 @@ impl Manager {
         let mut out = Vec::new();
         let mut fresh = Vec::new();
         for p in &self.requested_ports(spec, runtime.as_ref()) {
-            let reused = keep.iter().find(|k| k.name == p.name && k.protocol == p.protocol).map(|k| k.host_port);
+            let reused = keep
+                .iter()
+                .find(|k| k.name == p.name && k.protocol == p.protocol)
+                .map(|k| k.host_port);
             let host_port = match reused {
                 Some(port) => port,
                 None => match state.ports.allocate(id, p.protocol) {
@@ -224,17 +268,27 @@ impl Manager {
         }
         // Ports the old generation had and the new one doesn't name go back.
         for k in keep {
-            if !out.iter().any(|o| o.protocol == k.protocol && o.host_port == k.host_port) {
+            if !out
+                .iter()
+                .any(|o| o.protocol == k.protocol && o.host_port == k.host_port)
+            {
                 state.ports.release(id, k.protocol, k.host_port);
             }
         }
         Ok(out)
     }
 
-    fn container_spec(&self, record: &WorkloadRecord, spec: &WorkloadSpec) -> Result<ContainerSpec, NodeError> {
+    fn container_spec(
+        &self,
+        record: &WorkloadRecord,
+        spec: &WorkloadSpec,
+    ) -> Result<ContainerSpec, NodeError> {
         let runtime = self.record_runtime(record)?;
         let r = &spec.resources;
-        let (min_weight, max_weight) = (i64::from(*CPU_WEIGHTS.start()), i64::from(*CPU_WEIGHTS.end()));
+        let (min_weight, max_weight) = (
+            i64::from(*CPU_WEIGHTS.start()),
+            i64::from(*CPU_WEIGHTS.end()),
+        );
         let mut labels = spec.labels.clone();
         labels.insert(LABEL_MANAGED.into(), "true".into());
         labels.insert(LABEL_DEPLOYMENT.into(), self.config.deployment_id.clone());
@@ -245,19 +299,36 @@ impl Manager {
         if let Some(epoch) = record.epoch {
             labels.insert(LABEL_EPOCH.into(), epoch.to_string());
         }
-        labels.insert(LABEL_RECORD.into(), serde_json::to_string(&LabelRecord::of(record)).expect("serializes"));
-        let mut env: Vec<(String, String)> = spec.env.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
-        env.extend(spec.secrets.iter().map(|(k, v)| (k.clone(), v.expose().to_owned())));
+        labels.insert(
+            LABEL_RECORD.into(),
+            serde_json::to_string(&LabelRecord::of(record)).expect("serializes"),
+        );
+        let mut env: Vec<(String, String)> = spec
+            .env
+            .iter()
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect();
+        env.extend(
+            spec.secrets
+                .iter()
+                .map(|(k, v)| (k.clone(), v.expose().to_owned())),
+        );
         let agent = self.agent_boot(record, spec)?.map(|(boot, secret)| {
             env.push((boot.secret_env.clone(), secret));
-            labels.insert(hermitbox_agent::contract::KEY_LABEL.into(), boot.secret_env.clone());
+            labels.insert(
+                hermitbox_agent::contract::KEY_LABEL.into(),
+                boot.secret_env.clone(),
+            );
             boot
         });
         Ok(ContainerSpec {
             packages: spec.packages.clone(),
             agent,
             cgroup_parent: self.uses_store_lease(record).then(|| {
-                crate::store_lease::guard::docker_parent(record.id.as_str(), record.epoch.unwrap_or_default())
+                crate::store_lease::guard::docker_parent(
+                    record.id.as_str(),
+                    record.epoch.unwrap_or_default(),
+                )
             }),
             name: record.container_name.clone(),
             image: spec.image.clone(),
@@ -278,10 +349,14 @@ impl Manager {
             nano_cpus: r.cpu_millis.map(|m| i64::from(m) * 1_000_000),
             // Weight follows size unless asked otherwise: a 4 GB sandbox gets Docker's default
             // 1024, a 3 GB one 768, an 8 GB one 2048. Contention is shared as the price is.
-            cpu_shares: r
-                .cpu_weight
-                .map_or_else(|| (i64::from(r.memory_mb) * 1024 / 4096).clamp(min_weight, max_weight), i64::from),
-            pids_limit: i64::from(r.pids_limit.unwrap_or(self.config.workloads.default_pids_limit)),
+            cpu_shares: r.cpu_weight.map_or_else(
+                || (i64::from(r.memory_mb) * 1024 / 4096).clamp(min_weight, max_weight),
+                i64::from,
+            ),
+            pids_limit: i64::from(
+                r.pids_limit
+                    .unwrap_or(self.config.workloads.default_pids_limit),
+            ),
             read_only_rootfs: self.config.workloads.read_only_rootfs,
             tmp_size_mb: self.config.workloads.tmp_size_mb,
             data_dir: self.store.data_dir(&record.id),
@@ -321,19 +396,33 @@ impl Manager {
     /// Makes the container. A container already under this name is ours by construction (the
     /// name holds the deployment and workload id): one left by an interrupted attempt or an older
     /// generation, removed first.
-    async fn make_container(&self, record: &WorkloadRecord, spec: &WorkloadSpec) -> Result<String, NodeError> {
+    async fn make_container(
+        &self,
+        record: &WorkloadRecord,
+        spec: &WorkloadSpec,
+    ) -> Result<String, NodeError> {
         let pull = Duration::from_secs(self.config.docker.pull_timeout_seconds);
-        self.note_tier(self.record_tier(record), self.record_runtime(record)?.ensure_image(&spec.image, pull).await)?;
+        self.note_tier(
+            self.record_tier(record),
+            self.record_runtime(record)?
+                .ensure_image(&spec.image, pull)
+                .await,
+        )?;
         if self.uses_store_lease(record) {
-            crate::store_lease::guard::prepare(record.id.as_str(), record.epoch.unwrap_or_default())
-                .map_err(|_| NodeError::Internal("Cannot prepare lease cgroup".into()))?;
+            crate::store_lease::guard::prepare(
+                record.id.as_str(),
+                record.epoch.unwrap_or_default(),
+            )
+            .map_err(|_| NodeError::Internal("Cannot prepare lease cgroup".into()))?;
         }
         let container = self.container_spec(record, spec)?;
         match self.note(self.runtime.create(&container).await) {
             Ok(id) => Ok(id),
             Err(RuntimeError::Conflict(_)) => {
                 let existing = self.inspect(&record.container_name).await?;
-                if existing.as_ref().and_then(|i| i.labels.get(LABEL_WORKLOAD)) != Some(&record.id.to_string()) {
+                if existing.as_ref().and_then(|i| i.labels.get(LABEL_WORKLOAD))
+                    != Some(&record.id.to_string())
+                {
                     return Err(NodeError::Conflict {
                         code: ConflictCode::NameTaken,
                         message: format!(
@@ -366,8 +455,10 @@ impl Manager {
         let ports = self.allocate_ports(id, &spec, &[])?;
         let at = now_str();
         let mut record = WorkloadRecord {
-            isolation: crate::protocol::Isolation::from_name(self.spec_runtime(id, &spec)?.isolation())
-                .expect("known tier"),
+            isolation: crate::protocol::Isolation::from_name(
+                self.spec_runtime(id, &spec)?.isolation(),
+            )
+            .expect("known tier"),
             version: RECORD_VERSION,
             id: id.clone(),
             generation: 1,
@@ -393,7 +484,11 @@ impl Manager {
         // Persisted before the container exists: a crash from here on leaves a record, which the
         // next PUT or reconciliation finishes or reports. Never an unfindable container.
         self.bind_record(&record)?;
-        if let Err(e) = self.store.ensure_data_dir(id, self.record_data_owner(&record)?).map_err(NodeError::from) {
+        if let Err(e) = self
+            .store
+            .ensure_data_dir(id, self.record_data_owner(&record)?)
+            .map_err(NodeError::from)
+        {
             undo(self);
             return Err(e);
         }
@@ -408,11 +503,18 @@ impl Manager {
                 record.updated_at = now_str();
                 self.save_record(&record).await?;
                 if spec.resumes_on.is_some() {
-                    let suspend = SuspendRecord { resumes_on: spec.resumes_on.clone(), ..SuspendRecord::default() };
+                    let suspend = SuspendRecord {
+                        resumes_on: spec.resumes_on.clone(),
+                        ..SuspendRecord::default()
+                    };
                     self.save_suspension(id, suspend).await?;
                 }
                 self.observe(&record).await?;
-                Ok(EnsureResponse { outcome: EnsureOutcome::Created, restarted: false, workload: self.view(id)? })
+                Ok(EnsureResponse {
+                    outcome: EnsureOutcome::Created,
+                    restarted: false,
+                    workload: self.view(id)?,
+                })
             }
             Err(e) => {
                 // Nothing ran: give everything back, including a data directory made just now
@@ -434,19 +536,31 @@ impl Manager {
         epoch: Option<u64>,
     ) -> Result<EnsureResponse, NodeError> {
         let id = record.id.clone();
-        let was_running =
-            info.as_ref().is_some_and(|i| matches!(i.status, ContainerStatus::Running | ContainerStatus::Restarting));
+        let was_running = info.as_ref().is_some_and(|i| {
+            matches!(
+                i.status,
+                ContainerStatus::Running | ContainerStatus::Restarting
+            )
+        });
         // A frozen workload is stopped as a running one is, so it saves, but isn't started again:
         // what it kept in memory can't come over to the new generation.
-        let frozen = info.as_ref().is_some_and(|i| i.status == ContainerStatus::Paused);
+        let frozen = info
+            .as_ref()
+            .is_some_and(|i| i.status == ContainerStatus::Paused);
         if record.phase == Phase::Retained {
             self.check_disk()?;
         }
-        let mut reservation =
-            was_running.then(|| self.reserve_start(&id, u64::from(spec.resources.memory_mb))).transpose()?;
+        let mut reservation = was_running
+            .then(|| self.reserve_start(&id, u64::from(spec.resources.memory_mb)))
+            .transpose()?;
         // Pull first: if the new image can't be had, the running workload is left untouched.
         let pull = Duration::from_secs(self.config.docker.pull_timeout_seconds);
-        self.note_tier(self.record_tier(&record), self.record_runtime(&record)?.ensure_image(&spec.image, pull).await)?;
+        self.note_tier(
+            self.record_tier(&record),
+            self.record_runtime(&record)?
+                .ensure_image(&spec.image, pull)
+                .await,
+        )?;
         let old_ports = record.ports.clone();
         let ports = self.allocate_ports(&id, &spec, &old_ports)?;
         self.persist_resting_ports().await;
@@ -454,7 +568,14 @@ impl Manager {
             if was_running || frozen {
                 let grace = Duration::from_secs(u64::from(record.spec.stop.timeout_seconds));
                 let stopping = self.mark_stopping(&id);
-                let stopped = self.runtime.stop(&record.container_name, record.spec.stop.signal.as_str(), grace).await;
+                let stopped = self
+                    .runtime
+                    .stop(
+                        &record.container_name,
+                        record.spec.stop.signal.as_str(),
+                        grace,
+                    )
+                    .await;
                 drop(stopping);
                 self.note(stopped)?;
             }
@@ -475,7 +596,11 @@ impl Manager {
         record.ports = ports;
         record.phase = Phase::Active;
         record.container_id = None;
-        record.stop_requested_at = if was_running { None } else { record.stop_requested_at.take() };
+        record.stop_requested_at = if was_running {
+            None
+        } else {
+            record.stop_requested_at.take()
+        };
         // A new generation begins a new run: the old one's failures don't use up its retries.
         record.restart_count = 0;
         record.updated_at = now_str();
@@ -485,15 +610,30 @@ impl Manager {
         self.save_record(&record).await?;
         // The new generation neither sleeps nor waits on a deferred spec.
         let resumes_on = spec.resumes_on.clone();
-        if self.suspension(&id) != (SuspendRecord { resumes_on: resumes_on.clone(), ..SuspendRecord::default() }) {
-            self.save_suspension(&id, SuspendRecord { resumes_on, ..SuspendRecord::default() }).await?;
+        if self.suspension(&id)
+            != (SuspendRecord {
+                resumes_on: resumes_on.clone(),
+                ..SuspendRecord::default()
+            })
+        {
+            self.save_suspension(
+                &id,
+                SuspendRecord {
+                    resumes_on,
+                    ..SuspendRecord::default()
+                },
+            )
+            .await?;
         }
         if was_running {
             self.require_store_lease(&record)?;
-            let reservation = reservation.as_mut().expect("Running replacements reserve their start");
+            let reservation = reservation
+                .as_mut()
+                .expect("Running replacements reserve their start");
             reservation.launching();
-            let start =
-                self.note(self.start_compute(self.runtime.as_ref(), &record).await).map_err(|e| port_clash(&id, e));
+            let start = self
+                .note(self.start_compute(self.runtime.as_ref(), &record).await)
+                .map_err(|e| port_clash(&id, e));
             let observation = self.observe(&record).await;
             if observation.is_ok() {
                 reservation.observed();
@@ -505,12 +645,18 @@ impl Manager {
         if !was_running {
             self.observe(&record).await?;
         }
-        Ok(EnsureResponse { outcome: EnsureOutcome::Replaced, restarted: was_running, workload: self.view(&id)? })
+        Ok(EnsureResponse {
+            outcome: EnsureOutcome::Replaced,
+            restarted: was_running,
+            workload: self.view(&id)?,
+        })
     }
 }
 
 /// Whether the container runs with exactly these secret values. hermitboxd keeps no copy of
 /// secrets, so the container's own environment is what a new spec is compared against.
 fn secrets_match(info: &ContainerInfo, spec: &WorkloadSpec) -> bool {
-    spec.secrets.iter().all(|(k, v)| info.env.get(k).map(String::as_str) == Some(v.expose()))
+    spec.secrets
+        .iter()
+        .all(|(k, v)| info.env.get(k).map(String::as_str) == Some(v.expose()))
 }

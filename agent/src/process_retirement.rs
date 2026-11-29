@@ -82,9 +82,16 @@ fn bytes(retired: &Retired) -> Vec<u8> {
 
 /// Called only after the executable has dropped its runtime and retired all descendants.
 pub fn checkpoint(agent: &crate::context::Agent) -> std::io::Result<()> {
-    let Some(nonce) = agent.retirement_nonce.lock().unwrap().clone() else { return Ok(()) };
+    let Some(nonce) = agent.retirement_nonce.lock().unwrap().clone() else {
+        return Ok(());
+    };
     let proof = agent.as_identity(|sandbox, epoch, key, _| {
-        let retired = Retired { nonce, sandbox: sandbox.into(), epoch, pid: std::process::id() };
+        let retired = Retired {
+            nonce,
+            sandbox: sandbox.into(),
+            epoch,
+            pid: std::process::id(),
+        };
         let signature = key.sign_bytes(&bytes(&retired));
         Proof { retired, signature }
     });
@@ -107,13 +114,27 @@ mod tests {
     #[test]
     fn a_retirement_proof_cannot_be_forged_replayed_or_reassigned() {
         let (key, _) = crate::auth::SigningKey::generate().unwrap();
-        let retired = Retired { nonce: uuid::Uuid::new_v4().to_string(), sandbox: "one".into(), epoch: 2, pid: 9 };
-        let mut proof = Proof { signature: key.sign_bytes(&bytes(&retired)), retired };
+        let retired = Retired {
+            nonce: uuid::Uuid::new_v4().to_string(),
+            sandbox: "one".into(),
+            epoch: 2,
+            pid: 9,
+        };
+        let mut proof = Proof {
+            signature: key.sign_bytes(&bytes(&retired)),
+            retired,
+        };
         let valid = |proof: &Proof, nonce: &str, sandbox: &str, epoch, pid| {
             verify(proof, &key.public_key(), nonce, sandbox, epoch, pid)
         };
         assert!(valid(&proof, &proof.retired.nonce, "one", 2, 9));
-        assert!(!valid(&proof, &uuid::Uuid::new_v4().to_string(), "one", 2, 9));
+        assert!(!valid(
+            &proof,
+            &uuid::Uuid::new_v4().to_string(),
+            "one",
+            2,
+            9
+        ));
         assert!(!valid(&proof, &proof.retired.nonce, "two", 2, 9));
         assert!(!valid(&proof, &proof.retired.nonce, "one", 3, 9));
         assert!(!valid(&proof, &proof.retired.nonce, "one", 2, 10));
@@ -137,9 +158,12 @@ mod tests {
         rustix::process::set_child_subreaper(rustix::process::Pid::from_raw(1)).unwrap();
         let (read, write) = rustix::pipe::pipe().unwrap();
         use std::os::fd::AsRawFd;
+        #[expect(
+            unsafe_code,
+            reason = "the regression needs a Linux clone child whose exit signal is zero"
+        )]
         // SAFETY: clone creates a fork-like child on its copied stack. That child and its fork
         // call only async-signal-safe syscalls, touch no allocator/lock, and never return to Rust.
-        #[expect(unsafe_code, reason = "the regression needs a Linux clone child whose exit signal is zero")]
         let clone = unsafe {
             let clone = libc::syscall(libc::SYS_clone, 0, 0, 0, 0, 0);
             if clone == 0 {
@@ -169,16 +193,22 @@ mod tests {
         }
         let grandchild = rustix::process::Pid::from_raw(libc::pid_t::from_ne_bytes(bytes)).unwrap();
         let child = rustix::process::Pid::from_raw(clone as libc::pid_t).unwrap();
-        let child_fd = rustix::process::pidfd_open(child, rustix::process::PidfdFlags::empty()).unwrap();
-        let grandchild_fd = rustix::process::pidfd_open(grandchild, rustix::process::PidfdFlags::empty()).unwrap();
+        let child_fd =
+            rustix::process::pidfd_open(child, rustix::process::PidfdFlags::empty()).unwrap();
+        let grandchild_fd =
+            rustix::process::pidfd_open(grandchild, rustix::process::PidfdFlags::empty()).unwrap();
         descendants().unwrap();
         let all = rustix::process::WaitOptions::from_bits_retain(libc::__WALL.cast_unsigned());
         let remaining = rustix::process::wait(all | rustix::process::WaitOptions::NOHANG);
         if !matches!(remaining, Err(rustix::io::Errno::CHILD)) {
             let _ = rustix::process::pidfd_send_signal(&child_fd, rustix::process::Signal::KILL);
-            let _ = rustix::process::pidfd_send_signal(&grandchild_fd, rustix::process::Signal::KILL);
+            let _ =
+                rustix::process::pidfd_send_signal(&grandchild_fd, rustix::process::Signal::KILL);
             while rustix::process::wait(all).is_ok() {}
         }
-        assert!(matches!(remaining, Err(rustix::io::Errno::CHILD)), "all clone children were reaped");
+        assert!(
+            matches!(remaining, Err(rustix::io::Errno::CHILD)),
+            "all clone children were reaped"
+        );
     }
 }

@@ -43,9 +43,16 @@ pub(crate) fn derive_state(
     let state = derive_power_state(record, info, stopping, suspend, sight);
     let at_rest = matches!(
         state,
-        WorkloadState::Created | WorkloadState::Stopped | WorkloadState::Crashed | WorkloadState::Missing
+        WorkloadState::Created
+            | WorkloadState::Stopped
+            | WorkloadState::Crashed
+            | WorkloadState::Missing
     );
-    if record.superseded_by.is_some() && at_rest { WorkloadState::Fenced } else { state }
+    if record.superseded_by.is_some() && at_rest {
+        WorkloadState::Fenced
+    } else {
+        state
+    }
 }
 
 pub(super) fn derive_power_state(
@@ -64,22 +71,30 @@ pub(super) fn derive_power_state(
             None => WorkloadState::Missing,
             Some(i) => match i.status {
                 ContainerStatus::Created => WorkloadState::Created,
-                ContainerStatus::Running | ContainerStatus::Paused => match (stopping, suspend, i.status) {
-                    (Stopping::Underway, ..) => WorkloadState::Stopping,
-                    (Stopping::NotAsked, Suspend::Asked, ContainerStatus::Paused) => WorkloadState::Suspended,
-                    (Stopping::NotAsked, ..) => WorkloadState::Running,
-                },
+                ContainerStatus::Running | ContainerStatus::Paused => {
+                    match (stopping, suspend, i.status) {
+                        (Stopping::Underway, ..) => WorkloadState::Stopping,
+                        (Stopping::NotAsked, Suspend::Asked, ContainerStatus::Paused) => {
+                            WorkloadState::Suspended
+                        }
+                        (Stopping::NotAsked, ..) => WorkloadState::Running,
+                    }
+                }
                 ContainerStatus::Restarting => WorkloadState::Restarting,
                 ContainerStatus::Removing => WorkloadState::Stopping,
                 // A suspended workload's frozen process is gone with the host that held it: it
                 // reads as stopped, never as a crash.
-                ContainerStatus::Exited | ContainerStatus::Dead if suspend == Suspend::Asked => WorkloadState::Stopped,
+                ContainerStatus::Exited | ContainerStatus::Dead if suspend == Suspend::Asked => {
+                    WorkloadState::Stopped
+                }
                 ContainerStatus::Exited | ContainerStatus::Dead => {
                     let requested = parse_time(record.stop_requested_at.as_deref());
                     // A little slack: the runtime's clock and ours are the same host's, but its
                     // timestamps are finer and a stop can be recorded a hair after the exit.
-                    let after_request =
-                        requested.is_some_and(|r| i.finished_at.is_none_or(|f| f >= r - time::Duration::seconds(2)));
+                    let after_request = requested.is_some_and(|r| {
+                        i.finished_at
+                            .is_none_or(|f| f >= r - time::Duration::seconds(2))
+                    });
                     if after_request || (clean_exit(i.exit_code) && !i.oom_killed) {
                         WorkloadState::Stopped
                     } else {
@@ -137,11 +152,23 @@ mod tests {
         let later = "2026-09-28T10:00:05Z";
         let r = record(Phase::Active, None);
         assert_eq!(
-            derive_state(&r, Some(&exited(0, false, later)), Stopping::NotAsked, Suspend::NotAsked, Sight::Current),
+            derive_state(
+                &r,
+                Some(&exited(0, false, later)),
+                Stopping::NotAsked,
+                Suspend::NotAsked,
+                Sight::Current
+            ),
             WorkloadState::Stopped
         );
         assert_eq!(
-            derive_state(&r, Some(&exited(1, false, later)), Stopping::NotAsked, Suspend::NotAsked, Sight::Current),
+            derive_state(
+                &r,
+                Some(&exited(1, false, later)),
+                Stopping::NotAsked,
+                Suspend::NotAsked,
+                Sight::Current
+            ),
             WorkloadState::Crashed
         );
         assert_eq!(
@@ -184,10 +211,15 @@ mod tests {
         let r = record(Phase::Active, None);
         let mut paused = exited(0, false, "2026-09-28T10:00:00Z");
         paused.status = ContainerStatus::Paused;
-        let state =
-            |info: &ContainerInfo, suspend| derive_state(&r, Some(info), Stopping::NotAsked, suspend, Sight::Current);
+        let state = |info: &ContainerInfo, suspend| {
+            derive_state(&r, Some(info), Stopping::NotAsked, suspend, Sight::Current)
+        };
         assert_eq!(state(&paused, Suspend::Asked), WorkloadState::Suspended);
-        assert_eq!(state(&paused, Suspend::NotAsked), WorkloadState::Running, "frozen by someone else");
+        assert_eq!(
+            state(&paused, Suspend::NotAsked),
+            WorkloadState::Running,
+            "frozen by someone else"
+        );
         // The host went down under it: whatever the exit, a stop.
         let killed = exited(exit_by(libc::SIGKILL), false, "2026-09-28T10:00:00Z");
         assert_eq!(state(&killed, Suspend::Asked), WorkloadState::Stopped);
@@ -198,16 +230,43 @@ mod tests {
     fn missing_vs_unknown_depends_on_whether_the_runtime_answered() {
         let r = record(Phase::Active, None);
         assert_eq!(
-            derive_state(&r, None, Stopping::NotAsked, Suspend::NotAsked, Sight::Current),
+            derive_state(
+                &r,
+                None,
+                Stopping::NotAsked,
+                Suspend::NotAsked,
+                Sight::Current
+            ),
             WorkloadState::Missing
         );
-        assert_eq!(derive_state(&r, None, Stopping::NotAsked, Suspend::NotAsked, Sight::Stale), WorkloadState::Unknown);
         assert_eq!(
-            derive_state(&record(Phase::Retained, None), None, Stopping::NotAsked, Suspend::NotAsked, Sight::Current),
+            derive_state(
+                &r,
+                None,
+                Stopping::NotAsked,
+                Suspend::NotAsked,
+                Sight::Stale
+            ),
+            WorkloadState::Unknown
+        );
+        assert_eq!(
+            derive_state(
+                &record(Phase::Retained, None),
+                None,
+                Stopping::NotAsked,
+                Suspend::NotAsked,
+                Sight::Current
+            ),
             WorkloadState::Retained
         );
         assert_eq!(
-            derive_state(&record(Phase::Creating, None), None, Stopping::NotAsked, Suspend::NotAsked, Sight::Current),
+            derive_state(
+                &record(Phase::Creating, None),
+                None,
+                Stopping::NotAsked,
+                Suspend::NotAsked,
+                Sight::Current
+            ),
             WorkloadState::Creating
         );
     }

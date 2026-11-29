@@ -28,7 +28,10 @@ fn tree() -> tempfile::TempDir {
 }
 
 fn me() -> (u32, u32) {
-    (rustix::process::getuid().as_raw(), rustix::process::getgid().as_raw())
+    (
+        rustix::process::getuid().as_raw(),
+        rustix::process::getgid().as_raw(),
+    )
 }
 
 #[test]
@@ -40,7 +43,17 @@ fn a_walk_visits_parents_first_in_order_and_leaves_out_what_is_excluded() {
         Ok(())
     })
     .unwrap();
-    assert_eq!(seen, ["", "server.properties", "world", "world/level.dat", "world/region", "world/region/r.0.0.mca"]);
+    assert_eq!(
+        seen,
+        [
+            "",
+            "server.properties",
+            "world",
+            "world/level.dat",
+            "world/region",
+            "world/region/r.0.0.mca"
+        ]
+    );
     assert_eq!((walked.dirs, walked.files, walked.links), (3, 3, 0));
     assert_eq!(walked.bytes, 17 + 5 + 70_000);
 }
@@ -64,7 +77,11 @@ fn a_directory_of_more_names_than_a_walk_takes_is_refused_before_any_is_visited(
     })
     .unwrap_err();
     assert_eq!(refused.to_string(), "more than 10 entries");
-    assert_eq!(visited, ["", "world"], "refused as world/'s names were read, before any of them");
+    assert_eq!(
+        visited,
+        ["", "world"],
+        "refused as world/'s names were read, before any of them"
+    );
 }
 
 #[test]
@@ -78,7 +95,10 @@ fn exclusion_is_by_top_level_name_only() {
         Ok(())
     })
     .unwrap();
-    assert!(seen.contains(&"world/libraries".to_owned()), "a nested name of the same spelling stays");
+    assert!(
+        seen.contains(&"world/libraries".to_owned()),
+        "a nested name of the same spelling stays"
+    );
     assert!(!seen.iter().any(|p| p.starts_with("libraries")));
 }
 
@@ -91,8 +111,14 @@ fn links_are_reported_never_followed_and_fifos_are_never_opened() {
     fs::write(outside.join("secret"), b"host secret").unwrap();
     std::os::unix::fs::symlink(&outside, root.join("world/escape")).unwrap();
     std::os::unix::fs::symlink(outside.join("secret"), root.join("secret-link")).unwrap();
-    rustix::fs::mknodat(rustix::fs::CWD, root.join("pipe").as_path(), FileType::Fifo, Mode::from_raw_mode(0o600), 0)
-        .unwrap();
+    rustix::fs::mknodat(
+        rustix::fs::CWD,
+        root.join("pipe").as_path(),
+        FileType::Fifo,
+        Mode::from_raw_mode(0o600),
+        0,
+    )
+    .unwrap();
     let mut read = Vec::new();
     let walked = walk(&root, &[], &mut |e| {
         if let Kind::File(f) = e.kind {
@@ -105,7 +131,10 @@ fn links_are_reported_never_followed_and_fifos_are_never_opened() {
     .unwrap();
     assert_eq!(walked.links, 2);
     assert_eq!(walked.skipped, 1, "the FIFO");
-    assert!(!read.iter().any(|r| r == b"host secret"), "nothing outside the root was read");
+    assert!(
+        !read.iter().any(|r| r == b"host secret"),
+        "nothing outside the root was read"
+    );
 }
 
 #[test]
@@ -170,7 +199,14 @@ fn disk_usage_counts_an_honest_tree_as_it_always_did() {
     fs::hard_link(root.join("world/level.dat"), root.join("level.dat.bak")).unwrap();
     std::os::unix::fs::symlink("world/level.dat", root.join("link")).unwrap();
     let fifo = root.join("pipe");
-    rustix::fs::mknodat(rustix::fs::CWD, fifo.as_path(), FileType::Fifo, Mode::from_raw_mode(0o600), 0).unwrap();
+    rustix::fs::mknodat(
+        rustix::fs::CWD,
+        fifo.as_path(),
+        FileType::Fifo,
+        Mode::from_raw_mode(0o600),
+        0,
+    )
+    .unwrap();
     let used = disk_usage(&root).unwrap();
     assert!(used > 0);
     assert_eq!(used, usage_by_path(&root));
@@ -190,7 +226,11 @@ fn disk_usage_never_counts_or_enters_a_directory_swapped_for_a_link() {
         fs::create_dir_all(root.join(format!("world/DIM{n}"))).unwrap();
         // The same names behind the link, each holding the one 8 MiB file.
         fs::create_dir_all(outside.join(format!("DIM{n}"))).unwrap();
-        fs::hard_link(outside.join("host.img"), outside.join(format!("DIM{n}/host.img"))).unwrap();
+        fs::hard_link(
+            outside.join("host.img"),
+            outside.join(format!("DIM{n}/host.img")),
+        )
+        .unwrap();
     }
     let honest = disk_usage(&root).unwrap();
     let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
@@ -205,29 +245,55 @@ fn disk_usage_never_counts_or_enters_a_directory_swapped_for_a_link() {
             }
         })
     };
-    let most = (0..300).filter_map(|_| disk_usage(&root).ok()).max().unwrap_or(0);
+    let most = (0..300)
+        .filter_map(|_| disk_usage(&root).ok())
+        .max()
+        .unwrap_or(0);
     stop.store(true, std::sync::atomic::Ordering::Relaxed);
     swapper.join().unwrap();
     // Honest, give or take what the swap renames: never the 8 MiB behind the link, which
     // counts only once the measure enters it.
-    assert!(most < honest + (1 << 20), "measured {most} bytes of a {honest}-byte tree");
+    assert!(
+        most < honest + (1 << 20),
+        "measured {most} bytes of a {honest}-byte tree"
+    );
 }
 
 #[test]
 fn a_copy_holds_the_same_bytes_and_tamed_modes() {
     let dir = tree();
     let root = dir.path().join("data");
-    fs::set_permissions(root.join("server.properties"), fs::Permissions::from_mode(0o4777)).unwrap();
+    fs::set_permissions(
+        root.join("server.properties"),
+        fs::Permissions::from_mode(0o4777),
+    )
+    .unwrap();
     std::os::unix::fs::symlink("world/level.dat", root.join("link")).unwrap();
     let dst = dir.path().join("copy");
-    let copied = copy_tree(&root, &dst, Some(me()), &["libraries".into()], &mut |_| Ok(())).unwrap();
-    assert_eq!(fs::read(dst.join("world/region/r.0.0.mca")).unwrap(), vec![7u8; 70_000]);
-    assert_eq!(fs::read_link(dst.join("link")).unwrap(), Path::new("world/level.dat"));
+    let copied = copy_tree(&root, &dst, Some(me()), &["libraries".into()], &mut |_| {
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(
+        fs::read(dst.join("world/region/r.0.0.mca")).unwrap(),
+        vec![7u8; 70_000]
+    );
+    assert_eq!(
+        fs::read_link(dst.join("link")).unwrap(),
+        Path::new("world/level.dat")
+    );
     assert!(!dst.join("libraries").exists());
-    let mode = fs::metadata(dst.join("server.properties")).unwrap().permissions().mode() & 0o7777;
+    let mode = fs::metadata(dst.join("server.properties"))
+        .unwrap()
+        .permissions()
+        .mode()
+        & 0o7777;
     assert_eq!(mode, 0o755);
     let mtime = |p: &Path| fs::metadata(p).unwrap().modified().unwrap();
-    assert_eq!(mtime(&dst.join("world/level.dat")), mtime(&root.join("world/level.dat")));
+    assert_eq!(
+        mtime(&dst.join("world/level.dat")),
+        mtime(&root.join("world/level.dat"))
+    );
     assert_eq!(copied.walked.files, 3);
     // Whichever the filesystem allows; both give the same bytes.
     assert!(matches!(copied.method, Method::Reflink | Method::Copy));
@@ -237,15 +303,32 @@ fn a_copy_holds_the_same_bytes_and_tamed_modes() {
 fn a_copy_stops_when_the_disk_has_no_room() {
     let dir = tree();
     let mut told = Vec::new();
-    let refused = copy_tree(&dir.path().join("data"), &dir.path().join("copy"), Some(me()), &[], &mut |copied| {
-        told.push(copied);
-        if copied > 20 { Err("the disk is under its floor".into()) } else { Ok(()) }
-    })
+    let refused = copy_tree(
+        &dir.path().join("data"),
+        &dir.path().join("copy"),
+        Some(me()),
+        &[],
+        &mut |copied| {
+            told.push(copied);
+            if copied > 20 {
+                Err("the disk is under its floor".into())
+            } else {
+                Ok(())
+            }
+        },
+    )
     .unwrap_err();
-    assert_eq!(NoRoom::of(&refused), Some("the disk is under its floor"), "{refused}");
+    assert_eq!(
+        NoRoom::of(&refused),
+        Some("the disk is under its floor"),
+        "{refused}"
+    );
     // Files in byte order: lib.jar, server.properties, then level.dat, which is one too many.
     assert_eq!(told, [3, 3 + 17, 3 + 17 + 5]);
-    assert!(!dir.path().join("copy/world/region").exists(), "nothing after the refusal");
+    assert!(
+        !dir.path().join("copy/world/region").exists(),
+        "nothing after the refusal"
+    );
     assert_eq!(NoRoom::of(&io::Error::other("a disk's own failure")), None);
 }
 
@@ -254,10 +337,16 @@ fn a_tree_stating_more_than_a_restore_takes_is_refused_before_it_is_copied() {
     let dir = tree();
     let root = dir.path().join("data");
     // Sparse: the size is stated, with no blocks behind it for the disk's usage to count.
-    File::create(root.join("world/huge")).unwrap().set_len(MAX_BYTES + 1).unwrap();
+    File::create(root.join("world/huge"))
+        .unwrap()
+        .set_len(MAX_BYTES + 1)
+        .unwrap();
     let dst = dir.path().join("copy");
     let refused = copy_tree(&root, &dst, Some(me()), &[], &mut |_| Ok(())).unwrap_err();
-    assert!(NoRoom::of(&refused).is_some_and(|m| m.contains("more than a restore unpacks")), "{refused}");
+    assert!(
+        NoRoom::of(&refused).is_some_and(|m| m.contains("more than a restore unpacks")),
+        "{refused}"
+    );
     assert!(disk_usage(&dst).unwrap() < 4 << 20, "none of it was copied");
 }
 
@@ -266,20 +355,43 @@ fn a_long_file_is_stopped_at_the_floor_while_it_is_copied() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().join("data");
     fs::create_dir_all(&root).unwrap();
-    File::create(root.join("huge")).unwrap().set_len(1 << 30).unwrap();
+    File::create(root.join("huge"))
+        .unwrap()
+        .set_len(1 << 30)
+        .unwrap();
     let mut told = Vec::new();
-    let refused = copy_tree(&root, &dir.path().join("copy"), Some(me()), &[], &mut |copied| {
-        told.push(copied);
-        if copied > 256 << 20 { Err("the disk is under its floor".into()) } else { Ok(()) }
-    })
+    let refused = copy_tree(
+        &root,
+        &dir.path().join("copy"),
+        Some(me()),
+        &[],
+        &mut |copied| {
+            told.push(copied);
+            if copied > 256 << 20 {
+                Err("the disk is under its floor".into())
+            } else {
+                Ok(())
+            }
+        },
+    )
     .unwrap_err();
-    assert_eq!(NoRoom::of(&refused), Some("the disk is under its floor"), "{refused}");
+    assert_eq!(
+        NoRoom::of(&refused),
+        Some("the disk is under its floor"),
+        "{refused}"
+    );
     if reflink_supported(dir.path()) {
         // Shared, the file takes no space, and is told whole once cloned.
         assert_eq!(told, [1 << 30]);
     } else {
         // Copied, its apparent bytes still count, and `room` is asked in bounded steps.
-        assert_eq!(told.last(), Some(&((256 << 20) + ROOM_STEP)), "stopped partway: {told:?}");
-        assert!(fs::metadata(dir.path().join("copy/huge")).unwrap().len() <= (256 << 20) + ROOM_STEP);
+        assert_eq!(
+            told.last(),
+            Some(&((256 << 20) + ROOM_STEP)),
+            "stopped partway: {told:?}"
+        );
+        assert!(
+            fs::metadata(dir.path().join("copy/huge")).unwrap().len() <= (256 << 20) + ROOM_STEP
+        );
     }
 }

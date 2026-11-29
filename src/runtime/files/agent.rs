@@ -27,9 +27,17 @@ impl Agent {
             std::net::IpAddr::V6(ip) => ip.is_loopback() || ip.is_unique_local(),
         };
         if !private || endpoint.port() == 0 || timeout.is_zero() {
-            return Err(RuntimeError::Other("File service requires a private endpoint and positive deadline".into()));
+            return Err(RuntimeError::Other(
+                "File service requires a private endpoint and positive deadline".into(),
+            ));
         }
-        Ok(Self { endpoint, key, sandbox: identity.0, epoch: identity.1, timeout })
+        Ok(Self {
+            endpoint,
+            key,
+            sandbox: identity.0,
+            epoch: identity.1,
+            timeout,
+        })
     }
 }
 
@@ -42,8 +50,11 @@ impl Transport for Agent {
         body: http_client::Body,
     ) -> Result<Response<Incoming>, RuntimeError> {
         let (route, method) = operation.route();
-        let mut url = reqwest::Url::parse(&format!("http://{}/_hermitbox/files/{route}", self.endpoint))
-            .map_err(|_| RuntimeError::Other("Invalid file-service endpoint".into()))?;
+        let mut url = reqwest::Url::parse(&format!(
+            "http://{}/_hermitbox/files/{route}",
+            self.endpoint
+        ))
+        .map_err(|_| RuntimeError::Other("Invalid file-service endpoint".into()))?;
         url.query_pairs_mut().append_pair("path", path);
         let now = crate::clock::now().unix_timestamp();
         let token = self

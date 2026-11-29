@@ -19,12 +19,20 @@ pub(super) fn listener(
 ) -> Result<UnixListener, Box<dyn std::error::Error>> {
     if socket.parent() != Some(plan.directory.as_path())
         || !plan.write.is_empty()
-        || descriptor_argument
-            .strip_prefix("--")
-            .is_none_or(|name| name.is_empty() || !name.bytes().all(|byte| byte.is_ascii_lowercase() || byte == b'-'))
-        || plan.arguments.iter().any(|arg| arg.split('=').next() == Some(descriptor_argument))
+        || descriptor_argument.strip_prefix("--").is_none_or(|name| {
+            name.is_empty()
+                || !name
+                    .bytes()
+                    .all(|byte| byte.is_ascii_lowercase() || byte == b'-')
+        })
+        || plan
+            .arguments
+            .iter()
+            .any(|arg| arg.split('=').next() == Some(descriptor_argument))
     {
-        return Err("Packet proxy requires its own private listener and inherited descriptor".into());
+        return Err(
+            "Packet proxy requires its own private listener and inherited descriptor".into(),
+        );
     }
     let listener = UnixListener::bind(socket)?;
     fs::set_permissions(socket, std::os::unix::fs::PermissionsExt::from_mode(0o600))?;
@@ -40,7 +48,12 @@ const RESOLVER_FILES: &[&str] = &["/etc/resolv.conf", "/etc/hosts", "/etc/nsswit
 
 fn host_configuration(configured: &Path, authority: u32) -> std::io::Result<PathBuf> {
     use std::io::{Error, ErrorKind};
-    let invalid = || Error::new(ErrorKind::PermissionDenied, "Host resolver delegation is not protected");
+    let invalid = || {
+        Error::new(
+            ErrorKind::PermissionDenied,
+            "Host resolver delegation is not protected",
+        )
+    };
     super::ancestors(configured.parent().ok_or_else(invalid)?)?;
     let selected = fs::symlink_metadata(configured)?;
     if selected.uid() != authority || selected.nlink() != 1 {
@@ -59,7 +72,10 @@ fn host_configuration(configured: &Path, authority: u32) -> std::io::Result<Path
         let info = fs::symlink_metadata(ancestor)?;
         let root = info.uid() == rustix::process::Uid::ROOT.as_raw();
         let sticky = root && info.mode() & libc::S_ISVTX != 0;
-        if !info.is_dir() || (!sticky && info.mode() & 0o022 != 0) || (!root && info.uid() != target.uid()) {
+        if !info.is_dir()
+            || (!sticky && info.mode() & 0o022 != 0)
+            || (!root && info.uid() != target.uid())
+        {
             return Err(invalid());
         }
     }
@@ -72,13 +88,18 @@ pub(super) fn resolver_files() -> Result<Vec<PathBuf>, Box<dyn std::error::Error
         match host_configuration(Path::new(configured), rustix::process::Uid::ROOT.as_raw()) {
             Ok(path) => files.push(path),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-            Err(error) => return Err(format!("Host resolver configuration {configured:?}: {error}").into()),
+            Err(error) => {
+                return Err(format!("Host resolver configuration {configured:?}: {error}").into());
+            }
         }
     }
     Ok(files)
 }
 
-pub(super) fn tap(plan: &Plan, descriptor_argument: &str) -> Result<OwnedFd, Box<dyn std::error::Error>> {
+pub(super) fn tap(
+    plan: &Plan,
+    descriptor_argument: &str,
+) -> Result<OwnedFd, Box<dyn std::error::Error>> {
     // Stdio transfers the queue without unsafe post-fork code or reopening a TUN file
     // description. Consume the stderr carrier and restore ordinary diagnostics to null.
     let queue = rustix::io::fcntl_dupfd_cloexec(rustix::stdio::stderr(), libc::STDERR_FILENO + 1)?;
@@ -87,12 +108,21 @@ pub(super) fn tap(plan: &Plan, descriptor_argument: &str) -> Result<OwnedFd, Box
     if actual.st_mode & libc::S_IFMT != libc::S_IFCHR
         || actual.st_rdev != fs::metadata(TUN_DEVICE)?.rdev()
         || !plan.write.is_empty()
-        || descriptor_argument
-            .strip_prefix("--")
-            .is_none_or(|name| name.is_empty() || !name.bytes().all(|byte| byte.is_ascii_lowercase() || byte == b'-'))
-        || plan.arguments.iter().any(|arg| arg.split('=').next() == Some(descriptor_argument))
+        || descriptor_argument.strip_prefix("--").is_none_or(|name| {
+            name.is_empty()
+                || !name
+                    .bytes()
+                    .all(|byte| byte.is_ascii_lowercase() || byte == b'-')
+        })
+        || plan
+            .arguments
+            .iter()
+            .any(|arg| arg.split('=').next() == Some(descriptor_argument))
     {
-        return Err("Packet TAP requires an inherited kernel TUN queue and private read-only configuration".into());
+        return Err(
+            "Packet TAP requires an inherited kernel TUN queue and private read-only configuration"
+                .into(),
+        );
     }
     // The actual maintained helper verifies TUNGETIFF name/format before reading any frame.
     super::confine(plan, false)?;

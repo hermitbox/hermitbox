@@ -46,7 +46,11 @@ impl Manager {
     /// once. A lease longer than a `Duration` can count runs until the longest it can, rather than
     /// overflow: a panic would stop hermitboxd, and the next answer would stop it again.
     pub fn grant_lease(&self, seconds: Option<u64>, sent: Instant) {
-        let fallback = self.config.fleet.as_ref().map_or(0, |f| f.restart_requires_contact_seconds);
+        let fallback = self
+            .config
+            .fleet
+            .as_ref()
+            .map_or(0, |f| f.restart_requires_contact_seconds);
         let sent = boottime().saturating_sub(sent.elapsed());
         let until = sent.saturating_add(Duration::from_secs(seconds.unwrap_or(fallback)));
         self.fleet.lock().unwrap().lease_until = Some(until);
@@ -91,7 +95,11 @@ impl Manager {
 
     /// Seconds since the control plane last answered a heartbeat, in fleet mode.
     pub(crate) fn fleet_contact_age(&self) -> Option<f64> {
-        self.fleet.lock().unwrap().last_contact.map(|at| at.elapsed().as_secs_f64())
+        self.fleet
+            .lock()
+            .unwrap()
+            .last_contact
+            .map(|at| at.elapsed().as_secs_f64())
     }
 
     pub(crate) fn fleet_view(&self) -> Option<crate::protocol::FleetView> {
@@ -107,7 +115,9 @@ impl Manager {
             last_latency_ms: fleet.last_latency_ms,
             heartbeats_ok: fleet.beats_ok,
             heartbeats_failed: fleet.beats_failed,
-            lease_remaining_seconds: fleet.lease_until.map(|until| until.saturating_sub(boottime()).as_secs()),
+            lease_remaining_seconds: fleet
+                .lease_until
+                .map(|until| until.saturating_sub(boottime()).as_secs()),
             certificate_renewed_at: fleet.renewed_at.map(format_time),
         })
     }
@@ -117,6 +127,11 @@ impl Manager {
 /// a node that was frozen must not come back believing its lease is as fresh as it was.
 fn boottime() -> Duration {
     rustix::time::clock_gettime_dynamic(rustix::time::DynamicClockId::Boottime)
-        .map(|t| Duration::new(t.tv_sec.max(0) as u64, t.tv_nsec.clamp(0, 999_999_999) as u32))
+        .map(|t| {
+            Duration::new(
+                t.tv_sec.max(0) as u64,
+                t.tv_nsec.clamp(0, 999_999_999) as u32,
+            )
+        })
         .unwrap_or_default()
 }

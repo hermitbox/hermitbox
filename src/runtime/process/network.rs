@@ -84,7 +84,9 @@ pub(super) struct Network {
 /// A sandbox's name on the host's cgroup and BPF filesystem, distinct per state directory `root`;
 /// its limits (`resources.rs`) are written in the same cgroup.
 pub(super) fn key(root: &Path, name: &str) -> String {
-    let digest = Sha256::new().chain_update(root.as_os_str().as_encoded_bytes()).chain_update(b"\0");
+    let digest = Sha256::new()
+        .chain_update(root.as_os_str().as_encoded_bytes())
+        .chain_update(b"\0");
     hex::encode(digest.chain_update(name.as_bytes()).finalize())[..16].to_owned()
 }
 
@@ -95,19 +97,25 @@ pub(super) fn error(problem: impl std::fmt::Display) -> RuntimeError {
 /// Where a sandbox's gateways listen; only its own programs let it reach them.
 const GATEWAY: Ipv4Addr = Ipv4Addr::LOCALHOST;
 /// The private journal must bind the same compiled policy this daemon currently proves.
-const OBJECT_MISMATCH: &str = "the journal names another program object; stop and start with current programs";
+const OBJECT_MISMATCH: &str =
+    "the journal names another program object; stop and start with current programs";
 /// IPv6 link-local unicast (RFC 4291 §2.5.6), refused as the host firewall refuses IPv4's.
-const LINK_LOCAL_V6: ipnet::IpNet =
-    ipnet::IpNet::V6(ipnet::Ipv6Net::new_assert(std::net::Ipv6Addr::new(0xfe80, 0, 0, 0, 0, 0, 0, 0), 10));
+const LINK_LOCAL_V6: ipnet::IpNet = ipnet::IpNet::V6(ipnet::Ipv6Net::new_assert(
+    std::net::Ipv6Addr::new(0xfe80, 0, 0, 0, 0, 0, 0, 0),
+    10,
+));
 
 /// AWS's IPv6 metadata address, as `ranges.rs` writes it for nftables.
 fn metadata_v6() -> std::net::IpAddr {
-    crate::ranges::METADATA_V6.parse().expect("the firewall's own address parses")
+    crate::ranges::METADATA_V6
+        .parse()
+        .expect("the firewall's own address parses")
 }
 
 /// The host firewall's ranges, as `ranges.rs` writes them for nftables.
 fn ranges(list: &str) -> impl Iterator<Item = ipnet::IpNet> + '_ {
-    list.split(", ").map(|net| net.parse().expect("the firewall's own ranges parse"))
+    list.split(", ")
+        .map(|net| net.parse().expect("the firewall's own ranges parse"))
 }
 
 /// A sandbox's hostname gateways, bound but not yet serving.
@@ -119,16 +127,30 @@ struct Gateways {
 
 impl Gateways {
     async fn bind() -> Result<Self, RuntimeError> {
-        crate::runtime::egress::require_routes().await.map_err(error)?;
-        let http = tokio::net::TcpListener::bind((GATEWAY, 0)).await.map_err(error)?;
-        let tls = tokio::net::TcpListener::bind((GATEWAY, 0)).await.map_err(error)?;
-        let dns = listeners::resolver(GATEWAY.into(), 0).await.map_err(error)?;
+        crate::runtime::egress::require_routes()
+            .await
+            .map_err(error)?;
+        let http = tokio::net::TcpListener::bind((GATEWAY, 0))
+            .await
+            .map_err(error)?;
+        let tls = tokio::net::TcpListener::bind((GATEWAY, 0))
+            .await
+            .map_err(error)?;
+        let dns = listeners::resolver(GATEWAY.into(), 0)
+            .await
+            .map_err(error)?;
         Ok(Self { http, tls, dns })
     }
     /// The HTTP, TLS and DNS gateways' ports.
     fn ports(&self) -> Result<[u16; 3], RuntimeError> {
-        let port = |address: std::io::Result<std::net::SocketAddr>| address.map(|a| a.port()).map_err(error);
-        Ok([port(self.http.local_addr())?, port(self.tls.local_addr())?, port(self.dns.1.local_addr())?])
+        let port = |address: std::io::Result<std::net::SocketAddr>| {
+            address.map(|a| a.port()).map_err(error)
+        };
+        Ok([
+            port(self.http.local_addr())?,
+            port(self.tls.local_addr())?,
+            port(self.dns.1.local_addr())?,
+        ])
     }
     fn admit(&self, programs: &mut Programs) -> Result<(), RuntimeError> {
         let sockets: [&dyn AsRawFd; 4] = [&self.http, &self.tls, &self.dns.0, &self.dns.1];
@@ -139,7 +161,11 @@ impl Gateways {
     }
     /// Serves the sandbox's hostname policy; no name reaches an upstream its own address rules
     /// refuse (`deny`), as its programs refuse the same address dialled directly.
-    fn serve(self, policy: crate::protocol::EgressPolicy, deny: &[rules::Destination]) -> Result<Guard, RuntimeError> {
+    fn serve(
+        self,
+        policy: crate::protocol::EgressPolicy,
+        deny: &[rules::Destination],
+    ) -> Result<Guard, RuntimeError> {
         let subnet = ipnet::IpNet::from(std::net::IpAddr::from(GATEWAY));
         let refused = Refused::new(deny);
         let (_, guard) = listeners::serve(
@@ -158,7 +184,13 @@ impl Gateways {
 
 impl Network {
     pub(super) fn new(host: Host, served: Served, root: &Path) -> Self {
-        Self { host, served, root: root.to_path_buf(), own_uids: false, held: Mutex::new(HashMap::new()) }
+        Self {
+            host,
+            served,
+            root: root.to_path_buf(),
+            own_uids: false,
+            held: Mutex::new(HashMap::new()),
+        }
     }
 
     /// Whether every sandbox's processes run as a UID of their own. Off unless said: a shared
@@ -201,7 +233,11 @@ impl Network {
             .map(|binding| binding.host_port)
             .collect();
         object::config_bytes(GATEWAY, gateway_ports, &published, self.own_uids).ok_or_else(|| {
-            error(format!("{} published ports; at most {} fit", published.len(), object::PUBLISHED_PORTS))
+            error(format!(
+                "{} published ports; at most {} fit",
+                published.len(),
+                object::PUBLISHED_PORTS
+            ))
         })
     }
 
@@ -218,14 +254,18 @@ impl Network {
         let destinations = |list: &[crate::protocol::AddressRule]| {
             list.iter()
                 .map(|rule| {
-                    let (prefix, ports) =
-                        rule.parsed().ok_or_else(|| error(format!("invalid address rule {}", rule.prefix)))?;
+                    let (prefix, ports) = rule
+                        .parsed()
+                        .ok_or_else(|| error(format!("invalid address rule {}", rule.prefix)))?;
                     Ok(rules::Destination { prefix, ports })
                 })
                 .collect::<Result<Vec<_>, RuntimeError>>()
         };
         let (allow, deny) = match addresses {
-            Some(addresses) => (destinations(&addresses.allow)?, destinations(&addresses.deny)?),
+            Some(addresses) => (
+                destinations(&addresses.allow)?,
+                destinations(&addresses.deny)?,
+            ),
             None => (Vec::new(), Vec::new()),
         };
         Ok(Asked { reach, allow, deny })
@@ -235,10 +275,16 @@ impl Network {
     /// its start would compile them, so what can't be is refused, naming the prefix, before
     /// anything is made.
     pub(super) fn check(&self, spec: &crate::protocol::WorkloadSpec) -> Result<(), String> {
-        let reach = Self::reach(spec.network == crate::protocol::NetworkMode::None, spec.egress.is_some());
-        let asked = Self::asked_of(reach, spec.egress_addresses.as_ref()).map_err(|problem| problem.to_string())?;
+        let reach = Self::reach(
+            spec.network == crate::protocol::NetworkMode::None,
+            spec.egress.is_some(),
+        );
+        let asked = Self::asked_of(reach, spec.egress_addresses.as_ref())
+            .map_err(|problem| problem.to_string())?;
         let addresses = host::addresses().map_err(|problem| problem.to_string())?;
-        self.compile(&asked, &addresses).map(drop).map_err(|problem| problem.to_string())
+        self.compile(&asked, &addresses)
+            .map(drop)
+            .map_err(|problem| problem.to_string())
     }
 
     /// The rules for what a sandbox asked, on this host with `host` its own addresses.
@@ -247,10 +293,12 @@ impl Network {
         asked: &Asked,
         host: &host::Addresses,
     ) -> Result<BTreeMap<ipnet::Ipv6Net, object::Rule>, RuntimeError> {
-        let private: Vec<ipnet::IpNet> =
-            ranges(crate::ranges::PRIVATE_V4).chain(ranges(crate::ranges::PRIVATE_V6)).collect();
-        let link_local: Vec<ipnet::IpNet> =
-            ranges(crate::ranges::LINK_LOCAL_V4).chain(std::iter::once(LINK_LOCAL_V6)).collect();
+        let private: Vec<ipnet::IpNet> = ranges(crate::ranges::PRIVATE_V4)
+            .chain(ranges(crate::ranges::PRIVATE_V6))
+            .collect();
+        let link_local: Vec<ipnet::IpNet> = ranges(crate::ranges::LINK_LOCAL_V4)
+            .chain(std::iter::once(LINK_LOCAL_V6))
+            .collect();
         rules::compile(&rules::Inputs {
             reach: asked.reach,
             allow: &asked.allow,
@@ -270,7 +318,10 @@ impl Network {
 
     /// Before a supervisor starts: its cgroup, its programs and rules, and its gateways. The
     /// supervisor must join the returned cgroup before it runs.
-    pub(super) async fn prepare(&self, spec: &ContainerSpec) -> Result<(Record, PathBuf), RuntimeError> {
+    pub(super) async fn prepare(
+        &self,
+        spec: &ContainerSpec,
+    ) -> Result<(Record, PathBuf), RuntimeError> {
         self.release(&spec.name)?;
         let cgroup = self.host.cgroup(&self.key(&spec.name));
         host::create_cgroup(&cgroup).map_err(error)?;
@@ -291,11 +342,20 @@ impl Network {
             false => None,
         };
         let config = self.config(spec, gateways.as_ref())?;
-        let mut programs =
-            Programs::attach(object::OBJECT, &self.host.pin_directory(&key), cgroup, &rules, config).map_err(error)?;
+        let mut programs = Programs::attach(
+            object::OBJECT,
+            &self.host.pin_directory(&key),
+            cgroup,
+            &rules,
+            config,
+        )
+        .map_err(error)?;
         let guard = match (gateways, &spec.egress) {
             (Some(gateways), Some(policy)) => {
-                match gateways.admit(&mut programs).and_then(|()| gateways.serve(policy.clone(), &asked.deny)) {
+                match gateways
+                    .admit(&mut programs)
+                    .and_then(|()| gateways.serve(policy.clone(), &asked.deny))
+                {
                     Ok(guard) => Some(guard),
                     Err(problem) => {
                         let _ = programs.detach();
@@ -315,20 +375,34 @@ impl Network {
         self.hold(
             &mut entries,
             &spec.name,
-            Held { programs, asked, config, host: addresses, stale: false, gateways: guard },
+            Held {
+                programs,
+                asked,
+                config,
+                host: addresses,
+                stale: false,
+                gateways: guard,
+            },
         )?;
         Ok(record)
     }
 
     /// Keeps a sandbox's programs, then rewrites its rules if the host's addresses changed since
     /// they were compiled: a change the watch heard before it was held is caught here.
-    fn hold(&self, entries: &mut HashMap<String, Held>, name: &str, held: Held) -> Result<(), RuntimeError> {
+    fn hold(
+        &self,
+        entries: &mut HashMap<String, Held>,
+        name: &str,
+        held: Held,
+    ) -> Result<(), RuntimeError> {
         entries.insert(name.to_owned(), held);
         self.publish_addresses(entries, host::addresses());
         if entries.get(name).is_some_and(|entry| !entry.stale) {
             Ok(())
         } else {
-            Err(error("the sandbox's policy could not be verified before launch"))
+            Err(error(
+                "the sandbox's policy could not be verified before launch",
+            ))
         }
     }
 
@@ -341,7 +415,9 @@ impl Network {
     ) -> Result<std::process::Child, RuntimeError> {
         let held = self.held.lock().unwrap();
         if !held.get(name).is_some_and(|held| !held.stale) {
-            return Err(error("the sandbox's policy is no longer verified; start it again with new programs"));
+            return Err(error(
+                "the sandbox's policy is no longer verified; start it again with new programs",
+            ));
         }
         host::join_on_exec(command, &self.host.cgroup(&self.key(name))).map_err(error)?;
         command.spawn().map_err(error)
@@ -361,7 +437,10 @@ impl Network {
         self.refresh_with(host::addresses)
     }
 
-    fn refresh_with(&self, read_addresses: impl FnOnce() -> std::io::Result<host::Addresses>) -> usize {
+    fn refresh_with(
+        &self,
+        read_addresses: impl FnOnce() -> std::io::Result<host::Addresses>,
+    ) -> usize {
         // Read under the publication lock so an earlier observation cannot be applied last.
         let mut entries = self.held.lock().unwrap();
         self.publish_addresses(&mut entries, read_addresses())
@@ -383,7 +462,10 @@ impl Network {
             }
         };
         let mut written = 0;
-        for (name, held) in entries.iter_mut().filter(|(_, held)| !held.stale && held.host != addresses) {
+        for (name, held) in entries
+            .iter_mut()
+            .filter(|(_, held)| !held.stale && held.host != addresses)
+        {
             let rules = self.compile(&held.asked, &addresses);
             match rules.and_then(|rules| held.programs.write(&rules, held.config).map_err(error)) {
                 Ok(()) => {
@@ -413,30 +495,45 @@ impl Network {
                     changes = again;
                 }
             }
-            let Some(network) = network.upgrade() else { return };
+            let Some(network) = network.upgrade() else {
+                return;
+            };
             let woken = std::time::Instant::now();
             let written = network.refresh();
             if written > 0 {
                 let micros = woken.elapsed().as_micros();
-                tracing::info!(written, micros, "this host's addresses changed; sandboxes' rules written again");
+                tracing::info!(
+                    written,
+                    micros,
+                    "this host's addresses changed; sandboxes' rules written again"
+                );
             }
         }
     }
 
     /// After a daemon restart, for a supervisor still running: its programs found by their pins
     /// and checked, its rules written again for today's host, and its gateways served again.
-    pub(super) async fn adopt(&self, spec: &ContainerSpec, record: &Record) -> Result<(), RuntimeError> {
+    pub(super) async fn adopt(
+        &self,
+        spec: &ContainerSpec,
+        record: &Record,
+    ) -> Result<(), RuntimeError> {
         if record.key != self.key(&spec.name) {
             return Err(error("the journal names another sandbox's programs"));
         }
         if record.object_sha256 != object::digest() {
             return Err(error(OBJECT_MISMATCH));
         }
-        if record.reuse_port_filter_version < hermitbox_agent::process_policy::REUSE_PORT_FILTER_VERSION {
-            return Err(error("The launch record has no proof of the agent's required reuse-port filter"));
+        if record.reuse_port_filter_version
+            < hermitbox_agent::process_policy::REUSE_PORT_FILTER_VERSION
+        {
+            return Err(error(
+                "The launch record has no proof of the agent's required reuse-port filter",
+            ));
         }
         let mut programs =
-            Programs::adopt(&self.host.pin_directory(&record.key), &record.attachments).map_err(error)?;
+            Programs::adopt(&self.host.pin_directory(&record.key), &record.attachments)
+                .map_err(error)?;
         let asked = Self::asked(spec)?;
         let gateways = match spec.egress.is_some() {
             true => Some(Gateways::bind().await?),
@@ -459,7 +556,14 @@ impl Network {
         self.hold(
             &mut entries,
             &spec.name,
-            Held { programs, asked, config, host: addresses, stale: false, gateways: guard },
+            Held {
+                programs,
+                asked,
+                config,
+                host: addresses,
+                stale: false,
+                gateways: guard,
+            },
         )
     }
 
@@ -502,7 +606,11 @@ impl Network {
     }
 
     pub(super) fn verified(&self, name: &str) -> bool {
-        self.held.lock().unwrap().get(name).is_some_and(|held| !held.stale)
+        self.held
+            .lock()
+            .unwrap()
+            .get(name)
+            .is_some_and(|held| !held.stale)
     }
 
     /// A lost supervisor or an incomplete journal is not proof its canonical cgroup is empty.
@@ -522,10 +630,20 @@ impl Network {
     }
 
     pub(super) fn activity(&self, name: &str) -> Option<Snapshot> {
-        self.held.lock().unwrap().get(name)?.gateways.as_ref().map(Guard::activity)
+        self.held
+            .lock()
+            .unwrap()
+            .get(name)?
+            .gateways
+            .as_ref()
+            .map(Guard::activity)
     }
     pub(super) fn counts(&self, name: &str) -> Option<Counts> {
-        self.held.lock().unwrap().get(name).and_then(|held| held.programs.counts().ok())
+        self.held
+            .lock()
+            .unwrap()
+            .get(name)
+            .and_then(|held| held.programs.counts().ok())
     }
 }
 
@@ -557,13 +675,23 @@ mod tests {
     #[test]
     fn a_sandbox_key_is_stable_per_state_directory_and_name() {
         let network = |root: &str| Network {
-            host: Host { cgroups: "/sys/fs/cgroup/x".into(), pins: "/sys/fs/bpf/hermitbox".into(), delegated: false },
-            served: Served { ports: 42000..=42999, api_port: 7443 },
+            host: Host {
+                cgroups: "/sys/fs/cgroup/x".into(),
+                pins: "/sys/fs/bpf/hermitbox".into(),
+                delegated: false,
+            },
+            served: Served {
+                ports: 42000..=42999,
+                api_port: 7443,
+            },
             root: root.into(),
             own_uids: false,
             held: Mutex::new(HashMap::new()),
         };
-        let (a, b) = (network("/var/lib/hermitboxd/process-runtime"), network("/tmp/other/process-runtime"));
+        let (a, b) = (
+            network("/var/lib/hermitboxd/process-runtime"),
+            network("/tmp/other/process-runtime"),
+        );
         assert_eq!(a.key("box"), a.key("box"));
         assert_ne!(a.key("box"), a.key("other"));
         assert_ne!(a.key("box"), b.key("box"));
@@ -574,8 +702,15 @@ mod tests {
     async fn legacy_and_changed_object_records_are_refused_before_opening_pins() {
         let root = tempfile::tempdir().unwrap();
         let network = Network {
-            host: Host { cgroups: root.path().join("cgroups"), pins: root.path().join("pins"), delegated: false },
-            served: Served { ports: 42000..=42999, api_port: 7443 },
+            host: Host {
+                cgroups: root.path().join("cgroups"),
+                pins: root.path().join("pins"),
+                delegated: false,
+            },
+            served: Served {
+                ports: 42000..=42999,
+                api_port: 7443,
+            },
             root: root.path().to_path_buf(),
             own_uids: false,
             held: Mutex::new(HashMap::new()),
@@ -589,7 +724,8 @@ mod tests {
         }))
         .unwrap();
         for identity in [None, Some("another-object")] {
-            let mut stored = serde_json::json!({ "key": network.key(&spec.name), "attachments": [] });
+            let mut stored =
+                serde_json::json!({ "key": network.key(&spec.name), "attachments": [] });
             if let Some(identity) = identity {
                 stored["object_sha256"] = identity.into();
             }
@@ -597,22 +733,35 @@ mod tests {
             let refused = network.adopt(&spec, &record).await.unwrap_err();
             assert!(refused.to_string().contains(OBJECT_MISMATCH), "{refused}");
             assert!(!network.verified(&spec.name));
-            assert!(!network.host.pins.exists(), "no legacy pins were admitted or changed");
+            assert!(
+                !network.host.pins.exists(),
+                "no legacy pins were admitted or changed"
+            );
         }
         let stored = serde_json::json!({
             "key": network.key(&spec.name), "object_sha256": object::digest(), "attachments": []
         });
         let record: Record = serde_json::from_value(stored).unwrap();
         let refused = network.adopt(&spec, &record).await.unwrap_err();
-        assert!(refused.to_string().contains("reuse-port"), "missing launch evidence: {refused}");
+        assert!(
+            refused.to_string().contains("reuse-port"),
+            "missing launch evidence: {refused}"
+        );
         assert!(!network.host.pins.exists());
     }
 
     #[test]
     fn rules_that_fold_into_more_ranges_than_a_prefix_holds_are_refused_before_a_start() {
         let network = Network {
-            host: Host { cgroups: "/sys/fs/cgroup/x".into(), pins: "/sys/fs/bpf/hermitbox".into(), delegated: false },
-            served: Served { ports: 42000..=42999, api_port: 7443 },
+            host: Host {
+                cgroups: "/sys/fs/cgroup/x".into(),
+                pins: "/sys/fs/bpf/hermitbox".into(),
+                delegated: false,
+            },
+            served: Served {
+                ports: 42000..=42999,
+                api_port: 7443,
+            },
             root: "/var/lib/hermitboxd/process-runtime".into(),
             own_uids: false,
             held: Mutex::new(HashMap::new()),
@@ -634,8 +783,13 @@ mod tests {
             .unwrap()
         };
         assert_eq!(network.check(&nested(4)), Ok(()));
-        let refused = network.check(&nested(object::PORT_ENTRIES as u8 + 1)).unwrap_err();
-        assert!(refused.contains("203.0.113.0/32") && refused.contains("port ranges"), "{refused}");
+        let refused = network
+            .check(&nested(object::PORT_ENTRIES as u8 + 1))
+            .unwrap_err();
+        assert!(
+            refused.contains("203.0.113.0/32") && refused.contains("port ranges"),
+            "{refused}"
+        );
     }
 
     #[test]
@@ -643,19 +797,35 @@ mod tests {
         use std::sync::TryLockError;
         let root = tempfile::tempdir().unwrap();
         let network = Network::new(
-            Host { cgroups: root.path().join("cgroups"), pins: root.path().join("pins"), delegated: false },
-            Served { ports: 42000..=42999, api_port: 7443 },
+            Host {
+                cgroups: root.path().join("cgroups"),
+                pins: root.path().join("pins"),
+                delegated: false,
+            },
+            Served {
+                ports: 42000..=42999,
+                api_port: 7443,
+            },
             root.path(),
         );
         let first = host::Addresses::default();
-        let next = host::Addresses { own: vec![Ipv4Addr::LOCALHOST.into()], ..Default::default() };
+        let next = host::Addresses {
+            own: vec![Ipv4Addr::LOCALHOST.into()],
+            ..Default::default()
+        };
         for observation in [first, next] {
             let written = network.refresh_with(|| {
                 // A second publisher must already be excluded when this snapshot is taken.
                 let excluded = std::thread::scope(|scope| {
-                    scope.spawn(|| matches!(network.held.try_lock(), Err(TryLockError::WouldBlock))).join().unwrap()
+                    scope
+                        .spawn(|| matches!(network.held.try_lock(), Err(TryLockError::WouldBlock)))
+                        .join()
+                        .unwrap()
                 });
-                assert!(excluded, "a competing publisher could enter during address observation");
+                assert!(
+                    excluded,
+                    "a competing publisher could enter during address observation"
+                );
                 Ok(observation)
             });
             assert_eq!(written, 0, "the fixture has no policies to write");
@@ -668,7 +838,10 @@ mod tests {
         use std::os::unix::process::ExitStatusExt;
         let root = tempfile::tempdir().unwrap();
         let host = Host::find().unwrap_or_else(|problem| panic!("{}", problem.evidence));
-        let served = Served { ports: 42000..=42999, api_port: 7443 };
+        let served = Served {
+            ports: 42000..=42999,
+            api_port: 7443,
+        };
         let network = Network::new(host, served.clone(), root.path());
         let spec: ContainerSpec = serde_json::from_value(serde_json::json!({
             "name": "refresh", "image": "", "env": [], "labels": {}, "user": "",
@@ -687,26 +860,48 @@ mod tests {
         let (original, cgroup) = network.prepare(&spec).await.unwrap();
         let mut child = network.spawn_verified(&spec.name, &mut sleeper()).unwrap();
         assert!(host::members(&cgroup).unwrap().contains(&child.id()));
-        let unreadable = std::io::Error::new(std::io::ErrorKind::PermissionDenied, "address table denied");
+        let unreadable =
+            std::io::Error::new(std::io::ErrorKind::PermissionDenied, "address table denied");
         assert_eq!(network.refresh_with(|| Err(unreadable)), 0);
         assert_eq!(child.wait().unwrap().signal(), Some(libc::SIGKILL));
         assert!(host::members(&cgroup).unwrap().is_empty());
-        assert_eq!(std::fs::read_to_string(cgroup.join("cgroup.freeze")).unwrap().trim(), "1");
+        assert_eq!(
+            std::fs::read_to_string(cgroup.join("cgroup.freeze"))
+                .unwrap()
+                .trim(),
+            "1"
+        );
         assert!(!network.verified(&spec.name));
-        assert!(network.spawn_verified(&spec.name, &mut sleeper()).is_err(), "no join after an empty cgroup's kill");
+        assert!(
+            network.spawn_verified(&spec.name, &mut sleeper()).is_err(),
+            "no join after an empty cgroup's kill"
+        );
         // Readability returning does not revive that fenced identity or its old programs.
         network.refresh_with(host::addresses);
         assert!(!network.verified(&spec.name));
         assert!(network.spawn_verified(&spec.name, &mut sleeper()).is_err());
         let (fresh, fresh_cgroup) = network.prepare(&spec).await.unwrap();
-        assert_ne!(fresh.attachments, original.attachments, "a restart attaches a new program set");
+        assert_ne!(
+            fresh.attachments, original.attachments,
+            "a restart attaches a new program set"
+        );
         assert_eq!(cgroup, fresh_cgroup);
-        assert_eq!(std::fs::read_to_string(cgroup.join("cgroup.freeze")).unwrap().trim(), "0");
+        assert_eq!(
+            std::fs::read_to_string(cgroup.join("cgroup.freeze"))
+                .unwrap()
+                .trim(),
+            "0"
+        );
         let mut restarted = network.spawn_verified(&spec.name, &mut sleeper()).unwrap();
         assert!(host::members(&cgroup).unwrap().contains(&restarted.id()));
         network.release(&spec.name).unwrap();
         assert_eq!(restarted.wait().unwrap().signal(), Some(libc::SIGKILL));
         assert!(!cgroup.exists());
-        assert!(!network.host.pin_directory(&network.key(&spec.name)).exists());
+        assert!(
+            !network
+                .host
+                .pin_directory(&network.key(&spec.name))
+                .exists()
+        );
     }
 }

@@ -57,7 +57,11 @@ impl Registry {
                 },
             ));
         }
-        if context.len() > 64 || !context.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_')) {
+        if context.len() > 64
+            || !context
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_'))
+        {
             return Err(failure(
                 "invalid_request",
                 "Context must be at most 64 ASCII letters, digits, hyphens or underscores",
@@ -67,10 +71,16 @@ impl Registry {
             let mut held = self.0.lock().unwrap();
             let key = (format!("{language:?}"), context.clone());
             if let Some(kernel) = held.get(&key) {
-                kernel.clone().downcast::<Kernel>().expect("KernelSlots stores only kernels")
+                kernel
+                    .clone()
+                    .downcast::<Kernel>()
+                    .expect("KernelSlots stores only kernels")
             } else {
                 if held.len() >= MAX_CONTEXTS {
-                    return Err(failure("kernel_capacity", "Kernel context capacity reached"));
+                    return Err(failure(
+                        "kernel_capacity",
+                        "Kernel context capacity reached",
+                    ));
                 }
                 let kernel = Arc::new(Kernel {
                     id: uuid::Uuid::new_v4().to_string(),
@@ -99,10 +109,11 @@ impl Registry {
                     // A context whose first start failed holds no process and would otherwise keep
                     // one of MAX_CONTEXTS slots; concurrent openers waiting on it fail as closed.
                     kernel.closed.cancel();
-                    self.0
-                        .lock()
-                        .unwrap()
-                        .retain(|_, value| value.downcast_ref::<Kernel>().is_none_or(|value| value.id != kernel.id));
+                    self.0.lock().unwrap().retain(|_, value| {
+                        value
+                            .downcast_ref::<Kernel>()
+                            .is_none_or(|value| value.id != kernel.id)
+                    });
                     return Err(error);
                 }
             };
@@ -117,7 +128,12 @@ impl Registry {
             .lock()
             .unwrap()
             .values()
-            .map(|kernel| kernel.clone().downcast::<Kernel>().expect("KernelSlots stores only kernels"))
+            .map(|kernel| {
+                kernel
+                    .clone()
+                    .downcast::<Kernel>()
+                    .expect("KernelSlots stores only kernels")
+            })
             .find(|kernel| kernel.id == id)
             .ok_or_else(|| failure("not_found", "No such kernel"))
     }
@@ -127,7 +143,12 @@ impl Registry {
             .lock()
             .unwrap()
             .values()
-            .map(|kernel| kernel.downcast_ref::<Kernel>().expect("KernelSlots stores only kernels").view())
+            .map(|kernel| {
+                kernel
+                    .downcast_ref::<Kernel>()
+                    .expect("KernelSlots stores only kernels")
+                    .view()
+            })
             .collect()
     }
 
@@ -142,10 +163,11 @@ impl Registry {
         if let Some(session) = session {
             session.stop().await?;
         }
-        self.0
-            .lock()
-            .unwrap()
-            .retain(|_, value| value.downcast_ref::<Kernel>().is_none_or(|value| value.id != kernel.id));
+        self.0.lock().unwrap().retain(|_, value| {
+            value
+                .downcast_ref::<Kernel>()
+                .is_none_or(|value| value.id != kernel.id)
+        });
         Ok(())
     }
 }
@@ -155,7 +177,11 @@ impl Kernel {
         if self.closed.is_cancelled() {
             return Err(failure("kernel_closed", "Kernel is closing"));
         }
-        self.running.read().unwrap().clone().ok_or_else(|| failure("kernel_starting", "Kernel is starting"))
+        self.running
+            .read()
+            .unwrap()
+            .clone()
+            .ok_or_else(|| failure("kernel_starting", "Kernel is starting"))
     }
 
     pub(crate) fn view(&self) -> KernelView {

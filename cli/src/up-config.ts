@@ -16,7 +16,11 @@ const secret = () => randomBytes(32).toString('hex')
 // AWS IAM credential format: 20-character access id and 40-character secret; S3-compatible stores accept these.
 const S3_ACCESS_RANDOM_BYTES = 10
 const S3_SECRET_RANDOM_BYTES = 20
-export async function configurations(domain: string, folder = '/etc/hermitbox', apiTls = false) {
+export async function configurations(
+  domain: string,
+  folder = '/etc/hermitbox',
+  apiTls = false,
+) {
   const control = readEnvironment(join(folder, 'control.env'))
   const fresh = !control.HERMITBOX_CA_KEY
   if (fresh) {
@@ -57,20 +61,31 @@ export async function configurations(domain: string, folder = '/etc/hermitbox', 
   }
   // Sandbox secrets are sealed with this key; an install made before it gets one, kept after.
   control.HERMITBOX_SECRET_KEYS ??= newSecretKey()
-  if (!control.HERMITBOX_HERMITBOXD_BIN || control.HERMITBOX_HERMITBOXD_BIN === '/usr/local/bin/hermitboxd')
+  if (
+    !control.HERMITBOX_HERMITBOXD_BIN ||
+    control.HERMITBOX_HERMITBOXD_BIN === '/usr/local/bin/hermitboxd'
+  )
     control.HERMITBOX_HERMITBOXD_BIN = FLEET_HERMITBOXD_BIN
   control.HERMITBOX_PUBLIC_DOMAIN = domain
-  const require: Guarantee[] = ['private-network', 'private-pids', 'memory-limit', 'cpu-limit']
+  const require: Guarantee[] = [
+    'private-network',
+    'private-pids',
+    'memory-limit',
+    'cpu-limit',
+  ]
   control.HERMITBOX_REQUIRE = [
     ...new Set([
       ...require,
-      ...(control.HERMITBOX_REQUIRE ?? process.env.HERMITBOX_REQUIRE ?? '').split(',').filter(Boolean),
+      ...(control.HERMITBOX_REQUIRE ?? process.env.HERMITBOX_REQUIRE ?? '')
+        .split(',')
+        .filter(Boolean),
     ]),
   ].join(',')
   if (apiTls) {
     control.HERMITBOX_PUBLIC_URL = `https://${domain}`
     control.HERMITBOX_MANAGED_API_TLS = '1'
-  } else if (domain === 'localhost') control.HERMITBOX_PUBLIC_URL ??= 'http://127.0.0.1:7331'
+  } else if (domain === 'localhost')
+    control.HERMITBOX_PUBLIC_URL ??= 'http://127.0.0.1:7331'
   const changed = writeEnvironment(join(folder, 'control.env'), control)
   const edgeChanged = writeEnvironment(join(folder, 'edge.env'), {
     HERMITBOX_CONTROL_URL: 'http://127.0.0.1:8082',
@@ -78,12 +93,16 @@ export async function configurations(domain: string, folder = '/etc/hermitbox', 
     HERMITBOX_EDGE_HOST: '0.0.0.0',
     HERMITBOX_EDGE_METRICS_HOST: '127.0.0.1',
     ...(apiTls
-      ? { HERMITBOX_PUBLIC_URL: control.HERMITBOX_PUBLIC_URL as string, HERMITBOX_MANAGED_API_TLS: '1' }
+      ? {
+          HERMITBOX_PUBLIC_URL: control.HERMITBOX_PUBLIC_URL as string,
+          HERMITBOX_MANAGED_API_TLS: '1',
+        }
       : control.HERMITBOX_PUBLIC_URL
         ? {
             HERMITBOX_PUBLIC_URL: control.HERMITBOX_PUBLIC_URL,
             HERMITBOX_EDGE_HTTP_ONLY: '1',
-            HERMITBOX_EDGE_HTTP_PORT: new URL(control.HERMITBOX_PUBLIC_URL).port,
+            HERMITBOX_EDGE_HTTP_PORT: new URL(control.HERMITBOX_PUBLIC_URL)
+              .port,
             HERMITBOX_EDGE_HOST: '127.0.0.1',
           }
         : {}),

@@ -37,7 +37,9 @@ pub(crate) fn native(agent: &Agent, capability: &str) -> Result<(), Failure> {
                     "{capability} requires a verified process tool bundle and its private transport; use a supported container template or a release providing native process tools"
                 )
             } else {
-                format!("{capability} is unsupported on the {tier} tier; use a supported native container template")
+                format!(
+                    "{capability} is unsupported on the {tier} tier; use a supported native container template"
+                )
             },
         ));
     }
@@ -46,15 +48,25 @@ pub(crate) fn native(agent: &Agent, capability: &str) -> Result<(), Failure> {
 pub(crate) fn get(agent: &Agent) -> Result<Arc<State>, Failure> {
     let mut held = agent.processes.tools.state.lock().unwrap();
     if let Some(state) = held.as_ref() {
-        return Ok(state.clone().downcast::<State>().expect("native tool state"));
+        return Ok(state
+            .clone()
+            .downcast::<State>()
+            .expect("native tool state"));
     }
-    let native =
-        crate::process_tools::configured().filter(|_| agent.processes.kernel_unsupported_tier() == Some("process"));
-    let temporary = native.map(|tools| tools.policy.scratch.as_path()).unwrap_or_else(|| std::path::Path::new("/tmp"));
-    let directory = tempfile::Builder::new().prefix("hermitbox-tools-").tempdir_in(temporary)?;
+    let native = crate::process_tools::configured()
+        .filter(|_| agent.processes.kernel_unsupported_tier() == Some("process"));
+    let temporary = native
+        .map(|tools| tools.policy.scratch.as_path())
+        .unwrap_or_else(|| std::path::Path::new("/tmp"));
+    let directory = tempfile::Builder::new()
+        .prefix("hermitbox-tools-")
+        .tempdir_in(temporary)?;
     let data = std::fs::canonicalize(&agent.processes.data)?;
     if std::fs::canonicalize(directory.path())?.starts_with(data) {
-        return Err(failure("unsupported", "Native tools require temporary storage outside persistent data"));
+        return Err(failure(
+            "unsupported",
+            "Native tools require temporary storage outside persistent data",
+        ));
     }
     let kind = crate::process_environment::var(super::defaults::KIND_ENV).ok();
     let state = Arc::new(State {
@@ -79,31 +91,72 @@ pub(crate) fn prepare(agent: &Agent, browser_sandbox: bool) -> Result<(), Failur
     if state.kind.as_deref() == Some("browser") {
         // Before access is issued this document has no token and authenticates nobody.
         // Legacy agents do not create it; new templates consequently retain strict sandboxing.
-        write(&state, "browser-access.json", &serde_json::json!({"chromiumSandbox":browser_sandbox}))?;
+        write(
+            &state,
+            "browser-access.json",
+            &serde_json::json!({"chromiumSandbox":browser_sandbox}),
+        )?;
     }
     let mut env = BTreeMap::from([
-        (super::defaults::DIRECTORY_ENV.into(), state.directory.path().to_string_lossy().into_owned()),
-        ("HERMITBOX_DESKTOP_PORT".into(), super::defaults::DESKTOP_PORT.to_string()),
-        ("HERMITBOX_VNC_PORT".into(), super::defaults::VNC_PORT.to_string()),
-        ("HERMITBOX_CDP_PORT".into(), super::defaults::CDP_PORT.to_string()),
-        ("HERMITBOX_BROWSER_PORT".into(), super::defaults::BROWSER_PORT.to_string()),
+        (
+            super::defaults::DIRECTORY_ENV.into(),
+            state.directory.path().to_string_lossy().into_owned(),
+        ),
+        (
+            "HERMITBOX_DESKTOP_PORT".into(),
+            super::defaults::DESKTOP_PORT.to_string(),
+        ),
+        (
+            "HERMITBOX_VNC_PORT".into(),
+            super::defaults::VNC_PORT.to_string(),
+        ),
+        (
+            "HERMITBOX_CDP_PORT".into(),
+            super::defaults::CDP_PORT.to_string(),
+        ),
+        (
+            "HERMITBOX_BROWSER_PORT".into(),
+            super::defaults::BROWSER_PORT.to_string(),
+        ),
     ]);
     if matches!(state.kind.as_deref(), Some("desktop" | "browser")) {
         std::fs::create_dir(state.directory.path().join("home"))?;
-        env.insert("HOME".into(), state.directory.path().join("home").to_string_lossy().into_owned());
+        env.insert(
+            "HOME".into(),
+            state
+                .directory
+                .path()
+                .join("home")
+                .to_string_lossy()
+                .into_owned(),
+        );
     }
     if state.kind.as_deref() == Some("desktop") {
         // X11 display syntax is documented by Xserver(1); TCP listening stays disabled.
         env.insert("DISPLAY".into(), ":10".into());
-        env.insert("XAUTHORITY".into(), state.directory.path().join("Xauthority").to_string_lossy().into_owned());
+        env.insert(
+            "XAUTHORITY".into(),
+            state
+                .directory
+                .path()
+                .join("Xauthority")
+                .to_string_lossy()
+                .into_owned(),
+        );
     }
     *agent.processes.tools.environment.write().unwrap() = env;
     Ok(())
 }
 pub(crate) fn expiry(claims: &Claims) -> Result<i64, Failure> {
-    let expires = claims.expires_at.min(crate::telemetry::now() + crate::auth::TOKEN_LIFETIME_SECONDS);
+    let expires = claims
+        .expires_at
+        .min(crate::telemetry::now() + crate::auth::TOKEN_LIFETIME_SECONDS);
     if expires <= crate::telemetry::now() {
-        return Err(Failure(StatusCode::UNAUTHORIZED, "expired", "Tool access expired".into()));
+        return Err(Failure(
+            StatusCode::UNAUTHORIZED,
+            "expired",
+            "Tool access expired".into(),
+        ));
     }
     Ok(expires)
 }
@@ -120,23 +173,36 @@ pub(crate) fn require(state: &State, kind: &str) -> Result<(), Failure> {
 pub(crate) async fn ready(agent: &Agent, port: u16) -> Result<(), Failure> {
     let wait = async {
         loop {
-            if tokio::net::TcpStream::connect((std::net::Ipv4Addr::LOCALHOST, port)).await.is_ok() {
+            if tokio::net::TcpStream::connect((std::net::Ipv4Addr::LOCALHOST, port))
+                .await
+                .is_ok()
+            {
                 return Ok(());
             }
             if !agent.processes.list().iter().any(|process| process.running) {
-                return Err(failure("tool_died", "Template service exited before readiness"));
+                return Err(failure(
+                    "tool_died",
+                    "Template service exited before readiness",
+                ));
             }
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
     };
     tokio::time::timeout(crate::contract::TOOL_STARTUP, wait)
         .await
-        .map_err(|_| failure("tool_not_ready", "Template service did not become ready; check host tool requirements"))?
+        .map_err(|_| {
+            failure(
+                "tool_not_ready",
+                "Template service did not become ready; check host tool requirements",
+            )
+        })?
 }
 pub(crate) fn nonce() -> Result<String, Failure> {
     use ring::rand::SecureRandom;
     let mut bytes = [0; 32];
-    ring::rand::SystemRandom::new().fill(&mut bytes).map_err(|_| failure("entropy", "Cannot create tool access"))?;
+    ring::rand::SystemRandom::new()
+        .fill(&mut bytes)
+        .map_err(|_| failure("entropy", "Cannot create tool access"))?;
     use base64::Engine;
     Ok(base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes))
 }
@@ -155,12 +221,20 @@ pub(crate) async fn wait_mounts(agent: &Agent) -> Result<(), Failure> {
     }
     let state = get(agent)?;
     tokio::time::timeout(Duration::from_secs(60), async {
-        while !state.mounts_ready.load(std::sync::atomic::Ordering::Acquire) {
+        while !state
+            .mounts_ready
+            .load(std::sync::atomic::Ordering::Acquire)
+        {
             tokio::time::sleep(Duration::from_millis(25)).await
         }
     })
     .await
-    .map_err(|_| failure("mount_timeout", "Initial mounts were not delivered before the entrypoint deadline"))
+    .map_err(|_| {
+        failure(
+            "mount_timeout",
+            "Initial mounts were not delivered before the entrypoint deadline",
+        )
+    })
 }
 
 pub(crate) fn mounts_pending(agent: &Agent) -> bool {

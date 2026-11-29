@@ -19,13 +19,23 @@ export const OPTIONAL_RELEASE_FILES = ['vm-bundle.json'] as const
 /** The manifest's row for the release image's multi-architecture index: the hex of its sha256
  * digest, which names an image in the registry rather than a file in the release. */
 export const RELEASE_IMAGE_ENTRY = 'hermitbox-image.index'
-export const serverManifestName = (arch: string) => `hermitbox-server-assets-linux-${arch}.sha256`
+export const serverManifestName = (arch: string) =>
+  `hermitbox-server-assets-linux-${arch}.sha256`
 
-export function serverManifest(version: string, arch: string, hashes: ReadonlyMap<string, string>) {
-  if (!/^\d+\.\d+\.\d+$/.test(version) || !Object.hasOwn(RELEASE_MACHINES, arch))
+export function serverManifest(
+  version: string,
+  arch: string,
+  hashes: ReadonlyMap<string, string>,
+) {
+  if (
+    !/^\d+\.\d+\.\d+$/.test(version) ||
+    !Object.hasOwn(RELEASE_MACHINES, arch)
+  )
     throw new Error('Invalid server asset release version or architecture')
   const required = RELEASE_FILES.map((name) => releaseAsset(name, arch))
-  const optional = OPTIONAL_RELEASE_FILES.map((name) => releaseAsset(name, arch))
+  const optional = OPTIONAL_RELEASE_FILES.map((name) =>
+    releaseAsset(name, arch),
+  )
   const names = [
     ...required,
     ...optional.filter((name) => hashes.has(name)),
@@ -33,15 +43,24 @@ export function serverManifest(version: string, arch: string, hashes: ReadonlyMa
   ]
   const rows = names.map((name) => {
     const digest = hashes.get(name)
-    if (!digest || !/^[a-f0-9]{64}$/.test(digest)) throw new Error(`Invalid server asset digest for ${name}`)
+    if (!digest || !/^[a-f0-9]{64}$/.test(digest))
+      throw new Error(`Invalid server asset digest for ${name}`)
     return `${digest}  ${name}\n`
   })
-  if (hashes.size !== names.length) throw new Error('Unexpected server release asset')
+  if (hashes.size !== names.length)
+    throw new Error('Unexpected server release asset')
   return `hermitbox server assets\n${version}\n${arch}\n${rows.join('')}`
 }
 
-export function parseServerManifest(bytes: Uint8Array, version: string, arch: string) {
-  const manifest = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes)
+export function parseServerManifest(
+  bytes: Uint8Array,
+  version: string,
+  arch: string,
+) {
+  const manifest = new TextDecoder('utf-8', {
+    fatal: true,
+    ignoreBOM: true,
+  }).decode(bytes)
   const hashes = new Map<string, string>()
   for (const row of manifest.split('\n').slice(3, -1)) {
     const match = /^([a-f0-9]{64}) {2}([\w.-]+)$/.exec(row)
@@ -49,6 +68,7 @@ export function parseServerManifest(bytes: Uint8Array, version: string, arch: st
     hashes.set(match[2] as string, match[1] as string)
   }
   // Rebuilding the signed statement checks completeness, duplicate rows, version and machine together.
-  if (serverManifest(version, arch, hashes) !== manifest) throw new Error('Server release manifest mismatch')
+  if (serverManifest(version, arch, hashes) !== manifest)
+    throw new Error('Server release manifest mismatch')
   return hashes
 }

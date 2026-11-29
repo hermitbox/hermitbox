@@ -53,9 +53,13 @@ test('a digest supplied to the benchmark stays pinned even without a local tag',
 })
 
 test('a local image with several tags keeps the selected repository and tag', async () => {
-  const inspect = spyOn(commands, 'command').mockResolvedValue(`sha256:${digest} unrelated:alias`)
+  const inspect = spyOn(commands, 'command').mockResolvedValue(
+    `sha256:${digest} unrelated:alias`,
+  )
   try {
-    expect(await comparisonImage(`${repository}:stable`)).toBe(`${repository}:stable`)
+    expect(await comparisonImage(`${repository}:stable`)).toBe(
+      `${repository}:stable`,
+    )
     expect(await comparisonImage(repository)).toBe(`${repository}:latest`)
     expect(inspect).not.toHaveBeenCalled()
     expect(await comparisonImage(`sha256:${digest}`)).toBe('unrelated:alias')

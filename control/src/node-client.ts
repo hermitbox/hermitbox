@@ -46,7 +46,13 @@ export class NodeRefused extends Error {
 
 /** The node didn't answer: nothing is known about whether the request took effect. */
 export class NodeUnreachable extends Error {
-  readonly kind: 'refused' | 'timeout' | 'unreachable' | 'reset' | 'tls' | 'other'
+  readonly kind:
+    | 'refused'
+    | 'timeout'
+    | 'unreachable'
+    | 'reset'
+    | 'tls'
+    | 'other'
 
   constructor(kind: NodeUnreachable['kind'], message: string) {
     super(message)
@@ -88,17 +94,29 @@ const RETRY_DELAYS_MS = [0.25 * SECOND_MS, SECOND_MS, 2.5 * SECOND_MS]
  */
 export function repeatable(method: string, path: string): boolean {
   if (method === 'GET' || method === 'PUT') return true
-  return method === 'POST' && /^\/v1\/workloads\/[^/?]+\/(start|stop)$/.test(path)
+  return (
+    method === 'POST' && /^\/v1\/workloads\/[^/?]+\/(start|stop)$/.test(path)
+  )
 }
 
 function unreachable(error: NodeJS.ErrnoException): NodeUnreachable {
   const code = error.code ?? ''
-  if (code === 'ECONNREFUSED') return new NodeUnreachable('refused', `connection refused: ${error.message}`)
-  if (code === 'ETIMEDOUT' || code === 'TIMEOUT') return new NodeUnreachable('timeout', error.message)
+  if (code === 'ECONNREFUSED')
+    return new NodeUnreachable(
+      'refused',
+      `connection refused: ${error.message}`,
+    )
+  if (code === 'ETIMEDOUT' || code === 'TIMEOUT')
+    return new NodeUnreachable('timeout', error.message)
   if (code === 'EHOSTUNREACH' || code === 'ENETUNREACH')
     return new NodeUnreachable('unreachable', error.message)
-  if (code === 'ECONNRESET' || code === 'EPIPE') return new NodeUnreachable('reset', error.message)
-  if (code.startsWith('ERR_TLS') || code.startsWith('ERR_SSL') || /CERT|SELF_SIGNED/.test(code))
+  if (code === 'ECONNRESET' || code === 'EPIPE')
+    return new NodeUnreachable('reset', error.message)
+  if (
+    code.startsWith('ERR_TLS') ||
+    code.startsWith('ERR_SSL') ||
+    /CERT|SELF_SIGNED/.test(code)
+  )
     return new NodeUnreachable('tls', `${code}: ${error.message}`)
   return new NodeUnreachable('other', `${code || 'error'}: ${error.message}`)
 }
@@ -108,7 +126,11 @@ export class NodeClient {
   readonly #deployment: string
   readonly #traceHeaders?: () => Record<string, string>
 
-  constructor(identity: ClientIdentity, deployment: string, traceHeaders?: () => Record<string, string>) {
+  constructor(
+    identity: ClientIdentity,
+    deployment: string,
+    traceHeaders?: () => Record<string, string>,
+  ) {
     this.#deployment = deployment
     this.#traceHeaders = traceHeaders
     this.#agent = NodeClient.#agentFor(identity)
@@ -137,12 +159,23 @@ export class NodeClient {
    * doesn't answer, as long as its timeout leaves time to; a TLS failure is never retried, since
    * the same certificates fail the same way.
    */
-  async call<T>(node: NodeAddress, method: string, path: string, options: CallOptions = {}): Promise<T> {
+  async call<T>(
+    node: NodeAddress,
+    method: string,
+    path: string,
+    options: CallOptions = {},
+  ): Promise<T> {
     const deadline = performance.now() + (options.timeoutMs ?? 30_000)
     const delays = repeatable(method, path) ? RETRY_DELAYS_MS : []
     for (let attempt = 0; ; attempt++) {
       try {
-        return await this.#once<T>(node, method, path, options, deadline - performance.now())
+        return await this.#once<T>(
+          node,
+          method,
+          path,
+          options,
+          deadline - performance.now(),
+        )
       } catch (error) {
         const delay = delays[attempt]
         if (
@@ -165,14 +198,18 @@ export class NodeClient {
     timeoutMs: number,
   ): Promise<T> {
     const { host, port } = splitAddress(node.apiAddress)
-    const body = options.body === undefined ? null : Buffer.from(JSON.stringify(options.body))
+    const body =
+      options.body === undefined
+        ? null
+        : Buffer.from(JSON.stringify(options.body))
     const headers: Record<string, string> = {
       accept: 'application/json',
       ...options.headers,
       ...this.#traceHeaders?.(),
     }
     if (body !== null) headers['content-type'] = 'application/json'
-    if (options.epoch !== undefined && options.epoch !== null) headers[EPOCH_HEADER] = String(options.epoch)
+    if (options.epoch !== undefined && options.epoch !== null)
+      headers[EPOCH_HEADER] = String(options.epoch)
     return new Promise<T>((resolve, reject) => {
       const request = https.request(
         {
@@ -183,7 +220,10 @@ export class NodeClient {
           agent: this.#agent,
           // The node's certificate names the node, not the address it was dialled at.
           servername: nodeName(node.id, this.#deployment),
-          headers: body === null ? headers : { ...headers, 'content-length': String(body.length) },
+          headers:
+            body === null
+              ? headers
+              : { ...headers, 'content-length': String(body.length) },
         },
         (response) => {
           const chunks: Buffer[] = []
@@ -199,7 +239,11 @@ export class NodeClient {
             } catch {
               parsed = null
             }
-            if (status >= StatusCodes.OK && status < StatusCodes.MULTIPLE_CHOICES) return resolve(parsed as T)
+            if (
+              status >= StatusCodes.OK &&
+              status < StatusCodes.MULTIPLE_CHOICES
+            )
+              return resolve(parsed as T)
             const error = (
               parsed as {
                 error?: { code?: string; message?: string; details?: unknown }
@@ -218,9 +262,12 @@ export class NodeClient {
       )
       const timer = setTimeout(() => {
         request.destroy(
-          Object.assign(new Error(`no answer within ${Math.round(timeoutMs)} ms`), {
-            code: 'TIMEOUT',
-          }),
+          Object.assign(
+            new Error(`no answer within ${Math.round(timeoutMs)} ms`),
+            {
+              code: 'TIMEOUT',
+            },
+          ),
         )
       }, timeoutMs)
       request.on('error', (error: NodeJS.ErrnoException) => {
@@ -245,36 +292,44 @@ export class NodeClient {
     if (options.timeoutMs !== undefined)
       signal = AbortSignal.any([signal, AbortSignal.timeout(options.timeoutMs)])
     const { host, port } = splitAddress(node.apiAddress)
-    const response = await new Promise<import('node:http').IncomingMessage>((resolve, reject) => {
-      const request = https.request(
-        {
-          host,
-          port,
-          method: options.method ?? 'GET',
-          path,
-          agent: this.#agent,
-          servername: nodeName(node.id, this.#deployment),
-          headers: {
-            accept: 'application/x-ndjson',
-            ...(options.body ? { 'content-type': 'application/json' } : {}),
-            ...(options.epoch == null ? {} : { [EPOCH_HEADER]: String(options.epoch) }),
-            ...options.headers,
-            ...this.#traceHeaders?.(),
+    const response = await new Promise<import('node:http').IncomingMessage>(
+      (resolve, reject) => {
+        const request = https.request(
+          {
+            host,
+            port,
+            method: options.method ?? 'GET',
+            path,
+            agent: this.#agent,
+            servername: nodeName(node.id, this.#deployment),
+            headers: {
+              accept: 'application/x-ndjson',
+              ...(options.body ? { 'content-type': 'application/json' } : {}),
+              ...(options.epoch == null
+                ? {}
+                : { [EPOCH_HEADER]: String(options.epoch) }),
+              ...options.headers,
+              ...this.#traceHeaders?.(),
+            },
+            signal,
           },
-          signal,
-        },
-        resolve,
-      )
-      request.on('error', (error: NodeJS.ErrnoException) => reject(unreachable(error)))
-      request.end(options.body ? JSON.stringify(options.body) : undefined)
-    })
+          resolve,
+        )
+        request.on('error', (error: NodeJS.ErrnoException) =>
+          reject(unreachable(error)),
+        )
+        request.end(options.body ? JSON.stringify(options.body) : undefined)
+      },
+    )
     if ((response.statusCode ?? 0) >= StatusCodes.MULTIPLE_CHOICES) {
       const chunks: Buffer[] = []
       for await (const chunk of response) chunks.push(chunk as Buffer)
       const text = Buffer.concat(chunks).toString('utf8')
       let error: { code?: string; message?: string } | undefined
       try {
-        error = (JSON.parse(text) as { error?: { code?: string; message?: string } }).error
+        error = (
+          JSON.parse(text) as { error?: { code?: string; message?: string } }
+        ).error
       } catch {
         error = undefined
       }
@@ -296,7 +351,8 @@ export class NodeClient {
   async probe(node: NodeAddress, timeoutMs = 3000): Promise<Probe> {
     const started = performance.now()
     const tcp = await tcpProbe(node.apiAddress, timeoutMs)
-    if (tcp !== 'open') return { tcp, api: null, ms: Math.round(performance.now() - started) }
+    if (tcp !== 'open')
+      return { tcp, api: null, ms: Math.round(performance.now() - started) }
     try {
       await this.call(node, 'GET', '/v1/health', { timeoutMs })
       return { tcp, api: 'ok', ms: Math.round(performance.now() - started) }
@@ -318,33 +374,50 @@ export class NodeClient {
     node: NodeAddress,
     method: string,
     path: string,
-    options: { epoch: number; signal: AbortSignal; body?: ReadableStream<Uint8Array> },
+    options: {
+      epoch: number
+      signal: AbortSignal
+      body?: ReadableStream<Uint8Array>
+    },
   ) {
     const { host, port } = splitAddress(node.apiAddress)
-    const response = await new Promise<import('node:http').IncomingMessage>((resolve, reject) => {
-      const request = https.request(
-        {
-          host,
-          port,
-          method,
-          path,
-          agent: this.#agent,
-          servername: nodeName(node.id, this.#deployment),
-          headers: { [EPOCH_HEADER]: String(options.epoch), ...this.#traceHeaders?.() },
-          signal: options.signal,
-        },
-        resolve,
-      )
-      request.on('error', (error: NodeJS.ErrnoException) => reject(unreachable(error)))
-      request.setTimeout(30 * SECOND_MS, () => request.destroy(new Error('Node file stream became idle')))
-      if (options.body) {
-        // Node and Bun describe the same WHATWG stream with different convenience methods.
-        const input = Readable.fromWeb(options.body as unknown as Parameters<typeof Readable.fromWeb>[0])
-        input.on('error', () => request.destroy(new Error('File upload interrupted')))
-        request.once('close', () => input.destroy())
-        input.pipe(request)
-      } else request.end()
-    })
+    const response = await new Promise<import('node:http').IncomingMessage>(
+      (resolve, reject) => {
+        const request = https.request(
+          {
+            host,
+            port,
+            method,
+            path,
+            agent: this.#agent,
+            servername: nodeName(node.id, this.#deployment),
+            headers: {
+              [EPOCH_HEADER]: String(options.epoch),
+              ...this.#traceHeaders?.(),
+            },
+            signal: options.signal,
+          },
+          resolve,
+        )
+        request.on('error', (error: NodeJS.ErrnoException) =>
+          reject(unreachable(error)),
+        )
+        request.setTimeout(30 * SECOND_MS, () =>
+          request.destroy(new Error('Node file stream became idle')),
+        )
+        if (options.body) {
+          // Node and Bun describe the same WHATWG stream with different convenience methods.
+          const input = Readable.fromWeb(
+            options.body as unknown as Parameters<typeof Readable.fromWeb>[0],
+          )
+          input.on('error', () =>
+            request.destroy(new Error('File upload interrupted')),
+          )
+          request.once('close', () => input.destroy())
+          input.pipe(request)
+        } else request.end()
+      },
+    )
     const headers = new Headers()
     for (const name of ['content-type', 'content-length', 'cache-control']) {
       const value = response.headers[name]
@@ -365,7 +438,10 @@ export class NodeClient {
  * two chunks split (a application colour code's '§', a player's name) arrives whole. Ends quietly
  * once `signal` aborts; any other error ends it with that error.
  */
-export async function* ndjsonLines(body: Readable, signal: AbortSignal): AsyncIterable<string> {
+export async function* ndjsonLines(
+  body: Readable,
+  signal: AbortSignal,
+): AsyncIterable<string> {
   body.setEncoding('utf8')
   let rest = ''
   try {
@@ -403,7 +479,11 @@ function tcpProbe(address: string, timeoutMs: number): Promise<Probe['tcp']> {
     socket.on('connect', () => done('open'))
     socket.on('error', (error: NodeJS.ErrnoException) =>
       done(
-        error.code === 'ECONNREFUSED' ? 'refused' : error.code === 'ETIMEDOUT' ? 'timeout' : 'unreachable',
+        error.code === 'ECONNREFUSED'
+          ? 'refused'
+          : error.code === 'ETIMEDOUT'
+            ? 'timeout'
+            : 'unreachable',
       ),
     )
   })

@@ -9,12 +9,16 @@ use std::io::Read;
 const MAX_BYTES: u64 = 16 * 1024 * 1024;
 
 fn identifier(id: &str) -> bool {
-    id.strip_prefix("vm-")
-        .is_some_and(|id| uuid::Uuid::parse_str(id).is_ok_and(|value| value.simple().to_string() == id))
+    id.strip_prefix("vm-").is_some_and(|id| {
+        uuid::Uuid::parse_str(id).is_ok_and(|value| value.simple().to_string() == id)
+    })
 }
 pub(super) fn read(path: &Path) -> Result<Entry, RuntimeError> {
-    let file =
-        OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK).open(path).map_err(error)?;
+    let file = OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(path)
+        .map_err(error)?;
     let info = file.metadata().map_err(error)?;
     if !info.is_file()
         || info.uid() != rustix::process::geteuid().as_raw()
@@ -25,12 +29,15 @@ pub(super) fn read(path: &Path) -> Result<Entry, RuntimeError> {
         return Err(error("Unsafe private VM journal"));
     }
     let mut bytes = Vec::new();
-    file.take(MAX_BYTES + 1).read_to_end(&mut bytes).map_err(error)?;
+    file.take(MAX_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(error)?;
     if bytes.len() as u64 > MAX_BYTES {
         return Err(error("VM private journal exceeds its bound"));
     }
     // A deserializer's error can quote an offending credential-bearing value.
-    let entry: Entry = serde_json::from_slice(&bytes).map_err(|_| error("Invalid private VM journal"))?;
+    let entry: Entry =
+        serde_json::from_slice(&bytes).map_err(|_| error("Invalid private VM journal"))?;
     if !identifier(&entry.id) || path.file_stem() != Some(std::ffi::OsStr::new(&entry.id)) {
         return Err(error("VM journal filename differs from its identity"));
     }
@@ -42,11 +49,22 @@ pub(super) fn read(path: &Path) -> Result<Entry, RuntimeError> {
 fn quarantine(root: &Path, path: &Path) -> Result<(), RuntimeError> {
     let quarantine = root.join("quarantine");
     directory(&quarantine)?;
-    let name = path.file_name().ok_or_else(|| error("VM journal has no name"))?.to_string_lossy();
+    let name = path
+        .file_name()
+        .ok_or_else(|| error("VM journal has no name"))?
+        .to_string_lossy();
     // rename(2) moves a link itself, never its target.
-    fs::rename(path, quarantine.join(format!("{name}.{}", uuid::Uuid::new_v4().simple()))).map_err(error)?;
-    File::open(root.join("entries")).and_then(|directory| directory.sync_all()).map_err(error)?;
-    File::open(&quarantine).and_then(|directory| directory.sync_all()).map_err(error)
+    fs::rename(
+        path,
+        quarantine.join(format!("{name}.{}", uuid::Uuid::new_v4().simple())),
+    )
+    .map_err(error)?;
+    File::open(root.join("entries"))
+        .and_then(|directory| directory.sync_all())
+        .map_err(error)?;
+    File::open(&quarantine)
+        .and_then(|directory| directory.sync_all())
+        .map_err(error)
 }
 
 pub(super) fn load(root: &Path) -> Result<BTreeMap<String, Entry>, RuntimeError> {
@@ -65,7 +83,10 @@ pub(super) fn load(root: &Path) -> Result<BTreeMap<String, Entry>, RuntimeError>
                 continue;
             }
         };
-        if entries.values().any(|previous: &Entry| previous.spec.name == entry.spec.name) {
+        if entries
+            .values()
+            .any(|previous: &Entry| previous.spec.name == entry.spec.name)
+        {
             return Err(error("Duplicate VM sandbox name in private journals"));
         }
         // A guest asleep with its memory has no monitor to have lost; it is still asleep.
@@ -85,12 +106,21 @@ impl VmRuntime {
         if !identifier(&entry.id) {
             return Err(error("Invalid VM journal identity"));
         }
-        let bytes = serde_json::to_vec(entry).map_err(|_| error("Cannot encode private VM journal"))?;
+        let bytes =
+            serde_json::to_vec(entry).map_err(|_| error("Cannot encode private VM journal"))?;
         if bytes.len() as u64 > MAX_BYTES {
             return Err(error("VM private journal exceeds its bound"));
         }
-        crate::durable::write_atomic(&self.state.root.join("entries").join(format!("{}.json", entry.id)), &bytes, 0o600)
-            .map_err(error)
+        crate::durable::write_atomic(
+            &self
+                .state
+                .root
+                .join("entries")
+                .join(format!("{}.json", entry.id)),
+            &bytes,
+            0o600,
+        )
+        .map_err(error)
     }
     pub(super) fn save_entry(&self, entry: Entry) -> Result<(), RuntimeError> {
         let mut entries = self.state.entries.lock().unwrap();
@@ -110,7 +140,9 @@ impl VmRuntime {
             Err(problem) if problem.kind() == std::io::ErrorKind::NotFound => (),
             Err(problem) => return Err(error(problem)),
         }
-        File::open(&directory).and_then(|directory| directory.sync_all()).map_err(error)?;
+        File::open(&directory)
+            .and_then(|directory| directory.sync_all())
+            .map_err(error)?;
         self.state.entries.lock().unwrap().remove(id);
         // A pair left behind by a failure here is dropped at the next start: it names no VM.
         if let Some(ledger) = &self.state.monitor_ids {
@@ -127,7 +159,11 @@ pub(super) mod timestamp {
         value: &Option<OffsetDateTime>,
         serializer: S,
     ) -> Result<S::Ok, S::Error> {
-        value.map(|value| value.format(&Rfc3339)).transpose().map_err(serde::ser::Error::custom)?.serialize(serializer)
+        value
+            .map(|value| value.format(&Rfc3339))
+            .transpose()
+            .map_err(serde::ser::Error::custom)?
+            .serialize(serializer)
     }
     pub(in crate::runtime::vm::instance) fn deserialize<'de, D: Deserializer<'de>>(
         deserializer: D,

@@ -19,7 +19,8 @@ import { agentDeployment } from './agent-context.ts'
 import { ready } from './deployment.ts'
 
 const PNG = [137, 80, 78, 71, 13, 10, 26, 10]
-const isPng = (bytes: Uint8Array) => bytes.length > 100 && PNG.every((byte, i) => bytes[i] === byte)
+const isPng = (bytes: Uint8Array) =>
+  bytes.length > 100 && PNG.every((byte, i) => bytes[i] === byte)
 
 test(
   'native tool and interpreter templates on the gvisor tier',
@@ -36,7 +37,9 @@ test(
         await work()
         results[name] = 'ok'
       } catch (error) {
-        results[name] = String(error instanceof Error ? error.message : error).slice(0, 600)
+        results[name] = String(
+          error instanceof Error ? error.message : error,
+        ).slice(0, 600)
       } finally {
         seconds[name] = Math.round((performance.now() - began) / 100) / 10
         for (const box of boxes.splice(0)) await box.delete().catch(() => {})
@@ -46,7 +49,12 @@ test(
       const plan = builtinTemplate(name, image)
       if (!plan) throw new Error(`Missing ${name} plan`)
       await c.sdk.template({ ...plan, isolation: 'gvisor' })
-      const box = await c.sdk.sandbox({ template: name, isolation: 'gvisor', units, idle: '10m' })
+      const box = await c.sdk.sandbox({
+        template: name,
+        isolation: 'gvisor',
+        units,
+        idle: '10m',
+      })
       boxes.push(box)
       await c.route(box.id)
       return box
@@ -54,18 +62,26 @@ test(
     try {
       if (process.env.HERMITBOX_TEST_GVISOR !== '1') {
         // No node announces the tier without runsc, so a request naming it is never placed.
-        await expect(c.sdk.sandbox({ image: 'alpine:3.22', isolation: 'gvisor' })).rejects.toThrow()
+        await expect(
+          c.sdk.sandbox({ image: 'alpine:3.22', isolation: 'gvisor' }),
+        ).rejects.toThrow()
         return
       }
       await attempt('image', async () => {
-        const box = await c.sdk.sandbox({ image: 'alpine:3.22', isolation: 'gvisor' })
+        const box = await c.sdk.sandbox({
+          image: 'alpine:3.22',
+          isolation: 'gvisor',
+        })
         boxes.push(box)
         expect((await box.run(['uname', '-r'])).stdout).toContain('gvisor')
       })
       // The published node exec, past its deadline: on gvisor the injected agent keeps the
       // deadline inside the sandbox, so the command's whole group is gone and the sandbox stays.
       await attempt('node-exec-deadline', async () => {
-        const box = await c.sdk.sandbox({ image: 'alpine:3.22', isolation: 'gvisor' })
+        const box = await c.sdk.sandbox({
+          image: 'alpine:3.22',
+          isolation: 'gvisor',
+        })
         boxes.push(box)
         const row = await one<{ handle: RuntimeHandle }>(
           c.d.control.db,
@@ -81,19 +97,33 @@ test(
           'POST',
           `/v1/workloads/${ref.key}/exec`,
           {
-            body: { command: ['sh', '-c', 'setsid sh -c "sleep 60 & wait" & sleep 60'], timeoutSeconds: 2 },
+            body: {
+              command: [
+                'sh',
+                '-c',
+                'setsid sh -c "sleep 60 & wait" & sleep 60',
+              ],
+              timeoutSeconds: 2,
+            },
             epoch: ref.epoch,
             timeoutMs: 30 * SECOND_MS,
           },
         )
         expect([result.timedOut, result.killed]).toEqual([true, true])
         expect(performance.now() - began).toBeLessThan(10 * SECOND_MS)
-        const left = await box.run(['sh', '-c', "ps -o args | grep -c '^sleep 60' || true"])
+        const left = await box.run([
+          'sh',
+          '-c',
+          "ps -o args | grep -c '^sleep 60' || true",
+        ])
         expect(left.stdout.trim()).toBe('0')
         expect((await box.refresh()).state).toBe('running')
       })
       await attempt('node-exec-owner-killed', async () => {
-        const box = await c.sdk.sandbox({ image: 'alpine:hermitbox-python-interpreter', isolation: 'gvisor' })
+        const box = await c.sdk.sandbox({
+          image: 'alpine:hermitbox-python-interpreter',
+          isolation: 'gvisor',
+        })
         boxes.push(box)
         const row = await one<{ handle: RuntimeHandle }>(
           c.d.control.db,
@@ -103,7 +133,11 @@ test(
         const node = await c.d.control.runtime.home(row.handle)
         if (!node) throw new Error('The sandbox has no node')
         const ref = decodeHandle(row.handle)
-        const view = await c.d.control.nodes.call<WorkloadView>(node, 'GET', `/v1/workloads/${ref.key}`)
+        const view = await c.d.control.nodes.call<WorkloadView>(
+          node,
+          'GET',
+          `/v1/workloads/${ref.key}`,
+        )
         const pending = c.d.control.nodes
           .call<ExecResponse>(node, 'POST', `/v1/workloads/${ref.key}/exec`, {
             body: {
@@ -141,10 +175,18 @@ test(
           ])
           .catch(() => undefined)
         // Engine retirement can end the attacking sibling before its success line flushes.
-        expect(attack?.stderr ?? '').not.toContain('owner file unexpectedly readable')
+        expect(attack?.stderr ?? '').not.toContain(
+          'owner file unexpectedly readable',
+        )
         expect(await pending).toBe(false)
         const inspect = Bun.spawn(
-          ['docker', 'inspect', '--format', '{{.State.Running}}', view.locate.containerName],
+          [
+            'docker',
+            'inspect',
+            '--format',
+            '{{.State.Running}}',
+            view.locate.containerName,
+          ],
           { stdout: 'pipe', stderr: 'pipe' },
         )
         const running = await new Response(inspect.stdout).text()
@@ -162,7 +204,10 @@ test(
       // A caller that goes away loses only the answer: the command runs on inside the sandbox
       // to its own end, and the sandbox keeps running.
       await attempt('node-exec-caller-gone', async () => {
-        const box = await c.sdk.sandbox({ image: 'alpine:3.22', isolation: 'gvisor' })
+        const box = await c.sdk.sandbox({
+          image: 'alpine:3.22',
+          isolation: 'gvisor',
+        })
         boxes.push(box)
         const row = await one<{ handle: RuntimeHandle }>(
           c.d.control.db,
@@ -172,10 +217,21 @@ test(
         const node = await c.d.control.runtime.home(row.handle)
         if (!node) throw new Error('The sandbox has no node')
         const ref = decodeHandle(row.handle)
-        const view = await c.d.control.nodes.call<WorkloadView>(node, 'GET', `/v1/workloads/${ref.key}`)
+        const view = await c.d.control.nodes.call<WorkloadView>(
+          node,
+          'GET',
+          `/v1/workloads/${ref.key}`,
+        )
         const answered = await c.d.control.nodes
           .call<ExecResponse>(node, 'POST', `/v1/workloads/${ref.key}/exec`, {
-            body: { command: ['sh', '-c', 'sleep 6; echo finished > /data/caller-gone'], timeoutSeconds: 60 },
+            body: {
+              command: [
+                'sh',
+                '-c',
+                'sleep 6; echo finished > /data/caller-gone',
+              ],
+              timeoutSeconds: 60,
+            },
             epoch: ref.epoch,
             timeoutMs: 2 * SECOND_MS,
           })
@@ -186,13 +242,21 @@ test(
         expect(answered).toBe(false)
         await Bun.sleep(8 * SECOND_MS)
         const inspect = Bun.spawn(
-          ['docker', 'inspect', '--format', '{{.State.Running}}', view.locate.containerName],
+          [
+            'docker',
+            'inspect',
+            '--format',
+            '{{.State.Running}}',
+            view.locate.containerName,
+          ],
           { stdout: 'pipe', stderr: 'pipe' },
         )
         const running = await new Response(inspect.stdout).text()
         expect(await inspect.exited).toBe(0)
         expect(running.trim()).toBe('true')
-        expect((await box.run(['cat', '/data/caller-gone'])).stdout.trim()).toBe('finished')
+        expect(
+          (await box.run(['cat', '/data/caller-gone'])).stdout.trim(),
+        ).toBe('finished')
       })
       for (const [name, image, python] of [
         ['python-interpreter', 'alpine:hermitbox-python-interpreter', true],
@@ -201,7 +265,9 @@ test(
         await attempt(name, async () => {
           const box = await from(name, image)
           const kernel = python ? await box.python() : await box.javascript()
-          expect((await kernel.run(python ? 'x = 41' : 'var x = 41')).status).toBe('ok')
+          expect(
+            (await kernel.run(python ? 'x = 41' : 'var x = 41')).status,
+          ).toBe('ok')
           expect((await kernel.run('x + 1')).text).toBe('42')
           if (!python) return
           // A writable home: matplotlib keeps its configuration and cache there, warning nothing.
@@ -219,12 +285,18 @@ test(
           if (!ready) throw new Error('The python template has no ready step')
           const samples: number[] = []
           for (let sample = 0; sample < 3; sample++)
-            samples.push((await box.run(['sh', '-c', ready], { timeout: '3m' })).durationMs)
+            samples.push(
+              (await box.run(['sh', '-c', ready], { timeout: '3m' }))
+                .durationMs,
+            )
           console.log('GVISOR_PYTHON_READY_MS', JSON.stringify(samples))
         })
       await attempt('browser', async () => {
         const box = await from('browser', 'alpine:hermitbox-browser', 4)
-        await box.write('index.html', '<!doctype html><title>gvisor browser</title><h1>Rendered</h1>')
+        await box.write(
+          'index.html',
+          '<!doctype html><title>gvisor browser</title><h1>Rendered</h1>',
+        )
         const server = await box.spawn([
           'python3',
           '-m',
@@ -236,7 +308,9 @@ test(
           '/data',
         ])
         await server.waitForPort(3000)
-        expect(isPng(await box.browser.screenshot('http://127.0.0.1:3000'))).toBe(true)
+        expect(
+          isPng(await box.browser.screenshot('http://127.0.0.1:3000')),
+        ).toBe(true)
       })
       await attempt('desktop', async () => {
         const box = await from('desktop', 'alpine:hermitbox-desktop', 2)
@@ -250,7 +324,10 @@ test(
       console.log('GVISOR_TOOLS', JSON.stringify(results))
       console.log('GVISOR_TOOLS_SECONDS', JSON.stringify(seconds))
       if (process.env.HERMITBOX_GVISOR_TOOLS)
-        writeFileSync(process.env.HERMITBOX_GVISOR_TOOLS, JSON.stringify(results, null, 2))
+        writeFileSync(
+          process.env.HERMITBOX_GVISOR_TOOLS,
+          JSON.stringify(results, null, 2),
+        )
       // Every template ran on gvisor in CI run 43774620164; none needs refusing on this tier.
       expect(results).toEqual({
         image: 'ok',

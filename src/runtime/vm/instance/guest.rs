@@ -16,13 +16,20 @@ pub(super) fn boot(
     configuration: &Configuration,
     identity: (u32, u32),
 ) -> Result<Boot, RuntimeError> {
-    let boot_agent = spec.agent.as_ref().ok_or_else(|| error("VM agent bootstrap is missing"))?;
+    let boot_agent = spec
+        .agent
+        .as_ref()
+        .ok_or_else(|| error("VM agent bootstrap is missing"))?;
     let config = image.configuration.config().as_ref();
     let mut environment = config
         .and_then(|config| config.env().as_ref())
         .into_iter()
         .flatten()
-        .filter_map(|value| value.split_once('=').map(|(key, value)| (key.to_owned(), value.to_owned())))
+        .filter_map(|value| {
+            value
+                .split_once('=')
+                .map(|(key, value)| (key.to_owned(), value.to_owned()))
+        })
         .collect::<BTreeMap<_, _>>();
     environment.extend(spec.env.iter().cloned());
     let mut agent_args = vec![
@@ -53,7 +60,12 @@ pub(super) fn boot(
     if !boot_agent.spare_ports.is_empty() {
         agent_args.extend([
             "--spare-ports".into(),
-            boot_agent.spare_ports.iter().map(u16::to_string).collect::<Vec<_>>().join(","),
+            boot_agent
+                .spare_ports
+                .iter()
+                .map(u16::to_string)
+                .collect::<Vec<_>>()
+                .join(","),
         ]);
     }
     let declared = spec
@@ -63,7 +75,14 @@ pub(super) fn boot(
         .filter(|p| *p != boot_agent.agent_port && !boot_agent.spare_ports.contains(p))
         .collect::<std::collections::BTreeSet<_>>();
     if !declared.is_empty() {
-        agent_args.extend(["--vm-ports".into(), declared.iter().map(u16::to_string).collect::<Vec<_>>().join(",")]);
+        agent_args.extend([
+            "--vm-ports".into(),
+            declared
+                .iter()
+                .map(u16::to_string)
+                .collect::<Vec<_>>()
+                .join(","),
+        ]);
     }
     if boot_agent.keep_alive {
         agent_args.push("--keep-alive".into());
@@ -72,7 +91,11 @@ pub(super) fn boot(
         config
             .into_iter()
             .flat_map(|c| {
-                c.entrypoint().clone().unwrap_or_default().into_iter().chain(c.cmd().clone().unwrap_or_default())
+                c.entrypoint()
+                    .clone()
+                    .unwrap_or_default()
+                    .into_iter()
+                    .chain(c.cmd().clone().unwrap_or_default())
             })
             .collect()
     });
@@ -88,7 +111,13 @@ pub(super) fn boot(
         layers: configuration
             .ids
             .iter()
-            .map(|id| configuration.identities.get(id).cloned().ok_or_else(|| error("VM layer identity is missing")))
+            .map(|id| {
+                configuration
+                    .identities
+                    .get(id)
+                    .cloned()
+                    .ok_or_else(|| error("VM layer identity is missing"))
+            })
             .collect::<Result<_, _>>()?,
         writes: configuration
             .identities

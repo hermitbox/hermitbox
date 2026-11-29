@@ -26,26 +26,40 @@ impl Observations {
         if event.action.as_deref() != Some("oom") {
             return;
         }
-        let Some(at) = event.time_nano.and_then(|ns| OffsetDateTime::from_unix_timestamp_nanos(i128::from(ns)).ok())
+        let Some(at) = event
+            .time_nano
+            .and_then(|ns| OffsetDateTime::from_unix_timestamp_nanos(i128::from(ns)).ok())
         else {
             return;
         };
-        let name = actor.attributes.as_ref().and_then(|attrs| attrs.get("name")).cloned();
+        let name = actor
+            .attributes
+            .as_ref()
+            .and_then(|attrs| attrs.get("name"))
+            .cloned();
         let mut held = self.0.lock().unwrap();
         let entry = held.entry(id.clone()).or_insert(Evidence { at, name });
         entry.at = entry.at.max(at);
     }
 
     pub(super) fn forget(&self, name: &str) {
-        self.0.lock().unwrap().retain(|id, evidence| id != name && evidence.name.as_deref() != Some(name));
+        self.0
+            .lock()
+            .unwrap()
+            .retain(|id, evidence| id != name && evidence.name.as_deref() != Some(name));
     }
 
     fn during_run(info: &ContainerInfo, at: OffsetDateTime) -> bool {
-        info.started_at.is_some_and(|start| at >= start && info.finished_at.is_none_or(|finish| at <= finish))
+        info.started_at
+            .is_some_and(|start| at >= start && info.finished_at.is_none_or(|finish| at <= finish))
     }
 
     fn reported(&self, info: &ContainerInfo) -> bool {
-        self.0.lock().unwrap().get(&info.id).is_some_and(|seen| Self::during_run(info, seen.at))
+        self.0
+            .lock()
+            .unwrap()
+            .get(&info.id)
+            .is_some_and(|seen| Self::during_run(info, seen.at))
     }
 
     fn event_reports(info: &ContainerInfo, event: &bollard::models::EventMessage) -> bool {
@@ -57,8 +71,14 @@ impl Observations {
                 .is_some_and(|at| Self::during_run(info, at))
     }
 
-    pub(super) async fn inspect(&self, docker: &Docker, info: &mut ContainerInfo) -> Result<(), RuntimeError> {
-        if info.oom_killed || !matches!(info.status, ContainerStatus::Exited | ContainerStatus::Dead) {
+    pub(super) async fn inspect(
+        &self,
+        docker: &Docker,
+        info: &mut ContainerInfo,
+    ) -> Result<(), RuntimeError> {
+        if info.oom_killed
+            || !matches!(info.status, ContainerStatus::Exited | ContainerStatus::Dead)
+        {
             return Ok(());
         }
         // Preserve this run's proof even if a concurrent restart replaces the shared cache.
@@ -75,7 +95,11 @@ impl Observations {
                 ("container".to_owned(), vec![info.id.clone()]),
                 ("event".to_owned(), vec!["oom".to_owned()]),
             ]);
-            let options = EventsOptionsBuilder::new().since(&since).until(&until).filters(&filter).build();
+            let options = EventsOptionsBuilder::new()
+                .since(&since)
+                .until(&until)
+                .filters(&filter)
+                .build();
             let mut events = docker.events(Some(options));
             quick("inspect Docker OOM events", async {
                 while let Some(event) = events.next().await {
@@ -92,10 +116,16 @@ impl Observations {
             // Moby publishes an OOM event after updating the owning container state. Its
             // publication timestamp can follow containerd's FinishedAt; do not stretch the
             // event window into another start. Confirm the owner's flag once for this start.
-            let current = quick("confirm Docker OOM state", docker.inspect_container(&info.id, None)).await?;
+            let current = quick(
+                "confirm Docker OOM state",
+                docker.inspect_container(&info.id, None),
+            )
+            .await?;
             let current = container::info_from(current);
             if current.id != info.id || current.started_at != Some(start) {
-                return Err(RuntimeError::Other("Docker container start changed while observing OOM state".into()));
+                return Err(RuntimeError::Other(
+                    "Docker container start changed while observing OOM state".into(),
+                ));
             }
             reported = current.oom_killed;
         }
@@ -129,13 +159,22 @@ mod tests {
         info.started_at = Some(start);
         assert!(cache.reported(&info));
         info.finished_at = Some(start);
-        assert!(!cache.reported(&info), "evidence after the run ended is not this run's OOM");
+        assert!(
+            !cache.reported(&info),
+            "evidence after the run ended is not this run's OOM"
+        );
         info.finished_at = None;
         info.id = "container-b".into();
-        assert!(!cache.reported(&info), "a name never carries evidence to a replacement");
+        assert!(
+            !cache.reported(&info),
+            "a name never carries evidence to a replacement"
+        );
         info.id = "container-a".into();
         info.started_at = Some(start + time::Duration::seconds(2));
-        assert!(!cache.reported(&info), "a restart clears the prior run's evidence");
+        assert!(
+            !cache.reported(&info),
+            "a restart clears the prior run's evidence"
+        );
         cache.forget("reused");
         info.started_at = Some(start);
         assert!(!cache.reported(&info), "removal retires the cache entry");
@@ -158,7 +197,10 @@ mod tests {
         event.action = Some("oom".into());
         event.time_nano = None;
         cache.event(&event);
-        assert!(!cache.reported(&info), "an undated event cannot belong to a start");
+        assert!(
+            !cache.reported(&info),
+            "an undated event cannot belong to a start"
+        );
         event.time_nano = Some(start.unix_timestamp_nanos() as i64);
         cache.event(&event);
         assert!(cache.reported(&info));
@@ -181,12 +223,19 @@ mod tests {
             } else {
                 serde_json::to_string(&ContainerInspectResponse {
                     id: Some("container-a".into()),
-                    host_config: Some(HostConfig { runtime: Some(GVISOR_RUNTIME.into()), ..Default::default() }),
+                    host_config: Some(HostConfig {
+                        runtime: Some(GVISOR_RUNTIME.into()),
+                        ..Default::default()
+                    }),
                     state: Some(ContainerState {
                         status: Some(bollard::models::ContainerStateStatusEnum::EXITED),
                         oom_killed: Some(false),
                         exit_code: Some(crate::runtime::exit_by(libc::SIGKILL)),
-                        started_at: Some(start.format(&time::format_description::well_known::Rfc3339).unwrap()),
+                        started_at: Some(
+                            start
+                                .format(&time::format_description::well_known::Rfc3339)
+                                .unwrap(),
+                        ),
                         ..Default::default()
                     }),
                     ..Default::default()
@@ -195,16 +244,27 @@ mod tests {
             }
         }));
         let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-        let info = DockerRuntime::new(&socket).unwrap().gvisor().inspect("container-a").await.unwrap().unwrap();
+        let info = DockerRuntime::new(&socket)
+            .unwrap()
+            .gvisor()
+            .inspect("container-a")
+            .await
+            .unwrap()
+            .unwrap();
         assert_eq!(info.exit_code, crate::runtime::exit_by(libc::SIGKILL));
-        assert!(!info.oom_killed, "SIGKILL is not proof that the memory controller killed the workload");
+        assert!(
+            !info.oom_killed,
+            "SIGKILL is not proof that the memory controller killed the workload"
+        );
         server.abort();
     }
 
     #[tokio::test]
     async fn a_fresh_backend_recovers_oom_from_the_container_event_history() {
         use axum::{Router, extract::Request, response::IntoResponse, routing::any};
-        use bollard::models::{ContainerInspectResponse, ContainerState, EventActor, EventMessage, HostConfig};
+        use bollard::models::{
+            ContainerInspectResponse, ContainerState, EventActor, EventMessage, HostConfig,
+        };
         use std::sync::atomic::{AtomicBool, Ordering};
         let dir = tempfile::tempdir().unwrap();
         let socket = dir.path().join("engine.sock");
@@ -221,8 +281,13 @@ mod tests {
             async move {
                 if request.uri().path().ends_with("/events") {
                     let query = request.uri().query().unwrap();
-                    assert!(query.contains("container-a") && query.contains("since=") && query.contains("until="));
-                    let url = reqwest::Url::parse(&format!("http://localhost{}", request.uri())).unwrap();
+                    assert!(
+                        query.contains("container-a")
+                            && query.contains("since=")
+                            && query.contains("until=")
+                    );
+                    let url =
+                        reqwest::Url::parse(&format!("http://localhost{}", request.uri())).unwrap();
                     let bounds = url
                         .query_pairs()
                         .filter(|(key, _)| key == "since" || key == "until")
@@ -252,23 +317,37 @@ mod tests {
                     checked.store(true, Ordering::SeqCst);
                     let event = EventMessage {
                         action: Some("oom".into()),
-                        actor: Some(EventActor { id: Some("container-a".into()), ..Default::default() }),
+                        actor: Some(EventActor {
+                            id: Some("container-a".into()),
+                            ..Default::default()
+                        }),
                         time_nano: Some(stamp.unix_timestamp_nanos() as i64),
                         ..Default::default()
                     };
                     let included = stamp >= bounds["since"] && stamp <= bounds["until"];
-                    let body = if included { serde_json::to_string(&event).unwrap() + "\n" } else { String::new() };
+                    let body = if included {
+                        serde_json::to_string(&event).unwrap() + "\n"
+                    } else {
+                        String::new()
+                    };
                     body.into_response()
                 } else {
                     let inspected = ContainerInspectResponse {
                         id: Some("container-a".into()),
                         name: Some("/owned".into()),
-                        host_config: Some(HostConfig { runtime: Some(GVISOR_RUNTIME.into()), ..Default::default() }),
+                        host_config: Some(HostConfig {
+                            runtime: Some(GVISOR_RUNTIME.into()),
+                            ..Default::default()
+                        }),
                         state: Some(ContainerState {
                             status: Some(bollard::models::ContainerStateStatusEnum::EXITED),
                             oom_killed: Some(false),
                             exit_code: Some(crate::runtime::exit_by(libc::SIGKILL)),
-                            started_at: Some(start.format(&time::format_description::well_known::Rfc3339).unwrap()),
+                            started_at: Some(
+                                start
+                                    .format(&time::format_description::well_known::Rfc3339)
+                                    .unwrap(),
+                            ),
                             ..Default::default()
                         }),
                         ..Default::default()
@@ -291,7 +370,9 @@ mod tests {
     #[tokio::test]
     async fn a_history_query_keeps_its_run_evidence_when_a_later_run_ooms() {
         use axum::{Router, extract::Request, routing::any};
-        use bollard::models::{ContainerInspectResponse, ContainerState, EventActor, EventMessage, HostConfig};
+        use bollard::models::{
+            ContainerInspectResponse, ContainerState, EventActor, EventMessage, HostConfig,
+        };
         let dir = tempfile::tempdir().unwrap();
         let socket = dir.path().join("engine.sock");
         let listener = tokio::net::UnixListener::bind(&socket).unwrap();
@@ -312,7 +393,10 @@ mod tests {
                         .map(|stamp| {
                             serde_json::to_string(&EventMessage {
                                 action: Some("oom".into()),
-                                actor: Some(EventActor { id: Some("container-a".into()), ..Default::default() }),
+                                actor: Some(EventActor {
+                                    id: Some("container-a".into()),
+                                    ..Default::default()
+                                }),
                                 time_nano: Some(stamp.unix_timestamp_nanos() as i64),
                                 ..Default::default()
                             })
@@ -321,11 +405,17 @@ mod tests {
                         })
                         .collect::<String>()
                 } else {
-                    let formatted =
-                        |stamp: OffsetDateTime| stamp.format(&time::format_description::well_known::Rfc3339).unwrap();
+                    let formatted = |stamp: OffsetDateTime| {
+                        stamp
+                            .format(&time::format_description::well_known::Rfc3339)
+                            .unwrap()
+                    };
                     serde_json::to_string(&ContainerInspectResponse {
                         id: Some("container-a".into()),
-                        host_config: Some(HostConfig { runtime: Some(GVISOR_RUNTIME.into()), ..Default::default() }),
+                        host_config: Some(HostConfig {
+                            runtime: Some(GVISOR_RUNTIME.into()),
+                            ..Default::default()
+                        }),
                         state: Some(ContainerState {
                             status: Some(bollard::models::ContainerStateStatusEnum::EXITED),
                             oom_killed: Some(false),
@@ -342,12 +432,31 @@ mod tests {
         let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
         let runtime = DockerRuntime::new(&socket).unwrap().gvisor();
         let first = runtime.inspect("container-a").await.unwrap().unwrap();
-        assert!(first.oom_killed, "run B replacing the cache must not erase run A's matching history");
-        *run.lock().unwrap() = (start_b, oom_b);
-        assert!(runtime.inspect("container-a").await.unwrap().unwrap().oom_killed, "run B retains its own OOM");
-        *run.lock().unwrap() = (oom_b + time::Duration::nanoseconds(1), oom_b + time::Duration::nanoseconds(2));
         assert!(
-            !runtime.inspect("container-a").await.unwrap().unwrap().oom_killed,
+            first.oom_killed,
+            "run B replacing the cache must not erase run A's matching history"
+        );
+        *run.lock().unwrap() = (start_b, oom_b);
+        assert!(
+            runtime
+                .inspect("container-a")
+                .await
+                .unwrap()
+                .unwrap()
+                .oom_killed,
+            "run B retains its own OOM"
+        );
+        *run.lock().unwrap() = (
+            oom_b + time::Duration::nanoseconds(1),
+            oom_b + time::Duration::nanoseconds(2),
+        );
+        assert!(
+            !runtime
+                .inspect("container-a")
+                .await
+                .unwrap()
+                .unwrap()
+                .oom_killed,
             "neither prior run's event belongs to the next start"
         );
         server.abort();
@@ -357,18 +466,29 @@ mod tests {
     async fn a_late_engine_oom_flag_is_confirmed_for_the_same_start() {
         let (result, confirmed) = late_owner_state(false).await;
         let info = result.unwrap().unwrap();
-        assert!(info.oom_killed, "the owner retains OOM after publishing outside the process lifetime");
-        assert!(confirmed, "the confirmation must use the immutable ID rather than its reusable name");
+        assert!(
+            info.oom_killed,
+            "the owner retains OOM after publishing outside the process lifetime"
+        );
+        assert!(
+            confirmed,
+            "the confirmation must use the immutable ID rather than its reusable name"
+        );
     }
 
     #[tokio::test]
     async fn a_late_engine_oom_flag_cannot_cross_a_container_restart() {
         let (result, confirmed) = late_owner_state(true).await;
-        assert!(matches!(result, Err(RuntimeError::Other(_))), "a replacement start cannot supply this exit's OOM");
+        assert!(
+            matches!(result, Err(RuntimeError::Other(_))),
+            "a replacement start cannot supply this exit's OOM"
+        );
         assert!(confirmed);
     }
 
-    async fn late_owner_state(restarted: bool) -> (Result<Option<ContainerInfo>, RuntimeError>, bool) {
+    async fn late_owner_state(
+        restarted: bool,
+    ) -> (Result<Option<ContainerInfo>, RuntimeError>, bool) {
         use axum::{Router, extract::Request, routing::any};
         use bollard::models::{ContainerInspectResponse, ContainerState, EventActor, EventMessage};
         use std::sync::atomic::{AtomicBool, Ordering};
@@ -392,7 +512,10 @@ mod tests {
                     queried.store(true, Ordering::SeqCst);
                     serde_json::to_string(&EventMessage {
                         action: Some("oom".into()),
-                        actor: Some(EventActor { id: Some("container-a".into()), ..Default::default() }),
+                        actor: Some(EventActor {
+                            id: Some("container-a".into()),
+                            ..Default::default()
+                        }),
                         time_nano: Some(published.unix_timestamp_nanos() as i64),
                         ..Default::default()
                     })
@@ -401,11 +524,24 @@ mod tests {
                 } else {
                     let after = queried.load(Ordering::SeqCst);
                     if after {
-                        checked.store(request.uri().path().ends_with("/containers/container-a/json"), Ordering::SeqCst);
+                        checked.store(
+                            request
+                                .uri()
+                                .path()
+                                .ends_with("/containers/container-a/json"),
+                            Ordering::SeqCst,
+                        );
                     }
-                    let start = if after && restarted { published + time::Duration::nanoseconds(1) } else { start };
-                    let formatted =
-                        |stamp: OffsetDateTime| stamp.format(&time::format_description::well_known::Rfc3339).unwrap();
+                    let start = if after && restarted {
+                        published + time::Duration::nanoseconds(1)
+                    } else {
+                        start
+                    };
+                    let formatted = |stamp: OffsetDateTime| {
+                        stamp
+                            .format(&time::format_description::well_known::Rfc3339)
+                            .unwrap()
+                    };
                     serde_json::to_string(&ContainerInspectResponse {
                         id: Some("container-a".into()),
                         name: Some("/reused".into()),
@@ -413,7 +549,11 @@ mod tests {
                             status: Some(bollard::models::ContainerStateStatusEnum::EXITED),
                             oom_killed: Some(after),
                             started_at: Some(formatted(start)),
-                            finished_at: Some(formatted(if after && restarted { start } else { finish })),
+                            finished_at: Some(formatted(if after && restarted {
+                                start
+                            } else {
+                                finish
+                            })),
                             ..Default::default()
                         }),
                         ..Default::default()

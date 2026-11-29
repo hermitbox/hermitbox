@@ -12,7 +12,10 @@ export function projectOptions(args: string[]) {
   if (label) body.name = label
   for (const name of Object.keys(LIMIT_COLUMNS)) {
     if (name === 'expiresAt') continue
-    const value = option(args, `--${name.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}`)
+    const value = option(
+      args,
+      `--${name.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}`,
+    )
     if (value === undefined) continue
     body[name] =
       value === 'unlimited'
@@ -20,14 +23,23 @@ export function projectOptions(args: string[]) {
         : name === 'allowedImages'
           ? value.split(',').filter(Boolean)
           : ['maxTtl', 'maxIdle', 'maxExecTimeout'].includes(name)
-            ? seconds(/^\d+(?:\.\d+)?$/.test(value) ? Number(value) : (value as Duration))
+            ? seconds(
+                /^\d+(?:\.\d+)?$/.test(value)
+                  ? Number(value)
+                  : (value as Duration),
+              )
             : Number(value)
   }
   const expiry = option(args, '--expires-in')
   if (expiry)
     body.expiresAt = new Date(
       Date.now() +
-        seconds(/^\d+(?:\.\d+)?$/.test(expiry) ? Number(expiry) : (expiry as Duration)) * SECOND_MS,
+        seconds(
+          /^\d+(?:\.\d+)?$/.test(expiry)
+            ? Number(expiry)
+            : (expiry as Duration),
+        ) *
+          SECOND_MS,
     ).toISOString()
   if (args.includes('--key')) body.key = true
   return body
@@ -37,7 +49,16 @@ export async function project(args: string[]) {
   const token = process.env.HERMITBOX_OPERATOR_TOKEN
   if (!token) throw new Error('Set HERMITBOX_OPERATOR_TOKEN')
   if (
-    !['create', 'ls', 'get', 'set', 'freeze', 'unfreeze', 'rm', 'usage'].includes(verb) ||
+    ![
+      'create',
+      'ls',
+      'get',
+      'set',
+      'freeze',
+      'unfreeze',
+      'rm',
+      'usage',
+    ].includes(verb) ||
     (!['create', 'ls'].includes(verb) && !id)
   )
     throw new Error('project create|ls|get|set|freeze|unfreeze|rm|usage <id>')
@@ -56,11 +77,17 @@ export async function project(args: string[]) {
     `${process.env.HERMITBOX_OPERATOR_API ?? 'http://127.0.0.1:8081'}/operator/v1/projects${suffix}`,
     {
       method,
-      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
-      ...(['POST', 'PATCH'].includes(method) ? { body: JSON.stringify(projectOptions(args)) } : {}),
+      headers: {
+        authorization: `Bearer ${token}`,
+        'content-type': 'application/json',
+      },
+      ...(['POST', 'PATCH'].includes(method)
+        ? { body: JSON.stringify(projectOptions(args)) }
+        : {}),
     },
   )
   const result = await response.json()
-  if (!response.ok) throw new Error(`Project request refused: ${JSON.stringify(result)}`)
+  if (!response.ok)
+    throw new Error(`Project request refused: ${JSON.stringify(result)}`)
   return result
 }

@@ -15,7 +15,15 @@ test(
     const box = await c.sdk.sandbox({
       isolation: 'wasm',
       packages: ['coreutils'],
-      ports: [{ name: 'web', port: 3000, protocol: 'tcp', audience: 'public', front: 'http' }],
+      ports: [
+        {
+          name: 'web',
+          port: 3000,
+          protocol: 'tcp',
+          audience: 'public',
+          front: 'http',
+        },
+      ],
       entrypoint: [
         'node',
         '-e',
@@ -30,31 +38,45 @@ test(
       expect((await box.run('id -u')).stdout.trim()).not.toBe('0')
       await box.write('from-api', 'owned')
       expect((await box.run('cat /data/from-api')).stdout).toBe('owned')
-      expect((await box.run('printf guest-updated > /data/from-api')).code).toBe(0)
+      expect(
+        (await box.run('printf guest-updated > /data/from-api')).code,
+      ).toBe(0)
       expect(await box.read('from-api')).toBe('guest-updated')
-      const endpoint = (await box.endpoints()).find((port) => port.name === 'web')
-      if (!endpoint?.hostname) throw new Error('Declared port has no public address')
+      const endpoint = (await box.endpoints()).find(
+        (port) => port.name === 'web',
+      )
+      if (!endpoint?.hostname)
+        throw new Error('Declared port has no public address')
       await until('declared wasm HTTP ingress', async () => {
         const response = await c.app(`http://${endpoint.hostname}`)
-        return response.status === StatusCodes.OK && (await response.text()) === 'declared' ? true : null
+        return response.status === StatusCodes.OK &&
+          (await response.text()) === 'declared'
+          ? true
+          : null
       })
-      await expect(c.sdk.sandbox({ image: 'alpine:3.22', isolation: 'wasm' })).rejects.toMatchObject({
+      await expect(
+        c.sdk.sandbox({ image: 'alpine:3.22', isolation: 'wasm' }),
+      ).rejects.toMatchObject({
         status: StatusCodes.UNPROCESSABLE_ENTITY,
       })
-      const template = await new Transport({ url: c.d.control.apiUrl, key: c.d.credential.key }).request(
-        '/v1/templates',
-        'POST',
-        {
-          name: 'wasm-prepared',
-          spec: { isolation: 'wasm', packages: ['coreutils'] },
-        },
-      )
-      const prepared = template as { id: string; copies: Array<{ ready: boolean }> }
+      const template = await new Transport({
+        url: c.d.control.apiUrl,
+        key: c.d.credential.key,
+      }).request('/v1/templates', 'POST', {
+        name: 'wasm-prepared',
+        spec: { isolation: 'wasm', packages: ['coreutils'] },
+      })
+      const prepared = template as {
+        id: string
+        copies: Array<{ ready: boolean }>
+      }
       expect(prepared.copies.some((copy) => copy.ready)).toBe(true)
       const fork = await c.sdk.sandbox({ template: prepared.id })
       try {
         expect(fork.isolation).toBe('wasm')
-        expect((await fork.run('printf template-ready')).stdout).toBe('template-ready')
+        expect((await fork.run('printf template-ready')).stdout).toBe(
+          'template-ready',
+        )
       } finally {
         await fork.delete()
       }

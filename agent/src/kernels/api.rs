@@ -39,38 +39,79 @@ pub(crate) fn routes() -> Router<Arc<Agent>> {
 async fn list(State(agent): State<Arc<Agent>>) -> Json<Value> {
     Json(json!({"kernels":agent.processes.kernels.list()}))
 }
-async fn open(State(agent): State<Arc<Agent>>, Json(body): Json<KernelOpen>) -> Result<Json<KernelView>, Failure> {
-    Ok(Json(agent.processes.kernels.open(&agent.processes, body.language, body.context).await?.view()))
+async fn open(
+    State(agent): State<Arc<Agent>>,
+    Json(body): Json<KernelOpen>,
+) -> Result<Json<KernelView>, Failure> {
+    Ok(Json(
+        agent
+            .processes
+            .kernels
+            .open(&agent.processes, body.language, body.context)
+            .await?
+            .view(),
+    ))
 }
-async fn close(State(agent): State<Arc<Agent>>, Path(id): Path<String>) -> Result<StatusCode, Failure> {
+async fn close(
+    State(agent): State<Arc<Agent>>,
+    Path(id): Path<String>,
+) -> Result<StatusCode, Failure> {
     agent.processes.kernels.close(&id).await?;
     Ok(StatusCode::NO_CONTENT)
 }
-async fn interrupt(State(agent): State<Arc<Agent>>, Path(id): Path<String>) -> Result<StatusCode, Failure> {
+async fn interrupt(
+    State(agent): State<Arc<Agent>>,
+    Path(id): Path<String>,
+) -> Result<StatusCode, Failure> {
     agent.processes.kernels.get(&id)?.session()?.interrupt()?;
     Ok(StatusCode::NO_CONTENT)
 }
-async fn restart(State(agent): State<Arc<Agent>>, Path(id): Path<String>) -> Result<Json<KernelView>, Failure> {
-    Ok(Json(agent.processes.kernels.get(&id)?.restart(&agent.processes).await?))
+async fn restart(
+    State(agent): State<Arc<Agent>>,
+    Path(id): Path<String>,
+) -> Result<Json<KernelView>, Failure> {
+    Ok(Json(
+        agent
+            .processes
+            .kernels
+            .get(&id)?
+            .restart(&agent.processes)
+            .await?,
+    ))
 }
 async fn complete(
     State(agent): State<Arc<Agent>>,
     Path(id): Path<String>,
     Json(body): Json<KernelComplete>,
 ) -> Result<Json<Value>, Failure> {
-    Ok(Json(agent.processes.kernels.get(&id)?.session()?.complete(body.code).await?))
+    Ok(Json(
+        agent
+            .processes
+            .kernels
+            .get(&id)?
+            .session()?
+            .complete(body.code)
+            .await?,
+    ))
 }
 
 fn deadline(body: &KernelRun, claims: &Claims) -> Result<Duration, Failure> {
-    let ceiling = claims.max_exec_seconds.map_or(crate::contract::MAX_WAIT, |n| Duration::from_secs(n.into()));
-    let seconds = body.timeout.unwrap_or(runtime::DEFAULT_RUN.min(ceiling).as_secs_f64());
+    let ceiling = claims
+        .max_exec_seconds
+        .map_or(crate::contract::MAX_WAIT, |n| Duration::from_secs(n.into()));
+    let seconds = body
+        .timeout
+        .unwrap_or(runtime::DEFAULT_RUN.min(ceiling).as_secs_f64());
     if !seconds.is_finite()
         || seconds <= 0.0
         || seconds > ceiling.as_secs_f64()
         || seconds > crate::contract::MAX_WAIT.as_secs_f64()
         || body.code.contains('\0')
     {
-        return Err(failure("invalid_request", "Invalid kernel execution or timeout"));
+        return Err(failure(
+            "invalid_request",
+            "Invalid kernel execution or timeout",
+        ));
     }
     Ok(Duration::from_secs_f64(seconds))
 }
@@ -83,7 +124,10 @@ fn begin(
 ) -> Result<mpsc::Receiver<KernelEvent>, Failure> {
     let limit = deadline(&body, claims)?;
     if !session.process.view().running {
-        return Err(failure("kernel_died", "Kernel has exited; restart it explicitly"));
+        return Err(failure(
+            "kernel_died",
+            "Kernel has exited; restart it explicitly",
+        ));
     }
     let permit = session
         .jobs
@@ -110,12 +154,19 @@ async fn execute(
     let stream = futures_util::stream::unfold(receiver, |mut receiver| async move {
         receiver.recv().await.map(|event| {
             (
-                Ok::<_, Infallible>(format!("{}\n", serde_json::to_string(&event).expect("KernelEvent serializes"))),
+                Ok::<_, Infallible>(format!(
+                    "{}\n",
+                    serde_json::to_string(&event).expect("KernelEvent serializes")
+                )),
                 receiver,
             )
         })
     });
-    Ok(([(axum::http::header::CONTENT_TYPE, "application/x-ndjson")], Body::from_stream(stream)).into_response())
+    Ok((
+        [(axum::http::header::CONTENT_TYPE, "application/x-ndjson")],
+        Body::from_stream(stream),
+    )
+        .into_response())
 }
 
 #[cfg(feature = "mcp")]
@@ -125,10 +176,24 @@ pub(crate) async fn mcp(
     language: super::events::Language,
     args: &Value,
 ) -> Result<Value, Failure> {
-    let context = args.get("context").and_then(Value::as_str).unwrap_or_default().to_owned();
-    let body: KernelRun = serde_json::from_value(json!({"code":args["code"],"timeout":args.get("timeout")}))
-        .map_err(|_| failure("invalid_request", "Kernel tool requires code and an optional timeout"))?;
-    let kernel = agent.processes.kernels.open(&agent.processes, language, context).await?;
+    let context = args
+        .get("context")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_owned();
+    let body: KernelRun =
+        serde_json::from_value(json!({"code":args["code"],"timeout":args.get("timeout")}))
+            .map_err(|_| {
+                failure(
+                    "invalid_request",
+                    "Kernel tool requires code and an optional timeout",
+                )
+            })?;
+    let kernel = agent
+        .processes
+        .kernels
+        .open(&agent.processes, language, context)
+        .await?;
     let mut receiver = begin(agent, kernel.session()?, body, claims)?;
     let mut events = Vec::new();
     let mut images = Vec::new();
@@ -138,17 +203,18 @@ pub(crate) async fn mcp(
         if let KernelEvent::Display { data, .. } | KernelEvent::Result { data, .. } = &event {
             for mime in ["image/png", "image/jpeg"] {
                 if let Some(encoded) = data.get(mime).and_then(Value::as_str) {
-                    STANDARD
-                        .decode(encoded)
-                        .map_err(|_| failure("kernel_protocol", "Kernel returned an invalid image"))?;
+                    STANDARD.decode(encoded).map_err(|_| {
+                        failure("kernel_protocol", "Kernel returned an invalid image")
+                    })?;
                     images.push(json!({"type":"image","mimeType":mime,"data":encoded}));
                 }
             }
         }
         events.push(event);
     }
-    let mut content =
-        vec![json!({"type":"text","text":serde_json::to_string(&events).expect("KernelEvent serializes")})];
+    let mut content = vec![
+        json!({"type":"text","text":serde_json::to_string(&events).expect("KernelEvent serializes")}),
+    ];
     content.extend(images);
     Ok(json!({"content":content,"isError":failed}))
 }

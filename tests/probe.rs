@@ -10,10 +10,17 @@ use std::process::Command;
 fn the_probe_reports_every_capability_without_a_configuration_or_secrets() {
     let output = Command::new(env!("CARGO_BIN_EXE_hermitboxd"))
         .args(["probe", "--json"])
-        .env("HERMITBOX_PROBE_SECRET_CANARY", "probe-must-not-leak-this-value")
+        .env(
+            "HERMITBOX_PROBE_SECRET_CANARY",
+            "probe-must-not-leak-this-value",
+        )
         .output()
         .unwrap();
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
     let text = String::from_utf8(output.stdout).unwrap();
     assert!(!text.contains("probe-must-not-leak-this-value"));
     let report: Report = serde_json::from_str(&text).unwrap();
@@ -38,8 +45,15 @@ fn the_probe_reports_every_capability_without_a_configuration_or_secrets() {
         assert!(!capability.evidence.is_empty(), "{name}");
         assert!(!capability.action.is_empty(), "{name}");
     }
-    let selected =
-        ["engine-env", "docker", "docker-user", "podman-user", "podman"].into_iter().find(|name| report.on(name));
+    let selected = [
+        "engine-env",
+        "docker",
+        "docker-user",
+        "podman-user",
+        "podman",
+    ]
+    .into_iter()
+    .find(|name| report.on(name));
     if let Some(selected) = selected {
         assert!(report.on("engine-selected"));
         let socket = &report.capabilities["engine-selected"].evidence;
@@ -47,12 +61,20 @@ fn the_probe_reports_every_capability_without_a_configuration_or_secrets() {
     } else {
         assert!(!report.on("engine-selected"));
     }
-    let namespace = Command::new(env!("CARGO_BIN_EXE_hermitboxd")).arg("probe-user-namespace").output().unwrap();
+    let namespace = Command::new(env!("CARGO_BIN_EXE_hermitboxd"))
+        .arg("probe-user-namespace")
+        .output()
+        .unwrap();
     assert_eq!(report.on("user-namespaces"), namespace.status.success());
     for name in ["kvm", "fuse"] {
-        let exists = std::path::Path::new(&format!("/dev/{name}")).try_exists().unwrap();
+        let exists = std::path::Path::new(&format!("/dev/{name}"))
+            .try_exists()
+            .unwrap();
         if !exists {
-            assert_eq!(report.capabilities[&format!("{name}-device")].state, State::Off);
+            assert_eq!(
+                report.capabilities[&format!("{name}-device")].state,
+                State::Off
+            );
         }
     }
     if std::env::var("HERMITBOX_PROBE_KVM").as_deref() == Ok("on") {

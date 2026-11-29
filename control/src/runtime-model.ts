@@ -105,7 +105,14 @@ export interface Endpoint {
   provider?: string
 }
 
-export type ObservedState = 'absent' | 'stopped' | 'starting' | 'running' | 'stopping' | 'crashed' | 'unknown'
+export type ObservedState =
+  | 'absent'
+  | 'stopped'
+  | 'starting'
+  | 'running'
+  | 'stopping'
+  | 'crashed'
+  | 'unknown'
 
 export interface RuntimeObservation {
   state: ObservedState
@@ -127,7 +134,13 @@ export interface RuntimeObservation {
 }
 
 /** `resuming`: compute asleep with its memory kept is started as it was, and nothing else is done. */
-type RuntimeStep = 'allocating' | 'waiting_for_room' | 'storage' | 'compute' | 'booting' | 'resuming'
+type RuntimeStep =
+  | 'allocating'
+  | 'waiting_for_room'
+  | 'storage'
+  | 'compute'
+  | 'booting'
+  | 'resuming'
 
 /**
  * Why a start boots rather than resumes, where a runtime can tell: `not_asleep`, its compute
@@ -234,7 +247,10 @@ export interface SandboxRuntime {
    * runtime doesn't serve the region, or has no room there. A hint for choosing among runtimes;
    * `ensureProvisioned` still throws RuntimeFull when the room went meanwhile.
    */
-  hasRoom(placement: Placement, size: { memoryMb: number; storageGb: number }): Promise<boolean>
+  hasRoom(
+    placement: Placement,
+    size: { memoryMb: number; storageGb: number },
+  ): Promise<boolean>
 
   /**
    * Idempotent and convergent: creates whatever is missing for `key`, and leaves it started.
@@ -300,7 +316,9 @@ export interface SandboxRuntime {
    * since left behind (a restore or a move replaces it). One it can't tell about, including
    * another provider's, isn't gone; its `expiresAt` still ends it.
    */
-  goneSnapshots(snapshots: readonly SnapshotHandle[]): Promise<ReadonlySet<SnapshotHandle>>
+  goneSnapshots(
+    snapshots: readonly SnapshotHandle[],
+  ): Promise<ReadonlySet<SnapshotHandle>>
   /**
    * Frees a snapshot's storage. Providers whose snapshots only expire throw RuntimeUnsupported;
    * those snapshots live out `snapshotLifetimeDays`. Missing snapshots count as deleted.
@@ -375,7 +393,11 @@ export interface SandboxRuntime {
    * data in the archive store comes to a runtime it never ran on (a move between runtimes).
    * Idempotent; makes nothing that bills.
    */
-  adopt(key: RuntimeKey, placement: Placement, spec: RuntimeSpec): Promise<RuntimeHandle>
+  adopt(
+    key: RuntimeKey,
+    placement: Placement,
+    spec: RuntimeSpec,
+  ): Promise<RuntimeHandle>
   /** Removes everything. Missing resources count as done. */
   destroy(target: RuntimeKey | RuntimeHandle): Promise<void>
 
@@ -440,7 +462,10 @@ export interface SandboxRuntime {
    * places it: an hour of compute while it runs, and a month of the storage it holds whether it
    * runs or not. Null where the provider doesn't bill by the server.
    */
-  prices(handle: RuntimeHandle, size: { memoryMb: number; storageGb: number }): RuntimePrices | null
+  prices(
+    handle: RuntimeHandle,
+    size: { memoryMb: number; storageGb: number },
+  ): RuntimePrices | null
   /**
    * The machines it holds and what they cost, where it pays for capacity whether or not sandboxes
    * fill it (a fleet's nodes); null where only the sandboxes on it are billed.

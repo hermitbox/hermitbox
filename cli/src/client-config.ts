@@ -31,7 +31,11 @@ function parseConfig(value: unknown): ClientConfig {
   )
     throw new Error('Invalid CLI credentials')
   const url = new URL(value.url)
-  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password)
+  if (
+    !['http:', 'https:'].includes(url.protocol) ||
+    url.username ||
+    url.password
+  )
     throw new Error('Invalid CLI API URL')
   return { url: value.url, key: value.key }
 }
@@ -41,22 +45,34 @@ const CLIENT_FILE = 'hermitbox/client.json'
 export const clientConfigPath = (env = process.env, home = homedir()) =>
   env.HERMITBOX_CONFIG ??
   join(
-    env.XDG_CONFIG_HOME && isAbsolute(env.XDG_CONFIG_HOME) ? env.XDG_CONFIG_HOME : join(home, '.config'),
+    env.XDG_CONFIG_HOME && isAbsolute(env.XDG_CONFIG_HOME)
+      ? env.XDG_CONFIG_HOME
+      : join(home, '.config'),
     CLIENT_FILE,
   )
 /** Where the CLI looks, in order. sudo usually drops XDG_CONFIG_HOME, so an installer run under it
  * writes ~/.config's file; the CLI reads that one when the XDG file is absent. HERMITBOX_CONFIG names
  * the only file read. */
-export function clientConfigCandidates(env = process.env, home = homedir()): string[] {
+export function clientConfigCandidates(
+  env = process.env,
+  home = homedir(),
+): string[] {
   if (env.HERMITBOX_CONFIG !== undefined) return [env.HERMITBOX_CONFIG]
-  return [...new Set([clientConfigPath(env, home), join(home, '.config', CLIENT_FILE)])]
+  return [
+    ...new Set([
+      clientConfigPath(env, home),
+      join(home, '.config', CLIENT_FILE),
+    ]),
+  ]
 }
 export function readClientConfig(
   path?: string,
   env = process.env,
   home = homedir(),
 ): ClientConfig | undefined {
-  for (const candidate of path === undefined ? clientConfigCandidates(env, home) : [path]) {
+  for (const candidate of path === undefined
+    ? clientConfigCandidates(env, home)
+    : [path]) {
     const config = readClientConfigFile(candidate)
     if (config) return config
   }
@@ -67,14 +83,21 @@ function readClientConfigFile(path: string): ClientConfig | undefined {
   const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW)
   try {
     const stat = fstatSync(fd)
-    if (!stat.isFile() || stat.uid !== process.getuid?.() || (stat.mode & 0o077) !== 0)
+    if (
+      !stat.isFile() ||
+      stat.uid !== process.getuid?.() ||
+      (stat.mode & 0o077) !== 0
+    )
       throw new Error('CLI credentials must be an owner-only regular file')
     return parseConfig(JSON.parse(readFileSync(fd, 'utf8')))
   } finally {
     closeSync(fd)
   }
 }
-export function writeClientConfig(config: ClientConfig, path = clientConfigPath()) {
+export function writeClientConfig(
+  config: ClientConfig,
+  path = clientConfigPath(),
+) {
   const directory = dirname(path)
   mkdirSync(directory, { recursive: true, mode: 0o700 })
   const stat = lstatSync(directory)
@@ -84,7 +107,10 @@ export function writeClientConfig(config: ClientConfig, path = clientConfigPath(
   const temporary = join(directory, `.client-${crypto.randomUUID()}`)
   const fd = openSync(
     temporary,
-    constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY | constants.O_NOFOLLOW,
+    constants.O_CREAT |
+      constants.O_EXCL |
+      constants.O_WRONLY |
+      constants.O_NOFOLLOW,
     0o600,
   )
   try {
@@ -102,11 +128,20 @@ export function writeClientConfig(config: ClientConfig, path = clientConfigPath(
 /** An installer's last step: drop to the invoking user and save the public API URL and key where
  * that user's CLI reads them. */
 export function installClientConfig(config: ClientConfig, env = process.env) {
-  return writeClientConfig(config, clientConfigPath(env, callerHomeAndDropPrivileges()))
+  return writeClientConfig(
+    config,
+    clientConfigPath(env, callerHomeAndDropPrivileges()),
+  )
 }
 export function callerHomeAndDropPrivileges(): string {
-  if (process.getuid?.() !== 0 || !process.env.SUDO_UID || process.env.SUDO_UID === '0') return homedir()
-  if (!/^\d+$/.test(process.env.SUDO_UID)) throw new Error('Invalid sudo caller')
+  if (
+    process.getuid?.() !== 0 ||
+    !process.env.SUDO_UID ||
+    process.env.SUDO_UID === '0'
+  )
+    return homedir()
+  if (!/^\d+$/.test(process.env.SUDO_UID))
+    throw new Error('Invalid sudo caller')
   const record = Bun.spawnSync(['getent', 'passwd', process.env.SUDO_UID])
   const fields = record.stdout.toString().trim().split(':')
   const uid = Number(fields[2]),

@@ -19,7 +19,14 @@ import { heartbeat } from '../src/registry.ts'
 import { FleetRuntime } from '../src/runtime-engine.ts'
 import { rows } from '../src/sql.ts'
 import { MemoryStore } from './memory-store.ts'
-import { beat, enrollNode, freshDatabase, hasDatabase, registryOptions, testCa } from './nodes.ts'
+import {
+  beat,
+  enrollNode,
+  freshDatabase,
+  hasDatabase,
+  registryOptions,
+  testCa,
+} from './nodes.ts'
 
 describe.skipIf(!hasDatabase)('the operator API', () => {
   let db: Db
@@ -91,7 +98,9 @@ describe.skipIf(!hasDatabase)('the operator API', () => {
       remove: ['provider'],
     })
     expect(changed.status).toBe(StatusCodes.OK)
-    expect(((await changed.json()) as { labels: Record<string, string> }).labels).toEqual({
+    expect(
+      ((await changed.json()) as { labels: Record<string, string> }).labels,
+    ).toEqual({
       monthly_cost_cents: '8000',
       owner: 'infra',
     })
@@ -120,15 +129,31 @@ describe.skipIf(!hasDatabase)('the operator API', () => {
     const n = await enrollNode(db, ca, 'refused-labels')
     const refused = async (body: object) => {
       const answer = await call('POST', `/nodes/${n.id}/labels`, body)
-      return [answer.status, ((await answer.json()) as { error: { code: string } }).error.code]
+      return [
+        answer.status,
+        ((await answer.json()) as { error: { code: string } }).error.code,
+      ]
     }
     expect(await refused({})).toEqual([400, 'invalid_request'])
-    expect(await refused({ set: { monthly_cost_cents: '49,00' } })).toEqual([400, 'invalid_request'])
-    expect(await refused({ set: { provider: 7 } })).toEqual([400, 'invalid_request'])
-    expect(await refused({ set: { a: 'b' }, remove: ['a'] })).toEqual([400, 'invalid_request'])
-    const unknown = await call('POST', '/nodes/00000000-0000-4000-8000-000000000000/labels', {
-      set: { a: 'b' },
-    })
+    expect(await refused({ set: { monthly_cost_cents: '49,00' } })).toEqual([
+      400,
+      'invalid_request',
+    ])
+    expect(await refused({ set: { provider: 7 } })).toEqual([
+      400,
+      'invalid_request',
+    ])
+    expect(await refused({ set: { a: 'b' }, remove: ['a'] })).toEqual([
+      400,
+      'invalid_request',
+    ])
+    const unknown = await call(
+      'POST',
+      '/nodes/00000000-0000-4000-8000-000000000000/labels',
+      {
+        set: { a: 'b' },
+      },
+    )
     expect(unknown.status).toBe(StatusCodes.NOT_FOUND)
   })
 })
@@ -190,12 +215,17 @@ describe.skipIf(!hasDatabase)('tokens from the operator API', () => {
 
   test('a region the region map doesn’t name is refused; a node re-enrolled gets its own line', async () => {
     const refused = await mint({ region: 'eu' })
-    expect([refused.status, refused.body.error.code]).toEqual([StatusCodes.BAD_REQUEST, 'unknown_region'])
+    expect([refused.status, refused.body.error.code]).toEqual([
+      StatusCodes.BAD_REQUEST,
+      'unknown_region',
+    ])
     const n = await enrollNode(db, await testCa(), 'reenrolled')
     const again = await mint({ node: n.id })
     expect(again.status).toBe(StatusCodes.OK)
     expect(again.body.joinToken).toBe(joinToken(join, again.body.token, n.id))
-    const payload = JSON.parse(Buffer.from(again.body.joinToken.slice(4), 'base64url').toString())
+    const payload = JSON.parse(
+      Buffer.from(again.body.joinToken.slice(4), 'base64url').toString(),
+    )
     expect(payload.n).toBe(n.id)
     expect(again.body.joinCommand).toBe(joinCommand(join, again.body.joinToken))
   })

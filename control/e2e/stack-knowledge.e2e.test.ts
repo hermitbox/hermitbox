@@ -10,25 +10,43 @@ for (const name of ['langgraph', 'llamaindex']) {
   test(
     `${name} serves its editable project search`,
     async () => {
-      await withStackDeployment({ allowedImages: defaultAllowedImages(false) }, async (c) => {
-        const box = await c.sdk.sandbox({ template: name })
-        if (!box.previewUrl) throw new Error('Missing search preview')
-        const urls = [new URL(box.previewUrl), new URL(`/sandboxes/${box.id}/ports/8000/`, c.origin)]
-        for (const url of urls) {
-          const start = await c.app(url.href)
-          expect(start.status).toBe(StatusCodes.OK)
-          expect(await start.text()).toContain('Project search')
-          const response = await c.app(new URL('search?q=bicycle', url.href.replace(/\/?$/, '/')).href)
-          expect(response.status).toBe(StatusCodes.OK)
-          expect((await response.json()).results[0].title).toBe('Bicycle maintenance')
-        }
-        await box.write('documents.json', JSON.stringify([{ title: 'New note', text: 'waterwheel' }]))
-        for (const url of urls) {
-          const response = await c.app(new URL('search?q=waterwheel', url.href.replace(/\/?$/, '/')).href)
-          expect(response.status).toBe(StatusCodes.OK)
-          expect((await response.json()).results).toEqual([{ title: 'New note', text: 'waterwheel' }])
-        }
-      })
+      await withStackDeployment(
+        { allowedImages: defaultAllowedImages(false) },
+        async (c) => {
+          const box = await c.sdk.sandbox({ template: name })
+          if (!box.previewUrl) throw new Error('Missing search preview')
+          const urls = [
+            new URL(box.previewUrl),
+            new URL(`/sandboxes/${box.id}/ports/8000/`, c.origin),
+          ]
+          for (const url of urls) {
+            const start = await c.app(url.href)
+            expect(start.status).toBe(StatusCodes.OK)
+            expect(await start.text()).toContain('Project search')
+            const response = await c.app(
+              new URL('search?q=bicycle', url.href.replace(/\/?$/, '/')).href,
+            )
+            expect(response.status).toBe(StatusCodes.OK)
+            expect((await response.json()).results[0].title).toBe(
+              'Bicycle maintenance',
+            )
+          }
+          await box.write(
+            'documents.json',
+            JSON.stringify([{ title: 'New note', text: 'waterwheel' }]),
+          )
+          for (const url of urls) {
+            const response = await c.app(
+              new URL('search?q=waterwheel', url.href.replace(/\/?$/, '/'))
+                .href,
+            )
+            expect(response.status).toBe(StatusCodes.OK)
+            expect((await response.json()).results).toEqual([
+              { title: 'New note', text: 'waterwheel' },
+            ])
+          }
+        },
+      )
     },
     10 * MINUTE_MS,
   )

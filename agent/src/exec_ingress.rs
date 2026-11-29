@@ -8,7 +8,9 @@
 use bytes::Bytes;
 use futures_util::{SinkExt, StreamExt};
 use http_body_util::Empty;
-use hyper::{Method, Request, Response, StatusCode, body::Incoming, server::conn::http2, service::service_fn};
+use hyper::{
+    Method, Request, Response, StatusCode, body::Incoming, server::conn::http2, service::service_fn,
+};
 use hyper_util::rt::{TokioExecutor, TokioIo};
 use std::{convert::Infallible, io, net::Ipv4Addr};
 use tokio::net::UdpSocket;
@@ -34,7 +36,10 @@ impl Protocol {
 }
 
 pub fn packet_codec() -> LengthDelimitedCodec {
-    LengthDelimitedCodec::builder().length_field_length(2).max_frame_length(DATAGRAM_BYTES).new_codec()
+    LengthDelimitedCodec::builder()
+        .length_field_length(2)
+        .max_frame_length(DATAGRAM_BYTES)
+        .new_codec()
 }
 
 pub fn run(arguments: &[String]) -> Result<(), Box<dyn std::error::Error>> {
@@ -56,8 +61,14 @@ pub fn run(arguments: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         return Err("Internal ingress requires a protected execute-only static agent".into());
     }
     crate::exec_deadline::protect_owner(rustix::process::dumpable_behavior()?)?;
-    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
-    runtime.block_on(serve(tokio::io::join(tokio::io::stdin(), tokio::io::stdout()), port, protocol))?;
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?;
+    runtime.block_on(serve(
+        tokio::io::join(tokio::io::stdin(), tokio::io::stdout()),
+        port,
+        protocol,
+    ))?;
     Ok(())
 }
 
@@ -70,13 +81,19 @@ pub async fn serve(
         Protocol::Tcp => crate::vm_ingress::stream::serve(socket, port).await,
         Protocol::Udp => http2::Builder::new(TokioExecutor::new())
             .max_concurrent_streams(1)
-            .serve_connection(TokioIo::new(socket), service_fn(move |request| packet(request, port)))
+            .serve_connection(
+                TokioIo::new(socket),
+                service_fn(move |request| packet(request, port)),
+            )
             .await
             .map_err(io::Error::other),
     }
 }
 
-async fn packet(mut request: Request<Incoming>, port: u16) -> Result<Response<Empty<Bytes>>, Infallible> {
+async fn packet(
+    mut request: Request<Incoming>,
+    port: u16,
+) -> Result<Response<Empty<Bytes>>, Infallible> {
     let mut response = Response::new(Empty::new());
     if request.method() != Method::CONNECT {
         *response.status_mut() = StatusCode::METHOD_NOT_ALLOWED;
@@ -94,7 +111,9 @@ async fn packet(mut request: Request<Incoming>, port: u16) -> Result<Response<Em
         return Ok(response);
     }
     tokio::spawn(async move {
-        let Ok(upgraded) = hyper::upgrade::on(&mut request).await else { return };
+        let Ok(upgraded) = hyper::upgrade::on(&mut request).await else {
+            return;
+        };
         let (mut sink, mut source) = Framed::new(TokioIo::new(upgraded), packet_codec()).split();
         let mut bytes = vec![0; DATAGRAM_BYTES];
         loop {

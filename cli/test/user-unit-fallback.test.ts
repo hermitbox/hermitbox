@@ -2,7 +2,14 @@
 /** Exercise ordinary-user installation against a manager which can prepare a unit but refuses
  * its activation. The private fixture supplies a staged release and a local health endpoint. */
 import { afterEach, beforeEach, expect, spyOn, test } from 'bun:test'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { HOST_MACHINE } from '../../control/src/bundle-release.ts'
@@ -19,7 +26,11 @@ import * as inspect from '../src/up-local-check.ts'
 import { acquireLifecycle } from '../src/up-local-lock.ts'
 import * as network from '../src/up-local-network.ts'
 import * as processes from '../src/up-local-process.ts'
-import { type LocalInstallation, readInstallation, supervisor } from '../src/up-local-record.ts'
+import {
+  type LocalInstallation,
+  readInstallation,
+  supervisor,
+} from '../src/up-local-record.ts'
 import * as locations from '../src/up-paths.ts'
 import * as units from '../src/up-user-unit.ts'
 
@@ -96,13 +107,18 @@ esac
       }),
       true,
     )
-    writeClientConfig({ url: record.apiUrl, key: 'fixture' }, record.clientConfig)
+    writeClientConfig(
+      { url: record.apiUrl, key: 'fixture' },
+      record.clientConfig,
+    )
     return child
   }
   const on = { state: 'on' as const, evidence: 'fixture', action: '' }
   const spies = [
     spyOn(locations, 'userPaths').mockReturnValue(paths),
-    spyOn(network, 'localPort').mockResolvedValue(Number(new URL(server.url).port)),
+    spyOn(network, 'localPort').mockResolvedValue(
+      Number(new URL(server.url).port),
+    ),
     spyOn(inspect, 'inspectLocal').mockResolvedValue({
       tier: 'process',
       runtime: 'auto',
@@ -128,12 +144,16 @@ esac
       },
     }),
   ]
-  const launch = spyOn(processes, 'launchLocal').mockImplementation((record) => {
-    expect(existsSync(join(bin, 'enabled'))).toBe(false)
-    expect(() => acquireLifecycle(paths.operation)()).toThrow('lifecycle operation is active')
-    expect(readInstallation(paths)?.userUnit).toBe(false)
-    return start(record, true)
-  })
+  const launch = spyOn(processes, 'launchLocal').mockImplementation(
+    (record) => {
+      expect(existsSync(join(bin, 'enabled'))).toBe(false)
+      expect(() => acquireLifecycle(paths.operation)()).toThrow(
+        'lifecycle operation is active',
+      )
+      expect(readInstallation(paths)?.userUnit).toBe(false)
+      return start(record, true)
+    },
+  )
   const summary = spyOn(activate, 'localSummary').mockResolvedValue(undefined)
   const follow = spyOn(processes, 'followLocal').mockImplementation(async () =>
     acquireLifecycle(paths.operation)(),
@@ -151,10 +171,14 @@ esac
     const completed = up()
     const deadline = Date.now() + 3 * SECOND_MS
     while (!existsSync(join(bin, `waiting-${gate}`))) {
-      if (Date.now() >= deadline) throw new Error('The installer did not reach unit activation')
+      if (Date.now() >= deadline)
+        throw new Error('The installer did not reach unit activation')
       await Bun.sleep(10)
     }
-    return { completed, resume: () => writeFileSync(join(bin, `resume-${gate}`), '') }
+    return {
+      completed,
+      resume: () => writeFileSync(join(bin, `resume-${gate}`), ''),
+    }
   }
   async function stoppedForeground() {
     writeFileSync(join(bin, 'offline'), '')
@@ -173,13 +197,17 @@ esac
     expect(follow).toHaveBeenCalledWith(children.at(-1))
     expect(healthChecks).toBeGreaterThan(0)
     expect(installation().userUnit).toBe(false)
-    expect(supervisor(installation())).toMatchObject({ pid: children.at(-1)?.pid, ready: true })
+    expect(supervisor(installation())).toMatchObject({
+      pid: children.at(-1)?.pid,
+      ready: true,
+    })
     expect(summary.mock.calls[0]?.[1]).toMatch(/foreground/i)
   }
   async function close() {
     writeFileSync(join(bin, 'finished'), '')
     await Promise.allSettled(installs)
-    for (const child of children) if (child.exitCode === null) child.kill('SIGKILL')
+    for (const child of children)
+      if (child.exitCode === null) child.kill('SIGKILL')
     await Promise.all(children.map((child) => child.exited))
     for (const spy of [...spies, launch, summary, follow]) spy.mockRestore()
     if (previousPath === undefined) delete process.env.PATH
@@ -187,7 +215,17 @@ esac
     server.stop(true)
     rmSync(home, { recursive: true, force: true })
   }
-  return { bin, installation, start, up, gatedUp, stoppedForeground, close, expectForeground, launch }
+  return {
+    bin,
+    installation,
+    start,
+    up,
+    gatedUp,
+    stoppedForeground,
+    close,
+    expectForeground,
+    launch,
+  }
 }
 
 let fixture: ReturnType<typeof refusingManager>
@@ -216,8 +254,13 @@ test('a refused activation preserves a starting supervisor', async () => {
   attempt.resume()
   await attempt.completed.catch(() => {})
   expect(fixture.launch).not.toHaveBeenCalled()
-  expect(supervisor(fixture.installation())).toMatchObject({ pid: child.pid, ready: false })
-  expect(readFileSync(join(fixture.bin, 'calls'), 'utf8')).not.toContain(' disable ')
+  expect(supervisor(fixture.installation())).toMatchObject({
+    pid: child.pid,
+    ready: false,
+  })
+  expect(readFileSync(join(fixture.bin, 'calls'), 'utf8')).not.toContain(
+    ' disable ',
+  )
 })
 
 test('down during refused activation keeps the fresh installation stopped', async () => {
@@ -244,7 +287,9 @@ test('only the latest overlapping activation may recover the same foreground ins
   await older.completed.catch(() => {})
   expect(fixture.launch).not.toHaveBeenCalled()
   expect(existsSync(join(fixture.bin, 'enabled'))).toBe(true)
-  expect(readFileSync(join(fixture.bin, 'calls'), 'utf8')).not.toContain(' disable ')
+  expect(readFileSync(join(fixture.bin, 'calls'), 'utf8')).not.toContain(
+    ' disable ',
+  )
   newer.resume()
   await newer.completed
   fixture.expectForeground()
@@ -270,7 +315,9 @@ test('refused activation preserves an installation previously served by the user
 test('retry down after temporary cleanup refusal keeps an interrupted installation eligible', async () => {
   writeFileSync(join(fixture.bin, 'refuse-disable'), '')
   await expect(fixture.up()).rejects.toThrow()
-  await expect(down(['--preset', 'user'])).rejects.toThrow('Could not stop the hermitbox user unit')
+  await expect(down(['--preset', 'user'])).rejects.toThrow(
+    'Could not stop the hermitbox user unit',
+  )
   expect(existsSync(join(fixture.bin, 'enabled'))).toBe(true)
   rmSync(join(fixture.bin, 'refuse-disable'))
   await down(['--preset', 'user'])
@@ -299,7 +346,9 @@ test('offline preparation after partial enable must finish disabling the unit', 
   writeFileSync(join(fixture.bin, 'refuse-disable'), '')
   await expect(fixture.up()).rejects.toThrow()
   writeFileSync(join(fixture.bin, 'offline'), '')
-  await expect(fixture.up()).rejects.toThrow('Could not stop the hermitbox user unit')
+  await expect(fixture.up()).rejects.toThrow(
+    'Could not stop the hermitbox user unit',
+  )
   expect(fixture.launch).not.toHaveBeenCalled()
   rmSync(join(fixture.bin, 'refuse-disable'))
   await fixture.up()

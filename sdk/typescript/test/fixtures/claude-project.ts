@@ -29,10 +29,19 @@ function message(model: MessageCreateParamsStreaming['model'], read: boolean) {
     speed: null,
   }
   const block: RawContentBlockStartEvent['content_block'] = read
-    ? { type: 'tool_use', id: callId, name: tool, input: {}, caller: { type: 'direct' } }
+    ? {
+        type: 'tool_use',
+        id: callId,
+        name: tool,
+        input: {},
+        caller: { type: 'direct' },
+      }
     : { type: 'text', text: '', citations: null }
   const delta: RawContentBlockDeltaEvent['delta'] = read
-    ? { type: 'input_json_delta', partial_json: JSON.stringify({ path: 'notes.txt' }) }
+    ? {
+        type: 'input_json_delta',
+        partial_json: JSON.stringify({ path: 'notes.txt' }),
+      }
     : { type: 'text_delta', text: 'Notes ready.' }
   const frames: RawMessageStreamEvent[] = [
     {
@@ -66,9 +75,14 @@ function message(model: MessageCreateParamsStreaming['model'], read: boolean) {
     },
     { type: 'message_stop' },
   ]
-  return new Response(frames.map((f) => `event: ${f.type}\ndata: ${JSON.stringify(f)}\n\n`).join(''), {
-    headers: { 'Content-Type': 'text/event-stream' },
-  })
+  return new Response(
+    frames
+      .map((f) => `event: ${f.type}\ndata: ${JSON.stringify(f)}\n\n`)
+      .join(''),
+    {
+      headers: { 'Content-Type': 'text/event-stream' },
+    },
+  )
 }
 
 let turns = 0
@@ -80,20 +94,28 @@ const server = Bun.serve({
     assert.equal(new URL(req.url).pathname, '/v1/messages')
     const body: MessageCreateParamsStreaming = await req.json()
     assert.deepEqual(
-      body.tools?.flatMap((t) => ('name' in t && t.name.startsWith('mcp__') ? [t.name] : [])),
+      body.tools?.flatMap((t) =>
+        'name' in t && t.name.startsWith('mcp__') ? [t.name] : [],
+      ),
       [tool],
     )
     const blocks = body.messages.flatMap((m) =>
       m.role === 'user' && Array.isArray(m.content) ? m.content : [],
     )
     if (++turns === 1) {
-      assert.ok(blocks.some((b) => b.type === 'text' && b.text === 'Read notes.txt.'))
+      assert.ok(
+        blocks.some((b) => b.type === 'text' && b.text === 'Read notes.txt.'),
+      )
       return message(body.model, true)
     }
     assert.equal(turns, 2)
-    const result = blocks.find((b) => b.type === 'tool_result' && b.tool_use_id === callId)
+    const result = blocks.find(
+      (b) => b.type === 'tool_result' && b.tool_use_id === callId,
+    )
     assert.ok(result?.type === 'tool_result')
-    assert.deepEqual(result.content, [{ type: 'text', text: JSON.stringify({ text: file }) }])
+    assert.deepEqual(result.content, [
+      { type: 'text', text: JSON.stringify({ text: file }) },
+    ])
     return message(body.model, false)
   },
 })
@@ -105,7 +127,12 @@ const timeout = setTimeout(() => session.close(), 20_000)
 try {
   const replies = []
   for await (const frame of session) {
-    if (frame.type === 'result' && frame.subtype === 'success' && !frame.is_error) replies.push(frame.result)
+    if (
+      frame.type === 'result' &&
+      frame.subtype === 'success' &&
+      !frame.is_error
+    )
+      replies.push(frame.result)
   }
   assert.deepEqual(replies, ['Notes ready.'])
   assert.equal(turns, 2)

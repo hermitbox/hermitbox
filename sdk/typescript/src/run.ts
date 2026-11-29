@@ -24,11 +24,20 @@ export type RunResult = {
 }
 export type Chunk = { stream: 'stdout' | 'stderr'; data: string }
 
-export async function* lines(chunks: AsyncIterable<Chunk>): AsyncGenerator<string> {
+export async function* lines(
+  chunks: AsyncIterable<Chunk>,
+): AsyncGenerator<string> {
   const rest = { stdout: '', stderr: '' }
   for await (const chunk of chunks) {
-    if (rest[chunk.stream].length + chunk.data.length > SDK_DEFAULTS.captureBytes)
-      throw new HermitboxError(0, 'line_too_long', 'Output line exceeds the bounded line buffer')
+    if (
+      rest[chunk.stream].length + chunk.data.length >
+      SDK_DEFAULTS.captureBytes
+    )
+      throw new HermitboxError(
+        0,
+        'line_too_long',
+        'Output line exceeds the bounded line buffer',
+      )
     rest[chunk.stream] += chunk.data
     let at = rest[chunk.stream].indexOf('\n')
     while (at >= 0) {
@@ -73,9 +82,13 @@ export class CommandStream implements AsyncIterable<Chunk> {
             })
             exited = true
           } else {
-            const room = Math.max(0, SDK_DEFAULTS.captureBytes - result[event.type].length)
+            const room = Math.max(
+              0,
+              SDK_DEFAULTS.captureBytes - result[event.type].length,
+            )
             result[event.type] += event.data.slice(0, room)
-            result[`${event.type}Truncated`] ||= event.truncated || event.data.length > room
+            result[`${event.type}Truncated`] ||=
+              event.truncated || event.data.length > room
             if (observe && !this.#streamFailure) {
               if (
                 this.#held + event.data.length > SDK_DEFAULTS.captureBytes ||
@@ -120,7 +133,10 @@ export class CommandStream implements AsyncIterable<Chunk> {
     return lines(this)
   }
   async *[Symbol.asyncIterator](): AsyncGenerator<Chunk> {
-    if (this.#consuming) throw new Error('A command stream has one consumer; use result() for its result')
+    if (this.#consuming)
+      throw new Error(
+        'A command stream has one consumer; use result() for its result',
+      )
     this.#consuming = true
     try {
       while (!this.#done || this.#pending.length) {
@@ -139,7 +155,11 @@ export class CommandStream implements AsyncIterable<Chunk> {
     } finally {
       this.#pending.length = 0
       this.#held = 0
-      this.#streamFailure ??= new HermitboxError(0, 'stream_closed', 'Command observation closed')
+      this.#streamFailure ??= new HermitboxError(
+        0,
+        'stream_closed',
+        'Command observation closed',
+      )
     }
   }
 }

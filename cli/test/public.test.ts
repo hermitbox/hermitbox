@@ -32,19 +32,27 @@ describe.skipIf(!hasDatabase)('public CLI', () => {
       },
     })
     try {
-      const made = await ctx.request('/sandboxes', 'POST', { image: 'alpine:3.22' }, 'sleeping-cli')
+      const made = await ctx.request(
+        '/sandboxes',
+        'POST',
+        { image: 'alpine:3.22' },
+        'sleeping-cli',
+      )
       const { id } = (await made.json()) as { id: string }
       await ctx.boxes.sleep(id, 'default')
       for (const verb of ['get', 'rm']) {
-        const child = Bun.spawn(['bun', 'cli/src/main.ts', 'sandbox', verb, id], {
-          env: {
-            ...process.env,
-            HERMITBOX_API_URL: server.url.toString(),
-            HERMITBOX_API_KEY: ctx.credential.key,
+        const child = Bun.spawn(
+          ['bun', 'cli/src/main.ts', 'sandbox', verb, id],
+          {
+            env: {
+              ...process.env,
+              HERMITBOX_API_URL: server.url.toString(),
+              HERMITBOX_API_KEY: ctx.credential.key,
+            },
+            stdout: 'pipe',
+            stderr: 'pipe',
           },
-          stdout: 'pipe',
-          stderr: 'pipe',
-        })
+        )
         const [stdout, stderr, code] = await Promise.all([
           new Response(child.stdout).text(),
           new Response(child.stderr).text(),
@@ -62,7 +70,11 @@ describe.skipIf(!hasDatabase)('public CLI', () => {
   })
   test('create and exec accept duration strings', async () => {
     const ctx = await publicContext()
-    const server = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: ctx.app.fetch })
+    const server = Bun.serve({
+      hostname: '127.0.0.1',
+      port: 0,
+      fetch: ctx.app.fetch,
+    })
     const invoke = async (args: string[]) => {
       const child = Bun.spawn(['bun', 'cli/src/main.ts', 'sandbox', ...args], {
         env: {
@@ -83,7 +95,15 @@ describe.skipIf(!hasDatabase)('public CLI', () => {
     }
     try {
       const { id } = JSON.parse(
-        await invoke(['create', '--image', 'alpine:3.22', '--idle', '5m', '--ttl', '2h']),
+        await invoke([
+          'create',
+          '--image',
+          'alpine:3.22',
+          '--idle',
+          '5m',
+          '--ttl',
+          '2h',
+        ]),
       ) as { id: string }
       const row = await ctx.boxes.record(id, 'default')
       expect(row.spec).toMatchObject({ idle: 5 * MINUTE_S, ttl: 2 * HOUR_S })
@@ -94,13 +114,21 @@ describe.skipIf(!hasDatabase)('public CLI', () => {
         stream: 'stdout',
         bytes: Buffer.from('hello\n').toString('base64'),
       })
-      expect(await invoke(['exec', id, '--timeout', '30s', '--', 'echo', 'hello'])).toBe('hello\n')
+      expect(
+        await invoke(['exec', id, '--timeout', '30s', '--', 'echo', 'hello']),
+      ).toBe('hello\n')
       expect(peer.requests.at(-1)?.body).toMatchObject({
-        timeout: nodeProtocol.components.schemas.ExecRequest.properties.timeoutSeconds.default,
+        timeout:
+          nodeProtocol.components.schemas.ExecRequest.properties.timeoutSeconds
+            .default,
       })
-      const snapshot = JSON.parse(await invoke(['snapshot', id])) as { id: string }
+      const snapshot = JSON.parse(await invoke(['snapshot', id])) as {
+        id: string
+      }
       expect(snapshot.id).toBeString()
-      const fork = JSON.parse(await invoke(['fork', snapshot.id])) as { id: string }
+      const fork = JSON.parse(await invoke(['fork', snapshot.id])) as {
+        id: string
+      }
       expect(fork.id).toBeString()
       await invoke(['rm', fork.id])
       await invoke(['rm', id])
@@ -111,7 +139,11 @@ describe.skipIf(!hasDatabase)('public CLI', () => {
   })
   test('run prints output, returns command status and deletes its sandbox', async () => {
     const ctx = await publicContext()
-    const server = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: ctx.app.fetch })
+    const server = Bun.serve({
+      hostname: '127.0.0.1',
+      port: 0,
+      fetch: ctx.app.fetch,
+    })
     try {
       ctx.nodes.once(/^PUT /, async (answer) => {
         const response = answer()
@@ -126,7 +158,16 @@ describe.skipIf(!hasDatabase)('public CLI', () => {
         return response
       })
       const child = Bun.spawn(
-        ['bun', 'cli/src/main.ts', 'run', '--image', 'alpine:3.22', '--', 'echo', '--version'],
+        [
+          'bun',
+          'cli/src/main.ts',
+          'run',
+          '--image',
+          'alpine:3.22',
+          '--',
+          'echo',
+          '--version',
+        ],
         {
           env: {
             ...process.env,
@@ -155,10 +196,23 @@ describe.skipIf(!hasDatabase)('public CLI', () => {
       domain: 'sandboxes.test',
       defaultIsolation: 'process',
     })
-    const server = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: api.app.fetch })
+    const server = Bun.serve({
+      hostname: '127.0.0.1',
+      port: 0,
+      fetch: api.app.fetch,
+    })
     try {
       const child = Bun.spawn(
-        ['bun', 'cli/src/main.ts', 'run', '--image', 'alpine:3.22', '--', 'echo', 'hello'],
+        [
+          'bun',
+          'cli/src/main.ts',
+          'run',
+          '--image',
+          'alpine:3.22',
+          '--',
+          'echo',
+          'hello',
+        ],
         {
           env: {
             ...process.env,

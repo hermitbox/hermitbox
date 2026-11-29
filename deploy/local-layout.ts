@@ -5,7 +5,14 @@ import { readFileSync } from 'node:fs'
 import { createServer, type Server } from 'node:net'
 import { join } from 'node:path'
 
-const IMAGE_PORTS = { fleet: 8443, operator: 8081, control: 8082, node: 7443, ops: 7070, store: 9000 }
+const IMAGE_PORTS = {
+  fleet: 8443,
+  operator: 8081,
+  control: 8082,
+  node: 7443,
+  ops: 7070,
+  store: 9000,
+}
 async function availablePorts() {
   const held: Server[] = []
   try {
@@ -18,19 +25,27 @@ async function availablePorts() {
         server.listen(0, '127.0.0.1', resolve)
       })
       const address = server.address()
-      if (!address || typeof address === 'string') throw new Error('Private TCP listener allocation failed')
+      if (!address || typeof address === 'string')
+        throw new Error('Private TCP listener allocation failed')
       ports[name] = address.port
     }
     return ports
   } finally {
-    await Promise.all(held.map((server) => new Promise<void>((resolve) => server.close(() => resolve()))))
+    await Promise.all(
+      held.map(
+        (server) =>
+          new Promise<void>((resolve) => server.close(() => resolve())),
+      ),
+    )
   }
 }
 export function privateDirectory(root: string) {
   return process.env.HERMITBOX_LOCAL_CONFIG_DIR ?? join(root, 'private')
 }
 export function bundleBinary(name: string, fallback: string) {
-  return process.env.HERMITBOX_BUNDLE_DIR ? join(process.env.HERMITBOX_BUNDLE_DIR, 'bin', name) : fallback
+  return process.env.HERMITBOX_BUNDLE_DIR
+    ? join(process.env.HERMITBOX_BUNDLE_DIR, 'bin', name)
+    : fallback
 }
 export function postgresBinary(name: string) {
   return join(
@@ -43,7 +58,10 @@ export function postgresBinary(name: string) {
 export function embeddedUser() {
   if (process.env.HERMITBOX_BUNDLE_DIR) {
     const metadata = JSON.parse(
-      readFileSync(join(process.env.HERMITBOX_BUNDLE_DIR, 'bundle.json'), 'utf8'),
+      readFileSync(
+        join(process.env.HERMITBOX_BUNDLE_DIR, 'bundle.json'),
+        'utf8',
+      ),
     ) as {
       serviceUid: number
       serviceGid: number
@@ -54,7 +72,9 @@ export function embeddedUser() {
       !Number.isSafeInteger(metadata.serviceGid) ||
       metadata.serviceGid <= 0
     )
-      throw new Error('Embedded PostgreSQL requires a non-root service identity')
+      throw new Error(
+        'Embedded PostgreSQL requires a non-root service identity',
+      )
     return { uid: metadata.serviceUid, gid: metadata.serviceGid }
   }
   const entry = readFileSync('/etc/passwd', 'utf8')
@@ -64,7 +84,11 @@ export function embeddedUser() {
   const fields = entry.split(':')
   return { uid: Number(fields[2]), gid: Number(fields[3]) }
 }
-export function stateRoot(base: string, local: boolean, uid = process.getuid?.()) {
+export function stateRoot(
+  base: string,
+  local: boolean,
+  uid = process.getuid?.(),
+) {
   return local || uid === 0 ? base : join(base, `uid-${uid}`)
 }
 export async function localLayout() {
@@ -76,10 +100,16 @@ export async function localLayout() {
     root,
     private: privateDirectory(root),
     runtime: process.env.HERMITBOX_RUNTIME_DIR ?? root,
-    host: local && process.env.HERMITBOX_LOCAL_PRESET === 'user' ? '127.0.0.1' : '0.0.0.0',
+    host:
+      local && process.env.HERMITBOX_LOCAL_PRESET === 'user'
+        ? '127.0.0.1'
+        : '0.0.0.0',
     ports: local ? await availablePorts() : { ...IMAGE_PORTS },
     hermitboxd: bundleBinary('hermitboxd', '/hermitboxd'),
-    agent: bundleBinary('hermitbox-agent', '/usr/local/lib/hermitbox/hermitbox-agent'),
+    agent: bundleBinary(
+      'hermitbox-agent',
+      '/usr/local/lib/hermitbox/hermitbox-agent',
+    ),
     agentos:
       process.env.HERMITBOX_AGENTOS_DISTRIBUTION ??
       (process.env.HERMITBOX_BUNDLE_DIR

@@ -2,7 +2,13 @@
 /** A fleet CA authenticates transport, never arbitrary host code. */
 import { expect, test } from 'bun:test'
 import { generateKeyPairSync, sign } from 'node:crypto'
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { StatusCodes } from 'http-status-codes'
@@ -24,7 +30,9 @@ test('a compromised fleet endpoint cannot execute its mutable bootstrap', async 
   const dir = mkdtempSync(join(tmpdir(), 'hermitbox-join-trust-'))
   const pems = await FleetCa.generate('bootstrap')
   const ca = await FleetCa.fromPem(pems.certPem, pems.keyPem)
-  const identity = await ca.identity('bootstrap', 'server', 1, { ips: ['127.0.0.1'] })
+  const identity = await ca.identity('bootstrap', 'server', 1, {
+    ips: ['127.0.0.1'],
+  })
   const marker = join(dir, 'untrusted-executed')
   const script = `#!/bin/sh\nprintf compromised > ${quote(marker)}\n`
   const requests: string[] = []
@@ -37,7 +45,10 @@ test('a compromised fleet endpoint cannot execute its mutable bootstrap', async 
       requests.push(path)
       if (path.endsWith('/ca.pem')) return new Response(ca.pem)
       if (path.endsWith('/bootstrap.json'))
-        return Response.json({ version: HERMITBOX_VERSION, sha256: '0'.repeat(64) })
+        return Response.json({
+          version: HERMITBOX_VERSION,
+          sha256: '0'.repeat(64),
+        })
       return new Response(script)
     },
   })
@@ -47,14 +58,28 @@ test('a compromised fleet endpoint cannot execute its mutable bootstrap', async 
     `#!/bin/sh\nexec ${quote(process.execPath)} ${quote(new URL('../src/main.ts', import.meta.url).pathname)} "$@"\n`,
     { mode: 0o700 },
   )
-  const point = { url: `https://127.0.0.1:${server.port}`, caPem: ca.pem, deployment: 'bootstrap' }
+  const point = {
+    url: `https://127.0.0.1:${server.port}`,
+    caPem: ca.pem,
+    deployment: 'bootstrap',
+  }
   try {
-    const child = Bun.spawn(['sh', '-c', joinCommand(point, joinToken(point, 'fixture-secret'), 'root')], {
-      env: { ...process.env, PATH: `${dir}:${process.env.PATH}` },
-      stdout: 'pipe',
-      stderr: 'pipe',
-    })
-    const [code, stderr] = await Promise.all([child.exited, new Response(child.stderr).text()])
+    const child = Bun.spawn(
+      [
+        'sh',
+        '-c',
+        joinCommand(point, joinToken(point, 'fixture-secret'), 'root'),
+      ],
+      {
+        env: { ...process.env, PATH: `${dir}:${process.env.PATH}` },
+        stdout: 'pipe',
+        stderr: 'pipe',
+      },
+    )
+    const [code, stderr] = await Promise.all([
+      child.exited,
+      new Response(child.stderr).text(),
+    ])
     expect(existsSync(marker)).toBe(false)
     expect(code).not.toBe(0)
     expect(stderr).toContain('signature')
@@ -69,18 +94,31 @@ async function servedBootstrap() {
   const dir = mkdtempSync(join(tmpdir(), 'hermitbox-signed-bootstrap-'))
   const pems = await FleetCa.generate('signed-bootstrap')
   const ca = await FleetCa.fromPem(pems.certPem, pems.keyPem)
-  const identity = await ca.identity('signed-bootstrap', 'server', 1, { ips: ['127.0.0.1'] })
+  const identity = await ca.identity('signed-bootstrap', 'server', 1, {
+    ips: ['127.0.0.1'],
+  })
   const keys = generateKeyPairSync('ml-dsa-65')
-  const publicKey = keys.publicKey.export({ format: 'pem', type: 'spki' }).toString()
+  const publicKey = keys.publicKey
+    .export({ format: 'pem', type: 'spki' })
+    .toString()
   const marker = join(dir, 'binary-executed')
   const binary = Buffer.from(`#!/bin/sh\nprintf executed > ${quote(marker)}\n`)
   const script = joinBootstrapScript(
     readFileSync(new URL('../../control/src/join.sh', import.meta.url), 'utf8'),
-    readFileSync(new URL('../../control/src/daemon.json', import.meta.url), 'utf8'),
+    readFileSync(
+      new URL('../../control/src/daemon.json', import.meta.url),
+      'utf8',
+    ),
     bootstrapHash(binary),
     bootstrapHash(binary),
   )
-  const state = { script, offer: bootstrapOffer(script), daemon: binary, agent: binary, redirect: false }
+  const state = {
+    script,
+    offer: bootstrapOffer(script),
+    daemon: binary,
+    agent: binary,
+    redirect: false,
+  }
   const resign = () => {
     state.offer.signature = sign(
       null,
@@ -112,7 +150,11 @@ async function servedBootstrap() {
       return new Response(`${bootstrapHash(state.daemon)}  hermitboxd\n`)
     },
   })
-  const point = { url: `https://127.0.0.1:${server.port}`, caPem: ca.pem, deployment: 'signed-bootstrap' }
+  const point = {
+    url: `https://127.0.0.1:${server.port}`,
+    caPem: ca.pem,
+    deployment: 'signed-bootstrap',
+  }
   return {
     state,
     publicKey,
@@ -120,7 +162,8 @@ async function servedBootstrap() {
     requested,
     point,
     resign,
-    signMessage: (value: string) => sign(null, Buffer.from(value), keys.privateKey).toString('hex'),
+    signMessage: (value: string) =>
+      sign(null, Buffer.from(value), keys.privateKey).toString('hex'),
     token: joinToken(point, 'fixture-secret'),
     close: () => {
       server.stop(true)
@@ -149,7 +192,9 @@ test('modified signed bootstrap bytes never execute', async () => {
   const c = await servedBootstrap()
   try {
     c.state.script += `\nprintf compromised > ${quote(c.marker)}\n`
-    await expect(joinHost(c.token, { trustedKeys: c.publicKey, verifyOnly: true })).rejects.toThrow('digest')
+    await expect(
+      joinHost(c.token, { trustedKeys: c.publicKey, verifyOnly: true }),
+    ).rejects.toThrow('digest')
     expect(existsSync(c.marker)).toBe(false)
     expect(c.requested).not.toContain('/fleet/v1/blocklyd')
   } finally {
@@ -161,10 +206,12 @@ for (const asset of ['daemon', 'agent'] as const)
   test(`substituted ${asset} and endpoint checksums cannot change a signed asset pin`, async () => {
     const c = await servedBootstrap()
     try {
-      c.state[asset] = Buffer.from(`#!/bin/sh\nprintf malicious > ${quote(c.marker)}\n`)
-      await expect(joinHost(c.token, { trustedKeys: c.publicKey, verifyOnly: true })).rejects.toThrow(
-        'bootstrap failed',
+      c.state[asset] = Buffer.from(
+        `#!/bin/sh\nprintf malicious > ${quote(c.marker)}\n`,
       )
+      await expect(
+        joinHost(c.token, { trustedKeys: c.publicKey, verifyOnly: true }),
+      ).rejects.toThrow('bootstrap failed')
       expect(existsSync(c.marker)).toBe(false)
       expect(c.requested).toContain('/fleet/v1/blocklyd')
       expect(c.requested).toContain('/fleet/v1/hermitbox-agent')
@@ -176,10 +223,13 @@ for (const asset of ['daemon', 'agent'] as const)
 test('CA substitution stops before any authenticated bootstrap request', async () => {
   const c = await servedBootstrap()
   try {
-    const token = joinToken({ ...c.point, caPem: 'another CA' }, 'fixture-secret')
-    await expect(joinHost(token, { trustedKeys: c.publicKey, verifyOnly: true })).rejects.toThrow(
-      'pin verification FAILED',
+    const token = joinToken(
+      { ...c.point, caPem: 'another CA' },
+      'fixture-secret',
     )
+    await expect(
+      joinHost(token, { trustedKeys: c.publicKey, verifyOnly: true }),
+    ).rejects.toThrow('pin verification FAILED')
     expect(c.requested).toEqual(['/fleet/v1/ca.pem'])
   } finally {
     c.close()
@@ -190,9 +240,9 @@ test('bootstrap redirects are refused', async () => {
   const c = await servedBootstrap()
   try {
     c.state.redirect = true
-    await expect(joinHost(c.token, { trustedKeys: c.publicKey, verifyOnly: true })).rejects.toThrow(
-      'download refused',
-    )
+    await expect(
+      joinHost(c.token, { trustedKeys: c.publicKey, verifyOnly: true }),
+    ).rejects.toThrow('download refused')
     expect(c.requested).not.toContain('/redirected')
   } finally {
     c.close()
@@ -202,27 +252,44 @@ test('bootstrap redirects are refused', async () => {
 test('endpoint keys, release rollback and another signing domain cannot authorize bootstrap', async () => {
   const c = await servedBootstrap()
   try {
-    expect(() => verifyBootstrapOffer({ ...c.state.offer, trustedKeys: c.publicKey })).toThrow(
-      'trusted release key',
+    expect(() =>
+      verifyBootstrapOffer({ ...c.state.offer, trustedKeys: c.publicKey }),
+    ).toThrow('trusted release key')
+    expect(verifyBootstrapOffer(c.state.offer, c.publicKey).sha256).toBe(
+      c.state.offer.sha256,
     )
-    expect(verifyBootstrapOffer(c.state.offer, c.publicKey).sha256).toBe(c.state.offer.sha256)
     // An Ed25519 key and its signature are no release's, whatever they sign.
     const ed25519 = generateKeyPairSync('ed25519')
-    const statement = Buffer.from(bootstrapStatement(c.state.offer.version, c.state.offer.sha256))
-    const legacy = { ...c.state.offer, signature: sign(null, statement, ed25519.privateKey).toString('hex') }
-    const legacyKey = ed25519.publicKey.export({ format: 'pem', type: 'spki' }).toString()
-    expect(() => verifyBootstrapOffer(legacy, legacyKey)).toThrow('no valid release signature')
+    const statement = Buffer.from(
+      bootstrapStatement(c.state.offer.version, c.state.offer.sha256),
+    )
+    const legacy = {
+      ...c.state.offer,
+      signature: sign(null, statement, ed25519.privateKey).toString('hex'),
+    }
+    const legacyKey = ed25519.publicKey
+      .export({ format: 'pem', type: 'spki' })
+      .toString()
+    expect(() => verifyBootstrapOffer(legacy, legacyKey)).toThrow(
+      'no valid release signature',
+    )
     c.state.offer.version = '0.0.0'
     c.resign()
-    expect(() => verifyBootstrapOffer(c.state.offer, c.publicKey)).toThrow('older')
+    expect(() => verifyBootstrapOffer(c.state.offer, c.publicKey)).toThrow(
+      'older',
+    )
     c.state.offer.version = HERMITBOX_VERSION
     c.state.offer.signature = c.signMessage(
       `hermitboxd release\n${HERMITBOX_VERSION}\n${c.state.offer.sha256}\n`,
     )
-    expect(() => verifyBootstrapOffer(c.state.offer, c.publicKey)).toThrow('trusted release key')
-    expect(() => joinTarget(joinToken({ ...c.point, url: 'http://127.0.0.1' }, 'fixture-secret'))).toThrow(
-      'HTTPS',
+    expect(() => verifyBootstrapOffer(c.state.offer, c.publicKey)).toThrow(
+      'trusted release key',
     )
+    expect(() =>
+      joinTarget(
+        joinToken({ ...c.point, url: 'http://127.0.0.1' }, 'fixture-secret'),
+      ),
+    ).toThrow('HTTPS')
   } finally {
     c.close()
   }
@@ -262,14 +329,24 @@ test('the join token never reaches a process argument on its way to hermitboxd j
     expect(argv.some((line) => line.startsWith('sh argv: '))).toBe(true)
     expect(
       argv.some((line) =>
-        line.startsWith('sudo argv: --preserve-env=HERMITBOX_JOIN_TOKEN hermitbox node join'),
+        line.startsWith(
+          'sudo argv: --preserve-env=HERMITBOX_JOIN_TOKEN hermitbox node join',
+        ),
       ),
     ).toBe(true)
-    expect(argv.some((line) => line.startsWith('hermitbox argv: node join'))).toBe(true)
-    expect(lines.filter((line) => line.startsWith('sh env: ') && line !== 'sh env: unset')).toEqual([])
+    expect(
+      argv.some((line) => line.startsWith('hermitbox argv: node join')),
+    ).toBe(true)
+    expect(
+      lines.filter(
+        (line) => line.startsWith('sh env: ') && line !== 'sh env: unset',
+      ),
+    ).toEqual([])
     expect(lines).toContain(`hermitbox env: ${c.token}`)
     expect(c.requested).toContain('/fleet/v1/blocklyd')
-    expect(c.state.script).toContain('/usr/local/bin/hermitboxd join "$@" <"$token_file"')
+    expect(c.state.script).toContain(
+      '/usr/local/bin/hermitboxd join "$@" <"$token_file"',
+    )
   } finally {
     process.env.PATH = path
     rmSync(bin, { recursive: true, force: true })

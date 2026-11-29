@@ -47,11 +47,15 @@ export class NodeCache {
   }
 
   /** Where a handle's node is dialled, as the registry last read it; null for a resting server. */
-  address(handle: RuntimeHandle): { id: string; apiAddress: string; features?: string[] } | null {
+  address(
+    handle: RuntimeHandle,
+  ): { id: string; apiAddress: string; features?: string[] } | null {
     const ref = decodeHandle(handle)
     if (ref.node === null) return null
     const node = this.get(ref.node)
-    return node === undefined ? null : { id: ref.node, apiAddress: node.apiAddress, features: node.features }
+    return node === undefined
+      ? null
+      : { id: ref.node, apiAddress: node.apiAddress, features: node.features }
   }
 
   async home(handle: RuntimeHandle) {

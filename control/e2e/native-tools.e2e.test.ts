@@ -3,7 +3,11 @@
  * sample includes create-to-first-image, and failures clean each created sandbox. */
 import { expect, test } from 'bun:test'
 import { writeFileSync } from 'node:fs'
-import { GetObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3'
+import {
+  GetObjectCommand,
+  PutObjectCommand,
+  S3Client,
+} from '@aws-sdk/client-s3'
 import { StatusCodes } from 'http-status-codes'
 import { builtinTemplate } from '../../cli/src/builtin-template.ts'
 import { connectSsh } from '../../cli/src/sandbox-ssh.ts'
@@ -31,11 +35,14 @@ test(
       const plan = builtinTemplate('browser', 'alpine:hermitbox-browser')
       if (!plan) throw new Error('Missing browser plan')
       await c.sdk.template(plan)
-      await expect(c.sdk.sandbox({ template: 'browser', require: ['browser-sandbox'] })).rejects.toThrow(
-        'browser-sandbox',
-      )
+      await expect(
+        c.sdk.sandbox({ template: 'browser', require: ['browser-sandbox'] }),
+      ).rejects.toThrow('browser-sandbox')
       box = await c.sdk.sandbox({ template: 'browser', units: 4, idle: '10m' })
-      await box.write('index.html', '<!doctype html><title>container browser</title><h1>Rendered</h1>')
+      await box.write(
+        'index.html',
+        '<!doctype html><title>container browser</title><h1>Rendered</h1>',
+      )
       const server = await box.spawn([
         'python3',
         '-m',
@@ -49,7 +56,9 @@ test(
       await server.waitForPort(3000)
       png(await box.browser.screenshot('http://127.0.0.1:3000'))
       const access = await box.browser()
-      expect((await fetch(access.url.replace(/\?.*$/, ''))).status).toBe(StatusCodes.FORBIDDEN)
+      expect((await fetch(access.url.replace(/\?.*$/, ''))).status).toBe(
+        StatusCodes.FORBIDDEN,
+      )
       await command(['node', 'templates/browser/cdp-check.cjs', access.url])
       await python(c.d.env, box, 'browser')
       await box.refresh()
@@ -68,22 +77,36 @@ test(
   },
   5 * MINUTE_MS,
 )
-async function command(argv: string[], env?: Record<string, string | undefined>) {
+async function command(
+  argv: string[],
+  env?: Record<string, string | undefined>,
+) {
   const child = Bun.spawn(argv, { env, stdout: 'pipe', stderr: 'pipe' })
   const [code, out, error] = await Promise.all([
     child.exited,
     new Response(child.stdout).text(),
     new Response(child.stderr).text(),
   ])
-  if (code !== 0) throw new Error(`Native tool check exited ${code}: ${error.slice(-2000)}`)
+  if (code !== 0)
+    throw new Error(`Native tool check exited ${code}: ${error.slice(-2000)}`)
   return out
 }
-async function python(env: Record<string, string | undefined>, box: Sandbox, kind: string) {
-  await command([process.env.HERMITBOX_PYTHON ?? 'python3', 'sdk/python/e2e/native_tools.py'], {
-    ...env,
-    HERMITBOX_TOOLS_SANDBOX: box.id,
-    HERMITBOX_TOOLS_KIND: kind,
-  })
+async function python(
+  env: Record<string, string | undefined>,
+  box: Sandbox,
+  kind: string,
+) {
+  await command(
+    [
+      process.env.HERMITBOX_PYTHON ?? 'python3',
+      'sdk/python/e2e/native_tools.py',
+    ],
+    {
+      ...env,
+      HERMITBOX_TOOLS_SANDBOX: box.id,
+      HERMITBOX_TOOLS_KIND: kind,
+    },
+  )
 }
 async function pythonMounts(
   env: Record<string, string | undefined>,
@@ -96,7 +119,10 @@ async function pythonMounts(
     await until(`Python ${mode} mount write reached S3`, async () => {
       try {
         const object = await s3.send(
-          new GetObjectCommand({ Bucket: bucket, Key: `native/python-${mode}-${box.id}` }),
+          new GetObjectCommand({
+            Bucket: bucket,
+            Key: `native/python-${mode}-${box.id}`,
+          }),
         )
         return (await object.Body?.transformToString()) === mode
       } catch {
@@ -125,7 +151,11 @@ print(json.dumps({
 `
 async function sealedHelper(box: Sandbox, secret: string) {
   const scan = await box.run(['python3', '-c', SEALED_HELPER, secret])
-  expect(JSON.parse(scan.stdout)).toEqual({ helpers: 1, readable: [], leaked: [] })
+  expect(JSON.parse(scan.stdout)).toEqual({
+    helpers: 1,
+    readable: [],
+    leaked: [],
+  })
 }
 test(
   'desktop, SSH wake, real S3 FUSE and browser work through both clients',
@@ -136,7 +166,9 @@ test(
     const samples: Record<string, number[]> = {}
     try {
       box = await c.sdk.sandbox({ image: 'alpine:3.22' })
-      expect((await box.run(['printf', 'ordinary-image-ok'])).stdout).toBe('ordinary-image-ok')
+      expect((await box.run(['printf', 'ordinary-image-ok'])).stdout).toBe(
+        'ordinary-image-ok',
+      )
       await box.delete()
       box = undefined
       for (const [name, image] of [
@@ -160,8 +192,15 @@ test(
         'hermitbox-desktop-check',
       ])
       const window = await until('desktop terminal appears', async () => {
-        const result = await desktopBox.run(['xdotool', 'search', '--name', 'hermitbox-desktop-check'])
-        return result.code === 0 ? result.stdout.trim().split(/\s+/)[0] : undefined
+        const result = await desktopBox.run([
+          'xdotool',
+          'search',
+          '--name',
+          'hermitbox-desktop-check',
+        ])
+        return result.code === 0
+          ? result.stdout.trim().split(/\s+/)[0]
+          : undefined
       })
       expect(
         (
@@ -186,7 +225,8 @@ test(
       await box.desktop.key('Return')
       await until(
         'desktop input reaches its shell',
-        async () => (await desktopBox.read('desktop-input')) === 'desktop-input-ok',
+        async () =>
+          (await desktopBox.read('desktop-input')) === 'desktop-input-ok',
       )
       const desktop = await box.desktop(),
         page = new URL(desktop.url)
@@ -208,31 +248,52 @@ test(
         }
         ws.onmessage = async (event) => {
           clearTimeout(timer)
-          const bytes = event.data instanceof Blob ? await event.data.arrayBuffer() : event.data
+          const bytes =
+            event.data instanceof Blob
+              ? await event.data.arrayBuffer()
+              : event.data
           ws.close()
-          resolve(typeof bytes === 'string' ? bytes : new TextDecoder().decode(bytes))
+          resolve(
+            typeof bytes === 'string' ? bytes : new TextDecoder().decode(bytes),
+          )
         }
       })
       expect(banner).toStartWith('RFB ')
 
       const without = await fetch(
-        new URL(`/sandboxes/${box.id}/ports/${TOOL_DEFAULTS.desktopPort}/websockify`, c.origin),
+        new URL(
+          `/sandboxes/${box.id}/ports/${TOOL_DEFAULTS.desktopPort}/websockify`,
+          c.origin,
+        ),
         { headers: { upgrade: 'websocket' } },
       )
       expect(without.ok).toBe(false)
-      const cap = await c.d.control.edge.agents?.token(box.id, 'default', c.d.control.apiUrl)
+      const cap = await c.d.control.edge.agents?.token(
+        box.id,
+        'default',
+        c.d.control.apiUrl,
+      )
       if (!cap) throw new Error('Missing scoped capability')
       const mcp = (await fetch(`${cap.url}/_hermitbox/mcp`, {
         method: 'POST',
-        headers: { authorization: `Bearer ${cap.token}`, 'content-type': 'application/json' },
+        headers: {
+          authorization: `Bearer ${cap.token}`,
+          'content-type': 'application/json',
+        },
         body: JSON.stringify({
           jsonrpc: '2.0',
           id: 1,
           method: 'tools/call',
           params: { name: 'screenshot', arguments: {} },
         }),
-      }).then((r) => r.json())) as { result: { content: { type: string; mimeType?: string }[] } }
-      expect(mcp.result.content.some((v) => v.type === 'image' && v.mimeType === 'image/png')).toBe(true)
+      }).then((r) => r.json())) as {
+        result: { content: { type: string; mimeType?: string }[] }
+      }
+      expect(
+        mcp.result.content.some(
+          (v) => v.type === 'image' && v.mimeType === 'image/png',
+        ),
+      ).toBe(true)
       await python(c.d.env, box, 'desktop')
       await box.delete()
       box = undefined
@@ -240,11 +301,19 @@ test(
       const lease = await box.ssh()
       expect(JSON.stringify(lease)).not.toContain('PRIVATE KEY')
       const routeId = `${box.id}:ssh-${lease.id}`
-      await until('edge holds raw SSH lease', async () => c.edge.table.held.get(routeId))
+      await until('edge holds raw SSH lease', async () =>
+        c.edge.table.held.get(routeId),
+      )
       await box.sleep()
-      await until('edge sees SSH asleep', async () => c.edge.table.held.get(routeId)?.state)
+      await until(
+        'edge sees SSH asleep',
+        async () => c.edge.table.held.get(routeId)?.state,
+      )
       expect(await connectSsh(lease, ['printf ssh-raw-woke'])).toBe(0)
-      await until('raw SSH woke the sandbox', async () => (await box?.refresh())?.state === 'running')
+      await until(
+        'raw SSH woke the sandbox',
+        async () => (await box?.refresh())?.state === 'running',
+      )
       // The compiled CLI separately exercises acquisition, pinned-host login and revoke.
       await command(
         [
@@ -257,15 +326,24 @@ test(
         ],
         c.d.env,
       )
-      await until('SSH woke the sandbox', async () => (await box?.refresh())?.state === 'running')
+      await until(
+        'SSH woke the sandbox',
+        async () => (await box?.refresh())?.state === 'running',
+      )
       await python(c.d.env, box, 'ssh')
       await box.ssh.revoke()
-      await until('SSH revoke removes the raw route', async () => !c.edge.table.held.has(routeId))
+      await until(
+        'SSH revoke removes the raw route',
+        async () => !c.edge.table.held.has(routeId),
+      )
       const container = `blockly-${c.d.control.config.deployment}-${box.id}`
-      const info = JSON.parse(await command(['docker', 'inspect', container])) as {
+      const info = JSON.parse(
+        await command(['docker', 'inspect', container]),
+      ) as {
         NetworkSettings: { Networks: Record<string, { Gateway: string }> }
       }[]
-      const gateway = Object.values(info[0]?.NetworkSettings.Networks ?? {})[0]?.Gateway
+      const gateway = Object.values(info[0]?.NetworkSettings.Networks ?? {})[0]
+        ?.Gateway
       if (!gateway) throw new Error('No sandbox gateway for S3 fixture')
       const store = await box.run([
         'python3',
@@ -273,12 +351,15 @@ test(
         `from http import HTTPStatus; from urllib.request import build_opener, ProxyHandler; response = build_opener(ProxyHandler({})).open(${JSON.stringify(`http://${gateway}:9000/health`)}, timeout=5); assert response.status == HTTPStatus.OK`,
       ])
       if (store.code !== 0)
-        throw new Error(`S3 fixture is unreachable from the native bridge: ${store.stderr.slice(-1000)}`)
+        throw new Error(
+          `S3 fixture is unreachable from the native bridge: ${store.stderr.slice(-1000)}`,
+        )
       await box.delete()
       box = undefined
       const credentials = {
         accessKeyId: process.env.S3_TEST_ACCESS_KEY_ID ?? 'blockly-test',
-        secretAccessKey: process.env.S3_TEST_SECRET_ACCESS_KEY ?? 'blockly-test-secret',
+        secretAccessKey:
+          process.env.S3_TEST_SECRET_ACCESS_KEY ?? 'blockly-test-secret',
       }
       const bucket = c.d.control.config.s3.bucket,
         s3 = new S3Client({
@@ -287,7 +368,13 @@ test(
           forcePathStyle: true,
           credentials: { ...credentials },
         })
-      await s3.send(new PutObjectCommand({ Bucket: bucket, Key: 'native/seed', Body: 'seed' }))
+      await s3.send(
+        new PutObjectCommand({
+          Bucket: bucket,
+          Key: 'native/seed',
+          Body: 'seed',
+        }),
+      )
       box = await c.sdk.sandbox({
         image: 'alpine:hermitbox-native-tools',
         idle: '10m',
@@ -296,20 +383,35 @@ test(
             bucket: `s3://${bucket}/native`,
             path: '/mnt/data',
             readOnly: false,
-            credentials: { ...credentials, endpoint: `http://${gateway}:9000`, region: 'us-east-1' },
+            credentials: {
+              ...credentials,
+              endpoint: `http://${gateway}:9000`,
+              region: 'us-east-1',
+            },
           },
         ],
       })
       expect((await box.mounts())[0]?.state).toBe('mounted')
       expect(
-        (await box.run(['sh', '-c', 'cat /mnt/data/seed && printf ts > /mnt/data/ts-object'])).stdout,
+        (
+          await box.run([
+            'sh',
+            '-c',
+            'cat /mnt/data/seed && printf ts > /mnt/data/ts-object',
+          ])
+        ).stdout,
       ).toBe('seed')
       expect(
         await (
-          await s3.send(new GetObjectCommand({ Bucket: bucket, Key: 'native/ts-object' }))
+          await s3.send(
+            new GetObjectCommand({ Bucket: bucket, Key: 'native/ts-object' }),
+          )
         ).Body?.transformToString(),
       ).toBe('ts')
-      expect((await box.run(['sh', '-c', "grep '^CapEff:' /proc/self/status"])).stdout).toMatch(/0{16}/)
+      expect(
+        (await box.run(['sh', '-c', "grep '^CapEff:' /proc/self/status"]))
+          .stdout,
+      ).toMatch(/0{16}/)
       await sealedHelper(box, credentials.secretAccessKey)
       await pythonMounts(c.d.env, box, s3, bucket)
       await box.delete()
@@ -322,20 +424,35 @@ test(
             bucket: `s3://${bucket}/native`,
             path: '/mnt/data',
             readOnly: false,
-            credentials: { ...credentials, endpoint: `http://${gateway}:9000`, region: 'us-east-1' },
+            credentials: {
+              ...credentials,
+              endpoint: `http://${gateway}:9000`,
+              region: 'us-east-1',
+            },
           },
         ],
       })
       expect((await box.mounts())[0]?.backend).toBe('rclone')
       await sealedHelper(box, credentials.secretAccessKey)
       expect(
-        (await box.run(['sh', '-c', 'cat /mnt/data/seed && printf rclone > /mnt/data/rclone-object'])).stdout,
+        (
+          await box.run([
+            'sh',
+            '-c',
+            'cat /mnt/data/seed && printf rclone > /mnt/data/rclone-object',
+          ])
+        ).stdout,
       ).toBe('seed')
       await until('rclone flushed its object', async () => {
         try {
           return (
             (await (
-              await s3.send(new GetObjectCommand({ Bucket: bucket, Key: 'native/rclone-object' }))
+              await s3.send(
+                new GetObjectCommand({
+                  Bucket: bucket,
+                  Key: 'native/rclone-object',
+                }),
+              )
             ).Body?.transformToString()) === 'rclone'
           )
         } catch {
@@ -353,11 +470,17 @@ test(
             bucket: `s3://${bucket}/native`,
             path: '/mnt/data',
             readOnly: true,
-            credentials: { ...credentials, endpoint: `http://${gateway}:9000`, region: 'us-east-1' },
+            credentials: {
+              ...credentials,
+              endpoint: `http://${gateway}:9000`,
+              region: 'us-east-1',
+            },
           },
         ],
       })
-      expect((await box.run(['sh', '-c', 'printf denied > /mnt/data/denied'])).code).not.toBe(0)
+      expect(
+        (await box.run(['sh', '-c', 'printf denied > /mnt/data/denied'])).code,
+      ).not.toBe(0)
       await box.delete()
       box = undefined
       for (const kind of ['desktop', 'browser'] as const) {
@@ -366,7 +489,10 @@ test(
           const started = performance.now()
           box = await c.sdk.sandbox({ template: kind, units: 4, idle: '10m' })
           if (kind === 'browser') {
-            await box.write('index.html', '<!doctype html><title>native</title><h1>Rendered page</h1>')
+            await box.write(
+              'index.html',
+              '<!doctype html><title>native</title><h1>Rendered page</h1>',
+            )
             const server = await box.spawn([
               'python3',
               '-m',
@@ -393,7 +519,11 @@ test(
               const browser = await box.browser()
               const refused = await fetch(browser.url.replace(/\?.*$/, ''))
               expect(refused.status).toBe(StatusCodes.FORBIDDEN)
-              await command(['node', 'templates/browser/cdp-check.cjs', browser.url])
+              await command([
+                'node',
+                'templates/browser/cdp-check.cjs',
+                browser.url,
+              ])
               await python(c.d.env, box, 'browser')
             }
           } else {
@@ -427,10 +557,12 @@ test(
         },
         after: { samples, summary },
         resources: { units: 4 },
-        scope: 'create on a warm template through first PNG; browser includes local page server startup',
+        scope:
+          'create on a warm template through first PNG; browser includes local page server startup',
       }
       writeFileSync(
-        process.env.HERMITBOX_NATIVE_MEASUREMENTS ?? '/tmp/hermitbox-native-measurements.json',
+        process.env.HERMITBOX_NATIVE_MEASUREMENTS ??
+          '/tmp/hermitbox-native-measurements.json',
         `${JSON.stringify(output, null, 2)}\n`,
       )
     } catch (error) {

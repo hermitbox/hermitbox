@@ -17,7 +17,9 @@ async function command(args: string[], env = process.env) {
   ])
   if (await child.exited) {
     const redacted = environmentSecrets(errors, env)
-    throw new Error(`Hosting command failed: ${args.slice(0, 2).join(' ')}: ${redacted.slice(-2048)}`)
+    throw new Error(
+      `Hosting command failed: ${args.slice(0, 2).join(' ')}: ${redacted.slice(-2048)}`,
+    )
   }
   return stdout
 }
@@ -39,13 +41,21 @@ try {
 }
 const summaries: string[] = []
 try {
-  for (const platform of ['render', 'railway', 'fly', 'koyeb', 'coolify', 'ordinary-user']) {
+  for (const platform of [
+    'render',
+    'railway',
+    'fly',
+    'koyeb',
+    'coolify',
+    'ordinary-user',
+  ]) {
     const name = `hermitbox-hosting-${platform}-${process.pid}`
     const volume = `${name}-state`
     const supplied = ['render', 'railway', 'coolify'].includes(platform)
     const key = `hermitbox_${randomBytes(32).toString('base64url')}`
     const port = 18080
-    const internalPort = platform === 'render' ? 10000 : platform === 'ordinary-user' ? 9080 : 8080
+    const internalPort =
+      platform === 'render' ? 10000 : platform === 'ordinary-user' ? 9080 : 8080
     const origin = `http://127.0.0.1:${port}`
     const environment = { ...process.env, HERMITBOX_BOOTSTRAP_API_KEY: key }
     const platformOrigin =
@@ -82,7 +92,8 @@ try {
       const healthy = async () => {
         const deadline = Date.now() + 2 * MINUTE_MS
         while (Date.now() < deadline) {
-          if ((await fetch(`${origin}/healthz`).catch(() => undefined))?.ok) return
+          if ((await fetch(`${origin}/healthz`).catch(() => undefined))?.ok)
+            return
           await Bun.sleep(SECOND_MS)
         }
         // Capture private diagnostics without printing a credential-bearing service log.
@@ -93,25 +104,36 @@ try {
       await healthy()
       let apiKey = key
       const readKeys = async () =>
-        (await command(['docker', 'logs', name])).split('\n').flatMap((line) => {
-          try {
-            const parsed = JSON.parse(line)
-            return typeof parsed.apiKey === 'string' ? [parsed.apiKey as string] : []
-          } catch {
-            return []
-          }
-        })
+        (await command(['docker', 'logs', name]))
+          .split('\n')
+          .flatMap((line) => {
+            try {
+              const parsed = JSON.parse(line)
+              return typeof parsed.apiKey === 'string'
+                ? [parsed.apiKey as string]
+                : []
+            } catch {
+              return []
+            }
+          })
       const keys = await readKeys()
-      if (supplied && (keys.length || (await command(['docker', 'logs', name])).includes(key)))
+      if (
+        supplied &&
+        (keys.length || (await command(['docker', 'logs', name])).includes(key))
+      )
         throw new Error('Platform key printed to service log')
       if (!supplied) {
-        if (keys.length !== 1 || !keys[0]) throw new Error('Generated key not printed once')
+        if (keys.length !== 1 || !keys[0])
+          throw new Error('Generated key not printed once')
         apiKey = keys[0]
       }
       const details = await fetch(`${origin}${WELCOME_DETAILS_PATH}`, {
         headers: { authorization: `Bearer ${apiKey}` },
       })
-      if (!details.ok) throw new Error(`${platform} welcome details returned HTTP ${details.status}`)
+      if (!details.ok)
+        throw new Error(
+          `${platform} welcome details returned HTTP ${details.status}`,
+        )
       await command([process.execPath, 'control/tools/hosting-callers.ts'], {
         ...process.env,
         HERMITBOX_API_URL: origin,
@@ -120,7 +142,9 @@ try {
       })
       await command(['docker', 'restart', name])
       await healthy()
-      const retained = await fetch(`${origin}/v1/project`, { headers: { authorization: `Bearer ${apiKey}` } })
+      const retained = await fetch(`${origin}/v1/project`, {
+        headers: { authorization: `Bearer ${apiKey}` },
+      })
       if (!retained.ok || (await readKeys()).length !== keys.length)
         throw new Error('Restart changed or repeated the first key')
       const summary = `${platform}: ordinary Docker envelope; rootfs writable; PORT=${internalPort}; one volume; no added privilege; welcome/auth, six callers, restart: pass`

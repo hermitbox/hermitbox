@@ -20,17 +20,25 @@ async fn launch(plan: &Plan) -> Child {
         .spawn()
         .unwrap();
     let mut input = child.stdin.take().unwrap();
-    input.write_all(&serde_json::to_vec(plan).unwrap()).await.unwrap();
+    input
+        .write_all(&serde_json::to_vec(plan).unwrap())
+        .await
+        .unwrap();
     input.shutdown().await.unwrap();
     child
 }
 
 async fn refused_proxy(plan: &Plan) {
     let proxy = launch(plan).await;
-    let result =
-        tokio::time::timeout(std::time::Duration::from_secs(5), proxy.wait_with_output()).await.unwrap().unwrap();
+    let result = tokio::time::timeout(std::time::Duration::from_secs(5), proxy.wait_with_output())
+        .await
+        .unwrap()
+        .unwrap();
     assert!(!result.status.success());
-    assert!(result.stdout.is_empty(), "A refused packet helper must not publish readiness");
+    assert!(
+        result.stdout.is_empty(),
+        "A refused packet helper must not publish readiness"
+    );
     if let Role::PacketProxy { socket, .. } = &plan.role
         && let Err(error) = fs::remove_file(socket)
     {
@@ -40,7 +48,10 @@ async fn refused_proxy(plan: &Plan) {
 
 #[tokio::test]
 async fn confined_host_process_cannot_escape_or_release_its_lease() {
-    assert!(!rustix::process::geteuid().is_root(), "Run ordinary-user monitor checks without root");
+    assert!(
+        !rustix::process::geteuid().is_root(),
+        "Run ordinary-user monitor checks without root"
+    );
     let root = tempfile::tempdir().unwrap();
     let work = root.path().join("work");
     let locks = root.path().join("locks");
@@ -50,7 +61,10 @@ async fn confined_host_process_cannot_escape_or_release_its_lease() {
     let secret = root.path().join("outside");
     fs::write(&secret, "must stay outside the monitor grant").unwrap();
     let program = std::process::Command::new("python3")
-        .args(["-c", "import os,sys; print(os.path.realpath(sys.executable))"])
+        .args([
+            "-c",
+            "import os,sys; print(os.path.realpath(sys.executable))",
+        ])
         .output()
         .unwrap();
     assert!(program.status.success());
@@ -90,11 +104,19 @@ with open('owned','w') as output: output.write('allowed')
 print('confined and lease retained',flush=True)
 time.sleep(30)
 "#;
-    let arguments = vec!["-c".into(), script.into(), secret.display().to_string(), std::process::id().to_string()];
+    let arguments = vec![
+        "-c".into(),
+        script.into(),
+        secret.display().to_string(),
+        std::process::id().to_string(),
+    ];
     #[cfg(target_arch = "x86_64")]
     let arguments = arguments
         .into_iter()
-        .chain([linux_raw_sys::general::__X32_SYSCALL_BIT.to_string(), libc::SYS_getpid.to_string()])
+        .chain([
+            linux_raw_sys::general::__X32_SYSCALL_BIT.to_string(),
+            libc::SYS_getpid.to_string(),
+        ])
         .collect();
     let plan = Plan {
         program,
@@ -109,16 +131,30 @@ time.sleep(30)
     let mut monitor = launch(&plan).await;
     let mut output = tokio::io::BufReader::new(monitor.stdout.take().unwrap());
     let mut line = String::new();
-    tokio::time::timeout(std::time::Duration::from_secs(5), output.read_line(&mut line)).await.unwrap().unwrap();
+    tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        output.read_line(&mut line),
+    )
+    .await
+    .unwrap()
+    .unwrap();
     if line.is_empty() {
         let result = monitor.wait_with_output().await.unwrap();
-        panic!("Confinement fixture exited: {}", String::from_utf8_lossy(&result.stderr));
+        panic!(
+            "Confinement fixture exited: {}",
+            String::from_utf8_lossy(&result.stderr)
+        );
     }
     assert_eq!(line.trim(), "confined and lease retained");
     assert_eq!(fs::read_to_string(work.join("owned")).unwrap(), "allowed");
-    let lease = fs::OpenOptions::new().read(true).write(true).open(&plan.lock).unwrap();
+    let lease = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(&plan.lock)
+        .unwrap();
     assert_eq!(
-        rustix::fs::flock(&lease, rustix::fs::FlockOperation::NonBlockingLockExclusive).unwrap_err(),
+        rustix::fs::flock(&lease, rustix::fs::FlockOperation::NonBlockingLockExclusive)
+            .unwrap_err(),
         rustix::io::Errno::WOULDBLOCK
     );
     let competing = launch(&plan).await.wait_with_output().await.unwrap();
@@ -143,7 +179,10 @@ async fn packet_proxy_inherits_only_its_listener_and_cannot_bind() {
     let secret = root.path().join("outside");
     fs::write(&secret, "outside the packet proxy grant").unwrap();
     let program = std::process::Command::new("python3")
-        .args(["-c", "import os,sys; print(os.path.realpath(sys.executable))"])
+        .args([
+            "-c",
+            "import os,sys; print(os.path.realpath(sys.executable))",
+        ])
         .output()
         .unwrap();
     assert!(program.status.success());
@@ -152,7 +191,9 @@ async fn packet_proxy_inherits_only_its_listener_and_cannot_bind() {
         .into_iter()
         .filter_map(|path| fs::canonicalize(path).ok())
         .collect();
-    let peer = tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+    let peer = tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))
+        .await
+        .unwrap();
     let script = r#"
 import errno,fcntl,os,socket,sys,termios,time
 
@@ -203,18 +244,33 @@ time.sleep(30)
         parent: std::process::id(),
         read,
         write: Vec::new(),
-        role: Role::PacketProxy { socket: socket.clone(), descriptor_argument: "--inherited-listener".into() },
+        role: Role::PacketProxy {
+            socket: socket.clone(),
+            descriptor_argument: "--inherited-listener".into(),
+        },
     };
     let mut proxy = launch(&plan).await;
     let mut output = tokio::io::BufReader::new(proxy.stdout.take().unwrap());
     let mut line = String::new();
-    tokio::time::timeout(std::time::Duration::from_secs(5), output.read_line(&mut line)).await.unwrap().unwrap();
+    tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        output.read_line(&mut line),
+    )
+    .await
+    .unwrap()
+    .unwrap();
     if line.is_empty() {
         let result = proxy.wait_with_output().await.unwrap();
-        panic!("Packet fixture exited: {}", String::from_utf8_lossy(&result.stderr));
+        panic!(
+            "Packet fixture exited: {}",
+            String::from_utf8_lossy(&result.stderr)
+        );
     }
     assert_eq!(line.trim(), "packet proxy confined");
-    assert_eq!(fs::metadata(&socket).unwrap().permissions().mode() & 0o777, 0o600);
+    assert_eq!(
+        fs::metadata(&socket).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
     let (mut connected, _) = peer.accept().await.unwrap();
     let mut bytes = [0; 8];
     connected.read_exact(&mut bytes).await.unwrap();
@@ -224,9 +280,14 @@ time.sleep(30)
     let mut bytes = [0; 7];
     connected.read_exact(&mut bytes).await.unwrap();
     assert_eq!(&bytes, b"relayed");
-    let lease = fs::OpenOptions::new().read(true).write(true).open(&plan.lock).unwrap();
+    let lease = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(&plan.lock)
+        .unwrap();
     assert_eq!(
-        rustix::fs::flock(&lease, rustix::fs::FlockOperation::NonBlockingLockExclusive).unwrap_err(),
+        rustix::fs::flock(&lease, rustix::fs::FlockOperation::NonBlockingLockExclusive)
+            .unwrap_err(),
         rustix::io::Errno::WOULDBLOCK
     );
     proxy.kill().await.unwrap();
@@ -244,11 +305,17 @@ async fn actual_packet_proxy_serves_its_inherited_private_socket() {
     let root = tempfile::tempdir().unwrap();
     // The runner's download/build directory can have writable ancestors. Exercise
     // the actual launcher only after staging into the same private boundary as an install.
-    let source = PathBuf::from(std::env::var_os("HERMITBOX_VM_HOST_PROXY").expect("Stage the pinned packet helper"));
+    let source = PathBuf::from(
+        std::env::var_os("HERMITBOX_VM_HOST_PROXY").expect("Stage the pinned packet helper"),
+    );
     let program = root.path().join("network-proxy");
     fs::copy(source, &program).unwrap();
     fs::set_permissions(&program, fs::Permissions::from_mode(0o500)).unwrap();
-    let metadata = std::process::Command::new(&program).arg("--metadata").env_clear().output().unwrap();
+    let metadata = std::process::Command::new(&program)
+        .arg("--metadata")
+        .env_clear()
+        .output()
+        .unwrap();
     assert!(metadata.status.success());
     let metadata: serde_json::Value = serde_json::from_slice(&metadata.stdout).unwrap();
     let profile = &metadata["production"];
@@ -272,7 +339,10 @@ async fn actual_packet_proxy_serves_its_inherited_private_socket() {
     let socket = work.join("packet");
     let plan = Plan {
         program,
-        arguments: vec![profile["configurationArgument"].as_str().unwrap().into(), configuration.display().to_string()],
+        arguments: vec![
+            profile["configurationArgument"].as_str().unwrap().into(),
+            configuration.display().to_string(),
+        ],
         directory: work,
         lock: locks.join("packet.lock"),
         parent: std::process::id(),
@@ -288,17 +358,25 @@ async fn actual_packet_proxy_serves_its_inherited_private_socket() {
     let mut bytes = Vec::new();
     tokio::time::timeout(
         Duration::from_secs(5),
-        output.take(hermitbox_agent::contract::MAX_REQUEST_BYTES as u64 + 1).read_to_end(&mut bytes),
+        output
+            .take(hermitbox_agent::contract::MAX_REQUEST_BYTES as u64 + 1)
+            .read_to_end(&mut bytes),
     )
     .await
     .unwrap()
     .unwrap();
     if bytes.is_empty() {
         let result = proxy.wait_with_output().await.unwrap();
-        panic!("Actual packet helper exited: {}", String::from_utf8_lossy(&result.stderr));
+        panic!(
+            "Actual packet helper exited: {}",
+            String::from_utf8_lossy(&result.stderr)
+        );
     }
     assert!(bytes.len() <= hermitbox_agent::contract::MAX_REQUEST_BYTES);
-    assert_eq!(serde_json::from_slice::<serde_json::Value>(&bytes).unwrap(), *profile);
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&bytes).unwrap(),
+        *profile
+    );
     assert!(proxy.try_wait().unwrap().is_none());
     let owned = procfs::process::Process::new(proxy.id().unwrap() as i32)
         .unwrap()
@@ -310,9 +388,18 @@ async fn actual_packet_proxy_serves_its_inherited_private_socket() {
             _ => None,
         })
         .collect::<BTreeSet<_>>();
-    let tcp = procfs::net::tcp().unwrap().into_iter().map(|entry| entry.inode);
-    let udp = procfs::net::udp().unwrap().into_iter().map(|entry| entry.inode);
-    assert!(!tcp.chain(udp).any(|inode| owned.contains(&inode)), "Packet helper opened a host IPv4 socket at startup");
+    let tcp = procfs::net::tcp()
+        .unwrap()
+        .into_iter()
+        .map(|entry| entry.inode);
+    let udp = procfs::net::udp()
+        .unwrap()
+        .into_iter()
+        .map(|entry| entry.inode);
+    assert!(
+        !tcp.chain(udp).any(|inode| owned.contains(&inode)),
+        "Packet helper opened a host IPv4 socket at startup"
+    );
     let client = reqwest::Client::builder()
         .no_proxy()
         .unix_socket(socket.as_path())
@@ -321,15 +408,30 @@ async fn actual_packet_proxy_serves_its_inherited_private_socket() {
         .unwrap();
     for (method, path) in [
         (reqwest::Method::GET, "/"),
-        (reqwest::Method::POST, metadata["exposePath"].as_str().unwrap()),
-        (reqwest::Method::GET, metadata["statsPath"].as_str().unwrap()),
+        (
+            reqwest::Method::POST,
+            metadata["exposePath"].as_str().unwrap(),
+        ),
+        (
+            reqwest::Method::GET,
+            metadata["statsPath"].as_str().unwrap(),
+        ),
     ] {
-        let response = client.request(method, format!("http://packet{path}")).send().await.unwrap();
+        let response = client
+            .request(method, format!("http://packet{path}"))
+            .send()
+            .await
+            .unwrap();
         assert_eq!(response.status(), reqwest::StatusCode::NOT_FOUND);
     }
-    let lease = fs::OpenOptions::new().read(true).write(true).open(&plan.lock).unwrap();
+    let lease = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(&plan.lock)
+        .unwrap();
     assert_eq!(
-        rustix::fs::flock(&lease, rustix::fs::FlockOperation::NonBlockingLockExclusive).unwrap_err(),
+        rustix::fs::flock(&lease, rustix::fs::FlockOperation::NonBlockingLockExclusive)
+            .unwrap_err(),
         rustix::io::Errno::WOULDBLOCK
     );
     proxy.kill().await.unwrap();
@@ -340,12 +442,21 @@ async fn actual_packet_proxy_serves_its_inherited_private_socket() {
     fs::remove_file(&socket).unwrap();
     for (field, value) in [
         ("parent", serde_json::json!(0)),
-        ("host", serde_json::json!(std::net::Ipv4Addr::BROADCAST.to_string())),
+        (
+            "host",
+            serde_json::json!(std::net::Ipv4Addr::BROADCAST.to_string()),
+        ),
         ("concurrency", serde_json::json!(0)),
         ("extra", serde_json::json!(true)),
         // Public egress needs the boundary it must never dial, and a gateway port is never zero.
-        ("egress", serde_json::json!({"public":true,"tcp":[],"udp":[],"nonPublic":[]})),
-        ("egress", serde_json::json!({"public":false,"tcp":[0],"udp":[],"nonPublic":[]})),
+        (
+            "egress",
+            serde_json::json!({"public":true,"tcp":[],"udp":[],"nonPublic":[]}),
+        ),
+        (
+            "egress",
+            serde_json::json!({"public":false,"tcp":[0],"udp":[],"nonPublic":[]}),
+        ),
     ] {
         let mut invalid = valid.clone();
         invalid[field] = value;
@@ -375,15 +486,25 @@ async fn packet_tap_rejects_a_regular_carrier_without_writing_it() {
     let proof = root.path().as_os_str().as_encoded_bytes();
     let carrier = root.path().join("carrier");
     fs::write(&carrier, proof).unwrap();
-    let file = fs::OpenOptions::new().read(true).write(true).open(&carrier).unwrap();
+    let file = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(&carrier)
+        .unwrap();
     let python = std::process::Command::new("python3")
-        .args(["-c", "import os,sys; print(os.path.realpath(sys.executable))"])
+        .args([
+            "-c",
+            "import os,sys; print(os.path.realpath(sys.executable))",
+        ])
         .output()
         .unwrap();
     assert!(python.status.success());
     let plan = Plan {
         program: String::from_utf8(python.stdout).unwrap().trim().into(),
-        arguments: vec!["-c".into(), "print('unexpected execution', flush=True)".into()],
+        arguments: vec![
+            "-c".into(),
+            "print('unexpected execution', flush=True)".into(),
+        ],
         directory: work,
         lock: locks.join("packet.lock"),
         parent: std::process::id(),
@@ -392,7 +513,9 @@ async fn packet_tap_rejects_a_regular_carrier_without_writing_it() {
             .filter_map(|path| fs::canonicalize(path).ok())
             .collect(),
         write: vec![],
-        role: Role::PacketTap { descriptor_argument: "--queue".into() },
+        role: Role::PacketTap {
+            descriptor_argument: "--queue".into(),
+        },
     };
     let mut child = Command::new(env!("CARGO_BIN_EXE_hermitbox-agent"))
         .arg(MODE)
@@ -403,11 +526,16 @@ async fn packet_tap_rejects_a_regular_carrier_without_writing_it() {
         .spawn()
         .unwrap();
     let mut input = child.stdin.take().unwrap();
-    input.write_all(&serde_json::to_vec(&plan).unwrap()).await.unwrap();
+    input
+        .write_all(&serde_json::to_vec(&plan).unwrap())
+        .await
+        .unwrap();
     input.shutdown().await.unwrap();
     drop(input);
-    let result =
-        tokio::time::timeout(std::time::Duration::from_secs(5), child.wait_with_output()).await.unwrap().unwrap();
+    let result = tokio::time::timeout(std::time::Duration::from_secs(5), child.wait_with_output())
+        .await
+        .unwrap()
+        .unwrap();
     assert!(!result.status.success());
     assert!(result.stdout.is_empty());
     assert_eq!(fs::read(carrier).unwrap(), proof);
@@ -420,7 +548,11 @@ async fn filesystem_tool_reads_only_its_inputs_with_no_socket_capability_or_larg
     for path in [&work, &locks] {
         fs::DirBuilder::new().mode(0o700).create(path).unwrap();
     }
-    let (input, output, secret) = (root.path().join("disk"), root.path().join("copy"), root.path().join("outside"));
+    let (input, output, secret) = (
+        root.path().join("disk"),
+        root.path().join("copy"),
+        root.path().join("outside"),
+    );
     let configuration = root.path().join("mke2fs.conf");
     fs::write(&input, "guest-written image").unwrap();
     fs::write(&configuration, "[defaults]\n").unwrap();
@@ -428,10 +560,17 @@ async fn filesystem_tool_reads_only_its_inputs_with_no_socket_capability_or_larg
     for path in [&input, &configuration, &secret] {
         fs::set_permissions(path, std::os::unix::fs::PermissionsExt::from_mode(0o600)).unwrap();
     }
-    fs::OpenOptions::new().write(true).create_new(true).open(&output).unwrap();
+    fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&output)
+        .unwrap();
     fs::set_permissions(&output, std::os::unix::fs::PermissionsExt::from_mode(0o600)).unwrap();
     let program = std::process::Command::new("python3")
-        .args(["-c", "import os,sys; print(os.path.realpath(sys.executable))"])
+        .args([
+            "-c",
+            "import os,sys; print(os.path.realpath(sys.executable))",
+        ])
         .output()
         .unwrap();
     let program = PathBuf::from(String::from_utf8(program.stdout).unwrap().trim());
@@ -478,13 +617,25 @@ print('confined filesystem tool',flush=True)
         parent: std::process::id(),
         read,
         write: vec![output.clone()],
-        role: Role::FilesystemTool { file_bytes: 4096, configuration: Some(configuration) },
+        role: Role::FilesystemTool {
+            file_bytes: 4096,
+            configuration: Some(configuration),
+        },
     };
     let tool = launch(&plan).await;
-    let result =
-        tokio::time::timeout(std::time::Duration::from_secs(10), tool.wait_with_output()).await.unwrap().unwrap();
-    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
-    assert_eq!(String::from_utf8_lossy(&result.stdout).trim(), "confined filesystem tool");
+    let result = tokio::time::timeout(std::time::Duration::from_secs(10), tool.wait_with_output())
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&result.stdout).trim(),
+        "confined filesystem tool"
+    );
     assert_eq!(fs::metadata(&output).unwrap().len(), 4096);
 }
 
@@ -496,10 +647,17 @@ async fn filesystem_tool_bound_admits_an_erofs_device_reservation_and_nothing_pa
         fs::DirBuilder::new().mode(0o700).create(path).unwrap();
     }
     let output = root.path().join("layer.erofs");
-    fs::OpenOptions::new().write(true).create_new(true).open(&output).unwrap();
+    fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&output)
+        .unwrap();
     fs::set_permissions(&output, std::os::unix::fs::PermissionsExt::from_mode(0o600)).unwrap();
     let program = std::process::Command::new("python3")
-        .args(["-c", "import os,sys; print(os.path.realpath(sys.executable))"])
+        .args([
+            "-c",
+            "import os,sys; print(os.path.realpath(sys.executable))",
+        ])
         .output()
         .unwrap();
     let program = PathBuf::from(String::from_utf8(program.stdout).unwrap().trim());
@@ -523,18 +681,35 @@ print('reserved and shrunk',flush=True)
 "#;
     let plan = Plan {
         program,
-        arguments: vec!["-c".into(), script.into(), output.display().to_string(), reservation.to_string()],
+        arguments: vec![
+            "-c".into(),
+            script.into(),
+            output.display().to_string(),
+            reservation.to_string(),
+        ],
         directory: work,
         lock: locks.join("tool.lock"),
         parent: std::process::id(),
         read,
         write: vec![output.clone()],
-        role: Role::FilesystemTool { file_bytes: reservation, configuration: None },
+        role: Role::FilesystemTool {
+            file_bytes: reservation,
+            configuration: None,
+        },
     };
     let tool = launch(&plan).await;
-    let result =
-        tokio::time::timeout(std::time::Duration::from_secs(10), tool.wait_with_output()).await.unwrap().unwrap();
-    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
-    assert_eq!(String::from_utf8_lossy(&result.stdout).trim(), "reserved and shrunk");
+    let result = tokio::time::timeout(std::time::Duration::from_secs(10), tool.wait_with_output())
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&result.stdout).trim(),
+        "reserved and shrunk"
+    );
     assert_eq!(fs::metadata(&output).unwrap().len(), 65536);
 }

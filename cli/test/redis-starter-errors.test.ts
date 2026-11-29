@@ -20,10 +20,18 @@ test('Redis client failures keep the connection password private', async () => {
       { mode: 0o700 },
     )
     const run = Bun.spawn(
-      ['node', '--input-type=module', '-e', "import {initialize} from './store.mjs'; await initialize()"],
+      [
+        'node',
+        '--input-type=module',
+        '-e',
+        "import {initialize} from './store.mjs'; await initialize()",
+      ],
       {
         cwd: dir,
-        env: { ...process.env, REDIS_URL: `redis://default:${password}@127.0.0.1:6379/0` },
+        env: {
+          ...process.env,
+          REDIS_URL: `redis://default:${password}@127.0.0.1:6379/0`,
+        },
         stderr: 'pipe',
       },
     )

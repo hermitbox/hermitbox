@@ -19,16 +19,28 @@ pub(super) async fn exec_stream(
 ) -> Result<Response, Response> {
     let key = exec_key(&headers)?;
     let epoch = epoch(&headers)?;
-    request.validate().map_err(|e| NodeError::Invalid(e).into_response())?;
+    request
+        .validate()
+        .map_err(|e| NodeError::Invalid(e).into_response())?;
     let (output, receive) = mpsc::channel(QUEUE);
     let (wire, body) = mpsc::channel::<bytes::Bytes>(QUEUE);
     let manager = app.manager;
-    let run = tokio::spawn(async move { manager.exec_live(id, request, key, epoch, Some(output)).await });
+    let run = tokio::spawn(async move {
+        manager
+            .exec_live(id, request, key, epoch, Some(output))
+            .await
+    });
     tokio::spawn(forward(receive, run, wire));
     let stream = futures_util::stream::unfold(body, |mut body| async {
-        body.recv().await.map(|bytes| (Ok::<_, std::convert::Infallible>(bytes), body))
+        body.recv()
+            .await
+            .map(|bytes| (Ok::<_, std::convert::Infallible>(bytes), body))
     });
-    Ok(([(header::CONTENT_TYPE, "application/x-ndjson")], Body::from_stream(stream)).into_response())
+    Ok((
+        [(header::CONTENT_TYPE, "application/x-ndjson")],
+        Body::from_stream(stream),
+    )
+        .into_response())
 }
 
 async fn send(wire: &mpsc::Sender<bytes::Bytes>, event: ExecEvent) {
@@ -60,7 +72,9 @@ impl Text {
                 }
                 Err(error) => {
                     let valid = error.valid_up_to();
-                    out.push_str(std::str::from_utf8(&self.pending[..valid]).expect("valid UTF-8 prefix"));
+                    out.push_str(
+                        std::str::from_utf8(&self.pending[..valid]).expect("valid UTF-8 prefix"),
+                    );
                     let Some(invalid) = error.error_len() else {
                         self.pending.drain(..valid);
                         break;
@@ -82,7 +96,12 @@ impl Text {
     }
 }
 
-async fn chunk(wire: &mpsc::Sender<bytes::Bytes>, stream: LogStream, data: String, truncated: bool) {
+async fn chunk(
+    wire: &mpsc::Sender<bytes::Bytes>,
+    stream: LogStream,
+    data: String,
+    truncated: bool,
+) {
     if data.is_empty() && !truncated {
         return;
     }
@@ -93,7 +112,13 @@ async fn chunk(wire: &mpsc::Sender<bytes::Bytes>, stream: LogStream, data: Strin
     send(wire, event).await;
 }
 
-async fn remaining(wire: &mpsc::Sender<bytes::Bytes>, stream: LogStream, text: &mut Text, full: &str, truncated: bool) {
+async fn remaining(
+    wire: &mpsc::Sender<bytes::Bytes>,
+    stream: LogStream,
+    text: &mut Text,
+    full: &str,
+    truncated: bool,
+) {
     text.pending.clear();
     // Also covers cached results, runtimes without attachment, and a timeout during backpressure.
     let mut rest = full.strip_prefix(&text.sent).unwrap_or("");
@@ -126,8 +151,22 @@ async fn forward(
     }
     match run.await {
         Ok(Ok(result)) => {
-            remaining(&wire, LogStream::Stdout, &mut stdout, &result.stdout, result.stdout_truncated).await;
-            remaining(&wire, LogStream::Stderr, &mut stderr, &result.stderr, result.stderr_truncated).await;
+            remaining(
+                &wire,
+                LogStream::Stdout,
+                &mut stdout,
+                &result.stdout,
+                result.stdout_truncated,
+            )
+            .await;
+            remaining(
+                &wire,
+                LogStream::Stderr,
+                &mut stderr,
+                &result.stderr,
+                result.stderr_truncated,
+            )
+            .await;
             send(
                 &wire,
                 ExecEvent::Exit {
@@ -175,7 +214,11 @@ mod tests {
         for live_fragments in [&fragments[..1], &fragments[..]] {
             let (live, receive) = mpsc::channel(QUEUE);
             for bytes in live_fragments {
-                live.try_send(LogChunk { stream: LogStream::Stderr, bytes: bytes::Bytes::from_static(bytes) }).unwrap();
+                live.try_send(LogChunk {
+                    stream: LogStream::Stderr,
+                    bytes: bytes::Bytes::from_static(bytes),
+                })
+                .unwrap();
             }
             drop(live);
             let result = ExecResponse {
@@ -191,11 +234,23 @@ mod tests {
             let (wire, mut events) = mpsc::channel(QUEUE);
             forward(receive, tokio::spawn(async { Ok(result) }), wire).await;
             for want in [
-                ExecEvent::Stderr { data: "prior ".into(), truncated: false },
-                ExecEvent::Stderr { data: "🌍done".into(), truncated: false },
-                ExecEvent::Exit { code: Some(0), timed_out: false, killed: false, duration_ms: 0 },
+                ExecEvent::Stderr {
+                    data: "prior ".into(),
+                    truncated: false,
+                },
+                ExecEvent::Stderr {
+                    data: "🌍done".into(),
+                    truncated: false,
+                },
+                ExecEvent::Exit {
+                    code: Some(0),
+                    timed_out: false,
+                    killed: false,
+                    duration_ms: 0,
+                },
             ] {
-                let event: serde_json::Value = serde_json::from_slice(&events.recv().await.unwrap()).unwrap();
+                let event: serde_json::Value =
+                    serde_json::from_slice(&events.recv().await.unwrap()).unwrap();
                 assert_eq!(event, serde_json::to_value(want).unwrap());
             }
             assert!(events.recv().await.is_none());

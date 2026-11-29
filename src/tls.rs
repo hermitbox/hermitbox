@@ -22,7 +22,10 @@ pub enum TlsSetupError {
 }
 
 fn file_err(path: &Path, problem: impl ToString) -> TlsSetupError {
-    TlsSetupError::File { path: path.display().to_string(), problem: problem.to_string() }
+    TlsSetupError::File {
+        path: path.display().to_string(),
+        problem: problem.to_string(),
+    }
 }
 
 pub(crate) fn load_certs(path: &Path) -> Result<Vec<CertificateDer<'static>>, TlsSetupError> {
@@ -38,9 +41,18 @@ pub(crate) fn load_certs(path: &Path) -> Result<Vec<CertificateDer<'static>>, Tl
 
 pub(crate) fn load_key(path: &Path) -> Result<PrivateKeyDer<'static>, TlsSetupError> {
     use std::os::unix::fs::PermissionsExt;
-    let mode = fs::metadata(path).map_err(|e| file_err(path, e))?.permissions().mode();
+    let mode = fs::metadata(path)
+        .map_err(|e| file_err(path, e))?
+        .permissions()
+        .mode();
     if mode & 0o077 != 0 {
-        return Err(file_err(path, format!("is readable by others (mode {:o}); chmod 600 it", mode & 0o777)));
+        return Err(file_err(
+            path,
+            format!(
+                "is readable by others (mode {:o}); chmod 600 it",
+                mode & 0o777
+            ),
+        ));
     }
     PrivateKeyDer::from_pem_file(path).map_err(|e| file_err(path, e))
 }

@@ -42,7 +42,9 @@ mod exec;
 mod exec_agent;
 mod exec_completion;
 pub mod gvisor;
-pub use gvisor::{EXEC_TIMEOUT_PROBLEM, GVISOR_MISSING_PROBLEM, GVISOR_RUNTIME, problem as gvisor_problem};
+pub use gvisor::{
+    EXEC_TIMEOUT_PROBLEM, GVISOR_MISSING_PROBLEM, GVISOR_RUNTIME, problem as gvisor_problem,
+};
 mod metadata;
 mod native_tools;
 mod network;
@@ -71,12 +73,14 @@ use bollard::container::LogOutput;
 use bollard::errors::Error as BollardError;
 use bollard::exec::{CreateExecOptions, StartExecOptions, StartExecResults};
 use bollard::models::{
-    ContainerUpdateBody, NetworkCreateRequest, RestartPolicy as DockerRestartPolicy, RestartPolicyNameEnum,
+    ContainerUpdateBody, NetworkCreateRequest, RestartPolicy as DockerRestartPolicy,
+    RestartPolicyNameEnum,
 };
 use bollard::query_parameters::{
-    CreateContainerOptionsBuilder, CreateImageOptionsBuilder, EventsOptionsBuilder, InspectNetworkOptions,
-    KillContainerOptionsBuilder, ListContainersOptionsBuilder, LogsOptionsBuilder, RemoveContainerOptionsBuilder,
-    StatsOptionsBuilder, StopContainerOptionsBuilder,
+    CreateContainerOptionsBuilder, CreateImageOptionsBuilder, EventsOptionsBuilder,
+    InspectNetworkOptions, KillContainerOptionsBuilder, ListContainersOptionsBuilder,
+    LogsOptionsBuilder, RemoveContainerOptionsBuilder, StatsOptionsBuilder,
+    StopContainerOptionsBuilder,
 };
 use futures_util::stream::{BoxStream, StreamExt};
 use hyper::StatusCode;
@@ -84,8 +88,8 @@ use sha2::{Digest, Sha256};
 use time::OffsetDateTime;
 
 use super::{
-    ContainerInfo, ContainerRuntime, ContainerSpec, ContainerStatus, ExecOutput, LogChunk, LogOptions, LogStream,
-    NetworkReport, RawStats, RuntimeError, RuntimeEvent, RuntimeInfo,
+    ContainerInfo, ContainerRuntime, ContainerSpec, ContainerStatus, ExecOutput, LogChunk,
+    LogOptions, LogStream, NetworkReport, RawStats, RuntimeError, RuntimeEvent, RuntimeInfo,
 };
 use crate::protocol::MAX_STOP_TIMEOUT;
 
@@ -153,7 +157,10 @@ struct RootlessExec {
 }
 
 impl DockerRuntime {
-    async fn rootless_exec_policy(&self, container: &str) -> Result<Option<RootlessExec>, RuntimeError> {
+    async fn rootless_exec_policy(
+        &self,
+        container: &str,
+    ) -> Result<Option<RootlessExec>, RuntimeError> {
         let cached = self.info.lock().unwrap().clone();
         let info = match cached {
             Some(info) => info,
@@ -165,9 +172,17 @@ impl DockerRuntime {
         if !info.rootless {
             return Ok(None);
         }
-        let peer_uid = termination::peer(&self.socket).await.map_err(RuntimeError::Other)?;
-        let inspect = quick("inspect exec owner", self.docker()?.inspect_container(container, None)).await?;
-        let container = inspect.id.ok_or_else(|| RuntimeError::Other("exec owner has no identity".into()))?;
+        let peer_uid = termination::peer(&self.socket)
+            .await
+            .map_err(RuntimeError::Other)?;
+        let inspect = quick(
+            "inspect exec owner",
+            self.docker()?.inspect_container(container, None),
+        )
+        .await?;
+        let container = inspect
+            .id
+            .ok_or_else(|| RuntimeError::Other("exec owner has no identity".into()))?;
         let state = inspect.state.unwrap_or_default();
         let init_pid = state
             .pid
@@ -175,27 +190,40 @@ impl DockerRuntime {
             .filter(|pid| *pid > 1)
             .ok_or_else(|| RuntimeError::Conflict("exec owner is not running".into()))?;
         let init = termination::Held::capture(init_pid).ok_or_else(|| {
-            RuntimeError::Other("exec-pid-visibility is unavailable: the workload init is gone".into())
+            RuntimeError::Other(
+                "exec-pid-visibility is unavailable: the workload init is gone".into(),
+            )
         })?;
         let owner = termination::Ownership::capture(init_pid, peer_uid, &container, !info.podman).ok_or_else(|| RuntimeError::Other(
             "exec-pid-visibility is unavailable: the workload's private process identity is unreadable; permit same-user procfs inspection on the engine host".into()))?;
         if !init.alive() {
-            return Err(RuntimeError::Conflict("exec owner exited during namespace inspection".into()));
+            return Err(RuntimeError::Conflict(
+                "exec owner exited during namespace inspection".into(),
+            ));
         }
-        Ok(Some(RootlessExec { owner, init, container }))
+        Ok(Some(RootlessExec {
+            owner,
+            init,
+            container,
+        }))
     }
 
     /// Doesn't connect yet: hermitboxd starts even while Docker is down (bollard refuses to build a
     /// client for a socket that doesn't exist yet), and says so until it's back.
     pub fn new(socket: &Path) -> Result<Self, RuntimeError> {
-        let socket = socket.to_str().ok_or_else(|| RuntimeError::Other("socket path is not UTF-8".into()))?.to_owned();
+        let socket = socket
+            .to_str()
+            .ok_or_else(|| RuntimeError::Other("socket path is not UTF-8".into()))?
+            .to_owned();
         Ok(Self {
             socket,
             client: std::sync::Mutex::new(None),
             info: std::sync::Mutex::new(None),
             metadata_version: std::sync::Mutex::new(None),
             relays: relay::Relays::default(),
-            ingress: relay_exec::Support::new(crate::config::WorkloadPolicy::default().agent_binary),
+            ingress: relay_exec::Support::new(
+                crate::config::WorkloadPolicy::default().agent_binary,
+            ),
             connected_on_demand: std::sync::atomic::AtomicBool::new(false),
             egress: Default::default(),
             native_tools: Default::default(),
@@ -235,7 +263,12 @@ impl DockerRuntime {
         info: Result<bollard::models::SystemInfo, RuntimeError>,
         native_available: bool,
     ) -> Result<bollard::models::SystemInfo, RuntimeError> {
-        if cached && (!native_available || !info.as_ref().is_ok_and(|info| &info.server_version == version)) {
+        if cached
+            && (!native_available
+                || !info
+                    .as_ref()
+                    .is_ok_and(|info| &info.server_version == version))
+        {
             *self.metadata_version.lock().unwrap() = None;
             *self.client.lock().unwrap() = None;
             return Err(RuntimeError::Unavailable(
@@ -252,18 +285,23 @@ impl DockerRuntime {
             || info.cgroup_version.as_deref() != Some("2")
             || info.cgroup_driver.as_deref() != Some("cgroupfs")
         {
-            return Err(RuntimeError::Other("store-lease needs rootful cgroup v2 and Docker cgroupfs driver".into()));
+            return Err(RuntimeError::Other(
+                "store-lease needs rootful cgroup v2 and Docker cgroupfs driver".into(),
+            ));
         }
         crate::store_lease::guard::prepare("probe", 0)
             .map_err(|_| RuntimeError::Other("store-lease cgroups are not writable".into()))?;
         let mut probe = crate::store_lease::guard::Guard::start(
             "probe",
             0,
-            crate::store_lease::guard::boot_ms().map_err(|_| RuntimeError::Other("Boot clock unavailable".into()))?
+            crate::store_lease::guard::boot_ms()
+                .map_err(|_| RuntimeError::Other("Boot clock unavailable".into()))?
                 + 5000,
         )
         .map_err(|_| RuntimeError::Other("Cannot protect independent lease watchdog".into()))?;
-        probe.fence().map_err(|_| RuntimeError::Other("Cannot freeze lease cgroup".into()))?;
+        probe
+            .fence()
+            .map_err(|_| RuntimeError::Other("Cannot freeze lease cgroup".into()))?;
         Ok(())
     }
     fn docker(&self) -> Result<Docker, RuntimeError> {
@@ -271,8 +309,12 @@ impl DockerRuntime {
         if let Some(docker) = client.as_ref() {
             return Ok(docker.clone());
         }
-        let docker = Docker::connect_with_unix(&self.socket, CLIENT_TIMEOUT_SECS, bollard::API_DEFAULT_VERSION)
-            .map_err(map_err)?;
+        let docker = Docker::connect_with_unix(
+            &self.socket,
+            CLIENT_TIMEOUT_SECS,
+            bollard::API_DEFAULT_VERSION,
+        )
+        .map_err(map_err)?;
         *client = Some(docker.clone());
         Ok(docker)
     }
@@ -280,12 +322,25 @@ impl DockerRuntime {
     /// The interface on the host of the network `name`: the one its options name, or else the one
     /// Docker named for its id. None if there is no such network.
     pub async fn bridge_of(&self, name: &str) -> Result<Option<String>, RuntimeError> {
-        match quick("inspect network", self.docker()?.inspect_network(name, None::<InspectNetworkOptions>)).await {
-            Ok(network) => Ok(network.options.unwrap_or_default().remove(BRIDGE_NAME_OPTION).or_else(|| {
-                network.id.map(|id| {
-                    format!("{DOCKER_BRIDGE_PREFIX}{}", &id[..id.len().min(IFNAME_MAX - DOCKER_BRIDGE_PREFIX.len())])
-                })
-            })),
+        match quick(
+            "inspect network",
+            self.docker()?
+                .inspect_network(name, None::<InspectNetworkOptions>),
+        )
+        .await
+        {
+            Ok(network) => Ok(network
+                .options
+                .unwrap_or_default()
+                .remove(BRIDGE_NAME_OPTION)
+                .or_else(|| {
+                    network.id.map(|id| {
+                        format!(
+                            "{DOCKER_BRIDGE_PREFIX}{}",
+                            &id[..id.len().min(IFNAME_MAX - DOCKER_BRIDGE_PREFIX.len())]
+                        )
+                    })
+                })),
             Err(RuntimeError::NotFound(_)) => Ok(None),
             Err(e) => Err(e),
         }
@@ -296,7 +351,9 @@ impl DockerRuntime {
     async fn exec_pid(&self, exec_id: &str) -> Option<(i32, String)> {
         let deadline = tokio::time::Instant::now() + EXEC_PID_WAIT;
         loop {
-            let inspect = quick("inspect exec", self.docker().ok()?.inspect_exec(exec_id)).await.ok()?;
+            let inspect = quick("inspect exec", self.docker().ok()?.inspect_exec(exec_id))
+                .await
+                .ok()?;
             let pid = inspect.pid.unwrap_or(0);
             if pid > 0 {
                 return Some((i32::try_from(pid).ok()?, inspect.container_id?));
@@ -318,15 +375,24 @@ const PORT_TAKEN: [&str; 2] = ["port is already allocated", "address already in 
 
 fn map_err(error: BollardError) -> RuntimeError {
     match error {
-        BollardError::DockerResponseServerError { status_code, message } => match StatusCode::from_u16(status_code) {
+        BollardError::DockerResponseServerError {
+            status_code,
+            message,
+        } => match StatusCode::from_u16(status_code) {
             Ok(StatusCode::NOT_FOUND) => RuntimeError::NotFound(message),
             Ok(StatusCode::CONFLICT) => RuntimeError::Conflict(message),
-            _ if PORT_TAKEN.iter().any(|said| message.contains(said)) => {
-                RuntimeError::PortTaken { status: status_code, message }
-            }
-            _ => RuntimeError::Rejected { status: status_code, message },
+            _ if PORT_TAKEN.iter().any(|said| message.contains(said)) => RuntimeError::PortTaken {
+                status: status_code,
+                message,
+            },
+            _ => RuntimeError::Rejected {
+                status: status_code,
+                message,
+            },
         },
-        BollardError::RequestTimeoutError => RuntimeError::Timeout("the Docker API didn't answer in time".into()),
+        BollardError::RequestTimeoutError => {
+            RuntimeError::Timeout("the Docker API didn't answer in time".into())
+        }
         e @ (BollardError::IOError { .. }
         | BollardError::HyperResponseError { .. }
         | BollardError::HyperLegacyError { .. }
@@ -381,9 +447,12 @@ async fn native_request<T: serde::de::DeserializeOwned>(
             message: "Podman rejected native container policy".into(),
         }));
     }
-    let bytes =
-        response.bytes().await.map_err(|_| RuntimeError::Unavailable("Podman native API response was lost".into()))?;
-    serde_json::from_slice(&bytes).map_err(|_| RuntimeError::Other("Podman native API response was invalid".into()))
+    let bytes = response
+        .bytes()
+        .await
+        .map_err(|_| RuntimeError::Unavailable("Podman native API response was lost".into()))?;
+    serde_json::from_slice(&bytes)
+        .map_err(|_| RuntimeError::Other("Podman native API response was invalid".into()))
 }
 
 async fn quick<T>(
@@ -392,7 +461,10 @@ async fn quick<T>(
 ) -> Result<T, RuntimeError> {
     match tokio::time::timeout(QUICK, fut).await {
         Ok(result) => result.map_err(map_err),
-        Err(_) => Err(RuntimeError::Timeout(format!("{what} took longer than {}s", QUICK.as_secs()))),
+        Err(_) => Err(RuntimeError::Timeout(format!(
+            "{what} took longer than {}s",
+            QUICK.as_secs()
+        ))),
     }
 }
 
@@ -412,7 +484,11 @@ fn pull_tag(image: &str) -> Option<&'static str> {
 #[async_trait]
 impl ContainerRuntime for DockerRuntime {
     fn isolation(&self) -> &'static str {
-        if self.oci_runtime.is_some() { crate::protocol::Isolation::Gvisor.as_str() } else { "container" }
+        if self.oci_runtime.is_some() {
+            crate::protocol::Isolation::Gvisor.as_str()
+        } else {
+            "container"
+        }
     }
     fn data_owner(&self, _id: &str) -> Result<Option<(u32, u32)>, RuntimeError> {
         Ok(self
@@ -421,7 +497,12 @@ impl ContainerRuntime for DockerRuntime {
             .unwrap()
             .as_ref()
             .filter(|info| info.rootless)
-            .map(|_| (rustix::process::geteuid().as_raw(), rustix::process::getegid().as_raw())))
+            .map(|_| {
+                (
+                    rustix::process::geteuid().as_raw(),
+                    rustix::process::getegid().as_raw(),
+                )
+            }))
     }
     async fn check_data_owner(&self, _name: &str, data_dir: &Path) -> Result<(), RuntimeError> {
         ownership::check_existing(self, data_dir).await
@@ -430,7 +511,8 @@ impl ContainerRuntime for DockerRuntime {
         true
     }
     fn supports_native_fuse(&self) -> bool {
-        gvisor::host_policy(self.oci_runtime, self.info.lock().unwrap().as_ref()) && self.native_tools.fuse()
+        gvisor::host_policy(self.oci_runtime, self.info.lock().unwrap().as_ref())
+            && self.native_tools.fuse()
     }
     fn supports_hostname_egress(&self) -> bool {
         gvisor::host_policy(self.oci_runtime, self.info.lock().unwrap().as_ref())
@@ -438,14 +520,16 @@ impl ContainerRuntime for DockerRuntime {
             && super::egress::routes_available()
     }
     fn supports_network_policy(&self) -> bool {
-        self.info
-            .lock()
-            .unwrap()
-            .as_ref()
-            .is_none_or(|info| !info.rootless || info.podman || info.disconnected_ingress(self.isolation()))
+        self.info.lock().unwrap().as_ref().is_none_or(|info| {
+            !info.rootless || info.podman || info.disconnected_ingress(self.isolation())
+        })
     }
 
-    async fn ensure_internal_network(&self, name: &str, labels: &BTreeMap<String, String>) -> Result<(), RuntimeError> {
+    async fn ensure_internal_network(
+        &self,
+        name: &str,
+        labels: &BTreeMap<String, String>,
+    ) -> Result<(), RuntimeError> {
         network::internal(self, name, labels).await
     }
     async fn resource_limits(&self) -> Result<Option<super::limits::ResourceLimits>, RuntimeError> {
@@ -514,7 +598,10 @@ impl ContainerRuntime for DockerRuntime {
         };
         match tokio::time::timeout(timeout, pull).await {
             Ok(result) => result.map(|()| true),
-            Err(_) => Err(RuntimeError::Timeout(format!("pulling {image} took longer than {}s", timeout.as_secs()))),
+            Err(_) => Err(RuntimeError::Timeout(format!(
+                "pulling {image} took longer than {}s",
+                timeout.as_secs()
+            ))),
         }
     }
 
@@ -527,13 +614,19 @@ impl ContainerRuntime for DockerRuntime {
     }
     async fn stop(&self, name: &str, signal: &str, grace: Duration) -> Result<(), RuntimeError> {
         gvisor::thaw_for_stop(self, self.oci_runtime, name).await?;
-        let options =
-            StopContainerOptionsBuilder::new().signal(signal).t(grace.as_secs().min(i32::MAX as u64) as i32).build();
+        let options = StopContainerOptionsBuilder::new()
+            .signal(signal)
+            .t(grace.as_secs().min(i32::MAX as u64) as i32)
+            .build();
         // Docker answers once the container exited: the grace, plus a margin for the kill.
         let budget = grace + Duration::from_secs(30);
-        match tokio::time::timeout(budget, self.docker()?.stop_container(name, Some(options))).await {
+        match tokio::time::timeout(budget, self.docker()?.stop_container(name, Some(options))).await
+        {
             Ok(result) => result.map_err(map_err),
-            Err(_) => Err(RuntimeError::Timeout(format!("stopping {name} took longer than {}s", budget.as_secs()))),
+            Err(_) => Err(RuntimeError::Timeout(format!(
+                "stopping {name} took longer than {}s",
+                budget.as_secs()
+            ))),
         }
     }
 
@@ -558,9 +651,19 @@ impl ContainerRuntime for DockerRuntime {
         if podman::selected(self).await? {
             // Podman 4.9 has no compatible update route; native update only changes cgroups.
             // Its WithRestartPolicy treats explicit empty/no as disabled. Unknown never suffices.
-            let inspected = quick("inspect restart policy", self.docker()?.inspect_container(name, None)).await?;
-            let policy = inspected.host_config.and_then(|host| host.restart_policy).and_then(|policy| policy.name);
-            return if matches!(policy, Some(RestartPolicyNameEnum::NO | RestartPolicyNameEnum::EMPTY)) {
+            let inspected = quick(
+                "inspect restart policy",
+                self.docker()?.inspect_container(name, None),
+            )
+            .await?;
+            let policy = inspected
+                .host_config
+                .and_then(|host| host.restart_policy)
+                .and_then(|policy| policy.name);
+            return if matches!(
+                policy,
+                Some(RestartPolicyNameEnum::NO | RestartPolicyNameEnum::EMPTY)
+            ) {
                 Ok(())
             } else {
                 Err(RuntimeError::Other(
@@ -583,7 +686,12 @@ impl ContainerRuntime for DockerRuntime {
     }
 
     async fn inspect(&self, name: &str) -> Result<Option<ContainerInfo>, RuntimeError> {
-        match self.relays.reservations.inspect(&self.docker()?, name).await {
+        match self
+            .relays
+            .reservations
+            .inspect(&self.docker()?, name)
+            .await
+        {
             Ok(inspect) if !gvisor::owns_container(self.oci_runtime, &inspect) => Ok(None),
             Ok(inspect) => {
                 self.egress.restore(self, &inspect).await?;
@@ -592,7 +700,12 @@ impl ContainerRuntime for DockerRuntime {
                 let journal = self.journal_context();
                 let docker_history = self.oci_runtime.is_some()
                     || journal.is_some()
-                    || self.info.lock().unwrap().as_ref().is_some_and(|info| !info.podman);
+                    || self
+                        .info
+                        .lock()
+                        .unwrap()
+                        .as_ref()
+                        .is_some_and(|info| !info.podman);
                 if docker_history {
                     self.oom.inspect(&self.docker()?, &mut info).await?;
                     if let Some(journal) = journal
@@ -609,7 +722,10 @@ impl ContainerRuntime for DockerRuntime {
     }
 
     async fn list(&self, label_filters: &[String]) -> Result<Vec<ContainerInfo>, RuntimeError> {
-        let options = ListContainersOptionsBuilder::new().all(true).filters(&filters(label_filters)).build();
+        let options = ListContainersOptionsBuilder::new()
+            .all(true)
+            .filters(&filters(label_filters))
+            .build();
         let summaries = quick("list", self.docker()?.list_containers(Some(options))).await?;
         let mut out = Vec::with_capacity(summaries.len());
         for summary in summaries {
@@ -629,7 +745,8 @@ impl ContainerRuntime for DockerRuntime {
         timeout: Duration,
         max_output: usize,
     ) -> Result<ExecOutput, RuntimeError> {
-        self.exec_command(container, command, timeout, max_output, None).await
+        self.exec_command(container, command, timeout, max_output, None)
+            .await
     }
 
     async fn exec_stream(
@@ -640,12 +757,25 @@ impl ContainerRuntime for DockerRuntime {
         max_output: usize,
         output: tokio::sync::mpsc::Sender<LogChunk>,
     ) -> Result<ExecOutput, RuntimeError> {
-        self.exec_command(container, command, timeout, max_output, Some(output)).await
+        self.exec_command(container, command, timeout, max_output, Some(output))
+            .await
     }
 
-    fn logs(&self, name: &str, options: LogOptions) -> BoxStream<'static, Result<LogChunk, RuntimeError>> {
-        let mut builder = LogsOptionsBuilder::new().stdout(true).stderr(true).timestamps(true).follow(options.follow);
-        builder = builder.tail(&options.tail.map_or_else(|| "all".to_owned(), |n| n.to_string()));
+    fn logs(
+        &self,
+        name: &str,
+        options: LogOptions,
+    ) -> BoxStream<'static, Result<LogChunk, RuntimeError>> {
+        let mut builder = LogsOptionsBuilder::new()
+            .stdout(true)
+            .stderr(true)
+            .timestamps(true)
+            .follow(options.follow);
+        builder = builder.tail(
+            &options
+                .tail
+                .map_or_else(|| "all".to_owned(), |n| n.to_string()),
+        );
         if let Some(since) = options.since_unix {
             builder = builder.since(since.clamp(0, i64::from(i32::MAX)) as i32);
         }
@@ -657,15 +787,18 @@ impl ContainerRuntime for DockerRuntime {
         stream
             .filter_map(|item| async move {
                 match item {
-                    Ok(LogOutput::StdOut { message }) => {
-                        Some(Ok(LogChunk { stream: LogStream::Stdout, bytes: message }))
-                    }
-                    Ok(LogOutput::StdErr { message }) => {
-                        Some(Ok(LogChunk { stream: LogStream::Stderr, bytes: message }))
-                    }
-                    Ok(LogOutput::Console { message }) => {
-                        Some(Ok(LogChunk { stream: LogStream::Stdout, bytes: message }))
-                    }
+                    Ok(LogOutput::StdOut { message }) => Some(Ok(LogChunk {
+                        stream: LogStream::Stdout,
+                        bytes: message,
+                    })),
+                    Ok(LogOutput::StdErr { message }) => Some(Ok(LogChunk {
+                        stream: LogStream::Stderr,
+                        bytes: message,
+                    })),
+                    Ok(LogOutput::Console { message }) => Some(Ok(LogChunk {
+                        stream: LogStream::Stdout,
+                        bytes: message,
+                    })),
                     Ok(LogOutput::StdIn { .. }) => None,
                     Err(e) => Some(Err(map_err(e))),
                 }
@@ -674,7 +807,10 @@ impl ContainerRuntime for DockerRuntime {
     }
 
     async fn stats(&self, name: &str) -> Result<Option<RawStats>, RuntimeError> {
-        let options = StatsOptionsBuilder::new().stream(false).one_shot(true).build();
+        let options = StatsOptionsBuilder::new()
+            .stream(false)
+            .one_shot(true)
+            .build();
         let mut stream = self.docker()?.stats(name, Some(options));
         let first = match tokio::time::timeout(QUICK, stream.next()).await {
             Ok(Some(Ok(stats))) => stats,
@@ -691,12 +827,17 @@ impl ContainerRuntime for DockerRuntime {
         let memory = first.memory_stats.unwrap_or_default();
         let stats = memory.stats.unwrap_or_default();
         // cgroup v2 names it inactive_file, v1 total_inactive_file.
-        let inactive = stats.get("inactive_file").or_else(|| stats.get("total_inactive_file")).copied();
+        let inactive = stats
+            .get("inactive_file")
+            .or_else(|| stats.get("total_inactive_file"))
+            .copied();
         let (rx, tx) = first
             .networks
             .unwrap_or_default()
             .values()
-            .fold((0u64, 0u64), |(rx, tx), n| (rx + n.rx_bytes.unwrap_or(0), tx + n.tx_bytes.unwrap_or(0)));
+            .fold((0u64, 0u64), |(rx, tx), n| {
+                (rx + n.rx_bytes.unwrap_or(0), tx + n.tx_bytes.unwrap_or(0))
+            });
         let pids = first.pids_stats.unwrap_or_default();
         Ok(Some(RawStats {
             hostname_gateway: self.egress.activity(name).await,
@@ -712,7 +853,10 @@ impl ContainerRuntime for DockerRuntime {
         }))
     }
 
-    fn events(&self, label_filters: &[String]) -> BoxStream<'static, Result<RuntimeEvent, RuntimeError>> {
+    fn events(
+        &self,
+        label_filters: &[String],
+    ) -> BoxStream<'static, Result<RuntimeEvent, RuntimeError>> {
         self.event_stream(label_filters)
     }
 }

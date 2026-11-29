@@ -21,7 +21,10 @@
 //! - `request_trace.rs`: W3C context for authenticated node requests.
 
 // A handler's error is the answer itself, axum's `Response`, sent once and never passed along.
-#![expect(clippy::result_large_err, reason = "axum handlers answer Result<Response, Response>")]
+#![expect(
+    clippy::result_large_err,
+    reason = "axum handlers answer Result<Response, Response>"
+)]
 
 pub mod error;
 mod exec_stream;
@@ -63,8 +66,8 @@ use crate::ids::{SnapshotId, WorkloadId};
 use crate::manager::{Manager, NodeError, Precondition};
 use crate::protocol::{
     CONFIRM_DELETE_HEADER, DataDisposition, EPOCH_HEADER, ExecRequest, ExportRequest, FenceRequest,
-    IDEMPOTENCY_KEY_HEADER, LogRecord, PROTOCOL_HEADER, PROTOCOL_VERSION, REQUEST_ID_HEADER, RestoreRequest,
-    SnapshotRequest, StopRequest, StoreLeaseGrant, UploadRequest, WorkloadSpec,
+    IDEMPOTENCY_KEY_HEADER, LogRecord, PROTOCOL_HEADER, PROTOCOL_VERSION, REQUEST_ID_HEADER,
+    RestoreRequest, SnapshotRequest, StopRequest, StoreLeaseGrant, UploadRequest, WorkloadSpec,
 };
 use crate::runtime::parse_time;
 
@@ -81,10 +84,22 @@ impl<S: Send + Sync> FromRequestParts<S> for WorkloadPath {
     async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
         let Path(raw) = Path::<String>::from_request_parts(parts, state)
             .await
-            .map_err(|e| error_response(StatusCode::BAD_REQUEST, INVALID_REQUEST, e.body_text(), None))?;
-        WorkloadId::parse(&raw)
-            .map(WorkloadPath)
-            .map_err(|e| error_response(StatusCode::BAD_REQUEST, INVALID_WORKLOAD_ID, e.to_string(), None))
+            .map_err(|e| {
+                error_response(
+                    StatusCode::BAD_REQUEST,
+                    INVALID_REQUEST,
+                    e.body_text(),
+                    None,
+                )
+            })?;
+        WorkloadId::parse(&raw).map(WorkloadPath).map_err(|e| {
+            error_response(
+                StatusCode::BAD_REQUEST,
+                INVALID_WORKLOAD_ID,
+                e.to_string(),
+                None,
+            )
+        })
     }
 }
 
@@ -96,11 +111,30 @@ impl<S: Send + Sync> FromRequestParts<S> for SnapshotPath {
     async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
         let Path((workload, snapshot)) = Path::<(String, String)>::from_request_parts(parts, state)
             .await
-            .map_err(|e| error_response(StatusCode::BAD_REQUEST, INVALID_REQUEST, e.body_text(), None))?;
-        let workload = WorkloadId::parse(&workload)
-            .map_err(|e| error_response(StatusCode::BAD_REQUEST, INVALID_WORKLOAD_ID, e.to_string(), None))?;
-        let snapshot = SnapshotId::parse(&snapshot)
-            .map_err(|e| error_response(StatusCode::BAD_REQUEST, "invalid_snapshot_id", e.to_string(), None))?;
+            .map_err(|e| {
+                error_response(
+                    StatusCode::BAD_REQUEST,
+                    INVALID_REQUEST,
+                    e.body_text(),
+                    None,
+                )
+            })?;
+        let workload = WorkloadId::parse(&workload).map_err(|e| {
+            error_response(
+                StatusCode::BAD_REQUEST,
+                INVALID_WORKLOAD_ID,
+                e.to_string(),
+                None,
+            )
+        })?;
+        let snapshot = SnapshotId::parse(&snapshot).map_err(|e| {
+            error_response(
+                StatusCode::BAD_REQUEST,
+                "invalid_snapshot_id",
+                e.to_string(),
+                None,
+            )
+        })?;
         Ok(Self(workload, snapshot))
     }
 }
@@ -111,11 +145,18 @@ pub(crate) struct ApiJson<T>(pub(crate) T);
 impl<S: Send + Sync, T: serde::de::DeserializeOwned> FromRequest<S> for ApiJson<T> {
     type Rejection = Response;
     async fn from_request(req: Request, state: &S) -> Result<Self, Self::Rejection> {
-        Json::<T>::from_request(req, state).await.map(|Json(v)| Self(v)).map_err(|e| {
-            let status = e.status();
-            let code = if status == StatusCode::PAYLOAD_TOO_LARGE { "payload_too_large" } else { INVALID_REQUEST };
-            error_response(status, code, e.body_text(), None)
-        })
+        Json::<T>::from_request(req, state)
+            .await
+            .map(|Json(v)| Self(v))
+            .map_err(|e| {
+                let status = e.status();
+                let code = if status == StatusCode::PAYLOAD_TOO_LARGE {
+                    "payload_too_large"
+                } else {
+                    INVALID_REQUEST
+                };
+                error_response(status, code, e.body_text(), None)
+            })
     }
 }
 
@@ -128,7 +169,14 @@ impl<S: Send + Sync, T: serde::de::DeserializeOwned> FromRequestParts<S> for Api
         Query::<T>::from_request_parts(parts, state)
             .await
             .map(|Query(v)| Self(v))
-            .map_err(|e| error_response(StatusCode::BAD_REQUEST, INVALID_REQUEST, e.body_text(), None))
+            .map_err(|e| {
+                error_response(
+                    StatusCode::BAD_REQUEST,
+                    INVALID_REQUEST,
+                    e.body_text(),
+                    None,
+                )
+            })
     }
 }
 
@@ -137,16 +185,26 @@ impl<S: Send + Sync, T: serde::de::DeserializeOwned> FromRequestParts<S> for Api
 async fn detached<T: Send + 'static>(
     fut: impl std::future::Future<Output = Result<T, NodeError>> + Send + 'static,
 ) -> Result<T, NodeError> {
-    tokio::spawn(fut.in_current_span()).await.map_err(|e| NodeError::Internal(format!("operation panicked: {e}")))?
+    tokio::spawn(fut.in_current_span())
+        .await
+        .map_err(|e| NodeError::Internal(format!("operation panicked: {e}")))?
 }
 
 fn etag(digest: &str) -> HeaderValue {
-    HeaderValue::from_str(&format!("\"{digest}\"")).unwrap_or_else(|_| HeaderValue::from_static("\"\""))
+    HeaderValue::from_str(&format!("\"{digest}\""))
+        .unwrap_or_else(|_| HeaderValue::from_static("\"\""))
 }
 
-#[expect(clippy::result_large_err, reason = "a ready-made `Response` for the rejection, axum's own idiom")]
+#[expect(
+    clippy::result_large_err,
+    reason = "a ready-made `Response` for the rejection, axum's own idiom"
+)]
 fn precondition(headers: &HeaderMap) -> Result<Precondition, Response> {
-    let text = |name: header::HeaderName| headers.get(name).map(|v| v.to_str().unwrap_or("").trim().to_owned());
+    let text = |name: header::HeaderName| {
+        headers
+            .get(name)
+            .map(|v| v.to_str().unwrap_or("").trim().to_owned())
+    };
     match (text(header::IF_MATCH), text(header::IF_NONE_MATCH)) {
         (Some(_), Some(_)) => Err(error_response(
             StatusCode::BAD_REQUEST,
@@ -157,15 +215,21 @@ fn precondition(headers: &HeaderMap) -> Result<Precondition, Response> {
         (Some(m), None) if m == "*" => Ok(Precondition::IfMatch("*".into())),
         (Some(m), None) => Ok(Precondition::IfMatch(m.trim_matches('"').to_owned())),
         (None, Some(n)) if n == "*" => Ok(Precondition::IfNoneMatch),
-        (None, Some(_)) => {
-            Err(error_response(StatusCode::BAD_REQUEST, INVALID_REQUEST, "If-None-Match takes only *", None))
-        }
+        (None, Some(_)) => Err(error_response(
+            StatusCode::BAD_REQUEST,
+            INVALID_REQUEST,
+            "If-None-Match takes only *",
+            None,
+        )),
         (None, None) => Ok(Precondition::None),
     }
 }
 
 /// The placement epoch a mutating request acts for, if it names one.
-#[expect(clippy::result_large_err, reason = "a ready-made `Response` for the rejection, axum's own idiom")]
+#[expect(
+    clippy::result_large_err,
+    reason = "a ready-made `Response` for the rejection, axum's own idiom"
+)]
 fn epoch(headers: &HeaderMap) -> Result<Option<u64>, Response> {
     match headers.get(EPOCH_HEADER).map(|v| v.to_str().map(str::trim)) {
         None => Ok(None),
@@ -206,7 +270,12 @@ async fn list(State(app): State<AppState>, ApiQuery(q): ApiQuery<ListQuery>) -> 
         Some(raw) => match parse_time(Some(raw)) {
             Some(t) => Some(t),
             None => {
-                return error_response(StatusCode::BAD_REQUEST, INVALID_REQUEST, "changedSince is RFC 3339", None);
+                return error_response(
+                    StatusCode::BAD_REQUEST,
+                    INVALID_REQUEST,
+                    "changedSince is RFC 3339",
+                    None,
+                );
             }
         },
     };
@@ -229,13 +298,19 @@ async fn put_workload(
     let result = detached(async move { manager.ensure(id, spec, pre, epoch).await })
         .await
         .map_err(IntoResponse::into_response)?;
-    let status =
-        if result.outcome == crate::protocol::EnsureOutcome::Created { StatusCode::CREATED } else { StatusCode::OK };
+    let status = if result.outcome == crate::protocol::EnsureOutcome::Created {
+        StatusCode::CREATED
+    } else {
+        StatusCode::OK
+    };
     let tag = etag(&result.workload.spec_digest);
     Ok((status, [(header::ETAG, tag)], Json(result)).into_response())
 }
 
-async fn get_workload(State(app): State<AppState>, WorkloadPath(id): WorkloadPath) -> Result<Response, NodeError> {
+async fn get_workload(
+    State(app): State<AppState>,
+    WorkloadPath(id): WorkloadPath,
+) -> Result<Response, NodeError> {
     let view = app.manager.view(&id)?;
     let tag = etag(&view.spec_digest);
     Ok(([(header::ETAG, tag)], Json(view)).into_response())
@@ -248,7 +323,9 @@ async fn start(
 ) -> Result<Response, Response> {
     let epoch = epoch(&headers)?;
     let manager = app.manager.clone();
-    let result = detached(async move { manager.start(id, epoch).await }).await.map_err(IntoResponse::into_response)?;
+    let result = detached(async move { manager.start(id, epoch).await })
+        .await
+        .map_err(IntoResponse::into_response)?;
     Ok(Json(result).into_response())
 }
 
@@ -259,8 +336,9 @@ async fn suspend(
 ) -> Result<Response, Response> {
     let epoch = epoch(&headers)?;
     let manager = app.manager.clone();
-    let result =
-        detached(async move { manager.suspend(id, epoch).await }).await.map_err(IntoResponse::into_response)?;
+    let result = detached(async move { manager.suspend(id, epoch).await })
+        .await
+        .map_err(IntoResponse::into_response)?;
     Ok(Json(result).into_response())
 }
 
@@ -275,8 +353,14 @@ async fn stop(
     let request: StopRequest = if body.iter().all(u8::is_ascii_whitespace) {
         StopRequest::default()
     } else {
-        serde_json::from_slice(&body)
-            .map_err(|e| error_response(StatusCode::UNPROCESSABLE_ENTITY, INVALID_REQUEST, e.to_string(), None))?
+        serde_json::from_slice(&body).map_err(|e| {
+            error_response(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                INVALID_REQUEST,
+                e.to_string(),
+                None,
+            )
+        })?
     };
     let manager = app.manager.clone();
     let result = detached(async move { manager.stop(id, request.timeout_seconds, epoch).await })
@@ -292,7 +376,9 @@ async fn kill(
 ) -> Result<Response, Response> {
     let epoch = epoch(&headers)?;
     let manager = app.manager.clone();
-    let result = detached(async move { manager.kill(id, epoch).await }).await.map_err(IntoResponse::into_response)?;
+    let result = detached(async move { manager.kill(id, epoch).await })
+        .await
+        .map_err(IntoResponse::into_response)?;
     Ok(Json(result).into_response())
 }
 
@@ -304,8 +390,9 @@ async fn export(
 ) -> Result<Response, Response> {
     let epoch = epoch(&headers)?;
     let manager = app.manager.clone();
-    let result =
-        detached(async move { manager.export(id, request, epoch).await }).await.map_err(IntoResponse::into_response)?;
+    let result = detached(async move { manager.export(id, request, epoch).await })
+        .await
+        .map_err(IntoResponse::into_response)?;
     Ok(Json(result).into_response())
 }
 
@@ -334,11 +421,18 @@ async fn take_snapshot(
     let result = detached(async move { manager.snapshot(id, request, epoch).await })
         .await
         .map_err(IntoResponse::into_response)?;
-    let status = if result.created { StatusCode::CREATED } else { StatusCode::OK };
+    let status = if result.created {
+        StatusCode::CREATED
+    } else {
+        StatusCode::OK
+    };
     Ok((status, Json(result)).into_response())
 }
 
-async fn list_snapshots(State(app): State<AppState>, WorkloadPath(id): WorkloadPath) -> Result<Response, NodeError> {
+async fn list_snapshots(
+    State(app): State<AppState>,
+    WorkloadPath(id): WorkloadPath,
+) -> Result<Response, NodeError> {
     Ok(Json(app.manager.snapshots(&id)?).into_response())
 }
 
@@ -347,7 +441,10 @@ async fn delete_snapshot(
     SnapshotPath(id, snapshot): SnapshotPath,
 ) -> Result<Response, NodeError> {
     let manager = app.manager.clone();
-    Ok(Json(detached(async move { manager.delete_snapshot(id, snapshot).await }).await?).into_response())
+    Ok(
+        Json(detached(async move { manager.delete_snapshot(id, snapshot).await }).await?)
+            .into_response(),
+    )
 }
 
 async fn upload_snapshot(
@@ -356,7 +453,10 @@ async fn upload_snapshot(
     ApiJson(request): ApiJson<UploadRequest>,
 ) -> Result<Response, NodeError> {
     let manager = app.manager.clone();
-    Ok(Json(detached(async move { manager.upload_snapshot(id, snapshot, request).await }).await?).into_response())
+    Ok(
+        Json(detached(async move { manager.upload_snapshot(id, snapshot, request).await }).await?)
+            .into_response(),
+    )
 }
 
 async fn store_lease_identity(
@@ -378,7 +478,10 @@ async fn store_lease(
     ApiJson(request): ApiJson<StoreLeaseGrant>,
 ) -> Result<Response, Response> {
     let epoch = epoch(&headers)?;
-    app.manager.grant_store_lease(id, epoch, request).await.map_err(IntoResponse::into_response)?;
+    app.manager
+        .grant_store_lease(id, epoch, request)
+        .await
+        .map_err(IntoResponse::into_response)?;
     Ok(StatusCode::NO_CONTENT.into_response())
 }
 
@@ -388,7 +491,10 @@ async fn fence(
     ApiJson(request): ApiJson<FenceRequest>,
 ) -> Result<Response, NodeError> {
     let manager = app.manager.clone();
-    Ok(Json(detached(async move { manager.fence(id, request.current_epoch).await }).await?).into_response())
+    Ok(
+        Json(detached(async move { manager.fence(id, request.current_epoch).await }).await?)
+            .into_response(),
+    )
 }
 
 #[derive(Deserialize)]
@@ -405,7 +511,10 @@ async fn delete(
 ) -> Result<Response, Response> {
     // Data is kept unless deleting it is asked for explicitly, and confirmed.
     let data = q.data.unwrap_or(DataDisposition::Keep);
-    let confirm = headers.get(CONFIRM_DELETE_HEADER).and_then(|v| v.to_str().ok()).map(str::to_owned);
+    let confirm = headers
+        .get(CONFIRM_DELETE_HEADER)
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_owned);
     let epoch = epoch(&headers)?;
     let manager = app.manager.clone();
     let result = detached(async move { manager.delete(id, data, confirm, epoch).await })
@@ -430,18 +539,24 @@ async fn exec(
 }
 
 fn exec_key(headers: &HeaderMap) -> Result<Option<String>, Response> {
-    Ok(match headers.get(IDEMPOTENCY_KEY_HEADER).map(|v| v.to_str()) {
-        None => None,
-        Some(Ok(k)) if !k.is_empty() && k.len() <= 128 && k.bytes().all(|b| b.is_ascii_graphic()) => Some(k.to_owned()),
-        Some(_) => {
-            return Err(error_response(
-                StatusCode::BAD_REQUEST,
-                INVALID_REQUEST,
-                "Idempotency-Key is 1-128 visible ASCII characters",
-                None,
-            ));
-        }
-    })
+    Ok(
+        match headers.get(IDEMPOTENCY_KEY_HEADER).map(|v| v.to_str()) {
+            None => None,
+            Some(Ok(k))
+                if !k.is_empty() && k.len() <= 128 && k.bytes().all(|b| b.is_ascii_graphic()) =>
+            {
+                Some(k.to_owned())
+            }
+            Some(_) => {
+                return Err(error_response(
+                    StatusCode::BAD_REQUEST,
+                    INVALID_REQUEST,
+                    "Idempotency-Key is 1-128 visible ASCII characters",
+                    None,
+                ));
+            }
+        },
+    )
 }
 
 #[derive(Deserialize)]
@@ -457,7 +572,9 @@ async fn logs(
     WorkloadPath(id): WorkloadPath,
     ApiQuery(q): ApiQuery<LogsQuery>,
 ) -> Result<Response, NodeError> {
-    let stream = app.manager.logs(&id, q.tail, q.since, q.follow.unwrap_or(false))?;
+    let stream = app
+        .manager
+        .logs(&id, q.tail, q.since, q.follow.unwrap_or(false))?;
     let body = Body::from_stream(stream.map(|record: LogRecord| {
         let mut line = serde_json::to_vec(&record).expect("log records serialize");
         line.push(b'\n');
@@ -466,12 +583,20 @@ async fn logs(
     Ok(([(header::CONTENT_TYPE, "application/x-ndjson")], body).into_response())
 }
 
-async fn stats(State(app): State<AppState>, WorkloadPath(id): WorkloadPath) -> Result<Response, NodeError> {
+async fn stats(
+    State(app): State<AppState>,
+    WorkloadPath(id): WorkloadPath,
+) -> Result<Response, NodeError> {
     Ok(Json(app.manager.stats(&id).await?).into_response())
 }
 
 async fn not_found() -> Response {
-    error_response(StatusCode::NOT_FOUND, "no_route", "no such route in protocol v1", None)
+    error_response(
+        StatusCode::NOT_FOUND,
+        "no_route",
+        "no such route in protocol v1",
+        None,
+    )
 }
 
 /// Every request: a request id, authorization by client identity, a log line, a metric, and the
@@ -483,19 +608,31 @@ async fn envelope(
 ) -> Response {
     let started = Instant::now();
     let method = request.method().clone();
-    let route =
-        request.extensions().get::<MatchedPath>().map_or_else(|| "unmatched".to_owned(), |p| p.as_str().to_owned());
+    let route = request
+        .extensions()
+        .get::<MatchedPath>()
+        .map_or_else(|| "unmatched".to_owned(), |p| p.as_str().to_owned());
     let request_id = request
         .headers()
         .get(REQUEST_ID_HEADER)
         .and_then(|v| v.to_str().ok())
         .filter(|v| {
-            !v.is_empty() && v.len() <= 64 && v.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+            !v.is_empty()
+                && v.len() <= 64
+                && v.bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
         })
         .map_or_else(|| uuid::Uuid::new_v4().to_string(), str::to_owned);
     let request_trace = tracing.start(request.headers(), &method, &route);
-    let identity = request.extensions().get::<ClientIdentity>().cloned().unwrap_or_default();
-    let peer = request.extensions().get::<PeerAddr>().map_or_else(|| "-".to_owned(), |p| p.0.ip().to_string());
+    let identity = request
+        .extensions()
+        .get::<ClientIdentity>()
+        .cloned()
+        .unwrap_or_default();
+    let peer = request
+        .extensions()
+        .get::<PeerAddr>()
+        .map_or_else(|| "-".to_owned(), |p| p.0.ip().to_string());
     let span = info_span!(
         "request",
         %request_id,
@@ -506,12 +643,21 @@ async fn envelope(
         client = identity.allowed.as_deref().unwrap_or("-")
     );
     let mut response = match &identity.allowed {
-        Some(_) => request_trace.scope(next.run(request).instrument(span.clone())).await,
+        Some(_) => {
+            request_trace
+                .scope(next.run(request).instrument(span.clone()))
+                .await
+        }
         None => {
             app.manager.metrics.auth_failure("identity_not_allowed");
             let _enter = span.enter();
             warn!(names = ?identity.names, "refused: client identity is not allowed");
-            error_response(StatusCode::FORBIDDEN, "forbidden", "this client identity may not use this node", None)
+            error_response(
+                StatusCode::FORBIDDEN,
+                "forbidden",
+                "this client identity may not use this node",
+                None,
+            )
         }
     };
     let code = response.status();
@@ -525,7 +671,11 @@ async fn envelope(
     request_trace.finish(headers, code);
     headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     let _enter = span.enter();
-    info!(status, latency_ms = started.elapsed().as_millis() as u64, "request");
+    info!(
+        status,
+        latency_ms = started.elapsed().as_millis() as u64,
+        "request"
+    );
     response
 }
 
@@ -535,25 +685,46 @@ pub fn router(state: AppState, max_body: usize) -> anyhow::Result<Router> {
         .route("/v1/health", get(health))
         .route("/v1/node", get(node))
         .route("/v1/workloads", get(list))
-        .route("/v1/workloads/{id}", put(put_workload).get(get_workload).delete(delete))
+        .route(
+            "/v1/workloads/{id}",
+            put(put_workload).get(get_workload).delete(delete),
+        )
         .route("/v1/workloads/{id}/start", post(start))
-        .route("/v1/workloads/{id}/store-lease", post(store_lease).get(store_lease_identity))
+        .route(
+            "/v1/workloads/{id}/store-lease",
+            post(store_lease).get(store_lease_identity),
+        )
         .route("/v1/workloads/{id}/suspend", post(suspend))
         .route("/v1/workloads/{id}/stop", post(stop))
         .route("/v1/workloads/{id}/kill", post(kill))
         .route("/v1/workloads/{id}/fence", post(fence))
         .route("/v1/workloads/{id}/export", post(export))
         .route("/v1/workloads/{id}/restore", post(restore))
-        .route("/v1/workloads/{id}/snapshots", post(take_snapshot).get(list_snapshots))
-        .route("/v1/workloads/{id}/snapshots/{snapshot}", axum::routing::delete(delete_snapshot))
-        .route("/v1/workloads/{id}/snapshots/{snapshot}/upload", post(upload_snapshot))
+        .route(
+            "/v1/workloads/{id}/snapshots",
+            post(take_snapshot).get(list_snapshots),
+        )
+        .route(
+            "/v1/workloads/{id}/snapshots/{snapshot}",
+            axum::routing::delete(delete_snapshot),
+        )
+        .route(
+            "/v1/workloads/{id}/snapshots/{snapshot}/upload",
+            post(upload_snapshot),
+        )
         .route("/v1/workloads/{id}/exec", post(exec))
-        .route("/v1/workloads/{id}/exec-stream", post(exec_stream::exec_stream))
+        .route(
+            "/v1/workloads/{id}/exec-stream",
+            post(exec_stream::exec_stream),
+        )
         .route("/v1/workloads/{id}/logs", get(logs))
         .route("/v1/workloads/{id}/stats", get(stats))
         .merge(files::routes())
         .fallback(not_found)
-        .layer(middleware::from_fn_with_state((state.clone(), tracing), envelope))
+        .layer(middleware::from_fn_with_state(
+            (state.clone(), tracing),
+            envelope,
+        ))
         .layer(axum::extract::DefaultBodyLimit::max(max_body))
         .with_state(state))
 }
@@ -592,7 +763,9 @@ pub async fn serve_tls(
             },
             () = cancel.cancelled() => break,
         };
-        let Some(place) = handshakes.admit(peer) else { continue };
+        let Some(place) = handshakes.admit(peer) else {
+            continue;
+        };
         let handshakes = handshakes.clone();
         let app = app.clone();
         let allowed = allowed.clone();
@@ -629,8 +802,12 @@ async fn serve_connection(
     });
     let mut builder = hyper::server::conn::http1::Builder::new();
     // A slow client can't hold a connection open by trickling headers.
-    builder.timer(TokioTimer::new()).header_read_timeout(Duration::from_secs(10)).keep_alive(keep_alive);
-    let connection = builder.serve_connection(TokioIo::new(stream), TowerToHyperService::new(service));
+    builder
+        .timer(TokioTimer::new())
+        .header_read_timeout(Duration::from_secs(10))
+        .keep_alive(keep_alive);
+    let connection =
+        builder.serve_connection(TokioIo::new(stream), TowerToHyperService::new(service));
     if let Err(e) = watcher.watch(connection).await {
         tracing::debug!(%peer, error = %e, "connection ended");
     }
@@ -657,7 +834,10 @@ pub(crate) fn ops_router(manager: Arc<Manager>) -> Router {
             "/metrics",
             get(|State(m): State<Arc<Manager>>| async move {
                 (
-                    [(header::CONTENT_TYPE, "application/openmetrics-text; version=1.0.0; charset=utf-8")],
+                    [(
+                        header::CONTENT_TYPE,
+                        "application/openmetrics-text; version=1.0.0; charset=utf-8",
+                    )],
                     m.metrics.render(&m),
                 )
             }),

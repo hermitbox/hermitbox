@@ -3,10 +3,23 @@
  * that joins cohorts collected on separate runners. It times nothing itself; the timers are in
  * native-tools-acceptance.ts. `bun deploy/native-samples.ts merge <parts> <out>` copies each
  * part's evidence into `<out>/<part>/` and writes the joined report to `<out>`. */
-import { copyFileSync, lstatSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import {
+  copyFileSync,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+} from 'node:fs'
 import { join } from 'node:path'
 
-export const NATIVE_SAMPLE_KINDS = ['browser', 'python', 'javascript', 'desktop', 'ssh'] as const
+export const NATIVE_SAMPLE_KINDS = [
+  'browser',
+  'python',
+  'javascript',
+  'desktop',
+  'ssh',
+] as const
 export type NativeSampleKind = (typeof NATIVE_SAMPLE_KINDS)[number]
 /** Fresh sandboxes timed per cohort. */
 export const NATIVE_SAMPLE_COUNT = 30
@@ -14,10 +27,9 @@ export const NATIVE_MEASUREMENTS = 'native-process-measurements.json'
 /** The artifact each acceptance part retains; the merged evidence keeps the bare name. */
 export const NATIVE_EVIDENCE = 'installed-native-tools'
 
-export type NativeMeasurements = { samples: Partial<Record<NativeSampleKind, number[]>> } & Record<
-  string,
-  unknown
->
+export type NativeMeasurements = {
+  samples: Partial<Record<NativeSampleKind, number[]>>
+} & Record<string, unknown>
 
 /** Cohorts named by a comma list, in the order they are always collected. Unset means all. */
 export function selectedSamples(value: string | undefined): NativeSampleKind[] {
@@ -27,14 +39,18 @@ export function selectedSamples(value: string | undefined): NativeSampleKind[] {
   for (const kind of named)
     if (!(NATIVE_SAMPLE_KINDS as readonly string[]).includes(kind))
       throw new Error(`Unknown native sample cohort: ${kind}`)
-  if (new Set(named).size !== named.length) throw new Error(`A native sample cohort is named twice: ${value}`)
+  if (new Set(named).size !== named.length)
+    throw new Error(`A native sample cohort is named twice: ${value}`)
   return NATIVE_SAMPLE_KINDS.filter((kind) => named.includes(kind))
 }
 
 /** One report from several runners' reports. Their host facts must agree, since the joined report
  * states them once, and no cohort may come from two runners. */
-export function mergeMeasurements(reports: NativeMeasurements[]): NativeMeasurements {
-  if (reports.length === 0) throw new Error('No native process measurements to merge')
+export function mergeMeasurements(
+  reports: NativeMeasurements[],
+): NativeMeasurements {
+  if (reports.length === 0)
+    throw new Error('No native process measurements to merge')
   const facts = (report: NativeMeasurements) => {
     const { samples: _, ...rest } = report
     return rest
@@ -46,23 +62,30 @@ export function mergeMeasurements(reports: NativeMeasurements[]): NativeMeasurem
       if (JSON.stringify(value) !== JSON.stringify(first[key]))
         throw new Error(`Native process measurements disagree on ${key}`)
     for (const key of Object.keys(first))
-      if (!(key in report)) throw new Error(`Native process measurements disagree on ${key}`)
+      if (!(key in report))
+        throw new Error(`Native process measurements disagree on ${key}`)
     for (const [kind, values] of Object.entries(report.samples)) {
       if (!(NATIVE_SAMPLE_KINDS as readonly string[]).includes(kind))
         throw new Error(`Unknown native sample cohort: ${kind}`)
-      if (kind in samples) throw new Error(`Native sample cohort ${kind} was collected twice`)
+      if (kind in samples)
+        throw new Error(`Native sample cohort ${kind} was collected twice`)
       samples[kind as NativeSampleKind] = values
     }
   }
   const ordered = Object.fromEntries(
-    NATIVE_SAMPLE_KINDS.filter((kind) => kind in samples).map((kind) => [kind, samples[kind]]),
+    NATIVE_SAMPLE_KINDS.filter((kind) => kind in samples).map((kind) => [
+      kind,
+      samples[kind],
+    ]),
   )
   return { ...first, samples: ordered }
 }
 
 /** The cohorts a complete run collects that this report lacks or holds short. */
 export function missingSamples(report: NativeMeasurements): NativeSampleKind[] {
-  return NATIVE_SAMPLE_KINDS.filter((kind) => report.samples[kind]?.length !== NATIVE_SAMPLE_COUNT)
+  return NATIVE_SAMPLE_KINDS.filter(
+    (kind) => report.samples[kind]?.length !== NATIVE_SAMPLE_COUNT,
+  )
 }
 
 /** Copy every downloaded part's regular files (`<parts>/installed-native-tools-<part>/`, links
@@ -72,28 +95,38 @@ export function mergeEvidence(parts: string, out: string): NativeSampleKind[] {
   const reports: NativeMeasurements[] = []
   mkdirSync(out, { recursive: true })
   for (const name of readdirSync(parts).sort()) {
-    if (!name.startsWith(prefix) || !lstatSync(join(parts, name)).isDirectory()) continue
+    if (!name.startsWith(prefix) || !lstatSync(join(parts, name)).isDirectory())
+      continue
     const target = join(out, name.slice(prefix.length))
     mkdirSync(target, { recursive: true })
     for (const file of readdirSync(join(parts, name))) {
       const source = join(parts, name, file)
       if (!lstatSync(source).isFile()) continue
       copyFileSync(source, join(target, file))
-      if (file === NATIVE_MEASUREMENTS) reports.push(JSON.parse(readFileSync(source, 'utf8')))
+      if (file === NATIVE_MEASUREMENTS)
+        reports.push(JSON.parse(readFileSync(source, 'utf8')))
     }
   }
   const merged = mergeMeasurements(reports)
-  writeFileSync(join(out, NATIVE_MEASUREMENTS), `${JSON.stringify(merged, null, 2)}\n`)
+  writeFileSync(
+    join(out, NATIVE_MEASUREMENTS),
+    `${JSON.stringify(merged, null, 2)}\n`,
+  )
   return missingSamples(merged)
 }
 
 if (import.meta.main) {
   const [command, parts, out] = Bun.argv.slice(2)
-  if (command !== 'merge' || !parts || !out) throw new Error('Usage: native-samples.ts merge <parts> <out>')
+  if (command !== 'merge' || !parts || !out)
+    throw new Error('Usage: native-samples.ts merge <parts> <out>')
   const missing = mergeEvidence(parts, out)
   if (missing.length > 0) {
-    console.error(`Native process measurements lack ${NATIVE_SAMPLE_COUNT} samples of: ${missing.join(', ')}`)
+    console.error(
+      `Native process measurements lack ${NATIVE_SAMPLE_COUNT} samples of: ${missing.join(', ')}`,
+    )
     process.exit(1)
   }
-  console.log(`native_samples=${NATIVE_SAMPLE_KINDS.join(',')} n=${NATIVE_SAMPLE_COUNT}`)
+  console.log(
+    `native_samples=${NATIVE_SAMPLE_KINDS.join(',')} n=${NATIVE_SAMPLE_COUNT}`,
+  )
 }
