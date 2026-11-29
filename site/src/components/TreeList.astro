@@ -1,0 +1,22 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-only
+/** One level of the tree: pages on `├─`/`└─` branches, the current one marked by the running crab,
+ * and a nested group as a branch of its own whose pages hang one step in. */
+import { hasCurrent, type SidebarEntry } from '../page.ts'
+
+interface Props {
+  entries: SidebarEntry[]
+}
+const { entries } = Astro.props
+const branch = (index: number) => (index === entries.length - 1 ? '└─' : '├─')
+---
+<ul>
+  {entries.map((entry, index) => entry.type === 'link' ? (
+    <li><a href={entry.href} aria-current={entry.isCurrent ? 'page' : undefined} {...entry.attrs}><span class="g">{branch(index)}</span><i class="hb-pip" data-state="running"></i><span>{entry.label}</span>{entry.badge && <span class="tag">{entry.badge.text}</span>}</a></li>
+  ) : (
+    <li class="hb-tree__grp hb-tree__sub" data-open={hasCurrent(entry) || !entry.collapsed ? '' : undefined} data-current={hasCurrent(entry) ? '' : undefined}>
+      <button class="hb-tree__hd" type="button" aria-expanded={String(hasCurrent(entry) || !entry.collapsed)} data-count={entry.entries.length}><span class="g">{branch(index)}</span>{entry.label.toLowerCase()}<span class="hb-tree__tog">{hasCurrent(entry) || !entry.collapsed ? '−' : `+${entry.entries.length}`}</span></button>
+      <Astro.self entries={entry.entries} />
+    </li>
+  ))}
+</ul>

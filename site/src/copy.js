@@ -19,7 +19,9 @@ for (const button of document.querySelectorAll('[data-copy-text]')) {
       await navigator.clipboard.writeText(text)
       show('copied', true)
     } catch {
-      const shown = button.parentElement?.querySelector('code, q')
+      const shown =
+        button.closest('.hb-frame')?.querySelector('pre code') ??
+        button.parentElement?.querySelector('code, q')
       if (shown) {
         shown.textContent = text
         const range = document.createRange()

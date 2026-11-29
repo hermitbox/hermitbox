@@ -2,6 +2,12 @@
 
 import starlight from '@astrojs/starlight'
 import { defineConfig } from 'astro/config'
+import {
+  codeFrame,
+  deepWater,
+  hastPlugins,
+  mdastPlugins,
+} from './src/markdown.ts'
 import { address, base, version } from './tools/settings.ts'
 
 export default defineConfig({
@@ -10,7 +16,29 @@ export default defineConfig({
   outDir: `./dist/v${version}`,
   trailingSlash: 'always',
   build: { inlineStylesheets: 'always' },
+  // Code is deep water in both themes, in the design system's code tokens and code frame.
+  markdown: {
+    shikiConfig: { theme: deepWater, transformers: [codeFrame] },
+  },
   integrations: [
+    {
+      // Before Starlight, so the asides claim their directives before Starlight restores the rest.
+      name: 'hermitbox-docs-markdown',
+      hooks: {
+        'astro:config:setup': ({ config }) => {
+          const processor = config.markdown.processor as
+            | {
+                name: string
+                options: { mdastPlugins: unknown[]; hastPlugins: unknown[] }
+              }
+            | undefined
+          if (processor?.name !== 'satteri')
+            throw new Error('The docs expect the satteri Markdown processor')
+          processor.options.mdastPlugins.push(...mdastPlugins)
+          processor.options.hastPlugins.push(...hastPlugins)
+        },
+      },
+    },
     starlight({
       title: 'Hermitbox',
       description: 'Sandboxes on Linux hosts you own.',
@@ -29,27 +57,34 @@ export default defineConfig({
             href: `${base}design-system/components/bundle.css`,
           },
         },
-      ],
-      components: {
-        Footer: './src/components/Footer.astro',
-        Head: './src/components/Head.astro',
-        SiteTitle: './src/components/SiteTitle.astro',
-      },
-      // Code is deep water in both themes, square, in the design system's mono.
-      expressiveCode: {
-        themes: ['github-dark-default'],
-        styleOverrides: {
-          borderRadius: '0',
-          borderColor: 'var(--border-strong)',
-          codeBackground: 'var(--code-bg)',
-          codeFontFamily: 'var(--font-mono)',
-          uiFontFamily: 'var(--font-mono)',
-          frames: {
-            editorTabBarBackground: 'var(--surface-sunk)',
-            terminalTitlebarBackground: 'var(--surface-sunk)',
+        {
+          tag: 'script',
+          attrs: {
+            src: `${base}design-system/components/bundle.js`,
+            defer: true,
           },
         },
+      ],
+      // The design system's docs parts (Docs › Foundations and Content) in place of Starlight's.
+      components: {
+        ContentPanel: './src/components/ContentPanel.astro',
+        Footer: './src/components/Footer.astro',
+        Head: './src/components/Head.astro',
+        Header: './src/components/Header.astro',
+        Hero: './src/components/Hero.astro',
+        MarkdownContent: './src/components/MarkdownContent.astro',
+        PageFrame: './src/components/PageFrame.astro',
+        PageSidebar: './src/components/PageSidebar.astro',
+        PageTitle: './src/components/PageTitle.astro',
+        Pagination: './src/components/Pagination.astro',
+        Search: './src/components/Search.astro',
+        Sidebar: './src/components/Sidebar.astro',
+        SiteTitle: './src/components/SiteTitle.astro',
+        TableOfContents: './src/components/TableOfContents.astro',
+        ThemeSelect: './src/components/ThemeSelect.astro',
+        TwoColumnContent: './src/components/TwoColumnContent.astro',
       },
+      expressiveCode: false,
       // A newcomer's path first (introduction, getting started, concepts), then tasks, the
       // agents and frameworks Hermitbox plugs into, where to host it, and the reference.
       sidebar: [

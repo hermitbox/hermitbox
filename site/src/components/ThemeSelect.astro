@@ -1,0 +1,62 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-only
+/** The design system's theme switch: deep, paper and auto, over Starlight's own theme store (the
+ * `starlight-theme` key its ThemeProvider reads before the page paints, and `data-theme` dark or
+ * light). Not the design system's bindTheme, which keeps the choice nowhere. */
+const choices = [
+  ['dark', 'deep'],
+  ['light', 'paper'],
+  ['auto', 'auto'],
+] as const
+---
+<div class="hb-dtheme" role="group" aria-label="Theme" data-hb-theme>
+  {choices.map(([value, label]) => <button type="button" data-choice={value} aria-pressed="false">{label}</button>)}
+</div>
+<script is:inline>
+  (() => {
+    let stored = ''
+    try {
+      stored = localStorage.getItem('starlight-theme') || ''
+    } catch {}
+    const choice = stored === 'light' || stored === 'dark' ? stored : 'auto'
+    for (const button of document.querySelectorAll('[data-hb-theme] button'))
+      button.setAttribute('aria-pressed', String(button.dataset.choice === choice))
+  })()
+</script>
+<script>
+  type Choice = 'dark' | 'light' | 'auto'
+  const key = 'starlight-theme'
+  const light = matchMedia('(prefers-color-scheme: light)')
+  const load = (): Choice => {
+    try {
+      const value = localStorage.getItem(key)
+      return value === 'light' || value === 'dark' ? value : 'auto'
+    } catch {
+      return 'auto'
+    }
+  }
+  const show = (choice: Choice) => {
+    document.documentElement.dataset.theme =
+      choice === 'auto' ? (light.matches ? 'light' : 'dark') : choice
+    for (const button of document.querySelectorAll<HTMLElement>(
+      '[data-hb-theme] button',
+    ))
+      button.setAttribute('aria-pressed', String(button.dataset.choice === choice))
+  }
+  const choose = (choice: Choice) => {
+    try {
+      localStorage.setItem(key, choice === 'auto' ? '' : choice)
+    } catch {}
+    show(choice)
+  }
+  for (const button of document.querySelectorAll<HTMLElement>(
+    '[data-hb-theme] button',
+  ))
+    button.addEventListener('click', () =>
+      choose((button.dataset.choice as Choice) ?? 'auto'),
+    )
+  light.addEventListener('change', () => {
+    if (load() === 'auto') show('auto')
+  })
+  show(load())
+</script>

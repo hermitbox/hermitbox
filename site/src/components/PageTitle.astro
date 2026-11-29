@@ -1,0 +1,48 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-only
+/** The title block: the light from the surface (`.hb-dlight`) behind a mono breadcrumb, the
+ * title and the page's facts. The docs home has the design system's short deep beach instead,
+ * with the title on the sky. Install pages carry the agent panel under it. */
+import config from 'virtual:starlight/user-config'
+import { twinPath } from '../../tools/llms.ts'
+import { routePath, version } from '../../tools/settings.ts'
+import {
+  isHome,
+  isInstallPage,
+  pageId,
+  readingMinutes,
+  trail,
+} from '../page.ts'
+import AgentPanel from './AgentPanel.astro'
+
+const route = Astro.locals.starlightRoute
+const { entry, sidebar } = route
+const crumbs = trail(sidebar).map((label) => label.toLowerCase())
+---
+{isHome(route) ? (
+  <section class="hb-dhome" data-hb-scene data-time="deep" data-crabs="2" data-px="3" data-sky="0.54" data-shore="0.64" data-clouds="2" data-seed="5" data-sun="0.86" data-fade-bottom="page" data-fade-rows="16">
+    <div class="hb-dhome__sky">
+      <span class="hb-eyebrow">docs · v{version}</span>
+      <h1 id="_top">Hermitbox <b>docs.</b></h1>
+      <p>{config.description}</p>
+    </div>
+  </section>
+) : (
+  <>
+    <div class="hb-dlight" aria-hidden="true"></div>
+    <div class="hb-dtitle">
+      <nav class="hb-dcrumb" aria-label="Breadcrumb" data-pagefind-ignore>
+        <a href={routePath('index')}>docs</a>
+        {crumbs.map((crumb) => <><span aria-hidden="true">/</span><span>{crumb}</span></>)}
+        <span aria-hidden="true">/</span><span>{entry.data.title.toLowerCase()}</span>
+      </nav>
+      <h1 id="_top">{entry.data.title}</h1>
+      <div class="hb-dmeta" data-pagefind-ignore>
+        <span>{readingMinutes(entry.body)} min read</span>
+        <span>v{version}</span>
+        <a href={twinPath(pageId(route))}>this page as markdown</a>
+      </div>
+    </div>
+  </>
+)}
+{isInstallPage(route) && <AgentPanel />}

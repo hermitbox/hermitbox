@@ -1,0 +1,47 @@
+---
+import ThemeSelect from 'virtual:starlight/components/ThemeSelect'
+// SPDX-License-Identifier: AGPL-3.0-only
+/** The sidebar as the design system's directory tree (`.hb-tree`): lowercase mono groups with ▚
+ * and a −/+n toggle, pages on `├─`/`└─` branches, and the running crab in place of the current
+ * page's branch. Links outside any group (the introduction) open the tree without a label. On a
+ * phone the drawer also holds the theme switch, which the header has no room for. */
+import { version } from '../../tools/settings.ts'
+import { hasCurrent, type SidebarEntry } from '../page.ts'
+import TreeList from './TreeList.astro'
+
+const { sidebar } = Astro.locals.starlightRoute
+type Block =
+  | { kind: 'links'; entries: SidebarEntry[] }
+  | { kind: 'group'; entry: Extract<SidebarEntry, { type: 'group' }> }
+const blocks: Block[] = []
+for (const entry of sidebar) {
+  const last = blocks.at(-1)
+  if (entry.type === 'group') blocks.push({ kind: 'group', entry })
+  else if (last?.kind === 'links') last.entries.push(entry)
+  else blocks.push({ kind: 'links', entries: [entry] })
+}
+const open = (entry: Extract<SidebarEntry, { type: 'group' }>) =>
+  hasCurrent(entry) || !entry.collapsed
+---
+{blocks.map((block) => block.kind === 'links' ? (
+  <div class="hb-tree__grp" data-open><TreeList entries={block.entries} /></div>
+) : (
+  <div class="hb-tree__grp" data-open={open(block.entry) ? '' : undefined} data-current={hasCurrent(block.entry) ? '' : undefined}>
+    <button class="hb-tree__hd" type="button" aria-expanded={String(open(block.entry))} data-count={block.entry.entries.length}>{block.entry.label.toLowerCase()}<span class="hb-tree__tog">{open(block.entry) ? '−' : `+${block.entry.entries.length}`}</span></button>
+    <TreeList entries={block.entry.entries} />
+  </div>
+))}
+<div class="hb-tree__foot">hermitbox {version} · AGPL-3.0<div class="hb-tree__theme"><ThemeSelect /></div></div>
+<script>
+  for (const header of document.querySelectorAll<HTMLElement>('.hb-tree__hd')) {
+    header.addEventListener('click', () => {
+      const group = header.closest('.hb-tree__grp')
+      if (!group) return
+      const open = !group.hasAttribute('data-open')
+      group.toggleAttribute('data-open', open)
+      header.setAttribute('aria-expanded', String(open))
+      const toggle = header.querySelector('.hb-tree__tog')
+      if (toggle) toggle.textContent = open ? '−' : `+${header.dataset.count}`
+    })
+  }
+</script>
