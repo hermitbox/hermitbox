@@ -1,11 +1,13 @@
 ---
 title: Connect agents over MCP
+description: Give any MCP client the Hermitbox tools for a remote install through hermitbox mcp over stdio.
 ---
 
 # Connect agents over MCP
 
-Connect agents to a remote Hermitbox install over stdio.
-On the machine where you ran the installer, use the keyless setup in [Use with your agent](../get-started/agents.md).
+Give any MCP client the Hermitbox tools for a remote install through `hermitbox mcp` over
+stdio. On the machine where you ran the installer, use the keyless setup in
+[Use Hermitbox with your agent](../get-started/agents.md) instead.
 
 1. Install the [Hermitbox CLI](../get-started/cli.md) on the machine running your agent.
 2. Launch the agent with `HERMITBOX_API_URL` and `HERMITBOX_API_KEY` in its private environment.
@@ -28,7 +30,7 @@ On the machine where you ran the installer, use the keyless setup in [Use with y
 }
 ```
 
-Choose the file your agent reads: [Claude Code](claude.md), [Cursor](cursor.md),
-[Codex](codex.md), or [VS Code and Copilot](vscode.md). Their variable syntax differs.
-A named unavailable isolation or capability is refused.
-[MCP tools and transports](../reference/mcp.md), [tier boundaries](../reference/tiers.md).
+Each agent reads its own file, with its own variable syntax: see [Claude Code](claude.md),
+[Cursor](cursor.md), [Codex](codex.md), or [VS Code and Copilot](vscode.md). A named isolation or
+capability the host lacks is refused. See [MCP tools and transports](../reference/mcp.md) and
+[tier boundaries](../reference/tiers.md).

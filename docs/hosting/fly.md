@@ -1,17 +1,48 @@
 ---
 title: Host on Fly.io
+description: Deploy Hermitbox on one Fly.io Machine with a persistent state volume, from a Fly Launch configuration.
 ---
 
 # Host on Fly.io
 
-Deploy Hermitbox on a single Fly.io Machine with a persistent state volume.
+Deploy Hermitbox on one Fly.io Machine with a persistent state volume. The
+[Fly Launch configuration](../../deploy/platforms/fly/fly.toml) names the release image, the
+`hermitbox_state` volume, port `8080` and the `/healthz` check.
 
-[Use the Fly Launch configuration](../../deploy/platforms/fly/fly.toml).
+## Launch the app
 
-Launch one Machine with the persistent volume. Fly chooses the app name. The initial key appears once in Monitoring → Logs; keep the volume on replacement.
+1. Copy [fly.toml](../../deploy/platforms/fly/fly.toml) into an empty directory. Change
+   `primary_region` from `ams` if you want another region.
+2. Run `fly launch` in that directory and keep the existing configuration. Fly Launch assigns
+   the app a unique name and attaches `hermitbox_state` to one Machine.
+3. Read the `apiKey` the image prints once in **app → Monitoring → Logs** on its first successful
+   start.
 
-Read [the full setup](index.md#flyio) and [what is tested](index.md#how-this-is-tested) before deploying.
-[What runs on managed platforms](index.md#tiers-and-guarantees) applies here.
+## Verify the app
 
-Open the service's address when it is healthy. Its welcome page states the key location and
-configured tier; enter the key there to connect, then choose a [caller guide](../get-started/connect.md).
+```sh
+curl -fsS https://<app-name>.fly.dev/healthz
+```
+
+It answers with `"status":"ok"`. Point the CLI at the app with its key and run
+`hermitbox run -- echo hello`, as [Connect after deployment](index.md#connect-after-deployment)
+shows.
+
+## Fly.io notes
+
+Keep one Machine. Don't scale to a second Machine, since it would get an independent state volume.
+
+Fly's secrets store accepts values you supply, but the launch configuration generates none, so
+the key appears only in the log. `FLY_APP_NAME` gives the HTTPS origin,
+`https://<app-name>.fly.dev`.
+
+The configuration asks for a `shared-cpu-2x` Machine with 2 GB of memory, a 10 GB volume, forced
+HTTPS and a Machine that stays running.
+
+Fly runs the image in a Machine with a writable root filesystem and its persistent
+`/var/lib/hermitbox` mount, and the image user stays root. This configuration adds no Docker
+daemon or KVM device. The process policy must pass on the actual guest kernel; see
+[Tiers and guarantees](index.md#tiers-and-guarantees).
+
+[Configuration](https://fly.io/docs/reference/configuration/),
+[volumes](https://fly.io/docs/volumes/overview/), [pricing](https://fly.io/docs/about/pricing/).

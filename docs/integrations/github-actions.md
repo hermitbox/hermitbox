@@ -1,10 +1,12 @@
 ---
 title: Connect GitHub Actions
+description: Run a command in a Hermitbox sandbox from a GitHub Actions workflow step.
 ---
 
 # Connect GitHub Actions
 
-Run a command inside a Hermitbox sandbox from a GitHub Actions workflow step.
+Run a command in a Hermitbox sandbox from a GitHub Actions workflow step. The Action creates
+the sandbox, runs the command and deletes the sandbox.
 
 1. Host Hermitbox at an address your Actions runner can reach; hosted runners cannot reach a private loopback install.
 2. Set repository Actions variable `HERMITBOX_API_URL` and secret `HERMITBOX_API_KEY`. Set variable
@@ -20,5 +22,6 @@ Run a command inside a Hermitbox sandbox from a GitHub Actions workflow step.
     run: echo hello
 ```
 
-The tag follows the repository's release version. Images require containers; empty image selects the host default without
-substituting a weaker isolation. [Action inputs](../../action/action.yml), [tier boundaries](../reference/tiers.md).
+The Action's tag follows the repository's release version. Images need the container tier. An
+empty image selects the host's default tier and never substitutes a weaker isolation. See the
+[Action inputs](../../action/action.yml) and [tier boundaries](../reference/tiers.md).

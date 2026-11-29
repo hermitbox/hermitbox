@@ -1,10 +1,22 @@
+---
+title: agentOS on Hermitbox
+description: The wasm tier runs each sandbox in its own agentOS VM, with a virtual kernel and no container engine.
+---
+
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 
 # agentOS on Hermitbox
 
-The `wasm` backend runs one agentOS VM per sandbox. `hermitboxd` owns the VMs through the published
-Rust client and a separate native sidecar. Control retains placement, projects, units, epochs,
-leases and lifecycle; clients use the same authenticated agent API and edge routes.
+The `wasm` tier runs each sandbox in its own agentOS VM on `x86_64`, with a virtual kernel and no
+container engine. Ask for it by name; a user install without Landlock ABI 3 selects it by default.
+
+```sh
+hermitbox run --isolation wasm -- echo hello
+```
+
+`hermitboxd` owns the VMs through the published Rust client and a separate native sidecar.
+Control keeps placement, projects, units, epochs, leases and lifecycle. Clients use the same
+authenticated agent API and edge routes as on every other tier.
 
 The dependency is agentOS **0.4.7**, published from
 [`a4c049b2e25ceb2098889a307b71853526de2bdf`](https://github.com/rivet-dev/agentos/tree/a4c049b2e25ceb2098889a307b71853526de2bdf).

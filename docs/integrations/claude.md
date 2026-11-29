@@ -1,11 +1,13 @@
 ---
 title: Connect Claude Code
+description: Give Claude Code the Hermitbox tools for a remote install through hermitbox mcp over stdio.
 ---
 
 # Connect Claude Code
 
-Connect Claude Code to a remote Hermitbox install over stdio.
-On the machine where you ran the installer, use the keyless setup in [Use with your agent](../get-started/agents.md).
+Give Claude Code the Hermitbox tools for a remote install through `hermitbox mcp` over stdio.
+On the machine where you ran the installer, use the keyless setup in
+[Use Hermitbox with your agent](../get-started/agents.md) instead.
 
 1. Install the [Hermitbox CLI](../get-started/cli.md) where Claude Code runs.
 2. Start Claude Code with `HERMITBOX_API_URL` and `HERMITBOX_API_KEY` in its private environment.
@@ -28,5 +30,6 @@ On the machine where you ran the installer, use the keyless setup in [Use with y
 }
 ```
 
-[Claude Code's reference](https://code.claude.com/docs/en/mcp) defines this file and variable
-expansion. Host admission enforces [tier limits](../reference/tiers.md); an agent cannot grant missing capabilities.
+[Claude Code's reference](https://code.claude.com/docs/en/mcp) defines this file and its
+variable expansion. Host admission enforces [tier limits](../reference/tiers.md), so an agent
+can't grant a capability the host lacks.

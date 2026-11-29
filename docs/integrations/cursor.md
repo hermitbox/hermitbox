@@ -1,11 +1,13 @@
 ---
 title: Connect Cursor
+description: Give Cursor the Hermitbox tools for a remote install through hermitbox mcp over stdio.
 ---
 
 # Connect Cursor
 
-Connect Cursor to a remote Hermitbox install over stdio.
-On the machine where you ran the installer, use the keyless setup in [Use with your agent](../get-started/agents.md).
+Give Cursor the Hermitbox tools for a remote install through `hermitbox mcp` over stdio. On
+the machine where you ran the installer, the Add to Cursor link in
+[Use Hermitbox with your agent](../get-started/agents.md#cursor) sets it up without a key.
 
 1. Install the [Hermitbox CLI](../get-started/cli.md) on the machine running Cursor's MCP process.
 2. Start Cursor with `HERMITBOX_API_URL` and `HERMITBOX_API_KEY` in its private environment.
@@ -28,5 +30,5 @@ On the machine where you ran the installer, use the keyless setup in [Use with y
 }
 ```
 
-[Cursor's reference](https://cursor.com/docs/mcp) owns this file and variable syntax. Keep
-literal credentials out of it. Requests retain the host's [tier refusals](../reference/tiers.md).
+[Cursor's reference](https://cursor.com/docs/mcp) owns this file and its variable syntax.
+Keep literal credentials out of it. Requests keep the host's [tier refusals](../reference/tiers.md).

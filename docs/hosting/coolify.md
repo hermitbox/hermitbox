@@ -1,17 +1,47 @@
 ---
 title: Host on Coolify
+description: Deploy Hermitbox as a Docker Compose service on a host where you already run Coolify.
 ---
 
 # Host on Coolify
 
-Deploy Hermitbox as a Docker Compose service on your existing Coolify host.
+Deploy Hermitbox as a Docker Compose service on a host where you already run Coolify. Paste the
+[Compose service](../../deploy/platforms/coolify/compose.yaml) into Coolify.
 
-[Use the Compose service](../../deploy/platforms/coolify/compose.yaml).
+Coolify's service catalog doesn't list Hermitbox yet, so you add it as an empty Compose service.
 
-Paste it into a Docker Compose Empty service on your existing Coolify host. Retain its named state volume. Coolify supplies the URL and generated key; find the key in service Configuration → Environment Variables.
+## Add the service
 
-Read [the full setup](index.md#coolify) and [what is tested](index.md#how-this-is-tested) before deploying.
-[What runs on managed platforms](index.md#tiers-and-guarantees) applies here.
+1. In your Coolify installation, add a **Docker Compose Empty** service.
+2. Paste [compose.yaml](../../deploy/platforms/coolify/compose.yaml) and deploy it. Coolify
+   assigns the proxy domain and generates the bootstrap key.
+3. Find the key as `SERVICE_PASSWORD_64_HERMITBOX` in **service → Configuration → Environment
+   Variables**.
 
-Open the service's address when it is healthy. Its welcome page states the key location and
-configured tier; enter the key there to connect, then choose a [caller guide](../get-started/connect.md).
+## Verify the service
+
+```sh
+curl -fsS https://<service-address>/healthz
+```
+
+It answers with `"status":"ok"`. Point the CLI at the service with its key and run
+`hermitbox run -- echo hello`, as [Connect after deployment](index.md#connect-after-deployment)
+shows.
+
+## Coolify notes
+
+`SERVICE_URL_HERMITBOX_8080` asks Coolify to assign the proxy domain, and the service uses it as
+`HERMITBOX_PUBLIC_URL`. `SERVICE_PASSWORD_64_HERMITBOX` generates the bootstrap key. The file
+also gives the service a health check on `/healthz` and restarts it unless you stop it.
+
+The generated URL follows your Coolify installation's domain and TLS policy. Configure HTTPS there
+before you deploy.
+
+Keep the named volume, the image user, the writable container root and Docker's ordinary security
+policy. Coolify runs on your host, so Landlock and seccomp availability comes from that host. No
+engine socket, privilege or KVM device is passed to Hermitbox; see
+[Tiers and guarantees](index.md#tiers-and-guarantees).
+
+[Compose](https://coolify.io/docs/services/configuration/docker-compose),
+[generated variables](https://coolify.io/docs/services/configuration/environment-variables),
+[pricing](https://coolify.io/pricing/).

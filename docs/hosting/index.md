@@ -1,204 +1,153 @@
+---
+title: Choose where to host Hermitbox
+description: Compare the platforms Hermitbox runs on and pick one, from a managed service to a Linux server of your own.
+---
+
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
-# Hosting Hermitbox
+# Choose where to host Hermitbox
 
 Run Hermitbox on a managed platform or on a Linux machine of your own. Each option keeps one state
 volume and serves Hermitbox on port `8080`, with readiness at `/healthz`.
 
-| Option | What it deploys | Guide |
+| Platform | What it deploys | Guide |
 | --- | --- | --- |
 | Render | The repository Dockerfile with a state disk and managed Postgres | [Host on Render](render.md) |
 | Railway | The release image with one volume, from Template Composer fields | [Host on Railway](railway.md) |
 | Fly.io | The release image on one Machine with a persistent volume | [Host on Fly.io](fly.md) |
 | Koyeb | The release image with a volume you create first | [Host on Koyeb](koyeb.md) |
 | Coolify | A Docker Compose service on your Coolify host | [Host on Coolify](coolify.md) |
-| DigitalOcean | A rented machine with cloud-init, since App Platform has no volumes | [Host on DigitalOcean](digitalocean.md) |
-| Own machine | The server installation from cloud-init, with Docker and its firewall policy | [Host on your own machine](own-machine.md) |
+| DigitalOcean | A Droplet with cloud-init, since App Platform has no volumes | [Host on DigitalOcean](digitalocean.md) |
+| Own machine | The release image under systemd from cloud-init, with Docker and its firewall policy | [Host on your own machine](own-machine.md) |
+| Server with root | The server preset: Docker, nftables, systemd units and managed TLS | [Host on a server with root](server.md) |
+| Any container host | The release image with `docker run` | [Deploy the release image](container.md) |
 
 The templates name the release image by version, `0.2.1`. Render builds the repository
-Dockerfile, so its button uses the source directly. The platform documentation linked below was
-checked on 2026-11-14; see each platform's own pricing link.
+Dockerfile, so its button uses the source directly. The platform documentation linked from each
+guide was checked on 2026-11-14; see each platform's own pricing link.
+
+## How to choose
+
+Pick a managed platform when you want HTTPS and a public address without running a machine.
+Sandboxes there run on the process tier, and on Wasm where its probe passes.
+
+Pick a machine you control when you need images or virtual machines. A container engine turns on
+images, and KVM turns on virtual machines; no managed platform template attaches either.
+
+### Render
+
+Render deploys from the repository with one Blueprint, including managed Postgres.
+[Deploy on Render](https://render.com/deploy?repo=https://github.com/hermitbox/hermitbox), then
+follow [Host on Render](render.md).
+
+### Railway
+
+Railway runs the release image from a set of Template Composer fields you paste. See
+[Host on Railway](railway.md).
+
+### Fly.io
+
+Fly.io runs the release image on one Machine from a launch configuration. See
+[Host on Fly.io](fly.md).
+
+### Koyeb
+
+Koyeb runs the release image once you create its volume in the dashboard. See
+[Host on Koyeb](koyeb.md).
+
+### Coolify
+
+Coolify runs a Compose service on a host where you already run Coolify. See
+[Host on Coolify](coolify.md).
+
+### DigitalOcean App Platform
+
+App Platform has no persistent volumes, and none of its three storage paths keeps a whole
+install. Use a Droplet instead, as [Host on DigitalOcean](digitalocean.md) explains.
+
+### A machine of your own
+
+Any Linux machine that accepts cloud-init user data runs the release image under systemd, with
+Docker and its firewall policy. See [Host on your own machine](own-machine.md). To install the
+server preset instead, see [Host on a server with root](server.md).
 
 ## Connect after deployment
 
-Open the service's HTTPS address to find its key location and connect. Enter the key to see
-this install's caller examples; the page keeps it only for the current request in this tab.
+Open the service's HTTPS address to find its key location and connect. Enter the key to see this
+install's caller examples; the page keeps it only for the current request in this tab.
+
+Check that the service is ready:
+
+```sh
+curl -fsS https://<service-address>/healthz
+```
+
+It answers with `"status":"ok"`. Then run a command through the
+[CLI](../get-started/cli.md):
+
+```sh
+# Point the CLI at the service.
+export HERMITBOX_API_URL=https://<service-address>
+export HERMITBOX_API_KEY=<api-key>
+
+# Run a command in a new sandbox.
+hermitbox run -- echo hello
+```
 
 Examples reference `HERMITBOX_API_KEY`, never its value. Keep your state volume across
 replacements. The image exposes only port `8080` (`PORT` overrides it), with readiness at
-`/healthz`.
+`/healthz`. For other callers, see [Connect to your install](../get-started/connect.md).
 
 ## Tiers and guarantees
 
 On managed platforms (Coolify, Fly.io, Koyeb, Railway and Render), the image uses the process
-policy where the kernel enforces Landlock and seccomp, and the platform files attach no nested
-engine or KVM. Process workloads share one UID, so run only work that trusts each other, and
-internet-enabled process workloads share host networking.
+policy where the kernel enforces Landlock and seccomp. The platform files attach no nested engine
+or KVM.
+
+On an ordinary container, the default process tier requires Landlock and seccomp. The image
+refuses to start when it cannot enforce that floor. Root gives per-sandbox UIDs; an ordinary
+service user gives shared UID isolation, which is weaker and is reported.
+
+Shared UID workloads must trust each other. Internet-enabled process workloads share host
+networking, even with separate UIDs. User namespaces and writable cgroups are not assumed. See
+[process tier](../reference/process-tier.md).
 
 No platform name proves a kernel capability. The welcome page reports the configured default
-isolation and says that it does not show the host probe report. Node admission refuses
-requests it cannot enforce.
+isolation and says that it does not show the host probe report. Node admission refuses requests
+it cannot enforce.
 
 These templates add no privilege, engine socket, device or host policy override. The image
 chooses from what it can use; no preset flag is required.
 
-On an ordinary container, the default process tier requires Landlock and seccomp. It refuses
-startup when it cannot enforce that floor. Root gives per-sandbox UIDs; an ordinary service
-user gives shared UID isolation, which is weaker and is reported.
+The process path has no container images and no browser or desktop templates. Process sleep
+keeps memory while the supervisor survives; after a platform restart, a sandbox starts a fresh
+process from its retained files.
 
-There are no container images or browser/desktop templates in this process path. Process sleep
-keeps memory while the supervisor survives; a platform restart requires a fresh process from
-retained files.
+Wasm runs on `x86_64` beside the process tier where its probe passes, and
+`HERMITBOX_RUNTIME=wasm` serves it alone. It has a virtual kernel, a shared sidecar and
+[its limits](../integrations/agentos.md), and it never substitutes for a requested process
+policy.
 
-Shared UID workloads must be mutually trusted; internet-enabled process workloads share host
-networking even with separate UIDs. User namespaces and writable cgroups are not assumed. See
-[process tier](../reference/process-tier.md).
+The container tier needs an engine and the host firewall, which these managed-service templates
+lack. No template attaches a KVM device, so the `vm` tier is off on them.
 
-Wasm is available on x86-64 when explicitly selected at deployment, with a virtual kernel,
-shared sidecar and [its limits](../integrations/agentos.md); it does not substitute for a requested process policy.
-Container requires an engine and host firewall, absent on these managed-service templates.
-No template attaches a KVM device, so the vm tier is off on them.
-
-A provider can change its kernel without changing a template. Only a live probe can establish
+A provider can change its kernel without changing a template. Only a live probe establishes
 Landlock ABI, seccomp, user namespaces and cgroup delegation there.
-
-## Render
-
-[Deploy on Render](https://render.com/deploy?repo=https://github.com/hermitbox/hermitbox)
-uses the [root Blueprint](../../render.yaml), builds the repository Dockerfile, and retains one
-state disk and managed Postgres.
-
-Render generates `HERMITBOX_BOOTSTRAP_API_KEY`; retrieve it in the service's **Environment**
-settings. It is neither logged nor sent with the public welcome page. `RENDER_EXTERNAL_URL`
-provides the verified HTTPS origin.
-
-The image's default user is root; Render supplies the container filesystem and disk at
-`/var/lib/hermitbox`. Host namespaces/cgroups are not assumed. The ordinary-container process
-policy above applies; no Docker or KVM is attached.
-
-[Blueprint reference](https://render.com/docs/blueprint-spec),
-[persistent disks](https://render.com/docs/disks), [pricing](https://render.com/pricing).
-
-## Railway
-
-[Prepare Railway deployment](../../deploy/platforms/railway/template.md).
-Templates are account-owned; the file lists every Composer field to paste. An account owner can
-publish those fields and use the returned deploy URL as the button.
-
-Use one instance, one `/var/lib/hermitbox` volume, generated domain and `/healthz`.
-Template Composer generates `HERMITBOX_BOOTSTRAP_API_KEY=${{secret(64)}}`; find it in
-**service → Variables**. `RAILWAY_PUBLIC_DOMAIN` gives the HTTPS origin.
-
-Keep the image's root user, writable container filesystem and its one state volume. Process
-admission still requires the kernel policy above; no user namespace, delegated cgroup, Docker or
-KVM is assumed.
-
-[Templates](https://docs.railway.com/templates),
-[variable functions](https://docs.railway.com/variables/reference),
-[volumes](https://docs.railway.com/volumes), [pricing](https://railway.com/pricing).
-
-## Fly.io
-
-[Prepare Fly deployment](../../deploy/platforms/fly/fly.toml).
-Fly Launch assigns a unique app name and attaches `hermitbox_state` to one machine. Use that file
-with Fly Launch; do not scale to a second machine with an independent state volume.
-
-Fly's secrets store accepts supplied values but the launch config does not generate one:
-the image prints its initial `apiKey` once in **app → Monitoring → Logs**.
-`FLY_APP_NAME` gives the HTTPS origin.
-
-Fly runs the image in a Machine with a writable root filesystem and its persistent
-`/var/lib/hermitbox` mount; the image user stays root. This template adds no Docker daemon or KVM
-device. The process policy must pass on the actual guest kernel.
-
-[Configuration](https://fly.io/docs/reference/configuration/),
-[volumes](https://fly.io/docs/volumes/overview/), [pricing](https://fly.io/docs/about/pricing/).
-
-## DigitalOcean App Platform
-
-[Use a rented machine](../../deploy/platforms/cloud-init/user-data.yaml).
-App Platform has no persistent volumes. None of its three storage paths keeps a whole install:
-
-- Managed Postgres leaves sandbox data ephemeral.
-- Postgres with Spaces still loses local fleet identity.
-- Keeping all state in the instance loses it on replacement.
-
-No App Platform button or stateless app spec is shipped. The rented-machine path below preserves
-all state.
-
-[Storage limitations](https://docs.digitalocean.com/products/app-platform/how-to/store-data/),
-[app specification](https://docs.digitalocean.com/products/app-platform/reference/app-spec/),
-[pricing](https://www.digitalocean.com/pricing/app-platform).
-
-## Koyeb
-
-[Prepare Koyeb deployment](../../deploy/platforms/koyeb/template.md).
-The deploy-button format supports an image, variables and ports but not a volume attachment.
-A bare button loses state; an external database still loses local identity and sandbox data;
-a pre-created volume works but needs account preparation.
-
-Prepare that volume and service using the supplied fields. Read `apiKey` once in
-**service → Logs**; the button format has no documented generated-secret expression.
-`KOYEB_PUBLIC_DOMAIN` gives the HTTPS origin.
-
-Keep one instance with its `/var/lib/hermitbox` volume, port `8080`, writable root filesystem,
-image default user and no privileged mode. Admission must establish actual Landlock/seccomp
-support; no namespace/cgroup/KVM guarantee is inferred from Koyeb's isolation technology.
-
-[Button format](https://www.koyeb.com/docs/build-and-deploy/deploy-to-koyeb-button),
-[volumes](https://www.koyeb.com/docs/reference/volumes), [pricing](https://www.koyeb.com/pricing).
-
-## Coolify
-
-[Prepare Coolify deployment](../../deploy/platforms/coolify/compose.yaml).
-In an existing Coolify installation, add a Docker Compose Empty service and paste the file.
-
-`SERVICE_URL_HERMITBOX_8080` asks Coolify to assign the proxy domain;
-`SERVICE_PASSWORD_64_HERMITBOX` generates the bootstrap key. Retrieve it in **service → Configuration
-→ Environment Variables**.
-
-Keep the named volume, image user, writable container root and ordinary Docker security policy.
-Coolify runs on your host: Landlock/seccomp availability comes from that host, and no engine
-socket, privilege or KVM device is passed to Hermitbox.
-
-The generated URL uses the Coolify installation's domain/TLS policy; the operator must already
-have configured HTTPS there.
-
-[Compose](https://coolify.io/docs/services/configuration/docker-compose),
-[generated variables](https://coolify.io/docs/services/configuration/environment-variables),
-[pricing](https://coolify.io/pricing/).
-
-## A machine of your own
-
-Supply [user-data.yaml](../../deploy/platforms/cloud-init/user-data.yaml) as cloud-init user data.
-It runs the installer and `hermitbox up --image` once as root, keeping state on the machine's
-disk.
-
-This is the server installation: Docker and its host firewall policy are installed; the image
-uses the container tier and refuses a missing policy. It ends at the same welcome page on port
-`8080`. The key location is the first successful startup in the service journal.
-
-The service endpoint is HTTP, and its default origin is loopback: reach the welcome page through
-an SSH tunnel. A public HTTPS deployment needs your own DNS and TLS setup and
-`HERMITBOX_PUBLIC_URL`; this file does not invent a domain or weaken TLS.
-
-No cloud-init provider or operating system can allocate a verified domain for a machine from this
-repository alone. See [cloud-init runcmd](https://docs.cloud-init.io/en/latest/reference/modules.html#runcmd).
 
 ## How this is tested
 
-CI runs the image built from the checkout in six container envelopes, one per platform above and
-one as an ordinary user (`1000:1000`). Each has a writable root filesystem, one state volume,
-2 GiB of memory and no added privilege.
+CI runs the image built from the checkout in six container envelopes: one per managed platform
+above and one as an ordinary user (`1000:1000`). Each has a writable root filesystem, one state
+volume, 2 GiB of memory and no added privilege.
 
-Each envelope passes the welcome page's secrecy, the authenticated details, all six caller blocks,
-and key retention across a restart without logging the key again. The envelopes reproduce each
-platform's container settings under Docker; they are not a test of a provider's kernel.
+Each envelope passes the welcome page's secrecy, the authenticated details, all six caller
+blocks, and key retention across a restart without logging the key again. The envelopes
+reproduce each platform's container settings under Docker; they don't test a provider's kernel.
 
 CI also runs each platform's own validator where one works without an account
 (`control/tools/hosting-validate.ts`). These files create no account and publish no template,
 button or catalog entry; where a platform needs a published template, its owner publishes it.
 
-| Option | Validation in CI | Live deployment |
+| Platform | Validation in CI | Live deployment |
 | --- | --- | --- |
 | Render | Render's own JSON Schema, the image envelope and the six caller blocks | Not tested |
 | Railway | The container envelope and caller blocks; no account-free validator exists for Composer fields | Not tested |
