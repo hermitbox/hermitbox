@@ -210,7 +210,7 @@ Each line records one choice Hermitbox has made and why. A change that makes a n
 - Every request to the input mirror and to a pinned upstream names Hermitbox and its repository in its User-Agent (`archive_retry.USER_AGENT`), because the Browser Integrity Check in front of hbx.sh refuses urllib's own `Python-urllib/x.y`.
 - Ubuntu test fixtures try an ordered list of signed mirrors until one serves every index; apt's signature checks keep the plain-HTTP mirror safe.
 - `hermitboxd`'s dependencies pass `cargo deny`, `Cargo.lock` is committed, and every build runs with `--locked`, because the daemon runs as root on every node.
-- Every signature Hermitbox verifies for a release, a join bootstrap or a host bundle is ML-DSA-65 (FIPS 204), because every key Hermitbox holds is post-quantum; a node and the CLI refuse a release key of any other algorithm, naming it.
+- Every signature Hermitbox verifies for a release, a join bootstrap or a host bundle is ML-DSA-65 (FIPS 204), under the rule that every key Hermitbox holds is post-quantum; the keys that are not yet (sandbox capabilities, the fleet CA and node certificates, the mutual TLS key exchange, SSH) are listed in threat-model.md. A node and the CLI refuse a release key of any other algorithm, naming it.
 - `release.yml` and the preview workflows sign and check with Bun's node:crypto (`control/tools/release-sign.ts`), because the runners' OpenSSL 3.0 has no ML-DSA; the private key is read from the environment, never from a command line.
 
 ## SDKs, CLI and integrations
