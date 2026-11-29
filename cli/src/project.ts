@@ -6,16 +6,33 @@ import { LIMIT_COLUMNS } from '../../control/src/project-model.ts'
 import { type Duration, seconds } from '../../sdk/typescript/src/duration.ts'
 import { option } from './sandbox.ts'
 
+/** The verbs `project` answers. */
+export const PROJECT_VERBS = [
+  'create',
+  'ls',
+  'get',
+  'set',
+  'freeze',
+  'unfreeze',
+  'rm',
+  'usage',
+] as const
+const LIMITS = Object.keys(LIMIT_COLUMNS).filter((name) => name !== 'expiresAt')
+const limitFlag = (name: string) =>
+  `--${name.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}`
+/** The flags `create` and `set` read: one per project limit, named after control's own. */
+export const PROJECT_FLAGS = [
+  '--name',
+  ...LIMITS.map(limitFlag),
+  '--expires-in',
+  '--key',
+]
 export function projectOptions(args: string[]) {
   const body: Record<string, unknown> = {}
   const label = option(args, '--name')
   if (label) body.name = label
-  for (const name of Object.keys(LIMIT_COLUMNS)) {
-    if (name === 'expiresAt') continue
-    const value = option(
-      args,
-      `--${name.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}`,
-    )
+  for (const name of LIMITS) {
+    const value = option(args, limitFlag(name))
     if (value === undefined) continue
     body[name] =
       value === 'unlimited'
@@ -49,19 +66,12 @@ export async function project(args: string[]) {
   const token = process.env.HERMITBOX_OPERATOR_TOKEN
   if (!token) throw new Error('Set HERMITBOX_OPERATOR_TOKEN')
   if (
-    ![
-      'create',
-      'ls',
-      'get',
-      'set',
-      'freeze',
-      'unfreeze',
-      'rm',
-      'usage',
-    ].includes(verb) ||
+    !(PROJECT_VERBS as readonly string[]).includes(verb) ||
     (!['create', 'ls'].includes(verb) && !id)
   )
-    throw new Error('project create|ls|get|set|freeze|unfreeze|rm|usage <id>')
+    throw new Error(
+      'Usage: hermitbox project create [options] | ls | <get|set|freeze|unfreeze|rm|usage> <project-id> [options]',
+    )
   const method =
     verb === 'create' || verb === 'freeze' || verb === 'unfreeze'
       ? 'POST'

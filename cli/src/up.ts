@@ -5,15 +5,17 @@ import { existsSync } from 'node:fs'
 import { RELEASE_MACHINES } from '../../control/src/bundle-release.ts'
 import { probeBinary } from '../../deploy/host-probe.ts'
 import { joinHost, joinTokenFromEnvironment } from './join.ts'
-import { option } from './sandbox.ts'
+import { flags } from './sandbox.ts'
 import { dnsDomain } from './up-acme-config.ts'
 import { checkHostRuntime } from './up-host.ts'
 import { localPaths, runInstalled, upLocal } from './up-local.ts'
 import { inspectLocal } from './up-local-check.ts'
 import { localRequirements } from './up-local-policy.ts'
 import { readInstallation } from './up-local-record.ts'
-import { selectPreset } from './up-preset.ts'
+import { selectPreset, UP_FLAGS, UP_INTERNAL_FLAGS } from './up-preset.ts'
 import { upPlan, up as upServer } from './up-server.ts'
+
+const flag = flags([...UP_FLAGS, ...UP_INTERNAL_FLAGS])
 
 export { runInstallCommand, upPlan } from './up-server.ts'
 
@@ -30,17 +32,17 @@ function nodeImageArgs(value: string | undefined): string[] {
 }
 
 export async function up(args: string[]) {
-  const preset = selectPreset(option(args, '--preset'))
+  const preset = selectPreset(flag.value(args, '--preset'))
   const imageArgs =
     preset === 'node'
       ? nodeImageArgs(process.env.HERMITBOX_NODE_ALLOW_IMAGES)
       : []
-  if (args.includes('--preflight')) {
+  if (flag.has(args, '--preflight')) {
     localRequirements()
     if (preset === 'server') {
       const plan = upPlan(
         dnsDomain(
-          option(args, '--domain') ??
+          flag.value(args, '--domain') ??
             process.env.HERMITBOX_DOMAIN ??
             'localhost',
         ),
@@ -61,8 +63,8 @@ export async function up(args: string[]) {
       })
     return
   }
-  if (args.includes('--check')) {
-    if (preset === 'server' || args.includes('--image'))
+  if (flag.has(args, '--check')) {
+    if (preset === 'server' || flag.has(args, '--image'))
       return { preset, ...(await upServer(args)) }
     const paths = localPaths(preset)
     let checked: unknown
@@ -80,7 +82,7 @@ export async function up(args: string[]) {
       }
     }
     return {
-      ...upPlan(option(args, '--domain') ?? 'localhost'),
+      ...upPlan(flag.value(args, '--domain') ?? 'localhost'),
       preset,
       paths,
       require: localRequirements(readInstallation(paths)?.require),
@@ -88,12 +90,12 @@ export async function up(args: string[]) {
       changes: false,
     }
   }
-  if (preset === 'server' || args.includes('--image'))
+  if (preset === 'server' || flag.has(args, '--image'))
     return await upServer(args)
   if (preset === 'node') {
     return await joinHost(joinTokenFromEnvironment(), { args: imageArgs })
   }
-  if (args.includes('--run-installed')) return await runInstalled(preset)
+  if (flag.has(args, '--run-installed')) return await runInstalled(preset)
   if (!existsSync(process.env.HERMITBOX_BUNDLE_DIR ?? '') && !probeBinary())
     throw new Error(
       'Install the release bootstrap with the one-line installer before hermitbox up',

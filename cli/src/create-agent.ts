@@ -20,11 +20,16 @@ const idle = 15 * MINUTE_S
 const label = 'hermitbox.coding-agent'
 const attemptLabel = 'hermitbox.coding-agent.attempt'
 
+/** The flags `create` and `connect` read; `fork` takes none. */
+export const CREATE_FLAGS = ['--env', '--bin', '--sha256', '--list'] as const
+export const CONNECT_FLAGS = ['--process'] as const
+type AgentFlag = (typeof CREATE_FLAGS)[number] | (typeof CONNECT_FLAGS)[number]
+
 function sessionOptions(args: string[]) {
   const values: Record<string, string> = Object.create(null)
   let bin: string | undefined, digest: string | undefined
   for (let at = 0; at < args.length; at += 2) {
-    const flag = args[at],
+    const flag = args[at] as AgentFlag,
       value = args[at + 1]
     if (!value || value.startsWith('--'))
       throw new Error('An option is missing its argument')
@@ -38,7 +43,8 @@ function sessionOptions(args: string[]) {
       const secret = process.env[value]
       if (!secret) throw new Error(`--env ${value} is unset or empty`)
       values[value] = secret
-    } else throw new Error('Use --env NAME, --bin NAME or --sha256 DIGEST')
+    } else
+      throw new Error('Use --env <name>, --bin <name> or --sha256 <digest>')
   }
   return { bin, digest, values }
 }
@@ -184,25 +190,25 @@ export async function agentCommand(
   args: string[],
 ) {
   const [name, ...rest] = args
-  if (group === 'create' && name === '--list') {
+  if (group === 'create' && (name as AgentFlag) === '--list') {
     console.log(
-      'hermitbox create AGENT [--env NAME] | npm:PACKAGE@VERSION | pip:PACKAGE==VERSION | HTTPS_URL\nGeneric installs require --bin NAME. HTTPS releases also require --sha256 DIGEST.',
+      'Usage: hermitbox create <agent> [--env <name>] | npm:<package>@<version> | pip:<package>==<version> | <https-url>\nA package or an HTTPS release needs --bin <name>; an HTTPS release also needs --sha256 <digest>.',
     )
     console.log([...agents.keys()].join(', '))
     return
   }
   if (!name || name.startsWith('-'))
     throw new Error(
-      `hermitbox ${group} needs ${group === 'create' ? 'an agent' : 'a sandbox id'}`,
+      `Usage: hermitbox ${group} ${group === 'create' ? '<agent>' : '<sandbox-id>'}. Run 'hermitbox ${group} --help' for details.`,
     )
-  if (group === 'connect' && rest.includes('--env'))
+  if (group === 'connect' && rest.includes('--env' satisfies AgentFlag))
     throw new Error(
-      'Use hermitbox create AGENT --env NAME to pass credentials to a fresh sandbox. Reattach a running session with --process ID.',
+      'Use hermitbox create <agent> --env <name> to pass credentials to a fresh sandbox. Reattach a running session with --process <process-id>.',
     )
   const credentials = publicCredentials()
   const client = publicClient(credentials)
   if (group === 'fork') {
-    if (rest.length) throw new Error('Usage: hermitbox fork SANDBOX')
+    if (rest.length) throw new Error('Usage: hermitbox fork <sandbox-id>')
     const source = await client.sandbox(name, { wake: false })
     const snapshot = await source.snapshot()
     try {
@@ -228,7 +234,8 @@ export async function agentCommand(
       throw error
     }
   }
-  const processOption = group === 'connect' ? rest.indexOf('--process') : -1
+  const processOption =
+    group === 'connect' ? rest.indexOf('--process' satisfies AgentFlag) : -1
   let processId: string | undefined
   if (processOption >= 0) {
     processId = rest[processOption + 1]

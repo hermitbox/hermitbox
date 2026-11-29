@@ -104,7 +104,7 @@ export async function prepareUserUnit(
       return {
         enabled: false,
         enabledLinger: previousLinger,
-        action: `Existing unit ${paths.unit} is not managed by hermitbox; keep the foreground supervisor running`,
+        action: `Existing unit ${paths.unit} is not managed by Hermitbox; keep the foreground supervisor running`,
       }
   } catch {
     return {
@@ -175,7 +175,7 @@ export async function stopUserUnit(paths: LocalPaths, removeLinger: boolean) {
   ])
   if (!stopped.ok)
     throw new Error(
-      'Could not stop the hermitbox user unit; inspect systemctl --user status hermitbox',
+      'Could not stop the Hermitbox user unit; inspect systemctl --user status hermitbox',
     )
   if (removeLinger) {
     await disableUserLinger()
@@ -189,6 +189,6 @@ export async function disableUserLinger() {
   ])
   if (!linger.ok)
     throw new Error(
-      'Could not remove hermitbox-enabled linger; inspect loginctl before purging',
+      'Could not remove the linger Hermitbox enabled; inspect loginctl before purging',
     )
 }

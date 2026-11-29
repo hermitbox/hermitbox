@@ -9,7 +9,7 @@ import { downloadDir } from '../../sdk/typescript/src/local-files.ts'
 import { PYTHON_PROJECT_IMAGE } from '../../templates/stacks/python/project.ts'
 import { shellWord } from './repo-dockerfile.ts'
 import { inferRepository } from './repo-inference.ts'
-import { option, publicClient } from './sandbox.ts'
+import { flags, publicClient } from './sandbox.ts'
 
 export async function readRepository(source: string, scratch: string) {
   const remote = /^https:\/\//i.test(source)
@@ -134,28 +134,39 @@ export function repositoryPreviewCheck(
   ]
 }
 
+/** The flags `template from` reads. */
+export const TEMPLATE_FROM_FLAGS = [
+  '--image',
+  '--port',
+  '--install',
+  '--start',
+  '--units',
+  '--check',
+] as const
+const flag = flags(TEMPLATE_FROM_FLAGS)
+
 export async function templateFrom(args: string[]) {
   const source = args[0]
   if (!source || source.startsWith('-'))
     throw new Error(
-      'usage: hermitbox template from <repo> [--image digest] [--port port] [--install command] [--start command]',
+      'Usage: hermitbox template from <repo> [--image <digest>] [--port <port>] [--install <command>] [--start <command>] [--units <units>] [--check <command>]',
     )
   const tmp = await mkdtemp(join(tmpdir(), 'hermitbox-import-'))
   try {
     const { tree, commit } = await readRepository(source, tmp)
-    const port = option(args, '--port')
+    const port = flag.value(args, '--port')
     const plan = await inferRepository(tree, {
-      image: option(args, '--image'),
+      image: flag.value(args, '--image'),
       port: port === undefined ? undefined : Number(port),
-      install: option(args, '--install'),
-      start: option(args, '--start'),
+      install: flag.value(args, '--install'),
+      start: flag.value(args, '--start'),
     })
-    const requestedUnits = option(args, '--units')
+    const requestedUnits = flag.value(args, '--units')
     const units =
       requestedUnits === undefined ? undefined : Number(requestedUnits)
     if (units !== undefined && (!Number.isSafeInteger(units) || units <= 0))
       throw new Error('--units must be a positive integer')
-    const check = option(args, '--check')
+    const check = flag.value(args, '--check')
     const inferred = {
       commit,
       ...plan,

@@ -15,7 +15,7 @@ export function acquireLifecycle(
   mode: 'create' | 'existing' = 'create',
 ) {
   if (held.has(path))
-    throw new Error('Another hermitbox lifecycle operation is active')
+    throw new Error('Another Hermitbox lifecycle operation is active')
   const fd = openSync(
     path,
     constants.O_RDWR |
@@ -49,7 +49,7 @@ export function acquireLifecycle(
     closeSync(fd)
     if (error instanceof SQLiteError && error.code === SQLITE_BUSY)
       throw new Error(
-        'Another hermitbox lifecycle operation is active; let it finish before retrying',
+        'Another Hermitbox lifecycle operation is active; let it finish before retrying',
       )
     throw error
   }
