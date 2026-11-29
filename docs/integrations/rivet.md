@@ -1,9 +1,23 @@
+---
+title: Rivet and OpenOrange
+description: Back a Rivet Actor's agent harness or an OpenOrange Sandbox binding with Hermitbox sandboxes through the TypeScript SDK's provider.
+agent: >-
+  Back my Rivet Actor's agent harness with Hermitbox. Install `hermitbox` beside the harness, set
+  `HERMITBOX_API_URL` and `HERMITBOX_API_KEY` on the runner and nowhere else, never in a response
+  or this chat, and use the page's `hermitboxProvider()` factory as the harness's sandbox
+  provider, keeping its existing hooks. For an OpenOrange Sandbox binding, tell me first that the
+  published release can't select Hermitbox without the prepared patch the page links.
+---
+
 # Rivet and OpenOrange
 
-The TypeScript SDK exports `hermitboxProvider` from `hermitbox/provider`. It implements
-Rivet's published `SandboxProvider` contract. Install the SDK alongside your existing adapter
-and set `HERMITBOX_API_URL` and `HERMITBOX_API_KEY` in the actor runner's environment. Keep the key there;
-it never belongs in a Worker response or sandbox environment.
+Back a Rivet Actor's agent harness, or an OpenOrange Sandbox binding, with Hermitbox sandboxes.
+The TypeScript SDK exports `hermitboxProvider` from `hermitbox/provider`, which implements Rivet's
+published `SandboxProvider` contract.
+
+Install the SDK alongside your existing adapter, and set `HERMITBOX_API_URL` and
+`HERMITBOX_API_KEY` in the actor runner's environment. Keep the key there; it never belongs in a
+Worker response or a sandbox environment.
 
 ## Agent harness in a Rivet Actor
 

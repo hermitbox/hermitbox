@@ -16,7 +16,7 @@ These files pin and verify the VM tier's inputs before a monitor or kernel is ex
 assemble its separate runtime and corresponding-source release assets (`build.sh`,
 `release.sh`, `bundle.py`). They build no kernel and substitute no emulation. Whether a node
 serves the tier is `hermitboxd`'s decision, from its own probe and the installed descriptor
-([docs/vm.md](../../docs/vm.md)).
+([docs/guides/virtual-machines.md](../../docs/guides/virtual-machines.md)).
 
 Parts (`vm-tools/`):
 

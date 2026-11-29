@@ -21,7 +21,7 @@ celld was read at 8702f6d186c77698dbfb30cf29e3b1922a88f008:
 The celld package therefore contains the permitted proposal and a Worker/DO transport prototype
 against an unmodified release. It does not claim that celld already accepts a native hermitbox backend.
 Store-lease implementation and fault-model/measurement limits are documented separately in
-[store-lease](../docs/store-lease.md).
+[store-lease](../docs/reference/store-lease.md).
 
 ## Upstream interfaces read
 

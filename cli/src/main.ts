@@ -5,7 +5,7 @@
 import { HermitboxError } from 'hermitbox'
 import { HERMITBOX_VERSION } from '../../control/src/generated/release.ts'
 import { bootstrapInstall } from './bootstrap-install.ts'
-import { readClientConfig } from './client-config.ts'
+import { type CONFIG_VERBS, readClientConfig } from './client-config.ts'
 import { doctor } from './doctor.ts'
 import { down } from './down.ts'
 import { helpFor } from './help.ts'
@@ -30,10 +30,12 @@ try {
   const result =
     group === 'bootstrap-install'
       ? bootstrapInstall(args)
-      : group === 'config' && args[0] === 'key'
+      : group === 'config'
         ? (() => {
+            if (args[0] !== ('key' satisfies (typeof CONFIG_VERBS)[number]))
+              throw new Error('Usage: hermitbox config key')
             const saved = readClientConfig()
-            if (!saved) throw new Error('No CLI credentials')
+            if (!saved) throw new Error('No CLI credentials; run hermitbox up')
             console.log(saved.key)
           })()
         : group === 'doctor'

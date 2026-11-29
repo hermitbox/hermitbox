@@ -1,64 +1,112 @@
-<!-- SPDX-License-Identifier: AGPL-3.0-only -->
-# Documentation
+---
+title: All documentation
+description: Every page of the Hermitbox documentation, grouped as in the sidebar.
+---
 
-Guides and references for installing, hosting, and connecting to Hermitbox.
+# All documentation
 
-## Install and connect
+Every page of the Hermitbox documentation, grouped as in the sidebar.
 
-- [Install](install.md)
-- [Hosting](hosting.md)
-- [Deploy the release image](deploy.md)
-- [Connect your code](connect.md)
-- [Use with your agent](agents.md)
-- [TypeScript SDK](../sdk/typescript/README.md)
-- [Python SDK](../sdk/python/README.md)
+## Introduction
 
-## Hosts
+- [Hermitbox](index.md): what Hermitbox is, who it is for and how these docs are organised.
 
-- [Render](host/render.md)
-- [Railway](host/railway.md)
-- [Fly.io](host/fly.md)
-- [Koyeb](host/koyeb.md)
-- [Coolify](host/coolify.md)
-- [DigitalOcean](host/digitalocean.md)
-- [A machine of your own](host/own-machine.md)
+## Get started
 
-## Sandboxes
+- [Quickstart](get-started/quickstart.md): install, then create a sandbox, run `echo hello` and
+  delete it from the CLI, TypeScript or Python.
+- [Install](get-started/install.md): the one-command installer and its presets for a user, a
+  server, a container, an image platform and a fleet node.
+- [Connect your agent](get-started/agents.md): the agent prompt, and `hermitbox mcp` for Claude,
+  Cursor, VS Code, Codex and any MCP client.
+- [Choose a caller](get-started/connect.md): every way to call Hermitbox, with its guide.
+- [TypeScript](get-started/typescript.md): create, run and delete from a Node or Bun backend.
+- [Python](get-started/python.md): create, run and delete from a Python application.
+- [CLI](get-started/cli.md): run a one-shot command in a sandbox from your shell.
+- [HTTP](get-started/http.md): call the API with `curl` and a project key.
 
-- [API](api.md)
-- [Sandbox agent](agent.md)
-- [Templates](templates.md)
-- [Code interpreters](interpreter.md)
-- [Native tools](native-tools.md): desktop, browser, SSH and bucket tools
-- [MCP](mcp.md)
+## Concepts
 
-## Isolation
+- [Sandboxes](concepts/sandboxes.md): an isolated place to run commands, keep files and serve
+  ports.
+- [Lifecycle](concepts/lifecycle.md): how sandboxes start, sleep, wake, snapshot, fork and delete.
+- [Isolation tiers](concepts/isolation.md): each tier, from a confined process to a virtual
+  machine.
+- [Templates](concepts/templates.md): starting every new sandbox in the same state.
+- [Nodes and fleet](concepts/fleet.md): one machine on its own, or many machines as nodes.
+- [Security model](concepts/security.md): what Hermitbox isolates, what it trusts, and what it
+  never puts in a sandbox.
 
-- [Tiers](tiers.md)
-- [Capabilities](compare.md)
-- [Host capabilities and guarantees](host-capabilities.md)
-- [Process isolation](process-tier.md)
-- [Kernel network policy](bpf.md)
-- [Virtual machines](vm.md)
-- [agentOS](agentos.md)
-- [Container engines](docker-api.md)
-- [Threat model](threat-model.md)
+## Guides
 
-## Fleet operations
-
-- [Architecture](architecture.md)
-- [Operations](operations.md)
-- [Node protocol](protocol.md)
-- [Machine providers](providers.md)
-- [Object-store execution lease](store-lease.md)
-- [Edge client timeouts](edge.md)
+- [Run code](guides/code-interpreter.md): persistent Python and JavaScript contexts in a sandbox.
+- [Browser and desktop](guides/browser-and-desktop.md): headless browsers, X11 desktops, SSH and
+  bucket mounts.
+- [Virtual machines](guides/virtual-machines.md): the `vm` tier, with a Linux kernel per sandbox.
+- [Templates from code](guides/templates-from-code.md): prepare a sandbox once and start others
+  from it.
+- [Webhooks](guides/webhooks.md): receive signed sandbox lifecycle events at your HTTPS endpoint.
+- [Docker clients](guides/docker-clients.md): container engines and the Docker socket experiment.
+- [Add machines](guides/add-machines.md): machine providers that add and remove fleet hosts.
+- [Operate a fleet](guides/operate.md): nodes, placement, upgrades and the operator API.
 
 ## Integrations
 
-- [Rivet and OpenOrange](integrations/rivet.md)
-- [OpenOrange provider patch](upstream/open-orange/README.md)
+### Agents
+
+- [Claude](integrations/claude.md): connect Claude Code to a remote install.
+- [Cursor](integrations/cursor.md): connect Cursor to a remote install.
+- [VS Code](integrations/vscode.md): connect VS Code and Copilot to a remote install.
+- [Codex](integrations/codex.md): connect Codex to a remote install.
+- [ChatGPT](integrations/chatgpt.md): what ChatGPT needs from an MCP server.
+- [Any MCP client](integrations/mcp.md): the stdio configuration for any agent.
+
+### Frameworks
+
+- [GitHub Actions](integrations/github-actions.md): run a command in a sandbox from a workflow
+  step.
+- [Rivet](integrations/rivet.md): the Rivet sandbox provider and OpenOrange.
+- [Rivet agent harness](integrations/rivet-harness.md): Hermitbox as a Rivet runner's sandbox
+  provider.
+- [agentOS](integrations/agentos.md): how the `wasm` tier runs agentOS.
+
+## Hosting
+
+- [Choose where](hosting/index.md): every place to host Hermitbox, and what each keeps.
+- [Railway](hosting/railway.md): one service with one state volume.
+- [Render](hosting/render.md): the repository Dockerfile, a state disk and managed Postgres.
+- [Fly.io](hosting/fly.md): one Machine with a persistent state volume.
+- [Koyeb](hosting/koyeb.md): one web service with a persistent volume.
+- [Coolify](hosting/coolify.md): a Docker Compose service on your Coolify host.
+- [DigitalOcean](hosting/digitalocean.md): a Droplet set up by cloud-init.
+- [Your own machine](hosting/own-machine.md): a Linux machine with a persistent disk, set up by
+  cloud-init.
+- [Server with root](hosting/server.md): the server preset on a Linux systemd server.
+- [Release image](hosting/container.md): the all-in-one image on Docker or any container host.
 
 ## Reference
 
-- [Measurements](speed.md)
-- [Decisions](decisions.md)
+- [TypeScript SDK](../sdk/typescript/README.md): every TypeScript method.
+- [Python SDK](../sdk/python/README.md): every Python method, sync and async.
+- [CLI](reference/cli.md): the `hermitbox` command and its subcommands.
+- [HTTP API](reference/api.md): the public API under `/v1`.
+- [MCP tools](reference/mcp.md): the MCP server's tools, resources and transports.
+- [Tiers in depth](reference/tiers.md): each tier's guarantees, needs and measurements.
+- [Capabilities](reference/capabilities.md): every capability and where it is implemented.
+- [Host capabilities](reference/host-capabilities.md): the guarantees a host enforces, and how to
+  require them.
+
+### Internals
+
+- [Architecture](reference/architecture.md): `hermitboxd`, control and the edge, and what each
+  owns.
+- [Threat model](reference/threat-model.md): adversaries, trust boundaries and invariants.
+- [Node protocol](reference/protocol.md): how control talks to `hermitboxd` on each host.
+- [Sandbox agent](reference/sandbox-agent.md): `hermitbox-agent`, PID 1 in each sandbox.
+- [Process tier](reference/process-tier.md): how process sandboxes are confined.
+- [Network policy](reference/bpf.md): eBPF network policy for process sandboxes.
+- [Store leases](reference/store-lease.md): the object-store execution lease.
+- [Speed](reference/speed.md): interpreter and tool measurements.
+- [Edge](reference/edge.md): how long clients wait while the edge wakes a sandbox.
+- [Decisions](decisions.md): each choice Hermitbox has made, and why.
+- [Upstream patches](upstream/open-orange/README.md): the OpenOrange provider registration.

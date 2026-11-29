@@ -7,7 +7,10 @@
  * `/v<version>/`. An address without a version goes to the same page of the version this Worker
  * was built with, and `/llms.txt` and `/llms-full.txt` answer with that version's files, so agents
  * have one stable address. Every host but docs.hermitbox.dev (the workers.dev preview) is kept out
- * of search engines.
+ * of search engines. Files whose address changes with their content (Astro's hashed `_astro/`
+ * files, and the design system's under `design-system/`, linked with their digest or renamed when
+ * they change) are kept for a year; pages, their Markdown twins and the agent files are checked
+ * again on every visit.
  *
  * Not for building the pages (site/tools/build.ts) or for the installer (infra/get/).
  */
@@ -18,6 +21,9 @@ export const PRODUCTION_HOST = 'docs.hermitbox.dev'
 export const CURRENT = `/v${HERMITBOX_VERSION}/`
 const VERSIONED = /^\/v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\/|$)/
 const AGENT_FILES = new Set(['/llms.txt', '/llms-full.txt'])
+const IMMUTABLE = /^\/v[^/]+\/(?:_astro|design-system)\//
+export const KEEP = 'public, max-age=31536000, immutable'
+export const REVALIDATE = 'public, max-age=0, must-revalidate'
 
 type Env = { ASSETS: { fetch(request: Request): Promise<Response> } }
 
@@ -31,6 +37,12 @@ const headersFor = (url: URL, answer: Response) => {
     headers.set('content-type', 'text/markdown; charset=utf-8')
   if (url.pathname.endsWith('.txt'))
     headers.set('content-type', 'text/plain; charset=utf-8')
+  headers.set(
+    'cache-control',
+    answer.status === StatusCodes.OK && IMMUTABLE.test(url.pathname)
+      ? KEEP
+      : REVALIDATE,
+  )
   if (url.hostname !== PRODUCTION_HOST)
     headers.set('x-robots-tag', 'noindex, nofollow')
   return headers

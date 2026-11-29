@@ -20,4 +20,4 @@ broker adapter and the Rust Unix client. It changes no public browser URL or CDP
 message. The process launcher requires the browser's sandbox inside private
 namespaces and never accepts `--no-sandbox`.
 
-See [native tools](../../../docs/native-tools.md) for the browser tool and its host policy.
+See [native tools](../../../docs/guides/browser-and-desktop.md) for the browser tool and its host policy.

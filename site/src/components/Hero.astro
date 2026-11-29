@@ -1,0 +1,19 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-only
+/** Starlight draws its 404 page as a hero; here it is the design system's 404, a night beach with
+ * one stopped box. Any other hero stays Starlight's. */
+import Default from '@astrojs/starlight/components/Hero.astro'
+import { routePath } from '../../tools/settings.ts'
+
+const missing = Astro.locals.starlightRoute.id === '404'
+---
+{missing ? (
+  <section class="hb-d404" data-hb-scene data-hb-404 data-time="night" data-crabs="0" data-px="4" data-sky="0.5" data-shore="0.68" data-clouds="2" data-seed="3" data-fade-top="page" data-fade-rows="20">
+    <div class="hb-d404__card">
+      <span class="hb-status" data-state="stopped"><i class="hb-pip"></i>404 · stopped</span>
+      <h1 id="_top">This box is empty.</h1>
+      <p>The page moved or never existed. Search the docs, or start from the top.</p>
+      <div class="hb-d404__go"><a class="hb-btn hb-btn--primary hb-btn--sm" href={routePath('index')}>docs home</a><button class="hb-btn hb-btn--secondary hb-btn--sm" type="button" data-open-search-proxy>search</button></div>
+    </div>
+  </section>
+) : <Default />}

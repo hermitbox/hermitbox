@@ -1,0 +1,26 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-only
+/** The design system's compact agent panel: the install line, the copy-prompt and each agent's
+ * way in. Install pages carry it under their title; every other page at its end. */
+import { routePath } from '../../tools/settings.ts'
+import { agents, art, installLine, prompt, promptLabel } from '../agent.ts'
+
+const page = routePath('get-started/agents')
+---
+<section class="hb-agent hb-agent--compact docs-agent" aria-label="Use Hermitbox with your agent" data-pagefind-ignore>
+  <div class="hb-agent__row">
+    <span class="hb-agent__label">run it yourself</span>
+    <div class="hb-agent__cmd"><code><span class="p">$</span>{installLine}</code><button class="hb-agent__copy" type="button" data-copy-text={installLine} aria-label="Copy the install line"><Fragment set:html={art.copy} /><span>copy</span></button></div>
+  </div>
+  <div class="hb-agent__row">
+    <span class="hb-agent__label">or ask your agent</span>
+    <div class="hb-agent__prompt"><q title={prompt}>{promptLabel}</q><button class="hb-agent__copy hb-agent__copy--primary" type="button" data-copy-text={prompt} aria-label="Copy the prompt for your agent"><Fragment set:html={art.copy} /><span>copy prompt</span></button></div>
+  </div>
+  <div class="hb-agent__row">
+    <span class="hb-agent__label">or add to your agent</span>
+    <div class="hb-agent__targets">
+      {agents.map(([id, name, word]) => <a class="hb-agent__target" href={`${page}#${id}`}><Fragment set:html={art.plug} /><small>{word}</small>{name}</a>)}
+    </div>
+  </div>
+  <div class="hb-agent__foot">Linux (x86_64 or aarch64), no root, no Docker. Agents can read every page: <a href={`${routePath('index')}llms.txt`}>llms.txt</a> · <a href={`${routePath('index')}llms-full.txt`}>llms-full.txt</a></div>
+</section>

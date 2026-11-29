@@ -1,0 +1,74 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-only
+/** The sidebar as the design system's tree (`.hb-tree`): every section, subsection and page with
+ * its 12px pixel icon (src/tree-icons.ts), sections as lowercase mono labels with a −/+n toggle,
+ * pages as rows under a dotted guide, and on the current page a coral icon and the running crab
+ * at the end of the row. A link outside any section (the introduction) is a top row of its own.
+ * On a phone the drawer also holds the theme switch, which the header has no room for. */
+import ThemeSelect from 'virtual:starlight/components/ThemeSelect'
+import { base, version } from '../../tools/settings.ts'
+import { hasCurrent, type SidebarEntry } from '../page.ts'
+import { groupIcons, linkRoute, pageIcon, treeIcon } from '../tree-icons.ts'
+import TreeList from './TreeList.astro'
+
+type Group = Extract<SidebarEntry, { type: 'group' }>
+const { sidebar } = Astro.locals.starlightRoute
+const open = (entry: Group) => hasCurrent(entry) || !entry.collapsed
+const route = (href: string) => linkRoute(href.slice(base.length - 1))
+const icon = (name: string | undefined) => {
+  if (!name) throw new Error('A sidebar entry has no icon (src/tree-icons.ts)')
+  return treeIcon(name as Parameters<typeof treeIcon>[0])
+}
+---
+{sidebar.map((entry) => entry.type === 'link' ? (
+  <a class="hb-tree__top" href={entry.href} aria-current={entry.isCurrent ? 'page' : undefined}><Fragment set:html={icon(pageIcon(route(entry.href)))} /><i class="hb-pip" data-state="running"></i>{entry.label.toLowerCase()}</a>
+) : (
+  <div class="hb-tree__grp" data-open={open(entry) ? '' : undefined} data-current={hasCurrent(entry) ? '' : undefined}>
+    <button class="hb-tree__hd" type="button" aria-expanded={String(open(entry))} data-count={entry.entries.length}><Fragment set:html={icon(groupIcons[entry.label])} />{entry.label.toLowerCase()}<span class="hb-tree__tog">{open(entry) ? '−' : `+${entry.entries.length}`}</span></button>
+    <TreeList entries={entry.entries} section={groupIcons[entry.label]} />
+  </div>
+))}
+<div class="hb-tree__foot">hermitbox {version} · AGPL-3.0<div class="hb-tree__theme"><ThemeSelect /></div></div>
+<script>
+  // The tree persists across page swaps, so its toggles are bound once, on the document, and the
+  // current page (its coral icon and crab, its sections, the sections open around it) is marked
+  // again on each page. A section is a `.hb-tree__grp` under its `.hb-tree__hd`; a subsection is
+  // the `li` under its `.hb-tree__sub`.
+  const holder = (header: Element) =>
+    header.classList.contains('hb-tree__sub')
+      ? header.parentElement
+      : header.closest('.hb-tree__grp')
+  const show = (header: HTMLElement, open: boolean) => {
+    holder(header)?.toggleAttribute('data-open', open)
+    header.setAttribute('aria-expanded', String(open))
+    const toggle = header.querySelector('.hb-tree__tog')
+    if (toggle) toggle.textContent = open ? '−' : `+${header.dataset.count}`
+  }
+  document.addEventListener('click', (event) => {
+    const header = (event.target as Element).closest<HTMLElement>(
+      '.hb-tree__hd, .hb-tree__sub',
+    )
+    const section = header && holder(header)
+    if (header && section) show(header, !section.hasAttribute('data-open'))
+  })
+  const mark = () => {
+    const here = location.pathname
+    for (const link of document.querySelectorAll<HTMLAnchorElement>(
+      '.hb-tree a[href]',
+    )) {
+      if (new URL(link.href).pathname === here)
+        link.setAttribute('aria-current', 'page')
+      else link.removeAttribute('aria-current')
+    }
+    for (const header of document.querySelectorAll<HTMLElement>(
+      '.hb-tree .hb-tree__hd, .hb-tree .hb-tree__sub',
+    )) {
+      const section = holder(header)
+      if (!section) continue
+      const current = section.querySelector('a[aria-current="page"]') !== null
+      section.toggleAttribute('data-current', current)
+      if (current) show(header, true)
+    }
+  }
+  document.addEventListener('astro:page-load', mark)
+</script>

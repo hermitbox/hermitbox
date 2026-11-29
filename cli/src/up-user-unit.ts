@@ -37,7 +37,7 @@ ${Object.entries(environment)
 Restart=on-failure
 RestartSec=${(2 * SECOND_MS) / SECOND_MS}
 KillMode=process
-# Process sandboxes' memory, CPU and process limits (docs/process-tier.md): this unit's cgroup is
+# Process sandboxes' memory, CPU and process limits (docs/reference/process-tier.md): this unit's cgroup is
 # hermitbox's to give each sandbox one of its own, with the service's processes in its hermitbox-daemon leaf.
 Delegate=yes
 DelegateSubgroup=hermitbox-daemon
@@ -104,7 +104,7 @@ export async function prepareUserUnit(
       return {
         enabled: false,
         enabledLinger: previousLinger,
-        action: `Existing unit ${paths.unit} is not managed by hermitbox; keep the foreground supervisor running`,
+        action: `Existing unit ${paths.unit} is not managed by Hermitbox; keep the foreground supervisor running`,
       }
   } catch {
     return {
@@ -175,7 +175,7 @@ export async function stopUserUnit(paths: LocalPaths, removeLinger: boolean) {
   ])
   if (!stopped.ok)
     throw new Error(
-      'Could not stop the hermitbox user unit; inspect systemctl --user status hermitbox',
+      'Could not stop the Hermitbox user unit; inspect systemctl --user status hermitbox',
     )
   if (removeLinger) {
     await disableUserLinger()
@@ -189,6 +189,6 @@ export async function disableUserLinger() {
   ])
   if (!linger.ok)
     throw new Error(
-      'Could not remove hermitbox-enabled linger; inspect loginctl before purging',
+      'Could not remove the linger Hermitbox enabled; inspect loginctl before purging',
     )
 }

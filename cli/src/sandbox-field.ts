@@ -14,6 +14,67 @@ function option(args: string[], name: string) {
   if (value === undefined) throw new Error(`${name} needs a value`)
   return value
 }
+/** The verbs `field` answers, after `sandbox.ts`'s own. */
+export const FIELD_VERBS = [
+  'ps',
+  'spawn',
+  'kill-all',
+  'wait-port',
+  'wait-log',
+  'wait-exit',
+  'wait',
+  'shell',
+  'exists',
+  'find',
+  'grep',
+  'replace',
+  'chmod',
+  'sync',
+  'git',
+  'keep-alive',
+  'ttl',
+  'idle',
+  'metrics',
+] as const
+/** The flags those verbs read, beyond their positional arguments. */
+export const FIELD_FLAGS = {
+  spawn: ['--stdin'],
+  'wait-port': ['--http', '--path', '--timeout'],
+  'wait-log': ['--timeout'],
+  'wait-exit': ['--timeout'],
+  wait: ['--timeout'],
+  shell: ['--cwd', '--command'],
+  grep: ['--paths'],
+  replace: ['--paths'],
+  metrics: ['--since'],
+  git: [
+    '--token-env',
+    '--path',
+    '--branch',
+    '--depth',
+    '--staged',
+    '--create',
+    '--author',
+    '--limit',
+  ],
+} as const
+/** The subcommands of `sandbox git`. */
+export const GIT_VERBS = [
+  'clone',
+  'status',
+  'diff',
+  'branch',
+  'checkout',
+  'add',
+  'commit',
+  'push',
+  'pull',
+  'log',
+] as const
+type FieldFlag = (typeof FIELD_FLAGS)[keyof typeof FIELD_FLAGS][number]
+const flag = (args: string[], name: FieldFlag) => option(args, name)
+const has = (args: string[], name: FieldFlag) => args.includes(name)
+const usage = (line: string) => new Error(`Usage: hermitbox sandbox ${line}`)
 function duration(text: string) {
   return /^\d+(?:\.\d+)?$/.test(text)
     ? seconds(Number(text))
@@ -26,7 +87,8 @@ export async function field(
 ): Promise<{ handled: boolean; result?: unknown }> {
   const first = args[0]
   let result: unknown
-  switch (verb) {
+  // Typed so that every case is in `FIELD_VERBS`; an unknown verb reaches `default`.
+  switch (verb as (typeof FIELD_VERBS)[number]) {
     case 'ps':
       result = (await box.processes()).map((process) => process.view)
       break
@@ -38,7 +100,7 @@ export async function field(
       const command = split < 0 ? args : args.slice(split + 1)
       result = (
         await box.spawn(command, {
-          ...(args.slice(0, split < 0 ? args.length : split).includes('--stdin')
+          ...(has(args.slice(0, split < 0 ? args.length : split), '--stdin')
             ? { stdin: new Uint8Array(await Bun.stdin.arrayBuffer()) }
             : {}),
         })
@@ -52,14 +114,14 @@ export async function field(
         (process) => process.id === first,
       )
       if (!process) throw new Error('No such process')
-      const timeout = option(args, '--timeout')
-        ? duration(option(args, '--timeout') as string)
+      const timeout = flag(args, '--timeout')
+        ? duration(flag(args, '--timeout') as string)
         : SDK_DEFAULTS.runTimeoutSeconds
       result =
         verb === 'wait-port'
           ? await process.waitForPort(Number(args[1]), {
-              mode: args.includes('--http') ? 'http' : 'tcp',
-              path: option(args, '--path'),
+              mode: has(args, '--http') ? 'http' : 'tcp',
+              path: flag(args, '--path'),
               timeout,
             })
           : verb === 'wait-log'
@@ -68,8 +130,8 @@ export async function field(
       break
     }
     case 'shell': {
-      const shell = await box.shell({ cwd: option(args, '--cwd') })
-      const command = option(args, '--command')
+      const shell = await box.shell({ cwd: flag(args, '--cwd') })
+      const command = flag(args, '--command')
       const input =
         command === undefined
           ? createInterface({
@@ -99,12 +161,12 @@ export async function field(
       break
     case 'grep':
       result = await box.files.grep(first ?? '', {
-        paths: (option(args, '--paths') ?? '.').split(','),
+        paths: (flag(args, '--paths') ?? '.').split(','),
       })
       break
     case 'replace':
       result = await box.files.replace(first ?? '', args[1] ?? '', {
-        paths: (option(args, '--paths') ?? '.').split(','),
+        paths: (flag(args, '--paths') ?? '.').split(','),
       })
       break
     case 'chmod':
@@ -115,13 +177,13 @@ export async function field(
       break
     case 'sync':
       if (!first || !args[1])
-        throw new Error('sync needs local and remote directories')
+        throw usage('sync <sandbox-id> <local-dir> <remote-dir>')
       result = await box.sync(first, args[1])
       break
     case 'keep-alive':
     case 'ttl':
     case 'idle': {
-      if (!first) throw new Error(`${verb} needs a duration`)
+      if (!first) throw usage(`${verb} <sandbox-id> <duration>`)
       result = await (verb === 'keep-alive'
         ? box.keepAlive(duration(first))
         : verb === 'ttl'
@@ -130,32 +192,38 @@ export async function field(
       break
     }
     case 'metrics':
-      result = await box.metrics({ since: option(args, '--since') })
+      result = await box.metrics({ since: flag(args, '--since') })
       break
     case 'wait':
-      if (!first) throw new Error('wait needs a state')
+      if (!first)
+        throw usage('wait <sandbox-id> <state> [--timeout <duration>]')
       result = await box.waitUntil(
         first as Parameters<Sandbox['waitUntil']>[0],
-        option(args, '--timeout')
-          ? duration(option(args, '--timeout') as string)
+        flag(args, '--timeout')
+          ? duration(flag(args, '--timeout') as string)
           : SDK_DEFAULTS.runTimeoutSeconds,
       )
       break
     case 'git': {
       const command = first
       const value = args[1]
-      const tokenEnv = option(args, '--token-env')
+      const tokenEnv = flag(args, '--token-env')
       const token = tokenEnv ? process.env[tokenEnv] : undefined
       if (tokenEnv && !token)
-        throw new Error('Token environment variable is empty')
-      switch (command) {
+        throw new Error(
+          `--token-env names ${tokenEnv}, which is unset or empty`,
+        )
+      switch (command as (typeof GIT_VERBS)[number]) {
         case 'clone':
-          if (!value) throw new Error('git clone needs a URL')
+          if (!value)
+            throw usage(
+              'git <sandbox-id> clone <url> [--path <path>] [--branch <branch>] [--depth <depth>] [--token-env <name>]',
+            )
           result = await box.git.clone(value, {
-            path: option(args, '--path'),
-            branch: option(args, '--branch'),
-            depth: option(args, '--depth')
-              ? Number(option(args, '--depth'))
+            path: flag(args, '--path'),
+            branch: flag(args, '--branch'),
+            depth: flag(args, '--depth')
+              ? Number(flag(args, '--depth'))
               : undefined,
             token,
           })
@@ -164,23 +232,26 @@ export async function field(
           result = await box.git.status()
           break
         case 'diff':
-          result = await box.git.diff({ staged: args.includes('--staged') })
+          result = await box.git.diff({ staged: has(args, '--staged') })
           break
         case 'branch':
           result = await box.git.branch(value)
           break
         case 'checkout':
           result = await box.git.checkout(value ?? '', {
-            create: args.includes('--create'),
+            create: has(args, '--create'),
           })
           break
         case 'add':
           result = await box.git.add(args.slice(1))
           break
         case 'commit': {
-          const author = option(args, '--author')
+          const author = flag(args, '--author')
           const parsed = author ? /^(.*?) <([^>]+)>$/.exec(author) : undefined
-          if (author && !parsed) throw new Error('author is Name <email>')
+          if (author && !parsed)
+            throw new Error(
+              '--author is a name and an address: "Ada Lovelace <ada@example.com>"',
+            )
           result = await box.git.commit(value ?? '', {
             author: parsed
               ? { name: parsed[1] as string, email: parsed[2] as string }
@@ -196,15 +267,13 @@ export async function field(
           break
         case 'log':
           result = await box.git.log({
-            limit: option(args, '--limit')
-              ? Number(option(args, '--limit'))
+            limit: flag(args, '--limit')
+              ? Number(flag(args, '--limit'))
               : undefined,
           })
           break
         default:
-          throw new Error(
-            'git needs clone|status|diff|branch|checkout|add|commit|push|pull|log',
-          )
+          throw usage(`git <sandbox-id> <${GIT_VERBS.join('|')}>`)
       }
       break
     }

@@ -54,7 +54,7 @@ FIELDS = [
     Field('sdk/typescript/package.json', r'^  "version": "([^"\n]*)",$'),
     Field('sdk/python/pyproject.toml', r'^\[project\]\nname = "hermitbox"\nversion = "([^"\n]*)"$'),
     Field('control/src/generated/release.ts', r"^export const HERMITBOX_VERSION = '([^'\n]*)'$"),
-    Field('docs/connect/action.md', r'^- uses: hermitbox/hermitbox/action@v([^\s]*)$'),
+    Field('docs/integrations/github-actions.md', r'^- uses: hermitbox/hermitbox/action@v([^\s]*)$'),
     # agent/tests/schema.rs writes it from the crate's version.
     Field('agent/openapi.json', r'^  "info": \{\n    "title": "hermitbox sandbox agent",\n    "version": "([^"\n]*)"\n  \}'),
     Field('docker-compose.yml', IMAGE),
@@ -65,9 +65,9 @@ FIELDS = [
     # Nothing reads these as the release: bun keeps a workspace's version in its lockfile without
     # checking it, and the docs name the image for a reader.
     Field('bun.lock', r'^    "sdk/typescript": \{\n      "name": "hermitbox",\n      "version": "([^"\n]*)",$', required=False),
-    Field('docs/deploy.md', IMAGE, required=False),
-    Field('docs/install.md', IMAGE, required=False),
-    Field('docs/hosting.md', r'name the release image by version, `([^`\n]*)`', required=False),
+    Field('docs/hosting/container.md', IMAGE, required=False),
+    Field('docs/get-started/install.md', IMAGE, required=False),
+    Field('docs/hosting/index.md', r'name the release image by version, `([^`\n]*)`', required=False),
 ]
 
 VERSION = re.compile(r'[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?')

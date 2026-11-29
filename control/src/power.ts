@@ -51,7 +51,7 @@ const PUT_AGAIN = new Set([
   'no_compute',
 ])
 
-/** The node's feature for `POST …/suspend`, `resumesOn` and a start's `resumed` (hermitboxd's docs/protocol.md). */
+/** The node's feature for `POST …/suspend`, `resumesOn` and a start's `resumed` (hermitboxd's docs/reference/protocol.md). */
 const SUSPEND_FEATURE = 'suspend'
 
 const POLL_PAUSE_MS = 0.5 * SECOND_MS

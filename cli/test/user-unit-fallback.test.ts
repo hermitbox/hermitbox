@@ -316,7 +316,7 @@ test('retry down after temporary cleanup refusal keeps an interrupted installati
   writeFileSync(join(fixture.bin, 'refuse-disable'), '')
   await expect(fixture.up()).rejects.toThrow()
   await expect(down(['--preset', 'user'])).rejects.toThrow(
-    'Could not stop the hermitbox user unit',
+    'Could not stop the Hermitbox user unit',
   )
   expect(existsSync(join(fixture.bin, 'enabled'))).toBe(true)
   rmSync(join(fixture.bin, 'refuse-disable'))
@@ -347,7 +347,7 @@ test('offline preparation after partial enable must finish disabling the unit', 
   await expect(fixture.up()).rejects.toThrow()
   writeFileSync(join(fixture.bin, 'offline'), '')
   await expect(fixture.up()).rejects.toThrow(
-    'Could not stop the hermitbox user unit',
+    'Could not stop the Hermitbox user unit',
   )
   expect(fixture.launch).not.toHaveBeenCalled()
   rmSync(join(fixture.bin, 'refuse-disable'))

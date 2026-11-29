@@ -1,0 +1,75 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-only
+/** The design system's theme switch: deep, paper and auto, over Starlight's own theme store (the
+ * `starlight-theme` key its ThemeProvider reads before the page paints, and `data-theme` dark or
+ * light). Not the design system's bindTheme, which keeps the choice nowhere. */
+const choices = [
+  ['dark', 'deep'],
+  ['light', 'paper'],
+  ['auto', 'auto'],
+] as const
+---
+<div class="hb-dtheme" role="group" aria-label="Theme" data-hb-theme>
+  {choices.map(([value, label]) => <button type="button" data-choice={value} aria-pressed="false">{label}</button>)}
+</div>
+<script is:inline>
+  (() => {
+    let stored = ''
+    try {
+      stored = localStorage.getItem('starlight-theme') || ''
+    } catch {}
+    const choice = stored === 'light' || stored === 'dark' ? stored : 'auto'
+    for (const button of document.querySelectorAll('[data-hb-theme] button'))
+      button.setAttribute('aria-pressed', String(button.dataset.choice === choice))
+  })()
+</script>
+<script>
+  import type { TransitionBeforeSwapEvent } from 'astro:transitions/client'
+
+  type Choice = 'dark' | 'light' | 'auto'
+  const key = 'starlight-theme'
+  const light = matchMedia('(prefers-color-scheme: light)')
+  const load = (): Choice => {
+    try {
+      const value = localStorage.getItem(key)
+      return value === 'light' || value === 'dark' ? value : 'auto'
+    } catch {
+      return 'auto'
+    }
+  }
+  const resolved = (choice: Choice) =>
+    choice === 'auto' ? (light.matches ? 'light' : 'dark') : choice
+  const show = (choice: Choice) => {
+    document.documentElement.dataset.theme = resolved(choice)
+    for (const button of document.querySelectorAll<HTMLElement>(
+      '[data-hb-theme] button',
+    ))
+      button.setAttribute(
+        'aria-pressed',
+        String(button.dataset.choice === choice),
+      )
+  }
+  // Bound once, on the document: the switches persist across page swaps, and the drawer's copy
+  // may be new after a page without the tree.
+  document.addEventListener('click', (event) => {
+    const button = (event.target as Element).closest<HTMLElement>(
+      '[data-hb-theme] button',
+    )
+    if (!button) return
+    const choice = (button.dataset.choice as Choice) ?? 'auto'
+    try {
+      localStorage.setItem(key, choice === 'auto' ? '' : choice)
+    } catch {}
+    show(choice)
+  })
+  light.addEventListener('change', () => {
+    if (load() === 'auto') show('auto')
+  })
+  // A swapped page arrives with Starlight's default `data-theme`; it takes the reader's theme
+  // before it is shown, so deep and paper never flash.
+  document.addEventListener('astro:before-swap', (event) => {
+    const { newDocument } = event as TransitionBeforeSwapEvent
+    newDocument.documentElement.dataset.theme = resolved(load())
+  })
+  document.addEventListener('astro:page-load', () => show(load()))
+</script>

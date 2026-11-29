@@ -72,7 +72,7 @@ export async function localReady(
   while (performance.now() < deadline) {
     if (child && child.exitCode !== null)
       throw new Error(
-        `hermitbox stopped during startup; inspect ${join(record.paths.config, 'startup.log')}`,
+        `Hermitbox stopped during startup; inspect ${join(record.paths.config, 'startup.log')}`,
       )
     const identity = supervisor(record)
     if (
@@ -88,7 +88,7 @@ export async function localReady(
     await Bun.sleep(SECOND_MS / 10)
   }
   throw new Error(
-    `hermitbox did not become ready; inspect ${join(record.paths.config, 'startup.log')}`,
+    `Hermitbox did not become ready; inspect ${join(record.paths.config, 'startup.log')}`,
   )
 }
 export async function followLocal(child: Bun.Subprocess) {
@@ -101,7 +101,7 @@ export async function followLocal(child: Bun.Subprocess) {
     const code = await child.exited
     if (code)
       throw new Error(
-        'hermitbox supervisor stopped; inspect its private startup log',
+        'The Hermitbox supervisor stopped; inspect its private startup log',
       )
   } finally {
     process.removeListener('SIGINT', stop)

@@ -50,7 +50,7 @@ const lines = [
   '',
   "Hermitbox's public HTTP API lives under `/v1` on your install's API URL. Authenticate every request with `Authorization: Bearer <key>`; requests and responses are JSON, and exec and logs stream NDJSON.",
   '',
-  'Create, list and revoke keys with `hermitbox key` on the private operator listener; the key chooses the project. See [control/README.md](../control/README.md) for configuration, and the [TypeScript](../sdk/typescript/README.md) and [Python](../sdk/python/README.md) SDKs for examples.',
+  'Create, list and revoke keys with `hermitbox key` on the private operator listener; the key chooses the project. See [control/README.md](../../control/README.md) for configuration, and the [TypeScript](../../sdk/typescript/README.md) and [Python](../../sdk/python/README.md) SDKs for examples.',
   '',
   '## Endpoints',
 ]
@@ -79,7 +79,7 @@ lines.push(
   '',
   '## Requests and errors',
   '',
-  'Requests and responses are defined in [the OpenAPI document](../control/openapi/hermitbox.openapi.json). Exec and logs use `application/x-ndjson`. Exec forwards live agent stdout and stderr chunks, a final exit event, and an error event for a failure after headers.',
+  'Requests and responses are defined in [the OpenAPI document](../../control/openapi/hermitbox.openapi.json). Exec and logs use `application/x-ndjson`. Exec forwards live agent stdout and stderr chunks, a final exit event, and an error event for a failure after headers.',
   '',
   'File writes take JSON `dataBase64`, and reads return a base64 tar archive. File paths are relative to persistent storage.',
   '',
@@ -95,7 +95,7 @@ lines.push(
   '',
   '## Direct sandbox operations',
   '',
-  '`POST /v1/sandboxes/{id}/token` returns a short-lived sandbox capability and agent URL. SDKs cache it and send running processes, terminals, streamed files and runtime expose requests through the edge directly to `/_hermitbox/`. The project key is never sent to the sandbox. See [the agent API](agent.md) for its contract, file URLs, spare ports and network policy.',
+  '`POST /v1/sandboxes/{id}/token` returns a short-lived sandbox capability and agent URL. SDKs cache it and send running processes, terminals, streamed files and runtime expose requests through the edge directly to `/_hermitbox/`. The project key is never sent to the sandbox. See [the agent API](sandbox-agent.md) for its contract, file URLs, spare ports and network policy.',
   '',
   'The `/data/content`, `/data/list` and `/data/stat` routes use the node files feature while compute is stopped or sleeping. Raw content streams as `application/octet-stream`; JSON requests stay bounded.',
   '',
@@ -154,7 +154,7 @@ lines.push(
   'and sent only after the node advertises `wasm-packages`. Names are not URLs or host paths.',
   '',
   'The no-engine image default and measured comparison are in [tiers.md](tiers.md);',
-  '[agentos.md](agentos.md) describes persistence, software distribution and the agentOS boundary.',
+  '[agentos.md](../integrations/agentos.md) describes persistence, software distribution and the agentOS boundary.',
 )
 lines.push(
   '',
@@ -203,7 +203,7 @@ lines.push(
   '',
   'The SDK process handle adds `waitForPort` (HTTP or TCP, path, status and timeout), `waitForLog`, `waitForExit` and `logs`. A deadline is `wait_timeout`; exit before readiness is `process_exited`. `run` and `spawn` accept one-shot stdin text or bytes.',
   '',
-  'Sandbox `processes` and `killAll` inspect and stop owned processes. `shell` opens a serialized stateful pipe session with separate stderr and exact exit codes; `close` ends it. See [agent.md](agent.md) for all versioned routes and budgets.',
+  'Sandbox `processes` and `killAll` inspect and stop owned processes. `shell` opens a serialized stateful pipe session with separate stderr and exact exit codes; `close` ends it. See [agent.md](sandbox-agent.md) for all versioned routes and budgets.',
   '',
   '### Files and Git',
   '',
@@ -256,7 +256,7 @@ lines.push(
   'Create flags include `--name`, `--labels`, `--metadata`, `--env`, `--workdir`, `--user`, `--auto-delete` and `--egress`, or `--spec` JSON. `sandbox ls` accepts `--name`, `--labels` and `--state`, and `events` accepts `--since` and `--follow`. Git uses `repo` by default; `clone --path` changes only that SDK handle.',
 )
 const output = `${lines.join('\n')}\n`,
-  path = new URL('docs/api.md', root)
+  path = new URL('docs/reference/api.md', root)
 if (process.argv[2] === 'generate') writeFileSync(path, output)
 else if (readFileSync(path, 'utf8') !== output)
   throw new Error('API documentation drift')

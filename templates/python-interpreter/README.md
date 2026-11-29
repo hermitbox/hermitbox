@@ -42,7 +42,7 @@ only during wheel download and is not installed in the output image. TLS verific
 
 ## Licences
 
-[The interpreter reference](../../docs/interpreter.md) lists direct versions/licences.
+[The interpreter reference](../../docs/guides/code-interpreter.md) lists direct versions/licences.
 [Python wheel review](../../docs/licences/python-interpreter.json) and
 [base-package review](../../docs/licences/interpreter-base.json) are summarized; full inventories
 and notices remain in the image packages. NumPy/SciPy bundled BLAS/runtime notices remain in their

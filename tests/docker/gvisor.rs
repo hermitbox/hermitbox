@@ -619,7 +619,7 @@ fn percentiles(mut samples: Vec<f64>) -> (f64, f64) {
     (rank(0.5), rank(0.9))
 }
 
-/// The figures for docs/tiers.md: thirty samples each of create to running, an exec of `true`,
+/// The figures for docs/reference/tiers.md: thirty samples each of create to running, an exec of `true`,
 /// a syscall-heavy command and a 16 MiB transfer from the published port, on both engine tiers
 /// of the one runner. Printed as `K26_MEASURE` lines for the job log.
 #[tokio::test]

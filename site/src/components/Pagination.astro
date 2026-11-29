@@ -1,0 +1,12 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-only
+/** The pager (`.hb-pager`): the previous page on the left, the next on the right. A missing side
+ * keeps its empty cell, so the next page stays on the right. */
+const { prev, next } = Astro.locals.starlightRoute.pagination
+---
+{(prev || next) && (
+  <nav class="hb-pager" aria-label="Pages" data-pagefind-ignore>
+    {prev ? <a href={prev.href} rel="prev"><small>← previous</small><b>{prev.label}</b></a> : <a aria-hidden="true"></a>}
+    {next ? <a href={next.href} rel="next"><small>next →</small><b>{next.label}</b></a> : <a aria-hidden="true"></a>}
+  </nav>
+)}

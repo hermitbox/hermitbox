@@ -65,5 +65,5 @@ The patch applies cleanly to the unmodified reference checkout.
 CI builds the refined executable and passes the release's unchanged examples/container Worker,
 Python server and Dockerfile on both engines, n=30 each on the same host and executable profile.
 Backend-start p90 is 154 ms on the local engine and 233 ms through Hermitbox; warm HTTP p90 is
-5.72 and 7.24 ms. See [docker-api.md](../../../docs/docker-api.md) for all samples, costs and the
+5.72 and 7.24 ms. See [docker-api.md](../../../docs/guides/docker-clients.md) for all samples, costs and the
 separate unshipped spike.

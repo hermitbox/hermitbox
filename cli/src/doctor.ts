@@ -58,26 +58,30 @@ function configuredNode() {
   })
 }
 
+/** The flags `doctor` reads; `--fleet` and `--metrics` go to `doctor-metrics.ts`. */
+export const DOCTOR_FLAGS = ['--fleet', '--metrics', '--json'] as const
+const has = (args: string[], name: (typeof DOCTOR_FLAGS)[number]) =>
+  args.includes(name)
+
 export async function doctor(args: string[]) {
-  if (args.includes('--fleet') || args.includes('--metrics'))
-    return doctorMetrics(args)
+  if (has(args, '--fleet') || has(args, '--metrics')) return doctorMetrics(args)
   if (args.some((argument) => argument !== '--json'))
     throw new Error(
-      'usage: hermitbox doctor [--fleet | --metrics URL] [--json]',
+      'Usage: hermitbox doctor [--fleet | --metrics <url>] [--json]',
     )
   const binary =
     probeBinary() ??
     ['/usr/local/bin/hermitboxd'].find((path) => existsSync(path))
   if (!binary)
     throw new Error(
-      'hermitboxd is missing; install hermitbox on this host before running hermitbox doctor',
+      'hermitboxd is missing; install Hermitbox on this host before running hermitbox doctor',
     )
   const config = configuredNode()
   const child = Bun.spawn(
     [
       binary,
       'probe',
-      ...(args.includes('--json') ? ['--json'] : []),
+      ...(has(args, '--json') ? ['--json'] : []),
       ...(config ? ['--config', config] : []),
     ],
     {

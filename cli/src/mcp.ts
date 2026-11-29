@@ -7,7 +7,7 @@ import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/
 import type { Hermitbox } from 'hermitbox'
 import { StatusCodes } from 'http-status-codes'
 import { mcpServer } from './mcp-tools.ts'
-import { option, publicClient, publicCredentials } from './sandbox.ts'
+import { flags, publicClient, publicCredentials } from './sandbox.ts'
 
 export function mcpHttp(client: Hermitbox, port: number, key: string) {
   const expected = Buffer.from(`Bearer ${key}`)
@@ -52,16 +52,19 @@ export function mcpHttp(client: Hermitbox, port: number, key: string) {
       }),
   })
 }
+/** The flags `mcp` reads. */
+export const MCP_FLAGS = ['--http'] as const
+
 export async function mcp(args: string[]) {
   const client = publicClient(),
-    http = option(args, '--http')
+    http = flags(MCP_FLAGS).value(args, '--http')
   if (http !== undefined) {
     const port = Number(http)
     if (!Number.isInteger(port) || port < 1 || port > 65535)
       throw new Error('--http needs a TCP port')
     const server = mcpHttp(client, port, publicCredentials().key)
     console.error(
-      `hermitbox MCP listening on http://127.0.0.1:${server.port}/mcp`,
+      `Hermitbox MCP listening on http://127.0.0.1:${server.port}/mcp`,
     )
   } else {
     await mcpServer(client).connect(new StdioServerTransport())

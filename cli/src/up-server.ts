@@ -26,7 +26,7 @@ import { ensureBucket } from '../../control/src/store-bootstrap.ts'
 import { capabilitySummary, hostProbe } from '../../deploy/host-probe.ts'
 import nodeSchema from '../../openapi/node-writes.openapi.json'
 import { installClientConfig } from './client-config.ts'
-import { option } from './sandbox.ts'
+import { flags } from './sandbox.ts'
 import { apiTlsReady, configureApiTls } from './up-acme.ts'
 import { managedApiTls, pebbleOptions, serverDomain } from './up-acme-config.ts'
 import {
@@ -50,7 +50,10 @@ import {
   namespaceProfileUndo,
   reconcileNamespaceProfile,
 } from './up-namespaces.ts'
+import { UP_FLAGS } from './up-preset.ts'
 import { container, nodeUnits, service } from './up-units.ts'
+
+const flag = flags(UP_FLAGS)
 
 export const runInstallCommand = async (
   args: string[],
@@ -274,12 +277,12 @@ async function installServerAssets(assets: string) {
   }
 }
 export async function up(args: string[]) {
-  const saved = args.includes('--check')
+  const saved = flag.has(args, '--check')
     ? {}
     : readEnvironment('/etc/hermitbox/control.env')
-  const image = args.includes('--image')
+  const image = flag.has(args, '--image')
   const domain = serverDomain(
-    option(args, '--domain') ??
+    flag.value(args, '--domain') ??
       saved.HERMITBOX_PUBLIC_DOMAIN ??
       process.env.HERMITBOX_DOMAIN ??
       'localhost',
@@ -296,9 +299,9 @@ export async function up(args: string[]) {
   const plan = upPlan(domain)
   if (!(plan.architecture in RELEASE_MACHINES))
     throw new Error(
-      `This release is built for x86_64 and aarch64; detected ${plan.architecture}. Run hermitbox on one of them`,
+      `This release is built for x86_64 and aarch64; detected ${plan.architecture}. Run Hermitbox on one of them`,
     )
-  if (args.includes('--check')) {
+  if (flag.has(args, '--check')) {
     if (!image) return plan
     const { reference, origin } = imageChoice(args)
     // Check mode reads nothing remote: the release's digest is resolved and verified at install.
@@ -309,7 +312,7 @@ export async function up(args: string[]) {
     }
   }
   if (!plan.linux)
-    throw new Error('Linux is required; run hermitbox on a Linux host')
+    throw new Error('Linux is required; run Hermitbox on a Linux host')
   if (!plan.systemd)
     throw new Error(
       'A systemd host is required by this installer; run the release image with docker run instead',
@@ -323,7 +326,7 @@ export async function up(args: string[]) {
   // Version probes execute from a private directory on the server binary filesystem (tmp may be noexec).
   prepareDirectory('/opt/hermitbox', 0o755)
   const { changed, hasVmDescriptor } = await withServerRelease(
-    option(args, '--from-dir'),
+    flag.value(args, '--from-dir'),
     '/opt/hermitbox',
     installServerAssets,
   )

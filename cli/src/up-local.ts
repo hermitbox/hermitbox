@@ -10,7 +10,7 @@ import {
   retainBundle,
   stageBundle,
 } from './bundle-install.ts'
-import { option } from './sandbox.ts'
+import { flags } from './sandbox.ts'
 import {
   activateCli,
   localDirectories,
@@ -37,13 +37,15 @@ import {
   writeInstallation,
 } from './up-local-record.ts'
 import { containerPaths, userPaths } from './up-paths.ts'
-import type { Preset } from './up-preset.ts'
+import { type Preset, UP_FLAGS } from './up-preset.ts'
 import {
   prepareUserUnit,
   startUserUnit,
   stopUserUnit,
   userUnit,
 } from './up-user-unit.ts'
+
+const flag = flags(UP_FLAGS)
 
 export function localPaths(preset: Preset) {
   return preset === 'user' ? userPaths() : containerPaths()
@@ -57,7 +59,7 @@ export async function runInstalled(preset: Preset) {
   try {
     const record = readInstallation(paths)
     if (!record) throw new Error('No managed installation; run hermitbox up')
-    if (supervisor(record)) throw new Error('hermitbox is already running')
+    if (supervisor(record)) throw new Error('Hermitbox is already running')
     localDirectories(paths)
     child = launchLocal(record)
     await localReady(record, child)
@@ -156,7 +158,7 @@ export async function upLocal(
       }
     } else {
       localDirectories(paths)
-      const source = option(args, '--from-dir')
+      const source = flag.value(args, '--from-dir')
       const selected = await selectedRelease(upgrading, source)
       const staged = await stageBundle(paths, { source, ...selected })
       try {

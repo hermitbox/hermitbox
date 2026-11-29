@@ -7,6 +7,7 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { docsSchema } from '@astrojs/starlight/schema'
 import { glob } from 'astro/loaders'
+import { z } from 'astro/zod'
 import {
   callerBlocks,
   root,
@@ -24,7 +25,11 @@ const canonical = glob({
 })
 export const collections = {
   docs: defineCollection({
-    schema: docsSchema(),
+    // `agent`: the page's "let your agent do it" prompt (site/tools/sources.ts requires one on
+    // every task page). Frontmatter only, so the canonical body is unchanged.
+    schema: docsSchema({
+      extend: z.object({ agent: z.string().trim().min(1).optional() }),
+    }),
     loader: {
       name: 'hermitbox-canonical-docs',
       async load(context) {

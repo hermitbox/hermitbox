@@ -49,7 +49,7 @@ crate = "webpki-roots@1.0.11"
 allow = ["CDLA-Permissive-2.0"]
 
 # The Jupyter client's unmodified directory-discovery dependency is file-level copyleft.
-# Its upstream source and licence are linked in docs/interpreter.md; no source is vendored.
+# Its upstream source and licence are linked in docs/guides/code-interpreter.md; no source is vendored.
 [[licenses.exceptions]]
 crate = "option-ext@0.2.0"
 allow = ["MPL-2.0"]

@@ -2,7 +2,151 @@
 
 import starlight from '@astrojs/starlight'
 import { defineConfig } from 'astro/config'
+import {
+  codeFrame,
+  deepWater,
+  hastPlugins,
+  mdastPlugins,
+} from './src/markdown.ts'
+import { checkSidebarIcons } from './src/tree-icons.ts'
+import { designAsset } from './tools/design.ts'
 import { address, base, version } from './tools/settings.ts'
+
+// A newcomer's path first (introduction, getting started, concepts), then tasks, the
+// agents and frameworks Hermitbox plugs into, where to host it, and the reference.
+// Each entry's icon is in src/tree-icons.ts, and the build stops on an entry without one.
+const sidebar = [
+  { label: 'Introduction', link: '/' },
+  {
+    label: 'Get started',
+    items: [
+      { label: 'Quickstart', link: '/get-started/quickstart/' },
+      { label: 'Install', link: '/get-started/install/' },
+      { label: 'Connect your agent', link: '/get-started/agents/' },
+      {
+        label: 'Connect from code',
+        items: [
+          { label: 'Choose a caller', link: '/get-started/connect/' },
+          { label: 'TypeScript', link: '/get-started/typescript/' },
+          { label: 'Python', link: '/get-started/python/' },
+          { label: 'CLI', link: '/get-started/cli/' },
+          { label: 'HTTP', link: '/get-started/http/' },
+        ],
+      },
+    ],
+  },
+  {
+    label: 'Concepts',
+    items: [
+      { label: 'Sandboxes', link: '/concepts/sandboxes/' },
+      { label: 'Lifecycle', link: '/concepts/lifecycle/' },
+      { label: 'Isolation tiers', link: '/concepts/isolation/' },
+      { label: 'Templates', link: '/concepts/templates/' },
+      { label: 'Nodes and fleet', link: '/concepts/fleet/' },
+      { label: 'Security model', link: '/concepts/security/' },
+    ],
+  },
+  {
+    label: 'Guides',
+    items: [
+      { label: 'Run code', link: '/guides/code-interpreter/' },
+      {
+        label: 'Browser and desktop',
+        link: '/guides/browser-and-desktop/',
+      },
+      { label: 'Virtual machines', link: '/guides/virtual-machines/' },
+      {
+        label: 'Templates from code',
+        link: '/guides/templates-from-code/',
+      },
+      { label: 'Webhooks', link: '/guides/webhooks/' },
+      { label: 'Docker clients', link: '/guides/docker-clients/' },
+      { label: 'Add machines', link: '/guides/add-machines/' },
+      { label: 'Operate a fleet', link: '/guides/operate/' },
+    ],
+  },
+  {
+    label: 'Integrations',
+    items: [
+      {
+        label: 'Agents',
+        items: [
+          { label: 'Claude', link: '/integrations/claude/' },
+          { label: 'Cursor', link: '/integrations/cursor/' },
+          { label: 'VS Code', link: '/integrations/vscode/' },
+          { label: 'Codex', link: '/integrations/codex/' },
+          { label: 'ChatGPT', link: '/integrations/chatgpt/' },
+          { label: 'Any MCP client', link: '/integrations/mcp/' },
+        ],
+      },
+      {
+        label: 'Frameworks',
+        items: [
+          {
+            label: 'GitHub Actions',
+            link: '/integrations/github-actions/',
+          },
+          { label: 'Rivet', link: '/integrations/rivet/' },
+          {
+            label: 'Rivet agent harness',
+            link: '/integrations/rivet-harness/',
+          },
+          { label: 'agentOS', link: '/integrations/agentos/' },
+        ],
+      },
+    ],
+  },
+  {
+    label: 'Hosting',
+    items: [
+      { label: 'Choose where', link: '/hosting/' },
+      { label: 'Railway', link: '/hosting/railway/' },
+      { label: 'Render', link: '/hosting/render/' },
+      { label: 'Fly.io', link: '/hosting/fly/' },
+      { label: 'Koyeb', link: '/hosting/koyeb/' },
+      { label: 'Coolify', link: '/hosting/coolify/' },
+      { label: 'DigitalOcean', link: '/hosting/digitalocean/' },
+      { label: 'Your own machine', link: '/hosting/own-machine/' },
+      { label: 'Server with root', link: '/hosting/server/' },
+      { label: 'Release image', link: '/hosting/container/' },
+    ],
+  },
+  {
+    label: 'Reference',
+    items: [
+      { label: 'TypeScript SDK', link: '/sdk/typescript/' },
+      { label: 'Python SDK', link: '/sdk/python/' },
+      { label: 'CLI', link: '/reference/cli/' },
+      { label: 'HTTP API', link: '/reference/api/' },
+      { label: 'MCP tools', link: '/reference/mcp/' },
+      { label: 'Tiers in depth', link: '/reference/tiers/' },
+      { label: 'Capabilities', link: '/reference/capabilities/' },
+      {
+        label: 'Host capabilities',
+        link: '/reference/host-capabilities/',
+      },
+      {
+        label: 'Internals',
+        collapsed: true,
+        items: [
+          { label: 'Architecture', link: '/reference/architecture/' },
+          { label: 'Threat model', link: '/reference/threat-model/' },
+          { label: 'Node protocol', link: '/reference/protocol/' },
+          { label: 'Sandbox agent', link: '/reference/sandbox-agent/' },
+          { label: 'Process tier', link: '/reference/process-tier/' },
+          { label: 'Network policy', link: '/reference/bpf/' },
+          { label: 'Store leases', link: '/reference/store-lease/' },
+          { label: 'Speed', link: '/reference/speed/' },
+          { label: 'Edge', link: '/reference/edge/' },
+          { label: 'Decisions', link: '/decisions/' },
+          { label: 'Upstream patches', link: '/upstream/open-orange/' },
+        ],
+      },
+      { label: 'All documentation', link: '/reference/' },
+    ],
+  },
+]
+checkSidebarIcons(sidebar)
 
 export default defineConfig({
   site: address.origin,
@@ -10,74 +154,79 @@ export default defineConfig({
   outDir: `./dist/v${version}`,
   trailingSlash: 'always',
   build: { inlineStylesheets: 'always' },
+  // Links load on hover, and the client router swaps only what changes between pages.
+  prefetch: { prefetchAll: true, defaultStrategy: 'hover' },
+  // Code is deep water in both themes, in the design system's code tokens and code frame.
+  markdown: {
+    shikiConfig: { theme: deepWater, transformers: [codeFrame] },
+  },
   integrations: [
+    {
+      // Before Starlight, so the asides claim their directives before Starlight restores the rest.
+      name: 'hermitbox-docs-markdown',
+      hooks: {
+        'astro:config:setup': ({ config }) => {
+          const processor = config.markdown.processor as
+            | {
+                name: string
+                options: { mdastPlugins: unknown[]; hastPlugins: unknown[] }
+              }
+            | undefined
+          if (processor?.name !== 'satteri')
+            throw new Error('The docs expect the satteri Markdown processor')
+          processor.options.mdastPlugins.push(...mdastPlugins)
+          processor.options.hastPlugins.push(...hastPlugins)
+        },
+      },
+    },
     starlight({
       title: 'Hermitbox',
       description: 'Sandboxes on Linux hosts you own.',
       favicon: '/favicon.svg',
       customCss: ['./src/style.css'],
-      // The design system, vendored unchanged under public/design-system/ (design-system.lock.json).
+      // The design system, vendored unchanged under public/design-system/ (design-system.lock.json),
+      // each address versioned by its digest.
       head: [
         {
           tag: 'link',
-          attrs: { rel: 'stylesheet', href: `${base}design-system/tokens.css` },
+          attrs: { rel: 'stylesheet', href: designAsset('tokens.css') },
         },
         {
           tag: 'link',
           attrs: {
             rel: 'stylesheet',
-            href: `${base}design-system/components/bundle.css`,
+            href: designAsset('components/bundle.css'),
+          },
+        },
+        {
+          tag: 'script',
+          attrs: {
+            src: designAsset('components/bundle.js'),
+            defer: true,
           },
         },
       ],
+      // The design system's docs parts (Docs › Foundations and Content) in place of Starlight's.
       components: {
+        ContentPanel: './src/components/ContentPanel.astro',
         Footer: './src/components/Footer.astro',
         Head: './src/components/Head.astro',
+        Header: './src/components/Header.astro',
+        Hero: './src/components/Hero.astro',
+        MarkdownContent: './src/components/MarkdownContent.astro',
+        PageFrame: './src/components/PageFrame.astro',
+        PageSidebar: './src/components/PageSidebar.astro',
+        PageTitle: './src/components/PageTitle.astro',
+        Pagination: './src/components/Pagination.astro',
+        Search: './src/components/Search.astro',
+        Sidebar: './src/components/Sidebar.astro',
         SiteTitle: './src/components/SiteTitle.astro',
+        TableOfContents: './src/components/TableOfContents.astro',
+        ThemeSelect: './src/components/ThemeSelect.astro',
+        TwoColumnContent: './src/components/TwoColumnContent.astro',
       },
-      // Code is deep water in both themes, square, in the design system's mono.
-      expressiveCode: {
-        themes: ['github-dark-default'],
-        styleOverrides: {
-          borderRadius: '0',
-          borderColor: 'var(--border-strong)',
-          codeBackground: 'var(--code-bg)',
-          codeFontFamily: 'var(--font-mono)',
-          uiFontFamily: 'var(--font-mono)',
-          frames: {
-            editorTabBarBackground: 'var(--surface-sunk)',
-            terminalTitlebarBackground: 'var(--surface-sunk)',
-          },
-        },
-      },
-      sidebar: [
-        { label: 'Use with your agent', link: '/agents/' },
-        {
-          label: 'Host Hermitbox',
-          items: [
-            { label: 'Overview', link: '/hosting/' },
-            { autogenerate: { directory: 'host' } },
-          ],
-        },
-        {
-          label: 'Connect',
-          items: [
-            { label: 'Choose a caller', link: '/connect/' },
-            { autogenerate: { directory: 'connect' } },
-          ],
-        },
-        {
-          label: 'Reference',
-          items: [
-            { label: 'All documentation', link: '/reference/' },
-            { label: 'Tiers', link: '/tiers/' },
-            { label: 'API', link: '/api/' },
-            { label: 'MCP', link: '/mcp/' },
-            { label: 'TypeScript SDK', link: '/sdk/typescript/' },
-            { label: 'Python SDK', link: '/sdk/python/' },
-          ],
-        },
-      ],
+      expressiveCode: false,
+      sidebar,
     }),
   ],
 })

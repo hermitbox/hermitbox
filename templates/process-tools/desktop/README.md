@@ -12,4 +12,4 @@ Parts (`desktop/`):
 - `protocol.json`: private adapter paths and websockify's documented Unix target marker.
 - `ssh-shell`: enter the existing embedded shell with inherited guest restrictions.
 
-See [native tools](../../../docs/native-tools.md) for the desktop tool and its host policy.
+See [native tools](../../../docs/guides/browser-and-desktop.md) for the desktop tool and its host policy.

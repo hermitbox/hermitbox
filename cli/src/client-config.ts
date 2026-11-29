@@ -17,6 +17,8 @@ import {
 import { homedir } from 'node:os'
 import { dirname, isAbsolute, join } from 'node:path'
 
+/** The verbs `hermitbox config` answers. */
+export const CONFIG_VERBS = ['key'] as const
 export type ClientConfig = { url: string; key: string }
 function parseConfig(value: unknown): ClientConfig {
   if (

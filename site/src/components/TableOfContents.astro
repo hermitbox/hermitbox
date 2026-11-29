@@ -1,0 +1,29 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-only
+/** "On this page" as the design system's depth gauge (`.hb-depth`): a dotted line with metre
+ * marks that Hermitbox.depth fills, and the running crab on the section being read. */
+import { twinPath } from '../../tools/llms.ts'
+import { pageId } from '../page.ts'
+
+type Item = { depth: number; slug: string; text: string; children: Item[] }
+const route = Astro.locals.starlightRoute
+const flat = (items: Item[]): Item[] =>
+  items.flatMap((item) => [item, ...flat(item.children)])
+const items = route.toc ? flat(route.toc.items as Item[]) : []
+const top = route.toc?.minHeadingLevel ?? 2
+---
+{route.toc && (
+  <nav class="hb-depth" aria-label="On this page" data-hb-depth>
+    <div class="hb-depth__hd"><span>on this page</span><span>depth</span></div>
+    <div class="hb-depth__track">
+      <ol>
+        {items.map((item) => <li class:list={{ sub: item.depth > top }}><a href={`#${item.slug}`}><span class="d"></span><span class="t">{item.text}</span></a></li>)}
+      </ol>
+      <i class="hb-pip hb-depth__crab" data-state="running" aria-hidden="true"></i>
+    </div>
+    <div class="hb-depth__foot">
+      <a href={twinPath(pageId(route))}>this page as markdown</a>
+      <a href="#_top">back to the surface ↑</a>
+    </div>
+  </nav>
+)}

@@ -24,7 +24,7 @@ hermitbox template create node-interpreter --image alpine:hermitbox-node-interpr
 ```
 
 Released image: `ghcr.io/hermitbox/hermitbox-node-interpreter:<version>`. See
-[interpreter usage and maintenance limits](../../docs/interpreter.md).
+[interpreter usage and maintenance limits](../../docs/guides/code-interpreter.md).
 
 ## Contents
 
