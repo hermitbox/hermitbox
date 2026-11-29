@@ -13,7 +13,7 @@ async def items(value):
     if hasattr(value,'__aiter__'):return [item async for item in value]
     return list(value)
 class Peer:
-    def __init__(self):self.calls=[];self.state='sleeping';self.command=[];self.files={};self.archives={};self.failure=None;self.max_exec=None;self.version=2;self.isolation='container';self.restarting=0
+    def __init__(self):self.calls=[];self.state='sleeping';self.command=[];self.files={};self.archives={};self.failure=None;self.max_exec=None;self.version=2;self.isolation='container';self.restarting=0;self.slow_tokens=0
     def view(self):return dict(VIEW,state=self.state,name='named',labels={'role':'agent'},workdir='/data',isolation=self.isolation)
     def exited(self):
         """A step that hangs: the agent ends it at its deadline and reports so."""
@@ -31,6 +31,8 @@ class Peer:
             if self.failure == 'read_timeout':
                 raise httpx.ReadTimeout('Timed out reading the new sandbox preview', request=request)
             return response({'url': 'https://box-3000.test'})
+        if path.endswith('/token') and self.slow_tokens:
+            self.slow_tokens-=1;return response({'error':{'code':'not_running','message':'Agent route did not become ready (502)'}},HTTPStatus.CONFLICT)
         if path.endswith('/token'):return response(dict(url='http://agent.test',token='scoped',expiresAt=9999999999,epoch=1,maxExecSeconds=self.max_exec))
         if path=='/_hermitbox/health':
             if self.restarting:
@@ -123,6 +125,13 @@ class Field(unittest.IsolatedAsyncioTestCase):
             self.assertIsNone(stopped.preview_url)
             ports = [entry for entry in peer.calls[before:] if entry[0] == '/_hermitbox/ports']
             self.assertEqual(len(ports), 1)
+        await self.both(exercise)
+
+    async def test_preview_waits_for_a_new_agent(self):
+        async def exercise(client, peer):
+            peer.slow_tokens = 2
+            box = await take(client.sandbox(template='project'))
+            self.assertEqual(box.preview_url, 'https://box-3000.test')
         await self.both(exercise)
 
     async def test_processes(self):
