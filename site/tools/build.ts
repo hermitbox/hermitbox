@@ -3,7 +3,8 @@
  * Parts (tools/): sources.ts owns canonical parity; settings.ts owns version/address;
  * html.ts owns parsed links/export; artifact.ts owns hashes/provenance; notices.ts retains legal text;
  * llms.ts writes llms.txt, llms-full.txt and each page's Markdown twin; design.ts checks the vendored
- * design system; publish.ts owns immutable exports;
+ * design system; logos.ts makes and checks the sidebar's product logos; publish.ts owns immutable
+ * exports;
  * build.ts orchestrates checks. This command never publishes. */
 import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -17,10 +18,12 @@ import {
   rewriteSourceLinks,
 } from './html.ts'
 import { writeLlms } from './llms.ts'
+import { checkLogos } from './logos.ts'
 import { writeNotices } from './notices.ts'
 import { address, base, version } from './settings.ts'
 import { root, site } from './sources.ts'
 
+checkLogos()
 rmSync(join(site, '.astro/collections'), { recursive: true, force: true })
 rmSync(join(site, 'dist'), { recursive: true, force: true })
 rmSync(join(site, 'review'), { recursive: true, force: true })

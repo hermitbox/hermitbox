@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 /** The docs sidebar's icons: the design system's map of a 12×12 pixel icon for every section,
  * subsection and page (Docs › Foundations), each path copied verbatim from its Icons set (version
- * 1795926634-148a), and the check that fails the build when a sidebar entry has none. A page the
- * map doesn't name takes its section's icon. Not for drawing new icons, which the design system
- * does, and not for the sidebar's order or labels, which astro.config.ts holds. */
+ * 1795926634-148a), the product logos some integration and hosting pages show instead (logos.ts,
+ * made by tools/logos.ts), and the check that fails the build when a sidebar entry has none. A
+ * page the map doesn't name takes its section's icon. Not for drawing new icons, which the design
+ * system does, and not for the sidebar's order or labels, which astro.config.ts holds. */
+import { logoIcons } from './logos.ts'
 
 /** Each icon's pixel path, by its name in the design system. */
 export const treeIcons = {
@@ -89,7 +91,9 @@ export const treeIcons = {
   webhook:
     'M4 1h4v1h-4zM3 2h1v1h-1zM8 2h1v1h-1zM3 3h1v1h-1zM8 3h1v1h-1zM4 4h1v1h-1zM7 4h1v1h-1zM5 5h2v1h-2zM4 6h1v1h-1zM7 6h1v1h-1zM0 7h2v1h-2zM3 7h1v1h-1zM8 7h1v1h-1zM10 7h2v1h-2zM0 8h3v1h-3zM9 8h3v1h-3zM0 9h2v1h-2zM10 9h2v1h-2z',
 } as const
-export type TreeIcon = keyof typeof treeIcons
+/** Every name a sidebar entry may take: the design system's icons and the product logos. */
+const sidebarIcons: Record<string, string> = { ...treeIcons, ...logoIcons }
+export type TreeIcon = keyof typeof treeIcons | keyof typeof logoIcons
 
 /** Sections and subsections, by their label in the sidebar. */
 export const groupIcons: Record<string, TreeIcon> = {
@@ -104,7 +108,8 @@ export const groupIcons: Record<string, TreeIcon> = {
   Reference: 'api',
   Internals: 'settings',
 }
-/** Pages, by route. Agent pages use `agent` and hosting pages `cloud`, never a company's logo. */
+/** Pages, by route. A product's page shows its logo where its owner's terms allow a pixel
+ * rendering (docs/decisions.md); the others keep `agent`, `cloud` or their own design icon. */
 export const pageIcons: Record<string, TreeIcon> = {
   index: 'home',
   'get-started/quickstart': 'bolt',
@@ -130,7 +135,7 @@ export const pageIcons: Record<string, TreeIcon> = {
   'guides/add-machines': 'server-plus',
   'guides/operate': 'metrics',
   'integrations/claude': 'agent',
-  'integrations/cursor': 'agent',
+  'integrations/cursor': 'cursor',
   'integrations/vscode': 'agent',
   'integrations/codex': 'agent',
   'integrations/chatgpt': 'agent',
@@ -144,7 +149,7 @@ export const pageIcons: Record<string, TreeIcon> = {
   'hosting/render': 'cloud',
   'hosting/fly': 'cloud',
   'hosting/koyeb': 'cloud',
-  'hosting/coolify': 'cloud',
+  'hosting/coolify': 'coolify',
   'hosting/digitalocean': 'cloud',
   'hosting/own-machine': 'desktop',
   'hosting/server': 'key',
@@ -185,8 +190,9 @@ export const pageIcon = (
   pages: Record<string, string> = pageIcons,
 ) => (pages[route] as TreeIcon | undefined) ?? section
 
-/** Every group and every page the sidebar lists resolves to an icon of the design system's, and
- * the map names nothing the sidebar doesn't list. The failure names each entry. */
+/** Every group and every page the sidebar lists resolves to an icon of the design system's or a
+ * product logo, and the map names nothing the sidebar doesn't list. The failure names each
+ * entry. */
 export function checkSidebarIcons(
   sidebar: Item[],
   map: { groups: Record<string, string>; pages: Record<string, string> } = {
@@ -198,7 +204,7 @@ export function checkSidebarIcons(
   const routes = new Set<string>()
   const labels = new Set<string>()
   const known = (icon: string | undefined) =>
-    icon !== undefined && icon in treeIcons
+    icon !== undefined && Object.hasOwn(sidebarIcons, icon)
   const walk = (items: Item[], section?: TreeIcon) => {
     for (const item of items) {
       if ('items' in item) {
@@ -225,6 +231,6 @@ export function checkSidebarIcons(
     throw new Error(`Sidebar entries without an icon: ${problems.join(', ')}`)
 }
 
-/** An icon as inline SVG, drawn in the current colour. */
+/** An icon or a logo as inline SVG, drawn in the current colour like every other icon. */
 export const treeIcon = (name: TreeIcon) =>
-  `<svg class="hb-icon" width="12" height="12" viewBox="0 0 12 12" shape-rendering="crispEdges" aria-hidden="true"><path fill="currentColor" d="${treeIcons[name]}"/></svg>`
+  `<svg class="hb-icon" width="12" height="12" viewBox="0 0 12 12" shape-rendering="crispEdges" aria-hidden="true"><path fill="currentColor" d="${sidebarIcons[name]}"/></svg>`

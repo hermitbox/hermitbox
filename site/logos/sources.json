@@ -1,0 +1,16 @@
+{
+  "coolify": {
+    "file": "coolify.svg",
+    "sha256": "798599776bda5ab04512ba16311dc6ff9e17a94f0f20deb35d51907977dbacb9",
+    "source": "https://github.com/coollabsio/coolify/blob/f55221789d0f39a1157de2e4728b5538cb916d33/public/coolify-logo-monochrome.svg (Apache-2.0)",
+    "read": "2026-11-29",
+    "threshold": 0.5
+  },
+  "cursor": {
+    "file": "cursor.svg",
+    "sha256": "c483c02f78eb2619778fdd959e72a9adfac4844854472cd2653d4cbfd60e4d71",
+    "source": "https://cursor.com/brand, brand assets zip (sha256 97488a7751914e60f9ff532bc33810cdeaebdddc017548abe6ca2bc29bbc3928), General Logos/Cube/SVG/CUBE_2D_LIGHT.svg",
+    "read": "2026-11-29",
+    "threshold": 0.4
+  }
+}
