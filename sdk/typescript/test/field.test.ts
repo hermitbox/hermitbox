@@ -119,6 +119,7 @@ function peer(version = 2, isolation: 'container' | 'wasm' = 'container') {
   let failure: string | undefined
   let restarting = 0
   let dropping = 0
+  let slowTokens = 0
   let maxExecSeconds: number | null = null
   const view = () => ({
     id: 'box',
@@ -146,6 +147,18 @@ function peer(version = 2, isolation: 'container' | 'wasm' = 'container') {
         expect(new Headers(init?.headers).get('authorization')).toBe(
           'Bearer scoped',
         )
+      if (path.endsWith('/token') && slowTokens > 0) {
+        slowTokens--
+        return Response.json(
+          {
+            error: {
+              code: 'not_running',
+              message: 'Agent route did not become ready (502)',
+            },
+          },
+          { status: StatusCodes.CONFLICT },
+        )
+      }
       if (path.endsWith('/token'))
         return Response.json({
           url: 'http://agent.test',
@@ -344,6 +357,9 @@ function peer(version = 2, isolation: 'container' | 'wasm' = 'container') {
     },
     drop: (starts: number) => {
       dropping = starts
+    },
+    slowToken: (answers: number) => {
+      slowTokens = answers
     },
   }
 }
@@ -705,4 +721,11 @@ test('a preview check cut off by a restart runs again', async () => {
       (call) => call.path === '/_hermitbox/processes' && call.method === 'POST',
     ),
   ).toHaveLength(3)
+})
+
+test("a preview waits while control says a new sandbox's agent isn't ready", async () => {
+  const p = peer()
+  p.slowToken(2)
+  const box = await p.client.sandbox({ template: 'project' })
+  expect(box.previewUrl).toBe('https://box-3000.test')
 })

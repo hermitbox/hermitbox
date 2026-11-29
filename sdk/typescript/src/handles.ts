@@ -50,10 +50,11 @@ export function makeOptions(options: SandboxOptions): MakeRequest {
   }
 }
 /** While a sandbox restarts, the edge answers that its agent is unavailable, or the connection to
- * it drops. */
+ * it drops; control, asked for the agent's token, says its route isn't ready yet. */
 function restarting(error: unknown) {
   return (
     error instanceof TypeError ||
+    (error instanceof HermitboxError && error.code === 'not_running') ||
     (error instanceof DOMException && error.name === 'TimeoutError') ||
     (error instanceof HermitboxError &&
       [
@@ -183,17 +184,20 @@ export class Sandbox {
           sandboxId: this.id,
         },
       )
-    const limit = await this.execLimitSeconds()
-    const timeout = Math.min(
-      limit ?? SDK_DEFAULTS.templateStepTimeoutSeconds,
+    const started = Date.now()
+    const asked = Math.min(
       SDK_DEFAULTS.templateStepTimeoutSeconds,
       options.timeout === undefined
         ? SDK_DEFAULTS.templateStepTimeoutSeconds
         : seconds(options.timeout),
     )
+    // A new or restarted sandbox's agent can take a while to answer, and its token with it.
+    await this.answering(started + asked * SDK_DEFAULTS.secondMs)
+    const limit = await this.execLimitSeconds()
+    const timeout = Math.min(limit ?? asked, asked)
     // A sandbox that restarts as this runs (a snapshot, a fork's first start) cuts the check off:
     // wait for its agent and check again, within the same time.
-    const deadline = Date.now() + timeout * SDK_DEFAULTS.secondMs
+    const deadline = started + timeout * SDK_DEFAULTS.secondMs
     for (;;) {
       await this.answering(deadline)
       let result: RunResult
