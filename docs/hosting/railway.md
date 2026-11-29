@@ -1,9 +1,9 @@
 ---
 title: Host on Railway
-description: Deploy Hermitbox on Railway as one service with one state volume, from Template Composer fields.
+description: Deploy Hermitbox on Railway from its published template, as one service with one state volume.
 agent: >-
-  Deploy Hermitbox on Railway as one service with one state volume. Use the values from the
-  Railway fields file the page links. If you can't act in my Railway account, walk me through each
+  Deploy Hermitbox on Railway from its published template, https://railway.com/deploy/hermitbox,
+  as one service with one state volume. If you can't act in my Railway account, walk me through each
   step in its dashboard. Then check that `/healthz` answers `"status":"ok"`, have me take the key
   from the service's variables or its first log, set `HERMITBOX_API_URL` and `HERMITBOX_API_KEY`
   privately for the CLI, and run `hermitbox run -- echo hello`. Never copy the key into a file or
@@ -12,13 +12,18 @@ agent: >-
 
 # Host on Railway
 
-Deploy Hermitbox on Railway as one service with one state volume. The
-[Railway fields](../../deploy/platforms/railway/template.md) list every value to paste.
+Deploy Hermitbox on Railway as one service with one state volume.
 
-A published Railway template for Hermitbox doesn't exist yet. Railway templates are owned by an
-account, so you create the service from those fields yourself.
+[![Deploy on Railway](https://railway.com/button.svg)](https://railway.com/deploy/hermitbox)
 
-## Create the service
+The published template sets every value in the
+[Railway fields](../../deploy/platforms/railway/template.md) and generates the first API key.
+After it deploys, give the service 2 GiB of memory to start, then
+[verify the service](#verify-the-service).
+
+## Create the service yourself
+
+Without the template:
 
 1. In Railway's Template Composer, or in a new project, add one service from the image the
    [Railway fields](../../deploy/platforms/railway/template.md) name, with one replica.
