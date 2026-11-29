@@ -4,15 +4,20 @@
  * control/e2e/app-builder.e2e.test.ts runs the whole builder against a real deployment. */
 import { expect, test } from 'bun:test'
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import type { Sandbox } from 'hermitbox'
 import { agentTurn, chooseAgent, readStep } from '../agents.ts'
+import { exportGit } from '../inspect.ts'
+import type { Project } from '../project.ts'
 import { Store } from '../store.ts'
 
 test('the agent is the one named, else the first whose key is set, else the scripted one', () => {
@@ -118,5 +123,66 @@ test('records survive a restart of the builder', () => {
     expect(new Store<{ n: number }>(path).get('a')).toEqual({ n: 1 })
   } finally {
     rmSync(directory, { recursive: true, force: true })
+  }
+})
+
+/** A sandbox stand-in whose commands and files are a local directory's. */
+function localBox(root: string) {
+  return {
+    files: {
+      mkdir: async (path: string) =>
+        mkdirSync(join(root, path), { recursive: true }),
+      delete: async (path: string) => rmSync(join(root, path)),
+    },
+    run: async (command: string[]) => {
+      const done = Bun.spawnSync(command, { cwd: root })
+      return {
+        code: done.exitCode,
+        stdout: done.stdout.toString(),
+        stderr: done.stderr.toString(),
+      }
+    },
+    readBytes: async (path: string) => readFileSync(join(root, path)),
+  } as unknown as Sandbox
+}
+const project = {
+  name: 'Groceries',
+  versions: [{ n: 1, prompt: 'Make a list' }],
+} as Project
+
+test("the export leaves the sandbox's git, packages and hooks behind, and refuses links", async () => {
+  const root = mkdtempSync(join(tmpdir(), 'app-builder-export-'))
+  try {
+    mkdirSync(join(root, 'src'))
+    writeFileSync(join(root, 'src/App.jsx'), 'export default 1\n')
+    mkdirSync(join(root, 'node_modules/x'), { recursive: true })
+    writeFileSync(join(root, 'node_modules/x/index.js'), '')
+    mkdirSync(join(root, '.git/hooks'), { recursive: true })
+    const marker = join(root, 'hook-ran')
+    writeFileSync(
+      join(root, '.git/hooks/pre-commit'),
+      `#!/bin/sh\ntouch ${marker}\n`,
+      {
+        mode: 0o755,
+      },
+    )
+    const done = await exportGit(localBox(root), project)
+    const clone = join(root, 'clone')
+    expect(
+      Bun.spawnSync(['git', 'clone', '-q', done.bundle, clone]).exitCode,
+    ).toBe(0)
+    const files = Bun.spawnSync([
+      'git',
+      '-C',
+      clone,
+      'ls-files',
+    ]).stdout.toString()
+    expect(files.trim().split('\n')).toEqual(['src/App.jsx'])
+    expect(existsSync(marker)).toBe(false)
+    rmSync(clone, { recursive: true })
+    symlinkSync('/etc/passwd', join(root, 'src/link'))
+    await expect(exportGit(localBox(root), project)).rejects.toThrow('links')
+  } finally {
+    rmSync(root, { recursive: true, force: true })
   }
 })

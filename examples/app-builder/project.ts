@@ -252,6 +252,21 @@ export class Builder {
   /** Step back: the project continues from a fork of that version. The sandbox it leaves is
    * stopped, not deleted, since it holds the snapshots of the versions made in it. */
   async restore(id: string, n: number) {
+    // A turn and a restore both move the project to another sandbox; one at a time.
+    if (this.#busy.has(id))
+      throw new HermitboxError(
+        StatusCodes.CONFLICT,
+        'busy',
+        'This project is building; step back when it is done',
+      )
+    this.#busy.add(id)
+    try {
+      return await this.restoring(id, n)
+    } finally {
+      this.#busy.delete(id)
+    }
+  }
+  private async restoring(id: string, n: number) {
     const project = this.get(id)
     const { snapshot } = await this.snapshotOf(project, n)
     const fork = await snapshot.fork({

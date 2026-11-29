@@ -97,8 +97,13 @@ export async function database(box: Sandbox) {
   )
 }
 
+/** Git on this machine, over files that came from a sandbox: no hooks or monitor of theirs run. */
 function git(cwd: string, ...args: string[]) {
-  const done = spawnSync('git', args, { cwd, encoding: 'utf8' })
+  const done = spawnSync(
+    'git',
+    ['-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false', ...args],
+    { cwd, encoding: 'utf8' },
+  )
   if (done.error)
     throw new Error(`git is needed to export: ${done.error.message}`)
   if (done.status !== 0)
@@ -114,8 +119,11 @@ export async function exportGit(
   project: Project,
   remote?: string,
 ) {
+  await box.files.mkdir('.app-builder')
   const tar = await box.run([
     'tar',
+    // Any repository the agent made stays behind: its config and hooks are the sandbox's.
+    '--exclude=.git',
     ...NOT_EXPORTED.map((path) => `--exclude=${path}`),
     '-cf',
     '.app-builder/export.tar',
@@ -130,9 +138,18 @@ export async function exportGit(
   )
   await box.files.delete('.app-builder/export.tar')
   mkdirSync(repository)
+  // A link from the sandbox could point anywhere on this machine; the export takes none.
+  const listed = spawnSync('tar', ['-tvf', join(directory, 'export.tar')], {
+    encoding: 'utf8',
+  })
+  if (listed.status !== 0) throw new Error('Could not read the export')
+  if (listed.stdout.split('\n').some((line) => /^[lh]/.test(line)))
+    throw new Error('The project has links in it; the export takes files only')
   const unpacked = spawnSync('tar', [
     '-xf',
     join(directory, 'export.tar'),
+    '--no-same-owner',
+    '--no-same-permissions',
     '-C',
     repository,
   ])
@@ -152,13 +169,14 @@ export async function exportGit(
     'user.email=app-builder@localhost',
     'commit',
     '-q',
+    '--no-verify',
     '--no-gpg-sign',
     '-m',
     message,
   )
   if (remote) git(repository, 'push', '-q', remote, 'main')
   const bundle = join(directory, 'project.bundle')
-  git(repository, 'bundle', 'create', '-q', bundle, 'main')
+  git(repository, 'bundle', 'create', '-q', bundle, 'HEAD', 'main')
   return {
     bundle,
     commit: git(repository, 'rev-parse', 'HEAD'),
