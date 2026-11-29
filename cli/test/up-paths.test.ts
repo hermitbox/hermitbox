@@ -20,6 +20,7 @@ test('a group with another member, another account or no entry is not private', 
     privateGroup(1000, 1000, { passwd: `${passwd}eve:x:1002:1000::/:/bin/sh\n`, group: 'ada:x:1000:\n' }),
   ).toBe(false)
   expect(privateGroup(1000, 1000, { passwd, group: '' })).toBe(false)
+  expect(privateGroup(1000, 1000, { passwd, group: 'ada:x:1000:\nada-extra:x:1000:bob\n' })).toBe(false)
   expect(privateGroup(1001, 1000, { passwd, group: 'bob:x:1001:\n' })).toBe(false)
   expect(privateGroup(1000, undefined, { passwd, group: 'ada:x:1000:\n' })).toBe(false)
 })

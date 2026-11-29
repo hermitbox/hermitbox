@@ -55,12 +55,17 @@ export function privateGroup(gid: number, uid: number | undefined, files = accou
   const owner = accounts.find((fields) => fields[2] === String(uid))
   if (owner?.[3] !== String(gid)) return false
   if (accounts.some((fields) => fields[3] === String(gid) && fields[2] !== String(uid))) return false
-  const group = files.group
+  // Every entry with this number counts: two names can share a GID, and each lends it to its members.
+  const groups = files.group
     .split('\n')
     .map((line) => line.split(':'))
-    .find((fields) => fields[2] === String(gid))
-  if (group === undefined) return false
-  return (group[3] ?? '').split(',').every((member) => member === '' || member === owner[0])
+    .filter((fields) => fields[2] === String(gid))
+  return (
+    groups.length > 0 &&
+    groups.every((group) =>
+      (group[3] ?? '').split(',').every((member) => member === '' || member === owner[0]),
+    )
+  )
 }
 let gnuLs: boolean | undefined
 /** Whether `path` carries an extended ACL, whose mask the group bits then are: GNU ls prints `+`

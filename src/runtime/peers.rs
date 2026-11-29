@@ -34,12 +34,21 @@ pub(crate) fn private_group(uid: u32, gid: u32, passwd: &str, group: &str) -> bo
     if accounts.iter().any(|fields| fields.get(3) == Some(&gid.as_str()) && fields.get(2) != Some(&uid.as_str())) {
         return false;
     }
-    let Some(entry) =
-        group.lines().map(|line| line.split(':').collect::<Vec<_>>()).find(|f| f.get(2) == Some(&gid.as_str()))
-    else {
-        return false;
-    };
-    entry.get(3).copied().unwrap_or("").split(',').all(|member| member.is_empty() || Some(&member) == owner.first())
+    // Every entry with this number counts: two names can share a GID, and each lends it to its members.
+    let entries: Vec<Vec<&str>> = group
+        .lines()
+        .map(|line| line.split(':').collect::<Vec<_>>())
+        .filter(|fields| fields.get(2) == Some(&gid.as_str()))
+        .collect();
+    !entries.is_empty()
+        && entries.iter().all(|entry| {
+            entry
+                .get(3)
+                .copied()
+                .unwrap_or("")
+                .split(',')
+                .all(|member| member.is_empty() || Some(&member) == owner.first())
+        })
 }
 
 /// Whether the owner's private group holds the group bits. The account files are read on each
@@ -102,6 +111,7 @@ mod tests {
         assert!(!private_group(1000, 1000, PASSWD, ""));
         assert!(!private_group(1000, 1001, PASSWD, "bob:x:1001:\n"));
         assert!(!private_group(1003, 1003, PASSWD, "carl:x:1003:\n"));
+        assert!(!private_group(1000, 1000, PASSWD, "ada:x:1000:\nada-extra:x:1000:bob\n"));
     }
 
     #[test]
