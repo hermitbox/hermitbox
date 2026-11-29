@@ -31,10 +31,10 @@ class AsyncAgent:
     async def target(self, path):
         token = await self.token()
         return token['url'].rstrip('/') + path, {'authorization': f'Bearer {token["token"]}'}
-    async def raw(self, path, method='GET', *, content=None, json_body=None, key=None):
+    async def raw(self, path, method='GET', *, content=None, json_body=None, key=None, timeout=None):
         url, headers = await self.target(path)
         if key: headers['Idempotency-Key'] = key
-        return _checked(await self.http.request(method, url, headers=headers, content=content, json=json_body))
+        return _checked(await self.http.request(method, url, headers=headers, content=content, json=json_body, **({} if timeout is None else {'timeout': timeout})))
     async def request(self, path, method='GET', body=None, key=None):
         response = await self.raw(path, method, json_body=body, key=key)
         return response.json() if response.content else None

@@ -66,13 +66,26 @@ class Sandbox:
     def guarantees(self):return {} if isinstance(self._view.guarantees,Unset) else self._view.guarantees.to_dict()
     @property
     def units(self):return None if isinstance(self._view.units,Unset) else self._view.units
-    def prepare_preview(self):
+    def prepare_preview(self,timeout=None):
+        """Wait for the project's readiness check, then expose its port; `timeout` shortens the wait."""
         preview = self._view.template_preview
         if isinstance(preview, Unset):
             return
         if self.state != 'running':
             raise HermitboxError(0, {'error': {'code': 'template_not_ready', 'message': 'Template sandbox is not running', 'details': {'sandboxId': self.id}}})
-        result = self.run(preview.check, timeout=_step_timeout(self.exec_limit_seconds()))
+        limit = _step_timeout(self.exec_limit_seconds())
+        deadline = _time.monotonic() + (limit if timeout is None else min(limit, seconds(timeout)))
+        # A sandbox that restarts as this runs cuts the check off: wait for its agent, check again.
+        while True:
+            while True:
+                try:self._agent.raw('/_hermitbox/health',timeout=max(deadline-_time.monotonic(),0.001));break
+                except (HermitboxError,_httpx.TransportError) as error:
+                    if not _restarting(error) or _time.monotonic()>deadline:raise
+                    _time.sleep(0.1)
+            try:result = self.run(preview.check, timeout=max(1, int(deadline - _time.monotonic())));break
+            except (HermitboxError,_httpx.TransportError) as error:
+                if not _restarting(error) or _time.monotonic()>deadline:raise
+                self._agent.invalidate()
         if result.code != 0:
             raise HermitboxError(0, {'error': {'code': 'template_not_ready', 'message': 'Template readiness check failed', 'details': {'sandboxId': self.id, 'code': result.code, 'timedOut': result.timed_out}}})
         self.preview_url = self.expose(preview.port)
@@ -103,13 +116,7 @@ class Sandbox:
         returns once it serves again: its agent answers and the preview passes its check."""
         view=SnapshotView.from_dict(self._http.request(self._path('/snapshots'),'POST'))
         if self.state=='running' and self.preview_url is not None:
-            self._agent.invalidate();deadline=_time.monotonic()+SDK_DEFAULTS['templateStepTimeoutSeconds']
-            while True:
-                try:self._agent.request('/_hermitbox/health');break
-                except (HermitboxError,_httpx.TransportError) as error:
-                    if not _restarting(error) or _time.monotonic()>deadline:raise
-                    _time.sleep(0.1)
-            self.prepare_preview()
+            self._agent.invalidate();self.prepare_preview()
         return Snapshot(self._http,view,self.id)
     def snapshots(self):return [Snapshot(self._http,SnapshotView.from_dict(v),self.id) for v in self._http.request(self._path('/snapshots'))['snapshots']]
     def _action(self,verb):self._view=SandboxView.from_dict(self._http.request(self._path('/'+verb),'POST')['sandbox']);self._agent.invalidate();return self
@@ -169,13 +176,24 @@ class AsyncSandbox(Sandbox):
         self.git=AsyncGit(self.run,self.spawn,self.isolation)
         self.files=AsyncFiles(http,self.id,self._agent,lambda:self._view)
     async def refresh(self):self._view=SandboxView.from_dict(await self._http.request(self._path()));self._agent.invalidate();return self
-    async def prepare_preview(self):
+    async def prepare_preview(self,timeout=None):
         preview = self._view.template_preview
         if isinstance(preview, Unset):
             return
         if self.state != 'running':
             raise HermitboxError(0, {'error': {'code': 'template_not_ready', 'message': 'Template sandbox is not running', 'details': {'sandboxId': self.id}}})
-        result = await self.run(preview.check, timeout=_step_timeout(await self.exec_limit_seconds()))
+        limit = _step_timeout(await self.exec_limit_seconds())
+        deadline = _time.monotonic() + (limit if timeout is None else min(limit, seconds(timeout)))
+        while True:
+            while True:
+                try:await self._agent.raw('/_hermitbox/health',timeout=max(deadline-_time.monotonic(),0.001));break
+                except (HermitboxError,_httpx.TransportError) as error:
+                    if not _restarting(error) or _time.monotonic()>deadline:raise
+                    await _asyncio.sleep(0.1)
+            try:result = await self.run(preview.check, timeout=max(1, int(deadline - _time.monotonic())));break
+            except (HermitboxError,_httpx.TransportError) as error:
+                if not _restarting(error) or _time.monotonic()>deadline:raise
+                self._agent.invalidate()
         if result.code != 0:
             raise HermitboxError(0, {'error': {'code': 'template_not_ready', 'message': 'Template readiness check failed', 'details': {'sandboxId': self.id, 'code': result.code, 'timedOut': result.timed_out}}})
         self.preview_url = await self.expose(preview.port)
@@ -206,13 +224,7 @@ class AsyncSandbox(Sandbox):
     async def snapshot(self):
         view=SnapshotView.from_dict(await self._http.request(self._path('/snapshots'),'POST'))
         if self.state=='running' and self.preview_url is not None:
-            self._agent.invalidate();deadline=_time.monotonic()+SDK_DEFAULTS['templateStepTimeoutSeconds']
-            while True:
-                try:await self._agent.request('/_hermitbox/health');break
-                except (HermitboxError,_httpx.TransportError) as error:
-                    if not _restarting(error) or _time.monotonic()>deadline:raise
-                    await _asyncio.sleep(0.1)
-            await self.prepare_preview()
+            self._agent.invalidate();await self.prepare_preview()
         return AsyncSnapshot(self._http,view,self.id)
     async def snapshots(self):return [AsyncSnapshot(self._http,SnapshotView.from_dict(v),self.id) for v in (await self._http.request(self._path('/snapshots')))['snapshots']]
     async def _action(self,verb):self._view=SandboxView.from_dict((await self._http.request(self._path('/'+verb),'POST'))['sandbox']);self._agent.invalidate();return self
