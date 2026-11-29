@@ -120,6 +120,7 @@ Each line records one choice Hermitbox has made and why. A change that makes a n
 - A restore stages the whole copy and checks it before it touches current data, and locks source and target in ID order until publication.
 - Snapshot count is reserved before copying and bytes are checked against project limits before publication; a refused copy is discarded and the source resumes.
 - XFS reflink shares unchanged blocks; elsewhere a full copy is made, and sparse holes are kept.
+- A snapshot of a running sandbox restarts it, so on a handle that prepared the sandbox's preview both SDKs' `snapshot()` returns once it serves again: its agent answers through the edge (a 502, 503 or 504 meanwhile is the restart), then the preview passes its readiness check, as after the create or fork that prepared it. Without it, the preview right after a snapshot reached a restarting agent and answered 502.
 - A store's refusal is reported with its HTTP status and S3 error code, so the caller and the node log name the cause.
 - The one-box and image presets include a persistent S3 store (RustFS) beside Postgres, because snapshots and rest need object storage.
 - VM disks are copied only after an orderly stop and a read-only fsck, while holding the VM's lifetime lease. A stopped VM's data is read through a separate file-only guest with no image, network or entrypoint.

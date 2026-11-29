@@ -13,7 +13,7 @@ async def items(value):
     if hasattr(value,'__aiter__'):return [item async for item in value]
     return list(value)
 class Peer:
-    def __init__(self):self.calls=[];self.state='sleeping';self.command=[];self.files={};self.archives={};self.failure=None;self.max_exec=None;self.version=2;self.isolation='container'
+    def __init__(self):self.calls=[];self.state='sleeping';self.command=[];self.files={};self.archives={};self.failure=None;self.max_exec=None;self.version=2;self.isolation='container';self.restarting=0
     def view(self):return dict(VIEW,state=self.state,name='named',labels={'role':'agent'},workdir='/data',isolation=self.isolation)
     def exited(self):
         """A step that hangs: the agent ends it at its deadline and reports so."""
@@ -32,7 +32,10 @@ class Peer:
                 raise httpx.ReadTimeout('Timed out reading the new sandbox preview', request=request)
             return response({'url': 'https://box-3000.test'})
         if path.endswith('/token'):return response(dict(url='http://agent.test',token='scoped',expiresAt=9999999999,epoch=1,maxExecSeconds=self.max_exec))
-        if path=='/_hermitbox/health':return response(dict(status='ok',apiVersion=self.version))
+        if path=='/_hermitbox/health':
+            if self.restarting:
+                self.restarting-=1;return httpx.Response(HTTPStatus.BAD_GATEWAY,text='Agent unavailable')
+            return response(dict(status='ok',apiVersion=self.version))
         if path=='/v1/project':return response({'defaults':{'isolation':'wasm','repoImage':'unused'}})
         if path=='/v1/sandboxes' and method=='GET':return response({'sandboxes':[self.view()]})
         if path.endswith('/wake'):self.state='running';return response({'sandbox':self.view()})
@@ -94,6 +97,17 @@ class Field(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(httpx.ReadTimeout) as timed_out:
                 await take(client.sandbox(template='project'))
             self.assertTrue(any(box.id in note for note in getattr(timed_out.exception, '__notes__', [])))
+        await self.both(exercise)
+
+    async def test_snapshot_waits_for_the_restarted_preview(self):
+        async def exercise(client, peer):
+            box = await take(client.sandbox(template='project'))
+            peer.restarting = 3
+            before = len(peer.calls)
+            await take(box.snapshot())
+            after = [entry[0] for entry in peer.calls[before:]]
+            self.assertGreaterEqual(after.count('/_hermitbox/health'), 4)
+            self.assertEqual(after[-1], '/_hermitbox/ports')
         await self.both(exercise)
 
     async def test_processes(self):

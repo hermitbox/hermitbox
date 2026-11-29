@@ -1,7 +1,11 @@
 # SPDX-License-Identifier: Apache-2.0
 """One lifecycle and eager-command surface, with private HTTP and capability transports."""
+import asyncio as _asyncio
+import time as _time
+from http import HTTPStatus as _HTTPStatus
 from urllib.parse import quote, urlencode
 from uuid import uuid4
+import httpx as _httpx
 from ._transport import HermitboxError
 from .template import _step_timeout
 from .tools import Desktop,Browser,Ssh,AsyncDesktop,AsyncBrowser,AsyncSsh
@@ -17,6 +21,10 @@ from .generated.models import Sandbox as SandboxView, Snapshot as SnapshotView
 from .generated.types import Unset
 from .generated.defaults import SDK_DEFAULTS
 from .run import CommandStream, AsyncCommandStream
+
+def _restarting(error):
+    """While a sandbox restarts, the edge answers that its agent is unavailable."""
+    return isinstance(error,_httpx.TransportError) or error.status in (_HTTPStatus.BAD_GATEWAY,_HTTPStatus.SERVICE_UNAVAILABLE,_HTTPStatus.GATEWAY_TIMEOUT)
 
 class Snapshot:
     def __init__(self, http, view, sandbox): self._http,self._view,self._sandbox=http,view,sandbox
@@ -84,7 +92,19 @@ class Sandbox:
     def expose(self,port):return self._agent.expose(port)
     def unexpose(self,port):return self._agent.unexpose(port)
     def network(self,mode):self._view=SandboxView.from_dict(self._http.request(self._path('/network'),'POST',{'network':mode}));self._agent.invalidate();return self
-    def snapshot(self):return Snapshot(self._http,SnapshotView.from_dict(self._http.request(self._path('/snapshots'),'POST')),self.id)
+    def snapshot(self):
+        """A snapshot of a running sandbox restarts it. When this handle prepared its preview, this
+        returns once it serves again: its agent answers and the preview passes its check."""
+        view=SnapshotView.from_dict(self._http.request(self._path('/snapshots'),'POST'))
+        if self.state=='running' and self.preview_url is not None:
+            self._agent.invalidate();deadline=_time.monotonic()+SDK_DEFAULTS['templateStepTimeoutSeconds']
+            while True:
+                try:self._agent.request('/_hermitbox/health');break
+                except (HermitboxError,_httpx.TransportError) as error:
+                    if not _restarting(error) or _time.monotonic()>deadline:raise
+                    _time.sleep(0.1)
+            self.prepare_preview()
+        return Snapshot(self._http,view,self.id)
     def snapshots(self):return [Snapshot(self._http,SnapshotView.from_dict(v),self.id) for v in self._http.request(self._path('/snapshots'))['snapshots']]
     def _action(self,verb):self._view=SandboxView.from_dict(self._http.request(self._path('/'+verb),'POST')['sandbox']);self._agent.invalidate();return self
     def start(self):return self._action('start')
@@ -171,7 +191,17 @@ class AsyncSandbox(Sandbox):
     async def expose(self,port):return await self._agent.expose(port)
     async def unexpose(self,port):return await self._agent.unexpose(port)
     async def network(self,mode):self._view=SandboxView.from_dict(await self._http.request(self._path('/network'),'POST',{'network':mode}));self._agent.invalidate();return self
-    async def snapshot(self):return AsyncSnapshot(self._http,SnapshotView.from_dict(await self._http.request(self._path('/snapshots'),'POST')),self.id)
+    async def snapshot(self):
+        view=SnapshotView.from_dict(await self._http.request(self._path('/snapshots'),'POST'))
+        if self.state=='running' and self.preview_url is not None:
+            self._agent.invalidate();deadline=_time.monotonic()+SDK_DEFAULTS['templateStepTimeoutSeconds']
+            while True:
+                try:await self._agent.request('/_hermitbox/health');break
+                except (HermitboxError,_httpx.TransportError) as error:
+                    if not _restarting(error) or _time.monotonic()>deadline:raise
+                    await _asyncio.sleep(0.1)
+            await self.prepare_preview()
+        return AsyncSnapshot(self._http,view,self.id)
     async def snapshots(self):return [AsyncSnapshot(self._http,SnapshotView.from_dict(v),self.id) for v in (await self._http.request(self._path('/snapshots')))['snapshots']]
     async def _action(self,verb):self._view=SandboxView.from_dict((await self._http.request(self._path('/'+verb),'POST'))['sandbox']);self._agent.invalidate();return self
     async def start(self):return await self._action('start')
