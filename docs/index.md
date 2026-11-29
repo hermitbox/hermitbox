@@ -48,7 +48,7 @@ Or set it up by hand: [Claude](agents.md#claude) Â· [Cursor](agents.md#cursor) Â
 Install the TypeScript SDK from the release:
 
 ```sh
-npm install https://github.com/hermitbox/hermitbox/releases/download/v0.2.0/hermitbox-0.2.0.tgz
+npm install https://github.com/hermitbox/hermitbox/releases/download/v0.2.1/hermitbox-0.2.1.tgz
 ```
 
 Set `HERMITBOX_API_URL` and `HERMITBOX_API_KEY` to the values the installer printed. Then:
@@ -56,11 +56,8 @@ Set `HERMITBOX_API_URL` and `HERMITBOX_API_KEY` to the values the installer prin
 ```ts
 import { Hermitbox } from 'hermitbox'
 
-// Connect with the URL and key the installer printed.
-const hb = new Hermitbox({
-  url: process.env.HERMITBOX_API_URL!,
-  key: process.env.HERMITBOX_API_KEY!,
-})
+// Connect with HERMITBOX_API_URL and HERMITBOX_API_KEY from the environment.
+const hb = new Hermitbox()
 
 // Create a sandbox on the host's default tier.
 const box = await hb.sandbox()
