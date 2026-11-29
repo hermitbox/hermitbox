@@ -38,9 +38,18 @@ use tokio::sync::{Mutex, mpsc, oneshot};
 type Prepared = Result<PathBuf, String>;
 enum Request {
     Prepare(oneshot::Sender<Prepared>),
-    Browser(browser::Launch, oneshot::Sender<Result<std::process::Child, String>>),
-    Desktop(desktop::Launch, oneshot::Sender<Result<std::process::Child, String>>),
-    Ssh(ssh::Launch, oneshot::Sender<Result<std::process::Child, String>>),
+    Browser(
+        browser::Launch,
+        oneshot::Sender<Result<std::process::Child, String>>,
+    ),
+    Desktop(
+        desktop::Launch,
+        oneshot::Sender<Result<std::process::Child, String>>,
+    ),
+    Ssh(
+        ssh::Launch,
+        oneshot::Sender<Result<std::process::Child, String>>,
+    ),
     Stop,
 }
 pub struct Tools {
@@ -61,90 +70,115 @@ static TOOLS: OnceLock<Arc<Tools>> = OnceLock::new();
 /// Called only by the trusted bootstrap after private scoping and before its filesystem filter.
 pub fn install(policy: Policy, process: crate::process_policy::Policy) -> std::io::Result<()> {
     if policy.unavailable.is_none() && !crate::process_policy::ipc_scoped() {
-        return Err(std::io::Error::other("Native process tools require enforced private IPC"));
+        return Err(std::io::Error::other(
+            "Native process tools require enforced private IPC",
+        ));
     }
     let (requests, mut receive) = mpsc::channel::<Request>(1);
     let stopping = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let worker = if policy.unavailable.is_none() {
         let captured = policy.clone();
         let closed = stopping.clone();
-        Some(std::thread::Builder::new().name("native-tools".into()).spawn(move || {
-            let priority = rustix::process::setpriority_process(None, process.nice);
-            let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build();
-            while let Some(request) = receive.blocking_recv() {
-                if matches!(request, Request::Stop) {
-                    break;
-                }
-                if closed.load(std::sync::atomic::Ordering::Acquire) {
-                    continue;
-                }
-                match request {
-                    Request::Prepare(reply) => {
-                        let result = match (&priority, &runtime) {
-                            (Ok(()), Ok(runtime)) => {
-                                runtime.block_on(cache::prepare(&captured)).map_err(|error| error.to_string())
+        Some(
+            std::thread::Builder::new()
+                .name("native-tools".into())
+                .spawn(move || {
+                    let priority = rustix::process::setpriority_process(None, process.nice);
+                    let runtime = tokio::runtime::Builder::new_current_thread()
+                        .enable_all()
+                        .build();
+                    while let Some(request) = receive.blocking_recv() {
+                        if matches!(request, Request::Stop) {
+                            break;
+                        }
+                        if closed.load(std::sync::atomic::Ordering::Acquire) {
+                            continue;
+                        }
+                        match request {
+                            Request::Prepare(reply) => {
+                                let result = match (&priority, &runtime) {
+                                    (Ok(()), Ok(runtime)) => runtime
+                                        .block_on(cache::prepare(&captured))
+                                        .map_err(|error| error.to_string()),
+                                    _ => {
+                                        Err("Native tool acquisition worker is unavailable".into())
+                                    }
+                                };
+                                let _ = reply.send(result);
                             }
-                            _ => Err("Native tool acquisition worker is unavailable".into()),
-                        };
-                        let _ = reply.send(result);
-                    }
-                    Request::Browser(launch, reply) => {
-                        let result = if priority.is_ok() {
-                            browser::start(&process, &captured, launch).map_err(|error| error.to_string())
-                        } else {
-                            Err("Native browser worker is unavailable".into())
-                        };
-                        if let Err(Ok(mut child)) = reply.send(result) {
-                            let _ = child.kill();
-                            let _ = child.wait();
-                        }
-                    }
-                    Request::Desktop(launch, reply) => {
-                        let result = if priority.is_ok() {
-                            captured
-                                .artifact
-                                .as_ref()
-                                .ok_or_else(|| "Missing native desktop artifact".to_string())
-                                .and_then(|artifact| {
-                                    let bundle = captured.cache.join(&artifact.sha256);
-                                    std::env::current_exe()
-                                        .and_then(|executable| {
-                                            desktop::start_at(&process, launch, &bundle, &executable)
-                                        })
-                                        .map_err(|e| e.to_string())
-                                })
-                        } else {
-                            Err("Native desktop worker is unavailable".into())
-                        };
-                        if let Err(Ok(mut child)) = reply.send(result) {
-                            let _ = child.kill();
-                            let _ = child.wait();
-                        }
-                    }
-                    Request::Ssh(launch, reply) => {
-                        let result = if priority.is_ok() {
-                            captured
-                                .artifact
-                                .as_ref()
-                                .ok_or_else(|| "Missing native SSH artifact".to_string())
-                                .and_then(|artifact| {
-                                    let bundle = captured.cache.join(&artifact.sha256);
-                                    std::env::current_exe()
-                                        .and_then(|executable| ssh::start_at(&process, launch, &bundle, &executable))
+                            Request::Browser(launch, reply) => {
+                                let result = if priority.is_ok() {
+                                    browser::start(&process, &captured, launch)
                                         .map_err(|error| error.to_string())
-                                })
-                        } else {
-                            Err("Native SSH worker is unavailable".into())
-                        };
-                        if let Err(Ok(mut child)) = reply.send(result) {
-                            let _ = child.kill();
-                            let _ = child.wait();
+                                } else {
+                                    Err("Native browser worker is unavailable".into())
+                                };
+                                if let Err(Ok(mut child)) = reply.send(result) {
+                                    let _ = child.kill();
+                                    let _ = child.wait();
+                                }
+                            }
+                            Request::Desktop(launch, reply) => {
+                                let result = if priority.is_ok() {
+                                    captured
+                                        .artifact
+                                        .as_ref()
+                                        .ok_or_else(|| {
+                                            "Missing native desktop artifact".to_string()
+                                        })
+                                        .and_then(|artifact| {
+                                            let bundle = captured.cache.join(&artifact.sha256);
+                                            std::env::current_exe()
+                                                .and_then(|executable| {
+                                                    desktop::start_at(
+                                                        &process,
+                                                        launch,
+                                                        &bundle,
+                                                        &executable,
+                                                    )
+                                                })
+                                                .map_err(|e| e.to_string())
+                                        })
+                                } else {
+                                    Err("Native desktop worker is unavailable".into())
+                                };
+                                if let Err(Ok(mut child)) = reply.send(result) {
+                                    let _ = child.kill();
+                                    let _ = child.wait();
+                                }
+                            }
+                            Request::Ssh(launch, reply) => {
+                                let result = if priority.is_ok() {
+                                    captured
+                                        .artifact
+                                        .as_ref()
+                                        .ok_or_else(|| "Missing native SSH artifact".to_string())
+                                        .and_then(|artifact| {
+                                            let bundle = captured.cache.join(&artifact.sha256);
+                                            std::env::current_exe()
+                                                .and_then(|executable| {
+                                                    ssh::start_at(
+                                                        &process,
+                                                        launch,
+                                                        &bundle,
+                                                        &executable,
+                                                    )
+                                                })
+                                                .map_err(|error| error.to_string())
+                                        })
+                                } else {
+                                    Err("Native SSH worker is unavailable".into())
+                                };
+                                if let Err(Ok(mut child)) = reply.send(result) {
+                                    let _ = child.kill();
+                                    let _ = child.wait();
+                                }
+                            }
+                            Request::Stop => break,
                         }
                     }
-                    Request::Stop => break,
-                }
-            }
-        })?)
+                })?,
+        )
     } else {
         None
     };
@@ -184,7 +218,9 @@ pub fn configured() -> Option<&'static Arc<Tools>> {
 /// joining, so canceled requesters cannot queue more work while teardown drains the queue.
 pub fn close_admission() {
     if let Some(tools) = configured() {
-        tools.stopping.store(true, std::sync::atomic::Ordering::Release);
+        tools
+            .stopping
+            .store(true, std::sync::atomic::Ordering::Release);
     }
 }
 
@@ -194,10 +230,13 @@ pub fn shutdown() -> std::io::Result<()> {
 
 impl Tools {
     fn shutdown(&self) -> std::io::Result<()> {
-        self.stopping.store(true, std::sync::atomic::Ordering::Release);
+        self.stopping
+            .store(true, std::sync::atomic::Ordering::Release);
         if let Some(worker) = self.worker.lock().unwrap().take() {
             let _ = self.requests.blocking_send(Request::Stop);
-            worker.join().map_err(|_| std::io::Error::other("Native tool worker did not stop cleanly"))?;
+            worker
+                .join()
+                .map_err(|_| std::io::Error::other("Native tool worker did not stop cleanly"))?;
         }
         *self.browser.write().unwrap() = None;
         *self.desktop.write().unwrap() = None;
@@ -210,7 +249,11 @@ impl Tools {
 
     pub fn supported(&self) -> Result<(), crate::context::Failure> {
         if self.stopping.load(std::sync::atomic::Ordering::Acquire) {
-            return Err(Failure(StatusCode::SERVICE_UNAVAILABLE, "stopping", "Native tools are stopping".into()));
+            return Err(Failure(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "stopping",
+                "Native tools are stopping".into(),
+            ));
         }
         if let Some(reason) = &self.policy.unavailable {
             return Err(crate::context::Failure(
@@ -224,7 +267,9 @@ impl Tools {
 
     pub async fn prepare(&self) -> Result<PathBuf, crate::context::Failure> {
         use axum::http::StatusCode;
-        let refused = |message: String| crate::context::Failure(StatusCode::NOT_IMPLEMENTED, "unsupported", message);
+        let refused = |message: String| {
+            crate::context::Failure(StatusCode::NOT_IMPLEMENTED, "unsupported", message)
+        };
         self.supported()?;
         let _transition = self.transition.lock().await;
         if let Some(root) = self.root.read().unwrap().clone() {
@@ -235,8 +280,10 @@ impl Tools {
             .send(Request::Prepare(reply))
             .await
             .map_err(|_| refused("Native tool acquisition worker stopped".into()))?;
-        let root =
-            answer.await.map_err(|_| refused("Native tool acquisition worker stopped".into()))?.map_err(refused)?;
+        let root = answer
+            .await
+            .map_err(|_| refused("Native tool acquisition worker stopped".into()))?
+            .map_err(refused)?;
         *self.root.write().unwrap() = Some(root.clone());
         Ok(root)
     }
@@ -260,7 +307,8 @@ impl Tools {
             return Err(Failure(
                 StatusCode::NOT_IMPLEMENTED,
                 "unsupported",
-                "Process browser is off for network-none; ordinary command egress remains denied".into(),
+                "Process browser is off for network-none; ordinary command egress remains denied"
+                    .into(),
             ));
         }
         self.prepare().await?;
@@ -278,7 +326,10 @@ impl Tools {
             .send(Request::Browser(launch.clone(), reply))
             .await
             .map_err(|_| failed("Browser worker stopped"))?;
-        let child = answer.await.map_err(|_| failed("Browser worker stopped"))?.map_err(failed)?;
+        let child = answer
+            .await
+            .map_err(|_| failed("Browser worker stopped"))?
+            .map_err(failed)?;
         let browser = Arc::new(Browser::new(launch, child));
         tokio::time::timeout(crate::contract::TOOL_STARTUP, async {
             loop {
@@ -315,12 +366,15 @@ impl Tools {
             return Err(Failure(
                 axum::http::StatusCode::NOT_IMPLEMENTED,
                 "unsupported",
-                "Process desktop is off for network-none; ordinary command egress remains denied".into(),
+                "Process desktop is off for network-none; ordinary command egress remains denied"
+                    .into(),
             ));
         }
         let root = self.prepare().await?;
         if !root.join("desktop/adapter/start.mjs").is_file() {
-            return Err(failed("The installed native artifact has no verified desktop component"));
+            return Err(failed(
+                "The installed native artifact has no verified desktop component",
+            ));
         }
         let _transition = self.desktop_transition.lock().await;
         if let Some(desktop) = self.active_desktop() {
@@ -337,12 +391,17 @@ impl Tools {
             .send(Request::Desktop(launch.clone(), reply))
             .await
             .map_err(|_| failed("Desktop worker stopped"))?;
-        let child = answer.await.map_err(|_| failed("Desktop worker stopped"))?.map_err(failed)?;
+        let child = answer
+            .await
+            .map_err(|_| failed("Desktop worker stopped"))?
+            .map_err(failed)?;
         let desktop = Arc::new(Desktop::new(launch, child));
         tokio::time::timeout(crate::contract::TOOL_STARTUP, async {
             loop {
                 if desktop.exited()? {
-                    return Err(std::io::Error::other("Native desktop startup failed; inspect its private diagnostic"));
+                    return Err(std::io::Error::other(
+                        "Native desktop startup failed; inspect its private diagnostic",
+                    ));
                 }
                 if desktop.connect().await.is_ok() {
                     return Ok(());
@@ -360,9 +419,17 @@ impl Tools {
 
 impl Tools {
     pub fn active_ssh(&self, port: u16) -> Option<Arc<Ssh>> {
-        self.ssh.read().unwrap().get(&port).and_then(std::sync::Weak::upgrade)
+        self.ssh
+            .read()
+            .unwrap()
+            .get(&port)
+            .and_then(std::sync::Weak::upgrade)
     }
-    pub async fn ssh(&self, launch: ssh::Launch, held: tokio::net::TcpListener) -> Result<Arc<Ssh>, Failure> {
+    pub async fn ssh(
+        &self,
+        launch: ssh::Launch,
+        held: tokio::net::TcpListener,
+    ) -> Result<Arc<Ssh>, Failure> {
         self.supported()?;
         if self.policy.desktop_on != Some(true) {
             return Err(Failure(
@@ -376,22 +443,33 @@ impl Tools {
             return Err(Failure(
                 StatusCode::NOT_IMPLEMENTED,
                 "unsupported",
-                "Process SSH is off for network-none; ordinary command egress remains denied".into(),
+                "Process SSH is off for network-none; ordinary command egress remains denied"
+                    .into(),
             ));
         }
         let root = self.prepare().await?;
         if !root.join("desktop/bin/sshd").is_file() {
-            return Err(failed("The installed native artifact has no verified OpenSSH component"));
+            return Err(failed(
+                "The installed native artifact has no verified OpenSSH component",
+            ));
         }
         let (reply, answer) = oneshot::channel();
-        self.requests.send(Request::Ssh(launch.clone(), reply)).await.map_err(|_| failed("SSH worker stopped"))?;
-        let child = answer.await.map_err(|_| failed("SSH worker stopped"))?.map_err(failed)?;
+        self.requests
+            .send(Request::Ssh(launch.clone(), reply))
+            .await
+            .map_err(|_| failed("SSH worker stopped"))?;
+        let child = answer
+            .await
+            .map_err(|_| failed("SSH worker stopped"))?
+            .map_err(failed)?;
         let port = held.local_addr()?.port();
         let session = Arc::new(Ssh::new(launch, child, held));
         tokio::time::timeout(crate::contract::TOOL_STARTUP, async {
             loop {
                 if !session.running() {
-                    return Err(std::io::Error::other("Native SSH worker exited before readiness"));
+                    return Err(std::io::Error::other(
+                        "Native SSH worker exited before readiness",
+                    ));
                 }
                 if session.ready() && session.connect().await.is_ok() {
                     return Ok(());
@@ -426,7 +504,10 @@ mod retirement_tests {
             proceed.recv().unwrap();
             // An already-admitted tool launch can finish after close. Shutdown must join this
             // worker, including its dropped-requester cleanup, before final retirement proof.
-            let mut child = std::process::Command::new("sleep").arg("60").spawn().unwrap();
+            let mut child = std::process::Command::new("sleep")
+                .arg("60")
+                .spawn()
+                .unwrap();
             assert!(matches!(receive.blocking_recv(), Some(Request::Stop)));
             child.kill().unwrap();
             assert_eq!(child.wait().unwrap().signal(), Some(libc::SIGKILL));
@@ -454,7 +535,10 @@ mod retirement_tests {
             root: RwLock::default(),
         });
         let (reply, _answer) = oneshot::channel();
-        tools.requests.blocking_send(Request::Prepare(reply)).unwrap();
+        tools
+            .requests
+            .blocking_send(Request::Prepare(reply))
+            .unwrap();
         ready.recv().unwrap();
         let (done, completed) = std::sync::mpsc::channel();
         let captured = tools.clone();
@@ -462,12 +546,21 @@ mod retirement_tests {
             let _ = done.send(captured.shutdown().is_ok());
         });
         assert!(
-            completed.recv_timeout(std::time::Duration::from_millis(50)).is_err(),
+            completed
+                .recv_timeout(std::time::Duration::from_millis(50))
+                .is_err(),
             "the in-flight worker was joined"
         );
         release.send(()).unwrap();
-        assert!(completed.recv_timeout(std::time::Duration::from_secs(5)).unwrap());
+        assert!(
+            completed
+                .recv_timeout(std::time::Duration::from_secs(5))
+                .unwrap()
+        );
         stopping.join().unwrap();
-        assert!(tools.supported().is_err(), "admission stays closed after shutdown");
+        assert!(
+            tools.supported().is_err(),
+            "admission stays closed after shutdown"
+        );
     }
 }

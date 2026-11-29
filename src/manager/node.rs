@@ -17,8 +17,13 @@ impl Manager {
         let docker = self.docker_up();
         let reconciled = self.reconciled();
         NodeHealth {
-            isolation: (self.runtime.isolation() != "container").then(|| vec![self.runtime.isolation().into()]),
-            status: if docker && reconciled { "ok".into() } else { "degraded".into() },
+            isolation: (self.runtime.isolation() != "container")
+                .then(|| vec![self.runtime.isolation().into()]),
+            status: if docker && reconciled {
+                "ok".into()
+            } else {
+                "degraded".into()
+            },
             docker,
             reconciled,
             daemon_version: env!("CARGO_PKG_VERSION").into(),
@@ -73,7 +78,9 @@ impl Manager {
                 continue;
             }
             running = true;
-            let Some(sample) = state.stats.get(id) else { continue };
+            let Some(sample) = state.stats.get(id) else {
+                continue;
+            };
             if let Some(bytes) = sample.working_set() {
                 *memory.get_or_insert(0) += bytes;
             }
@@ -81,7 +88,11 @@ impl Manager {
                 *cores.get_or_insert(0.0) += c;
             }
         }
-        if running { (memory, cores) } else { (Some(0), Some(0.0)) }
+        if running {
+            (memory, cores)
+        } else {
+            (Some(0), Some(0.0))
+        }
     }
 
     /// Capacity as this node sees it: physical, reserved, what its workloads were given, and
@@ -122,7 +133,10 @@ impl Manager {
     pub(crate) fn addresses(&self) -> Option<crate::protocol::wire::NodeAddresses> {
         let fleet = self.config.fleet.as_ref()?;
         Some(crate::protocol::wire::NodeAddresses {
-            api: fleet.api_address.unwrap_or(self.config.api.listen).to_string(),
+            api: fleet
+                .api_address
+                .unwrap_or(self.config.api.listen)
+                .to_string(),
             edge: self.config.network.edge_ips.first()?.to_string(),
             control: self.config.network.control_ips.first()?.to_string(),
         })
@@ -146,11 +160,19 @@ impl Manager {
         let process = host::process();
         let trash = {
             let dir = self.store.trash_dir();
-            tokio::task::spawn_blocking(move || crate::tree::disk_usage(&dir).ok()).await.ok().flatten()
+            tokio::task::spawn_blocking(move || crate::tree::disk_usage(&dir).ok())
+                .await
+                .ok()
+                .flatten()
         };
         let (allocated, capacity) = self.ports_usage();
         let host_issues = self.state.lock().unwrap().host_issues.clone();
-        let info = self.runtime_info.lock().unwrap().clone().unwrap_or_default();
+        let info = self
+            .runtime_info
+            .lock()
+            .unwrap()
+            .clone()
+            .unwrap_or_default();
         NodeStatus {
             node_id: self.config.node_id.to_string(),
             deployment_id: self.config.deployment_id.clone(),

@@ -28,7 +28,12 @@ export type BundleMetadata = {
 }
 export async function stageBundle(
   paths: LocalPaths,
-  options: { source?: string; trustedKeys?: string; version?: string; base?: string } = {},
+  options: {
+    source?: string
+    trustedKeys?: string
+    version?: string
+    base?: string
+  } = {},
 ) {
   if (process.getuid?.() !== 0) ownedPath(paths.cache, paths.home)
   mkdirSync(paths.cache, { recursive: true, mode: 0o700 })
@@ -36,10 +41,18 @@ export async function stageBundle(
   try {
     const files = await bundleFiles(temporary, options.source, options.base)
     const version = options.version ?? HERMITBOX_VERSION
-    verifyBundleSignature(version, files.digest, files.signature, options.trustedKeys)
+    verifyBundleSignature(
+      version,
+      files.digest,
+      files.signature,
+      options.trustedKeys,
+    )
     const unpacked = join(temporary, 'unpacked')
     mkdirSync(unpacked, { mode: 0o700 })
-    const listing = Bun.spawnSync(['tar', '-tzf', files.archive], { stdout: 'pipe', stderr: 'pipe' })
+    const listing = Bun.spawnSync(['tar', '-tzf', files.archive], {
+      stdout: 'pipe',
+      stderr: 'pipe',
+    })
     if (
       listing.exitCode ||
       listing.stdout
@@ -48,7 +61,10 @@ export async function stageBundle(
         .some((name) => name.startsWith('/') || name.split('/').includes('..'))
     )
       throw new Error('Host bundle contains an unsafe archive path')
-    const types = Bun.spawnSync(['tar', '-tvzf', files.archive], { stdout: 'pipe', stderr: 'pipe' })
+    const types = Bun.spawnSync(['tar', '-tvzf', files.archive], {
+      stdout: 'pipe',
+      stderr: 'pipe',
+    })
     if (
       types.exitCode ||
       types.stdout
@@ -60,19 +76,31 @@ export async function stageBundle(
       throw new Error(
         'Host bundle permits only ordinary files and directories; links and special modes are refused',
       )
-    const extract = Bun.spawn(['tar', '--no-same-owner', '-xzf', files.archive, '-C', unpacked], {
-      stdout: 'ignore',
-      stderr: 'pipe',
-    })
-    const [stderr, status] = await Promise.all([new Response(extract.stderr).text(), extract.exited])
-    if (status) throw new Error(`Host bundle extraction failed: ${stderr.trim() || `tar exited ${status}`}`)
+    const extract = Bun.spawn(
+      ['tar', '--no-same-owner', '-xzf', files.archive, '-C', unpacked],
+      {
+        stdout: 'ignore',
+        stderr: 'pipe',
+      },
+    )
+    const [stderr, status] = await Promise.all([
+      new Response(extract.stderr).text(),
+      extract.exited,
+    ])
+    if (status)
+      throw new Error(
+        `Host bundle extraction failed: ${stderr.trim() || `tar exited ${status}`}`,
+      )
     const vm = join(unpacked, 'bin/vm-bundle.json')
     if (existsSync(vm)) {
-      if (!lstatSync(vm).isFile()) throw new Error('Signed VM descriptor must be a regular file')
+      if (!lstatSync(vm).isFile())
+        throw new Error('Signed VM descriptor must be a regular file')
       // tar applies the caller's umask; the verified VM pin has one canonical readonly mode.
       chmodSync(vm, 0o444)
     }
-    const metadata = JSON.parse(readFileSync(join(unpacked, 'bundle.json'), 'utf8')) as BundleMetadata
+    const metadata = JSON.parse(
+      readFileSync(join(unpacked, 'bundle.json'), 'utf8'),
+    ) as BundleMetadata
     if (
       metadata.version !== version ||
       metadata.architecture !== HOST_MACHINE ||
@@ -88,7 +116,10 @@ export async function stageBundle(
     throw error
   }
 }
-export function retainBundle(paths: LocalPaths, staged: Awaited<ReturnType<typeof stageBundle>>) {
+export function retainBundle(
+  paths: LocalPaths,
+  staged: Awaited<ReturnType<typeof stageBundle>>,
+) {
   const directory = join(paths.data, 'releases')
   if (process.getuid?.() !== 0) ownedPath(directory, paths.home)
   const mode = process.getuid?.() === 0 ? 0o755 : 0o700
@@ -103,7 +134,11 @@ export function retainBundle(paths: LocalPaths, staged: Awaited<ReturnType<typeo
     // The cache and data XDG directories may live on different filesystems.
     const next = `${bundle}.next`
     try {
-      cpSync(staged.unpacked, next, { recursive: true, errorOnExist: true, force: false })
+      cpSync(staged.unpacked, next, {
+        recursive: true,
+        errorOnExist: true,
+        force: false,
+      })
       renameSync(next, bundle)
     } finally {
       rmSync(next, { recursive: true, force: true })

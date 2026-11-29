@@ -35,8 +35,12 @@ fn spawn_reaper(reaper: Arc<Agent>) -> tokio::task::JoinHandle<()> {
         loop {
             reaper.processes.reap_orphans();
             if checkpoint.elapsed() >= std::time::Duration::from_secs(1) {
-                let _ =
-                    crate::state::write(&reaper.data, crate::state::ACTIVITY_PATH, &reaper.telemetry.snapshot(), false);
+                let _ = crate::state::write(
+                    &reaper.data,
+                    crate::state::ACTIVITY_PATH,
+                    &reaper.telemetry.snapshot(),
+                    false,
+                );
                 checkpoint = tokio::time::Instant::now();
             }
             tokio::time::sleep(std::time::Duration::from_millis(100)).await;
@@ -44,7 +48,10 @@ fn spawn_reaper(reaper: Arc<Agent>) -> tokio::task::JoinHandle<()> {
     })
 }
 
-async fn bind_spares(ports: &[u16], bindings: &Bindings) -> io::Result<Vec<(u16, Vec<tokio::net::TcpListener>)>> {
+async fn bind_spares(
+    ports: &[u16],
+    bindings: &Bindings,
+) -> io::Result<Vec<(u16, Vec<tokio::net::TcpListener>)>> {
     let mut spares = Vec::new();
     for &port in ports {
         let mut held = Vec::new();
@@ -83,7 +90,11 @@ async fn serve_http(
         let listener = listener.tap_io(|socket| {
             let _ = socket.set_nodelay(true);
         });
-        let app = if files_only { crate::server::files_router(agent.clone()) } else { router(agent.clone()) };
+        let app = if files_only {
+            crate::server::files_router(agent.clone())
+        } else {
+            router(agent.clone())
+        };
         servers.push(tokio::spawn(axum::serve(listener, app).into_future()));
     }
     Ok((servers, ingress))
@@ -173,30 +184,50 @@ impl Bootstrap {
     }
 
     fn bindings(&self, process_tier: bool) -> io::Result<Bindings> {
-        let expected = std::iter::once(self.port).chain(self.spare_ports.iter().copied()).collect::<BTreeSet<_>>();
+        let expected = std::iter::once(self.port)
+            .chain(self.spare_ports.iter().copied())
+            .collect::<BTreeSet<_>>();
         if expected.contains(&0) || expected.len() != self.spare_ports.len() + 1 {
             return Err(io::ErrorKind::InvalidInput.into());
         }
         if self.vm_vsock {
             if process_tier || self.host_bindings.is_some() {
-                return Err(io::Error::new(io::ErrorKind::InvalidInput, "VM ingress requires guest-loopback bindings"));
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "VM ingress requires guest-loopback bindings",
+                ));
             }
-            return Ok(expected.into_iter().map(|port| (port, vec![Ipv4Addr::LOCALHOST.into()])).collect());
+            return Ok(expected
+                .into_iter()
+                .map(|port| (port, vec![Ipv4Addr::LOCALHOST.into()]))
+                .collect());
         }
         let Some(encoded) = &self.host_bindings else {
             if process_tier {
-                return Err(io::Error::new(io::ErrorKind::InvalidInput, "Process host bindings are required"));
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "Process host bindings are required",
+                ));
             }
             // Container agents listen inside their private network namespace.
-            return Ok(expected.into_iter().map(|port| (port, vec![Ipv4Addr::UNSPECIFIED.into()])).collect());
+            return Ok(expected
+                .into_iter()
+                .map(|port| (port, vec![Ipv4Addr::UNSPECIFIED.into()]))
+                .collect());
         };
-        let bindings: BTreeMap<u16, Vec<IpAddr>> = serde_json::from_str(encoded).map_err(io::Error::other)?;
+        let bindings: BTreeMap<u16, Vec<IpAddr>> =
+            serde_json::from_str(encoded).map_err(io::Error::other)?;
         if bindings.len() != expected.len()
             || expected.iter().any(|port| {
-                bindings.get(port).is_none_or(|ips| ips.is_empty() || ips.iter().any(IpAddr::is_unspecified))
+                bindings
+                    .get(port)
+                    .is_none_or(|ips| ips.is_empty() || ips.iter().any(IpAddr::is_unspecified))
             })
         {
-            return Err(io::Error::new(io::ErrorKind::InvalidInput, "Invalid process host bindings"));
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "Invalid process host bindings",
+            ));
         }
         Ok(bindings)
     }
@@ -213,10 +244,16 @@ pub async fn serve(
 ) -> Result<Completed, Box<dyn std::error::Error>> {
     args.validate_host_policy(forward.is_some())?;
     if args.vm_files_only {
-        return args.serve_files().await.map(|code| Completed { code, agent: None });
+        return args
+            .serve_files()
+            .await
+            .map(|code| Completed { code, agent: None });
     }
-    let bindings = args.bindings(crate::process_environment::var_os(crate::process_policy::POLICY_ENV).is_some())?;
-    let encoded = crate::process_environment::var(&args.secret_env).map_err(|_| "Agent signing material is missing")?;
+    let bindings = args.bindings(
+        crate::process_environment::var_os(crate::process_policy::POLICY_ENV).is_some(),
+    )?;
+    let encoded = crate::process_environment::var(&args.secret_env)
+        .map_err(|_| "Agent signing material is missing")?;
     let key = SigningKey::from_encoded(&encoded)?;
     let logbook = Arc::new(crate::logbook::Logbook::open(&args.data)?);
     let telemetry = Arc::new(crate::telemetry::Telemetry::default());
@@ -252,11 +289,22 @@ pub async fn serve(
         .map_err(|_| "Native tool runtime directory failed")?;
     if args.vm_vsock {
         // Before any process is started: none of them inherits init's handover channel.
-        crate::vm_sleep::take_handovers(agent.clone()).map_err(|_| "VM identity handover channel failed")?;
+        crate::vm_sleep::take_handovers(agent.clone())
+            .map_err(|_| "VM identity handover channel failed")?;
     }
-    let cid = args.vm_vsock.then_some(args.vm_cid.unwrap_or(tokio_vsock::VMADDR_CID_HOST + 1));
-    let (servers, mut vm_ingress) =
-        serve_http(agent.clone(), args.port, &bindings, cid, args.vm_port_base, &args.vm_ports, false).await?;
+    let cid = args
+        .vm_vsock
+        .then_some(args.vm_cid.unwrap_or(tokio_vsock::VMADDR_CID_HOST + 1));
+    let (servers, mut vm_ingress) = serve_http(
+        agent.clone(),
+        args.port,
+        &bindings,
+        cid,
+        args.vm_port_base,
+        &args.vm_ports,
+        false,
+    )
+    .await?;
     let mut term = signal(SignalKind::terminate())?;
     let mut interrupt = signal(SignalKind::interrupt())?;
     prepare_mounts(&agent, &servers, &mut term, &mut interrupt).await?;
@@ -272,7 +320,9 @@ pub async fn serve(
     // Serve scoped health while scientific imports warm. Kernel open/reuse waits on its own
     // readiness, so a CPU-limited import cannot consume the control token's health deadline.
     let warming = async {
-        crate::kernels::prestart(&agent).await.map_err(|_| "Prestarted language kernel failed")?;
+        crate::kernels::prestart(&agent)
+            .await
+            .map_err(|_| "Prestarted language kernel failed")?;
         std::future::pending::<Result<i32, Box<dyn std::error::Error>>>().await
     };
     let result = tokio::select! {
@@ -292,7 +342,10 @@ pub async fn serve(
     if let Some(logs) = logs {
         let _ = tokio::time::timeout(std::time::Duration::from_secs(1), logs).await;
     }
-    result.map(|code| Completed { code, agent: Some(agent) })
+    result.map(|code| Completed {
+        code,
+        agent: Some(agent),
+    })
 }
 
 async fn prepare_mounts(
@@ -446,31 +499,56 @@ mod tests {
         assert!(args.bindings(false).unwrap()[&AGENT_PORT][0].is_unspecified());
         let vm = Bootstrap::try_parse_from(base.into_iter().chain(["--vm-vsock"])).unwrap();
         assert!(vm.bindings(true).is_err());
-        assert!(vm.bindings(false).unwrap().values().all(|ips| ips == &[Ipv4Addr::LOCALHOST]));
-        for ips in
-            [Vec::<IpAddr>::new(), vec![Ipv4Addr::UNSPECIFIED.into()], vec![std::net::Ipv6Addr::UNSPECIFIED.into()]]
-        {
+        assert!(
+            vm.bindings(false)
+                .unwrap()
+                .values()
+                .all(|ips| ips == &[Ipv4Addr::LOCALHOST])
+        );
+        for ips in [
+            Vec::<IpAddr>::new(),
+            vec![Ipv4Addr::UNSPECIFIED.into()],
+            vec![std::net::Ipv6Addr::UNSPECIFIED.into()],
+        ] {
             let json = serde_json::to_string(&BTreeMap::from([
                 (AGENT_PORT, ips),
                 (AGENT_PORT + 1, vec![Ipv4Addr::LOCALHOST.into()]),
             ]))
             .unwrap();
-            let args = Bootstrap::try_parse_from(base.into_iter().chain(["--host-bindings", &json])).unwrap();
+            let args =
+                Bootstrap::try_parse_from(base.into_iter().chain(["--host-bindings", &json]))
+                    .unwrap();
             assert!(args.bindings(true).is_err());
         }
-        for json in ["{}".to_string(), serde_json::json!({agent_port.clone(): ["127.0.0.1"]}).to_string()] {
-            let args = Bootstrap::try_parse_from(base.into_iter().chain(["--host-bindings", &json])).unwrap();
+        for json in [
+            "{}".to_string(),
+            serde_json::json!({agent_port.clone(): ["127.0.0.1"]}).to_string(),
+        ] {
+            let args =
+                Bootstrap::try_parse_from(base.into_iter().chain(["--host-bindings", &json]))
+                    .unwrap();
             assert!(args.bindings(true).is_err());
         }
         let expected = BTreeMap::from([
-            (AGENT_PORT, vec!["127.0.0.1".parse::<IpAddr>().unwrap(), "::1".parse().unwrap()]),
+            (
+                AGENT_PORT,
+                vec![
+                    "127.0.0.1".parse::<IpAddr>().unwrap(),
+                    "::1".parse().unwrap(),
+                ],
+            ),
             (AGENT_PORT + 1, vec!["127.0.0.2".parse::<IpAddr>().unwrap()]),
         ]);
         let json = serde_json::to_string(&expected).unwrap();
-        let args = Bootstrap::try_parse_from(base.into_iter().chain(["--host-bindings", &json])).unwrap();
+        let args =
+            Bootstrap::try_parse_from(base.into_iter().chain(["--host-bindings", &json])).unwrap();
         assert_eq!(args.bindings(true).unwrap(), expected);
-        let conflicting =
-            Bootstrap::try_parse_from(base.into_iter().chain(["--host-bindings", &json, "--vm-vsock"])).unwrap();
+        let conflicting = Bootstrap::try_parse_from(base.into_iter().chain([
+            "--host-bindings",
+            &json,
+            "--vm-vsock",
+        ]))
+        .unwrap();
         assert!(conflicting.bindings(false).is_err());
     }
 }

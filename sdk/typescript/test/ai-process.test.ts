@@ -26,7 +26,9 @@ function fixture() {
       yield {
         type: 'output',
         stream: 'stdout',
-        bytes: Buffer.from('a'.repeat(SDK_DEFAULTS.fileChunkBytes + 4)).toString('base64'),
+        bytes: Buffer.from(
+          'a'.repeat(SDK_DEFAULTS.fileChunkBytes + 4),
+        ).toString('base64'),
       }
       yield { type: 'exit', result: status }
     },
@@ -36,24 +38,38 @@ function fixture() {
       commands.push(argv)
       return proc
     },
-    expose: async (port: number) => new URL('http://preview.test/' + port).href,
+    expose: async (port: number) => new URL(`http://preview.test/${port}`).href,
   } as unknown as Sandbox
   return { box, commands, proc, killed: () => killed }
 }
 test('only selected project commands and preview ports can run, and command output is bounded', async () => {
   const { box, commands } = fixture()
   const options = { commands: [approved], ports: [8080] }
-  for (const opts of [{}, { ...options, readOnly: true }, { ...options, cwd: 'project' }]) {
+  for (const opts of [
+    {},
+    { ...options, readOnly: true },
+    { ...options, cwd: 'project' },
+  ]) {
     const tools = sandboxTools(box, opts)
     expect(tools).not.toHaveProperty('sandbox_run')
     expect(tools).not.toHaveProperty('sandbox_expose')
   }
   const tools = sandboxTools(box, options)
-  expect(await tools.sandbox_run!.execute({ command: ['other'] })).toHaveProperty('error')
-  expect(await tools.sandbox_expose!.execute({ port: 3000 })).toHaveProperty('error')
-  expect(await tools.sandbox_expose!.execute({ port: 8080 })).toEqual({ url: 'http://preview.test/8080' })
-  expect(await tools.sandbox_output!.execute({ process: 'elsewhere' })).toHaveProperty('error')
-  expect(await tools.sandbox_start!.execute({ command: approved })).toEqual({ id: 'p1' })
+  expect(
+    await tools.sandbox_run!.execute({ command: ['other'] }),
+  ).toHaveProperty('error')
+  expect(await tools.sandbox_expose!.execute({ port: 3000 })).toHaveProperty(
+    'error',
+  )
+  expect(await tools.sandbox_expose!.execute({ port: 8080 })).toEqual({
+    url: 'http://preview.test/8080',
+  })
+  expect(
+    await tools.sandbox_output!.execute({ process: 'elsewhere' }),
+  ).toHaveProperty('error')
+  expect(await tools.sandbox_start!.execute({ command: approved })).toEqual({
+    id: 'p1',
+  })
   const result = await tools.sandbox_output!.execute({ process: 'p1' })
   expect(result).toMatchObject({
     id: 'p1',
@@ -61,10 +77,12 @@ test('only selected project commands and preview ports can run, and command outp
     truncated: true,
     stdout: 'a'.repeat(SDK_DEFAULTS.fileChunkBytes),
   })
-  expect(await tools.sandbox_run!.execute({ command: approved })).toMatchObject({
-    ...(result as object),
-    code: 0,
-  })
+  expect(await tools.sandbox_run!.execute({ command: approved })).toMatchObject(
+    {
+      ...(result as object),
+      code: 0,
+    },
+  )
   expect(commands).toEqual([approved, approved])
 })
 test('cancellation during a pending spawn terminates that exact command', async () => {
@@ -85,13 +103,24 @@ test('the Vercel adapter streams bounded output before the command exits', async
   const { hermitboxTools } = await import('../src/ai.ts')
   const tool = hermitboxTools(box, { commands: [approved] }).sandbox_run
   if (!tool?.execute) throw new Error('Missing project task tool')
-  const result = tool.execute({ command: approved }, { toolCallId: 'task', messages: [], context: {} })
-  if (!result || typeof result !== 'object' || !(Symbol.asyncIterator in result))
+  const result = tool.execute(
+    { command: approved },
+    { toolCallId: 'task', messages: [], context: {} },
+  )
+  if (
+    !result ||
+    typeof result !== 'object' ||
+    !(Symbol.asyncIterator in result)
+  )
     throw new Error('The task tool did not expose streaming output')
   const frames = []
   for await (const frame of result) frames.push(frame)
   expect(frames).toEqual([
-    { id: 'p1', stream: 'stdout', data: 'a'.repeat(SDK_DEFAULTS.fileChunkBytes) },
+    {
+      id: 'p1',
+      stream: 'stdout',
+      data: 'a'.repeat(SDK_DEFAULTS.fileChunkBytes),
+    },
     expect.objectContaining({ id: 'p1', code: 0, truncated: true }),
   ])
 })

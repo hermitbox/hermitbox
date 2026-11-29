@@ -28,17 +28,30 @@ export async function* decodeLogFrames(
   frames: AsyncIterable<Frame>,
   options: LogsOptions,
 ): AsyncGenerator<LogRecord> {
-  if (options.tail !== undefined && (!Number.isSafeInteger(options.tail) || options.tail < 0))
+  if (
+    options.tail !== undefined &&
+    (!Number.isSafeInteger(options.tail) || options.tail < 0)
+  )
     throw new TypeError('tail is a non-negative integer')
-  const since = options.since === undefined ? Number.NEGATIVE_INFINITY : Date.parse(options.since)
+  const since =
+    options.since === undefined
+      ? Number.NEGATIVE_INFINITY
+      : Date.parse(options.since)
   if (Number.isNaN(since)) throw new TypeError('since is a timestamp')
 
   const channels = new Map<string, Pending>()
   let buffered = 0
-  const key = (process: string, stream: Stream) => process + '/' + stream
+  const key = (process: string, stream: Stream) => `${process}/${stream}`
   const line = (item: Pending, text: string): LogRecord[] =>
     item.at >= since
-      ? [{ process: item.process, ts: new Date(item.at).toISOString(), stream: item.stream, line: text }]
+      ? [
+          {
+            process: item.process,
+            ts: new Date(item.at).toISOString(),
+            stream: item.stream,
+            line: text,
+          },
+        ]
       : []
   function flush(channel: string): LogRecord[] {
     const item = channels.get(channel)
@@ -51,7 +64,8 @@ export async function* decodeLogFrames(
   function read(chunk: Chunk): LogRecord[] {
     // An earlier agent's chunk names no process.
     const owner = chunk.process ?? SDK_DEFAULTS.logProcess
-    if (chunk.stream === 'end') return [...flush(key(owner, 'stdout')), ...flush(key(owner, 'stderr'))]
+    if (chunk.stream === 'end')
+      return [...flush(key(owner, 'stdout')), ...flush(key(owner, 'stderr'))]
     if (chunk.stream === 'gap') {
       flush(key(owner, 'stdout'))
       flush(key(owner, 'stderr'))
@@ -79,7 +93,10 @@ export async function* decodeLogFrames(
     const out: LogRecord[] = []
     let end = item.text.indexOf('\n')
     while (end >= 0 || item.text.length >= SDK_DEFAULTS.captureBytes) {
-      const size = end < 0 ? SDK_DEFAULTS.captureBytes : Math.min(end, SDK_DEFAULTS.captureBytes)
+      const size =
+        end < 0
+          ? SDK_DEFAULTS.captureBytes
+          : Math.min(end, SDK_DEFAULTS.captureBytes)
       out.push(...line(item, item.text.slice(0, size).replace(/\r$/, '')))
       item.text = item.text.slice(size + Number(end === size))
       item.at = chunk.at
@@ -102,7 +119,11 @@ export async function* decodeLogFrames(
     if (frame.type === 'replay') {
       const entries = frame.chunks.flatMap(read)
       if (!options.follow) entries.push(...finish())
-      yield* options.tail === 0 ? [] : options.tail === undefined ? entries : entries.slice(-options.tail)
+      yield* options.tail === 0
+        ? []
+        : options.tail === undefined
+          ? entries
+          : entries.slice(-options.tail)
     } else if (frame.type === 'chunk') yield* read(frame.chunk)
     else {
       channels.clear()
@@ -113,7 +134,10 @@ export async function* decodeLogFrames(
   if (options.follow) yield* finish()
 }
 
-export async function* logs(read: () => Promise<Response>, options: LogsOptions): AsyncGenerator<LogRecord> {
+export async function* logs(
+  read: () => Promise<Response>,
+  options: LogsOptions,
+): AsyncGenerator<LogRecord> {
   async function* frames() {
     yield* ndjson<Frame>(await read())
   }

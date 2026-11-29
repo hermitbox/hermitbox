@@ -35,13 +35,17 @@ export function finalStage(docker: string | undefined) {
       const from = /^(?:--platform=\S+\s+)?(\S+)(?:\s+AS\s+(\S+))?$/i.exec(args)
       if (!from) throw new Error('Could not read the final Dockerfile base')
       const parent = named.get(from[1].toLowerCase())
-      stage = parent ? { ...parent, cmdSetHere: false } : { from: from[1], custom: false }
+      stage = parent
+        ? { ...parent, cmdSetHere: false }
+        : { from: from[1], custom: false }
       if (from[2]) named.set(from[2].toLowerCase(), stage)
       continue
     }
     if (!stage) continue
     if (op === 'EXPOSE') {
-      const tcp = args.split(/\s+/).find((item) => /^\d+(?:\/tcp)?$/i.test(item))
+      const tcp = args
+        .split(/\s+/)
+        .find((item) => /^\d+(?:\/tcp)?$/i.test(item))
       if (tcp) stage.port = Number(tcp.split('/')[0])
     } else if (op === 'CMD') {
       stage.cmd = command(args)

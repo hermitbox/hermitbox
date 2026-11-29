@@ -10,7 +10,11 @@ import { RouteTable } from '../../edge/src/routes.ts'
 import { SandboxProxy } from '../../edge/src/sandbox-proxy.ts'
 import { SECOND_MS } from '../src/durations.ts'
 import { edgeApi } from '../src/edge-api.ts'
-import { AGENT_ROUTE_PORT, EDGE_FEATURES_HEADER, EDGE_ID_HEADER } from '../src/edge-headers.ts'
+import {
+  AGENT_ROUTE_PORT,
+  EDGE_FEATURES_HEADER,
+  EDGE_ID_HEADER,
+} from '../src/edge-headers.ts'
 import { EdgeService } from '../src/edge-service.ts'
 import { one } from '../src/sql.ts'
 import { publicContext } from './public-context.ts'
@@ -37,11 +41,16 @@ test(
         isolation: 'container',
         image: 'alpine:3.22',
       })
-      const process = await c.request('/sandboxes', 'POST', { isolation: 'process' })
+      const process = await c.request('/sandboxes', 'POST', {
+        isolation: 'process',
+      })
       expect(container.status).toBe(StatusCodes.CREATED)
       expect(process.status).toBe(StatusCodes.CREATED)
       const { id: containerId } = (await container.json()) as { id: string }
-      const { id: processId, isolation } = (await process.json()) as { id: string; isolation: string }
+      const { id: processId, isolation } = (await process.json()) as {
+        id: string
+        isolation: string
+      }
       expect(isolation).toBe('process')
       c.agents.capabilityVersion = () => 1
       const path = `/v1/workloads/${containerId}/agent-token`
@@ -51,7 +60,13 @@ test(
         return answer()
       })
 
-      const service = new EdgeService(c.db, c.boxes, 'sandboxes.test', undefined, c.agents)
+      const service = new EdgeService(
+        c.db,
+        c.boxes,
+        'sandboxes.test',
+        undefined,
+        c.agents,
+      )
       const app = edgeApi(service, 'edge-outage-test')
       let responseStatus = 0
       const poll = new RoutesPoll(
@@ -77,16 +92,24 @@ test(
       // The stalled answer has no deadline of its own and cannot arrive until the test releases it.
       const timeout = new AbortController()
       try {
-        expect(await Promise.race([first, pause(SECOND_MS, false, { signal: timeout.signal })])).toBe(true)
+        expect(
+          await Promise.race([
+            first,
+            pause(SECOND_MS, false, { signal: timeout.signal }),
+          ]),
+        ).toBe(true)
       } finally {
         timeout.abort()
       }
       const peer = c.peers.get(processId)
       if (!peer) throw new Error('The process sandbox has no peer')
       const health = await proxy.fetch(
-        new Request(`http://localhost/sandboxes/${processId}/_hermitbox/health`, {
-          headers: { authorization: `Bearer ${peer.token()}` },
-        }),
+        new Request(
+          `http://localhost/sandboxes/${processId}/_hermitbox/health`,
+          {
+            headers: { authorization: `Bearer ${peer.token()}` },
+          },
+        ),
       )
       expect(health?.status).toBe(StatusCodes.OK)
       await health?.body?.cancel()
@@ -94,10 +117,17 @@ test(
       const processRoute = `${processId}:${AGENT_ROUTE_PORT}`,
         containerRoute = `${containerId}:${AGENT_ROUTE_PORT}`
       const deadline = performance.now() + SECOND_MS
-      while (!table.held.get(processRoute)?.agent?.routeToken && performance.now() < deadline)
+      while (
+        !table.held.get(processRoute)?.agent?.routeToken &&
+        performance.now() < deadline
+      )
         await poll.sync()
-      expect(Boolean(table.held.get(processRoute)?.agent?.routeToken)).toBe(true)
-      expect(Boolean(table.held.get(containerRoute)?.agent?.routeToken)).toBe(false)
+      expect(Boolean(table.held.get(processRoute)?.agent?.routeToken)).toBe(
+        true,
+      )
+      expect(Boolean(table.held.get(containerRoute)?.agent?.routeToken)).toBe(
+        false,
+      )
       expect(await poll.sync()).toBe(false)
       expect(responseStatus).toBe(StatusCodes.NOT_MODIFIED)
       expect(c.nodes.calls.filter((call) => call.path === path)).toHaveLength(1)
@@ -105,9 +135,14 @@ test(
       const version = poll.version
       held.resolve()
       const recovery = performance.now() + SECOND_MS
-      while (!table.held.get(containerRoute)?.agent?.routeToken && performance.now() < recovery)
+      while (
+        !table.held.get(containerRoute)?.agent?.routeToken &&
+        performance.now() < recovery
+      )
         await poll.sync()
-      expect(Boolean(table.held.get(containerRoute)?.agent?.routeToken)).toBe(true)
+      expect(Boolean(table.held.get(containerRoute)?.agent?.routeToken)).toBe(
+        true,
+      )
       expect(responseStatus).toBe(StatusCodes.OK)
       expect(poll.version).toBe(version)
       expect(

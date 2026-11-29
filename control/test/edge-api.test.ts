@@ -32,7 +32,9 @@ describe.skipIf(!hasDatabase)('edge control', () => {
           ...(held === undefined ? {} : { 'x-routes-held': String(held) }),
         },
       })
-    expect((await app.request('http://c/routes')).status).toBe(StatusCodes.UNAUTHORIZED)
+    expect((await app.request('http://c/routes')).status).toBe(
+      StatusCodes.UNAUTHORIZED,
+    )
     await ask('/routes')
     let completed = false
     const creation = Promise.resolve(
@@ -46,7 +48,10 @@ describe.skipIf(!hasDatabase)('edge control', () => {
     })
     let pending: { id: string } | null = null
     while (!pending) {
-      pending = await one(ctx.db, sql`SELECT id FROM sandboxes WHERE state='running'`)
+      pending = await one(
+        ctx.db,
+        sql`SELECT id FROM sandboxes WHERE state='running'`,
+      )
       if (!pending) await Bun.sleep(SECOND_MS / 100)
     }
     expect(completed).toBe(false)
@@ -67,14 +72,24 @@ describe.skipIf(!hasDatabase)('edge control', () => {
       epoch: current.epoch ?? 0,
       event: 'connect',
     })
-    expect(await one(ctx.db, sql`SELECT 1 FROM sandbox_sessions WHERE sandbox=${made.id}`)).not.toBeNull()
+    expect(
+      await one(
+        ctx.db,
+        sql`SELECT 1 FROM sandbox_sessions WHERE sandbox=${made.id}`,
+      ),
+    ).not.toBeNull()
     await service.session('edge', {
       id: 'connection',
       sandbox: made.id,
       epoch: current.epoch ?? 0,
       event: 'disconnect',
     })
-    expect(await one(ctx.db, sql`SELECT 1 FROM sandbox_sessions WHERE sandbox=${made.id}`)).toBeNull()
+    expect(
+      await one(
+        ctx.db,
+        sql`SELECT 1 FROM sandbox_sessions WHERE sandbox=${made.id}`,
+      ),
+    ).toBeNull()
     await ctx.boxes.delete(made.id)
     await ctx.db.execute(sql`DELETE FROM edges WHERE id='edge'`)
   })
@@ -83,13 +98,19 @@ describe.skipIf(!hasDatabase)('edge control', () => {
       image: 'alpine:3.22',
       ports: [{ name: 'raw', port: 9090, audience: 'public', front: 'port' }],
     }
-    const first = (await (await ctx.request('/sandboxes', 'POST', spec)).json()) as {
+    const first = (await (
+      await ctx.request('/sandboxes', 'POST', spec)
+    ).json()) as {
       id: string
       endpoints: Array<{ publicPort: number }>
     }
     await ctx.boxes.delete(first.id)
-    const second = (await (await ctx.request('/sandboxes', 'POST', spec)).json()) as typeof first
-    expect(second.endpoints[0]?.publicPort).toBeGreaterThan(first.endpoints[0]?.publicPort ?? 0)
+    const second = (await (
+      await ctx.request('/sandboxes', 'POST', spec)
+    ).json()) as typeof first
+    expect(second.endpoints[0]?.publicPort).toBeGreaterThan(
+      first.endpoints[0]?.publicPort ?? 0,
+    )
     const bad = await ctx.request('/sandboxes', 'POST', {
       image: 'alpine:3.22',
       ports: [

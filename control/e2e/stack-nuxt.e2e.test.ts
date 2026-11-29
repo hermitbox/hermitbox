@@ -33,12 +33,16 @@ test(
         await module.arrayBuffer()
       }
       const client = await c.app(new URL('_nuxt/@vite/client', alias).href)
-      const token = (await client.text()).match(/const wsToken = "([^"]+)"/)?.[1]
+      const token = (await client.text()).match(
+        /const wsToken = "([^"]+)"/,
+      )?.[1]
       if (!token) throw new Error('Missing Nuxt development socket token')
       const hot = new URL('_nuxt/', alias)
       hot.protocol = 'ws:'
       hot.searchParams.set('token', token)
-      const socket = new WebSocket(hot.href, 'vite-hmr', { headers: { origin: alias.origin } })
+      const socket = new WebSocket(hot.href, 'vite-hmr', {
+        headers: { origin: alias.origin },
+      })
       try {
         const signal = AbortSignal.timeout(30 * SECOND_MS)
         const [connected] = await once(socket, 'message', { signal })
@@ -50,13 +54,18 @@ test(
         try {
           const file = 'app/app.vue'
           const source = await box.read(file)
-          await box.write(file, source.replace('Welcome to hermitbox', 'Edited Nuxt page'))
+          await box.write(
+            file,
+            source.replace('Welcome to hermitbox', 'Edited Nuxt page'),
+          )
           let updated = false
           for await (const [data] of events) {
             const frame = JSON.parse(String(data))
             if (
               frame.type === 'update' &&
-              frame.updates.some((item: { path: string }) => item.path === '/app.vue')
+              frame.updates.some(
+                (item: { path: string }) => item.path === '/app.vue',
+              )
             ) {
               updated = true
               break

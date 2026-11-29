@@ -15,12 +15,19 @@ import { Hono } from 'hono'
 import { StatusCodes } from 'http-status-codes'
 import { controlPlaneName, nodeName } from '../src/ca.ts'
 import { SECOND_MS } from '../src/durations.ts'
-import { NodeClient, NodeRefused, NodeUnreachable, ndjsonLines, repeatable } from '../src/node-client.ts'
+import {
+  NodeClient,
+  NodeRefused,
+  NodeUnreachable,
+  ndjsonLines,
+  repeatable,
+} from '../src/node-client.ts'
 import { RequestTracing } from '../src/request-tracing.ts'
 import { testCa } from './nodes.ts'
 
 /** A body that arrives in these chunks of bytes, as reads from a socket hand it over. */
-const body = (...chunks: Buffer[]) => Readable.from(chunks, { objectMode: false })
+const body = (...chunks: Buffer[]) =>
+  Readable.from(chunks, { objectMode: false })
 
 const read = async (lines: AsyncIterable<string>) => {
   const out: string[] = []
@@ -45,18 +52,29 @@ describe('ndjsonLines', () => {
   })
 
   test('blank lines are skipped, and the last line needs no newline', async () => {
-    const chunks = ['{"a":1}\n\n  \n{"b":', '2}\n{"c":3}'].map((text) => Buffer.from(text))
-    expect(await read(ndjsonLines(body(...chunks), going()))).toEqual(['{"a":1}', '{"b":2}', '{"c":3}'])
+    const chunks = ['{"a":1}\n\n  \n{"b":', '2}\n{"c":3}'].map((text) =>
+      Buffer.from(text),
+    )
+    expect(await read(ndjsonLines(body(...chunks), going()))).toEqual([
+      '{"a":1}',
+      '{"b":2}',
+      '{"c":3}',
+    ])
   })
 
   test('a body that fails ends with its error, unless the request was called off', async () => {
     const failing = () => {
       const stream = new Readable({ read() {} })
       stream.push(Buffer.from('{"a":1}\n'))
-      setTimeout(() => stream.destroy(new Error('connection reset')), 0.01 * SECOND_MS)
+      setTimeout(
+        () => stream.destroy(new Error('connection reset')),
+        0.01 * SECOND_MS,
+      )
       return stream
     }
-    await expect(read(ndjsonLines(failing(), going()))).rejects.toThrow('connection reset')
+    await expect(read(ndjsonLines(failing(), going()))).rejects.toThrow(
+      'connection reset',
+    )
     const off = new AbortController()
     off.abort()
     expect(await read(ndjsonLines(failing(), off.signal))).toEqual(['{"a":1}'])
@@ -93,7 +111,9 @@ async function flakyNode(
   let parent: string | undefined
   tls.on('secureConnection', (socket) => {
     socket.once('data', (chunk: Buffer) => {
-      parent = chunk.toString('latin1').match(/\r\ntraceparent:\s*([^\r\n]+)/i)?.[1]
+      parent = chunk
+        .toString('latin1')
+        .match(/\r\ntraceparent:\s*([^\r\n]+)/i)?.[1]
       const body = status < StatusCodes.MULTIPLE_CHOICES ? '{"ok":true}' : ''
       socket.end(
         `HTTP/1.1 ${status} X\r\ncontent-type: application/json\r\ncontent-length: ${body.length}\r\nconnection: close\r\n\r\n${body}`,
@@ -154,7 +174,12 @@ describe('a node that does not answer', () => {
   test('a call safe to repeat is sent again, and the answer that comes is the answer', async () => {
     node.drop(2)
     expect(
-      await node.client.call<unknown>(node.address, 'POST', '/v1/workloads/w/stop', { epoch: 1 }),
+      await node.client.call<unknown>(
+        node.address,
+        'POST',
+        '/v1/workloads/w/stop',
+        { epoch: 1 },
+      ),
     ).toEqual({
       ok: true,
     })
@@ -175,7 +200,9 @@ describe('a node that does not answer', () => {
     'a node that never answers fails the call after its last attempt, as unreachable',
     async () => {
       node.drop(100)
-      const error = await node.client.call(node.address, 'GET', '/v1/workloads/w').catch((e: unknown) => e)
+      const error = await node.client
+        .call(node.address, 'GET', '/v1/workloads/w')
+        .catch((e: unknown) => e)
       expect(error).toBeInstanceOf(NodeUnreachable)
       expect(node.connections()).toBe(4)
     },
@@ -212,13 +239,19 @@ test('a control request carries its server span to the actual mutually authentic
   try {
     const app = new Hono()
     app.use('*', tracing.serve)
-    app.get('/test', async (c) => c.json(await node.client.call(node.address, 'GET', '/v1/health')))
+    app.get('/test', async (c) =>
+      c.json(await node.client.call(node.address, 'GET', '/v1/health')),
+    )
     const parent = '00-8a3b921fa8bd682ca08cd381bc085831-5ec881eff25b011c-01'
-    const response = await app.request('/test', { headers: { traceparent: parent } })
+    const response = await app.request('/test', {
+      headers: { traceparent: parent },
+    })
     expect(response.status).toBe(StatusCodes.OK)
     expect(await response.json()).toEqual({ ok: true })
     expect(node.parent()).toBe(response.headers.get('traceparent')!)
-    expect(node.parent()).toMatch(/^00-8a3b921fa8bd682ca08cd381bc085831-[a-f0-9]{16}-01$/)
+    expect(node.parent()).toMatch(
+      /^00-8a3b921fa8bd682ca08cd381bc085831-[a-f0-9]{16}-01$/,
+    )
     expect(node.parent()).not.toBe(parent)
     expect(tracing.headers()).toEqual({})
   } finally {

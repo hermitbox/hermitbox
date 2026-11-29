@@ -29,18 +29,36 @@ mod tests {
 
     #[test]
     fn disconnected_ingress_is_scoped_to_a_verified_rootless_docker_container() {
-        let info = RuntimeInfo { rootless: true, private_ingress: Some(true), ..Default::default() };
+        let info = RuntimeInfo {
+            rootless: true,
+            private_ingress: Some(true),
+            ..Default::default()
+        };
         assert!(info.disconnected_ingress(crate::protocol::Isolation::Container.as_str()));
-        for isolation in
-            [crate::protocol::Isolation::Gvisor, crate::protocol::Isolation::Process, crate::protocol::Isolation::Vm]
-        {
+        for isolation in [
+            crate::protocol::Isolation::Gvisor,
+            crate::protocol::Isolation::Process,
+            crate::protocol::Isolation::Vm,
+        ] {
             assert!(!info.disconnected_ingress(isolation.as_str()));
         }
         for info in [
-            RuntimeInfo { rootless: false, ..info.clone() },
-            RuntimeInfo { podman: true, ..info.clone() },
-            RuntimeInfo { private_ingress: None, ..info.clone() },
-            RuntimeInfo { private_ingress: Some(false), ..info },
+            RuntimeInfo {
+                rootless: false,
+                ..info.clone()
+            },
+            RuntimeInfo {
+                podman: true,
+                ..info.clone()
+            },
+            RuntimeInfo {
+                private_ingress: None,
+                ..info.clone()
+            },
+            RuntimeInfo {
+                private_ingress: Some(false),
+                ..info
+            },
         ] {
             assert!(!info.disconnected_ingress(crate::protocol::Isolation::Container.as_str()));
         }
@@ -53,7 +71,12 @@ mod tests {
         let listener = tokio::net::UnixListener::bind(&socket).unwrap();
         let wire = Arc::new(Wire::default());
         let app = Router::new().fallback(any(move |request| {
-            answer(request, wire.clone(), serde_json::Value::Null, serde_json::Value::Null)
+            answer(
+                request,
+                wire.clone(),
+                serde_json::Value::Null,
+                serde_json::Value::Null,
+            )
         }));
         let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
         let response = directory.path().join("metadata.json");
@@ -71,36 +94,64 @@ int main(void) {{
 "#
             ),
         );
-        let ids =
-            Ids { uid: rustix::process::geteuid().as_raw().max(1), gid: rustix::process::getegid().as_raw().max(1) };
-        let mut runtime = DockerRuntime::new(&socket).unwrap().with_internal_ingress_agent(&agent);
+        let ids = Ids {
+            uid: rustix::process::geteuid().as_raw().max(1),
+            gid: rustix::process::getegid().as_raw().max(1),
+        };
+        let mut runtime = DockerRuntime::new(&socket)
+            .unwrap()
+            .with_internal_ingress_agent(&agent);
         runtime.ingress.dump_policy = directory.path().join("suid_dumpable");
         std::fs::write(&runtime.ingress.dump_policy, "0\n").unwrap();
-        runtime.ownership = ownership::Policy { user: ids, owner: Some(ids) };
+        runtime.ownership = ownership::Policy {
+            user: ids,
+            owner: Some(ids),
+        };
 
         let stamp = || {
             let file = std::fs::symlink_metadata(&agent).unwrap();
-            (file.dev(), file.ino(), file.size(), file.ctime(), file.ctime_nsec())
+            (
+                file.dev(),
+                file.ino(),
+                file.size(),
+                file.ctime(),
+                file.ctime_nsec(),
+            )
         };
         let original = stamp();
         assert!(crate::runtime::protected_agent(&agent, false).is_some());
-        assert!(crate::runtime::agent_metadata::query(&agent).await.is_none());
+        assert!(
+            crate::runtime::agent_metadata::query(&agent)
+                .await
+                .is_none()
+        );
         let first = runtime.info().await.unwrap();
         assert!(first.rootless && first.container_policy_problem.is_none());
-        assert_eq!(first.private_ingress, Some(false), "A failed probe must leave ingress off");
+        assert_eq!(
+            first.private_ingress,
+            Some(false),
+            "A failed probe must leave ingress off"
+        );
 
         let capabilities = hermitbox_agent::bootstrap_capabilities::probe();
         std::fs::write(&response, serde_json::to_vec(&capabilities).unwrap()).unwrap();
         assert_eq!(stamp(), original, "Only the metadata response changed");
         let metadata = crate::runtime::agent_metadata::query(&agent).await.unwrap();
-        assert_eq!(metadata.internal_ingress_version, hermitbox_agent::exec_ingress::VERSION);
+        assert_eq!(
+            metadata.internal_ingress_version,
+            hermitbox_agent::exec_ingress::VERSION
+        );
         assert_eq!(
             runtime.info().await.unwrap().private_ingress,
             Some(true),
             "The same protected executable now answers the ingress probe"
         );
         std::fs::remove_file(response).unwrap();
-        assert_eq!(runtime.info().await.unwrap().private_ingress, Some(true), "Confirmed support is cached");
+        assert_eq!(
+            runtime.info().await.unwrap().private_ingress,
+            Some(true),
+            "Confirmed support is cached"
+        );
         check_live_ingress_policy(&runtime).await;
         server.abort();
     }
@@ -110,17 +161,30 @@ int main(void) {{
         for (value, available) in [("1", false), ("invalid", false), ("2", true)] {
             std::fs::write(policy, value).unwrap();
             let info = runtime.info().await.unwrap();
-            assert_eq!(info.private_ingress, Some(available), "Private ingress with fs.suid_dumpable={value}");
+            assert_eq!(
+                info.private_ingress,
+                Some(available),
+                "Private ingress with fs.suid_dumpable={value}"
+            );
             assert_eq!(info.disconnected_ingress(runtime.isolation()), available);
         }
         std::fs::remove_file(policy).unwrap();
-        assert_eq!(runtime.info().await.unwrap().private_ingress, Some(false), "Missing protected-exec policy");
+        assert_eq!(
+            runtime.info().await.unwrap().private_ingress,
+            Some(false),
+            "Missing protected-exec policy"
+        );
         std::fs::write(policy, "0\n").unwrap();
-        assert_eq!(runtime.info().await.unwrap().private_ingress, Some(true), "Kernel policy recovered");
+        assert_eq!(
+            runtime.info().await.unwrap().private_ingress,
+            Some(true),
+            "Kernel policy recovered"
+        );
     }
 
     #[tokio::test]
-    async fn network_none_manager_admits_without_a_bridge_and_internet_preserves_the_real_refusal() {
+    async fn network_none_manager_admits_without_a_bridge_and_internet_preserves_the_real_refusal()
+    {
         let directory = tempfile::tempdir_in(std::env::current_dir().unwrap()).unwrap();
         let path = directory.path().join("engine.sock");
         let listener = tokio::net::UnixListener::bind(&path).unwrap();
@@ -140,25 +204,40 @@ int main(void) {{
         )))
         .unwrap();
         let original = failure["message"].as_str().unwrap().to_owned();
-        let app = Router::new()
-            .fallback(any(move |request| answer(request, seen.clone(), failure.clone(), image_labels.clone())));
+        let app = Router::new().fallback(any(move |request| {
+            answer(request, seen.clone(), failure.clone(), image_labels.clone())
+        }));
         let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-        let capabilities = serde_json::to_string(&hermitbox_agent::bootstrap_capabilities::Capabilities {
-            internal_ingress_version: hermitbox_agent::exec_ingress::VERSION,
-            ..Default::default()
-        })
-        .unwrap();
+        let capabilities =
+            serde_json::to_string(&hermitbox_agent::bootstrap_capabilities::Capabilities {
+                internal_ingress_version: hermitbox_agent::exec_ingress::VERSION,
+                ..Default::default()
+            })
+            .unwrap();
         let agent = metadata_agent(directory.path(), &capabilities);
-        let ids =
-            Ids { uid: rustix::process::geteuid().as_raw().max(1), gid: rustix::process::getegid().as_raw().max(1) };
+        let ids = Ids {
+            uid: rustix::process::geteuid().as_raw().max(1),
+            gid: rustix::process::getegid().as_raw().max(1),
+        };
         let mut last = None;
         for routed in [false, true] {
-            last = Some(private_admission(directory.path(), &agent, ids, routed, &wire, &original).await);
+            last = Some(
+                private_admission(directory.path(), &agent, ids, routed, &wire, &original).await,
+            );
         }
         assert_eq!(wire.bridges.load(Ordering::SeqCst), 2);
         assert_eq!(wire.creates.lock().unwrap().len(), 2);
         let (manager, runtime) = last.unwrap();
-        connected_and_loss(manager, runtime, &wire, &original, forged_port, directory.path(), &agent).await;
+        connected_and_loss(
+            manager,
+            runtime,
+            &wire,
+            &original,
+            forged_port,
+            directory.path(),
+            &agent,
+        )
+        .await;
         server.abort();
     }
 
@@ -221,7 +300,10 @@ int main(void) {{
             return network_observation(&wire, failure);
         }
         if route.contains("/images/") {
-            return (StatusCode::OK, Json(serde_json::json!({"Config": {"Labels": image_labels}})));
+            return (
+                StatusCode::OK,
+                Json(serde_json::json!({"Config": {"Labels": image_labels}})),
+            );
         }
         if route.ends_with("/containers/json") {
             return (StatusCode::OK, Json(serde_json::json!([])));
@@ -231,7 +313,10 @@ int main(void) {{
         {
             return (StatusCode::OK, Json(latest));
         }
-        (StatusCode::NOT_FOUND, Json(serde_json::json!({"message": "fixture resource absent"})))
+        (
+            StatusCode::NOT_FOUND,
+            Json(serde_json::json!({"message": "fixture resource absent"})),
+        )
     }
 
     async fn created_container(
@@ -240,21 +325,27 @@ int main(void) {{
         image_labels: serde_json::Value,
     ) -> (StatusCode, Json<serde_json::Value>) {
         let body: serde_json::Value =
-            serde_json::from_slice(&to_bytes(request.into_body(), 64 * 1024).await.unwrap()).unwrap();
+            serde_json::from_slice(&to_bytes(request.into_body(), 64 * 1024).await.unwrap())
+                .unwrap();
         // Retain only non-secret wire policy, never the bootstrap environment.
-        wire.creates
-            .lock()
-            .unwrap()
-            .push((body["HostConfig"].clone(), body["Labels"][crate::labels::LABEL_INTERNAL_BINDINGS].clone()));
+        wire.creates.lock().unwrap().push((
+            body["HostConfig"].clone(),
+            body["Labels"][crate::labels::LABEL_INTERNAL_BINDINGS].clone(),
+        ));
         // Engine image labels are defaults; create's labels override matching names.
         let mut labels = image_labels;
-        labels.as_object_mut().unwrap().extend(body["Labels"].as_object().unwrap().clone());
+        labels
+            .as_object_mut()
+            .unwrap()
+            .extend(body["Labels"].as_object().unwrap().clone());
         let mounts: Vec<_> = body["HostConfig"]["Mounts"].as_array().unwrap().iter().map(|mount| {
                 serde_json::json!({"Source": mount["Source"], "Destination": mount["Target"], "RW": !mount["ReadOnly"].as_bool().unwrap_or(false)})
             }).collect();
-        *wire.latest.lock().unwrap() = Some(serde_json::json!({"Id": "private-fixture", "Name": "/private-fixture",
+        *wire.latest.lock().unwrap() = Some(
+            serde_json::json!({"Id": "private-fixture", "Name": "/private-fixture",
                 "State": {"Running": true, "Status": "running", "StartedAt": "2026-11-16T00:00:00Z"},
-                "Config": {"Labels": labels}, "HostConfig": body["HostConfig"], "Mounts": mounts}));
+                "Config": {"Labels": labels}, "HostConfig": body["HostConfig"], "Mounts": mounts}),
+        );
         (
             StatusCode::CREATED,
             Json(
@@ -267,7 +358,10 @@ int main(void) {{
         )
     }
 
-    fn network_observation(wire: &Wire, failure: serde_json::Value) -> (StatusCode, Json<serde_json::Value>) {
+    fn network_observation(
+        wire: &Wire,
+        failure: serde_json::Value,
+    ) -> (StatusCode, Json<serde_json::Value>) {
         wire.network_reads.fetch_add(1, Ordering::SeqCst);
         if wire.network_failure.load(Ordering::SeqCst) {
             return (StatusCode::INTERNAL_SERVER_ERROR, Json(failure));
@@ -277,13 +371,19 @@ int main(void) {{
                 StatusCode::OK,
                 Json(
                     serde_json::to_value(bollard::models::Network {
-                        options: Some(std::collections::HashMap::from([(ICC_OPTION.into(), (!isolated).to_string())])),
+                        options: Some(std::collections::HashMap::from([(
+                            ICC_OPTION.into(),
+                            (!isolated).to_string(),
+                        )])),
                         ..Default::default()
                     })
                     .unwrap(),
                 ),
             ),
-            None => (StatusCode::NOT_FOUND, Json(serde_json::json!({"message": "fixture resource absent"}))),
+            None => (
+                StatusCode::NOT_FOUND,
+                Json(serde_json::json!({"message": "fixture resource absent"})),
+            ),
         }
     }
 
@@ -326,9 +426,13 @@ int main(void) {{
         wire: &Wire,
         original: &str,
     ) -> (Arc<Manager>, Arc<DockerRuntime>) {
-        let mut runtime =
-            DockerRuntime::new(&directory.join("engine.sock")).unwrap().with_internal_ingress_agent(agent);
-        runtime.ownership = ownership::Policy { user: ids, owner: Some(ids) };
+        let mut runtime = DockerRuntime::new(&directory.join("engine.sock"))
+            .unwrap()
+            .with_internal_ingress_agent(agent);
+        runtime.ownership = ownership::Policy {
+            user: ids,
+            owner: Some(ids),
+        };
         runtime.ingress.dump_policy = directory.join("suid_dumpable");
         std::fs::write(&runtime.ingress.dump_policy, "2\n").unwrap();
         let runtime = Arc::new(runtime);
@@ -370,7 +474,13 @@ int main(void) {{
         assert_eq!(body["ReadonlyRootfs"], true);
         assert_eq!(body["Privileged"], false);
         assert_eq!(body["CapDrop"], serde_json::json!(["ALL"]));
-        assert!(body["SecurityOpt"].as_array().unwrap().iter().any(|value| value == "no-new-privileges:true"));
+        assert!(
+            body["SecurityOpt"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|value| value == "no-new-privileges:true")
+        );
         let count = wire.creates.lock().unwrap().len();
         let error = manager
             .ensure(
@@ -381,8 +491,15 @@ int main(void) {{
             )
             .await
             .unwrap_err();
-        assert!(error.to_string().contains(original), "the original engine refusal must remain visible");
-        assert_eq!(wire.creates.lock().unwrap().len(), count, "no internet compute after a bridge-policy refusal");
+        assert!(
+            error.to_string().contains(original),
+            "the original engine refusal must remain visible"
+        );
+        assert_eq!(
+            wire.creates.lock().unwrap().len(),
+            count,
+            "no internet compute after a bridge-policy refusal"
+        );
         existing_network_monitoring(&manager, wire, original).await;
         (manager, runtime)
     }
@@ -392,16 +509,30 @@ int main(void) {{
         for isolated in [Some(false), Some(true), None] {
             *wire.network.lock().unwrap() = isolated;
             let reads = wire.network_reads.load(Ordering::SeqCst);
-            let source = if isolated == Some(false) { Records::FromDisk } else { Records::InMemory };
+            let source = if isolated == Some(false) {
+                Records::FromDisk
+            } else {
+                Records::InMemory
+            };
             let report = manager.reconcile(source).await;
             assert!(report.error.is_none(), "{report:?}");
-            assert!(wire.network_reads.load(Ordering::SeqCst) > reads, "reconciliation must observe existing bridges");
+            assert!(
+                wire.network_reads.load(Ordering::SeqCst) > reads,
+                "reconciliation must observe existing bridges"
+            );
             assert_eq!(
-                manager.host_issues().iter().any(|issue| issue.code == crate::protocol::IssueCode::NetworkNotIsolated),
+                manager
+                    .host_issues()
+                    .iter()
+                    .any(|issue| issue.code == crate::protocol::IssueCode::NetworkNotIsolated),
                 isolated == Some(false),
                 "only an observed isolated bridge or an absent unused bridge clears the host issue"
             );
-            assert_eq!(wire.bridges.load(Ordering::SeqCst), creates, "monitoring must not create an unused bridge");
+            assert_eq!(
+                wire.bridges.load(Ordering::SeqCst),
+                creates,
+                "monitoring must not create an unused bridge"
+            );
             if isolated == Some(false) {
                 let before = wire.creates.lock().unwrap().len();
                 let error = manager
@@ -413,15 +544,39 @@ int main(void) {{
                     )
                     .await
                     .unwrap_err();
-                assert!(matches!(&error, crate::manager::NodeError::Runtime(RuntimeError::Other(_))), "{error}");
-                assert_eq!(wire.creates.lock().unwrap().len(), before, "unsafe ICC cannot admit internet compute");
-                assert_eq!(wire.bridges.load(Ordering::SeqCst), creates, "unsafe ICC cannot be silently replaced");
+                assert!(
+                    matches!(
+                        &error,
+                        crate::manager::NodeError::Runtime(RuntimeError::Other(_))
+                    ),
+                    "{error}"
+                );
+                assert_eq!(
+                    wire.creates.lock().unwrap().len(),
+                    before,
+                    "unsafe ICC cannot admit internet compute"
+                );
+                assert_eq!(
+                    wire.bridges.load(Ordering::SeqCst),
+                    creates,
+                    "unsafe ICC cannot be silently replaced"
+                );
             }
         }
         wire.network_failure.store(true, Ordering::SeqCst);
         let report = manager.reconcile(Records::InMemory).await;
-        assert!(report.error.as_ref().is_some_and(|error| error.contains(original)), "{report:?}");
-        assert_eq!(wire.bridges.load(Ordering::SeqCst), creates, "a failed observation cannot create a bridge");
+        assert!(
+            report
+                .error
+                .as_ref()
+                .is_some_and(|error| error.contains(original)),
+            "{report:?}"
+        );
+        assert_eq!(
+            wire.bridges.load(Ordering::SeqCst),
+            creates,
+            "a failed observation cannot create a bridge"
+        );
         wire.network_failure.store(false, Ordering::SeqCst);
     }
 
@@ -447,12 +602,19 @@ int main(void) {{
         let (connected, declarations) = wire.creates.lock().unwrap().last().unwrap().clone();
         assert_ne!(connected["NetworkMode"], network::DISCONNECTED_NETWORK);
         assert!(!connected["PortBindings"].as_object().unwrap().is_empty());
-        assert_eq!(declarations, "[]", "an internet image cannot declare a private host listener");
+        assert_eq!(
+            declarations, "[]",
+            "an internet image cannot declare a private host listener"
+        );
         runtime.inspect("private-fixture").await.unwrap().unwrap();
         let unclaimed = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, forged_port))
             .expect("a forged image binding must not create a host listener during restore");
         drop(unclaimed);
-        assert_eq!(wire.bridges.load(Ordering::SeqCst), 3, "connected create still invokes strict bridge construction");
+        assert_eq!(
+            wire.bridges.load(Ordering::SeqCst),
+            3,
+            "connected create still invokes strict bridge construction"
+        );
         assert_eq!(wire.creates.lock().unwrap().len(), 3);
         existing_network_monitoring(&manager, wire, original).await;
         historical_internet_restore(&runtime, wire, forged_port).await;
@@ -473,7 +635,10 @@ int main(void) {{
             public_origin: None,
         });
         let error = runtime.create(&legacy).await.unwrap_err();
-        assert!(error.to_string().contains("network-policy"), "legacy metadata cannot enable disconnected ingress");
+        assert!(
+            error.to_string().contains("network-policy"),
+            "legacy metadata cannot enable disconnected ingress"
+        );
         assert_eq!(wire.creates.lock().unwrap().len(), 3);
         wire.allow_bridge.store(false, Ordering::SeqCst);
         let error = manager
@@ -485,7 +650,10 @@ int main(void) {{
             )
             .await
             .unwrap_err();
-        assert!(error.to_string().contains(original), "loss of private support must retain deferred bridge admission");
+        assert!(
+            error.to_string().contains(original),
+            "loss of private support must retain deferred bridge admission"
+        );
         assert_eq!(wire.bridges.load(Ordering::SeqCst), 4);
         assert_eq!(wire.creates.lock().unwrap().len(), 3);
     }
@@ -501,18 +669,27 @@ int main(void) {{
         {
             let mut latest = wire.latest.lock().unwrap();
             let latest = latest.as_mut().unwrap();
-            latest["Config"]["Labels"][crate::labels::LABEL_INTERNAL_BINDINGS] = forged.clone().into();
+            latest["Config"]["Labels"][crate::labels::LABEL_INTERNAL_BINDINGS] =
+                forged.clone().into();
             latest["NetworkSettings"] = serde_json::json!({"Networks": {"historical": {"IPAddress": std::net::Ipv4Addr::LOCALHOST.to_string()}}});
         }
         for encoded in [forged.as_str(), "not-json"] {
-            wire.latest.lock().unwrap().as_mut().unwrap()["Config"]["Labels"][crate::labels::LABEL_INTERNAL_BINDINGS] =
-                encoded.into();
+            wire.latest.lock().unwrap().as_mut().unwrap()["Config"]["Labels"]
+                [crate::labels::LABEL_INTERNAL_BINDINGS] = encoded.into();
             for rootless in [true, false] {
                 let recovered = DockerRuntime::new(Path::new(&runtime.socket)).unwrap();
-                *recovered.info.lock().unwrap() = Some(RuntimeInfo { rootless, ..Default::default() });
+                *recovered.info.lock().unwrap() = Some(RuntimeInfo {
+                    rootless,
+                    ..Default::default()
+                });
                 recovered.inspect("private-fixture").await.unwrap().unwrap();
-                let unclaimed = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, forged_port))
-                    .expect("historical image bindings cannot create a listener on an internet sandbox");
+                let unclaimed = std::net::TcpListener::bind((
+                    std::net::Ipv4Addr::LOCALHOST,
+                    forged_port,
+                ))
+                .expect(
+                    "historical image bindings cannot create a listener on an internet sandbox",
+                );
                 drop(unclaimed);
             }
         }
@@ -520,7 +697,10 @@ int main(void) {{
         {
             let mut latest = wire.latest.lock().unwrap();
             let labels = &mut latest.as_mut().unwrap()["Config"]["Labels"];
-            labels.as_object_mut().unwrap().remove(crate::labels::LABEL_RECORD);
+            labels
+                .as_object_mut()
+                .unwrap()
+                .remove(crate::labels::LABEL_RECORD);
             labels[crate::labels::LABEL_INTERNAL_BINDINGS] = forged.into();
         }
         let recovered = DockerRuntime::new(Path::new(&runtime.socket)).unwrap();

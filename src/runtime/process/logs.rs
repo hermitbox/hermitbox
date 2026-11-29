@@ -32,14 +32,19 @@ impl ProcessRuntime {
                         Ok(mut file) => {
                             let meta = file.metadata().map_err(error)?;
                             let identity = (meta.dev(), meta.ino());
-                            if inode.is_some_and(|previous| previous != identity) || meta.len() < position {
+                            if inode.is_some_and(|previous| previous != identity)
+                                || meta.len() < position
+                            {
                                 return Err(error("Entrypoint log rotated; output gap"));
                             }
                             inode = Some(identity);
                             file.seek(SeekFrom::Start(position)).map_err(error)?;
                             let mut bytes = Vec::new();
-                            const MAX_BYTES: u64 = (hermitbox_agent::contract::CAPTURE_BYTES * 4) as u64;
-                            file.take(MAX_BYTES + 1).read_to_end(&mut bytes).map_err(error)?;
+                            const MAX_BYTES: u64 =
+                                (hermitbox_agent::contract::CAPTURE_BYTES * 4) as u64;
+                            file.take(MAX_BYTES + 1)
+                                .read_to_end(&mut bytes)
+                                .map_err(error)?;
                             if bytes.len() as u64 > MAX_BYTES {
                                 return Err(error("Entrypoint log exceeded its bound"));
                             }
@@ -49,8 +54,10 @@ impl ProcessRuntime {
                                 return Err(error("Entrypoint log line exceeded its bound"));
                             }
                             if let Some(end) = pending.iter().rposition(|b| *b == b'\n') {
-                                let read_options =
-                                    LogOptions { tail: if first { options.tail } else { None }, ..options.clone() };
+                                let read_options = LogOptions {
+                                    tail: if first { options.tail } else { None },
+                                    ..options.clone()
+                                };
                                 for chunk in records(&pending[..=end], &read_options)? {
                                     if tx.send(Ok(chunk)).await.is_err() {
                                         return Ok(());

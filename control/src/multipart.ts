@@ -34,11 +34,15 @@ const MAX_PARTS = 10_000
  * of 8 MiB to 4 GiB each and a whole number of MiB, with room for a little more than asked, since
  * an archive packed again may come out a little larger.
  */
-export function partPlan(sizeBytes: number, aimed = PARTS_AIMED): { partSize: number; count: number } {
+export function partPlan(
+  sizeBytes: number,
+  aimed = PARTS_AIMED,
+): { partSize: number; count: number } {
   const room = sizeBytes + Math.floor(sizeBytes / 32) + MIB
   const even = Math.ceil(room / Math.max(1, aimed) / MIB) * MIB
   const partSize = Math.min(MAX_PART_BYTES, Math.max(MIN_PART_BYTES, even))
   const count = Math.max(1, Math.ceil(room / partSize))
-  if (count > MAX_PARTS) throw new Error(`${sizeBytes} bytes is more than ${MAX_PARTS} parts hold`)
+  if (count > MAX_PARTS)
+    throw new Error(`${sizeBytes} bytes is more than ${MAX_PARTS} parts hold`)
   return { partSize, count }
 }

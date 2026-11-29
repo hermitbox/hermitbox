@@ -8,7 +8,9 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use base64::{Engine, engine::general_purpose::STANDARD};
-use hermitbox_agent::process::{Command as ProcessCommand, Event, Process, ProcessError, Processes, Start};
+use hermitbox_agent::process::{
+    Command as ProcessCommand, Event, Process, ProcessError, Processes, Start,
+};
 
 const RETAINED: &str = "real PTY finished with registry and process retained";
 
@@ -40,16 +42,33 @@ fn completed_pty_input_does_not_hold_retained_registry_runtime_shutdown() {
     }
     let output = child.wait_with_output().unwrap();
     let stdout = String::from_utf8_lossy(&output.stdout);
-    assert!(stdout.contains(RETAINED), "the fixture did not finish its real PTY before runtime shutdown");
-    assert!(finished, "a retained completed PTY kept the runtime from retiring");
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    assert!(
+        stdout.contains(RETAINED),
+        "the fixture did not finish its real PTY before runtime shutdown"
+    );
+    assert!(
+        finished,
+        "a retained completed PTY kept the runtime from retiring"
+    );
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
     assert!(stdout.contains("retained PTY runtime retired"));
 }
 
 fn retained_registry() {
     let directory = tempfile::tempdir().unwrap();
-    let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
-    let processes = Arc::new(Processes::new(directory.path().into(), "UNUSED_PTY_FIXTURE_BOOTSTRAP".into()));
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+        .unwrap();
+    let processes = Arc::new(Processes::new(
+        directory.path().into(),
+        "UNUSED_PTY_FIXTURE_BOOTSTRAP".into(),
+    ));
     let (process, input_closed) = runtime.block_on(async {
         let process = processes
             .start(
@@ -80,9 +99,14 @@ fn retained_registry() {
         assert!(process.view().running);
         process.write(b"two\n").await.unwrap();
         output_contains(&process, "second:two").await;
-        let completed = tokio::time::timeout(Duration::from_secs(5), process.wait()).await.unwrap();
+        let completed = tokio::time::timeout(Duration::from_secs(5), process.wait())
+            .await
+            .unwrap();
         assert_eq!(completed.code, Some(0));
-        let input_closed = matches!(process.write(b"").await, Err(ProcessError::Invalid("stdin is closed")));
+        let input_closed = matches!(
+            process.write(b"").await,
+            Err(ProcessError::Invalid("stdin is closed"))
+        );
         (process, input_closed)
     });
     processes.close();
@@ -93,7 +117,10 @@ fn retained_registry() {
     // This is the executable's critical ownership order: completed metadata and its process
     // registry remain alive while all runtime workers, including blocking PTY I/O, must end.
     drop(runtime);
-    assert!(input_closed, "stdin is closed before completed metadata is published");
+    assert!(
+        input_closed,
+        "stdin is closed before completed metadata is published"
+    );
     assert!(Arc::ptr_eq(&processes.get(&process.id).unwrap(), &process));
     assert!(!process.view().running);
     println!("retained PTY runtime retired");

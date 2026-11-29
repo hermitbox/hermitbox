@@ -25,7 +25,8 @@ import { sleep, until } from './waits.ts'
 const enabled = ready && process.env.HERMITBOX_LEASE_E2E === '1'
 const root = (...args: string[]) => {
   const result = spawnSync('sudo', ['-n', ...args], { encoding: 'utf8' })
-  if (result.status !== 0) throw new Error(`Root test command failed: ${args[0]}`)
+  if (result.status !== 0)
+    throw new Error(`Root test command failed: ${args[0]}`)
   return result.stdout.trim()
 }
 const storeRule = (port: number) => [
@@ -53,27 +54,45 @@ test.skipIf(!enabled)(
       port: 0,
       async fetch(request) {
         const url = new URL(request.url),
-          upstream = new URL(process.env.S3_TEST_ENDPOINT ?? 'http://127.0.0.1:9000')
-        if (url.pathname.includes('/store-leases/v1/') && !url.pathname.includes('/probe/')) requests++
+          upstream = new URL(
+            process.env.S3_TEST_ENDPOINT ?? 'http://127.0.0.1:9000',
+          )
+        if (
+          url.pathname.includes('/store-leases/v1/') &&
+          !url.pathname.includes('/probe/')
+        )
+          requests++
         upstream.pathname = url.pathname
         upstream.search = url.search
         try {
           return await fetch(upstream, {
             method: request.method,
             headers: request.headers,
-            body: ['GET', 'HEAD'].includes(request.method) ? undefined : request.body,
+            body: ['GET', 'HEAD'].includes(request.method)
+              ? undefined
+              : request.body,
             redirect: 'manual',
           })
         } catch {
-          return new Response('Store proxy failed', { status: StatusCodes.BAD_GATEWAY })
+          return new Response('Store proxy failed', {
+            status: StatusCodes.BAD_GATEWAY,
+          })
         }
       },
     })
     const rule = storeRule(proxy.port ?? 0)
-    const d = await deployment({ storeLease: true, nodes: 2, runtimeEndpoint: proxy.url.toString() }),
+    const d = await deployment({
+        storeLease: true,
+        nodes: 2,
+        runtimeEndpoint: proxy.url.toString(),
+      }),
       sdk = new Transport({ url: d.control.apiUrl, key: d.credential.key })
     const samples: number[] = []
-    const costs: { observedMs: number; requests: number; normalizedPerHour: number }[] = []
+    const costs: {
+      observedMs: number
+      requests: number
+      normalizedPerHour: number
+    }[] = []
     const bucket = new S3LeaseBucket(d.control.config.s3)
     let cut = false
     try {
@@ -110,16 +129,30 @@ test.skipIf(!enabled)(
             requests: count,
             normalizedPerHour: (count * HOUR_MS) / observedMs,
           })
-          const ids = root('docker', 'ps', '-q', '--filter', `label=blocklyd.workload=${made.id}`)
+          const ids = root(
+            'docker',
+            'ps',
+            '-q',
+            '--filter',
+            `label=blocklyd.workload=${made.id}`,
+          )
             .split(/\s+/)
             .filter(Boolean)
-          if (ids.length !== 1) throw new Error('Expected exactly one running source copy')
+          if (ids.length !== 1)
+            throw new Error('Expected exactly one running source copy')
           root('iptables', '-I', ...rule)
           cut = true
           const started = performance.now()
           await until(
             'leased cgroup stopped',
-            async () => root('docker', 'inspect', '-f', '{{.State.Running}}', ids[0] ?? '') === 'false',
+            async () =>
+              root(
+                'docker',
+                'inspect',
+                '-f',
+                '{{.State.Running}}',
+                ids[0] ?? '',
+              ) === 'false',
             (LEASE_TEST.seconds + 2) * SECOND_MS,
           )
           const elapsed = performance.now() - started
@@ -137,7 +170,9 @@ test.skipIf(!enabled)(
           await until(
             'published lease actually expires',
             async () => {
-              const r = await bucket.read(d.control.storeLease?.key(made.id) ?? '')
+              const r = await bucket.read(
+                d.control.storeLease?.key(made.id) ?? '',
+              )
               return r.object && r.now >= r.object.expiresAtMs
             },
             (LEASE_TEST.seconds + 2) * SECOND_MS,
@@ -153,7 +188,9 @@ test.skipIf(!enabled)(
           cut = false
           await d.control.storeLease?.tick()
           await d.control.sandboxes.wake(made.id)
-          const recovered = decodeHandle((await d.control.sandboxes.record(made.id)).handle as string)
+          const recovered = decodeHandle(
+            (await d.control.sandboxes.record(made.id)).handle as string,
+          )
           expect(recovered.epoch).toBeGreaterThan(ref.epoch)
           expect(recovered.node).not.toBe(ref.node)
           expect(
@@ -167,13 +204,18 @@ test.skipIf(!enabled)(
                 ),
               ),
             ),
-          ).toContainEqual(expect.objectContaining({ type: 'stdout', data: 'lease-data\n' }))
+          ).toContainEqual(
+            expect.objectContaining({ type: 'stdout', data: 'lease-data\n' }),
+          )
         } finally {
           if (cut) {
             root('iptables', '-D', ...rule)
             cut = false
           }
-          await sdk.request<{ existed: boolean }>(`/v1/sandboxes/${encodeURIComponent(made.id)}`, 'DELETE')
+          await sdk.request<{ existed: boolean }>(
+            `/v1/sandboxes/${encodeURIComponent(made.id)}`,
+            'DELETE',
+          )
         }
       }
       const sorted = [...samples].sort((a, b) => a - b)
@@ -189,7 +231,8 @@ test.skipIf(!enabled)(
       }
       console.info(JSON.stringify(report))
       writeFileSync(
-        process.env.HERMITBOX_LEASE_MEASUREMENTS ?? '/tmp/hermitbox-store-lease-measurements.json',
+        process.env.HERMITBOX_LEASE_MEASUREMENTS ??
+          '/tmp/hermitbox-store-lease-measurements.json',
         JSON.stringify(report, null, 2),
       )
     } finally {
@@ -214,16 +257,28 @@ test.skipIf(!enabled)(
         {
           image: 'alpine:3.22',
           resources: { memoryMb: 128 },
-          entrypoint: ['sh', '-c', 'trap "exit 0" TERM; while :; do sleep 1; done'],
+          entrypoint: [
+            'sh',
+            '-c',
+            'trap "exit 0" TERM; while :; do sleep 1; done',
+          ],
         },
         crypto.randomUUID(),
       )
-      const ids = root('docker', 'ps', '-q', '--filter', `label=blocklyd.workload=${made.id}`)
+      const ids = root(
+        'docker',
+        'ps',
+        '-q',
+        '--filter',
+        `label=blocklyd.workload=${made.id}`,
+      )
         .split(/\s+/)
         .filter(Boolean)
       const path = d.children[0]?.path
-      if (!path || ids.length !== 1) throw new Error('Missing daemon/source container')
-      const patternQuote = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+      if (!path || ids.length !== 1)
+        throw new Error('Missing daemon/source container')
+      const patternQuote = (s: string) =>
+        s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
       pid = root(
         'pgrep',
         '-f',
@@ -233,7 +288,14 @@ test.skipIf(!enabled)(
       const started = performance.now()
       await until(
         'independent watchdog stopped sandbox',
-        async () => root('docker', 'inspect', '-f', '{{.State.Running}}', ids[0] ?? '') === 'false',
+        async () =>
+          root(
+            'docker',
+            'inspect',
+            '-f',
+            '{{.State.Running}}',
+            ids[0] ?? '',
+          ) === 'false',
         (LEASE_TEST.seconds + 2) * SECOND_MS,
       )
       const elapsed = performance.now() - started

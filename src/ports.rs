@@ -44,9 +44,17 @@ pub fn bind_probe(addresses: Vec<IpAddr>) -> Probe {
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub(crate) enum PortError {
     #[error("no free {proto} port left in {low}-{high}")]
-    Exhausted { proto: &'static str, low: u16, high: u16 },
+    Exhausted {
+        proto: &'static str,
+        low: u16,
+        high: u16,
+    },
     #[error("{proto} port {port} is already held by workload {holder}")]
-    Conflict { proto: &'static str, port: u16, holder: WorkloadId },
+    Conflict {
+        proto: &'static str,
+        port: u16,
+        holder: WorkloadId,
+    },
     #[error("port {0} is outside the range this host hands out")]
     OutOfRange(u16),
 }
@@ -61,21 +69,34 @@ pub(crate) struct PortAllocator {
 
 impl PortAllocator {
     pub(crate) fn new(range: RangeInclusive<u16>, quarantine: Duration, probe: Probe) -> Self {
-        Self { range, held: HashMap::new(), resting: HashMap::new(), quarantine, probe }
+        Self {
+            range,
+            held: HashMap::new(),
+            resting: HashMap::new(),
+            quarantine,
+            probe,
+        }
     }
 
     /// Records a port a workload already holds (reconciliation). Two workloads claiming one port
     /// is a conflict the caller reports; the first claim keeps it.
-    pub(crate) fn claim(&mut self, id: &WorkloadId, proto: Proto, port: u16) -> Result<(), PortError> {
+    pub(crate) fn claim(
+        &mut self,
+        id: &WorkloadId,
+        proto: Proto,
+        port: u16,
+    ) -> Result<(), PortError> {
         if !self.range.contains(&port) {
             // Still tracked, so nothing else is given it, but reported.
             self.held.entry((proto, port)).or_insert_with(|| id.clone());
             return Err(PortError::OutOfRange(port));
         }
         match self.held.get(&(proto, port)) {
-            Some(holder) if holder != id => {
-                Err(PortError::Conflict { proto: proto.as_str(), port, holder: holder.clone() })
-            }
+            Some(holder) if holder != id => Err(PortError::Conflict {
+                proto: proto.as_str(),
+                port,
+                holder: holder.clone(),
+            }),
             _ => {
                 self.held.insert((proto, port), id.clone());
                 self.resting.remove(&(proto, port));
@@ -87,7 +108,8 @@ impl PortAllocator {
     /// The lowest port that is in range, not held, not resting, and bindable now.
     pub(crate) fn allocate(&mut self, id: &WorkloadId, proto: Proto) -> Result<u16, PortError> {
         let now = Instant::now();
-        self.resting.retain(|_, since| now.duration_since(*since) < self.quarantine);
+        self.resting
+            .retain(|_, since| now.duration_since(*since) < self.quarantine);
         for port in self.range.clone() {
             let key = (proto, port);
             if self.held.contains_key(&key) || self.resting.contains_key(&key) {
@@ -99,7 +121,11 @@ impl PortAllocator {
             self.held.insert(key, id.clone());
             return Ok(port);
         }
-        Err(PortError::Exhausted { proto: proto.as_str(), low: *self.range.start(), high: *self.range.end() })
+        Err(PortError::Exhausted {
+            proto: proto.as_str(),
+            low: *self.range.start(),
+            high: *self.range.end(),
+        })
     }
 
     /// Gives back one port (a port a replaced spec no longer names).
@@ -121,7 +147,12 @@ impl PortAllocator {
     /// Gives back every port a workload holds.
     pub(crate) fn release_all(&mut self, id: &WorkloadId) {
         let now = Instant::now();
-        let mine: Vec<_> = self.held.iter().filter(|(_, holder)| *holder == id).map(|(k, _)| *k).collect();
+        let mine: Vec<_> = self
+            .held
+            .iter()
+            .filter(|(_, holder)| *holder == id)
+            .map(|(k, _)| *k)
+            .collect();
         for key in mine {
             self.held.remove(&key);
             self.resting.insert(key, now);
@@ -129,7 +160,10 @@ impl PortAllocator {
     }
 
     pub(crate) fn allocated(&self) -> u32 {
-        self.held.keys().filter(|(_, port)| self.range.contains(port)).count() as u32
+        self.held
+            .keys()
+            .filter(|(_, port)| self.range.contains(port))
+            .count() as u32
     }
 
     /// Ports per protocol this host can hand out.
@@ -158,7 +192,10 @@ impl PortAllocator {
     }
 
     /// Puts back ports that were resting before a restart, so quarantine outlives the process.
-    pub(crate) fn restore_resting(&mut self, entries: impl IntoIterator<Item = (Proto, u16, Duration)>) {
+    pub(crate) fn restore_resting(
+        &mut self,
+        entries: impl IntoIterator<Item = (Proto, u16, Duration)>,
+    ) {
         let now = Instant::now();
         for (proto, port, ago) in entries {
             if ago < self.quarantine
@@ -191,9 +228,16 @@ mod tests {
         let mut ports = PortAllocator::new(42000..=42002, Duration::ZERO, always());
         assert_eq!(ports.allocate(&id("a"), Proto::Tcp), Ok(42000));
         assert_eq!(ports.allocate(&id("b"), Proto::Tcp), Ok(42001));
-        assert_eq!(ports.allocate(&id("b"), Proto::Udp), Ok(42000), "protocols are separate spaces");
+        assert_eq!(
+            ports.allocate(&id("b"), Proto::Udp),
+            Ok(42000),
+            "protocols are separate spaces"
+        );
         assert_eq!(ports.allocate(&id("c"), Proto::Tcp), Ok(42002));
-        assert!(matches!(ports.allocate(&id("d"), Proto::Tcp), Err(PortError::Exhausted { .. })));
+        assert!(matches!(
+            ports.allocate(&id("d"), Proto::Tcp),
+            Err(PortError::Exhausted { .. })
+        ));
     }
 
     #[test]
@@ -201,7 +245,11 @@ mod tests {
         let mut ports = PortAllocator::new(42000..=42001, QUARANTINE, always());
         assert_eq!(ports.allocate(&id("a"), Proto::Tcp), Ok(42000));
         ports.release_all(&id("a"));
-        assert_eq!(ports.allocate(&id("b"), Proto::Tcp), Ok(42001), "42000 is resting");
+        assert_eq!(
+            ports.allocate(&id("b"), Proto::Tcp),
+            Ok(42001),
+            "42000 is resting"
+        );
         assert!(ports.allocate(&id("c"), Proto::Tcp).is_err());
     }
 
@@ -210,9 +258,16 @@ mod tests {
         let mut ports = PortAllocator::new(42000..=42001, QUARANTINE, always());
         assert_eq!(ports.allocate(&id("a"), Proto::Tcp), Ok(42000));
         ports.unreserve(&id("b"), Proto::Tcp, 42000);
-        assert_eq!(ports.holder(Proto::Tcp, 42000), Some(&id("a")), "only its holder takes it back");
+        assert_eq!(
+            ports.holder(Proto::Tcp, 42000),
+            Some(&id("a")),
+            "only its holder takes it back"
+        );
         ports.unreserve(&id("a"), Proto::Tcp, 42000);
-        assert!(ports.resting().is_empty(), "never published, so it doesn't rest");
+        assert!(
+            ports.resting().is_empty(),
+            "never published, so it doesn't rest"
+        );
         assert_eq!(ports.allocate(&id("c"), Proto::Tcp), Ok(42000));
     }
 
@@ -240,11 +295,22 @@ mod tests {
         ports.claim(&id("a"), Proto::Tcp, 42003).unwrap();
         assert_eq!(
             ports.claim(&id("b"), Proto::Tcp, 42003),
-            Err(PortError::Conflict { proto: "tcp", port: 42003, holder: id("a") })
+            Err(PortError::Conflict {
+                proto: "tcp",
+                port: 42003,
+                holder: id("a")
+            })
         );
-        assert_eq!(ports.holder(Proto::Tcp, 42003), Some(&id("a")), "first claim keeps it");
+        assert_eq!(
+            ports.holder(Proto::Tcp, 42003),
+            Some(&id("a")),
+            "first claim keeps it"
+        );
         assert_ne!(ports.allocate(&id("c"), Proto::Tcp), Ok(42003));
-        assert!(matches!(ports.claim(&id("d"), Proto::Tcp, 80), Err(PortError::OutOfRange(80))));
+        assert!(matches!(
+            ports.claim(&id("d"), Proto::Tcp, 80),
+            Err(PortError::OutOfRange(80))
+        ));
     }
 
     #[test]
@@ -266,10 +332,18 @@ mod tests {
         assert_eq!(snapshot.len(), 1);
         let mut after = PortAllocator::new(42000..=42001, QUARANTINE, always());
         after.restore_resting(snapshot);
-        assert_eq!(after.allocate(&id("b"), Proto::Tcp), Ok(42001), "42000 still rests after the restart");
+        assert_eq!(
+            after.allocate(&id("b"), Proto::Tcp),
+            Ok(42001),
+            "42000 still rests after the restart"
+        );
         let mut expired = PortAllocator::new(42000..=42001, QUARANTINE, always());
         expired.restore_resting([(Proto::Tcp, 42000, QUARANTINE + Duration::from_secs(1))]);
-        assert_eq!(expired.allocate(&id("c"), Proto::Tcp), Ok(42000), "an old release doesn't rest forever");
+        assert_eq!(
+            expired.allocate(&id("c"), Proto::Tcp),
+            Ok(42000),
+            "an old release doesn't rest forever"
+        );
     }
 
     #[test]

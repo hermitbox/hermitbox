@@ -13,7 +13,11 @@ import type { components } from './generated/api.ts'
 import { makeOptions, Sandbox, type SandboxOptions } from './handles.ts'
 import type { RunOptions } from './run.ts'
 import { buildTemplate, type TemplateOptions } from './template.ts'
-import { HermitboxError, type Sandbox as SandboxView, Transport } from './transport.ts'
+import {
+  HermitboxError,
+  type Sandbox as SandboxView,
+  Transport,
+} from './transport.ts'
 import { Webhook, type WebhookOptions, type WebhookView } from './webhook.ts'
 
 export type { StartOptions } from './agent.ts'
@@ -47,19 +51,30 @@ export type {
 export { HermitboxError } from './transport.ts'
 export type { WebhookOptions, WebhookView } from './webhook.ts'
 /** `url` and `key` default to `HERMITBOX_API_URL` and `HERMITBOX_API_KEY` where a process environment exists. */
-export type HermitboxOptions = { url?: string; key?: string; fetch?: typeof fetch }
+export type HermitboxOptions = {
+  url?: string
+  key?: string
+  fetch?: typeof fetch
+}
 const environment = (name: string) =>
-  (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.[name]
+  (globalThis as { process?: { env?: Record<string, string | undefined> } })
+    .process?.env?.[name]
 
 export class Hermitbox {
   #http: Transport
   constructor(options: HermitboxOptions = {}) {
     const url = options.url ?? environment('HERMITBOX_API_URL')
     const key = options.key ?? environment('HERMITBOX_API_KEY')
-    if (!url || !key) throw new Error('Set HERMITBOX_API_URL and HERMITBOX_API_KEY, or pass url and key')
+    if (!url || !key)
+      throw new Error(
+        'Set HERMITBOX_API_URL and HERMITBOX_API_KEY, or pass url and key',
+      )
     this.#http = new Transport({ ...options, url, key })
   }
-  async sandbox(options: string | SandboxOptions = {}, lookup: { wake?: boolean } = {}) {
+  async sandbox(
+    options: string | SandboxOptions = {},
+    lookup: { wake?: boolean } = {},
+  ) {
     if (
       typeof options === 'object' &&
       options.repo &&
@@ -72,10 +87,20 @@ export class Hermitbox {
       if ((options.isolation ?? defaults?.isolation) === 'container')
         options = { ...options, image: defaults?.repoImage }
       if ((options.isolation ?? defaults?.isolation) === 'wasm')
-        options = { ...options, packages: [...new Set([...(options.packages ?? []), 'git'])] }
+        options = {
+          ...options,
+          packages: [...new Set([...(options.packages ?? []), 'git'])],
+        }
     }
-    if (typeof options === 'object' && options.repo && options.isolation === 'wasm')
-      options = { ...options, packages: [...new Set([...(options.packages ?? []), 'git'])] }
+    if (
+      typeof options === 'object' &&
+      options.repo &&
+      options.isolation === 'wasm'
+    )
+      options = {
+        ...options,
+        packages: [...new Set([...(options.packages ?? []), 'git'])],
+      }
     let view: SandboxView
     let existing = typeof options === 'string'
     if (
@@ -85,13 +110,20 @@ export class Hermitbox {
     ) {
       const matches = await this.sandboxes({ name: options.name })
       const match = matches[0]
-      if (!match) throw new HermitboxError(StatusCodes.NOT_FOUND, 'not_found', 'No sandbox with that name')
+      if (!match)
+        throw new HermitboxError(
+          StatusCodes.NOT_FOUND,
+          'not_found',
+          'No sandbox with that name',
+        )
       view = match.toJSON()
       existing = true
     } else
       view =
         typeof options === 'string'
-          ? await this.#http.request<SandboxView>(`/v1/sandboxes/${encodeURIComponent(options)}`)
+          ? await this.#http.request<SandboxView>(
+              `/v1/sandboxes/${encodeURIComponent(options)}`,
+            )
           : await this.#http.request<SandboxView>(
               '/v1/sandboxes',
               'POST',
@@ -101,13 +133,18 @@ export class Hermitbox {
     const box = new Sandbox(this.#http, view)
     if (
       existing &&
-      (lookup.wake ?? (typeof options === 'object' ? options.wake : undefined) ?? true) &&
+      (lookup.wake ??
+        (typeof options === 'object' ? options.wake : undefined) ??
+        true) &&
       ['sleeping', 'resting'].includes(box.state)
     )
       await box.wake()
     if (typeof options === 'object' && options.repo) {
       try {
-        await box.git.clone(options.repo, { branch: options.branch, token: options.token })
+        await box.git.clone(options.repo, {
+          branch: options.branch,
+          token: options.token,
+        })
       } catch (error) {
         if (error instanceof HermitboxError)
           throw new HermitboxError(error.status, error.code, error.message, {
@@ -117,12 +154,19 @@ export class Hermitbox {
         throw new HermitboxError(
           0,
           'repo_failed',
-          error instanceof Error ? error.message : 'Repository preparation failed',
+          error instanceof Error
+            ? error.message
+            : 'Repository preparation failed',
           { sandboxId: box.id },
         )
       }
     }
-    if (typeof options === 'object' && options.template && options.start !== false && view.templatePreview) {
+    if (
+      typeof options === 'object' &&
+      options.template &&
+      options.start !== false &&
+      view.templatePreview
+    ) {
       try {
         await box.preparePreview()
       } catch (error) {
@@ -134,7 +178,9 @@ export class Hermitbox {
         throw new HermitboxError(
           0,
           'template_not_ready',
-          error instanceof Error ? error.message : 'Template preview setup failed',
+          error instanceof Error
+            ? error.message
+            : 'Template preview setup failed',
           { sandboxId: box.id },
         )
       }
@@ -142,7 +188,11 @@ export class Hermitbox {
     return box
   }
   async sandboxes(
-    filters: { labels?: Record<string, string>; state?: SandboxView['state']; name?: string } = {},
+    filters: {
+      labels?: Record<string, string>
+      state?: SandboxView['state']
+      name?: string
+    } = {},
   ) {
     const query = new URLSearchParams(
       Object.fromEntries(
@@ -153,25 +203,32 @@ export class Hermitbox {
       ),
     )
     return (
-      await this.#http.request<{ sandboxes: SandboxView[] }>(`/v1/sandboxes${query.size ? `?${query}` : ''}`)
+      await this.#http.request<{ sandboxes: SandboxView[] }>(
+        `/v1/sandboxes${query.size ? `?${query}` : ''}`,
+      )
     ).sandboxes.map((view) => new Sandbox(this.#http, view))
   }
   template(options: TemplateOptions) {
-    return buildTemplate(this.#http, (options) => this.sandbox(options), options)
-  }
-  async templates() {
-    return (await this.#http.request<{ templates: unknown[] }>('/v1/templates')).templates
-  }
-  async webhook(options: WebhookOptions) {
-    const { secret, ...view } = await this.#http.request<WebhookView & { secret: string }>(
-      '/v1/webhooks',
-      'POST',
+    return buildTemplate(
+      this.#http,
+      (options) => this.sandbox(options),
       options,
     )
+  }
+  async templates() {
+    return (await this.#http.request<{ templates: unknown[] }>('/v1/templates'))
+      .templates
+  }
+  async webhook(options: WebhookOptions) {
+    const { secret, ...view } = await this.#http.request<
+      WebhookView & { secret: string }
+    >('/v1/webhooks', 'POST', options)
     return new Webhook(this.#http, view, secret)
   }
   async webhooks() {
-    return (await this.#http.request<{ webhooks: WebhookView[] }>('/v1/webhooks')).webhooks
+    return (
+      await this.#http.request<{ webhooks: WebhookView[] }>('/v1/webhooks')
+    ).webhooks
   }
   project() {
     return this.#http.request<components['schemas']['Project']>('/v1/project')

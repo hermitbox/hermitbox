@@ -6,7 +6,12 @@ import { join } from 'node:path'
 import { MINUTE_MS } from '../../control/src/durations.ts'
 
 async function command(args: string[], env: NodeJS.ProcessEnv) {
-  const child = Bun.spawn(args, { env, stdin: 'ignore', stdout: 'pipe', stderr: 'pipe' })
+  const child = Bun.spawn(args, {
+    env,
+    stdin: 'ignore',
+    stdout: 'pipe',
+    stderr: 'pipe',
+  })
   const timer = setTimeout(() => child.kill('SIGKILL'), MINUTE_MS)
   try {
     const [stdout, , code] = await Promise.all([
@@ -28,7 +33,9 @@ export async function verifyLocalWasm(
   const certs = join(temporary, 'preflight-certs')
   mkdirSync(certs, { mode: 0o700 })
   if ((await command([binary, 'dev-certs', '--out', certs], env)).code)
-    throw new Error('Could not create temporary certificates for the wasm preflight')
+    throw new Error(
+      'Could not create temporary certificates for the wasm preflight',
+    )
   const config = join(temporary, 'wasm-preflight.toml')
   writeFileSync(
     config,
@@ -50,12 +57,20 @@ distribution = ${JSON.stringify(join(bundle, 'agentos'))}
 `,
     { mode: 0o600, flag: 'wx' },
   )
-  const result = await command([binary, 'doctor', '--json', '--preflight', '--config', config], env)
+  const result = await command(
+    [binary, 'doctor', '--json', '--preflight', '--config', config],
+    env,
+  )
   if (result.code) {
     let detail = 'runtime doctor did not complete'
     try {
       const report = JSON.parse(result.stdout) as {
-        checks: Array<{ status: string; name: string; detail: string; fix?: string }>
+        checks: Array<{
+          status: string
+          name: string
+          detail: string
+          fix?: string
+        }>
       }
       detail = report.checks
         .filter((check) => check.status === 'fail')

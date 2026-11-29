@@ -44,9 +44,9 @@ test('purge removes a newly created profile and refuses an unrelated target', ()
   try {
     const owned = installProfiles(paths, [], '/bin/sh')
     expect(owned[0]?.created).toBe(true)
-    expect(() => removeProfiles(paths, [{ path: join(home, 'unrelated'), created: true }])).toThrow(
-      'Invalid managed shell profile',
-    )
+    expect(() =>
+      removeProfiles(paths, [{ path: join(home, 'unrelated'), created: true }]),
+    ).toThrow('Invalid managed shell profile')
     expect(existsSync(join(home, '.profile'))).toBe(true)
     removeProfiles(paths, owned)
     expect(existsSync(join(home, '.profile'))).toBe(false)

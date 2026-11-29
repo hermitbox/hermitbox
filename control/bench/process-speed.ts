@@ -13,8 +13,12 @@ import { deployment, ready } from '../e2e/deployment.ts'
 import { SECOND_MS } from '../src/durations.ts'
 
 const phase = process.argv[2]
-if (phase !== 'before' && phase !== 'after') throw new Error('process-speed.ts before|after output.json')
-if (!ready) throw new Error('Process cohorts require the CI Docker/Postgres/S3 prerequisites')
+if (phase !== 'before' && phase !== 'after')
+  throw new Error('process-speed.ts before|after output.json')
+if (!ready)
+  throw new Error(
+    'Process cohorts require the CI Docker/Postgres/S3 prerequisites',
+  )
 const N = 30,
   DATA_BYTES = 100_000_000,
   image = process.env.HERMITBOX_IMAGE_TEST ?? 'hermitbox-static-test'
@@ -37,11 +41,17 @@ const report: Record<string, unknown> = {
 }
 async function command(args: string[], env = process.env) {
   const child = Bun.spawn(args, { env, stdout: 'pipe', stderr: 'pipe' })
-  const [stdout] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text()])
+  const [stdout] = await Promise.all([
+    new Response(child.stdout).text(),
+    new Response(child.stderr).text(),
+  ])
   if (await child.exited) throw new Error(`${args[0]} failed`)
   return stdout
 }
-async function measure(name: string, operation: (i: number) => Promise<void | (() => Promise<void>)>) {
+async function measure(
+  name: string,
+  operation: (i: number) => Promise<void | (() => Promise<void>)>,
+) {
   const raw = samples[name] ?? []
   samples[name] = raw
   for (let i = 0; i < N; i++) {
@@ -65,13 +75,31 @@ async function boot(name: string, user?: string) {
     image,
   ])
   const facts = JSON.parse(
-    await command(['docker', 'exec', name, 'python3', '/opt/hermitbox/process-facts.py']),
+    await command([
+      'docker',
+      'exec',
+      name,
+      'python3',
+      '/opt/hermitbox/process-facts.py',
+    ]),
   )
   const policy = JSON.parse(
-    await command(['docker', 'exec', name, '/usr/local/lib/hermitbox/hermitbox-agent', 'process-probe']),
+    await command([
+      'docker',
+      'exec',
+      name,
+      '/usr/local/lib/hermitbox/hermitbox-agent',
+      'process-probe',
+    ]),
   )
   const hostConfig = JSON.parse(
-    await command(['docker', 'inspect', '--format', '{{json .HostConfig}}', name]),
+    await command([
+      'docker',
+      'inspect',
+      '--format',
+      '{{json .HostConfig}}',
+      name,
+    ]),
   )
   report.capabilities = facts
   report.policy = policy
@@ -88,16 +116,26 @@ async function boot(name: string, user?: string) {
     Object.values(facts.canCreateNamespaces).some(Boolean) ||
     facts.seccomp !== 2
   )
-    throw new Error('Ordinary-container capability facts did not match the brief')
-  if (!policy.filesystem) throw new Error('Required Landlock policy is unavailable in the ordinary image')
+    throw new Error(
+      'Ordinary-container capability facts did not match the brief',
+    )
+  if (!policy.filesystem)
+    throw new Error(
+      'Required Landlock policy is unavailable in the ordinary image',
+    )
   report.capabilities = facts
   report.policy = policy
 
   const deadline = performance.now() + 30 * SECOND_MS
   while (performance.now() < deadline) {
-    const response = await fetch('http://127.0.0.1:8080/healthz').catch(() => undefined)
+    const response = await fetch('http://127.0.0.1:8080/healthz').catch(
+      () => undefined,
+    )
     if (response?.ok) {
-      const state = (await response.json()) as { isolation: string; sharedUid: boolean }
+      const state = (await response.json()) as {
+        isolation: string
+        sharedUid: boolean
+      }
       if (state.isolation !== 'process' || state.sharedUid !== Boolean(user))
         throw new Error('Wrong isolation announcement')
       const elapsed = performance.now() - start
@@ -110,7 +148,8 @@ async function boot(name: string, user?: string) {
           return []
         }
       })
-      if (keys.length !== 1) throw new Error('Initial key was not printed exactly once')
+      if (keys.length !== 1)
+        throw new Error('Initial key was not printed exactly once')
       return { key: keys[0] as string, elapsed, facts, policy }
     }
     await Bun.sleep(SECOND_MS / 100)
@@ -121,7 +160,11 @@ async function remove(name: string) {
   await command(['docker', 'rm', '-fv', name])
 }
 
-async function operations(sdk: Hermitbox, origin: string, env: Record<string, string | undefined>) {
+async function operations(
+  sdk: Hermitbox,
+  origin: string,
+  env: Record<string, string | undefined>,
+) {
   const apps = new AppRequests(origin)
   const box = await sdk.sandbox({
     ...(phase === 'before' ? { image: 'alpine:hermitbox-tls' } : {}),
@@ -141,7 +184,8 @@ async function operations(sdk: Hermitbox, origin: string, env: Record<string, st
       const start = performance.now(),
         run = box.stream('echo hi'),
         stream = run[Symbol.asyncIterator]()
-      if ((await stream.next()).value?.data !== 'hi\n') throw new Error('First byte differs')
+      if ((await stream.next()).value?.data !== 'hi\n')
+        throw new Error('First byte differs')
       samples.first_byte.push(performance.now() - start)
       while (!(await stream.next()).done) {}
       if ((await run.result()).code !== 0) throw new Error('Echo did not exit')
@@ -151,7 +195,16 @@ async function operations(sdk: Hermitbox, origin: string, env: Record<string, st
       const web = await box.spawn(
         phase === 'before'
           ? ['httpd', '-f', '-p', '3000', '-h', '/data']
-          : ['python3', '-m', 'http.server', '3000', '--bind', '127.0.0.1', '--directory', '.'],
+          : [
+              'python3',
+              '-m',
+              'http.server',
+              '3000',
+              '--bind',
+              '127.0.0.1',
+              '--directory',
+              '.',
+            ],
       )
       try {
         const url = await box.expose(3000),
@@ -159,8 +212,12 @@ async function operations(sdk: Hermitbox, origin: string, env: Record<string, st
         let success = false
         while (performance.now() < end) {
           try {
-            const response = phase === 'before' ? await apps.get(url) : await fetch(url)
-            if (response.status === StatusCodes.OK && (await response.text()) === 'ready') {
+            const response =
+              phase === 'before' ? await apps.get(url) : await fetch(url)
+            if (
+              response.status === StatusCodes.OK &&
+              (await response.text()) === 'ready'
+            ) {
               success = true
               break
             }
@@ -198,7 +255,8 @@ async function operations(sdk: Hermitbox, origin: string, env: Record<string, st
         }
       })(),
     )
-    if ((await box.files.stat('payload')).size !== DATA_BYTES) throw new Error('Dataset differs')
+    if ((await box.files.stat('payload')).size !== DATA_BYTES)
+      throw new Error('Dataset differs')
     await measure('snapshot_100mb', async () => {
       const snapshot = await box.snapshot()
       return async () => {
@@ -256,9 +314,22 @@ async function operations(sdk: Hermitbox, origin: string, env: Record<string, st
     await box.delete()
   }
 }
-async function acceptance(sdk: Hermitbox, box: Sandbox, env: Record<string, string | undefined>) {
+async function acceptance(
+  sdk: Hermitbox,
+  box: Sandbox,
+  env: Record<string, string | undefined>,
+) {
   const refused = Bun.spawn(
-    [process.execPath, 'cli/src/main.ts', 'run', '--image', 'alpine:3.22', '--', 'echo', 'hello'],
+    [
+      process.execPath,
+      'cli/src/main.ts',
+      'run',
+      '--image',
+      'alpine:3.22',
+      '--',
+      'echo',
+      'hello',
+    ],
     { env, stdout: 'pipe', stderr: 'pipe' },
   )
   const [out, err] = await Promise.all([
@@ -277,14 +348,20 @@ async function acceptance(sdk: Hermitbox, box: Sandbox, env: Record<string, stri
   await box.write('stopped', 'before')
   await box.start()
   await box.write('stopped', 'after')
-  if ((await box.read('stopped')) !== 'after') throw new Error('Stopped ownership failed')
-  if ((await box.run(['node', '-e', 'console.log("node-ready")'])).stdout.trim() !== 'node-ready')
+  if ((await box.read('stopped')) !== 'after')
+    throw new Error('Stopped ownership failed')
+  if (
+    (
+      await box.run(['node', '-e', 'console.log("node-ready")'])
+    ).stdout.trim() !== 'node-ready'
+  )
     throw new Error('Bundled Node failed')
   const other = await sdk.sandbox()
   try {
     await other.write('secret', 'private')
     const path = (await other.run('pwd')).stdout.trim()
-    if ((await box.run(['cat', `${path}/secret`])).code === 0) throw new Error('Another sandbox was readable')
+    if ((await box.run(['cat', `${path}/secret`])).code === 0)
+      throw new Error('Another sandbox was readable')
   } finally {
     await other.delete()
   }
@@ -310,7 +387,9 @@ async function acceptance(sdk: Hermitbox, box: Sandbox, env: Record<string, stri
         'status' in error &&
         error.status === StatusCodes.UNPROCESSABLE_ENTITY &&
         'details' in error &&
-        JSON.stringify(error.details).includes('this host runs the process tier; images are not available')
+        JSON.stringify(error.details).includes(
+          'this host runs the process tier; images are not available',
+        )
       )
     )
       throw error
@@ -321,7 +400,8 @@ let close = async () => {},
   container: string | undefined
 try {
   if (phase === 'before') {
-    absent.image_start = 'The preceding image contains only the daemon and has no one-image API; n=0'
+    absent.image_start =
+      'The preceding image contains only the daemon and has no one-image API; n=0'
     const d = await deployment(),
       edge = await startEdge({
         ...edgeConfig({
@@ -337,11 +417,24 @@ try {
       await edge.stop()
       await d.close()
     }
-    const origin = `http://127.0.0.1:${(edge.listeners.get('http:80')?.address() as AddressInfo).port}`
+    const origin = `http://127.0.0.1:${(edge.listeners.get('http:80')!.address() as AddressInfo).port}`
     if (d.control.edge.agents) d.control.edge.agents.localOrigin = origin
-    await operations(new Hermitbox({ url: d.control.apiUrl, key: d.credential.key }), origin, d.env)
+    await operations(
+      new Hermitbox({ url: d.control.apiUrl, key: d.credential.key }),
+      origin,
+      d.env,
+    )
   } else {
-    report.imageId = (await command(['docker', 'image', 'inspect', '--format', '{{.Id}}', image])).trim()
+    report.imageId = (
+      await command([
+        'docker',
+        'image',
+        'inspect',
+        '--format',
+        '{{.Id}}',
+        image,
+      ])
+    ).trim()
     samples.image_start = []
     for (let i = 0; i < N; i++) {
       container = `hermitbox-process-${i}`
@@ -355,7 +448,13 @@ try {
         continue
       }
       report.agentSha256 = (
-        await command(['docker', 'exec', container, 'sha256sum', '/usr/local/lib/hermitbox/hermitbox-agent'])
+        await command([
+          'docker',
+          'exec',
+          container,
+          'sha256sum',
+          '/usr/local/lib/hermitbox/hermitbox-agent',
+        ])
       ).split(' ')[0]
       const env = {
         ...process.env,
@@ -376,7 +475,10 @@ try {
         await Bun.sleep(SECOND_MS / 100)
       }
       const logs = await command(['docker', 'logs', container])
-      if (logs.split('\n').filter((line) => line.includes('"apiKey"')).length !== 1)
+      if (
+        logs.split('\n').filter((line) => line.includes('"apiKey"')).length !==
+        1
+      )
         throw new Error('Restart printed the key again')
     }
     if (container) {
@@ -385,10 +487,14 @@ try {
     }
     container = 'hermitbox-process-shared'
     const shared = await boot(container, '1000:1000')
-    const sdk = new Hermitbox({ url: 'http://127.0.0.1:8080', key: shared.key }),
+    const sdk = new Hermitbox({
+        url: 'http://127.0.0.1:8080',
+        key: shared.key,
+      }),
       box = await sdk.sandbox()
     try {
-      if ((await box.run('echo shared')).stdout.trim() !== 'shared') throw new Error('Shared UID mode failed')
+      if ((await box.run('echo shared')).stdout.trim() !== 'shared')
+        throw new Error('Shared UID mode failed')
     } finally {
       await box.delete()
     }
@@ -413,11 +519,15 @@ try {
     }
   })
   report.budgets = budgets
-  if (budgets.some((budget) => !budget.passed)) throw new Error('Speed budget missed')
+  if (budgets.some((budget) => !budget.passed))
+    throw new Error('Speed budget missed')
   report.completed = true
 } catch (error) {
   report.completed = false
-  report.failure = error instanceof Error ? { name: error.name, message: error.message } : 'failure'
+  report.failure =
+    error instanceof Error
+      ? { name: error.name, message: error.message }
+      : 'failure'
   throw error
 } finally {
   report.measurements = Object.fromEntries(
@@ -435,7 +545,10 @@ try {
     }),
   )
   delete report.samples
-  writeFileSync(process.argv[3] ?? `/tmp/process-speed-${phase}.json`, JSON.stringify(report, null, 2))
+  writeFileSync(
+    process.argv[3] ?? `/tmp/process-speed-${phase}.json`,
+    JSON.stringify(report, null, 2),
+  )
   console.log(JSON.stringify(report))
   if (container) await remove(container)
   await close()

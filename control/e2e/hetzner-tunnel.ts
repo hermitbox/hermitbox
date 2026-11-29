@@ -20,7 +20,8 @@ type Control = Awaited<ReturnType<typeof startControl>>
 type Edge = Awaited<ReturnType<typeof startEdge>>
 const LOOPBACK = ['127.0.0.1', 'localhost']
 
-export const agentRouteId = (sandbox: string) => `${sandbox}:${AGENT_ROUTE_PORT}`
+export const agentRouteId = (sandbox: string) =>
+  `${sandbox}:${AGENT_ROUTE_PORT}`
 
 /** The ssh options that make the tunnel a master other ssh calls can add forwards to. */
 export const tunnelMaster = (dir: string) => [
@@ -31,7 +32,10 @@ export const tunnelMaster = (dir: string) => [
 ]
 
 /** Starts an edge on ephemeral loopback ports and points control's agent credentials at it. */
-export async function startRunnerEdge(control: Control, name: string): Promise<Edge> {
+export async function startRunnerEdge(
+  control: Control,
+  name: string,
+): Promise<Edge> {
   const edge = await startEdge({
     ...edgeConfig({
       HERMITBOX_CONTROL_URL: control.apiUrl,
@@ -43,7 +47,7 @@ export async function startRunnerEdge(control: Control, name: string): Promise<E
     tlsPort: 0,
     metricsPort: 0,
   })
-  const port = (edge.listeners.get('http:80')?.address() as AddressInfo).port
+  const port = (edge.listeners.get('http:80')!.address() as AddressInfo).port
   if (!control.edge.agents) {
     await edge.stop()
     throw new Error('Control has no agent capability service')
@@ -72,7 +76,9 @@ export async function forwardAgent(
     `agent route of ${sandbox}`,
     async () => {
       const r = await control.edge.route(id)
-      seen = r ? `destination ${r.destination}, agent ${r.agent ? 'present' : 'absent'}` : 'no route'
+      seen = r
+        ? `destination ${r.destination}, agent ${r.agent ? 'present' : 'absent'}`
+        : 'no route'
       return r?.agent && r.destination !== NO_DESTINATION ? r : null
     },
     2,
@@ -104,10 +110,14 @@ export async function forwardAgent(
     throw new Error(
       `Forwarding the agent port ${port} through the tunnel failed (exit ${added.status ?? added.signal}): ${added.error?.message ?? added.stderr.trim()}`,
     )
-  progress('agent forward added', `runner 127.0.0.1:${port} to the box's 127.0.0.1:${port}`)
+  progress(
+    'agent forward added',
+    `runner 127.0.0.1:${port} to the box's 127.0.0.1:${port}`,
+  )
   await wait(
     `edge holding ${id}`,
-    async () => (edge.table.held.get(id)?.destination === route.destination ? true : null),
+    async () =>
+      edge.table.held.get(id)?.destination === route.destination ? true : null,
     2,
   )
 }

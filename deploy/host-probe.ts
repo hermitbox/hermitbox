@@ -9,27 +9,41 @@ export type HostProbe = {
   architecture: string
   cLibrary: string
   landlockAbi: number | null
-  tiers: Record<string, { state: 'on' | 'off' | 'unknown'; evidence: string; action: string }>
-  capabilities: Record<string, { state: 'on' | 'off' | 'unknown'; evidence: string; action: string }>
+  tiers: Record<
+    string,
+    { state: 'on' | 'off' | 'unknown'; evidence: string; action: string }
+  >
+  capabilities: Record<
+    string,
+    { state: 'on' | 'off' | 'unknown'; evidence: string; action: string }
+  >
 }
 export function probeBinary() {
   return (
     process.env.HERMITBOX_HERMITBOXD_BIN ??
     [
-      process.env.HERMITBOX_BUNDLE_DIR && join(process.env.HERMITBOX_BUNDLE_DIR, 'bin/hermitboxd'),
+      process.env.HERMITBOX_BUNDLE_DIR &&
+        join(process.env.HERMITBOX_BUNDLE_DIR, 'bin/hermitboxd'),
       join(dirname(process.execPath), 'hermitboxd'),
       Bun.which('hermitboxd'),
       '/opt/hermitbox/hermitboxd',
     ].find((path): path is string => Boolean(path && existsSync(path)))
   )
 }
-export async function hostProbe(binary: string, env = process.env, config?: string): Promise<HostProbe> {
-  const child = Bun.spawn([binary, 'probe', '--json', ...(config ? ['--config', config] : [])], {
-    env,
-    stdin: 'ignore',
-    stdout: 'pipe',
-    stderr: 'pipe',
-  })
+export async function hostProbe(
+  binary: string,
+  env = process.env,
+  config?: string,
+): Promise<HostProbe> {
+  const child = Bun.spawn(
+    [binary, 'probe', '--json', ...(config ? ['--config', config] : [])],
+    {
+      env,
+      stdin: 'ignore',
+      stdout: 'pipe',
+      stderr: 'pipe',
+    },
+  )
   const timer = setTimeout(() => child.kill('SIGKILL'), 30 * SECOND_MS)
   try {
     const [stdout, stderr, exit] = await Promise.all([

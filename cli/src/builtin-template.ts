@@ -7,7 +7,10 @@ import { TOOL_DEFAULTS } from '../../sdk/typescript/src/generated/tools.ts'
 
 import { builtinProject } from '../../templates/stacks/projects.ts'
 
-export function builtinTemplate(name: string, image?: string): TemplateOptions | undefined {
+export function builtinTemplate(
+  name: string,
+  image?: string,
+): TemplateOptions | undefined {
   const project = builtinProject(name, image)
   if (project) return project
   if (['desktop', 'browser', 'tools'].includes(name))
@@ -31,7 +34,11 @@ export function builtinTemplate(name: string, image?: string): TemplateOptions |
             : 'exec sleep infinity',
     }
   const language =
-    name === 'python-interpreter' ? 'python' : name === 'node-interpreter' ? 'javascript' : undefined
+    name === 'python-interpreter'
+      ? 'python'
+      : name === 'node-interpreter'
+        ? 'javascript'
+        : undefined
   if (!language) return
   return {
     name,

@@ -22,11 +22,18 @@ for (const service of ['postgres', 'redis'] as const) {
       for (const [path, source] of Object.entries(plan.files)) {
         await writeFile(join(root, basename(path)), source)
       }
-      await writeFile(join(root, 'service-user.cjs'), 'exports.serviceUser = () => ({})')
+      await writeFile(
+        join(root, 'service-user.cjs'),
+        'exports.serviceUser = () => ({})',
+      )
       if (service === 'postgres') {
         const bin = join(root, 'postgres/bin')
         await mkdir(bin, { recursive: true })
-        await writeFile(join(bin, 'initdb'), '#!/bin/sh\ntouch "$2/PG_VERSION"\n', { mode: 0o755 })
+        await writeFile(
+          join(bin, 'initdb'),
+          '#!/bin/sh\ntouch "$2/PG_VERSION"\n',
+          { mode: 0o755 },
+        )
         await writeFile(
           join(bin, 'pg_ctl'),
           '#!/bin/sh\ncase "$*" in *" start") touch service.ready;; *" stop") rm service.ready;; *) exit 1;; esac\n',
@@ -72,10 +79,14 @@ for (const service of ['postgres', 'redis'] as const) {
       })
       const output = runner.stdout.getReader()
       try {
-        expect(new TextDecoder().decode((await output.read()).value)).toContain('ready')
+        expect(new TextDecoder().decode((await output.read()).value)).toContain(
+          'ready',
+        )
         runner.kill('SIGTERM')
         const status = await runner.exited
-        expect(await readFile(join(root, 'app-drained'), 'utf8')).toBe('available')
+        expect(await readFile(join(root, 'app-drained'), 'utf8')).toBe(
+          'available',
+        )
         expect(status).toBe(0)
         expect(await Bun.file(join(root, 'service.ready')).exists()).toBe(false)
       } finally {

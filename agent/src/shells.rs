@@ -79,7 +79,10 @@ async fn open(
                 id.clone(),
                 Arc::new(Shell {
                     process: process.clone(),
-                    output: AsyncMutex::new(ShellOutput { replay: replay.into(), live }),
+                    output: AsyncMutex::new(ShellOutput {
+                        replay: replay.into(),
+                        live,
+                    }),
                 }),
             );
             true
@@ -101,10 +104,19 @@ async fn run(
         || body.timeout > crate::contract::MAX_WAIT.as_secs_f64()
         || body.command.contains('\0')
     {
-        return Err(failure("invalid_request", "Invalid shell command or timeout"));
+        return Err(failure(
+            "invalid_request",
+            "Invalid shell command or timeout",
+        ));
     }
-    let shell =
-        agent.shells.0.lock().unwrap().get(&id).cloned().ok_or_else(|| failure("not_found", "No such shell"))?;
+    let shell = agent
+        .shells
+        .0
+        .lock()
+        .unwrap()
+        .get(&id)
+        .cloned()
+        .ok_or_else(|| failure("not_found", "No such shell"))?;
     let started = Instant::now();
     let work = async {
         let mut output = shell.output.lock().await;
@@ -114,7 +126,11 @@ async fn run(
             "{}\ncommand printf '\\036{nonce}:%d\\037' \"$?\"; command printf '\\036{nonce}\\037' >&2\n",
             body.command
         );
-        let encoded = command.bytes().map(|b| format!("\\0{b:03o}")).collect::<String>() + "\n";
+        let encoded = command
+            .bytes()
+            .map(|b| format!("\\0{b:03o}"))
+            .collect::<String>()
+            + "\n";
         shell.process.write(encoded.as_bytes()).await?;
         let mut stdout = Vec::new();
         let mut stderr = Vec::new();
@@ -127,14 +143,26 @@ async fn run(
             };
             match event {
                 Some(Event::Output { stream, bytes }) => {
-                    let decoded =
-                        STANDARD.decode(bytes).map_err(|_| failure("shell_protocol", "Invalid shell output"))?;
-                    let target = if stream == "stdout" { &mut stdout } else { &mut stderr };
+                    let decoded = STANDARD
+                        .decode(bytes)
+                        .map_err(|_| failure("shell_protocol", "Invalid shell output"))?;
+                    let target = if stream == "stdout" {
+                        &mut stdout
+                    } else {
+                        &mut stderr
+                    };
                     target.extend(decoded);
                     if target.len() > crate::contract::CAPTURE_BYTES {
-                        return Err(failure("output_overflow", "Shell output exceeded capture budget"));
+                        return Err(failure(
+                            "output_overflow",
+                            "Shell output exceeded capture budget",
+                        ));
                     }
-                    let marker = if stream == "stdout" { &out_marker } else { &err_marker };
+                    let marker = if stream == "stdout" {
+                        &out_marker
+                    } else {
+                        &err_marker
+                    };
                     journal.output(stream, target, marker.as_bytes());
                 }
                 Some(Event::Exit { result }) => {
@@ -143,11 +171,22 @@ async fn run(
                         serde_json::json!({"stdout":String::from_utf8_lossy(&stdout),"stderr":String::from_utf8_lossy(&stderr),"code":result.code,"timedOut":result.timed_out,"killed":result.killed,"durationMs":started.elapsed().as_millis(),"stdoutTruncated":false,"stderrTruncated":false}),
                     ));
                 }
-                Some(Event::Truncated) => return Err(failure("output_overflow", "Shell output truncated")),
-                _ => return Err(failure("process_exited", "Shell exited before the command completed")),
+                Some(Event::Truncated) => {
+                    return Err(failure("output_overflow", "Shell output truncated"));
+                }
+                _ => {
+                    return Err(failure(
+                        "process_exited",
+                        "Shell exited before the command completed",
+                    ));
+                }
             }
-            let out = stdout.windows(out_marker.len()).position(|w| w == out_marker.as_bytes());
-            let err = stderr.windows(err_marker.len()).position(|w| w == err_marker.as_bytes());
+            let out = stdout
+                .windows(out_marker.len())
+                .position(|w| w == out_marker.as_bytes());
+            let err = stderr
+                .windows(err_marker.len())
+                .position(|w| w == err_marker.as_bytes());
             if let (Some(out), Some(err)) = (out, err) {
                 let status_at = out + out_marker.len();
                 if let Some(end) = stdout[status_at..].iter().position(|b| *b == 0x1f) {
@@ -155,8 +194,12 @@ async fn run(
                         .ok()
                         .and_then(|s| s.parse::<i32>().ok())
                         .ok_or_else(|| failure("shell_protocol", "Invalid shell exit status"))?;
-                    if status_at + end + 1 != stdout.len() || err + err_marker.len() != stderr.len() {
-                        return Err(failure("shell_protocol", "Unattributed background shell output"));
+                    if status_at + end + 1 != stdout.len() || err + err_marker.len() != stderr.len()
+                    {
+                        return Err(failure(
+                            "shell_protocol",
+                            "Unattributed background shell output",
+                        ));
                     }
                     journal.complete = true;
                     return Ok(Json(
@@ -168,7 +211,12 @@ async fn run(
     };
     let answer = tokio::time::timeout(Duration::from_secs_f64(body.timeout), work)
         .await
-        .unwrap_or_else(|_| Err(failure("wait_timeout", "Shell command timed out; session closed")));
+        .unwrap_or_else(|_| {
+            Err(failure(
+                "wait_timeout",
+                "Shell command timed out; session closed",
+            ))
+        });
     if answer.is_err() {
         agent.shells.0.lock().unwrap().remove(&id);
         let process = &shell.process;
@@ -178,7 +226,10 @@ async fn run(
     }
     answer
 }
-async fn close(State(agent): State<Arc<Agent>>, Path(id): Path<String>) -> Result<StatusCode, Failure> {
+async fn close(
+    State(agent): State<Arc<Agent>>,
+    Path(id): Path<String>,
+) -> Result<StatusCode, Failure> {
     let shell = agent.shells.0.lock().unwrap().remove(&id);
     if let Some(shell) = shell {
         let process = &shell.process;

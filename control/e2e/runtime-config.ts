@@ -22,8 +22,13 @@ export const TIER_BENCH_LARGE_UNIT = {
 
 // Keep the edge's raw SSH listeners outside both outbound ephemeral ports and node pools.
 export function nativeEdgePortRange(): readonly [number, number] {
-  const end = Number(readFileSync('/proc/sys/net/ipv4/ip_local_port_range', 'utf8').trim().split(/\s+/)[1])
-  const maximum = nodeSchema.components.schemas.PortSpec.properties.containerPort.maximum
+  const end = Number(
+    readFileSync('/proc/sys/net/ipv4/ip_local_port_range', 'utf8')
+      .trim()
+      .split(/\s+/)[1],
+  )
+  const maximum =
+    nodeSchema.components.schemas.PortSpec.properties.containerPort.maximum
   if (!Number.isInteger(end) || end >= maximum)
     throw new Error('Kernel leaves no external native edge port range')
   return [end + 1, maximum]
@@ -35,13 +40,20 @@ export const TIER_BENCH_NODE_PORTS = 2048
 
 export function nodePortLow(deployment: string, index: number) {
   const ephemeralStart = Number(
-    readFileSync('/proc/sys/net/ipv4/ip_local_port_range', 'utf8').trim().split(/\s+/)[0],
+    readFileSync('/proc/sys/net/ipv4/ip_local_port_range', 'utf8')
+      .trim()
+      .split(/\s+/)[0],
   )
-  const unprivilegedStart = Number(readFileSync('/proc/sys/net/ipv4/ip_unprivileged_port_start', 'utf8'))
+  const unprivilegedStart = Number(
+    readFileSync('/proc/sys/net/ipv4/ip_unprivileged_port_start', 'utf8'),
+  )
   const slots = 90,
     stride = 2 * TEST_NODE_PORTS,
     base = ephemeralStart - (slots * stride + TIER_BENCH_NODE_PORTS),
-    low = base + (Number.parseInt(deployment.slice(-3), 16) % slots) * stride + index * TEST_NODE_PORTS
+    low =
+      base +
+      (Number.parseInt(deployment.slice(-3), 16) % slots) * stride +
+      index * TEST_NODE_PORTS
   if (
     !Number.isInteger(low) ||
     !Number.isInteger(unprivilegedStart) ||

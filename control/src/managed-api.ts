@@ -6,8 +6,16 @@ export const MANAGED_API_TLS_SOCKET = `/run/${API_TLS_UNIT}/tls.sock`
 export const MANAGED_API_RUNTIME = 'hermitbox-edge'
 export const MANAGED_API_SOCKET = `/run/${MANAGED_API_RUNTIME}/api.sock`
 
-export function fetchAgent(origin: string, path: string, init: RequestInit, unix?: string) {
+export function fetchAgent(
+  origin: string,
+  path: string,
+  init: RequestInit,
+  unix?: string,
+) {
   if (!unix) return fetch(`${origin}${path}`, init)
   const target = new URL(`${origin}${path}`)
-  return fetch(`http://localhost${target.pathname}${target.search}`, { ...init, unix })
+  return fetch(`http://localhost${target.pathname}${target.search}`, {
+    ...init,
+    unix,
+  })
 }

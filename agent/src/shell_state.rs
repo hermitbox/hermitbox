@@ -32,7 +32,13 @@ pub(crate) struct CommandLog<'a> {
 }
 impl<'a> CommandLog<'a> {
     pub(crate) fn new(journal: &'a Logbook, id: &'a str) -> Self {
-        Self { journal, id, stdout: 0, stderr: 0, complete: false }
+        Self {
+            journal,
+            id,
+            stdout: 0,
+            stderr: 0,
+            complete: false,
+        }
     }
     pub(crate) fn output(&mut self, stream: &str, buffer: &[u8], marker: &[u8]) {
         let (cursor, channel) = if stream == "stdout" {
@@ -41,13 +47,19 @@ impl<'a> CommandLog<'a> {
             (&mut self.stderr, LogStream::Stderr)
         };
         let pending = &buffer[*cursor..];
-        let visible = pending.windows(marker.len()).position(|part| part == marker).unwrap_or_else(|| {
-            let partial =
-                (1..marker.len().min(pending.len() + 1)).rev().find(|&n| pending.ends_with(&marker[..n])).unwrap_or(0);
-            pending.len() - partial
-        });
+        let visible = pending
+            .windows(marker.len())
+            .position(|part| part == marker)
+            .unwrap_or_else(|| {
+                let partial = (1..marker.len().min(pending.len() + 1))
+                    .rev()
+                    .find(|&n| pending.ends_with(&marker[..n]))
+                    .unwrap_or(0);
+                pending.len() - partial
+            });
         if visible > 0 {
-            self.journal.append(self.id, channel, &STANDARD.encode(&pending[..visible]));
+            self.journal
+                .append(self.id, channel, &STANDARD.encode(&pending[..visible]));
             *cursor += visible;
         }
     }

@@ -64,12 +64,22 @@ impl ExecRequest {
     pub(crate) fn validate(&self) -> Result<(), Vec<FieldError>> {
         let mut errors = Vec::new();
         if self.command.is_empty() || self.command.len() > MAX_EXEC_ARGS {
-            errors.push(FieldError { field: "command".into(), problem: format!("1 to {MAX_EXEC_ARGS} arguments") });
+            errors.push(FieldError {
+                field: "command".into(),
+                problem: format!("1 to {MAX_EXEC_ARGS} arguments"),
+            });
         }
         if self.command.first().is_some_and(String::is_empty) {
-            errors.push(FieldError { field: "command[0]".into(), problem: "names a program".into() });
+            errors.push(FieldError {
+                field: "command[0]".into(),
+                problem: "names a program".into(),
+            });
         }
-        if self.command.iter().any(|a| a.len() > MAX_EXEC_ARG || a.contains('\0')) {
+        if self
+            .command
+            .iter()
+            .any(|a| a.len() > MAX_EXEC_ARG || a.contains('\0'))
+        {
             errors.push(FieldError {
                 field: "command".into(),
                 problem: format!("arguments are at most {MAX_EXEC_ARG} bytes, without NUL"),
@@ -87,7 +97,11 @@ impl ExecRequest {
                 problem: format!("must be between 1 and {MAX_EXEC_TIMEOUT}"),
             });
         }
-        if errors.is_empty() { Ok(()) } else { Err(errors) }
+        if errors.is_empty() {
+            Ok(())
+        } else {
+            Err(errors)
+        }
     }
 
     /// What makes two requests "the same" under one idempotency key.
@@ -126,24 +140,37 @@ mod tests {
 
     #[test]
     fn exec_requests_are_bounded() {
-        let ok: ExecRequest = serde_json::from_value(serde_json::json!({ "command": ["du", "-sk", "/data"] })).unwrap();
+        let ok: ExecRequest =
+            serde_json::from_value(serde_json::json!({ "command": ["du", "-sk", "/data"] }))
+                .unwrap();
         assert!(ok.validate().is_ok());
         assert_eq!(ok.timeout_seconds, 30);
         let bad: ExecRequest =
-            serde_json::from_value(serde_json::json!({ "command": [], "timeoutSeconds": 0 })).unwrap();
+            serde_json::from_value(serde_json::json!({ "command": [], "timeoutSeconds": 0 }))
+                .unwrap();
         assert_eq!(bad.validate().unwrap_err().len(), 2);
-        let nul: ExecRequest = serde_json::from_value(serde_json::json!({ "command": ["sh", "a\u{0}b"] })).unwrap();
+        let nul: ExecRequest =
+            serde_json::from_value(serde_json::json!({ "command": ["sh", "a\u{0}b"] })).unwrap();
         assert!(nul.validate().is_err());
         assert!(
-            serde_json::from_value::<ExecRequest>(serde_json::json!({ "command": ["x"], "privileged": true })).is_err()
+            serde_json::from_value::<ExecRequest>(
+                serde_json::json!({ "command": ["x"], "privileged": true })
+            )
+            .is_err()
         );
     }
 
     #[test]
     fn fingerprints_separate_arguments() {
         let id = WorkloadId::parse("w").unwrap();
-        let a = ExecRequest { command: vec!["ab".into(), "c".into()], timeout_seconds: 5 };
-        let b = ExecRequest { command: vec!["a".into(), "bc".into()], timeout_seconds: 5 };
+        let a = ExecRequest {
+            command: vec!["ab".into(), "c".into()],
+            timeout_seconds: 5,
+        };
+        let b = ExecRequest {
+            command: vec!["a".into(), "bc".into()],
+            timeout_seconds: 5,
+        };
         assert_ne!(a.fingerprint(&id), b.fingerprint(&id));
     }
 }

@@ -23,17 +23,31 @@ test('image pools avoid outgoing ports and retain explicit and legacy restart ad
   try {
     const path = join(dir, 'hermitboxd.toml')
     const selected = imagePortRange(path)
-    const ephemeral = Number(readFileSync('/proc/sys/net/ipv4/ip_local_port_range', 'utf8').split(/\s+/)[0])
+    const ephemeral = Number(
+      readFileSync('/proc/sys/net/ipv4/ip_local_port_range', 'utf8').split(
+        /\s+/,
+      )[0],
+    )
     expect(selected[1]).toBeLessThan(ephemeral)
     expect(selected[0]).toBeGreaterThanOrEqual(
-      Number(readFileSync('/proc/sys/net/ipv4/ip_unprivileged_port_start', 'utf8')),
+      Number(
+        readFileSync('/proc/sys/net/ipv4/ip_unprivileged_port_start', 'utf8'),
+      ),
     )
-    writeFileSync(path, `[network]\nport_range = ${JSON.stringify(selected)}\n`, { mode: 0o600 })
+    writeFileSync(
+      path,
+      `[network]\nport_range = ${JSON.stringify(selected)}\n`,
+      { mode: 0o600 },
+    )
     expect(imagePortRange(path)).toEqual(selected)
     writeFileSync(path, '[network]\n')
-    expect([...imagePortRange(path)]).toEqual(nodeSchema['x-hermitbox-network'].defaultPortRange)
+    expect([...imagePortRange(path)]).toEqual(
+      nodeSchema['x-hermitbox-network'].defaultPortRange,
+    )
     chmodSync(path, 0o644)
-    expect(() => imagePortRange(path)).toThrow('Unsafe image node configuration')
+    expect(() => imagePortRange(path)).toThrow(
+      'Unsafe image node configuration',
+    )
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

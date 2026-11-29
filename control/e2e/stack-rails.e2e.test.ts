@@ -21,15 +21,23 @@ test(
       for (const url of urls) {
         const response = await c.app(url)
         expect(response.status).toBe(StatusCodes.OK)
-        expect(await response.json()).toEqual({ message: 'Welcome to hermitbox' })
+        expect(await response.json()).toEqual({
+          message: 'Welcome to hermitbox',
+        })
       }
       const file = 'app/controllers/greetings_controller.rb'
       const source = await box.read(file)
-      await box.write(file, source.replace('Welcome to hermitbox', 'Edited Rails route'))
+      await box.write(
+        file,
+        source.replace('Welcome to hermitbox', 'Edited Rails route'),
+      )
       for (const url of urls) {
         await until('Rails controller reloads', async () => {
           const response = await c.app(url)
-          return response.ok && (await response.json()).message === 'Edited Rails route'
+          return (
+            response.ok &&
+            (await response.json()).message === 'Edited Rails route'
+          )
         })
       }
     })

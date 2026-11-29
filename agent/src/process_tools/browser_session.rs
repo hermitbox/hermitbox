@@ -17,8 +17,10 @@ struct Protocol {
 fn protocol() -> &'static Protocol {
     static PROTOCOL: OnceLock<Protocol> = OnceLock::new();
     PROTOCOL.get_or_init(|| {
-        serde_json::from_str(include_str!("../../../templates/process-tools/browser/protocol.json"))
-            .expect("committed private browser protocol")
+        serde_json::from_str(include_str!(
+            "../../../templates/process-tools/browser/protocol.json"
+        ))
+        .expect("committed private browser protocol")
     })
 }
 pub struct Browser {
@@ -31,7 +33,11 @@ pub(super) fn failed(message: impl Into<String>) -> Failure {
 }
 impl Browser {
     pub(super) fn new(launch: Launch, child: std::process::Child) -> Self {
-        Self { address: launch.address, private_token: launch.private_token, child: Mutex::new(child) }
+        Self {
+            address: launch.address,
+            private_token: launch.private_token,
+            child: Mutex::new(child),
+        }
     }
     pub(super) fn exited(&self) -> std::io::Result<bool> {
         Ok(self.child.lock().unwrap().try_wait()?.is_some())
@@ -49,7 +55,10 @@ impl Browser {
             .post(format!("http://localhost{}", protocol().screenshot_path))
             .header(&protocol().private_header, &self.private_token)
             .header(CONTENT_TYPE, "application/json")
-            .body(serde_json::to_vec(&serde_json::json!({"url":url})).expect("fixed screenshot request serializes"))
+            .body(
+                serde_json::to_vec(&serde_json::json!({"url":url}))
+                    .expect("fixed screenshot request serializes"),
+            )
             .send()
             .await
             .map_err(|_| failed("Browser screenshot failed"))?

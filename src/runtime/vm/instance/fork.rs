@@ -18,9 +18,15 @@ impl VmRuntime {
     /// Makes `spec` a fork of `source`, which must be asleep with its memory; the fork sleeps too,
     /// and a start wakes it from that memory. Everything of the spec the memory holds (image,
     /// sizes, mounts, user, network, variables, ports) must match.
-    pub async fn fork_with_memory(&self, source: &str, spec: &ContainerSpec) -> Result<String, RuntimeError> {
+    pub async fn fork_with_memory(
+        &self,
+        source: &str,
+        spec: &ContainerSpec,
+    ) -> Result<String, RuntimeError> {
         let (own, source, spec) = (self.clone(), source.to_owned(), spec.clone());
-        tokio::spawn(async move { own.fork_entry(&source, &spec).await }).await.map_err(error)?
+        tokio::spawn(async move { own.fork_entry(&source, &spec).await })
+            .await
+            .map_err(error)?
     }
 
     async fn fork_entry(&self, source: &str, spec: &ContainerSpec) -> Result<String, RuntimeError> {
@@ -28,7 +34,11 @@ impl VmRuntime {
         let target_image = uuid::Uuid::new_v4().simple().to_string();
         if let Err(problem) = self.fork_into(source, &id, None, &target_image).await {
             let target = self.entry(&id)?;
-            if target.memory.as_ref().is_some_and(|image| image.id == target_image) {
+            if target
+                .memory
+                .as_ref()
+                .is_some_and(|image| image.id == target_image)
+            {
                 return Ok(id);
             }
             if target.started.is_none() && target.memory.is_none() {
@@ -53,14 +63,18 @@ impl VmRuntime {
         }
         let bundle = self.bundle().await?;
         if bundle.bootstrap().metadata.vm_sleep_version < hermitbox_agent::vm_sleep::FORK_VERSION {
-            return Err(RuntimeError::Unavailable("This VM bundle's guest init can't take a fork's identity".into()));
+            return Err(RuntimeError::Unavailable(
+                "This VM bundle's guest init can't take a fork's identity".into(),
+            ));
         }
         let entry = self.entry(source)?;
         let transition = self.transition(&entry.id);
         let _transition = transition.lock().await;
         let source = self.entry(&entry.id)?;
         let memory = source.memory.clone().ok_or_else(|| {
-            RuntimeError::Conflict("A fork with memory needs its source asleep with its memory".into())
+            RuntimeError::Conflict(
+                "A fork with memory needs its source asleep with its memory".into(),
+            )
         })?;
         if image.is_some_and(|image| image.is_empty() || image != memory.id) {
             return Err(RuntimeError::Conflict(
@@ -76,12 +90,22 @@ impl VmRuntime {
         fork.require_new_fork_target()?;
         same_shape(&source.spec, &fork.spec)?;
         match fs::symlink_metadata(&fork.spec.data_dir) {
-            Ok(meta) if meta.is_dir() && fs::read_dir(&fork.spec.data_dir).map_err(error)?.next().is_none() => (),
-            Ok(_) => return Err(RuntimeError::Conflict("A fork's data directory must be new".into())),
+            Ok(meta)
+                if meta.is_dir()
+                    && fs::read_dir(&fork.spec.data_dir)
+                        .map_err(error)?
+                        .next()
+                        .is_none() => {}
+            Ok(_) => {
+                return Err(RuntimeError::Conflict(
+                    "A fork's data directory must be new".into(),
+                ));
+            }
             Err(problem) if problem.kind() == std::io::ErrorKind::NotFound => (),
             Err(problem) => return Err(error(problem)),
         }
-        self.fork_files(&source, &memory, &fork.id, target_image).await
+        self.fork_files(&source, &memory, &fork.id, target_image)
+            .await
     }
 
     /// Prepare all bytes privately before the target's journal authorizes the disk rename.
@@ -98,8 +122,13 @@ impl VmRuntime {
         let stage = staging(&fork)?;
         let own = self.memory_directory(&fork)?;
         // The memory directory is named by sandbox. Only clean up links that this generation made.
-        fs::DirBuilder::new().mode(0o700).create(&own).map_err(error)?;
-        let prepare = self.prepare_fork(source, image, &mut fork, target_image, &stage, &own).await;
+        fs::DirBuilder::new()
+            .mode(0o700)
+            .create(&own)
+            .map_err(error)?;
+        let prepare = self
+            .prepare_fork(source, image, &mut fork, target_image, &stage, &own)
+            .await;
         if let Err(problem) = prepare {
             discard(&stage)?;
             discard(&own)?;
@@ -109,7 +138,9 @@ impl VmRuntime {
         // A failed journal sync can still leave the new journal visible. Keep all its inputs
         // until this process can finish publication or a restart reads the durable journal.
         let mut entries = self.state.entries.lock().unwrap();
-        let entry = entries.get_mut(id).ok_or_else(|| RuntimeError::NotFound("VM sandbox".into()))?;
+        let entry = entries
+            .get_mut(id)
+            .ok_or_else(|| RuntimeError::NotFound("VM sandbox".into()))?;
         *entry = fork;
         self.publish_fork(entry)
     }
@@ -130,32 +161,52 @@ impl VmRuntime {
         let memory_root = self.state.root.join("memory");
         let floor = self.state.settings.free_floor_bytes;
         tokio::task::spawn_blocking(move || {
-            let parent = to.parent().ok_or_else(|| error("A fork's data directory needs a parent"))?;
+            let parent = to
+                .parent()
+                .ok_or_else(|| error("A fork's data directory needs a parent"))?;
             let sync = crate::durable::FilesystemSync::begin(parent).map_err(error)?;
-            crate::tree::copy_tree(&from, &to, None, &[], &mut |_| match crate::host::disk(parent) {
-                Some((_, available)) if available >= floor => Ok(()),
-                _ => Err("A fork's disk copy would pass the host's free-space floor".into()),
-            })
+            crate::tree::copy_tree(
+                &from,
+                &to,
+                None,
+                &[],
+                &mut |_| match crate::host::disk(parent) {
+                    Some((_, available)) if available >= floor => Ok(()),
+                    _ => Err("A fork's disk copy would pass the host's free-space floor".into()),
+                },
+            )
             .map_err(error)?;
             sync.finish().map_err(error)?;
             for name in [memory::STATE, memory::MEMORY] {
                 // Each restore maps these files privately. Persist their contents as well as the links.
                 let link = own.join(name);
                 fs::hard_link(shared.join(name), &link).map_err(error)?;
-                File::open(link).and_then(|file| file.sync_all()).map_err(error)?;
+                File::open(link)
+                    .and_then(|file| file.sync_all())
+                    .map_err(error)?;
             }
-            File::open(&own).and_then(|directory| directory.sync_all()).map_err(error)?;
-            File::open(memory_root).and_then(|directory| directory.sync_all()).map_err(error)
+            File::open(&own)
+                .and_then(|directory| directory.sync_all())
+                .map_err(error)?;
+            File::open(memory_root)
+                .and_then(|directory| directory.sync_all())
+                .map_err(error)
         })
         .await
         .map_err(error)??;
 
-        let boot = source.spec.agent.as_ref().ok_or_else(|| error("VM agent bootstrap is missing"))?;
+        let boot = source
+            .spec
+            .agent
+            .as_ref()
+            .ok_or_else(|| error("VM agent bootstrap is missing"))?;
         let guest = match &image.guest {
             Some(guest) => guest.clone(),
-            None => {
-                Source { sandbox: boot.sandbox.clone(), epoch: boot.epoch, key: memory::agent_secret(&source.spec)? }
-            }
+            None => Source {
+                sandbox: boot.sandbox.clone(),
+                epoch: boot.epoch,
+                key: memory::agent_secret(&source.spec)?,
+            },
         };
         fork.memory = Some(Image {
             id: target_image.to_owned(),
@@ -174,10 +225,14 @@ impl VmRuntime {
     /// A ready journal binds both disk locations to this VM generation and its exact staged inode.
     /// Either side of the rename can survive a crash. An incomplete copy has no such journal.
     pub(super) fn publish_fork(&self, entry: &mut Entry) -> Result<(), RuntimeError> {
-        let image = entry.memory.as_ref().ok_or_else(|| error("A prepared VM fork lacks its memory image"))?;
+        let image = entry
+            .memory
+            .as_ref()
+            .ok_or_else(|| error("A prepared VM fork lacks its memory image"))?;
         let stage = staging(entry)?;
         let staged = super::super::disk::Stamp::current(&stage)? == Some(image.disk);
-        if !staged && super::super::disk::Stamp::current(&entry.spec.data_dir)? != Some(image.disk) {
+        if !staged && super::super::disk::Stamp::current(&entry.spec.data_dir)? != Some(image.disk)
+        {
             return Err(error("The prepared VM fork's disk is missing or changed"));
         }
         self.persist_entry(entry)?;
@@ -189,7 +244,11 @@ impl VmRuntime {
             .and_then(|directory| directory.sync_all())
             .map_err(error)?;
         let mut published = entry.clone();
-        published.memory.as_mut().expect("a prepared fork has memory").publishing_fork = false;
+        published
+            .memory
+            .as_mut()
+            .expect("a prepared fork has memory")
+            .publishing_fork = false;
         self.persist_entry(&published)?;
         *entry = published;
         Ok(())
@@ -221,18 +280,26 @@ impl VmRuntime {
 impl Entry {
     fn require_new_fork_target(&self) -> Result<(), RuntimeError> {
         if self.started.is_some() || self.memory.is_some() {
-            return Err(RuntimeError::Conflict("A fork with memory goes into a sandbox that never started".into()));
+            return Err(RuntimeError::Conflict(
+                "A fork with memory goes into a sandbox that never started".into(),
+            ));
         }
         Ok(())
     }
 
     pub(super) fn publishing_fork(&self) -> bool {
-        self.memory.as_ref().is_some_and(|image| image.publishing_fork)
+        self.memory
+            .as_ref()
+            .is_some_and(|image| image.publishing_fork)
     }
 }
 
 fn staging(entry: &Entry) -> Result<PathBuf, RuntimeError> {
-    let parent = entry.spec.data_dir.parent().ok_or_else(|| error("A fork's data directory needs a parent"))?;
+    let parent = entry
+        .spec
+        .data_dir
+        .parent()
+        .ok_or_else(|| error("A fork's data directory needs a parent"))?;
     Ok(parent.join(format!(".hermitbox-fork-{}", entry.id)))
 }
 
@@ -251,7 +318,10 @@ fn discard(path: &Path) -> Result<(), RuntimeError> {
 /// can't take the memory: it would run with its source's and drop its own in silence.
 fn memory_shape(spec: &ContainerSpec) -> Result<serde_json::Value, RuntimeError> {
     let mut spec = spec.clone();
-    let agent = spec.agent.as_mut().ok_or_else(|| error("VM agent bootstrap is missing"))?;
+    let agent = spec
+        .agent
+        .as_mut()
+        .ok_or_else(|| error("VM agent bootstrap is missing"))?;
     let secret = std::mem::take(&mut agent.secret_env);
     agent.sandbox.clear();
     agent.epoch = 0;
@@ -298,7 +368,10 @@ mod tests {
         let mut network = fork.clone();
         network.internal_network = false;
         for changed in [secret, port, command, network] {
-            assert!(matches!(same_shape(&source, &changed), Err(RuntimeError::Conflict(_))));
+            assert!(matches!(
+                same_shape(&source, &changed),
+                Err(RuntimeError::Conflict(_))
+            ));
         }
     }
 }

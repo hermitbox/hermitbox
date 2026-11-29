@@ -37,12 +37,24 @@ impl VmRuntime {
         let mut forced = force && !already_exited;
         if !force && !already_exited && !live.shutdown_requested {
             live.shutdown_requested = true;
-            let boot = entry.spec.agent.as_ref().ok_or_else(|| error("VM agent bootstrap is missing"))?;
+            let boot = entry
+                .spec
+                .agent
+                .as_ref()
+                .ok_or_else(|| error("VM agent bootstrap is missing"))?;
             let key = agent::key(&entry.spec)?;
-            let request = vm_shutdown::request_with_grace(&key, &live.nonce, &boot.sandbox, boot.epoch, signal, grace)
-                .map_err(error)?;
+            let request = vm_shutdown::request_with_grace(
+                &key,
+                &live.nonce,
+                &boot.sandbox,
+                boot.epoch,
+                signal,
+                grace,
+            )
+            .map_err(error)?;
             let bundle = self.bundle().await?;
-            live.shutdown_exit = requested_exit(&bundle, &live.channel, request, &key.public_key(), deadline).await;
+            live.shutdown_exit =
+                requested_exit(&bundle, &live.channel, request, &key.public_key(), deadline).await;
         }
         let exited = if already_exited {
             true
@@ -72,7 +84,9 @@ impl VmRuntime {
             } else {
                 tokio::time::timeout(crate::runtime::ENGINE_PROBE_TIMEOUT, live.monitor.wait())
                     .await
-                    .map_err(|_| RuntimeError::Timeout("VM monitor termination remains unconfirmed".into()))?
+                    .map_err(|_| {
+                        RuntimeError::Timeout("VM monitor termination remains unconfirmed".into())
+                    })?
                     .map_err(error)?;
             }
         }
@@ -80,12 +94,22 @@ impl VmRuntime {
         if let Some(network) = &mut live.network {
             network.stop().await.map_err(error)?;
         }
-        let capture_deadline = if forced { Instant::now() + crate::runtime::ENGINE_PROBE_TIMEOUT } else { deadline };
+        let capture_deadline = if forced {
+            Instant::now() + crate::runtime::ENGINE_PROBE_TIMEOUT
+        } else {
+            deadline
+        };
         let capture = tokio::time::timeout_at(capture_deadline, live.monitor.finish_serial())
             .await
-            .map_err(|_| RuntimeError::Timeout("VM diagnostics did not finish after monitor exit".into()))
+            .map_err(|_| {
+                RuntimeError::Timeout("VM diagnostics did not finish after monitor exit".into())
+            })
             .and_then(|result| result.map_err(error));
-        let code = if forced { Ok(crate::runtime::exit_by(libc::SIGKILL)) } else { verified_exit(&entry, &live) };
+        let code = if forced {
+            Ok(crate::runtime::exit_by(libc::SIGKILL))
+        } else {
+            verified_exit(&entry, &live)
+        };
         live.retire_jail()?;
         drop(live);
         self.state.live.lock().unwrap().remove(&entry.id);
@@ -129,7 +153,9 @@ impl VmRuntime {
                 tokio::time::timeout(crate::runtime::ENGINE_PROBE_TIMEOUT, live.monitor.kill())
                     .await
                     .map_err(|_| {
-                        RuntimeError::Timeout("VM monitor termination after a helper exit is unconfirmed".into())
+                        RuntimeError::Timeout(
+                            "VM monitor termination after a helper exit is unconfirmed".into(),
+                        )
                     })?
                     .map_err(error)?;
             }
@@ -140,11 +166,16 @@ impl VmRuntime {
                 if let Some(network) = &mut live.network {
                     network.stop().await.map_err(error)?;
                 }
-                let result = tokio::time::timeout(crate::runtime::ENGINE_PROBE_TIMEOUT, live.monitor.finish_serial())
-                    .await
-                    .map_err(|_| RuntimeError::Timeout("VM diagnostics did not finish after monitor exit".into()))
-                    .and_then(|result| result.map_err(error))
-                    .and_then(|_| verified_exit(&entry, &live));
+                let result = tokio::time::timeout(
+                    crate::runtime::ENGINE_PROBE_TIMEOUT,
+                    live.monitor.finish_serial(),
+                )
+                .await
+                .map_err(|_| {
+                    RuntimeError::Timeout("VM diagnostics did not finish after monitor exit".into())
+                })
+                .and_then(|result| result.map_err(error))
+                .and_then(|_| verified_exit(&entry, &live));
                 entry.code = result.as_ref().copied().unwrap_or(UNKNOWN_EXIT_CODE);
                 entry.finished = Some(crate::clock::now());
                 live.retire_jail()?;
@@ -152,7 +183,11 @@ impl VmRuntime {
                 self.state.live.lock().unwrap().remove(&entry.id);
                 entry.clean_disk = clean_disk(&entry, result.is_ok());
                 self.save_entry(entry.clone())?;
-                if result.is_ok() { ContainerStatus::Exited } else { ContainerStatus::Dead }
+                if result.is_ok() {
+                    ContainerStatus::Exited
+                } else {
+                    ContainerStatus::Dead
+                }
             }
         } else {
             stopped_status(&entry, &self.lease(&entry)?)?
@@ -164,7 +199,11 @@ impl VmRuntime {
         } else if let Some(snapshot) = &mut entry.agent_state {
             snapshot.activity.streams = 0;
         }
-        self.state.entries.lock().unwrap().insert(entry.id.clone(), entry.clone());
+        self.state
+            .entries
+            .lock()
+            .unwrap()
+            .insert(entry.id.clone(), entry.clone());
         Ok(Some(information(entry, status)))
     }
 }
@@ -211,7 +250,13 @@ fn information(entry: Entry, status: ContainerStatus) -> ContainerInfo {
 
 /// After a signed clean shutdown, the disk exactly as it was left; nothing otherwise.
 fn clean_disk(entry: &Entry, clean: bool) -> Option<super::super::disk::Stamp> {
-    clean.then(|| super::super::disk::Stamp::current(&entry.spec.data_dir).ok().flatten()).flatten()
+    clean
+        .then(|| {
+            super::super::disk::Stamp::current(&entry.spec.data_dir)
+                .ok()
+                .flatten()
+        })
+        .flatten()
 }
 
 /// The host helper of a running guest that has exited, if one has.
@@ -240,15 +285,29 @@ pub(super) fn stopped_status(entry: &Entry, lease: &Path) -> Result<ContainerSta
         let _retired = lock(lease)?;
         return Ok(ContainerStatus::Dead);
     }
-    Ok(if entry.code == UNKNOWN_EXIT_CODE { ContainerStatus::Dead } else { ContainerStatus::Exited })
+    Ok(if entry.code == UNKNOWN_EXIT_CODE {
+        ContainerStatus::Dead
+    } else {
+        ContainerStatus::Exited
+    })
 }
 pub(super) fn verified_exit(entry: &Entry, live: &Live) -> Result<i64, RuntimeError> {
     if let Some(code) = live.shutdown_exit {
         return Ok(code);
     }
-    let boot = entry.spec.agent.as_ref().ok_or_else(|| error("VM agent bootstrap is missing"))?;
+    let boot = entry
+        .spec
+        .agent
+        .as_ref()
+        .ok_or_else(|| error("VM agent bootstrap is missing"))?;
     let public_key = agent::key(&entry.spec)?.public_key();
-    let proof = shutdown_proof(&live.serial, &public_key, &live.nonce, &boot.sandbox, boot.epoch)?;
+    let proof = shutdown_proof(
+        &live.serial,
+        &public_key,
+        &live.nonce,
+        &boot.sandbox,
+        boot.epoch,
+    )?;
     exit_status(&proof)
 }
 
@@ -260,11 +319,14 @@ pub(super) async fn requested_exit(
     key: &str,
     deadline: Instant,
 ) -> Option<i64> {
-    let mut message = serde_json::json!({"socket":channel,"port":vm_shutdown::PORT,"shutdown":request});
+    let mut message =
+        serde_json::json!({"socket":channel,"port":vm_shutdown::PORT,"shutdown":request});
     let remaining = deadline.saturating_duration_since(Instant::now());
     let collect_proof = bundle.bootstrap().metadata.vm_shutdown_proof;
     if collect_proof {
-        let millis = u32::try_from(remaining.as_millis()).unwrap_or(u32::MAX).max(1);
+        let millis = u32::try_from(remaining.as_millis())
+            .unwrap_or(u32::MAX)
+            .max(1);
         message["shutdownProofTimeoutMs"] = millis.into();
     }
     // Submit once. A lost reply cannot cancel an accepted shutdown; its serial proof can still be used.
@@ -302,18 +364,26 @@ pub(super) fn shutdown_proof(
     epoch: u64,
 ) -> Result<vm_observation::Observation, RuntimeError> {
     use std::io::{Read, Seek, SeekFrom};
-    let mut file =
-        OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK).open(path).map_err(error)?;
+    let mut file = OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(path)
+        .map_err(error)?;
     let bound = hermitbox_agent::contract::MAX_REQUEST_BYTES as u64;
     let size = file.metadata().map_err(error)?.len();
-    file.seek(SeekFrom::Start(size.saturating_sub(bound))).map_err(error)?;
+    file.seek(SeekFrom::Start(size.saturating_sub(bound)))
+        .map_err(error)?;
     let mut bytes = Vec::new();
-    file.take(bound + 1).read_to_end(&mut bytes).map_err(error)?;
+    file.take(bound + 1)
+        .read_to_end(&mut bytes)
+        .map_err(error)?;
     for line in bytes.split(|b| *b == b'\n').rev() {
-        if let Some(index) =
-            line.windows(vm_observation::PREFIX.len()).position(|s| s == vm_observation::PREFIX.as_bytes())
-            && let Ok(proof) =
-                serde_json::from_slice::<vm_observation::Proof>(&line[index + vm_observation::PREFIX.len()..])
+        if let Some(index) = line
+            .windows(vm_observation::PREFIX.len())
+            .position(|s| s == vm_observation::PREFIX.as_bytes())
+            && let Ok(proof) = serde_json::from_slice::<vm_observation::Proof>(
+                &line[index + vm_observation::PREFIX.len()..],
+            )
             && vm_observation::verify(&proof, key, nonce, sandbox, epoch)
         {
             return Ok(proof.observation);
@@ -337,7 +407,9 @@ impl ContainerRuntime for VmRuntime {
         request: crate::runtime::files::Request,
     ) -> Result<crate::runtime::files::Service, RuntimeError> {
         let own = self.clone();
-        tokio::spawn(async move { own.serve_files(request).await }).await.map_err(error)?
+        tokio::spawn(async move { own.serve_files(request).await })
+            .await
+            .map_err(error)?
     }
     fn supports_data_exclude(&self) -> bool {
         false
@@ -345,19 +417,25 @@ impl ContainerRuntime for VmRuntime {
     fn requires_stopped_data_copy(&self) -> bool {
         true
     }
-    async fn data_copy_lease(&self, sandbox: &str, data: &Path) -> Result<DataCopyLease, RuntimeError> {
-        let lease = self
-            .state
-            .root
-            .join("leases")
-            .join(format!("{}.lock", super::super::filesystems::sha256(sandbox.as_bytes()).map_err(error)?));
+    async fn data_copy_lease(
+        &self,
+        sandbox: &str,
+        data: &Path,
+    ) -> Result<DataCopyLease, RuntimeError> {
+        let lease = self.state.root.join("leases").join(format!(
+            "{}.lock",
+            super::super::filesystems::sha256(sandbox.as_bytes()).map_err(error)?
+        ));
         self.recover_disk(data)?;
         // Asleep with its memory, a guest's disk is the file its sleep flushed, which no monitor
         // writes: it is copied as it lies, never repaired, so the memory taken with it still holds
         // and the guest stays asleep. The copy is a flushed disk a later boot of it checks first.
         let asleep = {
             let mut entries = self.state.entries.lock().unwrap();
-            if let Some(entry) = entries.values_mut().find(|entry| entry.spec.data_dir == data) {
+            if let Some(entry) = entries
+                .values_mut()
+                .find(|entry| entry.spec.data_dir == data)
+            {
                 self.settle_fork(entry)?;
                 entry.memory.is_some()
             } else {
@@ -396,7 +474,10 @@ impl ContainerRuntime for VmRuntime {
     }
     async fn memory_image(&self, name: &str) -> Result<Option<String>, RuntimeError> {
         match self.entry(name) {
-            Ok(entry) => Ok(entry.memory.map(|image| image.id).filter(|id| !id.is_empty())),
+            Ok(entry) => Ok(entry
+                .memory
+                .map(|image| image.id)
+                .filter(|id| !id.is_empty())),
             Err(RuntimeError::NotFound(_)) => Ok(None),
             Err(problem) => Err(problem),
         }
@@ -408,11 +489,19 @@ impl ContainerRuntime for VmRuntime {
         image: &str,
         target_image: &str,
     ) -> Result<(), RuntimeError> {
-        let (own, source, target, image) = (self.clone(), source.to_owned(), target.to_owned(), image.to_owned());
+        let (own, source, target, image) = (
+            self.clone(),
+            source.to_owned(),
+            target.to_owned(),
+            image.to_owned(),
+        );
         let target_image = target_image.to_owned();
-        tokio::spawn(async move { own.fork_into(&source, &target, Some(&image), &target_image).await })
-            .await
-            .map_err(error)?
+        tokio::spawn(async move {
+            own.fork_into(&source, &target, Some(&image), &target_image)
+                .await
+        })
+        .await
+        .map_err(error)?
     }
     fn supports_agent(&self) -> bool {
         true
@@ -424,7 +513,10 @@ impl ContainerRuntime for VmRuntime {
         self.hostname_routes
     }
     fn data_owner(&self, _: &str) -> Result<Option<(u32, u32)>, RuntimeError> {
-        Ok(Some((rustix::process::geteuid().as_raw(), rustix::process::getegid().as_raw())))
+        Ok(Some((
+            rustix::process::geteuid().as_raw(),
+            rustix::process::getegid().as_raw(),
+        )))
     }
     async fn info(&self) -> Result<RuntimeInfo, RuntimeError> {
         Self::kvm()?;
@@ -453,10 +545,18 @@ impl ContainerRuntime for VmRuntime {
             rootless: self.state.settings.monitor_owner.is_none(),
         }))
     }
-    async fn ensure_network(&self, _: &str, _: &BTreeMap<String, String>) -> Result<NetworkReport, RuntimeError> {
+    async fn ensure_network(
+        &self,
+        _: &str,
+        _: &BTreeMap<String, String>,
+    ) -> Result<NetworkReport, RuntimeError> {
         Ok(NetworkReport { isolated: true })
     }
-    async fn ensure_internal_network(&self, _: &str, _: &BTreeMap<String, String>) -> Result<(), RuntimeError> {
+    async fn ensure_internal_network(
+        &self,
+        _: &str,
+        _: &BTreeMap<String, String>,
+    ) -> Result<(), RuntimeError> {
         Ok(())
     }
     async fn network_isolated(&self, _: &str) -> Result<Option<bool>, RuntimeError> {
@@ -502,8 +602,17 @@ impl ContainerRuntime for VmRuntime {
         tokio::spawn(async move {
             own.launch_entry(&name).await?;
             match own.observe(&name).await? {
-                Some(info) if matches!(info.status, ContainerStatus::Running | ContainerStatus::Exited) => Ok(()),
-                _ => Err(error("VM startup has no live agent or verified guest completion")),
+                Some(info)
+                    if matches!(
+                        info.status,
+                        ContainerStatus::Running | ContainerStatus::Exited
+                    ) =>
+                {
+                    Ok(())
+                }
+                _ => Err(error(
+                    "VM startup has no live agent or verified guest completion",
+                )),
             }
         })
         .await
@@ -518,21 +627,30 @@ impl ContainerRuntime for VmRuntime {
             return Err(error("VM orderly shutdown requires SIGTERM or SIGINT"));
         };
         let (own, name) = (self.clone(), name.to_owned());
-        tokio::spawn(async move { own.stop_entry(&name, signal, grace, false).await }).await.map_err(error)?
-    }
-    async fn kill(&self, name: &str) -> Result<(), RuntimeError> {
-        let (own, name) = (self.clone(), name.to_owned());
-        tokio::spawn(async move { own.stop_entry(&name, libc::SIGKILL, Duration::ZERO, true).await })
+        tokio::spawn(async move { own.stop_entry(&name, signal, grace, false).await })
             .await
             .map_err(error)?
     }
+    async fn kill(&self, name: &str) -> Result<(), RuntimeError> {
+        let (own, name) = (self.clone(), name.to_owned());
+        tokio::spawn(async move {
+            own.stop_entry(&name, libc::SIGKILL, Duration::ZERO, true)
+                .await
+        })
+        .await
+        .map_err(error)?
+    }
     async fn pause(&self, name: &str) -> Result<(), RuntimeError> {
         let (own, name) = (self.clone(), name.to_owned());
-        tokio::spawn(async move { own.sleep_entry(&name).await }).await.map_err(error)?
+        tokio::spawn(async move { own.sleep_entry(&name).await })
+            .await
+            .map_err(error)?
     }
     async fn unpause(&self, name: &str) -> Result<(), RuntimeError> {
         let (own, name) = (self.clone(), name.to_owned());
-        tokio::spawn(async move { own.wake_entry(&name).await }).await.map_err(error)?
+        tokio::spawn(async move { own.wake_entry(&name).await })
+            .await
+            .map_err(error)?
     }
     async fn disable_restart(&self, _: &str) -> Result<(), RuntimeError> {
         Ok(())
@@ -543,12 +661,18 @@ impl ContainerRuntime for VmRuntime {
             Err(RuntimeError::NotFound(_)) => return Ok(()),
             Err(problem) => return Err(problem),
         };
-        self.stop(&entry.id, &entry.spec.stop_signal, Duration::from_secs(u64::from(entry.spec.stop_timeout_secs)))
-            .await?;
+        self.stop(
+            &entry.id,
+            &entry.spec.stop_signal,
+            Duration::from_secs(u64::from(entry.spec.stop_timeout_secs)),
+        )
+        .await?;
         let transition = self.transition(&entry.id);
         let _transition = transition.lock().await;
         if self.state.live.lock().unwrap().contains_key(&entry.id) {
-            return Err(RuntimeError::Conflict("VM started while removal was waiting; its record is retained".into()));
+            return Err(RuntimeError::Conflict(
+                "VM started while removal was waiting; its record is retained".into(),
+            ));
         }
         // Whatever its record says: guest memory never outlives its sandbox.
         let mut entry = self.entry(&entry.id)?;
@@ -569,7 +693,9 @@ impl ContainerRuntime for VmRuntime {
                     // Keep this identity visible without letting an unfinished fork hide other VMs.
                     let entries = self.state.entries.lock().unwrap();
                     match entries.get(&name).filter(|entry| entry.publishing_fork()) {
-                        Some(entry) => Ok(Some(information(entry.clone(), ContainerStatus::Unknown))),
+                        Some(entry) => {
+                            Ok(Some(information(entry.clone(), ContainerStatus::Unknown)))
+                        }
                         None => Err(problem),
                     }
                 })
@@ -581,7 +707,9 @@ impl ContainerRuntime for VmRuntime {
         for info in observed {
             if let Some(info) = info?
                 && labels.iter().all(|filter| {
-                    filter.split_once('=').is_some_and(|(key, value)| info.labels.get(key).is_some_and(|v| v == value))
+                    filter.split_once('=').is_some_and(|(key, value)| {
+                        info.labels.get(key).is_some_and(|v| v == value)
+                    })
                 })
             {
                 found.push(info);
@@ -616,14 +744,21 @@ impl ContainerRuntime for VmRuntime {
             return Ok(None);
         }
         if live.forwarder.exited().map_err(error)?.is_some() {
-            return Err(RuntimeError::Unavailable("VM stats forwarding process exited".into()));
+            return Err(RuntimeError::Unavailable(
+                "VM stats forwarding process exited".into(),
+            ));
         }
-        let hostname_gateway = live.network.as_ref().and_then(super::network::Network::activity);
+        let hostname_gateway = live
+            .network
+            .as_ref()
+            .and_then(super::network::Network::activity);
         drop(live);
         let resources = agent::snapshot(&entry.spec)
             .await?
             .vm_resources
-            .ok_or_else(|| RuntimeError::Unavailable("VM agent did not supply guest resource counters".into()))?;
+            .ok_or_else(|| {
+                RuntimeError::Unavailable("VM agent did not supply guest resource counters".into())
+            })?;
         Ok(Some(RawStats {
             hostname_gateway,
             cpu_total_ns: resources.cpu_total_ns,
@@ -642,33 +777,38 @@ impl ContainerRuntime for VmRuntime {
         labels: &[String],
     ) -> futures_util::stream::BoxStream<'static, Result<RuntimeEvent, RuntimeError>> {
         let (own, labels) = (self.clone(), labels.to_vec());
-        stream::unfold((own, labels, std::collections::BTreeSet::new()), |(own, labels, mut dead)| async move {
-            loop {
-                match own.list(&labels).await {
-                    Ok(entries) => {
-                        for info in entries {
-                            if info.status == ContainerStatus::Running {
-                                dead.remove(&info.id);
-                            } else if matches!(info.status, ContainerStatus::Exited | ContainerStatus::Dead)
-                                && dead.insert(info.id.clone())
-                            {
-                                return Some((
-                                    Ok(RuntimeEvent {
-                                        container_id: info.id,
-                                        action: DIED.into(),
-                                        exit_code: Some(info.exit_code),
-                                        at: crate::clock::now(),
-                                    }),
-                                    (own, labels, dead),
-                                ));
+        stream::unfold(
+            (own, labels, std::collections::BTreeSet::new()),
+            |(own, labels, mut dead)| async move {
+                loop {
+                    match own.list(&labels).await {
+                        Ok(entries) => {
+                            for info in entries {
+                                if info.status == ContainerStatus::Running {
+                                    dead.remove(&info.id);
+                                } else if matches!(
+                                    info.status,
+                                    ContainerStatus::Exited | ContainerStatus::Dead
+                                ) && dead.insert(info.id.clone())
+                                {
+                                    return Some((
+                                        Ok(RuntimeEvent {
+                                            container_id: info.id,
+                                            action: DIED.into(),
+                                            exit_code: Some(info.exit_code),
+                                            at: crate::clock::now(),
+                                        }),
+                                        (own, labels, dead),
+                                    ));
+                                }
                             }
                         }
+                        Err(problem) => return Some((Err(problem), (own, labels, dead))),
                     }
-                    Err(problem) => return Some((Err(problem), (own, labels, dead))),
+                    tokio::time::sleep(Duration::from_secs(1)).await;
                 }
-                tokio::time::sleep(Duration::from_secs(1)).await;
-            }
-        })
+            },
+        )
         .boxed()
     }
 }

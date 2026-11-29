@@ -45,7 +45,9 @@ pub(crate) struct JoinToken {
 
 #[derive(Debug, thiserror::Error, PartialEq)]
 pub(crate) enum TokenError {
-    #[error("the token doesn't start with {PREFIX}: it is a bare token, which names no control plane")]
+    #[error(
+        "the token doesn't start with {PREFIX}: it is a bare token, which names no control plane"
+    )]
     NotJoinToken,
     #[error("the token is cut short or mistyped: {0}")]
     Malformed(String),
@@ -53,13 +55,20 @@ pub(crate) enum TokenError {
 
 impl JoinToken {
     pub(crate) fn decode(text: &str) -> Result<Self, TokenError> {
-        let body = text.trim().strip_prefix(PREFIX).ok_or(TokenError::NotJoinToken)?;
+        let body = text
+            .trim()
+            .strip_prefix(PREFIX)
+            .ok_or(TokenError::NotJoinToken)?;
         let json = URL_SAFE_NO_PAD
             .decode(body.trim_end_matches('='))
             .map_err(|e| TokenError::Malformed(format!("not base64url ({e})")))?;
-        let token: Self = serde_json::from_slice(&json).map_err(|e| TokenError::Malformed(e.to_string()))?;
-        let hash_ok = token.ca_sha256.len() == 64 && token.ca_sha256.bytes().all(|b| b.is_ascii_hexdigit());
-        let unset = token.deployment_id.is_empty() || token.secret.is_empty() || token.node.as_deref() == Some("");
+        let token: Self =
+            serde_json::from_slice(&json).map_err(|e| TokenError::Malformed(e.to_string()))?;
+        let hash_ok =
+            token.ca_sha256.len() == 64 && token.ca_sha256.bytes().all(|b| b.is_ascii_hexdigit());
+        let unset = token.deployment_id.is_empty()
+            || token.secret.is_empty()
+            || token.node.as_deref() == Some("");
         if !crate::config::fleet_url_ok(&token.url) || !hash_ok || unset {
             return Err(TokenError::Malformed(
                 "u is https://host[:port], h is a sha256 in hex, and d, s and any n are set".into(),
@@ -95,7 +104,9 @@ mod tests {
 
     #[test]
     fn a_join_token_carries_the_endpoint_the_ca_the_deployment_and_the_secret() {
-        let text = encode(&format!(r#"{{"u":"https://10.0.0.2:8443","h":"{HASH}","d":"production","s":"c2VjcmV0"}}"#));
+        let text = encode(&format!(
+            r#"{{"u":"https://10.0.0.2:8443","h":"{HASH}","d":"production","s":"c2VjcmV0"}}"#
+        ));
         let token = JoinToken::decode(&format!("  {text}\n")).unwrap();
         assert_eq!(
             token,
@@ -114,13 +125,22 @@ mod tests {
 
     #[test]
     fn a_token_that_re_enrolls_a_node_names_it() {
-        let text = encode(&format!(r#"{{"u":"https://a:1","h":"{HASH}","d":"p","s":"x","n":"n1"}}"#));
-        assert_eq!(JoinToken::decode(&text).unwrap().node.as_deref(), Some("n1"));
+        let text = encode(&format!(
+            r#"{{"u":"https://a:1","h":"{HASH}","d":"p","s":"x","n":"n1"}}"#
+        ));
+        assert_eq!(
+            JoinToken::decode(&text).unwrap().node.as_deref(),
+            Some("n1")
+        );
     }
 
     #[test]
     fn the_endpoint_may_be_an_address_a_name_or_a_path_under_one() {
-        for url in ["https://10.0.0.2:8443", "https://[fd00::1]:8443/", "https://fleet.example/base"] {
+        for url in [
+            "https://10.0.0.2:8443",
+            "https://[fd00::1]:8443/",
+            "https://fleet.example/base",
+        ] {
             let text = encode(&format!(r#"{{"u":"{url}","h":"{HASH}","d":"p","s":"x"}}"#));
             assert_eq!(JoinToken::decode(&text).unwrap().url, url);
         }
@@ -139,17 +159,56 @@ mod tests {
             (format!("{PREFIX}not base64!"), "base64url"),
             (encode("{\"u\":"), "EOF"),
             (encode("[]"), "expected struct JoinToken"),
-            (encode(&format!(r#"{{"u":"https://a:1","h":"{HASH}","d":"p"}}"#)), "missing field `s`"),
-            (encode(&format!(r#"{{"u":"http://a:1","h":"{HASH}","d":"p","s":"x"}}"#)), "https://"),
-            (encode(&format!(r#"{{"u":"https://","h":"{HASH}","d":"p","s":"x"}}"#)), "https://host[:port]"),
-            (encode(&format!(r#"{{"u":"https://a b:1","h":"{HASH}","d":"p","s":"x"}}"#)), "https://host[:port]"),
-            (encode(&format!(r#"{{"u":"https://a:1?x=1","h":"{HASH}","d":"p","s":"x"}}"#)), "https://host[:port]"),
-            (encode(r#"{"u":"https://a:1","h":"abc","d":"p","s":"x"}"#), "sha256"),
-            (encode(&format!(r#"{{"u":"https://a:1","h":"{HASH}","d":"","s":"x"}}"#)), "d, s and any n"),
-            (encode(&format!(r#"{{"u":"https://a:1","h":"{HASH}","d":"p","s":"x","n":""}}"#)), "any n"),
+            (
+                encode(&format!(r#"{{"u":"https://a:1","h":"{HASH}","d":"p"}}"#)),
+                "missing field `s`",
+            ),
+            (
+                encode(&format!(
+                    r#"{{"u":"http://a:1","h":"{HASH}","d":"p","s":"x"}}"#
+                )),
+                "https://",
+            ),
+            (
+                encode(&format!(
+                    r#"{{"u":"https://","h":"{HASH}","d":"p","s":"x"}}"#
+                )),
+                "https://host[:port]",
+            ),
+            (
+                encode(&format!(
+                    r#"{{"u":"https://a b:1","h":"{HASH}","d":"p","s":"x"}}"#
+                )),
+                "https://host[:port]",
+            ),
+            (
+                encode(&format!(
+                    r#"{{"u":"https://a:1?x=1","h":"{HASH}","d":"p","s":"x"}}"#
+                )),
+                "https://host[:port]",
+            ),
+            (
+                encode(r#"{"u":"https://a:1","h":"abc","d":"p","s":"x"}"#),
+                "sha256",
+            ),
+            (
+                encode(&format!(
+                    r#"{{"u":"https://a:1","h":"{HASH}","d":"","s":"x"}}"#
+                )),
+                "d, s and any n",
+            ),
+            (
+                encode(&format!(
+                    r#"{{"u":"https://a:1","h":"{HASH}","d":"p","s":"x","n":""}}"#
+                )),
+                "any n",
+            ),
         ] {
             let refused = JoinToken::decode(&text).unwrap_err();
-            assert!(matches!(refused, TokenError::Malformed(_)), "{text}: {refused}");
+            assert!(
+                matches!(refused, TokenError::Malformed(_)),
+                "{text}: {refused}"
+            );
             assert!(refused.to_string().contains(says), "{text}: {refused}");
             assert!(read(&text).is_err());
         }

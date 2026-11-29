@@ -45,30 +45,48 @@ impl Store {
         found.remove_in(&self.spool_dir(), |_| true);
         found.remove_in(&self.root, |entry| is_temp_of(entry, "ports.json"));
         for id in workloads {
-            found.remove_in(&self.workload_dir(id), |entry| is_temp_of(entry, "workload.json"));
+            found.remove_in(&self.workload_dir(id), |entry| {
+                is_temp_of(entry, "workload.json")
+            });
             self.clear_unfinished_snapshots(id, &mut found);
         }
         found
     }
 
     fn clear_unfinished_snapshots(&self, id: &WorkloadId, found: &mut Leftovers) {
-        let Some(entries) = found.list(&self.snapshots_dir(id)) else { return };
+        let Some(entries) = found.list(&self.snapshots_dir(id)) else {
+            return;
+        };
         for entry in entries {
             let path = entry.path();
-            let kept = |problem: String| BadRecord { path: entry.path(), problem: format!("{problem}; left alone") };
-            let Some(snapshot) = entry.file_name().to_str().and_then(|name| SnapshotId::parse(name).ok()) else {
+            let kept = |problem: String| BadRecord {
+                path: entry.path(),
+                problem: format!("{problem}; left alone"),
+            };
+            let Some(snapshot) = entry
+                .file_name()
+                .to_str()
+                .and_then(|name| SnapshotId::parse(name).ok())
+            else {
                 found.unreadable.push(kept("not a snapshot id".into()));
                 continue;
             };
             match fs::read(path.join("snapshot.json")) {
                 Ok(bytes) => match serde_json::from_slice::<SnapshotView>(&bytes) {
                     Ok(view) if view.id == snapshot && view.workload == *id => {}
-                    Ok(_) => found.unreadable.push(kept("snapshot.json describes another snapshot".into())),
-                    Err(e) => found.unreadable.push(kept(format!("snapshot.json is unreadable: {e}"))),
+                    Ok(_) => found
+                        .unreadable
+                        .push(kept("snapshot.json describes another snapshot".into())),
+                    Err(e) => found
+                        .unreadable
+                        .push(kept(format!("snapshot.json is unreadable: {e}"))),
                 },
                 // A copy that never got its description: the snapshot doesn't exist, and a retry
                 // starts over.
-                Err(e) if e.kind() == io::ErrorKind::NotFound && entry.file_type().is_ok_and(|t| t.is_dir()) => {
+                Err(e)
+                    if e.kind() == io::ErrorKind::NotFound
+                        && entry.file_type().is_ok_and(|t| t.is_dir()) =>
+                {
                     found.remove(path);
                 }
                 Err(e) => found.unreadable.push(kept(format!("snapshot.json: {e}"))),
@@ -84,14 +102,22 @@ impl Leftovers {
             Ok(entries) => Some(entries.filter_map(Result::ok).collect()),
             Err(e) if e.kind() == io::ErrorKind::NotFound => None,
             Err(e) => {
-                self.failed.push(BadRecord { path: dir.to_owned(), problem: e.to_string() });
+                self.failed.push(BadRecord {
+                    path: dir.to_owned(),
+                    problem: e.to_string(),
+                });
                 None
             }
         }
     }
 
     fn remove_in(&mut self, dir: &Path, chosen: impl Fn(&fs::DirEntry) -> bool) {
-        for entry in self.list(dir).into_iter().flatten().filter(|entry| chosen(entry)) {
+        for entry in self
+            .list(dir)
+            .into_iter()
+            .flatten()
+            .filter(|entry| chosen(entry))
+        {
             self.remove(entry.path());
         }
     }
@@ -104,7 +130,10 @@ impl Leftovers {
         };
         match removed {
             Ok(()) => self.removed.push(path),
-            Err(e) => self.failed.push(BadRecord { path, problem: e.to_string() }),
+            Err(e) => self.failed.push(BadRecord {
+                path,
+                problem: e.to_string(),
+            }),
         }
     }
 }
@@ -113,7 +142,10 @@ impl Leftovers {
 /// hermitboxd, as `.<name>.tmp`).
 fn is_temp_of(entry: &fs::DirEntry, name: &str) -> bool {
     let prefix = temp_prefix(name);
-    entry.file_name().as_bytes().starts_with(OsStr::new(&prefix).as_bytes())
+    entry
+        .file_name()
+        .as_bytes()
+        .starts_with(OsStr::new(&prefix).as_bytes())
         && entry.file_type().is_ok_and(|t| t.is_file())
 }
 
@@ -142,7 +174,10 @@ mod tests {
     fn what_a_crash_left_is_removed_and_what_needs_a_human_is_left() {
         let tmp = tempfile::tempdir().unwrap();
         let store = Store::open(tmp.path()).unwrap();
-        let (w, other) = (WorkloadId::parse("w").unwrap(), WorkloadId::parse("other").unwrap());
+        let (w, other) = (
+            WorkloadId::parse("w").unwrap(),
+            WorkloadId::parse("other").unwrap(),
+        );
         store.save(&record("w")).unwrap();
         store.save(&record("other")).unwrap();
         fs::create_dir_all(store.spool_dir()).unwrap();
@@ -156,14 +191,24 @@ mod tests {
             "2b6f1f2e-6a47-4c9a-9a39-2f4ac7e51f10",
         );
         for snapshot in [unfinished, finished, corrupt] {
-            let data = store.prepare_snapshot(&w, &SnapshotId::parse(snapshot).unwrap()).unwrap();
+            let data = store
+                .prepare_snapshot(&w, &SnapshotId::parse(snapshot).unwrap())
+                .unwrap();
             fs::create_dir_all(data.join("world")).unwrap();
         }
-        store.finish_snapshot(&snapshot_view("w", finished)).unwrap();
-        fs::write(store.snapshots_dir(&w).join(corrupt).join("snapshot.json"), b"{not json").unwrap();
+        store
+            .finish_snapshot(&snapshot_view("w", finished))
+            .unwrap();
+        fs::write(
+            store.snapshots_dir(&w).join(corrupt).join("snapshot.json"),
+            b"{not json",
+        )
+        .unwrap();
         fs::create_dir_all(store.snapshots_dir(&w).join("not a snapshot")).unwrap();
         // A workload left out (its record didn't read) keeps everything.
-        store.prepare_snapshot(&other, &SnapshotId::parse(unfinished).unwrap()).unwrap();
+        store
+            .prepare_snapshot(&other, &SnapshotId::parse(unfinished).unwrap())
+            .unwrap();
 
         let found = store.clear_leftovers(std::slice::from_ref(&w));
         let mut removed = found.removed.clone();
@@ -180,15 +225,34 @@ mod tests {
         assert!(found.failed.is_empty(), "{:?}", found.failed);
         let mut unreadable: Vec<_> = found.unreadable.iter().map(|b| b.path.clone()).collect();
         unreadable.sort();
-        assert_eq!(unreadable, [store.snapshots_dir(&w).join(corrupt), store.snapshots_dir(&w).join("not a snapshot")]);
+        assert_eq!(
+            unreadable,
+            [
+                store.snapshots_dir(&w).join(corrupt),
+                store.snapshots_dir(&w).join("not a snapshot")
+            ]
+        );
         for kept in [corrupt, "not a snapshot"] {
-            assert!(store.snapshots_dir(&w).join(kept).is_dir(), "{kept} is left alone");
+            assert!(
+                store.snapshots_dir(&w).join(kept).is_dir(),
+                "{kept} is left alone"
+            );
         }
-        assert_eq!(store.snapshots(&w), vec![snapshot_view("w", finished)], "the finished one stays");
+        assert_eq!(
+            store.snapshots(&w),
+            vec![snapshot_view("w", finished)],
+            "the finished one stays"
+        );
         assert!(store.snapshots_dir(&other).join(unfinished).is_dir());
         assert!(store.workload_dir(&w).join("workload.json").is_file());
-        assert!(store.spool_dir().is_dir(), "the spool is emptied, not removed");
+        assert!(
+            store.spool_dir().is_dir(),
+            "the spool is emptied, not removed"
+        );
         let again = store.clear_leftovers(std::slice::from_ref(&w));
-        assert!(again.removed.is_empty() && again.unreadable.len() == 2, "a second pass finds the same: {again:?}");
+        assert!(
+            again.removed.is_empty() && again.unreadable.len() == 2,
+            "a second pass finds the same: {again:?}"
+        );
     }
 }

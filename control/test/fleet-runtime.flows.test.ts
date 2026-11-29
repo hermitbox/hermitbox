@@ -10,8 +10,11 @@ import { registerFlows2 } from './flow-checks-2.ts'
 import { flowContext } from './flow-context.ts'
 import { hasDatabase } from './nodes.ts'
 
-describe.skipIf(!hasDatabase)('FleetRuntime flows, with hermitboxd in memory', () => {
-  const ctx = flowContext()
-  registerFlows1(ctx)
-  registerFlows2(ctx)
-})
+describe.skipIf(!hasDatabase)(
+  'FleetRuntime flows, with hermitboxd in memory',
+  () => {
+    const ctx = flowContext()
+    registerFlows1(ctx)
+    registerFlows2(ctx)
+  },
+)

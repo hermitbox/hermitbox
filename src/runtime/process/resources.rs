@@ -49,8 +49,13 @@ impl Resources {
     pub(super) fn limits(&self, spec: &ContainerSpec) -> Limits {
         let positive = |value: i64| u64::try_from(value).ok().filter(|value| *value > 0);
         Limits {
-            memory_bytes: self.has(MEMORY).then(|| positive(spec.memory_bytes)).flatten(),
-            cpu_quota_micros: self.has(CPU).then(|| spec.nano_cpus.and_then(limits::cpu_quota)),
+            memory_bytes: self
+                .has(MEMORY)
+                .then(|| positive(spec.memory_bytes))
+                .flatten(),
+            cpu_quota_micros: self
+                .has(CPU)
+                .then(|| spec.nano_cpus.and_then(limits::cpu_quota)),
             pids: self.has(PIDS).then(|| positive(spec.pids_limit)).flatten(),
         }
     }
@@ -62,12 +67,16 @@ impl Resources {
         if spec.nano_cpus.is_some() && wanted.cpu_quota_micros.flatten().is_none() {
             return Err(error(cpu_problem(None)));
         }
-        limits::write(cgroup, &wanted).map_err(|problem| error(format!("Process limits: {problem}")))?;
-        let found = limits::read(cgroup).map_err(|problem| error(format!("Process limits: {problem}")))?;
+        limits::write(cgroup, &wanted)
+            .map_err(|problem| error(format!("Process limits: {problem}")))?;
+        let found =
+            limits::read(cgroup).map_err(|problem| error(format!("Process limits: {problem}")))?;
         let kept = |asked: Option<u64>, found: Option<u64>| asked.is_none() || asked == found;
         if !kept(wanted.memory_bytes, found.memory_bytes)
             || !kept(wanted.pids, found.pids)
-            || wanted.cpu_quota_micros.is_some_and(|quota| Some(quota) != found.cpu_quota_micros)
+            || wanted
+                .cpu_quota_micros
+                .is_some_and(|quota| Some(quota) != found.cpu_quota_micros)
         {
             return Err(error(format!(
                 "Process limits: {} reads {found:?} after {wanted:?} was written",
@@ -87,9 +96,15 @@ impl Resources {
 fn cpu_problem(capability: Option<&Capability>) -> String {
     let (evidence, action) = match capability.filter(|capability| capability.state != Proved::On) {
         Some(capability) => (capability.evidence.as_str(), capability.action.as_str()),
-        None => ("this daemon's cgroup gives its sandboxes no cpu controller", delegation::DELEGATE_ACTION),
+        None => (
+            "this daemon's cgroup gives its sandboxes no cpu controller",
+            delegation::DELEGATE_ACTION,
+        ),
     };
-    format!("{} is unavailable on this host's process tier: {evidence}; {action}", Guarantee::CpuLimit.feature())
+    format!(
+        "{} is unavailable on this host's process tier: {evidence}; {action}",
+        Guarantee::CpuLimit.feature()
+    )
 }
 
 /// What the host document says of `found`: on where each sandbox gets both a memory and a CPU
@@ -125,11 +140,21 @@ pub(crate) fn inspected() -> Capability {
 pub(super) fn release(cgroup: &Path) -> Result<(), RuntimeError> {
     match fs::symlink_metadata(cgroup) {
         Ok(metadata) if metadata.is_dir() => {}
-        Ok(_) => return Err(error(format!("Process limits: {} is not a cgroup", cgroup.display()))),
+        Ok(_) => {
+            return Err(error(format!(
+                "Process limits: {} is not a cgroup",
+                cgroup.display()
+            )));
+        }
         Err(problem) if problem.kind() == std::io::ErrorKind::NotFound => return Ok(()),
         Err(problem) => return Err(error(problem)),
     }
-    let failed = |problem: std::io::Error| error(format!("Process limits: releasing {}: {problem}", cgroup.display()));
+    let failed = |problem: std::io::Error| {
+        error(format!(
+            "Process limits: releasing {}: {problem}",
+            cgroup.display()
+        ))
+    };
     let usage = limits::usage(cgroup);
     if usage.oom_kills.is_some_and(|kills| kills > 0) {
         tracing::info!(cgroup = %cgroup.display(), oom_kills = usage.oom_kills, "process sandbox's commands passed its memory.max");
@@ -146,7 +171,8 @@ fn released(stopped: std::io::Result<()>, cgroup: &Path) -> std::io::Result<()> 
     match stopped {
         Err(problem)
             if problem.kind() == std::io::ErrorKind::NotFound
-                && fs::symlink_metadata(cgroup).is_err_and(|gone| gone.kind() == std::io::ErrorKind::NotFound) =>
+                && fs::symlink_metadata(cgroup)
+                    .is_err_and(|gone| gone.kind() == std::io::ErrorKind::NotFound) =>
         {
             Ok(())
         }
@@ -156,7 +182,9 @@ fn released(stopped: std::io::Result<()>, cgroup: &Path) -> std::io::Result<()> 
 
 impl Entry {
     pub(super) fn pending_limits(&self) -> Option<&Record> {
-        self.limits.as_ref().filter(|_| self.network_launch_pending && self.network.is_none())
+        self.limits
+            .as_ref()
+            .filter(|_| self.network_launch_pending && self.network.is_none())
     }
 
     pub(super) fn discard_prelaunch_identity(&mut self) {
@@ -178,16 +206,23 @@ impl ProcessRuntime {
         let capability = capability(&found);
         tracing::info!(on = capability.state == Proved::On, evidence = %capability.evidence, "process limits");
         self.resources_capability = Some(capability);
-        self.resources = found.ok().map(|delegated| Arc::new(Resources { delegated }));
+        self.resources = found
+            .ok()
+            .map(|delegated| Arc::new(Resources { delegated }));
         self.check_recorded_limits(super::observe::matching_pid);
         self
     }
 
-    fn check_recorded_limits(&self, matching_pid: impl Fn(Option<u32>, Option<u64>) -> Option<u32>) {
+    fn check_recorded_limits(
+        &self,
+        matching_pid: impl Fn(Option<u32>, Option<u64>) -> Option<u32>,
+    ) {
         let mut pending = Vec::new();
         let mut entries = self.state.entries.lock().unwrap();
         for (name, entry) in entries.iter_mut() {
-            let Some(record) = &entry.limits else { continue };
+            let Some(record) = &entry.limits else {
+                continue;
+            };
             let Some(pid) = matching_pid(entry.pid, entry.ticks) else {
                 if entry.pending_limits().is_some() {
                     pending.push(name.clone());
@@ -216,7 +251,9 @@ impl ProcessRuntime {
     /// Retire the cgroup named by a limits-only intent without a live PID checkpoint. The
     /// caller saves the cleared intent after retirement, so observation can retry on failure.
     pub(super) fn retire_pending_limits(&self, entry: &mut Entry) -> Result<bool, RuntimeError> {
-        let Some(record) = entry.pending_limits() else { return Ok(false) };
+        let Some(record) = entry.pending_limits() else {
+            return Ok(false);
+        };
         // A proven new boot already ended this generation. Otherwise its owned cgroup is
         // the retirement proof, including if the child was still in pre-exec.
         if self.legacy_pending(entry) {
@@ -239,8 +276,15 @@ impl ProcessRuntime {
     /// the kernel lets run.
     pub(super) fn sampled_budget(&self, spec: &ContainerSpec) -> u64 {
         let budget = u64::try_from(spec.memory_bytes).unwrap_or_default();
-        let kernel = self.resources.as_ref().is_some_and(|resources| resources.has(MEMORY));
-        if kernel && budget > 0 { u64::MAX } else { budget }
+        let kernel = self
+            .resources
+            .as_ref()
+            .is_some_and(|resources| resources.has(MEMORY));
+        if kernel && budget > 0 {
+            u64::MAX
+        } else {
+            budget
+        }
     }
 
     /// Why a CPU ceiling can't be enforced here, or `None` where each sandbox's cgroup has cpu.
@@ -254,12 +298,15 @@ impl ProcessRuntime {
     /// Before a supervisor starts: its cgroup, made here unless its network policy made it, with
     /// its limits written. On failure nothing of it is left and the launch is refused.
     pub(super) fn prepare_limits(&self, entry: &Entry) -> Result<Option<Record>, RuntimeError> {
-        let Some(resources) = &self.resources else { return Ok(None) };
+        let Some(resources) = &self.resources else {
+            return Ok(None);
+        };
         let cgroup = resources.cgroup(&super::network::key(&self.state.root, &entry.spec.name));
         let prepared = (|| {
             if self.network.is_none() {
                 release(&cgroup)?;
-                crate::cgroup::create_cgroup(&cgroup).map_err(|problem| error(format!("Process limits: {problem}")))?;
+                crate::cgroup::create_cgroup(&cgroup)
+                    .map_err(|problem| error(format!("Process limits: {problem}")))?;
             }
             resources.apply(&cgroup, &entry.spec)
         })();
@@ -290,24 +337,32 @@ impl ProcessRuntime {
     /// policy fenced stays frozen: it may only be started again with new programs.
     pub(super) fn thaw_sandbox(&self, name: &str) -> Result<(), RuntimeError> {
         let entry = self.entry(name)?;
-        let fenced =
-            entry.network.is_some() && !self.network.as_ref().is_some_and(|network| network.verified(&entry.spec.name));
+        let fenced = entry.network.is_some()
+            && !self
+                .network
+                .as_ref()
+                .is_some_and(|network| network.verified(&entry.spec.name));
         if let Some(record) = &entry.limits
             && !fenced
             && super::observe::matching_pid(entry.pid, entry.ticks).is_some()
         {
-            limits::freeze(&record.cgroup, false).map_err(|problem| error(format!("Process limits: {problem}")))?;
+            limits::freeze(&record.cgroup, false)
+                .map_err(|problem| error(format!("Process limits: {problem}")))?;
         }
         self.signal_tree(name, rustix::process::Signal::CONT)
     }
 
     /// The kernel's cgroup counters, with sampled RSS when a memory count is unavailable.
     pub(super) fn resource_stats(&self, entry: &Entry, pid: u32) -> RawStats {
-        let usage = entry.limits.as_ref().map(|record| limits::usage(&record.cgroup)).unwrap_or_default();
+        let usage = entry
+            .limits
+            .as_ref()
+            .map(|record| limits::usage(&record.cgroup))
+            .unwrap_or_default();
         RawStats {
-            cpu_total_ns: usage
-                .cpu_micros
-                .and_then(|micros| u64::try_from(std::time::Duration::from_micros(micros).as_nanos()).ok()),
+            cpu_total_ns: usage.cpu_micros.and_then(|micros| {
+                u64::try_from(std::time::Duration::from_micros(micros).as_nanos()).ok()
+            }),
             cpu_throttled_periods: usage.throttled_periods,
             memory_usage: usage.memory_bytes.or_else(|| observe::resident_tree(pid)),
             memory_inactive_file: usage.memory_bytes.and(usage.inactive_file_bytes),
@@ -324,7 +379,8 @@ pub(super) fn spawn_in(
     cgroup: &Path,
     command: &mut std::process::Command,
 ) -> Result<std::process::Child, RuntimeError> {
-    crate::cgroup::join_on_exec(command, cgroup).map_err(|problem| error(format!("Process limits: {problem}")))?;
+    crate::cgroup::join_on_exec(command, cgroup)
+        .map_err(|problem| error(format!("Process limits: {problem}")))?;
     command.spawn().map_err(error)
 }
 
@@ -333,7 +389,12 @@ mod tests {
     use super::*;
 
     fn resources(controllers: Vec<&'static str>) -> Resources {
-        Resources { delegated: Delegated { root: "/sys/fs/cgroup/hermitboxd.service".into(), controllers } }
+        Resources {
+            delegated: Delegated {
+                root: "/sys/fs/cgroup/hermitboxd.service".into(),
+                controllers,
+            },
+        }
     }
 
     #[test]
@@ -345,7 +406,11 @@ mod tests {
         let all = resources(vec![MEMORY, CPU, PIDS]);
         assert_eq!(
             all.limits(&spec),
-            Limits { memory_bytes: Some(268_435_456), cpu_quota_micros: Some(None), pids: Some(512) }
+            Limits {
+                memory_bytes: Some(268_435_456),
+                cpu_quota_micros: Some(None),
+                pids: Some(512)
+            }
         );
         spec.nano_cpus = Some(250_000_000);
         assert_eq!(all.limits(&spec).cpu_quota_micros, Some(Some(25_000)));
@@ -367,28 +432,63 @@ mod tests {
         for file in ["memory.max", "cpu.max", "pids.max"] {
             fs::write(root.path().join(file), "max\n").unwrap();
         }
-        let record = resources(vec![MEMORY, CPU, PIDS]).apply(root.path(), &spec).unwrap();
-        assert_eq!(record, Record { cgroup: root.path().into(), memory: true, cpu: true, pids: true });
-        assert_eq!(fs::read_to_string(root.path().join("cpu.max")).unwrap(), "10000 100000");
+        let record = resources(vec![MEMORY, CPU, PIDS])
+            .apply(root.path(), &spec)
+            .unwrap();
+        assert_eq!(
+            record,
+            Record {
+                cgroup: root.path().into(),
+                memory: true,
+                cpu: true,
+                pids: true
+            }
+        );
+        assert_eq!(
+            fs::read_to_string(root.path().join("cpu.max")).unwrap(),
+            "10000 100000"
+        );
         // A ceiling the cgroup can't hold is refused before anything runs, naming the guarantee.
-        let refused = resources(vec![MEMORY, PIDS]).apply(root.path(), &spec).unwrap_err().to_string();
-        assert!(refused.contains("cpu-limit") && refused.contains("no cpu controller"), "{refused}");
+        let refused = resources(vec![MEMORY, PIDS])
+            .apply(root.path(), &spec)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            refused.contains("cpu-limit") && refused.contains("no cpu controller"),
+            "{refused}"
+        );
     }
 
     #[test]
     fn the_host_document_names_what_is_missing() {
-        let all = Delegated { root: "/sys/fs/cgroup/u".into(), controllers: vec![MEMORY, CPU, PIDS] };
+        let all = Delegated {
+            root: "/sys/fs/cgroup/u".into(),
+            controllers: vec![MEMORY, CPU, PIDS],
+        };
         assert_eq!(capability(&Ok(all)).state, Proved::On);
-        let partial = capability(&Ok(Delegated { root: "/sys/fs/cgroup/u".into(), controllers: vec![MEMORY, PIDS] }));
+        let partial = capability(&Ok(Delegated {
+            root: "/sys/fs/cgroup/u".into(),
+            controllers: vec![MEMORY, PIDS],
+        }));
         assert_eq!(partial.state, Proved::Off);
-        assert!(partial.evidence.contains("only memory, pids"), "{}", partial.evidence);
-        let refused = crate::cgroup::Unavailable { evidence: "cgroup x is not delegated".into(), action: "delegate" };
+        assert!(
+            partial.evidence.contains("only memory, pids"),
+            "{}",
+            partial.evidence
+        );
+        let refused = crate::cgroup::Unavailable {
+            evidence: "cgroup x is not delegated".into(),
+            action: "delegate",
+        };
         let off = capability(&Err(refused));
         assert_eq!(
             (off.state, off.evidence.as_str(), off.action.as_str()),
             (Proved::Off, "cgroup x is not delegated", "delegate")
         );
-        assert!(cpu_problem(Some(&off)).starts_with("cpu-limit is unavailable on this host's process tier: cgroup x"));
+        assert!(
+            cpu_problem(Some(&off))
+                .starts_with("cpu-limit is unavailable on this host's process tier: cgroup x")
+        );
     }
 
     #[test]
@@ -402,7 +502,10 @@ mod tests {
         let vanished = std::io::Error::from(std::io::ErrorKind::NotFound);
         released(Err(vanished), &root.path().join("gone")).unwrap();
         let still_there = std::io::Error::from(std::io::ErrorKind::NotFound);
-        assert_eq!(released(Err(still_there), root.path()).unwrap_err().kind(), std::io::ErrorKind::NotFound);
+        assert_eq!(
+            released(Err(still_there), root.path()).unwrap_err().kind(),
+            std::io::ErrorKind::NotFound
+        );
     }
 
     #[test]
@@ -429,7 +532,10 @@ mod tests {
             saved_pid
         };
         runtime.check_recorded_limits(matching);
-        assert!(runtime.entry(id).unwrap().limits.is_some(), "confirmed membership keeps the recorded limits");
+        assert!(
+            runtime.entry(id).unwrap().limits.is_some(),
+            "confirmed membership keeps the recorded limits"
+        );
         fs::write(&procs, "").unwrap();
 
         // A directory makes the atomic journal replacement fail, even under a privileged test runner.
@@ -440,23 +546,36 @@ mod tests {
 
         runtime.check_recorded_limits(matching);
         let corrected = runtime.entry(id).unwrap();
-        assert!(corrected.limits.is_none(), "lost limits must not survive a failed journal write");
+        assert!(
+            corrected.limits.is_none(),
+            "lost limits must not survive a failed journal write"
+        );
         assert_eq!((corrected.pid, corrected.ticks), (Some(pid), Some(ticks)));
         drop(runtime);
 
         fs::remove_dir(&journal).unwrap();
         fs::rename(&previous, &journal).unwrap();
         let restarted = ProcessRuntime::new(root.path(), policy.clone()).unwrap();
-        assert!(restarted.entry(id).unwrap().limits.is_some(), "the old durable record survived the failed write");
+        assert!(
+            restarted.entry(id).unwrap().limits.is_some(),
+            "the old durable record survived the failed write"
+        );
         restarted.check_recorded_limits(matching);
         drop(restarted);
         let reopened = ProcessRuntime::new(root.path(), policy).unwrap();
         let corrected = reopened.entry(id).unwrap();
-        assert!(corrected.limits.is_none(), "successful correction survives restart");
+        assert!(
+            corrected.limits.is_none(),
+            "successful correction survives restart"
+        );
         assert_eq!((corrected.pid, corrected.ticks), (Some(pid), Some(ticks)));
     }
 
-    fn record_pending_limits(runtime: &ProcessRuntime, root: &Path, boot: &str) -> (String, PathBuf) {
+    fn record_pending_limits(
+        runtime: &ProcessRuntime,
+        root: &Path,
+        boot: &str,
+    ) -> (String, PathBuf) {
         let mut spec = super::super::network::fixture_spec(root);
         spec.agent = Some(AgentBoot {
             public_origin: None,
@@ -471,8 +590,16 @@ mod tests {
         });
         let id = runtime.create_entry(&spec).unwrap();
         let mut entry = runtime.entry(&id).unwrap();
-        let cgroup = root.join(format!("hermitbox-{}", super::super::network::key(&runtime.state.root, &spec.name)));
-        entry.limits = Some(Record { cgroup: cgroup.clone(), memory: true, cpu: true, pids: false });
+        let cgroup = root.join(format!(
+            "hermitbox-{}",
+            super::super::network::key(&runtime.state.root, &spec.name)
+        ));
+        entry.limits = Some(Record {
+            cgroup: cgroup.clone(),
+            memory: true,
+            cpu: true,
+            pids: false,
+        });
         entry.network_boot = Some(boot.into());
         entry.network_launch_pending = true;
         entry.network_clean = false;
@@ -498,21 +625,37 @@ mod tests {
 
         let recovered = ProcessRuntime::new(root.path(), policy.clone()).unwrap();
         recovered.check_recorded_limits(|_, _| None);
-        assert_eq!(fs::read(&frozen).unwrap(), b"1", "restart must fence the pending limits-only cgroup");
+        assert_eq!(
+            fs::read(&frozen).unwrap(),
+            b"1",
+            "restart must fence the pending limits-only cgroup"
+        );
         assert!(
             recovered.inspect(&id).await.is_err(),
             "an unretired cgroup must refuse observation as a stopped sandbox"
         );
         let pending = recovered.entry(&id).unwrap();
-        assert!(pending.network_launch_pending, "retain ownership until retirement is proved");
+        assert!(
+            pending.network_launch_pending,
+            "retain ownership until retirement is proved"
+        );
         assert_eq!(pending.limits.unwrap().cgroup, cgroup);
         recovered.legacy_history().unwrap();
         let pending = recovered.entry(&id).unwrap();
-        assert!(recovered.legacy_pending(&pending), "unretired compute must still count during policy adoption");
-        assert!(!recovered.legacy_boot_uncertain(), "a recorded cgroup retains a way to prove retirement");
+        assert!(
+            recovered.legacy_pending(&pending),
+            "unretired compute must still count during policy adoption"
+        );
+        assert!(
+            !recovered.legacy_boot_uncertain(),
+            "a recorded cgroup retains a way to prove retirement"
+        );
 
         fs::remove_dir_all(&cgroup).unwrap();
-        assert!(matches!(recovered.inspect(&id).await.unwrap().unwrap().status, ContainerStatus::Created));
+        assert!(matches!(
+            recovered.inspect(&id).await.unwrap().unwrap().status,
+            ContainerStatus::Created
+        ));
         drop(recovered);
         let recovered = ProcessRuntime::new(root.path(), policy).unwrap();
         let retired = recovered.entry(&id).unwrap();
@@ -574,17 +717,24 @@ mod tests {
         fs::create_dir(cgroup.join("cgroup.kill")).unwrap();
 
         runtime.kill(&id).await.unwrap();
-        assert_eq!(fs::read(frozen).unwrap(), b"0", "the new boot's cgroup must remain untouched");
+        assert_eq!(
+            fs::read(frozen).unwrap(),
+            b"0",
+            "the new boot's cgroup must remain untouched"
+        );
         drop(runtime);
         let reopened = ProcessRuntime::new(root.path(), policy).unwrap();
         let retired = reopened.entry(&id).unwrap();
-        assert!(retired.network_clean && !retired.network_launch_pending && retired.limits.is_none());
+        assert!(
+            retired.network_clean && !retired.network_launch_pending && retired.limits.is_none()
+        );
     }
 
     #[tokio::test]
     async fn stats_keep_sampled_memory_with_cpu_only_delegation() {
         let root = tempfile::tempdir().unwrap();
-        let runtime = ProcessRuntime::new(root.path(), crate::config::ProcessConfig::default()).unwrap();
+        let runtime =
+            ProcessRuntime::new(root.path(), crate::config::ProcessConfig::default()).unwrap();
         let spec = super::super::network::fixture_spec(root.path());
         let id = "cpu-only";
         let cgroup = root.path().join("cgroup");
@@ -592,7 +742,11 @@ mod tests {
         fs::write(cgroup.join("cpu.stat"), "usage_usec 2000\nnr_throttled 7\n").unwrap();
         fs::write(cgroup.join("memory.stat"), "inactive_file 1024\n").unwrap();
 
-        let mut child = tokio::process::Command::new("sleep").arg("30").kill_on_drop(true).spawn().unwrap();
+        let mut child = tokio::process::Command::new("sleep")
+            .arg("30")
+            .kill_on_drop(true)
+            .spawn()
+            .unwrap();
         let pid = child.id().unwrap();
         let entry = serde_json::from_value(serde_json::json!({
             "id": id, "spec": spec, "pid": pid, "ticks": observe::identity(pid).unwrap(), "code": 0,
@@ -602,7 +756,10 @@ mod tests {
         runtime.save(entry).unwrap();
 
         let stats = runtime.stats(id).await.unwrap().unwrap();
-        assert!(stats.memory_usage.is_some(), "sampled RSS must survive partial delegation");
+        assert!(
+            stats.memory_usage.is_some(),
+            "sampled RSS must survive partial delegation"
+        );
         assert_eq!(stats.memory_inactive_file, None);
         assert_eq!(stats.cpu_total_ns, Some(2_000_000));
         assert_eq!(stats.cpu_throttled_periods, Some(7));

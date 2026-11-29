@@ -12,7 +12,10 @@ pub(super) const BOOT_TIMEOUT: Duration = Duration::from_secs(30);
 /// The manifest digest an image reference names after `@`, as the OCI distribution
 /// specification writes it (`algorithm:encoded`); a tag names none.
 fn named_digest(image: &str) -> Option<&str> {
-    image.rsplit_once('@').map(|(_, digest)| digest).filter(|digest| digest.starts_with("sha256:"))
+    image
+        .rsplit_once('@')
+        .map(|(_, digest)| digest)
+        .filter(|digest| digest.starts_with("sha256:"))
 }
 
 /// A layer file's device, inode, size, and modification and change times.
@@ -44,20 +47,28 @@ pub(super) struct Stages {
 }
 impl Default for Stages {
     fn default() -> Self {
-        Self { since: Instant::now(), taken: Vec::new() }
+        Self {
+            since: Instant::now(),
+            taken: Vec::new(),
+        }
     }
 }
 impl Stages {
     pub(super) fn mark(&mut self, stage: &'static str) {
         let now = Instant::now();
-        self.taken.push((stage, now.duration_since(self.since).as_millis()));
+        self.taken
+            .push((stage, now.duration_since(self.since).as_millis()));
         self.since = now;
     }
 }
 impl std::fmt::Display for Stages {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         for (index, (stage, milliseconds)) in self.taken.iter().enumerate() {
-            write!(formatter, "{}{stage}={milliseconds}ms", if index == 0 { "" } else { " " })?;
+            write!(
+                formatter,
+                "{}{stage}={milliseconds}ms",
+                if index == 0 { "" } else { " " }
+            )?;
         }
         Ok(())
     }
@@ -76,12 +87,21 @@ impl VmRuntime {
             .ports
             .iter()
             .flat_map(|port: &PortBinding| {
-                let own = Some(port.container_port) == agent && port.protocol == crate::protocol::Proto::Tcp;
+                let own = Some(port.container_port) == agent
+                    && port.protocol == crate::protocol::Proto::Tcp;
                 port.host_ips.iter().map(move |ip| {
                     if own {
-                        super::super::forward::Binding::agent(*ip, port.host_port, port.container_port)
+                        super::super::forward::Binding::agent(
+                            *ip,
+                            port.host_port,
+                            port.container_port,
+                        )
                     } else {
-                        super::super::forward::Binding::service(*ip, port.host_port, port.container_port)
+                        super::super::forward::Binding::service(
+                            *ip,
+                            port.host_port,
+                            port.container_port,
+                        )
                     }
                 })
             })
@@ -200,7 +220,11 @@ impl VmRuntime {
             .unwrap()
             .values()
             .flat_map(|entry| {
-                entry.image_digest.iter().cloned().chain(named_digest(&entry.spec.image).map(String::from))
+                entry
+                    .image_digest
+                    .iter()
+                    .cloned()
+                    .chain(named_digest(&entry.spec.image).map(String::from))
             })
             .collect();
         kept.extend(self.state.launching.lock().unwrap().keys().cloned());
@@ -210,8 +234,17 @@ impl VmRuntime {
     /// takes it ends; never while an eviction reads what is kept.
     async fn launching(&self, image: &str) -> Launching<'_> {
         let _evicting = self.state.evicting.read().await;
-        *self.state.launching.lock().unwrap().entry(image.into()).or_default() += 1;
-        Launching { runtime: self, digest: image.into() }
+        *self
+            .state
+            .launching
+            .lock()
+            .unwrap()
+            .entry(image.into())
+            .or_default() += 1;
+        Launching {
+            runtime: self,
+            digest: image.into(),
+        }
     }
     /// A pinned image this runtime already prepared needs no helper while its layer files are
     /// the ones the helper verified; anything else goes through the helper.
@@ -223,7 +256,9 @@ impl VmRuntime {
     ) -> Result<Prepared, RuntimeError> {
         // A reference naming its digest is immutable too; it is kept under the whole reference,
         // since that digest may be an index the helper resolves to one platform's manifest.
-        let key = pinned.map(String::from).or_else(|| named_digest(image).map(|_| image.to_owned()));
+        let key = pinned
+            .map(String::from)
+            .or_else(|| named_digest(image).map(|_| image.to_owned()));
         if let Some(key) = &key {
             let known = self.state.prepared.lock().unwrap().get(key).cloned();
             if let Some((prepared, identities)) = known
@@ -273,9 +308,16 @@ impl VmRuntime {
         let (_, _, uid, gid) = monitor::resources(&entry.spec)?;
         // The first start pins the manifest; a wake never takes a moved tag's lower layers
         // under its retained disk, and a cached pin needs no registry.
-        let _launching = self.launching(entry.image_digest.as_deref().unwrap_or(&entry.spec.image)).await;
-        let image =
-            self.pinned(&entry.spec.image, entry.image_digest.as_deref(), self.state.settings.image_timeout).await?;
+        let _launching = self
+            .launching(entry.image_digest.as_deref().unwrap_or(&entry.spec.image))
+            .await;
+        let image = self
+            .pinned(
+                &entry.spec.image,
+                entry.image_digest.as_deref(),
+                self.state.settings.image_timeout,
+            )
+            .await?;
         entry.image_digest = Some(image.digest.clone());
         stages.mark("image");
         let bundle = self.bundle().await?;
@@ -295,18 +337,30 @@ impl VmRuntime {
         let directory = super::memory::sandbox_directory(&self.state.root.join("boots"), &lease)?;
         let serial = directory.path().join("serial");
         let deadline = Instant::now() + BOOT_TIMEOUT;
-        let network = self.network(&bundle, directory.path(), &lease, &entry, deadline).await?;
+        let network = self
+            .network(&bundle, directory.path(), &lease, &entry, deadline)
+            .await?;
         stages.mark("network");
-        let monitor::Launch { channel, configuration, plan, jail } = self
+        let monitor::Launch {
+            channel,
+            configuration,
+            plan,
+            jail,
+        } = self
             .prepare_monitor(
                 &bundle,
                 &entry,
                 &image,
-                monitor::Inputs { directory: directory.path(), disk: &disk.path, network: network.as_ref() },
+                monitor::Inputs {
+                    directory: directory.path(),
+                    disk: &disk.path,
+                    network: network.as_ref(),
+                },
                 deadline,
             )
             .await?;
-        let mut boot = super::guest::boot(&entry.spec, &entry.id, &image, &configuration, (uid, gid))?;
+        let mut boot =
+            super::guest::boot(&entry.spec, &entry.id, &image, &configuration, (uid, gid))?;
         boot.network = network.as_ref().map(network::Network::guest).transpose()?;
         let nonce = boot.nonce.clone();
         entry.started = Some(crate::clock::now());
@@ -356,7 +410,12 @@ impl VmRuntime {
                 killing: false,
                 stages,
                 #[cfg(test)]
-                diagnostic_secrets: entry.spec.env.iter().map(|(_, value)| value.clone()).collect(),
+                diagnostic_secrets: entry
+                    .spec
+                    .env
+                    .iter()
+                    .map(|(_, value)| value.clone())
+                    .collect(),
             })),
         );
         Ok(())
@@ -380,20 +439,32 @@ impl Drop for Launching<'_> {
     }
 }
 
-pub(super) async fn ready(monitor: &mut Machine, spec: &ContainerSpec, deadline: Instant) -> Result<(), RuntimeError> {
+pub(super) async fn ready(
+    monitor: &mut Machine,
+    spec: &ContainerSpec,
+    deadline: Instant,
+) -> Result<(), RuntimeError> {
     // Only authenticated health reads retry. No exec, bootstrap, file write or shutdown does.
     loop {
         if monitor.exited().map_err(error)?.is_some() {
             break;
         }
-        if agent::raw(spec, hyper::Method::GET, "/_hermitbox/health", Value::Null, crate::runtime::ENGINE_PROBE_TIMEOUT)
-            .await
-            .is_ok()
+        if agent::raw(
+            spec,
+            hyper::Method::GET,
+            "/_hermitbox/health",
+            Value::Null,
+            crate::runtime::ENGINE_PROBE_TIMEOUT,
+        )
+        .await
+        .is_ok()
         {
             break;
         }
         if Instant::now() >= deadline {
-            return Err(RuntimeError::Timeout("VM agent did not become ready".into()));
+            return Err(RuntimeError::Timeout(
+                "VM agent did not become ready".into(),
+            ));
         }
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
@@ -405,7 +476,10 @@ mod tests {
     #[test]
     fn only_a_digest_reference_pins_itself() {
         let digest = "sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf";
-        assert_eq!(super::named_digest(&format!("docker.io/library/alpine@{digest}")), Some(digest));
+        assert_eq!(
+            super::named_digest(&format!("docker.io/library/alpine@{digest}")),
+            Some(digest)
+        );
         assert_eq!(super::named_digest("docker.io/library/alpine:3.24.4"), None);
         assert_eq!(super::named_digest("registry.example:5000/team/app"), None);
     }

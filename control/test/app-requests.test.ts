@@ -16,9 +16,15 @@ test('application fixtures reuse each origin without sharing its routed connecti
   })
   const apps = new AppRequests(server.url.toString())
   try {
-    const first = await (await apps.get('http://one-3000.hermitbox.test/a?q=1')).json()
-    const other = await (await apps.get('http://two-3000.hermitbox.test/b')).json()
-    const last = await (await apps.get('http://one-3000.hermitbox.test/c')).json()
+    const first = await (
+      await apps.get('http://one-3000.hermitbox.test/a?q=1')
+    ).json()
+    const other = await (
+      await apps.get('http://two-3000.hermitbox.test/b')
+    ).json()
+    const last = await (
+      await apps.get('http://one-3000.hermitbox.test/c')
+    ).json()
     expect(first.host).toBe('one-3000.hermitbox.test')
     expect(first.path).toBe('/a?q=1')
     expect(other.host).toBe('two-3000.hermitbox.test')

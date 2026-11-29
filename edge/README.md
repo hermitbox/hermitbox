@@ -36,27 +36,27 @@ its management API and control-audience ports.
 Keep ops/metrics private. A node needs no public address. Do not expose Docker, Postgres or S3
 administration to the internet.
 
-| Environment | Default |
-| --- | --- |
-| HERMITBOX_CONTROL_URL | http://127.0.0.1:8082 |
-| HERMITBOX_EDGE_TOKEN | required; same token in control, at least 32 characters |
-| HERMITBOX_EDGE_ID | OS hostname; unique per edge |
-| HERMITBOX_EDGE_HOST | 0.0.0.0 (public fronts) |
-| HERMITBOX_EDGE_HTTP_PORT | 80 |
-| HERMITBOX_EDGE_TLS_PORT | 443 |
-| HERMITBOX_EDGE_METRICS_HOST | 127.0.0.1 |
-| HERMITBOX_EDGE_METRICS_PORT | 9090 |
-| HERMITBOX_EDGE_HOLD_SECONDS | 5, from the measurements in docs/reference/edge.md |
-| HERMITBOX_EDGE_GREETING_SECONDS | 5 |
-| HERMITBOX_EDGE_BUFFER_BYTES | 65536, across greeting and hold |
-| HERMITBOX_EDGE_REQUEST_SECONDS | 3, each control request |
-| HERMITBOX_EDGE_ADDRESS_CONNECTIONS_PER_SECOND | 5 |
-| HERMITBOX_EDGE_ADDRESS_CONNECTIONS_BURST | 30 |
-| HERMITBOX_EDGE_ADDRESS_GREETING | 10 |
-| HERMITBOX_EDGE_ADDRESS_OPEN_CONNECTIONS | 64 |
-| HERMITBOX_EDGE_SERVER_CONNECTIONS_PER_SECOND | 20 |
-| HERMITBOX_EDGE_SERVER_CONNECTIONS_BURST | 100 |
-| HERMITBOX_EDGE_SERVER_OPEN_CONNECTIONS | 300 |
+| Environment                                   | Default                                                 |
+| --------------------------------------------- | ------------------------------------------------------- |
+| HERMITBOX_CONTROL_URL                         | http://127.0.0.1:8082                                   |
+| HERMITBOX_EDGE_TOKEN                          | required; same token in control, at least 32 characters |
+| HERMITBOX_EDGE_ID                             | OS hostname; unique per edge                            |
+| HERMITBOX_EDGE_HOST                           | 0.0.0.0 (public fronts)                                 |
+| HERMITBOX_EDGE_HTTP_PORT                      | 80                                                      |
+| HERMITBOX_EDGE_TLS_PORT                       | 443                                                     |
+| HERMITBOX_EDGE_METRICS_HOST                   | 127.0.0.1                                               |
+| HERMITBOX_EDGE_METRICS_PORT                   | 9090                                                    |
+| HERMITBOX_EDGE_HOLD_SECONDS                   | 5, from the measurements in docs/reference/edge.md                |
+| HERMITBOX_EDGE_GREETING_SECONDS               | 5                                                       |
+| HERMITBOX_EDGE_BUFFER_BYTES                   | 65536, across greeting and hold                         |
+| HERMITBOX_EDGE_REQUEST_SECONDS                | 3, each control request                                 |
+| HERMITBOX_EDGE_ADDRESS_CONNECTIONS_PER_SECOND | 5                                                       |
+| HERMITBOX_EDGE_ADDRESS_CONNECTIONS_BURST      | 30                                                      |
+| HERMITBOX_EDGE_ADDRESS_GREETING               | 10                                                      |
+| HERMITBOX_EDGE_ADDRESS_OPEN_CONNECTIONS       | 64                                                      |
+| HERMITBOX_EDGE_SERVER_CONNECTIONS_PER_SECOND  | 20                                                      |
+| HERMITBOX_EDGE_SERVER_CONNECTIONS_BURST       | 100                                                     |
+| HERMITBOX_EDGE_SERVER_OPEN_CONNECTIONS        | 300                                                     |
 
 ## Routing and ports
 

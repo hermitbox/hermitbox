@@ -40,7 +40,9 @@ test('unit reservations do not invent a native quota and container quotas stay e
       units: 2,
     })
     expect(normalized.resources.cpuReservationMillis).toBe(500)
-    expect(normalized.resources.cpuMillis).toBe(isolation === 'container' ? 500 : undefined)
+    expect(normalized.resources.cpuMillis).toBe(
+      isolation === 'container' ? 500 : undefined,
+    )
     expect(reservedCpu(normalized.resources, 250)).toBe(500)
     const explicit = unitSpec({
       image: '',
@@ -51,8 +53,18 @@ test('unit reservations do not invent a native quota and container quotas stay e
     expect(explicit.resources.cpuMillis).toBe(750)
     expect(explicit.units).toBe(3)
   }
-  expect(reservedCpu({ memoryMb: 512, cpuMillis: 750, cpuReservationMillis: 250 }, 250)).toBe(750)
-  expect(reservedCpu({ memoryMb: 512, cpuMillis: 100, cpuReservationMillis: 500 }, 250)).toBe(500)
+  expect(
+    reservedCpu(
+      { memoryMb: 512, cpuMillis: 750, cpuReservationMillis: 250 },
+      250,
+    ),
+  ).toBe(750)
+  expect(
+    reservedCpu(
+      { memoryMb: 512, cpuMillis: 100, cpuReservationMillis: 500 },
+      250,
+    ),
+  ).toBe(500)
 })
 
 test('a VM ceiling stays whole vCPUs, the most its units pay for', () => {
@@ -81,18 +93,33 @@ test('a VM ceiling stays whole vCPUs, the most its units pay for', () => {
 })
 
 test('placement asks a VM ceiling for cpu-limit and keeps weights apart', () => {
-  const choice = new NodeChoice({ cpuMillisPerGb: 250, thresholds: THRESHOLDS, placement: DEFAULTS })
+  const choice = new NodeChoice({
+    cpuMillisPerGb: 250,
+    thresholds: THRESHOLDS,
+    placement: DEFAULTS,
+  })
   const vm = { ...spec, image: 'alpine', isolation: 'vm' as const }
-  const ceiling = choice.request({ ...vm, resources: { memoryMb: 512, cpuMillis: 2000 } }, 'eu')
+  const ceiling = choice.request(
+    { ...vm, resources: { memoryMb: 512, cpuMillis: 2000 } },
+    'eu',
+  )
   expect([ceiling.cpuLimits, ceiling.cpuWeight]).toEqual([true, false])
-  const weight = choice.request({ ...vm, resources: { memoryMb: 512, cpuWeight: 1024 } }, 'eu')
+  const weight = choice.request(
+    { ...vm, resources: { memoryMb: 512, cpuWeight: 1024 } },
+    'eu',
+  )
   expect([weight.cpuLimits, weight.cpuWeight]).toEqual([true, true])
 })
 
 test('public VM CPU ceilings must be whole vCPUs and VM weights fail before any compute call', async () => {
   const c = await publicContext()
   try {
-    for (const limit of [{ cpuMillis: 1500 }, { cpuMillis: 500 }, { cpuMillis: 0 }, { cpuWeight: 1024 }]) {
+    for (const limit of [
+      { cpuMillis: 1500 },
+      { cpuMillis: 500 },
+      { cpuMillis: 0 },
+      { cpuWeight: 1024 },
+    ]) {
       const before = c.nodes.calls.length
       const response = await c.request('/sandboxes', 'POST', {
         isolation: 'vm',
@@ -119,7 +146,11 @@ test('public VM CPU ceilings must be whole vCPUs and VM weights fail before any 
 })
 
 test('a saved process CPU guarantee uses its recorded reservation before wake checks the spec', () => {
-  const features = ['default-tier-process', 'tier-process', 'tier-process:cpu-limit']
+  const features = [
+    'default-tier-process',
+    'tier-process',
+    'tier-process:cpu-limit',
+  ]
   const saved: SandboxSpec = {
     image: '',
     isolation: 'process',
@@ -131,16 +162,25 @@ test('a saved process CPU guarantee uses its recorded reservation before wake ch
   expect(restored.resources.cpuMillis).toBe(750)
   expect(() => requireWorkloadFeatures(restored, features)).not.toThrow()
   expect(
-    runtimeSpec({ ...saved, resources: { ...saved.resources, cpuMillis: 500 } }).resources.cpuMillis,
+    runtimeSpec({ ...saved, resources: { ...saved.resources, cpuMillis: 500 } })
+      .resources.cpuMillis,
   ).toBe(500)
   const min = nodeSchema['x-hermitbox-resources'].minCpuMillis
   const max = z.number().parse(z.uint32().maxValue)
   for (const reservation of [undefined, 0, min - 1, min + 0.5, max + 1]) {
-    const unknown = runtimeSpec({ ...saved, resources: { memoryMb: 512, cpuReservationMillis: reservation } })
-    expect(() => requireWorkloadFeatures(unknown, features)).toThrow('cpu-limit')
+    const unknown = runtimeSpec({
+      ...saved,
+      resources: { memoryMb: 512, cpuReservationMillis: reservation },
+    })
+    expect(() => requireWorkloadFeatures(unknown, features)).toThrow(
+      'cpu-limit',
+    )
   }
   for (const reservation of [min, max]) {
-    const valid = runtimeSpec({ ...saved, resources: { memoryMb: 512, cpuReservationMillis: reservation } })
+    const valid = runtimeSpec({
+      ...saved,
+      resources: { memoryMb: 512, cpuReservationMillis: reservation },
+    })
     expect(() => requireWorkloadFeatures(valid, features)).not.toThrow()
   }
 })
@@ -148,7 +188,12 @@ test('a saved process CPU guarantee uses its recorded reservation before wake ch
 test('CPU reservations are sent only to nodes announcing the additive field', async () => {
   let body: unknown
   const api = new WorkloadApi({
-    async call<T>(_node: unknown, _method: string, _path: string, options?: CallOptions): Promise<T> {
+    async call<T>(
+      _node: unknown,
+      _method: string,
+      _path: string,
+      options?: CallOptions,
+    ): Promise<T> {
       body = options?.body
       return {} as T
     },
@@ -157,10 +202,17 @@ test('CPU reservations are sent only to nodes announcing the additive field', as
     ['default-tier-process', 'tier-process'],
     ['default-tier-process', 'tier-process', 'cpu-reservation'],
   ]) {
-    await api.put({ id: 'node', api_address: 'https://node.test', features }, 'box', spec, 1)
+    await api.put(
+      { id: 'node', api_address: 'https://node.test', features },
+      'box',
+      spec,
+      1,
+    )
     expect((body as { resources: object }).resources).toEqual({
       memoryMb: 512,
-      ...(features.includes('cpu-reservation') ? { cpuReservationMillis: 250 } : {}),
+      ...(features.includes('cpu-reservation')
+        ? { cpuReservationMillis: 250 }
+        : {}),
     })
   }
 })
@@ -179,7 +231,9 @@ test('public native CPU weights and wasm ceilings fail before any compute call',
         resources: { memoryMb: 512, ...limit },
       })
       expect(response.status).toBe(StatusCodes.UNPROCESSABLE_ENTITY)
-      expect(JSON.stringify(await response.json())).toContain(`resources.${Object.keys(limit)[0]}`)
+      expect(JSON.stringify(await response.json())).toContain(
+        `resources.${Object.keys(limit)[0]}`,
+      )
       expect(c.nodes.calls.length).toBe(before)
     }
   } finally {
@@ -188,8 +242,15 @@ test('public native CPU weights and wasm ceilings fail before any compute call',
 })
 
 test('a process CPU ceiling reaches placement, which asks its tier for cpu-limit', async () => {
-  const choice = new NodeChoice({ cpuMillisPerGb: 250, thresholds: THRESHOLDS, placement: DEFAULTS })
-  const ceiling = choice.request({ ...spec, resources: { memoryMb: 512, cpuMillis: 250 } }, 'eu')
+  const choice = new NodeChoice({
+    cpuMillisPerGb: 250,
+    thresholds: THRESHOLDS,
+    placement: DEFAULTS,
+  })
+  const ceiling = choice.request(
+    { ...spec, resources: { memoryMb: 512, cpuMillis: 250 } },
+    'eu',
+  )
   expect([ceiling.cpuLimits, ceiling.cpuWeight]).toEqual([true, false])
   const c = await publicContext()
   try {
@@ -209,7 +270,10 @@ test('a process CPU ceiling reaches placement, which asks its tier for cpu-limit
 test('project accounting counts CPU reservations on records without unit metadata', async () => {
   const c = await publicContext()
   try {
-    const made = await c.request('/sandboxes', 'POST', { image: 'alpine:3.22', units: 1 })
+    const made = await c.request('/sandboxes', 'POST', {
+      image: 'alpine:3.22',
+      units: 1,
+    })
     expect(made.status).toBe(StatusCodes.CREATED)
     const { id } = (await made.json()) as { id: string }
     await c.db.execute(sql`
@@ -225,7 +289,12 @@ test('project accounting counts CPU reservations on records without unit metadat
 test('workload options and hostname egress require separate feature announcements', async () => {
   let body: unknown
   const api = new WorkloadApi({
-    async call<T>(_node: unknown, _method: string, _path: string, options?: CallOptions): Promise<T> {
+    async call<T>(
+      _node: unknown,
+      _method: string,
+      _path: string,
+      options?: CallOptions,
+    ): Promise<T> {
       body = options?.body
       return {} as T
     },
@@ -237,7 +306,11 @@ test('workload options and hostname egress require separate feature announcement
     ['workload-options', 'tier-container:egress-hostnames'],
   ]) {
     const put = api.put(
-      { id: 'node', api_address: 'https://node.test', features: ['tier-container', ...features] },
+      {
+        id: 'node',
+        api_address: 'https://node.test',
+        features: ['tier-container', ...features],
+      },
       'box',
       {
         ...spec,
@@ -248,7 +321,8 @@ test('workload options and hostname egress require separate feature announcement
       },
       1,
     )
-    if (features.length < 2) await expect(put).rejects.toThrow('Node lacks required features')
+    if (features.length < 2)
+      await expect(put).rejects.toThrow('Node lacks required features')
     else {
       await put
       const sent = body as Record<string, unknown>

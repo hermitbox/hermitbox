@@ -46,9 +46,12 @@ async fn sleeping_source_and_empty_target(runtime: &VmRuntime, root: &Path) -> (
         publishing_fork: false,
         id: uuid::Uuid::new_v4().simple().to_string(),
         class: memory::Class::current(&shared.join(memory::STATE)).unwrap(),
-        disk: disk::Stamp::current(&source_spec.data_dir).unwrap().unwrap(),
+        disk: disk::Stamp::current(&source_spec.data_dir)
+            .unwrap()
+            .unwrap(),
         nonce: "boot".into(),
-        bootstrap_sha256: super::super::super::filesystems::sha256(b"bootstrap".as_slice()).unwrap(),
+        bootstrap_sha256: super::super::super::filesystems::sha256(b"bootstrap".as_slice())
+            .unwrap(),
         memory_bytes: source_spec.memory_bytes,
         nano_cpus: source_spec.nano_cpus,
         guest: None,
@@ -64,13 +67,28 @@ async fn assert_published(runtime: &VmRuntime, target_id: &str, target_image: &s
     let image = target.memory.as_ref().unwrap();
     assert_eq!(image.id, target_image);
     assert!(!image.publishing_fork);
-    assert_eq!(Some(image.disk), disk::Stamp::current(&target.spec.data_dir).unwrap());
+    assert_eq!(
+        Some(image.disk),
+        disk::Stamp::current(&target.spec.data_dir).unwrap()
+    );
     assert!(!staging(&target).unwrap().exists());
-    assert_eq!(runtime.inspect(target_id).await.unwrap().unwrap().status, ContainerStatus::Paused);
-    assert_eq!(fs::read(target.spec.data_dir.join(disk::FILE)).unwrap(), b"disk contents");
-    assert_eq!(fs::read(target.spec.data_dir.join("workload-data")).unwrap(), b"second file");
+    assert_eq!(
+        runtime.inspect(target_id).await.unwrap().unwrap().status,
+        ContainerStatus::Paused
+    );
+    assert_eq!(
+        fs::read(target.spec.data_dir.join(disk::FILE)).unwrap(),
+        b"disk contents"
+    );
+    assert_eq!(
+        fs::read(target.spec.data_dir.join("workload-data")).unwrap(),
+        b"second file"
+    );
     for file in [memory::STATE, memory::MEMORY] {
-        assert_eq!(fs::read(runtime.memory_directory(&target).unwrap().join(file)).unwrap(), file.as_bytes());
+        assert_eq!(
+            fs::read(runtime.memory_directory(&target).unwrap().join(file)).unwrap(),
+            file.as_bytes()
+        );
     }
 }
 
@@ -80,7 +98,11 @@ async fn restart_waits_for_the_predecessors_last_owner_descriptor() {
     let runtime = open(root.path(), 0).await;
     let (source, target) = sleeping_source_and_empty_target(&runtime, root.path()).await;
     let journals = [&source, &target].map(|entry| {
-        let path = runtime.state.root.join("entries").join(format!("{}.json", entry.id));
+        let path = runtime
+            .state
+            .root
+            .join("entries")
+            .join(format!("{}.json", entry.id));
         let bytes = fs::read(&path).unwrap();
         (path, bytes)
     });
@@ -89,14 +111,29 @@ async fn restart_waits_for_the_predecessors_last_owner_descriptor() {
     drop(runtime);
 
     let mut reopening = Box::pin(VmRuntime::open(root.path(), settings, false));
-    assert!(futures_util::poll!(reopening.as_mut()).is_pending(), "restart must wait for the retained owner lease");
+    assert!(
+        futures_util::poll!(reopening.as_mut()).is_pending(),
+        "restart must wait for the retained owner lease"
+    );
     drop(last_owner);
-    let recovered = tokio::time::timeout(crate::runtime::ENGINE_PROBE_TIMEOUT, reopening).await.unwrap().unwrap();
+    let recovered = tokio::time::timeout(crate::runtime::ENGINE_PROBE_TIMEOUT, reopening)
+        .await
+        .unwrap()
+        .unwrap();
 
-    assert_eq!(recovered.inspect(&source.id).await.unwrap().unwrap().status, ContainerStatus::Paused);
-    assert_eq!(recovered.inspect(&target.id).await.unwrap().unwrap().status, ContainerStatus::Created);
+    assert_eq!(
+        recovered.inspect(&source.id).await.unwrap().unwrap().status,
+        ContainerStatus::Paused
+    );
+    assert_eq!(
+        recovered.inspect(&target.id).await.unwrap().unwrap().status,
+        ContainerStatus::Created
+    );
     for (path, before) in journals {
-        assert!(fs::read(path).unwrap() == before, "restart changed an existing VM journal");
+        assert!(
+            fs::read(path).unwrap() == before,
+            "restart changed an existing VM journal"
+        );
     }
 }
 
@@ -107,9 +144,17 @@ async fn a_live_runtime_keeps_its_owner_lease_for_the_entire_startup_probe() {
     let probe = crate::runtime::ENGINE_PROBE_TIMEOUT;
     let started = tokio::time::Instant::now();
     let second = VmRuntime::open(root.path(), owner.state.settings.clone(), false);
-    let result = tokio::time::timeout(probe + Duration::from_secs(2), second).await.expect("startup probe must finish");
-    assert!(matches!(result, Err(RuntimeError::Unavailable(_))), "two live runtimes must not share the owner lease");
-    assert!(started.elapsed() >= probe, "startup refused the live owner's lease before its probe expired");
+    let result = tokio::time::timeout(probe + Duration::from_secs(2), second)
+        .await
+        .expect("startup probe must finish");
+    assert!(
+        matches!(result, Err(RuntimeError::Unavailable(_))),
+        "two live runtimes must not share the owner lease"
+    );
+    assert!(
+        started.elapsed() >= probe,
+        "startup refused the live owner's lease before its probe expired"
+    );
     drop(owner);
 }
 
@@ -119,8 +164,15 @@ async fn failed_fork_disk_copy_preserves_current_data_across_restart() {
     let runtime = open(root.path(), u64::MAX).await;
     let (source, target) = sleeping_source_and_empty_target(&runtime, root.path()).await;
     let target_image = uuid::Uuid::new_v4().simple().to_string();
-    let failed =
-        runtime.fork_files(&source, source.memory.as_ref().unwrap(), &target.id, &target_image).await.unwrap_err();
+    let failed = runtime
+        .fork_files(
+            &source,
+            source.memory.as_ref().unwrap(),
+            &target.id,
+            &target_image,
+        )
+        .await
+        .unwrap_err();
     assert!(failed.to_string().contains("free-space floor"), "{failed}");
     drop(runtime);
 
@@ -129,19 +181,45 @@ async fn failed_fork_disk_copy_preserves_current_data_across_restart() {
     assert!(target.started.is_none() && target.memory.is_none());
     assert!(!runtime.memory_directory(&target).unwrap().exists());
     assert!(
-        fs::read_dir(&target.spec.data_dir).unwrap().next().is_none(),
+        fs::read_dir(&target.spec.data_dir)
+            .unwrap()
+            .next()
+            .is_none(),
         "Interrupted memory fork published part of the source disk tree into current data"
     );
     let source = runtime.entry(&source.id).unwrap();
-    runtime.fork_files(&source, source.memory.as_ref().unwrap(), &target.id, &target_image).await.unwrap();
+    runtime
+        .fork_files(
+            &source,
+            source.memory.as_ref().unwrap(),
+            &target.id,
+            &target_image,
+        )
+        .await
+        .unwrap();
     assert_published(&runtime, &target.id, &target_image).await;
 }
 
-async fn prepare_intent(runtime: &VmRuntime, source: &Entry, target: &mut Entry, target_image: &str) -> PathBuf {
+async fn prepare_intent(
+    runtime: &VmRuntime,
+    source: &Entry,
+    target: &mut Entry,
+    target_image: &str,
+) -> PathBuf {
     let stage = staging(target).unwrap();
     let memory = runtime.memory_directory(target).unwrap();
     directory(&memory).unwrap();
-    runtime.prepare_fork(source, source.memory.as_ref().unwrap(), target, target_image, &stage, &memory).await.unwrap();
+    runtime
+        .prepare_fork(
+            source,
+            source.memory.as_ref().unwrap(),
+            target,
+            target_image,
+            &stage,
+            &memory,
+        )
+        .await
+        .unwrap();
     runtime.persist_entry(target).unwrap();
     assert!(target.memory.as_ref().unwrap().publishing_fork);
     stage
@@ -155,7 +233,12 @@ async fn a_prepared_fork_finishes_on_restart_on_either_side_of_its_disk_rename()
         let (source, mut target) = sleeping_source_and_empty_target(&runtime, root.path()).await;
         let target_image = uuid::Uuid::new_v4().simple().to_string();
         let stage = prepare_intent(&runtime, &source, &mut target, &target_image).await;
-        assert!(fs::read_dir(&target.spec.data_dir).unwrap().next().is_none());
+        assert!(
+            fs::read_dir(&target.spec.data_dir)
+                .unwrap()
+                .next()
+                .is_none()
+        );
         if already_renamed {
             fs::rename(&stage, &target.spec.data_dir).unwrap();
         }
@@ -183,8 +266,16 @@ async fn an_interrupted_stage_without_a_fork_journal_is_discarded_on_restart() {
 
     let recovered = open(root.path(), 0).await;
     assert!(!stage.exists() && !memory.exists());
-    assert!(fs::read_dir(&target.spec.data_dir).unwrap().next().is_none());
-    assert_eq!(recovered.inspect(&target.id).await.unwrap().unwrap().status, ContainerStatus::Created);
+    assert!(
+        fs::read_dir(&target.spec.data_dir)
+            .unwrap()
+            .next()
+            .is_none()
+    );
+    assert_eq!(
+        recovered.inspect(&target.id).await.unwrap().unwrap().status,
+        ContainerStatus::Created
+    );
 }
 
 #[tokio::test]
@@ -196,20 +287,44 @@ async fn a_changed_fork_disk_preserves_its_journal_and_other_vms_after_restart()
     let stage = prepare_intent(&runtime, &source, &mut target, &target_image).await;
     fs::write(stage.join(disk::FILE), b"changed staged disk").unwrap();
     // This current disk also differs from the generation recorded in the private journal.
-    fs::write(target.spec.data_dir.join(disk::FILE), b"existing current disk").unwrap();
+    fs::write(
+        target.spec.data_dir.join(disk::FILE),
+        b"existing current disk",
+    )
+    .unwrap();
     drop(runtime);
 
     let recovered = open(root.path(), 0).await;
     assert!(recovered.inspect(&target.id).await.is_err());
-    assert_eq!(recovered.inspect(&source.id).await.unwrap().unwrap().status, ContainerStatus::Paused);
+    assert_eq!(
+        recovered.inspect(&source.id).await.unwrap().unwrap().status,
+        ContainerStatus::Paused
+    );
     let inventory = recovered.list(&[]).await.unwrap();
-    assert!(inventory.iter().any(|entry| entry.id == source.id && entry.status == ContainerStatus::Paused));
-    assert!(inventory.iter().any(|entry| entry.id == target.id && entry.status == ContainerStatus::Unknown));
+    assert!(
+        inventory
+            .iter()
+            .any(|entry| entry.id == source.id && entry.status == ContainerStatus::Paused)
+    );
+    assert!(
+        inventory
+            .iter()
+            .any(|entry| entry.id == target.id && entry.status == ContainerStatus::Unknown)
+    );
 
-    let entry = journal::load(&recovered.state.root).unwrap().remove(&target.id).unwrap();
+    let entry = journal::load(&recovered.state.root)
+        .unwrap()
+        .remove(&target.id)
+        .unwrap();
     let image = entry.memory.unwrap();
     assert!(image.publishing_fork);
     assert_eq!(image.id, target_image);
-    assert_eq!(fs::read(stage.join(disk::FILE)).unwrap(), b"changed staged disk");
-    assert_eq!(fs::read(target.spec.data_dir.join(disk::FILE)).unwrap(), b"existing current disk");
+    assert_eq!(
+        fs::read(stage.join(disk::FILE)).unwrap(),
+        b"changed staged disk"
+    );
+    assert_eq!(
+        fs::read(target.spec.data_dir.join(disk::FILE)).unwrap(),
+        b"existing current disk"
+    );
 }

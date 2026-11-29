@@ -25,7 +25,10 @@ pub(crate) struct Unavailable {
 }
 
 pub(crate) fn unavailable(evidence: impl Into<String>, action: &'static str) -> Unavailable {
-    Unavailable { evidence: evidence.into(), action }
+    Unavailable {
+        evidence: evidence.into(),
+        action,
+    }
 }
 
 /// One mount: where, of what type, and which part of its filesystem it shows.
@@ -42,7 +45,9 @@ fn unescape(field: &str) -> PathBuf {
     let mut i = 0;
     while i < raw.len() {
         if raw[i] == b'\\'
-            && let Some(value) = field.get(i + 1..i + 4).and_then(|digits| u8::from_str_radix(digits, 8).ok())
+            && let Some(value) = field
+                .get(i + 1..i + 4)
+                .and_then(|digits| u8::from_str_radix(digits, 8).ok())
         {
             bytes.push(value);
             i += 4;
@@ -71,9 +76,15 @@ pub(crate) fn mounts(text: &str) -> Vec<Mount> {
 
 /// This process's cgroup v2 directory, from its cgroup path and where that hierarchy is mounted.
 pub(crate) fn own_cgroup(cgroup: &str, mountinfo: &str) -> Result<PathBuf, Unavailable> {
-    let path = cgroup.lines().find_map(|line| line.strip_prefix("0::")).ok_or_else(|| {
-        unavailable("this process has no cgroup v2 membership", "Boot with the unified cgroup v2 hierarchy")
-    })?;
+    let path = cgroup
+        .lines()
+        .find_map(|line| line.strip_prefix("0::"))
+        .ok_or_else(|| {
+            unavailable(
+                "this process has no cgroup v2 membership",
+                "Boot with the unified cgroup v2 hierarchy",
+            )
+        })?;
     let path = Path::new(path.trim());
     mounts(mountinfo)
         .into_iter()
@@ -84,7 +95,10 @@ pub(crate) fn own_cgroup(cgroup: &str, mountinfo: &str) -> Result<PathBuf, Unava
         })
         .ok_or_else(|| {
             unavailable(
-                format!("cgroup {} is outside every mounted cgroup v2 hierarchy", path.display()),
+                format!(
+                    "cgroup {} is outside every mounted cgroup v2 hierarchy",
+                    path.display()
+                ),
                 "Mount the cgroup v2 hierarchy this daemon's cgroup belongs to",
             )
         })
@@ -92,7 +106,11 @@ pub(crate) fn own_cgroup(cgroup: &str, mountinfo: &str) -> Result<PathBuf, Unava
 
 /// A directory this process may make entries in.
 pub(crate) fn writable(path: &Path) -> bool {
-    rustix::fs::access(path, rustix::fs::Access::WRITE_OK | rustix::fs::Access::EXEC_OK).is_ok()
+    rustix::fs::access(
+        path,
+        rustix::fs::Access::WRITE_OK | rustix::fs::Access::EXEC_OK,
+    )
+    .is_ok()
 }
 
 /// A sandbox's cgroup, made if missing. A leftover one from a lost run is reused once empty.
@@ -103,7 +121,10 @@ pub(crate) fn create_cgroup(path: &Path) -> io::Result<()> {
             if members(path)?.is_empty() {
                 Ok(())
             } else {
-                Err(io::Error::other(format!("cgroup {} still holds processes", path.display())))
+                Err(io::Error::other(format!(
+                    "cgroup {} still holds processes",
+                    path.display()
+                )))
             }
         }
         Err(error) => Err(error),
@@ -112,7 +133,10 @@ pub(crate) fn create_cgroup(path: &Path) -> io::Result<()> {
 
 /// The processes in a cgroup now.
 pub(crate) fn members(path: &Path) -> io::Result<Vec<u32>> {
-    Ok(fs::read_to_string(path.join("cgroup.procs"))?.lines().filter_map(|pid| pid.parse().ok()).collect())
+    Ok(fs::read_to_string(path.join("cgroup.procs"))?
+        .lines()
+        .filter_map(|pid| pid.parse().ok())
+        .collect())
 }
 
 /// Stops every task and leaves the cgroup frozen, so a late join cannot run after the kill.
@@ -129,7 +153,10 @@ pub(crate) fn wait_empty(path: &Path) -> io::Result<()> {
     let deadline = std::time::Instant::now() + STOP;
     while !members(path)?.is_empty() {
         if std::time::Instant::now() >= deadline {
-            return Err(io::Error::other(format!("cgroup {} still holds stopped processes", path.display())));
+            return Err(io::Error::other(format!(
+                "cgroup {} still holds stopped processes",
+                path.display()
+            )));
         }
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
@@ -158,10 +185,15 @@ pub(crate) fn remove_cgroup(path: &Path) -> io::Result<()> {
 /// it even after the child has become its sandbox's user.
 pub(crate) fn join_on_exec(command: &mut Command, cgroup: &Path) -> io::Result<()> {
     use std::os::unix::process::CommandExt;
-    let procs = fs::OpenOptions::new().write(true).open(cgroup.join("cgroup.procs"))?;
+    let procs = fs::OpenOptions::new()
+        .write(true)
+        .open(cgroup.join("cgroup.procs"))?;
+    #[expect(
+        unsafe_code,
+        reason = "joining a cgroup between fork and exec needs pre_exec"
+    )]
     // SAFETY: between fork and exec the closure makes one write(2) to a descriptor it owns, which
     // is async-signal-safe and touches no lock or allocation.
-    #[expect(unsafe_code, reason = "joining a cgroup between fork and exec needs pre_exec")]
     unsafe {
         command.pre_exec(move || {
             rustix::io::write(&procs, b"0")?;
@@ -175,9 +207,12 @@ pub(crate) fn join_on_exec(command: &mut Command, cgroup: &Path) -> io::Result<(
 /// to attach programs) from passing to `command`, whose process then runs a sandbox's code.
 pub(crate) fn drop_ambient_on_exec(command: &mut Command) {
     use std::os::unix::process::CommandExt;
+    #[expect(
+        unsafe_code,
+        reason = "clearing the ambient set between fork and exec needs pre_exec"
+    )]
     // SAFETY: between fork and exec the closure makes one prctl(2), which is async-signal-safe
     // and touches no lock or allocation.
-    #[expect(unsafe_code, reason = "clearing the ambient set between fork and exec needs pre_exec")]
     unsafe {
         command.pre_exec(|| {
             rustix::thread::clear_ambient_capability_set()?;
@@ -200,11 +235,17 @@ mod tests {
     #[test]
     fn the_own_cgroup_is_the_v2_path_below_its_mount() {
         assert_eq!(
-            own_cgroup("0::/user.slice/user-1001.slice/user@1001.service/app.slice/hermitboxd.service\n", MOUNTINFO)
-                .unwrap(),
-            Path::new("/sys/fs/cgroup/user.slice/user-1001.slice/user@1001.service/app.slice/hermitboxd.service")
+            own_cgroup(
+                "0::/user.slice/user-1001.slice/user@1001.service/app.slice/hermitboxd.service\n",
+                MOUNTINFO
+            )
+            .unwrap(),
+            Path::new(
+                "/sys/fs/cgroup/user.slice/user-1001.slice/user@1001.service/app.slice/hermitboxd.service"
+            )
         );
-        let namespaced = "40 30 0:26 /system.slice/docker-1.scope /sys/fs/cgroup ro - cgroup2 cgroup2 rw\n";
+        let namespaced =
+            "40 30 0:26 /system.slice/docker-1.scope /sys/fs/cgroup ro - cgroup2 cgroup2 rw\n";
         assert_eq!(
             own_cgroup("0::/system.slice/docker-1.scope/x\n", namespaced).unwrap(),
             Path::new("/sys/fs/cgroup/x")
@@ -215,7 +256,17 @@ mod tests {
 
     #[test]
     fn mount_points_are_unescaped() {
-        let points: Vec<_> = mounts(MOUNTINFO).into_iter().filter(|m| m.kind == "bpf").map(|m| m.point).collect();
-        assert_eq!(points, [PathBuf::from("/sys/fs/bpf"), PathBuf::from("/run/hermitbox bpf")]);
+        let points: Vec<_> = mounts(MOUNTINFO)
+            .into_iter()
+            .filter(|m| m.kind == "bpf")
+            .map(|m| m.point)
+            .collect();
+        assert_eq!(
+            points,
+            [
+                PathBuf::from("/sys/fs/bpf"),
+                PathBuf::from("/run/hermitbox bpf")
+            ]
+        );
     }
 }

@@ -8,11 +8,9 @@ use crate::runtime::RuntimeInfo;
 
 /// The name gVisor's own installer (`runsc install`) registers its runtime under in the engine.
 pub const GVISOR_RUNTIME: &str = "runsc";
-pub const GVISOR_PODMAN_PROBLEM: &str =
-    "gvisor is unavailable on Podman: hermitbox starts gVisor through the Docker Engine API's runtime field";
+pub const GVISOR_PODMAN_PROBLEM: &str = "gvisor is unavailable on Podman: hermitbox starts gVisor through the Docker Engine API's runtime field";
 pub const GVISOR_ROOTLESS_PROBLEM: &str = "gvisor is unavailable on rootless Docker: runsc cgroup enforcement is unproved here; its memory, CPU and process limits are not announced";
-pub const GVISOR_MISSING_PROBLEM: &str =
-    "gvisor is unavailable: the engine has no runsc runtime registered; install gVisor and run runsc install";
+pub const GVISOR_MISSING_PROBLEM: &str = "gvisor is unavailable: the engine has no runsc runtime registered; install gVisor and run runsc install";
 
 /// A node exec that outlives its deadline under gVisor: Docker can't stop an exec, and its
 /// processes live in gVisor's own kernel, where no host PID names them.
@@ -78,8 +76,17 @@ pub(super) fn owns(own: Option<&str>, runtime: Option<&str>) -> bool {
 }
 
 /// Whether an inspected container is the backend's whose own runtime is `own`.
-pub(super) fn owns_container(own: Option<&str>, inspect: &bollard::models::ContainerInspectResponse) -> bool {
-    owns(own, inspect.host_config.as_ref().and_then(|host| host.runtime.as_deref()))
+pub(super) fn owns_container(
+    own: Option<&str>,
+    inspect: &bollard::models::ContainerInspectResponse,
+) -> bool {
+    owns(
+        own,
+        inspect
+            .host_config
+            .as_ref()
+            .and_then(|host| host.runtime.as_deref()),
+    )
 }
 
 /// Whether an event is the backend's: an event names its container's labels, and hermitboxd labels
@@ -89,8 +96,16 @@ pub(super) fn owns_event(
     item: &Result<bollard::models::EventMessage, bollard::errors::Error>,
 ) -> bool {
     let Ok(message) = item else { return true };
-    let labels = message.actor.as_ref().and_then(|actor| actor.attributes.as_ref());
-    owns(own, labels.and_then(|labels| labels.get(crate::labels::LABEL_OCI_RUNTIME)).map(String::as_str))
+    let labels = message
+        .actor
+        .as_ref()
+        .and_then(|actor| actor.attributes.as_ref());
+    owns(
+        own,
+        labels
+            .and_then(|labels| labels.get(crate::labels::LABEL_OCI_RUNTIME))
+            .map(String::as_str),
+    )
 }
 
 /// Whether host-side policy (the FUSE device, the egress gateways' resolver) holds for this
@@ -108,7 +123,10 @@ pub(super) async fn thaw_for_stop(
     name: &str,
 ) -> Result<(), crate::runtime::RuntimeError> {
     if own.is_some()
-        && runtime.inspect(name).await?.is_some_and(|info| info.status == crate::runtime::ContainerStatus::Paused)
+        && runtime
+            .inspect(name)
+            .await?
+            .is_some_and(|info| info.status == crate::runtime::ContainerStatus::Paused)
     {
         runtime.unpause(name).await?;
     }
@@ -143,24 +161,36 @@ fn sandbox_resolv_conf(host: &str) -> Option<String> {
     if servers.is_empty() {
         return None;
     }
-    let kept = host.lines().filter(|line| line.starts_with("search ") || line.starts_with("options "));
-    let lines = servers.iter().map(|server| format!("nameserver {server}")).chain(kept.map(str::to_owned));
+    let kept = host
+        .lines()
+        .filter(|line| line.starts_with("search ") || line.starts_with("options "));
+    let lines = servers
+        .iter()
+        .map(|server| format!("nameserver {server}"))
+        .chain(kept.map(str::to_owned));
     Some(lines.map(|line| line + "\n").collect())
 }
 
 /// Writes the sandbox's resolv.conf beside its data, in its workload's directory, and returns it
 /// for a read-only bind at /etc/resolv.conf, which Docker then leaves to it.
-pub(super) fn resolv_conf_for(data_dir: &std::path::Path) -> Result<std::path::PathBuf, crate::runtime::RuntimeError> {
+pub(super) fn resolv_conf_for(
+    data_dir: &std::path::Path,
+) -> Result<std::path::PathBuf, crate::runtime::RuntimeError> {
     let conf = [RESOLVED_UPSTREAM, HOST_RESOLV_CONF]
         .into_iter()
-        .find_map(|path| std::fs::read_to_string(path).ok().and_then(|host| sandbox_resolv_conf(&host)))
+        .find_map(|path| {
+            std::fs::read_to_string(path)
+                .ok()
+                .and_then(|host| sandbox_resolv_conf(&host))
+        })
         .ok_or_else(|| crate::runtime::RuntimeError::Other(RESOLVER_PROBLEM.into()))?;
-    let workload = data_dir
-        .parent()
-        .ok_or_else(|| crate::runtime::RuntimeError::Other("data has no workload directory".into()))?;
+    let workload = data_dir.parent().ok_or_else(|| {
+        crate::runtime::RuntimeError::Other("data has no workload directory".into())
+    })?;
     let path = workload.join("resolv.conf");
-    crate::durable::write_atomic(&path, conf.as_bytes(), 0o644)
-        .map_err(|error| crate::runtime::RuntimeError::Other(format!("gvisor resolv.conf: {error}")))?;
+    crate::durable::write_atomic(&path, conf.as_bytes(), 0o644).map_err(|error| {
+        crate::runtime::RuntimeError::Other(format!("gvisor resolv.conf: {error}"))
+    })?;
     Ok(path)
 }
 
@@ -173,11 +203,21 @@ mod tests {
         let mut info = RuntimeInfo::default();
         assert_eq!(engine_runtime(None, &info), None);
         info.default_runtime = Some("nvidia".into());
-        assert_eq!(engine_runtime(None, &info), None, "an operator's own default stays");
+        assert_eq!(
+            engine_runtime(None, &info),
+            None,
+            "an operator's own default stays"
+        );
         info.default_runtime = Some(GVISOR_RUNTIME.into());
         assert_eq!(engine_runtime(None, &info).as_deref(), Some(RUNC));
-        assert!(owns(None, engine_runtime(None, &info).as_deref()), "the container backend keeps its own");
-        assert_eq!(engine_runtime(Some(GVISOR_RUNTIME), &info).as_deref(), Some(GVISOR_RUNTIME));
+        assert!(
+            owns(None, engine_runtime(None, &info).as_deref()),
+            "the container backend keeps its own"
+        );
+        assert_eq!(
+            engine_runtime(Some(GVISOR_RUNTIME), &info).as_deref(),
+            Some(GVISOR_RUNTIME)
+        );
     }
 
     #[test]
@@ -189,7 +229,10 @@ mod tests {
                 "nameserver 10.0.0.2\nnameserver 10.0.0.3\nnameserver 10.0.0.4\nsearch internal.example\noptions edns0\n"
             )
         );
-        assert_eq!(sandbox_resolv_conf("nameserver 127.0.0.53\nnameserver ::1\noptions trust-ad\n"), None);
+        assert_eq!(
+            sandbox_resolv_conf("nameserver 127.0.0.53\nnameserver ::1\noptions trust-ad\n"),
+            None
+        );
         assert_eq!(
             sandbox_resolv_conf("nameserver 127.0.0.53\nnameserver 192.0.2.1\n").as_deref(),
             Some("nameserver 192.0.2.1\n")
@@ -199,14 +242,22 @@ mod tests {
     #[test]
     fn a_commented_nameserver_remains_a_reachable_upstream() {
         // Moby reads the directive and address as fields, ignoring a trailing comment.
-        assert_eq!(sandbox_resolv_conf(" \tnameserver\t10.0.0.2 # office\n").as_deref(), Some("nameserver 10.0.0.2\n"));
+        assert_eq!(
+            sandbox_resolv_conf(" \tnameserver\t10.0.0.2 # office\n").as_deref(),
+            Some("nameserver 10.0.0.2\n")
+        );
         assert_eq!(sandbox_resolv_conf("nameserver10.0.0.2\n"), None);
     }
 
     #[test]
     fn rootless_runsc_cannot_borrow_the_default_runtimes_limit_claims() {
-        let mut info =
-            RuntimeInfo { rootless: true, memory_limit: true, cpu_limit: true, pids_limit: true, ..Default::default() };
+        let mut info = RuntimeInfo {
+            rootless: true,
+            memory_limit: true,
+            cpu_limit: true,
+            pids_limit: true,
+            ..Default::default()
+        };
         enforcement(&mut info);
         assert!(!info.memory_limit && !info.cpu_limit && !info.pids_limit);
         let mut host = bollard::models::HostConfig::default();
@@ -226,7 +277,10 @@ mod tests {
 
     #[test]
     fn an_engine_serves_gvisor_only_with_runsc_registered() {
-        let mut info = RuntimeInfo { runtimes: vec!["runc".into()], ..Default::default() };
+        let mut info = RuntimeInfo {
+            runtimes: vec!["runc".into()],
+            ..Default::default()
+        };
         assert_eq!(problem(&info).as_deref(), Some(GVISOR_MISSING_PROBLEM));
         info.runtimes.push(GVISOR_RUNTIME.into());
         assert_eq!(problem(&info), None);

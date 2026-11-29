@@ -10,7 +10,8 @@ import { FleetStore } from '../src/archive-transport.ts'
 import { MemoryStore } from './memory-store.ts'
 
 const MIB = 1024 ** 2
-const sha256 = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex')
+const sha256 = (bytes: Buffer) =>
+  createHash('sha256').update(bytes).digest('hex')
 
 // The store copy, from a fleet copy to an application's archive, against a store in this process:
 // in one PUT, or read by its ranges into parts when it is larger than one PUT carries.
@@ -28,7 +29,8 @@ describe('FleetStore.copyTo', () => {
 
   afterAll(() => memory.close())
 
-  const copy = async (key: string) => fleet.copyTo(source, await memory.archiveTarget(key))
+  const copy = async (key: string) =>
+    fleet.copyTo(source, await memory.archiveTarget(key))
 
   test('one PUT carries a copy no larger than it, hashed on the way', async () => {
     memory.maxPutBytes = data.length
@@ -85,7 +87,10 @@ describe('FleetStore.copyTo', () => {
 
   test('nothing at the key is a plain failure, and nothing is begun', async () => {
     await expect(
-      fleet.copyTo('fleet/test/none/none.tar.gz', await memory.archiveTarget('archives/none')),
+      fleet.copyTo(
+        'fleet/test/none/none.tar.gz',
+        await memory.archiveTarget('archives/none'),
+      ),
     ).rejects.toThrow('The store holds nothing at fleet/test/none/none.tar.gz')
     expect(memory.uploads.size).toBe(0)
   })

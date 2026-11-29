@@ -17,14 +17,24 @@ const DIRECTORY: &str = "run/hermitbox-network";
 const RESOLVER: &str = "run/hermitbox-network/resolv.conf";
 
 pub(crate) fn prepare(root: &DataDir, network: Option<&Network>) -> io::Result<()> {
-    let Some(network) = network else { return Ok(()) };
+    let Some(network) = network else {
+        return Ok(());
+    };
     if network.interface.is_empty()
         || network.interface.len() >= libc::IFNAMSIZ
-        || !network.interface.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-'))
+        || !network
+            .interface
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-'))
         || network.mtu == 0
-        || network.vsock_port.is_some_and(|p| p == 0 || p == vm_boot::PORT)
+        || network
+            .vsock_port
+            .is_some_and(|p| p == 0 || p == vm_boot::PORT)
     {
-        return Err(io::Error::new(io::ErrorKind::InvalidInput, "Invalid host-owned guest network configuration"));
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "Invalid host-owned guest network configuration",
+        ));
     }
     if let Some(policy) = &network.policy {
         let services = [policy.http.source, policy.tls.source, policy.dns.source];
@@ -36,10 +46,19 @@ pub(crate) fn prepare(root: &DataDir, network: Option<&Network>) -> io::Result<(
             || policy.dhcp_server == 0
             || policy.dhcp_client == policy.dhcp_server
             || services.contains(&policy.dhcp_server)
-            || services.iter().enumerate().any(|(index, port)| services[index + 1..].contains(port))
-            || targets.iter().enumerate().any(|(index, port)| targets[index + 1..].contains(port))
+            || services
+                .iter()
+                .enumerate()
+                .any(|(index, port)| services[index + 1..].contains(port))
+            || targets
+                .iter()
+                .enumerate()
+                .any(|(index, port)| targets[index + 1..].contains(port))
         {
-            return Err(io::Error::new(io::ErrorKind::InvalidInput, "Invalid host-owned guest network policy"));
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "Invalid host-owned guest network policy",
+            ));
         }
     }
     if let Some(configuration) = &network.static_ipv4
@@ -65,8 +84,11 @@ pub(crate) fn prepare(root: &DataDir, network: Option<&Network>) -> io::Result<(
 }
 
 pub(crate) async fn start(network: Option<&Network>) -> io::Result<Option<Child>> {
-    let Some(network) = network else { return Ok(None) };
-    let mut command = Command::new(Path::new(vm_boot::BOOTSTRAP_ROOT).join(vm_boot::NETWORK_PROGRAM));
+    let Some(network) = network else {
+        return Ok(None);
+    };
+    let mut command =
+        Command::new(Path::new(vm_boot::BOOTSTRAP_ROOT).join(vm_boot::NETWORK_PROGRAM));
     command.args([
         "--iface",
         &network.interface,
@@ -99,11 +121,16 @@ pub(crate) async fn start(network: Option<&Network>) -> io::Result<Option<Child>
         .stderr(Stdio::inherit())
         .kill_on_drop(true)
         .spawn()?;
-    let mut output = child.stdout.take().expect("private readiness pipe configured");
+    let mut output = child
+        .stdout
+        .take()
+        .expect("private readiness pipe configured");
     let mut byte = [0u8; 1];
     let count = tokio::time::timeout(Duration::from_secs(30), output.read(&mut byte)).await??;
     if count != 0 || child.try_wait()?.is_some() {
-        return Err(io::Error::other("Trusted guest network setup exited before readiness"));
+        return Err(io::Error::other(
+            "Trusted guest network setup exited before readiness",
+        ));
     }
     Ok(Some(child))
 }
@@ -119,8 +146,13 @@ pub(crate) async fn failure(child: &mut Option<Child>) -> io::Error {
 }
 
 pub(crate) async fn stop(child: Option<Child>) -> io::Result<()> {
-    let Some(mut child) = child else { return Ok(()) };
-    if let Some(pid) = child.id().and_then(|pid| rustix::process::Pid::from_raw(pid as i32)) {
+    let Some(mut child) = child else {
+        return Ok(());
+    };
+    if let Some(pid) = child
+        .id()
+        .and_then(|pid| rustix::process::Pid::from_raw(pid as i32))
+    {
         rustix::process::kill_process(pid, rustix::process::Signal::TERM)?;
     }
     match tokio::time::timeout(Duration::from_secs(3), child.wait()).await {
@@ -146,8 +178,13 @@ pub(crate) async fn reset_connections() -> io::Result<()> {
         .stderr(Stdio::inherit())
         .kill_on_drop(true)
         .spawn()?;
-    if !tokio::time::timeout(Duration::from_secs(5), child.wait()).await??.success() {
-        return Err(io::Error::other("Trusted guest connection tracking reset failed"));
+    if !tokio::time::timeout(Duration::from_secs(5), child.wait())
+        .await??
+        .success()
+    {
+        return Err(io::Error::other(
+            "Trusted guest connection tracking reset failed",
+        ));
     }
     Ok(())
 }

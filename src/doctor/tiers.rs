@@ -23,7 +23,8 @@ pub(super) async fn checks(config: &Config) -> Vec<Check> {
                 "Set runtime = \"auto\" to enable every supported tier",
             ));
         } else if tier == "process"
-            && available[tier].as_deref() == Some(crate::runtime::configured::PROCESS_POLICY_UNMEASURED)
+            && available[tier].as_deref()
+                == Some(crate::runtime::configured::PROCESS_POLICY_UNMEASURED)
         {
             possible += 1;
             checks.push(Check::warn(name, crate::runtime::configured::PROCESS_POLICY_UNMEASURED,
@@ -36,7 +37,10 @@ pub(super) async fn checks(config: &Config) -> Vec<Check> {
             ));
         } else {
             possible += 1;
-            checks.push(Check::pass(name, "on: this tier's prerequisites are available"));
+            checks.push(Check::pass(
+                name,
+                "on: this tier's prerequisites are available",
+            ));
         }
     }
     if possible == 0 && config.runtime == RuntimeKind::Auto {

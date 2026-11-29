@@ -38,7 +38,11 @@ describe('served machine', () => {
   test('is none when hermitboxd is missing, not a released machine, or its agent is for another', async () => {
     expect(await servedMachine(join(root, 'missing'))).toBeNull()
     expect(await servedMachine(file('riscv', elf(243)))).toBeNull()
-    expect(await servedMachine(file('script', Buffer.from('#!/bin/sh\necho hermitboxd 1.0.0\n')))).toBeNull()
+    expect(
+      await servedMachine(
+        file('script', Buffer.from('#!/bin/sh\necho hermitboxd 1.0.0\n')),
+      ),
+    ).toBeNull()
     expect(await servedMachine(x86, agentArm)).toBeNull()
   })
 })

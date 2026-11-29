@@ -14,11 +14,20 @@ use std::{
 };
 use support::{fixture, id, spec};
 
-type Gate = Arc<Mutex<Option<(tokio::sync::oneshot::Sender<()>, tokio::sync::oneshot::Receiver<()>)>>>;
+type Gate = Arc<
+    Mutex<
+        Option<(
+            tokio::sync::oneshot::Sender<()>,
+            tokio::sync::oneshot::Receiver<()>,
+        )>,
+    >,
+>;
 
 struct Export {
     fixture: support::Fixture,
-    caller: tokio::task::JoinHandle<Result<hermitboxd::protocol::ExportResponse, hermitboxd::manager::NodeError>>,
+    caller: tokio::task::JoinHandle<
+        Result<hermitboxd::protocol::ExportResponse, hermitboxd::manager::NodeError>,
+    >,
     release: tokio::sync::oneshot::Sender<()>,
     server: tokio::task::JoinHandle<()>,
 }
@@ -26,7 +35,10 @@ async fn stalled_export(copy_lease: Option<DataCopyLease>) -> Export {
     let f = fixture("").await;
     f.fake.cold_data_copy.store(true, Ordering::SeqCst);
     *f.fake.copy_lease.lock().unwrap() = copy_lease;
-    f.manager.ensure(id("w"), spec(), Precondition::None, Some(1)).await.unwrap();
+    f.manager
+        .ensure(id("w"), spec(), Precondition::None, Some(1))
+        .await
+        .unwrap();
     f.manager.start(id("w"), Some(1)).await.unwrap();
     let (held_tx, held_rx) = tokio::sync::oneshot::channel();
     let (release_tx, release_rx) = tokio::sync::oneshot::channel();
@@ -48,9 +60,20 @@ async fn stalled_export(copy_lease: Option<DataCopyLease>) -> Export {
     let request = serde_json::from_value(serde_json::json!({"url":url,"quiesced":true})).unwrap();
     let manager = f.manager.clone();
     let caller = tokio::spawn(async move { manager.export(id("w"), request, Some(1)).await });
-    tokio::time::timeout(Duration::from_secs(5), held_rx).await.unwrap().unwrap();
-    assert_eq!(f.fake.container("blockly-test-w").unwrap().status, ContainerStatus::Exited);
-    Export { fixture: f, caller, release: release_tx, server }
+    tokio::time::timeout(Duration::from_secs(5), held_rx)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        f.fake.container("blockly-test-w").unwrap().status,
+        ContainerStatus::Exited
+    );
+    Export {
+        fixture: f,
+        caller,
+        release: release_tx,
+        server,
+    }
 }
 
 #[tokio::test]
@@ -62,37 +85,72 @@ async fn cancelled_cold_export_keeps_its_lock_and_resumes_after_upload_failure()
         acknowledged.await.unwrap();
         Ok(())
     });
-    let Export { fixture: f, caller, release, server } = stalled_export(Some(lease)).await;
+    let Export {
+        fixture: f,
+        caller,
+        release,
+        server,
+    } = stalled_export(Some(lease)).await;
     let reserved = f.manager.capacity().running_memory_mb;
     f.manager.stats(&id("w")).await.unwrap();
     assert!(reserved > 0);
-    assert_eq!(f.manager.capacity().running_memory_mb, reserved, "Stopped copy retains its resume reservation");
+    assert_eq!(
+        f.manager.capacity().running_memory_mb,
+        reserved,
+        "Stopped copy retains its resume reservation"
+    );
     caller.abort();
     assert!(caller.await.unwrap_err().is_cancelled());
     assert!(
-        tokio::time::timeout(Duration::from_millis(50), f.manager.start(id("w"), Some(1))).await.is_err(),
+        tokio::time::timeout(Duration::from_millis(50), f.manager.start(id("w"), Some(1)))
+            .await
+            .is_err(),
         "Caller cancellation must not release the copy's workload lock"
     );
     assert_eq!(f.fake.count_calls("start blockly-test-w"), 1);
     release.send(()).unwrap();
-    tokio::time::timeout(Duration::from_secs(5), began_close).await.unwrap().expect("Copy must close its lease");
-    assert_eq!(f.fake.container("blockly-test-w").unwrap().status, ContainerStatus::Exited);
-    assert_eq!(f.fake.count_calls("start blockly-test-w"), 1, "Resume waits for release confirmation");
+    tokio::time::timeout(Duration::from_secs(5), began_close)
+        .await
+        .unwrap()
+        .expect("Copy must close its lease");
+    assert_eq!(
+        f.fake.container("blockly-test-w").unwrap().status,
+        ContainerStatus::Exited
+    );
+    assert_eq!(
+        f.fake.count_calls("start blockly-test-w"),
+        1,
+        "Resume waits for release confirmation"
+    );
     confirm.send(()).unwrap();
-    support::until(&f.manager, "w", "cold resume after failed export", |view| view.state == WorkloadState::Running)
-        .await;
+    support::until(&f.manager, "w", "cold resume after failed export", |view| {
+        view.state == WorkloadState::Running
+    })
+    .await;
     assert_eq!(f.fake.count_calls("start blockly-test-w"), 2);
     server.abort();
 }
 
 #[tokio::test]
 async fn a_fence_during_a_cold_export_forbids_its_resume() {
-    let Export { fixture: f, caller, release, server } = stalled_export(None).await;
+    let Export {
+        fixture: f,
+        caller,
+        release,
+        server,
+    } = stalled_export(None).await;
     f.manager.fence_soon(id("w"), 2);
     release.send(()).unwrap();
     assert!(caller.await.unwrap().is_err());
-    support::until(&f.manager, "w", "fence after copy", |view| view.state == WorkloadState::Fenced).await;
-    assert_eq!(f.fake.count_calls("start blockly-test-w"), 1, "Copy completion must not restart a fenced guest");
+    support::until(&f.manager, "w", "fence after copy", |view| {
+        view.state == WorkloadState::Fenced
+    })
+    .await;
+    assert_eq!(
+        f.fake.count_calls("start blockly-test-w"),
+        1,
+        "Copy completion must not restart a fenced guest"
+    );
     assert_eq!(f.manager.capacity().running_memory_mb, 0);
     server.abort();
 }
@@ -102,16 +160,32 @@ async fn unconfirmed_lease_release_leaves_compute_stopped_after_a_snapshot_copy(
     let f = fixture("").await;
     f.fake.cold_data_copy.store(true, Ordering::SeqCst);
     let problem = "Disk lease release could not be confirmed";
-    *f.fake.copy_lease.lock().unwrap() =
-        Some(DataCopyLease::new(async move { Err(RuntimeError::Unavailable(problem.into())) }));
-    f.manager.ensure(id("w"), spec(), Precondition::None, Some(1)).await.unwrap();
+    *f.fake.copy_lease.lock().unwrap() = Some(DataCopyLease::new(async move {
+        Err(RuntimeError::Unavailable(problem.into()))
+    }));
+    f.manager
+        .ensure(id("w"), spec(), Precondition::None, Some(1))
+        .await
+        .unwrap();
     f.manager.start(id("w"), Some(1)).await.unwrap();
 
     let request = serde_json::from_value(serde_json::json!({"id":"one", "quiesced":true})).unwrap();
-    let error = f.manager.snapshot(id("w"), request, Some(1)).await.unwrap_err();
+    let error = f
+        .manager
+        .snapshot(id("w"), request, Some(1))
+        .await
+        .unwrap_err();
     assert!(error.to_string().contains(problem), "{error}");
-    assert_eq!(f.fake.container("blockly-test-w").unwrap().status, ContainerStatus::Exited);
+    assert_eq!(
+        f.fake.container("blockly-test-w").unwrap().status,
+        ContainerStatus::Exited
+    );
     assert_eq!(f.fake.count_calls("start blockly-test-w"), 1);
     let issues = f.manager.view(&id("w")).unwrap().issues;
-    assert!(issues.iter().any(|issue| issue.code == IssueCode::RuntimeUnavailable && issue.detail.contains(problem)));
+    assert!(
+        issues
+            .iter()
+            .any(|issue| issue.code == IssueCode::RuntimeUnavailable
+                && issue.detail.contains(problem))
+    );
 }

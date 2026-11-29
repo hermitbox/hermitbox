@@ -16,7 +16,10 @@ import {
   TLS_FRONT_PORT,
 } from '../../control/src/edge-headers.ts'
 import { HERMITBOX_VERSION } from '../../control/src/generated/release.ts'
-import { MANAGED_API_SOCKET, MANAGED_API_TLS_SOCKET } from '../../control/src/managed-api.ts'
+import {
+  MANAGED_API_SOCKET,
+  MANAGED_API_TLS_SOCKET,
+} from '../../control/src/managed-api.ts'
 import { ServiceTracing } from '../../control/src/service-tracing.ts'
 import { type EdgeConfig, edgeConfig } from './config.ts'
 import { front } from './front.ts'
@@ -35,18 +38,28 @@ export async function startEdge(config: EdgeConfig = edgeConfig()) {
     listeners = new Map<string, Awaited<ReturnType<typeof front>>>()
   const sessions = new Map<string, EdgeRoute>()
   const tracing = new ServiceTracing('hermitbox-edge', config.tracesEndpoint)
-  const send = async (path: string, body: unknown, signal: AbortSignal = abort.signal) => {
-    const r = await fetch(`${config.control.replace(/\/$/, '')}/edge/v1${path}`, {
-      method: 'POST',
-      headers: {
-        ...tracing.headers(),
-        authorization: `Bearer ${config.token}`,
-        [EDGE_ID_HEADER]: config.id,
-        'content-type': 'application/json',
+  const send = async (
+    path: string,
+    body: unknown,
+    signal: AbortSignal = abort.signal,
+  ) => {
+    const r = await fetch(
+      `${config.control.replace(/\/$/, '')}/edge/v1${path}`,
+      {
+        method: 'POST',
+        headers: {
+          ...tracing.headers(),
+          authorization: `Bearer ${config.token}`,
+          [EDGE_ID_HEADER]: config.id,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify(body),
+        signal: AbortSignal.any([
+          signal,
+          AbortSignal.timeout(config.requestMs),
+        ]),
       },
-      body: JSON.stringify(body),
-      signal: AbortSignal.any([signal, AbortSignal.timeout(config.requestMs)]),
-    })
+    )
     if (!r.ok) throw new Error('Edge report refused')
     return r
   }
@@ -57,15 +70,21 @@ export async function startEdge(config: EdgeConfig = edgeConfig()) {
     bytes?: { bytesUp: number; bytesDown: number },
   ) => {
     if (event === 'disconnect' || !sessions.has(id))
-      void send('/visits', { reports: [{ sandbox: route.sandbox, event, ...bytes }] }).catch(() =>
-        metrics.count('report_failures_total'),
-      )
+      void send('/visits', {
+        reports: [{ sandbox: route.sandbox, event, ...bytes }],
+      }).catch(() => metrics.count('report_failures_total'))
     if (event === 'connect') sessions.set(id, route)
     else sessions.delete(id)
-    void send('/sessions', { id, sandbox: route.sandbox, epoch: route.epoch, event }).catch(() =>
-      metrics.count('report_failures_total'),
+    void send('/sessions', {
+      id,
+      sandbox: route.sandbox,
+      epoch: route.epoch,
+      event,
+    }).catch(() => metrics.count('report_failures_total'))
+    if (
+      event === 'disconnect' &&
+      ![...sessions.values()].some((r) => r.sandbox === route.sandbox)
     )
-    if (event === 'disconnect' && ![...sessions.values()].some((r) => r.sandbox === route.sandbox))
       void send('/idle', { sandbox: route.sandbox }).catch(() => {})
   }
   const hold = new Hold(async (route, signal) => {
@@ -75,9 +94,18 @@ export async function startEdge(config: EdgeConfig = edgeConfig()) {
     return result
   })
   const apiTls = config.managedApiTls
-    ? { hostname: new URL(config.publicOrigin as string).hostname, socket: MANAGED_API_TLS_SOCKET }
+    ? {
+        hostname: new URL(config.publicOrigin as string).hostname,
+        socket: MANAGED_API_TLS_SOCKET,
+      }
     : undefined
-  const agents = new SandboxProxy(table, hold, config.holdMs, undefined, tracing)
+  const agents = new SandboxProxy(
+    table,
+    hold,
+    config.holdMs,
+    undefined,
+    tracing,
+  )
   if (apiTls) agents.enableManagedApi(MANAGED_API_SOCKET)
   if (config.publicOrigin) agents.useControl(config.control)
   if (config.agentTlsCert && config.agentTlsKey) {
@@ -87,7 +115,11 @@ export async function startEdge(config: EdgeConfig = edgeConfig()) {
     ])
     agents.enableTls({ cert, key })
   }
-  const ensure = async (kind: EdgeRoute['front'], logicalPort: number, listenPort: number) => {
+  const ensure = async (
+    kind: EdgeRoute['front'],
+    logicalPort: number,
+    listenPort: number,
+  ) => {
     const key = `${kind}:${logicalPort}`
     if (listeners.has(key)) return
     listeners.set(
@@ -106,7 +138,10 @@ export async function startEdge(config: EdgeConfig = edgeConfig()) {
         bufferBytes: config.bufferBytes,
         metrics,
         session: report,
-        ...(kind === 'http' || (kind === 'tls' && logicalPort === TLS_FRONT_PORT) ? { apiTls } : {}),
+        ...(kind === 'http' ||
+        (kind === 'tls' && logicalPort === TLS_FRONT_PORT)
+          ? { apiTls }
+          : {}),
         ...(kind === 'http' && config.publicOrigin && !apiTls
           ? {
               control: {
@@ -132,7 +167,10 @@ export async function startEdge(config: EdgeConfig = edgeConfig()) {
           ].join(','),
           ...headers,
         },
-        signal: AbortSignal.any([abort.signal, AbortSignal.timeout(config.requestMs)]),
+        signal: AbortSignal.any([
+          abort.signal,
+          AbortSignal.timeout(config.requestMs),
+        ]),
       }),
     async (list) => {
       table.apply(list)
@@ -141,7 +179,8 @@ export async function startEdge(config: EdgeConfig = edgeConfig()) {
       for (const route of list.routes)
         if (
           !config.httpOnly &&
-          (route.front === 'port' || (route.front === 'tls' && route.publicPort !== TLS_FRONT_PORT))
+          (route.front === 'port' ||
+            (route.front === 'tls' && route.publicPort !== TLS_FRONT_PORT))
         )
           await ensure(route.front, route.publicPort, route.publicPort)
       metrics.routes = table.held.size
@@ -155,7 +194,8 @@ export async function startEdge(config: EdgeConfig = edgeConfig()) {
     } catch {
       metrics.count('poll_failures_total')
     }
-    for (const [key, count] of gate.sweep()) metrics.count('refusals_total', key.split(' ')[0], count)
+    for (const [key, count] of gate.sweep())
+      metrics.count('refusals_total', key.split(' ')[0], count)
   }
   await pollOnce()
   let polling = false
@@ -174,7 +214,10 @@ export async function startEdge(config: EdgeConfig = edgeConfig()) {
     port: config.metricsPort,
     fetch: (r) =>
       new URL(r.url).pathname === '/metrics'
-        ? new Response(metrics.render() + `hermitbox_edge_version_lag ${poll.current() ? 0 : 1}\n`)
+        ? new Response(
+            metrics.render() +
+              `hermitbox_edge_version_lag ${poll.current() ? 0 : 1}\n`,
+          )
         : new Response(null, { status: StatusCodes.NOT_FOUND }),
   })
   return {

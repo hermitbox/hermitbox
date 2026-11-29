@@ -18,7 +18,12 @@ import type { Transfers } from './transfers.ts'
 import { address } from './workload-api.ts'
 
 export class FleetUpkeep {
-  readonly #o: { db: Db; thresholds: Thresholds; nodes: NodeClient; auditRetentionDays?: number }
+  readonly #o: {
+    db: Db
+    thresholds: Thresholds
+    nodes: NodeClient
+    auditRetentionDays?: number
+  }
   readonly #ledger: Ledger
   readonly #archives: Archives
   readonly #rehoming: Rehoming
@@ -26,7 +31,12 @@ export class FleetUpkeep {
   readonly #log: (message: string, fields?: object) => void
 
   constructor(
-    options: { db: Db; thresholds: Thresholds; nodes: NodeClient; auditRetentionDays?: number },
+    options: {
+      db: Db
+      thresholds: Thresholds
+      nodes: NodeClient
+      auditRetentionDays?: number
+    },
     ledger: Ledger,
     archives: Archives,
     rehoming: Rehoming,
@@ -71,7 +81,14 @@ export class FleetUpkeep {
             sql`DELETE FROM audit_events WHERE at<now()-make_interval(days=>${this.#o.auditRetentionDays ?? DEFAULT_AUDIT_DAYS}::int)`,
           ),
       ],
-      ['events', () => exec(this.#o.db, sql`DELETE FROM fleet_events WHERE at < now() - interval '90 days'`)],
+      [
+        'events',
+        () =>
+          exec(
+            this.#o.db,
+            sql`DELETE FROM fleet_events WHERE at < now() - interval '90 days'`,
+          ),
+      ],
     ]
     for (const [name, task] of tasks)
       await task().catch((error) =>
@@ -84,7 +101,9 @@ export class FleetUpkeep {
   /** Silent nodes, probed from outside: refused (host up, hermitboxd down) or timed out (host or path down). */
   async probeSilent(): Promise<void> {
     const silent = (await nodeSummaries(this.#o.db, this.#o.thresholds)).filter(
-      (n) => (n.derivedHealth === 'suspect' || n.derivedHealth === 'unavailable') && n.lifecycle !== 'lost',
+      (n) =>
+        (n.derivedHealth === 'suspect' || n.derivedHealth === 'unavailable') &&
+        n.lifecycle !== 'lost',
     )
     for (const node of silent) {
       const probe = await this.#o.nodes.probe(address(node))
@@ -147,7 +166,14 @@ export class FleetUpkeep {
       const node = await getNode(this.#o.db, row.node_id)
       if (node === null) continue
       try {
-        if (!(await this.#rehoming.deleteLeftCopy(node, row.workload, Number(row.current_epoch)))) continue
+        if (
+          !(await this.#rehoming.deleteLeftCopy(
+            node,
+            row.workload,
+            Number(row.current_epoch),
+          ))
+        )
+          continue
         await event(this.#o.db, 'copy.tidied', {
           node: row.node_id,
           workload: row.workload,

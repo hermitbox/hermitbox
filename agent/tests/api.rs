@@ -50,7 +50,9 @@ async fn fixture() -> (tempfile::TempDir, Arc<Agent>, String) {
         key,
         data: DataDir::open(dir.path()).unwrap(),
         processes: Processes::new(dir.path().into(), "HERMITBOX_AGENT_SECRET_fixture".into()),
-        ports: Ports::bind("one".into(), "example.test".into(), 0).await.unwrap(),
+        ports: Ports::bind("one".into(), "example.test".into(), 0)
+            .await
+            .unwrap(),
     });
     (dir, agent, token)
 }
@@ -73,21 +75,42 @@ async fn route_capabilities_allow_only_readiness_and_port_reads() {
         .unwrap();
     let (status, health) = call(&agent, &token, "GET", "/_hermitbox/health", Value::Null).await;
     assert_eq!(status, StatusCode::OK);
-    let state: hermitbox_agent::state::Snapshot = serde_json::from_value(health["state"].clone()).unwrap();
+    let state: hermitbox_agent::state::Snapshot =
+        serde_json::from_value(health["state"].clone()).unwrap();
     assert_eq!(state.activity.at, 0);
-    assert!(state.vm_resources.is_none(), "Other tiers must not expose host-wide resource counters");
+    assert!(
+        state.vm_resources.is_none(),
+        "Other tiers must not expose host-wide resource counters"
+    );
     assert_eq!(state.activity.streams, 0);
     assert_eq!(state.ports.revision, 0);
     assert!(state.ports.targets.is_empty());
     let active = agent.telemetry.active();
     let (_, health) = call(&agent, &token, "GET", "/_hermitbox/health", Value::Null).await;
-    let state: hermitbox_agent::state::Snapshot = serde_json::from_value(health["state"].clone()).unwrap();
+    let state: hermitbox_agent::state::Snapshot =
+        serde_json::from_value(health["state"].clone()).unwrap();
     assert!(state.activity.at > 0);
-    assert_eq!(state.activity.streams, 1, "Polling must not acquire another activity stream");
-    drop(active);
-    assert_eq!(call(&agent, &token, "GET", "/_hermitbox/ports", Value::Null).await.0, StatusCode::OK);
     assert_eq!(
-        call(&agent, &token, "POST", "/_hermitbox/processes", json!({"command":"true"})).await.0,
+        state.activity.streams, 1,
+        "Polling must not acquire another activity stream"
+    );
+    drop(active);
+    assert_eq!(
+        call(&agent, &token, "GET", "/_hermitbox/ports", Value::Null)
+            .await
+            .0,
+        StatusCode::OK
+    );
+    assert_eq!(
+        call(
+            &agent,
+            &token,
+            "POST",
+            "/_hermitbox/processes",
+            json!({"command":"true"})
+        )
+        .await
+        .0,
         StatusCode::FORBIDDEN
     );
 }
@@ -100,9 +123,13 @@ async fn process_scope_proofs_are_optional_authenticated_and_bound_to_actual_sta
     let challenge = uuid::Uuid::new_v4().simple().to_string();
     let invalid = format!("{challenge} ");
     let oversized = challenge.repeat(128);
-    assert!(hermitbox_agent::process_observation::nonce_valid(&challenge));
+    assert!(hermitbox_agent::process_observation::nonce_valid(
+        &challenge
+    ));
     assert!(!hermitbox_agent::process_observation::nonce_valid(&invalid));
-    assert!(!hermitbox_agent::process_observation::nonce_valid(&oversized));
+    assert!(!hermitbox_agent::process_observation::nonce_valid(
+        &oversized
+    ));
     for nonce in [&challenge, &invalid, &oversized] {
         let response = router(agent.clone())
             .oneshot(
@@ -116,7 +143,9 @@ async fn process_scope_proofs_are_optional_authenticated_and_bound_to_actual_sta
             .await
             .unwrap();
         assert_eq!(response.status(), StatusCode::OK);
-        let value: Value = serde_json::from_slice(&response.into_body().collect().await.unwrap().to_bytes()).unwrap();
+        let value: Value =
+            serde_json::from_slice(&response.into_body().collect().await.unwrap().to_bytes())
+                .unwrap();
         if hermitbox_agent::process_observation::nonce_valid(nonce) {
             let proof: hermitbox_agent::process_observation::Proof =
                 serde_json::from_value(value["processObservation"].clone()).unwrap();
@@ -124,7 +153,10 @@ async fn process_scope_proofs_are_optional_authenticated_and_bound_to_actual_sta
             assert_eq!(proof.observation.sandbox, agent.sandbox);
             assert_eq!(proof.observation.epoch, agent.epoch);
             assert_eq!(proof.observation.pid, std::process::id());
-            assert_eq!(proof.observation.ipc_scoped, hermitbox_agent::process_policy::ipc_scoped());
+            assert_eq!(
+                proof.observation.ipc_scoped,
+                hermitbox_agent::process_policy::ipc_scoped()
+            );
             assert!(!proof.signature.is_empty());
         } else {
             assert!(value.get("processObservation").is_none());
@@ -134,7 +166,10 @@ async fn process_scope_proofs_are_optional_authenticated_and_bound_to_actual_sta
         .oneshot(
             Request::builder()
                 .uri("/_hermitbox/health")
-                .header(hermitbox_agent::process_observation::NONCE_HEADER, &challenge)
+                .header(
+                    hermitbox_agent::process_observation::NONCE_HEADER,
+                    &challenge,
+                )
                 .body(Body::empty())
                 .unwrap(),
         )
@@ -148,16 +183,38 @@ async fn process_scope_proofs_are_optional_authenticated_and_bound_to_actual_sta
 async fn mcp_runs_real_processes_and_enforces_file_and_timeout_authority() {
     let (_dir, agent, token) = fixture().await;
     let rpc = |name: &str, args: Value| json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":name,"arguments":args}});
-    let (status, ran) =
-        call(&agent, &token, "POST", "/_hermitbox/mcp", rpc("run", json!({"command":"printf mcp-local"}))).await;
+    let (status, ran) = call(
+        &agent,
+        &token,
+        "POST",
+        "/_hermitbox/mcp",
+        rpc("run", json!({"command":"printf mcp-local"})),
+    )
+    .await;
     assert_eq!(status, StatusCode::OK);
-    let run: Value = serde_json::from_str(ran["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+    let run: Value =
+        serde_json::from_str(ran["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
     assert_eq!(run["stdout"], "mcp-local");
     assert_eq!(run["code"], 0);
-    let denied = call(&agent, &token, "POST", "/_hermitbox/mcp", rpc("read", json!({"path":"../outside"}))).await.1;
+    let denied = call(
+        &agent,
+        &token,
+        "POST",
+        "/_hermitbox/mcp",
+        rpc("read", json!({"path":"../outside"})),
+    )
+    .await
+    .1;
     assert_eq!(denied["result"]["isError"], true);
-    let timeout =
-        call(&agent, &token, "POST", "/_hermitbox/mcp", rpc("run", json!({"command":"true","timeout":11}))).await.1;
+    let timeout = call(
+        &agent,
+        &token,
+        "POST",
+        "/_hermitbox/mcp",
+        rpc("run", json!({"command":"true","timeout":11})),
+    )
+    .await
+    .1;
     assert_eq!(timeout["result"]["isError"], true);
     let notice = json!({"jsonrpc":"2.0","method":"notifications/initialized"});
     let notification = call(&agent, &token, "POST", "/_hermitbox/mcp", notice).await;
@@ -180,7 +237,9 @@ async fn mcp_runs_real_processes_and_enforces_file_and_timeout_authority() {
                 .header("authorization", format!("Bearer {token}"))
                 .header("content-type", "application/json")
                 .header("mcp-protocol-version", "2026-07-28")
-                .body(Body::from(rpc("run", json!({"command":"touch future"})).to_string()))
+                .body(Body::from(
+                    rpc("run", json!({"command":"touch future"})).to_string(),
+                ))
                 .unwrap(),
         )
         .await
@@ -189,7 +248,15 @@ async fn mcp_runs_real_processes_and_enforces_file_and_timeout_authority() {
     assert!(agent.data.read("future").is_err());
 
     assert_eq!(
-        call(&agent, "invalid", "POST", "/_hermitbox/mcp", rpc("run", json!({"command":"true"}))).await.0,
+        call(
+            &agent,
+            "invalid",
+            "POST",
+            "/_hermitbox/mcp",
+            rpc("run", json!({"command":"true"}))
+        )
+        .await
+        .0,
         StatusCode::UNAUTHORIZED
     );
 }
@@ -198,18 +265,41 @@ async fn mcp_runs_real_processes_and_enforces_file_and_timeout_authority() {
 async fn file_urls_are_bound_to_one_path_method_and_short_expiry() {
     let (dir, agent, token) = fixture().await;
     std::fs::write(dir.path().join("message"), b"hello").unwrap();
-    let (status, grant) =
-        call(&agent, &token, "POST", "/_hermitbox/files/token", json!({"path":"message","method":"GET"})).await;
+    let (status, grant) = call(
+        &agent,
+        &token,
+        "POST",
+        "/_hermitbox/files/token",
+        json!({"path":"message","method":"GET"}),
+    )
+    .await;
     assert_eq!(status, StatusCode::OK);
-    assert!(grant["expiresAt"].as_i64().unwrap() <= now() + hermitbox_agent::auth::FILE_TOKEN_LIFETIME_SECONDS);
+    assert!(
+        grant["expiresAt"].as_i64().unwrap()
+            <= now() + hermitbox_agent::auth::FILE_TOKEN_LIFETIME_SECONDS
+    );
     let url = grant["url"].as_str().unwrap();
-    let response =
-        router(agent.clone()).oneshot(Request::builder().uri(url).body(Body::empty()).unwrap()).await.unwrap();
+    let response = router(agent.clone())
+        .oneshot(Request::builder().uri(url).body(Body::empty()).unwrap())
+        .await
+        .unwrap();
     assert_eq!(response.status(), StatusCode::OK);
-    assert_eq!(response.into_body().collect().await.unwrap().to_bytes(), "hello");
-    for (method, url) in [("PUT", url.to_owned()), ("GET", url.replace("path=message", "path=other"))] {
+    assert_eq!(
+        response.into_body().collect().await.unwrap().to_bytes(),
+        "hello"
+    );
+    for (method, url) in [
+        ("PUT", url.to_owned()),
+        ("GET", url.replace("path=message", "path=other")),
+    ] {
         let response = router(agent.clone())
-            .oneshot(Request::builder().method(method).uri(url).body(Body::empty()).unwrap())
+            .oneshot(
+                Request::builder()
+                    .method(method)
+                    .uri(url)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
             .await
             .unwrap();
         assert_eq!(response.status(), StatusCode::FORBIDDEN);
@@ -242,17 +332,38 @@ async fn a_forks_file_urls_are_signed_as_the_fork() {
         })
         .unwrap()
     });
-    let (status, grant) =
-        call(&agent, &token, "POST", "/_hermitbox/files/token", json!({"path":"message","method":"GET"})).await;
+    let (status, grant) = call(
+        &agent,
+        &token,
+        "POST",
+        "/_hermitbox/files/token",
+        json!({"path":"message","method":"GET"}),
+    )
+    .await;
     assert_eq!(status, StatusCode::OK, "{grant}");
     let url = grant["url"].as_str().unwrap();
-    let response =
-        router(agent.clone()).oneshot(Request::builder().uri(url).body(Body::empty()).unwrap()).await.unwrap();
-    assert_eq!(response.status(), StatusCode::OK, "The fork takes the file URL it gave");
-    assert_eq!(response.into_body().collect().await.unwrap().to_bytes(), "hello");
+    let response = router(agent.clone())
+        .oneshot(Request::builder().uri(url).body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(
+        response.status(),
+        StatusCode::OK,
+        "The fork takes the file URL it gave"
+    );
+    assert_eq!(
+        response.into_body().collect().await.unwrap().to_bytes(),
+        "hello"
+    );
 }
 
-async fn call(agent: &Arc<Agent>, token: &str, method: &str, path: &str, body: Value) -> (StatusCode, Value) {
+async fn call(
+    agent: &Arc<Agent>,
+    token: &str,
+    method: &str,
+    path: &str,
+    body: Value,
+) -> (StatusCode, Value) {
     let response = router(agent.clone())
         .oneshot(
             Request::builder()
@@ -268,7 +379,10 @@ async fn call(agent: &Arc<Agent>, token: &str, method: &str, path: &str, body: V
         .unwrap();
     let status = response.status();
     let bytes = response.into_body().collect().await.unwrap().to_bytes();
-    (status, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
+    (
+        status,
+        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+    )
 }
 
 fn request(command: &str) -> Start {
@@ -287,19 +401,54 @@ fn request(command: &str) -> Start {
 #[tokio::test]
 async fn authentication_precedes_process_creation_and_keys_bind_requests() {
     let (_dir, agent, token) = fixture().await;
-    let (status, _) = call(&agent, "bad", "POST", "/_hermitbox/processes", json!({"command":"true"})).await;
+    let (status, _) = call(
+        &agent,
+        "bad",
+        "POST",
+        "/_hermitbox/processes",
+        json!({"command":"true"}),
+    )
+    .await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
     assert!(agent.processes.list().is_empty());
-    let (status, made) = call(&agent, &token, "POST", "/_hermitbox/processes", json!({"command":"true"})).await;
+    let (status, made) = call(
+        &agent,
+        &token,
+        "POST",
+        "/_hermitbox/processes",
+        json!({"command":"true"}),
+    )
+    .await;
     assert_eq!(status, StatusCode::CREATED);
-    let (_, again) = call(&agent, &token, "POST", "/_hermitbox/processes", json!({"command":"true"})).await;
+    let (_, again) = call(
+        &agent,
+        &token,
+        "POST",
+        "/_hermitbox/processes",
+        json!({"command":"true"}),
+    )
+    .await;
     assert_eq!(made["id"], again["id"]);
-    let (status, _) = call(&agent, &token, "POST", "/_hermitbox/processes", json!({"command":"echo different"})).await;
+    let (status, _) = call(
+        &agent,
+        &token,
+        "POST",
+        "/_hermitbox/processes",
+        json!({"command":"echo different"}),
+    )
+    .await;
     assert_eq!(status, StatusCode::CONFLICT);
     let (status, _) = call(&agent, &token, "GET", "/_hermitbox/processes", Value::Null).await;
     assert_eq!(status, StatusCode::OK);
     let id = made["id"].as_str().unwrap();
-    let (_, result) = call(&agent, &token, "GET", &format!("/_hermitbox/processes/{id}/wait"), Value::Null).await;
+    let (_, result) = call(
+        &agent,
+        &token,
+        "GET",
+        &format!("/_hermitbox/processes/{id}/wait"),
+        Value::Null,
+    )
+    .await;
     assert_eq!(result["code"], 0);
 }
 
@@ -316,7 +465,10 @@ async fn output_is_live_and_processes_outlive_their_first_observer() {
     let first = if let Some(first) = replay.first() {
         first.clone()
     } else {
-        tokio::time::timeout(Duration::from_secs(2), events.recv()).await.unwrap().unwrap()
+        tokio::time::timeout(Duration::from_secs(2), events.recv())
+            .await
+            .unwrap()
+            .unwrap()
     };
     assert!(matches!(first, Event::Output { .. }));
     assert!(process.view().running);
@@ -348,14 +500,24 @@ async fn stdin_environment_cwd_and_deadlines_use_real_processes() {
         })
         .flatten()
         .collect::<Vec<_>>();
-    assert_eq!(String::from_utf8(bytes).unwrap(), format!("hello:yes:{}", dir.path().display()));
+    assert_eq!(
+        String::from_utf8(bytes).unwrap(),
+        format!("hello:yes:{}", dir.path().display())
+    );
     let mut closed = request("exec 1>&- 2>&-; sleep 30");
     closed.timeout = Some(1);
     let process = agent.processes.start(closed, "deadline", Some(2)).unwrap();
-    let result = tokio::time::timeout(Duration::from_secs(3), process.wait()).await.unwrap();
+    let result = tokio::time::timeout(Duration::from_secs(3), process.wait())
+        .await
+        .unwrap();
     assert!(result.timed_out && result.killed);
     assert_eq!(result.code, Some(128 + libc::SIGKILL));
-    assert!(agent.processes.start(request("true"), "policy", Some(0)).is_err());
+    assert!(
+        agent
+            .processes
+            .start(request("true"), "policy", Some(0))
+            .is_err()
+    );
 }
 
 #[tokio::test]
@@ -385,14 +547,37 @@ async fn streamed_files_have_no_sdk_chunk_limit_and_cannot_follow_links() {
         .await
         .unwrap();
     assert_eq!(response.status(), StatusCode::OK);
-    assert_eq!(response.into_body().collect().await.unwrap().to_bytes(), bytes);
+    assert_eq!(
+        response.into_body().collect().await.unwrap().to_bytes(),
+        bytes
+    );
     std::os::unix::fs::symlink("/etc", dir.path().join("outside")).unwrap();
-    let (status, _) = call(&agent, &token, "GET", "/_hermitbox/files/content?path=outside/passwd", Value::Null).await;
+    let (status, _) = call(
+        &agent,
+        &token,
+        "GET",
+        "/_hermitbox/files/content?path=outside/passwd",
+        Value::Null,
+    )
+    .await;
     assert_ne!(status, StatusCode::OK);
-    let (_, listed) = call(&agent, &token, "GET", "/_hermitbox/files/list?path=src", Value::Null).await;
+    let (_, listed) = call(
+        &agent,
+        &token,
+        "GET",
+        "/_hermitbox/files/list?path=src",
+        Value::Null,
+    )
+    .await;
     assert_eq!(listed["files"][0]["size"], bytes.len());
-    let (status, _) =
-        call(&agent, &token, "POST", "/_hermitbox/files/move", json!({"from":"src/data.bin","to":"renamed"})).await;
+    let (status, _) = call(
+        &agent,
+        &token,
+        "POST",
+        "/_hermitbox/files/move",
+        json!({"from":"src/data.bin","to":"renamed"}),
+    )
+    .await;
     assert_eq!(status, StatusCode::NO_CONTENT);
     assert_eq!(agent.data.stat("renamed").unwrap().size, bytes.len() as u64);
 }
@@ -410,11 +595,20 @@ async fn terminal_has_a_controlling_pty_and_resizes() {
     let first = if let Some(first) = replay.first() {
         first.clone()
     } else {
-        tokio::time::timeout(Duration::from_secs(2), events.recv()).await.unwrap().unwrap()
+        tokio::time::timeout(Duration::from_secs(2), events.recv())
+            .await
+            .unwrap()
+            .unwrap()
     };
     use base64::{Engine, engine::general_purpose::STANDARD};
-    let Event::Output { bytes, .. } = first else { panic!("expected terminal output") };
-    assert!(String::from_utf8(STANDARD.decode(bytes).unwrap()).unwrap().contains("40 120"));
+    let Event::Output { bytes, .. } = first else {
+        panic!("expected terminal output")
+    };
+    assert!(
+        String::from_utf8(STANDARD.decode(bytes).unwrap())
+            .unwrap()
+            .contains("40 120")
+    );
     // Resize uses the public HTTP route because terminal ownership stays internal.
     let token = agent
         .key
@@ -430,7 +624,14 @@ async fn terminal_has_a_controlling_pty_and_resizes() {
         })
         .unwrap();
     let resize = format!("/_hermitbox/processes/{}/resize", process.id);
-    let (status, _) = call(&agent, &token, "POST", &resize, json!({"cols":80,"rows":24})).await;
+    let (status, _) = call(
+        &agent,
+        &token,
+        "POST",
+        &resize,
+        json!({"cols":80,"rows":24}),
+    )
+    .await;
     assert_eq!(status, StatusCode::NO_CONTENT);
     process.write(b"next\n").await.unwrap();
     drop(events);
@@ -469,11 +670,21 @@ async fn remote_transfers_cannot_contact_an_owned_loopback_server_or_replace_fil
     let url = format!("http://{}/transfer", listener.local_addr().unwrap());
     let server = tokio::spawn(axum::serve(listener, app).into_future());
     for path in ["/_hermitbox/files/upload", "/_hermitbox/files/download"] {
-        let (status, _) = call(&agent, &token, "POST", path, json!({"path":"payload","url":url})).await;
+        let (status, _) = call(
+            &agent,
+            &token,
+            "POST",
+            path,
+            json!({"path":"payload","url":url}),
+        )
+        .await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
     }
     assert_eq!(hits.load(Ordering::SeqCst), 0);
-    assert_eq!(std::fs::read(dir.path().join("payload")).unwrap(), b"original");
+    assert_eq!(
+        std::fs::read(dir.path().join("payload")).unwrap(),
+        b"original"
+    );
     server.abort();
 }
 
@@ -487,8 +698,14 @@ async fn persistent_shell_keeps_state_and_separates_streams_and_exact_status() {
     assert_eq!(status, StatusCode::OK);
     let id = shell["id"].as_str().unwrap();
     let path = format!("/_hermitbox/shells/{id}/run");
-    let (status, result) =
-        call(&agent, &token, "POST", &path, json!({"command":"printf out; printf err >&2; false","timeout":2})).await;
+    let (status, result) = call(
+        &agent,
+        &token,
+        "POST",
+        &path,
+        json!({"command":"printf out; printf err >&2; false","timeout":2}),
+    )
+    .await;
     assert_eq!(status, StatusCode::OK, "{result}");
     assert_eq!(result["code"], 1);
     assert_eq!(result["stdout"], "out");
@@ -510,10 +727,23 @@ async fn persistent_shell_keeps_state_and_separates_streams_and_exact_status() {
         json!({"command":"if [ \"$KEPT\" = yes ]; then\n printf '%s:' \"$n\"; function_kept; pwd\nfi","timeout":2}),
     )
     .await;
-    assert_eq!(result["stdout"], format!("3:function{}\n", dir.path().join("nested").display()));
-    let (status, _) = call(&agent, &token, "DELETE", &format!("/_hermitbox/shells/{id}"), Value::Null).await;
+    assert_eq!(
+        result["stdout"],
+        format!("3:function{}\n", dir.path().join("nested").display())
+    );
+    let (status, _) = call(
+        &agent,
+        &token,
+        "DELETE",
+        &format!("/_hermitbox/shells/{id}"),
+        Value::Null,
+    )
+    .await;
     assert_eq!(status, StatusCode::NO_CONTENT);
-    assert_eq!(agent.processes.get(id).unwrap().wait().await.code, Some(128 + libc::SIGKILL));
+    assert_eq!(
+        agent.processes.get(id).unwrap().wait().await.code,
+        Some(128 + libc::SIGKILL)
+    );
 }
 
 #[tokio::test]
@@ -532,21 +762,39 @@ async fn queued_shell_timeout_signals_without_waiting_for_the_active_command() {
         ),
     )
     .await;
-    let exited =
-        if answer.is_ok() { tokio::time::timeout(Duration::from_secs(2), process.wait()).await.ok() } else { None };
+    let exited = if answer.is_ok() {
+        tokio::time::timeout(Duration::from_secs(2), process.wait())
+            .await
+            .ok()
+    } else {
+        None
+    };
     // Also clean up when the response exceeded its guard on the unfixed implementation.
     if process.view().running {
         let _ = process.signal_awaited(libc::SIGKILL).await;
     }
-    tokio::time::timeout(Duration::from_secs(2), active).await.unwrap().unwrap();
-    let (status, response) = answer.expect("a queued command's timeout must not wait for the active command");
+    tokio::time::timeout(Duration::from_secs(2), active)
+        .await
+        .unwrap()
+        .unwrap();
+    let (status, response) =
+        answer.expect("a queued command's timeout must not wait for the active command");
     assert_eq!(status, StatusCode::CONFLICT, "{response}");
     assert_eq!(response["error"]["code"], "wait_timeout");
-    assert_eq!(exited.expect("timeout must kill the session").code, Some(128 + libc::SIGKILL));
     assert_eq!(
-        call(&agent, &token, "POST", &format!("/_hermitbox/shells/{id}/run"), json!({"command":"true","timeout":1}))
-            .await
-            .1["error"]["code"],
+        exited.expect("timeout must kill the session").code,
+        Some(128 + libc::SIGKILL)
+    );
+    assert_eq!(
+        call(
+            &agent,
+            &token,
+            "POST",
+            &format!("/_hermitbox/shells/{id}/run"),
+            json!({"command":"true","timeout":1})
+        )
+        .await
+        .1["error"]["code"],
         "not_found"
     );
 }
@@ -558,19 +806,49 @@ async fn closing_a_busy_shell_signals_without_waiting_for_its_command() {
     let process = agent.processes.get(&id).unwrap();
     let answer = tokio::time::timeout(
         Duration::from_secs(2),
-        call(&agent, &token, "DELETE", &format!("/_hermitbox/shells/{id}"), Value::Null),
+        call(
+            &agent,
+            &token,
+            "DELETE",
+            &format!("/_hermitbox/shells/{id}"),
+            Value::Null,
+        ),
     )
     .await;
-    let exited =
-        if answer.is_ok() { tokio::time::timeout(Duration::from_secs(2), process.wait()).await.ok() } else { None };
+    let exited = if answer.is_ok() {
+        tokio::time::timeout(Duration::from_secs(2), process.wait())
+            .await
+            .ok()
+    } else {
+        None
+    };
     if process.view().running {
         let _ = process.signal_awaited(libc::SIGKILL).await;
     }
-    tokio::time::timeout(Duration::from_secs(2), active).await.unwrap().unwrap();
-    assert_eq!(answer.expect("close must not wait for the active command").0, StatusCode::NO_CONTENT);
-    assert_eq!(exited.expect("close must kill the session").code, Some(128 + libc::SIGKILL));
+    tokio::time::timeout(Duration::from_secs(2), active)
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(
-        call(&agent, &token, "DELETE", &format!("/_hermitbox/shells/{id}"), Value::Null).await.0,
+        answer
+            .expect("close must not wait for the active command")
+            .0,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        exited.expect("close must kill the session").code,
+        Some(128 + libc::SIGKILL)
+    );
+    assert_eq!(
+        call(
+            &agent,
+            &token,
+            "DELETE",
+            &format!("/_hermitbox/shells/{id}"),
+            Value::Null
+        )
+        .await
+        .0,
         StatusCode::NO_CONTENT
     );
 }
@@ -584,10 +862,20 @@ async fn busy_shell(
     let (status, shell) = call(agent, token, "POST", "/_hermitbox/shells", json!({})).await;
     assert_eq!(status, StatusCode::OK);
     let id = shell["id"].as_str().unwrap().to_owned();
-    let (own, credential, path) = (agent.clone(), token.to_owned(), format!("/_hermitbox/shells/{id}/run"));
+    let (own, credential, path) = (
+        agent.clone(),
+        token.to_owned(),
+        format!("/_hermitbox/shells/{id}/run"),
+    );
     let active = tokio::spawn(async move {
-        call(&own, &credential, "POST", &path, json!({"command":"printf busy > shell-started; sleep 30","timeout":8}))
-            .await
+        call(
+            &own,
+            &credential,
+            "POST",
+            &path,
+            json!({"command":"printf busy > shell-started; sleep 30","timeout":8}),
+        )
+        .await
     });
     tokio::time::timeout(Duration::from_secs(2), async {
         while !dir.path().join("shell-started").exists() {
@@ -602,23 +890,62 @@ async fn busy_shell(
 #[tokio::test]
 async fn readiness_distinguishes_exit_and_timeout_and_matches_retained_logs() {
     let (_dir, agent, token) = fixture().await;
-    let (_, view) =
-        call(&agent, &token, "POST", "/_hermitbox/processes", json!({"command":"printf 'réady\\n'; sleep 30"})).await;
+    let (_, view) = call(
+        &agent,
+        &token,
+        "POST",
+        "/_hermitbox/processes",
+        json!({"command":"printf 'réady\\n'; sleep 30"}),
+    )
+    .await;
     let id = view["id"].as_str().unwrap();
     let ready = format!("/_hermitbox/processes/{id}/ready");
-    let (status, result) =
-        call(&agent, &token, "POST", &ready, json!({"kind":"log","pattern":"réady","timeout":2})).await;
+    let (status, result) = call(
+        &agent,
+        &token,
+        "POST",
+        &ready,
+        json!({"kind":"log","pattern":"réady","timeout":2}),
+    )
+    .await;
     assert_eq!(status, StatusCode::OK, "{result}");
-    let (status, result) =
-        call(&agent, &token, "POST", &ready, json!({"kind":"log","pattern":"never","timeout":0.01})).await;
+    let (status, result) = call(
+        &agent,
+        &token,
+        "POST",
+        &ready,
+        json!({"kind":"log","pattern":"never","timeout":0.01}),
+    )
+    .await;
     assert_eq!(status, StatusCode::REQUEST_TIMEOUT);
     assert_eq!(result["error"]["code"], "wait_timeout");
-    let (_, killed) = call(&agent, &token, "POST", "/_hermitbox/processes/kill-all", json!({})).await;
+    let (_, killed) = call(
+        &agent,
+        &token,
+        "POST",
+        "/_hermitbox/processes/kill-all",
+        json!({}),
+    )
+    .await;
     assert!(killed["killed"].as_array().unwrap().iter().any(|p| p == id));
     agent.processes.get(id).unwrap().wait().await;
-    let (_, result) = call(&agent, &token, "POST", &ready, json!({"kind":"port","port":12345,"timeout":1})).await;
+    let (_, result) = call(
+        &agent,
+        &token,
+        "POST",
+        &ready,
+        json!({"kind":"port","port":12345,"timeout":1}),
+    )
+    .await;
     assert_eq!(result["error"]["code"], "process_exited");
-    let (status, result) = call(&agent, &token, "POST", &ready, json!({"kind":"exit","timeout":1})).await;
+    let (status, result) = call(
+        &agent,
+        &token,
+        "POST",
+        &ready,
+        json!({"kind":"exit","timeout":1}),
+    )
+    .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(result["code"], 128 + libc::SIGKILL);
 }
@@ -628,10 +955,23 @@ async fn search_replace_and_modes_are_confined_and_bounded() {
     use std::os::unix::fs::{PermissionsExt, symlink};
     let (dir, agent, token) = fixture().await;
     std::fs::write(dir.path().join("known.txt"), "first\nneedle here\nlast\n").unwrap();
-    let (_, found) = call(&agent, &token, "POST", "/_hermitbox/files/find", json!({"pattern":"**/*.txt"})).await;
+    let (_, found) = call(
+        &agent,
+        &token,
+        "POST",
+        "/_hermitbox/files/find",
+        json!({"pattern":"**/*.txt"}),
+    )
+    .await;
     assert_eq!(found["paths"], json!(["known.txt"]));
-    let (_, found) =
-        call(&agent, &token, "POST", "/_hermitbox/files/grep", json!({"pattern":"needle","paths":["known.txt"]})).await;
+    let (_, found) = call(
+        &agent,
+        &token,
+        "POST",
+        "/_hermitbox/files/grep",
+        json!({"pattern":"needle","paths":["known.txt"]}),
+    )
+    .await;
     assert_eq!(found["matches"][0]["line"], 2);
     let (_, changed) = call(
         &agent,
@@ -642,11 +982,28 @@ async fn search_replace_and_modes_are_confined_and_bounded() {
     )
     .await;
     assert_eq!(changed["replacements"], 1);
-    assert!(std::fs::read_to_string(dir.path().join("known.txt")).unwrap().contains("replacement here"));
-    let (status, _) =
-        call(&agent, &token, "POST", "/_hermitbox/files/chmod", json!({"path":"known.txt","mode":0o600})).await;
+    assert!(
+        std::fs::read_to_string(dir.path().join("known.txt"))
+            .unwrap()
+            .contains("replacement here")
+    );
+    let (status, _) = call(
+        &agent,
+        &token,
+        "POST",
+        "/_hermitbox/files/chmod",
+        json!({"path":"known.txt","mode":0o600}),
+    )
+    .await;
     assert_eq!(status, StatusCode::NO_CONTENT);
-    assert_eq!(std::fs::metadata(dir.path().join("known.txt")).unwrap().permissions().mode() & 0o777, 0o600);
+    assert_eq!(
+        std::fs::metadata(dir.path().join("known.txt"))
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777,
+        0o600
+    );
     let outside = tempfile::tempdir().unwrap();
     let path = outside.path().join("private");
     std::fs::write(&path, "untouched").unwrap();
@@ -663,8 +1020,14 @@ async fn search_replace_and_modes_are_confined_and_bounded() {
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
     }
     assert_eq!(std::fs::read_to_string(path).unwrap(), "untouched");
-    let (status, _) =
-        call(&agent, &token, "POST", "/_hermitbox/files/chmod", json!({"path":"known.txt","mode":0o4755})).await;
+    let (status, _) = call(
+        &agent,
+        &token,
+        "POST",
+        "/_hermitbox/files/chmod",
+        json!({"path":"known.txt","mode":0o4755}),
+    )
+    .await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
 }
 
@@ -699,7 +1062,11 @@ async fn directory_archives_preserve_empty_dirs_and_refuse_links_and_traversal()
             assert_eq!(text, "kept");
         }
     }
-    assert!(names.iter().any(|name| name.trim_end_matches('/') == "empty"));
+    assert!(
+        names
+            .iter()
+            .any(|name| name.trim_end_matches('/') == "empty")
+    );
     let send = |data: Vec<u8>| {
         router(agent.clone()).oneshot(
             Request::builder()
@@ -710,13 +1077,22 @@ async fn directory_archives_preserve_empty_dirs_and_refuse_links_and_traversal()
                 .unwrap(),
         )
     };
-    assert_eq!(send(bytes.to_vec()).await.unwrap().status(), StatusCode::NO_CONTENT);
-    assert_eq!(std::fs::read(dir.path().join("target/content")).unwrap(), b"kept");
+    assert_eq!(
+        send(bytes.to_vec()).await.unwrap().status(),
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        std::fs::read(dir.path().join("target/content")).unwrap(),
+        b"kept"
+    );
     assert!(dir.path().join("target/empty").is_dir());
     let outside = tempfile::tempdir().unwrap();
     std::fs::write(outside.path().join("private"), b"untouched").unwrap();
     symlink(outside.path(), dir.path().join("target/link")).unwrap();
-    for (path, kind) in [("link/private", tar::EntryType::Regular), ("escape", tar::EntryType::Symlink)] {
+    for (path, kind) in [
+        ("link/private", tar::EntryType::Regular),
+        ("escape", tar::EntryType::Symlink),
+    ] {
         let mut builder = tar::Builder::new(Vec::new());
         let mut header = tar::Header::new_gnu();
         header.set_entry_type(kind);
@@ -728,8 +1104,21 @@ async fn directory_archives_preserve_empty_dirs_and_refuse_links_and_traversal()
             header.set_size(3);
         }
         header.set_cksum();
-        builder.append_data(&mut header, path, if kind.is_symlink() { &b""[..] } else { &b"bad"[..] }).unwrap();
-        assert_eq!(send(builder.into_inner().unwrap()).await.unwrap().status(), StatusCode::UNPROCESSABLE_ENTITY);
+        builder
+            .append_data(
+                &mut header,
+                path,
+                if kind.is_symlink() {
+                    &b""[..]
+                } else {
+                    &b"bad"[..]
+                },
+            )
+            .unwrap();
+        assert_eq!(
+            send(builder.into_inner().unwrap()).await.unwrap().status(),
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
     }
     let mut malicious = bytes.to_vec();
     malicious[..100].fill(0);
@@ -737,8 +1126,14 @@ async fn directory_archives_preserve_empty_dirs_and_refuse_links_and_traversal()
     malicious[148..156].fill(b' ');
     let checksum: usize = malicious[..512].iter().map(|b| *b as usize).sum();
     malicious[148..156].copy_from_slice(format!("{checksum:06o}\0 ").as_bytes());
-    assert_eq!(send(malicious).await.unwrap().status(), StatusCode::UNPROCESSABLE_ENTITY);
-    assert_eq!(std::fs::read(outside.path().join("private")).unwrap(), b"untouched");
+    assert_eq!(
+        send(malicious).await.unwrap().status(),
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+    assert_eq!(
+        std::fs::read(outside.path().join("private")).unwrap(),
+        b"untouched"
+    );
 }
 
 #[tokio::test]
@@ -755,13 +1150,19 @@ async fn replacement_refuses_expansion_before_replacing_the_file() {
     )
     .await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
-    assert_eq!(std::fs::read_to_string(dir.path().join("bounded")).unwrap(), original);
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("bounded")).unwrap(),
+        original
+    );
 }
 
 #[tokio::test]
 async fn released_tool_commands_leave_the_table_while_running_ones_stay() {
     let (_dir, agent, _) = fixture().await;
-    let done = agent.processes.start(request("true"), "released", Some(5)).unwrap();
+    let done = agent
+        .processes
+        .start(request("true"), "released", Some(5))
+        .unwrap();
     let deadline = std::time::Instant::now() + Duration::from_secs(5);
     while done.view().running && std::time::Instant::now() < deadline {
         tokio::time::sleep(Duration::from_millis(10)).await;
@@ -769,7 +1170,10 @@ async fn released_tool_commands_leave_the_table_while_running_ones_stay() {
     assert!(!done.view().running);
     agent.processes.release(&done.id);
     assert!(agent.processes.get(&done.id).is_err());
-    let kept = agent.processes.start(request("sleep 5"), "kept", Some(5)).unwrap();
+    let kept = agent
+        .processes
+        .start(request("sleep 5"), "kept", Some(5))
+        .unwrap();
     agent.processes.release(&kept.id);
     assert!(agent.processes.get(&kept.id).is_ok());
     kept.signal(libc::SIGKILL).unwrap();

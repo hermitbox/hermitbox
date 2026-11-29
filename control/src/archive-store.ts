@@ -8,7 +8,11 @@
  * by different names, and a link is signed for the name its user will call.
  */
 
-import type { ArchiveTarget, DownloadTarget, UploadTarget } from './runtime-model.ts'
+import type {
+  ArchiveTarget,
+  DownloadTarget,
+  UploadTarget,
+} from './runtime-model.ts'
 
 export type LinkAudience = 'runtime' | 'browser'
 
@@ -22,7 +26,12 @@ export interface ArchiveStore {
    * by the store). Artifacts are keyed by their bytes in `ingestFromUrl` instead.
    */
   newKey(
-    kind: 'archive' | 'world_upload' | 'world_download' | 'mod_upload' | 'pack_upload',
+    kind:
+      | 'archive'
+      | 'world_upload'
+      | 'world_download'
+      | 'mod_upload'
+      | 'pack_upload',
     scope: { sandboxId: string; id: string },
   ): string
   /**
@@ -46,7 +55,11 @@ export interface ArchiveStore {
    * larger than a PUT carries, an upload in parts begun when the runtime asks for it. Nothing is
    * stored until the upload completes; one never completed is dropped with `abort`.
    */
-  archiveTarget(key: string, ttlSeconds: number, audience: LinkAudience): Promise<ArchiveTarget>
+  archiveTarget(
+    key: string,
+    ttlSeconds: number,
+    audience: LinkAudience,
+  ): Promise<ArchiveTarget>
   /**
    * Copies a public URL into the store under a content-addressed key and returns the key. The
    * bytes are checked before they are stored; different bytes are an ArtifactMismatch.

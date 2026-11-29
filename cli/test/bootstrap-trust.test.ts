@@ -6,9 +6,17 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-const template = readFileSync(new URL('../../deploy/install.sh', import.meta.url), 'utf8')
+const template = readFileSync(
+  new URL('../../deploy/install.sh', import.meta.url),
+  'utf8',
+)
 const fixtures = [
-  { machine: 'x86_64', preset: 'server', filename: 'hermitbox', token: '__HERMITBOX_CLI_X64_SHA256__' },
+  {
+    machine: 'x86_64',
+    preset: 'server',
+    filename: 'hermitbox',
+    token: '__HERMITBOX_CLI_X64_SHA256__',
+  },
   {
     machine: 'x86_64',
     preset: 'user',
@@ -29,7 +37,8 @@ const fixtures = [
   },
 ]
 const original = (filename: string) => `\0release fixture for ${filename}\n`
-const digest = (bytes: string) => createHash('sha256').update(bytes).digest('hex')
+const digest = (bytes: string) =>
+  createHash('sha256').update(bytes).digest('hex')
 const installer = fixtures.reduce(
   (script, f) => script.replaceAll(f.token, digest(original(f.filename))),
   template,
@@ -55,7 +64,9 @@ for (const { machine, preset, filename } of fixtures) {
         '#!/bin/sh\ncase "$1" in -s) echo Linux;; -m) echo "$HERMITBOX_TEST_MACHINE";; *) exit 1;; esac\n',
         { mode: 0o755 },
       )
-      const bytes = changed ? `\0different fixture for ${filename}\n` : original(filename)
+      const bytes = changed
+        ? `\0different fixture for ${filename}\n`
+        : original(filename)
       const requests: string[] = []
       const server = Bun.serve({
         hostname: '127.0.0.1',
@@ -63,7 +74,8 @@ for (const { machine, preset, filename } of fixtures) {
         fetch(request) {
           const name = new URL(request.url).pathname.slice(1)
           requests.push(name)
-          if (name === 'SHA256SUMS') return new Response(`${digest(bytes)}  ${filename}\n`)
+          if (name === 'SHA256SUMS')
+            return new Response(`${digest(bytes)}  ${filename}\n`)
           if (name === filename) return new Response(bytes)
           return new Response(null, { status: 404 })
         },

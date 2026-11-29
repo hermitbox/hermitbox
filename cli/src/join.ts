@@ -31,10 +31,13 @@ export async function joinHost(
 ) {
   const target = joinTarget(token)
   const downloads = await pinnedJoinDownloads(target.url, target.hash)
-  const metadata = JSON.parse((await downloads.get('bootstrap.json', BOOTSTRAP_OFFER_BYTES)).toString())
+  const metadata = JSON.parse(
+    (await downloads.get('bootstrap.json', BOOTSTRAP_OFFER_BYTES)).toString(),
+  )
   const offer = verifyBootstrapOffer(metadata, options.trustedKeys)
   const script = await downloads.get('bootstrap.sh', 256 * 1024)
-  if (bootstrapHash(script) !== offer.sha256) throw new Error('Bootstrap digest verification failed')
+  if (bootstrapHash(script) !== offer.sha256)
+    throw new Error('Bootstrap digest verification failed')
   const dir = mkdtempSync(join(tmpdir(), 'hermitbox-verified-join-'))
   try {
     const file = join(dir, 'bootstrap.sh'),
@@ -46,7 +49,13 @@ export async function joinHost(
     writeFileSync(secret, `${token}\n`, { mode: 0o600, flag: 'wx' })
     const { [JOIN_TOKEN_ENV]: _, ...env } = process.env
     const child = Bun.spawn(
-      ['sh', file, secret, ca, ...(options.verifyOnly ? ['--verify-only'] : (options.args ?? []))],
+      [
+        'sh',
+        file,
+        secret,
+        ca,
+        ...(options.verifyOnly ? ['--verify-only'] : (options.args ?? [])),
+      ],
       {
         env,
         stdin: 'inherit',
@@ -54,7 +63,8 @@ export async function joinHost(
         stderr: 'inherit',
       },
     )
-    if ((await child.exited) !== 0) throw new Error('Verified node bootstrap failed')
+    if ((await child.exited) !== 0)
+      throw new Error('Verified node bootstrap failed')
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

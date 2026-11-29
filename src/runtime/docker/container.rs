@@ -7,9 +7,9 @@
 use crate::protocol::Health;
 use crate::runtime::{ContainerInfo, ContainerSpec, ContainerStatus, parse_time};
 use bollard::models::{
-    ContainerCreateBody, ContainerInspectResponse, ContainerStateStatusEnum, HealthStatusEnum, HostConfig,
-    HostConfigLogConfig, Mount, MountType, PortBinding as DockerPortBinding, RestartPolicy as DockerRestartPolicy,
-    RestartPolicyNameEnum,
+    ContainerCreateBody, ContainerInspectResponse, ContainerStateStatusEnum, HealthStatusEnum,
+    HostConfig, HostConfigLogConfig, Mount, MountType, PortBinding as DockerPortBinding,
+    RestartPolicy as DockerRestartPolicy, RestartPolicyNameEnum,
 };
 use std::collections::HashMap;
 
@@ -36,11 +36,17 @@ pub(super) fn info_from(inspect: ContainerInspectResponse) -> ContainerInfo {
         .env
         .unwrap_or_default()
         .into_iter()
-        .filter_map(|kv| kv.split_once('=').map(|(k, v)| (k.to_owned(), v.to_owned())))
+        .filter_map(|kv| {
+            kv.split_once('=')
+                .map(|(k, v)| (k.to_owned(), v.to_owned()))
+        })
         .collect();
     ContainerInfo {
         agent_state: None,
-        memory_enforced: inspect.host_config.as_ref().map(|host| host.memory.unwrap_or_default() > 0),
+        memory_enforced: inspect
+            .host_config
+            .as_ref()
+            .map(|host| host.memory.unwrap_or_default() > 0),
         cpu_enforced: inspect.host_config.as_ref().map(|host| {
             host.nano_cpus.unwrap_or_default() > 0
                 || host.cpu_quota.unwrap_or_default() > 0
@@ -48,7 +54,11 @@ pub(super) fn info_from(inspect: ContainerInspectResponse) -> ContainerInfo {
         }),
         cgroup_parent: inspect.host_config.and_then(|h| h.cgroup_parent),
         id: inspect.id.unwrap_or_default(),
-        name: inspect.name.unwrap_or_default().trim_start_matches('/').to_owned(),
+        name: inspect
+            .name
+            .unwrap_or_default()
+            .trim_start_matches('/')
+            .to_owned(),
         labels: config.labels.unwrap_or_default().into_iter().collect(),
         env,
         status,
@@ -70,7 +80,10 @@ pub(super) fn body_of(spec: &ContainerSpec) -> ContainerCreateBody {
         let host = port
             .host_ips
             .iter()
-            .map(|ip| DockerPortBinding { host_ip: Some(ip.to_string()), host_port: Some(port.host_port.to_string()) })
+            .map(|ip| DockerPortBinding {
+                host_ip: Some(ip.to_string()),
+                host_port: Some(port.host_port.to_string()),
+            })
             .collect();
         if !spec.internal_network {
             bindings.insert(key, Some(host));
@@ -79,7 +92,10 @@ pub(super) fn body_of(spec: &ContainerSpec) -> ContainerCreateBody {
     let tmpfs = spec.read_only_rootfs.then(|| {
         // exec: the JVM's native transports and some mods load libraries from /tmp, and the data
         // mount is executable anyway, so noexec here would break things and protect nothing.
-        HashMap::from([("/tmp".to_owned(), format!("rw,exec,nosuid,nodev,size={}m", spec.tmp_size_mb))])
+        HashMap::from([(
+            "/tmp".to_owned(),
+            format!("rw,exec,nosuid,nodev,size={}m", spec.tmp_size_mb),
+        )])
     });
     let mut mounts = vec![Mount {
         typ: Some(MountType::BIND),
@@ -115,7 +131,10 @@ pub(super) fn body_of(spec: &ContainerSpec) -> ContainerCreateBody {
         // Docker never restarts a workload by itself: its on-failure also fires after an unclean
         // reboot, before hermitboxd runs, which would bring back a fenced copy. hermitboxd applies the
         // spec's policy itself (`restart_supervisor`).
-        restart_policy: Some(DockerRestartPolicy { name: Some(RestartPolicyNameEnum::NO), maximum_retry_count: None }),
+        restart_policy: Some(DockerRestartPolicy {
+            name: Some(RestartPolicyNameEnum::NO),
+            maximum_retry_count: None,
+        }),
         mounts: Some(mounts),
         port_bindings: Some(bindings),
         network_mode: Some(spec.network.clone()),

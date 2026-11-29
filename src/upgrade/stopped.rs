@@ -19,9 +19,15 @@ use serde::Deserialize;
 /// failed, where the main process never ran and `code` and `status` (`EXIT_CODE`, `EXIT_STATUS`)
 /// are unset, and keeps what systemd counts as clean: a stop's SIGTERM, `SuccessExitStatus=`.
 /// Without it, `code` and `status` decide, and saying nothing is a clean exit.
-pub(crate) fn failure(result: Option<&str>, code: Option<&str>, status: Option<&str>) -> Option<String> {
+pub(crate) fn failure(
+    result: Option<&str>,
+    code: Option<&str>,
+    status: Option<&str>,
+) -> Option<String> {
     let (exit_code, exit_status) = (code.unwrap_or("exited"), status.unwrap_or("0"));
-    if result.map_or(exit_code == "exited" && exit_status == "0", |result| result == "success") {
+    if result.map_or(exit_code == "exited" && exit_status == "0", |result| {
+        result == "success"
+    }) {
         return None;
     }
     Some(match (code, result) {
@@ -41,7 +47,10 @@ pub fn state_dir(config: &Path) -> PathBuf {
         state_dir: Option<PathBuf>,
     }
     let text = std::fs::read_to_string(config).unwrap_or_default();
-    toml::from_str::<StateDir>(&text).ok().and_then(|c| c.state_dir).unwrap_or_else(|| crate::config::STATE_DIR.into())
+    toml::from_str::<StateDir>(&text)
+        .ok()
+        .and_then(|c| c.state_dir)
+        .unwrap_or_else(|| crate::config::STATE_DIR.into())
 }
 
 #[cfg(test)]
@@ -57,20 +66,45 @@ mod tests {
             ((Some("success"), Some("exited"), Some("0")), None),
             ((Some("success"), Some("killed"), Some("TERM")), None),
             // Its ExecStartPre (doctor --preflight) failed: the main process never ran.
-            ((Some("exit-code"), None, None), Some("didn't start (exit-code)")),
+            (
+                (Some("exit-code"), None, None),
+                Some("didn't start (exit-code)"),
+            ),
             // With EXIT_CODE, it reads as it always has.
-            ((Some("exit-code"), Some("exited"), Some("1")), Some("exited with status 1")),
-            ((Some("signal"), Some("killed"), Some("SEGV")), Some("was killed (SEGV)")),
-            ((Some("timeout"), Some("killed"), Some("KILL")), Some("was killed (KILL)")),
+            (
+                (Some("exit-code"), Some("exited"), Some("1")),
+                Some("exited with status 1"),
+            ),
+            (
+                (Some("signal"), Some("killed"), Some("SEGV")),
+                Some("was killed (SEGV)"),
+            ),
+            (
+                (Some("timeout"), Some("killed"), Some("KILL")),
+                Some("was killed (KILL)"),
+            ),
             // Without SERVICE_RESULT (systemd before 232), as before: saying nothing is clean.
             ((None, None, None), None),
             ((None, Some("exited"), Some("0")), None),
-            ((None, Some("exited"), Some("1")), Some("exited with status 1")),
-            ((None, Some("killed"), Some("TERM")), Some("was killed (TERM)")),
-            ((None, Some("dumped"), Some("ABRT")), Some("was dumped (ABRT)")),
+            (
+                (None, Some("exited"), Some("1")),
+                Some("exited with status 1"),
+            ),
+            (
+                (None, Some("killed"), Some("TERM")),
+                Some("was killed (TERM)"),
+            ),
+            (
+                (None, Some("dumped"), Some("ABRT")),
+                Some("was dumped (ABRT)"),
+            ),
         ];
         for ((result, code, status), how) in cases {
-            assert_eq!(failure(result, code, status).as_deref(), how, "{result:?} {code:?} {status:?}");
+            assert_eq!(
+                failure(result, code, status).as_deref(),
+                how,
+                "{result:?} {code:?} {status:?}"
+            );
         }
     }
 
@@ -81,16 +115,31 @@ mod tests {
         // What the configuration itself makes of it, default included.
         let minimal = "node_id = \"host-1\"\ndeployment_id = \"staging\"\n[api]\nlisten = \"10.0.0.5:7443\"\n\
                        [api.tls]\ncert = \"/c\"\nkey = \"/k\"\nclient_ca = \"/ca\"\nallowed_clients = [\"cp\"]\n";
-        for text in [minimal.to_owned(), format!("state_dir = \"/srv/hermitboxd\"\n{minimal}")] {
+        for text in [
+            minimal.to_owned(),
+            format!("state_dir = \"/srv/hermitboxd\"\n{minimal}"),
+        ] {
             std::fs::write(&config, &text).unwrap();
-            assert_eq!(state_dir(&config), toml::from_str::<crate::config::Config>(&text).unwrap().state_dir);
+            assert_eq!(
+                state_dir(&config),
+                toml::from_str::<crate::config::Config>(&text)
+                    .unwrap()
+                    .state_dir
+            );
         }
         // Keys this binary doesn't know, or an address it couldn't work out, don't matter here.
-        std::fs::write(&config, "state_dir = \"/srv/b\"\nnewer_key = 1\n[fleet]\nurl = \"https://cp\"\n").unwrap();
+        std::fs::write(
+            &config,
+            "state_dir = \"/srv/b\"\nnewer_key = 1\n[fleet]\nurl = \"https://cp\"\n",
+        )
+        .unwrap();
         assert_eq!(state_dir(&config), Path::new("/srv/b"));
         // A file that isn't TOML, or none: the default.
         std::fs::write(&config, "state_dir = [").unwrap();
         assert_eq!(state_dir(&config), Path::new("/var/lib/hermitboxd"));
-        assert_eq!(state_dir(&dir.path().join("missing.toml")), Path::new("/var/lib/hermitboxd"));
+        assert_eq!(
+            state_dir(&dir.path().join("missing.toml")),
+            Path::new("/var/lib/hermitboxd")
+        );
     }
 }

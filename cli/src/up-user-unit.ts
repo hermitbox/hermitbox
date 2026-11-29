@@ -11,7 +11,9 @@ import type { LocalPaths } from './up-paths.ts'
 
 const MARKER = '# Managed hermitbox user installation'
 const quote = (value: string, executable = false) =>
-  JSON.stringify(value.replaceAll('%', '%%').replaceAll('$', executable ? '$$' : '$'))
+  JSON.stringify(
+    value.replaceAll('%', '%%').replaceAll('$', executable ? '$$' : '$'),
+  )
 export function userUnit(paths: LocalPaths) {
   const environment: Record<string, string> = {
     HOME: paths.home,
@@ -20,7 +22,9 @@ export function userUnit(paths: LocalPaths) {
     XDG_STATE_HOME: dirname(paths.state),
     XDG_CACHE_HOME: dirname(paths.cache),
     HERMITBOX_CONFIG: paths.client,
-    ...(process.env.XDG_RUNTIME_DIR ? { XDG_RUNTIME_DIR: process.env.XDG_RUNTIME_DIR } : {}),
+    ...(process.env.XDG_RUNTIME_DIR
+      ? { XDG_RUNTIME_DIR: process.env.XDG_RUNTIME_DIR }
+      : {}),
   }
   return `${MARKER}
 [Unit]
@@ -47,7 +51,8 @@ async function command(args: string[]) {
   const child = Bun.spawn(args, {
     env: {
       ...process.env,
-      XDG_RUNTIME_DIR: process.env.XDG_RUNTIME_DIR ?? `/run/user/${process.getuid?.()}`,
+      XDG_RUNTIME_DIR:
+        process.env.XDG_RUNTIME_DIR ?? `/run/user/${process.getuid?.()}`,
     },
     stdin: 'ignore',
     stdout: 'ignore',
@@ -55,7 +60,10 @@ async function command(args: string[]) {
   })
   const timer = setTimeout(() => child.kill('SIGKILL'), MINUTE_MS / 2)
   try {
-    const [stderr, code] = await Promise.all([new Response(child.stderr).text(), child.exited])
+    const [stderr, code] = await Promise.all([
+      new Response(child.stderr).text(),
+      child.exited,
+    ])
     return { ok: code === 0, detail: stderr.trim().slice(-512) }
   } finally {
     clearTimeout(timer)
@@ -67,18 +75,28 @@ export async function prepareUserUnit(
   previousLinger = false,
   onLinger?: () => void,
 ) {
-  if (probe.capabilities['user-session']?.state !== 'on' || !Bun.which('systemctl'))
+  if (
+    probe.capabilities['user-session']?.state !== 'on' ||
+    !Bun.which('systemctl')
+  )
     return {
       enabled: false,
       enabledLinger: previousLinger,
-      action: 'No usable systemd user session; keep the foreground supervisor running',
+      action:
+        'No usable systemd user session; keep the foreground supervisor running',
     }
-  const session = await command(['systemctl', '--user', '--no-ask-password', 'show-environment'])
+  const session = await command([
+    'systemctl',
+    '--user',
+    '--no-ask-password',
+    'show-environment',
+  ])
   if (!session.ok)
     return {
       enabled: false,
       enabledLinger: previousLinger,
-      action: 'The systemd user manager did not answer; keep the foreground supervisor running',
+      action:
+        'The systemd user manager did not answer; keep the foreground supervisor running',
     }
   try {
     const existing = readOwnedText(paths.unit)
@@ -97,7 +115,11 @@ export async function prepareUserUnit(
   }
   let enabledLinger = previousLinger
   if (probe.capabilities.linger?.state !== 'on') {
-    const linger = await command(['loginctl', '--no-ask-password', 'enable-linger'])
+    const linger = await command([
+      'loginctl',
+      '--no-ask-password',
+      'enable-linger',
+    ])
     if (!linger.ok)
       return {
         enabled: false,
@@ -111,7 +133,12 @@ export async function prepareUserUnit(
   // createPrivateFile renames atomically and never follows a destination link.
   mkdirSync(dirname(paths.unit), { recursive: true, mode: 0o700 })
   createPrivateFile(paths.unit, userUnit(paths), true)
-  const reload = await command(['systemctl', '--user', '--no-ask-password', 'daemon-reload'])
+  const reload = await command([
+    'systemctl',
+    '--user',
+    '--no-ask-password',
+    'daemon-reload',
+  ])
   if (!reload.ok)
     return {
       enabled: false,
@@ -119,11 +146,23 @@ export async function prepareUserUnit(
       action:
         'The user unit could not start; inspect systemctl --user status hermitbox. Keep the foreground supervisor running',
     }
-  return { enabled: true, enabledLinger, action: 'systemctl --user status hermitbox' }
+  return {
+    enabled: true,
+    enabledLinger,
+    action: 'systemctl --user status hermitbox',
+  }
 }
 export async function startUserUnit(paths: LocalPaths) {
-  const result = await command(['systemctl', '--user', '--no-ask-password', 'enable', '--now', paths.unit])
-  if (!result.ok) throw new Error(`Could not start the user unit: ${result.detail}`)
+  const result = await command([
+    'systemctl',
+    '--user',
+    '--no-ask-password',
+    'enable',
+    '--now',
+    paths.unit,
+  ])
+  if (!result.ok)
+    throw new Error(`Could not start the user unit: ${result.detail}`)
 }
 export async function stopUserUnit(paths: LocalPaths, removeLinger: boolean) {
   const stopped = await command([
@@ -135,13 +174,21 @@ export async function stopUserUnit(paths: LocalPaths, removeLinger: boolean) {
     basename(paths.unit),
   ])
   if (!stopped.ok)
-    throw new Error('Could not stop the hermitbox user unit; inspect systemctl --user status hermitbox')
+    throw new Error(
+      'Could not stop the hermitbox user unit; inspect systemctl --user status hermitbox',
+    )
   if (removeLinger) {
     await disableUserLinger()
   }
 }
 export async function disableUserLinger() {
-  const linger = await command(['loginctl', '--no-ask-password', 'disable-linger'])
+  const linger = await command([
+    'loginctl',
+    '--no-ask-password',
+    'disable-linger',
+  ])
   if (!linger.ok)
-    throw new Error('Could not remove hermitbox-enabled linger; inspect loginctl before purging')
+    throw new Error(
+      'Could not remove hermitbox-enabled linger; inspect loginctl before purging',
+    )
 }

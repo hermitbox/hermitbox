@@ -33,8 +33,13 @@ test('first use is keyed, private forwarding wakes and never sends the bridge cr
       return new Response('container')
     }) as typeof fetch,
   })
-  expect((await bridge.request('/containers', { method: 'POST' })).status).toBe(StatusCodes.UNAUTHORIZED)
-  const headers = { authorization: 'Bearer bridge-secret', 'content-type': 'application/json' }
+  expect((await bridge.request('/containers', { method: 'POST' })).status).toBe(
+    StatusCodes.UNAUTHORIZED,
+  )
+  const headers = {
+    authorization: 'Bearer bridge-secret',
+    'content-type': 'application/json',
+  }
   await bridge.request('/containers', {
     method: 'POST',
     headers,
@@ -44,7 +49,11 @@ test('first use is keyed, private forwarding wakes and never sends the bridge cr
   const first = calls[0]
   if (!first) throw new Error('Missing create request')
   expect((await first.json()).idle).toBe(60)
-  const response = await bridge.request('/containers/sandbox/fetch/path?q=ok', { headers })
+  const response = await bridge.request('/containers/sandbox/fetch/path?q=ok', {
+    headers,
+  })
   expect(await response.text()).toBe('container')
-  expect(new URL(calls[2]?.url ?? '').pathname).toBe('/v1/sandboxes/sandbox/wake')
+  expect(new URL(calls[2]?.url ?? '').pathname).toBe(
+    '/v1/sandboxes/sandbox/wake',
+  )
 })

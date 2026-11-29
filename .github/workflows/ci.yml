@@ -235,6 +235,10 @@ jobs:
           cargo test --locked -p hermitbox-agent --test schema
       - if: needs.changes.outputs.rust == 'true'
         run: cargo fmt --check
+      # The C (the BPF program and two test fixtures) in .clang-format's style, by the pinned release.
+      - name: C is formatted
+        if: needs.changes.outputs.rust == 'true'
+        run: pipx run clang-format==23.1.5 --dry-run --Werror bpf/network.bpf.c bpf/network.h tests/fixtures/*.c
       # The process tier's embedded programs are bpf/network.bpf.c as the pinned distribution
       # toolchain compiles it (docs/decisions.md), so the object is reviewed as its source.
       - name: The BPF object is its source, compiled
@@ -310,6 +314,13 @@ jobs:
         run: |
           curl -fsSL https://raw.githubusercontent.com/cubepals/cubepals/e264c475d05aa31ec8871b2ceb8c421cf7370200/scripts/check-structure.ts \
             -o "$RUNNER_TEMP/check-structure.ts"
+          # The code is formatted multi-line (Biome at 80 columns, rustfmt's defaults at 100), so the
+          # same logic spans more lines than the upstream limits were set for: 1250 per file and 750
+          # per block here. The run fails if upstream renames either constant.
+          sed -i 's/^const FILE_LINES = 800$/const FILE_LINES = 1250/; s/^const BLOCK_LINES = 600$/const BLOCK_LINES = 750/' \
+            "$RUNNER_TEMP/check-structure.ts"
+          grep -qx 'const FILE_LINES = 1250' "$RUNNER_TEMP/check-structure.ts"
+          grep -qx 'const BLOCK_LINES = 750' "$RUNNER_TEMP/check-structure.ts"
           bun "$RUNNER_TEMP/check-structure.ts"
           if [ "$RUST" = true ]; then bun "$RUNNER_TEMP/check-structure.ts" --rust; fi
       # As the runner's own user, not root: data goes to the test's user (tests/support). Every
@@ -631,7 +642,7 @@ jobs:
         if: needs.changes.outputs.rust == 'true'
         run: rustup toolchain install
       # The release's own binary, not a build from source on every run.
-      - uses: taiki-e/install-action@1e29709c0ec63babbe8f266397a465f29a825f91 # v2.87.31
+      - uses: taiki-e/install-action@75a7c0f87bd666af3cdb75c5b9e9d03ab6044e6f # v2.90.6
         if: needs.changes.outputs.rust == 'true'
         with:
           tool: cargo-deny@0.20.2

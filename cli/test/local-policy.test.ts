@@ -31,15 +31,21 @@ test('a worker receives persisted requirements and an empty override cannot eras
   }
   try {
     expect(localRequirements(require, '')).toEqual(require)
-    expect(localRequirements(require, 'cpu-limit,memory-limit')).toEqual([...require, 'cpu-limit'])
+    expect(localRequirements(require, 'cpu-limit,memory-limit')).toEqual([
+      ...require,
+      'cpu-limit',
+    ])
     const workerEnv = localEnvironment(record)
     expect(workerEnv.HERMITBOX_RUNTIME).toBe('wasm')
-    const child = Bun.spawn([process.execPath, '-e', 'console.log(process.env.HERMITBOX_REQUIRE)'], {
-      env: workerEnv,
-      stdin: 'ignore',
-      stdout: 'pipe',
-      stderr: 'pipe',
-    })
+    const child = Bun.spawn(
+      [process.execPath, '-e', 'console.log(process.env.HERMITBOX_REQUIRE)'],
+      {
+        env: workerEnv,
+        stdin: 'ignore',
+        stdout: 'pipe',
+        stderr: 'pipe',
+      },
+    )
     const output = await new Response(child.stdout).text()
     expect(await child.exited).toBe(0)
     expect(output.trim().split(',')).toEqual(require)
@@ -48,7 +54,9 @@ test('a worker receives persisted requirements and an empty override cannot eras
   }
 })
 test('an unknown deployment requirement refuses before service configuration', () => {
-  expect(() => localRequirements([], 'private-netwrok')).toThrow('Unknown deployment requirement')
+  expect(() => localRequirements([], 'private-netwrok')).toThrow(
+    'Unknown deployment requirement',
+  )
 })
 
 test('the saved default isolation order reaches workers and survives an absent shell override', async () => {
@@ -72,12 +80,19 @@ test('the saved default isolation order reaches workers and survives an absent s
     userUnit: true,
     enabledLinger: false,
   }
-  const child = Bun.spawn([process.execPath, '-e', 'console.log(process.env.HERMITBOX_DEFAULT_ISOLATION)'], {
-    env: localEnvironment(record),
-    stdin: 'ignore',
-    stdout: 'pipe',
-    stderr: 'pipe',
-  })
+  const child = Bun.spawn(
+    [
+      process.execPath,
+      '-e',
+      'console.log(process.env.HERMITBOX_DEFAULT_ISOLATION)',
+    ],
+    {
+      env: localEnvironment(record),
+      stdin: 'ignore',
+      stdout: 'pipe',
+      stderr: 'pipe',
+    },
+  )
   expect(await new Response(child.stdout).text()).toBe('wasm,process\n')
   expect(await child.exited).toBe(0)
 })

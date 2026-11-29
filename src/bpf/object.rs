@@ -14,8 +14,17 @@ pub(crate) fn digest() -> String {
 }
 
 /// Each program, in the order they are attached: the decisions first, the counters last.
-pub(crate) const PROGRAMS: [&str; 9] =
-    ["sock_create", "connect4", "connect6", "sendmsg4", "sendmsg6", "recvmsg4", "recvmsg6", "ingress", "egress"];
+pub(crate) const PROGRAMS: [&str; 9] = [
+    "sock_create",
+    "connect4",
+    "connect6",
+    "sendmsg4",
+    "sendmsg6",
+    "recvmsg4",
+    "recvmsg6",
+    "ingress",
+    "egress",
+];
 
 pub(crate) const RULES: &str = "rules";
 pub(crate) const CONFIG: &str = "config";
@@ -26,18 +35,18 @@ pub(crate) const COUNTERS: &str = "counters";
 /// Every map, in the order they are pinned and opened again.
 pub(crate) const MAPS: [&str; 6] = [RULES, CONFIG, OWNERS, SOCKETS, PEERS, COUNTERS];
 
-/// `PRYX_PORT_ENTRIES` and `PRYX_RULES`.
+/// `HERMITBOX_PORT_ENTRIES` and `HERMITBOX_RULES`.
 pub(crate) const PORT_ENTRIES: usize = 24;
 pub(crate) const MAX_RULES: usize = 1024;
-/// `PRYX_PUBLISHED_PORTS`: a request's own ports, its agent's and every spare it may hold.
+/// `HERMITBOX_PUBLISHED_PORTS`: a request's own ports, its agent's and every spare it may hold.
 pub(crate) const PUBLISHED_PORTS: usize =
     crate::protocol::MAX_PORTS + hermitbox_agent::contract::MAX_SPARE_PORTS as usize + 1;
-/// `sizeof(struct pryx_ports)`, `struct pryx_rule`, `struct pryx_config`, `struct pryx_socket`.
+/// `sizeof(struct hermitbox_ports)`, `struct hermitbox_rule`, `struct hermitbox_config`, `struct hermitbox_socket`.
 const PORTS_BYTES: usize = 8;
 pub(crate) const RULE_BYTES: usize = 8 + PORT_ENTRIES * PORTS_BYTES;
 pub(crate) const CONFIG_BYTES: usize = 12 + PUBLISHED_PORTS * 2 + 2;
 pub(crate) const SOCKET_BYTES: usize = 24;
-/// `struct pryx_counter`: packets, then bytes.
+/// `struct hermitbox_counter`: packets, then bytes.
 pub(crate) type Counter = [u64; 2];
 
 /// `enum hermitbox_verdict`.
@@ -52,11 +61,11 @@ pub(crate) enum Verdict {
     Resolver = 6,
 }
 
-/// `PRYX_TCP` and `PRYX_UDP`.
+/// `HERMITBOX_TCP` and `HERMITBOX_UDP`.
 pub(crate) const TCP: u8 = 1;
 pub(crate) const UDP: u8 = 2;
 
-/// `PRYX_ROLE_GATEWAY`: a listener hermitboxd serves for one sandbox.
+/// `HERMITBOX_ROLE_GATEWAY`: a listener hermitboxd serves for one sandbox.
 pub(crate) const ROLE_GATEWAY: u8 = 2;
 
 /// `enum hermitbox_counter_index`.
@@ -84,7 +93,7 @@ pub(crate) struct Rule {
 }
 
 impl Rule {
-    /// `struct pryx_rule`, in this host's byte order; None past `PORT_ENTRIES`.
+    /// `struct hermitbox_rule`, in this host's byte order; None past `PORT_ENTRIES`.
     pub(crate) fn bytes(&self) -> Option<[u8; RULE_BYTES]> {
         if self.ports.len() > PORT_ENTRIES {
             return None;
@@ -103,7 +112,7 @@ impl Rule {
     }
 }
 
-/// `struct pryx_config`: the gateway's IPv4 address and its HTTP, TLS and DNS ports, the ports
+/// `struct hermitbox_config`: the gateway's IPv4 address and its HTTP, TLS and DNS ports, the ports
 /// published for the sandbox, and whether no other owner runs as its UID; None past
 /// `PUBLISHED_PORTS`.
 pub(crate) fn config_bytes(
@@ -137,9 +146,9 @@ mod tests {
         maps::Map,
     };
 
-    /// `PRYX_COUNTERS`: one slot per `CounterIndex`.
+    /// `HERMITBOX_COUNTERS`: one slot per `CounterIndex`.
     const COUNTER_SLOTS: u32 = CounterIndex::RefusedIngress as u32 + 1;
-    /// `PRYX_PEERS`, and `sizeof(struct pryx_peer)`: a socket's cookie, a peer's address and port.
+    /// `HERMITBOX_PEERS`, and `sizeof(struct hermitbox_peer)`: a socket's cookie, a peer's address and port.
     /// Only the programs read the map, so nothing else names them.
     const MAX_PEERS: u32 = 4096;
     const PEER_BYTES: u32 = 32;
@@ -162,23 +171,48 @@ mod tests {
         named.sort_unstable();
         assert_eq!(maps, named);
         assert_eq!(object.license.to_str().unwrap(), "Dual BSD/GPL");
-        assert_eq!(sizes(&object.maps[RULES]), (4 + 16, RULE_BYTES as u32, MAX_RULES as u32));
+        assert_eq!(
+            sizes(&object.maps[RULES]),
+            (4 + 16, RULE_BYTES as u32, MAX_RULES as u32)
+        );
         assert_eq!(sizes(&object.maps[CONFIG]), (4, CONFIG_BYTES as u32, 1));
-        assert_eq!(object.maps[OWNERS].value_size(), std::mem::size_of::<u8>() as u32);
-        assert_eq!(object.maps[OWNERS].map_flags(), BPF_F_NO_PREALLOC | BPF_F_CLONE);
+        assert_eq!(
+            object.maps[OWNERS].value_size(),
+            std::mem::size_of::<u8>() as u32
+        );
+        assert_eq!(
+            object.maps[OWNERS].map_flags(),
+            BPF_F_NO_PREALLOC | BPF_F_CLONE
+        );
         assert_eq!(object.maps[SOCKETS].value_size(), SOCKET_BYTES as u32);
         assert_eq!(object.maps[SOCKETS].map_flags(), BPF_F_NO_PREALLOC);
         assert_eq!(sizes(&object.maps[PEERS]), (PEER_BYTES, 1, MAX_PEERS));
-        assert_eq!(sizes(&object.maps[COUNTERS]), (4, std::mem::size_of::<Counter>() as u32, COUNTER_SLOTS));
+        assert_eq!(
+            sizes(&object.maps[COUNTERS]),
+            (4, std::mem::size_of::<Counter>() as u32, COUNTER_SLOTS)
+        );
     }
 
     #[test]
     fn the_rejected_object_differs_only_in_its_last_program() {
         let rejected: &[u8] = aya::include_bytes_aligned!("../../bpf/rejected.bpf.o");
-        let (ours, theirs) = (Object::parse(OBJECT).unwrap(), Object::parse(rejected).unwrap());
-        let names = |object: &Object| object.programs.keys().cloned().collect::<std::collections::BTreeSet<_>>();
+        let (ours, theirs) = (
+            Object::parse(OBJECT).unwrap(),
+            Object::parse(rejected).unwrap(),
+        );
+        let names = |object: &Object| {
+            object
+                .programs
+                .keys()
+                .cloned()
+                .collect::<std::collections::BTreeSet<_>>()
+        };
         assert_eq!(names(&ours), names(&theirs));
-        assert_eq!(PROGRAMS.last(), Some(&"egress"), "the verifier refuses the set's last program");
+        assert_eq!(
+            PROGRAMS.last(),
+            Some(&"egress"),
+            "the verifier refuses the set's last program"
+        );
     }
 
     #[test]
@@ -187,8 +221,15 @@ mod tests {
         let bytes = config_bytes(std::net::Ipv4Addr::LOCALHOST, [1, 2, 3], &ports, true).unwrap();
         assert_eq!(&bytes[10..12], &(PUBLISHED_PORTS as u16).to_ne_bytes());
         assert_eq!(&bytes[12..14], &1u16.to_ne_bytes());
-        assert_eq!(&bytes[CONFIG_BYTES - 4..CONFIG_BYTES - 2], &(PUBLISHED_PORTS as u16).to_ne_bytes());
-        assert_eq!(&bytes[CONFIG_BYTES - 2..], &[1, 0], "own_uid, then the reserved byte");
+        assert_eq!(
+            &bytes[CONFIG_BYTES - 4..CONFIG_BYTES - 2],
+            &(PUBLISHED_PORTS as u16).to_ne_bytes()
+        );
+        assert_eq!(
+            &bytes[CONFIG_BYTES - 2..],
+            &[1, 0],
+            "own_uid, then the reserved byte"
+        );
         let shared = config_bytes(std::net::Ipv4Addr::LOCALHOST, [1, 2, 3], &ports, false).unwrap();
         assert_eq!(shared[CONFIG_BYTES - 2], 0);
         let too_many: Vec<u16> = (0..=PUBLISHED_PORTS as u16).collect();
@@ -197,10 +238,30 @@ mod tests {
 
     #[test]
     fn a_rule_encodes_its_ports_in_order_and_refuses_too_many() {
-        let ports = Ports { low: 80, high: 443, protocols: TCP | UDP, verdict: Verdict::Allow };
-        let bytes = Rule { fallback: Verdict::Owned, ports: vec![ports] }.bytes().unwrap();
+        let ports = Ports {
+            low: 80,
+            high: 443,
+            protocols: TCP | UDP,
+            verdict: Verdict::Allow,
+        };
+        let bytes = Rule {
+            fallback: Verdict::Owned,
+            ports: vec![ports],
+        }
+        .bytes()
+        .unwrap();
         assert_eq!(&bytes[..2], &[Verdict::Owned as u8, 1]);
-        assert_eq!(&bytes[8..14], &[80u16.to_ne_bytes(), 443u16.to_ne_bytes(), [3, 1]].concat()[..]);
-        assert!(Rule { fallback: Verdict::Deny, ports: vec![ports; PORT_ENTRIES + 1] }.bytes().is_none());
+        assert_eq!(
+            &bytes[8..14],
+            &[80u16.to_ne_bytes(), 443u16.to_ne_bytes(), [3, 1]].concat()[..]
+        );
+        assert!(
+            Rule {
+                fallback: Verdict::Deny,
+                ports: vec![ports; PORT_ENTRIES + 1]
+            }
+            .bytes()
+            .is_none()
+        );
     }
 }

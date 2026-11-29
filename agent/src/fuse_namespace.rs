@@ -13,7 +13,11 @@ static EXECUTABLE: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock
 /// A bind-mounted executable's procfs link can resolve to the mount root after cloning its
 /// mount namespace. Keep the kernel-resolved path from before that transition.
 pub fn executable() -> io::Result<std::path::PathBuf> {
-    EXECUTABLE.get().cloned().map(Ok).unwrap_or_else(std::env::current_exe)
+    EXECUTABLE
+        .get()
+        .cloned()
+        .map(Ok)
+        .unwrap_or_else(std::env::current_exe)
 }
 
 /// A sealed, execute-only copy of the agent binary, for the exec of a mount worker.
@@ -38,7 +42,10 @@ pub fn sealed_executable() -> io::Result<std::os::fd::OwnedFd> {
     let mut copy = fs::File::from(memfd);
     io::copy(&mut source, &mut copy)?;
     rustix::fs::fchmod(&copy, Mode::XUSR | Mode::XGRP | Mode::XOTH)?;
-    rustix::fs::fcntl_add_seals(&copy, SealFlags::SHRINK | SealFlags::GROW | SealFlags::WRITE | SealFlags::SEAL)?;
+    rustix::fs::fcntl_add_seals(
+        &copy,
+        SealFlags::SHRINK | SealFlags::GROW | SealFlags::WRITE | SealFlags::SEAL,
+    )?;
     Ok(copy.into())
 }
 
@@ -52,13 +59,18 @@ pub struct Mappings {
 /// Pin only our own kernel mapping files before the initial non-dumpable transition.
 /// Their descriptors remain private and close on exec; dumpability is never re-enabled.
 pub fn prepare() -> io::Result<Option<Mappings>> {
-    if !enabled() || crate::process_environment::var_os(crate::process_policy::POLICY_ENV).is_some() {
+    if !enabled() || crate::process_environment::var_os(crate::process_policy::POLICY_ENV).is_some()
+    {
         return Ok(None);
     }
     let open = |name| {
-        rustix::fs::open(name, rustix::fs::OFlags::PATH | rustix::fs::OFlags::CLOEXEC, rustix::fs::Mode::empty())
-            .map(fs::File::from)
-            .map_err(|e| io::Error::other(format!("Pin private native namespace mapping {name}: {e}")))
+        rustix::fs::open(
+            name,
+            rustix::fs::OFlags::PATH | rustix::fs::OFlags::CLOEXEC,
+            rustix::fs::Mode::empty(),
+        )
+        .map(fs::File::from)
+        .map_err(|e| io::Error::other(format!("Pin private native namespace mapping {name}: {e}")))
     };
     Ok(Some(Mappings {
         executable: std::env::current_exe()?,
@@ -75,13 +87,17 @@ pub const READABLE_HELPER: i32 = 78;
 /// Relative PATH entries are skipped: a worker's working directory is the mount target.
 pub fn helper(name: &str) -> Option<std::path::PathBuf> {
     use std::os::unix::fs::PermissionsExt;
-    let runnable =
-        |path: &std::path::Path| fs::metadata(path).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0);
+    let runnable = |path: &std::path::Path| {
+        fs::metadata(path).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+    };
     if name.contains('/') {
         return Some(std::path::PathBuf::from(name)).filter(|p| runnable(p));
     }
     let paths = std::env::var_os("PATH")?;
-    std::env::split_paths(&paths).filter(|dir| dir.is_absolute()).map(|dir| dir.join(name)).find(|p| runnable(p))
+    std::env::split_paths(&paths)
+        .filter(|dir| dir.is_absolute())
+        .map(|dir| dir.join(name))
+        .find(|p| runnable(p))
 }
 
 /// The kernel leaves a process dumpable after exec only when the caller may read the file, and a
@@ -92,7 +108,8 @@ pub fn readable(path: &std::path::Path) -> bool {
 }
 
 pub fn enabled() -> bool {
-    crate::process_environment::var_os(crate::contract::FUSE_ENV).as_deref() == Some(std::ffi::OsStr::new("1"))
+    crate::process_environment::var_os(crate::contract::FUSE_ENV).as_deref()
+        == Some(std::ffi::OsStr::new("1"))
         && (crate::process_environment::var_os(crate::contract::TOOL_KIND_ENV).is_some()
             || crate::process_environment::var_os(crate::contract::MOUNTS_ENV).is_some())
 }
@@ -105,23 +122,32 @@ pub fn enter(mappings: Option<Mappings>) -> io::Result<()> {
         return Err(io::Error::other("FUSE is unsupported on the process tier"));
     }
     use std::os::unix::fs::FileTypeExt;
-    if !fs::symlink_metadata("/dev/fuse")?.file_type().is_char_device() {
+    if !fs::symlink_metadata("/dev/fuse")?
+        .file_type()
+        .is_char_device()
+    {
         return Err(io::Error::other("Host-approved FUSE device is unavailable"));
     }
     if getuid().is_root() {
-        return Err(io::Error::other("Native FUSE requires a non-root sandbox user"));
+        return Err(io::Error::other(
+            "Native FUSE requires a non-root sandbox user",
+        ));
     }
     let uid = getuid().as_raw();
     let gid = getgid().as_raw();
-    let mappings = mappings.ok_or_else(|| io::Error::other("Missing private native namespace mappings"))?;
+    let mappings =
+        mappings.ok_or_else(|| io::Error::other("Missing private native namespace mappings"))?;
     EXECUTABLE
         .set(mappings.executable.clone())
         .map_err(|_| io::Error::other("Native namespace launcher was already initialized"))?;
     unshare(CloneFlags::CLONE_NEWUSER | CloneFlags::CLONE_NEWNS)
         .map_err(|e| io::Error::other(format!("Create native mount namespace: {e}")))?;
     use std::os::fd::AsRawFd;
-    let reopen =
-        |file: &fs::File| fs::OpenOptions::new().write(true).open(format!("/proc/self/fd/{}", file.as_raw_fd()));
+    let reopen = |file: &fs::File| {
+        fs::OpenOptions::new()
+            .write(true)
+            .open(format!("/proc/self/fd/{}", file.as_raw_fd()))
+    };
     reopen(&mappings.groups)?
         .write_all(b"deny")
         .map_err(|e| io::Error::other(format!("Deny native namespace setgroups: {e}")))?;
@@ -152,8 +178,19 @@ pub fn enter(mappings: Option<Mappings>) -> io::Result<()> {
 
 pub fn child(keep_mount: bool) -> io::Result<()> {
     rustix::thread::clear_ambient_capability_set()?;
-    let caps = if keep_mount { CapabilitySet::SYS_ADMIN } else { CapabilitySet::empty() };
-    rustix::thread::set_capabilities(None, CapabilitySets { effective: caps, permitted: caps, inheritable: caps })?;
+    let caps = if keep_mount {
+        CapabilitySet::SYS_ADMIN
+    } else {
+        CapabilitySet::empty()
+    };
+    rustix::thread::set_capabilities(
+        None,
+        CapabilitySets {
+            effective: caps,
+            permitted: caps,
+            inheritable: caps,
+        },
+    )?;
     if keep_mount {
         rustix::thread::configure_capability_in_ambient_set(CapabilitySet::SYS_ADMIN, true)?;
     }
@@ -170,7 +207,9 @@ pub fn worker(argv: &mut [String]) -> io::Result<std::fs::File> {
         std::collections::BTreeMap::from([(libc::SYS_setns, Vec::new())]),
         SeccompAction::Allow,
         SeccompAction::Errno(libc::EPERM as u32),
-        std::env::consts::ARCH.try_into().map_err(io::Error::other)?,
+        std::env::consts::ARCH
+            .try_into()
+            .map_err(io::Error::other)?,
     )
     .map_err(io::Error::other)?;
     let program: BpfProgram = filter.try_into().map_err(io::Error::other)?;
@@ -188,10 +227,13 @@ pub fn worker(argv: &mut [String]) -> io::Result<std::fs::File> {
         .to_str()
         .and_then(|p| p.strip_prefix('/'))
         .ok_or_else(|| io::Error::other("Invalid pinned mount target"))?;
-    let file = crate::paths::DataDir::open(std::path::Path::new("/"))?.directory_handle(relative, false)?;
+    let file = crate::paths::DataDir::open(std::path::Path::new("/"))?
+        .directory_handle(relative, false)?;
     let child = file.metadata()?;
     if original.dev() != child.dev() || original.ino() != child.ino() {
-        return Err(io::Error::other("Mount target changed before worker isolation"));
+        return Err(io::Error::other(
+            "Mount target changed before worker isolation",
+        ));
     }
     // FUSE helpers may close inherited descriptors or refuse another process's procfs links.
     // The working directory pins the verified target across those helper execs as well.
@@ -216,14 +258,19 @@ mod tests {
         let mode = rustix::fs::fstat(&fd).unwrap().st_mode & 0o7777;
         assert_eq!(mode, 0o111);
         if getuid().is_root() {
-            eprintln!("note: running as root, which may read any file; the readable() check needs a non-root user");
+            eprintln!(
+                "note: running as root, which may read any file; the readable() check needs a non-root user"
+            );
         } else {
             assert!(!readable(std::path::Path::new(&path(&fd))));
         }
         assert_eq!(rustix::io::write(&fd, b"x"), Err(rustix::io::Errno::PERM));
         assert_eq!(rustix::fs::ftruncate(&fd, 0), Err(rustix::io::Errno::PERM));
-        let status =
-            std::process::Command::new(path(&fd)).arg("--list").stdout(std::process::Stdio::null()).status().unwrap();
+        let status = std::process::Command::new(path(&fd))
+            .arg("--list")
+            .stdout(std::process::Stdio::null())
+            .status()
+            .unwrap();
         assert!(status.success());
     }
 
@@ -238,14 +285,22 @@ mod tests {
     fn sealed_executable_child_is_not_dumpable() {
         let spawn = |program: &str| {
             std::process::Command::new(program)
-                .args(["--ignored", "--exact", "fuse_namespace::tests::sleeps_for_sealed_probe"])
+                .args([
+                    "--ignored",
+                    "--exact",
+                    "fuse_namespace::tests::sleeps_for_sealed_probe",
+                ])
                 .stdin(std::process::Stdio::piped())
                 .stdout(std::process::Stdio::null())
                 .stderr(std::process::Stdio::null())
                 .spawn()
                 .unwrap()
         };
-        let owner = |child: &std::process::Child| fs::metadata(format!("/proc/{}/status", child.id())).unwrap().uid();
+        let owner = |child: &std::process::Child| {
+            fs::metadata(format!("/proc/{}/status", child.id()))
+                .unwrap()
+                .uid()
+        };
         let fd = sealed_executable().unwrap();
         let mut sealed = spawn(&path(&fd));
         drop(fd);
@@ -256,7 +311,9 @@ mod tests {
             let _ = child.wait();
         }
         if getuid().is_root() {
-            eprintln!("note: running as root; procfs ownership cannot tell a non-dumpable child apart");
+            eprintln!(
+                "note: running as root; procfs ownership cannot tell a non-dumpable child apart"
+            );
             return;
         }
         // procfs gives a non-dumpable task's entries to root, and a dumpable one's to its owner.

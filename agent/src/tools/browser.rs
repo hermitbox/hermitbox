@@ -31,11 +31,26 @@ pub(crate) async fn open(agent: &Agent, claims: &Claims) -> Result<ToolAccess, F
     let _lock = state.access.lock().await;
     let token = state::nonce()?;
     let expires_at = state::expiry(claims)?;
-    let url = agent.ports.expose(super::defaults::BROWSER_PORT, claims.max_ports).await?.url;
-    state::write(&state, "browser-access.json", &json!({"token":token,"expiresAt":expires_at,"url":url}))?;
-    Ok(ToolAccess { url: format!("{url}/?token={token}"), expires_at })
+    let url = agent
+        .ports
+        .expose(super::defaults::BROWSER_PORT, claims.max_ports)
+        .await?
+        .url;
+    state::write(
+        &state,
+        "browser-access.json",
+        &json!({"token":token,"expiresAt":expires_at,"url":url}),
+    )?;
+    Ok(ToolAccess {
+        url: format!("{url}/?token={token}"),
+        expires_at,
+    })
 }
-pub(crate) async fn screenshot(agent: &Agent, claims: &Claims, body: BrowserShot) -> Result<Vec<u8>, Failure> {
+pub(crate) async fn screenshot(
+    agent: &Agent,
+    claims: &Claims,
+    body: BrowserShot,
+) -> Result<Vec<u8>, Failure> {
     let state = ready(agent).await?;
     let url = reqwest::Url::parse(&body.url)
         .map_err(|_| state::failure("invalid_request", "Browser URL must use HTTP or HTTPS"))?;
@@ -44,14 +59,21 @@ pub(crate) async fn screenshot(agent: &Agent, claims: &Claims, body: BrowserShot
         || !url.username().is_empty()
         || url.password().is_some()
     {
-        return Err(state::failure("invalid_request", "Browser URL must use HTTP or HTTPS without credentials"));
+        return Err(state::failure(
+            "invalid_request",
+            "Browser URL must use HTTP or HTTPS without credentials",
+        ));
     }
     if agent.processes.kernel_unsupported_tier() == Some("process")
-        && let Some(browser) = crate::process_tools::configured().and_then(|tools| tools.active_browser())
+        && let Some(browser) =
+            crate::process_tools::configured().and_then(|tools| tools.active_browser())
     {
         return browser.screenshot(&body.url).await;
     }
-    let path = state.directory.path().join(format!("browser-{}.png", uuid::Uuid::new_v4()));
+    let path = state
+        .directory
+        .path()
+        .join(format!("browser-{}.png", uuid::Uuid::new_v4()));
     let result = command::run(
         agent,
         claims,

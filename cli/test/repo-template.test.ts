@@ -14,8 +14,14 @@ test('infer a repository from its devcontainer, Dockerfile and package manifest'
   const path = await mkdtemp(join(tmpdir(), 'hermitbox-repo-plan-'))
   try {
     await mkdir(join(path, '.devcontainer'))
-    await writeFile(join(path, '.devcontainer/devcontainer.json'), JSON.stringify({ forwardPorts: [4321] }))
-    await writeFile(join(path, 'Dockerfile'), 'FROM node:24-bookworm-slim\nEXPOSE 3000\n')
+    await writeFile(
+      join(path, '.devcontainer/devcontainer.json'),
+      JSON.stringify({ forwardPorts: [4321] }),
+    )
+    await writeFile(
+      join(path, 'Dockerfile'),
+      'FROM node:24-bookworm-slim\nEXPOSE 3000\n',
+    )
     await writeFile(
       join(path, 'package.json'),
       JSON.stringify({
@@ -34,7 +40,11 @@ test('infer a repository from its devcontainer, Dockerfile and package manifest'
     expect(result.install).toContain('npm ci')
     expect(result.start).toContain('npm run dev')
     const override = await infer(path, { port: 8080, start: 'node server.js' })
-    expect(override).toMatchObject({ port: 8080, start: 'node server.js', stack: 'vue' })
+    expect(override).toMatchObject({
+      port: 8080,
+      start: 'node server.js',
+      stack: 'vue',
+    })
   } finally {
     await rm(path, { recursive: true, force: true })
   }
@@ -52,24 +62,37 @@ test('repository imports pass Vite flags only to a Vite development server', asy
       [{ dev: 'npm exec -- vite' }, 5173, viteDev],
       [{ dev: 'NODE_ENV=development pnpm exec vite' }, 5173, viteDev],
       [{ dev: 'vite build', start: 'next start' }, 3000, 'npm run start'],
-      [{ dev: 'vite preview' }, 4173, 'npm run dev -- --host 0.0.0.0 --port 4173 --strictPort'],
+      [
+        { dev: 'vite preview' },
+        4173,
+        'npm run dev -- --host 0.0.0.0 --port 4173 --strictPort',
+      ],
       [{ dev: 'vite build && node server.js' }, 3000, 'npm run dev'],
       [{ dev: 'tsc --noEmit && vite' }, 5173, viteDev],
       [{ dev: 'node server.js "&& vite"' }, 3000, 'npm run dev'],
-      [{ start: 'vite' }, 5173, 'npm run start -- --host 0.0.0.0 --port 5173 --strictPort'],
+      [
+        { start: 'vite' },
+        5173,
+        'npm run start -- --host 0.0.0.0 --port 5173 --strictPort',
+      ],
     ] as const) {
       await writeFile(
         join(root, 'package.json'),
         JSON.stringify({ name: 'site', devDependencies: deps, scripts }),
       )
-      expect(await templates.inferRepository(root)).toMatchObject({ port, start })
+      expect(await templates.inferRepository(root)).toMatchObject({
+        port,
+        start,
+      })
     }
     await writeFile(
       join(root, 'package.json'),
       JSON.stringify({ scripts: { dev: 'npx --no-install vite build' } }),
     )
     await expect(templates.inferRepository(root)).rejects.toThrow('Set --start')
-    expect(await templates.inferRepository(root, { start: 'node server.js' })).toMatchObject({
+    expect(
+      await templates.inferRepository(root, { start: 'node server.js' }),
+    ).toMatchObject({
       port: 3000,
       start: 'node server.js',
     })
@@ -82,7 +105,8 @@ test('repository import packages one committed tree and excludes local edits', a
   const source = await mkdtemp(join(tmpdir(), 'hermitbox-repo-original-'))
   const scratch = await mkdtemp(join(tmpdir(), 'hermitbox-repo-import-'))
   try {
-    const git = (args: string[]) => execFileSync('git', ['-C', source, ...args], { encoding: 'utf8' }).trim()
+    const git = (args: string[]) =>
+      execFileSync('git', ['-C', source, ...args], { encoding: 'utf8' }).trim()
     git(['init', '-q'])
     await writeFile(join(source, 'package.json'), '{"name":"committed"}')
     git(['add', 'package.json'])
@@ -102,7 +126,9 @@ test('repository import packages one committed tree and excludes local edits', a
     await writeFile(join(source, 'local-settings'), 'local')
     const result = await readRepository(source, scratch)
     expect(result.commit).toBe(commit)
-    expect(await Bun.file(join(result.tree, 'package.json')).json()).toEqual({ name: 'committed' })
+    expect(await Bun.file(join(result.tree, 'package.json')).json()).toEqual({
+      name: 'committed',
+    })
     expect(await readdir(result.tree)).toEqual(['package.json'])
   } finally {
     await rm(source, { recursive: true, force: true })
@@ -118,12 +144,17 @@ test('pyproject inference locates FastAPI and supports an independent install ov
       '[project]\nname="demo"\nversion="1"\ndependencies=["fastapi[standard]>=0.121"]\n',
     )
     await mkdir(join(path, 'app'))
-    await writeFile(join(path, 'app', 'main.py'), 'from fastapi import FastAPI\napp = FastAPI()')
+    await writeFile(
+      join(path, 'app', 'main.py'),
+      'from fastapi import FastAPI\napp = FastAPI()',
+    )
     const plan = await templates.inferRepository(path)
     expect(plan.from).toContain('python:3.12.')
     expect(plan.install).toContain('pip install .')
     expect(plan.start).toContain('uvicorn app.main:app')
-    expect((await templates.inferRepository(path, { install: 'uv sync' })).install).toBe('uv sync')
+    expect(
+      (await templates.inferRepository(path, { install: 'uv sync' })).install,
+    ).toBe('uv sync')
   } finally {
     await rm(path, { recursive: true, force: true })
   }
@@ -148,10 +179,20 @@ test('Dockerfile inference takes the final stage and its last command', async ()
     )
     const image = `example.invalid/project@sha256:${'1'.repeat(64)}`
     const plan = await templates.inferRepository(path, { image })
-    expect(plan).toMatchObject({ from: image, port: 4321, start: "'node' 'server.js'" })
-    expect((await templates.inferRepository(path, { image, port: 8001, start: 'override' })).start).toBe(
-      'override',
-    )
+    expect(plan).toMatchObject({
+      from: image,
+      port: 4321,
+      start: "'node' 'server.js'",
+    })
+    expect(
+      (
+        await templates.inferRepository(path, {
+          image,
+          port: 8001,
+          start: 'override',
+        })
+      ).start,
+    ).toBe('override')
   } finally {
     await rm(path, { recursive: true, force: true })
   }
@@ -159,14 +200,21 @@ test('Dockerfile inference takes the final stage and its last command', async ()
 
 test('Dockerfile distinguishes a staged CMD from an inherited command and shell entrypoints', () => {
   const base = 'FROM node:24\nCMD ["server.js"]\n'
-  expect(finalStage(`${base}ENTRYPOINT ["node"]`)?.start).toBe("'node' 'server.js'")
-  expect(finalStage('FROM node:24 AS proto\nCMD ["old.js"]\nFROM proto\nENTRYPOINT ["node"]')?.start).toBe(
-    "'node'",
+  expect(finalStage(`${base}ENTRYPOINT ["node"]`)?.start).toBe(
+    "'node' 'server.js'",
   )
-  expect(finalStage(`${base}ENTRYPOINT node standalone.js`)?.start).toBe('node standalone.js')
-  expect(finalStage('FROM node:24\nENTRYPOINT node standalone.js\nCMD ["ignored"]')?.start).toBe(
+  expect(
+    finalStage(
+      'FROM node:24 AS proto\nCMD ["old.js"]\nFROM proto\nENTRYPOINT ["node"]',
+    )?.start,
+  ).toBe("'node'")
+  expect(finalStage(`${base}ENTRYPOINT node standalone.js`)?.start).toBe(
     'node standalone.js',
   )
+  expect(
+    finalStage('FROM node:24\nENTRYPOINT node standalone.js\nCMD ["ignored"]')
+      ?.start,
+  ).toBe('node standalone.js')
 })
 
 test('manifest-free Docker projects use the HTTP client present in known runtime images', async () => {
@@ -178,13 +226,22 @@ test('manifest-free Docker projects use the HTTP client present in known runtime
       [images.python, 'python'],
       [unknown, 'sh'],
     ] as const) {
-      await writeFile(join(path, 'Dockerfile'), `FROM ${image}\nEXPOSE 4322\nCMD ["./serve"]\n`)
+      await writeFile(
+        join(path, 'Dockerfile'),
+        `FROM ${image}\nEXPOSE 4322\nCMD ["./serve"]\n`,
+      )
       const plan = await templates.inferRepository(path)
       expect(plan.stack).toBe('container')
       expect(plan.from).toBe(image)
       expect(repositoryPreviewCheck(plan)[0]).toBe(client)
-      expect(repositoryPreviewCheck(plan).join(' ')).toContain('http://127.0.0.1:4322/')
-      expect(repositoryPreviewCheck(plan, 'project-check')).toEqual(['sh', '-c', 'project-check'])
+      expect(repositoryPreviewCheck(plan).join(' ')).toContain(
+        'http://127.0.0.1:4322/',
+      )
+      expect(repositoryPreviewCheck(plan, 'project-check')).toEqual([
+        'sh',
+        '-c',
+        'project-check',
+      ])
       expect(plan.shellProbe).toBe(image === unknown)
       expect(plan.python).toBe(false)
     }
@@ -205,11 +262,23 @@ test('Python repository readiness reaches the local application with a proxy con
     },
   })
   try {
-    await writeFile(join(path, 'pyproject.toml'), '[project]\nname="fixture"\nversion="1"\n')
-    const plan = await templates.inferRepository(path, { start: 'python app.py', port: app.port })
+    await writeFile(
+      join(path, 'pyproject.toml'),
+      '[project]\nname="fixture"\nversion="1"\n',
+    )
+    const plan = await templates.inferRepository(path, {
+      start: 'python app.py',
+      port: app.port,
+    })
     const proxy = 'http://127.0.0.1:0/'
     const child = Bun.spawn(repositoryPreviewCheck(plan), {
-      env: { ...Bun.env, HTTP_PROXY: proxy, http_proxy: proxy, NO_PROXY: '', no_proxy: '' },
+      env: {
+        ...Bun.env,
+        HTTP_PROXY: proxy,
+        http_proxy: proxy,
+        NO_PROXY: '',
+        no_proxy: '',
+      },
     })
     const stop = setTimeout(() => child.kill(), 4000)
     try {

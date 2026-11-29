@@ -30,11 +30,17 @@ impl Manager {
         // running while its suspension says asleep.
         let asleep = running
             && self.suspension(&record.id).suspended()
-            && self.observe(record).await?.is_some_and(|info| info.status == ContainerStatus::Paused);
+            && self
+                .observe(record)
+                .await?
+                .is_some_and(|info| info.status == ContainerStatus::Paused);
         let running = running && !asleep;
         let _reservation = if running {
             self.state.lock().unwrap().copying.insert(record.id.clone());
-            Some(Reservation { state: self.state.clone(), id: record.id.clone() })
+            Some(Reservation {
+                state: self.state.clone(),
+                id: record.id.clone(),
+            })
         } else {
             None
         };
@@ -50,7 +56,11 @@ impl Manager {
                         .await,
                 )?;
             }
-            self.note(runtime.data_copy_lease(record.id.as_str(), &self.store.data_dir(&record.id)).await)
+            self.note(
+                runtime
+                    .data_copy_lease(record.id.as_str(), &self.store.data_dir(&record.id))
+                    .await,
+            )
         }
         .await;
         let result = match lease {
@@ -94,7 +104,10 @@ impl Manager {
             if let Err(problem) = resume {
                 self.set_issue(
                     &record.id,
-                    Issue::new(IssueCode::RuntimeUnavailable, format!("Data copy did not resume compute: {problem}")),
+                    Issue::new(
+                        IssueCode::RuntimeUnavailable,
+                        format!("Data copy did not resume compute: {problem}"),
+                    ),
                 );
                 return result.and(Err(problem));
             }

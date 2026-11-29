@@ -27,7 +27,11 @@ pub(super) async fn connect(
     let expires = view.expires_at.min(claims.expires_at);
     let remaining = expires - crate::telemetry::now();
     if remaining <= 0 {
-        return Err(Failure(StatusCode::UNAUTHORIZED, "expired", "SSH access expired".into()));
+        return Err(Failure(
+            StatusCode::UNAUTHORIZED,
+            "expired",
+            "SSH access expired".into(),
+        ));
     }
     let mut upstream = tokio::time::timeout(
         crate::ports::FORWARD_CONNECT_TIMEOUT,
@@ -61,7 +65,10 @@ async fn relay(socket: WebSocket, upstream: TcpStream, remaining: Duration) {
                 if count == 0 {
                     return Ok::<(), std::io::Error>(());
                 }
-                outgoing.send(Message::Binary(bytes[..count].to_vec().into())).await.map_err(std::io::Error::other)?;
+                outgoing
+                    .send(Message::Binary(bytes[..count].to_vec().into()))
+                    .await
+                    .map_err(std::io::Error::other)?;
             }
         };
         let from_client = async {
@@ -70,7 +77,9 @@ async fn relay(socket: WebSocket, upstream: TcpStream, remaining: Duration) {
                     Message::Binary(bytes) => writer.write_all(&bytes).await?,
                     Message::Close(_) => break,
                     Message::Ping(_) | Message::Pong(_) => {}
-                    Message::Text(_) => return Err(std::io::Error::other("SSH requires binary frames")),
+                    Message::Text(_) => {
+                        return Err(std::io::Error::other("SSH requires binary frames"));
+                    }
                 }
             }
             Ok::<(), std::io::Error>(())
@@ -109,16 +118,31 @@ mod tests {
             }),
         );
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
-        let mut request = format!("ws://{}/socket", listener.local_addr().unwrap()).into_client_request().unwrap();
-        request
-            .headers_mut()
-            .insert(axum::http::header::SEC_WEBSOCKET_PROTOCOL, crate::contract::WEBSOCKET_PROTOCOL.parse().unwrap());
+        let mut request = format!("ws://{}/socket", listener.local_addr().unwrap())
+            .into_client_request()
+            .unwrap();
+        request.headers_mut().insert(
+            axum::http::header::SEC_WEBSOCKET_PROTOCOL,
+            crate::contract::WEBSOCKET_PROTOCOL.parse().unwrap(),
+        );
         let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
         let (mut socket, response) = connect_async(request).await.unwrap();
-        assert_eq!(response.headers()[axum::http::header::SEC_WEBSOCKET_PROTOCOL], crate::contract::WEBSOCKET_PROTOCOL);
-        assert_eq!(socket.next().await.unwrap().unwrap().into_data(), b"early\0bytes".as_slice());
-        socket.send(ClientMessage::Binary(b"opaque\0\xff".to_vec().into())).await.unwrap();
-        assert_eq!(socket.next().await.unwrap().unwrap().into_data(), b"opaque\0\xff".as_slice());
+        assert_eq!(
+            response.headers()[axum::http::header::SEC_WEBSOCKET_PROTOCOL],
+            crate::contract::WEBSOCKET_PROTOCOL
+        );
+        assert_eq!(
+            socket.next().await.unwrap().unwrap().into_data(),
+            b"early\0bytes".as_slice()
+        );
+        socket
+            .send(ClientMessage::Binary(b"opaque\0\xff".to_vec().into()))
+            .await
+            .unwrap();
+        assert_eq!(
+            socket.next().await.unwrap().unwrap().into_data(),
+            b"opaque\0\xff".as_slice()
+        );
         tokio::time::timeout(Duration::from_secs(3), async {
             while let Some(frame) = socket.next().await {
                 if frame.unwrap().is_close() {

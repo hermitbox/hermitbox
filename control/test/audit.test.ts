@@ -10,22 +10,37 @@ test.skipIf(!hasDatabase)(
   async () => {
     await withControl(
       async (control) => {
-        const send = (origin: string, path: string, key: string, method = 'GET', body?: unknown) =>
+        const send = (
+          origin: string,
+          path: string,
+          key: string,
+          method = 'GET',
+          body?: unknown,
+        ) =>
           fetch(new URL(path, origin), {
             method,
             headers: {
-              authorization: 'Bearer ' + key,
+              authorization: `Bearer ${key}`,
               'content-type': 'application/json',
               'x-forwarded-for': '203.0.113.33',
             },
             ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
           })
-        const created = await send(control.operatorUrl, '/operator/v1/projects', operatorToken, 'POST', {
-          name: 'Audit project',
-          key: true,
-        })
+        const created = await send(
+          control.operatorUrl,
+          '/operator/v1/projects',
+          operatorToken,
+          'POST',
+          {
+            name: 'Audit project',
+            key: true,
+          },
+        )
         expect(created.status).toBe(201)
-        const project = (await created.json()) as { id: string; key: { id: string; key: string } }
+        const project = (await created.json()) as {
+          id: string
+          key: { id: string; key: string }
+        }
         expect(project.key.id).toBeString()
         const made = await send(
           control.apiUrl,
@@ -41,13 +56,25 @@ test.skipIf(!hasDatabase)(
         )
         // A fleet without nodes refuses placement, but preserves the admitted sandbox record.
         expect([201, 503]).toContain(made.status)
-        const audit = await send(control.apiUrl, '/v1/audit?limit=100', project.key.key)
+        const audit = await send(
+          control.apiUrl,
+          '/v1/audit?limit=100',
+          project.key.key,
+        )
         expect(audit.status).toBe(200)
         const text = await audit.text()
-        for (const secret of [apiKey, operatorToken, project.key.key, 'never-store-this', '203.0.113.33'])
+        for (const secret of [
+          apiKey,
+          operatorToken,
+          project.key.key,
+          'never-store-this',
+          '203.0.113.33',
+        ])
           expect(text).not.toContain(secret)
         const records = JSON.parse(text).events
-        const create = records.find((event: { route: string }) => event.route === '/v1/sandboxes')
+        const create = records.find(
+          (event: { route: string }) => event.route === '/v1/sandboxes',
+        )
         expect(create).toMatchObject({
           actor: 'project_key',
           keyId: project.key.id,
@@ -59,13 +86,22 @@ test.skipIf(!hasDatabase)(
         expect(create.at).toBe(new Date(create.at).toISOString())
         expect(create.sandbox).toMatch(/^[0-9a-f-]{36}$/)
         expect(
-          (await control.sandboxes.db.execute(sql`SELECT project FROM sandboxes WHERE id=${create.sandbox}`))
-            .rows,
+          (
+            await control.sandboxes.db.execute(
+              sql`SELECT project FROM sandboxes WHERE id=${create.sandbox}`,
+            )
+          ).rows,
         ).toEqual([{ project: project.id }])
-        const extra = await send(control.operatorUrl, '/fleet/v1/keys', operatorToken, 'POST', {
-          project: project.id,
-          name: 'temporary',
-        })
+        const extra = await send(
+          control.operatorUrl,
+          '/fleet/v1/keys',
+          operatorToken,
+          'POST',
+          {
+            project: project.id,
+            name: 'temporary',
+          },
+        )
         expect(extra.status).toBe(201)
         const extraKey = (await extra.json()).id
         const revoked = await send(
@@ -76,7 +112,13 @@ test.skipIf(!hasDatabase)(
         )
         expect(await revoked.json()).toEqual({ existed: true })
         const operator = (
-          await (await send(control.operatorUrl, '/operator/v1/audit?limit=100', operatorToken)).json()
+          await (
+            await send(
+              control.operatorUrl,
+              '/operator/v1/audit?limit=100',
+              operatorToken,
+            )
+          ).json()
         ).events
         expect(operator).toContainEqual(
           expect.objectContaining({
@@ -97,11 +139,19 @@ test.skipIf(!hasDatabase)(
           }),
         )
         const page = (
-          await (await send(control.apiUrl, `/v1/audit?before=${create.id}&limit=1`, project.key.key)).json()
+          await (
+            await send(
+              control.apiUrl,
+              `/v1/audit?before=${create.id}&limit=1`,
+              project.key.key,
+            )
+          ).json()
         ).events
         expect(page).toHaveLength(1)
         expect(BigInt(page[0].id)).toBeLessThan(BigInt(create.id))
-        const other = await (await send(control.apiUrl, `/v1/audit?project=${project.id}`, apiKey)).text()
+        const other = await (
+          await send(control.apiUrl, `/v1/audit?project=${project.id}`, apiKey)
+        ).text()
         expect(other).not.toContain(project.key.id)
         await control.sandboxes.db.execute(
           sql`UPDATE audit_events SET at=now()-interval '3 days' WHERE key_id=${project.key.id}`,
@@ -128,21 +178,31 @@ test.skipIf(!hasDatabase)(
   },
 )
 
-test.skipIf(!hasDatabase)('a rejected create has no audit sandbox before admission', async () => {
-  await withControl(async (control) => {
-    const headers = { authorization: `Bearer ${apiKey}`, 'content-type': 'application/json' }
-    const rejected = await fetch(new URL('/v1/sandboxes', control.apiUrl), {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({ image: 'one', template: 'nextjs' }),
+test.skipIf(!hasDatabase)(
+  'a rejected create has no audit sandbox before admission',
+  async () => {
+    await withControl(async (control) => {
+      const headers = {
+        authorization: `Bearer ${apiKey}`,
+        'content-type': 'application/json',
+      }
+      const rejected = await fetch(new URL('/v1/sandboxes', control.apiUrl), {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ image: 'one', template: 'nextjs' }),
+      })
+      expect(rejected.status).toBe(422)
+      const history = await (
+        await fetch(new URL('/v1/audit', control.apiUrl), { headers })
+      ).json()
+      expect(
+        history.events.find(
+          (record: { route: string }) => record.route === '/v1/sandboxes',
+        ),
+      ).toMatchObject({ sandbox: null, status: 422 })
     })
-    expect(rejected.status).toBe(422)
-    const history = await (await fetch(new URL('/v1/audit', control.apiUrl), { headers })).json()
-    expect(
-      history.events.find((record: { route: string }) => record.route === '/v1/sandboxes'),
-    ).toMatchObject({ sandbox: null, status: 422 })
-  })
-})
+  },
+)
 
 test.skipIf(!hasDatabase)(
   'audit admission gates mutations and completion preserves a committed response',
@@ -152,7 +212,10 @@ test.skipIf(!hasDatabase)(
       const create = (name: string) =>
         fetch(new URL('/operator/v1/projects', control.operatorUrl), {
           method: 'POST',
-          headers: { authorization: `Bearer ${operatorToken}`, 'content-type': 'application/json' },
+          headers: {
+            authorization: `Bearer ${operatorToken}`,
+            'content-type': 'application/json',
+          },
           body: JSON.stringify({ name, key: true }),
         })
       await db.execute(
@@ -167,7 +230,11 @@ test.skipIf(!hasDatabase)(
       )
       expect((await create('Before admission')).status).toBe(500)
       expect(
-        (await db.execute(sql`SELECT id FROM projects WHERE name='Before admission'`)).rows,
+        (
+          await db.execute(
+            sql`SELECT id FROM projects WHERE name='Before admission'`,
+          )
+        ).rows,
       ).toHaveLength(0)
       await db.execute(sql.raw('DROP TRIGGER no_admission ON audit_events'))
       await db.execute(
@@ -176,11 +243,19 @@ test.skipIf(!hasDatabase)(
         ),
       )
       const result = await create('After admission')
-      expect((await db.execute(sql`SELECT id FROM projects WHERE name='After admission'`)).rows).toHaveLength(
-        1,
-      )
       expect(
-        (await db.execute(sql`SELECT status FROM audit_events WHERE route='/operator/v1/projects'`)).rows,
+        (
+          await db.execute(
+            sql`SELECT id FROM projects WHERE name='After admission'`,
+          )
+        ).rows,
+      ).toHaveLength(1)
+      expect(
+        (
+          await db.execute(
+            sql`SELECT status FROM audit_events WHERE route='/operator/v1/projects'`,
+          )
+        ).rows,
       ).toEqual([{ status: null }])
       expect(result.status).toBe(201)
       expect((await result.json()).key.key).toBeString()

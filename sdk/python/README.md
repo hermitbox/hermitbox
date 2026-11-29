@@ -20,7 +20,7 @@ commands, stream output, transfer files, snapshot, and fork over the Hermitbox A
 On Python 3.12 or later:
 
 ```sh
-pip install https://github.com/hermitbox/hermitbox/releases/download/v0.2.0/hermitbox-0.2.0-py3-none-any.whl
+pip install https://github.com/hermitbox/hermitbox/releases/download/v0.2.1/hermitbox-0.2.1-py3-none-any.whl
 ```
 
 Set `HERMITBOX_API_URL` and `HERMITBOX_API_KEY` to the values the installer printed.
@@ -28,15 +28,10 @@ Set `HERMITBOX_API_URL` and `HERMITBOX_API_KEY` to the values the installer prin
 ## Quickstart
 
 ```python
-import os
-
 from hermitbox import Hermitbox
 
-# Connect with the URL and key the installer printed.
-with Hermitbox(
-    url=os.environ['HERMITBOX_API_URL'],
-    key=os.environ['HERMITBOX_API_KEY'],
-) as hb:
+# Connect with HERMITBOX_API_URL and HERMITBOX_API_KEY from the environment.
+with Hermitbox() as hb:
     # Create a container sandbox that sleeps after ten idle minutes.
     box = hb.sandbox(image='node:22', idle='10m')
 

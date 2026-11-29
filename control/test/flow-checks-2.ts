@@ -11,7 +11,11 @@ import { FleetStore } from '../src/archive-transport.ts'
 import { SECOND_MS } from '../src/durations.ts'
 import { decodeHandle } from '../src/handle.ts'
 import { THRESHOLDS } from '../src/health.ts'
-import { type NodeClient, NodeRefused, NodeUnreachable } from '../src/node-client.ts'
+import {
+  type NodeClient,
+  NodeRefused,
+  NodeUnreachable,
+} from '../src/node-client.ts'
 import { DEFAULTS } from '../src/placement.ts'
 import { drain } from '../src/registry.ts'
 import { FleetRuntime } from '../src/runtime-engine.ts'
@@ -25,11 +29,20 @@ export function registerFlows2(ctx: ReturnType<typeof flowContext>) {
   test('7. a snapshot, its upload, its deletion, and what upkeep deletes once the store answers', async () => {
     await ctx.region('backup', 1)
     const key = ctx.server()
-    const handle = await ctx.runtime.ensureProvisioned(key, { regionKey: 'backup' }, ctx.SPEC, ctx.quiet)
+    const handle = await ctx.runtime.ensureProvisioned(
+      key,
+      { regionKey: 'backup' },
+      ctx.SPEC,
+      ctx.quiet,
+    )
     const since = ctx.nodes.calls.length
     const taken = await ctx.runtime.snapshot(handle)
     // Its upload runs on its own once the snapshot is taken.
-    for (let i = 0; i < 100 && (await ctx.archives(key))[0]?.status !== 'ready'; i++)
+    for (
+      let i = 0;
+      i < 100 && (await ctx.archives(key))[0]?.status !== 'ready';
+      i++
+    )
       await new Promise((resolve) => setTimeout(resolve, 0.02 * SECOND_MS))
     const [row] = await ctx.archives(key)
     if (row === undefined) throw new Error('no archive')
@@ -71,8 +84,12 @@ export function registerFlows2(ctx: ReturnType<typeof flowContext>) {
       object_key: `fleet/test/${key}/${row.id}.tar.gz`,
     })
     expect((await ctx.archives(key))[0]?.local_deleted_at).not.toBeNull()
-    expect(ctx.logs.map((l) => l.message)).toContain('snapshot copies left for upkeep')
-    expect(await ctx.runtime.goneSnapshots([taken.snapshot])).toEqual(new Set([taken.snapshot]))
+    expect(ctx.logs.map((l) => l.message)).toContain(
+      'snapshot copies left for upkeep',
+    )
+    expect(await ctx.runtime.goneSnapshots([taken.snapshot])).toEqual(
+      new Set([taken.snapshot]),
+    )
     await ctx.runtime.dropDeletedCopies()
     expect(ctx.stored(key)).toHaveLength(1)
     ctx.store.failing = false
@@ -91,7 +108,12 @@ export function registerFlows2(ctx: ReturnType<typeof flowContext>) {
     const since = ctx.nodes.calls.length
     const after = await ctx.lastEvent()
     const { sink, seen } = ctx.recorder()
-    const moved = await ctx.runtime.relocate(handle, { regionKey: 'planned' }, ctx.SPEC, sink)
+    const moved = await ctx.runtime.relocate(
+      handle,
+      { regionKey: 'planned' },
+      ctx.SPEC,
+      sink,
+    )
     expect(await ctx.callsSince(since)).toEqual([
       `${fromName} GET /v1/workloads/${key} e- t-`,
       `${fromName} POST /v1/workloads/${key}/stop e1 t${TEARDOWN_MS}`,
@@ -167,11 +189,19 @@ export function registerFlows2(ctx: ReturnType<typeof flowContext>) {
     })
     const since = ctx.nodes.calls.length
     const after = await ctx.lastEvent()
-    const moved = ctx.runtime.relocate(handle, { regionKey: 'no-room-after' }, ctx.SPEC, ctx.quiet)
+    const moved = ctx.runtime.relocate(
+      handle,
+      { regionKey: 'no-room-after' },
+      ctx.SPEC,
+      ctx.quiet,
+    )
     await expect(moved).rejects.toBeInstanceOf(RuntimeFull)
     // Every node is considered, in name order: the one it was asked to go to is draining now.
     const toName = await ctx.nameOf(to.id)
-    const others = await rows<{ name: string }>(ctx.db, sql`SELECT name FROM fleet_nodes ORDER BY name`)
+    const others = await rows<{ name: string }>(
+      ctx.db,
+      sql`SELECT name FROM fleet_nodes ORDER BY name`,
+    )
     const reasons = others.map(({ name }) =>
       name === fromName
         ? `${name}: excluded`
@@ -179,7 +209,9 @@ export function registerFlows2(ctx: ReturnType<typeof flowContext>) {
           ? `${name}: lifecycle draining`
           : `${name}: not the node asked for`,
     )
-    await expect(moved).rejects.toThrow(`The fleet runtime has no room: ${reasons.join('; ')}`)
+    await expect(moved).rejects.toThrow(
+      `The fleet runtime has no room: ${reasons.join('; ')}`,
+    )
     expect(await ctx.callsSince(since)).toEqual([
       `${fromName} GET /v1/workloads/${key} e- t-`,
       `${fromName} POST /v1/workloads/${key}/stop e1 t${TEARDOWN_MS}`,
@@ -200,7 +232,9 @@ export function registerFlows2(ctx: ReturnType<typeof flowContext>) {
       { epoch: '1', node_id: from.id, reason: 'placed', end_reason: null },
     ])
     expect(await ctx.kinds(key, after)).toEqual(['move.exported'])
-    expect(await ctx.archives(key)).toMatchObject([{ purpose: 'move', status: 'deleted', object_key: null }])
+    expect(await ctx.archives(key)).toMatchObject([
+      { purpose: 'move', status: 'deleted', object_key: null },
+    ])
     expect(ctx.stored(key)).toEqual([])
     expect(ctx.nodes.copies.get(`${from.id}/${key}`)).toMatchObject({
       epoch: 1,
@@ -224,7 +258,9 @@ export function registerFlows2(ctx: ReturnType<typeof flowContext>) {
       node: refused.to.id,
       epoch: 2,
     })
-    expect((await ctx.callsSince(since)).filter((c) => c.startsWith(fromName))).toEqual([
+    expect(
+      (await ctx.callsSince(since)).filter((c) => c.startsWith(fromName)),
+    ).toEqual([
       `${fromName} GET /v1/workloads/${refused.key} e- t-`,
       `${fromName} POST /v1/workloads/${refused.key}/stop e1 t${TEARDOWN_MS}`,
       `${fromName} POST /v1/workloads/${refused.key}/export e1 t${TRANSFER_MS}`,
@@ -245,14 +281,26 @@ export function registerFlows2(ctx: ReturnType<typeof flowContext>) {
     ctx.nodes.once(/^POST .*\/fence$/, async () => {
       throw new NodeUnreachable('timeout', 'no answer')
     })
-    await ctx.runtime.relocate(unreachable.handle, { regionKey: 'fence-unreachable' }, ctx.SPEC, ctx.quiet)
-    expect(ctx.logs.at(-1)?.message).toBe('move left its source copy for upkeep')
+    await ctx.runtime.relocate(
+      unreachable.handle,
+      { regionKey: 'fence-unreachable' },
+      ctx.SPEC,
+      ctx.quiet,
+    )
+    expect(ctx.logs.at(-1)?.message).toBe(
+      'move left its source copy for upkeep',
+    )
     const broken = await ctx.moving('fence-broken')
     ctx.nodes.once(/^POST .*\/fence$/, async () => {
       throw new Error('a bug')
     })
     await expect(
-      ctx.runtime.relocate(broken.handle, { regionKey: 'fence-broken' }, ctx.SPEC, ctx.quiet),
+      ctx.runtime.relocate(
+        broken.handle,
+        { regionKey: 'fence-broken' },
+        ctx.SPEC,
+        ctx.quiet,
+      ),
     ).rejects.toThrow('a bug')
     expect(await ctx.placement(broken.key)).toMatchObject({
       node_id: broken.to.id,
@@ -263,7 +311,12 @@ export function registerFlows2(ctx: ReturnType<typeof flowContext>) {
   test('11. a restore in place: a new epoch, the copy stopped, filled from its local snapshot, started', async () => {
     const [n] = (await ctx.region('restore', 1)) as [EnrolledNode]
     const key = ctx.server()
-    const handle = await ctx.runtime.ensureProvisioned(key, { regionKey: 'restore' }, ctx.SPEC, ctx.quiet)
+    const handle = await ctx.runtime.ensureProvisioned(
+      key,
+      { regionKey: 'restore' },
+      ctx.SPEC,
+      ctx.quiet,
+    )
     const snap = await ctx.snapshotOn(n.id, key, null)
     const since = ctx.nodes.calls.length
     const after = await ctx.lastEvent()
@@ -299,12 +352,19 @@ export function registerFlows2(ctx: ReturnType<typeof flowContext>) {
       'placement.restored',
     ])
     // The old handle names a placement that is gone.
-    await expect(ctx.runtime.stop(handle)).rejects.toThrow('This handle is for epoch 1; the server is at 2')
+    await expect(ctx.runtime.stop(handle)).rejects.toThrow(
+      'This handle is for epoch 1; the server is at 2',
+    )
   })
   test('12. a release deletes its copy and keeps its backups; a destroy deletes everything', async () => {
     const [n] = (await ctx.region('letting-go', 1)) as [EnrolledNode]
     const key = ctx.server()
-    const handle = await ctx.runtime.ensureProvisioned(key, { regionKey: 'letting-go' }, ctx.SPEC, ctx.quiet)
+    const handle = await ctx.runtime.ensureProvisioned(
+      key,
+      { regionKey: 'letting-go' },
+      ctx.SPEC,
+      ctx.quiet,
+    )
     const objectKey = `fleet/test/${key}/kept`
     const snap = await ctx.snapshotOn(n.id, key, objectKey)
     await ctx.pulse(n)
@@ -348,10 +408,17 @@ export function registerFlows2(ctx: ReturnType<typeof flowContext>) {
     expect(await ctx.history(key)).toEqual([
       { epoch: '1', node_id: n.id, reason: 'placed', end_reason: 'released' },
     ])
-    expect(await ctx.archives(key)).toMatchObject([{ status: 'deleted', object_key: objectKey }])
+    expect(await ctx.archives(key)).toMatchObject([
+      { status: 'deleted', object_key: objectKey },
+    ])
     expect(ctx.stored(key)).toEqual([])
-    expect(await ctx.kinds(key, after)).toEqual(['placement.released', 'placement.destroyed'])
-    expect((await ctx.eventData('placement.destroyed', key)).map((e) => e.data)).toEqual([{ nodes: [n.id] }])
+    expect(await ctx.kinds(key, after)).toEqual([
+      'placement.released',
+      'placement.destroyed',
+    ])
+    expect(
+      (await ctx.eventData('placement.destroyed', key)).map((e) => e.data),
+    ).toEqual([{ nodes: [n.id] }])
   })
   test('14. a fork restores from a snapshot where it lies on its node, and from the store elsewhere', async () => {
     await ctx.region('fork-near', 2)
@@ -364,7 +431,11 @@ export function registerFlows2(ctx: ReturnType<typeof flowContext>) {
       ctx.quiet,
     )
     const sourceNode = decodeHandle(placed).node ?? ''
-    const snap = await ctx.snapshotOn(sourceNode, source, `fleet/test/${source}/fork.tar.gz`)
+    const snap = await ctx.snapshotOn(
+      sourceNode,
+      source,
+      `fleet/test/${source}/fork.tar.gz`,
+    )
     const near = ctx.server()
     const since = ctx.nodes.calls.length
     const forked = await ctx.runtime.restore(
@@ -374,9 +445,15 @@ export function registerFlows2(ctx: ReturnType<typeof flowContext>) {
       ctx.quiet,
     )
     expect(decodeHandle(forked).node).toBe(sourceNode)
-    const restores = ctx.nodes.calls.slice(since).filter((c) => c.path === `/v1/workloads/${near}/restore`)
-    expect(restores.map((c) => c.body)).toEqual([{ fork: { workload: source, snapshot: snap.id } }])
-    expect(ctx.nodes.calls.slice(since).some((c) => c.path.endsWith('/upload'))).toBe(false)
+    const restores = ctx.nodes.calls
+      .slice(since)
+      .filter((c) => c.path === `/v1/workloads/${near}/restore`)
+    expect(restores.map((c) => c.body)).toEqual([
+      { fork: { workload: source, snapshot: snap.id } },
+    ])
+    expect(
+      ctx.nodes.calls.slice(since).some((c) => c.path.endsWith('/upload')),
+    ).toBe(false)
     const far = ctx.server()
     const away = ctx.nodes.calls.length
     const copied = await ctx.runtime.restore(
@@ -386,32 +463,55 @@ export function registerFlows2(ctx: ReturnType<typeof flowContext>) {
       ctx.quiet,
     )
     expect(decodeHandle(copied).node).toBe(y.id)
-    const fromStore = ctx.nodes.calls.slice(away).filter((c) => c.path === `/v1/workloads/${far}/restore`)
-    expect(fromStore.map((c) => Object.keys(c.body as object))).toEqual([['url']])
+    const fromStore = ctx.nodes.calls
+      .slice(away)
+      .filter((c) => c.path === `/v1/workloads/${far}/restore`)
+    expect(fromStore.map((c) => Object.keys(c.body as object))).toEqual([
+      ['url'],
+    ])
   })
   test('a lost completed fork reply recovers the same durable placement and epoch', async () => {
     const [node] = (await ctx.region('fork-reply-lost', 1)) as [EnrolledNode]
     const source = ctx.server()
-    await ctx.runtime.ensureProvisioned(source, { regionKey: 'fork-reply-lost' }, ctx.SPEC, ctx.quiet)
+    await ctx.runtime.ensureProvisioned(
+      source,
+      { regionKey: 'fork-reply-lost' },
+      ctx.SPEC,
+      ctx.quiet,
+    )
     const snapshot = await ctx.snapshotOn(node.id, source, null)
     const target = ctx.server()
-    const handle = await ctx.runtime.adopt(target, { regionKey: 'fork-reply-lost' }, ctx.SPEC)
+    const handle = await ctx.runtime.adopt(
+      target,
+      { regionKey: 'fork-reply-lost' },
+      ctx.SPEC,
+    )
     const from = { kind: 'snapshot' as const, snapshot: snapshot.handle }
     const before = ctx.nodes.calls.length
     let completedReply: unknown
-    ctx.nodes.once(new RegExp(`^POST /v1/workloads/${target}/restore$`), async (answer) => {
-      completedReply = answer()
-      const copy = ctx.nodes.copies.get(`${node.id}/${target}`)
-      if (copy === undefined) throw new Error('fork target is missing')
-      copy.state = 'suspended'
-      throw new NodeUnreachable('timeout', 'the completed restore reply was lost')
-    })
-    await expect(ctx.runtime.restore(handle, from, ctx.SPEC, ctx.quiet)).rejects.toBeInstanceOf(
-      NodeUnreachable,
+    ctx.nodes.once(
+      new RegExp(`^POST /v1/workloads/${target}/restore$`),
+      async (answer) => {
+        completedReply = answer()
+        const copy = ctx.nodes.copies.get(`${node.id}/${target}`)
+        if (copy === undefined) throw new Error('fork target is missing')
+        copy.state = 'suspended'
+        throw new NodeUnreachable(
+          'timeout',
+          'the completed restore reply was lost',
+        )
+      },
     )
+    await expect(
+      ctx.runtime.restore(handle, from, ctx.SPEC, ctx.quiet),
+    ).rejects.toBeInstanceOf(NodeUnreachable)
     expect(completedReply).toMatchObject({ sizeBytes: 5, entries: 1 })
     const interrupted = await ctx.placement(target)
-    expect(interrupted).toMatchObject({ node_id: node.id, state: 'placing', completing: 'restore' })
+    expect(interrupted).toMatchObject({
+      node_id: node.id,
+      state: 'placing',
+      completing: 'restore',
+    })
     const epoch = Number(interrupted?.epoch)
     const history = await ctx.history(target)
     // A fresh control instance has only the durable placement and node reply contract. The
@@ -428,10 +528,16 @@ export function registerFlows2(ctx: ReturnType<typeof flowContext>) {
       log: () => {},
     })
     await fresh.refreshRegistry()
-    ctx.nodes.once(new RegExp(`^POST /v1/workloads/${target}/restore$`), async () => {
-      expect(ctx.nodes.copies.get(`${node.id}/${target}`)).toMatchObject({ epoch, state: 'suspended' })
-      return completedReply
-    })
+    ctx.nodes.once(
+      new RegExp(`^POST /v1/workloads/${target}/restore$`),
+      async () => {
+        expect(ctx.nodes.copies.get(`${node.id}/${target}`)).toMatchObject({
+          epoch,
+          state: 'suspended',
+        })
+        return completedReply
+      },
+    )
     const recovered = await fresh.restore(handle, from, ctx.SPEC, ctx.quiet)
     expect(decodeHandle(recovered)).toMatchObject({ node: node.id, epoch })
     expect(await ctx.placement(target)).toMatchObject({
@@ -449,12 +555,21 @@ export function registerFlows2(ctx: ReturnType<typeof flowContext>) {
       [node.id, epoch, { fork: { workload: source, snapshot: snapshot.id } }],
       [node.id, epoch, { fork: { workload: source, snapshot: snapshot.id } }],
     ])
-    expect(ctx.nodes.calls.slice(before).some((c) => c.path === `/v1/workloads/${target}/start`)).toBe(false)
+    expect(
+      ctx.nodes.calls
+        .slice(before)
+        .some((c) => c.path === `/v1/workloads/${target}/start`),
+    ).toBe(false)
   })
   test('13. a suspended copy whose resume does not come back goes on as a boot', async () => {
     const [n] = (await ctx.region('resume-hung', 1)) as [EnrolledNode]
     const key = ctx.server()
-    await ctx.runtime.ensureProvisioned(key, { regionKey: 'resume-hung' }, ctx.SPEC, ctx.quiet)
+    await ctx.runtime.ensureProvisioned(
+      key,
+      { regionKey: 'resume-hung' },
+      ctx.SPEC,
+      ctx.quiet,
+    )
     Object.assign(ctx.nodes.copies.get(`${n.id}/${key}`) ?? {}, {
       state: 'suspended',
     })
@@ -464,7 +579,12 @@ export function registerFlows2(ctx: ReturnType<typeof flowContext>) {
       resumed: false,
     }))
     const { sink, seen } = ctx.recorder()
-    await ctx.runtime.ensureProvisioned(key, { regionKey: 'resume-hung' }, ctx.SPEC, sink)
+    await ctx.runtime.ensureProvisioned(
+      key,
+      { regionKey: 'resume-hung' },
+      ctx.SPEC,
+      sink,
+    )
     expect(seen).toEqual(['allocating', 'handle e1', 'resuming', 'booting'])
   })
 }

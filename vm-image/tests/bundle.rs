@@ -30,11 +30,18 @@ async fn checked(tools: &FilesystemTools, disk: &std::path::Path) -> bool {
         file_bytes: std::fs::metadata(disk).unwrap().len(),
     };
     let scratch = disk.parent().and_then(std::path::Path::parent).unwrap();
-    tools.run(run, scratch, None, 64 * 1024).await.unwrap().status.success()
+    tools
+        .run(run, scratch, None, 64 * 1024)
+        .await
+        .unwrap()
+        .status
+        .success()
 }
 
 fn input(name: &str) -> PathBuf {
-    std::env::var_os(name).unwrap_or_else(|| panic!("Stage {name}")).into()
+    std::env::var_os(name)
+        .unwrap_or_else(|| panic!("Stage {name}"))
+        .into()
 }
 
 #[tokio::test]
@@ -57,16 +64,24 @@ async fn actual_bundle_acquires_whole_and_refuses_changed_inputs() {
     assert!(launcher.status.success());
     let capability: hermitbox_agent::bootstrap_capabilities::Capabilities =
         serde_json::from_slice(&launcher.stdout).unwrap();
-    assert_eq!(capability.vm_monitor_version, verified.bootstrap().metadata.vm_monitor_version);
+    assert_eq!(
+        capability.vm_monitor_version,
+        verified.bootstrap().metadata.vm_monitor_version
+    );
     assert!(capability.vm_shutdown_signals && verified.bootstrap().metadata.vm_shutdown_signals);
-    assert_eq!(capability.vm_service_port_base, hermitbox_agent::vm_boot::SERVICE_PORT_BASE);
+    assert_eq!(
+        capability.vm_service_port_base,
+        hermitbox_agent::vm_boot::SERVICE_PORT_BASE
+    );
     assert!(!verified.filesystems().identity().is_empty());
     forwarding(&root).await;
     writable_disk(verified.filesystems()).await;
     let directory = tempfile::tempdir().unwrap();
     let cache = directory.path().join("cache");
     let downloads = directory.path().join("downloads");
-    let listener = tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+    let listener = tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))
+        .await
+        .unwrap();
     artifact.url = format!("http://{}/bundle", listener.local_addr().unwrap());
     let router = axum::Router::new().route(
         "/bundle",
@@ -91,7 +106,9 @@ async fn actual_bundle_acquires_whole_and_refuses_changed_inputs() {
     wrong.sha256 = "0".repeat(artifact.sha256.len());
     assert!(Bundle::acquire(&cache, &downloads, &wrong).await.is_err());
     assert!(!cache.join(&wrong.sha256).exists());
-    let acquired = Bundle::acquire(&cache, &downloads, &artifact).await.unwrap();
+    let acquired = Bundle::acquire(&cache, &downloads, &artifact)
+        .await
+        .unwrap();
     assert!(Bundle::verified(acquired.root(), &artifact.manifest_sha256).is_ok());
     server.abort();
     // The published complete cache can be reused even while its source is unavailable.
@@ -128,34 +145,72 @@ async fn writable_disk(tools: &FilesystemTools) {
     let lease = temporary.path().join("monitor.lock");
     let size = 64 * 1024 * 1024;
     let timeout = Duration::from_secs(15);
-    let prepared = disk::prepare(tools, &root, &lease, size, timeout, 0).await.unwrap();
+    let prepared = disk::prepare(tools, &root, &lease, size, timeout, 0)
+        .await
+        .unwrap();
     assert!(prepared.created && !prepared.recovered);
     assert_eq!(prepared.path, root.join(disk::FILE));
     assert_eq!(fs::metadata(&prepared.path).unwrap().len(), size);
     let before = fs::metadata(&prepared.path).unwrap().ino();
     let original = sha256(fs::File::open(&prepared.path).unwrap()).unwrap();
-    let again = disk::prepare(tools, &root, &lease, size, timeout, 0).await.unwrap();
+    let again = disk::prepare(tools, &root, &lease, size, timeout, 0)
+        .await
+        .unwrap();
     assert!(!again.created && !again.recovered);
     assert_eq!(fs::metadata(&again.path).unwrap().ino(), before);
-    assert_eq!(sha256(fs::File::open(&again.path).unwrap()).unwrap(), original);
-    let lock = fs::OpenOptions::new().read(true).write(true).open(&lease).unwrap();
+    assert_eq!(
+        sha256(fs::File::open(&again.path).unwrap()).unwrap(),
+        original
+    );
+    let lock = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(&lease)
+        .unwrap();
     rustix::fs::flock(&lock, rustix::fs::FlockOperation::NonBlockingLockExclusive).unwrap();
-    assert!(matches!(disk::prepare(tools, &root, &lease, size, timeout, 0).await, Err(RuntimeError::Conflict(_))));
+    assert!(matches!(
+        disk::prepare(tools, &root, &lease, size, timeout, 0).await,
+        Err(RuntimeError::Conflict(_))
+    ));
     drop(lock);
-    assert!(disk::prepare(tools, &root, &lease, size + 1, timeout, 0).await.is_err());
-    assert!(disk::prepare(tools, &root, &lease, size, timeout, u64::MAX).await.is_err());
-    assert_eq!(sha256(fs::File::open(&again.path).unwrap()).unwrap(), original);
+    assert!(
+        disk::prepare(tools, &root, &lease, size + 1, timeout, 0)
+            .await
+            .is_err()
+    );
+    assert!(
+        disk::prepare(tools, &root, &lease, size, timeout, u64::MAX)
+            .await
+            .is_err()
+    );
+    assert_eq!(
+        sha256(fs::File::open(&again.path).unwrap()).unwrap(),
+        original
+    );
     fs::remove_file(&again.path).unwrap();
     let outside = temporary.path().join("outside");
     fs::write(&outside, b"outside the disk directory").unwrap();
     std::os::unix::fs::symlink(&outside, &again.path).unwrap();
-    assert!(disk::prepare(tools, &root, &lease, size, timeout, 0).await.is_err());
+    assert!(
+        disk::prepare(tools, &root, &lease, size, timeout, 0)
+            .await
+            .is_err()
+    );
     assert_eq!(fs::read(&outside).unwrap(), b"outside the disk directory");
     fs::remove_file(&again.path).unwrap();
-    let file = fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&again.path).unwrap();
+    let file = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&again.path)
+        .unwrap();
     file.set_len(size).unwrap();
     let corrupt = sha256(fs::File::open(&again.path).unwrap()).unwrap();
-    assert!(disk::prepare(tools, &root, &lease, size, timeout, 0).await.is_err());
+    assert!(
+        disk::prepare(tools, &root, &lease, size, timeout, 0)
+            .await
+            .is_err()
+    );
     assert_eq!(
         sha256(fs::File::open(&again.path).unwrap()).unwrap(),
         corrupt,
@@ -164,7 +219,12 @@ async fn writable_disk(tools: &FilesystemTools) {
     assert_eq!(fs::read_dir(&root).unwrap().count(), 1);
     fs::remove_file(&again.path).unwrap();
     let fixture = upstream_recovery_fixture();
-    let fixture_file = fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&again.path).unwrap();
+    let fixture_file = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&again.path)
+        .unwrap();
     use std::io::Write;
     (&fixture_file).write_all(&fixture).unwrap();
     fixture_file.sync_all().unwrap();
@@ -173,14 +233,23 @@ async fn writable_disk(tools: &FilesystemTools) {
     let old_digest = sha256(old.try_clone().unwrap()).unwrap();
     let before = old.metadata().unwrap().ino();
     assert!(!checked(tools, &again.path).await);
-    let recovered = disk::prepare(tools, &root, &lease, fixture.len() as u64, timeout, 0).await.unwrap();
+    let recovered = disk::prepare(tools, &root, &lease, fixture.len() as u64, timeout, 0)
+        .await
+        .unwrap();
     assert!(recovered.recovered && !recovered.created);
     assert_ne!(fs::metadata(&recovered.path).unwrap().ino(), before);
     use std::io::{Seek, SeekFrom};
     let mut old = old;
     old.seek(SeekFrom::Start(0)).unwrap();
-    assert_eq!(sha256(old).unwrap(), old_digest, "The old inode must stay intact during recovery");
-    assert_ne!(sha256(fs::File::open(&recovered.path).unwrap()).unwrap(), old_digest);
+    assert_eq!(
+        sha256(old).unwrap(),
+        old_digest,
+        "The old inode must stay intact during recovery"
+    );
+    assert_ne!(
+        sha256(fs::File::open(&recovered.path).unwrap()).unwrap(),
+        old_digest
+    );
     assert!(checked(tools, &recovered.path).await);
     println!(
         "Actual filesystems: ext4 create/reuse, active lease and unsafe input refusals, failed recovery preservation and staged upstream-fixture repair passed"
@@ -188,25 +257,40 @@ async fn writable_disk(tools: &FilesystemTools) {
 }
 
 fn upstream_recovery_fixture() -> Vec<u8> {
-    let inputs: serde_json::Value =
-        serde_json::from_str(include_str!("../../templates/vm-tools/filesystem-inputs.json")).unwrap();
+    let inputs: serde_json::Value = serde_json::from_str(include_str!(
+        "../../templates/vm-tools/filesystem-inputs.json"
+    ))
+    .unwrap();
     let owner = inputs["sources"]
         .as_array()
         .unwrap()
         .iter()
         .find(|source| source["origin"] == "e2fsprogs" && source["archive"] == true)
         .unwrap();
-    let source =
-        input("HERMITBOX_VM_FILESYSTEM_COMPONENT").join("sources/e2fsprogs").join(owner["name"].as_str().unwrap());
-    assert_eq!(sha256(fs::File::open(&source).unwrap()).unwrap(), owner["sha256"].as_str().unwrap());
-    let mut archive = tar::Archive::new(flate2::read::GzDecoder::new(fs::File::open(source).unwrap()));
+    let source = input("HERMITBOX_VM_FILESYSTEM_COMPONENT")
+        .join("sources/e2fsprogs")
+        .join(owner["name"].as_str().unwrap());
+    assert_eq!(
+        sha256(fs::File::open(&source).unwrap()).unwrap(),
+        owner["sha256"].as_str().unwrap()
+    );
+    let mut archive = tar::Archive::new(flate2::read::GzDecoder::new(
+        fs::File::open(source).unwrap(),
+    ));
     for entry in archive.entries().unwrap() {
         let mut entry = entry.unwrap();
-        if entry.path().unwrap().ends_with("tests/f_bad_bbitmap/image.gz") {
+        if entry
+            .path()
+            .unwrap()
+            .ends_with("tests/f_bad_bbitmap/image.gz")
+        {
             // Keep this GPL upstream filesystem fixture a separate build input. No owner
             // code or image bytes are copied into hermitbox or embedded in its executable.
             let mut fixture = Vec::new();
-            flate2::read::GzDecoder::new(&mut entry).take(8 * 1024 * 1024 + 1).read_to_end(&mut fixture).unwrap();
+            flate2::read::GzDecoder::new(&mut entry)
+                .take(8 * 1024 * 1024 + 1)
+                .read_to_end(&mut fixture)
+                .unwrap();
             assert!(!fixture.is_empty() && fixture.len() <= 8 * 1024 * 1024);
             return fixture;
         }
@@ -217,10 +301,22 @@ fn upstream_recovery_fixture() -> Vec<u8> {
 async fn forwarding(root: &std::path::Path) {
     use hermitboxd::runtime::vm::forward::{Binding, Forwarder};
     use std::net::Ipv4Addr;
-    assert!(Binding::service(Ipv4Addr::UNSPECIFIED.into(), 0, hermitbox_agent::contract::AGENT_PORT).is_err());
+    assert!(
+        Binding::service(
+            Ipv4Addr::UNSPECIFIED.into(),
+            0,
+            hermitbox_agent::contract::AGENT_PORT
+        )
+        .is_err()
+    );
     let directory = tempfile::tempdir().unwrap();
     // The forwarder refuses a configuration without the agent's own reserved binding.
-    let bindings = [Binding::agent(Ipv4Addr::LOCALHOST.into(), 0, hermitbox_agent::contract::AGENT_PORT).unwrap()];
+    let bindings = [Binding::agent(
+        Ipv4Addr::LOCALHOST.into(),
+        0,
+        hermitbox_agent::contract::AGENT_PORT,
+    )
+    .unwrap()];
     let mut forwarder = Forwarder::start(
         &root.join("bin/vm-transport"),
         &directory.path().join("unused-vsock"),
@@ -232,7 +328,10 @@ async fn forwarding(root: &std::path::Path) {
     .unwrap();
     assert!(forwarder.exited().unwrap().is_none());
     let address = forwarder.addresses()[0];
-    assert_eq!(std::net::TcpListener::bind(address).unwrap_err().kind(), std::io::ErrorKind::AddrInUse);
+    assert_eq!(
+        std::net::TcpListener::bind(address).unwrap_err().kind(),
+        std::io::ErrorKind::AddrInUse
+    );
     forwarder.stop().await.unwrap();
     let listener = std::net::TcpListener::bind(address).unwrap();
     drop(listener);

@@ -22,7 +22,12 @@ import type { Db } from './database.ts'
 import { DAY_S, HOUR_S } from './durations.ts'
 import type { Thresholds } from './health.ts'
 import { type JoinPoint, joinCommand, joinToken } from './join-token.ts'
-import { freeUnits, ProjectError, UNIT_DEFAULTS, type UnitSize } from './project-model.ts'
+import {
+  freeUnits,
+  ProjectError,
+  UNIT_DEFAULTS,
+  type UnitSize,
+} from './project-model.ts'
 import { ProviderError } from './providers/provider.ts'
 import {
   clearQuarantine,
@@ -84,7 +89,13 @@ export function createOperatorApi(options: OperatorApiOptions): Hono {
   app.use('/operator/v1/*', audit)
   app.use('/fleet/v1/*', audit)
   app.get('/operator/v1/audit', async (c) =>
-    c.json(await auditHistory(db, c.req.query('project'), auditQuery.parse(c.req.query()))),
+    c.json(
+      await auditHistory(
+        db,
+        c.req.query('project'),
+        auditQuery.parse(c.req.query()),
+      ),
+    ),
   )
   if (metrics) app.get('/metrics', () => metrics.scrape())
   app.onError((error, c) => {
@@ -95,24 +106,42 @@ export function createOperatorApi(options: OperatorApiOptions): Hono {
       )
     if (error instanceof ProjectError)
       return c.json(
-        { error: { code: error.code, message: error.message, details: error.details } },
-        error.code === 'not_found' ? StatusCodes.NOT_FOUND : StatusCodes.FORBIDDEN,
+        {
+          error: {
+            code: error.code,
+            message: error.message,
+            details: error.details,
+          },
+        },
+        error.code === 'not_found'
+          ? StatusCodes.NOT_FOUND
+          : StatusCodes.FORBIDDEN,
       )
     if (error instanceof z.ZodError)
       return c.json(
-        { error: { code: 'invalid_request', message: 'Invalid fields', details: error.issues } },
+        {
+          error: {
+            code: 'invalid_request',
+            message: 'Invalid fields',
+            details: error.issues,
+          },
+        },
         StatusCodes.UNPROCESSABLE_ENTITY,
       )
     if (error instanceof ProviderError || error instanceof SandboxError) {
       const status =
         error.code === 'not_found'
           ? StatusCodes.NOT_FOUND
-          : error.code === 'invalid_request' || error.code === 'idempotency_key_reused'
+          : error.code === 'invalid_request' ||
+              error.code === 'idempotency_key_reused'
             ? StatusCodes.UNPROCESSABLE_ENTITY
             : error.code === 'refused'
               ? StatusCodes.CONFLICT
               : StatusCodes.SERVICE_UNAVAILABLE
-      return c.json({ error: { code: error.code, message: error.message } }, status)
+      return c.json(
+        { error: { code: error.code, message: error.message } },
+        status,
+      )
     }
     if (error instanceof Refused)
       return c.json(
@@ -126,7 +155,11 @@ export function createOperatorApi(options: OperatorApiOptions): Hono {
   })
   const nodeId = (value: string) => {
     if (!NODE_ID.test(value))
-      throw new Refused(StatusCodes.BAD_REQUEST, 'invalid_node', 'a node is named by its id')
+      throw new Refused(
+        StatusCodes.BAD_REQUEST,
+        'invalid_node',
+        'a node is named by its id',
+      )
     return value
   }
   const json = async (c: { req: { json: () => Promise<unknown> } }) =>
@@ -138,17 +171,25 @@ export function createOperatorApi(options: OperatorApiOptions): Hono {
       includeRetired: c.req.query('all') === 'true',
     })
     const views = nodes.map((n) => nodeView(n, options.unit))
-    const regions = Object.entries(Object.groupBy(views, (n) => n.region)).map(([region, members]) => ({
-      region,
-      unitsFree: (members ?? []).reduce((sum, node) => sum + node.unitsFree, 0),
-    }))
+    const regions = Object.entries(Object.groupBy(views, (n) => n.region)).map(
+      ([region, members]) => ({
+        region,
+        unitsFree: (members ?? []).reduce(
+          (sum, node) => sum + node.unitsFree,
+          0,
+        ),
+      }),
+    )
     return c.json({ nodes: views, regions })
   })
 
   app.get(`${OPERATOR_BASE}/nodes/:id`, async (c) => {
     const id = nodeId(c.req.param('id'))
-    const node = (await nodeSummaries(db, thresholds, { includeRetired: true })).find((n) => n.id === id)
-    if (node === undefined) throw new Refused(StatusCodes.NOT_FOUND, 'unknown_node', 'no such node')
+    const node = (
+      await nodeSummaries(db, thresholds, { includeRetired: true })
+    ).find((n) => n.id === id)
+    if (node === undefined)
+      throw new Refused(StatusCodes.NOT_FOUND, 'unknown_node', 'no such node')
     const placements = await rows(
       db,
       sql`SELECT p.workload, p.epoch, p.state, p.memory_mb, p.desired_power, p.completing, p.move_requested_at,
@@ -175,19 +216,32 @@ export function createOperatorApi(options: OperatorApiOptions): Hono {
     })
   })
 
-  app.post(`${OPERATOR_BASE}/tokens`, async (c) => c.json(await mintToken(options, await json(c), by(c))))
+  app.post(`${OPERATOR_BASE}/tokens`, async (c) =>
+    c.json(await mintToken(options, await json(c), by(c))),
+  )
 
   app.post(`${OPERATOR_BASE}/nodes/:id/drain`, async (c) =>
-    c.json(nodeView(await drainView(c.req.param('id'), 'drain', by(c)), options.unit)),
+    c.json(
+      nodeView(
+        await drainView(c.req.param('id'), 'drain', by(c)),
+        options.unit,
+      ),
+    ),
   )
   app.post(`${OPERATOR_BASE}/nodes/:id/undrain`, async (c) =>
-    c.json(nodeView(await drainView(c.req.param('id'), 'undrain', by(c)), options.unit)),
+    c.json(
+      nodeView(
+        await drainView(c.req.param('id'), 'undrain', by(c)),
+        options.unit,
+      ),
+    ),
   )
 
   async function drainView(id: string, what: 'drain' | 'undrain', who: string) {
     await (what === 'drain' ? drain : undrain)(db, nodeId(id), who)
     const node = (await nodeSummaries(db, thresholds)).find((n) => n.id === id)
-    if (node === undefined) throw new Refused(StatusCodes.NOT_FOUND, 'unknown_node', 'no such node')
+    if (node === undefined)
+      throw new Refused(StatusCodes.NOT_FOUND, 'unknown_node', 'no such node')
     await options.runtime.refreshRegistry()
     return node
   }
@@ -198,12 +252,17 @@ export function createOperatorApi(options: OperatorApiOptions): Hono {
    */
   app.post(`${OPERATOR_BASE}/nodes/:id/lost`, async (c) => {
     const body = await json(c)
-    const result = await confirmLost(db, thresholds, nodeId(c.req.param('id')), {
-      fencedBy: String(body.fencedBy ?? ''),
-      reason: String(body.reason ?? ''),
-      by: by(c),
-      force: body.force === true,
-    })
+    const result = await confirmLost(
+      db,
+      thresholds,
+      nodeId(c.req.param('id')),
+      {
+        fencedBy: String(body.fencedBy ?? ''),
+        reason: String(body.reason ?? ''),
+        by: by(c),
+        force: body.force === true,
+      },
+    )
     await options.runtime.refreshRegistry()
     return c.json(result)
   })
@@ -238,12 +297,19 @@ export function createOperatorApi(options: OperatorApiOptions): Hono {
       !Array.isArray(remove) ||
       remove.some((k) => typeof k !== 'string' || k === '')
     )
-      throw new Refused(StatusCodes.BAD_REQUEST, 'invalid_request', 'labels are names and text')
+      throw new Refused(
+        StatusCodes.BAD_REQUEST,
+        'invalid_request',
+        'labels are names and text',
+      )
     await setLabels(db, id, { set, remove, by: by(c) })
     // Prices are read from the registry this process keeps; the others reread it within seconds.
     await options.runtime.refreshRegistry()
-    const node = (await nodeSummaries(db, thresholds, { includeRetired: true })).find((n) => n.id === id)
-    if (node === undefined) throw new Refused(StatusCodes.NOT_FOUND, 'unknown_node', 'no such node')
+    const node = (
+      await nodeSummaries(db, thresholds, { includeRetired: true })
+    ).find((n) => n.id === id)
+    if (node === undefined)
+      throw new Refused(StatusCodes.NOT_FOUND, 'unknown_node', 'no such node')
     return c.json(nodeView(node, options.unit))
   })
 
@@ -268,7 +334,10 @@ export function createOperatorApi(options: OperatorApiOptions): Hono {
   /** One server's placement, its history of homes, its copies, and every node's report of it. */
   app.get(`${OPERATOR_BASE}/placements/:server`, async (c) => {
     const server = c.req.param('server')
-    const [placement] = await rows(db, sql`SELECT * FROM fleet_placements WHERE workload = ${server}`)
+    const [placement] = await rows(
+      db,
+      sql`SELECT * FROM fleet_placements WHERE workload = ${server}`,
+    )
     const history = await rows(
       db,
       sql`SELECT * FROM fleet_placement_history WHERE workload = ${server} ORDER BY epoch`,
@@ -279,9 +348,16 @@ export function createOperatorApi(options: OperatorApiOptions): Hono {
                  attempts, error, local_deleted_at IS NULL AND local_id IS NOT NULL AS on_node
           FROM fleet_archives WHERE workload = ${server} AND status <> 'deleted' ORDER BY captured_at DESC LIMIT 50`,
     )
-    const observations = await rows(db, sql`SELECT * FROM fleet_observations WHERE workload = ${server}`)
+    const observations = await rows(
+      db,
+      sql`SELECT * FROM fleet_observations WHERE workload = ${server}`,
+    )
     if (placement === undefined && observations.length === 0)
-      throw new Refused(StatusCodes.NOT_FOUND, 'unknown_server', 'the fleet holds nothing for that server')
+      throw new Refused(
+        StatusCodes.NOT_FOUND,
+        'unknown_server',
+        'the fleet holds nothing for that server',
+      )
     return c.json({
       placement: placement ?? null,
       history,
@@ -294,7 +370,8 @@ export function createOperatorApi(options: OperatorApiOptions): Hono {
   app.post(`${OPERATOR_BASE}/placements/:server/move`, async (c) => {
     const server = c.req.param('server')
     const body = await json(c)
-    const to = body.to === undefined || body.to === null ? null : nodeId(String(body.to))
+    const to =
+      body.to === undefined || body.to === null ? null : nodeId(String(body.to))
     if (to !== null && (await getNode(db, to)) === null)
       throw new Refused(StatusCodes.NOT_FOUND, 'unknown_node', 'no such node')
     await options.runtime.requestMove(server, to, by(c))
@@ -305,7 +382,10 @@ export function createOperatorApi(options: OperatorApiOptions): Hono {
   app.get(`${OPERATOR_BASE}/events`, async (c) => {
     const node = c.req.query('node')
     const server = c.req.query('server')
-    const limit = Math.min(Math.max(Number(c.req.query('limit') ?? 100), 1), 1000)
+    const limit = Math.min(
+      Math.max(Number(c.req.query('limit') ?? 100), 1),
+      1000,
+    )
     const found = await rows(
       db,
       sql`SELECT at, kind, node_id, workload, epoch, data FROM fleet_events
@@ -341,7 +421,8 @@ export function createOperatorApi(options: OperatorApiOptions): Hono {
         acc[key(n)] = (acc[key(n)] ?? 0) + 1
         return acc
       }, {})
-    const sum = (f: (n: (typeof nodes)[number]) => number) => nodes.reduce((acc, n) => acc + f(n), 0)
+    const sum = (f: (n: (typeof nodes)[number]) => number) =>
+      nodes.reduce((acc, n) => acc + f(n), 0)
     return c.json({
       nodes: {
         total: nodes.length,
@@ -378,17 +459,42 @@ export function createOperatorApi(options: OperatorApiOptions): Hono {
  */
 export type OperatorToken = Awaited<ReturnType<typeof mintToken>>
 
-async function mintToken(options: OperatorApiOptions, body: Record<string, unknown>, createdBy: string) {
+async function mintToken(
+  options: OperatorApiOptions,
+  body: Record<string, unknown>,
+  createdBy: string,
+) {
   const regionKey = String(body.region ?? '')
   if (!regionKey && body.node === undefined)
-    throw new Refused(StatusCodes.BAD_REQUEST, 'invalid_request', 'say which region the node joins')
+    throw new Refused(
+      StatusCodes.BAD_REQUEST,
+      'invalid_request',
+      'say which region the node joins',
+    )
   const labels = (body.labels ?? {}) as Record<string, string>
-  if (typeof labels !== 'object' || Object.values(labels).some((v) => typeof v !== 'string'))
-    throw new Refused(StatusCodes.BAD_REQUEST, 'invalid_request', 'labels are names and text')
-  const ttlSeconds = Math.min(Math.max(Number(body.ttlSeconds ?? HOUR_S), 60), 7 * DAY_S)
-  const node = body.node === undefined || body.node === null ? undefined : String(body.node)
+  if (
+    typeof labels !== 'object' ||
+    Object.values(labels).some((v) => typeof v !== 'string')
+  )
+    throw new Refused(
+      StatusCodes.BAD_REQUEST,
+      'invalid_request',
+      'labels are names and text',
+    )
+  const ttlSeconds = Math.min(
+    Math.max(Number(body.ttlSeconds ?? HOUR_S), 60),
+    7 * DAY_S,
+  )
+  const node =
+    body.node === undefined || body.node === null
+      ? undefined
+      : String(body.node)
   if (node !== undefined && !NODE_ID.test(node))
-    throw new Refused(StatusCodes.BAD_REQUEST, 'invalid_node', 'a node is named by its id')
+    throw new Refused(
+      StatusCodes.BAD_REQUEST,
+      'invalid_node',
+      'a node is named by its id',
+    )
   const made = await createToken(options.db, {
     regionKey,
     labels,
@@ -411,7 +517,10 @@ async function mintToken(options: OperatorApiOptions, body: Record<string, unkno
  * `allocated` is every server placed on it, running or asleep, and `running` those that run or are
  * starting: a start needs room beside these (docs/fleet.md, "Admission").
  */
-function nodeView(node: Awaited<ReturnType<typeof nodeSummaries>>[number], unit: UnitSize = UNIT_DEFAULTS) {
+function nodeView(
+  node: Awaited<ReturnType<typeof nodeSummaries>>[number],
+  unit: UnitSize = UNIT_DEFAULTS,
+) {
   const c = node.capacity
   return {
     id: node.id,

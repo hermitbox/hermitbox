@@ -3,13 +3,18 @@
 //! target is fixed by the host's declared service; neither request headers nor paths select it.
 use bytes::Bytes;
 use http_body_util::Empty;
-use hyper::{Method, Request, Response, StatusCode, body::Incoming, server::conn::http2, service::service_fn};
+use hyper::{
+    Method, Request, Response, StatusCode, body::Incoming, server::conn::http2, service::service_fn,
+};
 use hyper_util::rt::{TokioExecutor, TokioIo};
 use std::{convert::Infallible, io, net::Ipv4Addr};
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::net::TcpStream;
 
-async fn connect(mut request: Request<Incoming>, port: u16) -> Result<Response<Empty<Bytes>>, Infallible> {
+async fn connect(
+    mut request: Request<Incoming>,
+    port: u16,
+) -> Result<Response<Empty<Bytes>>, Infallible> {
     let mut response = Response::new(Empty::new());
     if request.method() != Method::CONNECT {
         *response.status_mut() = StatusCode::METHOD_NOT_ALLOWED;
@@ -43,7 +48,10 @@ pub(crate) async fn serve(
         return Ok(());
     }
     http2::Builder::new(TokioExecutor::new())
-        .serve_connection(TokioIo::new(socket), service_fn(move |request| connect(request, port)))
+        .serve_connection(
+            TokioIo::new(socket),
+            service_fn(move |request| connect(request, port)),
+        )
         .await
         .map_err(io::Error::other)
 }
@@ -55,7 +63,9 @@ mod tests {
 
     #[tokio::test]
     async fn connected_stream_retains_reply_after_client_write_eof() {
-        let target = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+        let target = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+            .await
+            .unwrap();
         let port = target.local_addr().unwrap().port();
         let echo = tokio::spawn(async move {
             let (mut stream, _) = target.accept().await.unwrap();
@@ -69,11 +79,15 @@ mod tests {
         let server = tokio::spawn(serve(guest, port));
         let mut byte = [0];
         assert!(
-            tokio::time::timeout(std::time::Duration::from_millis(30), host.read(&mut byte)).await.is_err(),
+            tokio::time::timeout(std::time::Duration::from_millis(30), host.read(&mut byte))
+                .await
+                .is_err(),
             "Guest must not send HTTP/2 settings into the SDK's acknowledgement reader"
         );
         let (mut sender, connection) =
-            hyper::client::conn::http2::handshake(TokioExecutor::new(), TokioIo::new(host)).await.unwrap();
+            hyper::client::conn::http2::handshake(TokioExecutor::new(), TokioIo::new(host))
+                .await
+                .unwrap();
         let client = tokio::spawn(connection);
         let request = Request::builder()
             .method(Method::CONNECT)
@@ -87,10 +101,13 @@ mod tests {
         stream.write_all(&payload).await.unwrap();
         stream.shutdown().await.unwrap();
         let mut response = Vec::new();
-        tokio::time::timeout(std::time::Duration::from_secs(3), stream.read_to_end(&mut response))
-            .await
-            .unwrap()
-            .unwrap();
+        tokio::time::timeout(
+            std::time::Duration::from_secs(3),
+            stream.read_to_end(&mut response),
+        )
+        .await
+        .unwrap()
+        .unwrap();
         let mut expected = b"after-eof:".to_vec();
         expected.extend(payload);
         assert_eq!(response.len(), expected.len());

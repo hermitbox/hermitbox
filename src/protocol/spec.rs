@@ -167,7 +167,9 @@ pub(crate) struct Storage {
     pub(crate) size_gb: u32,
 }
 
-#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(
+    Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq, Hash, PartialOrd, Ord,
+)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "lowercase")]
 pub enum Proto {
@@ -208,7 +210,10 @@ pub(crate) struct PortSpec {
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
-#[allow(clippy::upper_case_acronyms, reason = "the names are the signals as the wire spells them")]
+#[allow(
+    clippy::upper_case_acronyms,
+    reason = "the names are the signals as the wire spells them"
+)]
 pub(crate) enum StopSignal {
     SIGTERM,
     SIGINT,
@@ -236,7 +241,10 @@ pub(crate) struct StopSpec {
 
 impl Default for StopSpec {
     fn default() -> Self {
-        Self { signal: StopSignal::SIGTERM, timeout_seconds: 90 }
+        Self {
+            signal: StopSignal::SIGTERM,
+            timeout_seconds: 90,
+        }
     }
 }
 
@@ -268,7 +276,10 @@ pub struct RestartSpec {
 
 impl Default for RestartSpec {
     fn default() -> Self {
-        Self { policy: RestartPolicy::OnFailure, max_retries: 3 }
+        Self {
+            policy: RestartPolicy::OnFailure,
+            max_retries: 3,
+        }
     }
 }
 
@@ -357,7 +368,11 @@ impl SpecRecord {
         let secrets = self
             .secret_names
             .iter()
-            .map(|name| secrets.get(name).map(|value| (name.clone(), Secret(value.clone()))))
+            .map(|name| {
+                secrets
+                    .get(name)
+                    .map(|value| (name.clone(), Secret(value.clone())))
+            })
             .collect::<Option<BTreeMap<_, _>>>()?;
         Some(WorkloadSpec {
             isolation: self.isolation,
@@ -419,14 +434,22 @@ mod tests {
     #[test]
     fn isolation_is_optional_but_an_explicit_choice_survives_recovery() {
         let legacy = spec(example_spec()).record();
-        assert!(serde_json::to_value(&legacy).unwrap().get("isolation").is_none());
+        assert!(
+            serde_json::to_value(&legacy)
+                .unwrap()
+                .get("isolation")
+                .is_none()
+        );
         let mut value = example_spec();
         value["isolation"] = "process".into();
         let record = spec(value).record();
         assert_ne!(record.digest(), legacy.digest());
         assert_eq!(record.isolation, Some(Isolation::Process));
         let secrets = BTreeMap::from([("APP_TOKEN".into(), "private".into())]);
-        assert_eq!(record.with_secrets(&secrets, None).unwrap().isolation, Some(Isolation::Process));
+        assert_eq!(
+            record.with_secrets(&secrets, None).unwrap().isolation,
+            Some(Isolation::Process)
+        );
         let mut value = example_spec();
         value["isolation"] = "unknown".into();
         assert!(serde_json::from_value::<WorkloadSpec>(value).is_err());
@@ -435,13 +458,24 @@ mod tests {
     #[test]
     fn browser_requirement_keeps_legacy_bytes_and_survives_recovery() {
         let legacy = spec(example_spec()).record();
-        assert!(serde_json::to_value(&legacy).unwrap().get("requireBrowserSandbox").is_none());
+        assert!(
+            serde_json::to_value(&legacy)
+                .unwrap()
+                .get("requireBrowserSandbox")
+                .is_none()
+        );
         let mut value = example_spec();
         value["requireBrowserSandbox"] = true.into();
         let record = spec(value).record();
         assert_ne!(record.digest(), legacy.digest());
         let secrets = BTreeMap::from([("APP_TOKEN".into(), "private".into())]);
-        assert_eq!(record.with_secrets(&secrets, None).unwrap().require_browser_sandbox, Some(true));
+        assert_eq!(
+            record
+                .with_secrets(&secrets, None)
+                .unwrap()
+                .require_browser_sandbox,
+            Some(true)
+        );
     }
 
     #[test]
@@ -467,27 +501,62 @@ mod tests {
             }
             serde_json::from_value::<WorkloadSpec>(v)
         };
-        let stop = |signal, timeout_seconds| StopSpec { signal, timeout_seconds };
+        let stop = |signal, timeout_seconds| StopSpec {
+            signal,
+            timeout_seconds,
+        };
         for (value, expected) in [
             (None, stop(StopSignal::SIGTERM, 90)),
             (Some(json!({})), stop(StopSignal::SIGTERM, 90)),
-            (Some(json!({ "signal": "SIGINT" })), stop(StopSignal::SIGINT, 90)),
-            (Some(json!({ "timeoutSeconds": 30 })), stop(StopSignal::SIGTERM, 30)),
+            (
+                Some(json!({ "signal": "SIGINT" })),
+                stop(StopSignal::SIGINT, 90),
+            ),
+            (
+                Some(json!({ "timeoutSeconds": 30 })),
+                stop(StopSignal::SIGTERM, 30),
+            ),
         ] {
-            assert_eq!(with("stop", value.clone()).expect("parses").stop, expected, "stop: {value:?}");
+            assert_eq!(
+                with("stop", value.clone()).expect("parses").stop,
+                expected,
+                "stop: {value:?}"
+            );
         }
-        let restart = |policy, max_retries| RestartSpec { policy, max_retries };
+        let restart = |policy, max_retries| RestartSpec {
+            policy,
+            max_retries,
+        };
         for (value, expected) in [
             (None, restart(RestartPolicy::OnFailure, 3)),
             (Some(json!({})), restart(RestartPolicy::OnFailure, 3)),
-            (Some(json!({ "policy": "no" })), restart(RestartPolicy::No, 3)),
-            (Some(json!({ "maxRetries": 0 })), restart(RestartPolicy::OnFailure, 0)),
+            (
+                Some(json!({ "policy": "no" })),
+                restart(RestartPolicy::No, 3),
+            ),
+            (
+                Some(json!({ "maxRetries": 0 })),
+                restart(RestartPolicy::OnFailure, 0),
+            ),
         ] {
-            assert_eq!(with("restart", value.clone()).expect("parses").restart, expected, "restart: {value:?}");
+            assert_eq!(
+                with("restart", value.clone()).expect("parses").restart,
+                expected,
+                "restart: {value:?}"
+            );
         }
         let port = json!([{ "name": "http", "containerPort": crate::examples::HTTP_PORT, "audience": ["edge"] }]);
-        assert_eq!(with("ports", Some(port)).expect("parses").ports[0].protocol, Proto::Tcp);
-        assert!(with("stop", Some(json!({ "signal": "SIGTERM", "graceSeconds": 5 }))).is_err());
+        assert_eq!(
+            with("ports", Some(port)).expect("parses").ports[0].protocol,
+            Proto::Tcp
+        );
+        assert!(
+            with(
+                "stop",
+                Some(json!({ "signal": "SIGTERM", "graceSeconds": 5 }))
+            )
+            .is_err()
+        );
         assert!(with("restart", Some(json!({ "backoffSeconds": 5 }))).is_err());
     }
 
@@ -505,21 +574,32 @@ mod tests {
         let a = spec(example_spec()).record().digest();
         let mut v = example_spec();
         v["secrets"]["APP_TOKEN"] = "another".into();
-        assert_eq!(a, spec(v).record().digest(), "secret values are compared on the container, not here");
+        assert_eq!(
+            a,
+            spec(v).record().digest(),
+            "secret values are compared on the container, not here"
+        );
         let mut v = example_spec();
         v["env"]["VERSION"] = "1.21.9".into();
         assert_ne!(a, spec(v).record().digest());
         assert!(a.starts_with("sha256:") && a.len() == 7 + 64);
         let mut v = example_spec();
         v["resumesOn"] = "1.21.8".into();
-        assert_eq!(a, spec(v).record().digest(), "resumesOn is not part of what the spec is");
+        assert_eq!(
+            a,
+            spec(v).record().digest(),
+            "resumesOn is not part of what the spec is"
+        );
     }
 
     #[test]
     fn a_kept_spec_is_whole_again_only_with_every_secret_it_names() {
         let s = spec(example_spec());
         let secrets = BTreeMap::from([("APP_TOKEN".to_owned(), "hunter2hunter2".to_owned())]);
-        let again = s.record().with_secrets(&secrets, Some("1.21.8".into())).expect("every secret is there");
+        let again = s
+            .record()
+            .with_secrets(&secrets, Some("1.21.8".into()))
+            .expect("every secret is there");
         assert_eq!(again.record(), s.record());
         assert_eq!(again.secrets["APP_TOKEN"].expose(), "hunter2hunter2");
         assert_eq!(again.resumes_on.as_deref(), Some("1.21.8"));
@@ -584,11 +664,12 @@ pub struct AddressRule {
 impl AddressRule {
     /// The rule's prefix and inclusive ports, if both are well formed.
     pub(crate) fn parsed(&self) -> Option<(ipnet::IpNet, Option<(u16, u16)>)> {
-        let prefix = self
-            .prefix
-            .parse::<ipnet::IpNet>()
-            .ok()
-            .or_else(|| self.prefix.parse::<std::net::IpAddr>().ok().map(ipnet::IpNet::from))?;
+        let prefix = self.prefix.parse::<ipnet::IpNet>().ok().or_else(|| {
+            self.prefix
+                .parse::<std::net::IpAddr>()
+                .ok()
+                .map(ipnet::IpNet::from)
+        })?;
         let ports = match self.ports {
             Some([low, high]) if low == 0 || low > high => return None,
             Some([low, high]) => Some((low, high)),

@@ -26,11 +26,17 @@ for (const name of ['rust', 'axum']) {
         }
         const file = 'src/main.rs'
         const source = await box.read(file)
-        await box.write(file, source.replace('Ready to edit', 'Edited Rust route'))
+        await box.write(
+          file,
+          source.replace('Ready to edit', 'Edited Rust route'),
+        )
         for (const url of urls) {
           await until('Rust binary recompiles', async () => {
             const response = await c.app(url)
-            return response.ok && (await response.json()).message === 'Edited Rust route'
+            return (
+              response.ok &&
+              (await response.json()).message === 'Edited Rust route'
+            )
           })
         }
       })

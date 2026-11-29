@@ -8,9 +8,13 @@ const FEATURES = {
   ssh: contract['x-hermitbox-native-tools'].sshFeature,
 } as const
 export type RequiredTool = keyof typeof FEATURES
-export const REQUIRED_TOOLS = Object.keys(FEATURES) as [RequiredTool, ...RequiredTool[]]
+export const REQUIRED_TOOLS = Object.keys(FEATURES) as [
+  RequiredTool,
+  ...RequiredTool[],
+]
 export const toolFeature = (tool: RequiredTool) => FEATURES[tool]
-export const toolFeatures = (tools: readonly RequiredTool[] = []) => tools.map(toolFeature)
+export const toolFeatures = (tools: readonly RequiredTool[] = []) =>
+  tools.map(toolFeature)
 
 export const TOOL_NETWORK_PROBLEM =
   'Native desktop and SSH are off for network-none; ordinary egress remains denied'

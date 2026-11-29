@@ -10,7 +10,8 @@ const NAMESPACED_AGENT_PID: u32 = 1;
 
 impl ProcessRuntime {
     pub(super) fn legacy_boot_uncertain(&self) -> bool {
-        journal::network_boot_uncertain(&self.state.root, crate::host::boot_id().as_deref()).unwrap_or(true)
+        journal::network_boot_uncertain(&self.state.root, crate::host::boot_id().as_deref())
+            .unwrap_or(true)
     }
 
     /// Whether this generation may have left descendants that no live supervisor identifies.
@@ -19,7 +20,8 @@ impl ProcessRuntime {
             return false;
         }
         if entry.network_boot.as_deref().is_some_and(|before| {
-            before != journal::UNKNOWN_BOOT && crate::host::boot_id().is_some_and(|now| now != before)
+            before != journal::UNKNOWN_BOOT
+                && crate::host::boot_id().is_some_and(|now| now != before)
         }) {
             return false;
         }
@@ -28,7 +30,9 @@ impl ProcessRuntime {
         if entry.network_launch_pending {
             return true;
         }
-        if entry.network_clean || (entry.pid.is_none() && entry.started.is_none() && entry.network_boot.is_none()) {
+        if entry.network_clean
+            || (entry.pid.is_none() && entry.started.is_none() && entry.network_boot.is_none())
+        {
             return false;
         }
         if !self.shared_uid()
@@ -38,7 +42,9 @@ impl ProcessRuntime {
                     .lock()
                     .unwrap()
                     .get(&agent.sandbox)
-                    .is_some_and(|(uid, _)| observe::uid_processes_proven(*uid).is_ok_and(|tasks| tasks.is_empty()))
+                    .is_some_and(|(uid, _)| {
+                        observe::uid_processes_proven(*uid).is_ok_and(|tasks| tasks.is_empty())
+                    })
             })
         {
             return false;
@@ -47,9 +53,19 @@ impl ProcessRuntime {
     }
 
     fn agent_retirement_proven(&self, entry: &Entry) -> bool {
-        let Some(nonce) = &entry.network_stop_nonce else { return false };
-        let Some(agent) = &entry.spec.agent else { return false };
-        let Some(pid) = entry.pid.map(|pid| if entry.namespaced.is_some() { NAMESPACED_AGENT_PID } else { pid }) else {
+        let Some(nonce) = &entry.network_stop_nonce else {
+            return false;
+        };
+        let Some(agent) = &entry.spec.agent else {
+            return false;
+        };
+        let Some(pid) = entry.pid.map(|pid| {
+            if entry.namespaced.is_some() {
+                NAMESPACED_AGENT_PID
+            } else {
+                pid
+            }
+        }) else {
             return false;
         };
         let Some(key) = entry
@@ -61,14 +77,23 @@ impl ProcessRuntime {
         else {
             return false;
         };
-        let Ok(data) = hermitbox_agent::paths::DataDir::open(&entry.spec.data_dir) else { return false };
+        let Ok(data) = hermitbox_agent::paths::DataDir::open(&entry.spec.data_dir) else {
+            return false;
+        };
         let Ok(proof) = hermitbox_agent::state::read::<hermitbox_agent::process_retirement::Proof>(
             &data,
             hermitbox_agent::process_retirement::CHECKPOINT,
         ) else {
             return false;
         };
-        hermitbox_agent::process_retirement::verify(&proof, &key.public_key(), nonce, &agent.sandbox, agent.epoch, pid)
+        hermitbox_agent::process_retirement::verify(
+            &proof,
+            &key.public_key(),
+            nonce,
+            &agent.sandbox,
+            agent.epoch,
+            pid,
+        )
     }
 
     /// Called before deleting a legacy record too: deletion cannot erase unattributed compute.
@@ -92,7 +117,8 @@ impl ProcessRuntime {
             }
             let before = (entry.network_boot.clone(), entry.network_clean);
             if entry.network_boot.is_none() && (entry.pid.is_some() || entry.started.is_some()) {
-                entry.network_boot = Some(crate::host::boot_id().unwrap_or_else(|| journal::UNKNOWN_BOOT.into()));
+                entry.network_boot =
+                    Some(crate::host::boot_id().unwrap_or_else(|| journal::UNKNOWN_BOOT.into()));
             }
             if observe::matching_pid(entry.pid, entry.ticks).is_none() {
                 if let Some(agent) = &entry.spec.agent {
@@ -132,7 +158,10 @@ mod tests {
         crate::durable::write_atomic(&marker, boot.as_bytes(), 0o600).unwrap();
         assert!(journal::network_boot_uncertain(root.path(), Some(&boot)).unwrap());
         assert!(journal::network_boot_uncertain(root.path(), None).unwrap());
-        assert!(!journal::network_boot_uncertain(root.path(), Some(&uuid::Uuid::new_v4().to_string())).unwrap());
+        assert!(
+            !journal::network_boot_uncertain(root.path(), Some(&uuid::Uuid::new_v4().to_string()))
+                .unwrap()
+        );
         crate::durable::write_atomic(&marker, journal::UNKNOWN_BOOT.as_bytes(), 0o600).unwrap();
         assert!(journal::network_boot_uncertain(root.path(), Some(&boot)).unwrap());
     }

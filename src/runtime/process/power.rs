@@ -81,7 +81,10 @@ fn pass_environment(
     command.env_clear().envs(&defaults);
     let mut environment = defaults;
     environment.extend(spec.env.iter().cloned());
-    for name in [hermitbox_agent::process_listeners::LISTENERS_ENV, hermitbox_agent::process_policy::NETWORK_ENV] {
+    for name in [
+        hermitbox_agent::process_listeners::LISTENERS_ENV,
+        hermitbox_agent::process_policy::NETWORK_ENV,
+    ] {
         environment.remove(name);
     }
     // Host bootstrap settings take precedence over every conflicting workload variable.
@@ -105,9 +108,16 @@ fn pass_bootstrap(
         serde_json::to_string(policy).map_err(error)?,
     )]);
     if spec.internal_network {
-        bootstrap.insert(hermitbox_agent::process_policy::NETWORK_ENV.into(), "1".into());
+        bootstrap.insert(
+            hermitbox_agent::process_policy::NETWORK_ENV.into(),
+            "1".into(),
+        );
     }
-    let mut held = if private_network { pass_listeners(bindings, &mut bootstrap)? } else { Vec::new() };
+    let mut held = if private_network {
+        pass_listeners(bindings, &mut bootstrap)?
+    } else {
+        Vec::new()
+    };
     held.push(pass_environment(command, spec, tmp, bootstrap, pending)?);
     Ok(held)
 }
@@ -133,7 +143,9 @@ impl ProcessRuntime {
         } else if entry.network.is_some() {
             // Observation already owns the entries lock. The caller's generation supplies the
             // record proof without looking it up again and recursively acquiring that mutex.
-            return Err(error("Kernel network policy cleanup cannot be proved; retain this process journal"));
+            return Err(error(
+                "Kernel network policy cleanup cannot be proved; retain this process journal",
+            ));
         }
         match &entry.limits {
             Some(record) => super::resources::release(&record.cgroup),
@@ -143,7 +155,9 @@ impl ProcessRuntime {
     /// Generations that may still run without verified programs: a live supervisor, uncertain
     /// legacy descendants, or an existing/unreadable canonical cgroup after failed cleanup.
     pub(super) fn unpoliced(&self) -> usize {
-        let Some(network) = &self.network else { return 0 };
+        let Some(network) = &self.network else {
+            return 0;
+        };
         let entries = self.state.entries.lock().unwrap();
         entries
             .values()
@@ -156,25 +170,40 @@ impl ProcessRuntime {
             .count()
     }
     pub(super) fn running(&self, name: &str) -> Result<bool, RuntimeError> {
-        Ok(self
-            .observe_entry(name)?
-            .is_some_and(|info| matches!(info.status, ContainerStatus::Running | ContainerStatus::Paused)))
+        Ok(self.observe_entry(name)?.is_some_and(|info| {
+            matches!(
+                info.status,
+                ContainerStatus::Running | ContainerStatus::Paused
+            )
+        }))
     }
-    pub(super) fn signal_tree(&self, name: &str, signal: rustix::process::Signal) -> Result<(), RuntimeError> {
+    pub(super) fn signal_tree(
+        &self,
+        name: &str,
+        signal: rustix::process::Signal,
+    ) -> Result<(), RuntimeError> {
         let entry = self.entry(name)?;
-        let Some(root) = matching_pid(entry.pid, entry.ticks) else { return Ok(()) };
+        let Some(root) = matching_pid(entry.pid, entry.ticks) else {
+            return Ok(());
+        };
         // A namespaced root is the helper, which forwards no signal and would die of one: only a
         // stop or continue reaches it, and the supervisor below it gets everything else.
         let skip_root = entry.namespaced.is_some()
-            && !matches!(signal, rustix::process::Signal::STOP | rustix::process::Signal::CONT);
+            && !matches!(
+                signal,
+                rustix::process::Signal::STOP | rustix::process::Signal::CONT
+            );
         // Freeze the supervisor first, then repeatedly include descendants that raced the scan.
         for _ in 0..3 {
             let mut targets = tree(root);
             targets.retain(|(pid, _)| !skip_root || *pid != root);
             targets.sort_by_key(|(pid, _)| *pid != root);
             for (pid, ticks) in targets {
-                let Some(pid) = rustix::process::Pid::from_raw(pid as i32) else { continue };
-                if let Ok(fd) = rustix::process::pidfd_open(pid, rustix::process::PidfdFlags::empty())
+                let Some(pid) = rustix::process::Pid::from_raw(pid as i32) else {
+                    continue;
+                };
+                if let Ok(fd) =
+                    rustix::process::pidfd_open(pid, rustix::process::PidfdFlags::empty())
                     && identity(pid.as_raw_nonzero().get() as u32) == Some(ticks)
                 {
                     let _ = rustix::process::pidfd_send_signal(fd, signal);
@@ -196,7 +225,13 @@ impl ProcessRuntime {
         if let Err(reason) = &found {
             tracing::info!(reason, "process sandboxes start without namespaces");
         }
-        self.state.namespaces.lock().unwrap().entry(binary.to_owned()).or_insert(found).clone()
+        self.state
+            .namespaces
+            .lock()
+            .unwrap()
+            .entry(binary.to_owned())
+            .or_insert(found)
+            .clone()
     }
     /// The supervisor's own executable, or the namespace helper starting it in its namespaces,
     /// and whether it is namespaced and has a network of its own.
@@ -206,8 +241,13 @@ impl ProcessRuntime {
         tools: Option<&hermitbox_agent::process_tool_policy::Policy>,
     ) -> Result<(Command, bool, bool), RuntimeError> {
         let spec = &entry.spec;
-        let agent = spec.agent.as_ref().ok_or_else(|| error("Missing process supervisor"))?;
-        let Some(mode) = entry.namespaced else { return Ok((Command::new(&agent.binary), false, false)) };
+        let agent = spec
+            .agent
+            .as_ref()
+            .ok_or_else(|| error("Missing process supervisor"))?;
+        let Some(mode) = entry.namespaced else {
+            return Ok((Command::new(&agent.binary), false, false));
+        };
         let helper = self.namespace_helper(&agent.binary).map_err(error)?;
         let mut kept = vec![(agent.binary.as_path(), false)];
         if let Some(tools) = tools.filter(|tools| tools.unavailable.is_none()) {
@@ -215,7 +255,14 @@ impl ProcessRuntime {
         }
         let mut command = Command::new(helper);
         let tmp = super::namespaces::tmp_bytes(spec.tmp_size_mb, spec.memory_bytes);
-        command.args(super::namespaces::arguments(&spec.data_dir, mode.private_network, tmp, &kept)).arg(&agent.binary);
+        command
+            .args(super::namespaces::arguments(
+                &spec.data_dir,
+                mode.private_network,
+                tmp,
+                &kept,
+            ))
+            .arg(&agent.binary);
         Ok((command, true, mode.private_network))
     }
     fn launch_command(
@@ -225,7 +272,10 @@ impl ProcessRuntime {
         require_scope: bool,
     ) -> Result<(Command, Vec<std::os::fd::OwnedFd>), RuntimeError> {
         let spec = &entry.spec;
-        let agent = spec.agent.as_ref().ok_or_else(|| error("Missing process supervisor"))?;
+        let agent = spec
+            .agent
+            .as_ref()
+            .ok_or_else(|| error("Missing process supervisor"))?;
         let owner = self.owner(&agent.sandbox)?;
         self.traversable(&spec.data_dir)?;
         let binding = |logical| {
@@ -239,15 +289,21 @@ impl ProcessRuntime {
             .chain(agent.spare_ports.iter().copied())
             .map(|logical| {
                 let bound = binding(logical)?;
-                if bound.host_ips.is_empty() || bound.host_ips.iter().any(std::net::IpAddr::is_unspecified) {
+                if bound.host_ips.is_empty()
+                    || bound.host_ips.iter().any(std::net::IpAddr::is_unspecified)
+                {
                     return Err(error("Process listeners require explicit host addresses"));
                 }
                 Ok((bound.host_port, bound.host_ips.clone()))
             })
             .collect::<Result<BTreeMap<_, _>, RuntimeError>>()?;
-        let spares =
-            agent.spare_ports.iter().map(|p| port(*p).map(|p| p.to_string())).collect::<Result<Vec<_>, _>>()?;
-        let (mut command, namespaced, private_network) = self.supervisor_program(entry, tools.as_ref())?;
+        let spares = agent
+            .spare_ports
+            .iter()
+            .map(|p| port(*p).map(|p| p.to_string()))
+            .collect::<Result<Vec<_>, _>>()?;
+        let (mut command, namespaced, private_network) =
+            self.supervisor_program(entry, tools.as_ref())?;
         let environment = hermitbox_agent::process_environment::Pending::new().map_err(error)?;
         // A supervisor replaced after negotiation must still recognize the required protocol.
         let argument = if self.network.is_some() {
@@ -255,8 +311,13 @@ impl ProcessRuntime {
         } else {
             hermitbox_agent::process_environment::ARGUMENT
         };
-        command.arg(argument).arg(environment.descriptor().to_string());
-        command.args(["--host-bindings", &serde_json::to_string(&bindings).map_err(error)?]);
+        command
+            .arg(argument)
+            .arg(environment.descriptor().to_string());
+        command.args([
+            "--host-bindings",
+            &serde_json::to_string(&bindings).map_err(error)?,
+        ]);
         if let Some(origin) = &agent.public_origin {
             command.args(["--public-origin", origin]);
         }
@@ -274,7 +335,9 @@ impl ProcessRuntime {
             "--secret-env",
             &agent.secret_env,
             "--entrypoint-cwd",
-            spec.workdir.as_deref().unwrap_or(&spec.data_dir.to_string_lossy()),
+            spec.workdir
+                .as_deref()
+                .unwrap_or(&spec.data_dir.to_string_lossy()),
         ]);
         if !spares.is_empty() {
             command.args(["--spare-ports", &spares.join(",")]);
@@ -290,11 +353,22 @@ impl ProcessRuntime {
         let tmp = temporary_directory(spec, owner)?;
         let mut policy = serde_json::json!({"data":spec.data_dir, "memory_bytes":self.sampled_budget(spec), "address_space_bytes":self.policy.address_space_mb.saturating_mul(1024*1024), "open_files":self.policy.open_files, "processes":spec.pids_limit, "cpu_seconds":self.policy.cpu_seconds, "nice":(MAX_NICE-(spec.cpu_shares/SHARES_PER_NICE_STEP).min(MAX_NICE)) as i32, "network_off":spec.internal_network, "private_tmp":namespaced.then_some(true), "require_ipc_scope":require_scope.then_some(true)});
         // An unset flag is no field at all, as older agents' policies have it.
-        policy.as_object_mut().expect("a JSON object").retain(|_, value| !value.is_null());
+        policy
+            .as_object_mut()
+            .expect("a JSON object")
+            .retain(|_, value| !value.is_null());
         if let Some(tools) = tools {
             policy["tools"] = serde_json::to_value(tools).map_err(error)?;
         }
-        let listeners = pass_bootstrap(&mut command, spec, &tmp, &policy, private_network, &bindings, environment)?;
+        let listeners = pass_bootstrap(
+            &mut command,
+            spec,
+            &tmp,
+            &policy,
+            private_network,
+            &bindings,
+            environment,
+        )?;
         command
             .current_dir(&spec.data_dir)
             .uid(owner.0)
@@ -326,9 +400,13 @@ impl ProcessRuntime {
         let _launch = self.state.launch.lock().await;
         let mut entry = self.entry(name)?;
         if self.network.is_none()
-            && (entry.network.is_some() || entry.spec.egress.is_some() || entry.spec.egress_addresses.is_some())
+            && (entry.network.is_some()
+                || entry.spec.egress.is_some()
+                || entry.spec.egress_addresses.is_some())
         {
-            return Err(error("this sandbox requires kernel-network-policy, which this host cannot verify"));
+            return Err(error(
+                "this sandbox requires kernel-network-policy, which this host cannot verify",
+            ));
         }
         if entry.spec.nano_cpus.is_some()
             && let Some(problem) = self.cpu_problem()
@@ -355,17 +433,31 @@ impl ProcessRuntime {
         if entry.namespaced.is_some()
             && let Err(reason) = &helper
         {
-            return Err(error(format!("{}: {reason}", super::namespaces::RELAUNCH_WITHOUT_NAMESPACES)));
+            return Err(error(format!(
+                "{}: {reason}",
+                super::namespaces::RELAUNCH_WITHOUT_NAMESPACES
+            )));
         }
-        let agent = entry.spec.agent.as_ref().ok_or_else(|| error("Missing process supervisor"))?;
-        crate::runtime::agent_metadata::require_process_agent(&agent.binary, Some(self.network.is_some()))
-            .await
-            .map_err(error)?;
+        let agent = entry
+            .spec
+            .agent
+            .as_ref()
+            .ok_or_else(|| error("Missing process supervisor"))?;
+        crate::runtime::agent_metadata::require_process_agent(
+            &agent.binary,
+            Some(self.network.is_some()),
+        )
+        .await
+        .map_err(error)?;
         let (tools, required) = self.native_policy(&entry).await?;
-        entry.native_browser =
-            Some(tools.as_ref().is_some_and(|tools| tools.unavailable.is_none() && tools.browser_on));
-        entry.namespaced =
-            helper.is_ok().then_some(super::namespaces::Namespaced { private_network: entry.spec.internal_network });
+        entry.native_browser = Some(
+            tools
+                .as_ref()
+                .is_some_and(|tools| tools.unavailable.is_none() && tools.browser_on),
+        );
+        entry.namespaced = helper.is_ok().then_some(super::namespaces::Namespaced {
+            private_network: entry.spec.internal_network,
+        });
         let (mut command, listeners) = self.launch_command(&entry, tools, required)?;
         crate::bpf::host::drop_ambient_on_exec(&mut command);
         // Every socket the supervisor or its commands open is its cgroup's, so the programs
@@ -373,7 +465,8 @@ impl ProcessRuntime {
         // supervisor's helper joins it the same way, and everything below it inherits it.
         if let Some(network) = &self.network {
             let (mut record, _) = network.prepare(&entry.spec).await?;
-            record.reuse_port_filter_version = hermitbox_agent::process_policy::REUSE_PORT_FILTER_VERSION;
+            record.reuse_port_filter_version =
+                hermitbox_agent::process_policy::REUSE_PORT_FILTER_VERSION;
             entry.network = Some(record);
         }
         // Its limits are in its cgroup before it joins it, as its programs are.
@@ -392,7 +485,10 @@ impl ProcessRuntime {
         for _ in 0..500 {
             if !self.running(name)? {
                 let exit = self.entry(name)?;
-                let code = exit.finished.map(|_| exit.code.to_string()).unwrap_or_else(|| "unconfirmed".into());
+                let code = exit
+                    .finished
+                    .map(|_| exit.code.to_string())
+                    .unwrap_or_else(|| "unconfirmed".into());
                 return Err(error(format!(
                     "Process supervisor exited during startup (exit {code}); inspect its private diagnostic"
                 )));
@@ -402,7 +498,9 @@ impl ProcessRuntime {
             }
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
-        Err(RuntimeError::Timeout("Process supervisor did not become healthy".into()))
+        Err(RuntimeError::Timeout(
+            "Process supervisor did not become healthy".into(),
+        ))
     }
 
     /// A durable intent, synchronous fork/exec and PID checkpoint form one observation turn.
@@ -421,14 +519,18 @@ impl ProcessRuntime {
             }
         };
         if current.id != entry.id
-            || (current.pid, current.ticks, &current.started) != (entry.pid, entry.ticks, &entry.started)
+            || (current.pid, current.ticks, &current.started)
+                != (entry.pid, entry.ticks, &entry.started)
         {
             self.release_network(&entry)?;
-            return Err(RuntimeError::Conflict("Process generation changed before launch".into()));
+            return Err(RuntimeError::Conflict(
+                "Process generation changed before launch".into(),
+            ));
         }
         // A crash before the later PID checkpoint still leaves a boot-scoped owner, including
         // plain mode without BPF. Policed launches also save their prepared object identity.
-        entry.network_boot = Some(crate::host::boot_id().unwrap_or_else(|| journal::UNKNOWN_BOOT.into()));
+        entry.network_boot =
+            Some(crate::host::boot_id().unwrap_or_else(|| journal::UNKNOWN_BOOT.into()));
         entry.network_launch_pending = true;
         entry.discard_prelaunch_identity();
         entry.network_clean = false;
@@ -450,7 +552,11 @@ impl ProcessRuntime {
         entry.started = Some(format_time(crate::clock::now()));
         entry.cleaned = false;
         entry.finished = None;
-        self.state.children.lock().unwrap().insert(entry.spec.name.clone(), child);
+        self.state
+            .children
+            .lock()
+            .unwrap()
+            .insert(entry.spec.name.clone(), child);
         let saved = self.save_in(&mut entries, entry.clone());
         if saved.is_err() {
             // Durable intent already covers a daemon crash; retain the actual live identity
@@ -477,7 +583,10 @@ impl ProcessRuntime {
             .and_then(|child| child.try_wait().ok().flatten());
         if let Some(status) = exited {
             use std::os::unix::process::ExitStatusExt;
-            entry.code = status.code().map_or_else(|| exit_by(status.signal().unwrap_or(libc::SIGKILL)), i64::from);
+            entry.code = status.code().map_or_else(
+                || exit_by(status.signal().unwrap_or(libc::SIGKILL)),
+                i64::from,
+            );
             entry.finished = Some(format_time(crate::clock::now()));
             self.state.children.lock().unwrap().remove(&entry.spec.name);
             self.save_in(&mut entries, entry.clone())?;
@@ -510,24 +619,37 @@ impl ProcessRuntime {
                 .and_then(|pid| fs::read_to_string(format!("/proc/{pid}/stat")).ok())
                 .and_then(|s| s.rsplit_once(") ").map(|(_, s)| s.starts_with('T')))
                 .unwrap_or(false)
-                || entry
-                    .limits
-                    .as_ref()
-                    .is_some_and(|record| crate::cgroup::limits::is_frozen(&record.cgroup).unwrap_or(false)));
+                || entry.limits.as_ref().is_some_and(|record| {
+                    crate::cgroup::limits::is_frozen(&record.cgroup).unwrap_or(false)
+                }));
         // What this sandbox started with, never what the host could give a new one.
-        let (memory_enforced, cpu_enforced) =
-            entry.limits.as_ref().map_or((false, false), |record| (record.memory, record.cpu));
+        let (memory_enforced, cpu_enforced) = entry
+            .limits
+            .as_ref()
+            .map_or((false, false), |record| (record.memory, record.cpu));
         let mut labels = entry.spec.labels;
         labels.insert(
             crate::labels::LABEL_BROWSER_SANDBOX.into(),
             (alive && entry.native_browser == Some(true)).to_string(),
         );
-        let attached = self.network.as_ref().is_some_and(|network| network.verified(&entry.spec.name));
-        labels.insert(crate::labels::LABEL_NETWORK_POLICY.into(), (alive && attached).to_string());
-        labels.insert(crate::labels::LABEL_PRIVATE_PIDS.into(), entry.namespaced.is_some().to_string());
+        let attached = self
+            .network
+            .as_ref()
+            .is_some_and(|network| network.verified(&entry.spec.name));
+        labels.insert(
+            crate::labels::LABEL_NETWORK_POLICY.into(),
+            (alive && attached).to_string(),
+        );
+        labels.insert(
+            crate::labels::LABEL_PRIVATE_PIDS.into(),
+            entry.namespaced.is_some().to_string(),
+        );
         labels.insert(
             crate::labels::LABEL_PRIVATE_NETWORK.into(),
-            entry.namespaced.is_some_and(|mode| mode.private_network).to_string(),
+            entry
+                .namespaced
+                .is_some_and(|mode| mode.private_network)
+                .to_string(),
         );
         ContainerInfo {
             agent_state: None,
@@ -589,17 +711,33 @@ mod tests {
         }))
         .unwrap();
         runtime.create_entry(&spec).unwrap();
-        let result =
-            runtime.launch_command(&runtime.entry(&spec.name).unwrap(), None, false).map(|(command, _)| command);
+        let result = runtime
+            .launch_command(&runtime.entry(&spec.name).unwrap(), None, false)
+            .map(|(command, _)| command);
         let after = fs::metadata(&outside).unwrap();
         assert_eq!(
-            (after.uid(), after.gid(), after.mode(), after.ctime(), after.ctime_nsec()),
-            (before.uid(), before.gid(), before.mode(), before.ctime(), before.ctime_nsec()),
+            (
+                after.uid(),
+                after.gid(),
+                after.mode(),
+                after.ctime(),
+                after.ctime_nsec()
+            ),
+            (
+                before.uid(),
+                before.gid(),
+                before.mode(),
+                before.ctime(),
+                before.ctime_nsec()
+            ),
             "the daemon changed the outside directory"
         );
         assert_eq!(fs::read(outside.join("marker")).unwrap(), b"untouched");
         assert_eq!(fs::read_dir(&outside).unwrap().count(), 1);
-        assert!(result.is_err(), "a temporary-directory symlink must prevent launch");
+        assert!(
+            result.is_err(),
+            "a temporary-directory symlink must prevent launch"
+        );
     }
 
     #[test]
@@ -625,14 +763,27 @@ mod tests {
         runtime.create_entry(&spec).unwrap();
         let mut entry = runtime.entry(&spec.name).unwrap();
         let (command, _) = runtime.launch_command(&entry, None, false).unwrap();
-        let arguments = command.get_args().map(|a| a.to_str().unwrap()).collect::<Vec<_>>();
-        let option = arguments.iter().position(|a| *a == "--host-bindings").unwrap();
-        let bindings: BTreeMap<u16, Vec<std::net::IpAddr>> = serde_json::from_str(arguments[option + 1]).unwrap();
+        let arguments = command
+            .get_args()
+            .map(|a| a.to_str().unwrap())
+            .collect::<Vec<_>>();
+        let option = arguments
+            .iter()
+            .position(|a| *a == "--host-bindings")
+            .unwrap();
+        let bindings: BTreeMap<u16, Vec<std::net::IpAddr>> =
+            serde_json::from_str(arguments[option + 1]).unwrap();
         assert_eq!(
             bindings[&(logical + 100)],
-            vec!["127.0.0.1".parse::<std::net::IpAddr>().unwrap(), "::1".parse().unwrap()]
+            vec![
+                "127.0.0.1".parse::<std::net::IpAddr>().unwrap(),
+                "::1".parse().unwrap()
+            ]
         );
-        assert_eq!(bindings[&(logical + 101)], vec!["127.0.0.2".parse::<std::net::IpAddr>().unwrap()]);
+        assert_eq!(
+            bindings[&(logical + 101)],
+            vec!["127.0.0.2".parse::<std::net::IpAddr>().unwrap()]
+        );
         entry.spec.ports[0].host_ips.clear();
         assert!(runtime.launch_command(&entry, None, false).is_err());
         entry.spec.ports[0].host_ips = vec![std::net::Ipv4Addr::UNSPECIFIED.into()];

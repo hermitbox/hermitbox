@@ -5,7 +5,10 @@ import type { Process, StartOptions } from './agent.ts'
 import { SDK_DEFAULTS } from './generated/defaults.ts'
 import { GIT_PROXY_SOURCE } from './generated/git-proxy.ts'
 import { HermitboxError } from './transport.ts'
-export type GitSpawn = (command: string[], options?: StartOptions) => Promise<Process>
+export type GitSpawn = (
+  command: string[],
+  options?: StartOptions,
+) => Promise<Process>
 export async function gitProxy(
   spawn: GitSpawn,
   url: string,
@@ -27,17 +30,30 @@ export async function gitProxy(
   try {
     for await (const chunk of stream) {
       if (chunk.stream === 'stderr')
-        throw new HermitboxError(0, 'git_proxy_failed', 'Git HTTP bridge failed to start')
+        throw new HermitboxError(
+          0,
+          'git_proxy_failed',
+          'Git HTTP bridge failed to start',
+        )
       text += chunk.data
       if (text.length > SDK_DEFAULTS.captureBytes)
-        throw new HermitboxError(0, 'git_proxy_failed', 'Git HTTP bridge output exceeded its budget')
+        throw new HermitboxError(
+          0,
+          'git_proxy_failed',
+          'Git HTTP bridge output exceeded its budget',
+        )
       const match = /HERMITBOX_GIT_PROXY_READY (\d+)\n/.exec(text)
       if (match) {
         port = Number(match[1])
         break
       }
     }
-    if (!port) throw new HermitboxError(0, 'git_proxy_failed', 'Git HTTP bridge exited before listening')
+    if (!port)
+      throw new HermitboxError(
+        0,
+        'git_proxy_failed',
+        'Git HTTP bridge exited before listening',
+      )
   } catch (error) {
     if (process.view.running) await process.kill()
     throw error
@@ -48,7 +64,12 @@ export async function gitProxy(
     host,
     protocol: 'http',
     path: nonce,
-    args: ['-c', `url.${base}.insteadOf=${origin}/`, '-c', 'credential.useHttpPath=true'],
+    args: [
+      '-c',
+      `url.${base}.insteadOf=${origin}/`,
+      '-c',
+      'credential.useHttpPath=true',
+    ],
     close: async () => {
       try {
         await process.kill()

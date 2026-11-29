@@ -17,15 +17,22 @@ function resolve(value: unknown): unknown {
     if (typeof item.$ref === 'string')
       return resolve(
         schema.components.schemas[
-          item.$ref.replace('#/components/schemas/', '') as keyof typeof schema.components.schemas
+          item.$ref.replace(
+            '#/components/schemas/',
+            '',
+          ) as keyof typeof schema.components.schemas
         ],
       )
-    return Object.fromEntries(Object.entries(item).map(([key, item]) => [key, resolve(item)]))
+    return Object.fromEntries(
+      Object.entries(item).map(([key, item]) => [key, resolve(item)]),
+    )
   }
   return value
 }
 const claimsSchema = z.fromJSONSchema(
-  resolve(schema.components.schemas.Claims) as Parameters<typeof z.fromJSONSchema>[0],
+  resolve(schema.components.schemas.Claims) as Parameters<
+    typeof z.fromJSONSchema
+  >[0],
 )
 const policy = schema['x-hermitbox-agent']
 export function sandboxToken(
@@ -33,7 +40,8 @@ export function sandboxToken(
   route: EdgeRoute,
   at = Math.floor(Date.now() / SECOND_MS),
 ): Claims | undefined {
-  if (!token || token.length > policy.maxTokenBytes || !route.agent) return undefined
+  if (!token || token.length > policy.maxTokenBytes || !route.agent)
+    return undefined
   const pieces = token.split('.')
   if (
     pieces.length !== 3 ||
@@ -56,7 +64,9 @@ export function sandboxToken(
     )
       return undefined
     const claims = claimsSchema.parse(
-      JSON.parse(Buffer.from(pieces[1] as string, 'base64url').toString('utf8')),
+      JSON.parse(
+        Buffer.from(pieces[1] as string, 'base64url').toString('utf8'),
+      ),
     ) as Claims
     if (
       claims.sandbox !== route.sandbox ||
@@ -92,7 +102,11 @@ export function requestToken(request: Request) {
   )
 }
 
-export function fileToken(claims: Claims | undefined, request: Request, path: string) {
+export function fileToken(
+  claims: Claims | undefined,
+  request: Request,
+  path: string,
+) {
   return (
     claims?.scope === 'file' &&
     path === '/_hermitbox/files/content' &&

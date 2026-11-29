@@ -19,12 +19,22 @@ test('server packaging signs the files shipped for each release architecture', (
   try {
     const { publicKey, privateKey } = generateKeyPairSync('ml-dsa-65')
     const key = join(dir, 'fixture.key')
-    writeFileSync(key, privateKey.export({ format: 'pem', type: 'pkcs8' }), { mode: 0o600 })
+    writeFileSync(key, privateKey.export({ format: 'pem', type: 'pkcs8' }), {
+      mode: 0o600,
+    })
     const sign = (arch: string, ...image: string[]) =>
-      Bun.spawnSync([process.execPath, 'control/tools/server-sign.ts', dir, key, arch, ...image])
+      Bun.spawnSync([
+        process.execPath,
+        'control/tools/server-sign.ts',
+        dir,
+        key,
+        arch,
+        ...image,
+      ])
     const index = 'e'.repeat(64)
     for (const arch of ['x64', 'arm64']) {
-      const names = arch === 'x64' ? [...RELEASE_FILES, 'vm-bundle.json'] : RELEASE_FILES
+      const names =
+        arch === 'x64' ? [...RELEASE_FILES, 'vm-bundle.json'] : RELEASE_FILES
       const expected = new Map<string, string>()
       for (const name of names) {
         const asset = releaseAsset(name, arch)
@@ -36,12 +46,19 @@ test('server packaging signs the files shipped for each release architecture', (
       expected.set(RELEASE_IMAGE_ENTRY, index)
       const path = join(dir, serverManifestName(arch))
       const manifest = readFileSync(path)
-      expect(verify(null, manifest, publicKey, readFileSync(`${path}.sig`))).toBe(true)
-      expect(parseServerManifest(manifest, HERMITBOX_VERSION, arch)).toEqual(expected)
+      expect(
+        verify(null, manifest, publicKey, readFileSync(`${path}.sig`)),
+      ).toBe(true)
+      expect(parseServerManifest(manifest, HERMITBOX_VERSION, arch)).toEqual(
+        expected,
+      )
     }
     expect(sign('x64', 'latest').exitCode).not.toBe(0)
     // A release is signed only with an ML-DSA-65 key.
-    const ed25519 = generateKeyPairSync('ed25519').privateKey.export({ format: 'pem', type: 'pkcs8' })
+    const ed25519 = generateKeyPairSync('ed25519').privateKey.export({
+      format: 'pem',
+      type: 'pkcs8',
+    })
     writeFileSync(key, ed25519, { mode: 0o600 })
     const refused = sign('x64')
     expect(refused.exitCode).not.toBe(0)

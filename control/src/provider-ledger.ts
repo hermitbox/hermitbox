@@ -55,12 +55,19 @@ export class ProviderLedger {
       // The verifier comes from the independent project distribution, never the fleet endpoint.
       line:
         `installer=$(mktemp) && curl --proto '=https' --proto-redir '=https' -fsSL 'https://github.com/hermitbox/hermitbox/releases/download/v${HERMITBOX_VERSION}/install.sh' -o "$installer" && sh "$installer" && rm -f "$installer" && ` +
-        joinCommand(this.join, joinToken(this.join, this.tokenSecret(id)), 'root'),
+        joinCommand(
+          this.join,
+          joinToken(this.join, this.tokenSecret(id)),
+          'root',
+        ),
       allowedImages: this.allowedImages,
     }
   }
   async record(id: string) {
-    const a = await one<Acquisition>(this.db, sql`SELECT * FROM provider_acquisitions WHERE id=${id}`)
+    const a = await one<Acquisition>(
+      this.db,
+      sql`SELECT * FROM provider_acquisitions WHERE id=${id}`,
+    )
     if (!a) throw new ProviderError('not_found', 'No such acquisition')
     return a
   }
@@ -79,16 +86,36 @@ export class ProviderLedger {
       error: a.error,
     }
   }
-  async acquire(region: string, providerName: string, shapeName: string, key: string, reason = 'operator') {
+  async acquire(
+    region: string,
+    providerName: string,
+    shapeName: string,
+    key: string,
+    reason = 'operator',
+  ) {
     const provider = this.provider(providerName)
-    const op = await operation(this.db, this.join.deployment, 'provider-acquire', key, {
-      region,
-      provider: providerName,
-      shape: shapeName,
-    })
-    if (!(await one(this.db, sql`SELECT 1 FROM provider_acquisitions WHERE id=${op.id}`))) {
-      const shape = (await provider.shapes(region)).find((s) => s.name === shapeName)
-      if (!shape) throw new ProviderError('refused', 'Shape is unavailable in the region')
+    const op = await operation(
+      this.db,
+      this.join.deployment,
+      'provider-acquire',
+      key,
+      {
+        region,
+        provider: providerName,
+        shape: shapeName,
+      },
+    )
+    if (
+      !(await one(
+        this.db,
+        sql`SELECT 1 FROM provider_acquisitions WHERE id=${op.id}`,
+      ))
+    ) {
+      const shape = (await provider.shapes(region)).find(
+        (s) => s.name === shapeName,
+      )
+      if (!shape)
+        throw new ProviderError('refused', 'Shape is unavailable in the region')
       await this.db.execute(
         sql`INSERT INTO provider_acquisitions(id,provider,region,shape,reason) VALUES(${op.id},${providerName},${region},${jsonb(shape)},${reason}) ON CONFLICT DO NOTHING`,
       )
@@ -116,7 +143,12 @@ export class ProviderLedger {
     await this.boxes.exclusive(`provider:${id}`, async () => {
       let a = await this.record(id)
       const provider = this.provider(a.provider)
-      if (['ready', 'released', 'releasing', 'refused', 'cancelled'].includes(a.state)) return
+      if (
+        ['ready', 'released', 'releasing', 'refused', 'cancelled'].includes(
+          a.state,
+        )
+      )
+        return
       if (a.cancel_requested) {
         await this.cancelLocked(a)
         return
@@ -131,13 +163,17 @@ export class ProviderLedger {
           identity: { id, secret: this.tokenSecret(id) },
           labels: { [ACQUIRE_LABEL]: a.id, 'hermitbox.provider': a.provider },
         })
-        await this.db.execute(sql`UPDATE provider_acquisitions SET token_id=${token.id} WHERE id=${id}`)
+        await this.db.execute(
+          sql`UPDATE provider_acquisitions SET token_id=${token.id} WHERE id=${id}`,
+        )
         a = { ...a, token_id: token.id }
       }
       try {
         let host = a.host
         if (a.state === 'executing' || a.state === 'uncertain') {
-          host = (await provider.list(a.id)).find((h) => h.requestKey === a.id) ?? null
+          host =
+            (await provider.list(a.id)).find((h) => h.requestKey === a.id) ??
+            null
           if (!host) {
             await this.db.execute(
               sql`UPDATE provider_acquisitions SET state='uncertain',error='No matching host visible; automatic create retry is blocked' WHERE id=${id}`,
@@ -146,9 +182,17 @@ export class ProviderLedger {
           }
         }
         if (!host) {
-          await this.db.execute(sql`UPDATE provider_acquisitions SET state='executing' WHERE id=${id}`)
+          await this.db.execute(
+            sql`UPDATE provider_acquisitions SET state='executing' WHERE id=${id}`,
+          )
           await event(this.db, 'provider.acquire', {
-            data: { id, provider: a.provider, region: a.region, shape: a.shape, reason: a.reason },
+            data: {
+              id,
+              provider: a.provider,
+              region: a.region,
+              shape: a.shape,
+              reason: a.reason,
+            },
           })
           host = await provider.acquire(a.region, a.shape, a.id, bootstrap)
         }
@@ -164,11 +208,16 @@ export class ProviderLedger {
           this.db,
           sql`SELECT n.id FROM fleet_nodes n JOIN fleet_node_tokens t ON t.used_by=n.id WHERE t.id=${a.token_id} AND n.lifecycle<>'retired'`,
         )
-        await this.db.execute(sql`UPDATE provider_acquisitions SET host=${jsonb(host)} WHERE id=${id}`)
+        await this.db.execute(
+          sql`UPDATE provider_acquisitions SET host=${jsonb(host)} WHERE id=${id}`,
+        )
         if (node)
-          await this.db.execute(sql`UPDATE provider_acquisitions SET node_id=${node.id} WHERE id=${id}`)
+          await this.db.execute(
+            sql`UPDATE provider_acquisitions SET node_id=${node.id} WHERE id=${id}`,
+          )
       } catch (error) {
-        const refused = error instanceof ProviderError && error.code === 'refused'
+        const refused =
+          error instanceof ProviderError && error.code === 'refused'
         await this.db.execute(
           sql`UPDATE provider_acquisitions SET state=${refused ? 'refused' : 'uncertain'},error=${refused ? 'Provider refused request' : 'Provider outcome uncertain; reconcile before retry'} WHERE id=${id}`,
         )
@@ -176,7 +225,9 @@ export class ProviderLedger {
     })
   }
   async cancel(id: string) {
-    return this.boxes.exclusive(`provider:${id}`, async () => this.cancelLocked(await this.record(id)))
+    return this.boxes.exclusive(`provider:${id}`, async () =>
+      this.cancelLocked(await this.record(id)),
+    )
   }
   private async cancelLocked(a: Acquisition) {
     const provider = this.provider(a.provider)
@@ -190,14 +241,21 @@ export class ProviderLedger {
           'refused',
           'This host enrolled; release it through its node and data-safety checks',
         )
-      await t.execute(sql`UPDATE fleet_node_tokens SET expires_at=now() WHERE id=${a.token_id}`)
-      await t.execute(sql`UPDATE provider_acquisitions SET cancel_requested=true WHERE id=${a.id}`)
+      await t.execute(
+        sql`UPDATE fleet_node_tokens SET expires_at=now() WHERE id=${a.token_id}`,
+      )
+      await t.execute(
+        sql`UPDATE provider_acquisitions SET cancel_requested=true WHERE id=${a.id}`,
+      )
     })
     if (!provider.managed) {
-      await this.db.execute(sql`UPDATE provider_acquisitions SET state='cancelled' WHERE id=${a.id}`)
+      await this.db.execute(
+        sql`UPDATE provider_acquisitions SET state='cancelled' WHERE id=${a.id}`,
+      )
       return { state: 'owned_host_retained' }
     }
-    const host = a.host ?? (await provider.list(a.id)).find((h) => h.requestKey === a.id)
+    const host =
+      a.host ?? (await provider.list(a.id)).find((h) => h.requestKey === a.id)
     if (!host && a.state !== 'new') {
       await this.db.execute(
         sql`UPDATE provider_acquisitions SET state='uncertain',error='Cancellation waits for host discovery' WHERE id=${a.id}`,
@@ -205,8 +263,12 @@ export class ProviderLedger {
       return { state: 'uncertain' }
     }
     if (host) await provider.release(host, `cancel:${a.id}`)
-    await this.db.execute(sql`UPDATE provider_acquisitions SET state='released',error=NULL WHERE id=${a.id}`)
-    await event(this.db, 'provider.cancelled', { data: { id: a.id, provider: a.provider, host: host?.id } })
+    await this.db.execute(
+      sql`UPDATE provider_acquisitions SET state='released',error=NULL WHERE id=${a.id}`,
+    )
+    await event(this.db, 'provider.cancelled', {
+      data: { id: a.id, provider: a.provider, host: host?.id },
+    })
     return { state: 'released' }
   }
   async reconcile() {
@@ -224,7 +286,10 @@ export class ProviderLedger {
       }
       for (const host of hosts)
         if (
-          !(await one(this.db, sql`SELECT 1 FROM provider_acquisitions WHERE id::text=${host.requestKey}`))
+          !(await one(
+            this.db,
+            sql`SELECT 1 FROM provider_acquisitions WHERE id::text=${host.requestKey}`,
+          ))
         ) {
           const first = await one(
             this.db,

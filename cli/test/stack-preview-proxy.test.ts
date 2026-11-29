@@ -29,7 +29,13 @@ test('Rust readiness reads the local server when an HTTP proxy is configured', a
       word.replace(`127.0.0.1:${preview.port}`, `127.0.0.1:${app.port}`),
     )
     const child = Bun.spawn(cmd, {
-      env: { ...Bun.env, http_proxy: proxy.url.href, HTTP_PROXY: proxy.url.href, NO_PROXY: '', no_proxy: '' },
+      env: {
+        ...Bun.env,
+        http_proxy: proxy.url.href,
+        HTTP_PROXY: proxy.url.href,
+        NO_PROXY: '',
+        no_proxy: '',
+      },
       stderr: 'pipe',
     })
     const stop = setTimeout(() => child.kill(), 5000)

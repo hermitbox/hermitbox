@@ -38,7 +38,10 @@ test('a server takes connections again as its rate refills', () => {
 test('a server holds only so many connections open, and a closed one frees its place', () => {
   const time = clock()
   const gate = new Gate(
-    { ...LIMITS, server: { connections: { perSecond: 100, burst: 100 }, open: 2 } },
+    {
+      ...LIMITS,
+      server: { connections: { perSecond: 100, burst: 100 }, open: 2 },
+    },
     time.now,
   )
   const first = gate.admit('a.play.test')
@@ -78,7 +81,10 @@ test('a sweep says what was refused, once, and forgets what limits nothing', () 
 
 test('an address holds only so many connections let through, across servers, and a closed one frees its place', () => {
   const gate = new Gate(
-    { ...LIMITS, server: { connections: { perSecond: 100, burst: 100 }, open: 100 } },
+    {
+      ...LIMITS,
+      server: { connections: { perSecond: 100, burst: 100 }, open: 100 },
+    },
     clock().now,
   )
   const first = gate.admit('a.play.test', '203.0.113.7')
@@ -95,17 +101,24 @@ test('an address holds only so many connections let through, across servers, and
 
 test('an IPv6 address holds its connections by its /64', () => {
   const gate = new Gate(
-    { ...LIMITS, server: { connections: { perSecond: 100, burst: 100 }, open: 100 } },
+    {
+      ...LIMITS,
+      server: { connections: { perSecond: 100, burst: 100 }, open: 100 },
+    },
     clock().now,
   )
-  for (const host of ['1', '2', '3']) gate.admit('a.play.test', `2001:db8:0:1::${host}`)
+  for (const host of ['1', '2', '3'])
+    gate.admit('a.play.test', `2001:db8:0:1::${host}`)
   expect(gate.admit('a.play.test', '2001:db8:0:1::4')).toBeNull()
   expect(gate.admit('a.play.test', '2001:db8:0:2::1')).not.toBeNull()
 })
 
 test('a connection given no address is counted against its server alone', () => {
   const gate = new Gate(
-    { ...LIMITS, server: { connections: { perSecond: 100, burst: 100 }, open: 100 } },
+    {
+      ...LIMITS,
+      server: { connections: { perSecond: 100, burst: 100 }, open: 100 },
+    },
     clock().now,
   )
   const admitted = Array.from({ length: 6 }, () => gate.admit('a.play.test'))

@@ -16,7 +16,8 @@ import { WELCOME_DETAILS_PATH } from './welcome-path.ts'
 const locations: Record<string, string> = {
   render: 'HERMITBOX_BOOTSTRAP_API_KEY in Render → service → Environment',
   railway: 'HERMITBOX_BOOTSTRAP_API_KEY in Railway → service → Variables',
-  coolify: 'SERVICE_PASSWORD_64_HERMITBOX in Coolify → service → Configuration → Environment Variables',
+  coolify:
+    'SERVICE_PASSWORD_64_HERMITBOX in Coolify → service → Configuration → Environment Variables',
 }
 const script = `document.querySelector('form').addEventListener('submit', async (event) => {
   event.preventDefault();
@@ -43,7 +44,10 @@ const script = `document.querySelector('form').addEventListener('submit', async 
 });`
 const scriptHash = createHash('sha256').update(script).digest('base64')
 const htmlText = (value: string) =>
-  value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('"', '&quot;')
+  value
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('"', '&quot;')
 
 export function withWelcome<E extends Env>(
   app: Hono<E>,
@@ -63,7 +67,8 @@ export function withWelcome<E extends Env>(
     ? `<nav aria-label="Connect guides"><p>${guides.map((guide) => `<a rel="noreferrer" href="${htmlText(guide.url)}">${htmlText(guide.title)}</a>`).join(' · ')}</p></nav>`
     : ''
   const location = options.platformKey
-    ? (locations[options.platform ?? ''] ?? 'HERMITBOX_BOOTSTRAP_API_KEY in the service environment settings')
+    ? (locations[options.platform ?? ''] ??
+      'HERMITBOX_BOOTSTRAP_API_KEY in the service environment settings')
     : 'the first successful startup in the service log (apiKey); on a server, the initial hermitbox up output'
   app.use(WELCOME_DETAILS_PATH, async (c, next) => {
     c.header('Cache-Control', 'no-store')
@@ -84,13 +89,24 @@ export function withWelcome<E extends Env>(
   })
   app.get(WELCOME_DETAILS_PATH, async (c) => {
     const header = c.req.header('authorization') ?? ''
-    const identity = header.startsWith('Bearer ') ? await authenticate(options.db, header.slice(7)) : null
+    const identity = header.startsWith('Bearer ')
+      ? await authenticate(options.db, header.slice(7))
+      : null
     if (!identity || identity.expired)
-      return c.json({ error: 'A valid, active API key is required' }, StatusCodes.UNAUTHORIZED)
-    const isolation = typeof options.isolation === 'function' ? await options.isolation() : options.isolation
+      return c.json(
+        { error: 'A valid, active API key is required' },
+        StatusCodes.UNAUTHORIZED,
+      )
+    const isolation =
+      typeof options.isolation === 'function'
+        ? await options.isolation()
+        : options.isolation
     return c.json({
       capabilities: `Default tier: ${isolation ?? 'container'}.${options.boundary ? ` Boundary: ${options.boundary}.` : ''} Requests still undergo node admission and fail if their policy cannot be enforced. This page does not show the host probe report: additional tiers, namespaces, cgroup limits, KVM, browsers and desktops are unverified here. Process needs Landlock and seccomp; it cannot run container images. Process sleep retains memory only while its supervisor survives; snapshots retain files. Shared UID process workloads must be mutually trusted, and internet-enabled process workloads share host networking even with separate UIDs. Wasm uses a virtual kernel and shared sidecar; it refuses container images, and guest ingress is HTTP only. Container needs an engine and the host firewall policy. See the hosting guide for these boundaries.`,
-      examples: welcomeExamples(options.origin ?? new URL(c.req.url).origin, isolation),
+      examples: welcomeExamples(
+        options.origin ?? new URL(c.req.url).origin,
+        isolation,
+      ),
     })
   })
 }

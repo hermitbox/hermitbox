@@ -31,7 +31,11 @@ test(
       table: c.table,
       hold: c.proxy.hold,
       gate: new Gate({
-        address: { connections: { perSecond: 5, burst: 30 }, greeting: 10, open: 64 },
+        address: {
+          connections: { perSecond: 5, burst: 30 },
+          greeting: 10,
+          open: 64,
+        },
         server: { connections: { perSecond: 20, burst: 100 }, open: 300 },
       }),
       holdMs: 5 * SECOND_MS,
@@ -50,7 +54,10 @@ test(
             ca: ca.pem,
             agent: false,
             path: '/_hermitbox/health',
-            headers: { host: c.route.hostname, ...(token ? { authorization: `Bearer ${token}` } : {}) },
+            headers: {
+              host: c.route.hostname,
+              ...(token ? { authorization: `Bearer ${token}` } : {}),
+            },
           },
           (response) => {
             response.resume()

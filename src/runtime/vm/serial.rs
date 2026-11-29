@@ -19,7 +19,10 @@ pub(super) struct Capture {
 impl Capture {
     pub(super) async fn finish(&mut self) -> io::Result<bool> {
         if let Some(task) = self.task.as_mut() {
-            let result = task.await.map_err(io::Error::other).and_then(|result| result);
+            let result = task
+                .await
+                .map_err(io::Error::other)
+                .and_then(|result| result);
             self.task.take();
             self.result = Some(result.map_err(|error| (error.kind(), error.to_string())));
         }
@@ -33,7 +36,10 @@ impl Capture {
 
 pub(super) fn start(path: &Path, limit: usize) -> io::Result<(UnixStream, Capture)> {
     if limit == 0 {
-        return Err(io::Error::new(io::ErrorKind::InvalidInput, "Monitor log budget must be positive"));
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "Monitor log budget must be positive",
+        ));
     }
     let file = OpenOptions::new()
         .write(true)
@@ -43,12 +49,20 @@ pub(super) fn start(path: &Path, limit: usize) -> io::Result<(UnixStream, Captur
         .open(path)?;
     let (reader, writer) = UnixStream::pair()?;
     let (finished, observation) = oneshot::channel();
-    std::thread::Builder::new().name("hermitbox-vm-serial".into()).spawn(move || {
-        // Keep draining even if its async owner is cancelled; the owned monitor must
-        // retire without waiting for the executor or per-read filesystem I/O.
-        let _ = finished.send(drain(reader, file, limit));
-    })?;
-    Ok((writer, Capture { task: Some(observation), result: None }))
+    std::thread::Builder::new()
+        .name("hermitbox-vm-serial".into())
+        .spawn(move || {
+            // Keep draining even if its async owner is cancelled; the owned monitor must
+            // retire without waiting for the executor or per-read filesystem I/O.
+            let _ = finished.send(drain(reader, file, limit));
+        })?;
+    Ok((
+        writer,
+        Capture {
+            task: Some(observation),
+            result: None,
+        },
+    ))
 }
 
 fn drain(mut reader: UnixStream, mut file: File, limit: usize) -> io::Result<bool> {
@@ -118,7 +132,10 @@ mod tests {
             let _ = finished.send(result);
         });
         // Deliberately hold this executor: draining serial cannot depend on its progress.
-        observation.recv_timeout(Duration::from_secs(2)).unwrap().unwrap();
+        observation
+            .recv_timeout(Duration::from_secs(2))
+            .unwrap()
+            .unwrap();
         producer.join().unwrap();
         assert!(capture.finish().await.unwrap());
         assert_eq!(std::fs::read(path).unwrap(), expected);

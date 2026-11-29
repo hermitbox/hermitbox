@@ -33,10 +33,12 @@ export async function mixedTierAcceptance(
     S3_ENDPOINT: process.env.S3_TEST_ENDPOINT,
     S3_BUCKET: name,
     S3_ACCESS_KEY: process.env.S3_TEST_ACCESS_KEY_ID ?? 'blockly-test',
-    S3_SECRET_KEY: process.env.S3_TEST_SECRET_ACCESS_KEY ?? 'blockly-test-secret',
+    S3_SECRET_KEY:
+      process.env.S3_TEST_SECRET_ACCESS_KEY ?? 'blockly-test-secret',
   }
   try {
-    if (!storage.S3_ENDPOINT) throw new Error('S3_TEST_ENDPOINT is required for mixed-tier acceptance')
+    if (!storage.S3_ENDPOINT)
+      throw new Error('S3_TEST_ENDPOINT is required for mixed-tier acceptance')
     await command(['sudo', 'chown', 'root:root', root])
     await command([
       'docker',
@@ -54,7 +56,10 @@ export async function mixedTierAcceptance(
       `HERMITBOX_STATE_DIR=${root}`,
       '-e',
       `PORT=${port}`,
-      ...Object.entries(storage).flatMap(([key, value]) => ['-e', `${key}=${value}`]),
+      ...Object.entries(storage).flatMap(([key, value]) => [
+        '-e',
+        `${key}=${value}`,
+      ]),
       image,
     ])
     await until(
@@ -62,14 +67,31 @@ export async function mixedTierAcceptance(
       async () => (await fetch(`${origin}/healthz`).catch(() => undefined))?.ok,
       60 * SECOND_MS,
     )
-    const host = JSON.parse(await command(['docker', 'inspect', '--format', '{{json .HostConfig}}', name]))
+    const host = JSON.parse(
+      await command([
+        'docker',
+        'inspect',
+        '--format',
+        '{{json .HostConfig}}',
+        name,
+      ]),
+    )
     if (host.Privileged || host.CapAdd?.length || host.SecurityOpt?.length)
-      throw new Error('Mixed-tier image acquired a privilege or profile override')
+      throw new Error(
+        'Mixed-tier image acquired a privilege or profile override',
+      )
     const keys = initialKeys(await command(['docker', 'logs', name]))
-    if (keys.length !== 1 || !keys[0]) throw new Error('Mixed-tier image initial key differs')
+    if (keys.length !== 1 || !keys[0])
+      throw new Error('Mixed-tier image initial key differs')
     const sdk = new Hermitbox({ url: origin, key: keys[0] })
     const expected: Record<string, Guarantee[]> = {
-      container: ['memory-limit', 'cpu-limit', 'private-network', 'private-pids', 'memory-sleep'],
+      container: [
+        'memory-limit',
+        'cpu-limit',
+        'private-network',
+        'private-pids',
+        'memory-sleep',
+      ],
       process: ['separate-users', 'memory-sleep'],
       wasm: [],
     }
@@ -79,14 +101,20 @@ export async function mixedTierAcceptance(
         ...(isolation === 'container' ? { image: 'alpine:3.22' } : {}),
       })
       held.push(box)
-      if (box.isolation !== isolation) throw new Error(`Requested ${isolation}, received ${box.isolation}`)
+      if (box.isolation !== isolation)
+        throw new Error(`Requested ${isolation}, received ${box.isolation}`)
       for (const guarantee of GUARANTEES)
-        if (box.guarantees?.[guarantee] !== expected[isolation]?.includes(guarantee))
+        if (
+          box.guarantees?.[guarantee] !==
+          expected[isolation]?.includes(guarantee)
+        )
           throw new Error(`${isolation} guarantee differs: ${guarantee}`)
       const output = await box.run(['sh', '-c', 'printf mixed'])
-      if (output.code !== 0 || output.stdout !== 'mixed') throw new Error(`${isolation} command differs`)
+      if (output.code !== 0 || output.stdout !== 'mixed')
+        throw new Error(`${isolation} command differs`)
       await box.write('mixed-tier-proof', 'saved')
-      if ((await box.read('mixed-tier-proof')) !== 'saved') throw new Error(`${isolation} data differs`)
+      if ((await box.read('mixed-tier-proof')) !== 'saved')
+        throw new Error(`${isolation} data differs`)
     }
     let vmRefused = false
     try {
@@ -111,13 +139,19 @@ export async function mixedTierAcceptance(
     for (const box of held)
       if (
         !alive.some(
-          (view) => view.id === box.id && view.isolation === box.isolation && view.state === 'running',
+          (view) =>
+            view.id === box.id &&
+            view.isolation === box.isolation &&
+            view.state === 'running',
         )
       )
         throw new Error('Mixed tiers did not remain running side by side')
-    const cli = JSON.parse(await command(['docker', 'exec', name, 'hermitbox', 'doctor', '--json']))
+    const cli = JSON.parse(
+      await command(['docker', 'exec', name, 'hermitbox', 'doctor', '--json']),
+    )
     for (const tier of IMAGE_ISOLATIONS)
-      if (cli.tiers?.[tier]?.state !== 'on') throw new Error(`CLI doctor omitted available ${tier}`)
+      if (cli.tiers?.[tier]?.state !== 'on')
+        throw new Error(`CLI doctor omitted available ${tier}`)
     const fixed = join(root, 'doctor-fixed')
     await command([
       'docker',
@@ -146,7 +180,9 @@ export async function mixedTierAcceptance(
       single.tiers?.container?.state !== 'off' ||
       single.tiers?.wasm?.state !== 'off'
     )
-      throw new Error('CLI doctor did not respect the explicit process configuration')
+      throw new Error(
+        'CLI doctor did not respect the explicit process configuration',
+      )
     const doctor = JSON.parse(
       await command([
         'docker',
@@ -182,7 +218,8 @@ export async function mixedTierAcceptance(
     )
   } catch (error) {
     let logs = await command(['docker', 'logs', name])
-    for (const key of initialKeys(logs)) logs = logs.replaceAll(key, '[redacted]')
+    for (const key of initialKeys(logs))
+      logs = logs.replaceAll(key, '[redacted]')
     console.error(logs.slice(-8192))
     console.error(
       await command([
@@ -194,15 +231,33 @@ export async function mixedTierAcceptance(
     )
     throw error
   } finally {
-    const running = (await command(['docker', 'ps', '-aq', '--filter', `name=^${name}$`])).trim()
+    const running = (
+      await command(['docker', 'ps', '-aq', '--filter', `name=^${name}$`])
+    ).trim()
     if (running) await command(['docker', 'rm', '-fv', name])
     // A workload lives in the host engine. Cleanup claims only bind sources beneath this fixture.
-    const ids = (await command(['docker', 'ps', '-aq', '--filter', 'label=blocklyd.deployment=hermitbox']))
+    const ids = (
+      await command([
+        'docker',
+        'ps',
+        '-aq',
+        '--filter',
+        'label=blocklyd.deployment=hermitbox',
+      ])
+    )
       .trim()
       .split(/\s+/)
       .filter(Boolean)
     for (const id of ids) {
-      const mounts = JSON.parse(await command(['docker', 'inspect', '--format', '{{json .Mounts}}', id])) as {
+      const mounts = JSON.parse(
+        await command([
+          'docker',
+          'inspect',
+          '--format',
+          '{{json .Mounts}}',
+          id,
+        ]),
+      ) as {
         Source: string
       }[]
       if (mounts.some((mount) => mount.Source.startsWith(`${root}/`)))

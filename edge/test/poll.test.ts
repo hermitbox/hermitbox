@@ -30,8 +30,11 @@ test('holds routes once a list is applied, and keeps doing so while the control 
     throw new Error('connect ECONNREFUSED')
   }
   await expect(poll.sync()).rejects.toThrow('ECONNREFUSED')
-  answer = async () => new Response(null, { status: StatusCodes.SERVICE_UNAVAILABLE })
-  await expect(poll.sync()).rejects.toThrow(String(StatusCodes.SERVICE_UNAVAILABLE))
+  answer = async () =>
+    new Response(null, { status: StatusCodes.SERVICE_UNAVAILABLE })
+  await expect(poll.sync()).rejects.toThrow(
+    String(StatusCodes.SERVICE_UNAVAILABLE),
+  )
   expect(poll.heldOnce()).toBe(true)
 })
 

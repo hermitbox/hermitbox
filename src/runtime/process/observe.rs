@@ -19,7 +19,12 @@ fn uid_processes_at(uid: u32, root: &std::path::Path) -> std::io::Result<Vec<u32
         }
         Some(after)
     });
-    let unknown = || Error::new(ErrorKind::PermissionDenied, "The process table's mount visibility is unknown");
+    let unknown = || {
+        Error::new(
+            ErrorKind::PermissionDenied,
+            "The process table's mount visibility is unknown",
+        )
+    };
     let mount = candidates.next().ok_or_else(unknown)?;
     // Stacked mounts at the same point leave lower records in mountinfo. Without proving
     // which mount is visible, an unfiltered lower record says nothing about the live view.
@@ -32,21 +37,28 @@ fn uid_processes_at(uid: u32, root: &std::path::Path) -> std::io::Result<Vec<u32
     }
     mount.next().ok_or_else(unknown)?;
     let options = mount.next().ok_or_else(unknown)?;
-    if options
-        .split(',')
-        .any(|option| option.strip_prefix("hidepid=").is_some_and(|value| value != "0" && value != "off"))
-    {
-        return Err(Error::new(ErrorKind::PermissionDenied, "A filtered process table cannot prove a UID empty"));
+    if options.split(',').any(|option| {
+        option
+            .strip_prefix("hidepid=")
+            .is_some_and(|value| value != "0" && value != "off")
+    }) {
+        return Err(Error::new(
+            ErrorKind::PermissionDenied,
+            "A filtered process table cannot prove a UID empty",
+        ));
     }
     let mut found = Vec::new();
     for entry in fs::read_dir(root)? {
         let entry = entry?;
-        let Ok(pid) = entry.file_name().to_string_lossy().parse::<u32>() else { continue };
+        let Ok(pid) = entry.file_name().to_string_lossy().parse::<u32>() else {
+            continue;
+        };
         let status = match fs::read_to_string(entry.path().join("status")) {
             Ok(status) => status,
             Err(problem)
                 if problem.kind() == ErrorKind::NotFound
-                    && fs::symlink_metadata(entry.path()).is_err_and(|gone| gone.kind() == ErrorKind::NotFound) =>
+                    && fs::symlink_metadata(entry.path())
+                        .is_err_and(|gone| gone.kind() == ErrorKind::NotFound) =>
             {
                 continue;
             }
@@ -65,7 +77,8 @@ fn uid_processes_at(uid: u32, root: &std::path::Path) -> std::io::Result<Vec<u32
             Ok(stat) => stat,
             Err(problem)
                 if problem.kind() == ErrorKind::NotFound
-                    && fs::symlink_metadata(entry.path()).is_err_and(|gone| gone.kind() == ErrorKind::NotFound) =>
+                    && fs::symlink_metadata(entry.path())
+                        .is_err_and(|gone| gone.kind() == ErrorKind::NotFound) =>
             {
                 continue;
             }
@@ -74,7 +87,9 @@ fn uid_processes_at(uid: u32, root: &std::path::Path) -> std::io::Result<Vec<u32
         let state = stat
             .rsplit_once(") ")
             .and_then(|(_, rest)| rest.split_whitespace().next())
-            .ok_or_else(|| Error::new(ErrorKind::InvalidData, "A process state could not be read"))?;
+            .ok_or_else(|| {
+                Error::new(ErrorKind::InvalidData, "A process state could not be read")
+            })?;
         if !matches!(state, "Z" | "X") {
             found.push(pid);
         }
@@ -98,11 +113,20 @@ pub(super) fn tree(root: u32) -> Vec<(u32, u64)> {
     let mut all = Vec::new();
     if let Ok(entries) = fs::read_dir("/proc") {
         for entry in entries.flatten() {
-            let Ok(pid) = entry.file_name().to_string_lossy().parse::<u32>() else { continue };
-            let Ok(stat) = fs::read_to_string(entry.path().join("stat")) else { continue };
-            let Some((_, fields)) = stat.rsplit_once(") ") else { continue };
+            let Ok(pid) = entry.file_name().to_string_lossy().parse::<u32>() else {
+                continue;
+            };
+            let Ok(stat) = fs::read_to_string(entry.path().join("stat")) else {
+                continue;
+            };
+            let Some((_, fields)) = stat.rsplit_once(") ") else {
+                continue;
+            };
             let fields: Vec<_> = fields.split_whitespace().collect();
-            if let (Some(parent), Some(ticks)) = (fields.get(1).and_then(|s| s.parse::<u32>().ok()), identity(pid)) {
+            if let (Some(parent), Some(ticks)) = (
+                fields.get(1).and_then(|s| s.parse::<u32>().ok()),
+                identity(pid),
+            ) {
                 all.push((pid, parent, ticks));
             }
         }
@@ -119,22 +143,36 @@ pub(super) fn tree(root: u32) -> Vec<(u32, u64)> {
             break;
         }
     }
-    all.into_iter().filter(|(pid, _, _)| found.contains(pid)).map(|(pid, _, ticks)| (pid, ticks)).collect()
+    all.into_iter()
+        .filter(|(pid, _, _)| found.contains(pid))
+        .map(|(pid, _, ticks)| (pid, ticks))
+        .collect()
 }
 pub(super) fn resident_tree(root: u32) -> Option<u64> {
     tree(root).into_iter().try_fold(0u64, |sum, (pid, _)| {
         let memory = fs::read_to_string(format!("/proc/{pid}/statm")).ok()?;
-        Some(sum.saturating_add(
-            memory.split_whitespace().nth(1)?.parse::<u64>().ok()?.saturating_mul(rustix::param::page_size() as u64),
-        ))
+        Some(
+            sum.saturating_add(
+                memory
+                    .split_whitespace()
+                    .nth(1)?
+                    .parse::<u64>()
+                    .ok()?
+                    .saturating_mul(rustix::param::page_size() as u64),
+            ),
+        )
     })
 }
 pub(super) fn uid_processes(uid: u32) -> Vec<(u32, u64)> {
     let mut found = Vec::new();
     if let Ok(entries) = fs::read_dir("/proc") {
         for entry in entries.flatten() {
-            let Ok(pid) = entry.file_name().to_string_lossy().parse::<u32>() else { continue };
-            let Ok(status) = fs::read_to_string(entry.path().join("status")) else { continue };
+            let Ok(pid) = entry.file_name().to_string_lossy().parse::<u32>() else {
+                continue;
+            };
+            let Ok(status) = fs::read_to_string(entry.path().join("status")) else {
+                continue;
+            };
             let owner = status
                 .lines()
                 .find_map(|line| line.strip_prefix("Uid:"))
@@ -165,16 +203,29 @@ mod tests {
         fs::write(&mounts, "1 0 0:1 / /proc rw - proc proc rw\n").unwrap();
         assert!(uid_processes_at(123, root.path()).unwrap().is_empty());
         fs::create_dir(root.path().join("42")).unwrap();
-        assert!(uid_processes_at(123, root.path()).is_err(), "an unreadable task is not an absent task");
+        assert!(
+            uid_processes_at(123, root.path()).is_err(),
+            "an unreadable task is not an absent task"
+        );
         fs::write(root.path().join("42/status"), "Uid:\t123 123 123 123\n").unwrap();
         fs::write(root.path().join("42/stat"), "42 (owned) S 1\n").unwrap();
         assert_eq!(uid_processes_at(123, root.path()).unwrap(), [42]);
         fs::write(root.path().join("42/status"), "Uid:\t456 456 456 456\n").unwrap();
         fs::write(&mounts, "1 0 0:1 / /proc rw - proc proc rw,hidepid=2\n").unwrap();
-        assert!(uid_processes_at(123, root.path()).is_err(), "a hidden UID is not an empty UID");
+        assert!(
+            uid_processes_at(123, root.path()).is_err(),
+            "a hidden UID is not an empty UID"
+        );
         for top in ["proc proc rw,hidepid=2", "tmpfs tmpfs rw"] {
-            fs::write(&mounts, format!("1 0 0:1 / /proc rw - proc proc rw\n2 1 0:2 / /proc rw - {top}\n")).unwrap();
-            assert!(uid_processes_at(123, root.path()).is_err(), "an unfiltered lower mount is not the visible view");
+            fs::write(
+                &mounts,
+                format!("1 0 0:1 / /proc rw - proc proc rw\n2 1 0:2 / /proc rw - {top}\n"),
+            )
+            .unwrap();
+            assert!(
+                uid_processes_at(123, root.path()).is_err(),
+                "an unfiltered lower mount is not the visible view"
+            );
         }
     }
 }

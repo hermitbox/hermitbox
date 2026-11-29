@@ -9,14 +9,20 @@ import { withStackDeployment } from './stack-deployment.ts'
 test(
   'JupyterLab protects and serves the fork notebook',
   async () => {
-    await withStackDeployment({ allowedImages: defaultAllowedImages(false) }, async (c) => {
-      const box = await c.sdk.sandbox({ template: 'jupyter' })
-      if (!box.previewUrl) throw new Error('Missing JupyterLab preview')
-      const token = await box.read('.hermitbox/jupyter/access-token')
-      const mount = `/sandboxes/${box.id}/ports/8000`
-      for (const url of [new URL(box.previewUrl), new URL(`${mount}/`, c.origin)])
-        await notebookSession(c.origin, url, mount, token)
-    })
+    await withStackDeployment(
+      { allowedImages: defaultAllowedImages(false) },
+      async (c) => {
+        const box = await c.sdk.sandbox({ template: 'jupyter' })
+        if (!box.previewUrl) throw new Error('Missing JupyterLab preview')
+        const token = await box.read('.hermitbox/jupyter/access-token')
+        const mount = `/sandboxes/${box.id}/ports/8000`
+        for (const url of [
+          new URL(box.previewUrl),
+          new URL(`${mount}/`, c.origin),
+        ])
+          await notebookSession(c.origin, url, mount, token)
+      },
+    )
   },
   12 * MINUTE_MS,
 )

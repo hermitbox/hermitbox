@@ -35,7 +35,11 @@ async fn handle(
     headers: HeaderMap,
     bytes: axum::body::Bytes,
 ) -> Response {
-    if headers.get("mcp-protocol-version").and_then(|v| v.to_str().ok()).is_some_and(|v| !SUPPORTED.contains(&v)) {
+    if headers
+        .get("mcp-protocol-version")
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| !SUPPORTED.contains(&v))
+    {
         let mut response = rpc_error(Value::Null, -32000, "Unsupported protocol version");
         *response.status_mut() = StatusCode::BAD_REQUEST;
         return response;
@@ -58,12 +62,19 @@ async fn handle(
     let Some(method) = value.get("method").and_then(Value::as_str) else {
         return rpc_error(id, -32600, "Invalid request");
     };
-    if value["jsonrpc"] != "2.0" || !value.is_object() || !(id.is_null() || id.is_string() || id.is_number()) {
+    if value["jsonrpc"] != "2.0"
+        || !value.is_object()
+        || !(id.is_null() || id.is_string() || id.is_number())
+    {
         return rpc_error(id, -32600, "Invalid request");
     }
     if value.get("id").is_none() {
-        return if method.starts_with("notifications/") { StatusCode::ACCEPTED } else { StatusCode::BAD_REQUEST }
-            .into_response();
+        return if method.starts_with("notifications/") {
+            StatusCode::ACCEPTED
+        } else {
+            StatusCode::BAD_REQUEST
+        }
+        .into_response();
     }
     let params = &value["params"];
     let result = match method {

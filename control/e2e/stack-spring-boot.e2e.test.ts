@@ -11,7 +11,8 @@ test(
   'Spring Boot serves its compiled controller and reloads edits on both previews',
   async () => {
     const plan = builtinTemplate('spring-boot')
-    if (!plan?.from || !plan.preview) throw new Error('Missing Spring Boot project')
+    if (!plan?.from || !plan.preview)
+      throw new Error('Missing Spring Boot project')
     const { port } = plan.preview
     await withStackDeployment({ allowedImages: [plan.from] }, async (c) => {
       const box = await c.sdk.sandbox({ template: 'spring-boot' })
@@ -21,18 +22,26 @@ test(
       for (const url of urls) {
         const response = await c.app(url)
         expect(response.status).toBe(StatusCodes.OK)
-        expect(await response.json()).toEqual({ message: 'Welcome to hermitbox' })
+        expect(await response.json()).toEqual({
+          message: 'Welcome to hermitbox',
+        })
       }
       const file = 'src/main/java/example/GreetingController.java'
       const source = await box.read(file)
-      await box.write(file, source.replace('Welcome to hermitbox', 'Edited Spring Boot route'))
+      await box.write(
+        file,
+        source.replace('Welcome to hermitbox', 'Edited Spring Boot route'),
+      )
       for (const url of urls) {
         // On one unit's CPU, Maven's package and the JVM's restart outlast the default wait.
         await until(
           'Spring Boot controller recompiles',
           async () => {
             const response = await c.app(url)
-            return response.ok && (await response.json()).message === 'Edited Spring Boot route'
+            return (
+              response.ok &&
+              (await response.json()).message === 'Edited Spring Boot route'
+            )
           },
           2 * MINUTE_MS,
         )

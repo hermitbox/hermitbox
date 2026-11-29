@@ -8,9 +8,10 @@ import { MANAGED_API_RUNTIME } from '../../control/src/managed-api.ts'
 // The Dockerfile owns the RustFS pin the image build copies its binary from; the unit starts the same index.
 import dockerfile from '../../Dockerfile' with { type: 'text' }
 
-const rustfs = /^FROM (ghcr\.io\/rustfs\/rustfs:[\w.-]+@sha256:[a-f0-9]{64}) AS object-store$/m.exec(
-  dockerfile,
-)?.[1]
+const rustfs =
+  /^FROM (ghcr\.io\/rustfs\/rustfs:[\w.-]+@sha256:[a-f0-9]{64}) AS object-store$/m.exec(
+    dockerfile,
+  )?.[1]
 /** The storage images, each by its multi-architecture index digest, so a moved tag or a wrong
  * cached image never reaches the storage volume or the unit's credentials. PostgreSQL's is the
  * 17.12 index the mirror and Docker Hub serve for the tag (`docker buildx imagetools inspect`),
@@ -71,9 +72,13 @@ WantedBy=multi-user.target
  * (src/cli/join.rs). On a server already enrolled join doesn't run again, so a release's unit
  * reaches it only this way. Whether any changed: systemd is reloaded before hermitboxd restarts. */
 export function nodeUnits(hermitboxd: string, root?: string) {
-  const asked = Bun.spawnSync([hermitboxd, 'install-units', ...(root ? ['--root', root] : [])], {
-    stderr: 'pipe',
-  })
-  if (asked.exitCode !== 0) throw new Error(`hermitboxd could not write its units: ${asked.stderr}`)
+  const asked = Bun.spawnSync(
+    [hermitboxd, 'install-units', ...(root ? ['--root', root] : [])],
+    {
+      stderr: 'pipe',
+    },
+  )
+  if (asked.exitCode !== 0)
+    throw new Error(`hermitboxd could not write its units: ${asked.stderr}`)
   return asked.stdout.toString().trim() !== ''
 }

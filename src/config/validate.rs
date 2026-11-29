@@ -35,45 +35,73 @@ impl Config {
 
     fn validate_backend_selection(&self) -> Result<(), ConfigError> {
         if self.runtime == super::RuntimeKind::Vm && self.store_lease.enabled {
-            return Err(ConfigError::Invalid("VM tier requires store leases off".into()));
+            return Err(ConfigError::Invalid(
+                "VM tier requires store leases off".into(),
+            ));
         }
-        if self.vm.bundle.as_ref().is_some_and(|path| !path.is_absolute()) {
-            return Err(ConfigError::Invalid("VM bundle descriptor requires an absolute host-installed path".into()));
+        if self
+            .vm
+            .bundle
+            .as_ref()
+            .is_some_and(|path| !path.is_absolute())
+        {
+            return Err(ConfigError::Invalid(
+                "VM bundle descriptor requires an absolute host-installed path".into(),
+            ));
         }
         self.validate_monitor_ids()?;
         if self.runtime == super::RuntimeKind::Container && !self.docker.enabled {
-            return Err(ConfigError::Invalid("the container tier is disabled by this host preset".into()));
+            return Err(ConfigError::Invalid(
+                "the container tier is disabled by this host preset".into(),
+            ));
         }
         Ok(())
     }
 
     /// Root's VM monitor IDs, held apart from the IDs of the tiers that run beside them.
     fn validate_monitor_ids(&self) -> Result<(), ConfigError> {
-        let tiers = matches!(self.runtime, super::RuntimeKind::Auto | super::RuntimeKind::Vm);
+        let tiers = matches!(
+            self.runtime,
+            super::RuntimeKind::Auto | super::RuntimeKind::Vm
+        );
         let wasm = tiers.then_some((self.wasm.worker_uid, self.wasm.worker_gid));
-        let process = (self.runtime == super::RuntimeKind::Auto)
-            .then(|| self.process.uid_first..self.process.uid_first.saturating_add(self.process.uid_count));
+        let process = (self.runtime == super::RuntimeKind::Auto).then(|| {
+            self.process.uid_first
+                ..self
+                    .process
+                    .uid_first
+                    .saturating_add(self.process.uid_count)
+        });
         match self.vm.monitor_ids_problem(wasm, process) {
-            Some(problem) => {
-                Err(ConfigError::Invalid(format!("vm.monitor_uid, monitor_gid and monitor_ids: {problem}")))
-            }
+            Some(problem) => Err(ConfigError::Invalid(format!(
+                "vm.monitor_uid, monitor_gid and monitor_ids: {problem}"
+            ))),
             None => Ok(()),
         }
     }
 
     pub fn validate(&self) -> Result<(), ConfigError> {
         self.validate_backend_selection()?;
-        if matches!(self.runtime, super::RuntimeKind::Wasm | super::RuntimeKind::Auto) {
+        if matches!(
+            self.runtime,
+            super::RuntimeKind::Wasm | super::RuntimeKind::Auto
+        ) {
             self.validate_wasm()?;
         }
-        if matches!(self.runtime, super::RuntimeKind::Process | super::RuntimeKind::Auto)
-            && ((self.store_lease.enabled && self.runtime == super::RuntimeKind::Process)
-                || self.process.uid_first == 0
-                || self.process.uid_count == 0
-                || self.process.uid_first.checked_add(self.process.uid_count).is_none()
-                || self.process.open_files < 64
-                || self.process.cpu_seconds == 0
-                || self.process.address_space_mb == 0)
+        if matches!(
+            self.runtime,
+            super::RuntimeKind::Process | super::RuntimeKind::Auto
+        ) && ((self.store_lease.enabled && self.runtime == super::RuntimeKind::Process)
+            || self.process.uid_first == 0
+            || self.process.uid_count == 0
+            || self
+                .process
+                .uid_first
+                .checked_add(self.process.uid_count)
+                .is_none()
+            || self.process.open_files < 64
+            || self.process.cpu_seconds == 0
+            || self.process.address_space_mb == 0)
         {
             return Err(ConfigError::Invalid(
                 "process tier requires a non-root UID pool, positive resource limits and store leases off".into(),
@@ -121,14 +149,22 @@ impl Config {
         }
         let [low, high] = self.network.port_range;
         if low < UNPRIVILEGED_PORTS || low > high {
-            return bad(format!("network.port_range is [low, high] with {UNPRIVILEGED_PORTS} <= low <= high"));
+            return bad(format!(
+                "network.port_range is [low, high] with {UNPRIVILEGED_PORTS} <= low <= high"
+            ));
         }
         if self.network.edge_ips.is_empty() || self.network.control_ips.is_empty() {
             return bad("network.edge_ips and network.control_ips each need an address".into());
         }
         // Servers are published on these and reached through them: 0.0.0.0 would publish them on
         // every interface, past the edge, and route to nowhere.
-        if self.network.edge_ips.iter().chain(&self.network.control_ips).any(IpAddr::is_unspecified) {
+        if self
+            .network
+            .edge_ips
+            .iter()
+            .chain(&self.network.control_ips)
+            .any(IpAddr::is_unspecified)
+        {
             return bad("network.edge_ips and network.control_ips are this host's own addresses, not 0.0.0.0".into());
         }
         // Anyone who reaches the ops listener reads it: it asks for no certificate, and its metrics
@@ -143,7 +179,10 @@ impl Config {
         }
         // Root and its group neither run a workload nor own its data: uid 0 in a container is a
         // short step from root on the host, and files the host's root owns are the host's.
-        let owner = self.workloads.data_owner.map(|owner| ("workloads.data_owner", owner));
+        let owner = self
+            .workloads
+            .data_owner
+            .map(|owner| ("workloads.data_owner", owner));
         for (key, ids) in std::iter::once(("workloads.user", self.workloads.user)).chain(owner) {
             if ids.uid == 0 || ids.gid == 0 {
                 return bad(format!(
@@ -186,7 +225,10 @@ impl Config {
                     return bad("in fleet mode node_id comes from enrollment; leave it out".into());
                 }
                 if self.api.tls.is_some() {
-                    return bad("in fleet mode TLS material comes from enrollment; leave api.tls out".into());
+                    return bad(
+                        "in fleet mode TLS material comes from enrollment; leave api.tls out"
+                            .into(),
+                    );
                 }
                 if !fleet_url_ok(&fleet.url) {
                     return bad("fleet.url must be https://host[:port]".into());
@@ -214,16 +256,24 @@ impl Config {
 /// A node id: what the control plane issues (a UUID) or an operator picks.
 fn id_ok(value: &str) -> bool {
     let b = value.as_bytes();
-    !b.is_empty() && b.len() <= 63 && b.iter().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == b'-')
+    !b.is_empty()
+        && b.len() <= 63
+        && b.iter()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == b'-')
 }
 
 fn name_ok(value: &str) -> bool {
     let b = value.as_bytes();
-    !b.is_empty() && b.len() <= 32 && b.iter().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == b'-')
+    !b.is_empty()
+        && b.len() <= 32
+        && b.iter()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == b'-')
 }
 
 /// The first `allowed_images` entry that is neither a prefix ending where a path, tag or digest
 /// starts nor a complete digest reference, which admits only itself (`protocol::admits`).
 fn open_image_entry(entries: &[String]) -> Option<&String> {
-    entries.iter().find(|entry| !entry.ends_with(['/', ':', '@']) && !crate::protocol::digest_reference(entry))
+    entries.iter().find(|entry| {
+        !entry.ends_with(['/', ':', '@']) && !crate::protocol::digest_reference(entry)
+    })
 }

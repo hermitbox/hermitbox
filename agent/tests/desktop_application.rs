@@ -62,12 +62,23 @@ fn policy(input: &Input) -> process_policy::Policy {
 fn worker(input: &Input) -> Command {
     let mut command = Command::new(std::env::current_exe().unwrap());
     command
-        .args(["--exact", "desktop_application_worker", "--ignored", "--nocapture"])
+        .args([
+            "--exact",
+            "desktop_application_worker",
+            "--ignored",
+            "--nocapture",
+        ])
         .env_clear()
         .env(INPUT, serde_json::to_string(input).unwrap());
     command
 }
-async fn desktop_command(client: &reqwest::Client, token: &str, name: &str, args: Value, input: Option<&str>) {
+async fn desktop_command(
+    client: &reqwest::Client,
+    token: &str,
+    name: &str,
+    args: Value,
+    input: Option<&str>,
+) {
     client
         .post("http://localhost/command")
         .header("hermitbox-desktop-private", token)
@@ -89,11 +100,19 @@ fn owner(input: &Input) {
         application_url: Some(input.application_url.clone()),
     };
     let mut child = Running(
-        desktop::start_at(&policy(input), launch, &input.bundle, Path::new(env!("CARGO_BIN_EXE_hermitbox-agent")))
-            .unwrap(),
+        desktop::start_at(
+            &policy(input),
+            launch,
+            &input.bundle,
+            Path::new(env!("CARGO_BIN_EXE_hermitbox-agent")),
+        )
+        .unwrap(),
     );
     process_policy::enter(&policy(input)).unwrap();
-    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
     runtime.block_on(async {
         let client = reqwest::Client::builder().unix_socket(PathBuf::from(format!("\0{}", input.address)))
             .timeout(hermitbox_agent::contract::TOOL_STARTUP).build().unwrap();
@@ -146,7 +165,16 @@ fn owner(input: &Input) {
 }
 fn neighbour(input: &Input) {
     process_policy::enter(&policy(input)).unwrap();
-    assert!(fs::read(input.root.parent().unwrap().join("owner/scratch/Xauthority")).is_err());
+    assert!(
+        fs::read(
+            input
+                .root
+                .parent()
+                .unwrap()
+                .join("owner/scratch/Xauthority")
+        )
+        .is_err()
+    );
     let address = SocketAddr::from_abstract_name(&input.address).unwrap();
     let error = UnixStream::connect_addr(&address).unwrap_err();
     let mut aliases = Vec::new();
@@ -164,11 +192,18 @@ fn neighbour(input: &Input) {
 fn desktop_application_worker() {
     let _ = rustls::crypto::ring::default_provider().install_default();
     let input: Input = serde_json::from_str(&std::env::var(INPUT).unwrap()).unwrap();
-    if input.neighbour { neighbour(&input) } else { owner(&input) }
+    if input.neighbour {
+        neighbour(&input)
+    } else {
+        owner(&input)
+    }
 }
 fn descendants(pid: u32) -> Vec<u32> {
-    let processes =
-        procfs::process::all_processes().unwrap().flatten().filter_map(|p| p.stat().ok()).collect::<Vec<_>>();
+    let processes = procfs::process::all_processes()
+        .unwrap()
+        .flatten()
+        .filter_map(|p| p.stat().ok())
+        .collect::<Vec<_>>();
     let mut result = vec![pid];
     loop {
         let before = result.len();
@@ -204,7 +239,9 @@ async fn real_headful_input_vnc_and_neighbour_privacy() {
     let app = axum::Router::new()
         .route(
             "/",
-            axum::routing::get(|| async { axum::response::Html(include_str!("fixtures/desktop-application.html")) }),
+            axum::routing::get(|| async {
+                axum::response::Html(include_str!("fixtures/desktop-application.html"))
+            }),
         )
         .route(
             "/observe",
@@ -212,7 +249,9 @@ async fn real_headful_input_vnc_and_neighbour_privacy() {
                 captured.lock().unwrap().push(value);
             }),
         );
-    let listener = tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+    let listener = tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))
+        .await
+        .unwrap();
     let url = format!("http://{}/", listener.local_addr().unwrap());
     let serving = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
     let root = tempfile::tempdir().unwrap();
@@ -238,23 +277,35 @@ async fn real_headful_input_vnc_and_neighbour_privacy() {
             .spawn()
             .unwrap(),
     );
-    let deadline = Instant::now() + hermitbox_agent::contract::TOOL_STARTUP + Duration::from_secs(10);
+    let deadline =
+        Instant::now() + hermitbox_agent::contract::TOOL_STARTUP + Duration::from_secs(10);
     loop {
-        let ready = observations.lock().unwrap().iter().find(|v| v["kind"] == "ready").cloned();
+        let ready = observations
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|v| v["kind"] == "ready")
+            .cloned();
         if input.root.join("data/ready.json").exists()
             && let Some(ready) = ready
         {
             fs::write(input.root.join("data/actions.json"), ready.to_string()).unwrap();
             break;
         }
-        assert!(owner.0.try_wait().unwrap().is_none() && Instant::now() < deadline, "{}", diagnostics(root.path()));
+        assert!(
+            owner.0.try_wait().unwrap().is_none() && Instant::now() < deadline,
+            "{}",
+            diagnostics(root.path())
+        );
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
     loop {
         let observed = observations.lock().unwrap().clone();
         if input.root.join("data/result.json").exists()
             && observed.iter().any(|v| v["kind"] == "click")
-            && observed.iter().any(|v| v["kind"] == "type" && v["value"] == "Native desktop typed text")
+            && observed
+                .iter()
+                .any(|v| v["kind"] == "type" && v["value"] == "Native desktop typed text")
         {
             break;
         }
@@ -267,16 +318,33 @@ async fn real_headful_input_vnc_and_neighbour_privacy() {
     }
     let observed = observations.lock().unwrap().clone();
     assert!(observed.iter().any(|v| v["kind"] == "click"));
-    assert!(observed.iter().any(|v| v["kind"] == "type" && v["value"] == "Native desktop typed text"));
+    assert!(
+        observed
+            .iter()
+            .any(|v| v["kind"] == "type" && v["value"] == "Native desktop typed text")
+    );
     input.peers = descendants(owner.0.id());
     assert!(input.peers.len() > 5);
     let processes = input
         .peers
         .iter()
-        .filter_map(|pid| Some((*pid, fs::read_to_string(format!("/proc/{pid}/cmdline")).ok()?)))
+        .filter_map(|pid| {
+            Some((
+                *pid,
+                fs::read_to_string(format!("/proc/{pid}/cmdline")).ok()?,
+            ))
+        })
         .collect::<Vec<_>>();
-    let broker = processes.iter().find(|(_, args)| args.contains("desktop/adapter/start.mjs")).unwrap().0;
-    let renderer = processes.iter().find(|(_, args)| args.contains("--type=renderer")).unwrap().0;
+    let broker = processes
+        .iter()
+        .find(|(_, args)| args.contains("desktop/adapter/start.mjs"))
+        .unwrap()
+        .0;
+    let renderer = processes
+        .iter()
+        .find(|(_, args)| args.contains("--type=renderer"))
+        .unwrap()
+        .0;
     let status = |pid: u32, name: &str| {
         fs::read_to_string(format!("/proc/{pid}/status"))
             .unwrap()
@@ -286,9 +354,15 @@ async fn real_headful_input_vnc_and_neighbour_privacy() {
             .trim()
             .to_string()
     };
-    assert_ne!(status(renderer, "Uid").split_whitespace().next().unwrap(), "0");
+    assert_ne!(
+        status(renderer, "Uid").split_whitespace().next().unwrap(),
+        "0"
+    );
     assert_eq!(status(renderer, "NoNewPrivs"), "1");
-    assert!(status(renderer, "NSpid").split_whitespace().count() > status(broker, "NSpid").split_whitespace().count());
+    assert!(
+        status(renderer, "NSpid").split_whitespace().count()
+            > status(broker, "NSpid").split_whitespace().count()
+    );
     assert!(
         status(renderer, "Seccomp_filters").parse::<u32>().unwrap()
             > status(broker, "Seccomp_filters").parse::<u32>().unwrap()
@@ -296,13 +370,22 @@ async fn real_headful_input_vnc_and_neighbour_privacy() {
     let live = input
         .peers
         .iter()
-        .filter(|pid| UnixStream::connect(format!("/proc/{pid}/root/tmp/hermitbox-desktop/web.sock")).is_ok())
+        .filter(|pid| {
+            UnixStream::connect(format!("/proc/{pid}/root/tmp/hermitbox-desktop/web.sock")).is_ok()
+        })
         .count();
     assert!(live > 0, "Actual live private endpoint required");
-    let result: Value = serde_json::from_slice(&fs::read(input.root.join("data/result.json")).unwrap()).unwrap();
+    let result: Value =
+        serde_json::from_slice(&fs::read(input.root.join("data/result.json")).unwrap()).unwrap();
     input.neighbour = true;
     input.root = root.path().join("neighbour");
-    let mut neighbour = Running(worker(&input).stdout(Stdio::null()).stderr(Stdio::piped()).spawn().unwrap());
+    let mut neighbour = Running(
+        worker(&input)
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap(),
+    );
     let deadline = Instant::now() + Duration::from_secs(5);
     let status = loop {
         if let Some(status) = neighbour.0.try_wait().unwrap() {
@@ -312,9 +395,16 @@ async fn real_headful_input_vnc_and_neighbour_privacy() {
         tokio::time::sleep(Duration::from_millis(20)).await;
     };
     let mut diagnostic = String::new();
-    neighbour.0.stderr.take().unwrap().read_to_string(&mut diagnostic).unwrap();
+    neighbour
+        .0
+        .stderr
+        .take()
+        .unwrap()
+        .read_to_string(&mut diagnostic)
+        .unwrap();
     assert!(status.success(), "{diagnostic}");
-    let neighbour: Value = serde_json::from_slice(&fs::read(input.root.join("data/neighbour.json")).unwrap()).unwrap();
+    let neighbour: Value =
+        serde_json::from_slice(&fs::read(input.root.join("data/neighbour.json")).unwrap()).unwrap();
     let report = json!({"scope":"Staged actual native worker; installed SDK/edge acceptance still required","uid":rustix::process::geteuid().as_raw(),"owner":result,"observations":observed,"neighbour":neighbour,"unconfinedLiveAliases":live,"rendererOwnPidNamespace":true,"rendererOwnSeccomp":true,"rendererNoNewPrivileges":true});
     if let Some(path) = std::env::var_os("HERMITBOX_DESKTOP_APPLICATION_REPORT") {
         fs::write(path, serde_json::to_vec_pretty(&report).unwrap()).unwrap()

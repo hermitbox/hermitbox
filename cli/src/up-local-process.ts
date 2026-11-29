@@ -19,7 +19,9 @@ export function localEnvironment(record: LocalInstallation): NodeJS.ProcessEnv {
     HERMITBOX_AGENTOS_DISTRIBUTION: join(record.bundle, 'agentos'),
     HERMITBOX_LOCAL_PRESET: record.preset,
     HERMITBOX_LOCAL_ENGINE_SOCKET: record.engineSocket,
-    DOCKER_HOST: record.engineSocket ? `unix://${record.engineSocket}` : process.env.DOCKER_HOST,
+    DOCKER_HOST: record.engineSocket
+      ? `unix://${record.engineSocket}`
+      : process.env.DOCKER_HOST,
     HERMITBOX_LOCAL_LAUNCHER: join(record.paths.bootstrap, 'bin/hermitboxd'),
     HERMITBOX_STATE_DIR: record.paths.state,
     HERMITBOX_LOCAL_CONFIG_DIR: record.paths.config,
@@ -30,7 +32,8 @@ export function localEnvironment(record: LocalInstallation): NodeJS.ProcessEnv {
     HERMITBOX_DEFAULT_ISOLATION:
       typeof record.defaultIsolation === 'string'
         ? record.defaultIsolation
-        : (record.defaultIsolation?.join(',') ?? process.env.HERMITBOX_DEFAULT_ISOLATION),
+        : (record.defaultIsolation?.join(',') ??
+          process.env.HERMITBOX_DEFAULT_ISOLATION),
     HERMITBOX_REQUIRE: localRequirements(record.require).join(','),
     PORT: new URL(record.apiUrl).port || String(HTTP_FRONT_PORT),
     TMPDIR: record.paths.runtime,
@@ -53,28 +56,40 @@ export function launchLocal(record: LocalInstallation) {
       '--',
       join(record.bundle, 'bin/hermitbox-image'),
     ],
-    { env: localEnvironment(record), stdin: 'ignore', stdout: 'inherit', stderr: 'inherit' },
+    {
+      env: localEnvironment(record),
+      stdin: 'ignore',
+      stdout: 'inherit',
+      stderr: 'inherit',
+    },
   )
 }
-export async function localReady(record: LocalInstallation, child?: Bun.Subprocess) {
+export async function localReady(
+  record: LocalInstallation,
+  child?: Bun.Subprocess,
+) {
   const deadline = performance.now() + 2 * MINUTE_MS
   while (performance.now() < deadline) {
     if (child && child.exitCode !== null)
-      throw new Error(`hermitbox stopped during startup; inspect ${join(record.paths.config, 'startup.log')}`)
+      throw new Error(
+        `hermitbox stopped during startup; inspect ${join(record.paths.config, 'startup.log')}`,
+      )
     const identity = supervisor(record)
     if (
       identity?.ready &&
       readClientConfig(record.clientConfig) &&
       (
-        await fetch(`${record.apiUrl}/healthz`, { signal: AbortSignal.timeout(2 * SECOND_MS) }).catch(
-          () => undefined,
-        )
+        await fetch(`${record.apiUrl}/healthz`, {
+          signal: AbortSignal.timeout(2 * SECOND_MS),
+        }).catch(() => undefined)
       )?.ok
     )
       return
     await Bun.sleep(SECOND_MS / 10)
   }
-  throw new Error(`hermitbox did not become ready; inspect ${join(record.paths.config, 'startup.log')}`)
+  throw new Error(
+    `hermitbox did not become ready; inspect ${join(record.paths.config, 'startup.log')}`,
+  )
 }
 export async function followLocal(child: Bun.Subprocess) {
   const stop = () => {
@@ -84,7 +99,10 @@ export async function followLocal(child: Bun.Subprocess) {
   process.once('SIGTERM', stop)
   try {
     const code = await child.exited
-    if (code) throw new Error('hermitbox supervisor stopped; inspect its private startup log')
+    if (code)
+      throw new Error(
+        'hermitbox supervisor stopped; inspect its private startup log',
+      )
   } finally {
     process.removeListener('SIGINT', stop)
     process.removeListener('SIGTERM', stop)
@@ -101,5 +119,6 @@ export async function stopLocal(record: LocalInstallation) {
     await Bun.sleep(SECOND_MS / 10)
   }
   const current = supervisor(record)
-  if (current?.start === identity.start && current.pid === identity.pid) process.kill(identity.pid, 'SIGKILL')
+  if (current?.start === identity.start && current.pid === identity.pid)
+    process.kill(identity.pid, 'SIGKILL')
 }

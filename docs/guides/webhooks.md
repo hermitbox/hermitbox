@@ -22,11 +22,8 @@ if (!receiver || !file) {
   throw new Error('Set HERMITBOX_WEBHOOK_URL and HERMITBOX_WEBHOOK_FILE')
 }
 
-// Connect with the URL and key from the environment.
-const hb = new Hermitbox({
-  url: process.env.HERMITBOX_API_URL!,
-  key: process.env.HERMITBOX_API_KEY!,
-})
+// Connect with HERMITBOX_API_URL and HERMITBOX_API_KEY from the environment.
+const hb = new Hermitbox()
 
 // Register the receiver for sandbox creation and deletion.
 const hook = await hb.webhook({ url: receiver, kinds: ['created', 'deleted'] })

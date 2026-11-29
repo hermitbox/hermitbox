@@ -12,7 +12,13 @@ import { ProviderLedger } from '../../control/src/provider-ledger.ts'
 import { FakeProvider } from '../../control/src/providers/fake.ts'
 import type { Shape } from '../../control/src/providers/provider.ts'
 import { heartbeat } from '../../control/src/registry.ts'
-import { beat, enrollNode, hasDatabase, registryOptions, testCa } from '../../control/test/nodes.ts'
+import {
+  beat,
+  enrollNode,
+  hasDatabase,
+  registryOptions,
+  testCa,
+} from '../../control/test/nodes.ts'
 import { publicContext } from '../../control/test/public-context.ts'
 
 describe.skipIf(!hasDatabase)('provider CLI', () => {
@@ -31,7 +37,11 @@ describe.skipIf(!hasDatabase)('provider CLI', () => {
       c.db,
       c.boxes,
       new Map([['fake', provider]]),
-      { url: 'https://127.0.0.1:8443', deployment: 'test', caPem: 'test-public-ca' },
+      {
+        url: 'https://127.0.0.1:8443',
+        deployment: 'test',
+        caPem: 'test-public-ca',
+      },
       'stable-test-provider-seal-key',
       ['alpine:'],
     )
@@ -39,7 +49,14 @@ describe.skipIf(!hasDatabase)('provider CLI', () => {
       c.db,
       c.boxes,
       hosts,
-      { enabled: false, regions: {}, memoryFloorMb: 0, idleSeconds: 60, minNodes: 0, cpuMillisPerGb: 250 },
+      {
+        enabled: false,
+        regions: {},
+        memoryFloorMb: 0,
+        idleSeconds: 60,
+        minNodes: 0,
+        cpuMillisPerGb: 250,
+      },
       THRESHOLDS,
     )
     const app = createOperatorApi({
@@ -50,7 +67,11 @@ describe.skipIf(!hasDatabase)('provider CLI', () => {
       relocate: async () => {},
     })
     withProviders(app, hosts, scaling)
-    const server = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: app.fetch })
+    const server = Bun.serve({
+      hostname: '127.0.0.1',
+      port: 0,
+      fetch: app.fetch,
+    })
     const invoke = async (args: string[]) => {
       const child = Bun.spawn(['bun', 'cli/src/main.ts', 'node', ...args], {
         env: {
@@ -67,7 +88,9 @@ describe.skipIf(!hasDatabase)('provider CLI', () => {
       return JSON.parse(out)
     }
     try {
-      expect((await invoke(['shapes', 'default', '--provider', 'fake'])).shapes).toHaveLength(1)
+      expect(
+        (await invoke(['shapes', 'default', '--provider', 'fake'])).shapes,
+      ).toHaveLength(1)
       const first = await invoke([
         'acquire',
         'default',
@@ -99,8 +122,16 @@ describe.skipIf(!hasDatabase)('provider CLI', () => {
         .line.split("'")
         .find((part) => part.startsWith(JOIN_TOKEN_PREFIX)) as string
       const secret = secretOf(encoded)
-      const node = await enrollNode(c.db, await testCa(), 'cli-rental', { token: secret })
-      await heartbeat(c.db, registryOptions(), node.id, node.sha, beat(node, 'cli-rental', 1))
+      const node = await enrollNode(c.db, await testCa(), 'cli-rental', {
+        token: secret,
+      })
+      await heartbeat(
+        c.db,
+        registryOptions(),
+        node.id,
+        node.sha,
+        beat(node, 'cli-rental', 1),
+      )
       expect((await invoke(['release', node.id])).state).toBe('released')
     } finally {
       await hosts.settle()

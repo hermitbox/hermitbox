@@ -35,14 +35,23 @@ struct Move {
 
 pub(crate) fn data_routes() -> Router<Arc<Agent>> {
     Router::new()
-        .route("/_hermitbox/files/content", get(read).put(write).layer(DefaultBodyLimit::disable()))
+        .route(
+            "/_hermitbox/files/content",
+            get(read).put(write).layer(DefaultBodyLimit::disable()),
+        )
         .route("/_hermitbox/files/list", get(list))
         .route("/_hermitbox/files/stat", get(stat))
 }
 
 pub(crate) fn routes() -> Router<Arc<Agent>> {
     Router::new()
-        .route("/_hermitbox/files/content", get(read).put(write).delete(delete).layer(DefaultBodyLimit::disable()))
+        .route(
+            "/_hermitbox/files/content",
+            get(read)
+                .put(write)
+                .delete(delete)
+                .layer(DefaultBodyLimit::disable()),
+        )
         .route("/_hermitbox/files/list", get(list))
         .route("/_hermitbox/files/stat", get(stat))
         .route("/_hermitbox/files/mkdir", post(mkdir))
@@ -59,7 +68,9 @@ async fn file_token(
     Json(file): Json<crate::auth::FileAccess>,
 ) -> Result<Response, Failure> {
     let now = crate::telemetry::now();
-    let expires_at = parent.expires_at.min(now + crate::auth::FILE_TOKEN_LIFETIME_SECONDS);
+    let expires_at = parent
+        .expires_at
+        .min(now + crate::auth::FILE_TOKEN_LIFETIME_SECONDS);
     let claims = crate::auth::Claims {
         scope: crate::auth::Scope::File,
         issued_at: now,
@@ -70,29 +81,47 @@ async fn file_token(
     // Signed as the identity the agent answers as, which a fork with memory takes from its source.
     let token = agent
         .as_identity(|_, _, key, _| key.sign(&claims))
-        .map_err(|_| Failure(StatusCode::UNPROCESSABLE_ENTITY, "invalid_request", "Cannot issue file token".into()))?;
+        .map_err(|_| {
+            Failure(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "invalid_request",
+                "Cannot issue file token".into(),
+            )
+        })?;
     let mut url = reqwest::Url::parse("http://agent/_hermitbox/files/content").expect("static URL");
-    url.query_pairs_mut().append_pair("path", &file.path).append_pair("token", &token);
+    url.query_pairs_mut()
+        .append_pair("path", &file.path)
+        .append_pair("token", &token);
     Ok(Json(
         serde_json::json!({"url":format!("{}?{}",url.path(),url.query().unwrap_or_default()), "expiresAt":expires_at}),
     )
     .into_response())
 }
 
-async fn read(State(agent): State<Arc<Agent>>, Query(path): Query<Path>) -> Result<Response, Failure> {
+async fn read(
+    State(agent): State<Arc<Agent>>,
+    Query(path): Query<Path>,
+) -> Result<Response, Failure> {
     let file = tokio::fs::File::from_std(agent.data.read(&path.path)?);
     let length = file.metadata().await?.len();
     Ok((
         [
             (axum::http::header::CONTENT_LENGTH, length.to_string()),
-            (axum::http::header::CONTENT_TYPE, "application/octet-stream".into()),
+            (
+                axum::http::header::CONTENT_TYPE,
+                "application/octet-stream".into(),
+            ),
         ],
         Body::from_stream(ReaderStream::new(file)),
     )
         .into_response())
 }
 
-async fn write(State(agent): State<Arc<Agent>>, Query(path): Query<Path>, body: Body) -> Result<StatusCode, Failure> {
+async fn write(
+    State(agent): State<Arc<Agent>>,
+    Query(path): Query<Path>,
+    body: Body,
+) -> Result<StatusCode, Failure> {
     let mut file = tokio::fs::File::from_std(agent.data.write(&path.path)?);
     let stream = body.into_data_stream().map_err(io::Error::other);
     let mut input = StreamReader::new(stream);
@@ -101,21 +130,36 @@ async fn write(State(agent): State<Arc<Agent>>, Query(path): Query<Path>, body: 
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn list(State(agent): State<Arc<Agent>>, Query(path): Query<Path>) -> Result<Response, Failure> {
+async fn list(
+    State(agent): State<Arc<Agent>>,
+    Query(path): Query<Path>,
+) -> Result<Response, Failure> {
     Ok(Json(serde_json::json!({"files":agent.data.list(&path.path)?})).into_response())
 }
-async fn stat(State(agent): State<Arc<Agent>>, Query(path): Query<Path>) -> Result<Response, Failure> {
+async fn stat(
+    State(agent): State<Arc<Agent>>,
+    Query(path): Query<Path>,
+) -> Result<Response, Failure> {
     Ok(Json(agent.data.stat(&path.path)?).into_response())
 }
-async fn mkdir(State(agent): State<Arc<Agent>>, Json(path): Json<Path>) -> Result<StatusCode, Failure> {
+async fn mkdir(
+    State(agent): State<Arc<Agent>>,
+    Json(path): Json<Path>,
+) -> Result<StatusCode, Failure> {
     agent.data.mkdir(&path.path)?;
     Ok(StatusCode::NO_CONTENT)
 }
-async fn move_to(State(agent): State<Arc<Agent>>, Json(body): Json<Move>) -> Result<StatusCode, Failure> {
+async fn move_to(
+    State(agent): State<Arc<Agent>>,
+    Json(body): Json<Move>,
+) -> Result<StatusCode, Failure> {
     agent.data.move_to(&body.from, &body.to)?;
     Ok(StatusCode::NO_CONTENT)
 }
-async fn delete(State(agent): State<Arc<Agent>>, Query(path): Query<Path>) -> Result<StatusCode, Failure> {
+async fn delete(
+    State(agent): State<Arc<Agent>>,
+    Query(path): Query<Path>,
+) -> Result<StatusCode, Failure> {
     agent.data.delete(&path.path)?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -142,7 +186,9 @@ async fn watch(
     watcher
         .configure(notify::Config::default().with_follow_symlinks(false))
         .map_err(|_| io::Error::other("Cannot configure directory watch"))?;
-    watcher.watch(&watched, RecursiveMode::Recursive).map_err(|_| io::Error::other("Cannot watch directory"))?;
+    watcher
+        .watch(&watched, RecursiveMode::Recursive)
+        .map_err(|_| io::Error::other("Cannot watch directory"))?;
     let active = agent.telemetry.active();
     Ok(upgrade.protocols([crate::contract::WEBSOCKET_PROTOCOL]).on_upgrade(move |mut socket| async move {
         let _active = active;

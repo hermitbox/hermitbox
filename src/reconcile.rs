@@ -35,7 +35,14 @@ pub async fn follow_events(manager: Arc<Manager>, cancel: CancellationToken) {
                         healthy = true;
                         backoff = Duration::from_millis(500);
                     }
-                    manager.on_event(&event.container_id, &event.action, event.exit_code, event.at).await;
+                    manager
+                        .on_event(
+                            &event.container_id,
+                            &event.action,
+                            event.exit_code,
+                            event.at,
+                        )
+                        .await;
                 }
                 Some(Err(e)) => {
                     warn!(error = %e, "runtime event stream failed");
@@ -55,7 +62,10 @@ pub async fn follow_events(manager: Arc<Manager>, cancel: CancellationToken) {
         backoff = (backoff * 2).min(Duration::from_secs(5));
         let report = manager.reconcile(Records::InMemory).await;
         if report.error.is_none() {
-            info!(workloads = report.workloads, "resynced after the event stream came back");
+            info!(
+                workloads = report.workloads,
+                "resynced after the event stream came back"
+            );
         }
     }
 }
@@ -85,7 +95,11 @@ pub async fn periodic(manager: Arc<Manager>, cancel: CancellationToken) {
                 continue;
             }
             if !was_reconciled {
-                info!(workloads = report.workloads, adopted = report.adopted, "first successful reconciliation");
+                info!(
+                    workloads = report.workloads,
+                    adopted = report.adopted,
+                    "first successful reconciliation"
+                );
             }
             // The pass saw what runs now: a superseded copy it saw running is fenced again.
             manager.reapply_fences();

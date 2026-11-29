@@ -22,7 +22,10 @@ pub(super) fn halt() -> anyhow::Result<()> {
         memory_size: memory.0.len() as u64,
         userspace_addr: memory.0.as_mut_ptr() as u64,
     };
-    #[expect(unsafe_code, reason = "KVM borrows this stable aligned guest page until the VM drops")]
+    #[expect(
+        unsafe_code,
+        reason = "KVM borrows this stable aligned guest page until the VM drops"
+    )]
     // SAFETY: the page is aligned, owned, writable and outlives vm and its vCPU; there is one slot.
     unsafe {
         vm.set_user_memory_region(region)?;
@@ -40,10 +43,16 @@ pub(super) fn halt() -> anyhow::Result<()> {
         registers.rflags = 2;
         cpu.set_regs(&registers)?;
         let start = std::time::Instant::now();
-        anyhow::ensure!(matches!(cpu.run()?, VcpuExit::Hlt), "KVM did not exit on HLT");
+        anyhow::ensure!(
+            matches!(cpu.run()?, VcpuExit::Hlt),
+            "KVM did not exit on HLT"
+        );
         total += start.elapsed();
     }
-    println!("Ran {samples} HLT exits; mean {} ns", total.as_nanos() / samples);
+    println!(
+        "Ran {samples} HLT exits; mean {} ns",
+        total.as_nanos() / samples
+    );
     Ok(())
 }
 

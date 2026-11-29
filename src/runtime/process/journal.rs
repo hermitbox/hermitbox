@@ -13,10 +13,19 @@ pub(super) fn error(error: impl std::fmt::Display) -> RuntimeError {
     RuntimeError::Other(error.to_string())
 }
 pub(super) fn read_private(path: &Path) -> std::io::Result<Vec<u8>> {
-    let file = fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK).open(path)?;
+    let file = fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(path)?;
     let info = file.metadata()?;
-    if !info.is_file() || info.uid() != rustix::process::geteuid().as_raw() || info.mode() & 0o077 != 0 {
-        return Err(std::io::Error::new(std::io::ErrorKind::PermissionDenied, "Unsafe private process journal"));
+    if !info.is_file()
+        || info.uid() != rustix::process::geteuid().as_raw()
+        || info.mode() & 0o077 != 0
+    {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::PermissionDenied,
+            "Unsafe private process journal",
+        ));
     }
     const MAX_BYTES: u64 = 16 * 1024 * 1024;
     let mut bytes = Vec::new();
@@ -41,17 +50,22 @@ fn initialize_scope_history(root: &Path, existed: bool) -> Result<(), RuntimeErr
 }
 pub(super) fn note_unscoped(root: &Path) -> Result<(), RuntimeError> {
     let boot = crate::host::boot_id().unwrap_or_else(|| "unknown".into());
-    crate::durable::write_atomic(&root.join("native-unscoped-boot"), boot.as_bytes(), 0o600).map_err(error)
+    crate::durable::write_atomic(&root.join("native-unscoped-boot"), boot.as_bytes(), 0o600)
+        .map_err(error)
 }
 pub(super) fn legacy_boot(root: &Path) -> Result<bool, RuntimeError> {
     match read_private(&root.join("native-unscoped-boot")) {
         Ok(bytes) => {
             if bytes != b"unknown"
-                && std::str::from_utf8(&bytes).ok().and_then(|s| uuid::Uuid::parse_str(s).ok()).is_none()
+                && std::str::from_utf8(&bytes)
+                    .ok()
+                    .and_then(|s| uuid::Uuid::parse_str(s).ok())
+                    .is_none()
             {
                 return Err(error("Invalid legacy process boot marker"));
             }
-            Ok(crate::host::boot_id().is_none_or(|boot| boot.as_bytes() == bytes || bytes == b"unknown"))
+            Ok(crate::host::boot_id()
+                .is_none_or(|boot| boot.as_bytes() == bytes || bytes == b"unknown"))
         }
         Err(problem) if problem.kind() == std::io::ErrorKind::NotFound => Ok(false),
         Err(problem) => Err(error(problem)),
@@ -77,7 +91,10 @@ fn initialize_network_history(root: &Path, existed: bool) -> Result<(), RuntimeE
     crate::durable::write_atomic(&root.join(NETWORK_ORIGIN), b"1\n", 0o600).map_err(error)
 }
 
-pub(super) fn network_boot_uncertain(root: &Path, boot: Option<&str>) -> Result<bool, RuntimeError> {
+pub(super) fn network_boot_uncertain(
+    root: &Path,
+    boot: Option<&str>,
+) -> Result<bool, RuntimeError> {
     let bytes = match read_private(&root.join(NETWORK_HISTORY)) {
         Ok(bytes) => bytes,
         Err(problem) if problem.kind() == std::io::ErrorKind::NotFound => return Ok(false),
@@ -91,7 +108,8 @@ pub(super) fn network_boot_uncertain(root: &Path, boot: Option<&str>) -> Result<
 }
 
 pub(super) fn note_network_uncertain(root: &Path) -> Result<(), RuntimeError> {
-    if read_private(&root.join(NETWORK_HISTORY)).is_ok_and(|bytes| bytes == UNKNOWN_BOOT.as_bytes()) {
+    if read_private(&root.join(NETWORK_HISTORY)).is_ok_and(|bytes| bytes == UNKNOWN_BOOT.as_bytes())
+    {
         return Ok(());
     }
     let boot = crate::host::boot_id().unwrap_or_else(|| UNKNOWN_BOOT.into());
@@ -102,9 +120,16 @@ impl ProcessRuntime {
     pub fn new(root: &Path, policy: ProcessConfig) -> Result<Self, RuntimeError> {
         let root = root.join("process-runtime");
         let existed = root.exists();
-        fs::DirBuilder::new().recursive(true).mode(0o700).create(&root).map_err(error)?;
+        fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(&root)
+            .map_err(error)?;
         let metadata = fs::symlink_metadata(&root).map_err(error)?;
-        if !metadata.is_dir() || metadata.uid() != rustix::process::geteuid().as_raw() || metadata.mode() & 0o077 != 0 {
+        if !metadata.is_dir()
+            || metadata.uid() != rustix::process::geteuid().as_raw()
+            || metadata.mode() & 0o077 != 0
+        {
             return Err(error("Unsafe process runtime directory"));
         }
         initialize_scope_history(&root, existed)?;
@@ -115,7 +140,11 @@ impl ProcessRuntime {
         for name in runtime.names() {
             if let Ok(entry) = runtime.entry(&name)
                 && super::observe::matching_pid(entry.pid, entry.ticks).is_some()
-                && runtime.state.root.parent().is_some_and(|state| entry.spec.data_dir.starts_with(state))
+                && runtime
+                    .state
+                    .root
+                    .parent()
+                    .is_some_and(|state| entry.spec.data_dir.starts_with(state))
             {
                 runtime.traversable(&entry.spec.data_dir)?;
             }
@@ -135,11 +164,16 @@ impl ProcessRuntime {
             ))
         };
         let metadata = fs::symlink_metadata(&root).map_err(history_error)?;
-        if !metadata.is_dir() || metadata.uid() != rustix::process::geteuid().as_raw() || metadata.mode() & 0o077 != 0 {
+        if !metadata.is_dir()
+            || metadata.uid() != rustix::process::geteuid().as_raw()
+            || metadata.mode() & 0o077 != 0
+        {
             return Err(error("Unsafe process runtime directory"));
         }
         if read_private(&root.join("native-scope-origin")).map_err(history_error)? != b"1\n" {
-            return Err(error("Native tools require verified process scope history; start a compatible node"));
+            return Err(error(
+                "Native tools require verified process scope history; start a compatible node",
+            ));
         }
         Self::read_entries(root, policy)
     }
@@ -148,8 +182,11 @@ impl ProcessRuntime {
         let mut entries = BTreeMap::new();
         for path in fs::read_dir(&root).map_err(error)? {
             let path = path.map_err(error)?.path();
-            if path.extension().is_some_and(|v| v == "json") && path.file_name().is_some_and(|v| v != "owners.json") {
-                let mut entry: Entry = serde_json::from_slice(&read_private(&path).map_err(error)?).map_err(error)?;
+            if path.extension().is_some_and(|v| v == "json")
+                && path.file_name().is_some_and(|v| v != "owners.json")
+            {
+                let mut entry: Entry =
+                    serde_json::from_slice(&read_private(&path).map_err(error)?).map_err(error)?;
                 entry.discard_prelaunch_identity();
                 entries.insert(entry.spec.name.clone(), entry);
             }
@@ -190,17 +227,20 @@ impl ProcessRuntime {
     }
     pub(super) fn owner(&self, id: &str) -> Result<(u32, u32), RuntimeError> {
         if self.shared_uid() {
-            return Ok((rustix::process::geteuid().as_raw(), rustix::process::getegid().as_raw()));
+            return Ok((
+                rustix::process::geteuid().as_raw(),
+                rustix::process::getegid().as_raw(),
+            ));
         }
         let mut owners = self.state.owners.lock().unwrap();
         if let Some(owner) = owners.get(id) {
             return Ok(*owner);
         }
-        let uid =
-            super::free_id(self.policy.uid_first..self.policy.uid_first.saturating_add(self.policy.uid_count), |uid| {
-                owners.values().any(|(used, _)| *used == uid)
-            })
-            .ok_or_else(|| error("Process UID pool exhausted"))?;
+        let uid = super::free_id(
+            self.policy.uid_first..self.policy.uid_first.saturating_add(self.policy.uid_count),
+            |uid| owners.values().any(|(used, _)| *used == uid),
+        )
+        .ok_or_else(|| error("Process UID pool exhausted"))?;
         // Before it is held: the new holder never sees what an earlier one, or a crash, left.
         let retired = self.retire_uid_tools(uid)?;
         let mut next = owners.clone();
@@ -217,14 +257,13 @@ impl ProcessRuntime {
         Ok((uid, uid))
     }
     pub(super) fn release_owner(&self, id: &str) -> Result<(), RuntimeError> {
-        if self
-            .state
-            .entries
-            .lock()
-            .unwrap()
-            .values()
-            .any(|entry| entry.spec.agent.as_ref().is_some_and(|boot| boot.sandbox == id))
-        {
+        if self.state.entries.lock().unwrap().values().any(|entry| {
+            entry
+                .spec
+                .agent
+                .as_ref()
+                .is_some_and(|boot| boot.sandbox == id)
+        }) {
             return Err(error("Process compute still owns this data"));
         }
         self.retire_orphans(id)?;
@@ -255,7 +294,10 @@ impl ProcessRuntime {
     pub(super) fn entry(&self, name: &str) -> Result<Entry, RuntimeError> {
         Self::entry_from(&self.state.entries.lock().unwrap(), name)
     }
-    pub(super) fn entry_from(entries: &BTreeMap<String, Entry>, name: &str) -> Result<Entry, RuntimeError> {
+    pub(super) fn entry_from(
+        entries: &BTreeMap<String, Entry>,
+        name: &str,
+    ) -> Result<Entry, RuntimeError> {
         entries
             .values()
             .find(|entry| entry.spec.name == name || entry.id == name)
@@ -268,7 +310,11 @@ impl ProcessRuntime {
     pub(super) fn save(&self, entry: Entry) -> Result<(), RuntimeError> {
         self.save_in(&mut self.state.entries.lock().unwrap(), entry)
     }
-    pub(super) fn save_in(&self, entries: &mut BTreeMap<String, Entry>, entry: Entry) -> Result<(), RuntimeError> {
+    pub(super) fn save_in(
+        &self,
+        entries: &mut BTreeMap<String, Entry>,
+        entry: Entry,
+    ) -> Result<(), RuntimeError> {
         self.persist(&entry)?;
         entries.insert(entry.spec.name.clone(), entry);
         Ok(())
@@ -320,11 +366,21 @@ impl ProcessRuntime {
         let mut entries = self.state.entries.lock().unwrap();
         let mut entry = Self::entry_from(&entries, name)?;
         if entry.network.is_some() && self.network.is_none() && self.network_cleanup.is_none() {
-            return Err(error("Kernel network policy cleanup cannot be proved; retain this process journal"));
+            return Err(error(
+                "Kernel network policy cleanup cannot be proved; retain this process journal",
+            ));
         }
         self.note_legacy_loss(&mut entry)?;
-        if self.state.children.lock().unwrap().contains_key(&entry.spec.name) {
-            return Err(RuntimeError::Conflict("Process supervisor still awaits termination and reaping".into()));
+        if self
+            .state
+            .children
+            .lock()
+            .unwrap()
+            .contains_key(&entry.spec.name)
+        {
+            return Err(RuntimeError::Conflict(
+                "Process supervisor still awaits termination and reaping".into(),
+            ));
         }
         fs::remove_file(self.state.root.join(format!("{}.json", entry.id))).map_err(error)?;
         entries.remove(&entry.spec.name);
@@ -340,8 +396,14 @@ mod tests {
     #[test]
     fn read_only_runtime_does_not_initialize_or_repair_scope_history() {
         let root = tempfile::tempdir().unwrap();
-        let missing = ProcessRuntime::read_only(root.path(), ProcessConfig::default()).err().unwrap().to_string();
-        assert!(missing.contains("process scope history") && missing.contains("start a compatible node"));
+        let missing = ProcessRuntime::read_only(root.path(), ProcessConfig::default())
+            .err()
+            .unwrap()
+            .to_string();
+        assert!(
+            missing.contains("process scope history")
+                && missing.contains("start a compatible node")
+        );
         assert_eq!(fs::read_dir(root.path()).unwrap().count(), 0);
         let runtime = ProcessRuntime::new(root.path(), ProcessConfig::default()).unwrap();
         let origin = runtime.state.root.join("native-scope-origin");
@@ -350,8 +412,14 @@ mod tests {
         assert!(!runtime.state.root.join("native-scope-required").exists());
         assert!(!runtime.state.root.join("native-unscoped-boot").exists());
         fs::remove_file(&origin).unwrap();
-        let missing = ProcessRuntime::read_only(root.path(), ProcessConfig::default()).err().unwrap().to_string();
-        assert!(missing.contains("process scope history") && missing.contains("start a compatible node"));
+        let missing = ProcessRuntime::read_only(root.path(), ProcessConfig::default())
+            .err()
+            .unwrap()
+            .to_string();
+        assert!(
+            missing.contains("process scope history")
+                && missing.contains("start a compatible node")
+        );
         assert!(!origin.exists());
         assert!(!runtime.state.root.join("native-unscoped-boot").exists());
     }
@@ -361,10 +429,16 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let runtime = ProcessRuntime::new(root.path(), ProcessConfig::default()).unwrap();
         let mut spec = fixture_spec(root.path(), 0);
-        spec.labels.insert(crate::labels::LABEL_BROWSER_SANDBOX.into(), true.to_string());
+        spec.labels.insert(
+            crate::labels::LABEL_BROWSER_SANDBOX.into(),
+            true.to_string(),
+        );
         runtime.create_entry(&spec).unwrap();
         let observed = runtime.observe_entry(&spec.name).unwrap().unwrap();
-        assert_eq!(observed.labels[crate::labels::LABEL_BROWSER_SANDBOX], false.to_string());
+        assert_eq!(
+            observed.labels[crate::labels::LABEL_BROWSER_SANDBOX],
+            false.to_string()
+        );
         assert!(runtime.entry(&spec.name).unwrap().native_browser.is_none());
     }
 
@@ -376,7 +450,10 @@ mod tests {
         let mut spec = fixture_spec(dir.path(), 0);
         spec.nano_cpus = Some(250_000_000);
         let refused = runtime.cpu_problem().unwrap();
-        assert!(refused.starts_with("cpu-limit is unavailable on this host's process tier"), "{refused}");
+        assert!(
+            refused.starts_with("cpu-limit is unavailable on this host's process tier"),
+            "{refused}"
+        );
         assert!(matches!(runtime.create_entry(&spec), Err(RuntimeError::Other(s)) if s == refused));
         assert!(runtime.names().is_empty());
         spec.nano_cpus = None;
@@ -384,9 +461,14 @@ mod tests {
         let mut entry = runtime.entry(&spec.name).unwrap();
         entry.spec.nano_cpus = Some(250_000_000);
         runtime.save(entry).unwrap();
-        assert!(matches!(runtime.launch(&spec.name).await, Err(RuntimeError::Other(s)) if s == refused));
+        assert!(
+            matches!(runtime.launch(&spec.name).await, Err(RuntimeError::Other(s)) if s == refused)
+        );
         assert!(runtime.state.children.lock().unwrap().is_empty());
-        let mut child = std::process::Command::new("sleep").arg("10").spawn().unwrap();
+        let mut child = std::process::Command::new("sleep")
+            .arg("10")
+            .spawn()
+            .unwrap();
         let mut entry = runtime.entry(&spec.name).unwrap();
         entry.pid = Some(child.id());
         entry.ticks = super::super::observe::identity(child.id());
@@ -407,16 +489,32 @@ mod tests {
         let mut entry = runtime.entry(&spec.name).unwrap();
         entry.spec.agent.as_mut().unwrap().binary = agent.clone();
         // Its first launch took namespaces; this node's probe of the helper now fails.
-        entry.namespaced = Some(super::super::namespaces::Namespaced { private_network: false });
+        entry.namespaced = Some(super::super::namespaces::Namespaced {
+            private_network: false,
+        });
         runtime.save(entry).unwrap();
-        runtime.state.namespaces.lock().unwrap().insert(agent, Err("probe refused".into()));
+        runtime
+            .state
+            .namespaces
+            .lock()
+            .unwrap()
+            .insert(agent, Err("probe refused".into()));
         let refused = runtime.launch(&spec.name).await;
-        let Err(RuntimeError::Other(said)) = refused else { panic!("relaunched plain: {refused:?}") };
+        let Err(RuntimeError::Other(said)) = refused else {
+            panic!("relaunched plain: {refused:?}")
+        };
         assert!(
-            said.starts_with(super::super::namespaces::RELAUNCH_WITHOUT_NAMESPACES) && said.ends_with("probe refused")
+            said.starts_with(super::super::namespaces::RELAUNCH_WITHOUT_NAMESPACES)
+                && said.ends_with("probe refused")
         );
-        assert!(runtime.state.children.lock().unwrap().is_empty(), "nothing was started");
-        assert!(runtime.entry(&spec.name).unwrap().namespaced.is_some(), "the journal keeps its mode");
+        assert!(
+            runtime.state.children.lock().unwrap().is_empty(),
+            "nothing was started"
+        );
+        assert!(
+            runtime.entry(&spec.name).unwrap().namespaced.is_some(),
+            "the journal keeps its mode"
+        );
     }
     use std::os::unix::fs::{PermissionsExt, symlink};
 
@@ -467,7 +565,8 @@ mod tests {
         initialize_scope_history(old.path(), true).unwrap();
         assert!(legacy_boot(old.path()).unwrap());
         let marker = old.path().join("native-unscoped-boot");
-        crate::durable::write_atomic(&marker, uuid::Uuid::new_v4().to_string().as_bytes(), 0o600).unwrap();
+        crate::durable::write_atomic(&marker, uuid::Uuid::new_v4().to_string().as_bytes(), 0o600)
+            .unwrap();
         assert!(!legacy_boot(old.path()).unwrap());
         crate::durable::write_atomic(&marker, b"broken", 0o600).unwrap();
         assert!(legacy_boot(old.path()).is_err());
@@ -532,7 +631,12 @@ mod tests {
         observer.join().unwrap();
         result.unwrap();
         assert!(runtime.names().is_empty());
-        assert!(ProcessRuntime::new(dir.path(), ProcessConfig::default()).unwrap().names().is_empty());
+        assert!(
+            ProcessRuntime::new(dir.path(), ProcessConfig::default())
+                .unwrap()
+                .names()
+                .is_empty()
+        );
     }
 
     #[tokio::test]
@@ -541,14 +645,22 @@ mod tests {
         let runtime = ProcessRuntime::new(dir.path(), ProcessConfig::default()).unwrap();
         let spec = fixture_spec(dir.path(), 0);
         runtime.create_entry(&spec).unwrap();
-        let child = std::process::Command::new("sleep").arg("10").spawn().unwrap();
+        let child = std::process::Command::new("sleep")
+            .arg("10")
+            .spawn()
+            .unwrap();
         let pid = rustix::process::Pid::from_raw(child.id() as i32).unwrap();
         let mut entry = runtime.entry(&spec.name).unwrap();
         entry.pid = Some(child.id());
         entry.ticks = super::super::observe::identity(child.id());
         entry.cleaned = false;
         runtime.save(entry).unwrap();
-        runtime.state.children.lock().unwrap().insert(spec.name.clone(), child);
+        runtime
+            .state
+            .children
+            .lock()
+            .unwrap()
+            .insert(spec.name.clone(), child);
         let retained = runtime.remove_entry(&spec.name).is_err();
         if retained {
             runtime.kill(&spec.name).await.unwrap();
@@ -557,7 +669,10 @@ mod tests {
             rustix::process::kill_process(pid, rustix::process::Signal::KILL).unwrap();
             rustix::process::waitpid(Some(pid), rustix::process::WaitOptions::empty()).unwrap();
         }
-        assert!(retained, "removal discarded a child that still needed termination and reaping");
+        assert!(
+            retained,
+            "removal discarded a child that still needed termination and reaping"
+        );
         assert_eq!(
             rustix::process::waitpid(Some(pid), rustix::process::WaitOptions::NOHANG).unwrap_err(),
             rustix::io::Errno::CHILD
@@ -579,14 +694,20 @@ mod tests {
         entry.ticks = None;
         runtime.save(entry).unwrap();
         assert!(!runtime.running(&spec.name).unwrap());
-        assert_eq!(runtime.observe_entry(&spec.name).unwrap().unwrap().status, ContainerStatus::Exited);
+        assert_eq!(
+            runtime.observe_entry(&spec.name).unwrap().unwrap().status,
+            ContainerStatus::Exited
+        );
     }
 
     #[test]
     fn upgrading_untracked_network_history_requires_a_new_boot_even_without_records() {
         let root = tempfile::tempdir().unwrap();
         let runtime = ProcessRuntime::new(root.path(), ProcessConfig::default()).unwrap();
-        assert!(!network_boot_uncertain(&runtime.state.root, crate::host::boot_id().as_deref()).unwrap());
+        assert!(
+            !network_boot_uncertain(&runtime.state.root, crate::host::boot_id().as_deref())
+                .unwrap()
+        );
         let history = runtime.state.root.clone();
         drop(runtime);
         fs::remove_file(history.join(NETWORK_ORIGIN)).unwrap();

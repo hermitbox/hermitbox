@@ -48,11 +48,19 @@ const SNAPSHOT_PREFIX = 'fleet-snap:v1:'
 const pack = (prefix: string, value: object) =>
   `${prefix}${Buffer.from(JSON.stringify(value)).toString('base64url')}`
 
-function unpack<T>(prefix: string, schema: z.ZodType<T>, text: string, what: string): T {
-  if (!text.startsWith(prefix)) throw new Error(`This ${what} was not issued by the fleet runtime`)
+function unpack<T>(
+  prefix: string,
+  schema: z.ZodType<T>,
+  text: string,
+  what: string,
+): T {
+  if (!text.startsWith(prefix))
+    throw new Error(`This ${what} was not issued by the fleet runtime`)
   let json: unknown = null
   try {
-    json = JSON.parse(Buffer.from(text.slice(prefix.length), 'base64url').toString())
+    json = JSON.parse(
+      Buffer.from(text.slice(prefix.length), 'base64url').toString(),
+    )
   } catch {
     json = null
   }
@@ -61,11 +69,14 @@ function unpack<T>(prefix: string, schema: z.ZodType<T>, text: string, what: str
   return parsed.data
 }
 
-export const encodeHandle = (ref: FleetRef) => pack(PREFIX, Ref.parse(ref)) as RuntimeHandle
-export const decodeHandle = (handle: string): FleetRef => unpack(PREFIX, Ref, handle, 'handle')
+export const encodeHandle = (ref: FleetRef) =>
+  pack(PREFIX, Ref.parse(ref)) as RuntimeHandle
+export const decodeHandle = (handle: string): FleetRef =>
+  unpack(PREFIX, Ref, handle, 'handle')
 export const isHandle = (value: string) => value.startsWith(PREFIX)
 
-export const encodeSnapshot = (ref: SnapshotRef) => pack(SNAPSHOT_PREFIX, Snap.parse(ref)) as SnapshotHandle
+export const encodeSnapshot = (ref: SnapshotRef) =>
+  pack(SNAPSHOT_PREFIX, Snap.parse(ref)) as SnapshotHandle
 export const decodeSnapshot = (handle: string): SnapshotRef =>
   unpack(SNAPSHOT_PREFIX, Snap, handle, 'snapshot')
 export const isSnapshot = (value: string) => value.startsWith(SNAPSHOT_PREFIX)

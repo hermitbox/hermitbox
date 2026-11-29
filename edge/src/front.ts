@@ -2,7 +2,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 /** TCP front and relay with bounded greetings/holds, backpressure, session reporting and stale-epoch closes. */
-import { connect, createServer, type Socket, type SocketConnectOpts } from 'node:net'
+import {
+  connect,
+  createServer,
+  type Socket,
+  type SocketConnectOpts,
+} from 'node:net'
 import { setTimeout as pause } from 'node:timers/promises'
 
 import agentContract from '../../agent/openapi.json'
@@ -43,7 +48,10 @@ function tcpAddress(destination: string): SocketConnectOpts {
     port: Number(destination.slice(at + 1)),
   }
 }
-function dial(address: SocketConnectOpts, signal: AbortSignal): Promise<Socket> {
+function dial(
+  address: SocketConnectOpts,
+  signal: AbortSignal,
+): Promise<Socket> {
   return new Promise((resolve, reject) => {
     const socket = connect(address)
     const abort = () => socket.destroy(new Error('Connect cancelled'))
@@ -104,7 +112,10 @@ async function arrival(client: Socket, o: FrontOptions) {
     untrack?.()
     upstream?.destroy()
     if (route && sessionId)
-      o.session(sessionId, route, 'disconnect', { bytesUp: client.bytesRead, bytesDown: client.bytesWritten })
+      o.session(sessionId, route, 'disconnect', {
+        bytesUp: client.bytesRead,
+        bytesDown: client.bytesWritten,
+      })
   }
   client.once('close', finish)
   client.on('error', () => client.destroy())
@@ -115,7 +126,12 @@ async function arrival(client: Socket, o: FrontOptions) {
     bytes = Buffer.concat([bytes, chunk.subarray(0, room)])
     if (chunk.length > room) {
       try {
-        const complete = o.kind === 'http' ? httpHost(bytes) : o.kind === 'tls' ? tlsSni(bytes) : true
+        const complete =
+          o.kind === 'http'
+            ? httpHost(bytes)
+            : o.kind === 'tls'
+              ? tlsSni(bytes)
+              : true
         if (!complete) {
           client.destroy()
           return
@@ -167,7 +183,8 @@ async function arrival(client: Socket, o: FrontOptions) {
     client.pause()
     releaseGreeting()
     const apiHost = o.apiTls?.hostname === name
-    if (apiHost && o.kind === 'http') throw new Error('The API hostname requires TLS')
+    if (apiHost && o.kind === 'http')
+      throw new Error('The API hostname requires TLS')
     const apiTls = apiHost && o.kind === 'tls' ? o.apiTls : undefined
     const path = bytes.toString('latin1').split(' ')[1] ?? ''
     const agentRoute = apiTls
@@ -177,7 +194,8 @@ async function arrival(client: Socket, o: FrontOptions) {
         : o.kind === 'tls' && o.agents?.destination(true)
           ? o.agents.match(name, '/_hermitbox/')
           : undefined
-    const assigned = agentRoute || apiTls ? undefined : o.table.find(name, o.kind, o.routePort)
+    const assigned =
+      agentRoute || apiTls ? undefined : o.table.find(name, o.kind, o.routePort)
     const control =
       !agentRoute &&
       o.kind === 'http' &&
@@ -198,19 +216,33 @@ async function arrival(client: Socket, o: FrontOptions) {
           }
         : assigned)
     const local = apiTls || control
-    releaseOpen = o.gate.admit(route?.sandbox ?? '__unknown__', client.remoteAddress ?? '') ?? undefined
-    if (!route || !releaseOpen) throw new Error('Unknown or limited destination')
+    releaseOpen =
+      o.gate.admit(
+        route?.sandbox ?? '__unknown__',
+        client.remoteAddress ?? '',
+      ) ?? undefined
+    if (!route || !releaseOpen)
+      throw new Error('Unknown or limited destination')
     o.metrics.holds++
-    const until = AbortSignal.any([cancelled.signal, AbortSignal.timeout(o.holdMs)])
+    const until = AbortSignal.any([
+      cancelled.signal,
+      AbortSignal.timeout(o.holdMs),
+    ])
     try {
       let target = {
-        destination: agentRoute ? (o.agents?.destination(o.kind === 'tls') as string) : route.destination,
+        destination: agentRoute
+          ? (o.agents?.destination(o.kind === 'tls') as string)
+          : route.destination,
         epoch: route.epoch,
       }
-      if (route.state && !agentRoute && !local) target = await o.hold.ready(route, until)
+      if (route.state && !agentRoute && !local)
+        target = await o.hold.ready(route, until)
       while (!until.aborted) {
         try {
-          upstream = await dial(apiTls ? { path: apiTls.socket } : tcpAddress(target.destination), until)
+          upstream = await dial(
+            apiTls ? { path: apiTls.socket } : tcpAddress(target.destination),
+            until,
+          )
           break
         } catch {
           if (agentRoute || apiTls) throw new Error('Local ingress unavailable')
@@ -249,7 +281,10 @@ async function arrival(client: Socket, o: FrontOptions) {
       o.metrics.holds--
     }
   } catch {
-    o.metrics.count('wakes_total', cancelled.signal.aborted ? 'client_closed' : 'failed')
+    o.metrics.count(
+      'wakes_total',
+      cancelled.signal.aborted ? 'client_closed' : 'failed',
+    )
     client.destroy()
   } finally {
     if (!handed) clearTimeout(deadline)

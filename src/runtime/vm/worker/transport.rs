@@ -12,7 +12,10 @@ use std::{
 use tokio::net::{UnixListener, UnixStream};
 
 fn denied() -> io::Error {
-    io::Error::new(io::ErrorKind::PermissionDenied, "VM worker authority is not private and host-owned")
+    io::Error::new(
+        io::ErrorKind::PermissionDenied,
+        "VM worker authority is not private and host-owned",
+    )
 }
 
 fn parent(path: &Path, owner: u32) -> io::Result<()> {
@@ -28,7 +31,11 @@ fn parent(path: &Path, owner: u32) -> io::Result<()> {
 pub(super) fn socket(path: &Path, owner: u32) -> io::Result<()> {
     parent(path, owner)?;
     let info = fs::symlink_metadata(path)?;
-    if !info.file_type().is_socket() || info.uid() != owner || info.mode() & 0o077 != 0 || info.nlink() != 1 {
+    if !info.file_type().is_socket()
+        || info.uid() != owner
+        || info.mode() & 0o077 != 0
+        || info.nlink() != 1
+    {
         return Err(denied());
     }
     Ok(())
@@ -94,8 +101,15 @@ impl Endpoint {
             Ok(_) => {
                 socket(path, owner)?;
                 match UnixStream::connect(path).await {
-                    Ok(_) => return Err(io::Error::new(io::ErrorKind::AddrInUse, "VM worker socket is live")),
-                    Err(problem) if problem.kind() == io::ErrorKind::ConnectionRefused => fs::remove_file(path)?,
+                    Ok(_) => {
+                        return Err(io::Error::new(
+                            io::ErrorKind::AddrInUse,
+                            "VM worker socket is live",
+                        ));
+                    }
+                    Err(problem) if problem.kind() == io::ErrorKind::ConnectionRefused => {
+                        fs::remove_file(path)?
+                    }
                     Err(problem) => return Err(problem),
                 }
             }
@@ -104,7 +118,11 @@ impl Endpoint {
         }
         let listener = UnixListener::bind(path)?;
         fs::set_permissions(path, fs::Permissions::from_mode(0o600))?;
-        Ok(Self { listener, _lease: lease, owner })
+        Ok(Self {
+            listener,
+            _lease: lease,
+            owner,
+        })
     }
 
     pub async fn accept(&self) -> io::Result<UnixStream> {
@@ -149,7 +167,10 @@ mod tests {
 
     #[tokio::test]
     async fn actual_socket_authenticates_peers_and_preserves_one_live_authority() {
-        let root = tempfile::Builder::new().permissions(fs::Permissions::from_mode(0o700)).tempdir().unwrap();
+        let root = tempfile::Builder::new()
+            .permissions(fs::Permissions::from_mode(0o700))
+            .tempdir()
+            .unwrap();
         let path = root.path().join("worker.sock");
         let owner = rustix::process::geteuid().as_raw();
         let endpoint = Endpoint::bind(&path, owner).await.unwrap();
@@ -171,7 +192,10 @@ mod tests {
 
     #[tokio::test]
     async fn links_public_state_and_non_socket_files_cannot_become_worker_authority() {
-        let root = tempfile::Builder::new().permissions(fs::Permissions::from_mode(0o700)).tempdir().unwrap();
+        let root = tempfile::Builder::new()
+            .permissions(fs::Permissions::from_mode(0o700))
+            .tempdir()
+            .unwrap();
         let path = root.path().join("worker.sock");
         let owner = rustix::process::geteuid().as_raw();
         let challenge = uuid::Uuid::new_v4();

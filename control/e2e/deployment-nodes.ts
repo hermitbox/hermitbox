@@ -35,7 +35,11 @@ export async function spawnNodes(at: {
     const nodeDir = count === 1 ? dir : join(dir, String(index))
     mkdirSync(nodeDir, { recursive: true })
     writeFileSync(join(nodeDir, 'ca.pem'), pems.certPem)
-    const token = await createToken(control.db, { regionKey: 'default', ttlSeconds: 600, createdBy: 'e2e' })
+    const token = await createToken(control.db, {
+      regionKey: 'default',
+      ttlSeconds: 600,
+      createdBy: 'e2e',
+    })
     writeFileSync(join(nodeDir, 'token'), token.token, { mode: 0o600 })
     const path = join(nodeDir, 'hermitboxd.toml')
     writeFileSync(
@@ -56,18 +60,27 @@ export async function spawnNodes(at: {
     )
     if (options.egressPolicy) {
       const args = [bin, 'isolate', '--config', path]
-      const install = Bun.spawn(process.env.HERMITBOXD_SUDO === '1' ? ['sudo', '-n', ...args] : args, {
-        stdout: 'pipe',
-        stderr: 'pipe',
-      })
-      const [code, error] = await Promise.all([install.exited, new Response(install.stderr).text()])
-      if (code !== 0) throw new Error(`Host egress firewall setup failed: ${error}`)
+      const install = Bun.spawn(
+        process.env.HERMITBOXD_SUDO === '1' ? ['sudo', '-n', ...args] : args,
+        {
+          stdout: 'pipe',
+          stderr: 'pipe',
+        },
+      )
+      const [code, error] = await Promise.all([
+        install.exited,
+        new Response(install.stderr).text(),
+      ])
+      if (code !== 0)
+        throw new Error(`Host egress firewall setup failed: ${error}`)
     }
     const args = [bin, 'serve', '--config', path, '--log-format', 'pretty'],
       log = openSync(join(nodeDir, 'hermitboxd.log'), 'a')
     // Process-tier acceptance runs the daemon as the ordinary CI user.
     const child = Bun.spawn(
-      process.env.HERMITBOXD_SUDO === '1' && options.tier !== 'process' ? ['sudo', '-n', ...args] : args,
+      process.env.HERMITBOXD_SUDO === '1' && options.tier !== 'process'
+        ? ['sudo', '-n', ...args]
+        : args,
       {
         stdout: log,
         stderr: log,

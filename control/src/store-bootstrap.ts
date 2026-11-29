@@ -2,7 +2,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 /** One-box bucket initialization uses the same S3 API as archive storage; credentials stay in memory. */
-import { CreateBucketCommand, HeadBucketCommand, S3Client, S3ServiceException } from '@aws-sdk/client-s3'
+import {
+  CreateBucketCommand,
+  HeadBucketCommand,
+  S3Client,
+  S3ServiceException,
+} from '@aws-sdk/client-s3'
 import { StatusCodes } from 'http-status-codes'
 export async function ensureBucket(options: {
   endpoint: string
@@ -19,7 +24,10 @@ export async function ensureBucket(options: {
   try {
     await client.send(new HeadBucketCommand({ Bucket: options.bucket }))
   } catch (error) {
-    if (!(error instanceof S3ServiceException) || error.$metadata.httpStatusCode !== StatusCodes.NOT_FOUND)
+    if (
+      !(error instanceof S3ServiceException) ||
+      error.$metadata.httpStatusCode !== StatusCodes.NOT_FOUND
+    )
       throw error
     await client.send(new CreateBucketCommand({ Bucket: options.bucket }))
   } finally {

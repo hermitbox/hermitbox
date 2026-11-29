@@ -37,30 +37,63 @@ pub async fn upgrade(config: &Path, restart: bool) -> anyhow::Result<String> {
         bail!("this node hasn't enrolled yet: start hermitboxd first, and upgrade once it has");
     };
     let tls = identity.client_tls()?;
-    let url = format!("{}{FLEET_API}/blocklyd.json", fleet.url.trim_end_matches('/'));
-    let (status, body) =
-        match client::get_small(&url, Some(tls.clone()), 64 * 1024, crate::upgrade::ANSWER_TIMEOUT).await {
-            Ok(answer) => answer,
-            Err(client::ClientError::Body(_, e)) => return Err(anyhow::Error::msg(e)),
-            Err(e) => return Err(anyhow::Error::new(e).context(format!("asking {url}"))),
-        };
-    anyhow::ensure!(status.is_success(), "{url}: HTTP {status}: {}", String::from_utf8_lossy(&body).trim());
-    let offer: UpgradeOffer = serde_json::from_slice(&body).with_context(|| format!("{url}: not an upgrade offer"))?;
+    let url = format!(
+        "{}{FLEET_API}/blocklyd.json",
+        fleet.url.trim_end_matches('/')
+    );
+    let (status, body) = match client::get_small(
+        &url,
+        Some(tls.clone()),
+        64 * 1024,
+        crate::upgrade::ANSWER_TIMEOUT,
+    )
+    .await
+    {
+        Ok(answer) => answer,
+        Err(client::ClientError::Body(_, e)) => return Err(anyhow::Error::msg(e)),
+        Err(e) => return Err(anyhow::Error::new(e).context(format!("asking {url}"))),
+    };
+    anyhow::ensure!(
+        status.is_success(),
+        "{url}: HTTP {status}: {}",
+        String::from_utf8_lossy(&body).trim()
+    );
+    let offer: UpgradeOffer =
+        serde_json::from_slice(&body).with_context(|| format!("{url}: not an upgrade offer"))?;
 
     let layout = Layout::new(&config.state_dir, Path::new("/"));
     let current = crate::upgrade::daemon_version();
-    let installed = if layout.bin.is_file() { &layout.bin } else { &layout.link };
-    if fs::read(installed).is_ok_and(|b| hex::encode(Sha256::digest(&b)).eq_ignore_ascii_case(&offer.sha256)) {
-        return Ok(format!("This is already the control plane's hermitboxd ({current}): nothing changed.\n"));
+    let installed = if layout.bin.is_file() {
+        &layout.bin
+    } else {
+        &layout.link
+    };
+    if fs::read(installed)
+        .is_ok_and(|b| hex::encode(Sha256::digest(&b)).eq_ignore_ascii_case(&offer.sha256))
+    {
+        return Ok(format!(
+            "This is already the control plane's hermitboxd ({current}): nothing changed.\n"
+        ));
     }
-    let to = install(&layout, &fleet.url, Some(tls), &offer, &ReleaseKeys::ours(), &current, None).await?;
+    let to = install(
+        &layout,
+        &fleet.url,
+        Some(tls),
+        &offer,
+        &ReleaseKeys::ours(),
+        &current,
+        None,
+    )
+    .await?;
     let mut said = format!(
         "Installed hermitboxd {to} (was {current}) at {}, and kept the one before as {}.\n",
         layout.bin.display(),
         layout.prev().display()
     );
     if restart {
-        let status = std::process::Command::new("systemctl").args(["restart", super::service::UNIT_NAME]).status();
+        let status = std::process::Command::new("systemctl")
+            .args(["restart", super::service::UNIT_NAME])
+            .status();
         anyhow::ensure!(
             status.is_ok_and(|s| s.success()),
             "{said}systemctl restart hermitboxd failed: restart it yourself"

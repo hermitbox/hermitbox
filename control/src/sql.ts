@@ -34,7 +34,10 @@ export function toDate(value: string | Date | null | undefined): Date | null
 export function toDate(value: string | Date | null | undefined): Date | null {
   if (value === null || value === undefined) return null
   if (value instanceof Date) return value
-  const match = /^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}:\d{2})(\.\d+)?(Z|[+-]\d{2}(?::?\d{2})?)$/.exec(value)
+  const match =
+    /^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}:\d{2})(\.\d+)?(Z|[+-]\d{2}(?::?\d{2})?)$/.exec(
+      value,
+    )
   if (match === null) return new Date(value)
   const [, day, time, fraction = '', zone = 'Z'] = match
   const offset =
@@ -60,7 +63,9 @@ export const textArray = (values: readonly string[]) =>
 
 /** A transaction-scoped advisory lock: held until the transaction ends. */
 export async function lock(q: Queryable, key: string): Promise<void> {
-  await q.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))`)
+  await q.execute(
+    sql`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))`,
+  )
 }
 
 export interface EventFields {
@@ -71,7 +76,11 @@ export interface EventFields {
 }
 
 /** What the fleet did and saw, for operators; never read back to decide anything. */
-export async function event(q: Queryable, kind: string, fields: EventFields = {}): Promise<void> {
+export async function event(
+  q: Queryable,
+  kind: string,
+  fields: EventFields = {},
+): Promise<void> {
   await q.execute(sql`WITH recorded AS (
     INSERT INTO fleet_events (kind, node_id, workload, epoch, data)
     VALUES (${kind}, ${fields.node ?? null}, ${fields.workload ?? null}, ${fields.epoch ?? null},

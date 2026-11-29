@@ -19,10 +19,17 @@ pub(crate) struct Transfer {
 
 fn transfer_failed(_error: reqwest::Error) -> Failure {
     // The upstream URL can contain a signed credential. It never enters an error or log.
-    Failure(StatusCode::BAD_GATEWAY, "transfer_failed", "Remote file transfer failed".into())
+    Failure(
+        StatusCode::BAD_GATEWAY,
+        "transfer_failed",
+        "Remote file transfer failed".into(),
+    )
 }
 
-pub(crate) async fn upload(State(agent): State<Arc<Agent>>, Json(body): Json<Transfer>) -> Result<StatusCode, Failure> {
+pub(crate) async fn upload(
+    State(agent): State<Arc<Agent>>,
+    Json(body): Json<Transfer>,
+) -> Result<StatusCode, Failure> {
     let response = crate::transfer_target::request(&body.url, reqwest::Method::GET)
         .await?
         .send()

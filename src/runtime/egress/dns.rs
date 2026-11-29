@@ -10,7 +10,10 @@
 use super::*;
 use hickory_net::{
     proto::{
-        op::{DnsRequest, DnsRequestOptions, Header, Message, MessageType, OpCode, Query, ResponseCode},
+        op::{
+            DnsRequest, DnsRequestOptions, Header, Message, MessageType, OpCode, Query,
+            ResponseCode,
+        },
         rr::Name,
         serialize::binary::{BinDecodable, BinDecoder, EncodedSize},
     },
@@ -59,7 +62,8 @@ pub(super) fn question(message: &[u8]) -> Result<Question, Refusal> {
     if message.len() < HEADER {
         return Err(Refusal::Silent);
     }
-    let header = Header::read(&mut BinDecoder::new(message)).map_err(|_| Refusal::Answer(FORMERR, None))?;
+    let header =
+        Header::read(&mut BinDecoder::new(message)).map_err(|_| Refusal::Answer(FORMERR, None))?;
     if header.message_type != MessageType::Query {
         return Err(Refusal::Silent);
     }
@@ -81,9 +85,14 @@ pub(super) fn question(message: &[u8]) -> Result<Question, Refusal> {
         if length & 0xc0 != 0 || at - HEADER + length > MAX_NAME {
             return Err(Refusal::Answer(FORMERR, None));
         }
-        let label = message.get(at..at + length).ok_or(Refusal::Answer(FORMERR, None))?;
+        let label = message
+            .get(at..at + length)
+            .ok_or(Refusal::Answer(FORMERR, None))?;
         at += length;
-        if !label.iter().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_')) {
+        if !label
+            .iter()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_'))
+        {
             return Err(Refusal::Answer(REFUSED, None));
         }
         labels.push(String::from_utf8_lossy(label).to_ascii_lowercase());
@@ -92,7 +101,10 @@ pub(super) fn question(message: &[u8]) -> Result<Question, Refusal> {
     if message.len() < end {
         return Err(Refusal::Answer(FORMERR, None));
     }
-    Ok(Question { name: labels.join("."), end })
+    Ok(Question {
+        name: labels.join("."),
+        end,
+    })
 }
 
 /// An answer carrying only `rcode`, the query's id, opcode and RD bit, and its question if known.
@@ -102,7 +114,9 @@ fn refusal(message: &[u8], rcode: ResponseCode, end: Option<usize>) -> Option<Ve
     response.metadata.recursion_desired = header.recursion_desired;
     response.metadata.response_code = rcode;
     if let Some(end) = end {
-        response.queries.push(Query::read(&mut BinDecoder::new(&message[HEADER..end])).ok()?);
+        response
+            .queries
+            .push(Query::read(&mut BinDecoder::new(&message[HEADER..end])).ok()?);
     }
     response.to_vec().ok()
 }
@@ -111,10 +125,12 @@ fn refusal(message: &[u8], rcode: ResponseCode, end: Option<usize>) -> Option<Ve
 /// for any other, SERVFAIL when the host resolver doesn't answer, nothing for a non-query.
 pub(super) async fn answer(message: &[u8], policy: &ObservedPolicy) -> Option<Vec<u8>> {
     match question(message) {
-        Ok(question) if policy.allows(&question.name, activity::Service::Dns) => match forward(message).await {
-            Ok(answer) => Some(answer),
-            Err(_) => refusal(message, SERVFAIL, Some(question.end)),
-        },
+        Ok(question) if policy.allows(&question.name, activity::Service::Dns) => {
+            match forward(message).await {
+                Ok(answer) => Some(answer),
+                Err(_) => refusal(message, SERVFAIL, Some(question.end)),
+            }
+        }
         Ok(question) => refusal(message, REFUSED, Some(question.end)),
         Err(Refusal::Answer(rcode, end)) => refusal(message, rcode, end),
         Err(Refusal::Silent) => None,
@@ -130,7 +146,9 @@ fn nameservers_in(text: &str) -> impl Iterator<Item = IpAddr> + '_ {
 
 /// Every nameserver the host's resolver configuration names now.
 pub(crate) fn nameservers() -> Vec<IpAddr> {
-    std::fs::read_to_string(RESOLV_CONF).map(|text| nameservers_in(&text).collect()).unwrap_or_default()
+    std::fs::read_to_string(RESOLV_CONF)
+        .map(|text| nameservers_in(&text).collect())
+        .unwrap_or_default()
 }
 
 /// The host's first nameserver, read for each query so a changed `/etc/resolv.conf` is followed.
@@ -156,11 +174,20 @@ async fn forward_to(message: &[u8], server: SocketAddr) -> io::Result<Vec<u8>> {
             .with_timeout(Some(UPSTREAM))
             .with_max_retries(0)
             .exchange();
-        let mut response = udp.send(request.clone()).first_answer().await.map_err(io::Error::other)?;
+        let mut response = udp
+            .send(request.clone())
+            .first_answer()
+            .await
+            .map_err(io::Error::other)?;
         if response.metadata.truncation {
-            let tcp =
-                TcpClientStream::exchange(server, None, UPSTREAM, Some(1), provider).await.map_err(io::Error::other)?;
-            response = tcp.send(request).first_answer().await.map_err(io::Error::other)?;
+            let tcp = TcpClientStream::exchange(server, None, UPSTREAM, Some(1), provider)
+                .await
+                .map_err(io::Error::other)?;
+            response = tcp
+                .send(request)
+                .first_answer()
+                .await
+                .map_err(io::Error::other)?;
         }
         let mut response = response.into_message();
         response.metadata.id = id;
@@ -178,7 +205,8 @@ async fn read_framed(stream: &mut TcpStream) -> io::Result<Vec<u8>> {
 }
 
 async fn write_framed(stream: &mut TcpStream, message: &[u8]) -> io::Result<()> {
-    let length = u16::try_from(message.len()).map_err(|_| io::Error::from(io::ErrorKind::InvalidData))?;
+    let length =
+        u16::try_from(message.len()).map_err(|_| io::Error::from(io::ErrorKind::InvalidData))?;
     let mut framed = length.to_be_bytes().to_vec();
     framed.extend_from_slice(message);
     stream.write_all(&framed).await
@@ -203,7 +231,9 @@ pub(in crate::runtime) fn serve(
             if !subnet.contains(&peer.ip()) {
                 continue;
             }
-            let Ok(permit) = udp_capacity.clone().try_acquire_owned() else { continue };
+            let Ok(permit) = udp_capacity.clone().try_acquire_owned() else {
+                continue;
+            };
             let (udp, policy, message) = (udp.clone(), udp_policy.clone(), buffer[..n].to_vec());
             tokio::spawn(async move {
                 let _permit = permit;
@@ -215,18 +245,27 @@ pub(in crate::runtime) fn serve(
     });
     tokio::spawn(async move {
         loop {
-            let accepted = tokio::select! {()=cancel.cancelled()=>break,result=tcp.accept()=>result};
-            let Ok((mut stream, peer)) = accepted else { break };
+            let accepted =
+                tokio::select! {()=cancel.cancelled()=>break,result=tcp.accept()=>result};
+            let Ok((mut stream, peer)) = accepted else {
+                break;
+            };
             if !subnet.contains(&peer.ip()) {
                 continue;
             }
-            let Ok(permit) = capacity.clone().try_acquire_owned() else { continue };
+            let Ok(permit) = capacity.clone().try_acquire_owned() else {
+                continue;
+            };
             let (policy, cancel) = (policy.clone(), cancel.clone());
             tokio::spawn(async move {
                 let _permit = permit;
                 let work = async {
-                    while let Ok(Ok(message)) = tokio::time::timeout(UPSTREAM, read_framed(&mut stream)).await {
-                        let Some(answer) = answer(&message, &policy).await else { break };
+                    while let Ok(Ok(message)) =
+                        tokio::time::timeout(UPSTREAM, read_framed(&mut stream)).await
+                    {
+                        let Some(answer) = answer(&message, &policy).await else {
+                            break;
+                        };
                         if write_framed(&mut stream, &answer).await.is_err() {
                             break;
                         }
@@ -270,7 +309,12 @@ mod tests {
         let question = question(&message).unwrap();
         assert_eq!(question.name, "www.example.com");
         assert_eq!(question.end, HEADER + 17 + 4);
-        assert_eq!(super::question(&query("_dns._udp.example.com")).unwrap().name, "_dns._udp.example.com");
+        assert_eq!(
+            super::question(&query("_dns._udp.example.com"))
+                .unwrap()
+                .name,
+            "_dns._udp.example.com"
+        );
     }
 
     #[test]
@@ -280,7 +324,11 @@ mod tests {
             assert_eq!(question(&message[..at]), Err(Refusal::Silent));
         }
         for at in HEADER..question(&message).unwrap().end {
-            assert_eq!(question(&message[..at]), Err(Refusal::Answer(FORMERR, None)), "cut at {at}");
+            assert_eq!(
+                question(&message[..at]),
+                Err(Refusal::Answer(FORMERR, None)),
+                "cut at {at}"
+            );
         }
         let mut response = message.clone();
         response[2] |= 0x80;
@@ -296,9 +344,17 @@ mod tests {
         assert_eq!(question(&pointer), Err(Refusal::Answer(FORMERR, None)));
         let mut dotted = message.clone();
         dotted[HEADER + 1 + 3] = b'.';
-        assert_eq!(question(&dotted), Err(Refusal::Answer(REFUSED, None)), "a dot inside a label");
+        assert_eq!(
+            question(&dotted),
+            Err(Refusal::Answer(REFUSED, None)),
+            "a dot inside a label"
+        );
         let long = query(&vec!["a".repeat(63); 5].join("."));
-        assert_eq!(question(&long), Err(Refusal::Answer(FORMERR, None)), "past 255 bytes");
+        assert_eq!(
+            question(&long),
+            Err(Refusal::Answer(FORMERR, None)),
+            "past 255 bytes"
+        );
         for length in 0..512 {
             let _ = question(&vec![0; length]);
             let _ = question(&vec![0x3f; length]);
@@ -307,7 +363,12 @@ mod tests {
 
     #[tokio::test]
     async fn names_outside_the_policy_get_refused_with_their_question() {
-        for name in ["exfil.attacker.test", "example.com.attacker.test", "x.example.org", "example.org"] {
+        for name in [
+            "exfil.attacker.test",
+            "example.com.attacker.test",
+            "x.example.org",
+            "example.org",
+        ] {
             let message = query(name);
             let answer = answer(&message, &policy().into()).await.unwrap();
             let end = question(&message).unwrap().end;
@@ -319,12 +380,17 @@ mod tests {
         }
         let mut response = query("exfil.attacker.test");
         response[2] |= 0x80;
-        assert_eq!(answer(&response, &policy().into()).await, None, "a response is never answered");
+        assert_eq!(
+            answer(&response, &policy().into()).await,
+            None,
+            "a response is never answered"
+        );
     }
 
     #[test]
     fn the_policy_decides_on_the_parsed_name() {
-        let allowed = |name: &str| gateway::allowed(&question(&query(name)).unwrap().name, &policy());
+        let allowed =
+            |name: &str| gateway::allowed(&question(&query(name)).unwrap().name, &policy());
         assert!(allowed("Example.com"));
         assert!(allowed("www.example.org"));
         assert!(!allowed("x.example.org"));
@@ -351,7 +417,9 @@ mod tests {
 
     #[tokio::test]
     async fn udp_upstream_preserves_negative_answers_and_ids() {
-        let (udp, tcp) = listeners::resolver(std::net::Ipv4Addr::LOCALHOST.into(), 0).await.unwrap();
+        let (udp, tcp) = listeners::resolver(std::net::Ipv4Addr::LOCALHOST.into(), 0)
+            .await
+            .unwrap();
         let address = udp.local_addr().unwrap();
         let server = tokio::spawn(async move {
             let mut bytes = vec![0; MAX_MESSAGE];
@@ -362,16 +430,28 @@ mod tests {
         let request = query("allowed.hermitbox.invalid");
         let response = forward_to(&request, address).await.unwrap();
         let response = Message::from_vec(&response).unwrap();
-        assert_eq!(response.metadata.id, Message::from_vec(&request).unwrap().metadata.id);
+        assert_eq!(
+            response.metadata.id,
+            Message::from_vec(&request).unwrap().metadata.id
+        );
         assert_eq!(response.metadata.response_code, ResponseCode::NXDomain);
-        assert_eq!(response.queries, Message::from_vec(&request).unwrap().queries);
+        assert_eq!(
+            response.queries,
+            Message::from_vec(&request).unwrap().queries
+        );
         server.await.unwrap();
-        assert!(tokio::time::timeout(Duration::from_millis(10), tcp.accept()).await.is_err());
+        assert!(
+            tokio::time::timeout(Duration::from_millis(10), tcp.accept())
+                .await
+                .is_err()
+        );
     }
 
     #[tokio::test]
     async fn a_truncated_udp_answer_uses_one_framed_tcp_exchange() {
-        let (udp, tcp) = listeners::resolver(std::net::Ipv4Addr::LOCALHOST.into(), 0).await.unwrap();
+        let (udp, tcp) = listeners::resolver(std::net::Ipv4Addr::LOCALHOST.into(), 0)
+            .await
+            .unwrap();
         let address = udp.local_addr().unwrap();
         let server = tokio::spawn(async move {
             let mut bytes = vec![0; MAX_MESSAGE];
@@ -387,11 +467,20 @@ mod tests {
         let response = forward_to(&request, address).await.unwrap();
         let response = Message::from_vec(&response).unwrap();
         assert!(!response.metadata.truncation);
-        assert_eq!(response.metadata.id, Message::from_vec(&request).unwrap().metadata.id);
+        assert_eq!(
+            response.metadata.id,
+            Message::from_vec(&request).unwrap().metadata.id
+        );
         assert_eq!(response.metadata.response_code, ResponseCode::NoError);
         assert_eq!(response.answers.len(), 1);
-        assert_eq!(response.answers[0].data, RData::A(A(std::net::Ipv4Addr::LOCALHOST)));
-        assert_eq!(response.queries, Message::from_vec(&request).unwrap().queries);
+        assert_eq!(
+            response.answers[0].data,
+            RData::A(A(std::net::Ipv4Addr::LOCALHOST))
+        );
+        assert_eq!(
+            response.queries,
+            Message::from_vec(&request).unwrap().queries
+        );
         server.await.unwrap();
     }
 }

@@ -20,35 +20,64 @@ export { runInstallCommand, upPlan } from './up-server.ts'
 function nodeImageArgs(value: string | undefined): string[] {
   if (!value) return []
   const entries = value.split(',').map((entry) => entry.trim())
-  if (entries.some((entry) => !entry || entry.startsWith('-') || /\s/.test(entry)))
-    throw new Error('HERMITBOX_NODE_ALLOW_IMAGES expects comma-separated image prefixes or digests')
+  if (
+    entries.some((entry) => !entry || entry.startsWith('-') || /\s/.test(entry))
+  )
+    throw new Error(
+      'HERMITBOX_NODE_ALLOW_IMAGES expects comma-separated image prefixes or digests',
+    )
   return entries.flatMap((entry) => ['--allow-image', entry])
 }
 
 export async function up(args: string[]) {
   const preset = selectPreset(option(args, '--preset'))
-  const imageArgs = preset === 'node' ? nodeImageArgs(process.env.HERMITBOX_NODE_ALLOW_IMAGES) : []
+  const imageArgs =
+    preset === 'node'
+      ? nodeImageArgs(process.env.HERMITBOX_NODE_ALLOW_IMAGES)
+      : []
   if (args.includes('--preflight')) {
     localRequirements()
     if (preset === 'server') {
-      const plan = upPlan(dnsDomain(option(args, '--domain') ?? process.env.HERMITBOX_DOMAIN ?? 'localhost'))
-      if (!plan.linux || !plan.root || !plan.systemd || !(plan.architecture in RELEASE_MACHINES))
-        throw new Error('Server preset requires Linux on x86_64 or aarch64, root and systemd')
+      const plan = upPlan(
+        dnsDomain(
+          option(args, '--domain') ??
+            process.env.HERMITBOX_DOMAIN ??
+            'localhost',
+        ),
+      )
+      if (
+        !plan.linux ||
+        !plan.root ||
+        !plan.systemd ||
+        !(plan.architecture in RELEASE_MACHINES)
+      )
+        throw new Error(
+          'Server preset requires Linux on x86_64 or aarch64, root and systemd',
+        )
       checkHostRuntime()
     } else if (preset !== 'node')
-      await inspectLocal(preset, { installation: readInstallation(localPaths(preset)) })
+      await inspectLocal(preset, {
+        installation: readInstallation(localPaths(preset)),
+      })
     return
   }
   if (args.includes('--check')) {
-    if (preset === 'server' || args.includes('--image')) return { preset, ...(await upServer(args)) }
+    if (preset === 'server' || args.includes('--image'))
+      return { preset, ...(await upServer(args)) }
     const paths = localPaths(preset)
     let checked: unknown
     try {
       checked = probeBinary()
         ? await inspectLocal(preset, { installation: readInstallation(paths) })
-        : { requirement: 'Install the signed release bootstrap to measure backend availability' }
+        : {
+            requirement:
+              'Install the signed release bootstrap to measure backend availability',
+          }
     } catch (error) {
-      checked = { requirement: error instanceof Error ? error.message : 'Host probe failed' }
+      checked = {
+        requirement:
+          error instanceof Error ? error.message : 'Host probe failed',
+      }
     }
     return {
       ...upPlan(option(args, '--domain') ?? 'localhost'),
@@ -59,12 +88,15 @@ export async function up(args: string[]) {
       changes: false,
     }
   }
-  if (preset === 'server' || args.includes('--image')) return await upServer(args)
+  if (preset === 'server' || args.includes('--image'))
+    return await upServer(args)
   if (preset === 'node') {
     return await joinHost(joinTokenFromEnvironment(), { args: imageArgs })
   }
   if (args.includes('--run-installed')) return await runInstalled(preset)
   if (!existsSync(process.env.HERMITBOX_BUNDLE_DIR ?? '') && !probeBinary())
-    throw new Error('Install the release bootstrap with the one-line installer before hermitbox up')
+    throw new Error(
+      'Install the release bootstrap with the one-line installer before hermitbox up',
+    )
   return await upLocal(args, preset)
 }

@@ -40,7 +40,8 @@ pub(in crate::runtime::docker) struct Held {
 }
 
 fn authority(path: &Path, directory: bool, private: bool) -> Result<bool, RuntimeError> {
-    let metadata = std::fs::symlink_metadata(path).map_err(|_| failure("cannot inspect receipt authority"))?;
+    let metadata =
+        std::fs::symlink_metadata(path).map_err(|_| failure("cannot inspect receipt authority"))?;
     let owner = rustix::process::geteuid().as_raw();
     if (directory && !metadata.is_dir())
         || (!directory && !metadata.is_file())
@@ -76,13 +77,15 @@ pub(super) fn supported(state: &Path) -> Result<bool, RuntimeError> {
 
 fn directory(state: &Path) -> Result<PathBuf, RuntimeError> {
     if !supported(state)? {
-        return Err(failure("receipt storage must be private, owned and free of links"));
+        return Err(failure(
+            "receipt storage must be private, owned and free of links",
+        ));
     }
     let directory = state.join("docker-oom");
     match std::fs::DirBuilder::new().mode(0o700).create(&directory) {
-        Ok(()) => {
-            File::open(state).and_then(|file| file.sync_all()).map_err(|_| failure("cannot sync receipt directory"))?
-        }
+        Ok(()) => File::open(state)
+            .and_then(|file| file.sync_all())
+            .map_err(|_| failure("cannot sync receipt directory"))?,
         Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => (),
         Err(_) => return Err(failure("cannot create private receipt directory")),
     }
@@ -116,7 +119,12 @@ pub(super) fn retire(state: &Path, id: &str) -> Result<(), RuntimeError> {
     let directory = directory(state)?;
     let _index = index_lock(state)?;
     let lock_path = directory.join(format!("{id}.lock"));
-    let lock = match OpenOptions::new().read(true).write(true).custom_flags(libc::O_NOFOLLOW).open(&lock_path) {
+    let lock = match OpenOptions::new()
+        .read(true)
+        .write(true)
+        .custom_flags(libc::O_NOFOLLOW)
+        .open(&lock_path)
+    {
         Ok(lock) => lock,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
         Err(_) => return Err(failure("cannot open retired receipt lock")),
@@ -132,7 +140,9 @@ pub(super) fn retire(state: &Path, id: &str) -> Result<(), RuntimeError> {
     }
     std::fs::remove_file(lock_path).map_err(|_| failure("cannot retire receipt lock"))?;
     drop(lock);
-    File::open(directory).and_then(|file| file.sync_all()).map_err(|_| failure("cannot sync retired receipts"))
+    File::open(directory)
+        .and_then(|file| file.sync_all())
+        .map_err(|_| failure("cannot sync retired receipts"))
 }
 
 impl Held {
@@ -157,33 +167,53 @@ impl Held {
             .map_err(|_| RuntimeError::Conflict("Docker start receipt is already in use".into()))?;
         drop(index);
         let path = directory.join(format!("{id}.json"));
-        let receipt = match OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC).open(&path) {
+        let receipt = match OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
+            .open(&path)
+        {
             Ok(file) => {
                 protected(&path, false, true)?;
                 let mut bytes = Vec::new();
-                file.take(4097).read_to_end(&mut bytes).map_err(|_| failure("cannot read receipt"))?;
+                file.take(4097)
+                    .read_to_end(&mut bytes)
+                    .map_err(|_| failure("cannot read receipt"))?;
                 if bytes.len() > 4096 {
                     return Err(failure("receipt exceeded its bound"));
                 }
-                serde_json::from_slice::<Receipt>(&bytes).map_err(|_| failure("invalid start receipt"))?
+                serde_json::from_slice::<Receipt>(&bytes)
+                    .map_err(|_| failure("invalid start receipt"))?
             }
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Receipt::default(),
             Err(_) => return Err(failure("cannot open start receipt")),
         };
         if receipt.bound.as_ref().is_some_and(|bound| {
-            !valid_hex(&bound.boot, 32) || !valid_hex(&bound.invocation, 32) || bound.started.len() > 64
+            !valid_hex(&bound.boot, 32)
+                || !valid_hex(&bound.invocation, 32)
+                || bound.started.len() > 64
         }) || receipt.pending.as_ref().is_some_and(|pending| {
-            pending.boot.as_ref().is_some_and(|boot| !valid_hex(boot, 32))
+            pending
+                .boot
+                .as_ref()
+                .is_some_and(|boot| !valid_hex(boot, 32))
                 || pending.boot.is_some() != pending.begin.is_some()
-                || pending.prior_started.as_ref().is_some_and(|started| started.len() > 64)
+                || pending
+                    .prior_started
+                    .as_ref()
+                    .is_some_and(|started| started.len() > 64)
         }) {
             return Err(failure("invalid receipt generation identity"));
         }
-        Ok(Self { path, _lock: lock, receipt })
+        Ok(Self {
+            path,
+            _lock: lock,
+            receipt,
+        })
     }
 
     pub(super) fn save(&self) -> Result<(), RuntimeError> {
-        let bytes = serde_json::to_vec(&self.receipt).map_err(|_| failure("cannot encode start receipt"))?;
+        let bytes = serde_json::to_vec(&self.receipt)
+            .map_err(|_| failure("cannot encode start receipt"))?;
         crate::durable::write_atomic(&self.path, &bytes, 0o600)
             .map_err(|_| failure("cannot durably save start receipt"))
     }

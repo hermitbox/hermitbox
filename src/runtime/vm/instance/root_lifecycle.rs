@@ -9,41 +9,80 @@ use crate::runtime::{ContainerRuntime, ContainerStatus};
 use http_body_util::BodyExt as _;
 use hyper::Method;
 
-async fn cold_boot(runtime: &VmRuntime, spec: &ContainerSpec, id: &str, host: &Path, retained: bool) {
+async fn cold_boot(
+    runtime: &VmRuntime,
+    spec: &ContainerSpec,
+    id: &str,
+    host: &Path,
+    retained: bool,
+) {
     runtime.start(id).await.unwrap();
-    assert_eq!(runtime.inspect(id).await.unwrap().unwrap().status, ContainerStatus::Running);
+    assert_eq!(
+        runtime.inspect(id).await.unwrap().unwrap().status,
+        ContainerStatus::Running
+    );
     root_acceptance::probe(spec, host, retained).await.unwrap();
-    let inode = fs::metadata(spec.data_dir.join(super::super::disk::FILE)).unwrap().ino();
+    let inode = fs::metadata(spec.data_dir.join(super::super::disk::FILE))
+        .unwrap()
+        .ino();
     {
         let live = runtime.state.live.lock().unwrap()[id].clone();
         let mut live = live.lock().await;
         let pid = live.monitor.pid().unwrap();
         // The VM's own pair from the host's range, which its jail record holds too.
         let owner = runtime.monitor_owner(id).unwrap().unwrap();
-        let status = procfs::process::Process::new(pid.try_into().unwrap()).unwrap().status().unwrap();
+        let status = procfs::process::Process::new(pid.try_into().unwrap())
+            .unwrap()
+            .status()
+            .unwrap();
         assert_eq!((status.euid, status.egid), owner);
         let observed = fs::metadata(format!("/proc/{pid}/root")).unwrap();
         let jail = live.jail.as_mut().unwrap();
         let expected = fs::metadata(jail.root()).unwrap();
-        assert_eq!((observed.dev(), observed.ino()), (expected.dev(), expected.ino()));
-        assert_ne!(fs::read_link(format!("/proc/{pid}/ns/mnt")).unwrap(), fs::read_link("/proc/self/ns/mnt").unwrap());
+        assert_eq!(
+            (observed.dev(), observed.ino()),
+            (expected.dev(), expected.ino())
+        );
+        assert_ne!(
+            fs::read_link(format!("/proc/{pid}/ns/mnt")).unwrap(),
+            fs::read_link("/proc/self/ns/mnt").unwrap()
+        );
         assert!(jail.retire().is_err());
         assert!(lock(&runtime.lease(&runtime.entry(id).unwrap()).unwrap()).is_err());
     }
-    runtime.stop(id, &spec.stop_signal, Duration::from_secs(15)).await.unwrap();
-    assert_eq!(runtime.inspect(id).await.unwrap().unwrap().status, ContainerStatus::Exited);
+    runtime
+        .stop(id, &spec.stop_signal, Duration::from_secs(15))
+        .await
+        .unwrap();
+    assert_eq!(
+        runtime.inspect(id).await.unwrap().unwrap().status,
+        ContainerStatus::Exited
+    );
     let disk = spec.data_dir.join(super::super::disk::FILE);
-    assert_eq!(fs::metadata(&disk).unwrap().uid(), rustix::process::Uid::ROOT.as_raw());
+    assert_eq!(
+        fs::metadata(&disk).unwrap().uid(),
+        rustix::process::Uid::ROOT.as_raw()
+    );
     assert_eq!(fs::metadata(&disk).unwrap().ino(), inode);
     let files = runtime.open_files(id).await.unwrap();
     let response = files
-        .request(Method::GET, "/_hermitbox/files/content?path=retained", crate::http_client::empty())
+        .request(
+            Method::GET,
+            "/_hermitbox/files/content?path=retained",
+            crate::http_client::empty(),
+        )
         .await
         .unwrap();
     assert_eq!(response.status(), hyper::StatusCode::OK);
-    assert_eq!(response.into_body().collect().await.unwrap().to_bytes(), "root-jailer");
+    assert_eq!(
+        response.into_body().collect().await.unwrap().to_bytes(),
+        "root-jailer"
+    );
     files.close().await.unwrap();
-    assert_eq!(fs::metadata(&disk).unwrap().uid(), rustix::process::Uid::ROOT.as_raw());
+    assert_eq!(
+        fs::metadata(&disk).unwrap().uid(),
+        rustix::process::Uid::ROOT.as_raw()
+    );
     assert_eq!(fs::metadata(&disk).unwrap().ino(), inode);
 }
 
@@ -64,14 +103,20 @@ async fn actual_root_runtime_cold_boot_files_and_daemon_loss() {
         // The host's default range: the runner user's own IDs run processes, so no VM takes them.
         monitor_owner: Some({
             let config = crate::config::VmConfig::default();
-            monitor_ids::MonitorIds { uid: config.monitor_uid, gid: config.monitor_gid, count: config.monitor_ids }
+            monitor_ids::MonitorIds {
+                uid: config.monitor_uid,
+                gid: config.monitor_gid,
+                count: config.monitor_ids,
+            }
         }),
     };
     let ids = settings.monitor_owner.unwrap();
     let mut removed = None;
     let mut runtime = VmRuntime::new(root.path(), settings.clone()).await.unwrap();
-    let inputs: Vec<serde_json::Value> =
-        serde_json::from_str(include_str!("../../../../templates/vm-tools/image-inputs.json")).unwrap();
+    let inputs: Vec<serde_json::Value> = serde_json::from_str(include_str!(
+        "../../../../templates/vm-tools/image-inputs.json"
+    ))
+    .unwrap();
     for (index, input) in inputs.iter().enumerate() {
         let data = root.path().join(format!("data{index}"));
         directory(&data).unwrap();
@@ -88,20 +133,41 @@ async fn actual_root_runtime_cold_boot_files_and_daemon_loss() {
         runtime.start(&id).await.unwrap();
         drop(runtime);
         runtime = VmRuntime::new(root.path(), settings.clone()).await.unwrap();
-        assert_eq!(runtime.monitor_owner(&id).unwrap(), Some(owner), "Recovery kept the VM's pair");
-        assert_eq!(runtime.inspect(&id).await.unwrap().unwrap().status, ContainerStatus::Dead);
         assert_eq!(
-            fs::metadata(data.join(super::super::disk::FILE)).unwrap().uid(),
+            runtime.monitor_owner(&id).unwrap(),
+            Some(owner),
+            "Recovery kept the VM's pair"
+        );
+        assert_eq!(
+            runtime.inspect(&id).await.unwrap().unwrap().status,
+            ContainerStatus::Dead
+        );
+        assert_eq!(
+            fs::metadata(data.join(super::super::disk::FILE))
+                .unwrap()
+                .uid(),
             rustix::process::Uid::ROOT.as_raw()
         );
         cold_boot(&runtime, &spec, &id, &host, true).await;
         runtime.remove(&id).await.unwrap();
         assert!(runtime.inspect(&id).await.unwrap().is_none());
         removed = Some(owner);
-        super::network_acceptance::check(&runtime, root.path(), input["reference"].as_str().unwrap(), index, false)
-            .await;
-        super::network_acceptance::check(&runtime, root.path(), input["reference"].as_str().unwrap(), index, true)
-            .await;
+        super::network_acceptance::check(
+            &runtime,
+            root.path(),
+            input["reference"].as_str().unwrap(),
+            index,
+            false,
+        )
+        .await;
+        super::network_acceptance::check(
+            &runtime,
+            root.path(),
+            input["reference"].as_str().unwrap(),
+            index,
+            true,
+        )
+        .await;
     }
     server.abort();
 }

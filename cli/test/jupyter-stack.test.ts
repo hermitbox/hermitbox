@@ -12,8 +12,19 @@ test('the Jupyter project ships an executable data notebook and checks its conte
   expect(plan.preview?.port).toBe(8000)
   const notebook = JSON.parse(plan.files['project/analysis.ipynb'])
   expect(notebook.nbformat).toBe(4)
-  expect(notebook.cells.some((cell: { cell_type: string }) => cell.cell_type === 'code')).toBe(true)
-  for (const name of ['jupyterlab', 'numpy', 'pandas', 'matplotlib', 'scipy', 'scikit-learn'])
+  expect(
+    notebook.cells.some(
+      (cell: { cell_type: string }) => cell.cell_type === 'code',
+    ),
+  ).toBe(true)
+  for (const name of [
+    'jupyterlab',
+    'numpy',
+    'pandas',
+    'matplotlib',
+    'scipy',
+    'scikit-learn',
+  ])
     expect(plan.files['requirements.txt']).toContain(`${name}==`)
   expect(plan.files['AGENTS.md']).toContain('analysis.ipynb')
 })

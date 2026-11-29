@@ -12,28 +12,48 @@ export interface SessionMemory {
   generation: number
   notes: string[]
 }
-export function sandboxActor(client: Hermitbox, options: { sleepGracePeriod?: number } = {}) {
+export function sandboxActor(
+  client: Hermitbox,
+  options: { sleepGracePeriod?: number } = {},
+) {
   async function remove(id: string) {
     try {
       await (await client.sandbox(id, { wake: false })).delete()
     } catch (error) {
-      if (!(error instanceof Error && 'status' in error && error.status === StatusCodes.GONE)) throw error
+      if (
+        !(
+          error instanceof Error &&
+          'status' in error &&
+          error.status === StatusCodes.GONE
+        )
+      )
+        throw error
     }
   }
   return actor({
-    state: { sandbox: null, pending: null, generation: 0, notes: [] } as SessionMemory,
+    state: {
+      sandbox: null,
+      pending: null,
+      generation: 0,
+      notes: [],
+    } as SessionMemory,
     options,
     onWake: async (c) => {
-      if (c.state.sandbox) await (await client.sandbox(c.state.sandbox, { wake: false })).wake()
+      if (c.state.sandbox)
+        await (await client.sandbox(c.state.sandbox, { wake: false })).wake()
     },
     onSleep: async (c) => {
-      if (c.state.sandbox) await (await client.sandbox(c.state.sandbox, { wake: false })).sleep()
+      if (c.state.sandbox)
+        await (await client.sandbox(c.state.sandbox, { wake: false })).sleep()
     },
     onDestroy: async (c) => {
       if (c.state.sandbox) await remove(c.state.sandbox)
       // A create reply can be lost before state receives its id. Recover the same keyed identity.
       else if (c.state.pending) {
-        const made = await client.sandbox({ ...c.state.pending.body, idempotencyKey: c.state.pending.key })
+        const made = await client.sandbox({
+          ...c.state.pending.body,
+          idempotencyKey: c.state.pending.key,
+        })
         await made.delete()
       }
     },
@@ -46,7 +66,10 @@ export function sandboxActor(client: Hermitbox, options: { sleepGracePeriod?: nu
         c.state.notes.push(note)
       },
       make: async (c, body: MakeRequest) => {
-        if (c.state.sandbox) return (await client.sandbox(c.state.sandbox, { wake: false })).toJSON()
+        if (c.state.sandbox)
+          return (
+            await client.sandbox(c.state.sandbox, { wake: false })
+          ).toJSON()
         if (Object.keys(body.secrets ?? {}).length)
           throw new Error(
             'Actor make does not persist secret-bearing requests; provision through a server-owned template',
@@ -55,7 +78,10 @@ export function sandboxActor(client: Hermitbox, options: { sleepGracePeriod?: nu
           c.state.pending = { key: `rivet:${c.id}:${c.state.generation}`, body }
           await c.saveState({ immediate: true })
         }
-        const made = await client.sandbox({ ...c.state.pending.body, idempotencyKey: c.state.pending.key })
+        const made = await client.sandbox({
+          ...c.state.pending.body,
+          idempotencyKey: c.state.pending.key,
+        })
         c.state.sandbox = made.id
         c.state.pending = null
         await c.saveState({ immediate: true })
@@ -71,22 +97,35 @@ export function sandboxActor(client: Hermitbox, options: { sleepGracePeriod?: nu
           idempotencyKey: key,
         })
         const events: unknown[] = []
-        for await (const chunk of run) events.push({ type: chunk.stream, data: chunk.data, truncated: false })
+        for await (const chunk of run)
+          events.push({
+            type: chunk.stream,
+            data: chunk.data,
+            truncated: false,
+          })
         events.push({ type: 'exit', ...(await run.result()) })
         return events
       },
       snapshot: async (c) => {
         if (!c.state.sandbox) throw new Error('Make a sandbox first')
-        return (await (await client.sandbox(c.state.sandbox, { wake: false })).snapshot()).view
+        return (
+          await (
+            await client.sandbox(c.state.sandbox, { wake: false })
+          ).snapshot()
+        ).view
       },
       fork: async (
         _c,
         snapshot: string,
         body: Omit<MakeRequest, 'image' | 'snapshot' | 'template'>,
         key: string,
-      ) => client.sandbox({ ...body, snapshot, idempotencyKey: key }).then((box) => box.toJSON()),
+      ) =>
+        client
+          .sandbox({ ...body, snapshot, idempotencyKey: key })
+          .then((box) => box.toJSON()),
       sleep: async (c) => {
-        if (c.state.sandbox) await (await client.sandbox(c.state.sandbox, { wake: false })).sleep()
+        if (c.state.sandbox)
+          await (await client.sandbox(c.state.sandbox, { wake: false })).sleep()
         c.sleep()
       },
       wake: async (c) =>
@@ -99,7 +138,10 @@ export function sandboxActor(client: Hermitbox, options: { sleepGracePeriod?: nu
         if (c.state.sandbox) await remove(c.state.sandbox)
         else if (c.state.pending)
           await (
-            await client.sandbox({ ...c.state.pending.body, idempotencyKey: c.state.pending.key })
+            await client.sandbox({
+              ...c.state.pending.body,
+              idempotencyKey: c.state.pending.key,
+            })
           ).delete()
         c.state.sandbox = null
         c.state.pending = null

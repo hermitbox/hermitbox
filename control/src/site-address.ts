@@ -2,7 +2,8 @@
 /** Validate the optional documentation address without inventing a public hostname. */
 import { HERMITBOX_VERSION } from './generated/release.ts'
 
-const invalidAddress = 'HERMITBOX_SITE_URL must be an HTTP(S) address without credentials, query or fragment'
+const invalidAddress =
+  'HERMITBOX_SITE_URL must be an HTTP(S) address without credentials, query or fragment'
 export function siteAddress(value?: string) {
   if (!value) return { origin: undefined, prefix: '/', configured: undefined }
   let url: URL
@@ -11,7 +12,13 @@ export function siteAddress(value?: string) {
   } catch {
     throw new Error(invalidAddress)
   }
-  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash)
+  if (
+    !['http:', 'https:'].includes(url.protocol) ||
+    url.username ||
+    url.password ||
+    url.search ||
+    url.hash
+  )
     throw new Error(invalidAddress)
   const prefix = `${url.pathname.replace(/\/$/, '')}/`
   return { origin: url.origin, prefix, configured: `${url.origin}${prefix}` }
@@ -30,6 +37,10 @@ const callers = [
 export function welcomeConnectGuides(value?: string) {
   const { configured } = siteAddress(value)
   return configured
-    ? callers.map(([id, title]) => ({ id, title, url: `${configured}v${HERMITBOX_VERSION}/${id}/` }))
+    ? callers.map(([id, title]) => ({
+        id,
+        title,
+        url: `${configured}v${HERMITBOX_VERSION}/${id}/`,
+      }))
     : []
 }

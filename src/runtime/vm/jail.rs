@@ -27,7 +27,10 @@ struct Identity {
 }
 impl Identity {
     fn of(info: &fs::Metadata) -> Self {
-        Self { device: info.dev(), inode: info.ino() }
+        Self {
+            device: info.dev(),
+            inode: info.ino(),
+        }
     }
     fn matches(&self, info: &fs::Metadata) -> bool {
         self.device == info.dev() && self.inode == info.ino()
@@ -74,8 +77,13 @@ fn root_only() -> Result<(), RuntimeError> {
 fn private(path: &Path) -> Result<(), RuntimeError> {
     super::bundle::ancestors(path).map_err(error)?;
     let info = fs::symlink_metadata(path).map_err(error)?;
-    if !info.is_dir() || info.uid() != rustix::process::Uid::ROOT.as_raw() || info.mode() & 0o077 != 0 {
-        return Err(error("Root jail state requires a private root-owned directory"));
+    if !info.is_dir()
+        || info.uid() != rustix::process::Uid::ROOT.as_raw()
+        || info.mode() & 0o077 != 0
+    {
+        return Err(error(
+            "Root jail state requires a private root-owned directory",
+        ));
     }
     Ok(())
 }
@@ -88,16 +96,26 @@ fn directory(path: &Path) -> Result<(), RuntimeError> {
     private(path)
 }
 fn regular(path: &Path) -> Result<File, RuntimeError> {
-    super::bundle::ancestors(path.parent().ok_or_else(|| error("Missing root input parent"))?).map_err(error)?;
-    let file =
-        OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK).open(path).map_err(error)?;
+    super::bundle::ancestors(
+        path.parent()
+            .ok_or_else(|| error("Missing root input parent"))?,
+    )
+    .map_err(error)?;
+    let file = OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(path)
+        .map_err(error)?;
     if !file.metadata().map_err(error)?.is_file() {
         return Err(error("Root jail input must be a regular file"));
     }
     Ok(file)
 }
 fn lease(path: &Path) -> Result<File, RuntimeError> {
-    private(path.parent().ok_or_else(|| error("Missing root lease parent"))?)?;
+    private(
+        path.parent()
+            .ok_or_else(|| error("Missing root lease parent"))?,
+    )?;
     let file = OpenOptions::new()
         .read(true)
         .write(true)
@@ -131,7 +149,9 @@ pub(super) fn root(base: &Path, monitor: &str, id: &str) -> Result<PathBuf, Runt
     if !valid_id(id)
         || monitor.is_empty()
         || Path::new(monitor).components().count() != 1
-        || Path::new(monitor).components().any(|part| !matches!(part, Component::Normal(_)))
+        || Path::new(monitor)
+            .components()
+            .any(|part| !matches!(part, Component::Normal(_)))
     {
         return Err(error("Invalid root jail identity"));
     }
@@ -155,15 +175,21 @@ fn load(base: &Path, id: &str) -> Result<Record, RuntimeError> {
     private(&base.join(RECORDS))?;
     let file = regular(&record_path(base, id)?)?;
     let info = file.metadata().map_err(error)?;
-    if info.uid() != rustix::process::Uid::ROOT.as_raw() || info.mode() & 0o077 != 0 || info.nlink() != 1 {
+    if info.uid() != rustix::process::Uid::ROOT.as_raw()
+        || info.mode() & 0o077 != 0
+        || info.nlink() != 1
+    {
         return Err(error("Unsafe root jail record"));
     }
     let mut bytes = Vec::new();
-    file.take(hermitbox_agent::contract::MAX_REQUEST_BYTES as u64 + 1).read_to_end(&mut bytes).map_err(error)?;
+    file.take(hermitbox_agent::contract::MAX_REQUEST_BYTES as u64 + 1)
+        .read_to_end(&mut bytes)
+        .map_err(error)?;
     if bytes.len() > hermitbox_agent::contract::MAX_REQUEST_BYTES {
         return Err(error("Oversized root jail record"));
     }
-    let record: Record = serde_json::from_slice(&bytes).map_err(|_| error("Invalid root jail record"))?;
+    let record: Record =
+        serde_json::from_slice(&bytes).map_err(|_| error("Invalid root jail record"))?;
     if record.version != VERSION
         || record.id != id
         || record.owner.0 == rustix::process::Uid::ROOT.as_raw()
@@ -179,17 +205,29 @@ fn load(base: &Path, id: &str) -> Result<Record, RuntimeError> {
 impl Jail {
     pub fn prepare(request: Request<'_>) -> Result<Self, RuntimeError> {
         root_only()?;
-        let Request { base, id, monitor, disk: source, lease: lifetime, owner, readonly } = request;
+        let Request {
+            base,
+            id,
+            monitor,
+            disk: source,
+            lease: lifetime,
+            owner,
+            readonly,
+        } = request;
         private(base)?;
         if owner.0 == rustix::process::Uid::ROOT.as_raw()
             || owner.1 == rustix::process::Gid::ROOT.as_raw()
             || owner.0 == u32::MAX
             || owner.1 == u32::MAX
         {
-            return Err(error("Root jailer requires fixed non-root monitor identities"));
+            return Err(error(
+                "Root jailer requires fixed non-root monitor identities",
+            ));
         }
-        let monitor =
-            monitor.file_name().and_then(|name| name.to_str()).ok_or_else(|| error("Invalid monitor name"))?;
+        let monitor = monitor
+            .file_name()
+            .and_then(|name| name.to_str())
+            .ok_or_else(|| error("Invalid monitor name"))?;
         let root = root(base, monitor, id)?;
         directory(&base.join(RECORDS))?;
         match fs::symlink_metadata(record_path(base, id)?) {
@@ -200,8 +238,13 @@ impl Jail {
         let _lease = lease(lifetime)?;
         let disk = regular(source)?;
         let info = disk.metadata().map_err(error)?;
-        if info.uid() != rustix::process::Uid::ROOT.as_raw() || info.mode() & 0o077 != 0 || info.nlink() != 1 {
-            return Err(error("Root jail requires one private root-owned writable disk"));
+        if info.uid() != rustix::process::Uid::ROOT.as_raw()
+            || info.mode() & 0o077 != 0
+            || info.nlink() != 1
+        {
+            return Err(error(
+                "Root jail requires one private root-owned writable disk",
+            ));
         }
         let inputs = readonly
             .values()
@@ -209,7 +252,9 @@ impl Jail {
                 let file = regular(path)?;
                 let info = file.metadata().map_err(error)?;
                 if info.uid() != rustix::process::Uid::ROOT.as_raw() || info.mode() & 0o222 != 0 {
-                    return Err(error("Root jail read-only input is mutable or not root-owned"));
+                    return Err(error(
+                        "Root jail read-only input is mutable or not root-owned",
+                    ));
                 }
                 Ok(Identity::of(&info))
             })
@@ -234,11 +279,18 @@ impl Jail {
         save(base, &record)?;
         if let Err(problem) = stage(&root, &record, readonly, &disk) {
             if cleanup(base, &record).is_err() {
-                return Err(error(format!("Root jail staging failed; recovery is retained: {problem}")));
+                return Err(error(format!(
+                    "Root jail staging failed; recovery is retained: {problem}"
+                )));
             }
             return Err(problem);
         }
-        Ok(Self { base: base.into(), id: id.into(), root, retired: false })
+        Ok(Self {
+            base: base.into(),
+            id: id.into(),
+            root,
+            retired: false,
+        })
     }
     pub fn root(&self) -> &Path {
         &self.root
@@ -259,7 +311,9 @@ impl Jail {
         let file = regular(source)?;
         let info = file.metadata().map_err(error)?;
         if info.uid() != rustix::process::Uid::ROOT.as_raw() || info.mode() & 0o222 != 0 {
-            return Err(error("Root jail read-only input is mutable or not root-owned"));
+            return Err(error(
+                "Root jail read-only input is mutable or not root-owned",
+            ));
         }
         record.inputs.push(Identity::of(&info));
         // Recovery must already know the input if a mount or remount fails.
@@ -292,8 +346,10 @@ impl Jail {
         }
         for path in fs::read_dir(&records).map_err(error)? {
             let path = path.map_err(error)?.path();
-            let id =
-                path.file_stem().and_then(|id| id.to_str()).ok_or_else(|| error("Invalid root jail record name"))?;
+            let id = path
+                .file_stem()
+                .and_then(|id| id.to_str())
+                .ok_or_else(|| error("Invalid root jail record name"))?;
             if path.extension().is_none_or(|extension| extension != "json") {
                 // Atomic publication may leave a temporary; no mount precedes its JSON record.
                 continue;
@@ -314,12 +370,21 @@ impl Jail {
 }
 
 fn bind(source: &Path, target: &Path, readonly: bool) -> Result<(), RuntimeError> {
-    let parent = target.parent().ok_or_else(|| error("Missing jail input destination"))?;
+    let parent = target
+        .parent()
+        .ok_or_else(|| error("Missing jail input destination"))?;
     fs::create_dir_all(parent).map_err(error)?;
-    OpenOptions::new().write(true).create_new(true).mode(0o600).open(target).map_err(error)?;
+    OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(target)
+        .map_err(error)?;
     mount::mount_bind(source, target).map_err(error)?;
-    let mut flags =
-        mount::MountFlags::BIND | mount::MountFlags::NODEV | mount::MountFlags::NOSUID | mount::MountFlags::NOEXEC;
+    let mut flags = mount::MountFlags::BIND
+        | mount::MountFlags::NODEV
+        | mount::MountFlags::NOSUID
+        | mount::MountFlags::NOEXEC;
     if readonly {
         flags |= mount::MountFlags::RDONLY;
     }
@@ -327,14 +392,21 @@ fn bind(source: &Path, target: &Path, readonly: bool) -> Result<(), RuntimeError
 }
 fn destination(root: &Path, relative: &Path) -> Result<PathBuf, RuntimeError> {
     if relative.as_os_str().is_empty()
-        || relative.components().any(|part| !matches!(part, Component::Normal(_)))
+        || relative
+            .components()
+            .any(|part| !matches!(part, Component::Normal(_)))
         || relative == Path::new(disk::FILE)
     {
         return Err(error("Invalid root jail read-only destination"));
     }
     Ok(root.join(relative))
 }
-fn stage(root: &Path, record: &Record, readonly: &BTreeMap<PathBuf, PathBuf>, disk: &File) -> Result<(), RuntimeError> {
+fn stage(
+    root: &Path,
+    record: &Record,
+    readonly: &BTreeMap<PathBuf, PathBuf>,
+    disk: &File,
+) -> Result<(), RuntimeError> {
     for (relative, source) in readonly {
         bind(source, &destination(root, relative)?, true)?;
     }
@@ -356,9 +428,14 @@ fn cleanup(base: &Path, record: &Record) -> Result<(), RuntimeError> {
         || info.mode() & 0o077 != 0
         || (info.uid() != rustix::process::Uid::ROOT.as_raw() && info.uid() != record.owner.0)
     {
-        return Err(error("Root jail disk identity changed; ownership is not restored"));
+        return Err(error(
+            "Root jail disk identity changed; ownership is not restored",
+        ));
     }
-    let mut mounts = procfs::process::Process::myself().and_then(|process| process.mountinfo()).map_err(error)?.0;
+    let mut mounts = procfs::process::Process::myself()
+        .and_then(|process| process.mountinfo())
+        .map_err(error)?
+        .0;
     mounts.retain(|entry| entry.mount_point.starts_with(&root));
     for entry in &mounts {
         let file = OpenOptions::new()
@@ -367,7 +444,9 @@ fn cleanup(base: &Path, record: &Record) -> Result<(), RuntimeError> {
             .open(&entry.mount_point)
             .map_err(error)?;
         let info = file.metadata().map_err(error)?;
-        if !record.identity.matches(&info) && !record.inputs.iter().any(|input| input.matches(&info)) {
+        if !record.identity.matches(&info)
+            && !record.inputs.iter().any(|input| input.matches(&info))
+        {
             return Err(error("Foreign mount in root jail; cleanup is refused"));
         }
     }
@@ -380,11 +459,17 @@ fn cleanup(base: &Path, record: &Record) -> Result<(), RuntimeError> {
         Err(problem) if problem.kind() == io::ErrorKind::NotFound => (),
         Err(problem) => return Err(error(problem)),
     }
-    std::os::unix::fs::fchown(&disk, Some(rustix::process::Uid::ROOT.as_raw()), Some(record.original_gid))
-        .map_err(error)?;
+    std::os::unix::fs::fchown(
+        &disk,
+        Some(rustix::process::Uid::ROOT.as_raw()),
+        Some(record.original_gid),
+    )
+    .map_err(error)?;
     disk.sync_all().map_err(error)?;
     fs::remove_file(record_path(base, &record.id)?).map_err(error)?;
-    File::open(base.join(RECORDS)).and_then(|directory| directory.sync_all()).map_err(error)
+    File::open(base.join(RECORDS))
+        .and_then(|directory| directory.sync_all())
+        .map_err(error)
 }
 
 #[cfg(test)]

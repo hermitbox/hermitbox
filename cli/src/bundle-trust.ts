@@ -13,7 +13,9 @@ import productionKeys from '../../deploy/release-keys.pem' with { type: 'text' }
 // not define this symbol; no runtime option or environment can enable fixture trust.
 declare const HERMITBOX_PREVIEW_PUBLIC_KEY: string | undefined
 const compiledKeys =
-  typeof HERMITBOX_PREVIEW_PUBLIC_KEY === 'undefined' ? productionKeys : HERMITBOX_PREVIEW_PUBLIC_KEY
+  typeof HERMITBOX_PREVIEW_PUBLIC_KEY === 'undefined'
+    ? productionKeys
+    : HERMITBOX_PREVIEW_PUBLIC_KEY
 
 export function verifyBundleSignature(
   version: string,
@@ -21,7 +23,12 @@ export function verifyBundleSignature(
   signature: Uint8Array,
   keys = compiledKeys,
 ) {
-  verifyReleaseSignature('Host bundle', Buffer.from(bundleStatement(version, digest)), signature, keys)
+  verifyReleaseSignature(
+    'Host bundle',
+    Buffer.from(bundleStatement(version, digest)),
+    signature,
+    keys,
+  )
 }
 
 export function verifyReleaseSignature(

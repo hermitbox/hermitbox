@@ -14,7 +14,10 @@ use tokio::time::Instant;
 
 pub(super) fn specification(original: &ContainerSpec) -> Result<ContainerSpec, RuntimeError> {
     let mut spec = original.clone();
-    let boot = spec.agent.as_mut().ok_or_else(|| error("VM file service requires agent identity"))?;
+    let boot = spec
+        .agent
+        .as_mut()
+        .ok_or_else(|| error("VM file service requires agent identity"))?;
     let (_, encoded) = SigningKey::generate().map_err(error)?;
     spec.env = vec![(boot.secret_env.clone(), encoded)];
     boot.spare_ports.clear();
@@ -38,14 +41,18 @@ impl VmRuntime {
     /// No workload is started, and no live guest may share this disk.
     pub async fn open_files(&self, name: &str) -> Result<FileGuest, RuntimeError> {
         let (own, name) = (self.clone(), name.to_owned());
-        tokio::spawn(async move { own.file_guest(&name).await }).await.map_err(error)?
+        tokio::spawn(async move { own.file_guest(&name).await })
+            .await
+            .map_err(error)?
     }
     async fn file_guest(&self, name: &str) -> Result<FileGuest, RuntimeError> {
         let entry = self.entry(name)?;
         let transition = self.transition(&entry.id).lock_owned().await;
         let mut entry = self.entry(&entry.id)?;
         if self.state.live.lock().unwrap().contains_key(&entry.id) {
-            return Err(RuntimeError::Conflict("A running VM must serve files through its existing agent".into()));
+            return Err(RuntimeError::Conflict(
+                "A running VM must serve files through its existing agent".into(),
+            ));
         }
         // A file-only guest writes this disk, so memory taken with it can't be restored.
         self.discard_memory(&mut entry)?;
@@ -74,18 +81,34 @@ impl VmRuntime {
         let directory = super::memory::sandbox_directory(&self.state.root.join("boots"), &lease)?;
         let serial = directory.path().join("serial");
         let deadline = Instant::now() + launch::BOOT_TIMEOUT;
-        let image = Prepared { digest: String::new(), layers: Vec::new(), configuration: Default::default() };
-        let monitor::Launch { channel, configuration, plan, jail } = self
+        let image = Prepared {
+            digest: String::new(),
+            layers: Vec::new(),
+            configuration: Default::default(),
+        };
+        let monitor::Launch {
+            channel,
+            configuration,
+            plan,
+            jail,
+        } = self
             .prepare_monitor(
                 &bundle,
                 &entry,
                 &image,
-                monitor::Inputs { directory: directory.path(), disk: &disk.path, network: None },
+                monitor::Inputs {
+                    directory: directory.path(),
+                    disk: &disk.path,
+                    network: None,
+                },
                 deadline,
             )
             .await?;
         let mut boot = guest::boot(&entry.spec, &entry.id, &image, &configuration, (uid, gid))?;
-        boot.arguments.push(format!("--{}", hermitbox_agent::bootstrap_capabilities::VM_FILES_ARGUMENT));
+        boot.arguments.push(format!(
+            "--{}",
+            hermitbox_agent::bootstrap_capabilities::VM_FILES_ARGUMENT
+        ));
         let nonce = boot.nonce.clone();
         let mut monitor = Machine::launch(
             &bundle.root().join("bin/vm-launcher"),
@@ -122,7 +145,12 @@ impl VmRuntime {
         }
         readiness?;
         #[cfg(test)]
-        let diagnostic_secrets = entry.spec.env.iter().map(|(_, value)| value.clone()).collect();
+        let diagnostic_secrets = entry
+            .spec
+            .env
+            .iter()
+            .map(|(_, value)| value.clone())
+            .collect();
         Ok(FileGuest {
             inner: Some(Inner {
                 entry,
@@ -150,8 +178,16 @@ impl VmRuntime {
 }
 impl FileGuest {
     pub fn into_service(self) -> Result<crate::runtime::files::Service, RuntimeError> {
-        let inner = self.inner.as_ref().ok_or_else(|| error("VM file service is closed"))?;
-        let boot = inner.entry.spec.agent.as_ref().ok_or_else(|| error("VM file service identity is missing"))?;
+        let inner = self
+            .inner
+            .as_ref()
+            .ok_or_else(|| error("VM file service is closed"))?;
+        let boot = inner
+            .entry
+            .spec
+            .agent
+            .as_ref()
+            .ok_or_else(|| error("VM file service identity is missing"))?;
         crate::runtime::files::Service::new(
             inner.live.forwarder.addresses()[0],
             agent::key(&inner.entry.spec)?,
@@ -167,9 +203,15 @@ impl FileGuest {
         path: &str,
         body: crate::http_client::Body,
     ) -> Result<hyper::Response<hyper::body::Incoming>, RuntimeError> {
-        let inner = self.inner.as_ref().ok_or_else(|| error("VM file service is closed"))?;
+        let inner = self
+            .inner
+            .as_ref()
+            .ok_or_else(|| error("VM file service is closed"))?;
         let spec = &inner.entry.spec;
-        let boot = spec.agent.as_ref().ok_or_else(|| error("VM file service identity is missing"))?;
+        let boot = spec
+            .agent
+            .as_ref()
+            .ok_or_else(|| error("VM file service identity is missing"))?;
         let now = crate::clock::now().unix_timestamp();
         let token = agent::key(spec)?
             .sign(&Claims {
@@ -196,31 +238,50 @@ impl FileGuest {
         .map_err(error)
     }
     pub async fn close(mut self) -> Result<(), RuntimeError> {
-        let inner = self.inner.take().ok_or_else(|| error("VM file service is closed"))?;
+        let inner = self
+            .inner
+            .take()
+            .ok_or_else(|| error("VM file service is closed"))?;
         tokio::spawn(inner.close()).await.map_err(error)?
     }
 }
 impl Inner {
     async fn close(mut self) -> Result<(), RuntimeError> {
         let deadline = Instant::now() + launch::BOOT_TIMEOUT;
-        let boot = self.entry.spec.agent.as_ref().ok_or_else(|| error("VM file service identity is missing"))?;
+        let boot = self
+            .entry
+            .spec
+            .agent
+            .as_ref()
+            .ok_or_else(|| error("VM file service identity is missing"))?;
         let key = agent::key(&self.entry.spec)?;
         let request = vm_shutdown::request(&key, &self.live.nonce, &boot.sandbox, boot.epoch);
-        self.live.shutdown_exit =
-            runtime::requested_exit(&self.bundle, &self.live.channel, request, &key.public_key(), deadline).await;
+        self.live.shutdown_exit = runtime::requested_exit(
+            &self.bundle,
+            &self.live.channel,
+            request,
+            &key.public_key(),
+            deadline,
+        )
+        .await;
         let exited = tokio::time::timeout_at(deadline, self.live.monitor.wait()).await;
         let result = match exited {
             Ok(status) => status.map(|_| ()).map_err(error),
             Err(_) => {
                 self.live.monitor.kill().await.map_err(error)?;
-                Err(RuntimeError::Timeout("VM file service did not stop cleanly".into()))
+                Err(RuntimeError::Timeout(
+                    "VM file service did not stop cleanly".into(),
+                ))
             }
         };
         self.live.forwarder.stop().await.map_err(error)?;
-        tokio::time::timeout(crate::runtime::ENGINE_PROBE_TIMEOUT, self.live.monitor.finish_serial())
-            .await
-            .map_err(|_| RuntimeError::Timeout("VM file service diagnostics did not finish".into()))?
-            .map_err(error)?;
+        tokio::time::timeout(
+            crate::runtime::ENGINE_PROBE_TIMEOUT,
+            self.live.monitor.finish_serial(),
+        )
+        .await
+        .map_err(|_| RuntimeError::Timeout("VM file service diagnostics did not finish".into()))?
+        .map_err(error)?;
         self.live.retire_jail()?;
         result?;
         runtime::verified_exit(&self.entry, &self.live).map(|_| ())

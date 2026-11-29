@@ -50,13 +50,19 @@ struct FileRecord {
 }
 
 fn regular(path: &Path) -> io::Result<File> {
-    let file = OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK).open(path)?;
+    let file = OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(path)?;
     let metadata = file.metadata()?;
     if !metadata.is_file()
         || crate::runtime::peers::file_writable_by_peers(&file, &metadata)
         || (metadata.uid() != rustix::process::geteuid().as_raw() && metadata.uid() != 0)
     {
-        return Err(io::Error::new(io::ErrorKind::PermissionDenied, "Unsafe VM filesystem component file"));
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "Unsafe VM filesystem component file",
+        ));
     }
     Ok(file)
 }
@@ -77,13 +83,19 @@ pub fn sha256(mut source: impl Read) -> io::Result<String> {
 impl FilesystemTools {
     /// The manifest digest comes from the protected installation's release descriptor, and the
     /// launcher is that installation's verified static agent.
-    pub fn verified(root: &Path, manifest_sha256: &str, launcher: &Path) -> Result<Self, RuntimeError> {
+    pub fn verified(
+        root: &Path,
+        manifest_sha256: &str,
+        launcher: &Path,
+    ) -> Result<Self, RuntimeError> {
         if !root.is_absolute() {
             return Err(error("VM filesystem component path must be absolute"));
         }
         for ancestor in root.ancestors() {
             if !fs::symlink_metadata(ancestor).map_err(error)?.is_dir() {
-                return Err(error("VM filesystem component ancestor must be a real directory"));
+                return Err(error(
+                    "VM filesystem component ancestor must be a real directory",
+                ));
             }
         }
         let manifest = regular(&root.join("filesystem-manifest.json")).map_err(error)?;
@@ -100,34 +112,49 @@ impl FilesystemTools {
         use std::io::{Seek, SeekFrom};
         let mut manifest = manifest;
         manifest.seek(SeekFrom::Start(0)).map_err(error)?;
-        manifest.take(MAX_MANIFEST_BYTES + 1).read_to_end(&mut bytes).map_err(error)?;
+        manifest
+            .take(MAX_MANIFEST_BYTES + 1)
+            .read_to_end(&mut bytes)
+            .map_err(error)?;
         if bytes.len() as u64 > MAX_MANIFEST_BYTES {
             return Err(error("VM filesystem component manifest exceeds its bound"));
         }
         let records: Vec<FileRecord> = serde_json::from_slice(&bytes).map_err(error)?;
         let mut expected = BTreeMap::new();
         for record in records {
-            if record.path.components().any(|part| !matches!(part, Component::Normal(_)))
+            if record
+                .path
+                .components()
+                .any(|part| !matches!(part, Component::Normal(_)))
                 || !record.path.starts_with("tools")
             {
                 return Err(error("Invalid VM filesystem component member"));
             }
-            let path = record.path.strip_prefix("tools").map_err(error)?.to_path_buf();
+            let path = record
+                .path
+                .strip_prefix("tools")
+                .map_err(error)?
+                .to_path_buf();
             if expected.insert(path, record).is_some() {
                 return Err(error("Repeated VM filesystem component member"));
             }
         }
         let mut seen = BTreeSet::new();
         let walked = crate::tree::walk(&root.join("tools"), &[], &mut |entry| {
-            let invalid =
-                || io::Error::new(io::ErrorKind::InvalidData, "VM filesystem component differs from its manifest");
+            let invalid = || {
+                io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "VM filesystem component differs from its manifest",
+                )
+            };
             if entry.meta.mode & 0o022 != 0
                 || (entry.meta.uid != rustix::process::geteuid().as_raw() && entry.meta.uid != 0)
             {
                 return Err(invalid());
             }
             match entry.kind {
-                crate::tree::Kind::Dir if expected.keys().any(|path| path.starts_with(entry.path)) => (),
+                crate::tree::Kind::Dir
+                    if expected.keys().any(|path| path.starts_with(entry.path)) => {}
                 crate::tree::Kind::File(file) => {
                     let record = expected.get(entry.path).ok_or_else(invalid)?;
                     if entry.meta.size != record.bytes
@@ -146,14 +173,24 @@ impl FilesystemTools {
         if walked.skipped != 0 || seen.len() != expected.len() {
             return Err(error("VM filesystem component walk was incomplete"));
         }
-        for required in ["helpers/mkfs.erofs", "helpers/mke2fs", "libraries/ld-musl-x86_64.so.1", "config/mke2fs.conf"]
-        {
+        for required in [
+            "helpers/mkfs.erofs",
+            "helpers/mke2fs",
+            "libraries/ld-musl-x86_64.so.1",
+            "config/mke2fs.conf",
+        ] {
             if !seen.contains(Path::new(required)) {
-                return Err(error("VM filesystem component lacks a required program or configuration"));
+                return Err(error(
+                    "VM filesystem component lacks a required program or configuration",
+                ));
             }
         }
         regular(launcher).map_err(error)?;
-        Ok(Self { root: root.join("tools"), identity: manifest_sha256.into(), launcher: launcher.into() })
+        Ok(Self {
+            root: root.join("tools"),
+            identity: manifest_sha256.into(),
+            launcher: launcher.into(),
+        })
     }
 
     pub fn launcher(&self) -> &Path {
@@ -164,7 +201,8 @@ impl FilesystemTools {
     /// such as nft that need what the filesystem-tool role withholds (a netlink socket).
     #[cfg(test)]
     pub(crate) fn host_program(&self, program: &str) -> std::process::Command {
-        let mut command = std::process::Command::new(self.root.join("libraries/ld-musl-x86_64.so.1"));
+        let mut command =
+            std::process::Command::new(self.root.join("libraries/ld-musl-x86_64.so.1"));
         command
             .env_clear()
             .arg("--library-path")
@@ -196,9 +234,14 @@ impl FilesystemTools {
             .tempdir_in(scratch)
             .map_err(error)?;
         let directory = private.path().join("work");
-        std::os::unix::fs::DirBuilderExt::mode(&mut fs::DirBuilder::new(), 0o700).create(&directory).map_err(error)?;
-        let text =
-            |path: &Path| path.to_str().map(String::from).ok_or_else(|| error("VM filesystem tool path is not text"));
+        std::os::unix::fs::DirBuilderExt::mode(&mut fs::DirBuilder::new(), 0o700)
+            .create(&directory)
+            .map_err(error)?;
+        let text = |path: &Path| {
+            path.to_str()
+                .map(String::from)
+                .ok_or_else(|| error("VM filesystem tool path is not text"))
+        };
         let mut arguments = vec!["--library-path".into(), text(&self.root.join("libraries"))?];
         arguments.push(text(&self.root.join("helpers").join(run.program))?);
         arguments.extend(run.arguments);
@@ -227,8 +270,14 @@ impl FilesystemTools {
             .spawn()
             .map_err(error)?;
         let finished = async {
-            let mut input = child.stdin.take().ok_or_else(|| error("Missing VM filesystem tool plan pipe"))?;
-            input.write_all(&serde_json::to_vec(&plan).map_err(error)?).await.map_err(error)?;
+            let mut input = child
+                .stdin
+                .take()
+                .ok_or_else(|| error("Missing VM filesystem tool plan pipe"))?;
+            input
+                .write_all(&serde_json::to_vec(&plan).map_err(error)?)
+                .await
+                .map_err(error)?;
             input.shutdown().await.map_err(error)?;
             drop(input);
             let pipes = (child.stdout.take(), child.stderr.take());
@@ -236,21 +285,33 @@ impl FilesystemTools {
                 return Err(error("Missing VM filesystem tool output pipes"));
             };
             let (mut output, mut diagnostic) = (Vec::new(), Vec::new());
-            let (mut stdout, mut stderr) = (stdout.take(diagnostic_bytes + 1), stderr.take(diagnostic_bytes + 1));
-            let (read_output, read_diagnostic) =
-                tokio::join!(stdout.read_to_end(&mut output), stderr.read_to_end(&mut diagnostic));
+            let (mut stdout, mut stderr) = (
+                stdout.take(diagnostic_bytes + 1),
+                stderr.take(diagnostic_bytes + 1),
+            );
+            let (read_output, read_diagnostic) = tokio::join!(
+                stdout.read_to_end(&mut output),
+                stderr.read_to_end(&mut diagnostic)
+            );
             read_output.map_err(error)?;
             read_diagnostic.map_err(error)?;
-            if output.len() as u64 > diagnostic_bytes || diagnostic.len() as u64 > diagnostic_bytes {
+            if output.len() as u64 > diagnostic_bytes || diagnostic.len() as u64 > diagnostic_bytes
+            {
                 child.kill().await.map_err(error)?;
                 return Err(error("VM filesystem tool output exceeds its bound"));
             }
-            Ok(Finished { status: child.wait().await.map_err(error)?, output, diagnostic })
+            Ok(Finished {
+                status: child.wait().await.map_err(error)?,
+                output,
+                diagnostic,
+            })
         };
         match deadline {
             Some(deadline) => tokio::time::timeout_at(deadline, finished)
                 .await
-                .map_err(|_| RuntimeError::Timeout("VM filesystem tool exceeded its deadline".into()))?,
+                .map_err(|_| {
+                    RuntimeError::Timeout("VM filesystem tool exceeded its deadline".into())
+                })?,
             None => finished.await,
         }
     }

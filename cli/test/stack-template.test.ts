@@ -15,8 +15,13 @@ test('Next.js has a pinned project template with a dev server', () => {
 
 // The release stage copies source paths into /src. Its full build also runs on both architectures.
 test('the release image stages each embedded Next.js project file before compiling the CLI', () => {
-  const dockerfile = readFileSync(new URL('../../Dockerfile', import.meta.url), 'utf8')
-  const stage = dockerfile.split(/^FROM .* AS javascript$/m)[1]?.split(/^RUN bun install/m)[0]
+  const dockerfile = readFileSync(
+    new URL('../../Dockerfile', import.meta.url),
+    'utf8',
+  )
+  const stage = dockerfile
+    .split(/^FROM .* AS javascript$/m)[1]
+    ?.split(/^RUN bun install/m)[0]
   if (!stage) throw new Error('Missing release JavaScript build stage')
   const copies = [...stage.matchAll(/^COPY (\S+) (\S+)$/gm)]
   const files = builtinTemplate('nextjs')?.files

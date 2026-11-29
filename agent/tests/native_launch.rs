@@ -57,7 +57,11 @@ fn native_launch_diagnostics_cannot_truncate_a_foreign_file() {
             "browser" => browser::start(
                 &policy,
                 policy.tools.as_ref().unwrap(),
-                browser::Launch { scratch, address: "unused".into(), private_token: "unused".into() },
+                browser::Launch {
+                    scratch,
+                    address: "unused".into(),
+                    private_token: "unused".into(),
+                },
             ),
             "desktop" => desktop::start_at(
                 &policy,
@@ -72,12 +76,18 @@ fn native_launch_diagnostics_cannot_truncate_a_foreign_file() {
             ),
             _ => ssh::start_at(
                 &policy,
-                ssh::Launch { directory: scratch, address: "unused".into() },
+                ssh::Launch {
+                    directory: scratch,
+                    address: "unused".into(),
+                },
                 &bundle,
                 Path::new(env!("CARGO_BIN_EXE_hermitbox-agent")),
             ),
         };
         assert!(result.is_err());
-        assert_eq!(fs::read(&outside).unwrap(), b"foreign data must survive trusted setup");
+        assert_eq!(
+            fs::read(&outside).unwrap(),
+            b"foreign data must survive trusted setup"
+        );
     }
 }

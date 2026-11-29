@@ -17,11 +17,20 @@ export async function nodeCommand(
   const ref = decodeHandle(handle),
     node = await runtime.home(handle)
   if (!node) throw new Error('Workload has no node for its wire probe')
-  const result = await nodes.call<ExecResponse>(node, 'POST', `/v1/workloads/${ref.key}/exec`, {
-    body: { command: [...command], timeoutSeconds },
-    epoch: ref.epoch,
-    timeoutMs: (timeoutSeconds + 15) * SECOND_MS,
-  })
+  const result = await nodes.call<ExecResponse>(
+    node,
+    'POST',
+    `/v1/workloads/${ref.key}/exec`,
+    {
+      body: { command: [...command], timeoutSeconds },
+      epoch: ref.epoch,
+      timeoutMs: (timeoutSeconds + 15) * SECOND_MS,
+    },
+  )
   if (result.timedOut) throw new Error('The command timed out')
-  return { exitCode: result.exitCode ?? -1, stdout: result.stdout, stderr: result.stderr }
+  return {
+    exitCode: result.exitCode ?? -1,
+    stdout: result.stdout,
+    stderr: result.stderr,
+  }
 }

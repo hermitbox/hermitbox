@@ -82,7 +82,10 @@ const LINK: &str = "/usr/local/bin/hermitboxd";
 /// run a node that looks older than the hermitboxd it is offered.
 pub fn daemon_version() -> String {
     #[cfg(debug_assertions)]
-    if let Some(version) = std::env::var("HERMITBOXD_TEST_VERSION").ok().filter(|v| !v.is_empty()) {
+    if let Some(version) = std::env::var("HERMITBOXD_TEST_VERSION")
+        .ok()
+        .filter(|v| !v.is_empty())
+    {
         return version;
     }
     env!("CARGO_PKG_VERSION").to_owned()
@@ -169,14 +172,20 @@ pub(crate) async fn install(
     let printed = tokio::task::spawn_blocking(move || version_of(&next))
         .await
         .map_err(|e| UpgradeError::Failed(e.to_string()))?
-        .map_err(|e| UpgradeError::Failed(format!("the hermitboxd downloaded doesn't run here: {e}")))?;
+        .map_err(|e| {
+            UpgradeError::Failed(format!("the hermitboxd downloaded doesn't run here: {e}"))
+        })?;
     if printed != offer.version {
         return Err(UpgradeError::Failed(format!(
             "the hermitboxd downloaded says it is {printed}, not the {} offered",
             offer.version
         )));
     }
-    let trial = Trial { from: from.to_owned(), to: printed.clone(), sha256: offer.sha256.clone() };
+    let trial = Trial {
+        from: from.to_owned(),
+        to: printed.clone(),
+        sha256: offer.sha256.clone(),
+    };
     swap(layout, &trial)?;
     Ok(printed)
 }
@@ -200,7 +209,10 @@ fn settle(layout: &Layout, running: Option<&Path>) -> Result<(), UpgradeError> {
         return Ok(());
     }
     if !fs::symlink_metadata(&layout.link).is_ok_and(|m| m.file_type().is_file()) {
-        return Err(UpgradeError::Failed(format!("there is no hermitboxd at {} to upgrade", layout.bin.display())));
+        return Err(UpgradeError::Failed(format!(
+            "there is no hermitboxd at {} to upgrade",
+            layout.bin.display()
+        )));
     }
     let moved = || -> std::io::Result<()> {
         // The link first, where it can't be made the rest isn't either.
@@ -230,7 +242,10 @@ async fn download(
     tls: Option<Arc<rustls::ClientConfig>>,
     sha256: &str,
 ) -> Result<(), UpgradeError> {
-    let url = format!("{}{FLEET_API}/blocklyd", control_plane.trim_end_matches('/'));
+    let url = format!(
+        "{}{FLEET_API}/blocklyd",
+        control_plane.trim_end_matches('/')
+    );
     let next = layout.next();
     let transient = |e: &dyn std::fmt::Display| UpgradeError::Transient(format!("{url}: {e}"));
     let fetch = async {
@@ -241,13 +256,21 @@ async fn download(
         if !status.is_success() {
             let said = client::read_body(response, 4096).await.unwrap_or_default();
             let said = format!("HTTP {status}: {}", String::from_utf8_lossy(&said).trim());
-            return Err(if status.is_server_error() { transient(&said) } else { UpgradeError::Failed(said) });
+            return Err(if status.is_server_error() {
+                transient(&said)
+            } else {
+                UpgradeError::Failed(said)
+            });
         }
-        let mut file = tokio::fs::File::create(&next).await.map_err(failed("writing", &next))?;
+        let mut file = tokio::fs::File::create(&next)
+            .await
+            .map_err(failed("writing", &next))?;
         let (mut hasher, mut size) = (Sha256::new(), 0u64);
         let mut body = response.into_body();
         while let Some(frame) = body.frame().await {
-            let Ok(data) = frame.map_err(|e| transient(&e))?.into_data() else { continue };
+            let Ok(data) = frame.map_err(|e| transient(&e))?.into_data() else {
+                continue;
+            };
             size += data.len() as u64;
             if size > MAX_BYTES {
                 return Err(UpgradeError::Failed(format!(
@@ -255,7 +278,9 @@ async fn download(
                 )));
             }
             hasher.update(&data);
-            file.write_all(&data).await.map_err(failed("writing", &next))?;
+            file.write_all(&data)
+                .await
+                .map_err(failed("writing", &next))?;
         }
         file.sync_all().await.map_err(failed("writing", &next))?;
         Ok(hex::encode(hasher.finalize()))
@@ -272,14 +297,21 @@ async fn download(
             "the hermitboxd downloaded has sha256 {got}, not the {sha256} offered, so it wasn't installed"
         )));
     }
-    fs::set_permissions(&next, fs::Permissions::from_mode(0o755)).map_err(failed("making executable", &next))
+    fs::set_permissions(&next, fs::Permissions::from_mode(0o755))
+        .map_err(failed("making executable", &next))
 }
 
 /// What `<bin> --version` says it is: `hermitboxd 0.3.0` is 0.3.0.
 pub(crate) fn version_of(bin: &Path) -> Result<String, String> {
     use std::process::{Command, Stdio};
-    let spawn =
-        || Command::new(bin).arg("--version").stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn();
+    let spawn = || {
+        Command::new(bin)
+            .arg("--version")
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+    };
     // A file just written may still be open in a child another thread forked: try again then.
     let mut child = spawn();
     for _ in 0..5 {
@@ -305,26 +337,37 @@ pub(crate) fn version_of(bin: &Path) -> Result<String, String> {
     let text = String::from_utf8_lossy(&output.stdout);
     let parsed = text.trim().strip_prefix("hermitboxd ");
     match parsed {
-        Some(version) if output.status.success() && !version.contains(char::is_whitespace) => Ok(version.to_owned()),
+        Some(version) if output.status.success() && !version.contains(char::is_whitespace) => {
+            Ok(version.to_owned())
+        }
         _ if !output.status.success() => Err(format!("--version failed ({})", output.status)),
-        _ => Err(format!("--version printed {:?}, not a hermitboxd version", text.trim())),
+        _ => Err(format!(
+            "--version printed {:?}, not a hermitboxd version",
+            text.trim()
+        )),
     }
 }
 
 /// Step 2. The trial is written before the rename: a crash between them leaves the old binary with
 /// a trial for another version, which it drops (`on_trial`), rather than an untried new one.
 fn swap(layout: &Layout, trial: &Trial) -> Result<(), UpgradeError> {
-    let (prev, kept) = (layout.prev(), layout.bin.with_file_name("hermitboxd.prev.tmp"));
+    let (prev, kept) = (
+        layout.prev(),
+        layout.bin.with_file_name("hermitboxd.prev.tmp"),
+    );
     let _ = fs::remove_file(&kept);
     fs::hard_link(&layout.bin, &kept).map_err(failed("keeping", &layout.bin))?;
     fs::rename(&kept, &prev).map_err(failed("keeping", &prev))?;
     fs::create_dir_all(&layout.dir).map_err(failed("making", &layout.dir))?;
-    fs::set_permissions(&layout.dir, fs::Permissions::from_mode(0o700)).map_err(failed("making", &layout.dir))?;
+    fs::set_permissions(&layout.dir, fs::Permissions::from_mode(0o700))
+        .map_err(failed("making", &layout.dir))?;
     let text = serde_json::to_vec_pretty(trial).map_err(|e| UpgradeError::Failed(e.to_string()))?;
     write_atomic(&layout.trial(), &text, 0o600).map_err(|e| UpgradeError::Failed(e.to_string()))?;
     fs::rename(layout.next(), &layout.bin).map_err(failed("installing", &layout.bin))?;
     let dir = layout.bin.parent().unwrap_or(Path::new("/"));
-    fs::File::open(dir).and_then(|d| d.sync_all()).map_err(failed("syncing", dir))
+    fs::File::open(dir)
+        .and_then(|d| d.sync_all())
+        .map_err(failed("syncing", dir))
 }
 
 /// The trial this binary, `version`, is on. A trial for another version is left from an upgrade
@@ -351,7 +394,8 @@ pub(crate) fn roll_back(layout: &Layout, trial: &Trial, reason: &str) -> anyhow:
     let prev = layout.prev();
     let restored = prev.is_file();
     if restored {
-        fs::rename(&prev, &layout.bin).with_context(|| format!("putting {} back", prev.display()))?;
+        fs::rename(&prev, &layout.bin)
+            .with_context(|| format!("putting {} back", prev.display()))?;
     }
     record_failure(layout, &trial.to, reason)?;
     confirm(layout);
@@ -360,8 +404,15 @@ pub(crate) fn roll_back(layout: &Layout, trial: &Trial, reason: &str) -> anyhow:
 
 fn record_failure(layout: &Layout, version: &str, reason: &str) -> anyhow::Result<()> {
     fs::create_dir_all(&layout.dir).with_context(|| format!("making {}", layout.dir.display()))?;
-    let failure = UpgradeFailure { version: version.to_owned(), reason: reason.to_owned() };
-    write_atomic(&layout.failed(), &serde_json::to_vec_pretty(&failure)?, 0o600)?;
+    let failure = UpgradeFailure {
+        version: version.to_owned(),
+        reason: reason.to_owned(),
+    };
+    write_atomic(
+        &layout.failed(),
+        &serde_json::to_vec_pretty(&failure)?,
+        0o600,
+    )?;
     Ok(())
 }
 
@@ -379,7 +430,10 @@ pub fn exited(
     code: Option<&str>,
     status: Option<&str>,
 ) -> anyhow::Result<String> {
-    let Some(trial) = fs::read(layout.trial()).ok().and_then(|t| serde_json::from_slice::<Trial>(&t).ok()) else {
+    let Some(trial) = fs::read(layout.trial())
+        .ok()
+        .and_then(|t| serde_json::from_slice::<Trial>(&t).ok())
+    else {
         return Ok(String::new());
     };
     let Some(how) = stopped::failure(result, code, status) else {
@@ -412,7 +466,12 @@ pub struct Upgrader {
 }
 
 impl Upgrader {
-    pub fn new(state_dir: &Path, control_plane: &str, trial_ended: Arc<AtomicBool>, cancel: CancellationToken) -> Self {
+    pub fn new(
+        state_dir: &Path,
+        control_plane: &str,
+        trial_ended: Arc<AtomicBool>,
+        cancel: CancellationToken,
+    ) -> Self {
         let layout = Layout::new(state_dir, Path::new("/"));
         let version = daemon_version();
         let trial = on_trial(&layout, &version);
@@ -450,7 +509,9 @@ impl Upgrader {
         if !reconciled {
             return;
         }
-        let Some(trial) = self.trial.lock().unwrap().take() else { return };
+        let Some(trial) = self.trial.lock().unwrap().take() else {
+            return;
+        };
         confirm(&self.layout);
         self.trial_ended.store(true, Ordering::SeqCst);
         info!(from = %trial.from, to = %trial.to, "the upgrade came up: reconciled, and the control plane hears it");
@@ -473,27 +534,45 @@ impl Upgrader {
             () = self.cancel.cancelled() => return,
             () = tokio::time::sleep(self.trial_for) => {}
         }
-        let Some(trial) = self.trial.lock().unwrap().take() else { return };
-        let reason =
-            format!("hermitboxd {} didn't reconcile and get a heartbeat accepted within {TRIAL_SECONDS} s", trial.to);
+        let Some(trial) = self.trial.lock().unwrap().take() else {
+            return;
+        };
+        let reason = format!(
+            "hermitboxd {} didn't reconcile and get a heartbeat accepted within {TRIAL_SECONDS} s",
+            trial.to
+        );
         match roll_back(&self.layout, &trial, &reason) {
             Ok(true) => {
                 error!(from = %trial.from, to = %trial.to, "{reason}: put {} back; stopping to run it", trial.from);
-                *self.rolled_back.lock().unwrap() = Some(format!("{reason}; put {} back", trial.from));
+                *self.rolled_back.lock().unwrap() =
+                    Some(format!("{reason}; put {} back", trial.from));
                 self.cancel.cancel();
             }
-            Ok(false) => warn!(to = %trial.to, "{reason}, and there is no hermitboxd before it to put back"),
-            Err(e) => error!(error = format!("{e:#}"), "{reason}, and putting the one before back failed"),
+            Ok(false) => {
+                warn!(to = %trial.to, "{reason}, and there is no hermitboxd before it to put back")
+            }
+            Err(e) => error!(
+                error = format!("{e:#}"),
+                "{reason}, and putting the one before back failed"
+            ),
         }
     }
 
     /// A heartbeat's answer offered `offer`: it is installed in the background, and hermitboxd
     /// stops once it is, unless an attempt runs or failed a moment ago.
     pub(crate) fn offered(self: &Arc<Self>, offer: UpgradeOffer, tls: Arc<rustls::ClientConfig>) {
-        if offer.version == self.version || self.trial.lock().unwrap().is_some() || self.cancel.is_cancelled() {
+        if offer.version == self.version
+            || self.trial.lock().unwrap().is_some()
+            || self.cancel.is_cancelled()
+        {
             return;
         }
-        if self.retry_at.lock().unwrap().is_some_and(|at| Instant::now() < at) || self.busy.swap(true, Ordering::SeqCst)
+        if self
+            .retry_at
+            .lock()
+            .unwrap()
+            .is_some_and(|at| Instant::now() < at)
+            || self.busy.swap(true, Ordering::SeqCst)
         {
             return;
         }
@@ -502,8 +581,15 @@ impl Upgrader {
             info!(from = %this.version, to = %offer.version, "upgrading hermitboxd, as the control plane offers");
             let running = std::env::current_exe().ok();
             let (layout, keys) = (&this.layout, &this.keys);
-            let installed =
-                install(layout, &this.control_plane, Some(tls), &offer, keys, &this.version, running.as_deref());
+            let installed = install(
+                layout,
+                &this.control_plane,
+                Some(tls),
+                &offer,
+                keys,
+                &this.version,
+                running.as_deref(),
+            );
             match installed.await {
                 Ok(to) => {
                     info!(from = %this.version, to = %to, "installed; restarting into it, sandboxes keep running");

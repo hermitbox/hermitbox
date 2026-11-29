@@ -16,7 +16,15 @@ import { FleetRuntime } from '../src/runtime-engine.ts'
 import { SandboxUpkeep } from '../src/sandbox-upkeep.ts'
 import { Sandboxes, type SandboxSpec } from '../src/sandboxes.ts'
 import { FlakyStore, Nodes } from './flow-nodes.ts'
-import { beat, enrollNode, freshDatabase, hasDatabase, registryOptions, testCa, testSeal } from './nodes.ts'
+import {
+  beat,
+  enrollNode,
+  freshDatabase,
+  hasDatabase,
+  registryOptions,
+  testCa,
+  testSeal,
+} from './nodes.ts'
 
 const spec: SandboxSpec = {
   isolation: 'container',
@@ -78,7 +86,14 @@ describe.skipIf(!hasDatabase)('sandbox intent on Postgres', () => {
       }),
     )
     await engine.refreshRegistry()
-    service = new Sandboxes(fresh.db, engine, locks, client, testSeal(), templateLocks)
+    service = new Sandboxes(
+      fresh.db,
+      engine,
+      locks,
+      client,
+      testSeal(),
+      templateLocks,
+    )
     close = async () => {
       await templateLocks.end()
       await locks.end()
@@ -94,7 +109,9 @@ describe.skipIf(!hasDatabase)('sandbox intent on Postgres', () => {
     const since = nodes.calls.length
     const made = await service.make('project', spec, { start: false })
     expect(made.state).toBe('stopped')
-    expect(nodes.calls.slice(since).some((call) => call.path.endsWith('/start'))).toBe(false)
+    expect(
+      nodes.calls.slice(since).some((call) => call.path.endsWith('/start')),
+    ).toBe(false)
     expect(JSON.stringify(made)).not.toContain('keep-this-private')
     await service.delete(made.id, 'project')
   })
@@ -131,7 +148,9 @@ describe.skipIf(!hasDatabase)('sandbox intent on Postgres', () => {
     const fork = await service.make('project', spec, { snapshot: snap.id })
     expect(fork.id).not.toBe(made.id)
     expect(
-      nodes.calls.findLast((call) => call.path === `/v1/workloads/${fork.id}/restore`)?.body,
+      nodes.calls.findLast(
+        (call) => call.path === `/v1/workloads/${fork.id}/restore`,
+      )?.body,
     ).toHaveProperty('url')
     expect((await service.rest(made.id, 'project')).state).toBe('resting')
     expect(await service.wake(made.id, 'project')).toMatchObject({
@@ -150,7 +169,9 @@ describe.skipIf(!hasDatabase)('sandbox intent on Postgres', () => {
     await service.db.execute(
       sql`UPDATE sandboxes SET activity_at = now() - interval '5 minutes' WHERE id = ${idle.id}`,
     )
-    await expect(service.get(ttl.id, 'project')).rejects.toMatchObject({ code: 'gone' })
+    await expect(service.get(ttl.id, 'project')).rejects.toMatchObject({
+      code: 'gone',
+    })
     await new SandboxUpkeep(service).upkeep()
     await expect(service.get(ttl.id, 'project')).rejects.toMatchObject({
       code: 'gone',
@@ -160,15 +181,22 @@ describe.skipIf(!hasDatabase)('sandbox intent on Postgres', () => {
   })
   test('upkeep finishes a stopped creation after its final state write was interrupted', async () => {
     const made = await service.make('project', spec, { start: false })
-    await service.db.execute(sql`UPDATE sandboxes SET state = 'creating' WHERE id = ${made.id}`)
+    await service.db.execute(
+      sql`UPDATE sandboxes SET state = 'creating' WHERE id = ${made.id}`,
+    )
     const since = nodes.calls.length
     await new SandboxUpkeep(service).upkeep()
     expect((await service.get(made.id, 'project')).state).toBe('stopped')
-    expect(nodes.calls.slice(since).some((call) => call.path.endsWith('/start'))).toBe(false)
+    expect(
+      nodes.calls.slice(since).some((call) => call.path.endsWith('/start')),
+    ).toBe(false)
     await service.delete(made.id, 'project')
   })
   test('placement reserves the CPU request sent to the node', async () => {
-    const made = await service.make('project', { ...spec, resources: { memoryMb: 1024, cpuMillis: 1750 } })
+    const made = await service.make('project', {
+      ...spec,
+      resources: { memoryMb: 1024, cpuMillis: 1750 },
+    })
     const result = await service.db.execute(
       sql`SELECT cpu_millis FROM fleet_placements WHERE workload = ${made.id}`,
     )

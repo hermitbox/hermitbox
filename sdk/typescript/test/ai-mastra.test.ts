@@ -19,7 +19,8 @@ test('Mastra delivers the selected sandbox tool result to the model', async () =
   const model = new MastraLanguageModelV2Mock({
     doGenerate: async (request) => {
       turns++
-      if (turns === 2) expect(JSON.stringify(request.prompt)).toContain('Build passed')
+      if (turns === 2)
+        expect(JSON.stringify(request.prompt)).toContain('Build passed')
       return {
         content:
           turns === 1

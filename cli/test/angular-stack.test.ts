@@ -8,8 +8,12 @@ test('Angular prepares its component template, locked compiler and production bu
   if (!plan?.files) throw new Error('Missing Angular project')
   const manifest = JSON.parse(String(plan.files['package.json']))
   const lock = JSON.parse(String(plan.files['package-lock.json']))
-  expect(lock.packages['node_modules/@angular/core'].version).toBe(manifest.dependencies['@angular/core'])
-  expect(lock.packages['node_modules/@angular/compiler-cli'].integrity).toMatch(/^sha512-/)
+  expect(lock.packages['node_modules/@angular/core'].version).toBe(
+    manifest.dependencies['@angular/core'],
+  )
+  expect(lock.packages['node_modules/@angular/compiler-cli'].integrity).toMatch(
+    /^sha512-/,
+  )
   expect(plan.files['src/app.html']).toContain('Welcome to hermitbox')
   expect(plan.files['AGENTS.md']).toContain('npm run build')
   expect(plan.preview?.check).toBeDefined()

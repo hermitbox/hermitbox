@@ -26,7 +26,11 @@ impl Store {
     /// The swap is one `renameat2(RENAME_EXCHANGE)`: a crash leaves the old data in place or the
     /// new, never neither. A filesystem that can't exchange gets two renames instead, and if a
     /// crash falls between them, `recover_restore` finishes the second.
-    pub(crate) fn swap_in_restored(&self, id: &WorkloadId, now_unix: i64) -> Result<Option<PathBuf>, StoreError> {
+    pub(crate) fn swap_in_restored(
+        &self,
+        id: &WorkloadId,
+        now_unix: i64,
+    ) -> Result<Option<PathBuf>, StoreError> {
         self.swap_with(id, now_unix, exchange)
     }
 
@@ -46,28 +50,46 @@ impl Store {
                 fs::rename(&restoring, &data).map_err(io_err("restoring", &data))?;
                 None
             }
-            Err(rustix::io::Errno::INVAL | rustix::io::Errno::NOSYS | rustix::io::Errno::OPNOTSUPP) => {
+            Err(
+                rustix::io::Errno::INVAL | rustix::io::Errno::NOSYS | rustix::io::Errno::OPNOTSUPP,
+            ) => {
                 let previous = self.trash_replaced(id, &data, now_unix)?;
                 fs::rename(&restoring, &data).map_err(io_err("restoring", &data))?;
                 Some(previous)
             }
-            Err(e) => return Err(StoreError::Io { what: "swapping in", path: data, source: e.into() }),
+            Err(e) => {
+                return Err(StoreError::Io {
+                    what: "swapping in",
+                    path: data,
+                    source: e.into(),
+                });
+            }
         };
         // A marker left behind is removed when hermitboxd next starts.
         let _ = fs::remove_file(data.join(RESTORE_COMPLETE));
         let dir = self.workload_dir(id);
-        File::open(&dir).and_then(|d| d.sync_all()).map_err(io_err("syncing", &dir))?;
+        File::open(&dir)
+            .and_then(|d| d.sync_all())
+            .map_err(io_err("syncing", &dir))?;
         Ok(previous)
     }
 
     /// Settles what a restore left on disk when it didn't get to finish: called when hermitboxd
     /// starts, and before each restore, so never while one is under way.
-    pub(crate) fn recover_restore(&self, id: &WorkloadId, now_unix: i64) -> Result<Recovery, StoreError> {
+    pub(crate) fn recover_restore(
+        &self,
+        id: &WorkloadId,
+        now_unix: i64,
+    ) -> Result<Recovery, StoreError> {
         let (data, restoring) = (self.data_dir(id), self.restoring_dir(id));
         let leftover = fs::symlink_metadata(&restoring).is_ok();
         if is_marked(&data) {
             // The swap happened: what is at data.restoring/, if anything, is the data it replaced.
-            let previous = if leftover { Some(self.trash_replaced(id, &restoring, now_unix)?) } else { None };
+            let previous = if leftover {
+                Some(self.trash_replaced(id, &restoring, now_unix)?)
+            } else {
+                None
+            };
             let _ = fs::remove_file(data.join(RESTORE_COMPLETE));
             return Ok(Recovery::Finished { previous });
         }
@@ -80,7 +102,9 @@ impl Store {
             fs::rename(&restoring, &data).map_err(io_err("restoring", &data))?;
             let _ = fs::remove_file(data.join(RESTORE_COMPLETE));
             let dir = self.workload_dir(id);
-            File::open(&dir).and_then(|d| d.sync_all()).map_err(io_err("syncing", &dir))?;
+            File::open(&dir)
+                .and_then(|d| d.sync_all())
+                .map_err(io_err("syncing", &dir))?;
             return Ok(Recovery::Finished { previous: None });
         }
         // An unpack or copy that didn't finish, or finished and was never swapped in: nothing it
@@ -91,9 +115,18 @@ impl Store {
 
     /// Moves data a restore replaced into the trash, under a name of its own: two restores in one
     /// second each keep what they replaced.
-    fn trash_replaced(&self, id: &WorkloadId, from: &Path, now_unix: i64) -> Result<PathBuf, StoreError> {
+    fn trash_replaced(
+        &self,
+        id: &WorkloadId,
+        from: &Path,
+        now_unix: i64,
+    ) -> Result<PathBuf, StoreError> {
         let trash = self.trash_dir();
-        fs::DirBuilder::new().recursive(true).mode(0o700).create(&trash).map_err(io_err("creating", &trash))?;
+        fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(&trash)
+            .map_err(io_err("creating", &trash))?;
         self.rename_to_trash(&format!("{id}-replaced"), from, now_unix)
     }
 }
@@ -117,7 +150,13 @@ pub(crate) enum Recovery {
 }
 
 fn exchange(a: &Path, b: &Path) -> rustix::io::Result<()> {
-    rustix::fs::renameat_with(rustix::fs::CWD, a, rustix::fs::CWD, b, rustix::fs::RenameFlags::EXCHANGE)
+    rustix::fs::renameat_with(
+        rustix::fs::CWD,
+        a,
+        rustix::fs::CWD,
+        b,
+        rustix::fs::RenameFlags::EXCHANGE,
+    )
 }
 
 /// Marks a restore's new data complete, durably, before it is swapped in. Whatever a data brought
@@ -133,7 +172,9 @@ fn mark_complete(restoring: &Path) -> Result<(), StoreError> {
         .open(&marker)
         .and_then(|f| f.sync_all())
         .map_err(io_err("marking", &marker))?;
-    File::open(restoring).and_then(|d| d.sync_all()).map_err(io_err("syncing", restoring))
+    File::open(restoring)
+        .and_then(|d| d.sync_all())
+        .map_err(io_err("syncing", restoring))
 }
 
 /// Whether `dir` holds the marker this daemon made. A workload can make a file of that name in its
@@ -152,7 +193,10 @@ mod tests {
     fn a_restore_is_swapped_in_whole_by_either_route() {
         type Exchange = fn(&Path, &Path) -> rustix::io::Result<()>;
         let refuse: Exchange = |_, _| Err(rustix::io::Errno::INVAL);
-        for (route, exchange) in [("exchange", super::exchange as Exchange), ("two renames", refuse)] {
+        for (route, exchange) in [
+            ("exchange", super::exchange as Exchange),
+            ("two renames", refuse),
+        ] {
             let tmp = tempfile::tempdir().unwrap();
             let store = Store::open(tmp.path()).unwrap();
             let id = WorkloadId::parse("w").unwrap();
@@ -160,17 +204,39 @@ mod tests {
             fs::write(store.data_dir(&id).join("level.dat"), b"old").unwrap();
             fs::create_dir_all(store.restoring_dir(&id)).unwrap();
             fs::write(store.restoring_dir(&id).join("level.dat"), b"new").unwrap();
-            let previous = store.swap_with(&id, 1_000, exchange).unwrap().expect("the old data was kept");
-            assert_eq!(fs::read(store.data_dir(&id).join("level.dat")).unwrap(), b"new", "{route}");
-            assert_eq!(fs::read(previous.join("level.dat")).unwrap(), b"old", "{route}");
+            let previous = store
+                .swap_with(&id, 1_000, exchange)
+                .unwrap()
+                .expect("the old data was kept");
+            assert_eq!(
+                fs::read(store.data_dir(&id).join("level.dat")).unwrap(),
+                b"new",
+                "{route}"
+            );
+            assert_eq!(
+                fs::read(previous.join("level.dat")).unwrap(),
+                b"old",
+                "{route}"
+            );
             assert!(!store.restoring_dir(&id).exists(), "{route}");
-            assert!(!store.data_dir(&id).join(RESTORE_COMPLETE).exists(), "{route}: the marker is gone");
-            assert_eq!(store.recover_restore(&id, 1_000).unwrap(), Recovery::None, "{route}: nothing left over");
+            assert!(
+                !store.data_dir(&id).join(RESTORE_COMPLETE).exists(),
+                "{route}: the marker is gone"
+            );
+            assert_eq!(
+                store.recover_restore(&id, 1_000).unwrap(),
+                Recovery::None,
+                "{route}: nothing left over"
+            );
             // A second restore in the same second keeps what it replaced too.
             fs::create_dir_all(store.restoring_dir(&id)).unwrap();
             let again = store.swap_with(&id, 1_000, exchange).unwrap().unwrap();
             assert_ne!(again, previous, "{route}");
-            assert_eq!(fs::read(again.join("level.dat")).unwrap(), b"new", "{route}");
+            assert_eq!(
+                fs::read(again.join("level.dat")).unwrap(),
+                b"new",
+                "{route}"
+            );
         }
     }
 }

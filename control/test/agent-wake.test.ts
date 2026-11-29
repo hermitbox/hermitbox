@@ -22,10 +22,18 @@ test(
     try {
       c.agents.localGatewayOrigin = c.agents.localOrigin
       c.agents.localOrigin = 'https://hosting.example.invalid'
-      const made = await (await c.request('/sandboxes', 'POST', { image: 'alpine:3.22' })).json()
-      const response = await c.request(`/sandboxes/${made.id}/token`, 'POST', {})
+      const made = await (
+        await c.request('/sandboxes', 'POST', { image: 'alpine:3.22' })
+      ).json()
+      const response = await c.request(
+        `/sandboxes/${made.id}/token`,
+        'POST',
+        {},
+      )
       expect(response.status).toBe(StatusCodes.OK)
-      expect((await response.json()).url).toBe(`https://hosting.example.invalid/sandboxes/${made.id}`)
+      expect((await response.json()).url).toBe(
+        `https://hosting.example.invalid/sandboxes/${made.id}`,
+      )
     } finally {
       await c.close()
     }
@@ -35,7 +43,9 @@ test(
 
 test('a sleeping agent request wakes through control and retains its capability', async () => {
   const c = await publicContext()
-  const made = (await (await c.request('/sandboxes', 'POST', { image: 'alpine:3.22' })).json()) as {
+  const made = (await (
+    await c.request('/sandboxes', 'POST', { image: 'alpine:3.22' })
+  ).json()) as {
     id: string
   }
   const peer = agentContext(made.id)
@@ -48,7 +58,9 @@ test('a sleeping agent request wakes through control and retains its capability'
     await c.db.execute(
       sql`UPDATE sandboxes SET handle=${handle}, spec=spec||${jsonb({ agent: { domain: 'sandboxes.test', keepAlive: true } })} WHERE id=${made.id}`,
     )
-    await c.db.execute(sql`UPDATE fleet_placements SET handle=${handle} WHERE workload=${made.id}`)
+    await c.db.execute(
+      sql`UPDATE fleet_placements SET handle=${handle} WHERE workload=${made.id}`,
+    )
     await c.boxes.engine.refreshRegistry()
     const tokens = () =>
       c.nodes.once(/POST .*\/agent-token$/, async () => {
@@ -70,35 +82,54 @@ test('a sleeping agent request wakes through control and retains its capability'
         return response
       })
     puts()
-    const service = new EdgeService(c.db, c.boxes, 'sandboxes.test', undefined, c.agents)
+    const service = new EdgeService(
+      c.db,
+      c.boxes,
+      'sandboxes.test',
+      undefined,
+      c.agents,
+    )
     const prior = await service.routes(true)
     await sawEdge(c.db, 'sleep-ack', prior.version)
     await c.boxes.sleep(made.id)
     const asleep = await service.routes(true)
     let issued = false
-    const credential = c.agents.token(made.id, 'default', 'http://127.0.0.1/v1').then((value) => {
-      issued = true
-      return value
-    })
+    const credential = c.agents
+      .token(made.id, 'default', 'http://127.0.0.1/v1')
+      .then((value) => {
+        issued = true
+        return value
+      })
     await Bun.sleep(SECOND_MS / 20)
     expect(issued).toBe(false)
     await sawEdge(c.db, 'sleep-ack', asleep.version)
     expect((await credential).token).toStartWith('pa1.')
     peer.table.apply(asleep)
-    proxy = new SandboxProxy(peer.table, new Hold((id) => service.wake(id)), 5 * SECOND_MS)
+    proxy = new SandboxProxy(
+      peer.table,
+      new Hold((id) => service.wake(id)),
+      5 * SECOND_MS,
+    )
     const response = await proxy.fetch(
-      new Request(`http://127.0.0.1/sandboxes/${made.id}/_hermitbox/processes`, {
-        method: 'POST',
-        headers: { authorization: `Bearer ${peer.token()}`, 'content-type': 'application/json' },
-        body: JSON.stringify({ command: 'true' }),
-      }),
+      new Request(
+        `http://127.0.0.1/sandboxes/${made.id}/_hermitbox/processes`,
+        {
+          method: 'POST',
+          headers: {
+            authorization: `Bearer ${peer.token()}`,
+            'content-type': 'application/json',
+          },
+          body: JSON.stringify({ command: 'true' }),
+        },
+      ),
     )
     expect(response?.status).toBe(StatusCodes.CREATED)
     await response?.text()
     expect((await c.boxes.record(made.id)).state).toBe('running')
-    expect(decodeHandle((await c.boxes.record(made.id)).handle as string).agent?.publicKey).toBe(
-      peer.route.agent.manifest.publicKey,
-    )
+    expect(
+      decodeHandle((await c.boxes.record(made.id)).handle as string).agent
+        ?.publicKey,
+    ).toBe(peer.route.agent.manifest.publicKey)
   } finally {
     proxy?.close()
     peer.close()

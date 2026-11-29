@@ -55,16 +55,22 @@ impl Manager {
         if !request.exclude.is_empty() && !self.record_runtime(&record)?.supports_data_exclude() {
             return Err(NodeError::Invalid(vec![FieldError {
                 field: "exclude".into(),
-                problem: "This backend exports a disk image; filtering guest paths is unavailable".into(),
+                problem: "This backend exports a disk image; filtering guest paths is unavailable"
+                    .into(),
             }]));
         }
         let running = self.observe_fork_target(&record).await?.is_some_and(|i| {
-            matches!(i.status, ContainerStatus::Running | ContainerStatus::Restarting | ContainerStatus::Paused)
+            matches!(
+                i.status,
+                ContainerStatus::Running | ContainerStatus::Restarting | ContainerStatus::Paused
+            )
         });
         if running && !request.quiesced {
             return Err(NodeError::Conflict {
                 code: ConflictCode::NotQuiesced,
-                message: "stop the workload, or pause its saving and say so (quiesced), before exporting".into(),
+                message:
+                    "stop the workload, or pause its saving and say so (quiesced), before exporting"
+                        .into(),
             });
         }
         let (packed, parts) = self
@@ -111,11 +117,16 @@ impl Manager {
         let tls = tls_for(url)?;
         let need = {
             let root = root.clone();
-            tokio::task::spawn_blocking(move || crate::tarball::tree_bytes(&root)).await.unwrap_or(0)
+            tokio::task::spawn_blocking(move || crate::tarball::tree_bytes(&root))
+                .await
+                .unwrap_or(0)
         };
         self.admit_disk(need, "the archive's spool")?;
         let spool_dir = self.store.spool_dir();
-        std::fs::create_dir_all(&spool_dir).map_err(|source| NodeError::Io { what: "spool".into(), source })?;
+        std::fs::create_dir_all(&spool_dir).map_err(|source| NodeError::Io {
+            what: "spool".into(),
+            source,
+        })?;
         let spool = spool_dir.join(format!("{}.tar.gz", uuid::Uuid::new_v4()));
         let _cleanup = RemoveOnDrop(spool.clone());
         let packed = {
@@ -123,26 +134,49 @@ impl Manager {
             // Watched as it is written, as a restore is: admitted alone, it may not be alone.
             let mut watch = self.floor_watch();
             blocking(move || {
-                crate::tarball::pack(&root, &spool, &exclude, &mut |read| watch.wrote(read).map_err(|e| e.to_string()))
+                crate::tarball::pack(&root, &spool, &exclude, &mut |read| {
+                    watch.wrote(read).map_err(|e| e.to_string())
+                })
             })
             .await?
             .map_err(|e| copy_failed("packing the data", e))?
         };
         let limit = self.config.transfer.max_put_bytes();
         if let (Some(parts), true) = (parts, packed.size_bytes > limit) {
-            let put = put_parts(&spool, packed.size_bytes, parts, self.config.transfer.idle()).await?;
+            let put = put_parts(
+                &spool,
+                packed.size_bytes,
+                parts,
+                self.config.transfer.idle(),
+            )
+            .await?;
             return Ok((packed, Some(put)));
         }
         one_put(packed.size_bytes, limit)?;
         let (body, length) = crate::http_client::file_body(&spool)
             .await
-            .map_err(|source| NodeError::Io { what: "spool".into(), source })?;
-        let mut headers: Vec<(&str, String)> = extra_headers.iter().map(|(k, v)| (k.as_str(), v.clone())).collect();
+            .map_err(|source| NodeError::Io {
+                what: "spool".into(),
+                source,
+            })?;
+        let mut headers: Vec<(&str, String)> = extra_headers
+            .iter()
+            .map(|(k, v)| (k.as_str(), v.clone()))
+            .collect();
         headers.push(("content-length", length.to_string()));
-        let response =
-            crate::http_client::send(hyper::Method::PUT, url, &headers, body, tls, crate::tarball::TRANSFER_LIMIT)
-                .await
-                .map_err(|e| NodeError::TransferBroke { what: "uploading the archive", source: e.into() })?;
+        let response = crate::http_client::send(
+            hyper::Method::PUT,
+            url,
+            &headers,
+            body,
+            tls,
+            crate::tarball::TRANSFER_LIMIT,
+        )
+        .await
+        .map_err(|e| NodeError::TransferBroke {
+            what: "uploading the archive",
+            source: e.into(),
+        })?;
         if !response.status().is_success() {
             let status = response.status();
             // A few bytes, but a store that stops sending them would hold the export, and the
@@ -153,7 +187,10 @@ impl Manager {
                 .ok()
                 .and_then(Result::ok)
                 .unwrap_or_default();
-            return Err(NodeError::Transfer(format!("the store refused the upload: {}", store_refusal(status, &text))));
+            return Err(NodeError::Transfer(format!(
+                "the store refused the upload: {}",
+                store_refusal(status, &text)
+            )));
         }
         Ok((packed, None))
     }
@@ -176,7 +213,11 @@ impl Manager {
         // Opposing forks take the same two locks in the same order. An ordinary restore,
         // including a fork from the target's own snapshot, needs only its target's lock.
         let first = self.lock_for((&id).min(from)).lock_owned().await;
-        let second = if from != &id { Some(self.lock_for((&id).max(from)).lock_owned().await) } else { None };
+        let second = if from != &id {
+            Some(self.lock_for((&id).max(from)).lock_owned().await)
+        } else {
+            None
+        };
         let local = !matches!(source, RestoreSource::Url { .. });
         let own = self.clone();
         let restore = async move {
@@ -219,7 +260,10 @@ impl Manager {
             return Ok(completed);
         }
         let running = observed.as_ref().is_some_and(|i| {
-            matches!(i.status, ContainerStatus::Running | ContainerStatus::Restarting | ContainerStatus::Paused)
+            matches!(
+                i.status,
+                ContainerStatus::Running | ContainerStatus::Restarting | ContainerStatus::Paused
+            )
         });
         if running {
             return Err(NodeError::Conflict {
@@ -232,15 +276,22 @@ impl Manager {
         self.settle_restore(id).await?;
         let owner = self.data_owner(id)?;
         let made = match &source {
-            RestoreSource::Url { url, sha256 } => self.unpack_from(id, url, sha256.as_deref(), &restoring, owner).await,
-            RestoreSource::Snapshot(snapshot) => self.copy_from_snapshot(id, id, snapshot, &restoring, owner).await,
+            RestoreSource::Url { url, sha256 } => {
+                self.unpack_from(id, url, sha256.as_deref(), &restoring, owner)
+                    .await
+            }
+            RestoreSource::Snapshot(snapshot) => {
+                self.copy_from_snapshot(id, id, snapshot, &restoring, owner)
+                    .await
+            }
             RestoreSource::Fork(fork) => {
                 if let Some(target) = observed.as_ref()
                     && let Some(response) = self.fork_with_memory(id, &record, fork, target).await?
                 {
                     return Ok(response);
                 }
-                self.copy_from_snapshot(id, &fork.workload, &fork.snapshot, &restoring, owner).await
+                self.copy_from_snapshot(id, &fork.workload, &fork.snapshot, &restoring, owner)
+                    .await
             }
         };
         let made = match made {
@@ -317,27 +368,42 @@ impl Manager {
             Duration::from_hours(1),
         )
         .await
-        .map_err(|e| NodeError::TransferBroke { what: "downloading the archive", source: e.into() })?;
+        .map_err(|e| NodeError::TransferBroke {
+            what: "downloading the archive",
+            source: e.into(),
+        })?;
         if !response.status().is_success() {
-            return Err(NodeError::Transfer(format!("the store answered HTTP {}", response.status())));
+            return Err(NodeError::Transfer(format!(
+                "the store answered HTTP {}",
+                response.status()
+            )));
         }
-        let announced =
-            response.headers().get(hyper::header::CONTENT_LENGTH).and_then(|v| v.to_str().ok()?.parse().ok());
+        let announced = response
+            .headers()
+            .get(hyper::header::CONTENT_LENGTH)
+            .and_then(|v| v.to_str().ok()?.parse().ok());
         if let Some(length) = announced {
             self.admit_disk(length, "the archive's download")?;
         }
         let spool_dir = self.store.spool_dir();
-        std::fs::create_dir_all(&spool_dir).map_err(|source| NodeError::Io { what: "spool".into(), source })?;
+        std::fs::create_dir_all(&spool_dir).map_err(|source| NodeError::Io {
+            what: "spool".into(),
+            source,
+        })?;
         let spool = spool_dir.join(format!("{id}-{}.tar.gz", uuid::Uuid::new_v4()));
         let _cleanup = RemoveOnDrop(spool.clone());
         let (sha256, size_bytes) = self.spool(response.into_body(), &spool).await?;
         if let Some(expected) = expected
             && !expected.eq_ignore_ascii_case(&sha256)
         {
-            return Err(NodeError::ChecksumMismatch { expected: expected.to_owned(), actual: sha256 });
+            return Err(NodeError::ChecksumMismatch {
+                expected: expected.to_owned(),
+                actual: sha256,
+            });
         }
         let unpacked = {
-            let (spool, into, beside) = (spool.clone(), into.to_owned(), self.store.workload_dir(id));
+            let (spool, into, beside) =
+                (spool.clone(), into.to_owned(), self.store.workload_dir(id));
             let mut watch = self.floor_watch();
             blocking(move || {
                 // On disk before anything calls it complete (`Store::swap_in_restored`).
@@ -383,13 +449,19 @@ impl Manager {
             blocking(move || {
                 let _idle = crate::priority::Idle::enter();
                 let mut file = crate::tarball::Hashing::new(
-                    std::fs::File::create(&spool).map_err(|source| NodeError::Io { what: "spool".into(), source })?,
+                    std::fs::File::create(&spool).map_err(|source| NodeError::Io {
+                        what: "spool".into(),
+                        source,
+                    })?,
                 );
                 while let Some(data) = landed.blocking_recv() {
-                    file.write_all(&data).map_err(|e| write_failed("spool", e))?;
+                    file.write_all(&data)
+                        .map_err(|e| write_failed("spool", e))?;
                     watch.wrote(file.bytes())?;
                     if file.bytes() > crate::tarball::MAX_UNPACKED_BYTES {
-                        return Err(NodeError::InvalidArchive("the archive is larger than any world".into()));
+                        return Err(NodeError::InvalidArchive(
+                            "the archive is larger than any world".into(),
+                        ));
                     }
                 }
                 let (spooled, sha256, size_bytes) = file.finish();
@@ -410,13 +482,17 @@ impl Manager {
             NodeError::Transfer(format!("downloading the archive: {why}"))
         };
         let receiving = async move {
-            while let Some(frame) =
-                tokio::time::timeout_at(deadline.min(tokio::time::Instant::now() + idle), body.frame())
-                    .await
-                    .map_err(stalled)?
+            while let Some(frame) = tokio::time::timeout_at(
+                deadline.min(tokio::time::Instant::now() + idle),
+                body.frame(),
+            )
+            .await
+            .map_err(stalled)?
             {
-                let frame = frame
-                    .map_err(|e| NodeError::TransferBroke { what: "downloading the archive", source: e.into() })?;
+                let frame = frame.map_err(|e| NodeError::TransferBroke {
+                    what: "downloading the archive",
+                    source: e.into(),
+                })?;
                 // A closed channel means the writer stopped, and says why below.
                 if let Ok(data) = frame.into_data()
                     && frames.send(data).await.is_err()
@@ -442,8 +518,10 @@ impl Manager {
         into: &std::path::Path,
         owner: (u32, u32),
     ) -> Result<RestoreResponse, NodeError> {
-        let view =
-            self.store.snapshot(of, snapshot).ok_or_else(|| NodeError::SnapshotNotFound(snapshot.to_string()))?;
+        let view = self
+            .store
+            .snapshot(of, snapshot)
+            .ok_or_else(|| NodeError::SnapshotNotFound(snapshot.to_string()))?;
         // Its full size, even where the copy shares blocks (see `snapshot_locked`).
         self.admit_disk(view.size_bytes, "restoring the snapshot")?;
         let from = self.store.snapshot_dir(of, snapshot).join("data");
@@ -487,7 +565,10 @@ impl Manager {
 /// refuse it only once it had it all, and every retry would send it all again.
 fn one_put(size_bytes: u64, limit_bytes: u64) -> Result<(), NodeError> {
     if size_bytes > limit_bytes {
-        return Err(NodeError::ArchiveTooLarge { size_bytes, limit_bytes });
+        return Err(NodeError::ArchiveTooLarge {
+            size_bytes,
+            limit_bytes,
+        });
     }
     Ok(())
 }
@@ -512,7 +593,10 @@ async fn put_parts(
 ) -> Result<Vec<PutPart>, NodeError> {
     let needed = crate::tarball::parts_needed(size, parts.part_size);
     if needed > parts.urls.len() as u64 {
-        return Err(NodeError::ArchiveTooLarge { size_bytes: size, limit_bytes: parts.capacity() });
+        return Err(NodeError::ArchiveTooLarge {
+            size_bytes: size,
+            limit_bytes: parts.capacity(),
+        });
     }
     let mut put = Vec::with_capacity(needed as usize);
     for (index, url) in parts.urls.iter().take(needed as usize).enumerate() {
@@ -523,14 +607,26 @@ async fn put_parts(
         let mut tries = 0;
         let etag = loop {
             tries += 1;
-            match put_part(spool, url, &parts.headers, offset, length, tls.clone(), idle).await {
+            match put_part(
+                spool,
+                url,
+                &parts.headers,
+                offset,
+                length,
+                tls.clone(),
+                idle,
+            )
+            .await
+            {
                 Ok(etag) => break etag,
                 Err((message, transient)) if transient && tries < PART_TRIES => {
                     tracing::warn!(part = number, of = needed, error = %message, "sending a part again");
                     tokio::time::sleep(Duration::from_secs(u64::from(tries))).await;
                 }
                 Err((message, _)) => {
-                    return Err(NodeError::Transfer(format!("uploading part {number} of {needed}: {message}")));
+                    return Err(NodeError::Transfer(format!(
+                        "uploading part {number} of {needed}: {message}"
+                    )));
                 }
             }
         };
@@ -553,27 +649,49 @@ async fn put_part(
     let body = crate::http_client::file_range_body(spool, offset, length)
         .await
         .map_err(|e| (format!("reading the spool: {e}"), false))?;
-    let mut headers: Vec<(&str, String)> = extra_headers.iter().map(|(k, v)| (k.as_str(), v.clone())).collect();
+    let mut headers: Vec<(&str, String)> = extra_headers
+        .iter()
+        .map(|(k, v)| (k.as_str(), v.clone()))
+        .collect();
     headers.push(("content-length", length.to_string()));
-    let response =
-        crate::http_client::send(hyper::Method::PUT, url, &headers, body, tls, crate::tarball::TRANSFER_LIMIT)
-            .await
-            .map_err(|e| (e.to_string(), e.is_transient()))?;
+    let response = crate::http_client::send(
+        hyper::Method::PUT,
+        url,
+        &headers,
+        body,
+        tls,
+        crate::tarball::TRANSFER_LIMIT,
+    )
+    .await
+    .map_err(|e| (e.to_string(), e.is_transient()))?;
     let status = response.status();
-    let etag = response.headers().get(hyper::header::ETAG).and_then(|v| v.to_str().ok()).map(str::to_owned);
+    let etag = response
+        .headers()
+        .get(hyper::header::ETAG)
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_owned);
     // A few bytes, but a store that stops sending them would hold the export forever: a stall is
     // a part the store failed to take, and it is sent again like one.
     let text = tokio::time::timeout(idle, crate::http_client::read_body(response, 4096))
         .await
-        .map_err(|_| (format!("the store's answer stopped: nothing arrived for {idle:?}"), true))?
+        .map_err(|_| {
+            (
+                format!("the store's answer stopped: nothing arrived for {idle:?}"),
+                true,
+            )
+        })?
         .unwrap_or_default();
     if !status.is_success() {
         let transient = status.is_server_error()
             || status == hyper::StatusCode::TOO_MANY_REQUESTS
             || status == hyper::StatusCode::REQUEST_TIMEOUT;
-        return Err((format!("the store refused it: {}", store_refusal(status, &text)), transient));
+        return Err((
+            format!("the store refused it: {}", store_refusal(status, &text)),
+            transient,
+        ));
     }
-    etag.filter(|e| !e.is_empty()).ok_or_else(|| ("the store answered without an ETag".to_owned(), false))
+    etag.filter(|e| !e.is_empty())
+        .ok_or_else(|| ("the store answered without an ETag".to_owned(), false))
 }
 
 /// Where an S3 error response names what went wrong: its `Code` element (Amazon S3 API Reference,
@@ -588,11 +706,15 @@ const STORE_ERROR_CODE_MAX: usize = 64;
 fn store_refusal(status: hyper::StatusCode, body: &[u8]) -> String {
     let text = String::from_utf8_lossy(body);
     let (open, close) = STORE_ERROR_CODE;
-    let code = text.split_once(open).and_then(|(_, rest)| rest.split_once(close)).map(|(code, _)| code.trim()).filter(
-        |code| {
-            !code.is_empty() && code.len() <= STORE_ERROR_CODE_MAX && code.bytes().all(|b| b.is_ascii_alphanumeric())
-        },
-    );
+    let code = text
+        .split_once(open)
+        .and_then(|(_, rest)| rest.split_once(close))
+        .map(|(code, _)| code.trim())
+        .filter(|code| {
+            !code.is_empty()
+                && code.len() <= STORE_ERROR_CODE_MAX
+                && code.bytes().all(|b| b.is_ascii_alphanumeric())
+        });
     match code {
         Some(code) => format!("HTTP {status} ({code})"),
         None => format!("HTTP {status}"),
@@ -605,7 +727,10 @@ fn write_failed(what: &str, e: std::io::Error) -> NodeError {
     if e.kind() == std::io::ErrorKind::StorageFull {
         NodeError::InsufficientDisk(format!("{what}: {e}"))
     } else {
-        NodeError::Io { what: what.to_owned(), source: e }
+        NodeError::Io {
+            what: what.to_owned(),
+            source: e,
+        }
     }
 }
 
@@ -630,11 +755,16 @@ impl Drop for RemoveOnDrop {
 /// TLS for a presigned URL: none for http (a local store), the system's roots for https.
 fn tls_for(url: &str) -> Result<Option<Arc<rustls::ClientConfig>>, NodeError> {
     if url.starts_with("https://") {
-        crate::http_client::public_tls().map(Some).map_err(NodeError::Transfer)
+        crate::http_client::public_tls()
+            .map(Some)
+            .map_err(NodeError::Transfer)
     } else if url.starts_with("http://") {
         Ok(None)
     } else {
-        Err(NodeError::Invalid(vec![FieldError { field: "url".into(), problem: "must be an http(s) URL".into() }]))
+        Err(NodeError::Invalid(vec![FieldError {
+            field: "url".into(),
+            problem: "must be an http(s) URL".into(),
+        }]))
     }
 }
 
@@ -643,11 +773,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_copy_the_floor_or_a_full_disk_stopped_is_insufficient_disk_and_any_other_failure_internal() {
-        let refused = crate::tree::NoRoom::ask(&mut |_| Err("only 3 MB free".into()), 1).unwrap_err();
-        assert!(matches!(copy_failed("copying", refused), NodeError::InsufficientDisk(m) if m == "only 3 MB free"));
+    fn a_copy_the_floor_or_a_full_disk_stopped_is_insufficient_disk_and_any_other_failure_internal()
+    {
+        let refused =
+            crate::tree::NoRoom::ask(&mut |_| Err("only 3 MB free".into()), 1).unwrap_err();
+        assert!(
+            matches!(copy_failed("copying", refused), NodeError::InsufficientDisk(m) if m == "only 3 MB free")
+        );
         let full = std::io::Error::from(std::io::ErrorKind::StorageFull);
-        assert!(matches!(copy_failed("copying", full), NodeError::InsufficientDisk(_)));
+        assert!(matches!(
+            copy_failed("copying", full),
+            NodeError::InsufficientDisk(_)
+        ));
         let eio = std::io::Error::from_raw_os_error(libc::EIO);
         let said = format!("copying: {eio}");
         let failed = copy_failed("copying", eio);
@@ -660,7 +797,10 @@ mod tests {
         let sentinel = "inert-sentinel-7f3a";
         let refused = hyper::StatusCode::INTERNAL_SERVER_ERROR;
         let s3 = format!("<Error><Code>InternalError</Code><Message>{sentinel}</Message></Error>");
-        assert_eq!(store_refusal(refused, s3.as_bytes()), format!("HTTP {refused} (InternalError)"));
+        assert_eq!(
+            store_refusal(refused, s3.as_bytes()),
+            format!("HTTP {refused} (InternalError)")
+        );
         let long = "A".repeat(STORE_ERROR_CODE_MAX + 1);
         for body in [
             sentinel.to_owned(),
@@ -674,13 +814,20 @@ mod tests {
             assert_eq!(told, format!("HTTP {refused}"), "{body}");
             assert!(!told.contains(sentinel));
         }
-        assert_eq!(store_refusal(refused, b"\xff\xfe"), format!("HTTP {refused}"));
+        assert_eq!(
+            store_refusal(refused, b"\xff\xfe"),
+            format!("HTTP {refused}")
+        );
     }
 
     #[test]
     fn an_archive_one_put_cant_carry_is_refused_before_it_is_sent() {
         let limit = crate::protocol::MAX_SINGLE_PUT_BYTES;
-        assert_eq!(crate::config::TransferConfig::default().max_put_bytes(), limit, "the default is R2's");
+        assert_eq!(
+            crate::config::TransferConfig::default().max_put_bytes(),
+            limit,
+            "the default is R2's"
+        );
         assert!(one_put(limit, limit).is_ok());
         let err = one_put(limit + 1, limit).unwrap_err();
         assert!(

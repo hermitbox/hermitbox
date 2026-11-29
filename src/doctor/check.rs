@@ -30,19 +30,48 @@ pub struct Check {
 
 impl Check {
     pub(crate) fn pass(name: &'static str, detail: impl Into<String>) -> Self {
-        Self { name, status: Status::Pass, detail: detail.into(), fix: None, gates_start: false }
+        Self {
+            name,
+            status: Status::Pass,
+            detail: detail.into(),
+            fix: None,
+            gates_start: false,
+        }
     }
 
-    pub(crate) fn warn(name: &'static str, detail: impl Into<String>, fix: impl Into<String>) -> Self {
-        Self { name, status: Status::Warn, detail: detail.into(), fix: Some(fix.into()), gates_start: false }
+    pub(crate) fn warn(
+        name: &'static str,
+        detail: impl Into<String>,
+        fix: impl Into<String>,
+    ) -> Self {
+        Self {
+            name,
+            status: Status::Warn,
+            detail: detail.into(),
+            fix: Some(fix.into()),
+            gates_start: false,
+        }
     }
 
-    pub(crate) fn fail(name: &'static str, detail: impl Into<String>, fix: impl Into<String>) -> Self {
-        Self { name, status: Status::Fail, detail: detail.into(), fix: Some(fix.into()), gates_start: false }
+    pub(crate) fn fail(
+        name: &'static str,
+        detail: impl Into<String>,
+        fix: impl Into<String>,
+    ) -> Self {
+        Self {
+            name,
+            status: Status::Fail,
+            detail: detail.into(),
+            fix: Some(fix.into()),
+            gates_start: false,
+        }
     }
 
     /// Marks a check whose failure keeps hermitboxd from starting.
     pub(crate) fn gating(self) -> Self {
-        Self { gates_start: true, ..self }
+        Self {
+            gates_start: true,
+            ..self
+        }
     }
 }

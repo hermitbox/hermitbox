@@ -34,30 +34,52 @@ export function containerBridge(
           idempotencyKey: `celld:${cell}`,
           image: options.image,
           idle: options.idle,
-          ports: [{ name: 'http', port: options.port, protocol: 'tcp', audience: 'private' }],
+          ports: [
+            {
+              name: 'http',
+              port: options.port,
+              protocol: 'tcp',
+              audience: 'private',
+            },
+          ],
         })
       ).toJSON(),
     )
   })
   app.post('/containers/:id/sleep', async (c) =>
-    c.json({ sandbox: await (await client.sandbox(c.req.param('id'), { wake: false })).sleep() }),
+    c.json({
+      sandbox: await (
+        await client.sandbox(c.req.param('id'), { wake: false })
+      ).sleep(),
+    }),
   )
   app.delete('/containers/:id', async (c) =>
-    c.json(await (await client.sandbox(c.req.param('id'), { wake: false })).delete()),
+    c.json(
+      await (await client.sandbox(c.req.param('id'), { wake: false })).delete(),
+    ),
   )
   app.all('/containers/:id/fetch/*', async (c) => {
     const id = c.req.param('id')
     await (await client.sandbox(id, { wake: false })).wake()
-    const endpoint = (await (await client.sandbox(id, { wake: false })).endpoints()).find(
-      (p) => p.name === 'http',
-    )
-    if (!endpoint) return c.json({ error: 'no HTTP port' }, StatusCodes.SERVICE_UNAVAILABLE)
-    const host = endpoint.host.includes(':') ? `[${endpoint.host}]` : endpoint.host
+    const endpoint = (
+      await (await client.sandbox(id, { wake: false })).endpoints()
+    ).find((p) => p.name === 'http')
+    if (!endpoint)
+      return c.json({ error: 'no HTTP port' }, StatusCodes.SERVICE_UNAVAILABLE)
+    const host = endpoint.host.includes(':')
+      ? `[${endpoint.host}]`
+      : endpoint.host
     const suffix = c.req.path.split('/fetch/').slice(1).join('/fetch/')
     const url = new URL(`http://${host}:${endpoint.port}/${suffix}`)
     url.search = new URL(c.req.url).search
     const headers = new Headers(c.req.raw.headers)
-    for (const key of ['authorization', 'host', 'connection', 'transfer-encoding']) headers.delete(key)
+    for (const key of [
+      'authorization',
+      'host',
+      'connection',
+      'transfer-encoding',
+    ])
+      headers.delete(key)
     return (options.send ?? fetch)(url, {
       method: c.req.method,
       headers,

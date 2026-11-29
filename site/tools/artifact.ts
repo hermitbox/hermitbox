@@ -34,7 +34,8 @@ export function files(directory: string, prefix = ''): string[] {
     .flatMap((name) => {
       const file = join(prefix, name)
       const stat = lstatSync(join(directory, file))
-      if (stat.isSymbolicLink()) throw new Error(`Static artifact contains symlink: ${file}`)
+      if (stat.isSymbolicLink())
+        throw new Error(`Static artifact contains symlink: ${file}`)
       return stat.isDirectory() ? files(directory, file) : [file]
     })
 }
@@ -50,10 +51,17 @@ export function fileDigests(directory: string) {
   )
 }
 
-export function verifyArtifact(directory: string, expected: Record<string, string>) {
+export function verifyArtifact(
+  directory: string,
+  expected: Record<string, string>,
+) {
   const actual = fileDigests(directory)
-  if (Object.keys(actual).sort().join('\n') !== Object.keys(expected).sort().join('\n'))
+  if (
+    Object.keys(actual).sort().join('\n') !==
+    Object.keys(expected).sort().join('\n')
+  )
     throw new Error('Static artifact file inventory changed')
   for (const [file, digest] of Object.entries(expected))
-    if (actual[file] !== digest) throw new Error(`Static artifact content changed: ${file}`)
+    if (actual[file] !== digest)
+      throw new Error(`Static artifact content changed: ${file}`)
 }

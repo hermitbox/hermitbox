@@ -13,9 +13,14 @@ test('one connection switches between control and agent requests', async () => {
     hostname: '127.0.0.1',
     port: 0,
     fetch: (request) => {
-      authorization.push(request.headers.get('authorization') === 'Bearer project-key')
+      authorization.push(
+        request.headers.get('authorization') === 'Bearer project-key',
+      )
       return new Response('control', {
-        headers: { connection: 'close, x-upstream-only', 'x-upstream-only': 'private-hop' },
+        headers: {
+          connection: 'close, x-upstream-only',
+          'x-upstream-only': 'private-hop',
+        },
       })
     },
   })
@@ -43,7 +48,9 @@ test('one connection switches between control and agent requests', async () => {
     })
   try {
     expect(await get('/v1/sandboxes', 'project-key')).toBe('control')
-    expect(JSON.parse(await get('/sandboxes/one/_hermitbox/health', c.token()))).toEqual({ status: 'ok' })
+    expect(
+      JSON.parse(await get('/sandboxes/one/_hermitbox/health', c.token())),
+    ).toEqual({ status: 'ok' })
     expect(await get('/v1/sandboxes', 'project-key')).toBe('control')
     expect(connections.size).toBe(1)
     expect(authorization).toEqual([true, true])
@@ -72,11 +79,16 @@ test('relay preserves encoded response bytes and representation headers', async 
   })
   c.proxy.useControl(upstream.url.toString())
   try {
-    const response = await fetch(`${c.url.split('/sandboxes/')[0]}/v1/encoded`, { decompress: false })
+    const response = await fetch(
+      `${c.url.split('/sandboxes/')[0]}/v1/encoded`,
+      { decompress: false },
+    )
     expect(response.headers.get('content-encoding')).toBe('gzip')
     expect(response.headers.get('content-length')).toBe(String(encoded.length))
     expect(response.headers.get('x-upstream-only')).toBeNull()
-    expect(new Uint8Array(await response.arrayBuffer())).toEqual(new Uint8Array(encoded))
+    expect(new Uint8Array(await response.arrayBuffer())).toEqual(
+      new Uint8Array(encoded),
+    )
   } finally {
     c.close()
     upstream.stop(true)

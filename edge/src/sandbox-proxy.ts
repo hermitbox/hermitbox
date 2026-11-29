@@ -10,13 +10,21 @@ import { StatusCodes } from 'http-status-codes'
 import WebSocket from 'ws'
 import { SECOND_MS } from '../../control/src/durations.ts'
 import { AGENT_ROUTE_PORT } from '../../control/src/edge-headers.ts'
-import { recordHttpResult, ServiceTracing } from '../../control/src/service-tracing.ts'
+import {
+  recordHttpResult,
+  ServiceTracing,
+} from '../../control/src/service-tracing.ts'
 import { WELCOME_DETAILS_PATH } from '../../control/src/welcome-path.ts'
 import nodeSchema from '../../openapi/node-writes.openapi.json'
 import type { Hold } from './hold.ts'
 import { responseHeaders } from './response-headers.ts'
 import type { RouteTable } from './routes.ts'
-import { fileToken, requestToken, routeCapability, sandboxToken } from './sandbox-token.ts'
+import {
+  fileToken,
+  requestToken,
+  routeCapability,
+  sandboxToken,
+} from './sandbox-token.ts'
 import type { EdgeRoute } from './wire.ts'
 
 type Port = { port: number; slot: number; url: string }
@@ -35,10 +43,18 @@ class ReadinessFailure extends Error {
   }
 }
 export class SandboxProxy {
-  readonly ports = new Map<string, { key: string; revision: number; ports: Port[] }>()
+  readonly ports = new Map<
+    string,
+    { key: string; revision: number; ports: Port[] }
+  >()
   readonly pending = new Map<
     string,
-    { key: string; revision: number; destination: string; work: Promise<Port[]> }
+    {
+      key: string
+      revision: number
+      destination: string
+      work: Promise<Port[]>
+    }
   >()
   readonly server: ReturnType<typeof Bun.serve<SocketState>>
   private managedServer?: ReturnType<typeof Bun.serve<SocketState>>
@@ -114,7 +130,13 @@ export class SandboxProxy {
     } satisfies Bun.Serve.Options<SocketState, never>
     return unix
       ? Bun.serve<SocketState>({ ...options, unix })
-      : Bun.serve<SocketState>({ ...options, tls, hostname: '127.0.0.1', port: 0, idleTimeout: 0 })
+      : Bun.serve<SocketState>({
+          ...options,
+          tls,
+          hostname: '127.0.0.1',
+          port: 0,
+          idleTimeout: 0,
+        })
   }
   destination(tls = false) {
     const server = tls ? this.tlsServer : this.server
@@ -128,15 +150,22 @@ export class SandboxProxy {
   }
 
   match(host: string, path: string): EdgeRoute | undefined {
-    const alias = /^\/sandboxes\/([^/]+)\/(?:_hermitbox|ports\/\d+)(?:\/|$)/.exec(path)
+    const alias =
+      /^\/sandboxes\/([^/]+)\/(?:_hermitbox|ports\/\d+)(?:\/|$)/.exec(path)
     if (alias) return this.table.held.get(`${alias[1]}:${AGENT_ROUTE_PORT}`)
     const agents = [...this.table.held.values()].filter((route) => route.agent)
-    const direct = agents.find((route) => route.hostname === host && path.startsWith('/_hermitbox/'))
-    return direct ?? agents.find((route) => this.portFromHost(host, route) !== undefined)
+    const direct = agents.find(
+      (route) => route.hostname === host && path.startsWith('/_hermitbox/'),
+    )
+    return (
+      direct ??
+      agents.find((route) => this.portFromHost(host, route) !== undefined)
+    )
   }
   private portFromHost(host: string, route: EdgeRoute) {
     const suffix = route.hostname.slice(route.sandbox.length)
-    if (!host.startsWith(`${route.sandbox}-`) || !host.endsWith(suffix)) return undefined
+    if (!host.startsWith(`${route.sandbox}-`) || !host.endsWith(suffix))
+      return undefined
     const text = host.slice(route.sandbox.length + 1, -suffix.length)
     return /^\d+$/.test(text) ? Number(text) : undefined
   }
@@ -153,12 +182,18 @@ export class SandboxProxy {
   }
   private async exposed(
     route: EdgeRoute,
-    { awakeDestination, sandboxCapability }: { awakeDestination?: string; sandboxCapability?: string } = {},
+    {
+      awakeDestination,
+      sandboxCapability,
+    }: { awakeDestination?: string; sandboxCapability?: string } = {},
   ): Promise<Port[]> {
     const key = this.key(route),
       cached = this.ports.get(route.sandbox)
     const revision = route.agent?.manifest.portRevision ?? 0
-    const known = cached?.key === key && cached.revision >= revision ? cached.ports : undefined
+    const known =
+      cached?.key === key && cached.revision >= revision
+        ? cached.ports
+        : undefined
     if (known) return known
     const capability = sandboxCapability ?? routeCapability(route)
     if ((route.state && !awakeDestination) || !capability)
@@ -174,17 +209,27 @@ export class SandboxProxy {
       )
     const pending = this.pending.get(route.sandbox)
     const destination = awakeDestination ?? route.destination
-    if (pending?.key === key && pending.revision === revision && pending.destination === destination)
+    if (
+      pending?.key === key &&
+      pending.revision === revision &&
+      pending.destination === destination
+    )
       return pending.work
     const work: Promise<Port[]> = Promise.resolve()
       .then(async () => {
         const response = await fetch(`http://${destination}/_hermitbox/ports`, {
-          headers: { ...this.tracing.headers(), authorization: `Bearer ${capability}` },
+          headers: {
+            ...this.tracing.headers(),
+            authorization: `Bearer ${capability}`,
+          },
           signal: AbortSignal.timeout(5 * SECOND_MS),
           redirect: 'manual',
         })
         if (!response.ok) return []
-        const body = (await response.json()) as { ports: Port[]; revision?: number }
+        const body = (await response.json()) as {
+          ports: Port[]
+          revision?: number
+        }
         const ports = this.validPorts(body.ports, route)
         const received = body.revision ?? 0
         if (
@@ -194,12 +239,14 @@ export class SandboxProxy {
         )
           return []
         const current = this.ports.get(route.sandbox)
-        if (current?.key === key && current.revision > received) return current.ports
+        if (current?.key === key && current.revision > received)
+          return current.ports
         this.ports.set(route.sandbox, { key, ports, revision: received })
         return ports
       })
       .finally(() => {
-        if (this.pending.get(route.sandbox)?.work === work) this.pending.delete(route.sandbox)
+        if (this.pending.get(route.sandbox)?.work === work)
+          this.pending.delete(route.sandbox)
       })
     this.pending.set(route.sandbox, { key, revision, destination, work })
     return work
@@ -219,11 +266,17 @@ export class SandboxProxy {
     let last = 'no response'
     while (!signal.aborted) {
       try {
-        const response = await fetch(`http://${destination}/_hermitbox/health`, {
-          headers: { ...this.tracing.headers(), authorization: `Bearer ${token}` },
-          signal,
-          redirect: 'manual',
-        })
+        const response = await fetch(
+          `http://${destination}/_hermitbox/health`,
+          {
+            headers: {
+              ...this.tracing.headers(),
+              authorization: `Bearer ${token}`,
+            },
+            signal,
+            redirect: 'manual',
+          },
+        )
         last = String(response.status)
         await response.body?.cancel()
         if (response.ok) return
@@ -250,10 +303,15 @@ export class SandboxProxy {
     console.error('Agent relay failed', {
       traceId: this.tracing.traceId,
       kind: error instanceof ReadinessFailure ? error.last : error.name,
-      code: 'code' in error && /^[A-Z_]+$/.test(String(error.code)) ? error.code : undefined,
+      code:
+        'code' in error && /^[A-Z_]+$/.test(String(error.code))
+          ? error.code
+          : undefined,
       frames: error.stack?.split('\n').slice(1, 4),
     })
-    return new Response('Agent unavailable', { status: StatusCodes.BAD_GATEWAY })
+    return new Response('Agent unavailable', {
+      status: StatusCodes.BAD_GATEWAY,
+    })
   }
 
   async fetch(
@@ -265,7 +323,9 @@ export class SandboxProxy {
       try {
         response = await this.relay(request, server)
       } catch (error) {
-        response = this.relayFailure(error instanceof Error ? error : new Error('Relay failed'))
+        response = this.relayFailure(
+          error instanceof Error ? error : new Error('Relay failed'),
+        )
       }
       recordHttpResult(
         span,
@@ -295,54 +355,101 @@ export class SandboxProxy {
           url.pathname === '/healthz')
       ) {
         const headers = this.forwardedHeaders(request.headers)
-        for (const name of ['host', 'connection', 'transfer-encoding', 'content-length']) headers.delete(name)
-        const response = await fetch(`${this.control}${url.pathname}${url.search}`, {
-          method: request.method,
-          headers,
-          body: ['GET', 'HEAD'].includes(request.method) ? undefined : request.body,
-          signal: request.signal,
-          redirect: 'manual',
-          decompress: false,
-        })
+        for (const name of [
+          'host',
+          'connection',
+          'transfer-encoding',
+          'content-length',
+        ])
+          headers.delete(name)
+        const response = await fetch(
+          `${this.control}${url.pathname}${url.search}`,
+          {
+            method: request.method,
+            headers,
+            body: ['GET', 'HEAD'].includes(request.method)
+              ? undefined
+              : request.body,
+            signal: request.signal,
+            redirect: 'manual',
+            decompress: false,
+          },
+        )
         return new Response(response.body, {
           status: response.status,
           statusText: response.statusText,
           headers: responseHeaders(response.headers),
         })
       }
-      return new Response('No such sandbox route', { status: StatusCodes.NOT_FOUND })
+      return new Response('No such sandbox route', {
+        status: StatusCodes.NOT_FOUND,
+      })
     }
-    const publicAlias = new RegExp(`^/sandboxes/${route.sandbox}/ports/(\\d+)(/|$)`).exec(url.pathname)
-    const exposedPort = publicAlias ? Number(publicAlias[1]) : this.portFromHost(host, route)
+    const publicAlias = new RegExp(
+      `^/sandboxes/${route.sandbox}/ports/(\\d+)(/|$)`,
+    ).exec(url.pathname)
+    const exposedPort = publicAlias
+      ? Number(publicAlias[1])
+      : this.portFromHost(host, route)
     const alias = `/sandboxes/${route.sandbox}`
     const prefix = publicAlias ? `${alias}/ports/${publicAlias[1]}` : alias
-    const path = url.pathname.startsWith(prefix) ? url.pathname.slice(prefix.length) || '/' : url.pathname
+    const path = url.pathname.startsWith(prefix)
+      ? url.pathname.slice(prefix.length) || '/'
+      : url.pathname
     const token = requestToken(request)
     const claims = sandboxToken(token, route)
-    if (exposedPort === undefined && claims?.scope !== 'sandbox' && !fileToken(claims, request, path))
-      return new Response('Sandbox token refused', { status: StatusCodes.UNAUTHORIZED })
-    const ssh = exposedPort === undefined ? /^\/_hermitbox\/ssh\/([^/]+)\/connect$/.exec(path) : null
-    const lease = ssh ? this.table.held.get(`${route.sandbox}:ssh-${ssh[1]}`) : undefined
-    if (ssh && (!lease?.ssh || lease.ssh.session !== ssh[1] || lease.epoch !== route.epoch))
+    if (
+      exposedPort === undefined &&
+      claims?.scope !== 'sandbox' &&
+      !fileToken(claims, request, path)
+    )
+      return new Response('Sandbox token refused', {
+        status: StatusCodes.UNAUTHORIZED,
+      })
+    const ssh =
+      exposedPort === undefined
+        ? /^\/_hermitbox\/ssh\/([^/]+)\/connect$/.exec(path)
+        : null
+    const lease = ssh
+      ? this.table.held.get(`${route.sandbox}:ssh-${ssh[1]}`)
+      : undefined
+    if (
+      ssh &&
+      (!lease?.ssh ||
+        lease.ssh.session !== ssh[1] ||
+        lease.epoch !== route.epoch)
+    )
       return new Response('SSH lease unavailable', { status: StatusCodes.GONE })
     let destination = route.destination
     let forwardingRoute = route
     if (exposedPort !== undefined && route.state) {
       const ports = await this.exposed(route)
-      if (!this.currentPortRoute(route) || !ports.some((port) => port.port === exposedPort))
-        return new Response('Port is not exposed', { status: StatusCodes.NOT_FOUND })
+      if (
+        !this.currentPortRoute(route) ||
+        !ports.some((port) => port.port === exposedPort)
+      )
+        return new Response('Port is not exposed', {
+          status: StatusCodes.NOT_FOUND,
+        })
     }
-    const signal = AbortSignal.any([request.signal, AbortSignal.timeout(this.holdMs)])
+    const signal = AbortSignal.any([
+      request.signal,
+      AbortSignal.timeout(this.holdMs),
+    ])
     if (route.state) {
       const ready = await this.hold.ready(route, signal)
       if (exposedPort === undefined) destination = ready.destination
       // A new placement needs a new token and spare map, rather than forwarding a stale capability.
       if (ready.epoch !== route.epoch)
-        return new Response('Sandbox placement changed', { status: StatusCodes.CONFLICT })
+        return new Response('Sandbox placement changed', {
+          status: StatusCodes.CONFLICT,
+        })
       // Application and file credentials do not authorize agent health checks.
       const health =
         routeCapability(route) ??
-        (exposedPort === undefined && claims?.scope === 'sandbox' ? token : undefined)
+        (exposedPort === undefined && claims?.scope === 'sandbox'
+          ? token
+          : undefined)
       if (health) await this.ready(ready.destination, health, signal)
     }
     if (exposedPort !== undefined) {
@@ -352,21 +459,41 @@ export class SandboxProxy {
         held.epoch !== route.epoch ||
         held.agent.manifest.publicKey !== route.agent.manifest.publicKey
       )
-        return new Response('Sandbox placement changed', { status: StatusCodes.CONFLICT })
-      const port = (await this.exposed(held)).find((port) => port.port === exposedPort)
+        return new Response('Sandbox placement changed', {
+          status: StatusCodes.CONFLICT,
+        })
+      const port = (await this.exposed(held)).find(
+        (port) => port.port === exposedPort,
+      )
       if (!port || !this.currentPortRoute(held))
-        return new Response('Port is not exposed', { status: StatusCodes.NOT_FOUND })
+        return new Response('Port is not exposed', {
+          status: StatusCodes.NOT_FOUND,
+        })
       forwardingRoute = held
-      const spare = held.agent.manifest.spares.find((spare) => spare.port === port.slot)
+      const spare = held.agent.manifest.spares.find(
+        (spare) => spare.port === port.slot,
+      )
       destination = spare?.endpoints[0] ?? ''
       if (!destination)
-        return new Response('No spare destination', { status: StatusCodes.SERVICE_UNAVAILABLE })
+        return new Response('No spare destination', {
+          status: StatusCodes.SERVICE_UNAVAILABLE,
+        })
     }
     const headers = this.forwardedHeaders(request.headers)
-    for (const name of ['host', 'connection', 'transfer-encoding', 'content-length']) headers.delete(name)
-    if (exposedPort === undefined && token) headers.set('authorization', `Bearer ${token}`)
+    for (const name of [
+      'host',
+      'connection',
+      'transfer-encoding',
+      'content-length',
+    ])
+      headers.delete(name)
+    if (exposedPort === undefined && token)
+      headers.set('authorization', `Bearer ${token}`)
     if (exposedPort !== undefined) {
-      headers.set(nodeSchema['x-hermitbox-agent'].forwardHeader, String(exposedPort))
+      headers.set(
+        nodeSchema['x-hermitbox-agent'].forwardHeader,
+        String(exposedPort),
+      )
       // Each HTTP connection gets one verified target preface, removed by the agent.
       // Disable pooling here so a later request cannot pass that private header to the app.
       headers.set('connection', 'close')
@@ -375,7 +502,10 @@ export class SandboxProxy {
     const target = `http://${destination}${path}${url.search}`
     this.activity(forwardingRoute)
     if (request.headers.get('upgrade')?.toLowerCase() === 'websocket') {
-      if (!server) return new Response('Websocket upgrade unavailable', { status: StatusCodes.BAD_REQUEST })
+      if (!server)
+        return new Response('Websocket upgrade unavailable', {
+          status: StatusCodes.BAD_REQUEST,
+        })
       return this.websocket(
         request,
         server,
@@ -397,7 +527,9 @@ export class SandboxProxy {
       response = await fetch(target, {
         method: request.method,
         headers,
-        body: ['GET', 'HEAD'].includes(request.method) ? undefined : request.body,
+        body: ['GET', 'HEAD'].includes(request.method)
+          ? undefined
+          : request.body,
         signal: AbortSignal.any([request.signal, cancelled.signal]),
         redirect: 'manual',
         decompress: false,
@@ -412,7 +544,8 @@ export class SandboxProxy {
           path === '/_hermitbox/browser' ||
           path === '/_hermitbox/desktop' ||
           // MCP multiplexes port changes with other calls on the same endpoint.
-          (path === '/_hermitbox/mcp' && response.status === StatusCodes.OK))) ||
+          (path === '/_hermitbox/mcp' &&
+            response.status === StatusCodes.OK))) ||
       (request.method === 'DELETE' && /^\/_hermitbox\/ports\/[^/]+$/.test(path))
     if (
       exposedPort === undefined &&
@@ -429,7 +562,10 @@ export class SandboxProxy {
       try {
         // A usable route capability lets the next lookup refresh after an MCP call.
         if (path !== '/_hermitbox/mcp' || !routeCapability(route))
-          await this.exposed(route, { awakeDestination: destination, sandboxCapability: token })
+          await this.exposed(route, {
+            awakeDestination: destination,
+            sandboxCapability: token,
+          })
       } catch {
         // The agent already accepted the change. The optional refresh cannot undo it.
       }
@@ -491,7 +627,8 @@ export class SandboxProxy {
     )
     if (token) headers.authorization = `Bearer ${token}`
     if (targetPort !== undefined) {
-      headers[nodeSchema['x-hermitbox-agent'].forwardHeader] = String(targetPort)
+      headers[nodeSchema['x-hermitbox-agent'].forwardHeader] =
+        String(targetPort)
       // Exposed apps compare the browser Origin to the same public Host they receive on HTTP.
       headers.host = request.headers.get('host') ?? new URL(request.url).host
     }
@@ -500,7 +637,12 @@ export class SandboxProxy {
       perMessageDeflate: false,
     })
     upstream.binaryType = 'arraybuffer'
-    const data: SocketState = { upstream, close: () => {}, pending: [], pendingBytes: 0 }
+    const data: SocketState = {
+      upstream,
+      close: () => {},
+      pending: [],
+      pendingBytes: 0,
+    }
     let release = () => {}
     upstream.addEventListener('message', (event) => {
       const message = event.data as string | ArrayBuffer
@@ -512,7 +654,10 @@ export class SandboxProxy {
           data.peer.close()
         }
       } else {
-        data.pendingBytes += typeof message === 'string' ? Buffer.byteLength(message) : message.byteLength
+        data.pendingBytes +=
+          typeof message === 'string'
+            ? Buffer.byteLength(message)
+            : message.byteLength
         if (data.pendingBytes > 1024 * 1024) {
           upstream.close()
           release()
@@ -561,13 +706,17 @@ export class SandboxProxy {
       data,
       headers: {
         ...(parent ? { traceparent: parent } : {}),
-        ...(upstream.protocol ? { 'sec-websocket-protocol': upstream.protocol } : {}),
+        ...(upstream.protocol
+          ? { 'sec-websocket-protocol': upstream.protocol }
+          : {}),
       },
     })
     if (!upgraded) {
       upstream.close()
       release()
-      return new Response('Upgrade refused', { status: StatusCodes.BAD_REQUEST })
+      return new Response('Upgrade refused', {
+        status: StatusCodes.BAD_REQUEST,
+      })
     }
     return undefined
   }

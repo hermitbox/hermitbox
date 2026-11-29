@@ -20,9 +20,10 @@ impl ResourceLimits {
                 "{} is unavailable on this engine; delegate the memory controller or explicitly allow unenforced memory", Guarantee::MemoryLimit.feature()) });
         }
         if !self.cpu {
-            for (field, present) in
-                [("cpuMillis", resources.cpu_millis.is_some()), ("cpuWeight", resources.cpu_weight.is_some())]
-            {
+            for (field, present) in [
+                ("cpuMillis", resources.cpu_millis.is_some()),
+                ("cpuWeight", resources.cpu_weight.is_some()),
+            ] {
                 if present {
                     errors.push(FieldError {
                         field: format!("resources.{field}"),
@@ -37,10 +38,15 @@ impl ResourceLimits {
         if !self.pids && resources.pids_limit.is_some() {
             errors.push(FieldError {
                 field: "resources.pidsLimit".into(),
-                problem: "pids-limit is unavailable on this engine; delegate the pids controller".into(),
+                problem: "pids-limit is unavailable on this engine; delegate the pids controller"
+                    .into(),
             });
         }
-        if errors.is_empty() { Ok(()) } else { Err(errors) }
+        if errors.is_empty() {
+            Ok(())
+        } else {
+            Err(errors)
+        }
     }
 }
 
@@ -52,21 +58,39 @@ mod tests {
     }
     #[test]
     fn reservations_cannot_silently_replace_requested_limits() {
-        let limits = ResourceLimits { memory: false, cpu: false, pids: false, rootless: true };
-        let mut resources =
-            request(serde_json::json!({"memoryMb": 256, "cpuMillis": 100, "cpuWeight": 1024, "pidsLimit": 32}));
+        let limits = ResourceLimits {
+            memory: false,
+            cpu: false,
+            pids: false,
+            rootless: true,
+        };
+        let mut resources = request(
+            serde_json::json!({"memoryMb": 256, "cpuMillis": 100, "cpuWeight": 1024, "pidsLimit": 32}),
+        );
         let errors = limits.validate(&resources).unwrap_err();
         assert_eq!(errors.len(), 4);
-        assert!(errors.iter().any(|error| error.problem.contains(&Guarantee::MemoryLimit.feature())));
+        assert!(
+            errors
+                .iter()
+                .any(|error| error.problem.contains(&Guarantee::MemoryLimit.feature()))
+        );
         resources.allow_unenforced_memory = Some(true);
         assert_eq!(
             limits.validate(&resources).unwrap_err().len(),
             3,
             "memory acceptance cannot drop CPU or pids requests"
         );
-        let resources =
-            request(serde_json::json!({"memoryMb": 256, "allowUnenforcedMemory": true, "cpuReservationMillis": 100}));
+        let resources = request(
+            serde_json::json!({"memoryMb": 256, "allowUnenforcedMemory": true, "cpuReservationMillis": 100}),
+        );
         limits.validate(&resources).unwrap();
-        ResourceLimits { memory: true, cpu: true, pids: true, rootless: false }.validate(&resources).unwrap();
+        ResourceLimits {
+            memory: true,
+            cpu: true,
+            pids: true,
+            rootless: false,
+        }
+        .validate(&resources)
+        .unwrap();
     }
 }

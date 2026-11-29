@@ -32,10 +32,20 @@ import {
 } from '@aws-sdk/client-s3'
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner'
 import { create as contentDisposition } from 'content-disposition'
-import { type ArchiveStore, ArtifactMismatch, type LinkAudience } from './archive-store.ts'
+import {
+  type ArchiveStore,
+  ArtifactMismatch,
+  type LinkAudience,
+} from './archive-store.ts'
 import { MINUTE_MS } from './durations.ts'
 import { MAX_PUT_BYTES, PARTS_LINK_SECONDS, partPlan } from './multipart.ts'
-import type { ArchiveTarget, DownloadTarget, PartsUpload, PutPart, UploadTarget } from './runtime-model.ts'
+import type {
+  ArchiveTarget,
+  DownloadTarget,
+  PartsUpload,
+  PutPart,
+  UploadTarget,
+} from './runtime-model.ts'
 
 export interface S3ArchiveStoreOptions {
   /** How the control plane reaches the store; also the name browsers use. */
@@ -86,7 +96,9 @@ export class S3ArchiveStore implements ArchiveStore {
     this.#s3 = client(options.endpoint)
     this.#signers = {
       browser: this.#s3,
-      runtime: options.runtimeEndpoint ? client(options.runtimeEndpoint) : this.#s3,
+      runtime: options.runtimeEndpoint
+        ? client(options.runtimeEndpoint)
+        : this.#s3,
     }
     this.#bucket = options.bucket
     this.#maxIngestBytes = options.maxIngestBytes ?? 512 * 1024 * 1024
@@ -108,7 +120,9 @@ export class S3ArchiveStore implements ArchiveStore {
       url: await getSignedUrl(this.#signers[audience], command, {
         expiresIn: ttlSeconds,
         // The length is signed; browsers send it themselves, so it needs no header of ours.
-        ...(sizeBytes === undefined ? {} : { signableHeaders: new Set(['content-length']) }),
+        ...(sizeBytes === undefined
+          ? {}
+          : { signableHeaders: new Set(['content-length']) }),
       }),
       headers: {},
     }
@@ -123,7 +137,9 @@ export class S3ArchiveStore implements ArchiveStore {
     const command = new GetObjectCommand({
       Bucket: this.#bucket,
       Key: key,
-      ...(downloadName ? { ResponseContentDisposition: contentDisposition(downloadName) } : {}),
+      ...(downloadName
+        ? { ResponseContentDisposition: contentDisposition(downloadName) }
+        : {}),
     })
     return {
       url: await getSignedUrl(this.#signers[audience], command, {
@@ -143,7 +159,8 @@ export class S3ArchiveStore implements ArchiveStore {
     if ((await this.head(key)) !== null) return key
 
     const response = await this.#fetch(url)
-    if (!response.ok || response.body === null) throw new Error(`Fetching ${url} answered ${response.status}`)
+    if (!response.ok || response.body === null)
+      throw new Error(`Fetching ${url} answered ${response.status}`)
     const declared = Number(response.headers.get('content-length'))
     if (declared > this.#maxIngestBytes)
       throw new ArtifactMismatch(
@@ -157,12 +174,18 @@ export class S3ArchiveStore implements ArchiveStore {
       let size = 0
       const limit = this.#maxIngestBytes
       await pipeline(
-        Readable.fromWeb(response.body as unknown as WebReadableStream<Uint8Array>),
+        Readable.fromWeb(
+          response.body as unknown as WebReadableStream<Uint8Array>,
+        ),
         new Transform({
           transform(chunk: Buffer, _encoding, done) {
             size += chunk.length
             if (size > limit)
-              return done(new ArtifactMismatch(`${url} is more than the ${limit} bytes an ingest takes`))
+              return done(
+                new ArtifactMismatch(
+                  `${url} is more than the ${limit} bytes an ingest takes`,
+                ),
+              )
             hash.update(chunk)
             done(null, chunk)
           },
@@ -170,7 +193,10 @@ export class S3ArchiveStore implements ArchiveStore {
         createWriteStream(file),
       )
       const actual = hash.digest('hex')
-      if (actual !== expected) throw new ArtifactMismatch(`${url} served sha512 ${actual}, not ${expected}`)
+      if (actual !== expected)
+        throw new ArtifactMismatch(
+          `${url} served sha512 ${actual}, not ${expected}`,
+        )
       await this.#s3.send(
         new PutObjectCommand({
           Bucket: this.#bucket,
@@ -204,7 +230,10 @@ export class S3ArchiveStore implements ArchiveStore {
       }),
     )
     const actual = hash.digest('hex')
-    if (actual !== expected) throw new ArtifactMismatch(`${path} holds sha512 ${actual}, not ${expected}`)
+    if (actual !== expected)
+      throw new ArtifactMismatch(
+        `${path} holds sha512 ${actual}, not ${expected}`,
+      )
     await this.#s3.send(
       new PutObjectCommand({
         Bucket: this.#bucket,
@@ -217,7 +246,12 @@ export class S3ArchiveStore implements ArchiveStore {
   }
 
   newKey(
-    kind: 'archive' | 'world_upload' | 'world_download' | 'mod_upload' | 'pack_upload',
+    kind:
+      | 'archive'
+      | 'world_upload'
+      | 'world_download'
+      | 'mod_upload'
+      | 'pack_upload',
     { sandboxId, id }: { sandboxId: string; id: string },
   ): string {
     switch (kind) {
@@ -239,7 +273,9 @@ export class S3ArchiveStore implements ArchiveStore {
 
   async head(key: string): Promise<{ sizeBytes: number } | null> {
     try {
-      const found = await this.#s3.send(new HeadObjectCommand({ Bucket: this.#bucket, Key: key }))
+      const found = await this.#s3.send(
+        new HeadObjectCommand({ Bucket: this.#bucket, Key: key }),
+      )
       return { sizeBytes: found.ContentLength ?? 0 }
     } catch (error) {
       if (error instanceof NotFound) return null
@@ -249,14 +285,21 @@ export class S3ArchiveStore implements ArchiveStore {
 
   /** Deleting what isn't there succeeds, as S3 defines it. */
   async delete(key: string): Promise<void> {
-    await this.#s3.send(new DeleteObjectCommand({ Bucket: this.#bucket, Key: key }))
+    await this.#s3.send(
+      new DeleteObjectCommand({ Bucket: this.#bucket, Key: key }),
+    )
   }
 
-  async archiveTarget(key: string, ttlSeconds: number, audience: LinkAudience): Promise<ArchiveTarget> {
+  async archiveTarget(
+    key: string,
+    ttlSeconds: number,
+    audience: LinkAudience,
+  ): Promise<ArchiveTarget> {
     return {
       put: await this.presignPut(key, ttlSeconds, audience),
       maxPutBytes: MAX_PUT_BYTES,
-      inParts: (sizeBytes, most) => this.#presignParts(key, sizeBytes, audience, most),
+      inParts: (sizeBytes, most) =>
+        this.#presignParts(key, sizeBytes, audience, most),
     }
   }
 
@@ -272,7 +315,9 @@ export class S3ArchiveStore implements ArchiveStore {
     most: number | undefined,
   ): Promise<PartsUpload> {
     const { partSize, count } = partPlan(sizeBytes, most)
-    const begun = await this.#s3.send(new CreateMultipartUploadCommand({ Bucket: this.#bucket, Key: key }))
+    const begun = await this.#s3.send(
+      new CreateMultipartUploadCommand({ Bucket: this.#bucket, Key: key }),
+    )
     const uploadId = begun.UploadId
     if (!uploadId) throw new Error(`The store began no upload for ${key}`)
     const urls = await Promise.all(

@@ -24,7 +24,9 @@ use schemars::SchemaGenerator;
 use schemars::generate::{Contract, SchemaSettings};
 use serde_json::{Value, json};
 
-use super::wire::{EnrollRequest, EnrollResponse, HeartbeatRequest, HeartbeatResponse, RenewRequest, RenewResponse};
+use super::wire::{
+    EnrollRequest, EnrollResponse, HeartbeatRequest, HeartbeatResponse, RenewRequest, RenewResponse,
+};
 use super::*;
 
 /// Where the documents are committed, and where a release takes them from.
@@ -36,15 +38,20 @@ macro_rules! schemas {
 }
 
 fn node_reads() -> Value {
-    let mut result = document("hermitboxd: what a node reads", Contract::Deserialize, |g| {
-        schemas!(g;
-            AgentTokenRequest, StoreLeaseGrant, StoreLeaseObject, WorkloadSpec, StopRequest, FenceRequest, ExecRequest, ExportRequest, RestoreRequest, SnapshotRequest,
-            UploadRequest, EnrollResponse, HeartbeatResponse, RenewResponse,
-        );
-    });
+    let mut result = document(
+        "hermitboxd: what a node reads",
+        Contract::Deserialize,
+        |g| {
+            schemas!(g;
+                AgentTokenRequest, StoreLeaseGrant, StoreLeaseObject, WorkloadSpec, StopRequest, FenceRequest, ExecRequest, ExportRequest, RestoreRequest, SnapshotRequest,
+                UploadRequest, EnrollResponse, HeartbeatResponse, RenewResponse,
+            );
+        },
+    );
     result["components"]["schemas"]["StoreLeaseGrant"]["properties"]["seconds"]["minimum"] =
         json!(MIN_STORE_LEASE_SECONDS);
-    result["components"]["schemas"]["StoreLeaseGrant"]["x-renew-margin-seconds"] = json!(STORE_LEASE_MARGIN_SECONDS);
+    result["components"]["schemas"]["StoreLeaseGrant"]["x-renew-margin-seconds"] =
+        json!(STORE_LEASE_MARGIN_SECONDS);
     result
 }
 
@@ -111,17 +118,27 @@ fn document(title: &str, contract: Contract, add: impl FnOnce(&mut SchemaGenerat
 
 /// Two-space indent and a newline at the end, as `JSON.stringify(spec, null, 2)` writes it.
 fn canonical(document: &Value) -> String {
-    format!("{}\n", serde_json::to_string_pretty(document).expect("a document serializes"))
+    format!(
+        "{}\n",
+        serde_json::to_string_pretty(document).expect("a document serializes")
+    )
 }
 
 fn required<'a>(document: &'a Value, schema: &str) -> Vec<&'a str> {
     let required = document["components"]["schemas"][schema]["required"].as_array();
-    required.into_iter().flatten().filter_map(Value::as_str).collect()
+    required
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .collect()
 }
 
 #[test]
 fn the_committed_documents_are_what_the_wire_types_say() {
-    for (name, document) in [("node-reads.openapi.json", node_reads()), ("node-writes.openapi.json", node_writes())] {
+    for (name, document) in [
+        ("node-reads.openapi.json", node_reads()),
+        ("node-writes.openapi.json", node_writes()),
+    ] {
         let path = Path::new(OPENAPI).join(name);
         let generated = canonical(&document);
         if std::env::var_os("HERMITBOXD_WRITE_SCHEMA").is_some() {
@@ -143,10 +160,19 @@ fn the_committed_documents_are_what_the_wire_types_say() {
 #[test]
 fn the_documents_follow_serde_in_each_direction() {
     let (reads, writes) = (node_reads(), node_writes());
-    assert_eq!(reads["components"]["schemas"]["WorkloadSpec"]["additionalProperties"], json!(false));
+    assert_eq!(
+        reads["components"]["schemas"]["WorkloadSpec"]["additionalProperties"],
+        json!(false)
+    );
     assert_eq!(required(&reads, "Resources"), ["memoryMb"]);
-    assert_eq!(required(&writes, "Resources"), ["memoryMb", "cpuMillis", "cpuWeight", "pidsLimit"]);
+    assert_eq!(
+        required(&writes, "Resources"),
+        ["memoryMb", "cpuMillis", "cpuWeight", "pidsLimit"]
+    );
     let exit_code = &writes["components"]["schemas"]["ExecResponse"]["properties"]["exitCode"];
     assert_eq!(exit_code["type"], json!(["integer", "null"]));
-    assert!(required(&writes, "ExecResponse").contains(&"exitCode"), "written as null, never left out");
+    assert!(
+        required(&writes, "ExecResponse").contains(&"exitCode"),
+        "written as null, never left out"
+    );
 }

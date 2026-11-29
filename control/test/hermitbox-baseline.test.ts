@@ -2,11 +2,19 @@
 /** Exercise the baseline collector's summary and distinct creation-wave transport. */
 import { expect, test } from 'bun:test'
 import type { Sandbox } from '../../sdk/typescript/src/index.ts'
-import { baselineSummary, collectBaseline } from '../bench/hermitbox-baseline.ts'
+import {
+  baselineSummary,
+  collectBaseline,
+} from '../bench/hermitbox-baseline.ts'
 import { REPETITIONS } from '../bench/tiers/report.ts'
 
 test('retains nearest-rank p50 and p95 and labels empty cohorts', () => {
-  expect(baselineSummary({ completed: Array.from({ length: 20 }, (_, i) => 20 - i), refused: [] })).toEqual({
+  expect(
+    baselineSummary({
+      completed: Array.from({ length: 20 }, (_, i) => 20 - i),
+      refused: [],
+    }),
+  ).toEqual({
     completed: { n: 20, p50: 10, p95: 19 },
     refused: { n: 0, p50: null, p95: null },
   })
@@ -60,5 +68,7 @@ test('uses the dedicated SDK only for creation waves', async () => {
   expect(result.concurrentCreates.map((wave) => wave.requested)).toEqual([
     1, 1, 1, 1, 1, 10, 10, 10, 10, 10, 50, 50, 50, 50, 50,
   ])
-  expect(concurrent).toBe(result.concurrentCreates.reduce((sum, wave) => sum + wave.requested, 0))
+  expect(concurrent).toBe(
+    result.concurrentCreates.reduce((sum, wave) => sum + wave.requested, 0),
+  )
 })

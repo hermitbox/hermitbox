@@ -13,7 +13,9 @@ for (const name of ['express', 'hono', 'fastify']) {
     expect(plan.files['app.mjs']).toBeString()
     expect(plan.files['AGENTS.md']).toContain('npm run build')
     expect(manifest.dependencies[name]).toMatch(/^\d+\.\d+\.\d+$/)
-    expect(lock.packages[`node_modules/${name}`].version).toBe(manifest.dependencies[name])
+    expect(lock.packages[`node_modules/${name}`].version).toBe(
+      manifest.dependencies[name],
+    )
     expect(lock.packages[`node_modules/${name}`].integrity).toMatch(/^sha512-/)
     expect(manifest.scripts.dev).toContain('--watch')
     expect(manifest.scripts.test).toBeString()

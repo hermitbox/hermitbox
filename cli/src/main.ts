@@ -62,8 +62,12 @@ try {
                                 ? await sandbox(args)
                                 : group === 'run'
                                   ? await run(args)
-                                  : group === 'create' || group === 'connect' || group === 'fork'
-                                    ? await (await import('./create-agent.ts')).agentCommand(group, args)
+                                  : group === 'create' ||
+                                      group === 'connect' ||
+                                      group === 'fork'
+                                    ? await (
+                                        await import('./create-agent.ts')
+                                      ).agentCommand(group, args)
                                     : (() => {
                                         throw new Error(
                                           `Unknown command: ${group}. Run 'hermitbox --help' for the commands.`,
@@ -72,7 +76,11 @@ try {
   if (result !== undefined) console.log(JSON.stringify(result, null, 2))
 } catch (error) {
   console.error(error instanceof Error ? error.message : 'Command failed')
-  if (error instanceof Error && 'traceId' in error && typeof error.traceId === 'string')
+  if (
+    error instanceof Error &&
+    'traceId' in error &&
+    typeof error.traceId === 'string'
+  )
     console.error(`Trace ID: ${error.traceId}`)
   if (error instanceof HermitboxError && error.details !== undefined)
     console.error(JSON.stringify(error.details))

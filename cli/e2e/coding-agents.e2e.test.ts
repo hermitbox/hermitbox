@@ -9,9 +9,18 @@ import { defaultAllowedImages } from '../src/up-images.ts'
 
 const prompts = new Map<string, RegExp | readonly string[]>([
   ['claude', ['welcome', 'choose', 'theme', 'colorblind']],
-  ['codex', /sign in with|sign in to|how would you like to authenticate|trust the contents|select.*model/i],
-  ['opencode', /ask anything|connect a provider|select.*provider|what are we building/i],
-  ['gemini', /auth method|login with google|sign in|trust (?:the files in )?this folder/i],
+  [
+    'codex',
+    /sign in with|sign in to|how would you like to authenticate|trust the contents|select.*model/i,
+  ],
+  [
+    'opencode',
+    /ask anything|connect a provider|select.*provider|what are we building/i,
+  ],
+  [
+    'gemini',
+    /auth method|login with google|sign in|trust (?:the files in )?this folder/i,
+  ],
   ['aider', /openrouter|which model|api key to use|would you like|aider[ >]/i],
   [
     'goose',
@@ -52,29 +61,45 @@ const menuKeys = new Map([
   ['cursor', ''],
 ])
 
-const sessions = [...agents.keys()].map((name) => ({ name, tier: 'container' as const }))
-for (const { name, tier } of [...sessions, { name: 'codex', tier: 'process' as const }]) {
+const sessions = [...agents.keys()].map((name) => ({
+  name,
+  tier: 'container' as const,
+}))
+for (const { name, tier } of [
+  ...sessions,
+  { name: 'codex', tier: 'process' as const },
+]) {
   const recipe = agents.get(name)
   if (!recipe) throw new Error(`Missing recipe for ${name}`)
   test(
     `coding agent ${name} starts on ${tier} and reaches its first prompt`,
     async () => {
-      if (!ready) throw new Error('Coding agent acceptance requires the real CI deployment')
+      if (!ready)
+        throw new Error(
+          'Coding agent acceptance requires the real CI deployment',
+        )
       const prompt = prompts.get(name)
       if (!prompt) throw new Error(`Missing acceptance definition for ${name}`)
-      const c = await agentDeployment(tier, { allowedImages: defaultAllowedImages(false) })
-      const child = Bun.spawn([process.execPath, 'cli/src/main.ts', 'create', name], {
-        env: c.d.env,
-        stdin: 'pipe',
-        stdout: 'pipe',
-        stderr: 'pipe',
+      const c = await agentDeployment(tier, {
+        allowedImages: defaultAllowedImages(false),
       })
+      const child = Bun.spawn(
+        [process.execPath, 'cli/src/main.ts', 'create', name],
+        {
+          env: c.d.env,
+          stdin: 'pipe',
+          stdout: 'pipe',
+          stderr: 'pipe',
+        },
+      )
       const deadline = setTimeout(() => child.kill(), 14 * MINUTE_MS)
       let diagnostic = ''
       const errors = (async () => {
         const decoder = new TextDecoder()
         for await (const chunk of child.stderr)
-          diagnostic = (diagnostic + decoder.decode(chunk, { stream: true })).slice(-4096)
+          diagnostic = (
+            diagnostic + decoder.decode(chunk, { stream: true })
+          ).slice(-4096)
       })()
       try {
         let screen = '',
@@ -92,7 +117,9 @@ for (const { name, tier } of [...sessions, { name: 'codex', tier: 'process' as c
           }
           const text = Bun.stripANSI(screen).toLowerCase()
           const atPrompt =
-            prompt instanceof RegExp ? prompt.test(text) : prompt.every((word) => text.includes(word))
+            prompt instanceof RegExp
+              ? prompt.test(text)
+              : prompt.every((word) => text.includes(word))
           if (!interacted && atPrompt) {
             // Move through a menu or type one character without submitting a prompt.
             const key = menuKeys.get(name) ?? 'x'
@@ -108,15 +135,24 @@ for (const { name, tier } of [...sessions, { name: 'codex', tier: 'process' as c
         if (!reached) {
           await errors
           // Before attachment the CLI has only template and placement diagnostics. Terminal output stays private.
-          throw new Error(`${name} did not reach its prompt. ${diagnostic.slice(-1000)}`)
+          throw new Error(
+            `${name} did not reach its prompt. ${diagnostic.slice(-1000)}`,
+          )
         }
-        const [box] = await c.sdk.sandboxes({ labels: { 'hermitbox.coding-agent': recipe.bin } })
+        const [box] = await c.sdk.sandboxes({
+          labels: { 'hermitbox.coding-agent': recipe.bin },
+        })
         expect(box?.state).toBe('running')
         expect(box?.isolation).toBe(tier)
-        const processId = /Reattach this terminal with .* --process ([a-f0-9-]+)/.exec(diagnostic)?.[1]
+        const processId =
+          /Reattach this terminal with .* --process ([a-f0-9-]+)/.exec(
+            diagnostic,
+          )?.[1]
         expect(processId).toBeString()
         const latest = await box?.processes()
-        expect(latest?.some((p) => p.id === processId && p.view.running)).toBe(true)
+        expect(latest?.some((p) => p.id === processId && p.view.running)).toBe(
+          true,
+        )
         console.log(`agent=${name} reached_prompt=true tier=${tier}`)
       } finally {
         clearTimeout(deadline)

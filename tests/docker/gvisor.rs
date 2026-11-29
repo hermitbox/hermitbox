@@ -18,14 +18,24 @@ pub(super) fn on_gvisor() -> bool {
 /// The backend a case runs on: the container tier, or the gvisor tier on the same engine.
 pub(super) fn engine_runtime(socket: &std::path::Path) -> DockerRuntime {
     let runtime = DockerRuntime::new(socket).unwrap();
-    if on_gvisor() { runtime.gvisor() } else { runtime }
+    if on_gvisor() {
+        runtime.gvisor()
+    } else {
+        runtime
+    }
 }
 
 /// A node exec past its deadline: killed in a container, refused by name on gvisor.
 pub(super) fn timed_out(result: Result<hermitboxd::protocol::ExecResponse, NodeError>) {
     if on_gvisor() {
-        let said = format!("{:?}", result.expect_err("gvisor names exec-timeout as unavailable"));
-        assert!(said.contains(hermitboxd::runtime::docker::EXEC_TIMEOUT_PROBLEM), "{said}");
+        let said = format!(
+            "{:?}",
+            result.expect_err("gvisor names exec-timeout as unavailable")
+        );
+        assert!(
+            said.contains(hermitboxd::runtime::docker::EXEC_TIMEOUT_PROBLEM),
+            "{said}"
+        );
     } else {
         let out = result.unwrap();
         assert!(out.timed_out && out.killed, "{out:?}");
@@ -36,7 +46,10 @@ pub(super) fn timed_out(result: Result<hermitboxd::protocol::ExecResponse, NodeE
 /// they are still there, as the refusal says.
 pub(super) fn left_running(count: &str, why: &str) {
     if on_gvisor() {
-        assert!(count.trim().parse::<u32>().unwrap() > 0, "refused, so left running: {count}");
+        assert!(
+            count.trim().parse::<u32>().unwrap() > 0,
+            "refused, so left running: {count}"
+        );
     } else {
         assert_eq!(count.trim(), "0", "{why}");
     }
@@ -46,7 +59,10 @@ pub(super) fn left_running(count: &str, why: &str) {
 /// actual cgroup assertion. The fork-exhaustion case below proves enforcement, not metadata.
 pub(super) fn pids_limited(inside: &str, _container: &str) {
     if on_gvisor() {
-        assert!(inside.contains("nproc=4096"), "the sandbox's own process bound: {inside}");
+        assert!(
+            inside.contains("nproc=4096"),
+            "the sandbox's own process bound: {inside}"
+        );
     } else {
         assert!(inside.contains("4096"), "pids limit");
     }
@@ -69,9 +85,18 @@ async fn a_gvisor_fork_storm_hits_the_sandbox_process_bound() {
         hermitboxd::ports::bind_probe(vec!["127.0.0.1".parse().unwrap()]),
     );
     assert!(m.reconcile(Records::FromDisk).await.error.is_none());
-    m.ensure(id("forks"), shell(SERVER, 512), Precondition::None, None).await.unwrap();
+    m.ensure(id("forks"), shell(SERVER, 512), Precondition::None, None)
+        .await
+        .unwrap();
     m.start(id("forks"), None).await.unwrap();
-    m.ensure(id("neighbour"), shell(SERVER, 128), Precondition::None, None).await.unwrap();
+    m.ensure(
+        id("neighbour"),
+        shell(SERVER, 128),
+        Precondition::None,
+        None,
+    )
+    .await
+    .unwrap();
     m.start(id("neighbour"), None).await.unwrap();
     let backend = bollard::Docker::connect_with_unix(
         DockerConfig::default().socket.to_str().unwrap(),
@@ -80,14 +105,28 @@ async fn a_gvisor_fork_storm_hits_the_sandbox_process_bound() {
     )
     .unwrap();
     let target = m.view(&id("forks")).unwrap().locate.container_id.unwrap();
-    let neighbour = m.view(&id("neighbour")).unwrap().locate.container_id.unwrap();
+    let neighbour = m
+        .view(&id("neighbour"))
+        .unwrap()
+        .locate
+        .container_id
+        .unwrap();
     assert_ne!(target, neighbour);
-    let neighbour_start = backend.inspect_container(&neighbour, None).await.unwrap().state.unwrap().started_at;
+    let neighbour_start = backend
+        .inspect_container(&neighbour, None)
+        .await
+        .unwrap()
+        .state
+        .unwrap()
+        .started_at;
     let host = super::process_bound::HostPids::capture(&backend, &target).await;
     let limit = m
         .exec(
             id("forks"),
-            ExecRequest { command: vec!["sh".into(), "-c".into(), "ulimit -u".into()], timeout_seconds: 10 },
+            ExecRequest {
+                command: vec!["sh".into(), "-c".into(), "ulimit -u".into()],
+                timeout_seconds: 10,
+            },
             None,
             None,
         )
@@ -109,15 +148,29 @@ async fn a_gvisor_fork_storm_hits_the_sandbox_process_bound() {
     ))
     .await;
     let stopped = m.stop(id("forks"), None, None).await.unwrap();
-    assert!(!stopped.workload.exit.expect("retirement must record an exit").oom_killed);
-    let stopped = backend.inspect_container(&target, None).await.unwrap().state.unwrap();
+    assert!(
+        !stopped
+            .workload
+            .exit
+            .expect("retirement must record an exit")
+            .oom_killed
+    );
+    let stopped = backend
+        .inspect_container(&target, None)
+        .await
+        .unwrap()
+        .state
+        .unwrap();
     assert_eq!(stopped.running, Some(false));
     assert_eq!(stopped.oom_killed, Some(false));
     host.assert_empty().await;
     let healthy = m
         .exec(
             id("neighbour"),
-            ExecRequest { command: vec!["printf".into(), "neighbour-kept".into()], timeout_seconds: 10 },
+            ExecRequest {
+                command: vec!["printf".into(), "neighbour-kept".into()],
+                timeout_seconds: 10,
+            },
             None,
             None,
         )
@@ -125,7 +178,16 @@ async fn a_gvisor_fork_storm_hits_the_sandbox_process_bound() {
         .unwrap();
     assert_eq!(healthy.exit_code, Some(0));
     assert_eq!(healthy.stdout, "neighbour-kept");
-    assert_eq!(backend.inspect_container(&neighbour, None).await.unwrap().state.unwrap().started_at, neighbour_start);
+    assert_eq!(
+        backend
+            .inspect_container(&neighbour, None)
+            .await
+            .unwrap()
+            .state
+            .unwrap()
+            .started_at,
+        neighbour_start
+    );
     cleanup(&m, &["forks", "neighbour"]).await;
 }
 
@@ -136,7 +198,11 @@ pub(super) async fn hostname_egress_refused() {
     let _cleanup = Cleanup(dep.clone());
     let m = daemon(dir.path(), &dep);
     assert!(m.reconcile(Records::FromDisk).await.error.is_none());
-    assert!(!m.features().iter().any(|f| f == "egress-hostnames" || f.ends_with(":egress-hostnames")));
+    assert!(
+        !m.features()
+            .iter()
+            .any(|f| f == "egress-hostnames" || f.ends_with(":egress-hostnames"))
+    );
     let spec: WorkloadSpec = serde_json::from_value(serde_json::json!({
         "image": "alpine:3.22",
         "entrypoint": ["/bin/sh", "-c", SERVER],
@@ -148,7 +214,10 @@ pub(super) async fn hostname_egress_refused() {
     .unwrap();
     let made = m.ensure(id("dns"), spec, Precondition::None, None).await;
     let said = format!("{made:?}");
-    assert!(made.is_err() && said.contains("egress"), "a hostname policy is refused on gvisor: {said}");
+    assert!(
+        made.is_err() && said.contains("egress"),
+        "a hostname policy is refused on gvisor: {said}"
+    );
 }
 
 /// A sandbox on the internet names and reaches a public host on either engine tier: on gvisor
@@ -161,10 +230,15 @@ async fn a_sandbox_on_the_internet_resolves_and_fetches_a_public_name() {
     let _cleanup = Cleanup(dep.clone());
     let m = daemon(dir.path(), &dep);
     m.reconcile(Records::FromDisk).await;
-    m.ensure(id("dns"), shell(SERVER, 256), Precondition::None, None).await.unwrap();
+    m.ensure(id("dns"), shell(SERVER, 256), Precondition::None, None)
+        .await
+        .unwrap();
     m.start(id("dns"), None).await.unwrap();
     let fetch = "nslookup example.com && wget -q -O /dev/null http://example.com/";
-    let request = ExecRequest { command: vec!["sh".into(), "-c".into(), fetch.into()], timeout_seconds: 30 };
+    let request = ExecRequest {
+        command: vec!["sh".into(), "-c".into(), fetch.into()],
+        timeout_seconds: 30,
+    };
     let out = m.exec(id("dns"), request, None, None).await.unwrap();
     assert_eq!(out.exit_code, Some(0), "{out:?}");
     cleanup(&m, &["dns"]).await;
@@ -183,34 +257,61 @@ async fn ordinary_gvisor_launch_errors_keep_the_same_sandbox_running() {
     let _cleanup = Cleanup(dep.clone());
     let m = daemon(directory.path(), &dep);
     assert!(m.reconcile(Records::FromDisk).await.error.is_none());
-    m.ensure(id("launch"), shell(SERVER, 256), Precondition::None, None).await.unwrap();
+    m.ensure(id("launch"), shell(SERVER, 256), Precondition::None, None)
+        .await
+        .unwrap();
     m.start(id("launch"), None).await.unwrap();
     let before = m.view(&id("launch")).unwrap();
     let target = before.locate.container_id.clone().unwrap();
     let backend = engine_api(&DockerConfig::default().socket).await;
-    let started = backend.inspect_container(&target, None).await.unwrap().state.unwrap().started_at;
+    let started = backend
+        .inspect_container(&target, None)
+        .await
+        .unwrap()
+        .state
+        .unwrap()
+        .started_at;
     let create = ExecRequest {
         command: vec![
             "sh".into(),
             "-c".into(),
-            "printf 'not executable' > /tmp/hermitbox-no-exec; chmod 600 /tmp/hermitbox-no-exec".into(),
+            "printf 'not executable' > /tmp/hermitbox-no-exec; chmod 600 /tmp/hermitbox-no-exec"
+                .into(),
         ],
         timeout_seconds: 10,
     };
-    assert_eq!(m.exec(id("launch"), create, None, None).await.unwrap().exit_code, Some(0));
+    assert_eq!(
+        m.exec(id("launch"), create, None, None)
+            .await
+            .unwrap()
+            .exit_code,
+        Some(0)
+    );
     for executable in ["/tmp/hermitbox-missing-command", "/tmp/hermitbox-no-exec"] {
         // Read the expected POSIX launch status from the sandbox's real shell, not a copy.
         let shell = ExecRequest {
-            command: vec!["sh".into(), "-c".into(), "exec \"$1\"".into(), "sh".into(), executable.into()],
+            command: vec![
+                "sh".into(),
+                "-c".into(),
+                "exec \"$1\"".into(),
+                "sh".into(),
+                executable.into(),
+            ],
             timeout_seconds: 10,
         };
         let expected = m.exec(id("launch"), shell, None, None).await.unwrap();
         assert!(expected.exit_code.is_some_and(|code| code != 0));
-        let direct = ExecRequest { command: vec![executable.into()], timeout_seconds: 10 };
+        let direct = ExecRequest {
+            command: vec![executable.into()],
+            timeout_seconds: 10,
+        };
         let failure = m.exec(id("launch"), direct, None, None).await.unwrap();
         assert_eq!(failure.exit_code, expected.exit_code);
         assert!(!failure.timed_out && !failure.killed);
-        let healthy = ExecRequest { command: vec!["printf".into(), "still-kept".into()], timeout_seconds: 10 };
+        let healthy = ExecRequest {
+            command: vec!["printf".into(), "still-kept".into()],
+            timeout_seconds: 10,
+        };
         let healthy = m.exec(id("launch"), healthy, None, None).await.unwrap();
         assert_eq!(healthy.exit_code, Some(0));
         assert_eq!(healthy.stdout, "still-kept");
@@ -218,7 +319,12 @@ async fn ordinary_gvisor_launch_errors_keep_the_same_sandbox_running() {
         assert_eq!(after.state, WorkloadState::Running);
         assert_eq!(after.locate.container_id, before.locate.container_id);
         assert_eq!(after.started_at, before.started_at);
-        let state = backend.inspect_container(&target, None).await.unwrap().state.unwrap();
+        let state = backend
+            .inspect_container(&target, None)
+            .await
+            .unwrap()
+            .state
+            .unwrap();
         assert_eq!(state.running, Some(true));
         assert_eq!(state.started_at, started);
     }
@@ -237,14 +343,25 @@ async fn gvisor_refusal(socket: &std::path::Path) -> Option<String> {
         Ok(_) => {}
     }
     let components = version.components.unwrap_or_default();
-    if components.iter().any(|component| component.name == hermitboxd::runtime::docker::PODMAN_ENGINE_COMPONENT) {
+    if components
+        .iter()
+        .any(|component| component.name == hermitboxd::runtime::docker::PODMAN_ENGINE_COMPONENT)
+    {
         return Some(hermitboxd::runtime::docker::gvisor::GVISOR_PODMAN_PROBLEM.into());
     }
     let info = engine.info().await.expect("the engine answers info");
-    let registered = info.runtimes.unwrap_or_default().contains_key(hermitboxd::runtime::docker::GVISOR_RUNTIME);
+    let registered = info
+        .runtimes
+        .unwrap_or_default()
+        .contains_key(hermitboxd::runtime::docker::GVISOR_RUNTIME);
     if !registered {
         Some(hermitboxd::runtime::docker::GVISOR_MISSING_PROBLEM.into())
-    } else if info.security_options.unwrap_or_default().iter().any(|option| option == "name=rootless") {
+    } else if info
+        .security_options
+        .unwrap_or_default()
+        .iter()
+        .any(|option| option == "name=rootless")
+    {
         Some(hermitboxd::runtime::docker::gvisor::GVISOR_ROOTLESS_PROBLEM.into())
     } else {
         None
@@ -266,7 +383,11 @@ fn engine_runtime_of(container: &str) -> String {
         .args(["inspect", "--format", "{{.HostConfig.Runtime}}", container])
         .output()
         .unwrap();
-    assert!(out.status.success(), "docker inspect: {}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "docker inspect: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     String::from_utf8_lossy(&out.stdout).trim().to_owned()
 }
 
@@ -284,7 +405,15 @@ fn tiered(isolation: &str) -> WorkloadSpec {
 
 async fn kernel(m: &Arc<Manager>, w: &str) -> String {
     let out = m
-        .exec(id(w), ExecRequest { command: vec!["uname".into(), "-r".into()], timeout_seconds: 20 }, None, None)
+        .exec(
+            id(w),
+            ExecRequest {
+                command: vec!["uname".into(), "-r".into()],
+                timeout_seconds: 20,
+            },
+            None,
+            None,
+        )
         .await
         .unwrap();
     assert_eq!(out.exit_code, Some(0), "{out:?}");
@@ -297,23 +426,40 @@ async fn gvisor_is_served_only_where_the_engine_registers_runsc() {
     let socket = engine::selected_socket().await;
     let refusal = gvisor_refusal(&socket).await;
     if on_gvisor() {
-        assert_eq!(refusal, None, "the gvisor run of the suite needs runsc registered with Docker");
+        assert_eq!(
+            refusal, None,
+            "the gvisor run of the suite needs runsc registered with Docker"
+        );
     }
     let gvisor = DockerRuntime::new(&socket).unwrap().gvisor();
     assert_eq!(gvisor.isolation(), "gvisor");
     let served = gvisor.serving_info().await;
     match &refusal {
-        None => assert!(served.is_ok(), "runsc is registered, yet gvisor was refused: {served:?}"),
+        None => assert!(
+            served.is_ok(),
+            "runsc is registered, yet gvisor was refused: {served:?}"
+        ),
         Some(why) => {
             let error = served.expect_err("gvisor served where the engine can't serve it");
-            assert!(error.to_string().contains(why.as_str()), "the refusal names what is missing: {error}");
+            assert!(
+                error.to_string().contains(why.as_str()),
+                "the refusal names what is missing: {error}"
+            );
         }
     }
     // The auto configuration, which picks a host's tiers, leaves gvisor off for the same reason.
     let dir = tempfile::tempdir().unwrap();
-    let auto = format!("runtime = \"auto\"\n[docker]\nsocket = \"{}\"\n", socket.display());
-    let available = hermitboxd::runtime::configured::availability(&support::config(dir.path(), &auto)).await;
-    assert_eq!(available[hermitboxd::protocol::Isolation::Gvisor.as_str()], refusal, "{available:?}");
+    let auto = format!(
+        "runtime = \"auto\"\n[docker]\nsocket = \"{}\"\n",
+        socket.display()
+    );
+    let available =
+        hermitboxd::runtime::configured::availability(&support::config(dir.path(), &auto)).await;
+    assert_eq!(
+        available[hermitboxd::protocol::Isolation::Gvisor.as_str()],
+        refusal,
+        "{available:?}"
+    );
 }
 
 /// Two backends on one engine: each workload keeps the tier it named, the engine records the
@@ -331,7 +477,8 @@ async fn a_named_tier_is_never_served_by_the_other_engine_backend() {
     }
     let _cleanup = Cleanup(dep.clone());
     let gvisor: Arc<dyn ContainerRuntime> = Arc::new(DockerRuntime::new(&socket).unwrap().gvisor());
-    let router: Arc<dyn ContainerRuntime> = Arc::new(Router::new(vec![container.clone(), gvisor.clone()]).unwrap());
+    let router: Arc<dyn ContainerRuntime> =
+        Arc::new(Router::new(vec![container.clone(), gvisor.clone()]).unwrap());
     let probe = hermitboxd::ports::bind_probe(vec!["127.0.0.1".parse().unwrap()]);
     let m = manager_probed(dir.path(), router, &extra(&dep), probe);
     let report = m.reconcile(Records::FromDisk).await;
@@ -341,31 +488,72 @@ async fn a_named_tier_is_never_served_by_the_other_engine_backend() {
     for tier in ["tier-gvisor:private-network", "tier-gvisor:private-pids"] {
         assert!(features.iter().any(|f| f == tier), "{tier}: {features:?}");
     }
-    assert!(!features.iter().any(|f| f == "tier-gvisor:own-kernel"), "{features:?}");
-    m.ensure(id("c"), tiered("container"), Precondition::None, None).await.unwrap();
-    m.ensure(id("g"), tiered("gvisor"), Precondition::None, None).await.unwrap();
+    assert!(
+        !features.iter().any(|f| f == "tier-gvisor:own-kernel"),
+        "{features:?}"
+    );
+    m.ensure(id("c"), tiered("container"), Precondition::None, None)
+        .await
+        .unwrap();
+    m.ensure(id("g"), tiered("gvisor"), Precondition::None, None)
+        .await
+        .unwrap();
     m.start(id("c"), None).await.unwrap();
     m.start(id("g"), None).await.unwrap();
     let (c, g) = (m.view(&id("c")).unwrap(), m.view(&id("g")).unwrap());
     assert_eq!(c.isolation, hermitboxd::protocol::Isolation::Container);
     assert_eq!(g.isolation, hermitboxd::protocol::Isolation::Gvisor);
     assert!(g.guarantees[&Guarantee::PrivatePids] && g.guarantees[&Guarantee::PrivateNetwork]);
-    assert!(!g.guarantees[&Guarantee::OwnKernel], "gVisor's kernel is not claimed as a guest kernel");
-    assert_eq!(engine_runtime_of(&g.locate.container_name), hermitboxd::runtime::docker::GVISOR_RUNTIME);
-    assert_ne!(engine_runtime_of(&c.locate.container_name), hermitboxd::runtime::docker::GVISOR_RUNTIME);
+    assert!(
+        !g.guarantees[&Guarantee::OwnKernel],
+        "gVisor's kernel is not claimed as a guest kernel"
+    );
+    assert_eq!(
+        engine_runtime_of(&g.locate.container_name),
+        hermitboxd::runtime::docker::GVISOR_RUNTIME
+    );
+    assert_ne!(
+        engine_runtime_of(&c.locate.container_name),
+        hermitboxd::runtime::docker::GVISOR_RUNTIME
+    );
     let filter = [format!("{LABEL_DEPLOYMENT}={dep}")];
-    assert_eq!(container.list(&filter).await.unwrap().len(), 1, "the container backend sees only its own");
-    assert_eq!(gvisor.list(&filter).await.unwrap().len(), 1, "the gvisor backend sees only its own");
-    let host = String::from_utf8(std::process::Command::new("uname").arg("-r").output().unwrap().stdout).unwrap();
+    assert_eq!(
+        container.list(&filter).await.unwrap().len(),
+        1,
+        "the container backend sees only its own"
+    );
+    assert_eq!(
+        gvisor.list(&filter).await.unwrap().len(),
+        1,
+        "the gvisor backend sees only its own"
+    );
+    let host = String::from_utf8(
+        std::process::Command::new("uname")
+            .arg("-r")
+            .output()
+            .unwrap()
+            .stdout,
+    )
+    .unwrap();
     let host = host.trim();
-    assert_eq!(kernel(&m, "c").await, host, "a container shares the host's kernel");
+    assert_eq!(
+        kernel(&m, "c").await,
+        host,
+        "a container shares the host's kernel"
+    );
     let guest = kernel(&m, "g").await;
-    assert_ne!(guest, host, "the gvisor sandbox answers from gVisor's own kernel");
+    assert_ne!(
+        guest, host,
+        "the gvisor sandbox answers from gVisor's own kernel"
+    );
     eprintln!("GVISOR_KERNEL host={host} sandbox={guest}");
     // A restarted daemon routes each again by the engine's own record, without ambiguity.
     let report = m.reconcile(Records::FromDisk).await;
     assert!(report.error.is_none(), "{report:?}");
-    assert_eq!(m.view(&id("g")).unwrap().locate.container_id, g.locate.container_id);
+    assert_eq!(
+        m.view(&id("g")).unwrap().locate.container_id,
+        g.locate.container_id
+    );
     cleanup(&m, &["c", "g"]).await;
 }
 
@@ -379,29 +567,55 @@ async fn refused_where_unserved(
     why: &str,
 ) {
     let router: Arc<dyn ContainerRuntime> = Arc::new(Router::new(vec![container]).unwrap());
-    let m = manager_on(dir, router, &extra(dep).replace(HOST_OWNERSHIP, "[workloads]\n"));
+    let m = manager_on(
+        dir,
+        router,
+        &extra(dep).replace(HOST_OWNERSHIP, "[workloads]\n"),
+    );
     let features = m.features();
-    assert!(!features.iter().any(|f| f.starts_with("tier-gvisor")), "{features:?}");
-    let refused = m.ensure(id("g"), tiered("gvisor"), Precondition::None, None).await;
+    assert!(
+        !features.iter().any(|f| f.starts_with("tier-gvisor")),
+        "{features:?}"
+    );
+    let refused = m
+        .ensure(id("g"), tiered("gvisor"), Precondition::None, None)
+        .await;
     let Err(NodeError::Invalid(problems)) = refused else {
         panic!("gvisor where the engine can't serve it: {refused:?}")
     };
     let said = format!("{problems:?}");
-    assert!(said.contains("isolation") && said.contains("does not serve the gvisor tier"), "{said}");
-    assert!(!m.store.data_dir(&id("g")).exists(), "a refused tier makes no data");
+    assert!(
+        said.contains("isolation") && said.contains("does not serve the gvisor tier"),
+        "{said}"
+    );
+    assert!(
+        !m.store.data_dir(&id("g")).exists(),
+        "a refused tier makes no data"
+    );
     let engine = engine_api(socket).await;
     let options = bollard::query_parameters::ListContainersOptionsBuilder::new()
         .all(true)
-        .filters(&std::collections::HashMap::from([("label".to_owned(), vec![format!("{LABEL_DEPLOYMENT}={dep}")])]))
+        .filters(&std::collections::HashMap::from([(
+            "label".to_owned(),
+            vec![format!("{LABEL_DEPLOYMENT}={dep}")],
+        )]))
         .build();
-    assert!(engine.list_containers(Some(options)).await.unwrap().is_empty(), "a refused tier makes no compute");
+    assert!(
+        engine
+            .list_containers(Some(options))
+            .await
+            .unwrap()
+            .is_empty(),
+        "a refused tier makes no compute"
+    );
     eprintln!("gvisor refused on this engine: {why}");
 }
 
 /// Nearest-rank p50 and p90 of `samples`, in milliseconds.
 fn percentiles(mut samples: Vec<f64>) -> (f64, f64) {
     samples.sort_by(f64::total_cmp);
-    let rank = |p: f64| samples[((p * samples.len() as f64).ceil() as usize).clamp(1, samples.len()) - 1];
+    let rank =
+        |p: f64| samples[((p * samples.len() as f64).ceil() as usize).clamp(1, samples.len()) - 1];
     (rank(0.5), rank(0.9))
 }
 
@@ -417,8 +631,14 @@ async fn container_and_gvisor_figures() {
     }
     let socket = DockerConfig::default().socket;
     for (tier, runtime) in [
-        ("container", Arc::new(DockerRuntime::new(&socket).unwrap()) as Arc<dyn ContainerRuntime>),
-        ("gvisor", Arc::new(DockerRuntime::new(&socket).unwrap().gvisor())),
+        (
+            "container",
+            Arc::new(DockerRuntime::new(&socket).unwrap()) as Arc<dyn ContainerRuntime>,
+        ),
+        (
+            "gvisor",
+            Arc::new(DockerRuntime::new(&socket).unwrap().gvisor()),
+        ),
     ] {
         let dir = tempfile::tempdir().unwrap();
         let dep = deployment();
@@ -434,12 +654,15 @@ async fn container_and_gvisor_figures() {
             "head -c 16777216 /dev/zero > /data/blob; nc -lk -p {} -e cat /data/blob & while true; do sleep 1; done",
             hermitboxd::examples::HTTP_PORT
         );
-        let (mut create, mut exec, mut syscalls, mut transfer) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+        let (mut create, mut exec, mut syscalls, mut transfer) =
+            (Vec::new(), Vec::new(), Vec::new(), Vec::new());
         let mut stream = Vec::new();
         for sample in 0..30 {
             let w = format!("m{sample}");
             let began = Instant::now();
-            m.ensure(id(&w), super::shell(&serve, 256), Precondition::None, None).await.unwrap();
+            m.ensure(id(&w), super::shell(&serve, 256), Precondition::None, None)
+                .await
+                .unwrap();
             m.start(id(&w), None).await.unwrap();
             create.push(began.elapsed().as_secs_f64() * 1000.0);
             let run = |script: &str| ExecRequest {
@@ -448,22 +671,38 @@ async fn container_and_gvisor_figures() {
             };
             let began = Instant::now();
             assert_eq!(
-                m.exec(id(&w), ExecRequest { command: vec!["true".into()], timeout_seconds: 20 }, None, None)
-                    .await
-                    .unwrap()
-                    .exit_code,
+                m.exec(
+                    id(&w),
+                    ExecRequest {
+                        command: vec!["true".into()],
+                        timeout_seconds: 20
+                    },
+                    None,
+                    None
+                )
+                .await
+                .unwrap()
+                .exit_code,
                 Some(0)
             );
             exec.push(began.elapsed().as_secs_f64() * 1000.0);
             let began = Instant::now();
             let out = m
-                .exec(id(&w), run("dd if=/dev/zero of=/dev/null bs=1 count=200000 2>/dev/null"), None, None)
+                .exec(
+                    id(&w),
+                    run("dd if=/dev/zero of=/dev/null bs=1 count=200000 2>/dev/null"),
+                    None,
+                    None,
+                )
                 .await
                 .unwrap();
             assert_eq!(out.exit_code, Some(0), "{out:?}");
             syscalls.push(began.elapsed().as_secs_f64() * 1000.0);
             let began = Instant::now();
-            let out = m.exec(id(&w), run("head -c 262144 /dev/zero"), None, None).await.unwrap();
+            let out = m
+                .exec(id(&w), run("head -c 262144 /dev/zero"), None, None)
+                .await
+                .unwrap();
             assert_eq!(out.stdout.len(), 256 * 1024);
             stream.push(began.elapsed().as_secs_f64() * 1000.0);
             let port = m.view(&id(&w)).unwrap().ports[0].host_port;
@@ -484,7 +723,9 @@ async fn container_and_gvisor_figures() {
                 tokio::time::sleep(Duration::from_millis(100)).await;
             };
             transfer.push(received);
-            m.delete(id(&w), DataDisposition::Delete, Some(w.clone()), None).await.unwrap();
+            m.delete(id(&w), DataDisposition::Delete, Some(w.clone()), None)
+                .await
+                .unwrap();
         }
         for (metric, samples) in [
             ("create", create),

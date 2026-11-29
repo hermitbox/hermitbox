@@ -28,36 +28,59 @@ fn executable(name: &str) -> bool {
 }
 fn normalize(agent: &Agent, path: &str) -> Result<String, Failure> {
     let path = Path::new(path);
-    if !path.is_absolute() || path.components().any(|c| matches!(c, Component::ParentDir | Component::CurDir)) {
-        return Err(state::failure("invalid_request", "Mount path must be absolute without dot components"));
+    if !path.is_absolute()
+        || path
+            .components()
+            .any(|c| matches!(c, Component::ParentDir | Component::CurDir))
+    {
+        return Err(state::failure(
+            "invalid_request",
+            "Mount path must be absolute without dot components",
+        ));
     }
     let normalized: PathBuf = path.components().collect();
-    let (_root, relative): (&Path, &Path) = if let Ok(relative) = normalized.strip_prefix(&agent.processes.data) {
-        (&agent.processes.data, relative)
-    } else {
-        (
-            Path::new("/mnt"),
-            normalized
-                .strip_prefix("/mnt")
-                .map_err(|_| state::failure("invalid_request", "Mount paths must be below /mnt or persistent data"))?,
-        )
-    };
+    let (_root, relative): (&Path, &Path) =
+        if let Ok(relative) = normalized.strip_prefix(&agent.processes.data) {
+            (&agent.processes.data, relative)
+        } else {
+            (
+                Path::new("/mnt"),
+                normalized.strip_prefix("/mnt").map_err(|_| {
+                    state::failure(
+                        "invalid_request",
+                        "Mount paths must be below /mnt or persistent data",
+                    )
+                })?,
+            )
+        };
     let relative = relative
         .to_str()
         .filter(|s| !s.is_empty())
         .ok_or_else(|| state::failure("invalid_request", "Mount cannot cover a root directory"))?;
-    if relative.split('/').any(|s| s == crate::contract::STATE_DIRECTORY) {
-        return Err(state::failure("invalid_request", "Mount cannot cover agent state"));
+    if relative
+        .split('/')
+        .any(|s| s == crate::contract::STATE_DIRECTORY)
+    {
+        return Err(state::failure(
+            "invalid_request",
+            "Mount cannot cover agent state",
+        ));
     }
     Ok(normalized.to_string_lossy().into_owned())
 }
 fn target(agent: &Agent, path: &str) -> Result<std::fs::File, Failure> {
     let normalized = Path::new(path);
-    let (root, relative): (&Path, &Path) = if let Ok(relative) = normalized.strip_prefix(&agent.processes.data) {
-        (&agent.processes.data, relative)
-    } else {
-        (Path::new("/mnt"), normalized.strip_prefix("/mnt").expect("validated mount root"))
-    };
+    let (root, relative): (&Path, &Path) =
+        if let Ok(relative) = normalized.strip_prefix(&agent.processes.data) {
+            (&agent.processes.data, relative)
+        } else {
+            (
+                Path::new("/mnt"),
+                normalized
+                    .strip_prefix("/mnt")
+                    .expect("validated mount root"),
+            )
+        };
     let relative = relative.to_str().expect("validated UTF-8 path");
     let owner = crate::paths::DataDir::open(root)?;
     let original = owner.directory_handle(relative, true)?;
@@ -68,7 +91,10 @@ fn target(agent: &Agent, path: &str) -> Result<std::fs::File, Failure> {
     use std::os::unix::fs::MetadataExt;
     let actual = file.metadata()?;
     if original_stat.dev() != actual.dev() || original_stat.ino() != actual.ino() {
-        return Err(state::failure("mount_target_changed", "Mount target changed during preparation"));
+        return Err(state::failure(
+            "mount_target_changed",
+            "Mount target changed during preparation",
+        ));
     }
     rustix::mount::mount_change(
         format!("/proc/self/fd/{}", file.as_raw_fd()),
@@ -85,14 +111,19 @@ fn source(spec: &MountSpec) -> Result<(String, String), Failure> {
     let bucket = url.host_str().unwrap_or_default();
     if url.scheme() != "s3"
         || bucket.is_empty()
-        || !bucket.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'.')
+        || !bucket
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'.')
         || url.port().is_some()
         || !url.username().is_empty()
         || url.password().is_some()
         || url.query().is_some()
         || url.fragment().is_some()
     {
-        return Err(state::failure("invalid_request", "Bucket must be s3://bucket/prefix"));
+        return Err(state::failure(
+            "invalid_request",
+            "Bucket must be s3://bucket/prefix",
+        ));
     }
     let prefix = percent_encoding::percent_decode_str(url.path().trim_start_matches('/'))
         .decode_utf8()
@@ -101,7 +132,14 @@ fn source(spec: &MountSpec) -> Result<(String, String), Failure> {
     if prefix.contains('\0') {
         return Err(state::failure("invalid_request", "S3 prefix contains NUL"));
     }
-    Ok((bucket.into(), if prefix.is_empty() || prefix.ends_with('/') { prefix } else { format!("{prefix}/") }))
+    Ok((
+        bucket.into(),
+        if prefix.is_empty() || prefix.ends_with('/') {
+            prefix
+        } else {
+            format!("{prefix}/")
+        },
+    ))
 }
 fn credentials(spec: &MountSpec) -> Result<BTreeMap<String, String>, Failure> {
     let c = &spec.credentials;
@@ -118,7 +156,10 @@ fn credentials(spec: &MountSpec) -> Result<BTreeMap<String, String>, Failure> {
         .flatten()
         .any(|s| s.contains('\0'))
     {
-        return Err(state::failure("invalid_request", "Invalid mount credentials"));
+        return Err(state::failure(
+            "invalid_request",
+            "Invalid mount credentials",
+        ));
     }
     if let Some(endpoint) = &c.endpoint {
         let url = reqwest::Url::parse(endpoint)
@@ -130,13 +171,19 @@ fn credentials(spec: &MountSpec) -> Result<BTreeMap<String, String>, Failure> {
             || url.query().is_some()
             || url.fragment().is_some()
         {
-            return Err(state::failure("invalid_request", "S3 endpoint must use HTTP or HTTPS without credentials"));
+            return Err(state::failure(
+                "invalid_request",
+                "S3 endpoint must use HTTP or HTTPS without credentials",
+            ));
         }
     }
     Ok(BTreeMap::from([
         ("AWS_ACCESS_KEY_ID".into(), c.access_key_id.clone()),
         ("AWS_SECRET_ACCESS_KEY".into(), c.secret_access_key.clone()),
-        ("AWS_SESSION_TOKEN".into(), c.session_token.clone().unwrap_or_default()),
+        (
+            "AWS_SESSION_TOKEN".into(),
+            c.session_token.clone().unwrap_or_default(),
+        ),
         ("AWS_EC2_METADATA_DISABLED".into(), "true".into()),
         ("AWS_CONFIG_FILE".into(), "/dev/null".into()),
         ("AWS_SHARED_CREDENTIALS_FILE".into(), "/dev/null".into()),
@@ -157,7 +204,10 @@ pub(crate) async fn list(agent: &Agent) -> Result<Vec<MountView>, Failure> {
         })
         .collect())
 }
-pub(crate) async fn initialize(agent: &Agent, specs: Vec<MountSpec>) -> Result<Vec<MountView>, Failure> {
+pub(crate) async fn initialize(
+    agent: &Agent,
+    specs: Vec<MountSpec>,
+) -> Result<Vec<MountView>, Failure> {
     state::native(agent, "Bucket mounts")?;
     if !crate::fuse_namespace::enabled() {
         return Err(state::failure(
@@ -166,30 +216,44 @@ pub(crate) async fn initialize(agent: &Agent, specs: Vec<MountSpec>) -> Result<V
         ));
     }
     if specs.is_empty() || specs.len() > 16 {
-        return Err(state::failure("invalid_request", "One to sixteen mounts are required"));
+        return Err(state::failure(
+            "invalid_request",
+            "One to sixteen mounts are required",
+        ));
     }
     let state = state::get(agent)?;
     let mut entries = state.mounts.lock().await;
     for mut spec in specs {
         spec.path = normalize(agent, &spec.path)?;
-        let fingerprint =
-            ring::digest::digest(&ring::digest::SHA256, &serde_json::to_vec(&spec).expect("mount serializes"))
-                .as_ref()
-                .to_vec();
+        let fingerprint = ring::digest::digest(
+            &ring::digest::SHA256,
+            &serde_json::to_vec(&spec).expect("mount serializes"),
+        )
+        .as_ref()
+        .to_vec();
         let path = spec.path.clone();
         if let Some(existing) = entries.iter().find(|e| e.view.path == path) {
             if existing.fingerprint != fingerprint {
-                return Err(state::failure("mount_conflict", "Mount path has another source or policy"));
+                return Err(state::failure(
+                    "mount_conflict",
+                    "Mount path has another source or policy",
+                ));
             }
             if !existing.process.view().running {
-                return Err(state::failure("mount_died", "Mount worker exited; restart the sandbox explicitly"));
+                return Err(state::failure(
+                    "mount_died",
+                    "Mount worker exited; restart the sandbox explicitly",
+                ));
             }
             continue;
         }
         let (bucket, prefix) = source(&spec)?;
         let mut env = credentials(&spec)?;
         let directory = target(agent, &path)?;
-        env.insert("HOME".into(), state.directory.path().to_string_lossy().into_owned());
+        env.insert(
+            "HOME".into(),
+            state.directory.path().to_string_lossy().into_owned(),
+        );
         let target = format!("/proc/self/fd/{}", directory.as_raw_fd());
         let mount_s3 = executable("mount-s3");
         if !mount_s3 && !executable("rclone") {
@@ -202,8 +266,14 @@ pub(crate) async fn initialize(agent: &Agent, specs: Vec<MountSpec>) -> Result<V
             env.extend(BTreeMap::from([
                 ("RCLONE_CONFIG_HERMITBOX_TYPE".into(), "s3".into()),
                 ("RCLONE_CONFIG_HERMITBOX_PROVIDER".into(), "Other".into()),
-                ("RCLONE_CONFIG_HERMITBOX_ACCESS_KEY_ID".into(), spec.credentials.access_key_id.clone()),
-                ("RCLONE_CONFIG_HERMITBOX_SECRET_ACCESS_KEY".into(), spec.credentials.secret_access_key.clone()),
+                (
+                    "RCLONE_CONFIG_HERMITBOX_ACCESS_KEY_ID".into(),
+                    spec.credentials.access_key_id.clone(),
+                ),
+                (
+                    "RCLONE_CONFIG_HERMITBOX_SECRET_ACCESS_KEY".into(),
+                    spec.credentials.secret_access_key.clone(),
+                ),
                 (
                     "RCLONE_CONFIG_HERMITBOX_SESSION_TOKEN".into(),
                     spec.credentials.session_token.clone().unwrap_or_default(),
@@ -216,7 +286,14 @@ pub(crate) async fn initialize(agent: &Agent, specs: Vec<MountSpec>) -> Result<V
                 env.insert("RCLONE_CONFIG_HERMITBOX_REGION".into(), region.clone());
             }
         }
-        let (backend, argv) = helper_argv(mount_s3, &spec, &bucket, &prefix, target, state.directory.path());
+        let (backend, argv) = helper_argv(
+            mount_s3,
+            &spec,
+            &bucket,
+            &prefix,
+            target,
+            state.directory.path(),
+        );
         let process = command::start(agent, argv, env, None, true)?;
         let mut starting = command::Starting(Some(process.clone()));
         mounted(&process, Path::new(&path)).await?;
@@ -234,7 +311,9 @@ pub(crate) async fn initialize(agent: &Agent, specs: Vec<MountSpec>) -> Result<V
         });
         starting.0 = None;
     }
-    state.mounts_ready.store(true, std::sync::atomic::Ordering::Release);
+    state
+        .mounts_ready
+        .store(true, std::sync::atomic::Ordering::Release);
     Ok(entries.iter().map(|e| e.view.clone()).collect())
 }
 /// The helper's command line. It carries no credential: /proc/<pid>/cmdline is readable by
@@ -260,7 +339,11 @@ fn helper_argv(
             argv.extend(["--prefix".into(), prefix.into()]);
         }
         if let Some(endpoint) = &spec.credentials.endpoint {
-            argv.extend(["--endpoint-url".into(), endpoint.clone(), "--force-path-style".into()]);
+            argv.extend([
+                "--endpoint-url".into(),
+                endpoint.clone(),
+                "--force-path-style".into(),
+            ]);
         }
         if let Some(region) = &spec.credentials.region {
             argv.extend(["--region".into(), region.clone()]);
@@ -285,7 +368,10 @@ fn helper_argv(
                 "--vfs-cache-max-size".into(),
                 "64M".into(),
                 "--cache-dir".into(),
-                directory.join("rclone-cache").to_string_lossy().into_owned(),
+                directory
+                    .join("rclone-cache")
+                    .to_string_lossy()
+                    .into_owned(),
                 "--log-level".into(),
                 "ERROR".into(),
             ],
@@ -304,14 +390,20 @@ async fn mounted(process: &Arc<Process>, path: &Path) -> Result<(), Failure> {
             let mounts = procfs::process::Process::myself()
                 .and_then(|p| p.mountinfo())
                 .map_err(|_| state::failure("mount_failed", "Cannot verify FUSE mount"))?;
-            if mounts.iter().any(|m| m.mount_point == path && m.fs_type.starts_with("fuse")) {
+            if mounts
+                .iter()
+                .any(|m| m.mount_point == path && m.fs_type.starts_with("fuse"))
+            {
                 // A mount-table entry can precede FUSE root attributes. Complete a real
                 // metadata handshake before callers create files on the fresh mount.
-                let root = tokio::fs::symlink_metadata(path)
-                    .await
-                    .map_err(|_| state::failure("mount_failed", "FUSE root metadata is unavailable"))?;
+                let root = tokio::fs::symlink_metadata(path).await.map_err(|_| {
+                    state::failure("mount_failed", "FUSE root metadata is unavailable")
+                })?;
                 if !root.is_dir() {
-                    return Err(state::failure("mount_target_changed", "FUSE root is no longer a directory"));
+                    return Err(state::failure(
+                        "mount_target_changed",
+                        "FUSE root is no longer a directory",
+                    ));
                 }
                 return Ok(());
             }
@@ -342,7 +434,10 @@ mod tests {
     #[test]
     fn s3_sources_and_credentials_have_no_implicit_url_authority() {
         let mut s = spec();
-        assert_eq!(source(&s).unwrap_or_else(|_| panic!("valid S3 source")), ("bucket".into(), "prefix one/".into()));
+        assert_eq!(
+            source(&s).unwrap_or_else(|_| panic!("valid S3 source")),
+            ("bucket".into(), "prefix one/".into())
+        );
         assert_eq!(
             credentials(&s).unwrap_or_else(|_| panic!("valid S3 credentials"))["AWS_EC2_METADATA_DISABLED"],
             "true"
@@ -358,9 +453,11 @@ mod tests {
             assert!(source(&s).is_err(), "{url}")
         }
         s = spec();
-        for endpoint in
-            ["file:///etc/passwd", "http://key:secret@storage.invalid", "http://storage.invalid/?signature=secret"]
-        {
+        for endpoint in [
+            "file:///etc/passwd",
+            "http://key:secret@storage.invalid",
+            "http://storage.invalid/?signature=secret",
+        ] {
             s.credentials.endpoint = Some(endpoint.into());
             assert!(credentials(&s).is_err())
         }
@@ -383,11 +480,24 @@ mod tests {
             s.credentials.session_token = Some("ARGV-SESSION-TOKEN".into());
             let (bucket, prefix) = source(&s).unwrap_or_else(|_| panic!("valid S3 source"));
             for mount_s3 in [true, false] {
-                let (_, argv) =
-                    helper_argv(mount_s3, &s, &bucket, &prefix, "/proc/self/fd/3".into(), Path::new("/state"));
+                let (_, argv) = helper_argv(
+                    mount_s3,
+                    &s,
+                    &bucket,
+                    &prefix,
+                    "/proc/self/fd/3".into(),
+                    Path::new("/state"),
+                );
                 let joined = argv.join(" ");
-                for secret in ["AKIA-ARGV-KEY", "ARGV-SECRET-ACCESS-KEY", "ARGV-SESSION-TOKEN"] {
-                    assert!(!joined.contains(secret), "a credential reached the helper command line");
+                for secret in [
+                    "AKIA-ARGV-KEY",
+                    "ARGV-SECRET-ACCESS-KEY",
+                    "ARGV-SESSION-TOKEN",
+                ] {
+                    assert!(
+                        !joined.contains(secret),
+                        "a credential reached the helper command line"
+                    );
                 }
             }
         }

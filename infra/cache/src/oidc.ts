@@ -10,7 +10,13 @@
  * Not for reading (anyone may read; the digest decides what a reader keeps) or for the bytes'
  * own check (`index.ts`).
  */
-import { createRemoteJWKSet, customFetch, errors, type JWTPayload, jwtVerify } from 'jose'
+import {
+  createRemoteJWKSet,
+  customFetch,
+  errors,
+  type JWTPayload,
+  jwtVerify,
+} from 'jose'
 import { HOUR_S, MINUTE_MS, MINUTE_S } from '../../../control/src/durations.ts'
 
 /** What a token must say, and where its issuer publishes the keys that sign it. */
@@ -84,16 +90,27 @@ const UNPROVEN = [
   errors.JOSENotSupported,
 ]
 
-function claim(claims: JWTPayload, name: string, expected: string | readonly string[]) {
+function claim(
+  claims: JWTPayload,
+  name: string,
+  expected: string | readonly string[],
+) {
   const value = claims[name]
   const allowed = typeof expected === 'string' ? [expected] : expected
   if (typeof value !== 'string' || !allowed.includes(value)) {
-    throw new Refused('forbidden', `Token's ${name} is not ${allowed.join(' or ')}`)
+    throw new Refused(
+      'forbidden',
+      `Token's ${name} is not ${allowed.join(' or ')}`,
+    )
   }
 }
 
 /** The claims of token, once its signature, issuer, audience, times and run all check out. */
-export async function verify(token: string, keys: Keys, policy: Policy = POLICY): Promise<JWTPayload> {
+export async function verify(
+  token: string,
+  keys: Keys,
+  policy: Policy = POLICY,
+): Promise<JWTPayload> {
   let claims: JWTPayload
   try {
     ;({ payload: claims } = await jwtVerify(token, keys.set, {

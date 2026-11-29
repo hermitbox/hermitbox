@@ -23,9 +23,15 @@ impl Manager {
             }
             features.push(format!("tier-{tier}"));
             let rootless = if self.runtime.multi_tier() {
-                self.runtime.tier_info(tier).is_some_and(|info| info.rootless)
+                self.runtime
+                    .tier_info(tier)
+                    .is_some_and(|info| info.rootless)
             } else {
-                self.runtime_info.lock().unwrap().as_ref().is_some_and(|info| info.rootless)
+                self.runtime_info
+                    .lock()
+                    .unwrap()
+                    .as_ref()
+                    .is_some_and(|info| info.rootless)
             };
             if crate::runtime::engine_tier(tier) && rootless {
                 features.push(crate::protocol::OBSERVED_RESOURCE_LIMITS_FEATURE.into());
@@ -33,15 +39,34 @@ impl Manager {
             if matches!(tier, "container" | "process") {
                 features.push(crate::protocol::NATIVE_BROWSER_POLICY_FEATURE.into());
             }
-            let Some(isolation) = crate::protocol::Isolation::from_name(tier) else { continue };
-            let Ok(runtime) = self.runtime_for(Some(isolation)) else { continue };
+            let Some(isolation) = crate::protocol::Isolation::from_name(tier) else {
+                continue;
+            };
+            let Ok(runtime) = self.runtime_for(Some(isolation)) else {
+                continue;
+            };
             for (feature, available) in [
-                (crate::protocol::NETWORK_POLICY_FEATURE, runtime.supports_network_policy()),
-                (crate::protocol::EGRESS_HOSTNAMES_FEATURE, runtime.supports_hostname_egress()),
-                (crate::protocol::EGRESS_ADDRESSES_FEATURE, runtime.supports_egress_addresses()),
-                (hermitbox_agent::contract::FUSE_FEATURE, runtime.supports_native_fuse()),
+                (
+                    crate::protocol::NETWORK_POLICY_FEATURE,
+                    runtime.supports_network_policy(),
+                ),
+                (
+                    crate::protocol::EGRESS_HOSTNAMES_FEATURE,
+                    runtime.supports_hostname_egress(),
+                ),
+                (
+                    crate::protocol::EGRESS_ADDRESSES_FEATURE,
+                    runtime.supports_egress_addresses(),
+                ),
+                (
+                    hermitbox_agent::contract::FUSE_FEATURE,
+                    runtime.supports_native_fuse(),
+                ),
                 ("agent", self.agent_binary(runtime.as_ref()).is_some()),
-                ("wasm-packages", isolation == crate::protocol::Isolation::Wasm),
+                (
+                    "wasm-packages",
+                    isolation == crate::protocol::Isolation::Wasm,
+                ),
             ] {
                 if available {
                     features.push(format!("tier-{tier}:{feature}"));
@@ -53,12 +78,23 @@ impl Manager {
                 }
                 features.push("process-network-seccomp".into());
                 features.push(
-                    if rustix::process::geteuid().is_root() { "process-uid-pool" } else { "process-shared-uid" }.into(),
+                    if rustix::process::geteuid().is_root() {
+                        "process-uid-pool"
+                    } else {
+                        "process-shared-uid"
+                    }
+                    .into(),
                 );
                 let probe = self.host_probe.lock().unwrap();
                 for (capability, feature) in [
-                    (hermitbox_agent::process_tool_policy::DESKTOP_CAPABILITY, crate::protocol::NATIVE_DESKTOP_FEATURE),
-                    (hermitbox_agent::process_tool_policy::SSH_CAPABILITY, crate::protocol::NATIVE_SSH_FEATURE),
+                    (
+                        hermitbox_agent::process_tool_policy::DESKTOP_CAPABILITY,
+                        crate::protocol::NATIVE_DESKTOP_FEATURE,
+                    ),
+                    (
+                        hermitbox_agent::process_tool_policy::SSH_CAPABILITY,
+                        crate::protocol::NATIVE_SSH_FEATURE,
+                    ),
                 ] {
                     if probe.on(capability) {
                         features.push(format!("tier-{tier}:{feature}"));
@@ -79,27 +115,42 @@ impl Manager {
         let mut report = crate::probe::run().await;
         if let Ok(runtime) = self.runtime_for(Some(crate::protocol::Isolation::Process)) {
             if let Some(capability) = runtime.kernel_network_policy() {
-                report.capabilities.insert(crate::bpf::CAPABILITY.into(), capability);
+                report
+                    .capabilities
+                    .insert(crate::bpf::CAPABILITY.into(), capability);
             }
             if let Some(capability) = runtime.process_limits() {
-                report.capabilities.insert(crate::runtime::process::resources::CAPABILITY.into(), capability);
+                report.capabilities.insert(
+                    crate::runtime::process::resources::CAPABILITY.into(),
+                    capability,
+                );
             }
             let available = match self.agent_binary(runtime.as_ref()) {
                 Some(binary) => runtime.native_browser(&binary).await,
-                None => Err(crate::runtime::RuntimeError::Other("No trusted process agent executable".into())),
+                None => Err(crate::runtime::RuntimeError::Other(
+                    "No trusted process agent executable".into(),
+                )),
             };
             let capability = match available {
-                Ok(()) => crate::capability::Capability::on("Native process browser prerequisites are verified"),
+                Ok(()) => crate::capability::Capability::on(
+                    "Native process browser prerequisites are verified",
+                ),
                 Err(problem) => crate::capability::Capability::new(
                     crate::capability::State::Off,
                     problem.to_string(),
                     "Inspect the agent, native descriptor, host namespace/IPC policy and legacy process history",
                 ),
             };
-            report.capabilities.insert(hermitbox_agent::process_tool_policy::BROWSER_CAPABILITY.into(), capability);
+            report.capabilities.insert(
+                hermitbox_agent::process_tool_policy::BROWSER_CAPABILITY.into(),
+                capability,
+            );
             let binary = self.agent_binary(runtime.as_ref());
             let namespaces = match &binary {
-                Some(binary) => runtime.process_namespaces(binary).await.map_err(|error| error.to_string()),
+                Some(binary) => runtime
+                    .process_namespaces(binary)
+                    .await
+                    .map_err(|error| error.to_string()),
                 None => Err("No trusted process agent executable".into()),
             };
             report.capabilities.insert(
@@ -107,7 +158,10 @@ impl Manager {
                 namespace_capability(binary.as_deref(), namespaces),
             );
             let desktop = match &binary {
-                Some(binary) => runtime.native_desktop(binary).await.map_err(|error| error.to_string()),
+                Some(binary) => runtime
+                    .native_desktop(binary)
+                    .await
+                    .map_err(|error| error.to_string()),
                 None => Err("No trusted process agent executable".into()),
             };
             let ssh_supported = if desktop.is_ok() {
@@ -132,7 +186,11 @@ impl Manager {
 
     pub(crate) async fn refresh_firewall(&self) {
         if let Ok(firewall) = tokio::task::spawn_blocking(crate::probe::firewall).await {
-            self.host_probe.lock().unwrap().capabilities.insert("host-firewall".into(), firewall);
+            self.host_probe
+                .lock()
+                .unwrap()
+                .capabilities
+                .insert("host-firewall".into(), firewall);
         }
     }
 
@@ -148,16 +206,24 @@ impl Manager {
     pub(super) fn tier_guarantees(&self, tier: &str) -> BTreeMap<crate::protocol::Guarantee, bool> {
         use crate::protocol::Guarantee as G;
         if !self.runtime.tier_ready(tier) {
-            return G::ALL.into_iter().map(|guarantee| (guarantee, false)).collect();
+            return G::ALL
+                .into_iter()
+                .map(|guarantee| (guarantee, false))
+                .collect();
         }
         let probe = self.host_probe.lock().unwrap();
         let info = self.runtime_info.lock().unwrap();
         let tier_info = self.runtime.tier_info(tier);
-        let info = if self.runtime.multi_tier() { tier_info.as_ref() } else { info.as_ref() };
+        let info = if self.runtime.multi_tier() {
+            tier_info.as_ref()
+        } else {
+            info.as_ref()
+        };
         // gVisor is the container backend with another runtime: the engine's limits, network
         // and firewall hold for it too; the browser's own sandbox is proved only for containers.
         let container = crate::runtime::engine_tier(tier);
-        let vm = tier == crate::protocol::Isolation::Vm.as_str() && info.as_ref().is_some_and(|info| info.own_kernel);
+        let vm = tier == crate::protocol::Isolation::Vm.as_str()
+            && info.as_ref().is_some_and(|info| info.own_kernel);
         // A process sandbox's own cgroup holds its limits where the host delegates the controllers.
         let limited = container || vm || tier == "process";
         G::ALL
@@ -165,27 +231,38 @@ impl Manager {
             .map(|guarantee| {
                 let on = match guarantee {
                     G::SeparateUsers => tier == "process" && probe.on("separate-users"),
-                    G::MemoryLimit => limited && info.as_ref().is_some_and(|info| info.memory_limit),
+                    G::MemoryLimit => {
+                        limited && info.as_ref().is_some_and(|info| info.memory_limit)
+                    }
                     G::CpuLimit => limited && info.as_ref().is_some_and(|info| info.cpu_limit),
                     G::PrivateNetwork => container || vm,
                     // Each process sandbox reports its own network; PIDs are the tier's here.
                     G::PrivatePids => {
-                        container || vm || (tier == "process" && probe.on(crate::runtime::process::NAMESPACES))
+                        container
+                            || vm
+                            || (tier == "process" && probe.on(crate::runtime::process::NAMESPACES))
                     }
                     G::HostFirewall => {
-                        (container && info.as_ref().is_some_and(|info| !info.rootless) && probe.on("host-firewall"))
+                        (container
+                            && info.as_ref().is_some_and(|info| !info.rootless)
+                            && probe.on("host-firewall"))
                             || (tier == "process" && self.kernel_network_policy_on())
                     }
                     G::MemorySleep => {
                         ((container || tier == "process")
-                            && (!container || info.as_ref().is_some_and(|info| !info.rootless && info.memory_limit)))
+                            && (!container
+                                || info
+                                    .as_ref()
+                                    .is_some_and(|info| !info.rootless && info.memory_limit)))
                             || (vm && info.as_ref().is_some_and(|info| info.memory_sleep))
                     }
                     G::BrowserSandbox => {
                         (tier == "container"
                             && self.config.docker.native_tools_seccomp.is_some()
                             && probe.on("user-namespaces"))
-                            || (tier == "process" && probe.on(hermitbox_agent::process_tool_policy::BROWSER_CAPABILITY))
+                            || (tier == "process"
+                                && probe
+                                    .on(hermitbox_agent::process_tool_policy::BROWSER_CAPABILITY))
                     }
                     G::OwnKernel => vm,
                 };
@@ -197,7 +274,10 @@ impl Manager {
         if !self.uses_store_lease(record) {
             return Ok(());
         }
-        let parent = crate::store_lease::guard::docker_parent(record.id.as_str(), record.epoch.unwrap_or_default());
+        let parent = crate::store_lease::guard::docker_parent(
+            record.id.as_str(),
+            record.epoch.unwrap_or_default(),
+        );
         let grouped = self
             .state
             .lock()
@@ -213,7 +293,10 @@ impl Manager {
             });
         }
         let held = self.store_leases.lock().unwrap();
-        if held.get(&record.id).is_some_and(|h| Some(h.epoch) == record.epoch && h.live()) {
+        if held
+            .get(&record.id)
+            .is_some_and(|h| Some(h.epoch) == record.epoch && h.live())
+        {
             return Ok(());
         }
         Err(NodeError::Conflict {
@@ -240,7 +323,9 @@ impl Manager {
             }]));
         }
         check_epoch(&record, epoch, EpochRule::Exact)?;
-        Ok(StoreLeaseIdentity { session: self.store_lease_session.clone() })
+        Ok(StoreLeaseIdentity {
+            session: self.store_lease_session.clone(),
+        })
     }
     pub(crate) async fn grant_store_lease(
         self: &Arc<Self>,
@@ -263,7 +348,8 @@ impl Manager {
         if grant.seconds < MIN_STORE_LEASE_SECONDS
             || grant.seconds > self.config.store_lease.max_seconds
             || grant.renew_seconds == 0
-            || grant.renew_seconds.saturating_mul(2) >= grant.seconds.saturating_sub(STORE_LEASE_MARGIN_SECONDS)
+            || grant.renew_seconds.saturating_mul(2)
+                >= grant.seconds.saturating_sub(STORE_LEASE_MARGIN_SECONDS)
             || grant.generation.is_empty()
         {
             return Err(NodeError::Invalid(vec![FieldError {
@@ -273,10 +359,9 @@ impl Manager {
         }
         for url in [&grant.read_url, &grant.write_url] {
             if url.len() > 16 * 1024
-                || url
-                    .parse::<hyper::Uri>()
-                    .ok()
-                    .is_none_or(|u| !matches!(u.scheme_str(), Some("http" | "https")) || u.host().is_none())
+                || url.parse::<hyper::Uri>().ok().is_none_or(|u| {
+                    !matches!(u.scheme_str(), Some("http" | "https")) || u.host().is_none()
+                })
             {
                 return Err(NodeError::Invalid(vec![FieldError {
                     field: "storeLease.url".into(),
@@ -284,10 +369,14 @@ impl Manager {
                 }]));
             }
         }
-        let read_uri =
-            grant.read_url.parse::<hyper::Uri>().map_err(|_| NodeError::Internal("Lease URL invalid".into()))?;
-        let write_uri =
-            grant.write_url.parse::<hyper::Uri>().map_err(|_| NodeError::Internal("Lease URL invalid".into()))?;
+        let read_uri = grant
+            .read_url
+            .parse::<hyper::Uri>()
+            .map_err(|_| NodeError::Internal("Lease URL invalid".into()))?;
+        let write_uri = grant
+            .write_url
+            .parse::<hyper::Uri>()
+            .map_err(|_| NodeError::Internal("Lease URL invalid".into()))?;
         if read_uri.scheme() != write_uri.scheme()
             || read_uri.authority() != write_uri.authority()
             || read_uri.path() != write_uri.path()
@@ -307,7 +396,9 @@ impl Manager {
                 problem: "store leases require container isolation".into(),
             }]));
         }
-        let epoch = record.epoch.ok_or_else(|| NodeError::Internal("Store leases require placement epochs".into()))?;
+        let epoch = record
+            .epoch
+            .ok_or_else(|| NodeError::Internal("Store leases require placement epochs".into()))?;
         let parent = crate::store_lease::guard::docker_parent(id.as_str(), epoch);
         if self
             .inspect(&record.container_name)
@@ -336,8 +427,9 @@ impl Manager {
             *previous.grant.write().unwrap() = grant;
             return Ok(());
         }
-        let held =
-            Held::start(id.as_str(), epoch, self.config.node_id.as_str(), grant).await.map_err(NodeError::Transfer)?;
+        let held = Held::start(id.as_str(), epoch, self.config.node_id.as_str(), grant)
+            .await
+            .map_err(NodeError::Transfer)?;
         self.store_leases.lock().unwrap().insert(id, held);
         Ok(())
     }
@@ -348,7 +440,10 @@ impl Manager {
         }
         for view in self.list(None) {
             if self.uses_store_lease(&self.record(&view.id)?)
-                && matches!(view.state, WorkloadState::Running | WorkloadState::Suspended | WorkloadState::Restarting)
+                && matches!(
+                    view.state,
+                    WorkloadState::Running | WorkloadState::Suspended | WorkloadState::Restarting
+                )
             {
                 self.kill(view.id, view.epoch).await?;
             }
@@ -373,7 +468,10 @@ impl Manager {
     }
 }
 
-fn namespace_capability(binary: Option<&std::path::Path>, probed: Result<(), String>) -> crate::capability::Capability {
+fn namespace_capability(
+    binary: Option<&std::path::Path>,
+    probed: Result<(), String>,
+) -> crate::capability::Capability {
     match binary {
         Some(binary) => crate::runtime::process::namespaces::capability(binary, probed),
         None => crate::capability::Capability::new(

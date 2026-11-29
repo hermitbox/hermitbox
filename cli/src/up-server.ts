@@ -2,12 +2,23 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 /** Idempotent Linux/systemd one-box installation. Check mode reads prerequisites and prints no credentials. */
-import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, symlinkSync } from 'node:fs'
+import {
+  chmodSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  readlinkSync,
+  symlinkSync,
+} from 'node:fs'
 import { dirname, join } from 'node:path'
 import { RELEASE_MACHINES } from '../../control/src/bundle-release.ts'
 import { MINUTE_MS, SECOND_MS } from '../../control/src/durations.ts'
 import { HERMITBOX_VERSION } from '../../control/src/generated/release.ts'
-import { BOOTSTRAP_SIGNATURE_ASSET, BOOTSTRAP_SIGNATURE_SUFFIX } from '../../control/src/join-bootstrap.ts'
+import {
+  BOOTSTRAP_SIGNATURE_ASSET,
+  BOOTSTRAP_SIGNATURE_SUFFIX,
+} from '../../control/src/join-bootstrap.ts'
 import { API_TLS_UNIT } from '../../control/src/managed-api.ts'
 import type { OperatorToken } from '../../control/src/operator-api.ts'
 import { NAMESPACE_HELPER_ASSET } from '../../control/src/server-release.ts'
@@ -29,8 +40,16 @@ import { configurations } from './up-config.ts'
 import { readEnvironment, writeChanged, writeEnvironment } from './up-files.ts'
 import { checkHostRuntime, configureHostRuntime } from './up-host.ts'
 import { imageChoice, upImage } from './up-image.ts'
-import { defaultAllowedImages, recordDefaultImages, refreshDefaultImages } from './up-images.ts'
-import { installNamespaceHelper, namespaceProfileUndo, reconcileNamespaceProfile } from './up-namespaces.ts'
+import {
+  defaultAllowedImages,
+  recordDefaultImages,
+  refreshDefaultImages,
+} from './up-images.ts'
+import {
+  installNamespaceHelper,
+  namespaceProfileUndo,
+  reconcileNamespaceProfile,
+} from './up-namespaces.ts'
 import { container, nodeUnits, service } from './up-units.ts'
 
 export const runInstallCommand = async (
@@ -52,11 +71,13 @@ export const runInstallCommand = async (
   ])
   if ((await p.exited) !== 0) {
     let detail = `${stdout}\n${stderr}`
-    for (const secret of redactions) detail = detail.replaceAll(secret, '[redacted]')
+    for (const secret of redactions)
+      detail = detail.replaceAll(secret, '[redacted]')
     throw new Error(`${args[0]} failed: ${detail.slice(-8192)}`)
   }
 }
-const active = (unit: string) => Bun.spawnSync(['systemctl', 'is-active', '--quiet', unit]).exitCode === 0
+const active = (unit: string) =>
+  Bun.spawnSync(['systemctl', 'is-active', '--quiet', unit]).exitCode === 0
 export function upPlan(domain: string) {
   return {
     architecture: process.arch,
@@ -68,8 +89,14 @@ export function upPlan(domain: string) {
     actions: [
       { item: 'Docker', needed: !Bun.which('docker') },
       { item: 'nftables', needed: !Bun.which('nft') },
-      { item: 'release binaries and assets', needed: !existsSync('/opt/hermitbox/hermitbox-control') },
-      { item: 'root-only unit environments', needed: !existsSync('/etc/hermitbox/control.env') },
+      {
+        item: 'release binaries and assets',
+        needed: !existsSync('/opt/hermitbox/hermitbox-control'),
+      },
+      {
+        item: 'root-only unit environments',
+        needed: !existsSync('/etc/hermitbox/control.env'),
+      },
       {
         item: 'Postgres and S3 volumes and units',
         needed: !existsSync('/etc/systemd/system/hermitbox-postgres.service'),
@@ -80,8 +107,18 @@ export function upPlan(domain: string) {
       },
       ...(domain === 'localhost'
         ? []
-        : [{ item: 'managed API TLS', needed: !existsSync(`/etc/systemd/system/${API_TLS_UNIT}.service`) }]),
-      { item: 'local hermitboxd enrollment', needed: !existsSync('/etc/hermitboxd/hermitboxd.toml') },
+        : [
+            {
+              item: 'managed API TLS',
+              needed: !existsSync(
+                `/etc/systemd/system/${API_TLS_UNIT}.service`,
+              ),
+            },
+          ]),
+      {
+        item: 'local hermitboxd enrollment',
+        needed: !existsSync('/etc/hermitboxd/hermitboxd.toml'),
+      },
     ],
   }
 }
@@ -124,38 +161,71 @@ async function installServerAssets(assets: string) {
       '/usr/sbin/nologin',
       'hermitbox',
     ])
-  for (const name of ['hermitboxd', 'hermitbox-agent', 'hermitbox-control', 'hermitbox-edge']) {
+  for (const name of [
+    'hermitboxd',
+    'hermitbox-agent',
+    'hermitbox-control',
+    'hermitbox-edge',
+  ]) {
     chmodSync(join(assets, name), 0o755)
     const version = Bun.spawnSync([join(assets, name), '--version'])
-    if (version.exitCode !== 0 || version.stdout.toString().trim() !== `${name} ${HERMITBOX_VERSION}`)
+    if (
+      version.exitCode !== 0 ||
+      version.stdout.toString().trim() !== `${name} ${HERMITBOX_VERSION}`
+    )
       throw new Error('Release binary version mismatch')
   }
   const changed = new Set<string>()
   // Control can read public release artifacts without access to the daemon's 0700 identity tree.
-  if (installBinary(join(assets, 'hermitboxd'), FLEET_HERMITBOXD_BIN)) changed.add('hermitbox-control')
+  if (installBinary(join(assets, 'hermitboxd'), FLEET_HERMITBOXD_BIN))
+    changed.add('hermitbox-control')
   for (const [source, suffix] of [
     ['hermitboxd.sig', '.sig'],
     [BOOTSTRAP_SIGNATURE_ASSET, BOOTSTRAP_SIGNATURE_SUFFIX],
   ])
-    if (writeChanged(`${FLEET_HERMITBOXD_BIN}${suffix}`, readFileSync(join(assets, source as string)), 0o644))
+    if (
+      writeChanged(
+        `${FLEET_HERMITBOXD_BIN}${suffix}`,
+        readFileSync(join(assets, source as string)),
+        0o644,
+      )
+    )
       changed.add('hermitbox-control')
-  if (installBinary(join(assets, 'hermitbox-agent'), nodeSchema['x-hermitbox-agent'].defaultBinary))
+  if (
+    installBinary(
+      join(assets, 'hermitbox-agent'),
+      nodeSchema['x-hermitbox-agent'].defaultBinary,
+    )
+  )
     changed.add('hermitboxd')
   // The root VM worker finds the release's VM descriptor beside the agent (src/config/vm.rs).
   if (
     installVmDescriptor(
       assets,
-      join(dirname(nodeSchema['x-hermitbox-agent'].defaultBinary), 'vm-bundle.json'),
+      join(
+        dirname(nodeSchema['x-hermitbox-agent'].defaultBinary),
+        'vm-bundle.json',
+      ),
     )
   )
     changed.add('hermitboxd')
   for (const name of ['hermitbox-control', 'hermitbox-edge'])
-    if (installBinary(join(assets, name), `/opt/hermitbox/${name}`)) changed.add(name)
+    if (installBinary(join(assets, name), `/opt/hermitbox/${name}`))
+      changed.add(name)
   mkdirSync('/var/lib/hermitboxd', { recursive: true, mode: 0o700 })
   chmodSync('/var/lib/hermitboxd', 0o700)
-  if (installBinary(join(assets, 'hermitboxd'), '/var/lib/hermitboxd/bin/hermitboxd'))
+  if (
+    installBinary(
+      join(assets, 'hermitboxd'),
+      '/var/lib/hermitboxd/bin/hermitboxd',
+    )
+  )
     changed.add('hermitboxd')
-  writeChanged('/var/lib/hermitboxd/bin/hermitboxd.sig', readFileSync(join(assets, 'hermitboxd.sig')), 0o644)
+  writeChanged(
+    '/var/lib/hermitboxd/bin/hermitboxd.sig',
+    readFileSync(join(assets, 'hermitboxd.sig')),
+    0o644,
+  )
   writeChanged(
     `/var/lib/hermitboxd/bin/hermitboxd${BOOTSTRAP_SIGNATURE_SUFFIX}`,
     readFileSync(join(assets, BOOTSTRAP_SIGNATURE_ASSET)),
@@ -164,17 +234,28 @@ async function installServerAssets(assets: string) {
   const link = '/usr/local/bin/hermitboxd'
   if (
     !existsSync(link) ||
-    (lstatSync(link).isSymbolicLink() && readlinkSync(link) !== '/var/lib/hermitboxd/bin/hermitboxd')
+    (lstatSync(link).isSymbolicLink() &&
+      readlinkSync(link) !== '/var/lib/hermitboxd/bin/hermitboxd')
   ) {
-    if (existsSync(link)) throw new Error('Existing hermitboxd is not the managed binary; move it before up')
+    if (existsSync(link))
+      throw new Error(
+        'Existing hermitboxd is not the managed binary; move it before up',
+      )
     symlinkSync('/var/lib/hermitboxd/bin/hermitboxd', link)
   }
   // Process sandboxes in namespaces of their own: the helper beside the agent and, under Ubuntu's
   // AppArmor rule, the profile that lets exactly that helper take a user namespace.
   const agent = nodeSchema['x-hermitbox-agent'].defaultBinary
-  if (await installNamespaceHelper(join(assets, NAMESPACE_HELPER_ASSET), dirname(agent), runInstallCommand))
+  if (
+    await installNamespaceHelper(
+      join(assets, NAMESPACE_HELPER_ASSET),
+      dirname(agent),
+      runInstallCommand,
+    )
+  )
     changed.add('hermitboxd')
-  if (await reconcileNamespaceProfile(link, agent, runInstallCommand)) changed.add('hermitboxd')
+  if (await reconcileNamespaceProfile(link, agent, runInstallCommand))
+    changed.add('hermitboxd')
   const archive = join(assets, 'hermitbox-control-assets.tar.gz')
   const hash = await Bun.file(archive)
     .arrayBuffer()
@@ -187,18 +268,31 @@ async function installServerAssets(assets: string) {
     writeChanged('/opt/hermitbox/.assets.sha256', hash, 0o644)
     changed.add('hermitbox-control')
   }
-  return { changed, hasVmDescriptor: existsSync(join(assets, 'vm-bundle.json')) }
+  return {
+    changed,
+    hasVmDescriptor: existsSync(join(assets, 'vm-bundle.json')),
+  }
 }
 export async function up(args: string[]) {
-  const saved = args.includes('--check') ? {} : readEnvironment('/etc/hermitbox/control.env')
+  const saved = args.includes('--check')
+    ? {}
+    : readEnvironment('/etc/hermitbox/control.env')
   const image = args.includes('--image')
   const domain = serverDomain(
-    option(args, '--domain') ?? saved.HERMITBOX_PUBLIC_DOMAIN ?? process.env.HERMITBOX_DOMAIN ?? 'localhost',
+    option(args, '--domain') ??
+      saved.HERMITBOX_PUBLIC_DOMAIN ??
+      process.env.HERMITBOX_DOMAIN ??
+      'localhost',
     saved,
     image,
   )
-  if (saved.HERMITBOX_PUBLIC_DOMAIN && serverDomain(saved.HERMITBOX_PUBLIC_DOMAIN, saved, image) !== domain)
-    throw new Error('The existing domain is immutable; migrate public address assignments before changing it')
+  if (
+    saved.HERMITBOX_PUBLIC_DOMAIN &&
+    serverDomain(saved.HERMITBOX_PUBLIC_DOMAIN, saved, image) !== domain
+  )
+    throw new Error(
+      'The existing domain is immutable; migrate public address assignments before changing it',
+    )
   const plan = upPlan(domain)
   if (!(plan.architecture in RELEASE_MACHINES))
     throw new Error(
@@ -208,14 +302,20 @@ export async function up(args: string[]) {
     if (!image) return plan
     const { reference, origin } = imageChoice(args)
     // Check mode reads nothing remote: the release's digest is resolved and verified at install.
-    return { ...plan, image: reference, imageSource: origin === 'release' ? 'release digest' : 'operator' }
+    return {
+      ...plan,
+      image: reference,
+      imageSource: origin === 'release' ? 'release digest' : 'operator',
+    }
   }
-  if (!plan.linux) throw new Error('Linux is required; run hermitbox on a Linux host')
+  if (!plan.linux)
+    throw new Error('Linux is required; run hermitbox on a Linux host')
   if (!plan.systemd)
     throw new Error(
       'A systemd host is required by this installer; run the release image with docker run instead',
     )
-  if (!plan.root) throw new Error('The server installer requires root; run sudo hermitbox up')
+  if (!plan.root)
+    throw new Error('The server installer requires root; run sudo hermitbox up')
   if (image) return upImage(args, domain, runInstallCommand)
   const apiTls = managedApiTls(domain, saved)
   const pebble = apiTls ? pebbleOptions() : undefined
@@ -227,7 +327,8 @@ export async function up(args: string[]) {
     '/opt/hermitbox',
     installServerAssets,
   )
-  if (apiTls && (await configureApiTls(domain, pebble, runInstallCommand))) changed.add(API_TLS_UNIT)
+  if (apiTls && (await configureApiTls(domain, pebble, runInstallCommand)))
+    changed.add(API_TLS_UNIT)
   const config = await configurations(domain, '/etc/hermitbox', apiTls)
   if (config.changed) changed.add('hermitbox-control')
   if (config.edgeChanged) changed.add('hermitbox-edge')
@@ -241,14 +342,31 @@ export async function up(args: string[]) {
       `hermitbox-${name}`,
     ])
     if (inspect.exitCode === 0 && inspect.stdout.toString().trim() !== name)
-      throw new Error(`Container hermitbox-${name} is not owned by this installer`)
-    if (Bun.spawnSync([docker, 'volume', 'inspect', `hermitbox-${name}`]).exitCode !== 0)
+      throw new Error(
+        `Container hermitbox-${name} is not owned by this installer`,
+      )
+    if (
+      Bun.spawnSync([docker, 'volume', 'inspect', `hermitbox-${name}`])
+        .exitCode !== 0
+    )
       await runInstallCommand([docker, 'volume', 'create', `hermitbox-${name}`])
-    if (writeChanged(`/etc/systemd/system/hermitbox-${name}.service`, container(name, docker), 0o644))
+    if (
+      writeChanged(
+        `/etc/systemd/system/hermitbox-${name}.service`,
+        container(name, docker),
+        0o644,
+      )
+    )
       changed.add(`hermitbox-${name}`)
   }
   for (const name of ['control', 'edge'] as const)
-    if (writeChanged(`/etc/systemd/system/hermitbox-${name}.service`, service(name, apiTls), 0o644))
+    if (
+      writeChanged(
+        `/etc/systemd/system/hermitbox-${name}.service`,
+        service(name, apiTls),
+        0o644,
+      )
+    )
       changed.add(`hermitbox-${name}`)
   // Before the reload: an enrolled server's hermitboxd restarts below under the unit this release ships.
   if (nodeUnits('/usr/local/bin/hermitboxd')) changed.add('hermitboxd')
@@ -261,7 +379,8 @@ export async function up(args: string[]) {
     ...(apiTls ? [API_TLS_UNIT] : []),
   ]
   for (const unit of units) {
-    if (changed.has(unit) && active(unit)) await runInstallCommand(['systemctl', 'restart', unit])
+    if (changed.has(unit) && active(unit))
+      await runInstallCommand(['systemctl', 'restart', unit])
     else await runInstallCommand(['systemctl', 'enable', '--now', unit])
   }
   const control = config.control
@@ -281,7 +400,9 @@ export async function up(args: string[]) {
     return true
   }, 'the S3 bucket')
   // An explicit `--allow-image` list is the operator's; otherwise the node gets the default.
-  const allow = args.flatMap((v, i) => (v === '--allow-image' && args[i + 1] ? [args[i + 1] as string] : []))
+  const allow = args.flatMap((v, i) =>
+    v === '--allow-image' && args[i + 1] ? [args[i + 1] as string] : [],
+  )
   const images = defaultAllowedImages(hasVmDescriptor)
   if (!existsSync('/etc/hermitboxd/hermitboxd.toml')) {
     const r = await fetch('http://127.0.0.1:8081/fleet/v1/tokens', {
@@ -294,7 +415,11 @@ export async function up(args: string[]) {
     })
     if (!r.ok) throw new Error('Local enrollment token refused')
     const body = (await r.json()) as OperatorToken
-    if (!('joinToken' in body) || typeof body.joinToken !== 'string' || !body.joinToken)
+    if (
+      !('joinToken' in body) ||
+      typeof body.joinToken !== 'string' ||
+      !body.joinToken
+    )
       throw new Error('The control service did not supply a local join token')
     await runInstallCommand(
       [
@@ -309,7 +434,8 @@ export async function up(args: string[]) {
       `${body.joinToken}\n`,
     )
     if (!allow.length) recordDefaultImages(images)
-  } else if (!allow.length && refreshDefaultImages(images)) changed.add('hermitboxd')
+  } else if (!allow.length && refreshDefaultImages(images))
+    changed.add('hermitboxd')
   if (existsSync('/etc/hermitboxd/hermitboxd.toml')) {
     await runInstallCommand([
       '/usr/local/bin/hermitboxd',
@@ -353,7 +479,13 @@ export async function up(args: string[]) {
     ],
   }
   const probe = await hostProbe('/usr/local/bin/hermitboxd')
-  console.log(JSON.stringify({ tiers: ['container'], capabilities: capabilitySummary(probe) }, null, 2))
+  console.log(
+    JSON.stringify(
+      { tiers: ['container'], capabilities: capabilitySummary(probe) },
+      null,
+      2,
+    ),
+  )
   const credentialPath = installClientConfig({
     url: report.api,
     key: control.HERMITBOX_BOOTSTRAP_API_KEY as string,

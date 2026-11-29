@@ -19,8 +19,9 @@ use time::OffsetDateTime;
 use tokio::sync::broadcast;
 
 use super::{
-    ContainerInfo, ContainerRuntime, ContainerSpec, ContainerStatus, DIED, ExecOutput, LogChunk, LogOptions, LogStream,
-    NetworkReport, RawStats, RuntimeError, RuntimeEvent, RuntimeInfo, STARTED, exit_by, format_time,
+    ContainerInfo, ContainerRuntime, ContainerSpec, ContainerStatus, DIED, ExecOutput, LogChunk,
+    LogOptions, LogStream, NetworkReport, RawStats, RuntimeError, RuntimeEvent, RuntimeInfo,
+    STARTED, exit_by, format_time,
 };
 
 #[derive(Clone, Debug)]
@@ -105,7 +106,10 @@ impl FakeRuntime {
             events: broadcast::channel(256).0,
             calls: Mutex::new(Vec::new()),
             images: Mutex::new(Vec::new()),
-            runtime_info: Mutex::new(RuntimeInfo { version: Some("fake".into()), ..Default::default() }),
+            runtime_info: Mutex::new(RuntimeInfo {
+                version: Some("fake".into()),
+                ..Default::default()
+            }),
             network_isolated: Mutex::new(Some(true)),
             exec_gate: tokio::sync::RwLock::new(()),
             start_gate: tokio::sync::RwLock::new(()),
@@ -147,7 +151,12 @@ impl FakeRuntime {
     }
 
     pub fn count_calls(&self, prefix: &str) -> usize {
-        self.calls.lock().unwrap().iter().filter(|c| c.starts_with(prefix)).count()
+        self.calls
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|c| c.starts_with(prefix))
+            .count()
     }
 
     pub fn container(&self, name: &str) -> Option<FakeContainer> {
@@ -158,7 +167,10 @@ impl FakeRuntime {
     pub fn mark_private_network(&self, name: &str) {
         let mut containers = self.containers.lock().unwrap();
         let container = containers.get_mut(name).expect("container exists");
-        container.spec.labels.insert(crate::labels::LABEL_PRIVATE_NETWORK.into(), true.to_string());
+        container.spec.labels.insert(
+            crate::labels::LABEL_PRIVATE_NETWORK.into(),
+            true.to_string(),
+        );
     }
 
     fn emit(&self, container: &FakeContainer, action: &str) {
@@ -196,14 +208,21 @@ impl FakeRuntime {
     }
 
     pub fn make_stubborn(&self, name: &str) {
-        self.containers.lock().unwrap().get_mut(name).expect("exists").stubborn = true;
+        self.containers
+            .lock()
+            .unwrap()
+            .get_mut(name)
+            .expect("exists")
+            .stubborn = true;
     }
 
     fn info(c: &FakeContainer) -> ContainerInfo {
         ContainerInfo {
             agent_state: None,
             memory_enforced: Some(c.spec.memory_bytes > 0),
-            cpu_enforced: Some(c.spec.nano_cpus.is_some_and(|quota| quota > 0) || c.spec.cpu_shares > 0),
+            cpu_enforced: Some(
+                c.spec.nano_cpus.is_some_and(|quota| quota > 0) || c.spec.cpu_shares > 0,
+            ),
             cgroup_parent: c.spec.cgroup_parent.clone(),
             id: c.id.clone(),
             name: c.spec.name.clone(),
@@ -225,7 +244,10 @@ impl ContainerRuntime for FakeRuntime {
     fn uses_remote_data(&self) -> bool {
         self.remote_files.lock().unwrap().is_some()
     }
-    async fn data_service(&self, request: super::files::Request) -> Result<super::files::Service, RuntimeError> {
+    async fn data_service(
+        &self,
+        request: super::files::Request,
+    ) -> Result<super::files::Service, RuntimeError> {
         self.up()?;
         self.call(format!("files {}", request.name));
         let factory = self
@@ -245,14 +267,22 @@ impl ContainerRuntime for FakeRuntime {
         _sandbox: &str,
         _data: &std::path::Path,
     ) -> Result<super::DataCopyLease, RuntimeError> {
-        Ok(self.copy_lease.lock().unwrap().take().unwrap_or_else(|| super::DataCopyLease::local(())))
+        Ok(self
+            .copy_lease
+            .lock()
+            .unwrap()
+            .take()
+            .unwrap_or_else(|| super::DataCopyLease::local(())))
     }
     async fn memory_image(&self, name: &str) -> Result<Option<String>, RuntimeError> {
         if !self.memory_forks.load(Ordering::SeqCst) {
             return Ok(None);
         }
         self.up()?;
-        Ok(self.container(name).filter(|c| c.status == ContainerStatus::Paused).and_then(|c| c.memory_image))
+        Ok(self
+            .container(name)
+            .filter(|c| c.status == ContainerStatus::Paused)
+            .and_then(|c| c.memory_image))
     }
     async fn fork_memory(
         &self,
@@ -262,37 +292,59 @@ impl ContainerRuntime for FakeRuntime {
         target_image: &str,
     ) -> Result<(), RuntimeError> {
         if !self.memory_forks.load(Ordering::SeqCst) {
-            return Err(RuntimeError::Unavailable("Memory forks are off in this fake runtime".into()));
+            return Err(RuntimeError::Unavailable(
+                "Memory forks are off in this fake runtime".into(),
+            ));
         }
         self.up()?;
         self.call(format!("fork-memory {source} {target}"));
         let _open = self.memory_fork_gate.read().await;
         let mut all = self.containers.lock().unwrap();
-        let source = all.get(source).ok_or_else(|| RuntimeError::NotFound(source.into()))?;
-        if source.status != ContainerStatus::Paused || source.memory_image.as_deref() != Some(image) {
+        let source = all
+            .get(source)
+            .ok_or_else(|| RuntimeError::NotFound(source.into()))?;
+        if source.status != ContainerStatus::Paused || source.memory_image.as_deref() != Some(image)
+        {
             return Err(RuntimeError::Conflict("The source's memory changed".into()));
         }
-        let target = all.get_mut(target).ok_or_else(|| RuntimeError::NotFound(target.into()))?;
+        let target = all
+            .get_mut(target)
+            .ok_or_else(|| RuntimeError::NotFound(target.into()))?;
         if target.status != ContainerStatus::Created || target.started_at.is_some() {
-            return Err(RuntimeError::Conflict("The fork target already started".into()));
+            return Err(RuntimeError::Conflict(
+                "The fork target already started".into(),
+            ));
         }
         target.memory_image = Some(target_image.to_owned());
         target.status = ContainerStatus::Paused;
         target.started_at = Some(OffsetDateTime::now_utc());
-        if self.disconnect_after_memory_fork.swap(false, Ordering::SeqCst) {
+        if self
+            .disconnect_after_memory_fork
+            .swap(false, Ordering::SeqCst)
+        {
             self.set_available(false);
         }
         if self.lose_memory_fork_reply.swap(false, Ordering::SeqCst) {
-            return Err(RuntimeError::Unavailable("The committed fork's reply was lost".into()));
+            return Err(RuntimeError::Unavailable(
+                "The committed fork's reply was lost".into(),
+            ));
         }
         Ok(())
     }
     fn supports_hostname_egress(&self) -> bool {
         self.hostname_egress.load(Ordering::SeqCst)
     }
-    async fn check_data_owner(&self, name: &str, _data_dir: &std::path::Path) -> Result<(), RuntimeError> {
+    async fn check_data_owner(
+        &self,
+        name: &str,
+        _data_dir: &std::path::Path,
+    ) -> Result<(), RuntimeError> {
         self.call(format!("check-data {name}"));
-        self.data_owner_problem.lock().unwrap().clone().map_or(Ok(()), |problem| Err(RuntimeError::Other(problem)))
+        self.data_owner_problem
+            .lock()
+            .unwrap()
+            .clone()
+            .map_or(Ok(()), |problem| Err(RuntimeError::Other(problem)))
     }
     fn isolation(&self) -> &'static str {
         self.isolation.as_str()
@@ -307,7 +359,9 @@ impl ContainerRuntime for FakeRuntime {
     async fn info(&self) -> Result<RuntimeInfo, RuntimeError> {
         self.up()?;
         if self.info_unavailable.load(Ordering::SeqCst) {
-            return Err(RuntimeError::Unavailable("fake backend admission is unavailable".into()));
+            return Err(RuntimeError::Unavailable(
+                "fake backend admission is unavailable".into(),
+            ));
         }
         Ok(self.runtime_info.lock().unwrap().clone())
     }
@@ -343,7 +397,10 @@ impl ContainerRuntime for FakeRuntime {
         self.call(format!("create {}", spec.name));
         let mut all = self.containers.lock().unwrap();
         if all.contains_key(&spec.name) {
-            return Err(RuntimeError::Conflict(format!("the name {} is in use", spec.name)));
+            return Err(RuntimeError::Conflict(format!(
+                "the name {} is in use",
+                spec.name
+            )));
         }
         let sequence = self.next_id.fetch_add(1, Ordering::SeqCst);
         let id = if self.isolation == crate::protocol::Isolation::Container {
@@ -375,17 +432,29 @@ impl ContainerRuntime for FakeRuntime {
         let mut all = self.containers.lock().unwrap();
         let taken: Vec<(super::super::protocol::Proto, u16)> = all
             .values()
-            .filter(|c| c.spec.name != name && matches!(c.status, ContainerStatus::Running | ContainerStatus::Paused))
+            .filter(|c| {
+                c.spec.name != name
+                    && matches!(c.status, ContainerStatus::Running | ContainerStatus::Paused)
+            })
             .flat_map(|c| c.spec.ports.iter().map(|p| (p.protocol, p.host_port)))
             .collect();
-        let c = all.get_mut(name).ok_or_else(|| RuntimeError::NotFound(name.into()))?;
+        let c = all
+            .get_mut(name)
+            .ok_or_else(|| RuntimeError::NotFound(name.into()))?;
         if c.status == ContainerStatus::Running {
             return Ok(());
         }
         if c.status == ContainerStatus::Paused {
-            return Err(RuntimeError::Conflict(format!("container {name} is paused; unpause it instead")));
+            return Err(RuntimeError::Conflict(format!(
+                "container {name} is paused; unpause it instead"
+            )));
         }
-        if let Some(port) = c.spec.ports.iter().find(|p| taken.contains(&(p.protocol, p.host_port))) {
+        if let Some(port) = c
+            .spec
+            .ports
+            .iter()
+            .find(|p| taken.contains(&(p.protocol, p.host_port)))
+        {
             return Err(RuntimeError::PortTaken {
                 status: hyper::StatusCode::INTERNAL_SERVER_ERROR.as_u16(),
                 message: format!("host port {} is held by another container", port.host_port),
@@ -408,22 +477,38 @@ impl ContainerRuntime for FakeRuntime {
         self.call(format!("stop {name}"));
         let stubborn = {
             let all = self.containers.lock().unwrap();
-            let c = all.get(name).ok_or_else(|| RuntimeError::NotFound(name.into()))?;
+            let c = all
+                .get(name)
+                .ok_or_else(|| RuntimeError::NotFound(name.into()))?;
             c.stubborn
-                && matches!(c.status, ContainerStatus::Running | ContainerStatus::Restarting | ContainerStatus::Paused)
+                && matches!(
+                    c.status,
+                    ContainerStatus::Running
+                        | ContainerStatus::Restarting
+                        | ContainerStatus::Paused
+                )
         };
         // As Docker does: one that ignores the signal is killed once the grace runs out.
         if stubborn {
             tokio::time::sleep(grace).await;
         }
         let mut all = self.containers.lock().unwrap();
-        let c = all.get_mut(name).ok_or_else(|| RuntimeError::NotFound(name.into()))?;
+        let c = all
+            .get_mut(name)
+            .ok_or_else(|| RuntimeError::NotFound(name.into()))?;
         // A frozen container gets the signal as it thaws.
-        if !matches!(c.status, ContainerStatus::Running | ContainerStatus::Restarting | ContainerStatus::Paused) {
+        if !matches!(
+            c.status,
+            ContainerStatus::Running | ContainerStatus::Restarting | ContainerStatus::Paused
+        ) {
             return Ok(());
         }
         c.status = ContainerStatus::Exited;
-        c.exit_code = if c.stubborn { exit_by(libc::SIGKILL) } else { 0 };
+        c.exit_code = if c.stubborn {
+            exit_by(libc::SIGKILL)
+        } else {
+            0
+        };
         c.finished_at = Some(OffsetDateTime::now_utc());
         let snapshot = c.clone();
         drop(all);
@@ -435,7 +520,9 @@ impl ContainerRuntime for FakeRuntime {
         self.up()?;
         self.call(format!("kill {name}"));
         let mut all = self.containers.lock().unwrap();
-        let c = all.get_mut(name).ok_or_else(|| RuntimeError::NotFound(name.into()))?;
+        let c = all
+            .get_mut(name)
+            .ok_or_else(|| RuntimeError::NotFound(name.into()))?;
         if matches!(c.status, ContainerStatus::Running | ContainerStatus::Paused) {
             c.status = ContainerStatus::Exited;
             c.exit_code = exit_by(libc::SIGKILL);
@@ -448,15 +535,21 @@ impl ContainerRuntime for FakeRuntime {
         self.up()?;
         self.call(format!("pause {name}"));
         let mut all = self.containers.lock().unwrap();
-        let c = all.get_mut(name).ok_or_else(|| RuntimeError::NotFound(name.into()))?;
+        let c = all
+            .get_mut(name)
+            .ok_or_else(|| RuntimeError::NotFound(name.into()))?;
         match c.status {
             ContainerStatus::Running => {
                 c.status = ContainerStatus::Paused;
                 c.memory_image = Some(uuid::Uuid::new_v4().simple().to_string());
                 Ok(())
             }
-            ContainerStatus::Paused => Err(RuntimeError::Conflict(format!("container {name} is already paused"))),
-            _ => Err(RuntimeError::Conflict(format!("container {name} is not running"))),
+            ContainerStatus::Paused => Err(RuntimeError::Conflict(format!(
+                "container {name} is already paused"
+            ))),
+            _ => Err(RuntimeError::Conflict(format!(
+                "container {name} is not running"
+            ))),
         }
     }
 
@@ -467,9 +560,13 @@ impl ContainerRuntime for FakeRuntime {
             std::future::pending::<()>().await;
         }
         let mut all = self.containers.lock().unwrap();
-        let c = all.get_mut(name).ok_or_else(|| RuntimeError::NotFound(name.into()))?;
+        let c = all
+            .get_mut(name)
+            .ok_or_else(|| RuntimeError::NotFound(name.into()))?;
         if c.status != ContainerStatus::Paused {
-            return Err(RuntimeError::Conflict(format!("container {name} is not paused")));
+            return Err(RuntimeError::Conflict(format!(
+                "container {name} is not paused"
+            )));
         }
         // Thawed, not started again: the same process, from the same start.
         c.status = ContainerStatus::Running;
@@ -497,7 +594,10 @@ impl ContainerRuntime for FakeRuntime {
     async fn inspect(&self, name: &str) -> Result<Option<ContainerInfo>, RuntimeError> {
         self.up()?;
         let all = self.containers.lock().unwrap();
-        Ok(all.get(name).or_else(|| all.values().find(|c| c.id == name)).map(Self::info))
+        Ok(all
+            .get(name)
+            .or_else(|| all.values().find(|c| c.id == name))
+            .map(Self::info))
     }
 
     async fn list(&self, label_filters: &[String]) -> Result<Vec<ContainerInfo>, RuntimeError> {
@@ -509,7 +609,11 @@ impl ContainerRuntime for FakeRuntime {
                 None => c.spec.labels.contains_key(f),
             })
         };
-        Ok(all.values().filter(|c| matches(c)).map(Self::info).collect())
+        Ok(all
+            .values()
+            .filter(|c| matches(c))
+            .map(Self::info)
+            .collect())
     }
 
     async fn exec(
@@ -530,7 +634,9 @@ impl ContainerRuntime for FakeRuntime {
                 .or_else(|| all.values().find(|c| c.id == container))
                 .ok_or_else(|| RuntimeError::NotFound(container.into()))?;
             if c.status != ContainerStatus::Running {
-                return Err(RuntimeError::Conflict(format!("container {container} is not running")));
+                return Err(RuntimeError::Conflict(format!(
+                    "container {container} is not running"
+                )));
             }
         }
         // `sleep N` sleeps for real, so timeouts can be tested; anything else echoes its argv.
@@ -538,10 +644,17 @@ impl ContainerRuntime for FakeRuntime {
             let secs: f64 = command.get(1).and_then(|s| s.parse().ok()).unwrap_or(0.0);
             if Duration::from_secs_f64(secs) > timeout {
                 tokio::time::sleep(timeout).await;
-                return Ok(ExecOutput { timed_out: true, killed: true, ..Default::default() });
+                return Ok(ExecOutput {
+                    timed_out: true,
+                    killed: true,
+                    ..Default::default()
+                });
             }
             tokio::time::sleep(Duration::from_secs_f64(secs)).await;
-            return Ok(ExecOutput { exit_code: Some(0), ..Default::default() });
+            return Ok(ExecOutput {
+                exit_code: Some(0),
+                ..Default::default()
+            });
         }
         let out = command.join(" ").into_bytes();
         let truncated = out.len() > max_output;
@@ -553,22 +666,33 @@ impl ContainerRuntime for FakeRuntime {
         })
     }
 
-    fn logs(&self, name: &str, options: LogOptions) -> BoxStream<'static, Result<LogChunk, RuntimeError>> {
+    fn logs(
+        &self,
+        name: &str,
+        options: LogOptions,
+    ) -> BoxStream<'static, Result<LogChunk, RuntimeError>> {
         if let Err(e) = self.up() {
             return stream::iter([Err(e)]).boxed();
         }
-        let lines = self.containers.lock().unwrap().get(name).map(|c| c.logs.clone());
+        let lines = self
+            .containers
+            .lock()
+            .unwrap()
+            .get(name)
+            .map(|c| c.logs.clone());
         let Some(lines) = lines else {
             return stream::iter([Err(RuntimeError::NotFound(name.into()))]).boxed();
         };
-        let skip = options.tail.map_or(0, |n| lines.len().saturating_sub(n as usize));
+        let skip = options
+            .tail
+            .map_or(0, |n| lines.len().saturating_sub(n as usize));
         let now = format_time(OffsetDateTime::now_utc());
-        let logged = stream::iter(
-            lines
-                .into_iter()
-                .skip(skip)
-                .map(move |(stream, line)| Ok(LogChunk { stream, bytes: Bytes::from(format!("{now} {line}\n")) })),
-        );
+        let logged = stream::iter(lines.into_iter().skip(skip).map(move |(stream, line)| {
+            Ok(LogChunk {
+                stream,
+                bytes: Bytes::from(format!("{now} {line}\n")),
+            })
+        }));
         if !(options.follow && self.hold_follows.load(Ordering::SeqCst)) {
             return logged.boxed();
         }
@@ -586,21 +710,27 @@ impl ContainerRuntime for FakeRuntime {
         let _open = self.stats_gate.read().await;
         self.up()?;
         let all = self.containers.lock().unwrap();
-        Ok(all.get(name).filter(|c| c.status == ContainerStatus::Running).map(|c| RawStats {
-            cpu_total_ns: Some(1_000_000_000),
-            cpu_throttled_periods: Some(0),
-            memory_usage: Some(512 * 1024 * 1024),
-            memory_inactive_file: Some(64 * 1024 * 1024),
-            memory_limit: Some(c.spec.memory_bytes as u64),
-            pids: Some(42),
-            pids_limit: Some(c.spec.pids_limit as u64),
-            rx_bytes: Some(1000),
-            tx_bytes: Some(2000),
-            hostname_gateway: None,
-        }))
+        Ok(all
+            .get(name)
+            .filter(|c| c.status == ContainerStatus::Running)
+            .map(|c| RawStats {
+                cpu_total_ns: Some(1_000_000_000),
+                cpu_throttled_periods: Some(0),
+                memory_usage: Some(512 * 1024 * 1024),
+                memory_inactive_file: Some(64 * 1024 * 1024),
+                memory_limit: Some(c.spec.memory_bytes as u64),
+                pids: Some(42),
+                pids_limit: Some(c.spec.pids_limit as u64),
+                rx_bytes: Some(1000),
+                tx_bytes: Some(2000),
+                hostname_gateway: None,
+            }))
     }
 
-    fn events(&self, _label_filters: &[String]) -> BoxStream<'static, Result<RuntimeEvent, RuntimeError>> {
+    fn events(
+        &self,
+        _label_filters: &[String],
+    ) -> BoxStream<'static, Result<RuntimeEvent, RuntimeError>> {
         let receiver = self.events.subscribe();
         stream::unfold(receiver, |mut receiver| async move {
             loop {

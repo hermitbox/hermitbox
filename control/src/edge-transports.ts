@@ -3,11 +3,19 @@
 import { sql } from 'drizzle-orm'
 import type { Db } from './database.ts'
 import { SECOND_MS } from './durations.ts'
-import { HTTP_ONLY_FEATURE, SSH_TCP_FEATURE, SSH_WEBSOCKET_FEATURE } from './edge-headers.ts'
+import {
+  HTTP_ONLY_FEATURE,
+  SSH_TCP_FEATURE,
+  SSH_WEBSOCKET_FEATURE,
+} from './edge-headers.ts'
 import { EDGE_SEEN_MS } from './edge-routed.ts'
 import { one } from './sql.ts'
 
-export async function sshTransport(db: Db, agentSupportsSocket: boolean, sandbox?: string) {
+export async function sshTransport(
+  db: Db,
+  agentSupportsSocket: boolean,
+  sandbox?: string,
+) {
   const applied =
     sandbox === undefined
       ? sql``

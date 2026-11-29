@@ -10,7 +10,11 @@ test(
   'every capability page link resolves',
   async () => {
     const document = readFileSync('docs/reference/capabilities.md', 'utf8')
-    const links = [...new Set([...document.matchAll(/\]\(([^)]+)\)/g)].map((m) => m[1] as string))]
+    const links = [
+      ...new Set(
+        [...document.matchAll(/\]\(([^)]+)\)/g)].map((m) => m[1] as string),
+      ),
+    ]
     const results: { url: string; checkedAt: string; ok: boolean }[] = []
     const pending = [...links]
     await Promise.all(
@@ -43,14 +47,18 @@ test(
       }),
     )
     writeFileSync(
-      process.env.HERMITBOX_COMPARE_LINKS ?? '/tmp/hermitbox-compare-links.json',
+      process.env.HERMITBOX_COMPARE_LINKS ??
+        '/tmp/hermitbox-compare-links.json',
       `${JSON.stringify(results, null, 2)}\n`,
     )
     expect(results.filter((r) => !r.ok).map((r) => r.url)).toEqual([])
     for (const line of document
       .split('\n')
       .filter(
-        (line) => line.startsWith('| ') && !line.startsWith('| ---') && !line.startsWith('| Capability'),
+        (line) =>
+          line.startsWith('| ') &&
+          !line.startsWith('| ---') &&
+          !line.startsWith('| Capability'),
       )) {
       const cells = line.split('|').slice(2, -1)
       expect(cells).toHaveLength(1)

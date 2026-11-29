@@ -69,7 +69,9 @@ test('release publication is repeatable and retains previous directories', () =>
     const pointer = readFileSync(join(f.options.webroot, 'index.html'), 'utf8')
     writeFileSync(join(current, 'index.html'), 'Changed')
     expect(() => publishSite(f.options)).toThrow('content changed')
-    expect(readFileSync(join(f.options.webroot, 'index.html'), 'utf8')).toBe(pointer)
+    expect(readFileSync(join(f.options.webroot, 'index.html'), 'utf8')).toBe(
+      pointer,
+    )
   } finally {
     f.close()
   }
@@ -78,15 +80,17 @@ test('release publication is repeatable and retains previous directories', () =>
 test('extra or changed artifact files and mismatched addresses refuse publication', () => {
   const f = fixture()
   try {
-    expect(() => publishSite({ ...f.options, url: 'https://docs.example.test/other/' })).toThrow(
-      'addresses differ',
-    )
+    expect(() =>
+      publishSite({ ...f.options, url: 'https://docs.example.test/other/' }),
+    ).toThrow('addresses differ')
     writeFileSync(join(f.options.artifact, 'unlisted.txt'), 'Fixture')
     expect(() => publishSite(f.options)).toThrow('inventory changed')
     rmSync(join(f.options.artifact, 'unlisted.txt'))
     writeFileSync(join(f.options.artifact, 'index.html'), 'Changed')
     expect(() => publishSite(f.options)).toThrow('content changed')
-    expect(existsSync(join(f.options.webroot, `v${HERMITBOX_VERSION}`))).toBe(false)
+    expect(existsSync(join(f.options.webroot, `v${HERMITBOX_VERSION}`))).toBe(
+      false,
+    )
   } finally {
     f.close()
   }
@@ -118,12 +122,18 @@ test('dirty, untagged and different source commits refuse publication', () => {
   try {
     const { repository, manifest } = f.options
     writeFileSync(join(repository, 'source'), 'Changed')
-    expect(() => assertRelease(repository, manifest.version, manifest.commit)).toThrow('clean release')
+    expect(() =>
+      assertRelease(repository, manifest.version, manifest.commit),
+    ).toThrow('clean release')
     f.git('add', 'source')
     f.git('commit', '--quiet', '-m', 'Changed fixture')
-    expect(() => assertRelease(repository, manifest.version, manifest.commit)).toThrow('exact release tag')
+    expect(() =>
+      assertRelease(repository, manifest.version, manifest.commit),
+    ).toThrow('exact release tag')
     f.git('tag', '-d', `v${HERMITBOX_VERSION}`)
-    expect(() => assertRelease(repository, manifest.version, manifest.commit)).toThrow('no local release tag')
+    expect(() =>
+      assertRelease(repository, manifest.version, manifest.commit),
+    ).toThrow('no local release tag')
   } finally {
     f.close()
   }
@@ -142,7 +152,9 @@ test('publication switch defaults off without a destination', async () => {
     stderr: 'pipe',
   })
   expect(await child.exited).toBe(0)
-  expect(await new Response(child.stdout).text()).toContain('publication is off')
+  expect(await new Response(child.stdout).text()).toContain(
+    'publication is off',
+  )
 })
 
 test('release guard ignores a caller Git-directory override', () => {
@@ -151,7 +163,11 @@ test('release guard ignores a caller Git-directory override', () => {
   try {
     process.env.GIT_DIR = join(f.directory, 'not-a-repository')
     expect(() =>
-      assertRelease(f.options.repository, f.options.manifest.version, f.options.manifest.commit),
+      assertRelease(
+        f.options.repository,
+        f.options.manifest.version,
+        f.options.manifest.commit,
+      ),
     ).not.toThrow()
   } finally {
     if (previous === undefined) delete process.env.GIT_DIR

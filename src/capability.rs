@@ -22,14 +22,26 @@ pub struct Capability {
     pub action: String,
 }
 impl Capability {
-    pub(crate) fn new(state: State, evidence: impl Into<String>, action: impl Into<String>) -> Self {
-        Self { state, evidence: evidence.into(), action: action.into() }
+    pub(crate) fn new(
+        state: State,
+        evidence: impl Into<String>,
+        action: impl Into<String>,
+    ) -> Self {
+        Self {
+            state,
+            evidence: evidence.into(),
+            action: action.into(),
+        }
     }
     pub(crate) fn on(evidence: impl Into<String>) -> Self {
         Self::new(State::On, evidence, "No action needed")
     }
     pub(crate) fn error(error: std::io::Error, action: &str) -> Self {
-        let state = if error.kind() == std::io::ErrorKind::NotFound { State::Off } else { State::Unknown };
+        let state = if error.kind() == std::io::ErrorKind::NotFound {
+            State::Off
+        } else {
+            State::Unknown
+        };
         Self::new(state, error.to_string(), action)
     }
 }
@@ -50,7 +62,9 @@ pub(crate) fn child(argument: &str) -> Capability {
             if child.try_wait()?.is_some() {
                 let output = child.wait_with_output()?;
                 if output.status.success() {
-                    return Ok(Capability::on(String::from_utf8_lossy(&output.stdout).trim()));
+                    return Ok(Capability::on(
+                        String::from_utf8_lossy(&output.stdout).trim(),
+                    ));
                 }
                 return Ok(Capability::new(
                     State::Unknown,
@@ -80,10 +94,17 @@ pub(crate) fn child(argument: &str) -> Capability {
 }
 
 pub(crate) fn c_library() -> String {
-    for (command, args) in [("getconf", vec!["GNU_LIBC_VERSION"]), ("ldd", vec!["--version"])] {
+    for (command, args) in [
+        ("getconf", vec!["GNU_LIBC_VERSION"]),
+        ("ldd", vec!["--version"]),
+    ] {
         probe_phase(command);
         if let Ok(output) = std::process::Command::new(command).args(args).output() {
-            let bytes = if output.stdout.is_empty() { output.stderr } else { output.stdout };
+            let bytes = if output.stdout.is_empty() {
+                output.stderr
+            } else {
+                output.stdout
+            };
             let text = String::from_utf8_lossy(&bytes);
             if !text.trim().is_empty() && (output.status.success() || command == "ldd") {
                 return text.lines().take(2).collect::<Vec<_>>().join("; ");
@@ -97,6 +118,9 @@ pub(crate) fn c_library() -> String {
 pub(crate) fn probe_phase(phase: &str) {
     if std::env::var("HERMITBOX_PROBE_DIAGNOSTICS").as_deref() == Ok("1") {
         let now = rustix::time::clock_gettime(rustix::time::ClockId::Monotonic);
-        eprintln!("HERMITBOX_PROBE phase={phase} monotonic_seconds={} nanos={}", now.tv_sec, now.tv_nsec);
+        eprintln!(
+            "HERMITBOX_PROBE phase={phase} monotonic_seconds={} nanos={}",
+            now.tv_sec, now.tv_nsec
+        );
     }
 }

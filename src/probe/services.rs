@@ -7,7 +7,9 @@ use super::{Capability, Report, State};
 use std::{path::PathBuf, process::Command, time::Duration};
 
 pub(super) async fn read(report: &mut Report) {
-    report.capabilities.insert("host-firewall".into(), firewall());
+    report
+        .capabilities
+        .insert("host-firewall".into(), firewall());
     let uid = rustix::process::geteuid().as_raw();
     let runtime = std::env::var_os("XDG_RUNTIME_DIR")
         .map(PathBuf::from)
@@ -15,7 +17,10 @@ pub(super) async fn read(report: &mut Report) {
     for (name, path) in [
         ("systemd", PathBuf::from("/run/systemd/system")),
         ("user-session", runtime.join("systemd/private")),
-        ("linger", PathBuf::from(format!("/var/lib/systemd/linger/{}", username(uid)))),
+        (
+            "linger",
+            PathBuf::from(format!("/var/lib/systemd/linger/{}", username(uid))),
+        ),
     ] {
         let capability = if name == "user-session" {
             user_session(&path).await
@@ -43,8 +48,13 @@ pub(super) async fn read(report: &mut Report) {
         let capability = match result {
             Ok(info) => {
                 if !selected {
-                    report.capabilities.insert("engine-selected".into(), Capability::on(socket.display().to_string()));
-                    report.capabilities.insert("engine-gvisor".into(), gvisor(&info));
+                    report.capabilities.insert(
+                        "engine-selected".into(),
+                        Capability::on(socket.display().to_string()),
+                    );
+                    report
+                        .capabilities
+                        .insert("engine-gvisor".into(), gvisor(&info));
                     report.capabilities.insert(
                         "engine-container-policy".into(),
                         match &info.container_policy_problem {
@@ -53,7 +63,9 @@ pub(super) async fn read(report: &mut Report) {
                                 problem,
                                 "Select a supported Docker engine with docker.socket",
                             ),
-                            None => Capability::on("The engine supports the container bridge policy"),
+                            None => {
+                                Capability::on("The engine supports the container bridge policy")
+                            }
                         },
                     );
                     for (name, on, evidence, action) in [
@@ -78,7 +90,11 @@ pub(super) async fn read(report: &mut Report) {
                     ] {
                         report.capabilities.insert(
                             name.into(),
-                            if on { Capability::on(evidence) } else { Capability::new(State::Off, evidence, action) },
+                            if on {
+                                Capability::on(evidence)
+                            } else {
+                                Capability::new(State::Off, evidence, action)
+                            },
                         );
                     }
                     selected = true;
@@ -111,9 +127,10 @@ fn gvisor(info: &crate::runtime::RuntimeInfo) -> Capability {
             problem,
             "Run the server preset, or install gVisor's runsc and register it with runsc install",
         ),
-        None => {
-            Capability::on(format!("The engine has the {} runtime registered", crate::runtime::docker::GVISOR_RUNTIME))
-        }
+        None => Capability::on(format!(
+            "The engine has the {} runtime registered",
+            crate::runtime::docker::GVISOR_RUNTIME
+        )),
     }
 }
 
@@ -125,10 +142,19 @@ fn socket_state(socket: &std::path::Path) -> State {
 }
 
 async fn user_session(path: &std::path::Path) -> Capability {
-    match tokio::time::timeout(Duration::from_secs(2), tokio::net::UnixStream::connect(path)).await {
+    match tokio::time::timeout(
+        Duration::from_secs(2),
+        tokio::net::UnixStream::connect(path),
+    )
+    .await
+    {
         Ok(Ok(_)) => Capability::on(format!("{} accepted a connection", path.display())),
         Ok(Err(error)) => Capability::error(error, "Start a systemd user session"),
-        Err(_) => Capability::new(State::Unknown, "User session socket did not answer", "Start a systemd user session"),
+        Err(_) => Capability::new(
+            State::Unknown,
+            "User session socket did not answer",
+            "Start a systemd user session",
+        ),
     }
 }
 
@@ -149,13 +175,20 @@ pub(crate) fn firewall() -> Capability {
     match result {
         Ok(output) if output.status.success() => {
             let parsed: Result<serde_json::Value, _> = serde_json::from_slice(&output.stdout);
-            let loaded = parsed.ok().and_then(|value| value["nftables"].as_array().cloned()).map(|items| {
-                items
-                    .iter()
-                    .any(|item| item["table"]["name"] == crate::isolation::TABLE && item["table"]["family"] == "inet")
-            });
+            let loaded = parsed
+                .ok()
+                .and_then(|value| value["nftables"].as_array().cloned())
+                .map(|items| {
+                    items.iter().any(|item| {
+                        item["table"]["name"] == crate::isolation::TABLE
+                            && item["table"]["family"] == "inet"
+                    })
+                });
             match loaded {
-                Some(true) => Capability::on(format!("nft queried table inet {}", crate::isolation::TABLE)),
+                Some(true) => Capability::on(format!(
+                    "nft queried table inet {}",
+                    crate::isolation::TABLE
+                )),
                 Some(false) => Capability::new(
                     State::Off,
                     "nft listed tables and the hermitbox table is absent",
@@ -173,7 +206,9 @@ pub(crate) fn firewall() -> Capability {
             String::from_utf8_lossy(&output.stderr).trim(),
             "Run hermitboxd isolate as root and permit read-only firewall inspection",
         ),
-        Err(error) => Capability::error(error, "Install nftables and run hermitboxd isolate as root"),
+        Err(error) => {
+            Capability::error(error, "Install nftables and run hermitboxd isolate as root")
+        }
     }
 }
 

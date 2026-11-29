@@ -15,8 +15,13 @@ test('the LangGraph agent passes scoped file contents to its next model turn', a
     fetch: (async (input) => {
       const url = new URL(String(input))
       if (url.pathname === '/v1/sandboxes/box')
-        return Response.json({ id: 'box', state: 'sleeping', isolation: 'process' })
-      if (url.pathname !== '/v1/sandboxes/box/data/content') throw new Error('Unexpected sandbox request')
+        return Response.json({
+          id: 'box',
+          state: 'sleeping',
+          isolation: 'process',
+        })
+      if (url.pathname !== '/v1/sandboxes/box/data/content')
+        throw new Error('Unexpected sandbox request')
       paths.push(url.searchParams.get('path') ?? '')
       return new Response('Ready for release')
     }) as typeof fetch,
@@ -27,11 +32,18 @@ test('the LangGraph agent passes scoped file contents to its next model turn', a
     allow: ['sandbox_read', 'sandbox_write'],
     cwd: 'project',
   })
-  expect(tools.map((tool: { name: string }) => tool.name)).toEqual(['sandbox_read'])
+  expect(tools.map((tool: { name: string }) => tool.name)).toEqual([
+    'sandbox_read',
+  ])
   const model = new FakeToolCallingModel({
-    toolCalls: [[{ name: 'sandbox_read', args: { path: 'notes.txt' }, id: 'read-1' }], []],
+    toolCalls: [
+      [{ name: 'sandbox_read', args: { path: 'notes.txt' }, id: 'read-1' }],
+      [],
+    ],
   })
   const result = await readProject(model, box)
-  expect(JSON.stringify(result.messages.at(-1)?.content)).toContain('Ready for release')
+  expect(JSON.stringify(result.messages.at(-1)?.content)).toContain(
+    'Ready for release',
+  )
   expect(paths).toEqual(['project/notes.txt'])
 })

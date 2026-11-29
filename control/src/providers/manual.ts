@@ -32,8 +32,14 @@ export class ManualProvider implements Provider {
     },
   ) {
     if (!privateIp(options.address))
-      throw new ProviderError('refused', 'Manual address must name the private network')
-    if (!isIP(options.address) && !/^[a-zA-Z0-9][a-zA-Z0-9.-]*$/.test(options.address))
+      throw new ProviderError(
+        'refused',
+        'Manual address must name the private network',
+      )
+    if (
+      !isIP(options.address) &&
+      !/^[a-zA-Z0-9][a-zA-Z0-9.-]*$/.test(options.address)
+    )
       throw new Error('Manual address is an IP or hostname')
   }
   private async ssh(command: string, input = '', timeoutMs = 30 * SECOND_MS) {
@@ -49,17 +55,34 @@ export class ManualProvider implements Provider {
       command,
     ]
     if (this.options.run) return this.options.run(args, input)
-    const child = Bun.spawn(args, { stdin: 'pipe', stdout: 'pipe', stderr: 'pipe', timeout: timeoutMs })
+    const child = Bun.spawn(args, {
+      stdin: 'pipe',
+      stdout: 'pipe',
+      stderr: 'pipe',
+      timeout: timeoutMs,
+    })
     child.stdin.write(input)
     child.stdin.end()
     const output = await new Response(child.stdout).text()
     await new Response(child.stderr).text()
-    if ((await child.exited) !== 0) throw new ProviderError('uncertain', 'SSH bootstrap did not finish')
+    if ((await child.exited) !== 0)
+      throw new ProviderError('uncertain', 'SSH bootstrap did not finish')
     return output
   }
-  async acquire(region: string, shape: Shape, key: string, bootstrap: Bootstrap) {
-    if (region !== this.options.region || shape.name !== this.options.shape.name)
-      throw new ProviderError('refused', 'Manual host does not match this region/shape')
+  async acquire(
+    region: string,
+    shape: Shape,
+    key: string,
+    bootstrap: Bootstrap,
+  ) {
+    if (
+      region !== this.options.region ||
+      shape.name !== this.options.shape.name
+    )
+      throw new ProviderError(
+        'refused',
+        'Manual host does not match this region/shape',
+      )
     const host = {
       id: this.options.address,
       region,
@@ -74,7 +97,10 @@ export class ManualProvider implements Provider {
     await this.ssh(
       'sudo install -d -m 0700 /var/lib/hermitbox-provider && sudo flock -x /var/lib/hermitbox-provider/bootstrap.lock sh -s',
       bootstrapScript(
-        { ...bootstrap, line: `${bootstrap.line} --address ${shellQuote(this.options.address)}` },
+        {
+          ...bootstrap,
+          line: `${bootstrap.line} --address ${shellQuote(this.options.address)}`,
+        },
         key,
       ),
       10 * MINUTE_MS,

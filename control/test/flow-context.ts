@@ -109,13 +109,20 @@ export function flowContext() {
   const server = (): RuntimeKey => runtimeKey(randomUUID())
 
   const nameOf = async (node: string) =>
-    (await rows<{ name: string }>(db, sql`SELECT name FROM fleet_nodes WHERE id = ${node}`))[0]?.name ?? ''
+    (
+      await rows<{ name: string }>(
+        db,
+        sql`SELECT name FROM fleet_nodes WHERE id = ${node}`,
+      )
+    )[0]?.name ?? ''
 
   /** Every node call since `from`, as `<node name> <method> <path> e<epoch> t<timeout>`. */
   async function callsSince(from: number): Promise<string[]> {
     const lines: string[] = []
     for (const c of nodes.calls.slice(from))
-      lines.push(`${await nameOf(c.node)} ${c.method} ${c.path} e${c.epoch ?? '-'} t${c.timeoutMs ?? '-'}`)
+      lines.push(
+        `${await nameOf(c.node)} ${c.method} ${c.path} e${c.epoch ?? '-'} t${c.timeoutMs ?? '-'}`,
+      )
     return lines
   }
 
@@ -128,7 +135,14 @@ export function flowContext() {
     ).map((e) => e.kind)
 
   const lastEvent = async () =>
-    Number((await rows<{ id: string | null }>(db, sql`SELECT max(id) AS id FROM fleet_events`))[0]?.id ?? 0)
+    Number(
+      (
+        await rows<{ id: string | null }>(
+          db,
+          sql`SELECT max(id) AS id FROM fleet_events`,
+        )
+      )[0]?.id ?? 0,
+    )
 
   const eventData = (kind: string, workload: string) =>
     rows<{
@@ -186,10 +200,12 @@ export function flowContext() {
     )
 
   const running = async (node: string) =>
-    (await nodeSummaries(db, THRESHOLDS, { includeRetired: true })).find((n) => n.id === node)?.running
-      .memoryMb
+    (await nodeSummaries(db, THRESHOLDS, { includeRetired: true })).find(
+      (n) => n.id === node,
+    )?.running.memoryMb
 
-  const stored = (workload: string) => [...store.objects.keys()].filter((key) => key.includes(workload))
+  const stored = (workload: string) =>
+    [...store.objects.keys()].filter((key) => key.includes(workload))
 
   /** What a call to ProgressSink was, in order. */
   function recorder(): { sink: ProgressSink; seen: string[] } {
@@ -239,7 +255,12 @@ export function flowContext() {
   async function moving(name: string) {
     const [a, b] = (await region(name, 2)) as [EnrolledNode, EnrolledNode]
     const key = server()
-    const handle = await runtime.ensureProvisioned(key, { regionKey: name }, SPEC, quiet)
+    const handle = await runtime.ensureProvisioned(
+      key,
+      { regionKey: name },
+      SPEC,
+      quiet,
+    )
     const from = decodeHandle(handle).node === a.id ? a : b
     const to = from === a ? b : a
     await runtime.requestMove(key, to.id, 'operator:test')

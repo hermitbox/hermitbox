@@ -36,11 +36,16 @@ export interface HealthInput {
   listeningSeconds: number
 }
 
-export function deriveHealth(input: HealthInput, thresholds: Thresholds = THRESHOLDS): Health {
+export function deriveHealth(
+  input: HealthInput,
+  thresholds: Thresholds = THRESHOLDS,
+): Health {
   const { ageSeconds } = input
   if (ageSeconds === null) return 'unavailable'
   if (ageSeconds > thresholds.unavailableSeconds)
-    return input.listeningSeconds < thresholds.unavailableSeconds ? 'suspect' : 'unavailable'
+    return input.listeningSeconds < thresholds.unavailableSeconds
+      ? 'suspect'
+      : 'unavailable'
   if (ageSeconds > thresholds.suspectSeconds) return 'suspect'
   return input.runtimeUp && input.reconciled ? 'healthy' : 'degraded'
 }

@@ -38,11 +38,15 @@ export const redact = (text: string) =>
     new RegExp(`${JOIN_TOKEN_PREFIX.replace('.', '\\.')}[A-Za-z0-9_-]+`, 'g'),
     `${JOIN_TOKEN_PREFIX}<redacted>`,
   )
-const tail = (text: string) => redact(text).trimEnd().split('\n').slice(-EVIDENCE_LINES).join('\n')
-const message = (error: unknown) => (error instanceof Error ? error.message : String(error))
+const tail = (text: string) =>
+  redact(text).trimEnd().split('\n').slice(-EVIDENCE_LINES).join('\n')
+const message = (error: unknown) =>
+  error instanceof Error ? error.message : String(error)
 
 export const progress = (stage: string, detail = '') =>
-  console.info(`hetzner-e2e ${new Date().toISOString()} ${stage}${detail ? `: ${detail}` : ''}`)
+  console.info(
+    `hetzner-e2e ${new Date().toISOString()} ${stage}${detail ? `: ${detail}` : ''}`,
+  )
 
 /** Polls once a second; a timeout names the wait, its budget and, when given, what was last seen. */
 export async function wait<T>(
@@ -57,13 +61,18 @@ export async function wait<T>(
   while (performance.now() < deadline) {
     const result = await run()
     if (result) {
-      progress(`${label} reached`, `after ${Math.round((performance.now() - started) / SECOND_MS)} s`)
+      progress(
+        `${label} reached`,
+        `after ${Math.round((performance.now() - started) / SECOND_MS)} s`,
+      )
       return result
     }
     await pause(SECOND_MS)
   }
   const seen = lastSeen()
-  throw new Error(`Timed out after ${minutes} min waiting for ${label}${seen ? `; last seen: ${seen}` : ''}`)
+  throw new Error(
+    `Timed out after ${minutes} min waiting for ${label}${seen ? `; last seen: ${seen}` : ''}`,
+  )
 }
 
 /**
@@ -72,18 +81,30 @@ export async function wait<T>(
  * does, so a run that could never join fails before a server is rented.
  */
 export async function preflight(control: Control, caPem: string) {
-  const installer = /https:\/\/\S+?\/install\.sh/.exec(control.hosts.bootstrap('preflight').line)?.[0]
-  if (!installer) throw new Error('Preflight: the provider bootstrap line names no install.sh')
+  const installer = /https:\/\/\S+?\/install\.sh/.exec(
+    control.hosts.bootstrap('preflight').line,
+  )?.[0]
+  if (!installer)
+    throw new Error(
+      'Preflight: the provider bootstrap line names no install.sh',
+    )
   const answer = await fetch(installer, { method: 'HEAD', redirect: 'follow' })
   if (!answer.ok)
     throw new Error(
       `Preflight: the rented box's bootstrap downloads ${installer}, which answers HTTP ${answer.status}; ` +
         'with no published release of this version the box cannot install the CLI or join. No server was rented.',
     )
-  const downloads = await pinnedJoinDownloads(control.config.joinUrl, caSha256(caPem))
+  const downloads = await pinnedJoinDownloads(
+    control.config.joinUrl,
+    caSha256(caPem),
+  )
   try {
     verifyBootstrapOffer(
-      JSON.parse((await downloads.get('bootstrap.json', BOOTSTRAP_OFFER_BYTES)).toString()),
+      JSON.parse(
+        (
+          await downloads.get('bootstrap.json', BOOTSTRAP_OFFER_BYTES)
+        ).toString(),
+      ),
     )
   } catch (error) {
     throw new Error(
@@ -91,7 +112,10 @@ export async function preflight(control: Control, caPem: string) {
         'control needs a release-signed hermitboxd and its .bootstrap.sig. No server was rented.',
     )
   }
-  progress('preflight passed', `installer ${installer} answers, bootstrap offer is release-signed`)
+  progress(
+    'preflight passed',
+    `installer ${installer} answers, bootstrap offer is release-signed`,
+  )
 }
 
 /** The box's own account, over SSH, or why it can't be asked. */
@@ -134,7 +158,10 @@ export async function controlEvidence(control: Control, acquisition: string) {
   console.error('CONTROL enrolled node', JSON.stringify(nodes))
 }
 
-export function tunnelEvidence(tunnel: Bun.Subprocess | undefined, log: string) {
+export function tunnelEvidence(
+  tunnel: Bun.Subprocess | undefined,
+  log: string,
+) {
   if (!tunnel) {
     console.error('TUNNEL was never opened')
     return
@@ -154,7 +181,10 @@ export async function deleteServer(api: ProviderClient, id: string) {
         await api.request(`/servers/${id}`)
         return null
       } catch (error) {
-        return error instanceof ProviderError && error.status === StatusCodes.NOT_FOUND ? true : null
+        return error instanceof ProviderError &&
+          error.status === StatusCodes.NOT_FOUND
+          ? true
+          : null
       }
     },
     3,
@@ -165,7 +195,11 @@ export async function deleteServer(api: ProviderClient, id: string) {
  * A firewall, network or key stays "in use" (HTTP 422) for a while after its server is deleted. Retries
  * every 5 s for up to 2 min, then warns with the id for a person to delete; never throws.
  */
-export async function deleteWhenFree(api: ProviderClient, path: string, id: number) {
+export async function deleteWhenFree(
+  api: ProviderClient,
+  path: string,
+  id: number,
+) {
   const deadline = performance.now() + 2 * MINUTE_MS
   for (;;) {
     try {
@@ -173,9 +207,13 @@ export async function deleteWhenFree(api: ProviderClient, path: string, id: numb
       progress('deleted', `${path}/${id}`)
       return
     } catch (error) {
-      const inUse = error instanceof ProviderError && error.status === StatusCodes.UNPROCESSABLE_ENTITY
+      const inUse =
+        error instanceof ProviderError &&
+        error.status === StatusCodes.UNPROCESSABLE_ENTITY
       if (!inUse || performance.now() >= deadline) {
-        console.warn(`WARNING: Hetzner ${path}/${id} was not deleted (${message(error)}); delete it by hand`)
+        console.warn(
+          `WARNING: Hetzner ${path}/${id} was not deleted (${message(error)}); delete it by hand`,
+        )
         return
       }
       await pause(5 * SECOND_MS)

@@ -6,16 +6,24 @@ impl Session {
     pub(crate) async fn start(owner: &Processes, language: Language) -> Result<Arc<Self>, Failure> {
         use std::io::Write;
         use std::os::unix::fs::OpenOptionsExt;
-        let native = crate::process_tools::configured().filter(|_| owner.kernel_unsupported_tier() == Some("process"));
+        let native = crate::process_tools::configured()
+            .filter(|_| owner.kernel_unsupported_tier() == Some("process"));
         let bundle = native.and_then(|tools| tools.root());
         let directory = match native {
-            Some(tools) => tempfile::Builder::new().prefix("hermitbox-kernel-").tempdir_in(&tools.policy.scratch)?,
-            None => tempfile::Builder::new().prefix("hermitbox-kernel-").tempdir()?,
+            Some(tools) => tempfile::Builder::new()
+                .prefix("hermitbox-kernel-")
+                .tempdir_in(&tools.policy.scratch)?,
+            None => tempfile::Builder::new()
+                .prefix("hermitbox-kernel-")
+                .tempdir()?,
         };
         let path = directory.path().join("connection.json");
         let ip = std::net::Ipv4Addr::LOCALHOST;
         let (ports, reservations) = if bundle.is_some() {
-            ((1..=u16::try_from(CHANNELS).expect("Jupyter channel count")).collect(), Vec::new())
+            (
+                (1..=u16::try_from(CHANNELS).expect("Jupyter channel count")).collect(),
+                Vec::new(),
+            )
         } else {
             jupyter_zmq_client::peek_ports_with_listeners(ip.into(), CHANNELS)
                 .await
@@ -27,7 +35,11 @@ impl Session {
             } else {
                 jupyter_protocol::connection_info::Transport::TCP
             },
-            ip: if bundle.is_some() { format!("@hermitbox-kernel-{}", uuid::Uuid::new_v4()) } else { ip.to_string() },
+            ip: if bundle.is_some() {
+                format!("@hermitbox-kernel-{}", uuid::Uuid::new_v4())
+            } else {
+                ip.to_string()
+            },
             stdin_port: ports[0],
             control_port: ports[1],
             hb_port: ports[2],
@@ -37,8 +49,16 @@ impl Session {
             signature_scheme: SIGNATURE.into(),
             kernel_name: None,
         };
-        let mut file = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&path)?;
-        file.write_all(serde_json::to_string(&info).expect("ConnectionInfo serializes").as_bytes())?;
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&path)?;
+        file.write_all(
+            serde_json::to_string(&info)
+                .expect("ConnectionInfo serializes")
+                .as_bytes(),
+        )?;
         drop(file);
         let config = path.to_string_lossy().into_owned();
         let command = match language {
@@ -47,7 +67,13 @@ impl Session {
                     .as_ref()
                     .map(|root| root.join("bin/python3").to_string_lossy().into_owned())
                     .unwrap_or_else(|| "python3".into());
-                let mut command = vec![executable, "-m".into(), "ipykernel_launcher".into(), "-f".into(), config];
+                let mut command = vec![
+                    executable,
+                    "-m".into(),
+                    "ipykernel_launcher".into(),
+                    "-f".into(),
+                    config,
+                ];
                 // Read image configuration explicitly; runtime history/state belongs in the
                 // private writable directory, never the image's root-owned IPython profile.
                 if let Some(root) = bundle
@@ -73,27 +99,68 @@ impl Session {
                 "--require".into(),
                 bundle
                     .as_ref()
-                    .map(|root| root.join("kernels/javascript/interrupt.cjs").to_string_lossy().into_owned())
+                    .map(|root| {
+                        root.join("kernels/javascript/interrupt.cjs")
+                            .to_string_lossy()
+                            .into_owned()
+                    })
                     .unwrap_or_else(|| "/opt/hermitbox/interrupt.cjs".into()),
                 bundle
                     .as_ref()
-                    .map(|root| root.join("kernels/javascript/kernel.cjs").to_string_lossy().into_owned())
+                    .map(|root| {
+                        root.join("kernels/javascript/kernel.cjs")
+                            .to_string_lossy()
+                            .into_owned()
+                    })
                     .unwrap_or_else(|| "/opt/hermitbox/kernel.cjs".into()),
                 config,
             ],
         };
         let mut env = BTreeMap::new();
-        env.insert("MPLCONFIGDIR".into(), directory.path().join("matplotlib").to_string_lossy().into_owned());
-        env.insert("JUPYTER_RUNTIME_DIR".into(), directory.path().to_string_lossy().into_owned());
-        env.insert("IPYTHONDIR".into(), directory.path().join("ipython").to_string_lossy().into_owned());
+        env.insert(
+            "MPLCONFIGDIR".into(),
+            directory
+                .path()
+                .join("matplotlib")
+                .to_string_lossy()
+                .into_owned(),
+        );
+        env.insert(
+            "JUPYTER_RUNTIME_DIR".into(),
+            directory.path().to_string_lossy().into_owned(),
+        );
+        env.insert(
+            "IPYTHONDIR".into(),
+            directory
+                .path()
+                .join("ipython")
+                .to_string_lossy()
+                .into_owned(),
+        );
         env.insert("PYTHONUNBUFFERED".into(), "1".into());
         if let Some(bundle) = &bundle {
             env.insert(
                 "NODE_PATH".into(),
-                bundle.join("kernels/javascript/node_modules").to_string_lossy().into_owned(),
+                bundle
+                    .join("kernels/javascript/node_modules")
+                    .to_string_lossy()
+                    .into_owned(),
             );
-            env.insert("FONTCONFIG_FILE".into(), bundle.join("etc/fonts/fonts.conf").to_string_lossy().into_owned());
-            env.insert("XDG_CACHE_HOME".into(), directory.path().join("cache").to_string_lossy().into_owned());
+            env.insert(
+                "FONTCONFIG_FILE".into(),
+                bundle
+                    .join("etc/fonts/fonts.conf")
+                    .to_string_lossy()
+                    .into_owned(),
+            );
+            env.insert(
+                "XDG_CACHE_HOME".into(),
+                directory
+                    .path()
+                    .join("cache")
+                    .to_string_lossy()
+                    .into_owned(),
+            );
         }
         let process = owner.start(
             Start {
@@ -117,10 +184,13 @@ impl Session {
         }
         let connected = async {
             let session = uuid::Uuid::new_v4().to_string();
-            let iopub = jupyter_zmq_client::create_client_iopub_connection(&info, "", &session).await?;
+            let iopub =
+                jupyter_zmq_client::create_client_iopub_connection(&info, "", &session).await?;
             let identity = jupyter_zmq_client::peer_identity_for_session(&session)?;
-            let shell =
-                jupyter_zmq_client::create_client_shell_connection_with_identity(&info, &session, identity).await?;
+            let shell = jupyter_zmq_client::create_client_shell_connection_with_identity(
+                &info, &session, identity,
+            )
+            .await?;
             Ok::<_, jupyter_zmq_client::RuntimeError>(Channels { shell, iopub })
         };
         let mut channels = tokio::select! {

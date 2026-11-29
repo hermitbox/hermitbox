@@ -179,7 +179,11 @@ pub struct PendingSpec {
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {
     #[error("{what} {path}: {source}")]
-    Io { what: &'static str, path: PathBuf, source: io::Error },
+    Io {
+        what: &'static str,
+        path: PathBuf,
+        source: io::Error,
+    },
     /// The daemon can't hand a directory to the workloads' data owner: it isn't root, or runs
     /// without CAP_CHOWN.
     #[error(
@@ -188,18 +192,30 @@ pub enum StoreError {
         owner.0,
         owner.1
     )]
-    Ownership { path: PathBuf, owner: (u32, u32), source: io::Error },
+    Ownership {
+        path: PathBuf,
+        owner: (u32, u32),
+        source: io::Error,
+    },
     #[error("another hermitboxd holds {0}; one hermitboxd per state directory")]
     Locked(PathBuf),
 }
 
 fn io_err<'a>(what: &'static str, path: &'a Path) -> impl FnOnce(io::Error) -> StoreError + 'a {
-    move |source| StoreError::Io { what, path: path.to_owned(), source }
+    move |source| StoreError::Io {
+        what,
+        path: path.to_owned(),
+        source,
+    }
 }
 
 impl From<WriteError> for StoreError {
     fn from(e: WriteError) -> Self {
-        Self::Io { what: e.what, path: e.path, source: e.source }
+        Self::Io {
+            what: e.what,
+            path: e.path,
+            source: e.source,
+        }
     }
 }
 
@@ -226,16 +242,25 @@ impl Store {
     /// Makes the layout (idempotent) and tightens the root's mode.
     pub fn open(root: &Path) -> Result<Self, StoreError> {
         for dir in [root.to_owned(), root.join("workloads"), root.join("trash")] {
-            fs::DirBuilder::new().recursive(true).mode(0o700).create(&dir).map_err(io_err("creating", &dir))?;
+            fs::DirBuilder::new()
+                .recursive(true)
+                .mode(0o700)
+                .create(&dir)
+                .map_err(io_err("creating", &dir))?;
         }
-        fs::set_permissions(root, fs::Permissions::from_mode(0o700)).map_err(io_err("securing", root))?;
-        Ok(Self { root: root.to_owned() })
+        fs::set_permissions(root, fs::Permissions::from_mode(0o700))
+            .map_err(io_err("securing", root))?;
+        Ok(Self {
+            root: root.to_owned(),
+        })
     }
 
     /// The store at `root` as it stands, making and changing nothing: for looking (`doctor`),
     /// not serving.
     pub(crate) fn existing(root: &Path) -> Self {
-        Self { root: root.to_owned() }
+        Self {
+            root: root.to_owned(),
+        }
     }
 
     pub(crate) fn root(&self) -> &Path {
@@ -256,7 +281,11 @@ impl Store {
         match file.try_lock() {
             Ok(()) => Ok(file),
             Err(fs::TryLockError::WouldBlock) => Err(StoreError::Locked(path)),
-            Err(fs::TryLockError::Error(source)) => Err(StoreError::Io { what: "locking", path, source }),
+            Err(fs::TryLockError::Error(source)) => Err(StoreError::Io {
+                what: "locking",
+                path,
+                source,
+            }),
         }
     }
 
@@ -299,13 +328,19 @@ impl Store {
 
     /// Writes what the workload keeps for suspending, or removes the file once nothing is kept.
     /// Atomic, as a record's save is.
-    pub(crate) fn save_suspend(&self, id: &WorkloadId, suspend: &SuspendRecord) -> Result<(), StoreError> {
+    pub(crate) fn save_suspend(
+        &self,
+        id: &WorkloadId,
+        suspend: &SuspendRecord,
+    ) -> Result<(), StoreError> {
         let path = self.suspend_path(id);
         if *suspend == SuspendRecord::default() {
             return match fs::remove_file(&path) {
-                Err(e) if e.kind() != io::ErrorKind::NotFound => {
-                    Err(StoreError::Io { what: "removing", path, source: e })
-                }
+                Err(e) if e.kind() != io::ErrorKind::NotFound => Err(StoreError::Io {
+                    what: "removing",
+                    path,
+                    source: e,
+                }),
                 _ => Ok(()),
             };
         }
@@ -316,7 +351,9 @@ impl Store {
     /// What every workload keeps for suspending, by id. One that can't be read is logged and read
     /// as nothing kept: the workload then reads as running, never as suspended by mistake.
     pub(crate) fn load_suspends(&self) -> std::collections::HashMap<WorkloadId, SuspendRecord> {
-        let Ok(entries) = fs::read_dir(self.workloads_dir()) else { return Default::default() };
+        let Ok(entries) = fs::read_dir(self.workloads_dir()) else {
+            return Default::default();
+        };
         entries
             .filter_map(Result::ok)
             .filter_map(|e| WorkloadId::parse(&e.file_name().to_string_lossy()).ok())
@@ -353,7 +390,10 @@ impl Store {
             let name = entry.file_name();
             let Some(id) = name.to_str().and_then(|name| WorkloadId::parse(name).ok()) else {
                 found.orphan_dirs.push(entry.path());
-                found.bad.push(BadRecord { path: entry.path(), problem: "directory name is not a workload id".into() });
+                found.bad.push(BadRecord {
+                    path: entry.path(),
+                    problem: "directory name is not a workload id".into(),
+                });
                 continue;
             };
             if known.contains(&id) {
@@ -363,13 +403,22 @@ impl Store {
             match fs::read(&path) {
                 Ok(bytes) => match serde_json::from_slice::<WorkloadRecord>(&bytes) {
                     Ok(record) if record.id == id => found.records.push(record),
-                    Ok(_) => {
-                        found.bad.push(BadRecord { path, problem: "record id doesn't match its directory".into() })
-                    }
-                    Err(e) => found.bad.push(BadRecord { path, problem: format!("unreadable: {e}") }),
+                    Ok(_) => found.bad.push(BadRecord {
+                        path,
+                        problem: "record id doesn't match its directory".into(),
+                    }),
+                    Err(e) => found.bad.push(BadRecord {
+                        path,
+                        problem: format!("unreadable: {e}"),
+                    }),
                 },
-                Err(e) if e.kind() == io::ErrorKind::NotFound => found.orphan_dirs.push(entry.path()),
-                Err(e) => found.bad.push(BadRecord { path, problem: e.to_string() }),
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                    found.orphan_dirs.push(entry.path())
+                }
+                Err(e) => found.bad.push(BadRecord {
+                    path,
+                    problem: e.to_string(),
+                }),
             }
         }
         found.records.sort_by(|a, b| a.id.cmp(&b.id));
@@ -380,25 +429,50 @@ impl Store {
     /// saves of one record at once each write a file of their own, and the last rename wins.
     pub(crate) fn save(&self, record: &WorkloadRecord) -> Result<(), StoreError> {
         let dir = self.workload_dir(&record.id);
-        fs::DirBuilder::new().recursive(true).mode(0o700).create(&dir).map_err(io_err("creating", &dir))?;
+        fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(&dir)
+            .map_err(io_err("creating", &dir))?;
         let bytes = serde_json::to_vec_pretty(record).expect("records serialize");
-        Ok(durable::write_atomic(&self.record_path(&record.id), &bytes, 0o600)?)
+        Ok(durable::write_atomic(
+            &self.record_path(&record.id),
+            &bytes,
+            0o600,
+        )?)
     }
 
     /// Makes `data/` if missing and gives it to the workload's user. Returns whether it was
     /// made now, so a failed create only ever removes a directory it made itself.
-    pub(crate) fn ensure_data_dir(&self, id: &WorkloadId, owner: (u32, u32)) -> Result<bool, StoreError> {
+    pub(crate) fn ensure_data_dir(
+        &self,
+        id: &WorkloadId,
+        owner: (u32, u32),
+    ) -> Result<bool, StoreError> {
         let dir = self.data_dir(id);
         let parent = self.workload_dir(id);
-        fs::DirBuilder::new().recursive(true).mode(0o700).create(&parent).map_err(io_err("creating", &parent))?;
+        fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(&parent)
+            .map_err(io_err("creating", &parent))?;
         match fs::DirBuilder::new().mode(0o750).create(&dir) {
             Ok(()) => {
-                std::os::unix::fs::chown(&dir, Some(owner.0), Some(owner.1))
-                    .map_err(|source| StoreError::Ownership { path: dir.clone(), owner, source })?;
+                std::os::unix::fs::chown(&dir, Some(owner.0), Some(owner.1)).map_err(|source| {
+                    StoreError::Ownership {
+                        path: dir.clone(),
+                        owner,
+                        source,
+                    }
+                })?;
                 Ok(true)
             }
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => Ok(false),
-            Err(e) => Err(StoreError::Io { what: "creating", path: dir, source: e }),
+            Err(e) => Err(StoreError::Io {
+                what: "creating",
+                path: dir,
+                source: e,
+            }),
         }
     }
 
@@ -406,12 +480,21 @@ impl Store {
     /// hermitboxd starts, so a daemon without the privilege for it refuses to start rather than
     /// failing every create that follows.
     pub fn check_ownable(&self, owner: (u32, u32)) -> Result<(), StoreError> {
-        let probe = self.root.join(format!(".ownership-check-{}", std::process::id()));
+        let probe = self
+            .root
+            .join(format!(".ownership-check-{}", std::process::id()));
         let _ = fs::remove_dir(&probe);
-        fs::DirBuilder::new().mode(0o700).create(&probe).map_err(io_err("creating", &probe))?;
+        fs::DirBuilder::new()
+            .mode(0o700)
+            .create(&probe)
+            .map_err(io_err("creating", &probe))?;
         let given = std::os::unix::fs::chown(&probe, Some(owner.0), Some(owner.1));
         let _ = fs::remove_dir(&probe);
-        given.map_err(|source| StoreError::Ownership { path: probe, owner, source })
+        given.map_err(|source| StoreError::Ownership {
+            path: probe,
+            owner,
+            source,
+        })
     }
 
     /// Undoes a create that failed before anything ran: removes the record, and the data
@@ -430,21 +513,35 @@ impl Store {
     }
 
     /// Moves the whole workload directory (record and data) into the trash, in one rename.
-    pub(crate) fn trash(&self, id: &WorkloadId, now_unix: i64) -> Result<Option<PathBuf>, StoreError> {
+    pub(crate) fn trash(
+        &self,
+        id: &WorkloadId,
+        now_unix: i64,
+    ) -> Result<Option<PathBuf>, StoreError> {
         let from = self.workload_dir(id);
         if !from.exists() {
             return Ok(None);
         }
         let to = self.rename_to_trash(id.as_str(), &from, now_unix)?;
-        File::open(self.workloads_dir()).and_then(|d| d.sync_all()).ok();
+        File::open(self.workloads_dir())
+            .and_then(|d| d.sync_all())
+            .ok();
         Ok(Some(to))
     }
 
     /// A new trash entry never replaces an older one, even an empty directory or a symlink.
-    fn rename_to_trash(&self, prefix: &str, from: &Path, now_unix: i64) -> Result<PathBuf, StoreError> {
+    fn rename_to_trash(
+        &self,
+        prefix: &str,
+        from: &Path,
+        now_unix: i64,
+    ) -> Result<PathBuf, StoreError> {
         for serial in 0_u64.. {
-            let name =
-                if serial == 0 { format!("{prefix}.{now_unix}") } else { format!("{prefix}-{serial}.{now_unix}") };
+            let name = if serial == 0 {
+                format!("{prefix}.{now_unix}")
+            } else {
+                format!("{prefix}-{serial}.{now_unix}")
+            };
             let to = self.trash_dir().join(name);
             match rustix::fs::renameat_with(
                 rustix::fs::CWD,
@@ -464,11 +561,18 @@ impl Store {
     /// Purges trash entries older than `retention_secs`. Returns what it removed.
     pub(crate) fn purge_trash(&self, now_unix: i64, retention: Duration) -> Vec<PathBuf> {
         let retention_secs = i64::try_from(retention.as_secs()).unwrap_or(i64::MAX);
-        let Ok(entries) = fs::read_dir(self.trash_dir()) else { return Vec::new() };
+        let Ok(entries) = fs::read_dir(self.trash_dir()) else {
+            return Vec::new();
+        };
         let mut purged = Vec::new();
         for entry in entries.filter_map(Result::ok) {
             let name = entry.file_name().to_string_lossy().into_owned();
-            let Some(ts) = name.rsplit_once('.').and_then(|(_, ts)| ts.parse::<i64>().ok()) else { continue };
+            let Some(ts) = name
+                .rsplit_once('.')
+                .and_then(|(_, ts)| ts.parse::<i64>().ok())
+            else {
+                continue;
+            };
             if now_unix - ts >= retention_secs && fs::remove_dir_all(entry.path()).is_ok() {
                 purged.push(entry.path());
             }
@@ -521,7 +625,10 @@ pub(crate) mod tests {
                     cpu_weight: None,
                     pids_limit: None,
                 },
-                storage: Storage { mount_path: "/data".into(), size_gb: 1 },
+                storage: Storage {
+                    mount_path: "/data".into(),
+                    size_gb: 1,
+                },
                 ports: vec![],
                 stop: StopSpec::default(),
                 restart: RestartSpec::default(),
@@ -553,11 +660,25 @@ pub(crate) mod tests {
         store.save(&record("a")).unwrap();
         store.save(&record("b")).unwrap();
         fs::create_dir_all(store.workloads_dir().join("c")).unwrap();
-        fs::write(store.workloads_dir().join("c").join("workload.json"), b"{not json").unwrap();
+        fs::write(
+            store.workloads_dir().join("c").join("workload.json"),
+            b"{not json",
+        )
+        .unwrap();
         let (records, bad) = store.load_all().unwrap();
-        assert_eq!(records.iter().map(|r| r.id.as_str()).collect::<Vec<_>>(), ["a", "b"]);
+        assert_eq!(
+            records.iter().map(|r| r.id.as_str()).collect::<Vec<_>>(),
+            ["a", "b"]
+        );
         assert_eq!(bad.len(), 1);
-        assert!(store.workloads_dir().join("c").join("workload.json").exists(), "never deleted");
+        assert!(
+            store
+                .workloads_dir()
+                .join("c")
+                .join("workload.json")
+                .exists(),
+            "never deleted"
+        );
     }
 
     #[test]
@@ -566,7 +687,10 @@ pub(crate) mod tests {
         let store = Store::open(tmp.path()).unwrap();
         // Of different lengths, so a torn write would show.
         let written: Vec<WorkloadRecord> = (0..8)
-            .map(|n| WorkloadRecord { running_boot: (n % 2 == 0).then(|| "b".repeat(n * 40)), ..record("w") })
+            .map(|n| WorkloadRecord {
+                running_boot: (n % 2 == 0).then(|| "b".repeat(n * 40)),
+                ..record("w")
+            })
             .collect();
         std::thread::scope(|s| {
             for r in &written {
@@ -575,8 +699,10 @@ pub(crate) mod tests {
         });
         let (records, bad) = store.load_all().unwrap();
         assert!(bad.is_empty() && written.contains(&records[0]), "{bad:?}");
-        let left: Vec<_> =
-            fs::read_dir(store.workloads_dir().join("w")).unwrap().map(|e| e.unwrap().file_name()).collect();
+        let left: Vec<_> = fs::read_dir(store.workloads_dir().join("w"))
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
         assert_eq!(left, ["workload.json"]);
     }
 
@@ -594,12 +720,22 @@ pub(crate) mod tests {
     fn whether_data_can_go_to_the_workloads_user_is_known_up_front() {
         let tmp = tempfile::tempdir().unwrap();
         let store = Store::open(tmp.path()).unwrap();
-        let me = (rustix::process::getuid().as_raw(), rustix::process::getgid().as_raw());
+        let me = (
+            rustix::process::getuid().as_raw(),
+            rustix::process::getgid().as_raw(),
+        );
         store.check_ownable(me).unwrap();
-        assert_eq!(fs::read_dir(tmp.path()).unwrap().count(), 2, "the probe leaves nothing behind");
+        assert_eq!(
+            fs::read_dir(tmp.path()).unwrap().count(),
+            2,
+            "the probe leaves nothing behind"
+        );
         // Only root may give a directory away; anyone else hears why, and what to change.
         if me.0 != 0 {
-            let refused = store.check_ownable((me.0 + 1, me.1)).unwrap_err().to_string();
+            let refused = store
+                .check_ownable((me.0 + 1, me.1))
+                .unwrap_err()
+                .to_string();
             assert!(refused.contains("workloads.data_owner"), "{refused}");
             let id = WorkloadId::parse("w1").unwrap();
             let failed = store.ensure_data_dir(&id, (me.0 + 1, me.1)).unwrap_err();
@@ -631,8 +767,14 @@ pub(crate) mod tests {
         assert!(moved.join("workload.json").exists());
         let hour = Duration::from_hours(1);
         assert!(store.purge_trash(1_000 + 60, hour).is_empty());
-        assert_eq!(store.purge_trash(1_000 + hour.as_secs() as i64, hour).len(), 1);
-        assert!(store.trash(&id, 2_000).unwrap().is_none(), "trashing twice is a no-op");
+        assert_eq!(
+            store.purge_trash(1_000 + hour.as_secs() as i64, hour).len(),
+            1
+        );
+        assert!(
+            store.trash(&id, 2_000).unwrap().is_none(),
+            "trashing twice is a no-op"
+        );
     }
 
     #[test]
@@ -650,7 +792,10 @@ pub(crate) mod tests {
         let second = store.trash(&id, 1000).unwrap().unwrap();
         assert_ne!(first, second);
         assert_eq!(fs::read_to_string(first.join("data/value")).unwrap(), "old");
-        assert_eq!(fs::read_to_string(second.join("data/value")).unwrap(), "new");
+        assert_eq!(
+            fs::read_to_string(second.join("data/value")).unwrap(),
+            "new"
+        );
         assert_eq!(store.purge_trash(2000, Duration::from_secs(500)).len(), 2);
     }
 
@@ -673,9 +818,16 @@ pub(crate) mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let store = Store::open(tmp.path()).unwrap();
         let mut old = serde_json::to_value(record("w")).unwrap();
-        old.as_object_mut().unwrap().remove("restartCount").expect("written");
+        old.as_object_mut()
+            .unwrap()
+            .remove("restartCount")
+            .expect("written");
         fs::create_dir_all(store.workloads_dir().join("w")).unwrap();
-        fs::write(store.workloads_dir().join("w/workload.json"), serde_json::to_vec(&old).unwrap()).unwrap();
+        fs::write(
+            store.workloads_dir().join("w/workload.json"),
+            serde_json::to_vec(&old).unwrap(),
+        )
+        .unwrap();
         let (records, bad) = store.load_all().unwrap();
         assert!(bad.is_empty(), "{bad:?}");
         assert_eq!(records[0].restart_count, 0);
@@ -690,16 +842,27 @@ pub(crate) mod tests {
         let suspend = SuspendRecord {
             resumes_on: Some("1.21.8".into()),
             suspended_at: Some("2026-10-16T08:00:00Z".into()),
-            pending: Some(PendingSpec { spec_digest: "sha256:y".into(), spec: record("w").spec }),
+            pending: Some(PendingSpec {
+                spec_digest: "sha256:y".into(),
+                spec: record("w").spec,
+            }),
             ..SuspendRecord::default()
         };
-        assert!(serde_json::to_value(&suspend).unwrap().get("forkRestore").is_none(), "old journal shape");
+        assert!(
+            serde_json::to_value(&suspend)
+                .unwrap()
+                .get("forkRestore")
+                .is_none(),
+            "old journal shape"
+        );
         store.save_suspend(&id, &suspend).unwrap();
         assert_eq!(store.load_suspends().get(&id), Some(&suspend));
         store.save_suspend(&id, &SuspendRecord::default()).unwrap();
         assert!(store.load_suspends().is_empty());
-        let left: Vec<_> =
-            fs::read_dir(store.workloads_dir().join("w")).unwrap().map(|e| e.unwrap().file_name()).collect();
+        let left: Vec<_> = fs::read_dir(store.workloads_dir().join("w"))
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
         assert_eq!(left, ["workload.json"], "nothing kept, no file");
         store.save_suspend(&id, &SuspendRecord::default()).unwrap();
     }

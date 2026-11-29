@@ -29,14 +29,26 @@ impl Manager {
                 message: "a decommissioned workload has no logs".into(),
             });
         }
-        let tail = tail.map(|t| t.min(MAX_LOG_TAIL)).or(if follow { Some(0) } else { Some(200) });
+        let tail = tail
+            .map(|t| t.min(MAX_LOG_TAIL))
+            .or(if follow { Some(0) } else { Some(200) });
         let (tx, mut rx) = mpsc::channel::<LogRecord>(256);
         let this = self.clone();
         let id = id.clone();
         let name = record.container_name.clone();
         tokio::spawn(async move {
-            let mut options = LogOptions { tail, since_unix: since, follow };
-            let mut last_start = this.runtime.inspect(&name).await.ok().flatten().and_then(|i| i.started_at);
+            let mut options = LogOptions {
+                tail,
+                since_unix: since,
+                follow,
+            };
+            let mut last_start = this
+                .runtime
+                .inspect(&name)
+                .await
+                .ok()
+                .flatten()
+                .and_then(|i| i.started_at);
             loop {
                 let prepared = tokio::select! {
                     () = tx.closed() => return,
@@ -45,7 +57,12 @@ impl Manager {
                 let mut stream = match prepared {
                     Ok(stream) => stream,
                     Err(problem) => {
-                        let _ = tx.send(LogRecord::Event { event: "error".into(), reason: problem.to_string() }).await;
+                        let _ = tx
+                            .send(LogRecord::Event {
+                                event: "error".into(),
+                                reason: problem.to_string(),
+                            })
+                            .await;
                         return;
                     }
                 };
@@ -66,13 +83,23 @@ impl Manager {
                             }
                         }
                         Err(e) => {
-                            let _ = tx.send(LogRecord::Event { event: "error".into(), reason: e.to_string() }).await;
+                            let _ = tx
+                                .send(LogRecord::Event {
+                                    event: "error".into(),
+                                    reason: e.to_string(),
+                                })
+                                .await;
                             return;
                         }
                     }
                 }
                 if !follow {
-                    let _ = tx.send(LogRecord::Event { event: "end".into(), reason: "complete".into() }).await;
+                    let _ = tx
+                        .send(LogRecord::Event {
+                            event: "end".into(),
+                            reason: "complete".into(),
+                        })
+                        .await;
                     return;
                 }
                 // The run ended. Wait for the next one, then read it from its start.
@@ -83,7 +110,12 @@ impl Manager {
                     tokio::time::sleep(Duration::from_secs(1)).await;
                     match this.runtime.inspect(&name).await {
                         Ok(None) => {
-                            let _ = tx.send(LogRecord::Event { event: "end".into(), reason: "removed".into() }).await;
+                            let _ = tx
+                                .send(LogRecord::Event {
+                                    event: "end".into(),
+                                    reason: "removed".into(),
+                                })
+                                .await;
                             return;
                         }
                         Ok(Some(info))
@@ -92,8 +124,12 @@ impl Manager {
                                 && info.status == ContainerStatus::Running =>
                         {
                             last_start = info.started_at;
-                            let _ =
-                                tx.send(LogRecord::Event { event: "restarted".into(), reason: "new run".into() }).await;
+                            let _ = tx
+                                .send(LogRecord::Event {
+                                    event: "restarted".into(),
+                                    reason: "new run".into(),
+                                })
+                                .await;
                             options = LogOptions {
                                 tail: None,
                                 since_unix: info.started_at.map(OffsetDateTime::unix_timestamp),
@@ -103,7 +139,12 @@ impl Manager {
                         }
                         Ok(Some(_)) => {}
                         Err(e) if e.is_unavailable() => {
-                            let _ = tx.send(LogRecord::Event { event: "error".into(), reason: e.to_string() }).await;
+                            let _ = tx
+                                .send(LogRecord::Event {
+                                    event: "error".into(),
+                                    reason: e.to_string(),
+                                })
+                                .await;
                             return;
                         }
                         Err(_) => {}
@@ -119,21 +160,28 @@ impl Manager {
         id: &WorkloadId,
         name: &str,
         options: LogOptions,
-    ) -> Result<BoxStream<'static, Result<crate::runtime::LogChunk, crate::runtime::RuntimeError>>, NodeError> {
+    ) -> Result<
+        BoxStream<'static, Result<crate::runtime::LogChunk, crate::runtime::RuntimeError>>,
+        NodeError,
+    > {
         let record = self.record(id)?;
         let runtime = self.record_runtime(&record)?;
         if !runtime.uses_remote_data()
-            || runtime
-                .inspect(name)
-                .await?
-                .is_some_and(|info| matches!(info.status, ContainerStatus::Running | ContainerStatus::Paused))
+            || runtime.inspect(name).await?.is_some_and(|info| {
+                matches!(
+                    info.status,
+                    ContainerStatus::Running | ContainerStatus::Paused
+                )
+            })
         {
             return Ok(runtime.logs(name, options));
         }
         let access = self.data_access(id, record.epoch).await?;
         let result = async {
             let files::DataLocation::Remote(service) = access.location() else {
-                return Err(NodeError::Internal("Remote log replay has no data service".into()));
+                return Err(NodeError::Internal(
+                    "Remote log replay has no data service".into(),
+                ));
             };
             let response = service
                 .request(
@@ -146,16 +194,25 @@ impl Manager {
                 return Ok(Vec::new());
             }
             if !response.status().is_success() {
-                return Err(NodeError::Internal(format!("Agent refused entrypoint log replay: {}", response.status())));
+                return Err(NodeError::Internal(format!(
+                    "Agent refused entrypoint log replay: {}",
+                    response.status()
+                )));
             }
             let bytes = tokio::time::timeout(
                 crate::runtime::ENGINE_PROBE_TIMEOUT,
-                crate::http_client::read_body(response, hermitbox_agent::contract::CAPTURE_BYTES * 4),
+                crate::http_client::read_body(
+                    response,
+                    hermitbox_agent::contract::CAPTURE_BYTES * 4,
+                ),
             )
             .await
             .map_err(|_| NodeError::Internal("Entrypoint log replay exceeded its deadline".into()))?
             .map_err(NodeError::Internal)?;
-            let end = bytes.iter().rposition(|b| *b == b'\n').map_or(0, |index| index + 1);
+            let end = bytes
+                .iter()
+                .rposition(|b| *b == b'\n')
+                .map_or(0, |index| index + 1);
             crate::runtime::logs::records(&bytes[..end], &options).map_err(Into::into)
         }
         .await;
@@ -190,7 +247,11 @@ pub(crate) fn lines_of(stream: LogStream, bytes: &[u8]) -> Vec<LogRecord> {
                 rest.truncate(cut);
                 rest.push('…');
             }
-            LogRecord::Line { ts, stream: stream.into(), line: rest }
+            LogRecord::Line {
+                ts,
+                stream: stream.into(),
+                line: rest,
+            }
         })
         .collect()
 }
@@ -214,7 +275,9 @@ mod tests {
         );
         assert!(matches!(&records[1], LogRecord::Line { ts: None, .. }));
         let long = format!("2026-09-28T02:16:22Z {}", "é".repeat(20_000));
-        let LogRecord::Line { line, .. } = &lines_of(LogStream::Stderr, long.as_bytes())[0] else { panic!() };
+        let LogRecord::Line { line, .. } = &lines_of(LogStream::Stderr, long.as_bytes())[0] else {
+            panic!()
+        };
         assert!(line.len() <= MAX_LOG_LINE + '…'.len_utf8());
     }
 }

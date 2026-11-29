@@ -15,7 +15,11 @@ function failed(result: RunResult) {
     : result.code === null
       ? 'ended by a signal'
       : `exit ${result.code}`
-  return new HermitboxError(0, 'template_failed', `Template command failed (${ended}): ${result.stderr}`)
+  return new HermitboxError(
+    0,
+    'template_failed',
+    `Template command failed (${ended}): ${result.stderr}`,
+  )
 }
 export type TemplateOptions = {
   name: string
@@ -34,7 +38,13 @@ export type TemplateOptions = {
   ready?: string
   start?: string
 }
-export type TemplateView = { id: string; name: string; version: number; snapshot: string; start?: string }
+export type TemplateView = {
+  id: string
+  name: string
+  version: number
+  snapshot: string
+  start?: string
+}
 export class Template {
   constructor(
     readonly view: TemplateView,
@@ -61,7 +71,8 @@ export async function prepareTemplate(box: Sandbox, options: TemplateOptions) {
   }
   for (const [local, remote] of options.copy ?? []) {
     const { lstat } = await import('node:fs/promises')
-    if ((await lstat(local)).isDirectory()) await box.files.uploadDir(local, remote)
+    if ((await lstat(local)).isDirectory())
+      await box.files.uploadDir(local, remote)
     else await box.files.upload(local, remote)
   }
   // A project's cap on a command's time holds for build steps too: the agent refuses past it.
@@ -70,7 +81,10 @@ export async function prepareTemplate(box: Sandbox, options: TemplateOptions) {
     SDK_DEFAULTS.templateStepTimeoutSeconds,
     limit ?? SDK_DEFAULTS.templateStepTimeoutSeconds,
   )
-  for (const command of [...(options.run ?? []), ...(options.ready ? [options.ready] : [])]) {
+  for (const command of [
+    ...(options.run ?? []),
+    ...(options.ready ? [options.ready] : []),
+  ]) {
     const result = await box.run(command, { timeout })
     if (result.code !== 0) throw failed(result)
   }

@@ -17,10 +17,13 @@ export async function readRepository(source: string, scratch: string) {
   if (remote) {
     address = new URL(source)
     if (address.username || address.password || address.search || address.hash)
-      throw new Error('Use a clean HTTPS URL or a local checkout for a private repository')
+      throw new Error(
+        'Use a clean HTTPS URL or a local checkout for a private repository',
+      )
   } else {
     const path = resolve(source)
-    if (!(await stat(path)).isDirectory()) throw new Error('Expected a local Git checkout or HTTPS URL')
+    if (!(await stat(path)).isDirectory())
+      throw new Error('Expected a local Git checkout or HTTPS URL')
     address = pathToFileURL(path)
   }
   const repo = join(scratch, 'source.git')
@@ -37,7 +40,8 @@ export async function readRepository(source: string, scratch: string) {
     'no_proxy',
   ]
   const env: Record<string, string> = {}
-  for (const name of allowed) if (process.env[name]) env[name] = process.env[name] as string
+  for (const name of allowed)
+    if (process.env[name]) env[name] = process.env[name] as string
   Object.assign(env, {
     HOME: scratch,
     GIT_CONFIG_NOSYSTEM: '1',
@@ -64,15 +68,27 @@ export async function readRepository(source: string, scratch: string) {
     repo,
   ])
   if ((await clone.exited) !== 0)
-    throw new Error('Could not read the Git repository. For a private source, use its local checkout')
-  const revision = run(['--git-dir', repo, 'rev-parse', '--verify', 'HEAD^{commit}'])
+    throw new Error(
+      'Could not read the Git repository. For a private source, use its local checkout',
+    )
+  const revision = run([
+    '--git-dir',
+    repo,
+    'rev-parse',
+    '--verify',
+    'HEAD^{commit}',
+  ])
   const commit = (await new Response(revision.stdout).text()).trim()
-  if ((await revision.exited) !== 0 || !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(commit))
+  if (
+    (await revision.exited) !== 0 ||
+    !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(commit)
+  )
     throw new Error('No committed source in this repository')
   const archive = run(['--git-dir', repo, 'archive', '--format=tar', commit])
   try {
     await downloadDir(archive.stdout, tree)
-    if ((await archive.exited) !== 0) throw new Error('Could not read the committed files')
+    if ((await archive.exited) !== 0)
+      throw new Error('Could not read the committed files')
   } finally {
     archive.kill()
     await archive.exited
@@ -81,7 +97,10 @@ export async function readRepository(source: string, scratch: string) {
 }
 
 /** Pick an HTTP readiness command that the selected runtime actually ships. */
-export function repositoryPreviewCheck(plan: Awaited<ReturnType<typeof inferRepository>>, override?: string) {
+export function repositoryPreviewCheck(
+  plan: Awaited<ReturnType<typeof inferRepository>>,
+  override?: string,
+) {
   if (override) return ['sh', '-c', override]
   const probeUrl = `http://127.0.0.1:${plan.port}/`
   if (plan.shellProbe)
@@ -132,12 +151,21 @@ export async function templateFrom(args: string[]) {
       start: option(args, '--start'),
     })
     const requestedUnits = option(args, '--units')
-    const units = requestedUnits === undefined ? undefined : Number(requestedUnits)
+    const units =
+      requestedUnits === undefined ? undefined : Number(requestedUnits)
     if (units !== undefined && (!Number.isSafeInteger(units) || units <= 0))
       throw new Error('--units must be a positive integer')
     const check = option(args, '--check')
-    const inferred = { commit, ...plan, ...(check ? { check } : {}), ...(units ? { units } : {}) }
-    const signature = createHash('sha256').update(JSON.stringify(inferred)).digest('hex').slice(0, 16)
+    const inferred = {
+      commit,
+      ...plan,
+      ...(check ? { check } : {}),
+      ...(units ? { units } : {}),
+    }
+    const signature = createHash('sha256')
+      .update(JSON.stringify(inferred))
+      .digest('hex')
+      .slice(0, 16)
     const client = publicClient()
     const activate = plan.python ? '. /data/.venv/bin/activate && ' : ''
     const setup = plan.python ? ['python -m venv /data/.venv'] : []
@@ -149,7 +177,12 @@ export async function templateFrom(args: string[]) {
       workdir: '/data',
       copy: [[tree, 'repo']],
       env: { ...plan.environment, PORT: String(plan.port), HOST: '0.0.0.0' },
-      run: [...setup, ...(plan.install ? [`cd /data/repo && ${activate}${plan.install}`] : [])],
+      run: [
+        ...setup,
+        ...(plan.install
+          ? [`cd /data/repo && ${activate}${plan.install}`]
+          : []),
+      ],
       start: `cd ${shellWord(plan.workdir ?? '/data/repo')} && ${activate}${plan.start}`,
       preview: {
         port: plan.port,
@@ -157,7 +190,12 @@ export async function templateFrom(args: string[]) {
       },
     })
     const box = await client.sandbox({ template: template.id })
-    return { inferred, id: box.id, template: template.id, previewUrl: box.previewUrl }
+    return {
+      inferred,
+      id: box.id,
+      template: template.id,
+      previewUrl: box.previewUrl,
+    }
   } finally {
     await rm(tmp, { recursive: true, force: true })
   }

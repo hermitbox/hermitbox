@@ -21,15 +21,23 @@ test(
       for (const url of urls) {
         const response = await c.app(url)
         expect(response.status).toBe(StatusCodes.OK)
-        expect(await response.json()).toEqual({ message: 'Welcome to hermitbox' })
+        expect(await response.json()).toEqual({
+          message: 'Welcome to hermitbox',
+        })
       }
       const file = 'src/app.controller.ts'
       const source = await box.read(file)
-      await box.write(file, source.replace('Welcome to hermitbox', 'Edited NestJS route'))
+      await box.write(
+        file,
+        source.replace('Welcome to hermitbox', 'Edited NestJS route'),
+      )
       for (const url of urls) {
         await until('NestJS controller recompiles', async () => {
           const response = await c.app(url)
-          return response.ok && (await response.json()).message === 'Edited NestJS route'
+          return (
+            response.ok &&
+            (await response.json()).message === 'Edited NestJS route'
+          )
         })
       }
     })

@@ -26,7 +26,11 @@ export const sandboxTokenSchema = z.object({
 })
 
 type RouteToken = Pick<AgentTokenResponse, 'token' | 'expiresAt'>
-type RouteTokenEntry = { placement: string; value?: RouteToken; retryAt: number }
+type RouteTokenEntry = {
+  placement: string
+  value?: RouteToken
+  retryAt: number
+}
 // Optional refreshes must leave node connections available for lifecycle and client requests.
 const ROUTE_TOKEN_REQUESTS_PER_NODE = 4
 const ROUTE_TOKEN_RETRY_MS = 5 * SECOND_MS
@@ -41,7 +45,11 @@ export class Agents {
   ) => Promise<void>
   capabilityVersion() {
     const policy = nodeSchema['x-hermitbox-agent']
-    return Math.floor(Date.now() / ((policy.tokenLifetimeSeconds - policy.tokenClockSkewSeconds) * SECOND_MS))
+    return Math.floor(
+      Date.now() /
+        ((policy.tokenLifetimeSeconds - policy.tokenClockSkewSeconds) *
+          SECOND_MS),
+    )
   }
   readonly #routeTokens = new Map<string, RouteTokenEntry>()
   readonly #routeTokenRequests = new Map<string, string>()
@@ -64,9 +72,11 @@ export class Agents {
     body?: ReadableStream<Uint8Array>,
   ) {
     const row = await this.boxes.record(id, project)
-    if (!row.handle) throw new SandboxError('not_running', 'Sandbox data has no local node')
+    if (!row.handle)
+      throw new SandboxError('not_running', 'Sandbox data has no local node')
     const node = await this.boxes.engine.home(row.handle)
-    if (!node) throw new SandboxError('not_running', 'Sandbox data has no local node')
+    if (!node)
+      throw new SandboxError('not_running', 'Sandbox data has no local node')
     return this.nodes.transfer(
       node,
       method,
@@ -75,7 +85,10 @@ export class Agents {
     )
   }
 
-  private controlCredential(id: string, credential: z.infer<typeof sandboxTokenSchema>) {
+  private controlCredential(
+    id: string,
+    credential: z.infer<typeof sandboxTokenSchema>,
+  ) {
     return this.localGatewayOrigin
       ? { ...credential, url: `${this.localGatewayOrigin}/sandboxes/${id}` }
       : credential
@@ -94,12 +107,22 @@ export class Agents {
       row = await this.boxes.record(id, project)
     }
     row = await this.boxes.record(id, project)
-    if (!row.handle) throw new SandboxError('not_running', 'Wake the sandbox before requesting its agent')
+    if (!row.handle)
+      throw new SandboxError(
+        'not_running',
+        'Wake the sandbox before requesting its agent',
+      )
     const ref = decodeHandle(row.handle)
-    if (!ref.agent) throw new SandboxError('unsupported', 'This sandbox has no agent')
+    if (!ref.agent)
+      throw new SandboxError('unsupported', 'This sandbox has no agent')
     const node = await this.boxes.engine.home(row.handle)
-    if (!node) throw new SandboxError('not_running', 'Sandbox has no local node')
-    const policy = await projectRow(this.boxes.db, project, this.boxes.projects?.defaults)
+    if (!node)
+      throw new SandboxError('not_running', 'Sandbox has no local node')
+    const policy = await projectRow(
+      this.boxes.db,
+      project,
+      this.boxes.projects?.defaults,
+    )
     const expiry = [row.expires_at, policy.limits.expiresAt]
       .filter((v): v is string => typeof v === 'string')
       .map((v) => Math.floor(Date.parse(v) / SECOND_MS))
@@ -140,16 +163,29 @@ export class Agents {
       let last = 'no response'
       while (Date.now() < deadline) {
         try {
-          const response = await this.request(readinessUrl, '/_hermitbox/health', {
-            headers: { authorization: `Bearer ${credential.token}` },
-            signal: AbortSignal.timeout(Math.max(1, deadline - Date.now())),
-            redirect: 'manual',
-          })
+          const response = await this.request(
+            readinessUrl,
+            '/_hermitbox/health',
+            {
+              headers: { authorization: `Bearer ${credential.token}` },
+              signal: AbortSignal.timeout(Math.max(1, deadline - Date.now())),
+              redirect: 'manual',
+            },
+          )
           last = String(response.status)
           if (response.ok && row.spec.fuseMounts) {
-            const health = (await response.json()) as { toolsVersion?: number; mountsPending?: boolean }
-            if ((health.toolsVersion ?? 0) < agentContract['x-hermitbox-tools'].version)
-              throw new SandboxError('unsupported', 'This agent cannot initialize native mounts')
+            const health = (await response.json()) as {
+              toolsVersion?: number
+              mountsPending?: boolean
+            }
+            if (
+              (health.toolsVersion ?? 0) <
+              agentContract['x-hermitbox-tools'].version
+            )
+              throw new SandboxError(
+                'unsupported',
+                'This agent cannot initialize native mounts',
+              )
             mountsPending = health.mountsPending === true
           } else await response.body?.cancel()
           if (response.ok) {
@@ -157,7 +193,8 @@ export class Agents {
             break
           }
         } catch (error) {
-          if (error instanceof SandboxError && error.code === 'unsupported') throw error
+          if (error instanceof SandboxError && error.code === 'unsupported')
+            throw error
           last = error instanceof Error ? error.name : 'transport failure'
         }
         // A cold route must not spend the edge's connection allowance before its client arrives.
@@ -171,15 +208,24 @@ export class Agents {
           epoch: ref.epoch,
           last,
         })
-        throw new SandboxError('not_running', `Agent route did not become ready (${last})`)
+        throw new SandboxError(
+          'not_running',
+          `Agent route did not become ready (${last})`,
+        )
       }
     }
-    if (mountsPending) await this.initializeMounts?.(id, project, this.controlCredential(id, credential))
+    if (mountsPending)
+      await this.initializeMounts?.(
+        id,
+        project,
+        this.controlCredential(id, credential),
+      )
     return credential
   }
 
   retainRouteTokens(active: ReadonlySet<string>) {
-    for (const key of this.#routeTokens.keys()) if (!active.has(key)) this.#routeTokens.delete(key)
+    for (const key of this.#routeTokens.keys())
+      if (!active.has(key)) this.#routeTokens.delete(key)
   }
 
   routeToken(ref: FleetRef): RouteToken | undefined {
@@ -192,13 +238,14 @@ export class Agents {
     }
     const now = Date.now()
     const expires = (entry.value?.expiresAt ?? 0) * SECOND_MS
-    const renewBefore = nodeSchema['x-hermitbox-agent'].tokenClockSkewSeconds * SECOND_MS
+    const renewBefore =
+      nodeSchema['x-hermitbox-agent'].tokenClockSkewSeconds * SECOND_MS
     if (
       expires <= now + renewBefore &&
       now >= entry.retryAt &&
       !this.#routeTokenRequests.has(ref.key) &&
-      [...this.#routeTokenRequests.values()].filter((node) => node === ref.node).length <
-        ROUTE_TOKEN_REQUESTS_PER_NODE
+      [...this.#routeTokenRequests.values()].filter((node) => node === ref.node)
+        .length < ROUTE_TOKEN_REQUESTS_PER_NODE
     ) {
       this.#routeTokenRequests.set(ref.key, ref.node)
       void this.#refreshRouteToken(ref, entry)
@@ -216,10 +263,18 @@ export class Agents {
           `/v1/workloads/${ref.key}/agent-token`,
           {
             epoch: ref.epoch,
-            body: { scope: 'routes', maxPorts: 0, maxExecSeconds: null, expiresAt: null },
+            body: {
+              scope: 'routes',
+              maxPorts: 0,
+              maxExecSeconds: null,
+              expiresAt: null,
+            },
           },
         )
-        if (issued.epoch === ref.epoch && issued.agent.publicKey === ref.agent?.publicKey)
+        if (
+          issued.epoch === ref.epoch &&
+          issued.agent.publicKey === ref.agent?.publicKey
+        )
           entry.value = { token: issued.token, expiresAt: issued.expiresAt }
       }
     } catch {

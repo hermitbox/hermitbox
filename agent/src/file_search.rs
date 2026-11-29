@@ -20,7 +20,9 @@ use std::{
 };
 use tokio_util::io::{ReaderStream, StreamReader};
 
-use crate::contract::{ARCHIVE_BYTES as MAX_ARCHIVE, SEARCH_BYTES as MAX_SCAN, SEARCH_ENTRIES as MAX_ENTRIES};
+use crate::contract::{
+    ARCHIVE_BYTES as MAX_ARCHIVE, SEARCH_BYTES as MAX_SCAN, SEARCH_ENTRIES as MAX_ENTRIES,
+};
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -48,21 +50,38 @@ pub(crate) fn routes() -> Router<Arc<Agent>> {
         .route("/_hermitbox/files/grep", post(grep))
         .route("/_hermitbox/files/replace", post(replace))
         .route("/_hermitbox/files/chmod", post(chmod))
-        .route("/_hermitbox/files/archive", get(archive).put(extract).layer(DefaultBodyLimit::disable()))
+        .route(
+            "/_hermitbox/files/archive",
+            get(archive).put(extract).layer(DefaultBodyLimit::disable()),
+        )
 }
 fn invalid(message: &str) -> Failure {
-    Failure(StatusCode::UNPROCESSABLE_ENTITY, "invalid_request", message.into())
+    Failure(
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "invalid_request",
+        message.into(),
+    )
 }
 fn walk(data: &DataDir, path: &str, found: &mut Vec<String>) -> io::Result<()> {
     visit(data, path, found, false, &mut 0)
 }
-fn visit(data: &DataDir, path: &str, found: &mut Vec<String>, directories: bool, count: &mut usize) -> io::Result<()> {
+fn visit(
+    data: &DataDir,
+    path: &str,
+    found: &mut Vec<String>,
+    directories: bool,
+    count: &mut usize,
+) -> io::Result<()> {
     for entry in data.list(path)? {
         *count += 1;
         if *count > MAX_ENTRIES {
             return Err(io::Error::other("File count exceeds scan budget"));
         }
-        let name = if path == "." { entry.name } else { format!("{path}/{}", entry.name) };
+        let name = if path == "." {
+            entry.name
+        } else {
+            format!("{path}/{}", entry.name)
+        };
         match entry.kind {
             "file" => found.push(name),
             "directory" => {
@@ -71,16 +90,25 @@ fn visit(data: &DataDir, path: &str, found: &mut Vec<String>, directories: bool,
                 }
                 visit(data, &name, found, directories, count)?;
             }
-            _ => return Err(io::Error::other("Search and archives refuse links and special files")),
+            _ => {
+                return Err(io::Error::other(
+                    "Search and archives refuse links and special files",
+                ));
+            }
         }
     }
     Ok(())
 }
-static ARCHIVES: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(crate::contract::ARCHIVE_CONCURRENCY);
+static ARCHIVES: tokio::sync::Semaphore =
+    tokio::sync::Semaphore::const_new(crate::contract::ARCHIVE_CONCURRENCY);
 fn archive_slot() -> Result<tokio::sync::SemaphorePermit<'static>, Failure> {
-    ARCHIVES
-        .try_acquire()
-        .map_err(|_| Failure(StatusCode::TOO_MANY_REQUESTS, "archive_capacity", "Archive capacity reached".into()))
+    ARCHIVES.try_acquire().map_err(|_| {
+        Failure(
+            StatusCode::TOO_MANY_REQUESTS,
+            "archive_capacity",
+            "Archive capacity reached".into(),
+        )
+    })
 }
 fn spool(data: &DataDir) -> io::Result<std::fs::File> {
     use std::os::fd::AsRawFd;
@@ -94,7 +122,10 @@ fn glob(pattern: &str) -> Result<globset::GlobMatcher, Failure> {
         .map_err(|_| invalid("Invalid glob"))?
         .compile_matcher())
 }
-async fn find(State(agent): State<Arc<Agent>>, Json(body): Json<Search>) -> Result<Json<serde_json::Value>, Failure> {
+async fn find(
+    State(agent): State<Arc<Agent>>,
+    Json(body): Json<Search>,
+) -> Result<Json<serde_json::Value>, Failure> {
     let matcher = glob(&body.pattern)?;
     agent
         .file_tasks
@@ -148,20 +179,28 @@ fn scan(data: &DataDir, mut body: Search, replace: bool) -> Result<serde_json::V
             return Err(invalid("Search exceeds byte budget"));
         }
         let mut text = String::new();
-        input.take(crate::contract::CAPTURE_BYTES as u64 + 1).read_to_string(&mut text)?;
+        input
+            .take(crate::contract::CAPTURE_BYTES as u64 + 1)
+            .read_to_string(&mut text)?;
         scanned += text.len() as u64;
         if text.len() > crate::contract::CAPTURE_BYTES || scanned > MAX_SCAN {
             return Err(invalid("Search exceeds byte budget"));
         }
         if replace {
-            let replacement = body.text.as_deref().ok_or_else(|| invalid("Replacement text required"))?;
+            let replacement = body
+                .text
+                .as_deref()
+                .ok_or_else(|| invalid("Replacement text required"))?;
             let n = pattern.find_iter(&text).count();
             if n > 0 {
                 let mut value = String::new();
                 let mut at = 0;
                 for matched in pattern.find_iter(&text) {
                     let prefix = &text[at..matched.start()];
-                    if value.len().saturating_add(prefix.len()).saturating_add(replacement.len())
+                    if value
+                        .len()
+                        .saturating_add(prefix.len())
+                        .saturating_add(replacement.len())
                         > crate::contract::CAPTURE_BYTES
                     {
                         return Err(invalid("Replacement exceeds file budget"));
@@ -184,21 +223,35 @@ fn scan(data: &DataDir, mut body: Search, replace: bool) -> Result<serde_json::V
             for (line, text) in text.lines().enumerate() {
                 if pattern.is_match(text) {
                     let matched = serde_json::json!({"path":path,"line":line+1,"text":text});
-                    response_bytes += serde_json::to_vec(&matched).map_err(io::Error::other)?.len() + 1;
+                    response_bytes += serde_json::to_vec(&matched)
+                        .map_err(io::Error::other)?
+                        .len()
+                        + 1;
                     if response_bytes > crate::contract::MAX_REQUEST_BYTES {
                         return Err(invalid("Grep exceeds response budget"));
                     }
                     matches.push(matched);
                 }
             }
-            if serde_json::to_vec(&matches).map_err(io::Error::other)?.len() > crate::contract::MAX_REQUEST_BYTES {
+            if serde_json::to_vec(&matches)
+                .map_err(io::Error::other)?
+                .len()
+                > crate::contract::MAX_REQUEST_BYTES
+            {
                 return Err(invalid("Grep exceeds response budget"));
             }
         }
     }
-    Ok(if replace { serde_json::json!({"replacements":count}) } else { serde_json::json!({"matches":matches}) })
+    Ok(if replace {
+        serde_json::json!({"replacements":count})
+    } else {
+        serde_json::json!({"matches":matches})
+    })
 }
-async fn grep(State(agent): State<Arc<Agent>>, Json(body): Json<Search>) -> Result<Json<serde_json::Value>, Failure> {
+async fn grep(
+    State(agent): State<Arc<Agent>>,
+    Json(body): Json<Search>,
+) -> Result<Json<serde_json::Value>, Failure> {
     agent
         .file_tasks
         .clone()
@@ -217,66 +270,78 @@ async fn replace(
         .await
         .map_err(|_| invalid("Replace interrupted"))?
 }
-async fn chmod(State(agent): State<Arc<Agent>>, Json(body): Json<Mode>) -> Result<StatusCode, Failure> {
+async fn chmod(
+    State(agent): State<Arc<Agent>>,
+    Json(body): Json<Mode>,
+) -> Result<StatusCode, Failure> {
     if body.mode > 0o777 {
         return Err(invalid("Mode must contain only permission bits"));
     }
     agent.data.chmod(&body.path, body.mode)?;
     Ok(StatusCode::NO_CONTENT)
 }
-async fn archive(State(agent): State<Arc<Agent>>, Query(path): Query<Path>) -> Result<Body, Failure> {
+async fn archive(
+    State(agent): State<Arc<Agent>>,
+    Query(path): Query<Path>,
+) -> Result<Body, Failure> {
     let permit = archive_slot()?;
     let (file, permit) = agent
         .file_tasks
         .clone()
-        .spawn_blocking(move || -> io::Result<(std::fs::File, tokio::sync::SemaphorePermit<'static>)> {
-            let mut entries = Vec::new();
-            visit(&agent.data, &path.path, &mut entries, true, &mut 0)?;
-            let mut archive = tar::Builder::new(spool(&agent.data)?);
-            for entry in entries {
-                let info = agent.data.stat(&entry)?;
-                let mut file = if info.kind == "directory" {
-                    agent.data.directory_file(&entry)?
-                } else {
-                    agent.data.read(&entry)?
-                };
-                let metadata = file.metadata()?;
-                if info.kind == "file"
-                    && metadata.len()
-                        > MAX_ARCHIVE.saturating_sub(archive.get_ref().metadata()?.len()).saturating_sub(1024)
-                {
+        .spawn_blocking(
+            move || -> io::Result<(std::fs::File, tokio::sync::SemaphorePermit<'static>)> {
+                let mut entries = Vec::new();
+                visit(&agent.data, &path.path, &mut entries, true, &mut 0)?;
+                let mut archive = tar::Builder::new(spool(&agent.data)?);
+                for entry in entries {
+                    let info = agent.data.stat(&entry)?;
+                    let mut file = if info.kind == "directory" {
+                        agent.data.directory_file(&entry)?
+                    } else {
+                        agent.data.read(&entry)?
+                    };
+                    let metadata = file.metadata()?;
+                    if info.kind == "file"
+                        && metadata.len()
+                            > MAX_ARCHIVE
+                                .saturating_sub(archive.get_ref().metadata()?.len())
+                                .saturating_sub(1024)
+                    {
+                        return Err(io::Error::other("Archive exceeds byte budget"));
+                    }
+                    let relative = if path.path == "." {
+                        entry.as_str()
+                    } else {
+                        entry
+                            .strip_prefix(&format!("{}/", path.path))
+                            .ok_or(io::ErrorKind::InvalidInput)?
+                    };
+                    let mut header = tar::Header::new_gnu();
+                    use std::os::unix::fs::PermissionsExt;
+                    header.set_mode(metadata.permissions().mode() & 0o777);
+                    if info.kind == "directory" {
+                        header.set_entry_type(tar::EntryType::Directory);
+                        header.set_size(0);
+                        header.set_cksum();
+                        archive.append_data(&mut header, relative, io::empty())?;
+                    } else {
+                        header.set_size(metadata.len());
+                        header.set_cksum();
+                        archive.append_data(&mut header, relative, &mut file)?;
+                    }
+                    if archive.get_ref().metadata()?.len() > MAX_ARCHIVE {
+                        return Err(io::Error::other("Archive exceeds byte budget"));
+                    }
+                }
+                let mut file = archive.into_inner()?;
+                if file.metadata()?.len() > MAX_ARCHIVE {
                     return Err(io::Error::other("Archive exceeds byte budget"));
                 }
-                let relative = if path.path == "." {
-                    entry.as_str()
-                } else {
-                    entry.strip_prefix(&format!("{}/", path.path)).ok_or(io::ErrorKind::InvalidInput)?
-                };
-                let mut header = tar::Header::new_gnu();
-                use std::os::unix::fs::PermissionsExt;
-                header.set_mode(metadata.permissions().mode() & 0o777);
-                if info.kind == "directory" {
-                    header.set_entry_type(tar::EntryType::Directory);
-                    header.set_size(0);
-                    header.set_cksum();
-                    archive.append_data(&mut header, relative, io::empty())?;
-                } else {
-                    header.set_size(metadata.len());
-                    header.set_cksum();
-                    archive.append_data(&mut header, relative, &mut file)?;
-                }
-                if archive.get_ref().metadata()?.len() > MAX_ARCHIVE {
-                    return Err(io::Error::other("Archive exceeds byte budget"));
-                }
-            }
-            let mut file = archive.into_inner()?;
-            if file.metadata()?.len() > MAX_ARCHIVE {
-                return Err(io::Error::other("Archive exceeds byte budget"));
-            }
-            use std::io::Seek;
-            file.rewind()?;
-            Ok((file, permit))
-        })
+                use std::io::Seek;
+                file.rewind()?;
+                Ok((file, permit))
+            },
+        )
         .await
         .map_err(|_| invalid("Archive interrupted"))??;
     use futures_util::StreamExt;
@@ -286,11 +351,19 @@ async fn archive(State(agent): State<Arc<Agent>>, Query(path): Query<Path>) -> R
     });
     Ok(Body::from_stream(stream))
 }
-async fn extract(State(agent): State<Arc<Agent>>, Query(path): Query<Path>, body: Body) -> Result<StatusCode, Failure> {
+async fn extract(
+    State(agent): State<Arc<Agent>>,
+    Query(path): Query<Path>,
+    body: Body,
+) -> Result<StatusCode, Failure> {
     let permit = archive_slot()?;
     let mut file = tokio::fs::File::from_std(spool(&agent.data)?);
     let mut input = StreamReader::new(body.into_data_stream().map_err(io::Error::other));
-    let copied = tokio::io::copy(&mut tokio::io::AsyncReadExt::take(&mut input, MAX_ARCHIVE + 1), &mut file).await?;
+    let copied = tokio::io::copy(
+        &mut tokio::io::AsyncReadExt::take(&mut input, MAX_ARCHIVE + 1),
+        &mut file,
+    )
+    .await?;
     if copied > MAX_ARCHIVE {
         return Err(invalid("Archive exceeds byte budget"));
     }
@@ -312,10 +385,12 @@ async fn extract(State(agent): State<Arc<Agent>>, Query(path): Query<Path>, body
                 }
                 let mut entry = entry?;
                 let name = entry.path()?;
-                if name
-                    .components()
-                    .any(|p| !matches!(p, std::path::Component::Normal(_) | std::path::Component::CurDir))
-                {
+                if name.components().any(|p| {
+                    !matches!(
+                        p,
+                        std::path::Component::Normal(_) | std::path::Component::CurDir
+                    )
+                }) {
                     return Err(io::ErrorKind::PermissionDenied.into());
                 }
                 let name = name.to_str().ok_or(io::ErrorKind::InvalidInput)?;
@@ -324,7 +399,9 @@ async fn extract(State(agent): State<Arc<Agent>>, Query(path): Query<Path>, body
                     agent.data.mkdir(&target)?;
                     modes.push((target, entry.header().mode()? & 0o777));
                 } else if entry.header().entry_type().is_file() {
-                    size = size.checked_add(entry.size()).ok_or(io::ErrorKind::InvalidData)?;
+                    size = size
+                        .checked_add(entry.size())
+                        .ok_or(io::ErrorKind::InvalidData)?;
                     if size > MAX_ARCHIVE {
                         return Err(io::Error::other("Expanded archive exceeds byte budget"));
                     }

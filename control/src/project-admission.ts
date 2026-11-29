@@ -17,11 +17,22 @@ import {
 import { lock, one, toDate } from './sql.ts'
 
 export async function ensureProject(db: Queryable, id: string) {
-  await db.execute(sql`INSERT INTO projects(id,name) VALUES(${id},${id}) ON CONFLICT DO NOTHING`)
+  await db.execute(
+    sql`INSERT INTO projects(id,name) VALUES(${id},${id}) ON CONFLICT DO NOTHING`,
+  )
 }
-export async function projectRow(q: Queryable, id: string, defaults: ProjectLimits = {}) {
+export async function projectRow(
+  q: Queryable,
+  id: string,
+  defaults: ProjectLimits = {},
+) {
   const row = await one<
-    { id: string; name: string; state: 'active' | 'frozen' | 'deleted'; createdAt: string } & ProjectLimits
+    {
+      id: string
+      name: string
+      state: 'active' | 'frozen' | 'deleted'
+      createdAt: string
+    } & ProjectLimits
   >(
     q,
     sql`SELECT id,name,state,created_at AS "createdAt",${sql.join(
@@ -32,14 +43,20 @@ export async function projectRow(q: Queryable, id: string, defaults: ProjectLimi
       sql`, `,
     )} FROM projects WHERE id=${id}`,
   )
-  if (!row || row.state === 'deleted') throw new ProjectError('not_found', 'No such project')
+  if (!row || row.state === 'deleted')
+    throw new ProjectError('not_found', 'No such project')
   const { id: project, name, state, createdAt, ...limits } = row
   for (const name of Object.keys(defaults) as (keyof ProjectLimits)[])
     if (limits[name] === null) Object.assign(limits, { [name]: defaults[name] })
-  if (limits.expiresAt) limits.expiresAt = toDate(limits.expiresAt).toISOString()
+  if (limits.expiresAt)
+    limits.expiresAt = toDate(limits.expiresAt).toISOString()
   return { id: project, name, state, createdAt, limits }
 }
-export async function projectUsage(q: Queryable, project: string, unit: UnitSize = UNIT_DEFAULTS) {
+export async function projectUsage(
+  q: Queryable,
+  project: string,
+  unit: UnitSize = UNIT_DEFAULTS,
+) {
   return (await one<{
     units: number
     sandboxes: number
@@ -73,15 +90,22 @@ export class ProjectAdmission {
   ) {}
   async active(q: Queryable, id: string) {
     const project = await projectRow(q, id, this.defaults)
-    if (project.limits.expiresAt && Date.parse(project.limits.expiresAt) <= Date.now())
+    if (
+      project.limits.expiresAt &&
+      Date.parse(project.limits.expiresAt) <= Date.now()
+    )
       exceeded('expiresAt', project.limits.expiresAt, new Date().toISOString())
-    if (project.state !== 'active') throw new ProjectError('project_frozen', 'Project is frozen')
+    if (project.state !== 'active')
+      throw new ProjectError('project_frozen', 'Project is frozen')
     return project
   }
   async write(project: string) {
     await this.active(this.db, project)
   }
-  async serial<T>(project: string, action: (tx: Tx, limits: ProjectLimits) => Promise<T>) {
+  async serial<T>(
+    project: string,
+    action: (tx: Tx, limits: ProjectLimits) => Promise<T>,
+  ) {
     return this.db.transaction(async (tx) => {
       await lock(tx, `project:${project}`)
       return action(tx, (await this.active(tx, project)).limits)
@@ -99,18 +123,29 @@ export class ProjectAdmission {
     return this.serial(project, async (tx, limits) => {
       const prepared = { ...spec }
       if (limits.maxTtl === 0) exceeded('maxTtl', 0, 0)
-      if (prepared.ttl === undefined && limits.maxTtl !== null && limits.maxTtl !== undefined)
+      if (
+        prepared.ttl === undefined &&
+        limits.maxTtl !== null &&
+        limits.maxTtl !== undefined
+      )
         prepared.ttl = limits.maxTtl
-      if (prepared.idle === undefined && limits.maxIdle !== null && limits.maxIdle !== undefined)
+      if (
+        prepared.idle === undefined &&
+        limits.maxIdle !== null &&
+        limits.maxIdle !== undefined
+      )
         prepared.idle = limits.maxIdle
-      if (await one(tx, sql`SELECT 1 FROM sandboxes WHERE id=${id}`)) return prepared
+      if (await one(tx, sql`SELECT 1 FROM sandboxes WHERE id=${id}`))
+        return prepared
       const units = unitsFor(prepared, this.unit)
       checkLimit(limits, 'maxUnitsPerSandbox', 0, units)
       checkLimit(limits, 'maxTtl', 0, prepared.ttl ?? 0)
       checkLimit(limits, 'maxIdle', 0, prepared.idle ?? 0)
       if (
         limits.allowedImages &&
-        !limits.allowedImages.some((prefix) => (prepared.image ?? '').startsWith(prefix))
+        !limits.allowedImages.some((prefix) =>
+          (prepared.image ?? '').startsWith(prefix),
+        )
       )
         exceeded('allowedImages', limits.allowedImages, prepared.image)
       const usage = await projectUsage(tx, project, this.unit)
@@ -120,7 +155,12 @@ export class ProjectAdmission {
           Math.max(0, limits.maxEgressPorts - usage.egressPorts - ports),
         )
       checkLimit(limits, 'maxSandboxes', usage.sandboxes, 1)
-      checkLimit(limits, 'maxEgressPorts', usage.egressPorts, ports + (prepared.sparePorts ?? 0))
+      checkLimit(
+        limits,
+        'maxEgressPorts',
+        usage.egressPorts,
+        ports + (prepared.sparePorts ?? 0),
+      )
       if (start) {
         checkLimit(limits, 'maxUnits', usage.units, units)
         checkLimit(limits, 'maxRunning', usage.running, 1)
@@ -140,12 +180,16 @@ export class ProjectAdmission {
         const usage = await projectUsage(tx, project, this.unit)
         checkLimit(limits, 'maxUnits', usage.units, unitsFor(spec, this.unit))
         checkLimit(limits, 'maxRunning', usage.running, 1)
-        await tx.execute(sql`UPDATE sandboxes SET quota_running=true WHERE id=${id}`)
+        await tx.execute(
+          sql`UPDATE sandboxes SET quota_running=true WHERE id=${id}`,
+        )
       }
     })
   }
   async stopped(id: string) {
-    await this.db.execute(sql`UPDATE sandboxes SET quota_running=false WHERE id=${id}`)
+    await this.db.execute(
+      sql`UPDATE sandboxes SET quota_running=false WHERE id=${id}`,
+    )
   }
   async exec(project: string, timeout: number) {
     const { limits } = await this.active(this.db, project)
@@ -158,7 +202,12 @@ export class ProjectAdmission {
         tx,
         sql`SELECT count(*)::int AS count FROM project_snapshot_reservations WHERE project=${project}`,
       )
-      checkLimit(limits, 'maxSnapshots', usage.snapshots + (pending?.count ?? 0), 1)
+      checkLimit(
+        limits,
+        'maxSnapshots',
+        usage.snapshots + (pending?.count ?? 0),
+        1,
+      )
       const id = randomUUID()
       await tx.execute(
         sql`INSERT INTO project_snapshot_reservations(id,project,sandbox) VALUES(${id},${project},${sandbox})`,
@@ -177,10 +226,14 @@ export class ProjectAdmission {
       checkLimit(limits, 'maxSnapshots', usage.snapshots, 1)
       checkLimit(limits, 'maxSnapshotBytes', usage.snapshotBytes, bytes)
       await insert(tx)
-      await tx.execute(sql`DELETE FROM project_snapshot_reservations WHERE id=${reservation}`)
+      await tx.execute(
+        sql`DELETE FROM project_snapshot_reservations WHERE id=${reservation}`,
+      )
     })
   }
   async releaseSnapshot(id: string) {
-    await this.db.execute(sql`DELETE FROM project_snapshot_reservations WHERE id=${id}`)
+    await this.db.execute(
+      sql`DELETE FROM project_snapshot_reservations WHERE id=${id}`,
+    )
   }
 }

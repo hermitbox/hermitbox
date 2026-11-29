@@ -11,7 +11,12 @@ import { createOperatorApi } from '../../control/src/operator-api.ts'
 import { DEFAULTS } from '../../control/src/placement.ts'
 import { FleetRuntime } from '../../control/src/runtime-engine.ts'
 import { MemoryStore } from '../../control/test/memory-store.ts'
-import { enrollNode, freshDatabase, hasDatabase, testCa } from '../../control/test/nodes.ts'
+import {
+  enrollNode,
+  freshDatabase,
+  hasDatabase,
+  testCa,
+} from '../../control/test/nodes.ts'
 import { node } from '../src/node.ts'
 
 describe.skipIf(!hasDatabase)('node commands through the operator API', () => {
@@ -39,18 +44,30 @@ describe.skipIf(!hasDatabase)('node commands through the operator API', () => {
       thresholds: THRESHOLDS,
       token,
       relocate: async () => {},
-      join: { url: 'https://127.0.0.1:8443', caPem: ca.pem, deployment: 'test' },
+      join: {
+        url: 'https://127.0.0.1:8443',
+        caPem: ca.pem,
+        deployment: 'test',
+      },
       regions: ['eu'],
     })
-    const server = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: app.fetch })
-    const previous = { api: process.env.HERMITBOX_OPERATOR_API, token: process.env.HERMITBOX_OPERATOR_TOKEN }
+    const server = Bun.serve({
+      hostname: '127.0.0.1',
+      port: 0,
+      fetch: app.fetch,
+    })
+    const previous = {
+      api: process.env.HERMITBOX_OPERATOR_API,
+      token: process.env.HERMITBOX_OPERATOR_TOKEN,
+    }
     process.env.HERMITBOX_OPERATOR_API = `http://127.0.0.1:${server.port}`
     process.env.HERMITBOX_OPERATOR_TOKEN = token
     close = async () => {
       server.stop(true)
       if (previous.api === undefined) delete process.env.HERMITBOX_OPERATOR_API
       else process.env.HERMITBOX_OPERATOR_API = previous.api
-      if (previous.token === undefined) delete process.env.HERMITBOX_OPERATOR_TOKEN
+      if (previous.token === undefined)
+        delete process.env.HERMITBOX_OPERATOR_TOKEN
       else process.env.HERMITBOX_OPERATOR_TOKEN = previous.token
       await fresh.drop()
     }
@@ -62,8 +79,13 @@ describe.skipIf(!hasDatabase)('node commands through the operator API', () => {
     expect(await node(['ls'])).toMatchObject({
       nodes: expect.arrayContaining([expect.objectContaining({ id })]),
     })
-    expect(await node(['token', 'eu'])).toMatchObject({ joinToken: expect.stringMatching(/^bk1\./) })
-    expect(await node(['drain', id])).toMatchObject({ id, lifecycle: 'draining' })
+    expect(await node(['token', 'eu'])).toMatchObject({
+      joinToken: expect.stringMatching(/^bk1\./),
+    })
+    expect(await node(['drain', id])).toMatchObject({
+      id,
+      lifecycle: 'draining',
+    })
     expect(await node(['events'])).toMatchObject({ events: expect.any(Array) })
   })
 })

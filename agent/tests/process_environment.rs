@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! The actual readable agent wrapper cannot load guest code before its child network filter.
 //! Only owned loopback listeners and marker files are used; full filesystem proof runs hosted.
-use hermitbox_agent::process_environment::{ARGUMENT, CHILD_MODE, Pending, VERSION, WORKLOAD_ARGUMENT};
+use hermitbox_agent::process_environment::{
+    ARGUMENT, CHILD_MODE, Pending, VERSION, WORKLOAD_ARGUMENT,
+};
 use std::collections::BTreeMap;
 use std::net::{Ipv4Addr, TcpListener};
 use std::os::fd::AsRawFd;
@@ -9,13 +11,19 @@ use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
 use std::process::Command;
 
-#[expect(unsafe_code, reason = "Only the owned child's socket descriptor is opened across its exec")]
+#[expect(
+    unsafe_code,
+    reason = "Only the owned child's socket descriptor is opened across its exec"
+)]
 fn inherited(command: &mut Command, descriptor: i32) {
     // SAFETY: the parent holds this socket until spawn returns. The child allocates nothing;
     // fcntl is async-signal-safe and changes only this child's descriptor table.
     unsafe {
         command.pre_exec(move || {
-            rustix::io::fcntl_setfd(std::os::fd::BorrowedFd::borrow_raw(descriptor), rustix::io::FdFlags::empty())?;
+            rustix::io::fcntl_setfd(
+                std::os::fd::BorrowedFd::borrow_raw(descriptor),
+                rustix::io::FdFlags::empty(),
+            )?;
             Ok(())
         });
     }
@@ -23,7 +31,10 @@ fn inherited(command: &mut Command, descriptor: i32) {
 
 #[test]
 fn current_agent_accepts_the_versioned_network_environment_argument() {
-    let environment = BTreeMap::from([(hermitbox_agent::process_policy::POLICY_ENV.into(), "{}".into())]);
+    let environment = BTreeMap::from([(
+        hermitbox_agent::process_policy::POLICY_ENV.into(),
+        "{}".into(),
+    )]);
     let socket = Pending::new().unwrap().queue(&environment).unwrap();
     let mut command = Command::new(env!("CARGO_BIN_EXE_hermitbox-agent"));
     command
@@ -33,7 +44,11 @@ fn current_agent_accepts_the_versioned_network_environment_argument() {
         .arg(hermitbox_agent::bootstrap_capabilities::PROBE);
     inherited(&mut command, socket.as_raw_fd());
     let result = command.output().unwrap();
-    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
     let metadata: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
     assert_eq!(metadata["processEnvironmentVersion"], VERSION);
     assert_eq!(metadata["processReusePortFilterVersion"], 1);
@@ -42,7 +57,8 @@ fn current_agent_accepts_the_versioned_network_environment_argument() {
 #[test]
 fn guest_constructor_runs_only_after_the_actual_child_network_filter() {
     let root = tempfile::tempdir().unwrap();
-    let source = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures/process-loader.c");
+    let source =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures/process-loader.c");
     let library = root.path().join("owned-loader.so");
     assert!(
         Command::new("cc")
@@ -61,29 +77,64 @@ fn guest_constructor_runs_only_after_the_actual_child_network_filter() {
     let marker = root.path().join("owned-confined-loader-marker");
     let environment = BTreeMap::from([
         ("LD_PRELOAD".into(), library.to_string_lossy().into_owned()),
-        ("HERMITBOX_TEST_LOADER_PORT".into(), listener.local_addr().unwrap().port().to_string()),
-        ("HERMITBOX_TEST_LOADER_MARKER".into(), marker.to_string_lossy().into_owned()),
+        (
+            "HERMITBOX_TEST_LOADER_PORT".into(),
+            listener.local_addr().unwrap().port().to_string(),
+        ),
+        (
+            "HERMITBOX_TEST_LOADER_MARKER".into(),
+            marker.to_string_lossy().into_owned(),
+        ),
     ]);
     let binary = env!("CARGO_BIN_EXE_hermitbox-agent");
     assert!(
-        Command::new(binary).arg("bootstrap-probe").env_clear().envs(&environment).output().unwrap().status.success()
+        Command::new(binary)
+            .arg("bootstrap-probe")
+            .env_clear()
+            .envs(&environment)
+            .output()
+            .unwrap()
+            .status
+            .success()
     );
-    assert!(marker.exists(), "the old real-loader positive control must execute");
-    let _owned_connection = listener.accept().expect("the old constructor reaches the owned loopback listener");
+    assert!(
+        marker.exists(),
+        "the old real-loader positive control must execute"
+    );
+    let _owned_connection = listener
+        .accept()
+        .expect("the old constructor reaches the owned loopback listener");
     std::fs::remove_file(&marker).unwrap();
     let mut bootstrap = environment.clone();
-    bootstrap.insert(hermitbox_agent::process_policy::POLICY_ENV.into(), "{}".into());
+    bootstrap.insert(
+        hermitbox_agent::process_policy::POLICY_ENV.into(),
+        "{}".into(),
+    );
     bootstrap.insert("OWNED_BOOTSTRAP".into(), "owned-private-marker".into());
     let socket = Pending::new().unwrap().queue(&bootstrap).unwrap();
     let mut command = Command::new(binary);
-    command.env_clear().arg(ARGUMENT).arg(socket.as_raw_fd().to_string()).arg("bootstrap-probe");
+    command
+        .env_clear()
+        .arg(ARGUMENT)
+        .arg(socket.as_raw_fd().to_string())
+        .arg("bootstrap-probe");
     inherited(&mut command, socket.as_raw_fd());
     let result = command.output().unwrap();
-    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
     let metadata: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
     assert_eq!(metadata["processEnvironmentVersion"], VERSION);
-    assert!(!marker.exists(), "the actual bootstrap loader received guest values");
-    assert_eq!(listener.accept().unwrap_err().kind(), std::io::ErrorKind::WouldBlock);
+    assert!(
+        !marker.exists(),
+        "the actual bootstrap loader received guest values"
+    );
+    assert_eq!(
+        listener.accept().unwrap_err().kind(),
+        std::io::ErrorKind::WouldBlock
+    );
     drop(socket);
     let socket = Pending::new().unwrap().queue(&environment).unwrap();
     let mut command = Command::new(binary);
@@ -99,8 +150,15 @@ fn guest_constructor_runs_only_after_the_actual_child_network_filter() {
         .arg("/bin/true");
     inherited(&mut command, socket.as_raw_fd());
     let result = command.output().unwrap();
-    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
-    assert!(marker.exists(), "the final command must retain its requested loader variable");
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert!(
+        marker.exists(),
+        "the final command must retain its requested loader variable"
+    );
     assert_eq!(
         listener.accept().unwrap_err().kind(),
         std::io::ErrorKind::WouldBlock,

@@ -22,7 +22,9 @@ pub(super) fn confine(
     }
     if let Some(configuration) = configuration {
         if !plan.read.iter().any(|path| configuration.starts_with(path)) {
-            return Err("A filesystem program's configuration must be one of its read grants".into());
+            return Err(
+                "A filesystem program's configuration must be one of its read grants".into(),
+            );
         }
         super::regular(configuration)?;
         // e2fsprogs reads its profile from this variable (mke2fs.conf(5)); nothing else is passed.
@@ -30,8 +32,18 @@ pub(super) fn confine(
     }
     // Its temporary files (erofs-utils and e2fsprogs honour TMPDIR) stay in its private directory.
     command.env("TMPDIR", &plan.directory);
-    for (resource, value) in [(Resource::Core, 0), (Resource::Fsize, file_bytes), (Resource::Nofile, OPEN_FILES)] {
-        rustix::process::setrlimit(resource, Rlimit { current: Some(value), maximum: Some(value) })?;
+    for (resource, value) in [
+        (Resource::Core, 0),
+        (Resource::Fsize, file_bytes),
+        (Resource::Nofile, OPEN_FILES),
+    ] {
+        rustix::process::setrlimit(
+            resource,
+            Rlimit {
+                current: Some(value),
+                maximum: Some(value),
+            },
+        )?;
     }
     // Dropped before the syscall policy, which refuses capability changes. Landlock's
     // restriction then sets no_new_privs, so the program's exec cannot regain them: root keeps

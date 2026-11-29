@@ -30,19 +30,29 @@ async function command(args: string[], env = process.env) {
     new Response(child.stdout).text(),
     new Response(child.stderr).text(),
   ])
-  if (await child.exited) throw new Error(`${args[0]} failed: ${errors.slice(-2048)}`)
+  if (await child.exited)
+    throw new Error(`${args[0]} failed: ${errors.slice(-2048)}`)
   return output
 }
 const only = process.env.HERMITBOX_CLOUD_INIT_IMAGE
 const selected = only ? images.filter((image) => image.name === only) : images
-if (selected.length === 0) throw new Error(`No cloud image in the inventory is named ${only}`)
-if (!(await command(['qemu-system-x86_64', '--version'])).includes('version 8.2.2'))
+if (selected.length === 0)
+  throw new Error(`No cloud image in the inventory is named ${only}`)
+if (
+  !(await command(['qemu-system-x86_64', '--version'])).includes(
+    'version 8.2.2',
+  )
+)
   throw new Error('Expected pinned QEMU 8.2.2')
 for (const [name, version] of [
   ['cloud-image-utils', '0.33'],
   ['genisoimage', '1.1.11'],
 ]) {
-  if (!(await command(['dpkg-query', '-W', `-f=\${Version}`, name as string])).includes(version as string))
+  if (
+    !(
+      await command(['dpkg-query', '-W', `-f=\${Version}`, name as string])
+    ).includes(version as string)
+  )
     throw new Error(`Expected pinned ${name} ${version}`)
 }
 const root = mkdtempSync(join(tmpdir(), 'hermitbox-cloud-init-'))
@@ -52,8 +62,14 @@ try {
   mkdirSync(shared)
   const archive = process.env.HERMITBOX_CLOUD_INIT_IMAGE_ARCHIVE
   if (!archive)
-    throw new Error('Set HERMITBOX_CLOUD_INIT_IMAGE_ARCHIVE to the existing release-image archive')
-  copyFileSync(archive, join(shared, 'image.tar.gz'), constants.COPYFILE_FICLONE)
+    throw new Error(
+      'Set HERMITBOX_CLOUD_INIT_IMAGE_ARCHIVE to the existing release-image archive',
+    )
+  copyFileSync(
+    archive,
+    join(shared, 'image.tar.gz'),
+    constants.COPYFILE_FICLONE,
+  )
   for (const name of ['hermitbox', 'SHA256SUMS', 'install.sh'])
     copyFileSync(resolve('dist', name), join(shared, name))
   copyFileSync(process.execPath, join(shared, 'bun'))
@@ -96,26 +112,44 @@ try {
     })
     check.stdin.write(`${image.sha256}  ${base}\n`)
     check.stdin.end()
-    if (await check.exited) throw new Error(`${image.name} cloud image digest mismatch`)
-    await command(['qemu-img', 'create', '-f', 'qcow2', '-F', 'qcow2', '-b', base, disk, '32G'])
+    if (await check.exited)
+      throw new Error(`${image.name} cloud image digest mismatch`)
+    await command([
+      'qemu-img',
+      'create',
+      '-f',
+      'qcow2',
+      '-F',
+      'qcow2',
+      '-b',
+      base,
+      disk,
+      '32G',
+    ])
     const key = `hermitbox_${randomBytes(32).toString('base64url')}`
     const port = 18081,
       origin = `http://127.0.0.1:${port}`
-    const data = Bun.YAML.parse(readFileSync('deploy/platforms/cloud-init/user-data.yaml', 'utf8')) as {
+    const data = Bun.YAML.parse(
+      readFileSync('deploy/platforms/cloud-init/user-data.yaml', 'utf8'),
+    ) as {
       packages: string[]
       bootcmd?: string[][]
       runcmd: string[][]
     }
     const shipped = data.runcmd[0]
-    if (!shipped || shipped[0] !== 'sh' || shipped[1] !== '-c')
+    if (shipped?.[0] !== 'sh' || shipped[1] !== '-c')
       throw new Error('Cloud-init command shape changed')
     const shell = shipped[2]
       ?.replace(
         'https://github.com/hermitbox/hermitbox/releases/latest/download/install.sh',
         'http://127.0.0.1:9876/install.sh',
       )
-      .replace('hermitbox up --image', 'hermitbox up --image hermitbox-one-box-release')
-    if (!shell || shell === shipped[2]) throw new Error('Cloud-init artifact substitution failed')
+      .replace(
+        'hermitbox up --image',
+        'hermitbox up --image hermitbox-one-box-release',
+      )
+    if (!shell || shell === shipped[2])
+      throw new Error('Cloud-init artifact substitution failed')
     data.packages.push('python3')
     data.bootcmd = [
       ['mkdir', '-p', '/mnt/hermitbox-artifacts'],
@@ -130,7 +164,10 @@ try {
       ],
     ]
     data.runcmd = [
-      ['/mnt/hermitbox-artifacts/bun', '/mnt/hermitbox-artifacts/prepare-host.js'],
+      [
+        '/mnt/hermitbox-artifacts/bun',
+        '/mnt/hermitbox-artifacts/prepare-host.js',
+      ],
       ['docker', 'load', '-i', '/mnt/hermitbox-artifacts/image.tar.gz'],
       [
         'systemd-run',
@@ -174,7 +211,9 @@ try {
     ]
     const userData = join(directory, 'user-data'),
       seed = join(directory, 'seed.img')
-    writeFileSync(userData, `#cloud-config\n${Bun.YAML.stringify(data)}`, { mode: 0o600 })
+    writeFileSync(userData, `#cloud-config\n${Bun.YAML.stringify(data)}`, {
+      mode: 0o600,
+    })
     await command(['cloud-init', 'schema', '--config-file', userData])
     await command(['cloud-localds', seed, userData])
     const serial = join(directory, 'serial.log'),
@@ -231,7 +270,15 @@ try {
       })
       if (!privatePage.ok) throw new Error('Boot key rejected')
       const output = await command(
-        [resolve('dist/hermitbox'), 'run', '--image', 'alpine:3.22', '--', 'echo', 'hello'],
+        [
+          resolve('dist/hermitbox'),
+          'run',
+          '--image',
+          'alpine:3.22',
+          '--',
+          'echo',
+          'hello',
+        ],
         { ...process.env, HERMITBOX_API_URL: origin, HERMITBOX_API_KEY: key },
       )
       if (output.trim() !== 'hello') throw new Error('Cloud-init hello differs')

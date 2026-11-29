@@ -13,11 +13,20 @@ const ajv = new Ajv2020({ strict: false, allErrors: true })
 addFormats(ajv)
 const validate = ajv.compile(JSON.parse(schema))
 if (!validate(Bun.YAML.parse(await Bun.file('render.yaml').text())))
-  throw new Error(`Render Blueprint invalid: ${JSON.stringify(validate.errors)}`)
+  throw new Error(
+    `Render Blueprint invalid: ${JSON.stringify(validate.errors)}`,
+  )
 console.log('Render owner schema: pass')
 Bun.TOML.parse(await Bun.file('deploy/platforms/fly/fly.toml').text())
 const compose = Bun.spawnSync(
-  ['docker', 'compose', '-f', 'deploy/platforms/coolify/compose.yaml', 'config', '--quiet'],
+  [
+    'docker',
+    'compose',
+    '-f',
+    'deploy/platforms/coolify/compose.yaml',
+    'config',
+    '--quiet',
+  ],
   {
     env: {
       ...process.env,
@@ -30,10 +39,16 @@ const compose = Bun.spawnSync(
 )
 if (compose.exitCode) throw new Error('Coolify Compose invalid')
 const cloud = Bun.spawnSync(
-  ['cloud-init', 'schema', '--config-file', 'deploy/platforms/cloud-init/user-data.yaml'],
+  [
+    'cloud-init',
+    'schema',
+    '--config-file',
+    'deploy/platforms/cloud-init/user-data.yaml',
+  ],
   { stdout: 'inherit', stderr: 'inherit' },
 )
 if (cloud.exitCode) throw new Error('cloud-init schema invalid')
 const summary = `Render owner schema SHA-256 ${createHash('sha256').update(schema).digest('hex')}: pass; Fly TOML syntax: pass (remote validator not run); Coolify Docker Compose: pass; cloud-init schema: pass. Dashboard-only Railway/Koyeb and unsupported App Platform: no validator run.\n`
 console.log(summary)
-if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary)
+if (process.env.GITHUB_STEP_SUMMARY)
+  appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary)

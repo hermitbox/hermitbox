@@ -17,9 +17,17 @@ import {
 
 const [directory, privateKey, arch, image] = process.argv.slice(2)
 // The release image's index digest, when given; a malformed one is undefined and refused.
-const index = image === undefined ? '' : /^sha256:([a-f0-9]{64})$/.exec(image)?.[1]
-if (!directory || !privateKey || !Object.hasOwn(RELEASE_MACHINES, arch) || index === undefined)
-  throw new Error('server-sign.ts <artifact-directory> <private-key-file> <x64|arm64> [sha256:<image index>]')
+const index =
+  image === undefined ? '' : /^sha256:([a-f0-9]{64})$/.exec(image)?.[1]
+if (
+  !directory ||
+  !privateKey ||
+  !Object.hasOwn(RELEASE_MACHINES, arch) ||
+  index === undefined
+)
+  throw new Error(
+    'server-sign.ts <artifact-directory> <private-key-file> <x64|arm64> [sha256:<image index>]',
+  )
 const key = releasePrivateKey(readFileSync(privateKey))
 const hashes = new Map<string, string>()
 const optional = OPTIONAL_RELEASE_FILES.filter((file) =>

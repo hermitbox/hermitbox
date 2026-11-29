@@ -73,25 +73,49 @@ fn native_ssh_worker() {
     let input: Input = serde_json::from_str(&std::env::var(INPUT).unwrap()).unwrap();
     if input.neighbour {
         process_policy::enter(&policy(&input)).unwrap();
-        assert!(fs::read(input.root.parent().unwrap().join("owner/scratch/ssh/host_key")).is_err());
+        assert!(
+            fs::read(
+                input
+                    .root
+                    .parent()
+                    .unwrap()
+                    .join("owner/scratch/ssh/host_key")
+            )
+            .is_err()
+        );
         assert!(fs::read(input.root.parent().unwrap().join("owner/data/marker")).is_err());
-        let error = UnixStream::connect_addr(&SocketAddr::from_abstract_name(&input.address).unwrap()).unwrap_err();
+        let error =
+            UnixStream::connect_addr(&SocketAddr::from_abstract_name(&input.address).unwrap())
+                .unwrap_err();
         fs::write(input.root.join("data/neighbour.json"),json!({"uid":rustix::process::geteuid().as_raw(),"ownerFilesDenied":true,"abstractDenied":error.to_string()}).to_string()).unwrap();
         return;
     }
     process_policy::scope().unwrap();
-    let launch = ssh::Launch { directory: input.root.join("scratch/ssh"), address: input.address.clone() };
+    let launch = ssh::Launch {
+        directory: input.root.join("scratch/ssh"),
+        address: input.address.clone(),
+    };
     let mut running = Running(
-        ssh::start_at(&policy(&input), launch, &input.bundle, Path::new(env!("CARGO_BIN_EXE_hermitbox-agent")))
-            .unwrap(),
+        ssh::start_at(
+            &policy(&input),
+            launch,
+            &input.bundle,
+            Path::new(env!("CARGO_BIN_EXE_hermitbox-agent")),
+        )
+        .unwrap(),
     );
     process_policy::enter(&policy(&input)).unwrap();
     let deadline = Instant::now() + hermitbox_agent::contract::TOOL_STARTUP;
     while !input.root.join("scratch/ssh/ready").exists() {
-        assert!(running.0.try_wait().unwrap().is_none() && Instant::now() < deadline, "Private SSH worker exited");
+        assert!(
+            running.0.try_wait().unwrap().is_none() && Instant::now() < deadline,
+            "Private SSH worker exited"
+        );
         std::thread::sleep(Duration::from_millis(20));
     }
-    assert!(UnixStream::connect_addr(&SocketAddr::from_abstract_name(&input.address).unwrap()).is_ok());
+    assert!(
+        UnixStream::connect_addr(&SocketAddr::from_abstract_name(&input.address).unwrap()).is_ok()
+    );
     fs::write(input.root.join("data/ready"), b"ready").unwrap();
     while !input.root.join("data/stop").exists() {
         std::thread::sleep(Duration::from_millis(20))
@@ -101,7 +125,10 @@ fn quote(value: &Path) -> String {
     format!("'{}'", value.to_string_lossy().replace('\'', "'\\''"))
 }
 fn config_word(value: &Path) -> String {
-    value.to_string_lossy().replace('\\', "\\\\").replace('"', "\\\"")
+    value
+        .to_string_lossy()
+        .replace('\\', "\\\\")
+        .replace('"', "\\\"")
 }
 fn finish(mut child: Child) -> std::process::Output {
     let deadline = Instant::now() + hermitbox_agent::contract::TOOL_STARTUP;
@@ -109,14 +136,24 @@ fn finish(mut child: Child) -> std::process::Output {
         if Instant::now() >= deadline {
             let _ = child.kill();
             let output = child.wait_with_output().unwrap();
-            panic!("OpenSSH fixture deadline: {}", String::from_utf8_lossy(&output.stderr));
+            panic!(
+                "OpenSSH fixture deadline: {}",
+                String::from_utf8_lossy(&output.stderr)
+            );
         }
         std::thread::sleep(Duration::from_millis(20));
     }
     child.wait_with_output().unwrap()
 }
 fn output(mut command: Command) -> std::process::Output {
-    finish(command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap())
+    finish(
+        command
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap(),
+    )
 }
 fn client(input: &Input, root: &Path, command: Option<&str>) -> Command {
     let mut process = Command::new(input.bundle.join("desktop/bin/ssh"));
@@ -137,7 +174,10 @@ fn client(input: &Input, root: &Path, command: Option<&str>) -> Command {
             "GlobalKnownHostsFile=/dev/null",
         ])
         .arg("-o")
-        .arg(format!("UserKnownHostsFile={}", root.join("known_hosts").display()))
+        .arg(format!(
+            "UserKnownHostsFile={}",
+            root.join("known_hosts").display()
+        ))
         .arg("-o")
         .arg(format!(
             "ProxyCommand={} {} {}",
@@ -161,8 +201,9 @@ fn real_native_ssh_command_pty_and_same_uid_privacy() {
     assert!(hermitbox_agent::process_capabilities::probe().filesystem);
     assert!(hermitbox_agent::process_capabilities::private_ipc_probe().supported());
     let root = tempfile::tempdir().unwrap();
-    let bundle =
-        PathBuf::from(std::env::var_os("HERMITBOX_DESKTOP_APPLICATION_BUNDLE").unwrap()).canonicalize().unwrap();
+    let bundle = PathBuf::from(std::env::var_os("HERMITBOX_DESKTOP_APPLICATION_BUNDLE").unwrap())
+        .canonicalize()
+        .unwrap();
     let mut input = Input {
         root: root.path().join("owner"),
         bundle,
@@ -177,14 +218,30 @@ fn real_native_ssh_command_pty_and_same_uid_privacy() {
     fs::create_dir(input.root.join("scratch/ssh")).unwrap();
     fs::create_dir(input.root.join("data/.ssh-session")).unwrap();
     fs::write(input.root.join("data/marker"), b"native-owned-data").unwrap();
-    fs::write(root.path().join("neighbour/data/marker"), b"neighbour-private-data").unwrap();
+    fs::write(
+        root.path().join("neighbour/data/marker"),
+        b"neighbour-private-data",
+    )
+    .unwrap();
     let private = PrivateKey::random(&mut ssh_key::rand_core::OsRng, Algorithm::Ed25519).unwrap();
     let host = PrivateKey::random(&mut ssh_key::rand_core::OsRng, Algorithm::Ed25519).unwrap();
     let files = input.root.join("scratch/ssh");
-    fs::write(files.join("host_key"), host.to_openssh(LineEnding::LF).unwrap().as_bytes()).unwrap();
+    fs::write(
+        files.join("host_key"),
+        host.to_openssh(LineEnding::LF).unwrap().as_bytes(),
+    )
+    .unwrap();
     fs::set_permissions(files.join("host_key"), fs::Permissions::from_mode(0o600)).unwrap();
-    fs::write(files.join("authorized_keys"), private.public_key().to_openssh().unwrap()).unwrap();
-    fs::set_permissions(files.join("authorized_keys"), fs::Permissions::from_mode(0o600)).unwrap();
+    fs::write(
+        files.join("authorized_keys"),
+        private.public_key().to_openssh().unwrap(),
+    )
+    .unwrap();
+    fs::set_permissions(
+        files.join("authorized_keys"),
+        fs::Permissions::from_mode(0o600),
+    )
+    .unwrap();
     let mount = PathBuf::from(process_tool_policy::SSH_AUTH_DIRECTORY).join("ssh");
     let configuration = format!(
         "HostKey \"{}/host_key\"\nAuthorizedKeysFile \"{}/authorized_keys\"\nAllowUsers hermitbox\nUsePAM no\nPasswordAuthentication no\nKbdInteractiveAuthentication no\nAuthenticationMethods publickey\nPubkeyAuthentication yes\nPermitRootLogin no\nPermitEmptyPasswords no\nAllowAgentForwarding no\nAllowTcpForwarding no\nX11Forwarding no\nPermitTunnel no\nPermitUserEnvironment no\nPermitUserRC no\nCompression no\nUseDNS no\nStrictModes yes\nLogLevel ERROR\nSetEnv HERMITBOX_SSH_EXECUTABLE=\"{}\"\n",
@@ -193,10 +250,17 @@ fn real_native_ssh_command_pty_and_same_uid_privacy() {
         config_word(Path::new(env!("CARGO_BIN_EXE_hermitbox-agent")))
     );
     fs::write(files.join("config"), configuration).unwrap();
-    fs::write(root.path().join("client.pub"), private.public_key().to_openssh().unwrap()).unwrap();
+    fs::write(
+        root.path().join("client.pub"),
+        private.public_key().to_openssh().unwrap(),
+    )
+    .unwrap();
     fs::write(
         root.path().join("known_hosts"),
-        format!("hermitbox-native {}\n", host.public_key().to_openssh().unwrap()),
+        format!(
+            "hermitbox-native {}\n",
+            host.public_key().to_openssh().unwrap()
+        ),
     )
     .unwrap();
     let mut owner = Running(
@@ -238,7 +302,11 @@ fn real_native_ssh_command_pty_and_same_uid_privacy() {
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
-    add.stdin.take().unwrap().write_all(private.to_openssh(LineEnding::LF).unwrap().as_bytes()).unwrap();
+    add.stdin
+        .take()
+        .unwrap()
+        .write_all(private.to_openssh(LineEnding::LF).unwrap().as_bytes())
+        .unwrap();
     assert!(finish(add).status.success());
     let own = output(client(&input, root.path(), Some("cat marker")));
     assert!(
@@ -251,7 +319,10 @@ fn real_native_ssh_command_pty_and_same_uid_privacy() {
     let denied = output(client(
         &input,
         root.path(),
-        Some(&format!("cat {}", quote(&root.path().join("neighbour/data/marker")))),
+        Some(&format!(
+            "cat {}",
+            quote(&root.path().join("neighbour/data/marker"))
+        )),
     ));
     assert!(!denied.status.success());
     assert!(denied.stdout.is_empty());
@@ -261,18 +332,35 @@ fn real_native_ssh_command_pty_and_same_uid_privacy() {
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
-    terminal.stdin.take().unwrap().write_all(b"printf 'native-pty-observed\\n'\nexit\n").unwrap();
+    terminal
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(b"printf 'native-pty-observed\\n'\nexit\n")
+        .unwrap();
     let terminal = finish(terminal);
-    assert!(terminal.status.success(), "{}", String::from_utf8_lossy(&terminal.stderr));
+    assert!(
+        terminal.status.success(),
+        "{}",
+        String::from_utf8_lossy(&terminal.stderr)
+    );
     assert!(String::from_utf8_lossy(&terminal.stdout).contains("native-pty-observed\r\n"));
     assert_eq!(
-        fs::read_dir(input.root.join("data/.ssh-session")).unwrap().count(),
+        fs::read_dir(input.root.join("data/.ssh-session"))
+            .unwrap()
+            .count(),
         0,
         "No key/configuration may enter host persistent data"
     );
     input.neighbour = true;
     input.root = root.path().join("neighbour");
-    let mut neighbour = Running(worker(&input).stdout(Stdio::null()).stderr(Stdio::piped()).spawn().unwrap());
+    let mut neighbour = Running(
+        worker(&input)
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap(),
+    );
     let deadline = Instant::now() + Duration::from_secs(5);
     let status = loop {
         if let Some(status) = neighbour.0.try_wait().unwrap() {
@@ -282,7 +370,13 @@ fn real_native_ssh_command_pty_and_same_uid_privacy() {
         std::thread::sleep(Duration::from_millis(20));
     };
     let mut diagnostic = String::new();
-    neighbour.0.stderr.take().unwrap().read_to_string(&mut diagnostic).unwrap();
+    neighbour
+        .0
+        .stderr
+        .take()
+        .unwrap()
+        .read_to_string(&mut diagnostic)
+        .unwrap();
     assert!(status.success(), "{diagnostic}");
     let neighbour: serde_json::Value =
         serde_json::from_slice(&fs::read(input.root.join("data/neighbour.json")).unwrap()).unwrap();

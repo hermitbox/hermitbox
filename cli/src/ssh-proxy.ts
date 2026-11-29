@@ -8,7 +8,11 @@ import type { Hermitbox } from 'hermitbox'
 import WebSocket, { createWebSocketStream } from 'ws'
 import { SDK_DEFAULTS } from '../../sdk/typescript/src/generated/defaults.ts'
 
-export async function sshProxy(client: Hermitbox, sandbox: string, lease: string) {
+export async function sshProxy(
+  client: Hermitbox,
+  sandbox: string,
+  lease: string,
+) {
   const box = await client.sandbox(sandbox, { wake: false })
   const connection = await box.ssh.connection(lease)
   return sshStream(connection, process.stdin, process.stdout)

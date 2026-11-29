@@ -19,7 +19,13 @@
 
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 import { spawnSync } from 'node:child_process'
-import { createHash, generateKeyPairSync, randomBytes, randomUUID, sign } from 'node:crypto'
+import {
+  createHash,
+  generateKeyPairSync,
+  randomBytes,
+  randomUUID,
+  sign,
+} from 'node:crypto'
 import {
   chmodSync,
   copyFileSync,
@@ -43,9 +49,18 @@ import { joinToken } from '../src/join-token.ts'
 import type { NodeClient } from '../src/node-client.ts'
 import { createOperatorApi } from '../src/operator-api.ts'
 import { DEFAULTS } from '../src/placement.ts'
-import { confirmLost, createToken, nodeSummaries, reinstate } from '../src/registry.ts'
+import {
+  confirmLost,
+  createToken,
+  nodeSummaries,
+  reinstate,
+} from '../src/registry.ts'
 import { FleetRuntime } from '../src/runtime-engine.ts'
-import type { ProgressSink, RuntimeHandle, RuntimeSpec } from '../src/runtime-model.ts'
+import type {
+  ProgressSink,
+  RuntimeHandle,
+  RuntimeSpec,
+} from '../src/runtime-model.ts'
 import { runtimeKey } from '../src/runtime-model.ts'
 import { rows } from '../src/sql.ts'
 import { S3ArchiveStore } from '../src/store.ts'
@@ -53,14 +68,24 @@ import { freshDatabase, hasDatabase } from '../test/nodes.ts'
 import { FleetClient } from './fleet-client.ts'
 import { BIN, type Daemon, daemon, SUDO } from './fleet-daemon.ts'
 import { nodeCommand } from './node-command.ts'
-import { nodeConfigFor, nodePortLow, TEST_NODE_PORTS } from './runtime-config.ts'
+import {
+  nodeConfigFor,
+  nodePortLow,
+  TEST_NODE_PORTS,
+} from './runtime-config.ts'
 import { SUPERVISOR } from './supervisor.ts'
 import { createTestBucket } from './test-bucket.ts'
 import { freePort, until } from './waits.ts'
 
 const env = process.env
 const S3 = env.S3_TEST_ENDPOINT
-const ready = Boolean(BIN && existsSync(BIN) && S3 && hasDatabase && existsSync('/var/run/docker.sock'))
+const ready = Boolean(
+  BIN &&
+    existsSync(BIN) &&
+    S3 &&
+    hasDatabase &&
+    existsSync('/var/run/docker.sock'),
+)
 
 const DEPLOYMENT = `e2e${randomBytes(3).toString('hex')}`
 const THRESHOLDS = { suspectSeconds: 3, unavailableSeconds: 6 }
@@ -101,14 +126,24 @@ const SPEC: RuntimeSpec = {
 }
 
 /** The node endpoint at `url`, on Node as production runs it (endpoint.e2e.ts says why), with this CA. */
-async function startEndpoint(cert: string, key: string, url: string, database: string) {
+async function startEndpoint(
+  cert: string,
+  key: string,
+  url: string,
+  database: string,
+) {
   const args = [cert, key, new URL(url).port, DEPLOYMENT]
-  const endpoint = Bun.spawn(['node', join(import.meta.dir, 'endpoint.e2e.ts'), ...args], {
-    env: { ...env, DATABASE_URL: database },
-    stdout: 'pipe',
-    stderr: 'inherit',
-  })
-  const first = await (endpoint.stdout as ReadableStream<Uint8Array>).getReader().read()
+  const endpoint = Bun.spawn(
+    ['node', join(import.meta.dir, 'endpoint.e2e.ts'), ...args],
+    {
+      env: { ...env, DATABASE_URL: database },
+      stdout: 'pipe',
+      stderr: 'inherit',
+    },
+  )
+  const first = await (endpoint.stdout as ReadableStream<Uint8Array>)
+    .getReader()
+    .read()
   if (!new TextDecoder().decode(first.value).includes('listening'))
     throw new Error('the node endpoint failed')
   return endpoint
@@ -141,7 +176,9 @@ describe.skipIf(!ready)('FleetRuntime against a real hermitboxd', () => {
   const key = runtimeKey('0b6f1f2e-6a47-4c9a-9a39-2f4ac7e51f10')
 
   const exec = async (command: string) =>
-    (await nodeCommand(runtime, nodes, handle, ['sh', '-c', command], 10)).stdout.trim()
+    (
+      await nodeCommand(runtime, nodes, handle, ['sh', '-c', command], 10)
+    ).stdout.trim()
   const containerStarted = () =>
     spawnSync('docker', [
       'inspect',
@@ -163,9 +200,17 @@ describe.skipIf(!ready)('FleetRuntime against a real hermitboxd', () => {
     writeFileSync(join(dir, 'ca.key'), pems.keyPem, { mode: 0o600 })
     const endpointPort = await freePort()
     endpointUrl = `https://127.0.0.1:${endpointPort}`
-    endpoint = await startEndpoint(join(dir, 'ca.pem'), join(dir, 'ca.key'), endpointUrl, database)
+    endpoint = await startEndpoint(
+      join(dir, 'ca.pem'),
+      join(dir, 'ca.key'),
+      endpointUrl,
+      database,
+    )
     const client = await ca.identity(controlPlaneName(DEPLOYMENT), 'client', 1)
-    nodes = new FleetClient({ caPem: ca.pem, certPem: client.certPem, keyPem: client.keyPem }, DEPLOYMENT)
+    nodes = new FleetClient(
+      { caPem: ca.pem, certPem: client.certPem, keyPem: client.keyPem },
+      DEPLOYMENT,
+    )
     runtime = new FleetRuntime({
       db,
       nodes,
@@ -192,7 +237,10 @@ describe.skipIf(!ready)('FleetRuntime against a real hermitboxd', () => {
     const apiPort = await freePort()
     const opsPort = await freePort()
     const config = join(home, 'hermitboxd.toml')
-    writeFileSync(config, nodeConfig({ home, endpointUrl, dir, apiPort, opsPort }))
+    writeFileSync(
+      config,
+      nodeConfig({ home, endpointUrl, dir, apiPort, opsPort }),
+    )
     node = daemon(home, config, opsPort)
     node.start()
     await until('the node to enroll and beat', async () => {
@@ -208,7 +256,9 @@ describe.skipIf(!ready)('FleetRuntime against a real hermitboxd', () => {
         .split('\n')
         .filter((line) => line.includes('status='))
         .slice(-80)
-      console.error(`Fleet node request status at failure:\n${status.join('\n')}`)
+      console.error(
+        `Fleet node request status at failure:\n${status.join('\n')}`,
+      )
       console.error(
         'Fleet archive state at failure:',
         await rows(
@@ -220,7 +270,12 @@ describe.skipIf(!ready)('FleetRuntime against a real hermitboxd', () => {
       )
     }
     node?.kill('KILL')
-    const ids = spawnSync('docker', ['ps', '-aq', '--filter', `label=blocklyd.deployment=${DEPLOYMENT}`])
+    const ids = spawnSync('docker', [
+      'ps',
+      '-aq',
+      '--filter',
+      `label=blocklyd.deployment=${DEPLOYMENT}`,
+    ])
       .stdout.toString()
       .split(/\s+/)
       .filter(Boolean)
@@ -245,7 +300,12 @@ describe.skipIf(!ready)('FleetRuntime against a real hermitboxd', () => {
   test(
     'a server is placed, runs, and answers',
     async () => {
-      handle = await runtime.ensureProvisioned(key, { regionKey: 'eu' }, SPEC, progress)
+      handle = await runtime.ensureProvisioned(
+        key,
+        { regionKey: 'eu' },
+        SPEC,
+        progress,
+      )
       await runtime.waitRunning(handle, AbortSignal.timeout(MINUTE_MS))
       expect(await exec('cat /data/data/level.dat')).toBe('fresh')
       const ref = decodeHandle(handle)
@@ -255,11 +315,22 @@ describe.skipIf(!ready)('FleetRuntime against a real hermitboxd', () => {
       const low = nodePortLow(DEPLOYMENT, 0)
       expect(endpoint.port).toBeGreaterThanOrEqual(low)
       expect(endpoint.port).toBeLessThan(low + TEST_NODE_PORTS)
-      await until('a running observation', async () => (await runtime.observe(handle)).state === 'running')
+      await until(
+        'a running observation',
+        async () => (await runtime.observe(handle)).state === 'running',
+      )
       // Calling it again converges on what is there.
-      const again = await runtime.ensureProvisioned(key, { regionKey: 'eu' }, SPEC, progress)
+      const again = await runtime.ensureProvisioned(
+        key,
+        { regionKey: 'eu' },
+        SPEC,
+        progress,
+      )
       expect(runtime.sameCompute(again, handle)).toBe(true)
-      expect(runtime.prices(handle, { memoryMb: 128, storageGb: 1 })?.storageMonthCents).toBeGreaterThan(0)
+      expect(
+        runtime.prices(handle, { memoryMb: 128, storageGb: 1 })
+          ?.storageMonthCents,
+      ).toBeGreaterThan(0)
     },
     2 * MINUTE_MS,
   )
@@ -273,22 +344,40 @@ describe.skipIf(!ready)('FleetRuntime against a real hermitboxd', () => {
       expect(await runtime.sleep(handle)).toBe('suspended')
       const reported = async () =>
         (
-          await rows<{ state: string }>(db, sql`SELECT state FROM fleet_observations WHERE workload = ${key}`)
+          await rows<{ state: string }>(
+            db,
+            sql`SELECT state FROM fleet_observations WHERE workload = ${key}`,
+          )
         )[0]
-      await until('a suspended report', async () => (await reported())?.state === 'suspended')
+      await until(
+        'a suspended report',
+        async () => (await reported())?.state === 'suspended',
+      )
       const changed = { ...asleep, env: { ...SPEC.env, MOTD: 'Back soon' } }
       const steps: string[] = []
       const sink: ProgressSink = {
         step: async (step) => void steps.push(step),
         handle: async () => {},
       }
-      expect(await runtime.ensureProvisioned(key, { regionKey: 'eu' }, changed, sink)).toBe(handle)
+      expect(
+        await runtime.ensureProvisioned(
+          key,
+          { regionKey: 'eu' },
+          changed,
+          sink,
+        ),
+      ).toBe(handle)
       await runtime.waitRunning(handle, AbortSignal.timeout(MINUTE_MS))
       expect(steps).toEqual(['allocating', 'compute', 'resuming'])
       expect(containerStarted()).toBe(started)
       expect(await exec('echo "[$MOTD]"')).toBe('[]')
       await runtime.stop(handle)
-      await runtime.ensureProvisioned(key, { regionKey: 'eu' }, changed, progress)
+      await runtime.ensureProvisioned(
+        key,
+        { regionKey: 'eu' },
+        changed,
+        progress,
+      )
       await runtime.waitRunning(handle, AbortSignal.timeout(MINUTE_MS))
       expect(containerStarted()).not.toBe(started)
       expect(await exec('echo "[$MOTD]"')).toBe('[Back soon]')
@@ -304,12 +393,20 @@ describe.skipIf(!ready)('FleetRuntime against a real hermitboxd', () => {
       expect(taken.sizeBytes).toBeGreaterThan(0)
       await until('the upload', async () => {
         await runtime.uploadPending()
-        const [row] = await rows<{ status: string }>(db, sql`SELECT status FROM fleet_archives`)
+        const [row] = await rows<{ status: string }>(
+          db,
+          sql`SELECT status FROM fleet_archives`,
+        )
         return row?.status === 'ready'
       })
       await exec('echo griefed > /data/data/level.dat')
       await runtime.stop(handle)
-      handle = await runtime.restore(handle, { kind: 'snapshot', snapshot: taken.snapshot }, SPEC, progress)
+      handle = await runtime.restore(
+        handle,
+        { kind: 'snapshot', snapshot: taken.snapshot },
+        SPEC,
+        progress,
+      )
       expect(decodeHandle(handle).epoch).toBe(2)
       await runtime.start(handle)
       await runtime.waitRunning(handle, AbortSignal.timeout(MINUTE_MS))
@@ -341,9 +438,16 @@ describe.skipIf(!ready)('FleetRuntime against a real hermitboxd', () => {
       expect(exported.sha256).toMatch(/^[0-9a-f]{64}$/)
       const released = await runtime.release(handle)
       expect(decodeHandle(released).node).toBeNull()
-      expect(spawnSync('docker', ['inspect', `blockly-${DEPLOYMENT}-${key}`]).status).not.toBe(0)
+      expect(
+        spawnSync('docker', ['inspect', `blockly-${DEPLOYMENT}-${key}`]).status,
+      ).not.toBe(0)
       const download = await archives.presignGet(keyName, 600, 'runtime')
-      handle = await runtime.restore(released, { kind: 'archive', download }, SPEC, progress)
+      handle = await runtime.restore(
+        released,
+        { kind: 'archive', download },
+        SPEC,
+        progress,
+      )
       await runtime.start(handle)
       await runtime.waitRunning(handle, AbortSignal.timeout(MINUTE_MS))
       expect(await exec('cat /data/data/level.dat')).toBe('resting')
@@ -372,10 +476,15 @@ describe.skipIf(!ready)('FleetRuntime against a real hermitboxd', () => {
         object_key: string
         size_bytes: string
         sha256: string
-      }>(db, sql`SELECT object_key, size_bytes, sha256 FROM fleet_archives ORDER BY captured_at DESC LIMIT 1`)
+      }>(
+        db,
+        sql`SELECT object_key, size_bytes, sha256 FROM fleet_archives ORDER BY captured_at DESC LIMIT 1`,
+      )
       const archives = archiveStore()
       const sha256 = async (key: string) => {
-        const read = await fetch((await archives.presignGet(key, 600, 'browser')).url)
+        const read = await fetch(
+          (await archives.presignGet(key, 600, 'browser')).url,
+        )
         return createHash('sha256')
           .update(Buffer.from(await read.arrayBuffer()))
           .digest('hex')
@@ -396,7 +505,12 @@ describe.skipIf(!ready)('FleetRuntime against a real hermitboxd', () => {
       await exec('echo griefed > /data/data/region.mca')
       await runtime.stop(handle)
       const download = await archives.presignGet(keyName, 600, 'runtime')
-      handle = await runtime.restore(handle, { kind: 'archive', download }, SPEC, progress)
+      handle = await runtime.restore(
+        handle,
+        { kind: 'archive', download },
+        SPEC,
+        progress,
+      )
       await runtime.start(handle)
       await runtime.waitRunning(handle, AbortSignal.timeout(MINUTE_MS))
       expect(await exec('sha256sum /data/data/region.mca')).toBe(written)
@@ -411,8 +525,18 @@ describe.skipIf(!ready)('FleetRuntime against a real hermitboxd', () => {
       console.log('Foreign archive: begin')
       // What a move between runtimes asks of the fleet (docs/runtimes.md): a server it never held,
       // its data only in the archive store.
-      expect(await runtime.hasRoom({ regionKey: 'eu' }, { memoryMb: 512, storageGb: 1 })).toBe(true)
-      expect(await runtime.hasRoom({ regionKey: 'eu' }, { memoryMb: 10_000_000, storageGb: 1 })).toBe(false)
+      expect(
+        await runtime.hasRoom(
+          { regionKey: 'eu' },
+          { memoryMb: 512, storageGb: 1 },
+        ),
+      ).toBe(true)
+      expect(
+        await runtime.hasRoom(
+          { regionKey: 'eu' },
+          { memoryMb: 10_000_000, storageGb: 1 },
+        ),
+      ).toBe(false)
       const held = await runtime.capacity()
       expect(held.machines).toHaveLength(1)
       expect(held.machines[0]?.sandboxes).toBe(1)
@@ -423,16 +547,26 @@ describe.skipIf(!ready)('FleetRuntime against a real hermitboxd', () => {
         console.log('Foreign archive: captured')
         const archives = archiveStore()
         const keyName = `moved/${DEPLOYMENT}.tar.gz`
-        await runtime.exportSnapshot(taken.snapshot, await archives.archiveTarget(keyName, 600, 'runtime'))
+        await runtime.exportSnapshot(
+          taken.snapshot,
+          await archives.archiveTarget(keyName, 600, 'runtime'),
+        )
         console.log('Foreign archive: exported')
         const other = runtimeKey(randomUUID())
         const adopted = await runtime.adopt(other, { regionKey: 'eu' }, SPEC)
         console.log('Foreign archive: adopted')
         expect(runtime.owns(adopted)).toBe(true)
         expect(decodeHandle(adopted).node).toBeNull()
-        expect(await runtime.adopt(other, { regionKey: 'eu' }, SPEC)).toBe(adopted)
+        expect(await runtime.adopt(other, { regionKey: 'eu' }, SPEC)).toBe(
+          adopted,
+        )
         const download = await archives.presignGet(keyName, 600, 'runtime')
-        const restored = await runtime.restore(adopted, { kind: 'archive', download }, SPEC, progress)
+        const restored = await runtime.restore(
+          adopted,
+          { kind: 'archive', download },
+          SPEC,
+          progress,
+        )
         console.log('Foreign archive: restored')
         expect(decodeHandle(restored).node).not.toBeNull()
         await runtime.start(restored)
@@ -492,9 +626,15 @@ describe.skipIf(!ready)('FleetRuntime against a real hermitboxd', () => {
       })
       const caPem = readFileSync(join(dir, 'ca.pem'), 'utf8')
       const joined = node.join(
-        joinToken({ url: endpointUrl, caPem, deployment: DEPLOYMENT }, token, before?.id),
+        joinToken(
+          { url: endpointUrl, caPem, deployment: DEPLOYMENT },
+          token,
+          before?.id,
+        ),
       )
-      expect(`${joined.stdout}${joined.stderr}`).toContain(`Re-enrolled this host as node ${before?.id}`)
+      expect(`${joined.stdout}${joined.stderr}`).toContain(
+        `Re-enrolled this host as node ${before?.id}`,
+      )
       expect(joined.status).toBe(0)
       expect(joined.stdout).not.toContain('Replaced')
       const [after] = await nodeSummaries(db, THRESHOLDS)
@@ -502,10 +642,14 @@ describe.skipIf(!ready)('FleetRuntime against a real hermitboxd', () => {
       expect(after?.cert_sha256).not.toBe(before?.cert_sha256)
       await until(
         'the node to read healthy',
-        async () => (await nodeSummaries(db, THRESHOLDS))[0]?.derivedHealth === 'healthy',
+        async () =>
+          (await nodeSummaries(db, THRESHOLDS))[0]?.derivedHealth === 'healthy',
       )
       expect(await nodeSummaries(db, THRESHOLDS)).toHaveLength(1)
-      await until('a running observation', async () => (await runtime.observe(handle)).state === 'running')
+      await until(
+        'a running observation',
+        async () => (await runtime.observe(handle)).state === 'running',
+      )
       expect(containerStarted()).toBe(started)
       expect(await exec('cat /data/data/level.dat')).toBe('resting')
     },
@@ -527,7 +671,9 @@ describe.skipIf(!ready)('FleetRuntime against a real hermitboxd', () => {
       expect(seen.hostLost).toBe(true)
       // Its lease is gone at the next beat: nothing restarts there on its own.
       await until('the lease to lapse', async () => {
-        const text = await (await fetch(`http://127.0.0.1:${node.opsPort}/metrics`)).text()
+        const text = await (
+          await fetch(`http://127.0.0.1:${node.opsPort}/metrics`)
+        ).text()
         return /hermitboxd_fleet_lease_remaining_seconds 0(\.0)?\n/.test(text)
       })
       await reinstate(db, id, 'e2e')
@@ -551,7 +697,9 @@ describe.skipIf(!ready)('FleetRuntime against a real hermitboxd', () => {
       authorization: 'Bearer operator-token',
       'x-operator': 'e2e',
     }
-    const listed = await api.fetch(new Request('http://x/fleet/v1/nodes', { headers }))
+    const listed = await api.fetch(
+      new Request('http://x/fleet/v1/nodes', { headers }),
+    )
     expect(listed.status).toBe(StatusCodes.OK)
     const body = (await listed.json()) as {
       nodes: Array<{
@@ -571,8 +719,13 @@ describe.skipIf(!ready)('FleetRuntime against a real hermitboxd', () => {
     'destroyed, nothing is left',
     async () => {
       await runtime.destroy(handle)
-      expect(spawnSync('docker', ['inspect', `blockly-${DEPLOYMENT}-${key}`]).status).not.toBe(0)
-      const left = await rows<{ workload: string }>(db, sql`SELECT workload FROM fleet_placements`)
+      expect(
+        spawnSync('docker', ['inspect', `blockly-${DEPLOYMENT}-${key}`]).status,
+      ).not.toBe(0)
+      const left = await rows<{ workload: string }>(
+        db,
+        sql`SELECT workload FROM fleet_placements`,
+      )
       expect(left).toEqual([])
     },
     MINUTE_MS,
@@ -589,7 +742,12 @@ describe.skipIf(!ready)('FleetRuntime against a real hermitboxd', () => {
       writeFileSync(join(dir, 'ca-new.key'), pems.keyPem, { mode: 0o600 })
       endpoint?.kill('SIGTERM')
       await endpoint?.exited
-      endpoint = await startEndpoint(join(dir, 'ca-new.pem'), join(dir, 'ca-new.key'), endpointUrl, database)
+      endpoint = await startEndpoint(
+        join(dir, 'ca-new.pem'),
+        join(dir, 'ca-new.key'),
+        endpointUrl,
+        database,
+      )
       // What `fleet.ts rotate-ca` prints for this node.
       const { token } = await createToken(db, {
         regionKey: '',
@@ -603,7 +761,9 @@ describe.skipIf(!ready)('FleetRuntime against a real hermitboxd', () => {
         deployment: DEPLOYMENT,
       }
       const joined = node.join(joinToken(point, token, before?.id))
-      expect(`${joined.stdout}${joined.stderr}`).toContain(`Re-enrolled this host as node ${before?.id}`)
+      expect(`${joined.stdout}${joined.stderr}`).toContain(
+        `Re-enrolled this host as node ${before?.id}`,
+      )
       expect(joined.status).toBe(0)
       expect(joined.stdout).toContain('Replaced')
       expect(readFileSync(join(dir, 'ca.pem'), 'utf8')).toBe(pems.certPem)
@@ -618,16 +778,28 @@ describe.skipIf(!ready)('FleetRuntime against a real hermitboxd', () => {
 
 /** A command as root: through `sudo -n` where the tests don't run as root. */
 const asRoot = (command: string[]) =>
-  spawnSync(SUDO ? 'sudo' : (command[0] ?? ''), SUDO ? ['-n', ...command] : command.slice(1))
+  spawnSync(
+    SUDO ? 'sudo' : (command[0] ?? ''),
+    SUDO ? ['-n', ...command] : command.slice(1),
+  )
 
 /** The node endpoint in a process of its own (endpoint.e2e.ts), handing out `bin`. */
-async function startServingEndpoint(args: string[], databaseUrl: string, bin: string) {
-  const endpoint = Bun.spawn(['node', join(import.meta.dir, 'endpoint.e2e.ts'), ...args], {
-    env: { ...env, DATABASE_URL: databaseUrl, HERMITBOXD_STATIC_BIN: bin },
-    stdout: 'pipe',
-    stderr: 'inherit',
-  })
-  const first = await (endpoint.stdout as ReadableStream<Uint8Array>).getReader().read()
+async function startServingEndpoint(
+  args: string[],
+  databaseUrl: string,
+  bin: string,
+) {
+  const endpoint = Bun.spawn(
+    ['node', join(import.meta.dir, 'endpoint.e2e.ts'), ...args],
+    {
+      env: { ...env, DATABASE_URL: databaseUrl, HERMITBOXD_STATIC_BIN: bin },
+      stdout: 'pipe',
+      stderr: 'inherit',
+    },
+  )
+  const first = await (endpoint.stdout as ReadableStream<Uint8Array>)
+    .getReader()
+    .read()
   if (!new TextDecoder().decode(first.value).includes('listening'))
     throw new Error('the node endpoint failed')
   return endpoint
@@ -641,139 +813,176 @@ const firstEvent = (db: Db, kind: string) =>
       (
         await rows<{
           data: { version: string; from?: string; reason?: string }
-        }>(db, sql`SELECT data FROM fleet_events WHERE kind = ${kind} ORDER BY id`)
+        }>(
+          db,
+          sql`SELECT data FROM fleet_events WHERE kind = ${kind} ORDER BY id`,
+        )
       )[0],
     90_000,
   )
 
-describe.skipIf(!ready)('hermitboxd upgrading itself to the hermitboxd the node endpoint serves', () => {
-  const dir = join(tmpdir(), `blockly-${DEPLOYMENT}-upgrade`)
-  const config = join(dir, 'hermitboxd.toml')
-  const bin = join(dir, 'state', 'bin', 'hermitboxd')
-  // The endpoint serves a copy, so the release's signature can go beside it.
-  const served = join(dir, 'served', 'hermitboxd')
-  const releaseKey = join(dir, 'release-key.pub')
-  const { publicKey, privateKey } = generateKeyPairSync('ml-dsa-65')
-  /**
-   * `hermitboxd.sig` beside `path`, as hermitboxd's release workflow signs a release: its version and
-   * sha256, here with this test's own key, which the node is given.
-   */
-  const signed = (path: string) => {
-    const said = spawnSync(path, ['--version']).stdout.toString().trim().split(' ')[1] ?? ''
-    const sha256 = createHash('sha256').update(readFileSync(path)).digest('hex')
-    writeFileSync(
-      `${path}.sig`,
-      sign(null, Buffer.from(`hermitboxd release\n${said}\n${sha256}\n`), privateKey),
-    )
-    return path
-  }
-  let version = ''
-  let db: Db
-  let drop: () => Promise<void>
-  let args: string[]
-  let url: string
-  let endpoint: ReturnType<typeof Bun.spawn> | undefined
-  let supervisor: ReturnType<typeof Bun.spawn> | undefined
-  const sha = (path: string) => asRoot(['sha256sum', path]).stdout.toString().split(' ')[0]
-  const healthyOn = (wanted: string) =>
-    until(`the node healthy on ${wanted}`, async () => {
-      const [summary] = await nodeSummaries(db, THRESHOLDS)
-      return summary?.derivedHealth === 'healthy' && summary.daemon_version === wanted
-    })
-
-  beforeAll(async () => {
-    version =
-      spawnSync(BIN ?? '', ['--version'])
-        .stdout.toString()
-        .trim()
-        .split(' ')[1] ?? ''
-    mkdirSync(join(dir, 'served'), { recursive: true })
-    copyFileSync(BIN ?? '', served)
-    chmodSync(served, 0o755)
-    writeFileSync(releaseKey, publicKey.export({ type: 'spki', format: 'pem' }))
-    const fresh = await freshDatabase()
-    ;({ db, drop, url } = fresh)
-    const pems = await FleetCa.generate(DEPLOYMENT)
-    writeFileSync(join(dir, 'ca.pem'), pems.certPem)
-    writeFileSync(join(dir, 'ca.key'), pems.keyPem, { mode: 0o600 })
-    const port = await freePort()
-    args = [join(dir, 'ca.pem'), join(dir, 'ca.key'), String(port), DEPLOYMENT]
-    endpoint = await startServingEndpoint(args, url, signed(served))
-    const { token } = await createToken(db, {
-      regionKey: 'eu',
-      ttlSeconds: 600,
-      createdBy: 'e2e',
-    })
-    writeFileSync(join(dir, 'token'), token)
-    const low = nodePortLow(DEPLOYMENT, 1)
-    writeFileSync(
-      config,
-      `deployment_id = "${DEPLOYMENT}"\nstate_dir = "${join(dir, 'state')}"\n` +
-        `[api]\nlisten = "127.0.0.1:${await freePort()}"\n[ops]\nlisten = "127.0.0.1:${await freePort()}"\n` +
-        `[network]\nport_range = [${low}, ${low + 9}]\n[workloads]\nallowed_images = ["alpine:"]\n` +
-        `[capacity]\nreserved_memory_mb = 0\nallocatable_memory_mb = 1024\nmin_free_disk_mb = 256\n` +
-        `[fleet]\nurl = "https://127.0.0.1:${port}"\nca = "${join(dir, 'ca.pem')}"\n` +
-        `enrollment_token_file = "${join(dir, 'token')}"\nheartbeat_seconds = 1\n`,
-    )
-    // Installed where join.sh installs it, and run the way the unit runs it.
-    asRoot(['install', '-D', '-m', '0755', BIN ?? '', bin])
-    const run = ['sh', '-c', SUPERVISOR, bin, config, releaseKey]
-    const out = openSync(join(dir, 'hermitboxd.log'), 'a')
-    supervisor = Bun.spawn(SUDO ? ['sudo', '-n', ...run] : run, {
-      stdout: out,
-      stderr: out,
-    })
-  }, 60_000)
-
-  afterAll(async () => {
-    supervisor?.kill('SIGKILL')
-    const pkill = ['pkill', '-KILL', '-f', '--', `--config ${config}`]
-    spawnSync(SUDO ? 'sudo' : 'pkill', SUDO ? ['-n', ...pkill] : pkill.slice(1))
-    endpoint?.kill('SIGTERM')
-    await endpoint?.exited
-    await drop?.()
-    if (env.HERMITBOXD_E2E_KEEP === '1') console.warn(`kept ${dir}`)
-    else asRoot(['rm', '-rf', dir])
-  })
-
-  test(
-    'a node on an older hermitboxd is offered the endpoint’s, upgrades, and beats healthy on it',
-    async () => {
-      const offered = await firstEvent(db, 'node.upgrade_offered')
-      expect(offered.data).toMatchObject({ from: '0.0.1', version })
-      expect((await firstEvent(db, 'node.upgraded')).data.version).toBe(version)
-      await healthyOn(version)
-      expect(sha(bin)).toBe(sha(BIN ?? ''))
-      expect(readFileSync(join(dir, 'hermitboxd.log'), 'utf8')).toContain('the upgrade came up')
-    },
-    2 * MINUTE_MS,
-  )
-
-  test(
-    'a hermitboxd that says it is newer and can’t start is put back, and the node says why',
-    async () => {
-      const [before] = await nodeSummaries(db, THRESHOLDS)
-      const broken = join(dir, 'broken-hermitboxd')
+describe.skipIf(!ready)(
+  'hermitboxd upgrading itself to the hermitboxd the node endpoint serves',
+  () => {
+    const dir = join(tmpdir(), `blockly-${DEPLOYMENT}-upgrade`)
+    const config = join(dir, 'hermitboxd.toml')
+    const bin = join(dir, 'state', 'bin', 'hermitboxd')
+    // The endpoint serves a copy, so the release's signature can go beside it.
+    const served = join(dir, 'served', 'hermitboxd')
+    const releaseKey = join(dir, 'release-key.pub')
+    const { publicKey, privateKey } = generateKeyPairSync('ml-dsa-65')
+    /**
+     * `hermitboxd.sig` beside `path`, as hermitboxd's release workflow signs a release: its version and
+     * sha256, here with this test's own key, which the node is given.
+     */
+    const signed = (path: string) => {
+      const said =
+        spawnSync(path, ['--version']).stdout.toString().trim().split(' ')[1] ??
+        ''
+      const sha256 = createHash('sha256')
+        .update(readFileSync(path))
+        .digest('hex')
       writeFileSync(
-        broken,
-        '#!/bin/sh\n[ "$1" = --version ] && { echo "hermitboxd 99.0.0"; exit 0; }\nexit 1\n',
+        `${path}.sig`,
+        sign(
+          null,
+          Buffer.from(`hermitboxd release\n${said}\n${sha256}\n`),
+          privateKey,
+        ),
       )
-      chmodSync(broken, 0o755)
-      // The endpoint reads its release once, as it starts.
+      return path
+    }
+    let version = ''
+    let db: Db
+    let drop: () => Promise<void>
+    let args: string[]
+    let url: string
+    let endpoint: ReturnType<typeof Bun.spawn> | undefined
+    let supervisor: ReturnType<typeof Bun.spawn> | undefined
+    const sha = (path: string) =>
+      asRoot(['sha256sum', path]).stdout.toString().split(' ')[0]
+    const healthyOn = (wanted: string) =>
+      until(`the node healthy on ${wanted}`, async () => {
+        const [summary] = await nodeSummaries(db, THRESHOLDS)
+        return (
+          summary?.derivedHealth === 'healthy' &&
+          summary.daemon_version === wanted
+        )
+      })
+
+    beforeAll(async () => {
+      version =
+        spawnSync(BIN ?? '', ['--version'])
+          .stdout.toString()
+          .trim()
+          .split(' ')[1] ?? ''
+      mkdirSync(join(dir, 'served'), { recursive: true })
+      copyFileSync(BIN ?? '', served)
+      chmodSync(served, 0o755)
+      writeFileSync(
+        releaseKey,
+        publicKey.export({ type: 'spki', format: 'pem' }),
+      )
+      const fresh = await freshDatabase()
+      ;({ db, drop, url } = fresh)
+      const pems = await FleetCa.generate(DEPLOYMENT)
+      writeFileSync(join(dir, 'ca.pem'), pems.certPem)
+      writeFileSync(join(dir, 'ca.key'), pems.keyPem, { mode: 0o600 })
+      const port = await freePort()
+      args = [
+        join(dir, 'ca.pem'),
+        join(dir, 'ca.key'),
+        String(port),
+        DEPLOYMENT,
+      ]
+      endpoint = await startServingEndpoint(args, url, signed(served))
+      const { token } = await createToken(db, {
+        regionKey: 'eu',
+        ttlSeconds: 600,
+        createdBy: 'e2e',
+      })
+      writeFileSync(join(dir, 'token'), token)
+      const low = nodePortLow(DEPLOYMENT, 1)
+      writeFileSync(
+        config,
+        `deployment_id = "${DEPLOYMENT}"\nstate_dir = "${join(dir, 'state')}"\n` +
+          `[api]\nlisten = "127.0.0.1:${await freePort()}"\n[ops]\nlisten = "127.0.0.1:${await freePort()}"\n` +
+          `[network]\nport_range = [${low}, ${low + 9}]\n[workloads]\nallowed_images = ["alpine:"]\n` +
+          `[capacity]\nreserved_memory_mb = 0\nallocatable_memory_mb = 1024\nmin_free_disk_mb = 256\n` +
+          `[fleet]\nurl = "https://127.0.0.1:${port}"\nca = "${join(dir, 'ca.pem')}"\n` +
+          `enrollment_token_file = "${join(dir, 'token')}"\nheartbeat_seconds = 1\n`,
+      )
+      // Installed where join.sh installs it, and run the way the unit runs it.
+      asRoot(['install', '-D', '-m', '0755', BIN ?? '', bin])
+      const run = ['sh', '-c', SUPERVISOR, bin, config, releaseKey]
+      const out = openSync(join(dir, 'hermitboxd.log'), 'a')
+      supervisor = Bun.spawn(SUDO ? ['sudo', '-n', ...run] : run, {
+        stdout: out,
+        stderr: out,
+      })
+    }, 60_000)
+
+    afterAll(async () => {
+      supervisor?.kill('SIGKILL')
+      const pkill = ['pkill', '-KILL', '-f', '--', `--config ${config}`]
+      spawnSync(
+        SUDO ? 'sudo' : 'pkill',
+        SUDO ? ['-n', ...pkill] : pkill.slice(1),
+      )
       endpoint?.kill('SIGTERM')
       await endpoint?.exited
-      endpoint = await startServingEndpoint(args, url, signed(broken))
-      const failed = await firstEvent(db, 'node.upgrade_failed')
-      expect(failed.data).toMatchObject({ version: '99.0.0' })
-      // It fails its ExecStartPre (doctor --preflight), so it never runs.
-      expect(failed.data.reason).toContain("hermitboxd 99.0.0 didn't start (exit-code) before it came up")
-      await healthyOn(version)
-      expect(sha(bin)).toBe(sha(BIN ?? ''))
-      expect(readFileSync(join(dir, 'hermitboxd.log'), 'utf8')).toContain(`put hermitboxd ${version} back`)
-      const [after] = await nodeSummaries(db, THRESHOLDS)
-      expect(after?.id).toBe(before?.id ?? '')
-      expect(after?.upgrade_state).toBe('failed')
-    },
-    2 * MINUTE_MS,
-  )
-})
+      await drop?.()
+      if (env.HERMITBOXD_E2E_KEEP === '1') console.warn(`kept ${dir}`)
+      else asRoot(['rm', '-rf', dir])
+    })
+
+    test(
+      'a node on an older hermitboxd is offered the endpoint’s, upgrades, and beats healthy on it',
+      async () => {
+        const offered = await firstEvent(db, 'node.upgrade_offered')
+        expect(offered.data).toMatchObject({ from: '0.0.1', version })
+        expect((await firstEvent(db, 'node.upgraded')).data.version).toBe(
+          version,
+        )
+        await healthyOn(version)
+        expect(sha(bin)).toBe(sha(BIN ?? ''))
+        expect(readFileSync(join(dir, 'hermitboxd.log'), 'utf8')).toContain(
+          'the upgrade came up',
+        )
+      },
+      2 * MINUTE_MS,
+    )
+
+    test(
+      'a hermitboxd that says it is newer and can’t start is put back, and the node says why',
+      async () => {
+        const [before] = await nodeSummaries(db, THRESHOLDS)
+        const broken = join(dir, 'broken-hermitboxd')
+        writeFileSync(
+          broken,
+          '#!/bin/sh\n[ "$1" = --version ] && { echo "hermitboxd 99.0.0"; exit 0; }\nexit 1\n',
+        )
+        chmodSync(broken, 0o755)
+        // The endpoint reads its release once, as it starts.
+        endpoint?.kill('SIGTERM')
+        await endpoint?.exited
+        endpoint = await startServingEndpoint(args, url, signed(broken))
+        const failed = await firstEvent(db, 'node.upgrade_failed')
+        expect(failed.data).toMatchObject({ version: '99.0.0' })
+        // It fails its ExecStartPre (doctor --preflight), so it never runs.
+        expect(failed.data.reason).toContain(
+          "hermitboxd 99.0.0 didn't start (exit-code) before it came up",
+        )
+        await healthyOn(version)
+        expect(sha(bin)).toBe(sha(BIN ?? ''))
+        expect(readFileSync(join(dir, 'hermitboxd.log'), 'utf8')).toContain(
+          `put hermitboxd ${version} back`,
+        )
+        const [after] = await nodeSummaries(db, THRESHOLDS)
+        expect(after?.id).toBe(before?.id ?? '')
+        expect(after?.upgrade_state).toBe('failed')
+      },
+      2 * MINUTE_MS,
+    )
+  },
+)

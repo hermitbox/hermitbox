@@ -8,8 +8,14 @@ test('NestJS ships a locked TypeScript controller, production build and watched 
   if (!plan?.files) throw new Error('Missing NestJS project')
   const manifest = JSON.parse(String(plan.files['package.json']))
   const lock = JSON.parse(String(plan.files['package-lock.json']))
-  for (const pkg of ['@nestjs/common', '@nestjs/core', '@nestjs/platform-express']) {
-    expect(lock.packages[`node_modules/${pkg}`].version).toBe(manifest.dependencies[pkg])
+  for (const pkg of [
+    '@nestjs/common',
+    '@nestjs/core',
+    '@nestjs/platform-express',
+  ]) {
+    expect(lock.packages[`node_modules/${pkg}`].version).toBe(
+      manifest.dependencies[pkg],
+    )
     expect(lock.packages[`node_modules/${pkg}`].integrity).toMatch(/^sha512-/)
   }
   expect(plan.files['src/app.controller.ts']).toContain('@Controller()')

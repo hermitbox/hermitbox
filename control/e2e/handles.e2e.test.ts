@@ -17,7 +17,11 @@ describe.skipIf(!ready)('SDK handles end to end', () => {
   test(
     'live output unblocks the command, large files survive a fork and every lifecycle verb works',
     async () => {
-      const box = await client.sandbox({ image: 'alpine:3.22', idle: '5m', ttl: '2h' })
+      const box = await client.sandbox({
+        image: 'alpine:3.22',
+        idle: '5m',
+        ttl: '2h',
+      })
       try {
         const command = box.stream(
           'echo ready; while [ ! -f /data/continue ]; do sleep 0.1; done; echo done',
@@ -29,7 +33,10 @@ describe.skipIf(!ready)('SDK handles end to end', () => {
         expect(await lines.next()).toEqual({ value: 'ready', done: false })
         await box.write('continue', 'go')
         expect(await Array.fromAsync(lines)).toEqual(['done'])
-        expect(await command.result()).toMatchObject({ code: 0, timedOut: false })
+        expect(await command.result()).toMatchObject({
+          code: 0,
+          timedOut: false,
+        })
         const cli = Bun.spawn(
           [
             'bun',
@@ -81,7 +88,9 @@ describe.skipIf(!ready)('SDK handles end to end', () => {
         await box.rest()
         await box.wake()
         expect((await box.refresh()).state).toBe('running')
-        expect((await client.sandboxes()).some((b) => b.id === box.id)).toBe(true)
+        expect((await client.sandboxes()).some((b) => b.id === box.id)).toBe(
+          true,
+        )
       } finally {
         await box.delete()
       }

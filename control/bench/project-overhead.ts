@@ -8,12 +8,15 @@ import { pathToFileURL } from 'node:url'
 import { StatusCodes } from 'http-status-codes'
 
 const phase = process.argv[2]
-if (phase !== 'before' && phase !== 'after') throw new Error('project-overhead.ts before|after output.json')
+if (phase !== 'before' && phase !== 'after')
+  throw new Error('project-overhead.ts before|after output.json')
 const sourceRoot = resolve(
-  process.env.HERMITBOX_PROJECT_SOURCE ?? new URL('../../', import.meta.url).pathname,
+  process.env.HERMITBOX_PROJECT_SOURCE ??
+    new URL('../../', import.meta.url).pathname,
 )
 const { publicContext } = (await import(
-  new URL('control/test/public-context.ts', pathToFileURL(`${sourceRoot}/`)).href
+  new URL('control/test/public-context.ts', pathToFileURL(`${sourceRoot}/`))
+    .href
 )) as typeof import('../test/public-context.ts')
 const c = await publicContext(),
   samplesMs: number[] = []
@@ -24,7 +27,8 @@ try {
       image: 'alpine:3.22',
       resources: { memoryMb: 128 },
     })
-    if (response.status !== StatusCodes.CREATED) throw new Error(await response.text())
+    if (response.status !== StatusCodes.CREATED)
+      throw new Error(await response.text())
     const box = (await response.json()) as { id: string }
     if (index) samplesMs.push(performance.now() - started)
     const deleted = await c.request(`/sandboxes/${box.id}`, 'DELETE')
@@ -33,23 +37,33 @@ try {
   const sorted = [...samplesMs].sort((a, b) => a - b)
   const hash = createHash('sha256')
   for (const path of [
-    ...new Bun.Glob('control/{src,test}/**/*.{ts,sql,json}').scanSync({ cwd: sourceRoot, onlyFiles: true }),
+    ...new Bun.Glob('control/{src,test}/**/*.{ts,sql,json}').scanSync({
+      cwd: sourceRoot,
+      onlyFiles: true,
+    }),
   ].sort())
     hash.update(path).update(readFileSync(resolve(sourceRoot, path)))
   const report = {
     phase,
-    commit: spawnSync('git', ['-C', sourceRoot, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).stdout.trim(),
+    commit: spawnSync('git', ['-C', sourceRoot, 'rev-parse', 'HEAD'], {
+      encoding: 'utf8',
+    }).stdout.trim(),
     uncommittedChanges:
-      spawnSync('git', ['-C', sourceRoot, 'status', '--porcelain'], { encoding: 'utf8' }).stdout.trim()
-        .length > 0,
+      spawnSync('git', ['-C', sourceRoot, 'status', '--porcelain'], {
+        encoding: 'utf8',
+      }).stdout.trim().length > 0,
     sourceSha256: hash.digest('hex'),
-    scope: 'real Postgres public API with existing in-memory node double; not Docker latency',
+    scope:
+      'real Postgres public API with existing in-memory node double; not Docker latency',
     n: samplesMs.length,
     p50Ms: sorted[14],
     p90Ms: sorted[26],
     samplesMs,
   }
-  writeFileSync(process.argv[3] ?? `projects-${phase}.json`, JSON.stringify(report, null, 2) + '\n')
+  writeFileSync(
+    process.argv[3] ?? `projects-${phase}.json`,
+    `${JSON.stringify(report, null, 2)}\n`,
+  )
   console.log(JSON.stringify(report))
 } finally {
   await c.close()

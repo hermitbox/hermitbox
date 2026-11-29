@@ -14,8 +14,13 @@ test('desktop/browser binary calls and SSH registration use their storage owners
     key: 'project',
     fetch: (async (input, init) => {
       const path = new URL(String(input)).pathname,
-        body = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined
-      calls.push({ path, body, auth: new Headers(init?.headers).get('authorization') })
+        body =
+          typeof init?.body === 'string' ? JSON.parse(init.body) : undefined
+      calls.push({
+        path,
+        body,
+        auth: new Headers(init?.headers).get('authorization'),
+      })
       if (path.endsWith('/token'))
         return Response.json({
           token: 'scoped',
@@ -23,8 +28,10 @@ test('desktop/browser binary calls and SSH registration use their storage owners
           expiresAt: Date.now() / SDK_DEFAULTS.secondMs + 300,
           epoch: 1,
         })
-      if (path === '/_hermitbox/health') return Response.json({ toolsVersion: TOOL_DEFAULTS.version })
-      if (path.endsWith('/screenshot')) return new Response(png, { headers: { 'content-type': 'image/png' } })
+      if (path === '/_hermitbox/health')
+        return Response.json({ toolsVersion: TOOL_DEFAULTS.version })
+      if (path.endsWith('/screenshot'))
+        return new Response(png, { headers: { 'content-type': 'image/png' } })
       if (path === '/_hermitbox/ssh')
         return Response.json({
           id: 'a',
@@ -54,7 +61,13 @@ test('desktop/browser binary calls and SSH registration use their storage owners
       if (path === '/_hermitbox/mounts')
         return Response.json({
           mounts: [
-            { bucket: 's3://test', path: '/mnt/data', state: 'mounted', backend: 'rclone', readOnly: false },
+            {
+              bucket: 's3://test',
+              path: '/mnt/data',
+              state: 'mounted',
+              backend: 'rclone',
+              readOnly: false,
+            },
           ],
         })
       if (path.startsWith('/_hermitbox/'))
@@ -80,7 +93,9 @@ test('desktop/browser binary calls and SSH registration use their storage owners
   expect(access.transport).toBe('tcp')
   expect(access.key).toBe('PRIVATE-ONCE')
   expect(JSON.stringify(access)).not.toContain('PRIVATE-ONCE')
-  expect(calls.find((c) => c.path === '/v1/sandboxes/one/ssh')?.body).toEqual({ id: 'a' })
+  expect(calls.find((c) => c.path === '/v1/sandboxes/one/ssh')?.body).toEqual({
+    id: 'a',
+  })
   expect(calls.filter((c) => c.path === '/_hermitbox/ssh')).toHaveLength(1)
   expect((await box.mounts())[0]?.bucket).toBe('s3://test')
   transport = undefined
@@ -88,7 +103,9 @@ test('desktop/browser binary calls and SSH registration use their storage owners
   expect(calls.some((call) => call.path === '/_hermitbox/ssh/a')).toBe(true)
   await box.ssh.revoke()
   expect(
-    calls.filter((c) => c.path.startsWith('/_hermitbox/')).every((c) => c.auth === 'Bearer scoped'),
+    calls
+      .filter((c) => c.path.startsWith('/_hermitbox/'))
+      .every((c) => c.auth === 'Bearer scoped'),
   ).toBe(true)
   expect(JSON.stringify(calls)).not.toContain('PRIVATE-ONCE')
 })

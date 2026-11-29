@@ -52,20 +52,32 @@ pub struct Accepted {
 
 fn bytes(request: &Request) -> Vec<u8> {
     match request.grace_ms {
-        Some(grace) => {
-            serde_json::to_vec(&(CONTEXT, &request.nonce, &request.sandbox, request.epoch, request.signal, grace))
-        }
+        Some(grace) => serde_json::to_vec(&(
+            CONTEXT,
+            &request.nonce,
+            &request.sandbox,
+            request.epoch,
+            request.signal,
+            grace,
+        )),
         // Preserve the original TERM signature for bundles predating signal selection.
         None if request.signal == libc::SIGTERM => {
             serde_json::to_vec(&(CONTEXT, &request.nonce, &request.sandbox, request.epoch))
         }
-        None => serde_json::to_vec(&(CONTEXT, &request.nonce, &request.sandbox, request.epoch, request.signal)),
+        None => serde_json::to_vec(&(
+            CONTEXT,
+            &request.nonce,
+            &request.sandbox,
+            request.epoch,
+            request.signal,
+        )),
     }
     .expect("fixed shutdown request serializes")
 }
 
 pub fn request(key: &SigningKey, nonce: &str, sandbox: &str, epoch: u64) -> Request {
-    request_for_signal(key, nonce, sandbox, epoch, libc::SIGTERM).expect("TERM is an admitted shutdown signal")
+    request_for_signal(key, nonce, sandbox, epoch, libc::SIGTERM)
+        .expect("TERM is an admitted shutdown signal")
 }
 
 pub fn request_for_signal(
@@ -76,7 +88,10 @@ pub fn request_for_signal(
     signal: i32,
 ) -> io::Result<Request> {
     if !matches!(signal, libc::SIGTERM | libc::SIGINT) {
-        return Err(io::Error::new(io::ErrorKind::InvalidInput, "Unsupported VM shutdown signal"));
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "Unsupported VM shutdown signal",
+        ));
     }
     let mut request = Request {
         nonce: nonce.into(),
@@ -107,7 +122,10 @@ pub fn request_with_grace(
 
 impl Request {
     pub fn accepted(&self) -> Accepted {
-        Accepted { signal: self.signal, grace: self.grace_ms.map_or(DEFAULT_GRACE, Duration::from_millis) }
+        Accepted {
+            signal: self.signal,
+            grace: self.grace_ms.map_or(DEFAULT_GRACE, Duration::from_millis),
+        }
     }
 }
 
@@ -124,8 +142,13 @@ pub(crate) struct Listener(VsockListener);
 
 impl Listener {
     pub(crate) fn bind(cid: u32) -> io::Result<Self> {
-        if rustix::process::getpid() != rustix::process::Pid::INIT || !crate::vm_boot::guest_cid(cid) {
-            return Err(io::Error::new(io::ErrorKind::PermissionDenied, "VM shutdown listener requires trusted init"));
+        if rustix::process::getpid() != rustix::process::Pid::INIT
+            || !crate::vm_boot::guest_cid(cid)
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "VM shutdown listener requires trusted init",
+            ));
         }
         VsockListener::bind(VsockAddr::new(cid, PORT)).map(Self)
     }
@@ -172,23 +195,34 @@ async fn transaction(
     let request = serde_json::from_slice::<Request>(&bytes)
         .ok()
         .filter(|request| verify(request, public_key, nonce, sandbox, epoch));
-    let Some(request) = request else { return Ok(None) };
+    let Some(request) = request else {
+        return Ok(None);
+    };
     // A lost acknowledgement never cancels an authenticated shutdown already accepted.
     let _ = socket.write_all(b"true\n").await;
     Ok(Some(request.accepted()))
 }
 
 /// The receipt keeps reset from overtaking proof transfer. Older hosts close after acceptance.
-pub(crate) async fn send_proof(socket: &mut (impl AsyncRead + AsyncWrite + Unpin), proof: &Proof) -> io::Result<()> {
+pub(crate) async fn send_proof(
+    socket: &mut (impl AsyncRead + AsyncWrite + Unpin),
+    proof: &Proof,
+) -> io::Result<()> {
     let mut line = serde_json::to_vec(proof)?;
     if line.len() as u64 >= MAX_BYTES {
-        return Err(io::Error::new(io::ErrorKind::InvalidData, "VM shutdown proof exceeds its bound"));
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "VM shutdown proof exceeds its bound",
+        ));
     }
     line.push(b'\n');
     tokio::time::timeout(Duration::from_secs(1), async {
         socket.write_all(&line).await?;
         if socket.read_u8().await? != 1 {
-            return Err(io::Error::new(io::ErrorKind::InvalidData, "Invalid VM shutdown proof receipt"));
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "Invalid VM shutdown proof receipt",
+            ));
         }
         Ok(())
     })
@@ -260,22 +294,33 @@ mod tests {
             .encode(ring::rand::generate::<[u8; 32]>(&random).unwrap().expose());
         for selected in [libc::SIGTERM, libc::SIGINT] {
             let mut message =
-                serde_json::to_vec(&request_for_signal(&key, &nonce, "one", 3, selected).unwrap()).unwrap();
+                serde_json::to_vec(&request_for_signal(&key, &nonce, "one", 3, selected).unwrap())
+                    .unwrap();
             message.push(b'\n');
             let (mut host, mut guest) = tokio::net::UnixStream::pair().unwrap();
             let host_request = async {
                 host.write_all(&message).await.unwrap();
                 let mut acknowledgement = Vec::new();
-                tokio::io::BufReader::new(&mut host).read_until(b'\n', &mut acknowledgement).await.unwrap();
+                tokio::io::BufReader::new(&mut host)
+                    .read_until(b'\n', &mut acknowledgement)
+                    .await
+                    .unwrap();
                 assert!(serde_json::from_slice::<bool>(&acknowledgement).unwrap());
             };
             let public_key = key.public_key();
             let accepted = transaction(&mut guest, &public_key, &nonce, "one", 3);
-            let (_, accepted) =
-                tokio::time::timeout(std::time::Duration::from_secs(1), async { tokio::join!(host_request, accepted) })
-                    .await
-                    .expect("A complete JSON request must not wait for peer EOF");
-            assert_eq!(accepted.unwrap(), Some(Accepted { signal: selected, grace: DEFAULT_GRACE }));
+            let (_, accepted) = tokio::time::timeout(std::time::Duration::from_secs(1), async {
+                tokio::join!(host_request, accepted)
+            })
+            .await
+            .expect("A complete JSON request must not wait for peer EOF");
+            assert_eq!(
+                accepted.unwrap(),
+                Some(Accepted {
+                    signal: selected,
+                    grace: DEFAULT_GRACE
+                })
+            );
         }
     }
 
@@ -303,7 +348,12 @@ mod tests {
             let (host, mut guest) = tokio::net::UnixStream::pair().unwrap();
             let mut host = tokio::io::BufReader::new(host);
             host.get_mut().write_all(&request).await.unwrap();
-            assert!(transaction(&mut guest, &key.public_key(), &nonce, "one", 3).await.unwrap().is_some());
+            assert!(
+                transaction(&mut guest, &key.public_key(), &nonce, "one", 3)
+                    .await
+                    .unwrap()
+                    .is_some()
+            );
             let mut acceptance = Vec::new();
             host.read_until(b'\n', &mut acceptance).await.unwrap();
             assert_eq!(acceptance, b"true\n");
@@ -321,7 +371,13 @@ mod tests {
                 result = host.read_until(b'\n', &mut line) => assert!(result.unwrap() > 0),
             }
             let delivered = serde_json::from_slice(&line).unwrap();
-            assert!(crate::vm_observation::verify(&delivered, &key.public_key(), &nonce, "one", 3));
+            assert!(crate::vm_observation::verify(
+                &delivered,
+                &key.public_key(),
+                &nonce,
+                "one",
+                3
+            ));
             tokio::select! {
                 biased;
                 result = &mut delivery => panic!("Proof delivery finished without a receipt: {result:?}"),
@@ -346,7 +402,13 @@ mod tests {
         let grace = Duration::from_secs(90);
         let request = request_with_grace(&key, &nonce, "one", 3, libc::SIGINT, grace).unwrap();
         assert!(verify(&request, &key.public_key(), &nonce, "one", 3));
-        assert_eq!(request.accepted(), Accepted { signal: libc::SIGINT, grace });
+        assert_eq!(
+            request.accepted(),
+            Accepted {
+                signal: libc::SIGINT,
+                grace
+            }
+        );
         let mut shortened = request.clone();
         shortened.grace_ms = Some(0);
         assert!(!verify(&shortened, &key.public_key(), &nonce, "one", 3));
@@ -357,7 +419,15 @@ mod tests {
         message.push(b'\n');
         let (mut host, mut guest) = tokio::net::UnixStream::pair().unwrap();
         host.write_all(&message).await.unwrap();
-        let accepted = transaction(&mut guest, &key.public_key(), &nonce, "one", 3).await.unwrap();
-        assert_eq!(accepted, Some(Accepted { signal: libc::SIGINT, grace }));
+        let accepted = transaction(&mut guest, &key.public_key(), &nonce, "one", 3)
+            .await
+            .unwrap();
+        assert_eq!(
+            accepted,
+            Some(Accepted {
+                signal: libc::SIGINT,
+                grace
+            })
+        );
     }
 }

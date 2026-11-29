@@ -31,38 +31,38 @@ export DATABASE_URL=postgres://hermitbox:local-only@127.0.0.1:5432/hermitbox
 
 Supply a fleet CA certificate and its PKCS#8 private key as `HERMITBOX_CA_CERT` and `HERMITBOX_CA_KEY`, an operator token of at least 32 characters, and the store credentials. Keep private values in a secret store or a mode-0600 service environment file. Control applies its numbered migrations at startup. Every deployment has its own CA and database.
 
-| Variable | Default | Meaning |
-|---|---|---|
-| DATABASE_URL | required | Postgres URL |
-| HERMITBOX_DEPLOYMENT | hermitbox | Stable deployment name |
-| HERMITBOX_NODE_LISTEN | 127.0.0.1:8443 | Private HTTPS node listener |
-| HERMITBOX_OPERATOR_LISTEN | 127.0.0.1:8081 | Private operator listener |
-| HERMITBOX_API_LISTEN | 127.0.0.1:8082 | Public API listener |
-| HERMITBOX_CA_CERT, HERMITBOX_CA_KEY | required | Fleet CA PEMs; escaped newlines accepted |
-| HERMITBOX_OPERATOR_TOKEN | required | Operator bearer credential |
-| HERMITBOX_SECRET_KEYS | a key derived from the provider seal key | Comma-separated `id:key` (32 base64url bytes) keys sealing sandbox secrets at rest; the first seals, every one opens. Presets generate one |
-| HERMITBOX_ENDPOINT_HOSTS | 127.0.0.1,localhost | Comma-separated certificate names and IPs |
-| HERMITBOX_JOIN_URL | first endpoint host and node listener port | HTTPS URL hosts join through |
-| HERMITBOX_HERMITBOXD_BIN | /usr/local/bin/hermitboxd | Daemon handed to joining hosts; release signature beside it |
-| HERMITBOX_REGION_MAP | empty | Comma-separated source:destination mappings, or a JSON object |
-| HERMITBOX_PLACEMENT | balanced | balanced, binpack or spread |
-| HERMITBOX_HEADROOM_MB | 0 | Memory reserved for moves |
-| HERMITBOX_MEMORY_OVERCOMMIT | 4 | Placed memory / allocatable memory |
-| HERMITBOX_CPU_OVERCOMMIT | 1 | CPU admission multiplier |
-| HERMITBOX_CPU_PRESSURE | 0.8 | Balanced placement pressure boundary |
-| HERMITBOX_DISK_OVERCOMMIT | 1 | Disk admission multiplier |
-| HERMITBOX_CPU_MILLIS_PER_GB | 250 | CPU reservation when absent from a spec |
-| HERMITBOX_HEARTBEAT_SECONDS | 5 | Node heartbeat interval |
-| HERMITBOX_LEASE_SECONDS | 120 | Execution lease, after fences |
-| HERMITBOX_SUSPECT_SECONDS | 15 | Silence excludes new placements |
-| HERMITBOX_UNAVAILABLE_SECONDS | 45 | Silence marks observations unavailable |
-| HERMITBOX_NODE_CERT_DAYS | 30 | Node certificate lifetime |
-| HERMITBOX_RENEW_DAYS | 10 | Remaining lifetime that triggers renewal |
-| HERMITBOX_SUSPEND | off | on uses suspend where the node announces it |
-| HERMITBOX_UPGRADES | on | Offer a signed daemon to older nodes |
-| S3_ENDPOINT, S3_BUCKET, S3_ACCESS_KEY, S3_SECRET_KEY | required | S3-compatible archive store |
-| S3_RUNTIME_ENDPOINT | S3_ENDPOINT | Store address reachable from nodes |
-| S3_REGION | auto | Signing region |
+| Variable                                             | Default                                    | Meaning                                                                                                                                    |
+| ---------------------------------------------------- | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| DATABASE_URL                                         | required                                   | Postgres URL                                                                                                                               |
+| HERMITBOX_DEPLOYMENT                                 | hermitbox                                  | Stable deployment name                                                                                                                     |
+| HERMITBOX_NODE_LISTEN                                | 127.0.0.1:8443                             | Private HTTPS node listener                                                                                                                |
+| HERMITBOX_OPERATOR_LISTEN                            | 127.0.0.1:8081                             | Private operator listener                                                                                                                  |
+| HERMITBOX_API_LISTEN                                 | 127.0.0.1:8082                             | Public API listener                                                                                                                        |
+| HERMITBOX_CA_CERT, HERMITBOX_CA_KEY                  | required                                   | Fleet CA PEMs; escaped newlines accepted                                                                                                   |
+| HERMITBOX_OPERATOR_TOKEN                             | required                                   | Operator bearer credential                                                                                                                 |
+| HERMITBOX_SECRET_KEYS                                | a key derived from the provider seal key   | Comma-separated `id:key` (32 base64url bytes) keys sealing sandbox secrets at rest; the first seals, every one opens. Presets generate one |
+| HERMITBOX_ENDPOINT_HOSTS                             | 127.0.0.1,localhost                        | Comma-separated certificate names and IPs                                                                                                  |
+| HERMITBOX_JOIN_URL                                   | first endpoint host and node listener port | HTTPS URL hosts join through                                                                                                               |
+| HERMITBOX_HERMITBOXD_BIN                             | /usr/local/bin/hermitboxd                  | Daemon handed to joining hosts; release signature beside it                                                                                |
+| HERMITBOX_REGION_MAP                                 | empty                                      | Comma-separated source:destination mappings, or a JSON object                                                                              |
+| HERMITBOX_PLACEMENT                                  | balanced                                   | balanced, binpack or spread                                                                                                                |
+| HERMITBOX_HEADROOM_MB                                | 0                                          | Memory reserved for moves                                                                                                                  |
+| HERMITBOX_MEMORY_OVERCOMMIT                          | 4                                          | Placed memory / allocatable memory                                                                                                         |
+| HERMITBOX_CPU_OVERCOMMIT                             | 1                                          | CPU admission multiplier                                                                                                                   |
+| HERMITBOX_CPU_PRESSURE                               | 0.8                                        | Balanced placement pressure boundary                                                                                                       |
+| HERMITBOX_DISK_OVERCOMMIT                            | 1                                          | Disk admission multiplier                                                                                                                  |
+| HERMITBOX_CPU_MILLIS_PER_GB                          | 250                                        | CPU reservation when absent from a spec                                                                                                    |
+| HERMITBOX_HEARTBEAT_SECONDS                          | 5                                          | Node heartbeat interval                                                                                                                    |
+| HERMITBOX_LEASE_SECONDS                              | 120                                        | Execution lease, after fences                                                                                                              |
+| HERMITBOX_SUSPECT_SECONDS                            | 15                                         | Silence excludes new placements                                                                                                            |
+| HERMITBOX_UNAVAILABLE_SECONDS                        | 45                                         | Silence marks observations unavailable                                                                                                     |
+| HERMITBOX_NODE_CERT_DAYS                             | 30                                         | Node certificate lifetime                                                                                                                  |
+| HERMITBOX_RENEW_DAYS                                 | 10                                         | Remaining lifetime that triggers renewal                                                                                                   |
+| HERMITBOX_SUSPEND                                    | off                                        | on uses suspend where the node announces it                                                                                                |
+| HERMITBOX_UPGRADES                                   | on                                         | Offer a signed daemon to older nodes                                                                                                       |
+| S3_ENDPOINT, S3_BUCKET, S3_ACCESS_KEY, S3_SECRET_KEY | required                                   | S3-compatible archive store                                                                                                                |
+| S3_RUNTIME_ENDPOINT                                  | S3_ENDPOINT                                | Store address reachable from nodes                                                                                                         |
+| S3_REGION                                            | auto                                       | Signing region                                                                                                                             |
 
 ## Upkeep
 
@@ -122,20 +122,20 @@ GET/PATCH/DELETE `/{id}` reads, updates or deletes one; POST `/{id}/freeze` and 
 admission; GET `/{id}/usage` reports effective limits and usage. Public GET `/v1/project` is
 scoped to the caller's key. CLI project ls/get/set/freeze/unfreeze/rm/usage map to these routes.
 
-| Limit | Deployment default variable | Counts or bounds |
-| --- | --- | --- |
-| maxUnits | HERMITBOX_PROJECT_MAX_UNITS | Units with compute reserved |
-| maxSandboxes | HERMITBOX_PROJECT_MAX_SANDBOXES | Existing sandboxes in any state, including template backing copies |
-| maxRunning | HERMITBOX_PROJECT_MAX_RUNNING | Compute reservations, including suspended memory |
-| maxUnitsPerSandbox | HERMITBOX_PROJECT_MAX_UNITS_PER_SANDBOX | One sandbox's rounded units |
-| maxTtl | HERMITBOX_PROJECT_MAX_TTL | Lifetime seconds; supplies an omitted TTL |
-| maxIdle | HERMITBOX_PROJECT_MAX_IDLE | Idle seconds; supplies an omitted idle timer |
-| maxExecTimeout | HERMITBOX_PROJECT_MAX_EXEC_TIMEOUT | Public command timeout seconds |
-| maxSnapshots | HERMITBOX_PROJECT_MAX_SNAPSHOTS | Retained snapshots and in-progress capture slots |
-| maxSnapshotBytes | HERMITBOX_PROJECT_MAX_SNAPSHOT_BYTES | Measured retained snapshot bytes |
-| maxEgressPorts | HERMITBOX_PROJECT_MAX_EGRESS_PORTS | Public ports across existing sandboxes |
-| allowedImages | HERMITBOX_PROJECT_ALLOWED_IMAGES | Comma-separated prefixes, further bounded by host policy |
-| expiresAt | HERMITBOX_PROJECT_EXPIRES_AT | ISO timestamp; expiry deletes owned data and revokes keys |
+| Limit              | Deployment default variable             | Counts or bounds                                                   |
+| ------------------ | --------------------------------------- | ------------------------------------------------------------------ |
+| maxUnits           | HERMITBOX_PROJECT_MAX_UNITS             | Units with compute reserved                                        |
+| maxSandboxes       | HERMITBOX_PROJECT_MAX_SANDBOXES         | Existing sandboxes in any state, including template backing copies |
+| maxRunning         | HERMITBOX_PROJECT_MAX_RUNNING           | Compute reservations, including suspended memory                   |
+| maxUnitsPerSandbox | HERMITBOX_PROJECT_MAX_UNITS_PER_SANDBOX | One sandbox's rounded units                                        |
+| maxTtl             | HERMITBOX_PROJECT_MAX_TTL               | Lifetime seconds; supplies an omitted TTL                          |
+| maxIdle            | HERMITBOX_PROJECT_MAX_IDLE              | Idle seconds; supplies an omitted idle timer                       |
+| maxExecTimeout     | HERMITBOX_PROJECT_MAX_EXEC_TIMEOUT      | Public command timeout seconds                                     |
+| maxSnapshots       | HERMITBOX_PROJECT_MAX_SNAPSHOTS         | Retained snapshots and in-progress capture slots                   |
+| maxSnapshotBytes   | HERMITBOX_PROJECT_MAX_SNAPSHOT_BYTES    | Measured retained snapshot bytes                                   |
+| maxEgressPorts     | HERMITBOX_PROJECT_MAX_EGRESS_PORTS      | Public ports across existing sandboxes                             |
+| allowedImages      | HERMITBOX_PROJECT_ALLOWED_IMAGES        | Comma-separated prefixes, further bounded by host policy           |
+| expiresAt          | HERMITBOX_PROJECT_EXPIRES_AT            | ISO timestamp; expiry deletes owned data and revokes keys          |
 
 Every absent default is unlimited. Non-null columns override deployment defaults; null restores
 inheritance. CLI set uses `--max-*` flags, `--allowed-images`, and `--expires-in`; numeric/image
@@ -164,22 +164,22 @@ API access. Set `HERMITBOX_PROJECT` (default `default`) and `HERMITBOX_PUBLIC_DO
 `hermitbox key ls` lists metadata and
 `hermitbox key revoke <id>` immediately revokes it. The operator token is never a public API key.
 
-| Method | Path under /v1 | Result |
-| --- | --- | --- |
-| POST | /sandboxes | Create from exactly one image, snapshot or template; optional Idempotency-Key |
-| GET | /sandboxes | Project sandboxes |
-| GET, DELETE | /sandboxes/{id} | View, or delete data and snapshots (`existed`) |
-| POST | /sandboxes/{id}/start, /stop, /sleep, /wake, /rest | Reached state; sleep/wake tier |
-| POST | /sandboxes/{id}/exec | NDJSON stdout, stderr, exit; optional Idempotency-Key |
-| GET | /sandboxes/{id}/logs | NDJSON; tail, since, follow |
-| GET, PUT | /sandboxes/{id}/files/{path} | Base64 tar read; JSON dataBase64 write |
-| GET, PUT | /sandboxes/{id}/file-chunks/{path} | Bounded offset/base64 tar transport used by SDK handles |
-| POST, GET | /sandboxes/{id}/snapshots | Capture or list |
-| DELETE | /sandboxes/{id}/snapshots/{snapshot} | Delete snapshot |
-| POST | /snapshots/{snapshot}/sandboxes | Fork |
-| GET | /sandboxes/{id}/endpoints | Private addresses and computed public hostname |
-| GET | /sandboxes/{id}/events | Ledger; optional since timestamp |
-| POST, GET | /templates | Warm an image on active nodes; list readiness |
+| Method      | Path under /v1                                     | Result                                                                        |
+| ----------- | -------------------------------------------------- | ----------------------------------------------------------------------------- |
+| POST        | /sandboxes                                         | Create from exactly one image, snapshot or template; optional Idempotency-Key |
+| GET         | /sandboxes                                         | Project sandboxes                                                             |
+| GET, DELETE | /sandboxes/{id}                                    | View, or delete data and snapshots (`existed`)                                |
+| POST        | /sandboxes/{id}/start, /stop, /sleep, /wake, /rest | Reached state; sleep/wake tier                                                |
+| POST        | /sandboxes/{id}/exec                               | NDJSON stdout, stderr, exit; optional Idempotency-Key                         |
+| GET         | /sandboxes/{id}/logs                               | NDJSON; tail, since, follow                                                   |
+| GET, PUT    | /sandboxes/{id}/files/{path}                       | Base64 tar read; JSON dataBase64 write                                        |
+| GET, PUT    | /sandboxes/{id}/file-chunks/{path}                 | Bounded offset/base64 tar transport used by SDK handles                       |
+| POST, GET   | /sandboxes/{id}/snapshots                          | Capture or list                                                               |
+| DELETE      | /sandboxes/{id}/snapshots/{snapshot}               | Delete snapshot                                                               |
+| POST        | /snapshots/{snapshot}/sandboxes                    | Fork                                                                          |
+| GET         | /sandboxes/{id}/endpoints                          | Private addresses and computed public hostname                                |
+| GET         | /sandboxes/{id}/events                             | Ledger; optional since timestamp                                              |
+| POST, GET   | /templates                                         | Warm an image on active nodes; list readiness                                 |
 
 The committed OpenAPI document is in `control/openapi/hermitbox.openapi.json`. Run
 `bun run openapi:generate` after schema changes. Errors use `{error:{code,message,details}}`.
@@ -276,11 +276,11 @@ hermitbox node release <node>
 hermitbox node cancel-acquisition <id>
 ```
 
-| Provider | Environment and preparation |
-| --- | --- |
-| Hetzner | `HERMITBOX_HETZNER_TOKEN`, `HERMITBOX_HETZNER_NETWORK_ID`, `HERMITBOX_HETZNER_FIREWALL_ID`, `HERMITBOX_HETZNER_SSH_KEYS` (JSON array of registered key ids/names); optional `HERMITBOX_HETZNER_IMAGE` (Ubuntu 24.04 by default). Create the private network/subnet, firewall and SSH key once. Allow private control/node/S3 traffic and required outbound bootstrap traffic. |
-| Boat | `HERMITBOX_BOAT_TOKEN`, `HERMITBOX_BOAT_REGION` (logical grouping only), `HERMITBOX_BOAT_SHAPES` (JSON shape/price catalog), `HERMITBOX_BOAT_NETWORK_SETUP`, `HERMITBOX_BOAT_PRIVATE_ADDRESS_COMMAND`. Supply your private-network bootstrap. Docker and systemd must prove usable before enrollment; an unproven VM is retained for inspection or explicit cancellation. |
-| Manual | `HERMITBOX_MANUAL_ADDRESS` (private IP), `HERMITBOX_MANUAL_SHAPE` (JSON shape), optional `HERMITBOX_MANUAL_REGION`, `HERMITBOX_MANUAL_SSH_ADDRESS`, `HERMITBOX_MANUAL_SSH_KEY` (path), `HERMITBOX_MANUAL_SSH_USER`, `HERMITBOX_MANUAL_SSH_PORT`. Install the SSH host key in known_hosts beforehand. This host is never released. |
+| Provider | Environment and preparation                                                                                                                                                                                                                                                                                                                                                   |
+| -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Hetzner  | `HERMITBOX_HETZNER_TOKEN`, `HERMITBOX_HETZNER_NETWORK_ID`, `HERMITBOX_HETZNER_FIREWALL_ID`, `HERMITBOX_HETZNER_SSH_KEYS` (JSON array of registered key ids/names); optional `HERMITBOX_HETZNER_IMAGE` (Ubuntu 24.04 by default). Create the private network/subnet, firewall and SSH key once. Allow private control/node/S3 traffic and required outbound bootstrap traffic. |
+| Boat     | `HERMITBOX_BOAT_TOKEN`, `HERMITBOX_BOAT_REGION` (logical grouping only), `HERMITBOX_BOAT_SHAPES` (JSON shape/price catalog), `HERMITBOX_BOAT_NETWORK_SETUP`, `HERMITBOX_BOAT_PRIVATE_ADDRESS_COMMAND`. Supply your private-network bootstrap. Docker and systemd must prove usable before enrollment; an unproven VM is retained for inspection or explicit cancellation.     |
+| Manual   | `HERMITBOX_MANUAL_ADDRESS` (private IP), `HERMITBOX_MANUAL_SHAPE` (JSON shape), optional `HERMITBOX_MANUAL_REGION`, `HERMITBOX_MANUAL_SSH_ADDRESS`, `HERMITBOX_MANUAL_SSH_KEY` (path), `HERMITBOX_MANUAL_SSH_USER`, `HERMITBOX_MANUAL_SSH_PORT`. Install the SSH host key in known_hosts beforehand. This host is never released.                                             |
 
 Use a stable, backed-up `HERMITBOX_PROVIDER_SEAL_KEY` (at least 32 characters) to derive pending
 one-time enrollment secrets. Its fallback is the operator token; rotating that token without

@@ -50,12 +50,20 @@ impl Idle {
     pub fn enter() -> Self {
         let nice = match rustix::process::getpriority_process(None) {
             Ok(was) if was < IDLE_NICE && nice_comes_back() => {
-                rustix::process::setpriority_process(None, IDLE_NICE).ok().map(|()| was)
+                rustix::process::setpriority_process(None, IDLE_NICE)
+                    .ok()
+                    .map(|()| was)
             }
             _ => None,
         };
-        let io = io_priority().ok().filter(|_| set_io_priority(IOPRIO_CLASS_IDLE << IOPRIO_CLASS_SHIFT).is_ok());
-        Self { nice, io, _thread: PhantomData }
+        let io = io_priority()
+            .ok()
+            .filter(|_| set_io_priority(IOPRIO_CLASS_IDLE << IOPRIO_CLASS_SHIFT).is_ok());
+        Self {
+            nice,
+            io,
+            _thread: PhantomData,
+        }
     }
 }
 
@@ -96,18 +104,32 @@ fn nice_comes_back() -> bool {
 }
 
 /// The calling thread's I/O priority, as `ioprio_get(2)` gives it.
-#[expect(unsafe_code, reason = "ioprio_get, which neither rustix nor libc wraps")]
+#[expect(
+    unsafe_code,
+    reason = "ioprio_get, which neither rustix nor libc wraps"
+)]
 fn io_priority() -> std::io::Result<i32> {
     // SAFETY: ioprio_get takes two integers and reads no memory.
     let got = unsafe { libc::syscall(libc::SYS_ioprio_get, IOPRIO_WHO_PROCESS, 0) };
-    if got < 0 { Err(std::io::Error::last_os_error()) } else { Ok(got as i32) }
+    if got < 0 {
+        Err(std::io::Error::last_os_error())
+    } else {
+        Ok(got as i32)
+    }
 }
 
-#[expect(unsafe_code, reason = "ioprio_set, which neither rustix nor libc wraps")]
+#[expect(
+    unsafe_code,
+    reason = "ioprio_set, which neither rustix nor libc wraps"
+)]
 fn set_io_priority(priority: i32) -> std::io::Result<()> {
     // SAFETY: ioprio_set takes three integers and reads no memory.
     let set = unsafe { libc::syscall(libc::SYS_ioprio_set, IOPRIO_WHO_PROCESS, 0, priority) };
-    if set < 0 { Err(std::io::Error::last_os_error()) } else { Ok(()) }
+    if set < 0 {
+        Err(std::io::Error::last_os_error())
+    } else {
+        Ok(())
+    }
 }
 
 /// The calling thread's nice value and I/O class, for tests that watch a transfer's thread.
@@ -137,13 +159,20 @@ mod tests {
         fs::create_dir_all(data.join("world/region")).unwrap();
         fs::write(data.join("server.properties"), "level-name=world\n").unwrap();
         fs::write(data.join("world/region/r.0.0.mca"), vec![7u8; 70_000]).unwrap();
-        let me = (rustix::process::getuid().as_raw(), rustix::process::getgid().as_raw());
+        let me = (
+            rustix::process::getuid().as_raw(),
+            rustix::process::getgid().as_raw(),
+        );
 
         // One blocking thread, so every piece of work below runs on the same one, as work after a
         // transfer would.
-        let runtime = tokio::runtime::Builder::new_current_thread().max_blocking_threads(1).build().unwrap();
-        let on_the_pool =
-            |work: Box<dyn FnOnce() -> Vec<Seen> + Send>| runtime.block_on(runtime.spawn_blocking(work)).unwrap();
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .max_blocking_threads(1)
+            .build()
+            .unwrap();
+        let on_the_pool = |work: Box<dyn FnOnce() -> Vec<Seen> + Send>| {
+            runtime.block_on(runtime.spawn_blocking(work)).unwrap()
+        };
         let (path, out) = (dir.path().to_owned(), data.clone());
         let mut during = Vec::new();
         let before = on_the_pool(Box::new(|| vec![seen()]))[0];
@@ -179,10 +208,15 @@ mod tests {
             "unpacking",
             on_the_pool(Box::new(move || {
                 let mut seen_at = Vec::new();
-                crate::tarball::unpack(&path.join("a.tar.gz"), &path.join("restored"), me, &mut |_| {
-                    seen_at.push(seen());
-                    Ok(())
-                })
+                crate::tarball::unpack(
+                    &path.join("a.tar.gz"),
+                    &path.join("restored"),
+                    me,
+                    &mut |_| {
+                        seen_at.push(seen());
+                        Ok(())
+                    },
+                )
                 .unwrap();
                 seen_at
             })),
@@ -190,14 +224,22 @@ mod tests {
         let after_unpack = on_the_pool(Box::new(|| vec![seen()]))[0];
 
         let (thread, (nice, _)) = before;
-        let lowered = if nice < IDLE_NICE && nice_comes_back() { IDLE_NICE } else { nice };
+        let lowered = if nice < IDLE_NICE && nice_comes_back() {
+            IDLE_NICE
+        } else {
+            nice
+        };
         for (what, seen_at) in during {
             assert!(!seen_at.is_empty(), "{what} reported no progress");
             for at in seen_at {
                 assert_eq!(at, (thread, (lowered, IOPRIO_CLASS_IDLE)), "while {what}");
             }
         }
-        for (what, after) in [("packing", after_pack), ("copying", after_copy), ("unpacking", after_unpack)] {
+        for (what, after) in [
+            ("packing", after_pack),
+            ("copying", after_copy),
+            ("unpacking", after_unpack),
+        ] {
             assert_eq!(after, before, "after {what}");
         }
     }

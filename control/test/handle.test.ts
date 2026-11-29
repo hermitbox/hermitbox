@@ -5,7 +5,13 @@
 /** handle test behavior and its local regression coverage. */
 
 import { describe, expect, test } from 'bun:test'
-import { decodeHandle, decodeSnapshot, encodeHandle, encodeSnapshot, type FleetRef } from '../src/handle.ts'
+import {
+  decodeHandle,
+  decodeSnapshot,
+  encodeHandle,
+  encodeSnapshot,
+  type FleetRef,
+} from '../src/handle.ts'
 
 const ref: FleetRef = {
   deployment: 'test',
@@ -28,11 +34,15 @@ describe('fleet handles', () => {
   })
 
   test("refuse another runtime's handle, and a malformed one", () => {
-    expect(() => decodeHandle('docker:v1:e30')).toThrow('not issued by the fleet runtime')
-    expect(() => decodeHandle('fleet:v1:bm90IGpzb24')).toThrow('Malformed')
-    expect(() => decodeHandle(`fleet:v1:${Buffer.from('{"key":1}').toString('base64url')}`)).toThrow(
-      'Malformed',
+    expect(() => decodeHandle('docker:v1:e30')).toThrow(
+      'not issued by the fleet runtime',
     )
+    expect(() => decodeHandle('fleet:v1:bm90IGpzb24')).toThrow('Malformed')
+    expect(() =>
+      decodeHandle(
+        `fleet:v1:${Buffer.from('{"key":1}').toString('base64url')}`,
+      ),
+    ).toThrow('Malformed')
   })
 
   test('a resting server’s handle names no node', () => {
@@ -56,6 +66,8 @@ describe('fleet handles', () => {
     const handle = encodeSnapshot(snap)
     expect(handle.startsWith('fleet-snap:v1:')).toBe(true)
     expect(decodeSnapshot(handle)).toEqual(snap)
-    expect(() => decodeSnapshot(encodeHandle(ref))).toThrow('not issued by the fleet runtime')
+    expect(() => decodeSnapshot(encodeHandle(ref))).toThrow(
+      'not issued by the fleet runtime',
+    )
   })
 })

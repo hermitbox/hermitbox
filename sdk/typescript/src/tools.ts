@@ -21,7 +21,11 @@ export class SshAccess {
     connect?: (attach?: (socket: WebSocket) => void) => Promise<WebSocket>,
   ) {
     if (address.transport !== 'tcp' && address.transport !== 'websocket')
-      throw new HermitboxError(0, 'unsupported', 'SSH registration did not return a supported transport')
+      throw new HermitboxError(
+        0,
+        'unsupported',
+        'SSH registration did not return a supported transport',
+      )
     this.#key = key
     this.#connect = connect
   }
@@ -54,7 +58,11 @@ export class SshAccess {
   }
   connect(attach?: (socket: WebSocket) => void) {
     if (!this.address.webSocketUrl || !this.#connect)
-      throw new HermitboxError(0, 'unsupported', 'This SSH lease does not advertise WebSocket transport')
+      throw new HermitboxError(
+        0,
+        'unsupported',
+        'This SSH lease does not advertise WebSocket transport',
+      )
     return this.#connect(attach)
   }
   toJSON() {
@@ -78,11 +86,14 @@ export function nativeTools(agent: Agent, api: Transport, id: string) {
   }
   const desktop = Object.assign(() => request<ToolAccess>('desktop'), {
     screenshot: () => png('desktop/screenshot'),
-    click: (x: number, y: number) => request<void>('desktop/click', 'POST', { x, y }),
-    move: (x: number, y: number) => request<void>('desktop/move', 'POST', { x, y }),
+    click: (x: number, y: number) =>
+      request<void>('desktop/click', 'POST', { x, y }),
+    move: (x: number, y: number) =>
+      request<void>('desktop/move', 'POST', { x, y }),
     type: (text: string) => request<void>('desktop/type', 'POST', { text }),
     key: (combo: string) => request<void>('desktop/key', 'POST', { combo }),
-    scroll: (dx: number, dy: number) => request<void>('desktop/scroll', 'POST', { dx, dy }),
+    scroll: (dx: number, dy: number) =>
+      request<void>('desktop/scroll', 'POST', { dx, dy }),
   })
   const browser = Object.assign(() => request<ToolAccess>('browser'), {
     screenshot: (url: string) => png('browser/screenshot', { url }),
@@ -95,24 +106,40 @@ export function nativeTools(agent: Agent, api: Transport, id: string) {
         return new SshAccess(
           await api.request<SshAddress>(path, 'POST', { id: created.id }),
           created.key,
-          (attach) => agent.socket(`/_hermitbox/ssh/${encodeURIComponent(created.id)}/connect`, attach),
+          (attach) =>
+            agent.socket(
+              `/_hermitbox/ssh/${encodeURIComponent(created.id)}/connect`,
+              attach,
+            ),
         )
       } catch (error) {
-        await agent.request(`/_hermitbox/ssh/${encodeURIComponent(created.id)}`, 'DELETE').catch(() => {})
+        await agent
+          .request(
+            `/_hermitbox/ssh/${encodeURIComponent(created.id)}`,
+            'DELETE',
+          )
+          .catch(() => {})
         throw error
       }
     },
     {
       revoke: () => api.request<{ revoked: boolean }>(path, 'DELETE'),
       connect: (lease: string, attach?: (socket: WebSocket) => void) =>
-        agent.socket(`/_hermitbox/ssh/${encodeURIComponent(lease)}/connect`, attach),
-      connection: (lease: string) => agent.connection(`/_hermitbox/ssh/${encodeURIComponent(lease)}/connect`),
+        agent.socket(
+          `/_hermitbox/ssh/${encodeURIComponent(lease)}/connect`,
+          attach,
+        ),
+      connection: (lease: string) =>
+        agent.connection(
+          `/_hermitbox/ssh/${encodeURIComponent(lease)}/connect`,
+        ),
     },
   )
   return {
     desktop,
     browser,
     ssh,
-    mounts: async () => (await request<{ mounts: Mount[] }>('mounts', 'GET')).mounts,
+    mounts: async () =>
+      (await request<{ mounts: Mount[] }>('mounts', 'GET')).mounts,
   }
 }

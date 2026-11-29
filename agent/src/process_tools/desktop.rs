@@ -23,8 +23,10 @@ pub struct Protocol {
 pub fn protocol() -> &'static Protocol {
     static PROTOCOL: OnceLock<Protocol> = OnceLock::new();
     PROTOCOL.get_or_init(|| {
-        serde_json::from_str(include_str!("../../../templates/process-tools/desktop/protocol.json"))
-            .expect("committed desktop adapter protocol")
+        serde_json::from_str(include_str!(
+            "../../../templates/process-tools/desktop/protocol.json"
+        ))
+        .expect("committed desktop adapter protocol")
     })
 }
 
@@ -42,15 +44,27 @@ struct Input {
     bundle: PathBuf,
 }
 
-pub fn start_at(policy: &Policy, launch: Launch, bundle: &Path, executable: &Path) -> io::Result<Child> {
-    let tools = policy.tools.as_ref().ok_or_else(|| io::Error::other("Missing native desktop policy"))?;
+pub fn start_at(
+    policy: &Policy,
+    launch: Launch,
+    bundle: &Path,
+    executable: &Path,
+) -> io::Result<Child> {
+    let tools = policy
+        .tools
+        .as_ref()
+        .ok_or_else(|| io::Error::other("Missing native desktop policy"))?;
     if !tools.browser_on {
-        return Err(io::Error::other("Process desktop requires usable unprivileged user namespaces"));
+        return Err(io::Error::other(
+            "Process desktop requires usable unprivileged user namespaces",
+        ));
     }
     if !fs::canonicalize(&launch.scratch)?.starts_with(fs::canonicalize(&tools.scratch)?)
         || !fs::canonicalize(bundle)?.starts_with(fs::canonicalize(&tools.cache)?)
     {
-        return Err(io::Error::other("Desktop paths escape host-owned native tool roots"));
+        return Err(io::Error::other(
+            "Desktop paths escape host-owned native tool roots",
+        ));
     }
     for name in ["home", "cache"] {
         tools.scratch_directory(&launch.scratch.join(name))?;
@@ -78,14 +92,27 @@ pub fn start_at(policy: &Policy, launch: Launch, bundle: &Path, executable: &Pat
             "--gid",
             &rustix::process::getegid().as_raw().to_string(),
         ]);
-    for path in ["/usr", "/bin", "/lib", "/lib64", "/etc", "/sys/devices/system/cpu"] {
+    for path in [
+        "/usr",
+        "/bin",
+        "/lib",
+        "/lib64",
+        "/etc",
+        "/sys/devices/system/cpu",
+    ] {
         if Path::new(path).exists() {
             command.args(["--ro-bind", path, path]);
         }
     }
-    command.args(["--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--tmpfs", "/dev/shm", "--tmpfs", "/usr/bin"]);
+    command.args([
+        "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--tmpfs", "/dev/shm", "--tmpfs",
+        "/usr/bin",
+    ]);
     command.args(["--ro-bind", "/usr/bin/dash", "/usr/bin/sh"]);
-    command.arg("--ro-bind").arg(bundle.join("desktop/payload/usr/bin/xkbcomp")).arg("/usr/bin/xkbcomp");
+    command
+        .arg("--ro-bind")
+        .arg(bundle.join("desktop/payload/usr/bin/xkbcomp"))
+        .arg("/usr/bin/xkbcomp");
     for path in [bundle, executable] {
         command.arg("--ro-bind").arg(path).arg(path);
     }
@@ -100,10 +127,17 @@ pub fn start_at(policy: &Policy, launch: Launch, bundle: &Path, executable: &Pat
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(tools.scratch_output(&launch.scratch.join("desktop.stderr"))?);
-    let encoded = serde_json::to_vec(&Input { policy: policy.clone(), launch, bundle: bundle.into() })?;
+    let encoded = serde_json::to_vec(&Input {
+        policy: policy.clone(),
+        launch,
+        bundle: bundle.into(),
+    })?;
     let mut child = command.spawn()?;
-    if let Err(error) =
-        child.stdin.take().ok_or_else(|| io::Error::other("Missing desktop bootstrap"))?.write_all(&encoded)
+    if let Err(error) = child
+        .stdin
+        .take()
+        .ok_or_else(|| io::Error::other("Missing desktop bootstrap"))?
+        .write_all(&encoded)
     {
         let _ = child.kill();
         let _ = child.wait();
@@ -115,7 +149,9 @@ pub fn start_at(policy: &Policy, launch: Launch, bundle: &Path, executable: &Pat
 pub fn child() -> Result<(), Box<dyn std::error::Error>> {
     const MAX_BOOTSTRAP_BYTES: u64 = 32 * 1024;
     let mut bytes = Vec::new();
-    std::io::stdin().take(MAX_BOOTSTRAP_BYTES + 1).read_to_end(&mut bytes)?;
+    std::io::stdin()
+        .take(MAX_BOOTSTRAP_BYTES + 1)
+        .read_to_end(&mut bytes)?;
     if bytes.len() as u64 > MAX_BOOTSTRAP_BYTES {
         return Err("Oversized desktop bootstrap".into());
     }
@@ -127,6 +163,10 @@ pub fn child() -> Result<(), Box<dyn std::error::Error>> {
         .arg(input.bundle.join("desktop/adapter/start.mjs"))
         .stdin(Stdio::piped())
         .spawn()?;
-    broker.stdin.take().ok_or("Missing desktop broker input")?.write_all(&serde_json::to_vec(&config)?)?;
+    broker
+        .stdin
+        .take()
+        .ok_or("Missing desktop broker input")?
+        .write_all(&serde_json::to_vec(&config)?)?;
     std::process::exit(broker.wait()?.code().unwrap_or(1))
 }

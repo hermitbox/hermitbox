@@ -15,24 +15,34 @@ type Manifest = {
 }
 type Lockfile = { package?: { name: string; version: string }[] }
 
-const manifest = (path: string) => Bun.TOML.parse(readFileSync(path, 'utf8')) as Manifest
+const manifest = (path: string) =>
+  Bun.TOML.parse(readFileSync(path, 'utf8')) as Manifest
 
 /** Cargo.toml's release version and the crates that take it: the root package and the workspace's members. */
-export function releaseCrates(root: string): { version: string; crates: string[] } {
+export function releaseCrates(root: string): {
+  version: string
+  crates: string[]
+} {
   const workspace = manifest(join(root, 'Cargo.toml'))
   const version = workspace.workspace?.package?.version
   if (!version) throw new Error('Cargo.toml has no workspace.package version')
   const members = (workspace.workspace?.members ?? []).map(
     (member) => manifest(join(root, member, 'Cargo.toml')).package?.name,
   )
-  const crates = [workspace.package?.name, ...members].filter((name): name is string => !!name)
+  const crates = [workspace.package?.name, ...members].filter(
+    (name): name is string => !!name,
+  )
   return { version, crates }
 }
 
 /** Every Cargo.lock git tracks under `root`, relative to it. */
 export function committedLockfiles(root: string): string[] {
-  const listed = Bun.spawnSync(['git', 'ls-files', '-z', '--', ':(glob)**/Cargo.lock'], { cwd: root })
-  if (listed.exitCode !== 0) throw new Error(`git ls-files failed: ${listed.stderr.toString().trim()}`)
+  const listed = Bun.spawnSync(
+    ['git', 'ls-files', '-z', '--', ':(glob)**/Cargo.lock'],
+    { cwd: root },
+  )
+  if (listed.exitCode !== 0)
+    throw new Error(`git ls-files failed: ${listed.stderr.toString().trim()}`)
   return listed.stdout.toString().split('\0').filter(Boolean).sort()
 }
 
@@ -41,12 +51,16 @@ export function lockfileDrift(root: string): string[] {
   const { version, crates } = releaseCrates(root)
   const drift: string[] = []
   for (const file of committedLockfiles(root)) {
-    const lock = Bun.TOML.parse(readFileSync(join(root, file), 'utf8')) as Lockfile
+    const lock = Bun.TOML.parse(
+      readFileSync(join(root, file), 'utf8'),
+    ) as Lockfile
     const stale = (lock.package ?? []).filter(
       (entry) => crates.includes(entry.name) && entry.version !== version,
     )
     if (stale.length === 0) continue
-    const listed = stale.map((entry) => `${entry.name} ${entry.version}`).join(', ')
+    const listed = stale
+      .map((entry) => `${entry.name} ${entry.version}`)
+      .join(', ')
     const manifestPath = join(file, '..', 'Cargo.toml')
     const update = stale.map((entry) => ` -p ${entry.name}`).join('')
     drift.push(

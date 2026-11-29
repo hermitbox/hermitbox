@@ -23,8 +23,7 @@ pub(crate) const PIDS: &str = "pids";
 const WANTED: [&str; 3] = [MEMORY, CPU, PIDS];
 
 /// What turns the controllers on, where something is missing.
-pub(crate) const DELEGATE_ACTION: &str =
-    "Run hermitboxd as root, or as a systemd service with Delegate=yes (systemd 252 or later delegates cpu to users)";
+pub(crate) const DELEGATE_ACTION: &str = "Run hermitboxd as root, or as a systemd service with Delegate=yes (systemd 252 or later delegates cpu to users)";
 const ALONE_ACTION: &str = "Start hermitboxd as its cgroup's only process, or in its hermitbox-daemon subgroup with the parent cgroup empty (systemd DelegateSubgroup=hermitbox-daemon, systemd 254 or later)";
 
 /// The daemon's subtree with the controllers it could turn on for its children.
@@ -60,18 +59,31 @@ pub(crate) fn delegate() -> Result<Delegated, Unavailable> {
 /// This process's own cgroup v2 directory.
 fn own() -> Result<PathBuf, Unavailable> {
     let read = |path: &str| {
-        fs::read_to_string(path)
-            .map_err(|error| unavailable(format!("{path}: {error}"), "Run on Linux with /proc mounted"))
+        fs::read_to_string(path).map_err(|error| {
+            unavailable(
+                format!("{path}: {error}"),
+                "Run on Linux with /proc mounted",
+            )
+        })
     };
     own_cgroup(&read("/proc/self/cgroup")?, &read("/proc/self/mountinfo")?)
 }
 
 /// Whether `root` and its subtree_control file are this caller's to write.
 fn check_delegated(root: &Path) -> Result<(), Unavailable> {
-    if writable(root) && rustix::fs::access(root.join("cgroup.subtree_control"), rustix::fs::Access::WRITE_OK).is_ok() {
+    if writable(root)
+        && rustix::fs::access(
+            root.join("cgroup.subtree_control"),
+            rustix::fs::Access::WRITE_OK,
+        )
+        .is_ok()
+    {
         return Ok(());
     }
-    Err(unavailable(format!("cgroup {} is not delegated to this process", root.display()), DELEGATE_ACTION))
+    Err(unavailable(
+        format!("cgroup {} is not delegated to this process", root.display()),
+        DELEGATE_ACTION,
+    ))
 }
 
 /// What `delegate` would find for this caller, with nothing moved or turned on: the controllers
@@ -111,13 +123,23 @@ fn needs_empty_parent(root: &Path, missing: &[&str]) -> Result<bool, Unavailable
     let kind = match fs::read_to_string(&path) {
         Ok(kind) => kind,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
-        Err(error) => return Err(unavailable(format!("{}: {error}", path.display()), DELEGATE_ACTION)),
+        Err(error) => {
+            return Err(unavailable(
+                format!("{}: {error}", path.display()),
+                DELEGATE_ACTION,
+            ));
+        }
     };
     match kind.trim() {
         "threaded" | "domain threaded" if !missing.contains(&MEMORY) => Ok(false),
         "domain" => Ok(true),
         _ => Err(unavailable(
-            format!("cgroup {} has type {} and cannot enable {}", root.display(), kind.trim(), missing.join(", ")),
+            format!(
+                "cgroup {} has type {} and cannot enable {}",
+                root.display(),
+                kind.trim(),
+                missing.join(", ")
+            ),
             "Run hermitboxd in a delegated domain cgroup with the required controllers",
         )),
     }
@@ -125,7 +147,10 @@ fn needs_empty_parent(root: &Path, missing: &[&str]) -> Result<bool, Unavailable
 
 /// The controllers a cgroup's interface file lists, of those a sandbox's limits need.
 fn listed(text: &str) -> Vec<&'static str> {
-    WANTED.into_iter().filter(|wanted| text.split_whitespace().any(|name| name == *wanted)).collect()
+    WANTED
+        .into_iter()
+        .filter(|wanted| text.split_whitespace().any(|name| name == *wanted))
+        .collect()
 }
 
 /// Read the available controllers and which of them still need enabling for children.
@@ -134,7 +159,8 @@ fn controllers_at(own: &Path) -> Result<(Delegated, Vec<&'static str>), Unavaila
     check_delegated(&root)?;
     let interface = |name: &str| {
         let path = root.join(name);
-        fs::read_to_string(&path).map_err(|error| unavailable(format!("{}: {error}", path.display()), DELEGATE_ACTION))
+        fs::read_to_string(&path)
+            .map_err(|error| unavailable(format!("{}: {error}", path.display()), DELEGATE_ACTION))
     };
     let controllers = interface("cgroup.controllers")?;
     let available = listed(&controllers);
@@ -149,8 +175,18 @@ fn controllers_at(own: &Path) -> Result<(Delegated, Vec<&'static str>), Unavaila
         ));
     }
     let enabled = listed(&interface("cgroup.subtree_control")?);
-    let missing = available.iter().copied().filter(|name| !enabled.contains(name)).collect();
-    Ok((Delegated { root, controllers: available }, missing))
+    let missing = available
+        .iter()
+        .copied()
+        .filter(|name| !enabled.contains(name))
+        .collect();
+    Ok((
+        Delegated {
+            root,
+            controllers: available,
+        },
+        missing,
+    ))
 }
 
 /// `delegate` for a daemon with process ID `pid` in cgroup `own`.
@@ -165,7 +201,11 @@ fn delegate_at(own: &Path, pid: u32) -> Result<Delegated, Unavailable> {
         fs::write(root.join("cgroup.subtree_control"), change.join(" ")).map_err(|error| {
             let busy = error.raw_os_error() == Some(libc::EBUSY);
             unavailable(
-                format!("turning on {} for {}'s children: {error}", missing.join(" "), root.display()),
+                format!(
+                    "turning on {} for {}'s children: {error}",
+                    missing.join(" "),
+                    root.display()
+                ),
                 if busy { ALONE_ACTION } else { DELEGATE_ACTION },
             )
         })?;
@@ -175,9 +215,16 @@ fn delegate_at(own: &Path, pid: u32) -> Result<Delegated, Unavailable> {
 
 /// Direct members that would stay in this cgroup if the caller moved into its leaf.
 fn other_members(root: &Path, moving: Option<u32>) -> Result<usize, Unavailable> {
-    let members = members(root)
-        .map_err(|error| unavailable(format!("{}: {error}", root.join("cgroup.procs").display()), DELEGATE_ACTION))?;
-    Ok(members.into_iter().filter(|member| Some(*member) != moving).count())
+    let members = members(root).map_err(|error| {
+        unavailable(
+            format!("{}: {error}", root.join("cgroup.procs").display()),
+            DELEGATE_ACTION,
+        )
+    })?;
+    Ok(members
+        .into_iter()
+        .filter(|member| Some(*member) != moving)
+        .count())
 }
 
 /// Moves this daemon into its leaf, only when it is the cgroup's one process: a child it started
@@ -193,7 +240,10 @@ fn enter_leaf(root: &Path, pid: u32) -> Result<(), Unavailable> {
         }
         if std::time::Instant::now() >= deadline {
             return Err(unavailable(
-                format!("cgroup {} holds {others} process(es) besides this daemon", root.display()),
+                format!(
+                    "cgroup {} holds {others} process(es) besides this daemon",
+                    root.display()
+                ),
                 ALONE_ACTION,
             ));
         }
@@ -203,10 +253,19 @@ fn enter_leaf(root: &Path, pid: u32) -> Result<(), Unavailable> {
     match fs::DirBuilder::new().mode(0o755).create(&leaf) {
         Ok(()) => {}
         Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
-        Err(error) => return Err(unavailable(format!("making {}: {error}", leaf.display()), DELEGATE_ACTION)),
+        Err(error) => {
+            return Err(unavailable(
+                format!("making {}: {error}", leaf.display()),
+                DELEGATE_ACTION,
+            ));
+        }
     }
-    fs::write(leaf.join("cgroup.procs"), pid.to_string())
-        .map_err(|error| unavailable(format!("moving this daemon into {}: {error}", leaf.display()), DELEGATE_ACTION))
+    fs::write(leaf.join("cgroup.procs"), pid.to_string()).map_err(|error| {
+        unavailable(
+            format!("moving this daemon into {}: {error}", leaf.display()),
+            DELEGATE_ACTION,
+        )
+    })
 }
 
 #[cfg(test)]
@@ -218,12 +277,18 @@ mod tests {
         let unit = Path::new("/sys/fs/cgroup/system.slice/hermitboxd.service");
         assert_eq!(subtree_root(unit), unit);
         assert_eq!(subtree_root(&unit.join(DAEMON)), unit);
-        assert_eq!(subtree_root(&unit.join("hermitbox-0123456789abcdef")), unit.join("hermitbox-0123456789abcdef"));
+        assert_eq!(
+            subtree_root(&unit.join("hermitbox-0123456789abcdef")),
+            unit.join("hermitbox-0123456789abcdef")
+        );
     }
 
     #[test]
     fn only_the_controllers_limits_need_are_taken_from_an_interface_file() {
-        assert_eq!(listed("cpuset cpu io memory hugetlb pids rdma misc\n"), [MEMORY, CPU, PIDS]);
+        assert_eq!(
+            listed("cpuset cpu io memory hugetlb pids rdma misc\n"),
+            [MEMORY, CPU, PIDS]
+        );
         assert_eq!(listed("memory pids\n"), [MEMORY, PIDS]);
         assert_eq!(listed("cpuset io\n"), Vec::<&str>::new());
         assert_eq!(listed(""), Vec::<&str>::new());
@@ -234,7 +299,11 @@ mod tests {
     fn a_subtree_with_its_controllers_on_is_taken_as_it_is() {
         let root = tempfile::tempdir().unwrap();
         fs::write(root.path().join("cgroup.controllers"), "cpu memory pids\n").unwrap();
-        fs::write(root.path().join("cgroup.subtree_control"), "cpu memory pids\n").unwrap();
+        fs::write(
+            root.path().join("cgroup.subtree_control"),
+            "cpu memory pids\n",
+        )
+        .unwrap();
         let inspected = inspect_at(&root.path().join(DAEMON), 1).unwrap();
         assert_eq!(inspected.controllers, [MEMORY, CPU, PIDS]);
         let delegated = delegate_at(&root.path().join(DAEMON), 1).unwrap();
@@ -249,7 +318,10 @@ mod tests {
         fs::write(root.path().join("cgroup.controllers"), "pids\n").unwrap();
         fs::write(root.path().join("cgroup.subtree_control"), "").unwrap();
         let refused = delegate_at(root.path(), 1).unwrap_err();
-        assert!(refused.evidence.contains("neither the memory nor the cpu") && refused.evidence.contains("pids"));
+        assert!(
+            refused.evidence.contains("neither the memory nor the cpu")
+                && refused.evidence.contains("pids")
+        );
         assert_eq!(refused.action, DELEGATE_ACTION);
     }
 
@@ -260,10 +332,22 @@ mod tests {
         fs::write(root.path().join("cgroup.subtree_control"), "").unwrap();
         fs::write(root.path().join("cgroup.procs"), "1\n4242\n").unwrap();
         let refused = delegate_at(root.path(), 4242).unwrap_err();
-        assert!(refused.evidence.contains("1 process(es) besides this daemon"), "{}", refused.evidence);
+        assert!(
+            refused
+                .evidence
+                .contains("1 process(es) besides this daemon"),
+            "{}",
+            refused.evidence
+        );
         assert_eq!(refused.action, ALONE_ACTION);
-        assert!(!root.path().join(DAEMON).exists(), "no leaf was made and nobody moved");
-        assert_eq!(fs::read_to_string(root.path().join("cgroup.subtree_control")).unwrap(), "");
+        assert!(
+            !root.path().join(DAEMON).exists(),
+            "no leaf was made and nobody moved"
+        );
+        assert_eq!(
+            fs::read_to_string(root.path().join("cgroup.subtree_control")).unwrap(),
+            ""
+        );
     }
 
     #[test]
@@ -277,8 +361,14 @@ mod tests {
         let refused = inspect_at(root, 4242).unwrap_err();
         assert_eq!(refused.action, ALONE_ACTION);
         assert!(refused.evidence.contains(root.to_str().unwrap()));
-        assert_eq!(fs::read_to_string(root.join("cgroup.procs")).unwrap(), "1\n4242\n");
-        assert_eq!(fs::read_to_string(root.join("cgroup.subtree_control")).unwrap(), "");
+        assert_eq!(
+            fs::read_to_string(root.join("cgroup.procs")).unwrap(),
+            "1\n4242\n"
+        );
+        assert_eq!(
+            fs::read_to_string(root.join("cgroup.subtree_control")).unwrap(),
+            ""
+        );
         assert!(!root.join(DAEMON).exists());
     }
 
@@ -296,15 +386,30 @@ mod tests {
         assert_eq!(inspect_at(&leaf, 4242).unwrap_err().action, ALONE_ACTION);
 
         fs::write(root.join("cgroup.procs"), "").unwrap();
-        assert_eq!(inspect_at(&leaf, 4242).unwrap().controllers, [MEMORY, CPU, PIDS]);
+        assert_eq!(
+            inspect_at(&leaf, 4242).unwrap().controllers,
+            [MEMORY, CPU, PIDS]
+        );
 
         // Only the hierarchy root lacks cgroup.type and may distribute controllers while populated.
         fs::remove_file(root.join("cgroup.type")).unwrap();
         fs::write(root.join("cgroup.procs"), "1\n").unwrap();
-        assert_eq!(inspect_at(&leaf, 4242).unwrap().controllers, [MEMORY, CPU, PIDS]);
-        assert_eq!(fs::read_to_string(root.join("cgroup.procs")).unwrap(), "1\n");
-        assert_eq!(fs::read_to_string(root.join("cgroup.subtree_control")).unwrap(), "");
-        assert_eq!(fs::read_to_string(leaf.join("cgroup.procs")).unwrap(), "4242\n4243\n");
+        assert_eq!(
+            inspect_at(&leaf, 4242).unwrap().controllers,
+            [MEMORY, CPU, PIDS]
+        );
+        assert_eq!(
+            fs::read_to_string(root.join("cgroup.procs")).unwrap(),
+            "1\n"
+        );
+        assert_eq!(
+            fs::read_to_string(root.join("cgroup.subtree_control")).unwrap(),
+            ""
+        );
+        assert_eq!(
+            fs::read_to_string(leaf.join("cgroup.procs")).unwrap(),
+            "4242\n4243\n"
+        );
     }
 
     #[test]
@@ -322,7 +427,10 @@ mod tests {
             let refused = inspect_at(&leaf, 4242).unwrap_err();
             assert!(refused.evidence.contains(kind) && refused.evidence.contains(MEMORY));
         }
-        assert_eq!(fs::read_to_string(root.join("cgroup.subtree_control")).unwrap(), "");
+        assert_eq!(
+            fs::read_to_string(root.join("cgroup.subtree_control")).unwrap(),
+            ""
+        );
     }
 
     /// In a file tree standing in for cgroupfs: the daemon alone moves itself into its leaf, then
@@ -330,16 +438,29 @@ mod tests {
     #[test]
     fn a_daemon_alone_in_its_cgroup_enters_its_leaf_then_turns_on_what_is_missing() {
         let root = tempfile::tempdir().unwrap();
-        fs::write(root.path().join("cgroup.controllers"), "cpuset cpu memory pids\n").unwrap();
+        fs::write(
+            root.path().join("cgroup.controllers"),
+            "cpuset cpu memory pids\n",
+        )
+        .unwrap();
         fs::write(root.path().join("cgroup.subtree_control"), "memory\n").unwrap();
         fs::write(root.path().join("cgroup.procs"), "4242\n").unwrap();
         let inspected = inspect_at(root.path(), 4242).unwrap();
         assert_eq!(inspected.controllers, [MEMORY, CPU, PIDS]);
-        assert_eq!(fs::read_to_string(root.path().join("cgroup.subtree_control")).unwrap(), "memory\n");
+        assert_eq!(
+            fs::read_to_string(root.path().join("cgroup.subtree_control")).unwrap(),
+            "memory\n"
+        );
         assert!(!root.path().join(DAEMON).exists());
         let delegated = delegate_at(root.path(), 4242).unwrap();
         assert_eq!(delegated.controllers, [MEMORY, CPU, PIDS]);
-        assert_eq!(fs::read_to_string(root.path().join(DAEMON).join("cgroup.procs")).unwrap(), "4242");
-        assert_eq!(fs::read_to_string(root.path().join("cgroup.subtree_control")).unwrap(), "+cpu +pids");
+        assert_eq!(
+            fs::read_to_string(root.path().join(DAEMON).join("cgroup.procs")).unwrap(),
+            "4242"
+        );
+        assert_eq!(
+            fs::read_to_string(root.path().join("cgroup.subtree_control")).unwrap(),
+            "+cpu +pids"
+        );
     }
 }

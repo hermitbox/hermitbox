@@ -22,7 +22,8 @@ async function readWithModel(path: string, content: string) {
       const url = new URL(String(input))
       if (url.pathname === '/v1/sandboxes/box')
         return Response.json({ id: 'box', state: 'sleeping', endpoints: [] })
-      if (url.pathname !== '/v1/sandboxes/box/data/content') throw new Error('Unexpected request')
+      if (url.pathname !== '/v1/sandboxes/box/data/content')
+        throw new Error('Unexpected request')
       reads.push(url.searchParams.get('path') ?? '')
       return new Response(content)
     }) as typeof fetch,
@@ -38,14 +39,23 @@ async function readWithModel(path: string, content: string) {
   const model = new MockLanguageModelV4({
     doGenerate: {
       content: [
-        { type: 'tool-call', toolCallId: 'read', toolName: 'sandbox_read', input: JSON.stringify({ path }) },
+        {
+          type: 'tool-call',
+          toolCallId: 'read',
+          toolName: 'sandbox_read',
+          input: JSON.stringify({ path }),
+        },
       ],
       finishReason: { unified: 'tool-calls', raw: undefined },
       usage,
       warnings: [],
     },
   })
-  const result = await generateText({ model, prompt: 'Read the project file.', tools })
+  const result = await generateText({
+    model,
+    prompt: 'Read the project file.',
+    tools,
+  })
   expect(result.toolResults).toHaveLength(1)
   return { output: result.toolResults[0]?.output, reads }
 }
@@ -75,7 +85,8 @@ test('the README inspection example feeds a file result back to the scripted mod
     key: 'fixture',
     fetch: (async (input) => {
       const url = new URL(String(input))
-      if (url.pathname === '/v1/sandboxes/example') return Response.json({ id: 'example', state: 'sleeping' })
+      if (url.pathname === '/v1/sandboxes/example')
+        return Response.json({ id: 'example', state: 'sleeping' })
       if (
         url.pathname === '/v1/sandboxes/example/data/content' &&
         url.searchParams.get('path') === 'README.md'
@@ -110,7 +121,9 @@ test('the README inspection example feeds a file result back to the scripted mod
   const result = await readProject(model, box)
   expect(result.text).toBe('Summary complete.')
   expect(model.doGenerateCalls).toHaveLength(2)
-  expect(JSON.stringify(model.doGenerateCalls[1]?.prompt)).toContain('Offline example project')
+  expect(JSON.stringify(model.doGenerateCalls[1]?.prompt)).toContain(
+    'Offline example project',
+  )
 })
 
 test('write, list and search use the bound directory and public SDK routes', async () => {
@@ -129,12 +142,21 @@ test('write, list and search use the bound directory and public SDK routes', asy
           expiresAt: Number.MAX_SAFE_INTEGER,
         })
       if (url.host !== 'agent.test') throw new Error('Unexpected sandbox')
-      if (url.pathname === '/_hermitbox/health') return Response.json({ apiVersion: 2 })
-      if (url.pathname === '/_hermitbox/files/content' && init?.method === 'PUT') {
-        operations.push(`write ${url.searchParams.get('path')} ${await new Response(init.body).text()}`)
+      if (url.pathname === '/_hermitbox/health')
+        return Response.json({ apiVersion: 2 })
+      if (
+        url.pathname === '/_hermitbox/files/content' &&
+        init?.method === 'PUT'
+      ) {
+        operations.push(
+          `write ${url.searchParams.get('path')} ${await new Response(init.body).text()}`,
+        )
         return new Response(null)
       }
-      if (url.pathname === '/_hermitbox/files/content' && init?.method === 'GET') {
+      if (
+        url.pathname === '/_hermitbox/files/content' &&
+        init?.method === 'GET'
+      ) {
         operations.push(`read ${url.searchParams.get('path')}`)
         return new Response('hello')
       }
@@ -145,7 +167,9 @@ test('write, list and search use the bound directory and public SDK routes', asy
       if (url.pathname === '/_hermitbox/files/grep') {
         const { paths, pattern } = JSON.parse(String(init?.body))
         operations.push(`search ${JSON.stringify(paths)} ${pattern}`)
-        return Response.json({ matches: [{ path: 'project/hello.ts', line: 2, text: 'hello' }] })
+        return Response.json({
+          matches: [{ path: 'project/hello.ts', line: 2, text: 'hello' }],
+        })
       }
       throw new Error('Unexpected file request')
     }) as typeof fetch,
@@ -170,15 +194,24 @@ test('write, list and search use the bound directory and public SDK routes', asy
       warnings: [],
     },
   })
-  const result = await generateText({ model, tools, prompt: 'Use the project files.' })
+  const result = await generateText({
+    model,
+    tools,
+    prompt: 'Use the project files.',
+  })
   expect(result.toolResults.map((result) => result.output)).toEqual([
     { written: true },
     { entries: [{ name: 'hello.ts', kind: 'file' }] },
     { entries: [{ path: 'hello.ts', line: 2, text: 'hello' }] },
   ])
-  const search = result.toolResults[2]?.output as { entries: { path: string }[] }
+  const search = result.toolResults[2]?.output as {
+    entries: { path: string }[]
+  }
   const selected = search.entries[0]?.path
-  const read = await tools.sandbox_read.execute({ path: selected }, { toolCallId: 'follow-up', messages: [] })
+  const read = await tools.sandbox_read.execute(
+    { path: selected },
+    { toolCallId: 'follow-up', messages: [] },
+  )
   expect(read).toEqual({ text: 'hello' })
   expect(operations.sort()).toEqual([
     'list project',

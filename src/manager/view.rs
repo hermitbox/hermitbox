@@ -10,27 +10,44 @@
 use super::*;
 
 impl Manager {
-    pub(super) fn state_of(&self, record: &WorkloadRecord, info: Option<&ContainerInfo>) -> WorkloadState {
+    pub(super) fn state_of(
+        &self,
+        record: &WorkloadRecord,
+        info: Option<&ContainerInfo>,
+    ) -> WorkloadState {
         let state = self.state.lock().unwrap();
         self.state_in(&state, record, info)
     }
 
     /// The state as every view, count and heartbeat reports it.
-    fn state_in(&self, state: &State, record: &WorkloadRecord, info: Option<&ContainerInfo>) -> WorkloadState {
+    fn state_in(
+        &self,
+        state: &State,
+        record: &WorkloadRecord,
+        info: Option<&ContainerInfo>,
+    ) -> WorkloadState {
         let id = &record.id;
-        let sight = if self.runtime.multi_tier() && !self.runtime.tier_ready(self.record_tier(record)) {
-            Sight::Stale
-        } else {
-            self.sight()
-        };
-        pending_restart(state, id, derive_state(record, info, state.stopping(id), state.suspend(id), sight))
+        let sight =
+            if self.runtime.multi_tier() && !self.runtime.tier_ready(self.record_tier(record)) {
+                Sight::Stale
+            } else {
+                self.sight()
+            };
+        pending_restart(
+            state,
+            id,
+            derive_state(record, info, state.stopping(id), state.suspend(id), sight),
+        )
     }
 
     // ─── views ─────────────────────────────────────────────────────────────────────────────
 
     pub fn view(&self, id: &WorkloadId) -> Result<WorkloadView, NodeError> {
         let state = self.state.lock().unwrap();
-        let record = state.records.get(id).ok_or_else(|| NodeError::NotFound(id.clone()))?;
+        let record = state
+            .records
+            .get(id)
+            .ok_or_else(|| NodeError::NotFound(id.clone()))?;
         let info = state.observed.get(id).and_then(|o| o.info.as_ref());
         Ok(self.build_view(&state, record, info))
     }
@@ -47,38 +64,71 @@ impl Manager {
             return guarantees;
         }
         let rootless = if self.runtime.multi_tier() {
-            self.runtime.tier_info(tier).is_some_and(|info| info.rootless)
+            self.runtime
+                .tier_info(tier)
+                .is_some_and(|info| info.rootless)
         } else {
-            self.runtime_info.lock().unwrap().as_ref().is_some_and(|info| info.rootless)
+            self.runtime_info
+                .lock()
+                .unwrap()
+                .as_ref()
+                .is_some_and(|info| info.rootless)
         };
         if crate::runtime::engine_tier(tier) && rootless {
             for (guarantee, configured) in [
-                (G::MemoryLimit, observed.and_then(|info| info.memory_enforced)),
+                (
+                    G::MemoryLimit,
+                    observed.and_then(|info| info.memory_enforced),
+                ),
                 (G::CpuLimit, observed.and_then(|info| info.cpu_enforced)),
             ] {
-                guarantees.entry(guarantee).and_modify(|on| *on &= configured == Some(true));
+                guarantees
+                    .entry(guarantee)
+                    .and_modify(|on| *on &= configured == Some(true));
             }
         }
         if tier == "container"
-            && let Some(policy) = observed.and_then(|info| info.labels.get(crate::labels::LABEL_BROWSER_SANDBOX))
+            && let Some(policy) =
+                observed.and_then(|info| info.labels.get(crate::labels::LABEL_BROWSER_SANDBOX))
         {
-            guarantees.entry(G::BrowserSandbox).and_modify(|on| *on &= policy.parse::<bool>() == Ok(true));
+            guarantees
+                .entry(G::BrowserSandbox)
+                .and_modify(|on| *on &= policy.parse::<bool>() == Ok(true));
         }
         if tier == "process" {
-            let configured = observed.and_then(|info| info.labels.get(crate::labels::LABEL_BROWSER_SANDBOX));
-            guarantees.entry(G::BrowserSandbox).and_modify(|on| *on &= configured.is_some_and(|on| on == "true"));
+            let configured =
+                observed.and_then(|info| info.labels.get(crate::labels::LABEL_BROWSER_SANDBOX));
+            guarantees
+                .entry(G::BrowserSandbox)
+                .and_modify(|on| *on &= configured.is_some_and(|on| on == "true"));
             // What this sandbox started with, never what the host could give a new one.
-            let started = |label| observed.and_then(|info| info.labels.get(label)).is_some_and(|on| on == "true");
-            guarantees.entry(G::PrivatePids).and_modify(|on| *on &= started(crate::labels::LABEL_PRIVATE_PIDS));
+            let started = |label| {
+                observed
+                    .and_then(|info| info.labels.get(label))
+                    .is_some_and(|on| on == "true")
+            };
+            guarantees
+                .entry(G::PrivatePids)
+                .and_modify(|on| *on &= started(crate::labels::LABEL_PRIVATE_PIDS));
             for (guarantee, enforced) in [
-                (G::MemoryLimit, observed.and_then(|info| info.memory_enforced)),
+                (
+                    G::MemoryLimit,
+                    observed.and_then(|info| info.memory_enforced),
+                ),
                 (G::CpuLimit, observed.and_then(|info| info.cpu_enforced)),
             ] {
-                guarantees.entry(guarantee).and_modify(|on| *on &= enforced == Some(true));
+                guarantees
+                    .entry(guarantee)
+                    .and_modify(|on| *on &= enforced == Some(true));
             }
-            guarantees.insert(G::PrivateNetwork, started(crate::labels::LABEL_PRIVATE_NETWORK));
+            guarantees.insert(
+                G::PrivateNetwork,
+                started(crate::labels::LABEL_PRIVATE_NETWORK),
+            );
             // Kernel policy counts for a sandbox only once its own programs are attached and verified.
-            guarantees.entry(G::HostFirewall).and_modify(|on| *on &= started(crate::labels::LABEL_NETWORK_POLICY));
+            guarantees
+                .entry(G::HostFirewall)
+                .and_modify(|on| *on &= started(crate::labels::LABEL_NETWORK_POLICY));
         }
         guarantees
     }
@@ -90,20 +140,35 @@ impl Manager {
             .observed
             .get(id)
             .and_then(|o| o.info.as_ref())
-            .is_some_and(|info| info.labels.contains_key(crate::labels::LABEL_BROWSER_SANDBOX))
+            .is_some_and(|info| {
+                info.labels
+                    .contains_key(crate::labels::LABEL_BROWSER_SANDBOX)
+            })
     }
 
-    fn build_view(&self, state: &State, record: &WorkloadRecord, info: Option<&ContainerInfo>) -> WorkloadView {
+    fn build_view(
+        &self,
+        state: &State,
+        record: &WorkloadRecord,
+        info: Option<&ContainerInfo>,
+    ) -> WorkloadView {
         let workload_state = self.state_in(state, record, info);
         let exit = info
             .filter(|i| matches!(i.status, ContainerStatus::Exited | ContainerStatus::Dead))
-            .map(|i| ExitInfo { code: i.exit_code, oom_killed: i.oom_killed, at: i.finished_at.map(format_time) });
+            .map(|i| ExitInfo {
+                code: i.exit_code,
+                oom_killed: i.oom_killed,
+                at: i.finished_at.map(format_time),
+            });
         let restart_count = record.restart_count;
         let last_failure_at = state
             .last_failure
             .get(&record.id)
             .copied()
-            .or_else(|| info.filter(|i| i.restart_count > 0).and_then(|i| i.started_at))
+            .or_else(|| {
+                info.filter(|i| i.restart_count > 0)
+                    .and_then(|i| i.started_at)
+            })
             .map(format_time);
         let changed = info
             .and_then(|i| match (i.started_at, i.finished_at) {
@@ -115,17 +180,36 @@ impl Manager {
         let ports = record
             .ports
             .iter()
-            .filter(|p| !p.name.starts_with(hermitbox_agent::contract::INTERNAL_PORT_PREFIX))
+            .filter(|p| {
+                !p.name
+                    .starts_with(hermitbox_agent::contract::INTERNAL_PORT_PREFIX)
+            })
             .map(|p| {
-                let audience =
-                    record.spec.ports.iter().find(|s| s.name == p.name).map(|s| s.audience.clone()).unwrap_or_default();
+                let audience = record
+                    .spec
+                    .ports
+                    .iter()
+                    .find(|s| s.name == p.name)
+                    .map(|s| s.audience.clone())
+                    .unwrap_or_default();
                 let mut endpoints = crate::protocol::Endpoints::default();
                 if audience.contains(&Audience::Edge) {
-                    endpoints.edge = self.config.network.edge_ips.iter().map(|ip| endpoint(ip, p.host_port)).collect();
+                    endpoints.edge = self
+                        .config
+                        .network
+                        .edge_ips
+                        .iter()
+                        .map(|ip| endpoint(ip, p.host_port))
+                        .collect();
                 }
                 if audience.contains(&Audience::Control) {
-                    endpoints.control =
-                        self.config.network.control_ips.iter().map(|ip| endpoint(ip, p.host_port)).collect();
+                    endpoints.control = self
+                        .config
+                        .network
+                        .control_ips
+                        .iter()
+                        .map(|ip| endpoint(ip, p.host_port))
+                        .collect();
                 }
                 PortView {
                     name: p.name.clone(),
@@ -136,8 +220,11 @@ impl Manager {
                 }
             })
             .collect();
-        let (used, measured) =
-            state.disk.get(&record.id).map(|(b, at)| (Some(*b), Some(format_time(*at)))).unwrap_or_default();
+        let (used, measured) = state
+            .disk
+            .get(&record.id)
+            .map(|(b, at)| (Some(*b), Some(format_time(*at))))
+            .unwrap_or_default();
         WorkloadView {
             guarantees: self.workload_guarantees(record, info),
             isolation: record.isolation,
@@ -154,7 +241,9 @@ impl Manager {
                 .map(|p| p.spec_digest.clone()),
             image: record.spec.image.clone(),
             state: workload_state,
-            health: info.filter(|i| i.status == ContainerStatus::Running).and_then(|i| i.health),
+            health: info
+                .filter(|i| i.status == ContainerStatus::Running)
+                .and_then(|i| i.health),
             exit,
             restart_count,
             last_failure_at,
@@ -181,8 +270,14 @@ impl Manager {
                 .collect(),
             locate: Locate {
                 container_name: record.container_name.clone(),
-                container_id: info.map(|i| i.id.clone()).or_else(|| record.container_id.clone()),
-                data_dir: self.store.data_dir(&record.id).to_string_lossy().into_owned(),
+                container_id: info
+                    .map(|i| i.id.clone())
+                    .or_else(|| record.container_id.clone()),
+                data_dir: self
+                    .store
+                    .data_dir(&record.id)
+                    .to_string_lossy()
+                    .into_owned(),
             },
             created_at: record.created_at.clone(),
             updated_at: record.updated_at.clone(),
@@ -212,7 +307,8 @@ impl Manager {
 
     pub(crate) fn workloads_by_state(&self) -> BTreeMap<WorkloadState, u64> {
         let state = self.state.lock().unwrap();
-        let mut counts: BTreeMap<WorkloadState, u64> = WorkloadState::ALL.iter().map(|s| (*s, 0)).collect();
+        let mut counts: BTreeMap<WorkloadState, u64> =
+            WorkloadState::ALL.iter().map(|s| (*s, 0)).collect();
         for r in state.records.values() {
             let info = state.observed.get(&r.id).and_then(|o| o.info.as_ref());
             *counts.entry(self.state_in(&state, r, info)).or_default() += 1;
@@ -229,7 +325,11 @@ fn pending_restart(state: &State, id: &WorkloadId, derived: WorkloadState) -> Wo
         WorkloadState::Stopped => state.resuming.contains(id),
         _ => false,
     };
-    if waiting { WorkloadState::Restarting } else { derived }
+    if waiting {
+        WorkloadState::Restarting
+    } else {
+        derived
+    }
 }
 
 #[cfg(test)]
@@ -262,7 +362,9 @@ mod tests {
                     if state {
                         probe.capabilities.insert(
                             capability.into(),
-                            crate::capability::Capability::on("model fixture: verified native tool prerequisites"),
+                            crate::capability::Capability::on(
+                                "model fixture: verified native tool prerequisites",
+                            ),
                         );
                     } else {
                         probe.capabilities.remove(capability);
@@ -294,18 +396,35 @@ mod tests {
         ))
         .unwrap();
         let vm = FakeRuntime::new().with_isolation(Isolation::Vm);
-        vm.hostname_egress.store(true, std::sync::atomic::Ordering::SeqCst);
-        let backends: Vec<Arc<dyn crate::runtime::ContainerRuntime>> =
-            vec![Arc::new(FakeRuntime::new().with_isolation(Isolation::Process)), Arc::new(vm)];
+        vm.hostname_egress
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        let backends: Vec<Arc<dyn crate::runtime::ContainerRuntime>> = vec![
+            Arc::new(FakeRuntime::new().with_isolation(Isolation::Process)),
+            Arc::new(vm),
+        ];
         let runtime = Arc::new(crate::runtime::router::Router::new(backends).unwrap());
         // A tier is announced once its health and a complete inventory have been read.
-        crate::runtime::ContainerRuntime::info(runtime.as_ref()).await.unwrap();
-        crate::runtime::ContainerRuntime::inventory(runtime.as_ref(), &[]).await.unwrap();
+        crate::runtime::ContainerRuntime::info(runtime.as_ref())
+            .await
+            .unwrap();
+        crate::runtime::ContainerRuntime::inventory(runtime.as_ref(), &[])
+            .await
+            .unwrap();
         let store = Store::open(&config.state_dir).unwrap();
-        let manager = Manager::new(Arc::new(config), runtime, store, Arc::new(Metrics::new()), Arc::new(|_, _| true));
+        let manager = Manager::new(
+            Arc::new(config),
+            runtime,
+            store,
+            Arc::new(Metrics::new()),
+            Arc::new(|_, _| true),
+        );
         let features = manager.features();
         // The VM capability cannot authorize hostname egress for another tier.
-        assert!(!features.iter().any(|value| value == EGRESS_HOSTNAMES_FEATURE));
+        assert!(
+            !features
+                .iter()
+                .any(|value| value == EGRESS_HOSTNAMES_FEATURE)
+        );
         assert!(features.contains(&format!("tier-vm:{EGRESS_HOSTNAMES_FEATURE}")));
         assert!(!features.contains(&format!("tier-process:{EGRESS_HOSTNAMES_FEATURE}")));
     }
@@ -313,7 +432,10 @@ mod tests {
     #[tokio::test]
     async fn gaining_controllers_does_not_upgrade_an_existing_unlimited_copy() {
         let directory = tempfile::tempdir().unwrap();
-        let (uid, gid) = (rustix::process::geteuid().as_raw(), rustix::process::getegid().as_raw());
+        let (uid, gid) = (
+            rustix::process::geteuid().as_raw(),
+            rustix::process::getegid().as_raw(),
+        );
         let config: Config = toml::from_str(&format!(
             "deployment_id = \"test\"\nnode_id = \"node\"\nstate_dir = \"{}\"\n[api]\nlisten = \"127.0.0.1:0\"\n\
              [workloads]\nallowed_images = [\"alpine:\"]\ndata_owner = \"{uid}:{gid}\"\n\
@@ -324,8 +446,13 @@ mod tests {
         let runtime = Arc::new(FakeRuntime::new());
         runtime.runtime_info.lock().unwrap().rootless = true;
         let store = Store::open(&config.state_dir).unwrap();
-        let manager =
-            Manager::new(Arc::new(config), runtime.clone(), store, Arc::new(Metrics::new()), Arc::new(|_, _| true));
+        let manager = Manager::new(
+            Arc::new(config),
+            runtime.clone(),
+            store,
+            Arc::new(Metrics::new()),
+            Arc::new(|_, _| true),
+        );
         assert!(manager.reconcile(Records::FromDisk).await.error.is_none());
         let id = WorkloadId::parse("unlimited").unwrap();
         let spec = serde_json::from_value(serde_json::json!({
@@ -333,7 +460,10 @@ mod tests {
             "storage": {"mountPath": "/data", "sizeGb": 1}
         }))
         .unwrap();
-        manager.ensure(id.clone(), spec, Precondition::None, None).await.unwrap();
+        manager
+            .ensure(id.clone(), spec, Precondition::None, None)
+            .await
+            .unwrap();
         {
             let mut state = manager.state.lock().unwrap();
             let copy = state.observed.get_mut(&id).unwrap().info.as_mut().unwrap();
@@ -347,13 +477,34 @@ mod tests {
             info.cpu_limit = true;
         }
         let view = manager.view(&id).unwrap();
-        assert!(!view.guarantees[&Guarantee::MemoryLimit], "the existing copy still has no memory ceiling");
-        assert!(!view.guarantees[&Guarantee::CpuLimit], "the existing copy still has no CPU enforcement");
-        let report =
-            || crate::fleet::heartbeat::heartbeat_report(&manager, &crate::ids::NodeId::from("node"), "s", None, 1);
+        assert!(
+            !view.guarantees[&Guarantee::MemoryLimit],
+            "the existing copy still has no memory ceiling"
+        );
+        assert!(
+            !view.guarantees[&Guarantee::CpuLimit],
+            "the existing copy still has no CPU enforcement"
+        );
+        let report = || {
+            crate::fleet::heartbeat::heartbeat_report(
+                &manager,
+                &crate::ids::NodeId::from("node"),
+                "s",
+                None,
+                1,
+            )
+        };
         let rootless_report = report();
-        assert!(rootless_report.features.iter().any(|f| f == crate::protocol::OBSERVED_RESOURCE_LIMITS_FEATURE));
-        assert_eq!(rootless_report.workloads[0].guarantees.as_ref(), Some(&view.guarantees));
+        assert!(
+            rootless_report
+                .features
+                .iter()
+                .any(|f| f == crate::protocol::OBSERVED_RESOURCE_LIMITS_FEATURE)
+        );
+        assert_eq!(
+            rootless_report.workloads[0].guarantees.as_ref(),
+            Some(&view.guarantees)
+        );
         {
             let mut state = manager.state.lock().unwrap();
             let copy = state.observed.get_mut(&id).unwrap().info.as_mut().unwrap();
@@ -361,30 +512,55 @@ mod tests {
             copy.cpu_enforced = Some(true);
         }
         let configured = manager.view(&id).unwrap();
-        assert!(configured.guarantees[&Guarantee::MemoryLimit] && configured.guarantees[&Guarantee::CpuLimit]);
-        assert_eq!(report().workloads[0].guarantees.as_ref(), Some(&configured.guarantees));
+        assert!(
+            configured.guarantees[&Guarantee::MemoryLimit]
+                && configured.guarantees[&Guarantee::CpuLimit]
+        );
+        assert_eq!(
+            report().workloads[0].guarantees.as_ref(),
+            Some(&configured.guarantees)
+        );
         {
             let mut state = manager.state.lock().unwrap();
             let copy = state.observed.get_mut(&id).unwrap().info.as_mut().unwrap();
             copy.memory_enforced = Some(false);
             copy.cpu_enforced = Some(false);
         }
-        manager.runtime_info.lock().unwrap().as_mut().unwrap().rootless = false;
+        manager
+            .runtime_info
+            .lock()
+            .unwrap()
+            .as_mut()
+            .unwrap()
+            .rootless = false;
         let rootful = manager.view(&id).unwrap();
         assert!(
             rootful.guarantees[&Guarantee::MemoryLimit] && rootful.guarantees[&Guarantee::CpuLimit],
             "retain legacy rootful reporting"
         );
         let rootful_report = report();
-        assert!(!rootful_report.features.iter().any(|f| f == crate::protocol::OBSERVED_RESOURCE_LIMITS_FEATURE));
+        assert!(
+            !rootful_report
+                .features
+                .iter()
+                .any(|f| f == crate::protocol::OBSERVED_RESOURCE_LIMITS_FEATURE)
+        );
         assert!(rootful_report.workloads[0].guarantees.is_none());
-        assert!(serde_json::to_value(&rootful_report.workloads[0]).unwrap().get("guarantees").is_none());
+        assert!(
+            serde_json::to_value(&rootful_report.workloads[0])
+                .unwrap()
+                .get("guarantees")
+                .is_none()
+        );
     }
 
     #[tokio::test]
     async fn browser_policy_observations_withdraw_only_the_inner_sandbox_guarantee() {
         let directory = tempfile::tempdir().unwrap();
-        let (uid, gid) = (rustix::process::geteuid().as_raw(), rustix::process::getegid().as_raw());
+        let (uid, gid) = (
+            rustix::process::geteuid().as_raw(),
+            rustix::process::getegid().as_raw(),
+        );
         let config: Config = toml::from_str(&format!(
             "deployment_id = \"test\"\nnode_id = \"node\"\nstate_dir = \"{}\"\n[api]\nlisten = \"127.0.0.1:0\"\n\
              [docker]\nnative_tools_seccomp = \"/host-policy.json\"\n\
@@ -396,7 +572,13 @@ mod tests {
         let runtime = Arc::new(FakeRuntime::new());
         runtime.runtime_info.lock().unwrap().memory_limit = true;
         let store = Store::open(&config.state_dir).unwrap();
-        let manager = Manager::new(Arc::new(config), runtime, store, Arc::new(Metrics::new()), Arc::new(|_, _| true));
+        let manager = Manager::new(
+            Arc::new(config),
+            runtime,
+            store,
+            Arc::new(Metrics::new()),
+            Arc::new(|_, _| true),
+        );
         assert!(manager.reconcile(Records::FromDisk).await.error.is_none());
         manager.host_probe.lock().unwrap().capabilities.insert(
             "user-namespaces".into(),
@@ -408,11 +590,24 @@ mod tests {
             "storage":{"mountPath":"/data","sizeGb":1}
         }))
         .unwrap();
-        manager.ensure(id.clone(), spec, Precondition::None, None).await.unwrap();
-        let report =
-            || crate::fleet::heartbeat::heartbeat_report(&manager, &crate::ids::NodeId::from("node"), "s", None, 1);
+        manager
+            .ensure(id.clone(), spec, Precondition::None, None)
+            .await
+            .unwrap();
+        let report = || {
+            crate::fleet::heartbeat::heartbeat_report(
+                &manager,
+                &crate::ids::NodeId::from("node"),
+                "s",
+                None,
+                1,
+            )
+        };
         assert!(manager.view(&id).unwrap().guarantees[&Guarantee::BrowserSandbox]);
-        assert!(report().workloads[0].guarantees.is_none(), "ordinary rootful report stays unchanged");
+        assert!(
+            report().workloads[0].guarantees.is_none(),
+            "ordinary rootful report stays unchanged"
+        );
         for (policy, expected) in [("true", true), ("false", false), ("unknown", false)] {
             manager
                 .state
@@ -428,10 +623,21 @@ mod tests {
                 .insert(crate::labels::LABEL_BROWSER_SANDBOX.into(), policy.into());
             let view = manager.view(&id).unwrap();
             assert_eq!(view.guarantees[&Guarantee::BrowserSandbox], expected);
-            assert!(view.guarantees[&Guarantee::MemoryLimit] && view.guarantees[&Guarantee::PrivateNetwork]);
-            assert_eq!(report().workloads[0].guarantees.as_ref(), Some(&view.guarantees));
+            assert!(
+                view.guarantees[&Guarantee::MemoryLimit]
+                    && view.guarantees[&Guarantee::PrivateNetwork]
+            );
+            assert_eq!(
+                report().workloads[0].guarantees.as_ref(),
+                Some(&view.guarantees)
+            );
         }
-        manager.host_probe.lock().unwrap().capabilities.remove("user-namespaces");
+        manager
+            .host_probe
+            .lock()
+            .unwrap()
+            .capabilities
+            .remove("user-namespaces");
         manager
             .state
             .lock()
@@ -443,7 +649,10 @@ mod tests {
             .as_mut()
             .unwrap()
             .labels
-            .insert(crate::labels::LABEL_BROWSER_SANDBOX.into(), true.to_string());
+            .insert(
+                crate::labels::LABEL_BROWSER_SANDBOX.into(),
+                true.to_string(),
+            );
         assert!(
             !manager.view(&id).unwrap().guarantees[&Guarantee::BrowserSandbox],
             "a copy cannot promote host capability"
@@ -453,7 +662,10 @@ mod tests {
     #[tokio::test]
     async fn process_browser_copy_guarantees_reach_the_heartbeat() {
         let directory = tempfile::tempdir().unwrap();
-        let (uid, gid) = (rustix::process::geteuid().as_raw(), rustix::process::getegid().as_raw());
+        let (uid, gid) = (
+            rustix::process::geteuid().as_raw(),
+            rustix::process::getegid().as_raw(),
+        );
         let config: Config = toml::from_str(&format!(
             "deployment_id = 'test'\nnode_id = 'node'\nstate_dir = '{}'\n[api]\nlisten = '127.0.0.1:0'\n\
              [workloads]\ndata_owner = '{uid}:{gid}'\n[capacity]\nmin_free_disk_mb = 1\n",
@@ -461,13 +673,22 @@ mod tests {
         ))
         .unwrap();
         let store = Store::open(&config.state_dir).unwrap();
-        let runtime = Arc::new(FakeRuntime::new().with_isolation(crate::protocol::Isolation::Process));
-        let manager = Manager::new(Arc::new(config), runtime, store, Arc::new(Metrics::new()), Arc::new(|_, _| true));
+        let runtime =
+            Arc::new(FakeRuntime::new().with_isolation(crate::protocol::Isolation::Process));
+        let manager = Manager::new(
+            Arc::new(config),
+            runtime,
+            store,
+            Arc::new(Metrics::new()),
+            Arc::new(|_, _| true),
+        );
         assert!(manager.reconcile(Records::FromDisk).await.error.is_none());
         let capability = hermitbox_agent::process_tool_policy::BROWSER_CAPABILITY;
         manager.host_probe.lock().unwrap().capabilities.insert(
             capability.into(),
-            crate::capability::Capability::on("model fixture: verified process browser prerequisites"),
+            crate::capability::Capability::on(
+                "model fixture: verified process browser prerequisites",
+            ),
         );
         let id = WorkloadId::parse("process-browser").unwrap();
         let spec = serde_json::from_value(serde_json::json!({
@@ -475,12 +696,25 @@ mod tests {
             "storage":{"mountPath":"/data","sizeGb":1}
         }))
         .unwrap();
-        manager.ensure(id.clone(), spec, Precondition::None, Some(7)).await.unwrap();
+        manager
+            .ensure(id.clone(), spec, Precondition::None, Some(7))
+            .await
+            .unwrap();
         manager.start(id.clone(), Some(7)).await.unwrap();
-        let report =
-            || crate::fleet::heartbeat::heartbeat_report(&manager, &crate::ids::NodeId::from("node"), "s", None, 1);
+        let report = || {
+            crate::fleet::heartbeat::heartbeat_report(
+                &manager,
+                &crate::ids::NodeId::from("node"),
+                "s",
+                None,
+                1,
+            )
+        };
         assert!(!manager.view(&id).unwrap().guarantees[&Guarantee::BrowserSandbox]);
-        assert!(report().workloads[0].guarantees.is_none(), "a legacy copy adds no unobserved map");
+        assert!(
+            report().workloads[0].guarantees.is_none(),
+            "a legacy copy adds no unobserved map"
+        );
         for (policy, expected) in [("false", false), ("unknown", false), ("true", true)] {
             manager
                 .state
@@ -500,9 +734,20 @@ mod tests {
             assert_eq!(copy.epoch, Some(7));
             assert_eq!(copy.guarantees.as_ref(), Some(&view.guarantees));
         }
-        manager.host_probe.lock().unwrap().capabilities.remove(capability);
+        manager
+            .host_probe
+            .lock()
+            .unwrap()
+            .capabilities
+            .remove(capability);
         let view = manager.view(&id).unwrap();
-        assert!(!view.guarantees[&Guarantee::BrowserSandbox], "a copy cannot promote host capability");
-        assert_eq!(report().workloads[0].guarantees.as_ref(), Some(&view.guarantees));
+        assert!(
+            !view.guarantees[&Guarantee::BrowserSandbox],
+            "a copy cannot promote host capability"
+        );
+        assert_eq!(
+            report().workloads[0].guarantees.as_ref(),
+            Some(&view.guarantees)
+        );
     }
 }

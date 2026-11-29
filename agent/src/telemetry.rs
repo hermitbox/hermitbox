@@ -27,7 +27,14 @@ impl Telemetry {
     }
     pub fn snapshot(&self) -> Activity {
         let streams = self.streams.load(Ordering::Relaxed);
-        Activity { at: if streams > 0 { now() } else { self.at.load(Ordering::Relaxed) }, streams }
+        Activity {
+            at: if streams > 0 {
+                now()
+            } else {
+                self.at.load(Ordering::Relaxed)
+            },
+            streams,
+        }
     }
 }
 
@@ -40,5 +47,8 @@ impl Drop for Active {
 }
 
 pub fn now() -> i64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs() as i64
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs() as i64
 }

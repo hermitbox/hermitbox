@@ -13,8 +13,18 @@ import { z } from 'zod'
 import nodeSchema from '../../openapi/node-writes.openapi.json'
 import { AgentForward } from './agent-forward.ts'
 import { Agents } from './agents.ts'
-import { execSchema, makeSchema, networkSchema, templateSchema } from './api-schemas.ts'
-import { auditHistory, auditQuery, auditRequests, auditTarget } from './audit.ts'
+import {
+  execSchema,
+  makeSchema,
+  networkSchema,
+  templateSchema,
+} from './api-schemas.ts'
+import {
+  auditHistory,
+  auditQuery,
+  auditRequests,
+  auditTarget,
+} from './audit.ts'
 import { CodeTemplates, versionSchema } from './code-templates.ts'
 import { DEFAULT_REPO_IMAGE } from './config.ts'
 import type { ControlMetrics } from './control-metrics.ts'
@@ -27,12 +37,20 @@ import { MANAGED_API_SOCKET } from './managed-api.ts'
 import { NativeMounts } from './native-mounts.ts'
 import { NativeSsh } from './native-ssh.ts'
 import { type NodeClient, NodeRefused } from './node-client.ts'
-import { ProjectAdmission, projectRow, projectUsage } from './project-admission.ts'
+import {
+  ProjectAdmission,
+  projectRow,
+  projectUsage,
+} from './project-admission.ts'
 import { exceeded, ProjectError } from './project-model.ts'
 import { PublicModel } from './public-model.ts'
 import type { RequestTracing } from './request-tracing.ts'
 import { RuntimeFull } from './runtime-model.ts'
-import { lifetimeSchema, metricSince, SandboxLifetime } from './sandbox-lifetime.ts'
+import {
+  lifetimeSchema,
+  metricSince,
+  SandboxLifetime,
+} from './sandbox-lifetime.ts'
 import { networkHistory } from './sandbox-network-history.ts'
 import { SandboxError, type Sandboxes } from './sandboxes.ts'
 import { one, toDate } from './sql.ts'
@@ -69,30 +87,51 @@ export function createPublicApi(options: {
   const agentSocket = options.managedApiTls ? MANAGED_API_SOCKET : undefined
   const agents = new Agents(boxes, nodes, domain, agentSocket)
   const mounts = new NativeMounts(db, options.webhookSealKey ?? '', agentSocket)
-  agents.initializeMounts = (id, project, credential) => mounts.initialize(id, project, credential)
+  agents.initializeMounts = (id, project, credential) =>
+    mounts.initialize(id, project, credential)
   model.mounts = mounts
   model.mountReady = (id, project) =>
-    agents.controlToken(id, project, options.publicOrigin ?? 'https://hermitbox.invalid')
-  boxes.afterRunning = (id, project) => model.mountReady?.(id, project) ?? Promise.resolve()
+    agents.controlToken(
+      id,
+      project,
+      options.publicOrigin ?? 'https://hermitbox.invalid',
+    )
+  boxes.afterRunning = (id, project) =>
+    model.mountReady?.(id, project) ?? Promise.resolve()
   const ssh = new NativeSsh(db, boxes, agents, domain, options.edgePortRange)
   const codeTemplates = new CodeTemplates(db, boxes)
-  const webhooks = new Webhooks(db, options.webhookSealKey ?? '', options.webhookAllowHosts)
+  const webhooks = new Webhooks(
+    db,
+    options.webhookSealKey ?? '',
+    options.webhookAllowHosts,
+  )
   const lifetime = new SandboxLifetime(db, boxes)
   const io = new AgentForward(agents)
   const chunks = new FileChunks(agents)
-  model.prepareStack = (plan, id, project) => prepareStack(plan, id, project, boxes, nodes)
+  model.prepareStack = (plan, id, project) =>
+    prepareStack(plan, id, project, boxes, nodes)
   const app = new Hono<{
-    Variables: { project: string; identity: NonNullable<Awaited<ReturnType<typeof authenticate>>> }
+    Variables: {
+      project: string
+      identity: NonNullable<Awaited<ReturnType<typeof authenticate>>>
+    }
     Bindings: { beginStream?: () => void; peerAddress?: string }
   }>()
   if (options.tracing) app.use('*', options.tracing.serve)
   if (options.metrics) app.use('*', options.metrics.observe)
   app.use('/v1/*', async (c, next) => {
     const auth = c.req.header('authorization') ?? ''
-    const identity = auth.startsWith('Bearer ') ? await authenticate(db, auth.slice('Bearer '.length)) : null
+    const identity = auth.startsWith('Bearer ')
+      ? await authenticate(db, auth.slice('Bearer '.length))
+      : null
     if (!identity)
       return c.json(
-        { error: { code: 'unauthorized', message: 'A valid API key is required' } },
+        {
+          error: {
+            code: 'unauthorized',
+            message: 'A valid API key is required',
+          },
+        },
         StatusCodes.UNAUTHORIZED,
       )
     c.set('project', identity.project)
@@ -113,10 +152,15 @@ export function createPublicApi(options: {
     if (writing) c.env?.beginStream?.()
     // Check resource scope before policy, so a frozen project cannot distinguish another's IDs.
     {
-      const match = /^\/v1\/sandboxes\/([^/]+)(?:\/|$)/.exec(new URL(c.req.url).pathname)
+      const match = /^\/v1\/sandboxes\/([^/]+)(?:\/|$)/.exec(
+        new URL(c.req.url).pathname,
+      )
       if (match) {
         const id = decodeURIComponent(match[1] as string)
-        if (c.req.method === 'DELETE' && new URL(c.req.url).pathname === `/v1/sandboxes/${match[1]}`) {
+        if (
+          c.req.method === 'DELETE' &&
+          new URL(c.req.url).pathname === `/v1/sandboxes/${match[1]}`
+        ) {
           const owned = await one(
             db,
             sql`SELECT 1 FROM sandboxes WHERE id=${id} AND project=${identity.project}`,
@@ -124,17 +168,35 @@ export function createPublicApi(options: {
           if (!owned) throw new SandboxError('not_found', 'No such sandbox')
         } else await boxes.record(id, identity.project, false, false)
       }
-      const fork = /^\/v1\/snapshots\/([^/]+)\/sandboxes$/.exec(new URL(c.req.url).pathname)
-      if (fork) await boxes.snapshotRecord(decodeURIComponent(fork[1] as string), identity.project, false)
+      const fork = /^\/v1\/snapshots\/([^/]+)\/sandboxes$/.exec(
+        new URL(c.req.url).pathname,
+      )
+      if (fork)
+        await boxes.snapshotRecord(
+          decodeURIComponent(fork[1] as string),
+          identity.project,
+          false,
+        )
       const expiry = identity.expiresAt ?? boxes.projects?.defaults.expiresAt
       if (identity.expired || (expiry && Date.parse(expiry) <= Date.now()))
-        exceeded('expiresAt', expiry ? toDate(expiry).toISOString() : expiry, new Date().toISOString())
+        exceeded(
+          'expiresAt',
+          expiry ? toDate(expiry).toISOString() : expiry,
+          new Date().toISOString(),
+        )
       if (writing) await boxes.projects?.write(identity.project)
     }
     await next()
   })
   app.post('/v1/sandboxes/:id/ssh', async (c) =>
-    c.json(await ssh.register(c.req.param('id'), c.get('project'), await c.req.json(), c.req.url)),
+    c.json(
+      await ssh.register(
+        c.req.param('id'),
+        c.get('project'),
+        await c.req.json(),
+        c.req.url,
+      ),
+    ),
   )
   app.delete('/v1/sandboxes/:id/ssh', async (c) =>
     c.json(await ssh.revoke(c.req.param('id'), c.get('project'), c.req.url)),
@@ -142,8 +204,16 @@ export function createPublicApi(options: {
   app.onError((error, c) => {
     if (error instanceof ProjectError)
       return c.json(
-        { error: { code: error.code, message: error.message, details: error.details } },
-        error.code === 'not_found' ? StatusCodes.NOT_FOUND : StatusCodes.FORBIDDEN,
+        {
+          error: {
+            code: error.code,
+            message: error.message,
+            details: error.details,
+          },
+        },
+        error.code === 'not_found'
+          ? StatusCodes.NOT_FOUND
+          : StatusCodes.FORBIDDEN,
       )
     if (error instanceof SyntaxError)
       return c.json(
@@ -156,12 +226,18 @@ export function createPublicApi(options: {
           error: {
             code: 'invalid_request',
             message: 'Invalid request',
-            details: error.issues.map((i) => ({ field: i.path.join('.'), problem: i.message })),
+            details: error.issues.map((i) => ({
+              field: i.path.join('.'),
+              problem: i.message,
+            })),
           },
         },
         StatusCodes.UNPROCESSABLE_ENTITY,
       )
-    const code = error instanceof SandboxError || error instanceof NodeRefused ? error.code : 'no_room'
+    const code =
+      error instanceof SandboxError || error instanceof NodeRefused
+        ? error.code
+        : 'no_room'
     const status = ({
       invalid_request: StatusCodes.UNPROCESSABLE_ENTITY,
       idempotency_key_reused: StatusCodes.UNPROCESSABLE_ENTITY,
@@ -196,9 +272,12 @@ export function createPublicApi(options: {
       status,
     )
   })
-  const jsonLimit = bodyLimit({ maxSize: nodeSchema['x-hermitbox-agent'].maxRequestBytes })
+  const jsonLimit = bodyLimit({
+    maxSize: nodeSchema['x-hermitbox-agent'].maxRequestBytes,
+  })
   app.use('/v1/*', (c, next) =>
-    c.req.method === 'PUT' && /^\/v1\/sandboxes\/[^/]+\/data\/content$/.test(c.req.path)
+    c.req.method === 'PUT' &&
+    /^\/v1\/sandboxes\/[^/]+\/data\/content$/.test(c.req.path)
       ? next()
       : jsonLimit(c, next),
   )
@@ -216,14 +295,21 @@ export function createPublicApi(options: {
     const body = makeSchema.parse(await c.req.json())
     c.env?.beginStream?.()
     return c.json(
-      await model.create(c.get('project'), body, c.req.header('idempotency-key'), {
-        onAdmitted: (id) => auditTarget(c, { sandbox: id }),
-      }),
+      await model.create(
+        c.get('project'),
+        body,
+        c.req.header('idempotency-key'),
+        {
+          onAdmitted: (id) => auditTarget(c, { sandbox: id }),
+        },
+      ),
       StatusCodes.CREATED,
     )
   })
   app.get('/v1/audit', async (c) =>
-    c.json(await auditHistory(db, c.get('project'), auditQuery.parse(c.req.query()))),
+    c.json(
+      await auditHistory(db, c.get('project'), auditQuery.parse(c.req.query())),
+    ),
   )
   app.get('/v1/sandboxes', async (c) => {
     const name = c.req.query('name'),
@@ -235,9 +321,13 @@ export function createPublicApi(options: {
         model.view(box.id, c.get('project')),
       ),
     )
-    return c.json({ sandboxes: views.filter((view) => !state || view.state === state) })
+    return c.json({
+      sandboxes: views.filter((view) => !state || view.state === state),
+    })
   })
-  app.get('/v1/sandboxes/:id', async (c) => c.json(await model.view(c.req.param('id'), c.get('project'))))
+  app.get('/v1/sandboxes/:id', async (c) =>
+    c.json(await model.view(c.req.param('id'), c.get('project'))),
+  )
   app.post('/v1/sandboxes/:id/lifetime', async (c) => {
     const body = lifetimeSchema.parse(await c.req.json())
     await lifetime.change(c.req.param('id'), c.get('project'), body)
@@ -246,19 +336,26 @@ export function createPublicApi(options: {
   app.get('/v1/sandboxes/:id/why', async (c) => {
     const id = c.req.param('id')
     await boxes.record(id, c.get('project'))
-    const [decisions, network] = await Promise.all([explanations(db, id), networkHistory(db, id)])
+    const [decisions, network] = await Promise.all([
+      explanations(db, id),
+      networkHistory(db, id),
+    ])
     return c.json({ decisions, network })
   })
   app.get('/v1/sandboxes/:id/metrics', async (c) => {
     const since = metricSince.parse(c.req.query('since'))
-    return c.json(await lifetime.metrics(c.req.param('id'), c.get('project'), since))
+    return c.json(
+      await lifetime.metrics(c.req.param('id'), c.get('project'), since),
+    )
   })
   app.get('/v1/sandboxes/:id/metrics/stream', async (c) => {
     const id = c.req.param('id'),
       project = c.get('project')
     await boxes.record(id, project)
     const since = metricSince.parse(c.req.query('since'))
-    const follow = z.enum(['true', 'false']).default('true').parse(c.req.query('follow')) === 'true'
+    const follow =
+      z.enum(['true', 'false']).default('true').parse(c.req.query('follow')) ===
+      'true'
     c.env?.beginStream?.()
     c.header('content-type', 'application/x-ndjson')
     return stream(c, async (s) => {
@@ -313,11 +410,16 @@ export function createPublicApi(options: {
     app.post(`/v1/sandboxes/:id/${verb}`, async (c) => {
       const answer = await boxes[verb](c.req.param('id'), c.get('project'))
       let sandbox = await model.view(c.req.param('id'), c.get('project'))
-      while ((verb === 'wake' || verb === 'start') && sandbox.state === 'starting') {
+      while (
+        (verb === 'wake' || verb === 'start') &&
+        sandbox.state === 'starting'
+      ) {
         await pause(SECOND_MS / 20)
         sandbox = await model.view(c.req.param('id'), c.get('project'))
       }
-      return c.json('tier' in answer ? { sandbox, tier: answer.tier } : { sandbox })
+      return c.json(
+        'tier' in answer ? { sandbox, tier: answer.tier } : { sandbox },
+      )
     })
   app.post('/v1/sandboxes/:id/exec', async (c) => {
     const body = execSchema.parse(await c.req.json())
@@ -342,7 +444,8 @@ export function createPublicApi(options: {
             type: 'error',
             error: {
               code: 'operation_unknown',
-              message: 'Exec stream ended; inspect before starting another command',
+              message:
+                'Exec stream ended; inspect before starting another command',
             },
           }),
         )
@@ -360,7 +463,10 @@ export function createPublicApi(options: {
       .optional()
       .parse(c.req.query('tail'))
     const since = metricSince.parse(c.req.query('since'))
-    const follow = z.enum(['true', 'false']).optional().parse(c.req.query('follow'))
+    const follow = z
+      .enum(['true', 'false'])
+      .optional()
+      .parse(c.req.query('follow'))
     if (tail !== undefined) query.set('tail', String(tail))
     if (since !== undefined) query.set('since', since)
     if (follow !== undefined) query.set('follow', follow)
@@ -370,10 +476,20 @@ export function createPublicApi(options: {
       const abort = new AbortController()
       s.onAbort(() => abort.abort())
       try {
-        for await (const line of io.logs(c.req.param('id'), c.get('project'), query, abort.signal, c.req.url))
+        for await (const line of io.logs(
+          c.req.param('id'),
+          c.get('project'),
+          query,
+          abort.signal,
+          c.req.url,
+        ))
           await s.writeln(line)
       } catch {
-        await s.writeln(JSON.stringify({ error: { code: 'not_running', message: 'Log stream ended' } }))
+        await s.writeln(
+          JSON.stringify({
+            error: { code: 'not_running', message: 'Log stream ended' },
+          }),
+        )
       }
     })
   })
@@ -382,7 +498,9 @@ export function createPublicApi(options: {
       await chunks.file(
         c.req.param('id'),
         c.get('project'),
-        decodeURIComponent(new URL(c.req.url).pathname.split('/files/')[1] ?? ''),
+        decodeURIComponent(
+          new URL(c.req.url).pathname.split('/files/')[1] ?? '',
+        ),
         undefined,
         c.req.url,
         c.req.raw.signal,
@@ -394,8 +512,11 @@ export function createPublicApi(options: {
       await chunks.file(
         c.req.param('id'),
         c.get('project'),
-        decodeURIComponent(new URL(c.req.url).pathname.split('/files/')[1] ?? ''),
-        z.object({ dataBase64: z.string() }).parse(await c.req.json()).dataBase64,
+        decodeURIComponent(
+          new URL(c.req.url).pathname.split('/files/')[1] ?? '',
+        ),
+        z.object({ dataBase64: z.string() }).parse(await c.req.json())
+          .dataBase64,
         c.req.url,
         c.req.raw.signal,
       ),
@@ -406,7 +527,9 @@ export function createPublicApi(options: {
       await chunks.transfer(
         c.req.param('id'),
         c.get('project'),
-        decodeURIComponent(new URL(c.req.url).pathname.split('/file-chunks/')[1] ?? ''),
+        decodeURIComponent(
+          new URL(c.req.url).pathname.split('/file-chunks/')[1] ?? '',
+        ),
         chunkOffset.parse(c.req.query('offset') ?? 0),
         undefined,
         c.req.url,
@@ -420,7 +543,9 @@ export function createPublicApi(options: {
       await chunks.transfer(
         c.req.param('id'),
         c.get('project'),
-        decodeURIComponent(new URL(c.req.url).pathname.split('/file-chunks/')[1] ?? ''),
+        decodeURIComponent(
+          new URL(c.req.url).pathname.split('/file-chunks/')[1] ?? '',
+        ),
         body.offset,
         body.dataBase64,
         c.req.url,
@@ -430,27 +555,49 @@ export function createPublicApi(options: {
   })
   app.post('/v1/sandboxes/:id/snapshots', async (c) => {
     const s = await boxes.snapshot(c.req.param('id'), c.get('project'))
-    return c.json({ id: s.id, sizeBytes: s.sizeBytes, at: s.at }, StatusCodes.CREATED)
+    return c.json(
+      { id: s.id, sizeBytes: s.sizeBytes, at: s.at },
+      StatusCodes.CREATED,
+    )
   })
   app.get('/v1/sandboxes/:id/snapshots', async (c) =>
     c.json({
-      snapshots: (await boxes.snapshots(c.req.param('id'), c.get('project'))).map((s) => ({ id: s.id })),
+      snapshots: (
+        await boxes.snapshots(c.req.param('id'), c.get('project'))
+      ).map((s) => ({ id: s.id })),
     }),
   )
   app.delete('/v1/sandboxes/:id/snapshots/:snapshot', async (c) =>
-    c.json(await boxes.deleteSnapshot(c.req.param('id'), c.req.param('snapshot'), c.get('project'))),
+    c.json(
+      await boxes.deleteSnapshot(
+        c.req.param('id'),
+        c.req.param('snapshot'),
+        c.get('project'),
+      ),
+    ),
   )
   app.post('/v1/snapshots/:snapshot/sandboxes', async (c) => {
-    const body = makeSchema.parse({ ...(await c.req.json()), snapshot: c.req.param('snapshot') })
+    const body = makeSchema.parse({
+      ...(await c.req.json()),
+      snapshot: c.req.param('snapshot'),
+    })
     return c.json(
-      await model.create(c.get('project'), body, c.req.header('idempotency-key'), {
-        onAdmitted: (id) => auditTarget(c, { sandbox: id }),
-      }),
+      await model.create(
+        c.get('project'),
+        body,
+        c.req.header('idempotency-key'),
+        {
+          onAdmitted: (id) => auditTarget(c, { sandbox: id }),
+        },
+      ),
       StatusCodes.CREATED,
     )
   })
   app.get('/v1/sandboxes/:id/endpoints', async (c) =>
-    c.json({ endpoints: (await model.view(c.req.param('id'), c.get('project'))).endpoints }),
+    c.json({
+      endpoints: (await model.view(c.req.param('id'), c.get('project')))
+        .endpoints,
+    }),
   )
   app.get('/v1/sandboxes/:id/events', async (c) => {
     await boxes.record(c.req.param('id'), c.get('project'))
@@ -467,7 +614,9 @@ export function createPublicApi(options: {
           aborted = true
         })
         do {
-          const page = (await events(db, c.req.param('id'), since, after)) as { id: string | number }[]
+          const page = (await events(db, c.req.param('id'), since, after)) as {
+            id: string | number
+          }[]
           for (const value of page) {
             if (aborted) return
             await s.writeln(JSON.stringify(value))
@@ -484,16 +633,31 @@ export function createPublicApi(options: {
   })
   app.post('/v1/webhooks', async (c) =>
     c.json(
-      await webhooks.create(c.get('project'), webhookSchema.parse(await c.req.json())),
+      await webhooks.create(
+        c.get('project'),
+        webhookSchema.parse(await c.req.json()),
+      ),
       StatusCodes.CREATED,
     ),
   )
-  app.get('/v1/webhooks', async (c) => c.json({ webhooks: await webhooks.list(c.get('project')) }))
+  app.get('/v1/webhooks', async (c) =>
+    c.json({ webhooks: await webhooks.list(c.get('project')) }),
+  )
   app.delete('/v1/webhooks/:id', async (c) =>
-    c.json(await webhooks.delete(c.get('project'), z.uuid().parse(c.req.param('id')))),
+    c.json(
+      await webhooks.delete(
+        c.get('project'),
+        z.uuid().parse(c.req.param('id')),
+      ),
+    ),
   )
   app.get('/v1/webhooks/:id/deadletters', async (c) =>
-    c.json({ deliveries: await webhooks.deadletters(c.get('project'), z.uuid().parse(c.req.param('id'))) }),
+    c.json({
+      deliveries: await webhooks.deadletters(
+        c.get('project'),
+        z.uuid().parse(c.req.param('id')),
+      ),
+    }),
   )
   app.post('/v1/templates/:name/versions', async (c) => {
     const name = z
@@ -501,20 +665,37 @@ export function createPublicApi(options: {
       .regex(/^[a-z0-9][a-z0-9-]{0,62}$/)
       .parse(c.req.param('name'))
     return c.json(
-      await codeTemplates.register(c.get('project'), name, versionSchema.parse(await c.req.json())),
+      await codeTemplates.register(
+        c.get('project'),
+        name,
+        versionSchema.parse(await c.req.json()),
+      ),
       StatusCodes.CREATED,
     )
   })
   app.get('/v1/templates/:name/versions', async (c) =>
-    c.json({ versions: await codeTemplates.versions(c.get('project'), c.req.param('name')) }),
+    c.json({
+      versions: await codeTemplates.versions(
+        c.get('project'),
+        c.req.param('name'),
+      ),
+    }),
   )
   app.post('/v1/templates', async (c) => {
     const b = templateSchema.parse(await c.req.json())
-    return c.json(await model.template(c.get('project'), b.name, b.spec), StatusCodes.CREATED)
+    return c.json(
+      await model.template(c.get('project'), b.name, b.spec),
+      StatusCodes.CREATED,
+    )
   })
-  app.get('/v1/templates', async (c) => c.json({ templates: await model.templates(c.get('project')) }))
+  app.get('/v1/templates', async (c) =>
+    c.json({ templates: await model.templates(c.get('project')) }),
+  )
   app.notFound((c) =>
-    c.json({ error: { code: 'not_found', message: 'No such endpoint' } }, StatusCodes.NOT_FOUND),
+    c.json(
+      { error: { code: 'not_found', message: 'No such endpoint' } },
+      StatusCodes.NOT_FOUND,
+    ),
   )
   return { app, model, io, agents, webhooks, mounts }
 }

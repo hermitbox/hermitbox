@@ -2,12 +2,24 @@
 /** Site acceptance regressions: a missing or changed canonical page and broken rendered links
  * must fail. Private fixtures exercise symlink refusal and address validation without publishing. */
 import { expect, test } from 'bun:test'
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import {
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
 import { checkLinks } from '../../site/tools/html.ts'
 import { titled, withoutFrame } from '../../site/tools/llms.ts'
-import { root, site, source, sourceFiles, verifySources } from '../../site/tools/sources.ts'
+import {
+  root,
+  site,
+  source,
+  sourceFiles,
+  verifySources,
+} from '../../site/tools/sources.ts'
 import { HERMITBOX_VERSION } from '../src/generated/release.ts'
 import { siteAddress, welcomeConnectGuides } from '../src/site-address.ts'
 
@@ -18,7 +30,9 @@ test('canonical page coverage and body drift fail the site check', () => {
     filePath: relative(site, join(root, file)),
   }))
   expect(verifySources(entries)).toHaveLength(entries.length)
-  expect(() => verifySources(entries.slice(1))).toThrow('Page missing from site')
+  expect(() => verifySources(entries.slice(1))).toThrow(
+    'Page missing from site',
+  )
   const altered = entries.map((entry, index) =>
     index ? entry : { ...entry, body: `${entry.body}Changed text` },
   )
@@ -31,11 +45,20 @@ test('canonical page coverage and body drift fail the site check', () => {
 test('rendered local files and anchors are required', () => {
   const directory = mkdtempSync(join(tmpdir(), 'hermitbox-site-links-'))
   try {
-    writeFileSync(join(directory, 'index.html'), '<a href="missing/">Missing page</a>')
+    writeFileSync(
+      join(directory, 'index.html'),
+      '<a href="missing/">Missing page</a>',
+    )
     expect(() => checkLinks(directory)).toThrow('Broken link')
-    writeFileSync(join(directory, 'index.html'), '<a href="#missing">Missing anchor</a>')
+    writeFileSync(
+      join(directory, 'index.html'),
+      '<a href="#missing">Missing anchor</a>',
+    )
     expect(() => checkLinks(directory)).toThrow('Broken anchor')
-    writeFileSync(join(directory, 'index.html'), '<a href="#present">Here</a><h1 id="present">Present</h1>')
+    writeFileSync(
+      join(directory, 'index.html'),
+      '<a href="#present">Here</a><h1 id="present">Present</h1>',
+    )
     expect(checkLinks(directory)).toBe(1)
     symlinkSync(join(directory, 'index.html'), join(directory, 'linked.html'))
     expect(() => checkLinks(directory)).toThrow('symlink')
@@ -49,7 +72,10 @@ test('canonical source walks refuse links before reading them', () => {
   try {
     mkdirSync(join(directory, 'docs'))
     writeFileSync(join(directory, 'outside.md'), '# Outside')
-    symlinkSync(join(directory, 'outside.md'), join(directory, 'docs/linked.md'))
+    symlinkSync(
+      join(directory, 'outside.md'),
+      join(directory, 'docs/linked.md'),
+    )
     expect(() => sourceFiles(directory)).toThrow('source is a symlink')
     rmSync(join(directory, 'docs/linked.md'))
     mkdirSync(join(directory, 'sdk'))
@@ -61,8 +87,14 @@ test('canonical source walks refuse links before reading them', () => {
 })
 
 test('site addresses preserve base paths and refuse credential-bearing URLs', () => {
-  expect(siteAddress()).toEqual({ origin: undefined, prefix: '/', configured: undefined })
-  expect(siteAddress('https://docs.example.test/guide').configured).toBe('https://docs.example.test/guide/')
+  expect(siteAddress()).toEqual({
+    origin: undefined,
+    prefix: '/',
+    configured: undefined,
+  })
+  expect(siteAddress('https://docs.example.test/guide').configured).toBe(
+    'https://docs.example.test/guide/',
+  )
   for (const url of [
     'https://key@docs.example.test/',
     'javascript:alert(1)',
@@ -75,9 +107,13 @@ test('site addresses preserve base paths and refuse credential-bearing URLs', ()
 test('welcome guide URLs name existing canonical pages of the running version', () => {
   const ids = new Set(sourceFiles().map((file) => source(file).id))
   expect(welcomeConnectGuides()).toEqual([])
-  for (const guide of welcomeConnectGuides('https://docs.example.test/manual/')) {
+  for (const guide of welcomeConnectGuides(
+    'https://docs.example.test/manual/',
+  )) {
     expect(ids.has(guide.id)).toBe(true)
-    expect(guide.url).toBe(`https://docs.example.test/manual/v${HERMITBOX_VERSION}/${guide.id}/`)
+    expect(guide.url).toBe(
+      `https://docs.example.test/manual/v${HERMITBOX_VERSION}/${guide.id}/`,
+    )
   }
   expect(() => siteAddress('private-not-a-url')).toThrow()
   try {
@@ -104,7 +140,9 @@ test("a README's GitHub frame stays out of its Markdown twin", () => {
 })
 
 test('a twin without its own title opens with the page title and description', () => {
-  expect(titled('## Install', 'Hermitbox', 'Sandboxes.')).toBe('# Hermitbox\n\nSandboxes.\n\n## Install')
+  expect(titled('## Install', 'Hermitbox', 'Sandboxes.')).toBe(
+    '# Hermitbox\n\nSandboxes.\n\n## Install',
+  )
   expect(titled('## Install', 'Hermitbox')).toBe('# Hermitbox\n\n## Install')
   expect(titled('# Install\n\nBody.', 'Other')).toBe('# Install\n\nBody.')
 })

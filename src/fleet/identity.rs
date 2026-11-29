@@ -71,14 +71,19 @@ pub enum IdentityError {
 }
 
 fn io(path: &Path) -> impl FnOnce(std::io::Error) -> IdentityError + '_ {
-    move |e| IdentityError::Io { path: path.to_owned(), problem: e.to_string() }
+    move |e| IdentityError::Io {
+        path: path.to_owned(),
+        problem: e.to_string(),
+    }
 }
 
 /// Written whole or not at all, and on disk once this returns: a crash mid-enrollment leaves no
 /// half an identity, and the key an attempt asks with is the key the next start finds.
 pub(crate) fn write_atomic(path: &Path, contents: &[u8], mode: u32) -> Result<(), IdentityError> {
-    crate::durable::write_atomic(path, contents, mode)
-        .map_err(|e| IdentityError::Io { path: e.path, problem: e.source.to_string() })
+    crate::durable::write_atomic(path, contents, mode).map_err(|e| IdentityError::Io {
+        path: e.path,
+        problem: e.source.to_string(),
+    })
 }
 
 fn make_dir(dir: &Path) -> Result<(), IdentityError> {
@@ -89,7 +94,8 @@ fn make_dir(dir: &Path) -> Result<(), IdentityError> {
 /// Whether `pem` holds exactly these certificates. Compared as DER: one certificate can be written
 /// as PEM in more than one way.
 pub(crate) fn same_certificates(pem: &str, certs: &[CertificateDer<'_>]) -> bool {
-    let written: Result<Vec<CertificateDer<'_>>, _> = CertificateDer::pem_slice_iter(pem.as_bytes()).collect();
+    let written: Result<Vec<CertificateDer<'_>>, _> =
+        CertificateDer::pem_slice_iter(pem.as_bytes()).collect();
     written.is_ok_and(|written| !written.is_empty() && written == certs)
 }
 
@@ -106,8 +112,8 @@ impl Identity {
             return Ok(None);
         }
         let text = fs::read_to_string(&meta).map_err(io(&meta))?;
-        let file: IdentityFile =
-            serde_json::from_str(&text).map_err(|e| IdentityError::Invalid(format!("{}: {e}", meta.display())))?;
+        let file: IdentityFile = serde_json::from_str(&text)
+            .map_err(|e| IdentityError::Invalid(format!("{}: {e}", meta.display())))?;
         let identity = Self { file, dir };
         // Everything must be there and loadable, or the node has no usable identity.
         identity.server_tls()?;
@@ -124,13 +130,17 @@ impl Identity {
         match fs::read_to_string(&path) {
             Ok(pem) => {
                 return rcgen::KeyPair::from_pem(&pem).map_err(|e| {
-                    IdentityError::Invalid(format!("{}: {e}; remove it to enroll with a new key", path.display()))
+                    IdentityError::Invalid(format!(
+                        "{}: {e}; remove it to enroll with a new key",
+                        path.display()
+                    ))
                 });
             }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             Err(e) => return Err(io(&path)(e)),
         }
-        let key = rcgen::KeyPair::generate().map_err(|e| IdentityError::Invalid(format!("making a key: {e}")))?;
+        let key = rcgen::KeyPair::generate()
+            .map_err(|e| IdentityError::Invalid(format!("making a key: {e}")))?;
         make_dir(&Self::dir_for(state_dir))?;
         write_atomic(&path, key.serialize_pem().as_bytes(), 0o600)?;
         Ok(key)
@@ -187,10 +197,18 @@ impl Identity {
 
     /// Stores a renewal as the next generation and switches to it. The old generation's files go
     /// once the switch is on disk.
-    pub(crate) fn renewed(&self, key_pem: &str, server_pem: &str, client_pem: &str) -> Result<Self, IdentityError> {
+    pub(crate) fn renewed(
+        &self,
+        key_pem: &str,
+        server_pem: &str,
+        client_pem: &str,
+    ) -> Result<Self, IdentityError> {
         let mut file = self.file.clone();
         file.generation = self.file.generation + 1;
-        let next = Self { file, dir: self.dir.clone() };
+        let next = Self {
+            file,
+            dir: self.dir.clone(),
+        };
         write_atomic(&next.key_path(), key_pem.as_bytes(), 0o600)?;
         write_atomic(&next.server_cert_path(), server_pem.as_bytes(), 0o644)?;
         write_atomic(&next.client_cert_path(), client_pem.as_bytes(), 0o644)?;
@@ -200,7 +218,11 @@ impl Identity {
         next.client_tls()?;
         let json = serde_json::to_vec_pretty(&next.file).expect("serializes");
         write_atomic(&self.dir.join("node.json"), &json, 0o644)?;
-        for old in [self.key_path(), self.server_cert_path(), self.client_cert_path()] {
+        for old in [
+            self.key_path(),
+            self.server_cert_path(),
+            self.client_cert_path(),
+        ] {
             let _ = fs::remove_file(old);
         }
         Ok(next)
@@ -282,7 +304,11 @@ impl Credentials {
     }
 
     /// Starts a renewal in the background, unless one runs or one failed recently.
-    pub(crate) fn renew_soon(self: &Arc<Self>, control_plane: &str, manager: Arc<crate::manager::Manager>) {
+    pub(crate) fn renew_soon(
+        self: &Arc<Self>,
+        control_plane: &str,
+        manager: Arc<crate::manager::Manager>,
+    ) {
         {
             let mut last = self.last_attempt.lock().unwrap();
             if last.is_some_and(|at| at.elapsed() < RETRY_RENEWAL) {
@@ -325,8 +351,15 @@ impl Credentials {
             .context("signing the certificate request")?
             .pem()
             .context("encoding the certificate request")?;
-        let url = format!("{}{FLEET_API}/nodes/{}/renew", control_plane.trim_end_matches('/'), current.node_id());
-        let request = RenewRequest { node_id: current.node_id().to_string(), csr_pem: csr };
+        let url = format!(
+            "{}{FLEET_API}/nodes/{}/renew",
+            control_plane.trim_end_matches('/'),
+            current.node_id()
+        );
+        let request = RenewRequest {
+            node_id: current.node_id().to_string(),
+            csr_pem: csr,
+        };
         let answer: RenewResponse = crate::http_client::json(
             hyper::Method::POST,
             &url,
@@ -342,9 +375,15 @@ impl Credentials {
             "the control plane answered with another CA; a CA change needs the node re-provisioned"
         );
         let next = current
-            .renewed(&key.serialize_pem(), &answer.server_cert_pem, &answer.client_cert_pem)
+            .renewed(
+                &key.serialize_pem(),
+                &answer.server_cert_pem,
+                &answer.client_cert_pem,
+            )
             .context("storing the renewed identity")?;
-        self.server.replace(&next.server_cert_path(), &next.key_path()).context("switching the API's certificate")?;
+        self.server
+            .replace(&next.server_cert_path(), &next.key_path())
+            .context("switching the API's certificate")?;
         *self.client.write().unwrap() = next.client_tls()?;
         let generation = next.file.generation;
         *self.identity.lock().unwrap() = next;

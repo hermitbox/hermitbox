@@ -11,8 +11,13 @@ const twin = missing ? undefined : twinPath(id || 'index')
 // The front page is titled with the name alone, not "Hermitbox | Hermitbox".
 const front = (id || 'index') === 'index'
 const tags = head
-  .filter(({ tag, attrs }) => !(missing && tag === 'link' && attrs?.rel === 'canonical'))
-  .map((item) => (front && item.tag === 'title' ? { ...item, content: 'Hermitbox' } : item))
+  .filter(
+    ({ tag, attrs }) =>
+      !(missing && tag === 'link' && attrs?.rel === 'canonical'),
+  )
+  .map((item) =>
+    front && item.tag === 'title' ? { ...item, content: 'Hermitbox' } : item,
+  )
 ---
 {tags.map(({ tag: Tag, attrs, content }) => <Tag {...attrs} set:html={content} />)}
 {twin && <link rel="alternate" type="text/markdown" href={twin} title="This page as Markdown" />}

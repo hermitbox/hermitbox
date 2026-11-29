@@ -17,7 +17,9 @@ import { until } from './waits.ts'
 async function exercise(kernel: Kernel, python: boolean) {
   expect((await kernel.run(python ? 'x = 41' : 'var x = 41')).status).toBe('ok')
   expect((await kernel.run('x + 1')).text).toBe('42')
-  const error = await kernel.run(python ? "raise ValueError('known')" : "throw new Error('known')")
+  const error = await kernel.run(
+    python ? "raise ValueError('known')" : "throw new Error('known')",
+  )
   expect(error.error?.value).toContain('known')
   expect(error.error?.traceback.length).toBeGreaterThan(0)
   const stream = kernel.stream(
@@ -27,7 +29,11 @@ async function exercise(kernel: Kernel, python: boolean) {
   )
   let interrupted = false
   for await (const event of stream) {
-    if (!interrupted && event.type === 'stream' && event.text.includes('interrupt-ready')) {
+    if (
+      !interrupted &&
+      event.type === 'stream' &&
+      event.text.includes('interrupt-ready')
+    ) {
       interrupted = true
       await kernel.interrupt()
     }
@@ -55,7 +61,11 @@ test(
         const plan = builtinTemplate(name as string, image)
         if (!plan) throw new Error('Missing built-in plan')
         await c.sdk.template(plan)
-        box = await c.sdk.sandbox({ template: name, isolation: 'container', idle: '10m' })
+        box = await c.sdk.sandbox({
+          template: name,
+          isolation: 'container',
+          idle: '10m',
+        })
         await c.route(box.id)
         const python = name === 'python-interpreter'
         const kernel = python ? await box.python() : await box.javascript()
@@ -63,27 +73,44 @@ test(
         expect(kernels).toHaveLength(1)
         expect(kernels[0]?.state).toBe('idle')
         expect(kernel.id).toBe(kernels[0]?.id)
-        expect((await box.processes()).some((process) => process.id === kernel.processId)).toBe(true)
+        expect(
+          (await box.processes()).some(
+            (process) => process.id === kernel.processId,
+          ),
+        ).toBe(true)
         await exercise(kernel, python)
         if (!python) {
-          await box.write('chart.cjs', readFileSync('sdk/typescript/test/fixtures/chart.cjs'))
-          const chart = await kernel.run("$$.mime({'image/png':require('./chart.cjs')().toString('base64')})")
-          expect(chart.png?.slice(0, 8)).toEqual(new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]))
+          await box.write(
+            'chart.cjs',
+            readFileSync('sdk/typescript/test/fixtures/chart.cjs'),
+          )
+          const chart = await kernel.run(
+            "$$.mime({'image/png':require('./chart.cjs')().toString('base64')})",
+          )
+          expect(chart.png?.slice(0, 8)).toEqual(
+            new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]),
+          )
         }
         const context = python
           ? await box.python({ context: 'analysis' })
           : await box.javascript({ context: 'analysis' })
         expect(context.id).not.toBe(kernel.id)
-        expect((await context.run(python ? 'value = 9' : 'var value = 9')).status).toBe('ok')
+        expect(
+          (await context.run(python ? 'value = 9' : 'var value = 9')).status,
+        ).toBe('ok')
         expect((await kernel.run('value')).error).toBeDefined()
         await context.close()
         if (python) {
           await box.write('sales.csv', 'a,b\n1,2\n3,4\n')
-          const result = await kernel.run('import pandas as pd; df = pd.read_csv("sales.csv"); df.describe()')
+          const result = await kernel.run(
+            'import pandas as pd; df = pd.read_csv("sales.csv"); df.describe()',
+          )
           expect(result.html).toContain('<table')
           expect(Array.isArray(result.json)).toBe(true)
           const chart = await kernel.run('plt.plot([1, 2, 3]); plt.show()')
-          expect(chart.png?.slice(0, 8)).toEqual(new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]))
+          expect(chart.png?.slice(0, 8)).toEqual(
+            new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]),
+          )
           expect(chart.svg).toContain('<svg')
           const response = await fetch(await box.mcpUrl(), {
             method: 'POST',
@@ -92,14 +119,19 @@ test(
               jsonrpc: '2.0',
               id: 1,
               method: 'tools/call',
-              params: { name: 'run_python', arguments: { code: 'plt.plot([3,2,1]); plt.show()' } },
+              params: {
+                name: 'run_python',
+                arguments: { code: 'plt.plot([3,2,1]); plt.show()' },
+              },
             }),
           })
           const rpc = (await response.json()) as {
             result: { content: { type: string; mimeType?: string }[] }
           }
           expect(
-            rpc.result.content.some((part) => part.type === 'image' && part.mimeType === 'image/png'),
+            rpc.result.content.some(
+              (part) => part.type === 'image' && part.mimeType === 'image/png',
+            ),
           ).toBe(true)
           const child = Bun.spawn(
             [
@@ -120,7 +152,10 @@ test(
           expect({ out, err, code }).toEqual({ out: '4\n', err: '', code: 0 })
         }
         const child = Bun.spawn(
-          [process.env.HERMITBOX_PYTHON ?? 'python3', 'sdk/python/e2e/interpreter.py'],
+          [
+            process.env.HERMITBOX_PYTHON ?? 'python3',
+            'sdk/python/e2e/interpreter.py',
+          ],
           {
             env: {
               ...c.d.env,
@@ -132,7 +167,9 @@ test(
           },
         )
         expect(await child.exited).toBe(0)
-        const managed = (await box.processes()).find((process) => process.id === kernel.processId)
+        const managed = (await box.processes()).find(
+          (process) => process.id === kernel.processId,
+        )
         if (!managed) throw new Error('Kernel was not supervised')
         await managed.kill()
         await managed.waitForExit()
@@ -170,7 +207,8 @@ test(
         c.edge.table.held.get(`${box?.id}:${AGENT_ROUTE_PORT}`),
       )
       const row = await c.d.control.sandboxes.record(box.id)
-      const endpoint = row.handle && decodeHandle(row.handle).agent?.port.endpoints[0]
+      const endpoint =
+        row.handle && decodeHandle(row.handle).agent?.port.endpoints[0]
       if (!endpoint) throw new Error('Missing node loopback agent endpoint')
       const sdk = new Hermitbox({
         url: c.d.control.apiUrl,
@@ -178,7 +216,10 @@ test(
         fetch: (async (input, init) => {
           const response = await fetch(input, init)
           return String(input).endsWith('/token') && response.ok
-            ? Response.json({ ...(await response.json()), url: `http://${endpoint}` })
+            ? Response.json({
+                ...(await response.json()),
+                url: `http://${endpoint}`,
+              })
             : response
         }) as typeof fetch,
       })
@@ -193,7 +234,8 @@ test(
           if (code) {
             const result = await kernel.run(code)
             expect(result.status).toBe('ok')
-            if (name === 'chart_loopback') expect(result.png?.length).toBeGreaterThan(100)
+            if (name === 'chart_loopback')
+              expect(result.png?.length).toBeGreaterThan(100)
           } else await kernel.restart()
           samples[name as string] ??= []
           samples[name as string]?.push(performance.now() - start)
@@ -202,7 +244,10 @@ test(
       const summary = Object.fromEntries(
         Object.entries(samples).map(([name, values]) => {
           const sorted = [...values].sort((a, b) => a - b)
-          return [name, { n: values.length, p50Ms: sorted[14], p90Ms: sorted[26] }]
+          return [
+            name,
+            { n: values.length, p50Ms: sorted[14], p90Ms: sorted[26] },
+          ]
         }),
       )
       console.log('Interpreter measurements', JSON.stringify(summary))

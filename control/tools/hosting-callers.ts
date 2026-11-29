@@ -15,15 +15,24 @@ const publicPage = await fetch(url)
 if (!publicPage.ok || (await publicPage.text()).includes(key))
   throw new Error('Welcome leaked key or missing')
 const denied = await fetch(`${url}${WELCOME_DETAILS_PATH}`)
-if (denied.status !== StatusCodes.UNAUTHORIZED) throw new Error('Welcome details are public')
-const unlocked = await fetch(`${url}${WELCOME_DETAILS_PATH}`, { headers: { authorization: `Bearer ${key}` } })
+if (denied.status !== StatusCodes.UNAUTHORIZED)
+  throw new Error('Welcome details are public')
+const unlocked = await fetch(`${url}${WELCOME_DETAILS_PATH}`, {
+  headers: { authorization: `Bearer ${key}` },
+})
 if (!unlocked.ok) throw new Error('Platform key rejected')
 const encoded = await unlocked.text()
 if (encoded.includes(key)) throw new Error('Unlocked examples leaked key')
-const examples = JSON.parse(encoded).examples as Array<{ id: string; code: string }>
+const examples = JSON.parse(encoded).examples as Array<{
+  id: string
+  code: string
+}>
 if (examples.length !== 6) throw new Error('Caller set changed; add acceptance')
 const temporary = mkdtempSync(join(tmpdir(), 'hermitbox-hosting-callers-'))
-const env: NodeJS.ProcessEnv = { ...process.env, PATH: `${resolve(temporary)}:${process.env.PATH}` }
+const env: NodeJS.ProcessEnv = {
+  ...process.env,
+  PATH: `${resolve(temporary)}:${process.env.PATH}`,
+}
 async function run(command: string[], code?: string, environment = env) {
   const child = Bun.spawn(command, {
     env: environment,
@@ -60,7 +69,11 @@ try {
       }
       case 'python':
         output = await run(
-          [process.env.HERMITBOX_HOSTING_PYTHON ?? '.venv-agent-python/bin/python', '-'],
+          [
+            process.env.HERMITBOX_HOSTING_PYTHON ??
+              '.venv-agent-python/bin/python',
+            '-',
+          ],
           example.code,
         )
         break
@@ -69,43 +82,63 @@ try {
         break
       case 'http': {
         output = await run(['sh', '-c', example.code])
-        if (!JSON.parse(output).defaults) throw new Error('HTTP project response differs')
+        if (!JSON.parse(output).defaults)
+          throw new Error('HTTP project response differs')
         output = 'hello'
         break
       }
       case 'mcp':
-        output = await run([process.execPath, 'cli/src/hosting-mcp-check.ts'], example.code)
+        output = await run(
+          [process.execPath, 'cli/src/hosting-mcp-check.ts'],
+          example.code,
+        )
         break
       case 'action': {
         const step = (
-          Bun.YAML.parse(example.code) as Array<{ uses: string; with: Record<string, string> }>
+          Bun.YAML.parse(example.code) as Array<{
+            uses: string
+            with: Record<string, string>
+          }>
         )[0]
         if (
           !step?.uses.startsWith('hermitbox/hermitbox/action@v') ||
           step.with.key !== `$` + '{{ secrets.HERMITBOX_API_KEY }}'
         )
           throw new Error('Action block shape differs')
-        const action = Bun.YAML.parse(await Bun.file('action/action.yml').text()) as {
+        const action = Bun.YAML.parse(
+          await Bun.file('action/action.yml').text(),
+        ) as {
           runs: { steps: Array<{ run: string }> }
         }
         const sums = await run(['sha256sum', cli])
         // The Action checks the local CLI against SHA256SUMS just as its existing CI fixture does.
-        writeFileSync(join(temporary, 'SHA256SUMS'), `${sums.split(' ')[0]}  hermitbox\n`)
-        const copied = Bun.spawnSync(['cp', cli, join(temporary, 'action-hermitbox')])
+        writeFileSync(
+          join(temporary, 'SHA256SUMS'),
+          `${sums.split(' ')[0]}  hermitbox\n`,
+        )
+        const copied = Bun.spawnSync([
+          'cp',
+          cli,
+          join(temporary, 'action-hermitbox'),
+        ])
         if (copied.exitCode) throw new Error('Cannot stage Action CLI')
-        output = await run(['bash', '-c', action.runs.steps[0]?.run ?? 'exit 1'], undefined, {
-          ...env,
-          HERMITBOX_API_URL: step.with.url,
-          HERMITBOX_API_KEY: key,
-          HERMITBOX_IMAGE: step.with.image,
-          HERMITBOX_COMMAND: step.with.run,
-          HERMITBOX_SNAPSHOT: 'false',
-          HERMITBOX_FROM_SNAPSHOT: '',
-          HERMITBOX_ACTION_REF: step.uses.split('@')[1],
-          HERMITBOX_ACTION_CLI: join(temporary, 'action-hermitbox'),
-          RUNNER_TEMP: temporary,
-          GITHUB_OUTPUT: join(temporary, 'outputs'),
-        })
+        output = await run(
+          ['bash', '-c', action.runs.steps[0]?.run ?? 'exit 1'],
+          undefined,
+          {
+            ...env,
+            HERMITBOX_API_URL: step.with.url,
+            HERMITBOX_API_KEY: key,
+            HERMITBOX_IMAGE: step.with.image,
+            HERMITBOX_COMMAND: step.with.run,
+            HERMITBOX_SNAPSHOT: 'false',
+            HERMITBOX_FROM_SNAPSHOT: '',
+            HERMITBOX_ACTION_REF: step.uses.split('@')[1],
+            HERMITBOX_ACTION_CLI: join(temporary, 'action-hermitbox'),
+            RUNNER_TEMP: temporary,
+            GITHUB_OUTPUT: join(temporary, 'outputs'),
+          },
+        )
         break
       }
       default:

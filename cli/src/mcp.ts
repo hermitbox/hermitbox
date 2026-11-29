@@ -21,13 +21,18 @@ export function mcpHttp(client: Hermitbox, port: number, key: string) {
       if (
         !hosts.includes(request.headers.get('host') ?? url.host) ||
         (request.headers.has('origin') &&
-          !hosts.some((host) => request.headers.get('origin') === `http://${host}`))
+          !hosts.some(
+            (host) => request.headers.get('origin') === `http://${host}`,
+          ))
       )
         return new Response('Origin refused', { status: StatusCodes.FORBIDDEN })
       const given = Buffer.from(request.headers.get('authorization') ?? '')
       if (given.length !== expected.length || !timingSafeEqual(given, expected))
-        return new Response('Project key required', { status: StatusCodes.UNAUTHORIZED })
-      if (url.pathname !== '/mcp') return new Response(null, { status: StatusCodes.NOT_FOUND })
+        return new Response('Project key required', {
+          status: StatusCodes.UNAUTHORIZED,
+        })
+      if (url.pathname !== '/mcp')
+        return new Response(null, { status: StatusCodes.NOT_FOUND })
       const transport = new WebStandardStreamableHTTPServerTransport({
         sessionIdGenerator: undefined,
         enableJsonResponse: true,
@@ -41,7 +46,10 @@ export function mcpHttp(client: Hermitbox, port: number, key: string) {
         await server.close()
       }
     },
-    error: () => new Response('MCP request failed', { status: StatusCodes.INTERNAL_SERVER_ERROR }),
+    error: () =>
+      new Response('MCP request failed', {
+        status: StatusCodes.INTERNAL_SERVER_ERROR,
+      }),
   })
 }
 export async function mcp(args: string[]) {
@@ -49,9 +57,12 @@ export async function mcp(args: string[]) {
     http = option(args, '--http')
   if (http !== undefined) {
     const port = Number(http)
-    if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('--http needs a TCP port')
+    if (!Number.isInteger(port) || port < 1 || port > 65535)
+      throw new Error('--http needs a TCP port')
     const server = mcpHttp(client, port, publicCredentials().key)
-    console.error(`hermitbox MCP listening on http://127.0.0.1:${server.port}/mcp`)
+    console.error(
+      `hermitbox MCP listening on http://127.0.0.1:${server.port}/mcp`,
+    )
   } else {
     await mcpServer(client).connect(new StdioServerTransport())
   }

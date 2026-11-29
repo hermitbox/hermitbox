@@ -18,7 +18,8 @@ pub fn reserve(range: [u16; 2], root: &Path) -> anyhow::Result<()> {
         bail!("Reserving host ports requires root");
     }
     let kernel = root.join(KERNEL);
-    let current = fs::read_to_string(&kernel).context("reading host ephemeral port reservations")?;
+    let current =
+        fs::read_to_string(&kernel).context("reading host ephemeral port reservations")?;
     let reserved = merge(&current, range)?;
     let target = root.join(PERSISTED);
     let contents = format!(
@@ -29,7 +30,8 @@ pub fn reserve(range: [u16; 2], root: &Path) -> anyhow::Result<()> {
         crate::durable::write_atomic(&target, contents.as_bytes(), 0o644)?;
     }
     if current.trim() != reserved {
-        fs::write(kernel, &reserved).context("reserving workload ports from outgoing ephemeral allocation")?;
+        fs::write(kernel, &reserved)
+            .context("reserving workload ports from outgoing ephemeral allocation")?;
     }
     Ok(())
 }
@@ -38,7 +40,10 @@ fn merge(current: &str, range: [u16; 2]) -> anyhow::Result<String> {
     ensure!(range[0] <= range[1], "Invalid workload port range");
     let mut ports = BTreeSet::new();
     for item in current.trim().split(',').filter(|s| !s.is_empty()) {
-        let (low, high) = item.trim().split_once('-').unwrap_or((item.trim(), item.trim()));
+        let (low, high) = item
+            .trim()
+            .split_once('-')
+            .unwrap_or((item.trim(), item.trim()));
         let (low, high) = (low.parse::<u16>()?, high.parse::<u16>()?);
         ensure!(low <= high, "Invalid existing port reservation");
         ports.extend(low..=high);
@@ -56,7 +61,13 @@ fn merge(current: &str, range: [u16; 2]) -> anyhow::Result<String> {
     }
     Ok(ranges
         .into_iter()
-        .map(|(low, high)| if low == high { low.to_string() } else { format!("{low}-{high}") })
+        .map(|(low, high)| {
+            if low == high {
+                low.to_string()
+            } else {
+                format!("{low}-{high}")
+            }
+        })
         .collect::<Vec<_>>()
         .join(","))
 }
@@ -67,7 +78,10 @@ mod tests {
 
     #[test]
     fn reservations_merge_without_losing_other_services() {
-        assert_eq!(merge("10000-10010,42005,50000\n", [42000, 42999]).unwrap(), "10000-10010,42000-42999,50000");
+        assert_eq!(
+            merge("10000-10010,42005,50000\n", [42000, 42999]).unwrap(),
+            "10000-10010,42000-42999,50000"
+        );
         assert_eq!(merge("1,2-4,65535", [4, 6]).unwrap(), "1-6,65535");
         for invalid in ["2-1", "65536", "not-a-port"] {
             assert!(merge(invalid, [42000, 42999]).is_err());
@@ -81,7 +95,10 @@ mod tests {
         fs::create_dir_all(kernel.parent().unwrap()).unwrap();
         fs::write(&kernel, "12345,50000\n").unwrap();
         reserve([42000, 42999], root.path()).unwrap();
-        assert_eq!(fs::read_to_string(&kernel).unwrap(), "12345,42000-42999,50000");
+        assert_eq!(
+            fs::read_to_string(&kernel).unwrap(),
+            "12345,42000-42999,50000"
+        );
         let persisted = root.path().join(PERSISTED);
         let first = fs::read_to_string(&persisted).unwrap();
         assert!(first.contains("net.ipv4.ip_local_reserved_ports = 12345,42000-42999,50000"));

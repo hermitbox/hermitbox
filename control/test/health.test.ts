@@ -33,7 +33,9 @@ describe('deriveHealth', () => {
   })
 
   test('never lost: silence alone never produces a verdict', () => {
-    const all = [0, 20, 60, HOUR_S, 10 ** 7].map((ageSeconds) => deriveHealth(input({ ageSeconds })))
+    const all = [0, 20, 60, HOUR_S, 10 ** 7].map((ageSeconds) =>
+      deriveHealth(input({ ageSeconds })),
+    )
     expect(all).not.toContain('lost')
   })
 
@@ -42,7 +44,11 @@ describe('deriveHealth', () => {
   })
 
   test('a control plane that just started gives every node one suspect window first', () => {
-    expect(deriveHealth(input({ ageSeconds: 600, listeningSeconds: 5 }))).toBe('suspect')
-    expect(deriveHealth(input({ ageSeconds: 600, listeningSeconds: 50 }))).toBe('unavailable')
+    expect(deriveHealth(input({ ageSeconds: 600, listeningSeconds: 5 }))).toBe(
+      'suspect',
+    )
+    expect(deriveHealth(input({ ageSeconds: 600, listeningSeconds: 50 }))).toBe(
+      'unavailable',
+    )
   })
 })

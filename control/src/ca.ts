@@ -37,11 +37,14 @@ export interface Identity extends Issued {
 }
 
 /** The name a node's certificates carry. The control plane decides it, never the node. */
-export const nodeName = (nodeId: string, deployment: string) => `${nodeId}.nodes.${deployment}.fleet`
+export const nodeName = (nodeId: string, deployment: string) =>
+  `${nodeId}.nodes.${deployment}.fleet`
 /** The name nodes allow to call their API. */
-export const controlPlaneName = (deployment: string) => `control-plane.${deployment}.fleet`
+export const controlPlaneName = (deployment: string) =>
+  `control-plane.${deployment}.fleet`
 /** The name the node endpoint's certificate carries, which nodes check. */
-export const endpointName = (deployment: string) => `endpoint.${deployment}.fleet`
+export const endpointName = (deployment: string) =>
+  `endpoint.${deployment}.fleet`
 
 export function pemSha256(pem: string): string {
   return createHash('sha256').update(new NodeX509(pem).raw).digest('hex')
@@ -53,7 +56,9 @@ export function pemSha256(pem: string): string {
  */
 export function csrKeySha256(csrPem: string): string {
   const csr = new x509.Pkcs10CertificateRequest(csrPem)
-  return createHash('sha256').update(Buffer.from(csr.publicKey.rawData)).digest('hex')
+  return createHash('sha256')
+    .update(Buffer.from(csr.publicKey.rawData))
+    .digest('hex')
 }
 
 function serial(): string {
@@ -70,7 +75,10 @@ function pem(label: string, der: ArrayBuffer): string {
 function der(pemText: string): ArrayBuffer {
   const body = pemText.replace(/-----[^-]+-----/g, '').replace(/\s+/g, '')
   const bytes = Buffer.from(body, 'base64')
-  return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)
+  return bytes.buffer.slice(
+    bytes.byteOffset,
+    bytes.byteOffset + bytes.byteLength,
+  )
 }
 
 export class FleetCa {
@@ -87,7 +95,13 @@ export class FleetCa {
   /** The CA as configuration holds it: its certificate, and its PKCS#8 key. */
   static async fromPem(certPem: string, keyPem: string): Promise<FleetCa> {
     const cert = new x509.X509Certificate(certPem)
-    const key = await webcrypto.subtle.importKey('pkcs8', der(keyPem), ALG, false, ['sign'])
+    const key = await webcrypto.subtle.importKey(
+      'pkcs8',
+      der(keyPem),
+      ALG,
+      false,
+      ['sign'],
+    )
     const ca = new FleetCa(cert, key as unknown as CryptoKey)
     // A key that doesn't match the certificate would issue certificates nothing trusts.
     const probe = await ca.identity('probe', 'client', 1)
@@ -96,13 +110,21 @@ export class FleetCa {
         publicKey: cert.publicKey,
       }))
     )
-      throw new Error("HERMITBOX_CA_KEY is not the key of HERMITBOX_CA_CERT's certificate")
+      throw new Error(
+        "HERMITBOX_CA_KEY is not the key of HERMITBOX_CA_CERT's certificate",
+      )
     return ca
   }
 
   /** A new CA, for an operator to keep in the deployment's secrets (`scripts/fleet.ts ca`). */
-  static async generate(deployment: string, years = 10): Promise<{ certPem: string; keyPem: string }> {
-    const keys = (await webcrypto.subtle.generateKey(ALG, true, ['sign', 'verify'])) as CryptoKeyPair
+  static async generate(
+    deployment: string,
+    years = 10,
+  ): Promise<{ certPem: string; keyPem: string }> {
+    const keys = (await webcrypto.subtle.generateKey(ALG, true, [
+      'sign',
+      'verify',
+    ])) as CryptoKeyPair
     const now = Date.now()
     const cert = await x509.X509CertificateGenerator.createSelfSigned({
       serialNumber: serial(),
@@ -113,13 +135,19 @@ export class FleetCa {
       keys,
       extensions: [
         new x509.BasicConstraintsExtension(true, 0, true),
-        new x509.KeyUsagesExtension(x509.KeyUsageFlags.keyCertSign | x509.KeyUsageFlags.cRLSign, true),
+        new x509.KeyUsagesExtension(
+          x509.KeyUsageFlags.keyCertSign | x509.KeyUsageFlags.cRLSign,
+          true,
+        ),
         await x509.SubjectKeyIdentifierExtension.create(keys.publicKey),
       ],
     })
     return {
       certPem: cert.toString('pem'),
-      keyPem: pem('PRIVATE KEY', await webcrypto.subtle.exportKey('pkcs8', keys.privateKey)),
+      keyPem: pem(
+        'PRIVATE KEY',
+        await webcrypto.subtle.exportKey('pkcs8', keys.privateKey),
+      ),
     }
   }
 
@@ -146,7 +174,11 @@ export class FleetCa {
         new x509.BasicConstraintsExtension(false, undefined, true),
         new x509.KeyUsagesExtension(x509.KeyUsageFlags.digitalSignature, true),
         new x509.ExtendedKeyUsageExtension(
-          [usage === 'server' ? x509.ExtendedKeyUsage.serverAuth : x509.ExtendedKeyUsage.clientAuth],
+          [
+            usage === 'server'
+              ? x509.ExtendedKeyUsage.serverAuth
+              : x509.ExtendedKeyUsage.clientAuth,
+          ],
           false,
         ),
         new x509.SubjectAlternativeNameExtension([
@@ -168,9 +200,15 @@ export class FleetCa {
    * A node's two certificates, for the key in its CSR. The CSR's signature proves the node holds
    * the key; its subject and names are ignored, since the control plane names nodes.
    */
-  async issueForNode(csrPem: string, nodeId: string, deployment: string, days: number) {
+  async issueForNode(
+    csrPem: string,
+    nodeId: string,
+    deployment: string,
+    days: number,
+  ) {
     const csr = new x509.Pkcs10CertificateRequest(csrPem)
-    if (!(await csr.verify())) throw new Error('the certificate request is not signed by its own key')
+    if (!(await csr.verify()))
+      throw new Error('the certificate request is not signed by its own key')
     const name = nodeName(nodeId, deployment)
     return {
       server: await this.issue(csr.publicKey, name, 'server', days),
@@ -185,11 +223,17 @@ export class FleetCa {
     days: number,
     extra: { ips?: readonly string[]; dns?: readonly string[] } = {},
   ): Promise<Identity> {
-    const keys = (await webcrypto.subtle.generateKey(ALG, true, ['sign', 'verify'])) as CryptoKeyPair
+    const keys = (await webcrypto.subtle.generateKey(ALG, true, [
+      'sign',
+      'verify',
+    ])) as CryptoKeyPair
     const issued = await this.issue(keys.publicKey, name, usage, days, extra)
     return {
       ...issued,
-      keyPem: pem('PRIVATE KEY', await webcrypto.subtle.exportKey('pkcs8', keys.privateKey)),
+      keyPem: pem(
+        'PRIVATE KEY',
+        await webcrypto.subtle.exportKey('pkcs8', keys.privateKey),
+      ),
     }
   }
 }
@@ -199,5 +243,8 @@ export function isClientCertFor(certDer: Buffer, name: string): boolean {
   const cert = new NodeX509(certDer)
   const names = (cert.subjectAltName ?? '').split(',').map((s) => s.trim())
   const eku = cert.keyUsage ?? []
-  return names.includes(`DNS:${name}`) && eku.includes(x509.ExtendedKeyUsage.clientAuth)
+  return (
+    names.includes(`DNS:${name}`) &&
+    eku.includes(x509.ExtendedKeyUsage.clientAuth)
+  )
 }

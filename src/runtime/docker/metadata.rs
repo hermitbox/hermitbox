@@ -21,14 +21,19 @@ impl DockerRuntime {
             )?
             .1
         };
-        let podman = version
-            .components
-            .as_ref()
-            .is_some_and(|components| components.iter().any(|component| component.name == PODMAN_ENGINE_COMPONENT));
+        let podman = version.components.as_ref().is_some_and(|components| {
+            components
+                .iter()
+                .any(|component| component.name == PODMAN_ENGINE_COMPONENT)
+        });
         let podman_version = version
             .components
             .as_ref()
-            .and_then(|components| components.iter().find(|component| component.name == PODMAN_ENGINE_COMPONENT))
+            .and_then(|components| {
+                components
+                    .iter()
+                    .find(|component| component.name == PODMAN_ENGINE_COMPONENT)
+            })
             .map(|component| component.version.clone())
             .filter(|version| {
                 !version.is_empty()
@@ -37,35 +42,61 @@ impl DockerRuntime {
             });
         crate::capability::probe_phase("engine-compatible-info");
         crate::capability::probe_phase("engine-native-info");
-        let native =
-            async { if let Some(version) = &podman_version { podman::host(self, version).await } else { None } };
+        let native = async {
+            if let Some(version) = &podman_version {
+                podman::host(self, version).await
+            } else {
+                None
+            }
+        };
         let (info, native) = tokio::join!(quick("info", client.info()), native);
-        let info = self.checked_metadata(cached.is_some(), &version.version, info, native.is_some())?;
+        let info =
+            self.checked_metadata(cached.is_some(), &version.version, info, native.is_some())?;
         // Only stable version negotiation is reused. Controllers, ownership and policy stay live.
-        if podman && native.is_some() && version.version.is_some() && version.version == info.server_version {
+        if podman
+            && native.is_some()
+            && version.version.is_some()
+            && version.version == info.server_version
+        {
             *self.metadata_version.lock().unwrap() = Some(version.clone());
         }
-        let runtimes: Vec<String> = info.runtimes.clone().unwrap_or_default().into_keys().collect();
+        let runtimes: Vec<String> = info
+            .runtimes
+            .clone()
+            .unwrap_or_default()
+            .into_keys()
+            .collect();
         let mut result = RuntimeInfo {
             own_kernel: false,
             runtimes,
             podman,
             podman_version,
-            container_policy_problem: (podman && native.is_none()).then(|| PODMAN_POLICY_PROBLEM.into()),
-            rootless: info
-                .security_options
-                .as_ref()
-                .is_some_and(|options| options.iter().any(|option| option == ROOTLESS_SECURITY_OPTION)),
+            container_policy_problem: (podman && native.is_none())
+                .then(|| PODMAN_POLICY_PROBLEM.into()),
+            rootless: info.security_options.as_ref().is_some_and(|options| {
+                options
+                    .iter()
+                    .any(|option| option == ROOTLESS_SECURITY_OPTION)
+            }),
             local_process_ids: None,
             unprivileged_ports: None,
             private_ingress: None,
             memory_limit: info.memory_limit == Some(true)
-                && info.cgroup_driver.as_ref().is_some_and(|driver| driver.to_string() != "none"),
+                && info
+                    .cgroup_driver
+                    .as_ref()
+                    .is_some_and(|driver| driver.to_string() != "none"),
             cpu_limit: info.cpu_cfs_quota == Some(true)
                 && info.cpu_shares == Some(true)
-                && info.cgroup_driver.as_ref().is_some_and(|driver| driver.to_string() != "none"),
+                && info
+                    .cgroup_driver
+                    .as_ref()
+                    .is_some_and(|driver| driver.to_string() != "none"),
             pids_limit: info.pids_limit == Some(true)
-                && info.cgroup_driver.as_ref().is_some_and(|driver| driver.to_string() != "none"),
+                && info
+                    .cgroup_driver
+                    .as_ref()
+                    .is_some_and(|driver| driver.to_string() != "none"),
             version: version.version,
             api_version: version.api_version,
             cgroup_version: info.cgroup_version.map(|v| v.to_string()),
@@ -82,7 +113,10 @@ impl DockerRuntime {
             gvisor::enforcement(&mut result);
         }
         let result = self.observed_policies(result).await;
-        self.connected_on_demand.fetch_or(result.disconnected_ingress(self.isolation()), Ordering::Release);
+        self.connected_on_demand.fetch_or(
+            result.disconnected_ingress(self.isolation()),
+            Ordering::Release,
+        );
         *self.info.lock().unwrap() = Some(result.clone());
         Ok(result)
     }
@@ -106,7 +140,10 @@ impl DockerRuntime {
         if result.container_policy_problem.is_none() {
             result.container_policy_problem = ownership::problem(self, &result).await;
         }
-        if result.rootless && !result.podman && self.oci_runtime.is_none() && result.container_policy_problem.is_none()
+        if result.rootless
+            && !result.podman
+            && self.oci_runtime.is_none()
+            && result.container_policy_problem.is_none()
         {
             result.private_ingress = Some(self.ingress.available().await);
         }

@@ -9,7 +9,10 @@ import { type AddressInfo, connect, type Socket } from 'node:net'
 import { FleetCa } from '../../control/src/ca.ts'
 import { SECOND_MS } from '../../control/src/durations.ts'
 
-import { HTTP_FRONT_PORT, TLS_FRONT_PORT } from '../../control/src/edge-headers.ts'
+import {
+  HTTP_FRONT_PORT,
+  TLS_FRONT_PORT,
+} from '../../control/src/edge-headers.ts'
 import { front } from '../src/front.ts'
 import { httpHost, tlsSni } from '../src/greeters.ts'
 import { Hold } from '../src/hold.ts'
@@ -30,16 +33,29 @@ const route: EdgeRoute = {
 }
 const gate = () =>
   new Gate({
-    address: { connections: { perSecond: 5, burst: 30 }, greeting: 10, open: 64 },
+    address: {
+      connections: { perSecond: 5, burst: 30 },
+      greeting: 10,
+      open: 64,
+    },
     server: { connections: { perSecond: 20, burst: 100 }, open: 300 },
   })
-const port = (server: { address: () => unknown }) => (server.address() as AddressInfo).port
+const port = (server: { address: () => unknown }) =>
+  (server.address() as AddressInfo).port
 const close = (server: { close: (callback: () => void) => unknown }) =>
   new Promise<void>((resolve) => server.close(resolve))
 test('HTTP greeting waits for complete headers and rejects ambiguity', () => {
-  expect(httpHost(Buffer.from('GET / HTTP/1.1\r\nHost: S.Test:80\r\n'))).toBeNull()
-  expect(httpHost(Buffer.from('GET / HTTP/1.1\r\nHost: S.Test:80\r\n\r\nbody'))).toBe('s.test')
-  expect(() => httpHost(Buffer.from('GET / HTTP/1.1\r\nHost: s.test\r\nHost: other\r\n\r\n'))).toThrow()
+  expect(
+    httpHost(Buffer.from('GET / HTTP/1.1\r\nHost: S.Test:80\r\n')),
+  ).toBeNull()
+  expect(
+    httpHost(Buffer.from('GET / HTTP/1.1\r\nHost: S.Test:80\r\n\r\nbody')),
+  ).toBe('s.test')
+  expect(() =>
+    httpHost(
+      Buffer.from('GET / HTTP/1.1\r\nHost: s.test\r\nHost: other\r\n\r\n'),
+    ),
+  ).toThrow()
   expect(tlsSni(Buffer.alloc(4))).toBeNull()
 })
 
@@ -55,7 +71,11 @@ test('a large upload pauses at its greeting while a wake is outstanding', async 
     },
   })
   const table = new RouteTable()
-  const asleep = { ...route, state: 'asleep' as const, destination: `127.0.0.1:${upstream.port}` }
+  const asleep = {
+    ...route,
+    state: 'asleep' as const,
+    destination: `127.0.0.1:${upstream.port}`,
+  }
   table.apply({ routes: [asleep] })
   const hold = new Hold(async () => {
     await Bun.sleep(SECOND_MS / 10)
@@ -93,7 +113,9 @@ test('a later epoch closes old connections and a delayed route cannot restore th
   const table = new RouteTable()
   table.apply({ routes: [route] })
   table.track(route, route.destination, 1, () => closed++)
-  table.apply({ routes: [{ ...route, epoch: 2, destination: '127.0.0.1:8081' }] })
+  table.apply({
+    routes: [{ ...route, epoch: 2, destination: '127.0.0.1:8081' }],
+  })
   expect(closed).toBe(1)
   table.apply({ routes: [route] })
   expect(table.held.get(route.id)?.epoch).toBe(2)
@@ -130,9 +152,12 @@ test(
     const pems = await FleetCa.generate('edge-test'),
       ca = await FleetCa.fromPem(pems.certPem, pems.keyPem),
       identity = await ca.identity('s.test', 'server', 1)
-    const tls = tlsServer({ cert: identity.certPem, key: identity.keyPem }, (_req, res) => {
-      res.end('tls-ok')
-    })
+    const tls = tlsServer(
+      { cert: identity.certPem, key: identity.keyPem },
+      (_req, res) => {
+        res.end('tls-ok')
+      },
+    )
     await new Promise<void>((resolve) => tls.listen(0, '127.0.0.1', resolve))
     const http = Bun.serve({
       hostname: '127.0.0.1',
@@ -148,11 +173,16 @@ test(
       publicPort: TLS_FRONT_PORT,
       destination: `127.0.0.1:${port(tls)}`,
     }
-    const httpRoute = { ...route, state: 'asleep' as const, destination: `127.0.0.1:${http.port}` }
+    const httpRoute = {
+      ...route,
+      state: 'asleep' as const,
+      destination: `127.0.0.1:${http.port}`,
+    }
     table.apply({ routes: [httpRoute, tlsRoute] })
     const hold = new Hold(async (id) => ({
       outcome: 'ready',
-      destination: id === route.id ? httpRoute.destination : tlsRoute.destination,
+      destination:
+        id === route.id ? httpRoute.destination : tlsRoute.destination,
       epoch: 1,
     }))
     const options = {
@@ -167,7 +197,11 @@ test(
       metrics,
       session: () => {},
     }
-    const h = await front({ ...options, kind: 'http', routePort: HTTP_FRONT_PORT }),
+    const h = await front({
+        ...options,
+        kind: 'http',
+        routePort: HTTP_FRONT_PORT,
+      }),
       t = await front({ ...options, kind: 'tls', routePort: TLS_FRONT_PORT })
     try {
       const response = await fetch(`http://127.0.0.1:${port(h)}/`, {
@@ -178,7 +212,13 @@ test(
       expect(await response.text()).toBe('http:replayed')
       const body = await new Promise<string>((resolve, reject) => {
         const req = request(
-          { host: '127.0.0.1', port: port(t), servername: 's.test', ca: ca.pem, agent: false },
+          {
+            host: '127.0.0.1',
+            port: port(t),
+            servername: 's.test',
+            ca: ca.pem,
+            agent: false,
+          },
           (res) => {
             let text = ''
             res.on('data', (d) => {
@@ -211,7 +251,12 @@ test('a spliced raw connection survives the former hold deadline', async () => {
     })
   await new Promise<void>((resolve) => backend.listen(0, '127.0.0.1', resolve))
   const table = new RouteTable(),
-    r = { ...route, front: 'port' as const, publicPort: 20000, destination: `127.0.0.1:${port(backend)}` }
+    r = {
+      ...route,
+      front: 'port' as const,
+      publicPort: 20000,
+      destination: `127.0.0.1:${port(backend)}`,
+    }
   table.apply({ routes: [r] })
   const listener = await front({
     host: '127.0.0.1',
@@ -220,7 +265,11 @@ test('a spliced raw connection survives the former hold deadline', async () => {
     kind: 'port',
     table,
     gate: gate(),
-    hold: new Hold(async () => ({ outcome: 'ready', destination: r.destination, epoch: 1 })),
+    hold: new Hold(async () => ({
+      outcome: 'ready',
+      destination: r.destination,
+      epoch: 1,
+    })),
     holdMs: SECOND_MS / 10,
     greetingMs: SECOND_MS,
     bufferBytes: 65536,
@@ -231,7 +280,9 @@ test('a spliced raw connection survives the former hold deadline', async () => {
   client.on('error', () => {})
   try {
     await Bun.sleep(SECOND_MS / 4)
-    const response = new Promise<string>((resolve) => client.once('data', (d) => resolve(d.toString())))
+    const response = new Promise<string>((resolve) =>
+      client.once('data', (d) => resolve(d.toString())),
+    )
     client.write('alive')
     expect(await response).toBe('alive')
   } finally {

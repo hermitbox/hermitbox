@@ -6,7 +6,13 @@
  * release tools (control/tools/release-sign.ts) make them. Which statement is signed is each
  * artifact's own module (bundle-release.ts, join-bootstrap.ts, server-release.ts), not this one.
  */
-import { createPrivateKey, createPublicKey, type KeyObject, sign, verify } from 'node:crypto'
+import {
+  createPrivateKey,
+  createPublicKey,
+  type KeyObject,
+  sign,
+  verify,
+} from 'node:crypto'
 import * as asn1js from 'asn1js'
 
 /** node:crypto's name for an ML-DSA-65 key (`KeyObject.asymmetricKeyType`), the only kind of key
@@ -21,17 +27,26 @@ export const RELEASE_SIGNATURE_BYTES = 3309
  * them; node:crypto reads one SubjectPublicKeyInfo per `createPublicKey` call. A key of another
  * algorithm is refused, naming it. */
 export function releaseKeys(pem: string): KeyObject[] {
-  return (pem.match(/-----BEGIN PUBLIC KEY-----[\s\S]*?-----END PUBLIC KEY-----/g) ?? []).map((block) => {
+  return (
+    pem.match(/-----BEGIN PUBLIC KEY-----[\s\S]*?-----END PUBLIC KEY-----/g) ??
+    []
+  ).map((block) => {
     const key = createPublicKey(block)
     if (key.asymmetricKeyType !== RELEASE_KEY_TYPE)
-      throw new Error(`A release key must be ${RELEASE_KEY_TYPE}, not ${key.asymmetricKeyType}`)
+      throw new Error(
+        `A release key must be ${RELEASE_KEY_TYPE}, not ${key.asymmetricKeyType}`,
+      )
     return key
   })
 }
 
 /** Whether `signature` is one of `pem`'s release keys' over `statement`. A file that holds no
  * ML-DSA-65 key, or a signature of another length, is never a release's. */
-export function signedByReleaseKey(pem: string, statement: Uint8Array, signature: Uint8Array) {
+export function signedByReleaseKey(
+  pem: string,
+  statement: Uint8Array,
+  signature: Uint8Array,
+) {
   if (signature.length !== RELEASE_SIGNATURE_BYTES) return false
   let keys: KeyObject[]
   try {
@@ -80,12 +95,18 @@ export function releasePrivateKey(pem: string | Buffer): KeyObject {
 /** `pem`'s PKCS#8 rewritten with only the seed of its `both` ML-DSA-PrivateKey; undefined when it
  * isn't PKCS#8 of that form. */
 function seedForm(pem: string | Buffer): Buffer | undefined {
-  const body = /-----BEGIN PRIVATE KEY-----([\s\S]*?)-----END PRIVATE KEY-----/.exec(pem.toString())?.[1]
+  const body =
+    /-----BEGIN PRIVATE KEY-----([\s\S]*?)-----END PRIVATE KEY-----/.exec(
+      pem.toString(),
+    )?.[1]
   if (body === undefined) return undefined
   const info = asn1js.fromBER(Buffer.from(body, 'base64')).result
   if (!(info instanceof asn1js.Sequence)) return undefined
   const [version, algorithm, privateKey] = info.valueBlock.value
-  if (!(version instanceof asn1js.Integer && algorithm instanceof asn1js.Sequence)) return undefined
+  if (
+    !(version instanceof asn1js.Integer && algorithm instanceof asn1js.Sequence)
+  )
+    return undefined
   if (!(privateKey instanceof asn1js.OctetString)) return undefined
   const choice = asn1js.fromBER(privateKey.valueBlock.valueHexView).result
   if (choice instanceof asn1js.OctetString)
@@ -100,7 +121,10 @@ function seedForm(pem: string | Buffer): Buffer | undefined {
   )
     return undefined
   const seedChoice = new asn1js.Primitive({
-    idBlock: { tagClass: ASN1JS_CONTEXT_SPECIFIC, tagNumber: ML_DSA_PRIVATE_KEY.seedTag },
+    idBlock: {
+      tagClass: ASN1JS_CONTEXT_SPECIFIC,
+      tagNumber: ML_DSA_PRIVATE_KEY.seedTag,
+    },
     valueHex: seed.valueBlock.valueHexView,
   })
   const rewritten = new asn1js.Sequence({
@@ -116,6 +140,8 @@ function seedForm(pem: string | Buffer): Buffer | undefined {
 /** `key`'s release signature over `statement`; refuses any key but an ML-DSA-65 private one. */
 export function signRelease(key: KeyObject, statement: Uint8Array): Buffer {
   if (key.type !== 'private' || key.asymmetricKeyType !== RELEASE_KEY_TYPE)
-    throw new Error(`Releases are signed with an ${RELEASE_KEY_TYPE} private key`)
+    throw new Error(
+      `Releases are signed with an ${RELEASE_KEY_TYPE} private key`,
+    )
   return sign(null, statement, key)
 }

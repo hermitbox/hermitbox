@@ -25,13 +25,27 @@ import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import type { ContentfulStatusCode } from 'hono/utils/http-status'
 import { StatusCodes } from 'http-status-codes'
-import nodeSchema from '../../openapi/node-writes.openapi.json' with { type: 'json' }
+import nodeSchema from '../../openapi/node-writes.openapi.json' with {
+  type: 'json',
+}
 import { endpointName, type FleetCa, isClientCertFor, nodeName } from './ca.ts'
 import type { Db } from './database.ts'
 import { DAY_MS, SECOND_MS } from './durations.ts'
 import { hermitboxdRelease, joinRoutes } from './join-routes.ts'
-import { endpointSeen, enroll, heartbeat, Refused, type RegistryOptions, renew } from './registry.ts'
-import type { EnrollRequest, HeartbeatRequest, RenewRequest, UpgradeOffer } from './wire.ts'
+import {
+  endpointSeen,
+  enroll,
+  heartbeat,
+  Refused,
+  type RegistryOptions,
+  renew,
+} from './registry.ts'
+import type {
+  EnrollRequest,
+  HeartbeatRequest,
+  RenewRequest,
+  UpgradeOffer,
+} from './wire.ts'
 
 export interface NodeEndpointOptions {
   db: Db
@@ -64,7 +78,11 @@ export interface EndpointStats {
 type Env = { Bindings: HttpBindings }
 
 /** The verified client certificate on this request's connection, if it is the node's own. */
-function peerOf(incoming: HttpBindings['incoming'], nodeId: string, deployment: string): string {
+function peerOf(
+  incoming: HttpBindings['incoming'],
+  nodeId: string,
+  deployment: string,
+): string {
   const socket = incoming.socket as TLSSocket
   if (!socket.authorized)
     throw new Refused(
@@ -74,7 +92,11 @@ function peerOf(incoming: HttpBindings['incoming'], nodeId: string, deployment: 
     )
   const peer = socket.getPeerCertificate(true)
   if (!peer?.raw)
-    throw new Refused(StatusCodes.UNAUTHORIZED, 'certificate_required', 'a client certificate is required')
+    throw new Refused(
+      StatusCodes.UNAUTHORIZED,
+      'certificate_required',
+      'a client certificate is required',
+    )
   if (!isClientCertFor(peer.raw, nodeName(nodeId, deployment)))
     throw new Refused(
       StatusCodes.FORBIDDEN,
@@ -126,11 +148,17 @@ export async function startNodeEndpoint(options: NodeEndpointOptions): Promise<{
       StatusCodes.INTERNAL_SERVER_ERROR,
     )
   })
-  const body = async <T>(c: { req: { json: () => Promise<unknown> } }): Promise<T> => {
+  const body = async <T>(c: {
+    req: { json: () => Promise<unknown> }
+  }): Promise<T> => {
     try {
       return (await c.req.json()) as T
     } catch {
-      throw new Refused(StatusCodes.BAD_REQUEST, 'invalid_json', 'the body is not JSON')
+      throw new Refused(
+        StatusCodes.BAD_REQUEST,
+        'invalid_json',
+        'the body is not JSON',
+      )
     }
   }
 
@@ -153,7 +181,13 @@ export async function startNodeEndpoint(options: NodeEndpointOptions): Promise<{
     const started = performance.now()
     const id = c.req.param('id')
     const peer = peerOf(c.env.incoming, id, registry.deployment)
-    const answer = await heartbeat(db, registry, id, peer, await body<HeartbeatRequest>(c))
+    const answer = await heartbeat(
+      db,
+      registry,
+      id,
+      peer,
+      await body<HeartbeatRequest>(c),
+    )
     const ms = performance.now() - started
     stats.heartbeats++
     stats.totalMs += ms
@@ -164,17 +198,26 @@ export async function startNodeEndpoint(options: NodeEndpointOptions): Promise<{
   app.post('/fleet/v1/nodes/:id/renew', async (c) => {
     const id = c.req.param('id')
     const peer = peerOf(c.env.incoming, id, registry.deployment)
-    return c.json(await renew(db, ca, registry, id, peer, await body<RenewRequest>(c)))
+    return c.json(
+      await renew(db, ca, registry, id, peer, await body<RenewRequest>(c)),
+    )
   })
 
   const identity = () =>
-    ca.identity(endpointName(registry.deployment), 'server', ENDPOINT_CERT_DAYS, {
-      dns: options.names.dns,
-      ips: options.names.ips,
-    })
+    ca.identity(
+      endpointName(registry.deployment),
+      'server',
+      ENDPOINT_CERT_DAYS,
+      {
+        dns: options.names.dns,
+        ips: options.names.ips,
+      },
+    )
   const first = await identity()
   const connections = new Set<TLSSocket>()
-  const http = createHttpServer(getRequestListener(app.fetch, { overrideGlobalObjects: false }))
+  const http = createHttpServer(
+    getRequestListener(app.fetch, { overrideGlobalObjects: false }),
+  )
   // Bun's HTTPS compatibility socket omits peer-certificate access. A real TLS socket
   // handed to the HTTP parser preserves CA verification and the node's certificate identity.
   const server = createTlsServer(
@@ -206,7 +249,9 @@ export async function startNodeEndpoint(options: NodeEndpointOptions): Promise<{
           ca: [ca.pem],
         }),
       )
-      .catch((error) => console.error('fleet: the node endpoint kept its certificate', error))
+      .catch((error) =>
+        console.error('fleet: the node endpoint kept its certificate', error),
+      )
   }, DAY_MS)
   renewal.unref()
 
@@ -227,7 +272,10 @@ export async function startNodeEndpoint(options: NodeEndpointOptions): Promise<{
       heartbeats: stats.heartbeats,
       refused: stats.refused,
       maxMs: Math.round(stats.maxMs * 10) / 10,
-      meanMs: stats.heartbeats === 0 ? 0 : Math.round((stats.totalMs / stats.heartbeats) * 10) / 10,
+      meanMs:
+        stats.heartbeats === 0
+          ? 0
+          : Math.round((stats.totalMs / stats.heartbeats) * 10) / 10,
     }),
     stop: async () => {
       clearInterval(renewal)

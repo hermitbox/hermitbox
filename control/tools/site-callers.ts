@@ -21,9 +21,16 @@ import { MINUTE_MS } from '../src/durations.ts'
 import { HERMITBOX_VERSION } from '../src/generated/release.ts'
 import { WELCOME_IMAGE } from '../src/welcome-examples.ts'
 
-type Block = { file: string; id: string; codes: Array<{ language: string; code: string }> }
+type Block = {
+  file: string
+  id: string
+  codes: Array<{ language: string; code: string }>
+}
 const mcpEnvironmentNames = ['HERMITBOX_API_URL', 'HERMITBOX_API_KEY'] as const
-const mcpProgram = { command: z.literal('hermitbox'), args: z.tuple([z.literal('mcp')]) }
+const mcpProgram = {
+  command: z.literal('hermitbox'),
+  args: z.tuple([z.literal('mcp')]),
+}
 
 export function siteMcpConfiguration(
   id: string,
@@ -31,9 +38,11 @@ export function siteMcpConfiguration(
   code: string,
   environment: NodeJS.ProcessEnv,
 ) {
-  if (!mcpPages.includes(id)) throw new Error('Unsupported MCP client configuration')
+  if (!mcpPages.includes(id))
+    throw new Error('Unsupported MCP client configuration')
   const codex = id === 'integrations/codex'
-  if (language !== (codex ? 'toml' : 'json')) throw new Error('MCP configuration language drift')
+  if (language !== (codex ? 'toml' : 'json'))
+    throw new Error('MCP configuration language drift')
   if (codex) {
     z.strictObject({
       mcp_servers: z.strictObject({
@@ -42,7 +51,9 @@ export function siteMcpConfiguration(
           env_vars: z
             .array(z.enum(mcpEnvironmentNames))
             .length(mcpEnvironmentNames.length)
-            .refine((names) => new Set(names).size === mcpEnvironmentNames.length),
+            .refine(
+              (names) => new Set(names).size === mcpEnvironmentNames.length,
+            ),
         }),
       }),
     }).parse(Bun.TOML.parse(code))
@@ -61,10 +72,15 @@ export function siteMcpConfiguration(
       id === 'integrations/vscode'
         ? z.strictObject({ ...program, tools: z.tuple([z.literal('*')]) })
         : z.strictObject(program)
-    z.strictObject({ mcpServers: z.strictObject({ hermitbox: server }) }).parse(JSON.parse(code))
+    z.strictObject({ mcpServers: z.strictObject({ hermitbox: server }) }).parse(
+      JSON.parse(code),
+    )
   }
   const env = Object.fromEntries(
-    mcpEnvironmentNames.map((name) => [name, z.string().min(1).parse(environment[name])]),
+    mcpEnvironmentNames.map((name) => [
+      name,
+      z.string().min(1).parse(environment[name]),
+    ]),
   )
   return { command: 'hermitbox', args: ['mcp'], env }
 }
@@ -133,11 +149,17 @@ export async function runSiteCallers(options: {
     const stdout = actionMask
       ? captured
           .split('\n')
-          .map((line) => (line === `::add-mask::${key}` ? '::add-mask::[redacted]' : line))
+          .map((line) =>
+            line === `::add-mask::${key}` ? '::add-mask::[redacted]' : line,
+          )
           .join('\n')
       : captured
-    if (stdout.includes(key) || stderr.includes(key)) throw new Error('Caller exposed its project key')
-    if (status) throw new Error(`Site caller failed: ${activeGuide}; ${command[0]}; status ${status}`)
+    if (stdout.includes(key) || stderr.includes(key))
+      throw new Error('Caller exposed its project key')
+    if (status)
+      throw new Error(
+        `Site caller failed: ${activeGuide}; ${command[0]}; status ${status}`,
+      )
     return stdout
   }
   const node = async (code: string) =>
@@ -149,19 +171,26 @@ export async function runSiteCallers(options: {
     ])
   try {
     symlinkSync(resolve(options.cli), join(temporary, 'hermitbox'))
-    const blocks: Block[] = JSON.parse(readFileSync('site/.build/connect.json', 'utf8'))
+    const blocks: Block[] = JSON.parse(
+      readFileSync('site/.build/connect.json', 'utf8'),
+    )
     if (!blocks.length) throw new Error('No extracted connect blocks')
     for (const guide of blocks) {
       activeGuide = guide.file
       const block = guide.codes[0]
-      if (guide.codes.length !== 1 || !block) throw new Error(`Unexecuted caller blocks: ${guide.file}`)
+      if (guide.codes.length !== 1 || !block)
+        throw new Error(`Unexecuted caller blocks: ${guide.file}`)
       let output: string
       if (guide.id === 'guides/webhooks') {
         if (block.language !== 'ts') throw new Error('Webhook language drift')
         output = await node(block.code)
         const file = webhookFile
-        if (statSync(file).mode & 0o077) throw new Error('Webhook secret file is public')
-        const registration = JSON.parse(readFileSync(file, 'utf8')) as { id: string; secret: string }
+        if (statSync(file).mode & 0o077)
+          throw new Error('Webhook secret file is public')
+        const registration = JSON.parse(readFileSync(file, 'utf8')) as {
+          id: string
+          secret: string
+        }
         if (
           !registration.id ||
           !registration.secret ||
@@ -173,7 +202,8 @@ export async function runSiteCallers(options: {
         } finally {
           await run(['hermitbox', 'webhook', 'rm', registration.id])
         }
-        if (!output.includes('Webhook registered')) throw new Error('Webhook block did not finish')
+        if (!output.includes('Webhook registered'))
+          throw new Error('Webhook block did not finish')
       } else if (guide.id === 'integrations/rivet-harness') {
         if (block.language !== 'ts') throw new Error('Provider language drift')
         output = await node(`${block.code}
@@ -191,15 +221,26 @@ try {
       } else if (guide.id === 'get-started/typescript') {
         if (block.language !== 'ts') throw new Error('Backend language drift')
         output = await node(block.code)
-      } else if (block.language === 'python' && guide.id === 'get-started/python') {
+      } else if (
+        block.language === 'python' &&
+        guide.id === 'get-started/python'
+      ) {
         output = await run([options.python, '-'], block.code)
-      } else if (block.language === 'sh' && ['get-started/cli', 'get-started/http'].includes(guide.id)) {
+      } else if (
+        block.language === 'sh' &&
+        ['get-started/cli', 'get-started/http'].includes(guide.id)
+      ) {
         output = await run(['sh', '-c', block.code])
         if (guide.id === 'get-started/http' && !JSON.parse(output).defaults)
           throw new Error('HTTP block did not read the project')
-      } else if (guide.id === 'integrations/github-actions' && block.language === 'yaml') {
+      } else if (
+        guide.id === 'integrations/github-actions' &&
+        block.language === 'yaml'
+      ) {
         const step = siteActionStep(block.code)
-        const action = Bun.YAML.parse(readFileSync('action/action.yml', 'utf8')) as {
+        const action = Bun.YAML.parse(
+          readFileSync('action/action.yml', 'utf8'),
+        ) as {
           runs: { steps: Array<{ run: string }> }
         }
         writeFileSync(
@@ -224,13 +265,23 @@ try {
           true,
         )
       } else if (mcpPages.includes(guide.id)) {
-        const config = siteMcpConfiguration(guide.id, block.language, block.code, environment)
+        const config = siteMcpConfiguration(
+          guide.id,
+          block.language,
+          block.code,
+          environment,
+        )
         output = await run(
           [process.execPath, 'cli/src/hosting-mcp-check.ts'],
           JSON.stringify({ mcpServers: { hermitbox: config } }),
-          { ...environment, HERMITBOX_API_URL: undefined, HERMITBOX_API_KEY: undefined },
+          {
+            ...environment,
+            HERMITBOX_API_URL: undefined,
+            HERMITBOX_API_KEY: undefined,
+          },
         )
-      } else throw new Error(`No live executor for ${guide.file}: ${block.language}`)
+      } else
+        throw new Error(`No live executor for ${guide.file}: ${block.language}`)
       if (
         !['get-started/http', 'guides/webhooks'].includes(guide.id) &&
         !output.split('\n').some((line) => line.trim() === 'hello')

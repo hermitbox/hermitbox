@@ -5,5 +5,6 @@ import { configureHostRuntime } from '../../cli/src/up-host.ts'
 
 await configureHostRuntime(async (args) => {
   const child = Bun.spawn(args, { stdout: 'inherit', stderr: 'inherit' })
-  if (await child.exited) throw new Error('Production host runtime setup failed')
+  if (await child.exited)
+    throw new Error('Production host runtime setup failed')
 })

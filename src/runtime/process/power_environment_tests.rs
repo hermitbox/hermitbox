@@ -11,7 +11,10 @@ fn dynamic_fixture(root: &std::path::Path) -> (PathBuf, PathBuf) {
     let source = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/process-loader.c");
     let program = root.join("owned-agent");
     let library = root.join("owned-loader.so");
-    for (output, arguments) in [(&program, vec!["-DHERMITBOX_LOADER_PROGRAM"]), (&library, vec!["-fPIC", "-shared"])] {
+    for (output, arguments) in [
+        (&program, vec!["-DHERMITBOX_LOADER_PROGRAM"]),
+        (&library, vec!["-fPIC", "-shared"]),
+    ] {
         let result = Command::new("cc")
             .env_clear()
             .env("PATH", "/usr/bin:/bin")
@@ -21,7 +24,11 @@ fn dynamic_fixture(root: &std::path::Path) -> (PathBuf, PathBuf) {
             .arg(output)
             .output()
             .unwrap();
-        assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
     }
     (program, library)
 }
@@ -88,7 +95,10 @@ fn isolated_descriptors() -> bool {
     true
 }
 
-#[expect(unsafe_code, reason = "Only this isolated owned test process creates and inherits its own pipe")]
+#[expect(
+    unsafe_code,
+    reason = "Only this isolated owned test process creates and inherits its own pipe"
+)]
 fn ambient_descriptors(root: &std::path::Path) -> Vec<OwnedFd> {
     let mut pipe = [-1; 2];
     // SAFETY: pipe2 initializes both valid descriptors on success, and each is owned once.
@@ -106,7 +116,9 @@ fn ambient_descriptors(root: &std::path::Path) -> Vec<OwnedFd> {
 fn check_descriptors(command: &mut Command, ambient: &[OwnedFd], held: &[OwnedFd]) {
     command.arg("--verify-descriptors");
     for descriptor in ambient {
-        command.arg(descriptor.as_raw_fd().to_string()).arg("closed");
+        command
+            .arg(descriptor.as_raw_fd().to_string())
+            .arg("closed");
     }
     for descriptor in held {
         command.arg(descriptor.as_raw_fd().to_string()).arg("open");
@@ -129,15 +141,25 @@ fn kernel_policy_selects_the_versioned_supervisor_argument() {
             pins: root.path().join("pins"),
             delegated: false,
         },
-        Served { ports: 42000..=42999, api_port: 7443 },
+        Served {
+            ports: 42000..=42999,
+            api_port: 7443,
+        },
         &runtime.state.root,
     ));
-    for (policy, expected) in
-        [(None, hermitbox_agent::process_environment::ARGUMENT), (Some(network), "--process-network-environment-v1-fd")]
-    {
+    for (policy, expected) in [
+        (None, hermitbox_agent::process_environment::ARGUMENT),
+        (Some(network), "--process-network-environment-v1-fd"),
+    ] {
         runtime.network = policy;
         let (command, _held) = runtime.launch_command(&entry, None, false).unwrap();
-        assert_eq!(command.get_args().next().and_then(|argument| argument.to_str()), Some(expected));
+        assert_eq!(
+            command
+                .get_args()
+                .next()
+                .and_then(|argument| argument.to_str()),
+            Some(expected)
+        );
     }
 }
 
@@ -159,43 +181,89 @@ fn guest_loader_values_are_private_data_and_host_bootstrap_overrides_win() {
     let mut spec = spec(&data, &binary);
     spec.env = vec![
         ("LD_PRELOAD".into(), library.to_string_lossy().into_owned()),
-        ("HERMITBOX_TEST_LOADER_MARKER".into(), marker.to_string_lossy().into_owned()),
+        (
+            "HERMITBOX_TEST_LOADER_MARKER".into(),
+            marker.to_string_lossy().into_owned(),
+        ),
         ("APP_VALUE".into(), "owned-value".into()),
         ("OWNED_BOOTSTRAP".into(), "owned-private-value".into()),
-        (hermitbox_agent::process_policy::POLICY_ENV.into(), "guest-policy-must-not-win".into()),
+        (
+            hermitbox_agent::process_policy::POLICY_ENV.into(),
+            "guest-policy-must-not-win".into(),
+        ),
     ];
-    assert!(Command::new(&binary).env_clear().envs(spec.env.iter().cloned()).status().unwrap().success());
-    assert!(marker.exists(), "the real loader control must execute its constructor");
+    assert!(
+        Command::new(&binary)
+            .env_clear()
+            .envs(spec.env.iter().cloned())
+            .status()
+            .unwrap()
+            .success()
+    );
+    assert!(
+        marker.exists(),
+        "the real loader control must execute its constructor"
+    );
     fs::remove_file(&marker).unwrap();
     runtime.create_entry(&spec).unwrap();
     let entry = runtime.entry(&spec.name).unwrap();
     let (mut command, held) = runtime.launch_command(&entry, None, false).unwrap();
     check_descriptors(&mut command, &ambient, &held);
-    let visible =
-        command.get_envs().filter_map(|(name, value)| value.map(|_| name.to_str().unwrap())).collect::<Vec<_>>();
+    let visible = command
+        .get_envs()
+        .filter_map(|(name, value)| value.map(|_| name.to_str().unwrap()))
+        .collect::<Vec<_>>();
     assert_eq!(visible, ["HOME", "PATH", "TERM", "TMPDIR"]);
-    let args = command.get_args().map(|value| value.to_str().unwrap()).collect::<Vec<_>>();
-    assert_eq!(args.first().copied(), Some(hermitbox_agent::process_environment::ARGUMENT));
+    let args = command
+        .get_args()
+        .map(|value| value.to_str().unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(
+        args.first().copied(),
+        Some(hermitbox_agent::process_environment::ARGUMENT)
+    );
     let number: i32 = args[1].parse().unwrap();
-    let socket = held.iter().find(|value| value.as_raw_fd() == number).unwrap();
+    let socket = held
+        .iter()
+        .find(|value| value.as_raw_fd() == number)
+        .unwrap();
     let resolved = frame(socket);
     assert_eq!(
         resolved.get("LD_PRELOAD"),
-        spec.env.iter().find(|(key, _)| key == "LD_PRELOAD").map(|(_, value)| value)
+        spec.env
+            .iter()
+            .find(|(key, _)| key == "LD_PRELOAD")
+            .map(|(_, value)| value)
     );
-    assert_eq!(resolved.get("APP_VALUE").map(String::as_str), Some("owned-value"));
-    assert_eq!(resolved.get("OWNED_BOOTSTRAP").map(String::as_str), Some("owned-private-value"));
+    assert_eq!(
+        resolved.get("APP_VALUE").map(String::as_str),
+        Some("owned-value")
+    );
+    assert_eq!(
+        resolved.get("OWNED_BOOTSTRAP").map(String::as_str),
+        Some("owned-private-value")
+    );
     let policy: serde_json::Value =
         serde_json::from_str(&resolved[hermitbox_agent::process_policy::POLICY_ENV]).unwrap();
     assert_eq!(policy["data"], data.to_string_lossy().as_ref());
     assert!(command.status().unwrap().success());
     for descriptor in &ambient {
-        assert_eq!(rustix::io::fcntl_getfd(descriptor).unwrap(), rustix::io::FdFlags::empty());
+        assert_eq!(
+            rustix::io::fcntl_getfd(descriptor).unwrap(),
+            rustix::io::FdFlags::empty()
+        );
     }
     for descriptor in &held {
-        assert!(rustix::io::fcntl_getfd(descriptor).unwrap().contains(rustix::io::FdFlags::CLOEXEC));
+        assert!(
+            rustix::io::fcntl_getfd(descriptor)
+                .unwrap()
+                .contains(rustix::io::FdFlags::CLOEXEC)
+        );
     }
-    assert!(!marker.exists(), "guest environment reached a trusted dynamic loader");
+    assert!(
+        !marker.exists(),
+        "guest environment reached a trusted dynamic loader"
+    );
 }
 
 #[test]
@@ -220,12 +288,23 @@ fn bootstrap_keeps_every_owned_listener_and_only_its_explicit_descriptors() {
     )
     .unwrap();
     assert_eq!(held.len(), 3);
-    hermitbox_agent::process_environment::inherit_only(&mut command, held.iter().map(AsRawFd::as_raw_fd).collect());
+    hermitbox_agent::process_environment::inherit_only(
+        &mut command,
+        held.iter().map(AsRawFd::as_raw_fd).collect(),
+    );
     check_descriptors(&mut command, &ambient, &held);
     let result = command.output().unwrap();
-    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
     for descriptor in &held {
-        assert!(rustix::io::fcntl_getfd(descriptor).unwrap().contains(rustix::io::FdFlags::CLOEXEC));
+        assert!(
+            rustix::io::fcntl_getfd(descriptor)
+                .unwrap()
+                .contains(rustix::io::FdFlags::CLOEXEC)
+        );
     }
 }
 
@@ -240,7 +319,10 @@ async fn old_agent_metadata_refuses_before_any_guest_environment_launch() {
     let mut spec = spec(&data, &binary);
     spec.env = vec![
         ("LD_PRELOAD".into(), library.to_string_lossy().into_owned()),
-        ("HERMITBOX_TEST_LOADER_MARKER".into(), marker.to_string_lossy().into_owned()),
+        (
+            "HERMITBOX_TEST_LOADER_MARKER".into(),
+            marker.to_string_lossy().into_owned(),
+        ),
     ];
     runtime.create_entry(&spec).unwrap();
     assert!(matches!(runtime.launch(&spec.name).await,

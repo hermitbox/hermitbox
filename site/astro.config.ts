@@ -18,8 +18,17 @@ export default defineConfig({
       customCss: ['./src/style.css'],
       // The design system, vendored unchanged under public/design-system/ (design-system.lock.json).
       head: [
-        { tag: 'link', attrs: { rel: 'stylesheet', href: `${base}design-system/tokens.css` } },
-        { tag: 'link', attrs: { rel: 'stylesheet', href: `${base}design-system/components/bundle.css` } },
+        {
+          tag: 'link',
+          attrs: { rel: 'stylesheet', href: `${base}design-system/tokens.css` },
+        },
+        {
+          tag: 'link',
+          attrs: {
+            rel: 'stylesheet',
+            href: `${base}design-system/components/bundle.css`,
+          },
+        },
       ],
       components: {
         Footer: './src/components/Footer.astro',
@@ -78,9 +87,15 @@ export default defineConfig({
           label: 'Guides',
           items: [
             { label: 'Run code', link: '/guides/code-interpreter/' },
-            { label: 'Browser and desktop', link: '/guides/browser-and-desktop/' },
+            {
+              label: 'Browser and desktop',
+              link: '/guides/browser-and-desktop/',
+            },
             { label: 'Virtual machines', link: '/guides/virtual-machines/' },
-            { label: 'Templates from code', link: '/guides/templates-from-code/' },
+            {
+              label: 'Templates from code',
+              link: '/guides/templates-from-code/',
+            },
             { label: 'Webhooks', link: '/guides/webhooks/' },
             { label: 'Docker clients', link: '/guides/docker-clients/' },
             { label: 'Add machines', link: '/guides/add-machines/' },
@@ -104,9 +119,15 @@ export default defineConfig({
             {
               label: 'Frameworks',
               items: [
-                { label: 'GitHub Actions', link: '/integrations/github-actions/' },
+                {
+                  label: 'GitHub Actions',
+                  link: '/integrations/github-actions/',
+                },
                 { label: 'Rivet', link: '/integrations/rivet/' },
-                { label: 'Rivet agent harness', link: '/integrations/rivet-harness/' },
+                {
+                  label: 'Rivet agent harness',
+                  link: '/integrations/rivet-harness/',
+                },
                 { label: 'agentOS', link: '/integrations/agentos/' },
               ],
             },
@@ -137,7 +158,10 @@ export default defineConfig({
             { label: 'MCP tools', link: '/reference/mcp/' },
             { label: 'Tiers in depth', link: '/reference/tiers/' },
             { label: 'Capabilities', link: '/reference/capabilities/' },
-            { label: 'Host capabilities', link: '/reference/host-capabilities/' },
+            {
+              label: 'Host capabilities',
+              link: '/reference/host-capabilities/',
+            },
             {
               label: 'Internals',
               collapsed: true,

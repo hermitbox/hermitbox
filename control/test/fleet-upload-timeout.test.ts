@@ -33,7 +33,11 @@ test.skipIf(!hasDatabase)(
     const ca = await testCa()
     const node = await enrollNode(db, ca, 'held-upload')
     const identity = await ca.identity(controlPlaneName('test'), 'client', 1)
-    const client = new FleetClient({ caPem: ca.pem, ...identity }, 'test', SECOND_MS)
+    const client = new FleetClient(
+      { caPem: ca.pem, ...identity },
+      'test',
+      SECOND_MS,
+    )
     const nodes = new Nodes(store)
     const sockets = new Set<TLSSocket>()
     let requests = 0
@@ -48,7 +52,9 @@ test.skipIf(!hasDatabase)(
       request.on('end', async () => {
         const body = JSON.parse(Buffer.concat(chunks).toString())
         destinations.push(new URL(body.url).pathname)
-        const sent = await nodes.call(nodeAddress, 'POST', request.url ?? '', { body })
+        const sent = await nodes.call(nodeAddress, 'POST', request.url ?? '', {
+          body,
+        })
         if (++requests === 1) {
           // The mutation happened. No acknowledgement arrives, so resending it is unsafe.
           received()
@@ -73,7 +79,10 @@ test.skipIf(!hasDatabase)(
       },
     )
     await new Promise<void>((resolve) => tls.listen(0, '127.0.0.1', resolve))
-    const nodeAddress = { id: node.id, apiAddress: `127.0.0.1:${(tls.address() as AddressInfo).port}` }
+    const nodeAddress = {
+      id: node.id,
+      apiAddress: `127.0.0.1:${(tls.address() as AddressInfo).port}`,
+    }
     await db.execute(
       sql`UPDATE fleet_nodes SET api_address = ${nodeAddress.apiAddress} WHERE id = ${node.id}`,
     )
@@ -104,19 +113,34 @@ test.skipIf(!hasDatabase)(
     await db.execute(sql`INSERT INTO fleet_archives
       (id, workload, purpose, epoch, node_id, local_id, status, consistency, captured_at)
       VALUES (${archive}, ${workload}, 'snapshot', 1, ${node.id}, ${archive}, 'local', 'stopped', now())`)
-    const handle = encodeSnapshot({ deployment: 'test', key: workload, archive, epoch: 1 })
+    const handle = encodeSnapshot({
+      deployment: 'test',
+      key: workload,
+      archive,
+      epoch: 1,
+    })
     const upload = transfers.upload(archive)
     let exported: ReturnType<Transfers['exportSnapshot']> | undefined
     let deadline: ReturnType<typeof setTimeout> | undefined
     try {
       await applied
-      expect(await archives.archiveOf(archive)).toMatchObject({ status: 'uploading' })
-      expect(store.objects.get(fleetStore.objectKey(workload, archive))).toEqual(nodes.archive)
-      exported = transfers.exportSnapshot(handle, await store.archiveTarget('foreign/copy'))
+      expect(await archives.archiveOf(archive)).toMatchObject({
+        status: 'uploading',
+      })
+      expect(
+        store.objects.get(fleetStore.objectKey(workload, archive)),
+      ).toEqual(nodes.archive)
+      exported = transfers.exportSnapshot(
+        handle,
+        await store.archiveTarget('foreign/copy'),
+      )
       const completed = Promise.all([upload, exported])
       const expired = new Promise<never>((_, reject) => {
         deadline = setTimeout(
-          () => reject(new Error('Export is still waiting on the unacknowledged upload')),
+          () =>
+            reject(
+              new Error('Export is still waiting on the unacknowledged upload'),
+            ),
           5 * SECOND_MS,
         )
       })
@@ -124,7 +148,10 @@ test.skipIf(!hasDatabase)(
       expect(status).toBe('failed')
       expect(result.sizeBytes).toBe(nodes.archive.length)
       expect(store.objects.get('foreign/copy')).toEqual(nodes.archive)
-      expect(await archives.archiveOf(archive)).toMatchObject({ status: 'local', attempts: 1 })
+      expect(await archives.archiveOf(archive)).toMatchObject({
+        status: 'local',
+        attempts: 1,
+      })
       expect(requests).toBe(2)
       expect(destinations).toEqual([
         `/${encodeURIComponent(fleetStore.objectKey(workload, archive))}`,

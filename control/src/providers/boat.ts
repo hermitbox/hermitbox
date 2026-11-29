@@ -22,8 +22,10 @@ import {
 
 type Sandbox = components['schemas']['Sandbox']
 type Command = components['schemas']['CommandResponse']
-const DEFAULT_COMMAND_SECONDS = contract.components.schemas.CommandRequest.properties.timeoutSeconds.default
-const MAX_COMMAND_SECONDS = contract.components.schemas.CommandRequest.properties.timeoutSeconds.maximum
+const DEFAULT_COMMAND_SECONDS =
+  contract.components.schemas.CommandRequest.properties.timeoutSeconds.default
+const MAX_COMMAND_SECONDS =
+  contract.components.schemas.CommandRequest.properties.timeoutSeconds.maximum
 export class BoatProvider implements Provider {
   readonly name = 'boat'
   readonly managed = true
@@ -39,7 +41,11 @@ export class BoatProvider implements Provider {
       send?: typeof fetch
     },
   ) {
-    this.client = new ProviderClient(contract.servers[0]?.url ?? '', options.token, options.send)
+    this.client = new ProviderClient(
+      contract.servers[0]?.url ?? '',
+      options.token,
+      options.send,
+    )
   }
   private host(s: Sandbox): Host {
     return {
@@ -62,22 +68,43 @@ export class BoatProvider implements Provider {
         sandboxes: Sandbox[]
         pageInfo?: { hasMore?: boolean; nextCursor?: string | null }
       }>(`/sandboxes?${query}`)
-      hosts.push(...response.sandboxes.filter((s) => s.state !== 'cancelled').map((s) => this.host(s)))
-      cursor = response.pageInfo?.hasMore ? (response.pageInfo.nextCursor ?? undefined) : undefined
+      hosts.push(
+        ...response.sandboxes
+          .filter((s) => s.state !== 'cancelled')
+          .map((s) => this.host(s)),
+      )
+      cursor = response.pageInfo?.hasMore
+        ? (response.pageInfo.nextCursor ?? undefined)
+        : undefined
     } while (cursor)
     return hosts
   }
   private command(id: string, command: string, timeoutSeconds: number) {
-    return this.client.request<Command>(`/sandboxes/${encodeURIComponent(id)}/commands`, 'POST', {
-      command,
-      timeoutSeconds,
-    })
+    return this.client.request<Command>(
+      `/sandboxes/${encodeURIComponent(id)}/commands`,
+      'POST',
+      {
+        command,
+        timeoutSeconds,
+      },
+    )
   }
-  async acquire(region: string, shape: Shape, key: string, bootstrap: Bootstrap) {
+  async acquire(
+    region: string,
+    shape: Shape,
+    key: string,
+    bootstrap: Bootstrap,
+  ) {
     if (region !== this.options.region)
-      throw new ProviderError('refused', 'Boat has no requested geographic region selector')
+      throw new ProviderError(
+        'refused',
+        'Boat has no requested geographic region selector',
+      )
     if (!this.options.networkSetup || !this.options.privateAddressCommand)
-      throw new ProviderError('refused', 'Boat needs private-network configuration before renting')
+      throw new ProviderError(
+        'refused',
+        'Boat needs private-network configuration before renting',
+      )
     let host = (await this.list()).find((h) => h.requestKey === key)
     if (!host) {
       const body: components['schemas']['CreateSandboxRequest'] = {
@@ -85,11 +112,19 @@ export class BoatProvider implements Provider {
         name: `hermitbox-${key}`,
         noEnv: true,
         ttlSeconds: null,
-        labels: { [DEPLOYMENT_LABEL]: this.options.deployment, [ACQUIRE_LABEL]: key },
+        labels: {
+          [DEPLOYMENT_LABEL]: this.options.deployment,
+          [ACQUIRE_LABEL]: key,
+        },
       }
-      const response = await this.client.request<{ sandbox: Sandbox }>('/sandboxes', 'POST', body, {
-        'Idempotency-Key': key,
-      })
+      const response = await this.client.request<{ sandbox: Sandbox }>(
+        '/sandboxes',
+        'POST',
+        body,
+        {
+          'Idempotency-Key': key,
+        },
+      )
       host = this.host(response.sandbox)
     }
     await this.bootstrap(host, bootstrap, key)
@@ -127,36 +162,61 @@ export class BoatProvider implements Provider {
         DEFAULT_COMMAND_SECONDS,
       )
       if (prepared.exitCode !== 0)
-        throw new ProviderError('uncertain', 'Boat private bootstrap directory could not be prepared')
+        throw new ProviderError(
+          'uncertain',
+          'Boat private bootstrap directory could not be prepared',
+        )
       const body: components['schemas']['FileWriteRequest'] = {
         path,
         content: `set -eu\n${script}\n`,
         encoding: 'utf8',
       }
-      await this.client.request(`/sandboxes/${encodeURIComponent(host.id)}/files`, 'PUT', body)
+      await this.client.request(
+        `/sandboxes/${encodeURIComponent(host.id)}/files`,
+        'PUT',
+        body,
+      )
       const result = await this.command(
         host.id,
         `sudo install -d -m 0700 /var/lib/hermitbox-provider; sudo flock -x /var/lib/hermitbox-provider/bootstrap.lock sh ${shellQuote(path)}; result=$?; rm -f ${shellQuote(path)}; exit "$result"`,
         MAX_COMMAND_SECONDS,
       )
       if (result.exitCode !== 0)
-        throw new ProviderError('uncertain', 'Boat bootstrap command did not complete')
+        throw new ProviderError(
+          'uncertain',
+          'Boat bootstrap command did not complete',
+        )
     }
     await runFile(this.options.networkSetup)
-    const address = await this.command(host.id, this.options.privateAddressCommand, DEFAULT_COMMAND_SECONDS),
+    const address = await this.command(
+        host.id,
+        this.options.privateAddressCommand,
+        DEFAULT_COMMAND_SECONDS,
+      ),
       ip = address.stdout.trim()
     if (address.exitCode !== 0 || !privateIp(ip))
-      throw new ProviderError('uncertain', 'Boat did not report a configured private IP')
+      throw new ProviderError(
+        'uncertain',
+        'Boat did not report a configured private IP',
+      )
     host.address = ip
     await runFile(
-      bootstrapScript({ ...bootstrap, line: `${bootstrap.line} --address ${shellQuote(ip)}` }, key),
+      bootstrapScript(
+        { ...bootstrap, line: `${bootstrap.line} --address ${shellQuote(ip)}` },
+        key,
+      ),
     )
   }
 
   async release(host: Host, _key: string) {
-    await this.client.request(`/sandboxes/${encodeURIComponent(host.id)}`, 'DELETE', undefined, {
-      'X-Ascii-Confirm-Delete': host.id,
-    })
+    await this.client.request(
+      `/sandboxes/${encodeURIComponent(host.id)}`,
+      'DELETE',
+      undefined,
+      {
+        'X-Ascii-Confirm-Delete': host.id,
+      },
+    )
   }
   async shapes(region: string) {
     return region === this.options.region ? this.options.catalog : []

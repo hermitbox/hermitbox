@@ -16,7 +16,9 @@ for (const name of ['sqlite', 'duckdb']) {
     expect(plan.run?.join('\n')).toContain('app.py init')
     expect(plan.preview?.port).toBe(8000)
     if (name === 'duckdb') {
-      expect(plan.files['requirements.txt']).toMatch(/--hash=sha256:[a-f0-9]{64}/)
+      expect(plan.files['requirements.txt']).toMatch(
+        /--hash=sha256:[a-f0-9]{64}/,
+      )
       expect(plan.run?.join('\n')).toContain('--require-hashes')
     }
   })

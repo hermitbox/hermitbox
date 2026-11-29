@@ -14,7 +14,8 @@ use std::{
 pub(super) fn kill_exec_tree(pid: i32, container: &str) -> usize {
     let mut killed = 0;
     for target in descendants(pid, &children_by_parent()) {
-        let owned = std::fs::read_to_string(format!("/proc/{target}/cgroup")).is_ok_and(|c| c.contains(container));
+        let owned = std::fs::read_to_string(format!("/proc/{target}/cgroup"))
+            .is_ok_and(|c| c.contains(container));
         if owned
             && let Some(p) = rustix::process::Pid::from_raw(target)
             && rustix::process::kill_process(p, rustix::process::Signal::KILL).is_ok()
@@ -30,11 +31,23 @@ pub(super) fn children_by_parent() -> HashMap<i32, Vec<i32>> {
     let mut parents: HashMap<i32, Vec<i32>> = HashMap::new();
     if let Ok(entries) = std::fs::read_dir("/proc") {
         for entry in entries.filter_map(Result::ok) {
-            let Ok(child) = entry.file_name().to_string_lossy().parse::<i32>() else { continue };
-            let Ok(stat) = std::fs::read_to_string(format!("/proc/{child}/stat")) else { continue };
+            let Ok(child) = entry.file_name().to_string_lossy().parse::<i32>() else {
+                continue;
+            };
+            let Ok(stat) = std::fs::read_to_string(format!("/proc/{child}/stat")) else {
+                continue;
+            };
             // The command name is parenthesised and may hold spaces; fields resume after ')'.
-            let Some(after) = stat.rfind(')').map(|i| &stat[i + 1..]) else { continue };
-            let Some(ppid) = after.split_whitespace().nth(1).and_then(|p| p.parse::<i32>().ok()) else { continue };
+            let Some(after) = stat.rfind(')').map(|i| &stat[i + 1..]) else {
+                continue;
+            };
+            let Some(ppid) = after
+                .split_whitespace()
+                .nth(1)
+                .and_then(|p| p.parse::<i32>().ok())
+            else {
+                continue;
+            };
             parents.entry(ppid).or_default().push(child);
         }
     }
@@ -60,14 +73,24 @@ pub(super) fn descendants(root: i32, children: &HashMap<i32, Vec<i32>>) -> Vec<i
 }
 
 pub(super) async fn peer(socket: &str) -> Result<u32, String> {
-    let stream = tokio::time::timeout(crate::runtime::ENGINE_PROBE_TIMEOUT, tokio::net::UnixStream::connect(socket))
-        .await
-        .map_err(|_| visibility("the engine peer timed out"))?
-        .map_err(|_| visibility("the engine peer is unavailable"))?;
-    let credentials = stream.peer_cred().map_err(|_| visibility("the peer identity is unavailable"))?;
-    let pid = credentials.pid().filter(|pid| *pid > 0).ok_or_else(|| visibility("the engine PID is not visible"))?;
+    let stream = tokio::time::timeout(
+        crate::runtime::ENGINE_PROBE_TIMEOUT,
+        tokio::net::UnixStream::connect(socket),
+    )
+    .await
+    .map_err(|_| visibility("the engine peer timed out"))?
+    .map_err(|_| visibility("the engine peer is unavailable"))?;
+    let credentials = stream
+        .peer_cred()
+        .map_err(|_| visibility("the peer identity is unavailable"))?;
+    let pid = credentials
+        .pid()
+        .filter(|pid| *pid > 0)
+        .ok_or_else(|| visibility("the engine PID is not visible"))?;
     if !single_pid_namespace(pid) || !single_pid_namespace(rustix::process::getpid().as_raw_pid()) {
-        return Err(visibility("the engine and node do not share visible host PIDs"));
+        return Err(visibility(
+            "the engine and node do not share visible host PIDs",
+        ));
     }
     if !unique_uid(credentials.uid()) {
         return Err(visibility("the engine peer UID is unmapped or ambiguous"));
@@ -84,18 +107,25 @@ fn visibility(reason: &str) -> String {
 fn unique_uid(uid: u32) -> bool {
     // user_namespaces(7): unmapped identities use overflowuid. Do not equate that alias
     // with an engine owner unless every valid UID is mapped identically for this reader.
-    let overflow =
-        std::fs::read_to_string("/proc/sys/kernel/overflowuid").ok().and_then(|value| value.trim().parse::<u32>().ok());
+    let overflow = std::fs::read_to_string("/proc/sys/kernel/overflowuid")
+        .ok()
+        .and_then(|value| value.trim().parse::<u32>().ok());
     if overflow.is_none() {
         return false;
     }
     if overflow != Some(uid) {
         return true;
     }
-    let Some(map) = std::fs::read_to_string("/proc/self/uid_map").ok() else { return false };
+    let Some(map) = std::fs::read_to_string("/proc/self/uid_map").ok() else {
+        return false;
+    };
     let rows = map
         .lines()
-        .map(|line| line.split_whitespace().map(str::parse::<u64>).collect::<Result<Vec<_>, _>>())
+        .map(|line| {
+            line.split_whitespace()
+                .map(str::parse::<u64>)
+                .collect::<Result<Vec<_>, _>>()
+        })
         .collect::<Result<Vec<_>, _>>();
     rows.is_ok_and(|rows| rows == [vec![0, 0, u64::from(u32::MAX)]])
 }
@@ -103,12 +133,17 @@ fn unique_uid(uid: u32) -> bool {
 fn single_pid_namespace(pid: i32) -> bool {
     // proc_pid_status(5): NSpid lists identifiers from the procfs mount's PID namespace inward.
     // A single matching identifier for both processes establishes the same visible PID space.
-    std::fs::read_to_string(format!("/proc/{pid}/status")).ok().is_some_and(|text| {
-        text.lines().find_map(|line| line.strip_prefix("NSpid:")).is_some_and(|value| {
-            let mut values = value.split_whitespace();
-            values.next().and_then(|v| v.parse::<i32>().ok()) == Some(pid) && values.next().is_none()
+    std::fs::read_to_string(format!("/proc/{pid}/status"))
+        .ok()
+        .is_some_and(|text| {
+            text.lines()
+                .find_map(|line| line.strip_prefix("NSpid:"))
+                .is_some_and(|value| {
+                    let mut values = value.split_whitespace();
+                    values.next().and_then(|v| v.parse::<i32>().ok()) == Some(pid)
+                        && values.next().is_none()
+                })
         })
-    })
 }
 
 pub(super) struct Held {
@@ -123,15 +158,24 @@ impl Held {
             return None;
         }
         let value = Pid::from_raw(pid)?;
-        let held = Self { pid, fd: pidfd_open(value, PidfdFlags::empty()).ok()?, frozen: false };
+        let held = Self {
+            pid,
+            fd: pidfd_open(value, PidfdFlags::empty()).ok()?,
+            frozen: false,
+        };
         held.alive().then_some(held)
     }
     pub(super) fn alive(&self) -> bool {
         // proc_pid_fdinfo(5): a pidfd reports Pid -1 after its process exits. The descriptor,
         // rather than a reusable numeric PID, remains the authority for every signal.
-        std::fs::read_to_string(format!("/proc/self/fdinfo/{}", self.fd.as_raw_fd())).ok().and_then(|text| {
-            text.lines().find_map(|line| line.strip_prefix("Pid:")).and_then(|value| value.trim().parse::<i32>().ok())
-        }) == Some(self.pid)
+        std::fs::read_to_string(format!("/proc/self/fdinfo/{}", self.fd.as_raw_fd()))
+            .ok()
+            .and_then(|text| {
+                text.lines()
+                    .find_map(|line| line.strip_prefix("Pid:"))
+                    .and_then(|value| value.trim().parse::<i32>().ok())
+            })
+            == Some(self.pid)
     }
     pub(super) fn freeze(&mut self) -> bool {
         if !self.frozen {
@@ -144,7 +188,10 @@ impl Held {
             && self.alive()
             && std::fs::read_to_string(format!("/proc/{}/stat", self.pid))
                 .ok()
-                .and_then(|text| text.rsplit_once(") ").map(|(_, fields)| fields.starts_with(['T', 't'])))
+                .and_then(|text| {
+                    text.rsplit_once(") ")
+                        .map(|(_, fields)| fields.starts_with(['T', 't']))
+                })
                 .unwrap_or(false)
     }
     pub(super) fn kill(&mut self) -> bool {
@@ -163,7 +210,9 @@ impl Drop for Held {
 }
 
 pub(super) fn process_tree(root: i32) -> std::collections::BTreeSet<i32> {
-    descendants(root, &children_by_parent()).into_iter().collect()
+    descendants(root, &children_by_parent())
+        .into_iter()
+        .collect()
 }
 
 pub(super) struct Namespace(File);
@@ -173,7 +222,11 @@ impl Namespace {
         // proc_pid_status(5): a private namespace's init is the final NSpid 1.
         // Its descriptor pins that namespace even after the numeric PID disappears.
         let status = std::fs::read_to_string(format!("/proc/{init}/status")).ok()?;
-        let pids = status.lines().find_map(|line| line.strip_prefix("NSpid:"))?.split_whitespace().collect::<Vec<_>>();
+        let pids = status
+            .lines()
+            .find_map(|line| line.strip_prefix("NSpid:"))?
+            .split_whitespace()
+            .collect::<Vec<_>>();
         if pids.len() < 2 || pids.last().copied() != Some("1") {
             return None;
         }
@@ -206,7 +259,9 @@ fn stamp(pid: i32) -> Option<Stamp> {
         .map(str::parse::<u32>)
         .collect::<Result<Vec<_>, _>>()
         .ok()?;
-    let [uid, effective, saved, filesystem] = uids.as_slice() else { return None };
+    let [uid, effective, saved, filesystem] = uids.as_slice() else {
+        return None;
+    };
     if uid != effective || uid != saved || uid != filesystem {
         return None;
     }
@@ -214,11 +269,17 @@ fn stamp(pid: i32) -> Option<Stamp> {
     let (_, fields) = stat.rsplit_once(") ")?;
     let fields = fields.split_whitespace().collect::<Vec<_>>();
     // proc_pid_stat(5): after field 2 (comm), field 4 is PPID and field 22 is starttime.
-    Some(Stamp { parent: fields.get(1)?.parse().ok()?, ticks: fields.get(19)?.parse().ok()?, uid: *uid })
+    Some(Stamp {
+        parent: fields.get(1)?.parse().ok()?,
+        ticks: fields.get(19)?.parse().ok()?,
+        uid: *uid,
+    })
 }
 
 pub(super) fn shim_owned(pid: i32, owner: u32, container: &str) -> bool {
-    let Some(first) = stamp(pid) else { return false };
+    let Some(first) = stamp(pid) else {
+        return false;
+    };
     // Docker's nonzero workload UID cannot map to the engine's namespace-root owner.
     // A workload cannot forge that distinct host identity by changing its argv.
     if first.uid == owner {
@@ -228,12 +289,16 @@ pub(super) fn shim_owned(pid: i32, owner: u32, container: &str) -> bool {
     let mut seen = std::collections::BTreeSet::new();
     let mut chain = Vec::new();
     while current > 1 && seen.insert(current) {
-        let Some(identity) = stamp(current) else { return false };
+        let Some(identity) = stamp(current) else {
+            return false;
+        };
         let parent = identity.parent;
         let owned = identity.uid == owner && shim_argument(current, container);
         chain.push((current, identity));
         if owned {
-            return chain.iter().all(|(pid, saved)| stamp(*pid).as_ref() == Some(saved));
+            return chain
+                .iter()
+                .all(|(pid, saved)| stamp(*pid).as_ref() == Some(saved));
         }
         current = parent;
     }
@@ -243,10 +308,13 @@ pub(super) fn shim_owned(pid: i32, owner: u32, container: &str) -> bool {
 fn shim_argument(pid: i32, container: &str) -> bool {
     // containerd v2.4.2 pkg/shim/shim.go registers the task ID as the id command-line flag.
     const TASK_ID_OPTION: &[u8] = b"-id";
-    std::fs::read(format!("/proc/{pid}/cmdline")).ok().is_some_and(|bytes| {
-        let args = bytes.split(|b| *b == 0).collect::<Vec<_>>();
-        args.windows(2).any(|pair| pair[0] == TASK_ID_OPTION && pair[1] == container.as_bytes())
-    })
+    std::fs::read(format!("/proc/{pid}/cmdline"))
+        .ok()
+        .is_some_and(|bytes| {
+            let args = bytes.split(|b| *b == 0).collect::<Vec<_>>();
+            args.windows(2)
+                .any(|pair| pair[0] == TASK_ID_OPTION && pair[1] == container.as_bytes())
+        })
 }
 
 pub(super) enum Ownership {
@@ -256,7 +324,10 @@ pub(super) enum Ownership {
 impl Ownership {
     pub(super) fn capture(init: i32, uid: u32, container: &str, docker: bool) -> Option<Self> {
         Namespace::capture(init).map(Self::Namespace).or_else(|| {
-            (docker && shim_owned(init, uid, container)).then(|| Self::Shim { uid, container: container.into() })
+            (docker && shim_owned(init, uid, container)).then(|| Self::Shim {
+                uid,
+                container: container.into(),
+            })
         })
     }
     pub(super) fn owns(&self, pid: i32) -> bool {
@@ -275,7 +346,11 @@ mod kernel_tests {
 
     fn idle_child(container: Option<&str>) -> Child {
         let mut command = Command::new("sh");
-        command.args(["-c", "read -r input"]).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null());
+        command
+            .args(["-c", "read -r input"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
         if let Some(container) = container {
             command.args(["-id", container]);
         }
@@ -289,7 +364,11 @@ mod kernel_tests {
         let mut process = Held::capture(child.id() as i32).unwrap();
         let uid = rustix::process::geteuid().as_raw();
         assert!(!shim_owned(process.pid, uid, &container));
-        assert!(!shim_owned(process.pid, uid.checked_add(1).unwrap(), &container));
+        assert!(!shim_owned(
+            process.pid,
+            uid.checked_add(1).unwrap(),
+            &container
+        ));
         assert!(
             Namespace::capture(process.pid).is_none(),
             "forged argv cannot make a host process a private namespace init"

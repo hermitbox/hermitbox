@@ -57,9 +57,14 @@ impl ReleaseKeys {
         #[cfg(debug_assertions)]
         let mut keys = keys;
         #[cfg(debug_assertions)]
-        if let Some(path) = std::env::var_os("HERMITBOXD_TEST_RELEASE_KEY").filter(|p| !p.is_empty()) {
+        if let Some(path) =
+            std::env::var_os("HERMITBOXD_TEST_RELEASE_KEY").filter(|p| !p.is_empty())
+        {
             let path = std::path::PathBuf::from(path);
-            match std::fs::read(&path).map_err(|e| e.to_string()).and_then(|pem| Self::from_pem(&pem)) {
+            match std::fs::read(&path)
+                .map_err(|e| e.to_string())
+                .and_then(|pem| Self::from_pem(&pem))
+            {
                 Ok(test) => keys.0.extend(test.0),
                 Err(e) => {
                     tracing::warn!(error = %e, path = %path.display(), "HERMITBOXD_TEST_RELEASE_KEY taken as no key")
@@ -85,24 +90,34 @@ impl ReleaseKeys {
     /// Whether `signature`, in hex, is one of these keys' over `statement`: ML-DSA-65's
     /// pure signature with an empty context, as Bun's `crypto.sign(null, …)` makes one.
     fn signed(&self, statement: &str, signature: &str) -> bool {
-        let Ok(signature) = hex::decode(signature) else { return false };
-        let Ok(signature) = Signature::<MlDsa65>::try_from(signature.as_slice()) else { return false };
-        self.0.iter().any(|key| key.verify(statement.as_bytes(), &signature).is_ok())
+        let Ok(signature) = hex::decode(signature) else {
+            return false;
+        };
+        let Ok(signature) = Signature::<MlDsa65>::try_from(signature.as_slice()) else {
+            return false;
+        };
+        self.0
+            .iter()
+            .any(|key| key.verify(statement.as_bytes(), &signature).is_ok())
     }
 }
 
 /// The ML-DSA-65 key `spki` holds, or why it holds none: a key of another algorithm is named, as
 /// const-oid's registry names its object identifier.
 fn ml_dsa_65(spki: &[u8]) -> Result<VerifyingKey<MlDsa65>, String> {
-    let info = SubjectPublicKeyInfoRef::from_der(spki).map_err(|e| format!("not a SubjectPublicKeyInfo: {e}"))?;
+    let info = SubjectPublicKeyInfoRef::from_der(spki)
+        .map_err(|e| format!("not a SubjectPublicKeyInfo: {e}"))?;
     let wanted = MlDsa65::ALGORITHM_IDENTIFIER.oid;
     let oid = info.algorithm.oid;
     if oid != wanted {
-        let name = DB.by_oid(&oid).map_or_else(|| oid.to_string(), str::to_owned);
+        let name = DB
+            .by_oid(&oid)
+            .map_or_else(|| oid.to_string(), str::to_owned);
         let ml_dsa_65 = DB.by_oid(&wanted).unwrap_or("ML-DSA-65");
         return Err(format!("a PUBLIC KEY of {name}, not {ml_dsa_65}"));
     }
-    VerifyingKey::try_from(info).map_err(|e: spki::Error| format!("not an ML-DSA-65 PUBLIC KEY: {e}"))
+    VerifyingKey::try_from(info)
+        .map_err(|e: spki::Error| format!("not an ML-DSA-65 PUBLIC KEY: {e}"))
 }
 
 /// What a release's signature signs (module docs). None for a version or a sha256 that could be
@@ -110,7 +125,12 @@ fn ml_dsa_65(spki: &[u8]) -> Result<VerifyingKey<MlDsa65>, String> {
 pub(crate) fn statement(version: &str, sha256: &str) -> Option<String> {
     let word = !version.is_empty() && !version.chars().any(|c| c.is_whitespace() || c.is_control());
     let digest = sha256.len() == 64 && sha256.bytes().all(|b| b.is_ascii_hexdigit());
-    (word && digest).then(|| format!("hermitboxd release\n{version}\n{}\n", sha256.to_ascii_lowercase()))
+    (word && digest).then(|| {
+        format!(
+            "hermitboxd release\n{version}\n{}\n",
+            sha256.to_ascii_lowercase()
+        )
+    })
 }
 
 /// `MAJOR.MINOR.PATCH`, the only versions hermitboxd releases, in the order they come.
@@ -126,7 +146,9 @@ pub(crate) fn check(offer: &UpgradeOffer, from: &str, keys: &ReleaseKeys) -> Res
     let to = &offer.version;
     match (ordered(to), ordered(from)) {
         (Some(offered), Some(running)) if offered < running => {
-            return Err(format!("hermitboxd {to} is older than the {from} this node runs, and a node never goes back"));
+            return Err(format!(
+                "hermitboxd {to} is older than the {from} this node runs, and a node never goes back"
+            ));
         }
         (Some(_), Some(_)) => {}
         _ => {
@@ -136,10 +158,14 @@ pub(crate) fn check(offer: &UpgradeOffer, from: &str, keys: &ReleaseKeys) -> Res
         }
     }
     let Some(signature) = offer.signature.as_deref() else {
-        return Err(format!("the offer of hermitboxd {to} carries no release signature, so it wasn't installed"));
+        return Err(format!(
+            "the offer of hermitboxd {to} carries no release signature, so it wasn't installed"
+        ));
     };
     let Some(statement) = statement(to, &offer.sha256) else {
-        return Err(format!("the offer of hermitboxd {to} names no sha256, so it wasn't installed"));
+        return Err(format!(
+            "the offer of hermitboxd {to} names no sha256, so it wasn't installed"
+        ));
     };
     if !keys.signed(&statement, signature) {
         return Err(format!(
@@ -167,11 +193,14 @@ pub(crate) fn test_seed<P: ml_dsa::MlDsaParams>() -> ml_dsa::SigningKey<P> {
 #[cfg(test)]
 pub(crate) fn test_public_pem<P>(key: &ml_dsa::SigningKey<P>) -> String
 where
-    P: ml_dsa::MlDsaParams + AssociatedAlgorithmIdentifier<Params = ml_dsa::pkcs8::der::AnyRef<'static>>,
+    P: ml_dsa::MlDsaParams
+        + AssociatedAlgorithmIdentifier<Params = ml_dsa::pkcs8::der::AnyRef<'static>>,
 {
     use ml_dsa::Keypair;
     use spki::EncodePublicKey;
-    key.verifying_key().to_public_key_pem(spki::der::pem::LineEnding::LF).unwrap()
+    key.verifying_key()
+        .to_public_key_pem(spki::der::pem::LineEnding::LF)
+        .unwrap()
 }
 
 /// A release key of a test's own, and the keys that take its signatures: for tests here and in
@@ -187,7 +216,10 @@ pub(crate) fn test_key() -> (TestKey, ReleaseKeys) {
 #[cfg(test)]
 pub(crate) fn test_signature(key: &TestKey, version: &str, sha256: &str) -> String {
     use ml_dsa::{SignatureEncoding, Signer};
-    hex::encode(key.sign(statement(version, sha256).unwrap().as_bytes()).to_bytes())
+    hex::encode(
+        key.sign(statement(version, sha256).unwrap().as_bytes())
+            .to_bytes(),
+    )
 }
 
 #[cfg(test)]
@@ -198,7 +230,11 @@ mod tests {
     use super::*;
 
     fn offer(version: &str, sha256: &str, signature: Option<String>) -> UpgradeOffer {
-        UpgradeOffer { version: version.into(), sha256: sha256.into(), signature }
+        UpgradeOffer {
+            version: version.into(),
+            sha256: sha256.into(),
+            signature,
+        }
     }
 
     #[test]
@@ -213,15 +249,29 @@ mod tests {
         let key = test_seed::<MlDsa65>();
         let next = test_seed::<MlDsa65>();
         // A file of two, as during a change of keys, with words around them.
-        let both = format!("the release key\n{}and the next\n{}", test_public_pem(&key), test_public_pem(&next));
+        let both = format!(
+            "the release key\n{}and the next\n{}",
+            test_public_pem(&key),
+            test_public_pem(&next)
+        );
         let keys = ReleaseKeys::from_pem(both.as_bytes()).unwrap();
         assert_eq!(keys.0, [key.verifying_key(), next.verifying_key()]);
 
         let refused = |pem: &str| ReleaseKeys::from_pem(pem.as_bytes()).unwrap_err();
-        let ed25519 = KeyPair::generate_for(&PKCS_ED25519).unwrap().public_key_pem();
-        assert_eq!(refused(&ed25519), "a PUBLIC KEY of id-Ed25519, not id-ml-dsa-65");
-        let p256 = KeyPair::generate_for(&PKCS_ECDSA_P256_SHA256).unwrap().public_key_pem();
-        assert_eq!(refused(&p256), "a PUBLIC KEY of id-ecPublicKey, not id-ml-dsa-65");
+        let ed25519 = KeyPair::generate_for(&PKCS_ED25519)
+            .unwrap()
+            .public_key_pem();
+        assert_eq!(
+            refused(&ed25519),
+            "a PUBLIC KEY of id-Ed25519, not id-ml-dsa-65"
+        );
+        let p256 = KeyPair::generate_for(&PKCS_ECDSA_P256_SHA256)
+            .unwrap()
+            .public_key_pem();
+        assert_eq!(
+            refused(&p256),
+            "a PUBLIC KEY of id-ecPublicKey, not id-ml-dsa-65"
+        );
         assert_eq!(
             refused(&test_public_pem(&test_seed::<MlDsa44>())),
             "a PUBLIC KEY of id-ml-dsa-44, not id-ml-dsa-65"
@@ -237,17 +287,34 @@ mod tests {
         let sha = "ab".repeat(32);
         let signed = test_signature(&key, "0.3.0", &sha);
         check(&offer("0.3.0", &sha, Some(signed.clone())), "0.2.0", &keys).unwrap();
-        check(&offer("0.3.0", &sha.to_uppercase(), Some(signed.clone())), "0.2.0", &keys).unwrap();
+        check(
+            &offer("0.3.0", &sha.to_uppercase(), Some(signed.clone())),
+            "0.2.0",
+            &keys,
+        )
+        .unwrap();
 
         let refused = |offered: UpgradeOffer| check(&offered, "0.2.0", &keys).unwrap_err();
         assert!(refused(offer("0.3.0", &sha, None)).contains("no release signature"));
-        assert!(refused(offer("0.3.1", &sha, Some(signed.clone()))).contains("isn't a hermitboxd release key's"));
+        assert!(
+            refused(offer("0.3.1", &sha, Some(signed.clone())))
+                .contains("isn't a hermitboxd release key's")
+        );
         assert!(refused(offer("0.3.0", &"cd".repeat(32), Some(signed.clone()))).contains("isn't"));
         assert!(refused(offer("0.3.0", &sha, Some("zz".into()))).contains("isn't"));
         let (stranger, _) = test_key();
-        assert!(refused(offer("0.3.0", &sha, Some(test_signature(&stranger, "0.3.0", &sha)))).contains("isn't"));
+        assert!(
+            refused(offer(
+                "0.3.0",
+                &sha,
+                Some(test_signature(&stranger, "0.3.0", &sha))
+            ))
+            .contains("isn't")
+        );
         // Lines that would read as another statement are never signed for.
-        assert!(refused(offer("0.3.0\nx", &sha, Some(signed.clone()))).contains("can't be told apart"));
+        assert!(
+            refused(offer("0.3.0\nx", &sha, Some(signed.clone()))).contains("can't be told apart")
+        );
         assert!(refused(offer("0.3.0", "ab", Some(signed))).contains("names no sha256"));
     }
 
@@ -256,12 +323,23 @@ mod tests {
         // An Ed25519 key, whose private half was thrown away, and its `openssl pkeyutl -sign
         // -rawin` of hermitboxd 9.9.9's statement (tests/fixtures/README.md): a node takes no
         // key but an ML-DSA-65 one, and so no signature it made.
-        let old = ReleaseKeys::from_pem(include_bytes!("../../tests/fixtures/release-signature/key.pub"));
+        let old = ReleaseKeys::from_pem(include_bytes!(
+            "../../tests/fixtures/release-signature/key.pub"
+        ));
         assert!(old.unwrap_err().contains("id-Ed25519"));
-        let signature = hex::encode(include_bytes!("../../tests/fixtures/release-signature/blocklyd.sig"));
+        let signature = hex::encode(include_bytes!(
+            "../../tests/fixtures/release-signature/blocklyd.sig"
+        ));
         let sha = "9b4b33bf5e345140064483ae6c85c2165a1746cbebf5987a3c802f36981e7e8b";
         let (_, keys) = test_key();
-        assert!(check(&offer("9.9.9", sha, Some(signature.clone())), "0.3.5", &keys).is_err());
+        assert!(
+            check(
+                &offer("9.9.9", sha, Some(signature.clone())),
+                "0.3.5",
+                &keys
+            )
+            .is_err()
+        );
         assert!(check(&offer("9.9.8", sha, Some(signature)), "0.3.5", &keys).is_err());
     }
 
@@ -269,7 +347,8 @@ mod tests {
     fn a_node_never_goes_back_to_an_older_hermitboxd() {
         let (key, keys) = test_key();
         let sha = "ab".repeat(32);
-        let signed = |version: &str| offer(version, &sha, Some(test_signature(&key, version, &sha)));
+        let signed =
+            |version: &str| offer(version, &sha, Some(test_signature(&key, version, &sha)));
         for older in ["0.2.9", "0.1.10", "0.3.4"] {
             let refused = check(&signed(older), "0.3.5", &keys).unwrap_err();
             assert!(refused.contains("never goes back"), "{refused}");
@@ -277,7 +356,15 @@ mod tests {
         for newer_or_same in ["0.3.5", "0.3.6", "0.10.0", "1.0.0"] {
             check(&signed(newer_or_same), "0.3.5", &keys).unwrap();
         }
-        assert!(check(&signed("0.4.0-rc.1"), "0.3.5", &keys).unwrap_err().contains("can't be told apart"));
-        assert!(check(&signed("0.4.0"), "dev", &keys).unwrap_err().contains("can't be told apart"));
+        assert!(
+            check(&signed("0.4.0-rc.1"), "0.3.5", &keys)
+                .unwrap_err()
+                .contains("can't be told apart")
+        );
+        assert!(
+            check(&signed("0.4.0"), "dev", &keys)
+                .unwrap_err()
+                .contains("can't be told apart")
+        );
     }
 }

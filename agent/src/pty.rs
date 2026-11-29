@@ -19,14 +19,26 @@ pub struct Terminal(Mutex<Box<dyn MasterPty + Send>>);
 impl Terminal {
     pub fn resize(&self, cols: u16, rows: u16) -> io::Result<()> {
         if cols == 0 || rows == 0 {
-            return Err(io::Error::new(io::ErrorKind::InvalidInput, "terminal dimensions"));
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "terminal dimensions",
+            ));
         }
-        self.0.lock().unwrap().resize(size(cols, rows)).map_err(failed)
+        self.0
+            .lock()
+            .unwrap()
+            .resize(size(cols, rows))
+            .map_err(failed)
     }
 }
 
 fn size(cols: u16, rows: u16) -> PtySize {
-    PtySize { cols, rows, pixel_width: 0, pixel_height: 0 }
+    PtySize {
+        cols,
+        rows,
+        pixel_width: 0,
+        pixel_height: 0,
+    }
 }
 
 fn failed(error: impl std::fmt::Display) -> io::Error {
@@ -51,9 +63,14 @@ pub(crate) fn spawn(
     rows: u16,
 ) -> io::Result<Spawned> {
     if cols == 0 || rows == 0 {
-        return Err(io::Error::new(io::ErrorKind::InvalidInput, "terminal dimensions"));
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "terminal dimensions",
+        ));
     }
-    let pair = native_pty_system().openpty(size(cols, rows)).map_err(failed)?;
+    let pair = native_pty_system()
+        .openpty(size(cols, rows))
+        .map_err(failed)?;
     let mut command = CommandBuilder::new(&argv[0]);
     command.args(&argv[1..]);
     command.cwd(cwd);
@@ -69,7 +86,9 @@ pub(crate) fn spawn(
         Some(socket) => process::spawn(argv, cwd, pair.master.as_ref(), socket)?,
         None => pair.slave.spawn_command(command).map_err(failed)?,
     };
-    let pid = child.process_id().ok_or(io::Error::other("Terminal has no process id"))?;
+    let pid = child
+        .process_id()
+        .ok_or(io::Error::other("Terminal has no process id"))?;
     drop(pair.slave);
     let mut reader = pair.master.try_clone_reader().map_err(failed)?;
     let mut writer = pair.master.take_writer().map_err(failed)?;
@@ -93,5 +112,11 @@ pub(crate) fn spawn(
             }
         }
     });
-    Ok(Spawned { pid, terminal: Terminal(Mutex::new(pair.master)), input, output, child })
+    Ok(Spawned {
+        pid,
+        terminal: Terminal(Mutex::new(pair.master)),
+        input,
+        output,
+        child,
+    })
 }

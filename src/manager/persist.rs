@@ -17,7 +17,10 @@ use super::*;
 
 impl Manager {
     /// Under the workload lock, only report absence after checking its saved record.
-    pub(super) async fn record_if_present(&self, id: &WorkloadId) -> Result<Option<WorkloadRecord>, NodeError> {
+    pub(super) async fn record_if_present(
+        &self,
+        id: &WorkloadId,
+    ) -> Result<Option<WorkloadRecord>, NodeError> {
         if let Some(record) = self.state.lock().unwrap().records.get(id).cloned() {
             return Ok(Some(record));
         }
@@ -36,12 +39,20 @@ impl Manager {
     /// Writes `record` and then holds it in memory as the workload's current one.
     pub(super) async fn save_record(&self, record: &WorkloadRecord) -> Result<(), NodeError> {
         self.bind_record(record)?;
-        let (turn, state, store, record) =
-            (self.disk_writes.clone(), self.state.clone(), self.store.clone(), record.clone());
+        let (turn, state, store, record) = (
+            self.disk_writes.clone(),
+            self.state.clone(),
+            self.store.clone(),
+            record.clone(),
+        );
         blocking(move || {
             let _turn = turn.lock().unwrap();
             store.save(&record)?;
-            state.lock().unwrap().records.insert(record.id.clone(), record);
+            state
+                .lock()
+                .unwrap()
+                .records
+                .insert(record.id.clone(), record);
             Ok(())
         })
         .await?
@@ -49,10 +60,17 @@ impl Manager {
 
     /// Writes the workload's record as memory holds it now, if it still has one.
     pub(super) async fn write_record(&self, id: &WorkloadId) -> Result<(), NodeError> {
-        let (turn, state, store, id) = (self.disk_writes.clone(), self.state.clone(), self.store.clone(), id.clone());
+        let (turn, state, store, id) = (
+            self.disk_writes.clone(),
+            self.state.clone(),
+            self.store.clone(),
+            id.clone(),
+        );
         blocking(move || {
             let _turn = turn.lock().unwrap();
-            let Some(record) = state.lock().unwrap().records.get(&id).cloned() else { return Ok(()) };
+            let Some(record) = state.lock().unwrap().records.get(&id).cloned() else {
+                return Ok(());
+            };
             Ok(store.save(&record)?)
         })
         .await?
@@ -61,7 +79,11 @@ impl Manager {
     /// Writes the port quarantine to disk, as it is when its turn comes. A failure is logged, not
     /// fatal: at worst a restart forgets which ports were resting.
     pub(super) async fn persist_resting_ports(&self) {
-        let (turn, state, store) = (self.disk_writes.clone(), self.state.clone(), self.store.clone());
+        let (turn, state, store) = (
+            self.disk_writes.clone(),
+            self.state.clone(),
+            self.store.clone(),
+        );
         let written = blocking(move || {
             let _turn = turn.lock().unwrap();
             let now_unix = now().unix_timestamp();

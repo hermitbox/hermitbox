@@ -19,7 +19,10 @@ pub(crate) fn unseal(root: &Path) -> io::Result<()> {
     };
     walk(root, &[], &mut |entry| {
         if matches!(entry.kind, Kind::Dir) {
-            directory.chmod(entry.path.to_str().ok_or(io::ErrorKind::InvalidData)?, 0o700)?;
+            directory.chmod(
+                entry.path.to_str().ok_or(io::ErrorKind::InvalidData)?,
+                0o700,
+            )?;
         }
         Ok(())
     })?;

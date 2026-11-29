@@ -76,7 +76,10 @@ impl Service {
         timeout: Duration,
         cleanup: impl Future<Output = Result<(), RuntimeError>> + Send + 'static,
     ) -> Result<Self, RuntimeError> {
-        Ok(Self::with_transport(agent::Agent::new(endpoint, key, identity, timeout)?, cleanup))
+        Ok(Self::with_transport(
+            agent::Agent::new(endpoint, key, identity, timeout)?,
+            cleanup,
+        ))
     }
 
     pub fn with_transport(
@@ -92,7 +95,11 @@ impl Service {
             }
             result
         });
-        Self { transport: Box::new(transport), release: Some(release), cleanup: Some(cleanup) }
+        Self {
+            transport: Box::new(transport),
+            release: Some(release),
+            cleanup: Some(cleanup),
+        }
     }
 
     pub async fn request(

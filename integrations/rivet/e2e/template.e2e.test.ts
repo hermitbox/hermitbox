@@ -11,17 +11,31 @@ import type { hermitboxProvider } from '../src/agentos.ts'
 test(
   'Rivet sandbox-agent runs a command from the warmed hermitbox template',
   async () => {
-    if (!ready) throw new Error('Template acceptance requires the real CI deployment')
+    if (!ready)
+      throw new Error('Template acceptance requires the real CI deployment')
     const image = process.env.HERMITBOX_SANDBOX_AGENT_IMAGE
-    if (!image) throw new Error('The repository sandbox-agent image must be built first')
-    const boundary = image.includes('@') ? image.indexOf('@') : image.lastIndexOf(':')
+    if (!image)
+      throw new Error('The repository sandbox-agent image must be built first')
+    const boundary = image.includes('@')
+      ? image.indexOf('@')
+      : image.lastIndexOf(':')
     if (boundary <= image.lastIndexOf('/'))
       throw new Error('The fixture image needs an explicit tag or digest')
-    const d = await deployment({ allowedImages: [image.slice(0, boundary + 1)] })
+    const d = await deployment({
+      allowedImages: [image.slice(0, boundary + 1)],
+    })
     const sdk = new Hermitbox({ url: d.control.apiUrl, key: d.credential.key })
     try {
       const create = Bun.spawn(
-        [process.execPath, 'cli/src/main.ts', 'template', 'create', 'sandbox-agent', '--image', image],
+        [
+          process.execPath,
+          'cli/src/main.ts',
+          'template',
+          'create',
+          'sandbox-agent',
+          '--image',
+          image,
+        ],
         { env: d.env, stdout: 'pipe', stderr: 'inherit' },
       )
       const output = await new Response(create.stdout).text()
@@ -34,7 +48,10 @@ test(
       const patched = (await import(process.env.HERMITBOX_PATCH_PROVIDER)) as {
         hermitbox: typeof hermitboxProvider
       }
-      const provider = patched.hermitbox(sdk, { key: crypto.randomUUID(), template: 'sandbox-agent' })
+      const provider = patched.hermitbox(sdk, {
+        key: crypto.randomUUID(),
+        template: 'sandbox-agent',
+      })
       expect(provider.name).toBe('hermitbox')
       const remote = await SandboxAgent.start({ sandbox: provider })
       try {

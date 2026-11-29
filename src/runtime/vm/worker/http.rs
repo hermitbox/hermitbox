@@ -33,9 +33,12 @@ pub async fn send(
     content_type: &str,
     deadline: Instant,
 ) -> Result<Response<Incoming>, RuntimeError> {
-    tokio::time::timeout_at(deadline, stream(path, owner, method, route, body, content_type, deadline))
-        .await
-        .map_err(|_| RuntimeError::Timeout("VM worker response exceeded its deadline".into()))?
+    tokio::time::timeout_at(
+        deadline,
+        stream(path, owner, method, route, body, content_type, deadline),
+    )
+    .await
+    .map_err(|_| RuntimeError::Timeout("VM worker response exceeded its deadline".into()))?
 }
 
 /// Bound connection setup while allowing an admitted file body to stream until completion.
@@ -50,8 +53,9 @@ pub async fn stream(
 ) -> Result<Response<Incoming>, RuntimeError> {
     let mut sender = tokio::time::timeout_at(deadline, async {
         let socket = transport::connect(path, owner).await.map_err(unavailable)?;
-        let (sender, connection) =
-            hyper::client::conn::http1::handshake(TokioIo::new(socket)).await.map_err(unavailable)?;
+        let (sender, connection) = hyper::client::conn::http1::handshake(TokioIo::new(socket))
+            .await
+            .map_err(unavailable)?;
         tokio::spawn(async move {
             // A lost response never authorizes another submission. Dropping the response
             // closes its one connection; admitted backend cleanup keeps its own ownership.
@@ -87,27 +91,49 @@ pub async fn control_at<T: DeserializeOwned>(
     request: &impl Serialize,
     deadline: Instant,
 ) -> Result<T, RuntimeError> {
-    let bytes = serde_json::to_vec(request).map_err(|_| unavailable("Cannot encode private worker command"))?;
+    let bytes = serde_json::to_vec(request)
+        .map_err(|_| unavailable("Cannot encode private worker command"))?;
     if bytes.len() > MAX_CONTROL_BYTES {
         return Err(unavailable("Private worker command exceeds its bound"));
     }
-    let response =
-        send(path, owner, Method::POST, route, http_client::full(bytes), "application/json", deadline).await?;
+    let response = send(
+        path,
+        owner,
+        Method::POST,
+        route,
+        http_client::full(bytes),
+        "application/json",
+        deadline,
+    )
+    .await?;
     if !response.status().is_success() {
-        return Err(unavailable(format!("Private worker refused HTTP {}", response.status())));
+        return Err(unavailable(format!(
+            "Private worker refused HTTP {}",
+            response.status()
+        )));
     }
-    let bytes = tokio::time::timeout_at(deadline, http_client::read_body(response, MAX_CONTROL_BYTES))
-        .await
-        .map_err(|_| RuntimeError::Timeout("VM worker control body exceeded its deadline".into()))?
-        .map_err(unavailable)?;
+    let bytes = tokio::time::timeout_at(
+        deadline,
+        http_client::read_body(response, MAX_CONTROL_BYTES),
+    )
+    .await
+    .map_err(|_| RuntimeError::Timeout("VM worker control body exceeded its deadline".into()))?
+    .map_err(unavailable)?;
     // JSON errors may quote credential-bearing input. Keep those bytes out of errors/logs.
     serde_json::from_slice(&bytes).map_err(|_| unavailable("Invalid private worker answer"))
 }
 
-pub async fn serve(endpoint: Endpoint, app: axum::Router, cancel: CancellationToken) -> std::io::Result<()> {
-    axum::serve(endpoint, app.into_make_service_with_connect_info::<transport::Peer>())
-        .with_graceful_shutdown(cancel.cancelled_owned())
-        .await
+pub async fn serve(
+    endpoint: Endpoint,
+    app: axum::Router,
+    cancel: CancellationToken,
+) -> std::io::Result<()> {
+    axum::serve(
+        endpoint,
+        app.into_make_service_with_connect_info::<transport::Peer>(),
+    )
+    .with_graceful_shutdown(cancel.cancelled_owned())
+    .await
 }
 
 #[cfg(test)]
@@ -126,7 +152,10 @@ mod tests {
 
     #[tokio::test]
     async fn an_invalid_answer_after_mutation_is_never_retried_or_quoted() {
-        let root = tempfile::Builder::new().permissions(fs::Permissions::from_mode(0o700)).tempdir().unwrap();
+        let root = tempfile::Builder::new()
+            .permissions(fs::Permissions::from_mode(0o700))
+            .tempdir()
+            .unwrap();
         let path = root.path().join("worker.sock");
         let owner = rustix::process::geteuid().as_raw();
         let endpoint = Endpoint::bind(&path, owner).await.unwrap();
@@ -148,7 +177,13 @@ mod tests {
         );
         let cancel = CancellationToken::new();
         let server = tokio::spawn(serve(endpoint, app, cancel.clone()));
-        let result = control::<u64>(&path, owner, &challenge, Instant::now() + Duration::from_secs(2)).await;
+        let result = control::<u64>(
+            &path,
+            owner,
+            &challenge,
+            Instant::now() + Duration::from_secs(2),
+        )
+        .await;
         let problem = result.unwrap_err().to_string();
         assert!(!problem.contains(&challenge));
         assert_eq!(mutations.load(Ordering::SeqCst), 1);

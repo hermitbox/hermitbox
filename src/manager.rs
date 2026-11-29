@@ -63,25 +63,28 @@ use crate::config::Config;
 use crate::host;
 use crate::ids::{NodeId, SnapshotId, WorkloadId};
 use crate::labels::{
-    LABEL_DEPLOYMENT, LABEL_DIGEST, LABEL_EPOCH, LABEL_GENERATION, LABEL_MANAGED, LABEL_NODE, LABEL_RECORD,
-    LABEL_WORKLOAD,
+    LABEL_DEPLOYMENT, LABEL_DIGEST, LABEL_EPOCH, LABEL_GENERATION, LABEL_MANAGED, LABEL_NODE,
+    LABEL_RECORD, LABEL_WORKLOAD,
 };
 use crate::metrics::Metrics;
 use crate::ports::{PortAllocator, PortError, Probe};
 use crate::protocol::{
-    Audience, CPU_WEIGHTS, CapacityView, DaemonView, DataDisposition, DataOutcome, DeleteResponse, DockerView,
-    EnsureOutcome, EnsureResponse, ExecRequest, ExecResponse, ExitInfo, ExportRequest, ExportResponse, FenceResponse,
-    FieldError, Issue, IssueCode, Locate, LogRecord, MAX_STOP_TIMEOUT, NodeHealth, NodeStatus, PartsTarget, PortView,
-    PowerResponse, ProtocolVersions, PutPart, ReconcileView, RestoreRequest, RestoreResponse, RestoreSource,
-    SnapshotDeleteResponse, SnapshotList, SnapshotRequest, SnapshotResponse, SnapshotView, SpecPolicy, StatsView,
-    StorageView, UploadRequest, WorkloadSpec, WorkloadState, WorkloadView,
+    Audience, CPU_WEIGHTS, CapacityView, DaemonView, DataDisposition, DataOutcome, DeleteResponse,
+    DockerView, EnsureOutcome, EnsureResponse, ExecRequest, ExecResponse, ExitInfo, ExportRequest,
+    ExportResponse, FenceResponse, FieldError, Issue, IssueCode, Locate, LogRecord,
+    MAX_STOP_TIMEOUT, NodeHealth, NodeStatus, PartsTarget, PortView, PowerResponse,
+    ProtocolVersions, PutPart, ReconcileView, RestoreRequest, RestoreResponse, RestoreSource,
+    SnapshotDeleteResponse, SnapshotList, SnapshotRequest, SnapshotResponse, SnapshotView,
+    SpecPolicy, StatsView, StorageView, UploadRequest, WorkloadSpec, WorkloadState, WorkloadView,
 };
 use crate::runtime::{
-    ContainerInfo, ContainerRuntime, ContainerSpec, ContainerStatus, DIED, LogOptions, LogStream, PortBinding,
-    RawStats, RuntimeError, RuntimeInfo, exit_by, format_time, parse_time,
+    ContainerInfo, ContainerRuntime, ContainerSpec, ContainerStatus, DIED, LogOptions, LogStream,
+    PortBinding, RawStats, RuntimeError, RuntimeInfo, exit_by, format_time, parse_time,
 };
 use crate::store::restore::Recovery;
-use crate::store::{AllocatedPort, PendingSpec, Phase, RECORD_VERSION, Store, SuspendRecord, WorkloadRecord};
+use crate::store::{
+    AllocatedPort, PendingSpec, Phase, RECORD_VERSION, Store, SuspendRecord, WorkloadRecord,
+};
 
 mod agent;
 mod agent_keys;
@@ -159,11 +162,19 @@ struct StatsSample {
 
 impl State {
     fn stopping(&self, id: &WorkloadId) -> Stopping {
-        if self.stopping.contains(id) { Stopping::Underway } else { Stopping::NotAsked }
+        if self.stopping.contains(id) {
+            Stopping::Underway
+        } else {
+            Stopping::NotAsked
+        }
     }
 
     fn suspend(&self, id: &WorkloadId) -> Suspend {
-        if self.suspend.get(id).is_some_and(SuspendRecord::suspended) { Suspend::Asked } else { Suspend::NotAsked }
+        if self.suspend.get(id).is_some_and(SuspendRecord::suspended) {
+            Suspend::Asked
+        } else {
+            Suspend::NotAsked
+        }
     }
 }
 
@@ -184,7 +195,9 @@ impl<K: Eq + Hash> Drop for Marked<'_, K> {
 impl StatsSample {
     /// Usage minus inactive page cache: what the kernel would have to reclaim to fit.
     fn working_set(&self) -> Option<u64> {
-        self.raw.memory_usage.map(|u| u.saturating_sub(self.raw.memory_inactive_file.unwrap_or(0)))
+        self.raw
+            .memory_usage
+            .map(|u| u.saturating_sub(self.raw.memory_inactive_file.unwrap_or(0)))
     }
 }
 
@@ -378,7 +391,11 @@ impl Manager {
     ) -> Arc<Self> {
         let runtime = crate::runtime::router::for_manager(runtime);
         let [low, high] = config.network.port_range;
-        let ports = PortAllocator::new(low..=high, Duration::from_secs(config.network.port_quarantine_seconds), probe);
+        let ports = PortAllocator::new(
+            low..=high,
+            Duration::from_secs(config.network.port_quarantine_seconds),
+            probe,
+        );
         let facts = config.host_facts();
         let suspend = store.load_suspends();
         Arc::new(Self {
@@ -435,7 +452,11 @@ impl Manager {
 
     pub fn docker_up(&self) -> bool {
         self.docker_up.load(Ordering::SeqCst)
-            && self.runtime.tiers().into_iter().any(|tier| self.runtime.tier_ready(tier))
+            && self
+                .runtime
+                .tiers()
+                .into_iter()
+                .any(|tier| self.runtime.tier_ready(tier))
     }
 
     pub fn reconciled(&self) -> bool {
@@ -452,7 +473,11 @@ impl Manager {
 
     /// `trustworthy`, as a state is derived with it.
     fn sight(&self) -> Sight {
-        if self.trustworthy() { Sight::Current } else { Sight::Stale }
+        if self.trustworthy() {
+            Sight::Current
+        } else {
+            Sight::Stale
+        }
     }
 
     /// Records whether the runtime answered; every runtime error funnels through here. An
@@ -461,7 +486,12 @@ impl Manager {
     fn note<T>(&self, result: Result<T, RuntimeError>) -> Result<T, RuntimeError> {
         match &result {
             Err(e) if e.is_unavailable() => {
-                if !self.runtime.multi_tier() || !self.runtime.tiers().iter().any(|tier| self.runtime.tier_ready(tier))
+                if !self.runtime.multi_tier()
+                    || !self
+                        .runtime
+                        .tiers()
+                        .iter()
+                        .any(|tier| self.runtime.tier_ready(tier))
                 {
                     self.docker_up.store(false, Ordering::SeqCst);
                     self.reconciled.store(false, Ordering::SeqCst);
@@ -477,14 +507,28 @@ impl Manager {
     fn mark_stopping(&self, id: &WorkloadId) -> Marked<'_, WorkloadId> {
         let set: fn(&mut State) -> &mut HashSet<WorkloadId> = |s| &mut s.stopping;
         set(&mut self.state.lock().unwrap()).insert(id.clone());
-        Marked { state: &self.state, set, key: id.clone() }
+        Marked {
+            state: &self.state,
+            set,
+            key: id.clone(),
+        }
     }
 
     /// Marks the snapshot as uploading, for as long as the guard lives; None if it is already.
-    fn mark_uploading(&self, id: &WorkloadId, snapshot: &SnapshotId) -> Option<Marked<'_, (WorkloadId, SnapshotId)>> {
+    fn mark_uploading(
+        &self,
+        id: &WorkloadId,
+        snapshot: &SnapshotId,
+    ) -> Option<Marked<'_, (WorkloadId, SnapshotId)>> {
         let set: fn(&mut State) -> &mut HashSet<(WorkloadId, SnapshotId)> = |s| &mut s.uploading;
         let key = (id.clone(), snapshot.clone());
-        set(&mut self.state.lock().unwrap()).insert(key.clone()).then_some(Marked { state: &self.state, set, key })
+        set(&mut self.state.lock().unwrap())
+            .insert(key.clone())
+            .then_some(Marked {
+                state: &self.state,
+                set,
+                key,
+            })
     }
 
     fn lock_for(&self, id: &WorkloadId) -> Arc<tokio::sync::Mutex<()>> {
@@ -563,24 +607,49 @@ impl Manager {
     }
 
     fn record(&self, id: &WorkloadId) -> Result<WorkloadRecord, NodeError> {
-        self.state.lock().unwrap().records.get(id).cloned().ok_or_else(|| NodeError::NotFound(id.clone()))
+        self.state
+            .lock()
+            .unwrap()
+            .records
+            .get(id)
+            .cloned()
+            .ok_or_else(|| NodeError::NotFound(id.clone()))
     }
 
     /// What the workload keeps for suspending; nothing for most.
     fn suspension(&self, id: &WorkloadId) -> SuspendRecord {
-        self.state.lock().unwrap().suspend.get(id).cloned().unwrap_or_default()
+        self.state
+            .lock()
+            .unwrap()
+            .suspend
+            .get(id)
+            .cloned()
+            .unwrap_or_default()
     }
 
     /// Writes what the workload keeps for suspending, in turn with its record's writes, then holds
     /// it in memory. A deferred spec memory holds whole goes once it is no longer the pending one.
-    async fn save_suspension(&self, id: &WorkloadId, suspend: SuspendRecord) -> Result<(), NodeError> {
-        let (turn, state, store, id) = (self.disk_writes.clone(), self.state.clone(), self.store.clone(), id.clone());
+    async fn save_suspension(
+        &self,
+        id: &WorkloadId,
+        suspend: SuspendRecord,
+    ) -> Result<(), NodeError> {
+        let (turn, state, store, id) = (
+            self.disk_writes.clone(),
+            self.state.clone(),
+            self.store.clone(),
+            id.clone(),
+        );
         blocking(move || {
             let _turn = turn.lock().unwrap();
             store.save_suspend(&id, &suspend)?;
             let mut state = state.lock().unwrap();
             let digest = suspend.pending.as_ref().map(|p| &p.spec_digest);
-            if state.pending.get(&id).is_some_and(|spec| Some(&spec.record().digest()) != digest) {
+            if state
+                .pending
+                .get(&id)
+                .is_some_and(|spec| Some(&spec.record().digest()) != digest)
+            {
                 state.pending.remove(&id);
             }
             if suspend == SuspendRecord::default() {
@@ -600,8 +669,13 @@ impl Manager {
     /// Looks at the container now and remembers what it saw.
     async fn observe(&self, record: &WorkloadRecord) -> Result<Option<ContainerInfo>, NodeError> {
         let ticket = self.uncertain_start(&record.id);
-        let info = if record.phase == Phase::Retained { None } else { self.inspect(&record.container_name).await? };
-        self.remember_observation(&record.id, info.clone(), ticket).await;
+        let info = if record.phase == Phase::Retained {
+            None
+        } else {
+            self.inspect(&record.container_name).await?
+        };
+        self.remember_observation(&record.id, info.clone(), ticket)
+            .await;
         Ok(info)
     }
 
@@ -609,13 +683,18 @@ impl Manager {
         let (info, ticket) = if let Some(ticket) = self.uncertain_start(id) {
             // Inventory can predate the failed start. Re-read after its owner released the
             // reservation, and resolve only that same ticket after a successful observation.
-            let Some(record) = self.state.lock().unwrap().records.get(id).cloned() else { return };
+            let Some(record) = self.state.lock().unwrap().records.get(id).cloned() else {
+                return;
+            };
             let fresh = match self.inspect(&record.container_name).await {
                 Ok(info) => info,
                 Err(problem) => {
                     self.set_issue(
                         id,
-                        Issue::new(IssueCode::RuntimeUnavailable, format!("Start outcome is unconfirmed: {problem}")),
+                        Issue::new(
+                            IssueCode::RuntimeUnavailable,
+                            format!("Start outcome is unconfirmed: {problem}"),
+                        ),
                     );
                     return;
                 }
@@ -627,7 +706,12 @@ impl Manager {
         self.remember_observation(id, info, ticket).await;
     }
 
-    async fn remember_observation(&self, id: &WorkloadId, info: Option<ContainerInfo>, ticket: Option<Arc<()>>) {
+    async fn remember_observation(
+        &self,
+        id: &WorkloadId,
+        info: Option<ContainerInfo>,
+        ticket: Option<Arc<()>>,
+    ) {
         if self.note_observed(id, info, ticket)
             && let Err(e) = self.write_record(id).await
         {
@@ -636,23 +720,40 @@ impl Manager {
     }
 
     /// What `remember` notes in memory; whether the record's boot changed, which is then written.
-    fn note_observed(&self, id: &WorkloadId, info: Option<ContainerInfo>, ticket: Option<Arc<()>>) -> bool {
+    fn note_observed(
+        &self,
+        id: &WorkloadId,
+        info: Option<ContainerInfo>,
+        ticket: Option<Arc<()>>,
+    ) -> bool {
         let mut state = self.state.lock().unwrap();
         if let Some(ticket) = ticket
-            && state.starting.get(id).is_some_and(|start| !start.active && Arc::ptr_eq(&start.ticket, &ticket))
+            && state
+                .starting
+                .get(id)
+                .is_some_and(|start| !start.active && Arc::ptr_eq(&start.ticket, &ticket))
         {
             state.starting.remove(id);
         }
-        let tier_era = state.records.get(id).map_or(0, |record| self.runtime.tier_era(self.record_tier(record)));
-        let era = self.runtime_era.load(Ordering::SeqCst).saturating_add(tier_era);
+        let tier_era = state
+            .records
+            .get(id)
+            .map_or(0, |record| self.runtime.tier_era(self.record_tier(record)));
+        let era = self
+            .runtime_era
+            .load(Ordering::SeqCst)
+            .saturating_add(tier_era);
         // A failure hermitboxd watched happen: it was running at the last look, in this same era,
         // and has now exited badly. Anything else (found dead at startup, after a reboot or a
         // runtime outage) is reported and left alone.
         let was_running = state.observed.get(id).is_some_and(|o| {
             o.era == Some(era)
-                && o.info
-                    .as_ref()
-                    .is_some_and(|i| matches!(i.status, ContainerStatus::Running | ContainerStatus::Restarting))
+                && o.info.as_ref().is_some_and(|i| {
+                    matches!(
+                        i.status,
+                        ContainerStatus::Running | ContainerStatus::Restarting
+                    )
+                })
         });
         let failed = info.as_ref().is_some_and(|i| {
             matches!(i.status, ContainerStatus::Exited | ContainerStatus::Dead)
@@ -666,7 +767,10 @@ impl Manager {
         // Which boot last saw it running: what tells, after the host restarts, that it went down
         // under the workload rather than the workload stopping first.
         let running = info.as_ref().is_some_and(|i| {
-            matches!(i.status, ContainerStatus::Running | ContainerStatus::Restarting | ContainerStatus::Paused)
+            matches!(
+                i.status,
+                ContainerStatus::Running | ContainerStatus::Restarting | ContainerStatus::Paused
+            )
         });
         let mut boot_changed = false;
         if let (Some(boot), Some(record)) = (self.boot_id.as_deref(), state.records.get_mut(id)) {
@@ -689,31 +793,57 @@ impl Manager {
             r.superseded_by.is_none()
                 && r.spec.restart.policy == crate::protocol::RestartPolicy::OnFailure
                 && attempt < r.spec.restart.max_retries
-                && derive_power_state(r, info.as_ref(), Stopping::NotAsked, suspend, Sight::Current)
-                    == WorkloadState::Crashed
+                && derive_power_state(
+                    r,
+                    info.as_ref(),
+                    Stopping::NotAsked,
+                    suspend,
+                    Sight::Current,
+                ) == WorkloadState::Crashed
         });
-        state.observed.insert(id.clone(), Observed { info, at: Instant::now(), era: Some(era) });
+        state.observed.insert(
+            id.clone(),
+            Observed {
+                info,
+                at: Instant::now(),
+                era: Some(era),
+            },
+        );
         if was_running && failed && restartable {
-            state.restart_due.insert(id.clone(), Instant::now() + restart_backoff(attempt));
+            state
+                .restart_due
+                .insert(id.clone(), Instant::now() + restart_backoff(attempt));
             self.restart_wake.notify_one();
         }
         boot_changed
     }
 
     /// Takes a runtime event: a hint to look again, never the truth itself.
-    pub async fn on_event(self: &Arc<Self>, container: &str, action: &str, exit_code: Option<i64>, at: OffsetDateTime) {
+    pub async fn on_event(
+        self: &Arc<Self>,
+        container: &str,
+        action: &str,
+        exit_code: Option<i64>,
+        at: OffsetDateTime,
+    ) {
         self.metrics.runtime_event(action);
         let id = {
             let state = self.state.lock().unwrap();
             state
                 .records
                 .values()
-                .find(|r| r.container_id.as_deref() == Some(container) || r.container_name == container)
+                .find(|r| {
+                    r.container_id.as_deref() == Some(container) || r.container_name == container
+                })
                 .map(|r| r.id.clone())
         };
         let Some(id) = id else { return };
         if action == DIED && exit_code.is_some_and(|c| !clean_exit(c)) {
-            self.state.lock().unwrap().last_failure.insert(id.clone(), at);
+            self.state
+                .lock()
+                .unwrap()
+                .last_failure
+                .insert(id.clone(), at);
         }
         if let Ok(record) = self.record(&id) {
             let _ = self.observe(&record).await;
@@ -740,9 +870,13 @@ fn port_clash(id: &WorkloadId, e: RuntimeError) -> NodeError {
 
 /// Runs blocking file work on tokio's blocking pool, off the async threads. A panic in it goes on
 /// in the caller, as it would have inline.
-async fn blocking<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Result<T, NodeError> {
-    tokio::task::spawn_blocking(work).await.map_err(|e| match e.try_into_panic() {
-        Ok(panic) => std::panic::resume_unwind(panic),
-        Err(e) => NodeError::Internal(format!("the runtime dropped blocking work: {e}")),
-    })
+async fn blocking<T: Send + 'static>(
+    work: impl FnOnce() -> T + Send + 'static,
+) -> Result<T, NodeError> {
+    tokio::task::spawn_blocking(work)
+        .await
+        .map_err(|e| match e.try_into_panic() {
+            Ok(panic) => std::panic::resume_unwind(panic),
+            Err(e) => NodeError::Internal(format!("the runtime dropped blocking work: {e}")),
+        })
 }

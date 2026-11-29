@@ -9,12 +9,15 @@ import { MINUTE_MS, SECOND_MS } from '../src/durations.ts'
 import { withStackDeployment } from './stack-deployment.ts'
 import { until } from './waits.ts'
 
-for (const [name, file] of [['sveltekit', 'src/routes/+page.svelte']] as const) {
+for (const [name, file] of [
+  ['sveltekit', 'src/routes/+page.svelte'],
+] as const) {
   test(
     `${name} serves its page and client, then reloads the edited page`,
     async () => {
       const plan = builtinTemplate(name)
-      if (!plan?.from || !plan.preview) throw new Error(`Missing ${name} project`)
+      if (!plan?.from || !plan.preview)
+        throw new Error(`Missing ${name} project`)
       const { port } = plan.preview
       await withStackDeployment({ allowedImages: [plan.from] }, async (c) => {
         const box = await c.sdk.sandbox({ template: name })
@@ -26,20 +29,27 @@ for (const [name, file] of [['sveltekit', 'src/routes/+page.svelte']] as const) 
           expect(response.status).toBe(StatusCodes.OK)
           const html = await response.text()
           expect(html).toContain('Welcome to hermitbox')
-          const client = html.match(/import\("([^"]+\/client\/entry\.js)"\)/)?.[1]
-          if (!client) throw new Error('The rendered page has no SvelteKit client entry')
+          const client = html.match(
+            /import\("([^"]+\/client\/entry\.js)"\)/,
+          )?.[1]
+          if (!client)
+            throw new Error('The rendered page has no SvelteKit client entry')
           const module = await c.app(new URL(client, url).href)
           expect(module.status).toBe(StatusCodes.OK)
           expect(module.headers.get('content-type')).toContain('javascript')
           await module.arrayBuffer()
         }
         const client = await c.app(new URL('@vite/client', alias).href)
-        const token = (await client.text()).match(/const wsToken = "([^"]+)"/)?.[1]
+        const token = (await client.text()).match(
+          /const wsToken = "([^"]+)"/,
+        )?.[1]
         if (!token) throw new Error('Missing Vite HMR token')
         const hot = new URL(alias)
         hot.protocol = 'ws:'
         hot.searchParams.set('token', token)
-        const socket = new WebSocket(hot.href, 'vite-hmr', { headers: { origin: alias.origin } })
+        const socket = new WebSocket(hot.href, 'vite-hmr', {
+          headers: { origin: alias.origin },
+        })
         try {
           const signal = AbortSignal.timeout(30 * SECOND_MS)
           const [frame] = await once(socket, 'message', { signal })
@@ -50,13 +60,18 @@ for (const [name, file] of [['sveltekit', 'src/routes/+page.svelte']] as const) 
           const source = await box.read(file)
           const events = on(socket, 'message', { signal })
           try {
-            await box.write(file, source.replace('Welcome to hermitbox', 'Edited project title'))
+            await box.write(
+              file,
+              source.replace('Welcome to hermitbox', 'Edited project title'),
+            )
             let updated = false
             for await (const [data] of events) {
               const message = JSON.parse(String(data))
               if (
                 message.type === 'update' &&
-                message.updates.some((part: { path: string }) => part.path.split('?')[0].endsWith(`/${file}`))
+                message.updates.some((part: { path: string }) =>
+                  part.path.split('?')[0].endsWith(`/${file}`),
+                )
               ) {
                 updated = true
                 break
@@ -70,7 +85,9 @@ for (const [name, file] of [['sveltekit', 'src/routes/+page.svelte']] as const) 
           socket.terminate()
         }
         await until(`${name} page reload`, async () =>
-          (await (await c.app(preview)).text()).includes('Edited project title'),
+          (await (await c.app(preview)).text()).includes(
+            'Edited project title',
+          ),
         )
       })
     },

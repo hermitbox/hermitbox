@@ -27,7 +27,12 @@ pub(super) const DISK_LINK: &str = "disk";
 /// The monitor's vsock socket, relative to its boot directory in the same way.
 pub(super) const CHANNEL: &str = "vsock";
 async fn output(mut command: Command, deadline: Instant) -> Result<Vec<u8>, RuntimeError> {
-    command.env_clear().stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).kill_on_drop(true);
+    command
+        .env_clear()
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .kill_on_drop(true);
     tokio::time::timeout_at(deadline, async {
         let mut child = command.spawn().map_err(error)?;
         let mut bytes = Vec::new();
@@ -39,8 +44,12 @@ async fn output(mut command: Command, deadline: Instant) -> Result<Vec<u8>, Runt
             .read_to_end(&mut bytes)
             .await
             .map_err(error)?;
-        if bytes.len() > hermitbox_agent::vm_boot::MAX_BYTES || !child.wait().await.map_err(error)?.success() {
-            return Err(error("VM configurator refused its guest resources or drive paths"));
+        if bytes.len() > hermitbox_agent::vm_boot::MAX_BYTES
+            || !child.wait().await.map_err(error)?.success()
+        {
+            return Err(error(
+                "VM configurator refused its guest resources or drive paths",
+            ));
         }
         Ok(bytes)
     })
@@ -68,12 +77,17 @@ pub(super) async fn configure(
     };
     let mut command = Command::new(&configurator);
     command.arg("--metadata");
-    let metadata: Value = serde_json::from_slice(&output(command, deadline).await?).map_err(error)?;
+    let metadata: Value =
+        serde_json::from_slice(&output(command, deadline).await?).map_err(error)?;
     if destination.jail.is_some() && metadata["jailPaths"] != true {
-        return Err(error("VM configurator does not advertise staged jail paths"));
+        return Err(error(
+            "VM configurator does not advertise staged jail paths",
+        ));
     }
     if destination.tap.is_some() && metadata["tapConfiguration"] != true {
-        return Err(error("VM configurator does not advertise host-owned TAP configuration"));
+        return Err(error(
+            "VM configurator does not advertise host-owned TAP configuration",
+        ));
     }
     let root = destination.jail.unwrap_or(bundle.root());
     let mut arguments = vec![
@@ -98,7 +112,12 @@ pub(super) async fn configure(
     if let Some((tap, mac)) = destination.tap {
         arguments.extend(["--tap".into(), tap.into(), "--guest-mac".into(), mac.into()]);
     }
-    let ids = image.layers.iter().enumerate().map(|(i, _)| format!("layer{i}")).collect::<Vec<_>>();
+    let ids = image
+        .layers
+        .iter()
+        .enumerate()
+        .map(|(i, _)| format!("layer{i}"))
+        .collect::<Vec<_>>();
     for (id, layer) in ids.iter().zip(&image.layers) {
         arguments.extend(["--layer".into(), format!("{id}={}", layer.display())]);
     }
@@ -117,5 +136,10 @@ pub(super) async fn configure(
         .as_str()
         .ok_or_else(|| error("VM configurator omitted its writable drive ID"))?
         .to_owned();
-    Ok(Configuration { cid, ids, identities, write_id })
+    Ok(Configuration {
+        cid,
+        ids,
+        identities,
+        write_id,
+    })
 }

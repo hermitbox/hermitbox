@@ -16,8 +16,18 @@ import {
 } from './host-defaults.ts'
 import { reservedCpu } from './placement.ts'
 import type { Acquisition, ProviderLedger } from './provider-ledger.ts'
-import { type Architecture, ProviderError, type Shape } from './providers/provider.ts'
-import { drain, getNode, nodeSummaries, retire, toNodeView } from './registry.ts'
+import {
+  type Architecture,
+  ProviderError,
+  type Shape,
+} from './providers/provider.ts'
+import {
+  drain,
+  getNode,
+  nodeSummaries,
+  retire,
+  toNodeView,
+} from './registry.ts'
 import type { Sandboxes, SandboxRow, SandboxSpec } from './sandboxes.ts'
 import { event, one, rows } from './sql.ts'
 export interface AutoscaleConfig {
@@ -28,7 +38,11 @@ export interface AutoscaleConfig {
   minNodes: number
   cpuMillisPerGb: number
 }
-export const AUTOSCALE_DEFAULTS = { memoryFloorMb: 0, idleSeconds: HOUR_S, minNodes: 1 }
+export const AUTOSCALE_DEFAULTS = {
+  memoryFloorMb: 0,
+  idleSeconds: HOUR_S,
+  minNodes: 1,
+}
 interface Need {
   memoryMb: number
   cpuMillis: number
@@ -37,25 +51,42 @@ interface Need {
   architectures?: Architecture[]
 }
 /** The architectures a sandbox can be placed on: wasm, vm and gvisor need x86_64. */
-export function architecturesFor(spec: Pick<SandboxSpec, 'isolation'>): Architecture[] {
-  return spec.isolation === 'process' || spec.isolation === 'container' ? ['x86_64', 'aarch64'] : ['x86_64']
+export function architecturesFor(
+  spec: Pick<SandboxSpec, 'isolation'>,
+): Architecture[] {
+  return spec.isolation === 'process' || spec.isolation === 'container'
+    ? ['x86_64', 'aarch64']
+    : ['x86_64']
 }
 /** A provisioned host joins with the hermitboxd and agent its control plane serves (join-routes.ts), so
  * only shapes of the machine those are built for (served-machine.ts) are taken; none when it serves
  * none. */
-export function smallestShape(shapes: Shape[], need: Need, joinable: string | null = HOST_MACHINE) {
+export function smallestShape(
+  shapes: Shape[],
+  need: Need,
+  joinable: string | null = HOST_MACHINE,
+) {
   if (joinable === null) return undefined
-  const allowed = (need.architectures ?? [joinable]).filter((architecture) => architecture === joinable)
+  const allowed = (need.architectures ?? [joinable]).filter(
+    (architecture) => architecture === joinable,
+  )
   return shapes
     .filter(
       (s) =>
         allowed.includes(s.architecture ?? 'x86_64') &&
-        s.memoryGb * 1024 - Math.max(HOST_MIN_MEMORY_MB, (s.memoryGb * 1024) / HOST_MEMORY_DIVISOR) >=
+        s.memoryGb * 1024 -
+          Math.max(
+            HOST_MIN_MEMORY_MB,
+            (s.memoryGb * 1024) / HOST_MEMORY_DIVISOR,
+          ) >=
           need.memoryMb &&
         s.cpus * 1000 - HOST_CPU_MILLIS >= need.cpuMillis &&
         s.diskGb - HOST_DISK_FLOOR_GB >= need.diskGb,
     )
-    .sort((a, b) => a.memoryGb - b.memoryGb || a.cpus - b.cpus || a.diskGb - b.diskGb)[0]
+    .sort(
+      (a, b) =>
+        a.memoryGb - b.memoryGb || a.cpus - b.cpus || a.diskGb - b.diskGb,
+    )[0]
 }
 export class Autoscale {
   constructor(
@@ -79,106 +110,172 @@ export class Autoscale {
     )
   }
   async succeeded(region: string) {
-    await this.db.execute(sql`UPDATE autoscale_regions SET refusals=0 WHERE region=${region}`)
+    await this.db.execute(
+      sql`UPDATE autoscale_regions SET refusals=0 WHERE region=${region}`,
+    )
   }
   async release(nodeId: string, reason = 'operator') {
     const request = await one<Acquisition>(
       this.db,
       sql`SELECT * FROM provider_acquisitions WHERE node_id=${nodeId} AND state<>'released'`,
     )
-    if (!request) throw new ProviderError('refused', 'Hand-joined and owned hosts are never released')
-    return this.boxes.exclusive(`provider-region:${request.region}`, async () => {
-      const a = await one<Acquisition>(
-        this.db,
-        sql`SELECT * FROM provider_acquisitions WHERE node_id=${nodeId} AND state<>'released'`,
+    if (!request)
+      throw new ProviderError(
+        'refused',
+        'Hand-joined and owned hosts are never released',
       )
-      if (!a || !this.hosts.provider(a.provider).managed)
-        throw new ProviderError('refused', 'Hand-joined and owned hosts are never released')
-      const node = await getNode(this.db, nodeId)
-      if (node?.lifecycle === 'retired' && a.state === 'releasing' && a.host) {
-        await this.hosts.provider(a.provider).release(a.host, `release:${a.id}`)
-        await this.db.execute(sql`UPDATE provider_acquisitions SET state='released' WHERE id=${a.id}`)
-        await event(this.db, 'provider.release', {
-          node: nodeId,
-          data: { provider: a.provider, host: a.host.id, shape: a.shape, reason: 'retry' },
-        })
-        return { state: 'released' }
-      }
-      if (!node || node.lifecycle === 'lost' || node.duplicate_seen_at)
-        throw new ProviderError('refused', 'Lost or quarantined nodes are never released')
-      const summary = (await nodeSummaries(this.db, this.thresholds)).find((n) => n.id === nodeId)
-      if (node.lifecycle !== 'retired' && summary?.derivedHealth !== 'healthy')
-        throw new ProviderError('refused', 'Node must be healthy before releasing its data')
-      const remaining = (await nodeSummaries(this.db, this.thresholds)).filter(
-        (n) =>
-          n.id !== nodeId &&
-          n.region_key === a.region &&
-          n.lifecycle === 'active' &&
-          n.derivedHealth === 'healthy' &&
-          !n.duplicate_seen_at,
-      ).length
-      if (remaining < this.config.minNodes)
-        throw new ProviderError('refused', 'Region minimum healthy node count would be violated')
-      if (node.lifecycle === 'active') await drain(this.db, nodeId, 'autoscale')
-      await this.db.execute(
-        sql`INSERT INTO provider_node_state(node_id,release_requested) VALUES(${nodeId},true) ON CONFLICT(node_id) DO UPDATE SET release_requested=true`,
-      )
-      const live = await rows<SandboxRow>(
-        this.db,
-        sql`SELECT b.* FROM sandboxes b JOIN fleet_placements p ON p.workload=b.id WHERE p.node_id=${nodeId} AND p.state<>'released' AND b.deleted_at IS NULL`,
-      )
-      if (live.some((b) => !['sleeping', 'stopped', 'resting'].includes(b.state)))
-        return { state: 'draining' }
-      for (const box of live) await this.boxes.rest(box.id)
-      const archives = await rows<{ id: string; status: string }>(
-        this.db,
-        sql`SELECT id,status FROM fleet_archives WHERE node_id=${nodeId} AND status<>'deleted'`,
-      )
-      for (const archive of archives)
-        if (archive.status !== 'ready') await this.boxes.engine.upload(archive.id)
-      if (
-        await one(
+    return this.boxes.exclusive(
+      `provider-region:${request.region}`,
+      async () => {
+        const a = await one<Acquisition>(
           this.db,
-          sql`SELECT 1 FROM fleet_archives WHERE node_id=${nodeId} AND status NOT IN ('ready','deleted')`,
+          sql`SELECT * FROM provider_acquisitions WHERE node_id=${nodeId} AND state<>'released'`,
         )
-      )
-        return { state: 'waiting_for_snapshots' }
-      if (
-        await one(this.db, sql`SELECT 1 FROM fleet_placements WHERE node_id=${nodeId} AND state<>'released'`)
-      )
-        return { state: 'draining' }
-      if (
-        await one(
-          this.db,
-          sql`SELECT 1 FROM fleet_observations o WHERE o.node_id=${nodeId} AND NOT EXISTS(SELECT 1 FROM sandboxes b WHERE b.id=o.workload)`,
+        if (!a || !this.hosts.provider(a.provider).managed)
+          throw new ProviderError(
+            'refused',
+            'Hand-joined and owned hosts are never released',
+          )
+        const node = await getNode(this.db, nodeId)
+        if (
+          node?.lifecycle === 'retired' &&
+          a.state === 'releasing' &&
+          a.host
+        ) {
+          await this.hosts
+            .provider(a.provider)
+            .release(a.host, `release:${a.id}`)
+          await this.db.execute(
+            sql`UPDATE provider_acquisitions SET state='released' WHERE id=${a.id}`,
+          )
+          await event(this.db, 'provider.release', {
+            node: nodeId,
+            data: {
+              provider: a.provider,
+              host: a.host.id,
+              shape: a.shape,
+              reason: 'retry',
+            },
+          })
+          return { state: 'released' }
+        }
+        if (!node || node.lifecycle === 'lost' || node.duplicate_seen_at)
+          throw new ProviderError(
+            'refused',
+            'Lost or quarantined nodes are never released',
+          )
+        const summary = (await nodeSummaries(this.db, this.thresholds)).find(
+          (n) => n.id === nodeId,
         )
-      )
-        throw new ProviderError('refused', 'Node reports a copy unknown to the sandbox ledger')
-      if (
-        await one(
+        if (
+          node.lifecycle !== 'retired' &&
+          summary?.derivedHealth !== 'healthy'
+        )
+          throw new ProviderError(
+            'refused',
+            'Node must be healthy before releasing its data',
+          )
+        const remaining = (
+          await nodeSummaries(this.db, this.thresholds)
+        ).filter(
+          (n) =>
+            n.id !== nodeId &&
+            n.region_key === a.region &&
+            n.lifecycle === 'active' &&
+            n.derivedHealth === 'healthy' &&
+            !n.duplicate_seen_at,
+        ).length
+        if (remaining < this.config.minNodes)
+          throw new ProviderError(
+            'refused',
+            'Region minimum healthy node count would be violated',
+          )
+        if (node.lifecycle === 'active')
+          await drain(this.db, nodeId, 'autoscale')
+        await this.db.execute(
+          sql`INSERT INTO provider_node_state(node_id,release_requested) VALUES(${nodeId},true) ON CONFLICT(node_id) DO UPDATE SET release_requested=true`,
+        )
+        const live = await rows<SandboxRow>(
           this.db,
-          sql`
+          sql`SELECT b.* FROM sandboxes b JOIN fleet_placements p ON p.workload=b.id WHERE p.node_id=${nodeId} AND p.state<>'released' AND b.deleted_at IS NULL`,
+        )
+        if (
+          live.some(
+            (b) => !['sleeping', 'stopped', 'resting'].includes(b.state),
+          )
+        )
+          return { state: 'draining' }
+        for (const box of live) await this.boxes.rest(box.id)
+        const archives = await rows<{ id: string; status: string }>(
+          this.db,
+          sql`SELECT id,status FROM fleet_archives WHERE node_id=${nodeId} AND status<>'deleted'`,
+        )
+        for (const archive of archives)
+          if (archive.status !== 'ready')
+            await this.boxes.engine.upload(archive.id)
+        if (
+          await one(
+            this.db,
+            sql`SELECT 1 FROM fleet_archives WHERE node_id=${nodeId} AND status NOT IN ('ready','deleted')`,
+          )
+        )
+          return { state: 'waiting_for_snapshots' }
+        if (
+          await one(
+            this.db,
+            sql`SELECT 1 FROM fleet_placements WHERE node_id=${nodeId} AND state<>'released'`,
+          )
+        )
+          return { state: 'draining' }
+        if (
+          await one(
+            this.db,
+            sql`SELECT 1 FROM fleet_observations o WHERE o.node_id=${nodeId} AND NOT EXISTS(SELECT 1 FROM sandboxes b WHERE b.id=o.workload)`,
+          )
+        )
+          throw new ProviderError(
+            'refused',
+            'Node reports a copy unknown to the sandbox ledger',
+          )
+        if (
+          await one(
+            this.db,
+            sql`
         SELECT 1 FROM fleet_placement_history h JOIN sandboxes b ON b.id=h.workload
         WHERE h.node_id=${nodeId} AND h.end_reason='lost' AND b.deleted_at IS NULL AND
         (EXISTS(SELECT 1 FROM fleet_observations o WHERE o.node_id=h.node_id AND o.workload=h.workload AND o.epoch=h.epoch)
          OR NOT EXISTS(SELECT 1 FROM fleet_nodes n WHERE n.id=h.node_id AND n.last_heartbeat_at>h.ended_at AND n.control_host=${a.host?.address ?? ''}))`,
+          )
         )
-      )
-        throw new ProviderError(
-          'refused',
-          'Node retains a fenced recovery copy; preserve its unsnapshotted data before release',
+          throw new ProviderError(
+            'refused',
+            'Node retains a fenced recovery copy; preserve its unsnapshotted data before release',
+          )
+        await retire(this.db, nodeId, 'autoscale')
+        await this.db.execute(
+          sql`UPDATE provider_acquisitions SET state='releasing' WHERE id=${a.id}`,
         )
-      await retire(this.db, nodeId, 'autoscale')
-      await this.db.execute(sql`UPDATE provider_acquisitions SET state='releasing' WHERE id=${a.id}`)
-      if (!a.host) throw new ProviderError('refused', 'No provider host identity recorded')
-      await this.hosts.provider(a.provider).release(a.host, `release:${a.id}`)
-      await this.db.execute(sql`UPDATE provider_acquisitions SET state='released' WHERE id=${a.id}`)
-      await event(this.db, 'provider.release', {
-        node: nodeId,
-        data: { provider: a.provider, host: a.host.id, shape: a.shape, reason },
-      })
-      return { state: 'released' }
-    })
+        if (!a.host)
+          throw new ProviderError(
+            'refused',
+            'No provider host identity recorded',
+          )
+        await this.hosts.provider(a.provider).release(a.host, `release:${a.id}`)
+        await this.db.execute(
+          sql`UPDATE provider_acquisitions SET state='released' WHERE id=${a.id}`,
+        )
+        await event(this.db, 'provider.release', {
+          node: nodeId,
+          data: {
+            provider: a.provider,
+            host: a.host.id,
+            shape: a.shape,
+            reason,
+          },
+        })
+        return { state: 'released' }
+      },
+    )
   }
   async tick() {
     await this.hosts.reconcile()
@@ -194,7 +291,11 @@ export class Autoscale {
         sql`SELECT * FROM provider_acquisitions WHERE node_id=${n.id} AND state<>'released'`,
       )
       if (!a || !this.hosts.providers.has(a.provider)) continue
-      if (a.state === 'waiting' && n.derivedHealth === 'healthy' && !n.duplicate_seen_at)
+      if (
+        a.state === 'waiting' &&
+        n.derivedHealth === 'healthy' &&
+        !n.duplicate_seen_at
+      )
         await this.db.execute(
           sql`UPDATE provider_acquisitions SET state='ready',ready_at=COALESCE(ready_at,now()),error=NULL WHERE id=${a.id}`,
         )
@@ -211,7 +312,9 @@ export class Autoscale {
       )
       if (
         state?.release_requested ||
-        (this.config.enabled && state?.idle && this.hosts.provider(a.provider).managed)
+        (this.config.enabled &&
+          state?.idle &&
+          this.hosts.provider(a.provider).managed)
       )
         await this.release(n.id, 'idle').catch(() => {})
     }
@@ -230,9 +333,19 @@ export class Autoscale {
           sql`SELECT * FROM autoscale_regions WHERE region=${region}`,
         )
         const free = summaries
-          .filter((n) => n.region_key === region && n.lifecycle === 'active' && n.derivedHealth === 'healthy')
+          .filter(
+            (n) =>
+              n.region_key === region &&
+              n.lifecycle === 'active' &&
+              n.derivedHealth === 'healthy',
+          )
           .map(toNodeView)
-          .reduce((sum, n) => sum + Math.max(0, n.capacity.allocatableMemoryMb - n.running.memoryMb), 0)
+          .reduce(
+            (sum, n) =>
+              sum +
+              Math.max(0, n.capacity.allocatableMemoryMb - n.running.memoryMb),
+            0,
+          )
         const reason =
           (demand?.refusals ?? 0) >= 2
             ? 'placement_refused'
@@ -244,7 +357,11 @@ export class Autoscale {
         if (!provider.managed) return
         const shape = smallestShape(
           await provider.shapes(region),
-          demand?.required ?? { memoryMb: this.config.memoryFloorMb, cpuMillis: 0, diskGb: 0 },
+          demand?.required ?? {
+            memoryMb: this.config.memoryFloorMb,
+            cpuMillis: 0,
+            diskGb: 0,
+          },
           this.joinable,
         )
         if (!shape) return

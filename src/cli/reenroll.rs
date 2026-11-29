@@ -48,26 +48,34 @@ pub(crate) struct Reenroll<'a> {
 /// Swaps the identity, and returns what to tell the operator; puts the old one back on failure.
 pub(crate) async fn reenroll(swap: Reenroll<'_>, service: &impl Service) -> anyhow::Result<String> {
     let identity = Identity::dir_for(&swap.state_dir);
-    let stamp = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
     let old = swap.state_dir.join(format!("identity.old-{stamp}"));
-    let old_ca = std::fs::read(&swap.ca_file).with_context(|| format!("reading {}", swap.ca_file.display()))?;
+    let old_ca = std::fs::read(&swap.ca_file)
+        .with_context(|| format!("reading {}", swap.ca_file.display()))?;
     let new_ca = old_ca != swap.ca;
 
     service.systemctl(&["stop", UNIT_NAME])?;
     let attempt = async {
-        std::fs::rename(&identity, &old).with_context(|| format!("moving {} aside", identity.display()))?;
+        std::fs::rename(&identity, &old)
+            .with_context(|| format!("moving {} aside", identity.display()))?;
         if new_ca {
             write_atomic(&swap.ca_file, swap.ca, 0o644)?;
         }
         write_atomic(&swap.token_file, swap.token.trim().as_bytes(), 0o600)?;
         service.systemctl(&["start", UNIT_NAME])?;
-        println!("Re-enrolling node {}: waiting for its first heartbeat.", swap.node);
+        println!(
+            "Re-enrolling node {}: waiting for its first heartbeat.",
+            swap.node
+        );
         anyhow::Ok(service.first_beat(swap.ops, swap.within).await)
     };
     let why = match attempt.await {
         Ok(true) => {
             for left in old_identities(&swap.state_dir)? {
-                std::fs::remove_dir_all(&left).with_context(|| format!("removing {}", left.display()))?;
+                std::fs::remove_dir_all(&left)
+                    .with_context(|| format!("removing {}", left.display()))?;
             }
             let mut said = format!(
                 "Re-enrolled this host as node {}: the control plane accepted its first heartbeat, and the old \
@@ -75,11 +83,17 @@ pub(crate) async fn reenroll(swap: Reenroll<'_>, service: &impl Service) -> anyh
                 swap.node
             );
             if new_ca {
-                said += &format!("Replaced {} with the fleet CA the token names.\n", swap.ca_file.display());
+                said += &format!(
+                    "Replaced {} with the fleet CA the token names.\n",
+                    swap.ca_file.display()
+                );
             }
             return Ok(said);
         }
-        Ok(false) => format!("no heartbeat was accepted within {} s", swap.within.as_secs()),
+        Ok(false) => format!(
+            "no heartbeat was accepted within {} s",
+            swap.within.as_secs()
+        ),
         Err(e) => format!("{e:#}"),
     };
 
@@ -99,9 +113,11 @@ pub(crate) async fn reenroll(swap: Reenroll<'_>, service: &impl Service) -> anyh
     service.systemctl(&["stop", UNIT_NAME])?;
     if old.exists() {
         if identity.exists() {
-            std::fs::rename(&identity, &failed).with_context(|| format!("moving {} aside", identity.display()))?;
+            std::fs::rename(&identity, &failed)
+                .with_context(|| format!("moving {} aside", identity.display()))?;
         }
-        std::fs::rename(&old, &identity).with_context(|| format!("putting {} back", old.display()))?;
+        std::fs::rename(&old, &identity)
+            .with_context(|| format!("putting {} back", old.display()))?;
     }
     if new_ca {
         write_atomic(&swap.ca_file, &old_ca, 0o644)?;
@@ -113,8 +129,11 @@ pub(crate) async fn reenroll(swap: Reenroll<'_>, service: &impl Service) -> anyh
         _ => {}
     }
     service.systemctl(&["start", UNIT_NAME])?;
-    let kept =
-        if failed.exists() { format!(" What the attempt enrolled is in {}.", failed.display()) } else { String::new() };
+    let kept = if failed.exists() {
+        format!(" What the attempt enrolled is in {}.", failed.display())
+    } else {
+        String::new()
+    };
     bail!(
         "re-enrolling node {} didn't finish: {why}. This host is back on its old identity{}, and hermitboxd started \
          with it.{kept} See why with `journalctl -u hermitboxd`, then paste the line again, or a new one from \
@@ -127,10 +146,16 @@ pub(crate) async fn reenroll(swap: Reenroll<'_>, service: &impl Service) -> anyh
 
 /// What earlier re-enrollments moved aside, this one's included.
 fn old_identities(state_dir: &Path) -> anyhow::Result<Vec<PathBuf>> {
-    let entries = std::fs::read_dir(state_dir).with_context(|| format!("reading {}", state_dir.display()))?;
+    let entries =
+        std::fs::read_dir(state_dir).with_context(|| format!("reading {}", state_dir.display()))?;
     Ok(entries
         .filter_map(Result::ok)
-        .filter(|entry| entry.file_name().to_string_lossy().starts_with("identity.old-"))
+        .filter(|entry| {
+            entry
+                .file_name()
+                .to_string_lossy()
+                .starts_with("identity.old-")
+        })
         .map(|entry| entry.path())
         .collect())
 }
@@ -179,7 +204,12 @@ mod tests {
         std::fs::write(identity.join("node.json"), "n1, as first enrolled").unwrap();
         std::fs::create_dir_all(root.join("etc/hermitboxd")).unwrap();
         std::fs::write(root.join("etc/hermitboxd/fleet-ca.pem"), OLD_CA).unwrap();
-        Host { asked: RefCell::default(), identity, enrolls, beats: true }
+        Host {
+            asked: RefCell::default(),
+            identity,
+            enrolls,
+            beats: true,
+        }
     }
 
     fn swap<'a>(root: &Path, ca: &'a [u8]) -> Reenroll<'a> {
@@ -211,13 +241,29 @@ mod tests {
         let host = enrolled(root, Some("n1, enrolled again"));
         let said = reenroll(swap(root, OLD_CA), &host).await.unwrap();
         assert!(said.contains("Re-enrolled this host as node n1"), "{said}");
-        assert!(!said.contains("Replaced"), "the same CA stays as it was: {said}");
-        assert_eq!(*host.asked.borrow(), ["stop hermitboxd", "start hermitboxd"]);
-        assert_eq!(state(root), ["enrollment-token", "identity"], "no identity.old-* left");
+        assert!(
+            !said.contains("Replaced"),
+            "the same CA stays as it was: {said}"
+        );
+        assert_eq!(
+            *host.asked.borrow(),
+            ["stop hermitboxd", "start hermitboxd"]
+        );
+        assert_eq!(
+            state(root),
+            ["enrollment-token", "identity"],
+            "no identity.old-* left"
+        );
         let token = root.join("var/lib/hermitboxd/enrollment-token");
         assert_eq!(std::fs::read_to_string(&token).unwrap(), "bk1.token");
-        assert_eq!(std::fs::metadata(&token).unwrap().permissions().mode() & 0o777, 0o600);
-        assert_eq!(std::fs::read_to_string(host.identity.join("node.json")).unwrap(), "n1, enrolled again");
+        assert_eq!(
+            std::fs::metadata(&token).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+        assert_eq!(
+            std::fs::read_to_string(host.identity.join("node.json")).unwrap(),
+            "n1, enrolled again"
+        );
     }
 
     #[tokio::test]
@@ -226,8 +272,14 @@ mod tests {
         let root = root.path();
         let host = enrolled(root, Some("n1, under the new CA"));
         let said = reenroll(swap(root, NEW_CA), &host).await.unwrap();
-        assert!(said.contains("Replaced") && said.contains("fleet-ca.pem"), "{said}");
-        assert_eq!(std::fs::read(root.join("etc/hermitboxd/fleet-ca.pem")).unwrap(), NEW_CA);
+        assert!(
+            said.contains("Replaced") && said.contains("fleet-ca.pem"),
+            "{said}"
+        );
+        assert_eq!(
+            std::fs::read(root.join("etc/hermitboxd/fleet-ca.pem")).unwrap(),
+            NEW_CA
+        );
     }
 
     #[tokio::test]
@@ -235,37 +287,83 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let root = root.path();
         let host = enrolled(root, None);
-        let refused = reenroll(swap(root, NEW_CA), &host).await.unwrap_err().to_string();
-        assert!(refused.contains("no heartbeat was accepted within 120 s"), "{refused}");
-        assert!(refused.contains("back on its old identity and fleet CA"), "{refused}");
-        assert!(refused.contains("bun scripts/fleet.ts token --node n1"), "{refused}");
+        let refused = reenroll(swap(root, NEW_CA), &host)
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(
+            refused.contains("no heartbeat was accepted within 120 s"),
+            "{refused}"
+        );
+        assert!(
+            refused.contains("back on its old identity and fleet CA"),
+            "{refused}"
+        );
+        assert!(
+            refused.contains("bun scripts/fleet.ts token --node n1"),
+            "{refused}"
+        );
         assert_eq!(
             *host.asked.borrow(),
-            ["stop hermitboxd", "start hermitboxd", "stop hermitboxd", "start hermitboxd"]
+            [
+                "stop hermitboxd",
+                "start hermitboxd",
+                "stop hermitboxd",
+                "start hermitboxd"
+            ]
         );
-        assert_eq!(std::fs::read_to_string(host.identity.join("node.json")).unwrap(), "n1, as first enrolled");
-        assert_eq!(std::fs::read(root.join("etc/hermitboxd/fleet-ca.pem")).unwrap(), OLD_CA);
+        assert_eq!(
+            std::fs::read_to_string(host.identity.join("node.json")).unwrap(),
+            "n1, as first enrolled"
+        );
+        assert_eq!(
+            std::fs::read(root.join("etc/hermitboxd/fleet-ca.pem")).unwrap(),
+            OLD_CA
+        );
         let left = state(root);
         assert_eq!(left.len(), 2, "{left:?}");
         assert_eq!(left[0], "identity");
-        assert!(left[1].starts_with("identity.failed-") && refused.contains(&left[1]), "kept, and said: {left:?}");
+        assert!(
+            left[1].starts_with("identity.failed-") && refused.contains(&left[1]),
+            "kept, and said: {left:?}"
+        );
     }
 
     #[tokio::test]
     async fn an_enrolled_identity_is_kept_when_its_first_beat_is_slow() {
         let root = tempfile::tempdir().unwrap();
         let root = root.path();
-        let host = Host { beats: false, ..enrolled(root, Some("n1, enrolled again")) };
-        let said = reenroll(swap(root, NEW_CA), &host).await.unwrap_err().to_string();
-        assert!(said.contains("node n1 re-enrolled, but no heartbeat was accepted"), "{said}");
-        assert_eq!(*host.asked.borrow(), ["stop hermitboxd", "start hermitboxd"], "left running");
-        assert_eq!(std::fs::read_to_string(host.identity.join("node.json")).unwrap(), "n1, enrolled again");
+        let host = Host {
+            beats: false,
+            ..enrolled(root, Some("n1, enrolled again"))
+        };
+        let said = reenroll(swap(root, NEW_CA), &host)
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(
+            said.contains("node n1 re-enrolled, but no heartbeat was accepted"),
+            "{said}"
+        );
+        assert_eq!(
+            *host.asked.borrow(),
+            ["stop hermitboxd", "start hermitboxd"],
+            "left running"
+        );
+        assert_eq!(
+            std::fs::read_to_string(host.identity.join("node.json")).unwrap(),
+            "n1, enrolled again"
+        );
         assert_eq!(
             std::fs::read(root.join("etc/hermitboxd/fleet-ca.pem")).unwrap(),
             NEW_CA,
             "the CA it enrolled under"
         );
         let left = state(root);
-        assert!(left.iter().any(|n| n.starts_with("identity.old-") && said.contains(n.as_str())), "{left:?}");
+        assert!(
+            left.iter()
+                .any(|n| n.starts_with("identity.old-") && said.contains(n.as_str())),
+            "{left:?}"
+        );
     }
 }

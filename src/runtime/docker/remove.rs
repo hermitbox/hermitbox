@@ -5,23 +5,43 @@ use super::*;
 
 pub(super) async fn remove(runtime: &DockerRuntime, name: &str) -> Result<(), RuntimeError> {
     runtime.relays.stop(name).await;
-    let network = if runtime.info.lock().unwrap().as_ref().is_some_and(|info| info.podman) {
-        runtime.inspect(name).await?.and_then(|info| info.labels.get(podman::NETWORK_LABEL).cloned())
+    let network = if runtime
+        .info
+        .lock()
+        .unwrap()
+        .as_ref()
+        .is_some_and(|info| info.podman)
+    {
+        runtime
+            .inspect(name)
+            .await?
+            .and_then(|info| info.labels.get(podman::NETWORK_LABEL).cloned())
     } else {
         None
     };
     // v: anonymous volumes an image declares go with the container instead of leaking; the
     // workload's data is a bind mount, which removal never touches.
     let journal_id = if runtime.journal_context().is_some() {
-        quick("inspect removed receipt owner", runtime.docker()?.inspect_container(name, None))
-            .await
-            .ok()
-            .and_then(|owner| owner.id)
+        quick(
+            "inspect removed receipt owner",
+            runtime.docker()?.inspect_container(name, None),
+        )
+        .await
+        .ok()
+        .and_then(|owner| owner.id)
     } else {
         None
     };
-    let options = RemoveContainerOptionsBuilder::new().force(true).v(true).build();
-    match quick("remove", runtime.docker()?.remove_container(name, Some(options))).await {
+    let options = RemoveContainerOptionsBuilder::new()
+        .force(true)
+        .v(true)
+        .build();
+    match quick(
+        "remove",
+        runtime.docker()?.remove_container(name, Some(options)),
+    )
+    .await
+    {
         Err(RuntimeError::NotFound(_)) | Ok(()) => {
             runtime.oom.forget(name);
             if let (Some(journal), Some(id)) = (runtime.journal_context(), journal_id) {

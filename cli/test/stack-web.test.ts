@@ -12,8 +12,12 @@ for (const [name, dependency, page] of [
     if (!plan?.files) throw new Error(`Missing ${name} project`)
     const manifest = JSON.parse(String(plan.files['package.json']))
     const lock = JSON.parse(String(plan.files['package-lock.json']))
-    expect(lock.packages[`node_modules/${dependency}`].version).toBe(manifest.devDependencies[dependency])
-    expect(lock.packages[`node_modules/${dependency}`].integrity).toMatch(/^sha512-/)
+    expect(lock.packages[`node_modules/${dependency}`].version).toBe(
+      manifest.devDependencies[dependency],
+    )
+    expect(lock.packages[`node_modules/${dependency}`].integrity).toMatch(
+      /^sha512-/,
+    )
     expect(plan.files[page]).toContain('Welcome to hermitbox')
     expect(plan.files['AGENTS.md']).toContain('npm run build')
     expect(plan.run).toContain('npm test')

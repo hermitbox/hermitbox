@@ -16,7 +16,9 @@ use hermitboxd::runtime::{
     vm::{disk::room_for, image::admit_layers},
 };
 use oci_client::errors::{OciDistributionError, OciErrorCode};
-use oci_client::{Client, Reference, config::ConfigFile, manifest::OciDescriptor, secrets::RegistryAuth};
+use oci_client::{
+    Client, Reference, config::ConfigFile, manifest::OciDescriptor, secrets::RegistryAuth,
+};
 use oci_spec::image::{Arch, Digest, DigestAlgorithm, Os};
 use rustix::fs::{FlockOperation, flock};
 use serde::{Deserialize, Serialize};
@@ -47,16 +49,23 @@ const READ_ATTEMPTS: usize = 3;
 
 fn retryable(failure: &OciDistributionError) -> bool {
     let transient = |code: StatusCode| {
-        code.is_server_error() || matches!(code, StatusCode::REQUEST_TIMEOUT | StatusCode::TOO_MANY_REQUESTS)
+        code.is_server_error()
+            || matches!(
+                code,
+                StatusCode::REQUEST_TIMEOUT | StatusCode::TOO_MANY_REQUESTS
+            )
     };
     match failure {
         OciDistributionError::RequestError(error) => {
             error.is_connect() || error.is_timeout() || error.status().is_some_and(transient)
         }
-        OciDistributionError::ServerError { code, .. } => StatusCode::from_u16(*code).is_ok_and(transient),
-        OciDistributionError::RegistryError { envelope, .. } => {
-            envelope.errors.iter().any(|error| error.code == OciErrorCode::Toomanyrequests)
+        OciDistributionError::ServerError { code, .. } => {
+            StatusCode::from_u16(*code).is_ok_and(transient)
         }
+        OciDistributionError::RegistryError { envelope, .. } => envelope
+            .errors
+            .iter()
+            .any(|error| error.code == OciErrorCode::Toomanyrequests),
         _ => false,
     }
 }
@@ -72,7 +81,9 @@ where
             Err(failure) if attempt + 1 < READ_ATTEMPTS && retryable(&failure) => {
                 tokio::time::sleep(Duration::from_secs(1 << attempt)).await;
             }
-            Err(OciDistributionError::RequestError(failure)) => return Err(error(failure.without_url())),
+            Err(OciDistributionError::RequestError(failure)) => {
+                return Err(error(failure.without_url()));
+            }
             Err(failure) => return Err(error(failure)),
         }
     }
@@ -88,7 +99,10 @@ struct NamedImage {
 
 /// The digest an image reference names after `@` (OCI distribution `algorithm:encoded`).
 fn named_digest(image: &str) -> Option<&str> {
-    image.rsplit_once('@').map(|(_, digest)| digest).filter(|digest| digest.starts_with("sha256:"))
+    image
+        .rsplit_once('@')
+        .map(|(_, digest)| digest)
+        .filter(|digest| digest.starts_with("sha256:"))
 }
 
 /// One prepared manifest: its layers in order, each named by source digest and diff ID.
@@ -147,8 +161,13 @@ fn identity(metadata: &fs::Metadata) -> Identity {
 
 fn digest_name(value: &str) -> Result<String, RuntimeError> {
     let digest: Digest = value.parse().map_err(error)?;
-    if !matches!(digest.algorithm(), DigestAlgorithm::Sha256 | DigestAlgorithm::Sha512) {
-        return Err(error("VM image cache requires an OCI SHA-256 or SHA-512 digest"));
+    if !matches!(
+        digest.algorithm(),
+        DigestAlgorithm::Sha256 | DigestAlgorithm::Sha512
+    ) {
+        return Err(error(
+            "VM image cache requires an OCI SHA-256 or SHA-512 digest",
+        ));
     }
     Ok(format!("{}-{}", digest.algorithm(), digest.digest()))
 }
@@ -160,7 +179,10 @@ fn directory(path: &Path) -> Result<(), RuntimeError> {
         Err(problem) => return Err(error(problem)),
     }
     let metadata = fs::symlink_metadata(path).map_err(error)?;
-    if !metadata.is_dir() || metadata.mode() & 0o077 != 0 || metadata.uid() != rustix::process::geteuid().as_raw() {
+    if !metadata.is_dir()
+        || metadata.mode() & 0o077 != 0
+        || metadata.uid() != rustix::process::geteuid().as_raw()
+    {
         return Err(error("VM image cache must be a private owned directory"));
     }
     Ok(())
@@ -219,7 +241,11 @@ impl Images {
         .map_err(|_| RuntimeError::Timeout("VM image eviction exceeded its deadline".into()))?
     }
 
-    pub async fn prepare(&self, image: &str, timeout: Duration) -> Result<PreparedImage, RuntimeError> {
+    pub async fn prepare(
+        &self,
+        image: &str,
+        timeout: Duration,
+    ) -> Result<PreparedImage, RuntimeError> {
         self.prepare_pinned(image, None, timeout).await
     }
 
@@ -242,7 +268,11 @@ impl Images {
                     None => self.pull(image, Some(digest)).await,
                 },
                 // A reference naming its digest is immutable: its own record serves it offline.
-                None => match named_digest(image).map(|digest| self.offline_named(digest)).transpose()?.flatten() {
+                None => match named_digest(image)
+                    .map(|digest| self.offline_named(digest))
+                    .transpose()?
+                    .flatten()
+                {
                     Some(prepared) => Ok(prepared),
                     None => self.pull(image, None).await,
                 },
@@ -251,7 +281,9 @@ impl Images {
             result
         })
         .await
-        .map_err(|_| RuntimeError::Timeout("VM OCI image preparation exceeded its deadline".into()))?
+        .map_err(|_| {
+            RuntimeError::Timeout("VM OCI image preparation exceeded its deadline".into())
+        })?
     }
 
     /// The actual per-conversion process lock, also used by acceptance of competing builders.
@@ -270,27 +302,39 @@ impl Images {
             .open(self.lock_path())
             .map_err(error)?;
         let metadata = file.metadata().map_err(error)?;
-        if !metadata.is_file() || metadata.mode() & 0o077 != 0 || metadata.uid() != rustix::process::geteuid().as_raw()
+        if !metadata.is_file()
+            || metadata.mode() & 0o077 != 0
+            || metadata.uid() != rustix::process::geteuid().as_raw()
         {
-            return Err(error("VM image cache lock must be a private owned regular file"));
+            return Err(error(
+                "VM image cache lock must be a private owned regular file",
+            ));
         }
         loop {
             match flock(&file, FlockOperation::NonBlockingLockExclusive) {
                 Ok(()) => return Ok(file),
-                Err(rustix::io::Errno::WOULDBLOCK) => tokio::time::sleep(Duration::from_millis(25)).await,
+                Err(rustix::io::Errno::WOULDBLOCK) => {
+                    tokio::time::sleep(Duration::from_millis(25)).await
+                }
                 Err(problem) => return Err(error(problem)),
             }
         }
     }
 
     fn image_record(&self, digest: &str) -> Result<PathBuf, RuntimeError> {
-        Ok(self.root.join(format!("{}.image.json", digest_name(digest)?)))
+        Ok(self
+            .root
+            .join(format!("{}.image.json", digest_name(digest)?)))
     }
 
     /// A manifest's record in this cache, if it has one.
     fn record(&self, digest: &str) -> Result<Option<CachedImage>, RuntimeError> {
         let record = self.image_record(digest)?;
-        let file = match OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK).open(&record) {
+        let file = match OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+            .open(&record)
+        {
             Ok(file) => file,
             Err(problem) if problem.kind() == std::io::ErrorKind::NotFound => return Ok(None),
             Err(problem) => return Err(error(problem)),
@@ -299,7 +343,9 @@ impl Images {
             return Err(error("VM image cache record must be regular"));
         }
         let mut bytes = Vec::new();
-        file.take(MAX_CONFIG_BYTES * 2 + 1).read_to_end(&mut bytes).map_err(error)?;
+        file.take(MAX_CONFIG_BYTES * 2 + 1)
+            .read_to_end(&mut bytes)
+            .map_err(error)?;
         if bytes.len() as u64 > MAX_CONFIG_BYTES * 2 {
             return Err(error("Oversized VM image cache record"));
         }
@@ -308,28 +354,46 @@ impl Images {
 
     /// A pinned manifest whose record and every converted layer are complete in this cache.
     fn offline(&self, digest: &str) -> Result<Option<PreparedImage>, RuntimeError> {
-        let Some(saved) = self.record(digest)? else { return Ok(None) };
+        let Some(saved) = self.record(digest)? else {
+            return Ok(None);
+        };
         admit_layers(saved.layers.len())?;
         let mut layers = Vec::new();
         for (source, diff_id) in &saved.layers {
             let name = digest_name(source)?;
             let path = self.root.join(format!("{name}.erofs"));
-            if !Self::cached(&path, &self.root.join(format!("{name}.json")), source, diff_id)? {
+            if !Self::cached(
+                &path,
+                &self.root.join(format!("{name}.json")),
+                source,
+                diff_id,
+            )? {
                 return Ok(None);
             }
             layers.push(path);
         }
-        Ok(Some(PreparedImage { digest: digest.into(), layers, configuration: saved.configuration }))
+        Ok(Some(PreparedImage {
+            digest: digest.into(),
+            layers,
+            configuration: saved.configuration,
+        }))
     }
 
     async fn pull(&self, image: &str, pinned: Option<&str>) -> Result<PreparedImage, RuntimeError> {
         let named: Reference = image.parse().map_err(error)?;
         let reference = match pinned {
-            Some(digest) => Reference::with_digest(named.registry().into(), named.repository().into(), digest.into()),
+            Some(digest) => Reference::with_digest(
+                named.registry().into(),
+                named.repository().into(),
+                digest.into(),
+            ),
             None => named,
         };
-        let (manifest, digest) =
-            registry(|| self.client.pull_image_manifest(&reference, &RegistryAuth::Anonymous)).await?;
+        let (manifest, digest) = registry(|| {
+            self.client
+                .pull_image_manifest(&reference, &RegistryAuth::Anonymous)
+        })
+        .await?;
         digest_name(&digest)?;
         if pinned.is_some_and(|pinned| pinned != digest) {
             return Err(error("VM image manifest differs from its pinned digest"));
@@ -337,19 +401,34 @@ impl Images {
         admit_layers(manifest.layers.len())?;
         // Explicitly private: a confined filesystem program refuses an ancestor that an
         // ordinary user's group-writable umask (002) would otherwise leave writable.
-        let private = || tempfile::Builder::new().permissions(fs::Permissions::from_mode(0o700)).to_owned();
+        let private = || {
+            tempfile::Builder::new()
+                .permissions(fs::Permissions::from_mode(0o700))
+                .to_owned()
+        };
         let staging = private().tempdir_in(&self.root).map_err(error)?;
         let config = staging.path().join("configuration");
-        self.blob(&reference, &manifest.config, &config, MAX_CONFIG_BYTES).await?;
-        let configuration: ConfigFile = serde_json::from_reader(File::open(config).map_err(error)?).map_err(error)?;
+        self.blob(&reference, &manifest.config, &config, MAX_CONFIG_BYTES)
+            .await?;
+        let configuration: ConfigFile =
+            serde_json::from_reader(File::open(config).map_err(error)?).map_err(error)?;
         if configuration.architecture != Arch::Amd64 || configuration.os != Os::Linux {
-            return Err(error("The published VM inputs require an amd64 Linux image; no emulation is available"));
+            return Err(error(
+                "The published VM inputs require an amd64 Linux image; no emulation is available",
+            ));
         }
         if configuration.rootfs.diff_ids.len() != manifest.layers.len() {
-            return Err(error("OCI image rootfs digest count differs from its layer count"));
+            return Err(error(
+                "OCI image rootfs digest count differs from its layer count",
+            ));
         }
         let mut layers = Vec::new();
-        for (index, (layer, diff_id)) in manifest.layers.iter().zip(&configuration.rootfs.diff_ids).enumerate() {
+        for (index, (layer, diff_id)) in manifest
+            .layers
+            .iter()
+            .zip(&configuration.rootfs.diff_ids)
+            .enumerate()
+        {
             compressed(&layer.media_type)?;
             let name = digest_name(&layer.digest)?;
             digest_name(diff_id)?;
@@ -364,8 +443,19 @@ impl Images {
             self.blob(&reference, layer, &blob, MAX_LAYER_BYTES).await?;
             let temporary = private().tempdir_in(staging.path()).map_err(error)?;
             let work = temporary.path().to_path_buf();
-            let floor = Floor { root: self.root.clone(), bytes: self.floor, short: self.short.clone() };
-            let generated = convert(&self.tools, &blob, &work, (&layer.media_type, diff_id), floor).await?;
+            let floor = Floor {
+                root: self.root.clone(),
+                bytes: self.floor,
+                short: self.short.clone(),
+            };
+            let generated = convert(
+                &self.tools,
+                &blob,
+                &work,
+                (&layer.media_type, diff_id),
+                floor,
+            )
+            .await?;
             let file = File::open(&generated).map_err(error)?;
             let mut saved = CachedLayer {
                 source: layer.digest.clone(),
@@ -381,8 +471,12 @@ impl Images {
             fs::rename(generated, &path).map_err(error)?;
             // The identity after the rename, which changes the inode's change time.
             saved.hashed = Some(identity(&fs::symlink_metadata(&path).map_err(error)?));
-            hermitboxd::durable::write_atomic(&record, &serde_json::to_vec(&saved).map_err(error)?, 0o600)
-                .map_err(error)?;
+            hermitboxd::durable::write_atomic(
+                &record,
+                &serde_json::to_vec(&saved).map_err(error)?,
+                0o600,
+            )
+            .map_err(error)?;
             layers.push(path);
         }
         // After every layer and its record, so a record names only complete conversions.
@@ -396,35 +490,64 @@ impl Images {
             configuration: configuration.clone(),
         };
         let record = serde_json::to_vec(&saved).map_err(error)?;
-        hermitboxd::durable::write_atomic(&self.image_record(&digest)?, &record, 0o600).map_err(error)?;
+        hermitboxd::durable::write_atomic(&self.image_record(&digest)?, &record, 0o600)
+            .map_err(error)?;
         // Also under the digest the reference names, which may be its index rather than this
         // platform's manifest, with the manifest digest it resolved to.
         if let Some(named) = named_digest(image).filter(|named| *named != digest) {
-            let alias = serde_json::to_vec(&NamedImage { digest: digest.clone() }).map_err(error)?;
-            hermitboxd::durable::write_atomic(&self.named_record(named)?, &alias, 0o600).map_err(error)?;
+            let alias = serde_json::to_vec(&NamedImage {
+                digest: digest.clone(),
+            })
+            .map_err(error)?;
+            hermitboxd::durable::write_atomic(&self.named_record(named)?, &alias, 0o600)
+                .map_err(error)?;
         }
         // And under the reference itself, so a VM that keeps it by that name keeps this manifest.
-        let alias = serde_json::to_vec(&NamedImage { digest: digest.clone() }).map_err(error)?;
-        hermitboxd::durable::write_atomic(&self.reference_record(image)?, &alias, 0o600).map_err(error)?;
-        Ok(PreparedImage { digest, layers, configuration })
+        let alias = serde_json::to_vec(&NamedImage {
+            digest: digest.clone(),
+        })
+        .map_err(error)?;
+        hermitboxd::durable::write_atomic(&self.reference_record(image)?, &alias, 0o600)
+            .map_err(error)?;
+        Ok(PreparedImage {
+            digest,
+            layers,
+            configuration,
+        })
     }
 
     /// Room for `bytes` more above the floor, or the floor's refusal, which is remembered.
     fn room(&self, bytes: u64) -> Result<(), RuntimeError> {
-        Floor { root: self.root.clone(), bytes: self.floor, short: self.short.clone() }.room(bytes)
+        Floor {
+            root: self.root.clone(),
+            bytes: self.floor,
+            short: self.short.clone(),
+        }
+        .room(bytes)
     }
 
     /// The record of the manifest `reference` was last prepared to.
     fn reference_record(&self, reference: &str) -> Result<PathBuf, RuntimeError> {
-        Ok(self.root.join(format!("sha256-{}.reference.json", sha256(reference.as_bytes()).map_err(error)?)))
+        Ok(self.root.join(format!(
+            "sha256-{}.reference.json",
+            sha256(reference.as_bytes()).map_err(error)?
+        )))
     }
 
     /// Reads an alias record, if there is one.
-    fn alias(&self, path: &Path, records: &mut HashSet<PathBuf>) -> Result<Option<String>, RuntimeError> {
+    fn alias(
+        &self,
+        path: &Path,
+        records: &mut HashSet<PathBuf>,
+    ) -> Result<Option<String>, RuntimeError> {
         match fs::read(path) {
             Ok(bytes) => {
                 records.insert(path.to_owned());
-                Ok(Some(serde_json::from_slice::<NamedImage>(&bytes).map_err(error)?.digest))
+                Ok(Some(
+                    serde_json::from_slice::<NamedImage>(&bytes)
+                        .map_err(error)?
+                        .digest,
+                ))
             }
             Err(problem) if problem.kind() == std::io::ErrorKind::NotFound => Ok(None),
             Err(problem) => Err(error(problem)),
@@ -439,7 +562,9 @@ impl Images {
         let mut records = HashSet::new();
         for kept in &self.keep {
             let digest = match self.named_record(kept) {
-                Ok(named) => self.alias(&named, &mut records)?.unwrap_or_else(|| kept.clone()),
+                Ok(named) => self
+                    .alias(&named, &mut records)?
+                    .unwrap_or_else(|| kept.clone()),
                 Err(_) => match self.alias(&self.reference_record(kept)?, &mut records)? {
                     Some(digest) => digest,
                     // A reference never prepared here names nothing in this cache.
@@ -462,11 +587,21 @@ impl Images {
         }
         // Manifest records first, then layer records, then layers: an interrupted removal never
         // leaves a record naming a removed file.
-        let name = |path: &Path| path.file_name().and_then(|name| name.to_str()).unwrap_or_default().to_owned();
-        let manifest = |name: &str| {
-            name.ends_with(".image.json") || name.ends_with(".named.json") || name.ends_with(".reference.json")
+        let name = |path: &Path| {
+            path.file_name()
+                .and_then(|name| name.to_str())
+                .unwrap_or_default()
+                .to_owned()
         };
-        let layer = |name: &str, suffix: &str| name.strip_suffix(suffix).is_some_and(|stem| !needed.contains(stem));
+        let manifest = |name: &str| {
+            name.ends_with(".image.json")
+                || name.ends_with(".named.json")
+                || name.ends_with(".reference.json")
+        };
+        let layer = |name: &str, suffix: &str| {
+            name.strip_suffix(suffix)
+                .is_some_and(|stem| !needed.contains(stem))
+        };
         let order: [&dyn Fn(&Path) -> bool; 3] = [
             &|path| manifest(&name(path)) && !records.contains(path),
             &|path| !manifest(&name(path)) && layer(&name(path), ".json"),
@@ -477,11 +612,15 @@ impl Images {
                 fs::remove_file(path).map_err(error)?;
             }
         }
-        File::open(&self.root).and_then(|directory| directory.sync_all()).map_err(error)
+        File::open(&self.root)
+            .and_then(|directory| directory.sync_all())
+            .map_err(error)
     }
 
     fn named_record(&self, digest: &str) -> Result<PathBuf, RuntimeError> {
-        Ok(self.root.join(format!("{}.named.json", digest_name(digest)?)))
+        Ok(self
+            .root
+            .join(format!("{}.named.json", digest_name(digest)?)))
     }
 
     /// The record of the manifest a digest-named reference resolved to, when complete here.
@@ -498,15 +637,26 @@ impl Images {
         self.offline(&alias.digest)
     }
 
-    fn cached(path: &Path, record: &Path, source: &str, diff_id: &str) -> Result<bool, RuntimeError> {
-        let saved = match OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK).open(record) {
+    fn cached(
+        path: &Path,
+        record: &Path,
+        source: &str,
+        diff_id: &str,
+    ) -> Result<bool, RuntimeError> {
+        let saved = match OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+            .open(record)
+        {
             Ok(file) => {
                 if !file.metadata().map_err(error)?.is_file() {
                     return Err(error("VM layer cache record must be regular"));
                 }
                 const MAX_RECORD_BYTES: u64 = 4096;
                 let mut bytes = Vec::new();
-                file.take(MAX_RECORD_BYTES + 1).read_to_end(&mut bytes).map_err(error)?;
+                file.take(MAX_RECORD_BYTES + 1)
+                    .read_to_end(&mut bytes)
+                    .map_err(error)?;
                 if bytes.len() as u64 > MAX_RECORD_BYTES {
                     return Err(error("Oversized VM layer cache record"));
                 }
@@ -526,7 +676,8 @@ impl Images {
             || !metadata.is_file()
             || metadata.mode() & 0o222 != 0
             || metadata.len() != saved.image_bytes
-            || (saved.hashed != Some(identity(&metadata)) && sha256(file).map_err(error)? != saved.image_sha256)
+            || (saved.hashed != Some(identity(&metadata))
+                && sha256(file).map_err(error)? != saved.image_sha256)
         {
             return Err(RuntimeError::ImageCacheInvalid);
         }
@@ -546,21 +697,38 @@ impl Images {
         }
         for address in layer.urls.iter().flatten() {
             let parsed = reqwest::Url::parse(address).map_err(error)?;
-            if parsed.scheme() != "https" || !parsed.username().is_empty() || parsed.password().is_some() {
-                return Err(error("VM OCI external blob addresses require credential-free HTTPS"));
+            if parsed.scheme() != "https"
+                || !parsed.username().is_empty()
+                || parsed.password().is_some()
+            {
+                return Err(error(
+                    "VM OCI external blob addresses require credential-free HTTPS",
+                ));
             }
         }
         let mut stream = registry(|| self.client.pull_blob_stream(image, layer)).await?;
-        if stream.content_length.is_some_and(|length| length != expected) {
-            return Err(error("OCI blob response length differs from its descriptor"));
+        if stream
+            .content_length
+            .is_some_and(|length| length != expected)
+        {
+            return Err(error(
+                "OCI blob response length differs from its descriptor",
+            ));
         }
-        let mut file =
-            tokio::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(path).await.map_err(error)?;
+        let mut file = tokio::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(path)
+            .await
+            .map_err(error)?;
         let mut received = 0_u64;
         // Consume the verifying stream through EOF: a truncated or corrupt final digest
         // is the client's real error, never a successful partial cache entry.
         while let Some(bytes) = stream.try_next().await.map_err(error)? {
-            received = received.checked_add(bytes.len() as u64).ok_or_else(|| error("OCI blob length overflow"))?;
+            received = received
+                .checked_add(bytes.len() as u64)
+                .ok_or_else(|| error("OCI blob length overflow"))?;
             if received > expected {
                 return Err(error("OCI blob exceeds its declared size"));
             }
@@ -576,13 +744,15 @@ impl Images {
 
 fn compressed(media: &str) -> Result<bool, RuntimeError> {
     use oci_client::manifest::{
-        IMAGE_DOCKER_LAYER_GZIP_MEDIA_TYPE, IMAGE_DOCKER_LAYER_TAR_MEDIA_TYPE, IMAGE_LAYER_GZIP_MEDIA_TYPE,
-        IMAGE_LAYER_MEDIA_TYPE,
+        IMAGE_DOCKER_LAYER_GZIP_MEDIA_TYPE, IMAGE_DOCKER_LAYER_TAR_MEDIA_TYPE,
+        IMAGE_LAYER_GZIP_MEDIA_TYPE, IMAGE_LAYER_MEDIA_TYPE,
     };
     match media {
         IMAGE_LAYER_GZIP_MEDIA_TYPE | IMAGE_DOCKER_LAYER_GZIP_MEDIA_TYPE => Ok(true),
         IMAGE_LAYER_MEDIA_TYPE | IMAGE_DOCKER_LAYER_TAR_MEDIA_TYPE => Ok(false),
-        _ => Err(error(format!("Unsupported VM OCI layer media type: {media}"))),
+        _ => Err(error(format!(
+            "Unsupported VM OCI layer media type: {media}"
+        ))),
     }
 }
 
@@ -597,7 +767,12 @@ struct Floor {
 impl Floor {
     /// Room for `bytes` more above the floor; a refusal is remembered (`Images::short_of_room`).
     fn room(&self, bytes: u64) -> Result<(), RuntimeError> {
-        room_for(&self.root, self.bytes.saturating_add(bytes), "VM image preparation").inspect_err(|_| {
+        room_for(
+            &self.root,
+            self.bytes.saturating_add(bytes),
+            "VM image preparation",
+        )
+        .inspect_err(|_| {
             self.short.store(true, Ordering::Release);
         })
     }
@@ -607,29 +782,48 @@ impl Floor {
 /// expand to the acquisition bound, so its size before expanding promises nothing.
 const EXPANSION_CHECK_BYTES: u64 = 64 * 1024 * 1024;
 
-fn expand(blob: &Path, work: &Path, media: &str, diff_id: &str, floor: &Floor) -> Result<PathBuf, RuntimeError> {
+fn expand(
+    blob: &Path,
+    work: &Path,
+    media: &str,
+    diff_id: &str,
+    floor: &Floor,
+) -> Result<PathBuf, RuntimeError> {
     let source = File::open(blob).map_err(error)?;
-    let reader: Box<dyn Read> =
-        if compressed(media)? { Box::new(flate2::read::MultiGzDecoder::new(source)) } else { Box::new(source) };
+    let reader: Box<dyn Read> = if compressed(media)? {
+        Box::new(flate2::read::MultiGzDecoder::new(source))
+    } else {
+        Box::new(source)
+    };
     let tar = work.join("layer.tar");
-    let mut output = OpenOptions::new().write(true).create_new(true).mode(0o600).open(&tar).map_err(error)?;
+    let mut output = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&tar)
+        .map_err(error)?;
     let mut reader = reader.take(MAX_LAYER_BYTES + 1);
     let mut written = 0_u64;
     loop {
         floor.room(EXPANSION_CHECK_BYTES)?;
-        let copied = std::io::copy(&mut (&mut reader).take(EXPANSION_CHECK_BYTES), &mut output).map_err(error)?;
+        let copied = std::io::copy(&mut (&mut reader).take(EXPANSION_CHECK_BYTES), &mut output)
+            .map_err(error)?;
         written += copied;
         if copied < EXPANSION_CHECK_BYTES {
             break;
         }
     }
     if written > MAX_LAYER_BYTES {
-        return Err(error("Expanded OCI layer exceeds the VM image acquisition bound"));
+        return Err(error(
+            "Expanded OCI layer exceeds the VM image acquisition bound",
+        ));
     }
     output.flush().map_err(error)?;
     let digest: Digest = diff_id.parse().map_err(error)?;
     let matches = match digest.algorithm() {
-        DigestAlgorithm::Sha256 => sha256(File::open(&tar).map_err(error)?).map_err(error)? == digest.digest(),
+        DigestAlgorithm::Sha256 => {
+            sha256(File::open(&tar).map_err(error)?).map_err(error)? == digest.digest()
+        }
         DigestAlgorithm::Sha512 => {
             use sha2::{Digest as _, Sha512};
             let mut source = File::open(&tar).map_err(error)?;
@@ -647,7 +841,9 @@ fn expand(blob: &Path, work: &Path, media: &str, diff_id: &str, floor: &Floor) -
         _ => false,
     };
     if !matches {
-        return Err(error("Uncompressed OCI layer differs from its rootfs diff_id"));
+        return Err(error(
+            "Uncompressed OCI layer differs from its rootfs diff_id",
+        ));
     }
     Ok(tar)
 }
@@ -672,17 +868,41 @@ async fn convert(
     floor: Floor,
 ) -> Result<PathBuf, RuntimeError> {
     let filesystem_uuid = layer_uuid(diff_id)?;
-    let (input, output, media, diff_id, expanding) =
-        (blob.to_path_buf(), work.to_path_buf(), media.to_owned(), diff_id.to_owned(), floor.clone());
-    let tar = tokio::task::spawn_blocking(move || expand(&input, &output, &media, &diff_id, &expanding))
-        .await
-        .map_err(error)??;
+    let (input, output, media, diff_id, expanding) = (
+        blob.to_path_buf(),
+        work.to_path_buf(),
+        media.to_owned(),
+        diff_id.to_owned(),
+        floor.clone(),
+    );
+    let tar =
+        tokio::task::spawn_blocking(move || expand(&input, &output, &media, &diff_id, &expanding))
+            .await
+            .map_err(error)??;
     floor.room(fs::metadata(&tar).map_err(error)?.len())?;
     let image = work.join("layer.erofs");
     // The program writes only this pre-created file, never a path of the tenant's choosing.
-    OpenOptions::new().write(true).create_new(true).mode(0o600).open(&image).map_err(error)?;
-    let text = |path: &Path| path.to_str().map(String::from).ok_or_else(|| error("VM layer path is not text"));
-    let arguments = ["--quiet", "--tar=f", "--aufs", "--ovlfs-strip=0", "-T0", "--mkfs-time", "--preserve-mtime", "-U"];
+    OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&image)
+        .map_err(error)?;
+    let text = |path: &Path| {
+        path.to_str()
+            .map(String::from)
+            .ok_or_else(|| error("VM layer path is not text"))
+    };
+    let arguments = [
+        "--quiet",
+        "--tar=f",
+        "--aufs",
+        "--ovlfs-strip=0",
+        "-T0",
+        "--mkfs-time",
+        "--preserve-mtime",
+        "-U",
+    ];
     let run = Run {
         program: "mkfs.erofs",
         arguments: arguments

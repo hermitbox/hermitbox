@@ -24,7 +24,12 @@ export function registerFlows1(ctx: ReturnType<typeof flowContext>) {
     const key = ctx.server()
     const since = ctx.nodes.calls.length
     const { sink, seen } = ctx.recorder()
-    const handle = await ctx.runtime.ensureProvisioned(key, { regionKey: 'first' }, ctx.SPEC, sink)
+    const handle = await ctx.runtime.ensureProvisioned(
+      key,
+      { regionKey: 'first' },
+      ctx.SPEC,
+      sink,
+    )
     expect(await ctx.callsSince(since)).toEqual([
       `first-0 PUT /v1/workloads/${key} e1 t1200000`,
       `first-0 POST /v1/workloads/${key}/start e1 t60000`,
@@ -48,15 +53,25 @@ export function registerFlows1(ctx: ReturnType<typeof flowContext>) {
       completing: null,
     })
     expect(await ctx.running(n.id)).toBe(1024)
-    expect(await ctx.kinds(key)).toEqual(['placement.created', 'placement.placed'])
+    expect(await ctx.kinds(key)).toEqual([
+      'placement.created',
+      'placement.placed',
+    ])
     expect(await ctx.history(key)).toEqual([
       { epoch: '1', node_id: n.id, reason: 'placed', end_reason: null },
     ])
     // Its start answered running, so the wait asks nothing; the same spec again starts with no PUT.
     await ctx.runtime.waitRunning(handle, AbortSignal.timeout(SECOND_MS))
-    const again = await ctx.runtime.ensureProvisioned(key, { regionKey: 'first' }, ctx.SPEC, ctx.quiet)
+    const again = await ctx.runtime.ensureProvisioned(
+      key,
+      { regionKey: 'first' },
+      ctx.SPEC,
+      ctx.quiet,
+    )
     expect(decodeHandle(again).epoch).toBe(1)
-    expect(await ctx.callsSince(since + 2)).toEqual([`first-0 POST /v1/workloads/${key}/start e1 t30000`])
+    expect(await ctx.callsSince(since + 2)).toEqual([
+      `first-0 POST /v1/workloads/${key}/start e1 t30000`,
+    ])
   })
   test('a first start answer retains its claim ahead of a delayed pre-start heartbeat', async () => {
     const [node] = (await ctx.region('start-before-beat', 1)) as [EnrolledNode]
@@ -82,10 +97,15 @@ export function registerFlows1(ctx: ReturnType<typeof flowContext>) {
       registryOptions(),
       node.id,
       node.sha,
-      beat(node, 'session', ctx.seq + 1, [report(key, 1, { state: 'stopped', changedAt: earlier })]),
+      beat(node, 'session', ctx.seq + 1, [
+        report(key, 1, { state: 'stopped', changedAt: earlier }),
+      ]),
     )
     expect(await ctx.running(node.id)).toBe(ctx.SPEC.resources.memoryMb)
-    expect(await ctx.placement(key)).toMatchObject({ desired_power: 'running', epoch: '1' })
+    expect(await ctx.placement(key)).toMatchObject({
+      desired_power: 'running',
+      epoch: '1',
+    })
   })
   test('2. a first placement its node refuses for room is undone, and its room given back', async () => {
     const [n] = (await ctx.region('refused-put', 1)) as [EnrolledNode]
@@ -99,10 +119,19 @@ export function registerFlows1(ctx: ReturnType<typeof flowContext>) {
       )
     })
     const since = ctx.nodes.calls.length
-    const made = ctx.runtime.ensureProvisioned(key, { regionKey: 'refused-put' }, ctx.SPEC, ctx.quiet)
+    const made = ctx.runtime.ensureProvisioned(
+      key,
+      { regionKey: 'refused-put' },
+      ctx.SPEC,
+      ctx.quiet,
+    )
     await expect(made).rejects.toBeInstanceOf(RuntimeFull)
-    await expect(made).rejects.toThrow('The fleet runtime has no room: refused-put-0: not enough memory')
-    expect(await ctx.callsSince(since)).toEqual([`refused-put-0 PUT /v1/workloads/${key} e1 t1200000`])
+    await expect(made).rejects.toThrow(
+      'The fleet runtime has no room: refused-put-0: not enough memory',
+    )
+    expect(await ctx.callsSince(since)).toEqual([
+      `refused-put-0 PUT /v1/workloads/${key} e1 t1200000`,
+    ])
     expect(await ctx.placement(key)).toBeUndefined()
     expect(await ctx.running(n.id)).toBe(0)
     expect(await ctx.history(key)).toEqual([
@@ -113,13 +142,19 @@ export function registerFlows1(ctx: ReturnType<typeof flowContext>) {
         end_reason: 'refused: insufficient_capacity',
       },
     ])
-    expect(await ctx.kinds(key)).toEqual(['placement.created', 'placement.abandoned'])
-    expect((await ctx.eventData('placement.abandoned', key)).map((e) => e.data)).toEqual([
-      { code: 'insufficient_capacity' },
+    expect(await ctx.kinds(key)).toEqual([
+      'placement.created',
+      'placement.abandoned',
     ])
+    expect(
+      (await ctx.eventData('placement.abandoned', key)).map((e) => e.data),
+    ).toEqual([{ code: 'insufficient_capacity' }])
   })
   test('3. a start its node refuses for room gives the claim back and moves the server to start', async () => {
-    const [a, b] = (await ctx.region('refused-start', 2)) as [EnrolledNode, EnrolledNode]
+    const [a, b] = (await ctx.region('refused-start', 2)) as [
+      EnrolledNode,
+      EnrolledNode,
+    ]
     const key = ctx.server()
     const first = await ctx.runtime.ensureProvisioned(
       key,
@@ -143,7 +178,12 @@ export function registerFlows1(ctx: ReturnType<typeof flowContext>) {
     const since = ctx.nodes.calls.length
     const after = await ctx.lastEvent()
     const { sink, seen } = ctx.recorder()
-    const moved = await ctx.runtime.ensureProvisioned(key, { regionKey: 'refused-start' }, ctx.SPEC, sink)
+    const moved = await ctx.runtime.ensureProvisioned(
+      key,
+      { regionKey: 'refused-start' },
+      ctx.SPEC,
+      sink,
+    )
     expect(await ctx.callsSince(since)).toEqual([
       `${homeName} POST /v1/workloads/${key}/start e1 t30000`,
       `${homeName} POST /v1/workloads/${key}/export e1 t${TRANSFER_MS}`,
@@ -153,7 +193,15 @@ export function registerFlows1(ctx: ReturnType<typeof flowContext>) {
       `${homeName} DELETE /v1/workloads/${key}?data=delete e2 t${TEARDOWN_MS}`,
       `${awayName} POST /v1/workloads/${key}/start e2 t60000`,
     ])
-    expect(seen).toEqual(['allocating', 'handle e1', 'booting', 'storage', 'compute', 'handle e2', 'booting'])
+    expect(seen).toEqual([
+      'allocating',
+      'handle e1',
+      'booting',
+      'storage',
+      'compute',
+      'handle e2',
+      'booting',
+    ])
     expect(decodeHandle(moved)).toMatchObject({ node: away.id, epoch: 2 })
     expect(await ctx.running(home.id)).toBe(0)
     expect(await ctx.running(away.id)).toBe(1024)
@@ -165,20 +213,32 @@ export function registerFlows1(ctx: ReturnType<typeof flowContext>) {
       'placement.restored',
       'copy.fenced',
     ])
-    expect((await ctx.eventData('placement.moved_for_room', key)).map((e) => e.data)).toEqual([
+    expect(
+      (await ctx.eventData('placement.moved_for_room', key)).map((e) => e.data),
+    ).toEqual([
       {
         fromNode: home.id,
         fromEpoch: 1,
         why: `${homeName}: a copy runs here`,
       },
     ])
-    expect(await ctx.archives(key)).toMatchObject([{ purpose: 'move', status: 'deleted', object_key: null }])
+    expect(await ctx.archives(key)).toMatchObject([
+      { purpose: 'move', status: 'deleted', object_key: null },
+    ])
     expect(ctx.stored(key)).toEqual([])
   })
   test('3a. a start its node refuses for room, kept to that node, is refused and not moved', async () => {
-    const [a, b] = (await ctx.region('kept-start', 2)) as [EnrolledNode, EnrolledNode]
+    const [a, b] = (await ctx.region('kept-start', 2)) as [
+      EnrolledNode,
+      EnrolledNode,
+    ]
     const key = ctx.server()
-    const first = await ctx.runtime.ensureProvisioned(key, { regionKey: 'kept-start' }, ctx.SPEC, ctx.quiet)
+    const first = await ctx.runtime.ensureProvisioned(
+      key,
+      { regionKey: 'kept-start' },
+      ctx.SPEC,
+      ctx.quiet,
+    )
     const home = decodeHandle(first).node === a.id ? a : b
     const away = home === a ? b : a
     await ctx.runtime.stop(first)
@@ -202,15 +262,27 @@ export function registerFlows1(ctx: ReturnType<typeof flowContext>) {
       home.id,
     )
     await expect(kept).rejects.toBeInstanceOf(RuntimeFull)
-    await expect(kept).rejects.toThrow(`${await ctx.nameOf(away.id)}: not the node asked for`)
-    expect(await ctx.placement(key)).toMatchObject({ node_id: home.id, epoch: '1' })
+    await expect(kept).rejects.toThrow(
+      `${await ctx.nameOf(away.id)}: not the node asked for`,
+    )
+    expect(await ctx.placement(key)).toMatchObject({
+      node_id: home.id,
+      epoch: '1',
+    })
     expect(await ctx.running(away.id)).toBe(0)
-    expect(await ctx.kinds(key, after)).not.toContain('placement.moved_for_room')
+    expect(await ctx.kinds(key, after)).not.toContain(
+      'placement.moved_for_room',
+    )
   })
   test('4. start() on a node with no room now claims nothing and asks no node', async () => {
     const [n] = (await ctx.region('full-start', 1)) as [EnrolledNode]
     const key = ctx.server()
-    const handle = await ctx.runtime.ensureProvisioned(key, { regionKey: 'full-start' }, ctx.SPEC, ctx.quiet)
+    const handle = await ctx.runtime.ensureProvisioned(
+      key,
+      { regionKey: 'full-start' },
+      ctx.SPEC,
+      ctx.quiet,
+    )
     await ctx.runtime.stop(handle)
     await ctx.runtime.ensureProvisioned(
       ctx.server(),
@@ -221,7 +293,9 @@ export function registerFlows1(ctx: ReturnType<typeof flowContext>) {
     const since = ctx.nodes.calls.length
     const started = ctx.runtime.start(handle)
     await expect(started).rejects.toBeInstanceOf(RuntimeFull)
-    await expect(started).rejects.toThrow(/^The fleet runtime has no room: full-start-0: /)
+    await expect(started).rejects.toThrow(
+      /^The fleet runtime has no room: full-start-0: /,
+    )
     expect(await ctx.callsSince(since)).toEqual([])
     expect((await ctx.placement(key))?.desired_power).toBe('stopped')
     expect(await ctx.running(n.id)).toBe(3584)
@@ -252,9 +326,9 @@ export function registerFlows1(ctx: ReturnType<typeof flowContext>) {
       attempts: 5,
       error: 'the store said no',
     })
-    expect((await ctx.eventData('snapshot.upload_failed', key)).map((e) => e.data)).toEqual([
-      { id: fifth.id, error: 'the store said no' },
-    ])
+    expect(
+      (await ctx.eventData('snapshot.upload_failed', key)).map((e) => e.data),
+    ).toEqual([{ id: fifth.id, error: 'the store said no' }])
     // An upload under way is left to finish; one not heard from in three hours is taken over.
     const fresh = await ctx.snapshotOn(n.id, key, null)
     await ctx.db.execute(sql`UPDATE fleet_archives SET status = 'uploading', upload_started_at = now() - interval '179 minutes'
@@ -268,7 +342,9 @@ export function registerFlows1(ctx: ReturnType<typeof flowContext>) {
     expect(await ctx.callsSince(since)).toEqual([
       `attempts-0 POST /v1/workloads/${key}/snapshots/${stale.id}/upload e- t${TRANSFER_MS}`,
     ])
-    expect((await ctx.archives(key)).find((a) => a.id === stale.id)).toMatchObject({
+    expect(
+      (await ctx.archives(key)).find((a) => a.id === stale.id),
+    ).toMatchObject({
       status: 'ready',
       attempts: 1,
       object_key: `fleet/test/${key}/${stale.id}.tar.gz`,
@@ -304,8 +380,8 @@ export function registerFlows1(ctx: ReturnType<typeof flowContext>) {
     expect(byId.get(newest.id)?.local_deleted_at).toBeNull()
     expect(ctx.store.objects.has(`fleet/test/${key}/oldest`)).toBe(true)
     expect(alone.id).toBeTruthy()
-    expect((await ctx.eventData('snapshot.local_trimmed', key)).map((e) => e.data)).toEqual([
-      { id: oldest.id },
-    ])
+    expect(
+      (await ctx.eventData('snapshot.local_trimmed', key)).map((e) => e.data),
+    ).toEqual([{ id: oldest.id }])
   })
 }

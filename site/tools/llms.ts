@@ -20,21 +20,29 @@ type Node = {
 
 /** Where a page's twin is served, relative to the site's origin. */
 export const twinPath = (id: string) =>
-  id === 'index' ? `${routePath(id)}index.md` : `${routePath(id).replace(/\/$/, '')}.md`
+  id === 'index'
+    ? `${routePath(id)}index.md`
+    : `${routePath(id).replace(/\/$/, '')}.md`
 const absolute = (path: string) => `${address.origin ?? ''}${path}`
 const external = (value: string) => /^(?:[a-z][a-z\d+.-]*:|\/\/|#)/i.test(value)
 
 /** Leaves out a README's frame, the header art, link row, divider and closing line, as the HTML does. */
 export function withoutFrame(body: string) {
   const nodes = (fromMarkdown(body) as Node).children ?? []
-  const art = nodes.filter((node) => node.type === 'html' && node.value?.includes('/.github/assets/'))
-  const title = nodes.findIndex((node) => node.type === 'heading' && node.depth === 1)
+  const art = nodes.filter(
+    (node) => node.type === 'html' && node.value?.includes('/.github/assets/'),
+  )
+  const title = nodes.findIndex(
+    (node) => node.type === 'heading' && node.depth === 1,
+  )
   if (!art.length || title < 0) return body
-  const at = (node: Node | undefined, edge: 'start' | 'end') => node?.position?.[edge].offset ?? 0
+  const at = (node: Node | undefined, edge: 'start' | 'end') =>
+    node?.position?.[edge].offset ?? 0
   const row = nodes[title + 1]
   const isRow = row?.type === 'html' && /^<p>\s*<a /.test(row.value ?? '')
   const last = art[art.length - 1]
-  const end = nodes.indexOf(last as Node) > title ? at(last, 'start') : body.length
+  const end =
+    nodes.indexOf(last as Node) > title ? at(last, 'start') : body.length
   const after = isRow ? at(row, 'end') : at(nodes[title], 'end')
   return `${body.slice(at(nodes[title], 'start'), at(nodes[title], 'end'))}${body.slice(after, end)}`.trim()
 }
@@ -42,18 +50,34 @@ export function withoutFrame(body: string) {
 /** Gives a twin whose page carries no `# Title` of its own, such as the splash landing page, its title
  * and description, so every twin opens with an `h1` and a summary. */
 export function titled(markdown: string, title: string, description?: string) {
-  return /^#\s/.test(markdown) ? markdown : [`# ${title}`, description, markdown].filter(Boolean).join('\n\n')
+  return /^#\s/.test(markdown)
+    ? markdown
+    : [`# ${title}`, description, markdown].filter(Boolean).join('\n\n')
 }
 
 /** Rewrites a page's relative links: another page's to its twin, any other file's to GitHub at `sha`. */
-export function twinMarkdown(page: Page, routes: Map<string, string>, sha: string) {
+export function twinMarkdown(
+  page: Page,
+  routes: Map<string, string>,
+  sha: string,
+) {
   const body = withoutFrame(source(page.file).body)
-  const links: Array<{ start: number; end: number; url: string; kind: string }> = []
+  const links: Array<{
+    start: number
+    end: number
+    url: string
+    kind: string
+  }> = []
   const visit = (node: Node) => {
-    if ((node.type === 'link' || node.type === 'definition') && node.url && !external(node.url)) {
+    if (
+      (node.type === 'link' || node.type === 'definition') &&
+      node.url &&
+      !external(node.url)
+    ) {
       const start = node.position?.start.offset
       const end = node.position?.end.offset
-      if (start !== undefined && end !== undefined) links.push({ start, end, url: node.url, kind: node.type })
+      if (start !== undefined && end !== undefined)
+        links.push({ start, end, url: node.url, kind: node.type })
     }
     for (const child of node.children ?? []) visit(child)
   }
@@ -78,22 +102,36 @@ export function twinMarkdown(page: Page, routes: Map<string, string>, sha: strin
     // The destination follows the label: after the last `](` of a link, after `]:` of a definition.
     // Searching from there leaves a label that repeats its destination (`[tiers.md](tiers.md)`) alone.
     const text = out.slice(link.start, link.end)
-    const from = link.kind === 'definition' ? text.indexOf(']:') : text.lastIndexOf('](')
+    const from =
+      link.kind === 'definition' ? text.indexOf(']:') : text.lastIndexOf('](')
     const at = text.indexOf(link.url, Math.max(from, 0))
-    if (from < 0 || at < 0) throw new Error(`Cannot place the destination of ${link.url} in ${page.file}`)
-    out = out.slice(0, link.start + at) + replacement + out.slice(link.start + at + link.url.length)
+    if (from < 0 || at < 0)
+      throw new Error(
+        `Cannot place the destination of ${link.url} in ${page.file}`,
+      )
+    out =
+      out.slice(0, link.start + at) +
+      replacement +
+      out.slice(link.start + at + link.url.length)
   }
   const left: string[] = []
   const check = (node: Node) => {
     // Without a configured origin, a twin's links are root-relative (`/v0.2.0/tiers.md`), which is resolved.
     const url = node.url
-    if ((node.type === 'link' || node.type === 'definition') && url && !external(url) && !url.startsWith('/'))
+    if (
+      (node.type === 'link' || node.type === 'definition') &&
+      url &&
+      !external(url) &&
+      !url.startsWith('/')
+    )
       left.push(url)
     for (const child of node.children ?? []) check(child)
   }
   check(fromMarkdown(out) as Node)
   if (left.length)
-    throw new Error(`Relative links left in the Markdown twin of ${page.file}: ${left.join(', ')}`)
+    throw new Error(
+      `Relative links left in the Markdown twin of ${page.file}: ${left.join(', ')}`,
+    )
   return out.trim()
 }
 
@@ -128,19 +166,27 @@ export function writeLlms(directory: string, pages: Page[], sha: string) {
   const routes = new Map(pages.map((page) => [page.file, twinPath(page.id)]))
   const entries = pages.map((page) => {
     const { title, data } = source(page.file)
-    const description = typeof data.description === 'string' ? data.description : undefined
+    const description =
+      typeof data.description === 'string' ? data.description : undefined
     const markdown = titled(twinMarkdown(page, routes, sha), title, description)
-    const file = join(directory, twinPath(page.id).slice(routePath('index').length))
+    const file = join(
+      directory,
+      twinPath(page.id).slice(routePath('index').length),
+    )
     mkdirSync(dirname(file), { recursive: true })
     writeFileSync(file, `${markdown}\n`)
     return { page, title, description, markdown }
   })
   const used = new Set<string>()
-  const rank = (id: string) => (start.includes(id) ? start.indexOf(id) : start.length)
+  const rank = (id: string) =>
+    start.includes(id) ? start.indexOf(id) : start.length
   const list = (filter: (id: string) => boolean) =>
     [...entries]
       .sort((a, b) => rank(a.page.id) - rank(b.page.id))
-      .filter(({ page }) => !used.has(page.id) && !optional.has(page.id) && filter(page.id))
+      .filter(
+        ({ page }) =>
+          !used.has(page.id) && !optional.has(page.id) && filter(page.id),
+      )
       .map((entry) => {
         used.add(entry.page.id)
         return `- [${entry.title}](${absolute(twinPath(entry.page.id))})${entry.description ? `: ${entry.description}` : ''}`
@@ -161,10 +207,18 @@ export function writeLlms(directory: string, pages: Page[], sha: string) {
     '',
     '## Optional',
     '',
-    ...extra.map((entry) => `- [${entry.title}](${absolute(twinPath(entry.page.id))})`),
+    ...extra.map(
+      (entry) => `- [${entry.title}](${absolute(twinPath(entry.page.id))})`,
+    ),
   )
   writeFileSync(join(directory, 'llms.txt'), `${index.join('\n')}\n`)
-  const full = entries.map(({ page, markdown }) => `<!-- ${absolute(routePath(page.id))} -->\n\n${markdown}`)
-  writeFileSync(join(directory, 'llms-full.txt'), `${full.join('\n\n---\n\n')}\n`)
+  const full = entries.map(
+    ({ page, markdown }) =>
+      `<!-- ${absolute(routePath(page.id))} -->\n\n${markdown}`,
+  )
+  writeFileSync(
+    join(directory, 'llms-full.txt'),
+    `${full.join('\n\n---\n\n')}\n`,
+  )
   return entries.length
 }

@@ -19,8 +19,20 @@ import type { ArchiveRow, Archives } from './archives.ts'
 
 import type { Db, Tx } from './database.ts'
 import { decodeHandle, decodeSnapshot, type FleetRef } from './handle.ts'
-import { type Ledger, nextEpoch, type PlacementRow, placementOf, rehome, StaleHandle } from './ledger.ts'
-import { describe, missingGuarantees, type NodeChoice, placementRefused } from './node-choice.ts'
+import {
+  type Ledger,
+  nextEpoch,
+  type PlacementRow,
+  placementOf,
+  rehome,
+  StaleHandle,
+} from './ledger.ts'
+import {
+  describe,
+  missingGuarantees,
+  type NodeChoice,
+  placementRefused,
+} from './node-choice.ts'
 import { NodeRefused, NodeUnreachable } from './node-client.ts'
 import type { Considered, PlacementRequest } from './placement.ts'
 import { getNode, lockRegion, type NodeRow } from './registry.ts'
@@ -40,18 +52,39 @@ import type { WorkloadApi } from './workload-api.ts'
 
 export class Rehoming {
   readonly #db: Db
-  readonly #api: Pick<WorkloadApi, 'view' | 'restore' | 'fence' | 'deleteWithData'>
-  readonly #ledger: Pick<Ledger, 'current' | 'nodeOf' | 'settle' | 'dropMoveRequest'>
+  readonly #api: Pick<
+    WorkloadApi,
+    'view' | 'restore' | 'fence' | 'deleteWithData'
+  >
+  readonly #ledger: Pick<
+    Ledger,
+    'current' | 'nodeOf' | 'settle' | 'dropMoveRequest'
+  >
   readonly #choice: Pick<NodeChoice, 'request' | 'choose'>
   readonly #admission: Pick<
     Admission,
-    'put' | 'power' | 'startOn' | 'claimMoved' | 'lookAgain' | 'claim' | 'unclaim'
+    | 'put'
+    | 'power'
+    | 'startOn'
+    | 'claimMoved'
+    | 'lookAgain'
+    | 'claim'
+    | 'unclaim'
   >
   readonly #archives: Pick<
     Archives,
-    'archiveOf' | 'discardExport' | 'source' | 'fromStore' | 'forgetNodeCopies' | 'forkCopy' | 'localFork'
+    | 'archiveOf'
+    | 'discardExport'
+    | 'source'
+    | 'fromStore'
+    | 'forgetNodeCopies'
+    | 'forkCopy'
+    | 'localFork'
   >
-  readonly #transfers: Pick<Transfers, 'exportForMove' | 'tooBigToMove' | 'uploadBeforeDelete' | 'stored'>
+  readonly #transfers: Pick<
+    Transfers,
+    'exportForMove' | 'tooBigToMove' | 'uploadBeforeDelete' | 'stored'
+  >
   readonly #provider: string
   readonly #log: (message: string, fields?: object) => void
 
@@ -60,12 +93,30 @@ export class Rehoming {
     api: Pick<WorkloadApi, 'view' | 'restore' | 'fence' | 'deleteWithData'>
     ledger: Pick<Ledger, 'current' | 'nodeOf' | 'settle' | 'dropMoveRequest'>
     choice: Pick<NodeChoice, 'request' | 'choose'>
-    admission: Pick<Admission, 'put' | 'power' | 'startOn' | 'claimMoved' | 'lookAgain' | 'claim' | 'unclaim'>
+    admission: Pick<
+      Admission,
+      | 'put'
+      | 'power'
+      | 'startOn'
+      | 'claimMoved'
+      | 'lookAgain'
+      | 'claim'
+      | 'unclaim'
+    >
     archives: Pick<
       Archives,
-      'archiveOf' | 'discardExport' | 'source' | 'fromStore' | 'forgetNodeCopies' | 'forkCopy' | 'localFork'
+      | 'archiveOf'
+      | 'discardExport'
+      | 'source'
+      | 'fromStore'
+      | 'forgetNodeCopies'
+      | 'forkCopy'
+      | 'localFork'
     >
-    transfers: Pick<Transfers, 'exportForMove' | 'tooBigToMove' | 'uploadBeforeDelete' | 'stored'>
+    transfers: Pick<
+      Transfers,
+      'exportForMove' | 'tooBigToMove' | 'uploadBeforeDelete' | 'stored'
+    >
     provider: string
     log: (message: string, fields?: object) => void
   }) {
@@ -110,7 +161,9 @@ export class Rehoming {
       )
         return { row, inPlace: false }
       if (epoch !== ref.epoch)
-        throw new StaleHandle(`This handle is for epoch ${ref.epoch}; the server is at ${epoch}`)
+        throw new StaleHandle(
+          `This handle is for epoch ${ref.epoch}; the server is at ${epoch}`,
+        )
       const request = this.#choice.request(
         spec,
         row.region_key,
@@ -137,7 +190,8 @@ export class Rehoming {
       if (row.state !== 'released' && row.state !== 'displaced')
         throw new Error(`The placement is ${row.state}`)
       const decision = await this.#choice.choose(t, request)
-      if (decision.node === null) throw placementRefused(this.#provider, decision.considered)
+      if (decision.node === null)
+        throw placementRefused(this.#provider, decision.considered)
       const to = {
         node: decision.node.id,
         epoch: await nextEpoch(t, ref.key),
@@ -174,8 +228,19 @@ export class Rehoming {
         // A new home its node refuses for room is chosen again, elsewhere unless the restore is pinned.
         if (plan.inPlace || !(error instanceof RuntimeFull)) throw error
         refused.push(node.id)
-        const retry = this.#choice.request(spec, plan.row.region_key, refused, onlyNode ?? null)
-        const again = await this.#chooseAgain(ref.key, epoch, node, retry, error)
+        const retry = this.#choice.request(
+          spec,
+          plan.row.region_key,
+          refused,
+          onlyNode ?? null,
+        )
+        const again = await this.#chooseAgain(
+          ref.key,
+          epoch,
+          node,
+          retry,
+          error,
+        )
         epoch = Number(again.epoch)
         node = await this.#ledger.nodeOf(again.node_id)
       }
@@ -184,7 +249,8 @@ export class Rehoming {
     const local = await this.#archives.localFork(from, node, ref.key)
     if (from.kind === 'snapshot' && local === null) {
       const snapshot = decodeSnapshot(from.snapshot)
-      if (snapshot.key !== ref.key) await this.#transfers.stored(snapshot.archive)
+      if (snapshot.key !== ref.key)
+        await this.#transfers.stored(snapshot.archive)
     }
     const restored = await this.#api.restore(
       node,
@@ -192,7 +258,12 @@ export class Rehoming {
       epoch,
       local ?? (await this.#archives.source(from, node.id, ref.key)),
     )
-    const fresh = await this.#ledger.settle(ref.key, node, epoch, ensured.workload)
+    const fresh = await this.#ledger.settle(
+      ref.key,
+      node,
+      epoch,
+      ensured.workload,
+    )
     await progress.handle(fresh)
     await event(this.#db, 'placement.restored', {
       node: node.id,
@@ -204,7 +275,8 @@ export class Rehoming {
         ms: restored.durationMs,
       },
     })
-    if (wasRunning) await this.#admission.startOn(node, ref.key, epoch, plan.row.region_key)
+    if (wasRunning)
+      await this.#admission.startOn(node, ref.key, epoch, plan.row.region_key)
     return fresh
   }
 
@@ -225,8 +297,14 @@ export class Rehoming {
       const row = await placementOf(t, key, true)
       if (row === null) throw new Error(`Nothing is placed for ${key}`)
       await lockRegion(t, row.region_key)
-      if (Number(row.epoch) !== epoch || row.node_id !== node.id || row.state !== 'placing')
-        throw new StaleHandle('The placement changed while it was being restored')
+      if (
+        Number(row.epoch) !== epoch ||
+        row.node_id !== node.id ||
+        row.state !== 'placing'
+      )
+        throw new StaleHandle(
+          'The placement changed while it was being restored',
+        )
       const decision = await this.#choice.choose(t, request)
       await event(t, 'placement.refused', {
         node: node.id,
@@ -234,7 +312,8 @@ export class Rehoming {
         epoch,
         data: { why: refusal.message, considered: decision.considered },
       })
-      if (decision.node === null) return { row: null, considered: decision.considered }
+      if (decision.node === null)
+        return { row: null, considered: decision.considered }
       const to = {
         node: decision.node.id,
         epoch: await nextEpoch(t, key),
@@ -281,38 +360,66 @@ export class Rehoming {
       Number(pending.epoch) > ref.epoch
     )
       return this.finish(pending, spec, progress)
-    if (from !== undefined) return this.#rebuild(ref, region, spec, progress, from)
+    if (from !== undefined)
+      return this.#rebuild(ref, region, spec, progress, from)
 
     const { node: source, row: current } = await this.#ledger.current(handle)
     const requested = current.move_requested_at !== null
-    if (source.region_key === region && source.lifecycle === 'active' && !requested) return handle
-    const request = this.#choice.request(spec, region, [source.id], requested ? current.move_to : null)
+    if (
+      source.region_key === region &&
+      source.lifecycle === 'active' &&
+      !requested
+    )
+      return handle
+    const request = this.#choice.request(
+      spec,
+      region,
+      [source.id],
+      requested ? current.move_to : null,
+    )
     // A data whose last copy was too big for one upload can't move: declined before anything stops.
     const tooBig = await this.#transfers.tooBigToMove(ref.key)
     if (tooBig !== null) throw await this.#declineMove(current, tooBig)
     // Room first, so a move with nowhere to go doesn't stop the server for nothing.
     const precheck = await this.#choice.choose(this.#db, request)
-    if (precheck.node === null) throw placementRefused(this.#provider, precheck.considered)
+    if (precheck.node === null)
+      throw placementRefused(this.#provider, precheck.considered)
     await progress.step('storage')
     const view = await this.#api.view(source, ref.key)
     const wasRunning = view.state === 'running'
     if (view.state !== 'stopped' && view.state !== 'created')
       await this.#admission.power(source, ref.key, ref.epoch, 'stop')
     const archive = await this.#transfers
-      .exportForMove(source, ref.key, ref.epoch, spec.storage.reconstructible ?? [])
+      .exportForMove(
+        source,
+        ref.key,
+        ref.epoch,
+        spec.storage.reconstructible ?? [],
+      )
       .catch(async (error: unknown) => {
         if (!(error instanceof TooBigToMove)) throw error
         // Nothing moved: it runs again where it was.
-        if (wasRunning) await this.#admission.startOn(source, ref.key, ref.epoch, source.region_key)
+        if (wasRunning)
+          await this.#admission.startOn(
+            source,
+            ref.key,
+            ref.epoch,
+            source.region_key,
+          )
         throw await this.#declineMove(current, error.why)
       })
     const moved = await this.#newHome(archive, async (t) => {
       await lockRegion(t, region)
       const row = await placementOf(t, ref.key, true)
-      if (row === null || Number(row.epoch) !== ref.epoch || row.node_id !== source.id)
+      if (
+        row === null ||
+        Number(row.epoch) !== ref.epoch ||
+        row.node_id !== source.id
+      )
         throw new StaleHandle('The placement changed during the move')
       const decision = await this.#choice.choose(t, request)
-      if (decision.node === null) return { row: null, considered: decision.considered }
+      if (decision.node === null)
+        return { row: null, considered: decision.considered }
       const target = {
         node: decision.node.id,
         epoch: await nextEpoch(t, ref.key),
@@ -331,7 +438,13 @@ export class Rehoming {
     })
     if (moved.row === null) {
       await this.#archives.discardExport(archive)
-      if (wasRunning) await this.#admission.startOn(source, ref.key, ref.epoch, source.region_key)
+      if (wasRunning)
+        await this.#admission.startOn(
+          source,
+          ref.key,
+          ref.epoch,
+          source.region_key,
+        )
       throw placementRefused(this.#provider, moved.considered)
     }
     return this.finish(moved.row, spec, progress)
@@ -356,15 +469,26 @@ export class Rehoming {
     const epoch = Number(row.epoch)
     const region = row.region_key
     const source = await this.#ledger.nodeOf(row.node_id)
-    const request = this.#choice.request(spec, region, [source.id], onlyNode ?? null)
+    const request = this.#choice.request(
+      spec,
+      region,
+      [source.id],
+      onlyNode ?? null,
+    )
     const here = await this.#startHere(source, row, spec, progress, request)
     if (typeof here !== 'string') return here
     const why = here === '' ? refusal : here
     const full = (considered: readonly Considered[]) =>
-      new RuntimeFull(this.#provider, `${source.name}: ${why}; elsewhere: ${describe(considered)}`)
+      new RuntimeFull(
+        this.#provider,
+        `${source.name}: ${why}; elsewhere: ${describe(considered)}`,
+      )
     // A data too big to move waits for room where it is, as a start with nowhere to go does.
     const stuck = (tooBig: string) =>
-      new RuntimeFull(this.#provider, `${source.name}: ${why}; it can't move to another node: ${tooBig}`)
+      new RuntimeFull(
+        this.#provider,
+        `${source.name}: ${why}; it can't move to another node: ${tooBig}`,
+      )
     const tooBig = await this.#transfers.tooBigToMove(key)
     if (tooBig !== null) throw stuck(tooBig)
     // Room first, so a move with nowhere to go doesn't copy the data for nothing.
@@ -379,10 +503,17 @@ export class Rehoming {
     const moved = await this.#newHome(archive, async (t) => {
       await lockRegion(t, region)
       const current = await placementOf(t, key, true)
-      if (current === null || Number(current.epoch) !== epoch || current.node_id !== source.id)
-        throw new StaleHandle('The placement changed while its data was copied to move')
+      if (
+        current === null ||
+        Number(current.epoch) !== epoch ||
+        current.node_id !== source.id
+      )
+        throw new StaleHandle(
+          'The placement changed while its data was copied to move',
+        )
       const decision = await this.#choice.choose(t, request)
-      if (decision.node === null) return { row: null, considered: decision.considered }
+      if (decision.node === null)
+        return { row: null, considered: decision.considered }
       const target = {
         node: decision.node.id,
         epoch: await nextEpoch(t, key),
@@ -436,7 +567,11 @@ export class Rehoming {
     const claimed = await this.#db.transaction(async (t) => {
       await lockRegion(t, row.region_key)
       const current = await placementOf(t, key, true)
-      if (current === null || Number(current.epoch) !== epoch || current.node_id !== node.id)
+      if (
+        current === null ||
+        Number(current.epoch) !== epoch ||
+        current.node_id !== node.id
+      )
         throw new StaleHandle('The placement changed before it could start')
       return (await this.#admission.claim(t, current, request)) === null
     })
@@ -450,7 +585,8 @@ export class Rehoming {
       await this.#admission.power(node, key, epoch, 'start')
       return handle
     } catch (error) {
-      if (!(error instanceof NodeRefused && NO_ROOM.has(error.code))) throw error
+      if (!(error instanceof NodeRefused && NO_ROOM.has(error.code)))
+        throw error
       await this.#admission.unclaim(key, epoch)
       return `${node.name}: ${error.message}`
     }
@@ -461,7 +597,10 @@ export class Rehoming {
    * nothing, so an operator's request to move it is dropped. Each is recorded, saying why, so a
    * drain that can't finish says what holds it.
    */
-  async #declineMove(row: PlacementRow, why: string): Promise<RuntimeUnsupported> {
+  async #declineMove(
+    row: PlacementRow,
+    why: string,
+  ): Promise<RuntimeUnsupported> {
     const requested = row.move_requested_at !== null
     if (requested) await this.#ledger.dropMoveRequest(row)
     await event(this.#db, 'placement.move_declined', {
@@ -470,18 +609,25 @@ export class Rehoming {
       epoch: Number(row.epoch),
       data: { why, requested },
     })
-    return new RuntimeUnsupported(this.#provider, `moving this server to another node: ${why}`)
+    return new RuntimeUnsupported(
+      this.#provider,
+      `moving this server to another node: ${why}`,
+    )
   }
 
   /**
    * The transaction that gives a moving server its new home, once its copy is in the store. When
    * the placement changed meanwhile, no move will restore from that copy, so it is discarded.
    */
-  async #newHome<T>(archive: { id: string; objectKey: string }, work: (t: Tx) => Promise<T>): Promise<T> {
+  async #newHome<T>(
+    archive: { id: string; objectKey: string },
+    work: (t: Tx) => Promise<T>,
+  ): Promise<T> {
     try {
       return await this.#db.transaction(work)
     } catch (error) {
-      if (error instanceof StaleHandle) await this.#archives.discardExport(archive)
+      if (error instanceof StaleHandle)
+        await this.#archives.discardExport(archive)
       throw error
     }
   }
@@ -499,7 +645,8 @@ export class Rehoming {
     from: SnapshotHandle,
   ): Promise<RuntimeHandle> {
     const snap = decodeSnapshot(from)
-    if (snap.key !== ref.key) throw new Error('That snapshot is of another server')
+    if (snap.key !== ref.key)
+      throw new Error('That snapshot is of another server')
     const asked = await this.#archives.archiveOf(snap.archive)
     const source =
       asked !== null && asked.status === 'ready'
@@ -510,7 +657,9 @@ export class Rehoming {
                   AND captured_at <= ${asked?.captured_at ?? new Date()} ORDER BY captured_at DESC LIMIT 1`,
           )
     if (source === null)
-      throw new Error('No copy of this server reached the archive store before its host was lost')
+      throw new Error(
+        'No copy of this server reached the archive store before its host was lost',
+      )
     if (source.id !== snap.archive)
       await event(this.#db, 'recover.older_copy', {
         workload: ref.key,
@@ -529,10 +678,16 @@ export class Rehoming {
         throw new Error(
           `A server is rebuilt elsewhere only once its host is confirmed lost; this one is ${row.state}. Its copy could still be running.`,
         )
-      if (Number(row.epoch) !== ref.epoch) throw new StaleHandle(`This handle is for epoch ${ref.epoch}`)
-      const request = this.#choice.request(spec, region, row.node_id ? [row.node_id] : [])
+      if (Number(row.epoch) !== ref.epoch)
+        throw new StaleHandle(`This handle is for epoch ${ref.epoch}`)
+      const request = this.#choice.request(
+        spec,
+        region,
+        row.node_id ? [row.node_id] : [],
+      )
       const decision = await this.#choice.choose(t, request)
-      if (decision.node === null) return { row: null, considered: decision.considered }
+      if (decision.node === null)
+        return { row: null, considered: decision.considered }
       const target = {
         node: decision.node.id,
         epoch: await nextEpoch(t, ref.key),
@@ -548,7 +703,8 @@ export class Rehoming {
         considered: decision.considered,
       }
     })
-    if (rebuilt.row === null) throw placementRefused(this.#provider, rebuilt.considered)
+    if (rebuilt.row === null)
+      throw placementRefused(this.#provider, rebuilt.considered)
     return this.finish(rebuilt.row, spec, progress)
   }
 
@@ -557,7 +713,11 @@ export class Rehoming {
    * with it: those only there go up to the store first. False when one may still go up, so the copy
    * stays for upkeep (`tidy`) to delete once it has.
    */
-  async deleteLeftCopy(node: NodeRow, key: string, epoch: number): Promise<boolean> {
+  async deleteLeftCopy(
+    node: NodeRow,
+    key: string,
+    epoch: number,
+  ): Promise<boolean> {
     if (!(await this.#transfers.uploadBeforeDelete(key, node.id))) return false
     await this.#api.deleteWithData(node, key, epoch)
     await this.#archives.forgetNodeCopies(key, node.id)
@@ -569,11 +729,22 @@ export class Rehoming {
    * left behind, and deletes it if it was a planned move. Idempotent, so a retry after a crash
    * resumes here.
    */
-  async finish(row: PlacementRow, spec: RuntimeSpec, progress: ProgressSink): Promise<RuntimeHandle> {
+  async finish(
+    row: PlacementRow,
+    spec: RuntimeSpec,
+    progress: ProgressSink,
+  ): Promise<RuntimeHandle> {
     const key = row.workload
     const epoch = Number(row.epoch)
-    const archive = row.restore_from === null ? null : await this.#archives.archiveOf(row.restore_from)
-    if (archive === null || archive.object_key === null || archive.status !== 'ready')
+    const archive =
+      row.restore_from === null
+        ? null
+        : await this.#archives.archiveOf(row.restore_from)
+    if (
+      archive === null ||
+      archive.object_key === null ||
+      archive.status !== 'ready'
+    )
       throw new Error('The copy this move restores from is gone')
     const node = await this.#ledger.nodeOf(row.node_id)
     await progress.step('compute')
@@ -615,7 +786,10 @@ export class Rehoming {
     if (before?.node_id && before.node_id !== node.id) {
       const source = await getNode(this.#db, before.node_id)
       // At once rather than at its next heartbeat; the heartbeat answer and tidy() back this up.
-      if (source !== null && (source.lifecycle === 'active' || source.lifecycle === 'draining')) {
+      if (
+        source !== null &&
+        (source.lifecycle === 'active' || source.lifecycle === 'draining')
+      ) {
         try {
           const fenced = await this.#api.fence(source, key, epoch)
           await event(this.#db, 'copy.fenced', {
@@ -624,9 +798,13 @@ export class Rehoming {
             epoch: Number(before.epoch),
             data: fenced,
           })
-          if (before.end_reason === 'moved') await this.deleteLeftCopy(source, key, epoch)
+          if (before.end_reason === 'moved')
+            await this.deleteLeftCopy(source, key, epoch)
         } catch (error) {
-          if (!(error instanceof NodeRefused || error instanceof NodeUnreachable)) throw error
+          if (
+            !(error instanceof NodeRefused || error instanceof NodeUnreachable)
+          )
+            throw error
           this.#log('move left its source copy for upkeep', {
             node: source.id,
             workload: key,

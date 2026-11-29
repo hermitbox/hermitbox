@@ -34,10 +34,14 @@ pub(crate) fn routes() -> Router<Arc<Agent>> {
         .route("/_hermitbox/ssh/{id}/expiry", post(expire_ssh))
         .route("/_hermitbox/ssh/{id}/connect", get(connect_ssh))
         .route("/_hermitbox/mounts", get(list_mounts).post(init_mounts))
-        .layer(axum::middleware::map_response(|mut response: Response| async move {
-            response.headers_mut().insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
-            response
-        }))
+        .layer(axum::middleware::map_response(
+            |mut response: Response| async move {
+                response
+                    .headers_mut()
+                    .insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
+                response
+            },
+        ))
 }
 fn png(bytes: Vec<u8>) -> Response {
     ([(CONTENT_TYPE, "image/png")], bytes).into_response()
@@ -113,7 +117,10 @@ async fn open_ssh(
 ) -> Result<Json<SshCreated>, Failure> {
     Ok(Json(ssh::create(&agent, &claims).await?))
 }
-async fn view_ssh(State(agent): State<Arc<Agent>>, Path(id): Path<String>) -> Result<Json<SshView>, Failure> {
+async fn view_ssh(
+    State(agent): State<Arc<Agent>>,
+    Path(id): Path<String>,
+) -> Result<Json<SshView>, Failure> {
     Ok(Json(ssh::view(&agent, &id).await?))
 }
 async fn connect_ssh(
@@ -131,7 +138,10 @@ async fn expire_ssh(
 ) -> Result<Json<SshView>, Failure> {
     Ok(Json(ssh::expire(&agent, &id, body.expires_at).await?))
 }
-async fn revoke_ssh(State(agent): State<Arc<Agent>>, Path(id): Path<String>) -> Result<StatusCode, Failure> {
+async fn revoke_ssh(
+    State(agent): State<Arc<Agent>>,
+    Path(id): Path<String>,
+) -> Result<StatusCode, Failure> {
     ssh::revoke(&agent, &id).await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -144,13 +154,17 @@ async fn revoke_all(State(agent): State<Arc<Agent>>) -> Result<StatusCode, Failu
     Ok(StatusCode::NO_CONTENT)
 }
 async fn list_mounts(State(agent): State<Arc<Agent>>) -> Result<Json<serde_json::Value>, Failure> {
-    Ok(Json(serde_json::json!({"mounts":mounts::list(&agent).await?})))
+    Ok(Json(
+        serde_json::json!({"mounts":mounts::list(&agent).await?}),
+    ))
 }
 async fn init_mounts(
     State(agent): State<Arc<Agent>>,
     Json(body): Json<MountsInit>,
 ) -> Result<Json<serde_json::Value>, Failure> {
-    Ok(Json(serde_json::json!({"mounts":mounts::initialize(&agent,body.mounts).await?})))
+    Ok(Json(
+        serde_json::json!({"mounts":mounts::initialize(&agent,body.mounts).await?}),
+    ))
 }
 
 #[cfg(feature = "mcp")]

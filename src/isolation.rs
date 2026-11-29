@@ -48,8 +48,13 @@ pub fn ruleset(table: &str, bridge: &str, ports: &RangeInclusive<u16>, api_port:
 }
 
 fn rules_from(table: &str, from: &str, ports: &RangeInclusive<u16>, api_port: u16) -> String {
-    let served = if ports.contains(&api_port) { span(ports) } else { format!("{}, {api_port}", span(ports)) };
-    let to_served = format!("meta l4proto {{ tcp, udp }} th dport {{ {served} }} ct state new drop");
+    let served = if ports.contains(&api_port) {
+        span(ports)
+    } else {
+        format!("{}, {api_port}", span(ports))
+    };
+    let to_served =
+        format!("meta l4proto {{ tcp, udp }} th dport {{ {served} }} ct state new drop");
     format!(
         "table inet {table}\n\
          delete table inet {table}\n\
@@ -72,7 +77,11 @@ fn rules_from(table: &str, from: &str, ports: &RangeInclusive<u16>, api_port: u1
 /// A range of ports as nftables writes one: a single port alone, since a range whose ends are the
 /// same is refused.
 fn span(ports: &RangeInclusive<u16>) -> String {
-    if ports.start() == ports.end() { ports.start().to_string() } else { format!("{}-{}", ports.start(), ports.end()) }
+    if ports.start() == ports.end() {
+        ports.start().to_string()
+    } else {
+        format!("{}-{}", ports.start(), ports.end())
+    }
 }
 
 /// Puts rules from `ruleset` in place, in one transaction: they all hold, or nothing changed.
@@ -84,12 +93,22 @@ pub fn apply(rules: &str) -> anyhow::Result<()> {
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|e| match e.kind() {
-            std::io::ErrorKind::NotFound => anyhow!("nft isn't installed: apt-get install nftables"),
+            std::io::ErrorKind::NotFound => {
+                anyhow!("nft isn't installed: apt-get install nftables")
+            }
             _ => anyhow::Error::new(e).context("starting nft"),
         })?;
-    nft.stdin.take().context("nft's input")?.write_all(rules.as_bytes()).context("writing to nft")?;
+    nft.stdin
+        .take()
+        .context("nft's input")?
+        .write_all(rules.as_bytes())
+        .context("writing to nft")?;
     let done = nft.wait_with_output().context("waiting for nft")?;
-    ensure!(done.status.success(), "nft refused the rules: {}", String::from_utf8_lossy(&done.stderr).trim());
+    ensure!(
+        done.status.success(),
+        "nft refused the rules: {}",
+        String::from_utf8_lossy(&done.stderr).trim()
+    );
     Ok(())
 }
 
@@ -100,7 +119,10 @@ pub async fn isolate(path: &Path) -> anyhow::Result<String> {
     // A network made before its bridge was named for it keeps the name Docker gave it. Docker down
     // (it may still be starting) is no reason to start without rules: the network hermitboxd makes
     // once it is up gets the name these name.
-    let bridge = match DockerRuntime::new(&config.docker.socket)?.bridge_of(network).await {
+    let bridge = match DockerRuntime::new(&config.docker.socket)?
+        .bridge_of(network)
+        .await
+    {
         Ok(Some(bridge)) => bridge,
         Ok(None) => bridge_name(network),
         Err(e) => {
@@ -109,7 +131,9 @@ pub async fn isolate(path: &Path) -> anyhow::Result<String> {
         }
     };
     ensure!(
-        bridge.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.')),
+        bridge
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.')),
         "the bridge of {network} has a name nftables can't be given as is: {bridge:?}"
     );
     let [low, high] = config.network.port_range;
@@ -121,7 +145,9 @@ pub async fn isolate(path: &Path) -> anyhow::Result<String> {
         .flatten()
         .unwrap_or_else(|| bridge_name(&internal));
     ensure!(
-        internal_bridge.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.')),
+        internal_bridge
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.')),
         "invalid internal bridge name"
     );
     let from = format!("iifname {{ \"{bridge}\", \"{internal_bridge}\" }}");
@@ -169,8 +195,14 @@ mod tests {
     #[test]
     fn ports_nftables_would_refuse_are_written_another_way() {
         let rules = ruleset("t", "b", &(42000..=42999), 42500);
-        assert!(rules.contains("th dport { 42000-42999 }"), "an API port inside the range isn't listed twice: {rules}");
+        assert!(
+            rules.contains("th dport { 42000-42999 }"),
+            "an API port inside the range isn't listed twice: {rules}"
+        );
         let rules = ruleset("t", "b", &(42000..=42000), 7443);
-        assert!(rules.contains("th dport { 42000, 7443 }"), "a range of one is one port: {rules}");
+        assert!(
+            rules.contains("th dport { 42000, 7443 }"),
+            "a range of one is one port: {rules}"
+        );
     }
 }

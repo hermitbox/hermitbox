@@ -23,9 +23,15 @@ mod process;
 
 pub(crate) fn check_distribution(config: &crate::config::WasmConfig) -> Result<(), RuntimeError> {
     let distribution = boot::distribution()?;
-    boot::verify(&boot::binary(&config.distribution), &distribution.binary_sha256)?;
+    boot::verify(
+        &boot::binary(&config.distribution),
+        &distribution.binary_sha256,
+    )?;
     for package in &distribution.default_packages {
-        boot::verify(&boot::package_path(&config.distribution, &package.name), &package.sha256)?;
+        boot::verify(
+            &boot::package_path(&config.distribution, &package.name),
+            &package.sha256,
+        )?;
     }
     Ok(())
 }
@@ -88,16 +94,28 @@ pub fn dispatch_sidecar() -> Option<std::io::Error> {
 }
 
 impl WasmRuntime {
-    pub async fn new(state: &std::path::Path, config: &crate::config::WasmConfig) -> Result<Self, RuntimeError> {
+    pub async fn new(
+        state: &std::path::Path,
+        config: &crate::config::WasmConfig,
+    ) -> Result<Self, RuntimeError> {
         let distribution = boot::distribution()?;
-        boot::verify(&boot::binary(&config.distribution), &distribution.binary_sha256)?;
+        boot::verify(
+            &boot::binary(&config.distribution),
+            &distribution.binary_sha256,
+        )?;
         for package in &distribution.default_packages {
-            boot::verify(&boot::package_path(&config.distribution, &package.name), &package.sha256)?;
+            boot::verify(
+                &boot::package_path(&config.distribution, &package.name),
+                &package.sha256,
+            )?;
         }
         let owner = if rustix::process::geteuid().is_root() {
             (config.worker_uid, config.worker_gid)
         } else {
-            (rustix::process::geteuid().as_raw(), rustix::process::getegid().as_raw())
+            (
+                rustix::process::geteuid().as_raw(),
+                rustix::process::getegid().as_raw(),
+            )
         };
         launcher::traverse(state, state, owner).map_err(error)?;
         let root = state.join("wasm-runtime");
@@ -110,14 +128,23 @@ impl WasmRuntime {
         let pool = format!("hermitbox:{}", root.display());
         // A no-network manager VM keeps the shared sidecar alive between sandbox creations.
         // Its fixed memory cost is included separately from incremental per-VM measurements.
-        let anchor = AgentOs::create(boot::options(None, &config.distribution, &launcher, &pool, owner)?)
-            .await
-            .map_err(error)?;
+        let anchor = AgentOs::create(boot::options(
+            None,
+            &config.distribution,
+            &launcher,
+            &pool,
+            owner,
+        )?)
+        .await
+        .map_err(error)?;
         let path = root.join("workloads.json");
         let mut entries: BTreeMap<String, Entry> = if path.exists() {
             use std::os::unix::fs::OpenOptionsExt;
-            let file =
-                std::fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW).open(&path).map_err(error)?;
+            let file = std::fs::OpenOptions::new()
+                .read(true)
+                .custom_flags(libc::O_NOFOLLOW)
+                .open(&path)
+                .map_err(error)?;
             serde_json::from_reader(file).map_err(error)?
         } else {
             BTreeMap::new()
@@ -146,7 +173,14 @@ impl WasmRuntime {
     }
 
     pub async fn shutdown(&self) -> Result<(), RuntimeError> {
-        let ids = self.state.live.lock().unwrap().keys().cloned().collect::<Vec<_>>();
+        let ids = self
+            .state
+            .live
+            .lock()
+            .unwrap()
+            .keys()
+            .cloned()
+            .collect::<Vec<_>>();
         for id in ids {
             self.dispose(&id, false).await?;
         }
@@ -230,7 +264,11 @@ impl ContainerRuntime for WasmRuntime {
         true
     }
     async fn info(&self) -> Result<RuntimeInfo, RuntimeError> {
-        self.state.anchor.stat("/").await.map_err(|_| RuntimeError::Unavailable("agentOS sidecar".into()))?;
+        self.state
+            .anchor
+            .stat("/")
+            .await
+            .map_err(|_| RuntimeError::Unavailable("agentOS sidecar".into()))?;
         Ok(RuntimeInfo {
             version: Some(boot::distribution()?.version),
             storage_driver: Some("wasm".into()),
@@ -238,25 +276,41 @@ impl ContainerRuntime for WasmRuntime {
             ..Default::default()
         })
     }
-    async fn ensure_network(&self, _: &str, _: &BTreeMap<String, String>) -> Result<NetworkReport, RuntimeError> {
+    async fn ensure_network(
+        &self,
+        _: &str,
+        _: &BTreeMap<String, String>,
+    ) -> Result<NetworkReport, RuntimeError> {
         Ok(NetworkReport { isolated: true })
     }
-    async fn ensure_internal_network(&self, _: &str, _: &BTreeMap<String, String>) -> Result<(), RuntimeError> {
+    async fn ensure_internal_network(
+        &self,
+        _: &str,
+        _: &BTreeMap<String, String>,
+    ) -> Result<(), RuntimeError> {
         Ok(())
     }
     async fn network_isolated(&self, _: &str) -> Result<Option<bool>, RuntimeError> {
         Ok(Some(true))
     }
     async fn ensure_image(&self, image: &str, _: Duration) -> Result<bool, RuntimeError> {
-        if image.is_empty() { Ok(false) } else { Err(error(crate::protocol::WASM_IMAGE_PROBLEM)) }
+        if image.is_empty() {
+            Ok(false)
+        } else {
+            Err(error(crate::protocol::WASM_IMAGE_PROBLEM))
+        }
     }
     async fn create(&self, spec: &ContainerSpec) -> Result<String, RuntimeError> {
         if spec.nano_cpus.is_some() {
             return Err(error(crate::protocol::CPU_LIMIT_PROBLEM));
         }
         let id = format!("wasm-{}", uuid::Uuid::new_v4());
-        launcher::traverse(&spec.data_dir, self.state.root.parent().expect("state directory"), self.state.owner)
-            .map_err(error)?;
+        launcher::traverse(
+            &spec.data_dir,
+            self.state.root.parent().expect("state directory"),
+            self.state.owner,
+        )
+        .map_err(error)?;
         let content = spec.data_dir.join(boot::CONTENT_DIRECTORY);
         launcher::worker_directory(&content, self.state.owner).map_err(error)?;
         {
@@ -285,7 +339,9 @@ impl ContainerRuntime for WasmRuntime {
         let own = self.clone();
         let name = name.to_owned();
         // Own launch until completion even when the manager's request deadline expires.
-        tokio::spawn(async move { own.launch(&name).await }).await.map_err(error)?
+        tokio::spawn(async move { own.launch(&name).await })
+            .await
+            .map_err(error)?
     }
     async fn stop(&self, name: &str, _: &str, _: Duration) -> Result<(), RuntimeError> {
         self.dispose(name, false).await
@@ -312,12 +368,21 @@ impl ContainerRuntime for WasmRuntime {
         self.inspect_entry(name).await
     }
     async fn list(&self, filters: &[String]) -> Result<Vec<ContainerInfo>, RuntimeError> {
-        let ids = self.state.entries.lock().unwrap().keys().cloned().collect::<Vec<_>>();
+        let ids = self
+            .state
+            .entries
+            .lock()
+            .unwrap()
+            .keys()
+            .cloned()
+            .collect::<Vec<_>>();
         let mut result = Vec::new();
         for id in ids {
             if let Some(info) = self.inspect_entry(&id).await?
                 && filters.iter().all(|filter| {
-                    filter.split_once('=').is_some_and(|(key, value)| info.labels.get(key).is_some_and(|v| v == value))
+                    filter.split_once('=').is_some_and(|(key, value)| {
+                        info.labels.get(key).is_some_and(|v| v == value)
+                    })
                 })
             {
                 result.push(info);
@@ -332,15 +397,25 @@ impl ContainerRuntime for WasmRuntime {
         timeout: Duration,
         max_output: usize,
     ) -> Result<ExecOutput, RuntimeError> {
-        let mut stream = self.exec_stream_for(id, command, timeout, max_output).await?;
+        let mut stream = self
+            .exec_stream_for(id, command, timeout, max_output)
+            .await?;
         let mut result = ExecOutput::default();
         while let Some(event) = futures_util::StreamExt::next(&mut stream).await {
             match event? {
                 hermitbox_agent::process::Event::Output { stream, bytes } => {
                     use base64::Engine;
-                    let bytes = base64::engine::general_purpose::STANDARD.decode(bytes).map_err(error)?;
-                    let target = if stream == "stderr" { &mut result.stderr } else { &mut result.stdout };
-                    target.extend_from_slice(&bytes[..bytes.len().min(max_output.saturating_sub(target.len()))]);
+                    let bytes = base64::engine::general_purpose::STANDARD
+                        .decode(bytes)
+                        .map_err(error)?;
+                    let target = if stream == "stderr" {
+                        &mut result.stderr
+                    } else {
+                        &mut result.stdout
+                    };
+                    target.extend_from_slice(
+                        &bytes[..bytes.len().min(max_output.saturating_sub(target.len()))],
+                    );
                 }
                 hermitbox_agent::process::Event::Truncated => {
                     result.stdout_truncated = true;
@@ -363,16 +438,24 @@ impl ContainerRuntime for WasmRuntime {
         max_output: usize,
         output: tokio::sync::mpsc::Sender<LogChunk>,
     ) -> Result<ExecOutput, RuntimeError> {
-        let mut stream = self.exec_stream_for(id, command, timeout, max_output).await?;
+        let mut stream = self
+            .exec_stream_for(id, command, timeout, max_output)
+            .await?;
         let mut result = ExecOutput::default();
         while let Some(event) = futures_util::StreamExt::next(&mut stream).await {
             match event? {
                 hermitbox_agent::process::Event::Output { stream, bytes } => {
                     use base64::Engine;
-                    let bytes = base64::engine::general_purpose::STANDARD.decode(bytes).map_err(error)?;
+                    let bytes = base64::engine::general_purpose::STANDARD
+                        .decode(bytes)
+                        .map_err(error)?;
                     if output
                         .send(LogChunk {
-                            stream: if stream == "stderr" { LogStream::Stderr } else { LogStream::Stdout },
+                            stream: if stream == "stderr" {
+                                LogStream::Stderr
+                            } else {
+                                LogStream::Stdout
+                            },
                             bytes: bytes.into(),
                         })
                         .await
@@ -394,7 +477,11 @@ impl ContainerRuntime for WasmRuntime {
         }
         Ok(result)
     }
-    fn logs(&self, id: &str, options: LogOptions) -> BoxStream<'static, Result<LogChunk, RuntimeError>> {
+    fn logs(
+        &self,
+        id: &str,
+        options: LogOptions,
+    ) -> BoxStream<'static, Result<LogChunk, RuntimeError>> {
         self.logs_for(id, options)
     }
     async fn stats(&self, id: &str) -> Result<Option<RawStats>, RuntimeError> {
@@ -421,7 +508,9 @@ impl ContainerRuntime for WasmRuntime {
                         .await
                         .map_err(error)?
                         .into_iter()
-                        .filter(|process| process.status == agentos_client::process::ProcessStatus::Running)
+                        .filter(|process| {
+                            process.status == agentos_client::process::ProcessStatus::Running
+                        })
                         .count() as u64,
                 ),
                 ..Default::default()
@@ -430,16 +519,19 @@ impl ContainerRuntime for WasmRuntime {
         }
     }
     fn events(&self, _: &[String]) -> BoxStream<'static, Result<RuntimeEvent, RuntimeError>> {
-        Box::pin(futures_util::stream::unfold(self.state.events.subscribe(), |mut receiver| async move {
-            loop {
-                match receiver.recv().await {
-                    Ok(event) => return Some((Ok(event), receiver)),
-                    Err(tokio::sync::broadcast::error::RecvError::Closed) => return None,
-                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
-                        tracing::warn!("Wasm runtime event consumer lagged")
+        Box::pin(futures_util::stream::unfold(
+            self.state.events.subscribe(),
+            |mut receiver| async move {
+                loop {
+                    match receiver.recv().await {
+                        Ok(event) => return Some((Ok(event), receiver)),
+                        Err(tokio::sync::broadcast::error::RecvError::Closed) => return None,
+                        Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
+                            tracing::warn!("Wasm runtime event consumer lagged")
+                        }
                     }
                 }
-            }
-        }))
+            },
+        ))
     }
 }

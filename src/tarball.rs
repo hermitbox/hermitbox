@@ -60,7 +60,11 @@ pub(crate) struct Hashing<W> {
 
 impl<W> Hashing<W> {
     pub(crate) fn new(inner: W) -> Self {
-        Self { inner, hasher: Sha256::new(), bytes: 0 }
+        Self {
+            inner,
+            hasher: Sha256::new(),
+            bytes: 0,
+        }
     }
     pub(crate) fn update(&mut self, data: &[u8]) {
         self.hasher.update(data);
@@ -106,8 +110,15 @@ pub fn pack(
     room: &mut dyn FnMut(u64) -> Result<(), String>,
 ) -> io::Result<Packed> {
     let _idle = Idle::enter();
-    let file = OpenOptions::new().write(true).create_new(true).mode(0o600).open(out)?;
-    let gz = GzEncoder::new(Hashing::new(io::BufWriter::with_capacity(256 * 1024, file)), Compression::fast());
+    let file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(out)?;
+    let gz = GzEncoder::new(
+        Hashing::new(io::BufWriter::with_capacity(256 * 1024, file)),
+        Compression::fast(),
+    );
     let mut builder = tar::Builder::new(gz);
     let mut progress = Progress::new(room);
     let walked = crate::tree::walk(root, exclude, &mut |entry| {
@@ -127,7 +138,11 @@ pub fn pack(
                 progress.admit(entry.path, entry.meta.size)?;
                 header.set_entry_type(tar::EntryType::Regular);
                 header.set_size(entry.meta.size);
-                builder.append_data(&mut header, name, progress.reading(exactly(file, entry.meta.size)))?;
+                builder.append_data(
+                    &mut header,
+                    name,
+                    progress.reading(exactly(file, entry.meta.size)),
+                )?;
                 progress.ask()
             }
             Kind::Link(target) => {
@@ -140,9 +155,15 @@ pub fn pack(
     let gz = builder.into_inner()?;
     let hashing = gz.finish()?;
     let (writer, sha256, size_bytes) = hashing.finish();
-    let file = writer.into_inner().map_err(io::IntoInnerError::into_error)?;
+    let file = writer
+        .into_inner()
+        .map_err(io::IntoInnerError::into_error)?;
     file.sync_all()?;
-    Ok(Packed { size_bytes, sha256, entries: walked.entries() })
+    Ok(Packed {
+        size_bytes,
+        sha256,
+        entries: walked.entries(),
+    })
 }
 
 /// Exactly `size` bytes of a file: cut there if it grew since it was opened, padded with zeros if
@@ -182,9 +203,14 @@ fn clean(raw: &Path) -> Result<Option<PathBuf>, UnpackError> {
         match component {
             Component::Normal(part) => out.push(part),
             Component::CurDir => {}
-            Component::ParentDir => return Err(UnpackError::Unsafe(format!("{} climbs out", raw.display()))),
+            Component::ParentDir => {
+                return Err(UnpackError::Unsafe(format!("{} climbs out", raw.display())));
+            }
             Component::RootDir | Component::Prefix(_) => {
-                return Err(UnpackError::Unsafe(format!("{} is absolute", raw.display())));
+                return Err(UnpackError::Unsafe(format!(
+                    "{} is absolute",
+                    raw.display()
+                )));
             }
         }
     }
@@ -219,8 +245,15 @@ fn unpack_at_most(
     let gzip = MultiGzDecoder::new(BufReader::new(File::open(archive)?));
     let budget = Rc::new(Budget::default());
     budget.allow(MAX_METADATA_BYTES);
-    let mut reader = tar::Archive::new(Budgeted { inner: gzip, budget: budget.clone() });
-    let mut done = Unpacked { entries: 0, skipped: 0, bytes: 0 };
+    let mut reader = tar::Archive::new(Budgeted {
+        inner: gzip,
+        budget: budget.clone(),
+    });
+    let mut done = Unpacked {
+        entries: 0,
+        skipped: 0,
+        bytes: 0,
+    };
     let (mut written, mut buffer) = (0u64, vec![0u8; 256 * 1024]);
     let damaged = |e: io::Error| UnpackError::Damaged(e.to_string());
     for entry in reader.entries().map_err(damaged)? {
@@ -231,11 +264,17 @@ fn unpack_at_most(
             entry.header().entry_type(),
             tar::EntryType::Regular | tar::EntryType::Continuous | tar::EntryType::GNUSparse
         );
-        let data = if unpacked { entry.size().saturating_add(511) & !511 } else { 0 };
+        let data = if unpacked {
+            entry.size().saturating_add(511) & !511
+        } else {
+            0
+        };
         budget.allow(data.saturating_add(MAX_METADATA_BYTES));
         done.entries += 1;
         if done.entries > MAX_ENTRIES {
-            return Err(UnpackError::TooLarge(format!("more than {MAX_ENTRIES} entries")));
+            return Err(UnpackError::TooLarge(format!(
+                "more than {MAX_ENTRIES} entries"
+            )));
         }
         if unpacked {
             // Counted before the name is looked at: tar reads the data of an entry named for the
@@ -243,20 +282,30 @@ fn unpack_at_most(
             // state any size, u64::MAX among them.
             done.bytes = done.bytes.saturating_add(entry.size());
             if done.bytes > max_bytes {
-                return Err(UnpackError::TooLarge(format!("more than {max_bytes} bytes unpacked")));
+                return Err(UnpackError::TooLarge(format!(
+                    "more than {max_bytes} bytes unpacked"
+                )));
             }
         }
         let raw = entry.path().map_err(damaged)?.into_owned();
-        let Some(relative) = clean(&raw)? else { continue };
+        let Some(relative) = clean(&raw)? else {
+            continue;
+        };
         let target = dest.join(&relative);
         let mode = entry.header().mode().unwrap_or(0o644);
         match entry.header().entry_type() {
             tar::EntryType::Directory => {
-                fs::DirBuilder::new().recursive(true).mode(0o755).create(&target)?;
+                fs::DirBuilder::new()
+                    .recursive(true)
+                    .mode(0o755)
+                    .create(&target)?;
             }
             tar::EntryType::Regular | tar::EntryType::Continuous | tar::EntryType::GNUSparse => {
                 if let Some(parent) = target.parent() {
-                    fs::DirBuilder::new().recursive(true).mode(0o755).create(parent)?;
+                    fs::DirBuilder::new()
+                        .recursive(true)
+                        .mode(0o755)
+                        .create(parent)?;
                 }
                 // Only directories this function made lie above it, and it makes no links, so the
                 // path can't lead outside. O_NOFOLLOW guards the last step anyway.
@@ -328,7 +377,11 @@ struct Budgeted<R> {
 
 impl<R: Read> Read for Budgeted<R> {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        let left = self.budget.limit.get().saturating_sub(self.budget.read.get());
+        let left = self
+            .budget
+            .limit
+            .get()
+            .saturating_sub(self.budget.read.get());
         if left == 0 && !buf.is_empty() {
             return Err(io::Error::other(format!(
                 "a member's headers, or the data of an entry that isn't unpacked, run past {MAX_METADATA_BYTES} bytes"
@@ -389,7 +442,10 @@ mod tests {
     }
 
     fn me() -> (u32, u32) {
-        (rustix::process::getuid().as_raw(), rustix::process::getgid().as_raw())
+        (
+            rustix::process::getuid().as_raw(),
+            rustix::process::getgid().as_raw(),
+        )
     }
 
     #[test]
@@ -419,7 +475,11 @@ mod tests {
         let meta = fs::metadata(&restored).unwrap();
         assert_eq!(meta.len(), 64 * 1024 * 1024);
         // Holes cost no blocks and no room: only the two written regions land.
-        assert!(meta.blocks() * 512 < 4 * 1024 * 1024, "{} bytes allocated", meta.blocks() * 512);
+        assert!(
+            meta.blocks() * 512 < 4 * 1024 * 1024,
+            "{} bytes allocated",
+            meta.blocks() * 512
+        );
         assert!(landed < 4 * 1024 * 1024, "{landed} bytes landed");
     }
 
@@ -429,18 +489,31 @@ mod tests {
         fs::write(src.path().join("server.properties"), "level-name=world\n").unwrap();
         fs::create_dir_all(src.path().join("world/region")).unwrap();
         fs::write(src.path().join("world/level.dat"), b"level").unwrap();
-        fs::write(src.path().join("world/region/r.0.0.mca"), vec![7u8; 100_000]).unwrap();
+        fs::write(
+            src.path().join("world/region/r.0.0.mca"),
+            vec![7u8; 100_000],
+        )
+        .unwrap();
         let out = tempfile::tempdir().unwrap();
         let archive = out.path().join("world.tar.gz");
         let packed = pack(src.path(), &archive, &[], &mut |_| Ok(())).unwrap();
         assert_eq!(packed.size_bytes, fs::metadata(&archive).unwrap().len());
-        assert_eq!(packed.sha256, hex::encode(Sha256::digest(fs::read(&archive).unwrap())));
+        assert_eq!(
+            packed.sha256,
+            hex::encode(Sha256::digest(fs::read(&archive).unwrap()))
+        );
 
         let dest = out.path().join("restored");
         let done = unpack(&archive, &dest, me(), &mut |_| Ok(())).unwrap();
         assert_eq!(fs::read(dest.join("world/level.dat")).unwrap(), b"level");
-        assert_eq!(fs::read(dest.join("world/region/r.0.0.mca")).unwrap().len(), 100_000);
-        assert_eq!(fs::read_to_string(dest.join("server.properties")).unwrap(), "level-name=world\n");
+        assert_eq!(
+            fs::read(dest.join("world/region/r.0.0.mca")).unwrap().len(),
+            100_000
+        );
+        assert_eq!(
+            fs::read_to_string(dest.join("server.properties")).unwrap(),
+            "level-name=world\n"
+        );
         assert!(done.bytes >= 100_000);
     }
 
@@ -469,11 +542,23 @@ mod tests {
         let mut told = Vec::new();
         let refused = pack(src.path(), &out.path().join("w.tar.gz"), &[], &mut |read| {
             told.push(read);
-            if read > 50_000 { Err("the disk is under its floor".into()) } else { Ok(()) }
+            if read > 50_000 {
+                Err("the disk is under its floor".into())
+            } else {
+                Ok(())
+            }
         })
         .unwrap_err();
-        assert_eq!(NoRoom::of(&refused), Some("the disk is under its floor"), "{refused}");
-        assert_eq!(told, [5, 100_005], "told after each file, and stopped at the refusal");
+        assert_eq!(
+            NoRoom::of(&refused),
+            Some("the disk is under its floor"),
+            "{refused}"
+        );
+        assert_eq!(
+            told,
+            [5, 100_005],
+            "told after each file, and stopped at the refusal"
+        );
     }
 
     #[test]
@@ -481,35 +566,60 @@ mod tests {
         let src = tempfile::tempdir().unwrap();
         fs::write(src.path().join("level.dat"), b"level").unwrap();
         // Sparse: the size is stated, with no blocks behind it for the disk's usage to count.
-        File::create(src.path().join("world.dat")).unwrap().set_len(MAX_UNPACKED_BYTES + 1).unwrap();
+        File::create(src.path().join("world.dat"))
+            .unwrap()
+            .set_len(MAX_UNPACKED_BYTES + 1)
+            .unwrap();
         let out = tempfile::tempdir().unwrap();
         let archive = out.path().join("w.tar.gz");
         let refused = pack(src.path(), &archive, &[], &mut |_| Ok(())).unwrap_err();
-        assert!(NoRoom::of(&refused).is_some_and(|m| m.contains("more than a restore unpacks")), "{refused}");
-        assert!(fs::metadata(&archive).unwrap().len() < 4 << 20, "none of it was packed");
+        assert!(
+            NoRoom::of(&refused).is_some_and(|m| m.contains("more than a restore unpacks")),
+            "{refused}"
+        );
+        assert!(
+            fs::metadata(&archive).unwrap().len() < 4 << 20,
+            "none of it was packed"
+        );
     }
 
     #[test]
     fn a_long_file_is_stopped_at_the_floor_while_it_is_packed() {
         let src = tempfile::tempdir().unwrap();
-        File::create(src.path().join("r.0.0.mca")).unwrap().set_len(1 << 30).unwrap();
+        File::create(src.path().join("r.0.0.mca"))
+            .unwrap()
+            .set_len(1 << 30)
+            .unwrap();
         let out = tempfile::tempdir().unwrap();
         let mut told = Vec::new();
         let refused = pack(src.path(), &out.path().join("w.tar.gz"), &[], &mut |read| {
             told.push(read);
-            if read > 256 << 20 { Err("the disk is under its floor".into()) } else { Ok(()) }
+            if read > 256 << 20 {
+                Err("the disk is under its floor".into())
+            } else {
+                Ok(())
+            }
         })
         .unwrap_err();
-        assert_eq!(NoRoom::of(&refused), Some("the disk is under its floor"), "{refused}");
+        assert_eq!(
+            NoRoom::of(&refused),
+            Some("the disk is under its floor"),
+            "{refused}"
+        );
         // Within a step of the refusal, give or take one of tar's reads.
-        assert!(told.last() < Some(&((256 << 20) + 2 * ROOM_STEP)), "stopped partway: {told:?}");
+        assert!(
+            told.last() < Some(&((256 << 20) + 2 * ROOM_STEP)),
+            "stopped partway: {told:?}"
+        );
     }
 
     #[test]
     fn climbing_out_refuses_the_whole_archive() {
         for name in ["../escape", "a/../../escape", "/etc/cron.d/x"] {
-            let (dir, archive) =
-                archive_of(&[("ok.txt", tar::EntryType::Regular, b"fine"), (name, tar::EntryType::Regular, b"x")]);
+            let (dir, archive) = archive_of(&[
+                ("ok.txt", tar::EntryType::Regular, b"fine"),
+                (name, tar::EntryType::Regular, b"x"),
+            ]);
             let err = unpack(&archive, &dir.path().join("out"), me(), &mut |_| Ok(())).unwrap_err();
             assert!(matches!(err, UnpackError::Unsafe(_)), "{name}: {err}");
             assert!(!dir.path().join("escape").exists());
@@ -525,15 +635,28 @@ mod tests {
         let dest = dir.path().join("out");
         let done = unpack(&archive, &dest, me(), &mut |_| Ok(())).unwrap();
         assert_eq!(done.skipped, 1);
-        assert!(fs::symlink_metadata(dest.join("link")).is_err(), "no link was made");
-        let mode = fs::metadata(dest.join("script.sh")).unwrap().permissions().mode() & 0o7777;
-        assert_eq!(mode, 0o755, "setuid and others' write are gone, execute kept");
+        assert!(
+            fs::symlink_metadata(dest.join("link")).is_err(),
+            "no link was made"
+        );
+        let mode = fs::metadata(dest.join("script.sh"))
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o7777;
+        assert_eq!(
+            mode, 0o755,
+            "setuid and others' write are gone, execute kept"
+        );
     }
 
     #[test]
     fn an_archive_in_several_gzip_members_unpacks_whole() {
         let mut builder = tar::Builder::new(Vec::new());
-        for (name, data) in [("level.dat", &b"level"[..]), ("world/r.0.0.mca", &[7u8; 3000][..])] {
+        for (name, data) in [
+            ("level.dat", &b"level"[..]),
+            ("world/r.0.0.mca", &[7u8; 3000][..]),
+        ] {
             let mut header = tar::Header::new_gnu();
             header.set_size(data.len() as u64);
             header.set_mode(0o644);
@@ -554,8 +677,16 @@ mod tests {
             let dest = dir.path().join("out");
             let done = unpack(&archive, &dest, me(), &mut |_| Ok(())).unwrap();
             assert_eq!(done.entries, 2, "split at {at}");
-            assert_eq!(fs::read(dest.join("level.dat")).unwrap(), b"level", "split at {at}");
-            assert_eq!(fs::read(dest.join("world/r.0.0.mca")).unwrap(), [7u8; 3000], "split at {at}");
+            assert_eq!(
+                fs::read(dest.join("level.dat")).unwrap(),
+                b"level",
+                "split at {at}"
+            );
+            assert_eq!(
+                fs::read(dest.join("world/r.0.0.mca")).unwrap(),
+                [7u8; 3000],
+                "split at {at}"
+            );
         }
     }
 
@@ -581,7 +712,10 @@ mod tests {
             ("link", tar::EntryType::Symlink, &link),
         ];
         for (name, kind, data) in cases {
-            let (dir, archive) = archive_of(&[(name, kind, data), ("level.dat", tar::EntryType::Regular, b"x")]);
+            let (dir, archive) = archive_of(&[
+                (name, kind, data),
+                ("level.dat", tar::EntryType::Regular, b"x"),
+            ]);
             let err = unpack(&archive, &dir.path().join("out"), me(), &mut |_| Ok(())).unwrap_err();
             assert!(
                 matches!(&err, UnpackError::Damaged(m) if m.contains(&format!("run past {MAX_METADATA_BYTES} bytes"))),
@@ -623,17 +757,28 @@ mod tests {
             ("ignored", tar::EntryType::Regular, b"pax"),
         ]);
         unpack(&archive, &dir.path().join("out"), me(), &mut |_| Ok(())).unwrap();
-        assert_eq!(fs::read(dir.path().join("out/from/pax.dat")).unwrap(), b"pax");
+        assert_eq!(
+            fs::read(dir.path().join("out/from/pax.dat")).unwrap(),
+            b"pax"
+        );
     }
 
     #[test]
     fn entries_named_for_the_root_count_toward_what_unpacks() {
         // Neither is unpacked, but tar reads through their data all the same.
         let data = [7u8; 600];
-        let (dir, archive) =
-            archive_of(&[(".", tar::EntryType::Regular, &data), ("./", tar::EntryType::Regular, &data)]);
-        let err = unpack_at_most(&archive, &dir.path().join("out"), me(), 1000, &mut |_| Ok(())).unwrap_err();
-        assert!(matches!(&err, UnpackError::TooLarge(m) if m == "more than 1000 bytes unpacked"), "{err}");
+        let (dir, archive) = archive_of(&[
+            (".", tar::EntryType::Regular, &data),
+            ("./", tar::EntryType::Regular, &data),
+        ]);
+        let err = unpack_at_most(&archive, &dir.path().join("out"), me(), 1000, &mut |_| {
+            Ok(())
+        })
+        .unwrap_err();
+        assert!(
+            matches!(&err, UnpackError::TooLarge(m) if m == "more than 1000 bytes unpacked"),
+            "{err}"
+        );
     }
 
     #[test]
@@ -641,7 +786,10 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("x.tar.gz");
         fs::write(&path, b"this is not gzip").unwrap();
-        assert!(matches!(unpack(&path, &dir.path().join("out"), me(), &mut |_| Ok(())), Err(UnpackError::Damaged(_))));
+        assert!(matches!(
+            unpack(&path, &dir.path().join("out"), me(), &mut |_| Ok(())),
+            Err(UnpackError::Damaged(_))
+        ));
     }
 
     #[test]
@@ -654,11 +802,24 @@ mod tests {
         let mut told = Vec::new();
         let err = unpack(&archive, &dir.path().join("out"), me(), &mut |written| {
             told.push(written);
-            if written > 300_000 { Err("the disk is under its floor".into()) } else { Ok(()) }
+            if written > 300_000 {
+                Err("the disk is under its floor".into())
+            } else {
+                Ok(())
+            }
         })
         .unwrap_err();
-        assert!(matches!(&err, UnpackError::NoRoom(m) if m == "the disk is under its floor"), "{err}");
-        assert!(told.len() > 1 && told.windows(2).all(|w| w[0] < w[1]), "told as the bytes land: {told:?}");
-        assert!(!dir.path().join("out/level.dat").exists(), "nothing after the refusal");
+        assert!(
+            matches!(&err, UnpackError::NoRoom(m) if m == "the disk is under its floor"),
+            "{err}"
+        );
+        assert!(
+            told.len() > 1 && told.windows(2).all(|w| w[0] < w[1]),
+            "told as the bytes land: {told:?}"
+        );
+        assert!(
+            !dir.path().join("out/level.dat").exists(),
+            "nothing after the refusal"
+        );
     }
 }

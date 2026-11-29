@@ -113,8 +113,14 @@ type Input = Box<dyn AsyncWrite + Unpin + Send>;
 fn record_log_event(journal: &crate::logbook::Logbook, process: &str, event: &Event) {
     use crate::logbook::LogStream;
     let (stream, bytes) = match event {
-        Event::Output { stream: "stdout", bytes } => (LogStream::Stdout, bytes.as_str()),
-        Event::Output { stream: "stderr", bytes } => (LogStream::Stderr, bytes.as_str()),
+        Event::Output {
+            stream: "stdout",
+            bytes,
+        } => (LogStream::Stdout, bytes.as_str()),
+        Event::Output {
+            stream: "stderr",
+            bytes,
+        } => (LogStream::Stderr, bytes.as_str()),
         Event::Exit { .. } => (LogStream::End, ""),
         Event::Truncated | Event::Output { .. } => (LogStream::Gap, ""),
     };
@@ -143,7 +149,12 @@ pub struct Process {
 impl Process {
     pub fn view(&self) -> View {
         let result = self.ended.borrow().clone();
-        View { id: self.id.clone(), pid: self.pid, running: result.is_none(), result }
+        View {
+            id: self.id.clone(),
+            pid: self.pid,
+            running: result.is_none(),
+            result,
+        }
     }
 
     pub async fn wait(&self) -> ResultView {
@@ -163,7 +174,11 @@ impl Process {
             return remote.write(bytes).await;
         }
         let mut input = self.input.lock().await;
-        input.as_mut().ok_or(ProcessError::Invalid("stdin is closed"))?.write_all(bytes).await?;
+        input
+            .as_mut()
+            .ok_or(ProcessError::Invalid("stdin is closed"))?
+            .write_all(bytes)
+            .await?;
         Ok(())
     }
 
@@ -173,13 +188,16 @@ impl Process {
 
     pub fn signal(&self, signal: i32) -> Result<(), ProcessError> {
         if self.remote.is_some() {
-            return Err(ProcessError::Invalid("virtual processes require awaited signals"));
+            return Err(ProcessError::Invalid(
+                "virtual processes require awaited signals",
+            ));
         }
         if self.ended.borrow().is_some() {
             return Err(ProcessError::Invalid("process already exited"));
         }
         let pid = rustix::process::Pid::from_raw(self.pid as i32).ok_or(ProcessError::NotFound)?;
-        let signal = rustix::process::Signal::from_named_raw(signal).ok_or(ProcessError::Invalid("signal"))?;
+        let signal = rustix::process::Signal::from_named_raw(signal)
+            .ok_or(ProcessError::Invalid("signal"))?;
         rustix::process::kill_process_group(pid, signal).map_err(std::io::Error::from)?;
         Ok(())
     }
@@ -229,8 +247,10 @@ impl Process {
         // Holding the lock orders stdout, stderr, subscription and exit consistently.
         let mut live = Vec::new();
         for subscriber in output.subscribers.drain(..) {
-            if matches!(tokio::time::timeout(Duration::from_secs(5), subscriber.send(event.clone())).await, Ok(Ok(())))
-            {
+            if matches!(
+                tokio::time::timeout(Duration::from_secs(5), subscriber.send(event.clone())).await,
+                Ok(Ok(()))
+            ) {
                 live.push(subscriber);
             }
         }
@@ -263,7 +283,13 @@ impl Process {
             stdout_truncated: dropped,
             stderr_truncated: dropped,
         };
-        self.emit(Event::Exit { result: result.clone() }, 0).await;
+        self.emit(
+            Event::Exit {
+                result: result.clone(),
+            },
+            0,
+        )
+        .await;
         let mut output = self.output.lock().await;
         self.ended.send_replace(Some(result));
         output.subscribers.clear();
@@ -310,7 +336,12 @@ impl Processes {
     }
 
     pub fn get(&self, id: &str) -> Result<Arc<Process>, ProcessError> {
-        self.held.lock().unwrap().get(id).map(|e| e.process.clone()).ok_or(ProcessError::NotFound)
+        self.held
+            .lock()
+            .unwrap()
+            .get(id)
+            .map(|e| e.process.clone())
+            .ok_or(ProcessError::NotFound)
     }
 
     /// Once termination starts, no request or warming task may admit another command. The
@@ -321,7 +352,12 @@ impl Processes {
     }
 
     pub fn list(&self) -> Vec<View> {
-        self.held.lock().unwrap().values().map(|e| e.process.view()).collect()
+        self.held
+            .lock()
+            .unwrap()
+            .values()
+            .map(|e| e.process.view())
+            .collect()
     }
 
     /// Drops a finished process from the table at once rather than after RETAIN. Internal tool
@@ -341,21 +377,34 @@ impl Processes {
         // start holds this same lock from spawn through insertion, so a new managed child
         // cannot be mistaken for an orphan between those operations.
         let held = self.held.lock().unwrap();
-        let Ok(tasks) = std::fs::read_dir("/proc/self/task") else { return };
+        let Ok(tasks) = std::fs::read_dir("/proc/self/task") else {
+            return;
+        };
         for task in tasks.flatten() {
-            let Ok(children) = std::fs::read_to_string(task.path().join("children")) else { continue };
-            for pid in children.split_whitespace().filter_map(|s| s.parse::<i32>().ok()) {
+            let Ok(children) = std::fs::read_to_string(task.path().join("children")) else {
+                continue;
+            };
+            for pid in children
+                .split_whitespace()
+                .filter_map(|s| s.parse::<i32>().ok())
+            {
                 if held.values().any(|e| e.process.pid == pid as u32) {
                     continue;
                 }
                 if let Some(pid) = rustix::process::Pid::from_raw(pid) {
-                    let _ = rustix::process::waitpid(Some(pid), rustix::process::WaitOptions::NOHANG);
+                    let _ =
+                        rustix::process::waitpid(Some(pid), rustix::process::WaitOptions::NOHANG);
                 }
             }
         }
     }
 
-    pub fn start(&self, request: Start, key: &str, max_timeout: Option<u32>) -> Result<Arc<Process>, ProcessError> {
+    pub fn start(
+        &self,
+        request: Start,
+        key: &str,
+        max_timeout: Option<u32>,
+    ) -> Result<Arc<Process>, ProcessError> {
         self.start_with(request, key, max_timeout, false)
     }
 
@@ -376,11 +425,16 @@ impl Processes {
         mount: bool,
     ) -> Result<Arc<Process>, ProcessError> {
         let fingerprint = serde_json::to_vec(&(mount, &request)).expect("Start serializes");
-        if key.is_empty() || key.len() > 128 || fingerprint.len() > crate::contract::MAX_REQUEST_BYTES {
+        if key.is_empty()
+            || key.len() > 128
+            || fingerprint.len() > crate::contract::MAX_REQUEST_BYTES
+        {
             return Err(ProcessError::Invalid("idempotency key or request size"));
         }
         let mut held = self.held.lock().unwrap();
-        held.retain(|_, entry| entry.process.view().running || entry.process.started.elapsed() < RETAIN);
+        held.retain(|_, entry| {
+            entry.process.view().running || entry.process.started.elapsed() < RETAIN
+        });
         if let Some(entry) = held.values().find(|e| e.key == key) {
             return if entry.fingerprint == fingerprint {
                 Ok(entry.process.clone())
@@ -399,7 +453,14 @@ impl Processes {
             return Err(ProcessError::Invalid("exec timeout exceeds token policy"));
         }
         let process = self.spawn(request, timeout, mount)?;
-        held.insert(process.id.clone(), Entry { process: process.clone(), key: key.into(), fingerprint });
+        held.insert(
+            process.id.clone(),
+            Entry {
+                process: process.clone(),
+                key: key.into(),
+                fingerprint,
+            },
+        );
         Ok(process)
     }
 
@@ -418,7 +479,12 @@ impl Processes {
         env
     }
 
-    fn spawn(&self, mut request: Start, timeout: Option<u32>, mount: bool) -> Result<Arc<Process>, ProcessError> {
+    fn spawn(
+        &self,
+        mut request: Start,
+        timeout: Option<u32>,
+        mount: bool,
+    ) -> Result<Arc<Process>, ProcessError> {
         request.env = self.command_environment(request.env);
         if let Some(backend) = &self.backend {
             return backend.spawn(request, timeout);
@@ -436,16 +502,29 @@ impl Processes {
                 _sealed = Some(fd);
                 path
             } else {
-                crate::fuse_namespace::executable()?.to_string_lossy().into_owned()
+                crate::fuse_namespace::executable()?
+                    .to_string_lossy()
+                    .into_owned()
             };
-            let mut wrapped = vec![executable, if mount { "mount-child".into() } else { "tool-child".into() }];
+            let mut wrapped = vec![
+                executable,
+                if mount {
+                    "mount-child".into()
+                } else {
+                    "tool-child".into()
+                },
+            ];
             wrapped.extend(argv);
             argv = wrapped;
         } else if mount {
             return Err(ProcessError::Invalid("Host-approved FUSE is unavailable"));
         }
         let environment = crate::process_environment::prepare_workload(&mut argv, &request.env)?;
-        let cwd = request.cwd.as_ref().map(PathBuf::from).unwrap_or_else(|| self.data.clone());
+        let cwd = request
+            .cwd
+            .as_ref()
+            .map(PathBuf::from)
+            .unwrap_or_else(|| self.data.clone());
         if request.pty {
             let spawned = crate::pty::spawn(
                 &argv,
@@ -468,10 +547,19 @@ impl Processes {
             .env_remove(crate::process_policy::NETWORK_ENV)
             .env_remove(crate::process_listeners::LISTENERS_ENV)
             .current_dir(cwd);
-        command.stdin(if request.stdin { Stdio::piped() } else { Stdio::null() });
-        command.stdout(Stdio::piped()).stderr(Stdio::piped()).process_group(0);
+        command.stdin(if request.stdin {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        });
+        command
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .process_group(0);
         if let Some(socket) = &environment {
-            command.env_clear().envs(crate::process_environment::loader());
+            command
+                .env_clear()
+                .envs(crate::process_environment::loader());
             crate::process_environment::inherit(command.as_std_mut(), socket);
         }
         let mut child = command.spawn()?;
@@ -542,7 +630,13 @@ pub fn argv(command: &Command) -> Result<Vec<String>, ProcessError> {
             if PathBuf::from("/bin/sh").is_file() {
                 Ok(vec!["/bin/sh".into(), "-c".into(), script.clone()])
             } else {
-                Ok(vec![crate::fuse_namespace::executable()?.to_string_lossy().into(), "shell".into(), script.clone()])
+                Ok(vec![
+                    crate::fuse_namespace::executable()?
+                        .to_string_lossy()
+                        .into(),
+                    "shell".into(),
+                    script.clone(),
+                ])
             }
         }
         _ => Err(ProcessError::Invalid("empty command")),
@@ -551,11 +645,19 @@ pub fn argv(command: &Command) -> Result<Vec<String>, ProcessError> {
 
 fn exit_code(status: std::process::ExitStatus) -> i32 {
     use std::os::unix::process::ExitStatusExt;
-    status.code().unwrap_or_else(|| 128 + status.signal().unwrap_or(libc::SIGKILL))
+    status
+        .code()
+        .unwrap_or_else(|| 128 + status.signal().unwrap_or(libc::SIGKILL))
 }
 
 fn supervise_terminal(spawned: crate::pty::Spawned, timeout: Option<u32>) -> Arc<Process> {
-    let crate::pty::Spawned { pid, terminal, input, output, mut child } = spawned;
+    let crate::pty::Spawned {
+        pid,
+        terminal,
+        input,
+        output,
+        mut child,
+    } = spawned;
     let process = Arc::new(Process::new(pid, Some(Box::new(input)), Some(terminal)));
     let drained = tokio::spawn(process.clone().terminal_output(output));
     let own = process.clone();
@@ -577,7 +679,11 @@ fn supervise_terminal(spawned: crate::pty::Spawned, timeout: Option<u32>) -> Arc
         };
         let _ = own.signal(libc::SIGKILL);
         let _ = drained.await;
-        let code = status.ok().and_then(Result::ok).map(|s| s.exit_code() as i32).unwrap_or(128 + libc::SIGKILL);
+        let code = status
+            .ok()
+            .and_then(Result::ok)
+            .map(|s| s.exit_code() as i32)
+            .unwrap_or(128 + libc::SIGKILL);
         own.terminal_exit(code, timed_out).await;
     });
     process
@@ -585,7 +691,10 @@ fn supervise_terminal(spawned: crate::pty::Spawned, timeout: Option<u32>) -> Arc
 
 impl Processes {
     pub fn embedded(data: PathBuf, backend: Arc<dyn Backend>) -> Self {
-        Self { backend: Some(backend), ..Self::new(data, String::new()) }
+        Self {
+            backend: Some(backend),
+            ..Self::new(data, String::new())
+        }
     }
 
     pub fn shell(&self) -> Result<Command, ProcessError> {
@@ -594,7 +703,12 @@ impl Processes {
         } else if PathBuf::from("/bin/sh").is_file() {
             Ok(Command::Argv(vec!["/bin/sh".into()]))
         } else {
-            Ok(Command::Argv(vec![crate::fuse_namespace::executable()?.to_string_lossy().into(), "shell".into()]))
+            Ok(Command::Argv(vec![
+                crate::fuse_namespace::executable()?
+                    .to_string_lossy()
+                    .into(),
+                "shell".into(),
+            ]))
         }
     }
 }
@@ -607,14 +721,22 @@ impl Process {
     }
 
     pub async fn signal_awaited(&self, signal: i32) -> Result<(), ProcessError> {
-        if let Some(remote) = &self.remote { remote.signal(signal).await } else { self.signal(signal) }
+        if let Some(remote) = &self.remote {
+            remote.signal(signal).await
+        } else {
+            self.signal(signal)
+        }
     }
 
     pub async fn resize_awaited(&self, cols: u16, rows: u16) -> Result<(), ProcessError> {
         if let Some(remote) = &self.remote {
             remote.resize(cols, rows).await
         } else {
-            Ok(self.terminal.as_ref().ok_or(ProcessError::Invalid("process has no terminal"))?.resize(cols, rows)?)
+            Ok(self
+                .terminal
+                .as_ref()
+                .ok_or(ProcessError::Invalid("process has no terminal"))?
+                .resize(cols, rows)?)
         }
     }
 

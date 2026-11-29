@@ -3,7 +3,10 @@
  * boundaries. Backend construction and workload validation belong to the daemon. */
 
 import { GUARANTEES, type Guarantee } from '../../control/src/guarantees.ts'
-import { type IsolationDefault, isIsolationDefault } from '../../control/src/isolation.ts'
+import {
+  type IsolationDefault,
+  isIsolationDefault,
+} from '../../control/src/isolation.ts'
 
 export function localRequirements(
   previous: readonly Guarantee[] = [],
@@ -19,7 +22,9 @@ export function localRequirements(
     ]),
   ]
   if (!names.every((name) => GUARANTEES.includes(name as Guarantee)))
-    throw new Error(`Unknown deployment requirement; supported names: ${GUARANTEES.join(', ')}`)
+    throw new Error(
+      `Unknown deployment requirement; supported names: ${GUARANTEES.join(', ')}`,
+    )
   return names as Guarantee[]
 }
 
@@ -28,7 +33,9 @@ export function localIsolation(
   value = process.env.HERMITBOX_DEFAULT_ISOLATION,
 ): IsolationDefault | undefined {
   if (value === undefined) return previous
-  const preference = value.includes(',') ? value.split(',').map((tier) => tier.trim()) : value
+  const preference = value.includes(',')
+    ? value.split(',').map((tier) => tier.trim())
+    : value
   if (!isIsolationDefault(preference))
     throw new Error('Unknown default isolation tier or empty isolation order')
   return preference

@@ -78,40 +78,85 @@ async fn a_store_refusal_reaches_the_log_and_the_caller_by_status_and_code_never
     let writer = log.clone();
     // The test's runtime has one thread, so the manager's tasks log here too.
     let _logging = tracing::subscriber::set_default(
-        tracing_subscriber::fmt().with_ansi(false).with_writer(move || writer.clone()).finish(),
+        tracing_subscriber::fmt()
+            .with_ansi(false)
+            .with_writer(move || writer.clone())
+            .finish(),
     );
     let f = fixture("[transfer]\nmax_put_mb = 1\n").await;
     let base = refusing_with_diagnostics().await;
 
     // One PUT.
-    let small = f.manager.ensure(id("w"), spec(), Precondition::None, Some(1)).await.unwrap();
-    std::fs::write(std::path::Path::new(&small.workload.locate.data_dir).join("level.dat"), b"mine").unwrap();
+    let small = f
+        .manager
+        .ensure(id("w"), spec(), Precondition::None, Some(1))
+        .await
+        .unwrap();
+    std::fs::write(
+        std::path::Path::new(&small.workload.locate.data_dir).join("level.dat"),
+        b"mine",
+    )
+    .unwrap();
     let request: ExportRequest =
         serde_json::from_value(serde_json::json!({ "url": format!("{base}/w.tar.gz") })).unwrap();
-    let whole = f.manager.export(id("w"), request, Some(1)).await.unwrap_err();
+    let whole = f
+        .manager
+        .export(id("w"), request, Some(1))
+        .await
+        .unwrap_err();
 
     // Parts: one refused with a 5xx is sent again, and logged each time, before the archive fails.
-    let big = f.manager.ensure(id("big"), spec(), Precondition::None, Some(1)).await.unwrap();
-    std::fs::write(std::path::Path::new(&big.workload.locate.data_dir).join("region.mca"), noise(PART + PART / 5))
+    let big = f
+        .manager
+        .ensure(id("big"), spec(), Precondition::None, Some(1))
+        .await
         .unwrap();
-    let urls: Vec<String> = (1..=2).map(|n| format!("{base}/part-{n}?X-Amz-Signature={SENTINEL}")).collect();
+    std::fs::write(
+        std::path::Path::new(&big.workload.locate.data_dir).join("region.mca"),
+        noise(PART + PART / 5),
+    )
+    .unwrap();
+    let urls: Vec<String> = (1..=2)
+        .map(|n| format!("{base}/part-{n}?X-Amz-Signature={SENTINEL}"))
+        .collect();
     let request: ExportRequest = serde_json::from_value(serde_json::json!({
         "url": format!("{base}/big.tar.gz"),
         "parts": { "partSize": PART, "urls": urls },
     }))
     .unwrap();
-    let parted = f.manager.export(id("big"), request, Some(1)).await.unwrap_err();
+    let parted = f
+        .manager
+        .export(id("big"), request, Some(1))
+        .await
+        .unwrap_err();
 
     for err in [whole, parted] {
         let told = err.to_string();
         assert!(matches!(err, NodeError::Transfer(_)), "{err:?}");
-        assert!(told.contains("HTTP 500 Internal Server Error (InternalError)"), "{told}");
+        assert!(
+            told.contains("HTTP 500 Internal Server Error (InternalError)"),
+            "{told}"
+        );
         assert!(!told.contains(SENTINEL), "{told}");
         assert_eq!(err.into_response().status(), StatusCode::BAD_GATEWAY);
     }
     let logged = String::from_utf8_lossy(&log.0.lock().unwrap()).into_owned();
-    assert_eq!(logged.matches("code=\"transfer_failed\"").count(), 2, "{logged}");
-    assert_eq!(logged.matches("sending a part again").count(), 2, "{logged}");
-    assert_eq!(logged.matches("HTTP 500 Internal Server Error (InternalError)").count(), 4, "{logged}");
+    assert_eq!(
+        logged.matches("code=\"transfer_failed\"").count(),
+        2,
+        "{logged}"
+    );
+    assert_eq!(
+        logged.matches("sending a part again").count(),
+        2,
+        "{logged}"
+    );
+    assert_eq!(
+        logged
+            .matches("HTTP 500 Internal Server Error (InternalError)")
+            .count(),
+        4,
+        "{logged}"
+    );
     assert!(!logged.contains(SENTINEL), "{logged}");
 }

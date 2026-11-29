@@ -13,7 +13,11 @@ export function hermitboxTools(box: Sandbox, options: SandboxToolOptions = {}) {
         description: definition.description,
         inputSchema: definition.inputSchema,
         execute: (args, context) =>
-          definition.execute(args, context?.abortSignal, context?.writer?.write.bind(context.writer)),
+          definition.execute(
+            args,
+            context?.abortSignal,
+            context?.writer?.write.bind(context.writer),
+          ),
       }),
     ]),
   )

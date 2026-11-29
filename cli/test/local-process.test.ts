@@ -11,7 +11,11 @@ import { HERMITBOX_VERSION } from '../../control/src/generated/release.ts'
 import { createPrivateFile } from '../../deploy/image-state.ts'
 import { processStart } from '../../deploy/supervisor-process.ts'
 import { stopLocal } from '../src/up-local-process.ts'
-import { type LocalInstallation, readInstallation, writeInstallation } from '../src/up-local-record.ts'
+import {
+  type LocalInstallation,
+  readInstallation,
+  writeInstallation,
+} from '../src/up-local-record.ts'
 import { userPaths } from '../src/up-paths.ts'
 
 const { mkdirSync, mkdtempSync, rmSync } = fs
@@ -128,7 +132,12 @@ test('stop waits for the signalled supervisor to exit after its command line cha
     )
     expect(decoder.decode((await reader.read()).value).trim()).toBe('draining')
     expect(processStart(child.pid)).toBe(start)
-    expect(await Promise.race([stopping, Bun.sleep(SECOND_MS / 2).then(() => 'waiting')])).toBe('waiting')
+    expect(
+      await Promise.race([
+        stopping,
+        Bun.sleep(SECOND_MS / 2).then(() => 'waiting'),
+      ]),
+    ).toBe('waiting')
     child.stdin.write('finish\n')
     child.stdin.end()
     expect(await stopping).toBe('stopped')
@@ -154,10 +163,17 @@ test('an installation record cannot redirect its client credential outside the m
       '/tmp/zero\0sock',
     ]) {
       writeInstallation({ ...installation, engineSocket })
-      expect(() => readInstallation(installation.paths)).toThrow('Invalid managed installation')
+      expect(() => readInstallation(installation.paths)).toThrow(
+        'Invalid managed installation',
+      )
     }
-    writeInstallation({ ...installation, clientConfig: join(tmpdir(), 'foreign-hermitbox-credential') })
-    expect(() => readInstallation(installation.paths)).toThrow('Invalid managed installation')
+    writeInstallation({
+      ...installation,
+      clientConfig: join(tmpdir(), 'foreign-hermitbox-credential'),
+    })
+    expect(() => readInstallation(installation.paths)).toThrow(
+      'Invalid managed installation',
+    )
   } finally {
     rmSync(home, { recursive: true, force: true })
   }
@@ -189,8 +205,10 @@ test('a clean service process restores the selected engine from its private inst
     ].join('\n')
     const child = Bun.spawn([process.execPath, '-e', script], {
       env: {
-        RECORD_MODULE: new URL('../src/up-local-record.ts', import.meta.url).href,
-        PROCESS_MODULE: new URL('../src/up-local-process.ts', import.meta.url).href,
+        RECORD_MODULE: new URL('../src/up-local-record.ts', import.meta.url)
+          .href,
+        PROCESS_MODULE: new URL('../src/up-local-process.ts', import.meta.url)
+          .href,
         RECORD_PATHS: JSON.stringify(installation.paths),
       },
       stdin: 'ignore',

@@ -48,7 +48,8 @@ use std::{collections::HashMap, sync::Mutex};
 /// The lowest ID of a host-reserved pool that no reservation holds and no process runs as: the
 /// process tier's UID pool, and the root VM tier's monitor IDs.
 pub(crate) fn free_id(pool: std::ops::Range<u32>, held: impl Fn(u32) -> bool) -> Option<u32> {
-    pool.into_iter().find(|id| !held(*id) && !observe::uid_in_use(*id))
+    pool.into_iter()
+        .find(|id| !held(*id) && !observe::uid_in_use(*id))
 }
 #[derive(Clone)]
 pub struct ProcessRuntime {
@@ -76,7 +77,10 @@ struct AgentObservations {
 }
 
 impl ConfiguredAgent {
-    async fn observe(&self, check: impl Future<Output = Result<(), &'static str>>) -> Result<(), &'static str> {
+    async fn observe(
+        &self,
+        check: impl Future<Output = Result<(), &'static str>>,
+    ) -> Result<(), &'static str> {
         let sequence = {
             let mut observations = self.observations.lock().unwrap();
             observations.issued += 1;
@@ -141,7 +145,10 @@ use std::sync::Arc;
 
 impl ProcessRuntime {
     pub(super) fn with_configured_agent(mut self, binary: PathBuf) -> Self {
-        self.configured_agent = Some(Arc::new(ConfiguredAgent { binary, observations: Mutex::default() }));
+        self.configured_agent = Some(Arc::new(ConfiguredAgent {
+            binary,
+            observations: Mutex::default(),
+        }));
         self
     }
 }
@@ -152,9 +159,12 @@ impl ContainerRuntime for ProcessRuntime {
         true
     }
     fn tier_ready(&self, _: &str) -> bool {
-        self.configured_agent
-            .as_ref()
-            .is_none_or(|agent| matches!(agent.observations.lock().unwrap().completed, Some((_, Ok(())))))
+        self.configured_agent.as_ref().is_none_or(|agent| {
+            matches!(
+                agent.observations.lock().unwrap().completed,
+                Some((_, Ok(())))
+            )
+        })
     }
     async fn native_browser(&self, binary: &std::path::Path) -> Result<(), RuntimeError> {
         self.browser_requirement(binary).await
@@ -189,7 +199,9 @@ impl ContainerRuntime for ProcessRuntime {
         self.network.is_some()
     }
     fn check_egress_addresses(&self, spec: &crate::protocol::WorkloadSpec) -> Result<(), String> {
-        self.network.as_ref().map_or(Ok(()), |network| network.check(spec))
+        self.network
+            .as_ref()
+            .map_or(Ok(()), |network| network.check(spec))
     }
     fn process_limits(&self) -> Option<crate::capability::Capability> {
         self.limits_capability()
@@ -234,8 +246,11 @@ impl ContainerRuntime for ProcessRuntime {
             agent
                 .observe(async {
                     filesystem?;
-                    super::agent_metadata::require_configured_process_agent(&agent.binary, Some(self.network.is_some()))
-                        .await
+                    super::agent_metadata::require_configured_process_agent(
+                        &agent.binary,
+                        Some(self.network.is_some()),
+                    )
+                    .await
                 })
                 .await
         } else {
@@ -243,7 +258,11 @@ impl ContainerRuntime for ProcessRuntime {
         };
         admitted.map_err(|reason| RuntimeError::Unavailable(reason.into()))?;
         use crate::cgroup::delegation::{CPU, MEMORY, PIDS};
-        let has = |controller: &str| self.resources.as_ref().is_some_and(|resources| resources.has(controller));
+        let has = |controller: &str| {
+            self.resources
+                .as_ref()
+                .is_some_and(|resources| resources.has(controller))
+        };
         Ok(RuntimeInfo {
             version: Some(env!("CARGO_PKG_VERSION").into()),
             storage_driver: Some("process".into()),
@@ -253,27 +272,47 @@ impl ContainerRuntime for ProcessRuntime {
             security_options: vec![
                 "landlock".into(),
                 "seccomp".into(),
-                if self.shared_uid() { "shared-uid" } else { "uid-pool" }.into(),
-                if has(MEMORY) { "cgroup-memory" } else { "sampled-rss" }.into(),
+                if self.shared_uid() {
+                    "shared-uid"
+                } else {
+                    "uid-pool"
+                }
+                .into(),
+                if has(MEMORY) {
+                    "cgroup-memory"
+                } else {
+                    "sampled-rss"
+                }
+                .into(),
                 "network-seccomp".into(),
             ],
             ..Default::default()
         })
     }
-    async fn ensure_network(&self, _: &str, _: &BTreeMap<String, String>) -> Result<NetworkReport, RuntimeError> {
+    async fn ensure_network(
+        &self,
+        _: &str,
+        _: &BTreeMap<String, String>,
+    ) -> Result<NetworkReport, RuntimeError> {
         Ok(NetworkReport { isolated: false })
     }
     async fn network_isolated(&self, _: &str) -> Result<Option<bool>, RuntimeError> {
         Ok(Some(false))
     }
-    async fn ensure_internal_network(&self, _: &str, _: &BTreeMap<String, String>) -> Result<(), RuntimeError> {
+    async fn ensure_internal_network(
+        &self,
+        _: &str,
+        _: &BTreeMap<String, String>,
+    ) -> Result<(), RuntimeError> {
         Ok(())
     }
     async fn ensure_image(&self, image: &str, _: Duration) -> Result<bool, RuntimeError> {
         if image.is_empty() {
             Ok(false)
         } else {
-            Err(RuntimeError::Other(crate::protocol::PROCESS_IMAGE_PROBLEM.into()))
+            Err(RuntimeError::Other(
+                crate::protocol::PROCESS_IMAGE_PROBLEM.into(),
+            ))
         }
     }
     async fn create(&self, spec: &ContainerSpec) -> Result<String, RuntimeError> {
@@ -287,7 +326,11 @@ impl ContainerRuntime for ProcessRuntime {
         self.prepare_legacy_stop(name).await?;
         self.signal_tree(
             name,
-            if signal == "SIGINT" { rustix::process::Signal::INT } else { rustix::process::Signal::TERM },
+            if signal == "SIGINT" {
+                rustix::process::Signal::INT
+            } else {
+                rustix::process::Signal::TERM
+            },
         )?;
         let until = tokio::time::Instant::now() + grace;
         while tokio::time::Instant::now() < until {
@@ -302,7 +345,14 @@ impl ContainerRuntime for ProcessRuntime {
         self.terminate_tree(name).await?;
         let entry = self.entry(name)?;
         for _ in 0..100 {
-            if !self.running(name)? && !self.state.children.lock().unwrap().contains_key(&entry.spec.name) {
+            if !self.running(name)?
+                && !self
+                    .state
+                    .children
+                    .lock()
+                    .unwrap()
+                    .contains_key(&entry.spec.name)
+            {
                 if entry.pending_limits().is_some() {
                     // Observation has retired the intent. Its old cgroup path may belong to a later boot.
                     return Ok(());
@@ -337,7 +387,9 @@ impl ContainerRuntime for ProcessRuntime {
         for name in self.names() {
             if let Some(info) = self.observe_entry(&name)?
                 && filters.iter().all(|filter| {
-                    filter.split_once('=').is_some_and(|(key, value)| info.labels.get(key).is_some_and(|v| v == value))
+                    filter.split_once('=').is_some_and(|(key, value)| {
+                        info.labels.get(key).is_some_and(|v| v == value)
+                    })
                 })
             {
                 found.push(info);
@@ -354,43 +406,63 @@ impl ContainerRuntime for ProcessRuntime {
     ) -> Result<ExecOutput, RuntimeError> {
         self.agent_exec(name, command, timeout, max_output).await
     }
-    fn logs(&self, name: &str, options: LogOptions) -> BoxStream<'static, Result<LogChunk, RuntimeError>> {
+    fn logs(
+        &self,
+        name: &str,
+        options: LogOptions,
+    ) -> BoxStream<'static, Result<LogChunk, RuntimeError>> {
         self.entrypoint_logs(name, options)
     }
     async fn stats(&self, name: &str) -> Result<Option<RawStats>, RuntimeError> {
         let entry = self.entry(name)?;
-        let counts = self.network.as_ref().and_then(|network| network.counts(&entry.spec.name));
-        Ok(observe::matching_pid(entry.pid, entry.ticks).map(|pid| RawStats {
-            hostname_gateway: self.network.as_ref().and_then(|network| network.activity(&entry.spec.name)),
-            rx_bytes: counts.map(|counts| counts.ingress[1]),
-            tx_bytes: counts.map(|counts| counts.egress[1]),
-            ..self.resource_stats(&entry, pid)
-        }))
+        let counts = self
+            .network
+            .as_ref()
+            .and_then(|network| network.counts(&entry.spec.name));
+        Ok(
+            observe::matching_pid(entry.pid, entry.ticks).map(|pid| RawStats {
+                hostname_gateway: self
+                    .network
+                    .as_ref()
+                    .and_then(|network| network.activity(&entry.spec.name)),
+                rx_bytes: counts.map(|counts| counts.ingress[1]),
+                tx_bytes: counts.map(|counts| counts.egress[1]),
+                ..self.resource_stats(&entry, pid)
+            }),
+        )
     }
     fn events(&self, _: &[String]) -> BoxStream<'static, Result<RuntimeEvent, RuntimeError>> {
         let own = self.clone();
-        stream::unfold((own, std::collections::HashSet::new()), |(own, mut dead)| async move {
-            loop {
-                for name in own.names() {
-                    if let Ok(Some(info)) = own.observe_entry(&name) {
-                        if matches!(info.status, ContainerStatus::Running | ContainerStatus::Paused) {
-                            dead.remove(&info.id);
-                        } else if info.status == ContainerStatus::Exited && dead.insert(info.id.clone()) {
-                            return Some((
-                                Ok(RuntimeEvent {
-                                    container_id: info.id,
-                                    action: DIED.into(),
-                                    exit_code: Some(info.exit_code),
-                                    at: crate::clock::now(),
-                                }),
-                                (own, dead),
-                            ));
+        stream::unfold(
+            (own, std::collections::HashSet::new()),
+            |(own, mut dead)| async move {
+                loop {
+                    for name in own.names() {
+                        if let Ok(Some(info)) = own.observe_entry(&name) {
+                            if matches!(
+                                info.status,
+                                ContainerStatus::Running | ContainerStatus::Paused
+                            ) {
+                                dead.remove(&info.id);
+                            } else if info.status == ContainerStatus::Exited
+                                && dead.insert(info.id.clone())
+                            {
+                                return Some((
+                                    Ok(RuntimeEvent {
+                                        container_id: info.id,
+                                        action: DIED.into(),
+                                        exit_code: Some(info.exit_code),
+                                        at: crate::clock::now(),
+                                    }),
+                                    (own, dead),
+                                ));
+                            }
                         }
                     }
+                    tokio::time::sleep(Duration::from_millis(100)).await;
                 }
-                tokio::time::sleep(Duration::from_millis(100)).await;
-            }
-        })
+            },
+        )
         .boxed()
     }
 }
@@ -420,8 +492,15 @@ mod tests {
             release.send(()).unwrap();
             let late_answer = older.await;
 
-            assert_eq!(runtime.tier_ready("process"), current.is_ok(), "an older report overwrote agent readiness");
-            assert_eq!(late_answer, current, "the caller must also see the current admission result");
+            assert_eq!(
+                runtime.tier_ready("process"),
+                current.is_ok(),
+                "an older report overwrote agent readiness"
+            );
+            assert_eq!(
+                late_answer, current,
+                "the caller must also see the current admission result"
+            );
         }
     }
 }

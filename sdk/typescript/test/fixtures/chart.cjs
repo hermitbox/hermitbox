@@ -6,7 +6,10 @@ module.exports = function chart() {
   const canvas = createCanvas(400, 250)
   const plot = new Chart(canvas, {
     type: 'line',
-    data: { labels: ['a', 'b', 'c'], datasets: [{ label: 'values', data: [1, 3, 2] }] },
+    data: {
+      labels: ['a', 'b', 'c'],
+      datasets: [{ label: 'values', data: [1, 3, 2] }],
+    },
     options: { responsive: false, animation: false },
   })
   const png = canvas.toBuffer('image/png')

@@ -88,7 +88,8 @@ pub(crate) fn mapped(prefix: IpNet) -> Ipv6Net {
     match prefix {
         IpNet::V4(net) => {
             let octets = net.network().octets();
-            let address = Ipv6Addr::from(u128::from(MAPPED) | u128::from(u32::from_be_bytes(octets)));
+            let address =
+                Ipv6Addr::from(u128::from(MAPPED) | u128::from(u32::from_be_bytes(octets)));
             Ipv6Net::new(address, 96 + net.prefix_len()).expect("an IPv4 prefix fits a mapped one")
         }
         IpNet::V6(net) => net.trunc(),
@@ -112,7 +113,10 @@ pub(crate) fn compile(inputs: &Inputs<'_>) -> Result<BTreeMap<Ipv6Net, Rule>, St
         }
     }
     if rules.len() > MAX_RULES {
-        return Err(format!("the policy needs {} prefixes; at most {MAX_RULES} fit", rules.len()));
+        return Err(format!(
+            "the policy needs {} prefixes; at most {MAX_RULES} fit",
+            rules.len()
+        ));
     }
     Ok(rules)
 }
@@ -123,46 +127,114 @@ fn layers(inputs: &Inputs<'_>) -> Vec<Layer> {
     let both = TCP | UDP;
     let mut layers = Vec::new();
     let mut add = |prefix: IpNet, ports, protocols, verdict, precedence| {
-        layers.push(Layer { prefix: mapped(prefix), ports, protocols, verdict, precedence });
+        layers.push(Layer {
+            prefix: mapped(prefix),
+            ports,
+            protocols,
+            verdict,
+            precedence,
+        });
     };
-    let public = if inputs.reach == Reach::Public { Verdict::Allow } else { Verdict::Deny };
+    let public = if inputs.reach == Reach::Public {
+        Verdict::Allow
+    } else {
+        Verdict::Deny
+    };
     for base in ["::/0", "::ffff:0:0/96"] {
         add(base.parse().unwrap(), None, both, public, Precedence::Base);
     }
     for private in inputs.private.iter().copied() {
         add(private, None, both, public, Precedence::Base);
-        add(private, Some((*inputs.served.start(), *inputs.served.end())), both, Verdict::Deny, Precedence::Served);
-        add(private, Some((inputs.api_port, inputs.api_port)), both, Verdict::Deny, Precedence::Served);
+        add(
+            private,
+            Some((*inputs.served.start(), *inputs.served.end())),
+            both,
+            Verdict::Deny,
+            Precedence::Served,
+        );
+        add(
+            private,
+            Some((inputs.api_port, inputs.api_port)),
+            both,
+            Verdict::Deny,
+            Precedence::Served,
+        );
     }
-    let refused = ["0.0.0.0/8", "224.0.0.0/3", "::/96", "ff00::/8"].into_iter().map(|net| net.parse().unwrap());
-    let link = inputs.link_local.iter().chain(inputs.metadata).chain(inputs.broadcast).copied();
+    let refused = ["0.0.0.0/8", "224.0.0.0/3", "::/96", "ff00::/8"]
+        .into_iter()
+        .map(|net| net.parse().unwrap());
+    let link = inputs
+        .link_local
+        .iter()
+        .chain(inputs.metadata)
+        .chain(inputs.broadcast)
+        .copied();
     // Before the host's own addresses: a broadcast address that is also one is refused.
     for refused in refused.chain(link) {
         add(refused, None, both, Verdict::Deny, Precedence::Host);
     }
-    let own = ["127.0.0.0/8".parse().unwrap(), host(Ipv6Addr::LOCALHOST.into())];
+    let own = [
+        "127.0.0.0/8".parse().unwrap(),
+        host(Ipv6Addr::LOCALHOST.into()),
+    ];
     for own in own.into_iter().chain(inputs.host.iter().copied().map(host)) {
         add(own, None, both, Verdict::Owned, Precedence::Host);
     }
     let dns = Some((inputs.dns, inputs.dns));
     match inputs.reach {
         Reach::Hostnames => {
-            add("::/0".parse().unwrap(), dns, both, Verdict::Dns, Precedence::Resolver);
-            add("::/0".parse().unwrap(), Some((HTTP, HTTP)), TCP, Verdict::Http, Precedence::Gateway);
-            add("::/0".parse().unwrap(), Some((TLS, TLS)), TCP, Verdict::Tls, Precedence::Gateway);
+            add(
+                "::/0".parse().unwrap(),
+                dns,
+                both,
+                Verdict::Dns,
+                Precedence::Resolver,
+            );
+            add(
+                "::/0".parse().unwrap(),
+                Some((HTTP, HTTP)),
+                TCP,
+                Verdict::Http,
+                Precedence::Gateway,
+            );
+            add(
+                "::/0".parse().unwrap(),
+                Some((TLS, TLS)),
+                TCP,
+                Verdict::Tls,
+                Precedence::Gateway,
+            );
         }
         Reach::Public => {
             for nameserver in inputs.nameservers {
-                add(host(*nameserver), dns, both, Verdict::Resolver, Precedence::Resolver);
+                add(
+                    host(*nameserver),
+                    dns,
+                    both,
+                    Verdict::Resolver,
+                    Precedence::Resolver,
+                );
             }
         }
         Reach::None => {}
     }
     for rule in inputs.allow {
-        add(rule.prefix, rule.ports, both, Verdict::Allow, Precedence::Allowed);
+        add(
+            rule.prefix,
+            rule.ports,
+            both,
+            Verdict::Allow,
+            Precedence::Allowed,
+        );
     }
     for rule in inputs.deny {
-        add(rule.prefix, rule.ports, both, Verdict::Deny, Precedence::Denied);
+        add(
+            rule.prefix,
+            rule.ports,
+            both,
+            Verdict::Deny,
+            Precedence::Denied,
+        );
     }
     layers
 }
@@ -176,23 +248,50 @@ fn translated(layer: &Layer) -> Option<Layer> {
         return None;
     }
     let embedded = u128::from(layer.prefix.network()) & u128::from(u32::MAX);
-    let prefix = Ipv6Net::new(Ipv6Addr::from(u128::from(NAT64) | embedded), layer.prefix.prefix_len()).unwrap();
-    let verdict = if layer.verdict == Verdict::Owned { Verdict::Deny } else { layer.verdict };
-    Some(Layer { prefix, verdict, ..*layer })
+    let prefix = Ipv6Net::new(
+        Ipv6Addr::from(u128::from(NAT64) | embedded),
+        layer.prefix.prefix_len(),
+    )
+    .unwrap();
+    let verdict = if layer.verdict == Verdict::Owned {
+        Verdict::Deny
+    } else {
+        layer.verdict
+    };
+    Some(Layer {
+        prefix,
+        verdict,
+        ..*layer
+    })
 }
 
 /// One prefix's rule: the port ranges of every layer covering it, highest precedence and then
 /// narrowest first, up to the first that applies to every port.
 fn fold(layers: &[Layer], prefix: Ipv6Net) -> Result<Rule, String> {
-    let mut covering: Vec<&Layer> = layers.iter().filter(|layer| layer.prefix.contains(&prefix)).collect();
-    covering.sort_by(|a, b| b.precedence.cmp(&a.precedence).then(b.prefix.prefix_len().cmp(&a.prefix.prefix_len())));
-    let mut rule = Rule { fallback: Verdict::Deny, ports: Vec::new() };
+    let mut covering: Vec<&Layer> = layers
+        .iter()
+        .filter(|layer| layer.prefix.contains(&prefix))
+        .collect();
+    covering.sort_by(|a, b| {
+        b.precedence
+            .cmp(&a.precedence)
+            .then(b.prefix.prefix_len().cmp(&a.prefix.prefix_len()))
+    });
+    let mut rule = Rule {
+        fallback: Verdict::Deny,
+        ports: Vec::new(),
+    };
     for layer in covering {
         let Some((low, high)) = layer.ports else {
             rule.fallback = layer.verdict;
             break;
         };
-        rule.ports.push(Ports { low, high, protocols: layer.protocols, verdict: layer.verdict });
+        rule.ports.push(Ports {
+            low,
+            high,
+            protocols: layer.protocols,
+            verdict: layer.verdict,
+        });
     }
     if rule.ports.len() > PORT_ENTRIES {
         return Err(format!(
@@ -208,14 +307,21 @@ fn fold(layers: &[Layer], prefix: Ipv6Net) -> Result<Rule, String> {
 fn shown(prefix: Ipv6Net) -> String {
     let mapped = Ipv6Net::new(MAPPED, 96).expect("a valid prefix");
     match prefix.network().to_ipv4_mapped() {
-        Some(address) if mapped.contains(&prefix) => format!("{address}/{}", prefix.prefix_len() - 96),
+        Some(address) if mapped.contains(&prefix) => {
+            format!("{address}/{}", prefix.prefix_len() - 96)
+        }
         _ => prefix.to_string(),
     }
 }
 
 /// What the programs decide for one address and port, read from compiled rules as they do.
 #[cfg(test)]
-pub(crate) fn decide(rules: &BTreeMap<Ipv6Net, Rule>, address: IpAddr, port: u16, protocol: u8) -> Verdict {
+pub(crate) fn decide(
+    rules: &BTreeMap<Ipv6Net, Rule>,
+    address: IpAddr,
+    port: u16,
+    protocol: u8,
+) -> Verdict {
     let key = mapped(host(address)).network();
     let rule = rules
         .iter()
@@ -234,12 +340,17 @@ mod tests {
     use super::*;
     use std::net::Ipv4Addr;
 
-    const HOST: [IpAddr; 2] =
-        [IpAddr::V4(Ipv4Addr::new(203, 0, 113, 9)), IpAddr::V6(Ipv6Addr::new(0x2001, 0xdb8, 0, 0, 0, 0, 0, 9))];
+    const HOST: [IpAddr; 2] = [
+        IpAddr::V4(Ipv4Addr::new(203, 0, 113, 9)),
+        IpAddr::V6(Ipv6Addr::new(0x2001, 0xdb8, 0, 0, 0, 0, 0, 9)),
+    ];
     const RESOLVER: [IpAddr; 1] = [IpAddr::V4(Ipv4Addr::new(127, 0, 0, 53))];
 
     fn nets(list: &[&str]) -> &'static [IpNet] {
-        list.iter().map(|net| net.parse().unwrap()).collect::<Vec<_>>().leak()
+        list.iter()
+            .map(|net| net.parse().unwrap())
+            .collect::<Vec<_>>()
+            .leak()
     }
 
     fn inputs<'a>(reach: Reach, allow: &'a [Destination], deny: &'a [Destination]) -> Inputs<'a> {
@@ -252,17 +363,34 @@ mod tests {
             nameservers: &RESOLVER,
             served: 42000..=42999,
             api_port: 7443,
-            private: nets(&["10.0.0.0/8", "100.64.0.0/10", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7"]),
+            private: nets(&[
+                "10.0.0.0/8",
+                "100.64.0.0/10",
+                "172.16.0.0/12",
+                "192.168.0.0/16",
+                "fc00::/7",
+            ]),
             link_local: nets(&["169.254.0.0/16", "fe80::/10"]),
-            metadata: vec![IpNet::from(crate::ranges::METADATA_V6.parse::<IpAddr>().unwrap())].leak(),
+            metadata: vec![IpNet::from(
+                crate::ranges::METADATA_V6.parse::<IpAddr>().unwrap(),
+            )]
+            .leak(),
             dns: 53,
         }
     }
     fn at(prefix: &str, ports: Option<(u16, u16)>) -> Destination {
-        Destination { prefix: prefix.parse().unwrap(), ports }
+        Destination {
+            prefix: prefix.parse().unwrap(),
+            ports,
+        }
     }
     fn decide_in(inputs: &Inputs<'_>, address: &str, port: u16, protocol: u8) -> Verdict {
-        decide(&compile(inputs).unwrap(), address.parse().unwrap(), port, protocol)
+        decide(
+            &compile(inputs).unwrap(),
+            address.parse().unwrap(),
+            port,
+            protocol,
+        )
     }
 
     #[test]
@@ -302,7 +430,11 @@ mod tests {
             ("::ffff:203.0.113.255", 161, Verdict::Deny),
             ("127.255.255.255", 5353, Verdict::Deny),
         ] {
-            assert_eq!(decide_in(&policy, address, port, TCP), expected, "{address}:{port}");
+            assert_eq!(
+                decide_in(&policy, address, port, TCP),
+                expected,
+                "{address}:{port}"
+            );
         }
     }
 
@@ -311,11 +443,23 @@ mod tests {
         let deny = [at("127.0.0.53/32", Some((53, 53)))];
         for protocol in [TCP, UDP] {
             let public = inputs(Reach::Public, &[], &[]);
-            assert_eq!(decide_in(&public, "127.0.0.53", 53, protocol), Verdict::Resolver);
-            assert_eq!(decide_in(&public, "127.0.0.54", 53, protocol), Verdict::Owned);
-            assert_eq!(decide_in(&public, "127.0.0.53", 54, protocol), Verdict::Owned);
+            assert_eq!(
+                decide_in(&public, "127.0.0.53", 53, protocol),
+                Verdict::Resolver
+            );
+            assert_eq!(
+                decide_in(&public, "127.0.0.54", 53, protocol),
+                Verdict::Owned
+            );
+            assert_eq!(
+                decide_in(&public, "127.0.0.53", 54, protocol),
+                Verdict::Owned
+            );
             let refused = inputs(Reach::Public, &[], &deny);
-            assert_eq!(decide_in(&refused, "127.0.0.53", 53, protocol), Verdict::Deny);
+            assert_eq!(
+                decide_in(&refused, "127.0.0.53", 53, protocol),
+                Verdict::Deny
+            );
         }
     }
 
@@ -332,7 +476,11 @@ mod tests {
             ("127.0.0.53", 53, Verdict::Owned),
             ("127.0.0.1", 9000, Verdict::Owned),
         ] {
-            assert_eq!(decide_in(&policy, address, port, UDP), expected, "{address}:{port}");
+            assert_eq!(
+                decide_in(&policy, address, port, UDP),
+                expected,
+                "{address}:{port}"
+            );
         }
     }
 
@@ -352,13 +500,21 @@ mod tests {
             ("127.0.0.1", 443, TCP, Verdict::Owned),
             ("198.51.100.7", 443, TCP, Verdict::Allow),
         ] {
-            assert_eq!(decide_in(&policy, address, port, protocol), expected, "{address}:{port}");
+            assert_eq!(
+                decide_in(&policy, address, port, protocol),
+                expected,
+                "{address}:{port}"
+            );
         }
     }
 
     #[test]
     fn a_request_denies_more_but_never_opens_what_the_host_keeps() {
-        let allow = [at("10.0.0.0/8", None), at("203.0.113.0/24", None), at("fd00:ec2::/64", None)];
+        let allow = [
+            at("10.0.0.0/8", None),
+            at("203.0.113.0/24", None),
+            at("fd00:ec2::/64", None),
+        ];
         let deny = [at("10.9.0.0/16", None), at("1.1.1.0/24", Some((53, 53)))];
         let policy = inputs(Reach::Public, &allow, &deny);
         for (address, port, expected) in [
@@ -373,15 +529,24 @@ mod tests {
             ("fd00:ec2::254", 80, Verdict::Deny),
             ("fd00:ec2::253", 53, Verdict::Allow),
         ] {
-            assert_eq!(decide_in(&policy, address, port, TCP), expected, "{address}:{port}");
+            assert_eq!(
+                decide_in(&policy, address, port, TCP),
+                expected,
+                "{address}:{port}"
+            );
         }
     }
 
     #[test]
     fn too_many_ranges_on_one_address_are_refused_by_name() {
-        let deny: Vec<_> = (0..=PORT_ENTRIES as u16).map(|port| at("192.0.2.0/24", Some((port, port)))).collect();
+        let deny: Vec<_> = (0..=PORT_ENTRIES as u16)
+            .map(|port| at("192.0.2.0/24", Some((port, port))))
+            .collect();
         let problem = compile(&inputs(Reach::Public, &[], &deny)).unwrap_err();
         // Named as the request spells it, IPv4 as IPv4.
-        assert!(problem.starts_with("192.0.2.0/24 would need 25 port ranges"), "{problem}");
+        assert!(
+            problem.starts_with("192.0.2.0/24 would need 25 port ranges"),
+            "{problem}"
+        );
     }
 }
