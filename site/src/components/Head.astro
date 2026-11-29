@@ -1,7 +1,10 @@
 ---
 // SPDX-License-Identifier: AGPL-3.0-only
-/** Starlight's head, plus each page's Markdown twin and the llms.txt index for agents. The 404
+/** Starlight's head, plus each page's Markdown twin and the llms.txt index for agents, the fonts
+ * the first screen draws with (preloaded, so they arrive with the stylesheet instead of after it).
+ * The 404
  * page has no canonical address of its own, so its canonical link is left out. */
+import { designFont } from '../../tools/design.ts'
 import { twinPath } from '../../tools/llms.ts'
 import { routePath } from '../../tools/settings.ts'
 
@@ -18,7 +21,15 @@ const tags = head
   .map((item) =>
     front && item.tag === 'title' ? { ...item, content: 'Hermitbox' } : item,
   )
+// Body, mono and headings on every page; the display face only under the docs home's beach.
+const fonts = [
+  'SchibstedGrotesk-Variable.woff2',
+  'DepartureMono-Regular.woff2',
+  'Redaction20-Regular.woff2',
+  ...(front ? ['Redaction50-Regular.woff2', 'Redaction50-Bold.woff2'] : []),
+].map(designFont)
 ---
 {tags.map(({ tag: Tag, attrs, content }) => <Tag {...attrs} set:html={content} />)}
 {twin && <link rel="alternate" type="text/markdown" href={twin} title="This page as Markdown" />}
 <link rel="describedby" type="text/markdown" href={`${routePath('index')}llms.txt`} />
+{fonts.map((href) => <link rel="preload" as="font" type="font/woff2" href={href} crossorigin />)}

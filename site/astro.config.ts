@@ -8,6 +8,7 @@ import {
   hastPlugins,
   mdastPlugins,
 } from './src/markdown.ts'
+import { designAsset } from './tools/design.ts'
 import { address, base, version } from './tools/settings.ts'
 
 export default defineConfig({
@@ -44,23 +45,24 @@ export default defineConfig({
       description: 'Sandboxes on Linux hosts you own.',
       favicon: '/favicon.svg',
       customCss: ['./src/style.css'],
-      // The design system, vendored unchanged under public/design-system/ (design-system.lock.json).
+      // The design system, vendored unchanged under public/design-system/ (design-system.lock.json),
+      // each address versioned by its digest.
       head: [
         {
           tag: 'link',
-          attrs: { rel: 'stylesheet', href: `${base}design-system/tokens.css` },
+          attrs: { rel: 'stylesheet', href: designAsset('tokens.css') },
         },
         {
           tag: 'link',
           attrs: {
             rel: 'stylesheet',
-            href: `${base}design-system/components/bundle.css`,
+            href: designAsset('components/bundle.css'),
           },
         },
         {
           tag: 'script',
           attrs: {
-            src: `${base}design-system/components/bundle.js`,
+            src: designAsset('components/bundle.js'),
             defer: true,
           },
         },

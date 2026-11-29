@@ -2,13 +2,21 @@
 /** The documentation Worker's routing, against a stubbed static-assets binding. */
 import { expect, test } from 'bun:test'
 import { StatusCodes } from 'http-status-codes'
-import worker, { CURRENT, PRODUCTION_HOST } from '../src/index.ts'
+import worker, {
+  CURRENT,
+  KEEP,
+  PRODUCTION_HOST,
+  REVALIDATE,
+} from '../src/index.ts'
 
 const files: Record<string, string> = {
   [`${CURRENT}`]: '<h1>docs</h1>',
   [`${CURRENT}llms.txt`]: '# Hermitbox',
   [`${CURRENT}tiers.md`]: '# Tiers',
   [`${CURRENT}404`]: '<h1>missing</h1>',
+  [`${CURRENT}_astro/page.Ab12Cd34.js`]: 'export {}',
+  [`${CURRENT}design-system/tokens.css`]: ':root {}',
+  [`${CURRENT}design-system/fonts/DepartureMono-Regular.woff2`]: 'font',
 }
 const env = {
   ASSETS: {
@@ -65,4 +73,23 @@ test('only the production host may be indexed', async () => {
   expect(
     (await get(CURRENT, PRODUCTION_HOST)).headers.get('x-robots-tag'),
   ).toBeNull()
+})
+test('hashed and digest-pinned files are kept; pages are checked again', async () => {
+  for (const path of [
+    `${CURRENT}_astro/page.Ab12Cd34.js`,
+    `${CURRENT}design-system/tokens.css?v=2cb58182698`,
+    `${CURRENT}design-system/fonts/DepartureMono-Regular.woff2`,
+  ]) {
+    const answer = await get(path)
+    expect(answer.status).toBe(StatusCodes.OK)
+    expect(answer.headers.get('cache-control')).toBe(KEEP)
+  }
+  for (const path of [CURRENT, `${CURRENT}tiers.md`, '/llms.txt']) {
+    const answer = await get(path)
+    expect(answer.status).toBe(StatusCodes.OK)
+    expect(answer.headers.get('cache-control')).toBe(REVALIDATE)
+  }
+  const missing = await get(`${CURRENT}_astro/gone.js`)
+  expect(missing.status).toBe(StatusCodes.NOT_FOUND)
+  expect(missing.headers.get('cache-control')).toBe(REVALIDATE)
 })
