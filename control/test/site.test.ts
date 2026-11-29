@@ -11,6 +11,7 @@ import {
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
+import { checkSidebarIcons } from '../../site/src/tree-icons.ts'
 import { checkLinks } from '../../site/tools/html.ts'
 import { titled, withoutFrame } from '../../site/tools/llms.ts'
 import {
@@ -169,4 +170,47 @@ test('a task page with steps needs an agent prompt, named in the failure', () =>
     { file: 'docs/concepts/steps.md', body: steps, data: {} },
     { file: 'docs/guides/prose.md', body: 'Only prose.', data: {} },
   ])
+})
+
+test('every sidebar entry resolves to an icon, named in the failure', () => {
+  const map = {
+    groups: { Guides: 'book' },
+    pages: { index: 'home', 'guides/webhooks': 'webhook' },
+  }
+  const guides = {
+    label: 'Guides',
+    items: [
+      { label: 'Webhooks', link: '/guides/webhooks/' },
+      // Not in the map: it takes its section's icon.
+      { label: 'A new guide', link: '/guides/new/' },
+    ],
+  }
+  checkSidebarIcons([{ label: 'Introduction', link: '/' }, guides], map)
+  expect(() =>
+    checkSidebarIcons([{ label: 'Changelog', link: '/changelog/' }, guides], {
+      ...map,
+      pages: { 'guides/webhooks': 'webhook' },
+    }),
+  ).toThrow('page "Changelog" (/changelog/)')
+  expect(() =>
+    checkSidebarIcons(
+      [
+        { label: 'Introduction', link: '/' },
+        { ...guides, label: 'Recipes' },
+      ],
+      {
+        ...map,
+        groups: {},
+      },
+    ),
+  ).toThrow('section "Recipes"')
+  expect(() =>
+    checkSidebarIcons([{ label: 'Introduction', link: '/' }, guides], {
+      ...map,
+      pages: { ...map.pages, 'guides/webhooks': 'not-an-icon' },
+    }),
+  ).toThrow('page "Webhooks"')
+  expect(() =>
+    checkSidebarIcons([{ label: 'Introduction', link: '/' }], map),
+  ).toThrow('mapped page guides/webhooks is not in the sidebar')
 })

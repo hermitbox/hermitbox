@@ -66,26 +66,6 @@ body {
   }
 }
 
-/* A nested group hangs off its parent's branch like a page, its pages one step in. */
-.hb-tree__sub > .hb-tree__hd {
-  display: grid;
-  grid-template-columns: 20px 1fr auto;
-  gap: 0;
-  min-height: 30px;
-  padding: 0 6px 0 2px;
-}
-.hb-tree__sub > .hb-tree__hd::before {
-  content: none;
-}
-.hb-tree__sub > .hb-tree__hd .g {
-  font: 14px / 20px var(--font-mono);
-  color: var(--border-strong);
-  white-space: pre;
-}
-.hb-tree li.hb-tree__grp + li.hb-tree__grp {
-  margin-top: 0;
-}
-
 /* The anchor the Markdown plugins put in each heading has no text of its own. */
 .hb-dprose .anchor::before {
   content: "#";

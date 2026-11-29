@@ -8,8 +8,145 @@ import {
   hastPlugins,
   mdastPlugins,
 } from './src/markdown.ts'
+import { checkSidebarIcons } from './src/tree-icons.ts'
 import { designAsset } from './tools/design.ts'
 import { address, base, version } from './tools/settings.ts'
+
+// A newcomer's path first (introduction, getting started, concepts), then tasks, the
+// agents and frameworks Hermitbox plugs into, where to host it, and the reference.
+// Each entry's icon is in src/tree-icons.ts, and the build stops on an entry without one.
+const sidebar = [
+  { label: 'Introduction', link: '/' },
+  {
+    label: 'Get started',
+    items: [
+      { label: 'Quickstart', link: '/get-started/quickstart/' },
+      { label: 'Install', link: '/get-started/install/' },
+      { label: 'Connect your agent', link: '/get-started/agents/' },
+      {
+        label: 'Connect from code',
+        items: [
+          { label: 'Choose a caller', link: '/get-started/connect/' },
+          { label: 'TypeScript', link: '/get-started/typescript/' },
+          { label: 'Python', link: '/get-started/python/' },
+          { label: 'CLI', link: '/get-started/cli/' },
+          { label: 'HTTP', link: '/get-started/http/' },
+        ],
+      },
+    ],
+  },
+  {
+    label: 'Concepts',
+    items: [
+      { label: 'Sandboxes', link: '/concepts/sandboxes/' },
+      { label: 'Lifecycle', link: '/concepts/lifecycle/' },
+      { label: 'Isolation tiers', link: '/concepts/isolation/' },
+      { label: 'Templates', link: '/concepts/templates/' },
+      { label: 'Nodes and fleet', link: '/concepts/fleet/' },
+      { label: 'Security model', link: '/concepts/security/' },
+    ],
+  },
+  {
+    label: 'Guides',
+    items: [
+      { label: 'Run code', link: '/guides/code-interpreter/' },
+      {
+        label: 'Browser and desktop',
+        link: '/guides/browser-and-desktop/',
+      },
+      { label: 'Virtual machines', link: '/guides/virtual-machines/' },
+      {
+        label: 'Templates from code',
+        link: '/guides/templates-from-code/',
+      },
+      { label: 'Webhooks', link: '/guides/webhooks/' },
+      { label: 'Docker clients', link: '/guides/docker-clients/' },
+      { label: 'Add machines', link: '/guides/add-machines/' },
+      { label: 'Operate a fleet', link: '/guides/operate/' },
+    ],
+  },
+  {
+    label: 'Integrations',
+    items: [
+      {
+        label: 'Agents',
+        items: [
+          { label: 'Claude', link: '/integrations/claude/' },
+          { label: 'Cursor', link: '/integrations/cursor/' },
+          { label: 'VS Code', link: '/integrations/vscode/' },
+          { label: 'Codex', link: '/integrations/codex/' },
+          { label: 'ChatGPT', link: '/integrations/chatgpt/' },
+          { label: 'Any MCP client', link: '/integrations/mcp/' },
+        ],
+      },
+      {
+        label: 'Frameworks',
+        items: [
+          {
+            label: 'GitHub Actions',
+            link: '/integrations/github-actions/',
+          },
+          { label: 'Rivet', link: '/integrations/rivet/' },
+          {
+            label: 'Rivet agent harness',
+            link: '/integrations/rivet-harness/',
+          },
+          { label: 'agentOS', link: '/integrations/agentos/' },
+        ],
+      },
+    ],
+  },
+  {
+    label: 'Hosting',
+    items: [
+      { label: 'Choose where', link: '/hosting/' },
+      { label: 'Railway', link: '/hosting/railway/' },
+      { label: 'Render', link: '/hosting/render/' },
+      { label: 'Fly.io', link: '/hosting/fly/' },
+      { label: 'Koyeb', link: '/hosting/koyeb/' },
+      { label: 'Coolify', link: '/hosting/coolify/' },
+      { label: 'DigitalOcean', link: '/hosting/digitalocean/' },
+      { label: 'Your own machine', link: '/hosting/own-machine/' },
+      { label: 'Server with root', link: '/hosting/server/' },
+      { label: 'Release image', link: '/hosting/container/' },
+    ],
+  },
+  {
+    label: 'Reference',
+    items: [
+      { label: 'TypeScript SDK', link: '/sdk/typescript/' },
+      { label: 'Python SDK', link: '/sdk/python/' },
+      { label: 'CLI', link: '/reference/cli/' },
+      { label: 'HTTP API', link: '/reference/api/' },
+      { label: 'MCP tools', link: '/reference/mcp/' },
+      { label: 'Tiers in depth', link: '/reference/tiers/' },
+      { label: 'Capabilities', link: '/reference/capabilities/' },
+      {
+        label: 'Host capabilities',
+        link: '/reference/host-capabilities/',
+      },
+      {
+        label: 'Internals',
+        collapsed: true,
+        items: [
+          { label: 'Architecture', link: '/reference/architecture/' },
+          { label: 'Threat model', link: '/reference/threat-model/' },
+          { label: 'Node protocol', link: '/reference/protocol/' },
+          { label: 'Sandbox agent', link: '/reference/sandbox-agent/' },
+          { label: 'Process tier', link: '/reference/process-tier/' },
+          { label: 'Network policy', link: '/reference/bpf/' },
+          { label: 'Store leases', link: '/reference/store-lease/' },
+          { label: 'Speed', link: '/reference/speed/' },
+          { label: 'Edge', link: '/reference/edge/' },
+          { label: 'Decisions', link: '/decisions/' },
+          { label: 'Upstream patches', link: '/upstream/open-orange/' },
+        ],
+      },
+      { label: 'All documentation', link: '/reference/' },
+    ],
+  },
+]
+checkSidebarIcons(sidebar)
 
 export default defineConfig({
   site: address.origin,
@@ -89,139 +226,7 @@ export default defineConfig({
         TwoColumnContent: './src/components/TwoColumnContent.astro',
       },
       expressiveCode: false,
-      // A newcomer's path first (introduction, getting started, concepts), then tasks, the
-      // agents and frameworks Hermitbox plugs into, where to host it, and the reference.
-      sidebar: [
-        { label: 'Introduction', link: '/' },
-        {
-          label: 'Get started',
-          items: [
-            { label: 'Quickstart', link: '/get-started/quickstart/' },
-            { label: 'Install', link: '/get-started/install/' },
-            { label: 'Connect your agent', link: '/get-started/agents/' },
-            {
-              label: 'Connect from code',
-              items: [
-                { label: 'Choose a caller', link: '/get-started/connect/' },
-                { label: 'TypeScript', link: '/get-started/typescript/' },
-                { label: 'Python', link: '/get-started/python/' },
-                { label: 'CLI', link: '/get-started/cli/' },
-                { label: 'HTTP', link: '/get-started/http/' },
-              ],
-            },
-          ],
-        },
-        {
-          label: 'Concepts',
-          items: [
-            { label: 'Sandboxes', link: '/concepts/sandboxes/' },
-            { label: 'Lifecycle', link: '/concepts/lifecycle/' },
-            { label: 'Isolation tiers', link: '/concepts/isolation/' },
-            { label: 'Templates', link: '/concepts/templates/' },
-            { label: 'Nodes and fleet', link: '/concepts/fleet/' },
-            { label: 'Security model', link: '/concepts/security/' },
-          ],
-        },
-        {
-          label: 'Guides',
-          items: [
-            { label: 'Run code', link: '/guides/code-interpreter/' },
-            {
-              label: 'Browser and desktop',
-              link: '/guides/browser-and-desktop/',
-            },
-            { label: 'Virtual machines', link: '/guides/virtual-machines/' },
-            {
-              label: 'Templates from code',
-              link: '/guides/templates-from-code/',
-            },
-            { label: 'Webhooks', link: '/guides/webhooks/' },
-            { label: 'Docker clients', link: '/guides/docker-clients/' },
-            { label: 'Add machines', link: '/guides/add-machines/' },
-            { label: 'Operate a fleet', link: '/guides/operate/' },
-          ],
-        },
-        {
-          label: 'Integrations',
-          items: [
-            {
-              label: 'Agents',
-              items: [
-                { label: 'Claude', link: '/integrations/claude/' },
-                { label: 'Cursor', link: '/integrations/cursor/' },
-                { label: 'VS Code', link: '/integrations/vscode/' },
-                { label: 'Codex', link: '/integrations/codex/' },
-                { label: 'ChatGPT', link: '/integrations/chatgpt/' },
-                { label: 'Any MCP client', link: '/integrations/mcp/' },
-              ],
-            },
-            {
-              label: 'Frameworks',
-              items: [
-                {
-                  label: 'GitHub Actions',
-                  link: '/integrations/github-actions/',
-                },
-                { label: 'Rivet', link: '/integrations/rivet/' },
-                {
-                  label: 'Rivet agent harness',
-                  link: '/integrations/rivet-harness/',
-                },
-                { label: 'agentOS', link: '/integrations/agentos/' },
-              ],
-            },
-          ],
-        },
-        {
-          label: 'Hosting',
-          items: [
-            { label: 'Choose where', link: '/hosting/' },
-            { label: 'Railway', link: '/hosting/railway/' },
-            { label: 'Render', link: '/hosting/render/' },
-            { label: 'Fly.io', link: '/hosting/fly/' },
-            { label: 'Koyeb', link: '/hosting/koyeb/' },
-            { label: 'Coolify', link: '/hosting/coolify/' },
-            { label: 'DigitalOcean', link: '/hosting/digitalocean/' },
-            { label: 'Your own machine', link: '/hosting/own-machine/' },
-            { label: 'Server with root', link: '/hosting/server/' },
-            { label: 'Release image', link: '/hosting/container/' },
-          ],
-        },
-        {
-          label: 'Reference',
-          items: [
-            { label: 'TypeScript SDK', link: '/sdk/typescript/' },
-            { label: 'Python SDK', link: '/sdk/python/' },
-            { label: 'CLI', link: '/reference/cli/' },
-            { label: 'HTTP API', link: '/reference/api/' },
-            { label: 'MCP tools', link: '/reference/mcp/' },
-            { label: 'Tiers in depth', link: '/reference/tiers/' },
-            { label: 'Capabilities', link: '/reference/capabilities/' },
-            {
-              label: 'Host capabilities',
-              link: '/reference/host-capabilities/',
-            },
-            {
-              label: 'Internals',
-              collapsed: true,
-              items: [
-                { label: 'Architecture', link: '/reference/architecture/' },
-                { label: 'Threat model', link: '/reference/threat-model/' },
-                { label: 'Node protocol', link: '/reference/protocol/' },
-                { label: 'Sandbox agent', link: '/reference/sandbox-agent/' },
-                { label: 'Process tier', link: '/reference/process-tier/' },
-                { label: 'Network policy', link: '/reference/bpf/' },
-                { label: 'Store leases', link: '/reference/store-lease/' },
-                { label: 'Speed', link: '/reference/speed/' },
-                { label: 'Edge', link: '/reference/edge/' },
-                { label: 'Decisions', link: '/decisions/' },
-                { label: 'Upstream patches', link: '/upstream/open-orange/' },
-              ],
-            },
-            { label: 'All documentation', link: '/reference/' },
-          ],
-        },
-      ],
+      sidebar,
     }),
   ],
 })

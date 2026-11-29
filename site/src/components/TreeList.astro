@@ -1,22 +1,38 @@
 ---
 // SPDX-License-Identifier: AGPL-3.0-only
-/** One level of the tree: pages on `├─`/`└─` branches, the current one marked by the running crab,
- * and a nested group as a branch of its own whose pages hang one step in. */
+/** One level of the tree: each page a row with its icon, its title and, on the current page, the
+ * running crab at the end; a subsection a mono branch with its own icon and −/+n toggle, its pages
+ * one step in. A page the icon map doesn't name takes its section's icon. */
+import { base } from '../../tools/settings.ts'
 import { hasCurrent, type SidebarEntry } from '../page.ts'
+import {
+  groupIcons,
+  linkRoute,
+  pageIcon,
+  type TreeIcon,
+  treeIcon,
+} from '../tree-icons.ts'
 
 interface Props {
   entries: SidebarEntry[]
+  section: TreeIcon | undefined
 }
-const { entries } = Astro.props
-const branch = (index: number) => (index === entries.length - 1 ? '└─' : '├─')
+const { entries, section } = Astro.props
+const route = (href: string) => linkRoute(href.slice(base.length - 1))
+const icon = (name: TreeIcon | undefined) => {
+  if (!name) throw new Error('A sidebar entry has no icon (src/tree-icons.ts)')
+  return treeIcon(name)
+}
+const open = (entry: Extract<SidebarEntry, { type: 'group' }>) =>
+  hasCurrent(entry) || !entry.collapsed
 ---
 <ul>
-  {entries.map((entry, index) => entry.type === 'link' ? (
-    <li><a href={entry.href} aria-current={entry.isCurrent ? 'page' : undefined} {...entry.attrs}><span class="g">{branch(index)}</span><i class="hb-pip" data-state="running"></i><span>{entry.label}</span>{entry.badge && <span class="tag">{entry.badge.text}</span>}</a></li>
+  {entries.map((entry) => entry.type === 'link' ? (
+    <li><a href={entry.href} aria-current={entry.isCurrent ? 'page' : undefined} {...entry.attrs}><Fragment set:html={icon(pageIcon(route(entry.href), section))} /><span>{entry.label}</span><i class="hb-pip" data-state="running" aria-hidden="true"></i></a></li>
   ) : (
-    <li class="hb-tree__grp hb-tree__sub" data-open={hasCurrent(entry) || !entry.collapsed ? '' : undefined} data-current={hasCurrent(entry) ? '' : undefined}>
-      <button class="hb-tree__hd" type="button" aria-expanded={String(hasCurrent(entry) || !entry.collapsed)} data-count={entry.entries.length}><span class="g">{branch(index)}</span>{entry.label.toLowerCase()}<span class="hb-tree__tog">{hasCurrent(entry) || !entry.collapsed ? '−' : `+${entry.entries.length}`}</span></button>
-      <Astro.self entries={entry.entries} />
+    <li data-open={open(entry) ? '' : undefined} data-current={hasCurrent(entry) ? '' : undefined}>
+      <button class="hb-tree__sub" type="button" aria-expanded={String(open(entry))} data-count={entry.entries.length}><Fragment set:html={icon(groupIcons[entry.label] ?? section)} /><span>{entry.label.toLowerCase()}</span><span class="hb-tree__tog">{open(entry) ? '−' : `+${entry.entries.length}`}</span></button>
+      <Astro.self entries={entry.entries} section={groupIcons[entry.label] ?? section} />
     </li>
   ))}
 </ul>
