@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 /** Starts the design system's live parts on each docs page (bundle.js, loaded deferred in the
  * head): every scene, the depth gauge and the 404's stopped box, on each of the client router's
- * page loads, and stops the scenes of a page as it is swapped out. Keeps each scene's fade on the
+ * page loads, and stops the scenes and the gauge of a page as it is swapped out. Keeps each scene's fade on the
  * page colour when the theme changes. Not Hermitbox.mount: its copy buttons report "copied" when
  * the clipboard refuses, and its theme switch keeps the choice nowhere (copy.js and ThemeSelect). */
 
@@ -17,9 +17,11 @@ type Scene = {
   draw(): void
   destroy(): void
 }
+/** Hermitbox.depth's handle; a second call on the same nav returns the same one. */
+type Gauge = { destroy(): void }
 type Design = {
   Scene: new (element: Element) => Scene
-  depth(element: Element): void
+  depth(element: Element): Gauge
 }
 
 const design = () => (window as unknown as { Hermitbox?: Design }).Hermitbox
@@ -46,7 +48,7 @@ function start() {
       scene.draw()
     }
   }
-  // Hermitbox.depth marks each gauge it fills, so a gauge is never filled twice.
+  // Hermitbox.depth returns the same handle for a gauge it already fills, so none is filled twice.
   for (const element of document.querySelectorAll('[data-hb-depth]'))
     parts.depth(element)
 }
@@ -55,11 +57,17 @@ document.addEventListener('astro:page-load', () => {
   if (design()) start()
   else addEventListener('DOMContentLoaded', start, { once: true })
 })
+// The old page is still in the document here: its gauge's window scroll and resize listeners go
+// with it, so a session of swaps keeps one of each.
 document.addEventListener('astro:before-swap', () => {
   for (const [element, scene] of scenes) {
     scene.destroy()
     scenes.delete(element)
   }
+  const parts = design()
+  if (parts)
+    for (const element of document.querySelectorAll('[data-hb-depth]'))
+      parts.depth(element).destroy()
 })
 new MutationObserver(() => {
   for (const [element, scene] of scenes) {
