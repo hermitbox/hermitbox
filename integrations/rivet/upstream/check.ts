@@ -77,7 +77,7 @@ writeFileSync(
     {
       extends: join(repository, 'tsconfig.json'),
       compilerOptions: {
-        baseUrl: repository,
+        // The path below is absolute, so no baseUrl: TypeScript 6 refuses it.
         paths: { 'sandbox-agent/hermitbox': [provider] },
         typeRoots: [join(repository, 'node_modules/@types')],
       },
