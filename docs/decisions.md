@@ -339,7 +339,7 @@ Each line records one choice Hermitbox has made and why. A change that makes a n
 
 ### Build, test and documentation tools
 
-- Rust 1.100.1 toolchain (MIT OR Apache-2.0); the release image builds on the official rust 1.100.0 Alpine image until that image publishes 1.100.1. clang-18 and llvm-18 (Apache-2.0 WITH LLVM-exception) compile the BPF programs against libbpf-dev 1.3.0's headers (LGPL-2.1-only OR BSD-2-Clause, used under BSD-2-Clause) and linux-libc-dev's UAPI headers (GPL-2.0 WITH Linux-syscall-note); only declarations and macros reach the object.
+- Rust 1.100.0 toolchain (MIT OR Apache-2.0), the newest the official Rust image publishes, so the release image and CI build with the same Rust. clang-18 and llvm-18 (Apache-2.0 WITH LLVM-exception) compile the BPF programs against libbpf-dev 1.3.0's headers (LGPL-2.1-only OR BSD-2-Clause, used under BSD-2-Clause) and linux-libc-dev's UAPI headers (GPL-2.0 WITH Linux-syscall-note); only declarations and macros reach the object.
 - actionlint 1.7.12 (MIT) and ShellCheck 0.11.0 (GPL-3.0, a separate program, never shipped).
 - sccache 0.18.0 (Apache-2.0), installed by taiki-e/install-action (Apache-2.0 OR MIT); actions/download-artifact 8.0.2 (MIT); GitHub CLI v2.103.3 (MIT).
 - docker/setup-buildx-action 4.4.1 and docker/build-push-action 7.4.0 (Apache-2.0) build the release image with BuildKit's GitHub Actions cache.
