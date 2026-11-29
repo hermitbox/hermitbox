@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 /** Exercise the code people install, including its actual first terminal or sign-in prompt. */
 import { expect, test } from 'bun:test'
+import { agents } from 'hermitbox/coding-agents'
 import { agentDeployment } from '../../control/e2e/agent-context.ts'
 import { ready } from '../../control/e2e/deployment.ts'
 import { MINUTE_MS } from '../../control/src/durations.ts'
-import { agents } from '../src/coding-agent-catalog.ts'
 import { defaultAllowedImages } from '../src/up-images.ts'
 
 const prompts = new Map<string, RegExp | readonly string[]>([

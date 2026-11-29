@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: AGPL-3.0-only
+// SPDX-License-Identifier: Apache-2.0
 /** Install a verified upstream Linux distribution inside the sandbox. Cursor needs its bundled Node runtime. */
 export const installAgentRelease = String.raw`import hashlib, os, pathlib, platform, shutil, sys, tarfile, tempfile, urllib.request
 

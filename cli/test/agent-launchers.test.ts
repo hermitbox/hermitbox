@@ -8,7 +8,7 @@ import {
   agentLauncher,
   agentRecipe,
   agentTemplate,
-} from '../src/coding-agent-catalog.ts'
+} from 'hermitbox/coding-agents'
 
 test.each([
   { name: 'codex', installer: 'npm', expected: ['--no-daemon', 'two words'] },

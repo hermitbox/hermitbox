@@ -248,6 +248,14 @@ Results include a truncation flag and a pointer to the SDK stream when output ex
 budget. Vercel streams preliminary chunks, and Mastra and LangGraph pass the chunks to the active
 stream writer. Read-only and subdirectory catalogs omit task and preview tools.
 
+### Coding agents
+
+`hermitbox/coding-agents` installs any agent `hermitbox create` lists into a sandbox you already
+have, on that sandbox's tier: `installCodingAgent(box, 'claude')` returns the launcher, and
+`codingAgentTask('claude', prompt)` the command and environment that give Claude Code or Codex one
+task to finish without a terminal. Run it with `box.stream(task.command, { env: { ...task.env,
+ANTHROPIC_API_KEY } })`, so the key reaches only that run.
+
 ### Rivet sandbox provider
 
 Rivet's sandbox provider is a separate entry point, `hermitbox/provider`:
