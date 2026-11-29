@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 /** Installing a coding agent into an existing sandbox and giving it one headless task. */
 import { expect, test } from 'bun:test'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import {
   agentLauncher,
   codingAgentTask,
@@ -63,4 +66,30 @@ test('a headless task runs the launcher with the prompt last', () => {
   expect(task.env).toEqual({ IS_SANDBOX: '1' })
   expect(codingAgentTask('codex', 'x').command.slice(1, 2)).toEqual(['exec'])
   expect(() => codingAgentTask('aider', 'x')).toThrow('claude, codex')
+})
+
+test('the built package shares one error class between its entry points', async () => {
+  const root = new URL('..', import.meta.url).pathname
+  const out = mkdtempSync(join(tmpdir(), 'hermitbox-sdk-build-'))
+  try {
+    const manifest = JSON.parse(
+      readFileSync(join(root, 'package.json'), 'utf8'),
+    )
+    const build = String(manifest.scripts.build)
+      .split(' && ')[0]
+      ?.replace('--outdir dist', `--outdir ${out}`)
+    const built = Bun.spawnSync(['sh', '-c', build ?? 'false'], { cwd: root })
+    expect(built.exitCode).toBe(0)
+    const check = Bun.spawnSync([
+      'node',
+      '--input-type=module',
+      '-e',
+      `const sdk = await import(${JSON.stringify(join(out, 'index.js'))})
+       const agents = await import(${JSON.stringify(join(out, 'coding-agents.js'))})
+       try { agents.codingAgentTask('aider', 'x') } catch (error) { console.log(error instanceof sdk.HermitboxError) }`,
+    ])
+    expect(check.stdout.toString().trim()).toBe('true')
+  } finally {
+    rmSync(out, { recursive: true, force: true })
+  }
 })

@@ -126,6 +126,6 @@
     }
   },
   "scripts": {
-    "build": "bun build src/index.ts src/ai.ts src/ai-openai.ts src/ai-anthropic.ts src/ai-langchain.ts src/ai-claude.ts src/ai-mastra.ts src/ai-llamaindex.ts src/coding-agents.ts --root src --external '@anthropic-ai/claude-agent-sdk/*' --external '@mastra/core/*' --external '@llamaindex/core/*' --external '@langchain/core/*' --external '@anthropic-ai/sdk' --external '@openai/agents' --external 'zod-to-json-schema' --external 'ai' --external 'zod/*' --target node --format esm --outdir dist && bun build src/provider.ts --target node --format esm --packages=external --outfile dist/provider.js"
+    "build": "bun build src/index.ts src/ai.ts src/ai-openai.ts src/ai-anthropic.ts src/ai-langchain.ts src/ai-claude.ts src/ai-mastra.ts src/ai-llamaindex.ts src/coding-agents.ts --root src --splitting --external '@anthropic-ai/claude-agent-sdk/*' --external '@mastra/core/*' --external '@llamaindex/core/*' --external '@langchain/core/*' --external '@anthropic-ai/sdk' --external '@openai/agents' --external 'zod-to-json-schema' --external 'ai' --external 'zod/*' --target node --format esm --outdir dist && bun build src/provider.ts --target node --format esm --packages=external --outfile dist/provider.js"
   }
 }
