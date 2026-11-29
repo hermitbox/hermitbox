@@ -18,7 +18,7 @@ volume and serves Hermitbox on port `8080`, with readiness at `/healthz`.
 | Platform | What it deploys | Guide |
 | --- | --- | --- |
 | Render | The repository Dockerfile with a state disk and managed Postgres | [Host on Render](render.md) |
-| Railway | The release image with one volume, from Template Composer fields | [Host on Railway](railway.md) |
+| Railway | The release image with one volume, from a published template | [Host on Railway](railway.md) |
 | Fly.io | The release image on one Machine with a persistent volume | [Host on Fly.io](fly.md) |
 | Koyeb | The release image with a volume you create first | [Host on Koyeb](koyeb.md) |
 | Coolify | A Docker Compose service on your Coolify host | [Host on Coolify](coolify.md) |
@@ -47,7 +47,8 @@ follow [Host on Render](render.md).
 
 ### Railway
 
-Railway runs the release image from a set of Template Composer fields you paste. See
+Railway runs the release image from its published template.
+[Deploy on Railway](https://railway.com/deploy/hermitbox), then follow
 [Host on Railway](railway.md).
 
 ### Fly.io
@@ -156,7 +157,7 @@ button or catalog entry; where a platform needs a published template, its owner 
 | Platform | Validation in CI | Live deployment |
 | --- | --- | --- |
 | Render | Render's own JSON Schema, the image envelope and the six caller blocks | Not tested |
-| Railway | The container envelope and caller blocks; no account-free validator exists for Composer fields | Not tested |
+| Railway | The container envelope and caller blocks; the published template deployed and answered `/healthz` on Railway on 2026-11-29 | Deployed once |
 | Fly.io | The TOML parse, the container envelope and caller blocks, which do not emulate a Fly microVM; Fly's remote validator needs an app and an account ([its source](https://github.com/superfly/flyctl/blob/master/internal/command/config/validate.go)) | Not tested |
 | DigitalOcean App Platform | None: App Platform has no stateful image to test | Not tested |
 | Koyeb | The ordinary container envelope and caller blocks, which do not test Koyeb's kernel; no account-free service validator is documented | Not tested |
