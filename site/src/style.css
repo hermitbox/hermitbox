@@ -1,7 +1,12 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
-/* Starlight in the Hermitbox design system: its colours, fonts and square shapes come from the
- * vendored tokens.css (loaded first, never edited), which switches with Starlight's own data-theme:
- * Deep for dark, Paper for light. Unlayered, so these win over Starlight's layered defaults. */
+/* The docs in the design system's "quiet water": its tokens.css, bundle.css and bundle.js are
+ * vendored unchanged and loaded first; the components in src/components/ draw its markup. This
+ * file only fits that markup into Starlight's page: what the design system leaves to the page
+ * (the shell's columns without a rail, the drawer, the dialog's place, the home beach and the 404
+ * from its examples) and what Starlight still draws itself. Unlayered, so it wins over Starlight's
+ * layered defaults; never a new colour, shape or type. */
+
+/* What Starlight still draws (the skip link, the theme provider's page) takes the tokens. */
 :root,
 :root[data-theme="light"] {
   --sl-font: var(--font-sans);
@@ -20,14 +25,8 @@
   --sl-color-gray-7: var(--surface-sunk);
   --sl-color-black: var(--bg);
   --sl-color-bg: var(--bg);
-  --sl-color-bg-nav: var(--bg);
-  --sl-color-bg-sidebar: var(--surface-sunk);
-  --sl-color-bg-inline-code: var(--surface-sunk);
   --sl-color-hairline: var(--border);
-  --sl-color-hairline-light: var(--border);
-  --sl-color-hairline-shade: var(--border);
-  --sl-sidebar-width: var(--sidebar-width);
-  --sl-content-width: var(--prose-max);
+  --sl-main-pad: 0;
 }
 body {
   background: var(--bg);
@@ -39,68 +38,252 @@ body {
   color: var(--ink);
   image-rendering: pixelated;
 }
-h1#_top,
-.sl-markdown-content :is(h1, h2) {
-  font-family: var(--font-heading);
-  font-weight: 400;
-  letter-spacing: -0.3px;
+
+/* The shell: the design system's three columns, two where the page has no rail, one without
+ * the tree; one below 860px, where the tree is a drawer under the header. */
+.hb-dshell[data-columns="tree"] {
+  grid-template-columns: var(--dx-side) minmax(0, 1fr);
 }
-.hero h1 {
-  font-family: var(--font-display);
-  font-weight: 400;
+.hb-dshell[data-columns="article"] {
+  grid-template-columns: minmax(0, 1fr);
 }
-.sl-markdown-content h3 {
-  font-family: var(--font-sans);
-  font-weight: 650;
+@media (max-width: 860px) {
+  .hb-dshell[data-columns] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .hb-tree:popover-open {
+    display: block;
+    position: fixed;
+    inset: var(--dx-head) 0 0;
+    align-self: stretch;
+    width: auto;
+    height: auto;
+    margin: 0;
+    border: 0;
+    border-top: 1px solid var(--border);
+    background: var(--bg);
+    color: var(--ink);
+  }
 }
-.sl-markdown-content :is(pre, .expressive-code *),
-.sl-markdown-content code,
-:is(
-  button,
-  input,
-  .sl-link-button,
-  .card,
-  starlight-tabs *,
-  .starlight-aside,
-  site-search *
-) {
-  border-radius: 0;
+
+/* The anchor the Markdown plugins put in each heading has no text of its own. */
+.hb-dprose .anchor::before {
+  content: "#";
 }
-.sl-markdown-content code:not(pre code) {
-  font-size: 0.9em;
-  padding: 1px 5px;
+
+/* Search: the header's prompt is a button, the dialog the design system's search box. */
+.hb-dhead site-search {
+  display: contents;
 }
-.sl-link-button.primary {
-  background: var(--coral);
-  border-color: var(--coral);
-  color: var(--on-coral);
-  font-family: var(--font-mono);
+.hb-dsearch {
+  text-align: left;
 }
-.sl-link-button.secondary {
-  font-family: var(--font-mono);
-}
-.pagination-links a {
-  border-radius: 0;
-  box-shadow: none;
-  border-color: var(--border-strong);
-}
-.pagination-links a:hover {
-  border-color: var(--ink);
-}
-.sidebar-content a[aria-current="page"],
-.sidebar-content a[aria-current="page"]:hover {
-  background: var(--surface-hover);
-  color: var(--ink);
-  box-shadow: inset 2px 0 0 var(--coral);
-}
-.docs-agent {
-  margin-top: 3rem;
+.hb-dsearchdialog {
+  width: min(600px, calc(100% - 32px));
   max-width: none;
+  margin: 72px auto auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  overflow: visible;
 }
-/* biome-ignore lint/style/noDescendingSpecificity: the agent panel's links and the pagination links never share an element */
+.hb-dsearchdialog::backdrop {
+  background: color-mix(in srgb, var(--surface-sunk) 72%, transparent);
+}
+.hb-dsearchbox__in input {
+  flex: 1;
+  min-width: 1px;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  appearance: none;
+}
+.hb-dsearchbox__in input:focus-visible {
+  outline: 0;
+}
+.hb-dsearchbox__in input::-webkit-search-cancel-button {
+  appearance: none;
+}
+@supports (field-sizing: content) {
+  .hb-dsearchbox__in input {
+    flex: none;
+    field-sizing: content;
+    caret-color: transparent;
+  }
+}
+@supports not (field-sizing: content) {
+  .hb-dsearchbox__in .cur {
+    display: none;
+  }
+}
+[data-search-results] {
+  max-height: min(60vh, 480px);
+  overflow: auto;
+}
+/* The empty search, as the design system's Docs › Content draws it. */
+.hb-dsearch__empty {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  padding: 34px 20px 30px;
+  text-align: center;
+}
+.hb-dsearch__empty b {
+  font: 400 20px / 26px var(--font-heading);
+  color: var(--ink);
+}
+.hb-dsearch__empty span {
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--ink-muted);
+}
+
+/* The docs home's short deep beach, as the design system's DocsHome draws it: always deep water,
+ * so its words keep the deep palette in both themes. */
+.hb-dhome {
+  position: relative;
+  height: 440px;
+  margin: 0 -48px;
+}
+.hb-dhome__sky {
+  position: absolute;
+  z-index: 2;
+  top: 30px;
+  left: 48px;
+  max-width: 620px;
+}
+.hb-dhome__sky .hb-eyebrow {
+  color: #aab3e6;
+}
+.hb-dhome__sky h1 {
+  margin: 12px 0;
+  font: 400 56px / 56px var(--font-display);
+  letter-spacing: -0.8px;
+  color: #f3eedd;
+}
+.hb-dhome__sky h1 b {
+  font-weight: 700;
+}
+.hb-dhome__sky p {
+  margin: 0;
+  font-size: 17px;
+  line-height: 26px;
+  color: #c9d0f2;
+}
+@media (max-width: 860px) {
+  .hb-dhome {
+    margin: 0 -20px;
+  }
+  .hb-dhome__sky {
+    right: 20px;
+    left: 20px;
+  }
+}
+
+/* The 404, as the design system's Docs › Content draws it: a night beach, one stopped box. */
+.hb-d404 {
+  position: relative;
+  height: 360px;
+  margin: 0 -48px;
+}
+.hb-d404__card {
+  position: absolute;
+  z-index: 2;
+  top: 36px;
+  left: 40px;
+  max-width: 440px;
+  padding: 22px 24px;
+  border: 1px solid #2e3da0;
+  background: rgba(5, 10, 46, 0.92);
+  color: #f3eedd;
+}
+.hb-d404__card .hb-status {
+  color: #aab3e6;
+}
+.hb-d404__card h1 {
+  margin: 12px 0 10px;
+  font: 400 40px / 44px var(--font-heading);
+  color: #f3eedd;
+}
+.hb-d404__card p {
+  margin: 0 0 18px;
+  font-size: 15px;
+  line-height: 24px;
+  color: #c9d0f2;
+}
+.hb-d404__go {
+  display: flex;
+  gap: 10px;
+}
+.hb-d404__go .hb-btn--secondary {
+  border-color: #2e3da0;
+  color: #f3eedd;
+}
+
+/* The agent panel: under the title on install pages, at the end of the article elsewhere. */
+.docs-agent {
+  margin-top: 48px;
+}
+.hb-dtitle + .docs-agent,
+.hb-dhome + .docs-agent {
+  margin-top: 8px;
+}
+.docs-agent + .hb-dprose {
+  margin-top: 32px;
+}
 .docs-agent a {
   color: var(--sea-ink);
 }
 .docs-agent .hb-agent__target {
   color: var(--ink);
+}
+
+/* A wide table scrolls inside the article instead of widening the page. */
+.hb-dtable-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+/* Narrow screens: the header keeps the lockup, the menu and the search prompt; the version and
+ * the source step out, and below 560px the theme switch moves into the drawer. */
+.hb-tree__theme {
+  display: none;
+}
+@media (max-width: 860px) {
+  .hb-dhead {
+    gap: 12px;
+    padding: 0 16px;
+  }
+  .hb-dhead__end > :not(.hb-dtheme) {
+    display: none;
+  }
+  .hb-dhead__brand small {
+    display: none;
+  }
+}
+@media (max-width: 560px) {
+  .hb-dhead__end {
+    display: none;
+  }
+  .hb-dsearch {
+    width: auto;
+    margin-left: auto;
+    flex: none;
+  }
+  .hb-dsearch .hb-keys {
+    display: none;
+  }
+  .hb-tree__theme {
+    display: block;
+    margin-top: 16px;
+  }
+}
+@media (max-width: 560px) {
+  .hb-dsearch__more {
+    display: none;
+  }
 }

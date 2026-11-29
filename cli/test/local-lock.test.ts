@@ -31,13 +31,13 @@ test('a real competing process is refused and a killed owner releases the lock',
     if (first.done) throw new Error(await new Response(child.stderr).text())
     expect(new TextDecoder().decode(first.value)).toContain('held')
     expect(() => acquireLifecycle(path)).toThrow(
-      'Another hermitbox lifecycle operation',
+      'Another Hermitbox lifecycle operation',
     )
     child.kill('SIGKILL')
     await child.exited
     const release = acquireLifecycle(path)
     expect(() => acquireLifecycle(path)).toThrow(
-      'Another hermitbox lifecycle operation',
+      'Another Hermitbox lifecycle operation',
     )
     release()
     release()

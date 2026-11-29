@@ -37,15 +37,18 @@ else
   while IFS= read -r file; do
     case "$file" in
       # Prose the product or its acceptance reads too. The README's examples run on Any host's
-      # hosts and in the one-box install, which also carries LICENSE.md. The SDKs' READMEs and
-      # docs/connect's blocks run against a real daemon, docs/compare.md's links are checked
-      # there, and the release build reads docs/connect/action.md. docs/upstream/ and
-      # docs/integrations/ feed acceptance's patches and examples, docs/licences/ the bundles.
-      README.md | LICENSE.md | docs/connect/* | docs/licences/*) reach workspaces acceptance hosts ;;
-      sdk/typescript/README.md | sdk/python/README.md | docs/compare.md | docs/upstream/* | docs/integrations/*)
+      # hosts and in the one-box install, which also carries LICENSE.md. The SDKs' READMEs and the
+      # caller pages' blocks (site/tools/sources.ts) run against a real daemon,
+      # docs/reference/capabilities.md's links are checked there, and the release build reads
+      # docs/integrations/github-actions.md. docs/upstream/ and docs/integrations/ feed
+      # acceptance's patches and examples, docs/licences/ the bundles.
+      README.md | LICENSE.md | docs/get-started/cli.md | docs/get-started/http.md \
+        | docs/get-started/python.md | docs/get-started/typescript.md | docs/guides/webhooks.md \
+        | docs/integrations/* | docs/licences/*) reach workspaces acceptance hosts ;;
+      sdk/typescript/README.md | sdk/python/README.md | docs/reference/capabilities.md | docs/upstream/*)
         reach workspaces acceptance ;;
       # The rest of docs/ and the prose at the top: read by the workspaces' own checks alone (the
-      # site, docs/api.md is generated).
+      # site, docs/reference/api.md is generated).
       docs/* | +([!/]).md) reach workspaces ;;
       # Prose inside another directory: never cargo's, but a template may carry it as a file.
       *.md) reach workspaces acceptance hosts vm engines ;;

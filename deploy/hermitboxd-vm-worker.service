@@ -1,4 +1,4 @@
-# Root's VM authority for this node's hermitboxd (src/runtime/vm/worker/service.rs, docs/vm.md).
+# Root's VM authority for this node's hermitboxd (src/runtime/vm/worker/service.rs, docs/guides/virtual-machines.md).
 #
 # hermitboxd's own unit keeps its sandbox. A jailed monitor needs /dev/kvm, namespaces, a TAP device
 # and nftables, which only this service holds; hermitboxd reaches it over two private root-owned

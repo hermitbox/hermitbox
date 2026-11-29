@@ -8,6 +8,22 @@ import type { HostProbe } from '../../deploy/host-probe.ts'
 
 export const PRESETS = ['user', 'container', 'server', 'node'] as const
 export type Preset = (typeof PRESETS)[number]
+/** The presets with a local bundle, which `down` and `upgrade` serve. */
+export const LOCAL_PRESETS = ['user', 'container'] as const satisfies Preset[]
+/** The flags `up` reads, on any preset. */
+export const UP_FLAGS = [
+  '--preset',
+  '--check',
+  '--domain',
+  '--image',
+  '--allow-image',
+  '--from-dir',
+] as const
+/** The installer's own flags for `up`, never a person's. */
+export const UP_INTERNAL_FLAGS = ['--preflight', '--run-installed'] as const
+/** The flags `down` and `upgrade` read. */
+export const DOWN_FLAGS = ['--preset', '--purge'] as const
+export const UPGRADE_FLAGS = ['--preset', '--from-dir'] as const
 export function selectPreset(
   override: string | undefined,
   facts = {
@@ -35,13 +51,13 @@ export function localProblem(
   tier = 'process',
 ): string | undefined {
   if (process.platform !== 'linux')
-    return 'Linux is required; run hermitbox on a Linux host'
+    return 'Linux is required; run Hermitbox on a Linux host'
   if (!releasedFor(probe.architecture))
     return `This release is built for x86_64 and aarch64; detected ${probe.architecture}`
   if (preset === 'user' && process.getuid?.() === 0)
     return 'The user preset needs an ordinary user; run this command without sudo'
   if (tier === 'process' && !filesystem)
-    return 'Process tier requires fully enforceable Landlock ABI 3; enable Landlock in the kernel and permit its syscalls, or run hermitbox on a host that provides it'
+    return 'Process tier requires fully enforceable Landlock ABI 3; enable Landlock in the kernel and permit its syscalls, or run Hermitbox on a host that provides it'
   if (
     process.getuid?.() === 0 &&
     probe.capabilities['separate-users']?.state !== 'on'

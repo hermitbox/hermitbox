@@ -44,10 +44,10 @@ describe.skipIf(!hasDatabase)('install welcome', () => {
       )
       expect(html).toContain('Render → service → Environment')
       expect(html).toContain(
-        `https://docs.example.test/guide/v${HERMITBOX_VERSION}/connect/typescript/`,
+        `https://docs.example.test/guide/v${HERMITBOX_VERSION}/get-started/typescript/`,
       )
       expect(html).toContain(
-        `https://docs.example.test/guide/v${HERMITBOX_VERSION}/connect/webhooks/`,
+        `https://docs.example.test/guide/v${HERMITBOX_VERSION}/guides/webhooks/`,
       )
       for (const hidden of [
         key,

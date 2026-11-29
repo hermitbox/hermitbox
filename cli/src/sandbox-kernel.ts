@@ -4,12 +4,16 @@
 import { createInterface } from 'node:readline/promises'
 import type { Hermitbox } from 'hermitbox'
 
+/** The flags `sandbox python` reads. */
+export const PYTHON_FLAGS = ['-c', '--context'] as const
+
 export async function python(client: Hermitbox, args: string[]) {
-  const codeAt = args.indexOf('-c')
+  const at = (name: (typeof PYTHON_FLAGS)[number]) => args.indexOf(name)
+  const codeAt = at('-c')
   if (codeAt >= 0 && args[codeAt + 1] === undefined)
     throw new Error('-c needs Python code')
   const id = args[0] && !args[0].startsWith('-') ? args[0] : undefined
-  const contextAt = args.indexOf('--context')
+  const contextAt = at('--context')
   if (contextAt >= 0 && !args[contextAt + 1])
     throw new Error('--context needs a name')
   const box = await client.sandbox(

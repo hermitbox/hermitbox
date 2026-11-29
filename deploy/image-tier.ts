@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 /** Image backend selection is host configuration. The measured no-engine choice is documented
- * in docs/tiers.md; workloads cannot change availability or enable a host engine. */
+ * in docs/reference/tiers.md; workloads cannot change availability or enable a host engine. */
 import { ISOLATIONS, type Isolation } from '../control/src/isolation.ts'
 
 export const NO_ENGINE_DEFAULT: 'process' | 'wasm' = 'process'

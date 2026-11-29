@@ -75,7 +75,7 @@ const raises: Record<string, (text: string, to: string) => string> = {
     text.replace(`name = "hermitbox"\nversion = "${current}"`, `name = "hermitbox"\nversion = "${to}"`),
   'control/src/generated/release.ts': (text, to) =>
     text.replace(`HERMITBOX_VERSION = '${current}'`, `HERMITBOX_VERSION = '${to}'`),
-  'docs/connect/action.md': (text, to) => text.replace(`action@v${current}`, `action@v${to}`),
+  'docs/integrations/github-actions.md': (text, to) => text.replace(`action@v${current}`, `action@v${to}`),
   'agent/openapi.json': (text, to) =>
     text.replace(
       `"title": "hermitbox sandbox agent",\n    "version": "${current}"`,
@@ -86,7 +86,7 @@ const raises: Record<string, (text: string, to: string) => string> = {
       `"sdk/typescript": {\n      "name": "hermitbox",\n      "version": "${current}",`,
       `"sdk/typescript": {\n      "name": "hermitbox",\n      "version": "${to}",`,
     ),
-  'docs/hosting.md': (text, to) => text.replace(`by version, \`${current}\``, `by version, \`${to}\``),
+  'docs/hosting/index.md': (text, to) => text.replace(`by version, \`${current}\``, `by version, \`${to}\``),
 }
 function lock(text: string, to: string) {
   let out = text
@@ -128,7 +128,7 @@ test('the fields are where this tree keeps its version', () => {
     'sdk/typescript/package.json',
     'sdk/python/pyproject.toml',
     'control/src/generated/release.ts',
-    'docs/connect/action.md',
+    'docs/integrations/github-actions.md',
     'agent/openapi.json',
     'docker-compose.yml',
     'deploy/platforms/fly/fly.toml',
@@ -179,7 +179,7 @@ test('a version file with any other edit is not version-only', () => {
     ['sdk/typescript/package.json', (text) => text.replace('"type": "module"', '"type": "commonjs"')],
     ['docker-compose.yml', (text) => text.replace('hermitbox:', 'hermitbox-other:')],
     ['agent/openapi.json', (text) => text.replace('"openapi": "3.1.0"', '"openapi": "3.1.1"')],
-    ['docs/hosting.md', (text) => text.replace('The templates', 'These templates')],
+    ['docs/hosting/index.md', (text) => text.replace('The templates', 'These templates')],
   ]
   for (const [path, change] of edits) {
     const dir = repository()
@@ -193,7 +193,7 @@ test('a version file with any other edit is not version-only', () => {
 
 test('a field moved anywhere but the new version is not version-only', () => {
   const elsewhere = `${major}.${(minor ?? 0) + 2}.0`
-  for (const path of ['sdk/python/pyproject.toml', 'docs/deploy.md', 'bun.lock']) {
+  for (const path of ['sdk/python/pyproject.toml', 'docs/hosting/container.md', 'bun.lock']) {
     const dir = repository()
     for (const file of required) if (file !== path) edit(dir, file, (text) => raise(file, text))
     edit(dir, path, (text) => raise(path, text, elsewhere))
@@ -224,8 +224,8 @@ test('a release mixed with any other change is not version-only', () => {
   expect(commit(added).answer).toBe(no)
   const removed = repository()
   for (const file of required) edit(removed, file, (text) => raise(file, text))
-  git(removed, 'rm', '-q', 'docs/install.md')
-  expect(commit(removed).why).toContain('docs/install.md is added, removed or changes its mode')
+  git(removed, 'rm', '-q', 'docs/get-started/install.md')
+  expect(commit(removed).why).toContain('docs/get-started/install.md is added, removed or changes its mode')
   const executable = repository()
   for (const file of required) edit(executable, file, (text) => raise(file, text))
   chmodSync(join(executable, 'docker-compose.yml'), 0o755)

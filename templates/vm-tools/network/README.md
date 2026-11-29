@@ -37,4 +37,4 @@ packet transport and creates no management listener or host NAT alias.
 Its ordinary-user process, root bridge/firewall handoff and worker placement need their own
 integration and privileged acceptance; parser metadata alone advertises no host capability.
 
-See [VM tools](../README.md) and [the VM tier](../../../docs/vm.md).
+See [VM tools](../README.md) and [the VM tier](../../../docs/guides/virtual-machines.md).

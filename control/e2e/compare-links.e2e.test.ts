@@ -9,7 +9,7 @@ import { MINUTE_MS } from '../src/durations.ts'
 test(
   'every capability page link resolves',
   async () => {
-    const document = readFileSync('docs/compare.md', 'utf8')
+    const document = readFileSync('docs/reference/capabilities.md', 'utf8')
     const links = [
       ...new Set(
         [...document.matchAll(/\]\(([^)]+)\)/g)].map((m) => m[1] as string),

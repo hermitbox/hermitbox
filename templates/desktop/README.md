@@ -23,7 +23,7 @@ selects the Hermitbox desktop launcher (AGPL-3.0-only). Xvfb, JWM, x11vnc and no
 external programs with their installed notices.
 
 The launcher runs as the sandbox user, binds VNC and websockify to loopback, and uses expiring
-per-session preview tokens. See [native-tools.md](../../docs/native-tools.md) for the SDK and
+per-session preview tokens. See [native-tools.md](../../docs/guides/browser-and-desktop.md) for the SDK and
 deployment configuration.
 
 ## Licences

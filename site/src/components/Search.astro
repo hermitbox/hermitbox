@@ -1,0 +1,187 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-only
+/** Search as the design system draws it: a prompt with pixel keycaps in the header, and a square
+ * dialog (`.hb-dsearchbox`) whose results are tree rows, over the Pagefind index Starlight builds.
+ * It lives in the header, which persists across the client router's page swaps.
+ * The empty state is the crab looking both ways. The offline review disables the button, as it
+ * does inside any `site-search`. */
+import { routePath } from '../../tools/settings.ts'
+---
+<site-search>
+  <button class="hb-dsearch" type="button" data-open-search disabled aria-label="Search the docs" aria-keyshortcuts="Control+K"><span class="pr">&gt;</span><span>search<span class="hb-dsearch__more"> the docs</span></span><span class="hb-keys"><kbd class="hb-key" data-search-key>ctrl</kbd><kbd class="hb-key">K</kbd></span></button>
+  <dialog class="hb-dsearchdialog" aria-label="Search the docs">
+    <div class="hb-dsearchbox">
+      <label class="hb-dsearchbox__in"><span class="pr">&gt;</span><input type="search" autocomplete="off" spellcheck="false" aria-label="Search the docs" data-search-input /><i class="cur" aria-hidden="true"></i><span class="hb-keys"><kbd class="hb-key">esc</kbd></span></label>
+      <div data-search-results aria-live="polite"></div>
+      <template data-search-empty>
+        <div class="hb-dsearch__empty"><div data-hb-anim="look" data-px="3"></div><b>No box by that name.</b><span>Try a lifecycle word (sleep, fork, snapshot), or ask your agent: it reads <a href={`${routePath('index')}llms.txt`}><code class="hb-code-inline">llms.txt</code></a>.</span></div>
+      </template>
+      <div class="hb-dsearchbox__foot"><span data-search-count>type to search</span><span>↑↓ move</span><span>↵ open</span><span>esc close</span></div>
+    </div>
+  </dialog>
+</site-search>
+<script>
+  type Result = {
+    url: string
+    excerpt: string
+    meta: { title?: string }
+  }
+  type Pagefind = {
+    options(options: { baseUrl: string }): Promise<void>
+    debouncedSearch(
+      query: string,
+      options?: object,
+      wait?: number,
+    ): Promise<{ results: Array<{ data(): Promise<Result> }> } | null>
+  }
+  type Player = { stop(): void }
+  type Design = {
+    Player(element: Element, name: string, options: { px: number }): Player
+  }
+  const base = import.meta.env.BASE_URL.replace(/\/?$/, '/')
+  const shown = 8
+
+  // The header persists across page swaps, which moves this element and may call
+  // connectedCallback again: it binds once. The shortcut belongs to the document, bound once.
+  addEventListener('keydown', (event) => {
+    if (!((event.metaKey || event.ctrlKey) && event.key === 'k')) return
+    const dialog = document.querySelector<HTMLDialogElement>('site-search dialog')
+    if (!dialog) return
+    event.preventDefault()
+    if (dialog.open) dialog.close()
+    else document.querySelector<HTMLButtonElement>('[data-open-search]')?.click()
+  })
+  document.addEventListener('astro:before-preparation', () =>
+    document.querySelector<HTMLDialogElement>('site-search dialog')?.close(),
+  )
+
+  class SiteSearch extends HTMLElement {
+    #pagefind: Promise<Pagefind> | undefined
+    #player: Player | undefined
+    #bound = false
+    connectedCallback() {
+      if (this.#bound) return
+      this.#bound = true
+      const open = this.querySelector<HTMLButtonElement>('[data-open-search]')
+      const dialog = this.querySelector('dialog')
+      const input = this.querySelector<HTMLInputElement>('[data-search-input]')
+      const list = this.querySelector<HTMLElement>('[data-search-results]')
+      const count = this.querySelector<HTMLElement>('[data-search-count]')
+      const empty = this.querySelector<HTMLTemplateElement>('[data-search-empty]')
+      if (!open || !dialog || !input || !list || !count || !empty) return
+      const key = this.querySelector('[data-search-key]')
+      if (key && /Mac|iPhone|iPad/.test(navigator.platform)) {
+        key.textContent = '⌘'
+        open.setAttribute('aria-keyshortcuts', 'Meta+K')
+      }
+      const show = () => {
+        dialog.showModal()
+        input.select()
+      }
+      open.addEventListener('click', show)
+      open.disabled = false
+      dialog.addEventListener('click', (event) => {
+        const target = event.target as Element
+        if (target === dialog || target.closest('a[href]')) dialog.close()
+      })
+      const rows = () => [...list.querySelectorAll<HTMLAnchorElement>('a[data-row]')]
+      const select = (row: HTMLAnchorElement | undefined) => {
+        for (const other of rows()) other.removeAttribute('aria-selected')
+        row?.setAttribute('aria-selected', 'true')
+        row?.scrollIntoView({ block: 'nearest' })
+      }
+      input.addEventListener('keydown', (event) => {
+        const all = rows()
+        const at = all.findIndex((row) => row.hasAttribute('aria-selected'))
+        if (event.key === 'Escape') {
+          // A search field clears itself on escape; the keycap says escape closes.
+          event.preventDefault()
+          dialog.close()
+        } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+          event.preventDefault()
+          const step = event.key === 'ArrowDown' ? 1 : -1
+          select(all[(at + step + all.length) % all.length])
+        } else if (event.key === 'Enter' && all[at]) {
+          event.preventDefault()
+          all[at].click()
+        }
+      })
+      input.addEventListener('input', async () => {
+        const query = input.value.trim()
+        if (!query) {
+          this.#render(list, count, empty, query, [])
+          return
+        }
+        const pagefind = await this.#load()
+        const search = await pagefind.debouncedSearch(query, {}, 150)
+        if (!search) return
+        const results = await Promise.all(
+          search.results.slice(0, shown).map((result) => result.data()),
+        )
+        this.#render(list, count, empty, query, results, search.results.length)
+      })
+    }
+    #load() {
+      this.#pagefind ??= (async () => {
+        const pagefind: Pagefind = await import(
+          /* @vite-ignore */ `${base}pagefind/pagefind.js`
+        )
+        await pagefind.options({ baseUrl: base })
+        return pagefind
+      })()
+      return this.#pagefind
+    }
+    #render(
+      list: HTMLElement,
+      count: HTMLElement,
+      empty: HTMLTemplateElement,
+      query: string,
+      results: Result[],
+      total = results.length,
+    ) {
+      this.#player?.stop()
+      this.#player = undefined
+      list.replaceChildren()
+      if (!query) {
+        count.textContent = 'type to search'
+        return
+      }
+      count.textContent = `${total} ${total === 1 ? 'result' : 'results'}`
+      if (!results.length) {
+        list.append(empty.content.cloneNode(true))
+        const crab = list.querySelector('[data-hb-anim]')
+        const design = (window as unknown as { Hermitbox?: Design }).Hermitbox
+        if (crab && design) this.#player = design.Player(crab, 'look', { px: 3 })
+        return
+      }
+      const heading = document.createElement('div')
+      heading.className = 'hb-dres__grp'
+      heading.textContent = '▚ pages'
+      const rows = document.createElement('ul')
+      rows.className = 'hb-dres'
+      results.forEach((result, index) => {
+        const row = document.createElement('a')
+        row.href = result.url
+        row.dataset.row = ''
+        const branch = document.createElement('span')
+        branch.className = 'g'
+        branch.textContent = index === results.length - 1 ? '└─' : '├─'
+        const title = document.createElement('b')
+        title.textContent = result.meta.title ?? result.url
+        const enter = document.createElement('span')
+        enter.className = 'ret'
+        enter.textContent = '↵'
+        const excerpt = document.createElement('small')
+        // Pagefind's excerpt is the page's own escaped text with <mark> around the matches.
+        excerpt.innerHTML = result.excerpt
+        row.append(branch, title, enter, excerpt)
+        const item = document.createElement('li')
+        item.append(row)
+        rows.append(item)
+      })
+      list.append(heading, rows)
+      rows.querySelector('a')?.setAttribute('aria-selected', 'true')
+    }
+  }
+  customElements.define('site-search', SiteSearch)
+</script>

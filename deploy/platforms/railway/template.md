@@ -30,7 +30,7 @@ In Template Composer add one image service:
 Give the service enough memory for embedded Postgres, store and sandboxes (start with 2 GiB).
 
 The generated key stays in service Variables. Keep the volume across redeploys. See
-[hosting](../../../docs/hosting.md#railway).
+[hosting](../../../docs/hosting/index.md#railway).
 
 <p align="center">
   <picture>

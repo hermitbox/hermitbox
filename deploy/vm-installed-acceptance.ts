@@ -34,7 +34,7 @@ const SERVER_NODE = {
 
 /** The installation under test. The server preset writes its CLI credential to the home of the
  * user who ran sudo, so a root run is handed it in HERMITBOX_API_URL and HERMITBOX_API_KEY. Only the
- * ordinary user's installation is measured: docs/tiers.md's figures are that installation's. */
+ * ordinary user's installation is measured: docs/reference/tiers.md's figures are that installation's. */
 function installation() {
   if (process.env.HERMITBOX_VM_INSTALLATION === 'server') {
     const { HERMITBOX_API_URL: url, HERMITBOX_API_KEY: key } = process.env

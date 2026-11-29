@@ -7,13 +7,28 @@ import { TOOL_DEFAULTS } from '../../sdk/typescript/src/generated/tools.ts'
 
 import { builtinProject } from '../../templates/stacks/projects.ts'
 
+/** Released tool images that `template create` turns into templates by name. */
+export const TOOL_TEMPLATES = ['desktop', 'browser', 'tools'] as const
+/** Released interpreter images, by template name, with the kernel each prestarts. */
+export const INTERPRETER_TEMPLATES = {
+  'python-interpreter': 'python',
+  'node-interpreter': 'javascript',
+} as const
+/** Every name `template create` takes besides a stack project's and `sandbox-agent`. */
+export const BUILTIN_TEMPLATES = [
+  ...TOOL_TEMPLATES,
+  ...(Object.keys(
+    INTERPRETER_TEMPLATES,
+  ) as (keyof typeof INTERPRETER_TEMPLATES)[]),
+] as const
+
 export function builtinTemplate(
   name: string,
   image?: string,
 ): TemplateOptions | undefined {
   const project = builtinProject(name, image)
   if (project) return project
-  if (['desktop', 'browser', 'tools'].includes(name))
+  if ((TOOL_TEMPLATES as readonly string[]).includes(name))
     return {
       name,
       from: image ?? `ghcr.io/hermitbox/hermitbox-${name}:${HERMITBOX_VERSION}`,
@@ -34,11 +49,9 @@ export function builtinTemplate(
             : 'exec sleep infinity',
     }
   const language =
-    name === 'python-interpreter'
-      ? 'python'
-      : name === 'node-interpreter'
-        ? 'javascript'
-        : undefined
+    name in INTERPRETER_TEMPLATES
+      ? INTERPRETER_TEMPLATES[name as keyof typeof INTERPRETER_TEMPLATES]
+      : undefined
   if (!language) return
   return {
     name,

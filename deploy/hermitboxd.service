@@ -28,7 +28,7 @@ Type=exec
 # private network (src/isolation.rs). "+" runs it as root outside the sandbox below, so the rules
 # are root's own; it fails only where nftables can't take the rules, and then nothing starts.
 ExecStartPre=+/usr/local/bin/hermitboxd isolate --config /etc/hermitboxd/hermitboxd.toml
-# The directory on the BPF filesystem where process sandboxes' programs are pinned (docs/bpf.md);
+# The directory on the BPF filesystem where process sandboxes' programs are pinned (docs/reference/bpf.md);
 # "+" makes it outside the sandbox, "-" lets a host without that filesystem start without it.
 ExecStartPre=-+mkdir -p -m 0700 /sys/fs/bpf/hermitbox
 # Refuses to start only on what it always refused (an invalid config, a state directory it can't
@@ -56,9 +56,9 @@ StateDirectory=hermitboxd
 StateDirectoryMode=0700
 ConfigurationDirectory=hermitboxd
 
-# The process tier (docs/process-tier.md) gives each sandbox a cgroup of its own below this unit's,
+# The process tier (docs/reference/process-tier.md) gives each sandbox a cgroup of its own below this unit's,
 # with its memory, CPU and process limits, and attaches its network policy's programs there
-# (docs/bpf.md). Of /sys/fs/cgroup only this unit's subtree is writable, and of /sys only its pin
+# (docs/reference/bpf.md). Of /sys/fs/cgroup only this unit's subtree is writable, and of /sys only its pin
 # directory; the rest stays read-only. hermitboxd's own processes live in the hermitbox-daemon leaf, since
 # a cgroup that gives its children controllers holds no process (systemd 254 and later put them
 # there; before, hermitboxd moves itself there as the unit's only process).
@@ -98,7 +98,7 @@ LockPersonality=yes
 # src/write_execute.rs), and logs whether it could.
 SystemCallArchitectures=native
 # Netlink only so the process tier hears of this host's address changes and keeps every
-# sandbox's rules for them (docs/bpf.md); no raw sockets.
+# sandbox's rules for them (docs/reference/bpf.md); no raw sockets.
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
 # chown data directories to the workload user, remove trashed data it owns, kill a timed-out
 # exec by host pid; SETUID and SETGID start each process sandbox as a user of the uid pool; BPF

@@ -38,7 +38,7 @@ export async function inspectLocal(
   const binary = bundle ? join(bundle, 'bin/hermitboxd') : probeBinary()
   if (!binary)
     throw new Error(
-      'The bundled hermitboxd is missing; reinstall with the one-line hermitbox installer',
+      'The bundled hermitboxd is missing; reinstall with the one-line Hermitbox installer',
     )
   const env = {
     ...process.env,
@@ -88,7 +88,7 @@ export async function inspectLocal(
       selected?.evidence === installation.engineSocket)
   if (runtime === 'container' && !canContainer)
     throw new Error(
-      'Container tier is unavailable in this host context; run hermitbox on the engine host with a supported local engine, or select an available process or wasm tier',
+      'Container tier is unavailable in this host context; run Hermitbox on the engine host with a supported local engine, or select an available process or wasm tier',
     )
   const gnu = /glibc|gnu libc|gnu c library/i.test(probe.cLibrary)
   const tier =

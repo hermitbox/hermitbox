@@ -11,10 +11,12 @@ import {
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
+import { checkSidebarIcons } from '../../site/src/tree-icons.ts'
 import { checkLinks } from '../../site/tools/html.ts'
 import { titled, withoutFrame } from '../../site/tools/llms.ts'
-import { earlierReleases } from '../../site/tools/releases.ts'
 import {
+  checkAgentPrompts,
+  hasSteps,
   root,
   site,
   source,
@@ -111,9 +113,9 @@ test('welcome guide URLs name existing canonical pages of the running version', 
   for (const guide of welcomeConnectGuides(
     'https://docs.example.test/manual/',
   )) {
-    expect(ids.has(`connect/${guide.id}`)).toBe(true)
+    expect(ids.has(guide.id)).toBe(true)
     expect(guide.url).toBe(
-      `https://docs.example.test/manual/v${HERMITBOX_VERSION}/connect/${guide.id}/`,
+      `https://docs.example.test/manual/v${HERMITBOX_VERSION}/${guide.id}/`,
     )
   }
   expect(() => siteAddress('private-not-a-url')).toThrow()
@@ -148,24 +150,67 @@ test('a twin without its own title opens with the page title and description', (
   expect(titled('# Install\n\nBody.', 'Other')).toBe('# Install\n\nBody.')
 })
 
-test('each earlier release builds from the last commit that carried its version', () => {
-  const changes = [
-    { commit: 'c4', before: '0.3.0', after: '0.3.1' },
-    { commit: 'c3', before: '0.2.1', after: '0.3.0' },
-    { commit: 'c2', before: '0.2.0', after: '0.2.1' },
-    { commit: 'c1', before: '0.1.0', after: '0.2.0' },
-    { commit: 'c0', before: '0.1.0', after: '0.1.0' },
-  ]
-  const released = new Set(['0.2.0', '0.2.1', '0.3.0', '0.3.1'])
-  expect([...earlierReleases(changes, released, '0.3.1')]).toEqual([
-    ['0.3.0', 'c4^'],
-    ['0.2.1', 'c3^'],
-    ['0.2.0', 'c2^'],
+test('a task page with steps needs an agent prompt, named in the failure', () => {
+  expect(hasSteps('1. Install it.\n2. Run it.')).toBe(true)
+  expect(hasSteps('```sh\nhermitbox run -- echo hello\n```')).toBe(true)
+  expect(hasSteps('```json\n{}\n```\n\n- A list.')).toBe(false)
+  const steps = '1. Install it.\n2. Run it.'
+  expect(() =>
+    checkAgentPrompts([
+      { file: 'docs/guides/steps.md', body: steps, data: {} },
+    ]),
+  ).toThrow('docs/guides/steps.md')
+  expect(() =>
+    checkAgentPrompts([
+      { file: 'docs/hosting/blank.md', body: steps, data: { agent: ' ' } },
+    ]),
+  ).toThrow('docs/hosting/blank.md')
+  checkAgentPrompts([
+    { file: 'docs/guides/steps.md', body: steps, data: { agent: 'Do it.' } },
+    { file: 'docs/concepts/steps.md', body: steps, data: {} },
+    { file: 'docs/guides/prose.md', body: 'Only prose.', data: {} },
   ])
-  expect([...earlierReleases(changes, new Set(['0.2.0']), '0.3.1')]).toEqual([
-    ['0.2.0', 'c2^'],
-  ])
-  expect([...earlierReleases(changes.slice(2), released, '0.2.1')]).toEqual([
-    ['0.2.0', 'c2^'],
-  ])
+})
+
+test('every sidebar entry resolves to an icon, named in the failure', () => {
+  const map = {
+    groups: { Guides: 'book' },
+    pages: { index: 'home', 'guides/webhooks': 'webhook' },
+  }
+  const guides = {
+    label: 'Guides',
+    items: [
+      { label: 'Webhooks', link: '/guides/webhooks/' },
+      // Not in the map: it takes its section's icon.
+      { label: 'A new guide', link: '/guides/new/' },
+    ],
+  }
+  checkSidebarIcons([{ label: 'Introduction', link: '/' }, guides], map)
+  expect(() =>
+    checkSidebarIcons([{ label: 'Changelog', link: '/changelog/' }, guides], {
+      ...map,
+      pages: { 'guides/webhooks': 'webhook' },
+    }),
+  ).toThrow('page "Changelog" (/changelog/)')
+  expect(() =>
+    checkSidebarIcons(
+      [
+        { label: 'Introduction', link: '/' },
+        { ...guides, label: 'Recipes' },
+      ],
+      {
+        ...map,
+        groups: {},
+      },
+    ),
+  ).toThrow('section "Recipes"')
+  expect(() =>
+    checkSidebarIcons([{ label: 'Introduction', link: '/' }, guides], {
+      ...map,
+      pages: { ...map.pages, 'guides/webhooks': 'not-an-icon' },
+    }),
+  ).toThrow('page "Webhooks"')
+  expect(() =>
+    checkSidebarIcons([{ label: 'Introduction', link: '/' }], map),
+  ).toThrow('mapped page guides/webhooks is not in the sidebar')
 })

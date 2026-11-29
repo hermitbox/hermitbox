@@ -10,10 +10,13 @@ import { RELEASE_IMAGE_ENTRY } from '../../control/src/server-release.ts'
 import { IMAGE_NODE_CONFIG } from '../../deploy/image-state.ts'
 import nodeSchema from '../../openapi/node-writes.openapi.json'
 import { installClientConfig } from './client-config.ts'
-import { option } from './sandbox.ts'
+import { flags } from './sandbox.ts'
 import { installBinary, releaseManifest } from './up-assets.ts'
 import { writeChanged } from './up-files.ts'
 import { configureHostRuntime, type InstallCommand } from './up-host.ts'
+import { UP_FLAGS } from './up-preset.ts'
+
+const flag = flags(UP_FLAGS)
 
 const STATE = '/var/lib/hermitbox-image'
 const RELEASE_IMAGE = 'ghcr.io/hermitbox/hermitbox'
@@ -125,7 +128,7 @@ export async function upImage(
   // The image is chosen and its signed digest verified before anything on the host changes.
   const choice = await selectImage(
     args,
-    option(args, '--from-dir'),
+    flag.value(args, '--from-dir'),
     trustedKeys,
   )
   const { reference: image, origin } = choice

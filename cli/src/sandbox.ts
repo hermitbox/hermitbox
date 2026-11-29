@@ -12,7 +12,7 @@ import { Transport } from '../../sdk/typescript/src/transport.ts'
 import { readClientConfig } from './client-config.ts'
 import { diagnosticFetch } from './http-diagnostics.ts'
 import { copy, terminal } from './sandbox-data.ts'
-import { field } from './sandbox-field.ts'
+import { type FIELD_VERBS, field } from './sandbox-field.ts'
 
 export function publicCredentials() {
   const saved = process.env.HERMITBOX_API_KEY ? undefined : readClientConfig()
@@ -49,49 +49,146 @@ export function option(args: string[], name: string) {
   if (!value || value.startsWith('--')) throw new Error(`${name} needs a value`)
   return value
 }
+/** A reader for one command's own flags. A flag outside the list is a type error, so the list,
+ * which `test/help.test.ts` checks against that command's help, names every flag it reads. */
+export function flags<const T extends readonly string[]>(
+  _accepted: T,
+  read: (args: string[], name: string) => string | undefined = option,
+) {
+  return {
+    value: (args: string[], name: T[number]) => read(args, name),
+    has: (args: string[], name: T[number]) => args.includes(name),
+  }
+}
+/** The flags of a sandbox's create request, which `sandbox create` and `run` both take. */
+export const REQUEST_FLAGS = [
+  '--spec',
+  '--from-snapshot',
+  '--image',
+  '--isolation',
+  '--name',
+  '--labels',
+  '--metadata',
+  '--env',
+  '--workdir',
+  '--user',
+  '--ttl',
+  '--idle',
+  '--auto-delete',
+  '--units',
+  '--network',
+  '--spare-ports',
+  '--egress',
+  '--package',
+  '--stopped',
+] as const
+/** The verbs `sandbox` answers itself; `sandbox-field.ts` answers `FIELD_VERBS`. `ssh-proxy` is
+ * OpenSSH's, never a person's. */
+export const SANDBOX_VERBS = [
+  'create',
+  'ls',
+  'get',
+  'exec',
+  'python',
+  'ssh',
+  'terminal',
+  'cp',
+  'logs',
+  'events',
+  'top',
+  'why',
+  'start',
+  'stop',
+  'sleep',
+  'wake',
+  'rest',
+  'snapshot',
+  'fork',
+  'expose',
+  'unexpose',
+  'endpoints',
+  'network',
+  'mcp-url',
+  'rm',
+] as const
+export const SANDBOX_INTERNAL_VERBS = ['ssh-proxy'] as const
+/** The flags each of `SANDBOX_VERBS` reads, beyond its positional arguments. */
+export const SANDBOX_FLAGS = {
+  create: [...REQUEST_FLAGS, '--idempotency-key'],
+  ls: ['--name', '--state', '--labels'],
+  fork: ['--idempotency-key'],
+  exec: ['--timeout', '--idempotency-key', '--stdin'],
+  logs: ['--follow', '--since', '--tail'],
+  events: ['--since', '--follow'],
+  top: ['--since', '--once'],
+} as const
+/** The flags `run` reads before its `--`. */
+export const RUN_FLAGS = [
+  ...REQUEST_FLAGS,
+  '--timeout',
+  '--stdin',
+  '--snapshot',
+  '--snapshot-output',
+] as const
+const request = flags(REQUEST_FLAGS)
+const sandboxFlag = flags(Object.values(SANDBOX_FLAGS).flat())
+const runFlag = flags(RUN_FLAGS)
+type SandboxVerb =
+  | (typeof SANDBOX_VERBS)[number]
+  | (typeof SANDBOX_INTERNAL_VERBS)[number]
+  | (typeof FIELD_VERBS)[number]
 const duration = (value: string) =>
   seconds(/^\d+(?:\.\d+)?$/.test(value) ? Number(value) : (value as Duration))
 function makeRequest(args: string[]): MakeRequest {
-  const spec = option(args, '--spec')
+  const spec = request.value(args, '--spec')
   if (spec) return JSON.parse(readFileSync(spec, 'utf8')) as MakeRequest
-  const snapshot = option(args, '--from-snapshot')
+  const snapshot = request.value(args, '--from-snapshot')
   if (snapshot) return { snapshot }
-  const image = option(args, '--image')
-  const ttl = option(args, '--ttl'),
-    idle = option(args, '--idle')
-  const units = option(args, '--units')
-  const network = option(args, '--network'),
-    spares = option(args, '--spare-ports')
+  const image = request.value(args, '--image')
+  const ttl = request.value(args, '--ttl'),
+    idle = request.value(args, '--idle')
+  const units = request.value(args, '--units')
+  const network = request.value(args, '--network'),
+    spares = request.value(args, '--spare-ports')
   if (network && network !== 'internet' && network !== 'none')
-    throw new Error('network is internet or none')
+    throw new Error('--network is internet or none')
   const packages = args.flatMap((value, index) =>
     value === '--package'
-      ? [option(args.slice(index), '--package') as string]
+      ? [request.value(args.slice(index), '--package') as string]
       : [],
   )
   return {
-    ...(option(args, '--name') ? { name: option(args, '--name') } : {}),
-    ...(option(args, '--workdir')
-      ? { workdir: option(args, '--workdir') }
+    ...(request.value(args, '--name')
+      ? { name: request.value(args, '--name') }
       : {}),
-    ...(option(args, '--user') ? { user: option(args, '--user') } : {}),
-    ...(args.includes('--auto-delete') ? { autoDelete: true } : {}),
-    ...(option(args, '--env')
-      ? { env: JSON.parse(option(args, '--env') as string) }
+    ...(request.value(args, '--workdir')
+      ? { workdir: request.value(args, '--workdir') }
       : {}),
-    ...(option(args, '--labels')
-      ? { labels: JSON.parse(option(args, '--labels') as string) }
+    ...(request.value(args, '--user')
+      ? { user: request.value(args, '--user') }
       : {}),
-    ...(option(args, '--metadata')
-      ? { metadata: JSON.parse(option(args, '--metadata') as string) }
+    ...(request.has(args, '--auto-delete') ? { autoDelete: true } : {}),
+    ...(request.value(args, '--env')
+      ? { env: JSON.parse(request.value(args, '--env') as string) }
       : {}),
-    ...(option(args, '--egress')
-      ? { egress: JSON.parse(option(args, '--egress') as string) }
+    ...(request.value(args, '--labels')
+      ? { labels: JSON.parse(request.value(args, '--labels') as string) }
+      : {}),
+    ...(request.value(args, '--metadata')
+      ? { metadata: JSON.parse(request.value(args, '--metadata') as string) }
+      : {}),
+    ...(request.value(args, '--egress')
+      ? { egress: JSON.parse(request.value(args, '--egress') as string) }
       : {}),
     ...(packages.length ? { packages } : {}),
     ...(image ? { image } : {}),
-    ...(option(args, '--isolation')
-      ? { isolation: option(args, '--isolation') as MakeRequest['isolation'] }
+    ...(request.value(args, '--isolation')
+      ? {
+          isolation: request.value(
+            args,
+            '--isolation',
+          ) as MakeRequest['isolation'],
+        }
       : {}),
     ...(network === 'internet' || network === 'none' ? { network } : {}),
     ...(spares ? { sparePorts: Number(spares) } : {}),
@@ -99,7 +196,7 @@ function makeRequest(args: string[]): MakeRequest {
     entrypoint: [...SDK_DEFAULTS.entrypoint],
     ...(ttl ? { ttl: duration(ttl) } : {}),
     ...(idle ? { idle: duration(idle) } : {}),
-    start: !args.includes('--stopped'),
+    start: !request.has(args, '--stopped'),
   }
 }
 export async function execCommand(
@@ -126,14 +223,19 @@ export async function execCommand(
 }
 export async function sandbox(args: string[]): Promise<unknown> {
   const client = publicClient()
-  const [verb = 'ls', id, ...rest] = args
+  const [given = 'ls', id, ...rest] = args
+  // Typed so that every verb compared below is in a verb list; an unknown one reaches the end.
+  const verb = given as SandboxVerb
   if (verb === 'ssh-proxy') {
     if (!id || !rest[0])
       throw new Error('SSH proxy needs sandbox and lease identities')
     return (await import('./ssh-proxy.ts')).sshProxy(client, id, rest[0])
   }
   if (verb === 'ssh') {
-    if (!id) throw new Error('sandbox ssh needs an id')
+    if (!id)
+      throw new Error(
+        'Usage: hermitbox sandbox ssh <sandbox-id> [<command...>]',
+      )
     return (await import('./sandbox-ssh.ts')).ssh(client, id, rest)
   }
   if (verb === 'python')
@@ -141,31 +243,34 @@ export async function sandbox(args: string[]): Promise<unknown> {
   if (verb === 'create')
     return client.sandbox({
       ...makeRequest(args),
-      idempotencyKey: option(args, '--idempotency-key') ?? crypto.randomUUID(),
+      idempotencyKey:
+        sandboxFlag.value(args, '--idempotency-key') ?? crypto.randomUUID(),
     })
   if (verb === 'ls')
     return {
       sandboxes: await client.sandboxes({
-        name: option(args, '--name'),
-        state: option(args, '--state') as Parameters<
+        name: sandboxFlag.value(args, '--name'),
+        state: sandboxFlag.value(args, '--state') as Parameters<
           Hermitbox['sandboxes']
         >[0] extends infer T
           ? T extends { state?: infer S }
             ? S
             : never
           : never,
-        labels: option(args, '--labels')
-          ? JSON.parse(option(args, '--labels') as string)
+        labels: sandboxFlag.value(args, '--labels')
+          ? JSON.parse(sandboxFlag.value(args, '--labels') as string)
           : undefined,
       }),
     }
   if (verb === 'cp') {
     if (!id || !rest[0])
-      throw new Error('sandbox cp needs a source and destination')
+      throw new Error(
+        'Usage: hermitbox sandbox cp <source> <destination> (one is <sandbox-id>:<path>)',
+      )
     await copy(client, id, rest[0])
     return
   }
-  if (!id) throw new Error(`sandbox ${verb} needs an id`)
+  if (!id) throw new Error(`Usage: hermitbox sandbox ${verb} <sandbox-id>`)
   if (verb === 'get') return client.sandbox(id, { wake: false })
   if (verb === 'mcp-url') {
     console.log(await (await client.sandbox(id)).mcpUrl())
@@ -176,7 +281,8 @@ export async function sandbox(args: string[]): Promise<unknown> {
     return
   }
   if (verb === 'expose') {
-    if (!rest[0]) throw new Error('sandbox expose needs a target port')
+    if (!rest[0])
+      throw new Error('Usage: hermitbox sandbox expose <sandbox-id> <port>')
     return (await client.sandbox(id)).expose(Number(rest[0]))
   }
   if (verb === 'unexpose') {
@@ -186,7 +292,9 @@ export async function sandbox(args: string[]): Promise<unknown> {
   if (verb === 'network') {
     const mode = rest[0]
     if (mode !== 'internet' && mode !== 'none')
-      throw new Error('network is internet or none')
+      throw new Error(
+        'Usage: hermitbox sandbox network <sandbox-id> <internet|none>',
+      )
     return (await client.sandbox(id, { wake: false })).network(mode)
   }
   if (verb === 'rm') return (await client.sandbox(id, { wake: false })).delete()
@@ -195,7 +303,8 @@ export async function sandbox(args: string[]): Promise<unknown> {
   if (verb === 'fork')
     return client.sandbox({
       snapshot: id,
-      idempotencyKey: option(args, '--idempotency-key') ?? crypto.randomUUID(),
+      idempotencyKey:
+        sandboxFlag.value(args, '--idempotency-key') ?? crypto.randomUUID(),
     })
   if (verb === 'endpoints')
     return {
@@ -205,8 +314,8 @@ export async function sandbox(args: string[]): Promise<unknown> {
   if (verb === 'top') {
     const box = await client.sandbox(id, { wake: false })
     for await (const point of box.top({
-      since: option(rest, '--since'),
-      follow: !rest.includes('--once'),
+      since: sandboxFlag.value(rest, '--since'),
+      follow: !sandboxFlag.has(rest, '--once'),
     }))
       console.log(JSON.stringify(point))
     return
@@ -215,8 +324,8 @@ export async function sandbox(args: string[]): Promise<unknown> {
     for await (const event of (
       await client.sandbox(id, { wake: false })
     ).events({
-      since: option(rest, '--since'),
-      follow: rest.includes('--follow'),
+      since: sandboxFlag.value(rest, '--since'),
+      follow: sandboxFlag.has(rest, '--follow'),
     }))
       console.log(JSON.stringify(event))
     return
@@ -234,8 +343,8 @@ export async function sandbox(args: string[]): Promise<unknown> {
   if (verb === 'exec') {
     const split = rest.indexOf('--')
     const options = split < 0 ? [] : rest.slice(0, split)
-    const timeout = option(options, '--timeout'),
-      key = option(options, '--idempotency-key')
+    const timeout = sandboxFlag.value(options, '--timeout'),
+      key = sandboxFlag.value(options, '--idempotency-key')
     process.exitCode = await execCommand(
       client,
       id,
@@ -243,7 +352,7 @@ export async function sandbox(args: string[]): Promise<unknown> {
       {
         ...(timeout ? { timeout: duration(timeout) } : {}),
         ...(key ? { key } : {}),
-        ...(options.includes('--stdin')
+        ...(sandboxFlag.has(options, '--stdin')
           ? { stdin: new Uint8Array(await Bun.stdin.arrayBuffer()) }
           : {}),
       },
@@ -252,10 +361,10 @@ export async function sandbox(args: string[]): Promise<unknown> {
   }
   if (verb === 'logs') {
     for await (const line of (await client.sandbox(id, { wake: false })).logs({
-      follow: rest.includes('--follow'),
-      since: option(rest, '--since'),
-      ...(option(rest, '--tail')
-        ? { tail: Number(option(rest, '--tail')) }
+      follow: sandboxFlag.has(rest, '--follow'),
+      since: sandboxFlag.value(rest, '--since'),
+      ...(sandboxFlag.value(rest, '--tail')
+        ? { tail: Number(sandboxFlag.value(rest, '--tail')) }
         : {}),
     }))
       console.log(JSON.stringify(line))
@@ -267,14 +376,14 @@ export async function sandbox(args: string[]): Promise<unknown> {
     rest,
   )
   if (extra.handled) return extra.result
-  throw new Error(`Unknown sandbox command: ${verb}`)
+  throw new Error(
+    `Unknown sandbox command: ${verb}. Run 'hermitbox sandbox --help' for the verbs.`,
+  )
 }
 export async function run(args: string[]) {
   const split = args.indexOf('--')
   if (split < 0 || split === args.length - 1)
-    throw new Error(
-      'run [--image <image>] [--isolation container|gvisor|process|wasm|vm] [--snapshot] -- <command...>',
-    )
+    throw new Error('Usage: hermitbox run [options] -- <command...>')
   const client = publicClient()
   const made = await client.sandbox({
     ...makeRequest(args.slice(0, split)),
@@ -282,14 +391,14 @@ export async function run(args: string[]) {
     entrypoint: [...SDK_DEFAULTS.entrypoint],
   })
   try {
-    const timeout = option(args.slice(0, split), '--timeout')
+    const timeout = runFlag.value(args.slice(0, split), '--timeout')
     const code = await execCommand(client, made.id, args.slice(split + 1), {
       ...(timeout ? { timeout: duration(timeout) } : {}),
-      ...(args.slice(0, split).includes('--stdin')
+      ...(runFlag.has(args.slice(0, split), '--stdin')
         ? { stdin: new Uint8Array(await Bun.stdin.arrayBuffer()) }
         : {}),
     })
-    if (args.slice(0, split).includes('--snapshot')) {
+    if (runFlag.has(args.slice(0, split), '--snapshot')) {
       const snapshot = await made.snapshot()
       const retained = await snapshot.fork({ start: false })
       await retained.rest()
@@ -297,7 +406,7 @@ export async function run(args: string[]) {
       console.error(
         JSON.stringify({ snapshot: kept?.id, sandbox: retained.id }),
       )
-      const output = option(args.slice(0, split), '--snapshot-output')
+      const output = runFlag.value(args.slice(0, split), '--snapshot-output')
       if (output && kept) writeFileSync(output, `${kept.id}\n`, { mode: 0o600 })
     }
     process.exitCode = code

@@ -22,11 +22,14 @@ export async function runProviderExamples(options: {
       throw new Error(`Provider example failed: ${args.join(' ')}`)
   }
   await run(['examples/rivet-provider.ts'])
-  for (const file of ['docs/integrations/rivet.md', 'docs/connect/rivet.md']) {
+  for (const file of [
+    'docs/integrations/rivet.md',
+    'docs/integrations/rivet-harness.md',
+  ]) {
     const blocks = [
       ...readFileSync(file, 'utf8').matchAll(/^```([^\n]*)\n([\s\S]*?)^```/gm),
     ]
-    const expected = file === 'docs/connect/rivet.md' ? 1 : 2
+    const expected = file === 'docs/integrations/rivet-harness.md' ? 1 : 2
     if (blocks.length !== expected)
       throw new Error(
         `Expected ${expected} runnable connection examples in ${file}`,

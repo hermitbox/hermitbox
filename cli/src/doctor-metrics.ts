@@ -32,10 +32,10 @@ function collect(line: string, signals: Signals) {
       (name === 'fleetLedgerAvailable' && value > 1)
     )
       throw new Error(
-        'The metrics endpoint returned an invalid hermitbox gauge',
+        'The metrics endpoint returned an invalid Hermitbox gauge',
       )
     if (signals[name] !== undefined)
-      throw new Error('The metrics endpoint repeated a hermitbox gauge')
+      throw new Error('The metrics endpoint repeated a Hermitbox gauge')
     signals[name] = value
   }
 }
@@ -78,7 +78,7 @@ export async function doctorMetrics(args: string[]) {
   const fleet = options.length === 1 && options[0] === '--fleet'
   if (!fleet && (options.length !== 2 || options[0] !== '--metrics'))
     throw new Error(
-      'usage: hermitbox doctor [--fleet | --metrics URL] [--json]',
+      'Usage: hermitbox doctor [--fleet | --metrics <url>] [--json]',
     )
   const token = fleet ? process.env.HERMITBOX_OPERATOR_TOKEN : undefined
   if (fleet && !token)
@@ -98,7 +98,7 @@ export async function doctorMetrics(args: string[]) {
     (fleet && signals.fleetLedgerAvailable === undefined)
   )
     throw new Error(
-      'The endpoint did not return the expected hermitbox measurements',
+      'The endpoint did not return the expected Hermitbox measurements',
     )
   if (signals.fleetLedgerAvailable === 0)
     findings.push('Control could not read the archive and lease ledger.')
@@ -124,7 +124,7 @@ export async function doctorMetrics(args: string[]) {
   else
     console.log(
       healthy
-        ? 'The reported hermitbox measurements are healthy.'
+        ? 'The reported Hermitbox measurements are healthy.'
         : findings.join('\n'),
     )
   if (!healthy) process.exitCode = 1

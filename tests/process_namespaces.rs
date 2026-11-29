@@ -420,7 +420,7 @@ fn percentiles(mut samples: Vec<f64>) -> (f64, f64) {
     (rank(0.5), rank(0.9))
 }
 
-/// The process figures for docs/tiers.md, in whichever mode this host gives: thirty samples each
+/// The process figures for docs/reference/tiers.md, in whichever mode this host gives: thirty samples each
 /// of create to running, an agent exec of `true` and a syscall-heavy command, as `K26_MEASURE`.
 #[tokio::test]
 #[ignore = "needs Landlock, the built agent and the staged helper; CI runs it in both modes"]

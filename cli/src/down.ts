@@ -9,7 +9,7 @@ import {
   rmSync,
 } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { option } from './sandbox.ts'
+import { flags } from './sandbox.ts'
 import { localPaths } from './up-local.ts'
 import { acquireLifecycle } from './up-local-lock.ts'
 import { localEnvironment, stopLocal } from './up-local-process.ts'
@@ -20,11 +20,13 @@ import {
   readOwnedText,
   supersedePendingUserUnit,
 } from './up-local-record.ts'
-import { selectPreset } from './up-preset.ts'
+import { DOWN_FLAGS, selectPreset } from './up-preset.ts'
 import { disableUserLinger, stopUserUnit } from './up-user-unit.ts'
 
+const flag = flags(DOWN_FLAGS)
+
 export async function down(args: string[]) {
-  const preset = selectPreset(option(args, '--preset'))
+  const preset = selectPreset(flag.value(args, '--preset'))
   if (preset !== 'user' && preset !== 'container')
     throw new Error(
       'For a server, stop its documented systemd units; automatic purge serves user and container presets',
@@ -38,7 +40,7 @@ export async function down(args: string[]) {
     const record = readInstallation(paths)
     if (!record) return { stopped: true, removed }
     supersedePendingUserUnit(record)
-    const purge = args.includes('--purge')
+    const purge = flag.has(args, '--purge')
     if (record.userUnit) {
       await stopUserUnit(paths, purge && record.enabledLinger)
       if (record.pendingUserUnit) {

@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 /**
- * The calls the fleet runtime makes to a node's workload API (hermitboxd's docs/protocol.md): each
+ * The calls the fleet runtime makes to a node's workload API (hermitboxd's docs/reference/protocol.md): each
  * one's method, path, epoch, headers and timeout, and nothing else. A node's refusal or silence
  * comes back as `NodeRefused` or `NodeUnreachable`, untouched.
  *

@@ -1,0 +1,24 @@
+---
+// SPDX-License-Identifier: AGPL-3.0-only
+/** "Let your agent do it": the design system's compact agent panel with one row, the page's own
+ * prompt and its copy button, and a foot naming the Markdown twin the prompt sends the agent to.
+ * The prompt is the page's `agent:` frontmatter with the twin's address after it. Like the
+ * canonical panel, the row shows a label (the prompt's first sentence) and copies the whole. */
+import { agentPrompt, twinPath } from '../../tools/llms.ts'
+import { art } from '../agent.ts'
+import { pageId } from '../page.ts'
+
+interface Props {
+  agent: string
+}
+const id = pageId(Astro.locals.starlightRoute)
+const prompt = agentPrompt(Astro.props.agent, id)
+const label = (/^.+?\.(?=\s|$)/.exec(prompt)?.[0] ?? prompt).replaceAll('`', '')
+---
+<section class="hb-agent hb-agent--compact docs-agent" aria-label="Let your agent do it" data-pagefind-ignore>
+  <div class="hb-agent__row">
+    <span class="hb-agent__label">let your agent do it</span>
+    <div class="hb-agent__prompt"><q title={prompt}>{label}</q><button class="hb-agent__copy hb-agent__copy--primary" type="button" data-copy-text={prompt} aria-label="Copy the prompt for your agent"><Fragment set:html={art.copy} /><span>copy prompt</span></button></div>
+  </div>
+  <div class="hb-agent__foot">Paste it into your agent. It follows this page as Markdown: <a href={twinPath(id)}>{twinPath(id).split('/').at(-1)}</a></div>
+</section>

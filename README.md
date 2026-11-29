@@ -151,7 +151,7 @@ const copy = await snapshot.fork()
 ### <img src=".github/assets/crab-desktop.png" width="48" alt=""> Browsers, desktops, Git and more
 
 A browser with CDP, X11 desktops over noVNC, Git, shells, webhooks and events:
-[native tools](docs/native-tools.md) and [the SDK reference](sdk/typescript/README.md).
+[native tools](docs/guides/browser-and-desktop.md) and [the SDK reference](sdk/typescript/README.md).
 
 ## Lifecycle
 
@@ -183,7 +183,7 @@ await box.wake()
 | `vm` | amd64 images with their own kernel | x86_64 with KVM |
 
 Ask for a tier and you get it, or a refusal that says what the host is missing.
-[Tier comparison](docs/tiers.md), [VM requirements](docs/vm.md).
+[Tier comparison](docs/reference/tiers.md), [VM requirements](docs/guides/virtual-machines.md).
 
 A container needs Docker or Podman on the host, or a server install:
 
@@ -215,7 +215,7 @@ gets a TLS certificate for the API and renews it.
 curl -fsSL https://hbx.sh | sudo HERMITBOX_DOMAIN=sandboxes.example.com sh
 ```
 
-[Installation](docs/install.md) covers presets and fleets. [Operations](docs/operations.md) covers
+[Installation](docs/get-started/install.md) covers presets and fleets. [Operations](docs/guides/operate.md) covers
 TLS, upgrades and recovery.
 
 <p align="center">
@@ -225,11 +225,11 @@ TLS, upgrades and recovery.
   </picture>
 </p>
 
-[Documentation](https://docs.hermitbox.dev/) · [Architecture](docs/architecture.md) ·
+[Documentation](https://docs.hermitbox.dev/) · [Architecture](docs/reference/architecture.md) ·
 [HTTP API](control/openapi/hermitbox.openapi.json) · [Contributing](CONTRIBUTING.md)
 
 Hermitbox is open source under [AGPL-3.0-only](LICENSE.md). The SDKs, integrations, Action and
 stack templates are [Apache-2.0](LICENSES/Apache-2.0.txt).
-[Protocol format history](docs/protocol.md#format-names).
+[Protocol format history](docs/reference/protocol.md#format-names).
 
 Earlier releases, published as pryx and blocklyd, keep the licences they shipped under.

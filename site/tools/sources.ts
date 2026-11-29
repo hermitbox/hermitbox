@@ -67,6 +67,7 @@ export function verifySources(
   )
   const seen = new Set<string>()
   const routes = new Set<string>()
+  checkAgentPrompts([...expected.values()])
   const pages = entries.map((entry) => {
     if (!entry.filePath)
       throw new Error(`Page has no canonical file: ${entry.id}`)
@@ -89,9 +90,83 @@ export function verifySources(
     if (!seen.has(file)) throw new Error(`Page missing from site: ${file}`)
   return pages.sort((a, b) => a.file.localeCompare(b.file))
 }
+/** The folders whose pages ask the reader to do something. */
+const taskFolders = [
+  'docs/get-started/',
+  'docs/guides/',
+  'docs/integrations/',
+  'docs/hosting/',
+]
+/** The languages of a block the reader runs: a shell, TypeScript or JavaScript, or Python. */
+const runnable = new Set([
+  'sh',
+  'bash',
+  'shell',
+  'ts',
+  'typescript',
+  'js',
+  'javascript',
+  'python',
+  'py',
+])
+/** A page has steps when it has an ordered list or a block the reader runs. */
+export function hasSteps(body: string) {
+  type Node = {
+    type: string
+    ordered?: boolean | null
+    lang?: string | null
+    children?: Node[]
+  }
+  const visit = (node: Node): boolean =>
+    (node.type === 'list' && node.ordered === true) ||
+    (node.type === 'code' && runnable.has(node.lang ?? '')) ||
+    (node.children ?? []).some(visit)
+  return visit(fromMarkdown(body) as Node)
+}
+/** Every task page with steps carries `agent:`, the prompt its "let your agent do it" panel copies. */
+export function checkAgentPrompts(
+  pages: Array<{ file: string; body: string; data: Record<string, unknown> }>,
+) {
+  const missing = pages
+    .filter((page) =>
+      taskFolders.some((folder) => page.file.startsWith(folder)),
+    )
+    .filter((page) => hasSteps(page.body))
+    .filter(
+      (page) => typeof page.data.agent !== 'string' || !page.data.agent.trim(),
+    )
+    .map((page) => page.file)
+  if (missing.length)
+    throw new Error(
+      `Pages with steps need an agent: prompt in their frontmatter: ${missing.join(', ')}`,
+    )
+}
+/** The pages whose one code block runs against a real hermitboxd in CI (control/tools/site-callers.ts). */
+export const callerPages = [
+  'docs/get-started/cli.md',
+  'docs/get-started/http.md',
+  'docs/get-started/python.md',
+  'docs/get-started/typescript.md',
+  'docs/guides/webhooks.md',
+  'docs/integrations/claude.md',
+  'docs/integrations/codex.md',
+  'docs/integrations/cursor.md',
+  'docs/integrations/github-actions.md',
+  'docs/integrations/mcp.md',
+  'docs/integrations/rivet-harness.md',
+  'docs/integrations/vscode.md',
+]
+/** The caller pages that configure an agent's MCP client. */
+export const mcpPages = [
+  'integrations/mcp',
+  'integrations/claude',
+  'integrations/cursor',
+  'integrations/codex',
+  'integrations/vscode',
+]
 export function callerBlocks() {
   return sourceFiles()
-    .filter((file) => file.startsWith('docs/connect/'))
+    .filter((file) => callerPages.includes(file))
     .map((file) => {
       const document = fromMarkdown(source(file).body)
       type Node = {

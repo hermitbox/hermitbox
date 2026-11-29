@@ -24,14 +24,15 @@ export function siteAddress(value?: string) {
   return { origin: url.origin, prefix, configured: `${url.origin}${prefix}` }
 }
 
+/** The documentation's caller pages, by route (site/tools/sources.ts's callerPages). */
 const callers = [
-  ['typescript', 'TypeScript'],
-  ['python', 'Python'],
-  ['cli', 'CLI'],
-  ['action', 'GitHub Actions'],
-  ['mcp', 'Agents over MCP'],
-  ['webhooks', 'Webhooks'],
-  ['http', 'Plain HTTP'],
+  ['get-started/typescript', 'TypeScript'],
+  ['get-started/python', 'Python'],
+  ['get-started/cli', 'CLI'],
+  ['integrations/github-actions', 'GitHub Actions'],
+  ['integrations/mcp', 'Agents over MCP'],
+  ['guides/webhooks', 'Webhooks'],
+  ['get-started/http', 'Plain HTTP'],
 ] as const
 export function welcomeConnectGuides(value?: string) {
   const { configured } = siteAddress(value)
@@ -39,7 +40,7 @@ export function welcomeConnectGuides(value?: string) {
     ? callers.map(([id, title]) => ({
         id,
         title,
-        url: `${configured}v${HERMITBOX_VERSION}/connect/${id}/`,
+        url: `${configured}v${HERMITBOX_VERSION}/${id}/`,
       }))
     : []
 }

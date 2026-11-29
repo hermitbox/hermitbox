@@ -4,7 +4,7 @@
 
 /**
  * A fleet server's output, from hermitboxd on its node: NDJSON, one `LogRecord` per line, and a
- * follow that continues across the workload's restarts (hermitboxd's docs/protocol.md, logs).
+ * follow that continues across the workload's restarts (hermitboxd's docs/reference/protocol.md, logs).
  */
 
 import { SECOND_MS } from './durations.ts'

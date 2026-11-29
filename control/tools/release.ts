@@ -25,7 +25,7 @@ const contents = `// SPDX-License-Identifier: AGPL-3.0-only\n// Generated from C
 // REUSE-IgnoreEnd
 const mode = process.argv[2] ?? 'check'
 if (mode !== 'build' && mode !== 'build-cli') {
-  const actionGuide = join(root, 'docs/connect/action.md')
+  const actionGuide = join(root, 'docs/integrations/github-actions.md')
   const actionContents = readFileSync(actionGuide, 'utf8')
   const actionPin = /(^- uses: hermitbox\/hermitbox\/action@v)[^\r\n]+/m
   if (!actionPin.test(actionContents))
