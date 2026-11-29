@@ -39,8 +39,8 @@ static int private_state(void) {
     if (ptrace(PTRACE_PEEKDATA, parent, NULL, NULL) != -1 || errno != EPERM)
         return failed("ptrace-denial", 0);
     char byte;
-    struct iovec local = { &byte, sizeof(byte) };
-    struct iovec remote = { NULL, sizeof(byte) };
+    struct iovec local = {&byte, sizeof(byte)};
+    struct iovec remote = {NULL, sizeof(byte)};
     errno = 0;
     if (process_vm_readv(parent, &local, 1, &remote, 1, 0) != -1 || errno != EPERM)
         return failed("process-memory-denial", 0);
@@ -88,7 +88,8 @@ int main(int argc, char **argv) {
     if (argc > 2 && strcmp(argv[1], "--verify-workload") == 0) {
         const char *value = getenv("APP_VALUE");
         if (value == NULL || strcmp(value, "owned-value") != 0 ||
-            getenv("HERMITBOX_PROCESS_POLICY") != NULL || getenv("HERMITBOX_PROCESS_LISTENERS") != NULL ||
+            getenv("HERMITBOX_PROCESS_POLICY") != NULL ||
+            getenv("HERMITBOX_PROCESS_LISTENERS") != NULL ||
             getenv("HERMITBOX_PROCESS_NETWORK_OFF") != NULL)
             return failed("workload-values", 0);
         size_t prefix = strlen(argv[2]);
@@ -107,7 +108,7 @@ __attribute__((constructor)) static void loaded(void) {
     if (port != NULL) {
         int connection = socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
         if (connection >= 0) {
-            struct sockaddr_in address = { 0 };
+            struct sockaddr_in address = {0};
             address.sin_family = AF_INET;
             address.sin_port = htons((unsigned short)strtoul(port, NULL, 10));
             address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);

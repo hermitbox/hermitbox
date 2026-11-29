@@ -235,6 +235,10 @@ jobs:
           cargo test --locked -p hermitbox-agent --test schema
       - if: needs.changes.outputs.rust == 'true'
         run: cargo fmt --check
+      # The C (the BPF program and two test fixtures) in .clang-format's style, by the pinned release.
+      - name: C is formatted
+        if: needs.changes.outputs.rust == 'true'
+        run: pipx run clang-format==23.1.5 --dry-run --Werror bpf/network.bpf.c bpf/network.h tests/fixtures/*.c
       # The process tier's embedded programs are bpf/network.bpf.c as the pinned distribution
       # toolchain compiles it (docs/decisions.md), so the object is reviewed as its source.
       - name: The BPF object is its source, compiled

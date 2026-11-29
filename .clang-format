@@ -1,0 +1,13 @@
+# C formatting: multi-line and readable, like the Rust (100 columns) and TypeScript (80 columns).
+# One argument or parameter per line once a call wraps, and nothing packed onto one line.
+BasedOnStyle: LLVM
+IndentWidth: 4
+UseTab: Never
+ColumnLimit: 100
+BinPackArguments: false
+BinPackParameters: OnePerLine
+AllowShortFunctionsOnASingleLine: None
+AllowShortIfStatementsOnASingleLine: Never
+AllowShortLoopsOnASingleLine: false
+AllowShortBlocksOnASingleLine: Never
+SortIncludes: Never

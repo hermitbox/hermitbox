@@ -14,16 +14,17 @@
 
 /* What a destination gets. */
 enum pryx_verdict {
-	PRYX_DENY = 0,
-	PRYX_ALLOW = 1,
-	/* A host address: allowed only to a socket this sandbox's map knows. */
-	PRYX_OWNED = 2,
-	/* Rewritten to this sandbox's gateway of that kind, allowed only if pryxd's listener is there. */
-	PRYX_GATEWAY_HTTP = 3,
-	PRYX_GATEWAY_TLS = 4,
-	PRYX_GATEWAY_DNS = 5,
-	/* An explicitly configured resolver, on its DNS port and protocol only. */
-	PRYX_RESOLVER = 6,
+    PRYX_DENY = 0,
+    PRYX_ALLOW = 1,
+    /* A host address: allowed only to a socket this sandbox's map knows. */
+    PRYX_OWNED = 2,
+    /* Rewritten to this sandbox's gateway of that kind, allowed only if pryxd's listener is there.
+     */
+    PRYX_GATEWAY_HTTP = 3,
+    PRYX_GATEWAY_TLS = 4,
+    PRYX_GATEWAY_DNS = 5,
+    /* An explicitly configured resolver, on its DNS port and protocol only. */
+    PRYX_RESOLVER = 6,
 };
 
 #define PRYX_TCP 1
@@ -38,24 +39,24 @@ enum pryx_verdict {
 #define PRYX_IPV6_OPTION_BYTES 8
 
 struct pryx_ports {
-	__u16 low;
-	__u16 high;
-	__u8 protocols;
-	__u8 verdict;
-	__u16 reserved;
+    __u16 low;
+    __u16 high;
+    __u8 protocols;
+    __u8 verdict;
+    __u16 reserved;
 };
 
 struct pryx_rule {
-	__u8 fallback;
-	__u8 count;
-	__u8 reserved[6];
-	struct pryx_ports ports[PRYX_PORT_ENTRIES];
+    __u8 fallback;
+    __u8 count;
+    __u8 reserved[6];
+    struct pryx_ports ports[PRYX_PORT_ENTRIES];
 };
 
 /* An IPv6 prefix; IPv4 is written as ::ffff:a.b.c.d. */
 struct pryx_key {
-	__u32 prefixlen;
-	__u8 address[16];
+    __u32 prefixlen;
+    __u8 address[16];
 };
 
 /*
@@ -70,40 +71,40 @@ struct pryx_key {
  * and whether the sandbox runs as a UID no other owner runs as.
  */
 struct pryx_config {
-	__u32 gateway;
-	__u16 http;
-	__u16 tls;
-	__u16 dns;
-	__u16 published_count;
-	__u16 published[PRYX_PUBLISHED_PORTS];
-	/* A reuse-port group holds sockets of one UID: with this set, a group holding one of the
-	 * sandbox's listeners holds only the sandbox's own sockets. */
-	__u8 own_uid;
-	__u8 reserved;
+    __u32 gateway;
+    __u16 http;
+    __u16 tls;
+    __u16 dns;
+    __u16 published_count;
+    __u16 published[PRYX_PUBLISHED_PORTS];
+    /* A reuse-port group holds sockets of one UID: with this set, a group holding one of the
+     * sandbox's listeners holds only the sandbox's own sockets. */
+    __u8 own_uid;
+    __u8 reserved;
 };
 
 enum pryx_role {
-	PRYX_ROLE_NONE = 0,
-	/* Created inside the sandbox's cgroup. */
-	PRYX_ROLE_SANDBOX = 1,
-	/* A listener pryxd serves for this sandbox. */
-	PRYX_ROLE_GATEWAY = 2,
+    PRYX_ROLE_NONE = 0,
+    /* Created inside the sandbox's cgroup. */
+    PRYX_ROLE_SANDBOX = 1,
+    /* A listener pryxd serves for this sandbox. */
+    PRYX_ROLE_GATEWAY = 2,
 };
 
 struct pryx_socket {
-	/* Ownership lives separately in the cloneable owners map. */
-	__u8 reserved_role;
-	__u8 redirected;
-	/* The destination a DNS datagram was redirected from, in network order. */
-	__u16 port;
-	__u32 address[4];
-	/* A TCP socket whose last connect dialled a destination off this host: what arrives on it
-	 * from off the host is its answer. */
-	__u8 dialled;
-	/* A TCP socket that connected rather than was accepted: the packet hook checks where its
-	 * SYN goes. */
-	__u8 initiated;
-	__u8 reserved[2];
+    /* Ownership lives separately in the cloneable owners map. */
+    __u8 reserved_role;
+    __u8 redirected;
+    /* The destination a DNS datagram was redirected from, in network order. */
+    __u16 port;
+    __u32 address[4];
+    /* A TCP socket whose last connect dialled a destination off this host: what arrives on it
+     * from off the host is its answer. */
+    __u8 dialled;
+    /* A TCP socket that connected rather than was accepted: the packet hook checks where its
+     * SYN goes. */
+    __u8 initiated;
+    __u8 reserved[2];
 };
 
 /* The datagram peers a sandbox's UDP sockets were allowed to send to, the most recent kept. */
@@ -115,24 +116,24 @@ struct pryx_socket {
  * from one of its own.
  */
 struct pryx_peer {
-	__u64 cookie;
-	__u32 address[4];
-	__u16 port;
-	__u8 reserved[6];
+    __u64 cookie;
+    __u32 address[4];
+    __u16 port;
+    __u8 reserved[6];
 };
 
 enum pryx_counter_index {
-	PRYX_INGRESS = 0,
-	PRYX_EGRESS = 1,
-	PRYX_REFUSED_ADDRESSES = 2,
-	PRYX_REFUSED_SOCKETS = 3,
-	PRYX_REFUSED_INGRESS = 4,
-	PRYX_COUNTERS = 5,
+    PRYX_INGRESS = 0,
+    PRYX_EGRESS = 1,
+    PRYX_REFUSED_ADDRESSES = 2,
+    PRYX_REFUSED_SOCKETS = 3,
+    PRYX_REFUSED_INGRESS = 4,
+    PRYX_COUNTERS = 5,
 };
 
 struct pryx_counter {
-	__u64 packets;
-	__u64 bytes;
+    __u64 packets;
+    __u64 bytes;
 };
 
 #endif
