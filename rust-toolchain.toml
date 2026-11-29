@@ -1,5 +1,5 @@
 # The one Rust version hermitboxd builds with: rustup reads it here, CI installs it from this file,
-# and the Dockerfile's base image tag follows it. Raise it here and there together.
+# and the Dockerfile's base image tag follows it once the official image has it.
 [toolchain]
 channel = "1.100.1"
 components = ["clippy", "rustfmt"]

@@ -340,7 +340,7 @@ Each line records one choice Hermitbox has made and why. A change that makes a n
 
 ### Build, test and documentation tools
 
-- Rust 1.99.1 toolchain (MIT OR Apache-2.0). clang-18 and llvm-18 (Apache-2.0 WITH LLVM-exception) compile the BPF programs against libbpf-dev 1.3.0's headers (LGPL-2.1-only OR BSD-2-Clause, used under BSD-2-Clause) and linux-libc-dev's UAPI headers (GPL-2.0 WITH Linux-syscall-note); only declarations and macros reach the object.
+- Rust 1.100.1 toolchain (MIT OR Apache-2.0); the release image builds on the official rust 1.100.0 Alpine image until that image publishes 1.100.1. clang-18 and llvm-18 (Apache-2.0 WITH LLVM-exception) compile the BPF programs against libbpf-dev 1.3.0's headers (LGPL-2.1-only OR BSD-2-Clause, used under BSD-2-Clause) and linux-libc-dev's UAPI headers (GPL-2.0 WITH Linux-syscall-note); only declarations and macros reach the object.
 - actionlint 1.7.12 (MIT) and ShellCheck 0.11.0 (GPL-3.0, a separate program, never shipped).
 - sccache 0.18.0 (Apache-2.0), installed by taiki-e/install-action (Apache-2.0 OR MIT); actions/download-artifact 8.0.2 (MIT); GitHub CLI v2.103.3 (MIT).
 - docker/setup-buildx-action 4.4.1 and docker/build-push-action 7.4.0 (Apache-2.0) build the release image with BuildKit's GitHub Actions cache.
@@ -357,3 +357,4 @@ Each line records one choice Hermitbox has made and why. A change that makes a n
 - hermitboxd accepts a group-writable directory or file on the paths it trusts only when its group is the owner's private group (runtime/peers.rs), the same rule as the CLI and Debian's OpenSSH, and never for a path with an extended ACL (whose group bits are the ACL's mask), with the account files read at each check: with umask 002 the process agent's, wasm distribution's and VM bundle's ancestries all failed, so a default Debian or Ubuntu user's install had no isolation tier.
 - Code is formatted multi-line for reading: Biome 2.6.9 (MIT OR Apache-2.0) at 80 columns, rustfmt's defaults at 100. The same logic spans more lines that way, so the structure limits rise with it: 1250 lines per file and 750 per block (set on the pinned upstream check in CI), and clippy's too_many_lines to 190.
 - C is formatted by clang-format 23.1.5 (Apache-2.0 WITH LLVM-exception), run from PyPI in CI and never shipped, in .clang-format's readable style (4 spaces, 80 columns, braces on every block, conditions broken before && and ||, one argument per line once a call wraps); the BPF objects are rebuilt from the reformatted source with the pinned toolchain, and only their line information moves.
+- TypeScript 7.0.2 (Apache-2.0) typechecks every workspace; nothing here imports its compiler API.

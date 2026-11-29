@@ -43,18 +43,15 @@ fn authority(path: &Path, directory: bool, private: bool) -> Result<bool, Runtim
     let metadata =
         std::fs::symlink_metadata(path).map_err(|_| failure("cannot inspect receipt authority"))?;
     let owner = rustix::process::geteuid().as_raw();
-    if (directory && !metadata.is_dir())
+    let refused = (directory && !metadata.is_dir())
         || (!directory && !metadata.is_file())
         || (metadata.uid() != owner && metadata.uid() != 0)
         || (private && (metadata.uid() != owner || metadata.mode() & 0o077 != 0))
         || (!private
             && metadata.mode() & 0o022 != 0
             && !(metadata.is_dir() && metadata.uid() == 0 && metadata.mode() & libc::S_ISVTX != 0))
-        || (!directory && metadata.nlink() != 1)
-    {
-        return Ok(false);
-    }
-    Ok(true)
+        || (!directory && metadata.nlink() != 1);
+    Ok(!refused)
 }
 
 fn protected(path: &Path, directory: bool, private: bool) -> Result<(), RuntimeError> {
