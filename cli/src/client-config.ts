@@ -1,101 +1,29 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-/** User-owned CLI credentials make the literal quickstart work after sudo up. Only the public API key is copied; operator, CA and store credentials stay root-only. */
+/** User-owned CLI credentials make the literal quickstart work after sudo up. Only the public API key is copied; operator, CA and store credentials stay root-only. The SDK owns reading them. */
 import {
   chmodSync,
   closeSync,
   constants,
   existsSync,
-  fstatSync,
   lstatSync,
   mkdirSync,
   openSync,
-  readFileSync,
   renameSync,
   unlinkSync,
   writeFileSync,
 } from 'node:fs'
 import { homedir } from 'node:os'
-import { dirname, isAbsolute, join } from 'node:path'
+import { dirname, join } from 'node:path'
+import {
+  type ClientConfig,
+  clientConfigPath,
+  parseClientConfig,
+} from 'hermitbox'
 
 /** The verbs `hermitbox config` answers. */
 export const CONFIG_VERBS = ['key'] as const
-export type ClientConfig = { url: string; key: string }
-function parseConfig(value: unknown): ClientConfig {
-  if (
-    !value ||
-    typeof value !== 'object' ||
-    !('url' in value) ||
-    typeof value.url !== 'string' ||
-    !('key' in value) ||
-    typeof value.key !== 'string' ||
-    !value.key ||
-    Object.keys(value).length !== 2
-  )
-    throw new Error('Invalid CLI credentials')
-  const url = new URL(value.url)
-  if (
-    !['http:', 'https:'].includes(url.protocol) ||
-    url.username ||
-    url.password
-  )
-    throw new Error('Invalid CLI API URL')
-  return { url: value.url, key: value.key }
-}
-const CLIENT_FILE = 'hermitbox/client.json'
-/** The one place a user's credentials go: HERMITBOX_CONFIG, else an absolute XDG_CONFIG_HOME's
- * hermitbox/client.json, else ~/.config's. Every installer writes here and the CLI reads here. */
-export const clientConfigPath = (env = process.env, home = homedir()) =>
-  env.HERMITBOX_CONFIG ??
-  join(
-    env.XDG_CONFIG_HOME && isAbsolute(env.XDG_CONFIG_HOME)
-      ? env.XDG_CONFIG_HOME
-      : join(home, '.config'),
-    CLIENT_FILE,
-  )
-/** Where the CLI looks, in order. sudo usually drops XDG_CONFIG_HOME, so an installer run under it
- * writes ~/.config's file; the CLI reads that one when the XDG file is absent. HERMITBOX_CONFIG names
- * the only file read. */
-export function clientConfigCandidates(
-  env = process.env,
-  home = homedir(),
-): string[] {
-  if (env.HERMITBOX_CONFIG !== undefined) return [env.HERMITBOX_CONFIG]
-  return [
-    ...new Set([
-      clientConfigPath(env, home),
-      join(home, '.config', CLIENT_FILE),
-    ]),
-  ]
-}
-export function readClientConfig(
-  path?: string,
-  env = process.env,
-  home = homedir(),
-): ClientConfig | undefined {
-  for (const candidate of path === undefined
-    ? clientConfigCandidates(env, home)
-    : [path]) {
-    const config = readClientConfigFile(candidate)
-    if (config) return config
-  }
-  return undefined
-}
-function readClientConfigFile(path: string): ClientConfig | undefined {
-  if (!existsSync(path)) return undefined
-  const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW)
-  try {
-    const stat = fstatSync(fd)
-    if (
-      !stat.isFile() ||
-      stat.uid !== process.getuid?.() ||
-      (stat.mode & 0o077) !== 0
-    )
-      throw new Error('CLI credentials must be an owner-only regular file')
-    return parseConfig(JSON.parse(readFileSync(fd, 'utf8')))
-  } finally {
-    closeSync(fd)
-  }
-}
+export type { ClientConfig } from 'hermitbox'
+export { clientConfigPath, readClientConfig } from 'hermitbox'
 export function writeClientConfig(
   config: ClientConfig,
   path = clientConfigPath(),
@@ -116,7 +44,7 @@ export function writeClientConfig(
     0o600,
   )
   try {
-    writeFileSync(fd, `${JSON.stringify(parseConfig(config))}\n`)
+    writeFileSync(fd, `${JSON.stringify(parseClientConfig(config))}\n`)
   } finally {
     closeSync(fd)
   }

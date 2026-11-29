@@ -30,13 +30,7 @@ export type HermitboxProviderOptions = {
 const cwd = '/data'
 
 function client(options: HermitboxProviderOptions) {
-  const url = options.url ?? process.env.HERMITBOX_API_URL
-  const key = options.key ?? process.env.HERMITBOX_API_KEY
-  if (!url || !key)
-    throw new Error(
-      'Set HERMITBOX_API_URL and HERMITBOX_API_KEY, or pass url and key',
-    )
-  return new Hermitbox({ url, key })
+  return new Hermitbox({ url: options.url, key: options.key })
 }
 
 function requireGuarantees(options: HermitboxProviderOptions) {
