@@ -1,14 +1,16 @@
 // SPDX-License-Identifier: GPL-2.0-only OR BSD-2-Clause
 /*
- * The maps a process sandbox's cgroup programs share with pryxd (src/bpf/object.rs mirrors each
- * struct). pryxd decides everything a rule says; the programs only look it up and apply it.
+ * The maps a process sandbox's cgroup programs share with pryxd
+ * (src/bpf/object.rs mirrors each struct). pryxd decides everything a rule
+ * says; the programs only look it up and apply it.
  */
 #ifndef PRYX_NETWORK_H
 #define PRYX_NETWORK_H
 
 #include <linux/types.h>
 
-/* Port ranges one prefix carries, its own and every wider prefix's, first match wins. */
+/* Port ranges one prefix carries, its own and every wider prefix's, first match
+ * wins. */
 #define PRYX_PORT_ENTRIES 24
 #define PRYX_RULES 1024
 
@@ -18,7 +20,8 @@ enum pryx_verdict {
     PRYX_ALLOW = 1,
     /* A host address: allowed only to a socket this sandbox's map knows. */
     PRYX_OWNED = 2,
-    /* Rewritten to this sandbox's gateway of that kind, allowed only if pryxd's listener is there.
+    /* Rewritten to this sandbox's gateway of that kind, allowed only if pryxd's
+     * listener is there.
      */
     PRYX_GATEWAY_HTTP = 3,
     PRYX_GATEWAY_TLS = 4,
@@ -30,12 +33,15 @@ enum pryx_verdict {
 #define PRYX_TCP 1
 #define PRYX_UDP 2
 
-/* The loopback device's index in every network namespace: LOOPBACK_IFINDEX, include/net/flow.h. */
+/* The loopback device's index in every network namespace: LOOPBACK_IFINDEX,
+ * include/net/flow.h. */
 #define PRYX_LOOPBACK 1
 
-/* Our bounded walk covers ordinary Hop-by-Hop, Routing and Destination option chains. */
+/* Our bounded walk covers ordinary Hop-by-Hop, Routing and Destination option
+ * chains. */
 #define PRYX_IPV6_OPTIONS 8
-/* RFC 8200 section 4: these extension headers count 8-octet units after their first unit. */
+/* RFC 8200 section 4: these extension headers count 8-octet units after their
+ * first unit. */
 #define PRYX_IPV6_OPTION_BYTES 8
 
 struct pryx_ports {
@@ -60,15 +66,15 @@ struct pryx_key {
 };
 
 /*
- * The ports pryxd published for a sandbox, the only ones reached from off this host: a request's
- * own (MAX_PORTS, 8), its agent's and its spares (pryx_agent's MAX_SPARE_PORTS, 32);
- * src/bpf/object.rs holds this to both.
+ * The ports pryxd published for a sandbox, the only ones reached from off this
+ * host: a request's own (MAX_PORTS, 8), its agent's and its spares
+ * (pryx_agent's MAX_SPARE_PORTS, 32); src/bpf/object.rs holds this to both.
  */
 #define PRYX_PUBLISHED_PORTS 41
 
 /*
- * The gateway's IPv4 address and ports, in network order, the published ports, in host order,
- * and whether the sandbox runs as a UID no other owner runs as.
+ * The gateway's IPv4 address and ports, in network order, the published ports,
+ * in host order, and whether the sandbox runs as a UID no other owner runs as.
  */
 struct pryx_config {
     __u32 gateway;
@@ -77,8 +83,9 @@ struct pryx_config {
     __u16 dns;
     __u16 published_count;
     __u16 published[PRYX_PUBLISHED_PORTS];
-    /* A reuse-port group holds sockets of one UID: with this set, a group holding one of the
-     * sandbox's listeners holds only the sandbox's own sockets. */
+    /* A reuse-port group holds sockets of one UID: with this set, a group
+     * holding one of the sandbox's listeners holds only the sandbox's own
+     * sockets. */
     __u8 own_uid;
     __u8 reserved;
 };
@@ -98,22 +105,23 @@ struct pryx_socket {
     /* The destination a DNS datagram was redirected from, in network order. */
     __u16 port;
     __u32 address[4];
-    /* A TCP socket whose last connect dialled a destination off this host: what arrives on it
-     * from off the host is its answer. */
+    /* A TCP socket whose last connect dialled a destination off this host: what
+     * arrives on it from off the host is its answer. */
     __u8 dialled;
-    /* A TCP socket that connected rather than was accepted: the packet hook checks where its
-     * SYN goes. */
+    /* A TCP socket that connected rather than was accepted: the packet hook
+     * checks where its SYN goes. */
     __u8 initiated;
     __u8 reserved[2];
 };
 
-/* The datagram peers a sandbox's UDP sockets were allowed to send to, the most recent kept. */
+/* The datagram peers a sandbox's UDP sockets were allowed to send to, the most
+ * recent kept. */
 #define PRYX_PEERS 4096
 
 /*
- * One UDP socket's peer: the socket's cookie, and the peer's address (IPv4 as ::ffff:a.b.c.d)
- * and port, both in network order. What arrives from off this host for a UDP socket must come
- * from one of its own.
+ * One UDP socket's peer: the socket's cookie, and the peer's address (IPv4 as
+ * ::ffff:a.b.c.d) and port, both in network order. What arrives from off this
+ * host for a UDP socket must come from one of its own.
  */
 struct pryx_peer {
     __u64 cookie;

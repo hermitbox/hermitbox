@@ -1,13 +1,21 @@
-# C formatting: multi-line and readable, like the Rust (100 columns) and TypeScript (80 columns).
-# One argument or parameter per line once a call wraps, and nothing packed onto one line.
+# C formatting: multi-line and readable, like the Rust and TypeScript. Every if, for and while
+# has braces, conditions break before && and || so each starts a line, one argument or parameter
+# per line once a call wraps, and nothing is packed onto one line.
 BasedOnStyle: LLVM
 IndentWidth: 4
 UseTab: Never
-ColumnLimit: 100
+ColumnLimit: 80
+InsertBraces: true
+BreakBeforeBinaryOperators: NonAssignment
+BreakBeforeTernaryOperators: true
+AlignOperands: AlignAfterOperator
 BinPackArguments: false
 BinPackParameters: OnePerLine
 AllowShortFunctionsOnASingleLine: None
 AllowShortIfStatementsOnASingleLine: Never
 AllowShortLoopsOnASingleLine: false
 AllowShortBlocksOnASingleLine: Never
+AllowShortCaseLabelsOnASingleLine: false
 SortIncludes: Never
+SeparateDefinitionBlocks: Always
+MaxEmptyLinesToKeep: 1
