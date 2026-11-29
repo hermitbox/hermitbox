@@ -5,6 +5,7 @@ import { expect, test } from 'bun:test'
 import {
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -19,8 +20,10 @@ import {
   cellPath,
   checkLogos,
   logoCells,
+  readCellMap,
   readSources,
   renderLogos,
+  sourceCells,
 } from '../../site/tools/logos.ts'
 import {
   checkAgentPrompts,
@@ -239,6 +242,29 @@ test('the sidebar logos are what the converter makes of their sources', () => {
       cursor: { ...sources.cursor, sha256: '0'.repeat(64) },
     }),
   ).toThrow('logos/cursor.svg differs')
+  // A cell map replaces the rasterised grid, and its source's digest is still checked.
+  const mapped = Object.entries(sources).find(([, logo]) => logo.cells)
+  if (!mapped) throw new Error('No logo has a cell map')
+  const [name, logo] = mapped
+  expect(cellPath(sourceCells(logo))).not.toBe(
+    cellPath(
+      logoCells(
+        readFileSync(join(site, 'logos', logo.file), 'utf8'),
+        logo.threshold,
+        logo.draw,
+      ),
+    ),
+  )
+  expect(() =>
+    renderLogos({ [name]: { ...logo, sha256: '0'.repeat(64) } }),
+  ).toThrow(`logos/${logo.file} differs`)
+  expect(readCellMap(`${'#'.repeat(12)}\n`.repeat(12))[11][11]).toBe(true)
+  expect(() => readCellMap(`${'#'.repeat(12)}\n`.repeat(11))).toThrow(
+    '12 lines',
+  )
+  expect(() => readCellMap(`${'#x'.repeat(6)}\n`.repeat(12))).toThrow(
+    '12 lines',
+  )
   expect(() => renderLogos({ cloud: sources.cursor })).toThrow(
     'design system icon',
   )
