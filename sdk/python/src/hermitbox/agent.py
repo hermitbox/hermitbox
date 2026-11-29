@@ -60,10 +60,10 @@ class Agent:
     def target(self, path):
         token = self.token()
         return token['url'].rstrip('/') + path, {'authorization': f'Bearer {token["token"]}'}
-    def raw(self, path, method='GET', *, content=None, json_body=None, key=None):
+    def raw(self, path, method='GET', *, content=None, json_body=None, key=None, timeout=None):
         url, headers = self.target(path)
         if key: headers['Idempotency-Key'] = key
-        return _checked(self.http.request(method, url, headers=headers, content=content, json=json_body))
+        return _checked(self.http.request(method, url, headers=headers, content=content, json=json_body, **({} if timeout is None else {'timeout': timeout})))
     def request(self, path, method='GET', body=None, key=None):
         response = self.raw(path, method, json_body=body, key=key)
         return response.json() if response.content else None

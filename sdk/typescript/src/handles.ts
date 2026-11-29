@@ -10,7 +10,7 @@ import { SDK_DEFAULTS } from './generated/defaults.ts'
 import { KERNEL_DEFAULTS } from './generated/kernels.ts'
 import { Git } from './git.ts'
 import { Kernel, type KernelOptions, type KernelView } from './kernels.ts'
-import { CommandStream, type RunOptions } from './run.ts'
+import { CommandStream, type RunOptions, type RunResult } from './run.ts'
 import { Shell } from './shell.ts'
 import { nativeTools } from './tools.ts'
 import type {
@@ -48,6 +48,20 @@ export function makeOptions(options: SandboxOptions): MakeRequest {
       ? { entrypoint: [...SDK_DEFAULTS.entrypoint] }
       : {}),
   }
+}
+/** While a sandbox restarts, the edge answers that its agent is unavailable, or the connection to
+ * it drops. */
+function restarting(error: unknown) {
+  return (
+    error instanceof TypeError ||
+    (error instanceof DOMException && error.name === 'TimeoutError') ||
+    (error instanceof HermitboxError &&
+      [
+        StatusCodes.BAD_GATEWAY,
+        StatusCodes.SERVICE_UNAVAILABLE,
+        StatusCodes.GATEWAY_TIMEOUT,
+      ].includes(error.status))
+  )
 }
 export class Snapshot {
   #api: Transport
@@ -155,8 +169,9 @@ export class Sandbox {
   get previewUrl() {
     return this.#previewUrl
   }
-  /** Wait for the project's own readiness check inside its sandbox before exposing the server. */
-  async preparePreview() {
+  /** Wait for the project's own readiness check inside its sandbox before exposing the server.
+   * `timeout` shortens the wait, for a caller that goes on without a preview. */
+  async preparePreview(options: { timeout?: Duration } = {}) {
     const preview = this.view.templatePreview
     if (!preview) return
     if (this.state !== 'running')
@@ -172,19 +187,41 @@ export class Sandbox {
     const timeout = Math.min(
       limit ?? SDK_DEFAULTS.templateStepTimeoutSeconds,
       SDK_DEFAULTS.templateStepTimeoutSeconds,
+      options.timeout === undefined
+        ? SDK_DEFAULTS.templateStepTimeoutSeconds
+        : seconds(options.timeout),
     )
-    const result = await this.run(preview.check, { timeout })
-    if (result.code !== 0)
-      throw new HermitboxError(
-        0,
-        'template_not_ready',
-        'The template readiness check failed',
-        {
-          sandboxId: this.id,
-          code: result.code,
-          timedOut: result.timedOut,
-        },
-      )
+    // A sandbox that restarts as this runs (a snapshot, a fork's first start) cuts the check off:
+    // wait for its agent and check again, within the same time.
+    const deadline = Date.now() + timeout * SDK_DEFAULTS.secondMs
+    for (;;) {
+      await this.answering(deadline)
+      let result: RunResult
+      try {
+        result = await this.run(preview.check, {
+          timeout: Math.max(
+            1,
+            Math.ceil((deadline - Date.now()) / SDK_DEFAULTS.secondMs),
+          ),
+        })
+      } catch (error) {
+        if (!restarting(error) || Date.now() > deadline) throw error
+        this.#agent.invalidate()
+        continue
+      }
+      if (result.code !== 0)
+        throw new HermitboxError(
+          0,
+          'template_not_ready',
+          'The template readiness check failed',
+          {
+            sandboxId: this.id,
+            code: result.code,
+            timedOut: result.timedOut,
+          },
+        )
+      break
+    }
     this.#previewUrl = await this.expose(preview.port)
   }
   async mcpUrl() {
@@ -281,36 +318,33 @@ export class Sandbox {
       this.path('/snapshots'),
       'POST',
     )
-    if (this.state === 'running' && this.#previewUrl !== undefined)
-      await this.serving()
+    if (this.state === 'running' && this.#previewUrl !== undefined) {
+      this.#agent.invalidate()
+      await this.preparePreview()
+    }
     return new Snapshot(this.#api, view, this.id)
   }
-  private async serving() {
-    this.#agent.invalidate()
-    const deadline =
-      Date.now() +
-      SDK_DEFAULTS.templateStepTimeoutSeconds * SDK_DEFAULTS.secondMs
+  /** Until the sandbox's agent answers through the edge, or `deadline`. */
+  private async answering(deadline: number) {
     for (;;) {
       try {
-        await this.#agent.request('/_hermitbox/health')
-        break
+        // Each try is bounded too: a restarted agent can accept and then stall.
+        const response = await this.#agent.raw(
+          '/_hermitbox/health',
+          'GET',
+          undefined,
+          {},
+          AbortSignal.timeout(Math.max(deadline - Date.now(), 1)),
+        )
+        await response.body?.cancel()
+        return
       } catch (error) {
-        // While it restarts, the edge answers that the agent is unavailable.
-        const restarting =
-          error instanceof TypeError ||
-          (error instanceof HermitboxError &&
-            [
-              StatusCodes.BAD_GATEWAY,
-              StatusCodes.SERVICE_UNAVAILABLE,
-              StatusCodes.GATEWAY_TIMEOUT,
-            ].includes(error.status))
-        if (!restarting || Date.now() > deadline) throw error
+        if (!restarting(error) || Date.now() > deadline) throw error
         await new Promise((resolve) =>
           setTimeout(resolve, SDK_DEFAULTS.secondMs / 10),
         )
       }
     }
-    await this.preparePreview()
   }
   async snapshots() {
     return (
