@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 /** Agent authentication precedes wake, port changes reach the public front, and websocket relays retain output. */
 import { expect, test } from 'bun:test'
+import { type AddressInfo, createServer } from 'node:net'
 import { setTimeout as pause } from 'node:timers/promises'
 import { StatusCodes } from 'http-status-codes'
 import { SECOND_MS } from '../../control/src/durations.ts'
@@ -636,5 +637,56 @@ test('the HTTP edge gives each control relay and local refusal a child trace', a
   } finally {
     c.close()
     control.stop(true)
+  }
+})
+
+test('a preview request that woke the sandbox waits for its app to listen', async () => {
+  const c = agentContext()
+  // The woken app refuses its first connections, as a dev server that is still starting does.
+  let refused = 0
+  const resumed = createServer((socket) => {
+    if (refused < 2) {
+      refused++
+      socket.resetAndDestroy()
+      return
+    }
+    socket.end(
+      'HTTP/1.1 200 OK\r\ncontent-length: 7\r\nconnection: close\r\n\r\nresumed',
+    )
+  })
+  await new Promise<void>((resolve) => resumed.listen(0, '127.0.0.1', resolve))
+  const port = (resumed.address() as AddressInfo).port
+  try {
+    if (!c.route.agent) throw new Error('Missing fixture agent')
+    const exposed = [{ port: 3000, slot: 1 }]
+    const agent = {
+      ...c.route.agent,
+      manifest: { ...c.route.agent.manifest, exposed },
+    }
+    c.table.apply({ routes: [{ ...c.route, agent, state: 'asleep' }] })
+    c.hooks.wake = () => {
+      const spares = [
+        { port: 1, hostPort: port, endpoints: [`127.0.0.1:${port}`] },
+      ]
+      c.table.apply({
+        routes: [
+          {
+            ...c.route,
+            agent: {
+              ...agent,
+              manifest: { ...agent.manifest, portRevision: 1, spares },
+            },
+          },
+        ],
+      })
+    }
+    c.hooks.ports = () => Response.json({ revision: 1, ports: exposed })
+    const response = await c.proxy.fetch(new Request(`${c.url}/ports/3000/`))
+    expect(response?.status).toBe(StatusCodes.OK)
+    expect(await response?.text()).toBe('resumed')
+    expect(refused).toBe(2)
+  } finally {
+    resumed.close()
+    c.close()
   }
 })
