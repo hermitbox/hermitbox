@@ -63,10 +63,12 @@ export class Snapshot {
   toJSON() {
     return this.view
   }
+  /** A fork of a project made from a template comes back with its preview ready, as the
+   * template's own sandbox does, unless it was made stopped. */
   async fork(
     options: Omit<SandboxOptions, 'image' | 'snapshot' | 'template'> = {},
   ) {
-    return new Sandbox(
+    const box = new Sandbox(
       this.#api,
       await this.#api.request<SandboxView>(
         `/v1/snapshots/${encodeURIComponent(this.id)}/sandboxes`,
@@ -75,6 +77,26 @@ export class Snapshot {
         options.idempotencyKey ?? crypto.randomUUID(),
       ),
     )
+    if (
+      options.start === false ||
+      !box.toJSON().templatePreview ||
+      box.state !== 'running'
+    )
+      return box
+    try {
+      await box.preparePreview()
+    } catch (error) {
+      throw new HermitboxError(
+        error instanceof HermitboxError ? error.status : 0,
+        error instanceof HermitboxError ? error.code : 'template_not_ready',
+        error instanceof Error ? error.message : 'Fork preview setup failed',
+        {
+          sandboxId: box.id,
+          cause: error instanceof HermitboxError ? error.details : undefined,
+        },
+      )
+    }
+    return box
   }
   delete() {
     return this.#api.request<{ existed: boolean }>(

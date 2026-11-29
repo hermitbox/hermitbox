@@ -277,6 +277,13 @@ function peer(version = 2, isolation: 'container' | 'wasm' = 'container') {
         }
         return new Response(data)
       }
+      if (path.startsWith('/v1/snapshots/') && path.endsWith('/sandboxes'))
+        return Response.json({
+          ...view(),
+          id: 'fork',
+          state: body.start === false ? 'stopped' : 'running',
+          templatePreview: { port: 3000, check: ['probe'] },
+        })
       if (path.endsWith('/snapshots'))
         return Response.json({ id: '00000000-0000-4000-8000-000000000001' })
       if (path.includes('/templates/') && path.endsWith('/versions'))
@@ -626,4 +633,18 @@ test('a template probes the project before exposing its preview and retains fail
       details: { sandboxId: box.id, cause: { available: 0 } },
     },
   )
+})
+
+test('a fork of a template project comes back with its preview ready', async () => {
+  const p = peer()
+  const box = await p.client.sandbox({ template: 'project' })
+  const snapshot = await box.snapshot()
+  const fork = await snapshot.fork()
+  expect(fork.id).toBe('fork')
+  expect(fork.previewUrl).toBe('https://box-3000.test')
+  const stopped = await snapshot.fork({ start: false })
+  expect(stopped.previewUrl).toBeUndefined()
+  expect(
+    p.calls.filter((call) => call.path === '/_hermitbox/ports'),
+  ).toHaveLength(2)
 })
