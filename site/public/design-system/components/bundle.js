@@ -172,6 +172,9 @@
       wander: opts.wander != null ? opts.wander : !('nowander' in d),
       names: opts.names || (d.names ? d.names.split(',').map(function (n) { return n.trim(); }).filter(Boolean) : null)
     };
+    // fade colour 'page' = the page background (--bg), so one scene works in Deep and Paper
+    var pageBg = function (v) { if (v !== 'page') return v; var c = getComputedStyle(el).getPropertyValue('--bg').trim(); return c || '#0A1150'; };
+    this.o.fade = this.o.fade && pageBg(this.o.fade); this.o.fadeTop = this.o.fadeTop && pageBg(this.o.fadeTop);
     this.pal = upal(TIMES[this.o.time] || TIMES.deep); this.streak = !!(TIMES[this.o.time] || {}).streak;
     this.rand = mulberry(this.o.seed);
     this.crabs = []; this.parts = []; this.t = 0; this.listeners = []; this.nextId = 1;
@@ -671,12 +674,60 @@
       });
     });
   }
+  // tabs: <div data-hb-tabs> with [role=tab][aria-controls] buttons and [role=tabpanel] panels
+  function bindTabs(root) {
+    Array.prototype.forEach.call(root.querySelectorAll('[data-hb-tabs]'), function (box) {
+      if (box._hbt) return; box._hbt = 1;
+      var tabs = box.querySelectorAll('[role="tab"]');
+      Array.prototype.forEach.call(tabs, function (t) {
+        t.addEventListener('click', function () {
+          Array.prototype.forEach.call(tabs, function (u) { var on = u === t; u.setAttribute('aria-selected', on); var pnl = document.getElementById(u.getAttribute('aria-controls')); if (pnl) pnl.hidden = !on; });
+          var cp = box.querySelector('[data-copy-from]'); if (cp) { var pn = document.getElementById(t.getAttribute('aria-controls')); if (pn) cp.setAttribute('data-copy', pn.textContent.replace(/^\$ /gm, '')); }
+        });
+      });
+    });
+  }
+  // docs depth gauge: <nav class="hb-depth" data-hb-depth> … <div class="hb-depth__track"><ol>…</ol><i class="hb-pip hb-depth__crab" data-state="running"></i></div>
+  // Marks the section you are reading, moves the crab to it, and fills empty depth labels (1 m per 48 px of page).
+  function depth(nav, o) {
+    if (nav._hbd) return; nav._hbd = 1; o = o || {};
+    var links = Array.prototype.slice.call(nav.querySelectorAll('a[href^="#"]')), crab = nav.querySelector('.hb-depth__crab'), track = nav.querySelector('.hb-depth__track') || nav;
+    var heads = links.map(function (a) { return document.getElementById(decodeURIComponent(a.getAttribute('href').slice(1))); });
+    var top0 = heads[0] ? heads[0].getBoundingClientRect().top + scrollY : 0;
+    links.forEach(function (a, i) { var d = a.querySelector('.d'); if (d && !d.textContent && heads[i]) d.textContent = Math.max(0, Math.round((heads[i].getBoundingClientRect().top + scrollY - top0) / 48)) + ' m'; });
+    function mark(i) {
+      links.forEach(function (a, j) { if (j === i) a.setAttribute('aria-current', 'true'); else a.removeAttribute('aria-current'); });
+      if (crab && links[i]) { var r = links[i].getBoundingClientRect(), t = track.getBoundingClientRect(); crab.style.transform = 'translateY(' + Math.round(r.top - t.top + r.height / 2 - 7) + 'px)'; }
+    }
+    function spy() {
+      var off = (o.offset || 96), cur = 0;
+      heads.forEach(function (h, i) { if (h && h.getBoundingClientRect().top - off <= 0) cur = i; });
+      if (innerHeight + scrollY >= document.documentElement.scrollHeight - 2) cur = heads.length - 1;
+      mark(cur);
+    }
+    links.forEach(function (a, i) { a.addEventListener('click', function () { setTimeout(function () { mark(i); }, 0); }); });
+    var start = links.findIndex(function (a) { return a.getAttribute('aria-current') === 'true'; });
+    if (start >= 0) mark(start); else spy();
+    if (!o.static && !nav.hasAttribute('data-static')) addEventListener('scroll', spy, { passive: true });
+    addEventListener('resize', function () { var i = links.findIndex(function (a) { return a.getAttribute('aria-current') === 'true'; }); mark(Math.max(0, i)); });
+  }
+  // docs theme switch: <div class="hb-dtheme"><button>deep</button><button>paper</button><button>auto</button></div>
+  // Reflects and sets data-theme on <html> (dark = deep, light = paper; auto follows the system).
+  function bindTheme(root) {
+    Array.prototype.forEach.call(root.querySelectorAll('.hb-dtheme'), function (g) {
+      if (g._hbth) return; g._hbth = 1; var bs = g.querySelectorAll('button'), de = document.documentElement;
+      function show() { var t = de.getAttribute('data-theme-choice') || (de.getAttribute('data-theme') === 'light' ? 'paper' : 'deep'); Array.prototype.forEach.call(bs, function (b) { b.setAttribute('aria-pressed', b.textContent.trim() === t); }); }
+      Array.prototype.forEach.call(bs, function (b) { b.addEventListener('click', function () { var w = b.textContent.trim(); de.setAttribute('data-theme-choice', w); de.setAttribute('data-theme', w === 'paper' ? 'light' : w === 'deep' ? 'dark' : (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark')); show(); }); });
+      show();
+    });
+  }
   function mount(root) {
-    root = root || document; var out = []; bindCopy(root);
+    root = root || document; var out = []; bindCopy(root); bindTabs(root); bindTheme(root);
+    Array.prototype.forEach.call(root.querySelectorAll('[data-hb-depth]'), function (el) { depth(el); });
     Array.prototype.forEach.call(root.querySelectorAll('[data-hb-scene]'), function (el) { if (!el._hb) { el._hb = new Scene(el); out.push(el._hb); } });
     Array.prototype.forEach.call(root.querySelectorAll('[data-hb-anim]'), function (el) { if (!el._hb) el._hb = Player(el, el.dataset.hbAnim, { px: +(el.dataset.px || 4), ground: el.dataset.ground, foot: el.dataset.foot }); });
     return out;
   }
 
-  window.Hermitbox = { Scene: Scene, Player: Player, mount: mount, bindCopy: bindCopy, ANIM: ANIM, TIMES: TIMES, SPRITE: SP, frame: frame, version: '3.1.0' };
+  window.Hermitbox = { Scene: Scene, Player: Player, mount: mount, bindCopy: bindCopy, bindTabs: bindTabs, bindTheme: bindTheme, depth: depth, ANIM: ANIM, TIMES: TIMES, SPRITE: SP, frame: frame, version: '3.1.0' };
 })();
