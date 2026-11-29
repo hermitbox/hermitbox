@@ -123,6 +123,7 @@ Each line records one choice Hermitbox has made and why. A change that makes a n
 - A store's refusal is reported with its HTTP status and S3 error code, so the caller and the node log name the cause.
 - The one-box and image presets include a persistent S3 store (RustFS) beside Postgres, because snapshots and rest need object storage.
 - VM disks are copied only after an orderly stop and a read-only fsck, while holding the VM's lifetime lease. A stopped VM's data is read through a separate file-only guest with no image, network or entrypoint.
+- A fork of a sandbox made from a template comes back with its preview ready, in both SDKs, as the template's own sandbox does (the project's readiness check, then the port exposed), unless it was made stopped; a fork is how a project's version is tried or restored, so it needs its preview the same way.
 
 ## Network and edge
 
