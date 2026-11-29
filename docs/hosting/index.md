@@ -18,7 +18,7 @@ volume and serves Hermitbox on port `8080`, with readiness at `/healthz`.
 | Coolify | A Docker Compose service on your Coolify host | [Host on Coolify](coolify.md) |
 | DigitalOcean | A Droplet with cloud-init, since App Platform has no volumes | [Host on DigitalOcean](digitalocean.md) |
 | Own machine | The release image under systemd from cloud-init, with Docker and its firewall policy | [Host on your own machine](own-machine.md) |
-| Server with root | The server preset: Docker, nftables, systemd units and managed TLS | [Host on a server with root](server.md) |
+| Server with root | The server preset: Docker, nftables, systemd units and, with a domain, managed TLS | [Host on a server with root](server.md) |
 | Any container host | The release image with `docker run` | [Deploy the release image](container.md) |
 
 The templates name the release image by version, `0.2.1`. Render builds the repository

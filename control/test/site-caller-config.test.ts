@@ -19,9 +19,9 @@ function guide(id: string) {
 }
 
 test('every canonical MCP guide supplies its own complete credential environment', () => {
-  for (const page of guides.filter((page) =>
-    page.id.startsWith('integrations/mcp'),
-  )) {
+  const mcp = guides.filter((page) => mcpPages.includes(page.id))
+  expect(mcp.map((page) => page.id).sort()).toEqual([...mcpPages].sort())
+  for (const page of mcp) {
     const block = guide(page.id)
     expect(
       siteMcpConfiguration(block.id, block.language, block.code, environment),
