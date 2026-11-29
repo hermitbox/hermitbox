@@ -31,7 +31,11 @@ impl DockerRuntime {
                 Ok(RuntimeEvent {
                     container_id: actor.id.unwrap_or_default(),
                     action: message.action.unwrap_or_default(),
-                    exit_code: actor.attributes.as_ref().and_then(|a| a.get("exitCode")).and_then(|c| c.parse().ok()),
+                    exit_code: actor
+                        .attributes
+                        .as_ref()
+                        .and_then(|a| a.get("exitCode"))
+                        .and_then(|c| c.parse().ok()),
                     at,
                 })
             })

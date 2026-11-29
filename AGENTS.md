@@ -85,7 +85,9 @@ an API's shapes, another module's enum or limit.
 
 ## Structure
 
-A source file at most about 800 lines, an `impl` block, class or function at most about 600, split
+Code is formatted multi-line and readable: Biome at 80 columns and rustfmt's defaults at 100, so
+one idea goes on one line and nothing is packed to the width. A source file at most about 1250
+lines, an `impl` block, class or function at most about 750 (a Rust function at most 190), split
 by concern before more is added, in its own `Move: …` change in which code moves and nothing else
 does. No file or module called `utils`, `helpers`, `misc`, `common` or `shared`. A file over 50
 lines opens with a doc comment (`//!` in Rust, `/** … */` in TypeScript) saying what it is for and

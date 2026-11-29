@@ -6,8 +6,10 @@ import { installAgentRelease } from '../src/coding-agent-release.ts'
 test.each([
   ['cursor', '2026.11.22-e9042b2'],
   ['crush', 'v0.102.0'],
-])('%s release requests identify hermitbox and reject a different archive', (name, version) => {
-  const fixture = `import io, pathlib, sys, tempfile
+])(
+  '%s release requests identify hermitbox and reject a different archive',
+  (name, version) => {
+    const fixture = `import io, pathlib, sys, tempfile
 from unittest.mock import patch
 script, name, version = sys.argv[1:]
 with tempfile.TemporaryDirectory() as tmp:
@@ -25,6 +27,14 @@ with tempfile.TemporaryDirectory() as tmp:
             raise AssertionError("Expected a digest mismatch")
     assert list(pathlib.Path(tmp).iterdir()) == []
 `
-  const result = Bun.spawnSync(['python3', '-c', fixture, installAgentRelease, name, version])
-  expect(result.exitCode, result.stderr.toString()).toBe(0)
-})
+    const result = Bun.spawnSync([
+      'python3',
+      '-c',
+      fixture,
+      installAgentRelease,
+      name,
+      version,
+    ])
+    expect(result.exitCode, result.stderr.toString()).toBe(0)
+  },
+)

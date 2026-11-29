@@ -20,30 +20,49 @@ export type DiskFiles = {
   mkdir(path: string): Promise<unknown>
 }
 const fdRoot =
-  process.platform === 'linux' ? '/proc/self/fd' : process.platform === 'darwin' ? '/dev/fd' : undefined
+  process.platform === 'linux'
+    ? '/proc/self/fd'
+    : process.platform === 'darwin'
+      ? '/dev/fd'
+      : undefined
 function descriptorPath(fd: number, name = '') {
   if (!fdRoot) throw new Error('Safe local transfers require descriptor paths')
-  return fdRoot + '/' + fd + (name ? '/' + name : '')
+  return `${fdRoot}/${fd}${name ? `/${name}` : ''}`
 }
 async function directory(path: string, create = false) {
   path = resolve(path)
-  let file = await open(parse(path).root, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW)
+  let file = await open(
+    parse(path).root,
+    constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW,
+  )
   try {
-    for (const part of path.slice(parse(path).root.length).split(sep).filter(Boolean)) {
+    for (const part of path
+      .slice(parse(path).root.length)
+      .split(sep)
+      .filter(Boolean)) {
       const child = descriptorPath(file.fd, part)
       if (create)
         await mkdir(child).catch((error: NodeJS.ErrnoException) => {
           if (error.code !== 'EEXIST') throw error
         })
-      const next = await open(child, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW)
+      const next = await open(
+        child,
+        constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW,
+      )
       await file.close()
       file = next
     }
     return file
   } catch (error) {
     await file.close()
-    if (error instanceof Error && 'code' in error && ['ELOOP', 'ENOTDIR'].includes(String(error.code)))
-      throw new Error('Local transfers refuse symlinks and non-directory parents')
+    if (
+      error instanceof Error &&
+      'code' in error &&
+      ['ELOOP', 'ENOTDIR'].includes(String(error.code))
+    )
+      throw new Error(
+        'Local transfers refuse symlinks and non-directory parents',
+      )
     throw error
   }
 }
@@ -73,7 +92,10 @@ async function output(path: string) {
   try {
     const file = await open(
       descriptorPath(parent.fd, parse(path).base),
-      constants.O_WRONLY | constants.O_CREAT | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+      constants.O_WRONLY |
+        constants.O_CREAT |
+        constants.O_NOFOLLOW |
+        constants.O_NONBLOCK,
       0o600,
     )
     if (!(await file.stat()).isFile()) {
@@ -86,7 +108,12 @@ async function output(path: string) {
     await parent.close()
   }
 }
-export async function upload(files: DiskFiles, local: string, remote: string, onProgress?: Progress) {
+export async function upload(
+  files: DiskFiles,
+  local: string,
+  remote: string,
+  onProgress?: Progress,
+) {
   const file = await input(local)
   const total = (await file.stat()).size
   let bytes = 0
@@ -116,7 +143,9 @@ export async function download(
   const file = await output(local)
   let bytes = 0
   const source = Readable.fromWeb(
-    (await files.readStream(remote)) as unknown as import('node:stream/web').ReadableStream,
+    (await files.readStream(
+      remote,
+    )) as unknown as import('node:stream/web').ReadableStream,
   )
   try {
     for await (const chunk of source) {
@@ -145,8 +174,13 @@ export async function downloadTree(
     const held = await directory(destination, true)
     await held.close()
     for (const entry of await files.list(source)) {
-      if (++count > SDK_DEFAULTS.archiveEntries) throw new Error('Archive exceeds entry budget')
-      if (!entry.name || ['.', '..'].includes(entry.name) || /[/\\\0]/.test(entry.name))
+      if (++count > SDK_DEFAULTS.archiveEntries)
+        throw new Error('Archive exceeds entry budget')
+      if (
+        !entry.name ||
+        ['.', '..'].includes(entry.name) ||
+        /[/\\\0]/.test(entry.name)
+      )
         throw new Error('Unsafe remote directory entry')
       const path = `${source}/${entry.name}`,
         target = join(destination, entry.name)
@@ -156,10 +190,12 @@ export async function downloadTree(
         await download(files, path, target, (current) => {
           bytes += current - previous
           previous = current
-          if (bytes > SDK_DEFAULTS.archiveBytes) throw new Error('Archive exceeds byte budget')
+          if (bytes > SDK_DEFAULTS.archiveBytes)
+            throw new Error('Archive exceeds byte budget')
           onProgress?.(bytes)
         })
-      } else throw new Error('Directory transfers refuse links and special files')
+      } else
+        throw new Error('Directory transfers refuse links and special files')
     }
   }
   await visit(remote, local)
@@ -167,7 +203,13 @@ export async function downloadTree(
 async function* entries(
   root: string,
   prefix = '',
-): AsyncGenerator<{ path: string; local: string; directory: boolean; size: number; mode: number }> {
+): AsyncGenerator<{
+  path: string
+  local: string
+  directory: boolean
+  size: number
+  mode: number
+}> {
   const held = await directory(join(root, prefix))
   try {
     for (const name of await readdir(descriptorPath(held.fd))) {
@@ -176,7 +218,13 @@ async function* entries(
       const info = await lstat(descriptorPath(held.fd, name))
       if (!info.isDirectory() && !info.isFile())
         throw new Error('Directory transfers refuse links and special files')
-      yield { path, local, directory: info.isDirectory(), size: info.size, mode: info.mode & 0o777 }
+      yield {
+        path,
+        local,
+        directory: info.isDirectory(),
+        size: info.size,
+        mode: info.mode & 0o777,
+      }
       if (info.isDirectory()) yield* entries(root, path)
     }
   } finally {
@@ -232,13 +280,19 @@ export async function uploadDir(
     archive.destroy(undefined)
   }
 }
-export async function downloadDir(stream: ReadableStream<Uint8Array>, local: string, onProgress?: Progress) {
+export async function downloadDir(
+  stream: ReadableStream<Uint8Array>,
+  local: string,
+  onProgress?: Progress,
+) {
   local = await localPath(local)
   const root = await directory(local, true)
   await root.close()
   const archive = extract()
   let bytes = 0
-  const source = Readable.fromWeb(stream as unknown as import('node:stream/web').ReadableStream)
+  const source = Readable.fromWeb(
+    stream as unknown as import('node:stream/web').ReadableStream,
+  )
   source.on('data', (chunk: Buffer) => {
     bytes += chunk.length
     if (bytes > SDK_DEFAULTS.archiveBytes) {
@@ -257,7 +311,8 @@ export async function downloadDir(stream: ReadableStream<Uint8Array>, local: str
   const modes: { path: string; mode: number }[] = []
   try {
     for await (const entry of archive) {
-      if (++count > SDK_DEFAULTS.archiveEntries) throw new Error('Archive exceeds entry budget')
+      if (++count > SDK_DEFAULTS.archiveEntries)
+        throw new Error('Archive exceeds entry budget')
       const { name, type } = entry.header
       if (
         name.startsWith('/') ||
@@ -276,7 +331,8 @@ export async function downloadDir(stream: ReadableStream<Uint8Array>, local: str
         const file = await output(path)
         try {
           for await (const chunk of entry) {
-            if (!(chunk instanceof Uint8Array)) throw new Error('Invalid archive data')
+            if (!(chunk instanceof Uint8Array))
+              throw new Error('Invalid archive data')
             await file.writeFile(chunk)
           }
           await file.chmod((entry.header.mode ?? 0o600) & 0o777)
@@ -328,11 +384,19 @@ export async function sync(files: DiskFiles, local: string, remote: string) {
         hash ===
         (await digest(
           Readable.fromWeb(
-            (await files.readStream(path)) as unknown as import('node:stream/web').ReadableStream,
+            (await files.readStream(
+              path,
+            )) as unknown as import('node:stream/web').ReadableStream,
           ),
         ))
     } catch (error) {
-      if (!(error instanceof Error && 'status' in error && error.status === StatusCodes.NOT_FOUND))
+      if (
+        !(
+          error instanceof Error &&
+          'status' in error &&
+          error.status === StatusCodes.NOT_FOUND
+        )
+      )
         throw error
     }
     if (same) unchanged.push(entry.path)

@@ -50,22 +50,31 @@ export async function deliver(
 ): Promise<number> {
   const target = new URL(url)
   const host = target.hostname.replace(/^\[|\]$/g, '')
-  if (!['http:', 'https:'].includes(target.protocol) || target.username || target.password || target.hash)
+  if (
+    !['http:', 'https:'].includes(target.protocol) ||
+    target.username ||
+    target.password ||
+    target.hash
+  )
     throw new Error('Invalid webhook destination')
   const signal = AbortSignal.timeout(10 * SECOND_MS)
   const addresses = await Promise.race([
     lookup(host, { all: true, verbatim: true }),
     new Promise<never>((_, reject) =>
-      signal.addEventListener('abort', () => reject(signal.reason), { once: true }),
+      signal.addEventListener('abort', () => reject(signal.reason), {
+        once: true,
+      }),
     ),
   ])
   signal.throwIfAborted()
   if (
     !addresses.length ||
-    (!operatorHosts.includes(host) && addresses.some((a) => !publicAddress(a.address)))
+    (!operatorHosts.includes(host) &&
+      addresses.some((a) => !publicAddress(a.address)))
   )
     throw new Error('Webhook requires public addresses')
-  const pinned = addresses.find((address) => address.family === 4) ?? addresses[0]
+  const pinned =
+    addresses.find((address) => address.family === 4) ?? addresses[0]
   if (!pinned) throw new Error('No destination')
   return new Promise((resolve, reject) => {
     const request = (target.protocol === 'https:' ? https : http)(

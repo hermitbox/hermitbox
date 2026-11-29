@@ -39,14 +39,25 @@ use tokio::{
 use tokio_util::sync::CancellationToken;
 
 fn lock(path: &std::path::Path) -> File {
-    let file = OpenOptions::new().read(true).write(true).create(true).truncate(false).mode(0o600).open(path).unwrap();
+    let file = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .mode(0o600)
+        .open(path)
+        .unwrap();
     rustix::fs::flock(&file, rustix::fs::FlockOperation::NonBlockingLockExclusive).unwrap();
     file
 }
 
 fn occupied(observer: &File) {
     assert_eq!(
-        rustix::fs::flock(observer, rustix::fs::FlockOperation::NonBlockingLockExclusive).unwrap_err(),
+        rustix::fs::flock(
+            observer,
+            rustix::fs::FlockOperation::NonBlockingLockExclusive
+        )
+        .unwrap_err(),
         rustix::io::Errno::WOULDBLOCK
     );
 }
@@ -92,10 +103,19 @@ fn agent(public: String, calls: Arc<AtomicUsize>) -> Router {
                 let public = public.clone();
                 let count = calls.clone();
                 async move {
-                    let token = request.headers()["authorization"].to_str().unwrap().strip_prefix("Bearer ").unwrap();
-                    let claims =
-                        hermitbox_agent::auth::verify(token, &public, "one", 7, crate::clock::now().unix_timestamp())
-                            .unwrap();
+                    let token = request.headers()["authorization"]
+                        .to_str()
+                        .unwrap()
+                        .strip_prefix("Bearer ")
+                        .unwrap();
+                    let claims = hermitbox_agent::auth::verify(
+                        token,
+                        &public,
+                        "one",
+                        7,
+                        crate::clock::now().unix_timestamp(),
+                    )
+                    .unwrap();
                     assert_eq!(claims.scope, Scope::Sandbox);
                     assert_eq!(request.uri().query(), Some("path=name%26path%3Dother"));
                     count.fetch_add(1, Ordering::SeqCst);
@@ -113,14 +133,21 @@ fn agent(public: String, calls: Arc<AtomicUsize>) -> Router {
 }
 
 async fn fixture() -> Fixture {
-    let root = tempfile::Builder::new().permissions(fs::Permissions::from_mode(0o700)).tempdir().unwrap();
+    let root = tempfile::Builder::new()
+        .permissions(fs::Permissions::from_mode(0o700))
+        .tempdir()
+        .unwrap();
     let path = root.path().join("worker.sock");
     let uid = rustix::process::geteuid().as_raw();
     let endpoint = Endpoint::bind(&path, uid).await.unwrap();
     let (owner, lifetime) = tokio::net::UnixStream::pair().unwrap();
     let lease_path = root.path().join("data.lock");
     let compute = lock(&root.path().join("compute.lock"));
-    let observer = OpenOptions::new().read(true).write(true).open(root.path().join("compute.lock")).unwrap();
+    let observer = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(root.path().join("compute.lock"))
+        .unwrap();
     let (authority, retired) = Authority::watch(lifetime, uid, async move {
         drop(compute);
         Ok(())
@@ -130,7 +157,9 @@ async fn fixture() -> Fixture {
     let runtime = Arc::new(FakeRuntime::new());
     let (key, encoded) = SigningKey::generate().unwrap();
     let calls = Arc::new(AtomicUsize::new(0));
-    let listener = tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+    let listener = tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))
+        .await
+        .unwrap();
     let address = listener.local_addr().unwrap();
     let app = agent(key.public_key(), calls.clone());
     let agent = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
@@ -143,20 +172,34 @@ async fn fixture() -> Fixture {
         let started = cleanup_started.clone();
         let gate = cleanup_gate.clone();
         let key = SigningKey::from_encoded(&encoded).unwrap();
-        Service::new(address, key, (request.sandbox, request.epoch), Duration::from_secs(1), async move {
-            started.notify_one();
-            let _finish = gate.acquire().await.unwrap();
-            drop(lease);
-            Ok(())
-        })
+        Service::new(
+            address,
+            key,
+            (request.sandbox, request.epoch),
+            Duration::from_secs(1),
+            async move {
+                started.notify_one();
+                let _finish = gate.acquire().await.unwrap();
+                drop(lease);
+                Ok(())
+            },
+        )
     }));
     let sessions = sessions::Sessions::new(runtime.clone(), authority);
     let app = sessions::app(sessions.clone()).merge(file_operations::router(sessions));
     let cancel = CancellationToken::new();
     let server = tokio::spawn(http::serve(endpoint, app, cancel.clone()));
-    let client = Client { socket: path, uid, timeout: Duration::from_secs(1) };
+    let client = Client {
+        socket: path,
+        uid,
+        timeout: Duration::from_secs(1),
+    };
     let files = client.files(request(root.path())).await.unwrap();
-    let data_observer = OpenOptions::new().read(true).write(true).open(root.path().join("data.lock")).unwrap();
+    let data_observer = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(root.path().join("data.lock"))
+        .unwrap();
     occupied(&data_observer);
     Fixture {
         _root: root,
@@ -176,9 +219,23 @@ async fn fixture() -> Fixture {
 }
 
 async fn finish(fixture: Fixture) {
-    assert_eq!(fixture.runtime.calls.lock().unwrap().iter().filter(|call| call.starts_with("files ")).count(), 1);
+    assert_eq!(
+        fixture
+            .runtime
+            .calls
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|call| call.starts_with("files "))
+            .count(),
+        1
+    );
     fixture.cancel.cancel();
-    timeout(Duration::from_secs(2), fixture.server).await.unwrap().unwrap().unwrap();
+    timeout(Duration::from_secs(2), fixture.server)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
     fixture.agent.abort();
 }
 
@@ -186,16 +243,33 @@ async fn finish(fixture: Fixture) {
 async fn owner_loss_retires_an_unread_file_stream_and_its_real_backend_lease() {
     let mut fixture = fixture().await;
     let files = fixture.files.take().unwrap();
-    let response = files.request(Operation::Read, "unread", http_client::empty()).await.unwrap();
+    let response = files
+        .request(Operation::Read, "unread", http_client::empty())
+        .await
+        .unwrap();
     occupied(&fixture.observer);
     drop(fixture.owner.take());
-    timeout(Duration::from_secs(2), fixture.started.notified()).await.unwrap();
+    timeout(Duration::from_secs(2), fixture.started.notified())
+        .await
+        .unwrap();
     occupied(&fixture.observer);
     occupied(&fixture.data_observer);
     fixture.finishing.add_permits(1);
-    timeout(Duration::from_secs(2), &mut fixture.retired).await.unwrap().unwrap().unwrap();
-    rustix::fs::flock(&fixture.observer, rustix::fs::FlockOperation::NonBlockingLockExclusive).unwrap();
-    rustix::fs::flock(&fixture.data_observer, rustix::fs::FlockOperation::NonBlockingLockExclusive).unwrap();
+    timeout(Duration::from_secs(2), &mut fixture.retired)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    rustix::fs::flock(
+        &fixture.observer,
+        rustix::fs::FlockOperation::NonBlockingLockExclusive,
+    )
+    .unwrap();
+    rustix::fs::flock(
+        &fixture.data_observer,
+        rustix::fs::FlockOperation::NonBlockingLockExclusive,
+    )
+    .unwrap();
     drop(response);
     drop(files);
     finish(fixture).await;
@@ -205,7 +279,10 @@ async fn owner_loss_retires_an_unread_file_stream_and_its_real_backend_lease() {
 async fn streamed_file_close_remains_owned_after_its_caller_is_cancelled() {
     let mut fixture = fixture().await;
     let files = fixture.files.take().unwrap();
-    let bytes: Vec<u8> = (0..=u8::MAX).cycle().take(http::MAX_CONTROL_BYTES + 1).collect();
+    let bytes: Vec<u8> = (0..=u8::MAX)
+        .cycle()
+        .take(http::MAX_CONTROL_BYTES + 1)
+        .collect();
     let payload = bytes.clone();
     // The body arrives after the client's one-second deadline: only connection setup is bounded.
     let delayed = stream::once(async move {
@@ -213,23 +290,40 @@ async fn streamed_file_close_remains_owned_after_its_caller_is_cancelled() {
         Ok::<_, std::io::Error>(hyper::body::Frame::data(bytes::Bytes::from(payload)))
     });
     let response = files
-        .request(Operation::Write, "name&path=other", BodyExt::boxed(http_body_util::StreamBody::new(delayed)))
+        .request(
+            Operation::Write,
+            "name&path=other",
+            BodyExt::boxed(http_body_util::StreamBody::new(delayed)),
+        )
         .await
         .unwrap();
     assert_eq!(response.status(), hyper::StatusCode::OK);
-    assert_eq!(http_client::read_body(response, bytes.len()).await.unwrap().as_ref(), bytes);
+    assert_eq!(
+        http_client::read_body(response, bytes.len())
+            .await
+            .unwrap()
+            .as_ref(),
+        bytes
+    );
     assert_eq!(fixture.calls.load(Ordering::SeqCst), 1);
     let close = tokio::spawn(files.close());
-    timeout(Duration::from_secs(2), fixture.started.notified()).await.unwrap();
+    timeout(Duration::from_secs(2), fixture.started.notified())
+        .await
+        .unwrap();
     close.abort();
     assert!(close.await.unwrap_err().is_cancelled());
     occupied(&fixture.data_observer);
     fixture.finishing.add_permits(1);
     timeout(Duration::from_secs(2), async {
         loop {
-            match rustix::fs::flock(&fixture.data_observer, rustix::fs::FlockOperation::NonBlockingLockExclusive) {
+            match rustix::fs::flock(
+                &fixture.data_observer,
+                rustix::fs::FlockOperation::NonBlockingLockExclusive,
+            ) {
                 Ok(()) => break,
-                Err(error) if error == rustix::io::Errno::WOULDBLOCK => tokio::task::yield_now().await,
+                Err(error) if error == rustix::io::Errno::WOULDBLOCK => {
+                    tokio::task::yield_now().await
+                }
                 Err(error) => panic!("{error}"),
             }
         }
@@ -237,6 +331,10 @@ async fn streamed_file_close_remains_owned_after_its_caller_is_cancelled() {
     .await
     .unwrap();
     drop(fixture.owner.take());
-    timeout(Duration::from_secs(2), &mut fixture.retired).await.unwrap().unwrap().unwrap();
+    timeout(Duration::from_secs(2), &mut fixture.retired)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
     finish(fixture).await;
 }

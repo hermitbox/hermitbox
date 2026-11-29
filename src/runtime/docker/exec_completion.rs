@@ -15,7 +15,9 @@ use tokio::io::{AsyncWrite, AsyncWriteExt};
 
 /// Starts and failed-exec retirement serialize only their mutations, never an exec's lifetime.
 #[derive(Clone, Default)]
-pub(super) struct Starts(std::sync::Arc<std::sync::Mutex<HashMap<String, std::sync::Weak<tokio::sync::Mutex<()>>>>>);
+pub(super) struct Starts(
+    std::sync::Arc<std::sync::Mutex<HashMap<String, std::sync::Weak<tokio::sync::Mutex<()>>>>>,
+);
 impl Starts {
     pub(super) async fn lock(&self, id: &str) -> tokio::sync::OwnedMutexGuard<()> {
         let lock = {
@@ -54,24 +56,36 @@ impl Session {
         start: OffsetDateTime,
         starts: Starts,
     ) -> Result<Self, RuntimeError> {
-        let (key, input) =
-            Key::fresh().map_err(|_| RuntimeError::Other("exec completion key generation failed".into()))?;
+        let (key, input) = Key::fresh()
+            .map_err(|_| RuntimeError::Other("exec completion key generation failed".into()))?;
         Ok(Self {
             key,
             input,
             tail: Vec::new(),
-            retirement: Some(Target { docker, container: container.into(), start, starts }),
+            retirement: Some(Target {
+                docker,
+                container: container.into(),
+                start,
+                starts,
+            }),
             offered: false,
         })
     }
-    pub(super) async fn deliver(&mut self, input: &mut (impl AsyncWrite + Unpin)) -> std::io::Result<()> {
+    pub(super) async fn deliver(
+        &mut self,
+        input: &mut (impl AsyncWrite + Unpin),
+    ) -> std::io::Result<()> {
         // Even a failed write may have handed it over whole.
         self.offered = true;
         input.write_all(&self.input).await?;
         self.input.fill(0);
         input.shutdown().await
     }
-    pub(super) async fn establish<S>(&mut self, output: &mut S, input: &mut (impl AsyncWrite + Unpin)) -> bool
+    pub(super) async fn establish<S>(
+        &mut self,
+        output: &mut S,
+        input: &mut (impl AsyncWrite + Unpin),
+    ) -> bool
     where
         S: futures_util::Stream<Item = Result<LogOutput, bollard::errors::Error>> + Unpin,
     {
@@ -92,7 +106,11 @@ impl Session {
             true
         })
         .await;
-        matches!(established, Ok(true)) && matches!(tokio::time::timeout(QUICK, self.deliver(input)).await, Ok(Ok(())))
+        matches!(established, Ok(true))
+            && matches!(
+                tokio::time::timeout(QUICK, self.deliver(input)).await,
+                Ok(Ok(()))
+            )
     }
     pub(super) fn stderr(&mut self, bytes: &[u8]) -> bytes::Bytes {
         self.tail.extend_from_slice(bytes);
@@ -123,7 +141,10 @@ impl Session {
             && count != 0
         {
             // The stream can replay the retained suffix after draining its live queue.
-            let _ = live.try_send(LogChunk { stream: LogStream::Stderr, bytes: stderr.slice(..count) });
+            let _ = live.try_send(LogChunk {
+                stream: LogStream::Stderr,
+                bytes: stderr.slice(..count),
+            });
         }
         true
     }
@@ -161,8 +182,19 @@ impl Drop for Session {
 
 /// Failed private transports retire only the exact start they served, using this same
 /// serialized, single-submission engine authority as exec completion.
-pub(super) async fn retire_container(docker: Docker, container: String, start: OffsetDateTime, starts: Starts) -> bool {
-    retire(Target { docker, container, start, starts }).await
+pub(super) async fn retire_container(
+    docker: Docker,
+    container: String,
+    start: OffsetDateTime,
+    starts: Starts,
+) -> bool {
+    retire(Target {
+        docker,
+        container,
+        start,
+        starts,
+    })
+    .await
 }
 
 // Docker exposes exec inspection, but no exec wait endpoint. Avoid a 20 ms quantization after EOF.
@@ -182,18 +214,24 @@ where
 {
     while let Some(item) = output.next().await {
         let item = match item.map_err(map_err)? {
-            LogOutput::StdErr { message } if completion.is_some() => {
-                LogOutput::StdErr { message: completion.as_mut().unwrap().stderr(&message) }
-            }
+            LogOutput::StdErr { message } if completion.is_some() => LogOutput::StdErr {
+                message: completion.as_mut().unwrap().stderr(&message),
+            },
             other => other,
         };
         let (buffer, truncated, stream, bytes) = match item {
-            LogOutput::StdOut { message } => {
-                (&mut result.stdout, &mut result.stdout_truncated, LogStream::Stdout, message)
-            }
-            LogOutput::StdErr { message } => {
-                (&mut result.stderr, &mut result.stderr_truncated, LogStream::Stderr, message)
-            }
+            LogOutput::StdOut { message } => (
+                &mut result.stdout,
+                &mut result.stdout_truncated,
+                LogStream::Stdout,
+                message,
+            ),
+            LogOutput::StdErr { message } => (
+                &mut result.stderr,
+                &mut result.stderr_truncated,
+                LogStream::Stderr,
+                message,
+            ),
             _ => continue,
         };
         let room = max_output.saturating_sub(buffer.len());
@@ -201,7 +239,14 @@ where
         *truncated |= bytes.len() > room;
         if let Some(live) = &live {
             for chunk in bytes[..bytes.len().min(room)].chunks(crate::protocol::EXEC_CHUNK_BYTES) {
-                if live.send(LogChunk { stream, bytes: bytes::Bytes::copy_from_slice(chunk) }).await.is_err() {
+                if live
+                    .send(LogChunk {
+                        stream,
+                        bytes: bytes::Bytes::copy_from_slice(chunk),
+                    })
+                    .await
+                    .is_err()
+                {
                     break;
                 }
             }
@@ -233,28 +278,42 @@ const LAST_ASK: Duration = Duration::from_secs(5);
 
 impl Owned {
     pub(super) async fn run(self) -> Result<ExecOutput, RuntimeError> {
-        let Self { docker, exec_id, mut session, setup, limit, max_output, live } = self;
+        let Self {
+            docker,
+            exec_id,
+            mut session,
+            setup,
+            limit,
+            max_output,
+            live,
+        } = self;
         let bound = tokio::time::Instant::now() + limit;
-        let options = StartExecOptions { detach: false, tty: false, output_capacity: None };
-        // A start that fails delivers no key, and without one the supervisor runs nothing.
-        let (mut output, mut input) = match quick("start exec", docker.start_exec(&exec_id, Some(options))).await {
-            Ok(StartExecResults::Attached { output, input }) => (output, input),
-            Ok(StartExecResults::Detached) => {
-                session.release();
-                return Err(RuntimeError::Other("exec started detached".into()));
-            }
-            Err(problem) => {
-                session.release();
-                return Err(problem);
-            }
+        let options = StartExecOptions {
+            detach: false,
+            tty: false,
+            output_capacity: None,
         };
+        // A start that fails delivers no key, and without one the supervisor runs nothing.
+        let (mut output, mut input) =
+            match quick("start exec", docker.start_exec(&exec_id, Some(options))).await {
+                Ok(StartExecResults::Attached { output, input }) => (output, input),
+                Ok(StartExecResults::Detached) => {
+                    session.release();
+                    return Err(RuntimeError::Other("exec started detached".into()));
+                }
+                Err(problem) => {
+                    session.release();
+                    return Err(problem);
+                }
+            };
         let established = session.establish(&mut output, &mut input).await;
         drop(input);
         drop(setup);
         if !established && !session.offered {
             session.release();
             return Err(RuntimeError::Other(
-                "the exec's supervisor did not start, so it was never given a command to run".into(),
+                "the exec's supervisor did not start, so it was never given a command to run"
+                    .into(),
             ));
         }
         watch(&docker, &exec_id, output, session, bound, max_output, live).await
@@ -311,7 +370,9 @@ where
         (streamed, exit)
     };
     drop(output);
-    let mut session = completion.take().expect("output collection keeps the session");
+    let mut session = completion
+        .take()
+        .expect("output collection keeps the session");
     let code = match exit {
         Ok(Some(code)) => code,
         // Still running past its bound: the supervisor never finished retiring the command.
@@ -326,15 +387,24 @@ where
         return Err(unheard(&problem));
     }
     result.exit_code = code;
-    if session.complete(&mut result, max_output, &live) { Ok(result) } else { Err(session.failed().await) }
+    if session.complete(&mut result, max_output, &live) {
+        Ok(result)
+    } else {
+        Err(session.failed().await)
+    }
 }
 
 /// Live output through a forwarder of its own, which can be let go of when the client it waits on
 /// stops reading; the client's stream then sends what it missed from the result.
 fn relay(
     live: Option<tokio::sync::mpsc::Sender<LogChunk>>,
-) -> (Option<tokio::sync::mpsc::Sender<LogChunk>>, Option<tokio::task::JoinHandle<()>>) {
-    let Some(live) = live else { return (None, None) };
+) -> (
+    Option<tokio::sync::mpsc::Sender<LogChunk>>,
+    Option<tokio::task::JoinHandle<()>>,
+) {
+    let Some(live) = live else {
+        return (None, None);
+    };
     let (relay, mut queued) = tokio::sync::mpsc::channel::<LogChunk>(1);
     let forwarding = tokio::spawn(async move {
         while let Some(chunk) = queued.recv().await {
@@ -382,27 +452,50 @@ fn unheard(problem: &dyn std::fmt::Display) -> RuntimeError {
 async fn retire(target: Target) -> bool {
     let _generation = target.starts.lock(&target.container).await;
     tokio::time::timeout(Duration::from_secs(5), async move {
-        let current = match target.docker.inspect_container(&target.container, None).await {
+        let current = match target
+            .docker
+            .inspect_container(&target.container, None)
+            .await
+        {
             Ok(info) => info.state,
             Err(error) => return matches!(map_err(error), RuntimeError::NotFound(_)),
         };
         let Some(current) = current else {
             return false;
         };
-        if current.started_at.as_deref().and_then(|start| parse_time(Some(start))) != Some(target.start) {
+        if current
+            .started_at
+            .as_deref()
+            .and_then(|start| parse_time(Some(start)))
+            != Some(target.start)
+        {
             // A replacement start already retired the original gVisor kernel and descendants.
-            return current.started_at.as_deref().and_then(|start| parse_time(Some(start))).is_some();
+            return current
+                .started_at
+                .as_deref()
+                .and_then(|start| parse_time(Some(start)))
+                .is_some();
         }
         if matches!(
             current.status,
-            Some(bollard::models::ContainerStateStatusEnum::EXITED | bollard::models::ContainerStateStatusEnum::DEAD)
+            Some(
+                bollard::models::ContainerStateStatusEnum::EXITED
+                    | bollard::models::ContainerStateStatusEnum::DEAD
+            )
         ) {
             return true;
         }
         let options = KillContainerOptionsBuilder::new().signal("SIGKILL").build();
-        let _ = target.docker.kill_container(&target.container, Some(options)).await;
+        let _ = target
+            .docker
+            .kill_container(&target.container, Some(options))
+            .await;
         loop {
-            match target.docker.inspect_container(&target.container, None).await {
+            match target
+                .docker
+                .inspect_container(&target.container, None)
+                .await
+            {
                 Ok(info)
                     if info.state.as_ref().is_some_and(|state| {
                         matches!(
@@ -447,18 +540,33 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("engine.sock");
         let _listener = std::os::unix::net::UnixListener::bind(&path).unwrap();
-        let docker = Docker::connect_with_unix(path.to_str().unwrap(), 2, bollard::API_DEFAULT_VERSION).unwrap();
-        let mut session = Session::new(docker, "owned", OffsetDateTime::now_utc(), Starts::default()).unwrap();
+        let docker =
+            Docker::connect_with_unix(path.to_str().unwrap(), 2, bollard::API_DEFAULT_VERSION)
+                .unwrap();
+        let mut session = Session::new(
+            docker,
+            "owned",
+            OffsetDateTime::now_utc(),
+            Starts::default(),
+        )
+        .unwrap();
         let mut tail = b"visible tail".to_vec();
         session.key.write(&mut tail, 0, false).unwrap();
         assert!(session.stderr(&tail).is_empty());
-        let mut result = ExecOutput { stderr: b"prior".to_vec(), exit_code: Some(0), ..Default::default() };
+        let mut result = ExecOutput {
+            stderr: b"prior".to_vec(),
+            exit_code: Some(0),
+            ..Default::default()
+        };
         let (live, mut chunks) = tokio::sync::mpsc::channel(2);
         assert!(session.complete(&mut result, 6, &Some(live)));
         assert_eq!(result.stderr, b"priorv");
         assert!(result.stderr_truncated);
         assert_eq!(chunks.try_recv().unwrap().bytes.as_ref(), b"v");
-        assert!(chunks.try_recv().is_err(), "no retained bytes may exceed the stream's room");
+        assert!(
+            chunks.try_recv().is_err(),
+            "no retained bytes may exceed the stream's room"
+        );
     }
     /// One exec's engine: its inspection fails `failures` times, then says it runs while `running`
     /// holds and otherwise that it exited with `code`; its container runs until it is killed.
@@ -477,7 +585,10 @@ mod tests {
             let dir = tempfile::tempdir().unwrap();
             let path = dir.path().join("engine.sock");
             let listener = tokio::net::UnixListener::bind(&path).unwrap();
-            let (kills, running) = (Arc::new(AtomicUsize::new(0)), Arc::new(std::sync::atomic::AtomicBool::new(false)));
+            let (kills, running) = (
+                Arc::new(AtomicUsize::new(0)),
+                Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            );
             let inspections = Arc::new(AtomicUsize::new(0));
             let (killed, runs, inspected) = (kills.clone(), running.clone(), inspections.clone());
             let start = OffsetDateTime::now_utc();
@@ -505,7 +616,9 @@ mod tests {
                     } else {
                         bollard::models::ContainerStateStatusEnum::EXITED
                     };
-                    let started = start.format(&time::format_description::well_known::Rfc3339).unwrap();
+                    let started = start
+                        .format(&time::format_description::well_known::Rfc3339)
+                        .unwrap();
                     Json(bollard::models::ContainerInspectResponse {
                         state: Some(bollard::models::ContainerState {
                             status: Some(status),
@@ -518,8 +631,18 @@ mod tests {
                 }
             }));
             let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-            let docker = Docker::connect_with_unix(path.to_str().unwrap(), 2, bollard::API_DEFAULT_VERSION).unwrap();
-            Self { kills, inspections, running, docker, start, server, _dir: dir }
+            let docker =
+                Docker::connect_with_unix(path.to_str().unwrap(), 2, bollard::API_DEFAULT_VERSION)
+                    .unwrap();
+            Self {
+                kills,
+                inspections,
+                running,
+                docker,
+                start,
+                server,
+                _dir: dir,
+            }
         }
 
         fn session(&self) -> Session {
@@ -555,7 +678,9 @@ mod tests {
     }
 
     fn stderr(message: Vec<u8>) -> Result<LogOutput, bollard::errors::Error> {
-        Ok(LogOutput::StdErr { message: message.into() })
+        Ok(LogOutput::StdErr {
+            message: message.into(),
+        })
     }
 
     #[tokio::test]
@@ -564,9 +689,16 @@ mod tests {
         let session = engine.session();
         let mut footer = b"done".to_vec();
         session.key.write(&mut footer, 0, false).unwrap();
-        let result = engine.watch(session, futures_util::stream::iter([stderr(footer)]), Duration::from_secs(10));
+        let result = engine.watch(
+            session,
+            futures_util::stream::iter([stderr(footer)]),
+            Duration::from_secs(10),
+        );
         let result = result.await.unwrap();
-        assert_eq!((result.exit_code, result.stderr.as_slice()), (Some(0), b"done".as_slice()));
+        assert_eq!(
+            (result.exit_code, result.stderr.as_slice()),
+            (Some(0), b"done".as_slice())
+        );
         assert_eq!(engine.kills.load(Ordering::SeqCst), 0);
     }
 
@@ -585,7 +717,17 @@ mod tests {
         });
         // The bound is already past and the in-process engine has not serviced a request yet.
         let bound = tokio::time::Instant::now() - DRAIN;
-        let result = watch(&engine.docker, "exec", Box::pin(output), session, bound, 1024, None).await.unwrap();
+        let result = watch(
+            &engine.docker,
+            "exec",
+            Box::pin(output),
+            session,
+            bound,
+            1024,
+            None,
+        )
+        .await
+        .unwrap();
         assert_eq!(result.exit_code, Some(7));
         assert_eq!(result.stderr, b"last line\n");
         assert_eq!(engine.kills.load(Ordering::SeqCst), 0);
@@ -599,20 +741,29 @@ mod tests {
         let mut footer = Vec::new();
         session.key.write(&mut footer, 0, false).unwrap();
         let (finish, output) = tokio::sync::oneshot::channel();
-        let output = Box::pin(futures_util::stream::once(async { stderr(output.await.unwrap()) }));
-        let (result, ()) = tokio::join!(engine.watch(session, output, Duration::from_secs(10)), async {
-            tokio::time::timeout(Duration::from_secs(2), async {
-                while engine.inspections.load(Ordering::SeqCst) == 0 {
-                    tokio::time::sleep(Duration::from_millis(1)).await;
-                }
-            })
-            .await
-            .expect("the running exec was inspected");
-            tokio::time::sleep(Duration::from_millis(80)).await;
-            assert_eq!(engine.inspections.load(Ordering::SeqCst), 1, "open output allows slow inspection");
-            engine.running.store(false, Ordering::SeqCst);
-            finish.send(footer).unwrap();
-        });
+        let output = Box::pin(futures_util::stream::once(async {
+            stderr(output.await.unwrap())
+        }));
+        let (result, ()) = tokio::join!(
+            engine.watch(session, output, Duration::from_secs(10)),
+            async {
+                tokio::time::timeout(Duration::from_secs(2), async {
+                    while engine.inspections.load(Ordering::SeqCst) == 0 {
+                        tokio::time::sleep(Duration::from_millis(1)).await;
+                    }
+                })
+                .await
+                .expect("the running exec was inspected");
+                tokio::time::sleep(Duration::from_millis(80)).await;
+                assert_eq!(
+                    engine.inspections.load(Ordering::SeqCst),
+                    1,
+                    "open output allows slow inspection"
+                );
+                engine.running.store(false, Ordering::SeqCst);
+                finish.send(footer).unwrap();
+            }
+        );
         assert_eq!(result.unwrap().exit_code, Some(0));
         assert_eq!(engine.kills.load(Ordering::SeqCst), 0);
     }
@@ -623,16 +774,32 @@ mod tests {
         let session = engine.session();
         let mut footer = Vec::new();
         session.key.write(&mut footer, 0, false).unwrap();
-        let mut output: Vec<_> = (0..4).map(|_| Ok(LogOutput::StdOut { message: b"line\n".to_vec().into() })).collect();
+        let mut output: Vec<_> = (0..4)
+            .map(|_| {
+                Ok(LogOutput::StdOut {
+                    message: b"line\n".to_vec().into(),
+                })
+            })
+            .collect();
         output.push(stderr(footer));
         // The client takes nothing: its queue fills with the first chunk.
         let (live, _unread) = tokio::sync::mpsc::channel(1);
         let began = std::time::Instant::now();
-        let result =
-            engine.watch_live(session, futures_util::stream::iter(output), Duration::from_secs(60), Some(live));
+        let result = engine.watch_live(
+            session,
+            futures_util::stream::iter(output),
+            Duration::from_secs(60),
+            Some(live),
+        );
         let result = result.await.unwrap();
-        assert_eq!((result.exit_code, result.stdout.as_slice()), (Some(0), b"line\n".repeat(4).as_slice()));
-        assert!(began.elapsed() < Duration::from_secs(30), "the slow client was let go of, not waited for");
+        assert_eq!(
+            (result.exit_code, result.stdout.as_slice()),
+            (Some(0), b"line\n".repeat(4).as_slice())
+        );
+        assert!(
+            began.elapsed() < Duration::from_secs(30),
+            "the slow client was let go of, not waited for"
+        );
         assert_eq!(engine.kills.load(Ordering::SeqCst), 0);
     }
 
@@ -643,13 +810,18 @@ mod tests {
         let mut footer = b"final stderr\n".to_vec();
         session.key.write(&mut footer, 0, false).unwrap();
         // One chunk fills the client queue, one holds the forwarder, and one fills its queue.
-        let lines = (0..3).map(|_| Ok(LogOutput::StdOut { message: b"line\n".to_vec().into() }));
+        let lines = (0..3).map(|_| {
+            Ok(LogOutput::StdOut {
+                message: b"line\n".to_vec().into(),
+            })
+        });
         let mut drained = false;
-        let output =
-            futures_util::stream::iter(lines.chain([stderr(footer)])).chain(futures_util::stream::poll_fn(|_| {
+        let output = futures_util::stream::iter(lines.chain([stderr(footer)])).chain(
+            futures_util::stream::poll_fn(|_| {
                 drained = true;
                 std::task::Poll::Ready(None)
-            }));
+            }),
+        );
         let (live, _unread) = tokio::sync::mpsc::channel(1);
         let completed = tokio::time::timeout(
             Duration::from_secs(2),
@@ -657,9 +829,14 @@ mod tests {
         )
         .await;
         assert!(drained, "the engine output and signed footer were drained");
-        assert!(engine.inspections.load(Ordering::SeqCst) > 0, "the engine reported completion");
+        assert!(
+            engine.inspections.load(Ordering::SeqCst) > 0,
+            "the engine reported completion"
+        );
         assert_eq!(engine.kills.load(Ordering::SeqCst), 0);
-        let result = completed.expect("verified completion must return with the client queue full").unwrap();
+        let result = completed
+            .expect("verified completion must return with the client queue full")
+            .unwrap();
         assert_eq!(result.exit_code, Some(0));
         assert_eq!(result.stdout, b"line\n".repeat(3));
         assert_eq!(result.stderr, b"final stderr\n");
@@ -669,17 +846,28 @@ mod tests {
     async fn an_exec_that_ended_without_its_completion_retires_its_sandbox_once() {
         let engine = Engine::new(0, i64::from(128 + libc::SIGKILL));
         let output = futures_util::stream::iter([stderr(b"no completion".to_vec())]);
-        let refused = engine.watch(engine.session(), output, Duration::from_secs(10)).await.unwrap_err();
-        assert!(refused.to_string().contains("sandbox was retired"), "{refused}");
+        let refused = engine
+            .watch(engine.session(), output, Duration::from_secs(10))
+            .await
+            .unwrap_err();
+        assert!(
+            refused.to_string().contains("sandbox was retired"),
+            "{refused}"
+        );
         assert_eq!(engine.kills.load(Ordering::SeqCst), 1);
     }
 
     #[tokio::test]
     async fn a_lost_output_stream_is_reported_and_kills_nothing() {
         let engine = Engine::new(0, 0);
-        let lost = bollard::errors::Error::IOError { err: std::io::Error::other("attach stream reset") };
+        let lost = bollard::errors::Error::IOError {
+            err: std::io::Error::other("attach stream reset"),
+        };
         let output = futures_util::stream::iter([stderr(b"partial".to_vec()), Err(lost)]);
-        let refused = engine.watch(engine.session(), output, Duration::from_secs(10)).await.unwrap_err();
+        let refused = engine
+            .watch(engine.session(), output, Duration::from_secs(10))
+            .await
+            .unwrap_err();
         assert!(refused.to_string().contains("not heard"), "{refused}");
         assert_eq!(engine.kills.load(Ordering::SeqCst), 0);
     }
@@ -689,8 +877,14 @@ mod tests {
         let engine = Engine::new(0, 0);
         engine.running.store(true, Ordering::SeqCst);
         let output = futures_util::stream::pending();
-        let refused = engine.watch(engine.session(), output, Duration::from_millis(200)).await.unwrap_err();
-        assert!(refused.to_string().contains("sandbox was retired"), "{refused}");
+        let refused = engine
+            .watch(engine.session(), output, Duration::from_millis(200))
+            .await
+            .unwrap_err();
+        assert!(
+            refused.to_string().contains("sandbox was retired"),
+            "{refused}"
+        );
         assert_eq!(engine.kills.load(Ordering::SeqCst), 1);
     }
 
@@ -699,10 +893,20 @@ mod tests {
         // Its supervisor was killed; what it started still holds the output open.
         let engine = Engine::new(0, i64::from(128 + libc::SIGKILL));
         let began = std::time::Instant::now();
-        let output = futures_util::stream::iter([stderr(b"started".to_vec())]).chain(futures_util::stream::pending());
-        let refused = engine.watch(engine.session(), output, Duration::from_secs(60)).await.unwrap_err();
-        assert!(refused.to_string().contains("sandbox was retired"), "{refused}");
-        assert!(began.elapsed() < Duration::from_secs(30), "judged at its exit, not at its bound");
+        let output = futures_util::stream::iter([stderr(b"started".to_vec())])
+            .chain(futures_util::stream::pending());
+        let refused = engine
+            .watch(engine.session(), output, Duration::from_secs(60))
+            .await
+            .unwrap_err();
+        assert!(
+            refused.to_string().contains("sandbox was retired"),
+            "{refused}"
+        );
+        assert!(
+            began.elapsed() < Duration::from_secs(30),
+            "judged at its exit, not at its bound"
+        );
         assert_eq!(engine.kills.load(Ordering::SeqCst), 1);
     }
 
@@ -729,7 +933,11 @@ mod tests {
                         } else {
                             bollard::models::ContainerStateStatusEnum::EXITED
                         }),
-                        started_at: Some(start.format(&time::format_description::well_known::Rfc3339).unwrap()),
+                        started_at: Some(
+                            start
+                                .format(&time::format_description::well_known::Rfc3339)
+                                .unwrap(),
+                        ),
                         ..Default::default()
                     }),
                     ..Default::default()
@@ -737,23 +945,39 @@ mod tests {
             }
         }));
         let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-        let docker = Docker::connect_with_unix(path.to_str().unwrap(), 2, bollard::API_DEFAULT_VERSION).unwrap();
+        let docker =
+            Docker::connect_with_unix(path.to_str().unwrap(), 2, bollard::API_DEFAULT_VERSION)
+                .unwrap();
         let starts = Starts::default();
         let generation = starts.lock("owned").await;
         let mut session = Session::new(docker, "owned", initial, starts).unwrap();
         let code = 128 + libc::SIGKILL;
         let mut forged = Vec::new();
-        Key::fresh().unwrap().0.write(&mut forged, code, true).unwrap();
+        Key::fresh()
+            .unwrap()
+            .0
+            .write(&mut forged, code, true)
+            .unwrap();
         session.stderr(&forged);
         assert!(session.finish(Some(i64::from(code))).is_none());
         let pending = tokio::spawn(async move { session.failed().await });
         tokio::task::yield_now().await;
-        assert_eq!(kills.load(Ordering::SeqCst), 0, "cleanup serializes with an admitted start");
+        assert_eq!(
+            kills.load(Ordering::SeqCst),
+            0,
+            "cleanup serializes with an admitted start"
+        );
         if replaced {
             *stamp.lock().unwrap() = initial + time::Duration::seconds(1);
         }
         drop(generation);
-        assert!(pending.await.unwrap().to_string().contains("sandbox was retired"));
+        assert!(
+            pending
+                .await
+                .unwrap()
+                .to_string()
+                .contains("sandbox was retired")
+        );
         assert_eq!(
             kills.load(Ordering::SeqCst),
             usize::from(!replaced),

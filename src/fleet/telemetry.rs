@@ -17,15 +17,22 @@ pub(super) fn attach(
     let mut included = false;
     for offset in 0..count {
         let index = (start + offset) % count;
-        let Some(mut snapshot) = sample(&request.workloads[index].id) else { continue };
+        let Some(mut snapshot) = sample(&request.workloads[index].id) else {
+            continue;
+        };
         // Skip the extra measurement entirely on nodes without hostname gateways.
         let budget = remaining.get_or_insert_with(|| {
-            serde_json::to_vec(request)
-                .map_or(0, |core| FLEET_MAX_REQUEST_BYTES.saturating_sub(core.len()).min(SAMPLE_BUDGET))
+            serde_json::to_vec(request).map_or(0, |core| {
+                FLEET_MAX_REQUEST_BYTES
+                    .saturating_sub(core.len())
+                    .min(SAMPLE_BUDGET)
+            })
         });
         let size = |sample: &GatewaySnapshot| {
             // A workload always has required fields, so a new optional property adds one comma.
-            serde_json::to_vec(sample).map_or(usize::MAX, |value| value.len() + br#","hostnameGateway":"#.len())
+            serde_json::to_vec(sample).map_or(usize::MAX, |value| {
+                value.len() + br#","hostnameGateway":"#.len()
+            })
         };
         let mut required = size(&snapshot);
         if required > *budget && included {

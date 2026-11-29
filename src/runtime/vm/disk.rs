@@ -29,8 +29,11 @@ pub struct Prepared {
 }
 
 fn owned(path: &Path) -> Result<File, RuntimeError> {
-    let file =
-        OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK).open(path).map_err(error)?;
+    let file = OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(path)
+        .map_err(error)?;
     let info = file.metadata().map_err(error)?;
     if !info.is_file()
         || info.uid() != rustix::process::geteuid().as_raw()
@@ -50,21 +53,31 @@ const WHOLE_DISK_PASSES: u64 = 4;
 /// Recovery's own bound, from the disk's size: a caller's boot deadline cannot end a repair
 /// that a large disk needs, and the transaction keeps the longer of the two.
 pub fn recovery_time(bytes: u64) -> Duration {
-    Duration::from_secs(bytes.div_ceil(WHOLE_DISK_FLOOR_BYTES_PER_SECOND).saturating_mul(WHOLE_DISK_PASSES))
+    Duration::from_secs(
+        bytes
+            .div_ceil(WHOLE_DISK_FLOOR_BYTES_PER_SECOND)
+            .saturating_mul(WHOLE_DISK_PASSES),
+    )
 }
 
 /// Free space a staged copy needs: the host's floor plus the blocks the disk actually holds.
 fn staging_room(original: &File, free_floor: u64) -> Result<u64, RuntimeError> {
     // st_blocks counts 512-byte units whatever the filesystem's block size (stat(2)).
     const STAT_BLOCK_BYTES: u64 = 512;
-    let allocated = original.metadata().map_err(error)?.blocks().saturating_mul(STAT_BLOCK_BYTES);
+    let allocated = original
+        .metadata()
+        .map_err(error)?
+        .blocks()
+        .saturating_mul(STAT_BLOCK_BYTES);
     Ok(free_floor.saturating_add(allocated))
 }
 
 fn remaining(deadline: Instant) -> Result<Duration, RuntimeError> {
     let left = deadline.saturating_duration_since(Instant::now());
     if left.is_zero() {
-        Err(RuntimeError::Timeout("VM disk preparation exceeded its deadline".into()))
+        Err(RuntimeError::Timeout(
+            "VM disk preparation exceeded its deadline".into(),
+        ))
     } else {
         Ok(left)
     }
@@ -79,7 +92,9 @@ pub fn room_for(path: &Path, floor: u64, work: &str) -> Result<(), RuntimeError>
     match crate::host::disk(path) {
         Some((_, available)) if available >= floor => Ok(()),
         Some(_) => Err(error(format!("{work} reached the host's free-space floor"))),
-        None => Err(error(format!("{work} cannot measure available host storage"))),
+        None => Err(error(format!(
+            "{work} cannot measure available host storage"
+        ))),
     }
 }
 
@@ -87,7 +102,9 @@ pub fn room_for(path: &Path, floor: u64, work: &str) -> Result<(), RuntimeError>
 const DIAGNOSTIC_BYTES: u64 = 64 * 1024;
 
 fn text(path: &Path) -> Result<String, RuntimeError> {
-    path.to_str().map(String::from).ok_or_else(|| error("VM disk path is not text"))
+    path.to_str()
+        .map(String::from)
+        .ok_or_else(|| error("VM disk path is not text"))
 }
 
 /// A guest wrote this disk: every e2fsprogs run is confined to it and its staged copy.
@@ -98,14 +115,23 @@ async fn tool(
     deadline: Instant,
 ) -> Result<ExitStatus, RuntimeError> {
     // Working files live beside the data directory, never inside it.
-    let scratch =
-        disk.parent().and_then(Path::parent).ok_or_else(|| error("VM disk lacks a private scratch parent"))?;
+    let scratch = disk
+        .parent()
+        .and_then(Path::parent)
+        .ok_or_else(|| error("VM disk lacks a private scratch parent"))?;
     remaining(deadline)?;
     let deadline = tokio::time::Instant::from_std(deadline);
-    Ok(tools.run(run, scratch, Some(deadline), DIAGNOSTIC_BYTES).await?.status)
+    Ok(tools
+        .run(run, scratch, Some(deadline), DIAGNOSTIC_BYTES)
+        .await?
+        .status)
 }
 
-async fn check(tools: &FilesystemTools, disk: &Path, deadline: Instant) -> Result<bool, RuntimeError> {
+async fn check(
+    tools: &FilesystemTools,
+    disk: &Path,
+    deadline: Instant,
+) -> Result<bool, RuntimeError> {
     let run = Run {
         program: "e2fsck",
         arguments: vec!["-f".into(), "-n".into(), text(disk)?],
@@ -118,13 +144,21 @@ async fn check(tools: &FilesystemTools, disk: &Path, deadline: Instant) -> Resul
 }
 
 /// Caller holds the monitor's lifetime lease while verifying and copying this image.
-async fn verify(tools: &FilesystemTools, path: &Path, timeout: Duration) -> Result<(), RuntimeError> {
+async fn verify(
+    tools: &FilesystemTools,
+    path: &Path,
+    timeout: Duration,
+) -> Result<(), RuntimeError> {
     let _file = owned(path)?;
-    let deadline = Instant::now().checked_add(timeout).ok_or_else(|| error("Invalid VM disk deadline"))?;
+    let deadline = Instant::now()
+        .checked_add(timeout)
+        .ok_or_else(|| error("Invalid VM disk deadline"))?;
     if check(tools, path, deadline).await? {
         Ok(())
     } else {
-        Err(error("VM copy requires an independently verified stopped disk"))
+        Err(error(
+            "VM copy requires an independently verified stopped disk",
+        ))
     }
 }
 
@@ -150,7 +184,8 @@ pub async fn prepare_for_copy(
     timeout: Duration,
     free_floor: u64,
 ) -> Result<File, RuntimeError> {
-    let (prepared, held) = prepare_with_lease(tools, directory, lease, bytes, (timeout, free_floor), None).await?;
+    let (prepared, held) =
+        prepare_with_lease(tools, directory, lease, bytes, (timeout, free_floor), None).await?;
     verify(tools, &prepared.path, timeout).await?;
     Ok(held)
 }
@@ -196,7 +231,15 @@ pub async fn prepare_trusted(
     free_floor: u64,
     trusted: Option<Stamp>,
 ) -> Result<Prepared, RuntimeError> {
-    let (prepared, _held) = prepare_with_lease(tools, directory, lease, bytes, (timeout, free_floor), trusted).await?;
+    let (prepared, _held) = prepare_with_lease(
+        tools,
+        directory,
+        lease,
+        bytes,
+        (timeout, free_floor),
+        trusted,
+    )
+    .await?;
     Ok(prepared)
 }
 
@@ -209,9 +252,11 @@ async fn prepare_with_lease(
     trusted: Option<Stamp>,
 ) -> Result<(Prepared, File), RuntimeError> {
     let (tools, directory, lease) = (tools.clone(), directory.to_owned(), lease.to_owned());
-    tokio::spawn(async move { transaction(&tools, &directory, &lease, bytes, limits, trusted).await })
-        .await
-        .map_err(error)?
+    tokio::spawn(
+        async move { transaction(&tools, &directory, &lease, bytes, limits, trusted).await },
+    )
+    .await
+    .map_err(error)?
 }
 
 async fn transaction(
@@ -227,12 +272,20 @@ async fn transaction(
         .ok_or_else(|| error("Invalid VM disk deadline"))?;
     remaining(deadline)?;
     if bytes == 0 || bytes > crate::tree::MAX_BYTES {
-        return Err(error("VM disk size exceeds the existing data archive bound"));
+        return Err(error(
+            "VM disk size exceeds the existing data archive bound",
+        ));
     }
     super::bundle::ancestors(directory).map_err(error)?;
-    let parent = directory.parent().ok_or_else(|| error("VM disk lacks a staging parent"))?;
-    super::bundle::ancestors(lease.parent().ok_or_else(|| error("VM monitor lease lacks its private directory"))?)
-        .map_err(error)?;
+    let parent = directory
+        .parent()
+        .ok_or_else(|| error("VM disk lacks a staging parent"))?;
+    super::bundle::ancestors(
+        lease
+            .parent()
+            .ok_or_else(|| error("VM monitor lease lacks its private directory"))?,
+    )
+    .map_err(error)?;
     let held = hold(lease)?;
     for entry in fs::read_dir(directory).map_err(error)? {
         if entry.map_err(error)?.file_name() != FILE {
@@ -249,13 +302,29 @@ async fn transaction(
     if let Some(original) = &original {
         let info = original.metadata().map_err(error)?;
         if info.len() != bytes {
-            return Err(error("VM disk resizing requires an explicit verified resize transaction"));
+            return Err(error(
+                "VM disk resizing requires an explicit verified resize transaction",
+            ));
         }
         if trusted.is_some_and(|trusted| trusted == Stamp::of(&info)) {
-            return Ok((Prepared { path, created: false, recovered: false }, held));
+            return Ok((
+                Prepared {
+                    path,
+                    created: false,
+                    recovered: false,
+                },
+                held,
+            ));
         }
         if check(tools, &path, deadline).await? {
-            return Ok((Prepared { path, created: false, recovered: false }, held));
+            return Ok((
+                Prepared {
+                    path,
+                    created: false,
+                    recovered: false,
+                },
+                held,
+            ));
         }
     }
     if let Some(original) = &original {
@@ -275,7 +344,9 @@ async fn transaction(
         let copied_path = destination.clone();
         let copied = tokio::task::spawn_blocking(move || {
             crate::tree::copy_tree(&source, &destination, None, &[], &mut |_| {
-                remaining(deadline).and_then(|_| room(&source, free_floor)).map_err(|problem| problem.to_string())
+                remaining(deadline)
+                    .and_then(|_| room(&source, free_floor))
+                    .map_err(|problem| problem.to_string())
             })
         })
         .await
@@ -295,17 +366,35 @@ async fn transaction(
         };
         let status = tool(tools, repair, &candidate, deadline).await?;
         if !status.success() && status.code() != Some(ERRORS_CORRECTED) {
-            return Err(error("VM disk needs recovery beyond safe automatic preen; current data is untouched"));
+            return Err(error(
+                "VM disk needs recovery beyond safe automatic preen; current data is untouched",
+            ));
         }
     } else {
         create(tools, &candidate, bytes, deadline).await?;
     }
     if !check(tools, &candidate, deadline).await? {
-        return Err(error("Prepared VM disk failed independent read-only integrity verification"));
+        return Err(error(
+            "Prepared VM disk failed independent read-only integrity verification",
+        ));
     }
     room(directory, free_floor)?;
-    publish(original.as_ref(), &candidate, &path, directory, bytes, deadline)?;
-    Ok((Prepared { path, created: original.is_none(), recovered: original.is_some() }, held))
+    publish(
+        original.as_ref(),
+        &candidate,
+        &path,
+        directory,
+        bytes,
+        deadline,
+    )?;
+    Ok((
+        Prepared {
+            path,
+            created: original.is_none(),
+            recovered: original.is_some(),
+        },
+        held,
+    ))
 }
 
 /// The monitor's kernel lease, held for the whole transaction; a live monitor refuses it.
@@ -327,24 +416,47 @@ fn hold(lease: &Path) -> Result<File, RuntimeError> {
     {
         return Err(error("Unsafe VM monitor lease"));
     }
-    rustix::fs::flock(&lock, rustix::fs::FlockOperation::NonBlockingLockExclusive).map_err(|problem| {
-        if problem == rustix::io::Errno::WOULDBLOCK {
-            RuntimeError::Conflict("VM monitor still owns its writable disk".into())
-        } else {
-            error(problem)
-        }
-    })?;
+    rustix::fs::flock(&lock, rustix::fs::FlockOperation::NonBlockingLockExclusive).map_err(
+        |problem| {
+            if problem == rustix::io::Errno::WOULDBLOCK {
+                RuntimeError::Conflict("VM monitor still owns its writable disk".into())
+            } else {
+                error(problem)
+            }
+        },
+    )?;
     Ok(lock)
 }
 
 /// A new sparse file of the admitted size, formatted in place by the confined mke2fs.
-async fn create(tools: &FilesystemTools, candidate: &Path, bytes: u64, deadline: Instant) -> Result<(), RuntimeError> {
-    let file = OpenOptions::new().write(true).create_new(true).mode(0o600).open(candidate).map_err(error)?;
+async fn create(
+    tools: &FilesystemTools,
+    candidate: &Path,
+    bytes: u64,
+    deadline: Instant,
+) -> Result<(), RuntimeError> {
+    let file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(candidate)
+        .map_err(error)?;
     file.set_len(bytes).map_err(error)?;
-    let arguments = ["-q", "-F", "-t", "ext4", "-E", "lazy_itable_init=0,lazy_journal_init=0"];
+    let arguments = [
+        "-q",
+        "-F",
+        "-t",
+        "ext4",
+        "-E",
+        "lazy_itable_init=0,lazy_journal_init=0",
+    ];
     let create = Run {
         program: "mke2fs",
-        arguments: arguments.into_iter().map(String::from).chain([text(candidate)?]).collect(),
+        arguments: arguments
+            .into_iter()
+            .map(String::from)
+            .chain([text(candidate)?])
+            .collect(),
         read: Vec::new(),
         write: vec![candidate.to_owned()],
         file_bytes: bytes,
@@ -373,7 +485,9 @@ fn publish(
         let before = original.metadata().map_err(error)?;
         let current = fs::symlink_metadata(path).map_err(error)?;
         if before.dev() != current.dev() || before.ino() != current.ino() {
-            return Err(RuntimeError::Conflict("VM disk changed during recovery".into()));
+            return Err(RuntimeError::Conflict(
+                "VM disk changed during recovery".into(),
+            ));
         }
         fs::rename(candidate, path).map_err(error)?;
     } else {
@@ -386,7 +500,9 @@ fn publish(
         )
         .map_err(error)?;
     }
-    File::open(directory).and_then(|directory| directory.sync_all()).map_err(error)?;
+    File::open(directory)
+        .and_then(|directory| directory.sync_all())
+        .map_err(error)?;
     Ok(())
 }
 
@@ -403,7 +519,12 @@ mod tests {
         let clean = Stamp::current(root.path()).unwrap().unwrap();
         assert_eq!(Stamp::current(root.path()).unwrap(), Some(clean));
         std::thread::sleep(Duration::from_millis(10));
-        OpenOptions::new().write(true).open(&path).unwrap().write_all(b"dirty").unwrap();
+        OpenOptions::new()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .write_all(b"dirty")
+            .unwrap();
         assert_ne!(Stamp::current(root.path()).unwrap(), Some(clean));
         let written = Stamp::current(root.path()).unwrap().unwrap();
         std::thread::sleep(Duration::from_millis(10));
@@ -431,6 +552,9 @@ mod tests {
         // A sparse tail holds no blocks, so it needs no staging room.
         file.set_len(64 * 1024 * 1024).unwrap();
         let needed = staging_room(&File::open(&path).unwrap(), 4096).unwrap();
-        assert!((4096 + 1024 * 1024..4096 + 2 * 1024 * 1024).contains(&needed), "{needed}");
+        assert!(
+            (4096 + 1024 * 1024..4096 + 2 * 1024 * 1024).contains(&needed),
+            "{needed}"
+        );
     }
 }

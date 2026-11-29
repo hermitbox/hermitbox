@@ -26,9 +26,13 @@ export class StoreLeaseAuthority {
     readonly renewSeconds: number,
   ) {
     if (
-      seconds < contract.components.schemas.StoreLeaseGrant.properties.seconds.minimum ||
+      seconds <
+        contract.components.schemas.StoreLeaseGrant.properties.seconds
+          .minimum ||
       renewSeconds <= 0 ||
-      renewSeconds * 2 >= seconds - contract.components.schemas.StoreLeaseGrant['x-renew-margin-seconds']
+      renewSeconds * 2 >=
+        seconds -
+          contract.components.schemas.StoreLeaseGrant['x-renew-margin-seconds']
     )
       throw new Error('Invalid store lease term/renewal')
   }
@@ -38,12 +42,12 @@ export class StoreLeaseAuthority {
   async beforeStart(nodeId: string, workload: string, epoch: number) {
     const node = await getNode(this.db, nodeId)
     if (!node?.features.includes('store-lease')) return
-    const identity = await this.nodes.call<NodeWrites['schemas']['StoreLeaseIdentity']>(
-      address(node),
-      'GET',
-      `/v1/workloads/${workload}/store-lease`,
-      { epoch, timeoutMs: 10 * SECOND_MS },
-    )
+    const identity = await this.nodes.call<
+      NodeWrites['schemas']['StoreLeaseIdentity']
+    >(address(node), 'GET', `/v1/workloads/${workload}/store-lease`, {
+      epoch,
+      timeoutMs: 10 * SECOND_MS,
+    })
     if (!identity || typeof identity.session !== 'string' || !identity.session)
       throw new Error('Node has no lease session identity')
     const key = this.key(workload),
@@ -70,8 +74,13 @@ export class StoreLeaseAuthority {
         !Number.isSafeInteger(object.epoch))
     )
       throw new Error('Invalid lease object')
-    if (object?.node === nodeId && object.epoch === epoch && object.session === identity.session) {
-      if (object.expiresAtMs <= read.now) throw new Error('Store lease expired: recover under a new epoch')
+    if (
+      object?.node === nodeId &&
+      object.epoch === epoch &&
+      object.session === identity.session
+    ) {
+      if (object.expiresAtMs <= read.now)
+        throw new Error('Store lease expired: recover under a new epoch')
     } else {
       if (object && (object.expiresAtMs > read.now || object.epoch >= epoch))
         throw new Error('Another placement still holds store authority')
@@ -90,17 +99,22 @@ export class StoreLeaseAuthority {
     await this.db.execute(
       sql`INSERT INTO store_lease_placements(workload,node_id,epoch,generation,session) VALUES(${workload},${nodeId},${epoch},${object.generation},${identity.session}) ON CONFLICT(workload,epoch) DO NOTHING`,
     )
-    await this.nodes.call(address(node), 'POST', `/v1/workloads/${workload}/store-lease`, {
-      epoch,
-      body: {
-        ...(await this.bucket.links(key)),
-        session: identity.session,
-        generation: object.generation,
-        seconds: this.seconds,
-        renewSeconds: this.renewSeconds,
+    await this.nodes.call(
+      address(node),
+      'POST',
+      `/v1/workloads/${workload}/store-lease`,
+      {
+        epoch,
+        body: {
+          ...(await this.bucket.links(key)),
+          session: identity.session,
+          generation: object.generation,
+          seconds: this.seconds,
+          renewSeconds: this.renewSeconds,
+        },
+        timeoutMs: 10 * SECOND_MS,
       },
-      timeoutMs: 10 * SECOND_MS,
-    })
+    )
   }
   async tick() {
     const placements = await rows<{
@@ -127,24 +141,42 @@ export class StoreLeaseAuthority {
           const read = await this.bucket.read(this.key(p.workload)),
             object = read.object
           if (
-            !object ||
-            object.version !== 1 ||
+            object?.version !== 1 ||
             object.workload !== p.workload ||
             object.node !== p.node_id ||
             object.epoch !== Number(p.epoch) ||
             object.session !== p.session
           )
             return
-          if (!Number.isSafeInteger(object.expiresAtMs) || object.expiresAtMs < 0) return
+          if (
+            !Number.isSafeInteger(object.expiresAtMs) ||
+            object.expiresAtMs < 0
+          )
+            return
           if (object.expiresAtMs > read.now) {
-            await this.beforeStart(p.node_id, p.workload, Number(p.epoch)).catch(() => {})
+            await this.beforeStart(
+              p.node_id,
+              p.workload,
+              Number(p.epoch),
+            ).catch(() => {})
             return
           }
           const generation = `fenced:${p.generation}`
           if (object.generation !== generation) {
             if (object.generation !== p.generation) return
-            const marker: LeaseObject = { ...object, generation, expiresAtMs: 0 }
-            if (!(await this.bucket.compare(this.key(p.workload), read.etag, marker))) return
+            const marker: LeaseObject = {
+              ...object,
+              generation,
+              expiresAtMs: 0,
+            }
+            if (
+              !(await this.bucket.compare(
+                this.key(p.workload),
+                read.etag,
+                marker,
+              ))
+            )
+              return
           }
           // Retrying after a crash recognizes the exact marker. The proof and displacement commit together.
           await this.db.transaction(async (t) => {

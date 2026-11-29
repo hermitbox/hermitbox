@@ -9,7 +9,13 @@ import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileDigests, sourceGit } from './artifact.ts'
 import { checkDesignSystem } from './design.ts'
-import { checkLinks, files, offlineHtml, type Page, rewriteSourceLinks } from './html.ts'
+import {
+  checkLinks,
+  files,
+  offlineHtml,
+  type Page,
+  rewriteSourceLinks,
+} from './html.ts'
 import { writeLlms } from './llms.ts'
 import { writeNotices } from './notices.ts'
 import { address, base, version } from './settings.ts'
@@ -26,7 +32,9 @@ const child = Bun.spawn(['bun', 'run', 'build'], {
 })
 if (await child.exited) throw new Error('Static site build failed')
 const directory = join(site, 'dist', `v${version}`)
-const pages: Page[] = JSON.parse(readFileSync(join(site, '.build/sources.json'), 'utf8'))
+const pages: Page[] = JSON.parse(
+  readFileSync(join(site, '.build/sources.json'), 'utf8'),
+)
 rewriteSourceLinks(directory, pages)
 writeNotices(directory)
 writeLlms(directory, pages, sourceGit(root, 'rev-parse', 'HEAD'))

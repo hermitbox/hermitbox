@@ -1,7 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 /** Add the user CLI to future POSIX shell sessions. Only an exact owned block is removed
  * on purge; linked, unsafe or read-only startup files are never changed by installation. */
-import { closeSync, constants, existsSync, fstatSync, openSync, readFileSync, unlinkSync } from 'node:fs'
+import {
+  closeSync,
+  constants,
+  existsSync,
+  fstatSync,
+  openSync,
+  readFileSync,
+  unlinkSync,
+} from 'node:fs'
 import { basename, join } from 'node:path'
 import { createPrivateFile } from '../../deploy/image-state.ts'
 import type { LocalPaths } from './up-paths.ts'
@@ -20,9 +28,13 @@ esac
 function read(path: string) {
   let fd: number
   try {
-    fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
+    fd = openSync(
+      path,
+      constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+    )
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { text: '', mode: 0o600, created: true }
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT')
+      return { text: '', mode: 0o600, created: true }
     throw error
   }
   try {
@@ -36,14 +48,21 @@ function read(path: string) {
       info.size > 1024 * 1024
     )
       throw new Error('Shell profile is not an owned writable regular file')
-    return { text: readFileSync(fd, 'utf8'), mode: info.mode & 0o777, created: false }
+    return {
+      text: readFileSync(fd, 'utf8'),
+      mode: info.mode & 0o777,
+      created: false,
+    }
   } finally {
     closeSync(fd)
   }
 }
 export function validProfile(profile: ProfileRecord, home: string) {
   if (!profile || typeof profile !== 'object') return false
-  return typeof profile.created === 'boolean' && NAMES.some((name) => profile.path === join(home, name))
+  return (
+    typeof profile.created === 'boolean' &&
+    NAMES.some((name) => profile.path === join(home, name))
+  )
 }
 export function installProfiles(
   paths: LocalPaths,
@@ -53,8 +72,13 @@ export function installProfiles(
   const profiles = [...previous]
   const name = basename(shell ?? 'sh')
   const names =
-    name === 'zsh' ? ['.zprofile', '.zshrc'] : name === 'bash' ? ['.profile', '.bashrc'] : ['.profile']
-  if (name === 'bash' && existsSync(join(paths.home, '.bash_profile'))) names.push('.bash_profile')
+    name === 'zsh'
+      ? ['.zprofile', '.zshrc']
+      : name === 'bash'
+        ? ['.profile', '.bashrc']
+        : ['.profile']
+  if (name === 'bash' && existsSync(join(paths.home, '.bash_profile')))
+    names.push('.bash_profile')
   for (const name of names) {
     const path = join(paths.home, name)
     let saved: ReturnType<typeof read>
@@ -65,8 +89,10 @@ export function installProfiles(
       // PATH integration is optional for a linked/custom profile; the printed absolute CLI still works.
       continue
     }
-    if (!saved.text.includes(BLOCK)) createPrivateFile(path, saved.text + BLOCK, true, saved.mode)
-    if (!profiles.some((profile) => profile.path === path)) profiles.push({ path, created: saved.created })
+    if (!saved.text.includes(BLOCK))
+      createPrivateFile(path, saved.text + BLOCK, true, saved.mode)
+    if (!profiles.some((profile) => profile.path === path))
+      profiles.push({ path, created: saved.created })
   }
   return profiles
 }

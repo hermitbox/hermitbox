@@ -31,7 +31,8 @@ export const httpHost: Greeter = (bytes) => {
   if (hosts.length !== 1 || lines.some((l) => /^\s/.test(l)))
     throw new BadGreeting('One Host header is required')
   const host = hosts[0]?.slice('host:'.length).trim() ?? ''
-  if (!/^[^:\s]+(?::[0-9]+)?$/.test(host)) throw new BadGreeting('Invalid Host header')
+  if (!/^[^:\s]+(?::[0-9]+)?$/.test(host))
+    throw new BadGreeting('Invalid Host header')
   return hostname(host.split(':')[0] ?? '')
 }
 export const tlsSni: Greeter = (bytes) => {
@@ -43,7 +44,12 @@ export const tlsSni: Greeter = (bytes) => {
       throw new BadGreeting('Expected TLS handshake')
     const length = bytes.readUInt16BE(at + 3)
     if (at + RECORD_HEADER_BYTES + length > bytes.length) return null
-    records.push(bytes.subarray(at + RECORD_HEADER_BYTES, at + RECORD_HEADER_BYTES + length))
+    records.push(
+      bytes.subarray(
+        at + RECORD_HEADER_BYTES,
+        at + RECORD_HEADER_BYTES + length,
+      ),
+    )
     total += length
     at += RECORD_HEADER_BYTES + length
     const hello = Buffer.concat(records, total)

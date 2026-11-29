@@ -19,12 +19,23 @@ type Recipe = {
 }
 export type AgentTier = 'vm' | 'gvisor' | 'container' | 'process'
 
-const npm = (spec: string, bin: string): Recipe => ({ source: 'npm', spec, bin })
-const pip = (spec: string, bin: string): Recipe => ({ source: 'pip', spec, bin })
+const npm = (spec: string, bin: string): Recipe => ({
+  source: 'npm',
+  spec,
+  bin,
+})
+const pip = (spec: string, bin: string): Recipe => ({
+  source: 'pip',
+  spec,
+  bin,
+})
 export const agents = new Map<string, Recipe>([
   ['claude', npm('@anthropic-ai/claude-code@2.1.332', 'claude')],
   // Hermitbox owns the terminal process. Codex's separate background server also requires procps.
-  ['codex', { ...npm('@openai/codex@0.172.0', 'codex'), args: ['--no-daemon'] }],
+  [
+    'codex',
+    { ...npm('@openai/codex@0.172.0', 'codex'), args: ['--no-daemon'] },
+  ],
   ['opencode', npm('opencode-ai@1.19.6', 'opencode')],
   ['gemini', npm('@google/gemini-cli@0.71.1', 'gemini')],
   ['aider', pip('aider-chat==0.86.2', 'aider')],
@@ -42,16 +53,28 @@ export const agents = new Map<string, Recipe>([
   ['droid', { ...npm('@factory/cli@1.20.0', 'droid'), memoryMb: 1024 }],
   ['continue', npm('@continuedev/cli@1.5.47', 'cn')],
   // The pinned OpenHands SDK imports Authlib at startup but omits it from its wheel metadata.
-  ['openhands', { ...pip('openhands==1.16.0', 'openhands'), requires: ['Authlib==1.9.10'] }],
+  [
+    'openhands',
+    { ...pip('openhands==1.16.0', 'openhands'), requires: ['Authlib==1.9.10'] },
+  ],
   ['crush', { source: 'crush', spec: 'v0.102.0', bin: 'crush' }],
-  ['cursor', { source: 'cursor', spec: '2026.11.22-e9042b2', bin: 'cursor-agent' }],
+  [
+    'cursor',
+    { source: 'cursor', spec: '2026.11.22-e9042b2', bin: 'cursor-agent' },
+  ],
 ])
 
-export function agentRecipe(name: string, bin?: string, digest?: string): Recipe {
+export function agentRecipe(
+  name: string,
+  bin?: string,
+  digest?: string,
+): Recipe {
   const known = agents.get(name)
   if (known && !bin && !digest) return known
   if (!bin || !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(bin))
-    throw new Error('Choose a listed agent, or specify a pinned npm:, pip: or HTTPS release and --bin NAME')
+    throw new Error(
+      'Choose a listed agent, or specify a pinned npm:, pip: or HTTPS release and --bin NAME',
+    )
   if (
     name.startsWith('npm:') &&
     !digest &&
@@ -112,7 +135,9 @@ export function agentTemplate(
   const root = `"$PWD/${directory}"`
   const executable = `${root}/bin/${bin}`
   const runtime =
-    isolation === 'process' ? portableRuntime(source === 'npm' ? 'node' : 'python-standalone') : ''
+    isolation === 'process'
+      ? portableRuntime(source === 'npm' ? 'node' : 'python-standalone')
+      : ''
   const prefix = `umask 077; mkdir -p ${root}/bin ${root}/home; export HOME=${root}/home${runtime ? `; ${runtime}` : ''}`
   const args = [...(recipe.args ?? []).map(quote), '"$@"'].join(' ')
   let install: string
@@ -138,6 +163,9 @@ export function agentTemplate(
     ],
     ready: `test -x ${quote(agentLauncher)} && test -f ${source === 'pip' ? `${root}/python/bin/${bin}` : executable}`,
   }
-  const hash = createHash('sha256').update(JSON.stringify(plan)).digest('hex').slice(0, 16)
+  const hash = createHash('sha256')
+    .update(JSON.stringify(plan))
+    .digest('hex')
+    .slice(0, 16)
   return { name: `coding-${bin}-${isolation}-${hash}`, ...plan }
 }

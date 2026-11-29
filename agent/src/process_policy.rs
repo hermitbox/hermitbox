@@ -12,8 +12,8 @@ pub const DEFAULT_ADDRESS_SPACE_MB: u64 = 8 * 1024 * 1024;
 mod filter;
 mod watchdog;
 use landlock::{
-    ABI, Access, AccessFs, AccessNet, CompatLevel, Compatible, Ruleset, RulesetAttr, RulesetCreatedAttr, RulesetStatus,
-    Scope, path_beneath_rules,
+    ABI, Access, AccessFs, AccessNet, CompatLevel, Compatible, Ruleset, RulesetAttr,
+    RulesetCreatedAttr, RulesetStatus, Scope, path_beneath_rules,
 };
 use rustix::process::{Resource, Rlimit, setrlimit};
 use serde::{Deserialize, Serialize};
@@ -24,8 +24,7 @@ use std::{
 
 /// Version of the process agent's restriction on reuse-port group selection programs.
 pub const REUSE_PORT_FILTER_VERSION: u16 = 1;
-pub const REUSE_PORT_FILTER_REQUIRED: &str =
-    "Kernel network policy requires a process agent with the reuse-port filter; upgrade the installed agent";
+pub const REUSE_PORT_FILTER_REQUIRED: &str = "Kernel network policy requires a process agent with the reuse-port filter; upgrade the installed agent";
 
 pub const POLICY_ENV: &str = "HERMITBOX_PROCESS_POLICY";
 pub const NETWORK_ENV: &str = "HERMITBOX_PROCESS_NETWORK_OFF";
@@ -62,7 +61,9 @@ pub fn scope() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     }
     if !crate::process_capabilities::private_ipc_probe().supported() {
-        return Err("Native process tools require enforced Landlock abstract-socket isolation".into());
+        return Err(
+            "Native process tools require enforced Landlock abstract-socket isolation".into(),
+        );
     }
     let status = Ruleset::default()
         .set_compatibility(CompatLevel::HardRequirement)
@@ -70,7 +71,9 @@ pub fn scope() -> Result<(), Box<dyn std::error::Error>> {
         .create()?
         .restrict_self()?;
     if status.ruleset != RulesetStatus::FullyEnforced {
-        return Err("Native process tools require enforced Landlock abstract-socket isolation".into());
+        return Err(
+            "Native process tools require enforced Landlock abstract-socket isolation".into(),
+        );
     }
     IPC_SCOPED.store(true, Ordering::Release);
     Ok(())
@@ -122,7 +125,13 @@ fn enter_variant(
         (Resource::Cpu, policy.cpu_seconds),
         (Resource::Core, 0),
     ] {
-        setrlimit(resource, Rlimit { current: Some(value), maximum: Some(value) })?;
+        setrlimit(
+            resource,
+            Rlimit {
+                current: Some(value),
+                maximum: Some(value),
+            },
+        )?;
     }
     rustix::process::setpriority_process(None, policy.nice)?;
     let abi = ABI::V3;
@@ -145,7 +154,11 @@ fn enter_variant(
         "/dev/urandom",
         "/dev/zero",
     ];
-    let mut read: Vec<PathBuf> = read.into_iter().map(PathBuf::from).filter(|p| p.exists()).collect();
+    let mut read: Vec<PathBuf> = read
+        .into_iter()
+        .map(PathBuf::from)
+        .filter(|p| p.exists())
+        .collect();
     read.push(std::env::current_exe()?);
     read.push(PathBuf::from(format!("/proc/{}/task", std::process::id())));
     if let Some(tools) = &policy.tools
@@ -154,10 +167,15 @@ fn enter_variant(
         read.push(tools.cache.clone());
     }
     if inherited {
-        read.push(PathBuf::from(crate::process_tool_policy::SSH_AUTH_DIRECTORY));
+        read.push(PathBuf::from(
+            crate::process_tool_policy::SSH_AUTH_DIRECTORY,
+        ));
     }
     if browser {
-        read.extend([PathBuf::from("/proc"), PathBuf::from("/sys/devices/system/cpu")]);
+        read.extend([
+            PathBuf::from("/proc"),
+            PathBuf::from("/sys/devices/system/cpu"),
+        ]);
     }
     let mut write = vec![
         policy.data.as_path(),
@@ -171,10 +189,16 @@ fn enter_variant(
         write.push(tools.scratch.as_path());
     }
     if browser {
-        write.extend([std::path::Path::new("/proc"), std::path::Path::new("/dev/shm")]);
+        write.extend([
+            std::path::Path::new("/proc"),
+            std::path::Path::new("/dev/shm"),
+        ]);
     }
     if desktop {
-        write.extend([std::path::Path::new("/tmp"), std::path::Path::new("/dev/shm")]);
+        write.extend([
+            std::path::Path::new("/tmp"),
+            std::path::Path::new("/dev/shm"),
+        ]);
     }
     if policy.private_tmp == Some(true) {
         // The supervisor is PID 1 only in a PID namespace of its own, which the node creates
@@ -184,13 +208,17 @@ fn enter_variant(
         }
         write.push(std::path::Path::new("/tmp"));
     }
-    let scoped =
-        inherited || browser || desktop || ipc_scoped() || crate::process_capabilities::private_ipc_probe().supported();
+    let scoped = inherited
+        || browser
+        || desktop
+        || ipc_scoped()
+        || crate::process_capabilities::private_ipc_probe().supported();
     if policy.require_ipc_scope == Some(true) && !scoped {
         return Err("This process requires enforced private IPC before guest execution".into());
     }
-    let mut rules =
-        Ruleset::default().set_compatibility(CompatLevel::HardRequirement).handle_access(AccessFs::from_all(abi))?;
+    let mut rules = Ruleset::default()
+        .set_compatibility(CompatLevel::HardRequirement)
+        .handle_access(AccessFs::from_all(abi))?;
     if scoped && !inherited && !browser && !desktop && !ipc_scoped() {
         rules = rules.scope(Scope::AbstractUnixSocket)?;
     }
@@ -215,7 +243,10 @@ fn enter_variant(
 
 pub fn network_off() -> Result<(), Box<dyn std::error::Error>> {
     // Landlock network filtering covers TCP; seccomp also denies datagram/Unix egress.
-    let status = Ruleset::default().handle_access(AccessNet::ConnectTcp)?.create()?.restrict_self()?;
+    let status = Ruleset::default()
+        .handle_access(AccessNet::ConnectTcp)?
+        .create()?
+        .restrict_self()?;
     let _landlock = status.ruleset == RulesetStatus::FullyEnforced;
     filter::apply(true)?;
     Ok(())
@@ -238,7 +269,9 @@ pub fn wrap(argv: Vec<String>) -> std::io::Result<Vec<String>> {
             std::env::current_exe()?.to_string_lossy().into_owned(),
             crate::process_environment::CHILD_MODE.into(),
             std::process::id().to_string(),
-            crate::process_environment::var_os(NETWORK_ENV).is_some().to_string(),
+            crate::process_environment::var_os(NETWORK_ENV)
+                .is_some()
+                .to_string(),
         ];
         wrapped.extend(argv);
         return Ok(wrapped);
@@ -246,7 +279,10 @@ pub fn wrap(argv: Vec<String>) -> std::io::Result<Vec<String>> {
     if crate::process_environment::var_os(NETWORK_ENV).is_none() {
         return Ok(argv);
     }
-    let mut wrapped = vec![std::env::current_exe()?.to_string_lossy().into_owned(), "network-off".into()];
+    let mut wrapped = vec![
+        std::env::current_exe()?.to_string_lossy().into_owned(),
+        "network-off".into(),
+    ];
     wrapped.extend(argv);
     Ok(wrapped)
 }

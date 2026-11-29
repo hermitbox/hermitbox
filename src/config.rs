@@ -178,7 +178,9 @@ pub struct OpsConfig {
 
 impl Default for OpsConfig {
     fn default() -> Self {
-        Self { listen: SocketAddr::from(([127, 0, 0, 1], 7070)) }
+        Self {
+            listen: SocketAddr::from(([127, 0, 0, 1], 7070)),
+        }
     }
 }
 
@@ -284,7 +286,10 @@ impl Default for WorkloadPolicy {
     fn default() -> Self {
         Self {
             allowed_images: vec![],
-            user: Ids { uid: 1000, gid: 1000 },
+            user: Ids {
+                uid: 1000,
+                gid: 1000,
+            },
             data_owner: None,
             read_only_rootfs: true,
             tmp_size_mb: 256,
@@ -362,7 +367,11 @@ pub(crate) struct Intervals {
 
 impl Default for Intervals {
     fn default() -> Self {
-        Self { resync_seconds: 30, stats_seconds: 15, disk_usage_seconds: 300 }
+        Self {
+            resync_seconds: 30,
+            stats_seconds: 15,
+            disk_usage_seconds: 300,
+        }
     }
 }
 
@@ -388,7 +397,10 @@ const MAX_PUT_MB: u64 = crate::protocol::MAX_SINGLE_PUT_BYTES / MIB;
 
 impl Default for TransferConfig {
     fn default() -> Self {
-        Self { max_put_mb: MAX_PUT_MB, idle_seconds: 120 }
+        Self {
+            max_put_mb: MAX_PUT_MB,
+            idle_seconds: 120,
+        }
     }
 }
 
@@ -412,9 +424,15 @@ pub enum Mode<'a> {
 #[derive(Debug, thiserror::Error)]
 pub enum ConfigError {
     #[error("can't read {path}: {source}")]
-    Read { path: PathBuf, source: std::io::Error },
+    Read {
+        path: PathBuf,
+        source: std::io::Error,
+    },
     #[error("{path} is not valid: {source}")]
-    Parse { path: PathBuf, source: toml::de::Error },
+    Parse {
+        path: PathBuf,
+        source: toml::de::Error,
+    },
     #[error("{0}")]
     Invalid(String),
 }
@@ -432,13 +450,18 @@ impl FromStr for Ids {
     fn from_str(value: &str) -> Result<Self, Self::Err> {
         let numeric = || format!("{value} is not a numeric uid:gid");
         let (uid, gid) = value.split_once(':').ok_or_else(numeric)?;
-        Ok(Self { uid: uid.parse().map_err(|_| numeric())?, gid: gid.parse().map_err(|_| numeric())? })
+        Ok(Self {
+            uid: uid.parse().map_err(|_| numeric())?,
+            gid: gid.parse().map_err(|_| numeric())?,
+        })
     }
 }
 
 impl<'de> Deserialize<'de> for Ids {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        String::deserialize(deserializer)?.parse().map_err(serde::de::Error::custom)
+        String::deserialize(deserializer)?
+            .parse()
+            .map_err(serde::de::Error::custom)
     }
 }
 
@@ -452,7 +475,9 @@ impl fmt::Display for Ids {
 /// can't route to. An IPv4 address written as IPv6 (`::ffff:a.b.c.d`) is judged as itself.
 pub(crate) fn private_or_loopback(ip: IpAddr) -> bool {
     match ip.to_canonical() {
-        IpAddr::V4(ip) => ip.is_loopback() || ip.is_private() || crate::infer::shared_address_space(ip),
+        IpAddr::V4(ip) => {
+            ip.is_loopback() || ip.is_private() || crate::infer::shared_address_space(ip)
+        }
         IpAddr::V6(ip) => ip.is_loopback() || ip.is_unique_local() || ip.is_unicast_link_local(),
     }
 }
@@ -465,24 +490,35 @@ pub(crate) fn fleet_url_ok(url: &str) -> bool {
         && !url.contains('#')
         && url.parse::<hyper::Uri>().is_ok_and(|uri| {
             uri.query().is_none()
-                && uri
-                    .authority()
-                    .is_some_and(|a| !a.host().is_empty() && (a.port_u16().is_some() || a.as_str().ends_with(a.host())))
+                && uri.authority().is_some_and(|a| {
+                    !a.host().is_empty()
+                        && (a.port_u16().is_some() || a.as_str().ends_with(a.host()))
+                })
         })
 }
 
 impl Config {
     pub fn load(path: &Path) -> Result<Self, ConfigError> {
-        let text = std::fs::read_to_string(path).map_err(|source| ConfigError::Read { path: path.into(), source })?;
+        let text = std::fs::read_to_string(path).map_err(|source| ConfigError::Read {
+            path: path.into(),
+            source,
+        })?;
         Self::parse(&text, path, Path::new("/"))
     }
 
     /// `text`, read from `path`, with what it leaves out worked out from the host under `root`.
     pub fn parse(text: &str, path: &Path, root: &Path) -> Result<Self, ConfigError> {
-        let parse = |source| ConfigError::Parse { path: path.into(), source };
+        let parse = |source| ConfigError::Parse {
+            path: path.into(),
+            source,
+        };
         let mut table: toml::Table = toml::from_str(text).map_err(parse)?;
-        let inferred = crate::infer::fill(&mut table, root).map_err(|e| ConfigError::Invalid(e.to_string()))?;
-        let table_socket_absent = table.get("docker").and_then(|docker| docker.get("socket")).is_none();
+        let inferred = crate::infer::fill(&mut table, root)
+            .map_err(|e| ConfigError::Invalid(e.to_string()))?;
+        let table_socket_absent = table
+            .get("docker")
+            .and_then(|docker| docker.get("socket"))
+            .is_none();
         let mut config: Self = table.try_into().map_err(parse)?;
         config.docker.discover = table_socket_absent;
         config.inferred = inferred;
@@ -499,13 +535,21 @@ impl Config {
         match (&self.fleet, &self.api.tls) {
             (Some(fleet), _) => Ok(Mode::Fleet(fleet)),
             (None, Some(tls)) => Ok(Mode::Standalone(tls)),
-            (None, None) => Err(ConfigError::Invalid("api.tls is required unless [fleet] provides it".into())),
+            (None, None) => Err(ConfigError::Invalid(
+                "api.tls is required unless [fleet] provides it".into(),
+            )),
         }
     }
 
     pub fn data_owner_ids(&self) -> (u32, u32) {
-        if matches!(self.runtime, RuntimeKind::Process | RuntimeKind::Wasm | RuntimeKind::Vm) {
-            return (rustix::process::geteuid().as_raw(), rustix::process::getegid().as_raw());
+        if matches!(
+            self.runtime,
+            RuntimeKind::Process | RuntimeKind::Wasm | RuntimeKind::Vm
+        ) {
+            return (
+                rustix::process::geteuid().as_raw(),
+                rustix::process::getegid().as_raw(),
+            );
         }
         let owner = self.workloads.data_owner.unwrap_or(self.workloads.user);
         (owner.uid, owner.gid)
@@ -518,7 +562,12 @@ mod tests {
 
     #[test]
     fn explicit_engine_selection_never_enables_discovery() {
-        let default = Config::parse(MINIMAL, Path::new("/config.toml"), Path::new("/nonexistent")).unwrap();
+        let default = Config::parse(
+            MINIMAL,
+            Path::new("/config.toml"),
+            Path::new("/nonexistent"),
+        )
+        .unwrap();
         assert!(default.docker.discover);
         let named = Config::parse(
             &format!("{MINIMAL}\n[docker]\nsocket = '/run/user/1234/podman/podman.sock'\n"),
@@ -527,7 +576,10 @@ mod tests {
         )
         .unwrap();
         assert!(!named.docker.discover);
-        assert_eq!(named.docker.socket, PathBuf::from("/run/user/1234/podman/podman.sock"));
+        assert_eq!(
+            named.docker.socket,
+            PathBuf::from("/run/user/1234/podman/podman.sock")
+        );
     }
 
     const MINIMAL: &str = r#"
@@ -546,17 +598,32 @@ mod tests {
     fn minimal_config_takes_safe_defaults() {
         let config: Config = toml::from_str(MINIMAL).unwrap();
         config.validate().unwrap();
-        assert_eq!(config.network.edge_ips, [IpAddr::from([127, 0, 0, 1])], "nothing is exposed unless asked");
+        assert_eq!(
+            config.network.edge_ips,
+            [IpAddr::from([127, 0, 0, 1])],
+            "nothing is exposed unless asked"
+        );
         assert!(config.workloads.read_only_rootfs);
-        assert_eq!(config.workloads.user, Ids { uid: 1000, gid: 1000 });
+        assert_eq!(
+            config.workloads.user,
+            Ids {
+                uid: 1000,
+                gid: 1000
+            }
+        );
         assert_eq!(config.ops.listen.ip(), IpAddr::from([127, 0, 0, 1]));
-        assert_eq!(config.transfer.max_put_bytes(), crate::protocol::MAX_SINGLE_PUT_BYTES, "R2's limit");
+        assert_eq!(
+            config.transfer.max_put_bytes(),
+            crate::protocol::MAX_SINGLE_PUT_BYTES,
+            "R2's limit"
+        );
     }
 
     #[test]
     fn one_put_carries_at_least_a_mebibyte_and_never_more_than_any_store_takes() {
         let with = |mb: u64| {
-            let config: Config = toml::from_str(&format!("{MINIMAL}\n[transfer]\nmax_put_mb = {mb}\n")).unwrap();
+            let config: Config =
+                toml::from_str(&format!("{MINIMAL}\n[transfer]\nmax_put_mb = {mb}\n")).unwrap();
             config.validate()
         };
         assert!(with(1).is_ok());
@@ -597,16 +664,28 @@ mod tests {
                 ("transfer", format!("{:?}", c.transfer)),
             ]
         };
-        for ((name, left_out), (_, written)) in sections(&minimal).into_iter().zip(sections(&example)) {
+        for ((name, left_out), (_, written)) in
+            sections(&minimal).into_iter().zip(sections(&example))
+        {
             assert_eq!(left_out, written, "[{name}]");
         }
     }
 
     #[test]
     fn unknown_keys_in_a_section_are_refused() {
-        for section in ["ops", "docker", "network", "workloads", "capacity", "intervals", "transfer"] {
+        for section in [
+            "ops",
+            "docker",
+            "network",
+            "workloads",
+            "capacity",
+            "intervals",
+            "transfer",
+        ] {
             let unknown = format!("{MINIMAL}\n[{section}]\nfoo = 1\n");
-            let refused = toml::from_str::<Config>(&unknown).expect_err(section).to_string();
+            let refused = toml::from_str::<Config>(&unknown)
+                .expect_err(section)
+                .to_string();
             assert!(refused.contains("foo"), "{section}: {refused}");
         }
     }
@@ -636,7 +715,13 @@ mod tests {
         let config: Config = toml::from_str(&out.join("\n")).unwrap();
         config.validate().unwrap();
         let fleet = config.fleet.expect("fleet mode");
-        assert_eq!((fleet.heartbeat_seconds, fleet.restart_requires_contact_seconds), (5, 120));
+        assert_eq!(
+            (
+                fleet.heartbeat_seconds,
+                fleet.restart_requires_contact_seconds
+            ),
+            (5, 120)
+        );
         assert!(config.api.tls.is_none() && config.node_id.as_str().is_empty());
     }
 
@@ -655,11 +740,17 @@ mod tests {
         ] {
             with(fine).unwrap();
         }
-        for open in
-            [r#"["ghcr.io/cubepals"]"#, r#"["registry.example.com"]"#, r#"["alpine:", ""]"#, r#"["alpine@sha256:0f"]"#]
-        {
+        for open in [
+            r#"["ghcr.io/cubepals"]"#,
+            r#"["registry.example.com"]"#,
+            r#"["alpine:", ""]"#,
+            r#"["alpine@sha256:0f"]"#,
+        ] {
             let err = with(open).unwrap_err().to_string();
-            assert!(err.contains("workloads.allowed_images entry"), "{open}: {err}");
+            assert!(
+                err.contains("workloads.allowed_images entry"),
+                "{open}: {err}"
+            );
         }
     }
 
@@ -667,7 +758,13 @@ mod tests {
     fn addresses_others_dial_are_never_unspecified() {
         let everywhere = MINIMAL.to_owned() + "\n[network]\nedge_ips = [\"0.0.0.0\"]\n";
         let config: Config = toml::from_str(&everywhere).unwrap();
-        assert!(config.validate().unwrap_err().to_string().contains("not 0.0.0.0"));
+        assert!(
+            config
+                .validate()
+                .unwrap_err()
+                .to_string()
+                .contains("not 0.0.0.0")
+        );
 
         let fleet = |listen: &str, api_address: &str| {
             format!(
@@ -676,10 +773,18 @@ mod tests {
             )
         };
         let anywhere: Config = toml::from_str(&fleet("0.0.0.0:7443", "")).unwrap();
-        assert!(anywhere.validate().unwrap_err().to_string().contains("fleet.api_address"));
-        let told: Config = toml::from_str(&fleet("0.0.0.0:7443", "api_address = \"10.0.0.5:7443\"")).unwrap();
+        assert!(
+            anywhere
+                .validate()
+                .unwrap_err()
+                .to_string()
+                .contains("fleet.api_address")
+        );
+        let told: Config =
+            toml::from_str(&fleet("0.0.0.0:7443", "api_address = \"10.0.0.5:7443\"")).unwrap();
         told.validate().unwrap();
-        let mistold: Config = toml::from_str(&fleet("10.0.0.5:7443", "api_address = \"0.0.0.0:7443\"")).unwrap();
+        let mistold: Config =
+            toml::from_str(&fleet("10.0.0.5:7443", "api_address = \"0.0.0.0:7443\"")).unwrap();
         assert!(mistold.validate().is_err());
     }
 
@@ -693,9 +798,12 @@ mod tests {
             .unwrap();
             config.validate()
         };
-        for url in
-            ["https://fleet.internal.example", "https://10.0.0.2:8443", "https://[fd00::1]:8443/", "https://h/base"]
-        {
+        for url in [
+            "https://fleet.internal.example",
+            "https://10.0.0.2:8443",
+            "https://[fd00::1]:8443/",
+            "https://h/base",
+        ] {
             fleet(url).unwrap_or_else(|e| panic!("{url}: {e}"));
         }
         // Paths are added to it as text, so a query or a fragment would swallow them.
@@ -710,14 +818,18 @@ mod tests {
             "HTTPS://h:8443",
         ] {
             let refused = fleet(url).expect_err(url).to_string();
-            assert!(refused.contains("fleet.url") && refused.contains("https://host[:port]"), "{url}: {refused}");
+            assert!(
+                refused.contains("fleet.url") && refused.contains("https://host[:port]"),
+                "{url}: {refused}"
+            );
         }
     }
 
     #[test]
     fn the_ops_listener_stays_off_public_addresses() {
         let ops = |listen: &str| {
-            let config: Config = toml::from_str(&format!("{MINIMAL}\n[ops]\nlisten = \"{listen}\"\n")).unwrap();
+            let config: Config =
+                toml::from_str(&format!("{MINIMAL}\n[ops]\nlisten = \"{listen}\"\n")).unwrap();
             config.validate()
         };
         // Loopback, RFC 1918, the shared range overlays use, IPv6 unique local and link-local.
@@ -746,14 +858,18 @@ mod tests {
             "[::ffff:203.0.113.7]:7070",
         ] {
             let refused = ops(listen).expect_err(listen).to_string();
-            assert!(refused.contains("ops.listen") && refused.contains("100.64.0.0/10"), "{refused}");
+            assert!(
+                refused.contains("ops.listen") && refused.contains("100.64.0.0/10"),
+                "{refused}"
+            );
         }
     }
 
     #[test]
     fn root_workloads_and_unknown_keys_are_refused() {
         let workloads = |toml: &str| {
-            let config: Config = toml::from_str(&format!("{MINIMAL}\n[workloads]\n{toml}\n")).unwrap();
+            let config: Config =
+                toml::from_str(&format!("{MINIMAL}\n[workloads]\n{toml}\n")).unwrap();
             config.validate()
         };
         for (toml, key) in [
@@ -764,10 +880,18 @@ mod tests {
             ("data_owner = \"101000:0\"", "workloads.data_owner"),
         ] {
             let refused = workloads(toml).expect_err(toml).to_string();
-            assert!(refused.contains(key) && refused.contains("root"), "{refused}");
+            assert!(
+                refused.contains(key) && refused.contains("root"),
+                "{refused}"
+            );
         }
         let named = format!("{MINIMAL}\n[workloads]\ndata_owner = \"root\"\n");
-        assert!(toml::from_str::<Config>(&named).unwrap_err().to_string().contains("numeric uid:gid"));
+        assert!(
+            toml::from_str::<Config>(&named)
+                .unwrap_err()
+                .to_string()
+                .contains("numeric uid:gid")
+        );
         workloads("data_owner = \"101000:101000\"").unwrap();
         let unknown = MINIMAL.to_owned() + "\nprivileged = true\n";
         assert!(toml::from_str::<Config>(&unknown).is_err());
@@ -785,12 +909,20 @@ pub struct StoreLeaseConfig {
 }
 impl Default for StoreLeaseConfig {
     fn default() -> Self {
-        Self { enabled: false, non_suspending_host: false, max_seconds: 60 }
+        Self {
+            enabled: false,
+            non_suspending_host: false,
+            max_seconds: 60,
+        }
     }
 }
 
 impl Config {
     pub fn host_facts(&self) -> crate::host::HostFacts {
-        if self.runtime != RuntimeKind::Container { crate::host::process_tier_facts() } else { crate::host::facts() }
+        if self.runtime != RuntimeKind::Container {
+            crate::host::process_tier_facts()
+        } else {
+            crate::host::facts()
+        }
     }
 }

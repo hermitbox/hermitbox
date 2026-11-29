@@ -36,21 +36,43 @@ export class Git {
         : SDK_DEFAULTS.runTimeoutSeconds)
     let credentialHost = ''
     if (token) {
-      if (/[\r\n\0]/.test(token)) throw new TypeError('Git token must be a single line')
+      if (/[\r\n\0]/.test(token))
+        throw new TypeError('Git token must be a single line')
       const remote =
         options.credentialUrl ??
-        (await this.call(['remote', 'get-url', 'origin'], { timeout: options.timeout })).stdout.trim()
+        (
+          await this.call(['remote', 'get-url', 'origin'], {
+            timeout: options.timeout,
+          })
+        ).stdout.trim()
       const url = new URL(remote)
-      if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash)
-        throw new TypeError('Git tokens require an HTTPS remote without credentials or query')
+      if (
+        url.protocol !== 'https:' ||
+        url.username ||
+        url.password ||
+        url.search ||
+        url.hash
+      )
+        throw new TypeError(
+          'Git tokens require an HTTPS remote without credentials or query',
+        )
       credentialHost = url.host
     }
     let bridge: Awaited<ReturnType<typeof gitProxy>> | undefined
-    if (this.isolation === 'wasm' && this.spawn && ['clone', 'push', 'pull'].includes(args[0] ?? '')) {
+    if (
+      this.isolation === 'wasm' &&
+      this.spawn &&
+      ['clone', 'push', 'pull'].includes(args[0] ?? '')
+    ) {
       const remote =
         options.credentialUrl ??
-        (await this.call(['remote', 'get-url', 'origin'], { timeout: options.timeout })).stdout.trim()
-      if (/^https?:/.test(remote)) bridge = await gitProxy(this.spawn, remote, timeout)
+        (
+          await this.call(['remote', 'get-url', 'origin'], {
+            timeout: options.timeout,
+          })
+        ).stdout.trim()
+      if (/^https?:/.test(remote))
+        bridge = await gitProxy(this.spawn, remote, timeout)
     }
     if (bridge && token) credentialHost = bridge.host
     try {
@@ -138,7 +160,12 @@ export class Git {
           'Git stdout exceeded the capture budget; parsed output is incomplete',
         )
       if (raw.code !== 0)
-        throw new HermitboxError(0, 'git_failed', `git ${args[0]} failed: ${raw.stderr}`, { raw })
+        throw new HermitboxError(
+          0,
+          'git_failed',
+          `git ${args[0]} failed: ${raw.stderr}`,
+          { raw },
+        )
       return raw
     } finally {
       await bridge?.close()
@@ -146,23 +173,36 @@ export class Git {
   }
   async clone(
     url: string,
-    options: GitOptions & { path?: string; branch?: string; depth?: number; token?: string } = {},
+    options: GitOptions & {
+      path?: string
+      branch?: string
+      depth?: number
+      token?: string
+    } = {},
   ) {
-    if (options.token && (!/^https:\/\//.test(url) || /[\r\n\0]/.test(options.token)))
+    if (
+      options.token &&
+      (!/^https:\/\//.test(url) || /[\r\n\0]/.test(options.token))
+    )
       throw new TypeError('Git tokens require HTTPS and a single line')
-    if (options.depth !== undefined && (!Number.isSafeInteger(options.depth) || options.depth <= 0))
+    if (
+      options.depth !== undefined &&
+      (!Number.isSafeInteger(options.depth) || options.depth <= 0)
+    )
       throw new TypeError('depth must be a positive integer')
     if (/^https?:/.test(url)) {
       const remote = new URL(url)
       if (remote.username || remote.password || remote.search || remote.hash)
-        throw new TypeError('Git URLs cannot contain credentials, queries or fragments')
+        throw new TypeError(
+          'Git URLs cannot contain credentials, queries or fragments',
+        )
     }
     const path = options.path ?? 'repo'
     const raw = await this.call(
       [
         'clone',
         ...(this.isolation === 'wasm'
-          ? ['--separate-git-dir=/tmp/.hermitbox-git-' + crypto.randomUUID()]
+          ? [`--separate-git-dir=/tmp/.hermitbox-git-${crypto.randomUUID()}`]
           : []),
         ...(options.branch ? ['--branch', options.branch] : []),
         ...(options.depth ? ['--depth', String(options.depth)] : []),
@@ -170,14 +210,21 @@ export class Git {
         url,
         path,
       ],
-      { token: options.token, timeout: options.timeout, root: true, credentialUrl: url },
+      {
+        token: options.token,
+        timeout: options.timeout,
+        root: true,
+        credentialUrl: url,
+      },
     )
     this.#path = path
     return { value: { path }, raw }
   }
   async status(
     options: GitOptions = {},
-  ): Promise<GitResult<{ clean: boolean; entries: { status: string; path: string }[] }>> {
+  ): Promise<
+    GitResult<{ clean: boolean; entries: { status: string; path: string }[] }>
+  > {
     const raw = await this.call(['status', '--porcelain=v1', '-z'], options)
     const fields = raw.stdout.split('\0')
     const entries = []
@@ -191,7 +238,12 @@ export class Git {
   }
   async diff(options: GitOptions & { staged?: boolean } = {}) {
     const raw = await this.call(
-      ['diff', ...(options.staged ? ['--cached'] : []), '--no-ext-diff', '--no-textconv'],
+      [
+        'diff',
+        ...(options.staged ? ['--cached'] : []),
+        '--no-ext-diff',
+        '--no-textconv',
+      ],
       options,
     )
     return { value: { patch: raw.stdout }, raw }
@@ -206,14 +258,23 @@ export class Git {
   }
   async checkout(ref: string, options: GitOptions & { create?: boolean } = {}) {
     if (ref.startsWith('-')) throw new TypeError('Invalid ref')
-    const raw = await this.call(['checkout', ...(options.create ? ['-b'] : []), ref, '--'], options)
+    const raw = await this.call(
+      ['checkout', ...(options.create ? ['-b'] : []), ref, '--'],
+      options,
+    )
     return { value: { ref }, raw }
   }
   async add(paths: string | string[], options: GitOptions = {}) {
-    const raw = await this.call(['add', '--', ...(typeof paths === 'string' ? [paths] : paths)], options)
+    const raw = await this.call(
+      ['add', '--', ...(typeof paths === 'string' ? [paths] : paths)],
+      options,
+    )
     return { value: { added: true }, raw }
   }
-  async commit(message: string, options: GitOptions & { author?: { name: string; email: string } } = {}) {
+  async commit(
+    message: string,
+    options: GitOptions & { author?: { name: string; email: string } } = {},
+  ) {
     const env: Record<string, string> = options.author
       ? {
           GIT_AUTHOR_NAME: options.author.name,
@@ -222,8 +283,13 @@ export class Git {
           GIT_COMMITTER_EMAIL: options.author.email,
         }
       : {}
-    const raw = await this.call(['commit', '--no-gpg-sign', '-m', message], { env, timeout: options.timeout })
-    const head = await this.call(['rev-parse', 'HEAD'], { timeout: options.timeout })
+    const raw = await this.call(['commit', '--no-gpg-sign', '-m', message], {
+      env,
+      timeout: options.timeout,
+    })
+    const head = await this.call(['rev-parse', 'HEAD'], {
+      timeout: options.timeout,
+    })
     return { value: { hash: head.stdout.trim() }, raw }
   }
   async push(options: GitOptions & { token?: string } = {}) {
@@ -236,8 +302,12 @@ export class Git {
   }
   async log(options: GitOptions & { limit?: number } = {}) {
     const limit = options.limit ?? 10
-    if (!Number.isSafeInteger(limit) || limit <= 0) throw new TypeError('limit must be a positive integer')
-    const raw = await this.call(['log', `-${limit}`, '--format=%H%x00%an%x00%ae%x00%aI%x00%s%x00'], options)
+    if (!Number.isSafeInteger(limit) || limit <= 0)
+      throw new TypeError('limit must be a positive integer')
+    const raw = await this.call(
+      ['log', `-${limit}`, '--format=%H%x00%an%x00%ae%x00%aI%x00%s%x00'],
+      options,
+    )
     const fields = raw.stdout.split('\0')
     const value = []
     for (let i = 0; i + 4 < fields.length; i += 5)

@@ -30,15 +30,28 @@ fn pathname_ipc_design_proves_file_ownership_and_records_connect_privacy() {
     let mut host = UnixStream::connect(&socket).unwrap();
     host.write_all(b"host").unwrap();
     let mut received = [0; 4];
-    listener.accept().unwrap().0.read_exact(&mut received).unwrap();
+    listener
+        .accept()
+        .unwrap()
+        .0
+        .read_exact(&mut received)
+        .unwrap();
     assert_eq!(&received, b"host");
     drop(host);
     let own = connect(owner.path(), &socket, &secret, false);
     let peer = connect(neighbour.path(), &socket, &secret, true);
     let filesystem = hermitbox_agent::process_capabilities::probe().filesystem;
     let result = if filesystem {
-        assert!(own.status.success(), "{}", String::from_utf8_lossy(&own.stderr));
-        assert!(peer.status.success(), "{}", String::from_utf8_lossy(&peer.stderr));
+        assert!(
+            own.status.success(),
+            "{}",
+            String::from_utf8_lossy(&own.stderr)
+        );
+        assert!(
+            peer.status.success(),
+            "{}",
+            String::from_utf8_lossy(&peer.stderr)
+        );
         let own: Value = serde_json::from_slice(&own.stdout).unwrap();
         let peer: Value = serde_json::from_slice(&peer.stdout).unwrap();
         let uid = rustix::process::geteuid().as_raw();
@@ -46,7 +59,10 @@ fn pathname_ipc_design_proves_file_ownership_and_records_connect_privacy() {
         assert_eq!(peer["uid"], uid);
         assert_eq!(own["connection"], "reachable");
         assert_eq!(peer["fileRead"], "blocked");
-        assert!(matches!(peer["connection"].as_str(), Some("reachable" | "blocked")));
+        assert!(matches!(
+            peer["connection"].as_str(),
+            Some("reachable" | "blocked")
+        ));
         json!({"filesystem": "enforced", "sameUid": true, "owner": own, "neighbour": peer,
             "scope": "design observation only; native process tools remain refused"})
     } else {
@@ -96,16 +112,28 @@ print(json.dumps({'uid':os.geteuid(),'fileRead':file_read,'connection':connectio
 fn report(mut value: Value) {
     let ipc = hermitbox_agent::process_capabilities::private_ipc_probe();
     if ipc.scope_available {
-        assert!(ipc.completed, "abstract socket probe did not finish: {ipc:?}");
+        assert!(
+            ipc.completed,
+            "abstract socket probe did not finish: {ipc:?}"
+        );
         assert_eq!(ipc.owner_reachable, Some(true));
         assert_eq!(ipc.neighbour_refused, Some(true));
     }
-    assert_eq!(hermitbox_agent::process_capabilities::probe().abstract_unix_ipc, ipc.supported());
+    assert_eq!(
+        hermitbox_agent::process_capabilities::probe().abstract_unix_ipc,
+        ipc.supported()
+    );
     value["abstract"] = serde_json::to_value(ipc).unwrap();
     value["supervisorAbstract"] = scoped::observe(ipc.supported());
     if let Some(path) = std::env::var_os("HERMITBOX_PRIVATE_IPC_REPORT") {
-        let mut file = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(path).unwrap();
-        file.write_all(serde_json::to_string_pretty(&value).unwrap().as_bytes()).unwrap();
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(path)
+            .unwrap();
+        file.write_all(serde_json::to_string_pretty(&value).unwrap().as_bytes())
+            .unwrap();
         file.sync_all().unwrap();
     }
     println!("{value}");
@@ -126,7 +154,9 @@ fn restricted(data: &Path) -> Command {
         network_off: false,
     };
     let mut command = Command::new(env!("CARGO_BIN_EXE_hermitbox-agent"));
-    command.current_dir(data).env(POLICY_ENV, serde_json::to_string(&policy).unwrap());
+    command
+        .current_dir(data)
+        .env(POLICY_ENV, serde_json::to_string(&policy).unwrap());
     command
 }
 
@@ -145,7 +175,11 @@ os.execv(sys.argv[1], [sys.argv[1], 'process-probe'])
         .arg(env!("CARGO_BIN_EXE_hermitbox-agent"))
         .output()
         .unwrap();
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
     let value: Value = serde_json::from_slice(&output.stdout).unwrap();
     // Root can bypass RLIMIT_NPROC. Ordinary-user CI must actually withhold this capability.
     if rustix::process::geteuid().as_raw() != 0 {

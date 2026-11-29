@@ -28,7 +28,10 @@ struct Readiness {
 }
 
 fn descriptor(binary: &Path) -> Result<Artifact, RuntimeError> {
-    let path = binary.parent().ok_or_else(|| error("Missing agent directory"))?.join("process-tools.json");
+    let path = binary
+        .parent()
+        .ok_or_else(|| error("Missing agent directory"))?
+        .join("process-tools.json");
     let file = fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK).open(path).map_err(
         |_| error("This installation has no protected process tool artifact; upgrade to a release containing it"),
     )?;
@@ -42,7 +45,9 @@ fn descriptor(binary: &Path) -> Result<Artifact, RuntimeError> {
     }
     const MAX_DESCRIPTOR_BYTES: u64 = 4096;
     let mut bytes = Vec::new();
-    file.take(MAX_DESCRIPTOR_BYTES + 1).read_to_end(&mut bytes).map_err(error)?;
+    file.take(MAX_DESCRIPTOR_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(error)?;
     if bytes.len() as u64 > MAX_DESCRIPTOR_BYTES {
         return Err(error("Oversized process tool artifact descriptor"));
     }
@@ -91,7 +96,9 @@ fn checked_base(base: &Path) -> Result<(), RuntimeError> {
 /// ancestor must be a real directory controlled by the daemon or root and unwritable by peers.
 fn artifact_ancestry(path: &Path) -> Result<(), RuntimeError> {
     if !path.is_absolute() {
-        return Err(error("Native artifact storage requires an absolute protected state directory"));
+        return Err(error(
+            "Native artifact storage requires an absolute protected state directory",
+        ));
     }
     let own = rustix::process::geteuid().as_raw();
     for ancestor in path.ancestors() {
@@ -122,10 +129,14 @@ fn artifact_directory(path: &Path, mode: u32) -> Result<PathBuf, RuntimeError> {
     if created && info.uid() == rustix::process::geteuid().as_raw() {
         // The service's private umask may narrow creation; only this newly opened inode is
         // widened for the intended cache traversal. Existing unsafe modes are never repaired.
-        file.set_permissions(fs::Permissions::from_mode(mode)).map_err(error)?;
+        file.set_permissions(fs::Permissions::from_mode(mode))
+            .map_err(error)?;
     }
     let info = file.metadata().map_err(error)?;
-    if !info.is_dir() || info.uid() != rustix::process::geteuid().as_raw() || info.mode() & 0o7777 != mode {
+    if !info.is_dir()
+        || info.uid() != rustix::process::geteuid().as_raw()
+        || info.mode() & 0o7777 != mode
+    {
         return Err(error("Unsafe host-owned native artifact directory"));
     }
     Ok(path.to_path_buf())
@@ -133,9 +144,16 @@ fn artifact_directory(path: &Path, mode: u32) -> Result<PathBuf, RuntimeError> {
 
 fn same_generation(current: &Entry, expected: &Entry) -> bool {
     current.id == expected.id
-        && current.spec.agent.as_ref().zip(expected.spec.agent.as_ref()).is_some_and(|(current, expected)| {
-            current.sandbox == expected.sandbox && current.epoch == expected.epoch && current.binary == expected.binary
-        })
+        && current
+            .spec
+            .agent
+            .as_ref()
+            .zip(expected.spec.agent.as_ref())
+            .is_some_and(|(current, expected)| {
+                current.sandbox == expected.sandbox
+                    && current.epoch == expected.epoch
+                    && current.binary == expected.binary
+            })
 }
 /// One rename takes `name` out of every owner's path, so nothing it held can be seen again.
 fn retire(base: &Path, name: &str) -> Result<Option<PathBuf>, RuntimeError> {
@@ -162,41 +180,80 @@ fn remove_retired(retired: Option<PathBuf>) {
 }
 fn scratch_prefix(sandbox: &str) -> Result<String, RuntimeError> {
     // An id has no '.', so this prefix names one sandbox's scratch and no other's.
-    Ok(format!("scratch-{}.", crate::ids::WorkloadId::parse(sandbox).map_err(error)?))
+    Ok(format!(
+        "scratch-{}.",
+        crate::ids::WorkloadId::parse(sandbox).map_err(error)?
+    ))
 }
 impl ProcessRuntime {
     fn tools_base(&self) -> Result<PathBuf, RuntimeError> {
-        Ok(self.state.root.parent().ok_or_else(|| error("Missing process state parent"))?.join("process-tools"))
+        Ok(self
+            .state
+            .root
+            .parent()
+            .ok_or_else(|| error("Missing process state parent"))?
+            .join("process-tools"))
     }
     fn tool_root(&self) -> Result<PathBuf, RuntimeError> {
         let base = self.tools_base()?;
         if !base.exists() {
-            directory(&base, (rustix::process::geteuid().as_raw(), rustix::process::getegid().as_raw()))?;
+            directory(
+                &base,
+                (
+                    rustix::process::geteuid().as_raw(),
+                    rustix::process::getegid().as_raw(),
+                ),
+            )?;
         }
         checked_base(&base)?;
         fs::set_permissions(&base, fs::Permissions::from_mode(0o711)).map_err(error)?;
         Ok(base)
     }
-    fn tool_paths(&self, owner: (u32, u32), sandbox: &str) -> Result<(PathBuf, PathBuf, PathBuf), RuntimeError> {
+    fn tool_paths(
+        &self,
+        owner: (u32, u32),
+        sandbox: &str,
+    ) -> Result<(PathBuf, PathBuf, PathBuf), RuntimeError> {
         let base = self.tool_root()?;
         let uid = directory(&base.join(owner.0.to_string()), owner)?;
         Ok((
             directory(&uid.join("cache"), owner)?,
             directory(&uid.join("downloads"), owner)?,
-            directory(&uid.join(format!("{}{}", scratch_prefix(sandbox)?, uuid::Uuid::new_v4())), owner)?,
+            directory(
+                &uid.join(format!(
+                    "{}{}",
+                    scratch_prefix(sandbox)?,
+                    uuid::Uuid::new_v4()
+                )),
+                owner,
+            )?,
         ))
     }
 
     fn artifact_owner(&self, expected: &Entry) -> Result<Option<(u32, u32)>, RuntimeError> {
         let current = self.entry(&expected.spec.name)?;
-        let agent = expected.spec.agent.as_ref().ok_or_else(|| error("Missing process supervisor"))?;
+        let agent = expected
+            .spec
+            .agent
+            .as_ref()
+            .ok_or_else(|| error("Missing process supervisor"))?;
         if !same_generation(&current, expected) {
-            return Err(RuntimeError::Conflict("Process generation changed during native artifact acquisition".into()));
+            return Err(RuntimeError::Conflict(
+                "Process generation changed during native artifact acquisition".into(),
+            ));
         }
         Ok(if self.shared_uid() {
-            Some((rustix::process::geteuid().as_raw(), rustix::process::getegid().as_raw()))
+            Some((
+                rustix::process::geteuid().as_raw(),
+                rustix::process::getegid().as_raw(),
+            ))
         } else {
-            self.state.owners.lock().unwrap().get(&agent.sandbox).copied()
+            self.state
+                .owners
+                .lock()
+                .unwrap()
+                .get(&agent.sandbox)
+                .copied()
         })
     }
 
@@ -209,7 +266,10 @@ impl ProcessRuntime {
     ) -> Result<PathBuf, RuntimeError> {
         let owner = self.artifact_owner(entry)?;
         let base = self.tools_base()?;
-        artifact_ancestry(base.parent().ok_or_else(|| error("Missing native artifact storage parent"))?)?;
+        artifact_ancestry(
+            base.parent()
+                .ok_or_else(|| error("Missing native artifact storage parent"))?,
+        )?;
         let base = self.tool_root()?;
         let cache = artifact_directory(&base.join("artifacts"), 0o711)?;
         let downloads = artifact_directory(&base.join("acquisition"), 0o700)?;
@@ -217,25 +277,34 @@ impl ProcessRuntime {
             |_| error("Native artifact acquisition failed; verify the protected descriptor and host connectivity"),
         )?;
         if self.artifact_owner(entry)? != owner {
-            return Err(RuntimeError::Conflict("Process owner changed during native artifact acquisition".into()));
+            return Err(RuntimeError::Conflict(
+                "Process owner changed during native artifact acquisition".into(),
+            ));
         }
         Ok(cache)
     }
     pub(super) fn remove_retired(&self, retired: impl IntoIterator<Item = PathBuf>) {
-        retired.into_iter().for_each(|retired| remove_retired(Some(retired)));
+        retired
+            .into_iter()
+            .for_each(|retired| remove_retired(Some(retired)));
     }
     /// Takes the tool directory of a UID nobody holds out of reach: whatever an earlier holder or
     /// a crash left there, the next holder starts empty. Returns what to remove.
     pub(super) fn retire_uid_tools(&self, uid: u32) -> Result<Option<PathBuf>, RuntimeError> {
         let base = self.tools_base()?;
-        if fs::symlink_metadata(&base).is_err_and(|problem| problem.kind() == std::io::ErrorKind::NotFound) {
+        if fs::symlink_metadata(&base)
+            .is_err_and(|problem| problem.kind() == std::io::ErrorKind::NotFound)
+        {
             return Ok(None);
         }
         checked_base(&base)?;
         retire(&base, &uid.to_string())
     }
     /// A shared UID's directory serves every sandbox at once; only this one's scratch leaves.
-    pub(super) fn retire_shared_scratch(&self, sandbox: &str) -> Result<Vec<PathBuf>, RuntimeError> {
+    pub(super) fn retire_shared_scratch(
+        &self,
+        sandbox: &str,
+    ) -> Result<Vec<PathBuf>, RuntimeError> {
         let base = self.tools_base()?;
         let shared = base.join(rustix::process::geteuid().as_raw().to_string());
         match fs::symlink_metadata(&shared) {
@@ -250,7 +319,10 @@ impl ProcessRuntime {
         for entry in entries {
             let name = entry.map_err(error)?.file_name();
             if let Some(name) = name.to_str().filter(|name| name.starts_with(&prefix)) {
-                retired.extend(retire(&base, &format!("{}/{name}", rustix::process::geteuid().as_raw()))?);
+                retired.extend(retire(
+                    &base,
+                    &format!("{}/{name}", rustix::process::geteuid().as_raw()),
+                )?);
             }
         }
         Ok(retired)
@@ -265,13 +337,23 @@ impl ProcessRuntime {
             Err(problem) => return Err(error(problem)),
         };
         checked_base(&base)?;
-        let held: Vec<String> = self.state.owners.lock().unwrap().values().map(|(uid, _)| uid.to_string()).collect();
+        let held: Vec<String> = self
+            .state
+            .owners
+            .lock()
+            .unwrap()
+            .values()
+            .map(|(uid, _)| uid.to_string())
+            .collect();
         for entry in entries {
             let name = entry.map_err(error)?.file_name();
             let Some(name) = name.to_str() else { continue };
             if name.starts_with(RETIRED) {
                 remove_retired(Some(base.join(name)));
-            } else if !self.shared_uid() && name.parse::<u32>().is_ok() && !held.iter().any(|uid| uid == name) {
+            } else if !self.shared_uid()
+                && name.parse::<u32>().is_ok()
+                && !held.iter().any(|uid| uid == name)
+            {
                 remove_retired(retire(&base, name)?);
             }
         }
@@ -279,15 +361,23 @@ impl ProcessRuntime {
     }
     async fn native_readiness(&self, binary: &Path) -> Result<Readiness, RuntimeError> {
         let metadata = crate::runtime::agent_metadata::query(binary).await;
-        if metadata.as_ref().is_none_or(|value| value.process_tools_version < VERSION) {
+        if metadata
+            .as_ref()
+            .is_none_or(|value| value.process_tools_version < VERSION)
+        {
             return Ok(Readiness::default());
         }
         let artifact = descriptor(binary);
-        let glibc =
-            crate::capability::process_tools::prerequisite(std::env::consts::ARCH, &crate::capability::c_library());
-        let mut unavailable = (glibc.state != crate::capability::State::On).then_some(glibc.evidence);
+        let glibc = crate::capability::process_tools::prerequisite(
+            std::env::consts::ARCH,
+            &crate::capability::c_library(),
+        );
+        let mut unavailable =
+            (glibc.state != crate::capability::State::On).then_some(glibc.evidence);
         if self.network.is_some()
-            && metadata.as_ref().is_none_or(|value| value.process_tools_host_cache_version < HOST_CACHE_VERSION)
+            && metadata
+                .as_ref()
+                .is_none_or(|value| value.process_tools_host_cache_version < HOST_CACHE_VERSION)
         {
             unavailable.get_or_insert_with(|| {
                 "Native tools with kernel network policy need an agent that verifies host-owned caches; upgrade its protected executable".into()
@@ -310,7 +400,9 @@ impl ProcessRuntime {
         if unavailable.is_none() {
             for name in self.names() {
                 let peer = self.entry(&name)?;
-                if observe::matching_pid(peer.pid, peer.ticks).is_some() && !self.agent_scope_proven(&peer).await {
+                if observe::matching_pid(peer.pid, peer.ticks).is_some()
+                    && !self.agent_scope_proven(&peer).await
+                {
                     unavailable=Some("Native process tools are off while a live legacy or unverified supervisor shares this host; retire it or restart it with a scoped agent".into());
                     break;
                 }
@@ -318,9 +410,11 @@ impl ProcessRuntime {
         }
         let browser_on = unavailable.is_none()
             && metadata.as_ref().is_some_and(|value| {
-                value.process_browser_version >= hermitbox_agent::process_tool_policy::BROWSER_VERSION
+                value.process_browser_version
+                    >= hermitbox_agent::process_tool_policy::BROWSER_VERSION
             })
-            && crate::capability::child("probe-user-namespace").state == crate::capability::State::On;
+            && crate::capability::child("probe-user-namespace").state
+                == crate::capability::State::On;
         let desktop_supported = metadata.as_ref().is_some_and(|value| {
             value.process_desktop_version >= hermitbox_agent::process_tool_policy::DESKTOP_VERSION
         });
@@ -354,13 +448,17 @@ impl ProcessRuntime {
     pub(super) async fn browser_requirement(&self, binary: &Path) -> Result<(), RuntimeError> {
         let ready = self.native_readiness(binary).await?;
         if !ready.supported {
-            return Err(error("Native process browser needs a compatible scoped agent; upgrade its executable"));
+            return Err(error(
+                "Native process browser needs a compatible scoped agent; upgrade its executable",
+            ));
         }
         if let Some(reason) = ready.unavailable {
             return Err(error(reason));
         }
         if !ready.browser_on {
-            return Err(error("Process browser needs a supported agent and usable unprivileged user namespaces"));
+            return Err(error(
+                "Process browser needs a supported agent and usable unprivileged user namespaces",
+            ));
         }
         Ok(())
     }
@@ -373,9 +471,16 @@ impl ProcessRuntime {
         }
         Ok(())
     }
-    pub(super) async fn native_policy(&self, entry: &Entry) -> Result<(Option<Policy>, bool), RuntimeError> {
+    pub(super) async fn native_policy(
+        &self,
+        entry: &Entry,
+    ) -> Result<(Option<Policy>, bool), RuntimeError> {
         let required = self.scope_required()?;
-        let agent = entry.spec.agent.as_ref().ok_or_else(|| error("Missing process supervisor"))?;
+        let agent = entry
+            .spec
+            .agent
+            .as_ref()
+            .ok_or_else(|| error("Missing process supervisor"))?;
         let ready = self.native_readiness(&agent.binary).await?;
         if entry.spec.require_browser_sandbox == Some(true) && !ready.browser_on {
             return Err(error(ready.unavailable.unwrap_or_else(|| {
@@ -395,11 +500,18 @@ impl ProcessRuntime {
             note_unscoped(&self.state.root)?;
         }
         if ready.unavailable.is_none() && !required {
-            crate::durable::write_atomic(&self.state.root.join("native-scope-required"), b"1\n", 0o600)
-                .map_err(error)?;
+            crate::durable::write_atomic(
+                &self.state.root.join("native-scope-required"),
+                b"1\n",
+                0o600,
+            )
+            .map_err(error)?;
         }
         let host_cache = if self.network.is_some() && ready.unavailable.is_none() {
-            let artifact = ready.artifact.as_ref().ok_or_else(|| error("Missing protected native artifact"))?;
+            let artifact = ready
+                .artifact
+                .as_ref()
+                .ok_or_else(|| error("Missing protected native artifact"))?;
             Some(self.acquire_native_artifact(entry, artifact).await?)
         } else {
             None
@@ -410,7 +522,9 @@ impl ProcessRuntime {
             let entries = self.state.entries.lock().unwrap();
             let current = Self::entry_from(&entries, &entry.spec.name)?;
             if !same_generation(&current, entry) {
-                return Err(RuntimeError::Conflict("Process generation changed before native tool setup".into()));
+                return Err(RuntimeError::Conflict(
+                    "Process generation changed before native tool setup".into(),
+                ));
             }
             self.tool_paths(self.owner(&agent.sandbox)?, &agent.sandbox)?
         };
@@ -437,11 +551,13 @@ mod tests {
     #[tokio::test]
     async fn placement_probes_do_not_mark_unscoped_history_or_acquire_tools() {
         let root = tempfile::tempdir().unwrap();
-        let runtime = ProcessRuntime::new(root.path(), crate::config::ProcessConfig::default()).unwrap();
+        let runtime =
+            ProcessRuntime::new(root.path(), crate::config::ProcessConfig::default()).unwrap();
         let binary = root.path().join("agent");
-        for answer in
-            ["{}".to_string(), serde_json::to_string(&hermitbox_agent::bootstrap_capabilities::probe()).unwrap()]
-        {
+        for answer in [
+            "{}".to_string(),
+            serde_json::to_string(&hermitbox_agent::bootstrap_capabilities::probe()).unwrap(),
+        ] {
             fs::write(&binary, format!("#!/bin/sh\nprintf '%s' '{answer}'\n")).unwrap();
             fs::set_permissions(&binary, fs::Permissions::from_mode(0o700)).unwrap();
             assert!(runtime.browser_requirement(&binary).await.is_err());
@@ -462,8 +578,10 @@ mod tests {
         std::os::unix::fs::symlink(outside, scratch.join("escape")).unwrap();
     }
     fn names(directory: &Path) -> Vec<String> {
-        let mut names: Vec<_> =
-            fs::read_dir(directory).unwrap().map(|entry| entry.unwrap().file_name().into_string().unwrap()).collect();
+        let mut names: Vec<_> = fs::read_dir(directory)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect();
         names.sort();
         names
     }
@@ -473,7 +591,8 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let outside = tempfile::tempdir().unwrap();
         fs::write(outside.path().join("kept"), b"kept").unwrap();
-        let runtime = ProcessRuntime::new(root.path(), crate::config::ProcessConfig::default()).unwrap();
+        let runtime =
+            ProcessRuntime::new(root.path(), crate::config::ProcessConfig::default()).unwrap();
         let first = runtime.owner("first").unwrap();
         let (cache, downloads, scratch) = runtime.tool_paths(first, "first").unwrap();
         tenant_files(&cache, &downloads, &scratch, outside.path());
@@ -483,20 +602,39 @@ mod tests {
         let base = root.path().join("process-tools");
         assert!(!scratch.exists(), "the deleted sandbox's scratch is gone");
         assert!(live.exists(), "a neighbour's scratch stays");
-        assert_eq!(fs::read(outside.path().join("kept")).unwrap(), b"kept", "a link's target is never touched");
-        assert!(names(&base).iter().all(|name| !name.starts_with(RETIRED)), "{:?}", names(&base));
+        assert_eq!(
+            fs::read(outside.path().join("kept")).unwrap(),
+            b"kept",
+            "a link's target is never touched"
+        );
+        assert!(
+            names(&base).iter().all(|name| !name.starts_with(RETIRED)),
+            "{:?}",
+            names(&base)
+        );
         if runtime.shared_uid() {
-            assert!(cache.join("digest/tool").exists(), "the shared UID's verified cache still serves its others");
+            assert!(
+                cache.join("digest/tool").exists(),
+                "the shared UID's verified cache still serves its others"
+            );
             return crate::tree::unseal(&base).unwrap();
         }
-        assert!(!base.join(first.0.to_string()).exists(), "the released UID's whole directory is gone");
-        assert_eq!(runtime.owner("second").unwrap(), first, "the pool hands the UID out again");
+        assert!(
+            !base.join(first.0.to_string()).exists(),
+            "the released UID's whole directory is gone"
+        );
+        assert_eq!(
+            runtime.owner("second").unwrap(),
+            first,
+            "the pool hands the UID out again"
+        );
         let (cache, downloads, _) = runtime.tool_paths(first, "second").unwrap();
         assert!(names(&cache).is_empty() && names(&downloads).is_empty());
         let held = names(&base.join(first.0.to_string()));
         assert!(
             held.iter()
-                .all(|name| ["cache", "downloads"].contains(&name.as_str()) || name.starts_with("scratch-second.")),
+                .all(|name| ["cache", "downloads"].contains(&name.as_str())
+                    || name.starts_with("scratch-second.")),
             "{held:?}"
         );
     }
@@ -520,18 +658,35 @@ mod tests {
             // nobody holds the UID, yet its directory is there.
             for uid in [free.0, free.0 + 1] {
                 fs::create_dir_all(base.join(format!("{uid}/cache"))).unwrap();
-                fs::write(base.join(format!("{uid}/cache/leftover")), b"earlier tenant").unwrap();
+                fs::write(
+                    base.join(format!("{uid}/cache/leftover")),
+                    b"earlier tenant",
+                )
+                .unwrap();
             }
             assert_eq!(runtime.owner("second").unwrap(), free);
-            assert!(!base.join(format!("{}/cache/leftover", free.0)).exists(), "the next holder starts empty");
+            assert!(
+                !base.join(format!("{}/cache/leftover", free.0)).exists(),
+                "the next holder starts empty"
+            );
             held = Some(runtime.tool_paths(free, "second").unwrap().2);
         }
         let restarted = ProcessRuntime::new(root.path(), config).unwrap();
-        assert!(!retired.exists(), "the next start removes what a crash left retired");
-        assert!(names(&base).iter().all(|name| !name.starts_with(RETIRED)), "{:?}", names(&base));
+        assert!(
+            !retired.exists(),
+            "the next start removes what a crash left retired"
+        );
+        assert!(
+            names(&base).iter().all(|name| !name.starts_with(RETIRED)),
+            "{:?}",
+            names(&base)
+        );
         if let Some(held) = held {
             assert!(!restarted.shared_uid());
-            assert!(!base.join((free.0 + 1).to_string()).exists(), "and a directory whose UID nobody holds");
+            assert!(
+                !base.join((free.0 + 1).to_string()).exists(),
+                "and a directory whose UID nobody holds"
+            );
             assert!(held.exists(), "a held UID's directory stays");
         }
     }
@@ -549,7 +704,13 @@ mod tests {
         assert!(descriptor(&binary).is_err());
         fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
         fs::write(&path, vec![b' '; 4097]).unwrap();
-        assert!(descriptor(&binary).err().unwrap().to_string().contains("Oversized"));
+        assert!(
+            descriptor(&binary)
+                .err()
+                .unwrap()
+                .to_string()
+                .contains("Oversized")
+        );
         let outside = root.path().join("outside");
         fs::rename(&path, &outside).unwrap();
         std::os::unix::fs::symlink(&outside, &path).unwrap();

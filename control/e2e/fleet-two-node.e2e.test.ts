@@ -30,20 +30,42 @@ import { join } from 'node:path'
 import { sql } from 'drizzle-orm'
 import * as joining from '../../cli/src/join.ts'
 import { up } from '../../cli/src/up.ts'
-import nodeSchema from '../../openapi/node-writes.openapi.json' with { type: 'json' }
+import nodeSchema from '../../openapi/node-writes.openapi.json' with {
+  type: 'json',
+}
 import { FleetStore } from '../src/archive-transport.ts'
 import { controlPlaneName, FleetCa } from '../src/ca.ts'
 import type { Db } from '../src/database.ts'
 import { MINUTE_MS, SECOND_MS } from '../src/durations.ts'
 import { HERMITBOX_VERSION } from '../src/generated/release.ts'
 import { decodeHandle } from '../src/handle.ts'
-import { bootstrapHash, bootstrapStatement, joinBootstrapScript } from '../src/join-bootstrap.ts'
+import {
+  bootstrapHash,
+  bootstrapStatement,
+  joinBootstrapScript,
+} from '../src/join-bootstrap.ts'
 import { type JoinPoint, joinCommand, joinToken } from '../src/join-token.ts'
-import { NodeClient, NodeUnreachable, splitAddress } from '../src/node-client.ts'
+import {
+  NodeClient,
+  NodeUnreachable,
+  splitAddress,
+} from '../src/node-client.ts'
 import { DEFAULTS } from '../src/placement.ts'
-import { confirmLost, createToken, drain, holdsMemory, nodeSummaries, undrain } from '../src/registry.ts'
+import {
+  confirmLost,
+  createToken,
+  drain,
+  holdsMemory,
+  nodeSummaries,
+  undrain,
+} from '../src/registry.ts'
 import { FleetRuntime } from '../src/runtime-engine.ts'
-import type { ProgressSink, RuntimeHandle, RuntimeSpec, SnapshotHandle } from '../src/runtime-model.ts'
+import type {
+  ProgressSink,
+  RuntimeHandle,
+  RuntimeSpec,
+  SnapshotHandle,
+} from '../src/runtime-model.ts'
 import { RuntimeFull, runtimeKey } from '../src/runtime-model.ts'
 import { rows } from '../src/sql.ts'
 import { S3ArchiveStore } from '../src/store.ts'
@@ -90,7 +112,9 @@ async function freePort(): Promise<number> {
     server.once('error', reject)
     server.listen(0, '127.0.0.1', () => {
       const address = server.address()
-      server.close(() => resolve(typeof address === 'object' && address ? address.port : 0))
+      server.close(() =>
+        resolve(typeof address === 'object' && address ? address.port : 0),
+      )
     })
   })
 }
@@ -111,12 +135,14 @@ async function until<T>(
 
 function dockerWith(input: string | undefined, args: string[]): string {
   const run = spawnSync('docker', args, input === undefined ? {} : { input })
-  if (run.status !== 0) throw new Error(`docker ${args.join(' ')}: ${run.stderr.toString().trim()}`)
+  if (run.status !== 0)
+    throw new Error(`docker ${args.join(' ')}: ${run.stderr.toString().trim()}`)
   return run.stdout.toString().trim()
 }
 const docker = (...args: string[]) => dockerWith(undefined, args)
 /** With `input` on standard input, where a secret goes instead of the arguments. */
-const dockerInput = (input: string, ...args: string[]) => dockerWith(input, args)
+const dockerInput = (input: string, ...args: string[]) =>
+  dockerWith(input, args)
 
 const SCRIPT = [
   'mkdir -p /data/data /data/libraries',
@@ -161,18 +187,20 @@ async function fetchedAsPasted(point: JoinPoint, trustedKeys: string) {
 async function joinNode(container: string, token: string) {
   const previous = env.HERMITBOX_NODE_ALLOW_IMAGES
   const previousToken = env.HERMITBOX_JOIN_TOKEN
-  const bootstrap = spyOn(joining, 'joinHost').mockImplementation(async (pasted, options) => {
-    dockerInput(
-      `${pasted}\n`,
-      'exec',
-      '-i',
-      container,
-      'hermitboxd',
-      'join',
-      ...(options?.args ?? []),
-      '--no-start',
-    )
-  })
+  const bootstrap = spyOn(joining, 'joinHost').mockImplementation(
+    async (pasted, options) => {
+      dockerInput(
+        `${pasted}\n`,
+        'exec',
+        '-i',
+        container,
+        'hermitboxd',
+        'join',
+        ...(options?.args ?? []),
+        '--no-start',
+      )
+    },
+  )
   try {
     env.HERMITBOX_NODE_ALLOW_IMAGES = 'alpine:'
     env.HERMITBOX_JOIN_TOKEN = token
@@ -211,9 +239,13 @@ const KEY = {
   s3: runtimeKey('3b6f1f2e-6a47-4c9a-9a39-2f4ac7e51f10'),
 }
 const nodeOf = (handle: RuntimeHandle) => decodeHandle(handle).node
-const ledger = async (db: Db) => new Map((await nodeSummaries(db, THRESHOLDS)).map((n) => [n.id, n]))
+const ledger = async (db: Db) =>
+  new Map((await nodeSummaries(db, THRESHOLDS)).map((n) => [n.id, n]))
 const movedForRoom = (db: Db) =>
-  rows(db, sql`SELECT 1 FROM fleet_events WHERE kind = 'placement.moved_for_room'`)
+  rows(
+    db,
+    sql`SELECT 1 FROM fleet_events WHERE kind = 'placement.moved_for_room'`,
+  )
 
 /** The fleet acting on the nodes' own answers, run in order after the moves above. */
 const ANSWERS: Array<{
@@ -244,13 +276,26 @@ const ANSWERS: Array<{
       const moves = (await movedForRoom(db)).length
       // It stops, and the sleeping server wakes at once, where it sleeps.
       await runtime.stop(h3)
-      const woken = await runtime.ensureProvisioned(KEY.s1, { regionKey: 'eu' }, SPEC, progress)
+      const woken = await runtime.ensureProvisioned(
+        KEY.s1,
+        { regionKey: 'eu' },
+        SPEC,
+        progress,
+      )
       expect(woken).toBe(h1)
       expect((await movedForRoom(db)).length).toBe(moves)
       await runtime.waitRunning(h1, AbortSignal.timeout(MINUTE_MS))
-      expect((await nodeCommand(runtime, nodes, h1, ['cat', '/data/data/level.dat'], 10)).stdout.trim()).toBe(
-        'slept',
-      )
+      expect(
+        (
+          await nodeCommand(
+            runtime,
+            nodes,
+            h1,
+            ['cat', '/data/data/level.dat'],
+            10,
+          )
+        ).stdout.trim(),
+      ).toBe('slept')
       await runtime.destroy(h3)
     },
   },
@@ -261,18 +306,39 @@ const ANSWERS: Array<{
       const busy = nodeOf(h1) ?? ''
       const gone = busy === node.a.id ? node.b : node.a
       await drain(db, busy, 'e2e')
-      const h2 = await runtime.ensureProvisioned(KEY.s2, { regionKey: 'eu' }, SPEC, progress)
+      const h2 = await runtime.ensureProvisioned(
+        KEY.s2,
+        { regionKey: 'eu' },
+        SPEC,
+        progress,
+      )
       await undrain(db, busy, 'e2e')
       expect(nodeOf(h2)).toBe(gone.id)
       await runtime.waitRunning(h2, AbortSignal.timeout(MINUTE_MS))
       // The node turns away every call to its API; it still beats, and its copy still runs.
       const api = (await ledger(db)).get(gone.id)?.api_address ?? ''
-      const rule = ['INPUT', '-p', 'tcp', '--dport', String(splitAddress(api).port)]
-      docker('exec', gone.container, 'iptables', '-I', ...rule, '-j', 'REJECT', '--reject-with', 'tcp-reset')
+      const rule = [
+        'INPUT',
+        '-p',
+        'tcp',
+        '--dport',
+        String(splitAddress(api).port),
+      ]
+      docker(
+        'exec',
+        gone.container,
+        'iptables',
+        '-I',
+        ...rule,
+        '-j',
+        'REJECT',
+        '--reject-with',
+        'tcp-reset',
+      )
       try {
-        await expect(runtime.apply(h2, { ...SPEC, env: { CHANGED: '1' } })).rejects.toBeInstanceOf(
-          NodeUnreachable,
-        )
+        await expect(
+          runtime.apply(h2, { ...SPEC, env: { CHANGED: '1' } }),
+        ).rejects.toBeInstanceOf(NodeUnreachable)
         // What the application does when it can't go back: a stop, killed where it won't.
         await runtime.stop(h2).catch(() => runtime.forceStop(h2))
         // Its claim is given back; the copy holds memory only while its node says it still runs.
@@ -320,12 +386,17 @@ describe.skipIf(!ready)('FleetRuntime across two nodes', () => {
   let lastSnapshot: SnapshotHandle
   let joinPoint: JoinPoint
   const bootstrapKeys = generateKeyPairSync('ml-dsa-65')
-  const bootstrapPublic = bootstrapKeys.publicKey.export({ format: 'pem', type: 'spki' }).toString()
+  const bootstrapPublic = bootstrapKeys.publicKey
+    .export({ format: 'pem', type: 'spki' })
+    .toString()
 
   const exec = async (handle: RuntimeHandle, command: string) =>
-    (await nodeCommand(runtime, nodes, handle, ['sh', '-c', command], 10)).stdout.trim()
+    (
+      await nodeCommand(runtime, nodes, handle, ['sh', '-c', command], 10)
+    ).stdout.trim()
   const other = (id: string | null) => (id === node.a.id ? node.b : node.a)
-  const inner = (n: Node, ...args: string[]) => docker('exec', n.container, 'docker', ...args)
+  const inner = (n: Node, ...args: string[]) =>
+    docker('exec', n.container, 'docker', ...args)
   const uploaded = () =>
     until('the snapshot upload', async () => {
       await runtime.uploadPending()
@@ -351,7 +422,14 @@ describe.skipIf(!ready)('FleetRuntime across two nodes', () => {
     // joins the nodes' network.
     let storeForNodes = (S3 ?? '').replace('127.0.0.1', gateway)
     if (env.S3_TEST_CONTAINER) {
-      docker('network', 'connect', '--ip', '172.31.250.5', NETWORK, env.S3_TEST_CONTAINER)
+      docker(
+        'network',
+        'connect',
+        '--ip',
+        '172.31.250.5',
+        NETWORK,
+        env.S3_TEST_CONTAINER,
+      )
       storeForNodes = 'http://172.31.250.5:9000'
     }
 
@@ -364,14 +442,18 @@ describe.skipIf(!ready)('FleetRuntime across two nodes', () => {
       readFileSync(new URL('../src/join.sh', import.meta.url), 'utf8'),
       readFileSync(new URL('../src/daemon.json', import.meta.url), 'utf8'),
       bootstrapHash(readFileSync(BIN as string)),
-      bootstrapHash(readFileSync(nodeSchema['x-hermitbox-agent'].defaultBinary)),
+      bootstrapHash(
+        readFileSync(nodeSchema['x-hermitbox-agent'].defaultBinary),
+      ),
     )
     const bootstrapSignature = join(dir, 'bootstrap.sig')
     writeFileSync(
       bootstrapSignature,
       sign(
         null,
-        Buffer.from(bootstrapStatement(HERMITBOX_VERSION, bootstrapHash(bootstrapScript))),
+        Buffer.from(
+          bootstrapStatement(HERMITBOX_VERSION, bootstrapHash(bootstrapScript)),
+        ),
         bootstrapKeys.privateKey,
       ),
     )
@@ -387,16 +469,25 @@ describe.skipIf(!ready)('FleetRuntime across two nodes', () => {
         gateway,
       ],
       {
-        env: { ...env, DATABASE_URL: fresh.url, HERMITBOX_BOOTSTRAP_SIGNATURE_FILE: bootstrapSignature },
+        env: {
+          ...env,
+          DATABASE_URL: fresh.url,
+          HERMITBOX_BOOTSTRAP_SIGNATURE_FILE: bootstrapSignature,
+        },
         stdout: 'pipe',
         stderr: 'inherit',
       },
     )
-    const first = await (endpoint.stdout as ReadableStream<Uint8Array>).getReader().read()
+    const first = await (endpoint.stdout as ReadableStream<Uint8Array>)
+      .getReader()
+      .read()
     if (!new TextDecoder().decode(first.value).includes('listening'))
       throw new Error('the node endpoint failed')
     const client = await ca.identity(controlPlaneName(DEPLOYMENT), 'client', 1)
-    nodes = new NodeClient({ caPem: ca.pem, certPem: client.certPem, keyPem: client.keyPem }, DEPLOYMENT)
+    nodes = new NodeClient(
+      { caPem: ca.pem, certPem: client.certPem, keyPem: client.keyPem },
+      DEPLOYMENT,
+    )
     runtime = new FleetRuntime({
       db,
       nodes,
@@ -418,7 +509,11 @@ describe.skipIf(!ready)('FleetRuntime across two nodes', () => {
       log: () => {},
     })
 
-    const image = spawnSync('sh', ['-c', 'docker save alpine:3.22 > image.tar'], { cwd: dir })
+    const image = spawnSync(
+      'sh',
+      ['-c', 'docker save alpine:3.22 > image.tar'],
+      { cwd: dir },
+    )
     if (image.status !== 0) throw new Error('alpine:3.22 must be on the host')
     joinPoint = {
       url: `https://${gateway}:${endpointPort}`,
@@ -465,17 +560,26 @@ describe.skipIf(!ready)('FleetRuntime across two nodes', () => {
       }
       await until(
         `${name}'s Docker`,
-        async () => spawnSync('docker', ['exec', container, 'docker', 'info']).status === 0,
+        async () =>
+          spawnSync('docker', ['exec', container, 'docker', 'info']).status ===
+          0,
       )
-      spawnSync('sh', ['-c', `docker exec -i ${container} docker load < ${join(dir, 'image.tar')}`])
+      spawnSync('sh', [
+        '-c',
+        `docker exec -i ${container} docker load < ${join(dir, 'image.tar')}`,
+      ])
       // No systemd in the container: join writes everything, and the test starts serve itself.
       await joinNode(container, joinToken(joinPoint, token))
       const configured =
-        docker('exec', container, 'cat', '/etc/hermitboxd/hermitboxd.toml').replace(
-          '[workloads]',
-          '[workloads]\nmin_memory_mb = 64',
-        ) + POLICY
-      expect(Bun.TOML.parse(configured)).toMatchObject({ workloads: { allowed_images: ['alpine:'] } })
+        docker(
+          'exec',
+          container,
+          'cat',
+          '/etc/hermitboxd/hermitboxd.toml',
+        ).replace('[workloads]', '[workloads]\nmin_memory_mb = 64') + POLICY
+      expect(Bun.TOML.parse(configured)).toMatchObject({
+        workloads: { allowed_images: ['alpine:'] },
+      })
       const file = join(dir, `${name}.toml`)
       writeFileSync(file, configured, { mode: 0o600 })
       docker('cp', file, `${container}:/etc/hermitboxd/hermitboxd.toml`)
@@ -484,12 +588,15 @@ describe.skipIf(!ready)('FleetRuntime across two nodes', () => {
     }
     const enrolled = await until('both nodes to enroll and beat', async () => {
       const summaries = await nodeSummaries(db, THRESHOLDS)
-      return summaries.length === 2 && summaries.every((s) => s.derivedHealth === 'healthy')
+      return summaries.length === 2 &&
+        summaries.every((s) => s.derivedHealth === 'healthy')
         ? summaries
         : null
     }).catch((error) => {
       for (const item of Object.values(node))
-        console.error(docker('exec', item.container, 'cat', '/var/log/hermitboxd.log'))
+        console.error(
+          docker('exec', item.container, 'cat', '/var/log/hermitboxd.log'),
+        )
       throw error
     })
     for (const summary of enrolled) {
@@ -500,8 +607,15 @@ describe.skipIf(!ready)('FleetRuntime across two nodes', () => {
   }, 300_000)
 
   afterAll(async () => {
-    for (const n of Object.values(node)) spawnSync('docker', ['rm', '-f', '-v', n.container])
-    if (env.S3_TEST_CONTAINER) spawnSync('docker', ['network', 'disconnect', NETWORK, env.S3_TEST_CONTAINER])
+    for (const n of Object.values(node))
+      spawnSync('docker', ['rm', '-f', '-v', n.container])
+    if (env.S3_TEST_CONTAINER)
+      spawnSync('docker', [
+        'network',
+        'disconnect',
+        NETWORK,
+        env.S3_TEST_CONTAINER,
+      ])
     spawnSync('docker', ['network', 'rm', NETWORK])
     nodes?.close()
     endpoint?.kill('SIGTERM')
@@ -520,18 +634,25 @@ describe.skipIf(!ready)('FleetRuntime across two nodes', () => {
   test('the host CLI pins the CA and verifies release-signed bootstrap and both binaries', async () => {
     await fetchedAsPasted(joinPoint, bootstrapPublic)
     // A token naming another CA stops the line before anything is fetched over the one served.
-    await expect(fetchedAsPasted({ ...joinPoint, caPem: 'another CA' }, bootstrapPublic)).rejects.toThrow(
-      'FAILED',
-    )
+    await expect(
+      fetchedAsPasted({ ...joinPoint, caPem: 'another CA' }, bootstrapPublic),
+    ).rejects.toThrow('FAILED')
   })
 
   test(
     'a server is placed on one of them, and a snapshot of it reaches the store',
     async () => {
-      h1 = await runtime.ensureProvisioned(s1, { regionKey: 'eu' }, SPEC, progress)
+      h1 = await runtime.ensureProvisioned(
+        s1,
+        { regionKey: 'eu' },
+        SPEC,
+        progress,
+      )
       await runtime.waitRunning(h1, AbortSignal.timeout(MINUTE_MS))
       expect([node.a.id, node.b.id]).toContain(nodeOf(h1) ?? '')
-      await expect(runtime.apply(h1, { ...SPEC, image: 'busybox:latest' })).rejects.toMatchObject({
+      await expect(
+        runtime.apply(h1, { ...SPEC, image: 'busybox:latest' }),
+      ).rejects.toMatchObject({
         code: 'invalid_request',
         details: { fields: [{ field: 'image' }] },
       })
@@ -550,7 +671,12 @@ describe.skipIf(!ready)('FleetRuntime across two nodes', () => {
       await runtime.requestMove(s1, to.id, 'e2e')
       // What the application does around a move: stop, relocate, start where it landed.
       await runtime.stop(h1)
-      const moved = await runtime.relocate(h1, { regionKey: 'eu' }, SPEC, progress)
+      const moved = await runtime.relocate(
+        h1,
+        { regionKey: 'eu' },
+        SPEC,
+        progress,
+      )
       expect(nodeOf(moved)).toBe(to.id)
       expect(decodeHandle(moved).epoch).toBeGreaterThan(decodeHandle(h1).epoch)
       expect(runtime.endpoint(moved, 'game', 'edge').host).toBe(to.ip)
@@ -578,7 +704,12 @@ describe.skipIf(!ready)('FleetRuntime across two nodes', () => {
     async () => {
       const busy = nodeOf(h1) ?? ''
       await drain(db, busy, 'e2e')
-      const h2 = await runtime.ensureProvisioned(s2, { regionKey: 'eu' }, SPEC, progress)
+      const h2 = await runtime.ensureProvisioned(
+        s2,
+        { regionKey: 'eu' },
+        SPEC,
+        progress,
+      )
       expect(nodeOf(h2)).toBe(other(busy).id)
       await undrain(db, busy, 'e2e')
       await runtime.destroy(h2)
@@ -591,7 +722,8 @@ describe.skipIf(!ready)('FleetRuntime across two nodes', () => {
     async () => {
       const home = nodeOf(h1) === node.a.id ? node.a : node.b
       const away = other(home.id)
-      const ledger = async () => new Map((await nodeSummaries(db, THRESHOLDS)).map((n) => [n.id, n]))
+      const ledger = async () =>
+        new Map((await nodeSummaries(db, THRESHOLDS)).map((n) => [n.id, n]))
       await exec(h1, 'echo slept > /data/data/level.dat')
       // Asleep, its data stays on its node and its memory doesn't, as soon as the stop is answered.
       await runtime.stop(h1)
@@ -611,7 +743,12 @@ describe.skipIf(!ready)('FleetRuntime across two nodes', () => {
       await expect(runtime.start(h1)).rejects.toBeInstanceOf(RuntimeFull)
       expect((await ledger()).get(home.id)?.running.memoryMb).toBe(1984)
       // A start with the server's spec, as the application's is, moves it first.
-      const woken = await runtime.ensureProvisioned(s1, { regionKey: 'eu' }, SPEC, progress)
+      const woken = await runtime.ensureProvisioned(
+        s1,
+        { regionKey: 'eu' },
+        SPEC,
+        progress,
+      )
       expect(nodeOf(woken)).toBe(away.id)
       expect(decodeHandle(woken).epoch).toBeGreaterThan(decodeHandle(h1).epoch)
       h1 = woken
@@ -620,15 +757,24 @@ describe.skipIf(!ready)('FleetRuntime across two nodes', () => {
       const moved = await rows<{
         node_id: string
         data: { fromNode: string; why: string }
-      }>(db, sql`SELECT node_id, data FROM fleet_events WHERE kind = 'placement.moved_for_room'`)
-      expect(moved.map((e) => [e.data.fromNode, e.node_id])).toEqual([[home.id, away.id]])
-      expect(moved[0]?.data.why).toBe('memory: 64 MB free beside the sandboxes running there, needs 128')
+      }>(
+        db,
+        sql`SELECT node_id, data FROM fleet_events WHERE kind = 'placement.moved_for_room'`,
+      )
+      expect(moved.map((e) => [e.data.fromNode, e.node_id])).toEqual([
+        [home.id, away.id],
+      ])
+      expect(moved[0]?.data.why).toBe(
+        'memory: 64 MB free beside the sandboxes running there, needs 128',
+      )
       const held = await ledger()
       expect(held.get(home.id)?.running.memoryMb).toBe(1984)
       expect(held.get(home.id)?.allocated.memoryMb).toBe(1984)
       expect(held.get(away.id)?.running.memoryMb).toBe(128)
       // A server that stops on its own gives its memory back once its node reports it stopped.
-      await nodeCommand(runtime, nodes, h3, ['sh', '-c', 'kill 1'], 10).catch(() => undefined)
+      await nodeCommand(runtime, nodes, h3, ['sh', '-c', 'kill 1'], 10).catch(
+        () => undefined,
+      )
       await until('the stopped server to hold no memory', async () => {
         return (await ledger()).get(home.id)?.running.memoryMb === 0
       })
@@ -638,7 +784,11 @@ describe.skipIf(!ready)('FleetRuntime across two nodes', () => {
   )
 
   for (const scenario of ANSWERS)
-    test(scenario.name, () => scenario.run({ db, runtime, nodes, node, h1 }), scenario.ms)
+    test(
+      scenario.name,
+      () => scenario.run({ db, runtime, nodes, node, h1 }),
+      scenario.ms,
+    )
 
   test(
     'a host lost is rebuilt elsewhere from its last snapshot, never from what it said later',
@@ -662,7 +812,13 @@ describe.skipIf(!ready)('FleetRuntime across two nodes', () => {
         by: 'e2e',
       })
       expect((await runtime.observe(h1)).hostLost).toBe(true)
-      const rebuilt = await runtime.relocate(h1, { regionKey: 'eu' }, SPEC, progress, lastSnapshot)
+      const rebuilt = await runtime.relocate(
+        h1,
+        { regionKey: 'eu' },
+        SPEC,
+        progress,
+        lastSnapshot,
+      )
       expect(nodeOf(rebuilt)).toBe(other(lost.id).id)
       h1 = rebuilt
       await runtime.start(h1)
@@ -679,11 +835,16 @@ describe.skipIf(!ready)('FleetRuntime across two nodes', () => {
       docker('start', lost.container)
       await until(
         `${lost.name}'s Docker`,
-        async () => spawnSync('docker', ['exec', lost.container, 'docker', 'info']).status === 0,
+        async () =>
+          spawnSync('docker', ['exec', lost.container, 'docker', 'info'])
+            .status === 0,
       )
       lost.boot()
       await until('the fork to be reported', async () => {
-        const found = await rows(db, sql`SELECT 1 FROM fleet_events WHERE kind = 'fork.detected'`)
+        const found = await rows(
+          db,
+          sql`SELECT 1 FROM fleet_events WHERE kind = 'fork.detected'`,
+        )
         return found.length > 0
       })
       const events = await rows<{ kind: string }>(
@@ -692,7 +853,13 @@ describe.skipIf(!ready)('FleetRuntime across two nodes', () => {
       )
       expect(events.map((e) => e.kind)).toContain('node.returned_while_lost')
       await sleep(3 * SECOND_MS)
-      const states = inner(lost, 'ps', '-a', '--format', '{{.Names}} {{.State}}')
+      const states = inner(
+        lost,
+        'ps',
+        '-a',
+        '--format',
+        '{{.Names}} {{.State}}',
+      )
       expect(states).toContain(s1)
       expect(states).not.toMatch(new RegExp(`${s1} running`))
       // The rebuilt server is the one that runs.

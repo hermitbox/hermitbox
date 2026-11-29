@@ -12,8 +12,12 @@ test('the Alpine database starts before the original Go project with a verified 
   expect(plan.env.DATABASE_URL).toContain('127.0.0.1:5432')
   expect(plan.run).toContain('sh .hermitbox/services/bootstrap-alpine.sh')
   expect(files['.hermitbox/services/app.sh']).toBe(original.start)
-  expect(files['.hermitbox/services/postgres-amd64.pin']).toContain('-unknown-linux-musl.tar.gz')
-  expect(files['.hermitbox/services/postgres-arm64.pin']).toContain('-unknown-linux-musl.tar.gz')
+  expect(files['.hermitbox/services/postgres-amd64.pin']).toContain(
+    '-unknown-linux-musl.tar.gz',
+  )
+  expect(files['.hermitbox/services/postgres-arm64.pin']).toContain(
+    '-unknown-linux-musl.tar.gz',
+  )
 })
 
 test('the Alpine cache installs its musl payload and CLI for the original application', () => {

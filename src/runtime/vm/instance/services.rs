@@ -15,7 +15,11 @@ pub(super) fn specification(request: Request, binary: PathBuf) -> ContainerSpec 
             binary,
             sandbox: request.sandbox,
             epoch: request.epoch,
-            secret_env: format!("{}{}", hermitbox_agent::contract::SECRET_ENV_PREFIX, uuid::Uuid::new_v4().simple()),
+            secret_env: format!(
+                "{}{}",
+                hermitbox_agent::contract::SECRET_ENV_PREFIX,
+                uuid::Uuid::new_v4().simple()
+            ),
             domain: "invalid".into(),
             agent_port: hermitbox_agent::contract::AGENT_PORT,
             public_origin: None,
@@ -57,12 +61,19 @@ pub(super) fn specification(request: Request, binary: PathBuf) -> ContainerSpec 
     }
 }
 fn same_data(entry: &Entry, request: &Request) -> bool {
-    entry.spec.agent.as_ref().is_some_and(|agent| agent.sandbox == request.sandbox && agent.epoch == request.epoch)
+    entry
+        .spec
+        .agent
+        .as_ref()
+        .is_some_and(|agent| agent.sandbox == request.sandbox && agent.epoch == request.epoch)
         && entry.spec.data_dir == request.data_dir
         && entry.spec.mount_path == request.mount_path
 }
 fn endpoint(spec: &ContainerSpec) -> Result<SocketAddr, RuntimeError> {
-    let agent = spec.agent.as_ref().ok_or_else(|| error("VM file service identity is missing"))?;
+    let agent = spec
+        .agent
+        .as_ref()
+        .ok_or_else(|| error("VM file service identity is missing"))?;
     let port = spec
         .ports
         .iter()
@@ -70,7 +81,13 @@ fn endpoint(spec: &ContainerSpec) -> Result<SocketAddr, RuntimeError> {
             port.container_port == agent.agent_port && port.protocol == crate::protocol::Proto::Tcp
         })
         .ok_or_else(|| error("VM agent binding is missing"))?;
-    Ok(SocketAddr::new(*port.host_ips.first().ok_or_else(|| error("VM agent address is missing"))?, port.host_port))
+    Ok(SocketAddr::new(
+        *port
+            .host_ips
+            .first()
+            .ok_or_else(|| error("VM agent address is missing"))?,
+        port.host_port,
+    ))
 }
 impl VmRuntime {
     pub(super) async fn serve_files(&self, request: Request) -> Result<Service, RuntimeError> {
@@ -89,25 +106,34 @@ impl VmRuntime {
         let existing = match existing {
             Some(entry) => Some(self.entry(&entry.id)?),
             None if self.entry(&request.name).is_ok() => {
-                return Err(RuntimeError::Conflict("VM appeared while file access waited".into()));
+                return Err(RuntimeError::Conflict(
+                    "VM appeared while file access waited".into(),
+                ));
             }
             None => None,
         };
         if let Some(entry) = &existing {
             if !same_data(entry, &request) {
-                return Err(RuntimeError::Conflict("VM data identity differs from the node record".into()));
+                return Err(RuntimeError::Conflict(
+                    "VM data identity differs from the node record".into(),
+                ));
             }
             let live = self.state.live.lock().unwrap().get(&entry.id).cloned();
             if let Some(live) = live {
                 let mut live = live.lock().await;
-                if live.monitor.exited().map_err(error)?.is_some() || live.forwarder.exited().map_err(error)?.is_some()
+                if live.monitor.exited().map_err(error)?.is_some()
+                    || live.forwarder.exited().map_err(error)?.is_some()
                 {
                     return Err(RuntimeError::Unavailable(
                         "VM file forwarding exited during access preparation".into(),
                     ));
                 }
                 drop(live);
-                let agent = entry.spec.agent.as_ref().ok_or_else(|| error("VM file identity is missing"))?;
+                let agent = entry
+                    .spec
+                    .agent
+                    .as_ref()
+                    .ok_or_else(|| error("VM file identity is missing"))?;
                 return Service::new(
                     endpoint(&entry.spec)?,
                     agent::key(&entry.spec)?,
@@ -126,7 +152,9 @@ impl VmRuntime {
         }
         let bundle = self.bundle().await?;
         let entry = Entry {
-            id: existing.map(|entry| entry.id).unwrap_or_else(|| format!("vm-{}", uuid::Uuid::new_v4().simple())),
+            id: existing
+                .map(|entry| entry.id)
+                .unwrap_or_else(|| format!("vm-{}", uuid::Uuid::new_v4().simple())),
             spec: specification(request, bundle.root().join("bin/vm-launcher")),
             started: None,
             finished: None,

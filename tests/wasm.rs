@@ -20,7 +20,9 @@ fn probe() -> hermitboxd::ports::Probe {
 
 #[tokio::test]
 async fn real_wasm_files_processes_sleep_stop_and_isolation() {
-    let _ = tracing_subscriber::fmt().with_env_filter("hermitboxd::runtime::wasm=warn").try_init();
+    let _ = tracing_subscriber::fmt()
+        .with_env_filter("hermitboxd::runtime::wasm=warn")
+        .try_init();
     let directory = tempfile::tempdir().unwrap();
     let began = std::time::Instant::now();
     let mut config = support::config(directory.path(), "runtime = 'wasm'");
@@ -33,9 +35,18 @@ async fn real_wasm_files_processes_sleep_stop_and_isolation() {
         ..Default::default()
     };
     std::fs::create_dir_all(&config.state_dir).unwrap();
-    let runtime = Arc::new(WasmRuntime::new(&config.state_dir, &config.wasm).await.unwrap());
+    let runtime = Arc::new(
+        WasmRuntime::new(&config.state_dir, &config.wasm)
+            .await
+            .unwrap(),
+    );
     eprintln!("real wasm host ready in {:?}", began.elapsed());
-    let manager = support::manager_probed(directory.path(), runtime.clone(), "runtime = 'wasm'", probe());
+    let manager = support::manager_probed(
+        directory.path(),
+        runtime.clone(),
+        "runtime = 'wasm'",
+        probe(),
+    );
     let reconciled = manager.reconcile(Records::FromDisk).await;
     assert!(reconciled.error.is_none(), "{reconciled:?}");
     let mut spec = support::spec_json();
@@ -51,15 +62,29 @@ async fn real_wasm_files_processes_sleep_stop_and_isolation() {
     spec["agent"] = serde_json::json!({"domain":"hermitbox.test", "keepAlive":false});
     spec["secrets"] = serde_json::json!({"APP_TOKEN":"wasm-private-fixture"});
     let spec: hermitboxd::protocol::WorkloadSpec = serde_json::from_value(spec).unwrap();
-    manager.ensure(support::id("wasm-one"), spec.clone(), Precondition::None, None).await.unwrap();
+    manager
+        .ensure(
+            support::id("wasm-one"),
+            spec.clone(),
+            Precondition::None,
+            None,
+        )
+        .await
+        .unwrap();
     manager.start(support::id("wasm-one"), None).await.unwrap();
     eprintln!("real wasm workload started at {:?}", began.elapsed());
     declared_http(&manager).await;
-    let stats = serde_json::to_value(manager.stats(&support::id("wasm-one")).await.unwrap()).unwrap();
+    let stats =
+        serde_json::to_value(manager.stats(&support::id("wasm-one")).await.unwrap()).unwrap();
     assert_eq!(stats["pids"], 1);
-    assert!(stats["cpuLimitMillis"].is_null(), "an admission reservation is not a CPU ceiling");
-    let request =
-        |script: &str| ExecRequest { command: vec!["sh".into(), "-c".into(), script.into()], timeout_seconds: 10 };
+    assert!(
+        stats["cpuLimitMillis"].is_null(),
+        "an admission reservation is not a CPU ceiling"
+    );
+    let request = |script: &str| ExecRequest {
+        command: vec!["sh".into(), "-c".into(), script.into()],
+        timeout_seconds: 10,
+    };
     let first = manager
         .exec(
             support::id("wasm-one"),
@@ -71,33 +96,90 @@ async fn real_wasm_files_processes_sleep_stop_and_isolation() {
         .unwrap();
     assert_eq!(first.exit_code, Some(0), "{first:?}");
     assert_eq!(first.stdout, "hello");
-    let content = directory.path().join("state/workloads/wasm-one/data/content/result");
-    assert_eq!(std::fs::read_to_string(content).unwrap(), "saved", "host data after command");
-    let saved = manager.exec(support::id("wasm-one"), request("cat /data/result"), None, None).await.unwrap();
+    let content = directory
+        .path()
+        .join("state/workloads/wasm-one/data/content/result");
+    assert_eq!(
+        std::fs::read_to_string(content).unwrap(),
+        "saved",
+        "host data after command"
+    );
+    let saved = manager
+        .exec(
+            support::id("wasm-one"),
+            request("cat /data/result"),
+            None,
+            None,
+        )
+        .await
+        .unwrap();
     assert_eq!(saved.stdout, "saved", "before sleep: {saved:?}");
-    let secret =
-        manager.exec(support::id("wasm-one"), request("env | grep HERMITBOX_AGENT_SECRET_"), None, None).await.unwrap();
+    let secret = manager
+        .exec(
+            support::id("wasm-one"),
+            request("env | grep HERMITBOX_AGENT_SECRET_"),
+            None,
+            None,
+        )
+        .await
+        .unwrap();
     assert_ne!(secret.exit_code, Some(0));
     host_paths(&manager, &directory).await;
-    manager.suspend(support::id("wasm-one"), None).await.unwrap();
+    manager
+        .suspend(support::id("wasm-one"), None)
+        .await
+        .unwrap();
     manager.start(support::id("wasm-one"), None).await.unwrap();
-    let resumed = manager.exec(support::id("wasm-one"), request("cat /data/result"), None, None).await.unwrap();
+    let resumed = manager
+        .exec(
+            support::id("wasm-one"),
+            request("cat /data/result"),
+            None,
+            None,
+        )
+        .await
+        .unwrap();
     assert_eq!(resumed.exit_code, Some(0), "after wake: {resumed:?}");
     assert_eq!(resumed.stdout, "saved", "after sleep: {resumed:?}");
-    let root_file =
-        manager.exec(support::id("wasm-one"), request("cat /tmp/hermitbox-root-persisted"), None, None).await.unwrap();
+    let root_file = manager
+        .exec(
+            support::id("wasm-one"),
+            request("cat /tmp/hermitbox-root-persisted"),
+            None,
+            None,
+        )
+        .await
+        .unwrap();
     assert_eq!(root_file.stdout, "root-saved");
-    manager.stop(support::id("wasm-one"), None, None).await.unwrap();
+    manager
+        .stop(support::id("wasm-one"), None, None)
+        .await
+        .unwrap();
     manager.start(support::id("wasm-one"), None).await.unwrap();
-    let restarted = manager.exec(support::id("wasm-one"), request("cat /data/result"), None, None).await.unwrap();
+    let restarted = manager
+        .exec(
+            support::id("wasm-one"),
+            request("cat /data/result"),
+            None,
+            None,
+        )
+        .await
+        .unwrap();
     assert_eq!(restarted.exit_code, Some(0));
     assert_eq!(restarted.stdout, "saved");
     compact(&manager).await;
     languages(&manager).await;
-    let journal = std::fs::read_to_string(config.state_dir.join("wasm-runtime/workloads.json")).unwrap();
+    let journal =
+        std::fs::read_to_string(config.state_dir.join("wasm-runtime/workloads.json")).unwrap();
     assert!(!journal.contains("wasm-private-fixture"));
     let metadata: serde_json::Value = serde_json::from_str(&journal).unwrap();
-    assert!(metadata.as_object().unwrap().values().all(|entry| entry["spec"]["env"].as_array().unwrap().is_empty()));
+    assert!(
+        metadata
+            .as_object()
+            .unwrap()
+            .values()
+            .all(|entry| entry["spec"]["env"].as_array().unwrap().is_empty())
+    );
     restart(directory.path(), &config, runtime, manager, spec).await;
 }
 
@@ -107,7 +189,10 @@ async fn host_paths(manager: &Arc<hermitboxd::manager::Manager>, directory: &tem
     let refused = manager
         .exec(
             support::id("wasm-one"),
-            ExecRequest { command: vec!["cat".into(), outside.to_string_lossy().into()], timeout_seconds: 10 },
+            ExecRequest {
+                command: vec!["cat".into(), outside.to_string_lossy().into()],
+                timeout_seconds: 10,
+            },
             None,
             None,
         )
@@ -116,14 +201,24 @@ async fn host_paths(manager: &Arc<hermitboxd::manager::Manager>, directory: &tem
     assert_ne!(refused.exit_code, Some(0));
     for (name, target, guest) in [
         ("outside-link", outside.clone(), "/data/outside-link"),
-        ("outside-dir", directory.path().to_path_buf(), "/data/outside-dir/outside-marker"),
+        (
+            "outside-dir",
+            directory.path().to_path_buf(),
+            "/data/outside-dir/outside-marker",
+        ),
     ] {
-        let link = directory.path().join("state/workloads/wasm-one/data/content").join(name);
+        let link = directory
+            .path()
+            .join("state/workloads/wasm-one/data/content")
+            .join(name);
         std::os::unix::fs::symlink(target, &link).unwrap();
         let refused = manager
             .exec(
                 support::id("wasm-one"),
-                ExecRequest { command: vec!["cat".into(), guest.into()], timeout_seconds: 10 },
+                ExecRequest {
+                    command: vec!["cat".into(), guest.into()],
+                    timeout_seconds: 10,
+                },
                 None,
                 None,
             )
@@ -145,10 +240,18 @@ async fn restart(
     runtime.shutdown().await.unwrap();
     drop(manager);
     drop(runtime);
-    let recovered = Arc::new(WasmRuntime::new(&config.state_dir, &config.wasm).await.unwrap());
-    let manager = support::manager_probed(directory, recovered.clone(), "runtime = 'wasm'", probe());
+    let recovered = Arc::new(
+        WasmRuntime::new(&config.state_dir, &config.wasm)
+            .await
+            .unwrap(),
+    );
+    let manager =
+        support::manager_probed(directory, recovered.clone(), "runtime = 'wasm'", probe());
     assert!(manager.reconcile(Records::FromDisk).await.error.is_none());
-    manager.ensure(support::id("wasm-one"), spec, Precondition::None, None).await.unwrap();
+    manager
+        .ensure(support::id("wasm-one"), spec, Precondition::None, None)
+        .await
+        .unwrap();
     manager.start(support::id("wasm-one"), None).await.unwrap();
     let restored = manager
         .exec(
@@ -157,7 +260,8 @@ async fn restart(
                 command: vec![
                     "sh".into(),
                     "-c".into(),
-                    "cat /data/result; cat /tmp/hermitbox-root-persisted; printf %s \"$APP_TOKEN\"".into(),
+                    "cat /data/result; cat /tmp/hermitbox-root-persisted; printf %s \"$APP_TOKEN\""
+                        .into(),
                 ],
                 timeout_seconds: 10,
             },
@@ -167,8 +271,10 @@ async fn restart(
         .await
         .unwrap();
     assert_eq!(restored.stdout, "savedroot-savedwasm-private-fixture");
-    let metadata: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(config.state_dir.join("wasm-runtime/workloads.json")).unwrap()).unwrap();
+    let metadata: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(config.state_dir.join("wasm-runtime/workloads.json")).unwrap(),
+    )
+    .unwrap();
     let id = metadata.as_object().unwrap().keys().next().unwrap().clone();
     let done = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let stopped = done.clone();
@@ -180,8 +286,14 @@ async fn restart(
             tokio::task::yield_now().await;
         }
     });
-    let deleted =
-        manager.delete(support::id("wasm-one"), hermitboxd::protocol::DataDisposition::Keep, None, None).await;
+    let deleted = manager
+        .delete(
+            support::id("wasm-one"),
+            hermitboxd::protocol::DataDisposition::Keep,
+            None,
+            None,
+        )
+        .await;
     done.store(true, std::sync::atomic::Ordering::Release);
     watching.await.unwrap();
     deleted.unwrap();
@@ -190,12 +302,18 @@ async fn restart(
 }
 
 async fn languages(manager: &Arc<hermitboxd::manager::Manager>) {
-    for (program, args) in [("node", vec!["-e", "console.log(21*2)"]), ("python3", vec!["-c", "print(21*2)"])] {
+    for (program, args) in [
+        ("node", vec!["-e", "console.log(21*2)"]),
+        ("python3", vec!["-c", "print(21*2)"]),
+    ] {
         let result = manager
             .exec(
                 support::id("wasm-one"),
                 ExecRequest {
-                    command: std::iter::once(program).chain(args).map(String::from).collect(),
+                    command: std::iter::once(program)
+                        .chain(args)
+                        .map(String::from)
+                        .collect(),
                     timeout_seconds: 30,
                 },
                 None,
@@ -216,14 +334,25 @@ async fn compact(manager: &Arc<hermitboxd::manager::Manager>) {
     spec["entrypoint"] = serde_json::json!(["sh", "-c", "sleep 60"]);
     spec["agent"] = serde_json::json!({"domain":"hermitbox.test", "keepAlive":true});
     manager
-        .ensure(support::id("wasm-compact"), serde_json::from_value(spec).unwrap(), Precondition::None, None)
+        .ensure(
+            support::id("wasm-compact"),
+            serde_json::from_value(spec).unwrap(),
+            Precondition::None,
+            None,
+        )
         .await
         .unwrap();
-    manager.start(support::id("wasm-compact"), None).await.unwrap();
+    manager
+        .start(support::id("wasm-compact"), None)
+        .await
+        .unwrap();
     let result = manager
         .exec(
             support::id("wasm-compact"),
-            ExecRequest { command: vec!["sh".into(), "-c".into(), "printf compact".into()], timeout_seconds: 10 },
+            ExecRequest {
+                command: vec!["sh".into(), "-c".into(), "printf compact".into()],
+                timeout_seconds: 10,
+            },
             None,
             None,
         )
@@ -231,9 +360,16 @@ async fn compact(manager: &Arc<hermitboxd::manager::Manager>) {
         .unwrap();
     assert_eq!(result.exit_code, Some(0));
     assert_eq!(result.stdout, "compact");
-    let stats = serde_json::to_value(manager.stats(&support::id("wasm-compact")).await.unwrap()).unwrap();
-    assert_eq!(stats["pids"], 0, "keepAlive must suppress the placeholder entrypoint and exclude exited commands");
-    manager.stop(support::id("wasm-compact"), None, None).await.unwrap();
+    let stats =
+        serde_json::to_value(manager.stats(&support::id("wasm-compact")).await.unwrap()).unwrap();
+    assert_eq!(
+        stats["pids"], 0,
+        "keepAlive must suppress the placeholder entrypoint and exclude exited commands"
+    );
+    manager
+        .stop(support::id("wasm-compact"), None, None)
+        .await
+        .unwrap();
 }
 
 async fn declared_http(manager: &Arc<hermitboxd::manager::Manager>) {
@@ -241,9 +377,13 @@ async fn declared_http(manager: &Arc<hermitboxd::manager::Manager>) {
     use http_body_util::BodyExt;
     tokio::time::timeout(std::time::Duration::from_secs(20), async {
         loop {
-            if let Ok(socket) = tokio::net::TcpStream::connect((std::net::Ipv4Addr::LOCALHOST, port)).await {
+            if let Ok(socket) =
+                tokio::net::TcpStream::connect((std::net::Ipv4Addr::LOCALHOST, port)).await
+            {
                 let (mut sender, connection) =
-                    hyper::client::conn::http1::handshake(hyper_util::rt::TokioIo::new(socket)).await.unwrap();
+                    hyper::client::conn::http1::handshake(hyper_util::rt::TokioIo::new(socket))
+                        .await
+                        .unwrap();
                 let connection = tokio::spawn(connection);
                 let request = hyper::Request::builder()
                     .uri("/")

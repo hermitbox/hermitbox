@@ -48,19 +48,32 @@ pub(super) struct Support {
 }
 impl Support {
     pub(super) fn new(binary: PathBuf) -> Self {
-        Self { binary, dump_policy: PathBuf::from("/proc/sys/fs/suid_dumpable"), cached: std::sync::Mutex::new(None) }
+        Self {
+            binary,
+            dump_policy: PathBuf::from("/proc/sys/fs/suid_dumpable"),
+            cached: std::sync::Mutex::new(None),
+        }
     }
     pub(super) async fn available(&self) -> bool {
         // Linux applies fs.suid_dumpable when it loads the execute-only ingress helper.
         // Host policy can change while the cached agent executable stays the same.
-        if !std::fs::read_to_string(&self.dump_policy).is_ok_and(|value| matches!(value.trim(), "0" | "2")) {
+        if !std::fs::read_to_string(&self.dump_policy)
+            .is_ok_and(|value| matches!(value.trim(), "0" | "2"))
+        {
             return false;
         }
         if crate::runtime::protected_agent(&self.binary, false).is_none() {
             return false;
         }
-        let Some(stamp) = Stamp::of(&self.binary) else { return false };
-        let cached = self.cached.lock().unwrap().filter(|(previous, _)| *previous == stamp).map(|(_, on)| on);
+        let Some(stamp) = Stamp::of(&self.binary) else {
+            return false;
+        };
+        let cached = self
+            .cached
+            .lock()
+            .unwrap()
+            .filter(|(previous, _)| *previous == stamp)
+            .map(|(_, on)| on);
         if let Some(on) = cached {
             return on;
         }
@@ -68,7 +81,9 @@ impl Support {
         // what the executable's bytes or its completed capability response establish.
         let available = match super::exec_agent::static_binary(&self.binary) {
             Ok(true) => {
-                let Some(caps) = crate::runtime::agent_metadata::query(&self.binary).await else { return false };
+                let Some(caps) = crate::runtime::agent_metadata::query(&self.binary).await else {
+                    return false;
+                };
                 caps.internal_ingress_version >= hermitbox_agent::exec_ingress::VERSION
             }
             Ok(false) => false,
@@ -122,7 +137,13 @@ impl Drop for Cleanup {
             // A lost start response is ambiguous: the server may still start it. No retry
             // or early stopped observation can establish cleanup in that case.
             if (!started || !finished(&docker, &exec).await)
-                && !super::exec_completion::retire_container(docker.clone(), container.clone(), start, starts).await
+                && !super::exec_completion::retire_container(
+                    docker.clone(),
+                    container.clone(),
+                    start,
+                    starts,
+                )
+                .await
             {
                 tracing::warn!("unconfirmed private ingress cleanup could not retire its sandbox");
                 if let Some(permit) = capacity {
@@ -165,13 +186,21 @@ pub(super) async fn retire_orphans(
         let owned = info.container_id.as_deref() == Some(id)
             && info.process_config.as_ref().is_some_and(|process| {
                 process.entrypoint.as_deref() == Some(hermitbox_agent::contract::BINARY_PATH)
-                    && process.arguments.as_ref().and_then(|arguments| arguments.first()).map(String::as_str)
+                    && process
+                        .arguments
+                        .as_ref()
+                        .and_then(|arguments| arguments.first())
+                        .map(String::as_str)
                         == Some(hermitbox_agent::exec_ingress::MODE)
             });
         if owned && info.running == Some(true) && !finished(&docker, exec).await {
-            let retired =
-                super::exec_completion::retire_container(docker.clone(), id.clone(), start, runtime.starts.clone())
-                    .await;
+            let retired = super::exec_completion::retire_container(
+                docker.clone(),
+                id.clone(),
+                start,
+                runtime.starts.clone(),
+            )
+            .await;
             let message = if retired {
                 "A private ingress owner was lost; its old container start was retired"
             } else {
@@ -213,15 +242,29 @@ impl Target {
             port: binding.container_port,
         }))
     }
-    pub(super) async fn connect(&self, capacity: Option<OwnedSemaphorePermit>) -> io::Result<Connection> {
+    pub(super) async fn connect(
+        &self,
+        capacity: Option<OwnedSemaphorePermit>,
+    ) -> io::Result<Connection> {
         tokio::time::timeout(QUICK, self.connected(capacity))
             .await
-            .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "Internal ingress setup timed out"))?
-            .map_err(|_| io::Error::other("Internal ingress unavailable for this container generation"))
+            .map_err(|_| {
+                io::Error::new(io::ErrorKind::TimedOut, "Internal ingress setup timed out")
+            })?
+            .map_err(|_| {
+                io::Error::other("Internal ingress unavailable for this container generation")
+            })
     }
-    async fn connected(&self, capacity: Option<OwnedSemaphorePermit>) -> Result<Connection, RuntimeError> {
+    async fn connected(
+        &self,
+        capacity: Option<OwnedSemaphorePermit>,
+    ) -> Result<Connection, RuntimeError> {
         let _start = self.starts.lock(&self.container).await;
-        let inspect = quick("inspect private ingress", self.docker.inspect_container(&self.container, None)).await?;
+        let inspect = quick(
+            "inspect private ingress",
+            self.docker.inspect_container(&self.container, None),
+        )
+        .await?;
         if inspect.id.as_deref() != Some(&self.container)
             || inspect.state.as_ref().is_none_or(|state| {
                 state.running != Some(true)
@@ -261,7 +304,11 @@ impl Target {
             privileged: Some(false),
             ..Default::default()
         };
-        let made = quick("create private ingress", self.docker.create_exec(&self.container, options)).await?;
+        let made = quick(
+            "create private ingress",
+            self.docker.create_exec(&self.container, options),
+        )
+        .await?;
         let mut cleanup = Cleanup {
             docker: self.docker.clone(),
             exec: made.id.clone(),
@@ -274,11 +321,19 @@ impl Target {
         };
         let attached = quick(
             "start private ingress",
-            self.docker
-                .start_exec(&made.id, Some(StartExecOptions { detach: false, tty: false, output_capacity: None })),
+            self.docker.start_exec(
+                &made.id,
+                Some(StartExecOptions {
+                    detach: false,
+                    tty: false,
+                    output_capacity: None,
+                }),
+            ),
         )
         .await?;
-        let StartExecResults::Attached { output, input } = attached else { return Err(unavailable()) };
+        let StartExecResults::Attached { output, input } = attached else {
+            return Err(unavailable());
+        };
         cleanup.started = true;
         let output = output.map(|chunk| match chunk {
             Ok(LogOutput::StdOut { message }) => Ok(message),
@@ -297,12 +352,21 @@ impl Target {
             .uri(format!("sandbox:{}", self.port))
             .body(Empty::<Bytes>::new())
             .map_err(|_| unavailable())?;
-        let response = sender.send_request(request).await.map_err(|_| unavailable())?;
+        let response = sender
+            .send_request(request)
+            .await
+            .map_err(|_| unavailable())?;
         if response.status() != StatusCode::OK {
             return Err(unavailable());
         }
-        let stream = hyper::upgrade::on(response).await.map_err(|_| unavailable())?;
-        Ok(Connection { stream: TokioIo::new(stream), _driver: driver, _cleanup: cleanup })
+        let stream = hyper::upgrade::on(response)
+            .await
+            .map_err(|_| unavailable())?;
+        Ok(Connection {
+            stream: TokioIo::new(stream),
+            _driver: driver,
+            _cleanup: cleanup,
+        })
     }
 }
 
@@ -311,7 +375,11 @@ async fn check(
     port: u16,
     protocol: crate::protocol::Proto,
 ) -> Result<(), RuntimeError> {
-    let labels = info.config.as_ref().and_then(|config| config.labels.as_ref()).ok_or_else(unavailable)?;
+    let labels = info
+        .config
+        .as_ref()
+        .and_then(|config| config.labels.as_ref())
+        .ok_or_else(unavailable)?;
     if labels
         .get(crate::labels::LABEL_INTERNAL_INGRESS)
         .and_then(|value| value.parse::<u16>().ok())
@@ -319,10 +387,16 @@ async fn check(
     {
         return Err(unavailable());
     }
-    let bindings: Vec<PortBinding> =
-        serde_json::from_str(labels.get(crate::labels::LABEL_INTERNAL_BINDINGS).ok_or_else(unavailable)?)
-            .map_err(|_| unavailable())?;
-    if !bindings.iter().any(|binding| binding.container_port == port && binding.protocol == protocol) {
+    let bindings: Vec<PortBinding> = serde_json::from_str(
+        labels
+            .get(crate::labels::LABEL_INTERNAL_BINDINGS)
+            .ok_or_else(unavailable)?,
+    )
+    .map_err(|_| unavailable())?;
+    if !bindings
+        .iter()
+        .any(|binding| binding.container_port == port && binding.protocol == protocol)
+    {
         return Err(unavailable());
     }
     let source = info
@@ -331,14 +405,17 @@ async fn check(
         .into_iter()
         .flatten()
         .find(|mount| {
-            mount.destination.as_deref() == Some(hermitbox_agent::contract::BINARY_PATH) && mount.rw == Some(false)
+            mount.destination.as_deref() == Some(hermitbox_agent::contract::BINARY_PATH)
+                && mount.rw == Some(false)
         })
         .and_then(|mount| mount.source.as_deref())
         .ok_or_else(unavailable)?;
     if !super::exec_agent::protected(Path::new(source))
         || !crate::runtime::agent_metadata::query(Path::new(source))
             .await
-            .is_some_and(|caps| caps.internal_ingress_version >= hermitbox_agent::exec_ingress::VERSION)
+            .is_some_and(|caps| {
+                caps.internal_ingress_version >= hermitbox_agent::exec_ingress::VERSION
+            })
     {
         return Err(unavailable());
     }
@@ -418,18 +495,29 @@ mod tests {
                 Json(serde_json::json!({"Id": ID, "State": {"Status": "exited", "StartedAt": ORIGINAL}}))
             }
         }));
-        let _server = AbortOnDropHandle::new(tokio::spawn(async move { axum::serve(listener, app).await.unwrap() }));
+        let _server = AbortOnDropHandle::new(tokio::spawn(async move {
+            axum::serve(listener, app).await.unwrap()
+        }));
         let docker = DockerRuntime::new(&socket).unwrap().docker().unwrap();
         let capacity = Arc::new(tokio::sync::Semaphore::new(3));
         let reservations = Reservations::default();
-        let reserve =
-            |start| reservations.hold(&docker, ID.into(), start, capacity.clone().try_acquire_owned().unwrap());
+        let reserve = |start| {
+            reservations.hold(
+                &docker,
+                ID.into(),
+                start,
+                capacity.clone().try_acquire_owned().unwrap(),
+            )
+        };
         let start = crate::runtime::parse_time(Some(ORIGINAL)).unwrap();
         let replacement = crate::runtime::parse_time(Some("2026-11-20T00:00:01Z")).unwrap();
         // Register without polling the background timers, so only the controlled read can release slots.
         let mut old = Box::pin(reserve(start));
         assert!(futures_util::poll!(old.as_mut()).is_pending());
-        assert!(futures_util::poll!(Box::pin(reserve(start)).as_mut()).is_ready(), "one poller per generation");
+        assert!(
+            futures_util::poll!(Box::pin(reserve(start)).as_mut()).is_ready(),
+            "one poller per generation"
+        );
         let mut inspection = Box::pin(reservations.inspect(&docker, ID));
         tokio::select! {
             _ = &mut inspection => panic!("inspection completed before the engine replied"),
@@ -440,7 +528,11 @@ mod tests {
         assert_eq!(capacity.available_permits(), 0);
         reply.notify_one();
         inspection.await.unwrap();
-        assert_eq!(capacity.available_permits(), 2, "only the original generation's two slots were confirmed");
+        assert_eq!(
+            capacity.available_permits(),
+            2,
+            "only the original generation's two slots were confirmed"
+        );
     }
 
     async fn observe_relay_retirement(wait_for_cleanup: bool) {
@@ -455,10 +547,19 @@ mod tests {
         let docker = Docker::connect_with_custom_transport(
             move |request: bollard::BollardRequest| {
                 assert_eq!(request.method(), reqwest::Method::GET);
-                if request.uri().path().ends_with(&format!("/containers/{OTHER_NAME}/json")) {
+                if request
+                    .uri()
+                    .path()
+                    .ends_with(&format!("/containers/{OTHER_NAME}/json"))
+                {
                     return ready(Err(super::super::container_not_found_for_test()));
                 }
-                assert!(request.uri().path().ends_with(&format!("/containers/{ID}/json")));
+                assert!(
+                    request
+                        .uri()
+                        .path()
+                        .ends_with(&format!("/containers/{ID}/json"))
+                );
                 if observed_gone.load(Ordering::SeqCst) {
                     observed_recheck.store(true, Ordering::SeqCst);
                     ready(Err(super::super::container_not_found_for_test()))
@@ -488,10 +589,20 @@ mod tests {
             capacity: Some(capacity.clone().try_acquire_owned().unwrap()),
         });
         // This current-thread fixture returns the timeout in the same poll that signals it.
-        tokio::time::timeout(Duration::from_secs(2), timed_out.notified()).await.unwrap();
-        assert_eq!(capacity.available_permits(), available - 1, "uncertain retirement must still reserve its slot");
+        tokio::time::timeout(Duration::from_secs(2), timed_out.notified())
+            .await
+            .unwrap();
+        assert_eq!(
+            capacity.available_permits(),
+            available - 1,
+            "uncertain retirement must still reserve its slot"
+        );
         assert!(runtime.inspect(OTHER_NAME).await.unwrap().is_none());
-        assert_eq!(capacity.available_permits(), available - 1, "a missing reusable name cannot release the slot");
+        assert_eq!(
+            capacity.available_permits(),
+            available - 1,
+            "a missing reusable name cannot release the slot"
+        );
         gone.store(true, Ordering::SeqCst);
         if wait_for_cleanup {
             let slots = capacity.acquire_many(available.try_into().unwrap());
@@ -499,12 +610,19 @@ mod tests {
                 .await
                 .expect("cleanup should restore its slot without an external inspection")
                 .unwrap();
-            assert!(rechecked.load(Ordering::SeqCst), "cleanup must observe retirement before returning its slot");
+            assert!(
+                rechecked.load(Ordering::SeqCst),
+                "cleanup must observe retirement before returning its slot"
+            );
             drop(restored);
         }
         for _ in 0..2 {
             assert!(runtime.inspect(ID).await.unwrap().is_none());
-            assert_eq!(capacity.available_permits(), available, "confirmed retirement must restore exactly one slot");
+            assert_eq!(
+                capacity.available_permits(),
+                available,
+                "confirmed retirement must restore exactly one slot"
+            );
         }
     }
 }

@@ -21,18 +21,31 @@ test(
       for (const url of urls) {
         const response = await c.app(url)
         expect(response.status).toBe(StatusCodes.OK)
-        expect(await response.json()).toEqual({ message: 'Welcome to hermitbox' })
+        expect(await response.json()).toEqual({
+          message: 'Welcome to hermitbox',
+        })
       }
       const file = 'app/Http/Controllers/GreetingController.php'
       const source = await box.read(file)
-      await box.write(file, source.replace('Welcome to hermitbox', 'Edited Laravel route'))
+      await box.write(
+        file,
+        source.replace('Welcome to hermitbox', 'Edited Laravel route'),
+      )
       for (const url of urls) {
         await until('Laravel controller reloads', async () => {
           const response = await c.app(url)
-          return response.ok && (await response.json()).message === 'Edited Laravel route'
+          return (
+            response.ok &&
+            (await response.json()).message === 'Edited Laravel route'
+          )
         })
       }
-      const result = await box.run(['php', '.hermitbox/composer.phar', '--no-plugins', 'test'])
+      const result = await box.run([
+        'php',
+        '.hermitbox/composer.phar',
+        '--no-plugins',
+        'test',
+      ])
       expect(result.code).toBe(1)
       expect(result.stderr).toContain('Unexpected greeting')
     })

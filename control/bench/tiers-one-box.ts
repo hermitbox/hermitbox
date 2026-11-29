@@ -5,7 +5,12 @@ import { readEnvironment } from '../../cli/src/up-files.ts'
 
 const config = readEnvironment('/etc/hermitbox/control.env')
 const child = Bun.spawn(
-  [process.execPath, 'control/bench/tiers.ts', 'one-box', process.argv[2] ?? 'tiers-one-box'],
+  [
+    process.execPath,
+    'control/bench/tiers.ts',
+    'one-box',
+    process.argv[2] ?? 'tiers-one-box',
+  ],
   {
     env: {
       ...process.env,

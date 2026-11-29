@@ -31,11 +31,18 @@ async function elfMachine(path: string): Promise<string | null> {
   try {
     const header = Buffer.alloc(ELF_MACHINE + 2)
     const { bytesRead } = await file.read(header, 0, header.length, 0)
-    if (bytesRead < header.length || ELF_MAGIC.some((byte, index) => header[index] !== byte)) return null
+    if (
+      bytesRead < header.length ||
+      ELF_MAGIC.some((byte, index) => header[index] !== byte)
+    )
+      return null
     const encoding = header[ELF_DATA]
-    if (encoding !== ELF_LITTLE_ENDIAN && encoding !== ELF_BIG_ENDIAN) return null
+    if (encoding !== ELF_LITTLE_ENDIAN && encoding !== ELF_BIG_ENDIAN)
+      return null
     const machine =
-      encoding === ELF_LITTLE_ENDIAN ? header.readUInt16LE(ELF_MACHINE) : header.readUInt16BE(ELF_MACHINE)
+      encoding === ELF_LITTLE_ENDIAN
+        ? header.readUInt16LE(ELF_MACHINE)
+        : header.readUInt16BE(ELF_MACHINE)
     return ELF_MACHINES[machine] ?? null
   } finally {
     await file.close()
@@ -47,10 +54,17 @@ async function elfMachine(path: string): Promise<string | null> {
  * the same; null when there is no hermitboxd to serve or the two differ, so that no host is ordered
  * that couldn't run what it would be handed.
  */
-export async function servedMachine(hermitboxdBin: string, agentBin?: string): Promise<string | null> {
+export async function servedMachine(
+  hermitboxdBin: string,
+  agentBin?: string,
+): Promise<string | null> {
   const hermitboxd = await elfMachine(hermitboxdBin)
   if (hermitboxd === null) return null
-  if (agentBin !== undefined && existsSync(agentBin) && (await elfMachine(agentBin)) !== hermitboxd)
+  if (
+    agentBin !== undefined &&
+    existsSync(agentBin) &&
+    (await elfMachine(agentBin)) !== hermitboxd
+  )
     return null
   return hermitboxd
 }

@@ -26,7 +26,15 @@ fn detached(end: &str, deadline: u64, exit: i32) {
          while [ ! -s \"$1\" ]; do sleep 0.01; done; {end}"
     );
     let mut wrapper = Command::new(&executable)
-        .args(["exec-deadline", &deadline.to_string(), "--", "sh", "-c", &script, "sh"])
+        .args([
+            "exec-deadline",
+            &deadline.to_string(),
+            "--",
+            "sh",
+            "-c",
+            &script,
+            "sh",
+        ])
         .arg(&pid_file)
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
@@ -62,11 +70,20 @@ fn detached(end: &str, deadline: u64, exit: i32) {
         let _ = rustix::process::kill_process(child, rustix::process::Signal::KILL);
     }
     assert!(status.is_some(), "deadline wrapper did not end");
-    assert_eq!(output.status.code(), Some(exit), "{}", String::from_utf8_lossy(&output.stderr));
+    assert_eq!(
+        output.status.code(),
+        Some(exit),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
     assert_eq!(output.status.signal(), None);
     assert!(retired, "setsid descendant outlived the command's owner");
     assert!(
-        key.verify(&mut output.stderr.clone(), output.status.code().map(i64::from)).is_some(),
+        key.verify(
+            &mut output.stderr.clone(),
+            output.status.code().map(i64::from)
+        )
+        .is_some(),
         "cleanup completion must authenticate"
     );
 }
@@ -117,11 +134,23 @@ fn the_deadline_kills_a_direct_child_that_left_its_original_group() {
         .unwrap();
     assert!(finished, "a changed direct-child group hung child.wait");
     assert!(
-        key.verify(&mut output.stderr.clone(), output.status.code().map(i64::from)).is_some(),
+        key.verify(
+            &mut output.stderr.clone(),
+            output.status.code().map(i64::from)
+        )
+        .is_some(),
         "changed-group cleanup must authenticate"
     );
-    assert_eq!(output.status.code(), Some(128 + libc::SIGKILL), "{}", String::from_utf8_lossy(&output.stderr));
-    assert!(!std::path::Path::new(&format!("/proc/{pid}")).exists(), "the changed-group child remained");
+    assert_eq!(
+        output.status.code(),
+        Some(128 + libc::SIGKILL),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(
+        !std::path::Path::new(&format!("/proc/{pid}")).exists(),
+        "the changed-group child remained"
+    );
 }
 
 #[test]
@@ -155,8 +184,8 @@ fn a_same_uid_sibling_cannot_read_the_key_or_authenticate_an_owner_it_kills() {
     }
     let mut survived = false;
     for path in [&escaped, &direct] {
-        if let Ok(pid) =
-            std::fs::read_to_string(path).and_then(|pid| pid.trim().parse::<i32>().map_err(std::io::Error::other))
+        if let Ok(pid) = std::fs::read_to_string(path)
+            .and_then(|pid| pid.trim().parse::<i32>().map_err(std::io::Error::other))
         {
             survived |= path == &escaped && std::path::Path::new(&format!("/proc/{pid}")).exists();
             if let Some(pid) = rustix::process::Pid::from_raw(pid) {
@@ -166,7 +195,11 @@ fn a_same_uid_sibling_cannot_read_the_key_or_authenticate_an_owner_it_kills() {
         }
     }
     let output = owner.wait_with_output().unwrap();
-    assert!(attack.status.success(), "{}", String::from_utf8_lossy(&attack.stderr));
+    assert!(
+        attack.status.success(),
+        "{}",
+        String::from_utf8_lossy(&attack.stderr)
+    );
     assert!(
         survived,
         "the fixture must demonstrate why engine retirement is needed; owner={:?}; {}",
@@ -174,7 +207,11 @@ fn a_same_uid_sibling_cannot_read_the_key_or_authenticate_an_owner_it_kills() {
         String::from_utf8_lossy(&output.stderr)
     );
     assert!(
-        key.verify(&mut output.stderr.clone(), output.status.code().map(i64::from)).is_none(),
+        key.verify(
+            &mut output.stderr.clone(),
+            output.status.code().map(i64::from)
+        )
+        .is_none(),
         "an externally killed owner cannot attest cleanup"
     );
 }
@@ -231,7 +268,10 @@ fn every_trusted_exec_launcher_removes_bootstrap_material_and_keeps_user_env() {
 #[test]
 fn a_missing_deadline_command_authenticates_failure_without_retiring_neighbours() {
     let directory = tempfile::tempdir().unwrap();
-    launch_failure_keeps_other_commands(&directory.path().join("missing"), ExecutionExitCode::NotFound);
+    launch_failure_keeps_other_commands(
+        &directory.path().join("missing"),
+        ExecutionExitCode::NotFound,
+    );
 }
 
 #[test]
@@ -256,29 +296,47 @@ fn launch_failure_keeps_other_commands(command: &std::path::Path, expected: Exec
     let (_installation, owner) = protected_executable();
     let mut neighbour = Neighbour(Command::new("sleep").arg("60").spawn().unwrap());
     let (failure, completed, finished) = supervised_launch(&owner, command, &[]);
-    assert!(finished, "the launch refusal must finish without waiting for the deadline");
+    assert!(
+        finished,
+        "the launch refusal must finish without waiting for the deadline"
+    );
     let code = i32::from(u8::from(expected));
     assert_eq!(failure.status.code(), Some(code));
-    let completed = completed.expect("an ordinary launch failure authenticates its cleanup boundary");
+    let completed =
+        completed.expect("an ordinary launch failure authenticates its cleanup boundary");
     assert_eq!(completed.code, code);
     assert!(!completed.timed_out);
     assert!(String::from_utf8_lossy(&failure.stderr).contains("Cannot start requested command:"));
     assert!(failure.stdout.is_empty());
-    assert!(neighbour.0.try_wait().unwrap().is_none(), "the unrelated command must remain alive");
-    let (healthy, completed, finished) = supervised_launch(&owner, std::path::Path::new("sh"), &["-c", "printf kept"]);
-    assert!(finished && healthy.status.success(), "a later command still executes");
+    assert!(
+        neighbour.0.try_wait().unwrap().is_none(),
+        "the unrelated command must remain alive"
+    );
+    let (healthy, completed, finished) =
+        supervised_launch(&owner, std::path::Path::new("sh"), &["-c", "printf kept"]);
+    assert!(
+        finished && healthy.status.success(),
+        "a later command still executes"
+    );
     assert_eq!(healthy.stdout, b"kept");
     let completed = completed.expect("the later healthy command also authenticates completion");
     assert_eq!(completed.code, 0);
     assert!(!completed.timed_out);
-    assert!(neighbour.0.try_wait().unwrap().is_none(), "neighbour ownership is unchanged");
+    assert!(
+        neighbour.0.try_wait().unwrap().is_none(),
+        "neighbour ownership is unchanged"
+    );
 }
 
 fn supervised_launch(
     owner: &std::path::Path,
     command: &std::path::Path,
     arguments: &[&str],
-) -> (std::process::Output, Option<hermitbox_agent::exec_completion::Completion>, bool) {
+) -> (
+    std::process::Output,
+    Option<hermitbox_agent::exec_completion::Completion>,
+    bool,
+) {
     let mut wrapper = Command::new(owner)
         .args([hermitbox_agent::exec_deadline::MODE, "5000", "--"])
         .arg(command)
@@ -307,16 +365,30 @@ fn protected_executable() -> (std::os::fd::OwnedFd, std::path::PathBuf) {
     use rustix::fs::{MemfdFlags, Mode, SealFlags};
     use std::os::fd::AsRawFd;
     let flags = MemfdFlags::CLOEXEC | MemfdFlags::ALLOW_SEALING;
-    let fd = match rustix::fs::memfd_create("hermitbox-exec-owner-fixture", flags | MemfdFlags::EXEC) {
-        Err(rustix::io::Errno::INVAL) => rustix::fs::memfd_create("hermitbox-exec-owner-fixture", flags),
-        other => other,
-    }
-    .unwrap();
-    let mut copy = std::fs::File::from(fd);
-    std::io::copy(&mut std::fs::File::open(env!("CARGO_BIN_EXE_hermitbox-agent")).unwrap(), &mut copy).unwrap();
-    rustix::fs::fchmod(&copy, Mode::XUSR | Mode::XGRP | Mode::XOTH).unwrap();
-    rustix::fs::fcntl_add_seals(&copy, SealFlags::SHRINK | SealFlags::GROW | SealFlags::WRITE | SealFlags::SEAL)
+    let fd =
+        match rustix::fs::memfd_create("hermitbox-exec-owner-fixture", flags | MemfdFlags::EXEC) {
+            Err(rustix::io::Errno::INVAL) => {
+                rustix::fs::memfd_create("hermitbox-exec-owner-fixture", flags)
+            }
+            other => other,
+        }
         .unwrap();
-    let path = std::path::PathBuf::from(format!("/proc/{}/fd/{}", std::process::id(), copy.as_raw_fd()));
+    let mut copy = std::fs::File::from(fd);
+    std::io::copy(
+        &mut std::fs::File::open(env!("CARGO_BIN_EXE_hermitbox-agent")).unwrap(),
+        &mut copy,
+    )
+    .unwrap();
+    rustix::fs::fchmod(&copy, Mode::XUSR | Mode::XGRP | Mode::XOTH).unwrap();
+    rustix::fs::fcntl_add_seals(
+        &copy,
+        SealFlags::SHRINK | SealFlags::GROW | SealFlags::WRITE | SealFlags::SEAL,
+    )
+    .unwrap();
+    let path = std::path::PathBuf::from(format!(
+        "/proc/{}/fd/{}",
+        std::process::id(),
+        copy.as_raw_fd()
+    ));
     (copy.into(), path)
 }

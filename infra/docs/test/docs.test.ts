@@ -14,7 +14,9 @@ const env = {
   ASSETS: {
     fetch: async (request: Request) => {
       const path = new URL(request.url).pathname
-      return path in files ? new Response(files[path]) : new Response('', { status: StatusCodes.NOT_FOUND })
+      return path in files
+        ? new Response(files[path])
+        : new Response('', { status: StatusCodes.NOT_FOUND })
     },
   },
 }
@@ -47,7 +49,9 @@ test('llms.txt is served from the current version at the root', async () => {
 })
 test('a Markdown twin is served as Markdown', async () => {
   const answer = await get(`${CURRENT}tiers.md`)
-  expect(answer.headers.get('content-type')).toBe('text/markdown; charset=utf-8')
+  expect(answer.headers.get('content-type')).toBe(
+    'text/markdown; charset=utf-8',
+  )
 })
 test('a missing versioned page answers 404 with the 404 page', async () => {
   const answer = await get(`${CURRENT}nothing/`)
@@ -55,6 +59,10 @@ test('a missing versioned page answers 404 with the 404 page', async () => {
   expect(await answer.text()).toBe('<h1>missing</h1>')
 })
 test('only the production host may be indexed', async () => {
-  expect((await get(CURRENT)).headers.get('x-robots-tag')).toBe('noindex, nofollow')
-  expect((await get(CURRENT, PRODUCTION_HOST)).headers.get('x-robots-tag')).toBeNull()
+  expect((await get(CURRENT)).headers.get('x-robots-tag')).toBe(
+    'noindex, nofollow',
+  )
+  expect(
+    (await get(CURRENT, PRODUCTION_HOST)).headers.get('x-robots-tag'),
+  ).toBeNull()
 })

@@ -46,9 +46,17 @@ const BEAT_MARGIN_SECONDS = 5
 type Certificate = 'current' | 'next'
 
 /** Which of the node's certificates the peer presented, if either: any other is refused. */
-export function certificateOf(node: NodeRow, peerCertSha256: string): Certificate | null {
-  if (node.cert_sha256 !== null && node.cert_sha256 === peerCertSha256) return 'current'
-  if (node.next_cert_sha256 !== null && node.next_cert_sha256 === peerCertSha256) return 'next'
+export function certificateOf(
+  node: NodeRow,
+  peerCertSha256: string,
+): Certificate | null {
+  if (node.cert_sha256 !== null && node.cert_sha256 === peerCertSha256)
+    return 'current'
+  if (
+    node.next_cert_sha256 !== null &&
+    node.next_cert_sha256 === peerCertSha256
+  )
+    return 'next'
   return null
 }
 
@@ -65,7 +73,11 @@ export async function heartbeat(
   request: HeartbeatRequest,
 ): Promise<HeartbeatResponse> {
   if (request?.nodeId !== nodeId)
-    throw new Refused(StatusCodes.BAD_REQUEST, 'invalid_request', 'the heartbeat is for another node')
+    throw new Refused(
+      StatusCodes.BAD_REQUEST,
+      'invalid_request',
+      'the heartbeat is for another node',
+    )
   if (!request.workloads.every((r) => exact(r.epoch) && exact(r.supersededBy)))
     throw new Refused(
       StatusCodes.BAD_REQUEST,
@@ -73,11 +85,18 @@ export async function heartbeat(
       `an epoch is not a whole number from 0 to ${EPOCH_CEILING}`,
     )
   const outcome = await db.transaction(
-    async (t): Promise<{ response: HeartbeatResponse } | { refused: Refused }> => {
+    async (
+      t,
+    ): Promise<{ response: HeartbeatResponse } | { refused: Refused }> => {
       const node = await getNode(t, nodeId, true)
-      if (node === null) throw new Refused(StatusCodes.NOT_FOUND, 'unknown_node', 'no such node')
+      if (node === null)
+        throw new Refused(StatusCodes.NOT_FOUND, 'unknown_node', 'no such node')
       if (node.lifecycle === 'retired')
-        throw new Refused(StatusCodes.FORBIDDEN, 'retired', 'this node is retired')
+        throw new Refused(
+          StatusCodes.FORBIDDEN,
+          'retired',
+          'this node is retired',
+        )
       const certificate = certificateOf(node, peerCertSha256)
       if (certificate === null)
         throw new Refused(
@@ -90,7 +109,9 @@ export async function heartbeat(
       if (session === 'duplicate') {
         // Committed, not rolled back with the refusal: the quarantine must outlast this beat.
         if (node.duplicate_seen_at === null) {
-          await t.execute(sql`UPDATE fleet_nodes SET duplicate_seen_at = now() WHERE id = ${node.id}`)
+          await t.execute(
+            sql`UPDATE fleet_nodes SET duplicate_seen_at = now() WHERE id = ${node.id}`,
+          )
           await event(t, 'node.duplicate_identity', {
             node: node.id,
             data: {
@@ -122,11 +143,21 @@ export async function heartbeat(
           next_cert_sha256 = NULL, next_cert_expires_at = NULL WHERE id = ${node.id}`)
         await event(t, 'node.certificate_renewed', { node: node.id })
       }
-      const held = heldBack(node, session === 'switched', options.heartbeatSeconds)
+      const held = heldBack(
+        node,
+        session === 'switched',
+        options.heartbeatSeconds,
+      )
       const upgrade =
         session === 'stale'
           ? undefined
-          : await apply(t, node, request, { switched: session === 'switched', held }, options.release)
+          : await apply(
+              t,
+              node,
+              request,
+              { switched: session === 'switched', held },
+              options.release,
+            )
       const fences = await fencesFor(t, nodeId)
       const renewDue =
         certificate === 'current' &&
@@ -154,7 +185,14 @@ export async function heartbeat(
  * still beats, is a second host with this identity: quarantined, and an operator decides.
  */
 export function sessionOf(
-  node: Pick<NodeRow, 'session_id' | 'heartbeat_seq' | 'previous_session_id' | 'session_age' | 'age'>,
+  node: Pick<
+    NodeRow,
+    | 'session_id'
+    | 'heartbeat_seq'
+    | 'previous_session_id'
+    | 'session_age'
+    | 'age'
+  >,
   request: Pick<HeartbeatRequest, 'sessionId' | 'seq'>,
 ): 'current' | 'switched' | 'stale' | 'replaced' | 'duplicate' {
   if (node.session_id === request.sessionId)
@@ -165,7 +203,8 @@ export function sessionOf(
     return sinceSwitch > LATE_BEAT_SECONDS ? 'duplicate' : 'replaced'
   // A restarted daemon starts counting at 1. One far into its count while the current session
   // still beats has been running all along, somewhere else.
-  if (node.session_id !== null && request.seq > 3 && currentFresh) return 'duplicate'
+  if (node.session_id !== null && request.seq > 3 && currentFresh)
+    return 'duplicate'
   return 'switched'
 }
 
@@ -177,32 +216,50 @@ export function sessionOf(
  * resumes wait as long. A quarantined node waits for an operator.
  */
 export function heldBack(
-  node: Pick<NodeRow, 'session_id' | 'previous_session_id' | 'session_age' | 'duplicate_seen_at'>,
+  node: Pick<
+    NodeRow,
+    'session_id' | 'previous_session_id' | 'session_age' | 'duplicate_seen_at'
+  >,
   switched: boolean,
   heartbeatSeconds: number,
 ): boolean {
   const holdSeconds = LATE_BEAT_SECONDS + heartbeatSeconds + BEAT_MARGIN_SECONDS
   if (node.duplicate_seen_at !== null) return true
   if (switched) return node.session_id !== null
-  return node.previous_session_id !== null && (node.session_age ?? Number.POSITIVE_INFINITY) < holdSeconds
+  return (
+    node.previous_session_id !== null &&
+    (node.session_age ?? Number.POSITIVE_INFINITY) < holdSeconds
+  )
 }
 
 /**
  * The lease a beat is answered with. A node an operator declared lost restarts nothing on its
  * own: a copy of it may run elsewhere. Nor does one held back: it may be two hosts.
  */
-function leaseFor(node: Pick<NodeRow, 'lifecycle'>, held: boolean, seconds: number): number {
+function leaseFor(
+  node: Pick<NodeRow, 'lifecycle'>,
+  held: boolean,
+  seconds: number,
+): number {
   return node.lifecycle === 'lost' || held ? 0 : seconds
 }
 
 /** An epoch, if any, is a whole number no higher than `EPOCH_CEILING`. */
 const exact = (epoch: number | null) =>
-  epoch === null || (Number.isSafeInteger(epoch) && epoch >= 0 && epoch <= EPOCH_CEILING)
+  epoch === null ||
+  (Number.isSafeInteger(epoch) && epoch >= 0 && epoch <= EPOCH_CEILING)
 
 /** Addresses a node reports, when they are addresses and nothing more. */
-function validAddresses(addresses: NodeAddresses | null | undefined): NodeAddresses | null {
+function validAddresses(
+  addresses: NodeAddresses | null | undefined,
+): NodeAddresses | null {
   if (!addresses) return null
-  if (!ADDRESS.test(addresses.api) || !HOST.test(addresses.edge) || !HOST.test(addresses.control)) return null
+  if (
+    !ADDRESS.test(addresses.api) ||
+    !HOST.test(addresses.edge) ||
+    !HOST.test(addresses.control)
+  )
+    return null
   return addresses
 }
 
@@ -252,12 +309,17 @@ async function apply(
       node: node.id,
       data: { seq: request.seq },
     })
-  if (node.boot_id !== null && request.bootId !== null && node.boot_id !== request.bootId)
+  if (
+    node.boot_id !== null &&
+    request.bootId !== null &&
+    node.boot_id !== request.bootId
+  )
     await event(t, 'node.rebooted', { node: node.id })
   if (
     node.lifecycle === 'lost' &&
     (node.last_heartbeat_at === null ||
-      (node.lost_at !== null && toDate(node.last_heartbeat_at) < toDate(node.lost_at)))
+      (node.lost_at !== null &&
+        toDate(node.last_heartbeat_at) < toDate(node.lost_at)))
   )
     await event(t, 'node.returned_while_lost', {
       node: node.id,
@@ -269,7 +331,12 @@ async function apply(
 }
 
 /** The copies a node reports, as it holds them now; a `held` node's list changes nothing. */
-async function recordCopies(t: Queryable, node: NodeRow, reported: WorkloadReport[], held: boolean) {
+async function recordCopies(
+  t: Queryable,
+  node: NodeRow,
+  reported: WorkloadReport[],
+  held: boolean,
+) {
   if (held) return
   await recordNetworkHistory(t, node.id, reported)
   // The private destination history owns its validation and retention. The general fleet
@@ -291,7 +358,11 @@ async function recordCopies(t: Queryable, node: NodeRow, reported: WorkloadRepor
  * beats write nothing here, so the cost grows with what happens, not with how many sandboxes there
  * are. How fresh an unchanged report is, the node's `last_heartbeat_at` says.
  */
-async function observe(t: Queryable, node: NodeRow, reported: WorkloadReport[]): Promise<void> {
+async function observe(
+  t: Queryable,
+  node: NodeRow,
+  reported: WorkloadReport[],
+): Promise<void> {
   const written = await rows<{ workload: string; inserted: boolean }>(
     t,
     sql`INSERT INTO fleet_observations (node_id, workload, epoch, superseded_by, state, spec_digest, report)

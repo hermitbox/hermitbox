@@ -7,7 +7,12 @@ import { SECOND_MS } from '../../../control/src/durations.ts'
 import { seconds } from '../src/duration.ts'
 import { Hermitbox, HermitboxError } from '../src/index.ts'
 
-const view = { id: 'sbx_one', isolation: 'container', state: 'running', endpoints: [] }
+const view = {
+  id: 'sbx_one',
+  isolation: 'container',
+  state: 'running',
+  endpoints: [],
+}
 const result = {
   code: 0,
   timedOut: false,
@@ -23,19 +28,31 @@ const output = (stream: string, data: string) => ({
 })
 function fixture(
   events: () => Response,
-  other?: (path: string, init?: RequestInit) => Response | Promise<Response | undefined> | undefined,
+  other?: (
+    path: string,
+    init?: RequestInit,
+  ) => Response | Promise<Response | undefined> | undefined,
 ) {
-  const calls: { path: string; body: Record<string, unknown>; key: string | null }[] = []
+  const calls: {
+    path: string
+    body: Record<string, unknown>
+    key: string | null
+  }[] = []
   const client = new Hermitbox({
     url: 'http://api.test',
     key: 'secret',
     fetch: (async (input, init) => {
       const path = new URL(String(input)).pathname
       const body =
-        typeof init?.body === 'string' && new Headers(init.headers).get('content-type') === 'application/json'
+        typeof init?.body === 'string' &&
+        new Headers(init.headers).get('content-type') === 'application/json'
           ? JSON.parse(init.body)
           : {}
-      calls.push({ path, body, key: new Headers(init?.headers).get('idempotency-key') })
+      calls.push({
+        path,
+        body,
+        key: new Headers(init?.headers).get('idempotency-key'),
+      })
       const response = await other?.(path, init)
       if (response) return response
       if (path.endsWith('/token'))
@@ -47,10 +64,16 @@ function fixture(
           publicKey: 'public',
         })
       if (path === '/_hermitbox/processes')
-        return Response.json({ id: 'process', pid: 123, running: true, result: null })
+        return Response.json({
+          id: 'process',
+          pid: 123,
+          running: true,
+          result: null,
+        })
       if (path.endsWith('/output')) return events()
       if (path.endsWith('/snapshots')) return Response.json({ id: 'snap_one' })
-      if (path.endsWith('/sleep')) return Response.json({ sandbox: { ...view, state: 'sleeping' } })
+      if (path.endsWith('/sleep'))
+        return Response.json({ sandbox: { ...view, state: 'sleeping' } })
       if (path.endsWith('/wake')) return Response.json({ sandbox: view })
       return Response.json(view)
     }) as typeof fetch,
@@ -74,11 +97,20 @@ test('handles normalize durations and assign one command identity', async () => 
   expect(JSON.stringify(client)).not.toContain('secret')
   const run = box.run('printf hi', { timeout: '30s', env: { CI: '1' } })
   expect(run).toBeInstanceOf(Promise)
-  expect(await run).toMatchObject({ stdout: 'hi\n', stderr: 'warn', code: 0, stderrTruncated: true })
+  expect(await run).toMatchObject({
+    stdout: 'hi\n',
+    stderr: 'warn',
+    code: 0,
+    stderrTruncated: true,
+  })
   expect(await run).toMatchObject({ code: 0 })
   const starts = calls.filter((c) => c.path === '/_hermitbox/processes')
   expect(starts).toHaveLength(1)
-  expect(starts[0]?.body).toEqual({ command: 'printf hi', timeout: 30, env: { CI: '1' } })
+  expect(starts[0]?.body).toEqual({
+    command: 'printf hi',
+    timeout: 30,
+    env: { CI: '1' },
+  })
   expect(starts[0]?.key).toBeString()
   await box.sleep()
   expect(box.state).toBe('sleeping')
@@ -101,7 +133,9 @@ test('line iteration is live and keeps channel boundaries', async () => {
         new ReadableStream({
           async start(controller) {
             const send = (event: unknown) =>
-              controller.enqueue(new TextEncoder().encode(`${JSON.stringify(event)}\n`))
+              controller.enqueue(
+                new TextEncoder().encode(`${JSON.stringify(event)}\n`),
+              )
             send(output('stdout', 'first\npar'))
             await ended
             send(output('stderr', 'warning\n'))
@@ -134,10 +168,13 @@ test('one-shot cleanup follows errors and missing exits remain unknown', async (
       }
     },
   )
-  await expect(client.run('alpine', 'true')).rejects.toBeInstanceOf(HermitboxError)
+  await expect(client.run('alpine', 'true')).rejects.toBeInstanceOf(
+    HermitboxError,
+  )
   expect(execs).toBe(1)
   expect(deletes).toBe(1)
-  for (const invalid of ['1ms', 'bad', '0s', '-1m']) expect(() => seconds(invalid as '1s')).toThrow()
+  for (const invalid of ['1ms', 'bad', '0s', '-1m'])
+    expect(() => seconds(invalid as '1s')).toThrow()
   expect(seconds('1.5m')).toBe(90)
 })
 test('binary writes preserve UTF-8 and truncate to empty', async () => {
@@ -146,7 +183,9 @@ test('binary writes preserve UTF-8 and truncate to empty', async () => {
     () => frames([]),
     async (path, init) => {
       if (path === '/_hermitbox/files/content') {
-        writes.push(new Uint8Array(await new Response(init?.body).arrayBuffer()))
+        writes.push(
+          new Uint8Array(await new Response(init?.body).arrayBuffer()),
+        )
         return new Response(null, { status: StatusCodes.NO_CONTENT })
       }
     },
@@ -166,5 +205,7 @@ test('binary writes preserve UTF-8 and truncate to empty', async () => {
         { status: StatusCodes.FORBIDDEN },
       )) as unknown as typeof fetch,
   })
-  await expect(denied.sandbox({ image: 'alpine' })).rejects.toBeInstanceOf(HermitboxError)
+  await expect(denied.sandbox({ image: 'alpine' })).rejects.toBeInstanceOf(
+    HermitboxError,
+  )
 })

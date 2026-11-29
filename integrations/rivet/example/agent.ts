@@ -11,8 +11,12 @@ import type { registry } from './main.ts'
 const model = process.env.HERMITBOX_AGENT_MODEL
 const task = process.argv.slice(2).join(' ')
 if (!model || !task || !process.env.OPENAI_API_KEY)
-  throw new Error('Set HERMITBOX_AGENT_MODEL and OPENAI_API_KEY; pass a coding task as arguments')
-const client = createClient<typeof registry>({ endpoint: process.env.RIVET_ENDPOINT })
+  throw new Error(
+    'Set HERMITBOX_AGENT_MODEL and OPENAI_API_KEY; pass a coding task as arguments',
+  )
+const client = createClient<typeof registry>({
+  endpoint: process.env.RIVET_ENDPOINT,
+})
 const api = new OpenAI(),
   turn = crypto.randomUUID()
 const session = process.env.HERMITBOX_AGENT_SESSION ?? crypto.randomUUID()
@@ -28,7 +32,10 @@ try {
       content:
         'You are a coding agent. Use the shell tool with argv to inspect and edit files in /data. Stored notes are prior session context. Explain your final result. Do not request credentials.',
     },
-    ...(await agent.memory()).notes.map((content) => ({ role: 'user' as const, content })),
+    ...(await agent.memory()).notes.map((content) => ({
+      role: 'user' as const,
+      content,
+    })),
     { role: 'user', content: task },
   ]
   await agent.remember(JSON.stringify({ task, turn }))
@@ -48,7 +55,9 @@ try {
             strict: true,
             parameters: {
               type: 'object',
-              properties: { argv: { type: 'array', items: { type: 'string' } } },
+              properties: {
+                argv: { type: 'array', items: { type: 'string' } },
+              },
               required: ['argv'],
               additionalProperties: false,
             },
@@ -65,7 +74,8 @@ try {
       break
     }
     for (const call of message.tool_calls) {
-      if (call.type !== 'function' || call.function.name !== 'shell') throw new Error('Unsupported tool call')
+      if (call.type !== 'function' || call.function.name !== 'shell')
+        throw new Error('Unsupported tool call')
       const request = JSON.parse(call.function.arguments) as { argv?: unknown }
       if (
         !Array.isArray(request.argv) ||
@@ -74,7 +84,13 @@ try {
       )
         throw new Error('Shell tool needs string argv')
       const key = `${turn}:${call.id}`
-      await agent.remember(JSON.stringify({ command: request.argv, key, status: 'about to execute' }))
+      await agent.remember(
+        JSON.stringify({
+          command: request.argv,
+          key,
+          status: 'about to execute',
+        }),
+      )
       const output = await agent.exec({ command: request.argv }, key)
       const content = JSON.stringify(output)
       await agent.remember(content)

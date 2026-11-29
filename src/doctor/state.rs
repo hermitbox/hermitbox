@@ -22,7 +22,10 @@ pub(crate) fn checks(config: &Config, config_path: &Path) -> Vec<Check> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             return vec![Check::warn(
                 "state_dir",
-                format!("{} doesn't exist yet; hermitboxd makes it when it starts", dir.display()),
+                format!(
+                    "{} doesn't exist yet; hermitboxd makes it when it starts",
+                    dir.display()
+                ),
                 "Nothing needed, or run hermitboxd doctor --fix to make it now",
             )];
         }
@@ -39,13 +42,24 @@ pub(crate) fn checks(config: &Config, config_path: &Path) -> Vec<Check> {
     };
     if !metadata.is_dir() {
         return vec![
-            Check::fail("state_dir", format!("{} isn't a directory", dir.display()), "Move it aside, or set state_dir")
-                .gating(),
+            Check::fail(
+                "state_dir",
+                format!("{} isn't a directory", dir.display()),
+                "Move it aside, or set state_dir",
+            )
+            .gating(),
         ];
     }
     let store = Store::existing(dir);
     vec![
-        Check::pass("state_dir", format!("{} (mode {:o})", dir.display(), metadata.permissions().mode() & 0o7777)),
+        Check::pass(
+            "state_dir",
+            format!(
+                "{} (mode {:o})",
+                dir.display(),
+                metadata.permissions().mode() & 0o7777
+            ),
+        ),
         ownable(&store, config.data_owner_ids()),
         lock(&store, config_path),
         reflink(dir),
@@ -73,18 +87,32 @@ fn lock(store: &Store, config_path: &Path) -> Check {
     let path = match store.lock() {
         Ok(_held) => return Check::pass("state_dir.lock", "no other hermitboxd holds it"),
         Err(StoreError::Locked(path)) => path,
-        Err(e) => return Check::warn("state_dir.lock", e.to_string(), "Check the state directory's permissions"),
+        Err(e) => {
+            return Check::warn(
+                "state_dir.lock",
+                e.to_string(),
+                "Check the state directory's permissions",
+            );
+        }
     };
     let holder = lock_holder(&path);
     if let Some((pid, args)) = &holder
         && serves(args, config_path)
     {
-        return Check::pass("state_dir.lock", format!("held by the running hermitboxd (pid {pid})"));
+        return Check::pass(
+            "state_dir.lock",
+            format!("held by the running hermitboxd (pid {pid})"),
+        );
     }
-    let who = holder.map_or("another process".to_owned(), |(pid, args)| format!("pid {pid} ({})", args.join(" ")));
+    let who = holder.map_or("another process".to_owned(), |(pid, args)| {
+        format!("pid {pid} ({})", args.join(" "))
+    });
     Check::fail(
         "state_dir.lock",
-        format!("{who} holds {}; one hermitboxd per state directory", path.display()),
+        format!(
+            "{who} holds {}; one hermitboxd per state directory",
+            path.display()
+        ),
         "Stop the other hermitboxd, or give this one its own state_dir",
     )
 }
@@ -92,7 +120,10 @@ fn lock(store: &Store, config_path: &Path) -> Check {
 /// The pid holding a flock on `path`, from /proc/locks, and its command line.
 fn lock_holder(path: &Path) -> Option<(u32, Vec<String>)> {
     let metadata = std::fs::metadata(path).ok()?;
-    let (major, minor) = (rustix::fs::major(metadata.dev()), rustix::fs::minor(metadata.dev()));
+    let (major, minor) = (
+        rustix::fs::major(metadata.dev()),
+        rustix::fs::minor(metadata.dev()),
+    );
     let wanted = format!("{major:02x}:{minor:02x}:{}", metadata.ino());
     let locks = std::fs::read_to_string("/proc/locks").ok()?;
     // `1: FLOCK  ADVISORY  WRITE 1234 00:2e:5678 0 EOF`
@@ -103,13 +134,18 @@ fn lock_holder(path: &Path) -> Option<(u32, Vec<String>)> {
             .flatten()
     })?;
     let cmdline = std::fs::read(format!("/proc/{pid}/cmdline")).unwrap_or_default();
-    let args = cmdline.split(|b| *b == 0).filter(|a| !a.is_empty()).map(|a| String::from_utf8_lossy(a).into_owned());
+    let args = cmdline
+        .split(|b| *b == 0)
+        .filter(|a| !a.is_empty())
+        .map(|a| String::from_utf8_lossy(a).into_owned());
     Some((pid, args.collect()))
 }
 
 /// Whether a command line is `hermitboxd serve` with this configuration.
 fn serves(args: &[String], config_path: &Path) -> bool {
-    let is_hermitboxd = args.first().is_some_and(|a| Path::new(a).file_name().is_some_and(|n| n == "hermitboxd"));
+    let is_hermitboxd = args
+        .first()
+        .is_some_and(|a| Path::new(a).file_name().is_some_and(|n| n == "hermitboxd"));
     if !is_hermitboxd || !args.iter().any(|a| a == "serve") {
         return false;
     }
@@ -117,7 +153,10 @@ fn serves(args: &[String], config_path: &Path) -> bool {
         .iter()
         .position(|a| a == "--config")
         .and_then(|i| args.get(i + 1).cloned())
-        .or_else(|| args.iter().find_map(|a| a.strip_prefix("--config=").map(str::to_owned)))
+        .or_else(|| {
+            args.iter()
+                .find_map(|a| a.strip_prefix("--config=").map(str::to_owned))
+        })
         .unwrap_or_else(|| config::PATH.into());
     let canonical = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_owned());
     canonical(Path::new(&configured)) == canonical(config_path)
@@ -125,7 +164,10 @@ fn serves(args: &[String], config_path: &Path) -> bool {
 
 fn reflink(dir: &Path) -> Check {
     if crate::tree::reflink_supported(dir) {
-        return Check::pass("state_dir.reflink", "files can share blocks: snapshots and restores are cheap");
+        return Check::pass(
+            "state_dir.reflink",
+            "files can share blocks: snapshots and restores are cheap",
+        );
     }
     Check::warn(
         "state_dir.reflink",
@@ -136,23 +178,37 @@ fn reflink(dir: &Path) -> Check {
 
 fn disk(dir: &Path, min_free_mb: u64) -> Check {
     let Some((_, available)) = crate::host::disk(dir) else {
-        return Check::warn("state_dir.disk", format!("can't read free space under {}", dir.display()), "Check df");
+        return Check::warn(
+            "state_dir.disk",
+            format!("can't read free space under {}", dir.display()),
+            "Check df",
+        );
     };
     let free_mb = available / (1024 * 1024);
     if free_mb >= min_free_mb {
-        return Check::pass("state_dir.disk", format!("{free_mb} MB free, above the {min_free_mb} MB floor"));
+        return Check::pass(
+            "state_dir.disk",
+            format!("{free_mb} MB free, above the {min_free_mb} MB floor"),
+        );
     }
     Check::warn(
         "state_dir.disk",
-        format!("{free_mb} MB free, below the {min_free_mb} MB floor: hermitboxd refuses new servers"),
+        format!(
+            "{free_mb} MB free, below the {min_free_mb} MB floor: hermitboxd refuses new servers"
+        ),
         "Free space on that disk, or lower capacity.min_free_disk_mb",
     )
 }
 
 /// Ports this host's workloads hold, from their records: in use by hermitboxd itself, not taken.
 pub(crate) fn held_ports(state_dir: &Path) -> HashSet<(Proto, u16)> {
-    let Ok((records, _)) = Store::existing(state_dir).load_all() else { return HashSet::new() };
-    records.iter().flat_map(|r| r.ports.iter().map(|p| (p.protocol, p.host_port))).collect()
+    let Ok((records, _)) = Store::existing(state_dir).load_all() else {
+        return HashSet::new();
+    };
+    records
+        .iter()
+        .flat_map(|r| r.ports.iter().map(|p| (p.protocol, p.host_port)))
+        .collect()
 }
 
 /// Whether this state directory holds any workload (`--fix` leaves such a host alone).
@@ -167,7 +223,10 @@ mod tests {
     use crate::doctor::Status;
 
     fn config(state_dir: &Path) -> Config {
-        let (uid, gid) = (rustix::process::getuid().as_raw(), rustix::process::getgid().as_raw());
+        let (uid, gid) = (
+            rustix::process::getuid().as_raw(),
+            rustix::process::getgid().as_raw(),
+        );
         let toml = format!(
             "node_id = \"n1\"\ndeployment_id = \"dev\"\nstate_dir = \"{}\"\n[api]\nlisten = \"127.0.0.1:7443\"\n\
              [api.tls]\ncert = \"c\"\nkey = \"k\"\nclient_ca = \"ca\"\nallowed_clients = [\"x\"]\n\
@@ -180,7 +239,10 @@ mod tests {
     }
 
     fn by_name<'a>(checks: &'a [Check], name: &str) -> &'a Check {
-        checks.iter().find(|c| c.name == name).unwrap_or_else(|| panic!("no {name} in {checks:?}"))
+        checks
+            .iter()
+            .find(|c| c.name == name)
+            .unwrap_or_else(|| panic!("no {name} in {checks:?}"))
     }
 
     #[test]
@@ -188,7 +250,10 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let checks = checks(&config(&dir.path().join("state")), Path::new(config::PATH));
         assert_eq!(checks.len(), 1);
-        assert_eq!((checks[0].status, checks[0].gates_start), (Status::Warn, false));
+        assert_eq!(
+            (checks[0].status, checks[0].gates_start),
+            (Status::Warn, false)
+        );
     }
 
     #[test]
@@ -196,8 +261,17 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         Store::open(dir.path()).unwrap();
         let checks = checks(&config(dir.path()), Path::new(config::PATH));
-        for name in ["state_dir", "state_dir.ownable", "state_dir.lock", "state_dir.disk"] {
-            assert_eq!(by_name(&checks, name).status, Status::Pass, "{name}: {checks:?}");
+        for name in [
+            "state_dir",
+            "state_dir.ownable",
+            "state_dir.lock",
+            "state_dir.disk",
+        ] {
+            assert_eq!(
+                by_name(&checks, name).status,
+                Status::Pass,
+                "{name}: {checks:?}"
+            );
         }
         assert_ne!(by_name(&checks, "state_dir.reflink").status, Status::Fail);
     }
@@ -208,7 +282,10 @@ mod tests {
         let file = dir.path().join("state");
         std::fs::write(&file, "").unwrap();
         let checks = checks(&config(&file), Path::new(config::PATH));
-        assert_eq!((checks[0].status, checks[0].gates_start), (Status::Fail, true));
+        assert_eq!(
+            (checks[0].status, checks[0].gates_start),
+            (Status::Fail, true)
+        );
     }
 
     #[test]
@@ -228,16 +305,31 @@ mod tests {
         let _held = store.lock().unwrap();
         let check = lock(&store, Path::new(config::PATH));
         assert_eq!((check.status, check.gates_start), (Status::Fail, false));
-        assert!(check.detail.contains(&format!("pid {}", std::process::id())), "{}", check.detail);
+        assert!(
+            check
+                .detail
+                .contains(&format!("pid {}", std::process::id())),
+            "{}",
+            check.detail
+        );
     }
 
     #[test]
     fn serving_this_config_is_this_hermitboxd() {
         let args = |a: &str| a.split(' ').map(str::to_owned).collect::<Vec<_>>();
         let config = Path::new(config::PATH);
-        assert!(serves(&args(&format!("/usr/local/bin/hermitboxd serve --config {}", config::PATH)), config));
+        assert!(serves(
+            &args(&format!(
+                "/usr/local/bin/hermitboxd serve --config {}",
+                config::PATH
+            )),
+            config
+        ));
         assert!(serves(&args("hermitboxd serve"), config));
-        assert!(!serves(&args("/usr/local/bin/hermitboxd serve --config /srv/other.toml"), config));
+        assert!(!serves(
+            &args("/usr/local/bin/hermitboxd serve --config /srv/other.toml"),
+            config
+        ));
         assert!(!serves(&args("/usr/bin/flock hermitboxd serve"), config));
     }
 
@@ -245,7 +337,10 @@ mod tests {
     fn disk_below_the_floor_warns() {
         let dir = tempfile::tempdir().unwrap();
         assert_eq!(disk(dir.path(), 1).status, Status::Pass);
-        assert_eq!(disk(dir.path(), u64::MAX / (1024 * 1024)).status, Status::Warn);
+        assert_eq!(
+            disk(dir.path(), u64::MAX / (1024 * 1024)).status,
+            Status::Warn
+        );
     }
 
     #[test]

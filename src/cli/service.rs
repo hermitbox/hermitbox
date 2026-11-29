@@ -41,7 +41,11 @@ impl Service for Systemd {
             .args(args)
             .status()
             .with_context(|| format!("running {}", self.program.display()))?;
-        anyhow::ensure!(status.success(), "systemctl {} failed ({status})", args.join(" "));
+        anyhow::ensure!(
+            status.success(),
+            "systemctl {} failed ({status})",
+            args.join(" ")
+        );
         Ok(())
     }
 
@@ -83,10 +87,16 @@ mod tests {
     #[test]
     fn a_beat_counts_once_the_control_plane_accepted_one() {
         let metrics = |ok: &str| {
-            format!("# TYPE hermitboxd_heartbeats counter\n{ok}hermitboxd_heartbeats_total{{outcome=\"error\"}} 3\n")
+            format!(
+                "# TYPE hermitboxd_heartbeats counter\n{ok}hermitboxd_heartbeats_total{{outcome=\"error\"}} 3\n"
+            )
         };
         assert!(!beat_accepted(metrics("").as_bytes()));
-        assert!(!beat_accepted(metrics("hermitboxd_heartbeats_total{outcome=\"ok\"} 0\n").as_bytes()));
-        assert!(beat_accepted(metrics("hermitboxd_heartbeats_total{outcome=\"ok\"} 1\n").as_bytes()));
+        assert!(!beat_accepted(
+            metrics("hermitboxd_heartbeats_total{outcome=\"ok\"} 0\n").as_bytes()
+        ));
+        assert!(beat_accepted(
+            metrics("hermitboxd_heartbeats_total{outcome=\"ok\"} 1\n").as_bytes()
+        ));
     }
 }

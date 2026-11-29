@@ -17,4 +17,5 @@ module.exports = () =>
     }
   })
 
-if (require.main === module) module.exports().listen(Number(process.argv[2]), process.argv[3])
+if (require.main === module)
+  module.exports().listen(Number(process.argv[2]), process.argv[3])

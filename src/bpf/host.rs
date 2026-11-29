@@ -7,7 +7,8 @@
 #[cfg(test)]
 pub(crate) use crate::cgroup::members;
 pub(crate) use crate::cgroup::{
-    Unavailable, create_cgroup, drop_ambient_on_exec, fence_cgroup, join_on_exec, remove_cgroup, wait_empty,
+    Unavailable, create_cgroup, drop_ambient_on_exec, fence_cgroup, join_on_exec, remove_cgroup,
+    wait_empty,
 };
 use crate::cgroup::{mounts, own_cgroup, unavailable, writable};
 use std::{
@@ -35,8 +36,11 @@ pub(crate) struct Host {
 /// The first BPF filesystem this daemon may write its own directory on: root's at /sys/fs/bpf,
 /// else one mounted for this user.
 fn pin_root(mountinfo: &str) -> Result<PathBuf, Unavailable> {
-    let mut points: Vec<PathBuf> =
-        mounts(mountinfo).into_iter().filter(|mount| mount.kind == "bpf").map(|mount| mount.point).collect();
+    let mut points: Vec<PathBuf> = mounts(mountinfo)
+        .into_iter()
+        .filter(|mount| mount.kind == "bpf")
+        .map(|mount| mount.point)
+        .collect();
     points.sort_by_key(|point| point != Path::new(BPF_FILESYSTEM));
     points.dedup();
     for point in points {
@@ -47,7 +51,9 @@ fn pin_root(mountinfo: &str) -> Result<PathBuf, Unavailable> {
         if writable(&point) {
             match fs::DirBuilder::new().mode(0o700).create(&pins) {
                 Ok(()) => return Ok(pins),
-                Err(error) if error.kind() == io::ErrorKind::AlreadyExists && writable(&pins) => return Ok(pins),
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists && writable(&pins) => {
+                    return Ok(pins);
+                }
                 Err(_) => continue,
             }
         }
@@ -62,23 +68,38 @@ impl Host {
     /// This host's cgroup and BPF filesystem, if this daemon may write both.
     pub(crate) fn find() -> Result<Self, Unavailable> {
         let read = |path: &str| {
-            fs::read_to_string(path)
-                .map_err(|error| unavailable(format!("{path}: {error}"), "Run on Linux with /proc mounted"))
+            fs::read_to_string(path).map_err(|error| {
+                unavailable(
+                    format!("{path}: {error}"),
+                    "Run on Linux with /proc mounted",
+                )
+            })
         };
         let mountinfo = read("/proc/self/mountinfo")?;
         // Beside the daemon's leaf where it lives in one (`cgroup::delegation`), as limits are.
-        let cgroups = crate::cgroup::delegation::subtree_root(&own_cgroup(&read("/proc/self/cgroup")?, &mountinfo)?);
+        let cgroups = crate::cgroup::delegation::subtree_root(&own_cgroup(
+            &read("/proc/self/cgroup")?,
+            &mountinfo,
+        )?);
         let delegated = !rustix::process::geteuid().is_root();
         if !writable(&cgroups)
-            || rustix::fs::access(cgroups.join("cgroup.procs"), rustix::fs::Access::WRITE_OK).is_err()
+            || rustix::fs::access(cgroups.join("cgroup.procs"), rustix::fs::Access::WRITE_OK)
+                .is_err()
         {
             return Err(unavailable(
-                format!("cgroup {} is not writable by this daemon", cgroups.display()),
+                format!(
+                    "cgroup {} is not writable by this daemon",
+                    cgroups.display()
+                ),
                 "Run as root, or delegate this daemon's cgroup to its user (systemd Delegate=yes)",
             ));
         }
         let pins = pin_root(&mountinfo)?;
-        Ok(Self { cgroups, pins, delegated })
+        Ok(Self {
+            cgroups,
+            pins,
+            delegated,
+        })
     }
 
     pub(crate) fn cgroup(&self, key: &str) -> PathBuf {
@@ -93,7 +114,11 @@ impl Host {
         format!(
             "cgroup v2 {} ({}); pins in {}",
             self.cgroups.display(),
-            if self.delegated { "delegated to this user" } else { "as root" },
+            if self.delegated {
+                "delegated to this user"
+            } else {
+                "as root"
+            },
             self.pins.display()
         )
     }
@@ -119,23 +144,34 @@ pub(crate) fn addresses() -> io::Result<Addresses> {
 fn addresses_at(directory: &Path) -> io::Result<Addresses> {
     let read = |file: &str| {
         let path = directory.join(file);
-        fs::read_to_string(&path)
-            .map_err(|problem| io::Error::new(problem.kind(), format!("reading {}: {problem}", path.display())))
+        fs::read_to_string(&path).map_err(|problem| {
+            io::Error::new(
+                problem.kind(),
+                format!("reading {}: {problem}", path.display()),
+            )
+        })
     };
     let ipv4 = read("fib_trie")?;
     let ipv6 = match read("if_inet6") {
         Ok(table) => table,
         // Linux exposes no IPv6 interface table when that address family is absent. Prove
         // that absence with a socket; a masked or denied proc file must not hide live addresses.
-        Err(problem) if problem.kind() == io::ErrorKind::NotFound && ipv6_unavailable() => String::new(),
+        Err(problem) if problem.kind() == io::ErrorKind::NotFound && ipv6_unavailable() => {
+            String::new()
+        }
         Err(problem) => return Err(problem),
     };
-    let mut own: Vec<IpAddr> = crate::infer::local_addresses(&ipv4).into_iter().map(IpAddr::V4).collect();
+    let mut own: Vec<IpAddr> = crate::infer::local_addresses(&ipv4)
+        .into_iter()
+        .map(IpAddr::V4)
+        .collect();
     own.extend(ipv6_addresses(&ipv6).into_iter().map(IpAddr::V6));
     own.sort_unstable();
     own.dedup();
-    let mut broadcast: Vec<ipnet::IpNet> =
-        crate::infer::broadcast_routes(&ipv4).into_iter().map(ipnet::IpNet::V4).collect();
+    let mut broadcast: Vec<ipnet::IpNet> = crate::infer::broadcast_routes(&ipv4)
+        .into_iter()
+        .map(ipnet::IpNet::V4)
+        .collect();
     broadcast.sort_unstable();
     broadcast.dedup();
     Ok(Addresses { own, broadcast })
@@ -148,7 +184,12 @@ pub(crate) fn ipv6_unavailable() -> bool {
         net::{AddressFamily, SocketFlags, SocketType},
     };
     matches!(
-        rustix::net::socket_with(AddressFamily::INET6, SocketType::DGRAM, SocketFlags::CLOEXEC, None),
+        rustix::net::socket_with(
+            AddressFamily::INET6,
+            SocketType::DGRAM,
+            SocketFlags::CLOEXEC,
+            None
+        ),
         Err(Errno::AFNOSUPPORT)
     )
 }
@@ -169,7 +210,12 @@ pub(crate) fn subscribe() -> io::Result<AddressChanges> {
     use rustix::net::{AddressFamily, SocketFlags, SocketType, netlink::SocketAddrNetlink};
     let groups = libc::RTMGRP_IPV4_IFADDR | libc::RTMGRP_IPV6_IFADDR | libc::RTMGRP_IPV4_ROUTE;
     // No protocol is NETLINK_ROUTE, rtnetlink's.
-    let socket = rustix::net::socket_with(AddressFamily::NETLINK, SocketType::RAW, SocketFlags::CLOEXEC, None)?;
+    let socket = rustix::net::socket_with(
+        AddressFamily::NETLINK,
+        SocketType::RAW,
+        SocketFlags::CLOEXEC,
+        None,
+    )?;
     rustix::net::bind(&socket, &SocketAddrNetlink::new(0, groups.cast_unsigned()))?;
     Ok(AddressChanges(socket))
 }
@@ -218,7 +264,10 @@ mod tests {
                      fe800000000000000a0027fffe12f2b4 02 40 20 80     eth0\n";
         assert_eq!(
             ipv6_addresses(table),
-            ["::1".parse::<std::net::Ipv6Addr>().unwrap(), "fe80::a00:27ff:fe12:f2b4".parse().unwrap()]
+            [
+                "::1".parse::<std::net::Ipv6Addr>().unwrap(),
+                "fe80::a00:27ff:fe12:f2b4".parse().unwrap()
+            ]
         );
     }
 
@@ -231,9 +280,14 @@ mod tests {
                     |-- 203.0.113.255\n        /32 link BROADCAST\n";
         fs::write(&ipv4, trie).unwrap();
         fs::write(&ipv6, "20010db8000000000000000000000009 01 00 00 80 lo\n").unwrap();
-        let own: Vec<IpAddr> = ["203.0.113.9", "2001:db8::9"].map(|address| address.parse().unwrap()).into();
+        let own: Vec<IpAddr> = ["203.0.113.9", "2001:db8::9"]
+            .map(|address| address.parse().unwrap())
+            .into();
         let broadcast = vec!["203.0.113.255/32".parse().unwrap()];
-        assert_eq!(addresses_at(directory.path()).unwrap(), Addresses { own, broadcast });
+        assert_eq!(
+            addresses_at(directory.path()).unwrap(),
+            Addresses { own, broadcast }
+        );
         fs::remove_file(&ipv4).unwrap();
         let problem = addresses_at(directory.path()).unwrap_err();
         assert_eq!(problem.kind(), io::ErrorKind::NotFound);
@@ -246,9 +300,15 @@ mod tests {
         assert!(problem.to_string().contains("if_inet6"), "{problem}");
         fs::remove_dir(&ipv6).unwrap();
         if ipv6_unavailable() {
-            assert_eq!(addresses_at(directory.path()).unwrap(), Addresses::default());
+            assert_eq!(
+                addresses_at(directory.path()).unwrap(),
+                Addresses::default()
+            );
         } else {
-            assert_eq!(addresses_at(directory.path()).unwrap_err().kind(), io::ErrorKind::NotFound);
+            assert_eq!(
+                addresses_at(directory.path()).unwrap_err().kind(),
+                io::ErrorKind::NotFound
+            );
         }
     }
 }

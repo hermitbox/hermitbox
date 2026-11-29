@@ -26,16 +26,38 @@ test('the root help lists every command, on stdout with exit 0', async () => {
   for (const args of [[], ['--help'], ['-h'], ['help']]) {
     const { code, out, err } = await cli(...args)
     expect({ code, err }).toEqual({ code: 0, err: '' })
-    for (const command of ['run', 'sandbox', 'mcp', 'up', 'down', 'upgrade', 'doctor', 'config', '--version'])
+    for (const command of [
+      'run',
+      'sandbox',
+      'mcp',
+      'up',
+      'down',
+      'upgrade',
+      'doctor',
+      'config',
+      '--version',
+    ])
       expect(out).toContain(`  ${command}`)
   }
 })
 
 test('a command asked for help prints its page instead of running', async () => {
-  for (const command of ['down', 'up', 'upgrade', 'mcp', 'templates', 'node', 'sandbox', 'create', 'run']) {
+  for (const command of [
+    'down',
+    'up',
+    'upgrade',
+    'mcp',
+    'templates',
+    'node',
+    'sandbox',
+    'create',
+    'run',
+  ]) {
     const { code, out, err } = await cli(command, '--help')
     expect({ command, code, err }).toEqual({ command, code: 0, err: '' })
-    expect(out).toContain(`hermitbox ${command === 'templates' ? 'template' : command}`)
+    expect(out).toContain(
+      `hermitbox ${command === 'templates' ? 'template' : command}`,
+    )
     expect(out).toContain('Docs: https://docs.hermitbox.dev')
   }
   expect((await cli('help', 'down')).out).toBe((await cli('down', '-h')).out)
@@ -44,7 +66,9 @@ test('a command asked for help prints its page instead of running', async () => 
 test('help after -- belongs to the command being run', () => {
   expect(helpFor(['run', '--', 'grep', '--help'])).toBeUndefined()
   expect(helpFor(['sandbox', 'exec', 'sb_1', '--', 'ls', '-h'])).toBeUndefined()
-  expect(helpFor(['run', '--help', '--', 'ls'])).toContain('hermitbox run [options] -- <command...>')
+  expect(helpFor(['run', '--help', '--', 'ls'])).toContain(
+    'hermitbox run [options] -- <command...>',
+  )
   expect(helpFor(['sandbox', 'ls'])).toBeUndefined()
 })
 

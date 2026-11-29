@@ -4,7 +4,8 @@
 //! reuse-port group's own selection program is refused: the host's kernel network policy checks
 //! the listener the kernel's hash picks, and such a program would pick another.
 use seccompiler::{
-    BpfProgram, SeccompAction, SeccompCmpArgLen, SeccompCmpOp, SeccompCondition, SeccompFilter, SeccompRule,
+    BpfProgram, SeccompAction, SeccompCmpArgLen, SeccompCmpOp, SeccompCondition, SeccompFilter,
+    SeccompRule,
 };
 use std::collections::BTreeMap;
 
@@ -17,7 +18,11 @@ pub(super) fn browser() -> Result<(), Box<dyn std::error::Error>> {
 pub(super) fn desktop() -> Result<(), Box<dyn std::error::Error>> {
     variant(false, false, true)
 }
-fn variant(network_off: bool, browser: bool, desktop: bool) -> Result<(), Box<dyn std::error::Error>> {
+fn variant(
+    network_off: bool,
+    browser: bool,
+    desktop: bool,
+) -> Result<(), Box<dyn std::error::Error>> {
     let mut rules = BTreeMap::new();
     for syscall in [
         libc::SYS_mount,
@@ -83,22 +88,44 @@ fn variant(network_off: bool, browser: bool, desktop: bool) -> Result<(), Box<dy
         if desktop {
             // Xorg's Popen drops to its existing real IDs before executing the pinned xkbcomp.
             // Permit only those same IDs; all other identity and namespace denials remain.
-            rules
-                .insert(libc::SYS_setuid, vec![argument_rule(0, SeccompCmpOp::Ne, rustix::process::getuid().as_raw())]);
-            rules
-                .insert(libc::SYS_setgid, vec![argument_rule(0, SeccompCmpOp::Ne, rustix::process::getgid().as_raw())]);
+            rules.insert(
+                libc::SYS_setuid,
+                vec![argument_rule(
+                    0,
+                    SeccompCmpOp::Ne,
+                    rustix::process::getuid().as_raw(),
+                )],
+            );
+            rules.insert(
+                libc::SYS_setgid,
+                vec![argument_rule(
+                    0,
+                    SeccompCmpOp::Ne,
+                    rustix::process::getgid().as_raw(),
+                )],
+            );
         }
     }
     rules.insert(libc::SYS_setsockopt, reuseport_program_rules());
     if network_off {
-        for syscall in [libc::SYS_connect, libc::SYS_bind, libc::SYS_sendto, libc::SYS_sendmsg, libc::SYS_sendmmsg] {
+        for syscall in [
+            libc::SYS_connect,
+            libc::SYS_bind,
+            libc::SYS_sendto,
+            libc::SYS_sendmsg,
+            libc::SYS_sendmmsg,
+        ] {
             rules.insert(syscall, vec![]);
         }
     }
     let architecture = std::env::consts::ARCH.try_into()?;
-    let program: BpfProgram =
-        SeccompFilter::new(rules, SeccompAction::Allow, SeccompAction::Errno(libc::EPERM as u32), architecture)?
-            .try_into()?;
+    let program: BpfProgram = SeccompFilter::new(
+        rules,
+        SeccompAction::Allow,
+        SeccompAction::Errno(libc::EPERM as u32),
+        architecture,
+    )?
+    .try_into()?;
     crate::syscall_abi::apply(&program)?;
     let clone3: BpfProgram = SeccompFilter::new(
         [(libc::SYS_clone3, vec![])].into_iter().collect(),
@@ -113,16 +140,19 @@ fn variant(network_off: bool, browser: bool, desktop: bool) -> Result<(), Box<dy
 
 /// setsockopt(2) at SOL_SOCKET attaching a classic or extended program to a reuse-port group.
 fn reuseport_program_rules() -> Vec<SeccompRule> {
-    [libc::SO_ATTACH_REUSEPORT_CBPF, libc::SO_ATTACH_REUSEPORT_EBPF]
-        .into_iter()
-        .map(|option| {
-            SeccompRule::new(vec![
-                condition(1, SeccompCmpOp::Eq, libc::SOL_SOCKET as u32),
-                condition(2, SeccompCmpOp::Eq, option as u32),
-            ])
-            .expect("valid setsockopt rule")
-        })
-        .collect()
+    [
+        libc::SO_ATTACH_REUSEPORT_CBPF,
+        libc::SO_ATTACH_REUSEPORT_EBPF,
+    ]
+    .into_iter()
+    .map(|option| {
+        SeccompRule::new(vec![
+            condition(1, SeccompCmpOp::Eq, libc::SOL_SOCKET as u32),
+            condition(2, SeccompCmpOp::Eq, option as u32),
+        ])
+        .expect("valid setsockopt rule")
+    })
+    .collect()
 }
 
 fn clone_rules() -> Vec<SeccompRule> {
@@ -138,8 +168,13 @@ fn clone_rules() -> Vec<SeccompRule> {
     .into_iter()
     .map(|flag| {
         SeccompRule::new(vec![
-            SeccompCondition::new(0, SeccompCmpArgLen::Qword, SeccompCmpOp::MaskedEq(flag as u64), flag as u64)
-                .expect("valid clone mask"),
+            SeccompCondition::new(
+                0,
+                SeccompCmpArgLen::Qword,
+                SeccompCmpOp::MaskedEq(flag as u64),
+                flag as u64,
+            )
+            .expect("valid clone mask"),
         ])
         .expect("valid clone rule")
     })
@@ -160,9 +195,15 @@ pub(super) fn child(supervisor: u32) -> Result<(), Box<dyn std::error::Error>> {
     ] {
         rules.insert(syscall, vec![]);
     }
-    rules.insert(libc::SYS_sched_setscheduler, vec![argument_rule(1, SeccompCmpOp::Ne, libc::SCHED_OTHER as u32)]);
+    rules.insert(
+        libc::SYS_sched_setscheduler,
+        vec![argument_rule(1, SeccompCmpOp::Ne, libc::SCHED_OTHER as u32)],
+    );
     for syscall in [libc::SYS_tgkill, libc::SYS_rt_tgsigqueueinfo] {
-        rules.insert(syscall, vec![argument_rule(0, SeccompCmpOp::Eq, supervisor)]);
+        rules.insert(
+            syscall,
+            vec![argument_rule(0, SeccompCmpOp::Eq, supervisor)],
+        );
     }
     let positive_other = SeccompRule::new(vec![
         condition(0, SeccompCmpOp::Le, i32::MAX as u32),
@@ -177,8 +218,14 @@ pub(super) fn child(supervisor: u32) -> Result<(), Box<dyn std::error::Error>> {
     ];
     rules.insert(libc::SYS_kill, signals.clone());
     rules.insert(libc::SYS_rt_sigqueueinfo, signals);
-    rules.insert(libc::SYS_setpgid, vec![argument_rule(1, SeccompCmpOp::Eq, supervisor)]);
-    rules.insert(libc::SYS_prlimit64, vec![argument_rule(0, SeccompCmpOp::Ne, 0)]);
+    rules.insert(
+        libc::SYS_setpgid,
+        vec![argument_rule(1, SeccompCmpOp::Eq, supervisor)],
+    );
+    rules.insert(
+        libc::SYS_prlimit64,
+        vec![argument_rule(0, SeccompCmpOp::Ne, 0)],
+    );
     let program: BpfProgram = SeccompFilter::new(
         rules,
         SeccompAction::Allow,
@@ -191,9 +238,12 @@ pub(super) fn child(supervisor: u32) -> Result<(), Box<dyn std::error::Error>> {
     // Report this request as a no-op: no target's scheduler or host-selected nice value
     // can change. Every other scheduling request retains the denial above.
     let inherited_scheduler: BpfProgram = SeccompFilter::new(
-        [(libc::SYS_sched_setscheduler, vec![argument_rule(1, SeccompCmpOp::Eq, libc::SCHED_OTHER as u32)])]
-            .into_iter()
-            .collect(),
+        [(
+            libc::SYS_sched_setscheduler,
+            vec![argument_rule(1, SeccompCmpOp::Eq, libc::SCHED_OTHER as u32)],
+        )]
+        .into_iter()
+        .collect(),
         SeccompAction::Allow,
         SeccompAction::Errno(0),
         std::env::consts::ARCH.try_into()?,
@@ -204,7 +254,8 @@ pub(super) fn child(supervisor: u32) -> Result<(), Box<dyn std::error::Error>> {
 }
 
 fn condition(argument: u8, op: SeccompCmpOp, value: u32) -> SeccompCondition {
-    SeccompCondition::new(argument, SeccompCmpArgLen::Dword, op, value.into()).expect("valid argument")
+    SeccompCondition::new(argument, SeccompCmpArgLen::Dword, op, value.into())
+        .expect("valid argument")
 }
 fn argument_rule(argument: u8, op: SeccompCmpOp, value: u32) -> SeccompRule {
     SeccompRule::new(vec![condition(argument, op, value)]).expect("valid argument rule")
@@ -243,7 +294,11 @@ else: raise AssertionError('Other credential operations must remain denied')
             })
             .join()
             .unwrap();
-            assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+            assert!(
+                output.status.success(),
+                "{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
         }
     }
 
@@ -255,7 +310,9 @@ else: raise AssertionError('Other credential operations must remain denied')
             .stdout(std::process::Stdio::piped())
             .spawn().unwrap();
         let mut ready = String::new();
-        BufReader::new(foreign.stdout.take().unwrap()).read_line(&mut ready).unwrap();
+        BufReader::new(foreign.stdout.take().unwrap())
+            .read_line(&mut ready)
+            .unwrap();
         assert_eq!(ready.trim(), "ready");
         let target = foreign.id();
         let result = std::thread::spawn(move || {
@@ -286,7 +343,11 @@ else: raise AssertionError('Scheduling changes must remain denied')
         foreign.kill().unwrap();
         foreign.wait().unwrap();
         let output = result.unwrap();
-        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
     }
 
     #[test]
@@ -303,11 +364,23 @@ else: raise AssertionError('Scheduling changes must remain denied')
             vec![libc::SYS_tgkill, supervisor.into(), thread.into(), 0],
             vec![libc::SYS_rt_sigqueueinfo, supervisor.into(), 0, 0],
             vec![libc::SYS_rt_sigqueueinfo, thread.into(), 0, 0],
-            vec![libc::SYS_rt_tgsigqueueinfo, supervisor.into(), thread.into(), 0, 0],
+            vec![
+                libc::SYS_rt_tgsigqueueinfo,
+                supervisor.into(),
+                thread.into(),
+                0,
+                0,
+            ],
             vec![libc::SYS_pidfd_send_signal, -1, 0, 0, 0],
             vec![libc::SYS_pidfd_getfd, -1, -1, 0],
             vec![libc::SYS_setpgid, -1, supervisor.into()],
-            vec![libc::SYS_prlimit64, supervisor.into(), libc::RLIMIT_NOFILE.into(), 0, 0],
+            vec![
+                libc::SYS_prlimit64,
+                supervisor.into(),
+                libc::RLIMIT_NOFILE.into(),
+                0,
+                0,
+            ],
         ];
         let probes = probes
             .into_iter()
@@ -344,7 +417,11 @@ resource.getrlimit(resource.RLIMIT_NOFILE)
         })
         .join()
         .unwrap();
-        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
     }
 
     #[test]
@@ -360,19 +437,34 @@ for option in map(int, os.environ['OPTIONS'].split(',')):
         except OSError as error: raise AssertionError(f'option {option} reached the kernel: {error}')
         else: raise AssertionError(f'option {option} was accepted')
 "#;
-        let options = format!("{},{}", libc::SO_ATTACH_REUSEPORT_CBPF, libc::SO_ATTACH_REUSEPORT_EBPF);
+        let options = format!(
+            "{},{}",
+            libc::SO_ATTACH_REUSEPORT_CBPF,
+            libc::SO_ATTACH_REUSEPORT_EBPF
+        );
         let output = std::thread::spawn(move || {
             apply(false).unwrap();
-            std::process::Command::new("python3").args(["-c", script]).env("OPTIONS", options).output().unwrap()
+            std::process::Command::new("python3")
+                .args(["-c", script])
+                .env("OPTIONS", options)
+                .output()
+                .unwrap()
         })
         .join()
         .unwrap();
-        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
     }
 
     #[test]
     fn guest_tgkill_can_still_signal_its_child() {
-        let mut disposable = std::process::Command::new("/bin/sleep").arg("30").spawn().unwrap();
+        let mut disposable = std::process::Command::new("/bin/sleep")
+            .arg("30")
+            .spawn()
+            .unwrap();
         let target = disposable.id();
         let result = std::thread::spawn(move || {
             apply(false).unwrap();

@@ -47,7 +47,10 @@ async fn observed(binary: &Path) -> Result<Capabilities, ProbeFailure> {
     if bytes.len() as u64 > PROBE_BYTES {
         return Err(ProbeFailure::Oversized);
     }
-    let exit = child.wait().await.map_err(|error| ProbeFailure::Io("wait", error))?;
+    let exit = child
+        .wait()
+        .await
+        .map_err(|error| ProbeFailure::Io("wait", error))?;
     if !exit.success() {
         return Err(ProbeFailure::Exit(exit));
     }
@@ -66,19 +69,24 @@ pub(crate) async fn query(binary: &Path) -> Option<Capabilities> {
 }
 
 pub(crate) async fn supported(binary: &Path) -> bool {
-    query(binary).await.is_some_and(|value| value.browser_policy)
+    query(binary)
+        .await
+        .is_some_and(|value| value.browser_policy)
 }
 
 pub(crate) async fn process_ssh_supported(binary: &Path) -> bool {
-    query(binary)
-        .await
-        .is_some_and(|value| value.process_ssh_version >= hermitbox_agent::process_tool_policy::SSH_VERSION)
+    query(binary).await.is_some_and(|value| {
+        value.process_ssh_version >= hermitbox_agent::process_tool_policy::SSH_VERSION
+    })
 }
 
 pub(crate) const PROCESS_POLICY_UNMEASURED: &str = "The installed agent lacks verified reuse-port filter support. Process availability depends on this host's kernel network policy.";
 
 /// Verify the configured agent supports the arguments that this host needs for process launches.
-pub(crate) async fn require_process_agent(binary: &Path, kernel_policy: Option<bool>) -> Result<(), &'static str> {
+pub(crate) async fn require_process_agent(
+    binary: &Path,
+    kernel_policy: Option<bool>,
+) -> Result<(), &'static str> {
     use hermitbox_agent::{process_environment, process_policy};
     let caps = query(binary)
         .await
@@ -108,7 +116,8 @@ pub(crate) fn protected(path: &Path, allow_root: bool) -> Option<PathBuf> {
     if !metadata.is_file()
         || super::peers::path_writable_by_peers(path, &metadata)
         || metadata.mode() & 0o111 == 0
-        || (metadata.uid() != rustix::process::geteuid().as_raw() && !(allow_root && metadata.uid() == 0))
+        || (metadata.uid() != rustix::process::geteuid().as_raw()
+            && !(allow_root && metadata.uid() == 0))
     {
         return None;
     }
@@ -163,7 +172,10 @@ mod tests {
         let (_directory, binary) = fixture();
         let response = binary.with_extension("json");
         for (answer, expected) in [
-            (serde_json::to_string(&hermitbox_agent::bootstrap_capabilities::probe()).unwrap(), true),
+            (
+                serde_json::to_string(&hermitbox_agent::bootstrap_capabilities::probe()).unwrap(),
+                true,
+            ),
             ("{}".into(), false),
             ("not-json".into(), false),
             ("x".repeat(PROBE_BYTES as usize + 1), false),
@@ -172,7 +184,10 @@ mod tests {
             assert_eq!(supported(&binary).await, expected);
         }
         std::fs::remove_file(response).unwrap();
-        assert!(!supported(&binary).await, "an executable's nonzero exit cannot enable arguments");
+        assert!(
+            !supported(&binary).await,
+            "an executable's nonzero exit cannot enable arguments"
+        );
     }
 
     #[tokio::test]

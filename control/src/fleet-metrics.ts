@@ -12,7 +12,10 @@ import { one } from './sql.ts'
 const uploadStates = ['local', 'uploading', 'failed'] as const
 const leaseStates = ['attached', 'fenced'] as const
 
-type FleetState = Record<(typeof uploadStates)[number] | (typeof leaseStates)[number], number>
+type FleetState = Record<
+  (typeof uploadStates)[number] | (typeof leaseStates)[number],
+  number
+>
 
 export class FleetMetrics {
   readonly #decisions: Counter<'outcome'>
@@ -60,7 +63,9 @@ export class FleetMetrics {
   selection(decision: Decision) {
     this.#decisions.inc({ outcome: decision.node ? 'selected' : 'refused' })
     if (decision.node) return
-    const reasons = new Set(decision.considered.map((candidate) => candidate.refusalKind ?? 'other'))
+    const reasons = new Set(
+      decision.considered.map((candidate) => candidate.refusalKind ?? 'other'),
+    )
     if (!reasons.size) reasons.add('no_nodes')
     for (const reason of reasons) this.#refusals.inc({ reason })
   }
@@ -82,8 +87,10 @@ export class FleetMetrics {
       ])
       this.#available.set(Number(state !== null))
       if (state) {
-        for (const status of uploadStates) this.#uploads.set({ state: status }, state[status])
-        for (const status of leaseStates) this.#leases.set({ state: status }, state[status])
+        for (const status of uploadStates)
+          this.#uploads.set({ state: status }, state[status])
+        for (const status of leaseStates)
+          this.#leases.set({ state: status }, state[status])
       } else {
         this.#uploads.reset()
         this.#leases.reset()

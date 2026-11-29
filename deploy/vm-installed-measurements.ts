@@ -7,33 +7,66 @@ import { writeFileSync } from 'node:fs'
 import { createConnection } from 'node:net'
 import { cpus, homedir, release, totalmem } from 'node:os'
 import { join } from 'node:path'
-import { type LocalInstallation, supervisor } from '../cli/src/up-local-record.ts'
+import {
+  type LocalInstallation,
+  supervisor,
+} from '../cli/src/up-local-record.ts'
 import { writeBaseline } from '../control/bench/baseline-report.ts'
-import { baselineFailureCode, collectBaseline } from '../control/bench/hermitbox-baseline.ts'
+import {
+  baselineFailureCode,
+  collectBaseline,
+} from '../control/bench/hermitbox-baseline.ts'
 import { snapshots } from '../control/bench/tiers/operations.ts'
-import { DATA_BYTES, measure, percentile, REPETITIONS, type Samples } from '../control/bench/tiers/report.ts'
+import {
+  DATA_BYTES,
+  measure,
+  percentile,
+  REPETITIONS,
+  type Samples,
+} from '../control/bench/tiers/report.ts'
 import { MINUTE_MS, SECOND_MS } from '../control/src/durations.ts'
 import { Hermitbox, type Sandbox } from '../sdk/typescript/src/index.ts'
 import inputs from '../templates/vm-tools/image-inputs.json'
 
-const VM_HELPER_ROLES = ['launcher', 'firecracker', 'network-proxy', 'vm-transport'] as const
-type HelperPss = Record<(typeof VM_HELPER_ROLES)[number], { pssBytes: number | null; processes: number }>
+const VM_HELPER_ROLES = [
+  'launcher',
+  'firecracker',
+  'network-proxy',
+  'vm-transport',
+] as const
+type HelperPss = Record<
+  (typeof VM_HELPER_ROLES)[number],
+  { pssBytes: number | null; processes: number }
+>
 
 async function memoryReport(socket: string, root: number, vmHelpers = false) {
   const observation = await new Promise<string>((resolve, reject) => {
     const client = createConnection(socket)
     let bytes = ''
-    client.setTimeout(30 * SECOND_MS, () => client.destroy(new Error('VM PSS observation deadline')))
+    client.setTimeout(30 * SECOND_MS, () =>
+      client.destroy(new Error('VM PSS observation deadline')),
+    )
     client.on('error', reject)
-    client.on('connect', () => client.end(JSON.stringify({ root, ...(vmHelpers ? { vmHelpers } : {}) })))
+    client.on('connect', () =>
+      client.end(JSON.stringify({ root, ...(vmHelpers ? { vmHelpers } : {}) })),
+    )
     client.on('data', (part) => {
       bytes += part.toString()
-      if (bytes.length > 64 * 1024) client.destroy(new Error('VM PSS observation exceeds its bound'))
+      if (bytes.length > 64 * 1024)
+        client.destroy(new Error('VM PSS observation exceeds its bound'))
     })
     client.on('end', () => resolve(bytes))
   })
-  const value = JSON.parse(observation) as { pssBytes: number; processes: number; vmHelpers?: HelperPss }
-  assert(typeof value.pssBytes === 'number' && value.pssBytes > 0 && Number.isFinite(value.pssBytes))
+  const value = JSON.parse(observation) as {
+    pssBytes: number
+    processes: number
+    vmHelpers?: HelperPss
+  }
+  assert(
+    typeof value.pssBytes === 'number' &&
+      value.pssBytes > 0 &&
+      Number.isFinite(value.pssBytes),
+  )
   assert(typeof value.processes === 'number' && value.processes >= 1)
   return value
 }
@@ -57,7 +90,12 @@ function make(sdk: Hermitbox) {
   return sdk.sandbox(vmRequest())
 }
 
-async function helperMemory(sdk: Hermitbox, socket: string, root: number, samples: Samples) {
+async function helperMemory(
+  sdk: Hermitbox,
+  socket: string,
+  root: number,
+  samples: Samples,
+) {
   const repetitions = 5
   for (const role of VM_HELPER_ROLES) {
     samples[`vm_${role}_processes`] = []
@@ -80,8 +118,14 @@ async function helperMemory(sdk: Hermitbox, socket: string, root: number, sample
         samples[`vm_${role}_processes`]?.push(processes)
         if (processes === 0) assert.equal(pssBytes, null)
         else {
-          assert(typeof pssBytes === 'number' && Number.isFinite(pssBytes) && pssBytes >= 0)
-          samples[`vm_${role}_pss_bytes_per_process`]?.push(pssBytes / processes)
+          assert(
+            typeof pssBytes === 'number' &&
+              Number.isFinite(pssBytes) &&
+              pssBytes >= 0,
+          )
+          samples[`vm_${role}_pss_bytes_per_process`]?.push(
+            pssBytes / processes,
+          )
         }
       }
     } finally {
@@ -105,7 +149,9 @@ const FIGURES = [
 
 function summarize(samples: Samples) {
   const shown = (value: number | undefined, unit: string) =>
-    value === undefined ? 'none' : (unit === 'MiB' ? value / (1024 * 1024) : value).toFixed(2)
+    value === undefined
+      ? 'none'
+      : (unit === 'MiB' ? value / (1024 * 1024) : value).toFixed(2)
   console.info('VM SUMMARY cohort: n, p50 / p90')
   for (const [name, label, unit] of FIGURES) {
     const values = samples[name] ?? []
@@ -122,7 +168,11 @@ async function trueCommand(box: Sandbox) {
   assert.equal(result.stderr, '')
 }
 
-export async function vmMeasurements(sdk: Hermitbox, installed: LocalInstallation, key: string) {
+export async function vmMeasurements(
+  sdk: Hermitbox,
+  installed: LocalInstallation,
+  key: string,
+) {
   const path = process.env.HERMITBOX_VM_MEASUREMENTS
   const socket = process.env.HERMITBOX_VM_MEMORY_SOCKET
   const source = process.env.HERMITBOX_VM_SOURCE
@@ -169,7 +219,11 @@ export async function vmMeasurements(sdk: Hermitbox, installed: LocalInstallatio
           summary: Object.fromEntries(
             Object.entries(samples).map(([name, values]) => [
               name,
-              { n: values.length, p50: percentile(values, 0.5), p90: percentile(values, 0.9) },
+              {
+                n: values.length,
+                p50: percentile(values, 0.5),
+                p90: percentile(values, 0.9),
+              },
             ]),
           ),
         },
@@ -188,10 +242,17 @@ export async function vmMeasurements(sdk: Hermitbox, installed: LocalInstallatio
         assert.equal(box.isolation, 'vm')
         assert.equal(box.state, 'running')
         const proof = crypto.randomUUID()
-        const command = box.stream(['/bin/sh', '-c', 'printf "%s" "$1"', 'vm-output', proof])
+        const command = box.stream([
+          '/bin/sh',
+          '-c',
+          'printf "%s" "$1"',
+          'vm-output',
+          proof,
+        ])
         let first: number | undefined
         for await (const chunk of command) {
-          if (chunk.stream === 'stdout' && chunk.data && first === undefined) first = performance.now()
+          if (chunk.stream === 'stdout' && chunk.data && first === undefined)
+            first = performance.now()
         }
         const result = await command.result()
         assert.equal(result.code, 0)
@@ -237,7 +298,8 @@ export async function vmMeasurements(sdk: Hermitbox, installed: LocalInstallatio
     } finally {
       assert.equal((await box.delete()).existed, true)
     }
-    for (const values of Object.values(samples)) assert.equal(values.length, REPETITIONS)
+    for (const values of Object.values(samples))
+      assert.equal(values.length, REPETITIONS)
     complete = true
     operation = 'complete'
   } finally {
@@ -256,7 +318,10 @@ export async function vmMeasurements(sdk: Hermitbox, installed: LocalInstallatio
         port > 0,
       'VM creation waves need the installed supervisor’s ready control listener',
     )
-    const concurrentSdk = new Hermitbox({ url: new URL(`http://127.0.0.1:${port}`).origin, key })
+    const concurrentSdk = new Hermitbox({
+      url: new URL(`http://127.0.0.1:${port}`).origin,
+      key,
+    })
     const prefix = join(homedir(), 'hermitbox-vm-baseline')
     const record = (result: Awaited<ReturnType<typeof collectBaseline>>) =>
       writeBaseline(

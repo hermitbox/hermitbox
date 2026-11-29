@@ -40,7 +40,12 @@ pub(crate) fn start(
     } else {
         agent.processes.start(body, &key, timeout)
     };
-    process.map_err(|_| failure("tool_unavailable", "Required native tool is unavailable; use its prepared template"))
+    process.map_err(|_| {
+        failure(
+            "tool_unavailable",
+            "Required native tool is unavailable; use its prepared template",
+        )
+    })
 }
 pub(crate) async fn run(
     agent: &Agent,
@@ -62,7 +67,12 @@ pub(crate) async fn run(
     let process = agent
         .processes
         .start(body, &uuid::Uuid::new_v4().to_string(), Some(timeout))
-        .map_err(|_| failure("tool_unavailable", "Required native tool is unavailable; use its prepared template"))?;
+        .map_err(|_| {
+            failure(
+                "tool_unavailable",
+                "Required native tool is unavailable; use its prepared template",
+            )
+        })?;
     let _active = agent.telemetry.active();
     if let Some(input) = input {
         if input.len() > crate::contract::CAPTURE_BYTES {
@@ -80,9 +90,16 @@ pub(crate) async fn run(
     let mut out = Vec::new();
     use base64::Engine;
     loop {
-        let event = if let Some(event) = replay.pop_front() { Some(event) } else { receiver.recv().await };
+        let event = if let Some(event) = replay.pop_front() {
+            Some(event)
+        } else {
+            receiver.recv().await
+        };
         match event {
-            Some(Event::Output { stream: "stdout", bytes }) => {
+            Some(Event::Output {
+                stream: "stdout",
+                bytes,
+            }) => {
                 let bytes = base64::engine::general_purpose::STANDARD
                     .decode(bytes)
                     .map_err(|_| failure("tool_failed", "Invalid tool output"))?;
@@ -92,7 +109,10 @@ pub(crate) async fn run(
                 // The output is consumed here; nothing replays it, so the entry need not be kept.
                 agent.processes.release(&process.id);
                 if result.code != Some(0) || result.timed_out {
-                    return Err(failure("tool_failed", "Native tool failed; check template and host requirements"));
+                    return Err(failure(
+                        "tool_failed",
+                        "Native tool failed; check template and host requirements",
+                    ));
                 }
                 return Ok(out);
             }
@@ -104,7 +124,10 @@ pub(crate) async fn run(
         }
         if out.len() > crate::contract::CAPTURE_BYTES {
             let _ = process.signal(libc::SIGKILL);
-            return Err(failure("output_overflow", "Tool output exceeded its capture budget"));
+            return Err(failure(
+                "output_overflow",
+                "Tool output exceeded its capture budget",
+            ));
         }
     }
 }
@@ -112,10 +135,15 @@ pub(crate) async fn image(path: &std::path::Path) -> Result<Vec<u8>, Failure> {
     use tokio::io::AsyncReadExt;
     let file = tokio::fs::File::open(path).await?;
     let mut bytes = Vec::new();
-    file.take(super::defaults::MAX_IMAGE_BYTES as u64 + 1).read_to_end(&mut bytes).await?;
+    file.take(super::defaults::MAX_IMAGE_BYTES as u64 + 1)
+        .read_to_end(&mut bytes)
+        .await?;
     let _ = tokio::fs::remove_file(path).await;
     if bytes.len() > super::defaults::MAX_IMAGE_BYTES || !bytes.starts_with(super::defaults::PNG) {
-        return Err(failure("invalid_image", "Tool did not produce a PNG within its image budget"));
+        return Err(failure(
+            "invalid_image",
+            "Tool did not produce a PNG within its image budget",
+        ));
     }
     Ok(bytes)
 }

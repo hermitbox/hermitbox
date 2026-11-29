@@ -24,7 +24,9 @@ test('cold requests for two projects can share one lifecycle lock connection', a
     await ensureProject(c.db, 'another-project')
     const request = makeSchema.parse({ template: 'nextjs' })
     const replies = await Promise.allSettled(
-      ['default', 'another-project'].map((project) => c.model.create(project, request)),
+      ['default', 'another-project'].map((project) =>
+        c.model.create(project, request),
+      ),
     )
     for (const reply of replies) {
       if (reply.status === 'rejected') throw reply.reason
@@ -47,13 +49,20 @@ test('a rootless container node can warm a project and still rejects explicit un
     for (const variant of [{}, { services: ['redis'] }]) {
       const request = { template: 'nextjs', ...variant }
       const response = await c.request('/sandboxes', 'POST', request)
-      expect(response.status, await response.clone().text()).toBe(StatusCodes.CREATED)
+      expect(response.status, await response.clone().text()).toBe(
+        StatusCodes.CREATED,
+      )
       const view = await response.json()
-      expect((await c.boxes.record(view.id, 'default')).spec.resourceDefaults).toEqual({
+      expect(
+        (await c.boxes.record(view.id, 'default')).spec.resourceDefaults,
+      ).toEqual({
         memory: true,
         cpu: true,
       })
-      const limited = await c.request('/sandboxes', 'POST', { ...request, units: 2 })
+      const limited = await c.request('/sandboxes', 'POST', {
+        ...request,
+        units: 2,
+      })
       expect(limited.status).not.toBe(StatusCodes.CREATED)
       expect(await limited.text()).toContain('required guarantees')
     }

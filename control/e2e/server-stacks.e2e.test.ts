@@ -23,45 +23,65 @@ for (const name of [...Object.keys(sources), 'postgres', 'redis']) {
   test(
     `${name} starts and its HTTP view reflects the changed project`,
     async () => {
-      await withStackDeployment({ allowedImages: defaultAllowedImages(false) }, async (c) => {
-        const box = await c.sdk.sandbox({ template: name })
-        const url = box.previewUrl
-        if (!url) throw new Error('Missing project preview')
-        const port = builtinTemplate(name)?.preview?.port
-        if (!port) throw new Error('Missing preview port')
-        const urls = [url, new URL(`/sandboxes/${box.id}/ports/${port}/`, c.origin).href]
-        for (const address of urls) {
-          const initial = await c.app(address)
-          expect(initial.status).toBe(StatusCodes.OK)
-          expect(await initial.json()).toEqual({ message: 'Ready to edit' })
-        }
-        const file = sources[name]
-        if (file) {
-          await box.write(file, (await box.read(file)).replace('Ready to edit', 'Changed project'))
-        } else {
-          const args =
-            name === 'postgres'
-              ? [
-                  'sh',
-                  '-ec',
-                  `exec .hermitbox/services/postgres/bin/psql "$DATABASE_URL" -Xqc "UPDATE messages SET body='Changed project' WHERE id=1"`,
-                ]
-              : ['.hermitbox/services/redis-cli', 'SET', 'message', 'Changed project']
-          expect((await box.run(args)).code).toBe(0)
-        }
-        // A compiled stack (dotnet watch, go, java) rebuilds and restarts before it serves the
-        // edit, which on a two-vCPU runner can take longer than the default wait.
-        for (const address of urls) {
-          await until(
-            'project preview reflects edit',
-            async () => {
-              const response = await c.app(address)
-              return response.ok && (await response.json()).message === 'Changed project'
-            },
-            2 * MINUTE_MS,
-          )
-        }
-      })
+      await withStackDeployment(
+        { allowedImages: defaultAllowedImages(false) },
+        async (c) => {
+          const box = await c.sdk.sandbox({ template: name })
+          const url = box.previewUrl
+          if (!url) throw new Error('Missing project preview')
+          const port = builtinTemplate(name)?.preview?.port
+          if (!port) throw new Error('Missing preview port')
+          const urls = [
+            url,
+            new URL(`/sandboxes/${box.id}/ports/${port}/`, c.origin).href,
+          ]
+          for (const address of urls) {
+            const initial = await c.app(address)
+            expect(initial.status).toBe(StatusCodes.OK)
+            expect(await initial.json()).toEqual({ message: 'Ready to edit' })
+          }
+          const file = sources[name]
+          if (file) {
+            await box.write(
+              file,
+              (await box.read(file)).replace(
+                'Ready to edit',
+                'Changed project',
+              ),
+            )
+          } else {
+            const args =
+              name === 'postgres'
+                ? [
+                    'sh',
+                    '-ec',
+                    `exec .hermitbox/services/postgres/bin/psql "$DATABASE_URL" -Xqc "UPDATE messages SET body='Changed project' WHERE id=1"`,
+                  ]
+                : [
+                    '.hermitbox/services/redis-cli',
+                    'SET',
+                    'message',
+                    'Changed project',
+                  ]
+            expect((await box.run(args)).code).toBe(0)
+          }
+          // A compiled stack (dotnet watch, go, java) rebuilds and restarts before it serves the
+          // edit, which on a two-vCPU runner can take longer than the default wait.
+          for (const address of urls) {
+            await until(
+              'project preview reflects edit',
+              async () => {
+                const response = await c.app(address)
+                return (
+                  response.ok &&
+                  (await response.json()).message === 'Changed project'
+                )
+              },
+              2 * MINUTE_MS,
+            )
+          }
+        },
+      )
     },
     10 * MINUTE_MS,
   )

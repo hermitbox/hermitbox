@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 /** Equivalent software fixtures; all agent assertions and SDK transports remain shared. */
 export function webCommand(): string[] {
-  return ['wasm', 'process'].includes(process.env.HERMITBOX_TEST_TIER ?? 'container')
+  return ['wasm', 'process'].includes(
+    process.env.HERMITBOX_TEST_TIER ?? 'container',
+  )
     ? [
         'node',
         '-e',

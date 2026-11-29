@@ -4,23 +4,34 @@ import { expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import nodeSchema from '../../openapi/node-reads.openapi.json'
-import { nativeEdgePortRange, nodeConfigFor, nodePortLow, TEST_NODE_PORTS } from '../e2e/runtime-config.ts'
+import {
+  nativeEdgePortRange,
+  nodeConfigFor,
+  nodePortLow,
+  TEST_NODE_PORTS,
+} from '../e2e/runtime-config.ts'
 import { freePort } from '../e2e/waits.ts'
 
 test('native raw edge ports are above every ephemeral and workload allocation', () => {
   const ephemeralEnd = Number(
-    readFileSync('/proc/sys/net/ipv4/ip_local_port_range', 'utf8').trim().split(/\s+/)[1],
+    readFileSync('/proc/sys/net/ipv4/ip_local_port_range', 'utf8')
+      .trim()
+      .split(/\s+/)[1],
   )
   const [low, high] = nativeEdgePortRange()
   expect(low).toBeGreaterThan(ephemeralEnd)
   expect(low).toBeGreaterThan(nodePortLow('e2efe1292', 1) + TEST_NODE_PORTS)
-  expect(high).toBe(nodeSchema.components.schemas.PortSpec.properties.containerPort.maximum)
+  expect(high).toBe(
+    nodeSchema.components.schemas.PortSpec.properties.containerPort.maximum,
+  )
   expect(high - low).toBeGreaterThan(4)
 })
 
 test('daemon fixtures derive workload pools below the kernel ephemeral range', () => {
   const ephemeralStart = Number(
-    readFileSync('/proc/sys/net/ipv4/ip_local_port_range', 'utf8').trim().split(/\s+/)[0],
+    readFileSync('/proc/sys/net/ipv4/ip_local_port_range', 'utf8')
+      .trim()
+      .split(/\s+/)[0],
   )
   const deployment = 'e2efe1292'
   for (const index of [0, 1]) {
@@ -34,7 +45,9 @@ test('daemon fixtures derive workload pools below the kernel ephemeral range', (
       ...{ low: ephemeralStart },
       index,
     })
-    const parsed = Bun.TOML.parse(config) as { network: { port_range: [number, number] } }
+    const parsed = Bun.TOML.parse(config) as {
+      network: { port_range: [number, number] }
+    }
     const [low, high] = parsed.network.port_range
     expect(low).toBe(nodePortLow(deployment, index))
     expect(high - low + 1).toBe(TEST_NODE_PORTS)
@@ -80,7 +93,10 @@ test('fixture listener probes never reuse a port or overlap workload pools', asy
     expect(listeners.every((server) => server.listening)).toBe(true)
   } finally {
     await Promise.all(
-      listeners.map((server) => new Promise<void>((resolve) => server.close(() => resolve()))),
+      listeners.map(
+        (server) =>
+          new Promise<void>((resolve) => server.close(() => resolve())),
+      ),
     )
   }
 })

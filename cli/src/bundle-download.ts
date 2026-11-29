@@ -20,41 +20,72 @@ export const releaseBase = () =>
 export async function selectedRelease(upgrading: boolean, source?: string) {
   if (source || !upgrading || process.env.HERMITBOX_RELEASE_BASE_URL) {
     const file = source && join(source, 'VERSION')
-    const version = file && existsSync(file) ? readFileSync(file, 'utf8').trim() : HERMITBOX_VERSION
-    if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error('Invalid release version')
+    const version =
+      file && existsSync(file)
+        ? readFileSync(file, 'utf8').trim()
+        : HERMITBOX_VERSION
+    if (!/^\d+\.\d+\.\d+$/.test(version))
+      throw new Error('Invalid release version')
     return { version, base: releaseBase() }
   }
-  const response = await fetch('https://api.github.com/repos/hermitbox/hermitbox/releases/latest', {
-    headers: { accept: 'application/vnd.github+json' },
-    signal: AbortSignal.timeout(MINUTE_MS),
-  })
-  if (!response.ok) throw new Error('The latest release could not be resolved; current state was kept')
+  const response = await fetch(
+    'https://api.github.com/repos/hermitbox/hermitbox/releases/latest',
+    {
+      headers: { accept: 'application/vnd.github+json' },
+      signal: AbortSignal.timeout(MINUTE_MS),
+    },
+  )
+  if (!response.ok)
+    throw new Error(
+      'The latest release could not be resolved; current state was kept',
+    )
   const release = (await response.json()) as { tag_name?: string }
   const version = /^v(\d+\.\d+\.\d+)$/.exec(release.tag_name ?? '')?.[1]
-  if (!version) throw new Error('The latest release has an unsupported version; current state was kept')
-  return { version, base: `https://github.com/hermitbox/hermitbox/releases/download/v${version}` }
+  if (!version)
+    throw new Error(
+      'The latest release has an unsupported version; current state was kept',
+    )
+  return {
+    version,
+    base: `https://github.com/hermitbox/hermitbox/releases/download/v${version}`,
+  }
 }
 function secure(url: URL, loopback: boolean) {
   return (
     !url.username &&
     !url.password &&
-    (url.protocol === 'https:' || (loopback && url.protocol === 'http:' && url.hostname === '127.0.0.1'))
+    (url.protocol === 'https:' ||
+      (loopback && url.protocol === 'http:' && url.hostname === '127.0.0.1'))
   )
 }
-export async function downloadReleaseAsset(base: string, name: string, target: string, maximum: number) {
+export async function downloadReleaseAsset(
+  base: string,
+  name: string,
+  target: string,
+  maximum: number,
+) {
   const origin = new URL(base)
-  const loopback = origin.protocol === 'http:' && origin.hostname === '127.0.0.1'
-  if (!secure(origin, loopback)) throw new Error('Release downloads require HTTPS or loopback HTTP artifacts')
-  const response = await fetch(`${base}/${name}`, { signal: AbortSignal.timeout(5 * MINUTE_MS) })
-  if (!response.ok || !response.body) throw new Error(`Release asset ${name} unavailable`)
-  if (!secure(new URL(response.url), loopback)) throw new Error('Release redirect left its secure transport')
+  const loopback =
+    origin.protocol === 'http:' && origin.hostname === '127.0.0.1'
+  if (!secure(origin, loopback))
+    throw new Error(
+      'Release downloads require HTTPS or loopback HTTP artifacts',
+    )
+  const response = await fetch(`${base}/${name}`, {
+    signal: AbortSignal.timeout(5 * MINUTE_MS),
+  })
+  if (!response.ok || !response.body)
+    throw new Error(`Release asset ${name} unavailable`)
+  if (!secure(new URL(response.url), loopback))
+    throw new Error('Release redirect left its secure transport')
   await pipeline(
     response.body,
     async function* (source) {
       let bytes = 0
       for await (const chunk of source) {
         bytes += chunk.byteLength
-        if (bytes > maximum) throw new Error(`Release asset ${name} exceeds the staging budget`)
+        if (bytes > maximum)
+          throw new Error(`Release asset ${name} exceeds the staging budget`)
         yield chunk
       }
     },
@@ -73,7 +104,8 @@ export async function stageLocalAsset(
   const flags = constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK
   const opened = (name: string) =>
     open(join(source, name), flags).catch((error: NodeJS.ErrnoException) => {
-      if (error.code === 'ELOOP') throw new Error(`Release asset ${remote} must be a regular file`)
+      if (error.code === 'ELOOP')
+        throw new Error(`Release asset ${remote} must be a regular file`)
       throw error
     })
   const handle = await opened(remote).catch((error: NodeJS.ErrnoException) => {
@@ -83,8 +115,10 @@ export async function stageLocalAsset(
   })
   try {
     const stat = await handle.stat()
-    if (!stat.isFile()) throw new Error(`Release asset ${remote} must be a regular file`)
-    if (stat.size > limit) throw new Error(`Release asset ${remote} exceeds the staging budget`)
+    if (!stat.isFile())
+      throw new Error(`Release asset ${remote} must be a regular file`)
+    if (stat.size > limit)
+      throw new Error(`Release asset ${remote} exceeds the staging budget`)
     await pipeline(
       handle.createReadStream({ end: limit - 1 }),
       createWriteStream(target, { flags: 'wx', mode: 0o600 }),
@@ -100,7 +134,11 @@ export async function hashFile(path: string) {
 }
 /** Stage the host bundle's files in the caller's private directory, from the release or from an
  * offline source, and return the private archive whose digest was checked. */
-export async function bundleFiles(directory: string, source?: string, base = releaseBase()) {
+export async function bundleFiles(
+  directory: string,
+  source?: string,
+  base = releaseBase(),
+) {
   for (const [name, limit] of [
     ['SHA256SUMS', MAX_MANIFEST_BYTES],
     [`${HOST_BUNDLE}.sig`, MAX_MANIFEST_BYTES],
@@ -120,5 +158,9 @@ export async function bundleFiles(directory: string, source?: string, base = rel
   const digest = await hashFile(archive)
   if (expected.length !== 1 || digest !== expected[0])
     throw new Error('Host bundle SHA256 verification failed')
-  return { archive, digest, signature: readFileSync(join(directory, `${HOST_BUNDLE}.sig`)) }
+  return {
+    archive,
+    digest,
+    signature: readFileSync(join(directory, `${HOST_BUNDLE}.sig`)),
+  }
 }

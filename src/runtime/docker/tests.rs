@@ -56,7 +56,10 @@ fn docker_is_never_asked_to_restart_a_workload() {
     let host = body_of(&spec()).host_config.unwrap();
     assert_eq!(
         host.restart_policy,
-        Some(DockerRestartPolicy { name: Some(RestartPolicyNameEnum::NO), maximum_retry_count: None })
+        Some(DockerRestartPolicy {
+            name: Some(RestartPolicyNameEnum::NO),
+            maximum_retry_count: None
+        })
     );
 }
 
@@ -77,12 +80,24 @@ fn only_a_reference_without_tag_or_digest_is_pulled_as_latest() {
 
 #[test]
 fn the_tree_walk_never_starts_from_0_or_1() {
-    let children = HashMap::from([(0, vec![1, 2]), (1, vec![100, 200]), (100, vec![101]), (101, vec![102])]);
+    let children = HashMap::from([
+        (0, vec![1, 2]),
+        (1, vec![100, 200]),
+        (100, vec![101]),
+        (101, vec![102]),
+    ]);
     assert!(termination::descendants(0, &children).is_empty());
     assert!(termination::descendants(1, &children).is_empty());
     assert!(termination::descendants(-1, &children).is_empty());
-    assert_eq!(termination::descendants(100, &children), vec![100, 101, 102]);
-    assert_eq!(termination::descendants(200, &children), vec![200], "a leaf is its own tree");
+    assert_eq!(
+        termination::descendants(100, &children),
+        vec![100, 101, 102]
+    );
+    assert_eq!(
+        termination::descendants(200, &children),
+        vec![200],
+        "a leaf is its own tree"
+    );
 }
 
 #[test]

@@ -28,17 +28,26 @@ pub(crate) fn snapshot(enabled: bool) -> Option<VmResources> {
     }
     let memory = procfs::Meminfo::current().ok();
     let network = procfs::net::dev_status().ok().and_then(|interfaces| {
-        interfaces.values().try_fold((0_u64, 0_u64), |(rx, tx), interface| {
-            Some((rx.checked_add(interface.recv_bytes)?, tx.checked_add(interface.sent_bytes)?))
-        })
+        interfaces
+            .values()
+            .try_fold((0_u64, 0_u64), |(rx, tx), interface| {
+                Some((
+                    rx.checked_add(interface.recv_bytes)?,
+                    tx.checked_add(interface.sent_bytes)?,
+                ))
+            })
     });
     // Linux admin-guide/cgroup-v2.rst defines pids.current as a decimal subtree count.
-    let pids = std::fs::read_to_string(std::path::Path::new(crate::vm_boot::COMMAND_CGROUP).join("pids.current"))
-        .ok()
-        .and_then(|value| value.trim().parse().ok());
+    let pids = std::fs::read_to_string(
+        std::path::Path::new(crate::vm_boot::COMMAND_CGROUP).join("pids.current"),
+    )
+    .ok()
+    .and_then(|value| value.trim().parse().ok());
     Some(VmResources {
         cpu_total_ns: cpu(),
-        memory_usage: memory.as_ref().and_then(|memory| memory.mem_total.checked_sub(memory.mem_free)),
+        memory_usage: memory
+            .as_ref()
+            .and_then(|memory| memory.mem_total.checked_sub(memory.mem_free)),
         memory_inactive_file: memory.as_ref().and_then(|memory| memory.inactive_file),
         pids,
         rx_bytes: network.map(|(rx, _)| rx),

@@ -30,8 +30,10 @@ async fn podman_restart_fencing_requires_observed_no_restart_without_unsupported
             }
             let inspect = ContainerInspectResponse {
                 host_config: Some(HostConfig {
-                    restart_policy: name
-                        .map(|name| DockerRestartPolicy { name: Some(name), maximum_retry_count: None }),
+                    restart_policy: name.map(|name| DockerRestartPolicy {
+                        name: Some(name),
+                        maximum_retry_count: None,
+                    }),
                     ..Default::default()
                 }),
                 ..Default::default()
@@ -41,7 +43,10 @@ async fn podman_restart_fencing_requires_observed_no_restart_without_unsupported
     }));
     let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
     let runtime = DockerRuntime::new(&path).unwrap();
-    *runtime.info.lock().unwrap() = Some(RuntimeInfo { podman: true, ..Default::default() });
+    *runtime.info.lock().unwrap() = Some(RuntimeInfo {
+        podman: true,
+        ..Default::default()
+    });
     runtime.disable_restart("owned").await.unwrap();
     *policy.lock().unwrap() = Some(RestartPolicyNameEnum::EMPTY);
     runtime.disable_restart("owned").await.unwrap();
@@ -50,8 +55,15 @@ async fn podman_restart_fencing_requires_observed_no_restart_without_unsupported
         let error = runtime.disable_restart("owned").await.unwrap_err();
         assert!(error.to_string().contains("restart-policy"), "{error:?}");
     }
-    assert_eq!(updates.load(Ordering::SeqCst), 0, "no unsupported update or ignored policy change");
-    runtime.ensure_internal_network("unused-placeholder", &BTreeMap::new()).await.unwrap();
+    assert_eq!(
+        updates.load(Ordering::SeqCst),
+        0,
+        "no unsupported update or ignored policy change"
+    );
+    runtime
+        .ensure_internal_network("unused-placeholder", &BTreeMap::new())
+        .await
+        .unwrap();
     server.abort();
 }
 
@@ -95,7 +107,10 @@ async fn an_unsupported_bridge_policy_is_refused_before_any_compute_mutation() {
     }));
     let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
     let runtime = DockerRuntime::new(&path).unwrap();
-    assert_eq!(runtime.resource_limits().await.unwrap_err().to_string(), PODMAN_POLICY_PROBLEM);
+    assert_eq!(
+        runtime.resource_limits().await.unwrap_err().to_string(),
+        PODMAN_POLICY_PROBLEM
+    );
     let error = runtime.create(&super::tests::spec()).await.unwrap_err();
     assert_eq!(error.to_string(), PODMAN_POLICY_PROBLEM);
     assert_eq!(mutations.load(Ordering::SeqCst), 0);
@@ -141,11 +156,23 @@ async fn losing_cpu_or_pids_enforcement_refuses_before_native_or_compatible_crea
     let mut spec = super::tests::spec();
     spec.require_cpu_limit = true;
     assert!(
-        runtime.create(&spec).await.unwrap_err().to_string().contains(&crate::protocol::Guarantee::CpuLimit.feature())
+        runtime
+            .create(&spec)
+            .await
+            .unwrap_err()
+            .to_string()
+            .contains(&crate::protocol::Guarantee::CpuLimit.feature())
     );
     spec.require_cpu_limit = false;
     spec.require_pids_limit = true;
-    assert!(runtime.create(&spec).await.unwrap_err().to_string().contains("pids-limit"));
+    assert!(
+        runtime
+            .create(&spec)
+            .await
+            .unwrap_err()
+            .to_string()
+            .contains("pids-limit")
+    );
     assert_eq!(mutations.load(Ordering::SeqCst), 0);
     server.abort();
 }
@@ -156,10 +183,18 @@ async fn native_podman_metadata_uses_the_selected_socket_and_native_route() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("podman.sock");
     let listener = tokio::net::UnixListener::bind(&path).unwrap();
-    let versions: serde_json::Value =
-        serde_json::from_str(include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/.github/engine-versions.json")))
-            .unwrap();
-    let native_version = versions["podman"]["version"].as_str().unwrap().split('+').next().unwrap().to_owned();
+    let versions: serde_json::Value = serde_json::from_str(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/.github/engine-versions.json"
+    )))
+    .unwrap();
+    let native_version = versions["podman"]["version"]
+        .as_str()
+        .unwrap()
+        .split('+')
+        .next()
+        .unwrap()
+        .to_owned();
     let endpoint = format!("/v{native_version}/libpod/info");
     let native = serde_json::json!({"host": {"networkBackend": "netavark", "cgroupManager": "systemd",
         "cgroupControllers": [], "security": {"rootless": true}}});
@@ -213,14 +248,23 @@ async fn native_podman_metadata_uses_the_selected_socket_and_native_route() {
         }));
     // Actual Podman 4.9.3 metadata reads in CI job 130448281871 take about 560 ms each.
     // The two-second discovery deadline must include every required read, without serial delays.
-    let app = app.layer(axum::middleware::from_fn(|request, next: axum::middleware::Next| async move {
-        tokio::time::sleep(Duration::from_millis(560)).await;
-        next.run(request).await
-    }));
+    let app = app.layer(axum::middleware::from_fn(
+        |request, next: axum::middleware::Next| async move {
+            tokio::time::sleep(Duration::from_millis(560)).await;
+            next.run(request).await
+        },
+    ));
     let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
     let runtime = DockerRuntime::new(&path).unwrap();
-    let info = tokio::time::timeout(super::super::ENGINE_PROBE_TIMEOUT, runtime.info()).await.unwrap().unwrap();
-    assert!(info.container_policy_problem.is_none(), "native route was not reached: {:?}", paths.lock().unwrap());
+    let info = tokio::time::timeout(super::super::ENGINE_PROBE_TIMEOUT, runtime.info())
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(
+        info.container_policy_problem.is_none(),
+        "native route was not reached: {:?}",
+        paths.lock().unwrap()
+    );
     assert!(info.podman && info.rootless);
     assert!(!info.memory_limit && !info.cpu_limit && !info.pids_limit);
     verify_metadata_refresh(&runtime, &paths, &native, &server_version).await;
@@ -233,18 +277,45 @@ async fn verify_metadata_refresh(
     native: &Arc<std::sync::Mutex<podman_api_stubs::models::Info>>,
     server_version: &Arc<std::sync::Mutex<String>>,
 ) {
-    let versions = || paths.lock().unwrap().iter().filter(|path| path.ends_with("/version")).count();
+    let versions = || {
+        paths
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|path| path.ends_with("/version"))
+            .count()
+    };
     assert_eq!(versions(), 2);
-    native.lock().unwrap().host.as_mut().unwrap().cgroup_controllers = Some(vec!["memory".into()]);
-    let info = tokio::time::timeout(super::super::ENGINE_PROBE_TIMEOUT, runtime.info()).await.unwrap().unwrap();
+    native
+        .lock()
+        .unwrap()
+        .host
+        .as_mut()
+        .unwrap()
+        .cgroup_controllers = Some(vec!["memory".into()]);
+    let info = tokio::time::timeout(super::super::ENGINE_PROBE_TIMEOUT, runtime.info())
+        .await
+        .unwrap()
+        .unwrap();
     assert!(info.memory_limit, "controllers remain live observations");
-    assert_eq!(versions(), 2, "stable Podman version reads must not repeat during health/probe contention");
+    assert_eq!(
+        versions(),
+        2,
+        "stable Podman version reads must not repeat during health/probe contention"
+    );
     let original = server_version.lock().unwrap().clone();
     *server_version.lock().unwrap() = format!("{original}-changed");
-    assert!(matches!(runtime.info().await, Err(RuntimeError::Unavailable(_))));
+    assert!(matches!(
+        runtime.info().await,
+        Err(RuntimeError::Unavailable(_))
+    ));
     *server_version.lock().unwrap() = original;
     assert!(runtime.info().await.unwrap().memory_limit);
-    assert_eq!(versions(), 4, "a changed engine must negotiate and revalidate metadata again");
+    assert_eq!(
+        versions(),
+        4,
+        "a changed engine must negotiate and revalidate metadata again"
+    );
 }
 
 #[tokio::test]
@@ -291,21 +362,50 @@ async fn existing_rootless_data_owned_by_another_identity_is_refused_before_crea
         std::os::unix::fs::chown(&data, Some(1), Some(1)).unwrap();
     }
     let metadata = std::fs::metadata(&data).unwrap();
-    let real = Ids { uid: metadata.uid(), gid: metadata.gid() };
+    let real = Ids {
+        uid: metadata.uid(),
+        gid: metadata.gid(),
+    };
     // Left by an earlier configuration: today's names another owner, and the workload maps there.
-    let configured = Ids { uid: real.uid.checked_add(1).unwrap(), gid: real.gid };
+    let configured = Ids {
+        uid: real.uid.checked_add(1).unwrap(),
+        gid: real.gid,
+    };
     let mut runtime = DockerRuntime::new(&path).unwrap();
-    runtime.ownership = ownership::Policy { user: configured, owner: Some(configured) };
+    runtime.ownership = ownership::Policy {
+        user: configured,
+        owner: Some(configured),
+    };
     let mut spec = super::tests::spec();
     spec.data_dir = data;
-    assert!(runtime.resource_limits().await.is_ok(), "new data would get the configured, mapped owner");
+    assert!(
+        runtime.resource_limits().await.is_ok(),
+        "new data would get the configured, mapped owner"
+    );
     let error = runtime.create(&spec).await.unwrap_err().to_string();
     assert!(error.contains(DATA_OWNER_REQUIREMENT), "{error}");
-    assert!(error.contains(&format!("its data directory belongs to {}:{}", real.uid, real.gid)), "{error}");
-    assert_eq!(mutations.load(Ordering::SeqCst), 0, "no compute for data the workload cannot own");
-    runtime.ownership = ownership::Policy { user: real, owner: Some(real) };
+    assert!(
+        error.contains(&format!(
+            "its data directory belongs to {}:{}",
+            real.uid, real.gid
+        )),
+        "{error}"
+    );
+    assert_eq!(
+        mutations.load(Ordering::SeqCst),
+        0,
+        "no compute for data the workload cannot own"
+    );
+    runtime.ownership = ownership::Policy {
+        user: real,
+        owner: Some(real),
+    };
     let error = runtime.create(&spec).await.unwrap_err().to_string();
     assert!(!error.contains(DATA_OWNER_REQUIREMENT), "{error}");
-    assert_eq!(mutations.load(Ordering::SeqCst), 1, "matching data reaches the engine's create");
+    assert_eq!(
+        mutations.load(Ordering::SeqCst),
+        1,
+        "matching data reaches the engine's create"
+    );
     server.abort();
 }

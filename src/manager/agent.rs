@@ -7,11 +7,14 @@
 use std::path::PathBuf;
 
 use hermitbox_agent::auth::{Claims, SigningKey, TOKEN_LIFETIME_SECONDS};
-use hermitbox_agent::contract::{AGENT_PORT_NAME, INTERNAL_PORT_PREFIX, KEY_LABEL, MAX_SPARE_PORTS, SECRET_ENV_PREFIX};
+use hermitbox_agent::contract::{
+    AGENT_PORT_NAME, INTERNAL_PORT_PREFIX, KEY_LABEL, MAX_SPARE_PORTS, SECRET_ENV_PREFIX,
+};
 
 use super::*;
 use crate::protocol::{
-    AgentPort, AgentPortAssignment, AgentTokenRequest, AgentTokenResponse, AgentView, PortSpec, Proto,
+    AgentPort, AgentPortAssignment, AgentTokenRequest, AgentTokenResponse, AgentView, PortSpec,
+    Proto,
 };
 use crate::runtime::AgentBoot;
 
@@ -29,12 +32,19 @@ impl Manager {
         )
     }
 
-    pub(super) fn requested_ports(&self, spec: &WorkloadSpec, runtime: &dyn ContainerRuntime) -> Vec<PortSpec> {
+    pub(super) fn requested_ports(
+        &self,
+        spec: &WorkloadSpec,
+        runtime: &dyn ContainerRuntime,
+    ) -> Vec<PortSpec> {
         let mut ports = spec.ports.clone();
         if self.agent_binary(runtime).is_some() {
             let mut candidate = hermitbox_agent::contract::AGENT_PORT;
             for slot in 0..=self.spare_count(spec) {
-                while ports.iter().any(|p| p.protocol == Proto::Tcp && p.container_port == candidate) {
+                while ports
+                    .iter()
+                    .any(|p| p.protocol == Proto::Tcp && p.container_port == candidate)
+                {
                     candidate += 1;
                 }
                 ports.push(PortSpec {
@@ -53,7 +63,9 @@ impl Manager {
     }
 
     pub(super) fn spare_count(&self, spec: &WorkloadSpec) -> u16 {
-        spec.spare_ports.unwrap_or(self.config.workloads.default_spare_ports).min(MAX_SPARE_PORTS)
+        spec.spare_ports
+            .unwrap_or(self.config.workloads.default_spare_ports)
+            .min(MAX_SPARE_PORTS)
     }
 
     pub(super) fn agent_boot(
@@ -62,9 +74,18 @@ impl Manager {
         spec: &WorkloadSpec,
     ) -> Result<Option<(AgentBoot, String)>, NodeError> {
         let runtime = self.record_runtime(record)?;
-        let Some(binary) = self.agent_binary(runtime.as_ref()) else { return Ok(None) };
-        let encoded = super::agent_keys::load(&self.config.state_dir, &record.id, record.epoch.unwrap_or_default())
-            .map_err(|source| NodeError::Io { what: "sandbox signing material".into(), source })?;
+        let Some(binary) = self.agent_binary(runtime.as_ref()) else {
+            return Ok(None);
+        };
+        let encoded = super::agent_keys::load(
+            &self.config.state_dir,
+            &record.id,
+            record.epoch.unwrap_or_default(),
+        )
+        .map_err(|source| NodeError::Io {
+            what: "sandbox signing material".into(),
+            source,
+        })?;
         let ports = self.requested_ports(spec, runtime.as_ref());
         let agent_port = ports
             .iter()
@@ -83,7 +104,10 @@ impl Manager {
                 sandbox: record.id.to_string(),
                 epoch: record.epoch.unwrap_or_default(),
                 secret_env: format!("{SECRET_ENV_PREFIX}{}", uuid::Uuid::new_v4().simple()),
-                domain: spec.agent.as_ref().map_or_else(|| "invalid".into(), |a| a.domain.clone()),
+                domain: spec
+                    .agent
+                    .as_ref()
+                    .map_or_else(|| "invalid".into(), |a| a.domain.clone()),
                 agent_port,
                 spare_ports,
                 keep_alive: spec.agent.as_ref().is_some_and(|a| a.keep_alive),
@@ -92,25 +116,46 @@ impl Manager {
         )))
     }
 
-    pub(super) fn agent_view(&self, record: &WorkloadRecord, info: Option<&ContainerInfo>) -> Option<AgentView> {
+    pub(super) fn agent_view(
+        &self,
+        record: &WorkloadRecord,
+        info: Option<&ContainerInfo>,
+    ) -> Option<AgentView> {
         let info = info?;
         let runtime = self.record_runtime(record).ok()?;
         let key_name = info.labels.get(KEY_LABEL)?;
         let key = SigningKey::from_encoded(info.env.get(key_name)?).ok()?;
         let port = |p: &AllocatedPort| AgentPort {
-            port: if runtime.uses_host_ports() { p.host_port } else { p.container_port },
+            port: if runtime.uses_host_ports() {
+                p.host_port
+            } else {
+                p.container_port
+            },
             host_port: p.host_port,
-            endpoints: self.config.network.edge_ips.iter().map(|ip| endpoint(ip, p.host_port)).collect(),
+            endpoints: self
+                .config
+                .network
+                .edge_ips
+                .iter()
+                .map(|ip| endpoint(ip, p.host_port))
+                .collect(),
         };
-        let data = hermitbox_agent::paths::DataDir::open(&runtime.data_path(&self.store.data_dir(&record.id))).ok();
+        let data = hermitbox_agent::paths::DataDir::open(
+            &runtime.data_path(&self.store.data_dir(&record.id)),
+        )
+        .ok();
         let (ports, activity) = match &info.agent_state {
             Some(snapshot) => (snapshot.ports.clone(), snapshot.activity.clone()),
             None => (
                 data.as_ref()
-                    .and_then(|d| hermitbox_agent::state::read(d, hermitbox_agent::state::PORTS_PATH).ok())
+                    .and_then(|d| {
+                        hermitbox_agent::state::read(d, hermitbox_agent::state::PORTS_PATH).ok()
+                    })
                     .unwrap_or_default(),
                 data.as_ref()
-                    .and_then(|d| hermitbox_agent::state::read(d, hermitbox_agent::state::ACTIVITY_PATH).ok())
+                    .and_then(|d| {
+                        hermitbox_agent::state::read(d, hermitbox_agent::state::ACTIVITY_PATH).ok()
+                    })
                     .unwrap_or_default(),
             ),
         };
@@ -124,7 +169,12 @@ impl Manager {
             .targets
             .iter()
             .zip(&spares)
-            .filter_map(|(target, spare)| target.map(|port| AgentPortAssignment { port, slot: spare.port }))
+            .filter_map(|(target, spare)| {
+                target.map(|port| AgentPortAssignment {
+                    port,
+                    slot: spare.port,
+                })
+            })
             .collect();
         Some(AgentView {
             public_key: key.public_key(),
@@ -132,7 +182,9 @@ impl Manager {
             spares,
             port_revision: ports.revision.min(hermitbox_agent::state::MAX_REVISION),
             exposed,
-            activity_at: activity.at.clamp(0, time::OffsetDateTime::now_utc().unix_timestamp()),
+            activity_at: activity
+                .at
+                .clamp(0, time::OffsetDateTime::now_utc().unix_timestamp()),
             active_streams: activity.streams,
         })
     }
@@ -148,10 +200,12 @@ impl Manager {
         let record = self.record(&id)?;
         check_epoch(&record, epoch, EpochRule::Exact)?;
         let info = self.observe(&record).await?;
-        let agent = self.agent_view(&record, info.as_ref()).ok_or_else(|| NodeError::Conflict {
-            code: ConflictCode::NoCompute,
-            message: "This workload has no agent".into(),
-        })?;
+        let agent = self
+            .agent_view(&record, info.as_ref())
+            .ok_or_else(|| NodeError::Conflict {
+                code: ConflictCode::NoCompute,
+                message: "This workload has no agent".into(),
+            })?;
         let info = info.as_ref().expect("agent_view requires runtime info");
         let key = info
             .labels
@@ -160,7 +214,10 @@ impl Manager {
             .and_then(|encoded| SigningKey::from_encoded(encoded).ok())
             .ok_or_else(|| NodeError::Internal("Cannot issue sandbox token".into()))?;
         let now = time::OffsetDateTime::now_utc().unix_timestamp();
-        let expires_at = request.expires_at.unwrap_or(now + TOKEN_LIFETIME_SECONDS).min(now + TOKEN_LIFETIME_SECONDS);
+        let expires_at = request
+            .expires_at
+            .unwrap_or(now + TOKEN_LIFETIME_SECONDS)
+            .min(now + TOKEN_LIFETIME_SECONDS);
         if expires_at <= now {
             return Err(NodeError::Invalid(vec![crate::protocol::FieldError {
                 field: "expiresAt".into(),
@@ -178,8 +235,15 @@ impl Manager {
             max_exec_seconds: request.max_exec_seconds,
             file: None,
         };
-        let token = key.sign(&claims).map_err(|_| NodeError::Internal("Cannot issue sandbox token".into()))?;
-        Ok(AgentTokenResponse { token, expires_at, epoch, agent })
+        let token = key
+            .sign(&claims)
+            .map_err(|_| NodeError::Internal("Cannot issue sandbox token".into()))?;
+        Ok(AgentTokenResponse {
+            token,
+            expires_at,
+            epoch,
+            agent,
+        })
     }
 }
 
@@ -206,8 +270,13 @@ mod tests {
         .unwrap();
         let runtime = Arc::new(DockerRuntime::new(&directory.path().join("unused.sock")).unwrap());
         let store = Store::open(&config.state_dir).unwrap();
-        let manager =
-            Manager::new(Arc::new(config), runtime.clone(), store, Arc::new(Metrics::new()), Arc::new(|_, _| true));
+        let manager = Manager::new(
+            Arc::new(config),
+            runtime.clone(),
+            store,
+            Arc::new(Metrics::new()),
+            Arc::new(|_, _| true),
+        );
         assert_eq!(manager.agent_binary(runtime.as_ref()), Some(binary.clone()));
         std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o722)).unwrap();
         assert!(manager.agent_binary(runtime.as_ref()).is_none());

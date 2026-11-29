@@ -52,15 +52,26 @@ export async function startControl(
   const lockPool = createPool(config.database)
   const templateLocks = createPool(config.database, 2)
   const db = createDb(pool)
-  const metrics = new ControlMetrics(db, { queries: pool, locks: lockPool, templates: templateLocks })
+  const metrics = new ControlMetrics(db, {
+    queries: pool,
+    locks: lockPool,
+    templates: templateLocks,
+  })
   await migrate(db, { migrationsFolder })
   await ensureProject(db, config.project)
-  if (config.bootstrapKey) await bootstrapKey(db, config.project, config.bootstrapKey)
+  if (config.bootstrapKey)
+    await bootstrapKey(db, config.project, config.bootstrapKey)
   const ca = await FleetCa.fromPem(config.caCert, config.caKey)
-  const clientIdentity = await ca.identity(controlPlaneName(config.deployment), 'client', 2)
+  const clientIdentity = await ca.identity(
+    controlPlaneName(config.deployment),
+    'client',
+    2,
+  )
   const tracing = new RequestTracing(config.tracesEndpoint)
-  const nodes = new NodeClient({ ...clientIdentity, caPem: ca.pem }, config.deployment, () =>
-    tracing.headers(),
+  const nodes = new NodeClient(
+    { ...clientIdentity, caPem: ca.pem },
+    config.deployment,
+    () => tracing.headers(),
   )
   const thresholds = {
     suspectSeconds: config.suspectSeconds,
@@ -70,7 +81,11 @@ export async function startControl(
   const digests = digestKey(config.providerSealKey)
   let storeLease: StoreLeaseAuthority | undefined
   const runtime = new FleetRuntime({
-    log: (message, fields) => console.warn(`fleet: ${message}`, { ...fields, traceId: tracing.traceId }),
+    log: (message, fields) =>
+      console.warn(`fleet: ${message}`, {
+        ...fields,
+        traceId: tracing.traceId,
+      }),
     reportSelection: (decision) => metrics.fleet.selection(decision),
     beforeStart: (nodeId, workload, epoch) =>
       storeLease?.beforeStart(nodeId, workload, epoch) ?? Promise.resolve(),
@@ -95,7 +110,11 @@ export async function startControl(
     templateLocks,
   )
   const sandboxUpkeep = new SandboxUpkeep(sandboxes)
-  const projectAdmission = new ProjectAdmission(db, config.unit, config.projectDefaults)
+  const projectAdmission = new ProjectAdmission(
+    db,
+    config.unit,
+    config.projectDefaults,
+  )
   sandboxes.projects = projectAdmission
   const projects = new Projects(projectAdmission, sandboxes)
   if (config.storeLease.enabled) {
@@ -147,7 +166,8 @@ export async function startControl(
   withUpgrades(operator, { db, release: endpoint.release })
   withKeys(operator, db, config.project)
   withProjects(operator, projects)
-  const providers = options.providers ?? createProviders(config.providerEnv, config.deployment)
+  const providers =
+    options.providers ?? createProviders(config.providerEnv, config.deployment)
   const hosts = new ProviderLedger(
     db,
     sandboxes,
@@ -199,10 +219,17 @@ export async function startControl(
     platformKey: Boolean(process.env.HERMITBOX_BOOTSTRAP_API_KEY),
     boundary: options.welcomeBoundary,
   })
-  const edge = new EdgeService(db, sandboxes, config.publicDomain, config.edgePortRange, api.agents)
+  const edge = new EdgeService(
+    db,
+    sandboxes,
+    config.publicDomain,
+    config.edgePortRange,
+    api.agents,
+  )
   if (config.publicOrigin) api.agents.localOrigin = config.publicOrigin
   api.app.route('/edge/v1', edgeApi(edge, config.edgeToken))
-  if (options.gatewayHealth) api.app.get('/healthz', () => options.gatewayHealth?.() as Response)
+  if (options.gatewayHealth)
+    api.app.get('/healthz', () => options.gatewayHealth?.() as Response)
   const publicListen = splitAddress(config.apiListen)
   const publicServer = Bun.serve({
     maxRequestBodySize: Number.MAX_SAFE_INTEGER,
@@ -218,7 +245,10 @@ export async function startControl(
   const server = Bun.serve({
     hostname: listen.host,
     port: listen.port,
-    fetch: (request, server) => operator.fetch(request, { peerAddress: server.requestIP(request)?.address }),
+    fetch: (request, server) =>
+      operator.fetch(request, {
+        peerAddress: server.requestIP(request)?.address,
+      }),
   })
   let maintaining = false
   const upkeep = setInterval(() => {
@@ -231,12 +261,21 @@ export async function startControl(
         await scaling.tick()
         await sandboxUpkeep.upkeep()
         await api.mounts.maintain((id, project) =>
-          api.agents.controlToken(id, project, config.publicOrigin ?? 'https://hermitbox.invalid'),
+          api.agents.controlToken(
+            id,
+            project,
+            config.publicOrigin ?? 'https://hermitbox.invalid',
+          ),
         )
         await api.model.warmTemplates()
         await api.webhooks.tick()
       })
-      .catch((error) => console.error('upkeep failed', error instanceof Error ? error.name : 'error'))
+      .catch((error) =>
+        console.error(
+          'upkeep failed',
+          error instanceof Error ? error.name : 'error',
+        ),
+      )
       .finally(() => {
         maintaining = false
       })
@@ -245,7 +284,10 @@ export async function startControl(
     ca.identity(controlPlaneName(config.deployment), 'client', 2)
       .then((identity) => nodes.rotate({ ...identity, caPem: ca.pem }))
       .catch((error) =>
-        console.error('client certificate renewal failed', error instanceof Error ? error.name : 'error'),
+        console.error(
+          'client certificate renewal failed',
+          error instanceof Error ? error.name : 'error',
+        ),
       )
   }, DAY_MS)
   return {

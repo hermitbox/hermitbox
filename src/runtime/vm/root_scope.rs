@@ -81,15 +81,22 @@ async fn advertisement(program: &Path) -> Result<Advertisement, RuntimeError> {
         .kill_on_drop(true)
         .spawn()
         .map_err(error)?;
-    let output = child.stdout.take().ok_or_else(|| error("Missing root scope metadata pipe"))?;
+    let output = child
+        .stdout
+        .take()
+        .ok_or_else(|| error("Missing root scope metadata pipe"))?;
     let mut bytes = Vec::new();
     output
         .take(hermitbox_agent::contract::MAX_REQUEST_BYTES as u64 + 1)
         .read_to_end(&mut bytes)
         .await
         .map_err(error)?;
-    if bytes.len() > hermitbox_agent::contract::MAX_REQUEST_BYTES || !child.wait().await.map_err(error)?.success() {
-        return Err(error("Root scope metadata exceeds its bound or its program refused"));
+    if bytes.len() > hermitbox_agent::contract::MAX_REQUEST_BYTES
+        || !child.wait().await.map_err(error)?.success()
+    {
+        return Err(error(
+            "Root scope metadata exceeds its bound or its program refused",
+        ));
     }
     let metadata: Advertisement = serde_json::from_slice(&bytes).map_err(error)?;
     metadata.validate().map_err(error)?;
@@ -101,7 +108,11 @@ enum Received {
     Bridge(handoff::BridgeGrant),
 }
 
-async fn receive(socket: &tokio::net::UnixDatagram, metadata: &Advertisement, bridge: bool) -> io::Result<Received> {
+async fn receive(
+    socket: &tokio::net::UnixDatagram,
+    metadata: &Advertisement,
+    bridge: bool,
+) -> io::Result<Received> {
     socket
         .async_io(Interest::READABLE, || {
             if bridge {
@@ -134,10 +145,16 @@ fn validate_profile(
     {
         return Err(handoff::invalid());
     }
-    let host: std::net::Ipv4Addr =
-        profile["host"].as_str().ok_or_else(handoff::invalid)?.parse().map_err(|_| handoff::invalid())?;
-    let subnet: ipnet::Ipv4Net =
-        profile["subnet"].as_str().ok_or_else(handoff::invalid)?.parse().map_err(|_| handoff::invalid())?;
+    let host: std::net::Ipv4Addr = profile["host"]
+        .as_str()
+        .ok_or_else(handoff::invalid)?
+        .parse()
+        .map_err(|_| handoff::invalid())?;
+    let subnet: ipnet::Ipv4Net = profile["subnet"]
+        .as_str()
+        .ok_or_else(handoff::invalid)?
+        .parse()
+        .map_err(|_| handoff::invalid())?;
     if !host.is_private() || !subnet.contains(&host) || tap.is_empty() || tap.contains('/') {
         return Err(handoff::invalid());
     }
@@ -151,7 +168,9 @@ impl Scope {
         capacity: u16,
         deadline: Instant,
     ) -> Result<Self, RuntimeError> {
-        crate::runtime::egress::require_routes().await.map_err(error)?;
+        crate::runtime::egress::require_routes()
+            .await
+            .map_err(error)?;
         Self::start_mode(paths, Some(policy), capacity, deadline, None, false).await
     }
     pub async fn start_bridge(
@@ -176,11 +195,22 @@ impl Scope {
         bridge: Option<BridgePrograms<'_>>,
         packet_runtime: bool,
     ) -> Result<Self, RuntimeError> {
-        if !rustix::process::geteuid().is_root() || paths.owner.0 == 0 || paths.owner.1 == 0 || capacity == 0 {
-            return Err(error("Root TAP scope requires fixed ordinary monitor IDs and positive capacity"));
+        if !rustix::process::geteuid().is_root()
+            || paths.owner.0 == 0
+            || paths.owner.1 == 0
+            || capacity == 0
+        {
+            return Err(error(
+                "Root TAP scope requires fixed ordinary monitor IDs and positive capacity",
+            ));
         }
-        super::bundle::ancestors(paths.program.parent().ok_or_else(|| error("Missing root scope directory"))?)
-            .map_err(error)?;
+        super::bundle::ancestors(
+            paths
+                .program
+                .parent()
+                .ok_or_else(|| error("Missing root scope directory"))?,
+        )
+        .map_err(error)?;
         let executable = fs::symlink_metadata(paths.program).map_err(error)?;
         if !executable.is_file()
             || executable.uid() != rustix::process::Uid::ROOT.as_raw()
@@ -188,13 +218,25 @@ impl Scope {
             || executable.mode() & 0o022 != 0
             || executable.mode() & 0o111 == 0
         {
-            return Err(error("Root scope requires one protected root-owned executable"));
+            return Err(error(
+                "Root scope requires one protected root-owned executable",
+            ));
         }
         let metadata = tokio::time::timeout_at(deadline, advertisement(paths.program))
             .await
-            .map_err(|_| RuntimeError::Timeout("Root scope metadata exceeded its deadline".into()))??;
-        let metadata = if bridge.is_some() { metadata.bridge().map_err(error)? } else { metadata };
-        let metadata = if packet_runtime { metadata.packet().map_err(error)? } else { metadata };
+            .map_err(|_| {
+                RuntimeError::Timeout("Root scope metadata exceeded its deadline".into())
+            })??;
+        let metadata = if bridge.is_some() {
+            metadata.bridge().map_err(error)?
+        } else {
+            metadata
+        };
+        let metadata = if packet_runtime {
+            metadata.packet().map_err(error)?
+        } else {
+            metadata
+        };
         let directory = tempfile::Builder::new()
             .prefix("root-network-")
             .permissions(fs::Permissions::from_mode(0o700))
@@ -251,24 +293,39 @@ impl Scope {
             packet_metadata: None,
             tap: String::new(),
             packet_tap: String::new(),
-            ports: crate::runtime::egress::listeners::Ports { http: 0, tls: 0, dns: 0 },
+            ports: crate::runtime::egress::listeners::Ports {
+                http: 0,
+                tls: 0,
+                dns: 0,
+            },
             retirement: None,
             runtime: tokio::runtime::Handle::current(),
         };
         socket.set_nonblocking(true).map_err(error)?;
         let socket = tokio::net::UnixDatagram::from_std(socket).map_err(error)?;
-        let grant = tokio::time::timeout_at(deadline, receive(&socket, &metadata, bridge.is_some()))
-            .await
-            .map_err(|_| RuntimeError::Timeout("Root scope handoff exceeded its deadline".into()))?
-            .map_err(error)?;
+        let grant =
+            tokio::time::timeout_at(deadline, receive(&socket, &metadata, bridge.is_some()))
+                .await
+                .map_err(|_| {
+                    RuntimeError::Timeout("Root scope handoff exceeded its deadline".into())
+                })?
+                .map_err(error)?;
         match grant {
-            Received::Names(grant) => {
-                scope.adopt(grant, policy.ok_or_else(|| error("Missing hostname policy"))?, capacity).map_err(error)?
-            }
+            Received::Names(grant) => scope
+                .adopt(
+                    grant,
+                    policy.ok_or_else(|| error("Missing hostname policy"))?,
+                    capacity,
+                )
+                .map_err(error)?,
             Received::Bridge(grant) => scope.adopt_bridge(grant).map_err(error)?,
         }
         if packet_runtime {
-            scope.resources.as_mut().ok_or_else(|| error("Missing root packet resources"))?.channel = Some(socket);
+            scope
+                .resources
+                .as_mut()
+                .ok_or_else(|| error("Missing root packet resources"))?
+                .channel = Some(socket);
             scope.packet_metadata = Some(metadata);
         }
         if scope.exited().map_err(error)?.is_some() {
@@ -278,7 +335,15 @@ impl Scope {
     }
 
     fn adopt(&mut self, grant: Grant, policy: EgressPolicy, capacity: u16) -> io::Result<()> {
-        let Grant { namespace, http, tls, dns_tcp, dns_udp, profile, tap } = grant;
+        let Grant {
+            namespace,
+            http,
+            tls,
+            dns_tcp,
+            dns_udp,
+            profile,
+            tap,
+        } = grant;
         let (host, subnet) = validate_profile(&namespace, &profile, &tap)?;
         let http = tcp(http, host)?;
         let tls = tcp(tls, host)?;
@@ -307,8 +372,16 @@ impl Scope {
     }
 
     fn adopt_bridge(&mut self, grant: handoff::BridgeGrant) -> io::Result<()> {
-        let handoff::BridgeGrant { namespace, packet, profile, tap, packet_tap, configuration, paths, packet_profile } =
-            grant;
+        let handoff::BridgeGrant {
+            namespace,
+            packet,
+            profile,
+            tap,
+            packet_tap,
+            configuration,
+            paths,
+            packet_profile,
+        } = grant;
         validate_profile(&namespace, &profile, &tap)?;
         let actual = rustix::fs::fstat(&packet)?;
         if actual.st_mode & libc::S_IFMT != libc::S_IFCHR
@@ -328,8 +401,11 @@ impl Scope {
         Ok(())
     }
     pub fn packet_queue(&self) -> io::Result<OwnedFd> {
-        let queue =
-            self.resources.as_ref().and_then(|resources| resources.packet.as_ref()).ok_or_else(handoff::invalid)?;
+        let queue = self
+            .resources
+            .as_ref()
+            .and_then(|resources| resources.packet.as_ref())
+            .ok_or_else(handoff::invalid)?;
         rustix::io::fcntl_dupfd_cloexec(queue, libc::STDERR_FILENO + 1).map_err(Into::into)
     }
     pub fn packet_tap(&self) -> &str {
@@ -337,13 +413,23 @@ impl Scope {
     }
 
     pub fn namespace(&self) -> io::Result<PathBuf> {
-        let namespace =
-            self.resources.as_ref().and_then(|resources| resources.namespace.as_ref()).ok_or_else(handoff::invalid)?;
-        Ok(PathBuf::from(format!("/proc/{}/fd/{}", std::process::id(), namespace.as_raw_fd())))
+        let namespace = self
+            .resources
+            .as_ref()
+            .and_then(|resources| resources.namespace.as_ref())
+            .ok_or_else(handoff::invalid)?;
+        Ok(PathBuf::from(format!(
+            "/proc/{}/fd/{}",
+            std::process::id(),
+            namespace.as_raw_fd()
+        )))
     }
     pub fn monitor_namespace(&self) -> io::Result<hermitbox_agent::vm_monitor::Namespace> {
-        let namespace =
-            self.resources.as_ref().and_then(|resources| resources.namespace.as_ref()).ok_or_else(handoff::invalid)?;
+        let namespace = self
+            .resources
+            .as_ref()
+            .and_then(|resources| resources.namespace.as_ref())
+            .ok_or_else(handoff::invalid)?;
         let identity = rustix::fs::fstat(namespace)?;
         Ok(hermitbox_agent::vm_monitor::Namespace {
             descriptor: namespace.as_raw_fd(),
@@ -358,7 +444,11 @@ impl Scope {
         &self.tap
     }
     pub(super) fn activity(&self) -> Option<Snapshot> {
-        self.resources.as_ref()?.gateways.as_ref().map(Guard::activity)
+        self.resources
+            .as_ref()?
+            .gateways
+            .as_ref()
+            .map(Guard::activity)
     }
     pub fn ports(&self) -> (u16, u16, u16) {
         (self.ports.http, self.ports.tls, self.ports.dns)
@@ -380,7 +470,9 @@ impl Scope {
             .map_err(io::Error::other)
     }
     fn retire(&mut self) {
-        let Some(mut child) = self.child.take() else { return };
+        let Some(mut child) = self.child.take() else {
+            return;
+        };
         drop(child.stdin.take());
         let resources = self.resources.take();
         let (finished, observation) = tokio::sync::watch::channel(None);

@@ -20,12 +20,18 @@ export class AppRequests {
         (response) => {
           const headers = new Headers()
           for (let i = 0; i < response.rawHeaders.length; i += 2)
-            headers.append(response.rawHeaders[i] as string, response.rawHeaders[i + 1] as string)
+            headers.append(
+              response.rawHeaders[i] as string,
+              response.rawHeaders[i + 1] as string,
+            )
           resolve(
-            new Response(Readable.toWeb(response) as unknown as ReadableStream<Uint8Array>, {
-              status: response.statusCode,
-              headers,
-            }),
+            new Response(
+              Readable.toWeb(response) as unknown as ReadableStream<Uint8Array>,
+              {
+                status: response.statusCode,
+                headers,
+              },
+            ),
           )
         },
       )

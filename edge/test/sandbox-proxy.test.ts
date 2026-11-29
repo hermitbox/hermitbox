@@ -28,14 +28,18 @@ test('invalid, expired, foreign and route-only capabilities cannot wake an agent
       c.token({ scope: 'routes' }),
     ]) {
       const response = await c.proxy.fetch(
-        new Request(`${c.url}/_hermitbox/health`, { headers: { authorization: `Bearer ${token}` } }),
+        new Request(`${c.url}/_hermitbox/health`, {
+          headers: { authorization: `Bearer ${token}` },
+        }),
       )
       expect(response?.status).toBe(StatusCodes.UNAUTHORIZED)
     }
     expect(c.wakes).toBe(0)
     expect(c.calls).toHaveLength(0)
     const response = await c.proxy.fetch(
-      new Request(`${c.url}/_hermitbox/health`, { headers: { authorization: `Bearer ${c.token()}` } }),
+      new Request(`${c.url}/_hermitbox/health`, {
+        headers: { authorization: `Bearer ${c.token()}` },
+      }),
     )
     expect(response?.status).toBe(StatusCodes.OK)
     await response?.text()
@@ -68,11 +72,16 @@ test('a bound file capability reaches its file after wake without an optional ro
       expiresAt: issuedAt + node['x-hermitbox-agent'].fileTokenLifetimeSeconds,
       file: { method: 'GET', path },
     })
-    const files = await fetch(`${url}&token=${credential}`, { signal: AbortSignal.timeout(SECOND_MS) })
+    const files = await fetch(`${url}&token=${credential}`, {
+      signal: AbortSignal.timeout(SECOND_MS),
+    })
     expect(files.status).toBe(StatusCodes.OK)
     expect(await files.text()).toBe('file contents')
     expect(c.wakes).toBe(1)
-    expect(c.calls).toEqual(['PUT /_hermitbox/files/content', 'GET /_hermitbox/files/content'])
+    expect(c.calls).toEqual([
+      'PUT /_hermitbox/files/content',
+      'GET /_hermitbox/files/content',
+    ])
   } finally {
     c.close()
   }
@@ -100,11 +109,15 @@ test('an exposed spare is public and the SDK terminal keeps initial output and s
   try {
     const agent = await client.sandbox('one')
     expect(await agent.expose(3000)).toBe('https://one-3000.sandboxes.test')
-    const response = await c.proxy.fetch(new Request('http://one-3000.sandboxes.test/'))
+    const response = await c.proxy.fetch(
+      new Request('http://one-3000.sandboxes.test/'),
+    )
     expect(await response?.text()).toBe('exposed-app')
     const alias = await c.proxy.fetch(new Request(`${c.url}/ports/3000/`))
     expect(await alias?.text()).toBe('exposed-app')
-    const unavailable = await c.proxy.fetch(new Request('http://one-3001.sandboxes.test/'))
+    const unavailable = await c.proxy.fetch(
+      new Request('http://one-3001.sandboxes.test/'),
+    )
     expect(unavailable?.status).toBe(StatusCodes.NOT_FOUND)
     const terminal = await agent.terminal({ cols: 120, rows: 40 })
     const output = terminal.stream()
@@ -130,9 +143,18 @@ for (const state of ['missing', 'expired'] as const) {
       const port = 3000
       const app = 'http://one-3000.sandboxes.test/'
       const ports = `${c.url}/_hermitbox/ports`
-      const headers = { authorization: `Bearer ${c.token()}`, 'content-type': 'application/json' }
-      expect((await c.proxy.fetch(new Request(app)))?.status).toBe(StatusCodes.NOT_FOUND)
-      const added = await fetch(ports, { method: 'POST', headers, body: JSON.stringify({ port }) })
+      const headers = {
+        authorization: `Bearer ${c.token()}`,
+        'content-type': 'application/json',
+      }
+      expect((await c.proxy.fetch(new Request(app)))?.status).toBe(
+        StatusCodes.NOT_FOUND,
+      )
+      const added = await fetch(ports, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ port }),
+      })
       expect(added.status).toBe(StatusCodes.OK)
       await added.body?.cancel()
       const exposed = await c.proxy.fetch(new Request(app))
@@ -140,16 +162,26 @@ for (const state of ['missing', 'expired'] as const) {
       expect(await exposed?.text()).toBe('exposed-app')
 
       // A public lookup of an unassigned port cannot reuse the mutation's sandbox capability.
-      const unassigned = await c.proxy.fetch(new Request('http://one-3001.sandboxes.test/'))
+      const unassigned = await c.proxy.fetch(
+        new Request('http://one-3001.sandboxes.test/'),
+      )
       expect(unassigned?.status).toBe(StatusCodes.NOT_FOUND)
       const stillExposed = await c.proxy.fetch(new Request(app))
       expect(stillExposed?.status).toBe(StatusCodes.OK)
       expect(await stillExposed?.text()).toBe('exposed-app')
-      expect(c.calls).toEqual(['POST /_hermitbox/ports', 'GET /_hermitbox/ports'])
+      expect(c.calls).toEqual([
+        'POST /_hermitbox/ports',
+        'GET /_hermitbox/ports',
+      ])
 
-      const removed = await fetch(`${ports}/${port}`, { method: 'DELETE', headers })
+      const removed = await fetch(`${ports}/${port}`, {
+        method: 'DELETE',
+        headers,
+      })
       expect(removed.status).toBe(StatusCodes.NO_CONTENT)
-      expect((await c.proxy.fetch(new Request(app)))?.status).toBe(StatusCodes.NOT_FOUND)
+      expect((await c.proxy.fetch(new Request(app)))?.status).toBe(
+        StatusCodes.NOT_FOUND,
+      )
       expect(c.calls).toEqual([
         'POST /_hermitbox/ports',
         'GET /_hermitbox/ports',
@@ -171,12 +203,18 @@ for (const tool of ['browser', 'desktop'] as const) {
       c.table.apply({ routes: [c.route] })
       c.hooks.app = (request) => {
         expect(request.headers.has('authorization')).toBe(false)
-        return new URL(request.url).searchParams.get('token') === 'fixture-access'
+        return new URL(request.url).searchParams.get('token') ===
+          'fixture-access'
           ? new Response('tool available')
-          : new Response('tool access required', { status: StatusCodes.FORBIDDEN })
+          : new Response('tool access required', {
+              status: StatusCodes.FORBIDDEN,
+            })
       }
       const endpoint = `${c.url}/_hermitbox/${tool}`
-      const options = { method: 'POST', headers: { authorization: `Bearer ${c.token()}` } }
+      const options = {
+        method: 'POST',
+        headers: { authorization: `Bearer ${c.token()}` },
+      }
       await (await fetch(`${endpoint}/screenshot`, options)).body?.cancel()
       expect(c.calls).toEqual([`POST /_hermitbox/${tool}/screenshot`])
 
@@ -185,24 +223,34 @@ for (const tool of ['browser', 'desktop'] as const) {
         c.table.apply({ routes: [{ ...c.route, state: 'asleep' }] })
         c.hooks.wake = () => {}
       }
-      const opened = await fetch(endpoint, { ...options, signal: AbortSignal.timeout(SECOND_MS) })
+      const opened = await fetch(endpoint, {
+        ...options,
+        signal: AbortSignal.timeout(SECOND_MS),
+      })
       expect(opened.status).toBe(StatusCodes.OK)
       const url = new URL(((await opened.json()) as { url: string }).url)
       if (tool === 'browser') {
         const withoutAccess = new URL(url)
         withoutAccess.search = ''
-        expect((await c.proxy.fetch(new Request(withoutAccess)))?.status).toBe(StatusCodes.FORBIDDEN)
+        expect((await c.proxy.fetch(new Request(withoutAccess)))?.status).toBe(
+          StatusCodes.FORBIDDEN,
+        )
       } else {
         expect(c.wakes).toBe(1)
         expect(c.table.held.get(c.route.id)?.state).toBe('asleep')
       }
-      const port = tool === 'browser' ? TOOL_DEFAULTS.browserPort : TOOL_DEFAULTS.desktopPort
+      const port =
+        tool === 'browser'
+          ? TOOL_DEFAULTS.browserPort
+          : TOOL_DEFAULTS.desktopPort
       const publicPage = await c.proxy.fetch(
         new Request(`${c.url}/ports/${port}${url.pathname}${url.search}`),
       )
       expect(publicPage?.status).toBe(StatusCodes.OK)
       expect(await publicPage?.text()).toBe('tool available')
-      expect(c.calls.filter((call) => call === 'GET /_hermitbox/ports')).toHaveLength(1)
+      expect(
+        c.calls.filter((call) => call === 'GET /_hermitbox/ports'),
+      ).toHaveLength(1)
     } finally {
       c.close()
     }
@@ -217,7 +265,10 @@ for (const state of ['missing', 'expired'] as const) {
       const mcp = (method: string, params?: unknown) =>
         fetch(`${c.url}/_hermitbox/mcp`, {
           method: 'POST',
-          headers: { authorization: `Bearer ${c.token()}`, 'content-type': 'application/json' },
+          headers: {
+            authorization: `Bearer ${c.token()}`,
+            'content-type': 'application/json',
+          },
           body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
         })
       const healthy = await mcp('tools/list')
@@ -230,14 +281,24 @@ for (const state of ['missing', 'expired'] as const) {
       c.table.apply({ routes: [c.route] })
       const port = 3000
       const app = `${c.url}/ports/${port}/`
-      const added = await mcp('tools/call', { name: 'expose', arguments: { port } })
+      const added = await mcp('tools/call', {
+        name: 'expose',
+        arguments: { port },
+      })
       expect(added.status).toBe(StatusCodes.OK)
       await added.body?.cancel()
-      expect(await (await c.proxy.fetch(new Request(app)))?.text()).toBe('exposed-app')
-      const removed = await mcp('tools/call', { name: 'unexpose', arguments: { port } })
+      expect(await (await c.proxy.fetch(new Request(app)))?.text()).toBe(
+        'exposed-app',
+      )
+      const removed = await mcp('tools/call', {
+        name: 'unexpose',
+        arguments: { port },
+      })
       expect(removed.status).toBe(StatusCodes.OK)
       await removed.body?.cancel()
-      expect((await c.proxy.fetch(new Request(app)))?.status).toBe(StatusCodes.NOT_FOUND)
+      expect((await c.proxy.fetch(new Request(app)))?.status).toBe(
+        StatusCodes.NOT_FOUND,
+      )
       expect(c.calls).toEqual([
         'POST /_hermitbox/mcp',
         'POST /_hermitbox/mcp',
@@ -261,14 +322,18 @@ test('a failed optional port refresh cannot hide the accepted mutation', async (
     const port = 3000
     const added = await fetch(`${c.url}/_hermitbox/ports`, {
       method: 'POST',
-      headers: { authorization: `Bearer ${c.token()}`, 'content-type': 'application/json' },
+      headers: {
+        authorization: `Bearer ${c.token()}`,
+        'content-type': 'application/json',
+      },
       body: JSON.stringify({ port }),
     })
     expect(added.status).toBe(StatusCodes.OK)
     expect(await added.json()).toMatchObject({ port })
-    expect((await c.proxy.fetch(new Request('http://one-3000.sandboxes.test/')))?.status).toBe(
-      StatusCodes.NOT_FOUND,
-    )
+    expect(
+      (await c.proxy.fetch(new Request('http://one-3000.sandboxes.test/')))
+        ?.status,
+    ).toBe(StatusCodes.NOT_FOUND)
     expect(c.calls).toEqual(['POST /_hermitbox/ports', 'GET /_hermitbox/ports'])
   } finally {
     c.close()
@@ -296,7 +361,9 @@ for (const change of ['port revision', 'agent destination'] as const) {
             fetch(request) {
               expect(request.method).toBe('GET')
               expect(new URL(request.url).pathname).toBe('/_hermitbox/ports')
-              expect(sandboxToken(requestToken(request), c.route)?.scope).toBe('routes')
+              expect(sandboxToken(requestToken(request), c.route)?.scope).toBe(
+                'routes',
+              )
               reads++
               return assignments()
             },
@@ -323,26 +390,36 @@ for (const change of ['port revision', 'agent destination'] as const) {
             ...c.route,
             agent: {
               ...c.route.agent,
-              manifest: { ...c.route.agent.manifest, portRevision: revision, exposed: [assignment] },
+              manifest: {
+                ...c.route.agent.manifest,
+                portRevision: revision,
+                exposed: [assignment],
+              },
             },
           }
       c.table.apply({ routes: [currentRoute] })
       const current = c.proxy.fetch(new Request(app))
       requests.push(current)
-      const response = await Promise.race([current, pause(SECOND_MS, null, { signal: timeout.signal })])
+      const response = await Promise.race([
+        current,
+        pause(SECOND_MS, null, { signal: timeout.signal }),
+      ])
       expect(response?.status).toBe(StatusCodes.OK)
       expect(await response?.text()).toBe('exposed-app')
 
       oldList.resolve(Response.json({ revision: 0, ports: [] }))
       expect((await older)?.status).toBe(StatusCodes.NOT_FOUND)
-      expect(await (await c.proxy.fetch(new Request(app)))?.text()).toBe('exposed-app')
+      expect(await (await c.proxy.fetch(new Request(app)))?.text()).toBe(
+        'exposed-app',
+      )
       expect(reads).toBe(2)
     } finally {
       timeout.abort()
       oldList.resolve(Response.json({ revision: 0, ports: [] }))
       for (const pending of requests)
         await pending.then(
-          (response) => (response?.bodyUsed ? undefined : response?.body?.cancel()),
+          (response) =>
+            response?.bodyUsed ? undefined : response?.body?.cancel(),
           () => {},
         )
       replacement?.stop(true)
@@ -353,17 +430,36 @@ for (const change of ['port revision', 'agent destination'] as const) {
 
 test('a public port uses the assignment confirmed on wake', async () => {
   const c = agentContext()
-  const resumed = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: () => new Response('resumed') })
+  const resumed = Bun.serve({
+    hostname: '127.0.0.1',
+    port: 0,
+    fetch: () => new Response('resumed'),
+  })
   try {
     if (!c.route.agent) throw new Error('Missing fixture agent')
     const exposed = [{ port: 3000, slot: 1 }]
-    const agent = { ...c.route.agent, manifest: { ...c.route.agent.manifest, exposed } }
+    const agent = {
+      ...c.route.agent,
+      manifest: { ...c.route.agent.manifest, exposed },
+    }
     c.table.apply({ routes: [{ ...c.route, agent, state: 'asleep' }] })
     c.hooks.wake = () => {
-      const spares = [{ port: 1, hostPort: resumed.port as number, endpoints: [`127.0.0.1:${resumed.port}`] }]
+      const spares = [
+        {
+          port: 1,
+          hostPort: resumed.port as number,
+          endpoints: [`127.0.0.1:${resumed.port}`],
+        },
+      ]
       c.table.apply({
         routes: [
-          { ...c.route, agent: { ...agent, manifest: { ...agent.manifest, portRevision: 1, spares } } },
+          {
+            ...c.route,
+            agent: {
+              ...agent,
+              manifest: { ...agent.manifest, portRevision: 1, spares },
+            },
+          },
         ],
       })
     }
@@ -387,17 +483,23 @@ test('a completed port lookup applies only to the current route revision', async
       started.resolve()
       return reply.promise
     }
+    // biome-ignore lint/complexity/useLiteralKeys: bracket access reaches the private method under test
     const pending = c.proxy['exposed'](c.route)
     await started.promise
     c.table.apply({
       routes: [
         {
           ...c.route,
-          agent: { ...c.route.agent, manifest: { ...c.route.agent.manifest, portRevision: 1 } },
+          agent: {
+            ...c.route.agent,
+            manifest: { ...c.route.agent.manifest, portRevision: 1 },
+          },
         },
       ],
     })
-    reply.resolve(Response.json({ revision: 0, ports: [{ port: 3000, slot: 1 }] }))
+    reply.resolve(
+      Response.json({ revision: 0, ports: [{ port: 3000, slot: 1 }] }),
+    )
     expect(await pending).toEqual([])
     expect(c.proxy.ports.has(c.route.sandbox)).toBe(false)
   } finally {
@@ -415,7 +517,10 @@ test('a confirmed empty port list serves repeated misses until a signed change',
     expect(c.calls).toEqual(['GET /_hermitbox/ports'])
     const resp = await fetch(`${c.url}/_hermitbox/mcp`, {
       method: 'POST',
-      headers: { authorization: `Bearer ${c.token()}`, 'content-type': 'application/json' },
+      headers: {
+        authorization: `Bearer ${c.token()}`,
+        'content-type': 'application/json',
+      },
       body: JSON.stringify({
         jsonrpc: '2.0',
         id: 1,
@@ -426,7 +531,11 @@ test('a confirmed empty port list serves repeated misses until a signed change',
     expect(resp.status).toBe(StatusCodes.OK)
     await resp.body?.cancel()
     expect(await (await lookup())?.text()).toBe('exposed-app')
-    expect(c.calls).toEqual(['GET /_hermitbox/ports', 'POST /_hermitbox/mcp', 'GET /_hermitbox/ports'])
+    expect(c.calls).toEqual([
+      'GET /_hermitbox/ports',
+      'POST /_hermitbox/mcp',
+      'GET /_hermitbox/ports',
+    ])
   } finally {
     c.close()
   }
@@ -444,13 +553,21 @@ test('a port mutation replaces an earlier pending assignment refresh', async () 
     delete c.route.agent.routeToken
     c.table.apply({ routes: [c.route] })
     c.hooks.ports = () => {
-      if (c.calls.filter((call) => call === 'GET /_hermitbox/ports').length > 1) return
+      if (c.calls.filter((call) => call === 'GET /_hermitbox/ports').length > 1)
+        return
       started.resolve()
       return oldList.promise
     }
     const ports = `${c.url}/_hermitbox/ports`
-    const headers = { authorization: `Bearer ${c.token()}`, 'content-type': 'application/json' }
-    const added = fetch(ports, { method: 'POST', headers, body: JSON.stringify({ port }) })
+    const headers = {
+      authorization: `Bearer ${c.token()}`,
+      'content-type': 'application/json',
+    }
+    const added = fetch(ports, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ port }),
+    })
     requests.push(added)
     expect(
       await Promise.race([
@@ -460,12 +577,17 @@ test('a port mutation replaces an earlier pending assignment refresh', async () 
     ).toBe(true)
     const removed = fetch(`${ports}/${port}`, { method: 'DELETE', headers })
     requests.push(removed)
-    const confirmation = await Promise.race([removed, pause(SECOND_MS, null, { signal: timeout.signal })])
+    const confirmation = await Promise.race([
+      removed,
+      pause(SECOND_MS, null, { signal: timeout.signal }),
+    ])
     expect(confirmation?.status).toBe(StatusCodes.NO_CONTENT)
     const app = 'http://one-3000.sandboxes.test/'
     oldList.resolve(Response.json({ ports: [{ port, slot: 1, url: app }] }))
     expect((await added).status).toBe(StatusCodes.OK)
-    expect((await c.proxy.fetch(new Request(app)))?.status).toBe(StatusCodes.NOT_FOUND)
+    expect((await c.proxy.fetch(new Request(app)))?.status).toBe(
+      StatusCodes.NOT_FOUND,
+    )
   } finally {
     timeout.abort()
     oldList.resolve(Response.json({ ports: [] }))
@@ -496,13 +618,19 @@ test('the HTTP edge gives each control relay and local refusal a child trace', a
       headers: { traceparent: parent },
     })
     expect(await forwarded.json()).toEqual({ ok: true })
-    expect(received).toMatch(/^00-db769237d899663f52645abebb105cd7-[a-f0-9]{16}-01$/)
+    expect(received).toMatch(
+      /^00-db769237d899663f52645abebb105cd7-[a-f0-9]{16}-01$/,
+    )
     expect(received).not.toBe(parent)
     expect(forwarded.headers.get('traceparent')).toBe(received)
-    const refused = await fetch(`${c.url}/_hermitbox/health`, { headers: { traceparent: parent } })
+    const refused = await fetch(`${c.url}/_hermitbox/health`, {
+      headers: { traceparent: parent },
+    })
     expect(refused.status).toBe(StatusCodes.UNAUTHORIZED)
     const local = refused.headers.get('traceparent')
-    expect(local).toMatch(/^00-db769237d899663f52645abebb105cd7-[a-f0-9]{16}-01$/)
+    expect(local).toMatch(
+      /^00-db769237d899663f52645abebb105cd7-[a-f0-9]{16}-01$/,
+    )
     expect(local).not.toBe(parent)
     expect(local).not.toBe(received)
   } finally {

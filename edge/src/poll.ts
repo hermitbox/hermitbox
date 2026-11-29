@@ -46,7 +46,9 @@ export class RoutesPoll {
     const response = await this.#ask({
       [EDGE_STARTED_HEADER]: String(STARTED_AT),
       ...(this.#etag === null ? {} : { 'if-none-match': this.#etag }),
-      ...(this.#version === null ? {} : { [ROUTES_HELD_HEADER]: this.#version }),
+      ...(this.#version === null
+        ? {}
+        : { [ROUTES_HELD_HEADER]: this.#version }),
     })
     if (response.status === StatusCodes.NOT_MODIFIED) {
       if (this.#version !== null) this.#currentAt = Date.now()

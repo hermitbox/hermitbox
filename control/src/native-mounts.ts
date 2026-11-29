@@ -1,7 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 /** Mount credentials are sealed at the control storage owner and delivered only over the scoped
  * agent transport. Neither sandbox specs, operation records nor mount listings contain them. */
-import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto'
+import {
+  createCipheriv,
+  createDecipheriv,
+  createHash,
+  randomBytes,
+} from 'node:crypto'
 import { sql } from 'drizzle-orm'
 import type { z } from 'zod'
 import type { sandboxTokenSchema } from './agents.ts'
@@ -23,24 +28,42 @@ export class NativeMounts {
   ) {}
   private key() {
     if (this.sealKey.length < 32)
-      throw new SandboxError('unsupported', 'Mount credential sealing is not configured')
-    return createHash('sha256').update('hermitbox-mounts-v1\0').update(this.sealKey).digest()
+      throw new SandboxError(
+        'unsupported',
+        'Mount credential sealing is not configured',
+      )
+    return createHash('sha256')
+      .update('hermitbox-mounts-v1\0')
+      .update(this.sealKey)
+      .digest()
   }
   seal(id: string, project: string, specs: MountSpec[]) {
     // AES-GCM uses the NIST-recommended 96-bit nonce and a full 128-bit authentication tag.
     const nonce = randomBytes(12),
       cipher = createCipheriv('aes-256-gcm', this.key(), nonce)
     cipher.setAAD(Buffer.from(JSON.stringify([id, project])))
-    const ciphertext = Buffer.concat([cipher.update(JSON.stringify(specs)), cipher.final()])
-    return Buffer.concat([nonce, cipher.getAuthTag(), ciphertext]).toString('base64')
+    const ciphertext = Buffer.concat([
+      cipher.update(JSON.stringify(specs)),
+      cipher.final(),
+    ])
+    return Buffer.concat([nonce, cipher.getAuthTag(), ciphertext]).toString(
+      'base64',
+    )
   }
   open(id: string, project: string, sealed: string): MountSpec[] {
     const data = Buffer.from(sealed, 'base64'),
-      decipher = createDecipheriv('aes-256-gcm', this.key(), data.subarray(0, 12))
+      decipher = createDecipheriv(
+        'aes-256-gcm',
+        this.key(),
+        data.subarray(0, 12),
+      )
     decipher.setAAD(Buffer.from(JSON.stringify([id, project])))
     decipher.setAuthTag(data.subarray(12, 28))
     return JSON.parse(
-      Buffer.concat([decipher.update(data.subarray(28)), decipher.final()]).toString(),
+      Buffer.concat([
+        decipher.update(data.subarray(28)),
+        decipher.final(),
+      ]).toString(),
     ) as MountSpec[]
   }
   async save(id: string, project: string, specs: MountSpec[]) {
@@ -52,7 +75,11 @@ export class NativeMounts {
   async remove(id: string) {
     await this.db.execute(sql`DELETE FROM sandbox_mounts WHERE sandbox=${id}`)
   }
-  async initialize(id: string, project: string, credential: z.infer<typeof sandboxTokenSchema>) {
+  async initialize(
+    id: string,
+    project: string,
+    credential: z.infer<typeof sandboxTokenSchema>,
+  ) {
     const row = await one<{ sealed: string }>(
       this.db,
       sql`SELECT sealed FROM sandbox_mounts WHERE sandbox=${id} AND project=${project}`,
@@ -64,7 +91,10 @@ export class NativeMounts {
       '/_hermitbox/mounts',
       {
         method: 'POST',
-        headers: { authorization: `Bearer ${credential.token}`, 'content-type': 'application/json' },
+        headers: {
+          authorization: `Bearer ${credential.token}`,
+          'content-type': 'application/json',
+        },
         body: JSON.stringify({ mounts }),
         redirect: 'manual',
         signal: AbortSignal.timeout(45 * SECOND_MS),

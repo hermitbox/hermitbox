@@ -45,8 +45,14 @@ impl Host<'_> {
         let monitor = self.bundle.root().join("bin/firecracker");
         let base = self.root.join("jails");
         let mut readonly = BTreeMap::from([
-            (PathBuf::from("kernel/vmlinux"), self.bundle.root().join("kernel/vmlinux")),
-            (PathBuf::from("bootstrap/bootstrap.erofs"), self.bundle.root().join("bootstrap/bootstrap.erofs")),
+            (
+                PathBuf::from("kernel/vmlinux"),
+                self.bundle.root().join("kernel/vmlinux"),
+            ),
+            (
+                PathBuf::from("bootstrap/bootstrap.erofs"),
+                self.bundle.root().join("bootstrap/bootstrap.erofs"),
+            ),
         ]);
         for (index, layer) in image.layers.iter().enumerate() {
             readonly.insert(PathBuf::from(format!("layers/{index}")), layer.clone());
@@ -65,7 +71,12 @@ impl Host<'_> {
         let staged = Prepared {
             digest: image.digest.clone(),
             configuration: image.configuration.clone(),
-            layers: image.layers.iter().enumerate().map(|(index, _)| root.join(format!("layers/{index}"))).collect(),
+            layers: image
+                .layers
+                .iter()
+                .enumerate()
+                .map(|(index, _)| root.join(format!("layers/{index}")))
+                .collect(),
         };
         let directory = boot_directory(&self.root.join("boots")).unwrap();
         let channel = root.join("vsock");
@@ -78,26 +89,54 @@ impl Host<'_> {
             &staged,
             &root.join(disk::FILE),
             &channel,
-            configuration::Destination { output: &config, jail: Some(&root), tap: None, working: None },
+            configuration::Destination {
+                output: &config,
+                jail: Some(&root),
+                tap: None,
+                working: None,
+            },
             (memory, cpus),
             deadline,
         )
         .await
         .unwrap();
         fs::set_permissions(&config, fs::Permissions::from_mode(0o444)).unwrap();
-        jail.add_readonly(Path::new("monitor.json"), &config).unwrap();
+        jail.add_readonly(Path::new("monitor.json"), &config)
+            .unwrap();
         let boot = guest::boot(spec, &id, &staged, &configuration, (uid, gid)).unwrap();
         let plan = vm_monitor::Plan {
             program: self.bundle.root().join("bin/jailer"),
-            arguments: vec!["--api-sock".into(), "/api".into(), "--config-file".into(), "/monitor.json".into()],
+            arguments: vec![
+                "--api-sock".into(),
+                "/api".into(),
+                "--config-file".into(),
+                "/monitor.json".into(),
+            ],
             directory: directory.path().into(),
             lock: lifetime.clone(),
             parent: std::process::id(),
             read: Vec::new(),
             write: Vec::new(),
-            role: vm_monitor::Role::Jailer { uid: self.owner.0, gid: self.owner.1, id, base, monitor, namespace: None },
+            role: vm_monitor::Role::Jailer {
+                uid: self.owner.0,
+                gid: self.owner.1,
+                id,
+                base,
+                monitor,
+                namespace: None,
+            },
         };
-        Launch { jail, disk: disk.path, identity, _directory: directory, plan, boot, channel, serial, deadline }
+        Launch {
+            jail,
+            disk: disk.path,
+            identity,
+            _directory: directory,
+            plan,
+            boot,
+            channel,
+            serial,
+            deadline,
+        }
     }
     async fn boot(&self, spec: &ContainerSpec, image: &Prepared, retained: bool) {
         let mut launch = self.prepare(spec, image).await;
@@ -144,7 +183,10 @@ impl Host<'_> {
         self.shutdown(&launch, &mut monitor, spec).await;
         forward.stop().await.unwrap();
         launch.jail.retire().unwrap();
-        assert_eq!(fs::metadata(&launch.disk).unwrap().uid(), rustix::process::Uid::ROOT.as_raw());
+        assert_eq!(
+            fs::metadata(&launch.disk).unwrap().uid(),
+            rustix::process::Uid::ROOT.as_raw()
+        );
         assert_eq!(fs::metadata(&launch.disk).unwrap().ino(), launch.identity);
     }
     async fn shutdown(&self, launch: &Launch, monitor: &mut Machine, spec: &ContainerSpec) {
@@ -152,16 +194,40 @@ impl Host<'_> {
         let key = agent::key(spec).unwrap();
         let request = vm_shutdown::request(&key, &launch.boot.nonce, &agent.sandbox, agent.epoch);
         let deadline = tokio::time::Instant::now() + launch::BOOT_TIMEOUT;
-        let proof = runtime::requested_exit(self.bundle, &launch.channel, request, &key.public_key(), deadline).await;
-        tokio::time::timeout_at(deadline, monitor.wait()).await.unwrap().unwrap();
+        let proof = runtime::requested_exit(
+            self.bundle,
+            &launch.channel,
+            request,
+            &key.public_key(),
+            deadline,
+        )
+        .await;
+        tokio::time::timeout_at(deadline, monitor.wait())
+            .await
+            .unwrap()
+            .unwrap();
         monitor.finish_serial().await.unwrap();
         assert!(!monitor.serial_truncated());
-        diagnostics::retain(&launch.serial, &spec.env.iter().map(|(_, value)| value.clone()).collect::<Vec<_>>());
-        assert!(proof.is_some(), "Root guest shutdown must deliver its signed proof on the private stream");
+        diagnostics::retain(
+            &launch.serial,
+            &spec
+                .env
+                .iter()
+                .map(|(_, value)| value.clone())
+                .collect::<Vec<_>>(),
+        );
+        assert!(
+            proof.is_some(),
+            "Root guest shutdown must deliver its signed proof on the private stream"
+        );
     }
 }
 
-pub(super) async fn probe(spec: &ContainerSpec, host_file: &Path, retained: bool) -> Result<(), RuntimeError> {
+pub(super) async fn probe(
+    spec: &ContainerSpec,
+    host_file: &Path,
+    retained: bool,
+) -> Result<(), RuntimeError> {
     if retained {
         let file = agent::raw(
             spec,
@@ -171,7 +237,10 @@ pub(super) async fn probe(spec: &ContainerSpec, host_file: &Path, retained: bool
             Duration::from_secs(5),
         )
         .await?;
-        assert_eq!(file, b"root-jailer", "Cold root boot must retain the original disk contents");
+        assert_eq!(
+            file, b"root-jailer",
+            "Cold root boot must retain the original disk contents"
+        );
     }
     let start = process::Start {
         command: process::Command::Argv(vec![
@@ -214,16 +283,28 @@ pub(super) async fn probe(spec: &ContainerSpec, host_file: &Path, retained: bool
     )
     .unwrap();
     assert_eq!(waited["code"], 0);
-    let file =
-        agent::raw(spec, Method::GET, "/_hermitbox/files/content?path=retained", Value::Null, Duration::from_secs(5))
-            .await?;
+    let file = agent::raw(
+        spec,
+        Method::GET,
+        "/_hermitbox/files/content?path=retained",
+        Value::Null,
+        Duration::from_secs(5),
+    )
+    .await?;
     assert_eq!(file, b"root-jailer");
-    let kernel =
-        agent::raw(spec, Method::GET, "/_hermitbox/files/content?path=kernel", Value::Null, Duration::from_secs(5))
-            .await?;
+    let kernel = agent::raw(
+        spec,
+        Method::GET,
+        "/_hermitbox/files/content?path=kernel",
+        Value::Null,
+        Duration::from_secs(5),
+    )
+    .await?;
     assert_ne!(
         String::from_utf8(kernel).unwrap().trim(),
-        fs::read_to_string("/proc/sys/kernel/osrelease").unwrap().trim()
+        fs::read_to_string("/proc/sys/kernel/osrelease")
+            .unwrap()
+            .trim()
     );
     Ok(())
 }
@@ -234,22 +315,41 @@ async fn actual_jailer_boots_both_images_and_recovers_the_original_disk() {
     assert!(rustix::process::geteuid().is_root());
     let _ = rustls::crypto::ring::default_provider().install_default();
     let root = tempfile::tempdir().unwrap();
-    crate::durable::write_atomic(&root.path().join("host-only"), uuid::Uuid::new_v4().as_bytes(), 0o600).unwrap();
+    crate::durable::write_atomic(
+        &root.path().join("host-only"),
+        uuid::Uuid::new_v4().as_bytes(),
+        0o600,
+    )
+    .unwrap();
     for name in ["cache", "downloads", "images", "leases", "boots", "jails"] {
         directory(&root.path().join(name)).unwrap();
     }
     let (artifact, server) = tests::artifact_server().await;
-    let bundle = Bundle::acquire(&root.path().join("cache"), &root.path().join("downloads"), &artifact).await.unwrap();
+    let bundle = Bundle::acquire(
+        &root.path().join("cache"),
+        &root.path().join("downloads"),
+        &artifact,
+    )
+    .await
+    .unwrap();
     let host = Host {
         root: root.path(),
         bundle: &bundle,
         owner: (
-            std::env::var("HERMITBOX_VM_ROOT_TEST_UID").unwrap().parse().unwrap(),
-            std::env::var("HERMITBOX_VM_ROOT_TEST_GID").unwrap().parse().unwrap(),
+            std::env::var("HERMITBOX_VM_ROOT_TEST_UID")
+                .unwrap()
+                .parse()
+                .unwrap(),
+            std::env::var("HERMITBOX_VM_ROOT_TEST_GID")
+                .unwrap()
+                .parse()
+                .unwrap(),
         ),
     };
-    let inputs: Vec<Value> =
-        serde_json::from_str(include_str!("../../../../templates/vm-tools/image-inputs.json")).unwrap();
+    let inputs: Vec<Value> = serde_json::from_str(include_str!(
+        "../../../../templates/vm-tools/image-inputs.json"
+    ))
+    .unwrap();
     for (index, input) in inputs.iter().enumerate() {
         let data = root.path().join(format!("data{index}"));
         directory(&data).unwrap();
@@ -282,15 +382,30 @@ async fn actual_jailer_boots_both_images_and_recovers_the_original_disk() {
 impl Launch {
     fn observe(&mut self, monitor: &Machine, owner: (u32, u32)) {
         let pid = monitor.pid().unwrap();
-        let status = procfs::process::Process::new(pid.try_into().unwrap()).unwrap().status().unwrap();
+        let status = procfs::process::Process::new(pid.try_into().unwrap())
+            .unwrap()
+            .status()
+            .unwrap();
         assert_eq!(status.euid, owner.0);
         // The jailer pivots a private mount namespace; its root symlink can render as "/"
         // to this observer. The actual directory identity must still equal our staged jail.
         let observed = fs::metadata(format!("/proc/{pid}/root")).unwrap();
         let expected = fs::metadata(self.jail.root()).unwrap();
-        assert_eq!((observed.dev(), observed.ino()), (expected.dev(), expected.ino()));
-        assert_ne!(fs::read_link(format!("/proc/{pid}/ns/mnt")).unwrap(), fs::read_link("/proc/self/ns/mnt").unwrap());
-        assert!(lock(&self.plan.lock).is_err(), "The actual jailed monitor retains its inherited lease");
-        assert!(self.jail.retire().is_err(), "A live monitor cannot authorize disk ownership recovery");
+        assert_eq!(
+            (observed.dev(), observed.ino()),
+            (expected.dev(), expected.ino())
+        );
+        assert_ne!(
+            fs::read_link(format!("/proc/{pid}/ns/mnt")).unwrap(),
+            fs::read_link("/proc/self/ns/mnt").unwrap()
+        );
+        assert!(
+            lock(&self.plan.lock).is_err(),
+            "The actual jailed monitor retains its inherited lease"
+        );
+        assert!(
+            self.jail.retire().is_err(),
+            "A live monitor cannot authorize disk ownership recovery"
+        );
     }
 }

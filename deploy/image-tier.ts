@@ -13,10 +13,18 @@ export type ImageRuntime = 'auto' | InstalledIsolation
 /** An image serves every available backend unless its host configuration selects one. */
 export function imageRuntime(override?: string): ImageRuntime {
   if (override === undefined || override === 'auto') return 'auto'
-  if (override === 'vm') throw new Error('The managed VM tier requires auto mode on a host with VM support')
+  if (override === 'vm')
+    throw new Error(
+      'The managed VM tier requires auto mode on a host with VM support',
+    )
   if (override === 'gvisor')
-    throw new Error('The gvisor tier is served beside containers when the engine has runsc; use auto')
+    throw new Error(
+      'The gvisor tier is served beside containers when the engine has runsc; use auto',
+    )
   const tier = IMAGE_ISOLATIONS.find((tier) => tier === override)
-  if (!tier) throw new Error('HERMITBOX_RUNTIME must be auto, container, process or wasm')
+  if (!tier)
+    throw new Error(
+      'HERMITBOX_RUNTIME must be auto, container, process or wasm',
+    )
   return tier
 }

@@ -30,12 +30,16 @@ export function absent(what: string): string {
 
 function wantsPage(request: Request): boolean {
   const agent = request.headers.get('user-agent') ?? ''
-  if (/^(curl|Wget|fetch|libfetch|HTTPie|PowerShell)\b/i.test(agent)) return false
+  if (/^(curl|Wget|fetch|libfetch|HTTPie|PowerShell)\b/i.test(agent))
+    return false
   return (request.headers.get('accept') ?? '').includes('text/html')
 }
 
 function moved(): Response {
-  return new Response(null, { status: StatusCodes.MOVED_TEMPORARILY, headers: { location: REPOSITORY } })
+  return new Response(null, {
+    status: StatusCodes.MOVED_TEMPORARILY,
+    headers: { location: REPOSITORY },
+  })
 }
 
 /**
@@ -43,9 +47,14 @@ function moved(): Response {
  * body, so `sh` would run nothing and succeed. This way the install stops, with the reason.
  */
 function failed(method: string): Response {
-  return new Response(method === 'HEAD' ? null : absent('the release host answered an error; try again'), {
-    headers: { 'content-type': SCRIPT, 'cache-control': 'no-store' },
-  })
+  return new Response(
+    method === 'HEAD'
+      ? null
+      : absent('the release host answered an error; try again'),
+    {
+      headers: { 'content-type': SCRIPT, 'cache-control': 'no-store' },
+    },
+  )
 }
 
 async function script(
@@ -61,7 +70,11 @@ async function script(
     redirect: 'follow',
     cf: {
       cacheEverything: true,
-      cacheTtlByStatus: { '200-299': cacheSeconds, '404': MISSING_CACHE_S, '400-599': 0 },
+      cacheTtlByStatus: {
+        '200-299': cacheSeconds,
+        '404': MISSING_CACHE_S,
+        '400-599': 0,
+      },
     },
   }
   let upstream: Response
@@ -73,19 +86,28 @@ async function script(
   }
   if (upstream.status === StatusCodes.NOT_FOUND) {
     return new Response(method === 'HEAD' ? null : absent(missing), {
-      headers: { 'content-type': SCRIPT, 'cache-control': `public, max-age=${MISSING_CACHE_S}` },
+      headers: {
+        'content-type': SCRIPT,
+        'cache-control': `public, max-age=${MISSING_CACHE_S}`,
+      },
     })
   }
   if (!upstream.ok) return failed(method)
   return new Response(method === 'HEAD' ? null : upstream.body, {
-    headers: { 'content-type': SCRIPT, 'cache-control': `public, max-age=${cacheSeconds}` },
+    headers: {
+      'content-type': SCRIPT,
+      'cache-control': `public, max-age=${cacheSeconds}`,
+    },
   })
 }
 
 export default {
   async fetch(request: Request): Promise<Response> {
     if (request.method !== 'GET' && request.method !== 'HEAD') {
-      return new Response(null, { status: StatusCodes.METHOD_NOT_ALLOWED, headers: { allow: 'GET, HEAD' } })
+      return new Response(null, {
+        status: StatusCodes.METHOD_NOT_ALLOWED,
+        headers: { allow: 'GET, HEAD' },
+      })
     }
     const { pathname } = new URL(request.url)
     if (pathname === '/' || pathname === '/install.sh') {

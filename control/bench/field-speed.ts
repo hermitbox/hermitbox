@@ -11,11 +11,20 @@ import { REPETITIONS } from './tiers/report.ts'
 const [phase, outputPath] = process.argv.slice(2)
 if (!['before', 'after'].includes(phase ?? '') || !outputPath)
   throw new Error('field-speed.ts before|after output.json')
-const root = resolve(process.env.HERMITBOX_FIELD_SOURCE_ROOT ?? new URL('../../', import.meta.url).pathname)
-const source = Bun.spawnSync(['git', '-C', root, 'rev-parse', 'HEAD']).stdout.toString().trim()
-const gitStatus = Bun.spawnSync(['git', '-C', root, 'status', '--porcelain']).stdout.toString().trim()
+const root = resolve(
+  process.env.HERMITBOX_FIELD_SOURCE_ROOT ??
+    new URL('../../', import.meta.url).pathname,
+)
+const source = Bun.spawnSync(['git', '-C', root, 'rev-parse', 'HEAD'])
+  .stdout.toString()
+  .trim()
+const gitStatus = Bun.spawnSync(['git', '-C', root, 'status', '--porcelain'])
+  .stdout.toString()
+  .trim()
 const dirty = Boolean(gitStatus)
-const { agentDeployment } = await import(pathToFileURL(resolve(root, 'control/e2e/agent-context.ts')).href)
+const { agentDeployment } = await import(
+  pathToFileURL(resolve(root, 'control/e2e/agent-context.ts')).href
+)
 const c = await agentDeployment('wasm')
 const box = await c.sandbox()
 function summary(samplesMs: number[]) {
@@ -27,8 +36,18 @@ function summary(samplesMs: number[]) {
     samplesMs,
   }
 }
-function exact(result: { code: number | null; stdout: string; stderr: string; timedOut: boolean }) {
-  if (result.code !== 0 || result.stdout !== '' || result.stderr !== '' || result.timedOut)
+function exact(result: {
+  code: number | null
+  stdout: string
+  stderr: string
+  timedOut: boolean
+}) {
+  if (
+    result.code !== 0 ||
+    result.stdout !== '' ||
+    result.stderr !== '' ||
+    result.timedOut
+  )
     throw new Error('Measured command result differs')
 }
 try {
@@ -40,11 +59,19 @@ try {
     fresh.push(performance.now() - start)
   }
   const separate = await box.run('printf out; printf err >&2; exit 7')
-  if (separate.code !== 7 || separate.stdout !== 'out' || separate.stderr !== 'err')
+  if (
+    separate.code !== 7 ||
+    separate.stdout !== 'out' ||
+    separate.stderr !== 'err'
+  )
     throw new Error('Fresh streams/status differ')
-  let persistentShell: unknown = { n: 0, reason: 'The baseline has no shell session method' }
+  let persistentShell: unknown = {
+    n: 0,
+    reason: 'The baseline has no shell session method',
+  }
   if (phase === 'before') {
-    if ('shell' in box) throw new Error('Baseline unexpectedly has shell sessions')
+    if ('shell' in box)
+      throw new Error('Baseline unexpectedly has shell sessions')
   } else {
     const start = performance.now()
     const shell = await box.shell()
@@ -58,7 +85,9 @@ try {
         samples.push(performance.now() - start)
       }
       await shell.run('mkdir -p shell-state; cd shell-state; export KEPT=yes')
-      const state = await shell.run('printf "$KEPT"; pwd; printf err >&2; false')
+      const state = await shell.run(
+        'printf "$KEPT"; pwd; printf err >&2; false',
+      )
       if (
         !state.stdout.startsWith('yes') ||
         !state.stdout.endsWith('/shell-state\n') ||
@@ -67,16 +96,23 @@ try {
       )
         throw new Error('Shell state, stderr or status differs')
       persistentShell = {
-        mechanism: 'pipe-driven read/eval with independent nonce markers on stdout and stderr',
+        mechanism:
+          'pipe-driven read/eval with independent nonce markers on stdout and stderr',
         openMs,
         ...summary(samples),
-        semantics: { cwd: true, environment: true, separateStreams: true, exactExitCode: true },
+        semantics: {
+          cwd: true,
+          environment: true,
+          separateStreams: true,
+          exactExitCode: true,
+        },
       }
     } finally {
       await shell.close()
     }
   }
-  const daemon = process.env.HERMITBOXD_BIN ?? resolve(root, 'target/debug/hermitboxd')
+  const daemon =
+    process.env.HERMITBOXD_BIN ?? resolve(root, 'target/debug/hermitboxd')
   const report = {
     phase,
     source,
@@ -84,7 +120,9 @@ try {
     gitStatus,
     tier: 'wasm',
     at: new Date().toISOString(),
-    daemonSha256: createHash('sha256').update(readFileSync(daemon)).digest('hex'),
+    daemonSha256: createHash('sha256')
+      .update(readFileSync(daemon))
+      .digest('hex'),
     host: {
       cpu: cpus()[0]?.model,
       cores: cpus().length,
@@ -95,7 +133,7 @@ try {
     fresh: summary(fresh),
     persistentShell,
   }
-  writeFileSync(outputPath, JSON.stringify(report, null, 2) + '\n')
+  writeFileSync(outputPath, `${JSON.stringify(report, null, 2)}\n`)
   console.log(JSON.stringify(report))
 } finally {
   await box.delete()

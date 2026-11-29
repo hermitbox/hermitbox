@@ -18,7 +18,10 @@ async function project(files: Record<string, string>) {
 }
 
 test('a Go service imports its module and starts the root command', async () => {
-  const dir = await project({ 'go.mod': 'module example.local/demo\ngo 1.27.4\n', 'main.go': 'package main' })
+  const dir = await project({
+    'go.mod': 'module example.local/demo\ngo 1.27.4\n',
+    'main.go': 'package main',
+  })
   try {
     const plan = await inferRepository(dir)
     expect(plan).toMatchObject({ stack: 'go', from: images.go })
@@ -30,7 +33,10 @@ test('a Go service imports its module and starts the root command', async () => 
 })
 
 test('plain PHP serves only a public document root and respects explicit port', async () => {
-  const dir = await project({ 'public/index.php': '<?php echo "ready";', '.env': 'fixture' })
+  const dir = await project({
+    'public/index.php': '<?php echo "ready";',
+    '.env': 'fixture',
+  })
   try {
     const plan = await inferRepository(dir, { port: 8123 })
     expect(plan).toMatchObject({ stack: 'php', from: images.php, port: 8123 })
@@ -41,12 +47,21 @@ test('plain PHP serves only a public document root and respects explicit port', 
 })
 
 test('a Rack project uses Bundler, while the caller can replace the start command', async () => {
-  const dir = await project({ Gemfile: 'gem "rackup"', 'config.ru': 'run App.new' })
+  const dir = await project({
+    Gemfile: 'gem "rackup"',
+    'config.ru': 'run App.new',
+  })
   try {
     const plan = await inferRepository(dir)
-    expect(plan).toMatchObject({ stack: 'ruby', from: images.ruby, install: 'bundle install' })
+    expect(plan).toMatchObject({
+      stack: 'ruby',
+      from: images.ruby,
+      install: 'bundle install',
+    })
     expect(plan.start).toContain('bundle exec rackup')
-    expect((await inferRepository(dir, { start: 'ruby server.rb' })).start).toBe('ruby server.rb')
+    expect(
+      (await inferRepository(dir, { start: 'ruby server.rb' })).start,
+    ).toBe('ruby server.rb')
   } finally {
     await rm(dir, { recursive: true, force: true })
   }
@@ -82,7 +97,10 @@ test('Rack apps use their declared HTTP server and ask when the executable is un
     )
     await writeFile(join(dir, 'Gemfile'), 'gem "rack", "3.2.4"\n')
     await expect(inferRepository(dir)).rejects.toThrow('Set --start')
-    await writeFile(join(dir, 'Gemfile.lock'), 'GEM\n  specs:\n    rackup (2.2.0)\n')
+    await writeFile(
+      join(dir, 'Gemfile.lock'),
+      'GEM\n  specs:\n    rackup (2.2.0)\n',
+    )
     expect((await inferRepository(dir)).start).toContain('bundle exec rackup')
   } finally {
     await rm(dir, { recursive: true, force: true })
@@ -102,7 +120,8 @@ test('Spring Boot Maven imports use the project wrapper with the inferred HTTP p
       stack: 'spring-boot',
       from: images.java,
       install: 'sh ./mvnw -DskipTests package',
-      start: 'sh ./mvnw spring-boot:run -Dspring-boot.run.arguments=--server.port=8081',
+      start:
+        'sh ./mvnw spring-boot:run -Dspring-boot.run.arguments=--server.port=8081',
     })
   } finally {
     await rm(dir, { recursive: true, force: true })
@@ -116,7 +135,11 @@ test('a single ASP.NET project starts on the requested loopback URL', async () =
   })
   try {
     const plan = await inferRepository(dir, { port: 8082 })
-    expect(plan).toMatchObject({ stack: 'aspnet', from: images.dotnet, port: 8082 })
+    expect(plan).toMatchObject({
+      stack: 'aspnet',
+      from: images.dotnet,
+      port: 8082,
+    })
     expect(plan.install).toContain('dotnet restore')
     expect(plan.start).toContain('ASPNETCORE_URLS=http://127.0.0.1:8082')
     await writeFile(join(dir, 'Another.csproj'), '<Project/>')
@@ -138,9 +161,12 @@ test('a class library and a Maven test dependency both need an explicit runnable
     'Class1.cs': 'public class Class1 {}',
   })
   try {
-    for (const root of [java, dotnet]) await expect(inferRepository(root)).rejects.toThrow('Set --start')
+    for (const root of [java, dotnet])
+      await expect(inferRepository(root)).rejects.toThrow('Set --start')
   } finally {
-    await Promise.all([java, dotnet].map((root) => rm(root, { recursive: true, force: true })))
+    await Promise.all(
+      [java, dotnet].map((root) => rm(root, { recursive: true, force: true })),
+    )
   }
 })
 

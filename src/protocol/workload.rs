@@ -144,7 +144,10 @@ pub struct Issue {
 
 impl Issue {
     pub(crate) fn new(code: IssueCode, detail: impl Into<String>) -> Self {
-        Self { code, detail: detail.into() }
+        Self {
+            code,
+            detail: detail.into(),
+        }
     }
 }
 
@@ -266,6 +269,13 @@ pub(crate) struct ListResponse {
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(untagged)]
 pub enum LogRecord {
-    Line { ts: Option<String>, stream: String, line: String },
-    Event { event: String, reason: String },
+    Line {
+        ts: Option<String>,
+        stream: String,
+        line: String,
+    },
+    Event {
+        event: String,
+        reason: String,
+    },
 }

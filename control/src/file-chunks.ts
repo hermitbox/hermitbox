@@ -24,7 +24,9 @@ export const chunkWrite = z
     dataBase64: z
       .string()
       .max(Math.ceil(bytes / 3) * 4)
-      .regex(/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/),
+      .regex(
+        /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/,
+      ),
   })
   .strict()
 export class FileChunks {
@@ -43,7 +45,10 @@ export class FileChunks {
       path.includes('\0') ||
       path.split('/').some((p) => !p || p === '.' || p === '..')
     )
-      throw new SandboxError('invalid_request', 'File paths are relative without dot segments')
+      throw new SandboxError(
+        'invalid_request',
+        'File paths are relative without dot segments',
+      )
     const row = await this.agents.boxes.record(id, project)
     if (row.state !== 'running')
       return this.agents.data(
@@ -82,14 +87,32 @@ export class FileChunks {
     signal: AbortSignal,
   ) {
     if (data !== undefined) {
-      if (!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(data))
+      if (
+        !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(
+          data,
+        )
+      )
         throw new SandboxError('invalid_request', 'File data must be base64')
       await (
-        await this.content(id, project, path, requestUrl, Buffer.from(data, 'base64'), signal)
+        await this.content(
+          id,
+          project,
+          path,
+          requestUrl,
+          Buffer.from(data, 'base64'),
+          signal,
+        )
       ).body?.cancel()
       return { written: true }
     }
-    const response = await this.content(id, project, path, requestUrl, undefined, signal)
+    const response = await this.content(
+      id,
+      project,
+      path,
+      requestUrl,
+      undefined,
+      signal,
+    )
     const limit = nodeSchema['x-hermitbox-agent'].maxRequestBytes
     const reader = response.body?.getReader()
     const pieces: Uint8Array[] = []
@@ -111,9 +134,9 @@ export class FileChunks {
     }
     const content = Buffer.concat(pieces, size)
     return {
-      archiveBase64: Buffer.from(await new Bun.Archive({ [path]: new Uint8Array(content) }).bytes()).toString(
-        'base64',
-      ),
+      archiveBase64: Buffer.from(
+        await new Bun.Archive({ [path]: new Uint8Array(content) }).bytes(),
+      ).toString('base64'),
     }
   }
   async transfer(
@@ -126,7 +149,14 @@ export class FileChunks {
     signal: AbortSignal,
   ) {
     if (data === undefined) {
-      const response = await this.content(id, project, path, requestUrl, undefined, signal)
+      const response = await this.content(
+        id,
+        project,
+        path,
+        requestUrl,
+        undefined,
+        signal,
+      )
       const reader = response.body?.getReader()
       let skipped = 0,
         size = 0
@@ -148,16 +178,22 @@ export class FileChunks {
       }
       const content = Buffer.concat(chunks, size)
       return {
-        archiveBase64: Buffer.from(await new Bun.Archive({ data: content }).bytes()).toString('base64'),
+        archiveBase64: Buffer.from(
+          await new Bun.Archive({ data: content }).bytes(),
+        ).toString('base64'),
       }
     }
     const content = Buffer.from(data, 'base64')
     if (content.length > bytes)
-      throw new SandboxError('invalid_request', 'File chunk exceeds its transfer bound')
+      throw new SandboxError(
+        'invalid_request',
+        'File chunk exceeds its transfer bound',
+      )
     // Every chunk write to one path takes its turn, across control instances: a positional write
     // reads, patches and replaces the whole file, so two at once would lose one of them.
-    await this.agents.boxes.locked(JSON.stringify(['file-chunks', id, path]), () =>
-      this.write(id, project, path, offset, content, requestUrl, signal),
+    await this.agents.boxes.locked(
+      JSON.stringify(['file-chunks', id, path]),
+      () => this.write(id, project, path, offset, content, requestUrl, signal),
     )
     return { written: true }
   }
@@ -171,14 +207,19 @@ export class FileChunks {
     signal: AbortSignal,
   ) {
     if (offset === 0)
-      await (await this.content(id, project, path, requestUrl, content, signal)).body?.cancel()
+      await (
+        await this.content(id, project, path, requestUrl, content, signal)
+      ).body?.cancel()
     else {
       // v1's JSON chunk envelope requires a positional write. Spool bytes to a private control
       // temp file before replacing the agent file, keeping memory bounded and never using exec.
       const temporary = await mkdtemp(join(tmpdir(), 'hermitbox-file-'))
       const local = join(temporary, 'data')
       try {
-        await Bun.write(local, await this.content(id, project, path, requestUrl, undefined, signal))
+        await Bun.write(
+          local,
+          await this.content(id, project, path, requestUrl, undefined, signal),
+        )
         const file = await open(local, 'r+')
         try {
           await file.write(content, 0, content.length, offset)
@@ -186,7 +227,14 @@ export class FileChunks {
           await file.close()
         }
         await (
-          await this.content(id, project, path, requestUrl, Bun.file(local).stream(), signal)
+          await this.content(
+            id,
+            project,
+            path,
+            requestUrl,
+            Bun.file(local).stream(),
+            signal,
+          )
         ).body?.cancel()
       } finally {
         await rm(temporary, { recursive: true, force: true })

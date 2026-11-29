@@ -16,9 +16,14 @@ test('image fallback preserves declared HTTP hosts and control and agent aliases
   const app = Bun.serve({
     hostname: '127.0.0.1',
     port: 0,
-    fetch: (request) => new Response(`declared:${new URL(request.url).pathname}`),
+    fetch: (request) =>
+      new Response(`declared:${new URL(request.url).pathname}`),
   })
-  const control = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: () => new Response('control') })
+  const control = Bun.serve({
+    hostname: '127.0.0.1',
+    port: 0,
+    fetch: () => new Response('control'),
+  })
   const declared = {
     id: 'one:web',
     sandbox: 'one',
@@ -29,7 +34,12 @@ test('image fallback preserves declared HTTP hosts and control and agent aliases
     destination: `127.0.0.1:${app.port}`,
     epoch: c.route.epoch,
   }
-  const colliding = { ...declared, id: 'other:web', sandbox: 'other', hostname: 'control.test' }
+  const colliding = {
+    ...declared,
+    id: 'other:web',
+    sandbox: 'other',
+    hostname: 'control.test',
+  }
   c.table.apply({ routes: [c.route, declared, colliding] })
   c.proxy.useControl(control.url.toString())
   const config = edgeConfig({ HERMITBOX_EDGE_TOKEN: 'x'.repeat(32) })
@@ -49,14 +59,22 @@ test('image fallback preserves declared HTTP hosts and control and agent aliases
     bufferBytes: config.bufferBytes,
     metrics: new Metrics(),
     session: () => {},
-    control: { destination: c.proxy.destination() as string, paths: /^\//, hostname: 'control.test' },
+    control: {
+      destination: c.proxy.destination() as string,
+      paths: /^\//,
+      hostname: 'control.test',
+    },
   })
   const origin = `http://127.0.0.1:${(listener.address() as AddressInfo).port}`
   const apps = new AppRequests(origin)
   try {
-    expect(await (await apps.get(`http://${declared.hostname}/hello`)).text()).toBe('declared:/hello')
+    expect(
+      await (await apps.get(`http://${declared.hostname}/hello`)).text(),
+    ).toBe('declared:/hello')
     expect(await (await fetch(`${origin}/v1/sandboxes`)).text()).toBe('control')
-    expect(await (await apps.get('http://control.test/v1/sandboxes')).text()).toBe('control')
+    expect(
+      await (await apps.get('http://control.test/v1/sandboxes')).text(),
+    ).toBe('control')
     const agent = await fetch(`${origin}/sandboxes/one/_hermitbox/health`, {
       headers: { authorization: `Bearer ${c.token()}` },
     })

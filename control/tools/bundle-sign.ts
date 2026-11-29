@@ -8,7 +8,8 @@ import { HERMITBOX_VERSION } from '../src/generated/release.ts'
 import { releasePrivateKey, signRelease } from '../src/release-signature.ts'
 
 const [directory, privateKey] = process.argv.slice(2)
-if (!directory || !privateKey) throw new Error('bundle-sign.ts <artifact-directory> <private-key-file>')
+if (!directory || !privateKey)
+  throw new Error('bundle-sign.ts <artifact-directory> <private-key-file>')
 const digest = await hashFile(join(directory, HOST_BUNDLE))
 writeFileSync(
   join(directory, `${HOST_BUNDLE}.sig`),

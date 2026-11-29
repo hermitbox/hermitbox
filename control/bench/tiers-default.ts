@@ -18,7 +18,11 @@ const evidence = report(
   samples,
   unsupported,
 )
-const extra: Record<string, unknown> = { tier, status: 'incomplete', resourceDefaults: UNIT_DEFAULTS }
+const extra: Record<string, unknown> = {
+  tier,
+  status: 'incomplete',
+  resourceDefaults: UNIT_DEFAULTS,
+}
 const creationTimes: number[] = [],
   firstEchoTimes: number[] = [],
   firstBytes: number[] = [],
@@ -50,13 +54,18 @@ try {
       if (box.isolation !== tier) throw new Error('Wrong image tier')
       const run = box.stream('echo hello'),
         stream = run[Symbol.asyncIterator]()
-      if (!(await stream.next()).value?.data) throw new Error('Image emitted no output')
+      if (!(await stream.next()).value?.data)
+        throw new Error('Image emitted no output')
       const first = performance.now()
       firstBytes.push(first - began)
       firstEchoTimes.push(first - created)
       while (!(await stream.next()).done) {}
       const result = await run.result()
-      if (result.code !== 0 || result.stdout !== 'hello\n' || result.stderr !== '')
+      if (
+        result.code !== 0 ||
+        result.stdout !== 'hello\n' ||
+        result.stderr !== ''
+      )
         throw new Error('Image did not print hello')
     } catch (error) {
       await box.delete()
@@ -69,7 +78,13 @@ try {
   await measure(samples, 'compiled_hermitbox_run_echo_ms', async () => {
     const began = performance.now()
     const child = Bun.spawn(
-      [process.env.HERMITBOX_MCP_CLI ?? 'dist/hermitbox', 'run', '--', 'echo', 'hello'],
+      [
+        process.env.HERMITBOX_MCP_CLI ?? 'dist/hermitbox',
+        'run',
+        '--',
+        'echo',
+        'hello',
+      ],
       {
         env: current.env,
         stdout: 'pipe',

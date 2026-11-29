@@ -1,13 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 /** Release-authenticated fleet bootstrap bytes and their signing statement; no runtime signing key. */
 import { createHash } from 'node:crypto'
-import nodeSchema from '../../openapi/node-writes.openapi.json' with { type: 'json' }
+import nodeSchema from '../../openapi/node-writes.openapi.json' with {
+  type: 'json',
+}
 import { MINUTE_S } from './durations.ts'
 import { HERMITBOX_VERSION } from './generated/release.ts'
 import type { UpgradeOffer } from './wire.ts'
 
 export type BootstrapOffer = UpgradeOffer
-export const bootstrapHash = (value: string | Uint8Array) => createHash('sha256').update(value).digest('hex')
+export const bootstrapHash = (value: string | Uint8Array) =>
+  createHash('sha256').update(value).digest('hex')
 export function bootstrapStatement(version: string, sha256: string) {
   if (!/^\d+\.\d+\.\d+$/.test(version) || !/^[a-f0-9]{64}$/.test(sha256))
     throw new Error('Invalid bootstrap release statement')
@@ -25,7 +28,8 @@ export function joinBootstrapScript(
   agentHash: string,
 ) {
   for (const hash of [daemonHash, agentHash])
-    if (!/^[a-f0-9]{64}$/.test(hash)) throw new Error('Invalid bootstrap asset digest')
+    if (!/^[a-f0-9]{64}$/.test(hash))
+      throw new Error('Invalid bootstrap asset digest')
   const prepare = String.raw`dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT HUP INT TERM
 curl --proto '=https' --max-time ${5 * MINUTE_S} --max-filesize ${MAX_BOOTSTRAP_BINARY_BYTES} -fsS --cacert "$ca" "$url/fleet/v1/blocklyd" | head -c ${MAX_BOOTSTRAP_BINARY_BYTES + 1} > "$dir/hermitboxd"
@@ -44,6 +48,13 @@ if [ "$#" -gt 0 ] && [ "$1" = --verify-only ]; then exit 0; fi
       `install -D -m 0755 "$dir/hermitbox-agent" '${nodeSchema['x-hermitbox-agent'].defaultBinary}'`,
     )
 }
-export function bootstrapOffer(script: string, signature?: string): BootstrapOffer {
-  return { version: HERMITBOX_VERSION, sha256: bootstrapHash(script), ...(signature ? { signature } : {}) }
+export function bootstrapOffer(
+  script: string,
+  signature?: string,
+): BootstrapOffer {
+  return {
+    version: HERMITBOX_VERSION,
+    sha256: bootstrapHash(script),
+    ...(signature ? { signature } : {}),
+  }
 }

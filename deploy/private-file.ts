@@ -19,14 +19,22 @@ import { dirname } from 'node:path'
 export function readOwnedText(path: string): string | undefined {
   let fd: number
   try {
-    fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
+    fd = openSync(
+      path,
+      constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+    )
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined
     throw error
   }
   try {
     const info = fstatSync(fd)
-    if (!info.isFile() || info.uid !== process.getuid?.() || info.mode & 0o077 || info.size > 64 * 1024)
+    if (
+      !info.isFile() ||
+      info.uid !== process.getuid?.() ||
+      info.mode & 0o077 ||
+      info.size > 64 * 1024
+    )
       throw new Error('Managed records must be owner-only regular files')
     return readFileSync(fd, 'utf8')
   } finally {
@@ -46,7 +54,10 @@ export function createPrivateFile(
   const temporary = `${path}.next-${randomUUID()}`
   const fd = openSync(
     temporary,
-    constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW,
+    constants.O_WRONLY |
+      constants.O_CREAT |
+      constants.O_EXCL |
+      constants.O_NOFOLLOW,
     mode,
   )
   let moved = false
@@ -65,7 +76,10 @@ export function createPrivateFile(
   } finally {
     if (!moved) unlinkSync(temporary)
   }
-  const directory = openSync(dirname(path), constants.O_RDONLY | constants.O_DIRECTORY)
+  const directory = openSync(
+    dirname(path),
+    constants.O_RDONLY | constants.O_DIRECTORY,
+  )
   try {
     fsyncSync(directory)
   } finally {

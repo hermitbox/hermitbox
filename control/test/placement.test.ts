@@ -5,7 +5,6 @@
 /** A node; unless `over` says otherwise, every server placed on it runs. */
 
 import { describe, expect, test } from 'bun:test'
-import contract from '../../openapi/node-writes.openapi.json'
 import { CPU_LIMIT_PROBLEM, ISOLATIONS } from '../src/isolation.ts'
 import {
   cpuRequest,
@@ -80,74 +79,153 @@ describe('selectNode', () => {
     const chosen = node('chosen', {}, { memoryMb: 8192 })
     const holder = node('holder')
     expect(selectNode(request(), [chosen, holder]).node?.id).toBe('chosen')
-    expect(selectNode(request({ prefer: 'holder' }), [chosen, holder]).node?.id).toBe('holder')
+    expect(
+      selectNode(request({ prefer: 'holder' }), [chosen, holder]).node?.id,
+    ).toBe('holder')
     const full = node('holder', {}, { memoryMb: 16_384 })
-    expect(selectNode(request({ prefer: 'holder' }), [chosen, full]).node?.id).toBe('chosen')
-    expect(selectNode(request({ prefer: 'gone' }), [chosen, holder]).node?.id).toBe('chosen')
+    expect(
+      selectNode(request({ prefer: 'holder' }), [chosen, full]).node?.id,
+    ).toBe('chosen')
+    expect(
+      selectNode(request({ prefer: 'gone' }), [chosen, holder]).node?.id,
+    ).toBe('chosen')
   })
   test('separate-users is refused on a process node sharing its uid', () => {
     const target = node('process', {
-      features: ['placement-epochs', 'default-tier-process', 'tier-process', 'process-shared-uid'],
+      features: [
+        'placement-epochs',
+        'default-tier-process',
+        'tier-process',
+        'process-shared-uid',
+      ],
     })
-    const decision = selectNode(request({ isolation: 'process', require: ['separate-users'] }), [target])
+    const decision = selectNode(
+      request({ isolation: 'process', require: ['separate-users'] }),
+      [target],
+    )
     expect(decision.node).toBeNull()
     expect(decision.considered[0]?.reason).toContain('separate-users')
-    expect(selectNode(request({ isolation: 'process' }), [target]).node?.id).toBe(target.id)
+    expect(
+      selectNode(request({ isolation: 'process' }), [target]).node?.id,
+    ).toBe(target.id)
   })
   test('hard CPU limits cannot be placed on a tier without cgroups', () => {
     for (const isolation of ['process', 'wasm'] as const) {
-      const target = node(isolation, { features: ['placement-epochs', `tier-${isolation}`] })
-      expect(selectNode(request({ isolation, cpuLimits: true }), [target]).node).toBeNull()
-      expect(selectNode(request({ isolation, cpuLimits: false }), [target]).node?.id).toBe(isolation)
+      const target = node(isolation, {
+        features: ['placement-epochs', `tier-${isolation}`],
+      })
+      expect(
+        selectNode(request({ isolation, cpuLimits: true }), [target]).node,
+      ).toBeNull()
+      expect(
+        selectNode(request({ isolation, cpuLimits: false }), [target]).node?.id,
+      ).toBe(isolation)
     }
-    expect(selectNode(request({ cpuLimits: true }), [node('container')]).node?.id).toBe('container')
+    expect(
+      selectNode(request({ cpuLimits: true }), [node('container')]).node?.id,
+    ).toBe('container')
   })
   test('a VM CPU ceiling needs its tier to announce cpu-limit, and weights stay with containers', () => {
     const enforcing = node('vm', {
-      features: ['placement-epochs', 'default-tier-vm', 'tier-vm', 'tier-vm:cpu-limit'],
+      features: [
+        'placement-epochs',
+        'default-tier-vm',
+        'tier-vm',
+        'tier-vm:cpu-limit',
+      ],
     })
-    const unannounced = node('plain', { features: ['placement-epochs', 'default-tier-vm', 'tier-vm'] })
-    expect(selectNode(request({ isolation: 'vm', cpuLimits: true }), [enforcing]).node?.id).toBe('vm')
-    const refused = selectNode(request({ isolation: 'vm', cpuLimits: true }), [unannounced])
+    const unannounced = node('plain', {
+      features: ['placement-epochs', 'default-tier-vm', 'tier-vm'],
+    })
+    expect(
+      selectNode(request({ isolation: 'vm', cpuLimits: true }), [enforcing])
+        .node?.id,
+    ).toBe('vm')
+    const refused = selectNode(request({ isolation: 'vm', cpuLimits: true }), [
+      unannounced,
+    ])
     expect(refused.node).toBeNull()
     expect(refused.considered[0]?.missingGuarantees).toEqual(['cpu-limit'])
-    expect(selectNode(request({ isolation: 'vm' }), [unannounced]).node?.id).toBe('plain')
-    const weighted = selectNode(request({ isolation: 'vm', cpuLimits: true, cpuWeight: true }), [enforcing])
+    expect(
+      selectNode(request({ isolation: 'vm' }), [unannounced]).node?.id,
+    ).toBe('plain')
+    const weighted = selectNode(
+      request({ isolation: 'vm', cpuLimits: true, cpuWeight: true }),
+      [enforcing],
+    )
     expect(weighted.node).toBeNull()
     expect(weighted.considered[0]?.reason).toBe(CPU_LIMIT_PROBLEM)
     const container = node('container')
-    expect(selectNode(request({ cpuLimits: true, cpuWeight: true }), [container]).node?.id).toBe('container')
+    expect(
+      selectNode(request({ cpuLimits: true, cpuWeight: true }), [container])
+        .node?.id,
+    ).toBe('container')
   })
   test('process and container requests cannot cross isolation tiers', () => {
     const process = node('process', {
       features: ['placement-epochs', 'default-tier-process', 'tier-process'],
     })
     expect(selectNode(request(), [process]).node).toBeNull()
-    expect(selectNode(request({ isolation: 'process' }), [node('container')]).node).toBeNull()
-    expect(selectNode(request({ isolation: 'process' }), [process]).node?.id).toBe('process')
+    expect(
+      selectNode(request({ isolation: 'process' }), [node('container')]).node,
+    ).toBeNull()
+    expect(
+      selectNode(request({ isolation: 'process' }), [process]).node?.id,
+    ).toBe('process')
   })
   test('wasm placement requires its tier and requested package feature', () => {
     const wasm = node('wasm', {
-      features: ['placement-epochs', 'default-tier-wasm', 'tier-wasm', 'tier-wasm:wasm-packages'],
+      features: [
+        'placement-epochs',
+        'default-tier-wasm',
+        'tier-wasm',
+        'tier-wasm:wasm-packages',
+      ],
     })
     const process = node('process', {
       features: ['placement-epochs', 'default-tier-process', 'tier-process'],
     })
     const container = node('container')
     const vm = node('vm', { features: ['placement-epochs', 'tier-vm'] })
-    const gvisor = node('gvisor', { features: ['placement-epochs', 'tier-gvisor'] })
-    expect(selectNode(request({ isolation: 'vm' }), [wasm, process, container]).node).toBeNull()
-    expect(selectNode(request({ isolation: 'container' }), [vm]).node).toBeNull()
+    const gvisor = node('gvisor', {
+      features: ['placement-epochs', 'tier-gvisor'],
+    })
+    expect(
+      selectNode(request({ isolation: 'vm' }), [wasm, process, container]).node,
+    ).toBeNull()
+    expect(
+      selectNode(request({ isolation: 'container' }), [vm]).node,
+    ).toBeNull()
     // gVisor shares the container engine, yet neither tier is ever placed for the other.
-    expect(selectNode(request({ isolation: 'container' }), [gvisor]).node).toBeNull()
-    expect(selectNode(request({ isolation: 'gvisor' }), [container]).node).toBeNull()
+    expect(
+      selectNode(request({ isolation: 'container' }), [gvisor]).node,
+    ).toBeNull()
+    expect(
+      selectNode(request({ isolation: 'gvisor' }), [container]).node,
+    ).toBeNull()
     for (const isolation of ISOLATIONS) {
-      const chosen = selectNode(request({ isolation }), [vm, gvisor, wasm, process, container]).node
+      const chosen = selectNode(request({ isolation }), [
+        vm,
+        gvisor,
+        wasm,
+        process,
+        container,
+      ]).node
       expect(chosen?.id).toBe(isolation)
     }
-    const old = node('wasm-old', { features: ['placement-epochs', 'default-tier-wasm', 'tier-wasm'] })
-    expect(selectNode(request({ isolation: 'wasm', needs: ['wasm-packages'] }), [old]).node).toBeNull()
-    expect(selectNode(request({ isolation: 'wasm', needs: ['wasm-packages'] }), [wasm]).node?.id).toBe('wasm')
+    const old = node('wasm-old', {
+      features: ['placement-epochs', 'default-tier-wasm', 'tier-wasm'],
+    })
+    expect(
+      selectNode(request({ isolation: 'wasm', needs: ['wasm-packages'] }), [
+        old,
+      ]).node,
+    ).toBeNull()
+    expect(
+      selectNode(request({ isolation: 'wasm', needs: ['wasm-packages'] }), [
+        wasm,
+      ]).node?.id,
+    ).toBe('wasm')
   })
   test('only an active, healthy node in the region with the features can be chosen', () => {
     const nodes = [
@@ -177,7 +255,9 @@ describe('selectNode', () => {
     const roomy = node('b', {}, { memoryMb: 10_000 })
     expect(selectNode(request(), [roomy]).node?.id).toBe('b')
     // 16384 − 10000 − 3072 headroom = 3312 ≥ 3072, but not with a bigger headroom.
-    expect(selectNode(request(), [roomy], { ...DEFAULTS, headroomMb: 3400 }).node).toBeNull()
+    expect(
+      selectNode(request(), [roomy], { ...DEFAULTS, headroomMb: 3400 }).node,
+    ).toBeNull()
   })
 
   test('refuses on CPU even when memory fits', () => {
@@ -186,28 +266,48 @@ describe('selectNode', () => {
     const decision = selectNode(request(), [busy])
     expect(decision.node).toBeNull()
     expect(decision.considered[0]?.reason).toStartWith('cpu:')
-    expect(selectNode(request(), [busy], { ...DEFAULTS, cpuOvercommit: 1.5 }).node?.id).toBe('a')
+    expect(
+      selectNode(request(), [busy], { ...DEFAULTS, cpuOvercommit: 1.5 }).node
+        ?.id,
+    ).toBe('a')
   })
 
   test('refuses on disk, and on ports', () => {
     const disk = node('a', {
       capacity: { ...node('x').capacity, diskAvailableBytes: 5 * 1024 ** 3 },
     })
-    expect(selectNode(request(), [disk]).considered[0]?.reason).toStartWith('disk:')
+    expect(selectNode(request(), [disk]).considered[0]?.reason).toStartWith(
+      'disk:',
+    )
     // Room on the disk today, but its data sets were promised all of it.
     const promised = node('c', {}, { diskGb: 395 })
-    expect(selectNode(request(), [promised]).considered[0]?.reason).toStartWith('disk: ')
-    expect(selectNode(request(), [promised], { ...DEFAULTS, diskOvercommit: 2 }).node?.id).toBe('c')
+    expect(selectNode(request(), [promised]).considered[0]?.reason).toStartWith(
+      'disk: ',
+    )
+    expect(
+      selectNode(request(), [promised], { ...DEFAULTS, diskOvercommit: 2 }).node
+        ?.id,
+    ).toBe('c')
     const ports = node('b', {
       capacity: { ...node('x').capacity, portsAllocated: 99 },
     })
-    expect(selectNode(request(), [ports]).considered[0]?.reason).toStartWith('ports:')
+    expect(selectNode(request(), [ports]).considered[0]?.reason).toStartWith(
+      'ports:',
+    )
   })
 
   test('binpack fills the fullest node that fits; spread the emptiest', () => {
-    const nodes = [node('a', {}, { memoryMb: 9000 }), node('b', {}, { memoryMb: 2000 }), node('c')]
-    expect(selectNode(request(), nodes, { ...DEFAULTS, policy: 'binpack' }).node?.id).toBe('a')
-    expect(selectNode(request(), nodes, { ...DEFAULTS, policy: 'spread' }).node?.id).toBe('c')
+    const nodes = [
+      node('a', {}, { memoryMb: 9000 }),
+      node('b', {}, { memoryMb: 2000 }),
+      node('c'),
+    ]
+    expect(
+      selectNode(request(), nodes, { ...DEFAULTS, policy: 'binpack' }).node?.id,
+    ).toBe('a')
+    expect(
+      selectNode(request(), nodes, { ...DEFAULTS, policy: 'spread' }).node?.id,
+    ).toBe('c')
   })
 
   test('balanced packs memory, but not onto a node past the CPU pressure line', () => {
@@ -221,7 +321,10 @@ describe('selectNode', () => {
     ]
     expect(selectNode(request(), nodes, held).node?.id).toBe('b')
     // With no calm node left, the least pressed one.
-    const hot = [node('a', {}, { cpuMillis: 5500 }), node('b', {}, { cpuMillis: 5000 })]
+    const hot = [
+      node('a', {}, { cpuMillis: 5500 }),
+      node('b', {}, { cpuMillis: 5000 }),
+    ]
     expect(selectNode(request(), hot, held).node?.id).toBe('b')
     // Placed CPU counts against what may be placed: with a 4× overcommit, a's 6000m is 21%.
     expect(selectNode(request(), nodes).node?.id).toBe('a')
@@ -233,7 +336,8 @@ describe('selectNode', () => {
     expect(selectNode(request(), [sleeping]).node?.id).toBe('a')
     // Holding memory for every placed server, as the fleet did, it is full.
     expect(
-      selectNode(request(), [sleeping], { ...DEFAULTS, memoryOvercommit: 1 }).considered[0]?.reason,
+      selectNode(request(), [sleeping], { ...DEFAULTS, memoryOvercommit: 1 })
+        .considered[0]?.reason,
     ).toBe('memory: 2384 MB left to place sandboxes in, needs 3072')
     // The same sandboxes running leave no room to start another, however few are placed.
     const busy = node(
@@ -261,8 +365,12 @@ describe('selectNode', () => {
         { memoryMb: 12_000, cpuMillis: 3000 },
       ),
     ]
-    expect(selectNode(request(), nodes, { ...DEFAULTS, policy: 'binpack' }).node?.id).toBe('a')
-    expect(selectNode(request(), nodes, { ...DEFAULTS, policy: 'spread' }).node?.id).toBe('b')
+    expect(
+      selectNode(request(), nodes, { ...DEFAULTS, policy: 'binpack' }).node?.id,
+    ).toBe('a')
+    expect(
+      selectNode(request(), nodes, { ...DEFAULTS, policy: 'spread' }).node?.id,
+    ).toBe('b')
   })
 
   test('ties break on the node id, so the same inputs give the same answer', () => {
@@ -271,7 +379,9 @@ describe('selectNode', () => {
   })
 
   test('a move never picks its own source', () => {
-    expect(selectNode(request({ avoid: ['a'] }), [node('a'), node('b')]).node?.id).toBe('b')
+    expect(
+      selectNode(request({ avoid: ['a'] }), [node('a'), node('b')]).node?.id,
+    ).toBe('b')
   })
 
   test('an operator can name the one node a move goes to, and its refusal says so', () => {
@@ -286,7 +396,9 @@ describe('selectNode', () => {
       'not the node asked for',
       'lifecycle draining',
     ])
-    expect(selectNode(request({ only: 'b' }), [node('a'), node('b')]).node?.id).toBe('b')
+    expect(
+      selectNode(request({ only: 'b' }), [node('a'), node('b')]).node?.id,
+    ).toBe('b')
   })
 
   test('one node is a whole fleet: every server that fits goes there', () => {
@@ -306,8 +418,11 @@ describe('selectNode', () => {
       let runs = asleep
       for (;;) {
         if (
-          selectNode(request({ cpuMillis: each.cpuMillis }), [{ ...one, allocated, running: runs }], options)
-            .node === null
+          selectNode(
+            request({ cpuMillis: each.cpuMillis }),
+            [{ ...one, allocated, running: runs }],
+            options,
+          ).node === null
         )
           return allocated.workloads
         allocated = {
@@ -376,16 +491,25 @@ test('mixed tiers share capacity and keep enforcement scoped to the requested ti
   for (const isolation of ISOLATIONS)
     expect(selectNode(request({ isolation }), [mixed]).node?.id).toBe('mixed')
   expect(
-    selectNode(request({ isolation: 'container', require: ['private-network'] }), [mixed]).node?.id,
+    selectNode(
+      request({ isolation: 'container', require: ['private-network'] }),
+      [mixed],
+    ).node?.id,
   ).toBe('mixed')
   for (const isolation of ['process', 'wasm'] as const) {
-    const denied = selectNode(request({ isolation, require: ['private-network'] }), [mixed])
+    const denied = selectNode(
+      request({ isolation, require: ['private-network'] }),
+      [mixed],
+    )
     expect(denied.node).toBeNull()
     expect(denied.considered[0]?.missingGuarantees).toEqual(['private-network'])
-    expect(selectNode(request({ isolation, cpuLimits: true }), [mixed]).node).toBeNull()
+    expect(
+      selectNode(request({ isolation, cpuLimits: true }), [mixed]).node,
+    ).toBeNull()
   }
   mixed.running.memoryMb = mixed.capacity.allocatableMemoryMb
-  for (const isolation of ISOLATIONS) expect(selectNode(request({ isolation }), [mixed]).node).toBeNull()
+  for (const isolation of ISOLATIONS)
+    expect(selectNode(request({ isolation }), [mixed]).node).toBeNull()
 })
 
 test('backend capabilities cannot leak from another tier on the same node', () => {
@@ -399,8 +523,12 @@ test('backend capabilities cannot leak from another tier on the same node', () =
     ],
   })
   const needs = ['placement-epochs', 'network-policy']
-  expect(selectNode(request({ isolation: 'container', needs }), [mixed]).node).toBeNull()
-  expect(selectNode(request({ isolation: 'process', needs }), [mixed]).node?.id).toBe('mixed')
+  expect(
+    selectNode(request({ isolation: 'container', needs }), [mixed]).node,
+  ).toBeNull()
+  expect(
+    selectNode(request({ isolation: 'process', needs }), [mixed]).node?.id,
+  ).toBe('mixed')
 })
 
 test('native tool placement selects only the tier with observed tool support', () => {
@@ -410,7 +538,14 @@ test('native tool placement selects only the tier with observed tool support', (
     features: [...base, ...needs.map((feature) => `tier-process:${feature}`)],
   })
   const missing = node('off', { features: base })
-  expect(selectNode(request({ isolation: 'process', needs }), [missing, eligible]).node?.id).toBe('ready')
-  expect(selectNode(request({ isolation: 'process', needs }), [missing]).node).toBeNull()
-  expect(selectNode(request({ isolation: 'container', needs }), [eligible]).node).toBeNull()
+  expect(
+    selectNode(request({ isolation: 'process', needs }), [missing, eligible])
+      .node?.id,
+  ).toBe('ready')
+  expect(
+    selectNode(request({ isolation: 'process', needs }), [missing]).node,
+  ).toBeNull()
+  expect(
+    selectNode(request({ isolation: 'container', needs }), [eligible]).node,
+  ).toBeNull()
 })

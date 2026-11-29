@@ -2,7 +2,15 @@
 /** Failure diagnostics redact persisted secrets and refuse private-directory symlinks.
  * The service journal is an owned fixture; no machine service or real credential is read. */
 import { expect, test } from 'bun:test'
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -14,16 +22,34 @@ test('image diagnostics redact credentials and refuse an unsafe private director
     mkdirSync(privateDir, { mode: 0o700 })
     mkdirSync(tools)
     const secret = 'diagnostic-test-secret-value'
-    writeFileSync(join(privateDir, 'credentials.json'), JSON.stringify({ key: secret }), { mode: 0o600 })
-    writeFileSync(join(privateDir, 'node.log'), `node: ${secret}\n`, { mode: 0o600 })
+    writeFileSync(
+      join(privateDir, 'credentials.json'),
+      JSON.stringify({ key: secret }),
+      { mode: 0o600 },
+    )
+    writeFileSync(join(privateDir, 'node.log'), `node: ${secret}\n`, {
+      mode: 0o600,
+    })
     const journal = join(directory, 'journal')
     writeFileSync(journal, `journal: ${secret}\n`)
-    writeFileSync(join(tools, 'journalctl'), '#!/bin/sh\ncat "$HERMITBOX_TEST_JOURNAL"\n', { mode: 0o700 })
+    writeFileSync(
+      join(tools, 'journalctl'),
+      '#!/bin/sh\ncat "$HERMITBOX_TEST_JOURNAL"\n',
+      { mode: 0o700 },
+    )
     async function run() {
       const child = Bun.spawn(
-        [Bun.which('python3') ?? 'python3', 'control/tools/image-diagnostics.py', directory],
+        [
+          Bun.which('python3') ?? 'python3',
+          'control/tools/image-diagnostics.py',
+          directory,
+        ],
         {
-          env: { ...process.env, PATH: `${tools}:${process.env.PATH}`, HERMITBOX_TEST_JOURNAL: journal },
+          env: {
+            ...process.env,
+            PATH: `${tools}:${process.env.PATH}`,
+            HERMITBOX_TEST_JOURNAL: journal,
+          },
           stdout: 'pipe',
           stderr: 'pipe',
         },
@@ -44,13 +70,17 @@ test('image diagnostics redact credentials and refuse an unsafe private director
     rmSync(privateDir, { recursive: true })
     const target = join(directory, 'unrelated')
     mkdirSync(target, { mode: 0o700 })
-    writeFileSync(join(target, 'node.log'), 'unrelated-private-marker', { mode: 0o600 })
+    writeFileSync(join(target, 'node.log'), 'unrelated-private-marker', {
+      mode: 0o600,
+    })
     symlinkSync(target, privateDir)
     expect(await run()).not.toContain('unrelated-private-marker')
     rmSync(privateDir)
     mkdirSync(privateDir, { mode: 0o700 })
     chmodSync(privateDir, 0o755)
-    writeFileSync(join(privateDir, 'node.log'), 'public-directory-marker', { mode: 0o600 })
+    writeFileSync(join(privateDir, 'node.log'), 'public-directory-marker', {
+      mode: 0o600,
+    })
     expect(await run()).not.toContain('public-directory-marker')
   } finally {
     rmSync(directory, { recursive: true, force: true })

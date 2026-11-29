@@ -35,11 +35,15 @@ fn invalid() -> RuntimeError {
 impl Client {
     pub async fn open(&self, request: sessions::Request) -> Result<Lease, RuntimeError> {
         if matches!(request, sessions::Request::Close { .. }) {
-            return Err(RuntimeError::Other("Close cannot open a worker session".into()));
+            return Err(RuntimeError::Other(
+                "Close cannot open a worker session".into(),
+            ));
         }
         let bytes = serde_json::to_vec(&request).map_err(|_| invalid())?;
         if bytes.len() > http::MAX_CONTROL_BYTES {
-            return Err(RuntimeError::Other("Worker data session request exceeds its bound".into()));
+            return Err(RuntimeError::Other(
+                "Worker data session request exceeds its bound".into(),
+            ));
         }
         let deadline = Instant::now() + self.timeout;
         let response = http::send(
@@ -53,36 +57,64 @@ impl Client {
         )
         .await?;
         if !response.status().is_success() {
-            return Err(RuntimeError::Unavailable(format!("Worker data session refused HTTP {}", response.status())));
+            return Err(RuntimeError::Unavailable(format!(
+                "Worker data session refused HTTP {}",
+                response.status()
+            )));
         }
         let mut body = response.into_body();
         let id = tokio::time::timeout_at(deadline, async {
             let mut bytes = Vec::new();
             loop {
-                let frame = body.frame().await.ok_or_else(invalid)?.map_err(|_| invalid())?;
+                let frame = body
+                    .frame()
+                    .await
+                    .ok_or_else(invalid)?
+                    .map_err(|_| invalid())?;
                 let data = frame.into_data().map_err(|_| invalid())?;
                 if data.len() > http::MAX_CONTROL_BYTES.saturating_sub(bytes.len()) {
                     return Err(invalid());
                 }
                 bytes.extend_from_slice(&data);
                 if bytes.contains(&b'\n') {
-                    return serde_json::from_slice::<Result<Uuid, RuntimeError>>(&bytes).map_err(|_| invalid())?;
+                    return serde_json::from_slice::<Result<Uuid, RuntimeError>>(&bytes)
+                        .map_err(|_| invalid())?;
                 }
             }
         })
         .await
-        .map_err(|_| RuntimeError::Timeout("Worker data session readiness exceeded its deadline".into()))??;
-        Ok(Lease { id, client: self.clone(), _lifetime: body })
+        .map_err(|_| {
+            RuntimeError::Timeout("Worker data session readiness exceeded its deadline".into())
+        })??;
+        Ok(Lease {
+            id,
+            client: self.clone(),
+            _lifetime: body,
+        })
     }
 
     pub async fn files(&self, request: files::Request) -> Result<files::Service, RuntimeError> {
         let lease = self.open(sessions::Request::Files { request }).await?;
-        let transport = Transport { id: lease.id, client: self.clone() };
-        Ok(files::Service::with_transport(transport, async move { lease.close().await }))
+        let transport = Transport {
+            id: lease.id,
+            client: self.clone(),
+        };
+        Ok(files::Service::with_transport(transport, async move {
+            lease.close().await
+        }))
     }
 
-    pub async fn copy(&self, sandbox: &str, data: &std::path::Path) -> Result<DataCopyLease, RuntimeError> {
-        let lease = self.open(sessions::Request::Copy { sandbox: sandbox.into(), data: data.into() }).await?;
+    pub async fn copy(
+        &self,
+        sandbox: &str,
+        data: &std::path::Path,
+    ) -> Result<DataCopyLease, RuntimeError> {
+        let lease = self
+            .open(sessions::Request::Copy {
+                sandbox: sandbox.into(),
+                data: data.into(),
+            })
+            .await?;
         Ok(DataCopyLease::new(lease.close()))
     }
 }
@@ -114,7 +146,13 @@ impl files::Transport for Transport {
         path: &str,
         body: http_client::Body,
     ) -> Result<Response<Incoming>, RuntimeError> {
-        let route = file_operations::route(self.id, &file_operations::Request { operation, path: path.into() })?;
+        let route = file_operations::route(
+            self.id,
+            &file_operations::Request {
+                operation,
+                path: path.into(),
+            },
+        )?;
         let deadline = Instant::now() + self.client.timeout;
         let response = http::stream(
             &self.client.socket,
@@ -126,13 +164,19 @@ impl files::Transport for Transport {
             deadline,
         )
         .await?;
-        if !response.headers().contains_key(file_operations::ERROR_HEADER) {
+        if !response
+            .headers()
+            .contains_key(file_operations::ERROR_HEADER)
+        {
             return Ok(response);
         }
-        let bytes = tokio::time::timeout_at(deadline, http_client::read_body(response, http::MAX_CONTROL_BYTES))
-            .await
-            .map_err(|_| RuntimeError::Timeout("Worker file refusal exceeded its deadline".into()))?
-            .map_err(|_| RuntimeError::Unavailable("Worker file refusal is incomplete".into()))?;
+        let bytes = tokio::time::timeout_at(
+            deadline,
+            http_client::read_body(response, http::MAX_CONTROL_BYTES),
+        )
+        .await
+        .map_err(|_| RuntimeError::Timeout("Worker file refusal exceeded its deadline".into()))?
+        .map_err(|_| RuntimeError::Unavailable("Worker file refusal is incomplete".into()))?;
         Err(serde_json::from_slice(&bytes)
             .map_err(|_| RuntimeError::Unavailable("Invalid worker file refusal".into()))?)
     }

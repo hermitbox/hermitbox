@@ -15,7 +15,8 @@ use crate::{
 };
 use axum::http::StatusCode;
 use jupyter_protocol::{
-    ConnectionInfo, ExecuteRequest, ExecutionState, JupyterMessage, JupyterMessageContent, KernelInfoRequest,
+    ConnectionInfo, ExecuteRequest, ExecutionState, JupyterMessage, JupyterMessageContent,
+    KernelInfoRequest,
 };
 use jupyter_zmq_client::{ClientIoPubConnection, ClientShellConnection};
 use std::{
@@ -82,7 +83,10 @@ impl Drop for Busy<'_> {
 impl Session {
     pub(crate) fn interrupt(&self) -> Result<(), Failure> {
         if !self.process.view().running {
-            return Err(failure("kernel_died", "Kernel has exited; restart it explicitly"));
+            return Err(failure(
+                "kernel_died",
+                "Kernel has exited; restart it explicitly",
+            ));
         }
         self.process.signal(libc::SIGINT)?;
         Ok(())
@@ -95,19 +99,41 @@ impl Session {
         }
         tokio::time::timeout(STOP, self.process.wait())
             .await
-            .map_err(|_| failure("kernel_termination_unconfirmed", "Kernel termination is not yet confirmed"))?;
+            .map_err(|_| {
+                failure(
+                    "kernel_termination_unconfirmed",
+                    "Kernel termination is not yet confirmed",
+                )
+            })?;
         Ok(())
     }
 
-    pub(crate) async fn execute(&self, code: String, limit: Duration, sender: mpsc::Sender<KernelEvent>) {
+    pub(crate) async fn execute(
+        &self,
+        code: String,
+        limit: Duration,
+        sender: mpsc::Sender<KernelEvent>,
+    ) {
         let began = Instant::now();
         let locked = tokio::time::timeout(limit, self.channels.lock()).await;
         let Ok(mut channels) = locked else {
-            terminal(&sender, "KernelQueueTimeout", "Execution did not start before its deadline", "timeout").await;
+            terminal(
+                &sender,
+                "KernelQueueTimeout",
+                "Execution did not start before its deadline",
+                "timeout",
+            )
+            .await;
             return;
         };
         if self.cancel.is_cancelled() || !self.process.view().running {
-            terminal(&sender, "KernelDied", "Kernel is not running; restart it explicitly", "dead").await;
+            terminal(
+                &sender,
+                "KernelDied",
+                "Kernel is not running; restart it explicitly",
+                "dead",
+            )
+            .await;
             return;
         }
         self.busy.store(true, Ordering::Release);
@@ -162,8 +188,8 @@ impl Session {
                     )
                     .await?;
                 }
-                if let Some(done) =
-                    events::project(JupyterMessageContent::ExecuteReply(reply)).expect("Reply serializes")
+                if let Some(done) = events::project(JupyterMessageContent::ExecuteReply(reply))
+                    .expect("Reply serializes")
                 {
                     publish(&sender, done).await?;
                 }
@@ -178,8 +204,13 @@ impl Session {
             }
             Err(_) => {
                 let _ = self.stop().await;
-                terminal(&sender, "KernelTimeout", "Execution timed out; restart the kernel explicitly", "timeout")
-                    .await;
+                terminal(
+                    &sender,
+                    "KernelTimeout",
+                    "Execution timed out; restart the kernel explicitly",
+                    "timeout",
+                )
+                .await;
             }
         }
     }
@@ -207,25 +238,43 @@ impl Session {
                 }
             }
         };
-        tokio::time::timeout(STOP, work)
-            .await
-            .map_err(|_| failure("kernel_busy", "Kernel is busy; completeness query did not execute"))?
+        tokio::time::timeout(STOP, work).await.map_err(|_| {
+            failure(
+                "kernel_busy",
+                "Kernel is busy; completeness query did not execute",
+            )
+        })?
     }
 }
 
 fn parent(message: &JupyterMessage, id: &str) -> bool {
-    message.parent_header.as_ref().is_some_and(|header| header.msg_id == id)
+    message
+        .parent_header
+        .as_ref()
+        .is_some_and(|header| header.msg_id == id)
 }
 
 async fn publish(sender: &mpsc::Sender<KernelEvent>, event: KernelEvent) -> Result<(), Failure> {
     // A disconnected caller does not replay or cancel code: continue draining it within its limit.
     let _ = tokio::time::timeout(BACKPRESSURE, sender.send(event))
         .await
-        .map_err(|_| failure("output_overflow", "Kernel reader exceeded the backpressure deadline"))?;
+        .map_err(|_| {
+            failure(
+                "output_overflow",
+                "Kernel reader exceeded the backpressure deadline",
+            )
+        })?;
     Ok(())
 }
 
 async fn terminal(sender: &mpsc::Sender<KernelEvent>, name: &str, message: &str, status: &str) {
     let _ = publish(sender, KernelEvent::failure(name, message)).await;
-    let _ = publish(sender, KernelEvent::Done { execution_count: None, status: status.into() }).await;
+    let _ = publish(
+        sender,
+        KernelEvent::Done {
+            execution_count: None,
+            status: status.into(),
+        },
+    )
+    .await;
 }

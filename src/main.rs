@@ -189,8 +189,9 @@ enum Command {
 }
 
 fn init_tracing(format: LogFormat) {
-    let filter = tracing_subscriber::EnvFilter::try_from_default_env()
-        .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info,hyper=warn,bollard=warn,rustls=warn"));
+    let filter = tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| {
+        tracing_subscriber::EnvFilter::new("info,hyper=warn,bollard=warn,rustls=warn")
+    });
     match format {
         LogFormat::Json => tracing_subscriber::fmt()
             .json()
@@ -203,8 +204,11 @@ fn init_tracing(format: LogFormat) {
 }
 
 fn print_probe(json: bool, config: Option<&std::path::Path>) -> anyhow::Result<()> {
-    tokio::runtime::Builder::new_current_thread().enable_all().build().map_err(anyhow::Error::from).and_then(
-        |runtime| {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(anyhow::Error::from)
+        .and_then(|runtime| {
             let report = if let Some(path) = config {
                 runtime.block_on(hermitboxd::probe::for_config(&Config::load(path)?))
             } else {
@@ -216,19 +220,22 @@ fn print_probe(json: bool, config: Option<&std::path::Path>) -> anyhow::Result<(
                 print!("{}", report.text());
             }
             Ok(())
-        },
-    )
+        })
 }
 
 /// What `hermitbox up --preset server` loads for the namespace helper beside `agent`, or nothing.
 fn print_namespace_profile(agent: &std::path::Path) -> anyhow::Result<()> {
-    print!("{}", hermitboxd::runtime::process::namespaces::needed_profile(agent).unwrap_or_default());
+    print!(
+        "{}",
+        hermitboxd::runtime::process::namespaces::needed_profile(agent).unwrap_or_default()
+    );
     Ok(())
 }
 
 /// Writes hermitboxd's units under `root` where they differ and prints each path written.
 fn print_installed_units(root: &std::path::Path) -> anyhow::Result<()> {
-    hermitboxd::cli::join::install_units(root).map(|written| written.iter().for_each(|path| println!("{path}")))
+    hermitboxd::cli::join::install_units(root)
+        .map(|written| written.iter().for_each(|path| println!("{path}")))
 }
 
 fn main() -> ExitCode {
@@ -238,7 +245,9 @@ fn main() -> ExitCode {
     }
     let cli = Cli::parse();
     let result = match cli.command {
-        Command::LocalStop { config, purge } => hermitboxd::cli::local_stop::command(&config, purge),
+        Command::LocalStop { config, purge } => {
+            hermitboxd::cli::local_stop::command(&config, purge)
+        }
         Command::ProbeUserNamespace => hermitboxd::probe::user_namespace_child(),
         Command::ProbeKvm => hermitboxd::probe::kvm_child(),
         Command::ProbeSeparateUsers => hermitboxd::probe::separate_users_child(),
@@ -252,7 +261,11 @@ fn main() -> ExitCode {
             init_tracing(log_format);
             // Two workers are plenty: hermitboxd waits on Docker and the network, and blocking
             // work (disk walks) goes to tokio's blocking pool.
-            match tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build() {
+            match tokio::runtime::Builder::new_multi_thread()
+                .worker_threads(2)
+                .enable_all()
+                .build()
+            {
                 Ok(runtime) => {
                     let result = runtime.block_on(serve(&config));
                     // Blocking work in flight (a disk walk) can't be cancelled; don't let it hold
@@ -263,69 +276,112 @@ fn main() -> ExitCode {
                 Err(e) => Err(e.into()),
             }
         }
-        Command::ReservePorts { config } => Config::load(&config).map_err(anyhow::Error::from).and_then(|config| {
-            hermitboxd::cli::port_reservation::reserve(config.network.port_range, std::path::Path::new("/"))
-        }),
+        Command::ReservePorts { config } => Config::load(&config)
+            .map_err(anyhow::Error::from)
+            .and_then(|config| {
+                hermitboxd::cli::port_reservation::reserve(
+                    config.network.port_range,
+                    std::path::Path::new("/"),
+                )
+            }),
         Command::CheckConfig { config } => {
-            let report = doctor::Report { checks: vec![doctor::check_config(&config).0], fixed: None };
+            let report = doctor::Report {
+                checks: vec![doctor::check_config(&config).0],
+                fixed: None,
+            };
             print_report(&report, false, false)
         }
-        Command::Doctor { config, json, preflight, fix } => {
-            match tokio::runtime::Builder::new_current_thread().enable_all().build() {
+        Command::Doctor {
+            config,
+            json,
+            preflight,
+            fix,
+        } => {
+            match tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+            {
                 Ok(runtime) => {
-                    let report = runtime.block_on(doctor::run(&doctor::Options { config, preflight, fix }));
+                    let report = runtime.block_on(doctor::run(&doctor::Options {
+                        config,
+                        preflight,
+                        fix,
+                    }));
                     print_report(&report, json, preflight)
                 }
                 Err(e) => Err(e.into()),
             }
         }
         Command::InstallUnits { root } => print_installed_units(&root),
-        Command::Join { address, no_start, allow_images, root, config, systemctl } => {
-            hermitboxd::cli::join::read_token(std::io::stdin().lock())
-                .and_then(|token| {
-                    let join = hermitboxd::cli::join::Join {
-                        token,
-                        address,
-                        config,
-                        root,
-                        start: !no_start,
-                        systemctl,
-                        allow_images,
-                    };
-                    tokio::runtime::Builder::new_current_thread()
-                        .enable_all()
-                        .build()
-                        .map_err(anyhow::Error::from)
-                        .and_then(|runtime| runtime.block_on(hermitboxd::cli::join::join(join)))
-                })
-                .map(|said| print!("{said}"))
-        }
+        Command::Join {
+            address,
+            no_start,
+            allow_images,
+            root,
+            config,
+            systemctl,
+        } => hermitboxd::cli::join::read_token(std::io::stdin().lock())
+            .and_then(|token| {
+                let join = hermitboxd::cli::join::Join {
+                    token,
+                    address,
+                    config,
+                    root,
+                    start: !no_start,
+                    systemctl,
+                    allow_images,
+                };
+                tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                    .map_err(anyhow::Error::from)
+                    .and_then(|runtime| runtime.block_on(hermitboxd::cli::join::join(join)))
+            })
+            .map(|said| print!("{said}")),
         Command::Isolate { config } => tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
             .map_err(anyhow::Error::from)
             .and_then(|runtime| runtime.block_on(hermitboxd::isolation::isolate(&config)))
             .map(|said| print!("{said}")),
-        Command::Upgrade { config, exited: true, .. } => {
+        Command::Upgrade {
+            config,
+            exited: true,
+            ..
+        } => {
             let state_dir = hermitboxd::upgrade::stopped::state_dir(&config);
             let layout = hermitboxd::upgrade::Layout::new(&state_dir, Path::new("/"));
             let var = |name: &str| std::env::var(name).ok();
-            let (result, code, status) = (var("SERVICE_RESULT"), var("EXIT_CODE"), var("EXIT_STATUS"));
-            hermitboxd::upgrade::exited(&layout, result.as_deref(), code.as_deref(), status.as_deref())
-                .map(|said| eprint!("{said}"))
+            let (result, code, status) =
+                (var("SERVICE_RESULT"), var("EXIT_CODE"), var("EXIT_STATUS"));
+            hermitboxd::upgrade::exited(
+                &layout,
+                result.as_deref(),
+                code.as_deref(),
+                status.as_deref(),
+            )
+            .map(|said| eprint!("{said}"))
         }
-        Command::Upgrade { config, no_restart, .. } => tokio::runtime::Builder::new_current_thread()
+        Command::Upgrade {
+            config, no_restart, ..
+        } => tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
             .map_err(anyhow::Error::from)
-            .and_then(|runtime| runtime.block_on(hermitboxd::cli::upgrade::upgrade(&config, !no_restart)))
-            .map(|said| print!("{said}")),
-        Command::DevCerts { out, node_dns, node_ip, client, extra_client } => {
-            certs::generate(&out, &node_dns, &node_ip, &client, &extra_client).map(|_| {
-                println!("Development certificates and private keys generated");
-                println!("client name to allow: {client}");
+            .and_then(|runtime| {
+                runtime.block_on(hermitboxd::cli::upgrade::upgrade(&config, !no_restart))
             })
-        }
+            .map(|said| print!("{said}")),
+        Command::DevCerts {
+            out,
+            node_dns,
+            node_ip,
+            client,
+            extra_client,
+        } => certs::generate(&out, &node_dns, &node_ip, &client, &extra_client).map(|_| {
+            println!("Development certificates and private keys generated");
+            println!("client name to allow: {client}");
+        }),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -430,7 +486,9 @@ async fn serve(path: &Path) -> anyhow::Result<()> {
     let (identity, tls_material): (Option<Identity>, TlsConfig) = match config.mode()? {
         Mode::Fleet(fleet) => {
             let fleet = fleet.clone();
-            let identity = hermitboxd::fleet::enroll::ensure_identity(&config, &fleet, facts(&config, &fleet)).await?;
+            let identity =
+                hermitboxd::fleet::enroll::ensure_identity(&config, &fleet, facts(&config, &fleet))
+                    .await?;
             config.node_id = identity.node_id().clone();
             let tls = identity.server_tls()?;
             (Some(identity), tls)
@@ -438,14 +496,21 @@ async fn serve(path: &Path) -> anyhow::Result<()> {
         Mode::Standalone(tls) => (None, tls.clone()),
     };
     let config = Arc::new(config);
-    let (tls, server_cert) = api::tls::reloadable_server_config(&tls_material).context("loading TLS material")?;
+    let (tls, server_cert) =
+        api::tls::reloadable_server_config(&tls_material).context("loading TLS material")?;
 
     if !config.store_lease.enabled {
         hermitboxd::store_lease::check_policy(&config.state_dir, false)?;
     }
     let runtime = hermitboxd::runtime::configured::create(&config).await?;
     let publish = publish_addresses(&config);
-    let manager = Manager::new(config.clone(), runtime, store, Arc::new(Metrics::new()), ports::bind_probe(publish));
+    let manager = Manager::new(
+        config.clone(),
+        runtime,
+        store,
+        Arc::new(Metrics::new()),
+        ports::bind_probe(publish),
+    );
     manager.refresh_host_probe().await;
     if let (Some(identity), Some(fleet)) = (&identity, &config.fleet) {
         manager.set_fleet(identity.node_id(), &fleet.url);
@@ -463,23 +528,43 @@ async fn serve(path: &Path) -> anyhow::Result<()> {
             took_ms = report.duration_ms,
             "reconciled with the runtime"
         ),
-        Some(e) => warn!(error = %e, "couldn't reconcile with the runtime; serving degraded and retrying"),
+        Some(e) => {
+            warn!(error = %e, "couldn't reconcile with the runtime; serving degraded and retrying")
+        }
     }
 
     let cancel = CancellationToken::new();
-    let api_listener =
-        TcpListener::bind(config.api.listen).await.with_context(|| format!("binding {}", config.api.listen))?;
-    let ops_listener =
-        TcpListener::bind(config.ops.listen).await.with_context(|| format!("binding {}", config.ops.listen))?;
-    let app = api::router(AppState { manager: manager.clone() }, config.api.max_body_bytes)?;
+    let api_listener = TcpListener::bind(config.api.listen)
+        .await
+        .with_context(|| format!("binding {}", config.api.listen))?;
+    let ops_listener = TcpListener::bind(config.ops.listen)
+        .await
+        .with_context(|| format!("binding {}", config.ops.listen))?;
+    let app = api::router(
+        AppState {
+            manager: manager.clone(),
+        },
+        config.api.max_body_bytes,
+    )?;
 
-    let ops = tokio::spawn(api::serve_ops(ops_listener, manager.clone(), cancel.clone()));
+    let ops = tokio::spawn(api::serve_ops(
+        ops_listener,
+        manager.clone(),
+        cancel.clone(),
+    ));
     let events = tokio::spawn(reconcile::follow_events(manager.clone(), cancel.clone()));
     let periodic = tokio::spawn(reconcile::periodic(manager.clone(), cancel.clone()));
     let restarts = tokio::spawn(manager.clone().restart_supervisor(cancel.clone()));
     // Heartbeats start once the node has reconciled, so the first one reports what is really there.
     let fleet = match (identity, &config.fleet) {
-        (Some(identity), Some(fleet)) => Some(start_fleet(&manager, identity, server_cert, fleet, &backstop, &cancel)?),
+        (Some(identity), Some(fleet)) => Some(start_fleet(
+            &manager,
+            identity,
+            server_cert,
+            fleet,
+            &backstop,
+            &cancel,
+        )?),
         _ => None,
     };
     let api_task = tokio::spawn(api::serve_tls(
@@ -569,7 +654,12 @@ fn start_fleet(
     cancel: &CancellationToken,
 ) -> anyhow::Result<FleetTasks> {
     let credentials = Credentials::new(identity, server_cert).context("the node's identity")?;
-    let upgrader = Arc::new(Upgrader::new(&manager.config.state_dir, &fleet.url, backstop.ended(), cancel.clone()));
+    let upgrader = Arc::new(Upgrader::new(
+        &manager.config.state_dir,
+        &fleet.url,
+        backstop.ended(),
+        cancel.clone(),
+    ));
     let trial = tokio::spawn(upgrader.clone().watch_trial());
     let heartbeat = tokio::spawn(hermitboxd::fleet::heartbeat::run(
         manager.clone(),
@@ -579,7 +669,11 @@ fn start_fleet(
         fleet.heartbeat_seconds,
         cancel.clone(),
     ));
-    Ok(FleetTasks { heartbeat, trial, upgrader })
+    Ok(FleetTasks {
+        heartbeat,
+        trial,
+        upgrader,
+    })
 }
 
 #[cfg(test)]
@@ -598,7 +692,9 @@ mod tests {
             "--no-start",
         ])
         .unwrap();
-        let Command::Join { allow_images, .. } = cli.command else { panic!("join") };
+        let Command::Join { allow_images, .. } = cli.command else {
+            panic!("join")
+        };
         assert_eq!(allow_images, ["alpine:", "ghcr.io/example/"]);
     }
 

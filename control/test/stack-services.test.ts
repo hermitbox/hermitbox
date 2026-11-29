@@ -8,15 +8,29 @@ import { publicContext } from './public-context.ts'
 test('the PostgreSQL stack variant sets a local connection URL and reuses its own snapshot', async () => {
   const c = await publicContext(undefined, ['workload-options'])
   try {
-    const create = async (services?: string[], entrypoint?: string[], template = 'nextjs') => {
-      const response = await c.request('/sandboxes', 'POST', { template, services, entrypoint })
-      expect(response.status, await response.clone().text()).toBe(StatusCodes.CREATED)
+    const create = async (
+      services?: string[],
+      entrypoint?: string[],
+      template = 'nextjs',
+    ) => {
+      const response = await c.request('/sandboxes', 'POST', {
+        template,
+        services,
+        entrypoint,
+      })
+      expect(response.status, await response.clone().text()).toBe(
+        StatusCodes.CREATED,
+      )
       const box = await response.json()
       return c.boxes.record(box.id, 'default')
     }
     const composed = await create(['postgres'])
-    expect(composed.spec.env?.DATABASE_URL).toBe('postgresql://hermitbox@127.0.0.1:5432/postgres')
-    expect((await create(['postgres'])).source_snapshot).toBe(composed.source_snapshot)
+    expect(composed.spec.env?.DATABASE_URL).toBe(
+      'postgresql://hermitbox@127.0.0.1:5432/postgres',
+    )
+    expect((await create(['postgres'])).source_snapshot).toBe(
+      composed.source_snapshot,
+    )
     const custom = await create(['postgres'], ['node', 'custom.mjs'])
     expect(custom.spec.entrypoint).toEqual([
       'node',
@@ -25,7 +39,9 @@ test('the PostgreSQL stack variant sets a local connection URL and reuses its ow
       'custom.mjs',
     ])
     const list = await (await c.request('/templates')).json()
-    const variant = list.templates.find((row: { name: string }) => row.name === 'nextjs+postgres')
+    const variant = list.templates.find(
+      (row: { name: string }) => row.name === 'nextjs+postgres',
+    )
     expect(variant?.id).toBeString()
     for (const template of [variant.name, variant.id]) {
       const fork = await create(undefined, ['node', 'custom.mjs'], template)
@@ -53,7 +69,9 @@ test('a Redis service has its own ready snapshot and wraps the selected app', as
         services,
         entrypoint: ['node', 'app.mjs'],
       })
-      expect(response.status, await response.clone().text()).toBe(StatusCodes.CREATED)
+      expect(response.status, await response.clone().text()).toBe(
+        StatusCodes.CREATED,
+      )
       return c.boxes.record((await response.json()).id, 'default')
     }
     const cache = await create(['redis'])
@@ -64,7 +82,9 @@ test('a Redis service has its own ready snapshot and wraps the selected app', as
       'node',
       'app.mjs',
     ])
-    expect((await create(['redis'])).source_snapshot).toBe(cache.source_snapshot)
+    expect((await create(['redis'])).source_snapshot).toBe(
+      cache.source_snapshot,
+    )
     const database = await create(['postgres'])
     expect(database.source_snapshot).not.toBe(cache.source_snapshot)
     expect(database.spec.env?.REDIS_URL).toBeUndefined()
@@ -82,7 +102,9 @@ test('standalone databases retain their service when the project overrides its a
     ]) {
       const request = { template, entrypoint: ['node', 'custom.mjs'] }
       const response = await c.request('/sandboxes', 'POST', request)
-      expect(response.status, await response.clone().text()).toBe(StatusCodes.CREATED)
+      expect(response.status, await response.clone().text()).toBe(
+        StatusCodes.CREATED,
+      )
       const record = await c.boxes.record((await response.json()).id, 'default')
       expect(record.spec.entrypoint).toEqual([
         'node',
@@ -90,7 +112,10 @@ test('standalone databases retain their service when the project overrides its a
         'node',
         'custom.mjs',
       ])
-      const duplicate = await c.request('/sandboxes', 'POST', { ...request, services: ['postgres'] })
+      const duplicate = await c.request('/sandboxes', 'POST', {
+        ...request,
+        services: ['postgres'],
+      })
       expect(duplicate.status).toBe(StatusCodes.UNPROCESSABLE_ENTITY)
     }
   } finally {

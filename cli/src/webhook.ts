@@ -12,7 +12,9 @@ export async function webhook(args: string[]) {
     })
   }
   if (verb === 'ls') return http.request('/v1/webhooks')
-  if (verb === 'rm' && id) return http.request(`/v1/webhooks/${encodeURIComponent(id)}`, 'DELETE')
-  if (verb === 'deadletters' && id) return http.request(`/v1/webhooks/${encodeURIComponent(id)}/deadletters`)
+  if (verb === 'rm' && id)
+    return http.request(`/v1/webhooks/${encodeURIComponent(id)}`, 'DELETE')
+  if (verb === 'deadletters' && id)
+    return http.request(`/v1/webhooks/${encodeURIComponent(id)}/deadletters`)
   throw new Error('webhook create|ls|rm|deadletters')
 }

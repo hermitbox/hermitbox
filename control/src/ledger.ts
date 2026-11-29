@@ -115,7 +115,12 @@ export async function nextEpoch(q: Queryable, key: string): Promise<number> {
   return Number(row?.next ?? 1)
 }
 
-async function endHistory(q: Queryable, key: string, epoch: number, reason: string): Promise<void> {
+async function endHistory(
+  q: Queryable,
+  key: string,
+  epoch: number,
+  reason: string,
+): Promise<void> {
   await q.execute(sql`
     UPDATE fleet_placement_history SET ended_at = now(), end_reason = ${reason}
     WHERE workload = ${key} AND epoch = ${epoch} AND ended_at IS NULL`)
@@ -145,7 +150,10 @@ export async function rehome(
           sent_digest = NULL, move_requested_at = NULL, move_to = NULL, updated_at = now()
         WHERE workload = ${row.workload} AND epoch = ${row.epoch} RETURNING *`,
   )
-  if (moved === null) throw new StaleHandle('The placement changed while a new home was chosen for it')
+  if (moved === null)
+    throw new StaleHandle(
+      'The placement changed while a new home was chosen for it',
+    )
   await endHistory(t, row.workload, Number(row.epoch), why.ended)
   await t.execute(sql`
     INSERT INTO fleet_placement_history (workload, epoch, node_id, reason)
@@ -201,7 +209,11 @@ export async function place(
 }
 
 /** A destroyed server's placement, in the caller's transaction: its epoch ended, its row gone. */
-export async function remove(t: Queryable, key: string, epoch: number): Promise<void> {
+export async function remove(
+  t: Queryable,
+  key: string,
+  epoch: number,
+): Promise<void> {
   await endHistory(t, key, epoch, 'destroyed')
   await t.execute(sql`DELETE FROM fleet_placements WHERE workload = ${key}`)
 }
@@ -221,12 +233,15 @@ export class Ledger {
     const node = await getNode(this.#db, id)
     if (node === null) throw new Error(`No node ${id}`)
     if (node.lifecycle === 'lost') throw hostLost()
-    if (node.lifecycle === 'retired') throw new Error(`Node ${node.name} is retired`)
+    if (node.lifecycle === 'retired')
+      throw new Error(`Node ${node.name} is retired`)
     return node
   }
 
   /** The placement a handle names, which must still be the current one. */
-  async current(handle: RuntimeHandle): Promise<{ ref: FleetRef; row: PlacementRow; node: NodeRow }> {
+  async current(
+    handle: RuntimeHandle,
+  ): Promise<{ ref: FleetRef; row: PlacementRow; node: NodeRow }> {
     const ref = decodeHandle(handle)
     const row = await placementOf(this.#db, ref.key)
     if (row === null) throw new Error(`Nothing is placed for ${ref.key}`)
@@ -234,13 +249,20 @@ export class Ledger {
     if (row.state === 'released' || row.node_id === null)
       throw new Error("This server's data rests in the archive store.")
     if (Number(row.epoch) !== ref.epoch || row.node_id !== ref.node)
-      throw new StaleHandle(`This handle is for epoch ${ref.epoch}; the server is at ${row.epoch}`)
+      throw new StaleHandle(
+        `This handle is for epoch ${ref.epoch}; the server is at ${row.epoch}`,
+      )
     return { ref, row, node: await this.nodeOf(row.node_id) }
   }
 
   handleOf(
-    row: Pick<ObservedRow, 'workload' | 'node_id' | 'epoch' | 'region_key' | 'ports' | 'handle'> &
-      Partial<Pick<ObservedRow, 'node_name' | 'edge_host' | 'control_host' | 'state'>>,
+    row: Pick<
+      ObservedRow,
+      'workload' | 'node_id' | 'epoch' | 'region_key' | 'ports' | 'handle'
+    > &
+      Partial<
+        Pick<ObservedRow, 'node_name' | 'edge_host' | 'control_host' | 'state'>
+      >,
     agent?: import('./wire.ts').AgentView | null,
   ): RuntimeHandle {
     if (agent === undefined && row.handle !== null && row.state !== 'placing') {
@@ -275,7 +297,8 @@ export class Ledger {
     return this.#db.transaction(async (t) => {
       const row = await placementOf(t, key, true)
       if (row !== null) {
-        if (row.state !== 'released') throw new Error(`The fleet holds ${key} already (${row.state})`)
+        if (row.state !== 'released')
+          throw new Error(`The fleet holds ${key} already (${row.state})`)
         return encodeHandle({
           deployment: this.#deployment,
           key,
@@ -327,10 +350,17 @@ export class Ledger {
     view: WorkloadView,
     sent: { digest: string; deferred: boolean } | null = null,
   ): Promise<RuntimeHandle> {
-    const ports = Object.fromEntries(view.ports.map((p) => [p.name, p.hostPort]))
+    const ports = Object.fromEntries(
+      view.ports.map((p) => [p.name, p.hostPort]),
+    )
     return this.#db.transaction(async (t) => {
       const row = await placementOf(t, key, true)
-      if (row === null || Number(row.epoch) !== epoch || row.node_id !== node.id || row.state === 'released')
+      if (
+        row === null ||
+        Number(row.epoch) !== epoch ||
+        row.node_id !== node.id ||
+        row.state === 'released'
+      )
         throw new StaleHandle('The placement changed while it was being made')
       const handle = this.handleOf(
         {
@@ -367,7 +397,12 @@ export class Ledger {
   }
 
   /** A first placement its node refused for room: undone, as one never made is (`placement.abandoned`). */
-  async undoRefused(key: string, epoch: number, nodeId: string, code: string): Promise<void> {
+  async undoRefused(
+    key: string,
+    epoch: number,
+    nodeId: string,
+    code: string,
+  ): Promise<void> {
     await this.#db.transaction(async (t) => {
       const gone = await exec(
         t,
@@ -386,7 +421,12 @@ export class Ledger {
   }
 
   /** The placement rests: no node, its epoch ended, under the handle `released` names it by. */
-  async release(key: string, epoch: number, nodeId: string | null, released: string): Promise<void> {
+  async release(
+    key: string,
+    epoch: number,
+    nodeId: string | null,
+    released: string,
+  ): Promise<void> {
     await this.#db.transaction(async (t) => {
       await t.execute(sql`
         UPDATE fleet_placements SET state = 'released', node_id = NULL, handle = ${released}, completing = NULL,
@@ -405,7 +445,11 @@ export class Ledger {
    * server's next relocation, which the caller asks the application for: the application stops,
    * snapshots and restarts it around the move as it does for every move.
    */
-  async requestMove(sandboxId: string, to: string | null, by: string): Promise<void> {
+  async requestMove(
+    sandboxId: string,
+    to: string | null,
+    by: string,
+  ): Promise<void> {
     const moved = await exec(
       this.#db,
       sql`UPDATE fleet_placements SET move_requested_at = now(), move_to = ${to}, updated_at = now()

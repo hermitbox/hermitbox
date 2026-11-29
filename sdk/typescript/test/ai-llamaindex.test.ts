@@ -14,18 +14,30 @@ test('LlamaIndex returns the selected sandbox file to the model', async () => {
     cwd: 'project',
     allow: ['sandbox_read', 'sandbox_write'],
   })
-  expect(tools.map((item: { metadata: { name: string } }) => item.metadata.name)).toEqual(['sandbox_read'])
+  expect(
+    tools.map((item: { metadata: { name: string } }) => item.metadata.name),
+  ).toEqual(['sandbox_read'])
   const model = new MockLLM({ responseMessage: 'Ready.', timeBetweenToken: 0 })
   const turns = spyOn(model, 'chat')
   Object.defineProperty(model.options, 'mockToolCallResponse', {
     get: () =>
       turns.mock.calls.length === 1
-        ? { toolCalls: [{ name: 'sandbox_read', input: { path: 'notes.txt' }, id: 'read-1' }] }
+        ? {
+            toolCalls: [
+              {
+                name: 'sandbox_read',
+                input: { path: 'notes.txt' },
+                id: 'read-1',
+              },
+            ],
+          }
         : undefined,
   })
   const result = await readProject(model, box)
   expect(result.data.result).toBe('Ready.')
   expect(turns.mock.calls).toHaveLength(2)
-  expect(JSON.stringify(turns.mock.calls[1]?.[0].messages)).toContain('Green build')
+  expect(JSON.stringify(turns.mock.calls[1]?.[0].messages)).toContain(
+    'Green build',
+  )
   expect(paths).toEqual(['project/notes.txt'])
 })

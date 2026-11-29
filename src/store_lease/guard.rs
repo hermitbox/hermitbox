@@ -17,11 +17,16 @@ const WATCHDOGS: &str = "hermitboxd-watchdogs";
 // A short check interval also notices CLOCK_BOOTTIME advancing across host suspension.
 pub(crate) const STEP: Duration = Duration::from_millis(50);
 pub(crate) fn boot_ms() -> io::Result<u64> {
-    let value = rustix::time::clock_gettime_dynamic(rustix::time::DynamicClockId::Boottime).map_err(io::Error::from)?;
-    Ok((value.tv_sec.max(0) as u64).saturating_mul(1000) + (value.tv_nsec.max(0) as u64) / 1_000_000)
+    let value = rustix::time::clock_gettime_dynamic(rustix::time::DynamicClockId::Boottime)
+        .map_err(io::Error::from)?;
+    Ok((value.tv_sec.max(0) as u64).saturating_mul(1000)
+        + (value.tv_nsec.max(0) as u64) / 1_000_000)
 }
 pub(crate) fn relative(id: &str, epoch: u64) -> String {
-    format!("{LEASES}/{}", hex::encode(Sha256::digest(format!("{id}:{epoch}"))))
+    format!(
+        "{LEASES}/{}",
+        hex::encode(Sha256::digest(format!("{id}:{epoch}")))
+    )
 }
 pub(crate) fn docker_parent(id: &str, epoch: u64) -> String {
     format!("/{}", relative(id, epoch))
@@ -62,7 +67,8 @@ impl Guard {
             .args([
                 "lease-watchdog",
                 "--group",
-                path.to_str().ok_or_else(|| io::Error::other("cgroup path"))?,
+                path.to_str()
+                    .ok_or_else(|| io::Error::other("cgroup path"))?,
                 "--deadline",
                 &deadline.to_string(),
             ])
@@ -71,14 +77,23 @@ impl Guard {
             .stderr(Stdio::inherit())
             .spawn()?;
         let input = child.stdin.take();
-        let output = child.stdout.take().ok_or_else(|| io::Error::other("watchdog output"))?;
+        let output = child
+            .stdout
+            .take()
+            .ok_or_else(|| io::Error::other("watchdog output"))?;
         let (send, recv) = mpsc::channel();
         std::thread::spawn(move || {
             let mut line = String::new();
             let answer = BufReader::new(output).read_line(&mut line).map(|_| line);
             let _ = send.send(answer);
         });
-        if recv.recv_timeout(Duration::from_secs(2)).ok().and_then(Result::ok).as_deref() != Some("ready\n") {
+        if recv
+            .recv_timeout(Duration::from_secs(2))
+            .ok()
+            .and_then(Result::ok)
+            .as_deref()
+            != Some("ready\n")
+        {
             drop(input);
             let _ = fence_group(&path);
             let _ = child.kill();
@@ -91,13 +106,24 @@ impl Guard {
             return Err(io::Error::other("watchdog lease ended before readiness"));
         }
         fs::write(path.join("cgroup.freeze"), "0")?;
-        Ok(Self { child: Some(child), input, path })
+        Ok(Self {
+            child: Some(child),
+            input,
+            path,
+        })
     }
     pub(crate) fn alive(&mut self) -> bool {
-        self.child.as_mut().is_some_and(|child| matches!(child.try_wait(), Ok(None)))
+        self.child
+            .as_mut()
+            .is_some_and(|child| matches!(child.try_wait(), Ok(None)))
     }
     pub(crate) fn renew(&mut self, deadline: u64) -> io::Result<()> {
-        writeln!(self.input.as_mut().ok_or_else(|| io::Error::other("closed watchdog"))?, "{deadline}")
+        writeln!(
+            self.input
+                .as_mut()
+                .ok_or_else(|| io::Error::other("closed watchdog"))?,
+            "{deadline}"
+        )
     }
     pub(crate) fn fence(&mut self) -> io::Result<()> {
         self.input.take();
@@ -132,10 +158,17 @@ pub fn run(path: &Path, deadline: u64) -> io::Result<()> {
         return Err(io::Error::other("invalid lease cgroup"));
     }
     // Move before readiness: systemd killing hermitboxd's service cgroup cannot kill this watchdog.
-    fs::write(Path::new(ROOT).join(WATCHDOGS).join("cgroup.procs"), std::process::id().to_string())?;
+    fs::write(
+        Path::new(ROOT).join(WATCHDOGS).join("cgroup.procs"),
+        std::process::id().to_string(),
+    )?;
     // Open both controls before admitting any start; missing cgroup.kill is a hard refusal.
-    let _kill: File = OpenOptions::new().write(true).open(path.join("cgroup.kill"))?;
-    let _freeze: File = OpenOptions::new().write(true).open(path.join("cgroup.freeze"))?;
+    let _kill: File = OpenOptions::new()
+        .write(true)
+        .open(path.join("cgroup.kill"))?;
+    let _freeze: File = OpenOptions::new()
+        .write(true)
+        .open(path.join("cgroup.freeze"))?;
     // Serialize reuse across daemon processes. A predecessor must finish its terminal freeze
     // before this process can announce readiness and let the parent unfreeze the subtree.
     let locks = Path::new("/run/hermitboxd-leases");
@@ -147,7 +180,12 @@ pub fn run(path: &Path, deadline: u64) -> io::Result<()> {
         .create(true)
         .truncate(false)
         .mode(0o600)
-        .open(locks.join(path.file_name().ok_or_else(|| io::Error::other("lease group name"))?))?;
+        .open(
+            locks.join(
+                path.file_name()
+                    .ok_or_else(|| io::Error::other("lease group name"))?,
+            ),
+        )?;
     lock.lock()?;
     let (send, recv) = mpsc::channel();
     std::thread::spawn(move || {
@@ -173,7 +211,11 @@ pub fn run(path: &Path, deadline: u64) -> io::Result<()> {
         }
     }
     let result = fence_group(path);
-    eprintln!("store-lease self-fence: cgroup={} bootMs={}", path.display(), boot_ms().unwrap_or_default());
+    eprintln!(
+        "store-lease self-fence: cgroup={} bootMs={}",
+        path.display(),
+        boot_ms().unwrap_or_default()
+    );
     result
 }
 #[cfg(test)]
@@ -183,8 +225,14 @@ mod tests {
     fn fence_attempts_both_controls_and_leaves_parent_frozen() {
         let dir = tempfile::tempdir().unwrap();
         fence_group(dir.path()).unwrap();
-        assert_eq!(fs::read_to_string(dir.path().join("cgroup.freeze")).unwrap(), "1");
-        assert_eq!(fs::read_to_string(dir.path().join("cgroup.kill")).unwrap(), "1");
+        assert_eq!(
+            fs::read_to_string(dir.path().join("cgroup.freeze")).unwrap(),
+            "1"
+        );
+        assert_eq!(
+            fs::read_to_string(dir.path().join("cgroup.kill")).unwrap(),
+            "1"
+        );
         assert_eq!(relative("one", 1), relative("one", 1));
         assert_ne!(relative("one", 1), relative("one", 2));
     }

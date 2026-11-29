@@ -12,7 +12,13 @@ for (const [name, view] of [
     expect(plan?.name).toBe(name)
     if (!plan?.files) throw new Error('Missing project')
     expect(plan.from).toMatch(/@sha256:[a-f0-9]{64}$/)
-    for (const file of ['index.html', 'package.json', 'package-lock.json', 'AGENTS.md', view])
+    for (const file of [
+      'index.html',
+      'package.json',
+      'package-lock.json',
+      'AGENTS.md',
+      view,
+    ])
       expect(typeof plan.files[file]).toBe('string')
     const manifest = JSON.parse(plan.files['package.json'] as string)
     expect(manifest.scripts.test).toBeString()

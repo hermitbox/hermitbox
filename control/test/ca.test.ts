@@ -8,12 +8,22 @@ import 'reflect-metadata'
 import { describe, expect, test } from 'bun:test'
 import { webcrypto } from 'node:crypto'
 import * as x509 from '@peculiar/x509'
-import { controlPlaneName, endpointName, FleetCa, isClientCertFor, nodeName, pemSha256 } from '../src/ca.ts'
+import {
+  controlPlaneName,
+  endpointName,
+  FleetCa,
+  isClientCertFor,
+  nodeName,
+  pemSha256,
+} from '../src/ca.ts'
 
 const ALG = { name: 'ECDSA', namedCurve: 'P-256', hash: 'SHA-256' }
 
 async function csr(): Promise<string> {
-  const keys = (await webcrypto.subtle.generateKey(ALG, true, ['sign', 'verify'])) as CryptoKeyPair
+  const keys = (await webcrypto.subtle.generateKey(ALG, true, [
+    'sign',
+    'verify',
+  ])) as CryptoKeyPair
   const request = await x509.Pkcs10CertificateRequestGenerator.create({
     name: 'CN=whatever-the-node-says',
     keys,
@@ -41,9 +51,15 @@ describe('the fleet CA', () => {
       }),
     ).toBe(true)
     expect(server.publicKey.rawData).toEqual(client.publicKey.rawData)
-    expect(isClientCertFor(Buffer.from(client.rawData), nodeName('node-1', 'test'))).toBe(true)
-    expect(isClientCertFor(Buffer.from(server.rawData), nodeName('node-1', 'test'))).toBe(false)
-    expect(isClientCertFor(Buffer.from(client.rawData), nodeName('node-2', 'test'))).toBe(false)
+    expect(
+      isClientCertFor(Buffer.from(client.rawData), nodeName('node-1', 'test')),
+    ).toBe(true)
+    expect(
+      isClientCertFor(Buffer.from(server.rawData), nodeName('node-1', 'test')),
+    ).toBe(false)
+    expect(
+      isClientCertFor(Buffer.from(client.rawData), nodeName('node-2', 'test')),
+    ).toBe(false)
     expect(issued.client.sha256).toBe(pemSha256(issued.client.certPem))
   })
 
@@ -51,7 +67,10 @@ describe('the fleet CA', () => {
     const ca = await freshCa()
     const good = await csr()
     // The request's last byte, inside its signature, flipped.
-    const bytes = Buffer.from(good.replace(/-----[^-]+-----/g, '').replace(/\s+/g, ''), 'base64')
+    const bytes = Buffer.from(
+      good.replace(/-----[^-]+-----/g, '').replace(/\s+/g, ''),
+      'base64',
+    )
     bytes[bytes.length - 1] = (bytes[bytes.length - 1] ?? 0) ^ 0x01
     const tampered = `-----BEGIN CERTIFICATE REQUEST-----\n${bytes.toString('base64')}\n-----END CERTIFICATE REQUEST-----\n`
     await expect(ca.issueForNode(tampered, 'n', 'test', 30)).rejects.toThrow()
@@ -69,7 +88,9 @@ describe('the fleet CA', () => {
       }),
     ).toBe(true)
     const other = await FleetCa.generate('other')
-    await expect(FleetCa.fromPem(certPem, other.keyPem)).rejects.toThrow('is not the key')
+    await expect(FleetCa.fromPem(certPem, other.keyPem)).rejects.toThrow(
+      'is not the key',
+    )
   })
 
   test('names the node endpoint by the addresses nodes dial it by', async () => {

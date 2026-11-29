@@ -11,19 +11,34 @@ import type { Sandbox } from '../sdk/typescript/src/index.ts'
 
 const SSH_MARKER = 'native-http-ssh-ready\n'
 
-type Observation = { kind: string; value?: string; input?: Point; button?: Point }
+type Observation = {
+  kind: string
+  value?: string
+  input?: Point
+  button?: Point
+}
 type Point = { x: number; y: number }
 type Context = {
   make: () => Promise<Sandbox>
   png: (bytes: Uint8Array | undefined) => void
-  python: (box: Sandbox, kind: string, env?: Record<string, string>) => Promise<void>
-  command: (argv: string[], env: Record<string, string | undefined>) => Promise<string>
+  python: (
+    box: Sandbox,
+    kind: string,
+    env?: Record<string, string>,
+  ) => Promise<void>
+  command: (
+    argv: string[],
+    env: Record<string, string | undefined>,
+  ) => Promise<string>
   cli: string
 }
 async function until(check: () => boolean) {
   const deadline = performance.now() + 30 * SECOND_MS
   while (!check()) {
-    assert(performance.now() < deadline, 'Installed desktop application observation deadline')
+    assert(
+      performance.now() < deadline,
+      'Installed desktop application observation deadline',
+    )
     await pause(SECOND_MS / 50)
   }
 }
@@ -50,8 +65,12 @@ async function novnc(box: Sandbox) {
       clearTimeout(timer)
       stream.close()
       try {
-        const data = event.data instanceof Blob ? await event.data.arrayBuffer() : event.data
-        const banner = typeof data === 'string' ? data : new TextDecoder().decode(data)
+        const data =
+          event.data instanceof Blob
+            ? await event.data.arrayBuffer()
+            : event.data
+        const banner =
+          typeof data === 'string' ? data : new TextDecoder().decode(data)
         assert(banner.startsWith('RFB '))
         resolve()
       } catch (error) {
@@ -64,7 +83,11 @@ export async function nativeSshCommand(box: Sandbox, sleep = false) {
   await box.write('ssh-marker', SSH_MARKER)
   const access = await box.ssh()
   try {
-    assert.equal(access.transport, 'websocket', 'The user preset must use its HTTP-only edge')
+    assert.equal(
+      access.transport,
+      'websocket',
+      'The user preset must use its HTTP-only edge',
+    )
     assert(!JSON.stringify(access).includes('PRIVATE KEY'))
     if (sleep) {
       await box.sleep()
@@ -79,16 +102,24 @@ export async function nativeSshCommand(box: Sandbox, sleep = false) {
 }
 export async function interactiveAcceptance(context: Context) {
   const observations: Observation[] = []
-  const html = readFileSync('agent/tests/fixtures/desktop-application.html', 'utf8')
+  const html = readFileSync(
+    'agent/tests/fixtures/desktop-application.html',
+    'utf8',
+  )
   const application = Bun.serve({
     hostname: '127.0.0.1',
     port: 0,
     async fetch(request) {
-      if (new URL(request.url).pathname === '/observe' && request.method === 'POST') {
+      if (
+        new URL(request.url).pathname === '/observe' &&
+        request.method === 'POST'
+      ) {
         observations.push((await request.json()) as Observation)
         return new Response(null, { status: StatusCodes.NO_CONTENT })
       }
-      return new Response(html, { headers: { 'content-type': 'text/html; charset=utf-8' } })
+      return new Response(html, {
+        headers: { 'content-type': 'text/html; charset=utf-8' },
+      })
     },
   })
   const box = await context.make()
@@ -105,15 +136,22 @@ export async function interactiveAcceptance(context: Context) {
     await box.desktop.click(geometry.button.x, geometry.button.y)
     await until(
       () =>
-        observations.some((event) => event.kind === 'type' && event.value === 'TypeScript native desktop') &&
-        observations.some((event) => event.kind === 'click'),
+        observations.some(
+          (event) =>
+            event.kind === 'type' &&
+            event.value === 'TypeScript native desktop',
+        ) && observations.some((event) => event.kind === 'click'),
     )
     await novnc(box)
-    await context.python(box, 'native-desktop', { HERMITBOX_DESKTOP_POINTS: JSON.stringify(geometry) })
+    await context.python(box, 'native-desktop', {
+      HERMITBOX_DESKTOP_POINTS: JSON.stringify(geometry),
+    })
     for (const mode of ['sync', 'async']) {
       await until(() =>
         observations.some(
-          (event) => event.kind === 'type' && event.value === `Python ${mode} native desktop`,
+          (event) =>
+            event.kind === 'type' &&
+            event.value === `Python ${mode} native desktop`,
         ),
       )
     }

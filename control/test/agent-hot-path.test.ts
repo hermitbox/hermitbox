@@ -18,14 +18,17 @@ test('run, start, terminal, files and expose issue zero control queries after to
       queries++
     },
   })
-  const made = (await (await c.request('/sandboxes', 'POST', { image: 'alpine:3.22' })).json()) as {
+  const made = (await (
+    await c.request('/sandboxes', 'POST', { image: 'alpine:3.22' })
+  ).json()) as {
     id: string
   }
   const peer = agentContext(made.id)
   c.agents.localOrigin = peer.url.slice(0, peer.url.indexOf('/sandboxes/'))
   try {
     const row = await c.boxes.record(made.id)
-    if (!row.handle || !peer.route.agent) throw new Error('Missing fixture placement')
+    if (!row.handle || !peer.route.agent)
+      throw new Error('Missing fixture placement')
     const ref = decodeHandle(row.handle)
     const handle = encodeHandle({ ...ref, agent: peer.route.agent.manifest })
     await c.db.execute(
@@ -42,7 +45,8 @@ test('run, start, terminal, files and expose issue zero control queries after to
       url: 'http://control.test',
       key: c.credential.key,
       fetch: (async (input, init) => {
-        if (new URL(String(input)).hostname !== 'control.test') return fetch(input, init)
+        if (new URL(String(input)).hostname !== 'control.test')
+          return fetch(input, init)
         controlCalls++
         const response = await c.app.request(String(input), init)
         // Only the ephemeral edge port differs from the deployed hostname/port 80.

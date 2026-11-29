@@ -23,7 +23,12 @@ import { publicContext } from './public-context.ts'
 type Context = Awaited<ReturnType<typeof publicContext>>
 
 /** A lease row and its reserved address, as registration writes them, without the agent round trip. */
-async function lease(c: Context, sandbox: string, range: readonly [number, number], epochOffset = 0) {
+async function lease(
+  c: Context,
+  sandbox: string,
+  range: readonly [number, number],
+  epochOffset = 0,
+) {
   const box = await c.boxes.record(sandbox, 'default')
   if (!box.handle) throw new Error('Sandbox has no handle')
   const ref = decodeHandle(box.handle),
@@ -40,9 +45,9 @@ async function lease(c: Context, sandbox: string, range: readonly [number, numbe
     audience: 'public',
     front: 'port',
   }
-  const assigned = (await addresses(c.db, sandbox, [port], 'sandboxes.test', range)).find(
-    (a) => a.name === port.name,
-  )
+  const assigned = (
+    await addresses(c.db, sandbox, [port], 'sandboxes.test', range)
+  ).find((a) => a.name === port.name)
   if (!assigned) throw new Error('SSH address was not allocated')
   return { id, publicPort: assigned.public_port }
 }
@@ -50,20 +55,31 @@ async function lease(c: Context, sandbox: string, range: readonly [number, numbe
 test('an expired or older-epoch SSH lease frees its public port after quarantine', async () => {
   const c = await publicContext()
   try {
-    const made = await c.request('/sandboxes', 'POST', { image: 'alpine:3.22', idle: 60 })
+    const made = await c.request('/sandboxes', 'POST', {
+      image: 'alpine:3.22',
+      idle: 60,
+    })
     expect(made.status).toBe(StatusCodes.CREATED)
     const { id: sandbox } = (await made.json()) as { id: string }
     const range: readonly [number, number] = [20000, 20001]
     const expired = await lease(c, sandbox, range),
       obsolete = await lease(c, sandbox, range, -1)
-    expect([expired.publicPort, obsolete.publicPort].sort()).toEqual([20000, 20001])
-    await c.db.execute(sql`UPDATE sandbox_ssh SET expires_at=now() WHERE id=${expired.id}`)
-    expect(await sshRoutes(c.db, await c.boxes.record(sandbox, 'default'))).toEqual([])
+    expect([expired.publicPort, obsolete.publicPort].sort()).toEqual([
+      20000, 20001,
+    ])
+    await c.db.execute(
+      sql`UPDATE sandbox_ssh SET expires_at=now() WHERE id=${expired.id}`,
+    )
+    expect(
+      await sshRoutes(c.db, await c.boxes.record(sandbox, 'default')),
+    ).toEqual([])
     const retired = await rows<{ name: string }>(
       c.db,
       sql`SELECT name FROM edge_addresses WHERE sandbox=${sandbox} AND retired_at IS NOT NULL ORDER BY name`,
     )
-    expect(retired.map((r) => r.name).sort()).toEqual([`ssh-${expired.id}`, `ssh-${obsolete.id}`].sort())
+    expect(retired.map((r) => r.name).sort()).toEqual(
+      [`ssh-${expired.id}`, `ssh-${obsolete.id}`].sort(),
+    )
     // The ports stay quarantined until the cleanup's ten minutes have passed.
     await expect(lease(c, sandbox, range)).rejects.toThrow('exhausted')
     await c.db.execute(
@@ -71,7 +87,9 @@ test('an expired or older-epoch SSH lease frees its public port after quarantine
     )
     const next = await lease(c, sandbox, range)
     expect(range).toContain(next.publicPort)
-    expect(await sshRoutes(c.db, await c.boxes.record(sandbox, 'default'))).toHaveLength(1)
+    expect(
+      await sshRoutes(c.db, await c.boxes.record(sandbox, 'default')),
+    ).toHaveLength(1)
   } finally {
     await c.close()
   }
@@ -88,7 +106,9 @@ test('a user port named like an SSH address keeps its route beside a lease', asy
     expect(made.status).toBe(StatusCodes.CREATED)
     const { id: sandbox } = (await made.json()) as { id: string }
     const held = await lease(c, sandbox, [20000, 20100])
-    const listed = (await new EdgeService(c.db, c.boxes, 'sandboxes.test').routes()).routes
+    const listed = (
+      await new EdgeService(c.db, c.boxes, 'sandboxes.test').routes()
+    ).routes
       .filter((r) => r.sandbox === sandbox)
       .map((r) => ({ id: r.id, ssh: Boolean(r.ssh) }))
     expect(listed).toHaveLength(2)
@@ -115,7 +135,18 @@ async function checkRegistration(acknowledged: boolean) {
   let server: ReturnType<typeof Bun.serve> | undefined
   try {
     const generated = Bun.spawn(
-      ['ssh-keygen', '-q', '-t', 'ed25519', '-N', '', '-C', '', '-f', join(directory, 'host')],
+      [
+        'ssh-keygen',
+        '-q',
+        '-t',
+        'ed25519',
+        '-N',
+        '',
+        '-C',
+        '',
+        '-f',
+        join(directory, 'host'),
+      ],
       {
         stdout: 'pipe',
         stderr: 'pipe',
@@ -123,7 +154,10 @@ async function checkRegistration(acknowledged: boolean) {
     )
     expect(await generated.exited).toBe(0)
     const hostKey = (await readFile(join(directory, 'host.pub'), 'utf8')).trim()
-    const made = await c.request('/sandboxes', 'POST', { image: 'alpine:3.22', idle: 60 })
+    const made = await c.request('/sandboxes', 'POST', {
+      image: 'alpine:3.22',
+      idle: 60,
+    })
     expect(made.status).toBe(StatusCodes.CREATED)
     const box = (await made.json()) as { id: string }
     const peer = c.peers.get(box.id)
@@ -140,7 +174,8 @@ async function checkRegistration(acknowledged: boolean) {
           return new Response(null, { status: StatusCodes.UNAUTHORIZED })
         const path = new URL(request.url).pathname
         calls.push(`${request.method} ${path}`)
-        if (path.endsWith('/_hermitbox/health')) return Response.json({ status: 'ok' })
+        if (path.endsWith('/_hermitbox/health'))
+          return Response.json({ status: 'ok' })
         if (path.endsWith(`/_hermitbox/ssh/${id}`))
           return Response.json({
             id,
@@ -159,13 +194,24 @@ async function checkRegistration(acknowledged: boolean) {
     })
     c.agents.localOrigin = server.url.origin
     const service = new NativeSsh(c.db, c.boxes, c.agents, 'sandboxes.test')
-    const edge = new EdgeService(c.db, c.boxes, 'sandboxes.test', undefined, c.agents)
-    await expect(service.register(box.id, 'default', { id }, 'http://[::1]:8080')).rejects.toThrow(
-      'SSH transport',
+    const edge = new EdgeService(
+      c.db,
+      c.boxes,
+      'sandboxes.test',
+      undefined,
+      c.agents,
     )
-    expect(await sshRoutes(c.db, await c.boxes.record(box.id, 'default'))).toHaveLength(0)
+    await expect(
+      service.register(box.id, 'default', { id }, 'http://[::1]:8080'),
+    ).rejects.toThrow('SSH transport')
+    expect(
+      await sshRoutes(c.db, await c.boxes.record(box.id, 'default')),
+    ).toHaveLength(0)
     const prior = await edge.routes(true)
-    await sawEdge(c.db, 'ssh-registration', prior.version, [SSH_TCP_FEATURE, SSH_WEBSOCKET_FEATURE])
+    await sawEdge(c.db, 'ssh-registration', prior.version, [
+      SSH_TCP_FEATURE,
+      SSH_WEBSOCKET_FEATURE,
+    ])
     const locked = Promise.withResolvers<void>(),
       release = Promise.withResolvers<void>(),
       polling = Promise.withResolvers<void>()
@@ -182,13 +228,21 @@ async function checkRegistration(acknowledged: boolean) {
     reachedRouteLock = undefined
     let issued = false
     const registration = service
-      .register(box.id, 'default', { id }, `http://[::1]:8080/v1/sandboxes/${box.id}/ssh`)
+      .register(
+        box.id,
+        'default',
+        { id },
+        `http://[::1]:8080/v1/sandboxes/${box.id}/ssh`,
+      )
       .then((lease) => {
         issued = true
         return lease
       })
     for (let attempt = 0; attempt < 100; attempt++) {
-      if ((await sshRoutes(c.db, await c.boxes.record(box.id, 'default'))).length) break
+      if (
+        (await sshRoutes(c.db, await c.boxes.record(box.id, 'default'))).length
+      )
+        break
       await Bun.sleep(SECOND_MS / 100)
     }
     release.resolve()
@@ -198,7 +252,10 @@ async function checkRegistration(acknowledged: boolean) {
     expect(issued).toBe(false)
     const listed = await edge.routes(true)
     expect(listed.version).toBeGreaterThan(prior.version)
-    await sawEdge(c.db, 'ssh-registration', prior.version, [SSH_TCP_FEATURE, SSH_WEBSOCKET_FEATURE])
+    await sawEdge(c.db, 'ssh-registration', prior.version, [
+      SSH_TCP_FEATURE,
+      SSH_WEBSOCKET_FEATURE,
+    ])
     await Bun.sleep(SECOND_MS / 20)
     expect(issued).toBe(false)
     // This raw front joined after registration and has not applied the route.
@@ -209,7 +266,9 @@ async function checkRegistration(acknowledged: boolean) {
       expect(await outcome).toMatchObject({
         message: 'The live SSH transport disappeared during registration',
       })
-      expect(await sshRoutes(c.db, await c.boxes.record(box.id, 'default'))).toEqual([])
+      expect(
+        await sshRoutes(c.db, await c.boxes.record(box.id, 'default')),
+      ).toEqual([])
       expect(
         await rows(
           c.db,
@@ -220,20 +279,33 @@ async function checkRegistration(acknowledged: boolean) {
       ).toEqual([{ revoked: true, retired: true }])
       return
     }
-    await sawEdge(c.db, 'ssh-registration', listed.version, [SSH_WEBSOCKET_FEATURE])
+    await sawEdge(c.db, 'ssh-registration', listed.version, [
+      SSH_WEBSOCKET_FEATURE,
+    ])
     const lease = await registration
     expect(lease.transport).toBe('websocket')
     expect(lease.host).toBe('::1')
     expect(lease.hostKey).toBe(hostKey)
-    expect((await sshRoutes(c.db, await c.boxes.record(box.id, 'default')))[0]?.ssh).toEqual({
+    expect(
+      (await sshRoutes(c.db, await c.boxes.record(box.id, 'default')))[0]?.ssh,
+    ).toEqual({
       targetPort: 2222,
       session: id,
     })
-    expect(calls.some((call) => call.endsWith(`/_hermitbox/ssh/${id}`))).toBe(true)
+    expect(calls.some((call) => call.endsWith(`/_hermitbox/ssh/${id}`))).toBe(
+      true,
+    )
     await service.revoke(box.id, 'default', 'http://[::1]:8080')
-    expect(await sshRoutes(c.db, await c.boxes.record(box.id, 'default'))).toEqual([])
+    expect(
+      await sshRoutes(c.db, await c.boxes.record(box.id, 'default')),
+    ).toEqual([])
     await expect(
-      service.register(box.id, 'default', { id, key: 'private-key-not-accepted' }, 'http://[::1]:8080'),
+      service.register(
+        box.id,
+        'default',
+        { id, key: 'private-key-not-accepted' },
+        'http://[::1]:8080',
+      ),
     ).rejects.toThrow()
   } finally {
     releaseRouteLock?.()

@@ -27,7 +27,11 @@ fn process_policy_is_enforced_or_compute_is_refused() {
         .args(["restricted", "/bin/sh", "-c", "printf allowed > permitted; cat permitted; if [ -f /etc/mime.types ]; then cat /etc/mime.types >/dev/null || exit 1; fi; if cat \"$1\" 2>/dev/null; then exit 1; fi; if unshare -Ur true 2>/dev/null; then exit 1; fi", "sh", secret.to_str().unwrap()])
         .current_dir(data.path()).env(POLICY_ENV, serde_json::to_string(&policy).unwrap()).output().unwrap();
     if hermitbox_agent::process_capabilities::probe().filesystem {
-        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
         assert_eq!(output.stdout, b"allowed");
     } else {
         assert!(!output.status.success());
@@ -48,7 +52,11 @@ fn network_off_denies_connections_without_another_namespace() {
     let output = Command::new(env!("CARGO_BIN_EXE_hermitbox-agent"))
         .args(["network-off", "/usr/bin/python3", "-c", "import socket,sys\ntry: socket.create_connection(('127.0.0.1',int(sys.argv[1])))\nexcept PermissionError: print('filtered')\nelse: raise AssertionError('network escaped')", &address.port().to_string()])
         .output().unwrap();
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
     assert_eq!(output.stdout, b"filtered\n");
 }
 
@@ -79,6 +87,10 @@ print('protected')
         .process_group(0)
         .output()
         .unwrap();
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
     assert_eq!(output.stdout, b"protected\n");
 }

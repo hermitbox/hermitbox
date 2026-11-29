@@ -26,7 +26,8 @@ for (const expiry of ['project', 'builder'] as const) {
           sql`
           SELECT state,internal,quota_running FROM sandboxes WHERE id=${id} AND project='default'`,
         )
-      const create = () => c.request('/sandboxes', 'POST', { template: 'nextjs' })
+      const create = () =>
+        c.request('/sandboxes', 'POST', { template: 'nextjs' })
       let original = ''
       c.nodes.once(/^POST \/v1\/workloads\/[^/]+\/exec$/, async (answer) => {
         const result = await answer()
@@ -43,19 +44,32 @@ for (const expiry of ['project', 'builder'] as const) {
       })
 
       const refused = await create()
-      expect(refused.status).toBe(expiry === 'project' ? StatusCodes.FORBIDDEN : StatusCodes.GONE)
-      expect(await state(original)).toEqual({ state: 'stopped', internal: true, quota_running: false })
+      expect(refused.status).toBe(
+        expiry === 'project' ? StatusCodes.FORBIDDEN : StatusCodes.GONE,
+      )
+      expect(await state(original)).toEqual({
+        state: 'stopped',
+        internal: true,
+        quota_running: false,
+      })
       expect(await copy()).toMatchObject({ snapshot: null, error: 'not_ready' })
-      if (expiry === 'project') await projects.set('default', { expiresAt: null })
+      if (expiry === 'project')
+        await projects.set('default', { expiresAt: null })
 
       const retried = await create()
-      expect(retried.status, await retried.clone().text()).toBe(StatusCodes.CREATED)
+      expect(retried.status, await retried.clone().text()).toBe(
+        StatusCodes.CREATED,
+      )
       const ready = await copy()
       if (!ready) throw Error('Missing ready template copy')
       expect(ready.snapshot).toBeString()
       expect(ready.error).toBeNull()
       if (expiry === 'builder') expect(ready.sandbox).not.toBe(original)
-      expect(await state(original)).toEqual({ state: 'stopped', internal: true, quota_running: false })
+      expect(await state(original)).toEqual({
+        state: 'stopped',
+        internal: true,
+        quota_running: false,
+      })
       const fork = await retried.json()
       expect(
         await one(

@@ -16,7 +16,8 @@ test('the OpenAI runner sends the bound file result to its next model turn', asy
       const url = new URL(String(input))
       if (url.pathname === '/v1/sandboxes/openai')
         return Response.json({ id: 'openai', state: 'sleeping', endpoints: [] })
-      if (url.pathname !== '/v1/sandboxes/openai/data/content') throw new Error('Unexpected sandbox request')
+      if (url.pathname !== '/v1/sandboxes/openai/data/content')
+        throw new Error('Unexpected sandbox request')
       requested.push(url.searchParams.get('path') ?? '')
       return new Response('The failing package is widgets.')
     }) as typeof fetch,
@@ -46,7 +47,9 @@ test('the OpenAI runner sends the bound file result to its next model turn', asy
           ],
         }
       }
-      expect(JSON.stringify(request.input)).toContain('The failing package is widgets.')
+      expect(JSON.stringify(request.input)).toContain(
+        'The failing package is widgets.',
+      )
       return {
         usage: new Usage(),
         output: [
@@ -63,9 +66,16 @@ test('the OpenAI runner sends the bound file result to its next model turn', asy
       throw new Error('Unexpected streaming request')
     },
   }
-  expect(tools.map((tool: { name: string }) => tool.name)).toEqual(['sandbox_read'])
-  const listTool = hermitboxTools(box).find((tool: { name: string }) => tool.name === 'sandbox_list_files')
-  expect(listTool.parameters).toMatchObject({ required: [], additionalProperties: false })
+  expect(tools.map((tool: { name: string }) => tool.name)).toEqual([
+    'sandbox_read',
+  ])
+  const listTool = hermitboxTools(box).find(
+    (tool: { name: string }) => tool.name === 'sandbox_list_files',
+  )
+  expect(listTool.parameters).toMatchObject({
+    required: [],
+    additionalProperties: false,
+  })
   const result = await readProject(model, box)
   expect(turns).toBe(2)
   expect(result.finalOutput).toBe('Report ready.')

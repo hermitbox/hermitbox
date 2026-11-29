@@ -29,7 +29,9 @@ fn pinned<T>(name: &str, form: Form, expected: &T)
 where
     T: Serialize + DeserializeOwned + PartialEq + std::fmt::Debug,
 {
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(name);
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures")
+        .join(name);
     let encoded = match form {
         Form::File => serde_json::to_string_pretty(expected),
         Form::Label => serde_json::to_string(expected),
@@ -39,13 +41,16 @@ where
         std::fs::write(&path, &encoded).unwrap();
     }
     let fixture = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{name}: {e}"));
-    let decoded: T = serde_json::from_str(&fixture).unwrap_or_else(|e| panic!("invalid fixture {name}: {e}"));
+    let decoded: T =
+        serde_json::from_str(&fixture).unwrap_or_else(|e| panic!("invalid fixture {name}: {e}"));
     assert_eq!(decoded, *expected, "{name} decoded to unexpected values");
     assert_eq!(encoded, fixture, "encoded bytes differ from {name}");
 }
 
 fn spec(value: serde_json::Value) -> SpecRecord {
-    serde_json::from_value::<WorkloadSpec>(value).unwrap().record()
+    serde_json::from_value::<WorkloadSpec>(value)
+        .unwrap()
+        .record()
 }
 
 /// Every field a request may leave out set, none to its default.
@@ -78,12 +83,23 @@ fn minimal_spec() -> SpecRecord {
     }))
 }
 
-const MINIMAL_DIGEST: &str = "sha256:431a570aeec3f8f524675d78c950fe9d389976be51319d54a8b131aad0a1415b";
+const MINIMAL_DIGEST: &str =
+    "sha256:431a570aeec3f8f524675d78c950fe9d389976be51319d54a8b131aad0a1415b";
 
 fn full_ports() -> Vec<AllocatedPort> {
     vec![
-        AllocatedPort { name: "game".into(), protocol: Proto::Tcp, container_port: 25565, host_port: 42017 },
-        AllocatedPort { name: "voice".into(), protocol: Proto::Udp, container_port: 24454, host_port: 42018 },
+        AllocatedPort {
+            name: "game".into(),
+            protocol: Proto::Tcp,
+            container_port: 25565,
+            host_port: 42017,
+        },
+        AllocatedPort {
+            name: "voice".into(),
+            protocol: Proto::Udp,
+            container_port: 24454,
+            host_port: 42018,
+        },
     ]
 }
 
@@ -103,7 +119,9 @@ fn a_workload_record_with_every_field_set() {
         spec_digest: FULL_DIGEST.into(),
         ports: full_ports(),
         container_name: "blockly-staging-0b6f1f2e-6a47-4c9a-9a39-2f4ac7e51f10".into(),
-        container_id: Some("9f2c4be1d8a07e35c6b1f04a92d7e8c3b5a1f6e2d9c84b07a3e5f1c2d6b8a9e4".into()),
+        container_id: Some(
+            "9f2c4be1d8a07e35c6b1f04a92d7e8c3b5a1f6e2d9c84b07a3e5f1c2d6b8a9e4".into(),
+        ),
         epoch: Some(7),
         superseded_by: Some(8),
         stop_requested_at: Some("2026-10-06T09:12:44.512305117Z".into()),
@@ -113,7 +131,11 @@ fn a_workload_record_with_every_field_set() {
         updated_at: "2026-10-06T09:12:44.512305117Z".into(),
     };
     pinned("workload-full.json", Form::File, &record);
-    assert_eq!(record.spec.digest(), record.spec_digest, "the digest stored is the one this build computes");
+    assert_eq!(
+        record.spec.digest(),
+        record.spec_digest,
+        "the digest stored is the one this build computes"
+    );
 }
 
 #[test]
@@ -138,7 +160,11 @@ fn a_workload_record_with_nothing_optional() {
         updated_at: "2026-10-01T08:00:03.104772391Z".into(),
     };
     pinned("workload-minimal.json", Form::File, &record);
-    assert_eq!(record.spec.digest(), record.spec_digest, "the digest stored is the one this build computes");
+    assert_eq!(
+        record.spec.digest(),
+        record.spec_digest,
+        "the digest stored is the one this build computes"
+    );
 }
 
 #[test]
@@ -162,8 +188,16 @@ fn a_snapshot_description() {
 #[test]
 fn ports_resting_in_quarantine() {
     let ports = vec![
-        RestingPort { protocol: Proto::Tcp, port: 42003, released_at_unix: 1_791_277_964 },
-        RestingPort { protocol: Proto::Udp, port: 42004, released_at_unix: 1_791_277_964 },
+        RestingPort {
+            protocol: Proto::Tcp,
+            port: 42003,
+            released_at_unix: 1_791_277_964,
+        },
+        RestingPort {
+            protocol: Proto::Udp,
+            port: 42004,
+            released_at_unix: 1_791_277_964,
+        },
     ];
     pinned("ports.json", Form::File, &ports);
 }
@@ -209,5 +243,9 @@ fn the_record_a_container_carries_in_its_label() {
         created_at: "2026-10-01T08:00:03.104772391Z".into(),
     };
     pinned("label-record.json", Form::Label, &label);
-    assert_eq!(label.spec.digest(), label.spec_digest, "the digest stored is the one this build computes");
+    assert_eq!(
+        label.spec.digest(),
+        label.spec_digest,
+        "the digest stored is the one this build computes"
+    );
 }

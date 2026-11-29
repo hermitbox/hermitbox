@@ -19,27 +19,50 @@ impl DockerRuntime {
         live: Option<tokio::sync::mpsc::Sender<LogChunk>>,
     ) -> Result<ExecOutput, RuntimeError> {
         let policy = self.rootless_exec_policy(container).await?;
-        let container = policy.as_ref().map_or(container, |policy| policy.container.as_str());
-        let identity = quick("inspect exec identity", self.docker()?.inspect_container(container, None))
-            .await?
-            .id
-            .ok_or_else(|| RuntimeError::Other("exec target has no immutable identity".into()))?;
+        let container = policy
+            .as_ref()
+            .map_or(container, |policy| policy.container.as_str());
+        let identity = quick(
+            "inspect exec identity",
+            self.docker()?.inspect_container(container, None),
+        )
+        .await?
+        .id
+        .ok_or_else(|| RuntimeError::Other("exec target has no immutable identity".into()))?;
         let container = identity.as_str();
         let setup = self.starts.lock(container).await;
         let prepared = prepare(self, container, command, timeout).await?;
         let timeout = prepared.timeout;
-        let created = quick("create exec", self.docker()?.create_exec(container, prepared.options())).await?;
+        let created = quick(
+            "create exec",
+            self.docker()?.create_exec(container, prepared.options()),
+        )
+        .await?;
         let exec_id = created.id;
         let docker = self.docker()?;
         if let Some(session) = prepared.session(self, container)? {
             // gVisor's exec is seen to its end, and judged, by its completion (exec_completion.rs).
-            let owned =
-                super::exec_completion::Owned { docker, exec_id, session, setup, limit: timeout, max_output, live };
+            let owned = super::exec_completion::Owned {
+                docker,
+                exec_id,
+                session,
+                setup,
+                limit: timeout,
+                max_output,
+                live,
+            };
             return owned.run().await;
         }
         let started = quick(
             "start exec",
-            docker.start_exec(&exec_id, Some(StartExecOptions { detach: false, tty: false, output_capacity: None })),
+            docker.start_exec(
+                &exec_id,
+                Some(StartExecOptions {
+                    detach: false,
+                    tty: false,
+                    output_capacity: None,
+                }),
+            ),
         )
         .await?;
         let StartExecResults::Attached { mut output, input } = started else {
@@ -64,10 +87,15 @@ impl DockerRuntime {
                 // Under gVisor the exec's processes live in its own kernel, so a host pid names
                 // none of them; that path is never taken there.
                 if self.oci_runtime.is_some() {
-                    return Err(RuntimeError::Other(super::gvisor::EXEC_TIMEOUT_PROBLEM.into()));
+                    return Err(RuntimeError::Other(
+                        super::gvisor::EXEC_TIMEOUT_PROBLEM.into(),
+                    ));
                 }
                 if let Some((pid, container)) = self.exec_pid(&exec_id).await {
-                    result.killed = self.kill_expired_exec(pid, &container, policy.as_ref()).await? > 0;
+                    result.killed = self
+                        .kill_expired_exec(pid, &container, policy.as_ref())
+                        .await?
+                        > 0;
                 }
             }
         }
@@ -108,20 +136,33 @@ impl DockerRuntime {
             return Ok(termination::kill_exec_tree(pid, container));
         };
         if policy.container != container || policy.init.pid == pid || !policy.init.alive() {
-            return Err(RuntimeError::Other("exec-timeout refused an unverified process identity".into()));
+            return Err(RuntimeError::Other(
+                "exec-timeout refused an unverified process identity".into(),
+            ));
         }
         tokio::time::timeout(Duration::from_secs(2), self.kill_rootless_exec(pid, policy))
             .await
-            .map_err(|_| RuntimeError::Timeout("exec-timeout process termination was not confirmed".into()))?
+            .map_err(|_| {
+                RuntimeError::Timeout("exec-timeout process termination was not confirmed".into())
+            })?
     }
 
-    async fn kill_rootless_exec(&self, pid: i32, policy: &RootlessExec) -> Result<usize, RuntimeError> {
-        let root = termination::Held::capture(pid)
-            .ok_or_else(|| RuntimeError::Other("exec-timeout process is no longer identifiable".into()))?;
+    async fn kill_rootless_exec(
+        &self,
+        pid: i32,
+        policy: &RootlessExec,
+    ) -> Result<usize, RuntimeError> {
+        let root = termination::Held::capture(pid).ok_or_else(|| {
+            RuntimeError::Other("exec-timeout process is no longer identifiable".into())
+        })?;
         let mut held = BTreeMap::from([(pid, root)]);
         loop {
             if !held[&pid].alive() {
-                return Ok(held.values_mut().map(termination::Held::kill).filter(|killed| *killed).count());
+                return Ok(held
+                    .values_mut()
+                    .map(termination::Held::kill)
+                    .filter(|killed| *killed)
+                    .count());
             }
             let current = termination::process_tree(pid);
             for target in &current {
@@ -142,7 +183,9 @@ impl DockerRuntime {
                 ));
             }
             if !held.get_mut(&pid).expect("captured exec root").freeze() {
-                return Err(RuntimeError::Other("exec-timeout could not stop its process".into()));
+                return Err(RuntimeError::Other(
+                    "exec-timeout could not stop its process".into(),
+                ));
             }
             for (target, process) in &mut held {
                 if *target != pid && allowed.contains(target) {
@@ -150,9 +193,16 @@ impl DockerRuntime {
                 }
             }
             let current = termination::process_tree(pid);
-            if current.iter().all(|target| held.get(target).is_some_and(termination::Held::stopped)) {
+            if current
+                .iter()
+                .all(|target| held.get(target).is_some_and(termination::Held::stopped))
+            {
                 let mut root = held.remove(&pid).expect("captured exec root");
-                let children = held.values_mut().map(termination::Held::kill).filter(|killed| *killed).count();
+                let children = held
+                    .values_mut()
+                    .map(termination::Held::kill)
+                    .filter(|killed| *killed)
+                    .count();
                 return Ok(children + usize::from(root.kill()));
             }
             tokio::task::yield_now().await;
@@ -208,37 +258,55 @@ async fn prepare(
     command: &[String],
     timeout: Duration,
 ) -> Result<Prepared, RuntimeError> {
-    let inspect = quick("inspect exec bootstrap", runtime.docker()?.inspect_container(container, None)).await?;
+    let inspect = quick(
+        "inspect exec bootstrap",
+        runtime.docker()?.inspect_container(container, None),
+    )
+    .await?;
     let mounts = inspect.mounts.unwrap_or_default();
     let injected = mounts.iter().find(|mount| {
-        mount.destination.as_deref() == Some(hermitbox_agent::contract::BINARY_PATH) && mount.rw == Some(false)
+        mount.destination.as_deref() == Some(hermitbox_agent::contract::BINARY_PATH)
+            && mount.rw == Some(false)
     });
     let mut prepared = Prepared {
         command: command.to_vec(),
         timeout,
         authenticated: false,
         environment: Vec::new(),
-        start: inspect.state.and_then(|state| parse_time(state.started_at.as_deref())),
+        start: inspect
+            .state
+            .and_then(|state| parse_time(state.started_at.as_deref())),
     };
     let Some(injected) = injected else {
         return Ok(prepared);
     };
     let config = inspect.config.unwrap_or_default();
     let labels = config.labels.unwrap_or_default();
-    let version = labels.get(crate::labels::LABEL_EXEC_COMPLETION).and_then(|version| version.parse::<u16>().ok());
+    let version = labels
+        .get(crate::labels::LABEL_EXEC_COMPLETION)
+        .and_then(|version| version.parse::<u16>().ok());
     if version.is_none_or(|version| version < hermitbox_agent::exec_completion::VERSION) {
         return Err(RuntimeError::Other("exec-timeout and exec-bootstrap-secret-protection are unavailable: this injected agent does not support authenticated cleanup; recreate the sandbox with a current agent".into()));
     }
     if runtime.oci_runtime.is_some()
-        && !injected.source.as_deref().is_some_and(|source| super::exec_agent::protected(std::path::Path::new(source)))
+        && !injected
+            .source
+            .as_deref()
+            .is_some_and(|source| super::exec_agent::protected(std::path::Path::new(source)))
     {
         return Err(RuntimeError::Other("exec-timeout is unavailable: the injected agent is readable before execution; recreate the sandbox with a protected agent".into()));
     }
     if runtime.oci_runtime.is_some() {
-        let source = injected.source.as_deref().expect("protected source was checked");
-        if !crate::runtime::agent_metadata::query(std::path::Path::new(source)).await.is_some_and(|capabilities| {
-            capabilities.exec_completion_version >= hermitbox_agent::exec_completion::VERSION
-        }) {
+        let source = injected
+            .source
+            .as_deref()
+            .expect("protected source was checked");
+        if !crate::runtime::agent_metadata::query(std::path::Path::new(source))
+            .await
+            .is_some_and(|capabilities| {
+                capabilities.exec_completion_version >= hermitbox_agent::exec_completion::VERSION
+            })
+        {
             return Err(RuntimeError::Other(
                 "exec-timeout is unavailable: the actual protected agent lacks authenticated cleanup".into(),
             ));
@@ -261,16 +329,25 @@ async fn prepare(
     prepared.command = vec![hermitbox_agent::contract::BINARY_PATH.into()];
     if runtime.oci_runtime.is_some() {
         if prepared.start.is_none() {
-            return Err(RuntimeError::Other("exec-timeout cannot identify this sandbox start".into()));
+            return Err(RuntimeError::Other(
+                "exec-timeout cannot identify this sandbox start".into(),
+            ));
         }
         prepared.authenticated = true;
         prepared.timeout += DEADLINE_GRACE;
-        prepared.command.extend([hermitbox_agent::exec_deadline::MODE.into(), timeout.as_millis().to_string()]);
+        prepared.command.extend([
+            hermitbox_agent::exec_deadline::MODE.into(),
+            timeout.as_millis().to_string(),
+        ]);
     } else {
-        prepared.command.push(hermitbox_agent::exec_deadline::CLEAN_MODE.into());
+        prepared
+            .command
+            .push(hermitbox_agent::exec_deadline::CLEAN_MODE.into());
     }
     if let Some(secret) = secret {
-        prepared.command.extend(["--secret-env".into(), secret.clone()]);
+        prepared
+            .command
+            .extend(["--secret-env".into(), secret.clone()]);
     }
     prepared.command.push("--".into());
     prepared.command.extend(command.iter().cloned());
@@ -311,7 +388,10 @@ mod tests {
                     id: Some("legacy".into()),
                     config: Some(bollard::models::ContainerConfig {
                         labels: Some(if forged {
-                            HashMap::from([(crate::labels::LABEL_EXEC_COMPLETION.into(), "1".into())])
+                            HashMap::from([(
+                                crate::labels::LABEL_EXEC_COMPLETION.into(),
+                                "1".into(),
+                            )])
                         } else {
                             HashMap::new()
                         }),
@@ -337,9 +417,20 @@ mod tests {
         *runtime.info.lock().unwrap() = Some(RuntimeInfo::default());
         for forged in [false, true] {
             spoof.store(forged, Ordering::SeqCst);
-            let error =
-                runtime.exec_command("legacy", &["true".into()], Duration::from_secs(1), 1024, None).await.unwrap_err();
-            assert!(error.to_string().contains("unavailable"), "legacy and forged-label mounts are refused");
+            let error = runtime
+                .exec_command(
+                    "legacy",
+                    &["true".into()],
+                    Duration::from_secs(1),
+                    1024,
+                    None,
+                )
+                .await
+                .unwrap_err();
+            assert!(
+                error.to_string().contains("unavailable"),
+                "legacy and forged-label mounts are refused"
+            );
         }
         assert_eq!(writes.load(Ordering::SeqCst), 0);
         server.abort();
@@ -365,7 +456,10 @@ mod tests {
                                 crate::labels::LABEL_EXEC_COMPLETION.into(),
                                 hermitbox_agent::exec_completion::VERSION.to_string(),
                             ),
-                            (hermitbox_agent::contract::KEY_LABEL.into(), "CUSTOM_BOOTSTRAP".into()),
+                            (
+                                hermitbox_agent::contract::KEY_LABEL.into(),
+                                "CUSTOM_BOOTSTRAP".into(),
+                            ),
                         ])),
                         env: Some(vec![
                             format!("{hidden}={opaque}"),
@@ -385,14 +479,22 @@ mod tests {
         }));
         let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
         let runtime = DockerRuntime::new(&path).unwrap();
-        let prepared = prepare(&runtime, "owned", &["true".into()], Duration::from_secs(1)).await.unwrap();
+        let prepared = prepare(&runtime, "owned", &["true".into()], Duration::from_secs(1))
+            .await
+            .unwrap();
         assert!(prepared.environment == vec![format!("{prefix}="), "CUSTOM_BOOTSTRAP=".into()]);
         assert!(
-            !prepared.environment.iter().any(|entry| entry.contains(&material)),
+            !prepared
+                .environment
+                .iter()
+                .any(|entry| entry.contains(&material)),
             "bootstrap material never reaches exec creation"
         );
         assert!(
-            !prepared.environment.iter().any(|entry| entry.starts_with("ORDINARY_FIXTURE=")),
+            !prepared
+                .environment
+                .iter()
+                .any(|entry| entry.starts_with("ORDINARY_FIXTURE=")),
             "ordinary variables retain Docker's original environment"
         );
         server.abort();

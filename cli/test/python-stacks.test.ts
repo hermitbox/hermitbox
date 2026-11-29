@@ -46,16 +46,28 @@ test('the Python starter checks the app itself when an HTTP proxy answers succes
   })
   try {
     const check = template.preview.check.map((arg) =>
-      arg.replace(`127.0.0.1:${template.preview!.port}`, `127.0.0.1:${app.port}`),
+      arg.replace(
+        `127.0.0.1:${template.preview!.port}`,
+        `127.0.0.1:${app.port}`,
+      ),
     )
     const url = proxy.url.href
     const process = Bun.spawn(check, {
-      env: { ...Bun.env, HTTP_PROXY: url, http_proxy: url, NO_PROXY: '', no_proxy: '' },
+      env: {
+        ...Bun.env,
+        HTTP_PROXY: url,
+        http_proxy: url,
+        NO_PROXY: '',
+        no_proxy: '',
+      },
       stdout: 'ignore',
       stderr: 'pipe',
       signal: AbortSignal.timeout(5000),
     })
-    expect(await process.exited, await new Response(process.stderr).text()).toBe(0)
+    expect(
+      await process.exited,
+      await new Response(process.stderr).text(),
+    ).toBe(0)
     expect(requests).toBe(1)
     expect(forwarded).toBe(0)
   } finally {

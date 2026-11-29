@@ -16,7 +16,11 @@ import nodeSchema from '../../openapi/node-reads.openapi.json'
 import { HOUR_MS, MINUTE_MS, SECOND_MS } from './durations.ts'
 import { guarantees } from './guarantees.ts'
 import { engineTier, nodeFeature } from './isolation.ts'
-import { CONFIRM_DELETE_HEADER, type NodeAddress, type NodeClient } from './node-client.ts'
+import {
+  CONFIRM_DELETE_HEADER,
+  type NodeAddress,
+  type NodeClient,
+} from './node-client.ts'
 import type { NodeRow } from './registry.ts'
 import type { RuntimeSpec } from './runtime-model.ts'
 import type {
@@ -55,44 +59,66 @@ const WAKE_PUT_MS = 2 * MINUTE_MS
 const POLL_MS = 5 * SECOND_MS
 
 /** A node as the runtime dials it. */
-type Dialled = Pick<NodeRow, 'id' | 'api_address'> & Partial<Pick<NodeRow, 'features'>>
+type Dialled = Pick<NodeRow, 'id' | 'api_address'> &
+  Partial<Pick<NodeRow, 'features'>>
 
 export const address = (node: Dialled): NodeAddress => ({
   id: node.id,
   apiAddress: node.api_address,
 })
 
-function toWorkloadSpec(spec: RuntimeSpec, features: readonly string[]): WorkloadSpec {
+function toWorkloadSpec(
+  spec: RuntimeSpec,
+  features: readonly string[],
+): WorkloadSpec {
   requireWorkloadFeatures(spec, features)
-  const { cpuReservationMillis, allowUnenforcedMemory, ...resources } = spec.resources
+  const { cpuReservationMillis, allowUnenforcedMemory, ...resources } =
+    spec.resources
   let memoryAcceptance = allowUnenforcedMemory
   if (
     engineTier(spec.isolation) &&
-    features.includes(nodeSchema['x-hermitbox-resources'].unenforcedMemoryFeature)
+    features.includes(
+      nodeSchema['x-hermitbox-resources'].unenforcedMemoryFeature,
+    )
   ) {
     const enforced = guarantees(features, spec.isolation)
-    if (spec.resourceDefaults?.memory && !enforced['memory-limit'] && memoryAcceptance == null)
+    if (
+      spec.resourceDefaults?.memory &&
+      !enforced['memory-limit'] &&
+      memoryAcceptance == null
+    )
       memoryAcceptance = true
-    if (spec.resourceDefaults?.cpu && !enforced['cpu-limit']) delete resources.cpuMillis
+    if (spec.resourceDefaults?.cpu && !enforced['cpu-limit'])
+      delete resources.cpuMillis
   }
   return {
     image: spec.image,
     ...(spec.isolation ? { isolation: spec.isolation } : {}),
-    ...(features.includes(nodeSchema['x-hermitbox-resources'].nativeBrowserPolicyFeature) &&
-    spec.require?.includes('browser-sandbox')
+    ...(features.includes(
+      nodeSchema['x-hermitbox-resources'].nativeBrowserPolicyFeature,
+    ) && spec.require?.includes('browser-sandbox')
       ? { requireBrowserSandbox: true }
       : {}),
     ...(spec.packages ? { packages: [...spec.packages] } : {}),
     ...(spec.agent ? { agent: spec.agent, sparePorts: spec.sparePorts } : {}),
-    ...(nodeFeature(features, nodeSchema['x-hermitbox-network'].policyFeature, spec.isolation) && spec.network
+    ...(nodeFeature(
+      features,
+      nodeSchema['x-hermitbox-network'].policyFeature,
+      spec.isolation,
+    ) && spec.network
       ? { network: spec.network }
       : {}),
-    ...(features.includes('workload-options') && spec.workdir ? { workdir: spec.workdir } : {}),
-    ...(features.includes('workload-options') && spec.user ? { user: spec.user } : {}),
+    ...(features.includes('workload-options') && spec.workdir
+      ? { workdir: spec.workdir }
+      : {}),
+    ...(features.includes('workload-options') && spec.user
+      ? { user: spec.user }
+      : {}),
     ...(nodeFeature(features, 'egress-hostnames', spec.isolation) && spec.egress
       ? { egress: spec.egress }
       : {}),
-    ...(nodeFeature(features, 'egress-addresses', spec.isolation) && spec.egressAddresses
+    ...(nodeFeature(features, 'egress-addresses', spec.isolation) &&
+    spec.egressAddresses
       ? { egressAddresses: spec.egressAddresses }
       : {}),
     ...(spec.entrypoint ? { entrypoint: [...spec.entrypoint] } : {}),
@@ -100,8 +126,9 @@ function toWorkloadSpec(spec: RuntimeSpec, features: readonly string[]): Workloa
     secrets: { ...spec.secrets },
     resources: {
       ...resources,
-      ...(features.includes(nodeSchema['x-hermitbox-resources'].unenforcedMemoryFeature) &&
-      memoryAcceptance != null
+      ...(features.includes(
+        nodeSchema['x-hermitbox-resources'].unenforcedMemoryFeature,
+      ) && memoryAcceptance != null
         ? { allowUnenforcedMemory: memoryAcceptance }
         : {}),
       ...(features.includes('cpu-reservation') && cpuReservationMillis != null
@@ -126,7 +153,8 @@ function toWorkloadSpec(spec: RuntimeSpec, features: readonly string[]): Workloa
     // lease.
     restart:
       spec.restart ??
-      (nodeSchema.components.schemas.WorkloadSpec.properties.restart.default as WorkloadSpec['restart']),
+      (nodeSchema.components.schemas.WorkloadSpec.properties.restart
+        .default as WorkloadSpec['restart']),
     labels: { ...spec.labels },
     // A change that names the same, sent to a suspended copy, waits for its next boot (`deferred`).
     ...(spec.resumesOn === undefined ? {} : { resumesOn: spec.resumesOn }),
@@ -138,16 +166,25 @@ export class WorkloadApi {
 
   constructor(
     nodes: Pick<NodeClient, 'call'>,
-    readonly beforeStart?: (nodeId: string, workload: string, epoch: number) => Promise<void>,
+    readonly beforeStart?: (
+      nodeId: string,
+      workload: string,
+      epoch: number,
+    ) => Promise<void>,
   ) {
     this.#nodes = nodes
   }
 
   /** The node's copy of the workload, as it is now; `poll` for a read asked again until a deadline. */
   view(node: Dialled, key: string, poll = false): Promise<WorkloadView> {
-    return this.#nodes.call<WorkloadView>(address(node), 'GET', `/v1/workloads/${key}`, {
-      ...(poll ? { timeoutMs: POLL_MS } : {}),
-    })
+    return this.#nodes.call<WorkloadView>(
+      address(node),
+      'GET',
+      `/v1/workloads/${key}`,
+      {
+        ...(poll ? { timeoutMs: POLL_MS } : {}),
+      },
+    )
   }
 
   /**
@@ -161,12 +198,21 @@ export class WorkloadApi {
     epoch: number,
     options: { wake?: boolean; ifMatch?: string | null } = {},
   ): Promise<EnsureResponse> {
-    return this.#nodes.call<EnsureResponse>(address(node), 'PUT', `/v1/workloads/${key}`, {
-      body: toWorkloadSpec(spec, node.features ?? []),
-      epoch,
-      ...(options.ifMatch ? { headers: { 'if-match': `"${options.ifMatch}"` } } : {}),
-      timeoutMs: options.wake ? spec.stop.timeoutSeconds * SECOND_MS + WAKE_PUT_MS : FIRST_PUT_MS,
-    })
+    return this.#nodes.call<EnsureResponse>(
+      address(node),
+      'PUT',
+      `/v1/workloads/${key}`,
+      {
+        body: toWorkloadSpec(spec, node.features ?? []),
+        epoch,
+        ...(options.ifMatch
+          ? { headers: { 'if-match': `"${options.ifMatch}"` } }
+          : {}),
+        timeoutMs: options.wake
+          ? spec.stop.timeoutSeconds * SECOND_MS + WAKE_PUT_MS
+          : FIRST_PUT_MS,
+      },
+    )
   }
 
   /** A power command; `wake` for a start that wakes the copy, resumed or booted. */
@@ -178,10 +224,16 @@ export class WorkloadApi {
     wake = false,
   ): Promise<PowerResponse> {
     if (verb === 'start') await this.beforeStart?.(node.id, key, epoch)
-    return this.#nodes.call<PowerResponse>(address(node), 'POST', `/v1/workloads/${key}/${verb}`, {
-      epoch,
-      timeoutMs: verb === 'stop' ? TEARDOWN_MS : wake ? WAKE_START_MS : MINUTE_MS,
-    })
+    return this.#nodes.call<PowerResponse>(
+      address(node),
+      'POST',
+      `/v1/workloads/${key}/${verb}`,
+      {
+        epoch,
+        timeoutMs:
+          verb === 'stop' ? TEARDOWN_MS : wake ? WAKE_START_MS : MINUTE_MS,
+      },
+    )
   }
 
   snapshot(
@@ -190,15 +242,25 @@ export class WorkloadApi {
     epoch: number,
     body: { id: string; quiesced: boolean },
   ): Promise<SnapshotResponse> {
-    return this.#nodes.call<SnapshotResponse>(address(node), 'POST', `/v1/workloads/${key}/snapshots`, {
-      body,
-      epoch,
-      timeoutMs: TRANSFER_MS,
-    })
+    return this.#nodes.call<SnapshotResponse>(
+      address(node),
+      'POST',
+      `/v1/workloads/${key}/snapshots`,
+      {
+        body,
+        epoch,
+        timeoutMs: TRANSFER_MS,
+      },
+    )
   }
 
   /** An upload or export of an archive, to where `body` says. */
-  send(node: Dialled, path: string, body: Record<string, unknown>, epoch?: number): Promise<ExportResponse> {
+  send(
+    node: Dialled,
+    path: string,
+    body: Record<string, unknown>,
+    epoch?: number,
+  ): Promise<ExportResponse> {
     return this.#nodes.call<ExportResponse>(address(node), 'POST', path, {
       body,
       ...(epoch === undefined ? {} : { epoch }),
@@ -207,9 +269,14 @@ export class WorkloadApi {
   }
 
   dropSnapshot(node: Dialled, key: string, localId: string): Promise<unknown> {
-    return this.#nodes.call(address(node), 'DELETE', `/v1/workloads/${key}/snapshots/${localId}`, {
-      timeoutMs: TEARDOWN_MS,
-    })
+    return this.#nodes.call(
+      address(node),
+      'DELETE',
+      `/v1/workloads/${key}/snapshots/${localId}`,
+      {
+        timeoutMs: TEARDOWN_MS,
+      },
+    )
   }
 
   restore(
@@ -230,35 +297,67 @@ export class WorkloadApi {
               url: source.url,
               ...(source.sha256 ? { sha256: source.sha256 } : {}),
             }
-    return this.#nodes.call<RestoreResponse>(address(node), 'POST', `/v1/workloads/${key}/restore`, {
-      body,
-      epoch,
-      timeoutMs: TRANSFER_MS,
-    })
+    return this.#nodes.call<RestoreResponse>(
+      address(node),
+      'POST',
+      `/v1/workloads/${key}/restore`,
+      {
+        body,
+        epoch,
+        timeoutMs: TRANSFER_MS,
+      },
+    )
   }
 
   /** Compute goes; the data stays on the node (`retained`). */
-  deleteKeepingData(node: Dialled, key: string, epoch: number): Promise<DeleteResponse> {
-    return this.#nodes.call<DeleteResponse>(address(node), 'DELETE', `/v1/workloads/${key}?data=keep`, {
-      epoch,
-      timeoutMs: TEARDOWN_MS,
-    })
+  deleteKeepingData(
+    node: Dialled,
+    key: string,
+    epoch: number,
+  ): Promise<DeleteResponse> {
+    return this.#nodes.call<DeleteResponse>(
+      address(node),
+      'DELETE',
+      `/v1/workloads/${key}?data=keep`,
+      {
+        epoch,
+        timeoutMs: TEARDOWN_MS,
+      },
+    )
   }
 
   /** Compute and data go, into the node's trash, confirmed by naming the workload again. */
-  deleteWithData(node: Dialled, key: string, epoch: number): Promise<DeleteResponse> {
-    return this.#nodes.call<DeleteResponse>(address(node), 'DELETE', `/v1/workloads/${key}?data=delete`, {
-      epoch,
-      headers: { [CONFIRM_DELETE_HEADER]: key },
-      timeoutMs: TEARDOWN_MS,
-    })
+  deleteWithData(
+    node: Dialled,
+    key: string,
+    epoch: number,
+  ): Promise<DeleteResponse> {
+    return this.#nodes.call<DeleteResponse>(
+      address(node),
+      'DELETE',
+      `/v1/workloads/${key}?data=delete`,
+      {
+        epoch,
+        headers: { [CONFIRM_DELETE_HEADER]: key },
+        timeoutMs: TEARDOWN_MS,
+      },
+    )
   }
 
   /** The workload is at `currentEpoch` elsewhere: an older copy here stops and never runs again. */
-  fence(node: Dialled, key: string, currentEpoch: number): Promise<FenceResponse> {
-    return this.#nodes.call<FenceResponse>(address(node), 'POST', `/v1/workloads/${key}/fence`, {
-      body: { currentEpoch },
-      timeoutMs: TEARDOWN_MS,
-    })
+  fence(
+    node: Dialled,
+    key: string,
+    currentEpoch: number,
+  ): Promise<FenceResponse> {
+    return this.#nodes.call<FenceResponse>(
+      address(node),
+      'POST',
+      `/v1/workloads/${key}/fence`,
+      {
+        body: { currentEpoch },
+        timeoutMs: TEARDOWN_MS,
+      },
+    )
   }
 }

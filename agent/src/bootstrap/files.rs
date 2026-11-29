@@ -17,18 +17,23 @@ fn guest_identity(cid: u32) -> io::Result<()> {
     // get_local_cid(), binding an unprivileged port needs no root-only /dev/vsock open.
     let socket = vsock::VsockListener::bind(&vsock::VsockAddr::new(cid, libc::VMADDR_PORT_ANY))?;
     if socket.local_addr()?.cid() != cid {
-        return Err(io::Error::new(io::ErrorKind::PermissionDenied, "VM file service CID differs from its socket"));
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "VM file service CID differs from its socket",
+        ));
     }
     Ok(())
 }
 
 impl Bootstrap {
     pub(super) async fn serve_files(self) -> Result<i32, Box<dyn std::error::Error>> {
-        let cid = self.vm_cid.ok_or("VM file service is missing its guest CID")?;
+        let cid = self
+            .vm_cid
+            .ok_or("VM file service is missing its guest CID")?;
         guest_identity(cid)?;
         let bindings = self.bindings(false)?;
-        let encoded =
-            crate::process_environment::var(&self.secret_env).map_err(|_| "Agent signing material is missing")?;
+        let encoded = crate::process_environment::var(&self.secret_env)
+            .map_err(|_| "Agent signing material is missing")?;
         let key = SigningKey::from_encoded(&encoded)?;
         let temporary = PathBuf::from("/tmp");
         let agent = Arc::new(Agent {
@@ -47,8 +52,16 @@ impl Bootstrap {
             processes: Processes::new(temporary, self.secret_env),
             ports: Ports::bind_ports(self.sandbox, self.domain, self.port, Vec::new()).await?,
         });
-        let (servers, mut ingress) =
-            serve_http(agent, self.port, &bindings, Some(cid), self.vm_port_base, &[], true).await?;
+        let (servers, mut ingress) = serve_http(
+            agent,
+            self.port,
+            &bindings,
+            Some(cid),
+            self.vm_port_base,
+            &[],
+            true,
+        )
+        .await?;
         let mut term = signal(SignalKind::terminate())?;
         let mut interrupt = signal(SignalKind::interrupt())?;
         let result = tokio::select! {
@@ -70,7 +83,9 @@ mod tests {
     fn file_service_identity_refuses_the_host_before_opening_a_socket() {
         assert_ne!(rustix::process::getppid(), Some(rustix::process::Pid::INIT));
         assert_eq!(
-            guest_identity(tokio_vsock::VMADDR_CID_HOST + 1).unwrap_err().kind(),
+            guest_identity(tokio_vsock::VMADDR_CID_HOST + 1)
+                .unwrap_err()
+                .kind(),
             io::ErrorKind::PermissionDenied
         );
         assert!(guest_identity(tokio_vsock::VMADDR_CID_HOST).is_err());
@@ -101,9 +116,16 @@ mod tests {
         let guest = ["--vm-vsock", "--vm-cid", &cid];
         let args = Bootstrap::try_parse_from(base.into_iter().chain(guest)).unwrap();
         assert!(args.validate_host_policy(false).is_ok());
-        let command = Bootstrap::try_parse_from(base.into_iter().chain(guest).chain(["--", "workload"])).unwrap();
+        let command =
+            Bootstrap::try_parse_from(base.into_iter().chain(guest).chain(["--", "workload"]))
+                .unwrap();
         assert!(command.validate_host_policy(false).is_err());
-        let spares = Bootstrap::try_parse_from(base.into_iter().chain(guest).chain(["--spare-ports", &port])).unwrap();
+        let spares = Bootstrap::try_parse_from(
+            base.into_iter()
+                .chain(guest)
+                .chain(["--spare-ports", &port]),
+        )
+        .unwrap();
         assert!(spares.validate_host_policy(false).is_err());
     }
 }

@@ -5,7 +5,10 @@ import { HERMITBOX_VERSION } from './generated/release.ts'
 import type { Isolation } from './isolation.ts'
 
 export const WELCOME_IMAGE = 'alpine:3.22'
-export function welcomeExamples(origin: string, isolation: Isolation = 'container') {
+export function welcomeExamples(
+  origin: string,
+  isolation: Isolation = 'container',
+) {
   const url = new URL(origin).origin
   const image = isolation === 'container' ? WELCOME_IMAGE : ''
   const shellUrl = `'${url.replaceAll("'", "'\"'\"'")}'`
@@ -44,14 +47,16 @@ with Hermitbox(url=${JSON.stringify(url)}, key=os.environ['HERMITBOX_API_KEY']) 
       id: 'cli',
       title: 'CLI',
       language: 'sh',
-      setup: 'Install the hermitbox CLI. Set HERMITBOX_API_KEY in your environment.',
+      setup:
+        'Install the hermitbox CLI. Set HERMITBOX_API_KEY in your environment.',
       code: `export HERMITBOX_API_URL=${shellUrl}\nhermitbox run${image ? ` --image ${image}` : ''} -- echo hello`,
     },
     {
       id: 'action',
       title: 'GitHub Actions',
       language: 'yaml',
-      setup: 'Add HERMITBOX_API_KEY to repository Actions secrets. Put this step in a workflow job.',
+      setup:
+        'Add HERMITBOX_API_KEY to repository Actions secrets. Put this step in a workflow job.',
       code: `- uses: hermitbox/hermitbox/action@v${HERMITBOX_VERSION}
   with:
     url: ${JSON.stringify(url)}
@@ -66,7 +71,13 @@ with Hermitbox(url=${JSON.stringify(url)}, key=os.environ['HERMITBOX_API_KEY']) 
       setup: `Install hermitbox. Merge this into .mcp.json; launch the agent with HERMITBOX_API_KEY set. Ask it to create a sandbox${image ? ` with image ${image}` : ''} and run echo hello.`,
       code: JSON.stringify(
         {
-          mcpServers: { hermitbox: { command: 'hermitbox', args: ['mcp'], env: { HERMITBOX_API_URL: url } } },
+          mcpServers: {
+            hermitbox: {
+              command: 'hermitbox',
+              args: ['mcp'],
+              env: { HERMITBOX_API_URL: url },
+            },
+          },
         },
         null,
         2,
@@ -76,7 +87,8 @@ with Hermitbox(url=${JSON.stringify(url)}, key=os.environ['HERMITBOX_API_KEY']) 
       id: 'http',
       title: 'Plain HTTP',
       language: 'sh',
-      setup: 'Set HERMITBOX_API_KEY in your environment. This reads your project and its defaults.',
+      setup:
+        'Set HERMITBOX_API_KEY in your environment. This reads your project and its defaults.',
       code: `curl --fail --silent --show-error ${shellUrl}/v1/project \\\n  --header "Authorization: Bearer $HERMITBOX_API_KEY"`,
     },
   ]

@@ -37,7 +37,11 @@ test('SSH framing streams every opaque byte before close', async () => {
     },
   })
   try {
-    const forwarded = sshStream({ url: `ws://127.0.0.1:${server.port}`, protocols: [] }, input, output)
+    const forwarded = sshStream(
+      { url: `ws://127.0.0.1:${server.port}`, protocols: [] },
+      input,
+      output,
+    )
     input.write(bytes)
     await forwarded
     expect(received).toBe(bytes.length)

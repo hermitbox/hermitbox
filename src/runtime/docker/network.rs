@@ -24,14 +24,21 @@ pub(super) async fn internal(
         // is never attached to one. Protected rootless exec ingress attaches no network at all.
         return Ok(());
     }
-    let inspect =
-        quick("inspect internal network", runtime.docker()?.inspect_network(name, None::<InspectNetworkOptions>)).await;
+    let inspect = quick(
+        "inspect internal network",
+        runtime
+            .docker()?
+            .inspect_network(name, None::<InspectNetworkOptions>),
+    )
+    .await;
     match inspect {
         Ok(network) => {
             if enforces_private(&network) {
                 return Ok(());
             }
-            return Err(RuntimeError::Other("The internal network does not enforce host policy".into()));
+            return Err(RuntimeError::Other(
+                "The internal network does not enforce host policy".into(),
+            ));
         }
         Err(RuntimeError::NotFound(_)) => {}
         Err(error) => return Err(error),
@@ -47,13 +54,22 @@ pub(super) async fn internal(
         labels: Some(labels.clone().into_iter().collect()),
         ..Default::default()
     };
-    quick("create internal network", runtime.docker()?.create_network(request)).await?;
+    quick(
+        "create internal network",
+        runtime.docker()?.create_network(request),
+    )
+    .await?;
     Ok(())
 }
 
 fn enforces_private(network: &bollard::models::NetworkInspect) -> bool {
     network.internal == Some(true)
-        && network.options.as_ref().and_then(|options| options.get(ICC_OPTION)).map(String::as_str) == Some("false")
+        && network
+            .options
+            .as_ref()
+            .and_then(|options| options.get(ICC_OPTION))
+            .map(String::as_str)
+            == Some("false")
 }
 
 pub(super) async fn ensure(
@@ -93,14 +109,29 @@ pub(super) async fn ensure(
     }
 }
 
-pub(super) async fn isolated(runtime: &DockerRuntime, name: &str) -> Result<Option<bool>, RuntimeError> {
+pub(super) async fn isolated(
+    runtime: &DockerRuntime,
+    name: &str,
+) -> Result<Option<bool>, RuntimeError> {
     if podman::selected(runtime).await? {
         return podman::isolated(runtime, name).await;
     }
-    match quick("inspect network", runtime.docker()?.inspect_network(name, None::<InspectNetworkOptions>)).await {
-        Ok(network) => {
-            Ok(Some(network.options.unwrap_or_default().get(ICC_OPTION).map(String::as_str) == Some("false")))
-        }
+    match quick(
+        "inspect network",
+        runtime
+            .docker()?
+            .inspect_network(name, None::<InspectNetworkOptions>),
+    )
+    .await
+    {
+        Ok(network) => Ok(Some(
+            network
+                .options
+                .unwrap_or_default()
+                .get(ICC_OPTION)
+                .map(String::as_str)
+                == Some("false"),
+        )),
         Err(RuntimeError::NotFound(_)) => Ok(None),
         Err(e) => Err(e),
     }

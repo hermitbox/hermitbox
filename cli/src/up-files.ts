@@ -3,9 +3,21 @@
 
 /** Atomic installer-owned files and unit environments; credentials are never included in diagnostics. */
 import { randomUUID } from 'node:crypto'
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs'
 import { dirname } from 'node:path'
-export function writeChanged(path: string, contents: string | Uint8Array, mode: number) {
+export function writeChanged(
+  path: string,
+  contents: string | Uint8Array,
+  mode: number,
+) {
   mkdirSync(dirname(path), { recursive: true })
   if (existsSync(path) && readFileSync(path).equals(Buffer.from(contents))) {
     if ((statSync(path).mode & 0o777) !== mode) chmodSync(path, mode)
@@ -31,8 +43,8 @@ export function readEnvironment(path: string): Record<string, string> {
 export const writeEnvironment = (path: string, env: Record<string, string>) =>
   writeChanged(
     path,
-    Object.entries(env)
+    `${Object.entries(env)
       .map(([k, v]) => `${k}=${JSON.stringify(v)}`)
-      .join('\n') + '\n',
+      .join('\n')}\n`,
     0o600,
   )

@@ -53,7 +53,9 @@ export const LIMIT_ENV = Object.fromEntries(
     `HERMITBOX_PROJECT_${key.replace(/[A-Z]/g, (c) => `_${c}`).toUpperCase()}`,
   ]),
 ) as Record<keyof ProjectLimits, string>
-export function projectDefaults(env: Record<string, string | undefined>): ProjectLimits {
+export function projectDefaults(
+  env: Record<string, string | undefined>,
+): ProjectLimits {
   return limitsSchema.parse(
     Object.fromEntries(
       Object.entries(LIMIT_ENV).flatMap(([key, variable]) => {
@@ -73,7 +75,10 @@ export function projectDefaults(env: Record<string, string | undefined>): Projec
     ),
   )
 }
-export function unitsFor(spec: Pick<ProjectSpec, 'resources'>, size: UnitSize = UNIT_DEFAULTS) {
+export function unitsFor(
+  spec: Pick<ProjectSpec, 'resources'>,
+  size: UnitSize = UNIT_DEFAULTS,
+) {
   return Math.max(
     1,
     Math.ceil(spec.resources.memoryMb / size.memoryMb),
@@ -81,7 +86,10 @@ export function unitsFor(spec: Pick<ProjectSpec, 'resources'>, size: UnitSize = 
     Math.ceil((spec.resources.cpuReservationMillis ?? 0) / size.cpuMillis),
   )
 }
-export function unitSpec(spec: ProjectSpec, size: UnitSize = UNIT_DEFAULTS): ProjectSpec {
+export function unitSpec(
+  spec: ProjectSpec,
+  size: UnitSize = UNIT_DEFAULTS,
+): ProjectSpec {
   const units = spec.units ?? unitsFor(spec, size)
   const cpuMillis = units * size.cpuMillis
   return {
@@ -95,17 +103,31 @@ export function unitSpec(spec: ProjectSpec, size: UnitSize = UNIT_DEFAULTS): Pro
         ? {
             // A VM's ceiling is its guest's whole vCPUs: the most its units pay for.
             cpuMillis:
-              spec.isolation === 'vm' ? Math.floor(cpuMillis / VM_CPU_MILLIS) * VM_CPU_MILLIS : cpuMillis,
+              spec.isolation === 'vm'
+                ? Math.floor(cpuMillis / VM_CPU_MILLIS) * VM_CPU_MILLIS
+                : cpuMillis,
           }
         : {}),
     },
   }
 }
-export function freeUnits(node: Pick<NodeSummary, 'capacity' | 'running'>, unit: UnitSize = UNIT_DEFAULTS) {
-  const memory = (node.capacity.allocatableMemoryMb ?? 0) - node.running.memoryMb
+export function freeUnits(
+  node: Pick<NodeSummary, 'capacity' | 'running'>,
+  unit: UnitSize = UNIT_DEFAULTS,
+) {
+  const memory =
+    (node.capacity.allocatableMemoryMb ?? 0) - node.running.memoryMb
   const cpu =
-    (node.capacity.cpus ?? 0) * SECOND_MS - (node.capacity.reservedCpuMillis ?? 0) - node.running.cpuMillis
-  return Math.max(0, Math.min(Math.floor(memory / unit.memoryMb), Math.floor(cpu / unit.cpuMillis)))
+    (node.capacity.cpus ?? 0) * SECOND_MS -
+    (node.capacity.reservedCpuMillis ?? 0) -
+    node.running.cpuMillis
+  return Math.max(
+    0,
+    Math.min(
+      Math.floor(memory / unit.memoryMb),
+      Math.floor(cpu / unit.cpuMillis),
+    ),
+  )
 }
 export class ProjectError extends Error {
   constructor(
@@ -116,10 +138,24 @@ export class ProjectError extends Error {
     super(message)
   }
 }
-export function exceeded(name: keyof ProjectLimits, limit: unknown, current: unknown): never {
-  throw new ProjectError('limit_exceeded', `Project limit ${name} exceeded`, { name, limit, current })
+export function exceeded(
+  name: keyof ProjectLimits,
+  limit: unknown,
+  current: unknown,
+): never {
+  throw new ProjectError('limit_exceeded', `Project limit ${name} exceeded`, {
+    name,
+    limit,
+    current,
+  })
 }
-export function checkLimit(limits: ProjectLimits, name: keyof ProjectLimits, current: number, added = 0) {
+export function checkLimit(
+  limits: ProjectLimits,
+  name: keyof ProjectLimits,
+  current: number,
+  added = 0,
+) {
   const limit = limits[name]
-  if (typeof limit === 'number' && current + added > limit) exceeded(name, limit, current)
+  if (typeof limit === 'number' && current + added > limit)
+    exceeded(name, limit, current)
 }

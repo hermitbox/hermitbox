@@ -3,7 +3,10 @@
 import { expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { hermitboxPortAddress, hermitboxProvider } from '../../sdk/typescript/src/provider.ts'
+import {
+  hermitboxPortAddress,
+  hermitboxProvider,
+} from '../../sdk/typescript/src/provider.ts'
 import { MINUTE_MS, SECOND_MS } from '../src/durations.ts'
 import { runProviderExamples } from '../tools/provider-examples.ts'
 import { agentDeployment } from './agent-context.ts'
@@ -11,7 +14,10 @@ import { ready } from './deployment.ts'
 import { deploymentDiagnostics } from './diagnostics.ts'
 
 const actor = { actorId: 'provider-acceptance', client: () => undefined }
-const httpFixture = readFileSync(new URL('./fixtures/provider-http.cjs', import.meta.url), 'utf8')
+const httpFixture = readFileSync(
+  new URL('./fixtures/provider-http.cjs', import.meta.url),
+  'utf8',
+)
 const webCommand = ['node', '/data/provider-http.cjs', '3000', '0.0.0.0']
 
 test(
@@ -30,13 +36,17 @@ test(
       expect(box.cwd).not.toBe('/data')
       await box.mkdir(`${box.cwd}/work`)
       await box.writeFile(`${box.cwd}/work/hello.txt`, 'process-persistent')
-      expect(await box.exec('cat hello.txt; pwd', { cwd: `${box.cwd}/work` })).toMatchObject({
+      expect(
+        await box.exec('cat hello.txt; pwd', { cwd: `${box.cwd}/work` }),
+      ).toMatchObject({
         exitCode: 0,
         stdout: `process-persistent${box.cwd}/work\n`,
       })
-      expect(new TextDecoder().decode(await box.readFile(`${box.cwd}/work/hello.txt`))).toBe(
-        'process-persistent',
-      )
+      expect(
+        new TextDecoder().decode(
+          await box.readFile(`${box.cwd}/work/hello.txt`),
+        ),
+      ).toBe('process-persistent')
       expect(await box.stat(`${box.cwd}/work`)).toEqual({ isDirectory: true })
       expect(await box.readdir(`${box.cwd}/work`)).toContain('hello.txt')
       await provider.suspend?.(actor, id)
@@ -62,7 +72,10 @@ test(
   'sandbox provider methods, cancellation, streams, persistence and preview',
   async () => {
     expect(ready).toBe(true)
-    const c = await agentDeployment(undefined, { repoImage: 'alpine:hermitbox-browser', localPreviews: true })
+    const c = await agentDeployment(undefined, {
+      repoImage: 'alpine:hermitbox-browser',
+      localPreviews: true,
+    })
     const options = { url: c.d.control.apiUrl, key: c.d.credential.key }
     const provider = hermitboxProvider(options)
     let id: string | undefined
@@ -73,17 +86,22 @@ test(
       if (!box) throw new Error('Created sandbox is absent')
       await box.mkdir('/data/work')
       await box.writeFile('/data/work/kept', 'kept\0bytes\n')
-      expect(new TextDecoder().decode(await box.readFile('/data/work/kept'))).toBe('kept\0bytes\n')
+      expect(
+        new TextDecoder().decode(await box.readFile('/data/work/kept')),
+      ).toBe('kept\0bytes\n')
       expect(await box.stat('/data/work')).toEqual({ isDirectory: true })
       expect(await box.stat('/data/work/kept')).toEqual({ isDirectory: false })
       expect(await box.readdir('/data/work')).toContain('kept')
       expect(await box.exists('/data/work/kept')).toBe(true)
       expect(await box.exists('/data/missing')).toBe(false)
-      const result = await box.exec('printf "$VALUE"; pwd; printf separate >&2; exit 7', {
-        cwd: '/data/work',
-        env: { VALUE: 'environment\n' },
-        timeoutMs: 10 * SECOND_MS,
-      })
+      const result = await box.exec(
+        'printf "$VALUE"; pwd; printf separate >&2; exit 7',
+        {
+          cwd: '/data/work',
+          env: { VALUE: 'environment\n' },
+          timeoutMs: 10 * SECOND_MS,
+        },
+      )
       expect(result).toEqual({
         exitCode: 7,
         timedOut: false,
@@ -92,20 +110,31 @@ test(
       })
       // Only receipt of live output opens the gate: buffering until exit deadlocks this case.
       let gate: Promise<void> | undefined
-      const streamed = await box.exec('echo ready; while [ ! -f go ]; do sleep 0.1; done; echo finished', {
-        cwd: '/data/work',
-        timeoutMs: 10 * SECOND_MS,
-        onData(chunk) {
-          if (new TextDecoder().decode(chunk).includes('ready')) gate = box.writeFile('/data/work/go', 'go')
+      const streamed = await box.exec(
+        'echo ready; while [ ! -f go ]; do sleep 0.1; done; echo finished',
+        {
+          cwd: '/data/work',
+          timeoutMs: 10 * SECOND_MS,
+          onData(chunk) {
+            if (new TextDecoder().decode(chunk).includes('ready'))
+              gate = box.writeFile('/data/work/go', 'go')
+          },
         },
-      })
+      )
       await gate
       expect(streamed.stdout).toBe('ready\nfinished\n')
-      const timeout = await box.exec('echo before-timeout; sleep 60; touch timeout-leaked', {
-        cwd: '/data/work',
-        timeoutMs: SECOND_MS / 4,
+      const timeout = await box.exec(
+        'echo before-timeout; sleep 60; touch timeout-leaked',
+        {
+          cwd: '/data/work',
+          timeoutMs: SECOND_MS / 4,
+        },
+      )
+      expect(timeout).toMatchObject({
+        exitCode: null,
+        timedOut: true,
+        stdout: 'before-timeout\n',
       })
-      expect(timeout).toMatchObject({ exitCode: null, timedOut: true, stdout: 'before-timeout\n' })
       const abort = new AbortController()
       await expect(
         box.exec('echo abort-ready; sleep 60; touch abort-leaked', {
@@ -117,11 +146,16 @@ test(
       const alreadyAborted = new AbortController()
       alreadyAborted.abort()
       await expect(
-        box.exec('touch pre-abort-leaked', { cwd: '/data/work', signal: alreadyAborted.signal }),
+        box.exec('touch pre-abort-leaked', {
+          cwd: '/data/work',
+          signal: alreadyAborted.signal,
+        }),
       ).rejects.toThrow('aborted')
       expect(await box.exists('/data/work/pre-abort-leaked')).toBe(false)
       const raw = await c.sdk.sandbox(id)
-      expect((await raw.processes()).every((process) => !process.view.running)).toBe(true)
+      expect(
+        (await raw.processes()).every((process) => !process.view.running),
+      ).toBe(true)
       await raw.stop()
       const restarted = await provider.connect(actor, id)
       if (!restarted) throw new Error('Stopped sandbox disappeared')
@@ -130,7 +164,9 @@ test(
       expect((await c.sdk.sandbox(id, { wake: false })).state).toBe('sleeping')
       const awake = await provider.connect(actor, id)
       if (!awake) throw new Error('Sleeping sandbox disappeared')
-      expect(new TextDecoder().decode(await awake.readFile('/data/work/kept'))).toBe('kept\0bytes\n')
+      expect(
+        new TextDecoder().decode(await awake.readFile('/data/work/kept')),
+      ).toBe('kept\0bytes\n')
       const resumedRaw = await c.sdk.sandbox(id)
       await resumedRaw.write('index.html', 'provider-preview')
       await resumedRaw.write('provider-http.cjs', httpFixture)
@@ -143,7 +179,9 @@ test(
       expect(await provider.connect(actor, id)).toBeUndefined()
       id = undefined
       await runProviderExamples(options)
-      const patched = (await import(resolve('target/k30-open-orange/built/providers.js'))) as {
+      const patched = (await import(
+        resolve('target/k30-open-orange/built/providers.js')
+      )) as {
         sandboxProviderFromEnvironment(env: Record<string, string>): {
           create(owner: string): Promise<string>
           connect(
@@ -154,7 +192,10 @@ test(
                 cwd: string
                 writeFile(path: string, bytes: Uint8Array): Promise<void>
                 readFile(path: string): Promise<Uint8Array>
-                list(path: string, recursive: boolean): Promise<{ name: string }[]>
+                list(
+                  path: string,
+                  recursive: boolean,
+                ): Promise<{ name: string }[]>
                 rename(from: string, to: string): Promise<void>
                 deleteFile(path: string): Promise<void>
                 previewFetch(port: number, request: Request): Promise<Response>
@@ -177,7 +218,9 @@ test(
         const binary = new Uint8Array([0, 255, 254, 128])
         await backend.writeFile('/data/binary', binary)
         expect(await backend.readFile('/data/binary')).toEqual(binary)
-        expect((await backend.list('/data', true)).map((entry) => entry.name)).toContain('binary')
+        expect(
+          (await backend.list('/data', true)).map((entry) => entry.name),
+        ).toContain('binary')
         await backend.rename('/data/binary', '/data/moved')
         expect(await backend.readFile('/data/moved')).toEqual(binary)
         await backend.deleteFile('/data/moved')
@@ -186,7 +229,9 @@ test(
         const web = await orangeRaw.spawn(webCommand)
         await web.waitForPort(3000, { mode: 'tcp', timeout: '30s' })
         try {
-          const previewHost = new URL(await hermitboxPortAddress(orangeId, 3000, options)).host
+          const previewHost = new URL(
+            await hermitboxPortAddress(orangeId, 3000, options),
+          ).host
           const response = await backend.previewFetch(
             3000,
             new Request('http://binding/echo?value=hello', {
@@ -196,7 +241,9 @@ test(
             }),
           )
           expect(response.ok).toBe(true)
-          expect(await response.text()).toBe(`${previewHost}:POST:/echo?value=hello:payload`)
+          expect(await response.text()).toBe(
+            `${previewHost}:POST:/echo?value=hello:payload`,
+          )
         } finally {
           await web.kill()
         }
@@ -205,7 +252,9 @@ test(
       }
       expect(await orange.connect(actor.actorId, orangeId)).toBeUndefined()
       await expect(
-        hermitboxProvider({ ...options, require: ['separate-users'] }).create(actor),
+        hermitboxProvider({ ...options, require: ['separate-users'] }).create(
+          actor,
+        ),
       ).rejects.toThrow('separate-users')
       expect((await c.sdk.sandboxes()).length).toBe(0)
     } catch (error) {

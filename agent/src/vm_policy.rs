@@ -3,14 +3,20 @@
 //! Every agent thread and future image process inherits this irreversible filter; existing
 //! authenticated ingress sockets remain usable. Trusted root init and its forwarder are separate.
 use seccompiler::{
-    BpfProgram, SeccompAction, SeccompCmpArgLen, SeccompCmpOp, SeccompCondition, SeccompFilter, SeccompRule,
+    BpfProgram, SeccompAction, SeccompCmpArgLen, SeccompCmpOp, SeccompCondition, SeccompFilter,
+    SeccompRule,
 };
 use std::collections::BTreeMap;
 
 pub const VERSION: u16 = 1;
 
 pub(crate) fn enter() -> Result<(), Box<dyn std::error::Error>> {
-    let domain = SeccompCondition::new(0, SeccompCmpArgLen::Dword, SeccompCmpOp::Eq, libc::AF_VSOCK as u64)?;
+    let domain = SeccompCondition::new(
+        0,
+        SeccompCmpArgLen::Dword,
+        SeccompCmpOp::Eq,
+        libc::AF_VSOCK as u64,
+    )?;
     let rule = SeccompRule::new(vec![domain])?;
     let rules = BTreeMap::from([
         (libc::SYS_socket, vec![rule.clone()]),
@@ -34,20 +40,27 @@ mod tests {
     use std::{io, os::unix::net::UnixStream, process::Command};
 
     const MODE: &str = "HERMITBOX_TEST_GUEST_SOCKET_POLICY";
-    const TEST: &str = "vm_policy::tests::blocks_sockets_across_threads_and_exec_without_closing_ingress";
+    const TEST: &str =
+        "vm_policy::tests::blocks_sockets_across_threads_and_exec_without_closing_ingress";
 
     fn filters() -> usize {
         // proc_pid_status(5): thread-self observes this thread's installed filter count.
         std::fs::read_to_string("/proc/thread-self/status")
             .unwrap()
             .lines()
-            .find_map(|line| line.strip_prefix("Seccomp_filters:").map(|n| n.trim().parse().unwrap()))
+            .find_map(|line| {
+                line.strip_prefix("Seccomp_filters:")
+                    .map(|n| n.trim().parse().unwrap())
+            })
             .unwrap()
     }
 
     fn refused() {
-        let error =
-            vsock::VsockStream::connect_with_cid_port(tokio_vsock::VMADDR_CID_HOST, crate::vm_boot::PORT).unwrap_err();
+        let error = vsock::VsockStream::connect_with_cid_port(
+            tokio_vsock::VMADDR_CID_HOST,
+            crate::vm_boot::PORT,
+        )
+        .unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::PermissionDenied);
         let mut command = Command::new("python3");
         command
@@ -75,9 +88,16 @@ if len(sys.argv) > 2:
             ])
             .arg(libc::SYS_io_uring_setup.to_string());
         #[cfg(target_arch = "x86_64")]
-        command.args([linux_raw_sys::general::__X32_SYSCALL_BIT.to_string(), libc::SYS_getpid.to_string()]);
+        command.args([
+            linux_raw_sys::general::__X32_SYSCALL_BIT.to_string(),
+            libc::SYS_getpid.to_string(),
+        ]);
         let output = command.output().unwrap();
-        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
         assert!(std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).is_ok());
     }
 
@@ -90,7 +110,11 @@ if len(sys.argv) > 2:
                 .env(MODE, "install")
                 .output()
                 .unwrap();
-            assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stdout));
+            assert!(
+                output.status.success(),
+                "{}",
+                String::from_utf8_lossy(&output.stdout)
+            );
             return;
         };
         if mode == "inherited" {
@@ -109,7 +133,10 @@ if len(sys.argv) > 2:
         let before = waiting.recv().unwrap();
         super::enter().unwrap();
         release.send(()).unwrap();
-        assert!(worker.join().unwrap() > before, "TSYNC must filter already existing worker threads");
+        assert!(
+            worker.join().unwrap() > before,
+            "TSYNC must filter already existing worker threads"
+        );
         refused();
         input.write_all(b"existing socket").unwrap();
         let mut bytes = [0; 15];
@@ -120,6 +147,10 @@ if len(sys.argv) > 2:
             .env(MODE, "inherited")
             .output()
             .unwrap();
-        assert!(child.status.success(), "{}", String::from_utf8_lossy(&child.stdout));
+        assert!(
+            child.status.success(),
+            "{}",
+            String::from_utf8_lossy(&child.stdout)
+        );
     }
 }

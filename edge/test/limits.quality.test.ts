@@ -32,7 +32,12 @@ test('admission follows the live connections, even when close events repeat or a
           },
           () => 0,
         )
-        const tickets: { server: number; address: number; active: boolean; release: () => void }[] = []
+        const tickets: {
+          server: number
+          address: number
+          active: boolean
+          release: () => void
+        }[] = []
         for (const event of events) {
           if (event.close) {
             const ticket = tickets[event.ticket % tickets.length]
@@ -44,11 +49,17 @@ test('admission follows the live connections, even when close events repeat or a
           }
           const live = tickets.filter((ticket) => ticket.active)
           const allowed =
-            live.filter((ticket) => ticket.server === event.server).length < serverLimit &&
-            live.filter((ticket) => ticket.address === event.address).length < addressLimit
-          const release = gate.admit(`server-${event.server}`, `203.0.113.${event.address}`)
+            live.filter((ticket) => ticket.server === event.server).length <
+              serverLimit &&
+            live.filter((ticket) => ticket.address === event.address).length <
+              addressLimit
+          const release = gate.admit(
+            `server-${event.server}`,
+            `203.0.113.${event.address}`,
+          )
           expect(release !== null).toBe(allowed)
-          if (release !== null) tickets.push({ ...event, active: true, release })
+          if (release !== null)
+            tickets.push({ ...event, active: true, release })
         }
         for (const ticket of tickets) ticket.release()
         expect(gate.admit('server-0', '203.0.113.0')).not.toBeNull()
@@ -60,18 +71,24 @@ test('admission follows the live connections, even when close events repeat or a
 
 test('a bucket admits exactly its burst and refills only at the next token boundary', () => {
   fc.assert(
-    fc.property(fc.integer({ min: 1, max: 30 }), fc.integer({ min: 0, max: 5 }), (burst, exponent) => {
-      const perSecond = 2 ** exponent
-      const bucket = new Bucket({ burst, perSecond }, 0)
-      for (let used = 0; used < burst; used++) expect(bucket.take(0)).toBe(true)
-      expect(bucket.take(0)).toBe(false)
-      expect(bucket.take(SECOND_MS / perSecond - 1)).toBe(false)
-      expect(bucket.take(SECOND_MS / perSecond)).toBe(true)
-      expect(bucket.take(SECOND_MS / perSecond)).toBe(false)
-      expect(bucket.full((burst + 1) * SECOND_MS)).toBe(true)
-      for (let used = 0; used < burst; used++) expect(bucket.take((burst + 1) * SECOND_MS)).toBe(true)
-      expect(bucket.take((burst + 1) * SECOND_MS)).toBe(false)
-    }),
+    fc.property(
+      fc.integer({ min: 1, max: 30 }),
+      fc.integer({ min: 0, max: 5 }),
+      (burst, exponent) => {
+        const perSecond = 2 ** exponent
+        const bucket = new Bucket({ burst, perSecond }, 0)
+        for (let used = 0; used < burst; used++)
+          expect(bucket.take(0)).toBe(true)
+        expect(bucket.take(0)).toBe(false)
+        expect(bucket.take(SECOND_MS / perSecond - 1)).toBe(false)
+        expect(bucket.take(SECOND_MS / perSecond)).toBe(true)
+        expect(bucket.take(SECOND_MS / perSecond)).toBe(false)
+        expect(bucket.full((burst + 1) * SECOND_MS)).toBe(true)
+        for (let used = 0; used < burst; used++)
+          expect(bucket.take((burst + 1) * SECOND_MS)).toBe(true)
+        expect(bucket.take((burst + 1) * SECOND_MS)).toBe(false)
+      },
+    ),
     properties,
   )
 })
@@ -79,12 +96,23 @@ test('a bucket admits exactly its burst and refills only at the next token bound
 test('IPv6 spelling and host bits cannot evade the same network connection limit', () => {
   const group = fc.integer({ min: 0, max: 0xffff })
   fc.assert(
-    fc.property(fc.tuple(group, group, group, group), group, group, (network, first, second) => {
-      const prefix = network.map((part) => part.toString(16)).join(':')
-      const padded = network.map((part) => part.toString(16).padStart(4, '0').toUpperCase()).join(':')
-      expect(addressKey(`${prefix}::${first.toString(16)}`)).toBe(`${prefix}::/64`)
-      expect(addressKey(`${padded}:0000:0000:0000:${second.toString(16)}`)).toBe(`${prefix}::/64`)
-    }),
+    fc.property(
+      fc.tuple(group, group, group, group),
+      group,
+      group,
+      (network, first, second) => {
+        const prefix = network.map((part) => part.toString(16)).join(':')
+        const padded = network
+          .map((part) => part.toString(16).padStart(4, '0').toUpperCase())
+          .join(':')
+        expect(addressKey(`${prefix}::${first.toString(16)}`)).toBe(
+          `${prefix}::/64`,
+        )
+        expect(
+          addressKey(`${padded}:0000:0000:0000:${second.toString(16)}`),
+        ).toBe(`${prefix}::/64`)
+      },
+    ),
     properties,
   )
 })
@@ -105,7 +133,11 @@ test('leading and trailing IPv6 compression preserves the network, and mapped IP
 test('refusal telemetry distinguishes greeting, opening rate and server capacity and is drained once', () => {
   const gate = new Gate(
     {
-      address: { connections: { perSecond: 1, burst: 1 }, greeting: 1, open: 2 },
+      address: {
+        connections: { perSecond: 1, burst: 1 },
+        greeting: 1,
+        open: 2,
+      },
       server: { connections: { perSecond: 10, burst: 10 }, open: 1 },
     },
     () => 0,
@@ -131,7 +163,11 @@ test('a maintenance sweep never frees live sockets even when their rate bucket h
   let now = 0
   const gate = new Gate(
     {
-      address: { connections: { perSecond: 1, burst: 1 }, greeting: 1, open: 1 },
+      address: {
+        connections: { perSecond: 1, burst: 1 },
+        greeting: 1,
+        open: 1,
+      },
       server: { connections: { perSecond: 1, burst: 1 }, open: 1 },
     },
     () => now,

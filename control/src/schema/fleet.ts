@@ -32,7 +32,12 @@ import { createdAt, ts, updatedAt } from './columns.ts'
  * `retired` is gone for good and its certificate no longer works. Health (healthy, suspect,
  * unavailable…) is derived from heartbeats, never stored as a decision.
  */
-export const fleetNodeLifecycle = pgEnum('fleet_node_lifecycle', ['active', 'draining', 'lost', 'retired'])
+export const fleetNodeLifecycle = pgEnum('fleet_node_lifecycle', [
+  'active',
+  'draining',
+  'lost',
+  'retired',
+])
 
 /**
  * Where a server's data lives. `placing`: a node is chosen and the copy may be under way;
@@ -93,7 +98,9 @@ export const fleetNodes = pgTable(
     /** Set when two hosts beat with one identity: no new sandboxes until an operator clears it. */
     duplicateSeenAt: ts('duplicate_seen_at'),
     /** The current session's last sequence number: an older or repeated beat changes nothing. */
-    heartbeatSeq: bigint('heartbeat_seq', { mode: 'number' }).notNull().default(0),
+    heartbeatSeq: bigint('heartbeat_seq', { mode: 'number' })
+      .notNull()
+      .default(0),
     lastHeartbeatAt: ts('last_heartbeat_at'),
     /** Whether the node could reach its container runtime at the last beat. */
     runtimeUp: boolean('runtime_up').notNull().default(false),
@@ -103,12 +110,18 @@ export const fleetNodes = pgTable(
     health: text('health').notNull().default('unavailable'),
     healthSince: ts('health_since').notNull().defaultNow(),
     /** What the node reported it can hold: memory, CPUs, disk, ports, and what it already uses. */
-    capacity: jsonb('capacity').$type<Record<string, unknown>>().notNull().default({}),
+    capacity: jsonb('capacity')
+      .$type<Record<string, unknown>>()
+      .notNull()
+      .default({}),
     daemonVersion: text('daemon_version'),
     features: jsonb('features').$type<string[]>().notNull().default([]),
     /** Problems the node reported about itself (a full disk, a runtime that won't answer). */
     issues: jsonb('issues').$type<unknown[]>().notNull().default([]),
-    labels: jsonb('labels').$type<Record<string, string>>().notNull().default({}),
+    labels: jsonb('labels')
+      .$type<Record<string, string>>()
+      .notNull()
+      .default({}),
     /** What the last probe of a silent node found: refused, timed out, or answering. */
     lastProbe: jsonb('last_probe').$type<Record<string, unknown>>(),
     /**
@@ -319,7 +332,9 @@ export const fleetEndpoints = pgTable('fleet_endpoints', {
 export const fleetEvents = pgTable(
   'fleet_events',
   {
-    id: bigint('id', { mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
+    id: bigint('id', { mode: 'number' })
+      .primaryKey()
+      .generatedAlwaysAsIdentity(),
     at: ts('at').notNull().defaultNow(),
     kind: text('kind').notNull(),
     nodeId: uuid('node_id'),

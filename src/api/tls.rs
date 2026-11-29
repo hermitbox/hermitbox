@@ -24,7 +24,9 @@ use rustls::client::danger::HandshakeSignatureValid;
 use rustls::server::danger::{ClientCertVerified, ClientCertVerifier};
 use rustls::server::{ClientHello, ResolvesServerCert, WebPkiClientVerifier};
 use rustls::sign::CertifiedKey;
-use rustls::{CertificateError, DigitallySignedStruct, DistinguishedName, RootCertStore, SignatureScheme};
+use rustls::{
+    CertificateError, DigitallySignedStruct, DistinguishedName, RootCertStore, SignatureScheme,
+};
 use rustls_pki_types::{CertificateDer, UnixTime};
 
 use crate::config::TlsConfig;
@@ -45,7 +47,9 @@ pub struct ServerCert(std::sync::RwLock<Arc<CertifiedKey>>);
 
 impl ServerCert {
     pub(crate) fn load(cert: &Path, key: &Path) -> Result<Self, TlsSetupError> {
-        Ok(Self(std::sync::RwLock::new(Arc::new(certified_key(cert, key)?))))
+        Ok(Self(std::sync::RwLock::new(Arc::new(certified_key(
+            cert, key,
+        )?))))
     }
 
     /// Switches to the certificate and key in these files, once they are known to match.
@@ -80,7 +84,9 @@ pub fn reloadable_server_config(
     let cert = Arc::new(ServerCert::load(&tls.cert, &tls.key)?);
     let mut roots = RootCertStore::empty();
     for ca in load_certs(&tls.client_ca)? {
-        roots.add(ca).map_err(|e| TlsSetupError::Rustls(e.to_string()))?;
+        roots
+            .add(ca)
+            .map_err(|e| TlsSetupError::Rustls(e.to_string()))?;
     }
     let verifier = client_verifier(roots, provider.clone())?;
     let mut config = rustls::ServerConfig::builder_with_provider(provider)
@@ -134,7 +140,9 @@ impl ClientCertVerifier for StatedClientAuth {
             tracing::warn!(
                 "refused a client certificate that doesn't state the clientAuth extended key usage: reissue it with clientAuth"
             );
-            return Err(rustls::Error::InvalidCertificate(CertificateError::InvalidPurpose));
+            return Err(rustls::Error::InvalidCertificate(
+                CertificateError::InvalidPurpose,
+            ));
         }
         Ok(verified)
     }
@@ -168,23 +176,38 @@ impl ClientCertVerifier for StatedClientAuth {
 
 /// Whether the leaf's extended key usage extension is there and names clientAuth.
 fn states_client_auth(leaf: &CertificateDer<'_>) -> bool {
-    let Ok((_, cert)) = x509_parser::parse_x509_certificate(leaf) else { return false };
+    let Ok((_, cert)) = x509_parser::parse_x509_certificate(leaf) else {
+        return false;
+    };
     matches!(cert.extended_key_usage(), Ok(Some(eku)) if eku.value.client_auth)
 }
 
 /// The identity a verified client certificate proves. `allowed` is matched against the DNS
 /// names webpki considers valid for the certificate.
-pub(crate) fn identify(certs: Option<&[CertificateDer<'static>]>, allowed: &[String]) -> ClientIdentity {
-    let Some(leaf) = certs.and_then(|c| c.first()) else { return ClientIdentity::default() };
-    let Ok(cert) = webpki::EndEntityCert::try_from(leaf) else { return ClientIdentity::default() };
+pub(crate) fn identify(
+    certs: Option<&[CertificateDer<'static>]>,
+    allowed: &[String],
+) -> ClientIdentity {
+    let Some(leaf) = certs.and_then(|c| c.first()) else {
+        return ClientIdentity::default();
+    };
+    let Ok(cert) = webpki::EndEntityCert::try_from(leaf) else {
+        return ClientIdentity::default();
+    };
     let names: Vec<String> = cert.valid_dns_names().map(str::to_owned).collect();
-    let allowed = allowed.iter().find(|a| names.iter().any(|n| n.eq_ignore_ascii_case(a))).cloned();
+    let allowed = allowed
+        .iter()
+        .find(|a| names.iter().any(|n| n.eq_ignore_ascii_case(a)))
+        .cloned();
     ClientIdentity { names, allowed }
 }
 
 #[cfg(test)]
 mod tests {
-    use rcgen::{BasicConstraints, CertificateParams, ExtendedKeyUsagePurpose, IsCa, Issuer, KeyPair, KeyUsagePurpose};
+    use rcgen::{
+        BasicConstraints, CertificateParams, ExtendedKeyUsagePurpose, IsCa, Issuer, KeyPair,
+        KeyUsagePurpose,
+    };
     use rustls_pki_types::{CertificateDer, UnixTime};
 
     use super::{RootCertStore, client_verifier};
@@ -199,7 +222,9 @@ mod tests {
         let issuer = Issuer::new(ca, ca_key);
         let mut leaf = CertificateParams::new(vec!["client.test".to_owned()]).unwrap();
         leaf.extended_key_usages = usages;
-        let leaf = leaf.signed_by(&KeyPair::generate().unwrap(), &issuer).unwrap();
+        let leaf = leaf
+            .signed_by(&KeyPair::generate().unwrap(), &issuer)
+            .unwrap();
         let mut roots = RootCertStore::empty();
         roots.add(ca_cert.der().clone()).unwrap();
         let leaf: CertificateDer<'static> = leaf.der().clone();
@@ -212,9 +237,15 @@ mod tests {
     #[test]
     fn a_client_certificate_must_state_client_auth() {
         verify(vec![ExtendedKeyUsagePurpose::ClientAuth]).expect("clientAuth is accepted");
-        verify(vec![ExtendedKeyUsagePurpose::ServerAuth, ExtendedKeyUsagePurpose::ClientAuth])
-            .expect("clientAuth among others is accepted");
+        verify(vec![
+            ExtendedKeyUsagePurpose::ServerAuth,
+            ExtendedKeyUsagePurpose::ClientAuth,
+        ])
+        .expect("clientAuth among others is accepted");
         assert!(verify(vec![]).is_err(), "no extended key usage is refused");
-        assert!(verify(vec![ExtendedKeyUsagePurpose::ServerAuth]).is_err(), "serverAuth alone is refused");
+        assert!(
+            verify(vec![ExtendedKeyUsagePurpose::ServerAuth]).is_err(),
+            "serverAuth alone is refused"
+        );
     }
 }

@@ -7,13 +7,22 @@ export const REPETITIONS = 30
 export const DATA_BYTES = 100_000_000
 export type Samples = Record<string, number[]>
 export function percentile(values: number[], fraction: number) {
-  return [...values].sort((a, b) => a - b)[Math.ceil(values.length * fraction) - 1]
+  return [...values].sort((a, b) => a - b)[
+    Math.ceil(values.length * fraction) - 1
+  ]
 }
-export function report(context: string, samples: Samples, unsupported: Record<string, string>) {
+export function report(
+  context: string,
+  samples: Samples,
+  unsupported: Record<string, string>,
+) {
   return {
     context,
-    source: Bun.spawnSync(['git', 'rev-parse', 'HEAD']).stdout.toString().trim(),
-    comparison: 'same-source container/process reference versus wasm candidate; release profile',
+    source: Bun.spawnSync(['git', 'rev-parse', 'HEAD'])
+      .stdout.toString()
+      .trim(),
+    comparison:
+      'same-source container/process reference versus wasm candidate; release profile',
     host: {
       cpu: cpus()[0]?.model,
       cores: cpus().length,
@@ -27,7 +36,11 @@ export function report(context: string, samples: Samples, unsupported: Record<st
     unsupported,
   }
 }
-export function save(path: string, value: ReturnType<typeof report>, extra: object) {
+export function save(
+  path: string,
+  value: ReturnType<typeof report>,
+  extra: object,
+) {
   writeFileSync(
     path,
     `${JSON.stringify(
@@ -37,7 +50,11 @@ export function save(path: string, value: ReturnType<typeof report>, extra: obje
         summary: Object.fromEntries(
           Object.entries(value.samples).map(([name, values]) => [
             name,
-            { n: values.length, p50: percentile(values, 0.5), p90: percentile(values, 0.9) },
+            {
+              n: values.length,
+              p50: percentile(values, 0.5),
+              p90: percentile(values, 0.9),
+            },
           ]),
         ),
       },
@@ -71,5 +88,13 @@ export async function measure(
     values.push(performance.now() - start)
     if (cleanup) await cleanup()
   }
-  console.info('METRIC', name, values.length, 'p50', percentile(values, 0.5), 'p90', percentile(values, 0.9))
+  console.info(
+    'METRIC',
+    name,
+    values.length,
+    'p50',
+    percentile(values, 0.5),
+    'p90',
+    percentile(values, 0.9),
+  )
 }

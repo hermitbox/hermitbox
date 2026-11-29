@@ -16,7 +16,9 @@ for (const name of ['node', 'postgres', 'redis']) {
       expect(plan.run).toEqual(['node --test'])
       expect(plan.units).toBeUndefined()
     } else {
-      expect(plan.env?.[name === 'postgres' ? 'DATABASE_URL' : 'REDIS_URL']).toContain('127.0.0.1')
+      expect(
+        plan.env?.[name === 'postgres' ? 'DATABASE_URL' : 'REDIS_URL'],
+      ).toContain('127.0.0.1')
       expect(plan.start).toContain('/.hermitbox/services/start')
     }
   })

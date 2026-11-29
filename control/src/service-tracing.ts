@@ -17,14 +17,20 @@ import { resourceFromAttributes } from '@opentelemetry/resources'
 import { BatchSpanProcessor, TracerProvider } from '@opentelemetry/sdk-trace'
 import { StatusCodes } from 'http-status-codes'
 
-export function recordHttpResult(span: Span, method: string, route: string, status: number) {
+export function recordHttpResult(
+  span: Span,
+  method: string,
+  route: string,
+  status: number,
+) {
   span.updateName(`${method} ${route}`)
   span.setAttributes({
     'http.request.method': method,
     'http.route': route,
     'http.response.status_code': status,
   })
-  if (status >= StatusCodes.INTERNAL_SERVER_ERROR) span.setStatus({ code: SpanStatusCode.ERROR })
+  if (status >= StatusCodes.INTERNAL_SERVER_ERROR)
+    span.setStatus({ code: SpanStatusCode.ERROR })
 }
 
 const propagation = new W3CTraceContextPropagator()
@@ -42,7 +48,11 @@ export class ServiceTracing {
     this.#provider = new TracerProvider({
       resource: resourceFromAttributes({ 'service.name': service }),
       spanProcessors: endpoint
-        ? [new BatchSpanProcessor({ exporter: new OTLPTraceExporter({ url: endpoint }) })]
+        ? [
+            new BatchSpanProcessor({
+              exporter: new OTLPTraceExporter({ url: endpoint }),
+            }),
+          ]
         : [],
     })
     this.#tracer = this.#provider.getTracer(service)
@@ -58,9 +68,20 @@ export class ServiceTracing {
     return trace.getSpanContext(this.#active.active())?.traceId
   }
 
-  async inbound<T>(request: Request, run: (span: Span) => Promise<T>): Promise<T> {
-    const incoming = propagation.extract(ROOT_CONTEXT, request.headers, headersGetter)
-    const span = this.#tracer.startSpan('hermitbox HTTP request', { kind: SpanKind.SERVER }, incoming)
+  async inbound<T>(
+    request: Request,
+    run: (span: Span) => Promise<T>,
+  ): Promise<T> {
+    const incoming = propagation.extract(
+      ROOT_CONTEXT,
+      request.headers,
+      headersGetter,
+    )
+    const span = this.#tracer.startSpan(
+      'hermitbox HTTP request',
+      { kind: SpanKind.SERVER },
+      incoming,
+    )
     const current = trace.setSpan(incoming, span)
     return this.#active.with(current, async () => {
       try {

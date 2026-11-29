@@ -36,7 +36,10 @@ import {
 import { verifyReleaseSignature } from './bundle-trust.ts'
 import { writeChanged } from './up-files.ts'
 
-export { OPTIONAL_RELEASE_FILES, RELEASE_FILES } from '../../control/src/server-release.ts'
+export {
+  OPTIONAL_RELEASE_FILES,
+  RELEASE_FILES,
+} from '../../control/src/server-release.ts'
 
 export const FLEET_HANDOUT_DIR = '/opt/hermitbox/fleet'
 export const FLEET_HERMITBOXD_BIN = `${FLEET_HANDOUT_DIR}/hermitboxd`
@@ -61,13 +64,25 @@ async function signedManifest(stage: Stage, trustedKeys?: string) {
     await stage(`${name}.sig`, `${name}.sig`, RELEASE_SIGNATURE_BYTES),
   ]
   // The bytes verified are the bytes parsed.
-  const [manifest, signature] = paths.map((path) => readFileSync(path)) as [Buffer, Buffer]
+  const [manifest, signature] = paths.map((path) => readFileSync(path)) as [
+    Buffer,
+    Buffer,
+  ]
   for (const path of paths) unlinkSync(path)
-  verifyReleaseSignature('Server asset manifest', manifest, signature, trustedKeys)
+  verifyReleaseSignature(
+    'Server asset manifest',
+    manifest,
+    signature,
+    trustedKeys,
+  )
   return parseServerManifest(manifest, HERMITBOX_VERSION, process.arch)
 }
 
-async function stageServerFiles(dir: string, source?: string, trustedKeys?: string) {
+async function stageServerFiles(
+  dir: string,
+  source?: string,
+  trustedKeys?: string,
+) {
   const stage = stager(dir, source)
   const sums = await signedManifest(stage, trustedKeys)
   for (const file of [...RELEASE_FILES, ...OPTIONAL_RELEASE_FILES]) {
@@ -131,9 +146,11 @@ export async function withServerRelease<T>(
 /** Reconcile only the installer's discovery path. Explicit vm.bundle paths are configured separately. */
 export function installVmDescriptor(assets: string, target: string) {
   const installed = lstatSync(target, { throwIfNoEntry: false })
-  if (installed && !installed.isFile()) throw new Error('The managed VM descriptor must be a regular file')
+  if (installed && !installed.isFile())
+    throw new Error('The managed VM descriptor must be a regular file')
   const descriptor = join(assets, 'vm-bundle.json')
-  if (existsSync(descriptor)) return writeChanged(target, readFileSync(descriptor), 0o444)
+  if (existsSync(descriptor))
+    return writeChanged(target, readFileSync(descriptor), 0o444)
   if (!installed) return false
   unlinkSync(target)
   return true

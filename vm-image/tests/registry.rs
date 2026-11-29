@@ -21,13 +21,20 @@ use std::{
 async fn real_oci_layers_are_verified_cached_and_corruption_is_refused() {
     let _ = rustls::crypto::ring::default_provider().install_default();
     let component = PathBuf::from(
-        std::env::var_os("HERMITBOX_VM_FILESYSTEM_COMPONENT").expect("Stage the VM filesystem component"),
+        std::env::var_os("HERMITBOX_VM_FILESYSTEM_COMPONENT")
+            .expect("Stage the VM filesystem component"),
     );
-    let manifest = std::env::var("HERMITBOX_VM_FILESYSTEM_MANIFEST").expect("Pin the staged component manifest");
+    let manifest = std::env::var("HERMITBOX_VM_FILESYSTEM_MANIFEST")
+        .expect("Pin the staged component manifest");
     // The VM workflow stages the bundle, and so its launcher, beside the component.
     let launcher = std::env::var_os("HERMITBOX_VM_HOST_LAUNCHER")
         .map(PathBuf::from)
-        .unwrap_or_else(|| component.parent().unwrap().join("vm-runtime/bin/vm-launcher"));
+        .unwrap_or_else(|| {
+            component
+                .parent()
+                .unwrap()
+                .join("vm-runtime/bin/vm-launcher")
+        });
     let tools = FilesystemTools::verified(&component, &manifest, &launcher).unwrap();
     let staging = tempfile::tempdir().unwrap();
     let alias = staging.path().join("component-link");
@@ -41,7 +48,10 @@ async fn real_oci_layers_are_verified_cached_and_corruption_is_refused() {
         serde_json::from_str(include_str!("../../templates/vm-tools/image-inputs.json")).unwrap();
     for (index, input) in inputs.iter().enumerate() {
         let reference = input["reference"].as_str().unwrap();
-        let image = images.prepare(reference, Duration::from_secs(120)).await.unwrap();
+        let image = images
+            .prepare(reference, Duration::from_secs(120))
+            .await
+            .unwrap();
         assert!(!image.layers.is_empty());
         let before = image
             .layers
@@ -53,23 +63,42 @@ async fn real_oci_layers_are_verified_cached_and_corruption_is_refused() {
                 (metadata.len(), metadata.modified().unwrap())
             })
             .collect::<Vec<_>>();
-        let again = images.prepare(reference, Duration::from_secs(120)).await.unwrap();
+        let again = images
+            .prepare(reference, Duration::from_secs(120))
+            .await
+            .unwrap();
         assert_eq!(image.digest, again.digest);
         assert_eq!(image.layers, again.layers);
         // A pinned digest prepares from its complete cache alone: a moved or unreachable name
         // cannot change the lower layers or block a wake.
         let offline = images
-            .prepare_pinned("registry.invalid/hermitbox/unreachable:moved", Some(&image.digest), Duration::from_secs(5))
+            .prepare_pinned(
+                "registry.invalid/hermitbox/unreachable:moved",
+                Some(&image.digest),
+                Duration::from_secs(5),
+            )
             .await
             .unwrap();
-        assert_eq!((&offline.digest, &offline.layers), (&image.digest, &image.layers));
+        assert_eq!(
+            (&offline.digest, &offline.layers),
+            (&image.digest, &image.layers)
+        );
         // A reference naming its own digest is immutable, so it is served offline as well.
-        let named = reference.rsplit_once('@').expect("inputs name their digests").1;
+        let named = reference
+            .rsplit_once('@')
+            .expect("inputs name their digests")
+            .1;
         let renamed = images
-            .prepare(&format!("registry.invalid/hermitbox/unreachable@{named}"), Duration::from_secs(5))
+            .prepare(
+                &format!("registry.invalid/hermitbox/unreachable@{named}"),
+                Duration::from_secs(5),
+            )
             .await
             .unwrap();
-        assert_eq!((&renamed.digest, &renamed.layers), (&image.digest, &image.layers));
+        assert_eq!(
+            (&renamed.digest, &renamed.layers),
+            (&image.digest, &image.layers)
+        );
         for (path, expected) in again.layers.iter().zip(&before) {
             let metadata = fs::metadata(path).unwrap();
             assert_eq!((metadata.len(), metadata.modified().unwrap()), *expected);
@@ -101,13 +130,29 @@ async fn real_oci_layers_are_verified_cached_and_corruption_is_refused() {
         );
         // A second process must wait for the same kernel cache lock, not publish
         // layer bytes against a different process's completed record.
-        let lock = fs::OpenOptions::new().read(true).write(true).open(images.lock_path()).unwrap();
+        let lock = fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(images.lock_path())
+            .unwrap();
         rustix::fs::flock(&lock, rustix::fs::FlockOperation::NonBlockingLockExclusive).unwrap();
-        let short = Request { timeout_seconds: 1, ..request };
-        assert!(matches!(image::prepare(&helper, &short).await, Err(RuntimeError::Timeout(_))));
+        let short = Request {
+            timeout_seconds: 1,
+            ..request
+        };
+        assert!(matches!(
+            image::prepare(&helper, &short).await,
+            Err(RuntimeError::Timeout(_))
+        ));
         drop(lock);
-        let request = Request { timeout_seconds: 120, ..short };
-        assert_eq!(image::prepare(&helper, &request).await.unwrap().layers, image.layers);
+        let request = Request {
+            timeout_seconds: 120,
+            ..short
+        };
+        assert_eq!(
+            image::prepare(&helper, &request).await.unwrap().layers,
+            image.layers
+        );
         let fresh = Images::new(staging.path().join(format!("fresh-{index}")), tools.clone())
             .unwrap()
             .prepare(reference, Duration::from_secs(120))
@@ -131,7 +176,10 @@ async fn real_oci_layers_are_verified_cached_and_corruption_is_refused() {
             images.prepare(reference, Duration::from_secs(120)).await,
             Err(RuntimeError::ImageCacheInvalid)
         ));
-        assert!(matches!(image::prepare(&helper, &request).await, Err(RuntimeError::ImageCacheInvalid)));
+        assert!(matches!(
+            image::prepare(&helper, &request).await,
+            Err(RuntimeError::ImageCacheInvalid)
+        ));
         fs::remove_file(corrupt).unwrap();
         // This test has deliberately poisoned a complete record. Remove that private
         // record before moving to another image, rather than repairing a bad cache silently.
@@ -141,43 +189,97 @@ async fn real_oci_layers_are_verified_cached_and_corruption_is_refused() {
     // reference it was prepared by, and they serve offline; the rest go. Past the host's floor
     // nothing is fetched, and the helper says that is why.
     let cache = staging.path().join("eviction");
-    let request = |reference: &str, keep: Vec<String>, evict: bool, free_floor_bytes: u64| Request {
-        component: component.clone(),
-        manifest_sha256: manifest.clone(),
-        launcher: launcher.clone(),
-        cache: cache.clone(),
-        image: reference.into(),
-        pinned: None,
-        timeout_seconds: 120,
-        free_floor_bytes,
-        keep,
-        evict,
-    };
-    let (kept_reference, other_reference) =
-        (inputs[0]["reference"].as_str().unwrap(), inputs[1]["reference"].as_str().unwrap());
-    let kept = image::prepare(&helper, &request(kept_reference, Vec::new(), false, 0)).await.unwrap();
-    let other = image::prepare(&helper, &request(other_reference, Vec::new(), false, 0)).await.unwrap();
+    let request =
+        |reference: &str, keep: Vec<String>, evict: bool, free_floor_bytes: u64| Request {
+            component: component.clone(),
+            manifest_sha256: manifest.clone(),
+            launcher: launcher.clone(),
+            cache: cache.clone(),
+            image: reference.into(),
+            pinned: None,
+            timeout_seconds: 120,
+            free_floor_bytes,
+            keep,
+            evict,
+        };
+    let (kept_reference, other_reference) = (
+        inputs[0]["reference"].as_str().unwrap(),
+        inputs[1]["reference"].as_str().unwrap(),
+    );
+    let kept = image::prepare(&helper, &request(kept_reference, Vec::new(), false, 0))
+        .await
+        .unwrap();
+    let other = image::prepare(&helper, &request(other_reference, Vec::new(), false, 0))
+        .await
+        .unwrap();
     let identities = |layers: &[PathBuf]| {
-        layers.iter().map(|layer| fs::metadata(layer).map(|info| (info.dev(), info.ino())).ok()).collect::<Vec<_>>()
+        layers
+            .iter()
+            .map(|layer| {
+                fs::metadata(layer)
+                    .map(|info| (info.dev(), info.ino()))
+                    .ok()
+            })
+            .collect::<Vec<_>>()
     };
     let before = identities(&kept.layers);
-    assert!(before.iter().chain(&identities(&other.layers)).all(Option::is_some));
-    image::prepare(&helper, &request("", vec![kept.digest.clone(), other.digest.clone()], true, 0)).await.unwrap();
-    assert_eq!(identities(&kept.layers), before, "A kept manifest lost a layer");
+    assert!(
+        before
+            .iter()
+            .chain(&identities(&other.layers))
+            .all(Option::is_some)
+    );
+    image::prepare(
+        &helper,
+        &request("", vec![kept.digest.clone(), other.digest.clone()], true, 0),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        identities(&kept.layers),
+        before,
+        "A kept manifest lost a layer"
+    );
     assert!(identities(&other.layers).iter().all(Option::is_some));
     let offline = Request {
         pinned: Some(kept.digest.clone()),
-        ..request("registry.invalid/hermitbox/unreachable:moved", Vec::new(), false, 0)
+        ..request(
+            "registry.invalid/hermitbox/unreachable:moved",
+            Vec::new(),
+            false,
+            0,
+        )
     };
-    assert_eq!(image::prepare(&helper, &offline).await.unwrap().layers, kept.layers);
+    assert_eq!(
+        image::prepare(&helper, &offline).await.unwrap().layers,
+        kept.layers
+    );
     // Kept by the tag it was prepared by, as a VM's first launch is.
     let tag = inputs[1]["sourceTag"].as_str().unwrap();
-    let tagged = image::prepare(&helper, &request(tag, Vec::new(), false, 0)).await.unwrap();
-    image::prepare(&helper, &request("", vec![tag.into()], true, 0)).await.unwrap();
-    assert!(identities(&tagged.layers).iter().all(Option::is_some), "A manifest kept by its tag lost a layer");
-    assert!(identities(&kept.layers).iter().all(Option::is_none), "Layers nothing keeps were kept");
-    match image::exchange(&helper, &request(kept_reference, Vec::new(), false, u64::MAX)).await.unwrap() {
-        Err(image::Failure::Room(refused)) => assert!(refused.contains("free-space floor"), "{refused}"),
+    let tagged = image::prepare(&helper, &request(tag, Vec::new(), false, 0))
+        .await
+        .unwrap();
+    image::prepare(&helper, &request("", vec![tag.into()], true, 0))
+        .await
+        .unwrap();
+    assert!(
+        identities(&tagged.layers).iter().all(Option::is_some),
+        "A manifest kept by its tag lost a layer"
+    );
+    assert!(
+        identities(&kept.layers).iter().all(Option::is_none),
+        "Layers nothing keeps were kept"
+    );
+    match image::exchange(
+        &helper,
+        &request(kept_reference, Vec::new(), false, u64::MAX),
+    )
+    .await
+    .unwrap()
+    {
+        Err(image::Failure::Room(refused)) => {
+            assert!(refused.contains("free-space floor"), "{refused}")
+        }
         _ => panic!("An image was fetched past the host's floor, or refused for another reason"),
     }
     assert!(identities(&kept.layers).iter().all(Option::is_none));

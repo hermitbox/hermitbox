@@ -16,12 +16,26 @@ pub struct Ssh {
     reservation: tokio::net::TcpListener,
 }
 impl Ssh {
-    pub(super) fn new(launch: Launch, child: std::process::Child, reservation: tokio::net::TcpListener) -> Self {
-        Self { launch, child: Mutex::new(child), stopped: AtomicBool::new(false), reservation }
+    pub(super) fn new(
+        launch: Launch,
+        child: std::process::Child,
+        reservation: tokio::net::TcpListener,
+    ) -> Self {
+        Self {
+            launch,
+            child: Mutex::new(child),
+            stopped: AtomicBool::new(false),
+            reservation,
+        }
     }
     pub fn running(&self) -> bool {
         !self.stopped.load(Ordering::Acquire)
-            && self.child.lock().unwrap().try_wait().is_ok_and(|status| status.is_none())
+            && self
+                .child
+                .lock()
+                .unwrap()
+                .try_wait()
+                .is_ok_and(|status| status.is_none())
     }
     pub(super) fn ready(&self) -> bool {
         self.launch.directory.join("ready").is_file()
@@ -59,22 +73,42 @@ mod tests {
     async fn scoped_ssh_lifetime_reserves_port_and_refuses_after_stop() {
         let root = tempfile::tempdir().unwrap();
         let address = format!("hermitbox-ssh-unit-{}", uuid::Uuid::new_v4());
-        let listener =
-            std::os::unix::net::UnixListener::bind_addr(&SocketAddr::from_abstract_name(&address).unwrap()).unwrap();
+        let listener = std::os::unix::net::UnixListener::bind_addr(
+            &SocketAddr::from_abstract_name(&address).unwrap(),
+        )
+        .unwrap();
         listener.set_nonblocking(true).unwrap();
         let listener = tokio::net::UnixListener::from_std(listener).unwrap();
         // Other concurrent tests allocate ephemeral ports on localhost. Use a fresh
         // loopback address so they cannot claim this fixture's port after its release.
         let mut octets = std::net::Ipv4Addr::LOCALHOST.octets();
         octets[1..].copy_from_slice(&uuid::Uuid::new_v4().as_bytes()[..3]);
-        let held = tokio::net::TcpListener::bind((std::net::Ipv4Addr::from(octets), 0)).await.unwrap();
+        let held = tokio::net::TcpListener::bind((std::net::Ipv4Addr::from(octets), 0))
+            .await
+            .unwrap();
         let port = held.local_addr().unwrap();
         // A concurrent fork can hold the same socket until the child's exec closes its descriptor.
         let inherited = held.as_fd().try_clone_to_owned().unwrap();
-        let child = std::process::Command::new("/bin/sleep").arg("30").spawn().unwrap();
-        let session = Ssh::new(Launch { directory: root.path().into(), address }, child, held);
+        let child = std::process::Command::new("/bin/sleep")
+            .arg("30")
+            .spawn()
+            .unwrap();
+        let session = Ssh::new(
+            Launch {
+                directory: root.path().into(),
+                address,
+            },
+            child,
+            held,
+        );
         assert!(session.running());
-        assert_eq!(tokio::net::TcpListener::bind(port).await.unwrap_err().kind(), std::io::ErrorKind::AddrInUse);
+        assert_eq!(
+            tokio::net::TcpListener::bind(port)
+                .await
+                .unwrap_err()
+                .kind(),
+            std::io::ErrorKind::AddrInUse
+        );
         let peer = tokio::spawn(async move {
             let (mut stream, _) = listener.accept().await.unwrap();
             stream.write_all(b"private\0SSH\xff").await.unwrap();
@@ -86,9 +120,14 @@ mod tests {
         peer.await.unwrap();
         session.stop();
         assert!(!session.running());
-        assert_eq!(session.connect().await.unwrap_err().kind(), std::io::ErrorKind::NotConnected);
+        assert_eq!(
+            session.connect().await.unwrap_err().kind(),
+            std::io::ErrorKind::NotConnected
+        );
         drop(session);
-        tokio::net::TcpListener::bind(port).await.expect("Dropping the SSH lease must immediately release its port");
+        tokio::net::TcpListener::bind(port)
+            .await
+            .expect("Dropping the SSH lease must immediately release its port");
         drop(inherited);
     }
 }

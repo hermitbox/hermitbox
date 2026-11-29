@@ -40,20 +40,33 @@ pub(crate) fn temp_prefix(name: &str) -> String {
 /// its mode outright so that no umask narrows it, synced, renamed over `path`, and the directory
 /// synced. On a failure the temp file goes and `path` is as it was.
 pub fn write_atomic(path: &Path, contents: &[u8], mode: u32) -> Result<(), WriteError> {
-    let dir = path.parent().filter(|dir| !dir.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    let dir = path
+        .parent()
+        .filter(|dir| !dir.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
     let failed = |what: &'static str, path: &Path| {
         let path = path.to_owned();
         move |source| WriteError { what, path, source }
     };
     let name = path.file_name().unwrap_or_default().to_string_lossy();
-    let mut temp =
-        tempfile::Builder::new().prefix(&temp_prefix(&name)).tempfile_in(dir).map_err(failed("writing", path))?;
+    let mut temp = tempfile::Builder::new()
+        .prefix(&temp_prefix(&name))
+        .tempfile_in(dir)
+        .map_err(failed("writing", path))?;
     let staged = temp.path().to_owned();
-    temp.write_all(contents).map_err(failed("writing", &staged))?;
-    temp.as_file().set_permissions(fs::Permissions::from_mode(mode)).map_err(failed("writing", &staged))?;
-    temp.as_file().sync_all().map_err(failed("syncing", &staged))?;
-    temp.persist(path).map_err(|e| failed("replacing", path)(e.error))?;
-    File::open(dir).and_then(|d| d.sync_all()).map_err(failed("syncing", dir))
+    temp.write_all(contents)
+        .map_err(failed("writing", &staged))?;
+    temp.as_file()
+        .set_permissions(fs::Permissions::from_mode(mode))
+        .map_err(failed("writing", &staged))?;
+    temp.as_file()
+        .sync_all()
+        .map_err(failed("syncing", &staged))?;
+    temp.persist(path)
+        .map_err(|e| failed("replacing", path)(e.error))?;
+    File::open(dir)
+        .and_then(|d| d.sync_all())
+        .map_err(failed("syncing", dir))
 }
 
 /// The filesystem a tree is being written to, synced whole once it is written: one `syncfs(2)`
@@ -84,8 +97,10 @@ mod tests {
     use super::*;
 
     fn names_in(dir: &Path) -> Vec<String> {
-        let mut names: Vec<String> =
-            fs::read_dir(dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        let mut names: Vec<String> = fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
         names.sort();
         names
     }
@@ -96,8 +111,15 @@ mod tests {
         let path = dir.path().join("node.pem");
         write_atomic(&path, b"a certificate longer than the next", 0o600).unwrap();
         write_atomic(&path, b"shorter", 0o644).unwrap();
-        assert_eq!(fs::read(&path).unwrap(), b"shorter", "the old contents are gone, not overwritten in place");
-        assert_eq!(fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o644);
+        assert_eq!(
+            fs::read(&path).unwrap(),
+            b"shorter",
+            "the old contents are gone, not overwritten in place"
+        );
+        assert_eq!(
+            fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+            0o644
+        );
         assert_eq!(names_in(dir.path()), ["node.pem"]);
     }
 
@@ -108,11 +130,19 @@ mod tests {
         let path = dir.path().join("workload.json");
         fs::create_dir_all(path.join("in-the-way")).unwrap();
         let failed = write_atomic(&path, b"{}", 0o600).unwrap_err();
-        assert_eq!((failed.what, failed.path.as_path()), ("replacing", path.as_path()), "{failed}");
+        assert_eq!(
+            (failed.what, failed.path.as_path()),
+            ("replacing", path.as_path()),
+            "{failed}"
+        );
         assert_eq!(names_in(dir.path()), ["workload.json"]);
-        assert!(path.join("in-the-way").is_dir(), "what was there is as it was");
+        assert!(
+            path.join("in-the-way").is_dir(),
+            "what was there is as it was"
+        );
         // A directory that doesn't exist: nothing is made.
-        let failed = write_atomic(&dir.path().join("missing/workload.json"), b"{}", 0o600).unwrap_err();
+        let failed =
+            write_atomic(&dir.path().join("missing/workload.json"), b"{}", 0o600).unwrap_err();
         assert_eq!(failed.what, "writing", "{failed}");
         assert_eq!(names_in(dir.path()), ["workload.json"]);
     }
@@ -124,7 +154,9 @@ mod tests {
         std::fs::create_dir(dir.path().join("data")).unwrap();
         std::fs::write(dir.path().join("data/level.dat"), b"level").unwrap();
         sync.finish().unwrap();
-        let missing = FilesystemSync::begin(&dir.path().join("missing")).err().unwrap();
+        let missing = FilesystemSync::begin(&dir.path().join("missing"))
+            .err()
+            .unwrap();
         assert_eq!(missing.kind(), io::ErrorKind::NotFound);
     }
 }

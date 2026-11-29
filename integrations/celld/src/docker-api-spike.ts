@@ -8,29 +8,53 @@ import { StatusCodes } from 'http-status-codes'
 import { SECOND_MS } from '../../../control/src/durations.ts'
 export async function dockerApiSpike(
   socket: string,
-  version: { ApiVersion: string; MinAPIVersion: string; Os: string; Arch: string },
+  version: {
+    ApiVersion: string
+    MinAPIVersion: string
+    Os: string
+    Arch: string
+  },
 ) {
   const requests: { method: string; path: string; status: number }[] = []
-  const server = createServer({ maxHeaderSize: 16 * 1024 }, (request, response) => {
-    const path = new URL(request.url ?? '/', 'http://engine').pathname.replace(/^\/v\d+\.\d+\//, '/')
-    const status = path === '/_ping' || path === '/version' ? StatusCodes.OK : StatusCodes.NOT_IMPLEMENTED
-    requests.push({ method: request.method ?? '', path, status })
-    // Bounds the report itself even when an engine client repeatedly probes discovery.
-    if (requests.length > 256) requests.shift()
-    response.setHeader('API-Version', version.ApiVersion)
-    response.setHeader('content-type', path === '/_ping' ? 'text/plain' : 'application/json')
-    response.writeHead(status)
-    response.end(
-      path === '/_ping'
-        ? 'OK'
-        : JSON.stringify(
-            path === '/version'
-              ? { ...version, Version: 'hermitbox-unshipped-spike', Experimental: true }
-              : { message: 'Unshipped hermitbox experiment: this engine operation is unsupported' },
-          ),
-    )
-    request.resume()
-  })
+  const server = createServer(
+    { maxHeaderSize: 16 * 1024 },
+    (request, response) => {
+      const path = new URL(
+        request.url ?? '/',
+        'http://engine',
+      ).pathname.replace(/^\/v\d+\.\d+\//, '/')
+      const status =
+        path === '/_ping' || path === '/version'
+          ? StatusCodes.OK
+          : StatusCodes.NOT_IMPLEMENTED
+      requests.push({ method: request.method ?? '', path, status })
+      // Bounds the report itself even when an engine client repeatedly probes discovery.
+      if (requests.length > 256) requests.shift()
+      response.setHeader('API-Version', version.ApiVersion)
+      response.setHeader(
+        'content-type',
+        path === '/_ping' ? 'text/plain' : 'application/json',
+      )
+      response.writeHead(status)
+      response.end(
+        path === '/_ping'
+          ? 'OK'
+          : JSON.stringify(
+              path === '/version'
+                ? {
+                    ...version,
+                    Version: 'hermitbox-unshipped-spike',
+                    Experimental: true,
+                  }
+                : {
+                    message:
+                      'Unshipped hermitbox experiment: this engine operation is unsupported',
+                  },
+            ),
+      )
+      request.resume()
+    },
+  )
   server.requestTimeout = 10 * SECOND_MS
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject)

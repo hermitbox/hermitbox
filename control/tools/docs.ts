@@ -5,7 +5,9 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 
 const root = new URL('../../', import.meta.url)
-const api = JSON.parse(readFileSync(new URL('control/openapi/hermitbox.openapi.json', root), 'utf8')) as {
+const api = JSON.parse(
+  readFileSync(new URL('control/openapi/hermitbox.openapi.json', root), 'utf8'),
+) as {
   paths: Record<
     string,
     Record<
@@ -19,7 +21,10 @@ const api = JSON.parse(readFileSync(new URL('control/openapi/hermitbox.openapi.j
 }
 /** Endpoint groups; a path joins the first group whose test it passes, and `order` is how they read. */
 const groups: Array<[string, (path: string) => boolean]> = [
-  ['Project and audit', (path) => path === '/v1/project' || path === '/v1/audit'],
+  [
+    'Project and audit',
+    (path) => path === '/v1/project' || path === '/v1/audit',
+  ],
   ['Snapshots', (path) => path.includes('/snapshots')],
   ['Templates', (path) => path.startsWith('/v1/templates')],
   ['Webhooks', (path) => path.startsWith('/v1/webhooks')],
@@ -50,7 +55,9 @@ const lines = [
   '## Endpoints',
 ]
 for (const name of order) {
-  const rows = operations.filter(({ path }) => groups[group(path)]?.[0] === name)
+  const rows = operations.filter(
+    ({ path }) => groups[group(path)]?.[0] === name,
+  )
   if (!rows.length) continue
   lines.push(
     '',
@@ -251,4 +258,5 @@ lines.push(
 const output = `${lines.join('\n')}\n`,
   path = new URL('docs/api.md', root)
 if (process.argv[2] === 'generate') writeFileSync(path, output)
-else if (readFileSync(path, 'utf8') !== output) throw new Error('API documentation drift')
+else if (readFileSync(path, 'utf8') !== output)
+  throw new Error('API documentation drift')

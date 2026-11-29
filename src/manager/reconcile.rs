@@ -47,7 +47,8 @@ impl Manager {
                 }
             }
         };
-        self.metrics.reconcile(view.error.is_none(), started.elapsed());
+        self.metrics
+            .reconcile(view.error.is_none(), started.elapsed());
         self.state.lock().unwrap().last_reconcile = Some(view.clone());
         view
     }
@@ -64,18 +65,32 @@ impl Manager {
         let mut by_workload = self.containers_by_workload(&mut host_issues).await?;
 
         let mut adopted = 0u64;
-        let records: Vec<WorkloadRecord> = self.state.lock().unwrap().records.values().cloned().collect();
+        let records: Vec<WorkloadRecord> = self
+            .state
+            .lock()
+            .unwrap()
+            .records
+            .values()
+            .cloned()
+            .collect();
         let mut seen = BTreeSet::new();
         for record in records {
             seen.insert(record.id.clone());
             let found = by_workload.remove(&record.id).unwrap_or_default();
             // A tier may still list this saved workload when it cannot admit launches.
             if self.runtime.multi_tier() && !self.runtime.tier_ready(self.record_tier(&record)) {
-                self.remember_unready_inventory(&record, found, inventory_started).await;
-                issues.entry(record.id.clone()).or_default().push(Issue::new(
-                    IssueCode::RuntimeUnavailable,
-                    format!("{} tier is unavailable; its saved workload record is retained", self.record_tier(&record)),
-                ));
+                self.remember_unready_inventory(&record, found, inventory_started)
+                    .await;
+                issues
+                    .entry(record.id.clone())
+                    .or_default()
+                    .push(Issue::new(
+                        IssueCode::RuntimeUnavailable,
+                        format!(
+                            "{} tier is unavailable; its saved workload record is retained",
+                            self.record_tier(&record)
+                        ),
+                    ));
                 continue;
             }
             if self.suspension(&record.id).fork_intent.is_some() {
@@ -86,10 +101,13 @@ impl Manager {
                     && let Ok(current) = self.record(&record.id)
                     && let Err(problem) = self.observe_fork_target(&current).await
                 {
-                    issues.entry(record.id.clone()).or_default().push(Issue::new(
-                        IssueCode::RuntimeUnavailable,
-                        format!("The pending memory fork could not be settled: {problem}"),
-                    ));
+                    issues
+                        .entry(record.id.clone())
+                        .or_default()
+                        .push(Issue::new(
+                            IssueCode::RuntimeUnavailable,
+                            format!("The pending memory fork could not be settled: {problem}"),
+                        ));
                 }
             }
             if self.check_record(record, found, &mut issues).await? {
@@ -100,9 +118,13 @@ impl Manager {
         // Containers with no record: rebuilt from their labels, so a lost state directory costs
         // nothing but this pass.
         for (id, containers) in by_workload {
-            let Some(c) = containers.into_iter().next() else { continue };
+            let Some(c) = containers.into_iter().next() else {
+                continue;
+            };
             let lock = self.lock_for(&id);
-            let Ok(_guard) = lock.try_lock() else { continue };
+            let Ok(_guard) = lock.try_lock() else {
+                continue;
+            };
             if self.state.lock().unwrap().records.contains_key(&id) {
                 seen.insert(id);
                 continue;
@@ -123,12 +145,12 @@ impl Manager {
 
         self.claim_ports(&mut issues);
         let unclaimed = self.store.inspect_records(&seen)?;
-        host_issues.extend(
-            unclaimed
-                .bad
-                .into_iter()
-                .map(|bad| Issue::new(IssueCode::UnreadableRecord, format!("{}: {}", bad.path.display(), bad.problem))),
-        );
+        host_issues.extend(unclaimed.bad.into_iter().map(|bad| {
+            Issue::new(
+                IssueCode::UnreadableRecord,
+                format!("{}: {}", bad.path.display(), bad.problem),
+            )
+        }));
         for record in unclaimed.records {
             // A human may repair a saved record while the node is running. Startup loads
             // its ports and suspension state together; never partially load those in a live pass.
@@ -145,7 +167,10 @@ impl Manager {
         for dir in unclaimed.orphan_dirs {
             host_issues.push(Issue::new(
                 IssueCode::OrphanData,
-                format!("{} holds data no workload claims; left alone", dir.display()),
+                format!(
+                    "{} holds data no workload claims; left alone",
+                    dir.display()
+                ),
             ));
         }
         self.replace_issues(issues, host_issues);
@@ -160,13 +185,19 @@ impl Manager {
         found: Vec<ContainerInfo>,
         inventory_started: Instant,
     ) {
-        let mut matching = found.into_iter().filter(|info| info.name == record.container_name);
-        let (Some(listed), None) = (matching.next(), matching.next()) else { return };
+        let mut matching = found
+            .into_iter()
+            .filter(|info| info.name == record.container_name);
+        let (Some(listed), None) = (matching.next(), matching.next()) else {
+            return;
+        };
         let ticket = self.uncertain_start(&record.id);
         let (info, sampled_at) = if ticket.is_some() {
             // Only an inspection after the failed start can settle its reservation.
             let sampled_at = Instant::now();
-            let Ok(Some(fresh)) = self.inspect(&record.container_name).await else { return };
+            let Ok(Some(fresh)) = self.inspect(&record.container_name).await else {
+                return;
+            };
             if fresh.id != listed.id {
                 return;
             }
@@ -176,24 +207,50 @@ impl Manager {
         };
         let mut state = self.state.lock().unwrap();
         let id = &record.id;
-        let Some(current) = state.records.get(id) else { return };
-        if state.observed.get(id).is_some_and(|observed| observed.at >= sampled_at)
-            || matches!(info.status, ContainerStatus::Removing | ContainerStatus::Unknown)
+        let Some(current) = state.records.get(id) else {
+            return;
+        };
+        if state
+            .observed
+            .get(id)
+            .is_some_and(|observed| observed.at >= sampled_at)
+            || matches!(
+                info.status,
+                ContainerStatus::Removing | ContainerStatus::Unknown
+            )
             || info.name != current.container_name
-            || current.container_id.as_ref().is_some_and(|saved| saved != &info.id)
-            || info.labels.get(LABEL_GENERATION).and_then(|value| value.parse().ok()) != Some(current.generation)
+            || current
+                .container_id
+                .as_ref()
+                .is_some_and(|saved| saved != &info.id)
+            || info
+                .labels
+                .get(LABEL_GENERATION)
+                .and_then(|value| value.parse().ok())
+                != Some(current.generation)
             || info.labels.get(LABEL_DIGEST) != Some(&current.spec_digest)
             || self.runtime.bound_isolation(&info.name) != Some(self.record_tier(current))
         {
             return;
         }
         if let Some(ticket) = ticket {
-            if !state.starting.get(id).is_some_and(|start| !start.active && Arc::ptr_eq(&start.ticket, &ticket)) {
+            if !state
+                .starting
+                .get(id)
+                .is_some_and(|start| !start.active && Arc::ptr_eq(&start.ticket, &ticket))
+            {
                 return;
             }
             state.starting.remove(id);
         }
-        state.observed.insert(id.clone(), Observed { info: Some(info), at: sampled_at, era: None });
+        state.observed.insert(
+            id.clone(),
+            Observed {
+                info: Some(info),
+                at: sampled_at,
+                era: None,
+            },
+        );
     }
 
     /// Makes sure of the workloads' network and reads the runtime's details. Returns the host's
@@ -206,21 +263,40 @@ impl Manager {
         let mut host_issues = Vec::new();
         let network_labels = BTreeMap::from([
             (LABEL_MANAGED.to_owned(), "true".to_owned()),
-            (LABEL_DEPLOYMENT.to_owned(), self.config.deployment_id.clone()),
+            (
+                LABEL_DEPLOYMENT.to_owned(),
+                self.config.deployment_id.clone(),
+            ),
         ]);
         let info = self.runtime.info().await.ok();
-        let disconnected = info.as_ref().is_some_and(|info| info.disconnected_ingress(self.runtime.isolation()));
+        let disconnected = info
+            .as_ref()
+            .is_some_and(|info| info.disconnected_ingress(self.runtime.isolation()));
         // Loopback-only work needs no bridge, but an existing connected bridge must still
         // be monitored. Internet create retains strict admission before any compute.
         let isolated = if disconnected {
-            self.note(self.runtime.network_isolated(&self.config.docker.network).await)?
+            self.note(
+                self.runtime
+                    .network_isolated(&self.config.docker.network)
+                    .await,
+            )?
         } else {
-            Some(self.note(self.runtime.ensure_network(&self.config.docker.network, &network_labels).await)?.isolated)
+            Some(
+                self.note(
+                    self.runtime
+                        .ensure_network(&self.config.docker.network, &network_labels)
+                        .await,
+                )?
+                .isolated,
+            )
         };
         if isolated == Some(false) {
             host_issues.push(Issue::new(
                 IssueCode::NetworkNotIsolated,
-                format!("{} lets workloads reach each other (enable_icc is not false)", self.config.docker.network),
+                format!(
+                    "{} lets workloads reach each other (enable_icc is not false)",
+                    self.config.docker.network
+                ),
             ));
         }
         if self.runtime.supports_network_policy() {
@@ -250,22 +326,39 @@ impl Manager {
         *self.runtime_info.lock().unwrap() = Some(info);
         let labels = BTreeMap::from([
             (LABEL_MANAGED.to_owned(), "true".to_owned()),
-            (LABEL_DEPLOYMENT.to_owned(), self.config.deployment_id.clone()),
+            (
+                LABEL_DEPLOYMENT.to_owned(),
+                self.config.deployment_id.clone(),
+            ),
         ]);
         let mut issues = Vec::new();
         for tier in self.runtime.tiers() {
-            let Some(backend) = self.runtime.backend(tier) else { continue };
+            let Some(backend) = self.runtime.backend(tier) else {
+                continue;
+            };
             if self.runtime.tier_info(tier).is_none() {
-                issues.push(Issue::new(IssueCode::RuntimeUnavailable, format!("{tier} tier is unavailable")));
+                issues.push(Issue::new(
+                    IssueCode::RuntimeUnavailable,
+                    format!("{tier} tier is unavailable"),
+                ));
                 continue;
             }
             let result = async {
-                let disconnected =
-                    self.runtime.tier_info(tier).is_some_and(|info| info.disconnected_ingress(backend.isolation()));
+                let disconnected = self
+                    .runtime
+                    .tier_info(tier)
+                    .is_some_and(|info| info.disconnected_ingress(backend.isolation()));
                 let isolated = if disconnected {
-                    backend.network_isolated(&self.config.docker.network).await?
+                    backend
+                        .network_isolated(&self.config.docker.network)
+                        .await?
                 } else {
-                    Some(backend.ensure_network(&self.config.docker.network, &labels).await?.isolated)
+                    Some(
+                        backend
+                            .ensure_network(&self.config.docker.network, &labels)
+                            .await?
+                            .isolated,
+                    )
                 };
                 if backend.supports_network_policy() {
                     backend
@@ -284,9 +377,10 @@ impl Manager {
                     format!("{tier} network does not enforce host isolation policy"),
                 )),
                 Ok(_) => {}
-                Err(error) if error.is_unavailable() => {
-                    issues.push(Issue::new(IssueCode::RuntimeUnavailable, format!("{tier} tier: {error}")))
-                }
+                Err(error) if error.is_unavailable() => issues.push(Issue::new(
+                    IssueCode::RuntimeUnavailable,
+                    format!("{tier} tier: {error}"),
+                )),
                 Err(error) => return Err(error.into()),
             }
         }
@@ -301,7 +395,10 @@ impl Manager {
     ) -> Result<HashMap<WorkloadId, Vec<ContainerInfo>>, NodeError> {
         let inventory = self.note(self.runtime.inventory(&self.owner_labels()).await)?;
         for (tier, problem) in inventory.unavailable {
-            host_issues.push(Issue::new(IssueCode::RuntimeUnavailable, format!("{tier} tier: {problem}")));
+            host_issues.push(Issue::new(
+                IssueCode::RuntimeUnavailable,
+                format!("{tier} tier: {problem}"),
+            ));
         }
         let containers = inventory.containers;
         let mut by_workload: HashMap<WorkloadId, Vec<ContainerInfo>> = HashMap::new();
@@ -333,16 +430,26 @@ impl Manager {
             .collect();
         state.ports.retain_owners(&active);
         let records: Vec<WorkloadRecord> = state.records.values().cloned().collect();
-        for r in records.iter().filter(|r| r.phase != Phase::Retained && !active.contains(&r.id)) {
+        for r in records
+            .iter()
+            .filter(|r| r.phase != Phase::Retained && !active.contains(&r.id))
+        {
             for p in &r.ports {
-                let Err(e) = state.ports.claim(&r.id, p.protocol, p.host_port) else { continue };
+                let Err(e) = state.ports.claim(&r.id, p.protocol, p.host_port) else {
+                    continue;
+                };
                 let issue = match e {
-                    PortError::Conflict { .. } => Issue::new(IssueCode::PortConflict, e.to_string()),
+                    PortError::Conflict { .. } => {
+                        Issue::new(IssueCode::PortConflict, e.to_string())
+                    }
                     _ => Issue::new(IssueCode::PortOutOfRange, e.to_string()),
                 };
                 issues.entry(r.id.clone()).or_default().push(issue);
                 if let PortError::Conflict { holder, .. } = &e {
-                    issues.entry(holder.clone()).or_default().push(Issue::new(IssueCode::PortConflict, e.to_string()));
+                    issues
+                        .entry(holder.clone())
+                        .or_default()
+                        .push(Issue::new(IssueCode::PortConflict, e.to_string()));
                 }
             }
         }
@@ -356,7 +463,12 @@ impl Manager {
         let known: BTreeSet<_> = state.records.keys().cloned().collect();
         state.issues.retain(|id, _| known.contains(id));
         for (id, list) in state.issues.iter_mut() {
-            list.retain(|i| matches!(i.code, IssueCode::OverStorage | IssueCode::InsufficientCapacity));
+            list.retain(|i| {
+                matches!(
+                    i.code,
+                    IssueCode::OverStorage | IssueCode::InsufficientCapacity
+                )
+            });
             if let Some(new) = issues.remove(id) {
                 list.extend(new);
             }
@@ -376,12 +488,17 @@ impl Manager {
         issues: &mut HashMap<WorkloadId, Vec<Issue>>,
     ) -> Result<bool, NodeError> {
         let mut completed = false;
-        let (mine, strays): (Vec<_>, Vec<_>) = found.into_iter().partition(|c| c.name == record.container_name);
+        let (mine, strays): (Vec<_>, Vec<_>) = found
+            .into_iter()
+            .partition(|c| c.name == record.container_name);
         for s in strays {
             issues
                 .entry(record.id.clone())
                 .or_default()
-                .push(Issue::new(IssueCode::DuplicateContainer, format!("{} also claims this workload", s.name)));
+                .push(Issue::new(
+                    IssueCode::DuplicateContainer,
+                    format!("{} also claims this workload", s.name),
+                ));
         }
         let info = mine.into_iter().next();
         match (record.phase, &info) {
@@ -411,18 +528,27 @@ impl Manager {
         }
         if let Some(c) = &info {
             if c.labels.get(LABEL_DIGEST) != Some(&record.spec_digest) {
-                issues.entry(record.id.clone()).or_default().push(Issue::new(
-                    IssueCode::DigestMismatch,
-                    "the container was made from a different spec than the record holds",
-                ));
+                issues
+                    .entry(record.id.clone())
+                    .or_default()
+                    .push(Issue::new(
+                        IssueCode::DigestMismatch,
+                        "the container was made from a different spec than the record holds",
+                    ));
             }
-            if let Some(labelled) = c.labels.get(LABEL_RECORD).and_then(|l| serde_json::from_str::<LabelRecord>(l).ok())
+            if let Some(labelled) = c
+                .labels
+                .get(LABEL_RECORD)
+                .and_then(|l| serde_json::from_str::<LabelRecord>(l).ok())
                 && labelled.ports != record.ports
             {
-                issues.entry(record.id.clone()).or_default().push(Issue::new(
-                    IssueCode::PortMismatch,
-                    "the container publishes different ports than the record holds",
-                ));
+                issues
+                    .entry(record.id.clone())
+                    .or_default()
+                    .push(Issue::new(
+                        IssueCode::PortMismatch,
+                        "the container publishes different ports than the record holds",
+                    ));
             }
         }
         self.remember(&record.id, info).await;
@@ -431,10 +557,20 @@ impl Manager {
 
     /// Gives a container with no record its record back, from its label, and remembers it.
     /// Returns the workload's issue saying so, or the host's when the label can't be read.
-    async fn adopt(&self, id: &WorkloadId, c: ContainerInfo) -> Result<Result<Issue, Issue>, NodeError> {
-        let Some(label) = c.labels.get(LABEL_RECORD).and_then(|l| serde_json::from_str::<LabelRecord>(l).ok()) else {
-            let issue =
-                Issue::new(IssueCode::UnrecoverableContainer, format!("{} has no readable record label", c.name));
+    async fn adopt(
+        &self,
+        id: &WorkloadId,
+        c: ContainerInfo,
+    ) -> Result<Result<Issue, Issue>, NodeError> {
+        let Some(label) = c
+            .labels
+            .get(LABEL_RECORD)
+            .and_then(|l| serde_json::from_str::<LabelRecord>(l).ok())
+        else {
+            let issue = Issue::new(
+                IssueCode::UnrecoverableContainer,
+                format!("{} has no readable record label", c.name),
+            );
             return Ok(Err(issue));
         };
         let record = WorkloadRecord {
@@ -458,7 +594,8 @@ impl Manager {
             created_at: label.created_at,
             updated_at: now_str(),
         };
-        self.store.ensure_data_dir(id, self.record_data_owner(&record)?)?;
+        self.store
+            .ensure_data_dir(id, self.record_data_owner(&record)?)?;
         self.save_record(&record).await?;
         self.remember(id, Some(c)).await;
         Ok(Ok(Issue::new(
@@ -469,7 +606,10 @@ impl Manager {
 
     /// Reads the records and the port quarantine from disk in place of what memory holds, once
     /// what a crash left is settled. Returns issues found while settling interrupted operations.
-    async fn load_from_disk(&self, issues: &mut HashMap<WorkloadId, Vec<Issue>>) -> Result<Vec<Issue>, NodeError> {
+    async fn load_from_disk(
+        &self,
+        issues: &mut HashMap<WorkloadId, Vec<Issue>>,
+    ) -> Result<Vec<Issue>, NodeError> {
         let (records, _) = self.store.load_all()?;
         for record in &records {
             self.bind_record(record)?;
@@ -480,11 +620,13 @@ impl Manager {
         let now_unix = now().unix_timestamp();
         let mut state = self.state.lock().unwrap();
         state.records = records.into_iter().map(|r| (r.id.clone(), r)).collect();
-        state.ports.restore_resting(
-            resting
-                .into_iter()
-                .map(|p| (p.protocol, p.port, Duration::from_secs((now_unix - p.released_at_unix).max(0) as u64))),
-        );
+        state.ports.restore_resting(resting.into_iter().map(|p| {
+            (
+                p.protocol,
+                p.port,
+                Duration::from_secs((now_unix - p.released_at_unix).max(0) as u64),
+            )
+        }));
         Ok(host_issues)
     }
 
@@ -502,11 +644,18 @@ impl Manager {
             match self.settle_restore(&r.id).await {
                 Ok(Some(issue)) => issues.entry(r.id.clone()).or_default().push(issue),
                 Ok(None) => {}
-                Err(e) => tracing::warn!(workload = %r.id, error = %e, "couldn't settle an interrupted restore"),
+                Err(e) => {
+                    tracing::warn!(workload = %r.id, error = %e, "couldn't settle an interrupted restore")
+                }
             }
         }
-        let (store, ids) = (self.store.clone(), records.iter().map(|r| r.id.clone()).collect::<Vec<_>>());
-        let Ok(leftovers) = blocking(move || store.clear_leftovers(&ids)).await else { return Vec::new() };
+        let (store, ids) = (
+            self.store.clone(),
+            records.iter().map(|r| r.id.clone()).collect::<Vec<_>>(),
+        );
+        let Ok(leftovers) = blocking(move || store.clear_leftovers(&ids)).await else {
+            return Vec::new();
+        };
         for path in &leftovers.removed {
             tracing::warn!(path = %path.display(), "removed what a crash left, which nothing would read");
         }
@@ -515,7 +664,12 @@ impl Manager {
         }
         let unreadable = leftovers.unreadable.into_iter();
         unreadable
-            .map(|b| Issue::new(IssueCode::UnreadableSnapshot, format!("{}: {}", b.path.display(), b.problem)))
+            .map(|b| {
+                Issue::new(
+                    IssueCode::UnreadableSnapshot,
+                    format!("{}: {}", b.path.display(), b.problem),
+                )
+            })
             .collect()
     }
 }
@@ -528,7 +682,10 @@ mod tests {
 
     fn manager() -> (tempfile::TempDir, Arc<Manager>) {
         let dir = tempfile::tempdir().unwrap();
-        let (uid, gid) = (rustix::process::getuid().as_raw(), rustix::process::getgid().as_raw());
+        let (uid, gid) = (
+            rustix::process::getuid().as_raw(),
+            rustix::process::getgid().as_raw(),
+        );
         let config: Config = toml::from_str(&format!(
             "deployment_id = \"test\"\nnode_id = \"n\"\nstate_dir = \"{}\"\n[api]\nlisten = \"127.0.0.1:0\"\n\
              [workloads]\nallowed_images = [\"alpine:\"]\ndata_owner = \"{uid}:{gid}\"\n\
@@ -555,14 +712,37 @@ mod tests {
         let lock = m.lock_for(&pending);
         let guard = lock.lock().await;
         // Exactly the interval between allocation and save_record's blocking write.
-        let reserved = m.state.lock().unwrap().ports.allocate(&pending, Proto::Tcp).unwrap();
+        let reserved = m
+            .state
+            .lock()
+            .unwrap()
+            .ports
+            .allocate(&pending, Proto::Tcp)
+            .unwrap();
         m.claim_ports(&mut HashMap::new());
-        let next = m.state.lock().unwrap().ports.allocate(&other, Proto::Tcp).unwrap();
-        assert_ne!(reserved, next, "reconciliation must not hand an active create's port out twice");
+        let next = m
+            .state
+            .lock()
+            .unwrap()
+            .ports
+            .allocate(&other, Proto::Tcp)
+            .unwrap();
+        assert_ne!(
+            reserved, next,
+            "reconciliation must not hand an active create's port out twice"
+        );
         drop(guard);
         // An abandoned reservation without a record is still repaired after the verb ends.
         m.claim_ports(&mut HashMap::new());
-        assert_eq!(m.state.lock().unwrap().ports.allocate(&other, Proto::Tcp).unwrap(), reserved);
+        assert_eq!(
+            m.state
+                .lock()
+                .unwrap()
+                .ports
+                .allocate(&other, Proto::Tcp)
+                .unwrap(),
+            reserved
+        );
     }
 
     #[tokio::test]
@@ -576,14 +756,24 @@ mod tests {
             "ports": [{ "name": "http", "containerPort": crate::examples::HTTP_PORT, "audience": ["control"] }]
         }))
         .unwrap();
-        m.ensure(id.clone(), spec, Precondition::None, None).await.unwrap();
+        m.ensure(id.clone(), spec, Precondition::None, None)
+            .await
+            .unwrap();
         let lock = m.lock_for(&id);
         let _guard = lock.lock().await;
         // Delete releases ports before its record is trashed on the blocking pool.
         m.state.lock().unwrap().ports.release_all(&id);
         m.claim_ports(&mut HashMap::new());
         let state = m.state.lock().unwrap();
-        assert_eq!(state.ports.allocated(), 0, "the old record is not a new claim during deletion");
-        assert_eq!(state.ports.resting().len(), 1, "the original quarantine must survive");
+        assert_eq!(
+            state.ports.allocated(),
+            0,
+            "the old record is not a new claim during deletion"
+        );
+        assert_eq!(
+            state.ports.resting().len(),
+            1,
+            "the original quarantine must survive"
+        );
     }
 }

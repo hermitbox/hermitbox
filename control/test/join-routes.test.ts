@@ -16,7 +16,11 @@ import { join } from 'node:path'
 import { StatusCodes } from 'http-status-codes'
 import { verifyBootstrapOffer } from '../../cli/src/join-trust.ts'
 import { HERMITBOX_VERSION } from '../src/generated/release.ts'
-import { bootstrapHash, bootstrapStatement, joinBootstrapScript } from '../src/join-bootstrap.ts'
+import {
+  bootstrapHash,
+  bootstrapStatement,
+  joinBootstrapScript,
+} from '../src/join-bootstrap.ts'
 import { hermitboxdRelease, joinRoutes } from '../src/join-routes.ts'
 import { caSha256 } from '../src/join-token.ts'
 import { RELEASE_SIGNATURE_BYTES } from '../src/release-signature.ts'
@@ -25,8 +29,14 @@ import type { UpgradeOffer } from '../src/wire.ts'
 describe('the join routes', () => {
   const dir = mkdtempSync(join(tmpdir(), 'blockly-join-'))
   const caPem = '-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n'
-  const get = (hermitboxdBin: string, path: string, release: UpgradeOffer | null = null) =>
-    joinRoutes({ caPem, hermitboxdBin, release }).request(`https://endpoint/fleet/v1/${path}`)
+  const get = (
+    hermitboxdBin: string,
+    path: string,
+    release: UpgradeOffer | null = null,
+  ) =>
+    joinRoutes({ caPem, hermitboxdBin, release }).request(
+      `https://endpoint/fleet/v1/${path}`,
+    )
 
   test('the CA is served byte for byte, so the token’s hash checks it', async () => {
     const served = await (await get('', 'ca.pem')).text()
@@ -35,7 +45,10 @@ describe('the join routes', () => {
 
   test('join.sh carries daemon.json and is a script sh reads', async () => {
     const script = await (await get('', 'join.sh')).text()
-    const daemonJson = readFileSync(new URL('../src/daemon.json', import.meta.url), 'utf8')
+    const daemonJson = readFileSync(
+      new URL('../src/daemon.json', import.meta.url),
+      'utf8',
+    )
     expect(script).toContain(daemonJson.trimEnd())
     expect(script).not.toContain('@DAEMON_JSON@')
     expect(script).not.toContain('@AGENT_INSTALL@')
@@ -49,21 +62,36 @@ describe('the join routes', () => {
     const binary = Buffer.from(await (await get(bin, 'blocklyd')).arrayBuffer())
     expect(binary.toString()).toBe('a static hermitboxd')
     const sum = await (await get(bin, 'blocklyd.sha256')).text()
-    expect(sum).toBe(`${createHash('sha256').update(binary).digest('hex')}  hermitboxd\n`)
+    expect(sum).toBe(
+      `${createHash('sha256').update(binary).digest('hex')}  hermitboxd\n`,
+    )
   })
 
   test('joining hosts receive the agent and its verified checksum before enrollment', async () => {
     const agentBin = join(dir, 'hermitbox-agent')
     writeFileSync(agentBin, 'static agent fixture')
-    const routes = joinRoutes({ caPem, hermitboxdBin: '', agentBin, release: null })
+    const routes = joinRoutes({
+      caPem,
+      hermitboxdBin: '',
+      agentBin,
+      release: null,
+    })
     const binary = Buffer.from(
-      await (await routes.request('https://endpoint/fleet/v1/hermitbox-agent')).arrayBuffer(),
+      await (
+        await routes.request('https://endpoint/fleet/v1/hermitbox-agent')
+      ).arrayBuffer(),
     )
     expect(binary.toString()).toBe('static agent fixture')
-    expect(await (await routes.request('https://endpoint/fleet/v1/hermitbox-agent.sha256')).text()).toBe(
+    expect(
+      await (
+        await routes.request('https://endpoint/fleet/v1/hermitbox-agent.sha256')
+      ).text(),
+    ).toBe(
       `${createHash('sha256').update(binary).digest('hex')}  hermitbox-agent\n`,
     )
-    const script = await (await routes.request('https://endpoint/fleet/v1/join.sh')).text()
+    const script = await (
+      await routes.request('https://endpoint/fleet/v1/join.sh')
+    ).text()
     expect(script.indexOf('hermitbox-agent.sha256')).toBeLessThan(
       script.indexOf('/usr/local/bin/hermitboxd join'),
     )
@@ -102,12 +130,24 @@ describe('the join routes', () => {
       caPem,
       hermitboxdBin: bin,
       agentBin,
-      release: { version: HERMITBOX_VERSION, sha256: bootstrapHash(readFileSync(bin)) },
+      release: {
+        version: HERMITBOX_VERSION,
+        sha256: bootstrapHash(readFileSync(bin)),
+      },
     })
-    expect(await (await routes.request('https://endpoint/fleet/v1/bootstrap.sh')).text()).toBe(script)
-    const offer = await (await routes.request('https://endpoint/fleet/v1/bootstrap.json')).json()
     expect(
-      verifyBootstrapOffer(offer, key.publicKey.export({ format: 'pem', type: 'spki' }).toString()).sha256,
+      await (
+        await routes.request('https://endpoint/fleet/v1/bootstrap.sh')
+      ).text(),
+    ).toBe(script)
+    const offer = await (
+      await routes.request('https://endpoint/fleet/v1/bootstrap.json')
+    ).json()
+    expect(
+      verifyBootstrapOffer(
+        offer,
+        key.publicKey.export({ format: 'pem', type: 'spki' }).toString(),
+      ).sha256,
     ).toBe(bootstrapHash(script))
     const statementFile = join(dir, 'bootstrap.statement')
     const prepared = spawnSync(process.execPath, [
@@ -150,11 +190,16 @@ describe('the join routes', () => {
       signature: signature.toString('hex'),
     })
     // What `hermitboxd upgrade` asks for.
-    expect(await (await get(bin, 'blocklyd.json', release)).json()).toEqual(release)
+    expect(await (await get(bin, 'blocklyd.json', release)).json()).toEqual(
+      release,
+    )
     writeFileSync(`${bin}.sig`, 'not a signature')
     expect(await hermitboxdRelease(bin)).not.toHaveProperty('signature')
     // An Ed25519 signature's length is no release's.
-    writeFileSync(`${bin}.sig`, sign(null, Buffer.from('x'), generateKeyPairSync('ed25519').privateKey))
+    writeFileSync(
+      `${bin}.sig`,
+      sign(null, Buffer.from('x'), generateKeyPairSync('ed25519').privateKey),
+    )
     expect(await hermitboxdRelease(bin)).not.toHaveProperty('signature')
   })
 })

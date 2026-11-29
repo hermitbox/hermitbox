@@ -4,7 +4,14 @@
 import { expect, test } from 'bun:test'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { until } from '../../control/e2e/waits.ts'
@@ -22,7 +29,8 @@ for (const name of ['rust', 'axum']) {
     expect(plan.files['AGENTS.md']).toContain('cargo test --locked')
     expect(plan.start).toContain('dev.sh')
     expect(plan.preview?.port).toBe(3000)
-    if (name === 'axum') expect(plan.files['Cargo.lock']).toContain('name = "axum"')
+    if (name === 'axum')
+      expect(plan.files['Cargo.lock']).toContain('name = "axum"')
   })
 }
 
@@ -35,9 +43,17 @@ test.skipIf(!Bun.which('setsid'))(
     const dir = mkdtempSync(join(tmpdir(), 'hermitbox-watcher-'))
     const path = (name: string) => join(dir, name)
     const read = (name: string) => readFileSync(path(name), 'utf8').trim()
-    const write = (name: string, content: string) => writeFileSync(path(name), content, { mode: 0o755 })
-    for (const subdir of ['src', 'scripts', 'target/debug']) mkdirSync(path(subdir), { recursive: true })
-    for (const name of ['dev.sh', 'scripts/watch-build.sh', 'src/main.rs', 'Cargo.toml', 'Cargo.lock']) {
+    const write = (name: string, content: string) =>
+      writeFileSync(path(name), content, { mode: 0o755 })
+    for (const subdir of ['src', 'scripts', 'target/debug'])
+      mkdirSync(path(subdir), { recursive: true })
+    for (const name of [
+      'dev.sh',
+      'scripts/watch-build.sh',
+      'src/main.rs',
+      'Cargo.toml',
+      'Cargo.lock',
+    ]) {
       write(name, String(files[name]))
     }
     write(
@@ -80,23 +96,35 @@ test.skipIf(!Bun.which('setsid'))(
     const started = (n: number) =>
       until(
         `native build ${n}`,
-        async () => existsSync(path('builds')) && read('builds').split('\n').length === n,
+        async () =>
+          existsSync(path('builds')) && read('builds').split('\n').length === n,
         3 * SECOND_MS,
       )
     try {
       await started(1)
       write('build.rs', 'fn main() {}')
       await started(2)
-      write('build.rs', 'fn main() { println!("cargo::rerun-if-env-changed=PORT"); }')
+      write(
+        'build.rs',
+        'fn main() { println!("cargo::rerun-if-env-changed=PORT"); }',
+      )
       await started(3)
       rmSync(path('build.rs'))
       await started(4)
       write('slow', '')
       write('src/main.rs', '// start a slow build')
-      await until('compiler subprocess starts', async () => existsSync(path('child.pid')), 3 * SECOND_MS)
+      await until(
+        'compiler subprocess starts',
+        async () => existsSync(path('child.pid')),
+        3 * SECOND_MS,
+      )
       const server = read('server.pid')
       watcher.kill('SIGTERM')
-      for (const marker of ['child.stopped', 'compiler.stopped', `server-${server}.stopped`]) {
+      for (const marker of [
+        'child.stopped',
+        'compiler.stopped',
+        `server-${server}.stopped`,
+      ]) {
         await until(marker, async () => existsSync(path(marker)), 2 * SECOND_MS)
       }
       expect((await exited)[0]).toBe(0)
@@ -105,7 +133,8 @@ test.skipIf(!Bun.which('setsid'))(
       for (const name of ['child', 'compiler', 'server']) {
         if (!existsSync(path(`${name}.pid`))) continue
         const pid = read(`${name}.pid`)
-        const stopped = name === 'server' ? `server-${pid}.stopped` : `${name}.stopped`
+        const stopped =
+          name === 'server' ? `server-${pid}.stopped` : `${name}.stopped`
         if (existsSync(path(stopped))) continue
         try {
           process.kill(Number(pid), 'SIGKILL')

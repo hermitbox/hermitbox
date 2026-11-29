@@ -94,9 +94,21 @@ fn server(input: &Input) {
         )
         .output()
         .unwrap();
-    assert!(compiler.status.success(), "Pinned compiler: {}", String::from_utf8_lossy(&compiler.stderr));
+    assert!(
+        compiler.status.success(),
+        "Pinned compiler: {}",
+        String::from_utf8_lossy(&compiler.stderr)
+    );
     let status = command(input, "Xvfb")
-        .args(["-displayfd", "1", "-nolisten", "tcp", "-screen", "0", "800x600x24"])
+        .args([
+            "-displayfd",
+            "1",
+            "-nolisten",
+            "tcp",
+            "-screen",
+            "0",
+            "800x600x24",
+        ])
         .arg("-auth")
         .arg(input.root.join("scratch/Xauthority"))
         .arg("-xkbdir")
@@ -110,9 +122,19 @@ fn owner(input: &Input) {
     process_policy::scope().unwrap();
     let mut key = [0u8; 16];
     ring::rand::SystemRandom::new().fill(&mut key).unwrap();
-    let cookie = key.iter().map(|byte| format!("{byte:02x}")).collect::<String>();
+    let cookie = key
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect::<String>();
     let mut setup = command(input, "xauth");
-    assert!(setup.args(["add", ":0", ".", &cookie]).output().unwrap().status.success());
+    assert!(
+        setup
+            .args(["add", ":0", ".", &cookie])
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
     let mut nested = input.clone();
     nested.role = "server".into();
     let executable = std::env::current_exe().unwrap();
@@ -142,7 +164,10 @@ fn owner(input: &Input) {
         }
     }
     launch
-        .args(["--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--tmpfs", "/dev/shm", "--tmpfs", "/usr/bin"])
+        .args([
+            "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--tmpfs", "/dev/shm",
+            "--tmpfs", "/usr/bin",
+        ])
         .args(["--ro-bind", "/usr/bin/dash", "/usr/bin/sh"])
         .arg("--ro-bind")
         .arg(input.component.join("payload/usr/bin/xkbcomp"))
@@ -165,18 +190,36 @@ fn owner(input: &Input) {
     let mut output = BufReader::new(running.0.stdout.take().unwrap());
     let display = loop {
         let mut line = String::new();
-        assert!(output.read_line(&mut line).unwrap() > 0, "Display exited before readiness");
+        assert!(
+            output.read_line(&mut line).unwrap() > 0,
+            "Display exited before readiness"
+        );
         if let Ok(number) = line.trim().parse::<u32>() {
             break format!(":{number}");
         }
     };
     let mut client = input.clone();
     client.display = Some(display.clone());
-    assert!(command(&client, "xauth").args(["add", &display, ".", &cookie]).output().unwrap().status.success());
+    assert!(
+        command(&client, "xauth")
+            .args(["add", &display, ".", &cookie])
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
     process_policy::enter(&policy(input)).unwrap();
-    let result = command(&client, "xdotool").arg("getmouselocation").output().unwrap();
-    assert!(result.status.success(), "Own X11 client: {}", String::from_utf8_lossy(&result.stderr));
-    let address = SocketAddr::from_abstract_name(format!("/tmp/.X11-unix/X{}", &display[1..])).unwrap();
+    let result = command(&client, "xdotool")
+        .arg("getmouselocation")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "Own X11 client: {}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let address =
+        SocketAddr::from_abstract_name(format!("/tmp/.X11-unix/X{}", &display[1..])).unwrap();
     assert!(UnixStream::connect_addr(&address).is_ok());
     fs::write(input.root.join("data/ready.json"), serde_json::to_vec(&json!({"display":display,"uid":rustix::process::geteuid().as_raw(),"ownClient":String::from_utf8_lossy(&result.stdout),"ownAbstractConnect":true})).unwrap()).unwrap();
     while !input.root.join("data/stop").exists() {
@@ -197,7 +240,11 @@ fn neighbour(input: &Input) {
         aliases.push(json!({"path":path,"error":error.to_string()}));
     }
     let report = json!({"uid":rustix::process::geteuid().as_raw(),"abstractDenied":abstract_error.to_string(),"procRootAliasesDenied":aliases});
-    fs::write(input.root.join("data/neighbour.json"), serde_json::to_vec(&report).unwrap()).unwrap();
+    fs::write(
+        input.root.join("data/neighbour.json"),
+        serde_json::to_vec(&report).unwrap(),
+    )
+    .unwrap();
 }
 #[test]
 #[ignore = "subprocess entry for the explicit live X11 design test"]
@@ -261,8 +308,12 @@ fn private_temporary_x11_allows_own_client_and_denies_same_uid_neighbour() {
     let mut input = Input {
         role: "owner".into(),
         root: root.path().join("owner"),
-        component: PathBuf::from(std::env::var_os("HERMITBOX_DESKTOP_TEST_COMPONENT").unwrap()).canonicalize().unwrap(),
-        base: PathBuf::from(std::env::var_os("HERMITBOX_DESKTOP_TEST_BASE").unwrap()).canonicalize().unwrap(),
+        component: PathBuf::from(std::env::var_os("HERMITBOX_DESKTOP_TEST_COMPONENT").unwrap())
+            .canonicalize()
+            .unwrap(),
+        base: PathBuf::from(std::env::var_os("HERMITBOX_DESKTOP_TEST_BASE").unwrap())
+            .canonicalize()
+            .unwrap(),
         display: None,
         peers: Vec::new(),
     };
@@ -285,20 +336,35 @@ fn private_temporary_x11_allows_own_client_and_denies_same_uid_neighbour() {
         }
         std::thread::sleep(Duration::from_millis(20));
     }
-    let owner_report: serde_json::Value = serde_json::from_slice(&fs::read(&ready).unwrap()).unwrap();
+    let owner_report: serde_json::Value =
+        serde_json::from_slice(&fs::read(&ready).unwrap()).unwrap();
     descendants(owner.0.id(), &mut input.peers);
-    assert!(input.peers.len() > 2, "Actual namespaced server descendants must exist");
+    assert!(
+        input.peers.len() > 2,
+        "Actual namespaced server descendants must exist"
+    );
     let number = &owner_report["display"].as_str().unwrap()[1..];
     let live_aliases = input
         .peers
         .iter()
-        .filter(|pid| UnixStream::connect(format!("/proc/{pid}/root/tmp/.X11-unix/X{number}")).is_ok())
+        .filter(|pid| {
+            UnixStream::connect(format!("/proc/{pid}/root/tmp/.X11-unix/X{number}")).is_ok()
+        })
         .count();
-    assert!(live_aliases > 0, "The unconfined controller must reach an actual proc-root socket alias");
+    assert!(
+        live_aliases > 0,
+        "The unconfined controller must reach an actual proc-root socket alias"
+    );
     input.display = Some(owner_report["display"].as_str().unwrap().into());
     input.root = root.path().join("neighbour");
     input.role = "neighbour".into();
-    let mut neighbour = Running(worker(&input).stdout(Stdio::null()).stderr(Stdio::piped()).spawn().unwrap());
+    let mut neighbour = Running(
+        worker(&input)
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap(),
+    );
     let deadline = Instant::now() + Duration::from_secs(5);
     let status = loop {
         if let Some(status) = neighbour.0.try_wait().unwrap() {
@@ -308,7 +374,13 @@ fn private_temporary_x11_allows_own_client_and_denies_same_uid_neighbour() {
         std::thread::sleep(Duration::from_millis(20));
     };
     let mut diagnostic = String::new();
-    neighbour.0.stderr.take().unwrap().read_to_string(&mut diagnostic).unwrap();
+    neighbour
+        .0
+        .stderr
+        .take()
+        .unwrap()
+        .read_to_string(&mut diagnostic)
+        .unwrap();
     assert!(status.success(), "Neighbour: {diagnostic}");
     let neighbour_report: serde_json::Value =
         serde_json::from_slice(&fs::read(input.root.join("data/neighbour.json")).unwrap()).unwrap();

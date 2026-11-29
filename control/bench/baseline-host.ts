@@ -3,12 +3,23 @@
 import assert from 'node:assert/strict'
 import { engineTier } from '../src/isolation.ts'
 import { writeBaseline } from './baseline-report.ts'
-import { baselineFailureCode, collectBaseline, type TierBaseline } from './hermitbox-baseline.ts'
+import {
+  baselineFailureCode,
+  collectBaseline,
+  type TierBaseline,
+} from './hermitbox-baseline.ts'
 import { context } from './tiers/context.ts'
 
 const [prefix] = process.argv.slice(2)
-const { GITHUB_SHA: source, GITHUB_SERVER_URL, GITHUB_REPOSITORY, GITHUB_RUN_ID } = process.env
-assert(prefix && source && GITHUB_SERVER_URL && GITHUB_REPOSITORY && GITHUB_RUN_ID)
+const {
+  GITHUB_SHA: source,
+  GITHUB_SERVER_URL,
+  GITHUB_REPOSITORY,
+  GITHUB_RUN_ID,
+} = process.env
+assert(
+  prefix && source && GITHUB_SERVER_URL && GITHUB_REPOSITORY && GITHUB_RUN_ID,
+)
 const run = `${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}`
 const image = process.env.HERMITBOX_IMAGE_TEST ?? 'hermitbox-static-test:latest'
 process.env.HERMITBOX_TIER_BENCH = '1'
@@ -43,13 +54,21 @@ for (const tier of ['process', 'container', 'gvisor', 'wasm'] as const) {
     }
   } catch (error) {
     failures.push(tier)
-    const result = results.get(tier) ?? { tier, samples: {}, concurrentCreates: [], complete: false }
+    const result = results.get(tier) ?? {
+      tier,
+      samples: {},
+      concurrentCreates: [],
+      complete: false,
+    }
     const failure = result.failure ?? {
       phase: result.complete ? 'cleanup' : phase,
       code: baselineFailureCode(error),
     }
     record({ ...result, complete: false, failure })
-    console.error(`Baseline did not complete for ${tier} during ${failure.phase}: ${failure.code}`)
+    console.error(
+      `Baseline did not complete for ${tier} during ${failure.phase}: ${failure.code}`,
+    )
   }
 }
-if (failures.length) throw new Error(`Incomplete baseline tiers: ${failures.join(', ')}`)
+if (failures.length)
+  throw new Error(`Incomplete baseline tiers: ${failures.join(', ')}`)

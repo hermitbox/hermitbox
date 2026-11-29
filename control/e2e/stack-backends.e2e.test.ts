@@ -19,12 +19,17 @@ for (const name of ['express', 'hono', 'fastify']) {
         const url = box.previewUrl
         const response = await c.app(url)
         expect(response.status).toBe(StatusCodes.OK)
-        expect(await response.json()).toEqual({ message: 'Welcome to hermitbox' })
+        expect(await response.json()).toEqual({
+          message: 'Welcome to hermitbox',
+        })
         expect(await box.read('AGENTS.md')).toContain('npm run build')
         const file = 'app.mjs'
         const source = await box.read(file)
         expect(source).toContain('Welcome to hermitbox')
-        await box.write(file, source.replace('Welcome to hermitbox', 'Edited route'))
+        await box.write(
+          file,
+          source.replace('Welcome to hermitbox', 'Edited route'),
+        )
         await until(`${name} route reload`, async () => {
           const changed = await c.app(url)
           return changed.ok && (await changed.json()).message === 'Edited route'

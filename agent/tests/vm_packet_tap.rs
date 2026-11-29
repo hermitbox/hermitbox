@@ -30,7 +30,10 @@ fn packet_plan(root: &Path, port: u16) -> Plan {
     let outside = root.join("outside");
     fs::write(&outside, root.as_os_str().as_encoded_bytes()).unwrap();
     let python = std::process::Command::new("python3")
-        .args(["-c", "import os,sys; print(os.path.realpath(sys.executable))"])
+        .args([
+            "-c",
+            "import os,sys; print(os.path.realpath(sys.executable))",
+        ])
         .output()
         .unwrap();
     assert!(python.status.success());
@@ -59,7 +62,11 @@ with open('owned','w') as output: output.write('allowed')
 print(sys.argv[6],flush=True)
 time.sleep(30)
 "#;
-    let script = script.lines().map(|line| format!("    {line}")).collect::<Vec<_>>().join("\n");
+    let script = script
+        .lines()
+        .map(|line| format!("    {line}"))
+        .collect::<Vec<_>>()
+        .join("\n");
     let script = format!(
         "import sys,traceback\ntry:\n{script}\nexcept BaseException:\n    traceback.print_exc(file=sys.stdout)\n    raise\n"
     );
@@ -83,7 +90,9 @@ time.sleep(30)
             .filter_map(|path| fs::canonicalize(path).ok())
             .collect(),
         write: vec![],
-        role: Role::PacketTap { descriptor_argument: "--queue".into() },
+        role: Role::PacketTap {
+            descriptor_argument: "--queue".into(),
+        },
     }
 }
 
@@ -92,17 +101,29 @@ time.sleep(30)
 async fn attached_queue_inherits_host_confinement_and_lease() {
     let queue: OwnedFd = rustix::io::dup(rustix::stdio::stderr()).unwrap();
     rustix::stdio::dup2_stderr(rustix::stdio::stdout()).unwrap();
-    assert!(!rustix::process::geteuid().is_root(), "Run packet confinement as the fixed ordinary owner");
-    let agent = PathBuf::from(std::env::var_os("HERMITBOX_VM_PACKET_TEST_AGENT").expect("actual copied static agent"));
-    let metadata =
-        std::process::Command::new(&agent).arg(hermitbox_agent::bootstrap_capabilities::PROBE).output().unwrap();
+    assert!(
+        !rustix::process::geteuid().is_root(),
+        "Run packet confinement as the fixed ordinary owner"
+    );
+    let agent = PathBuf::from(
+        std::env::var_os("HERMITBOX_VM_PACKET_TEST_AGENT").expect("actual copied static agent"),
+    );
+    let metadata = std::process::Command::new(&agent)
+        .arg(hermitbox_agent::bootstrap_capabilities::PROBE)
+        .output()
+        .unwrap();
     assert!(metadata.status.success());
     let capabilities: Capabilities = serde_json::from_slice(&metadata.stdout).unwrap();
-    assert!(capabilities.vm_packet_tap, "The actual agent must advertise the new launch role");
+    assert!(
+        capabilities.vm_packet_tap,
+        "The actual agent must advertise the new launch role"
+    );
     hermitbox_agent::vm_monitor::packet_resolver_files()
         .expect("actual host resolver inputs must satisfy the launcher policy");
     let root = tempfile::tempdir().unwrap();
-    let listener = tokio::net::TcpListener::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))).await.unwrap();
+    let listener = tokio::net::TcpListener::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, 0)))
+        .await
+        .unwrap();
     let plan = packet_plan(root.path(), listener.local_addr().unwrap().port());
     let mut child = Command::new(agent)
         .arg(MODE)
@@ -114,18 +135,29 @@ async fn attached_queue_inherits_host_confinement_and_lease() {
         .spawn()
         .unwrap();
     let mut input = child.stdin.take().unwrap();
-    input.write_all(&serde_json::to_vec(&plan).unwrap()).await.unwrap();
+    input
+        .write_all(&serde_json::to_vec(&plan).unwrap())
+        .await
+        .unwrap();
     input.shutdown().await.unwrap();
     drop(input);
     let output = child.stdout.take().unwrap();
     let mut output = tokio::io::BufReader::new(output);
     let mut line = String::new();
-    tokio::time::timeout(std::time::Duration::from_secs(5), output.read_line(&mut line)).await.unwrap().unwrap();
+    tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        output.read_line(&mut line),
+    )
+    .await
+    .unwrap()
+    .unwrap();
     if line.trim() != READY {
         let mut remaining = Vec::new();
         let _ = tokio::time::timeout(
             std::time::Duration::from_secs(5),
-            output.take(hermitbox_agent::contract::MAX_REQUEST_BYTES as u64).read_to_end(&mut remaining),
+            output
+                .take(hermitbox_agent::contract::MAX_REQUEST_BYTES as u64)
+                .read_to_end(&mut remaining),
         )
         .await;
         panic!(
@@ -134,11 +166,22 @@ async fn attached_queue_inherits_host_confinement_and_lease() {
             child.try_wait().unwrap()
         );
     }
-    tokio::time::timeout(std::time::Duration::from_secs(5), listener.accept()).await.unwrap().unwrap();
-    assert_eq!(fs::read_to_string(plan.directory.join("owned")).unwrap(), "allowed");
-    let lease = fs::OpenOptions::new().read(true).write(true).open(&plan.lock).unwrap();
+    tokio::time::timeout(std::time::Duration::from_secs(5), listener.accept())
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(
-        rustix::fs::flock(&lease, rustix::fs::FlockOperation::NonBlockingLockExclusive).unwrap_err(),
+        fs::read_to_string(plan.directory.join("owned")).unwrap(),
+        "allowed"
+    );
+    let lease = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(&plan.lock)
+        .unwrap();
+    assert_eq!(
+        rustix::fs::flock(&lease, rustix::fs::FlockOperation::NonBlockingLockExclusive)
+            .unwrap_err(),
         rustix::io::Errno::WOULDBLOCK
     );
     child.kill().await.unwrap();

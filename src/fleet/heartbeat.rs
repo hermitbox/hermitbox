@@ -92,16 +92,23 @@ fn make_report(
 
 fn workload_reports(manager: &Manager) -> Vec<WorkloadReport> {
     let features = manager.features();
-    let observed_limits = features.iter().any(|f| f == crate::protocol::OBSERVED_RESOURCE_LIMITS_FEATURE);
+    let observed_limits = features
+        .iter()
+        .any(|f| f == crate::protocol::OBSERVED_RESOURCE_LIMITS_FEATURE);
     // A namespaced node's process copies each report their own namespaces, older ones none.
-    let scoped = format!("tier-{}:{}", Isolation::Process.as_str(), crate::protocol::Guarantee::PrivatePids.feature());
+    let scoped = format!(
+        "tier-{}:{}",
+        Isolation::Process.as_str(),
+        crate::protocol::Guarantee::PrivatePids.feature()
+    );
     let namespaced = features.contains(&scoped);
     manager
         .list(None)
         .into_iter()
         .map(|v| {
             let tier = v.isolation.as_str();
-            let browser = [Isolation::Container.as_str(), Isolation::Process.as_str()].contains(&tier)
+            let browser = [Isolation::Container.as_str(), Isolation::Process.as_str()]
+                .contains(&tier)
                 && manager.browser_policy_observed(&v.id);
             WorkloadReport {
                 guarantees: ((observed_limits && crate::runtime::engine_tier(tier))
@@ -122,7 +129,11 @@ fn workload_reports(manager: &Manager) -> Vec<WorkloadReport> {
                 exit: v.exit,
                 last_failure_at: v.last_failure_at,
                 changed_at: v.changed_at,
-                ports: v.ports.iter().map(|p| (p.name.clone(), p.host_port)).collect(),
+                ports: v
+                    .ports
+                    .iter()
+                    .map(|p| (p.name.clone(), p.host_port))
+                    .collect(),
                 issues: v.issues,
             }
         })
@@ -143,8 +154,12 @@ struct Seen {
 
 impl Gist {
     fn of(workloads: &[WorkloadReport]) -> Self {
-        let seen =
-            |w: &WorkloadReport| Seen { id: w.id.clone(), epoch: w.epoch, state: w.state, ports: w.ports.clone() };
+        let seen = |w: &WorkloadReport| Seen {
+            id: w.id.clone(),
+            epoch: w.epoch,
+            state: w.state,
+            ports: w.ports.clone(),
+        };
         Self(workloads.iter().map(seen).collect())
     }
 }
@@ -166,7 +181,11 @@ async fn next_beat(
         if now >= due {
             return true;
         }
-        let wake = if delivered { due.min(now + LOOK).max(sent + QUICKEST) } else { due };
+        let wake = if delivered {
+            due.min(now + LOOK).max(sent + QUICKEST)
+        } else {
+            due
+        };
         tokio::select! {
             () = tokio::time::sleep_until(wake.into()) => {}
             () = cancel.cancelled() => return false,
@@ -182,7 +201,9 @@ async fn next_beat(
 /// carried out in its own task.
 fn apply_fences(manager: &Arc<Manager>, fences: Vec<Fence>) {
     for fence in fences {
-        let Ok(id) = WorkloadId::parse(&fence.workload) else { continue };
+        let Ok(id) = WorkloadId::parse(&fence.workload) else {
+            continue;
+        };
         manager.fence_soon(id, fence.current_epoch);
     }
 }
@@ -196,7 +217,10 @@ pub async fn run(
     cancel: CancellationToken,
 ) {
     let node_id = credentials.node_id();
-    let url = format!("{}{FLEET_API}/nodes/{node_id}/heartbeat", control_plane.trim_end_matches('/'));
+    let url = format!(
+        "{}{FLEET_API}/nodes/{node_id}/heartbeat",
+        control_plane.trim_end_matches('/')
+    );
     let session = uuid::Uuid::new_v4().to_string();
     let boot = crate::host::boot_id();
     let mut interval = Duration::from_secs(every);
@@ -206,21 +230,42 @@ pub async fn run(
     loop {
         seq += 1;
         manager.refresh_firewall().await;
-        let (request, following_gateway) =
-            make_report(&manager, &node_id, &session, boot.clone(), seq, upgrader.failure(), next_gateway);
+        let (request, following_gateway) = make_report(
+            &manager,
+            &node_id,
+            &session,
+            boot.clone(),
+            seq,
+            upgrader.failure(),
+            next_gateway,
+        );
         let reported = Gist::of(&request.workloads);
-        let timeout = interval.max(Duration::from_secs(2)).min(Duration::from_secs(10));
+        let timeout = interval
+            .max(Duration::from_secs(2))
+            .min(Duration::from_secs(10));
         let sent = Instant::now();
-        let result =
-            client::json::<_, HeartbeatResponse>(Method::POST, &url, &request, credentials.client(), timeout).await;
+        let result = client::json::<_, HeartbeatResponse>(
+            Method::POST,
+            &url,
+            &request,
+            credentials.client(),
+            timeout,
+        )
+        .await;
         let delivered = result.is_ok();
         match result {
             Ok(answer) => {
                 next_gateway = following_gateway;
                 if let Some(since) = failing_since.take() {
-                    info!(missed = seq - since, "heartbeat: the control plane answers again");
+                    info!(
+                        missed = seq - since,
+                        "heartbeat: the control plane answers again"
+                    );
                 }
-                manager.fleet_contact(Ok(Lifecycle::from(answer.lifecycle.as_str())), sent.elapsed());
+                manager.fleet_contact(
+                    Ok(Lifecycle::from(answer.lifecycle.as_str())),
+                    sent.elapsed(),
+                );
                 // Fences first: the lease granted below lets waiting resumes go ahead at once,
                 // and none of them may be a copy this answer supersedes.
                 apply_fences(&manager, answer.fences);
@@ -270,13 +315,33 @@ mod tests {
     use crate::store::Store;
 
     fn gist(epoch: u64) -> Gist {
-        Gist(vec![Seen { id: "w".into(), epoch: Some(epoch), state: WorkloadState::Running, ports: BTreeMap::new() }])
+        Gist(vec![Seen {
+            id: "w".into(),
+            epoch: Some(epoch),
+            state: WorkloadState::Running,
+            ports: BTreeMap::new(),
+        }])
     }
 
     /// Waits as the loop does after a beat sent now, and how long it took.
-    async fn waited(delivered: bool, interval: Duration, last: &Gist, look: impl Fn() -> Gist) -> Duration {
+    async fn waited(
+        delivered: bool,
+        interval: Duration,
+        last: &Gist,
+        look: impl Fn() -> Gist,
+    ) -> Duration {
         let sent = Instant::now();
-        assert!(next_beat(sent, delivered, interval, last, look, &CancellationToken::new()).await);
+        assert!(
+            next_beat(
+                sent,
+                delivered,
+                interval,
+                last,
+                look,
+                &CancellationToken::new()
+            )
+            .await
+        );
         sent.elapsed()
     }
 
@@ -292,7 +357,10 @@ mod tests {
         let interval = Duration::from_secs(5);
         for _ in 0..3 {
             let last = gist(epoch.load(Ordering::SeqCst));
-            let took = waited(true, interval, &last, || gist(epoch.fetch_add(1, Ordering::SeqCst))).await;
+            let took = waited(true, interval, &last, || {
+                gist(epoch.fetch_add(1, Ordering::SeqCst))
+            })
+            .await;
             assert!((QUICKEST..interval).contains(&took), "{took:?}");
         }
     }
@@ -306,7 +374,10 @@ mod tests {
     /// hermitboxd over the in-memory runtime, with nothing on it yet.
     async fn daemon() -> (tempfile::TempDir, Arc<FakeRuntime>, Arc<Manager>) {
         let dir = tempfile::tempdir().unwrap();
-        let (uid, gid) = (rustix::process::getuid().as_raw(), rustix::process::getgid().as_raw());
+        let (uid, gid) = (
+            rustix::process::getuid().as_raw(),
+            rustix::process::getgid().as_raw(),
+        );
         let config: Config = toml::from_str(&format!(
             "deployment_id = \"test\"\nnode_id = \"n\"\nstate_dir = \"{}\"\n[api]\nlisten = \"127.0.0.1:0\"\n\
              [workloads]\nallowed_images = [\"alpine:\"]\ndata_owner = \"{uid}:{gid}\"\n\
@@ -316,7 +387,13 @@ mod tests {
         .unwrap();
         let store = Store::open(&config.state_dir).unwrap();
         let fake = Arc::new(FakeRuntime::new());
-        let m = Manager::new(Arc::new(config), fake.clone(), store, Arc::new(Metrics::new()), Arc::new(|_, _| true));
+        let m = Manager::new(
+            Arc::new(config),
+            fake.clone(),
+            store,
+            Arc::new(Metrics::new()),
+            Arc::new(|_, _| true),
+        );
         assert!(m.reconcile(Records::FromDisk).await.error.is_none());
         (dir, fake, m)
     }
@@ -331,7 +408,9 @@ mod tests {
         }))
         .unwrap();
         let w = WorkloadId::parse(name).unwrap();
-        m.ensure(w.clone(), spec, Precondition::None, epoch).await.unwrap();
+        m.ensure(w.clone(), spec, Precondition::None, epoch)
+            .await
+            .unwrap();
         m.start(w.clone(), epoch).await.unwrap();
         w
     }
@@ -339,7 +418,8 @@ mod tests {
     #[tokio::test]
     async fn optional_observations_share_the_wire_budget_without_starving_other_copies() {
         use crate::protocol::wire::{
-            FLEET_MAX_REQUEST_BYTES, GatewayDestination, GatewayOutcome, GatewayService, GatewaySnapshot,
+            FLEET_MAX_REQUEST_BYTES, GatewayDestination, GatewayOutcome, GatewayService,
+            GatewaySnapshot,
         };
         let (_directory, _runtime, manager) = daemon().await;
         running(&manager, "sample", Some(1), 1).await;
@@ -356,7 +436,13 @@ mod tests {
             truncated: false,
             destinations: (0..64)
                 .map(|i| GatewayDestination {
-                    host: format!("{i:02}.{}.{}.{}.{}", "a".repeat(63), "b".repeat(63), "c".repeat(63), "d".repeat(58)),
+                    host: format!(
+                        "{i:02}.{}.{}.{}.{}",
+                        "a".repeat(63),
+                        "b".repeat(63),
+                        "c".repeat(63),
+                        "d".repeat(58)
+                    ),
                     service: GatewayService::Tls,
                     outcome: GatewayOutcome::Reached,
                     last_seen_ms: 5,
@@ -367,14 +453,24 @@ mod tests {
         let mut cursor = 0;
         for _ in 0..core.workloads.len() {
             let mut report = core.clone();
-            cursor = crate::fleet::telemetry::attach(&mut report, cursor, |_| Some(summary.clone()));
+            cursor =
+                crate::fleet::telemetry::attach(&mut report, cursor, |_| Some(summary.clone()));
             let bytes = serde_json::to_vec(&report).unwrap().len();
-            assert!(bytes <= FLEET_MAX_REQUEST_BYTES, "fleet endpoint refuses a {bytes}-byte heartbeat");
+            assert!(
+                bytes <= FLEET_MAX_REQUEST_BYTES,
+                "fleet endpoint refuses a {bytes}-byte heartbeat"
+            );
             assert!(
                 bytes - serde_json::to_vec(&core).unwrap().len() <= 256 * 1024,
                 "optional observations exhausted their budget"
             );
-            seen.extend(report.workloads.iter().filter(|w| w.hostname_gateway.is_some()).map(|w| w.id.clone()));
+            seen.extend(
+                report
+                    .workloads
+                    .iter()
+                    .filter(|w| w.hostname_gateway.is_some())
+                    .map(|w| w.id.clone()),
+            );
             assert_eq!(report.workloads.len(), core.workloads.len());
             if seen.len() == core.workloads.len() {
                 break;
@@ -383,9 +479,13 @@ mod tests {
         assert_eq!(seen.len(), core.workloads.len());
         // An upgrade failure or another required field can consume virtually the entire body.
         let size = serde_json::to_vec(&core).unwrap().len();
-        core.session_id.push_str(&"x".repeat(FLEET_MAX_REQUEST_BYTES - size - 1));
+        core.session_id
+            .push_str(&"x".repeat(FLEET_MAX_REQUEST_BYTES - size - 1));
         crate::fleet::telemetry::attach(&mut core, 0, |_| Some(summary.clone()));
-        assert_eq!(serde_json::to_vec(&core).unwrap().len(), FLEET_MAX_REQUEST_BYTES - 1);
+        assert_eq!(
+            serde_json::to_vec(&core).unwrap().len(),
+            FLEET_MAX_REQUEST_BYTES - 1
+        );
         core.session_id.truncate(core.session_id.len() - 1500);
         crate::fleet::telemetry::attach(&mut core, 0, |_| Some(summary.clone()));
         let small = core.workloads[0].hostname_gateway.as_ref().unwrap();
@@ -405,8 +505,22 @@ mod tests {
         let reported = look();
         let sent = Instant::now();
         m.stop(w, None, None).await.unwrap();
-        assert!(next_beat(sent, true, Duration::from_secs(5), &reported, look, &CancellationToken::new()).await);
-        assert!(sent.elapsed() < Duration::from_millis(1500), "{:?}", sent.elapsed());
+        assert!(
+            next_beat(
+                sent,
+                true,
+                Duration::from_secs(5),
+                &reported,
+                look,
+                &CancellationToken::new()
+            )
+            .await
+        );
+        assert!(
+            sent.elapsed() < Duration::from_millis(1500),
+            "{:?}",
+            sent.elapsed()
+        );
         let next = workload_reports(&m);
         assert_eq!(next[0].state, WorkloadState::Stopped, "{:?}", next[0].state);
     }
@@ -419,21 +533,36 @@ mod tests {
             let w = running(&m, name, Some(1), 2).await;
             // Each copy takes its whole grace to stop.
             fake.make_stubborn(&format!("blockly-test-{name}"));
-            fences.push(Fence { workload: w.to_string(), current_epoch: 2 });
+            fences.push(Fence {
+                workload: w.to_string(),
+                current_epoch: 2,
+            });
         }
         let applying = Instant::now();
         apply_fences(&m, fences);
-        assert!(applying.elapsed() < QUICKEST, "applying the fences took {:?}", applying.elapsed());
+        assert!(
+            applying.elapsed() < QUICKEST,
+            "applying the fences took {:?}",
+            applying.elapsed()
+        );
         // Each copy is recorded superseded before its stop ends, and is then fenced.
         let reports = |m: &Manager| workload_reports(m);
         let deadline = Instant::now() + Duration::from_secs(1);
         while !reports(&m).iter().all(|r| r.superseded_by == Some(2)) {
-            assert!(Instant::now() < deadline, "not all recorded superseded: {:?}", reports(&m));
+            assert!(
+                Instant::now() < deadline,
+                "not all recorded superseded: {:?}",
+                reports(&m)
+            );
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
         let deadline = Instant::now() + Duration::from_secs(10);
         while !reports(&m).iter().all(|r| r.state == WorkloadState::Fenced) {
-            assert!(Instant::now() < deadline, "not all fenced: {:?}", reports(&m));
+            assert!(
+                Instant::now() < deadline,
+                "not all fenced: {:?}",
+                reports(&m)
+            );
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
     }

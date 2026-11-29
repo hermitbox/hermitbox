@@ -9,7 +9,10 @@ export async function key(args: string[]) {
   if (!token) throw new Error('Set HERMITBOX_OPERATOR_TOKEN')
   const body =
     verb === 'create'
-      ? { name: option(args, '--name') ?? 'Key', project: option(args, '--project') }
+      ? {
+          name: option(args, '--name') ?? 'Key',
+          project: option(args, '--project'),
+        }
       : undefined
   if (!['create', 'ls', 'revoke'].includes(verb) || (verb === 'revoke' && !id))
     throw new Error('key create|ls|revoke <id>')
@@ -17,7 +20,10 @@ export async function key(args: string[]) {
     `${process.env.HERMITBOX_OPERATOR_API ?? 'http://127.0.0.1:8081'}/fleet/v1/keys${verb === 'revoke' ? `/${encodeURIComponent(id ?? '')}` : ''}${option(args, '--project') ? `?${new URLSearchParams({ project: option(args, '--project') as string })}` : ''}`,
     {
       method: verb === 'create' ? 'POST' : verb === 'revoke' ? 'DELETE' : 'GET',
-      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+      headers: {
+        authorization: `Bearer ${token}`,
+        'content-type': 'application/json',
+      },
       ...(body ? { body: JSON.stringify(body) } : {}),
     },
   )

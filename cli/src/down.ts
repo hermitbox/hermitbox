@@ -1,7 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 /** Stop a managed local installation before optional deletion. Runtime cleanup is delegated
  * to the node backend while its exclusive store lock prevents a concurrent daemon restart. */
-import { existsSync, readdirSync, readFileSync, rmdirSync, rmSync } from 'node:fs'
+import {
+  existsSync,
+  readdirSync,
+  readFileSync,
+  rmdirSync,
+  rmSync,
+} from 'node:fs'
 import { dirname, join } from 'node:path'
 import { option } from './sandbox.ts'
 import { localPaths } from './up-local.ts'
@@ -24,7 +30,8 @@ export async function down(args: string[]) {
       'For a server, stop its documented systemd units; automatic purge serves user and container presets',
     )
   const paths = localPaths(preset)
-  if (!existsSync(join(paths.config, 'installation.json'))) return { stopped: true, removed: [] }
+  if (!existsSync(join(paths.config, 'installation.json')))
+    return { stopped: true, removed: [] }
   const unlock = acquireLifecycle(paths.operation)
   const removed: string[] = []
   try {
@@ -50,20 +57,36 @@ export async function down(args: string[]) {
           config,
           ...(purge ? ['--purge'] : []),
         ],
-        { env: localEnvironment(record), stdin: 'ignore', stdout: 'ignore', stderr: 'pipe' },
+        {
+          env: localEnvironment(record),
+          stdin: 'ignore',
+          stdout: 'ignore',
+          stderr: 'pipe',
+        },
       )
       const detail = await new Response(child.stderr).text()
       if (await child.exited)
-        throw new Error(`Compute cleanup refused; state was kept: ${detail.slice(-2048)}`)
+        throw new Error(
+          `Compute cleanup refused; state was kept: ${detail.slice(-2048)}`,
+        )
     }
     if (!purge) return { stopped: true, state: paths.state, removed }
     removed.push(...removeProfiles(paths, record.profiles ?? []))
-    const shortcut = existsSync(paths.cli) ? readFileSync(paths.cli, 'utf8') : ''
+    const shortcut = existsSync(paths.cli)
+      ? readFileSync(paths.cli, 'utf8')
+      : ''
     if (shortcut && !shortcut.includes('# Managed hermitbox installation'))
-      throw new Error('CLI shortcut was replaced; no installation files were removed')
+      throw new Error(
+        'CLI shortcut was replaced; no installation files were removed',
+      )
     const unit = readOwnedText(paths.unit)
-    if (unit !== undefined && !unit.startsWith('# Managed hermitbox user installation'))
-      throw new Error('User unit was replaced; no installation files were removed')
+    if (
+      unit !== undefined &&
+      !unit.startsWith('# Managed hermitbox user installation')
+    )
+      throw new Error(
+        'User unit was replaced; no installation files were removed',
+      )
     for (const path of [
       ...new Set([
         paths.unit,

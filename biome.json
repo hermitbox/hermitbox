@@ -1,36 +1,36 @@
 {
-  "$schema": "https://biomejs.dev/schemas/2.4.8/schema.json",
+  "$schema": "https://biomejs.dev/schemas/2.6.9/schema.json",
   "files": {
     "includes": [
       "control/**",
       "deploy/**/*.ts",
       "cli/**",
-      "!control/**/generated/**",
+      "!control/**/generated",
       "sdk/typescript/**",
-      "!sdk/typescript/src/generated/**",
-      "!control/openapi/**",
+      "!sdk/typescript/src/generated",
+      "!control/openapi",
       "edge/**",
-      "!edge/src/generated/**",
-      "!cli/src/generated/**",
-      "!sdk/typescript/dist/**",
-      "!control/src/providers/openapi/**",
+      "!edge/src/generated",
+      "!cli/src/generated",
+      "!sdk/typescript/dist",
+      "!control/src/providers/openapi",
       "integrations/**",
       "infra/**",
-      "!integrations/**/dist/**",
+      "!integrations/**/dist",
       "site/**",
-      "!site/node_modules/**",
-      "!site/dist/**",
-      "!site/review/**",
-      "!site/.astro/**",
-      "!site/.build/**",
+      "!site/node_modules",
+      "!site/dist",
+      "!site/review",
+      "!site/.astro",
+      "!site/.build",
       "!site/bun.lock",
-      "!site/public/design-system/**"
+      "!site/public/design-system"
     ]
   },
   "formatter": {
     "indentStyle": "space",
     "indentWidth": 2,
-    "lineWidth": 110
+    "lineWidth": 80
   },
   "javascript": {
     "formatter": {
@@ -48,7 +48,23 @@
   "linter": {
     "enabled": true,
     "rules": {
-      "recommended": true
+      "preset": "recommended",
+      "style": {
+        "noNonNullAssertion": "off"
+      }
     }
-  }
+  },
+  "overrides": [
+    {
+      "includes": ["**/*.astro"],
+      "linter": {
+        "rules": {
+          "correctness": {
+            "noUnusedImports": "off",
+            "noUnusedVariables": "off"
+          }
+        }
+      }
+    }
+  ]
 }

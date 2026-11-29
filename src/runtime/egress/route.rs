@@ -38,15 +38,23 @@ fn request(peer: SocketAddr, source: Option<SocketAddr>) -> io::Result<RouteMess
         && destination.is_ipv6()
         && peer.scope_id() != 0
     {
-        message.attributes.push(RouteAttribute::Oif(peer.scope_id()));
+        message
+            .attributes
+            .push(RouteAttribute::Oif(peer.scope_id()));
     }
     if let Some(source) = source {
         let address = source.ip().to_canonical();
         if address.is_ipv4() != destination.is_ipv4() {
-            return Err(io::Error::new(io::ErrorKind::InvalidInput, "route endpoints belong to different families"));
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "route endpoints belong to different families",
+            ));
         }
         message.header.source_prefix_length = width;
-        message.attributes.extend([RouteAttribute::Source(address.into()), RouteAttribute::Sport(source.port())]);
+        message.attributes.extend([
+            RouteAttribute::Source(address.into()),
+            RouteAttribute::Sport(source.port()),
+        ]);
     }
     Ok(message)
 }
@@ -66,24 +74,39 @@ pub(super) async fn lookup(peer: SocketAddr, source: Option<SocketAddr>) -> io::
     classify(family, answer)
 }
 
-fn classify(family: AddressFamily, answer: Result<Option<RouteMessage>, rtnetlink::Error>) -> io::Result<Route> {
+fn classify(
+    family: AddressFamily,
+    answer: Result<Option<RouteMessage>, rtnetlink::Error>,
+) -> io::Result<Route> {
     match answer {
         Ok(Some(route)) if route.header.address_family == family => match route.header.kind {
             RouteType::Unicast => Ok(Route::Unicast),
             RouteType::Local => Ok(Route::Local),
             RouteType::Unreachable => Ok(Route::Unreachable),
-            kind => Err(io::Error::new(io::ErrorKind::PermissionDenied, format!("gateway route type {kind:?}"))),
+            kind => Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                format!("gateway route type {kind:?}"),
+            )),
         },
-        Ok(_) => Err(io::Error::new(io::ErrorKind::InvalidData, "missing route for the requested address family")),
+        Ok(_) => Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "missing route for the requested address family",
+        )),
         Err(rtnetlink::Error::NetlinkError(reply)) => {
             let error = reply.to_io();
             match error.raw_os_error() {
                 Some(
-                    libc::ENETUNREACH | libc::EHOSTUNREACH | libc::ENETDOWN | libc::EAFNOSUPPORT | libc::EADDRNOTAVAIL,
+                    libc::ENETUNREACH
+                    | libc::EHOSTUNREACH
+                    | libc::ENETDOWN
+                    | libc::EAFNOSUPPORT
+                    | libc::EADDRNOTAVAIL,
                 ) => Ok(Route::Unreachable),
                 // Linux also answers EOPNOTSUPP when the IPv6 route handler is entirely absent.
                 // The same error can indicate an unsupported query on a live stack.
-                Some(libc::EOPNOTSUPP) if family == AddressFamily::Inet6 && crate::bpf::host::ipv6_unavailable() => {
+                Some(libc::EOPNOTSUPP)
+                    if family == AddressFamily::Inet6 && crate::bpf::host::ipv6_unavailable() =>
+                {
                     Ok(Route::Unreachable)
                 }
                 _ => Err(error),
@@ -104,7 +127,10 @@ mod tests {
         let kernel = |code: i32| {
             let mut reply = ErrorMessage::default();
             reply.code = std::num::NonZeroI32::new(-code);
-            classify(AddressFamily::Inet, Err(rtnetlink::Error::NetlinkError(reply)))
+            classify(
+                AddressFamily::Inet,
+                Err(rtnetlink::Error::NetlinkError(reply)),
+            )
         };
         assert_eq!(kernel(libc::ENETUNREACH).unwrap(), Route::Unreachable);
         for code in [libc::EPERM, libc::EOPNOTSUPP] {
@@ -118,13 +144,20 @@ mod tests {
         let preferred_source = Ipv4Addr::new(192, 0, 2, 2);
         let mut reply = RouteMessage::default();
         reply.header.address_family = AddressFamily::Inet;
-        reply
-            .attributes
-            .extend([RouteAttribute::Destination(address.into()), RouteAttribute::PrefSource(preferred_source.into())]);
+        reply.attributes.extend([
+            RouteAttribute::Destination(address.into()),
+            RouteAttribute::PrefSource(preferred_source.into()),
+        ]);
         reply.header.kind = RouteType::Local;
-        assert_eq!(classify(AddressFamily::Inet, Ok(Some(reply.clone()))).unwrap(), Route::Local);
+        assert_eq!(
+            classify(AddressFamily::Inet, Ok(Some(reply.clone()))).unwrap(),
+            Route::Local
+        );
         reply.header.kind = RouteType::Unicast;
-        assert_eq!(classify(AddressFamily::Inet, Ok(Some(reply.clone()))).unwrap(), Route::Unicast);
+        assert_eq!(
+            classify(AddressFamily::Inet, Ok(Some(reply.clone()))).unwrap(),
+            Route::Unicast
+        );
         assert!(classify(AddressFamily::Inet6, Ok(Some(reply))).is_err());
         assert!(classify(AddressFamily::Inet, Err(rtnetlink::Error::RequestFailed)).is_err());
     }
@@ -139,8 +172,14 @@ mod tests {
         )
         .unwrap();
         assert_eq!(message.header.address_family, AddressFamily::Inet);
-        assert_eq!(u32::from(message.header.destination_prefix_length), Ipv4Addr::BITS);
-        assert_eq!(u32::from(message.header.source_prefix_length), Ipv4Addr::BITS);
+        assert_eq!(
+            u32::from(message.header.destination_prefix_length),
+            Ipv4Addr::BITS
+        );
+        assert_eq!(
+            u32::from(message.header.source_prefix_length),
+            Ipv4Addr::BITS
+        );
         for expected in [
             RouteAttribute::Destination(peer.into()),
             RouteAttribute::Source(source.into()),
@@ -148,7 +187,10 @@ mod tests {
             RouteAttribute::Sport(50000),
             RouteAttribute::Dport(443),
         ] {
-            assert!(message.attributes.contains(&expected), "missing {expected:?}");
+            assert!(
+                message.attributes.contains(&expected),
+                "missing {expected:?}"
+            );
         }
     }
 }

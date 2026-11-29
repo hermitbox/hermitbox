@@ -20,7 +20,9 @@ import { Keys, POLICY, Refused, verify } from './oidc.ts'
 /** The part of R2's binding this Worker uses. */
 export interface Bucket {
   head(key: string): Promise<{ size: number } | null>
-  get(key: string): Promise<{ size: number; body: ReadableStream<Uint8Array> } | null>
+  get(
+    key: string,
+  ): Promise<{ size: number; body: ReadableStream<Uint8Array> } | null>
   put(
     key: string,
     value: ReadableStream<Uint8Array>,
@@ -35,23 +37,33 @@ export interface Env {
 
 /** The streams Workers give beyond the web platform: an incremental digest and a known length. */
 export interface Platform {
-  sha256(): { writable: WritableStream<Uint8Array>; digest: Promise<ArrayBuffer> }
+  sha256(): {
+    writable: WritableStream<Uint8Array>
+    digest: Promise<ArrayBuffer>
+  }
   fixedLength(length: number): TransformStream<Uint8Array, Uint8Array>
 }
 
 interface WorkersGlobals {
   crypto: {
-    DigestStream: new (algorithm: string) => WritableStream<Uint8Array> & { digest: Promise<ArrayBuffer> }
+    DigestStream: new (
+      algorithm: string,
+    ) => WritableStream<Uint8Array> & { digest: Promise<ArrayBuffer> }
   }
-  FixedLengthStream: new (length: number) => TransformStream<Uint8Array, Uint8Array>
+  FixedLengthStream: new (
+    length: number,
+  ) => TransformStream<Uint8Array, Uint8Array>
 }
 
 const workers: Platform = {
   sha256() {
-    const stream = new (globalThis as unknown as WorkersGlobals).crypto.DigestStream('SHA-256')
+    const stream = new (
+      globalThis as unknown as WorkersGlobals
+    ).crypto.DigestStream('SHA-256')
     return { writable: stream, digest: stream.digest }
   },
-  fixedLength: (length) => new (globalThis as unknown as WorkersGlobals).FixedLengthStream(length),
+  fixedLength: (length) =>
+    new (globalThis as unknown as WorkersGlobals).FixedLengthStream(length),
 }
 
 /**
@@ -63,19 +75,28 @@ const IMMUTABLE = `public, max-age=${365 * DAY_S}, immutable`
 const CONTENT_TYPE = 'application/octet-stream'
 const ROUTE = /^\/sha256\/([0-9a-f]{64})$/
 
-const answer = (status: number, headers?: HeadersInit) => new Response(null, { status, headers })
+const answer = (status: number, headers?: HeadersInit) =>
+  new Response(null, { status, headers })
 
 class TooLarge extends Error {}
 
 function hex(digest: ArrayBuffer): string {
-  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('')
+  return [...new Uint8Array(digest)]
+    .map((byte) => byte.toString(16).padStart(2, '0'))
+    .join('')
 }
 
-async function read(request: Request, bucket: Bucket, digest: string): Promise<Response> {
+async function read(
+  request: Request,
+  bucket: Bucket,
+  digest: string,
+): Promise<Response> {
   const key = `sha256/${digest}`
-  const found = request.method === 'HEAD' ? await bucket.head(key) : await bucket.get(key)
+  const found =
+    request.method === 'HEAD' ? await bucket.head(key) : await bucket.get(key)
   if (!found) return answer(StatusCodes.NOT_FOUND)
-  const body = 'body' in found ? (found.body as ReadableStream<Uint8Array>) : null
+  const body =
+    'body' in found ? (found.body as ReadableStream<Uint8Array>) : null
   const headers = {
     'Content-Type': CONTENT_TYPE,
     'Content-Length': String(found.size),
@@ -85,16 +106,27 @@ async function read(request: Request, bucket: Bucket, digest: string): Promise<R
   return new Response(body, { status: StatusCodes.OK, headers })
 }
 
-async function write(request: Request, bucket: Bucket, digest: string, keys: Keys, platform: Platform) {
-  const [scheme, token] = (request.headers.get('Authorization') ?? '').split(' ')
-  if (scheme !== 'Bearer' || !token) return answer(StatusCodes.UNAUTHORIZED, { 'WWW-Authenticate': 'Bearer' })
+async function write(
+  request: Request,
+  bucket: Bucket,
+  digest: string,
+  keys: Keys,
+  platform: Platform,
+) {
+  const [scheme, token] = (request.headers.get('Authorization') ?? '').split(
+    ' ',
+  )
+  if (scheme !== 'Bearer' || !token)
+    return answer(StatusCodes.UNAUTHORIZED, { 'WWW-Authenticate': 'Bearer' })
   try {
     await verify(token, keys, POLICY)
   } catch (error) {
     if (!(error instanceof Refused)) throw error
     return error.reason === 'forbidden'
       ? answer(StatusCodes.FORBIDDEN)
-      : answer(StatusCodes.UNAUTHORIZED, { 'WWW-Authenticate': 'Bearer error="invalid_token"' })
+      : answer(StatusCodes.UNAUTHORIZED, {
+          'WWW-Authenticate': 'Bearer error="invalid_token"',
+        })
   }
   const declared = request.headers.get('Content-Length')
   if (declared === null || !/^[0-9]+$/.test(declared) || !request.body)
@@ -126,13 +158,19 @@ async function write(request: Request, bucket: Bucket, digest: string, keys: Key
       hashed = true
     },
   })
-  const stream = request.body.pipeThrough(meter).pipeThrough(platform.fixedLength(length))
+  const stream = request.body
+    .pipeThrough(meter)
+    .pipeThrough(platform.fixedLength(length))
   try {
     // R2 checks the SHA-256 itself and stores nothing whose bytes differ from it.
-    await bucket.put(key, stream, { sha256: digest, httpMetadata: { contentType: CONTENT_TYPE } })
+    await bucket.put(key, stream, {
+      sha256: digest,
+      httpMetadata: { contentType: CONTENT_TYPE },
+    })
   } catch (error) {
     if (over) return answer(StatusCodes.REQUEST_TOO_LONG)
-    if (hashed && hex(await hashing.digest) !== digest) return answer(StatusCodes.BAD_REQUEST)
+    if (hashed && hex(await hashing.digest) !== digest)
+      return answer(StatusCodes.BAD_REQUEST)
     throw error
   }
   // R2 has already refused other bytes; this keeps the guarantee where R2's own check is absent.
@@ -144,13 +182,18 @@ async function write(request: Request, bucket: Bucket, digest: string, keys: Key
 }
 
 /** The Worker, with its key set and platform streams given, so tests can supply their own. */
-export function mirror(keys: Keys = new Keys(POLICY.jwks), platform: Platform = workers) {
+export function mirror(
+  keys: Keys = new Keys(POLICY.jwks),
+  platform: Platform = workers,
+) {
   return {
     async fetch(request: Request, env: Env): Promise<Response> {
       const digest = ROUTE.exec(new URL(request.url).pathname)?.[1]
       if (!digest) return answer(StatusCodes.NOT_FOUND)
-      if (request.method === 'GET' || request.method === 'HEAD') return read(request, env.INPUTS, digest)
-      if (request.method === 'PUT') return write(request, env.INPUTS, digest, keys, platform)
+      if (request.method === 'GET' || request.method === 'HEAD')
+        return read(request, env.INPUTS, digest)
+      if (request.method === 'PUT')
+        return write(request, env.INPUTS, digest, keys, platform)
       return answer(StatusCodes.METHOD_NOT_ALLOWED, { Allow: 'GET, HEAD, PUT' })
     },
   }

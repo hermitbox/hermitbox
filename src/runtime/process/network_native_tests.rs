@@ -53,8 +53,14 @@ impl Fixture {
             {"path":"tool.txt","sha256":digest(content)}
         ]}))
         .unwrap();
-        let mut archive = tar::Builder::new(flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast()));
-        for (path, body) in [("tool.txt", content.as_slice()), ("manifest.json", inventory.as_slice())] {
+        let mut archive = tar::Builder::new(flate2::write::GzEncoder::new(
+            Vec::new(),
+            flate2::Compression::fast(),
+        ));
+        for (path, body) in [
+            ("tool.txt", content.as_slice()),
+            ("manifest.json", inventory.as_slice()),
+        ] {
             let mut header = tar::Header::new_gnu();
             header.set_size(body.len() as u64);
             header.set_mode(0o644);
@@ -71,7 +77,12 @@ impl Fixture {
         let router = axum::Router::new().route(
             "/bundle",
             axum::routing::get(move || {
-                let (bytes, calls, entered, gate) = (bytes.clone(), observed.clone(), started.clone(), ready.clone());
+                let (bytes, calls, entered, gate) = (
+                    bytes.clone(),
+                    observed.clone(),
+                    started.clone(),
+                    ready.clone(),
+                );
                 async move {
                     calls.fetch_add(1, Ordering::SeqCst);
                     entered.notify_one();
@@ -84,7 +95,9 @@ impl Fixture {
                 }
             }),
         );
-        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .unwrap();
         let url = format!("http://{}/bundle", listener.local_addr().unwrap());
         let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
         let root = tempfile::tempdir().unwrap();
@@ -124,70 +137,128 @@ impl Fixture {
     }
 
     fn base(&self) -> PathBuf {
-        self.runtime.state.root.parent().unwrap().join("process-tools")
+        self.runtime
+            .state
+            .root
+            .parent()
+            .unwrap()
+            .join("process-tools")
     }
 
     fn pending(&self) -> tokio::task::JoinHandle<Result<PathBuf, super::RuntimeError>> {
-        let (runtime, entry, artifact) = (self.runtime.clone(), self.entry.clone(), self.artifact.clone());
+        let (runtime, entry, artifact) = (
+            self.runtime.clone(),
+            self.entry.clone(),
+            self.artifact.clone(),
+        );
         tokio::spawn(async move { runtime.acquire_native_artifact(&entry, &artifact).await })
     }
 
     async fn started(&self) {
-        tokio::time::timeout(Duration::from_secs(5), self.entered.notified()).await.unwrap();
+        tokio::time::timeout(Duration::from_secs(5), self.entered.notified())
+            .await
+            .unwrap();
     }
 
     fn no_tenant_effects(&self) {
         assert!(self.runtime.state.owners.lock().unwrap().is_empty());
         assert!(self.runtime.state.children.lock().unwrap().is_empty());
-        assert!(
-            fs::read_dir(self.base())
+        assert!(fs::read_dir(self.base()).unwrap().all(|entry| {
+            entry
                 .unwrap()
-                .all(|entry| { entry.unwrap().file_name().to_string_lossy().parse::<u32>().is_err() })
-        );
+                .file_name()
+                .to_string_lossy()
+                .parse::<u32>()
+                .is_err()
+        }));
     }
 }
 
 #[tokio::test]
 async fn cold_host_acquisition_is_verified_reusable_and_independent_of_tenant_paths() {
     let fixture = Fixture::new(false).await;
-    let cache = fixture.runtime.acquire_native_artifact(&fixture.entry, &fixture.artifact).await.unwrap();
+    let cache = fixture
+        .runtime
+        .acquire_native_artifact(&fixture.entry, &fixture.artifact)
+        .await
+        .unwrap();
     assert_eq!(cache, fixture.base().join("artifacts"));
     assert_eq!(
         fs::read(cache.join(&fixture.artifact.sha256).join("tool.txt")).unwrap(),
         b"A pinned native artifact fixture\n"
     );
     assert_eq!(fixture.calls.load(Ordering::SeqCst), 1);
-    assert_eq!(fixture.runtime.acquire_native_artifact(&fixture.entry, &fixture.artifact).await.unwrap(), cache);
+    assert_eq!(
+        fixture
+            .runtime
+            .acquire_native_artifact(&fixture.entry, &fixture.artifact)
+            .await
+            .unwrap(),
+        cache
+    );
     assert_eq!(fixture.calls.load(Ordering::SeqCst), 1);
-    assert_eq!(fs::metadata(&cache).unwrap().permissions().mode() & 0o7777, 0o711);
-    assert_eq!(fs::metadata(fixture.base().join("acquisition")).unwrap().permissions().mode() & 0o7777, 0o700);
+    assert_eq!(
+        fs::metadata(&cache).unwrap().permissions().mode() & 0o7777,
+        0o711
+    );
+    assert_eq!(
+        fs::metadata(fixture.base().join("acquisition"))
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o7777,
+        0o700
+    );
     fixture.no_tenant_effects();
 }
 
 #[tokio::test]
 async fn unsafe_host_cache_paths_are_refused_without_touching_the_target_or_fetching() {
     use std::os::unix::fs::symlink;
-    for name in ["process-tools", "artifacts", "acquisition", "writable", "state-ancestor"] {
+    for name in [
+        "process-tools",
+        "artifacts",
+        "acquisition",
+        "writable",
+        "state-ancestor",
+    ] {
         let fixture = Fixture::new(false).await;
         let outside = tempfile::tempdir().unwrap();
         fs::write(outside.path().join("marker"), b"untouched").unwrap();
         if name == "state-ancestor" {
-            fs::set_permissions(fixture.runtime.state.root.parent().unwrap(), fs::Permissions::from_mode(0o777))
-                .unwrap();
+            fs::set_permissions(
+                fixture.runtime.state.root.parent().unwrap(),
+                fs::Permissions::from_mode(0o777),
+            )
+            .unwrap();
         } else if name == "process-tools" {
             symlink(outside.path(), fixture.base()).unwrap();
         } else {
             fs::create_dir(fixture.base()).unwrap();
             if name == "writable" {
                 fs::create_dir(fixture.base().join("artifacts")).unwrap();
-                fs::set_permissions(fixture.base().join("artifacts"), fs::Permissions::from_mode(0o777)).unwrap();
+                fs::set_permissions(
+                    fixture.base().join("artifacts"),
+                    fs::Permissions::from_mode(0o777),
+                )
+                .unwrap();
             } else {
                 symlink(outside.path(), fixture.base().join(name)).unwrap();
             }
         }
-        assert!(fixture.runtime.acquire_native_artifact(&fixture.entry, &fixture.artifact).await.is_err(), "{name}");
+        assert!(
+            fixture
+                .runtime
+                .acquire_native_artifact(&fixture.entry, &fixture.artifact)
+                .await
+                .is_err(),
+            "{name}"
+        );
         assert_eq!(fixture.calls.load(Ordering::SeqCst), 0);
-        assert_eq!(fs::read(outside.path().join("marker")).unwrap(), b"untouched");
+        assert_eq!(
+            fs::read(outside.path().join("marker")).unwrap(),
+            b"untouched"
+        );
         assert_eq!(fs::read_dir(outside.path()).unwrap().count(), 1);
     }
 }
@@ -195,13 +266,26 @@ async fn unsafe_host_cache_paths_are_refused_without_touching_the_target_or_fetc
 #[tokio::test]
 async fn poisoned_host_cache_is_rejected_without_replacing_it_or_fetching_again() {
     let fixture = Fixture::new(false).await;
-    let cache = fixture.runtime.acquire_native_artifact(&fixture.entry, &fixture.artifact).await.unwrap();
+    let cache = fixture
+        .runtime
+        .acquire_native_artifact(&fixture.entry, &fixture.artifact)
+        .await
+        .unwrap();
     let root = cache.join(&fixture.artifact.sha256);
     fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();
     fs::write(root.join("injected.py"), b"untrusted extra file").unwrap();
-    assert!(fixture.runtime.acquire_native_artifact(&fixture.entry, &fixture.artifact).await.is_err());
+    assert!(
+        fixture
+            .runtime
+            .acquire_native_artifact(&fixture.entry, &fixture.artifact)
+            .await
+            .is_err()
+    );
     assert_eq!(fixture.calls.load(Ordering::SeqCst), 1);
-    assert_eq!(fs::read(root.join("injected.py")).unwrap(), b"untrusted extra file");
+    assert_eq!(
+        fs::read(root.join("injected.py")).unwrap(),
+        b"untrusted extra file"
+    );
     fixture.no_tenant_effects();
 }
 
@@ -212,8 +296,18 @@ async fn canceled_host_acquisition_leaves_no_partial_cache_tenant_lease_or_child
     fixture.started().await;
     pending.abort();
     assert!(pending.await.unwrap_err().is_cancelled());
-    assert_eq!(fs::read_dir(fixture.base().join("artifacts")).unwrap().count(), 0);
-    assert_eq!(fs::read_dir(fixture.base().join("acquisition")).unwrap().count(), 0);
+    assert_eq!(
+        fs::read_dir(fixture.base().join("artifacts"))
+            .unwrap()
+            .count(),
+        0
+    );
+    assert_eq!(
+        fs::read_dir(fixture.base().join("acquisition"))
+            .unwrap()
+            .count(),
+        0
+    );
     fixture.no_tenant_effects();
 }
 
@@ -226,7 +320,10 @@ async fn completed_host_acquisition_cannot_continue_after_generation_replacement
     replacement.id = uuid::Uuid::new_v4().to_string();
     fixture.runtime.save(replacement).unwrap();
     fixture.gate.add_permits(1);
-    assert!(matches!(pending.await.unwrap(), Err(super::RuntimeError::Conflict(_))));
+    assert!(matches!(
+        pending.await.unwrap(),
+        Err(super::RuntimeError::Conflict(_))
+    ));
     fixture.no_tenant_effects();
 }
 
@@ -241,9 +338,18 @@ async fn completed_host_acquisition_cannot_continue_after_owner_retirement() {
     fixture.runtime.owner("native-fixture").unwrap();
     let pending = fixture.pending();
     fixture.started().await;
-    fixture.runtime.state.owners.lock().unwrap().remove("native-fixture");
+    fixture
+        .runtime
+        .state
+        .owners
+        .lock()
+        .unwrap()
+        .remove("native-fixture");
     fixture.gate.add_permits(1);
-    assert!(matches!(pending.await.unwrap(), Err(super::RuntimeError::Conflict(_))));
+    assert!(matches!(
+        pending.await.unwrap(),
+        Err(super::RuntimeError::Conflict(_))
+    ));
     fixture.no_tenant_effects();
 }
 
@@ -265,10 +371,18 @@ fn consume_host_cache() {
     }
     let input: Consumer = serde_json::from_reader(std::io::stdin().lock().take(64 * 1024)).unwrap();
     let url = reqwest::Url::parse(&input.artifact.url).unwrap();
-    let denied = std::net::TcpStream::connect((url.host_str().unwrap(), url.port().unwrap())).unwrap_err();
-    assert_eq!(denied.kind(), std::io::ErrorKind::PermissionDenied, "artifact origin stays filtered");
+    let denied =
+        std::net::TcpStream::connect((url.host_str().unwrap(), url.port().unwrap())).unwrap_err();
+    assert_eq!(
+        denied.kind(),
+        std::io::ErrorKind::PermissionDenied,
+        "artifact origin stays filtered"
+    );
     let _ = rustls::crypto::ring::default_provider().install_default();
-    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
     let result = runtime.block_on(hermitbox_agent::process_tools::acquire_artifact(
         input.cache,
         input.downloads,
@@ -303,7 +417,12 @@ fn consumer(network: &Network, binary: &Path, owner: (u32, u32), input: Consumer
         .stderr(Stdio::inherit());
     host::drop_ambient_on_exec(&mut command);
     let mut child = network.spawn_verified("route-guard", &mut command).unwrap();
-    child.stdin.take().unwrap().write_all(&serde_json::to_vec(&input).unwrap()).unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(&serde_json::to_vec(&input).unwrap())
+        .unwrap();
     assert!(child.wait().unwrap().success());
 }
 
@@ -319,7 +438,10 @@ async fn a_cold_artifact_is_acquired_before_filtered_dedicated_uid_cache_consump
     let owner = fixture.runtime.owner("native-fixture").unwrap();
     let pending = fixture.pending();
     fixture.started().await;
-    fixture.runtime.traversable(&fixture.entry.spec.data_dir).unwrap();
+    fixture
+        .runtime
+        .traversable(&fixture.entry.spec.data_dir)
+        .unwrap();
     let downloads = fixture.root.path().join("consumer-downloads");
     fs::create_dir(&downloads).unwrap();
     fs::set_permissions(&downloads, fs::Permissions::from_mode(0o700)).unwrap();
@@ -335,11 +457,17 @@ async fn a_cold_artifact_is_acquired_before_filtered_dedicated_uid_cache_consump
     }
     let network = Policed(Network::new(
         Host::find().unwrap_or_else(|problem| panic!("{}", problem.evidence)),
-        Served { ports: 42000..=42999, api_port: 7443 },
+        Served {
+            ports: 42000..=42999,
+            api_port: 7443,
+        },
         &fixture.runtime.state.root,
     ));
     let mut spec = fixture.entry.spec.clone();
-    spec.egress = Some(crate::protocol::EgressPolicy { allow: vec!["example.com".into()], deny: Vec::new() });
+    spec.egress = Some(crate::protocol::EgressPolicy {
+        allow: vec!["example.com".into()],
+        deny: Vec::new(),
+    });
     network.0.prepare(&spec).await.unwrap();
     let cache = fixture.base().join("artifacts");
     consumer(
@@ -356,13 +484,35 @@ async fn a_cold_artifact_is_acquired_before_filtered_dedicated_uid_cache_consump
     assert!(network.0.counts("route-guard").unwrap().refused_addresses > 0);
     fixture.gate.add_permits(1);
     assert_eq!(pending.await.unwrap().unwrap(), cache);
-    assert_eq!(fixture.calls.load(Ordering::SeqCst), 1, "only the unfiltered daemon fetched the artifact");
+    assert_eq!(
+        fixture.calls.load(Ordering::SeqCst),
+        1,
+        "only the unfiltered daemon fetched the artifact"
+    );
     consumer(
         &network.0,
         &binary,
         owner,
-        Consumer { cache, downloads, artifact: fixture.artifact.clone(), succeeds: true },
+        Consumer {
+            cache,
+            downloads,
+            artifact: fixture.artifact.clone(),
+            succeeds: true,
+        },
     );
-    assert_eq!(fixture.calls.load(Ordering::SeqCst), 1, "the filtered consumer used only verified cached bytes");
-    assert_eq!(fixture.runtime.state.owners.lock().unwrap().get("native-fixture"), Some(&owner));
+    assert_eq!(
+        fixture.calls.load(Ordering::SeqCst),
+        1,
+        "the filtered consumer used only verified cached bytes"
+    );
+    assert_eq!(
+        fixture
+            .runtime
+            .state
+            .owners
+            .lock()
+            .unwrap()
+            .get("native-fixture"),
+        Some(&owner)
+    );
 }

@@ -39,7 +39,10 @@ test(
         "UPDATE inventory SET quantity=9 WHERE item='apples'",
       ])
       expect(update.code).toBe(0)
-      await box.write('query.sql', "SELECT quantity FROM inventory WHERE item='apples'")
+      await box.write(
+        'query.sql',
+        "SELECT quantity FROM inventory WHERE item='apples'",
+      )
       await check(box, [[9]])
       await box.delete()
       box = await c.sdk.sandbox({ template: 'mysql' })

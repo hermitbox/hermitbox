@@ -32,24 +32,29 @@ fn ordered(host: Option<&str>, directory: &Path) -> Vec<(&'static str, PathBuf)>
 }
 
 pub async fn inspect(path: &Path) -> Result<RuntimeInfo, RuntimeError> {
-    tokio::time::timeout(PROBE_TIMEOUT, async { DockerRuntime::new(path)?.info().await })
-        .await
-        .map_err(|_| RuntimeError::Timeout("engine version/info exceeded two seconds".into()))?
+    tokio::time::timeout(PROBE_TIMEOUT, async {
+        DockerRuntime::new(path)?.info().await
+    })
+    .await
+    .map_err(|_| RuntimeError::Timeout("engine version/info exceeded two seconds".into()))?
 }
 
 pub async fn socket(config: &DockerConfig) -> Result<PathBuf, RuntimeError> {
     if !config.discover {
         return Ok(config.socket.clone());
     }
-    if std::env::var("DOCKER_HOST")
-        .is_ok_and(|host| host.strip_prefix("unix://").is_none_or(|path| !Path::new(path).is_absolute()))
-    {
+    if std::env::var("DOCKER_HOST").is_ok_and(|host| {
+        host.strip_prefix("unix://")
+            .is_none_or(|path| !Path::new(path).is_absolute())
+    }) {
         return Err(RuntimeError::Other(
             "DOCKER_HOST must name a local unix:// socket; remote engines cannot bind this host's data".into(),
         ));
     }
     // Explicit container mode may start while its engine is down. Auto separately probes it.
-    Ok(first(candidates().into_iter().map(|(_, path)| path)).await.unwrap_or_else(|| config.socket.clone()))
+    Ok(first(candidates().into_iter().map(|(_, path)| path))
+        .await
+        .unwrap_or_else(|| config.socket.clone()))
 }
 
 async fn first(paths: impl IntoIterator<Item = PathBuf>) -> Option<PathBuf> {
@@ -70,7 +75,13 @@ mod tests {
         let paths = ordered(Some("unix:///run/user/1234/docker.sock"), directory);
         assert_eq!(
             paths.iter().map(|(name, _)| *name).collect::<Vec<_>>(),
-            ["engine-env", "docker", "docker-user", "podman-user", "podman"]
+            [
+                "engine-env",
+                "docker",
+                "docker-user",
+                "podman-user",
+                "podman"
+            ]
         );
         assert_eq!(paths[0].1, directory.join("docker.sock"));
         let paths = ordered(None, directory);
@@ -81,8 +92,11 @@ mod tests {
     }
     #[tokio::test]
     async fn an_explicit_endpoint_never_falls_back() {
-        let config =
-            DockerConfig { socket: "/missing/owned-engine.sock".into(), discover: false, ..Default::default() };
+        let config = DockerConfig {
+            socket: "/missing/owned-engine.sock".into(),
+            discover: false,
+            ..Default::default()
+        };
         assert_eq!(socket(&config).await.unwrap(), config.socket);
         assert!(inspect(&config.socket).await.is_err());
     }
@@ -119,17 +133,28 @@ mod tests {
                             .unwrap(),
                         ))
                     } else if answers_info && uri.path().ends_with("/info") {
-                        Ok(Json(serde_json::to_value(bollard::models::SystemInfo::default()).unwrap()))
+                        Ok(Json(
+                            serde_json::to_value(bollard::models::SystemInfo::default()).unwrap(),
+                        ))
                     } else {
                         Err(StatusCode::SERVICE_UNAVAILABLE)
                     }
                 }
             }));
-            servers.push(tokio::spawn(async move { axum::serve(listener, app).await.unwrap() }));
+            servers.push(tokio::spawn(async move {
+                axum::serve(listener, app).await.unwrap()
+            }));
         }
         let chosen = first(paths.clone()).await.unwrap();
-        assert_eq!(chosen, paths[1], "an existing socket and successful version alone are insufficient");
-        assert_eq!(calls.load(Ordering::SeqCst), 6, "do not ask the third service after selecting an engine");
+        assert_eq!(
+            chosen, paths[1],
+            "an existing socket and successful version alone are insufficient"
+        );
+        assert_eq!(
+            calls.load(Ordering::SeqCst),
+            6,
+            "do not ask the third service after selecting an engine"
+        );
         for server in servers {
             server.abort();
         }

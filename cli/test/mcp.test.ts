@@ -29,55 +29,93 @@ test('reference MCP clients use CLI HTTP and stdio with project authority', asyn
     expect(
       (
         await fetch(url, {
-          headers: { authorization: `Bearer ${c.credential.key}`, origin: 'https://other.test' },
+          headers: {
+            authorization: `Bearer ${c.credential.key}`,
+            origin: 'https://other.test',
+          },
         })
       ).status,
     ).toBe(StatusCodes.FORBIDDEN)
     const transports = [
       new StreamableHTTPClientTransport(url, {
-        requestInit: { headers: { authorization: `Bearer ${c.credential.key}` } },
+        requestInit: {
+          headers: { authorization: `Bearer ${c.credential.key}` },
+        },
       }),
       new StdioClientTransport({
         command: process.execPath,
         args: ['cli/src/main.ts', 'mcp'],
-        env: { HERMITBOX_API_URL: api.url.toString(), HERMITBOX_API_KEY: c.credential.key },
+        env: {
+          HERMITBOX_API_URL: api.url.toString(),
+          HERMITBOX_API_KEY: c.credential.key,
+        },
         stderr: 'pipe',
       }),
     ]
     for (const transport of transports) {
       await c.db.execute(`UPDATE fleet_nodes SET last_heartbeat_at =
         now() - make_interval(secs => ${2 * THRESHOLDS.unavailableSeconds})`)
-      const client = new Client({ name: 'hermitbox-reference-acceptance', version: '1.0.0' })
+      const client = new Client({
+        name: 'hermitbox-reference-acceptance',
+        version: '1.0.0',
+      })
       try {
         await client.connect(transport)
         const tools = await client.listTools()
         expect(tools.tools.map((tool) => tool.name)).toContain('project_usage')
         expect(tools.tools.map((tool) => tool.name)).toContain('sandbox_search')
         expect(tools.tools).toHaveLength(16)
-        const created = await client.callTool({ name: 'sandbox_create', arguments: { image: 'alpine:3.22' } })
+        const created = await client.callTool({
+          name: 'sandbox_create',
+          arguments: { image: 'alpine:3.22' },
+        })
         expect(created.isError, JSON.stringify(created)).not.toBe(true)
         const content = created.content as { type: string; text: string }[]
         const box = JSON.parse(content[0]?.text ?? '{}') as { id: string }
         expect(box.id).toBeString()
-        const resource = await client.readResource({ uri: `hermitbox://sandboxes/${box.id}/state` })
+        const resource = await client.readResource({
+          uri: `hermitbox://sandboxes/${box.id}/state`,
+        })
         const first = resource.contents[0]
-        if (!first || !('text' in first)) throw new Error('State resource omitted text')
+        if (!first || !('text' in first))
+          throw new Error('State resource omitted text')
         expect(JSON.parse(first.text).id).toBe(box.id)
-        const snapshot = await client.callTool({ name: 'sandbox_snapshot', arguments: { id: box.id } })
+        const snapshot = await client.callTool({
+          name: 'sandbox_snapshot',
+          arguments: { id: box.id },
+        })
         expect(snapshot.isError).not.toBe(true)
-        const snapshotContent = snapshot.content as { type: string; text: string }[]
-        const saved = JSON.parse(snapshotContent[0]?.text ?? '{}') as { id: string }
+        const snapshotContent = snapshot.content as {
+          type: string
+          text: string
+        }[]
+        const saved = JSON.parse(snapshotContent[0]?.text ?? '{}') as {
+          id: string
+        }
         expect(saved.id).toBeString()
-        const fork = await client.callTool({ name: 'sandbox_fork', arguments: { snapshot: saved.id } })
+        const fork = await client.callTool({
+          name: 'sandbox_fork',
+          arguments: { snapshot: saved.id },
+        })
         expect(fork.isError).not.toBe(true)
         const forkContent = fork.content as { type: string; text: string }[]
         const child = JSON.parse(forkContent[0]?.text ?? '{}') as { id: string }
         expect(child.id).toBeString()
         expect(
-          (await client.callTool({ name: 'sandbox_delete', arguments: { id: child.id } })).isError,
+          (
+            await client.callTool({
+              name: 'sandbox_delete',
+              arguments: { id: child.id },
+            })
+          ).isError,
         ).not.toBe(true)
         expect(
-          (await client.callTool({ name: 'sandbox_delete', arguments: { id: box.id } })).isError,
+          (
+            await client.callTool({
+              name: 'sandbox_delete',
+              arguments: { id: box.id },
+            })
+          ).isError,
         ).not.toBe(true)
       } finally {
         await client.close()

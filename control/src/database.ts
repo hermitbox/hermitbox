@@ -27,7 +27,10 @@ export const createPool = (connectionString: string, max = 10) => {
     max,
     idleTimeoutMillis: 70 * SECOND_MS,
   })
-  pool.on('error', (error) => console.error('postgres: resting connection closed', error.message))
+  pool.on('error', (error) =>
+    console.error('postgres: resting connection closed', error.message),
+  )
   return pool
 }
-export const createDb = (pool: pg.Pool, logger?: Logger): Db => drizzle(pool, { schema, logger })
+export const createDb = (pool: pg.Pool, logger?: Logger): Db =>
+  drizzle(pool, { schema, logger })

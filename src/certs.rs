@@ -14,8 +14,8 @@ use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
 use rcgen::{
-    BasicConstraints, CertificateParams, DistinguishedName, DnType, ExtendedKeyUsagePurpose, IsCa, Issuer, KeyPair,
-    KeyUsagePurpose, SanType,
+    BasicConstraints, CertificateParams, DistinguishedName, DnType, ExtendedKeyUsagePurpose, IsCa,
+    Issuer, KeyPair, KeyUsagePurpose, SanType,
 };
 use time::{Duration, OffsetDateTime};
 
@@ -28,7 +28,12 @@ pub struct DevCerts {
 }
 
 fn write(path: &Path, contents: &str, mode: u32) -> std::io::Result<()> {
-    let mut file = OpenOptions::new().create(true).truncate(true).write(true).mode(mode).open(path)?;
+    let mut file = OpenOptions::new()
+        .create(true)
+        .truncate(true)
+        .write(true)
+        .mode(mode)
+        .open(path)?;
     file.write_all(contents.as_bytes())
 }
 
@@ -47,14 +52,21 @@ pub fn authority(name: &str) -> anyhow::Result<Authority> {
     let key = KeyPair::generate()?;
     let mut params = CertificateParams::new(Vec::<String>::new())?;
     params.is_ca = IsCa::Ca(BasicConstraints::Constrained(0));
-    params.key_usages = vec![KeyUsagePurpose::KeyCertSign, KeyUsagePurpose::CrlSign, KeyUsagePurpose::DigitalSignature];
+    params.key_usages = vec![
+        KeyUsagePurpose::KeyCertSign,
+        KeyUsagePurpose::CrlSign,
+        KeyUsagePurpose::DigitalSignature,
+    ];
     let mut dn = DistinguishedName::new();
     dn.push(DnType::CommonName, name);
     params.distinguished_name = dn;
     params.not_before = OffsetDateTime::now_utc() - BACKDATE;
     params.not_after = OffsetDateTime::now_utc() + VALIDITY;
     let cert = params.self_signed(&key)?;
-    Ok(Authority { pem: cert.pem(), issuer: Issuer::new(params, key) })
+    Ok(Authority {
+        pem: cert.pem(),
+        issuer: Issuer::new(params, key),
+    })
 }
 
 /// What a leaf certificate authenticates.
@@ -67,7 +79,12 @@ pub enum Role {
 }
 
 /// A leaf certificate for `role`.
-pub fn leaf(ca: &Authority, dns: &[String], ips: &[IpAddr], role: Role) -> anyhow::Result<(String, String)> {
+pub fn leaf(
+    ca: &Authority,
+    dns: &[String],
+    ips: &[IpAddr],
+    role: Role,
+) -> anyhow::Result<(String, String)> {
     let key = KeyPair::generate()?;
     let mut params = CertificateParams::new(dns.to_vec())?;
     for ip in ips {
@@ -79,7 +96,10 @@ pub fn leaf(ca: &Authority, dns: &[String], ips: &[IpAddr], role: Role) -> anyho
     }];
     params.key_usages = vec![KeyUsagePurpose::DigitalSignature];
     let mut dn = DistinguishedName::new();
-    dn.push(DnType::CommonName, dns.first().cloned().unwrap_or_else(|| "blockly".into()));
+    dn.push(
+        DnType::CommonName,
+        dns.first().cloned().unwrap_or_else(|| "blockly".into()),
+    );
     params.distinguished_name = dn;
     params.not_before = OffsetDateTime::now_utc() - BACKDATE;
     params.not_after = OffsetDateTime::now_utc() + VALIDITY;

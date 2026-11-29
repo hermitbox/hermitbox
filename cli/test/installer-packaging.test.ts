@@ -2,7 +2,14 @@
 /** Verify the release installer rendered from packaged bytes. Fixtures stop before extraction or execution. */
 import { afterEach, beforeEach, expect, test } from 'bun:test'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -20,10 +27,16 @@ beforeEach(() => {
   directory = mkdtempSync(join(tmpdir(), 'hermitbox-installer-packaging-'))
   commands = join(directory, 'commands')
   mkdirSync(commands)
-  for (const [, , asset] of selections) writeFileSync(join(directory, asset), `fixture bytes for ${asset}\n`)
+  for (const [, , asset] of selections)
+    writeFileSync(join(directory, asset), `fixture bytes for ${asset}\n`)
   const stub = (name: string, body: string) =>
-    writeFileSync(join(commands, name), `#!/bin/sh\nset -eu\n${body}\n`, { mode: 0o755 })
-  stub('uname', 'case "$1" in -s) echo Linux;; -m) echo "$MACHINE";; *) exit 1;; esac')
+    writeFileSync(join(commands, name), `#!/bin/sh\nset -eu\n${body}\n`, {
+      mode: 0o755,
+    })
+  stub(
+    'uname',
+    'case "$1" in -s) echo Linux;; -m) echo "$MACHINE";; *) exit 1;; esac',
+  )
   stub(
     'curl',
     `while [ "$#" -gt 0 ]; do
@@ -42,7 +55,13 @@ cp "$HOME/$(basename "$url")" "$output"`,
 afterEach(() => rmSync(directory, { recursive: true, force: true }))
 
 function render(...assets: string[]) {
-  return Bun.spawnSync(['sh', 'deploy/render-installer.sh', directory, version, ...assets]).exitCode
+  return Bun.spawnSync([
+    'sh',
+    'deploy/render-installer.sh',
+    directory,
+    version,
+    ...assets,
+  ]).exitCode
 }
 
 function run(machine: string, preset: string) {
@@ -76,7 +95,8 @@ test('an installer started without HOME takes the home directory of its account 
   expect(render()).toBe(0)
   const home = join(directory, 'account-home')
   mkdirSync(home)
-  for (const [, , asset] of selections) writeFileSync(join(home, asset), `fixture bytes for ${asset}\n`)
+  for (const [, , asset] of selections)
+    writeFileSync(join(home, asset), `fixture bytes for ${asset}\n`)
   writeFileSync(
     join(commands, 'getent'),
     `#!/bin/sh\n[ "$1 $2" = "passwd $(id -u)" ] && echo "hermitbox:x:$2:$2::${home}:/bin/sh"\n`,
@@ -88,13 +108,21 @@ test('an installer started without HOME takes the home directory of its account 
     HERMITBOX_PRESET: 'server',
     HERMITBOX_NO_UP: '1',
   })
-  const started = Bun.spawnSync(['sh', join(directory, 'install.sh')], { env: environment('x86_64') })
+  const started = Bun.spawnSync(['sh', join(directory, 'install.sh')], {
+    env: environment('x86_64'),
+  })
   expect(started.exitCode).toBe(41)
   expect(readFileSync(join(home, 'requests'), 'utf8')).toContain('/hermitbox\n')
-  writeFileSync(join(commands, 'getent'), '#!/bin/sh\nexit 2\n', { mode: 0o755 })
-  const homeless = Bun.spawnSync(['sh', join(directory, 'install.sh')], { env: environment('x86_64') })
+  writeFileSync(join(commands, 'getent'), '#!/bin/sh\nexit 2\n', {
+    mode: 0o755,
+  })
+  const homeless = Bun.spawnSync(['sh', join(directory, 'install.sh')], {
+    env: environment('x86_64'),
+  })
   expect(homeless.exitCode).toBe(1)
-  expect(homeless.stderr.toString()).toContain('hermitbox installation needs HOME')
+  expect(homeless.stderr.toString()).toContain(
+    'hermitbox installation needs HOME',
+  )
 })
 
 test('release packaging requires all assets before writing the installer', () => {

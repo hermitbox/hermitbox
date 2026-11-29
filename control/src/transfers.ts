@@ -49,8 +49,11 @@ const gb = (bytes: number) => `${(bytes / 1024 ** 3).toFixed(1)} GB`
  * A node's refusal of an archive bigger than one upload to the store can carry, which it says
  * before sending anything (`archive_too_large`). Final: the same copy is refused the same way.
  */
-function tooLarge(error: unknown): { sizeBytes: number; limitBytes: number; reason: string } | null {
-  if (!(error instanceof NodeRefused) || error.code !== 'archive_too_large') return null
+function tooLarge(
+  error: unknown,
+): { sizeBytes: number; limitBytes: number; reason: string } | null {
+  if (!(error instanceof NodeRefused) || error.code !== 'archive_too_large')
+    return null
   const details = (error.details ?? {}) as {
     sizeBytes?: unknown
     limitBytes?: unknown
@@ -68,7 +71,8 @@ function tooLarge(error: unknown): { sizeBytes: number; limitBytes: number; reas
 }
 
 /** The node is packing that snapshot for another upload, which it does one at a time. */
-const busy = (error: unknown) => error instanceof NodeRefused && error.code === 'snapshot_busy'
+const busy = (error: unknown) =>
+  error instanceof NodeRefused && error.code === 'snapshot_busy'
 
 /** How an archive refused as too big for one upload is marked: the next move of its data reads it. */
 const TOO_BIG = 'Too big to upload: '
@@ -86,7 +90,10 @@ export class TooBigToMove extends Error {
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 export class Transfers {
-  readonly #uploads = new Map<string, Set<Promise<'ready' | 'skipped' | 'failed'>>>()
+  readonly #uploads = new Map<
+    string,
+    Set<Promise<'ready' | 'skipped' | 'failed'>>
+  >()
   readonly #db: Db
   readonly #api: Pick<WorkloadApi, 'send'>
   readonly #store: Pick<FleetStore, 'objectKey' | 'target' | 'head' | 'copyTo'>
@@ -147,7 +154,8 @@ export class Transfers {
           RETURNING *`,
     )
     if (claimed === null) return 'skipped'
-    const objectKey = claimed.object_key ?? this.#store.objectKey(claimed.workload, claimed.id)
+    const objectKey =
+      claimed.object_key ?? this.#store.objectKey(claimed.workload, claimed.id)
     try {
       const node = await this.#ledger.nodeOf(claimed.node_id)
       const target = await this.#store.target(objectKey)
@@ -209,7 +217,8 @@ export class Transfers {
         return 'skipped'
       }
       const large = tooLarge(error)
-      const message = large === null ? (error as Error).message : `${TOO_BIG}${large.reason}`
+      const message =
+        large === null ? (error as Error).message : `${TOO_BIG}${large.reason}`
       // A copy too big for one upload stays too big: it is left on its node, and not sent again.
       const final = large !== null || claimed.attempts >= UPLOAD_ATTEMPTS
       await this.#db.transaction(async (t) => {
@@ -248,13 +257,19 @@ export class Transfers {
   ): Promise<{ sizeBytes: number; sha256: string }> {
     const ref = decodeSnapshot(snapshot)
     const row = await this.#archives.archiveOf(ref.archive)
-    if (row === null || row.status === 'deleted') throw new Error('That snapshot is gone')
+    if (row === null || row.status === 'deleted')
+      throw new Error('That snapshot is gone')
     const local =
-      row.local_id !== null && row.local_deleted_at === null && row.node_id !== null
+      row.local_id !== null &&
+      row.local_deleted_at === null &&
+      row.node_id !== null
         ? await getNode(this.#db, row.node_id)
         : null
     let stored = row
-    if (local !== null && (local.lifecycle === 'active' || local.lifecycle === 'draining')) {
+    if (
+      local !== null &&
+      (local.lifecycle === 'active' || local.lifecycle === 'draining')
+    ) {
       // The snapshot's own upload off its node, begun when it was taken, may be under way: the node
       // packs it for one upload at a time, so this one waits its turn.
       const until = Date.now() + TRANSFER_MS
@@ -280,10 +295,14 @@ export class Transfers {
           // Refused before anything was sent, and every try would be: no runtime here can pack it.
           const large = tooLarge(error)
           if (large !== null)
-            throw new RuntimeUnsupported(this.#provider, `packing this data: ${large.reason}`)
+            throw new RuntimeUnsupported(
+              this.#provider,
+              `packing this data: ${large.reason}`,
+            )
           // Its upload may have finished while this waited.
           stored = (await this.#archives.archiveOf(row.id)) ?? row
-          if (stored.status !== 'ready' || stored.object_key === null) throw error
+          if (stored.status !== 'ready' || stored.object_key === null)
+            throw error
           this.#log('export falls back to the stored copy', {
             id: row.id,
             error: (error as Error).message,
@@ -293,10 +312,14 @@ export class Transfers {
       }
     }
     if (stored.status !== 'ready' || stored.object_key === null)
-      throw new Error("That snapshot's node can't be reached, and it was never uploaded")
+      throw new Error(
+        "That snapshot's node can't be reached, and it was never uploaded",
+      )
     const copied = await this.#store.copyTo(stored.object_key, target)
     if (stored.sha256 !== null && copied.sha256 !== stored.sha256)
-      throw new Error(`The stored copy's bytes changed: ${copied.sha256}, not ${stored.sha256}`)
+      throw new Error(
+        `The stored copy's bytes changed: ${copied.sha256}, not ${stored.sha256}`,
+      )
     return copied
   }
 
@@ -322,7 +345,8 @@ export class Transfers {
           ORDER BY a.captured_at LIMIT ${limit}`,
     )
     let ready = 0
-    for (const { id } of pending) if ((await this.upload(id)) === 'ready') ready++
+    for (const { id } of pending)
+      if ((await this.upload(id)) === 'ready') ready++
     return ready
   }
 
@@ -391,7 +415,8 @@ export class Transfers {
       sql`SELECT status, error FROM fleet_archives WHERE workload = ${key} AND status IN ('ready', 'failed')
           ORDER BY created_at DESC LIMIT 1`,
     )
-    return newest?.status === 'failed' && newest.error?.startsWith(TOO_BIG) === true
+    return newest?.status === 'failed' &&
+      newest.error?.startsWith(TOO_BIG) === true
       ? newest.error.slice(TOO_BIG.length)
       : null
   }
@@ -437,7 +462,8 @@ export class Transfers {
           },
           epoch,
         )
-        if (parts !== null && sent.parts != null) await parts.complete(sent.parts)
+        if (parts !== null && sent.parts != null)
+          await parts.complete(sent.parts)
         else if (parts !== null)
           await parts.abort().catch((error: unknown) =>
             this.#log('parts the node did not use were left', {
@@ -451,7 +477,13 @@ export class Transfers {
         parts = null
         // Packed again, a data that changed meanwhile can come out larger: asked a third time at most.
         const large = tooLarge(error)
-        if (large === null || !inParts || asked >= 3 || !Number.isFinite(large.sizeBytes)) throw error
+        if (
+          large === null ||
+          !inParts ||
+          asked >= 3 ||
+          !Number.isFinite(large.sizeBytes)
+        )
+          throw error
         parts = await target.inParts(large.sizeBytes)
       }
     }
@@ -472,7 +504,12 @@ export class Transfers {
    * else the server can't make again. `reconstructible` names what it can (the server jar and the
    * libraries it unpacks), which the target makes on its first start rather than receives.
    */
-  async exportForMove(node: NodeRow, key: string, epoch: number, reconstructible: readonly string[]) {
+  async exportForMove(
+    node: NodeRow,
+    key: string,
+    epoch: number,
+    reconstructible: readonly string[],
+  ) {
     const id = randomUUID()
     const objectKey = this.#store.objectKey(key, id)
     await this.#db.execute(sql`
@@ -548,7 +585,9 @@ export class Transfers {
     })
     if (!current) {
       await this.#archives.deleteStored(id, objectKey).catch(() => undefined)
-      throw new StaleHandle('The server moved while it was copied; the copy was discarded')
+      throw new StaleHandle(
+        'The server moved while it was copied; the copy was discarded',
+      )
     }
     return {
       id,

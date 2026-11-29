@@ -38,7 +38,10 @@ fn invalid(message: &str) -> io::Error {
 
 fn init_only() -> io::Result<()> {
     if rustix::process::getpid() != Pid::INIT || !rustix::process::geteuid().is_root() {
-        return Err(io::Error::new(io::ErrorKind::PermissionDenied, "VM init requires the trusted guest PID 1"));
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "VM init requires the trusted guest PID 1",
+        ));
     }
     if fs::read(vm_boot::MARKER)? != vm_boot::marker() {
         return Err(invalid("VM init requires its pinned bootstrap image"));
@@ -46,7 +49,13 @@ fn init_only() -> io::Result<()> {
     Ok(())
 }
 
-fn filesystem(source: &str, target: &Path, kind: &str, flags: MountFlags, data: &str) -> io::Result<()> {
+fn filesystem(
+    source: &str,
+    target: &Path,
+    kind: &str,
+    flags: MountFlags,
+    data: &str,
+) -> io::Result<()> {
     let data = CString::new(data).map_err(|_| invalid("Invalid VM mount configuration"))?;
     mount::mount(source, target, kind, flags, Some(data.as_c_str())).map_err(Into::into)
 }
@@ -61,41 +70,71 @@ fn descriptor(file: &File) -> PathBuf {
 }
 
 fn validate(boot: &Boot) -> io::Result<()> {
-    if boot.version != vm_boot::VERSION || !vm_boot::guest_cid(boot.cid) || boot.layers.len() > vm_boot::MAX_LAYERS {
-        return Err(invalid("Unsupported VM bootstrap version, CID or layer count"));
+    if boot.version != vm_boot::VERSION
+        || !vm_boot::guest_cid(boot.cid)
+        || boot.layers.len() > vm_boot::MAX_LAYERS
+    {
+        return Err(invalid(
+            "Unsupported VM bootstrap version, CID or layer count",
+        ));
     }
     if !crate::process_observation::nonce_valid(&boot.nonce) {
         return Err(invalid("VM bootstrap needs a fresh boot observation nonce"));
     }
     if boot.uid == 0 || boot.gid == 0 || boot.pids_limit == 0 || boot.temporary_bytes == 0 {
-        return Err(invalid("VM workloads require non-root guest IDs and positive host limits"));
+        return Err(invalid(
+            "VM workloads require non-root guest IDs and positive host limits",
+        ));
     }
     if boot.network_arguments.is_some() {
-        return Err(invalid("VM guest networking is not ready in this implementation checkpoint"));
+        return Err(invalid(
+            "VM guest networking is not ready in this implementation checkpoint",
+        ));
     }
     if boot.hostname.is_empty()
-        || !boot.hostname.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+        || !boot
+            .hostname
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
     {
         return Err(invalid("Invalid VM hostname"));
     }
     let data = Path::new(&boot.data);
     if !data.is_absolute()
         || data == Path::new("/")
-        || data.components().any(|c| !matches!(c, Component::RootDir | Component::Normal(_)))
+        || data
+            .components()
+            .any(|c| !matches!(c, Component::RootDir | Component::Normal(_)))
     {
         return Err(invalid("VM data mount must be an absolute normal path"));
     }
-    for reserved in ["/dev", "/proc", "/sys", "/run", "/tmp", vm_boot::BOOTSTRAP_ROOT] {
+    for reserved in [
+        "/dev",
+        "/proc",
+        "/sys",
+        "/run",
+        "/tmp",
+        vm_boot::BOOTSTRAP_ROOT,
+    ] {
         if data.starts_with(reserved) {
             return Err(invalid("VM data mount overlaps a trusted guest mount"));
         }
     }
     for id in boot.layers.iter().chain(std::iter::once(&boot.writes)) {
-        if id.is_empty() || !id.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_')) {
+        if id.is_empty()
+            || !id
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+        {
             return Err(invalid("Invalid VM block drive identity"));
         }
     }
-    if boot.layers.iter().chain(std::iter::once(&boot.writes)).collect::<std::collections::BTreeSet<_>>().len()
+    if boot
+        .layers
+        .iter()
+        .chain(std::iter::once(&boot.writes))
+        .collect::<std::collections::BTreeSet<_>>()
+        .len()
         != boot.layers.len() + 1
     {
         return Err(invalid("Repeated VM block drive identity"));
@@ -112,9 +151,13 @@ const VIRTIO_BLK_ID_BYTES: usize = 20;
 /// The guest device whose serial is exactly the drive identity as virtio truncates it. Identities
 /// are undelimited numbers, so one can begin with another; only the whole serial names a drive.
 fn device<'a>(block: &'a BTreeMap<String, PathBuf>, id: &str) -> io::Result<&'a str> {
-    let serial =
-        id.get(..id.len().min(VIRTIO_BLK_ID_BYTES)).ok_or_else(|| invalid("Invalid VM block drive identity"))?;
-    block.get(serial).and_then(|path| path.to_str()).ok_or_else(|| invalid("VM kernel lacks a configured block serial"))
+    let serial = id
+        .get(..id.len().min(VIRTIO_BLK_ID_BYTES))
+        .ok_or_else(|| invalid("Invalid VM block drive identity"))?;
+    block
+        .get(serial)
+        .and_then(|path| path.to_str())
+        .ok_or_else(|| invalid("VM kernel lacks a configured block serial"))
 }
 
 fn devices() -> io::Result<BTreeMap<String, PathBuf>> {
@@ -127,7 +170,10 @@ fn devices() -> io::Result<BTreeMap<String, PathBuf>> {
             Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
             Err(error) => return Err(error),
         };
-        if devices.insert(serial, Path::new("/dev").join(entry.file_name())).is_some() {
+        if devices
+            .insert(serial, Path::new("/dev").join(entry.file_name()))
+            .is_some()
+        {
             return Err(invalid("Repeated VM kernel block serial"));
         }
     }
@@ -146,30 +192,57 @@ fn files_only(boot: &Boot) -> io::Result<bool> {
     .map_err(|_| invalid("Invalid trusted VM bootstrap arguments"))?;
     let files_only = arguments.vm_files_only();
     if files_only && (boot.network.is_some() || !boot.layers.is_empty() || !boot.read_only_root) {
-        return Err(invalid("VM file service requires no image layers, no network and a read-only root"));
+        return Err(invalid(
+            "VM file service requires no image layers, no network and a read-only root",
+        ));
     }
     Ok(files_only)
 }
-fn overlay_roots(work: &DataDir, writes: &DataDir, files_only: bool) -> io::Result<(String, String)> {
-    let (directory, root, names) =
-        if files_only { (work, WORK, ["file-upper", "file-work"]) } else { (writes, "/write", ["upper", "work"]) };
+fn overlay_roots(
+    work: &DataDir,
+    writes: &DataDir,
+    files_only: bool,
+) -> io::Result<(String, String)> {
+    let (directory, root, names) = if files_only {
+        (work, WORK, ["file-upper", "file-work"])
+    } else {
+        (writes, "/write", ["upper", "work"])
+    };
     for name in names {
         directory.mkdir(name)?;
     }
-    Ok((format!("{root}/{}", names[0]), format!("{root}/{}", names[1])))
+    Ok((
+        format!("{root}/{}", names[0]),
+        format!("{root}/{}", names[1]),
+    ))
 }
 
 fn prepare(boot: &Boot) -> io::Result<Disk> {
     validate(boot)?;
     let files_only = files_only(boot)?;
-    mount::mount_change("/", MountPropagationFlags::PRIVATE | MountPropagationFlags::REC)?;
-    filesystem("tmpfs", Path::new("/run"), "tmpfs", MountFlags::NOSUID | MountFlags::NODEV, "mode=0755,size=16m")?;
+    mount::mount_change(
+        "/",
+        MountPropagationFlags::PRIVATE | MountPropagationFlags::REC,
+    )?;
+    filesystem(
+        "tmpfs",
+        Path::new("/run"),
+        "tmpfs",
+        MountFlags::NOSUID | MountFlags::NODEV,
+        "mode=0755,size=16m",
+    )?;
     let work = DataDir::open(Path::new("/run"))?;
     work.mkdir("hermitbox-init")?;
     let work = DataDir::open(Path::new(WORK))?;
     let block = devices()?;
     let device = |id: &str| device(&block, id);
-    filesystem(device(&boot.writes)?, Path::new("/write"), "ext4", MountFlags::NOSUID | MountFlags::NODEV, "")?;
+    filesystem(
+        device(&boot.writes)?,
+        Path::new("/write"),
+        "ext4",
+        MountFlags::NOSUID | MountFlags::NODEV,
+        "",
+    )?;
     let sync = File::open("/write")?;
     let writes = DataDir::open(Path::new("/write"))?;
     writes.mkdir("data")?;
@@ -199,8 +272,17 @@ fn prepare(boot: &Boot) -> io::Result<Disk> {
     lowers.reverse();
     let merged = mountpoint(&work, "merged")?;
     let (upper, overlay_work) = overlay_roots(&work, &writes, files_only)?;
-    let options = format!("lowerdir={},upperdir={upper},workdir={overlay_work}", lowers.join(":"));
-    filesystem("overlay", &descriptor(&merged), "overlay", MountFlags::NOSUID | MountFlags::NODEV, &options)?;
+    let options = format!(
+        "lowerdir={},upperdir={upper},workdir={overlay_work}",
+        lowers.join(":")
+    );
+    filesystem(
+        "overlay",
+        &descriptor(&merged),
+        "overlay",
+        MountFlags::NOSUID | MountFlags::NODEV,
+        &options,
+    )?;
     let root_path = Path::new(WORK).join("merged");
     let root = DataDir::open(&root_path)?;
     let data_target = mountpoint(&root, boot.data.trim_start_matches('/'))?;
@@ -226,7 +308,10 @@ fn prepare(boot: &Boot) -> io::Result<Disk> {
         let target = mountpoint(&root, name)?;
         mount::mount_move(format!("/{name}"), descriptor(&target))?;
     }
-    rustix::process::pivot_root(&root_path, root_path.join(vm_boot::BOOTSTRAP_ROOT.trim_start_matches('/')))?;
+    rustix::process::pivot_root(
+        &root_path,
+        root_path.join(vm_boot::BOOTSTRAP_ROOT.trim_start_matches('/')),
+    )?;
     std::env::set_current_dir("/")?;
     sethostname(&boot.hostname).map_err(io::Error::from)?;
     let dev = DataDir::open(Path::new("/dev"))?;
@@ -258,26 +343,42 @@ fn prepare(boot: &Boot) -> io::Result<Disk> {
     // Linux admin-guide/cgroup-v2.rst defines these guest-owned controller files.
     fs::write("/sys/fs/cgroup/cgroup.subtree_control", "+pids")?;
     fs::create_dir(CGROUP)?;
-    fs::write(Path::new(CGROUP).join("pids.max"), boot.pids_limit.to_string())?;
+    fs::write(
+        Path::new(CGROUP).join("pids.max"),
+        boot.pids_limit.to_string(),
+    )?;
     crate::vm_network::prepare(&DataDir::open(Path::new("/"))?, boot.network.as_ref())?;
     if boot.read_only_root {
-        mount::mount_remount("/", MountFlags::RDONLY | MountFlags::NODEV | MountFlags::NOSUID, "")?;
+        mount::mount_remount(
+            "/",
+            MountFlags::RDONLY | MountFlags::NODEV | MountFlags::NOSUID,
+            "",
+        )?;
     }
-    Ok(Disk { writes: sync, data: mounted_data })
+    Ok(Disk {
+        writes: sync,
+        data: mounted_data,
+    })
 }
 
 async fn bootstrap() -> io::Result<Boot> {
     let cid = vsock::get_local_cid()?;
     let mut socket = VsockStream::connect(VsockAddr::new(VMADDR_CID_HOST, vm_boot::PORT)).await?;
     if socket.peer_addr()?.cid() != VMADDR_CID_HOST || !vm_boot::guest_cid(cid) {
-        return Err(invalid("VM bootstrap requires its real host-CID connection"));
+        return Err(invalid(
+            "VM bootstrap requires its real host-CID connection",
+        ));
     }
     let mut bytes = Vec::new();
-    (&mut socket).take(vm_boot::MAX_BYTES as u64 + 1).read_to_end(&mut bytes).await?;
+    (&mut socket)
+        .take(vm_boot::MAX_BYTES as u64 + 1)
+        .read_to_end(&mut bytes)
+        .await?;
     if bytes.len() > vm_boot::MAX_BYTES {
         return Err(invalid("VM bootstrap exceeds its bound"));
     }
-    let boot: Boot = serde_json::from_slice(&bytes).map_err(|_| invalid("Invalid VM bootstrap configuration"))?;
+    let boot: Boot = serde_json::from_slice(&bytes)
+        .map_err(|_| invalid("Invalid VM bootstrap configuration"))?;
     if boot.cid != cid {
         return Err(invalid("VM bootstrap CID differs from its real transport"));
     }
@@ -288,8 +389,9 @@ async fn bootstrap() -> io::Result<Boot> {
 pub fn agent(arguments: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     if rustix::process::getppid() != Some(Pid::INIT)
         || !rustix::process::geteuid().is_root()
-        || fs::read(Path::new(vm_boot::BOOTSTRAP_ROOT).join(vm_boot::MARKER.trim_start_matches('/')))?
-            != vm_boot::marker()
+        || fs::read(
+            Path::new(vm_boot::BOOTSTRAP_ROOT).join(vm_boot::MARKER.trim_start_matches('/')),
+        )? != vm_boot::marker()
     {
         return Err("VM agent launch requires its trusted guest init".into());
     }
@@ -299,14 +401,20 @@ pub fn agent(arguments: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         return Err("VM agent requires non-root guest IDs".into());
     }
     rustix::process::set_dumpable_behavior(rustix::process::DumpableBehavior::NotDumpable)?;
-    fs::write(Path::new(CGROUP).join("cgroup.procs"), std::process::id().to_string())?;
+    fs::write(
+        Path::new(CGROUP).join("cgroup.procs"),
+        std::process::id().to_string(),
+    )?;
     setgroups(&[])?;
     setgid(Gid::from_raw(gid))?;
     setuid(Uid::from_raw(uid))?;
     rustix::thread::set_no_new_privs(true)?;
     rustix::process::set_dumpable_behavior(rustix::process::DumpableBehavior::NotDumpable)?;
     let executable = Path::new(vm_boot::BOOTSTRAP_ROOT).join("init");
-    Err(std::process::Command::new(executable).args(&arguments[2..]).exec().into())
+    Err(std::process::Command::new(executable)
+        .args(&arguments[2..])
+        .exec()
+        .into())
 }
 
 /// Stops every process of the workload, the agent's included, before a sleep's flush, so nothing
@@ -316,11 +424,17 @@ async fn freeze() -> io::Result<()> {
     fs::write(Path::new(CGROUP).join("cgroup.freeze"), "1")?;
     let until = tokio::time::Instant::now() + FREEZE_WAIT;
     loop {
-        if fs::read_to_string(Path::new(CGROUP).join("cgroup.events"))?.lines().any(|line| line == FROZEN_CGROUP) {
+        if fs::read_to_string(Path::new(CGROUP).join("cgroup.events"))?
+            .lines()
+            .any(|line| line == FROZEN_CGROUP)
+        {
             return Ok(());
         }
         if tokio::time::Instant::now() >= until {
-            return Err(io::Error::new(io::ErrorKind::TimedOut, "VM workload did not freeze"));
+            return Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                "VM workload did not freeze",
+            ));
         }
         tokio::time::sleep(Duration::from_millis(1)).await;
     }
@@ -373,7 +487,8 @@ async fn take_identity(
     agent: Option<&mut tokio::process::ChildStdin>,
 ) -> io::Result<Current> {
     use tokio::io::AsyncWriteExt;
-    let key = crate::auth::SigningKey::from_encoded(&identity.key).map_err(|_| invalid("Invalid fork identity"))?;
+    let key = crate::auth::SigningKey::from_encoded(&identity.key)
+        .map_err(|_| invalid("Invalid fork identity"))?;
     sethostname(&identity.hostname).map_err(io::Error::from)?;
     let handover = crate::vm_sleep::Handover {
         sandbox: identity.sandbox.clone(),
@@ -382,7 +497,10 @@ async fn take_identity(
     };
     let mut line = serde_json::to_vec(&handover).map_err(io::Error::other)?;
     line.push(b'\n');
-    agent.ok_or_else(|| invalid("The VM agent has no identity channel"))?.write_all(&line).await?;
+    agent
+        .ok_or_else(|| invalid("The VM agent has no identity channel"))?
+        .write_all(&line)
+        .await?;
     Ok(Current {
         public_key: key.public_key(),
         key,
@@ -407,11 +525,16 @@ async fn awake(
         Some(identity) => Some(take_identity(identity, agent).await?),
         None => None,
     };
-    if let (Some(gateways), Some(policy)) =
-        (resumed.resume.gateways, configuration.as_mut().and_then(|configuration| configuration.policy.as_mut()))
-    {
-        (policy.http.target, policy.tls.target, policy.dns.target) = (gateways.http, gateways.tls, gateways.dns);
-        crate::vm_firewall::replaced(configuration.as_ref().expect("a policy is a network's")).await?;
+    if let (Some(gateways), Some(policy)) = (
+        resumed.resume.gateways,
+        configuration
+            .as_mut()
+            .and_then(|configuration| configuration.policy.as_mut()),
+    ) {
+        (policy.http.target, policy.tls.target, policy.dns.target) =
+            (gateways.http, gateways.tls, gateways.dns);
+        crate::vm_firewall::replaced(configuration.as_ref().expect("a policy is a network's"))
+            .await?;
         crate::vm_network::reset_connections().await?;
     }
     resumed.acknowledge().await;
@@ -431,8 +554,12 @@ async fn supervise(boot: Boot, disk: Disk) -> Result<(), Box<dyn std::error::Err
     let arguments = crate::bootstrap::Bootstrap::try_parse_from(
         std::iter::once("hermitbox-agent").chain(boot.arguments.iter().map(String::as_str)),
     )?;
-    if arguments.vm_files_only() && (boot.network.is_some() || !boot.layers.is_empty() || !boot.read_only_root) {
-        return Err("VM file service requires no image layers, no network and a read-only root".into());
+    if arguments.vm_files_only()
+        && (boot.network.is_some() || !boot.layers.is_empty() || !boot.read_only_root)
+    {
+        return Err(
+            "VM file service requires no image layers, no network and a read-only root".into(),
+        );
     }
     let (sandbox, epoch, secret_env) = arguments.vm_identity();
     // The network as this boot set it up, its redirects changed by each wake's gateways.
@@ -445,12 +572,22 @@ async fn supervise(boot: Boot, disk: Disk) -> Result<(), Box<dyn std::error::Err
         .map(|(_, value)| value)
         .ok_or("VM agent signing material is missing")?;
     let key = crate::auth::SigningKey::from_encoded(encoded)?;
-    let mut current =
-        Current { public_key: key.public_key(), key, nonce: boot.nonce.clone(), sandbox: sandbox.to_owned(), epoch };
-    let kernel = fs::read_to_string("/proc/sys/kernel/osrelease")?.trim().to_owned();
+    let mut current = Current {
+        public_key: key.public_key(),
+        key,
+        nonce: boot.nonce.clone(),
+        sandbox: sandbox.to_owned(),
+        epoch,
+    };
+    let kernel = fs::read_to_string("/proc/sys/kernel/osrelease")?
+        .trim()
+        .to_owned();
     if configuration.is_none() {
         crate::vm_firewall::disconnected().await?;
-    } else if let Some(network) = configuration.as_ref().filter(|network| network.policy.is_some()) {
+    } else if let Some(network) = configuration
+        .as_ref()
+        .filter(|network| network.policy.is_some())
+    {
         crate::vm_firewall::redirected(network).await?;
     }
     let mut network = crate::vm_network::start(configuration.as_ref()).await?;
@@ -548,12 +685,17 @@ async fn supervise(boot: Boot, disk: Disk) -> Result<(), Box<dyn std::error::Err
     };
     // A stop that came while a sleep held the workload still gives it its grace; a stranded
     // workload is killed frozen, never thawed.
-    let graced = if stranded { None } else { child.id().and_then(|pid| Pid::from_raw(pid as i32)) };
+    let graced = if stranded {
+        None
+    } else {
+        child.id().and_then(|pid| Pid::from_raw(pid as i32))
+    };
     if !stranded {
         thaw()?;
     }
     if let Some(pid) = graced {
-        let signal = Signal::from_named_raw(stop.signal).ok_or("Invalid authenticated shutdown signal")?;
+        let signal =
+            Signal::from_named_raw(stop.signal).ok_or("Invalid authenticated shutdown signal")?;
         let _ = rustix::process::kill_process_group(pid, signal);
         // The host's signed grace is the workload's, as on every other tier's stop.
         if let Ok(status) = tokio::time::timeout(stop.grace, child.wait()).await {
@@ -563,7 +705,10 @@ async fn supervise(boot: Boot, disk: Disk) -> Result<(), Box<dyn std::error::Err
     fs::write(Path::new(CGROUP).join("cgroup.kill"), "1")?;
     let until = tokio::time::Instant::now() + Duration::from_secs(5);
     loop {
-        if fs::read_to_string(Path::new(CGROUP).join("cgroup.events"))?.lines().any(|line| line == EMPTY_CGROUP) {
+        if fs::read_to_string(Path::new(CGROUP).join("cgroup.events"))?
+            .lines()
+            .any(|line| line == EMPTY_CGROUP)
+        {
             break;
         }
         if tokio::time::Instant::now() >= until {
@@ -576,14 +721,22 @@ async fn supervise(boot: Boot, disk: Disk) -> Result<(), Box<dyn std::error::Err
         None => child.wait().await?,
     };
     crate::vm_network::stop(network).await?;
-    mount::mount_remount("/", MountFlags::RDONLY | MountFlags::NODEV | MountFlags::NOSUID, "")?;
+    mount::mount_remount(
+        "/",
+        MountFlags::RDONLY | MountFlags::NODEV | MountFlags::NOSUID,
+        "",
+    )?;
     mount::mount_remount(
         descriptor(&disk.data),
         MountFlags::BIND | MountFlags::RDONLY | MountFlags::NODEV | MountFlags::NOSUID,
         "",
     )?;
     rustix::fs::syncfs(&disk.writes)?;
-    mount::mount_remount(descriptor(&disk.writes), MountFlags::RDONLY | MountFlags::NODEV | MountFlags::NOSUID, "")?;
+    mount::mount_remount(
+        descriptor(&disk.writes),
+        MountFlags::RDONLY | MountFlags::NODEV | MountFlags::NOSUID,
+        "",
+    )?;
     let proof = crate::vm_observation::sign(
         &current.key,
         crate::vm_observation::Observation {
@@ -600,7 +753,11 @@ async fn supervise(boot: Boot, disk: Disk) -> Result<(), Box<dyn std::error::Err
         // Keep the serial proof for older hosts and exits without a shutdown stream.
         let _ = crate::vm_shutdown::send_proof(&mut channel, &proof).await;
     }
-    eprintln!("\n{}{}", crate::vm_observation::PREFIX, serde_json::to_string(&proof)?);
+    eprintln!(
+        "\n{}{}",
+        crate::vm_observation::PREFIX,
+        serde_json::to_string(&proof)?
+    );
     // Drain the real serial device before the kernel resets its devices, so a
     // complete signed observation precedes the monitor's guest-reset exit.
     loop {
@@ -619,8 +776,20 @@ async fn supervise(boot: Boot, disk: Disk) -> Result<(), Box<dyn std::error::Err
 pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     init_only()?;
     rustix::process::set_dumpable_behavior(rustix::process::DumpableBehavior::NotDumpable)?;
-    filesystem("proc", Path::new("/proc"), "proc", MountFlags::NOSUID | MountFlags::NODEV | MountFlags::NOEXEC, "")?;
-    filesystem("sysfs", Path::new("/sys"), "sysfs", MountFlags::NOSUID | MountFlags::NODEV | MountFlags::NOEXEC, "")?;
+    filesystem(
+        "proc",
+        Path::new("/proc"),
+        "proc",
+        MountFlags::NOSUID | MountFlags::NODEV | MountFlags::NOEXEC,
+        "",
+    )?;
+    filesystem(
+        "sysfs",
+        Path::new("/sys"),
+        "sysfs",
+        MountFlags::NOSUID | MountFlags::NODEV | MountFlags::NOEXEC,
+        "",
+    )?;
     if !std::process::Command::new(Path::new("/").join(vm_boot::NETWORK_PROGRAM))
         .arg("--loopback-only")
         .env_clear()
@@ -630,11 +799,16 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     {
         return Err("Trusted guest loopback configuration failed".into());
     }
-    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
-    let boot = runtime.block_on(async { tokio::time::timeout(Duration::from_secs(30), bootstrap()).await })??;
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?;
+    let boot = runtime
+        .block_on(async { tokio::time::timeout(Duration::from_secs(30), bootstrap()).await })??;
     drop(runtime);
     let writes = prepare(&boot)?;
-    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?;
     runtime.block_on(supervise(boot, writes))
 }
 
@@ -650,18 +824,33 @@ mod tests {
         std::fs::create_dir(writes.join("upper")).unwrap();
         std::fs::create_dir(writes.join("work")).unwrap();
         std::fs::write(writes.join("upper/retained"), b"workload root").unwrap();
-        let modified = std::fs::metadata(writes.join("upper")).unwrap().modified().unwrap();
+        let modified = std::fs::metadata(writes.join("upper"))
+            .unwrap()
+            .modified()
+            .unwrap();
         let temporary = crate::paths::DataDir::open(&work).unwrap();
         let persistent = crate::paths::DataDir::open(&writes).unwrap();
         let (upper, overlay_work) = super::overlay_roots(&temporary, &persistent, true).unwrap();
         assert_eq!(upper, format!("{}/file-upper", super::WORK));
         assert_eq!(overlay_work, format!("{}/file-work", super::WORK));
         assert!(work.join("file-upper").is_dir() && work.join("file-work").is_dir());
-        assert_eq!(std::fs::read(writes.join("upper/retained")).unwrap(), b"workload root");
-        assert_eq!(std::fs::metadata(writes.join("upper")).unwrap().modified().unwrap(), modified);
+        assert_eq!(
+            std::fs::read(writes.join("upper/retained")).unwrap(),
+            b"workload root"
+        );
+        assert_eq!(
+            std::fs::metadata(writes.join("upper"))
+                .unwrap()
+                .modified()
+                .unwrap(),
+            modified
+        );
         assert!(!writes.join("file-upper").exists());
         let (upper, overlay_work) = super::overlay_roots(&temporary, &persistent, false).unwrap();
-        assert_eq!((upper.as_str(), overlay_work.as_str()), ("/write/upper", "/write/work"));
+        assert_eq!(
+            (upper.as_str(), overlay_work.as_str()),
+            ("/write/upper", "/write/work")
+        );
     }
     #[test]
     fn a_drive_is_the_device_whose_serial_is_its_whole_truncated_identity() {
@@ -685,6 +874,9 @@ mod tests {
     #[test]
     fn init_refuses_an_ordinary_host_before_any_mount() {
         assert_ne!(rustix::process::getpid(), rustix::process::Pid::INIT);
-        assert_eq!(super::init_only().unwrap_err().kind(), std::io::ErrorKind::PermissionDenied);
+        assert_eq!(
+            super::init_only().unwrap_err().kind(),
+            std::io::ErrorKind::PermissionDenied
+        );
     }
 }

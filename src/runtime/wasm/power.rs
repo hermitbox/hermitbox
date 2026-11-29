@@ -26,9 +26,13 @@ impl WasmRuntime {
         boot::packages(&mut options, &self.state.distribution, &entry.spec.packages).await?;
         {
             let mut entries = self.state.entries.lock().unwrap();
-            let current = entries.get_mut(&entry.id).ok_or_else(|| error("Wasm sandbox disappeared"))?;
+            let current = entries
+                .get_mut(&entry.id)
+                .ok_or_else(|| error("Wasm sandbox disappeared"))?;
             if current.pending {
-                return Err(RuntimeError::Conflict("Wasm VM ownership is pending".into()));
+                return Err(RuntimeError::Conflict(
+                    "Wasm VM ownership is pending".into(),
+                ));
             }
             current.pending = true;
         }
@@ -36,22 +40,41 @@ impl WasmRuntime {
         let vm = match AgentOs::create(options).await {
             Ok(vm) => vm,
             Err(_) => {
-                return Err(RuntimeError::Unavailable("agentOS VM creation failed; ownership remains pending".into()));
+                return Err(RuntimeError::Unavailable(
+                    "agentOS VM creation failed; ownership remains pending".into(),
+                ));
             }
         };
-        let live = match host::start(vm.clone(), &entry.spec, self.state.ingress.clone(), self.state.owner).await {
+        let live = match host::start(
+            vm.clone(),
+            &entry.spec,
+            self.state.ingress.clone(),
+            self.state.owner,
+        )
+        .await
+        {
             Ok(live) => Arc::new(live),
             Err(error) => {
                 if vm.shutdown().await.is_err() {
                     tracing::error!("Failed wasm frontend retains uncertain VM ownership");
                 } else {
-                    self.state.entries.lock().unwrap().get_mut(&entry.id).expect("entry retained").pending = false;
+                    self.state
+                        .entries
+                        .lock()
+                        .unwrap()
+                        .get_mut(&entry.id)
+                        .expect("entry retained")
+                        .pending = false;
                     self.save()?;
                 }
                 return Err(error);
             }
         };
-        self.state.live.lock().unwrap().insert(entry.id.clone(), live);
+        self.state
+            .live
+            .lock()
+            .unwrap()
+            .insert(entry.id.clone(), live);
         {
             let mut entries = self.state.entries.lock().unwrap();
             let current = entries.get_mut(&entry.id).expect("pending entry retained");
@@ -99,10 +122,18 @@ impl WasmRuntime {
         let entry = self.entry(name)?;
         let live = self.state.live.lock().unwrap().get(&entry.id).cloned();
         if entry.pending {
-            return Err(RuntimeError::Conflict("Wasm VM ownership is pending".into()));
+            return Err(RuntimeError::Conflict(
+                "Wasm VM ownership is pending".into(),
+            ));
         }
         if let Some(live) = live {
-            self.state.entries.lock().unwrap().get_mut(&entry.id).expect("entry retained").pending = true;
+            self.state
+                .entries
+                .lock()
+                .unwrap()
+                .get_mut(&entry.id)
+                .expect("entry retained")
+                .pending = true;
             self.save()?;
             // Keep the live handle and pending journal on uncertain disposal. Never replace it.
             live.shutdown().await?;
@@ -128,7 +159,10 @@ impl WasmRuntime {
         Ok(())
     }
 
-    pub(super) async fn inspect_entry(&self, name: &str) -> Result<Option<ContainerInfo>, RuntimeError> {
+    pub(super) async fn inspect_entry(
+        &self,
+        name: &str,
+    ) -> Result<Option<ContainerInfo>, RuntimeError> {
         let mut entry = match self.entry(name) {
             Ok(entry) => entry,
             Err(RuntimeError::NotFound(_)) => return Ok(None),
@@ -138,18 +172,32 @@ impl WasmRuntime {
         if let Some(live) = live.filter(|_| !entry.pending) {
             match live.status.load(std::sync::atomic::Ordering::Acquire) {
                 super::VM_UNCERTAIN => {
-                    return Err(RuntimeError::Unavailable("Wasm VM termination remains uncertain".into()));
+                    return Err(RuntimeError::Unavailable(
+                        "Wasm VM termination remains uncertain".into(),
+                    ));
                 }
-                super::VM_DISPOSED => match self.finish(&entry.id, false, false, Some(exit_by(libc::SIGKILL))).await {
+                super::VM_DISPOSED => match self
+                    .finish(&entry.id, false, false, Some(exit_by(libc::SIGKILL)))
+                    .await
+                {
                     Ok(()) => {}
                     Err(RuntimeError::NotFound(_)) => return Ok(None),
                     Err(error) => return Err(error),
                 },
                 _ => {}
             }
-            let keep_alive = entry.spec.agent.as_ref().is_some_and(|agent| agent.keep_alive);
-            if !keep_alive && let Some(result) = live.entrypoint.as_ref().and_then(|p| p.view().result) {
-                let code = result.code.map(i64::from).unwrap_or_else(|| exit_by(libc::SIGKILL));
+            let keep_alive = entry
+                .spec
+                .agent
+                .as_ref()
+                .is_some_and(|agent| agent.keep_alive);
+            if !keep_alive
+                && let Some(result) = live.entrypoint.as_ref().and_then(|p| p.view().result)
+            {
+                let code = result
+                    .code
+                    .map(i64::from)
+                    .unwrap_or_else(|| exit_by(libc::SIGKILL));
                 match self.finish(&entry.id, false, false, Some(code)).await {
                     Ok(()) => {}
                     Err(RuntimeError::NotFound(_)) => return Ok(None),
@@ -196,7 +244,10 @@ impl WasmRuntime {
         command: &[String],
         timeout: Duration,
         _: usize,
-    ) -> Result<BoxStream<'static, Result<hermitbox_agent::process::Event, RuntimeError>>, RuntimeError> {
+    ) -> Result<
+        BoxStream<'static, Result<hermitbox_agent::process::Event, RuntimeError>>,
+        RuntimeError,
+    > {
         let entry = self.entry(name)?;
         let live = self
             .state
@@ -225,11 +276,11 @@ impl WasmRuntime {
             )
             .map_err(error)?;
         let (replay, live) = process.subscribe().await;
-        Ok(Box::pin(
-            stream::iter(replay.into_iter().map(Ok)).chain(stream::unfold(live, |mut live| async move {
+        Ok(Box::pin(stream::iter(replay.into_iter().map(Ok)).chain(
+            stream::unfold(live, |mut live| async move {
                 live.recv().await.map(|event| (Ok(event), live))
-            })),
-        ))
+            }),
+        )))
     }
 
     pub(super) fn logs_for(
@@ -242,9 +293,11 @@ impl WasmRuntime {
             let live = self.state.live.lock().unwrap().get(&entry.id).cloned();
             let (replay, events) = match live {
                 Some(live) => live.agent.logs.subscribe(),
-                None => hermitbox_agent::logbook::Logbook::open(&entry.spec.data_dir.join(boot::CONTENT_DIRECTORY))
-                    .map_err(error)?
-                    .subscribe(),
+                None => hermitbox_agent::logbook::Logbook::open(
+                    &entry.spec.data_dir.join(boot::CONTENT_DIRECTORY),
+                )
+                .map_err(error)?
+                .subscribe(),
             };
             Ok::<_, RuntimeError>((replay, events))
         })();

@@ -46,7 +46,9 @@ use std::time::{Duration, Instant};
 use hermitboxd::config::DockerConfig;
 use hermitboxd::labels::LABEL_DEPLOYMENT;
 use hermitboxd::manager::{ConflictCode, Manager, NodeError, Precondition, Records};
-use hermitboxd::protocol::{DataDisposition, EnsureOutcome, ExecRequest, WorkloadSpec, WorkloadState};
+use hermitboxd::protocol::{
+    DataDisposition, EnsureOutcome, ExecRequest, WorkloadSpec, WorkloadState,
+};
 use hermitboxd::runtime::ContainerRuntime;
 use hermitboxd::runtime::docker::DockerRuntime;
 use support::{id, manager_on, manager_probed};
@@ -77,21 +79,31 @@ async fn a_lost_start_response_is_confirmed_without_repeating_the_mutation() {
     let listener = UnixListener::bind(&socket).unwrap();
     let starts = Arc::new(AtomicUsize::new(0));
     let release = Arc::new(Notify::new());
-    let proxy = Proxy { socket: DockerConfig::default().socket, starts: starts.clone(), release: release.clone() };
+    let proxy = Proxy {
+        socket: DockerConfig::default().socket,
+        starts: starts.clone(),
+        release: release.clone(),
+    };
     let app = Router::new()
         .fallback(any(|State(p): State<Proxy>, request: Request| async move {
             let path = request.uri().path_and_query().unwrap().as_str().to_owned();
             let is_start = request.method() == axum::http::Method::POST
                 && path.contains("/containers/")
                 && path.ends_with("/start");
-            let stream = UnixStream::connect(&p.socket).await.map_err(|_| StatusCode::BAD_GATEWAY)?;
-            let (mut sender, connection) = hyper::client::conn::http1::handshake(hyper_util::rt::TokioIo::new(stream))
+            let stream = UnixStream::connect(&p.socket)
                 .await
                 .map_err(|_| StatusCode::BAD_GATEWAY)?;
+            let (mut sender, connection) =
+                hyper::client::conn::http1::handshake(hyper_util::rt::TokioIo::new(stream))
+                    .await
+                    .map_err(|_| StatusCode::BAD_GATEWAY)?;
             tokio::spawn(async move {
                 let _ = connection.await;
             });
-            let response = sender.send_request(request).await.map_err(|_| StatusCode::BAD_GATEWAY)?;
+            let response = sender
+                .send_request(request)
+                .await
+                .map_err(|_| StatusCode::BAD_GATEWAY)?;
             let status = response.status();
             if is_start {
                 p.starts.fetch_add(1, Ordering::SeqCst);
@@ -113,19 +125,44 @@ async fn a_lost_start_response_is_confirmed_without_repeating_the_mutation() {
     let name = format!("lost-start-{dep}");
     let runtime = DockerRuntime::new(&socket).unwrap();
     let image = "alpine:3.22";
-    runtime.ensure_image(image, Duration::from_secs(120)).await.unwrap();
-    let options = bollard::query_parameters::CreateContainerOptionsBuilder::new().name(&name).build();
+    runtime
+        .ensure_image(image, Duration::from_secs(120))
+        .await
+        .unwrap();
+    let options = bollard::query_parameters::CreateContainerOptionsBuilder::new()
+        .name(&name)
+        .build();
     let container = bollard::models::ContainerCreateBody {
         image: Some(image.into()),
         cmd: Some(vec!["sleep".into(), "300".into()]),
-        labels: Some([(LABEL_DEPLOYMENT.to_owned(), dep.clone())].into_iter().collect()),
+        labels: Some(
+            [(LABEL_DEPLOYMENT.to_owned(), dep.clone())]
+                .into_iter()
+                .collect(),
+        ),
         ..Default::default()
     };
-    backend.create_container(Some(options), container).await.unwrap();
+    backend
+        .create_container(Some(options), container)
+        .await
+        .unwrap();
     let started = runtime.start(&name).await;
     release.notify_waiters();
-    assert_eq!(starts.load(Ordering::SeqCst), 1, "a timed-out mutation is never repeated");
-    assert_eq!(backend.inspect_container(&name, None).await.unwrap().state.unwrap().running, Some(true));
+    assert_eq!(
+        starts.load(Ordering::SeqCst),
+        1,
+        "a timed-out mutation is never repeated"
+    );
+    assert_eq!(
+        backend
+            .inspect_container(&name, None)
+            .await
+            .unwrap()
+            .state
+            .unwrap()
+            .running,
+        Some(true)
+    );
     started.unwrap();
     server.abort();
 }
@@ -136,7 +173,10 @@ fn deployment() -> String {
     static NEXT_SLOT: AtomicU16 = AtomicU16::new(0);
     let slot = NEXT_SLOT.fetch_add(1, Ordering::Relaxed);
     assert!(slot < 400, "24000..27999 holds 400 slots of 10 ports");
-    format!("t{slot:03}{}", &uuid::Uuid::new_v4().simple().to_string()[..7])
+    format!(
+        "t{slot:03}{}",
+        &uuid::Uuid::new_v4().simple().to_string()[..7]
+    )
 }
 
 /// Removes every container of a test's deployment when the test ends, passed or panicked.
@@ -145,10 +185,20 @@ struct Cleanup(String);
 impl Drop for Cleanup {
     fn drop(&mut self) {
         let filter = format!("label={LABEL_DEPLOYMENT}={}", self.0);
-        if let Ok(out) = std::process::Command::new("docker").args(["ps", "-aq", "--filter", &filter]).output() {
-            let ids: Vec<String> = String::from_utf8_lossy(&out.stdout).split_whitespace().map(str::to_owned).collect();
+        if let Ok(out) = std::process::Command::new("docker")
+            .args(["ps", "-aq", "--filter", &filter])
+            .output()
+        {
+            let ids: Vec<String> = String::from_utf8_lossy(&out.stdout)
+                .split_whitespace()
+                .map(str::to_owned)
+                .collect();
             if !ids.is_empty() {
-                let _ = std::process::Command::new("docker").arg("rm").arg("-f").args(&ids).output();
+                let _ = std::process::Command::new("docker")
+                    .arg("rm")
+                    .arg("-f")
+                    .args(&ids)
+                    .output();
             }
         }
     }
@@ -181,7 +231,11 @@ fn daemon(dir: &std::path::Path, dep: &str) -> Arc<Manager> {
     let runtime = gvisor::engine_runtime(&DockerConfig::default().socket).with_oom_journal(dir);
     let manager = manager_probed(dir, Arc::new(runtime), &extra(dep), probe);
     // As `serve` does: hermitboxd, not Docker, applies restart policies.
-    tokio::spawn(manager.clone().restart_supervisor(tokio_util::sync::CancellationToken::new()));
+    tokio::spawn(
+        manager
+            .clone()
+            .restart_supervisor(tokio_util::sync::CancellationToken::new()),
+    );
     manager
 }
 
@@ -216,14 +270,19 @@ async fn eventually(
         if f(&view) {
             return;
         }
-        assert!(Instant::now() < deadline, "timed out waiting for {what}: {view:#?}");
+        assert!(
+            Instant::now() < deadline,
+            "timed out waiting for {what}: {view:#?}"
+        );
         tokio::time::sleep(Duration::from_millis(250)).await;
     }
 }
 
 async fn cleanup(manager: &Arc<Manager>, ids: &[&str]) {
     for w in ids {
-        let _ = manager.delete(id(w), DataDisposition::Delete, Some((*w).to_owned()), None).await;
+        let _ = manager
+            .delete(id(w), DataDisposition::Delete, Some((*w).to_owned()), None)
+            .await;
     }
 }
 
@@ -236,10 +295,16 @@ async fn lifecycle_hardening_and_graceful_stop() {
     let m = daemon(dir.path(), &dep);
     assert!(m.reconcile(Records::FromDisk).await.error.is_none());
 
-    let made = m.ensure(id("w"), shell(SERVER, 256), Precondition::None, None).await.unwrap();
+    let made = m
+        .ensure(id("w"), shell(SERVER, 256), Precondition::None, None)
+        .await
+        .unwrap();
     assert_eq!(made.outcome, EnsureOutcome::Created);
     assert_eq!(
-        m.ensure(id("w"), shell(SERVER, 256), Precondition::None, None).await.unwrap().outcome,
+        m.ensure(id("w"), shell(SERVER, 256), Precondition::None, None)
+            .await
+            .unwrap()
+            .outcome,
         EnsureOutcome::Unchanged
     );
     assert!(m.start(id("w"), None).await.unwrap().changed);
@@ -265,17 +330,29 @@ async fn lifecycle_hardening_and_graceful_stop() {
     assert_eq!(out.exit_code, Some(0), "{out:?}");
     let lines: Vec<&str> = out.stdout.lines().collect();
     assert_eq!(lines[0], "1000", "never root");
-    assert!(out.stdout.contains("CapEff:\t0000000000000000"), "no capabilities");
+    assert!(
+        out.stdout.contains("CapEff:\t0000000000000000"),
+        "no capabilities"
+    );
     assert!(out.stdout.contains("NoNewPrivs:\t1"));
     assert!(out.stdout.contains("rootfs-readonly"));
-    gvisor::pids_limited(&out.stdout, &m.view(&id("w")).unwrap().locate.container_name);
+    gvisor::pids_limited(
+        &out.stdout,
+        &m.view(&id("w")).unwrap().locate.container_name,
+    );
 
     let started = Instant::now();
     let stopped = m.stop(id("w"), None, None).await.unwrap();
     assert!(stopped.changed && !stopped.forced, "{stopped:?}");
     assert_eq!(stopped.workload.state, WorkloadState::Stopped);
-    assert!(started.elapsed() < Duration::from_secs(5), "SIGTERM was handled, not waited out");
-    assert!(m.store.data_dir(&id("w")).join("saved").exists(), "the workload saved before it exited");
+    assert!(
+        started.elapsed() < Duration::from_secs(5),
+        "SIGTERM was handled, not waited out"
+    );
+    assert!(
+        m.store.data_dir(&id("w")).join("saved").exists(),
+        "the workload saved before it exited"
+    );
     assert!(!m.stop(id("w"), None, None).await.unwrap().changed);
     cleanup(&m, &["w"]).await;
 }
@@ -289,10 +366,23 @@ async fn crashes_restart_by_policy_then_stay_crashed() {
     let m = daemon(dir.path(), &dep);
     m.reconcile(Records::FromDisk).await;
     // Fails three seconds in, every time: the host retries twice, then gives up.
-    m.ensure(id("c"), shell("echo up; sleep 3; echo failing; exit 3", 256), Precondition::None, None).await.unwrap();
+    m.ensure(
+        id("c"),
+        shell("echo up; sleep 3; echo failing; exit 3", 256),
+        Precondition::None,
+        None,
+    )
+    .await
+    .unwrap();
     m.start(id("c"), None).await.unwrap();
-    eventually(&m, "c", "a policy restart", |v| v.restart_count >= 1 && v.last_failure_at.is_some()).await;
-    eventually(&m, "c", "the policy to run out", |v| v.state == WorkloadState::Crashed).await;
+    eventually(&m, "c", "a policy restart", |v| {
+        v.restart_count >= 1 && v.last_failure_at.is_some()
+    })
+    .await;
+    eventually(&m, "c", "the policy to run out", |v| {
+        v.state == WorkloadState::Crashed
+    })
+    .await;
     let view = m.view(&id("c")).unwrap();
     assert_eq!(view.exit.as_ref().unwrap().code, 3);
     assert_eq!(view.restart_count, 2);
@@ -310,11 +400,19 @@ async fn an_exec_past_its_timeout_is_killed_inside_the_container() {
     let _cleanup = Cleanup(dep.clone());
     let m = daemon(dir.path(), &dep);
     m.reconcile(Records::FromDisk).await;
-    m.ensure(id("e"), shell(SERVER, 256), Precondition::None, None).await.unwrap();
+    m.ensure(id("e"), shell(SERVER, 256), Precondition::None, None)
+        .await
+        .unwrap();
     m.start(id("e"), None).await.unwrap();
-    for command in ["sleep 60; echo never", "exec 1>&- 2>&-; sleep 60; echo never"] {
+    for command in [
+        "sleep 60; echo never",
+        "exec 1>&- 2>&-; sleep 60; echo never",
+    ] {
         let started = Instant::now();
-        let request = ExecRequest { command: vec!["sh".into(), "-c".into(), command.into()], timeout_seconds: 2 };
+        let request = ExecRequest {
+            command: vec!["sh".into(), "-c".into(), command.into()],
+            timeout_seconds: 2,
+        };
         gvisor::timed_out(m.exec(id("e"), request, None, None).await);
         assert!(started.elapsed() < Duration::from_secs(6));
     }
@@ -322,7 +420,11 @@ async fn an_exec_past_its_timeout_is_killed_inside_the_container() {
         .exec(
             id("e"),
             ExecRequest {
-                command: vec!["sh".into(), "-c".into(), "ps -o args | grep -c '^sleep 60' || true".into()],
+                command: vec![
+                    "sh".into(),
+                    "-c".into(),
+                    "ps -o args | grep -c '^sleep 60' || true".into(),
+                ],
                 timeout_seconds: 5,
             },
             None,
@@ -344,16 +446,24 @@ async fn a_short_exec_timeout_kills_the_exec_and_leaves_the_workload_running() {
     let _cleanup = Cleanup(dep.clone());
     let m = daemon(dir.path(), &dep);
     m.reconcile(Records::FromDisk).await;
-    m.ensure(id("s"), shell(SERVER, 256), Precondition::None, None).await.unwrap();
+    m.ensure(id("s"), shell(SERVER, 256), Precondition::None, None)
+        .await
+        .unwrap();
     m.start(id("s"), None).await.unwrap();
     let before = m.view(&id("s")).unwrap();
-    let request = ExecRequest { command: vec!["sleep".into(), "30".into()], timeout_seconds: 1 };
+    let request = ExecRequest {
+        command: vec!["sleep".into(), "30".into()],
+        timeout_seconds: 1,
+    };
     gvisor::timed_out(m.exec(id("s"), request, None, None).await);
     m.stats(&id("s")).await.unwrap();
     let after = m.view(&id("s")).unwrap();
     assert_eq!(after.state, WorkloadState::Running, "{after:#?}");
     assert_eq!(after.locate.container_id, before.locate.container_id);
-    assert_eq!(after.started_at, before.started_at, "the workload was never killed or restarted");
+    assert_eq!(
+        after.started_at, before.started_at,
+        "the workload was never killed or restarted"
+    );
     cleanup(&m, &["s"]).await;
 }
 
@@ -376,12 +486,16 @@ async fn answer(port: u16, within: Duration) -> Option<String> {
     let deadline = Instant::now() + within;
     while Instant::now() < deadline {
         let read = async {
-            let mut stream = tokio::net::TcpStream::connect(("127.0.0.1", port)).await.ok()?;
+            let mut stream = tokio::net::TcpStream::connect(("127.0.0.1", port))
+                .await
+                .ok()?;
             let mut token = String::new();
             stream.read_to_string(&mut token).await.ok()?;
             Some(token).filter(|t| !t.is_empty())
         };
-        if let Ok(Some(token)) = tokio::time::timeout(deadline.saturating_duration_since(Instant::now()), read).await {
+        if let Ok(Some(token)) =
+            tokio::time::timeout(deadline.saturating_duration_since(Instant::now()), read).await
+        {
             return Some(token);
         }
         tokio::time::sleep(Duration::from_millis(20)).await;
@@ -402,26 +516,52 @@ async fn a_suspended_server_keeps_its_memory_and_answers_within_a_second_of_star
     let _cleanup = Cleanup(dep.clone());
     let m = daemon(dir.path(), &dep);
     assert!(m.reconcile(Records::FromDisk).await.error.is_none());
-    m.ensure(id("z"), shell(&memory_server(), 256), Precondition::None, None).await.unwrap();
+    m.ensure(
+        id("z"),
+        shell(&memory_server(), 256),
+        Precondition::None,
+        None,
+    )
+    .await
+    .unwrap();
     let before = m.start(id("z"), None).await.unwrap().workload;
     let port = before.ports[0].host_port;
-    let token = answer(port, Duration::from_secs(20)).await.expect("the server answers once booted");
+    let token = answer(port, Duration::from_secs(20))
+        .await
+        .expect("the server answers once booted");
     let held = memory_bytes(&m, "z").await;
     assert!(held >= WORLD_BYTES, "the world is in memory: {held}");
 
     let r = m.suspend(id("z"), None).await.unwrap();
     assert_eq!(r.workload.state, WorkloadState::Suspended);
-    assert!(answer(port, Duration::from_millis(500)).await.is_none(), "frozen: it answers nothing");
+    assert!(
+        answer(port, Duration::from_millis(500)).await.is_none(),
+        "frozen: it answers nothing"
+    );
 
     let asked = Instant::now();
     let r = m.start(id("z"), None).await.unwrap();
     assert_eq!(r.resumed, Some(true));
     let again = answer(port, Duration::from_secs(1)).await;
-    assert!(asked.elapsed() < Duration::from_secs(1), "answered {:?} after the start", asked.elapsed());
-    assert_eq!(again.as_deref(), Some(token.as_str()), "the same process, with what it held in memory");
-    assert_eq!(r.workload.started_at, before.started_at, "thawed, never started again");
+    assert!(
+        asked.elapsed() < Duration::from_secs(1),
+        "answered {:?} after the start",
+        asked.elapsed()
+    );
+    assert_eq!(
+        again.as_deref(),
+        Some(token.as_str()),
+        "the same process, with what it held in memory"
+    );
+    assert_eq!(
+        r.workload.started_at, before.started_at,
+        "thawed, never started again"
+    );
     assert_eq!(r.workload.locate.container_id, before.locate.container_id);
-    assert!(memory_bytes(&m, "z").await >= WORLD_BYTES, "its world still in memory");
+    assert!(
+        memory_bytes(&m, "z").await >= WORLD_BYTES,
+        "its world still in memory"
+    );
 
     // A stop still reaches it frozen, and it saves on the way out.
     m.suspend(id("z"), None).await.unwrap();
@@ -439,7 +579,10 @@ async fn a_restarted_daemon_adopts_running_workloads_without_touching_them() {
     let _cleanup = Cleanup(dep.clone());
     let first = daemon(dir.path(), &dep);
     first.reconcile(Records::FromDisk).await;
-    first.ensure(id("r"), shell(SERVER, 256), Precondition::None, None).await.unwrap();
+    first
+        .ensure(id("r"), shell(SERVER, 256), Precondition::None, None)
+        .await
+        .unwrap();
     first.start(id("r"), None).await.unwrap();
     let before = first.view(&id("r")).unwrap();
     drop(first);
@@ -449,7 +592,10 @@ async fn a_restarted_daemon_adopts_running_workloads_without_touching_them() {
     assert!(report.error.is_none());
     let after = second.view(&id("r")).unwrap();
     assert_eq!(after.state, WorkloadState::Running);
-    assert_eq!(after.locate.container_id, before.locate.container_id, "the same container, never restarted");
+    assert_eq!(
+        after.locate.container_id, before.locate.container_id,
+        "the same container, never restarted"
+    );
     assert_eq!(after.started_at, before.started_at);
     assert_eq!(after.ports, before.ports);
     cleanup(&second, &["r"]).await;
@@ -463,14 +609,32 @@ async fn workloads_cannot_reach_each_other() {
     let _cleanup = Cleanup(dep.clone());
     let m = daemon(dir.path(), &dep);
     m.reconcile(Records::FromDisk).await;
-    m.ensure(id("a"), shell("nc -lk -p 8080 -e echo hi & while true; do sleep 1; done", 256), Precondition::None, None)
+    m.ensure(
+        id("a"),
+        shell(
+            "nc -lk -p 8080 -e echo hi & while true; do sleep 1; done",
+            256,
+        ),
+        Precondition::None,
+        None,
+    )
+    .await
+    .unwrap();
+    m.ensure(id("b"), shell(SERVER, 256), Precondition::None, None)
         .await
         .unwrap();
-    m.ensure(id("b"), shell(SERVER, 256), Precondition::None, None).await.unwrap();
     m.start(id("a"), None).await.unwrap();
     m.start(id("b"), None).await.unwrap();
     let ip = m
-        .exec(id("a"), ExecRequest { command: vec!["hostname".into(), "-i".into()], timeout_seconds: 5 }, None, None)
+        .exec(
+            id("a"),
+            ExecRequest {
+                command: vec!["hostname".into(), "-i".into()],
+                timeout_seconds: 5,
+            },
+            None,
+            None,
+        )
         .await
         .unwrap()
         .stdout
@@ -479,23 +643,35 @@ async fn workloads_cannot_reach_each_other() {
     let own = m
         .exec(
             id("a"),
-            ExecRequest { command: vec!["sh".into(), "-c".into(), format!("nc -w 2 {ip} 8080")], timeout_seconds: 10 },
+            ExecRequest {
+                command: vec!["sh".into(), "-c".into(), format!("nc -w 2 {ip} 8080")],
+                timeout_seconds: 10,
+            },
             None,
             None,
         )
         .await
         .unwrap();
-    assert!(own.stdout.contains("hi"), "a reaches itself: the listener works ({own:?})");
+    assert!(
+        own.stdout.contains("hi"),
+        "a reaches itself: the listener works ({own:?})"
+    );
     let across = m
         .exec(
             id("b"),
-            ExecRequest { command: vec!["sh".into(), "-c".into(), format!("nc -w 2 {ip} 8080")], timeout_seconds: 10 },
+            ExecRequest {
+                command: vec!["sh".into(), "-c".into(), format!("nc -w 2 {ip} 8080")],
+                timeout_seconds: 10,
+            },
             None,
             None,
         )
         .await
         .unwrap();
-    assert!(!across.stdout.contains("hi"), "b must not reach a: {across:?}");
+    assert!(
+        !across.stdout.contains("hi"),
+        "b must not reach a: {across:?}"
+    );
     cleanup(&m, &["a", "b"]).await;
 }
 
@@ -515,8 +691,14 @@ async fn a_port_another_process_holds_is_skipped() {
     );
     let m = manager_probed(dir.path(), docker(), &text, probe);
     m.reconcile(Records::FromDisk).await;
-    let made = m.ensure(id("p"), shell(SERVER, 256), Precondition::None, None).await.unwrap();
-    assert!(made.workload.ports[0].host_port > held, "{held} is someone else's");
+    let made = m
+        .ensure(id("p"), shell(SERVER, 256), Precondition::None, None)
+        .await
+        .unwrap();
+    assert!(
+        made.workload.ports[0].host_port > held,
+        "{held} is someone else's"
+    );
     assert!(m.start(id("p"), None).await.unwrap().changed);
     drop(squatter);
     cleanup(&m, &["p"]).await;
@@ -527,18 +709,36 @@ async fn a_port_another_process_holds_is_skipped() {
 #[tokio::test]
 #[ignore = "needs Docker"]
 async fn a_start_docker_refuses_for_a_taken_port_is_a_port_conflict() {
-    let refused = |e: NodeError| matches!(e, NodeError::Conflict { code: ConflictCode::PortConflict, .. });
+    let refused = |e: NodeError| {
+        matches!(
+            e,
+            NodeError::Conflict {
+                code: ConflictCode::PortConflict,
+                ..
+            }
+        )
+    };
     let (dir, other_dir) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
     let (dep, other) = (deployment(), deployment());
     let (_cleanup, _other_cleanup) = (Cleanup(dep.clone()), Cleanup(other.clone()));
     // Two daemons over one range, the mistake tests/docker.rs's port slots exist to avoid.
     let first = daemon(dir.path(), &dep);
     first.reconcile(Records::FromDisk).await;
-    first.ensure(id("a"), shell(SERVER, 256), Precondition::None, None).await.unwrap();
+    first
+        .ensure(id("a"), shell(SERVER, 256), Precondition::None, None)
+        .await
+        .unwrap();
     assert!(first.start(id("a"), None).await.unwrap().changed);
-    let second = manager_on(other_dir.path(), docker(), &extra(&dep).replace(&dep, &other));
+    let second = manager_on(
+        other_dir.path(),
+        docker(),
+        &extra(&dep).replace(&dep, &other),
+    );
     second.reconcile(Records::FromDisk).await;
-    second.ensure(id("b"), shell(SERVER, 256), Precondition::None, None).await.unwrap();
+    second
+        .ensure(id("b"), shell(SERVER, 256), Precondition::None, None)
+        .await
+        .unwrap();
     let err = second.start(id("b"), None).await.unwrap_err();
     assert!(refused(err), "a port another container holds");
     cleanup(&second, &["b"]).await;
@@ -552,7 +752,10 @@ async fn a_start_docker_refuses_for_a_taken_port_is_a_port_conflict() {
     );
     let unprobed = manager_on(dir.path(), docker(), &text);
     unprobed.reconcile(Records::FromDisk).await;
-    unprobed.ensure(id("p"), shell(SERVER, 256), Precondition::None, None).await.unwrap();
+    unprobed
+        .ensure(id("p"), shell(SERVER, 256), Precondition::None, None)
+        .await
+        .unwrap();
     let err = unprobed.start(id("p"), None).await.unwrap_err();
     assert!(refused(err), "a port another process holds");
     drop(squatter);
@@ -565,15 +768,22 @@ async fn with_docker_gone_the_daemon_answers_and_says_why() {
     let dir = tempfile::tempdir().unwrap();
     let dep = deployment();
     let _cleanup = Cleanup(dep.clone());
-    let missing = Arc::new(DockerRuntime::new(std::path::Path::new("/nonexistent/docker.sock")).unwrap());
+    let missing =
+        Arc::new(DockerRuntime::new(std::path::Path::new("/nonexistent/docker.sock")).unwrap());
     let m = manager_on(dir.path(), missing, &extra(&dep));
     let report = m.reconcile(Records::FromDisk).await;
     assert!(report.error.is_some());
     assert_eq!(m.health().await.status, "degraded");
     let started = Instant::now();
-    let err = m.ensure(id("x"), shell(SERVER, 256), Precondition::None, None).await.unwrap_err();
+    let err = m
+        .ensure(id("x"), shell(SERVER, 256), Precondition::None, None)
+        .await
+        .unwrap_err();
     assert!(matches!(err, NodeError::RuntimeUnavailable(_)), "{err:?}");
-    assert!(started.elapsed() < Duration::from_secs(2), "fails fast, doesn't hang");
+    assert!(
+        started.elapsed() < Duration::from_secs(2),
+        "fails fast, doesn't hang"
+    );
 }
 
 /// The host's address on its default route: where a node publishes its sandboxes, and an address the
@@ -590,7 +800,9 @@ struct Rules(String);
 
 impl Drop for Rules {
     fn drop(&mut self) {
-        let _ = std::process::Command::new("nft").args(["delete", "table", "inet", &self.0]).output();
+        let _ = std::process::Command::new("nft")
+            .args(["delete", "table", "inet", &self.0])
+            .output();
     }
 }
 
@@ -600,7 +812,11 @@ async fn isolation_keeps_a_workload_off_another_s_published_port() {
     let dir = tempfile::tempdir().unwrap();
     let dep = deployment();
     let _cleanup = Cleanup(dep.clone());
-    let (host, network, table) = (host_address(), format!("blockly-{dep}"), format!("hermitboxd_{dep}"));
+    let (host, network, table) = (
+        host_address(),
+        format!("blockly-{dep}"),
+        format!("hermitboxd_{dep}"),
+    );
     let _rules = Rules(table.clone());
     let low = PORTS_LOW + dep[1..4].parse::<u16>().unwrap() * 10;
     let text = format!(
@@ -608,44 +824,90 @@ async fn isolation_keeps_a_workload_off_another_s_published_port() {
          port_quarantine_seconds = 0\nedge_ips = [\"{host}\"]\ncontrol_ips = [\"{host}\"]\n{HOST_OWNERSHIP}",
         low + 9
     );
-    let m = manager_probed(dir.path(), docker(), &text, hermitboxd::ports::bind_probe(vec![host]));
+    let m = manager_probed(
+        dir.path(),
+        docker(),
+        &text,
+        hermitboxd::ports::bind_probe(vec![host]),
+    );
     assert!(m.reconcile(Records::FromDisk).await.error.is_none());
     let game = hermitboxd::examples::HTTP_PORT;
-    let listener = format!("nc -lk -p {game} -e echo server-answered & while true; do sleep 1; done");
-    m.ensure(id("server"), shell(&listener, 128), Precondition::None, None).await.unwrap();
-    m.ensure(id("neighbour"), shell(SERVER, 128), Precondition::None, None).await.unwrap();
+    let listener =
+        format!("nc -lk -p {game} -e echo server-answered & while true; do sleep 1; done");
+    m.ensure(
+        id("server"),
+        shell(&listener, 128),
+        Precondition::None,
+        None,
+    )
+    .await
+    .unwrap();
+    m.ensure(
+        id("neighbour"),
+        shell(SERVER, 128),
+        Precondition::None,
+        None,
+    )
+    .await
+    .unwrap();
     m.start(id("server"), None).await.unwrap();
     m.start(id("neighbour"), None).await.unwrap();
     let port = m.view(&id("server")).unwrap().ports[0].host_port;
-    let dial = format!("for i in 1 2 3 4 5; do nc -w 2 {host} {port} </dev/null && break; sleep 1; done");
+    let dial =
+        format!("for i in 1 2 3 4 5; do nc -w 2 {host} {port} </dev/null && break; sleep 1; done");
     let from_neighbour = || {
-        let request = ExecRequest { command: vec!["sh".into(), "-c".into(), dial.clone()], timeout_seconds: 20 };
+        let request = ExecRequest {
+            command: vec!["sh".into(), "-c".into(), dial.clone()],
+            timeout_seconds: 20,
+        };
         m.exec(id("neighbour"), request, None, None)
     };
     let before = from_neighbour().await.unwrap();
-    assert!(before.stdout.contains("server-answered"), "without the rules, Docker's proxy hands it on: {before:?}");
+    assert!(
+        before.stdout.contains("server-answered"),
+        "without the rules, Docker's proxy hands it on: {before:?}"
+    );
 
-    let bridge = DockerRuntime::new(&DockerConfig::default().socket).unwrap().bridge_of(&network).await.unwrap();
-    assert_eq!(bridge.as_deref(), Some(hermitboxd::runtime::docker::bridge_name(&network).as_str()));
+    let bridge = DockerRuntime::new(&DockerConfig::default().socket)
+        .unwrap()
+        .bridge_of(&network)
+        .await
+        .unwrap();
+    assert_eq!(
+        bridge.as_deref(),
+        Some(hermitboxd::runtime::docker::bridge_name(&network).as_str())
+    );
     let rules = hermitboxd::isolation::ruleset(&table, &bridge.unwrap(), &(low..=low + 9), 7443);
     hermitboxd::isolation::apply(&rules).unwrap();
     let after = from_neighbour().await.unwrap();
-    assert!(!after.stdout.contains("server-answered"), "with them, the neighbour gets nothing: {after:?}");
+    assert!(
+        !after.stdout.contains("server-answered"),
+        "with them, the neighbour gets nothing: {after:?}"
+    );
 
     // What the edge does, from outside the bridge, still reaches it.
     let edge = tokio::task::spawn_blocking(move || {
         use std::io::Read;
-        let mut stream = std::net::TcpStream::connect_timeout(&(host, port).into(), Duration::from_secs(5)).unwrap();
-        stream.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        let mut stream =
+            std::net::TcpStream::connect_timeout(&(host, port).into(), Duration::from_secs(5))
+                .unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
         let mut answer = String::new();
         let _ = stream.read_to_string(&mut answer);
         answer
     })
     .await
     .unwrap();
-    assert!(edge.contains("server-answered"), "the edge's path is untouched: {edge:?}");
+    assert!(
+        edge.contains("server-answered"),
+        "the edge's path is untouched: {edge:?}"
+    );
     cleanup(&m, &["server", "neighbour"]).await;
-    let _ = std::process::Command::new("docker").args(["network", "rm", &network]).output();
+    let _ = std::process::Command::new("docker")
+        .args(["network", "rm", &network])
+        .output();
 }
 
 #[tokio::test]
@@ -654,9 +916,17 @@ async fn an_egress_policy_holds_dns_to_its_names() {
     if gvisor::on_gvisor() {
         return gvisor::hostname_egress_refused().await;
     }
-    let had = |table: &str| std::process::Command::new("nft").args(["list", "table", "inet", table]).output();
-    assert!(!had("hermitboxd").unwrap().status.success(), "runs only where hermitboxd's own rules aren't installed");
-    let (_host_rules, _egress_rules) = (Rules("hermitboxd".into()), Rules("hermitbox_egress".into()));
+    let had = |table: &str| {
+        std::process::Command::new("nft")
+            .args(["list", "table", "inet", table])
+            .output()
+    };
+    assert!(
+        !had("hermitboxd").unwrap().status.success(),
+        "runs only where hermitboxd's own rules aren't installed"
+    );
+    let (_host_rules, _egress_rules) =
+        (Rules("hermitboxd".into()), Rules("hermitbox_egress".into()));
     let dir = tempfile::tempdir().unwrap();
     let dep = deployment();
     let _cleanup = Cleanup(dep.clone());
@@ -675,22 +945,51 @@ async fn an_egress_policy_holds_dns_to_its_names() {
         "stop": { "timeoutSeconds": 10 }
     }))
     .unwrap();
-    m.ensure(id("dns"), spec, Precondition::None, None).await.unwrap();
+    m.ensure(id("dns"), spec, Precondition::None, None)
+        .await
+        .unwrap();
     m.start(id("dns"), None).await.unwrap();
     let lookup = |args: &str| {
-        let command = vec!["sh".into(), "-c".into(), format!("nslookup {args} 2>&1; echo exit=$?")];
-        m.exec(id("dns"), ExecRequest { command, timeout_seconds: 20 }, None, None)
+        let command = vec![
+            "sh".into(),
+            "-c".into(),
+            format!("nslookup {args} 2>&1; echo exit=$?"),
+        ];
+        m.exec(
+            id("dns"),
+            ExecRequest {
+                command,
+                timeout_seconds: 20,
+            },
+            None,
+            None,
+        )
     };
     // Through Docker's embedded resolver (127.0.0.11), which forwards to the bridge's.
     let allowed = lookup("example.com").await.unwrap().stdout;
-    assert!(allowed.contains("exit=0") && allowed.contains("Name:"), "the policy's name resolves: {allowed}");
+    assert!(
+        allowed.contains("exit=0") && allowed.contains("Name:"),
+        "the policy's name resolves: {allowed}"
+    );
     let refused = lookup("exfil.attacker.invalid").await.unwrap().stdout;
-    assert!(!refused.contains("exit=0") && !refused.contains("Name:"), "another name doesn't: {refused}");
+    assert!(
+        !refused.contains("exit=0") && !refused.contains("Name:"),
+        "another name doesn't: {refused}"
+    );
     // Straight to a public resolver: redirected to the bridge's, which says why.
-    let direct = lookup("exfil.attacker.invalid 1.1.1.1").await.unwrap().stdout;
-    assert!(direct.contains("REFUSED") && !direct.contains("exit=0"), "{direct}");
+    let direct = lookup("exfil.attacker.invalid 1.1.1.1")
+        .await
+        .unwrap()
+        .stdout;
+    assert!(
+        direct.contains("REFUSED") && !direct.contains("exit=0"),
+        "{direct}"
+    );
     let direct = lookup("example.com 1.1.1.1").await.unwrap().stdout;
-    assert!(direct.contains("exit=0") && direct.contains("Name:"), "{direct}");
+    assert!(
+        direct.contains("exit=0") && direct.contains("Name:"),
+        "{direct}"
+    );
     cleanup(&m, &["dns"]).await;
 }
 
@@ -715,5 +1014,11 @@ fn the_dns_isolation_fixture_loads_without_host_defaults() {
     let dep = deployment();
     let config = dir.path().join("hermitboxd.toml");
     std::fs::write(&config, dns_isolation_config(dir.path(), &dep)).unwrap();
-    assert_eq!(hermitboxd::config::Config::load(&config).unwrap().node_id.as_str(), dep);
+    assert_eq!(
+        hermitboxd::config::Config::load(&config)
+            .unwrap()
+            .node_id
+            .as_str(),
+        dep
+    );
 }

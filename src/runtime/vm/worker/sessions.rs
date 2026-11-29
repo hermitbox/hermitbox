@@ -25,9 +25,16 @@ pub const PATH: &str = "/runtime/v1/sessions";
 #[derive(Serialize, Deserialize)]
 #[serde(tag = "session", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Request {
-    Files { request: crate::runtime::files::Request },
-    Copy { sandbox: String, data: PathBuf },
-    Close { id: Uuid },
+    Files {
+        request: crate::runtime::files::Request,
+    },
+    Copy {
+        sandbox: String,
+        data: PathBuf,
+    },
+    Close {
+        id: Uuid,
+    },
 }
 
 pub(super) type Files = Arc<RwLock<Option<Service>>>;
@@ -42,7 +49,9 @@ impl Resource {
         match self {
             Self::Files(files) => match files.write().await.take() {
                 Some(service) => service.close().await,
-                None => Err(RuntimeError::Unavailable("Worker file session is already closed".into())),
+                None => Err(RuntimeError::Unavailable(
+                    "Worker file session is already closed".into(),
+                )),
             },
             Self::Copy(lease) => lease.close().await,
         }
@@ -61,7 +70,11 @@ impl Session {
         let mut done = self.done.clone();
         done.wait_for(Option::is_some)
             .await
-            .map_err(|_| RuntimeError::Unavailable("Worker session cleanup ended without confirmation".into()))?
+            .map_err(|_| {
+                RuntimeError::Unavailable(
+                    "Worker session cleanup ended without confirmation".into(),
+                )
+            })?
             .as_ref()
             .expect("completion was observed")
             .clone()
@@ -77,7 +90,11 @@ pub(super) struct Sessions {
 
 impl Sessions {
     pub(super) fn new(runtime: Arc<dyn ContainerRuntime>, authority: Authority) -> Self {
-        Self { runtime, authority, entries: Arc::default() }
+        Self {
+            runtime,
+            authority,
+            entries: Arc::default(),
+        }
     }
 
     pub(super) async fn get(&self, id: Uuid) -> Result<Arc<Session>, RuntimeError> {
@@ -91,11 +108,15 @@ impl Sessions {
 
     async fn acquire(&self, request: Request) -> Result<Resource, RuntimeError> {
         match request {
-            Request::Files { request } => {
-                Ok(Resource::Files(Arc::new(RwLock::new(Some(self.runtime.data_service(request).await?)))))
-            }
-            Request::Copy { sandbox, data } => Ok(Resource::Copy(self.runtime.data_copy_lease(&sandbox, &data).await?)),
-            Request::Close { .. } => Err(RuntimeError::Other("Close cannot acquire a worker data session".into())),
+            Request::Files { request } => Ok(Resource::Files(Arc::new(RwLock::new(Some(
+                self.runtime.data_service(request).await?,
+            ))))),
+            Request::Copy { sandbox, data } => Ok(Resource::Copy(
+                self.runtime.data_copy_lease(&sandbox, &data).await?,
+            )),
+            Request::Close { .. } => Err(RuntimeError::Other(
+                "Close cannot acquire a worker data session".into(),
+            )),
         }
     }
 }
@@ -109,14 +130,30 @@ impl Drop for Lifetime {
     }
 }
 
-async fn control(State(sessions): State<Sessions>, ConnectInfo(peer): ConnectInfo<Peer>, bytes: Bytes) -> Response {
+async fn control(
+    State(sessions): State<Sessions>,
+    ConnectInfo(peer): ConnectInfo<Peer>,
+    bytes: Bytes,
+) -> Response {
     let permit = match sessions.authority.admit_peer(&peer).await {
         Ok(permit) => permit,
-        Err(_) => return (StatusCode::SERVICE_UNAVAILABLE, "Worker frontend authority is unavailable").into_response(),
+        Err(_) => {
+            return (
+                StatusCode::SERVICE_UNAVAILABLE,
+                "Worker frontend authority is unavailable",
+            )
+                .into_response();
+        }
     };
     let request: Request = match serde_json::from_slice(&bytes) {
         Ok(request) => request,
-        Err(_) => return (StatusCode::BAD_REQUEST, "Invalid worker data session request").into_response(),
+        Err(_) => {
+            return (
+                StatusCode::BAD_REQUEST,
+                "Invalid worker data session request",
+            )
+                .into_response();
+        }
     };
     if let Request::Close { id } = request {
         return Json(match sessions.get(id).await {
@@ -164,14 +201,17 @@ async fn control(State(sessions): State<Sessions>, ConnectInfo(peer): ConnectInf
         let _ = done.send(Some(result));
         sessions.entries.lock().await.remove(&id);
     });
-    let result = readiness
-        .await
-        .unwrap_or_else(|_| Err(RuntimeError::Unavailable("Worker data acquisition ended without an answer".into())));
+    let result = readiness.await.unwrap_or_else(|_| {
+        Err(RuntimeError::Unavailable(
+            "Worker data acquisition ended without an answer".into(),
+        ))
+    });
     let mut encoded = serde_json::to_vec(&result).expect("worker readiness result encodes");
     encoded.push(b'\n');
     let failed = result.is_err();
-    let body =
-        stream::unfold((Some(encoded), lifetime, cancel, failed), |(first, lifetime, cancel, failed)| async move {
+    let body = stream::unfold(
+        (Some(encoded), lifetime, cancel, failed),
+        |(first, lifetime, cancel, failed)| async move {
             if let Some(first) = first {
                 return Some((Ok::<_, io::Error>(first), (None, lifetime, cancel, failed)));
             }
@@ -179,13 +219,16 @@ async fn control(State(sessions): State<Sessions>, ConnectInfo(peer): ConnectInf
                 cancel.cancelled().await;
             }
             None
-        });
+        },
+    );
     Body::from_stream(body).into_response()
 }
 
 pub(super) fn app(sessions: Sessions) -> Router {
     Router::new()
         .route(PATH, post(control))
-        .layer(axum::extract::DefaultBodyLimit::max(http::MAX_CONTROL_BYTES))
+        .layer(axum::extract::DefaultBodyLimit::max(
+            http::MAX_CONTROL_BYTES,
+        ))
         .with_state(sessions)
 }

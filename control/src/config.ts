@@ -14,7 +14,11 @@ import { THRESHOLDS } from './health.ts'
 import { DEFAULT_ISOLATION_ORDER, ISOLATIONS } from './isolation.ts'
 import { splitAddress } from './node-client.ts'
 import { DEFAULTS } from './placement.ts'
-import { limitsSchema, projectDefaults, UNIT_DEFAULTS } from './project-model.ts'
+import {
+  limitsSchema,
+  projectDefaults,
+  UNIT_DEFAULTS,
+} from './project-model.ts'
 import { keyRing } from './sealed-secrets.ts'
 import { STORE_LEASE_DEFAULTS } from './store-lease.ts'
 import { tracesEndpoint } from './trace-config.ts'
@@ -31,7 +35,10 @@ const mapRegions = (text = ''): Record<string, string> =>
           .filter(Boolean)
           .map((pair) => {
             const [from, to] = pair.split(':')
-            if (!from || !to) throw new Error('HERMITBOX_REGION_MAP is source:destination pairs')
+            if (!from || !to)
+              throw new Error(
+                'HERMITBOX_REGION_MAP is source:destination pairs',
+              )
             return [from, to]
           }),
       )
@@ -58,10 +65,16 @@ const schema = z.object({
   caCert: z.string().includes('BEGIN CERTIFICATE'),
   caKey: z.string().includes('PRIVATE KEY'),
   operatorToken: z.string().min(32),
-  storeLease: z.object({ enabled: z.boolean(), seconds: positive, renewSeconds: positive }),
+  storeLease: z.object({
+    enabled: z.boolean(),
+    seconds: positive,
+    renewSeconds: positive,
+  }),
   providerEnv: z.record(z.string(), z.string()),
   providerSealKey: z.string().min(32),
-  secretKeys: z.array(z.object({ id: z.string().min(1), key: z.instanceof(Buffer) })).min(1),
+  secretKeys: z
+    .array(z.object({ id: z.string().min(1), key: z.instanceof(Buffer) }))
+    .min(1),
   webhookAllowHosts: z.array(z.string()).default([]),
   providerImages: z.array(z.string()),
   autoscale: z.object({
@@ -80,7 +93,10 @@ const schema = z.object({
   unit: z.object({ memoryMb: positive, cpuMillis: positive }),
   edgeToken: z.string().min(32).optional(),
   edgePortRange: z
-    .tuple([z.number().int().min(1024).max(65535), z.number().int().min(1024).max(65535)])
+    .tuple([
+      z.number().int().min(1024).max(65535),
+      z.number().int().min(1024).max(65535),
+    ])
     .refine(([a, b]) => b >= a),
   publicDomain: z.string().regex(/^[a-zA-Z0-9.-]+$/),
   endpointHosts: z.array(z.string().min(1)).min(1),
@@ -116,13 +132,19 @@ const schema = z.object({
   }),
 })
 export type ControlConfig = z.infer<typeof schema>
-export function loadConfig(env: Record<string, string | undefined> = process.env): ControlConfig {
+export function loadConfig(
+  env: Record<string, string | undefined> = process.env,
+): ControlConfig {
   const nodeListen = env.HERMITBOX_NODE_LISTEN ?? '127.0.0.1:8443'
-  const hosts = (env.HERMITBOX_ENDPOINT_HOSTS ?? '127.0.0.1,localhost').split(',').filter(Boolean)
+  const hosts = (env.HERMITBOX_ENDPOINT_HOSTS ?? '127.0.0.1,localhost')
+    .split(',')
+    .filter(Boolean)
   const config = schema.parse({
     database: env.DATABASE_URL,
     repoImage: env.HERMITBOX_REPO_IMAGE,
-    webhookAllowHosts: (env.HERMITBOX_WEBHOOK_ALLOW_HOSTS ?? '').split(',').filter(Boolean),
+    webhookAllowHosts: (env.HERMITBOX_WEBHOOK_ALLOW_HOSTS ?? '')
+      .split(',')
+      .filter(Boolean),
     defaultIsolation: env.HERMITBOX_DEFAULT_ISOLATION,
     require: env.HERMITBOX_REQUIRE?.split(',')
       .map((name) => name.trim())
@@ -137,24 +159,45 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     operatorToken: env.HERMITBOX_OPERATOR_TOKEN,
     storeLease: {
       enabled: env.HERMITBOX_STORE_LEASE === 'on',
-      seconds: number(env.HERMITBOX_STORE_LEASE_SECONDS, STORE_LEASE_DEFAULTS.seconds),
-      renewSeconds: number(env.HERMITBOX_STORE_LEASE_RENEW_SECONDS, STORE_LEASE_DEFAULTS.renewSeconds),
+      seconds: number(
+        env.HERMITBOX_STORE_LEASE_SECONDS,
+        STORE_LEASE_DEFAULTS.seconds,
+      ),
+      renewSeconds: number(
+        env.HERMITBOX_STORE_LEASE_RENEW_SECONDS,
+        STORE_LEASE_DEFAULTS.renewSeconds,
+      ),
     },
     providerEnv: Object.fromEntries(
-      Object.entries(env).filter(([k, v]) => /^HERMITBOX_(HETZNER|BOAT|MANUAL)_/.test(k) && v !== undefined),
+      Object.entries(env).filter(
+        ([k, v]) =>
+          /^HERMITBOX_(HETZNER|BOAT|MANUAL)_/.test(k) && v !== undefined,
+      ),
     ),
-    providerSealKey: env.HERMITBOX_PROVIDER_SEAL_KEY ?? env.HERMITBOX_OPERATOR_TOKEN,
+    providerSealKey:
+      env.HERMITBOX_PROVIDER_SEAL_KEY ?? env.HERMITBOX_OPERATOR_TOKEN,
     secretKeys: keyRing(
       env.HERMITBOX_SECRET_KEYS,
       env.HERMITBOX_PROVIDER_SEAL_KEY ?? env.HERMITBOX_OPERATOR_TOKEN,
     ),
-    providerImages: (env.HERMITBOX_PROVIDER_ALLOW_IMAGES ?? '').split(',').filter(Boolean),
+    providerImages: (env.HERMITBOX_PROVIDER_ALLOW_IMAGES ?? '')
+      .split(',')
+      .filter(Boolean),
     autoscale: {
       enabled: env.HERMITBOX_AUTOSCALE === 'on',
       regions: JSON.parse(env.HERMITBOX_AUTOSCALE_REGIONS ?? '{}'),
-      memoryFloorMb: number(env.HERMITBOX_REGION_MEMORY_FLOOR_MB, AUTOSCALE_DEFAULTS.memoryFloorMb),
-      idleSeconds: number(env.HERMITBOX_NODE_IDLE_SECONDS, AUTOSCALE_DEFAULTS.idleSeconds),
-      minNodes: number(env.HERMITBOX_REGION_MIN_NODES, AUTOSCALE_DEFAULTS.minNodes),
+      memoryFloorMb: number(
+        env.HERMITBOX_REGION_MEMORY_FLOOR_MB,
+        AUTOSCALE_DEFAULTS.memoryFloorMb,
+      ),
+      idleSeconds: number(
+        env.HERMITBOX_NODE_IDLE_SECONDS,
+        AUTOSCALE_DEFAULTS.idleSeconds,
+      ),
+      minNodes: number(
+        env.HERMITBOX_REGION_MIN_NODES,
+        AUTOSCALE_DEFAULTS.minNodes,
+      ),
     },
     bootstrapKey: env.HERMITBOX_BOOTSTRAP_API_KEY,
     nodeListen,
@@ -168,26 +211,49 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     },
     publicDomain: env.HERMITBOX_PUBLIC_DOMAIN ?? 'localhost',
     edgeToken: env.HERMITBOX_EDGE_TOKEN,
-    edgePortRange: env.HERMITBOX_EDGE_PORT_RANGE?.split('-').map(Number) ?? [...DEFAULT_EDGE_PORT_RANGE],
+    edgePortRange: env.HERMITBOX_EDGE_PORT_RANGE?.split('-').map(Number) ?? [
+      ...DEFAULT_EDGE_PORT_RANGE,
+    ],
     endpointHosts: hosts,
-    joinUrl: env.HERMITBOX_JOIN_URL ?? `https://${hosts[0]}:${splitAddress(nodeListen).port}`,
+    joinUrl:
+      env.HERMITBOX_JOIN_URL ??
+      `https://${hosts[0]}:${splitAddress(nodeListen).port}`,
     hermitboxdBin: env.HERMITBOX_HERMITBOXD_BIN ?? '/usr/local/bin/hermitboxd',
-    agentBin: env.HERMITBOX_AGENT_BIN ?? nodeSchema['x-hermitbox-agent'].defaultBinary,
+    agentBin:
+      env.HERMITBOX_AGENT_BIN ?? nodeSchema['x-hermitbox-agent'].defaultBinary,
     regionMap: mapRegions(env.HERMITBOX_REGION_MAP),
     placement: {
       policy: env.HERMITBOX_PLACEMENT ?? DEFAULTS.policy,
       headroomMb: number(env.HERMITBOX_HEADROOM_MB, DEFAULTS.headroomMb),
-      memoryOvercommit: number(env.HERMITBOX_MEMORY_OVERCOMMIT, DEFAULTS.memoryOvercommit),
-      cpuOvercommit: number(env.HERMITBOX_CPU_OVERCOMMIT, DEFAULTS.cpuOvercommit),
+      memoryOvercommit: number(
+        env.HERMITBOX_MEMORY_OVERCOMMIT,
+        DEFAULTS.memoryOvercommit,
+      ),
+      cpuOvercommit: number(
+        env.HERMITBOX_CPU_OVERCOMMIT,
+        DEFAULTS.cpuOvercommit,
+      ),
       cpuPressure: number(env.HERMITBOX_CPU_PRESSURE, DEFAULTS.cpuPressure),
-      diskOvercommit: number(env.HERMITBOX_DISK_OVERCOMMIT, DEFAULTS.diskOvercommit),
+      diskOvercommit: number(
+        env.HERMITBOX_DISK_OVERCOMMIT,
+        DEFAULTS.diskOvercommit,
+      ),
     },
     cpuMillisPerGb: number(env.HERMITBOX_CPU_MILLIS_PER_GB, 250),
     heartbeatSeconds: number(env.HERMITBOX_HEARTBEAT_SECONDS, 5),
     leaseSeconds: number(env.HERMITBOX_LEASE_SECONDS, 120),
-    suspectSeconds: number(env.HERMITBOX_SUSPECT_SECONDS, THRESHOLDS.suspectSeconds),
-    unavailableSeconds: number(env.HERMITBOX_UNAVAILABLE_SECONDS, THRESHOLDS.unavailableSeconds),
-    auditRetentionDays: number(env.HERMITBOX_AUDIT_RETENTION_DAYS, DEFAULT_AUDIT_DAYS),
+    suspectSeconds: number(
+      env.HERMITBOX_SUSPECT_SECONDS,
+      THRESHOLDS.suspectSeconds,
+    ),
+    unavailableSeconds: number(
+      env.HERMITBOX_UNAVAILABLE_SECONDS,
+      THRESHOLDS.unavailableSeconds,
+    ),
+    auditRetentionDays: number(
+      env.HERMITBOX_AUDIT_RETENTION_DAYS,
+      DEFAULT_AUDIT_DAYS,
+    ),
     certDays: number(env.HERMITBOX_NODE_CERT_DAYS, 30),
     renewDays: number(env.HERMITBOX_RENEW_DAYS, 10),
     suspend: env.HERMITBOX_SUSPEND === 'on',
@@ -207,10 +273,17 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     config.leaseSeconds <= 3 * config.heartbeatSeconds ||
     config.renewDays >= config.certDays
   )
-    throw new Error('Heartbeat, health, lease or renewal intervals are inconsistent')
+    throw new Error(
+      'Heartbeat, health, lease or renewal intervals are inconsistent',
+    )
   for (const name of ['nodeListen', 'operatorListen', 'apiListen'] as const) {
     const address = splitAddress(config[name])
-    if (!address.host || !Number.isInteger(address.port) || address.port < 1 || address.port > 65535)
+    if (
+      !address.host ||
+      !Number.isInteger(address.port) ||
+      address.port < 1 ||
+      address.port > 65535
+    )
       throw new Error(`${name} is host:port`)
   }
   return config

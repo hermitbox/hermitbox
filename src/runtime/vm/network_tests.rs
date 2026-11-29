@@ -18,7 +18,10 @@ fn inputs(root: &Path) -> (PathBuf, PathBuf) {
         fs::set_permissions(&destination, fs::Permissions::from_mode(0o500)).unwrap();
         destination
     };
-    (stage("HERMITBOX_VM_HOST_LAUNCHER", "launcher"), stage("HERMITBOX_VM_HOST_PROXY", "packet-helper"))
+    (
+        stage("HERMITBOX_VM_HOST_LAUNCHER", "launcher"),
+        stage("HERMITBOX_VM_HOST_PROXY", "packet-helper"),
+    )
 }
 fn layout(root: &Path) -> (PathBuf, PathBuf) {
     let boots = root.join("boots");
@@ -29,10 +32,17 @@ fn layout(root: &Path) -> (PathBuf, PathBuf) {
     (boots, leases.join("packet.lock"))
 }
 fn policy() -> Option<EgressPolicy> {
-    Some(EgressPolicy { allow: vec![], deny: vec![] })
+    Some(EgressPolicy {
+        allow: vec![],
+        deny: vec![],
+    })
 }
 fn lease_held(path: &Path) -> bool {
-    let lease = OpenOptions::new().read(true).write(true).open(path).unwrap();
+    let lease = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(path)
+        .unwrap();
     match rustix::fs::flock(&lease, rustix::fs::FlockOperation::NonBlockingLockExclusive) {
         Ok(()) => false,
         Err(problem) if problem == rustix::io::Errno::WOULDBLOCK => true,
@@ -50,11 +60,16 @@ async fn retired(directory: &Path, lease: &Path, ports: (u16, u16, u16)) {
     loop {
         if !directory.exists() && !lease_held(lease) {
             let tcp = [ports.0, ports.1, ports.2].map(bind);
-            if tcp.iter().all(Result::is_ok) && std::net::UdpSocket::bind((Ipv4Addr::LOCALHOST, ports.2)).is_ok() {
+            if tcp.iter().all(Result::is_ok)
+                && std::net::UdpSocket::bind((Ipv4Addr::LOCALHOST, ports.2)).is_ok()
+            {
                 break;
             }
         }
-        assert!(Instant::now() < deadline, "Packet helper retained its files, lease or gateways");
+        assert!(
+            Instant::now() < deadline,
+            "Packet helper retained its files, lease or gateways"
+        );
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
 }
@@ -90,12 +105,21 @@ async fn actual_helper_and_gateways_retire_after_cancelled_stop_and_drop() {
             .unwrap_or_else(|problem| {
                 panic!("External packet path={external}, cancelled stop={cancel_stop}: {problem}")
             });
-            let directory = network.resources.as_ref().unwrap()._directory.path().to_path_buf();
+            let directory = network
+                .resources
+                .as_ref()
+                .unwrap()
+                ._directory
+                .path()
+                .to_path_buf();
             let packet_path = network.socket().to_owned();
             let ports = network.ports();
             assert!(network.exited().unwrap().is_none());
             assert!(lease_held(&lease));
-            assert_eq!(fs::metadata(network.socket()).unwrap().mode() & 0o777, 0o600);
+            assert_eq!(
+                fs::metadata(network.socket()).unwrap().mode() & 0o777,
+                0o600
+            );
             assert_eq!(fs::metadata(&directory).unwrap().mode() & 0o777, 0o700);
             let client = reqwest::Client::builder().no_proxy().build().unwrap();
             let response = client
@@ -106,8 +130,12 @@ async fn actual_helper_and_gateways_retire_after_cancelled_stop_and_drop() {
                 .unwrap();
             assert_eq!(response.status(), hyper::StatusCode::FORBIDDEN);
             let packet = UnixStream::connect(network.socket()).await.unwrap();
-            let http = TcpStream::connect((Ipv4Addr::LOCALHOST, ports.0)).await.unwrap();
-            let tls = TcpStream::connect((Ipv4Addr::LOCALHOST, ports.1)).await.unwrap();
+            let http = TcpStream::connect((Ipv4Addr::LOCALHOST, ports.0))
+                .await
+                .unwrap();
+            let tls = TcpStream::connect((Ipv4Addr::LOCALHOST, ports.1))
+                .await
+                .unwrap();
             if cancel_stop {
                 let mut stop = Box::pin(network.stop());
                 // Poll exactly once to start owned retirement, then cancel the caller's wait.
@@ -137,7 +165,13 @@ async fn occupied_helper_lease_refuses_and_retires_only_new_gateways() {
     let (launcher, program) = inputs(root.path());
     let (boots, lease) = layout(root.path());
     let mut first = Network::start(
-        Paths { launcher: &launcher, program: &program, boots: &boots, lease: &lease, socket: None },
+        Paths {
+            launcher: &launcher,
+            program: &program,
+            boots: &boots,
+            lease: &lease,
+            socket: None,
+        },
         policy(),
         2,
         Instant::now() + Duration::from_secs(5),
@@ -146,7 +180,13 @@ async fn occupied_helper_lease_refuses_and_retires_only_new_gateways() {
     .unwrap();
     let socket = first.socket().to_path_buf();
     let result = Network::start(
-        Paths { launcher: &launcher, program: &program, boots: &boots, lease: &lease, socket: None },
+        Paths {
+            launcher: &launcher,
+            program: &program,
+            boots: &boots,
+            lease: &lease,
+            socket: None,
+        },
         policy(),
         2,
         Instant::now() + Duration::from_secs(5),
@@ -157,7 +197,10 @@ async fn occupied_helper_lease_refuses_and_retires_only_new_gateways() {
     assert!(UnixStream::connect(&socket).await.is_ok());
     let deadline = Instant::now() + Duration::from_secs(2);
     while fs::read_dir(&boots).unwrap().count() != 1 {
-        assert!(Instant::now() < deadline, "Refused helper retained its private directory");
+        assert!(
+            Instant::now() < deadline,
+            "Refused helper retained its private directory"
+        );
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
     first.stop().await.unwrap();
@@ -167,7 +210,11 @@ async fn occupied_helper_lease_refuses_and_retires_only_new_gateways() {
 
 #[test]
 fn packet_admission_names_exactly_the_gateway_ports_the_guest_reaches() {
-    let ports = crate::runtime::egress::listeners::Ports { http: 41001, tls: 41002, dns: 41003 };
+    let ports = crate::runtime::egress::listeners::Ports {
+        http: 41001,
+        tls: 41002,
+        dns: 41003,
+    };
     let non_public: Vec<String> = hermitbox_agent::transfer_target::non_public_ipv4_networks()
         .map(|(address, bits)| format!("{address}/{bits}"))
         .collect();

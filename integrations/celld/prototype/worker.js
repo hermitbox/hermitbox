@@ -9,7 +9,9 @@ export class HermitboxContainer {
     this.env = env
   }
   async fetch(request) {
-    const headers = { authorization: `Bearer ${this.env.HERMITBOX_BRIDGE_TOKEN}` }
+    const headers = {
+      authorization: `Bearer ${this.env.HERMITBOX_BRIDGE_TOKEN}`,
+    }
     let id = await this.ctx.storage.get('sandbox')
     if (!id) {
       const made = await fetch(`${this.env.HERMITBOX_BRIDGE_URL}/containers`, {
@@ -19,21 +21,31 @@ export class HermitboxContainer {
           cell: `${this.ctx.id.toString()}:${(await this.ctx.storage.get('generation')) ?? 0}`,
         }),
       })
-      if (!made.ok) return new Response('Container create failed', { status: made.status })
+      if (!made.ok)
+        return new Response('Container create failed', { status: made.status })
       id = (await made.json()).id
       await this.ctx.storage.put('sandbox', id)
     }
     const path = new URL(request.url).pathname
     if (path === '/sleep')
-      return fetch(`${this.env.HERMITBOX_BRIDGE_URL}/containers/${id}/sleep`, { method: 'POST', headers })
-    if (path === '/delete') {
-      const result = await fetch(`${this.env.HERMITBOX_BRIDGE_URL}/containers/${id}`, {
-        method: 'DELETE',
+      return fetch(`${this.env.HERMITBOX_BRIDGE_URL}/containers/${id}/sleep`, {
+        method: 'POST',
         headers,
       })
+    if (path === '/delete') {
+      const result = await fetch(
+        `${this.env.HERMITBOX_BRIDGE_URL}/containers/${id}`,
+        {
+          method: 'DELETE',
+          headers,
+        },
+      )
       if (result.ok) {
         await this.ctx.storage.delete('sandbox')
-        await this.ctx.storage.put('generation', ((await this.ctx.storage.get('generation')) ?? 0) + 1)
+        await this.ctx.storage.put(
+          'generation',
+          ((await this.ctx.storage.get('generation')) ?? 0) + 1,
+        )
       }
       return result
     }
@@ -43,13 +55,17 @@ export class HermitboxContainer {
       {
         method: request.method,
         headers: { ...Object.fromEntries(request.headers), ...headers },
-        body: ['GET', 'HEAD'].includes(request.method) ? undefined : request.body,
+        body: ['GET', 'HEAD'].includes(request.method)
+          ? undefined
+          : request.body,
       },
     )
   }
 }
 export default {
   fetch(request, env) {
-    return env.CONTAINERS.get(env.CONTAINERS.idFromName('prototype')).fetch(request)
+    return env.CONTAINERS.get(env.CONTAINERS.idFromName('prototype')).fetch(
+      request,
+    )
   },
 }

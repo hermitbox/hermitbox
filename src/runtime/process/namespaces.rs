@@ -35,9 +35,13 @@ pub(crate) struct Namespaced {
 /// The installation's helper for `agent`, if it is a protected regular file.
 pub(crate) fn helper(agent: &Path) -> Result<PathBuf, String> {
     use std::os::unix::fs::MetadataExt;
-    let path = agent.parent().ok_or("The agent has no installation directory")?.join(HELPER);
-    let info = std::fs::symlink_metadata(&path)
-        .map_err(|_| "This installation has no namespace helper; install a release that carries it".to_string())?;
+    let path = agent
+        .parent()
+        .ok_or("The agent has no installation directory")?
+        .join(HELPER);
+    let info = std::fs::symlink_metadata(&path).map_err(|_| {
+        "This installation has no namespace helper; install a release that carries it".to_string()
+    })?;
     let own = rustix::process::geteuid().as_raw();
     if !info.is_file()
         || crate::runtime::peers::path_writable_by_peers(&path, &info)
@@ -55,7 +59,10 @@ pub(super) use hermitbox_agent::process_namespaces::arguments;
 /// memory, which the RSS watchdog would never see spent there, and never 0, which is no limit.
 pub(super) fn tmp_bytes(tmp_size_mb: u32, memory_bytes: i64) -> u64 {
     const MIB: u64 = 1 << 20;
-    let memory = u64::try_from(memory_bytes).ok().filter(|bytes| *bytes > 0).unwrap_or(u64::MAX);
+    let memory = u64::try_from(memory_bytes)
+        .ok()
+        .filter(|bytes| *bytes > 0)
+        .unwrap_or(u64::MAX);
     (u64::from(tmp_size_mb.max(1)) * MIB).min(memory)
 }
 
@@ -71,20 +78,36 @@ pub(crate) fn proved(agent: &Path, owner: (u32, u32)) -> Result<PathBuf, String>
 fn probe(helper: &Path, agent: &Path, owner: (u32, u32)) -> Result<(), String> {
     use std::os::unix::process::CommandExt;
     let mut command = Command::new(helper);
-    command.args(arguments(Path::new("/"), true, tmp_bytes(1, 0), &[(agent, false)])).arg(agent).arg("--version");
-    command.env_clear().stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    command
+        .args(arguments(
+            Path::new("/"),
+            true,
+            tmp_bytes(1, 0),
+            &[(agent, false)],
+        ))
+        .arg(agent)
+        .arg("--version");
+    command
+        .env_clear()
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
     if rustix::process::geteuid().is_root() {
         command.uid(owner.0).gid(owner.1);
     }
     // As a launch does: a daemon granted ambient capabilities for kernel network policy passes
     // none on, and bubblewrap refuses to start with capabilities it wasn't installed with.
     crate::bpf::host::drop_ambient_on_exec(&mut command);
-    let mut child = command.spawn().map_err(|error| format!("The namespace helper did not start: {error}"))?;
+    let mut child = command
+        .spawn()
+        .map_err(|error| format!("The namespace helper did not start: {error}"))?;
     let deadline = std::time::Instant::now() + PROBE;
     loop {
         match child.try_wait() {
             Ok(Some(_)) => break,
-            Ok(None) if std::time::Instant::now() < deadline => std::thread::sleep(Duration::from_millis(20)),
+            Ok(None) if std::time::Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(20))
+            }
             _ => {
                 let _ = child.kill();
                 let _ = child.wait();
@@ -92,20 +115,30 @@ fn probe(helper: &Path, agent: &Path, owner: (u32, u32)) -> Result<(), String> {
             }
         }
     }
-    let output = child.wait_with_output().map_err(|error| error.to_string())?;
+    let output = child
+        .wait_with_output()
+        .map_err(|error| error.to_string())?;
     let said = String::from_utf8_lossy(&output.stdout);
     if output.status.success() && said.starts_with("hermitbox-agent ") {
         return Ok(());
     }
     let reason = String::from_utf8_lossy(&output.stderr);
-    Err(format!("user namespaces are unavailable to the namespace helper: {}", reason.trim()))
+    Err(format!(
+        "user namespaces are unavailable to the namespace helper: {}",
+        reason.trim()
+    ))
 }
 
 /// The host probe's entry for the namespaced mode, from the launch-equivalent probe.
-pub(crate) fn capability(agent: &Path, probed: Result<(), String>) -> crate::capability::Capability {
+pub(crate) fn capability(
+    agent: &Path,
+    probed: Result<(), String>,
+) -> crate::capability::Capability {
     use crate::capability::{Capability, State};
     match probed {
-        Ok(()) => Capability::on("Process sandboxes start in their own user, mount, PID and IPC namespaces"),
+        Ok(()) => Capability::on(
+            "Process sandboxes start in their own user, mount, PID and IPC namespaces",
+        ),
         Err(reason) => {
             let action = action(agent, restricted() && userns_denial(&reason));
             Capability::new(State::Off, reason, action)
@@ -125,13 +158,16 @@ const USERNS_DENIALS: &[&str] = &[
 /// A missing helper, spawn failure, timeout or unrelated tool failure needs its own action.
 fn userns_denial(reason: &str) -> bool {
     reason.starts_with("user namespaces are unavailable to the namespace helper:")
-        && USERNS_DENIALS.iter().any(|diagnostic| reason.contains(diagnostic))
+        && USERNS_DENIALS
+            .iter()
+            .any(|diagnostic| reason.contains(diagnostic))
 }
 
 /// Ubuntu 24.04 and later let only binaries an AppArmor profile names use a user namespace
 /// (`kernel.apparmor_restrict_unprivileged_userns`). The `user` preset never installs one.
 fn restricted() -> bool {
-    std::fs::read_to_string("/proc/sys/kernel/apparmor_restrict_unprivileged_userns").is_ok_and(|on| on.trim() == "1")
+    std::fs::read_to_string("/proc/sys/kernel/apparmor_restrict_unprivileged_userns")
+        .is_ok_and(|on| on.trim() == "1")
 }
 
 /// The profile the server preset installs for the helper beside `agent` (cli/src/up-namespaces.ts):
@@ -180,8 +216,9 @@ pub fn profile(helper: &Path) -> String {
 fn root_protected(path: &Path) -> bool {
     use std::os::unix::fs::MetadataExt;
     path.ancestors().all(|part| {
-        std::fs::symlink_metadata(part)
-            .is_ok_and(|info| !info.file_type().is_symlink() && info.uid() == 0 && info.mode() & 0o022 == 0)
+        std::fs::symlink_metadata(part).is_ok_and(|info| {
+            !info.file_type().is_symlink() && info.uid() == 0 && info.mode() & 0o022 == 0
+        })
     })
 }
 
@@ -215,35 +252,84 @@ mod tests {
         let data = Path::new("/state/data/sandbox");
         let agent = Path::new("/tmp/install/hermitbox-agent");
         let shared = arguments(data, false, tmp_bytes(256, 64 << 20), &[(agent, false)]);
-        let text =
-            |arguments: &[OsString]| arguments.iter().map(|a| a.to_string_lossy().into_owned()).collect::<Vec<_>>();
+        let text = |arguments: &[OsString]| {
+            arguments
+                .iter()
+                .map(|a| a.to_string_lossy().into_owned())
+                .collect::<Vec<_>>()
+        };
         let shared = text(&shared);
-        for required in ["--unshare-user", "--unshare-pid", "--unshare-ipc", "--as-pid-1", "--proc", "--dev"] {
-            assert!(shared.contains(&required.to_string()), "{required}: {shared:?}");
+        for required in [
+            "--unshare-user",
+            "--unshare-pid",
+            "--unshare-ipc",
+            "--as-pid-1",
+            "--proc",
+            "--dev",
+        ] {
+            assert!(
+                shared.contains(&required.to_string()),
+                "{required}: {shared:?}"
+            );
         }
         let bound = (64u64 << 20).to_string();
         assert!(
-            shared.windows(4).any(|w| w == ["--size", bound.as_str(), "--tmpfs", "/tmp"]),
+            shared
+                .windows(4)
+                .any(|w| w == ["--size", bound.as_str(), "--tmpfs", "/tmp"]),
             "bounded by memory: {shared:?}"
         );
-        assert!(shared.windows(2).any(|pair| pair == ["--cap-drop", "ALL"]), "{shared:?}");
-        assert!(!shared.contains(&"--unshare-net".to_string()), "network internet shares the host's: {shared:?}");
+        assert!(
+            shared.windows(2).any(|pair| pair == ["--cap-drop", "ALL"]),
+            "{shared:?}"
+        );
+        assert!(
+            !shared.contains(&"--unshare-net".to_string()),
+            "network internet shares the host's: {shared:?}"
+        );
         assert_eq!(shared.last().map(String::as_str), Some("--"));
-        assert!(shared.windows(2).any(|pair| pair == ["--chdir", "/state/data/sandbox"]), "{shared:?}");
+        assert!(
+            shared
+                .windows(2)
+                .any(|pair| pair == ["--chdir", "/state/data/sandbox"]),
+            "{shared:?}"
+        );
         let tmpfs = shared.iter().position(|a| a == "/tmp").unwrap();
-        let kept = shared.iter().rposition(|a| a == "/tmp/install/hermitbox-agent").unwrap();
-        assert!(kept > tmpfs, "what lies under /tmp is bound after the private one: {shared:?}");
-        assert!(shared.windows(3).any(|w| w == ["--bind", "/state/data/sandbox", "/state/data/sandbox"]));
+        let kept = shared
+            .iter()
+            .rposition(|a| a == "/tmp/install/hermitbox-agent")
+            .unwrap();
+        assert!(
+            kept > tmpfs,
+            "what lies under /tmp is bound after the private one: {shared:?}"
+        );
         assert!(
             shared
                 .windows(3)
-                .any(|w| w == ["--ro-bind-try", "/tmp/install/hermitbox-agent", "/tmp/install/hermitbox-agent"])
+                .any(|w| w == ["--bind", "/state/data/sandbox", "/state/data/sandbox"])
         );
+        assert!(shared.windows(3).any(|w| w
+            == [
+                "--ro-bind-try",
+                "/tmp/install/hermitbox-agent",
+                "/tmp/install/hermitbox-agent"
+            ]));
         let private = text(&arguments(data, true, tmp_bytes(0, 0), &[]));
-        assert!(private.windows(2).any(|w| w == ["--size", (1u64 << 20).to_string().as_str()]), "never 0: {private:?}");
-        assert!(private.contains(&"--unshare-net".to_string()), "{private:?}");
+        assert!(
+            private
+                .windows(2)
+                .any(|w| w == ["--size", (1u64 << 20).to_string().as_str()]),
+            "never 0: {private:?}"
+        );
+        assert!(
+            private.contains(&"--unshare-net".to_string()),
+            "{private:?}"
+        );
         for refused in ["--die-with-parent", "--cap-add", "--disable-userns"] {
-            assert!(!private.contains(&refused.to_string()), "{refused}: {private:?}");
+            assert!(
+                !private.contains(&refused.to_string()),
+                "{refused}: {private:?}"
+            );
         }
     }
 
@@ -251,14 +337,23 @@ mod tests {
     fn under_ubuntus_rule_the_action_is_the_profile_for_this_installations_helper() {
         let agent = Path::new("/home/someone/.local/lib/hermitbox/hermitbox-agent");
         let said = action(agent, true);
-        assert!(said.contains("apparmor_parser -r /etc/apparmor.d/hermitbox-namespaces"), "{said}");
+        assert!(
+            said.contains("apparmor_parser -r /etc/apparmor.d/hermitbox-namespaces"),
+            "{said}"
+        );
         assert!(
             said.contains("profile hermitbox-namespaces \"/home/someone/.local/lib/hermitbox/namespaces/bin/bwrap\""),
             "{said}"
         );
-        assert!(said.contains("userns,") && said.contains("flags=(unconfined)"), "{said}");
+        assert!(
+            said.contains("userns,") && said.contains("flags=(unconfined)"),
+            "{said}"
+        );
         assert!(said.contains("writable by an ordinary user"), "{said}");
-        assert!(!action(agent, false).contains("apparmor"), "no profile where the rule is off");
+        assert!(
+            !action(agent, false).contains("apparmor"),
+            "no profile where the rule is off"
+        );
     }
 
     #[test]
@@ -283,19 +378,29 @@ mod tests {
     #[test]
     fn the_installed_profile_names_only_the_helper_beside_the_agent_and_only_under_the_rule() {
         let agent = Path::new("/usr/local/lib/hermitbox/hermitbox-agent");
-        assert_eq!(profile_under(agent, false), None, "no profile where the rule is off");
+        assert_eq!(
+            profile_under(agent, false),
+            None,
+            "no profile where the rule is off"
+        );
         let text = profile_under(agent, true).unwrap();
         assert_eq!(
             text,
             "abi <abi/4.0>,\ninclude <tunables/global>\n\nprofile hermitbox-namespaces \"/usr/local/lib/hermitbox/namespaces/bin/bwrap\" flags=(unconfined) {\n  userns,\n\n  include if exists <local/hermitbox-namespaces>\n}\n"
         );
-        assert!(action(agent, true).ends_with(&text), "the doctor prints the same profile");
+        assert!(
+            action(agent, true).ends_with(&text),
+            "the doctor prints the same profile"
+        );
     }
 
     #[test]
     fn the_attachment_quotes_spaces_and_escapes_profile_metacharacters() {
         let path = Path::new("/opt/a b/\"quoted\"*?[{}]/bwrap");
-        assert_eq!(quoted_attachment(path), "\"/opt/a b/\\\"quoted\\\"\\*\\?\\[\\{\\}\\]/bwrap\"");
+        assert_eq!(
+            quoted_attachment(path),
+            "\"/opt/a b/\\\"quoted\\\"\\*\\?\\[\\{\\}\\]/bwrap\""
+        );
         let text = profile(path);
         assert!(text.contains(&quoted_attachment(path)), "{text}");
     }
@@ -316,6 +421,9 @@ mod tests {
         let target = root.path().join("elsewhere");
         std::fs::rename(&path, &target).unwrap();
         std::os::unix::fs::symlink(&target, &path).unwrap();
-        assert!(helper(&agent).is_err(), "a link is not the installation's file");
+        assert!(
+            helper(&agent).is_err(),
+            "a link is not the installation's file"
+        );
     }
 }

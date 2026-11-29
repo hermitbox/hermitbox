@@ -14,9 +14,12 @@ export function bootstrapInstall(args: string[]) {
     !source ||
     bootstrap !== paths.bootstrap ||
     destination !== paths.cli ||
-    realpathSync(source) !== realpathSync(process.env.HERMITBOX_BUNDLE_DIR ?? '')
+    realpathSync(source) !==
+      realpathSync(process.env.HERMITBOX_BUNDLE_DIR ?? '')
   )
-    throw new Error('Bootstrap source or destination differs from its managed preset')
+    throw new Error(
+      'Bootstrap source or destination differs from its managed preset',
+    )
   if (process.getuid?.() === 0) {
     mkdirSync(paths.home, { recursive: true, mode: 0o755 })
     chmodSync(paths.home, 0o755)
@@ -25,7 +28,11 @@ export function bootstrapInstall(args: string[]) {
   const release = join(bootstrap, `bootstrap-${crypto.randomUUID()}`)
   try {
     mkdirSync(bootstrap, { recursive: true, mode: 0o700 })
-    cpSync(source, release, { recursive: true, errorOnExist: true, force: false })
+    cpSync(source, release, {
+      recursive: true,
+      errorOnExist: true,
+      force: false,
+    })
     const quote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`
     const contents = `#!/bin/sh\n# Managed hermitbox installation\nexec ${quote(join(release, 'bin/hermitbox'))} "$@"\n`
     for (const target of [join(bootstrap, 'bin/hermitbox'), destination]) {

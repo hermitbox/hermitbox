@@ -24,15 +24,22 @@ pub const NETWORK_POLICY_ARGUMENT: &str = "--process-network-environment-v1-fd";
 pub const ARGUMENT_COUNT: usize = 2;
 pub const WORKLOAD_ARGUMENT: &str = "--process-workload-environment-fd";
 pub const CHILD_MODE: &str = "process-child";
-pub const UNSUPPORTED: &str = "Process supervision requires an agent with private environment handoff support";
+pub const UNSUPPORTED: &str =
+    "Process supervision requires an agent with private environment handoff support";
 // JSON escaping of the node's bounded environment and its private bootstrap defaults fits here.
 const MAX_BYTES: u64 = 4 * crate::contract::MAX_REQUEST_BYTES as u64;
 const MESSAGE: &[u8] = b"hermitbox-environment-v1";
-const SEALED: SealFlags = SealFlags::SHRINK.union(SealFlags::GROW).union(SealFlags::WRITE).union(SealFlags::SEAL);
+const SEALED: SealFlags = SealFlags::SHRINK
+    .union(SealFlags::GROW)
+    .union(SealFlags::WRITE)
+    .union(SealFlags::SEAL);
 static ENVIRONMENT: OnceLock<BTreeMap<String, String>> = OnceLock::new();
 
 fn invalid() -> io::Error {
-    io::Error::new(io::ErrorKind::InvalidData, "Invalid private process environment handoff")
+    io::Error::new(
+        io::ErrorKind::InvalidData,
+        "Invalid private process environment handoff",
+    )
 }
 
 /// Allocate the private descriptor before building argv; no executable starts until queue().
@@ -58,8 +65,15 @@ impl Pending {
     }
 }
 
-fn queue(sender: UnixDatagram, receiver: UnixDatagram, environment: &BTreeMap<String, String>) -> io::Result<OwnedFd> {
-    let file = rustix::fs::memfd_create("hermitbox-environment", MemfdFlags::CLOEXEC | MemfdFlags::ALLOW_SEALING)?;
+fn queue(
+    sender: UnixDatagram,
+    receiver: UnixDatagram,
+    environment: &BTreeMap<String, String>,
+) -> io::Result<OwnedFd> {
+    let file = rustix::fs::memfd_create(
+        "hermitbox-environment",
+        MemfdFlags::CLOEXEC | MemfdFlags::ALLOW_SEALING,
+    )?;
     let mut file = File::from(file);
     rustix::fs::fchmod(&file, Mode::RUSR)?;
     serde_json::to_writer(&mut file, environment).map_err(|_| invalid())?;
@@ -97,7 +111,9 @@ fn receive_file(socket: &OwnedFd) -> io::Result<File> {
         &mut control,
         RecvFlags::CMSG_CLOEXEC | RecvFlags::DONTWAIT,
     )?;
-    if message.flags.intersects(ReturnFlags::TRUNC | ReturnFlags::CTRUNC)
+    if message
+        .flags
+        .intersects(ReturnFlags::TRUNC | ReturnFlags::CTRUNC)
         || message.bytes != MESSAGE.len()
         || payload.as_slice() != MESSAGE
     {
@@ -130,7 +146,10 @@ fn receive(socket: &OwnedFd) -> io::Result<BTreeMap<String, String>> {
 }
 
 /// Receive private data only after the receiving executable has disabled dumping.
-#[expect(unsafe_code, reason = "Taking the parent's validated inherited socket before any thread")]
+#[expect(
+    unsafe_code,
+    reason = "Taking the parent's validated inherited socket before any thread"
+)]
 pub fn take(number: RawFd) -> io::Result<BTreeMap<String, String>> {
     if rustix::process::dumpable_behavior()? != rustix::process::DumpableBehavior::NotDumpable {
         return Err(invalid());
@@ -158,10 +177,17 @@ pub fn adopt(number: RawFd) -> io::Result<()> {
 /// Only the trusted process-child wrapper receives this second handoff. Its final exec applies
 /// the map after the child-specific network and process-group policy, never to its own loader.
 pub fn parse_workload(arguments: &mut Vec<String>) -> io::Result<Option<RawFd>> {
-    if arguments.first().is_none_or(|value| value != WORKLOAD_ARGUMENT) {
+    if arguments
+        .first()
+        .is_none_or(|value| value != WORKLOAD_ARGUMENT)
+    {
         return Ok(None);
     }
-    let number = arguments.get(1).ok_or_else(invalid)?.parse().map_err(|_| invalid())?;
+    let number = arguments
+        .get(1)
+        .ok_or_else(invalid)?
+        .parse()
+        .map_err(|_| invalid())?;
     drop(arguments.drain(..2));
     if arguments.first().is_none_or(|value| value != CHILD_MODE) {
         return Err(invalid());
@@ -199,7 +225,10 @@ pub(crate) fn loader() -> BTreeMap<OsString, OsString> {
 /// named descriptor until spawn returns. CLOSE_RANGE_CLOEXEC needs Linux 5.11, older than the
 /// Landlock ABI V3 (Linux 6.2) process policy requires. A host filter that refuses the call fails
 /// the spawn with its errno; one that kills the caller kills only this child, before its exec.
-#[expect(unsafe_code, reason = "Only the forked child's descriptor flags change before exec")]
+#[expect(
+    unsafe_code,
+    reason = "Only the forked child's descriptor flags change before exec"
+)]
 pub fn inherit_only(command: &mut std::process::Command, descriptors: Vec<RawFd>) {
     use std::os::unix::process::CommandExt;
     // SAFETY: the child-only closure allocates nothing and makes only the close_range and fcntl
@@ -208,7 +237,13 @@ pub fn inherit_only(command: &mut std::process::Command, descriptors: Vec<RawFd>
     unsafe {
         command.pre_exec(move || {
             let first = (libc::STDERR_FILENO + 1) as libc::c_uint;
-            if libc::syscall(libc::SYS_close_range, first, libc::c_uint::MAX, libc::CLOSE_RANGE_CLOEXEC) < 0 {
+            if libc::syscall(
+                libc::SYS_close_range,
+                first,
+                libc::c_uint::MAX,
+                libc::CLOSE_RANGE_CLOEXEC,
+            ) < 0
+            {
                 return Err(io::Error::last_os_error());
             }
             for number in &descriptors {
@@ -232,14 +267,19 @@ pub(crate) fn handed() -> bool {
 /// Read an explicit agent configuration value without affecting any trusted loader or helper.
 pub fn var(name: &str) -> Result<String, std::env::VarError> {
     match ENVIRONMENT.get() {
-        Some(environment) => environment.get(name).cloned().ok_or(std::env::VarError::NotPresent),
+        Some(environment) => environment
+            .get(name)
+            .cloned()
+            .ok_or(std::env::VarError::NotPresent),
         None => std::env::var(name),
     }
 }
 
 pub fn var_os(name: &str) -> Option<OsString> {
     match ENVIRONMENT.get() {
-        Some(environment) => environment.get(name).map(|value| OsString::from(value.as_str())),
+        Some(environment) => environment
+            .get(name)
+            .map(|value| OsString::from(value.as_str())),
         None => std::env::var_os(name),
     }
 }

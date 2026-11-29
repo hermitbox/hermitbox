@@ -25,7 +25,9 @@ pub(crate) fn for_manager(runtime: Arc<dyn ContainerRuntime>) -> Arc<dyn Contain
 impl Router {
     pub fn new(backends: Vec<Arc<dyn ContainerRuntime>>) -> Result<Self, RuntimeError> {
         if backends.is_empty() {
-            return Err(RuntimeError::Unavailable("no supported isolation tier is available".into()));
+            return Err(RuntimeError::Unavailable(
+                "no supported isolation tier is available".into(),
+            ));
         }
         let tiers: std::collections::BTreeSet<_> = backends.iter().map(|r| r.isolation()).collect();
         if tiers.len() != backends.len() {
@@ -53,26 +55,48 @@ impl Router {
     }
     async fn read_info(&self, all: bool) -> Result<RuntimeInfo, RuntimeError> {
         if !self.multiple {
-            return if all { self.default().info().await } else { self.default().serving_info().await };
+            return if all {
+                self.default().info().await
+            } else {
+                self.default().serving_info().await
+            };
         }
         let mut first = None;
         let mut failure = None;
         for backend in &self.backends {
-            let health = async { if all { backend.info().await } else { backend.serving_info().await } };
+            let health = async {
+                if all {
+                    backend.info().await
+                } else {
+                    backend.serving_info().await
+                }
+            };
             let result = tokio::time::timeout(engine::PROBE_TIMEOUT, health).await;
             let timed_out = result.is_err();
-            let result = result.unwrap_or_else(|_| Err(RuntimeError::Unavailable("health check timed out".into())));
+            let result = result.unwrap_or_else(|_| {
+                Err(RuntimeError::Unavailable("health check timed out".into()))
+            });
             match result {
                 Ok(info) => {
-                    self.info.lock().unwrap().insert(backend.isolation().into(), info.clone());
+                    self.info
+                        .lock()
+                        .unwrap()
+                        .insert(backend.isolation().into(), info.clone());
                     if first.is_none() {
                         first = Some(info);
                     }
                 }
                 Err(error) => {
-                    tracing::warn!(tier = backend.isolation(), timed_out, "runtime tier health unavailable");
+                    tracing::warn!(
+                        tier = backend.isolation(),
+                        timed_out,
+                        "runtime tier health unavailable"
+                    );
                     self.unavailable(backend.isolation());
-                    failure = Some(RuntimeError::Unavailable(format!("{} tier: {error}", backend.isolation())));
+                    failure = Some(RuntimeError::Unavailable(format!(
+                        "{} tier: {error}",
+                        backend.isolation()
+                    )));
                 }
             }
         }
@@ -92,7 +116,8 @@ impl Router {
             .get(name)
             .cloned()
             .ok_or_else(|| RuntimeError::NotFound(format!("no owned runtime route for {name}")))?;
-        self.backend(&tier).ok_or_else(|| RuntimeError::Unavailable(format!("{tier} tier is unavailable")))
+        self.backend(&tier)
+            .ok_or_else(|| RuntimeError::Unavailable(format!("{tier} tier is unavailable")))
     }
     fn remember<'a>(
         &self,
@@ -102,16 +127,26 @@ impl Router {
         let mut pending = BTreeMap::new();
         for (tier, info) in discovered {
             for identity in [&info.name, &info.id] {
-                if routes.get(identity).is_some_and(|previous| previous != tier)
-                    || pending.get(identity).is_some_and(|previous| *previous != tier)
+                if routes
+                    .get(identity)
+                    .is_some_and(|previous| previous != tier)
+                    || pending
+                        .get(identity)
+                        .is_some_and(|previous| *previous != tier)
                 {
-                    return Err(RuntimeError::Conflict(format!("ambiguous runtime identity {identity}")));
+                    return Err(RuntimeError::Conflict(format!(
+                        "ambiguous runtime identity {identity}"
+                    )));
                 }
                 pending.insert(identity, tier);
             }
         }
         // Discovery is read-only until the complete result is consistent with owned routes.
-        routes.extend(pending.into_iter().map(|(identity, tier)| (identity.clone(), tier.into())));
+        routes.extend(
+            pending
+                .into_iter()
+                .map(|(identity, tier)| (identity.clone(), tier.into())),
+        );
         Ok(())
     }
 }
@@ -122,7 +157,10 @@ impl ContainerRuntime for Router {
         self.multiple
     }
     fn backend(&self, tier: &str) -> Option<Arc<dyn ContainerRuntime>> {
-        self.backends.iter().find(|r| r.isolation() == tier).cloned()
+        self.backends
+            .iter()
+            .find(|r| r.isolation() == tier)
+            .cloned()
     }
     fn tiers(&self) -> Vec<&'static str> {
         self.backends.iter().map(|r| r.isolation()).collect()
@@ -132,13 +170,18 @@ impl ContainerRuntime for Router {
     }
     fn bound_isolation(&self, name: &str) -> Option<&'static str> {
         let tier = self.routes.lock().unwrap().get(name).cloned()?;
-        self.backends.iter().find(|backend| backend.isolation() == tier).map(|backend| backend.isolation())
+        self.backends
+            .iter()
+            .find(|backend| backend.isolation() == tier)
+            .map(|backend| backend.isolation())
     }
     fn bind(&self, name: &str, id: Option<&str>, tier: &str) -> Result<(), RuntimeError> {
         let mut routes = self.routes.lock().unwrap();
         if let Some(id) = id {
             if routes.get(id).is_some_and(|previous| previous != tier) {
-                return Err(RuntimeError::Conflict(format!("ambiguous runtime identity {id}")));
+                return Err(RuntimeError::Conflict(format!(
+                    "ambiguous runtime identity {id}"
+                )));
             }
             routes.insert(id.into(), tier.into());
         }
@@ -191,28 +234,43 @@ impl ContainerRuntime for Router {
         self.ready.lock().unwrap().contains(tier) && self.info.lock().unwrap().contains_key(tier)
     }
     fn tier_era(&self, tier: &str) -> u64 {
-        self.eras.lock().unwrap().get(tier).copied().unwrap_or_default()
+        self.eras
+            .lock()
+            .unwrap()
+            .get(tier)
+            .copied()
+            .unwrap_or_default()
     }
     fn tier_unavailable(&self, tier: &str) {
         self.unavailable(tier);
     }
     async fn inventory(&self, labels: &[String]) -> Result<Inventory, RuntimeError> {
         if !self.multiple {
-            return Ok(Inventory { containers: self.list(labels).await?, unavailable: BTreeMap::new() });
+            return Ok(Inventory {
+                containers: self.list(labels).await?,
+                unavailable: BTreeMap::new(),
+            });
         }
         let mut all = Vec::new();
         let mut unavailable = BTreeMap::new();
         let mut complete = Vec::new();
         for tier in self.routes.lock().unwrap().values() {
             if self.backend(tier).is_none() {
-                unavailable.insert(tier.clone(), format!("the recorded {tier} tier is unavailable"));
+                unavailable.insert(
+                    tier.clone(),
+                    format!("the recorded {tier} tier is unavailable"),
+                );
             }
         }
         for backend in &self.backends {
             let era = self.tier_era(backend.isolation());
             match backend.list(labels).await {
                 Ok(containers) => {
-                    all.extend(containers.into_iter().map(|info| (backend.isolation(), info)));
+                    all.extend(
+                        containers
+                            .into_iter()
+                            .map(|info| (backend.isolation(), info)),
+                    );
                     complete.push((backend.isolation(), era));
                 }
                 Err(error) if error.is_unavailable() => {
@@ -230,7 +288,10 @@ impl ContainerRuntime for Router {
                 .filter(|(tier, era)| eras.get(*tier).copied().unwrap_or_default() == *era)
                 .map(|(tier, _)| String::from(tier)),
         );
-        Ok(Inventory { containers: all.into_iter().map(|(_, info)| info).collect(), unavailable })
+        Ok(Inventory {
+            containers: all.into_iter().map(|(_, info)| info).collect(),
+            unavailable,
+        })
     }
     async fn ensure_network(
         &self,
@@ -243,7 +304,11 @@ impl ContainerRuntime for Router {
             self.default().ensure_network(name, labels).await
         }
     }
-    async fn ensure_internal_network(&self, name: &str, labels: &BTreeMap<String, String>) -> Result<(), RuntimeError> {
+    async fn ensure_internal_network(
+        &self,
+        name: &str,
+        labels: &BTreeMap<String, String>,
+    ) -> Result<(), RuntimeError> {
         if let Some(container) = self.backend("container") {
             container.ensure_internal_network(name, labels).await
         } else {
@@ -266,9 +331,16 @@ impl ContainerRuntime for Router {
         self.bind(&spec.name, Some(&id), backend.isolation())?;
         Ok(id)
     }
-    async fn check_data_owner(&self, name: &str, data_dir: &std::path::Path) -> Result<(), RuntimeError> {
+    async fn check_data_owner(
+        &self,
+        name: &str,
+        data_dir: &std::path::Path,
+    ) -> Result<(), RuntimeError> {
         let backend = self.target(name)?;
-        self.reported(backend.isolation(), backend.check_data_owner(name, data_dir).await)
+        self.reported(
+            backend.isolation(),
+            backend.check_data_owner(name, data_dir).await,
+        )
     }
     async fn start(&self, name: &str) -> Result<(), RuntimeError> {
         let backend = self.target(name)?;
@@ -314,7 +386,9 @@ impl ContainerRuntime for Router {
         for backend in &self.backends {
             if let Some(info) = backend.inspect(name).await? {
                 if found.is_some() {
-                    return Err(RuntimeError::Conflict(format!("ambiguous runtime identity {name}")));
+                    return Err(RuntimeError::Conflict(format!(
+                        "ambiguous runtime identity {name}"
+                    )));
                 }
                 found = Some((backend.isolation(), info));
             }
@@ -329,7 +403,9 @@ impl ContainerRuntime for Router {
     async fn list(&self, labels: &[String]) -> Result<Vec<ContainerInfo>, RuntimeError> {
         for tier in self.routes.lock().unwrap().values() {
             if self.backend(tier).is_none() {
-                return Err(RuntimeError::Unavailable(format!("the recorded {tier} tier is unavailable")));
+                return Err(RuntimeError::Unavailable(format!(
+                    "the recorded {tier} tier is unavailable"
+                )));
             }
         }
         let mut all = Vec::new();
@@ -337,7 +413,10 @@ impl ContainerRuntime for Router {
         for backend in &self.backends {
             for info in backend.list(labels).await? {
                 if !names.insert(info.name.clone()) {
-                    return Err(RuntimeError::Conflict(format!("ambiguous runtime identity {}", info.name)));
+                    return Err(RuntimeError::Conflict(format!(
+                        "ambiguous runtime identity {}",
+                        info.name
+                    )));
                 }
                 all.push((backend.isolation(), info));
             }
@@ -353,7 +432,10 @@ impl ContainerRuntime for Router {
         max_output: usize,
     ) -> Result<ExecOutput, RuntimeError> {
         let backend = self.target(container)?;
-        self.reported(backend.isolation(), backend.exec(container, command, timeout, max_output).await)
+        self.reported(
+            backend.isolation(),
+            backend.exec(container, command, timeout, max_output).await,
+        )
     }
     async fn exec_stream(
         &self,
@@ -364,9 +446,18 @@ impl ContainerRuntime for Router {
         output: tokio::sync::mpsc::Sender<LogChunk>,
     ) -> Result<ExecOutput, RuntimeError> {
         let backend = self.target(container)?;
-        self.reported(backend.isolation(), backend.exec_stream(container, command, timeout, max_output, output).await)
+        self.reported(
+            backend.isolation(),
+            backend
+                .exec_stream(container, command, timeout, max_output, output)
+                .await,
+        )
     }
-    fn logs(&self, name: &str, options: LogOptions) -> BoxStream<'static, Result<LogChunk, RuntimeError>> {
+    fn logs(
+        &self,
+        name: &str,
+        options: LogOptions,
+    ) -> BoxStream<'static, Result<LogChunk, RuntimeError>> {
         match self.target(name) {
             Ok(backend) => backend.logs(name, options),
             Err(error) => stream::once(async { Err(error) }).boxed(),
@@ -377,6 +468,12 @@ impl ContainerRuntime for Router {
         self.reported(backend.isolation(), backend.stats(name).await)
     }
     fn events(&self, labels: &[String]) -> BoxStream<'static, Result<RuntimeEvent, RuntimeError>> {
-        stream::select_all(self.backends.iter().map(|r| r.events(labels)).collect::<Vec<_>>()).boxed()
+        stream::select_all(
+            self.backends
+                .iter()
+                .map(|r| r.events(labels))
+                .collect::<Vec<_>>(),
+        )
+        .boxed()
     }
 }

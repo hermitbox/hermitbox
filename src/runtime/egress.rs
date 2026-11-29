@@ -28,7 +28,10 @@ pub(in crate::runtime) fn routes_available() -> bool {
 }
 
 pub(in crate::runtime) async fn require_routes() -> io::Result<()> {
-    GATEWAY_ROUTES.get_or_try_init(|| probe_routes(route::lookup)).await.copied()
+    GATEWAY_ROUTES
+        .get_or_try_init(|| probe_routes(route::lookup))
+        .await
+        .copied()
 }
 
 async fn probe_routes(
@@ -75,19 +78,24 @@ pub(in crate::runtime) struct ObservedPolicy {
 }
 impl From<Policy> for ObservedPolicy {
     fn from(rules: Policy) -> Self {
-        Self { rules, journal: Default::default() }
+        Self {
+            rules,
+            journal: Default::default(),
+        }
     }
 }
 impl ObservedPolicy {
     fn allows(&self, host: &str, service: activity::Service) -> bool {
         let allowed = gateway::allowed(host, &self.rules);
         if !allowed {
-            self.journal.record(host, service, activity::Outcome::Denied);
+            self.journal
+                .record(host, service, activity::Outcome::Denied);
         }
         allowed
     }
     fn reached(&self, host: &str, service: activity::Service) {
-        self.journal.record(host, service, activity::Outcome::Reached);
+        self.journal
+            .record(host, service, activity::Outcome::Reached);
     }
 }
 
@@ -106,7 +114,9 @@ impl Refused {
         let address = crate::bpf::rules::mapped(ipnet::IpNet::from(upstream.ip())).network();
         self.0.iter().any(|rule| {
             crate::bpf::rules::mapped(rule.prefix).contains(&address)
-                && rule.ports.is_none_or(|(low, high)| (low..=high).contains(&upstream.port()))
+                && rule
+                    .ports
+                    .is_none_or(|(low, high)| (low..=high).contains(&upstream.port()))
         })
     }
 }
@@ -122,7 +132,8 @@ mod tests {
     #[tokio::test]
     async fn hostname_readiness_needs_both_tcp_lookups() {
         for fail_at in [None, Some(false), Some(true)] {
-            let observed = async |peer: std::net::SocketAddr, from: Option<std::net::SocketAddr>| {
+            let observed = async |peer: std::net::SocketAddr,
+                                  from: Option<std::net::SocketAddr>| {
                 assert!(peer.ip().is_loopback());
                 if Some(from.is_some()) == fail_at {
                     Err(io::Error::from(io::ErrorKind::PermissionDenied))
@@ -132,6 +143,10 @@ mod tests {
             };
             assert_eq!(probe_routes(observed).await.is_ok(), fail_at.is_none());
         }
-        assert!(probe_routes(async |_, _| Ok(route::Route::Unicast)).await.is_err());
+        assert!(
+            probe_routes(async |_, _| Ok(route::Route::Unicast))
+                .await
+                .is_err()
+        );
     }
 }

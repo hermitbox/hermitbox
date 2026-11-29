@@ -6,13 +6,19 @@ import type { Hermitbox } from 'hermitbox'
 
 export async function python(client: Hermitbox, args: string[]) {
   const codeAt = args.indexOf('-c')
-  if (codeAt >= 0 && args[codeAt + 1] === undefined) throw new Error('-c needs Python code')
+  if (codeAt >= 0 && args[codeAt + 1] === undefined)
+    throw new Error('-c needs Python code')
   const id = args[0] && !args[0].startsWith('-') ? args[0] : undefined
   const contextAt = args.indexOf('--context')
-  if (contextAt >= 0 && !args[contextAt + 1]) throw new Error('--context needs a name')
-  const box = await client.sandbox(id ?? { template: 'python-interpreter', isolation: 'container' })
+  if (contextAt >= 0 && !args[contextAt + 1])
+    throw new Error('--context needs a name')
+  const box = await client.sandbox(
+    id ?? { template: 'python-interpreter', isolation: 'container' },
+  )
   try {
-    const kernel = await box.python({ context: contextAt < 0 ? undefined : args[contextAt + 1] })
+    const kernel = await box.python({
+      context: contextAt < 0 ? undefined : args[contextAt + 1],
+    })
     const interrupt = () => {
       void kernel.interrupt().catch((error) => console.error(error.message))
     }
@@ -22,7 +28,9 @@ export async function python(client: Hermitbox, args: string[]) {
         let failed = false
         for await (const event of kernel.stream(code)) {
           if (event.type === 'stream')
-            (event.stream === 'stdout' ? process.stdout : process.stderr).write(event.text)
+            (event.stream === 'stdout' ? process.stdout : process.stderr).write(
+              event.text,
+            )
           else if (event.type === 'result') {
             const text = (event.data as Record<string, unknown>)['text/plain']
             if (typeof text === 'string') console.log(text)

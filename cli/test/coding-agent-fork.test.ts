@@ -40,19 +40,31 @@ for (const outcome of ['admission refused', 'result unknown'] as const) {
         const { id } = await made.json()
         const original = await c.boxes.snapshot(id, 'default')
         if (outcome === 'admission refused') {
-          const projects = new Projects(c.boxes.projects as ProjectAdmission, c.boxes)
+          const projects = new Projects(
+            c.boxes.projects as ProjectAdmission,
+            c.boxes,
+          )
           await projects.set('default', { maxSandboxes: 1 })
         }
-        const child = Bun.spawn([process.execPath, 'cli/src/main.ts', 'fork', id], {
-          env: { ...process.env, HERMITBOX_API_URL: server.url.href, HERMITBOX_API_KEY: c.credential.key },
-          stdin: 'ignore',
-          stdout: 'ignore',
-          stderr: 'pipe',
-        })
+        const child = Bun.spawn(
+          [process.execPath, 'cli/src/main.ts', 'fork', id],
+          {
+            env: {
+              ...process.env,
+              HERMITBOX_API_URL: server.url.href,
+              HERMITBOX_API_KEY: c.credential.key,
+            },
+            stdin: 'ignore',
+            stdout: 'ignore',
+            stderr: 'pipe',
+          },
+        )
         const stderr = await new Response(child.stderr).text()
         expect(await child.exited).toBe(1)
         expect((await c.boxes.record(id, 'default')).state).toBe('running')
-        const snapshots = (await c.boxes.snapshots(id, 'default')).map((snapshot) => snapshot.id)
+        const snapshots = (await c.boxes.snapshots(id, 'default')).map(
+          (snapshot) => snapshot.id,
+        )
         if (outcome === 'admission refused') {
           expect(stderr).toContain('maxSandboxes')
           expect(snapshots).toEqual([original.id])

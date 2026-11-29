@@ -8,7 +8,9 @@ test('Nuxt ships its application, integrity-locked framework and production chec
   if (!plan?.files) throw new Error('Missing Nuxt project')
   const manifest = JSON.parse(String(plan.files['package.json']))
   const lock = JSON.parse(String(plan.files['package-lock.json']))
-  expect(lock.packages['node_modules/nuxt'].version).toBe(manifest.dependencies.nuxt)
+  expect(lock.packages['node_modules/nuxt'].version).toBe(
+    manifest.dependencies.nuxt,
+  )
   expect(lock.packages['node_modules/nuxt'].integrity).toMatch(/^sha512-/)
   expect(plan.files['app/app.vue']).toContain('Welcome to hermitbox')
   expect(plan.files['AGENTS.md']).toContain('npm run build')

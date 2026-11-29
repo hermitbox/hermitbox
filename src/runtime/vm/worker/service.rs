@@ -23,7 +23,14 @@ pub async fn serve(
     runtime: Arc<VmRuntime>,
     retire: impl Future<Output = io::Result<()>> + Send + 'static,
 ) -> io::Result<()> {
-    serve_app(lifetime, requests, uid, move |authority| super::router(runtime, authority), retire).await
+    serve_app(
+        lifetime,
+        requests,
+        uid,
+        move |authority| super::router(runtime, authority),
+        retire,
+    )
+    .await
 }
 
 pub(super) async fn serve_app(
@@ -49,7 +56,10 @@ pub(super) async fn serve_app(
 /// Where root's worker and hermitboxd meet: one private root-owned directory in the node's state.
 pub fn paths(state: &Path) -> (PathBuf, PathBuf) {
     let directory = state.join("vm-worker");
-    (directory.join("lifetime.sock"), directory.join("requests.sock"))
+    (
+        directory.join("lifetime.sock"),
+        directory.join("requests.sock"),
+    )
 }
 
 /// `hermitboxd vm-worker --check`: whether this host can serve root's VM tier, without serving it.
@@ -65,7 +75,9 @@ pub async fn run(config: &crate::config::Config) -> anyhow::Result<()> {
     let (lifetime, requests) = paths(&config.state_dir);
     let directory = lifetime.parent().expect("worker sockets have a directory");
     match std::fs::DirBuilder::new().mode(0o700).create(directory) {
-        Err(problem) if problem.kind() != io::ErrorKind::AlreadyExists => return Err(problem.into()),
+        Err(problem) if problem.kind() != io::ErrorKind::AlreadyExists => {
+            return Err(problem.into());
+        }
         _ => (),
     }
     let uid = rustix::process::geteuid().as_raw();

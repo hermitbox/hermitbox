@@ -40,7 +40,12 @@ import {
   tunnelEvidence,
   wait,
 } from './hetzner-evidence.ts'
-import { agentEvidence, forwardAgent, startRunnerEdge, tunnelMaster } from './hetzner-tunnel.ts'
+import {
+  agentEvidence,
+  forwardAgent,
+  startRunnerEdge,
+  tunnelMaster,
+} from './hetzner-tunnel.ts'
 import { createTestBucket } from './test-bucket.ts'
 
 type Created<P extends keyof paths> = paths[P] extends {
@@ -49,20 +54,30 @@ type Created<P extends keyof paths> = paths[P] extends {
   ? R
   : never
 const token = process.env.HERMITBOX_HETZNER_TOKEN
-if (!token) console.info('SKIP Hetzner live test: HERMITBOX_HETZNER_TOKEN is absent')
+if (!token)
+  console.info('SKIP Hetzner live test: HERMITBOX_HETZNER_TOKEN is absent')
 describe.skipIf(!token)('Hetzner live provider', () => {
   test(
     'CLI rents, enrolls, places and returns one host',
     async () => {
       const dir = mkdtempSync(`${tmpdir()}/hermitbox-hcloud-`),
         name = `hermitbox-e2e-${crypto.randomUUID().slice(0, 8)}`
-      const api = new ProviderClient('https://api.hetzner.cloud/v1', token ?? '')
+      const api = new ProviderClient(
+        'https://api.hetzner.cloud/v1',
+        token ?? '',
+      )
       const fresh = await freshDatabase(),
         pems = await FleetCa.generate(name)
-      let control: Awaited<ReturnType<typeof startControl>> | undefined, tunnel: Bun.Subprocess | undefined
-      let edge: Awaited<ReturnType<typeof startRunnerEdge>> | undefined, sandbox: string | undefined
-      let network: number | undefined, firewall: number | undefined, sshKey: number | undefined
-      let acquisition: string | undefined, serverId: string | undefined, ip: string | undefined
+      let control: Awaited<ReturnType<typeof startControl>> | undefined,
+        tunnel: Bun.Subprocess | undefined
+      let edge: Awaited<ReturnType<typeof startRunnerEdge>> | undefined,
+        sandbox: string | undefined
+      let network: number | undefined,
+        firewall: number | undefined,
+        sshKey: number | undefined
+      let acquisition: string | undefined,
+        serverId: string | undefined,
+        ip: string | undefined
       let provider: HetznerProvider | undefined,
         failed = false,
         failure: unknown
@@ -83,22 +98,53 @@ describe.skipIf(!token)('Hetzner live provider', () => {
       ]
       try {
         for (const key of ['client', 'host'])
-          execFileSync('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-C', name, '-f', `${dir}/${key}`])
-        const runnerIp = (await (await fetch('https://api.ipify.org')).text()).trim()
-        if (!/^\d+\.\d+\.\d+\.\d+$/.test(runnerIp)) throw new Error('CI public IPv4 unavailable')
+          execFileSync('ssh-keygen', [
+            '-q',
+            '-t',
+            'ed25519',
+            '-N',
+            '',
+            '-C',
+            name,
+            '-f',
+            `${dir}/${key}`,
+          ])
+        const runnerIp = (
+          await (await fetch('https://api.ipify.org')).text()
+        ).trim()
+        if (!/^\d+\.\d+\.\d+\.\d+$/.test(runnerIp))
+          throw new Error('CI public IPv4 unavailable')
         progress('runner address', runnerIp)
         const n = await api.request<Created<'/networks'>>('/networks', 'POST', {
           name,
           ip_range: '10.83.0.0/16',
-          subnets: [{ type: 'cloud', ip_range: '10.83.1.0/24', network_zone: 'eu-central' }],
+          subnets: [
+            {
+              type: 'cloud',
+              ip_range: '10.83.1.0/24',
+              network_zone: 'eu-central',
+            },
+          ],
         })
         if (!n.network) throw new Error('Network creation did not return an id')
         network = n.network.id
-        const f = await api.request<Created<'/firewalls'>>('/firewalls', 'POST', {
-          name,
-          rules: [{ direction: 'in', protocol: 'tcp', port: '22', source_ips: [`${runnerIp}/32`] }],
-        })
-        if (!f.firewall) throw new Error('Firewall creation did not return an id')
+        const f = await api.request<Created<'/firewalls'>>(
+          '/firewalls',
+          'POST',
+          {
+            name,
+            rules: [
+              {
+                direction: 'in',
+                protocol: 'tcp',
+                port: '22',
+                source_ips: [`${runnerIp}/32`],
+              },
+            ],
+          },
+        )
+        if (!f.firewall)
+          throw new Error('Firewall creation did not return an id')
         firewall = f.firewall.id
         const k = await api.request<Created<'/ssh_keys'>>('/ssh_keys', 'POST', {
           name,
@@ -148,7 +194,12 @@ describe.skipIf(!token)('Hetzner live provider', () => {
             S3_SECRET_KEY: s3.secretAccessKey,
           })
         control = await startControl(
-          { ...config, operatorListen: '127.0.0.1:0', apiListen: '127.0.0.1:0', heartbeatSeconds: 1 },
+          {
+            ...config,
+            operatorListen: '127.0.0.1:0',
+            apiListen: '127.0.0.1:0',
+            heartbeatSeconds: 1,
+          },
           { providers: new Map([['hetzner', provider]]) },
         )
         const current = control
@@ -172,7 +223,11 @@ describe.skipIf(!token)('Hetzner live provider', () => {
           return JSON.parse(output)
         }
         const catalog = await cli(['shapes', region, '--provider', 'hetzner'])
-        const shape = smallestShape(catalog.shapes, { memoryMb: 128, cpuMillis: 32, diskGb: 1 })
+        const shape = smallestShape(catalog.shapes, {
+          memoryMb: 128,
+          cpuMillis: 32,
+          diskGb: 1,
+        })
         if (!shape) throw new Error('No fitting x86 server available')
         const made = await cli([
           'acquire',
@@ -207,17 +262,29 @@ describe.skipIf(!token)('Hetzner live provider', () => {
           paths['/servers/{id}']['get']['responses'][200]['content']['application/json']
         >(`/servers/${serverId}`)
         ip = server.server?.public_net.ipv4?.ip
-        if (!ip) throw new Error(`Server ${serverId} has no public IPv4 for SSH`)
+        if (!ip)
+          throw new Error(`Server ${serverId} has no public IPv4 for SSH`)
         const address = ip
-        progress('server', `${serverId} at ${address}, status ${server.server?.status}`)
-        writeFileSync(`${dir}/known_hosts`, `${address} ${hostPublic}\n`, { mode: 0o600 })
+        progress(
+          'server',
+          `${serverId} at ${address}, status ${server.server?.status}`,
+        )
+        writeFileSync(`${dir}/known_hosts`, `${address} ${hostPublic}\n`, {
+          mode: 0o600,
+        })
         let sshSaid = ''
         // StrictHostKeyChecking passes only once user_data has installed the host key, just before the join loop.
         await wait(
           'SSH',
           async () => {
-            const p = Bun.spawn([...ssh, `root@${address}`, 'true'], { stdout: 'ignore', stderr: 'pipe' })
-            const [code, said] = await Promise.all([p.exited, new Response(p.stderr).text()])
+            const p = Bun.spawn([...ssh, `root@${address}`, 'true'], {
+              stdout: 'ignore',
+              stderr: 'pipe',
+            })
+            const [code, said] = await Promise.all([
+              p.exited,
+              new Response(p.stderr).text(),
+            ])
             sshSaid = said.trim().split('\n').at(-1) ?? ''
             return code === 0 ? true : null
           },
@@ -253,7 +320,9 @@ describe.skipIf(!token)('Hetzner live provider', () => {
           'first healthy heartbeat',
           async () => {
             if (opened.exitCode !== null)
-              throw new Error(`The SSH tunnel exited ${opened.exitCode} before the box joined`)
+              throw new Error(
+                `The SSH tunnel exited ${opened.exitCode} before the box joined`,
+              )
             const a = await observe()
             return a.ready_at && a.node_id ? a : null
           },
@@ -265,9 +334,16 @@ describe.skipIf(!token)('Hetzner live provider', () => {
           sql`SELECT extract(epoch FROM ready_at-requested_at)::float8 AS seconds FROM provider_acquisitions WHERE id=${made.id}`,
         )
         console.info(
-          JSON.stringify({ provider: 'hetzner', n: 1, acquireToHealthySeconds: measurement?.seconds }),
+          JSON.stringify({
+            provider: 'hetzner',
+            n: 1,
+            acquireToHealthySeconds: measurement?.seconds,
+          }),
         )
-        progress('healthy', `node ${joined.node_id} after ${measurement?.seconds} s from request`)
+        progress(
+          'healthy',
+          `node ${joined.node_id} after ${measurement?.seconds} s from request`,
+        )
         await current.runtime.refreshRegistry()
         const key = await createKey(current.db, 'default', 'provider-e2e'),
           sdk = new Transport({ url: current.apiUrl, key: key.key })
@@ -278,7 +354,11 @@ describe.skipIf(!token)('Hetzner live provider', () => {
             region,
             image: 'alpine:3.22',
             resources: { memoryMb: 128 },
-            entrypoint: ['sh', '-c', 'trap "exit 0" TERM; while :; do sleep 1; done'],
+            entrypoint: [
+              'sh',
+              '-c',
+              'trap "exit 0" TERM; while :; do sleep 1; done',
+            ],
           },
           crypto.randomUUID(),
         )
@@ -297,13 +377,25 @@ describe.skipIf(!token)('Hetzner live provider', () => {
                 ),
               ),
             ),
-          ).toContainEqual(expect.objectContaining({ type: 'stdout', data: 'provider-live\n' }))
+          ).toContainEqual(
+            expect.objectContaining({
+              type: 'stdout',
+              data: 'provider-live\n',
+            }),
+          )
           progress('exec answered', box.id)
         } finally {
-          await sdk.request<{ existed: boolean }>(`/v1/sandboxes/${encodeURIComponent(box.id)}`, 'DELETE')
+          await sdk.request<{ existed: boolean }>(
+            `/v1/sandboxes/${encodeURIComponent(box.id)}`,
+            'DELETE',
+          )
         }
-        expect((await cli(['release', joined.node_id ?? ''])).state).toBe('released')
-        expect((await rentedFrom.list()).some((h) => h.id === serverId)).toBe(false)
+        expect((await cli(['release', joined.node_id ?? ''])).state).toBe(
+          'released',
+        )
+        expect((await rentedFrom.list()).some((h) => h.id === serverId)).toBe(
+          false,
+        )
         progress('released', `node ${joined.node_id}, server ${serverId}`)
         serverId = undefined
       } catch (error) {
@@ -322,7 +414,9 @@ describe.skipIf(!token)('Hetzner live provider', () => {
           await agentEvidence(control, sandbox).catch((e) =>
             console.error('CONTROL agent route unavailable:', e),
           )
-        console.error('CONTROL logs to this process, so its lines, if any, are above')
+        console.error(
+          'CONTROL logs to this process, so its lines, if any, are above',
+        )
       }
       // Only test-created resources are removed. A failed bootstrap must not leak a paid server.
       const cleanup: unknown[] = []
@@ -335,13 +429,19 @@ describe.skipIf(!token)('Hetzner live provider', () => {
         }
       }
       await step('finding the server', async () => {
-        if (control && acquisition) serverId ??= (await control.hosts.record(acquisition)).host?.id
+        if (control && acquisition)
+          serverId ??= (await control.hosts.record(acquisition)).host?.id
         // A create whose answer was lost leaves no host on the record, only the labelled server.
         if (provider && acquisition && !serverId)
-          serverId = (await provider.list()).find((h) => h.requestKey === acquisition)?.id
+          serverId = (await provider.list()).find(
+            (h) => h.requestKey === acquisition,
+          )?.id
       })
       const rented = serverId
-      if (rented) await step(`deleting server ${rented} (delete it by hand)`, () => deleteServer(api, rented))
+      if (rented)
+        await step(`deleting server ${rented} (delete it by hand)`, () =>
+          deleteServer(api, rented),
+        )
       await step('closing the tunnel', async () => {
         tunnel?.kill()
         await tunnel?.exited
@@ -363,7 +463,11 @@ describe.skipIf(!token)('Hetzner live provider', () => {
           `${said(failure)} (cleanup also failed: ${cleanup.map(said).join('; ')})`,
         )
       if (failed) throw failure
-      if (cleanup.length) throw new AggregateError(cleanup, `Cleanup failed: ${cleanup.map(said).join('; ')}`)
+      if (cleanup.length)
+        throw new AggregateError(
+          cleanup,
+          `Cleanup failed: ${cleanup.map(said).join('; ')}`,
+        )
     },
     20 * MINUTE_MS,
   )

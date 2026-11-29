@@ -4,10 +4,13 @@
 use super::*;
 
 pub(super) async fn start(runtime: &DockerRuntime, name: &str) -> Result<(), RuntimeError> {
-    let id = quick("inspect start identity", runtime.docker()?.inspect_container(name, None))
-        .await?
-        .id
-        .ok_or_else(|| RuntimeError::Other("start target has no immutable identity".into()))?;
+    let id = quick(
+        "inspect start identity",
+        runtime.docker()?.inspect_container(name, None),
+    )
+    .await?
+    .id
+    .ok_or_else(|| RuntimeError::Other("start target has no immutable identity".into()))?;
     let generation = runtime.starts.lock(&id).await;
     let name = id.as_str();
     if runtime.oci_runtime.is_some() || runtime.journal_context().is_some() {
@@ -29,7 +32,9 @@ pub(super) async fn start(runtime: &DockerRuntime, name: &str) -> Result<(), Run
 
 /// A read-only look at whether this backend's container is running: no relay is touched.
 async fn running(runtime: &DockerRuntime, name: &str) -> bool {
-    let Ok(docker) = runtime.docker() else { return false };
+    let Ok(docker) = runtime.docker() else {
+        return false;
+    };
     matches!(
         quick("confirm start", docker.inspect_container(name, None)).await,
         Ok(info) if gvisor::owns_container(runtime.oci_runtime, &info)
@@ -38,7 +43,11 @@ async fn running(runtime: &DockerRuntime, name: &str) -> bool {
 }
 
 async fn journal_start(runtime: &DockerRuntime, name: &str) -> Result<(), RuntimeError> {
-    let before = quick("inspect Docker start owner", runtime.docker()?.inspect_container(name, None)).await?;
+    let before = quick(
+        "inspect Docker start owner",
+        runtime.docker()?.inspect_container(name, None),
+    )
+    .await?;
     if !gvisor::owns_container(runtime.oci_runtime, &before) {
         return Err(RuntimeError::NotFound(name.into()));
     }
@@ -54,13 +63,20 @@ async fn journal_start(runtime: &DockerRuntime, name: &str) -> Result<(), Runtim
     }
     // Names can be replaced between inspection and mutation. Start only the immutable ID.
     let result = quick("start", runtime.docker()?.start_container(&before.id, None)).await;
-    let actual = quick("confirm Docker start owner", runtime.docker()?.inspect_container(&before.id, None)).await?;
+    let actual = quick(
+        "confirm Docker start owner",
+        runtime.docker()?.inspect_container(&before.id, None),
+    )
+    .await?;
     let actual = info_from(actual);
     if actual.id != before.id {
         return Err(oom_journal::failure("Docker start owner changed"));
     }
     if let (Some(context), Some(held)) = (runtime.journal_context(), &mut capture)
-        && context.finish(runtime, held, &before, &actual, &result).await.is_err()
+        && context
+            .finish(runtime, held, &before, &actual, &result)
+            .await
+            .is_err()
     {
         tracing::debug!("native journal scope invocation is unknown");
     }
@@ -138,13 +154,23 @@ mod tests {
             let generation = runtime.starts.lock(ID).await;
             let starting = runtime.clone();
             let mut started = tokio::spawn(async move { starting.start("owned").await });
-            tokio::time::timeout(crate::runtime::ENGINE_PROBE_TIMEOUT, seen.notified()).await.unwrap();
+            tokio::time::timeout(crate::runtime::ENGINE_PROBE_TIMEOUT, seen.notified())
+                .await
+                .unwrap();
             // The owned local transport is live, but a held generation must keep the
             // actual start pending rather than merely serialize another lock helper.
-            assert!(tokio::time::timeout(Duration::from_millis(200), &mut started).await.is_err());
+            assert!(
+                tokio::time::timeout(Duration::from_millis(200), &mut started)
+                    .await
+                    .is_err()
+            );
             assert_eq!(mutations.load(Ordering::SeqCst), 0);
             drop(generation);
-            tokio::time::timeout(crate::runtime::ENGINE_PROBE_TIMEOUT, started).await.unwrap().unwrap().unwrap();
+            tokio::time::timeout(crate::runtime::ENGINE_PROBE_TIMEOUT, started)
+                .await
+                .unwrap()
+                .unwrap()
+                .unwrap();
             assert_eq!(mutations.load(Ordering::SeqCst), 1);
             server.abort();
         }
@@ -168,8 +194,15 @@ mod tests {
         let starts = Arc::new(AtomicUsize::new(0));
         let probes = Arc::new(AtomicUsize::new(0));
         let confirmations = Arc::new(AtomicUsize::new(0));
-        let observed = (kills.clone(), starts.clone(), probes.clone(), confirmations.clone());
-        let timestamp = OffsetDateTime::now_utc().format(&time::format_description::well_known::Rfc3339).unwrap();
+        let observed = (
+            kills.clone(),
+            starts.clone(),
+            probes.clone(),
+            confirmations.clone(),
+        );
+        let timestamp = OffsetDateTime::now_utc()
+            .format(&time::format_description::well_known::Rfc3339)
+            .unwrap();
         let bindings = serde_json::to_string(&vec![crate::runtime::PortBinding {
             container_port: 8080,
             host_port: 0,
@@ -217,17 +250,39 @@ mod tests {
         }));
         let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
         let runtime = DockerRuntime::new(&path).unwrap();
-        *runtime.info.lock().unwrap() = Some(RuntimeInfo { rootless: true, ..Default::default() });
+        *runtime.info.lock().unwrap() = Some(RuntimeInfo {
+            rootless: true,
+            ..Default::default()
+        });
         let error = tokio::time::timeout(Duration::from_secs(2), runtime.start("owned"))
             .await
             .expect("adoption must not wait on its own start lock")
             .unwrap_err();
-        assert_eq!(starts.load(Ordering::SeqCst), 1, "never repeat a start mutation");
-        assert_eq!(kills.load(Ordering::SeqCst), 1, "retire the abandoned generation exactly once");
-        assert_eq!(confirmations.load(Ordering::SeqCst), 1, "the mock observed the post-kill read");
+        assert_eq!(
+            starts.load(Ordering::SeqCst),
+            1,
+            "never repeat a start mutation"
+        );
+        assert_eq!(
+            kills.load(Ordering::SeqCst),
+            1,
+            "retire the abandoned generation exactly once"
+        );
+        assert_eq!(
+            confirmations.load(Ordering::SeqCst),
+            1,
+            "the mock observed the post-kill read"
+        );
         assert!(matches!(&error, RuntimeError::Unavailable(_)), "{error}");
-        let expected = if confirmed { "old container start was retired" } else { "could not be confirmed" };
-        assert!(error.to_string().contains(expected), "Expected {expected:?}, got {error}");
+        let expected = if confirmed {
+            "old container start was retired"
+        } else {
+            "could not be confirmed"
+        };
+        assert!(
+            error.to_string().contains(expected),
+            "Expected {expected:?}, got {error}"
+        );
         server.abort();
     }
 }

@@ -7,7 +7,13 @@ import { SECOND_MS } from '../../src/durations.ts'
 import { answered } from '../../src/registry.ts'
 import { jsonb, one, rows } from '../../src/sql.ts'
 import type { WorkloadView } from '../../src/wire.ts'
-import { enrollNode, freshDatabase, hasDatabase, report, testCa } from '../nodes.ts'
+import {
+  enrollNode,
+  freshDatabase,
+  hasDatabase,
+  report,
+  testCa,
+} from '../nodes.ts'
 
 let db: Db
 let drop: (() => Promise<void>) | undefined
@@ -22,7 +28,10 @@ describe.skipIf(!hasDatabase)('power answer lock ordering', () => {
   test('a first answer waits for the node before reserving an observation', async () => {
     const node = await enrollNode(db, await testCa(), 'answer-lock-order')
     const workload = 'first-answer-lock'
-    const old = report(workload, 7, { state: 'stopped', changedAt: '2026-01-01T00:00:00Z' })
+    const old = report(workload, 7, {
+      state: 'stopped',
+      changedAt: '2026-01-01T00:00:00Z',
+    })
     const view: WorkloadView = {
       ...old,
       state: 'running',
@@ -44,10 +53,15 @@ describe.skipIf(!hasDatabase)('power answer lock ordering', () => {
     try {
       await db.transaction(async (beat) => {
         // The heartbeat already owns this node while preparing its whole observation batch.
-        await beat.execute(sql`SELECT id FROM fleet_nodes WHERE id = ${node.id} FOR UPDATE`)
+        await beat.execute(
+          sql`SELECT id FROM fleet_nodes WHERE id = ${node.id} FOR UPDATE`,
+        )
         answering = db
           .transaction(async (answer) => {
-            const pid = await one<{ pid: number }>(answer, sql`SELECT pg_backend_pid() AS pid`)
+            const pid = await one<{ pid: number }>(
+              answer,
+              sql`SELECT pg_backend_pid() AS pid`,
+            )
             if (!pid) throw new Error('Missing answer connection')
             connected.resolve(pid.pid)
             return answered(answer, node.id, view)
@@ -65,7 +79,8 @@ describe.skipIf(!hasDatabase)('power answer lock ordering', () => {
             sql`SELECT wait_event_type = 'Lock' AS waiting FROM pg_stat_activity WHERE pid = ${pid}`,
           )
           if (blocked?.waiting) break
-          if (Date.now() >= deadline) throw new Error('Answer never waited for the held node')
+          if (Date.now() >= deadline)
+            throw new Error('Answer never waited for the held node')
           await Bun.sleep(SECOND_MS / 1000)
         }
         // As in heartbeat(), insert the first report while the node lock remains held.
@@ -79,8 +94,11 @@ describe.skipIf(!hasDatabase)('power answer lock ordering', () => {
     }
     if (result && 'error' in result) throw result.error
     expect(result).toEqual({ value: true })
-    expect(await rows(db, sql`SELECT state FROM fleet_observations WHERE workload = ${workload}`)).toEqual([
-      { state: 'running' },
-    ])
+    expect(
+      await rows(
+        db,
+        sql`SELECT state FROM fleet_observations WHERE workload = ${workload}`,
+      ),
+    ).toEqual([{ state: 'running' }])
   })
 })

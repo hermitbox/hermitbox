@@ -8,7 +8,9 @@ import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import type { deployment } from './deployment.ts'
 
-export function deploymentDiagnostics(d: Awaited<ReturnType<typeof deployment>>) {
+export function deploymentDiagnostics(
+  d: Awaited<ReturnType<typeof deployment>>,
+) {
   for (const { path } of d.children) {
     const log = readFileSync(join(dirname(path), 'hermitboxd.log'), 'utf8')
     console.error(
@@ -45,7 +47,10 @@ export function rivetDiagnostics() {
   try {
     const secrets = Object.entries(process.env)
       .filter(
-        ([key, value]) => /TOKEN|KEY|SECRET|PASSWORD|DATABASE_URL/i.test(key) && value && value.length >= 8,
+        ([key, value]) =>
+          /TOKEN|KEY|SECRET|PASSWORD|DATABASE_URL/i.test(key) &&
+          value &&
+          value.length >= 8,
       )
       .map(([, value]) => value as string)
     for (const name of readdirSync(directory)
@@ -56,10 +61,14 @@ export function rivetDiagnostics() {
         .filter((line) => /error|panic|failed/i.test(line))
         .slice(-30)
         .join('\n')
-      for (const secret of secrets) lines = lines.replaceAll(secret, '[redacted]')
+      for (const secret of secrets)
+        lines = lines.replaceAll(secret, '[redacted]')
       console.error('RIVET_ENGINE_FAILURE', lines)
     }
   } catch (error) {
-    console.error('RIVET_ENGINE_DIAGNOSTICS', error instanceof Error ? error.name : 'Unavailable')
+    console.error(
+      'RIVET_ENGINE_DIAGNOSTICS',
+      error instanceof Error ? error.name : 'Unavailable',
+    )
   }
 }

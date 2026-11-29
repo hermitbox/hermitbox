@@ -7,7 +7,10 @@ import { request } from 'node:https'
 import { type AddressInfo, connect } from 'node:net'
 import { startEdge } from '../../edge/src/agent.ts'
 import { edgeConfig } from '../../edge/src/config.ts'
-import { type Sandbox as SandboxView, Transport } from '../../sdk/typescript/src/transport.ts'
+import {
+  type Sandbox as SandboxView,
+  Transport,
+} from '../../sdk/typescript/src/transport.ts'
 import { MINUTE_MS } from '../src/durations.ts'
 import { deployment, ready } from './deployment.ts'
 import { until } from './waits.ts'
@@ -36,7 +39,8 @@ describe.skipIf(!ready)('edge through a real hermitboxd', () => {
     await edge?.stop()
     await d?.close()
   })
-  const port = (key: string) => (edge.listeners.get(key)?.address() as AddressInfo).port
+  const port = (key: string) =>
+    (edge.listeners.get(key)!.address() as AddressInfo).port
   test(
     'HTTP requests replay after CLI sleep, and a higher route epoch closes the old connection',
     async () => {
@@ -56,45 +60,64 @@ describe.skipIf(!ready)('edge through a real hermitboxd', () => {
         crypto.randomUUID(),
       )
       try {
-        await until('edge holds HTTP', async () => edge.table.held.get(`${made.id}:http`))
+        await until('edge holds HTTP', async () =>
+          edge.table.held.get(`${made.id}:http`),
+        )
         const call = () =>
           fetch(`http://127.0.0.1:${port('http:80')}/`, {
             headers: { host: `${made.id}.hermitbox.test` },
           }).then((r) => r.text())
         expect((await call()).trim()).toBe('hello')
-        const command = Bun.spawn(['bun', 'cli/src/main.ts', 'sandbox', 'sleep', made.id], {
-          env: d.env,
-          stdout: 'ignore',
-          stderr: 'pipe',
-        })
+        const command = Bun.spawn(
+          ['bun', 'cli/src/main.ts', 'sandbox', 'sleep', made.id],
+          {
+            env: d.env,
+            stdout: 'ignore',
+            stderr: 'pipe',
+          },
+        )
         expect(await command.exited).toBe(0)
         await until(
           'edge holds asleep',
-          async () => edge.table.held.get(`${made.id}:http`)?.state === 'asleep',
+          async () =>
+            edge.table.held.get(`${made.id}:http`)?.state === 'asleep',
         )
         expect((await call()).trim()).toBe('hello')
         console.log('HTTP request woke the sandbox and completed')
         const socket = connect({ host: '127.0.0.1', port: port('http:80') })
         socket.on('error', () => {})
         // Leave a large response unread so backpressure keeps the relay live until the epoch changes.
-        socket.write(`GET /hold HTTP/1.1\r\nHost: ${made.id}.hermitbox.test\r\n\r\n`)
+        socket.write(
+          `GET /hold HTTP/1.1\r\nHost: ${made.id}.hermitbox.test\r\n\r\n`,
+        )
         await until('spliced connection', async () =>
           [...edge.table.connections].find((c) => c.sandbox === made.id),
         )
         const route = edge.table.held.get(`${made.id}:http`)
         if (!route) throw new Error('Missing route')
-        const closed = new Promise<void>((resolve) => socket.once('close', () => resolve()))
+        const closed = new Promise<void>((resolve) =>
+          socket.once('close', () => resolve()),
+        )
         edge.table.apply({
           routes: [...edge.table.held.values()].map((r) =>
-            r.id === route.id ? { ...r, epoch: r.epoch + 1, destination: '127.0.0.1:1' } : r,
+            r.id === route.id
+              ? { ...r, epoch: r.epoch + 1, destination: '127.0.0.1:1' }
+              : r,
           ),
         })
         // Drain bytes already queued on the paused client so Node can observe the peer's FIN.
         socket.resume()
         await closed
-        expect([...edge.table.connections].some((connection) => connection.sandbox === made.id)).toBe(false)
+        expect(
+          [...edge.table.connections].some(
+            (connection) => connection.sandbox === made.id,
+          ),
+        ).toBe(false)
       } finally {
-        await client.request<{ existed: boolean }>(`/v1/sandboxes/${encodeURIComponent(made.id)}`, 'DELETE')
+        await client.request<{ existed: boolean }>(
+          `/v1/sandboxes/${encodeURIComponent(made.id)}`,
+          'DELETE',
+        )
       }
     },
     2 * MINUTE_MS,
@@ -120,7 +143,15 @@ describe.skipIf(!ready)('edge through a real hermitboxd', () => {
             KEY: Buffer.from(identity.keyPem).toString('base64'),
           },
           resources: { memoryMb: 128 },
-          ports: [{ name: 'tls', port: 8080, audience: 'public', front: 'tls', alias }],
+          ports: [
+            {
+              name: 'tls',
+              port: 8080,
+              audience: 'public',
+              front: 'tls',
+              alias,
+            },
+          ],
         },
         crypto.randomUUID(),
       )
@@ -146,7 +177,9 @@ describe.skipIf(!ready)('edge through a real hermitboxd', () => {
           req.end()
         })
       try {
-        await until('edge holds TLS', async () => edge.table.held.get(`${made.id}:tls`))
+        await until('edge holds TLS', async () =>
+          edge.table.held.get(`${made.id}:tls`),
+        )
         expect(await call()).toContain('s_server')
         await client.request<{ sandbox: SandboxView; tier?: string }>(
           `/v1/sandboxes/${encodeURIComponent(made.id)}/${'sleep'}`,
@@ -157,9 +190,14 @@ describe.skipIf(!ready)('edge through a real hermitboxd', () => {
           async () => edge.table.held.get(`${made.id}:tls`)?.state === 'asleep',
         )
         expect(await call()).toContain('s_server')
-        console.log('HTTPS request woke the sandbox and completed with the test CA')
+        console.log(
+          'HTTPS request woke the sandbox and completed with the test CA',
+        )
       } finally {
-        await client.request<{ existed: boolean }>(`/v1/sandboxes/${encodeURIComponent(made.id)}`, 'DELETE')
+        await client.request<{ existed: boolean }>(
+          `/v1/sandboxes/${encodeURIComponent(made.id)}`,
+          'DELETE',
+        )
       }
     },
     2 * MINUTE_MS,

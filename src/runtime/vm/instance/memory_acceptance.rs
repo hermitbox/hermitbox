@@ -36,13 +36,19 @@ done"#;
 /// Only a complete acknowledgement for this request proves its sample was drawn after the request.
 fn requested_sample<'a>(response: &'a str, request: &str) -> Option<&'a str> {
     let (seen, value) = response.trim().split_once(' ')?;
-    (seen == request && value.len() == 32 && value.bytes().all(|byte| byte.is_ascii_hexdigit())).then_some(value)
+    (seen == request && value.len() == 32 && value.bytes().all(|byte| byte.is_ascii_hexdigit()))
+        .then_some(value)
 }
 
 /// Ask only after wake readiness, so matching bytes cannot have been drawn before the restore.
 async fn fresh_sample(runtime: &VmRuntime, id: &str) -> String {
     let request = uuid::Uuid::new_v4().simple().to_string();
-    exec(runtime, id, &format!("printf '%s' {request} > /tmp/sample-request")).await;
+    exec(
+        runtime,
+        id,
+        &format!("printf '%s' {request} > /tmp/sample-request"),
+    )
+    .await;
     tokio::time::timeout(Duration::from_secs(5), async {
         loop {
             let response = read(runtime, id, "cat /tmp/sample-response 2>/dev/null || true").await;
@@ -111,9 +117,9 @@ fi
     )
     .unwrap();
     fs::set_permissions(&head, fs::Permissions::from_mode(0o700)).unwrap();
-    let paths = std::env::join_paths(
-        std::iter::once(root.join("bin")).chain(std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())),
-    )
+    let paths = std::env::join_paths(std::iter::once(root.join("bin")).chain(
+        std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()),
+    ))
     .unwrap();
     let script = SAMPLER
         .replace("/tmp/", &format!("{}/tmp/", root.display()))
@@ -141,8 +147,14 @@ fi
         "A buffered draw must not answer a request received after that draw began"
     );
     let buffered = hex::encode(b"0123456789abcdef");
-    assert_eq!(requested_sample(&response, "before-request"), Some(buffered.as_str()));
-    assert_eq!(fs::read_to_string(root.join("data/random")).unwrap(), format!("{buffered}\n"));
+    assert_eq!(
+        requested_sample(&response, "before-request"),
+        Some(buffered.as_str())
+    );
+    assert_eq!(
+        fs::read_to_string(root.join("data/random")).unwrap(),
+        format!("{buffered}\n")
+    );
     fs::remove_file(root.join("fresh-held")).unwrap();
     let fresh = tokio::time::timeout(Duration::from_secs(5), async {
         loop {
@@ -164,19 +176,37 @@ fn percentile(samples: &mut [f64], fraction: f64) -> f64 {
 }
 
 async fn counter(runtime: &VmRuntime, id: &str) -> u64 {
-    String::from_utf8(exec(runtime, id, "cat /tmp/counter").await).unwrap().trim().parse().unwrap()
+    String::from_utf8(exec(runtime, id, "cat /tmp/counter").await)
+        .unwrap()
+        .trim()
+        .parse()
+        .unwrap()
 }
 
 async fn process(runtime: &VmRuntime, id: &str) -> String {
     // proc_pid_stat(5): field 22 is the process's start time since boot.
-    String::from_utf8(exec(runtime, id, "p=$(cat /tmp/pid); echo $p $(cut -d' ' -f22 /proc/$p/stat)").await).unwrap()
+    String::from_utf8(
+        exec(
+            runtime,
+            id,
+            "p=$(cat /tmp/pid); echo $p $(cut -d' ' -f22 /proc/$p/stat)",
+        )
+        .await,
+    )
+    .unwrap()
 }
 
 /// The redacted monitor output this test's guests left (diagnostics.rs), into the job's log.
 fn monitor_output(since: std::time::SystemTime) {
-    let Some(directory) = std::env::var_os("HERMITBOX_VM_RUNTIME_DIAGNOSTICS") else { return };
+    let Some(directory) = std::env::var_os("HERMITBOX_VM_RUNTIME_DIAGNOSTICS") else {
+        return;
+    };
     for entry in fs::read_dir(directory).into_iter().flatten().flatten() {
-        if entry.metadata().and_then(|info| info.modified()).is_ok_and(|modified| modified >= since) {
+        if entry
+            .metadata()
+            .and_then(|info| info.modified())
+            .is_ok_and(|modified| modified >= since)
+        {
             eprintln!(
                 "VM monitor output {}:\n{}",
                 entry.path().display(),
@@ -190,13 +220,33 @@ fn monitor_output(since: std::time::SystemTime) {
 async fn cold_boot_after(runtime: &VmRuntime, id: &str, refused: Result<(), RuntimeError>) {
     let problem = refused.expect_err("This wake must not restore memory");
     eprintln!("VM memory wake refused as expected: {problem}");
-    assert!(!problem.is_unavailable(), "A refused restore must leave the node free to boot the disk");
-    assert_ne!(runtime.inspect(id).await.unwrap().unwrap().status, ContainerStatus::Paused);
+    assert!(
+        !problem.is_unavailable(),
+        "A refused restore must leave the node free to boot the disk"
+    );
+    assert_ne!(
+        runtime.inspect(id).await.unwrap().unwrap().status,
+        ContainerStatus::Paused
+    );
     runtime.kill(id).await.unwrap();
     runtime.start(id).await.unwrap();
-    assert_eq!(runtime.inspect(id).await.unwrap().unwrap().status, ContainerStatus::Running);
-    assert_eq!(exec(runtime, id, "cat /data/durable").await, b"written before sleeping");
-    assert_eq!(exec(runtime, id, "test -e /tmp/marker && echo memory || echo cold").await, b"cold\n");
+    assert_eq!(
+        runtime.inspect(id).await.unwrap().unwrap().status,
+        ContainerStatus::Running
+    );
+    assert_eq!(
+        exec(runtime, id, "cat /data/durable").await,
+        b"written before sleeping"
+    );
+    assert_eq!(
+        exec(
+            runtime,
+            id,
+            "test -e /tmp/marker && echo memory || echo cold"
+        )
+        .await,
+        b"cold\n"
+    );
 }
 
 #[tokio::test]
@@ -213,7 +263,10 @@ async fn actual_memory_sleep_keeps_a_running_process_and_falls_back_to_its_disk(
         image_timeout: Duration::from_secs(120),
     };
     let runtime = VmRuntime::new(temporary.path(), settings).await.unwrap();
-    assert!(!runtime.info().await.unwrap().memory_sleep, "Memory sleep is off until its start test passes");
+    assert!(
+        !runtime.info().await.unwrap().memory_sleep,
+        "Memory sleep is off until its start test passes"
+    );
     let since = std::time::SystemTime::now();
     runtime.probe_memory_sleep_in_background();
     let deadline = tokio::time::Instant::now() + Duration::from_secs(120);
@@ -223,11 +276,16 @@ async fn actual_memory_sleep_keeps_a_running_process_and_falls_back_to_its_disk(
             monitor_output(since);
             panic!("The restore test failed: {outcome:?}");
         }
-        assert!(tokio::time::Instant::now() < deadline, "The restore test did not finish");
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "The restore test did not finish"
+        );
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
-    let inputs: Vec<serde_json::Value> =
-        serde_json::from_str(include_str!("../../../../templates/vm-tools/image-inputs.json")).unwrap();
+    let inputs: Vec<serde_json::Value> = serde_json::from_str(include_str!(
+        "../../../../templates/vm-tools/image-inputs.json"
+    ))
+    .unwrap();
     let data = temporary.path().join("data");
     directory(&data).unwrap();
     let mut original = spec(&data, inputs[0]["reference"].as_str().unwrap());
@@ -246,19 +304,35 @@ async fn actual_memory_sleep_keeps_a_running_process_and_falls_back_to_its_disk(
         let started = std::time::Instant::now();
         runtime.pause(&id).await.unwrap();
         sleeps.push(started.elapsed().as_secs_f64() * 1000.0);
-        assert_eq!(runtime.inspect(&id).await.unwrap().unwrap().status, ContainerStatus::Paused);
+        assert_eq!(
+            runtime.inspect(&id).await.unwrap().unwrap().status,
+            ContainerStatus::Paused
+        );
         let started = std::time::Instant::now();
         runtime.unpause(&id).await.unwrap();
         wakes.push(started.elapsed().as_secs_f64() * 1000.0);
-        assert_eq!(runtime.inspect(&id).await.unwrap().unwrap().status, ContainerStatus::Running);
-        assert_eq!(process(&runtime, &id).await, running, "Sample {sample}: the same process runs on");
+        assert_eq!(
+            runtime.inspect(&id).await.unwrap().unwrap().status,
+            ContainerStatus::Running
+        );
+        assert_eq!(
+            process(&runtime, &id).await,
+            running,
+            "Sample {sample}: the same process runs on"
+        );
         assert_eq!(exec(&runtime, &id, "cat /tmp/marker").await, b"kept");
         tokio::time::sleep(Duration::from_millis(200)).await;
         let after = counter(&runtime, &id).await;
-        assert!(after > before, "Sample {sample}: the counter went on from {before} to {after}");
+        assert!(
+            after > before,
+            "Sample {sample}: the counter went on from {before} to {after}"
+        );
     }
     let memory = runtime.state.root.join("memory");
-    assert!(fs::read_dir(&memory).unwrap().next().is_none(), "A woken guest's memory image is gone");
+    assert!(
+        fs::read_dir(&memory).unwrap().next().is_none(),
+        "A woken guest's memory image is gone"
+    );
     let (sleep_p50, sleep_p90) = (percentile(&mut sleeps, 0.5), percentile(&mut sleeps, 0.9));
     let (wake_p50, wake_p90) = (percentile(&mut wakes, 0.5), percentile(&mut wakes, 0.9));
     println!(
@@ -269,18 +343,39 @@ async fn actual_memory_sleep_keeps_a_running_process_and_falls_back_to_its_disk(
     runtime.pause(&id).await.unwrap();
     tokio::time::sleep(Duration::from_secs(5)).await;
     runtime.unpause(&id).await.unwrap();
-    let guest: i64 = String::from_utf8(exec(&runtime, &id, "date +%s").await).unwrap().trim().parse().unwrap();
+    let guest: i64 = String::from_utf8(exec(&runtime, &id, "date +%s").await)
+        .unwrap()
+        .trim()
+        .parse()
+        .unwrap();
     let host = crate::clock::now().unix_timestamp();
-    assert!((guest - host).abs() <= 2, "The guest's clock {guest} is the host's {host}");
+    assert!(
+        (guest - host).abs() <= 2,
+        "The guest's clock {guest} is the host's {host}"
+    );
 
     // Written and not synced: the guest's own flush before its snapshot puts it on the disk.
-    exec(&runtime, &id, "printf 'written before sleeping' > /data/durable").await;
+    exec(
+        &runtime,
+        &id,
+        "printf 'written before sleeping' > /data/durable",
+    )
+    .await;
     runtime.pause(&id).await.unwrap();
-    let state = fs::read_dir(&memory).unwrap().next().unwrap().unwrap().path().join("state");
+    let state = fs::read_dir(&memory)
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path()
+        .join("state");
     fs::write(&state, b"not a monitor state").unwrap();
     let refused = runtime.unpause(&id).await;
     cold_boot_after(&runtime, &id, refused).await;
-    assert!(fs::read_dir(&memory).unwrap().next().is_none(), "A refused image is discarded");
+    assert!(
+        fs::read_dir(&memory).unwrap().next().is_none(),
+        "A refused image is discarded"
+    );
 
     // Memory taken on a host of another class (here, another kernel) is never restored.
     exec(&runtime, &id, "printf kept > /tmp/marker").await;
@@ -288,7 +383,13 @@ async fn actual_memory_sleep_keeps_a_running_process_and_falls_back_to_its_disk(
     {
         let mut entries = runtime.state.entries.lock().unwrap();
         let entry = entries.get_mut(&id).unwrap();
-        entry.memory.as_mut().unwrap().class.kernel.push_str("-another");
+        entry
+            .memory
+            .as_mut()
+            .unwrap()
+            .class
+            .kernel
+            .push_str("-another");
     }
     let refused = runtime.unpause(&id).await;
     cold_boot_after(&runtime, &id, refused).await;
@@ -297,13 +398,19 @@ async fn actual_memory_sleep_keeps_a_running_process_and_falls_back_to_its_disk(
 
     // Stopping a sleeping guest ends its memory as a kill does, and keeps its disk.
     runtime.pause(&id).await.unwrap();
-    runtime.stop(&id, &original.stop_signal, Duration::from_secs(5)).await.unwrap();
+    runtime
+        .stop(&id, &original.stop_signal, Duration::from_secs(5))
+        .await
+        .unwrap();
     let stopped = runtime.inspect(&id).await.unwrap().unwrap();
     assert_eq!(stopped.status, ContainerStatus::Exited);
     assert_eq!(stopped.exit_code, crate::runtime::exit_by(libc::SIGKILL));
     assert!(fs::read_dir(&memory).unwrap().next().is_none());
     runtime.start(&id).await.unwrap();
-    assert_eq!(exec(&runtime, &id, "cat /data/durable").await, b"written before sleeping");
+    assert_eq!(
+        exec(&runtime, &id, "cat /data/durable").await,
+        b"written before sleeping"
+    );
     runtime.remove(&id).await.unwrap();
     server.abort();
 }
@@ -316,7 +423,10 @@ async fn bootstrap_mismatches_boot_the_disk(runtime: &VmRuntime, id: &str) {
         {
             let mut entries = runtime.state.entries.lock().unwrap();
             let image = entries.get_mut(id).unwrap().memory.as_mut().unwrap();
-            assert!(!image.bootstrap_sha256.is_empty(), "A new sleep records its actual bootstrap");
+            assert!(
+                !image.bootstrap_sha256.is_empty(),
+                "A new sleep records its actual bootstrap"
+            );
             image.bootstrap_sha256 = bootstrap.into();
         }
         let refused = runtime.unpause(id).await;
@@ -326,7 +436,10 @@ async fn bootstrap_mismatches_boot_the_disk(runtime: &VmRuntime, id: &str) {
 
 /// One shell line's output in `id`'s guest, trimmed.
 async fn read(runtime: &VmRuntime, id: &str, script: &str) -> String {
-    String::from_utf8(exec(runtime, id, script).await).unwrap().trim().to_owned()
+    String::from_utf8(exec(runtime, id, script).await)
+        .unwrap()
+        .trim()
+        .to_owned()
 }
 
 /// A source with a counting process and a sampling one, asleep with its memory, and a fork made
@@ -336,10 +449,18 @@ async fn source_and_forks(
     root: &Path,
     image: &str,
     names: &[&str],
-) -> ((String, ContainerSpec), Vec<(String, ContainerSpec)>, String) {
+) -> (
+    (String, ContainerSpec),
+    Vec<(String, ContainerSpec)>,
+    String,
+) {
     let with_counter = |mut spec: ContainerSpec| {
         spec.agent.as_mut().unwrap().keep_alive = false;
-        spec.entrypoint = Some(vec!["/bin/sh".into(), "-c".into(), format!("({SAMPLER}) & {COUNTER}")]);
+        spec.entrypoint = Some(vec![
+            "/bin/sh".into(),
+            "-c".into(),
+            format!("({SAMPLER}) & {COUNTER}"),
+        ]);
         spec
     };
     let data = root.join("source");
@@ -347,10 +468,22 @@ async fn source_and_forks(
     let source_spec = with_counter(spec(&data, image));
     let source = runtime.create(&source_spec).await.unwrap();
     runtime.start(&source).await.unwrap();
-    while read(runtime, &source, "test -s /tmp/counter && echo yes || echo no").await != "yes" {
+    while read(
+        runtime,
+        &source,
+        "test -s /tmp/counter && echo yes || echo no",
+    )
+    .await
+        != "yes"
+    {
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
-    exec(runtime, &source, "printf kept > /tmp/marker; touch /tmp/sample").await;
+    exec(
+        runtime,
+        &source,
+        "printf kept > /tmp/marker; touch /tmp/sample",
+    )
+    .await;
     while sampled(runtime, &source).await.len() < 5 {
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
@@ -361,8 +494,14 @@ async fn source_and_forks(
         let fork_spec = with_counter(spec(&root.join(format!("fork-{name}")), image));
         let started = std::time::Instant::now();
         let fork = runtime.fork_with_memory(&source, &fork_spec).await.unwrap();
-        eprintln!("VM fork with memory {name} made in {:.2} ms", started.elapsed().as_secs_f64() * 1000.0);
-        assert_eq!(runtime.inspect(&fork).await.unwrap().unwrap().status, ContainerStatus::Paused);
+        eprintln!(
+            "VM fork with memory {name} made in {:.2} ms",
+            started.elapsed().as_secs_f64() * 1000.0
+        );
+        assert_eq!(
+            runtime.inspect(&fork).await.unwrap().unwrap().status,
+            ContainerStatus::Paused
+        );
         forks.push((fork, fork_spec));
     }
     ((source, source_spec), forks, running)
@@ -373,61 +512,126 @@ async fn source_and_forks(
 async fn own_identities(runtime: &VmRuntime, woken: &[String], running: &str) {
     let mut seen = Vec::new();
     for id in woken {
-        let random = read(runtime, id, "head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \\n'").await;
+        let random = read(
+            runtime,
+            id,
+            "head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \\n'",
+        )
+        .await;
         let hostname = read(runtime, id, "hostname").await;
-        let generation = read(runtime, id, "ls /sys/bus/acpi/drivers 2>/dev/null | grep -ci vmgenid || true").await;
-        eprintln!("VM guest {id}: hostname {hostname}, VM generation ID drivers {generation}, random {random}");
-        assert_eq!(process(runtime, id).await, running, "{id} runs the source's very process");
+        let generation = read(
+            runtime,
+            id,
+            "ls /sys/bus/acpi/drivers 2>/dev/null | grep -ci vmgenid || true",
+        )
+        .await;
+        eprintln!(
+            "VM guest {id}: hostname {hostname}, VM generation ID drivers {generation}, random {random}"
+        );
+        assert_eq!(
+            process(runtime, id).await,
+            running,
+            "{id} runs the source's very process"
+        );
         assert_eq!(read(runtime, id, "cat /tmp/marker").await, "kept");
         seen.push((hostname, random));
     }
     for (index, (hostname, random)) in seen.iter().enumerate() {
         for (other_hostname, other_random) in &seen[index + 1..] {
             assert_ne!(hostname, other_hostname, "Every fork has its own hostname");
-            assert_ne!(random, other_random, "Every fork's kernel draws its own random bytes after its wake");
+            assert_ne!(
+                random, other_random,
+                "Every fork's kernel draws its own random bytes after its wake"
+            );
         }
     }
 }
 
 /// The lines a guest's sampler appended to its disk, as that guest sees them.
 async fn sampled(runtime: &VmRuntime, id: &str) -> Vec<String> {
-    read(runtime, id, "cat /data/random 2>/dev/null || true").await.lines().map(str::to_owned).collect()
+    read(runtime, id, "cat /data/random 2>/dev/null || true")
+        .await
+        .lines()
+        .map(str::to_owned)
+        .collect()
 }
 
 /// Every copy restored from one memory draws its own bytes on a request issued after wake readiness.
 /// The disk the sleep flushed holds every line that memory had: the workload was frozen before
 /// the flush, and thawed in each copy only once its resume had reseeded it. `cold`, a fork refused
 /// its restore (another host class here), boots that disk.
-async fn frozen_across_the_restore(runtime: &VmRuntime, woken: &[String], cold: &str, cold_spec: &ContainerSpec) {
+async fn frozen_across_the_restore(
+    runtime: &VmRuntime,
+    woken: &[String],
+    cold: &str,
+    cold_spec: &ContainerSpec,
+) {
     let mut copies = Vec::new();
     let mut fresh = Vec::new();
     for id in woken {
         fresh.push(fresh_sample(runtime, id).await);
         copies.push(sampled(runtime, id).await);
     }
-    runtime.state.entries.lock().unwrap().get_mut(cold).unwrap().memory.as_mut().unwrap().class.kernel.push_str("-x");
+    runtime
+        .state
+        .entries
+        .lock()
+        .unwrap()
+        .get_mut(cold)
+        .unwrap()
+        .memory
+        .as_mut()
+        .unwrap()
+        .class
+        .kernel
+        .push_str("-x");
     let refused = runtime.unpause(cold).await;
-    assert!(refused.is_err_and(|problem| !problem.is_unavailable()), "Another class's memory is never restored");
+    assert!(
+        refused.is_err_and(|problem| !problem.is_unavailable()),
+        "Another class's memory is never restored"
+    );
     runtime.kill(cold).await.unwrap();
     runtime.start(cold).await.unwrap();
     let flushed = sampled(runtime, cold).await;
-    eprintln!("VM sleep flushed {} sampled lines; the copies hold {:?}", flushed.len(), copies.iter().map(Vec::len));
+    eprintln!(
+        "VM sleep flushed {} sampled lines; the copies hold {:?}",
+        flushed.len(),
+        copies.iter().map(Vec::len)
+    );
     assert!(!flushed.is_empty());
     for copy in &copies {
-        assert!(copy.len() > flushed.len(), "Each copy sampled again after its wake");
-        assert_eq!(copy[..flushed.len()], flushed[..], "The flushed disk holds every line the memory had");
+        assert!(
+            copy.len() > flushed.len(),
+            "Each copy sampled again after its wake"
+        );
+        assert_eq!(
+            copy[..flushed.len()],
+            flushed[..],
+            "The flushed disk holds every line the memory had"
+        );
     }
     for (index, value) in fresh.iter().enumerate() {
         for other in &fresh[index + 1..] {
-            assert_ne!(value, other, "Samples requested after each restore draw different bytes");
+            assert_ne!(
+                value, other,
+                "Samples requested after each restore draw different bytes"
+            );
         }
     }
-    runtime.stop(cold, &cold_spec.stop_signal, Duration::from_secs(5)).await.unwrap();
+    runtime
+        .stop(cold, &cold_spec.stop_signal, Duration::from_secs(5))
+        .await
+        .unwrap();
     runtime.remove(cold).await.unwrap();
 }
 
 /// A fork answers its own agent key, refuses its source's, and stops and goes as any sandbox.
-async fn retire_fork(runtime: &VmRuntime, fork: &str, fork_spec: &ContainerSpec, source_spec: &ContainerSpec) {
+async fn retire_fork(
+    runtime: &VmRuntime,
+    fork: &str,
+    fork_spec: &ContainerSpec,
+    source_spec: &ContainerSpec,
+) {
     let mut impostor = source_spec.clone();
     impostor.ports = fork_spec.ports.clone();
     let refused = super::agent::raw(
@@ -439,9 +643,21 @@ async fn retire_fork(runtime: &VmRuntime, fork: &str, fork_spec: &ContainerSpec,
     )
     .await;
     assert!(refused.is_err(), "{fork} refuses its source's token");
-    assert!(read(runtime, fork, "cat /tmp/counter").await.parse::<u64>().unwrap() > 0);
-    runtime.stop(fork, &fork_spec.stop_signal, Duration::from_secs(5)).await.unwrap();
-    assert_eq!(runtime.inspect(fork).await.unwrap().unwrap().status, ContainerStatus::Exited);
+    assert!(
+        read(runtime, fork, "cat /tmp/counter")
+            .await
+            .parse::<u64>()
+            .unwrap()
+            > 0
+    );
+    runtime
+        .stop(fork, &fork_spec.stop_signal, Duration::from_secs(5))
+        .await
+        .unwrap();
+    assert_eq!(
+        runtime.inspect(fork).await.unwrap().unwrap().status,
+        ContainerStatus::Exited
+    );
     runtime.remove(fork).await.unwrap();
 }
 
@@ -459,8 +675,10 @@ async fn actual_forks_with_memory_wake_as_themselves() {
         image_timeout: Duration::from_secs(120),
     };
     let runtime = VmRuntime::new(temporary.path(), settings).await.unwrap();
-    let inputs: Vec<serde_json::Value> =
-        serde_json::from_str(include_str!("../../../../templates/vm-tools/image-inputs.json")).unwrap();
+    let inputs: Vec<serde_json::Value> = serde_json::from_str(include_str!(
+        "../../../../templates/vm-tools/image-inputs.json"
+    ))
+    .unwrap();
     let image = inputs[0]["reference"].as_str().unwrap();
     let since = std::time::SystemTime::now();
     let ((source, source_spec), mut forks, running) =
@@ -469,8 +687,15 @@ async fn actual_forks_with_memory_wake_as_themselves() {
     let mut woken = Vec::new();
     for (fork, _) in &forks {
         let started = std::time::Instant::now();
-        runtime.unpause(fork).await.inspect_err(|_| monitor_output(since)).unwrap();
-        eprintln!("VM fork {fork} woke in {:.2} ms", started.elapsed().as_secs_f64() * 1000.0);
+        runtime
+            .unpause(fork)
+            .await
+            .inspect_err(|_| monitor_output(since))
+            .unwrap();
+        eprintln!(
+            "VM fork {fork} woke in {:.2} ms",
+            started.elapsed().as_secs_f64() * 1000.0
+        );
         woken.push(fork.clone());
     }
     runtime.unpause(&source).await.unwrap();
@@ -480,9 +705,17 @@ async fn actual_forks_with_memory_wake_as_themselves() {
     for (fork, fork_spec) in &forks {
         retire_fork(&runtime, fork, fork_spec, &source_spec).await;
     }
-    runtime.stop(&source, &source_spec.stop_signal, Duration::from_secs(5)).await.unwrap();
+    runtime
+        .stop(&source, &source_spec.stop_signal, Duration::from_secs(5))
+        .await
+        .unwrap();
     runtime.remove(&source).await.unwrap();
-    assert!(fs::read_dir(runtime.state.root.join("memory")).unwrap().next().is_none());
+    assert!(
+        fs::read_dir(runtime.state.root.join("memory"))
+            .unwrap()
+            .next()
+            .is_none()
+    );
     server.abort();
 }
 
@@ -503,14 +736,25 @@ async fn actual_memory_wake_keeps_a_networked_guests_dns_and_egress() {
         image_timeout: Duration::from_secs(120),
     };
     let runtime = VmRuntime::new(temporary.path(), settings).await.unwrap();
-    let inputs: Vec<serde_json::Value> =
-        serde_json::from_str(include_str!("../../../../templates/vm-tools/image-inputs.json")).unwrap();
+    let inputs: Vec<serde_json::Value> = serde_json::from_str(include_str!(
+        "../../../../templates/vm-tools/image-inputs.json"
+    ))
+    .unwrap();
     let image = inputs[0]["reference"].as_str().unwrap();
     let since = std::time::SystemTime::now();
-    let host = tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+    let host = tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))
+        .await
+        .unwrap();
     for unrestricted in [true, false] {
-        let (id, source_spec) =
-            super::network_acceptance::start(&runtime, temporary.path(), image, 0, unrestricted, &host).await;
+        let (id, source_spec) = super::network_acceptance::start(
+            &runtime,
+            temporary.path(),
+            image,
+            0,
+            unrestricted,
+            &host,
+        )
+        .await;
         super::network_acceptance::probe(&runtime, &id, unrestricted, &host).await;
         exec(&runtime, &id, "printf kept > /tmp/marker").await;
         // A managed process without an exec deadline: its owner and socket survive the sleeps.
@@ -537,23 +781,59 @@ async fn actual_memory_wake_keeps_a_networked_guests_dns_and_egress() {
         .unwrap();
         let socket = retained_dns(&runtime, &id, 0).await;
         runtime.pause(&id).await.unwrap();
-        runtime.unpause(&id).await.inspect_err(|_| monitor_output(since)).unwrap();
-        assert_eq!(read(&runtime, &id, "cat /tmp/marker").await, "kept", "The wake restored memory");
-        assert_eq!(retained_dns(&runtime, &id, 1).await, socket, "The same UDP socket resolves after its wake");
+        runtime
+            .unpause(&id)
+            .await
+            .inspect_err(|_| monitor_output(since))
+            .unwrap();
+        assert_eq!(
+            read(&runtime, &id, "cat /tmp/marker").await,
+            "kept",
+            "The wake restored memory"
+        );
+        assert_eq!(
+            retained_dns(&runtime, &id, 1).await,
+            socket,
+            "The same UDP socket resolves after its wake"
+        );
         super::network_acceptance::probe(&runtime, &id, unrestricted, &host).await;
         runtime.pause(&id).await.unwrap();
-        let data = temporary.path().join(format!("network-fork-{unrestricted}"));
+        let data = temporary
+            .path()
+            .join(format!("network-fork-{unrestricted}"));
         let fork_spec = super::network_acceptance::networked(spec(&data, image), unrestricted);
         let fork = runtime.fork_with_memory(&id, &fork_spec).await.unwrap();
-        runtime.unpause(&fork).await.inspect_err(|_| monitor_output(since)).unwrap();
-        assert_eq!(read(&runtime, &fork, "cat /tmp/marker").await, "kept", "The fork woke with memory");
-        assert_eq!(retained_dns(&runtime, &fork, 2).await, socket, "The fork's retained UDP socket resolves");
+        runtime
+            .unpause(&fork)
+            .await
+            .inspect_err(|_| monitor_output(since))
+            .unwrap();
+        assert_eq!(
+            read(&runtime, &fork, "cat /tmp/marker").await,
+            "kept",
+            "The fork woke with memory"
+        );
+        assert_eq!(
+            retained_dns(&runtime, &fork, 2).await,
+            socket,
+            "The fork's retained UDP socket resolves"
+        );
         super::network_acceptance::probe(&runtime, &fork, unrestricted, &host).await;
         runtime.unpause(&id).await.unwrap();
-        assert_eq!(retained_dns(&runtime, &id, 2).await, socket, "The source's retained UDP socket resolves");
+        assert_eq!(
+            retained_dns(&runtime, &id, 2).await,
+            socket,
+            "The source's retained UDP socket resolves"
+        );
         super::network_acceptance::probe(&runtime, &id, unrestricted, &host).await;
-        for (sandbox, stop) in [(&fork, &fork_spec.stop_signal), (&id, &source_spec.stop_signal)] {
-            runtime.stop(sandbox, stop, Duration::from_secs(15)).await.unwrap();
+        for (sandbox, stop) in [
+            (&fork, &fork_spec.stop_signal),
+            (&id, &source_spec.stop_signal),
+        ] {
+            runtime
+                .stop(sandbox, stop, Duration::from_secs(15))
+                .await
+                .unwrap();
             runtime.remove(sandbox).await.unwrap();
         }
     }
@@ -563,7 +843,12 @@ async fn actual_memory_wake_keeps_a_networked_guests_dns_and_egress() {
 /// Continues the same guest process and waits for its next DNS answer through the same UDP socket.
 async fn retained_dns(runtime: &VmRuntime, id: &str, phase: usize) -> String {
     if phase != 0 {
-        exec(runtime, id, &format!("touch /tmp/retained-dns.continue{phase}")).await;
+        exec(
+            runtime,
+            id,
+            &format!("touch /tmp/retained-dns.continue{phase}"),
+        )
+        .await;
     }
     read(
         runtime,
@@ -600,21 +885,41 @@ async fn actual_failed_snapshots_resume_or_retire_the_guest() {
         image_timeout: Duration::from_secs(120),
     };
     let runtime = VmRuntime::new(temporary.path(), settings).await.unwrap();
-    let inputs: Vec<serde_json::Value> =
-        serde_json::from_str(include_str!("../../../../templates/vm-tools/image-inputs.json")).unwrap();
+    let inputs: Vec<serde_json::Value> = serde_json::from_str(include_str!(
+        "../../../../templates/vm-tools/image-inputs.json"
+    ))
+    .unwrap();
     let image = inputs[0]["reference"].as_str().unwrap();
-    let host = tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).await.unwrap();
-    let (id, source_spec) = super::network_acceptance::start(&runtime, temporary.path(), image, 1, true, &host).await;
-    exec(&runtime, &id, "printf kept > /tmp/marker; printf 'written before sleeping' > /data/durable").await;
+    let host = tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))
+        .await
+        .unwrap();
+    let (id, source_spec) =
+        super::network_acceptance::start(&runtime, temporary.path(), image, 1, true, &host).await;
+    exec(
+        &runtime,
+        &id,
+        "printf kept > /tmp/marker; printf 'written before sleeping' > /data/durable",
+    )
+    .await;
 
     // The memory file can't be made: the create fails after the devices' state was saved.
     let unwritable = boot_directory_of(&runtime, &id).await.join("memory.bin");
     fs::create_dir(&unwritable).unwrap();
-    let refused = runtime.pause(&id).await.expect_err("A snapshot without its memory file fails");
+    let refused = runtime
+        .pause(&id)
+        .await
+        .expect_err("A snapshot without its memory file fails");
     eprintln!("VM sleep with an unwritable memory file: {refused}");
-    assert_eq!(runtime.inspect(&id).await.unwrap().unwrap().status, ContainerStatus::Running);
+    assert_eq!(
+        runtime.inspect(&id).await.unwrap().unwrap().status,
+        ContainerStatus::Running
+    );
     eprintln!("VM failed snapshot marker phase: first after recovery");
-    assert_eq!(read(&runtime, &id, "cat /tmp/marker").await, "kept", "The guest went on where it was");
+    assert_eq!(
+        read(&runtime, &id, "cat /tmp/marker").await,
+        "kept",
+        "The guest went on where it was"
+    );
     super::network_acceptance::probe(&runtime, &id, true, &host).await;
     fs::remove_dir(&unwritable).unwrap();
     runtime.pause(&id).await.unwrap();
@@ -625,20 +930,55 @@ async fn actual_failed_snapshots_resume_or_retire_the_guest() {
 
     // The create blocks on a FIFO and the monitor answers nothing more, a resume included.
     let blocked = boot_directory_of(&runtime, &id).await.join("memory.bin");
-    let made = std::process::Command::new("mkfifo").arg(&blocked).status().unwrap();
+    let made = std::process::Command::new("mkfifo")
+        .arg(&blocked)
+        .status()
+        .unwrap();
     assert!(made.success());
     let started = std::time::Instant::now();
-    let retired = runtime.pause(&id).await.expect_err("A snapshot that never finishes fails");
-    eprintln!("VM sleep with a blocked create, after {:.1} s: {retired}", started.elapsed().as_secs_f64());
+    let retired = runtime
+        .pause(&id)
+        .await
+        .expect_err("A snapshot that never finishes fails");
+    eprintln!(
+        "VM sleep with a blocked create, after {:.1} s: {retired}",
+        started.elapsed().as_secs_f64()
+    );
     let after = runtime.inspect(&id).await.unwrap().unwrap();
-    assert!(!matches!(after.status, ContainerStatus::Running | ContainerStatus::Paused), "{:?}", after.status);
+    assert!(
+        !matches!(
+            after.status,
+            ContainerStatus::Running | ContainerStatus::Paused
+        ),
+        "{:?}",
+        after.status
+    );
     assert_eq!(after.exit_code, crate::runtime::exit_by(libc::SIGKILL));
     runtime.start(&id).await.unwrap();
-    assert_eq!(exec(&runtime, &id, "cat /data/durable").await, b"written before sleeping");
-    assert_eq!(read(&runtime, &id, "test -e /tmp/marker && echo memory || echo cold").await, "cold");
-    runtime.stop(&id, &source_spec.stop_signal, Duration::from_secs(15)).await.unwrap();
+    assert_eq!(
+        exec(&runtime, &id, "cat /data/durable").await,
+        b"written before sleeping"
+    );
+    assert_eq!(
+        read(
+            &runtime,
+            &id,
+            "test -e /tmp/marker && echo memory || echo cold"
+        )
+        .await,
+        "cold"
+    );
+    runtime
+        .stop(&id, &source_spec.stop_signal, Duration::from_secs(15))
+        .await
+        .unwrap();
     runtime.remove(&id).await.unwrap();
-    assert!(fs::read_dir(runtime.state.root.join("memory")).unwrap().next().is_none());
+    assert!(
+        fs::read_dir(runtime.state.root.join("memory"))
+            .unwrap()
+            .next()
+            .is_none()
+    );
     server.abort();
 }
 
@@ -657,18 +997,33 @@ async fn actual_memory_goes_with_its_sandbox() {
         image_timeout: Duration::from_secs(120),
     };
     let runtime = VmRuntime::new(temporary.path(), settings).await.unwrap();
-    let inputs: Vec<serde_json::Value> =
-        serde_json::from_str(include_str!("../../../../templates/vm-tools/image-inputs.json")).unwrap();
+    let inputs: Vec<serde_json::Value> = serde_json::from_str(include_str!(
+        "../../../../templates/vm-tools/image-inputs.json"
+    ))
+    .unwrap();
     let data = temporary.path().join("data");
     directory(&data).unwrap();
-    let id = runtime.create(&spec(&data, inputs[0]["reference"].as_str().unwrap())).await.unwrap();
+    let id = runtime
+        .create(&spec(&data, inputs[0]["reference"].as_str().unwrap()))
+        .await
+        .unwrap();
     runtime.start(&id).await.unwrap();
     runtime.pause(&id).await.unwrap();
     let memory = runtime.state.root.join("memory");
     assert!(fs::read_dir(&memory).unwrap().next().is_some());
-    runtime.state.entries.lock().unwrap().get_mut(&id).unwrap().memory = None;
+    runtime
+        .state
+        .entries
+        .lock()
+        .unwrap()
+        .get_mut(&id)
+        .unwrap()
+        .memory = None;
     runtime.remove(&id).await.unwrap();
-    assert!(fs::read_dir(&memory).unwrap().next().is_none(), "Guest memory never outlives its sandbox");
+    assert!(
+        fs::read_dir(&memory).unwrap().next().is_none(),
+        "Guest memory never outlives its sandbox"
+    );
     server.abort();
 }
 
@@ -688,15 +1043,24 @@ async fn actual_memory_is_used_once_across_a_crash() {
         free_floor_bytes: 0,
         image_timeout: Duration::from_secs(120),
     };
-    let runtime = VmRuntime::new(temporary.path(), settings.clone()).await.unwrap();
-    let inputs: Vec<serde_json::Value> =
-        serde_json::from_str(include_str!("../../../../templates/vm-tools/image-inputs.json")).unwrap();
+    let runtime = VmRuntime::new(temporary.path(), settings.clone())
+        .await
+        .unwrap();
+    let inputs: Vec<serde_json::Value> = serde_json::from_str(include_str!(
+        "../../../../templates/vm-tools/image-inputs.json"
+    ))
+    .unwrap();
     let data = temporary.path().join("data");
     directory(&data).unwrap();
     let original = spec(&data, inputs[0]["reference"].as_str().unwrap());
     let id = runtime.create(&original).await.unwrap();
     runtime.start(&id).await.unwrap();
-    exec(&runtime, &id, "printf kept > /tmp/marker; printf 'written before sleeping' > /data/durable").await;
+    exec(
+        &runtime,
+        &id,
+        "printf kept > /tmp/marker; printf 'written before sleeping' > /data/durable",
+    )
+    .await;
     runtime.pause(&id).await.unwrap();
     let memory = runtime.state.root.join("memory");
 
@@ -717,14 +1081,35 @@ async fn actual_memory_is_used_once_across_a_crash() {
             Err(problem) => panic!("{problem}"),
         }
     };
-    assert!(fs::read_dir(&memory).unwrap().next().is_none(), "The next start swept the consumed image");
+    assert!(
+        fs::read_dir(&memory).unwrap().next().is_none(),
+        "The next start swept the consumed image"
+    );
     let after = runtime.inspect(&id).await.unwrap().unwrap();
-    assert_ne!(after.status, ContainerStatus::Paused, "A consumed image is never asleep again");
-    let refused = runtime.unpause(&id).await.expect_err("A consumed image is never restored");
+    assert_ne!(
+        after.status,
+        ContainerStatus::Paused,
+        "A consumed image is never asleep again"
+    );
+    let refused = runtime
+        .unpause(&id)
+        .await
+        .expect_err("A consumed image is never restored");
     eprintln!("VM wake after a crash mid-restore: {refused}");
     runtime.start(&id).await.unwrap();
-    assert_eq!(exec(&runtime, &id, "cat /data/durable").await, b"written before sleeping");
-    assert_eq!(read(&runtime, &id, "test -e /tmp/marker && echo memory || echo cold").await, "cold");
+    assert_eq!(
+        exec(&runtime, &id, "cat /data/durable").await,
+        b"written before sleeping"
+    );
+    assert_eq!(
+        read(
+            &runtime,
+            &id,
+            "test -e /tmp/marker && echo memory || echo cold"
+        )
+        .await,
+        "cold"
+    );
 
     runtime.remove(&id).await.unwrap();
     server.abort();

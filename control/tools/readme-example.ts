@@ -4,13 +4,18 @@ import { readFileSync } from 'node:fs'
 
 const args = process.argv.slice(2)
 // The first example runs on an ordinary user's host; the last, a container, on a server preset.
-const print = args[0] === '--print-first' || args[0] === '--print-last' ? args.shift() : undefined
+const print =
+  args[0] === '--print-first' || args[0] === '--print-last'
+    ? args.shift()
+    : undefined
 const [file, language, ...command] = args
 if (!file || !language || (print ? command.length !== 0 : !command.length))
-  throw new Error('Use FILE LANGUAGE COMMAND..., --print-first FILE LANGUAGE or --print-last FILE LANGUAGE')
-const blocks = [...readFileSync(file, 'utf8').matchAll(/^```([^\n]*)\n([\s\S]*?)^```/gm)].filter(
-  (match) => match[1] === language,
-)
+  throw new Error(
+    'Use FILE LANGUAGE COMMAND..., --print-first FILE LANGUAGE or --print-last FILE LANGUAGE',
+  )
+const blocks = [
+  ...readFileSync(file, 'utf8').matchAll(/^```([^\n]*)\n([\s\S]*?)^```/gm),
+].filter((match) => match[1] === language)
 const example = print === '--print-last' ? blocks.at(-1) : blocks[0]
 if (!example) throw new Error('No runnable README examples')
 if (print) {

@@ -6,18 +6,28 @@ import { StatusCodes } from 'http-status-codes'
 import WebSocket from 'ws'
 import { MINUTE_MS } from '../src/durations.ts'
 
-export async function notebookSession(edge: string, url: URL, mount: string, token: string) {
+export async function notebookSession(
+  edge: string,
+  url: URL,
+  mount: string,
+  token: string,
+) {
   const cookies = new Map<string, string>()
   function sessionHeaders() {
     const headers = new Headers({ host: url.host, origin: url.origin })
-    if (cookies.size) headers.set('cookie', [...cookies].map(([key, value]) => `${key}=${value}`).join('; '))
+    if (cookies.size)
+      headers.set(
+        'cookie',
+        [...cookies].map(([key, value]) => `${key}=${value}`).join('; '),
+      )
     const xsrf = cookies.get('_xsrf')
     if (xsrf) headers.set('x-xsrftoken', xsrf)
     return headers
   }
   async function send(path: string, init?: RequestInit, prefix = mount) {
     const headers = sessionHeaders()
-    if (typeof init?.body === 'string') headers.set('content-type', 'application/json')
+    if (typeof init?.body === 'string')
+      headers.set('content-type', 'application/json')
     const response = await fetch(new URL(prefix + path, edge), {
       ...init,
       headers,
@@ -31,7 +41,11 @@ export async function notebookSession(edge: string, url: URL, mount: string, tok
     return response
   }
 
-  const anonymous = await send('/api/contents/analysis.ipynb', undefined, url.pathname.replace(/\/$/, ''))
+  const anonymous = await send(
+    '/api/contents/analysis.ipynb',
+    undefined,
+    url.pathname.replace(/\/$/, ''),
+  )
   expect(anonymous.status).toBe(StatusCodes.FORBIDDEN)
   await anonymous.body?.cancel()
   const login = await send('/login')
@@ -52,7 +66,10 @@ export async function notebookSession(edge: string, url: URL, mount: string, tok
   expect(outside.status).toBe(StatusCodes.NOT_FOUND)
   await outside.body?.cancel()
 
-  const kernel = await send('/api/kernels', { method: 'POST', body: JSON.stringify({ name: 'python3' }) })
+  const kernel = await send('/api/kernels', {
+    method: 'POST',
+    body: JSON.stringify({ name: 'python3' }),
+  })
   expect(kernel.status).toBe(StatusCodes.CREATED)
   const kernelPath = `/api/kernels/${(await kernel.json()).id}`
   const sessionId = crypto.randomUUID()
@@ -60,7 +77,9 @@ export async function notebookSession(edge: string, url: URL, mount: string, tok
   const endpoint = new URL(`${mount}${kernelPath}/channels`, edge)
   endpoint.protocol = endpoint.protocol === 'https:' ? 'wss:' : 'ws:'
   endpoint.searchParams.set('session_id', sessionId)
-  const socket = new WebSocket(endpoint.href, { headers: Object.fromEntries(sessionHeaders()) })
+  const socket = new WebSocket(endpoint.href, {
+    headers: Object.fromEntries(sessionHeaders()),
+  })
   try {
     const signal = AbortSignal.timeout(MINUTE_MS)
     await once(socket, 'open', { signal })
@@ -92,7 +111,8 @@ export async function notebookSession(edge: string, url: URL, mount: string, tok
       for await (const [data] of events) {
         const frame = JSON.parse(String(data))
         if (frame.parent_header?.msg_id !== messageId) continue
-        if (frame.header.msg_type === 'error') throw new Error('Notebook execution failed')
+        if (frame.header.msg_type === 'error')
+          throw new Error('Notebook execution failed')
         if (frame.header.msg_type === 'execute_result') {
           expect(frame.content.data['text/plain']).toBe('42')
           break

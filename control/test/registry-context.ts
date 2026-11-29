@@ -24,7 +24,12 @@ let drop: () => Promise<void>
 const send = (n: { id: string; sha: string }, request: HeartbeatRequest) =>
   heartbeat(db, registryOptions(), n.id, n.sha, request)
 
-async function place(workload: string, nodeId: string, epoch: number, state = 'placed'): Promise<void> {
+async function place(
+  workload: string,
+  nodeId: string,
+  epoch: number,
+  state = 'placed',
+): Promise<void> {
   await db.execute(sql`
     INSERT INTO fleet_placements (workload, node_id, epoch, state, region_key, memory_mb, cpu_millis, disk_gb)
     VALUES (${workload}, ${nodeId}, ${epoch}, ${state}, 'eu', 1024, 250, 2)
@@ -46,13 +51,18 @@ const silence = (id: string, minutes = 10) =>
   )
 
 const pastHold = (id: string) =>
-  db.execute(sql`UPDATE fleet_nodes SET session_started_at = now() - interval '30 seconds' WHERE id = ${id}`)
+  db.execute(
+    sql`UPDATE fleet_nodes SET session_started_at = now() - interval '30 seconds' WHERE id = ${id}`,
+  )
 
 const ALG = { name: 'ECDSA', namedCurve: 'P-256', hash: 'SHA-256' }
 
 /** Two requests for one key, as a node that keeps its key between attempts signs them. */
 async function requestsForOneKey(): Promise<[string, string]> {
-  const keys = (await webcrypto.subtle.generateKey(ALG, true, ['sign', 'verify'])) as CryptoKeyPair
+  const keys = (await webcrypto.subtle.generateKey(ALG, true, [
+    'sign',
+    'verify',
+  ])) as CryptoKeyPair
   const request = async () =>
     (
       await x509.Pkcs10CertificateRequestGenerator.create({

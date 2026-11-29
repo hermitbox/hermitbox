@@ -7,4 +7,5 @@ import { siteAddress } from '../../control/src/site-address.ts'
 export const version = HERMITBOX_VERSION
 export const address = siteAddress(process.env.HERMITBOX_SITE_URL)
 export const base = `${address.prefix}v${version}/`
-export const routePath = (id: string) => `${base}${id === 'index' ? '' : `${id.replace(/\/index$/, '')}/`}`
+export const routePath = (id: string) =>
+  `${base}${id === 'index' ? '' : `${id.replace(/\/index$/, '')}/`}`

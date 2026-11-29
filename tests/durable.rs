@@ -17,5 +17,8 @@ fn a_file_gets_the_mode_asked_for_whatever_the_umask() {
     let written = hermitboxd::durable::write_atomic(&path, b"a certificate", 0o644);
     rustix::process::umask(before);
     written.unwrap();
-    assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o644);
+    assert_eq!(
+        std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+        0o644
+    );
 }

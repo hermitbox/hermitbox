@@ -2,16 +2,29 @@
 /** Verify the server release staging boundary using inert files and a test-only signing key. */
 import { afterEach, beforeEach, expect, test } from 'bun:test'
 import { createHash, generateKeyPairSync, sign } from 'node:crypto'
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { releaseAsset } from '../../control/src/bundle-release.ts'
 import { HERMITBOX_VERSION } from '../../control/src/generated/release.ts'
-import { OPTIONAL_RELEASE_FILES, RELEASE_FILES, releaseFiles } from '../src/up-assets.ts'
+import {
+  OPTIONAL_RELEASE_FILES,
+  RELEASE_FILES,
+  releaseFiles,
+} from '../src/up-assets.ts'
 
 const keys = generateKeyPairSync('ml-dsa-65')
-const trusted = keys.publicKey.export({ type: 'spki', format: 'pem' }).toString()
-const verifyFiles: (source?: string, trustedKeys?: string) => Promise<string> = releaseFiles
+const trusted = keys.publicKey
+  .export({ type: 'spki', format: 'pem' })
+  .toString()
+const verifyFiles: (source?: string, trustedKeys?: string) => Promise<string> =
+  releaseFiles
 const manifest = `hermitbox-server-assets-linux-${process.arch}.sha256`
 const assets = [...RELEASE_FILES, ...OPTIONAL_RELEASE_FILES]
 const bytes = (name: string) => Buffer.from(`\0inert server fixture: ${name}`)
@@ -34,9 +47,14 @@ function signedManifest(
   version: string = HERMITBOX_VERSION,
   arch: string = process.arch,
 ) {
-  const body = Buffer.from(`hermitbox server assets\n${version}\n${arch}\n${rows(names, arch)}`)
+  const body = Buffer.from(
+    `hermitbox server assets\n${version}\n${arch}\n${rows(names, arch)}`,
+  )
   writeFileSync(join(source, manifest), body)
-  writeFileSync(join(source, `${manifest}.sig`), sign(null, body, keys.privateKey))
+  writeFileSync(
+    join(source, `${manifest}.sig`),
+    sign(null, body, keys.privateKey),
+  )
 }
 
 beforeEach(() => {
@@ -48,7 +66,8 @@ beforeEach(() => {
 })
 
 afterEach(() => {
-  if (staged && staged !== source) rmSync(staged, { recursive: true, force: true })
+  if (staged && staged !== source)
+    rmSync(staged, { recursive: true, force: true })
   rmSync(source, { recursive: true, force: true })
 })
 
@@ -59,10 +78,15 @@ async function stage(local: boolean = true) {
 
 test('server release accepts the signed bytes of every required and optional asset', async () => {
   const directory = await stage()
-  for (const name of assets) expect(readFileSync(join(directory, name))).toEqual(bytes(name))
+  for (const name of assets)
+    expect(readFileSync(join(directory, name))).toEqual(bytes(name))
 })
 
-for (const name of ['hermitbox-control', 'hermitbox-control-assets.tar.gz', 'vm-bundle.json']) {
+for (const name of [
+  'hermitbox-control',
+  'hermitbox-control-assets.tar.gz',
+  'vm-bundle.json',
+]) {
   test(`server release rejects changed ${name} despite an agreeing unsigned checksum`, async () => {
     writeFileSync(join(source, name), Buffer.from([0, 42]))
     writeFileSync(join(source, 'SHA256SUMS'), rows(assets))
@@ -75,7 +99,9 @@ test('server release stages a private copy of only the signed files', async () =
   const directory = await stage()
   expect(existsSync(join(directory, 'vm-bundle.json'))).toBe(false)
   writeFileSync(join(source, 'hermitbox-control'), Buffer.from([0, 14]))
-  expect(readFileSync(join(directory, 'hermitbox-control'))).toEqual(bytes('hermitbox-control'))
+  expect(readFileSync(join(directory, 'hermitbox-control'))).toEqual(
+    bytes('hermitbox-control'),
+  )
 })
 
 test('server release refuses a missing manifest signature', async () => {
@@ -90,7 +116,11 @@ test('server release refuses a signed manifest from another version', async () =
 })
 
 test('server release refuses a signed manifest from another architecture', async () => {
-  signedManifest(assets, HERMITBOX_VERSION, process.arch === 'arm64' ? 'x64' : 'arm64')
+  signedManifest(
+    assets,
+    HERMITBOX_VERSION,
+    process.arch === 'arm64' ? 'x64' : 'arm64',
+  )
   await expect(stage()).rejects.toThrow()
 })
 

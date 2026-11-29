@@ -33,17 +33,31 @@ export async function addresses(
     )
     for (const p of ports.filter((p) => p.audience === 'public')) {
       if (p.protocol !== 'tcp')
-        throw new SandboxError('invalid_request', 'Public edge fronts support TCP; UDP ports must be private')
-      if (await one(t, sql`SELECT 1 FROM edge_addresses WHERE sandbox=${id} AND name=${p.name}`)) continue
+        throw new SandboxError(
+          'invalid_request',
+          'Public edge fronts support TCP; UDP ports must be private',
+        )
+      if (
+        await one(
+          t,
+          sql`SELECT 1 FROM edge_addresses WHERE sandbox=${id} AND name=${p.name}`,
+        )
+      )
+        continue
       const front = p.front ?? (p.tls ? 'tls' : 'http'),
         hostname = `${p.alias ?? id}.${domain}`.toLowerCase()
-      let port = front === 'http' ? HTTP_FRONT_PORT : p.tls ? p.port : TLS_FRONT_PORT
+      let port =
+        front === 'http' ? HTTP_FRONT_PORT : p.tls ? p.port : TLS_FRONT_PORT
       if (front === 'port') {
         const chosen = await one<{ port: number }>(
           t,
           sql`SELECT p AS port FROM generate_series(${range[0]}::int,${range[1]}::int) p WHERE NOT EXISTS (SELECT 1 FROM edge_addresses WHERE public_port=p) ORDER BY p LIMIT 1`,
         )
-        if (!chosen) throw new SandboxError('no_room', 'Edge public port range is exhausted')
+        if (!chosen)
+          throw new SandboxError(
+            'no_room',
+            'Edge public port range is exhausted',
+          )
         port = chosen.port
       }
       const collision = await one(

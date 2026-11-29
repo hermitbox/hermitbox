@@ -32,9 +32,15 @@ import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { Hono } from 'hono'
 import { StatusCodes } from 'http-status-codes'
-import nodeSchema from '../../openapi/node-writes.openapi.json' with { type: 'json' }
+import nodeSchema from '../../openapi/node-writes.openapi.json' with {
+  type: 'json',
+}
 import { SECOND_MS } from './durations.ts'
-import { BOOTSTRAP_SIGNATURE_SUFFIX, bootstrapOffer, joinBootstrapScript } from './join-bootstrap.ts'
+import {
+  BOOTSTRAP_SIGNATURE_SUFFIX,
+  bootstrapOffer,
+  joinBootstrapScript,
+} from './join-bootstrap.ts'
 import { RELEASE_SIGNATURE_BYTES } from './release-signature.ts'
 import type { UpgradeOffer } from './wire.ts'
 
@@ -42,11 +48,17 @@ import type { UpgradeOffer } from './wire.ts'
  * The release's signature beside `bin` (`<bin>.sig`), in hex; null when there is none, saying so
  * when there is a file that isn't one.
  */
-async function signatureOf(bin: string, suffix = '.sig'): Promise<string | null> {
+async function signatureOf(
+  bin: string,
+  suffix = '.sig',
+): Promise<string | null> {
   const signature = await readFile(`${bin}${suffix}`).catch(() => null)
   if (signature === null) return null
-  if (signature.length === RELEASE_SIGNATURE_BYTES) return signature.toString('hex')
-  console.error(`fleet: ${bin}.sig is ${signature.length} bytes, not a signature, so it isn't passed on`)
+  if (signature.length === RELEASE_SIGNATURE_BYTES)
+    return signature.toString('hex')
+  console.error(
+    `fleet: ${bin}.sig is ${signature.length} bytes, not a signature, so it isn't passed on`,
+  )
   return null
 }
 
@@ -54,18 +66,24 @@ async function signatureOf(bin: string, suffix = '.sig'): Promise<string | null>
  * The version (from its `--version`), sha256 and release signature of the hermitboxd at `bin`, read
  * once as the process starts; null, saying why, when there is none or it doesn't run here.
  */
-export async function hermitboxdRelease(bin: string): Promise<UpgradeOffer | null> {
+export async function hermitboxdRelease(
+  bin: string,
+): Promise<UpgradeOffer | null> {
   const binary = await readFile(bin).catch(() => null)
   if (binary === null) return null
   const printed = await promisify(execFile)(bin, ['--version'], {
     timeout: 10 * SECOND_MS,
   }).catch((error: Error) => {
-    console.error(`fleet: ${bin} --version failed, so no node is offered it: ${error.message}`)
+    console.error(
+      `fleet: ${bin} --version failed, so no node is offered it: ${error.message}`,
+    )
     return null
   })
   const version = /^hermitboxd (\S+)\s*$/.exec(printed?.stdout ?? '')?.[1]
   if (printed !== null && version === undefined)
-    console.error(`fleet: ${bin} --version printed no version, so no node is offered it`)
+    console.error(
+      `fleet: ${bin} --version printed no version, so no node is offered it`,
+    )
   if (version === undefined) return null
   const signature = await signatureOf(bin)
   return {
@@ -85,7 +103,8 @@ export function joinRoutes(options: {
   release: UpgradeOffer | null
 }): Hono {
   const app = new Hono()
-  const agentBin = options.agentBin ?? nodeSchema['x-hermitbox-agent'].defaultBinary
+  const agentBin =
+    options.agentBin ?? nodeSchema['x-hermitbox-agent'].defaultBinary
   const agentInstall = existsSync(agentBin)
     ? `
 curl -fsS --cacert "$ca" "$url/fleet/v1/hermitbox-agent" -o "$dir/hermitbox-agent" || fail "hermitbox-agent could not be downloaded"
@@ -102,7 +121,7 @@ install -D -m 0755 "$dir/hermitbox-agent" '${nodeSchema['x-hermitbox-agent'].def
       : new URL('./daemon.json', import.meta.url),
     'utf8',
   )
-  const daemonFetch = String.raw`dir=$(mktemp -d)
+  const daemonFetch = `dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT
 curl -sS --fail-with-body --cacert "$ca" "$url/fleet/v1/blocklyd" -o "$dir/hermitboxd" ||
   fail "hermitboxd couldn't be downloaded: $(head -c 300 "$dir/hermitboxd" 2>/dev/null)"
@@ -129,7 +148,9 @@ curl -fsS --cacert "$ca" "$url/fleet/v1/blocklyd.sha256" -o "$dir/hermitboxd.sha
           createHash('sha256').update(readFileSync(agentBin)).digest('hex'),
         )
       : null
-  const missing = (c: { text: (text: string, status: typeof StatusCodes.NOT_FOUND) => Response }) =>
+  const missing = (c: {
+    text: (text: string, status: typeof StatusCodes.NOT_FOUND) => Response
+  }) =>
     c.text(
       `This control plane has no hermitboxd to hand out: ${options.hermitboxdBin} is missing. Its image carries ` +
         'one (apps/control/Dockerfile); elsewhere, set HERMITBOX_HERMITBOXD_BIN to a static hermitboxd.\n',
@@ -137,7 +158,9 @@ curl -fsS --cacert "$ca" "$url/fleet/v1/blocklyd.sha256" -o "$dir/hermitboxd.sha
     )
 
   app.get('/fleet/v1/ca.pem', (c) =>
-    c.body(options.caPem, StatusCodes.OK, { 'content-type': 'application/x-pem-file' }),
+    c.body(options.caPem, StatusCodes.OK, {
+      'content-type': 'application/x-pem-file',
+    }),
   )
   app.get('/fleet/v1/join.sh', (c) =>
     c.body(script, StatusCodes.OK, { 'content-type': 'text/x-shellscript' }),
@@ -145,7 +168,9 @@ curl -fsS --cacert "$ca" "$url/fleet/v1/blocklyd.sha256" -o "$dir/hermitboxd.sha
   app.get('/fleet/v1/bootstrap.sh', (c) =>
     verifiedScript === null
       ? missing(c)
-      : c.body(verifiedScript, StatusCodes.OK, { 'content-type': 'text/x-shellscript' }),
+      : c.body(verifiedScript, StatusCodes.OK, {
+          'content-type': 'text/x-shellscript',
+        }),
   )
   app.get('/fleet/v1/bootstrap.json', async (c) =>
     verifiedScript === null
@@ -154,7 +179,8 @@ curl -fsS --cacert "$ca" "$url/fleet/v1/blocklyd.sha256" -o "$dir/hermitboxd.sha
           bootstrapOffer(
             verifiedScript,
             (await signatureOf(
-              options.bootstrapSignatureFile ?? `${options.hermitboxdBin}${BOOTSTRAP_SIGNATURE_SUFFIX}`,
+              options.bootstrapSignatureFile ??
+                `${options.hermitboxdBin}${BOOTSTRAP_SIGNATURE_SUFFIX}`,
               '',
             )) ?? undefined,
           ),
@@ -170,20 +196,31 @@ curl -fsS --cacert "$ca" "$url/fleet/v1/blocklyd.sha256" -o "$dir/hermitboxd.sha
   app.get('/fleet/v1/blocklyd.sha256', async (c) => {
     const binary = await readFile(options.hermitboxdBin).catch(() => null)
     if (binary === null) return missing(c)
-    return c.text(`${createHash('sha256').update(binary).digest('hex')}  hermitboxd\n`)
+    return c.text(
+      `${createHash('sha256').update(binary).digest('hex')}  hermitboxd\n`,
+    )
   })
-  app.get('/fleet/v1/blocklyd.json', (c) => (options.release === null ? missing(c) : c.json(options.release)))
+  app.get('/fleet/v1/blocklyd.json', (c) =>
+    options.release === null ? missing(c) : c.json(options.release),
+  )
   for (const checksum of [false, true])
-    app.get(`/fleet/v1/hermitbox-agent${checksum ? '.sha256' : ''}`, async (c) => {
-      const binary = await readFile(agentBin).catch(() => null)
-      if (binary === null)
-        return c.text(
-          'This control plane has no static agent; set HERMITBOX_AGENT_BIN.\n',
-          StatusCodes.NOT_FOUND,
-        )
-      return checksum
-        ? c.text(`${createHash('sha256').update(binary).digest('hex')}  hermitbox-agent\n`)
-        : c.body(new Uint8Array(binary), StatusCodes.OK, { 'content-type': 'application/octet-stream' })
-    })
+    app.get(
+      `/fleet/v1/hermitbox-agent${checksum ? '.sha256' : ''}`,
+      async (c) => {
+        const binary = await readFile(agentBin).catch(() => null)
+        if (binary === null)
+          return c.text(
+            'This control plane has no static agent; set HERMITBOX_AGENT_BIN.\n',
+            StatusCodes.NOT_FOUND,
+          )
+        return checksum
+          ? c.text(
+              `${createHash('sha256').update(binary).digest('hex')}  hermitbox-agent\n`,
+            )
+          : c.body(new Uint8Array(binary), StatusCodes.OK, {
+              'content-type': 'application/octet-stream',
+            })
+      },
+    )
   return app
 }

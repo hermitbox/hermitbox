@@ -61,7 +61,10 @@ impl Claims {
             && endpoint == "/_hermitbox/files/content"
             && self.file.as_ref().is_some_and(|file| {
                 path == Some(file.path.as_str())
-                    && matches!((&file.method, method), (FileMethod::Get, "GET") | (FileMethod::Put, "PUT"))
+                    && matches!(
+                        (&file.method, method),
+                        (FileMethod::Get, "GET") | (FileMethod::Put, "PUT")
+                    )
             })
     }
 }
@@ -81,16 +84,24 @@ pub struct SigningKey(Ed25519KeyPair);
 impl SigningKey {
     /// The second value goes straight into the container's private bootstrap environment.
     pub fn generate() -> Result<(Self, String), AuthError> {
-        let document = Ed25519KeyPair::generate_pkcs8(&SystemRandom::new()).map_err(|_| AuthError::Invalid)?;
-        Ok((Self::from_bytes(document.as_ref())?, URL_SAFE_NO_PAD.encode(document.as_ref())))
+        let document =
+            Ed25519KeyPair::generate_pkcs8(&SystemRandom::new()).map_err(|_| AuthError::Invalid)?;
+        Ok((
+            Self::from_bytes(document.as_ref())?,
+            URL_SAFE_NO_PAD.encode(document.as_ref()),
+        ))
     }
 
     fn from_bytes(bytes: &[u8]) -> Result<Self, AuthError> {
-        Ed25519KeyPair::from_pkcs8(bytes).map(Self).map_err(|_| AuthError::Invalid)
+        Ed25519KeyPair::from_pkcs8(bytes)
+            .map(Self)
+            .map_err(|_| AuthError::Invalid)
     }
 
     pub fn from_encoded(encoded: &str) -> Result<Self, AuthError> {
-        let bytes = URL_SAFE_NO_PAD.decode(encoded).map_err(|_| AuthError::Invalid)?;
+        let bytes = URL_SAFE_NO_PAD
+            .decode(encoded)
+            .map_err(|_| AuthError::Invalid)?;
         Self::from_bytes(&bytes)
     }
 
@@ -104,9 +115,13 @@ impl SigningKey {
     }
 
     pub fn sign(&self, claims: &Claims) -> Result<String, AuthError> {
-        let payload = URL_SAFE_NO_PAD.encode(serde_json::to_vec(claims).map_err(|_| AuthError::Invalid)?);
+        let payload =
+            URL_SAFE_NO_PAD.encode(serde_json::to_vec(claims).map_err(|_| AuthError::Invalid)?);
         let signed = format!("{TOKEN_PREFIX}.{payload}");
-        let token = format!("{signed}.{}", URL_SAFE_NO_PAD.encode(self.0.sign(signed.as_bytes()).as_ref()));
+        let token = format!(
+            "{signed}.{}",
+            URL_SAFE_NO_PAD.encode(self.0.sign(signed.as_bytes()).as_ref())
+        );
         if token.len() > MAX_TOKEN_BYTES {
             return Err(AuthError::Invalid);
         }
@@ -114,15 +129,29 @@ impl SigningKey {
     }
 }
 
-pub(crate) fn verify_bytes(key: &str, bytes: &[u8], encoded_signature: &str) -> Result<(), AuthError> {
-    let public = URL_SAFE_NO_PAD.decode(key).map_err(|_| AuthError::Invalid)?;
-    let signature = URL_SAFE_NO_PAD.decode(encoded_signature).map_err(|_| AuthError::Invalid)?;
+pub(crate) fn verify_bytes(
+    key: &str,
+    bytes: &[u8],
+    encoded_signature: &str,
+) -> Result<(), AuthError> {
+    let public = URL_SAFE_NO_PAD
+        .decode(key)
+        .map_err(|_| AuthError::Invalid)?;
+    let signature = URL_SAFE_NO_PAD
+        .decode(encoded_signature)
+        .map_err(|_| AuthError::Invalid)?;
     signature::UnparsedPublicKey::new(&signature::ED25519, public)
         .verify(bytes, &signature)
         .map_err(|_| AuthError::Invalid)
 }
 
-pub fn verify(token: &str, key: &str, sandbox: &str, epoch: u64, now: i64) -> Result<Claims, AuthError> {
+pub fn verify(
+    token: &str,
+    key: &str,
+    sandbox: &str,
+    epoch: u64,
+    now: i64,
+) -> Result<Claims, AuthError> {
     if token.len() > MAX_TOKEN_BYTES {
         return Err(AuthError::Invalid);
     }
@@ -132,7 +161,9 @@ pub fn verify(token: &str, key: &str, sandbox: &str, epoch: u64, now: i64) -> Re
         return Err(AuthError::Invalid);
     }
     verify_bytes(key, signed.as_bytes(), encoded_signature)?;
-    let bytes = URL_SAFE_NO_PAD.decode(payload).map_err(|_| AuthError::Invalid)?;
+    let bytes = URL_SAFE_NO_PAD
+        .decode(payload)
+        .map_err(|_| AuthError::Invalid)?;
     let claims: Claims = serde_json::from_slice(&bytes).map_err(|_| AuthError::Invalid)?;
     if claims.sandbox != sandbox || claims.epoch != epoch {
         return Err(AuthError::Scope);
@@ -143,7 +174,11 @@ pub fn verify(token: &str, key: &str, sandbox: &str, epoch: u64, now: i64) -> Re
     if claims.issued_at > now.saturating_add(TOKEN_CLOCK_SKEW_SECONDS)
         || claims.expires_at <= claims.issued_at
         || claims.expires_at.saturating_sub(claims.issued_at)
-            > if claims.scope == Scope::File { FILE_TOKEN_LIFETIME_SECONDS } else { TOKEN_LIFETIME_SECONDS }
+            > if claims.scope == Scope::File {
+                FILE_TOKEN_LIFETIME_SECONDS
+            } else {
+                TOKEN_LIFETIME_SECONDS
+            }
     {
         return Err(AuthError::Invalid);
     }
@@ -172,12 +207,27 @@ mod tests {
         let (_, encoded) = SigningKey::generate().unwrap();
         let key = SigningKey::from_encoded(&encoded).unwrap();
         let token = key.sign(&claims()).unwrap();
-        assert_eq!(verify(&token, &key.public_key(), "sandbox-a", 7, 1100).unwrap(), claims());
-        assert_eq!(verify(&token, &key.public_key(), "sandbox-b", 7, 1100), Err(AuthError::Scope));
-        assert_eq!(verify(&token, &key.public_key(), "sandbox-a", 8, 1100), Err(AuthError::Scope));
-        assert_eq!(verify(&token, &key.public_key(), "sandbox-a", 7, 1300), Err(AuthError::Expired));
+        assert_eq!(
+            verify(&token, &key.public_key(), "sandbox-a", 7, 1100).unwrap(),
+            claims()
+        );
+        assert_eq!(
+            verify(&token, &key.public_key(), "sandbox-b", 7, 1100),
+            Err(AuthError::Scope)
+        );
+        assert_eq!(
+            verify(&token, &key.public_key(), "sandbox-a", 8, 1100),
+            Err(AuthError::Scope)
+        );
+        assert_eq!(
+            verify(&token, &key.public_key(), "sandbox-a", 7, 1300),
+            Err(AuthError::Expired)
+        );
         let (other, _) = SigningKey::generate().unwrap();
-        assert_eq!(verify(&token, &other.public_key(), "sandbox-a", 7, 1100), Err(AuthError::Invalid));
+        assert_eq!(
+            verify(&token, &other.public_key(), "sandbox-a", 7, 1100),
+            Err(AuthError::Invalid)
+        );
         assert_ne!(encoded, key.public_key());
     }
 
@@ -185,7 +235,11 @@ mod tests {
     fn signed_claims_cannot_gain_an_unbounded_or_future_lifetime() {
         let (key, _) = SigningKey::generate().unwrap();
         for (issued_at, expires_at) in [(1000, 1301), (1100, 1400), (1000, 1000)] {
-            let claims = Claims { issued_at, expires_at, ..claims() };
+            let claims = Claims {
+                issued_at,
+                expires_at,
+                ..claims()
+            };
             let token = key.sign(&claims).unwrap();
             assert!(verify(&token, &key.public_key(), "sandbox-a", 7, 1000).is_err());
         }
@@ -194,9 +248,24 @@ mod tests {
     #[test]
     fn malformed_and_oversized_tokens_are_refused() {
         let (key, _) = SigningKey::generate().unwrap();
-        for token in ["", "pa1.a", "pa1.a.a", "pa2.a.a", &"a".repeat(MAX_TOKEN_BYTES + 1)] {
-            assert_eq!(verify(token, &key.public_key(), "sandbox-a", 7, 1000), Err(AuthError::Invalid));
+        for token in [
+            "",
+            "pa1.a",
+            "pa1.a.a",
+            "pa2.a.a",
+            &"a".repeat(MAX_TOKEN_BYTES + 1),
+        ] {
+            assert_eq!(
+                verify(token, &key.public_key(), "sandbox-a", 7, 1000),
+                Err(AuthError::Invalid)
+            );
         }
-        assert!(key.sign(&Claims { sandbox: "a".repeat(MAX_TOKEN_BYTES), ..claims() }).is_err());
+        assert!(
+            key.sign(&Claims {
+                sandbox: "a".repeat(MAX_TOKEN_BYTES),
+                ..claims()
+            })
+            .is_err()
+        );
     }
 }

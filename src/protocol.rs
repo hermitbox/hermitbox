@@ -127,7 +127,10 @@ pub(crate) const FEATURES: &[&str] = &[
 impl ProtocolVersions {
     /// This build's, as enrollment, heartbeats and `/v1/health` say them.
     pub fn ours() -> Self {
-        Self { current: PROTOCOL_VERSION, supported: SUPPORTED_VERSIONS.to_vec() }
+        Self {
+            current: PROTOCOL_VERSION,
+            supported: SUPPORTED_VERSIONS.to_vec(),
+        }
     }
 }
 
@@ -137,7 +140,8 @@ pub fn features() -> Vec<String> {
 }
 
 /// Process hosts share hermitbox's bundled userland rather than pulling workload images.
-pub const WASM_PORT_PROBLEM: &str = "this host runs the wasm tier; application ports require HTTP over TCP";
+pub const WASM_PORT_PROBLEM: &str =
+    "this host runs the wasm tier; application ports require HTTP over TCP";
 pub const WASM_IMAGE_PROBLEM: &str = "this host runs the wasm tier; images are not available";
 pub const MAX_WASM_PACKAGES: usize = 32;
 pub const PACKAGE_NAME_PATTERN: &str = "^[a-z][a-z0-9-]{0,63}$";
@@ -185,7 +189,10 @@ mod tests {
         assert_eq!(ours.current, PROTOCOL_VERSION);
         assert!(ours.supported.contains(&PROTOCOL_VERSION));
         // What enrollment, heartbeats and /v1/health have always sent.
-        assert_eq!(serde_json::to_value(&ours).unwrap(), serde_json::json!({ "current": 1, "supported": [1] }));
+        assert_eq!(
+            serde_json::to_value(&ours).unwrap(),
+            serde_json::json!({ "current": 1, "supported": [1] })
+        );
         assert_eq!(features(), FEATURES);
     }
 
@@ -208,7 +215,10 @@ mod tests {
             "self-upgrade",
         ];
         for feature in shipped {
-            assert!(FEATURES.contains(&feature), "{feature} shipped: control planes rely on it, so it stays");
+            assert!(
+                FEATURES.contains(&feature),
+                "{feature} shipped: control planes rely on it, so it stays"
+            );
         }
     }
 }

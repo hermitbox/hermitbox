@@ -42,7 +42,10 @@ class Bucket implements LeaseBucket {
     return true
   }
   async links() {
-    return { readUrl: 'http://store/lease?read-secret', writeUrl: 'http://store/lease?write-secret' }
+    return {
+      readUrl: 'http://store/lease?read-secret',
+      writeUrl: 'http://store/lease?write-secret',
+    }
   }
 }
 describe.skipIf(!hasDatabase)('store lease control', () => {
@@ -56,7 +59,12 @@ describe.skipIf(!hasDatabase)('store lease control', () => {
       c.db,
       c.boxes,
       {
-        call: (async (_node: unknown, _method: unknown, _path: unknown, options: unknown) => {
+        call: (async (
+          _node: unknown,
+          _method: unknown,
+          _path: unknown,
+          options: unknown,
+        ) => {
           if (_method === 'GET') return { session }
           calls.push(options)
           if (lose) {
@@ -71,28 +79,41 @@ describe.skipIf(!hasDatabase)('store lease control', () => {
       10,
     )
     try {
-      const made = (await (await c.request('/sandboxes', 'POST', { image: 'alpine:3.22' })).json()) as {
+      const made = (await (
+          await c.request('/sandboxes', 'POST', { image: 'alpine:3.22' })
+        ).json()) as {
           id: string
         },
         row = await c.boxes.record(made.id),
         ref = decodeHandle(row.handle as string)
       await authority.beforeStart(ref.node ?? '', made.id, ref.epoch)
       expect(calls).toHaveLength(0)
-      await c.db.execute(sql`UPDATE fleet_nodes SET features=${jsonb(['store-lease'])} WHERE id=${ref.node}`)
-      await expect(authority.beforeStart(ref.node ?? '', made.id, ref.epoch)).rejects.toThrow('lost grant')
+      await c.db.execute(
+        sql`UPDATE fleet_nodes SET features=${jsonb(['store-lease'])} WHERE id=${ref.node}`,
+      )
+      await expect(
+        authority.beforeStart(ref.node ?? '', made.id, ref.epoch),
+      ).rejects.toThrow('lost grant')
       expect(bucket.object?.expiresAtMs).toBe(bucket.now + 30 * SECOND_MS)
       const generation = bucket.object?.generation
       await authority.beforeStart(ref.node ?? '', made.id, ref.epoch)
       expect(bucket.version).toBe(1)
       expect(bucket.object?.generation).toBe(generation)
       session = 'another-daemon'
-      await expect(authority.beforeStart(ref.node ?? '', made.id, ref.epoch)).rejects.toThrow('authority')
+      await expect(
+        authority.beforeStart(ref.node ?? '', made.id, ref.epoch),
+      ).rejects.toThrow('authority')
       expect(bucket.version).toBe(1)
       session = 'session'
-      const ledger = await one(c.db, sql`SELECT * FROM store_lease_placements WHERE workload=${made.id}`)
+      const ledger = await one(
+        c.db,
+        sql`SELECT * FROM store_lease_placements WHERE workload=${made.id}`,
+      )
       expect(JSON.stringify(ledger)).not.toContain('secret')
       bucket.now += 30 * SECOND_MS
-      await expect(authority.beforeStart(ref.node ?? '', made.id, ref.epoch)).rejects.toThrow('new epoch')
+      await expect(
+        authority.beforeStart(ref.node ?? '', made.id, ref.epoch),
+      ).rejects.toThrow('new epoch')
     } finally {
       await c.close()
     }
@@ -110,12 +131,16 @@ describe.skipIf(!hasDatabase)('store lease control', () => {
       10,
     )
     try {
-      const made = (await (await c.request('/sandboxes', 'POST', { image: 'alpine:3.22' })).json()) as {
+      const made = (await (
+          await c.request('/sandboxes', 'POST', { image: 'alpine:3.22' })
+        ).json()) as {
           id: string
         },
         row = await c.boxes.record(made.id),
         ref = decodeHandle(row.handle as string)
-      await c.db.execute(sql`UPDATE fleet_nodes SET features=${jsonb(['store-lease'])} WHERE id=${ref.node}`)
+      await c.db.execute(
+        sql`UPDATE fleet_nodes SET features=${jsonb(['store-lease'])} WHERE id=${ref.node}`,
+      )
       await authority.beforeStart(ref.node ?? '', made.id, ref.epoch)
       bucket.now += 30 * SECOND_MS
       bucket.race = true
@@ -128,7 +153,12 @@ describe.skipIf(!hasDatabase)('store lease control', () => {
           )
         )?.state,
       ).toBe('placed')
-      expect(await one(c.db, sql`SELECT 1 FROM store_lease_fences WHERE workload=${made.id}`)).toBeNull()
+      expect(
+        await one(
+          c.db,
+          sql`SELECT 1 FROM store_lease_fences WHERE workload=${made.id}`,
+        ),
+      ).toBeNull()
       bucket.now += 30 * SECOND_MS
       await authority.tick()
       expect(bucket.object?.generation).toStartWith('fenced:')
@@ -141,16 +171,29 @@ describe.skipIf(!hasDatabase)('store lease control', () => {
         )?.state,
       ).toBe('displaced')
       expect(
-        (await one<{ lifecycle: string }>(c.db, sql`SELECT lifecycle FROM fleet_nodes WHERE id=${ref.node}`))
-          ?.lifecycle,
+        (
+          await one<{ lifecycle: string }>(
+            c.db,
+            sql`SELECT lifecycle FROM fleet_nodes WHERE id=${ref.node}`,
+          )
+        )?.lifecycle,
       ).toBe('active')
       // Simulate the object-store CAS committing before the database transaction survives a crash.
-      await c.db.execute(sql`DELETE FROM store_lease_fences WHERE workload=${made.id}`)
-      await c.db.execute(sql`UPDATE fleet_placements SET state='placed' WHERE workload=${made.id}`)
+      await c.db.execute(
+        sql`DELETE FROM store_lease_fences WHERE workload=${made.id}`,
+      )
+      await c.db.execute(
+        sql`UPDATE fleet_placements SET state='placed' WHERE workload=${made.id}`,
+      )
       const version = bucket.version
       await authority.tick()
       expect(bucket.version).toBe(version)
-      expect(await one(c.db, sql`SELECT 1 FROM store_lease_fences WHERE workload=${made.id}`)).not.toBeNull()
+      expect(
+        await one(
+          c.db,
+          sql`SELECT 1 FROM store_lease_fences WHERE workload=${made.id}`,
+        ),
+      ).not.toBeNull()
     } finally {
       await c.close()
     }
@@ -168,17 +211,26 @@ describe.skipIf(!hasDatabase)('store lease control', () => {
       10,
     )
     try {
-      const made = (await (await c.request('/sandboxes', 'POST', { image: 'alpine:3.22' })).json()) as {
+      const made = (await (
+          await c.request('/sandboxes', 'POST', { image: 'alpine:3.22' })
+        ).json()) as {
           id: string
         },
         row = await c.boxes.record(made.id),
         ref = decodeHandle(row.handle as string)
-      await c.db.execute(sql`UPDATE fleet_nodes SET features=${jsonb(['store-lease'])} WHERE id=${ref.node}`)
+      await c.db.execute(
+        sql`UPDATE fleet_nodes SET features=${jsonb(['store-lease'])} WHERE id=${ref.node}`,
+      )
       await authority.beforeStart(ref.node ?? '', made.id, ref.epoch)
       if (bucket.object) bucket.object.expiresAtMs = Number.NaN
       await authority.tick()
       expect(bucket.version).toBe(1)
-      expect(await one(c.db, sql`SELECT 1 FROM store_lease_fences WHERE workload=${made.id}`)).toBeNull()
+      expect(
+        await one(
+          c.db,
+          sql`SELECT 1 FROM store_lease_fences WHERE workload=${made.id}`,
+        ),
+      ).toBeNull()
     } finally {
       await c.close()
     }
@@ -195,7 +247,9 @@ test('presigning leaves a changing If-Match unsigned and uses only the configure
   })
   const links = await bucket.links('one')
   expect(new URL(links.writeUrl).hostname).toBe('node-store.test')
-  expect(new URL(links.writeUrl).searchParams.get('X-Amz-SignedHeaders')).not.toContain('if-match')
+  expect(
+    new URL(links.writeUrl).searchParams.get('X-Amz-SignedHeaders'),
+  ).not.toContain('if-match')
 })
 
 test('startup probe rejects a store that ignores conditional writes', async () => {
@@ -215,7 +269,8 @@ test('startup probe rejects a store that ignores conditional writes', async () =
       if (
         !ignore &&
         ((request.headers.has('if-none-match') && object !== null) ||
-          (request.headers.has('if-match') && request.headers.get('if-match') !== `"${version}"`))
+          (request.headers.has('if-match') &&
+            request.headers.get('if-match') !== `"${version}"`))
       )
         return new Response(null, { status: StatusCodes.PRECONDITION_FAILED })
       object = await request.text()
@@ -234,7 +289,9 @@ test('startup probe rejects a store that ignores conditional writes', async () =
     await bucket.probe('one')
     object = null
     ignore = true
-    await expect(bucket.probe('two')).rejects.toThrow('ignores conditional create')
+    await expect(bucket.probe('two')).rejects.toThrow(
+      'ignores conditional create',
+    )
   } finally {
     server.stop(true)
   }

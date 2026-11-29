@@ -19,10 +19,13 @@ import { decodeHandle } from '../src/handle.ts'
 const phase = process.argv[2]
 if (phase !== 'after') throw new Error('agent-speed.ts after output.json')
 const sourceRoot = new URL('../../', import.meta.url).pathname
-if (!ready) throw new Error('Agent measurements require real Docker, Postgres, S3 and daemon')
+if (!ready)
+  throw new Error(
+    'Agent measurements require real Docker, Postgres, S3 and daemon',
+  )
 const d = await deployment()
 const edge = d.edge
-const port = (edge.listeners.get('http:80')?.address() as AddressInfo).port
+const port = (edge.listeners.get('http:80')!.address() as AddressInfo).port
 const origin = `http://127.0.0.1:${port}`
 const apps = new AppRequests(origin)
 const sdk = new Hermitbox({ url: d.control.apiUrl, key: d.credential.key })
@@ -35,7 +38,10 @@ const samples: Record<string, number[]> = {}
 const absent: Record<string, string> = {}
 const N = 30,
   DATA_BYTES = 100_000_000
-async function measure(name: string, operation: (index: number) => Promise<void>) {
+async function measure(
+  name: string,
+  operation: (index: number) => Promise<void>,
+) {
   const values = samples[name] ?? []
   samples[name] = values
   for (let i = 0; i < N; i++) {
@@ -49,11 +55,16 @@ async function available(host: string) {
   while (true) {
     try {
       const response = await apps.get(`http://${host}/`)
-      if (response.status === StatusCodes.OK && (await response.text()) === 'ready') return
+      if (
+        response.status === StatusCodes.OK &&
+        (await response.text()) === 'ready'
+      )
+        return
     } catch {
       /* A read can wait for the already-started listener; a start is never retried. */
     }
-    if (performance.now() > end) throw new Error('Exposed server did not return its asserted body')
+    if (performance.now() > end)
+      throw new Error('Exposed server did not return its asserted body')
     await Bun.sleep(SECOND_MS / 1000)
   }
 }
@@ -71,17 +82,26 @@ try {
       run = box.stream('echo hi'),
       stream = run[Symbol.asyncIterator]()
     const chunk = await stream.next()
-    if (chunk.value?.data !== 'hi\n') throw new Error('First byte did not contain the expected output')
+    if (chunk.value?.data !== 'hi\n')
+      throw new Error('First byte did not contain the expected output')
     first.push(performance.now() - start)
     while (!(await stream.next()).done) {}
-    if ((await run.result()).code !== 0) throw new Error('Output command failed')
+    if ((await run.result()).code !== 0)
+      throw new Error('Output command failed')
   }
   samples.first_byte = first
   await box.write('index.html', 'ready')
   const exposes: number[] = []
   for (let i = 0; i < N; i++) {
     const start = performance.now()
-    const process = await box.spawn(['httpd', '-f', '-p', '3000', '-h', '/data'])
+    const process = await box.spawn([
+      'httpd',
+      '-f',
+      '-p',
+      '3000',
+      '-h',
+      '/data',
+    ])
     const url = await box.expose(3000)
     await available(new URL(url).hostname)
     exposes.push(performance.now() - start)
@@ -101,14 +121,18 @@ try {
       fetch: (async (input, init) => {
         const response = await fetch(input, init)
         return String(input).endsWith('/token') && response.ok
-          ? Response.json({ ...(await response.json()), url: `http://${endpoint}` })
+          ? Response.json({
+              ...(await response.json()),
+              url: `http://${endpoint}`,
+            })
           : response
       }) as typeof fetch,
     })
     const direct = await directSdk.sandbox(box.id)
     await direct.files.list('.')
     await measure('run_node_loopback', async () => {
-      if ((await direct.run('true')).code !== 0) throw new Error('Loopback run failed')
+      if ((await direct.run('true')).code !== 0)
+        throw new Error('Loopback run failed')
     })
     const terminal = await box.terminal(),
       stream = terminal.stream()
@@ -147,7 +171,8 @@ try {
     await measure('read_100mb', async () => {
       let count = 0
       for await (const bytes of await box.readStream('100mb')) {
-        if (bytes[0] !== 42 || bytes[bytes.length - 1] !== 42) throw new Error('File content changed')
+        if (bytes[0] !== 42 || bytes[bytes.length - 1] !== 42)
+          throw new Error('File content changed')
         count += bytes.length
       }
       if (count !== DATA_BYTES) throw new Error('File was truncated')
@@ -155,8 +180,13 @@ try {
   }
   const result = {
     phase,
-    source: spawnSync('git', ['rev-parse', 'HEAD'], { cwd: sourceRoot, encoding: 'utf8' }).stdout.trim(),
-    collector: spawnSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).stdout.trim(),
+    source: spawnSync('git', ['rev-parse', 'HEAD'], {
+      cwd: sourceRoot,
+      encoding: 'utf8',
+    }).stdout.trim(),
+    collector: spawnSync('git', ['rev-parse', 'HEAD'], {
+      encoding: 'utf8',
+    }).stdout.trim(),
     agentBinarySha256: createHash('sha256')
       .update(readFileSync(nodeSchema['x-hermitbox-agent'].defaultBinary))
       .digest('hex'),
@@ -185,7 +215,10 @@ try {
       }),
     ),
   }
-  writeFileSync(process.argv[3] ?? `/tmp/agent-speed-${phase}.json`, JSON.stringify(result, null, 2))
+  writeFileSync(
+    process.argv[3] ?? `/tmp/agent-speed-${phase}.json`,
+    JSON.stringify(result, null, 2),
+  )
   console.log(JSON.stringify(result))
 } finally {
   apps.close()

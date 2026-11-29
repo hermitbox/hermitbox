@@ -5,7 +5,10 @@ import type { components } from './generated/node-writes.ts'
 import { engineTier, type Isolation, nodeIsolation } from './isolation.ts'
 
 export type Guarantee = components['schemas']['Guarantee']
-export const GUARANTEES = contract.components.schemas.Guarantee.enum as [Guarantee, ...Guarantee[]]
+export const GUARANTEES = contract.components.schemas.Guarantee.enum as [
+  Guarantee,
+  ...Guarantee[],
+]
 export function guarantees(
   features: readonly string[],
   tier: Isolation | undefined = nodeIsolation(features),
@@ -13,7 +16,9 @@ export function guarantees(
   return Object.fromEntries(
     GUARANTEES.map((name) => [
       name,
-      tier !== undefined && features.includes(`tier-${tier}`) && features.includes(`tier-${tier}:${name}`),
+      tier !== undefined &&
+        features.includes(`tier-${tier}`) &&
+        features.includes(`tier-${tier}:${name}`),
     ]),
   ) as Record<Guarantee, boolean>
 }
@@ -25,12 +30,20 @@ export function workloadGuarantees(
   observed?: Partial<Record<Guarantee, boolean>> | null,
 ): Record<Guarantee, boolean> {
   const result = guarantees(features, tier)
-  if (engineTier(tier) && features.includes(contract['x-hermitbox-resources'].observedGuaranteesFeature)) {
-    for (const name of ['memory-limit', 'cpu-limit'] as const) result[name] &&= observed?.[name] === true
+  if (
+    engineTier(tier) &&
+    features.includes(
+      contract['x-hermitbox-resources'].observedGuaranteesFeature,
+    )
+  ) {
+    for (const name of ['memory-limit', 'cpu-limit'] as const)
+      result[name] &&= observed?.[name] === true
   }
   if (
     ['container', 'process'].includes(tier) &&
-    features.includes(contract['x-hermitbox-resources'].nativeBrowserPolicyFeature)
+    features.includes(
+      contract['x-hermitbox-resources'].nativeBrowserPolicyFeature,
+    )
   ) {
     result['browser-sandbox'] &&= observed?.['browser-sandbox'] === true
   }

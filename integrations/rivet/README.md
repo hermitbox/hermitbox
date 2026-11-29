@@ -53,7 +53,10 @@ await agent.make({
 })
 
 // Run a command in it. The command id makes a retry safe.
-await agent.exec({ command: ['sh', '-c', 'echo hello > /data/hello'] }, commandId)
+await agent.exec(
+  { command: ['sh', '-c', 'echo hello > /data/hello'] },
+  commandId,
+)
 ```
 
 `remember` keeps session notes, and `memory()` reads them back with the exec results, for a model

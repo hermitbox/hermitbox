@@ -34,13 +34,33 @@ import { Admission, NO_ROOM } from './admission.ts'
 import type { FleetStore } from './archive-transport.ts'
 import { Archives } from './archives.ts'
 import type { Db } from './database.ts'
-import { decodeHandle, decodeSnapshot, encodeHandle, encodeSnapshot, isHandle, isSnapshot } from './handle.ts'
+import {
+  decodeHandle,
+  decodeSnapshot,
+  encodeHandle,
+  encodeSnapshot,
+  isHandle,
+  isSnapshot,
+} from './handle.ts'
 import type { Thresholds } from './health.ts'
-import { hostLost, Ledger, nextEpoch, place, placementOf, remove, StaleHandle } from './ledger.ts'
+import {
+  hostLost,
+  Ledger,
+  nextEpoch,
+  place,
+  placementOf,
+  remove,
+  StaleHandle,
+} from './ledger.ts'
 import { NodeCache } from './node-cache.ts'
 import { NEEDS, NodeChoice, placementRefused } from './node-choice.ts'
 import { type NodeClient, NodeRefused } from './node-client.ts'
-import { type Considered, cpuRequest, type PlacementOptions, type PlacementRequest } from './placement.ts'
+import {
+  type Considered,
+  cpuRequest,
+  type PlacementOptions,
+  type PlacementRequest,
+} from './placement.ts'
 import { Power } from './power.ts'
 import { getNode, lockRegion } from './registry.ts'
 import { Rehoming } from './rehoming.ts'
@@ -84,7 +104,11 @@ export interface FleetRuntimeOptions {
   cpuMillisPerGb: number
   thresholds: Thresholds
   /** Whether a sleep suspends, where the node can; off, every sleep stops. */
-  beforeStart?: (nodeId: string, workload: string, epoch: number) => Promise<void>
+  beforeStart?: (
+    nodeId: string,
+    workload: string,
+    epoch: number,
+  ) => Promise<void>
   suspend?: boolean
   /** The key of the digest stored of each spec sent; a key of this process's own where none is given. */
   digestKey?: Buffer
@@ -121,7 +145,9 @@ export class FleetRuntime implements SandboxRuntime {
 
   constructor(options: FleetRuntimeOptions) {
     this.#o = options
-    this.#log = options.log ?? ((message, fields) => console.warn(`fleet: ${message}`, fields ?? ''))
+    this.#log =
+      options.log ??
+      ((message, fields) => console.warn(`fleet: ${message}`, fields ?? ''))
     this.#api = new WorkloadApi(options.nodes, options.beforeStart)
     this.#known = new NodeCache(options.db, this.#log)
     this.#choice = new NodeChoice({
@@ -202,7 +228,9 @@ export class FleetRuntime implements SandboxRuntime {
   home(handle: RuntimeHandle) {
     return this.#known.home(handle)
   }
-  nodeAddress(handle: RuntimeHandle): { id: string; apiAddress: string; features?: string[] } | null {
+  nodeAddress(
+    handle: RuntimeHandle,
+  ): { id: string; apiAddress: string; features?: string[] } | null {
     return this.#known.address(handle)
   }
 
@@ -232,7 +260,10 @@ export class FleetRuntime implements SandboxRuntime {
   }
 
   /** A node in the region with room for the server and the headroom kept on it, as placement would choose now. */
-  async hasRoom(placement: Placement, size: { memoryMb: number; storageGb: number }): Promise<boolean> {
+  async hasRoom(
+    placement: Placement,
+    size: { memoryMb: number; storageGb: number },
+  ): Promise<boolean> {
     const request: PlacementRequest = {
       memoryMb: size.memoryMb,
       cpuMillis: cpuRequest(size.memoryMb, this.#o.cpuMillisPerGb),
@@ -254,10 +285,16 @@ export class FleetRuntime implements SandboxRuntime {
    * A placement with no node, as a released one: its data comes from the archive store when it is
    * restored, onto whichever node has room then. One already here is handed back as it is.
    */
-  async adopt(key: RuntimeKey, placement: Placement, spec: RuntimeSpec): Promise<RuntimeHandle> {
+  async adopt(
+    key: RuntimeKey,
+    placement: Placement,
+    spec: RuntimeSpec,
+  ): Promise<RuntimeHandle> {
     const region = this.physicalRegion(placement.regionKey)
     const request = this.#choice.request(spec, region)
-    const ports = Object.fromEntries(spec.ports.map((port) => [port.name, port.port]))
+    const ports = Object.fromEntries(
+      spec.ports.map((port) => [port.name, port.port]),
+    )
     return this.#ledger.adopt(key, region, request, ports)
   }
 
@@ -285,9 +322,13 @@ export class FleetRuntime implements SandboxRuntime {
         if (row.state === 'displaced') throw hostLost()
         // The application never provisions a resting server; nor does the fleet, since it would give
         // the data new, empty storage.
-        if (row.state === 'released') throw new Error("This server's data rests in the archive store.")
+        if (row.state === 'released')
+          throw new Error("This server's data rests in the archive store.")
         // A move a crash interrupted after its new home was chosen: finished, then started.
-        if (row.state === 'placing' && (row.completing === 'move' || row.completing === 'recover'))
+        if (
+          row.state === 'placing' &&
+          (row.completing === 'move' || row.completing === 'recover')
+        )
           return {
             row,
             created: false,
@@ -296,7 +337,9 @@ export class FleetRuntime implements SandboxRuntime {
             unfinished: true,
           }
         if (row.completing !== null)
-          throw new Error(`A ${row.completing} of this server is under way; retrying it finishes it.`)
+          throw new Error(
+            `A ${row.completing} of this server is under way; retrying it finishes it.`,
+          )
         // Asleep, it holds no memory: it starts where it is if its node has room to run it now.
         return {
           row,
@@ -339,7 +382,12 @@ export class FleetRuntime implements SandboxRuntime {
         workload: key,
         data: { considered: chosen.considered },
       })
-      throw placementRefused(this.provider, chosen.considered, spec.isolation, spec.requiredTools)
+      throw placementRefused(
+        this.provider,
+        chosen.considered,
+        spec.isolation,
+        spec.requiredTools,
+      )
     }
     if (chosen.unfinished) {
       const moved = await this.#rehoming.finish(chosen.row, spec, progress)
@@ -353,21 +401,44 @@ export class FleetRuntime implements SandboxRuntime {
       return moved
     }
     if (chosen.full !== null)
-      return this.#rehoming.startElsewhere(chosen.row, spec, progress, chosen.full, onlyNode)
+      return this.#rehoming.startElsewhere(
+        chosen.row,
+        spec,
+        progress,
+        chosen.full,
+        onlyNode,
+      )
     const node = await this.#ledger.nodeOf(chosen.row.node_id)
     try {
-      return await this.#power.wake(chosen.row, node, spec, progress, chosen.created, started)
+      return await this.#power.wake(
+        chosen.row,
+        node,
+        spec,
+        progress,
+        chosen.created,
+        started,
+      )
     } catch (error) {
-      if (!(error instanceof NodeRefused && NO_ROOM.has(error.code))) throw error
+      if (!(error instanceof NodeRefused && NO_ROOM.has(error.code)))
+        throw error
       // The node counts what the ledger doesn't, such as a copy it still runs: it moves after all.
       await this.#admission.unclaim(key, Number(chosen.row.epoch))
       const placed = await placementOf(this.#o.db, key)
       if (placed === null) throw error
-      return this.#rehoming.startElsewhere(placed, spec, progress, `${node.name}: ${error.message}`, onlyNode)
+      return this.#rehoming.startElsewhere(
+        placed,
+        spec,
+        progress,
+        `${node.name}: ${error.message}`,
+        onlyNode,
+      )
     }
   }
 
-  async apply(handle: RuntimeHandle, spec: RuntimeSpec): Promise<RuntimeHandle> {
+  async apply(
+    handle: RuntimeHandle,
+    spec: RuntimeSpec,
+  ): Promise<RuntimeHandle> {
     const { row, node } = await this.#ledger.current(handle)
     return this.#power.apply(row, node, spec)
   }
@@ -420,7 +491,11 @@ export class FleetRuntime implements SandboxRuntime {
    */
   async snapshot(handle: RuntimeHandle) {
     const { ref, node } = await this.#ledger.current(handle)
-    const { id, sizeBytes, at } = await this.#archives.take(ref.key, ref.epoch, node)
+    const { id, sizeBytes, at } = await this.#archives.take(
+      ref.key,
+      ref.epoch,
+      node,
+    )
     // Off the node as soon as it can be; upkeep tries again whatever this doesn't finish.
     void this.upload(id).catch((error) =>
       this.#log('snapshot upload failed', {
@@ -450,7 +525,9 @@ export class FleetRuntime implements SandboxRuntime {
       : this.#transfers.upload(archiveId)
   }
 
-  async goneSnapshots(snapshots: readonly SnapshotHandle[]): Promise<ReadonlySet<SnapshotHandle>> {
+  async goneSnapshots(
+    snapshots: readonly SnapshotHandle[],
+  ): Promise<ReadonlySet<SnapshotHandle>> {
     const gone = new Set<SnapshotHandle>()
     for (const snapshot of snapshots) {
       if (!isSnapshot(snapshot)) continue
@@ -492,7 +569,13 @@ export class FleetRuntime implements SandboxRuntime {
     progress: ProgressSink,
     options?: import('./runtime-model.ts').RestoreOptions,
   ): Promise<RuntimeHandle> {
-    return this.#rehoming.restore(handle, from, spec, progress, options?.onlyNode)
+    return this.#rehoming.restore(
+      handle,
+      from,
+      spec,
+      progress,
+      options?.onlyNode,
+    )
   }
 
   /**
@@ -508,7 +591,13 @@ export class FleetRuntime implements SandboxRuntime {
     progress: ProgressSink,
     from?: SnapshotHandle,
   ): Promise<RuntimeHandle> {
-    return this.#rehoming.relocate(handle, this.physicalRegion(to.regionKey), spec, progress, from)
+    return this.#rehoming.relocate(
+      handle,
+      this.physicalRegion(to.regionKey),
+      spec,
+      progress,
+      from,
+    )
   }
 
   // ─── letting go ────────────────────────────────────────────────────────────────────────────
@@ -536,10 +625,15 @@ export class FleetRuntime implements SandboxRuntime {
     if (row === null || row.state === 'released')
       return released(row === null ? ref.epoch : Number(row.epoch))
     if (Number(row.epoch) !== ref.epoch)
-      throw new StaleHandle(`This handle is for epoch ${ref.epoch}; the server is at ${row.epoch}`)
+      throw new StaleHandle(
+        `This handle is for epoch ${ref.epoch}; the server is at ${row.epoch}`,
+      )
     if (row.node_id !== null) {
       const node = await getNode(this.#o.db, row.node_id)
-      if (node !== null && (node.lifecycle === 'active' || node.lifecycle === 'draining')) {
+      if (
+        node !== null &&
+        (node.lifecycle === 'active' || node.lifecycle === 'draining')
+      ) {
         await this.#api.deleteWithData(node, ref.key, ref.epoch)
         // The node's copies of its snapshots went with its data; the store's stay.
         await this.#archives.forgetNodeCopies(ref.key, node.id)
@@ -560,11 +654,19 @@ export class FleetRuntime implements SandboxRuntime {
       sql`SELECT node_id, epoch FROM fleet_observations WHERE workload = ${key}`,
     )
     for (const o of observed) holders.add(o.node_id)
-    const epoch = Math.max(Number(row?.epoch ?? 0), ...observed.map((o) => Number(o.epoch ?? 0)))
+    const epoch = Math.max(
+      Number(row?.epoch ?? 0),
+      ...observed.map((o) => Number(o.epoch ?? 0)),
+    )
     for (const id of holders) {
       const node = await getNode(this.#o.db, id)
       // A lost node can't be asked; if it returns, its copy has no placement and is an orphan.
-      if (node === null || node.lifecycle === 'lost' || node.lifecycle === 'retired') continue
+      if (
+        node === null ||
+        node.lifecycle === 'lost' ||
+        node.lifecycle === 'retired'
+      )
+        continue
       await this.#api.deleteWithData(node, key, epoch)
     }
     await this.#archives.deleteAllStored(key)
@@ -644,7 +746,10 @@ export class FleetRuntime implements SandboxRuntime {
    * overcommit in placed sandboxes: a server's share is its memory's part of that. Null where the
    * operator gave the node no cost.
    */
-  prices(handle: RuntimeHandle, size: { memoryMb: number; storageGb: number }): RuntimePrices | null {
+  prices(
+    handle: RuntimeHandle,
+    size: { memoryMb: number; storageGb: number },
+  ): RuntimePrices | null {
     return this.#views.prices(handle, size)
   }
 

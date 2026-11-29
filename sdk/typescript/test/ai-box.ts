@@ -10,8 +10,13 @@ export async function readableBox(content: string) {
     fetch: (async (input) => {
       const url = new URL(String(input))
       if (url.pathname === '/v1/sandboxes/box')
-        return Response.json({ id: 'box', state: 'sleeping', isolation: 'process' })
-      if (url.pathname !== '/v1/sandboxes/box/data/content') throw new Error('Unexpected sandbox request')
+        return Response.json({
+          id: 'box',
+          state: 'sleeping',
+          isolation: 'process',
+        })
+      if (url.pathname !== '/v1/sandboxes/box/data/content')
+        throw new Error('Unexpected sandbox request')
       paths.push(url.searchParams.get('path') ?? '')
       return new Response(content)
     }) as typeof fetch,

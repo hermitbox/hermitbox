@@ -42,8 +42,12 @@ test('webhook destination policy refuses every non-public address class', async 
     },
   })
   try {
-    await expect(deliver(server.url.toString(), '{}', {})).rejects.toThrow('public')
-    await expect(deliver('file:///tmp/private', '{}', {})).rejects.toThrow('Invalid')
+    await expect(deliver(server.url.toString(), '{}', {})).rejects.toThrow(
+      'public',
+    )
+    await expect(deliver('file:///tmp/private', '{}', {})).rejects.toThrow(
+      'Invalid',
+    )
     expect(hits).toBe(0)
   } finally {
     server.stop(true)
@@ -61,11 +65,18 @@ test('created and deleted deliveries sign sanitized bytes and retry into dead le
       return new Response(null, { status })
     },
   })
-  const hooks = new Webhooks(c.db, 'operator-seal-key-for-owned-test', ['127.0.0.1'])
+  const hooks = new Webhooks(c.db, 'operator-seal-key-for-owned-test', [
+    '127.0.0.1',
+  ])
   try {
-    const hook = await hooks.create('default', { url: server.url.toString(), kinds: ['created', 'deleted'] })
+    const hook = await hooks.create('default', {
+      url: server.url.toString(),
+      kinds: ['created', 'deleted'],
+    })
     expect(hook.secret).toStartWith('whsec_')
-    expect(JSON.stringify(await hooks.list('default'))).not.toContain(hook.secret)
+    expect(JSON.stringify(await hooks.list('default'))).not.toContain(
+      hook.secret,
+    )
     const response = await c.request('/sandboxes', 'POST', {
       image: 'alpine:3.22',
       env: { SECRET: 'must-not-arrive' },
@@ -76,24 +87,41 @@ test('created and deleted deliveries sign sanitized bytes and retry into dead le
     await c.request(`/sandboxes/${box.id}`, 'DELETE')
     await hooks.tick()
     expect(received).toHaveLength(2)
-    expect(received.map((value) => JSON.parse(value.body).event).sort()).toEqual(['created', 'deleted'])
+    expect(
+      received.map((value) => JSON.parse(value.body).event).sort(),
+    ).toEqual(['created', 'deleted'])
     for (const value of received) {
       const timestamp = value.headers.get('hermitbox-timestamp')
-      expect(Math.abs(Date.now() / SECOND_MS - Number(timestamp))).toBeLessThan(5)
-      const expected = createHmac('sha256', hook.secret).update(`${timestamp}.${value.body}`).digest('hex')
+      expect(Math.abs(Date.now() / SECOND_MS - Number(timestamp))).toBeLessThan(
+        5,
+      )
+      const expected = createHmac('sha256', hook.secret)
+        .update(`${timestamp}.${value.body}`)
+        .digest('hex')
       expect(value.headers.get('hermitbox-signature')).toBe(`v1=${expected}`)
       expect(value.body).not.toContain('must-not-arrive')
-      expect(Object.keys(JSON.parse(value.body)).sort()).toEqual(['at', 'event', 'id', 'sandboxId'])
+      expect(Object.keys(JSON.parse(value.body)).sort()).toEqual([
+        'at',
+        'event',
+        'id',
+        'sandboxId',
+      ])
     }
     expect(await hooks.delete('other', hook.id)).toEqual({ existed: false })
-    await expect(hooks.deadletters('other', hook.id)).rejects.toMatchObject({ code: 'not_found' })
+    await expect(hooks.deadletters('other', hook.id)).rejects.toMatchObject({
+      code: 'not_found',
+    })
     status = StatusCodes.SERVICE_UNAVAILABLE
     await c.request('/sandboxes', 'POST', { image: 'alpine:3.22' })
     for (let i = 0; i < 5; i++) {
-      await c.db.execute(sql`UPDATE webhook_deliveries SET next_at=now() WHERE delivered_at IS NULL`)
+      await c.db.execute(
+        sql`UPDATE webhook_deliveries SET next_at=now() WHERE delivered_at IS NULL`,
+      )
       await hooks.tick()
     }
-    const dead = (await hooks.deadletters('default', hook.id)) as { attempts: number }[]
+    const dead = (await hooks.deadletters('default', hook.id)) as {
+      attempts: number
+    }[]
     expect(dead).toHaveLength(1)
     expect(dead[0]?.attempts).toBe(5)
     expect(

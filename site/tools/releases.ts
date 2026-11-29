@@ -18,27 +18,54 @@ import { root, site } from './sources.ts'
 export type VersionChange = { commit: string; before: string; after: string }
 
 /** The commit to build each earlier released version from, newest version first. */
-export function earlierReleases(changes: VersionChange[], released: Set<string>, now: string) {
+export function earlierReleases(
+  changes: VersionChange[],
+  released: Set<string>,
+  now: string,
+) {
   const builds = new Map<string, string>()
   for (const { commit, before, after } of changes) {
-    if (before === after || before === now || builds.has(before) || !released.has(before)) continue
+    if (
+      before === after ||
+      before === now ||
+      builds.has(before) ||
+      !released.has(before)
+    )
+      continue
     builds.set(before, `${commit}^`)
   }
   return builds
 }
 
 const cargoVersion = (commit: string) => {
-  const found = /^version = "([^"]+)"$/m.exec(sourceGit(root, 'show', `${commit}:Cargo.toml`))
+  const found = /^version = "([^"]+)"$/m.exec(
+    sourceGit(root, 'show', `${commit}:Cargo.toml`),
+  )
   if (!found?.[1]) throw new Error(`Cargo.toml at ${commit} has no version`)
   return found[1]
 }
 
 function versionChanges(): VersionChange[] {
-  return sourceGit(root, 'rev-list', '--first-parent', 'HEAD', '--', 'Cargo.toml')
+  return sourceGit(
+    root,
+    'rev-list',
+    '--first-parent',
+    'HEAD',
+    '--',
+    'Cargo.toml',
+  )
     .split('\n')
     .filter(Boolean)
-    .filter((commit) => sourceGit(root, 'rev-list', '--parents', '-n', '1', commit).trim().includes(' '))
-    .map((commit) => ({ commit, before: cargoVersion(`${commit}^`), after: cargoVersion(commit) }))
+    .filter((commit) =>
+      sourceGit(root, 'rev-list', '--parents', '-n', '1', commit)
+        .trim()
+        .includes(' '),
+    )
+    .map((commit) => ({
+      commit,
+      before: cargoVersion(`${commit}^`),
+      after: cargoVersion(commit),
+    }))
 }
 
 function build(release: string, commit: string) {
@@ -46,7 +73,9 @@ function build(release: string, commit: string) {
   sourceGit(root, 'worktree', 'add', '--detach', checkout, commit)
   try {
     if (!existsSync(join(checkout, 'site/tools/build.ts'))) {
-      console.log(`Releases: v${release} predates the documentation site; skipped`)
+      console.log(
+        `Releases: v${release} predates the documentation site; skipped`,
+      )
       return
     }
     for (const [cwd, args] of [
@@ -54,10 +83,19 @@ function build(release: string, commit: string) {
       [join(checkout, 'site'), ['install', '--frozen-lockfile']],
       [join(checkout, 'site'), ['tools/build.ts']],
     ] as const) {
-      const run = Bun.spawnSync(['bun', ...args], { cwd, stdout: 'inherit', stderr: 'inherit' })
-      if (run.exitCode !== 0) throw new Error(`v${release}: bun ${args.join(' ')} failed in ${cwd}`)
+      const run = Bun.spawnSync(['bun', ...args], {
+        cwd,
+        stdout: 'inherit',
+        stderr: 'inherit',
+      })
+      if (run.exitCode !== 0)
+        throw new Error(`v${release}: bun ${args.join(' ')} failed in ${cwd}`)
     }
-    cpSync(join(checkout, 'site/dist', `v${release}`), join(site, 'dist', `v${release}`), { recursive: true })
+    cpSync(
+      join(checkout, 'site/dist', `v${release}`),
+      join(site, 'dist', `v${release}`),
+      { recursive: true },
+    )
     console.log(`Releases: v${release} built from ${commit}`)
   } finally {
     sourceGit(root, 'worktree', 'remove', '--force', checkout)
@@ -66,12 +104,21 @@ function build(release: string, commit: string) {
 }
 
 if (import.meta.main) {
-  if (sourceGit(root, 'rev-parse', '--is-shallow-repository').trim() !== 'false')
-    throw new Error('Releases need the full history: fetch with --unshallow and --tags')
-  if (!existsSync(join(site, 'dist', `v${current}`))) throw new Error('Run tools/build.ts first')
-  const tags = sourceGit(root, 'tag', '--list', 'v*').split('\n').filter(Boolean)
+  if (
+    sourceGit(root, 'rev-parse', '--is-shallow-repository').trim() !== 'false'
+  )
+    throw new Error(
+      'Releases need the full history: fetch with --unshallow and --tags',
+    )
+  if (!existsSync(join(site, 'dist', `v${current}`)))
+    throw new Error('Run tools/build.ts first')
+  const tags = sourceGit(root, 'tag', '--list', 'v*')
+    .split('\n')
+    .filter(Boolean)
   const released = new Set(tags.map((tag) => tag.slice(1)))
   const builds = earlierReleases(versionChanges(), released, current)
   for (const [release, commit] of builds) build(release, commit)
-  console.log(`Releases: dist/ holds v${current} and ${builds.size} earlier release(s)`)
+  console.log(
+    `Releases: dist/ holds v${current} and ${builds.size} earlier release(s)`,
+  )
 }

@@ -30,15 +30,24 @@ async fn upload(
 ) -> Result<(), Response> {
     let mut input = body.into_data_stream();
     use futures_util::TryStreamExt;
-    while let Some(chunk) = input
-        .try_next()
-        .await
-        .map_err(|_| error_response(StatusCode::BAD_REQUEST, "file_interrupted", "File upload interrupted", None))?
-    {
-        manager.file_room(chunk.len() as u64).map_err(IntoResponse::into_response)?;
-        sender.send(Ok(hyper::body::Frame::data(chunk))).await.map_err(|_| {
-            NodeError::RuntimeUnavailable("File service stopped receiving upload".into()).into_response()
-        })?;
+    while let Some(chunk) = input.try_next().await.map_err(|_| {
+        error_response(
+            StatusCode::BAD_REQUEST,
+            "file_interrupted",
+            "File upload interrupted",
+            None,
+        )
+    })? {
+        manager
+            .file_room(chunk.len() as u64)
+            .map_err(IntoResponse::into_response)?;
+        sender
+            .send(Ok(hyper::body::Frame::data(chunk)))
+            .await
+            .map_err(|_| {
+                NodeError::RuntimeUnavailable("File service stopped receiving upload".into())
+                    .into_response()
+            })?;
     }
     Ok(())
 }
@@ -50,11 +59,17 @@ pub(super) async fn proxy(
     manager: Arc<Manager>,
 ) -> Result<Response, Response> {
     let DataLocation::Remote(service) = access.location() else {
-        return Err(NodeError::Internal("File service access is not remote".into()).into_response());
+        return Err(
+            NodeError::Internal("File service access is not remote".into()).into_response(),
+        );
     };
     let writing = matches!(operation, Operation::Write);
     let reading = matches!(operation, Operation::Read);
-    let expected = if writing { StatusCode::NO_CONTENT } else { StatusCode::OK };
+    let expected = if writing {
+        StatusCode::NO_CONTENT
+    } else {
+        StatusCode::OK
+    };
     let response = if let Some(body) = body {
         let (sender, receiver) = tokio::sync::mpsc::channel(1);
         let stream = futures_util::stream::unfold(receiver, |mut receiver| async move {
@@ -62,13 +77,19 @@ pub(super) async fn proxy(
         });
         let body_stream = BodyExt::boxed(http_body_util::StreamBody::new(stream));
         let sending = async {
-            let response = service.request(operation, path, body_stream).await.map_err(failure)?;
+            let response = service
+                .request(operation, path, body_stream)
+                .await
+                .map_err(failure)?;
             status(response.status(), expected)?;
             Ok::<_, Response>(response)
         };
         tokio::try_join!(sending, upload(manager, body, sender)).map(|(response, ())| response)
     } else {
-        match service.request(operation, path, crate::http_client::empty()).await {
+        match service
+            .request(operation, path, crate::http_client::empty())
+            .await
+        {
             Ok(response) => status(response.status(), expected).map(|()| response),
             Err(problem) => Err(failure(problem)),
         }
@@ -93,10 +114,16 @@ pub(super) async fn proxy(
     let mut response = Body::from_stream(stream).into_response();
     response.headers_mut().insert(
         header::CONTENT_TYPE,
-        HeaderValue::from_static(if reading { "application/octet-stream" } else { "application/json" }),
+        HeaderValue::from_static(if reading {
+            "application/octet-stream"
+        } else {
+            "application/json"
+        }),
     );
     if let Some(length) = length {
-        response.headers_mut().insert(header::CONTENT_LENGTH, length);
+        response
+            .headers_mut()
+            .insert(header::CONTENT_LENGTH, length);
     }
     Ok(response)
 }

@@ -23,7 +23,12 @@ pub struct VmConfig {
 
 impl Default for VmConfig {
     fn default() -> Self {
-        Self { bundle: None, monitor_uid: 60001, monitor_gid: 60001, monitor_ids: 1024 }
+        Self {
+            bundle: None,
+            monitor_uid: 60001,
+            monitor_gid: 60001,
+            monitor_ids: 1024,
+        }
     }
 }
 
@@ -37,9 +42,10 @@ impl VmConfig {
         wasm: Option<(u32, u32)>,
         process: Option<std::ops::Range<u32>>,
     ) -> Option<&'static str> {
-        let (Some(uid_end), Some(gid_end)) =
-            (self.monitor_uid.checked_add(self.monitor_ids), self.monitor_gid.checked_add(self.monitor_ids))
-        else {
+        let (Some(uid_end), Some(gid_end)) = (
+            self.monitor_uid.checked_add(self.monitor_ids),
+            self.monitor_gid.checked_add(self.monitor_ids),
+        ) else {
             return Some("the range overflows");
         };
         let (uids, gids) = (self.monitor_uid..uid_end, self.monitor_gid..gid_end);
@@ -59,7 +65,8 @@ impl VmConfig {
             return None;
         }
         let path = agent.parent()?.join("vm-bundle.json");
-        if matches!(path.symlink_metadata(), Err(problem) if problem.kind() == io::ErrorKind::NotFound) {
+        if matches!(path.symlink_metadata(), Err(problem) if problem.kind() == io::ErrorKind::NotFound)
+        {
             return None;
         }
         // Discovery is not trust: retain unsafe or inaccessible paths so the policy reader
@@ -81,10 +88,25 @@ mod tests {
     #[test]
     fn root_vm_monitor_ids_are_a_non_root_range_apart_from_other_pools() {
         let (wasm, process) = (Some((60000, 60000)), Some(20000..36384));
-        assert_eq!(VmConfig::default().monitor_ids_problem(wasm, process.clone()), None);
-        let with = |uid, gid, ids| VmConfig { monitor_uid: uid, monitor_gid: gid, monitor_ids: ids, bundle: None };
-        assert_eq!(with(70000, 70000, 64).monitor_ids_problem(wasm, process.clone()), None);
-        assert_eq!(with(30000, 61000, 8).monitor_ids_problem(wasm, None), None, "No process tier beside them");
+        assert_eq!(
+            VmConfig::default().monitor_ids_problem(wasm, process.clone()),
+            None
+        );
+        let with = |uid, gid, ids| VmConfig {
+            monitor_uid: uid,
+            monitor_gid: gid,
+            monitor_ids: ids,
+            bundle: None,
+        };
+        assert_eq!(
+            with(70000, 70000, 64).monitor_ids_problem(wasm, process.clone()),
+            None
+        );
+        assert_eq!(
+            with(30000, 61000, 8).monitor_ids_problem(wasm, None),
+            None,
+            "No process tier beside them"
+        );
         for (config, wasm, process) in [
             (with(60001, 60001, 0), None, None),
             (with(0, 60001, 8), None, None),
@@ -94,7 +116,10 @@ mod tests {
             (with(70000, 59990, 1024), wasm, None),
             (with(30000, 61000, 8), None, process.clone()),
         ] {
-            assert!(config.monitor_ids_problem(wasm, process).is_some(), "{config:?}");
+            assert!(
+                config.monitor_ids_problem(wasm, process).is_some(),
+                "{config:?}"
+            );
         }
     }
 

@@ -18,7 +18,8 @@ test('VM snapshot forks inherit the agent and spare ports unless explicitly over
     const sdk = new Hermitbox({
       url: 'http://control.test',
       key: c.credential.key,
-      fetch: ((input, init) => c.app.request(new Request(input, init))) as typeof fetch,
+      fetch: ((input, init) =>
+        c.app.request(new Request(input, init))) as typeof fetch,
     })
     const parent = await sdk.sandbox({
       isolation: 'vm',
@@ -27,7 +28,9 @@ test('VM snapshot forks inherit the agent and spare ports unless explicitly over
       sparePorts: 0,
     })
     const stored = async (id: string) => {
-      const { agent, sparePorts, entrypoint } = (await c.boxes.record(id, 'default')).spec
+      const { agent, sparePorts, entrypoint } = (
+        await c.boxes.record(id, 'default')
+      ).spec
       return { agent, sparePorts, entrypoint }
     }
     const source = await stored(parent.id)
@@ -40,7 +43,10 @@ test('VM snapshot forks inherit the agent and spare ports unless explicitly over
     const registered = await c.app.request(
       new Request('http://control.test/v1/templates/vm-fork/versions', {
         method: 'POST',
-        headers: { authorization: `Bearer ${c.credential.key}`, 'content-type': 'application/json' },
+        headers: {
+          authorization: `Bearer ${c.credential.key}`,
+          'content-type': 'application/json',
+        },
         body: JSON.stringify({ snapshot: snapshot.id }),
       }),
     )
@@ -48,7 +54,10 @@ test('VM snapshot forks inherit the agent and spare ports unless explicitly over
     const templated = await sdk.sandbox({ template: 'vm-fork' })
     expect(await stored(templated.id)).toEqual(source)
     await templated.delete()
-    const changed = await snapshot.fork({ sparePorts: 1, entrypoint: ['/bin/sh'] })
+    const changed = await snapshot.fork({
+      sparePorts: 1,
+      entrypoint: ['/bin/sh'],
+    })
     expect(await stored(changed.id)).toMatchObject({
       sparePorts: 1,
       entrypoint: ['/bin/sh'],

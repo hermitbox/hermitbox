@@ -30,50 +30,85 @@ impl Store {
     /// A finished snapshot's description, if it exists.
     pub(crate) fn snapshot(&self, id: &WorkloadId, snapshot: &SnapshotId) -> Option<SnapshotView> {
         let bytes = fs::read(self.snapshot_dir(id, snapshot).join("snapshot.json")).ok()?;
-        serde_json::from_slice::<SnapshotView>(&bytes).ok().filter(|v| v.id == *snapshot && v.workload == *id)
+        serde_json::from_slice::<SnapshotView>(&bytes)
+            .ok()
+            .filter(|v| v.id == *snapshot && v.workload == *id)
     }
 
     /// The workload's finished snapshots, oldest first.
     pub(crate) fn snapshots(&self, id: &WorkloadId) -> Vec<SnapshotView> {
-        let Ok(entries) = fs::read_dir(self.snapshots_dir(id)) else { return Vec::new() };
+        let Ok(entries) = fs::read_dir(self.snapshots_dir(id)) else {
+            return Vec::new();
+        };
         let mut found: Vec<SnapshotView> = entries
             .filter_map(Result::ok)
             .filter_map(|e| SnapshotId::parse(&e.file_name().to_string_lossy()).ok())
             .filter_map(|snapshot| self.snapshot(id, &snapshot))
             .collect();
-        found.sort_by(|a, b| a.created_at.cmp(&b.created_at).then_with(|| a.id.cmp(&b.id)));
+        found.sort_by(|a, b| {
+            a.created_at
+                .cmp(&b.created_at)
+                .then_with(|| a.id.cmp(&b.id))
+        });
         found
     }
 
     /// Makes room for a new snapshot: the parent directories, and nothing left of an unfinished
     /// one under the same id. Returns where its copy goes.
-    pub fn prepare_snapshot(&self, id: &WorkloadId, snapshot: &SnapshotId) -> Result<PathBuf, StoreError> {
+    pub fn prepare_snapshot(
+        &self,
+        id: &WorkloadId,
+        snapshot: &SnapshotId,
+    ) -> Result<PathBuf, StoreError> {
         let dir = self.snapshot_dir(id, snapshot);
         let parent = self.snapshots_dir(id);
-        fs::DirBuilder::new().recursive(true).mode(0o700).create(&parent).map_err(io_err("creating", &parent))?;
+        fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(&parent)
+            .map_err(io_err("creating", &parent))?;
         match fs::remove_dir_all(&dir) {
             Ok(()) => {}
             Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-            Err(e) => return Err(StoreError::Io { what: "clearing", path: dir, source: e }),
+            Err(e) => {
+                return Err(StoreError::Io {
+                    what: "clearing",
+                    path: dir,
+                    source: e,
+                });
+            }
         }
-        fs::DirBuilder::new().mode(0o700).create(&dir).map_err(io_err("creating", &dir))?;
+        fs::DirBuilder::new()
+            .mode(0o700)
+            .create(&dir)
+            .map_err(io_err("creating", &dir))?;
         Ok(dir.join("data"))
     }
 
     /// Writes a snapshot's description, last, once its copy is on disk: from here on it exists.
     pub(crate) fn finish_snapshot(&self, view: &SnapshotView) -> Result<(), StoreError> {
-        let path = self.snapshot_dir(&view.workload, &view.id).join("snapshot.json");
+        let path = self
+            .snapshot_dir(&view.workload, &view.id)
+            .join("snapshot.json");
         let bytes = serde_json::to_vec_pretty(view).expect("serializes");
         Ok(durable::write_atomic(&path, &bytes, 0o600)?)
     }
 
     /// Removes a snapshot, finished or not. Returns whether there was one. Blocking.
-    pub(crate) fn remove_snapshot(&self, id: &WorkloadId, snapshot: &SnapshotId) -> Result<bool, StoreError> {
+    pub(crate) fn remove_snapshot(
+        &self,
+        id: &WorkloadId,
+        snapshot: &SnapshotId,
+    ) -> Result<bool, StoreError> {
         let dir = self.snapshot_dir(id, snapshot);
         match fs::remove_dir_all(&dir) {
             Ok(()) => Ok(true),
             Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
-            Err(e) => Err(StoreError::Io { what: "removing", path: dir, source: e }),
+            Err(e) => Err(StoreError::Io {
+                what: "removing",
+                path: dir,
+                source: e,
+            }),
         }
     }
 }

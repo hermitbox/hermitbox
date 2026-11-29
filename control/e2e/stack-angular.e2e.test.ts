@@ -24,7 +24,9 @@ test(
         expect(page.status).toBe(StatusCodes.OK)
         const html = await page.text()
         expect(html).toContain('<app-root>')
-        const entry = html.match(/<script[^>]+src="([^"]*\/src\/main\.ts)"/)?.[1]
+        const entry = html.match(
+          /<script[^>]+src="([^"]*\/src\/main\.ts)"/,
+        )?.[1]
         if (!entry) throw new Error('Missing Angular development entry')
         const module = await c.app(new URL(entry, url).href)
         expect(module.status).toBe(StatusCodes.OK)
@@ -32,14 +34,20 @@ test(
         await module.arrayBuffer()
       }
       const component = new URL('src/app.ts', alias)
-      expect(await (await c.app(component.href)).text()).toContain('Welcome to hermitbox')
+      expect(await (await c.app(component.href)).text()).toContain(
+        'Welcome to hermitbox',
+      )
       const client = await c.app(new URL('@vite/client', alias).href)
-      const token = (await client.text()).match(/const wsToken = "([^"]+)"/)?.[1]
+      const token = (await client.text()).match(
+        /const wsToken = "([^"]+)"/,
+      )?.[1]
       if (!token) throw new Error('Missing Angular development socket token')
       const hot = new URL(alias)
       hot.protocol = 'ws:'
       hot.searchParams.set('token', token)
-      const socket = new WebSocket(hot.href, 'vite-hmr', { headers: { origin: alias.origin } })
+      const socket = new WebSocket(hot.href, 'vite-hmr', {
+        headers: { origin: alias.origin },
+      })
       try {
         const signal = AbortSignal.timeout(30 * SECOND_MS)
         const [frame] = await once(socket, 'message', { signal })
@@ -48,7 +56,10 @@ test(
         try {
           const file = 'src/app.html'
           const source = await box.read(file)
-          await box.write(file, source.replace('Welcome to hermitbox', 'Edited Angular page'))
+          await box.write(
+            file,
+            source.replace('Welcome to hermitbox', 'Edited Angular page'),
+          )
           let updated = false
           for await (const [data] of events) {
             const frame = JSON.parse(String(data))
@@ -69,7 +80,9 @@ test(
         socket.terminate()
       }
       await until('Angular template reload', async () =>
-        (await (await c.app(component.href)).text()).includes('Edited Angular page'),
+        (await (await c.app(component.href)).text()).includes(
+          'Edited Angular page',
+        ),
       )
     })
   },

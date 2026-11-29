@@ -55,7 +55,15 @@ h1#_top,
 }
 .sl-markdown-content :is(pre, .expressive-code *),
 .sl-markdown-content code,
-:is(button, input, .sl-link-button, .card, starlight-tabs *, .starlight-aside, site-search *) {
+:is(
+  button,
+  input,
+  .sl-link-button,
+  .card,
+  starlight-tabs *,
+  .starlight-aside,
+  site-search *
+) {
   border-radius: 0;
 }
 .sl-markdown-content code:not(pre code) {
@@ -89,6 +97,7 @@ h1#_top,
   margin-top: 3rem;
   max-width: none;
 }
+/* biome-ignore lint/style/noDescendingSpecificity: the agent panel's links and the pagination links never share an element */
 .docs-agent a {
   color: var(--sea-ink);
 }

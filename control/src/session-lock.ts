@@ -4,7 +4,11 @@ import { setTimeout as pause } from 'node:timers/promises'
 import type pg from 'pg'
 import { SECOND_MS } from './durations.ts'
 
-export async function withSessionLock<T>(pool: pg.Pool, key: string, work: () => Promise<T>): Promise<T> {
+export async function withSessionLock<T>(
+  pool: pg.Pool,
+  key: string,
+  work: () => Promise<T>,
+): Promise<T> {
   for (;;) {
     const client = await pool.connect()
     let held = false
@@ -17,7 +21,11 @@ export async function withSessionLock<T>(pool: pg.Pool, key: string, work: () =>
       if (held) return await work()
     } finally {
       try {
-        if (held) await client.query('SELECT pg_advisory_unlock(hashtextextended($1, 0))', [key])
+        if (held)
+          await client.query(
+            'SELECT pg_advisory_unlock(hashtextextended($1, 0))',
+            [key],
+          )
       } finally {
         client.release()
       }

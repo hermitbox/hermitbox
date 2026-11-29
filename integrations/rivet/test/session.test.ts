@@ -25,14 +25,24 @@ test('a lost create reply keeps identity; lifecycle manages its recovered sandbo
         lose = false
         throw new Error('lost after create')
       }
-      return Response.json({ id: 'kept', isolation: 'container', endpoints: [], state: 'running' })
+      return Response.json({
+        id: 'kept',
+        isolation: 'container',
+        endpoints: [],
+        state: 'running',
+      })
     }) as typeof fetch,
   })
   const definition = sandboxActor(client),
     config = definition.config
   const actions = config.actions
   if (!actions) throw new Error('Actor actions missing')
-  const state: SessionMemory = { sandbox: null, pending: null, generation: 0, notes: [] }
+  const state: SessionMemory = {
+    sandbox: null,
+    pending: null,
+    generation: 0,
+    notes: [],
+  }
   let saves = 0,
     sleeps = 0
   const context = {
@@ -45,17 +55,25 @@ test('a lost create reply keeps identity; lifecycle manages its recovered sandbo
       sleeps++
     },
   } as unknown as Parameters<typeof actions.make>[0]
-  await expect(actions.make(context, { image: 'alpine:3.22' })).rejects.toThrow('lost')
+  await expect(actions.make(context, { image: 'alpine:3.22' })).rejects.toThrow(
+    'lost',
+  )
   expect(state.pending?.key).toBe('rivet:actor-id:0')
   expect(saves).toBe(1)
   await actions.make(context, { image: 'different' })
   expect(calls[0]?.body).toEqual(calls[1]?.body)
   expect(calls[0]?.key).toBe(calls[1]?.key)
-  await config.onSleep?.(context as unknown as Parameters<NonNullable<typeof config.onSleep>>[0])
-  await config.onWake?.(context as unknown as Parameters<NonNullable<typeof config.onWake>>[0])
+  await config.onSleep?.(
+    context as unknown as Parameters<NonNullable<typeof config.onSleep>>[0],
+  )
+  await config.onWake?.(
+    context as unknown as Parameters<NonNullable<typeof config.onWake>>[0],
+  )
   await actions.sleep(context)
   expect(sleeps).toBe(1)
-  await config.onDestroy?.(context as unknown as Parameters<NonNullable<typeof config.onDestroy>>[0])
+  await config.onDestroy?.(
+    context as unknown as Parameters<NonNullable<typeof config.onDestroy>>[0],
+  )
   expect(calls.slice(2).map((c) => c.path)).toEqual([
     '/v1/sandboxes/kept',
     '/v1/sandboxes/kept/sleep',
@@ -121,11 +139,22 @@ test('provider deletion stays idempotent after lookup reports gone', async () =>
         return Response.json({ existed: true })
       }
       return deleted
-        ? Response.json({ error: { code: 'gone', message: 'Deleted' } }, { status: StatusCodes.GONE })
-        : Response.json({ id: 'one', isolation: 'container', state: 'running', endpoints: [] })
+        ? Response.json(
+            { error: { code: 'gone', message: 'Deleted' } },
+            { status: StatusCodes.GONE },
+          )
+        : Response.json({
+            id: 'one',
+            isolation: 'container',
+            state: 'running',
+            endpoints: [],
+          })
     }) as typeof fetch,
   })
-  const provider = hermitboxProvider(client, { key: 'one', image: 'alpine:3.22' })
+  const provider = hermitboxProvider(client, {
+    key: 'one',
+    image: 'alpine:3.22',
+  })
   await provider.destroy('one')
   await provider.destroy('one')
   expect(deletes).toBe(1)
@@ -149,11 +178,19 @@ test('provider inspection and teardown do not need wake capacity', async () => {
       return Response.json(
         path.endsWith('/endpoints')
           ? { endpoints: [{ name: 'agent', host: '127.0.0.1', port: 1234 }] }
-          : { id: 'one', isolation: 'container', state: 'sleeping', endpoints: [] },
+          : {
+              id: 'one',
+              isolation: 'container',
+              state: 'sleeping',
+              endpoints: [],
+            },
       )
     }) as typeof fetch,
   })
-  const provider = hermitboxProvider(client, { key: 'one', image: 'alpine:3.22' })
+  const provider = hermitboxProvider(client, {
+    key: 'one',
+    image: 'alpine:3.22',
+  })
   expect(await provider.getUrl?.('one')).toBe('http://127.0.0.1:1234')
   await provider.pause?.('one')
   await provider.destroy('one')

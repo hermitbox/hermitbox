@@ -34,7 +34,10 @@ pub enum NodeError {
     InsufficientDisk(String),
     #[error("{0}")]
     NoFreePorts(String),
-    #[error("deleting data needs the {} header set to the workload id", crate::protocol::CONFIRM_DELETE_HEADER)]
+    #[error(
+        "deleting data needs the {} header set to the workload id",
+        crate::protocol::CONFIRM_DELETE_HEADER
+    )]
     ConfirmationRequired,
     #[error("this idempotency key was used for a different request")]
     IdempotencyMismatch,
@@ -48,17 +51,25 @@ pub enum NodeError {
     Internal(String),
     /// hermitboxd's own failure, at `what`: answered as `Internal` is.
     #[error("{what}: {source}")]
-    Io { what: String, source: std::io::Error },
+    Io {
+        what: String,
+        source: std::io::Error,
+    },
     /// The state directory's: answered as `Internal` is.
     #[error(transparent)]
     Store(#[from] StoreError),
-    #[error("this request acts for epoch {asked}; this copy belongs to epoch {current:?}, which is newer")]
+    #[error(
+        "this request acts for epoch {asked}; this copy belongs to epoch {current:?}, which is newer"
+    )]
     StaleEpoch { asked: u64, current: Option<u64> },
     #[error("this copy belongs to epoch {current:?}; PUT the spec with epoch {asked} first")]
     EpochAhead { asked: u64, current: Option<u64> },
     #[error("this copy was superseded by epoch {by}; it will not run again")]
     Superseded { by: u64 },
-    #[error("this workload belongs to epoch {current}; send it in the {} header", crate::protocol::EPOCH_HEADER)]
+    #[error(
+        "this workload belongs to epoch {current}; send it in the {} header",
+        crate::protocol::EPOCH_HEADER
+    )]
     EpochRequired { current: u64 },
     #[error("{0}")]
     InvalidArchive(String),
@@ -69,8 +80,13 @@ pub enum NodeError {
     /// The object store couldn't be reached, or stopped answering, at `what`: answered as
     /// `Transfer` is.
     #[error("{what}: {source}")]
-    TransferBroke { what: &'static str, source: TransferCause },
-    #[error("the archive is {size_bytes} bytes; one upload to the store carries at most {limit_bytes}")]
+    TransferBroke {
+        what: &'static str,
+        source: TransferCause,
+    },
+    #[error(
+        "the archive is {size_bytes} bytes; one upload to the store carries at most {limit_bytes}"
+    )]
     ArchiveTooLarge { size_bytes: u64, limit_bytes: u64 },
 }
 
@@ -124,7 +140,11 @@ pub(crate) enum EpochRule {
 
 /// The fencing check every mutating verb makes before touching the runtime. Workloads made
 /// without an epoch keep the single-node protocol: none is asked for and none is checked.
-pub(crate) fn check_epoch(record: &WorkloadRecord, asked: Option<u64>, rule: EpochRule) -> Result<(), NodeError> {
+pub(crate) fn check_epoch(
+    record: &WorkloadRecord,
+    asked: Option<u64>,
+    rule: EpochRule,
+) -> Result<(), NodeError> {
     match (asked, record.epoch) {
         (None, None) => {}
         (None, Some(current)) => return Err(NodeError::EpochRequired { current }),

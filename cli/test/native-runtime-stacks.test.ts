@@ -25,6 +25,7 @@ for (const [name, editable] of Object.entries({
     expect(plan.preview?.port).toBe(3000)
     expect(plan.units).toBeUndefined()
     // NuGet writes under HOME, which the workload user can't write by default.
-    if (name === 'dotnet' || name === 'aspnet') expect(plan.env?.HOME).toBe('/data')
+    if (name === 'dotnet' || name === 'aspnet')
+      expect(plan.env?.HOME).toBe('/data')
   })
 }

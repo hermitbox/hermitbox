@@ -35,7 +35,10 @@ fn bytes(observation: &Observation) -> Vec<u8> {
 
 pub(crate) fn sign(key: &SigningKey, observation: Observation) -> Proof {
     let signature = key.sign_bytes(&bytes(&observation));
-    Proof { observation, signature }
+    Proof {
+        observation,
+        signature,
+    }
 }
 
 pub fn verify(proof: &Proof, public_key: &str, nonce: &str, sandbox: &str, epoch: u64) -> bool {
@@ -81,7 +84,13 @@ mod tests {
         let mut tampered = proof.clone();
         tampered.observation.code = Some(1);
         assert!(!verify(&tampered, &key.public_key(), &nonce, "one", 9));
-        let incomplete = sign(&key, Observation { disk_synced: false, ..proof.observation });
+        let incomplete = sign(
+            &key,
+            Observation {
+                disk_synced: false,
+                ..proof.observation
+            },
+        );
         assert!(!verify(&incomplete, &key.public_key(), &nonce, "one", 9));
     }
 }

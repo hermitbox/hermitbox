@@ -12,7 +12,9 @@ pub(super) async fn mode(
     image_environment: Option<&[String]>,
 ) -> Result<Option<bool>, RuntimeError> {
     let browser = image_environment.is_some_and(|environment| {
-        environment.iter().any(|value| value == &format!("{}=browser", hermitbox_agent::contract::TOOL_KIND_ENV))
+        environment
+            .iter()
+            .any(|value| value == &format!("{}=browser", hermitbox_agent::contract::TOOL_KIND_ENV))
     });
     let required = spec.require_browser_sandbox == Some(true);
     if !browser && !required {
@@ -20,7 +22,9 @@ pub(super) async fn mode(
     }
     let Some(agent) = &spec.agent else {
         return if required {
-            Err(RuntimeError::Other("browser-sandbox requires a supported browser agent".into()))
+            Err(RuntimeError::Other(
+                "browser-sandbox requires a supported browser agent".into(),
+            ))
         } else {
             Ok(None)
         };
@@ -38,10 +42,23 @@ pub(super) async fn mode(
     Ok(supported(&agent.binary).await.then_some(on))
 }
 
-pub(super) fn bind(mode: Option<bool>, entrypoint: &mut Vec<String>, labels: &mut BTreeMap<String, String>) {
+pub(super) fn bind(
+    mode: Option<bool>,
+    entrypoint: &mut Vec<String>,
+    labels: &mut BTreeMap<String, String>,
+) {
     let Some(mode) = mode else { return };
     // The original image command follows `--`; bootstrap options must precede it.
-    let index = entrypoint.iter().position(|value| value == "--").unwrap_or(entrypoint.len());
-    entrypoint.splice(index..index, [format!("--{BROWSER_ARGUMENT}"), mode.to_string()]);
-    labels.insert(crate::labels::LABEL_BROWSER_SANDBOX.into(), mode.to_string());
+    let index = entrypoint
+        .iter()
+        .position(|value| value == "--")
+        .unwrap_or(entrypoint.len());
+    entrypoint.splice(
+        index..index,
+        [format!("--{BROWSER_ARGUMENT}"), mode.to_string()],
+    );
+    labels.insert(
+        crate::labels::LABEL_BROWSER_SANDBOX.into(),
+        mode.to_string(),
+    );
 }

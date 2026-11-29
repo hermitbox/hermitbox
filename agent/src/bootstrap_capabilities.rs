@@ -116,7 +116,8 @@ pub fn probe() -> Capabilities {
             .collect(),
         vm_init_version: crate::vm_boot::VERSION,
         vm_boot_port: crate::vm_boot::PORT,
-        vm_boot_marker: String::from_utf8(crate::vm_boot::marker()).expect("fixed VM marker is UTF-8"),
+        vm_boot_marker: String::from_utf8(crate::vm_boot::marker())
+            .expect("fixed VM marker is UTF-8"),
         vm_boot_marker_path: crate::vm_boot::MARKER.into(),
         vm_init_mode: crate::vm_boot::INIT_MODE.into(),
         vm_network_program: crate::vm_boot::NETWORK_PROGRAM.into(),
@@ -150,7 +151,8 @@ mod tests {
 
     #[test]
     fn earlier_agents_do_not_announce_host_owned_cache_support() {
-        let earlier: Capabilities = serde_json::from_value(serde_json::json!({"processToolsVersion": 1})).unwrap();
+        let earlier: Capabilities =
+            serde_json::from_value(serde_json::json!({"processToolsVersion": 1})).unwrap();
         assert_eq!(earlier.process_tools_version, 1);
         assert_eq!(earlier.process_tools_host_cache_version, 0);
     }
@@ -165,6 +167,9 @@ mod tests {
     #[cfg(feature = "server")]
     #[test]
     fn the_current_agent_announces_exact_read_only_host_cache_support() {
-        assert_eq!(probe().process_tools_host_cache_version, crate::process_tool_policy::HOST_CACHE_VERSION);
+        assert_eq!(
+            probe().process_tools_host_cache_version,
+            crate::process_tool_policy::HOST_CACHE_VERSION
+        );
     }
 }

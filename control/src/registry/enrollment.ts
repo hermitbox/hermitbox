@@ -12,7 +12,12 @@
 import { randomBytes, randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
 import { StatusCodes } from 'http-status-codes'
-import { controlPlaneName, csrKeySha256, type FleetCa, type Issued } from '../ca.ts'
+import {
+  controlPlaneName,
+  csrKeySha256,
+  type FleetCa,
+  type Issued,
+} from '../ca.ts'
 import type { Db, Queryable } from '../database.ts'
 import { secretOf } from '../join-token.ts'
 import { splitAddress } from '../node-client.ts'
@@ -41,7 +46,11 @@ export async function createToken(
   },
 ): Promise<{ id: string; token: string; expiresAt: Date }> {
   let regionKey = options.regionKey
-  if (options.node === undefined && options.regions !== undefined && !options.regions.includes(regionKey))
+  if (
+    options.node === undefined &&
+    options.regions !== undefined &&
+    !options.regions.includes(regionKey)
+  )
     throw new Refused(
       StatusCodes.BAD_REQUEST,
       'unknown_region',
@@ -50,10 +59,15 @@ export async function createToken(
   if (options.node !== undefined) {
     const node = await getNode(db, options.node)
     if (node === null || node.lifecycle === 'retired')
-      throw new Refused(StatusCodes.NOT_FOUND, 'unknown_node', 'no such node, or it is retired')
+      throw new Refused(
+        StatusCodes.NOT_FOUND,
+        'unknown_node',
+        'no such node, or it is retired',
+      )
     regionKey = node.region_key
   }
-  const token = options.identity?.secret ?? randomBytes(32).toString('base64url')
+  const token =
+    options.identity?.secret ?? randomBytes(32).toString('base64url')
   const id = options.identity?.id ?? randomUUID()
   const row = await one<{ expires_at: string }>(
     db,
@@ -81,7 +95,11 @@ export const HOST = /^(\[[0-9a-fA-F:.]+\]|[0-9a-fA-F:.]+|[a-zA-Z0-9.-]+)$/
 
 /** One answer for unknown, spent and expired tokens: no oracle for guessing. */
 const invalidToken = () =>
-  new Refused(StatusCodes.FORBIDDEN, 'invalid_token', 'the enrollment token is not valid')
+  new Refused(
+    StatusCodes.FORBIDDEN,
+    'invalid_token',
+    'the enrollment token is not valid',
+  )
 
 /** What an enrolled node is told: who it is, its two certificates, and whom to trust. */
 function enrolled(
@@ -112,7 +130,11 @@ export async function enroll(
     typeof request.csrPem !== 'string' ||
     typeof request.facts !== 'object'
   )
-    throw new Refused(StatusCodes.BAD_REQUEST, 'invalid_request', 'an enrollment is { token, csrPem, facts }')
+    throw new Refused(
+      StatusCodes.BAD_REQUEST,
+      'invalid_request',
+      'an enrollment is { token, csrPem, facts }',
+    )
   const facts = request.facts
   if (!ADDRESS.test(facts.apiAddress ?? ''))
     throw new Refused(
@@ -135,13 +157,18 @@ export async function enroll(
           WHERE token_sha256 = ${sha256(secretOf(request.token))} AND expires_at > now() FOR UPDATE`,
     )
     if (token === null) throw invalidToken()
-    if (token.used_at !== null) return enrollAgain(t, ca, options, token, request)
+    if (token.used_at !== null)
+      return enrollAgain(t, ca, options, token, request)
     if (token.node_id !== null) return reenroll(t, ca, options, token, request)
     const id = randomUUID()
     const issued = await ca
       .issueForNode(request.csrPem, id, options.deployment, options.certDays)
       .catch((error) => {
-        throw new Refused(StatusCodes.BAD_REQUEST, 'invalid_csr', (error as Error).message)
+        throw new Refused(
+          StatusCodes.BAD_REQUEST,
+          'invalid_csr',
+          (error as Error).message,
+        )
       })
     const apiHost = splitAddress(facts.apiAddress).host
     const edgeHost = facts.edgeIps.find((ip) => HOST.test(ip)) ?? apiHost
@@ -202,7 +229,8 @@ async function enrollAgain(
   } catch {
     key = null
   }
-  if (key === null || token.used_by === null || key !== token.used_key_sha256) throw invalidToken()
+  if (key === null || token.used_by === null || key !== token.used_key_sha256)
+    throw invalidToken()
   const node = await getNode(t, token.used_by, true)
   if (node === null || node.lifecycle === 'retired') throw invalidToken()
   const issued = await ca
@@ -244,7 +272,11 @@ async function reenroll(
   const issued = await ca
     .issueForNode(request.csrPem, node.id, options.deployment, options.certDays)
     .catch((error) => {
-      throw new Refused(StatusCodes.BAD_REQUEST, 'invalid_csr', (error as Error).message)
+      throw new Refused(
+        StatusCodes.BAD_REQUEST,
+        'invalid_csr',
+        (error as Error).message,
+      )
     })
   const apiHost = splitAddress(facts.apiAddress).host
   const edgeHost = facts.edgeIps.find((ip) => HOST.test(ip)) ?? apiHost
@@ -266,7 +298,9 @@ async function reenroll(
       name: facts.hostname,
       apiAddress: facts.apiAddress,
       version: facts.daemonVersion,
-      sameMachine: node.machine_id_sha256 === null || node.machine_id_sha256 === facts.machineIdSha256,
+      sameMachine:
+        node.machine_id_sha256 === null ||
+        node.machine_id_sha256 === facts.machineIdSha256,
     },
   })
   return enrolled(ca, options, node.id, issued)

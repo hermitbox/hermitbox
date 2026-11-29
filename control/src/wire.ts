@@ -75,7 +75,10 @@ export type Fence = Reads['Fence']
  * The node takes `lifecycle` as any string, so a newer control plane can't break its heartbeats;
  * this one sends only these.
  */
-export type HeartbeatResponse = Omit<Reads['HeartbeatResponse'], 'lifecycle'> & {
+export type HeartbeatResponse = Omit<
+  Reads['HeartbeatResponse'],
+  'lifecycle'
+> & {
   lifecycle: 'active' | 'draining' | 'lost' | 'retired'
 }
 export type RenewRequest = Writes['RenewRequest']

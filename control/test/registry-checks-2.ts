@@ -26,7 +26,15 @@ import {
   sessionOf,
 } from '../src/registry.ts'
 import { rows } from '../src/sql.ts'
-import { beat, type EnrolledNode, enrollNode, facts, nodeKey, registryOptions, report } from './nodes.ts'
+import {
+  beat,
+  type EnrolledNode,
+  enrollNode,
+  facts,
+  nodeKey,
+  registryOptions,
+  report,
+} from './nodes.ts'
 import type { registryContext } from './registry-context.ts'
 
 export function registerRegistry2(ctx: typeof registryContext) {
@@ -44,13 +52,19 @@ export function registerRegistry2(ctx: typeof registryContext) {
         },
       }),
     )
-    const summary = (await nodeSummaries(ctx.db, THRESHOLDS)).find((n) => n.id === a.id)
-    expect([summary?.api_address, summary?.edge_host, summary?.control_host]).toEqual([
-      '10.0.9.5:7443',
-      '10.0.9.5',
-      '10.0.9.5',
-    ])
-    expect((await ctx.events('node.addresses_changed')).some((e) => e.node_id === a.id)).toBe(true)
+    const summary = (await nodeSummaries(ctx.db, THRESHOLDS)).find(
+      (n) => n.id === a.id,
+    )
+    expect([
+      summary?.api_address,
+      summary?.edge_host,
+      summary?.control_host,
+    ]).toEqual(['10.0.9.5:7443', '10.0.9.5', '10.0.9.5'])
+    expect(
+      (await ctx.events('node.addresses_changed')).some(
+        (e) => e.node_id === a.id,
+      ),
+    ).toBe(true)
     // Something that isn't an address is ignored, not stored.
     await ctx.send(
       a,
@@ -58,9 +72,10 @@ export function registerRegistry2(ctx: typeof registryContext) {
         addresses: { api: 'http://x/?', edge: 'a b', control: '10.0.9.5' },
       }),
     )
-    expect((await nodeSummaries(ctx.db, THRESHOLDS)).find((n) => n.id === a.id)?.api_address).toBe(
-      '10.0.9.5:7443',
-    )
+    expect(
+      (await nodeSummaries(ctx.db, THRESHOLDS)).find((n) => n.id === a.id)
+        ?.api_address,
+    ).toBe('10.0.9.5:7443')
   })
   test('renewal: the new certificate works alongside the old until a heartbeat brings it', async () => {
     const a = await enrollNode(ctx.db, ctx.ca, 'renew')
@@ -71,10 +86,17 @@ export function registerRegistry2(ctx: typeof registryContext) {
     )
     expect((await ctx.send(a, beat(a, 's', 2))).renew).toBe(true)
     const key = await nodeKey()
-    const renewed = await renew(ctx.db, ctx.ca, registryOptions(), a.id, a.sha, {
-      nodeId: a.id,
-      csrPem: key.csrPem,
-    })
+    const renewed = await renew(
+      ctx.db,
+      ctx.ca,
+      registryOptions(),
+      a.id,
+      a.sha,
+      {
+        nodeId: a.id,
+        csrPem: key.csrPem,
+      },
+    )
     const next = { id: a.id, sha: pemSha256(renewed.clientCertPem) }
     // The old one still works: a renewal the node never received doesn't lock it out.
     expect((await ctx.send(a, beat(a, 's', 3))).lifecycle).toBe('active')
@@ -83,7 +105,11 @@ export function registerRegistry2(ctx: typeof registryContext) {
     await expect(ctx.send(a, beat(a, 's', 5))).rejects.toMatchObject({
       code: 'certificate_not_current',
     })
-    expect((await ctx.events('node.certificate_renewed')).some((e) => e.node_id === a.id)).toBe(true)
+    expect(
+      (await ctx.events('node.certificate_renewed')).some(
+        (e) => e.node_id === a.id,
+      ),
+    ).toBe(true)
   })
   test('a certificate is due for renewal by the database’s clock, whatever this process’s says', async () => {
     const a = await enrollNode(ctx.db, ctx.ca, 'renew-clock')
@@ -117,7 +143,9 @@ export function registerRegistry2(ctx: typeof registryContext) {
     ).rejects.toMatchObject({
       code: 'certificate_not_current',
     })
-    await ctx.db.execute(sql`UPDATE fleet_nodes SET duplicate_seen_at = now() WHERE id = ${a.id}`)
+    await ctx.db.execute(
+      sql`UPDATE fleet_nodes SET duplicate_seen_at = now() WHERE id = ${a.id}`,
+    )
     await expect(
       renew(ctx.db, ctx.ca, registryOptions(), a.id, a.sha, {
         nodeId: a.id,
@@ -149,14 +177,19 @@ export function registerRegistry2(ctx: typeof registryContext) {
       code: 'certificate_not_current',
     })
     const renewed = { id: a.id, sha: pemSha256(again.clientCertPem) }
-    const answer = await ctx.send(renewed, beat(renewed, 'after', 1, [report('w-reenroll', 5)]))
+    const answer = await ctx.send(
+      renewed,
+      beat(renewed, 'after', 1, [report('w-reenroll', 5)]),
+    )
     expect(answer.fences).toEqual([])
     const [placement] = await rows<{ node_id: string }>(
       ctx.db,
       sql`SELECT node_id FROM fleet_placements WHERE workload = 'w-reenroll'`,
     )
     expect(placement?.node_id).toBe(a.id)
-    expect((await ctx.events('node.reenrolled')).map((e) => e.node_id)).toContain(a.id)
+    expect(
+      (await ctx.events('node.reenrolled')).map((e) => e.node_id),
+    ).toContain(a.id)
     // Once: another key can't use it again.
     await expect(
       enroll(ctx.db, ctx.ca, registryOptions(), {
@@ -192,12 +225,20 @@ export function registerRegistry2(ctx: typeof registryContext) {
     )
     await ctx.place('w-lost', b.id, 2)
     // The lost node comes back, still holding epoch 1, in a new session that counts once it can.
-    await ctx.send(a, beat(a, 's2', 1, [report('w-lost', 1)])).then(() => ctx.pastHold(a.id))
+    await ctx
+      .send(a, beat(a, 's2', 1, [report('w-lost', 1)]))
+      .then(() => ctx.pastHold(a.id))
     const back = await ctx.send(a, beat(a, 's2', 2, [report('w-lost', 1)]))
     expect([back.lifecycle, back.leaseSeconds]).toEqual(['lost', 0])
     expect(back.fences).toEqual([{ workload: 'w-lost', currentEpoch: 2 }])
-    expect((await ctx.events('fork.detected')).some((e) => e.workload === 'w-lost')).toBe(true)
-    expect((await ctx.events('node.returned_while_lost')).some((e) => e.node_id === a.id)).toBe(true)
+    expect(
+      (await ctx.events('fork.detected')).some((e) => e.workload === 'w-lost'),
+    ).toBe(true)
+    expect(
+      (await ctx.events('node.returned_while_lost')).some(
+        (e) => e.node_id === a.id,
+      ),
+    ).toBe(true)
     // A lost node's certificates are not renewed.
     const key = await nodeKey()
     await expect(
@@ -245,14 +286,19 @@ export function registerRegistry2(ctx: typeof registryContext) {
     await expect(drain(ctx.db, a.id, 'operator:ada')).rejects.toMatchObject({
       code: 'wrong_lifecycle',
     })
-    expect((await ctx.events('node.draining')).find((e) => e.node_id === a.id)?.data.by).toBe('operator:ada')
+    expect(
+      (await ctx.events('node.draining')).find((e) => e.node_id === a.id)?.data
+        .by,
+    ).toBe('operator:ada')
   })
   test('the ledger counts what placements promised on each node', async () => {
     const a = await enrollNode(ctx.db, ctx.ca, 'ledger')
     await ctx.place('w-l1', a.id, 1)
     await ctx.place('w-l2', a.id, 1, 'placing')
     await ctx.place('w-l3', a.id, 1, 'displaced')
-    const summary = (await nodeSummaries(ctx.db, THRESHOLDS)).find((n) => n.id === a.id)
+    const summary = (await nodeSummaries(ctx.db, THRESHOLDS)).find(
+      (n) => n.id === a.id,
+    )
     expect(summary?.allocated).toEqual({
       memoryMb: 2048,
       cpuMillis: 500,
@@ -263,7 +309,11 @@ export function registerRegistry2(ctx: typeof registryContext) {
   test('only sandboxes that run, or are being started or made, hold memory', async () => {
     const a = await enrollNode(ctx.db, ctx.ca, 'admission')
     /** The last power command, `ago` seconds back. */
-    const power = (workload: string, desired: 'running' | 'stopped', ago: number) =>
+    const power = (
+      workload: string,
+      desired: 'running' | 'stopped',
+      ago: number,
+    ) =>
       ctx.db.execute(sql`
         UPDATE fleet_placements SET desired_power = ${desired}, power_changed_at = now() - make_interval(secs => ${ago})
         WHERE workload = ${workload}`)
@@ -303,7 +353,9 @@ export function registerRegistry2(ctx: typeof registryContext) {
     await observe('w-h8', 'created', 10)
     // Its host was lost: it holds disk on the node, nothing else.
     await ctx.place('w-h9', a.id, 1, 'displaced')
-    const summary = (await nodeSummaries(ctx.db, THRESHOLDS)).find((n) => n.id === a.id)
+    const summary = (await nodeSummaries(ctx.db, THRESHOLDS)).find(
+      (n) => n.id === a.id,
+    )
     expect(summary?.running).toEqual({
       memoryMb: 6 * 1024,
       cpuMillis: 6 * 250,
@@ -316,7 +368,9 @@ export function registerRegistry2(ctx: typeof registryContext) {
       workloads: 8,
     })
     const holding = await Promise.all(
-      ['w-h1', 'w-h2', 'w-h5', 'w-h6', 'w-h7', 'w-h9'].map((w) => holdsMemory(ctx.db, w)),
+      ['w-h1', 'w-h2', 'w-h5', 'w-h6', 'w-h7', 'w-h9'].map((w) =>
+        holdsMemory(ctx.db, w),
+      ),
     )
     expect(holding).toEqual([false, true, false, true, true, false])
   })
@@ -324,16 +378,18 @@ export function registerRegistry2(ctx: typeof registryContext) {
     const a: EnrolledNode = await enrollNode(ctx.db, ctx.ca, 'outage')
     await ctx.send(a, beat(a, 's', 1))
     await ctx.silence(a.id)
-    expect((await nodeSummaries(ctx.db, THRESHOLDS)).find((n) => n.id === a.id)?.derivedHealth).toBe(
-      'unavailable',
-    )
+    expect(
+      (await nodeSummaries(ctx.db, THRESHOLDS)).find((n) => n.id === a.id)
+        ?.derivedHealth,
+    ).toBe('unavailable')
     // Every endpoint went away; one just came back.
     await ctx.db.execute(sql`DELETE FROM fleet_endpoints`)
     await endpointSeen(ctx.db, 'fresh', new Date())
     expect(await listeningSeconds(ctx.db)).toBeLessThan(5)
-    expect((await nodeSummaries(ctx.db, THRESHOLDS)).find((n) => n.id === a.id)?.derivedHealth).toBe(
-      'suspect',
-    )
+    expect(
+      (await nodeSummaries(ctx.db, THRESHOLDS)).find((n) => n.id === a.id)
+        ?.derivedHealth,
+    ).toBe('suspect')
   })
   test('sessions: a stale sequence, a restart and a clone are told apart', () => {
     const node = {
@@ -348,10 +404,16 @@ export function registerRegistry2(ctx: typeof registryContext) {
     expect(sessionOf(node, { sessionId: 'b', seq: 1 })).toBe('switched')
     expect(sessionOf(node, { sessionId: 'b', seq: 50 })).toBe('duplicate')
     expect(
-      sessionOf({ ...node, previous_session_id: 'z', session_age: 5 }, { sessionId: 'z', seq: 99 }),
+      sessionOf(
+        { ...node, previous_session_id: 'z', session_age: 5 },
+        { sessionId: 'z', seq: 99 },
+      ),
     ).toBe('replaced')
     expect(
-      sessionOf({ ...node, previous_session_id: 'z', session_age: 60 }, { sessionId: 'z', seq: 99 }),
+      sessionOf(
+        { ...node, previous_session_id: 'z', session_age: 60 },
+        { sessionId: 'z', seq: 99 },
+      ),
     ).toBe('duplicate')
   })
 }

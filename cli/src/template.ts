@@ -3,7 +3,10 @@
 
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { SANDBOX_AGENT_TEMPLATE, sandboxAgentTemplate } from '../../integrations/rivet/src/template.ts'
+import {
+  SANDBOX_AGENT_TEMPLATE,
+  sandboxAgentTemplate,
+} from '../../integrations/rivet/src/template.ts'
 import { builtinTemplate } from './builtin-template.ts'
 import { templateFrom } from './repo-template.ts'
 
@@ -23,16 +26,19 @@ export async function template(args: string[]) {
   const builtin = builtinTemplate(args[1] ?? '', option(args, '--image'))
   if (args[0] === 'create' && builtin) return publicClient().template(builtin)
   if (args[0] !== 'create' || args[1] !== SANDBOX_AGENT_TEMPLATE)
-    throw new Error('usage: hermitbox template create sandbox-agent [--image reference] | template ls')
-  const result = await publicTransport().request<{ id: string; copies: { ready: boolean }[] }>(
-    '/v1/templates',
-    'POST',
-    {
-      name: SANDBOX_AGENT_TEMPLATE,
-      spec: sandboxAgentTemplate(option(args, '--image')),
-    },
-  )
+    throw new Error(
+      'usage: hermitbox template create sandbox-agent [--image reference] | template ls',
+    )
+  const result = await publicTransport().request<{
+    id: string
+    copies: { ready: boolean }[]
+  }>('/v1/templates', 'POST', {
+    name: SANDBOX_AGENT_TEMPLATE,
+    spec: sandboxAgentTemplate(option(args, '--image')),
+  })
   if (!result.copies.length || result.copies.some((copy) => !copy.ready))
-    throw new Error('Template is registered but not warm on every node; inspect hermitbox template ls')
+    throw new Error(
+      'Template is registered but not warm on every node; inspect hermitbox template ls',
+    )
   return result
 }

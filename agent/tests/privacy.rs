@@ -26,7 +26,11 @@ fn embedded_printf_does_not_depend_on_external_utilities() {
         .current_dir(dir.path())
         .output()
         .unwrap();
-    assert!(output.status.success(), "Embedded command failed: {}", String::from_utf8_lossy(&output.stderr));
+    assert!(
+        output.status.success(),
+        "Embedded command failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
     assert_eq!(output.stdout, b"shell-ready");
 }
 
@@ -62,10 +66,16 @@ fn host_fuse_approval_keeps_ordinary_images_in_their_user_namespace() {
         .env_remove(hermitbox_agent::process_policy::POLICY_ENV)
         .output()
         .unwrap();
-    assert!(output.status.success(), "Ordinary bootstrap failed: {}", String::from_utf8_lossy(&output.stderr));
+    assert!(
+        output.status.success(),
+        "Ordinary bootstrap failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
     assert_eq!(
         String::from_utf8(output.stdout).unwrap().trim(),
-        std::fs::read_link("/proc/self/ns/user").unwrap().to_string_lossy()
+        std::fs::read_link("/proc/self/ns/user")
+            .unwrap()
+            .to_string_lossy()
     );
 }
 

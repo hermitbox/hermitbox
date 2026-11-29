@@ -2,7 +2,10 @@
 /** Real deployment contexts and process-tree memory for the existing CI comparison jobs. */
 import { Hermitbox } from '../../../sdk/typescript/src/index.ts'
 import { agentDeployment } from '../../e2e/agent-context.ts'
-import { TIER_BENCH_CPU_OVERCOMMIT, TIER_BENCH_UNIT } from '../../e2e/runtime-config.ts'
+import {
+  TIER_BENCH_CPU_OVERCOMMIT,
+  TIER_BENCH_UNIT,
+} from '../../e2e/runtime-config.ts'
 import { until } from '../../e2e/waits.ts'
 import { SECOND_MS } from '../../src/durations.ts'
 import type { Isolation } from '../../src/isolation.ts'
@@ -30,14 +33,21 @@ export async function comparisonImage(reference: string) {
       reference,
     ])
     const [id, ...tags] = inspected.trim().split(/\s+/)
-    if (id?.startsWith(reference.startsWith('sha256:') ? reference : `sha256:${reference}`)) {
-      const tag = tags.find((value) => value === `${reference}:latest`) ?? tags[0]
+    if (
+      id?.startsWith(
+        reference.startsWith('sha256:') ? reference : `sha256:${reference}`,
+      )
+    ) {
+      const tag =
+        tags.find((value) => value === `${reference}:latest`) ?? tags[0]
       if (!tag || tag.lastIndexOf(':') <= tag.lastIndexOf('/'))
         throw new Error('Comparison image ID must have a repository tag')
       return tag
     }
   }
-  return reference.lastIndexOf(':') > reference.lastIndexOf('/') ? reference : `${reference}:latest`
+  return reference.lastIndexOf(':') > reference.lastIndexOf('/')
+    ? reference
+    : `${reference}:latest`
 }
 
 export async function context(mode: string, tier: Isolation, override = true) {
@@ -46,7 +56,8 @@ export async function context(mode: string, tier: Isolation, override = true) {
     return {
       sdk: c.sdk,
       env: c.d.env,
-      topology: 'host node, control and edge; container requires the host engine',
+      topology:
+        'host node, control and edge; container requires the host engine',
       memory: () =>
         memory(
           c.d.children.map(({ child }) => child.pid),
@@ -74,7 +85,10 @@ export async function context(mode: string, tier: Isolation, override = true) {
           `HERMITBOX_UNIT_CPU_MILLIS=${TIER_BENCH_UNIT.cpuMillis}`,
           '-e',
           `HERMITBOX_CPU_OVERCOMMIT=${TIER_BENCH_CPU_OVERCOMMIT}`,
-          ...Object.entries(IMAGE_BENCH_GATEWAY).flatMap(([key, value]) => ['-e', `${key}=${value}`]),
+          ...Object.entries(IMAGE_BENCH_GATEWAY).flatMap(([key, value]) => [
+            '-e',
+            `${key}=${value}`,
+          ]),
         ]
       : []),
     process.env.HERMITBOX_IMAGE_TEST ?? 'hermitbox-static-test',
@@ -83,16 +97,32 @@ export async function context(mode: string, tier: Isolation, override = true) {
     await until(
       'ordinary tier image',
       async () => {
-        const response = await fetch('http://127.0.0.1:8080/healthz').catch(() => undefined)
+        const response = await fetch('http://127.0.0.1:8080/healthz').catch(
+          () => undefined,
+        )
         if (!response?.ok) return null
         const health = (await response.json()) as { isolation: string }
-        if (health.isolation !== tier) throw new Error('Image isolation differs')
+        if (health.isolation !== tier)
+          throw new Error('Image isolation differs')
         return health
       },
       60 * SECOND_MS,
     )
-    const config = JSON.parse(await command(['docker', 'inspect', '--format', '{{json .HostConfig}}', name]))
-    if (config.Privileged || config.CapAdd?.length || config.SecurityOpt?.length || config.Binds?.length)
+    const config = JSON.parse(
+      await command([
+        'docker',
+        'inspect',
+        '--format',
+        '{{json .HostConfig}}',
+        name,
+      ]),
+    )
+    if (
+      config.Privileged ||
+      config.CapAdd?.length ||
+      config.SecurityOpt?.length ||
+      config.Binds?.length
+    )
       throw new Error('Ordinary image had an isolation override or host mount')
     const logs = await command(['docker', 'logs', name])
     const keys = logs.split('\n').flatMap((line) => {
@@ -103,13 +133,26 @@ export async function context(mode: string, tier: Isolation, override = true) {
         return []
       }
     })
-    if (keys.length !== 1) throw new Error('Image did not print exactly one initial key')
-    const env = { ...process.env, HERMITBOX_API_URL: 'http://127.0.0.1:8080', HERMITBOX_API_KEY: keys[0] }
-    const pid = Number((await command(['docker', 'inspect', '--format', '{{.State.Pid}}', name])).trim())
+    if (keys.length !== 1)
+      throw new Error('Image did not print exactly one initial key')
+    const env = {
+      ...process.env,
+      HERMITBOX_API_URL: 'http://127.0.0.1:8080',
+      HERMITBOX_API_KEY: keys[0],
+    }
+    const pid = Number(
+      (
+        await command(['docker', 'inspect', '--format', '{{.State.Pid}}', name])
+      ).trim(),
+    )
     return {
-      sdk: new Hermitbox({ url: env.HERMITBOX_API_URL, key: keys[0] as string }),
+      sdk: new Hermitbox({
+        url: env.HERMITBOX_API_URL,
+        key: keys[0] as string,
+      }),
       env,
-      topology: 'ordinary docker run; no capabilities, security options, socket or host mounts',
+      topology:
+        'ordinary docker run; no capabilities, security options, socket or host mounts',
       diagnostics: undefined,
       memory: () => memory([pid]),
       close: async () => {
@@ -128,12 +171,26 @@ export async function context(mode: string, tier: Isolation, override = true) {
 }
 async function memory(roots: number[], deployment?: string) {
   if (deployment) {
-    const ids = (await command(['docker', 'ps', '-q', '--filter', `label=blocklyd.deployment=${deployment}`]))
+    const ids = (
+      await command([
+        'docker',
+        'ps',
+        '-q',
+        '--filter',
+        `label=blocklyd.deployment=${deployment}`,
+      ])
+    )
       .trim()
       .split(/\s+/)
       .filter(Boolean)
     if (ids.length) {
-      const pids = await command(['docker', 'inspect', '--format', '{{.State.Pid}}', ...ids])
+      const pids = await command([
+        'docker',
+        'inspect',
+        '--format',
+        '{{.State.Pid}}',
+        ...ids,
+      ])
       roots.push(...pids.trim().split(/\s+/).map(Number))
     }
   }
@@ -145,6 +202,7 @@ async function memory(roots: number[], deployment?: string) {
       ...roots.map(String),
     ]),
   ) as { pssBytes: number; missing: number[] }
-  if (roots.some((pid) => value.missing.includes(pid))) throw new Error('Memory root disappeared')
+  if (roots.some((pid) => value.missing.includes(pid)))
+    throw new Error('Memory root disappeared')
   return value.pssBytes
 }

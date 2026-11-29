@@ -6,9 +6,12 @@ import type { z } from 'zod'
 import type { execEvent } from './api-schemas.ts'
 import type { ExecResponse } from './wire.ts'
 
-export async function* responseEvents(result: ExecResponse): AsyncIterable<z.infer<typeof execEvent>> {
+export async function* responseEvents(
+  result: ExecResponse,
+): AsyncIterable<z.infer<typeof execEvent>> {
   for (const type of ['stdout', 'stderr'] as const)
-    if (result[type]) yield { type, data: result[type], truncated: result[`${type}Truncated`] }
+    if (result[type])
+      yield { type, data: result[type], truncated: result[`${type}Truncated`] }
   yield {
     type: 'exit',
     code: result.exitCode,

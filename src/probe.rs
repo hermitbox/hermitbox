@@ -34,7 +34,9 @@ pub struct Report {
 }
 impl Report {
     pub fn on(&self, name: &str) -> bool {
-        self.capabilities.get(name).is_some_and(|c| c.state == State::On)
+        self.capabilities
+            .get(name)
+            .is_some_and(|c| c.state == State::On)
     }
     pub fn text(&self) -> String {
         let mut text = format!("{} / {}\n", self.architecture, self.c_library);
@@ -44,7 +46,10 @@ impl Report {
                 State::Off => "off",
                 State::Unknown => "unknown",
             };
-            text.push_str(&format!("tier {name}: {state} — {}; {}\n", capability.evidence, capability.action));
+            text.push_str(&format!(
+                "tier {name}: {state} — {}; {}\n",
+                capability.evidence, capability.action
+            ));
         }
         for (name, capability) in &self.capabilities {
             let state = match capability.state {
@@ -52,7 +57,10 @@ impl Report {
                 State::Off => "off",
                 State::Unknown => "unknown",
             };
-            text.push_str(&format!("{name}: {state} — {}; {}\n", capability.evidence, capability.action));
+            text.push_str(&format!(
+                "{name}: {state} — {}; {}\n",
+                capability.evidence, capability.action
+            ));
         }
         text
     }
@@ -63,7 +71,9 @@ pub async fn run() -> Report {
     crate::capability::probe_phase("kernel");
     let mut report = kernel::read(Path::new("/"));
     crate::capability::probe_phase("user-namespace");
-    report.capabilities.insert("user-namespaces".into(), child("probe-user-namespace"));
+    report
+        .capabilities
+        .insert("user-namespaces".into(), child("probe-user-namespace"));
     let users = if rustix::process::geteuid().is_root() {
         crate::capability::probe_phase("separate-users");
         child("probe-separate-users")
@@ -76,9 +86,14 @@ pub async fn run() -> Report {
     };
     report.capabilities.insert("separate-users".into(), users);
     crate::capability::probe_phase("kvm");
-    let kvm = if report.on("kvm-device") { child("probe-kvm") } else { report.capabilities["kvm-device"].clone() };
+    let kvm = if report.on("kvm-device") {
+        child("probe-kvm")
+    } else {
+        report.capabilities["kvm-device"].clone()
+    };
     report.capabilities.insert("kvm".into(), kvm);
-    let native = Err("Native process tools require a configured, verified installation".to_string());
+    let native =
+        Err("Native process tools require a configured, verified installation".to_string());
     report.capabilities.insert(
         hermitbox_agent::process_tool_policy::DESKTOP_CAPABILITY.into(),
         crate::capability::process_tools::desktop_capability(&native),
@@ -95,10 +110,14 @@ pub async fn run() -> Report {
 /// limits this caller's cgroup could give its sandboxes.
 fn process_kernel_capabilities(report: &mut Report) {
     crate::capability::probe_phase("kernel-network-policy");
-    report.capabilities.insert(crate::bpf::CAPABILITY.into(), crate::bpf::capability(&crate::bpf::probe()));
-    report
-        .capabilities
-        .insert(crate::runtime::process::resources::CAPABILITY.into(), crate::runtime::process::resources::inspected());
+    report.capabilities.insert(
+        crate::bpf::CAPABILITY.into(),
+        crate::bpf::capability(&crate::bpf::probe()),
+    );
+    report.capabilities.insert(
+        crate::runtime::process::resources::CAPABILITY.into(),
+        crate::runtime::process::resources::inspected(),
+    );
 }
 
 /// Detailed standalone tier prerequisites, including distribution integrity.
@@ -113,12 +132,17 @@ pub async fn tier_report() -> Report {
 /// The same host evidence, with configured backend selection and preset restrictions applied.
 pub async fn for_config(config: &crate::config::Config) -> Report {
     let mut report = run().await;
-    if matches!(config.runtime, crate::config::RuntimeKind::Auto | crate::config::RuntimeKind::Process) {
+    if matches!(
+        config.runtime,
+        crate::config::RuntimeKind::Auto | crate::config::RuntimeKind::Process
+    ) {
         process_kernel_capabilities(&mut report);
     }
-    let available =
-        crate::runtime::configured::availability_with_kernel_policy(config, Some(report.on(crate::bpf::CAPABILITY)))
-            .await;
+    let available = crate::runtime::configured::availability_with_kernel_policy(
+        config,
+        Some(report.on(crate::bpf::CAPABILITY)),
+    )
+    .await;
     let selected = match config.runtime {
         crate::config::RuntimeKind::Auto => None,
         crate::config::RuntimeKind::Container => Some("container"),
@@ -134,7 +158,11 @@ pub async fn for_config(config: &crate::config::Config) -> Report {
                 "Set runtime = auto to serve every supported tier",
             )
         } else if let Some(reason) = reason {
-            Capability::new(State::Off, reason, "Inspect the host capability or distribution requirement")
+            Capability::new(
+                State::Off,
+                reason,
+                "Inspect the host capability or distribution requirement",
+            )
         } else {
             Capability::on("The configured tier's prerequisites are available")
         };
@@ -147,19 +175,32 @@ pub async fn for_config(config: &crate::config::Config) -> Report {
 async fn native_tools_for_config(report: &mut Report, config: &crate::config::Config) {
     use crate::runtime::{ContainerRuntime, process::ProcessRuntime};
     let ready = async {
-        if !report.tiers.get("process").is_some_and(|tier| tier.state == State::On) {
+        if !report
+            .tiers
+            .get("process")
+            .is_some_and(|tier| tier.state == State::On)
+        {
             return Err("The configured process tier is unavailable".to_string());
         }
-        let runtime =
-            ProcessRuntime::read_only(&config.state_dir, config.process.clone()).map_err(|error| error.to_string())?;
+        let runtime = ProcessRuntime::read_only(&config.state_dir, config.process.clone())
+            .map_err(|error| error.to_string())?;
         let binary = crate::runtime::protected_agent(&config.workloads.agent_binary, true)
-            .ok_or_else(|| "Native tools require a protected installed process agent".to_string())?;
-        runtime.native_desktop(&binary).await.map_err(|error| error.to_string())?;
+            .ok_or_else(|| {
+                "Native tools require a protected installed process agent".to_string()
+            })?;
+        runtime
+            .native_desktop(&binary)
+            .await
+            .map_err(|error| error.to_string())?;
         Ok(crate::runtime::process_ssh_supported(&binary).await)
     }
     .await;
     let namespaces = async {
-        if !report.tiers.get("process").is_some_and(|tier| tier.state == State::On) {
+        if !report
+            .tiers
+            .get("process")
+            .is_some_and(|tier| tier.state == State::On)
+        {
             return None;
         }
         let binary = crate::runtime::protected_agent(&config.workloads.agent_binary, true)?;
@@ -170,11 +211,15 @@ async fn native_tools_for_config(report: &mut Report, config: &crate::config::Co
         })
         .await
         .ok()?;
-        Some(crate::runtime::process::namespaces::capability(&binary, probed))
+        Some(crate::runtime::process::namespaces::capability(
+            &binary, probed,
+        ))
     }
     .await;
     if let Some(capability) = namespaces {
-        report.capabilities.insert(crate::runtime::process::NAMESPACES.into(), capability);
+        report
+            .capabilities
+            .insert(crate::runtime::process::NAMESPACES.into(), capability);
     }
     let desktop = ready.as_ref().map(|_| ()).map_err(Clone::clone);
     let ssh = ready.unwrap_or(false);

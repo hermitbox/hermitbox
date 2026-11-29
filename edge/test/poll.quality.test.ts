@@ -7,7 +7,11 @@
 import { expect, spyOn, test } from 'bun:test'
 import { StatusCodes } from 'http-status-codes'
 import { SECOND_MS } from '../../control/src/durations.ts'
-import { HTTP_FRONT_PORT, ROUTES_HELD_HEADER, ROUTES_VERSION_HEADER } from '../../control/src/edge-headers.ts'
+import {
+  HTTP_FRONT_PORT,
+  ROUTES_HELD_HEADER,
+  ROUTES_VERSION_HEADER,
+} from '../../control/src/edge-headers.ts'
 import type { EdgeRoutes } from '../../control/src/edge-schemas.ts'
 import { RoutesPoll } from '../src/poll.ts'
 
@@ -28,7 +32,9 @@ async function fixture() {
     ],
   })
   const response = (version: string) =>
-    Response.json(routes, { headers: { etag: `"${version}"`, [ROUTES_VERSION_HEADER]: version } })
+    Response.json(routes, {
+      headers: { etag: `"${version}"`, [ROUTES_VERSION_HEADER]: version },
+    })
   return { routes, response }
 }
 
@@ -128,7 +134,10 @@ test('an unchanged response refreshes only an already held version and freshness
     let unchanged = true
     let applications = 0
     const poll = new RoutesPoll(
-      async () => (unchanged ? new Response(null, { status: StatusCodes.NOT_MODIFIED }) : response('1')),
+      async () =>
+        unchanged
+          ? new Response(null, { status: StatusCodes.NOT_MODIFIED })
+          : response('1'),
       async () => {
         applications++
         return true

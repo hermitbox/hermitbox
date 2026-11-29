@@ -28,7 +28,9 @@ describe.skipIf(!ready)('public API end to end', () => {
       } catch (error) {
         console.error(
           'OWNED_WAKE_FAILURE',
-          error instanceof Error ? { name: error.name, message: error.message } : String(error),
+          error instanceof Error
+            ? { name: error.name, message: error.message }
+            : String(error),
         )
         throw error
       }
@@ -46,7 +48,11 @@ describe.skipIf(!ready)('public API end to end', () => {
         'POST',
         {
           image: 'alpine:3.22',
-          entrypoint: ['sh', '-c', 'trap "exit 0" TERM; echo started; while :; do sleep 1; done'],
+          entrypoint: [
+            'sh',
+            '-c',
+            'trap "exit 0" TERM; echo started; while :; do sleep 1; done',
+          ],
           resources: { memoryMb: 128 },
         },
         crypto.randomUUID(),
@@ -67,7 +73,9 @@ describe.skipIf(!ready)('public API end to end', () => {
             ),
           ),
         )
-        expect(answer).toContainEqual(expect.objectContaining({ type: 'stdout', data: 'kept' }))
+        expect(answer).toContainEqual(
+          expect.objectContaining({ type: 'stdout', data: 'kept' }),
+        )
         expect(
           (
             await client.request<{ archiveBase64: string }>(
@@ -97,10 +105,18 @@ describe.skipIf(!ready)('public API end to end', () => {
           )
         try {
           expect(
-            (await client.request<SandboxView>(`/v1/sandboxes/${encodeURIComponent(fork.id)}`, 'GET')).state,
+            (
+              await client.request<SandboxView>(
+                `/v1/sandboxes/${encodeURIComponent(fork.id)}`,
+                'GET',
+              )
+            ).state,
           ).toBe('running')
         } finally {
-          await client.request<{ existed: boolean }>(`/v1/sandboxes/${encodeURIComponent(fork.id)}`, 'DELETE')
+          await client.request<{ existed: boolean }>(
+            `/v1/sandboxes/${encodeURIComponent(fork.id)}`,
+            'DELETE',
+          )
         }
         await client.request<{ sandbox: SandboxView; tier?: string }>(
           `/v1/sandboxes/${encodeURIComponent(made.id)}/${'sleep'}`,
@@ -127,7 +143,10 @@ describe.skipIf(!ready)('public API end to end', () => {
           ).tier,
         ).toBe('restored')
       } finally {
-        await client.request<{ existed: boolean }>(`/v1/sandboxes/${encodeURIComponent(made.id)}`, 'DELETE')
+        await client.request<{ existed: boolean }>(
+          `/v1/sandboxes/${encodeURIComponent(made.id)}`,
+          'DELETE',
+        )
       }
     },
     3 * MINUTE_MS,
@@ -136,13 +155,20 @@ describe.skipIf(!ready)('public API end to end', () => {
     'CLI run and every sandbox command use the same control',
     async () => {
       const cli = new URL('../../dist/hermitbox', import.meta.url).pathname
-      const build = Bun.spawn(['bun', 'build', '--compile', 'cli/src/main.ts', '--outfile', cli], {
-        stdout: 'ignore',
-        stderr: 'pipe',
-      })
+      const build = Bun.spawn(
+        ['bun', 'build', '--compile', 'cli/src/main.ts', '--outfile', cli],
+        {
+          stdout: 'ignore',
+          stderr: 'pipe',
+        },
+      )
       expect(await build.exited).toBe(0)
       const invoke = async (args: string[]) => {
-        const p = Bun.spawn([cli, ...args], { env: d.env, stdout: 'pipe', stderr: 'pipe' })
+        const p = Bun.spawn([cli, ...args], {
+          env: d.env,
+          stdout: 'pipe',
+          stderr: 'pipe',
+        })
         const stdout = await new Response(p.stdout).text(),
           stderr = await new Response(p.stderr).text()
         const exit = await p.exited
@@ -161,21 +187,31 @@ describe.skipIf(!ready)('public API end to end', () => {
         expect({ exit, stderr }).toEqual({ exit: 0, stderr: '' })
         return stdout
       }
-      expect(await invoke(['run', '--image', 'alpine:3.22', '--', 'echo', 'hello'])).toBe('hello\n')
+      expect(
+        await invoke(['run', '--image', 'alpine:3.22', '--', 'echo', 'hello']),
+      ).toBe('hello\n')
       const made = await client.request<SandboxView>(
         '/v1/sandboxes',
         'POST',
         {
           image: 'alpine:3.22',
-          entrypoint: ['sh', '-c', 'trap "exit 0" TERM; while :; do sleep 1; done'],
+          entrypoint: [
+            'sh',
+            '-c',
+            'trap "exit 0" TERM; while :; do sleep 1; done',
+          ],
           resources: { memoryMb: 128 },
         },
         crypto.randomUUID(),
       )
       for (const verb of ['ls', 'get', 'logs', 'sleep', 'wake', 'rest', 'wake'])
         await invoke(['sandbox', verb, ...(verb === 'ls' ? [] : [made.id])])
-      const snap = JSON.parse(await invoke(['sandbox', 'snapshot', made.id])) as { id: string }
-      const fork = JSON.parse(await invoke(['sandbox', 'fork', snap.id])) as { id: string }
+      const snap = JSON.parse(
+        await invoke(['sandbox', 'snapshot', made.id]),
+      ) as { id: string }
+      const fork = JSON.parse(await invoke(['sandbox', 'fork', snap.id])) as {
+        id: string
+      }
       await invoke(['sandbox', 'exec', fork.id, '--', 'echo', 'cli'])
       await invoke(['sandbox', 'rm', fork.id])
       await invoke(['sandbox', 'rm', made.id])

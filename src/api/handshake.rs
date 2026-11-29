@@ -46,7 +46,10 @@ pub struct HandshakeLimits {
 
 impl Default for HandshakeLimits {
     fn default() -> Self {
-        Self { total: 512, per_peer: 64 }
+        Self {
+            total: 512,
+            per_peer: 64,
+        }
     }
 }
 
@@ -59,7 +62,11 @@ pub(crate) struct Handshakes {
 }
 
 impl Handshakes {
-    pub(crate) fn new(tls: Arc<rustls::ServerConfig>, limits: HandshakeLimits, metrics: Arc<Metrics>) -> Arc<Self> {
+    pub(crate) fn new(
+        tls: Arc<rustls::ServerConfig>,
+        limits: HandshakeLimits,
+        metrics: Arc<Metrics>,
+    ) -> Arc<Self> {
         Arc::new(Self {
             acceptor: TlsAcceptor::from(tls),
             gate: Gate::new(limits),
@@ -83,7 +90,12 @@ impl Handshakes {
 
     /// The connection's TLS, once its handshake ends well within `HANDSHAKE_TIMEOUT`. Its place is
     /// given back when the handshake ends, however it ends.
-    pub(crate) async fn accept(&self, tcp: TcpStream, peer: SocketAddr, place: Place) -> Option<TlsStream<TcpStream>> {
+    pub(crate) async fn accept(
+        &self,
+        tcp: TcpStream,
+        peer: SocketAddr,
+        place: Place,
+    ) -> Option<TlsStream<TcpStream>> {
         let accepted = tokio::time::timeout(HANDSHAKE_TIMEOUT, self.acceptor.accept(tcp)).await;
         drop(place);
         match accepted {
@@ -95,7 +107,10 @@ impl Handshakes {
             }
             Err(_) => {
                 self.metrics.auth_failure("tls_handshake_timeout");
-                self.refusals.refused(peer, &format_args!("no handshake within {HANDSHAKE_TIMEOUT:?}"));
+                self.refusals.refused(
+                    peer,
+                    &format_args!("no handshake within {HANDSHAKE_TIMEOUT:?}"),
+                );
                 None
             }
         }
@@ -137,14 +152,22 @@ impl Gate {
     }
 
     fn enter(self: &Arc<Self>, peer: IpAddr) -> Result<Place, Full> {
-        let total = self.total.clone().try_acquire_owned().map_err(|_| Full::Total)?;
+        let total = self
+            .total
+            .clone()
+            .try_acquire_owned()
+            .map_err(|_| Full::Total)?;
         let mut peers = self.peers.lock().unwrap();
         if peers.get(&peer).copied().unwrap_or(0) >= self.per_peer {
             return Err(Full::Peer);
         }
         *peers.entry(peer).or_insert(0) += 1;
         drop(peers);
-        Ok(Place { _total: total, peer, gate: self.clone() })
+        Ok(Place {
+            _total: total,
+            peer,
+            gate: self.clone(),
+        })
     }
 }
 
@@ -177,7 +200,10 @@ struct Window {
 
 impl Refusals {
     fn new(every: Duration) -> Arc<Self> {
-        Arc::new(Self { every, window: Mutex::default() })
+        Arc::new(Self {
+            every,
+            window: Mutex::default(),
+        })
     }
 
     /// One handshake refused, and why: logged at debug now, and summed up `every` after the first
@@ -223,16 +249,30 @@ mod tests {
 
     #[test]
     fn places_are_capped_per_address_and_overall_and_given_back() {
-        let gate = Gate::new(HandshakeLimits { total: 3, per_peer: 2 });
+        let gate = Gate::new(HandshakeLimits {
+            total: 3,
+            per_peer: 2,
+        });
         let a1 = gate.enter(at(1)).unwrap();
         let a2 = gate.enter(at(1)).unwrap();
-        assert!(matches!(gate.enter(at(1)), Err(Full::Peer)), "the address has as many as it may");
+        assert!(
+            matches!(gate.enter(at(1)), Err(Full::Peer)),
+            "the address has as many as it may"
+        );
         let b1 = gate.enter(at(2)).unwrap();
-        assert!(matches!(gate.enter(at(3)), Err(Full::Total)), "every place is taken");
+        assert!(
+            matches!(gate.enter(at(3)), Err(Full::Total)),
+            "every place is taken"
+        );
         drop(a1);
-        let a3 = gate.enter(at(1)).expect("a place given back is taken again");
+        let a3 = gate
+            .enter(at(1))
+            .expect("a place given back is taken again");
         drop((a2, a3, b1));
-        assert!(gate.peers.lock().unwrap().is_empty(), "an address with none in progress is forgotten");
+        assert!(
+            gate.peers.lock().unwrap().is_empty(),
+            "an address with none in progress is forgotten"
+        );
         assert_eq!(gate.total.available_permits(), 3);
     }
 
@@ -270,7 +310,16 @@ mod tests {
         let text = String::from_utf8(captured.0.lock().unwrap().clone()).unwrap();
         let warnings: Vec<&str> = text.lines().filter(|l| l.contains("WARN")).collect();
         assert_eq!(warnings.len(), 1, "{text}");
-        assert!(warnings[0].contains("refused=100") && warnings[0].contains("refusal 99"), "{}", warnings[0]);
-        assert_eq!(text.lines().filter(|l| l.contains("DEBUG") && l.contains("TLS handshake refused")).count(), 101);
+        assert!(
+            warnings[0].contains("refused=100") && warnings[0].contains("refusal 99"),
+            "{}",
+            warnings[0]
+        );
+        assert_eq!(
+            text.lines()
+                .filter(|l| l.contains("DEBUG") && l.contains("TLS handshake refused"))
+                .count(),
+            101
+        );
     }
 }

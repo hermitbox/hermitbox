@@ -5,7 +5,13 @@ import { StatusCodes } from 'http-status-codes'
 import { MINUTE_S } from '../../control/src/durations.ts'
 import { prepareTemplate } from '../../sdk/typescript/src/template.ts'
 import { agentSnapshotCache } from './coding-agent-cache.ts'
-import { type AgentTier, agentLauncher, agentRecipe, agents, agentTemplate } from './coding-agent-catalog.ts'
+import {
+  type AgentTier,
+  agentLauncher,
+  agentRecipe,
+  agents,
+  agentTemplate,
+} from './coding-agent-catalog.ts'
 import { publicClient, publicCredentials } from './sandbox.ts'
 import { terminal } from './sandbox-data.ts'
 
@@ -20,12 +26,15 @@ function sessionOptions(args: string[]) {
   for (let at = 0; at < args.length; at += 2) {
     const flag = args[at],
       value = args[at + 1]
-    if (!value || value.startsWith('--')) throw new Error('An option is missing its argument')
+    if (!value || value.startsWith('--'))
+      throw new Error('An option is missing its argument')
     if (flag === '--bin' && !bin) bin = value
     else if (flag === '--sha256' && !digest) digest = value
     else if (flag === '--env') {
       if (!/^[A-Z_][A-Z0-9_]*$/.test(value) || value.startsWith('HERMITBOX_'))
-        throw new Error('--env takes an environment variable name, without its value')
+        throw new Error(
+          '--env takes an environment variable name, without its value',
+        )
       const secret = process.env[value]
       if (!secret) throw new Error(`--env ${value} is unset or empty`)
       values[value] = secret
@@ -35,9 +44,16 @@ function sessionOptions(args: string[]) {
 }
 
 // Control keeps a refused creation to place it later. This session tries the next tier instead.
-async function discardRefused(client: Hermitbox, attempt: string, tier: AgentTier) {
+async function discardRefused(
+  client: Hermitbox,
+  attempt: string,
+  tier: AgentTier,
+) {
   try {
-    for (const box of await client.sandboxes({ labels: { [attemptLabel]: attempt } })) await box.delete()
+    for (const box of await client.sandboxes({
+      labels: { [attemptLabel]: attempt },
+    }))
+      await box.delete()
   } catch {
     console.error(`Could not remove the sandbox the ${tier} tier refused.`)
   }
@@ -51,7 +67,10 @@ async function makeAgent(
 ) {
   const project = (await client.project()).id
   const refusals = []
-  if (forwarding) console.error('Forwarded credentials require a tier without VM memory snapshots.')
+  if (forwarding)
+    console.error(
+      'Forwarded credentials require a tier without VM memory snapshots.',
+    )
   for (const tier of tierOrder) {
     if (forwarding && tier === 'vm') continue
     const plan = agentTemplate(recipe, tier)
@@ -62,14 +81,22 @@ async function makeAgent(
       idle,
       labels: { [label]: recipe.bin, [attemptLabel]: attempt },
       // A larger size, enforced where the tier can, as the default size is.
-      ...(recipe.memoryMb ? { resources: { memoryMb: recipe.memoryMb, allowUnenforcedMemory: true } } : {}),
+      ...(recipe.memoryMb
+        ? {
+            resources: {
+              memoryMb: recipe.memoryMb,
+              allowUnenforcedMemory: true,
+            },
+          }
+        : {}),
     }
     try {
       if (cache?.snapshot) {
         try {
           return await client.sandbox({ ...options, snapshot: cache.snapshot })
         } catch (error) {
-          if (!(error instanceof HermitboxError) || error.code !== 'not_found') throw error
+          if (!(error instanceof HermitboxError) || error.code !== 'not_found')
+            throw error
         }
       }
       const box = await client.sandbox({ ...options, image: plan.from })
@@ -80,7 +107,12 @@ async function makeAgent(
             // A fully prepared sandbox can run even when this tier or project cannot retain a snapshot.
             if (
               error instanceof HermitboxError &&
-              ['limit_exceeded', 'unsupported', 'no_room', 'insufficient_disk'].includes(error.code)
+              [
+                'limit_exceeded',
+                'unsupported',
+                'no_room',
+                'insufficient_disk',
+              ].includes(error.code)
             )
               return
             throw error
@@ -95,7 +127,8 @@ async function makeAgent(
         throw error
       }
     } catch (error) {
-      if (!(error instanceof HermitboxError) || error.code !== 'no_room') throw error
+      if (!(error instanceof HermitboxError) || error.code !== 'no_room')
+        throw error
       await discardRefused(client, attempt, tier)
       refusals.push(`${tier}: ${error.message}`)
     } finally {
@@ -105,7 +138,11 @@ async function makeAgent(
   throw new Error(`No host can run this agent. ${refusals.join('; ')}`)
 }
 
-async function enter(box: Sandbox, env: Record<string, string>, processId?: string) {
+async function enter(
+  box: Sandbox,
+  env: Record<string, string>,
+  processId?: string,
+) {
   if (box.isolation === 'vm' && Object.keys(env).length)
     throw new Error(
       'VM memory snapshots can retain environment values; sign in interactively or use a sandbox without VM memory snapshots',
@@ -122,19 +159,30 @@ async function enter(box: Sandbox, env: Record<string, string>, processId?: stri
     throw new Error(
       'That terminal process is no longer running. Reconnect without --process to start the agent.',
     )
-  const handle = previous ?? (await box.spawn([agentLauncher], { stdin: true, pty: true, env }))
-  console.error(`Reattach this terminal with ${reconnect} --process ${handle.id}`)
+  const handle =
+    previous ??
+    (await box.spawn([agentLauncher], { stdin: true, pty: true, env }))
+  console.error(
+    `Reattach this terminal with ${reconnect} --process ${handle.id}`,
+  )
   try {
     const status = await terminal(handle)
     if (status === undefined)
-      throw new Error(`Terminal disconnected. Reattach with ${reconnect} --process ${handle.id}`)
+      throw new Error(
+        `Terminal disconnected. Reattach with ${reconnect} --process ${handle.id}`,
+      )
     process.exitCode = status
   } finally {
-    console.error(`Reconnect with ${reconnect}. Stop with hermitbox sandbox stop ${box.id}.`)
+    console.error(
+      `Reconnect with ${reconnect}. Stop with hermitbox sandbox stop ${box.id}.`,
+    )
   }
 }
 
-export async function agentCommand(group: 'create' | 'connect' | 'fork', args: string[]) {
+export async function agentCommand(
+  group: 'create' | 'connect' | 'fork',
+  args: string[],
+) {
   const [name, ...rest] = args
   if (group === 'create' && name === '--list') {
     console.log(
@@ -144,7 +192,9 @@ export async function agentCommand(group: 'create' | 'connect' | 'fork', args: s
     return
   }
   if (!name || name.startsWith('-'))
-    throw new Error(`hermitbox ${group} needs ${group === 'create' ? 'an agent' : 'a sandbox id'}`)
+    throw new Error(
+      `hermitbox ${group} needs ${group === 'create' ? 'an agent' : 'a sandbox id'}`,
+    )
   if (group === 'connect' && rest.includes('--env'))
     throw new Error(
       'Use hermitbox create AGENT --env NAME to pass credentials to a fresh sandbox. Reattach a running session with --process ID.',
@@ -156,7 +206,11 @@ export async function agentCommand(group: 'create' | 'connect' | 'fork', args: s
     const source = await client.sandbox(name, { wake: false })
     const snapshot = await source.snapshot()
     try {
-      return await snapshot.fork({ start: true, idle, labels: source.toJSON().labels })
+      return await snapshot.fork({
+        start: true,
+        idle,
+        labels: source.toJSON().labels,
+      })
     } catch (error) {
       // Admission rejects the sandbox before saving an intent that needs this snapshot.
       if (
@@ -166,7 +220,11 @@ export async function agentCommand(group: 'create' | 'connect' | 'fork', args: s
       )
         await snapshot
           .delete()
-          .catch(() => console.error(`Could not remove snapshot ${snapshot.id} from sandbox ${source.id}.`))
+          .catch(() =>
+            console.error(
+              `Could not remove snapshot ${snapshot.id} from sandbox ${source.id}.`,
+            ),
+          )
       throw error
     }
   }
@@ -189,9 +247,12 @@ export async function agentCommand(group: 'create' | 'connect' | 'fork', args: s
       ),
       values,
     )
-  if (bin || digest) throw new Error('Install options apply to hermitbox create')
+  if (bin || digest)
+    throw new Error('Install options apply to hermitbox create')
   const box = await client.sandbox(name, { wake: false })
   if (!box.toJSON().labels?.[label])
-    throw new Error('This sandbox has no coding agent; use hermitbox sandbox terminal')
+    throw new Error(
+      'This sandbox has no coding agent; use hermitbox sandbox terminal',
+    )
   await enter(box, values, processId)
 }

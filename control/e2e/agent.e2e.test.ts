@@ -25,11 +25,14 @@ test.skipIf(!ready)(
     try {
       const route = await c.route(box.id)
       expect(route.agent).toBeDefined()
-      const process = await box.spawn('printf first; read value; printf "%s" "$value"', {
-        stdin: true,
-        env: { CI: '1' },
-        cwd: '/data',
-      })
+      const process = await box.spawn(
+        'printf first; read value; printf "%s" "$value"',
+        {
+          stdin: true,
+          env: { CI: '1' },
+          cwd: '/data',
+        },
+      )
       const output = process.stream()
       expect((await output.next()).value?.data).toBe('first')
       expect(process.pid).toBeGreaterThan(0)
@@ -84,7 +87,9 @@ test.skipIf(!ready)(
       await changes.return(undefined)
       await box.files.move('src/message', 'src/moved')
       expect((await box.files.stat('src/moved')).size).toBe(5)
-      expect((await box.files.list('src')).some((f) => f.name === 'moved')).toBe(true)
+      expect(
+        (await box.files.list('src')).some((f) => f.name === 'moved'),
+      ).toBe(true)
       const grant = await box.files.url('src/moved')
       expect(await fetch(grant.url).then((r) => r.text())).toBe('hello')
       const bytes = new Uint8Array(3 * 1024 * 1024).fill(42)
@@ -97,14 +102,18 @@ test.skipIf(!ready)(
           },
         }),
       )
-      expect(await new Response(await box.readStream('large')).bytes()).toEqual(bytes)
+      expect(await new Response(await box.readStream('large')).bytes()).toEqual(
+        bytes,
+      )
       stage = 'ports'
       await box.write('index.html', 'exposed')
       const web = await box.spawn(webCommand())
       await web.waitForPort(3000, { mode: 'http', timeout: '30s' })
       const url = await box.expose(3000)
       expect(await c.app(url).then((r) => r.text())).toBe('exposed')
-      await expect(box.expose(3001)).rejects.toMatchObject({ code: 'no_spare_port' })
+      await expect(box.expose(3001)).rejects.toMatchObject({
+        code: 'no_spare_port',
+      })
       await box.unexpose(3000)
       expect((await c.app(url)).status).toBe(StatusCodes.NOT_FOUND)
       await web.kill()
@@ -114,7 +123,8 @@ test.skipIf(!ready)(
       await box.sleep()
       await until(
         'edge observes sleeping agent',
-        async () => c.edge.table.held.get(`${box.id}:${AGENT_ROUTE_PORT}`)?.state,
+        async () =>
+          c.edge.table.held.get(`${box.id}:${AGENT_ROUTE_PORT}`)?.state,
       )
       expect((await box.run('printf awake')).stdout).toBe('awake')
       await box.refresh()
@@ -149,11 +159,14 @@ test.skipIf(!ready)(
   async () => {
     const c = await agentDeployment()
     try {
-      const child = Bun.spawn([process.env.HERMITBOX_PYTHON ?? 'python3', 'sdk/python/e2e/agent.py'], {
-        env: { ...c.d.env, HERMITBOX_TEST_EDGE_URL: c.origin },
-        stdout: 'inherit',
-        stderr: 'inherit',
-      })
+      const child = Bun.spawn(
+        [process.env.HERMITBOX_PYTHON ?? 'python3', 'sdk/python/e2e/agent.py'],
+        {
+          env: { ...c.d.env, HERMITBOX_TEST_EDGE_URL: c.origin },
+          stdout: 'inherit',
+          stderr: 'inherit',
+        },
+      )
       expect(await child.exited).toBe(0)
     } finally {
       await c.close()
@@ -166,7 +179,10 @@ test.skipIf(!ready)(
   'the static agent needs no shell or utilities in the image',
   async () => {
     const c = await agentDeployment()
-    const box = await c.sandbox({ image: 'alpine:hermitbox-empty', resources: { memoryMb: 256 } })
+    const box = await c.sandbox({
+      image: 'alpine:hermitbox-empty',
+      resources: { memoryMb: 256 },
+    })
     try {
       await c.route(box.id)
       expect((await box.run('printf shell-ready')).stdout).toBe('shell-ready')

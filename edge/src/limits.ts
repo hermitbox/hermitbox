@@ -28,7 +28,12 @@ export interface Limits {
 }
 
 /** Which limit refused a connection. */
-export type Refusal = 'address-rate' | 'address-greeting' | 'address-open' | 'server-rate' | 'server-open'
+export type Refusal =
+  | 'address-rate'
+  | 'address-greeting'
+  | 'address-open'
+  | 'server-rate'
+  | 'server-open'
 
 export class Bucket {
   readonly rate: Rate
@@ -79,7 +84,11 @@ export function addressKey(address: string): string {
   const left = head === '' ? [] : head.split(':')
   const right = tail === '' ? [] : tail.split(':')
   const groups = address.includes('::')
-    ? [...left, ...Array<string>(8 - left.length - right.length).fill('0'), ...right]
+    ? [
+        ...left,
+        ...Array<string>(8 - left.length - right.length).fill('0'),
+        ...right,
+      ]
     : left
   return `${groups
     .slice(0, 4)
@@ -109,8 +118,13 @@ export class Gate {
    */
   greet(address: string): (() => void) | null {
     const key = addressKey(address)
-    const tally = this.#tally(this.#addresses, key, this.limits.address.connections)
-    if (tally.open >= this.limits.address.greeting) return this.#refuse('address-greeting', key)
+    const tally = this.#tally(
+      this.#addresses,
+      key,
+      this.limits.address.connections,
+    )
+    if (tally.open >= this.limits.address.greeting)
+      return this.#refuse('address-greeting', key)
     if (!tally.bucket.take(this.now())) return this.#refuse('address-rate', key)
     tally.open++
     return once(() => tally.open--)
@@ -123,10 +137,17 @@ export class Gate {
   admit(server: string, address: string | null = null): (() => void) | null {
     const key = address === null ? null : addressKey(address)
     const admitted = key === null ? 0 : (this.#admitted.get(key) ?? 0)
-    if (key !== null && admitted >= this.limits.address.open) return this.#refuse('address-open', key)
-    const tally = this.#tally(this.#servers, server, this.limits.server.connections)
-    if (tally.open >= this.limits.server.open) return this.#refuse('server-open', server)
-    if (!tally.bucket.take(this.now())) return this.#refuse('server-rate', server)
+    if (key !== null && admitted >= this.limits.address.open)
+      return this.#refuse('address-open', key)
+    const tally = this.#tally(
+      this.#servers,
+      server,
+      this.limits.server.connections,
+    )
+    if (tally.open >= this.limits.server.open)
+      return this.#refuse('server-open', server)
+    if (!tally.bucket.take(this.now()))
+      return this.#refuse('server-rate', server)
     tally.open++
     if (key !== null) this.#admitted.set(key, admitted + 1)
     return once(() => {
@@ -145,7 +166,8 @@ export class Gate {
   sweep(): Map<string, number> {
     const now = this.now()
     for (const tallies of [this.#addresses, this.#servers])
-      for (const [key, tally] of tallies) if (tally.open === 0 && tally.bucket.full(now)) tallies.delete(key)
+      for (const [key, tally] of tallies)
+        if (tally.open === 0 && tally.bucket.full(now)) tallies.delete(key)
     const refused = new Map(this.#refused)
     this.#refused.clear()
     return refused

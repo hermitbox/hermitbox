@@ -14,8 +14,8 @@ export class Hold {
   async wake(route: EdgeRoute, signal: AbortSignal) {
     let pending = this.pending.get(route.sandbox)
     if (!pending) {
-      pending = this.ask(route.id, AbortSignal.timeout(this.requestMs)).finally(() =>
-        this.pending.delete(route.sandbox),
+      pending = this.ask(route.id, AbortSignal.timeout(this.requestMs)).finally(
+        () => this.pending.delete(route.sandbox),
       )
       this.pending.set(route.sandbox, pending)
     }
@@ -23,10 +23,15 @@ export class Hold {
     return new Promise<WakeResult>((resolve, reject) => {
       const abort = () => reject(signal.reason)
       signal.addEventListener('abort', abort, { once: true })
-      pending.then(resolve, reject).finally(() => signal.removeEventListener('abort', abort))
+      pending
+        .then(resolve, reject)
+        .finally(() => signal.removeEventListener('abort', abort))
     })
   }
-  async ready(route: EdgeRoute, signal: AbortSignal): Promise<{ destination: string; epoch: number }> {
+  async ready(
+    route: EdgeRoute,
+    signal: AbortSignal,
+  ): Promise<{ destination: string; epoch: number }> {
     while (!signal.aborted) {
       const result = await this.wake(route, signal)
       if (result.outcome === 'ready') return result

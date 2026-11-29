@@ -21,10 +21,19 @@ import { FleetCa } from '../src/ca.ts'
 import { createDb, createPool } from '../src/database.ts'
 import { startNodeEndpoint } from '../src/node-endpoint.ts'
 
-const [certFile = '', keyFile = '', port = '', deployment = '', host = '127.0.0.1', ips = ''] =
-  process.argv.slice(2)
+const [
+  certFile = '',
+  keyFile = '',
+  port = '',
+  deployment = '',
+  host = '127.0.0.1',
+  ips = '',
+] = process.argv.slice(2)
 const pool = createPool(process.env.DATABASE_URL ?? '')
-const ca = await FleetCa.fromPem(readFileSync(certFile, 'utf8'), readFileSync(keyFile, 'utf8'))
+const ca = await FleetCa.fromPem(
+  readFileSync(certFile, 'utf8'),
+  readFileSync(keyFile, 'utf8'),
+)
 const endpoint = await startNodeEndpoint({
   db: createDb(pool),
   ca,

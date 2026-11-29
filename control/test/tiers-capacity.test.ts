@@ -40,7 +40,8 @@ describe.skipIf(!hasDatabase)('tier comparison capacity', () => {
       url: 'http://control.test',
       key: c.credential.key,
       fetch: (async (input, init) => {
-        const creation = init?.method === 'POST' && String(input).endsWith('/sandboxes')
+        const creation =
+          init?.method === 'POST' && String(input).endsWith('/sandboxes')
         if (creation) {
           creates++
           peakCreates = Math.max(peakCreates, ++creating)
@@ -68,8 +69,11 @@ describe.skipIf(!hasDatabase)('tier comparison capacity', () => {
         sdk,
         memory: async () => {
           // The node double has no background heartbeat; keep its registry presence current.
-          if (measuredRunning.length % 2 === 0) await room(measuredRunning.length === 0 ? 50 : 3)
-          const running = [...c.nodes.copies.values()].filter((copy) => copy.state === 'running').length
+          if (measuredRunning.length % 2 === 0)
+            await room(measuredRunning.length === 0 ? 50 : 3)
+          const running = [...c.nodes.copies.values()].filter(
+            (copy) => copy.state === 'running',
+          ).length
           measuredRunning.push(running)
           return 1000 + running * 100
         },
@@ -81,16 +85,24 @@ describe.skipIf(!hasDatabase)('tier comparison capacity', () => {
         context,
         () => {
           // Checkpoint runs before cleanup, while all admitted workloads still exist.
-          expect([...c.nodes.copies.values()].filter((copy) => copy.state === 'running')).toHaveLength(
-            outcomes.at(-1)?.running ?? -1,
-          )
+          expect(
+            [...c.nodes.copies.values()].filter(
+              (copy) => copy.state === 'running',
+            ),
+          ).toHaveLength(outcomes.at(-1)?.running ?? -1)
         },
         outcomes,
       )
       expect(creates).toBe(50 * REPETITIONS)
       expect(peakCreates).toBe(50)
-      expect(samples.concurrent_capacity_running_count).toEqual([50, ...Array(REPETITIONS - 1).fill(3)])
-      expect(samples.concurrent_capacity_pss_bytes).toEqual([6000, ...Array(REPETITIONS - 1).fill(1300)])
+      expect(samples.concurrent_capacity_running_count).toEqual([
+        50,
+        ...Array(REPETITIONS - 1).fill(3),
+      ])
+      expect(samples.concurrent_capacity_pss_bytes).toEqual([
+        6000,
+        ...Array(REPETITIONS - 1).fill(1300),
+      ])
       expect(samples.concurrent_50_running_ms).toHaveLength(1)
       expect(samples.concurrent_50_pss_bytes).toEqual([6000])
       expect(samples.concurrent_50_increment_pss_bytes).toEqual([5000])
@@ -110,7 +122,13 @@ describe.skipIf(!hasDatabase)('tier comparison capacity', () => {
           outcome: 'capacity_refused',
           contextPssBytes: 1300,
           incrementalPssBytes: 300,
-          refusals: [{ code: 'no_room', status: StatusCodes.SERVICE_UNAVAILABLE, count: 47 }],
+          refusals: [
+            {
+              code: 'no_room',
+              status: StatusCodes.SERVICE_UNAVAILABLE,
+              count: 47,
+            },
+          ],
         })
       }
       expect(measuredRunning).toEqual([
@@ -118,7 +136,9 @@ describe.skipIf(!hasDatabase)('tier comparison capacity', () => {
         50,
         ...Array.from({ length: REPETITIONS - 1 }, () => [0, 3]).flat(),
       ])
-      expect([...c.nodes.copies.values()].filter((copy) => copy.state === 'running')).toEqual([])
+      expect(
+        [...c.nodes.copies.values()].filter((copy) => copy.state === 'running'),
+      ).toEqual([])
     },
     2 * MINUTE_MS,
   )
@@ -126,10 +146,19 @@ describe.skipIf(!hasDatabase)('tier comparison capacity', () => {
   test('zero admitted still records refusal, memory and summary without inventing latency', async () => {
     await room(0)
     let result: ConcurrentOutcome | undefined
-    await concurrentAttempt({ sdk, memory: async () => 1024 ** 2 }, 'container', 1, (wave) => {
-      result = wave
+    await concurrentAttempt(
+      { sdk, memory: async () => 1024 ** 2 },
+      'container',
+      1,
+      (wave) => {
+        result = wave
+      },
+    )
+    expect(result).toMatchObject({
+      running: 0,
+      refused: 50,
+      contextPssBytes: 1024 ** 2,
     })
-    expect(result).toMatchObject({ running: 0, refused: 50, contextPssBytes: 1024 ** 2 })
     if (!result) throw new Error('Missing admission outcome')
     const markdown = capacitySummary([
       {
@@ -162,28 +191,47 @@ describe.skipIf(!hasDatabase)('tier comparison capacity', () => {
           active--
         }
       })
-    await concurrentAttempt({ sdk, memory: async () => 1000 }, 'container', 1, (wave) => {
-      expect(wave.running).toBe(3)
-      expect(attempts).toBe(0)
-    })
+    await concurrentAttempt(
+      { sdk, memory: async () => 1000 },
+      'container',
+      1,
+      (wave) => {
+        expect(wave.running).toBe(3)
+        expect(attempts).toBe(0)
+      },
+    )
     expect(attempts).toBe(3)
     expect(peak).toBe(1)
-    expect([...c.nodes.copies.values()].filter((copy) => copy.state === 'running')).toEqual([])
+    expect(
+      [...c.nodes.copies.values()].filter((copy) => copy.state === 'running'),
+    ).toEqual([])
   })
 
   test('a non-capacity creation error still fails and cleans every successful creation', async () => {
     await room(3)
     c.nodes.once(/^PUT /, async () => {
-      throw new NodeRefused(StatusCodes.UNPROCESSABLE_ENTITY, 'invalid_request', 'invalid spec', null)
+      throw new NodeRefused(
+        StatusCodes.UNPROCESSABLE_ENTITY,
+        'invalid_request',
+        'invalid spec',
+        null,
+      )
     })
     let recorded = false
     await expect(
-      concurrentAttempt({ sdk, memory: async () => 1000 }, 'container', 1, () => {
-        recorded = true
-      }),
+      concurrentAttempt(
+        { sdk, memory: async () => 1000 },
+        'container',
+        1,
+        () => {
+          recorded = true
+        },
+      ),
     ).rejects.toThrow('Concurrent creation failed')
     expect(recorded).toBe(false)
-    expect([...c.nodes.copies.values()].filter((copy) => copy.state === 'running')).toEqual([])
+    expect(
+      [...c.nodes.copies.values()].filter((copy) => copy.state === 'running'),
+    ).toEqual([])
   })
 
   test('a failed memory read still fails and cleans every admitted sandbox', async () => {
@@ -205,23 +253,37 @@ describe.skipIf(!hasDatabase)('tier comparison capacity', () => {
         },
       ),
     ).rejects.toThrow('PSS unavailable')
-    expect([...c.nodes.copies.values()].filter((copy) => copy.state === 'running')).toEqual([])
+    expect(
+      [...c.nodes.copies.values()].filter((copy) => copy.state === 'running'),
+    ).toEqual([])
   })
 
   test('cleanup failure stays fatal after the admission outcome was recorded', async () => {
     await room(3)
     c.nodes.once(/^DELETE /, async () => {
-      throw new NodeRefused(StatusCodes.SERVICE_UNAVAILABLE, 'no_room', 'delete failed', null)
+      throw new NodeRefused(
+        StatusCodes.SERVICE_UNAVAILABLE,
+        'no_room',
+        'delete failed',
+        null,
+      )
     })
     let recorded = false
     let admitted = 0
-    const before = c.nodes.calls.filter((call) => call.method === 'DELETE').length
+    const before = c.nodes.calls.filter(
+      (call) => call.method === 'DELETE',
+    ).length
     let failure: unknown
     try {
-      await concurrentAttempt({ sdk, memory: async () => 1000 }, 'container', 1, (wave) => {
-        recorded = true
-        admitted = wave.running
-      })
+      await concurrentAttempt(
+        { sdk, memory: async () => 1000 },
+        'container',
+        1,
+        (wave) => {
+          recorded = true
+          admitted = wave.running
+        },
+      )
     } catch (error) {
       failure = error
     }
@@ -229,7 +291,9 @@ describe.skipIf(!hasDatabase)('tier comparison capacity', () => {
     expect((failure as Error).message).toBe('Concurrent cleanup failed')
     expect(recorded).toBe(true)
     expect(admitted).toBeGreaterThan(0)
-    expect(c.nodes.calls.filter((call) => call.method === 'DELETE').length - before).toBe(admitted)
+    expect(
+      c.nodes.calls.filter((call) => call.method === 'DELETE').length - before,
+    ).toBe(admitted)
     expect(concurrentFailureDetails(failure)).toEqual([
       {
         phase: 'cleanup',
@@ -244,12 +308,23 @@ describe.skipIf(!hasDatabase)('tier comparison capacity', () => {
 
 test('cohort failure diagnostics are bounded and omit private error fields', () => {
   const secret = 'private-request-details'
-  const sdk = new HermitboxError(StatusCodes.SERVICE_UNAVAILABLE, 'no_room', 'Public refusal', { secret })
+  const sdk = new HermitboxError(
+    StatusCodes.SERVICE_UNAVAILABLE,
+    'no_room',
+    'Public refusal',
+    { secret },
+  )
   const error = new AggregateError([sdk, new Error(secret)])
   const details = concurrentFailureDetails(error)
-  expect(details[0]).toMatchObject({ status: sdk.status, code: sdk.code, message: sdk.message })
+  expect(details[0]).toMatchObject({
+    status: sdk.status,
+    code: sdk.code,
+    message: sdk.message,
+  })
   expect(JSON.stringify(details)).not.toContain(secret)
-  expect(concurrentFailureDetails(new AggregateError(Array(200).fill(sdk)))).toHaveLength(100)
+  expect(
+    concurrentFailureDetails(new AggregateError(Array(200).fill(sdk))),
+  ).toHaveLength(100)
   const cycle = new AggregateError([])
   cycle.errors.push(cycle)
   expect(concurrentFailureDetails(cycle)).toHaveLength(1)

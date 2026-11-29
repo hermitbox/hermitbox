@@ -9,10 +9,16 @@ export function hermitboxTools(box: Sandbox, options: SandboxToolOptions = {}) {
     tool(
       (args, runtime) => {
         const writer =
-          'writer' in runtime && typeof runtime.writer === 'function' ? runtime.writer : undefined
+          'writer' in runtime && typeof runtime.writer === 'function'
+            ? runtime.writer
+            : undefined
         return definition.execute(args, runtime.signal, writer)
       },
-      { name, description: definition.description, schema: definition.inputSchema },
+      {
+        name,
+        description: definition.description,
+        schema: definition.inputSchema,
+      },
     ),
   )
 }

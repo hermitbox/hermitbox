@@ -25,7 +25,9 @@ test(
         expect(response.status).toBe(StatusCodes.OK)
         const html = await response.text()
         expect(html).toContain('Welcome to hermitbox')
-        const client = html.match(/<script[^>]+src="([^"]*\/@vite\/client)"/)?.[1]
+        const client = html.match(
+          /<script[^>]+src="([^"]*\/@vite\/client)"/,
+        )?.[1]
         if (!client) throw new Error('Missing Astro development client')
         const module = await c.app(new URL(client, url).href)
         expect(module.status).toBe(StatusCodes.OK)
@@ -33,12 +35,16 @@ test(
         await module.arrayBuffer()
       }
       const client = await c.app(new URL('@vite/client', alias).href)
-      const token = (await client.text()).match(/const wsToken = "([^"]+)"/)?.[1]
+      const token = (await client.text()).match(
+        /const wsToken = "([^"]+)"/,
+      )?.[1]
       if (!token) throw new Error('Missing Astro development socket token')
       const hot = new URL(alias)
       hot.protocol = 'ws:'
       hot.searchParams.set('token', token)
-      const socket = new WebSocket(hot.href, 'vite-hmr', { headers: { origin: alias.origin } })
+      const socket = new WebSocket(hot.href, 'vite-hmr', {
+        headers: { origin: alias.origin },
+      })
       try {
         const signal = AbortSignal.timeout(30 * SECOND_MS)
         const [connected] = await once(socket, 'message', { signal })
@@ -46,7 +52,10 @@ test(
         const file = 'src/pages/index.astro'
         const source = await box.read(file)
         const updated = once(socket, 'message', { signal })
-        await box.write(file, source.replace('Welcome to hermitbox', 'Edited Astro page'))
+        await box.write(
+          file,
+          source.replace('Welcome to hermitbox', 'Edited Astro page'),
+        )
         const [message] = await updated
         expect(JSON.parse(String(message)).type).toBe('full-reload')
       } finally {

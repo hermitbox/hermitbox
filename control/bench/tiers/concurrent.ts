@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 /** Concurrent admission outcomes and PSS before cleanup; only complete waves measure fifty-way latency. */
-import { HermitboxError, type MakeRequest, type Sandbox } from '../../../sdk/typescript/src/index.ts'
+import {
+  HermitboxError,
+  type MakeRequest,
+  type Sandbox,
+} from '../../../sdk/typescript/src/index.ts'
 import type { Isolation } from '../../src/isolation.ts'
 import { type Context, context } from './context.ts'
 import { creation } from './operations.ts'
@@ -33,7 +37,11 @@ export function concurrentFailureDetails(error: unknown) {
     if (cause instanceof AggregateError && depth < 4) {
       for (const inner of cause.errors) {
         if (details.length >= 2 * CONCURRENT_REQUESTS) break
-        visit(inner, cause instanceof ConcurrentFailure ? cause.phase : phase, depth + 1)
+        visit(
+          inner,
+          cause instanceof ConcurrentFailure ? cause.phase : phase,
+          depth + 1,
+        )
       }
     } else
       details.push(
@@ -62,11 +70,19 @@ export interface ConcurrentOutcome {
   baselinePssBytes: number
   contextPssBytes: number
   incrementalPssBytes: number
-  refusals: Array<{ code: string; status: number; message: string; count: number }>
+  refusals: Array<{
+    code: string
+    status: number
+    message: string
+    count: number
+  }>
 }
 
 export async function concurrentAttempt(
-  c: { sdk: Pick<Context['sdk'], 'sandbox' | 'sandboxes'>; memory: Context['memory'] },
+  c: {
+    sdk: Pick<Context['sdk'], 'sandbox' | 'sandboxes'>
+    memory: Context['memory']
+  },
   tier: Isolation,
   attempt: number,
   measured: (outcome: ConcurrentOutcome) => void,
@@ -74,27 +90,57 @@ export async function concurrentAttempt(
   request: MakeRequest = creation(tier),
 ) {
   const waveLabel = { [`hermitbox-benchmark-${crypto.randomUUID()}`]: 'wave' }
-  const waveRequest = { ...request, labels: { ...request.labels, ...waveLabel } }
+  const waveRequest = {
+    ...request,
+    labels: { ...request.labels, ...waveLabel },
+  }
   const baseline = await c.memory()
   const start = performance.now()
-  const made = await Promise.allSettled(Array.from({ length: requested }, () => c.sdk.sandbox(waveRequest)))
+  const made = await Promise.allSettled(
+    Array.from({ length: requested }, () => c.sdk.sandbox(waveRequest)),
+  )
   const elapsedMs = performance.now() - start
-  const boxes = made.flatMap((result) => (result.status === 'fulfilled' ? [result.value] : []))
+  const boxes = made.flatMap((result) =>
+    result.status === 'fulfilled' ? [result.value] : [],
+  )
   const failures: unknown[] = []
   try {
-    const errors = made.flatMap((result) => (result.status === 'rejected' ? [result.reason] : []))
+    const errors = made.flatMap((result) =>
+      result.status === 'rejected' ? [result.reason] : [],
+    )
     // The public API owns this admission code. Do not classify errors by message text or retry creation.
-    const fatal = errors.filter((error) => !(error instanceof HermitboxError && error.code === 'no_room'))
-    if (fatal.length) throw new ConcurrentFailure('creation', fatal, 'Concurrent creation failed')
-    if (boxes.some((box) => box.state !== 'running' || box.isolation !== tier || box.units !== 1))
+    const fatal = errors.filter(
+      (error) => !(error instanceof HermitboxError && error.code === 'no_room'),
+    )
+    if (fatal.length)
+      throw new ConcurrentFailure(
+        'creation',
+        fatal,
+        'Concurrent creation failed',
+      )
+    if (
+      boxes.some(
+        (box) =>
+          box.state !== 'running' || box.isolation !== tier || box.units !== 1,
+      )
+    )
       throw new Error('Concurrent sandbox did not run')
     const refusals: ConcurrentOutcome['refusals'] = []
     for (const error of errors as HermitboxError[]) {
       const same = refusals.find(
-        (item) => item.code === error.code && item.status === error.status && item.message === error.message,
+        (item) =>
+          item.code === error.code &&
+          item.status === error.status &&
+          item.message === error.message,
       )
       if (same) same.count++
-      else refusals.push({ code: error.code, status: error.status, message: error.message, count: 1 })
+      else
+        refusals.push({
+          code: error.code,
+          status: error.status,
+          message: error.message,
+          count: 1,
+        })
     }
     const used = await c.memory()
     measured({
@@ -119,7 +165,9 @@ export async function concurrentAttempt(
     try {
       // Control can retain a refused create for upkeep. Retire it before releasing admitted capacity.
       const admitted = new Set(boxes.map((box) => box.id))
-      retained = (await c.sdk.sandboxes({ labels: waveLabel })).filter((box) => !admitted.has(box.id))
+      retained = (await c.sdk.sandboxes({ labels: waveLabel })).filter(
+        (box) => !admitted.has(box.id),
+      )
     } catch (error) {
       cleanup.push(error)
     }
@@ -131,9 +179,13 @@ export async function concurrentAttempt(
       cleanup.push(error)
     }
   }
-  if (cleanup.length) failures.push(new ConcurrentFailure('cleanup', cleanup, 'Concurrent cleanup failed'))
+  if (cleanup.length)
+    failures.push(
+      new ConcurrentFailure('cleanup', cleanup, 'Concurrent cleanup failed'),
+    )
   if (failures.length === 1) throw failures[0]
-  if (failures.length) throw new ConcurrentFailure('cohort', failures, 'Concurrent cohort failed')
+  if (failures.length)
+    throw new ConcurrentFailure('cohort', failures, 'Concurrent cohort failed')
 }
 
 export async function concurrent(
@@ -159,11 +211,15 @@ export async function concurrent(
         samples.concurrent_capacity_running_count?.push(outcome.running)
         samples.concurrent_capacity_outcome_ms?.push(outcome.elapsedMs)
         samples.concurrent_capacity_pss_bytes?.push(outcome.contextPssBytes)
-        samples.concurrent_capacity_increment_pss_bytes?.push(outcome.incrementalPssBytes)
+        samples.concurrent_capacity_increment_pss_bytes?.push(
+          outcome.incrementalPssBytes,
+        )
         if (outcome.outcome === 'complete') {
           samples.concurrent_50_running_ms?.push(outcome.elapsedMs)
           samples.concurrent_50_pss_bytes?.push(outcome.contextPssBytes)
-          samples.concurrent_50_increment_pss_bytes?.push(outcome.incrementalPssBytes)
+          samples.concurrent_50_increment_pss_bytes?.push(
+            outcome.incrementalPssBytes,
+          )
         }
         console.info('CONCURRENT_CAPACITY', tier, JSON.stringify(outcome))
         // Persist the admitted count, memory and refusal while successful sandboxes still exist.

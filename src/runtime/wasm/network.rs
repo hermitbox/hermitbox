@@ -27,7 +27,11 @@ pub(super) struct Network {
 
 impl Network {
     pub(super) fn new(vm: AgentOs, requests: Arc<Semaphore>) -> Self {
-        Self { vm, requests, connections: Arc::new(Semaphore::new(MAX_CONNECTIONS)) }
+        Self {
+            vm,
+            requests,
+            connections: Arc::new(Semaphore::new(MAX_CONNECTIONS)),
+        }
     }
 }
 
@@ -46,7 +50,10 @@ impl hermitbox_agent::guest::Forward for Network {
                 })
                 .await
                 .map_err(std::io::Error::other)?;
-            self.vm.http_request_stream_cancel(&head.stream_id).await.map_err(std::io::Error::other)?;
+            self.vm
+                .http_request_stream_cancel(&head.stream_id)
+                .await
+                .map_err(std::io::Error::other)?;
             return Ok(Some(head.status));
         }
         let script = format!(
@@ -54,7 +61,13 @@ impl hermitbox_agent::guest::Forward for Network {
         );
         let result = self
             .vm
-            .exec_process(&script, agentos_client::ExecOptions { capture_stdio: Some(true), ..Default::default() })
+            .exec_process(
+                &script,
+                agentos_client::ExecOptions {
+                    capture_stdio: Some(true),
+                    ..Default::default()
+                },
+            )
             .await
             .map_err(std::io::Error::other)?;
         if result.exit_code != 0 {
@@ -77,21 +90,31 @@ impl hermitbox_agent::guest::Forward for Network {
                 let permit = match requests.try_acquire_owned() {
                     Ok(permit) => permit,
                     Err(_) => {
-                        let mut response = Response::new(Body::from("Guest ingress capacity reached"));
+                        let mut response =
+                            Response::new(Body::from("Guest ingress capacity reached"));
                         *response.status_mut() = StatusCode::TOO_MANY_REQUESTS;
                         return Ok::<_, std::convert::Infallible>(response);
                     }
                 };
-                let response = forward(vm, port, request, permit).await.unwrap_or_else(|_| {
-                    let mut response = Response::new(Body::from("Guest application unavailable"));
-                    *response.status_mut() = StatusCode::BAD_GATEWAY;
-                    response
-                });
+                let response = forward(vm, port, request, permit)
+                    .await
+                    .unwrap_or_else(|_| {
+                        let mut response =
+                            Response::new(Body::from("Guest application unavailable"));
+                        *response.status_mut() = StatusCode::BAD_GATEWAY;
+                        response
+                    });
                 Ok::<_, std::convert::Infallible>(response)
             }
         });
         hyper::server::conn::http1::Builder::new()
-            .serve_connection(TokioIo::new(Prefaced { prefix: header.into(), socket }), service)
+            .serve_connection(
+                TokioIo::new(Prefaced {
+                    prefix: header.into(),
+                    socket,
+                }),
+                service,
+            )
             .await
             .map_err(std::io::Error::other)
     }
@@ -104,41 +127,69 @@ async fn forward(
     permit: tokio::sync::OwnedSemaphorePermit,
 ) -> anyhow::Result<Response<Body>> {
     let (parts, body) = request.into_parts();
-    let body = axum::body::to_bytes(Body::new(body), agentos_sidecar_client::wire::DEFAULT_MAX_FRAME_BYTES).await?;
+    let body = axum::body::to_bytes(
+        Body::new(body),
+        agentos_sidecar_client::wire::DEFAULT_MAX_FRAME_BYTES,
+    )
+    .await?;
     let head = start(
         &vm,
         HttpRequest {
             port,
-            path: parts.uri.path_and_query().map_or("/", |p| p.as_str()).into(),
+            path: parts
+                .uri
+                .path_and_query()
+                .map_or("/", |p| p.as_str())
+                .into(),
             method: parts.method.as_str().into(),
             headers: parts
                 .headers
                 .iter()
-                .filter_map(|(name, value)| value.to_str().ok().map(|value| (name.to_string(), value.to_owned())))
+                .filter_map(|(name, value)| {
+                    value
+                        .to_str()
+                        .ok()
+                        .map(|value| (name.to_string(), value.to_owned()))
+                })
                 .collect(),
             body: (!body.is_empty()).then(|| FileContent::Bytes(body.to_vec())),
         },
     )
     .await?;
-    let state = Ingress { vm, id: head.stream_id, done: false, _permit: permit };
+    let state = Ingress {
+        vm,
+        id: head.stream_id,
+        done: false,
+        _permit: permit,
+    };
     let stream = futures_util::stream::try_unfold(state, |mut state| async move {
         if state.done {
             return Ok::<_, std::io::Error>(None);
         }
-        let chunk = state.vm.http_request_stream_read(&state.id, READ_CHUNK).await.map_err(std::io::Error::other)?;
+        let chunk = state
+            .vm
+            .http_request_stream_read(&state.id, READ_CHUNK)
+            .await
+            .map_err(std::io::Error::other)?;
         state.done = chunk.done;
         Ok(Some((Bytes::from(chunk.body), state)))
     });
     let mut response = Response::builder().status(StatusCode::from_u16(head.status)?);
     for (name, value) in head.headers {
-        if !matches!(name.to_ascii_lowercase().as_str(), "connection" | "transfer-encoding" | "upgrade") {
+        if !matches!(
+            name.to_ascii_lowercase().as_str(),
+            "connection" | "transfer-encoding" | "upgrade"
+        ) {
             response = response.header(name, value);
         }
     }
     Ok(response.body(Body::from_stream(stream))?)
 }
 
-pub(super) async fn start(vm: &AgentOs, request: HttpRequest) -> anyhow::Result<agentos_client::net::HttpStreamHead> {
+pub(super) async fn start(
+    vm: &AgentOs,
+    request: HttpRequest,
+) -> anyhow::Result<agentos_client::net::HttpStreamHead> {
     // RFC 9110 section 9.2.1 defines GET/HEAD as safe. A newly spawned Node listener can
     // still be starting; retry only these safe requests after a kernel rejection before
     // a response head. Never repeat a mutation, an HTTP response or a stream read.
@@ -149,7 +200,10 @@ pub(super) async fn start(vm: &AgentOs, request: HttpRequest) -> anyhow::Result<
             Err(error)
                 if safe
                     && tokio::time::Instant::now() < deadline
-                    && matches!(error.downcast_ref(), Some(agentos_client::ClientError::Kernel { .. })) =>
+                    && matches!(
+                        error.downcast_ref(),
+                        Some(agentos_client::ClientError::Kernel { .. })
+                    ) =>
             {
                 tokio::time::sleep(std::time::Duration::from_millis(20)).await;
             }
@@ -186,7 +240,11 @@ struct Prefaced {
 }
 
 impl AsyncRead for Prefaced {
-    fn poll_read(self: Pin<&mut Self>, cx: &mut Context<'_>, buffer: &mut ReadBuf<'_>) -> Poll<std::io::Result<()>> {
+    fn poll_read(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buffer: &mut ReadBuf<'_>,
+    ) -> Poll<std::io::Result<()>> {
         let this = self.get_mut();
         if !this.prefix.is_empty() {
             let count = this.prefix.len().min(buffer.remaining());
@@ -200,7 +258,11 @@ impl AsyncRead for Prefaced {
 }
 
 impl AsyncWrite for Prefaced {
-    fn poll_write(self: Pin<&mut Self>, cx: &mut Context<'_>, bytes: &[u8]) -> Poll<std::io::Result<usize>> {
+    fn poll_write(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        bytes: &[u8],
+    ) -> Poll<std::io::Result<usize>> {
         Pin::new(&mut self.get_mut().socket).poll_write(cx, bytes)
     }
     fn poll_flush(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {

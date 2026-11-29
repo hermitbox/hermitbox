@@ -20,7 +20,11 @@ import { guarantees } from '../control/src/guarantees.ts'
 import { THRESHOLDS } from '../control/src/health.ts'
 import { type Isolation, nodeIsolations } from '../control/src/isolation.ts'
 import { startControl } from '../control/src/main.ts'
-import { createToken, heldBack, nodeSummaries } from '../control/src/registry.ts'
+import {
+  createToken,
+  heldBack,
+  nodeSummaries,
+} from '../control/src/registry.ts'
 import { startEdge } from '../edge/src/agent.ts'
 import { edgeConfig } from '../edge/src/config.ts'
 import { front } from '../edge/src/front.ts'
@@ -50,9 +54,15 @@ async function serve() {
   const origin =
     process.env.HERMITBOX_PUBLIC_URL ??
     process.env.RENDER_EXTERNAL_URL ??
-    (process.env.RAILWAY_PUBLIC_DOMAIN ? `https://${process.env.RAILWAY_PUBLIC_DOMAIN}` : undefined) ??
-    (process.env.FLY_APP_NAME ? `https://${process.env.FLY_APP_NAME}.fly.dev` : undefined) ??
-    (process.env.KOYEB_PUBLIC_DOMAIN ? `https://${process.env.KOYEB_PUBLIC_DOMAIN}` : undefined) ??
+    (process.env.RAILWAY_PUBLIC_DOMAIN
+      ? `https://${process.env.RAILWAY_PUBLIC_DOMAIN}`
+      : undefined) ??
+    (process.env.FLY_APP_NAME
+      ? `https://${process.env.FLY_APP_NAME}.fly.dev`
+      : undefined) ??
+    (process.env.KOYEB_PUBLIC_DOMAIN
+      ? `https://${process.env.KOYEB_PUBLIC_DOMAIN}`
+      : undefined) ??
     `http://127.0.0.1:${publicPort}`
   const parsedOrigin = new URL(origin)
   if (
@@ -77,9 +87,14 @@ async function serve() {
       HERMITBOX_AGENTOS_DISTRIBUTION: layout.agentos,
     })
     const capability = measured.tiers[tier]
-    if (!capability) throw new Error(`The host probe did not report the requested ${tier} tier`)
+    if (!capability)
+      throw new Error(
+        `The host probe did not report the requested ${tier} tier`,
+      )
     if (capability.state !== 'on')
-      throw new Error(`${tier} tier is off: ${capability.evidence}; ${capability.action}`)
+      throw new Error(
+        `${tier} tier is off: ${capability.evidence}; ${capability.action}`,
+      )
   }
   const boundary =
     tier === 'wasm'
@@ -91,7 +106,9 @@ async function serve() {
           : 'shared UID'
   let memory = totalmem()
   try {
-    const limit = Number(readFileSync('/sys/fs/cgroup/memory.max', 'utf8').trim())
+    const limit = Number(
+      readFileSync('/sys/fs/cgroup/memory.max', 'utf8').trim(),
+    )
     if (Number.isFinite(limit)) memory = Math.min(memory, limit)
   } catch {}
   const reservedMemory = Number(
@@ -103,9 +120,14 @@ async function serve() {
       Math.min(1000, Math.floor((availableParallelism() * 1000) / 4)),
   )
   const stopChildren = async () => {
-    for (const child of children.toReversed()) if (child.exitCode === null) child.kill('SIGTERM')
-    await Promise.race([Promise.all(children.map((child) => child.exited)), Bun.sleep(10 * SECOND_MS)])
-    for (const child of children) if (child.exitCode === null) child.kill('SIGKILL')
+    for (const child of children.toReversed())
+      if (child.exitCode === null) child.kill('SIGTERM')
+    await Promise.race([
+      Promise.all(children.map((child) => child.exited)),
+      Bun.sleep(10 * SECOND_MS),
+    ])
+    for (const child of children)
+      if (child.exitCode === null) child.kill('SIGKILL')
     await Promise.allSettled(children.map((child) => child.exited))
     if (layout.local) {
       try {
@@ -161,10 +183,12 @@ async function serve() {
     HERMITBOX_CA_KEY: values.caKey,
     HERMITBOX_OPERATOR_TOKEN: values.operator,
     HERMITBOX_EDGE_TOKEN: values.edge,
-    HERMITBOX_BOOTSTRAP_API_KEY: process.env.HERMITBOX_BOOTSTRAP_API_KEY || values.key,
+    HERMITBOX_BOOTSTRAP_API_KEY:
+      process.env.HERMITBOX_BOOTSTRAP_API_KEY || values.key,
     HERMITBOX_SECRET_KEYS: values.secrets,
     HERMITBOX_DEFAULT_ISOLATION:
-      process.env.HERMITBOX_DEFAULT_ISOLATION ?? (tier === 'auto' ? undefined : tier),
+      process.env.HERMITBOX_DEFAULT_ISOLATION ??
+      (tier === 'auto' ? undefined : tier),
     HERMITBOX_PUBLIC_URL: origin,
     HERMITBOX_DEPLOYMENT: 'hermitbox',
     HERMITBOX_NODE_LISTEN: `127.0.0.1:${layout.ports.fleet}`,
@@ -178,7 +202,8 @@ async function serve() {
     S3_SECRET_KEY: storage.s3.secretAccessKey,
   })
   const control = await startControl(config, {
-    welcomeBoundary: tier === 'auto' ? 'per-sandbox isolation and guarantees' : boundary,
+    welcomeBoundary:
+      tier === 'auto' ? 'per-sandbox isolation and guarantees' : boundary,
     gatewayHealth: () =>
       Response.json({
         status: 'ok',
@@ -194,7 +219,11 @@ async function serve() {
   writeFileSync(join(identity, 'ca.pem'), values.caCert, { mode: 0o600 })
   const tokenPath = join(identity, 'token')
   if (!existsSync(join(nodeRoot, 'identity', 'node.json'))) {
-    const token = await createToken(control.db, { regionKey: 'default', ttlSeconds: 600, createdBy: 'image' })
+    const token = await createToken(control.db, {
+      regionKey: 'default',
+      ttlSeconds: 600,
+      createdBy: 'image',
+    })
     writeFileSync(tokenPath, token.token, { mode: 0o600 })
   }
   const nodeConfig = join(layout.private, IMAGE_NODE_CONFIG)
@@ -235,14 +264,19 @@ control_ips = ["127.0.0.1"]
   )
   startupStage = 'enrollment'
   const previousSessions = new Set(
-    (await nodeSummaries(control.db, THRESHOLDS)).map((node) => node.session_id),
+    (await nodeSummaries(control.db, THRESHOLDS)).map(
+      (node) => node.session_id,
+    ),
   )
   const log = privateLog(root, 'node')
   children.push(
-    Bun.spawn(supervisedCommand([layout.hermitboxd, 'serve', '--config', nodeConfig]), {
-      stdout: log,
-      stderr: log,
-    }),
+    Bun.spawn(
+      supervisedCommand([layout.hermitboxd, 'serve', '--config', nodeConfig]),
+      {
+        stdout: log,
+        stderr: log,
+      },
+    ),
   )
   let features: readonly string[] = []
   await until(
@@ -265,13 +299,21 @@ control_ips = ["127.0.0.1"]
   )
   servedTiers = nodeIsolations(features)
   if (servedTiers.includes('container')) {
-    const isolate = Bun.spawn([layout.hermitboxd, 'isolate', '--config', nodeConfig], {
-      stdout: 'ignore',
-      stderr: privateLog(root, 'isolate'),
-    })
+    const isolate = Bun.spawn(
+      [layout.hermitboxd, 'isolate', '--config', nodeConfig],
+      {
+        stdout: 'ignore',
+        stderr: privateLog(root, 'isolate'),
+      },
+    )
     if (await isolate.exited) {
-      if (tier !== 'auto') throw new Error('Container tier host firewall policy could not be installed')
-      console.log('host-firewall is off; requests requiring host-firewall are refused')
+      if (tier !== 'auto')
+        throw new Error(
+          'Container tier host firewall policy could not be installed',
+        )
+      console.log(
+        'host-firewall is off; requests requiring host-firewall are refused',
+      )
     }
   }
   await control.runtime.refreshRegistry()
@@ -330,13 +372,21 @@ control_ips = ["127.0.0.1"]
   console.log(
     `hermitbox listening on ${publicPort}; tiers=${servedTiers.join(',')}; ${tier === 'auto' ? 'per-sandbox isolation and guarantees' : boundary}`,
   )
-  const observed = servedTiers.includes('process') ? guarantees(features, 'process') : undefined
+  const observed = servedTiers.includes('process')
+    ? guarantees(features, 'process')
+    : undefined
   recordProcess(
     true,
-    observed && { 'memory-limit': observed['memory-limit'], 'cpu-limit': observed['cpu-limit'] },
+    observed && {
+      'memory-limit': observed['memory-limit'],
+      'cpu-limit': observed['cpu-limit'],
+    },
   )
   if (layout.local && process.env.HERMITBOX_CLIENT_CONFIG)
-    writeClientConfig({ url: origin, key: values.key }, process.env.HERMITBOX_CLIENT_CONFIG)
+    writeClientConfig(
+      { url: origin, key: values.key },
+      process.env.HERMITBOX_CLIENT_CONFIG,
+    )
   if (!layout.local)
     console.log(
       JSON.stringify({
@@ -346,17 +396,24 @@ control_ips = ["127.0.0.1"]
       }),
     )
   const printed = join(layout.private, 'key-printed')
-  if (!layout.local && !process.env.HERMITBOX_BOOTSTRAP_API_KEY && !existsSync(printed)) {
+  if (
+    !layout.local &&
+    !process.env.HERMITBOX_BOOTSTRAP_API_KEY &&
+    !existsSync(printed)
+  ) {
     createPrivateFile(printed, 'printed\n')
     console.log(JSON.stringify({ apiUrl: origin, apiKey: values.key }))
   }
 }
 if (process.argv.length > 2) {
-  const child = Bun.spawn([bundleBinary('hermitboxd', '/hermitboxd'), ...process.argv.slice(2)], {
-    stdin: 'inherit',
-    stdout: 'inherit',
-    stderr: 'inherit',
-  })
+  const child = Bun.spawn(
+    [bundleBinary('hermitboxd', '/hermitboxd'), ...process.argv.slice(2)],
+    {
+      stdin: 'inherit',
+      stdout: 'inherit',
+      stderr: 'inherit',
+    },
+  )
   process.exit(await child.exited)
 }
 await serve().catch(async (error: unknown) => {
@@ -368,14 +425,19 @@ await serve().catch(async (error: unknown) => {
         ftruncateSync(fd, 0)
         writeFileSync(
           fd,
-          String(error instanceof Error ? error.stack : 'Unknown startup failure').slice(0, 16 * 1024),
+          String(
+            error instanceof Error ? error.stack : 'Unknown startup failure',
+          ).slice(0, 16 * 1024),
         )
       } finally {
         closeSync(fd)
       }
     } catch {}
   }
-  const code = error && typeof error === 'object' && 'code' in error ? String(error.code) : ''
+  const code =
+    error && typeof error === 'object' && 'code' in error
+      ? String(error.code)
+      : ''
   console.error(
     JSON.stringify({
       error: 'startup_failed',

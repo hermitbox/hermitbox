@@ -213,13 +213,15 @@ fn lock(path: &Path) -> Result<File, RuntimeError> {
     {
         return Err(error("Unsafe VM ownership lease"));
     }
-    rustix::fs::flock(&file, rustix::fs::FlockOperation::NonBlockingLockExclusive).map_err(|problem| {
-        if problem == rustix::io::Errno::WOULDBLOCK {
-            RuntimeError::Unavailable("VM lifetime lease is still held".into())
-        } else {
-            error(problem)
-        }
-    })?;
+    rustix::fs::flock(&file, rustix::fs::FlockOperation::NonBlockingLockExclusive).map_err(
+        |problem| {
+            if problem == rustix::io::Errno::WOULDBLOCK {
+                RuntimeError::Unavailable("VM lifetime lease is still held".into())
+            } else {
+                error(problem)
+            }
+        },
+    )?;
     Ok(file)
 }
 
@@ -269,7 +271,11 @@ fn sweep_leases(leases: &Path, entries: &BTreeMap<String, Entry>) -> Result<(), 
     }
     for path in fs::read_dir(leases).map_err(error)? {
         let path = path.map_err(error)?.path();
-        if path.file_name().and_then(|name| name.to_str()).is_some_and(|name| !known.contains(name)) {
+        if path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| !known.contains(name))
+        {
             remove_lease(&path)?;
         }
     }
@@ -287,13 +293,26 @@ impl VmRuntime {
         Self::open(state, settings, hostname_routes).await
     }
 
-    async fn open(state: &Path, settings: Settings, hostname_routes: bool) -> Result<Self, RuntimeError> {
+    async fn open(
+        state: &Path,
+        settings: Settings,
+        hostname_routes: bool,
+    ) -> Result<Self, RuntimeError> {
         let root = state.join("vm-runtime");
         directory(&root)?;
         // A closing runtime and its monitors share one startup budget to release their leases.
         let deadline = tokio::time::Instant::now() + crate::runtime::ENGINE_PROBE_TIMEOUT;
         let owner = startup_lock(&root.join("owner.lock"), deadline).await?;
-        for name in ["leases", "boots", "cache", "downloads", "images", "entries", "jails", "memory"] {
+        for name in [
+            "leases",
+            "boots",
+            "cache",
+            "downloads",
+            "images",
+            "entries",
+            "jails",
+            "memory",
+        ] {
             directory(&root.join(name))?;
         }
         // A predecessor's owned monitor must actually exit before any disk is opened.
@@ -311,7 +330,9 @@ impl VmRuntime {
         sweep_leases(&root.join("leases"), &entries)?;
         let monitor_ids = settings
             .monitor_owner
-            .map(|ids| monitor_ids::Ledger::load(&root, ids, |vm| entries.contains_key(vm)).map(Mutex::new))
+            .map(|ids| {
+                monitor_ids::Ledger::load(&root, ids, |vm| entries.contains_key(vm)).map(Mutex::new)
+            })
             .transpose()?;
         let runtime = Self {
             hostname_routes,
@@ -339,11 +360,15 @@ impl VmRuntime {
             kvm_ioctls::Kvm::new()
                 .and_then(|kvm| interrupted_again(|| kvm.create_vm()))
                 .map(|_| ())
-                .map_err(|problem| RuntimeError::Unavailable(format!("VM requires working /dev/kvm: {problem}")))
+                .map_err(|problem| {
+                    RuntimeError::Unavailable(format!("VM requires working /dev/kvm: {problem}"))
+                })
         }
         #[cfg(not(target_arch = "x86_64"))]
         {
-            Err(RuntimeError::Unavailable("The pinned VM distribution supports x86_64 only".into()))
+            Err(RuntimeError::Unavailable(
+                "The pinned VM distribution supports x86_64 only".into(),
+            ))
         }
     }
     async fn bundle(&self) -> Result<Arc<Bundle>, RuntimeError> {
@@ -380,13 +405,23 @@ impl VmRuntime {
             .clone()
     }
     fn lease(&self, entry: &Entry) -> Result<PathBuf, RuntimeError> {
-        let sandbox = &entry.spec.agent.as_ref().ok_or_else(|| error("VM requires its authenticated agent"))?.sandbox;
+        let sandbox = &entry
+            .spec
+            .agent
+            .as_ref()
+            .ok_or_else(|| error("VM requires its authenticated agent"))?
+            .sandbox;
         let [lease, _] = lease_names(sandbox)?;
         Ok(self.state.root.join("leases").join(lease))
     }
     /// A removed VM's leases go with it.
     fn remove_leases(&self, entry: &Entry) -> Result<(), RuntimeError> {
-        let sandbox = &entry.spec.agent.as_ref().ok_or_else(|| error("VM requires its authenticated agent"))?.sandbox;
+        let sandbox = &entry
+            .spec
+            .agent
+            .as_ref()
+            .ok_or_else(|| error("VM requires its authenticated agent"))?
+            .sandbox;
         for name in lease_names(sandbox)? {
             remove_lease(&self.state.root.join("leases").join(name))?;
         }
@@ -401,7 +436,9 @@ impl VmRuntime {
 /// lock of the caller's address space and gives up with EINTR on any pending signal, such as the
 /// SIGCHLD of one of this runtime's own helpers exiting, which QEMU and Firecracker retry too.
 #[cfg(target_arch = "x86_64")]
-fn interrupted_again<T>(mut call: impl FnMut() -> Result<T, kvm_ioctls::Error>) -> Result<T, kvm_ioctls::Error> {
+fn interrupted_again<T>(
+    mut call: impl FnMut() -> Result<T, kvm_ioctls::Error>,
+) -> Result<T, kvm_ioctls::Error> {
     const ATTEMPTS: u32 = 5;
     let mut attempt = 1;
     loop {
@@ -420,7 +457,11 @@ mod interrupted_tests {
         let mut calls = 0;
         let answer = super::interrupted_again(|| {
             calls += 1;
-            if calls < 3 { Err(interrupted()) } else { Ok(calls) }
+            if calls < 3 {
+                Err(interrupted())
+            } else {
+                Ok(calls)
+            }
         });
         assert_eq!(answer.unwrap(), 3);
         let mut calls = 0;
@@ -449,7 +490,8 @@ mod lease_tests {
         directory(&leases).unwrap();
         let spec = tests::spec(root.path(), "alpine:3.24");
         let entry: Entry =
-            serde_json::from_value(serde_json::json!({"id": "vm-kept", "spec": spec, "code": 0})).unwrap();
+            serde_json::from_value(serde_json::json!({"id": "vm-kept", "spec": spec, "code": 0}))
+                .unwrap();
         let kept = lease_names(&spec.agent.as_ref().unwrap().sandbox).unwrap();
         let orphans = lease_names(&uuid::Uuid::new_v4().simple().to_string()).unwrap();
         for name in kept.iter().chain(&orphans) {
@@ -459,7 +501,10 @@ mod lease_tests {
         sweep_leases(&leases, &BTreeMap::from([(entry.id.clone(), entry)])).unwrap();
         let present = |name: &String| leases.join(name).exists();
         assert!(kept.iter().all(present), "A journal's leases were swept");
-        assert!(present(&orphans[0]) && !present(&orphans[1]), "Only the free orphan goes");
+        assert!(
+            present(&orphans[0]) && !present(&orphans[1]),
+            "Only the free orphan goes"
+        );
         drop(held);
         sweep_leases(&leases, &BTreeMap::new()).unwrap();
         assert_eq!(fs::read_dir(&leases).unwrap().count(), 0);

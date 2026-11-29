@@ -26,7 +26,13 @@ import {
   NodeUnreachable,
 } from '../src/node-client.ts'
 import { DEFAULTS } from '../src/placement.ts'
-import { confirmLost, drain, heartbeat, reinstate, undrain } from '../src/registry.ts'
+import {
+  confirmLost,
+  drain,
+  heartbeat,
+  reinstate,
+  undrain,
+} from '../src/registry.ts'
 import { FleetRuntime } from '../src/runtime-engine.ts'
 import {
   type ProgressSink,
@@ -37,7 +43,11 @@ import {
   runtimeKey,
 } from '../src/runtime-model.ts'
 import { rows } from '../src/sql.ts'
-import type { WorkloadReport, WorkloadState, WorkloadView } from '../src/wire.ts'
+import type {
+  WorkloadReport,
+  WorkloadState,
+  WorkloadView,
+} from '../src/wire.ts'
 import { MemoryStore } from './memory-store.ts'
 import {
   beat,
@@ -100,7 +110,12 @@ class Nodes {
     this.#lost.push(match)
   }
 
-  async call<T>(node: NodeAddress, method: string, path: string, options: CallOptions = {}): Promise<T> {
+  async call<T>(
+    node: NodeAddress,
+    method: string,
+    path: string,
+    options: CallOptions = {},
+  ): Promise<T> {
     const line = `${method} ${path}`
     this.calls.push(`${node.id} ${line}`)
     const at = this.#hooks.findIndex((hook) => hook.match.test(line))
@@ -131,13 +146,20 @@ class Nodes {
       )
   }
 
-  #answer(node: string, method: string, path: string, options: CallOptions): unknown {
-    const [, workload = '', rest = ''] = /^\/v1\/workloads\/([^/?]+)(.*)$/.exec(path) ?? []
+  #answer(
+    node: string,
+    method: string,
+    path: string,
+    options: CallOptions,
+  ): unknown {
+    const [, workload = '', rest = ''] =
+      /^\/v1\/workloads\/([^/?]+)(.*)$/.exec(path) ?? []
     const where = `${node}/${workload}`
     const copy = this.copies.get(where)
     const power = POWER[rest]
     if (method === 'GET' && rest === '') return this.#view(workload, copy)
-    if (method === 'PUT') return this.#put(node, where, workload, copy, options.epoch ?? 0)
+    if (method === 'PUT')
+      return this.#put(node, where, workload, copy, options.epoch ?? 0)
     if (method === 'POST' && power !== undefined) {
       if (copy !== undefined) copy.state = power
       return {
@@ -147,7 +169,10 @@ class Nodes {
         workload: this.#view(workload, copy),
       }
     }
-    if (method === 'POST' && (rest === '/export' || /^\/snapshots\/[^/]+\/upload$/.test(rest)))
+    if (
+      method === 'POST' &&
+      (rest === '/export' || /^\/snapshots\/[^/]+\/upload$/.test(rest))
+    )
       return this.#send(options)
     if (method === 'POST' && rest === '/restore') return RESTORED
     if (method === 'DELETE') return this.#delete(where, rest, copy)
@@ -157,7 +182,10 @@ class Nodes {
   /** An archive sent where the call says: the URL is the store's own for one object. */
   #send(options: CallOptions) {
     const url = (options.body as { url?: string } | undefined)?.url ?? ''
-    this.#store.objects.set(decodeURIComponent(url.slice(url.lastIndexOf('/') + 1)), Buffer.from('data!'))
+    this.#store.objects.set(
+      decodeURIComponent(url.slice(url.lastIndexOf('/') + 1)),
+      Buffer.from('data!'),
+    )
     return {
       sizeBytes: 5,
       sha256: 'a'.repeat(64),
@@ -179,9 +207,20 @@ class Nodes {
     }
   }
 
-  #put(node: string, where: string, workload: string, copy: Copy | undefined, epoch: number) {
+  #put(
+    node: string,
+    where: string,
+    workload: string,
+    copy: Copy | undefined,
+    epoch: number,
+  ) {
     if (this.full.has(node))
-      throw new NodeRefused(StatusCodes.CONFLICT, 'insufficient_capacity', 'not enough memory', undefined)
+      throw new NodeRefused(
+        StatusCodes.CONFLICT,
+        'insufficient_capacity',
+        'not enough memory',
+        undefined,
+      )
     const made = {
       epoch,
       state: copy?.state ?? 'created',
@@ -197,7 +236,12 @@ class Nodes {
 
   #view(workload: string, copy: Copy | undefined): WorkloadView {
     if (copy === undefined)
-      throw new NodeRefused(StatusCodes.NOT_FOUND, 'not_found', 'no such workload', null)
+      throw new NodeRefused(
+        StatusCodes.NOT_FOUND,
+        'not_found',
+        'no such workload',
+        null,
+      )
     return {
       id: workload,
       isolation: 'container',
@@ -297,17 +341,25 @@ const archive = async (id: string) =>
       status: string
       object_key: string | null
       local_deleted_at: Date | null
-    }>(db, sql`SELECT status, object_key, local_deleted_at FROM fleet_archives WHERE id = ${id}`)
+    }>(
+      db,
+      sql`SELECT status, object_key, local_deleted_at FROM fleet_archives WHERE id = ${id}`,
+    )
   )[0]
 const moveExports = (workload: string) =>
   rows<{ status: string; object_key: string | null }>(
     db,
     sql`SELECT status, object_key FROM fleet_archives WHERE workload = ${workload} AND purpose = 'move'`,
   )
-const stored = (workload: string) => [...store.objects.keys()].filter((key) => key.includes(workload))
+const stored = (workload: string) =>
+  [...store.objects.keys()].filter((key) => key.includes(workload))
 
 /** A snapshot only on `node`, not uploaded yet, or in the store too when `objectKey` is given. */
-async function snapshotOn(node: string, workload: string, objectKey: string | null = null) {
+async function snapshotOn(
+  node: string,
+  workload: string,
+  objectKey: string | null = null,
+) {
   const id = randomUUID()
   await db.execute(sql`
     INSERT INTO fleet_archives (id, workload, purpose, epoch, node_id, local_id, object_key, status, consistency, captured_at)
@@ -329,7 +381,12 @@ async function snapshotOn(node: string, workload: string, objectKey: string | nu
 async function moving(name: string) {
   const [a, b] = (await region(name, 2)) as [EnrolledNode, EnrolledNode]
   const key = server()
-  const handle: RuntimeHandle = await runtime.ensureProvisioned(key, { regionKey: name }, SPEC, progress)
+  const handle: RuntimeHandle = await runtime.ensureProvisioned(
+    key,
+    { regionKey: name },
+    SPEC,
+    progress,
+  )
   const [from, to] = decodeHandle(handle).node === a.id ? [a, b] : [b, a]
   await runtime.requestMove(key, to.id, 'operator:test')
   return { key, handle, from, to }
@@ -360,132 +417,200 @@ async function stop(): Promise<void> {
   await drop?.()
 }
 
-describe.skipIf(!hasDatabase)('FleetRuntime, the copies a failed or finished move leaves', () => {
-  beforeAll(start)
-  afterAll(stop)
+describe.skipIf(!hasDatabase)(
+  'FleetRuntime, the copies a failed or finished move leaves',
+  () => {
+    beforeAll(start)
+    afterAll(stop)
 
-  test('a snapshot not yet uploaded is uploaded before a move deletes the copy it leaves', async () => {
-    const { key, handle, from, to } = await moving('pre-move')
-    const snap = await snapshotOn(from.id, key)
-    const moved = await runtime.relocate(handle, { regionKey: 'pre-move' }, SPEC, progress)
-    expect(decodeHandle(moved).node).toBe(to.id)
-    expect(nodes.copies.has(`${from.id}/${key}`)).toBe(false)
-    const row = await archive(snap.id)
-    expect(row?.status).toBe('ready')
-    expect(store.objects.has(row?.object_key ?? '')).toBe(true)
-    expect(await runtime.goneSnapshots([snap.handle])).toEqual(new Set())
-  })
-
-  test('a snapshot that can’t be uploaded is no longer offered once the copy it was on is deleted', async () => {
-    const { key, handle, from } = await moving('pre-move-lost')
-    const snap = await snapshotOn(from.id, key)
-    // Too big for any upload, and not saying how big: it never reaches the store.
-    nodes.once(/\/upload$/, async () => {
-      throw new NodeRefused(StatusCodes.UNPROCESSABLE_ENTITY, 'archive_too_large', 'too large', undefined)
+    test('a snapshot not yet uploaded is uploaded before a move deletes the copy it leaves', async () => {
+      const { key, handle, from, to } = await moving('pre-move')
+      const snap = await snapshotOn(from.id, key)
+      const moved = await runtime.relocate(
+        handle,
+        { regionKey: 'pre-move' },
+        SPEC,
+        progress,
+      )
+      expect(decodeHandle(moved).node).toBe(to.id)
+      expect(nodes.copies.has(`${from.id}/${key}`)).toBe(false)
+      const row = await archive(snap.id)
+      expect(row?.status).toBe('ready')
+      expect(store.objects.has(row?.object_key ?? '')).toBe(true)
+      expect(await runtime.goneSnapshots([snap.handle])).toEqual(new Set())
     })
-    await runtime.relocate(handle, { regionKey: 'pre-move-lost' }, SPEC, progress)
-    expect(nodes.copies.has(`${from.id}/${key}`)).toBe(false)
-    expect((await archive(snap.id))?.local_deleted_at).not.toBeNull()
-    expect(await runtime.goneSnapshots([snap.handle])).toEqual(new Set([snap.handle]))
-    expect((await events('snapshot.lost_with_copy', key)).map((e) => e.data.id)).toEqual([snap.id])
-  })
 
-  test('a move’s copy whose export failed after reaching the store is removed', async () => {
-    const { key, handle } = await moving('lost-export')
-    nodes.lost(/^POST .*\/export$/)
-    await expect(
-      runtime.relocate(handle, { regionKey: 'lost-export' }, SPEC, progress),
-    ).rejects.toBeInstanceOf(NodeUnreachable)
-    for (let pass = 0; pass < 3; pass++) await runtime.upkeep()
-    expect(stored(key)).toEqual([])
-    expect(await moveExports(key)).toEqual([{ status: 'deleted', object_key: null }])
-  })
+    test('a snapshot that can’t be uploaded is no longer offered once the copy it was on is deleted', async () => {
+      const { key, handle, from } = await moving('pre-move-lost')
+      const snap = await snapshotOn(from.id, key)
+      // Too big for any upload, and not saying how big: it never reaches the store.
+      nodes.once(/\/upload$/, async () => {
+        throw new NodeRefused(
+          StatusCodes.UNPROCESSABLE_ENTITY,
+          'archive_too_large',
+          'too large',
+          undefined,
+        )
+      })
+      await runtime.relocate(
+        handle,
+        { regionKey: 'pre-move-lost' },
+        SPEC,
+        progress,
+      )
+      expect(nodes.copies.has(`${from.id}/${key}`)).toBe(false)
+      expect((await archive(snap.id))?.local_deleted_at).not.toBeNull()
+      expect(await runtime.goneSnapshots([snap.handle])).toEqual(
+        new Set([snap.handle]),
+      )
+      expect(
+        (await events('snapshot.lost_with_copy', key)).map((e) => e.data.id),
+      ).toEqual([snap.id])
+    })
 
-  test('a move’s copy whose export never finished is removed by upkeep once it is stale', async () => {
-    const [n] = (await region('stuck-export', 1)) as [EnrolledNode]
-    const key = server()
-    const objectKey = `fleet/test/${key}/move.tar.gz`
-    store.objects.set(objectKey, Buffer.from('data!'))
-    await db.execute(sql`
+    test('a move’s copy whose export failed after reaching the store is removed', async () => {
+      const { key, handle } = await moving('lost-export')
+      nodes.lost(/^POST .*\/export$/)
+      await expect(
+        runtime.relocate(handle, { regionKey: 'lost-export' }, SPEC, progress),
+      ).rejects.toBeInstanceOf(NodeUnreachable)
+      for (let pass = 0; pass < 3; pass++) await runtime.upkeep()
+      expect(stored(key)).toEqual([])
+      expect(await moveExports(key)).toEqual([
+        { status: 'deleted', object_key: null },
+      ])
+    })
+
+    test('a move’s copy whose export never finished is removed by upkeep once it is stale', async () => {
+      const [n] = (await region('stuck-export', 1)) as [EnrolledNode]
+      const key = server()
+      const objectKey = `fleet/test/${key}/move.tar.gz`
+      store.objects.set(objectKey, Buffer.from('data!'))
+      await db.execute(sql`
       INSERT INTO fleet_archives (id, workload, purpose, epoch, node_id, object_key, status, consistency, captured_at,
         attempts, upload_started_at)
       VALUES (${randomUUID()}, ${key}, 'move', 1, ${n.id}, ${objectKey}, 'uploading', 'stopped', now(), 1,
               now() - interval '4 hours')`)
-    await runtime.upkeep()
-    expect(stored(key)).toEqual([])
-    expect(await moveExports(key)).toEqual([{ status: 'deleted', object_key: null }])
-  })
-})
-
-describe.skipIf(!hasDatabase)('FleetRuntime, a new home that fails part-way', () => {
-  beforeAll(start)
-  afterAll(stop)
-
-  test('a move target declared lost and reinstated finishes the move at the next start', async () => {
-    const { key, handle, from, to } = await moving('reinstated')
-    // The new home is chosen and made, and the data never reaches it.
-    nodes.once(/^POST .*\/restore$/, async () => {
-      throw new NodeUnreachable('reset', 'connection reset')
+      await runtime.upkeep()
+      expect(stored(key)).toEqual([])
+      expect(await moveExports(key)).toEqual([
+        { status: 'deleted', object_key: null },
+      ])
     })
-    await expect(
-      runtime.relocate(handle, { regionKey: 'reinstated' }, SPEC, progress),
-    ).rejects.toBeInstanceOf(NodeUnreachable)
-    await pulse(from)
-    await db.execute(
-      sql`UPDATE fleet_nodes SET last_heartbeat_at = now() - interval '10 minutes' WHERE id = ${to.id}`,
-    )
-    await confirmLost(db, THRESHOLDS, to.id, {
-      fencedBy: 'test',
-      reason: 'test',
-      by: 'test',
-    })
-    await reinstate(db, to.id, 'test')
-    await pulse(to)
-    await runtime.refreshRegistry()
-    // The copy the move left is the data until the move finishes.
-    await runtime.upkeep()
-    expect(nodes.copies.has(`${from.id}/${key}`)).toBe(true)
-    const started = await runtime.ensureProvisioned(key, { regionKey: 'reinstated' }, SPEC, progress)
-    expect(decodeHandle(started).node).toBe(to.id)
-    expect(nodes.copies.get(`${to.id}/${key}`)?.state).toBe('running')
-    expect(nodes.copies.has(`${from.id}/${key}`)).toBe(false)
-  })
+  },
+)
 
-  test('a wake its node refuses for room goes to another node once one has room', async () => {
-    const [a, b] = (await region('refused-wake', 2)) as [EnrolledNode, EnrolledNode]
-    const key = server()
-    const placed = await runtime.ensureProvisioned(key, { regionKey: 'refused-wake' }, SPEC, progress)
-    const snap = await snapshotOn(decodeHandle(placed).node ?? '', key, `fleet/test/${key}/rest.tar.gz`)
-    await runtime.stop(placed)
-    const resting = await runtime.release(placed)
-    // Only a has room in the ledger, and a refuses it.
-    await drain(db, b.id, 'test')
-    nodes.full.add(a.id)
-    const from = { kind: 'snapshot' as const, snapshot: snap.handle }
-    await expect(runtime.restore(resting, from, SPEC, progress)).rejects.toBeInstanceOf(RuntimeFull)
-    await undrain(db, b.id, 'test')
-    const woken = await runtime.restore(resting, from, SPEC, progress)
-    expect(decodeHandle(woken).node).toBe(b.id)
-    expect((await events('placement.refused', key)).map((e) => e.node_id)).toEqual([a.id, a.id])
-    nodes.full.delete(a.id)
-  })
-  test('a pinned restore its node refuses for room is refused, not moved elsewhere', async () => {
-    const [a, b] = (await region('pinned-restore', 2)) as [EnrolledNode, EnrolledNode]
-    const key = server()
-    const placed = await runtime.ensureProvisioned(key, { regionKey: 'pinned-restore' }, SPEC, progress)
-    const snap = await snapshotOn(decodeHandle(placed).node ?? '', key, `fleet/test/${key}/rest.tar.gz`)
-    await runtime.stop(placed)
-    const resting = await runtime.release(placed)
-    // b has room, and the restore may only go to a, which refuses it.
-    nodes.full.add(a.id)
-    const from = { kind: 'snapshot' as const, snapshot: snap.handle }
-    const refusal = runtime.restore(resting, from, SPEC, progress, { onlyNode: a.id })
-    await expect(refusal).rejects.toBeInstanceOf(RuntimeFull)
-    await expect(refusal).rejects.toThrow('pinned-restore-1: not the node asked for')
-    expect(nodes.copies.has(`${b.id}/${key}`)).toBe(false)
-    nodes.full.delete(a.id)
-    const woken = await runtime.restore(resting, from, SPEC, progress, { onlyNode: a.id })
-    expect(decodeHandle(woken).node).toBe(a.id)
-    expect(nodes.copies.has(`${b.id}/${key}`)).toBe(false)
-  })
-})
+describe.skipIf(!hasDatabase)(
+  'FleetRuntime, a new home that fails part-way',
+  () => {
+    beforeAll(start)
+    afterAll(stop)
+
+    test('a move target declared lost and reinstated finishes the move at the next start', async () => {
+      const { key, handle, from, to } = await moving('reinstated')
+      // The new home is chosen and made, and the data never reaches it.
+      nodes.once(/^POST .*\/restore$/, async () => {
+        throw new NodeUnreachable('reset', 'connection reset')
+      })
+      await expect(
+        runtime.relocate(handle, { regionKey: 'reinstated' }, SPEC, progress),
+      ).rejects.toBeInstanceOf(NodeUnreachable)
+      await pulse(from)
+      await db.execute(
+        sql`UPDATE fleet_nodes SET last_heartbeat_at = now() - interval '10 minutes' WHERE id = ${to.id}`,
+      )
+      await confirmLost(db, THRESHOLDS, to.id, {
+        fencedBy: 'test',
+        reason: 'test',
+        by: 'test',
+      })
+      await reinstate(db, to.id, 'test')
+      await pulse(to)
+      await runtime.refreshRegistry()
+      // The copy the move left is the data until the move finishes.
+      await runtime.upkeep()
+      expect(nodes.copies.has(`${from.id}/${key}`)).toBe(true)
+      const started = await runtime.ensureProvisioned(
+        key,
+        { regionKey: 'reinstated' },
+        SPEC,
+        progress,
+      )
+      expect(decodeHandle(started).node).toBe(to.id)
+      expect(nodes.copies.get(`${to.id}/${key}`)?.state).toBe('running')
+      expect(nodes.copies.has(`${from.id}/${key}`)).toBe(false)
+    })
+
+    test('a wake its node refuses for room goes to another node once one has room', async () => {
+      const [a, b] = (await region('refused-wake', 2)) as [
+        EnrolledNode,
+        EnrolledNode,
+      ]
+      const key = server()
+      const placed = await runtime.ensureProvisioned(
+        key,
+        { regionKey: 'refused-wake' },
+        SPEC,
+        progress,
+      )
+      const snap = await snapshotOn(
+        decodeHandle(placed).node ?? '',
+        key,
+        `fleet/test/${key}/rest.tar.gz`,
+      )
+      await runtime.stop(placed)
+      const resting = await runtime.release(placed)
+      // Only a has room in the ledger, and a refuses it.
+      await drain(db, b.id, 'test')
+      nodes.full.add(a.id)
+      const from = { kind: 'snapshot' as const, snapshot: snap.handle }
+      await expect(
+        runtime.restore(resting, from, SPEC, progress),
+      ).rejects.toBeInstanceOf(RuntimeFull)
+      await undrain(db, b.id, 'test')
+      const woken = await runtime.restore(resting, from, SPEC, progress)
+      expect(decodeHandle(woken).node).toBe(b.id)
+      expect(
+        (await events('placement.refused', key)).map((e) => e.node_id),
+      ).toEqual([a.id, a.id])
+      nodes.full.delete(a.id)
+    })
+    test('a pinned restore its node refuses for room is refused, not moved elsewhere', async () => {
+      const [a, b] = (await region('pinned-restore', 2)) as [
+        EnrolledNode,
+        EnrolledNode,
+      ]
+      const key = server()
+      const placed = await runtime.ensureProvisioned(
+        key,
+        { regionKey: 'pinned-restore' },
+        SPEC,
+        progress,
+      )
+      const snap = await snapshotOn(
+        decodeHandle(placed).node ?? '',
+        key,
+        `fleet/test/${key}/rest.tar.gz`,
+      )
+      await runtime.stop(placed)
+      const resting = await runtime.release(placed)
+      // b has room, and the restore may only go to a, which refuses it.
+      nodes.full.add(a.id)
+      const from = { kind: 'snapshot' as const, snapshot: snap.handle }
+      const refusal = runtime.restore(resting, from, SPEC, progress, {
+        onlyNode: a.id,
+      })
+      await expect(refusal).rejects.toBeInstanceOf(RuntimeFull)
+      await expect(refusal).rejects.toThrow(
+        'pinned-restore-1: not the node asked for',
+      )
+      expect(nodes.copies.has(`${b.id}/${key}`)).toBe(false)
+      nodes.full.delete(a.id)
+      const woken = await runtime.restore(resting, from, SPEC, progress, {
+        onlyNode: a.id,
+      })
+      expect(decodeHandle(woken).node).toBe(a.id)
+      expect(nodes.copies.has(`${b.id}/${key}`)).toBe(false)
+    })
+  },
+)

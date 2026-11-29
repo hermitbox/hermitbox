@@ -1,13 +1,22 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 /** Installer summaries use the managed service's observations and claim the first output once. */
 import { expect, test } from 'bun:test'
-import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import {
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { MINUTE_MS, SECOND_MS } from '../../control/src/durations.ts'
 import { HERMITBOX_VERSION } from '../../control/src/generated/release.ts'
 import { guarantees } from '../../control/src/guarantees.ts'
-import { createPrivateFile, IMAGE_NODE_CONFIG } from '../../deploy/image-state.ts'
+import {
+  createPrivateFile,
+  IMAGE_NODE_CONFIG,
+} from '../../deploy/image-state.ts'
 import { processStart } from '../../deploy/supervisor-process.ts'
 import { writeClientConfig } from '../src/client-config.ts'
 import { type LocalInstallation, supervisor } from '../src/up-local-record.ts'
@@ -27,9 +36,14 @@ test('concurrent summaries claim the first key before any process prints', async
       '#!/bin/sh\n[ "$1" = probe ] && [ "$2" = --json ] && [ "$3" = --config ] && [ "$4" = "$HERMITBOX_TEST_NODE_CONFIG" ] || exit 1\nprintf \'%s\\n\' \'{"capabilities":{},"tiers":{}}\'\n',
       { mode: 0o700 },
     )
-    writeClientConfig({ url: 'http://127.0.0.1:7331', key: crypto.randomUUID() }, paths.client)
+    writeClientConfig(
+      { url: 'http://127.0.0.1:7331', key: crypto.randomUUID() },
+      paths.client,
+    )
     const configured = join(paths.config, IMAGE_NODE_CONFIG)
-    writeFileSync(configured, '# owned process node configuration\n', { mode: 0o600 })
+    writeFileSync(configured, '# owned process node configuration\n', {
+      mode: 0o600,
+    })
     const record: LocalInstallation = {
       version: HERMITBOX_VERSION,
       digest: 'a'.repeat(64),
@@ -63,7 +77,10 @@ test('concurrent summaries claim the first key before any process prints', async
         const child = Bun.spawn([process.execPath, '-e', script], {
           env: {
             ...process.env,
-            HERMITBOX_TEST_MODULE: new URL('../src/up-local-activate.ts', import.meta.url).href,
+            HERMITBOX_TEST_MODULE: new URL(
+              '../src/up-local-activate.ts',
+              import.meta.url,
+            ).href,
             HERMITBOX_TEST_RECORD: file,
             HERMITBOX_TEST_BARRIER: barrier,
             HERMITBOX_TEST_ID: String(id),
@@ -128,7 +145,10 @@ test('summary reports process limits announced by the running managed service', 
       `#!/bin/sh\n[ "$1" = probe ] && [ "$2" = --json ] || exit 1\nprintf '%s\\n' '${probe}'\n`,
       { mode: 0o700 },
     )
-    writeClientConfig({ url: record.apiUrl, key: 'unused-fixture' }, paths.client)
+    writeClientConfig(
+      { url: record.apiUrl, key: 'unused-fixture' },
+      paths.client,
+    )
     createPrivateFile(join(paths.config, 'key-printed'), 'printed\n')
     service = Bun.spawn(
       [
@@ -146,7 +166,10 @@ test('summary reports process limits announced by the running managed service', 
       ['tier-process', 'tier-process:memory-limit', 'tier-process:cpu-limit'],
       'process',
     )
-    const processLimits = { 'memory-limit': observed['memory-limit'], 'cpu-limit': observed['cpu-limit'] }
+    const processLimits = {
+      'memory-limit': observed['memory-limit'],
+      'cpu-limit': observed['cpu-limit'],
+    }
     const file = join(home, 'record.json')
     createPrivateFile(file, JSON.stringify(record))
     const script = [
@@ -156,7 +179,11 @@ test('summary reports process limits announced by the running managed service', 
     ].join('\n')
     for (const fixture of [
       { ready: true, limits: processLimits, state: 'on' },
-      { ready: true, limits: { ...processLimits, 'cpu-limit': false }, state: 'off' },
+      {
+        ready: true,
+        limits: { ...processLimits, 'cpu-limit': false },
+        state: 'off',
+      },
       { ready: true, state: 'unknown' },
       { ready: false, limits: processLimits, state: 'unknown' },
     ]) {
@@ -175,7 +202,10 @@ test('summary reports process limits announced by the running managed service', 
       expect(supervisor(record)?.ready).toBe(fixture.ready)
       const child = Bun.spawn([process.execPath, '-e', script], {
         env: {
-          HERMITBOX_TEST_MODULE: new URL('../src/up-local-activate.ts', import.meta.url).href,
+          HERMITBOX_TEST_MODULE: new URL(
+            '../src/up-local-activate.ts',
+            import.meta.url,
+          ).href,
           HERMITBOX_TEST_RECORD: file,
         },
         stdin: 'ignore',

@@ -35,12 +35,18 @@ export function agentContext(sandbox = 'one') {
   } = {}
   const calls: string[] = [],
     frames: unknown[] = []
-  const output: components['schemas']['AgentEvent'][] = [{ type: 'exit', result }]
+  const output: components['schemas']['AgentEvent'][] = [
+    { type: 'exit', result },
+  ]
   const logFrames: components['schemas']['AgentLogFrame'][] = []
   let file = new Uint8Array(new ArrayBuffer(0)),
     processes = 0,
     wakes = 0
-  const assignment = (port: number) => ({ port, slot: 1, url: `https://${sandbox}-${port}.sandboxes.test` })
+  const assignment = (port: number) => ({
+    port,
+    slot: 1,
+    url: `https://${sandbox}-${port}.sandboxes.test`,
+  })
   let exposed: ReturnType<typeof assignment> | undefined
   let route: EdgeRoute
   const app = Bun.serve({
@@ -67,7 +73,12 @@ export function agentContext(sandbox = 'one') {
         return new Response(null, { status: StatusCodes.UNAUTHORIZED })
       calls.push(`${request.method} ${path}`)
       if (request.headers.get('upgrade') === 'websocket') {
-        if (server.upgrade(request, { headers: { 'sec-websocket-protocol': 'hermitbox' } })) return
+        if (
+          server.upgrade(request, {
+            headers: { 'sec-websocket-protocol': 'hermitbox' },
+          })
+        )
+          return
         return new Response(null, { status: StatusCodes.BAD_REQUEST })
       }
       if (path === '/_hermitbox/processes' && request.method === 'POST') {
@@ -75,11 +86,17 @@ export function agentContext(sandbox = 'one') {
         const response = await hooks.start?.()
         if (response) return response
         return Response.json(
-          { id: `process-${++processes}`, pid: processes, running: true, result: null },
+          {
+            id: `process-${++processes}`,
+            pid: processes,
+            running: true,
+            result: null,
+          },
           { status: StatusCodes.CREATED },
         )
       }
-      if (path === '/_hermitbox/processes') return Response.json({ processes: [] })
+      if (path === '/_hermitbox/processes')
+        return Response.json({ processes: [] })
       if (path.endsWith('/wait')) return Response.json(result)
       if (path.endsWith('/output'))
         return new Response(
@@ -87,7 +104,9 @@ export function agentContext(sandbox = 'one') {
             async start(controller) {
               for (const event of output) {
                 if (event.type === 'exit') await hooks.output
-                controller.enqueue(new TextEncoder().encode(`${JSON.stringify(event)}\n`))
+                controller.enqueue(
+                  new TextEncoder().encode(`${JSON.stringify(event)}\n`),
+                )
               }
               controller.close()
             },
@@ -97,24 +116,39 @@ export function agentContext(sandbox = 'one') {
           },
         )
       if (path === '/_hermitbox/logs')
-        return new Response(logFrames.map((frame) => `${JSON.stringify(frame)}\n`).join(''), {
-          headers: { 'content-type': 'application/x-ndjson' },
-        })
+        return new Response(
+          logFrames.map((frame) => `${JSON.stringify(frame)}\n`).join(''),
+          {
+            headers: { 'content-type': 'application/x-ndjson' },
+          },
+        )
       if (path === '/_hermitbox/ports') {
         if (request.method === 'POST') {
           exposed = assignment(3000)
           return Response.json(exposed)
         }
-        return hooks.ports?.() ?? Response.json({ ports: exposed ? [exposed] : [] })
+        return (
+          hooks.ports?.() ?? Response.json({ ports: exposed ? [exposed] : [] })
+        )
       }
-      if (path === `/_hermitbox/ports/${exposed?.port}` && request.method === 'DELETE') {
+      if (
+        path === `/_hermitbox/ports/${exposed?.port}` &&
+        request.method === 'DELETE'
+      ) {
         exposed = undefined
         return new Response(null, { status: StatusCodes.NO_CONTENT })
       }
-      if (request.method === 'POST' && (path === '/_hermitbox/browser' || path === '/_hermitbox/desktop')) {
+      if (
+        request.method === 'POST' &&
+        (path === '/_hermitbox/browser' || path === '/_hermitbox/desktop')
+      ) {
         const browser = path === '/_hermitbox/browser'
-        exposed = assignment(browser ? TOOL_DEFAULTS.browserPort : TOOL_DEFAULTS.desktopPort)
-        return Response.json({ url: `${exposed.url}/${browser ? '' : 'vnc.html'}?token=fixture-access` })
+        exposed = assignment(
+          browser ? TOOL_DEFAULTS.browserPort : TOOL_DEFAULTS.desktopPort,
+        )
+        return Response.json({
+          url: `${exposed.url}/${browser ? '' : 'vnc.html'}?token=fixture-access`,
+        })
       }
       if (path === '/_hermitbox/mcp' && request.method === 'POST') {
         const call = (await request.json()) as {
@@ -123,7 +157,8 @@ export function agentContext(sandbox = 'one') {
         }
         if (call.method === 'tools/call' && call.params?.name === 'expose')
           exposed = assignment(call.params.arguments.port)
-        if (call.method === 'tools/call' && call.params?.name === 'unexpose') exposed = undefined
+        if (call.method === 'tools/call' && call.params?.name === 'unexpose')
+          exposed = undefined
         return Response.json({ jsonrpc: '2.0', id: 1, result: { content: [] } })
       }
       if (path === '/_hermitbox/files/content') {
@@ -134,18 +169,34 @@ export function agentContext(sandbox = 'one') {
         return new Response(file)
       }
       if (path === '/_hermitbox/files/list')
-        return Response.json({ files: [{ name: 'data', kind: 'file', size: file.length, modified: 0 }] })
+        return Response.json({
+          files: [
+            { name: 'data', kind: 'file', size: file.length, modified: 0 },
+          ],
+        })
       return Response.json({ status: 'ok' })
     },
     websocket: {
       open: (socket) => {
-        socket.send(JSON.stringify({ type: 'output', stream: 'stdout', bytes: btoa('prompt\n') }))
+        socket.send(
+          JSON.stringify({
+            type: 'output',
+            stream: 'stdout',
+            bytes: btoa('prompt\n'),
+          }),
+        )
       },
       message: (socket, message) => {
         const frame = JSON.parse(String(message))
         frames.push(frame)
         if (frame.type === 'stdin')
-          socket.send(JSON.stringify({ type: 'output', stream: 'stdout', bytes: frame.bytes }))
+          socket.send(
+            JSON.stringify({
+              type: 'output',
+              stream: 'stdout',
+              bytes: frame.bytes,
+            }),
+          )
       },
     },
   })
@@ -166,8 +217,18 @@ export function agentContext(sandbox = 'one') {
         activityAt: 0,
         activeStreams: 0,
         publicKey: publicEncoded,
-        port: { port: 2, hostPort: agent.port as number, endpoints: [`127.0.0.1:${agent.port}`] },
-        spares: [{ port: 1, hostPort: app.port as number, endpoints: [`127.0.0.1:${app.port}`] }],
+        port: {
+          port: 2,
+          hostPort: agent.port as number,
+          endpoints: [`127.0.0.1:${agent.port}`],
+        },
+        spares: [
+          {
+            port: 1,
+            hostPort: app.port as number,
+            endpoints: [`127.0.0.1:${app.port}`],
+          },
+        ],
       },
     },
   }
@@ -191,7 +252,11 @@ export function agentContext(sandbox = 'one') {
     wakes++
     if (hooks.wake) hooks.wake()
     else table.apply({ routes: [{ ...route, state: undefined }] })
-    return { outcome: 'ready', destination: route.destination, epoch: route.epoch }
+    return {
+      outcome: 'ready',
+      destination: route.destination,
+      epoch: route.epoch,
+    }
   })
   const proxy = new SandboxProxy(table, hold, 5 * SECOND_MS)
   return {

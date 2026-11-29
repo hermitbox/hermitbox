@@ -14,7 +14,9 @@ import {
 
 const secrets = { TOKEN: 'envelope-plaintext' }
 const at = { record: 'sandbox', owner: 'project-a', id: 'box-1' } as const
-const deployment = digestKey('a-deployment-secret-of-at-least-thirty-two-characters')
+const deployment = digestKey(
+  'a-deployment-secret-of-at-least-thirty-two-characters',
+)
 
 describe('sealed secrets', () => {
   const seal = new SecretSeal(keyRing(newSecretKey()), deployment)
@@ -30,31 +32,60 @@ describe('sealed secrets', () => {
 
   test('a value moved to another record, record type or owner fails to open', () => {
     const sealed = seal.seal(at, secrets)
-    expect(() => seal.open({ ...at, id: 'box-2' }, sealed)).toThrow(UnreadableSecrets)
-    expect(() => seal.open({ ...at, owner: 'project-b' }, sealed)).toThrow(UnreadableSecrets)
-    expect(() => seal.open({ ...at, record: 'snapshot' }, sealed)).toThrow(UnreadableSecrets)
-    expect(() => seal.open({ ...at, record: 'template' }, sealed)).toThrow(UnreadableSecrets)
+    expect(() => seal.open({ ...at, id: 'box-2' }, sealed)).toThrow(
+      UnreadableSecrets,
+    )
+    expect(() => seal.open({ ...at, owner: 'project-b' }, sealed)).toThrow(
+      UnreadableSecrets,
+    )
+    expect(() => seal.open({ ...at, record: 'snapshot' }, sealed)).toThrow(
+      UnreadableSecrets,
+    )
+    expect(() => seal.open({ ...at, record: 'template' }, sealed)).toThrow(
+      UnreadableSecrets,
+    )
   })
 
   test('a changed header or ciphertext fails to open', () => {
     const sealed = seal.seal(at, secrets)
-    expect(() => seal.open(at, { ...sealed, kid: `${sealed.kid}x` })).toThrow(UnreadableSecrets)
+    expect(() => seal.open(at, { ...sealed, kid: `${sealed.kid}x` })).toThrow(
+      UnreadableSecrets,
+    )
     const flipped = Buffer.from(sealed.data, 'base64url')
     flipped[0] = (flipped[0] ?? 0) ^ 1
-    expect(() => seal.open(at, { ...sealed, data: flipped.toString('base64url') })).toThrow(UnreadableSecrets)
+    expect(() =>
+      seal.open(at, { ...sealed, data: flipped.toString('base64url') }),
+    ).toThrow(UnreadableSecrets)
   })
 
   test('an empty map holds no secrets; a plaintext map is an earlier format that does not open', () => {
-    expect(seal.stored(at, { image: 'x', secrets: {} })).toEqual({ image: 'x', secrets: {} })
-    expect(seal.opened(at, { image: 'x', secrets: {} })).toEqual({ image: 'x', secrets: {} })
-    expect(() => seal.opened(at, { image: 'x', secrets })).toThrow(UnreadableSecrets)
-    expect(seal.opened(at, seal.stored(at, { image: 'x', secrets }))).toEqual({ image: 'x', secrets })
+    expect(seal.stored(at, { image: 'x', secrets: {} })).toEqual({
+      image: 'x',
+      secrets: {},
+    })
+    expect(seal.opened(at, { image: 'x', secrets: {} })).toEqual({
+      image: 'x',
+      secrets: {},
+    })
+    expect(() => seal.opened(at, { image: 'x', secrets })).toThrow(
+      UnreadableSecrets,
+    )
+    expect(seal.opened(at, seal.stored(at, { image: 'x', secrets }))).toEqual({
+      image: 'x',
+      secrets,
+    })
   })
 
   test('readers accept every key in the ring by ID; only the first seals', () => {
     const older = newSecretKey()
-    const sealedBefore = new SecretSeal(keyRing(older), deployment).seal(at, secrets)
-    const rotated = new SecretSeal(keyRing(`${newSecretKey()},${older}`), deployment)
+    const sealedBefore = new SecretSeal(keyRing(older), deployment).seal(
+      at,
+      secrets,
+    )
+    const rotated = new SecretSeal(
+      keyRing(`${newSecretKey()},${older}`),
+      deployment,
+    )
     expect(rotated.open(at, sealedBefore)).toEqual(secrets)
     expect(rotated.seal(at, secrets).kid).not.toBe(sealedBefore.kid)
     expect(() => seal.open(at, sealedBefore)).toThrow(UnreadableSecrets)
@@ -64,9 +95,11 @@ describe('sealed secrets', () => {
     expect(seal.digest(secrets)).toBe(seal.digest({ ...secrets }))
     expect(seal.digest(secrets)).not.toBe(seal.digest({ TOKEN: 'other' }))
     expect(seal.digest(secrets)).not.toContain('envelope-plaintext')
-    expect(new SecretSeal(keyRing(newSecretKey()), deployment).digest(secrets)).toBe(seal.digest(secrets))
-    expect(new SecretSeal(keyRing(newSecretKey()), freshDigestKey()).digest(secrets)).not.toBe(
-      seal.digest(secrets),
-    )
+    expect(
+      new SecretSeal(keyRing(newSecretKey()), deployment).digest(secrets),
+    ).toBe(seal.digest(secrets))
+    expect(
+      new SecretSeal(keyRing(newSecretKey()), freshDigestKey()).digest(secrets),
+    ).not.toBe(seal.digest(secrets))
   })
 })

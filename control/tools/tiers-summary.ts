@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 /** Publish raw three-tier capacity evidence to the existing CI job summary. */
-import { type CapacityReport, capacitySummary } from '../bench/tiers/capacity-summary.ts'
+import {
+  type CapacityReport,
+  capacitySummary,
+} from '../bench/tiers/capacity-summary.ts'
 
 const reports: CapacityReport[] = []
 for (const path of process.argv.slice(2)) {

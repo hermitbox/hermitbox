@@ -10,7 +10,11 @@ import type { Hermitbox } from 'hermitbox'
 import { SECOND_MS } from '../../control/src/durations.ts'
 import { bundleBinary } from '../../deploy/local-layout.ts'
 
-export async function connectSsh(lease: import('hermitbox').SshAccess, args: string[], sandbox?: string) {
+export async function connectSsh(
+  lease: import('hermitbox').SshAccess,
+  args: string[],
+  sandbox?: string,
+) {
   const directory = await mkdtemp(join(tmpdir(), 'hermitbox-ssh-')),
     socket = join(directory, 'agent'),
     known = join(directory, 'known_hosts')
@@ -20,7 +24,9 @@ export async function connectSsh(lease: import('hermitbox').SshAccess, args: str
     agent.once('exit', () => resolve())
   })
   try {
-    await writeFile(known, `[${lease.host}]:${lease.port} ${lease.hostKey}\n`, { mode: 0o600 })
+    await writeFile(known, `[${lease.host}]:${lease.port} ${lease.hostKey}\n`, {
+      mode: 0o600,
+    })
     let ready = false
     for (let attempt = 0; attempt < 100; attempt++) {
       if (agent.exitCode !== null) break
@@ -42,7 +48,8 @@ export async function connectSsh(lease: import('hermitbox').SshAccess, args: str
       add.once('exit', resolve)
     })
     add.stdin.end(lease.key)
-    if ((await added) !== 0) throw new Error('OpenSSH did not accept the in-memory key')
+    if ((await added) !== 0)
+      throw new Error('OpenSSH did not accept the in-memory key')
     const session = spawn(
       'ssh',
       [

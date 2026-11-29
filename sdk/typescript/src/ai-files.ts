@@ -25,21 +25,33 @@ export const fileTools = {
   sandbox_search: {
     readOnly: true,
     description: 'Search UTF-8 sandbox files for a regular expression',
-    inputSchema: { path: path.default('.'), pattern: z.string().min(1).max(SDK_DEFAULTS.fileChunkBytes) },
+    inputSchema: {
+      path: path.default('.'),
+      pattern: z.string().min(1).max(SDK_DEFAULTS.fileChunkBytes),
+    },
   },
 }
 
 export function filePath(directory: string, name: string) {
   const parts: string[] = []
   for (const component of [directory, name]) {
-    if (component.startsWith('/') || component.includes('\0') || component.split('/').includes('..'))
+    if (
+      component.startsWith('/') ||
+      component.includes('\0') ||
+      component.split('/').includes('..')
+    )
       throw new Error('Expected a path inside the selected sandbox directory')
     parts.push(...component.split('/').filter((part) => part && part !== '.'))
   }
   return parts.join('/') || '.'
 }
 
-export async function readFileText(box: Sandbox, path: string, limit: number, signal?: AbortSignal) {
+export async function readFileText(
+  box: Sandbox,
+  path: string,
+  limit: number,
+  signal?: AbortSignal,
+) {
   const reader = (await box.files.readStream(path, signal)).getReader()
   const decoder = new TextDecoder('utf-8', { fatal: true })
   let size = 0
@@ -49,7 +61,9 @@ export async function readFileText(box: Sandbox, path: string, limit: number, si
       const part = await reader.read()
       if (part.done) return { text: text + decoder.decode() }
       const remaining = limit - size
-      text += decoder.decode(part.value.subarray(0, remaining), { stream: true })
+      text += decoder.decode(part.value.subarray(0, remaining), {
+        stream: true,
+      })
       if (part.value.byteLength > remaining)
         return {
           text,

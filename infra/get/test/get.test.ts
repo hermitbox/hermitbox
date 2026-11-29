@@ -8,7 +8,10 @@ const realFetch = globalThis.fetch
 const asked: string[] = []
 const caching: unknown[] = []
 function releases(assets: Record<string, string>) {
-  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit & { cf?: unknown }) => {
+  globalThis.fetch = (async (
+    input: RequestInfo | URL,
+    init?: RequestInit & { cf?: unknown },
+  ) => {
     const url = String(input)
     asked.push(url)
     caching.push(init?.cf)
@@ -24,11 +27,17 @@ afterEach(() => {
 })
 const curl = (path: string, method = 'GET') =>
   worker.fetch(
-    new Request(`https://hbx.sh${path}`, { method, headers: { 'user-agent': 'curl/8.5.0', accept: '*/*' } }),
+    new Request(`https://hbx.sh${path}`, {
+      method,
+      headers: { 'user-agent': 'curl/8.5.0', accept: '*/*' },
+    }),
   )
 
 test('the newest release installer is passed through unchanged', async () => {
-  releases({ [`${REPOSITORY}/releases/latest/download/install.sh`]: '#!/bin/sh\necho real\n' })
+  releases({
+    [`${REPOSITORY}/releases/latest/download/install.sh`]:
+      '#!/bin/sh\necho real\n',
+  })
   for (const path of ['/', '/install.sh']) {
     const answer = await curl(path)
     expect(answer.status).toBe(StatusCodes.OK)
@@ -38,9 +47,14 @@ test('the newest release installer is passed through unchanged', async () => {
 })
 
 test('a pinned version reads its own release', async () => {
-  releases({ [`${REPOSITORY}/releases/download/v0.2.0/install.sh`]: '#!/bin/sh\necho pinned\n' })
+  releases({
+    [`${REPOSITORY}/releases/download/v0.2.0/install.sh`]:
+      '#!/bin/sh\necho pinned\n',
+  })
   expect(await (await curl('/v0.2.0')).text()).toBe('#!/bin/sh\necho pinned\n')
-  expect(await (await curl('/v0.2.0/install.sh')).text()).toBe('#!/bin/sh\necho pinned\n')
+  expect(await (await curl('/v0.2.0/install.sh')).text()).toBe(
+    '#!/bin/sh\necho pinned\n',
+  )
 })
 
 test('only a found script is cached for long; a missing one for a minute, an error never', async () => {
@@ -48,7 +62,11 @@ test('only a found script is cached for long; a missing one for a minute, an err
   await curl('/v0.2.0')
   expect(caching[0]).toEqual({
     cacheEverything: true,
-    cacheTtlByStatus: { '200-299': 365 * 24 * 60 * 60, '404': 60, '400-599': 0 },
+    cacheTtlByStatus: {
+      '200-299': 365 * 24 * 60 * 60,
+      '404': 60,
+      '400-599': 0,
+    },
   })
 })
 
@@ -57,7 +75,9 @@ test('with no release the script says so and fails', async () => {
   const answer = await curl('/')
   expect(answer.status).toBe(StatusCodes.OK)
   expect(await answer.text()).toBe(absent('there is no release yet'))
-  expect(await (await curl('/v9.9.9')).text()).toBe(absent('there is no release v9.9.9'))
+  expect(await (await curl('/v9.9.9')).text()).toBe(
+    absent('there is no release v9.9.9'),
+  )
   const ran = Bun.spawnSync(['sh', '-c', absent('there is no release yet')])
   expect(ran.exitCode).toBe(1)
   expect(ran.stderr.toString()).toContain(REPOSITORY)
@@ -65,11 +85,15 @@ test('with no release the script says so and fails', async () => {
 
 test('a release host error still answers a script that fails', async () => {
   globalThis.fetch = (async () =>
-    new Response('busy', { status: StatusCodes.SERVICE_UNAVAILABLE })) as unknown as typeof fetch
+    new Response('busy', {
+      status: StatusCodes.SERVICE_UNAVAILABLE,
+    })) as unknown as typeof fetch
   const answer = await curl('/')
   expect(answer.status).toBe(StatusCodes.OK)
   expect(answer.headers.get('cache-control')).toBe('no-store')
-  expect(await answer.text()).toBe(absent('the release host answered an error; try again'))
+  expect(await answer.text()).toBe(
+    absent('the release host answered an error; try again'),
+  )
 })
 
 test('a release host that never answers still answers a script that fails', async () => {
@@ -79,13 +103,17 @@ test('a release host that never answers still answers a script that fails', asyn
   const answer = await curl('/')
   expect(answer.status).toBe(StatusCodes.OK)
   expect(answer.headers.get('cache-control')).toBe('no-store')
-  expect(await answer.text()).toBe(absent('the release host answered an error; try again'))
+  expect(await answer.text()).toBe(
+    absent('the release host answered an error; try again'),
+  )
 })
 
 test('a browser is sent to the project, and other paths too', async () => {
   releases({})
   const page = await worker.fetch(
-    new Request('https://hbx.sh/', { headers: { 'user-agent': 'Mozilla/5.0', accept: 'text/html,*/*' } }),
+    new Request('https://hbx.sh/', {
+      headers: { 'user-agent': 'Mozilla/5.0', accept: 'text/html,*/*' },
+    }),
   )
   expect(page.status).toBe(StatusCodes.MOVED_TEMPORARILY)
   expect(page.headers.get('location')).toBe(REPOSITORY)

@@ -24,14 +24,23 @@ const ACCESS_ACL: &str = "system.posix_acl_access";
 /// Whether `gid` is `uid`'s private group, by the two files' contents.
 pub(crate) fn private_group(uid: u32, gid: u32, passwd: &str, group: &str) -> bool {
     let (uid, gid) = (uid.to_string(), gid.to_string());
-    let accounts: Vec<Vec<&str>> = passwd.lines().map(|line| line.split(':').collect()).collect();
-    let Some(owner) = accounts.iter().find(|fields| fields.get(2) == Some(&uid.as_str())) else {
+    let accounts: Vec<Vec<&str>> = passwd
+        .lines()
+        .map(|line| line.split(':').collect())
+        .collect();
+    let Some(owner) = accounts
+        .iter()
+        .find(|fields| fields.get(2) == Some(&uid.as_str()))
+    else {
         return false;
     };
     if owner.get(3) != Some(&gid.as_str()) {
         return false;
     }
-    if accounts.iter().any(|fields| fields.get(3) == Some(&gid.as_str()) && fields.get(2) != Some(&uid.as_str())) {
+    if accounts
+        .iter()
+        .any(|fields| fields.get(3) == Some(&gid.as_str()) && fields.get(2) != Some(&uid.as_str()))
+    {
         return false;
     }
     // Every entry with this number counts: two names can share a GID, and each lends it to its members.
@@ -60,12 +69,20 @@ fn group_is_owners(metadata: &std::fs::Metadata) -> bool {
         return false;
     }
     let read = |path| std::fs::read_to_string(path).unwrap_or_default();
-    private_group(metadata.uid(), metadata.gid(), &read("/etc/passwd"), &read("/etc/group"))
+    private_group(
+        metadata.uid(),
+        metadata.gid(),
+        &read("/etc/passwd"),
+        &read("/etc/group"),
+    )
 }
 
 /// An extended ACL is present, or the answer is unknown. No ACL support on the filesystem means none.
 fn extended_acl(query: rustix::io::Result<usize>) -> bool {
-    !matches!(query, Err(rustix::io::Errno::NODATA | rustix::io::Errno::NOTSUP))
+    !matches!(
+        query,
+        Err(rustix::io::Errno::NODATA | rustix::io::Errno::NOTSUP)
+    )
 }
 
 fn writable(metadata: &std::fs::Metadata, acl: impl FnOnce() -> bool) -> bool {
@@ -82,20 +99,23 @@ fn writable(metadata: &std::fs::Metadata, acl: impl FnOnce() -> bool) -> bool {
 /// Whether an account other than the owner can write `path` (not followed if it is a link), whose
 /// `symlink_metadata` is `metadata`.
 pub(crate) fn path_writable_by_peers(path: &Path, metadata: &std::fs::Metadata) -> bool {
-    writable(metadata, || extended_acl(rustix::fs::lgetxattr_query(path, ACCESS_ACL)))
+    writable(metadata, || {
+        extended_acl(rustix::fs::lgetxattr_query(path, ACCESS_ACL))
+    })
 }
 
 /// Whether an account other than the owner can write the open `file`, whose metadata is `metadata`.
 pub(crate) fn file_writable_by_peers(file: impl AsFd, metadata: &std::fs::Metadata) -> bool {
-    writable(metadata, || extended_acl(rustix::fs::fgetxattr_query(file, ACCESS_ACL)))
+    writable(metadata, || {
+        extended_acl(rustix::fs::fgetxattr_query(file, ACCESS_ACL))
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::{extended_acl, private_group};
 
-    const PASSWD: &str =
-        "root:x:0:0::/root:/bin/sh\nada:x:1000:1000::/home/ada:/bin/sh\nbob:x:1001:1001::/home/bob:/bin/sh\n";
+    const PASSWD: &str = "root:x:0:0::/root:/bin/sh\nada:x:1000:1000::/home/ada:/bin/sh\nbob:x:1001:1001::/home/bob:/bin/sh\n";
 
     #[test]
     fn a_group_with_only_its_owner_is_private() {
@@ -111,7 +131,12 @@ mod tests {
         assert!(!private_group(1000, 1000, PASSWD, ""));
         assert!(!private_group(1000, 1001, PASSWD, "bob:x:1001:\n"));
         assert!(!private_group(1003, 1003, PASSWD, "carl:x:1003:\n"));
-        assert!(!private_group(1000, 1000, PASSWD, "ada:x:1000:\nada-extra:x:1000:bob\n"));
+        assert!(!private_group(
+            1000,
+            1000,
+            PASSWD,
+            "ada:x:1000:\nada-extra:x:1000:bob\n"
+        ));
     }
 
     #[test]

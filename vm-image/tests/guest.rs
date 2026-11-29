@@ -46,16 +46,27 @@ async fn checked(tools: &FilesystemTools, disk: &std::path::Path) -> bool {
         file_bytes: std::fs::metadata(disk).unwrap().len(),
     };
     let scratch = disk.parent().and_then(std::path::Path::parent).unwrap();
-    tools.run(run, scratch, None, 64 * 1024).await.unwrap().status.success()
+    tools
+        .run(run, scratch, None, 64 * 1024)
+        .await
+        .unwrap()
+        .status
+        .success()
 }
 
 fn input(name: &str) -> PathBuf {
-    std::env::var_os(name).unwrap_or_else(|| panic!("Stage {name}")).into()
+    std::env::var_os(name)
+        .unwrap_or_else(|| panic!("Stage {name}"))
+        .into()
 }
 
 async fn output(command: &mut Command) -> Vec<u8> {
     let result = command.kill_on_drop(true).output().await.unwrap();
-    assert!(result.status.success(), "Fixture failed: {}", String::from_utf8_lossy(&result.stderr));
+    assert!(
+        result.status.success(),
+        "Fixture failed: {}",
+        String::from_utf8_lossy(&result.stderr)
+    );
     result.stdout
 }
 
@@ -77,7 +88,13 @@ struct Guest {
 }
 
 impl Guest {
-    async fn call(&self, method: Method, path: &str, body: Value, binary: Option<&[u8]>) -> (StatusCode, Vec<u8>) {
+    async fn call(
+        &self,
+        method: Method,
+        path: &str,
+        body: Value,
+        binary: Option<&[u8]>,
+    ) -> (StatusCode, Vec<u8>) {
         let mut message = json!({"socket": self.channel, "port": vm_boot::service_port(AGENT_PORT),
             "method": method.as_str(), "path": path, "token": self.token, "body": body});
         message["headers"] = json!({(IDEMPOTENCY_HEADER): [format!("once-{}", SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos())]});
@@ -100,7 +117,10 @@ impl Guest {
             if result.is_ok_and(|(status, _)| status == StatusCode::OK) {
                 break;
             }
-            assert!(tokio::time::Instant::now() < until, "Actual VM agent did not become ready");
+            assert!(
+                tokio::time::Instant::now() < until,
+                "Actual VM agent did not become ready"
+            );
             tokio::time::sleep(Duration::from_millis(25)).await;
         }
     }
@@ -117,18 +137,33 @@ impl Guest {
             rows: None,
             timeout: Some(10),
         };
-        let (status, body) =
-            self.call(Method::POST, "/_hermitbox/processes", serde_json::to_value(start).unwrap(), None).await;
+        let (status, body) = self
+            .call(
+                Method::POST,
+                "/_hermitbox/processes",
+                serde_json::to_value(start).unwrap(),
+                None,
+            )
+            .await;
         assert_eq!(status, StatusCode::CREATED);
         let view: Value = serde_json::from_slice(&body).unwrap();
-        let path = format!("/_hermitbox/processes/{}/wait", view["id"].as_str().unwrap());
+        let path = format!(
+            "/_hermitbox/processes/{}/wait",
+            view["id"].as_str().unwrap()
+        );
         let (status, body) = self.call(Method::GET, &path, Value::Null, None).await;
         assert_eq!(status, StatusCode::OK);
         let result: Value = serde_json::from_slice(&body).unwrap();
         if result["code"] != 0 {
-            let path = format!("/_hermitbox/processes/{}/output", view["id"].as_str().unwrap());
+            let path = format!(
+                "/_hermitbox/processes/{}/output",
+                view["id"].as_str().unwrap()
+            );
             let (status, bytes) = self.call(Method::GET, &path, Value::Null, None).await;
-            panic!("Guest command {label} failed: {result}, output {status}: {}", String::from_utf8_lossy(&bytes));
+            panic!(
+                "Guest command {label} failed: {result}, output {status}: {}",
+                String::from_utf8_lossy(&bytes)
+            );
         }
     }
 }
@@ -147,7 +182,9 @@ impl Drop for NetworkFixture {
 
 impl NetworkFixture {
     async fn start(metadata: &Value, channel: &Path, directory: &Path, round: usize) -> Self {
-        let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+        let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+            .await
+            .unwrap();
         let port = listener.local_addr().unwrap().port();
         let body = metadata["networkHello"].as_str().unwrap().to_owned();
         let router = axum::Router::new().route(
@@ -162,10 +199,15 @@ impl NetworkFixture {
         });
         let mut configuration = metadata["network"].clone();
         configuration["mode"] = "vsock".into();
-        configuration["url"] = format!("http://{}:{port}", configuration["host"].as_str().unwrap()).into();
+        configuration["url"] =
+            format!("http://{}:{port}", configuration["host"].as_str().unwrap()).into();
         let path = directory.join(format!("network{round}.json"));
         fs::write(&path, serde_json::to_vec(&configuration).unwrap()).unwrap();
-        let transport = format!("{}_{port}", channel.display(), port = metadata["networkPort"].as_u64().unwrap());
+        let transport = format!(
+            "{}_{port}",
+            channel.display(),
+            port = metadata["networkPort"].as_u64().unwrap()
+        );
         let mut proxy = Command::new(input("HERMITBOX_VM_NETWORK_PROXY"))
             .arg("--config")
             .arg(path)
@@ -180,11 +222,21 @@ impl NetworkFixture {
             .unwrap();
         let until = tokio::time::Instant::now() + Duration::from_secs(5);
         while !Path::new(&transport).exists() {
-            assert!(proxy.try_wait().unwrap().is_none(), "Maintained host network fixture exited");
-            assert!(tokio::time::Instant::now() < until, "Host packet transport did not appear");
+            assert!(
+                proxy.try_wait().unwrap().is_none(),
+                "Maintained host network fixture exited"
+            );
+            assert!(
+                tokio::time::Instant::now() < until,
+                "Host packet transport did not appear"
+            );
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
-        Self { proxy, http, configuration }
+        Self {
+            proxy,
+            http,
+            configuration,
+        }
     }
 }
 
@@ -198,48 +250,94 @@ async fn exercise_guest(
 ) -> String {
     let bytes = b"Real VM file round trip with persistent ext4\n";
     if round == 0 {
-        let (status, _) =
-            guest.call(Method::PUT, "/_hermitbox/files/content?path=roundtrip", Value::Null, Some(bytes)).await;
+        let (status, _) = guest
+            .call(
+                Method::PUT,
+                "/_hermitbox/files/content?path=roundtrip",
+                Value::Null,
+                Some(bytes),
+            )
+            .await;
         assert!(status.is_success());
     }
-    let (status, body) = guest.call(Method::GET, "/_hermitbox/files/content?path=roundtrip", Value::Null, None).await;
+    let (status, body) = guest
+        .call(
+            Method::GET,
+            "/_hermitbox/files/content?path=roundtrip",
+            Value::Null,
+            None,
+        )
+        .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body, bytes);
     if let Some(fixture) = network_fixture {
         let bytes = serde_json::to_vec(&fixture.configuration).unwrap();
-        let (status, _) =
-            guest.call(Method::PUT, "/_hermitbox/files/content?path=network.json", Value::Null, Some(&bytes)).await;
+        let (status, _) = guest
+            .call(
+                Method::PUT,
+                "/_hermitbox/files/content?path=network.json",
+                Value::Null,
+                Some(&bytes),
+            )
+            .await;
         assert!(status.is_success());
-        let probe = Path::new(vm_boot::BOOTSTRAP_ROOT).join(bootstrap_metadata["networkProbe"].as_str().unwrap());
-        let restricted = bootstrap_metadata["metadata"]["vmGuestPolicyVersion"].as_u64().unwrap_or_default()
+        let probe = Path::new(vm_boot::BOOTSTRAP_ROOT)
+            .join(bootstrap_metadata["networkProbe"].as_str().unwrap());
+        let restricted = bootstrap_metadata["metadata"]["vmGuestPolicyVersion"]
+            .as_u64()
+            .unwrap_or_default()
             >= u64::from(hermitbox_agent::vm_policy::VERSION);
         guest
             .command(vec![
                 probe.display().to_string(),
-                if restricted { "--verify-restricted" } else { "--verify" }.into(),
+                if restricted {
+                    "--verify-restricted"
+                } else {
+                    "--verify"
+                }
+                .into(),
                 "--config".into(),
                 "/data/network.json".into(),
             ])
             .await;
     } else {
-        guest.command(vec!["/bin/sh".into(), "-c".into(), "test \"$(ls /sys/class/net)\" = lo".into()]).await;
+        guest
+            .command(vec![
+                "/bin/sh".into(),
+                "-c".into(),
+                "test \"$(ls /sys/class/net)\" = lo".into(),
+            ])
+            .await;
     }
     let host_secret = directory.join("host-private-file");
     fs::write(&host_secret, "Must remain outside the guest").unwrap();
     guest.command(vec!["/bin/sh".into(), "-c".into(),
         "test ! -e \"$1\" && ! kill -TERM \"$2\" 2>/dev/null && test \"$(id -u)\" = \"$3\" && uname -r > /data/kernel".into(),
         "isolation-check".into(), host_secret.display().to_string(), std::process::id().to_string(), uid.to_string()]).await;
-    let (status, kernel) = guest.call(Method::GET, "/_hermitbox/files/content?path=kernel", Value::Null, None).await;
+    let (status, kernel) = guest
+        .call(
+            Method::GET,
+            "/_hermitbox/files/content?path=kernel",
+            Value::Null,
+            None,
+        )
+        .await;
     assert_eq!(status, StatusCode::OK);
     let kernel = String::from_utf8(kernel).unwrap().trim().to_owned();
-    assert_ne!(kernel, fs::read_to_string("/proc/sys/kernel/osrelease").unwrap().trim());
+    assert_ne!(
+        kernel,
+        fs::read_to_string("/proc/sys/kernel/osrelease")
+            .unwrap()
+            .trim()
+    );
     kernel
 }
 
 async fn exercise_forwarding(guest: &Guest, metadata: &Value, bootstrap: &Value) {
     let echo_port = metadata["forwardPort"].as_u64().unwrap() as u16;
     let ready = format!("forward-{}.ready", uuid::Uuid::new_v4().simple());
-    let probe = Path::new(vm_boot::BOOTSTRAP_ROOT).join(bootstrap["networkProbe"].as_str().unwrap());
+    let probe =
+        Path::new(vm_boot::BOOTSTRAP_ROOT).join(bootstrap["networkProbe"].as_str().unwrap());
     let start = Start {
         command: GuestCommand::Argv(vec![
             probe.display().to_string(),
@@ -257,18 +355,37 @@ async fn exercise_forwarding(guest: &Guest, metadata: &Value, bootstrap: &Value)
         timeout: None,
     };
     assert_eq!(
-        guest.call(Method::POST, "/_hermitbox/processes", serde_json::to_value(start).unwrap(), None).await.0,
+        guest
+            .call(
+                Method::POST,
+                "/_hermitbox/processes",
+                serde_json::to_value(start).unwrap(),
+                None
+            )
+            .await
+            .0,
         StatusCode::CREATED
     );
     let until = tokio::time::Instant::now() + Duration::from_secs(5);
     loop {
         // Only the safe file GET retries. The process and payload are submitted once.
-        if guest.call(Method::GET, &format!("/_hermitbox/files/content?path={ready}"), Value::Null, None).await.0
+        if guest
+            .call(
+                Method::GET,
+                &format!("/_hermitbox/files/content?path={ready}"),
+                Value::Null,
+                None,
+            )
+            .await
+            .0
             == StatusCode::OK
         {
             break;
         }
-        assert!(tokio::time::Instant::now() < until, "Declared-port service did not become ready");
+        assert!(
+            tokio::time::Instant::now() < until,
+            "Declared-port service did not become ready"
+        );
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
     use hermitboxd::runtime::vm::forward::Binding;
@@ -293,7 +410,10 @@ async fn exercise_forwarding(guest: &Guest, metadata: &Value, bootstrap: &Value)
         .timeout(Duration::from_secs(30))
         .build()
         .unwrap();
-    let path = format!("http://{}/_hermitbox/files/content?path=forwarded", addresses[0]);
+    let path = format!(
+        "http://{}/_hermitbox/files/content?path=forwarded",
+        addresses[0]
+    );
     let count = metadata["networkBulkBytes"].as_u64().unwrap() as usize;
     let payload = (0..=u8::MAX).cycle().take(count).collect::<Vec<_>>();
     let response = client
@@ -305,7 +425,12 @@ async fn exercise_forwarding(guest: &Guest, metadata: &Value, bootstrap: &Value)
         .await
         .unwrap();
     assert!(response.status().is_success());
-    let response = client.get(&path).bearer_auth(&guest.token).send().await.unwrap();
+    let response = client
+        .get(&path)
+        .bearer_auth(&guest.token)
+        .send()
+        .await
+        .unwrap();
     assert_eq!(response.status(), StatusCode::OK);
     assert_eq!(response.bytes().await.unwrap().as_ref(), payload);
     let mut stream = tokio::net::TcpStream::connect(addresses[1]).await.unwrap();
@@ -313,15 +438,29 @@ async fn exercise_forwarding(guest: &Guest, metadata: &Value, bootstrap: &Value)
     stream.write_all(opaque).await.unwrap();
     stream.shutdown().await.unwrap();
     let mut response = Vec::new();
-    tokio::time::timeout(Duration::from_secs(5), stream.take((count + 1) as u64).read_to_end(&mut response))
-        .await
+    tokio::time::timeout(
+        Duration::from_secs(5),
+        stream.take((count + 1) as u64).read_to_end(&mut response),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    let mut expected = metadata["forwardPrefix"]
+        .as_str()
         .unwrap()
-        .unwrap();
-    let mut expected = metadata["forwardPrefix"].as_str().unwrap().as_bytes().to_vec();
+        .as_bytes()
+        .to_vec();
     expected.extend_from_slice(opaque);
     expected.extend_from_slice(metadata["forwardSuffix"].as_str().unwrap().as_bytes());
-    assert_eq!(response.len(), expected.len(), "TCP reply after client EOF changed length");
-    assert!(response == expected, "TCP bytes after client EOF must be retained");
+    assert_eq!(
+        response.len(),
+        expected.len(),
+        "TCP reply after client EOF changed length"
+    );
+    assert!(
+        response == expected,
+        "TCP bytes after client EOF must be retained"
+    );
     proxy.stop().await.unwrap();
 }
 
@@ -335,7 +474,9 @@ async fn boot(
     profile: Option<Profile>,
 ) -> Value {
     let configurator = input("HERMITBOX_VM_CONFIGURATOR");
-    let metadata: Value = serde_json::from_slice(&output(Command::new(&configurator).arg("--metadata")).await).unwrap();
+    let metadata: Value =
+        serde_json::from_slice(&output(Command::new(&configurator).arg("--metadata")).await)
+            .unwrap();
     let bootstrap = input("HERMITBOX_VM_BOOTSTRAP");
     let bootstrap_metadata: Value =
         serde_json::from_slice(&fs::read(bootstrap.join("bootstrap.json")).unwrap()).unwrap();
@@ -351,9 +492,17 @@ async fn boot(
         "--socket".into(),
         channel.display().to_string(),
         "--init-mode".into(),
-        bootstrap_metadata["metadata"]["vmInitMode"].as_str().unwrap().into(),
+        bootstrap_metadata["metadata"]["vmInitMode"]
+            .as_str()
+            .unwrap()
+            .into(),
     ];
-    let ids = image.layers.iter().enumerate().map(|(i, _)| format!("layer{i}")).collect::<Vec<_>>();
+    let ids = image
+        .layers
+        .iter()
+        .enumerate()
+        .map(|(i, _)| format!("layer{i}"))
+        .collect::<Vec<_>>();
     for (id, path) in ids.iter().zip(&image.layers) {
         arguments.extend(["--layer".into(), format!("{id}={}", path.display())]);
     }
@@ -362,13 +511,22 @@ async fn boot(
         Some(profile) => profile.configuration(config, directory, round),
         None => (config, None),
     };
-    let identities: Value =
-        serde_json::from_slice(&output(Command::new(&configurator).args(&arguments).arg("--identities")).await)
-            .unwrap();
+    let identities: Value = serde_json::from_slice(
+        &output(
+            Command::new(&configurator)
+                .args(&arguments)
+                .arg("--identities"),
+        )
+        .await,
+    )
+    .unwrap();
     let config_path = directory.join(format!("config{round}.json"));
     fs::write(&config_path, config).unwrap();
     let (key, encoded) = SigningKey::generate().unwrap();
-    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() as i64;
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64;
     let nonce = uuid::Uuid::new_v4().simple().to_string();
     let sandbox = "vm-agent-acceptance";
     let token = key
@@ -395,8 +553,11 @@ async fn boot(
     let secret_env = "HERMITBOX_VM_ACCEPTANCE_KEY";
     environment.push((secret_env.into(), encoded.clone()));
     let uid = rustix::process::getuid().as_raw() + 1;
-    let network_fixture =
-        if networked { Some(NetworkFixture::start(&metadata, &channel, directory, round).await) } else { None };
+    let network_fixture = if networked {
+        Some(NetworkFixture::start(&metadata, &channel, directory, round).await)
+    } else {
+        None
+    };
     let network = network_fixture.as_ref().map(|fixture| Network {
         static_ipv4: None,
         interface: "tap0".into(),
@@ -409,8 +570,14 @@ async fn boot(
         version: vm_boot::VERSION,
         nonce: nonce.clone(),
         cid: metadata["guestCid"].as_u64().unwrap() as u32,
-        layers: ids.iter().map(|id| identities[id].as_str().unwrap().into()).collect(),
-        writes: identities[metadata["writeDrive"].as_str().unwrap()].as_str().unwrap().into(),
+        layers: ids
+            .iter()
+            .map(|id| identities[id].as_str().unwrap().into())
+            .collect(),
+        writes: identities[metadata["writeDrive"].as_str().unwrap()]
+            .as_str()
+            .unwrap()
+            .into(),
         hostname: "vm-agent-acceptance".into(),
         uid,
         gid: uid,
@@ -448,8 +615,15 @@ async fn boot(
         Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => (),
         Err(error) => panic!("Create monitor lease directory: {error}"),
     }
-    let lease_path = locks.join(format!("{}.lock", directory.file_name().unwrap().to_str().unwrap()));
-    let mut read = vec![input("HERMITBOX_VM_KERNEL"), bootstrap.join("bootstrap.erofs"), config_path.clone()];
+    let lease_path = locks.join(format!(
+        "{}.lock",
+        directory.file_name().unwrap().to_str().unwrap()
+    ));
+    let mut read = vec![
+        input("HERMITBOX_VM_KERNEL"),
+        bootstrap.join("bootstrap.erofs"),
+        config_path.clone(),
+    ];
     read.extend(image.layers.iter().cloned());
     let mut write = vec![writes.into()];
     write.extend(metrics.iter().cloned());
@@ -480,32 +654,63 @@ async fn boot(
     )
     .await
     .unwrap();
-    let guest = Guest { channel, client: input("HERMITBOX_VM_AGENT_CLIENT"), token: token.clone() };
+    let guest = Guest {
+        channel,
+        client: input("HERMITBOX_VM_AGENT_CLIENT"),
+        token: token.clone(),
+    };
     guest.ready().await;
     let ready_ms = started.elapsed().as_secs_f64() * 1000.0;
-    let lease = fs::OpenOptions::new().read(true).write(true).open(&lease_path).unwrap();
+    let lease = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(&lease_path)
+        .unwrap();
     assert_eq!(
-        rustix::fs::flock(&lease, rustix::fs::FlockOperation::NonBlockingLockExclusive).unwrap_err(),
+        rustix::fs::flock(&lease, rustix::fs::FlockOperation::NonBlockingLockExclusive)
+            .unwrap_err(),
         rustix::io::Errno::WOULDBLOCK
     );
-    monitor.bootstrapped(tokio::time::Instant::now() + Duration::from_secs(1)).await.unwrap();
+    monitor
+        .bootstrapped(tokio::time::Instant::now() + Duration::from_secs(1))
+        .await
+        .unwrap();
     let reports = match metrics {
         Some(path) => Some(boot_benchmark::observe_reports(&guest, &api, &path).await),
         None => None,
     };
     let kernel = if profile.is_none() {
-        let kernel = exercise_guest(&guest, directory, round, uid, network_fixture.as_ref(), &bootstrap_metadata).await;
+        let kernel = exercise_guest(
+            &guest,
+            directory,
+            round,
+            uid,
+            network_fixture.as_ref(),
+            &bootstrap_metadata,
+        )
+        .await;
         exercise_forwarding(&guest, &metadata, &bootstrap_metadata).await;
         let other_nonce = uuid::Uuid::new_v4().simple().to_string();
         assert_ne!(nonce, other_nonce);
         let replay = vm_shutdown::request(&key, &other_nonce, sandbox, 1);
         assert!(
-            request(&guest.client, json!({"socket": guest.channel, "port": vm_shutdown::PORT, "shutdown": replay}))
-                .await
-                .is_err()
+            request(
+                &guest.client,
+                json!({"socket": guest.channel, "port": vm_shutdown::PORT, "shutdown": replay})
+            )
+            .await
+            .is_err()
         );
-        assert_eq!(guest.call(Method::GET, "/_hermitbox/health", Value::Null, None).await.0, StatusCode::OK);
-        let (status, _) = request(&guest.client, json!({"socket": api, "stop": true})).await.unwrap();
+        assert_eq!(
+            guest
+                .call(Method::GET, "/_hermitbox/health", Value::Null, None)
+                .await
+                .0,
+            StatusCode::OK
+        );
+        let (status, _) = request(&guest.client, json!({"socket": api, "stop": true}))
+            .await
+            .unwrap();
         assert!(status.is_success());
         Some(kernel)
     } else {
@@ -527,15 +732,31 @@ async fn boot(
     .unwrap()
     .unwrap();
     assert_eq!(status, StatusCode::ACCEPTED);
-    let proof: Proof = serde_json::from_slice(&body).expect("Signed shutdown proof on the private stream");
-    assert!(vm_observation::verify(&proof, &key.public_key(), &nonce, sandbox, 1));
+    let proof: Proof =
+        serde_json::from_slice(&body).expect("Signed shutdown proof on the private stream");
+    assert!(vm_observation::verify(
+        &proof,
+        &key.public_key(),
+        &nonce,
+        sandbox,
+        1
+    ));
     if let Some(kernel) = &kernel {
         assert_eq!(&proof.observation.kernel, kernel);
     }
-    let status = tokio::time::timeout_at(deadline, monitor.wait()).await.expect("VM did not power off").unwrap();
+    let status = tokio::time::timeout_at(deadline, monitor.wait())
+        .await
+        .expect("VM did not power off")
+        .unwrap();
     assert!(status.success());
-    tokio::time::timeout_at(deadline, monitor.finish_serial()).await.unwrap().unwrap();
-    assert!(!monitor.serial_truncated(), "All serial bytes must remain available to the secrecy assertions");
+    tokio::time::timeout_at(deadline, monitor.finish_serial())
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(
+        !monitor.serial_truncated(),
+        "All serial bytes must remain available to the secrecy assertions"
+    );
     rustix::fs::flock(&lease, rustix::fs::FlockOperation::NonBlockingLockExclusive).unwrap();
     drop(lease);
     if let Some(mut fixture) = network_fixture {
@@ -543,9 +764,15 @@ async fn boot(
     }
     let log = fs::read_to_string(&serial_path).unwrap();
     for secret in [&encoded, &token] {
-        assert!(!log.contains(secret), "Bootstrap credential reached serial output");
+        assert!(
+            !log.contains(secret),
+            "Bootstrap credential reached serial output"
+        );
     }
-    assert!(checked(tools, writes).await, "Stopped VM disk failed read-only integrity check");
+    assert!(
+        checked(tools, writes).await,
+        "Stopped VM disk failed read-only integrity check"
+    );
     if profile.is_some() {
         return json!({"readyMs": ready_ms, "kernel": proof.observation.kernel, "pageReports": reports});
     }
@@ -562,26 +789,50 @@ async fn actual_agent_boots_both_oci_images_and_reboots_synced_disks() {
     let _ = rustls::crypto::ring::default_provider().install_default();
     let component = input("HERMITBOX_VM_FILESYSTEM_COMPONENT");
     let manifest = std::env::var("HERMITBOX_VM_FILESYSTEM_MANIFEST").unwrap();
-    let tools = FilesystemTools::verified(&component, &manifest, &input("HERMITBOX_VM_HOST_LAUNCHER")).unwrap();
+    let tools =
+        FilesystemTools::verified(&component, &manifest, &input("HERMITBOX_VM_HOST_LAUNCHER"))
+            .unwrap();
     let work = input("HERMITBOX_VM_GUEST_WORK");
     fs::create_dir(&work).unwrap();
     let images = Images::new(work.join("images"), tools.clone()).unwrap();
-    let inputs: Vec<Value> = serde_json::from_str(include_str!("../../templates/vm-tools/image-inputs.json")).unwrap();
+    let inputs: Vec<Value> =
+        serde_json::from_str(include_str!("../../templates/vm-tools/image-inputs.json")).unwrap();
     let mut report = Vec::new();
     for (index, input) in inputs.iter().enumerate() {
-        let image = images.prepare(input["reference"].as_str().unwrap(), Duration::from_secs(120)).await.unwrap();
+        let image = images
+            .prepare(
+                input["reference"].as_str().unwrap(),
+                Duration::from_secs(120),
+            )
+            .await
+            .unwrap();
         let directory = work.join(format!("image{index}"));
-        fs::DirBuilder::new().mode(0o700).create(&directory).unwrap();
+        fs::DirBuilder::new()
+            .mode(0o700)
+            .create(&directory)
+            .unwrap();
         let writes = directory.join("writes.ext4");
-        fs::File::create_new(&writes).unwrap().set_len(512 * 1024 * 1024).unwrap();
+        fs::File::create_new(&writes)
+            .unwrap()
+            .set_len(512 * 1024 * 1024)
+            .unwrap();
         let create = Run {
             program: "mke2fs",
-            arguments: ["-q", "-F", "-t", "ext4", writes.to_str().unwrap()].map(String::from).to_vec(),
+            arguments: ["-q", "-F", "-t", "ext4", writes.to_str().unwrap()]
+                .map(String::from)
+                .to_vec(),
             read: Vec::new(),
             write: vec![writes.clone()],
             file_bytes: 512 * 1024 * 1024,
         };
-        assert!(tools.run(create, &work, None, 64 * 1024).await.unwrap().status.success());
+        assert!(
+            tools
+                .run(create, &work, None, 64 * 1024)
+                .await
+                .unwrap()
+                .status
+                .success()
+        );
         if let Some(metadata) = std::env::var_os("HERMITBOX_VM_BOOT_BENCHMARK") {
             let metadata = serde_json::from_str(&metadata.to_string_lossy()).unwrap();
             boot_benchmark::measure(&tools, &image, &directory, &writes, &work, metadata).await;
@@ -592,7 +843,9 @@ async fn actual_agent_boots_both_oci_images_and_reboots_synced_disks() {
             rounds.push(boot(&tools, &image, &directory, &writes, round, false, None).await);
         }
         rounds.push(boot(&tools, &image, &directory, &writes, 2, true, None).await);
-        report.push(json!({"image": input["reference"], "manifestDigest": image.digest, "boots": rounds}));
+        report.push(
+            json!({"image": input["reference"], "manifestDigest": image.digest, "boots": rounds}),
+        );
     }
     fs::write(
         work.join("guest-acceptance.json"),

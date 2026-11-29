@@ -28,7 +28,8 @@ export class RouteTable {
             (c.route === route.id &&
               (c.destination !== route.destination ||
                 route.state !== undefined ||
-                previous?.agent?.manifest.publicKey !== route.agent?.manifest.publicKey ||
+                previous?.agent?.manifest.publicKey !==
+                  route.agent?.manifest.publicKey ||
                 previous?.ssh?.session !== route.ssh?.session ||
                 previous?.ssh?.targetPort !== route.ssh?.targetPort)))
         ) {
@@ -36,7 +37,8 @@ export class RouteTable {
           c.close()
           this.connections.delete(c)
         }
-      if (previous && previous.sandbox !== route.sandbox) throw new Error('Route identity changed owner')
+      if (previous && previous.sandbox !== route.sandbox)
+        throw new Error('Route identity changed owner')
     }
     for (const [id] of this.held)
       if (!wanted.has(id)) {
@@ -59,13 +61,28 @@ export class RouteTable {
         (front === 'port' || r.hostname === name),
     )
   }
-  track(route: EdgeRoute, destination: string, epoch: number, close: () => void) {
+  track(
+    route: EdgeRoute,
+    destination: string,
+    epoch: number,
+    close: () => void,
+  ) {
     const held = this.held.get(route.id)
-    if (!held || epoch < (this.epochs.get(route.sandbox) ?? 0) || held.epoch > epoch) {
+    if (
+      !held ||
+      epoch < (this.epochs.get(route.sandbox) ?? 0) ||
+      held.epoch > epoch
+    ) {
       close()
       return () => {}
     }
-    const c = { route: route.id, sandbox: route.sandbox, destination, epoch, close }
+    const c = {
+      route: route.id,
+      sandbox: route.sandbox,
+      destination,
+      epoch,
+      close,
+    }
     this.connections.add(c)
     return () => this.connections.delete(c)
   }

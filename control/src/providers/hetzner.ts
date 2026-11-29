@@ -22,12 +22,19 @@ import {
   shellQuote,
 } from './provider.ts'
 
-type Servers = paths['/servers']['get']['responses'][200]['content']['application/json']
-type Created = paths['/servers']['post']['responses'][201]['content']['application/json']
-type Create = paths['/servers']['post']['requestBody']['content']['application/json']
-type Types = paths['/server_types']['get']['responses'][200]['content']['application/json']
+type Servers =
+  paths['/servers']['get']['responses'][200]['content']['application/json']
+type Created =
+  paths['/servers']['post']['responses'][201]['content']['application/json']
+type Create =
+  paths['/servers']['post']['requestBody']['content']['application/json']
+type Types =
+  paths['/server_types']['get']['responses'][200]['content']['application/json']
 /** Hetzner's server type architectures (its OpenAPI enum), as hosts name them. */
-const ARCHITECTURE: Record<Types['server_types'][number]['architecture'], Architecture> = {
+const ARCHITECTURE: Record<
+  Types['server_types'][number]['architecture'],
+  Architecture
+> = {
   x86: 'x86_64',
   arm: 'aarch64',
 }
@@ -47,13 +54,19 @@ export class HetznerProvider implements Provider {
   readonly managed = true
   readonly client: ProviderClient
   constructor(readonly options: HetznerOptions) {
-    this.client = new ProviderClient(contract.servers[0]?.url ?? '', options.token, options.send)
+    this.client = new ProviderClient(
+      contract.servers[0]?.url ?? '',
+      options.token,
+      options.send,
+    )
   }
   private host(server: Servers['servers'][number]): Host {
     return {
       id: String(server.id),
       region: server.location.name,
-      address: server.private_net.find((n) => n.network === this.options.network)?.ip ?? null,
+      address:
+        server.private_net.find((n) => n.network === this.options.network)
+          ?.ip ?? null,
       requestKey: server.labels[ACQUIRE_LABEL] ?? '',
       shape: server.server_type.name,
     }
@@ -66,17 +79,31 @@ export class HetznerProvider implements Provider {
         label_selector: `${DEPLOYMENT_LABEL}=${this.options.deployment}`,
         ...(page ? { page: String(page) } : {}),
       })
-      const response: Servers = await this.client.request<Servers>(`/servers?${query}`)
+      const response: Servers = await this.client.request<Servers>(
+        `/servers?${query}`,
+      )
       hosts.push(...response.servers.map((s) => this.host(s)))
       page = response.meta.pagination.next_page
     } while (page)
     return hosts
   }
-  async acquire(region: string, shape: Shape, key: string, bootstrap: Bootstrap) {
+  async acquire(
+    region: string,
+    shape: Shape,
+    key: string,
+    bootstrap: Bootstrap,
+  ) {
     const existing = (await this.list()).find((h) => h.requestKey === key)
     if (existing) return existing
-    if (!this.options.network || !this.options.firewall || !this.options.sshKeys.length)
-      throw new ProviderError('refused', 'Hetzner needs private network, firewall and SSH keys')
+    if (
+      !this.options.network ||
+      !this.options.firewall ||
+      !this.options.sshKeys.length
+    )
+      throw new ProviderError(
+        'refused',
+        'Hetzner needs private network, firewall and SSH keys',
+      )
     const body: Create = {
       name: `hermitbox-${key.replaceAll('-', '')}`,
       location: region,
@@ -86,41 +113,60 @@ export class HetznerProvider implements Provider {
       firewalls: [{ firewall: this.options.firewall }],
       ssh_keys: this.options.sshKeys,
       public_net: { enable_ipv4: true, enable_ipv6: true },
-      labels: { [DEPLOYMENT_LABEL]: this.options.deployment, [ACQUIRE_LABEL]: key },
+      labels: {
+        [DEPLOYMENT_LABEL]: this.options.deployment,
+        [ACQUIRE_LABEL]: key,
+      },
       user_data: `#!/bin/sh\n${this.options.userDataPrefix ?? ''}\nfor attempt in $(seq 1 30); do (\n${bootstrapScript({ ...bootstrap, line: bootstrap.line + (this.options.joinAddress ? ` --address ${shellQuote(this.options.joinAddress)}` : '') }, key)}\n) && exit 0; sleep 10; done; exit 1\n`,
     }
-    const response = await this.client.request<Created>('/servers', 'POST', body)
+    const response = await this.client.request<Created>(
+      '/servers',
+      'POST',
+      body,
+    )
     return this.host(response.server)
   }
   async bootstrap(_host: Host, _bootstrap: Bootstrap, _key: string) {} // cloud-init runs after create, including if its answer was lost.
   async release(host: Host, _key: string) {
-    await this.client.request(`/servers/${encodeURIComponent(host.id)}`, 'DELETE')
+    await this.client.request(
+      `/servers/${encodeURIComponent(host.id)}`,
+      'DELETE',
+    )
     const deadline = performance.now() + 2 * MINUTE_MS
     while (performance.now() < deadline) {
       try {
         await this.client.request(`/servers/${encodeURIComponent(host.id)}`)
       } catch (error) {
-        if (error instanceof ProviderError && error.status === StatusCodes.NOT_FOUND) return
+        if (
+          error instanceof ProviderError &&
+          error.status === StatusCodes.NOT_FOUND
+        )
+          return
         throw error
       }
       await pause(SECOND_MS)
     }
-    throw new ProviderError('uncertain', 'Server deletion has not completed; safe to retry by host id')
+    throw new ProviderError(
+      'uncertain',
+      'Server deletion has not completed; safe to retry by host id',
+    )
   }
 
   async shapes(region: string) {
     const types: Types['server_types'] = []
     let page: number | null = null
     do {
-      const response: Types = await this.client.request<Types>(`/server_types${page ? `?page=${page}` : ''}`)
+      const response: Types = await this.client.request<Types>(
+        `/server_types${page ? `?page=${page}` : ''}`,
+      )
       types.push(...response.server_types)
       page = response.meta.pagination.next_page
     } while (page)
     // Currency belongs to Hetzner's pricing response, never a repository price constant.
     const pricing =
-      await this.client.request<paths['/pricing']['get']['responses'][200]['content']['application/json']>(
-        '/pricing',
-      )
+      await this.client.request<
+        paths['/pricing']['get']['responses'][200]['content']['application/json']
+      >('/pricing')
     return types
       .filter(
         (t) =>
@@ -129,7 +175,8 @@ export class HetznerProvider implements Provider {
             (l) =>
               l.name === region &&
               l.available &&
-              (!l.deprecation || Date.parse(l.deprecation.unavailable_after) > Date.now()),
+              (!l.deprecation ||
+                Date.parse(l.deprecation.unavailable_after) > Date.now()),
           ),
       )
       .flatMap((t) => {
@@ -146,7 +193,8 @@ export class HetznerProvider implements Provider {
                   currency: pricing.pricing.currency,
                   hour: price.price_hourly.gross,
                   month: price.price_monthly.gross,
-                  source: 'https://docs.hetzner.cloud/reference/cloud#tag/server-types',
+                  source:
+                    'https://docs.hetzner.cloud/reference/cloud#tag/server-types',
                 },
               },
             ]

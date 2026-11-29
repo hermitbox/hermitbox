@@ -15,13 +15,19 @@ export function withProjects(app: Hono, projects: Projects) {
       name: label = 'Project',
       key = false,
       ...limits
-    } = limitsSchema.extend({ name: name.optional(), key: z.boolean().optional() }).parse(await c.req.json())
+    } = limitsSchema
+      .extend({ name: name.optional(), key: z.boolean().optional() })
+      .parse(await c.req.json())
     const project = await projects.create(label, limits, key)
     auditTarget(c, { project: project.id, keyId: project.key?.id })
     return c.json(project, StatusCodes.CREATED)
   })
-  app.get(PROJECT_BASE, async (c) => c.json({ projects: await projects.list() }))
-  app.get(`${PROJECT_BASE}/:id`, async (c) => c.json(await projects.get(c.req.param('id'))))
+  app.get(PROJECT_BASE, async (c) =>
+    c.json({ projects: await projects.list() }),
+  )
+  app.get(`${PROJECT_BASE}/:id`, async (c) =>
+    c.json(await projects.get(c.req.param('id'))),
+  )
   app.get(`${PROJECT_BASE}/:id/usage`, async (c) => {
     const p = await projects.get(c.req.param('id'))
     return c.json({ limits: p.limits, usage: p.usage })
@@ -32,7 +38,13 @@ export function withProjects(app: Hono, projects: Projects) {
       .parse(await c.req.json())
     return c.json(await projects.set(c.req.param('id'), limits, label))
   })
-  app.post(`${PROJECT_BASE}/:id/freeze`, async (c) => c.json(await projects.freeze(c.req.param('id'))))
-  app.post(`${PROJECT_BASE}/:id/unfreeze`, async (c) => c.json(await projects.unfreeze(c.req.param('id'))))
-  app.delete(`${PROJECT_BASE}/:id`, async (c) => c.json(await projects.remove(c.req.param('id'))))
+  app.post(`${PROJECT_BASE}/:id/freeze`, async (c) =>
+    c.json(await projects.freeze(c.req.param('id'))),
+  )
+  app.post(`${PROJECT_BASE}/:id/unfreeze`, async (c) =>
+    c.json(await projects.unfreeze(c.req.param('id'))),
+  )
+  app.delete(`${PROJECT_BASE}/:id`, async (c) =>
+    c.json(await projects.remove(c.req.param('id'))),
+  )
 }

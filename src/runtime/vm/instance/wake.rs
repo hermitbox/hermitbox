@@ -4,7 +4,9 @@
 //! (CPU model, host kernel, monitor) and onto the very disk the sleep left, then gives the guest
 //! its signed resume. Anything else is refused before a monitor starts, leaving a cold boot from
 //! the disk as the wake. The sleep that writes the image is `memory.rs`.
-use super::memory::{Class, Image, MEMORY, STATE, agent_secret, path_text, sandbox_directory, with_exit};
+use super::memory::{
+    Class, Image, MEMORY, STATE, agent_secret, path_text, sandbox_directory, with_exit,
+};
 use super::*;
 use crate::runtime::vm::disk;
 use hermitbox_agent::{vm_monitor, vm_sleep};
@@ -22,8 +24,10 @@ impl VmRuntime {
         let transition = self.transition(&entry.id);
         let _transition = transition.lock().await;
         let mut entry = self.entry(name)?;
-        let image =
-            entry.memory.clone().ok_or_else(|| RuntimeError::Conflict("This VM has no memory to wake".into()))?;
+        let image = entry
+            .memory
+            .clone()
+            .ok_or_else(|| RuntimeError::Conflict("This VM has no memory to wake".into()))?;
         if self.running_or_retired(&entry.id).await? {
             return Err(RuntimeError::Conflict("This VM is already running".into()));
         }
@@ -41,7 +45,11 @@ impl VmRuntime {
             Ok(live) => {
                 entry.finished = None;
                 self.save_entry(entry.clone())?;
-                self.state.live.lock().unwrap().insert(entry.id.clone(), Arc::new(tokio::sync::Mutex::new(live)));
+                self.state
+                    .live
+                    .lock()
+                    .unwrap()
+                    .insert(entry.id.clone(), Arc::new(tokio::sync::Mutex::new(live)));
                 Ok(())
             }
             Err(problem) => {
@@ -73,19 +81,31 @@ impl VmRuntime {
         let layers = if entry.spec.image.is_empty() {
             Vec::new()
         } else {
-            self.pinned(&entry.spec.image, entry.image_digest.as_deref(), self.state.settings.image_timeout)
-                .await?
-                .layers
+            self.pinned(
+                &entry.spec.image,
+                entry.image_digest.as_deref(),
+                self.state.settings.image_timeout,
+            )
+            .await?
+            .layers
         };
         let lease = self.lease(entry)?;
         let boots = self.state.root.join("boots");
         let directory = sandbox_directory(&boots, &lease)?;
         let deadline = Instant::now() + launch::BOOT_TIMEOUT;
-        let mut network = self.network(bundle, directory.path(), &lease, entry, deadline).await?;
+        let mut network = self
+            .network(bundle, directory.path(), &lease, entry, deadline)
+            .await?;
         // This wake's gateways listen on ports of their own, which the resume hands the guest.
-        let gateways =
-            network.as_ref().map(network::Network::guest).transpose()?.and_then(|guest| guest.policy).map(|policy| {
-                vm_sleep::Gateways { http: policy.http.target, tls: policy.tls.target, dns: policy.dns.target }
+        let gateways = network
+            .as_ref()
+            .map(network::Network::guest)
+            .transpose()?
+            .and_then(|guest| guest.policy)
+            .map(|policy| vm_sleep::Gateways {
+                http: policy.http.target,
+                tls: policy.tls.target,
+                dns: policy.dns.target,
             });
         let channel = directory.path().join(configuration::CHANNEL);
         let api = directory.path().join("api");
@@ -122,16 +142,28 @@ impl VmRuntime {
         )
         .await?;
         let mut stages = launch::Stages::default();
-        let restoring =
-            Restoring { bundle, entry, image, api, state, memory, channel: channel.clone(), gateways, deadline };
-        let ready = self.resumed(&restoring, &mut monitor, &listener, &mut stages).await;
+        let restoring = Restoring {
+            bundle,
+            entry,
+            image,
+            api,
+            state,
+            memory,
+            channel: channel.clone(),
+            gateways,
+            deadline,
+        };
+        let ready = self
+            .resumed(&restoring, &mut monitor, &listener, &mut stages)
+            .await;
         let (forwarder, nonce) = match ready {
             Ok(ready) => ready,
             Err(problem) => {
                 let problem = with_exit(problem, &mut monitor);
                 #[cfg(test)]
                 diagnostics::failed(&mut monitor, &serial, &entry.spec).await;
-                let _ = tokio::time::timeout(crate::runtime::ENGINE_PROBE_TIMEOUT, monitor.kill()).await;
+                let _ = tokio::time::timeout(crate::runtime::ENGINE_PROBE_TIMEOUT, monitor.kill())
+                    .await;
                 if let Some(network) = &mut network {
                     let _ = network.stop().await;
                 }
@@ -159,7 +191,12 @@ impl VmRuntime {
             killing: false,
             stages,
             #[cfg(test)]
-            diagnostic_secrets: entry.spec.env.iter().map(|(_, value)| value.clone()).collect(),
+            diagnostic_secrets: entry
+                .spec
+                .env
+                .iter()
+                .map(|(_, value)| value.clone())
+                .collect(),
         })
     }
 
@@ -171,7 +208,17 @@ impl VmRuntime {
         listener: &UnixListener,
         stages: &mut launch::Stages,
     ) -> Result<(Forwarder, String), RuntimeError> {
-        let Restoring { bundle, entry, image, api, state, memory, channel, gateways, deadline } = restoring;
+        let Restoring {
+            bundle,
+            entry,
+            image,
+            api,
+            state,
+            memory,
+            channel,
+            gateways,
+            deadline,
+        } = restoring;
         while !api.exists() {
             if monitor.exited().map_err(error)?.is_some() || Instant::now() >= *deadline {
                 return Err(error("VM monitor did not open its API for a restore"));
@@ -186,7 +233,9 @@ impl VmRuntime {
         )
         .await?;
         stages.mark("restore");
-        let nonce = self.resume_guest(entry, image, *gateways, listener, monitor, *deadline).await?;
+        let nonce = self
+            .resume_guest(entry, image, *gateways, listener, monitor, *deadline)
+            .await?;
         stages.mark("resume");
         let forwarder = self.forward(bundle, channel, entry, *deadline).await?;
         // A file-only guest's agent binding takes whatever port its forwarder was given.
@@ -213,9 +262,18 @@ impl VmRuntime {
         monitor: &Machine,
         deadline: Instant,
     ) -> Result<String, RuntimeError> {
-        let boot = entry.spec.agent.as_ref().ok_or_else(|| error("VM agent bootstrap is missing"))?;
+        let boot = entry
+            .spec
+            .agent
+            .as_ref()
+            .ok_or_else(|| error("VM agent bootstrap is missing"))?;
         let (key, sandbox, epoch, identity) = match &image.guest {
-            None => (agent::key(&entry.spec)?, boot.sandbox.clone(), boot.epoch, None),
+            None => (
+                agent::key(&entry.spec)?,
+                boot.sandbox.clone(),
+                boot.epoch,
+                None,
+            ),
             Some(source) => (
                 hermitbox_agent::auth::SigningKey::from_encoded(&source.key).map_err(error)?,
                 source.sandbox.clone(),
@@ -229,7 +287,9 @@ impl VmRuntime {
                 }),
             ),
         };
-        let nonce = identity.as_ref().map_or_else(|| image.nonce.clone(), |identity| identity.nonce.clone());
+        let nonce = identity
+            .as_ref()
+            .map_or_else(|| image.nonce.clone(), |identity| identity.nonce.clone());
         let pid = monitor.pid().and_then(|pid| i32::try_from(pid).ok());
         // What the listener saw, for a resume that never came: no connection, or others'.
         let mut others = Vec::new();
@@ -244,9 +304,11 @@ impl VmRuntime {
                 others.push(peer);
             };
             asked = true;
-            let seed = ring::rand::generate::<[u8; vm_sleep::SEED_BYTES]>(&ring::rand::SystemRandom::new())
-                .map_err(|_| error("Host entropy is unavailable"))?
-                .expose();
+            let seed = ring::rand::generate::<[u8; vm_sleep::SEED_BYTES]>(
+                &ring::rand::SystemRandom::new(),
+            )
+            .map_err(|_| error("Host entropy is unavailable"))?
+            .expose();
             let now = crate::clock::now().unix_timestamp_nanos();
             let handed = vm_sleep::Handed { identity, gateways };
             let resume = vm_sleep::fork(&key, &image.nonce, &sandbox, epoch, now, &seed, handed);
@@ -287,7 +349,9 @@ fn unresumed(asked: bool, monitor: Option<i32>, others: &[Option<i32>]) -> Runti
     RuntimeError::Timeout(if asked {
         "VM guest init asked for its resume and did not acknowledge it".into()
     } else {
-        format!("VM guest init did not ask for its resume (monitor {monitor:?}; other peers {others:?})")
+        format!(
+            "VM guest init did not ask for its resume (monitor {monitor:?}; other peers {others:?})"
+        )
     })
 }
 
@@ -295,7 +359,9 @@ fn unresumed(asked: bool, monitor: Option<i32>, others: &[Option<i32>]) -> Runti
 /// class, the very disk the sleep left, and the same memory and CPUs; and, for a guest with a
 /// network, a guest init that takes this wake's gateway ports.
 fn restorable(bundle: &Bundle, entry: &Entry, image: &Image) -> Result<(), RuntimeError> {
-    if image.bootstrap_sha256.is_empty() || image.bootstrap_sha256 != bundle.bootstrap().image_sha256 {
+    if image.bootstrap_sha256.is_empty()
+        || image.bootstrap_sha256 != bundle.bootstrap().image_sha256
+    {
         return Err(RuntimeError::Conflict(
             "This VM's memory has another or unrecorded guest bootstrap; it wakes by booting its disk".into(),
         ));
@@ -308,17 +374,24 @@ fn restorable(bundle: &Bundle, entry: &Entry, image: &Image) -> Result<(), Runti
     }
     if Class::current(&bundle.root().join("bin/firecracker"))? != image.class {
         return Err(RuntimeError::Conflict(
-            "This VM's memory was taken on a host of another class; it wakes by booting its disk".into(),
+            "This VM's memory was taken on a host of another class; it wakes by booting its disk"
+                .into(),
         ));
     }
     if disk::Stamp::current(&entry.spec.data_dir)? != Some(image.disk) {
-        return Err(RuntimeError::Conflict("This VM's disk changed after its memory was taken".into()));
+        return Err(RuntimeError::Conflict(
+            "This VM's disk changed after its memory was taken".into(),
+        ));
     }
     if entry.spec.memory_bytes != image.memory_bytes || entry.spec.nano_cpus != image.nano_cpus {
-        return Err(RuntimeError::Conflict("This VM's memory or CPUs changed after its memory was taken".into()));
+        return Err(RuntimeError::Conflict(
+            "This VM's memory or CPUs changed after its memory was taken".into(),
+        ));
     }
     // A woken guest's redirects must take the new gateways' ports, or its DNS and egress fail.
-    if !entry.spec.internal_network && bundle.bootstrap().metadata.vm_sleep_version < vm_sleep::CONNECTION_VERSION {
+    if !entry.spec.internal_network
+        && bundle.bootstrap().metadata.vm_sleep_version < vm_sleep::CONNECTION_VERSION
+    {
         return Err(RuntimeError::Conflict(
             "This VM bundle's guest init can't reset its connections onto a wake's gateways; a VM with a network wakes by booting its disk"
                 .into(),

@@ -2,7 +2,9 @@
 //! Process-tier PTYs retain portable-pty allocation, resize and I/O. This spawn adapter adds
 //! the child-only descriptor inheritance its CommandBuilder API cannot express. Guest values
 //! enter only the final confined command; no parent descriptor ever becomes inheritable.
-use nix::sys::signal::{SaFlags, SigAction, SigHandler, SigSet, SigmaskHow, Signal, sigaction, sigprocmask};
+use nix::sys::signal::{
+    SaFlags, SigAction, SigHandler, SigSet, SigmaskHow, Signal, sigaction, sigprocmask,
+};
 use std::io;
 use std::os::fd::OwnedFd;
 use std::os::unix::fs::OpenOptionsExt;
@@ -20,7 +22,9 @@ pub(super) fn spawn(
     master: &dyn portable_pty::MasterPty,
     socket: &OwnedFd,
 ) -> io::Result<Box<dyn portable_pty::Child + Send + Sync>> {
-    let path = master.tty_name().ok_or_else(|| io::Error::other("Terminal slave has no kernel path"))?;
+    let path = master
+        .tty_name()
+        .ok_or_else(|| io::Error::other("Terminal slave has no kernel path"))?;
     let slave = std::fs::OpenOptions::new()
         .read(true)
         .write(true)
@@ -42,9 +46,14 @@ pub(super) fn spawn(
     unsafe {
         command.pre_exec(|| {
             let default = SigAction::new(SigHandler::SigDfl, SaFlags::empty(), SigSet::empty());
-            for signal in
-                [Signal::SIGCHLD, Signal::SIGHUP, Signal::SIGINT, Signal::SIGQUIT, Signal::SIGTERM, Signal::SIGALRM]
-            {
+            for signal in [
+                Signal::SIGCHLD,
+                Signal::SIGHUP,
+                Signal::SIGINT,
+                Signal::SIGQUIT,
+                Signal::SIGTERM,
+                Signal::SIGALRM,
+            ] {
                 sigaction(signal, &default)?;
             }
             sigprocmask(SigmaskHow::SIG_SETMASK, Some(&SigSet::empty()), None)?;

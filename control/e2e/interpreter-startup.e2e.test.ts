@@ -26,20 +26,35 @@ test(
         if (!plan) throw new Error('Missing interpreter template')
         await c.sdk.template(plan)
         // Prepare the template before starting the cohort, matching the cached process bundle.
-        box = await c.sdk.sandbox({ template: name, isolation: 'container', units: 4, idle: '10m' })
+        box = await c.sdk.sandbox({
+          template: name,
+          isolation: 'container',
+          units: 4,
+          idle: '10m',
+        })
         await c.route(box.id)
-        const prepared = language === 'python' ? await box.python() : await box.javascript()
+        const prepared =
+          language === 'python' ? await box.python() : await box.javascript()
         expect((await prepared.run('1+1')).text).toBe('2')
         await box.delete()
         box = undefined
         const values: number[] = []
         for (let sample = 0; sample < 30; sample++) {
           const start = performance.now()
-          box = await c.sdk.sandbox({ template: name, isolation: 'container', units: 4, idle: '10m' })
+          box = await c.sdk.sandbox({
+            template: name,
+            isolation: 'container',
+            units: 4,
+            idle: '10m',
+          })
           await c.route(box.id)
           if (language === 'javascript')
-            await box.write('chart.cjs', readFileSync('sdk/typescript/test/fixtures/chart.cjs'))
-          const kernel = language === 'python' ? await box.python() : await box.javascript()
+            await box.write(
+              'chart.cjs',
+              readFileSync('sdk/typescript/test/fixtures/chart.cjs'),
+            )
+          const kernel =
+            language === 'python' ? await box.python() : await box.javascript()
           const image = (
             await kernel.run(
               language === 'python'
@@ -48,7 +63,9 @@ test(
             )
           ).png
           expect(image).toBeDefined()
-          expect([...(image?.subarray(0, 8) ?? [])]).toEqual([137, 80, 78, 71, 13, 10, 26, 10])
+          expect([...(image?.subarray(0, 8) ?? [])]).toEqual([
+            137, 80, 78, 71, 13, 10, 26, 10,
+          ])
           expect(image?.length).toBeGreaterThan(100)
           values.push(performance.now() - start)
           await box.delete()
@@ -60,10 +77,16 @@ test(
       const summary = Object.fromEntries(
         Object.entries(samples).map(([name, values]) => {
           const sorted = [...values].sort((a, b) => a - b)
-          return [name, { n: values.length, p50Ms: sorted[14], p90Ms: sorted[26] }]
+          return [
+            name,
+            { n: values.length, p50Ms: sorted[14], p90Ms: sorted[26] },
+          ]
         }),
       )
-      console.log('Container interpreter create-to-image measurements', JSON.stringify(summary))
+      console.log(
+        'Container interpreter create-to-image measurements',
+        JSON.stringify(summary),
+      )
       if (process.env.HERMITBOX_INTERPRETER_IMAGE_MEASUREMENTS)
         writeFileSync(
           process.env.HERMITBOX_INTERPRETER_IMAGE_MEASUREMENTS,

@@ -28,7 +28,11 @@ test('client credentials stay private and refuse symlinks or public permissions'
 })
 test('installer rejects URL userinfo disguised as a loopback port', async () => {
   const child = Bun.spawn(['sh', 'deploy/install.sh'], {
-    env: { ...process.env, HERMITBOX_RELEASE_BASE_URL: 'http://127.0.0.1:9876@external.invalid/release' },
+    env: {
+      ...process.env,
+      HERMITBOX_RELEASE_BASE_URL:
+        'http://127.0.0.1:9876@external.invalid/release',
+    },
     stdout: 'pipe',
     stderr: 'pipe',
   })
@@ -38,12 +42,15 @@ test('installer rejects URL userinfo disguised as a loopback port', async () => 
     child.exited,
   ])
   expect(code).not.toBe(0)
-  expect(`${stdout}${stderr}`).toContain('Loopback HTTP release URL needs a numeric port')
+  expect(`${stdout}${stderr}`).toContain(
+    'Loopback HTTP release URL needs a numeric port',
+  )
 })
 
 // The installer's last step and the CLI's lookup each run in a process of their own, with only the
 // environment given, as `sudo hermitbox up` and a later `hermitbox run` do.
-const configModule = new URL('../src/client-config.ts', import.meta.url).pathname
+const configModule = new URL('../src/client-config.ts', import.meta.url)
+  .pathname
 const sandboxModule = new URL('../src/sandbox.ts', import.meta.url).pathname
 function runAs(env: Record<string, string>, script: string) {
   const child = Bun.spawnSync([process.execPath, '-e', script], {
@@ -70,24 +77,34 @@ test('the CLI reads the credential the server installer wrote, with and without 
   const xdg = join(home, 'xdg')
   try {
     // No XDG_CONFIG_HOME on either side.
-    expect(install({ HOME: home }, 'plain')).toBe(join(home, '.config/hermitbox/client.json'))
+    expect(install({ HOME: home }, 'plain')).toBe(
+      join(home, '.config/hermitbox/client.json'),
+    )
     expect(cliKey({ HOME: home })).toBe('plain')
     // sudo dropped XDG_CONFIG_HOME, which the user's shell sets: the CLI finds ~/.config's file.
     expect(cliKey({ HOME: home, XDG_CONFIG_HOME: xdg })).toBe('plain')
     // The installer kept XDG_CONFIG_HOME: it writes there, and the CLI prefers that file.
-    expect(install({ HOME: home, XDG_CONFIG_HOME: xdg }, 'xdg')).toBe(join(xdg, 'hermitbox/client.json'))
+    expect(install({ HOME: home, XDG_CONFIG_HOME: xdg }, 'xdg')).toBe(
+      join(xdg, 'hermitbox/client.json'),
+    )
     expect(cliKey({ HOME: home, XDG_CONFIG_HOME: xdg })).toBe('xdg')
     expect(cliKey({ HOME: home })).toBe('plain')
     // A relative XDG_CONFIG_HOME is ignored on both sides, as the XDG specification says.
-    expect(install({ HOME: home, XDG_CONFIG_HOME: 'relative' }, 'relative')).toBe(
-      join(home, '.config/hermitbox/client.json'),
-    )
+    expect(
+      install({ HOME: home, XDG_CONFIG_HOME: 'relative' }, 'relative'),
+    ).toBe(join(home, '.config/hermitbox/client.json'))
     expect(cliKey({ HOME: home, XDG_CONFIG_HOME: 'relative' })).toBe('relative')
     // HERMITBOX_CONFIG names the only file read: a missing one never falls back to another.
     const named = join(home, 'named/client.json')
-    expect(cliKey({ HOME: home, HERMITBOX_CONFIG: named })).toContain('Run hermitbox up')
-    expect(install({ HOME: home, HERMITBOX_CONFIG: named }, 'named')).toBe(named)
-    expect(cliKey({ HOME: home, HERMITBOX_CONFIG: named, XDG_CONFIG_HOME: xdg })).toBe('named')
+    expect(cliKey({ HOME: home, HERMITBOX_CONFIG: named })).toContain(
+      'Run hermitbox up',
+    )
+    expect(install({ HOME: home, HERMITBOX_CONFIG: named }, 'named')).toBe(
+      named,
+    )
+    expect(
+      cliKey({ HOME: home, HERMITBOX_CONFIG: named, XDG_CONFIG_HOME: xdg }),
+    ).toBe('named')
   } finally {
     rmSync(home, { recursive: true, force: true })
   }

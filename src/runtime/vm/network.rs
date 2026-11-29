@@ -42,7 +42,10 @@ pub(super) fn argument(profile: &Value, field: &str) -> Result<String, RuntimeEr
         .as_str()
         .filter(|argument| {
             argument.strip_prefix("--").is_some_and(|name| {
-                !name.is_empty() && name.bytes().all(|byte| byte.is_ascii_lowercase() || byte == b'-')
+                !name.is_empty()
+                    && name
+                        .bytes()
+                        .all(|byte| byte.is_ascii_lowercase() || byte == b'-')
             })
         })
         .map(str::to_owned)
@@ -69,7 +72,10 @@ pub(crate) fn egress(public: bool, tcp: &[u16], udp: &[u16]) -> serde_json::Valu
 
 /// The gateway ports agent/src/vm_firewall.rs lets an ordinary guest reach at the helper's host:
 /// HTTP, TLS and DNS for a hostname policy, DNS alone for an unrestricted guest.
-fn gateway_ports(unrestricted: bool, ports: &crate::runtime::egress::listeners::Ports) -> (Vec<u16>, Vec<u16>) {
+fn gateway_ports(
+    unrestricted: bool,
+    ports: &crate::runtime::egress::listeners::Ports,
+) -> (Vec<u16>, Vec<u16>) {
     if unrestricted {
         (vec![ports.dns], vec![ports.dns])
     } else {
@@ -84,13 +90,21 @@ impl Network {
         capacity: u16,
         deadline: Instant,
     ) -> Result<Self, RuntimeError> {
-        let Paths { launcher, program, boots, lease, socket } = paths;
+        let Paths {
+            launcher,
+            program,
+            boots,
+            lease,
+            socket,
+        } = paths;
         let unrestricted = policy.is_none();
         if socket.is_some_and(|socket| !socket.starts_with(boots) || socket.parent().is_none()) {
             return Err(error("VM packet socket requires a private boot directory"));
         }
         if rustix::process::geteuid().is_root() || capacity == 0 {
-            return Err(error("VM user-mode networking requires an ordinary user and positive capacity"));
+            return Err(error(
+                "VM user-mode networking requires an ordinary user and positive capacity",
+            ));
         }
         let profile = super::packet_profile::load(program, deadline).await?;
         let configuration_argument = argument(&profile, "configurationArgument")?;
@@ -108,9 +122,16 @@ impl Network {
             .map_err(error)?;
         let (ports, gateways) = crate::runtime::egress::listeners::listen(
             Ipv4Addr::LOCALHOST.into(),
-            crate::runtime::egress::listeners::Ports { http: 0, tls: 0, dns: 0 },
+            crate::runtime::egress::listeners::Ports {
+                http: 0,
+                tls: 0,
+                dns: 0,
+            },
             ipnet::IpNet::new(Ipv4Addr::LOCALHOST.into(), u32::BITS as u8).map_err(error)?,
-            policy.map_or(crate::runtime::egress::Policy::Public, crate::runtime::egress::Policy::Names),
+            policy.map_or(
+                crate::runtime::egress::Policy::Public,
+                crate::runtime::egress::Policy::Names,
+            ),
             usize::from(capacity),
         )
         .await
@@ -132,12 +153,18 @@ impl Network {
         let plan = Plan {
             program: program.into(),
             arguments: vec![configuration_argument, config.display().to_string()],
-            directory: socket.parent().ok_or_else(|| error("Missing packet socket directory"))?.into(),
+            directory: socket
+                .parent()
+                .ok_or_else(|| error("Missing packet socket directory"))?
+                .into(),
             lock: lease.into(),
             parent: std::process::id(),
             read,
             write: Vec::new(),
-            role: Role::PacketProxy { socket: socket.clone(), descriptor_argument },
+            role: Role::PacketProxy {
+                socket: socket.clone(),
+                descriptor_argument,
+            },
         };
         let mut command = Command::new(launcher);
         command
@@ -153,7 +180,10 @@ impl Network {
         // From this point a cancelled readiness wait owns asynchronous retirement too.
         let mut network = Self {
             child: Some(child),
-            resources: Some(Resources { gateways, _directory: directory }),
+            resources: Some(Resources {
+                gateways,
+                _directory: directory,
+            }),
             profile,
             ports,
             socket,
@@ -163,27 +193,46 @@ impl Network {
         };
         tokio::time::timeout_at(deadline, network.ready(&plan))
             .await
-            .map_err(|_| RuntimeError::Timeout("VM packet helper readiness exceeded its deadline".into()))??;
+            .map_err(|_| {
+                RuntimeError::Timeout("VM packet helper readiness exceeded its deadline".into())
+            })??;
         Ok(network)
     }
 
     async fn ready(&mut self, plan: &Plan) -> Result<(), RuntimeError> {
-        let child = self.child.as_mut().ok_or_else(|| error("VM packet helper has retired"))?;
-        let mut input = child.stdin.take().ok_or_else(|| error("Missing packet helper launch pipe"))?;
-        input.write_all(&serde_json::to_vec(plan).map_err(error)?).await.map_err(error)?;
+        let child = self
+            .child
+            .as_mut()
+            .ok_or_else(|| error("VM packet helper has retired"))?;
+        let mut input = child
+            .stdin
+            .take()
+            .ok_or_else(|| error("Missing packet helper launch pipe"))?;
+        input
+            .write_all(&serde_json::to_vec(plan).map_err(error)?)
+            .await
+            .map_err(error)?;
         input.shutdown().await.map_err(error)?;
         drop(input);
-        let output = child.stdout.take().ok_or_else(|| error("Missing packet helper readiness pipe"))?;
-        if super::packet_profile::read(output, hermitbox_agent::contract::MAX_REQUEST_BYTES).await? != self.profile
+        let output = child
+            .stdout
+            .take()
+            .ok_or_else(|| error("Missing packet helper readiness pipe"))?;
+        if super::packet_profile::read(output, hermitbox_agent::contract::MAX_REQUEST_BYTES).await?
+            != self.profile
             || child.try_wait().map_err(error)?.is_some()
         {
-            return Err(error("VM packet helper readiness differs from its executable metadata"));
+            return Err(error(
+                "VM packet helper readiness differs from its executable metadata",
+            ));
         }
         Ok(())
     }
 
     pub(super) fn activity(&self) -> Option<Snapshot> {
-        self.resources.as_ref().map(|resources| resources.gateways.activity())
+        self.resources
+            .as_ref()
+            .map(|resources| resources.gateways.activity())
     }
     pub fn socket(&self) -> &Path {
         &self.socket
@@ -199,14 +248,19 @@ impl Network {
         super::packet_profile::guest(&self.profile, &self.ports, self.unrestricted)
     }
     pub fn exited(&mut self) -> io::Result<Option<ExitStatus>> {
-        self.child.as_mut().ok_or_else(|| io::Error::other("VM packet helper has retired"))?.try_wait()
+        self.child
+            .as_mut()
+            .ok_or_else(|| io::Error::other("VM packet helper has retired"))?
+            .try_wait()
     }
 
     /// The cleanup task owns both resources even when its caller cancels this wait.
     pub async fn stop(&mut self) -> io::Result<()> {
         self.retire();
-        let retirement =
-            self.retirement.as_mut().ok_or_else(|| io::Error::other("Missing packet helper retirement"))?;
+        let retirement = self
+            .retirement
+            .as_mut()
+            .ok_or_else(|| io::Error::other("Missing packet helper retirement"))?;
         retirement
             .wait_for(Option::is_some)
             .await
@@ -217,7 +271,9 @@ impl Network {
             .map_err(io::Error::other)
     }
     fn retire(&mut self) {
-        let Some(mut child) = self.child.take() else { return };
+        let Some(mut child) = self.child.take() else {
+            return;
+        };
         let resources = self.resources.take();
         let (finished, observation) = tokio::sync::watch::channel(None);
         self.retirement = Some(observation);

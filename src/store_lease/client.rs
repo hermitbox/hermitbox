@@ -16,8 +16,13 @@ pub(crate) const MARGIN_MS: u64 = STORE_LEASE_MARGIN_SECONDS * 1000;
 const CALL: Duration = Duration::from_secs(3);
 const MAX_OBJECT: usize = 4096;
 pub(crate) fn deadline(start: u64, expires: u64, store_now: u64) -> Result<u64, String> {
-    let remaining = expires.checked_sub(store_now).filter(|n| *n > MARGIN_MS).ok_or("Store lease expired")?;
-    start.checked_add(remaining - MARGIN_MS).ok_or_else(|| "Store lease deadline overflow".into())
+    let remaining = expires
+        .checked_sub(store_now)
+        .filter(|n| *n > MARGIN_MS)
+        .ok_or("Store lease expired")?;
+    start
+        .checked_add(remaining - MARGIN_MS)
+        .ok_or_else(|| "Store lease deadline overflow".into())
 }
 pub(crate) async fn renew(
     id: &str,
@@ -65,16 +70,27 @@ async fn renew_at(
         {
             return Err("Cached lease authority refused".into());
         }
-        let date = response.headers().get(DATE).and_then(|h| h.to_str().ok()).ok_or("Store lease has no Date")?;
+        let date = response
+            .headers()
+            .get(DATE)
+            .and_then(|h| h.to_str().ok())
+            .ok_or("Store lease has no Date")?;
         let now = httpdate::parse_http_date(date)
             .map_err(|_| "Store Date invalid")?
             .duration_since(UNIX_EPOCH)
             .map_err(|_| "Store Date before epoch")?
             .as_millis() as u64;
-        let etag =
-            response.headers().get(ETAG).and_then(|h| h.to_str().ok()).ok_or("Store lease has no ETag")?.to_owned();
-        let body = http::read_body(response, MAX_OBJECT).await.map_err(|_| "Store lease body failed")?;
-        let mut object: StoreLeaseObject = serde_json::from_slice(&body).map_err(|_| "Store lease object invalid")?;
+        let etag = response
+            .headers()
+            .get(ETAG)
+            .and_then(|h| h.to_str().ok())
+            .ok_or("Store lease has no ETag")?
+            .to_owned();
+        let body = http::read_body(response, MAX_OBJECT)
+            .await
+            .map_err(|_| "Store lease body failed")?;
+        let mut object: StoreLeaseObject =
+            serde_json::from_slice(&body).map_err(|_| "Store lease object invalid")?;
         if object.session != grant.session
             || object.version != 1
             || object.workload != id
@@ -84,17 +100,27 @@ async fn renew_at(
         {
             return Err("Store lease ownership changed".into());
         }
-        let old =
-            deadline(start, object.expires_at_ms.min(now.saturating_add(grant.seconds.saturating_mul(1000))), now)?;
+        let old = deadline(
+            start,
+            object
+                .expires_at_ms
+                .min(now.saturating_add(grant.seconds.saturating_mul(1000))),
+            now,
+        )?;
         if !write {
             return Ok(old);
         }
-        object.expires_at_ms = now.checked_add(grant.seconds.saturating_mul(1000)).ok_or("Store expiry overflow")?;
+        object.expires_at_ms = now
+            .checked_add(grant.seconds.saturating_mul(1000))
+            .ok_or("Store expiry overflow")?;
         let body = serde_json::to_vec(&object).map_err(|_| "Store lease serialization failed")?;
         let response = http::send(
             Method::PUT,
             &grant.write_url,
-            &[(IF_MATCH.as_str(), etag), (CONTENT_TYPE.as_str(), "application/json".into())],
+            &[
+                (IF_MATCH.as_str(), etag),
+                (CONTENT_TYPE.as_str(), "application/json".into()),
+            ],
             http::full(body),
             tls,
             CALL,
@@ -117,7 +143,9 @@ async fn renew_at(
         }
         let deadline = deadline(
             start,
-            object.expires_at_ms.min(written_at.saturating_add(grant.seconds.saturating_mul(1000))),
+            object
+                .expires_at_ms
+                .min(written_at.saturating_add(grant.seconds.saturating_mul(1000))),
             written_at,
         )?;
         let _ = http::read_body(response, MAX_OBJECT).await;
@@ -126,7 +154,9 @@ async fn renew_at(
         }
         Ok(deadline)
     };
-    tokio::time::timeout(CALL, exchange).await.map_err(|_| "Store lease request timed out".to_owned())?
+    tokio::time::timeout(CALL, exchange)
+        .await
+        .map_err(|_| "Store lease request timed out".to_owned())?
 }
 #[cfg(test)]
 mod tests {
@@ -160,7 +190,13 @@ mod exchange_tests {
             return StatusCode::SERVICE_UNAVAILABLE.into_response();
         }
         let now = std::time::SystemTime::now() + Duration::from_secs(600);
-        ([(DATE, httpdate::fmt_http_date(now)), (ETAG, "\"etag\"".into())], Json(store.object.lock().unwrap().clone()))
+        (
+            [
+                (DATE, httpdate::fmt_http_date(now)),
+                (ETAG, "\"etag\"".into()),
+            ],
+            Json(store.object.lock().unwrap().clone()),
+        )
             .into_response()
     }
     async fn write(
@@ -175,14 +211,21 @@ mod exchange_tests {
             return StatusCode::PRECONDITION_FAILED.into_response();
         }
         *store.object.lock().unwrap() = object;
-        ([(DATE, httpdate::fmt_http_date(std::time::SystemTime::now() + Duration::from_mins(10)))], StatusCode::OK)
+        (
+            [(
+                DATE,
+                httpdate::fmt_http_date(std::time::SystemTime::now() + Duration::from_mins(10)),
+            )],
+            StatusCode::OK,
+        )
             .into_response()
     }
     #[tokio::test]
     async fn store_time_skew_cas_refusal_and_cut_never_grant_extra_time() {
-        let now =
-            (std::time::SystemTime::now() + Duration::from_secs(600)).duration_since(UNIX_EPOCH).unwrap().as_millis()
-                as u64;
+        let now = (std::time::SystemTime::now() + Duration::from_secs(600))
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_millis() as u64;
         let store = Store {
             object: Arc::new(Mutex::new(StoreLeaseObject {
                 session: "session".into(),
@@ -197,8 +240,13 @@ mod exchange_tests {
             cut: Arc::new(AtomicBool::new(false)),
         };
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let url = format!("http://{}/lease?secret-do-not-log", listener.local_addr().unwrap());
-        let router = Router::new().route("/lease", get(read).put(write)).with_state(store.clone());
+        let url = format!(
+            "http://{}/lease?secret-do-not-log",
+            listener.local_addr().unwrap()
+        );
+        let router = Router::new()
+            .route("/lease", get(read).put(write))
+            .with_state(store.clone());
         let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
         let grant = StoreLeaseGrant {
             session: "session".into(),
@@ -209,7 +257,9 @@ mod exchange_tests {
             renew_seconds: 10,
         };
         let start = boot_ms().unwrap();
-        let until = renew_at(start, "one", 1, "node", &grant, true).await.unwrap();
+        let until = renew_at(start, "one", 1, "node", &grant, true)
+            .await
+            .unwrap();
         assert!(until > start && until <= start + 30_000 - MARGIN_MS);
         assert!(!format!("{grant:?}").contains("secret-do-not-log"));
         store.object.lock().unwrap().session = "another-daemon".into();

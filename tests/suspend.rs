@@ -43,7 +43,10 @@ fn upgraded() -> WorkloadSpec {
 /// `w`, made from `sleepy`, running and then suspended.
 async fn suspended(extra: &str) -> support::Fixture {
     let f = fixture(extra).await;
-    f.manager.ensure(id("w"), sleepy(), Precondition::None, None).await.unwrap();
+    f.manager
+        .ensure(id("w"), sleepy(), Precondition::None, None)
+        .await
+        .unwrap();
     f.manager.start(id("w"), None).await.unwrap();
     let r = f.manager.suspend(id("w"), None).await.unwrap();
     assert!(r.changed);
@@ -58,20 +61,33 @@ fn digest(spec: &WorkloadSpec) -> String {
 #[tokio::test]
 async fn a_suspended_workload_resumes_from_memory_as_the_same_process() {
     let f = fixture("").await;
-    f.manager.ensure(id("w"), sleepy(), Precondition::None, None).await.unwrap();
+    f.manager
+        .ensure(id("w"), sleepy(), Precondition::None, None)
+        .await
+        .unwrap();
     let before = f.manager.start(id("w"), None).await.unwrap().workload;
     let r = f.manager.suspend(id("w"), None).await.unwrap();
     assert!(r.changed && r.resumed.is_none());
     assert_eq!(r.workload.state, WorkloadState::Suspended);
-    assert_eq!(f.fake.container(NAME).unwrap().status, ContainerStatus::Paused, "frozen, not stopped");
+    assert_eq!(
+        f.fake.container(NAME).unwrap().status,
+        ContainerStatus::Paused,
+        "frozen, not stopped"
+    );
     let again = f.manager.suspend(id("w"), None).await.unwrap();
     assert!(!again.changed, "a repeat is a no-op");
     let r = f.manager.start(id("w"), None).await.unwrap();
     assert!(r.changed);
     assert_eq!(r.resumed, Some(true));
     assert_eq!(r.workload.state, WorkloadState::Running);
-    assert_eq!(r.workload.locate.container_id, before.locate.container_id, "the same container");
-    assert_eq!(r.workload.started_at, before.started_at, "never started again, only thawed");
+    assert_eq!(
+        r.workload.locate.container_id, before.locate.container_id,
+        "the same container"
+    );
+    assert_eq!(
+        r.workload.started_at, before.started_at,
+        "never started again, only thawed"
+    );
     assert_eq!(f.fake.count_calls("start "), 1);
     // Running again: a start is the no-op it always was, and says nothing about resuming.
     let r = f.manager.start(id("w"), None).await.unwrap();
@@ -81,10 +97,25 @@ async fn a_suspended_workload_resumes_from_memory_as_the_same_process() {
 #[tokio::test]
 async fn only_a_running_workload_can_be_suspended() {
     let f = fixture("").await;
-    f.manager.ensure(id("w"), sleepy(), Precondition::None, None).await.unwrap();
+    f.manager
+        .ensure(id("w"), sleepy(), Precondition::None, None)
+        .await
+        .unwrap();
     let refused = f.manager.suspend(id("w"), None).await.unwrap_err();
-    assert!(matches!(refused, NodeError::Conflict { code: ConflictCode::NotRunning, .. }), "{refused:?}");
-    assert!(matches!(f.manager.suspend(id("nope"), None).await, Err(NodeError::NotFound(_))));
+    assert!(
+        matches!(
+            refused,
+            NodeError::Conflict {
+                code: ConflictCode::NotRunning,
+                ..
+            }
+        ),
+        "{refused:?}"
+    );
+    assert!(matches!(
+        f.manager.suspend(id("nope"), None).await,
+        Err(NodeError::NotFound(_))
+    ));
 }
 
 #[tokio::test]
@@ -97,7 +128,10 @@ async fn a_resume_that_hangs_is_killed_and_started_afresh_on_its_data() {
     assert_eq!(r.resumed, Some(false), "it didn't come back from memory");
     assert_eq!(r.workload.state, WorkloadState::Running);
     assert_ne!(r.workload.started_at, frozen_since, "a new run");
-    assert_eq!(r.workload.restart_count, 0, "the kill was hermitboxd's, not a failure");
+    assert_eq!(
+        r.workload.restart_count, 0,
+        "the kill was hermitboxd's, not a failure"
+    );
     assert_eq!(f.fake.count_calls("kill "), 1);
     assert_eq!(f.fake.count_calls("start "), 2);
 }
@@ -105,11 +139,23 @@ async fn a_resume_that_hangs_is_killed_and_started_afresh_on_its_data() {
 #[tokio::test]
 async fn a_spec_sent_while_it_sleeps_waits_for_its_next_boot() {
     let f = suspended("").await;
-    let r = f.manager.ensure(id("w"), upgraded(), Precondition::None, None).await.unwrap();
+    let r = f
+        .manager
+        .ensure(id("w"), upgraded(), Precondition::None, None)
+        .await
+        .unwrap();
     assert_eq!(r.outcome, EnsureOutcome::Deferred);
     assert!(!r.restarted);
-    assert_eq!(r.workload.state, WorkloadState::Suspended, "still asleep, memory kept");
-    assert_eq!(r.workload.spec_digest, digest(&sleepy()), "what runs is unchanged");
+    assert_eq!(
+        r.workload.state,
+        WorkloadState::Suspended,
+        "still asleep, memory kept"
+    );
+    assert_eq!(
+        r.workload.spec_digest,
+        digest(&sleepy()),
+        "what runs is unchanged"
+    );
     assert_eq!(r.workload.pending_spec_digest, Some(digest(&upgraded())));
     assert_eq!(f.fake.count_calls("create "), 1, "nothing made yet");
     // A resume wakes what is in memory; the deferred spec still waits.
@@ -133,7 +179,10 @@ async fn a_spec_sent_while_it_sleeps_waits_for_its_next_boot() {
 #[tokio::test]
 async fn a_cold_start_after_a_hung_resume_boots_the_deferred_spec() {
     let f = suspended(QUICK_RESUME).await;
-    f.manager.ensure(id("w"), upgraded(), Precondition::None, None).await.unwrap();
+    f.manager
+        .ensure(id("w"), upgraded(), Precondition::None, None)
+        .await
+        .unwrap();
     f.fake.hang_unpause.store(true, Ordering::SeqCst);
     let r = f.manager.start(id("w"), None).await.unwrap();
     assert_eq!(r.resumed, Some(false));
@@ -147,7 +196,11 @@ async fn any_other_spec_replaces_a_sleeping_workload_as_it_always_did() {
     let f = suspended("").await;
     // No resumesOn, as a control plane that never suspends sends it.
     let plain = spec_with(|v| v["env"]["VERSION"] = "1.21.9".into());
-    let r = f.manager.ensure(id("w"), plain.clone(), Precondition::None, None).await.unwrap();
+    let r = f
+        .manager
+        .ensure(id("w"), plain.clone(), Precondition::None, None)
+        .await
+        .unwrap();
     assert_eq!(r.outcome, EnsureOutcome::Replaced);
     assert!(!r.restarted, "what it kept in memory can't come over");
     assert_eq!(r.workload.state, WorkloadState::Created);
@@ -159,12 +212,23 @@ async fn any_other_spec_replaces_a_sleeping_workload_as_it_always_did() {
         v["resumesOn"] = "1.22".into();
         v["env"]["VERSION"] = "1.22".into();
     });
-    let r = f.manager.ensure(id("w"), other, Precondition::None, None).await.unwrap();
+    let r = f
+        .manager
+        .ensure(id("w"), other, Precondition::None, None)
+        .await
+        .unwrap();
     assert_eq!(r.outcome, EnsureOutcome::Replaced);
     // The spec it runs again changes nothing, and drops a deferred one.
     let f = suspended("").await;
-    f.manager.ensure(id("w"), upgraded(), Precondition::None, None).await.unwrap();
-    let r = f.manager.ensure(id("w"), sleepy(), Precondition::None, None).await.unwrap();
+    f.manager
+        .ensure(id("w"), upgraded(), Precondition::None, None)
+        .await
+        .unwrap();
+    let r = f
+        .manager
+        .ensure(id("w"), sleepy(), Precondition::None, None)
+        .await
+        .unwrap();
     assert_eq!(r.outcome, EnsureOutcome::Unchanged);
     assert_eq!(r.workload.state, WorkloadState::Suspended);
     assert_eq!(r.workload.pending_spec_digest, None);
@@ -177,7 +241,14 @@ async fn stop_kill_fence_and_delete_each_reach_a_suspended_copy() {
     assert!(r.changed && !r.forced);
     assert_eq!(r.workload.state, WorkloadState::Stopped);
     // Started again it is a plain start, not a resume.
-    assert!(f.manager.start(id("w"), None).await.unwrap().resumed.is_none());
+    assert!(
+        f.manager
+            .start(id("w"), None)
+            .await
+            .unwrap()
+            .resumed
+            .is_none()
+    );
 
     let f = suspended("").await;
     let r = f.manager.kill(id("w"), None).await.unwrap();
@@ -185,21 +256,41 @@ async fn stop_kill_fence_and_delete_each_reach_a_suspended_copy() {
     assert_eq!(r.workload.state, WorkloadState::Stopped);
 
     let f = fixture("").await;
-    f.manager.ensure(id("w"), sleepy(), Precondition::None, Some(1)).await.unwrap();
+    f.manager
+        .ensure(id("w"), sleepy(), Precondition::None, Some(1))
+        .await
+        .unwrap();
     f.manager.start(id("w"), Some(1)).await.unwrap();
     f.manager.suspend(id("w"), Some(1)).await.unwrap();
     let r = f.manager.fence(id("w"), 2).await.unwrap();
     assert!(r.changed && r.stopped);
     assert_eq!(r.workload.state, WorkloadState::Fenced);
-    assert!(f.manager.start(id("w"), Some(1)).await.is_err(), "never started again");
+    assert!(
+        f.manager.start(id("w"), Some(1)).await.is_err(),
+        "never started again"
+    );
 
     let f = suspended("").await;
-    let r = f.manager.delete(id("w"), DataDisposition::Keep, None, None).await.unwrap();
+    let r = f
+        .manager
+        .delete(id("w"), DataDisposition::Keep, None, None)
+        .await
+        .unwrap();
     assert!(r.removed_container);
-    assert_eq!(f.fake.count_calls("stop "), 1, "a graceful stop first, so it saved");
-    assert_eq!(f.manager.view(&id("w")).unwrap().state, WorkloadState::Retained);
+    assert_eq!(
+        f.fake.count_calls("stop "),
+        1,
+        "a graceful stop first, so it saved"
+    );
+    assert_eq!(
+        f.manager.view(&id("w")).unwrap().state,
+        WorkloadState::Retained
+    );
     // Brought back, it starts as a new workload would.
-    f.manager.ensure(id("w"), sleepy(), Precondition::None, None).await.unwrap();
+    f.manager
+        .ensure(id("w"), sleepy(), Precondition::None, None)
+        .await
+        .unwrap();
     let r = f.manager.start(id("w"), None).await.unwrap();
     assert!(r.resumed.is_none());
     assert_eq!(r.workload.state, WorkloadState::Running);
@@ -210,7 +301,14 @@ fn daemon(dir: &Path, fake: &Arc<FakeRuntime>, boot: &str) -> Arc<Manager> {
     let config = support::config(dir, "");
     let store = Store::open(&config.state_dir).unwrap();
     let probe: hermitboxd::ports::Probe = Arc::new(|_, _| true);
-    Manager::with_boot(Arc::new(config), fake.clone(), store, Arc::new(Metrics::new()), probe, Some(boot.into()))
+    Manager::with_boot(
+        Arc::new(config),
+        fake.clone(),
+        store,
+        Arc::new(Metrics::new()),
+        probe,
+        Some(boot.into()),
+    )
 }
 
 #[tokio::test]
@@ -219,10 +317,16 @@ async fn a_restart_of_the_host_ends_the_sleep_and_resumes_nothing() {
     let fake = Arc::new(FakeRuntime::new());
     let first = daemon(dir.path(), &fake, "boot-1");
     first.reconcile(Records::FromDisk).await;
-    first.ensure(id("w"), sleepy(), Precondition::None, None).await.unwrap();
+    first
+        .ensure(id("w"), sleepy(), Precondition::None, None)
+        .await
+        .unwrap();
     first.start(id("w"), None).await.unwrap();
     first.suspend(id("w"), None).await.unwrap();
-    first.ensure(id("w"), upgraded(), Precondition::None, None).await.unwrap();
+    first
+        .ensure(id("w"), upgraded(), Precondition::None, None)
+        .await
+        .unwrap();
     // hermitboxd alone restarts: it still knows the workload sleeps, and what waits for its boot.
     let again = daemon(dir.path(), &fake, "boot-1");
     again.reconcile(Records::FromDisk).await;
@@ -236,14 +340,24 @@ async fn a_restart_of_the_host_ends_the_sleep_and_resumes_nothing() {
     tokio::spawn(second.clone().restart_supervisor(CancellationToken::new()));
     tokio::time::sleep(Duration::from_secs(1)).await;
     let view = second.view(&id("w")).unwrap();
-    assert_eq!(view.state, WorkloadState::Stopped, "not crashed, not restarting");
+    assert_eq!(
+        view.state,
+        WorkloadState::Stopped,
+        "not crashed, not restarting"
+    );
     assert_eq!(fake.count_calls("start "), 1, "never resumed by itself");
     // A start boots the deferred spec, with the secret the old container ran with.
     let r = second.start(id("w"), None).await.unwrap();
     assert!(r.resumed.is_none(), "a start of a stopped workload");
     assert_eq!(r.workload.state, WorkloadState::Running);
     assert_eq!(r.workload.spec_digest, digest(&upgraded()));
-    assert!(fake.container(NAME).unwrap().spec.env.contains(&("APP_TOKEN".into(), "first-secret".into())));
+    assert!(
+        fake.container(NAME)
+            .unwrap()
+            .spec
+            .env
+            .contains(&("APP_TOKEN".into(), "first-secret".into()))
+    );
 }
 
 #[tokio::test]
@@ -253,18 +367,40 @@ async fn a_deferred_spec_the_hosts_policy_no_longer_admits_never_boots() {
         v["resumesOn"] = "1.21.8".into();
         v["image"] = "ghcr.io/example/http-app:1.0".into();
     });
-    let r = f.manager.ensure(id("w"), other_image.clone(), Precondition::None, None).await.unwrap();
+    let r = f
+        .manager
+        .ensure(id("w"), other_image.clone(), Precondition::None, None)
+        .await
+        .unwrap();
     assert_eq!(r.outcome, EnsureOutcome::Deferred);
     // hermitboxd restarts with that image's prefix taken out of its allowed images.
-    let again = support::manager_on(f.dir.path(), f.fake.clone(), "[workloads]\nallowed_images = [\"alpine:\"]\n");
+    let again = support::manager_on(
+        f.dir.path(),
+        f.fake.clone(),
+        "[workloads]\nallowed_images = [\"alpine:\"]\n",
+    );
     assert!(again.reconcile(Records::FromDisk).await.error.is_none());
-    assert_eq!(again.view(&id("w")).unwrap().pending_spec_digest, Some(digest(&other_image)));
+    assert_eq!(
+        again.view(&id("w")).unwrap().pending_spec_digest,
+        Some(digest(&other_image))
+    );
     again.stop(id("w"), None, None).await.unwrap();
     let r = again.start(id("w"), None).await.unwrap();
     assert_eq!(r.workload.state, WorkloadState::Running);
-    assert_eq!(r.workload.spec_digest, digest(&sleepy()), "what it had boots instead");
-    assert_eq!(r.workload.pending_spec_digest, None, "the deferred spec is dropped");
-    assert_eq!(f.fake.count_calls("create "), 1, "no container made from it: the old one starts again");
+    assert_eq!(
+        r.workload.spec_digest,
+        digest(&sleepy()),
+        "what it had boots instead"
+    );
+    assert_eq!(
+        r.workload.pending_spec_digest, None,
+        "the deferred spec is dropped"
+    );
+    assert_eq!(
+        f.fake.count_calls("create "),
+        1,
+        "no container made from it: the old one starts again"
+    );
 }
 
 #[tokio::test]
@@ -273,27 +409,61 @@ async fn over_http_suspend_takes_the_epoch_and_old_answers_stay_as_they_were() {
     let pki = pki(f.dir.path());
     let server = serve(f.manager.clone()).await;
     let me = client(&pki.ca, CLIENT);
-    let call = async |method: &str, path: &str, headers: &[(&str, &str)], body: Option<serde_json::Value>| {
+    let call = async |method: &str,
+                      path: &str,
+                      headers: &[(&str, &str)],
+                      body: Option<serde_json::Value>| {
         let body = body.map(|b| serde_json::to_vec(&b).unwrap());
-        request(server.addr, &pki.ca.pem, Some(&me), method, path, headers, body).await.expect("request")
+        request(
+            server.addr,
+            &pki.ca.pem,
+            Some(&me),
+            method,
+            path,
+            headers,
+            body,
+        )
+        .await
+        .expect("request")
     };
     let epoch = [("blocklyd-epoch", "3")];
     let r = call("PUT", "/v1/workloads/w", &epoch, Some(support::spec_json())).await;
     assert_eq!(r.status, StatusCode::CREATED);
-    assert!(r.json()["workload"].get("pendingSpecDigest").is_none(), "absent unless something waits");
+    assert!(
+        r.json()["workload"].get("pendingSpecDigest").is_none(),
+        "absent unless something waits"
+    );
     let r = call("POST", "/v1/workloads/w/suspend", &epoch, None).await;
     assert_eq!(r.status, StatusCode::CONFLICT);
     assert_eq!(r.code(), "not_running");
     let r = call("POST", "/v1/workloads/w/start", &epoch, None).await;
-    assert!(r.json().get("resumed").is_none(), "absent on a start that resumes nothing");
-    let r = call("POST", "/v1/workloads/w/suspend", &[("blocklyd-epoch", "2")], None).await;
-    assert_eq!(r.status, StatusCode::CONFLICT, "an older epoch acts on nothing");
+    assert!(
+        r.json().get("resumed").is_none(),
+        "absent on a start that resumes nothing"
+    );
+    let r = call(
+        "POST",
+        "/v1/workloads/w/suspend",
+        &[("blocklyd-epoch", "2")],
+        None,
+    )
+    .await;
+    assert_eq!(
+        r.status,
+        StatusCode::CONFLICT,
+        "an older epoch acts on nothing"
+    );
     let r = call("POST", "/v1/workloads/w/suspend", &epoch, None).await;
     assert_eq!(r.status, StatusCode::OK);
     assert_eq!(r.json()["workload"]["state"], "suspended");
     let r = call("POST", "/v1/workloads/w/start", &epoch, None).await;
     assert_eq!(r.json()["resumed"], true);
     let r = call("GET", "/v1/health", &[], None).await;
-    assert!(r.json()["features"].as_array().unwrap().contains(&"suspend".into()));
+    assert!(
+        r.json()["features"]
+            .as_array()
+            .unwrap()
+            .contains(&"suspend".into())
+    );
     server.cancel.cancel();
 }

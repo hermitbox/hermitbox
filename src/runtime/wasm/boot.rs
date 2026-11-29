@@ -3,9 +3,9 @@
 //! persistent content directory enters the guest as its data mount. Runtime records stay outside.
 
 use agentos_client::{
-    AgentOsConfig, AgentOsLimits, AgentOsSidecarConfig, JsRuntimeLimits, MountConfig, MountPlugin, PackageRef,
-    PatternPermissions, PermissionMode, Permissions, PythonLimits, ResourceLimits, RootFilesystemConfig,
-    RootFilesystemKind, WasmLimits,
+    AgentOsConfig, AgentOsLimits, AgentOsSidecarConfig, JsRuntimeLimits, MountConfig, MountPlugin,
+    PackageRef, PatternPermissions, PermissionMode, Permissions, PythonLimits, ResourceLimits,
+    RootFilesystemConfig, RootFilesystemKind, WasmLimits,
 };
 use ring::digest::{Context, SHA256};
 use serde::Deserialize;
@@ -48,7 +48,13 @@ pub(super) fn binary(root: &Path) -> PathBuf {
 
 pub(super) fn verify(path: &Path, expected: &str) -> Result<(), RuntimeError> {
     use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
-    for parent in path.ancestors().skip(1).collect::<Vec<_>>().into_iter().rev() {
+    for parent in path
+        .ancestors()
+        .skip(1)
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+    {
         let metadata = std::fs::symlink_metadata(parent).map_err(super::error)?;
         let sticky_root = metadata.uid() == 0 && metadata.mode() & libc::S_ISVTX != 0;
         if !metadata.is_dir()
@@ -58,8 +64,11 @@ pub(super) fn verify(path: &Path, expected: &str) -> Result<(), RuntimeError> {
             return Err(super::error("Unsafe agentOS distribution ancestor"));
         }
     }
-    let mut file =
-        std::fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW).open(path).map_err(super::error)?;
+    let mut file = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW)
+        .open(path)
+        .map_err(super::error)?;
     let metadata = file.metadata().map_err(super::error)?;
     if !metadata.is_file()
         || crate::runtime::peers::file_writable_by_peers(&file, &metadata)
@@ -84,7 +93,8 @@ pub(super) fn verify(path: &Path, expected: &str) -> Result<(), RuntimeError> {
 }
 
 pub(super) fn package_path(root: &Path, name: &str) -> PathBuf {
-    root.join("agentos-core/dist/default-software").join(format!("{name}.aospkg"))
+    root.join("agentos-core/dist/default-software")
+        .join(format!("{name}.aospkg"))
 }
 
 pub(super) fn options(
@@ -97,11 +107,15 @@ pub(super) fn options(
     let distribution = distribution()?;
     let mut options = AgentOsConfig {
         sidecar_binary_path: Some(launcher.to_string_lossy().into_owned()),
-        sidecar: Some(AgentOsSidecarConfig::Shared { pool: Some(pool.into()) }),
+        sidecar: Some(AgentOsSidecarConfig::Shared {
+            pool: Some(pool.into()),
+        }),
         packages: distribution
             .default_packages
             .iter()
-            .map(|p| PackageRef { path: package_path(root, &p.name).to_string_lossy().into_owned() })
+            .map(|p| PackageRef {
+                path: package_path(root, &p.name).to_string_lossy().into_owned(),
+            })
             .collect(),
         permissions: Some(Permissions {
             network: Some(PatternPermissions::Mode(PermissionMode::Deny)),
@@ -116,7 +130,11 @@ pub(super) fn options(
     Ok(options)
 }
 
-fn workload_options(options: &mut AgentOsConfig, spec: &ContainerSpec, owner: (u32, u32)) -> Result<(), RuntimeError> {
+fn workload_options(
+    options: &mut AgentOsConfig,
+    spec: &ContainerSpec,
+    owner: (u32, u32),
+) -> Result<(), RuntimeError> {
     options.user = Some(
         serde_json::from_value(serde_json::json!({
             "uid": owner.0, "gid": owner.1, "euid": owner.0, "egid": owner.1
@@ -131,7 +149,10 @@ fn workload_options(options: &mut AgentOsConfig, spec: &ContainerSpec, owner: (u
     );
     options.root_filesystem = RootFilesystemConfig {
         kind: RootFilesystemKind::Native,
-        native_plugin: Some(MountPlugin { id: "chunked_sqlite".into(), config: None }),
+        native_plugin: Some(MountPlugin {
+            id: "chunked_sqlite".into(),
+            config: None,
+        }),
         ..Default::default()
     };
     options.mounts.push(MountConfig::Native {
@@ -146,34 +167,60 @@ fn workload_options(options: &mut AgentOsConfig, spec: &ContainerSpec, owner: (u
         guest_fstype: None,
         read_only: false,
     });
-    options.permissions.as_mut().expect("host policy exists").network =
-        Some(PatternPermissions::Mode(if spec.internal_network {
-            PermissionMode::Deny
-        } else {
-            PermissionMode::Allow
-        }));
+    options
+        .permissions
+        .as_mut()
+        .expect("host policy exists")
+        .network = Some(PatternPermissions::Mode(if spec.internal_network {
+        PermissionMode::Deny
+    } else {
+        PermissionMode::Allow
+    }));
     let memory_mb = u64::try_from(spec.memory_bytes.max(0)).map_err(super::error)? / (1024 * 1024);
     options.limits = Some(AgentOsLimits {
         resources: Some(ResourceLimits {
             max_processes: Some(u64::try_from(spec.pids_limit).map_err(super::error)?),
             ..Default::default()
         }),
-        js_runtime: Some(JsRuntimeLimits { v8_heap_limit_mb: Some(memory_mb), ..Default::default() }),
-        python: Some(PythonLimits { max_old_space_mb: Some(memory_mb), ..Default::default() }),
-        wasm: Some(WasmLimits { runner_heap_limit_mb: Some(memory_mb), ..Default::default() }),
+        js_runtime: Some(JsRuntimeLimits {
+            v8_heap_limit_mb: Some(memory_mb),
+            ..Default::default()
+        }),
+        python: Some(PythonLimits {
+            max_old_space_mb: Some(memory_mb),
+            ..Default::default()
+        }),
+        wasm: Some(WasmLimits {
+            runner_heap_limit_mb: Some(memory_mb),
+            ..Default::default()
+        }),
         ..Default::default()
     });
     Ok(())
 }
 
-pub(super) async fn packages(options: &mut AgentOsConfig, root: &Path, names: &[String]) -> Result<(), RuntimeError> {
+pub(super) async fn packages(
+    options: &mut AgentOsConfig,
+    root: &Path,
+    names: &[String],
+) -> Result<(), RuntimeError> {
     let distribution = distribution()?;
     for name in names {
-        if distribution.default_packages.iter().any(|package| package.name == *name) {
+        if distribution
+            .default_packages
+            .iter()
+            .any(|package| package.name == *name)
+        {
             continue;
         }
-        if let Some(package) = distribution.optional_packages.iter().find(|package| package.name == *name) {
-            let path = root.join("agentos-core/dist/optional-software").join(format!("{name}.aospkg"));
+        if let Some(package) = distribution
+            .optional_packages
+            .iter()
+            .find(|package| package.name == *name)
+        {
+            let path = root
+                .join("agentos-core/dist/optional-software")
+                .join(format!("{name}.aospkg"));
             verify(
                 &path,
                 package
@@ -181,16 +228,23 @@ pub(super) async fn packages(options: &mut AgentOsConfig, root: &Path, names: &[
                     .strip_prefix("sha256:")
                     .ok_or_else(|| super::error("Invalid optional package digest"))?,
             )?;
-            options.packages.push(PackageRef { path: path.to_string_lossy().into_owned() });
+            options.packages.push(PackageRef {
+                path: path.to_string_lossy().into_owned(),
+            });
             continue;
         }
-        let package = agentos_client::resolve_registry_software(name, Some(&distribution.version), None)
-            .await
-            .map_err(super::error)?;
-        options.software_sources.push(agentos_client::SoftwareSource::Package(agentos_client::PackageSource::Url {
-            url: package.url,
-            expected_digest: Some(package.digest),
-        }));
+        let package =
+            agentos_client::resolve_registry_software(name, Some(&distribution.version), None)
+                .await
+                .map_err(super::error)?;
+        options
+            .software_sources
+            .push(agentos_client::SoftwareSource::Package(
+                agentos_client::PackageSource::Url {
+                    url: package.url,
+                    expected_digest: Some(package.digest),
+                },
+            ));
     }
     Ok(())
 }

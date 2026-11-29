@@ -17,19 +17,36 @@ import {
   TIER_BENCH_UNIT,
 } from '../e2e/runtime-config.ts'
 import { NodeClient, NodeRefused } from '../src/node-client.ts'
-import { type ConcurrentOutcome, concurrent, concurrentFailureDetails } from './tiers/concurrent.ts'
-import { comparisonImage, context, IMAGE_BENCH_GATEWAY } from './tiers/context.ts'
+import {
+  type ConcurrentOutcome,
+  concurrent,
+  concurrentFailureDetails,
+} from './tiers/concurrent.ts'
+import {
+  comparisonImage,
+  context,
+  IMAGE_BENCH_GATEWAY,
+} from './tiers/context.ts'
 import { cold, creation, hot, packages, snapshots } from './tiers/operations.ts'
 import { command, report, type Samples, save } from './tiers/report.ts'
 
 // Benchmark-only refusal evidence excludes request bodies, headers and connection identities.
 const nodeCall = NodeClient.prototype.call
-NodeClient.prototype.call = async function <T>(...args: Parameters<NodeClient['call']>): Promise<T> {
+NodeClient.prototype.call = async function <T>(
+  ...args: Parameters<NodeClient['call']>
+): Promise<T> {
   try {
     return (await nodeCall.apply(this, args)) as T
   } catch (error) {
-    if (error instanceof NodeRefused && error.status >= StatusCodes.INTERNAL_SERVER_ERROR)
-      console.error('NODE_RUNTIME_FAILURE', error.status, error.message.slice(0, 1024))
+    if (
+      error instanceof NodeRefused &&
+      error.status >= StatusCodes.INTERNAL_SERVER_ERROR
+    )
+      console.error(
+        'NODE_RUNTIME_FAILURE',
+        error.status,
+        error.message.slice(0, 1024),
+      )
     throw error
   }
 }
@@ -60,11 +77,16 @@ for (const tier of ['container', 'process', 'wasm'] as const) {
     hotAndInstallResources: {
       memoryMb: TIER_BENCH_LARGE_UNIT.memoryMb,
       cpuReservationMillis: TIER_BENCH_LARGE_UNIT.cpuMillis,
-      cpuLimitMillis: tier === 'container' ? TIER_BENCH_LARGE_UNIT.cpuMillis : null,
+      cpuLimitMillis:
+        tier === 'container' ? TIER_BENCH_LARGE_UNIT.cpuMillis : null,
     },
     cpuAdmissionOvercommit: TIER_BENCH_CPU_OVERCOMMIT,
-    concurrentContext: mode === 'image' ? 'fresh context per sample' : 'one node reused for all samples',
-    imageGatewayProfile: mode === 'image' && tier !== 'container' ? IMAGE_BENCH_GATEWAY : null,
+    concurrentContext:
+      mode === 'image'
+        ? 'fresh context per sample'
+        : 'one node reused for all samples',
+    imageGatewayProfile:
+      mode === 'image' && tier !== 'container' ? IMAGE_BENCH_GATEWAY : null,
   }
   const checkpoint = () => save(`${output}-${tier}.json`, evidence, extra)
   console.info('TIER', mode, tier)
@@ -80,16 +102,23 @@ for (const tier of ['container', 'process', 'wasm'] as const) {
       ])
     ).trim()
     extra.binarySha256 = (
-      await command(['sha256sum', process.env.HERMITBOXD_BIN ?? 'target/debug/hermitboxd'])
+      await command([
+        'sha256sum',
+        process.env.HERMITBOXD_BIN ?? 'target/debug/hermitboxd',
+      ])
     ).split(' ')[0]
     c = await context(mode, tier)
     extra.topology = c.topology
     checkpoint()
     await cold(c, tier, samples)
     checkpoint()
-    const box = await c.sdk.sandbox({ ...creation(tier), units: TIER_BENCH_LARGE_UNITS })
+    const box = await c.sdk.sandbox({
+      ...creation(tier),
+      units: TIER_BENCH_LARGE_UNITS,
+    })
     try {
-      if (box.units !== TIER_BENCH_LARGE_UNITS) throw new Error('Large cohort unit envelope differs')
+      if (box.units !== TIER_BENCH_LARGE_UNITS)
+        throw new Error('Large cohort unit envelope differs')
       await hot(box, samples)
       checkpoint()
       await snapshots(box, samples)
@@ -107,7 +136,9 @@ for (const tier of ['container', 'process', 'wasm'] as const) {
     if (tier === 'wasm')
       unsupported.vm_suspend =
         'agentOS 0.4.7 exports disposal, not per-VM suspend; stopping the shared worker would stop other sandboxes; n=0'
-    extra.status = concurrentCapacity.some((outcome) => outcome.outcome === 'capacity_refused')
+    extra.status = concurrentCapacity.some(
+      (outcome) => outcome.outcome === 'capacity_refused',
+    )
       ? 'capacity_limited'
       : 'complete'
   } catch (error) {
@@ -115,17 +146,24 @@ for (const tier of ['container', 'process', 'wasm'] as const) {
     extra.failure = error instanceof Error ? error.message : String(error)
     extra.failureCauses = concurrentFailureDetails(error)
     failures.push(error)
-    console.error('TIER_FAILURE', tier, extra.failure, JSON.stringify(extra.failureCauses))
+    console.error(
+      'TIER_FAILURE',
+      tier,
+      extra.failure,
+      JSON.stringify(extra.failureCauses),
+    )
   } finally {
     try {
       await c?.close()
     } catch (error) {
       extra.status = 'incomplete'
-      extra.cleanupFailure = error instanceof Error ? error.message : String(error)
+      extra.cleanupFailure =
+        error instanceof Error ? error.message : String(error)
       extra.cleanupFailureCauses = concurrentFailureDetails(error)
       failures.push(error)
     }
     checkpoint()
   }
 }
-if (failures.length) throw new AggregateError(failures, 'Three-tier comparison failed')
+if (failures.length)
+  throw new AggregateError(failures, 'Three-tier comparison failed')

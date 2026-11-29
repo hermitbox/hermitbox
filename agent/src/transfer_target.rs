@@ -51,9 +51,9 @@ pub fn non_public_ipv4_networks() -> impl Iterator<Item = (Ipv4Addr, u32)> {
 
 pub fn public_address(ip: IpAddr) -> bool {
     match ip {
-        IpAddr::V4(ip) => {
-            !SPECIAL_V4.iter().any(|(network, bits)| u32::from(ip) >> (32 - bits) == u32::from(*network) >> (32 - bits))
-        }
+        IpAddr::V4(ip) => !SPECIAL_V4.iter().any(|(network, bits)| {
+            u32::from(ip) >> (32 - bits) == u32::from(*network) >> (32 - bits)
+        }),
         IpAddr::V6(ip) => {
             if let Some(ip) = ip.to_ipv4() {
                 return public_address(IpAddr::V4(ip));
@@ -65,7 +65,9 @@ pub fn public_address(ip: IpAddr) -> bool {
                 && !ip.is_multicast()
                 && !ip.is_unspecified()
                 && address >> (128 - GLOBAL_V6.1) == GLOBAL_V6.0 >> (128 - GLOBAL_V6.1)
-                && !SPECIAL_V6.iter().any(|(network, bits)| address >> (128 - bits) == network >> (128 - bits))
+                && !SPECIAL_V6
+                    .iter()
+                    .any(|(network, bits)| address >> (128 - bits) == network >> (128 - bits))
         }
     }
 }
@@ -78,7 +80,11 @@ fn invalid() -> Failure {
     )
 }
 fn unavailable() -> Failure {
-    Failure(StatusCode::BAD_GATEWAY, "transfer_failed", "Remote file transfer failed".into())
+    Failure(
+        StatusCode::BAD_GATEWAY,
+        "transfer_failed",
+        "Remote file transfer failed".into(),
+    )
 }
 
 struct Pinned {
@@ -106,13 +112,22 @@ impl Resolve for Pinned {
     }
 }
 
-pub(crate) async fn request(url: &str, method: reqwest::Method) -> Result<reqwest::RequestBuilder, Failure> {
+pub(crate) async fn request(
+    url: &str,
+    method: reqwest::Method,
+) -> Result<reqwest::RequestBuilder, Failure> {
     let parsed = reqwest::Url::parse(url).map_err(|_| invalid())?;
-    if !matches!(parsed.scheme(), "http" | "https") || !parsed.username().is_empty() || parsed.password().is_some() {
+    if !matches!(parsed.scheme(), "http" | "https")
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
+    {
         return Err(invalid());
     }
     let host = parsed.host_str().ok_or_else(invalid)?;
-    let host = host.strip_prefix('[').and_then(|h| h.strip_suffix(']')).unwrap_or(host);
+    let host = host
+        .strip_prefix('[')
+        .and_then(|h| h.strip_suffix(']'))
+        .unwrap_or(host);
     let port = parsed.port_or_known_default().ok_or_else(invalid)?;
     let addresses = if let Ok(ip) = host.parse::<IpAddr>() {
         vec![SocketAddr::new(ip, port)]
@@ -180,7 +195,9 @@ mod tests {
         ] {
             for method in [reqwest::Method::GET, reqwest::Method::PUT] {
                 assert!(
-                    request(&format!("http://{host}/file?signature=private"), method).await.is_err(),
+                    request(&format!("http://{host}/file?signature=private"), method)
+                        .await
+                        .is_err(),
                     "accepted {host}"
                 );
             }
@@ -190,9 +207,12 @@ mod tests {
     #[tokio::test]
     async fn rejects_resolved_localhost_bad_schemes_and_user_information() {
         let _ = rustls::crypto::ring::default_provider().install_default();
-        for url in
-            ["http://localhost/file", "file:///etc/passwd", "ftp://8.8.8.8/file", "http://user:secret@8.8.8.8/file"]
-        {
+        for url in [
+            "http://localhost/file",
+            "file:///etc/passwd",
+            "ftp://8.8.8.8/file",
+            "http://user:secret@8.8.8.8/file",
+        ] {
             assert!(request(url, reqwest::Method::GET).await.is_err());
         }
         for url in ["http://8.8.8.8/file", "https://[2606:4700:4700::1111]/file"] {
@@ -208,11 +228,21 @@ mod tests {
     #[test]
     fn rejects_empty_and_mixed_public_private_dns_answers() {
         assert!(Pinned::new("example.test".into(), vec![]).is_err());
-        for ip in ["127.0.0.1", "169.254.169.254", "10.0.0.1", "fe80::1", "fc00::1", "224.0.0.1"] {
+        for ip in [
+            "127.0.0.1",
+            "169.254.169.254",
+            "10.0.0.1",
+            "fe80::1",
+            "fc00::1",
+            "224.0.0.1",
+        ] {
             assert!(
                 Pinned::new(
                     "example.test".into(),
-                    vec!["8.8.8.8:443".parse().unwrap(), SocketAddr::new(ip.parse().unwrap(), 443)]
+                    vec![
+                        "8.8.8.8:443".parse().unwrap(),
+                        SocketAddr::new(ip.parse().unwrap(), 443)
+                    ]
                 )
                 .is_err()
             );
@@ -221,13 +251,27 @@ mod tests {
 
     #[tokio::test]
     async fn connector_resolution_never_rebinds_or_resolves_another_host() {
-        let first = vec!["8.8.8.8:443".parse().unwrap(), "[2606:4700:4700::1111]:443".parse().unwrap()];
-        let pinned =
-            Pinned::new("example.test".into(), first.clone()).unwrap_or_else(|_| panic!("public DNS answers refused"));
+        let first = vec![
+            "8.8.8.8:443".parse().unwrap(),
+            "[2606:4700:4700::1111]:443".parse().unwrap(),
+        ];
+        let pinned = Pinned::new("example.test".into(), first.clone())
+            .unwrap_or_else(|_| panic!("public DNS answers refused"));
         for _ in 0..3 {
-            let resolved = pinned.resolve("example.test".parse().unwrap()).await.unwrap().collect::<Vec<_>>();
-            assert_eq!(resolved, first, "a connection must use the first resolution's addresses");
-            assert!(!resolved.iter().any(|a| a.ip() == IpAddr::V4(Ipv4Addr::LOCALHOST)));
+            let resolved = pinned
+                .resolve("example.test".parse().unwrap())
+                .await
+                .unwrap()
+                .collect::<Vec<_>>();
+            assert_eq!(
+                resolved, first,
+                "a connection must use the first resolution's addresses"
+            );
+            assert!(
+                !resolved
+                    .iter()
+                    .any(|a| a.ip() == IpAddr::V4(Ipv4Addr::LOCALHOST))
+            );
         }
         assert!(pinned.resolve("other.test".parse().unwrap()).await.is_err());
     }

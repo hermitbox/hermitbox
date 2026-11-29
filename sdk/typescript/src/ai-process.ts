@@ -41,14 +41,19 @@ async function* collect(proc: Process, signal?: AbortSignal) {
         ...status,
         ...captured,
         ...(captured.truncated
-          ? { note: 'Read this process’s retained output with sandbox.processes() and its events stream.' }
+          ? {
+              note: 'Read this process’s retained output with sandbox.processes() and its events stream.',
+            }
           : {}),
       }
       return
     }
     const bytes = encoder.encode(event.data)
     const kept = bytes.subarray(0, remaining)
-    const data = kept.length === bytes.length ? event.data : new TextDecoder().decode(kept, { stream: true })
+    const data =
+      kept.length === bytes.length
+        ? event.data
+        : new TextDecoder().decode(kept, { stream: true })
     captured[event.type] += data
     captured.truncated ||= event.truncated || kept.length < bytes.length
     remaining -= kept.length
@@ -90,10 +95,17 @@ export function projectProcesses(
   const allowed = new Set(commands.map((argv) => JSON.stringify(argv)))
   const previews = new Set(ports)
   const started = new Map<string, Process>()
-  async function spawn(command: string[], background: boolean, signal?: AbortSignal) {
+  async function spawn(
+    command: string[],
+    background: boolean,
+    signal?: AbortSignal,
+  ) {
     if (!allowed.has(JSON.stringify(command)))
       throw new Error('Command is outside the selected project tasks')
-    const proc = await box.spawn(command, background ? {} : { timeout: SDK_DEFAULTS.runTimeoutSeconds })
+    const proc = await box.spawn(
+      command,
+      background ? {} : { timeout: SDK_DEFAULTS.runTimeoutSeconds },
+    )
     if (signal?.aborted) {
       await proc.kill()
       signal.throwIfAborted()
@@ -116,7 +128,8 @@ export function projectProcesses(
       yield* observe(proc, signal)
     },
     async expose(port: number) {
-      if (!previews.has(port)) throw new Error('Port is outside the selected project previews')
+      if (!previews.has(port))
+        throw new Error('Port is outside the selected project previews')
       return { url: await box.expose(port) }
     },
   }

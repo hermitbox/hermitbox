@@ -14,19 +14,31 @@ use crate::store::Store;
 
 pub fn command(path: &Path, purge: bool) -> anyhow::Result<()> {
     let config = Config::load(path)?;
-    tokio::runtime::Builder::new_current_thread().enable_all().build()?.block_on(stop(&config, purge))
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?
+        .block_on(stop(&config, purge))
 }
 
 async fn stop(config: &Config, purge: bool) -> anyhow::Result<()> {
     let store = Store::existing(&config.state_dir);
-    let _lock = store.lock().context("stop the local node before removing its compute")?;
+    let _lock = store
+        .lock()
+        .context("stop the local node before removing its compute")?;
     let (records, bad) = store.load_all()?;
-    ensure!(bad.is_empty(), "unreadable workload records; keep state and repair them before purging");
-    let configured::Construction { runtime, unavailable } = configured::create_with_reasons(config).await?;
+    ensure!(
+        bad.is_empty(),
+        "unreadable workload records; keep state and repair them before purging"
+    );
+    let configured::Construction {
+        runtime,
+        unavailable,
+    } = configured::create_with_reasons(config).await?;
     let owned = owned_compute(config, runtime.as_ref(), records, &unavailable).await?;
     stop_owned(runtime.as_ref(), owned, purge).await?;
     if purge {
-        unseal_native_tools(&config.state_dir).context("preparing the stopped native cache for purge")?;
+        unseal_native_tools(&config.state_dir)
+            .context("preparing the stopped native cache for purge")?;
     }
     Ok(())
 }
@@ -35,7 +47,10 @@ async fn stop(config: &Config, purge: bool) -> anyhow::Result<()> {
 /// bundle, which shares the same acquisition (`process_tools::acquire_artifact`).
 fn unseal_native_tools(state: &Path) -> std::io::Result<()> {
     // All compute has stopped while both lifecycle/store locks remain held.
-    for root in [state.join("process-tools"), state.join("vm-runtime").join("cache")] {
+    for root in [
+        state.join("process-tools"),
+        state.join("vm-runtime").join("cache"),
+    ] {
         crate::tree::unseal(&root)?;
     }
     Ok(())
@@ -54,10 +69,15 @@ async fn owned_compute(
         ensure!(
             runtime.tiers().contains(&tier),
             "{tier} tier is unavailable; state was kept and no compute was stopped{}",
-            unavailable.get(tier).map(|reason| format!(": {reason}")).unwrap_or_default()
+            unavailable
+                .get(tier)
+                .map(|reason| format!(": {reason}"))
+                .unwrap_or_default()
         );
         runtime.bind(&record.container_name, record.container_id.as_deref(), tier)?;
-        let Some(info) = runtime.inspect(&record.container_name).await? else { continue };
+        let Some(info) = runtime.inspect(&record.container_name).await? else {
+            continue;
+        };
         ensure!(
             info.labels.get(LABEL_DEPLOYMENT) == Some(&config.deployment_id)
                 && info.labels.get(LABEL_WORKLOAD) == Some(&record.id.to_string())
@@ -77,13 +97,23 @@ async fn stop_owned(
     purge: bool,
 ) -> anyhow::Result<()> {
     for (id, stop) in owned {
-        runtime.disable_restart(&id).await.context("disabling engine restarts for owned compute")?;
         runtime
-            .stop(&id, stop.signal.as_str(), Duration::from_secs(u64::from(stop.timeout_seconds)))
+            .disable_restart(&id)
+            .await
+            .context("disabling engine restarts for owned compute")?;
+        runtime
+            .stop(
+                &id,
+                stop.signal.as_str(),
+                Duration::from_secs(u64::from(stop.timeout_seconds)),
+            )
             .await
             .context("stopping owned compute")?;
         if purge {
-            runtime.remove(&id).await.context("removing owned compute")?;
+            runtime
+                .remove(&id)
+                .await
+                .context("removing owned compute")?;
         }
     }
     Ok(())
@@ -118,12 +148,29 @@ mod tests {
             std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o555)).unwrap();
         }
         unseal_native_tools(state.path()).unwrap();
-        assert_eq!(std::fs::metadata(outside.path()).unwrap().permissions().mode() & 0o777, 0o555);
+        assert_eq!(
+            std::fs::metadata(outside.path())
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777,
+            0o555
+        );
         std::fs::remove_dir_all(state.path().join("process-tools")).unwrap();
-        assert_eq!(std::fs::read(outside.path().join("kept")).unwrap(), b"keep these bytes");
+        assert_eq!(
+            std::fs::read(outside.path().join("kept")).unwrap(),
+            b"keep these bytes"
+        );
         symlink(outside.path(), state.path().join("process-tools")).unwrap();
         assert!(unseal_native_tools(state.path()).is_err());
-        assert_eq!(std::fs::metadata(outside.path()).unwrap().permissions().mode() & 0o777, 0o555);
+        assert_eq!(
+            std::fs::metadata(outside.path())
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777,
+            0o555
+        );
         std::fs::set_permissions(outside.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
         // The VM bundle shares the sealed acquisition, so its cache is opened for purge too.
         std::fs::remove_file(state.path().join("process-tools")).unwrap();
@@ -145,7 +192,10 @@ mod tests {
             metrics::Metrics,
         };
         let directory = tempfile::tempdir().unwrap();
-        let (uid, gid) = (rustix::process::geteuid().as_raw(), rustix::process::getegid().as_raw());
+        let (uid, gid) = (
+            rustix::process::geteuid().as_raw(),
+            rustix::process::getegid().as_raw(),
+        );
         let config: Config = toml::from_str(&format!(
             "deployment_id = 'test'\nnode_id = 'node'\nstate_dir = '{}'\n[api]\nlisten = '127.0.0.1:0'\n\
              [workloads]\ndata_owner = '{uid}:{gid}'\n[capacity]\nmin_free_disk_mb = 1\n",
@@ -167,17 +217,34 @@ mod tests {
             "storage":{"mountPath":"/data","sizeGb":1}
         }))
         .unwrap();
-        manager.ensure(WorkloadId::parse("created").unwrap(), spec, Precondition::None, None).await.unwrap();
+        manager
+            .ensure(
+                WorkloadId::parse("created").unwrap(),
+                spec,
+                Precondition::None,
+                None,
+            )
+            .await
+            .unwrap();
         let mut record = store.load_all().unwrap().0.pop().unwrap();
         record.container_id = None;
         drop(manager);
         let runtime = Router::new(vec![process.clone()]).unwrap();
-        let owned = owned_compute(&config, &runtime, vec![record.clone()], &BTreeMap::new()).await.unwrap();
+        let owned = owned_compute(&config, &runtime, vec![record.clone()], &BTreeMap::new())
+            .await
+            .unwrap();
         assert_eq!(owned.len(), 1);
         let observed = process.container(&record.container_name).unwrap();
         assert_eq!(owned[0].0, observed.id);
-        assert_eq!(runtime.bound_isolation(&observed.id), Some(Isolation::Process.as_str()));
-        assert_eq!(process.count_calls("disable_restart "), 0, "ownership validation is read-only");
+        assert_eq!(
+            runtime.bound_isolation(&observed.id),
+            Some(Isolation::Process.as_str())
+        );
+        assert_eq!(
+            process.count_calls("disable_restart "),
+            0,
+            "ownership validation is read-only"
+        );
         assert_eq!(process.count_calls("stop "), 0);
     }
 
@@ -195,16 +262,27 @@ mod tests {
         let store = Store::open(&config.state_dir).unwrap();
         let mut record = crate::store::tests::record("kept");
         store
-            .ensure_data_dir(&record.id, (rustix::process::geteuid().as_raw(), rustix::process::getegid().as_raw()))
+            .ensure_data_dir(
+                &record.id,
+                (
+                    rustix::process::geteuid().as_raw(),
+                    rustix::process::getegid().as_raw(),
+                ),
+            )
             .unwrap();
         let marker = store.data_dir(&record.id).join("marker");
         std::fs::write(&marker, b"keep these bytes").unwrap();
         record.isolation = Isolation::Wasm;
         store.save(&record).unwrap();
-        let error = owned_compute(&config, &runtime, vec![record.clone()], &BTreeMap::new()).await.unwrap_err();
+        let error = owned_compute(&config, &runtime, vec![record.clone()], &BTreeMap::new())
+            .await
+            .unwrap_err();
         assert!(format!("{error:#}").contains("wasm"), "{error:#}");
         assert_eq!(std::fs::read(&marker).unwrap(), b"keep these bytes");
         assert_eq!(store.load_all().unwrap().0, vec![record.clone()]);
-        assert!(process.calls.lock().unwrap().is_empty(), "no read or mutation may target another tier");
+        assert!(
+            process.calls.lock().unwrap().is_empty(),
+            "no read or mutation may target another tier"
+        );
     }
 }

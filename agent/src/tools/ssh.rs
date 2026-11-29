@@ -99,7 +99,8 @@ impl SshSession {
             "expiry-time=\"{time}\",no-agent-forwarding,no-port-forwarding,no-X11-forwarding {}\n",
             self.public_key
         );
-        self.authorized.write_atomic(&self.authorized_path, keys.as_bytes(), false)?;
+        self.authorized
+            .write_atomic(&self.authorized_path, keys.as_bytes(), false)?;
         Ok(())
     }
     async fn stop(&self) -> Result<(), Failure> {
@@ -126,8 +127,8 @@ fn server_config(port: u16, user: &str, private: &str, authorized: &str) -> Stri
     )
 }
 pub(crate) async fn create(agent: &Agent, claims: &Claims) -> Result<SshCreated, Failure> {
-    let native =
-        crate::process_tools::configured().filter(|_| agent.processes.kernel_unsupported_tier() == Some("process"));
+    let native = crate::process_tools::configured()
+        .filter(|_| agent.processes.kernel_unsupported_tier() == Some("process"));
     if let Some(tools) = native {
         tools.supported()?;
     } else {
@@ -137,16 +138,28 @@ pub(crate) async fn create(agent: &Agent, claims: &Claims) -> Result<SshCreated,
     let mut sessions = state.ssh.lock().await;
     let dead: Vec<_> = sessions
         .iter()
-        .filter(|(_, s)| !s.downcast_ref::<SshSession>().expect("SSH state").process.running())
+        .filter(|(_, s)| {
+            !s.downcast_ref::<SshSession>()
+                .expect("SSH state")
+                .process
+                .running()
+        })
         .map(|(id, _)| id.clone())
         .collect();
     for id in dead {
         if let Some(session) = sessions.remove(&id) {
-            session.downcast::<SshSession>().expect("SSH state").stop().await?
+            session
+                .downcast::<SshSession>()
+                .expect("SSH state")
+                .stop()
+                .await?
         }
     }
     if sessions.len() >= usize::from(claims.max_ports) {
-        return Err(state::failure("ssh_capacity", "No SSH listener slot is available"));
+        return Err(state::failure(
+            "ssh_capacity",
+            "No SSH listener slot is available",
+        ));
     }
     let expires = state::expiry(claims)?;
     let user = if native.is_some() {
@@ -155,12 +168,22 @@ pub(crate) async fn create(agent: &Agent, claims: &Claims) -> Result<SshCreated,
         nix::unistd::User::from_uid(nix::unistd::getuid())
             .map_err(std::io::Error::from)?
             .ok_or_else(|| {
-                state::failure("tool_unavailable", "OpenSSH needs a named sandbox user; use the tools template")
+                state::failure(
+                    "tool_unavailable",
+                    "OpenSSH needs a named sandbox user; use the tools template",
+                )
             })?
             .name
     };
-    if nix::unistd::getuid().is_root() || !user.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-') {
-        return Err(state::failure("unsupported", "OpenSSH requires a named non-root sandbox user"));
+    if nix::unistd::getuid().is_root()
+        || !user
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+    {
+        return Err(state::failure(
+            "unsupported",
+            "OpenSSH requires a named non-root sandbox user",
+        ));
     }
     let client = key()?;
     let host = key()?;
@@ -168,12 +191,17 @@ pub(crate) async fn create(agent: &Agent, claims: &Claims) -> Result<SshCreated,
         .public_key()
         .to_openssh()
         .map_err(|_| state::failure("key_generation", "Cannot format SSH public key"))?;
-    let host_key =
-        host.public_key().to_openssh().map_err(|_| state::failure("key_generation", "Cannot format SSH host key"))?;
-    let directory = tempfile::Builder::new().prefix("ssh-").tempdir_in(state.directory.path())?;
+    let host_key = host
+        .public_key()
+        .to_openssh()
+        .map_err(|_| state::failure("key_generation", "Cannot format SSH host key"))?;
+    let directory = tempfile::Builder::new()
+        .prefix("ssh-")
+        .tempdir_in(state.directory.path())?;
     let files = crate::paths::DataDir::open(directory.path())?;
-    let host_private =
-        host.to_openssh(LineEnding::LF).map_err(|_| state::failure("key_generation", "Cannot format SSH host key"))?;
+    let host_private = host
+        .to_openssh(LineEnding::LF)
+        .map_err(|_| state::failure("key_generation", "Cannot format SSH host key"))?;
     files.write_atomic("host_key", host_private.as_bytes(), false)?;
     let held = tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).await?;
     let port = held.local_addr()?.port();
@@ -183,31 +211,54 @@ pub(crate) async fn create(agent: &Agent, claims: &Claims) -> Result<SshCreated,
             directory
                 .path()
                 .strip_prefix(&tools.policy.scratch)
-                .map(|relative| std::path::Path::new(crate::process_tool_policy::SSH_AUTH_DIRECTORY).join(relative))
-                .map_err(|_| state::failure("unsupported", "Native SSH directory escapes private scratch"))
+                .map(|relative| {
+                    std::path::Path::new(crate::process_tool_policy::SSH_AUTH_DIRECTORY)
+                        .join(relative)
+                })
+                .map_err(|_| {
+                    state::failure(
+                        "unsupported",
+                        "Native SSH directory escapes private scratch",
+                    )
+                })
         })
         .transpose()?;
-    let authorized_path =
-        if native.is_some() { "authorized_keys".into() } else { format!(".hermitbox-agent/ssh/{id}.pub") };
+    let authorized_path = if native.is_some() {
+        "authorized_keys".into()
+    } else {
+        format!(".hermitbox-agent/ssh/{id}.pub")
+    };
     let config_root = native_root.as_deref().unwrap_or(directory.path());
-    let full_authorized =
-        if native.is_some() { config_root.join(&authorized_path) } else { agent.processes.data.join(&authorized_path) }
-            .to_string_lossy()
-            .into_owned();
+    let full_authorized = if native.is_some() {
+        config_root.join(&authorized_path)
+    } else {
+        agent.processes.data.join(&authorized_path)
+    }
+    .to_string_lossy()
+    .into_owned();
     if full_authorized.contains(['\n', '\r']) {
-        return Err(state::failure("unsupported", "SSH data path contains a line separator"));
+        return Err(state::failure(
+            "unsupported",
+            "SSH data path contains a line separator",
+        ));
     }
     let quoted_authorized = full_authorized.replace('\\', "\\\\").replace('"', "\\\"");
     let private_path = config_root.to_string_lossy();
     if private_path.contains(['\n', '\r']) {
-        return Err(state::failure("unsupported", "SSH temporary path contains a line separator"));
+        return Err(state::failure(
+            "unsupported",
+            "SSH temporary path contains a line separator",
+        ));
     }
     let quoted_private = private_path.replace('\\', "\\\\").replace('"', "\\\"");
     let mut config = server_config(port, &user, &quoted_private, &quoted_authorized);
     if native.is_some() {
         let executable = std::env::current_exe()?.to_string_lossy().into_owned();
         if executable.contains(['\n', '\r']) {
-            return Err(state::failure("unsupported", "SSH executable path contains a line separator"));
+            return Err(state::failure(
+                "unsupported",
+                "SSH executable path contains a line separator",
+            ));
         }
         config.push_str(&format!(
             "SetEnv HERMITBOX_SSH_EXECUTABLE=\"{}\"\n",
@@ -216,11 +267,18 @@ pub(crate) async fn create(agent: &Agent, claims: &Claims) -> Result<SshCreated,
     }
     files.write_atomic("config", config.as_bytes(), false)?;
     // OpenSSH reads authorized_keys for every authentication, including after a pause.
-    let time =
-        chrono::DateTime::<chrono::Utc>::from_timestamp(expires, 0).expect("bounded expiry").format("%Y%m%d%H%M%SZ");
-    let authorized =
-        crate::paths::DataDir::open(if native.is_some() { directory.path() } else { &agent.processes.data })?;
-    let mut pending = PendingAuthorization { data: Some(authorized), path: authorized_path.clone() };
+    let time = chrono::DateTime::<chrono::Utc>::from_timestamp(expires, 0)
+        .expect("bounded expiry")
+        .format("%Y%m%d%H%M%SZ");
+    let authorized = crate::paths::DataDir::open(if native.is_some() {
+        directory.path()
+    } else {
+        &agent.processes.data
+    })?;
+    let mut pending = PendingAuthorization {
+        data: Some(authorized),
+        path: authorized_path.clone(),
+    };
     pending.data.as_ref().expect("pending key").write_atomic(
         &authorized_path,
         format!("expiry-time=\"{time}\",no-agent-forwarding,no-port-forwarding,no-X11-forwarding {public_key}\n")
@@ -242,7 +300,11 @@ pub(crate) async fn create(agent: &Agent, claims: &Claims) -> Result<SshCreated,
                 "-D".into(),
                 "-e".into(),
                 "-f".into(),
-                directory.path().join("config").to_string_lossy().into_owned(),
+                directory
+                    .path()
+                    .join("config")
+                    .to_string_lossy()
+                    .into_owned(),
             ],
             BTreeMap::new(),
             None,
@@ -281,7 +343,9 @@ pub(crate) async fn create(agent: &Agent, claims: &Claims) -> Result<SshCreated,
     let weak = Arc::downgrade(&session);
     tokio::spawn(async move {
         loop {
-            let Some(session) = weak.upgrade() else { return };
+            let Some(session) = weak.upgrade() else {
+                return;
+            };
             let remaining = session.expires.load(Ordering::Acquire) - crate::telemetry::now();
             if remaining <= 0 || !session.process.running() {
                 let _ = session.stop().await;
@@ -296,7 +360,10 @@ pub(crate) async fn create(agent: &Agent, claims: &Claims) -> Result<SshCreated,
     let encoded = client
         .to_openssh(LineEnding::LF)
         .map_err(|_| state::failure("key_generation", "Cannot format SSH client key"))?;
-    Ok(SshCreated { view, key: encoded.to_string() })
+    Ok(SshCreated {
+        view,
+        key: encoded.to_string(),
+    })
 }
 pub(crate) async fn view(agent: &Agent, id: &str) -> Result<SshView, Failure> {
     let state = state::get(agent)?;
@@ -305,7 +372,9 @@ pub(crate) async fn view(agent: &Agent, id: &str) -> Result<SshView, Failure> {
         .get(id)
         .and_then(|s| s.downcast_ref::<SshSession>())
         .ok_or_else(|| state::failure("not_found", "SSH lease is unavailable"))?;
-    if session.expires.load(Ordering::Acquire) <= crate::telemetry::now() || !session.process.running() {
+    if session.expires.load(Ordering::Acquire) <= crate::telemetry::now()
+        || !session.process.running()
+    {
         return Err(state::failure("expired", "SSH lease expired"));
     }
     Ok(session.view())
@@ -318,7 +387,10 @@ pub(crate) async fn expire(agent: &Agent, id: &str, expires: i64) -> Result<SshV
         .and_then(|s| s.downcast_ref::<SshSession>())
         .ok_or_else(|| state::failure("not_found", "SSH lease is unavailable"))?;
     if expires > session.expires.load(Ordering::Acquire) || expires <= crate::telemetry::now() {
-        return Err(state::failure("invalid_request", "SSH expiry can only be shortened into the future"));
+        return Err(state::failure(
+            "invalid_request",
+            "SSH expiry can only be shortened into the future",
+        ));
     }
     session.authorize(expires)?;
     session.expires.store(expires, Ordering::Release);
@@ -326,7 +398,12 @@ pub(crate) async fn expire(agent: &Agent, id: &str, expires: i64) -> Result<SshV
 }
 pub(crate) async fn revoke(agent: &Agent, id: &str) -> Result<(), Failure> {
     let state = state::get(agent)?;
-    let session = state.ssh.lock().await.remove(id).map(|s| s.downcast::<SshSession>().expect("SSH state"));
+    let session = state
+        .ssh
+        .lock()
+        .await
+        .remove(id)
+        .map(|s| s.downcast::<SshSession>().expect("SSH state"));
     if let Some(session) = session {
         session.stop().await?;
     }
@@ -338,8 +415,10 @@ mod tests {
     #[test]
     fn server_config_turns_compression_off() {
         let config = super::server_config(2222, "hermitbox", "/run/ssh", "/data/keys");
-        let compression: Vec<_> =
-            config.lines().filter(|line| line.split_whitespace().next() == Some("Compression")).collect();
+        let compression: Vec<_> = config
+            .lines()
+            .filter(|line| line.split_whitespace().next() == Some("Compression"))
+            .collect();
         assert_eq!(compression, ["Compression no"]);
     }
 }

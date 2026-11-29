@@ -27,7 +27,13 @@ impl Guest {
         cwd: String,
         status: Arc<std::sync::atomic::AtomicU8>,
     ) -> Self {
-        Self { vm, environment, cwd, status, next_terminal: AtomicU32::new(1) }
+        Self {
+            vm,
+            environment,
+            cwd,
+            status,
+            next_terminal: AtomicU32::new(1),
+        }
     }
 }
 
@@ -47,7 +53,8 @@ fn error(error: impl Into<anyhow::Error>) -> ProcessError {
     let error = error.into();
     let code = match error.downcast_ref::<agentos_client::ClientError>() {
         Some(
-            agentos_client::ClientError::Kernel { code, .. } | agentos_client::ClientError::ResourceLimit { code, .. },
+            agentos_client::ClientError::Kernel { code, .. }
+            | agentos_client::ClientError::ResourceLimit { code, .. },
         ) => code.as_str(),
         Some(agentos_client::ClientError::OperationTimedOut { .. }) => "operation_timeout",
         Some(agentos_client::ClientError::TerminationFailed { .. }) => "termination_unconfirmed",
@@ -56,7 +63,9 @@ fn error(error: impl Into<anyhow::Error>) -> ProcessError {
         _ => "backend_failure",
     };
     tracing::warn!(code, "agentOS process operation failed");
-    ProcessError::Io(std::io::Error::other(format!("agentOS process operation failed: {code}")))
+    ProcessError::Io(std::io::Error::other(format!(
+        "agentOS process operation failed: {code}"
+    )))
 }
 
 impl Backend for Guest {
@@ -66,7 +75,9 @@ impl Backend for Guest {
         }
         let (command, mut args) = match request.command {
             Command::Shell(script) => ("sh".into(), vec!["-c".into(), script]),
-            Command::Argv(mut argv) if !argv.is_empty() && !argv[0].is_empty() => (argv.remove(0), argv),
+            Command::Argv(mut argv) if !argv.is_empty() && !argv[0].is_empty() => {
+                (argv.remove(0), argv)
+            }
             _ => return Err(ProcessError::Invalid("empty command")),
         };
         // Bundled brush-shell's reedline input drops subsequent pasted lines on this PTY.
@@ -89,7 +100,10 @@ impl Backend for Guest {
                     rows: request.rows,
                 })
                 .map_err(error)?;
-            (Handle::Terminal(terminal.shell_id), self.next_terminal.fetch_add(1, Ordering::Relaxed))
+            (
+                Handle::Terminal(terminal.shell_id),
+                self.next_terminal.fetch_add(1, Ordering::Relaxed),
+            )
         } else {
             let process = self
                 .vm
@@ -107,8 +121,12 @@ impl Backend for Guest {
                 .map_err(error)?;
             (Handle::Process(process.pid), process.pid)
         };
-        let remote =
-            Arc::new(Remote { started: Default::default(), vm: self.vm.clone(), handle, status: self.status.clone() });
+        let remote = Arc::new(Remote {
+            started: Default::default(),
+            vm: self.vm.clone(),
+            handle,
+            status: self.status.clone(),
+        });
         let process = Process::guest(pid, remote.clone());
         let owned = process.clone();
         tokio::spawn(async move { remote.supervise(owned, timeout).await });
@@ -122,7 +140,11 @@ impl Control for Remote {
         self.ready().await?;
         let input = StdinInput::Bytes(bytes.to_vec());
         match &self.handle {
-            Handle::Process(pid) => self.vm.write_process_stdin_awaited(*pid, input).await.map_err(error),
+            Handle::Process(pid) => self
+                .vm
+                .write_process_stdin_awaited(*pid, input)
+                .await
+                .map_err(error),
             Handle::Terminal(id) => self.vm.write_shell_awaited(id, input).await.map_err(error),
         }
     }
@@ -130,7 +152,11 @@ impl Control for Remote {
     async fn close(&self) -> Result<(), ProcessError> {
         self.ready().await?;
         match &self.handle {
-            Handle::Process(pid) => self.vm.close_process_stdin_awaited(*pid).await.map_err(error),
+            Handle::Process(pid) => self
+                .vm
+                .close_process_stdin_awaited(*pid)
+                .await
+                .map_err(error),
             Handle::Terminal(_) => self.write(b"\x04").await,
         }
     }
@@ -148,13 +174,23 @@ impl Control for Remote {
             _ => return Err(ProcessError::Invalid("signal")),
         };
         match &self.handle {
-            Handle::Process(pid) => self.vm.signal_process_awaited(*pid, name).await.map_err(error),
+            Handle::Process(pid) => self
+                .vm
+                .signal_process_awaited(*pid, name)
+                .await
+                .map_err(error),
             Handle::Terminal(id) if signal == libc::SIGKILL || signal == libc::SIGTERM => {
                 self.vm.close_shell_awaited(id).await.map_err(error)
             }
             Handle::Terminal(_) if signal == libc::SIGINT => self.write(b"\x03").await,
             Handle::Terminal(id) => {
-                let pid = self.vm.list_shells().iter().find(|s| s.shell_id == *id).ok_or(ProcessError::NotFound)?.pid;
+                let pid = self
+                    .vm
+                    .list_shells()
+                    .iter()
+                    .find(|s| s.shell_id == *id)
+                    .ok_or(ProcessError::NotFound)?
+                    .pid;
                 let result = self
                     .vm
                     .exec_process(
@@ -167,7 +203,11 @@ impl Control for Remote {
                     )
                     .await
                     .map_err(error)?;
-                if result.exit_code == 0 { Ok(()) } else { Err(ProcessError::Invalid("terminal signal refused")) }
+                if result.exit_code == 0 {
+                    Ok(())
+                } else {
+                    Err(ProcessError::Invalid("terminal signal refused"))
+                }
             }
         }
     }
@@ -175,7 +215,11 @@ impl Control for Remote {
     async fn resize(&self, cols: u16, rows: u16) -> Result<(), ProcessError> {
         match &self.handle {
             Handle::Process(_) => Err(ProcessError::Invalid("process has no terminal")),
-            Handle::Terminal(id) => self.vm.resize_shell_awaited(id, cols, rows).await.map_err(error),
+            Handle::Terminal(id) => self
+                .vm
+                .resize_shell_awaited(id, cols, rows)
+                .await
+                .map_err(error),
         }
     }
 }
@@ -187,7 +231,10 @@ impl Remote {
                 // Retained replay waits for Execute acknowledgement without consuming output.
                 // Input and signals must never race the sidecar's asynchronous registration.
                 if let Handle::Process(pid) = &self.handle {
-                    self.vm.read_process_output(*pid, None, Some(1), None).await.map_err(error)?;
+                    self.vm
+                        .read_process_output(*pid, None, Some(1), None)
+                        .await
+                        .map_err(error)?;
                 }
                 Ok(())
             })
@@ -199,10 +246,18 @@ impl Remote {
         // Shell replay does not await the client's background Execute. An empty write uses
         // its maintained spawn gate without feeding input or closing it. Keep this outside
         // started: a deadline parks output while signal must still acquire that control cell.
-        if let Err(write) = self.vm.write_shell_awaited(id, StdinInput::Bytes(Vec::new())).await {
+        if let Err(write) = self
+            .vm
+            .write_shell_awaited(id, StdinInput::Bytes(Vec::new()))
+            .await
+        {
             // A fast command may have exited after registration. Its retained exit is still
             // observable; a live or unconfirmed write failure is not.
-            let page = self.vm.snapshot_shell_page(id, None, Some(1), None).await.map_err(error)?;
+            let page = self
+                .vm
+                .snapshot_shell_page(id, None, Some(1), None)
+                .await
+                .map_err(error)?;
             if page.exit_code.is_none() {
                 return Err(error(write));
             }
@@ -221,7 +276,11 @@ impl Remote {
         let changed = Arc::new(Notify::new());
         let wake = changed.clone();
         let _subscription = match &self.handle {
-            Handle::Process(pid) => Some(self.vm.on_process_output(*pid, move |_| wake.notify_one()).map_err(error)?),
+            Handle::Process(pid) => Some(
+                self.vm
+                    .on_process_output(*pid, move |_| wake.notify_one())
+                    .map_err(error)?,
+            ),
             Handle::Terminal(id) => match self.vm.on_shell_data(id, move |_| wake.notify_one()) {
                 Ok(subscription) => Some(subscription),
                 // A closed shell has no live subscription, but its retained replay remains valid.
@@ -240,7 +299,16 @@ impl Remote {
                 process.guest_truncated().await;
             }
             for (stream, bytes) in events {
-                process.guest_output(&bytes, if stream == ProcessStream::Stderr { "stderr" } else { "stdout" }).await;
+                process
+                    .guest_output(
+                        &bytes,
+                        if stream == ProcessStream::Stderr {
+                            "stderr"
+                        } else {
+                            "stdout"
+                        },
+                    )
+                    .await;
             }
             cursor = next.or(cursor);
             if !more {
@@ -261,9 +329,16 @@ impl Remote {
         let limit = None;
         match &self.handle {
             Handle::Process(pid) => {
-                let page = self.vm.read_process_output(*pid, cursor, Some(32), limit).await.map_err(error)?;
+                let page = self
+                    .vm
+                    .read_process_output(*pid, cursor, Some(32), limit)
+                    .await
+                    .map_err(error)?;
                 Ok((
-                    page.events.into_iter().map(|e| (e.stream, e.data)).collect(),
+                    page.events
+                        .into_iter()
+                        .map(|e| (e.stream, e.data))
+                        .collect(),
                     page.next_cursor,
                     page.has_more,
                     page.truncated,
@@ -271,9 +346,16 @@ impl Remote {
                 ))
             }
             Handle::Terminal(id) => {
-                let page = self.vm.snapshot_shell_page(id, cursor, Some(32), limit).await.map_err(error)?;
+                let page = self
+                    .vm
+                    .snapshot_shell_page(id, cursor, Some(32), limit)
+                    .await
+                    .map_err(error)?;
                 Ok((
-                    page.events.into_iter().map(|e| (e.stream, e.data)).collect(),
+                    page.events
+                        .into_iter()
+                        .map(|e| (e.stream, e.data))
+                        .collect(),
                     page.next_cursor,
                     page.has_more,
                     page.truncated,
@@ -317,7 +399,13 @@ impl Remote {
     }
 }
 
-type Page = (Vec<(ProcessStream, Vec<u8>)>, Option<u64>, bool, bool, Option<i32>);
+type Page = (
+    Vec<(ProcessStream, Vec<u8>)>,
+    Option<u64>,
+    bool,
+    bool,
+    Option<i32>,
+);
 
 #[cfg(test)]
 mod tests {
@@ -333,7 +421,10 @@ mod tests {
             &assets,
             &super::super::boot::binary(&assets),
             &uuid::Uuid::new_v4().to_string(),
-            (rustix::process::geteuid().as_raw(), rustix::process::getegid().as_raw()),
+            (
+                rustix::process::geteuid().as_raw(),
+                rustix::process::getegid().as_raw(),
+            ),
         )
         .unwrap();
         let vm = AgentOs::create(options).await.unwrap();
@@ -359,7 +450,10 @@ mod tests {
                 None,
             )
             .unwrap();
-        terminal.write(b"printf 'cli:%s\\n' ready\nexit\n").await.unwrap();
+        terminal
+            .write(b"printf 'cli:%s\\n' ready\nexit\n")
+            .await
+            .unwrap();
         let result = tokio::time::timeout(Duration::from_secs(20), terminal.wait()).await;
         if result.is_err() {
             let (events, _) = terminal.subscribe().await;
@@ -368,7 +462,10 @@ mod tests {
         }
         assert_eq!(result.unwrap().code, Some(0));
         let (events, _) = terminal.subscribe().await;
-        assert!(terminal_text(&events).contains("cli:ready"), "The terminal's final output is retained");
+        assert!(
+            terminal_text(&events).contains("cli:ready"),
+            "The terminal's final output is retained"
+        );
         vm.shutdown().await.unwrap();
     }
 
@@ -382,7 +479,10 @@ mod tests {
             &assets,
             &super::super::boot::binary(&assets),
             &uuid::Uuid::new_v4().to_string(),
-            (rustix::process::geteuid().as_raw(), rustix::process::getegid().as_raw()),
+            (
+                rustix::process::geteuid().as_raw(),
+                rustix::process::getegid().as_raw(),
+            ),
         )
         .unwrap();
         let vm = AgentOs::create(options).await.unwrap();
@@ -435,13 +535,25 @@ mod tests {
         })
         .await;
         vm.shutdown().await.unwrap();
-        let (written, first, text, fast_exit, fast_output, fast_text) = checked.expect("Terminal replay completes");
+        let (written, first, text, fast_exit, fast_output, fast_text) =
+            checked.expect("Terminal replay completes");
         written.unwrap();
-        assert_eq!(first.unwrap(), 0, "Initial replay must await shell registration");
+        assert_eq!(
+            first.unwrap(),
+            0,
+            "Initial replay must await shell registration"
+        );
         assert!(text.contains("cli:ready"), "Retained output: {text:?}");
         assert_eq!(fast_exit.unwrap(), 0);
-        assert_eq!(fast_output.unwrap(), 0, "Replay remains readable after a fast terminal exits");
-        assert!(fast_text.contains("fast:ready"), "Retained fast output: {fast_text:?}");
+        assert_eq!(
+            fast_output.unwrap(),
+            0,
+            "Replay remains readable after a fast terminal exits"
+        );
+        assert!(
+            fast_text.contains("fast:ready"),
+            "Retained fast output: {fast_text:?}"
+        );
     }
 
     #[tokio::test]
@@ -454,7 +566,10 @@ mod tests {
             &assets,
             &super::super::boot::binary(&assets),
             &uuid::Uuid::new_v4().to_string(),
-            (rustix::process::geteuid().as_raw(), rustix::process::getegid().as_raw()),
+            (
+                rustix::process::geteuid().as_raw(),
+                rustix::process::getegid().as_raw(),
+            ),
         )
         .unwrap();
         let vm = AgentOs::create(options).await.unwrap();
@@ -476,10 +591,13 @@ mod tests {
         // A deadline stops polling output while it awaits kill. Start the real read before
         // Execute can run, then park it while exercising that same cancellation sequence.
         assert!(futures_util::poll!(output.as_mut()).is_pending());
-        let killed = tokio::time::timeout(Duration::from_secs(20), remote.signal(libc::SIGKILL)).await;
+        let killed =
+            tokio::time::timeout(Duration::from_secs(20), remote.signal(libc::SIGKILL)).await;
         drop(output);
         vm.shutdown().await.unwrap();
-        killed.expect("A parked read must not own the kill path's readiness").unwrap();
+        killed
+            .expect("A parked read must not own the kill path's readiness")
+            .unwrap();
     }
 
     fn terminal_text(events: &[hermitbox_agent::process::Event]) -> String {
@@ -487,9 +605,11 @@ mod tests {
         let bytes: Vec<u8> = events
             .iter()
             .filter_map(|event| match event {
-                hermitbox_agent::process::Event::Output { bytes, .. } => {
-                    Some(base64::engine::general_purpose::STANDARD.decode(bytes).unwrap())
-                }
+                hermitbox_agent::process::Event::Output { bytes, .. } => Some(
+                    base64::engine::general_purpose::STANDARD
+                        .decode(bytes)
+                        .unwrap(),
+                ),
                 _ => None,
             })
             .flatten()
@@ -521,14 +641,29 @@ mod tests {
         )
         .await;
         if let Err(error) = &head {
-            eprintln!("guest HTTP readiness failed after {:?}: {error:?}", began.elapsed());
+            eprintln!(
+                "guest HTTP readiness failed after {:?}: {error:?}",
+                began.elapsed()
+            );
             eprintln!("guest processes: {:?}", vm.list_processes());
-            eprintln!("listener output: {:?}", vm.read_process_output(process.pid, None, Some(32), None).await);
+            eprintln!(
+                "listener output: {:?}",
+                vm.read_process_output(process.pid, None, Some(32), None)
+                    .await
+            );
         }
         let head = head.unwrap();
         assert_eq!(head.status, hyper::StatusCode::OK.as_u16());
-        assert_eq!(vm.http_request_stream_read(&head.stream_id, 1024).await.unwrap().body, b"ready");
-        vm.signal_process_awaited(process.pid, "SIGTERM").await.unwrap();
+        assert_eq!(
+            vm.http_request_stream_read(&head.stream_id, 1024)
+                .await
+                .unwrap()
+                .body,
+            b"ready"
+        );
+        vm.signal_process_awaited(process.pid, "SIGTERM")
+            .await
+            .unwrap();
         vm.wait_process(process.pid).await.unwrap();
     }
 }

@@ -33,7 +33,11 @@ impl StartReservation {
 impl Drop for StartReservation {
     fn drop(&mut self) {
         let mut state = self.state.lock().unwrap();
-        if state.starting.get(&self.id).is_none_or(|start| !Arc::ptr_eq(&start.ticket, &self.ticket)) {
+        if state
+            .starting
+            .get(&self.id)
+            .is_none_or(|start| !Arc::ptr_eq(&start.ticket, &self.ticket))
+        {
             return;
         }
         if !self.launching || self.observed {
@@ -53,24 +57,50 @@ fn running_memory(state: &State, except: Option<&WorkloadId>) -> u64 {
         .filter(|record| Some(&record.id) != except)
         .map(|record| {
             let observed = state.copying.contains(&record.id)
-                || state.observed.get(&record.id).and_then(|o| o.info.as_ref()).is_some_and(|info| {
-                    matches!(
-                        info.status,
-                        ContainerStatus::Running | ContainerStatus::Restarting | ContainerStatus::Paused
-                    )
-                });
-            let recorded = if observed { u64::from(record.spec.resources.memory_mb) } else { 0 };
-            recorded.max(state.starting.get(&record.id).map_or(0, |start| start.memory_mb))
+                || state
+                    .observed
+                    .get(&record.id)
+                    .and_then(|o| o.info.as_ref())
+                    .is_some_and(|info| {
+                        matches!(
+                            info.status,
+                            ContainerStatus::Running
+                                | ContainerStatus::Restarting
+                                | ContainerStatus::Paused
+                        )
+                    });
+            let recorded = if observed {
+                u64::from(record.spec.resources.memory_mb)
+            } else {
+                0
+            };
+            recorded.max(
+                state
+                    .starting
+                    .get(&record.id)
+                    .map_or(0, |start| start.memory_mb),
+            )
         })
         .sum()
 }
 
 impl Manager {
     pub(super) fn uncertain_start(&self, id: &WorkloadId) -> Option<Arc<()>> {
-        self.state.lock().unwrap().starting.get(id).filter(|start| !start.active).map(|start| start.ticket.clone())
+        self.state
+            .lock()
+            .unwrap()
+            .starting
+            .get(id)
+            .filter(|start| !start.active)
+            .map(|start| start.ticket.clone())
     }
-    pub(super) fn reserve_start(&self, id: &WorkloadId, memory_mb: u64) -> Result<StartReservation, NodeError> {
-        let limit = (self.allocatable_memory_mb() as f64 * self.config.capacity.memory_overcommit) as u64;
+    pub(super) fn reserve_start(
+        &self,
+        id: &WorkloadId,
+        memory_mb: u64,
+    ) -> Result<StartReservation, NodeError> {
+        let limit =
+            (self.allocatable_memory_mb() as f64 * self.config.capacity.memory_overcommit) as u64;
         let mut state = self.state.lock().unwrap();
         let running = running_memory(&state, Some(id));
         if running.saturating_add(memory_mb) > limit {
@@ -79,8 +109,21 @@ impl Manager {
             )));
         }
         let ticket = Arc::new(());
-        state.starting.insert(id.clone(), Starting { memory_mb, active: true, ticket: ticket.clone() });
-        Ok(StartReservation { state: self.state.clone(), id: id.clone(), launching: false, observed: false, ticket })
+        state.starting.insert(
+            id.clone(),
+            Starting {
+                memory_mb,
+                active: true,
+                ticket: ticket.clone(),
+            },
+        );
+        Ok(StartReservation {
+            state: self.state.clone(),
+            id: id.clone(),
+            launching: false,
+            observed: false,
+            ticket,
+        })
     }
     pub(super) fn check_disk(&self) -> Result<(), NodeError> {
         above_floor(self.store.root(), self.config.capacity.min_free_disk_mb)
@@ -99,7 +142,8 @@ impl Manager {
     /// Refusing here is the control plane's `RuntimeFull`: "no room where it runs just now".
     pub(super) fn admit(&self, id: &WorkloadId, memory_mb: u64) -> Result<(), NodeError> {
         let running = self.running_memory_mb(Some(id));
-        let limit = (self.allocatable_memory_mb() as f64 * self.config.capacity.memory_overcommit) as u64;
+        let limit =
+            (self.allocatable_memory_mb() as f64 * self.config.capacity.memory_overcommit) as u64;
         if running + memory_mb > limit {
             return Err(NodeError::InsufficientCapacity(format!(
                 "{running} MB of {limit} MB is taken by running workloads; this one needs {memory_mb} MB"
@@ -126,7 +170,11 @@ impl Manager {
     /// Fails unless the disk keeps its floor after `need` more bytes.
     pub(super) fn admit_disk(&self, need: u64, what: &str) -> Result<(), NodeError> {
         if let Some((_, available)) = host::disk(self.store.root()) {
-            let floor = self.config.capacity.min_free_disk_mb.saturating_mul(1024 * 1024);
+            let floor = self
+                .config
+                .capacity
+                .min_free_disk_mb
+                .saturating_mul(1024 * 1024);
             if available < need.saturating_add(floor) {
                 return Err(NodeError::InsufficientDisk(format!(
                     "{what} needs about {} MB and this host keeps {} MB free",
@@ -184,12 +232,23 @@ mod tests {
     fn a_long_write_looks_at_the_floor_every_few_hundred_mib_not_every_write() {
         let dir = tempfile::tempdir().unwrap();
         // A floor no disk is above: every look fails.
-        let mut watch = FloorWatch { root: dir.path().to_owned(), floor_mb: 1_000_000_000, next: ROOM_CHECK_BYTES };
+        let mut watch = FloorWatch {
+            root: dir.path().to_owned(),
+            floor_mb: 1_000_000_000,
+            next: ROOM_CHECK_BYTES,
+        };
         assert!(watch.wrote(64 * 1024).is_ok(), "no look yet");
         assert!(watch.wrote(ROOM_CHECK_BYTES - 1).is_ok(), "nor yet");
-        assert!(matches!(watch.wrote(ROOM_CHECK_BYTES), Err(NodeError::InsufficientDisk(_))));
+        assert!(matches!(
+            watch.wrote(ROOM_CHECK_BYTES),
+            Err(NodeError::InsufficientDisk(_))
+        ));
         // A floor every disk is above: every look passes.
-        let mut watch = FloorWatch { root: dir.path().to_owned(), floor_mb: 0, next: ROOM_CHECK_BYTES };
+        let mut watch = FloorWatch {
+            root: dir.path().to_owned(),
+            floor_mb: 0,
+            next: ROOM_CHECK_BYTES,
+        };
         assert!((1..=4).all(|n| watch.wrote(n * ROOM_CHECK_BYTES).is_ok()));
     }
 }

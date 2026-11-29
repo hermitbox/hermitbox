@@ -25,7 +25,9 @@ test('image credentials persist unchanged with private modes', async () => {
     expect(first.operator).not.toBe(first.edge)
     expect(first.password).not.toBe(first.storeSecret)
     expect(statSync(join(root, 'private')).mode & 0o777).toBe(0o700)
-    expect(statSync(join(root, 'private', 'credentials.json')).mode & 0o777).toBe(0o600)
+    expect(
+      statSync(join(root, 'private', 'credentials.json')).mode & 0o777,
+    ).toBe(0o600)
   } finally {
     rmSync(root, { recursive: true, force: true })
   }

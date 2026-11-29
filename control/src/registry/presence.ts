@@ -17,11 +17,17 @@ import { one } from '../sql.ts'
 const ENDPOINT_SEEN_SECONDS = 15
 
 /** An endpoint process says it is serving: on start, and every few seconds after. */
-export async function endpointSeen(db: Db, processId: string, startedAt: Date): Promise<void> {
+export async function endpointSeen(
+  db: Db,
+  processId: string,
+  startedAt: Date,
+): Promise<void> {
   await db.execute(sql`
     INSERT INTO fleet_endpoints (process_id, started_at, seen_at) VALUES (${processId}, ${startedAt}, now())
     ON CONFLICT (process_id) DO UPDATE SET seen_at = now()`)
-  await db.execute(sql`DELETE FROM fleet_endpoints WHERE seen_at < now() - interval '1 day'`)
+  await db.execute(
+    sql`DELETE FROM fleet_endpoints WHERE seen_at < now() - interval '1 day'`,
+  )
 }
 
 /**

@@ -20,7 +20,8 @@ use tokio::io::AsyncReadExt;
 // systemd v255 src/systemd/sd-messages.h, UNIT_STARTED and UNIT_OUT_OF_MEMORY.
 pub(super) const STARTED: &str = "39f53479d3a045ac8e11786248231fbf";
 pub(super) const OOM: &str = "fe6faa94e7774663a0da52717891d8ef";
-const FIELDS: &str = "MESSAGE_ID,UNIT,INVOCATION_ID,_BOOT_ID,_PID,_UID,_TRANSPORT,__MONOTONIC_TIMESTAMP";
+const FIELDS: &str =
+    "MESSAGE_ID,UNIT,INVOCATION_ID,_BOOT_ID,_PID,_UID,_TRANSPORT,__MONOTONIC_TIMESTAMP";
 const BYTES: u64 = 16 * 1024;
 const BUDGET: Duration = Duration::from_secs(3);
 
@@ -39,7 +40,11 @@ const FILES: usize = 64;
 const STORES: [&str; 2] = ["/run/log/journal", "/var/log/journal"];
 
 fn anchored(file: &File) -> PathBuf {
-    PathBuf::from(format!("/proc/{}/fd/{}", std::process::id(), file.as_raw_fd()))
+    PathBuf::from(format!(
+        "/proc/{}/fd/{}",
+        std::process::id(),
+        file.as_raw_fd()
+    ))
 }
 
 fn owned(metadata: &Metadata, owner: u32) -> bool {
@@ -70,13 +75,17 @@ fn directory(path: &Path, owner: u32) -> Result<Option<File>, RuntimeError> {
             Err(rustix::io::Errno::NOENT) => return Ok(None),
             Err(_) => return Err(failure("cannot open an unlinked journal directory")),
         };
-        let metadata = next.metadata().map_err(|_| failure("cannot inspect journal directory"))?;
+        let metadata = next
+            .metadata()
+            .map_err(|_| failure("cannot inspect journal directory"))?;
         if !metadata.is_dir() || (metadata.uid() != owner && metadata.uid() != 0) {
             return Err(failure("journal directory has another owner"));
         }
         held = next;
     }
-    let metadata = held.metadata().map_err(|_| failure("cannot inspect journal directory"))?;
+    let metadata = held
+        .metadata()
+        .map_err(|_| failure("cannot inspect journal directory"))?;
     if !owned(&metadata, owner) {
         return Err(failure("journal directory is writable by another owner"));
     }
@@ -85,12 +94,20 @@ fn directory(path: &Path, owner: u32) -> Result<Option<File>, RuntimeError> {
 
 fn journal_name(name: &str) -> bool {
     (name == "system.journal" || name == "system.journal~")
-        || (name.starts_with("system@") && (name.ends_with(".journal") || name.ends_with(".journal~")))
+        || (name.starts_with("system@")
+            && (name.ends_with(".journal") || name.ends_with(".journal~")))
 }
 
-fn files_in(directory: &File, owner: u32, files: &mut Vec<File>, entries: &mut usize) -> Result<(), RuntimeError> {
+fn files_in(
+    directory: &File,
+    owner: u32,
+    files: &mut Vec<File>,
+    entries: &mut usize,
+) -> Result<(), RuntimeError> {
     let path = anchored(directory);
-    for entry in std::fs::read_dir(&path).map_err(|_| failure("cannot enumerate system journals"))? {
+    for entry in
+        std::fs::read_dir(&path).map_err(|_| failure("cannot enumerate system journals"))?
+    {
         *entries += 1;
         if *entries > ENTRIES {
             return Err(failure("journal metadata walk exceeded its bound"));
@@ -107,7 +124,9 @@ fn files_in(directory: &File, owner: u32, files: &mut Vec<File>, entries: &mut u
             .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK)
             .open(entry.path())
             .map_err(|_| failure("cannot open an unlinked system journal"))?;
-        let metadata = file.metadata().map_err(|_| failure("cannot inspect system journal file"))?;
+        let metadata = file
+            .metadata()
+            .map_err(|_| failure("cannot inspect system journal file"))?;
         if !metadata.is_file() || !owned(&metadata, owner) || metadata.nlink() != 1 {
             return Err(failure("system journal file is not protected"));
         }
@@ -120,15 +139,23 @@ pub(super) fn journal_files(paths: &[&Path], owner: u32) -> Result<Vec<File>, Ru
     let mut files = Vec::new();
     let mut entries = 0;
     for path in paths {
-        let Some(root) = directory(path, owner)? else { continue };
+        let Some(root) = directory(path, owner)? else {
+            continue;
+        };
         files_in(&root, owner, &mut files, &mut entries)?;
-        for entry in std::fs::read_dir(anchored(&root)).map_err(|_| failure("cannot enumerate journal machines"))? {
+        for entry in std::fs::read_dir(anchored(&root))
+            .map_err(|_| failure("cannot enumerate journal machines"))?
+        {
             entries += 1;
             if entries > ENTRIES {
                 return Err(failure("journal metadata walk exceeded its bound"));
             }
             let entry = entry.map_err(|_| failure("cannot inspect journal machine entry"))?;
-            if !entry.file_name().to_str().is_some_and(|name| valid_hex(name, 32)) {
+            if !entry
+                .file_name()
+                .to_str()
+                .is_some_and(|name| valid_hex(name, 32))
+            {
                 continue;
             }
             // proc's intentional FD anchor pins the already-open parent. The directory
@@ -141,7 +168,9 @@ pub(super) fn journal_files(paths: &[&Path], owner: u32) -> Result<Vec<File>, Ru
             )
             .map(File::from)
             .map_err(|_| failure("cannot open an unlinked journal machine"))?;
-            let metadata = child.metadata().map_err(|_| failure("cannot inspect journal machine"))?;
+            let metadata = child
+                .metadata()
+                .map_err(|_| failure("cannot inspect journal machine"))?;
             if !metadata.is_dir() || !owned(&metadata, owner) {
                 return Err(failure("journal machine is not protected"));
             }
@@ -158,13 +187,18 @@ fn binary() -> Result<std::path::PathBuf, RuntimeError> {
     if !rustix::process::geteuid().is_root() {
         return Err(failure("requires the native root system journal"));
     }
-    let init = std::fs::read_link("/proc/1/exe").map_err(|_| failure("cannot authenticate host PID 1"))?;
-    if init.file_name().is_none_or(|name| name != "systemd") || crate::runtime::protected_agent(&init, true).is_none() {
+    let init =
+        std::fs::read_link("/proc/1/exe").map_err(|_| failure("cannot authenticate host PID 1"))?;
+    if init.file_name().is_none_or(|name| name != "systemd")
+        || crate::runtime::protected_agent(&init, true).is_none()
+    {
         return Err(failure("requires native systemd PID 1"));
     }
     // A container or journal namespace must not substitute its own trusted-field authority.
-    let ours = std::fs::metadata("/proc/self/ns/pid").map_err(|_| failure("cannot inspect PID namespace"))?;
-    let host = std::fs::metadata("/proc/1/ns/pid").map_err(|_| failure("cannot inspect PID 1 namespace"))?;
+    let ours = std::fs::metadata("/proc/self/ns/pid")
+        .map_err(|_| failure("cannot inspect PID namespace"))?;
+    let host = std::fs::metadata("/proc/1/ns/pid")
+        .map_err(|_| failure("cannot inspect PID 1 namespace"))?;
     if ours.dev() != host.dev() || ours.ino() != host.ino() {
         return Err(failure("requires the system manager PID namespace"));
     }
@@ -184,7 +218,9 @@ async fn native_version() -> Result<std::path::PathBuf, RuntimeError> {
         .and_then(|line| line.split_whitespace().next())
         .and_then(|version| version.parse::<u32>().ok());
     if version.is_none_or(|version| version < 255) {
-        return Err(failure("requires journalctl 255 or newer with the native Synchronize method"));
+        return Err(failure(
+            "requires journalctl 255 or newer with the native Synchronize method",
+        ));
     }
     Ok(binary)
 }
@@ -194,7 +230,9 @@ impl Source for Native {
     async fn available(&self) -> Result<(), RuntimeError> {
         let binary = native_version().await?;
         let _files = journal_files(&STORES.map(Path::new), 0)?;
-        execute(&binary, &["--system".into(), "--sync".into()]).await.map(|_| ())
+        execute(&binary, &["--system".into(), "--sync".into()])
+            .await
+            .map(|_| ())
     }
 
     async fn run(&self, args: &[String]) -> Result<Vec<u8>, RuntimeError> {
@@ -203,10 +241,18 @@ impl Source for Native {
             return execute(&binary, args).await;
         }
         let files = journal_files(&STORES.map(Path::new), 0)?;
-        let mut selected = args.iter().filter(|arg| arg.as_str() != "--system").cloned().collect::<Vec<_>>();
+        let mut selected = args
+            .iter()
+            .filter(|arg| arg.as_str() != "--system")
+            .cloned()
+            .collect::<Vec<_>>();
         // v255 journalctl's repeated --file options feed sd_journal_open_files, which
         // merges this exact FD set and disables discovery of any additional files.
-        selected.extend(files.iter().map(|file| format!("--file={}", anchored(file).display())));
+        selected.extend(
+            files
+                .iter()
+                .map(|file| format!("--file={}", anchored(file).display())),
+        );
         execute(&binary, &selected).await
     }
 }
@@ -221,18 +267,32 @@ async fn execute(binary: &Path, args: &[String]) -> Result<Vec<u8>, RuntimeError
         .kill_on_drop(true)
         .spawn()
         .map_err(|_| failure("cannot start journalctl"))?;
-    let mut stdout = child.stdout.take().expect("piped journal stdout").take(BYTES + 1);
-    let mut stderr = child.stderr.take().expect("piped journal stderr").take(BYTES + 1);
+    let mut stdout = child
+        .stdout
+        .take()
+        .expect("piped journal stdout")
+        .take(BYTES + 1);
+    let mut stderr = child
+        .stderr
+        .take()
+        .expect("piped journal stderr")
+        .take(BYTES + 1);
     let read = async {
         let mut output = Vec::new();
         let mut errors = Vec::new();
-        let (out, err) = tokio::join!(stdout.read_to_end(&mut output), stderr.read_to_end(&mut errors));
+        let (out, err) = tokio::join!(
+            stdout.read_to_end(&mut output),
+            stderr.read_to_end(&mut errors)
+        );
         out.map_err(|_| failure("cannot read journalctl output"))?;
         err.map_err(|_| failure("cannot read journalctl status"))?;
         if output.len() as u64 > BYTES || errors.len() as u64 > BYTES {
             return Err(failure("journalctl output exceeded its bound"));
         }
-        let status = child.wait().await.map_err(|_| failure("cannot reap journalctl"))?;
+        let status = child
+            .wait()
+            .await
+            .map_err(|_| failure("cannot reap journalctl"))?;
         if !status.success() || !errors.is_empty() {
             return Err(failure("journalctl did not complete a clean bounded read"));
         }
@@ -305,11 +365,15 @@ pub(super) fn parse(
     invocation: Option<&str>,
 ) -> Result<Vec<Record>, RuntimeError> {
     let mut records = Vec::new();
-    for line in output.split(|byte| *byte == b'\n').filter(|line| !line.is_empty()) {
+    for line in output
+        .split(|byte| *byte == b'\n')
+        .filter(|line| !line.is_empty())
+    {
         if records.len() == 2 {
             return Err(failure("journal query returned too many records"));
         }
-        let value: serde_json::Value = serde_json::from_slice(line).map_err(|_| failure("malformed journal record"))?;
+        let value: serde_json::Value =
+            serde_json::from_slice(line).map_err(|_| failure("malformed journal record"))?;
         let field = |name: &str| value.get(name).and_then(serde_json::Value::as_str);
         if field("MESSAGE_ID") != Some(message)
             || field("UNIT") != Some(scope)
@@ -329,7 +393,10 @@ pub(super) fn parse(
         let monotonic = field("__MONOTONIC_TIMESTAMP")
             .and_then(|value| value.parse().ok())
             .ok_or_else(|| failure("journal monotonic timestamp is unavailable"))?;
-        records.push(Record { invocation: id.into(), monotonic });
+        records.push(Record {
+            invocation: id.into(),
+            monotonic,
+        });
     }
     Ok(records)
 }

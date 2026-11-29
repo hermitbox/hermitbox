@@ -15,8 +15,8 @@ mod namespace_tests;
 mod packet;
 mod tool;
 use landlock::{
-    ABI, Access, AccessFs, CompatLevel, Compatible, Ruleset, RulesetAttr, RulesetCreatedAttr, RulesetStatus,
-    path_beneath_rules,
+    ABI, Access, AccessFs, CompatLevel, Compatible, Ruleset, RulesetAttr, RulesetCreatedAttr,
+    RulesetStatus, path_beneath_rules,
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -121,7 +121,11 @@ fn invalid(message: &str) -> io::Error {
 }
 
 fn ancestors(path: &Path) -> io::Result<()> {
-    if !path.is_absolute() || path.components().any(|part| matches!(part, Component::ParentDir)) {
+    if !path.is_absolute()
+        || path
+            .components()
+            .any(|part| matches!(part, Component::ParentDir))
+    {
         return Err(invalid("Monitor paths must be absolute"));
     }
     for ancestor in path.ancestors() {
@@ -131,7 +135,10 @@ fn ancestors(path: &Path) -> io::Result<()> {
             || (!sticky && meta.mode() & 0o022 != 0)
             || (meta.uid() != 0 && meta.uid() != rustix::process::geteuid().as_raw())
         {
-            return Err(invalid(&format!("Unsafe monitor path ancestor: {}", ancestor.display())));
+            return Err(invalid(&format!(
+                "Unsafe monitor path ancestor: {}",
+                ancestor.display()
+            )));
         }
     }
     Ok(())
@@ -147,7 +154,10 @@ fn private(path: &Path) -> io::Result<()> {
 }
 
 fn regular(path: &Path) -> io::Result<()> {
-    ancestors(path.parent().ok_or_else(|| invalid("Missing monitor path parent"))?)?;
+    ancestors(
+        path.parent()
+            .ok_or_else(|| invalid("Missing monitor path parent"))?,
+    )?;
     let meta = fs::symlink_metadata(path)?;
     if !meta.is_file()
         || meta.mode() & 0o022 != 0
@@ -217,7 +227,9 @@ fn confine(plan: &Plan, kvm: bool) -> Result<(), Box<dyn std::error::Error>> {
 
 pub fn launch() -> Result<(), Box<dyn std::error::Error>> {
     let mut bytes = Vec::new();
-    std::io::stdin().take(MAX_PLAN_BYTES + 1).read_to_end(&mut bytes)?;
+    std::io::stdin()
+        .take(MAX_PLAN_BYTES + 1)
+        .read_to_end(&mut bytes)?;
     if bytes.len() as u64 > MAX_PLAN_BYTES {
         return Err("Monitor launch plan exceeds its bound".into());
     }
@@ -227,14 +239,26 @@ pub fn launch() -> Result<(), Box<dyn std::error::Error>> {
         return Err("Monitor launch parent changed".into());
     }
     private(&plan.directory)?;
-    private(plan.lock.parent().ok_or("Missing monitor lease directory")?)?;
+    private(
+        plan.lock
+            .parent()
+            .ok_or("Missing monitor lease directory")?,
+    )?;
     regular(&plan.program)?;
-    if std::iter::once(&plan.directory).chain(&plan.write).any(|path| plan.lock.starts_with(path)) {
+    if std::iter::once(&plan.directory)
+        .chain(&plan.write)
+        .any(|path| plan.lock.starts_with(path))
+    {
         return Err("Monitor lease must be outside every writable grant".into());
     }
     // Firecracker 1.18's CLI (src/firecracker/src/main.rs) exports no flag constants.
     // A workload cannot disable the pinned monitor's own filter or replace it.
-    if plan.arguments.iter().any(|arg| matches!(arg.split('=').next(), Some("--no-seccomp" | "--seccomp-filter"))) {
+    if plan.arguments.iter().any(|arg| {
+        matches!(
+            arg.split('=').next(),
+            Some("--no-seccomp" | "--seccomp-filter")
+        )
+    }) {
         return Err("Monitor syscall policy cannot be replaced".into());
     }
     let jailer = matches!(plan.role, Role::Jailer { .. });
@@ -252,12 +276,18 @@ pub fn launch() -> Result<(), Box<dyn std::error::Error>> {
         .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
         .open(&plan.lock)?;
     let meta = created.metadata()?;
-    if !meta.is_file() || meta.uid() != rustix::process::geteuid().as_raw() || meta.mode() & 0o077 != 0 {
+    if !meta.is_file()
+        || meta.uid() != rustix::process::geteuid().as_raw()
+        || meta.mode() & 0o077 != 0
+    {
         return Err("Monitor lease must be a private owned regular file".into());
     }
     // Creation needs a writable open, but the inherited descriptor grants no writes
     // outside the monitor's filesystem boundary. Verify the reopened inode before locking.
-    let lock = OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK).open(&plan.lock)?;
+    let lock = OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(&plan.lock)?;
     let opened = lock.metadata()?;
     if opened.dev() != meta.dev() || opened.ino() != meta.ino() {
         return Err("Monitor lease changed while opening its read-only descriptor".into());
@@ -278,25 +308,42 @@ pub fn launch() -> Result<(), Box<dyn std::error::Error>> {
     let mut packet_tap = None;
     match &plan.role {
         Role::Ordinary => confine(&plan, true)?,
-        Role::FilesystemTool { file_bytes, configuration } => {
-            tool::confine(&plan, *file_bytes, configuration.as_deref(), &mut command)?
-        }
-        Role::PacketProxy { socket, descriptor_argument } => {
+        Role::FilesystemTool {
+            file_bytes,
+            configuration,
+        } => tool::confine(&plan, *file_bytes, configuration.as_deref(), &mut command)?,
+        Role::PacketProxy {
+            socket,
+            descriptor_argument,
+        } => {
             packet_listener = Some(packet::listener(&plan, socket, descriptor_argument)?);
         }
-        Role::PacketTap { descriptor_argument } => {
+        Role::PacketTap {
+            descriptor_argument,
+        } => {
             packet_tap = Some(packet::tap(&plan, descriptor_argument)?);
         }
-        Role::Jailer { uid, gid, id, base, monitor, namespace } => {
+        Role::Jailer {
+            uid,
+            gid,
+            id,
+            base,
+            monitor,
+            namespace,
+        } => {
             if *uid == 0
                 || *gid == 0
                 || *uid == u32::MAX
                 || *gid == u32::MAX
                 || id.is_empty()
-                || !id.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_'))
+                || !id
+                    .bytes()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_'))
                 || plan.program.file_name().is_none_or(|name| name != "jailer")
             {
-                return Err("Jailer requires fixed non-root identities and a valid private ID".into());
+                return Err(
+                    "Jailer requires fixed non-root identities and a valid private ID".into(),
+                );
             }
             private(base)?;
             regular(monitor)?;
@@ -332,10 +379,23 @@ pub fn launch() -> Result<(), Box<dyn std::error::Error>> {
         },
     )?;
     command.args(&plan.arguments);
-    if let (Some(listener), Role::PacketProxy { descriptor_argument, .. }) = (&packet_listener, &plan.role) {
+    if let (
+        Some(listener),
+        Role::PacketProxy {
+            descriptor_argument,
+            ..
+        },
+    ) = (&packet_listener, &plan.role)
+    {
         command.args([descriptor_argument, &listener.as_raw_fd().to_string()]);
     }
-    if let (Some(queue), Role::PacketTap { descriptor_argument }) = (&packet_tap, &plan.role) {
+    if let (
+        Some(queue),
+        Role::PacketTap {
+            descriptor_argument,
+        },
+    ) = (&packet_tap, &plan.role)
+    {
         command.args([descriptor_argument, &queue.as_raw_fd().to_string()]);
     }
     Err(command.exec().into())

@@ -28,11 +28,17 @@ test(
       expect(box.guarantees?.['private-pids']).toBe(true)
       const outside = join(c.d.dir, 'host-guarantee-canary')
       writeFileSync(outside, 'kept')
-      expect((await box.run(['sh', '-c', 'printf escaped > "$1"', 'probe', outside])).code).not.toBe(0)
+      expect(
+        (await box.run(['sh', '-c', 'printf escaped > "$1"', 'probe', outside]))
+          .code,
+      ).not.toBe(0)
       expect(readFileSync(outside, 'utf8')).toBe('kept')
       const daemon = c.d.children[0]?.child.pid
       expect(daemon).toBeDefined()
-      expect((await box.run(['sh', '-c', 'kill -0 "$1"', 'probe', String(daemon)])).code).not.toBe(0)
+      expect(
+        (await box.run(['sh', '-c', 'kill -0 "$1"', 'probe', String(daemon)]))
+          .code,
+      ).not.toBe(0)
       expect(
         (
           await box.run([
@@ -46,19 +52,53 @@ test(
           ])
         ).code,
       ).toBe(0)
-      for (const url of ['https://example.org', 'http://example.org', 'http://1.1.1.1'])
+      for (const url of [
+        'https://example.org',
+        'http://example.org',
+        'http://1.1.1.1',
+      ])
         expect(
           (
-            await box.run(['curl', '--fail', '--silent', '--show-error', '--max-time', '5', url], {
-              env: { HTTP_PROXY: '', HTTPS_PROXY: '', ALL_PROXY: '' },
-            })
+            await box.run(
+              [
+                'curl',
+                '--fail',
+                '--silent',
+                '--show-error',
+                '--max-time',
+                '5',
+                url,
+              ],
+              {
+                env: { HTTP_PROXY: '', HTTPS_PROXY: '', ALL_PROXY: '' },
+              },
+            )
           ).code,
         ).not.toBe(0)
       await box.network('none')
-      expect((await box.run(['curl', '--fail', '--max-time', '3', 'https://example.com'])).code).not.toBe(0)
+      expect(
+        (
+          await box.run([
+            'curl',
+            '--fail',
+            '--max-time',
+            '3',
+            'https://example.com',
+          ])
+        ).code,
+      ).not.toBe(0)
       await box.network('internet')
       expect(
-        (await box.run(['curl', '--fail', '--silent', '--max-time', '20', 'https://example.com'])).code,
+        (
+          await box.run([
+            'curl',
+            '--fail',
+            '--silent',
+            '--max-time',
+            '20',
+            'https://example.com',
+          ])
+        ).code,
       ).toBe(0)
     } catch (error) {
       deploymentDiagnostics(c.d)

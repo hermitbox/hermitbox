@@ -21,7 +21,12 @@ struct Children(ProcessRuntime);
 
 impl Drop for Children {
     fn drop(&mut self) {
-        let mut children = self.0.state.children.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut children = self
+            .0
+            .state
+            .children
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         for child in children.values_mut() {
             let _ = child.kill();
             let _ = child.wait();
@@ -34,16 +39,28 @@ impl Drop for Children {
 async fn process_launch_requires_the_agents_reuse_port_filter_only_with_kernel_network_policy() {
     use std::{fs, os::unix::fs::PermissionsExt, path::Path, sync::Arc};
 
-    let root = tempfile::tempdir_in(std::env::var_os("HOME").expect("the test runner has a home")).unwrap();
+    let root = tempfile::tempdir_in(std::env::var_os("HOME").expect("the test runner has a home"))
+        .unwrap();
     let binary = root.path().join("agent");
-    fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/agent-metadata"), &binary).unwrap();
+    fs::copy(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/agent-metadata"),
+        &binary,
+    )
+    .unwrap();
     fs::set_permissions(&binary, fs::Permissions::from_mode(0o700)).unwrap();
     let mut runtime = ProcessRuntime::new(root.path(), crate::config::ProcessConfig::default())
         .unwrap()
         .with_configured_agent(binary.clone());
     let network = Arc::new(Network::new(
-        Host { cgroups: root.path().join("cgroups"), pins: root.path().join("pins"), delegated: false },
-        Served { ports: 42000..=42999, api_port: 7443 },
+        Host {
+            cgroups: root.path().join("cgroups"),
+            pins: root.path().join("pins"),
+            delegated: false,
+        },
+        Served {
+            ports: 42000..=42999,
+            api_port: 7443,
+        },
         &runtime.state.root,
     ));
     let mut spec = fixture_spec(root.path());
@@ -62,18 +79,29 @@ async fn process_launch_requires_the_agents_reuse_port_filter_only_with_kernel_n
     spec.require_browser_sandbox = Some(true);
     runtime.create_entry(&spec).unwrap();
     let filesystem = hermitbox_agent::process_capabilities::probe().filesystem;
-    for (filtered, version) in [(false, None), (true, None), (true, Some(0)), (true, Some(1))] {
-        let mut metadata =
-            serde_json::json!({"processEnvironmentVersion":hermitbox_agent::process_environment::VERSION});
+    for (filtered, version) in [
+        (false, None),
+        (true, None),
+        (true, Some(0)),
+        (true, Some(1)),
+    ] {
+        let mut metadata = serde_json::json!({"processEnvironmentVersion":hermitbox_agent::process_environment::VERSION});
         if let Some(version) = version {
             metadata["processReusePortFilterVersion"] = version.into();
         }
         fs::write(binary.with_extension("json"), metadata.to_string()).unwrap();
         runtime.network = filtered.then(|| network.clone());
         let compatible = !filtered || version == Some(1);
-        let expected = if compatible { "browser-sandbox" } else { "reuse-port" };
+        let expected = if compatible {
+            "browser-sandbox"
+        } else {
+            "reuse-port"
+        };
         let refusal = runtime.launch(&spec.name).await.unwrap_err().to_string();
-        assert!(refusal.contains(expected), "kernel policy={filtered}, agent version={version:?}: {refusal}");
+        assert!(
+            refusal.contains(expected),
+            "kernel policy={filtered}, agent version={version:?}: {refusal}"
+        );
         if filesystem {
             assert_eq!(runtime.info().await.is_ok(), compatible);
             assert_eq!(runtime.tier_ready("process"), compatible);
@@ -87,12 +115,20 @@ async fn process_launch_requires_the_agents_reuse_port_filter_only_with_kernel_n
 #[test]
 fn an_unverified_cgroup_stays_pending_without_a_supervisor_or_object_record() {
     let root = tempfile::tempdir().unwrap();
-    let mut runtime = ProcessRuntime::new(root.path(), crate::config::ProcessConfig::default()).unwrap();
+    let mut runtime =
+        ProcessRuntime::new(root.path(), crate::config::ProcessConfig::default()).unwrap();
     let cgroups = root.path().join("cgroups");
     std::fs::create_dir(&cgroups).unwrap();
     let network = std::sync::Arc::new(Network::new(
-        Host { cgroups: cgroups.clone(), pins: root.path().join("pins"), delegated: false },
-        Served { ports: 42000..=42999, api_port: 7443 },
+        Host {
+            cgroups: cgroups.clone(),
+            pins: root.path().join("pins"),
+            delegated: false,
+        },
+        Served {
+            ports: 42000..=42999,
+            api_port: 7443,
+        },
         &runtime.state.root,
     ));
     runtime.network = Some(network.clone());
@@ -122,7 +158,10 @@ fn an_unverified_cgroup_stays_pending_without_a_supervisor_or_object_record() {
         // No members are required: a paused pre-exec child might still join this directory.
         assert!(network.pending(&entry.spec.name));
         assert_eq!(runtime.unpoliced(), 1);
-        assert_eq!(runtime.kernel_network_policy().unwrap().state, crate::capability::State::Off);
+        assert_eq!(
+            runtime.kernel_network_policy().unwrap().state,
+            crate::capability::State::Off
+        );
         std::fs::remove_dir(&cgroup).unwrap();
         assert_eq!(runtime.unpoliced(), 0);
     }
@@ -136,7 +175,8 @@ fn an_unverified_cgroup_stays_pending_without_a_supervisor_or_object_record() {
 #[tokio::test]
 async fn unavailable_cleanup_cannot_delete_a_recorded_cgroup_owner() {
     let root = tempfile::tempdir().unwrap();
-    let runtime = ProcessRuntime::new(root.path(), crate::config::ProcessConfig::default()).unwrap();
+    let runtime =
+        ProcessRuntime::new(root.path(), crate::config::ProcessConfig::default()).unwrap();
     let entry: Entry = serde_json::from_value(serde_json::json!({
         "id": uuid::Uuid::new_v4().to_string(), "spec": fixture_spec(root.path()),
         "pid": null, "ticks": null, "code": 0, "started": null, "finished": null,
@@ -145,9 +185,18 @@ async fn unavailable_cleanup_cannot_delete_a_recorded_cgroup_owner() {
     .unwrap();
     runtime.save(entry.clone()).unwrap();
     let refused = runtime.remove(&entry.spec.name).await.unwrap_err();
-    assert!(refused.to_string().contains("cleanup cannot be proved"), "{refused}");
+    assert!(
+        refused.to_string().contains("cleanup cannot be proved"),
+        "{refused}"
+    );
     assert!(runtime.entry(&entry.spec.name).unwrap().network.is_some());
-    assert!(runtime.state.root.join(format!("{}.json", entry.id)).is_file());
+    assert!(
+        runtime
+            .state
+            .root
+            .join(format!("{}.json", entry.id))
+            .is_file()
+    );
 }
 
 #[test]
@@ -178,14 +227,24 @@ fn a_plain_launch_intent_survives_pid_loss_restart_and_record_deletion() {
     assert!(lost.network.is_none() && lost.pid.is_none() && lost.started.is_none());
     assert!(runtime.legacy_pending(&lost));
     runtime.legacy_history().unwrap();
-    runtime.network_capability = Some(crate::capability::Capability::on("fixture later host proof"));
-    assert_eq!(runtime.kernel_network_policy().unwrap().state, crate::capability::State::Off);
+    runtime.network_capability = Some(crate::capability::Capability::on(
+        "fixture later host proof",
+    ));
+    assert_eq!(
+        runtime.kernel_network_policy().unwrap().state,
+        crate::capability::State::Off
+    );
     runtime.remove_entry(&entry.spec.name).unwrap();
     drop(runtime);
     let mut runtime = ProcessRuntime::new(root.path(), policy).unwrap();
     assert!(runtime.names().is_empty());
-    runtime.network_capability = Some(crate::capability::Capability::on("fixture later host proof"));
-    assert_eq!(runtime.kernel_network_policy().unwrap().state, crate::capability::State::Off);
+    runtime.network_capability = Some(crate::capability::Capability::on(
+        "fixture later host proof",
+    ));
+    assert_eq!(
+        runtime.kernel_network_policy().unwrap().state,
+        crate::capability::State::Off
+    );
 }
 
 #[test]
@@ -196,7 +255,8 @@ fn an_empty_dedicated_uid_cannot_retire_a_child_before_its_uid_drop() {
         return;
     }
     let root = tempfile::tempdir().unwrap();
-    let runtime = ProcessRuntime::new(root.path(), crate::config::ProcessConfig::default()).unwrap();
+    let runtime =
+        ProcessRuntime::new(root.path(), crate::config::ProcessConfig::default()).unwrap();
     assert!(!runtime.shared_uid());
     let (uid, _) = runtime.owner("route-guard").unwrap();
     assert!(observe::uid_processes_proven(uid).unwrap().is_empty());
@@ -216,19 +276,29 @@ fn an_empty_dedicated_uid_cannot_retire_a_child_before_its_uid_drop() {
         spare_ports: Vec::new(),
         keep_alive: true,
     });
-    assert!(!runtime.legacy_pending(&entry), "a never-attempted record remains exempt");
+    assert!(
+        !runtime.legacy_pending(&entry),
+        "a never-attempted record remains exempt"
+    );
     entry.network_boot = crate::host::boot_id();
     entry.network_launch_pending = true;
-    assert!(runtime.legacy_pending(&entry), "the child can still be paused before uid(owner)");
+    assert!(
+        runtime.legacy_pending(&entry),
+        "the child can still be paused before uid(owner)"
+    );
     entry.network_launch_pending = false;
-    assert!(!runtime.legacy_pending(&entry), "completed generations retain the dedicated-UID empty proof");
+    assert!(
+        !runtime.legacy_pending(&entry),
+        "completed generations retain the dedicated-UID empty proof"
+    );
     runtime.release_owner("route-guard").unwrap();
 }
 
 #[test]
 fn observing_plain_cleanup_does_not_relock_the_entry_mutex() {
     let root = tempfile::tempdir().unwrap();
-    let runtime = ProcessRuntime::new(root.path(), crate::config::ProcessConfig::default()).unwrap();
+    let runtime =
+        ProcessRuntime::new(root.path(), crate::config::ProcessConfig::default()).unwrap();
     let entry: Entry = serde_json::from_value(serde_json::json!({
         "id": uuid::Uuid::new_v4().to_string(), "spec": fixture_spec(root.path()),
         "pid": null, "ticks": null, "code": 0, "started": null, "finished": null,
@@ -238,10 +308,17 @@ fn observing_plain_cleanup_does_not_relock_the_entry_mutex() {
     runtime.save(entry.clone()).unwrap();
     let (sent, received) = std::sync::mpsc::channel();
     let worker = std::thread::spawn(move || {
-        sent.send(runtime.observe_entry(&entry.spec.name).map(|view| view.is_some())).unwrap();
+        sent.send(
+            runtime
+                .observe_entry(&entry.spec.name)
+                .map(|view| view.is_some()),
+        )
+        .unwrap();
     });
-    let observed =
-        received.recv_timeout(std::time::Duration::from_secs(2)).expect("plain cleanup must not deadlock").unwrap();
+    let observed = received
+        .recv_timeout(std::time::Duration::from_secs(2))
+        .expect("plain cleanup must not deadlock")
+        .unwrap();
     assert!(observed);
     worker.join().unwrap();
 }
@@ -250,7 +327,8 @@ fn observing_plain_cleanup_does_not_relock_the_entry_mutex() {
 fn an_observer_waits_for_the_intent_fork_and_pid_checkpoint() {
     for policed in [false, true] {
         let root = tempfile::tempdir().unwrap();
-        let mut runtime = ProcessRuntime::new(root.path(), crate::config::ProcessConfig::default()).unwrap();
+        let mut runtime =
+            ProcessRuntime::new(root.path(), crate::config::ProcessConfig::default()).unwrap();
         let mut entry: Entry = serde_json::from_value(serde_json::json!({
             "id": uuid::Uuid::new_v4().to_string(), "spec": fixture_spec(root.path()),
             "pid": null, "ticks": null, "code": 0, "started": null, "finished": null,
@@ -262,8 +340,15 @@ fn an_observer_waits_for_the_intent_fork_and_pid_checkpoint() {
             // A metadata fixture detects any attempted retirement; no BPF syscall is needed
             // to prove that an observer must not touch a newly prepared canonical cgroup.
             let network = std::sync::Arc::new(Network::new(
-                Host { cgroups: root.path().join("cgroups"), pins: root.path().join("pins"), delegated: false },
-                Served { ports: 42000..=42999, api_port: 7443 },
+                Host {
+                    cgroups: root.path().join("cgroups"),
+                    pins: root.path().join("pins"),
+                    delegated: false,
+                },
+                Served {
+                    ports: 42000..=42999,
+                    api_port: 7443,
+                },
                 &runtime.state.root,
             ));
             let (key, cgroup) = network.fixture_paths(&entry.spec.name);
@@ -275,7 +360,8 @@ fn an_observer_waits_for_the_intent_fork_and_pid_checkpoint() {
                 key,
                 attachments: Vec::new(),
                 object_sha256: object::digest(),
-                reuse_port_filter_version: hermitbox_agent::process_policy::REUSE_PORT_FILTER_VERSION,
+                reuse_port_filter_version:
+                    hermitbox_agent::process_policy::REUSE_PORT_FILTER_VERSION,
             });
             runtime.network = Some(network);
         }
@@ -288,31 +374,50 @@ fn an_observer_waits_for_the_intent_fork_and_pid_checkpoint() {
         let (sent, observed) = std::sync::mpsc::channel();
         let worker = std::thread::spawn(move || {
             started.recv().unwrap();
-            assert!(matches!(observer.state.entries.try_lock(), Err(std::sync::TryLockError::WouldBlock)));
+            assert!(matches!(
+                observer.state.entries.try_lock(),
+                Err(std::sync::TryLockError::WouldBlock)
+            ));
             admitted.send(()).unwrap();
             let running = observer.running("route-guard").unwrap();
-            sent.send((running, observer.entry("route-guard").unwrap().pid)).unwrap();
+            sent.send((running, observer.entry("route-guard").unwrap().pid))
+                .unwrap();
         });
         let mut actual = None;
         runtime
             .spawn_checkpoint(entry, |_| {
-                let saved: serde_json::Value = serde_json::from_slice(&std::fs::read(&journal).unwrap()).unwrap();
+                let saved: serde_json::Value =
+                    serde_json::from_slice(&std::fs::read(&journal).unwrap()).unwrap();
                 assert!(saved["network_boot"].is_string() && saved["pid"].is_null());
                 assert_eq!(saved["network_launch_pending"], true);
                 begin.send(()).unwrap();
-                waiting.recv_timeout(std::time::Duration::from_secs(2)).expect("observer reached the locked intent");
-                assert!(matches!(observed.try_recv(), Err(std::sync::mpsc::TryRecvError::Empty)));
+                waiting
+                    .recv_timeout(std::time::Duration::from_secs(2))
+                    .expect("observer reached the locked intent");
+                assert!(matches!(
+                    observed.try_recv(),
+                    Err(std::sync::mpsc::TryRecvError::Empty)
+                ));
                 let child = Command::new("sleep").arg("60").spawn().map_err(error)?;
                 actual = Some(child.id());
                 Ok(child)
             })
             .unwrap();
-        let outcome = observed.recv_timeout(std::time::Duration::from_secs(2)).expect("observer sees the new PID");
+        let outcome = observed
+            .recv_timeout(std::time::Duration::from_secs(2))
+            .expect("observer sees the new PID");
         assert_eq!(outcome, (true, actual));
         assert!(!runtime.entry("route-guard").unwrap().network_launch_pending);
-        assert!(!runtime.legacy_boot_uncertain(), "a live in-progress intent was never a lost generation");
+        assert!(
+            !runtime.legacy_boot_uncertain(),
+            "a live in-progress intent was never a lost generation"
+        );
         if let Some(marker) = frozen {
-            assert_eq!(std::fs::read(marker).unwrap(), b"0", "no premature cgroup retirement");
+            assert_eq!(
+                std::fs::read(marker).unwrap(),
+                b"0",
+                "no premature cgroup retirement"
+            );
         }
         worker.join().unwrap();
     }
@@ -323,7 +428,10 @@ fn an_observer_waits_for_the_intent_fork_and_pid_checkpoint() {
 async fn a_failed_startup_proof_retires_an_orphaned_recorded_cgroup() {
     use std::os::unix::process::ExitStatusExt;
     let root = tempfile::tempdir().unwrap();
-    let served = Served { ports: 42000..=42999, api_port: 7443 };
+    let served = Served {
+        ports: 42000..=42999,
+        api_port: 7443,
+    };
     let mut spec = fixture_spec(root.path());
     spec.name = "refresh".into();
     let sleeper = || {
@@ -334,7 +442,8 @@ async fn a_failed_startup_proof_retires_an_orphaned_recorded_cgroup() {
     };
     // An exited supervisor's journal can still own a live cgroup member in shared-UID
     // mode: no PID or UID sweep finds it, so a failed startup proof must fence the record.
-    let runtime = ProcessRuntime::new(root.path(), crate::config::ProcessConfig::default()).unwrap();
+    let runtime =
+        ProcessRuntime::new(root.path(), crate::config::ProcessConfig::default()).unwrap();
     let host = Host::find().unwrap_or_else(|problem| panic!("{}", problem.evidence));
     let network = Network::new(host, served.clone(), &runtime.state.root);
     let (record, orphan_group) = network.prepare(&spec).await.unwrap();

@@ -18,7 +18,10 @@ test.skipIf(!ready || !process.env.CELLD_BIN)(
     const d = await deployment(),
       dir = mkdtempSync(`${tmpdir()}/hermitbox-celld-`),
       port = await freePort()
-    const client = new Hermitbox({ url: d.control.apiUrl, key: d.credential.key }),
+    const client = new Hermitbox({
+        url: d.control.apiUrl,
+        key: d.credential.key,
+      }),
       token = crypto.randomUUID()
     const bridge = containerBridge(client, {
       token,
@@ -27,7 +30,11 @@ test.skipIf(!ready || !process.env.CELLD_BIN)(
       idle: 60,
       spec: {
         resources: { memoryMb: 128 },
-        entrypoint: ['sh', '-c', 'echo celld-on-hermitbox > /data/index.html; httpd -f -p 8080 -h /data'],
+        entrypoint: [
+          'sh',
+          '-c',
+          'echo celld-on-hermitbox > /data/index.html; httpd -f -p 8080 -h /data',
+        ],
       },
     })
     const server = Bun.serve({
@@ -42,24 +49,38 @@ test.skipIf(!ready || !process.env.CELLD_BIN)(
       `HERMITBOX_BRIDGE_URL=http://127.0.0.1:${server.port}\nHERMITBOX_BRIDGE_TOKEN=${token}\n`,
       { mode: 0o600 },
     )
-    const child = Bun.spawn([process.env.CELLD_BIN ?? 'celld', 'dev', '--port', String(port), '--logs'], {
-      cwd: dir,
-      stdout: 'inherit',
-      stderr: 'inherit',
-    })
+    const child = Bun.spawn(
+      [
+        process.env.CELLD_BIN ?? 'celld',
+        'dev',
+        '--port',
+        String(port),
+        '--logs',
+      ],
+      {
+        cwd: dir,
+        stdout: 'inherit',
+        stderr: 'inherit',
+      },
+    )
     const url = `http://127.0.0.1:${port}`
     try {
       await until(
         'celld Worker HTTP',
-        async () => (await (await fetch(url)).text()).includes('celld-on-hermitbox'),
+        async () =>
+          (await (await fetch(url)).text()).includes('celld-on-hermitbox'),
         2 * MINUTE_MS,
       )
       const box = (await client.sandboxes())[0]
       if (!box) throw new Error('Worker did not create a sandbox')
       expect((await fetch(`${url}/sleep`)).ok).toBe(true)
-      expect((await client.sandbox(box.id, { wake: false })).state).toBe('sleeping')
+      expect((await client.sandbox(box.id, { wake: false })).state).toBe(
+        'sleeping',
+      )
       expect(await (await fetch(url)).text()).toContain('celld-on-hermitbox')
-      expect((await client.sandbox(box.id, { wake: false })).state).toBe('running')
+      expect((await client.sandbox(box.id, { wake: false })).state).toBe(
+        'running',
+      )
       expect((await fetch(`${url}/delete`)).ok).toBe(true)
     } catch (error) {
       deploymentDiagnostics(d)

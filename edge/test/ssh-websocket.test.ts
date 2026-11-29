@@ -15,7 +15,10 @@ test('HTTP SSH authenticates before wake and revocation closes its exact session
     front: 'port' as const,
     publicPort: c.route.publicPort,
     agent: undefined,
-    ssh: { session, targetPort: c.route.agent?.manifest.spares[0]?.port as number },
+    ssh: {
+      session,
+      targetPort: c.route.agent?.manifest.spares[0]?.port as number,
+    },
   }
   const path = `/_hermitbox/ssh/${session}/connect`
   try {
@@ -28,7 +31,11 @@ test('HTTP SSH authenticates before wake and revocation closes its exact session
     ])
     await new Promise<void>((resolve, reject) => {
       socket.addEventListener('open', () => resolve(), { once: true })
-      socket.addEventListener('error', () => reject(new Error('SSH websocket did not open')), { once: true })
+      socket.addEventListener(
+        'error',
+        () => reject(new Error('SSH websocket did not open')),
+        { once: true },
+      )
     })
     const closed = new Promise<void>((resolve) =>
       socket.addEventListener('close', () => resolve(), { once: true }),
@@ -36,13 +43,21 @@ test('HTTP SSH authenticates before wake and revocation closes its exact session
     c.table.apply({ routes: [c.route] })
     await closed
     expect(socket.readyState).toBe(WebSocket.CLOSED)
-    expect((await fetch(c.url + path, { headers: { authorization: `Bearer ${c.token()}` } })).status).toBe(
-      StatusCodes.GONE,
-    )
+    expect(
+      (
+        await fetch(c.url + path, {
+          headers: { authorization: `Bearer ${c.token()}` },
+        })
+      ).status,
+    ).toBe(StatusCodes.GONE)
     c.table.apply({ routes: [{ ...c.route, state: 'asleep' }] })
-    expect((await fetch(c.url + path, { headers: { authorization: `Bearer ${c.token()}` } })).status).toBe(
-      StatusCodes.GONE,
-    )
+    expect(
+      (
+        await fetch(c.url + path, {
+          headers: { authorization: `Bearer ${c.token()}` },
+        })
+      ).status,
+    ).toBe(StatusCodes.GONE)
     expect(c.wakes).toBe(0)
   } finally {
     c.close()

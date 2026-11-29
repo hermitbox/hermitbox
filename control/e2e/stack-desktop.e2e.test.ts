@@ -14,7 +14,10 @@ test(
     await withStackDeployment({ allowedImages: [plan.from] }, async (c) => {
       const desktop = await c.sdk.sandbox({ template: 'desktop' })
       if (!desktop.previewUrl) throw new Error('Missing desktop note preview')
-      const views = [desktop.previewUrl, new URL(`/sandboxes/${desktop.id}/ports/8000/`, c.origin).href]
+      const views = [
+        desktop.previewUrl,
+        new URL(`/sandboxes/${desktop.id}/ports/8000/`, c.origin).href,
+      ]
       async function check(text: string) {
         for (const view of views) {
           const response = await c.app(view)
@@ -35,7 +38,8 @@ test(
       await desktop.desktop.key('ctrl+s')
       await until(
         'native desktop saves the project note',
-        async () => (await desktop.read('notes.txt')) === 'Edited in the native desktop',
+        async () =>
+          (await desktop.read('notes.txt')) === 'Edited in the native desktop',
       )
       await check('Edited in the native desktop')
       await desktop.write('notes.txt', 'Edited through the sandbox file API')

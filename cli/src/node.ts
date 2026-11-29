@@ -9,7 +9,8 @@ import { option } from './sandbox.ts'
 
 export async function node(args: string[]): Promise<unknown> {
   const [verb = 'ls', id, ...rest] = args
-  if (verb === 'join') return await joinHost(joinTokenFromEnvironment(), { args: args.slice(1) })
+  if (verb === 'join')
+    return await joinHost(joinTokenFromEnvironment(), { args: args.slice(1) })
   const base = process.env.HERMITBOX_OPERATOR_API ?? 'http://127.0.0.1:8081'
   const token = process.env.HERMITBOX_OPERATOR_TOKEN
   if (!token) throw new Error('Set HERMITBOX_OPERATOR_TOKEN')
@@ -18,7 +19,8 @@ export async function node(args: string[]): Promise<unknown> {
   switch (verb) {
     case 'shapes': {
       const provider = option(rest, '--provider')
-      if (!provider || !id) throw new Error('node shapes <region> --provider <name>')
+      if (!provider || !id)
+        throw new Error('node shapes <region> --provider <name>')
       path = `/providers/${encodeURIComponent(provider)}/shapes?region=${encodeURIComponent(id)}`
       break
     }
@@ -26,7 +28,9 @@ export async function node(args: string[]): Promise<unknown> {
       const provider = option(rest, '--provider'),
         shape = option(rest, '--shape')
       if (!provider || !shape || !id)
-        throw new Error('node acquire <region> --provider <name> --shape <name>')
+        throw new Error(
+          'node acquire <region> --provider <name> --shape <name>',
+        )
       path = '/nodes/acquire'
       body = { region: id, provider, shape }
       break
@@ -54,7 +58,10 @@ export async function node(args: string[]): Promise<unknown> {
       break
     case 'token':
       path = '/tokens'
-      body = { region: id ?? 'default', ...(option(rest, '--node') ? { node: option(rest, '--node') } : {}) }
+      body = {
+        region: id ?? 'default',
+        ...(option(rest, '--node') ? { node: option(rest, '--node') } : {}),
+      }
       break
     case 'drain':
     case 'undrain':
@@ -66,7 +73,8 @@ export async function node(args: string[]): Promise<unknown> {
       body = {}
       break
     case 'lost': {
-      if (!id) throw new Error('node lost <id> --fenced-by <proof> --reason <reason>')
+      if (!id)
+        throw new Error('node lost <id> --fenced-by <proof> --reason <reason>')
       const option = (name: string) => rest[rest.indexOf(name) + 1]
       if (!rest.includes('--fenced-by') || !rest.includes('--reason'))
         throw new Error('lost requires --fenced-by and --reason')
@@ -93,7 +101,10 @@ export async function node(args: string[]): Promise<unknown> {
       authorization: `Bearer ${token}`,
       'content-type': 'application/json',
       ...(verb === 'acquire'
-        ? { 'Idempotency-Key': option(rest, '--idempotency-key') ?? crypto.randomUUID() }
+        ? {
+            'Idempotency-Key':
+              option(rest, '--idempotency-key') ?? crypto.randomUUID(),
+          }
         : {}),
       'x-operator': process.env.HERMITBOX_OPERATOR ?? 'cli',
     },

@@ -53,19 +53,46 @@ pub struct KernelView {
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
-#[serde(tag = "type", rename_all = "snake_case", rename_all_fields = "camelCase")]
+#[serde(
+    tag = "type",
+    rename_all = "snake_case",
+    rename_all_fields = "camelCase"
+)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum KernelEvent {
-    Stream { stream: String, text: String },
-    Result { data: Value, metadata: Map<String, Value>, execution_count: usize },
-    Display { data: Value, metadata: Map<String, Value>, display_id: Option<String>, update: bool },
-    Error { name: String, value: String, traceback: Vec<String> },
-    Done { execution_count: Option<usize>, status: String },
+    Stream {
+        stream: String,
+        text: String,
+    },
+    Result {
+        data: Value,
+        metadata: Map<String, Value>,
+        execution_count: usize,
+    },
+    Display {
+        data: Value,
+        metadata: Map<String, Value>,
+        display_id: Option<String>,
+        update: bool,
+    },
+    Error {
+        name: String,
+        value: String,
+        traceback: Vec<String>,
+    },
+    Done {
+        execution_count: Option<usize>,
+        status: String,
+    },
 }
 
 impl KernelEvent {
     pub fn failure(name: &str, value: &str) -> Self {
-        Self::Error { name: name.into(), value: value.into(), traceback: Vec::new() }
+        Self::Error {
+            name: name.into(),
+            value: value.into(),
+            traceback: Vec::new(),
+        }
     }
 }
 
@@ -96,12 +123,17 @@ pub fn project(content: JupyterMessageContent) -> Result<Option<KernelEvent>, se
             display_id: display.transient.display_id,
             update: true,
         },
-        JupyterMessageContent::ErrorOutput(error) => {
-            KernelEvent::Error { name: error.ename, value: error.evalue, traceback: error.traceback }
-        }
+        JupyterMessageContent::ErrorOutput(error) => KernelEvent::Error {
+            name: error.ename,
+            value: error.evalue,
+            traceback: error.traceback,
+        },
         JupyterMessageContent::ExecuteReply(reply) => KernelEvent::Done {
             execution_count: Some(reply.execution_count.value()),
-            status: serde_json::to_value(reply.status)?.as_str().unwrap_or("error").into(),
+            status: serde_json::to_value(reply.status)?
+                .as_str()
+                .unwrap_or("error")
+                .into(),
         },
         _ => return Ok(None),
     }))

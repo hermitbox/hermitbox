@@ -29,7 +29,10 @@ pub fn start(policy: &ProcessPolicy, tools: &Policy, launch: Launch) -> io::Resu
             "Process browser requires usable unprivileged user namespaces; allow them in the host security policy",
         ));
     }
-    let artifact = tools.artifact.as_ref().ok_or_else(|| io::Error::other("Missing pinned process tools"))?;
+    let artifact = tools
+        .artifact
+        .as_ref()
+        .ok_or_else(|| io::Error::other("Missing pinned process tools"))?;
     let bundle = tools.cache.join(&artifact.sha256);
     if !fs::canonicalize(&launch.scratch)?.starts_with(fs::canonicalize(&tools.scratch)?) {
         return Err(io::Error::other("Browser scratch escapes its private root"));
@@ -64,13 +67,22 @@ pub fn start(policy: &ProcessPolicy, tools: &Policy, launch: Launch) -> io::Resu
             "--gid",
             &rustix::process::getegid().as_raw().to_string(),
         ]);
-    for path in ["/usr", "/bin", "/lib", "/lib64", "/etc", "/sys/devices/system/cpu"] {
+    for path in [
+        "/usr",
+        "/bin",
+        "/lib",
+        "/lib64",
+        "/etc",
+        "/sys/devices/system/cpu",
+    ] {
         if std::path::Path::new(path).exists() {
             command.args(["--ro-bind", path, path]);
         }
     }
     // Install private mounts first so installations and scratch under /tmp stay visible.
-    command.args(["--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--tmpfs", "/dev/shm"]);
+    command.args([
+        "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--tmpfs", "/dev/shm",
+    ]);
     for path in [&bundle, &executable] {
         command.arg("--ro-bind").arg(path).arg(path);
     }
@@ -85,10 +97,17 @@ pub fn start(policy: &ProcessPolicy, tools: &Policy, launch: Launch) -> io::Resu
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(tools.scratch_output(&launch.scratch.join("browser.stderr"))?);
-    let input = serde_json::to_vec(&Input { policy: policy.clone(), launch, bundle })?;
+    let input = serde_json::to_vec(&Input {
+        policy: policy.clone(),
+        launch,
+        bundle,
+    })?;
     let mut child = command.spawn()?;
-    let result =
-        child.stdin.take().ok_or_else(|| io::Error::other("Missing browser bootstrap input"))?.write_all(&input);
+    let result = child
+        .stdin
+        .take()
+        .ok_or_else(|| io::Error::other("Missing browser bootstrap input"))?
+        .write_all(&input);
     if let Err(problem) = result {
         let _ = child.kill();
         let _ = child.wait();
@@ -100,7 +119,9 @@ pub fn start(policy: &ProcessPolicy, tools: &Policy, launch: Launch) -> io::Resu
 pub fn child() -> Result<(), Box<dyn std::error::Error>> {
     const MAX_BOOTSTRAP_BYTES: u64 = 32 * 1024;
     let mut bytes = Vec::new();
-    std::io::stdin().take(MAX_BOOTSTRAP_BYTES + 1).read_to_end(&mut bytes)?;
+    std::io::stdin()
+        .take(MAX_BOOTSTRAP_BYTES + 1)
+        .read_to_end(&mut bytes)?;
     if bytes.len() as u64 > MAX_BOOTSTRAP_BYTES {
         return Err("Oversized browser bootstrap".into());
     }
@@ -111,6 +132,10 @@ pub fn child() -> Result<(), Box<dyn std::error::Error>> {
         .arg(input.bundle.join("browser-client/start.mjs"))
         .stdin(Stdio::piped())
         .spawn()?;
-    broker.stdin.take().ok_or("Missing browser broker input")?.write_all(&serde_json::to_vec(&config)?)?;
+    broker
+        .stdin
+        .take()
+        .ok_or("Missing browser broker input")?
+        .write_all(&serde_json::to_vec(&config)?)?;
     std::process::exit(broker.wait()?.code().unwrap_or(1))
 }
