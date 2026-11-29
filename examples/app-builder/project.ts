@@ -1,0 +1,301 @@
+// SPDX-License-Identifier: Apache-2.0
+/** The app builder's projects, each a Hermitbox sandbox made from the `vite-react` template with
+ * PostgreSQL beside it: a turn runs the coding agent in the sandbox and saves a snapshot as a
+ * version; a version can be restored or forked into a second project side by side; a project
+ * sleeps when idle and wakes when its preview is opened. Everything goes through the public SDK.
+ * Not for HTTP (serve.ts), agents (agents.ts), or what the sandbox shows of itself (inspect.ts). */
+import {
+  type Hermitbox,
+  HermitboxError,
+  type Sandbox,
+  type SandboxOptions,
+} from 'hermitbox'
+import { StatusCodes } from 'http-status-codes'
+import {
+  type AgentName,
+  agentTurn,
+  installAgent,
+  readStep,
+  type Step,
+} from './agents.ts'
+import { Store } from './store.ts'
+
+export type Version = {
+  n: number
+  snapshot: string
+  sandbox: string
+  prompt: string
+  at: string
+}
+export type Project = {
+  id: string
+  owner: string
+  name: string
+  sandbox: string
+  previewUrl?: string
+  versions: Version[]
+  parent?: { project: string; version: number }
+  /** Sandboxes the agent was installed in; a fork or a restore carries it. */
+  agentIn: string[]
+  /** What the builder asked Hermitbox to guarantee, and why it got less, if it did. */
+  required: string[]
+  refused?: string
+}
+export type Event =
+  | { type: 'step'; step: Step }
+  | { type: 'turn'; running: boolean; prompt?: string }
+  | { type: 'version'; version: Version }
+  | { type: 'project'; project: Project }
+  | { type: 'error'; message: string }
+
+const TEMPLATE = 'vite-react'
+/** The guarantee that keeps a generated app off the host and private networks. */
+const KEEP_OFF_HOST: NonNullable<SandboxOptions['require']> = ['host-firewall']
+const LABEL = 'app-builder.project'
+const ATTEMPT = 'app-builder.attempt'
+const TURN_TIMEOUT = '20m'
+
+export class Builder {
+  readonly store: Store<Project>
+  #busy = new Set<string>()
+  #listeners = new Map<string, Set<(event: Event) => void>>()
+  #history = new Map<string, Event[]>()
+  constructor(
+    readonly hb: Hermitbox,
+    readonly agent: AgentName,
+    private keys: Record<string, string>,
+    statePath: string,
+    private idle: SandboxOptions['idle'] = '5m',
+  ) {
+    this.store = new Store(statePath)
+  }
+
+  /** Follow one project's events: what happened so far this run, then each as it comes. */
+  listen(id: string, listener: (event: Event) => void) {
+    for (const event of this.#history.get(id) ?? []) listener(event)
+    const set = this.#listeners.get(id) ?? new Set()
+    this.#listeners.set(id, set)
+    set.add(listener)
+    return () => set.delete(listener)
+  }
+  building(id: string) {
+    return this.#busy.has(id)
+  }
+  private emit(id: string, event: Event) {
+    const history = this.#history.get(id) ?? []
+    history.push(event)
+    this.#history.set(id, history.slice(-200))
+    for (const listener of this.#listeners.get(id) ?? []) listener(event)
+  }
+  private save(project: Project) {
+    this.store.put(project.id, project)
+    this.emit(project.id, { type: 'project', project })
+    return project
+  }
+  get(id: string) {
+    const project = this.store.get(id)
+    if (!project)
+      throw new HermitboxError(
+        StatusCodes.NOT_FOUND,
+        'not_found',
+        'No project with that id',
+      )
+    return project
+  }
+
+  /** A new project: a sandbox from the template, asked to keep the app off the host. A host that
+   * can't promise that refuses by name; the project is then made without it and says so. */
+  async create(owner: string, name: string) {
+    const id = crypto.randomUUID()
+    const base = {
+      template: TEMPLATE,
+      services: ['postgres' as const],
+      idle: this.idle,
+      labels: { [LABEL]: id },
+    }
+    let box: Sandbox
+    let refused: string | undefined
+    const attempt = crypto.randomUUID()
+    try {
+      box = await this.hb.sandbox({
+        ...base,
+        require: KEEP_OFF_HOST,
+        labels: { ...base.labels, [ATTEMPT]: attempt },
+      })
+    } catch (error) {
+      // Only a refusal of the request itself; a made sandbox that failed later is not retried.
+      if (
+        !(error instanceof HermitboxError) ||
+        error.status < StatusCodes.BAD_REQUEST ||
+        error.status >= StatusCodes.INTERNAL_SERVER_ERROR
+      )
+        throw error
+      refused = `${error.code}: ${error.message}`
+      // Control keeps a refused creation to place later; this one is made another way.
+      for (const left of await this.hb.sandboxes({
+        labels: { [ATTEMPT]: attempt },
+      }))
+        await left.delete()
+      box = await this.hb.sandbox(base)
+    }
+    return this.save({
+      id,
+      owner,
+      name,
+      sandbox: box.id,
+      previewUrl: box.previewUrl,
+      versions: [],
+      agentIn: [],
+      required: refused ? [] : [...KEEP_OFF_HOST],
+      refused,
+    })
+  }
+
+  /** The project's sandbox, awake, with its preview ready. */
+  async awake(project: Project) {
+    const box = await this.hb.sandbox(project.sandbox, { wake: true })
+    if (box.state === 'stopped') await box.start()
+    if (box.state !== 'running') await box.waitUntil('running')
+    await box.preparePreview()
+    if (box.previewUrl && box.previewUrl !== project.previewUrl)
+      this.save({ ...project, previewUrl: box.previewUrl })
+    return box
+  }
+
+  /** One request: the agent works in the sandbox, then the result is saved as a version. */
+  async turn(id: string, prompt: string) {
+    if (this.#busy.has(id))
+      throw new HermitboxError(
+        StatusCodes.CONFLICT,
+        'busy',
+        'This project is already building',
+      )
+    this.#busy.add(id)
+    this.emit(id, { type: 'turn', running: true, prompt })
+    try {
+      let project = this.get(id)
+      const box = await this.awake(project)
+      if (!project.agentIn.includes(box.id)) {
+        this.emit(id, {
+          type: 'step',
+          step: { kind: 'tool', name: 'Install', detail: this.agent },
+        })
+        await installAgent(box, this.agent)
+        project = this.save({
+          ...project,
+          agentIn: [...project.agentIn, box.id],
+        })
+      }
+      const { command, env } = agentTurn(this.agent, prompt, this.keys)
+      const stream = box.stream(command, { env, timeout: TURN_TIMEOUT })
+      for await (const line of stream.lines())
+        for (const step of readStep(line)) this.emit(id, { type: 'step', step })
+      const result = await stream.result()
+      if (result.code !== 0)
+        this.emit(id, {
+          type: 'step',
+          step: {
+            kind: 'done',
+            text: `The agent exited with ${result.code}`,
+            failed: true,
+          },
+        })
+      return await this.keep(this.get(id), box, prompt)
+    } catch (error) {
+      this.emit(id, {
+        type: 'error',
+        message: String((error as Error).message),
+      })
+      throw error
+    } finally {
+      this.#busy.delete(id)
+      this.emit(id, { type: 'turn', running: false })
+    }
+  }
+
+  /** Save the sandbox as the project's next version. */
+  private async keep(project: Project, box: Sandbox, prompt: string) {
+    const snapshot = await box.snapshot()
+    const version: Version = {
+      n: (project.versions.at(-1)?.n ?? 0) + 1,
+      snapshot: snapshot.id,
+      sandbox: box.id,
+      prompt,
+      at: new Date().toISOString(),
+    }
+    this.save({ ...project, versions: [...project.versions, version] })
+    this.emit(project.id, { type: 'version', version })
+    return version
+  }
+
+  private async snapshotOf(project: Project, n: number) {
+    const version = project.versions.find((each) => each.n === n)
+    if (!version)
+      throw new HermitboxError(
+        StatusCodes.NOT_FOUND,
+        'not_found',
+        `No version ${n} in this project`,
+      )
+    const source = await this.hb.sandbox(version.sandbox, { wake: false })
+    const snapshot = (await source.snapshots()).find(
+      (each) => each.id === version.snapshot,
+    )
+    if (!snapshot)
+      throw new HermitboxError(
+        StatusCodes.NOT_FOUND,
+        'not_found',
+        `Version ${n}'s snapshot is gone`,
+      )
+    return { version, snapshot }
+  }
+
+  /** Step back: the project continues from a fork of that version. The sandbox it leaves is
+   * stopped, not deleted, since it holds the snapshots of the versions made in it. */
+  async restore(id: string, n: number) {
+    const project = this.get(id)
+    const { snapshot } = await this.snapshotOf(project, n)
+    const fork = await snapshot.fork({
+      idle: this.idle,
+      labels: { [LABEL]: id },
+    })
+    const left = await this.hb.sandbox(project.sandbox, { wake: false })
+    if (left.state === 'running') await left.stop()
+    return this.save({
+      ...project,
+      sandbox: fork.id,
+      previewUrl: fork.previewUrl,
+      versions: project.versions.filter((each) => each.n <= n),
+      agentIn: [...project.agentIn, fork.id],
+    })
+  }
+
+  /** A second project from one version, to try another idea beside the first. */
+  async fork(id: string, n: number) {
+    const project = this.get(id)
+    const { snapshot } = await this.snapshotOf(project, n)
+    const forkId = crypto.randomUUID()
+    const fork = await snapshot.fork({
+      idle: this.idle,
+      labels: {
+        [LABEL]: forkId,
+      },
+    })
+    return this.save({
+      ...project,
+      id: forkId,
+      name: `${project.name} (fork of v${n})`,
+      sandbox: fork.id,
+      previewUrl: fork.previewUrl,
+      versions: project.versions.filter((each) => each.n <= n),
+      parent: { project: id, version: n },
+      agentIn: [...project.agentIn, fork.id],
+    })
+  }
+
+  /** Sleep now, as idling would; opening the preview wakes it. */
+  async sleep(id: string) {
+    const box = await this.hb.sandbox(this.get(id).sandbox, { wake: false })
+    if (box.state === 'running') await box.sleep()
+    return box.state
+  }
+}

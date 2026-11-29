@@ -21,7 +21,8 @@
     "sdk/typescript/**/*.ts",
     "edge/**/*.ts",
     "integrations/**/*.ts",
-    "infra/**/*.ts"
+    "infra/**/*.ts",
+    "examples/app-builder/**/*.ts"
   ],
   "exclude": [
     "node_modules"

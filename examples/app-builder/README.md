@@ -1,0 +1,66 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+# The app builder
+
+Type what you want; a coding agent builds it in a Hermitbox sandbox while you watch. It is an
+example of an app built on Hermitbox's public SDK alone, and it shows:
+
+- **The agent at work in its sandbox.** Claude Code or Codex, installed from Hermitbox's
+  coding-agent catalog (`hermitbox/coding-agents`), runs inside the project's sandbox with your own
+  key, and its steps stream to the page. Without a key, a scripted agent builds a small app instead.
+- **A live preview** through the edge, the `vite-react` template's dev server, which reloads as the
+  agent changes files.
+- **Versions.** Every request is saved as a snapshot; step back to any of them.
+- **Forks.** Fork a version into a second app and try another idea beside the first.
+- **A database** inside the sandbox: PostgreSQL, composed with the template (`services:
+  ['postgres']`), which the generated app's own API uses. The Database tab shows its tables.
+- **Live metrics and logs** of the sandbox.
+- **Sleep and wake.** An idle sandbox sleeps (five minutes by default, or "sleep now"); opening
+  its preview wakes it with its files and database as they were.
+- **Isolation.** Each sandbox is asked for `host-firewall`, so the generated app can't reach the
+  host, its neighbours or private networks. The Isolation tab tries them from inside the sandbox
+  and shows what the sandbox guarantees. A host that can't give it refuses by name, and the app is
+  made without it and says so on the page.
+- **Export** to a git repository: a bundle to clone, or a push to a remote of yours.
+- **Many people at once.** Each person names themselves on the page; their apps are their own,
+  built side by side on one host.
+
+## Run it
+
+On a machine where Hermitbox is installed (`curl -fsSL https://hbx.sh | sh`), from a clone of this
+repository after `bun install`:
+
+```sh
+bun examples/app-builder/serve.ts
+```
+
+It prints `http://127.0.0.1:3210/`. The SDK reads the URL and key the installer saved; elsewhere,
+set `HERMITBOX_API_URL` and `HERMITBOX_API_KEY`.
+
+The agent is the first whose key is in the environment: `ANTHROPIC_API_KEY` or
+`CLAUDE_CODE_OAUTH_TOKEN` (from `claude setup-token`) for Claude Code, `OPENAI_API_KEY` or
+`CODEX_API_KEY` for Codex. `APP_BUILDER_AGENT=scripted|claude|codex` names one. The key goes to the
+agent's run in the sandbox alone, never to a file.
+
+| Setting             | Default                                                                                               |
+| ------------------- | ----------------------------------------------------------------------------------------------------- |
+| `APP_BUILDER_PORT`  | `3210`, on 127.0.0.1 only                                                                             |
+| `APP_BUILDER_IDLE`  | `5m`: how long a sandbox waits before it sleeps                                                       |
+| `APP_BUILDER_STATE` | `~/.local/state/hermitbox-app-builder/projects.json`: which sandbox and snapshots belong to which app |
+
+Hermitbox's container tier runs the `vite-react` template; `hermitbox doctor` says whether this host
+has it.
+
+## How it is put together
+
+| File         | What it does                                                          |
+| ------------ | --------------------------------------------------------------------- |
+| `serve.ts`   | The page and its JSON and event-stream API                            |
+| `project.ts` | Apps: create, a turn, versions, restore, fork, sleep                  |
+| `agents.ts`  | Choosing the agent, installing it, reading its output                 |
+| `inspect.ts` | Status, metrics and logs, database, reachability, export              |
+| `sandbox/`   | The scripted agent and the reachability tries, run inside the sandbox |
+| `public/`    | The page                                                              |
+
+`control/e2e/app-builder.e2e.test.ts` runs it in CI against a real deployment with the scripted
+agent: two people building at once, versions, a restore, a fork, the database, sleep and wake, the
+reachability tries and the export.
