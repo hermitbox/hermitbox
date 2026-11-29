@@ -1,6 +1,12 @@
 ---
 title: Host on a server with root
 description: Install Hermitbox on a Linux server as root, which turns on containers, gVisor, virtual machines and a separate user for each process sandbox.
+agent: >-
+  Install Hermitbox on this Linux systemd server with the server preset, which runs as root. Check
+  that the domain's DNS A record points at this server and that inbound TCP 443 is open. Show me
+  `curl -fsSL https://hbx.sh | sudo HERMITBOX_DOMAIN=<domain> sh` with my domain, and run it only
+  after I confirm. Then run `hermitbox run --image alpine:3.22 -- echo hello` and `hermitbox
+  doctor`, and tell me which tiers are on. Never copy the key into a file or this chat.
 ---
 
 # Host on a server with root

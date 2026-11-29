@@ -1,5 +1,11 @@
 ---
 title: Connect a TypeScript backend
+agent: >-
+  Connect my Node or Bun backend to Hermitbox. Install `hermitbox` with the backend's package
+  manager, and set `HERMITBOX_API_URL` and `HERMITBOX_API_KEY` in the backend's private
+  environment, never in a browser bundle, a file or this chat. Run the page's module with the
+  project's TypeScript runner: it uses the install's default tier, adds an image only for
+  containers, prints hello and deletes its sandbox. Show me the output.
 ---
 
 # Connect a TypeScript backend

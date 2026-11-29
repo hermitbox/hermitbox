@@ -1,6 +1,13 @@
 ---
 title: Quickstart
 description: Install Hermitbox, create a sandbox, run a command in it and delete it.
+agent: >-
+  Install Hermitbox on this machine and run a first sandbox. Run `curl -fsSL https://hbx.sh | sh`
+  as my ordinary user, never with sudo, then check it with `~/.local/bin/hermitbox run -- echo
+  hello`. Create a sandbox with the CLI, run `echo hello` in it and delete it. If I want
+  TypeScript or Python, install that SDK from the release, export `HERMITBOX_API_URL` and
+  `HERMITBOX_API_KEY` as the page shows, and run its example. Never copy the key into a file or
+  this chat. Show me each output.
 ---
 
 # Quickstart

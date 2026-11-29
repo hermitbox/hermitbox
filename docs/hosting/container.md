@@ -1,6 +1,13 @@
 ---
 title: Deploy the release image
 description: Run the all-in-one Hermitbox release image with Docker or any container host.
+agent: >-
+  Run the Hermitbox release image on this container host. Start it with `docker run`, publishing
+  port 8080 and keeping a named volume at `/var/lib/hermitbox`, as the page shows. Have me read
+  the initial API key from the container's log on its first start, then set
+  `HERMITBOX_API_URL=http://localhost:8080` and `HERMITBOX_API_KEY` in the shell's private
+  environment, never in a file or this chat. Run `hermitbox run -- echo hello` and `hermitbox
+  doctor`, and show me the output.
 ---
 
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->

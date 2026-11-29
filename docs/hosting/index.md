@@ -1,6 +1,12 @@
 ---
 title: Choose where to host Hermitbox
 description: Compare the platforms Hermitbox runs on and pick one, from a managed service to a Linux server of your own.
+agent: >-
+  Help me choose where to host Hermitbox, then deploy it there. Ask me which platform I use, or
+  whether I have a Linux machine of my own, and follow that platform's guide. Once it is up, check
+  that `https://<service-address>/healthz` answers `"status":"ok"`, set `HERMITBOX_API_URL` and
+  `HERMITBOX_API_KEY` in the shell's private environment, never in a file or this chat, and run
+  `hermitbox run -- echo hello`.
 ---
 
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->

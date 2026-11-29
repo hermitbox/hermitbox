@@ -1,6 +1,13 @@
 ---
 title: Host on Koyeb
 description: Deploy Hermitbox on Koyeb as one web service with a persistent volume you create first.
+agent: >-
+  Deploy Hermitbox on Koyeb. Create a persistent volume in the service's region, then one web
+  service from the image the Koyeb service fields name, with the volume at `/var/lib/hermitbox`
+  before the first start and the other values from the same file. If you can't act in my Koyeb
+  account, walk me through each step. Have me read the `apiKey` from the service's logs, check
+  `/healthz`, set `HERMITBOX_API_URL` and `HERMITBOX_API_KEY` privately for the CLI, and run
+  `hermitbox run -- echo hello`. Never copy the key into a file or this chat.
 ---
 
 # Host on Koyeb

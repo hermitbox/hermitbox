@@ -1,3 +1,13 @@
+---
+agent: >-
+  Help me operate my Hermitbox fleet from a trusted operator host. Export
+  `HERMITBOX_OPERATOR_API`, `HERMITBOX_OPERATOR_TOKEN` and `HERMITBOX_OPERATOR` from the protected
+  control environment, never copying the token into this chat, then run `hermitbox node ls` and
+  summarize each node's state. To add a node, issue a token with `hermitbox node token <region>`
+  and give me the join command to run on that node, with the token in the environment and never in
+  sudo's arguments. Ask me before you drain, retire or mark a node lost.
+---
+
 <!-- SPDX-FileCopyrightText: 2026 The Hermitbox Authors -->
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 

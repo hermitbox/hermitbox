@@ -1,3 +1,13 @@
+---
+agent: >-
+  Make a Hermitbox template from my project, so new sandboxes start with it ready. Write a
+  `hermitbox.template.ts` that calls `hb.template()` with a name, a base image, a copy of the
+  project and its install command, as the page's first example does, and follow the page's section
+  for my framework if it has one. Build it with `hermitbox template build -f
+  hermitbox.template.ts`, then create a sandbox from the template and show me that the project is
+  there.
+---
+
 # Templates from code
 
 A template is a sandbox prepared once and saved, so every sandbox made from it starts ready.

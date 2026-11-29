@@ -1,6 +1,11 @@
 ---
 title: Connect a Rivet harness
 description: Use Hermitbox as the sandbox provider for an agent harness in a Rivet runner.
+agent: >-
+  Make Hermitbox the sandbox provider of my Rivet agent harness. Install `hermitbox` in the Rivet
+  runner project, and set `HERMITBOX_API_URL` and `HERMITBOX_API_KEY` in its private environment,
+  never in code or this chat. Replace the harness's sandbox factory with the page's
+  `hermitboxProvider()` export, and keep the returned sandbox ID in actor state.
 ---
 
 # Connect a Rivet harness

@@ -1,6 +1,12 @@
 ---
 title: Host on Render
 description: Deploy Hermitbox on Render from the repository Dockerfile, with a state disk and managed Postgres.
+agent: >-
+  Deploy Hermitbox on Render from the repository's Blueprint. Keep its Standard web-service plan
+  and its disk. If you can't act in my Render account, walk me through each step. When `/healthz`
+  is healthy, have me take `HERMITBOX_BOOTSTRAP_API_KEY` from the service's Environment settings,
+  set `HERMITBOX_API_URL` and `HERMITBOX_API_KEY` privately for the CLI, and run `hermitbox run --
+  echo hello`. Never copy the key into a file or this chat.
 ---
 
 # Host on Render

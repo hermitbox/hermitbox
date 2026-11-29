@@ -1,6 +1,13 @@
 ---
 title: Connect VS Code and Copilot
 description: Give Copilot's agent mode in VS Code the Hermitbox tools for a remote install through hermitbox mcp over stdio.
+agent: >-
+  Connect Copilot's agent mode in VS Code to my remote Hermitbox install through `hermitbox mcp`.
+  Install the Hermitbox CLI where the Copilot MCP process runs, start VS Code with
+  `HERMITBOX_API_URL` and `HERMITBOX_API_KEY` in its private environment, and merge the page's
+  server entry into `~/.copilot/mcp-config.json`, which names the variables and never their
+  values. After restarting the agent harness, ask for the project's defaults, create a sandbox,
+  run `echo hello` in it and delete it. Never copy the key into the file or this chat.
 ---
 
 # Connect VS Code and Copilot

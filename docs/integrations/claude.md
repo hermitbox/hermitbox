@@ -1,6 +1,13 @@
 ---
 title: Connect Claude Code
 description: Give Claude Code the Hermitbox tools for a remote install through hermitbox mcp over stdio.
+agent: >-
+  Connect Claude Code to my remote Hermitbox install through `hermitbox mcp`. Install the
+  Hermitbox CLI where Claude Code runs, start Claude Code with `HERMITBOX_API_URL` and
+  `HERMITBOX_API_KEY` in its private environment, and merge the page's server entry into the
+  project's `.mcp.json`, which names the variables and never their values. After a restart, ask
+  the server for the project's defaults, create a sandbox, run `echo hello` in it and delete it.
+  Never copy the key into the file or this chat.
 ---
 
 # Connect Claude Code

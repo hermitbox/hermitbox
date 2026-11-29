@@ -1,6 +1,12 @@
 ---
 title: Install Hermitbox
 description: Install and start Hermitbox with one command, on a user account, a server, a container or a fleet node.
+agent: >-
+  Install Hermitbox on this Linux machine. Run `curl -fsSL https://hbx.sh | sh` on `x86_64` or
+  `aarch64` as my ordinary user, never with sudo, unless I ask for the server or node preset. If I
+  want to see the plan first, run `hermitbox up --check`. Then run `~/.local/bin/hermitbox run --
+  echo hello` and show me the output. The installer saves the API URL and key privately, so never
+  copy the key into a config file or this chat.
 ---
 
 # Install Hermitbox

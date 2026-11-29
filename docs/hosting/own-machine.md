@@ -1,6 +1,13 @@
 ---
 title: Host on your own machine
 description: Deploy Hermitbox on a Linux machine of your own with cloud-init user data that runs the release image under systemd.
+agent: >-
+  Install Hermitbox on my Linux machine with cloud-init. Create the machine from an image that
+  runs cloud-init, such as Ubuntu 24.04 or 26.04, with the page's `user-data.yaml` as its user
+  data. On the machine, check that `curl -fsS http://127.0.0.1:8080/healthz` answers
+  `"status":"ok"`, and have me read the `apiKey` from `sudo journalctl -u hermitbox-image` myself.
+  Then give me the SSH tunnel command to reach the welcome page at `http://127.0.0.1:8080`. Never
+  copy the key into this chat.
 ---
 
 # Host on your own machine

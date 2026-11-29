@@ -1,6 +1,12 @@
 ---
 title: Host on DigitalOcean
 description: Deploy Hermitbox on a DigitalOcean Droplet with cloud-init user data, keeping its state on the Droplet's disk.
+agent: >-
+  Deploy Hermitbox on a DigitalOcean Droplet. Create it from Ubuntu 24.04 or 26.04, with at least
+  two vCPUs and 4 GiB of memory and the page's `user-data.yaml` as its user data. If you can't act
+  in my DigitalOcean account, walk me through each step. Once it is up, connect over SSH, check
+  that `curl -fsS http://127.0.0.1:8080/healthz` answers `"status":"ok"`, and follow the
+  own-machine guide to the welcome page. Never copy the API key into a file or this chat.
 ---
 
 # Host on DigitalOcean

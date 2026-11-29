@@ -1,6 +1,13 @@
 ---
 title: Connect Codex
 description: Give Codex the Hermitbox tools for a remote install through hermitbox mcp over stdio.
+agent: >-
+  Connect Codex to my remote Hermitbox install through `hermitbox mcp`. Install the Hermitbox CLI
+  on the machine running Codex, start Codex with `HERMITBOX_API_URL` and `HERMITBOX_API_KEY` in
+  its private environment, and merge the page's `[mcp_servers.hermitbox]` table into
+  `~/.codex/config.toml`; its `env_vars` passes the values without storing the key. After a
+  restart, ask for the project's defaults, create a sandbox, run `echo hello` in it and delete it.
+  Never copy the key into the file or this chat.
 ---
 
 # Connect Codex

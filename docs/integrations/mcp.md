@@ -1,6 +1,13 @@
 ---
 title: Connect agents over MCP
 description: Give any MCP client the Hermitbox tools for a remote install through hermitbox mcp over stdio.
+agent: >-
+  Connect my MCP client to my remote Hermitbox install through `hermitbox mcp`. Install the
+  Hermitbox CLI on the machine running the agent, launch the agent with `HERMITBOX_API_URL` and
+  `HERMITBOX_API_KEY` in its private environment, and merge the page's server entry into the
+  client's settings file in its own variable syntax, naming the variables and never their values.
+  After a restart, ask for the project's defaults, create a sandbox, run `echo hello` in it and
+  delete it. Never copy the key into the file or this chat.
 ---
 
 # Connect agents over MCP

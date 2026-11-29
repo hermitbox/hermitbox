@@ -1,3 +1,13 @@
+---
+agent: >-
+  Set up Hermitbox's native tools on this host. Run `hermitbox doctor` and tell me which tiers and
+  tools are on, and why any are off. On the container tier, create the prepared templates with
+  `hermitbox template create desktop`, `hermitbox template create browser` and `hermitbox template
+  create tools`. Host changes such as the seccomp profile need root: show me those commands and
+  run them only after I confirm. Then use the page's TypeScript calls for the browser, desktop or
+  SSH I ask for.
+---
+
 # Native tools
 
 Run headless browsers, X11 desktops, SSH sessions, and S3 bucket mounts inside container and process

@@ -14,6 +14,8 @@ import { join, relative } from 'node:path'
 import { checkLinks } from '../../site/tools/html.ts'
 import { titled, withoutFrame } from '../../site/tools/llms.ts'
 import {
+  checkAgentPrompts,
+  hasSteps,
   root,
   site,
   source,
@@ -145,4 +147,26 @@ test('a twin without its own title opens with the page title and description', (
   )
   expect(titled('## Install', 'Hermitbox')).toBe('# Hermitbox\n\n## Install')
   expect(titled('# Install\n\nBody.', 'Other')).toBe('# Install\n\nBody.')
+})
+
+test('a task page with steps needs an agent prompt, named in the failure', () => {
+  expect(hasSteps('1. Install it.\n2. Run it.')).toBe(true)
+  expect(hasSteps('```sh\nhermitbox run -- echo hello\n```')).toBe(true)
+  expect(hasSteps('```json\n{}\n```\n\n- A list.')).toBe(false)
+  const steps = '1. Install it.\n2. Run it.'
+  expect(() =>
+    checkAgentPrompts([
+      { file: 'docs/guides/steps.md', body: steps, data: {} },
+    ]),
+  ).toThrow('docs/guides/steps.md')
+  expect(() =>
+    checkAgentPrompts([
+      { file: 'docs/hosting/blank.md', body: steps, data: { agent: ' ' } },
+    ]),
+  ).toThrow('docs/hosting/blank.md')
+  checkAgentPrompts([
+    { file: 'docs/guides/steps.md', body: steps, data: { agent: 'Do it.' } },
+    { file: 'docs/concepts/steps.md', body: steps, data: {} },
+    { file: 'docs/guides/prose.md', body: 'Only prose.', data: {} },
+  ])
 })

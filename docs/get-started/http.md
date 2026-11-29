@@ -1,5 +1,11 @@
 ---
 title: Connect with plain HTTP
+agent: >-
+  Read my Hermitbox project over the HTTP API with `curl`. Use the API URL and project key the
+  installer printed, or a server install's welcome page, and set them as `HERMITBOX_API_URL` and
+  `HERMITBOX_API_KEY` in the shell's private environment. If you can't find them, ask me to set
+  them; never copy the key into a file or this chat. Run the page's request and tell me the
+  install's default tier. It only reads, so create no sandbox.
 ---
 
 # Connect with plain HTTP

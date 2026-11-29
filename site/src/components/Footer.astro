@@ -1,14 +1,14 @@
 ---
 // SPDX-License-Identifier: AGPL-3.0-only
-/** The end of every page: the agent panel (install pages carry it under their title instead),
+/** The end of every page: the agent panel (the docs home carries it under its title instead),
  * the pager, then the sea floor (`.hb-dfloor`), a night shoreline with two crabs asleep. */
 import Pagination from 'virtual:starlight/components/Pagination'
-import { isInstallPage } from '../page.ts'
+import { isHome } from '../page.ts'
 import AgentPanel from './AgentPanel.astro'
 
 const route = Astro.locals.starlightRoute
 ---
-{!isInstallPage(route) && <AgentPanel />}
+{!isHome(route) && <AgentPanel />}
 <Pagination />
 <div class="hb-dfloor" data-hb-scene data-time="night" data-crabs="2" data-asleep data-nowander data-px="3" data-sky="0" data-shore="0.18" data-clouds="0" data-seed="11" data-fade-top="page" data-fade-rows="18" data-pagefind-ignore><div class="hb-dfloor__cap">the floor · nothing below this line</div></div>
 <script src="../copy.js"></script>

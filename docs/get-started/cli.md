@@ -1,5 +1,11 @@
 ---
 title: Connect the CLI
+agent: >-
+  Connect the Hermitbox CLI and prove it works. Install the CLI with the one-command installer as
+  my ordinary user, never with sudo, if it isn't installed. Export `HERMITBOX_API_URL` and
+  `HERMITBOX_API_KEY` in the shell's private environment, and `HERMITBOX_IMAGE=alpine:3.22` only
+  if the install defaults to `container`. Never copy the key into a file or this chat. Run the
+  page's block, which prints hello and removes its sandbox, and show me the output.
 ---
 
 # Connect the CLI

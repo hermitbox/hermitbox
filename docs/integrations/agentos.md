@@ -1,6 +1,10 @@
 ---
 title: agentOS on Hermitbox
 description: The wasm tier runs each sandbox in its own agentOS VM, with a virtual kernel and no container engine.
+agent: >-
+  Run a sandbox on Hermitbox's `wasm` tier on this `x86_64` host. Each sandbox there is its own
+  agentOS VM. Run `hermitbox run --isolation wasm -- echo hello` and show me the output. If it is
+  refused, show me the reason it gives.
 ---
 
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->

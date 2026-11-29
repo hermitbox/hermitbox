@@ -2,18 +2,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 /** The title block: the light from the surface (`.hb-dlight`) behind a mono breadcrumb, the
  * title and the page's facts. The docs home has the design system's short deep beach instead,
- * with the title on the sky. Install pages carry the agent panel under it. */
+ * with the title on the sky and the agent panel under it. A page with steps carries its own
+ * "let your agent do it" prompt there instead (its `agent:` frontmatter). */
 import config from 'virtual:starlight/user-config'
 import { twinPath } from '../../tools/llms.ts'
 import { routePath, version } from '../../tools/settings.ts'
-import {
-  isHome,
-  isInstallPage,
-  pageId,
-  readingMinutes,
-  trail,
-} from '../page.ts'
+import { isHome, pageId, readingMinutes, trail } from '../page.ts'
 import AgentPanel from './AgentPanel.astro'
+import AgentTask from './AgentTask.astro'
 
 const route = Astro.locals.starlightRoute
 const { entry, sidebar } = route
@@ -45,4 +41,4 @@ const crumbs = trail(sidebar).map((label) => label.toLowerCase())
     </div>
   </>
 )}
-{isInstallPage(route) && <AgentPanel />}
+{isHome(route) ? <AgentPanel /> : entry.data.agent && <AgentTask agent={entry.data.agent} />}

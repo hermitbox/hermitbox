@@ -1,6 +1,13 @@
 ---
 title: Connect Cursor
 description: Give Cursor the Hermitbox tools for a remote install through hermitbox mcp over stdio.
+agent: >-
+  Connect Cursor to my remote Hermitbox install through `hermitbox mcp`. Install the Hermitbox CLI
+  on the machine running Cursor's MCP process, start Cursor with `HERMITBOX_API_URL` and
+  `HERMITBOX_API_KEY` in its private environment, and merge the page's server entry into
+  `.cursor/mcp.json`, which names the variables and never their values. After a restart, ask for
+  the project's defaults, create a sandbox, run `echo hello` in it and delete it. Never copy the
+  key into the file or this chat.
 ---
 
 # Connect Cursor

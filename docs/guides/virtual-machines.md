@@ -1,3 +1,11 @@
+---
+agent: >-
+  Run a Hermitbox sandbox on the `vm` tier. First run `hermitbox doctor` and show me whether
+  `tier.vm` is on, with its reason. If it is off, tell me what the page says would turn it on, and
+  stop. If it is on, run `hermitbox run --isolation vm --image alpine:3.22 -- uname -r` and show
+  me the guest's kernel version.
+---
+
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 
 # Virtual machines

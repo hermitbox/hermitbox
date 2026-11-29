@@ -1,6 +1,12 @@
 ---
 title: Host on Coolify
 description: Deploy Hermitbox as a Docker Compose service on a host where you already run Coolify.
+agent: >-
+  Deploy Hermitbox on my Coolify installation. Add a Docker Compose Empty service with the page's
+  `compose.yaml`. If you can't act in Coolify yourself, walk me through each step. Have me find
+  the key as `SERVICE_PASSWORD_64_HERMITBOX` in the service's environment variables, check that
+  `/healthz` answers `"status":"ok"`, set `HERMITBOX_API_URL` and `HERMITBOX_API_KEY` privately
+  for the CLI, and run `hermitbox run -- echo hello`. Never copy the key into a file or this chat.
 ---
 
 # Host on Coolify

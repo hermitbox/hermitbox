@@ -1,6 +1,12 @@
 ---
 title: Host on Fly.io
 description: Deploy Hermitbox on one Fly.io Machine with a persistent state volume, from a Fly Launch configuration.
+agent: >-
+  Deploy Hermitbox on Fly.io. Copy the page's `fly.toml` into an empty directory, change
+  `primary_region` only if I ask, and run `fly launch`, keeping the existing configuration. Check
+  that `https://<app-name>.fly.dev/healthz` answers `"status":"ok"`, have me read the `apiKey` the
+  image prints once in the app's logs, set `HERMITBOX_API_URL` and `HERMITBOX_API_KEY` privately
+  for the CLI, and run `hermitbox run -- echo hello`. Never copy the key into a file or this chat.
 ---
 
 # Host on Fly.io

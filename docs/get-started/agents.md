@@ -1,6 +1,12 @@
 ---
 title: Connect your agent
 description: Give Hermitbox to Claude, Cursor, VS Code, Codex or any MCP client through hermitbox mcp.
+agent: >-
+  Connect yourself to Hermitbox on this machine. If `~/.local/bin/hermitbox` is missing, run `curl
+  -fsSL https://hbx.sh | sh` as my ordinary user, never with sudo. Add `hermitbox mcp` to your own
+  MCP settings by its absolute path, with the command or entry for your client. It reads the
+  credentials the installer saved, so never copy a key into a config file or this chat. Then
+  create a sandbox, run `echo hello` in it, show me the output and delete it.
 ---
 
 # Connect your agent

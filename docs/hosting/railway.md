@@ -1,6 +1,13 @@
 ---
 title: Host on Railway
 description: Deploy Hermitbox on Railway as one service with one state volume, from Template Composer fields.
+agent: >-
+  Deploy Hermitbox on Railway as one service with one state volume. Use the values from the
+  Railway fields file the page links. If you can't act in my Railway account, walk me through each
+  step in its dashboard. Then check that `/healthz` answers `"status":"ok"`, have me take the key
+  from the service's variables or its first log, set `HERMITBOX_API_URL` and `HERMITBOX_API_KEY`
+  privately for the CLI, and run `hermitbox run -- echo hello`. Never copy the key into a file or
+  this chat.
 ---
 
 # Host on Railway

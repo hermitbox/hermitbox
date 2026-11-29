@@ -1,5 +1,11 @@
 ---
 title: Connect webhooks
+agent: >-
+  Register my HTTPS receiver for Hermitbox sandbox lifecycle events. Ask me for the receiver's URL
+  and a new file path, in an existing private directory, for its signing secret. Set
+  `HERMITBOX_API_URL`, `HERMITBOX_API_KEY`, `HERMITBOX_WEBHOOK_URL` and `HERMITBOX_WEBHOOK_FILE`
+  privately, install `hermitbox` in a Node program, and run the page's block once. Never print the
+  signing secret or copy the key into this chat; tell me only that it registered.
 ---
 
 # Connect webhooks

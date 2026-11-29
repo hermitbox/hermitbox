@@ -24,6 +24,16 @@ export const twinPath = (id: string) =>
     ? `${routePath(id)}index.md`
     : `${routePath(id).replace(/\/$/, '')}.md`
 const absolute = (path: string) => `${address.origin ?? ''}${path}`
+/** A page's "let your agent do it" prompt: its own words, then the address of its Markdown twin,
+ * absolute wherever the site's address is configured. */
+export const agentPrompt = (agent: string, id: string) =>
+  `${agent.trim()} Follow the exact steps in ${absolute(twinPath(id))}.`
+/** Puts a page's prompt on a line under its twin's title. */
+export function withPrompt(markdown: string, prompt?: string) {
+  if (!prompt) return markdown
+  const [title, ...rest] = markdown.split('\n')
+  return [title, '', `> Let your agent do it: ${prompt}`, ...rest].join('\n')
+}
 const external = (value: string) => /^(?:[a-z][a-z\d+.-]*:|\/\/|#)/i.test(value)
 
 /** Leaves out a README's frame, the header art, link row, divider and closing line, as the HTML does. */
@@ -168,7 +178,12 @@ export function writeLlms(directory: string, pages: Page[], sha: string) {
     const { title, data } = source(page.file)
     const description =
       typeof data.description === 'string' ? data.description : undefined
-    const markdown = titled(twinMarkdown(page, routes, sha), title, description)
+    const markdown = withPrompt(
+      titled(twinMarkdown(page, routes, sha), title, description),
+      typeof data.agent === 'string'
+        ? agentPrompt(data.agent, page.id)
+        : undefined,
+    )
     const file = join(
       directory,
       twinPath(page.id).slice(routePath('index').length),

@@ -1,3 +1,12 @@
+---
+agent: >-
+  Run code in a Hermitbox sandbox with a persistent interpreter. Warm the templates with
+  `hermitbox template create python-interpreter` and `hermitbox template create node-interpreter`,
+  then run `hermitbox sandbox python -c 'print(2+2)'` and show me the output. When I want code
+  from a program, use the page's TypeScript calls: a sandbox from the `python-interpreter`
+  template, then a context that keeps its variables between runs.
+---
+
 # Code interpreters
 
 Run persistent Python and JavaScript code contexts inside a container or process sandbox. Variables

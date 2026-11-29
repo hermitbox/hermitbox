@@ -1,5 +1,11 @@
 ---
 title: Connect Python
+agent: >-
+  Connect a Python program to Hermitbox. Install the `hermitbox` package in the program's Python
+  environment, and set `HERMITBOX_API_URL` and `HERMITBOX_API_KEY` in that process's private
+  environment, never in a file or this chat. Run the page's example with the same interpreter: it
+  uses the install's default tier, adds an image only for containers, prints hello and deletes its
+  sandbox. Show me the output.
 ---
 
 # Connect Python

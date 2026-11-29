@@ -1,6 +1,13 @@
 ---
 title: Connect GitHub Actions
 description: Run a command in a Hermitbox sandbox from a GitHub Actions workflow step.
+agent: >-
+  Add a Hermitbox step to my GitHub Actions workflow. Check that my install has an address the
+  runner can reach; a hosted runner can't reach a loopback install. Have me set the repository
+  Actions variable `HERMITBOX_API_URL` and the secret `HERMITBOX_API_KEY` myself, and set
+  `HERMITBOX_IMAGE` to `alpine:3.22` only for the container tier. Then add the page's step to a
+  job: it runs `echo hello` and deletes its sandbox. Never copy the key into the workflow or this
+  chat.
 ---
 
 # Connect GitHub Actions
