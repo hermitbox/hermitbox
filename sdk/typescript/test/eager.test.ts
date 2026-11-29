@@ -135,6 +135,9 @@ test('runtime exports have one surface', () => {
       'Files',
       'HermitboxError',
       'CommandStream',
+      'clientConfigPath',
+      'parseClientConfig',
+      'readClientConfig',
     ].sort(),
   )
 })

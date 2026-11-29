@@ -5,10 +5,12 @@
  * owns binary files; `git.ts`, `shell.ts`, `template.ts`, `webhook.ts` own convenience handles;
  * `git-proxy.ts` owns the transient wasm bridge; `local-files.ts` owns caller disk streaming; `logs.ts` owns agent log decoding; `duration.ts` parses durations.
  * `kernels.ts` owns persistent language contexts and rich result collection.
+ * `client-config.ts` reads the credentials the installer saved.
  * `provider.ts` is the separate Rivet sandbox adapter entry point.
  */
 
 import { StatusCodes } from 'http-status-codes'
+import { resolveCredentials } from './client-config.ts'
 import type { components } from './generated/api.ts'
 import { makeOptions, Sandbox, type SandboxOptions } from './handles.ts'
 import type { RunOptions } from './run.ts'
@@ -22,6 +24,12 @@ import { Webhook, type WebhookOptions, type WebhookView } from './webhook.ts'
 
 export type { StartOptions } from './agent.ts'
 export { Process, Terminal } from './agent.ts'
+export type { ClientConfig } from './client-config.ts'
+export {
+  clientConfigPath,
+  parseClientConfig,
+  readClientConfig,
+} from './client-config.ts'
 export type { Duration } from './duration.ts'
 export type { FileData } from './files.ts'
 export { Files } from './files.ts'
@@ -50,24 +58,21 @@ export type {
 } from './transport.ts'
 export { HermitboxError } from './transport.ts'
 export type { WebhookOptions, WebhookView } from './webhook.ts'
-/** `url` and `key` default to `HERMITBOX_API_URL` and `HERMITBOX_API_KEY` where a process environment exists. */
+/** `url` and `key` default to `HERMITBOX_API_URL` and `HERMITBOX_API_KEY` where a process
+ * environment exists, then to the credentials the installer saved for this user. */
 export type HermitboxOptions = {
   url?: string
   key?: string
   fetch?: typeof fetch
 }
-const environment = (name: string) =>
-  (globalThis as { process?: { env?: Record<string, string | undefined> } })
-    .process?.env?.[name]
 
 export class Hermitbox {
   #http: Transport
   constructor(options: HermitboxOptions = {}) {
-    const url = options.url ?? environment('HERMITBOX_API_URL')
-    const key = options.key ?? environment('HERMITBOX_API_KEY')
+    const { url, key } = resolveCredentials(options)
     if (!url || !key)
       throw new Error(
-        'Set HERMITBOX_API_URL and HERMITBOX_API_KEY, or pass url and key',
+        'Install Hermitbox, set HERMITBOX_API_URL and HERMITBOX_API_KEY, or pass url and key',
       )
     this.#http = new Transport({ ...options, url, key })
   }
