@@ -597,22 +597,8 @@ export class Rehoming {
    * nothing, so an operator's request to move it is dropped. Each is recorded, saying why, so a
    * drain that can't finish says what holds it.
    */
-  async #declineMove(
-    row: PlacementRow,
-    why: string,
-  ): Promise<RuntimeUnsupported> {
-    const requested = row.move_requested_at !== null
-    if (requested) await this.#ledger.dropMoveRequest(row)
-    await event(this.#db, 'placement.move_declined', {
-      node: row.node_id,
-      workload: row.workload,
-      epoch: Number(row.epoch),
-      data: { why, requested },
-    })
-    return new RuntimeUnsupported(
-      this.#provider,
-      `moving this server to another node: ${why}`,
-    )
+  #declineMove(row: PlacementRow, why: string): Promise<RuntimeUnsupported> {
+    return declineMove(this.#db, this.#ledger, this.#provider, row, why)
   }
 
   /**
@@ -774,15 +760,7 @@ export class Rehoming {
         id: archive.id,
         objectKey: archive.object_key,
       })
-    const before = await one<{
-      node_id: string | null
-      epoch: string
-      end_reason: string | null
-    }>(
-      this.#db,
-      sql`SELECT node_id, epoch, end_reason FROM fleet_placement_history
-          WHERE workload = ${key} AND epoch < ${epoch} ORDER BY epoch DESC LIMIT 1`,
-    )
+    const before = await placementBefore(this.#db, key, epoch)
     if (before?.node_id && before.node_id !== node.id) {
       const source = await getNode(this.#db, before.node_id)
       // At once rather than at its next heartbeat; the heartbeat answer and tidy() back this up.
@@ -815,4 +793,39 @@ export class Rehoming {
     }
     return handle
   }
+}
+
+/** The placement a data had before this epoch, whose copy a finished move fences. */
+function placementBefore(db: Db, key: string, epoch: number) {
+  return one<{
+    node_id: string | null
+    epoch: string
+    end_reason: string | null
+  }>(
+    db,
+    sql`SELECT node_id, epoch, end_reason FROM fleet_placement_history
+        WHERE workload = ${key} AND epoch < ${epoch} ORDER BY epoch DESC LIMIT 1`,
+  )
+}
+
+/** Drops a requested move that can't go on, records why, and returns the refusal to throw. */
+async function declineMove(
+  db: Db,
+  ledger: Pick<Ledger, 'dropMoveRequest'>,
+  provider: string,
+  row: PlacementRow,
+  why: string,
+): Promise<RuntimeUnsupported> {
+  const requested = row.move_requested_at !== null
+  if (requested) await ledger.dropMoveRequest(row)
+  await event(db, 'placement.move_declined', {
+    node: row.node_id,
+    workload: row.workload,
+    epoch: Number(row.epoch),
+    data: { why, requested },
+  })
+  return new RuntimeUnsupported(
+    provider,
+    `moving this server to another node: ${why}`,
+  )
 }
