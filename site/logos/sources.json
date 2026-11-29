@@ -4,7 +4,8 @@
     "sha256": "6d53db4be375e899c937c26cf16684a80d6e869b1928d72b37748bef2560e219",
     "source": "https://www.anthropic.com/press-kit (https://assets.claude.com/ae59ca4ca194dac9c9dc3bc78c5829468cb0e8af.zip, sha256 c68ac92df86c825f95177e24016fcc9a8863a3fd4ca344fe6f0700b2c1e07151), Anthropic media resources/Anthropic logos/Claude logos/3 Claude Spark/SVG/Claude Spark - Clay.svg",
     "read": "2026-11-29",
-    "threshold": 0.4
+    "threshold": 0.4,
+    "cells": "claude-cells.txt"
   },
   "coolify": {
     "file": "coolify.svg",
@@ -26,7 +27,8 @@
     "source": "https://www.digitalocean.com/press/brand (https://web-platforms.sfo2.cdn.digitaloceanspaces.com/DO%20Logo%20Assets.zip, sha256 b9849e9e15a4b4036094edba372e72b5191b62e42d0ee46636c44ee8bb8c317b), DigitalOcean-Logos/Logos-RGB/Horizontal/svg/logo-horizontal-black-RGB.svg",
     "read": "2026-11-29",
     "threshold": 0.5,
-    "draw": [0, 1, 2, 3]
+    "draw": [0, 1, 2, 3],
+    "cells": "digitalocean-cells.txt"
   },
   "docker": {
     "file": "docker.svg",
@@ -41,7 +43,8 @@
     "source": "https://docs.fly.io/about/brand (https://mintcdn.com/fly-io/v-XOGeVK6s4rQ-4y/images/brand/brandmark-dark.svg)",
     "read": "2026-11-29",
     "threshold": 0.5,
-    "draw": [1]
+    "draw": [1],
+    "cells": "fly-cells.txt"
   },
   "github": {
     "file": "github.svg",
@@ -62,7 +65,8 @@
     "sha256": "75c1e9fffa5e8c437bec1d67197a73992bca45d166c6ff23215185dea8fae92a",
     "source": "https://openai.com/brand/ (https://cdn.openai.com/brand/openai-logos.zip, sha256 c54e85ab5884228f89f0230dd8effa8d588cad78166fe954135f4afa553222db), OpenAI-logos/SVGs/OAI_OpenAI-Blossom_Black.svg",
     "read": "2026-11-29",
-    "threshold": 0.45
+    "threshold": 0.45,
+    "cells": "openai-cells.txt"
   },
   "railway": {
     "file": "railway.svg",
@@ -84,7 +88,8 @@
     "source": "https://rivet.dev/brand/ (https://rivet.dev/rivet-brand-kit.zip, sha256 d44c367345b226713d17683fe6dad5060c15176515dc9e77bb6669fcccdce529), rivet-icon.svg",
     "read": "2026-11-29",
     "threshold": 0.5,
-    "draw": [1, 2]
+    "draw": [1, 2],
+    "cells": "rivet-cells.txt"
   },
   "vscode": {
     "file": "vscode.svg",

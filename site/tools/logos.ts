@@ -7,10 +7,13 @@
  * grid by their bounds with their proportions kept, and a cell is on when they cover at least the
  * logo's threshold of it, sampled 16×16 per cell. Fills follow their fill rule, strokes their
  * width, and transforms are applied; colours, masks, clips and filters are not, so a mark is drawn
- * in one colour. `bun tools/logos.ts` writes src/logos.ts, `--check` (and the site build) fails
- * when a source's digest or the generated file differs, and `--list <name>` prints a source's
- * elements with their indices. Not for choosing which page shows a logo, which src/tree-icons.ts
- * does, and not for the design system's own icons. */
+ * in one colour. A logo whose `cells` names a cell map in logos/ (12 lines of 12 `#` or `.`, set
+ * by hand against the source at 8×) takes that map instead: it is that logo's recorded source of
+ * truth, and its source's digest is still checked. `bun tools/logos.ts` writes src/logos.ts,
+ * `--check` (and the site build) fails when a source's digest or the generated file differs,
+ * `--list <name>` prints a source's elements with their indices, and `--raster <name>` prints the
+ * rasterised grid a cell map starts from. Not for choosing which page shows a logo, which
+ * src/tree-icons.ts does, and not for the design system's own icons. */
 import { createHash } from 'node:crypto'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -35,6 +38,8 @@ export type LogoSource = {
   threshold: number
   /** The elements drawn, by their index in `--list`; every painted element when left out. */
   draw?: number[]
+  /** A cell map in logos/ that replaces the rasterised grid. */
+  cells?: string
 }
 type Point = [number, number]
 type Matrix = [number, number, number, number, number, number]
@@ -580,13 +585,31 @@ function sourceText(logo: LogoSource) {
   return bytes.toString('utf8')
 }
 
+/** A cell map: 12 lines of 12 cells, `#` filled and `.` empty. */
+export function readCellMap(text: string, file = 'cell map') {
+  const rows = text.replace(/\n$/, '').split('\n')
+  if (rows.length !== grid || rows.some((row) => !/^[#.]{12}$/.test(row)))
+    throw new Error(`${file} is not 12 lines of 12 # or . cells`)
+  return rows.map((row) => [...row].map((cell) => cell === '#'))
+}
+
+/** A logo's cells: its cell map when it has one, else its source rasterised. */
+export function sourceCells(logo: LogoSource) {
+  const text = sourceText(logo)
+  if (!logo.cells) return logoCells(text, logo.threshold, logo.draw)
+  return readCellMap(
+    readFileSync(join(site, 'logos', logo.cells), 'utf8'),
+    `logos/${logo.cells}`,
+  )
+}
+
 /** src/logos.ts as the converter writes it, after checking every source's digest. */
 export function renderLogos(sources = readSources()) {
   const entries = Object.entries(sources).sort(([a], [b]) => a.localeCompare(b))
   const lines = entries.map(([name, logo]) => {
     if (Object.hasOwn(treeIcons, name))
       throw new Error(`Logo ${name} has the name of a design system icon`)
-    const cells = logoCells(sourceText(logo), logo.threshold, logo.draw)
+    const cells = sourceCells(logo)
     const key = /^[a-z]+$/.test(name) ? name : `'${name}'`
     // Biome keeps a key of four characters or fewer on its value's line.
     return `  ${key}:${key.length > 4 ? '\n    ' : ' '}'${cellPath(cells)}',`
@@ -616,7 +639,14 @@ export function checkLogos(rendered = renderLogos()) {
 
 if (import.meta.main) {
   const list = process.argv.indexOf('--list')
-  if (list > 0) {
+  const raster = process.argv.indexOf('--raster')
+  if (raster > 0) {
+    const logo = readSources()[process.argv[raster + 1]]
+    if (!logo)
+      throw new Error('--raster takes a logo name from logos/sources.json')
+    for (const row of logoCells(sourceText(logo), logo.threshold, logo.draw))
+      console.log(row.map((cell) => (cell ? '#' : '.')).join(''))
+  } else if (list > 0) {
     const logo = readSources()[process.argv[list + 1]]
     if (!logo)
       throw new Error('--list takes a logo name from logos/sources.json')
