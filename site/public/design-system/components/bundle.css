@@ -406,22 +406,42 @@ a.hb-card:hover { border-color: var(--ink); box-shadow: var(--shadow-pixel); tra
 .hb-tree { position: sticky; top: var(--dx-head); align-self: start; height: calc(100vh - var(--dx-head)); overflow: auto; padding: 22px 12px 40px 20px; border-right: 1px solid var(--border); font: 14px/20px var(--font-sans); }
 .hb-tree__grp + .hb-tree__grp { margin-top: 18px; }
 .hb-tree__hd { appearance: none; display: flex; align-items: center; gap: 8px; width: 100%; padding: 4px 0; border: 0; background: none; text-align: left; cursor: pointer; font: 12px/16px var(--font-mono); color: var(--ink-subtle); }
-.hb-tree__hd::before { content: "▚"; color: var(--coral-bright); font-size: 11px; }
+.hb-tree__hd .hb-icon, .hb-tree__top .hb-icon { width: 12px; height: 12px; flex: none; color: var(--ink-subtle); }
+.hb-tree__grp[data-current] > .hb-tree__hd .hb-icon { color: var(--coral-bright); }
+.hb-tree__hd:hover .hb-icon { color: var(--ink-muted); }
+/* a top-level page (no group): an icon row like a group, but a link */
+.hb-tree__top { display: flex; align-items: center; gap: 8px; min-height: 28px; font: 12px/16px var(--font-mono); color: var(--ink-subtle); margin-bottom: 18px; }
+.hb-tree__top:hover { color: var(--ink); }
+.hb-tree__top .hb-pip { display: none; margin: 0 -2px; }
+.hb-tree__top[aria-current="page"] { color: var(--ink); }
+.hb-tree__top[aria-current="page"] .hb-icon { display: none; }
+.hb-tree__top[aria-current="page"] .hb-pip { display: block; }
+/* a subgroup: a branch with a mono label and its own toggle */
+.hb-tree__sub { appearance: none; display: grid; grid-template-columns: 12px 1fr auto; gap: 10px; align-items: center; width: 100%; min-height: 30px; padding: 0 4px 0 20px; border: 0; background: none; text-align: left; cursor: pointer; font: 12px/16px var(--font-mono); color: var(--ink-subtle); }
+.hb-tree__sub .hb-icon { width: 12px; height: 12px; color: var(--ink-subtle); }
+.hb-tree__sub:hover, li[data-current] > .hb-tree__sub { color: var(--ink); }
+li[data-current] > .hb-tree__sub .hb-icon { color: var(--coral-bright); }
+li:not([data-open]) > .hb-tree__sub + ul { display: none; }
 .hb-tree__hd:hover, .hb-tree__grp[data-current] > .hb-tree__hd { color: var(--ink); }
 .hb-tree__tog { margin-left: auto; color: var(--ink-subtle); font: 12px/16px var(--font-mono); }
 .hb-tree ul { list-style: none; margin: 4px 0 0; padding: 0; }
-.hb-tree__grp:not([data-open]) ul { display: none; }
-.hb-tree li a { display: grid; grid-template-columns: 20px 1fr auto; align-items: center; min-height: 30px; padding: 0 6px 0 2px; color: var(--ink-muted); }
-.hb-tree li a .g { font: 14px/20px var(--font-mono); color: var(--border-strong); white-space: pre; }
+.hb-tree__grp:not([data-open]) > ul { display: none; }
+/* pages: an icon, the title, and (on the current page) the crab at the end of the row */
+.hb-tree li a { display: grid; grid-template-columns: 12px 1fr auto; gap: 10px; align-items: center; min-height: 30px; padding: 0 4px 0 20px; color: var(--ink-muted); position: relative; }
+.hb-tree li a .hb-icon { width: 12px; height: 12px; color: var(--ink-subtle); }
 .hb-tree li a .hb-pip { display: none; }
 .hb-tree li a:hover { color: var(--ink); }
-.hb-tree li a:hover .g { color: var(--ink-subtle); }
+.hb-tree li a:hover .hb-icon { color: var(--ink-muted); }
 .hb-tree li a[aria-current="page"] { color: var(--ink); font-weight: 600; }
-.hb-tree li a[aria-current="page"] .g { display: none; }
-.hb-tree li a[aria-current="page"] .hb-pip { display: block; margin-left: -1px; }
+.hb-tree li a[aria-current="page"] .hb-icon { color: var(--coral-bright); }
+.hb-tree li a[aria-current="page"] .hb-pip { display: block; }
 .hb-tree li a .tag { font: 11px/16px var(--font-mono); color: var(--kraft); font-weight: 400; }
 .hb-tree li a .ext { font: 12px/16px var(--font-mono); color: var(--ink-subtle); }
+/* a dotted guide from the section icon down through its pages */
+.hb-tree__grp > ul { position: relative; }
+.hb-tree__grp > ul::before { content: ""; position: absolute; left: 5px; top: 0; bottom: 14px; width: 1px; background: repeating-linear-gradient(var(--border-strong) 0 2px, transparent 2px 4px); }
 .hb-tree ul ul { margin: 0 0 0 20px; }
+.hb-tree ul ul li a { padding-left: 20px; }
 .hb-tree__foot { margin-top: 28px; padding-top: 14px; border-top: 1px solid var(--border); font: 12px/18px var(--font-mono); color: var(--ink-subtle); }
 
 /* title block */

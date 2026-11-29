@@ -1,10 +1,10 @@
 {
   "source": "https://claude.ai/artifact/UEdfq9j15HrdpbhCy3Aexf",
-  "version": "1795921795-7d11",
+  "version": "1795926634-148a",
   "read": "2026-11-29",
   "note": "Vendored unchanged from the design system's project/ folder. Never edited here: refresh all files from a newer version and update these digests together.",
   "files": {
-    "components/bundle.css": "b5d116e0e7d719cdc48670423e022879f77532ad07038e42087a0b6a5241a75e",
+    "components/bundle.css": "42c23153f76cf595ad175a154c9f3c537976071f35f5f81070eca4993ca66206",
     "components/bundle.js": "4c225063dba0e7a32e356dbd0dcd22f045e3b6e86a981280a292b2e11b81a81a",
     "fonts/DepartureMono-Regular.woff2": "5b4fed1daa90708aa9c6ee1190abca9dc22164a1c1def0020386e46b61038cfb",
     "fonts/Redaction20-Bold.woff2": "5cf9fd819449b70c87f14652eab477246256a0596252a45256beec4870aa5a8e",
