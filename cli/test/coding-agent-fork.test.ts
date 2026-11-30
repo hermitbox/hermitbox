@@ -79,3 +79,53 @@ for (const outcome of ['admission refused', 'result unknown'] as const) {
     },
   )
 }
+
+test.skipIf(!hasDatabase)(
+  "fork copies the source's labels and idle, and adds none of its own",
+  async () => {
+    const c = await publicContext()
+    const server = Bun.serve({
+      hostname: '127.0.0.1',
+      port: 0,
+      fetch: c.app.fetch,
+    })
+    const fork = async (id: string) => {
+      const child = Bun.spawn(
+        [process.execPath, 'cli/src/main.ts', 'fork', id],
+        {
+          env: {
+            ...process.env,
+            HERMITBOX_API_URL: server.url.href,
+            HERMITBOX_API_KEY: c.credential.key,
+          },
+          stdin: 'ignore',
+          stdout: 'pipe',
+          stderr: 'pipe',
+        },
+      )
+      const [stdout, stderr, code] = await Promise.all([
+        new Response(child.stdout).text(),
+        new Response(child.stderr).text(),
+        child.exited,
+      ])
+      expect({ code, stderr }).toEqual({ code: 0, stderr: '' })
+      return (await c.boxes.record(JSON.parse(stdout).id, 'default')).spec
+    }
+    try {
+      for (const idle of [undefined, 120]) {
+        const made = await c.request('/sandboxes', 'POST', {
+          image: 'alpine:3.22',
+          labels: { team: 'web' },
+          ...(idle === undefined ? {} : { idle }),
+        })
+        expect(made.status).toBe(201)
+        const spec = await fork((await made.json()).id)
+        expect(spec.labels).toMatchObject({ team: 'web' })
+        expect(spec.idle).toBe(idle)
+      }
+    } finally {
+      server.stop(true)
+      await c.close()
+    }
+  },
+)

@@ -87,6 +87,19 @@ const raises: Record<string, (text: string, to: string) => string> = {
       `"sdk/typescript": {\n      "name": "hermitbox",\n      "version": "${to}",`,
     ),
   'docs/hosting/index.md': (text, to) => text.replace(`by version, \`${current}\``, `by version, \`${to}\``),
+  ...Object.fromEntries(
+    [
+      'docs/get-started/quickstart.md',
+      'docs/get-started/typescript.md',
+      'docs/get-started/python.md',
+      'sdk/typescript/README.md',
+      'sdk/python/README.md',
+    ].map((path) => [path, sdk]),
+  ),
+}
+/** The SDK assets' download URLs: the release tag and the file name both carry the version. */
+function sdk(text: string, to: string) {
+  return text.replaceAll(`download/v${current}/hermitbox-${current}`, `download/v${to}/hermitbox-${to}`)
 }
 function lock(text: string, to: string) {
   let out = text
@@ -135,6 +148,11 @@ test('the fields are where this tree keeps its version', () => {
     'deploy/platforms/koyeb/template.md',
     'deploy/platforms/railway/template.md',
     'deploy/platforms/coolify/compose.yaml',
+    'docs/get-started/quickstart.md',
+    'docs/get-started/typescript.md',
+    'docs/get-started/python.md',
+    'sdk/typescript/README.md',
+    'sdk/python/README.md',
   ])
     expect(required, path).toContain(path)
   // Every field matches this tree, at its version: the script's patterns, read as JavaScript's.

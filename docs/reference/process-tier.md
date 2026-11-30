@@ -122,6 +122,8 @@ Landlock ABI 3 or later (Linux 6.2 or later with Landlock enabled) is required. 
 to start sandbox compute if filesystem policy cannot be fully installed. System userland is
 read-only, sandbox data is read-write, and other sandbox data and control credentials are
 inaccessible. PTY device access and only the agent's own proc task directory are granted.
+Everything else is refused, `/` itself included: `ls /` in a process sandbox fails with
+"Permission denied", while `ls`, `ls /usr` and `ls "$HOME"` work.
 
 The memory sampler is a dedicated trusted thread created before filesystem restriction;
 it never executes requests. Untrusted commands inherit the restriction.

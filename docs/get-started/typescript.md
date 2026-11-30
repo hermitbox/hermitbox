@@ -1,8 +1,8 @@
 ---
 title: Connect a TypeScript backend
 agent: >-
-  Connect my Node or Bun backend to Hermitbox. Install `hermitbox` with the backend's package
-  manager, and set `HERMITBOX_API_URL` and `HERMITBOX_API_KEY` in the backend's private
+  Connect my Node or Bun backend to Hermitbox. Install the `hermitbox` SDK from the release URL
+  the page gives, with the backend's package manager, and set `HERMITBOX_API_URL` and `HERMITBOX_API_KEY` in the backend's private
   environment, never in a browser bundle, a file or this chat. Run the page's module with the
   project's TypeScript runner: it uses the install's default tier, adds an image only for
   containers, prints hello and deletes its sandbox. Show me the output.
@@ -12,7 +12,8 @@ agent: >-
 
 Create a sandbox, run a command, and delete it from a Node or Bun backend with the TypeScript SDK.
 
-1. Install `hermitbox` in your Node backend with its package manager.
+1. Install the SDK from the release with your backend's package manager:
+   `npm install https://github.com/hermitbox/hermitbox/releases/download/v0.2.4/hermitbox-0.2.4.tgz`.
 2. Set `HERMITBOX_API_URL` and `HERMITBOX_API_KEY` in the backend's private environment.
 3. Run this module with your application's normal TypeScript runner or build.
 
