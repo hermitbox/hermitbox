@@ -212,10 +212,11 @@ export async function agentCommand(
     const source = await client.sandbox(name, { wake: false })
     const snapshot = await source.snapshot()
     try {
+      const { idle: sourceIdle, labels } = source.toJSON()
       return await snapshot.fork({
         start: true,
-        idle,
-        labels: source.toJSON().labels,
+        ...(sourceIdle === undefined ? {} : { idle: sourceIdle }),
+        labels,
       })
     } catch (error) {
       // Admission rejects the sandbox before saving an intent that needs this snapshot.

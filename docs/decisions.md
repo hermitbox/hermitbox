@@ -229,6 +229,9 @@ Each line records one choice Hermitbox has made and why. A change that makes a n
 - Integrations with Rivet, sandbox-agent, celld and OpenOrange are separate packages that talk to Hermitbox over its public API and never bundle the other project's code.
 - The GitHub Action is a thin shell over the CLI; an empty image input selects the default tier.
 - Coding agents install in the user's sandbox from pinned upstream packages; Hermitbox ships the recipes and no agent binaries.
+- The CLI prints a record bare and a list as a JSON array, for every verb, so each output reads the same way. `sandbox rm` deletes by ID without reading the record first, so a second `rm` prints `{"existed": false}` and succeeds, as the API answers.
+- `hermitbox fork` copies the source's labels and idle time and adds no setting of its own: a fork is a copy.
+- The docs install the SDKs from the release's assets, at the release's version, which `scripts/version-only.py` raises with every release: the `hermitbox` names on npm and PyPI hold placeholders, not the SDKs.
 
 ## Third-party software and licences
 

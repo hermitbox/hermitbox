@@ -107,7 +107,7 @@ first=$(tls_cert -serial -enddate)
 first_serial=$(sed -n 's/^serial=//p' <<< "$first")
 expires_at=$(date -u -d "$(sed -n 's/^notAfter=//p' <<< "$first")" +%s)
 [ -n "$first_serial" ]
-hermitbox sandbox ls | jq -e '.sandboxes | type == "array"' >/dev/null
+hermitbox sandbox ls | jq -e 'type == "array"' >/dev/null
 renewed=false
 while [ "$(date +%s)" -lt "$expires_at" ]; do
   current=$(tls_cert -serial || true)
