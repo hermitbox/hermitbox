@@ -157,10 +157,25 @@ fn engine_off(problem: Option<String>) -> Capability {
     }
 }
 
-/// Why the vm tier is off and what turns it on: KVM first, since everything else needs it.
+/// Why the vm tier is off and what turns it on. Root's VM authority is the separate worker's, so
+/// root asks the worker; this daemon may not see `/dev/kvm` itself (the server unit's
+/// `PrivateDevices=yes`). An ordinary user's own backend needs KVM first.
 fn vm_off(config: &Config) -> Option<Capability> {
     if !matches!(config.runtime, RuntimeKind::Auto | RuntimeKind::Vm) {
         return Some(selected_elsewhere());
+    }
+    if rustix::process::geteuid().is_root() {
+        let problem = super::vm::worker::frontend::Frontend::available(&config.state_dir)
+            .err()?
+            .to_string();
+        return Some(Capability::new(
+            State::Off,
+            problem,
+            format!(
+                "Run systemctl status {}: the worker serves the vm tier where the host has KVM",
+                super::vm::worker::frontend::WORKER_UNIT
+            ),
+        ));
     }
     if let Err(problem) = super::vm::instance::VmRuntime::kvm() {
         return Some(Capability::new(
@@ -174,19 +189,11 @@ fn vm_off(config: &Config) -> Option<Capability> {
             },
         ));
     }
-    let problem = if rustix::process::geteuid().is_root() {
-        super::vm::worker::frontend::Frontend::available(&config.state_dir)
-            .err()
-            .map(|problem| problem.to_string())
-    } else {
-        super::vm::policy::settings(config)
-            .err()
-            .map(|problem| problem.to_string())
-    }?;
+    let problem = super::vm::policy::settings(config).err()?.to_string();
     Some(Capability::new(
         State::Off,
         problem,
-        "Run the one-line installer again, which installs the signed VM bundle and its worker",
+        "Run the one-line installer again, which installs the signed VM bundle",
     ))
 }
 
@@ -456,7 +463,10 @@ mod tests {
             toml::from_str("deployment_id = \"vm-off\"\n[api]\nlisten = \"127.0.0.1:0\"\n")
                 .unwrap();
         config.runtime = RuntimeKind::Auto;
-        if super::super::vm::instance::VmRuntime::kvm().is_ok() {
+        // Root asks the VM worker, never this daemon's own /dev/kvm.
+        if rustix::process::geteuid().is_root()
+            || super::super::vm::instance::VmRuntime::kvm().is_ok()
+        {
             return;
         }
         let off = vm_off(&config).expect("no KVM leaves the vm tier off");

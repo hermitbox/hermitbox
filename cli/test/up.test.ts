@@ -234,7 +234,10 @@ test("a local preset's check lists what that preset installs, never the server's
   const server = (await up(['--preset', 'server', '--check'])) as {
     actions: Array<{ item: string }>
   }
-  for (const preset of ['user', 'container']) {
+  // The container preset's paths are root's, so only root checks it.
+  for (const preset of process.getuid?.() === 0
+    ? ['user', 'container']
+    : ['user']) {
     const result = (await up(['--preset', preset, '--check'])) as {
       preset: string
       actions: Array<{ item: string; needed: boolean }>
