@@ -373,6 +373,7 @@ export class SandboxProxy {
   private async relay(
     request: Request,
     server?: ReturnType<typeof Bun.serve<SocketState>>,
+    earlier?: { signal: AbortSignal; woke: boolean },
   ): Promise<Response | undefined> {
     const url = new URL(request.url),
       host = (request.headers.get('host') ?? url.host).split(':')[0] as string
@@ -463,11 +464,10 @@ export class SandboxProxy {
           status: StatusCodes.NOT_FOUND,
         })
     }
-    const signal = AbortSignal.any([
-      request.signal,
-      AbortSignal.timeout(this.holdMs),
-    ])
-    const woke = Boolean(route.state)
+    const signal =
+      earlier?.signal ??
+      AbortSignal.any([request.signal, AbortSignal.timeout(this.holdMs)])
+    const woke = Boolean(earlier?.woke || route.state)
     if (route.state) {
       const ready = await this.hold.ready(route, signal)
       if (exposedPort === undefined) destination = ready.destination
@@ -510,7 +510,7 @@ export class SandboxProxy {
       headers.set('connection', 'close')
       headers.set('host', request.headers.get('host') ?? url.host)
     }
-    let target = `http://${destination}${path}${url.search}`
+    const target = `http://${destination}${path}${url.search}`
     this.activity(forwardingRoute)
     if (request.headers.get('upgrade')?.toLowerCase() === 'websocket') {
       if (!server)
@@ -526,12 +526,13 @@ export class SandboxProxy {
         exposedPort,
       )
     }
-    let cancelled = new AbortController()
-    const tracked = (route: EdgeRoute, cancelled: AbortController) =>
-      this.table.track(route, route.destination, route.epoch, () =>
-        cancelled.abort(),
-      )
-    let untrack = tracked(forwardingRoute, cancelled)
+    const cancelled = new AbortController()
+    const untrack = this.table.track(
+      forwardingRoute,
+      forwardingRoute.destination,
+      forwardingRoute.epoch,
+      () => cancelled.abort(),
+    )
     let response: Response
     const bodiless = ['GET', 'HEAD'].includes(request.method)
     try {
@@ -547,28 +548,20 @@ export class SandboxProxy {
           })
           break
         } catch (error) {
+          const preview =
+            exposedPort !== undefined && bodiless && !signal.aborted
+          // A route update for this sandbox ended the request before any answer: it went to
+          // sleep after the edge last read its route (a paused app holds the connection
+          // silently), or a wake changed its route. A request without a body starts again on
+          // the route held now, which wakes the sandbox if it sleeps, within the first hold.
+          if (preview && cancelled.signal.aborted && !request.signal.aborted) {
+            untrack()
+            return this.relay(request, server, { signal, woke })
+          }
           // A sandbox this request woke can answer before its app listens again, and the agent
           // closes a forward the app refuses. A request without a body waits for the app, within
           // the same hold as the wake.
-          const rerouted = cancelled.signal.aborted && !request.signal.aborted
-          if (
-            !(woke && exposedPort !== undefined && bodiless) ||
-            signal.aborted ||
-            !(rerouted || isConnectionDrop(error))
-          )
-            throw error
-          // The routes the wake changed can arrive while it waits: a list read before the wake
-          // ended, then the woken route. Nothing reached the app yet, so it waits on the route
-          // held now, unless the sandbox moved.
-          if (rerouted) {
-            untrack()
-            const forward = await this.portForward(route, exposedPort)
-            if (forward instanceof Response) return forward
-            forwardingRoute = forward.route
-            target = `http://${forward.destination}${path}${url.search}`
-            cancelled = new AbortController()
-            untrack = tracked(forwardingRoute, cancelled)
-          }
+          if (!(woke && preview) || !isConnectionDrop(error)) throw error
           await Bun.sleep(SECOND_MS / 10)
         }
       }

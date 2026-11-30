@@ -744,3 +744,50 @@ test('a woken preview waits through the route lists its wake changed', async () 
     c.close()
   }
 })
+
+test('a preview sent as its sandbox fell asleep wakes it and is answered', async () => {
+  const c = agentContext()
+  let asleep: () => void = () => {}
+  let held = 0
+  // A paused app accepts the connection and answers nothing, until the route says it sleeps.
+  const paused = createServer((socket) => {
+    if (held++ === 0) {
+      setTimeout(asleep, SECOND_MS / 10)
+      return
+    }
+    socket.end(
+      'HTTP/1.1 200 OK\r\ncontent-length: 5\r\nconnection: close\r\n\r\nwoken',
+    )
+  })
+  await new Promise<void>((resolve) => paused.listen(0, '127.0.0.1', resolve))
+  const port = (paused.address() as AddressInfo).port
+  try {
+    if (!c.route.agent) throw new Error('Missing fixture agent')
+    const exposed = [{ port: 3000, slot: 1 }]
+    const running = {
+      ...c.route,
+      agent: {
+        ...c.route.agent,
+        manifest: {
+          ...c.route.agent.manifest,
+          exposed,
+          portRevision: 1,
+          spares: [
+            { port: 1, hostPort: port, endpoints: [`127.0.0.1:${port}`] },
+          ],
+        },
+      },
+    }
+    c.table.apply({ routes: [running] })
+    c.hooks.ports = () => Response.json({ revision: 1, ports: exposed })
+    asleep = () => c.table.apply({ routes: [{ ...running, state: 'asleep' }] })
+    c.hooks.wake = () => c.table.apply({ routes: [running] })
+    const response = await c.proxy.fetch(new Request(`${c.url}/ports/3000/`))
+    expect(response?.status).toBe(StatusCodes.OK)
+    expect(await response?.text()).toBe('woken')
+    expect(c.wakes).toBe(1)
+  } finally {
+    paused.close()
+    c.close()
+  }
+})
