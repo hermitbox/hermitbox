@@ -6,7 +6,6 @@ import { StatusCodes } from 'http-status-codes'
 import { type Duration, seconds } from './duration.ts'
 import type { components } from './generated/api.ts'
 import { SDK_DEFAULTS } from './generated/defaults.ts'
-import { type LogsOptions, logs } from './logs.ts'
 import { tracedRequest } from './trace.ts'
 import { HermitboxError, ndjson, type Transport } from './transport.ts'
 
@@ -184,19 +183,6 @@ export class Agent {
   async requestV2<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
     await this.requireVersion()
     return this.request<T>(path, method, body)
-  }
-  logs(options: LogsOptions = {}, signal?: AbortSignal) {
-    return logs(
-      () =>
-        this.raw(
-          `/_hermitbox/logs?${new URLSearchParams({ follow: String(options.follow ?? false) })}`,
-          'GET',
-          undefined,
-          {},
-          signal,
-        ),
-      options,
-    )
   }
   async start(command: string | string[], options: StartOptions = {}) {
     const { timeout, idempotencyKey, stdin, ...body } = options

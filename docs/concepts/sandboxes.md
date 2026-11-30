@@ -80,8 +80,10 @@ print(box.read('notes/today.txt'))  # hello
 ```
 
 Treat everything outside the data directory as temporary. By default a container's root
-filesystem is read-only and its `/tmp` lives in memory. File operations work while the sandbox is
-stopped or sleeping too: the node serves them without starting compute.
+filesystem is read-only and its `/tmp` lives in memory. Reading, writing, listing and checking
+files work while the sandbox is stopped or sleeping too: the node serves them without starting
+compute. Searching, replacing, changing modes and uploading a directory run in the sandbox, so
+they wake it. File paths are relative to the data directory on every tier.
 
 ## Ports and endpoints
 

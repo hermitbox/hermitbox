@@ -1,12 +1,14 @@
 // SPDX-FileCopyrightText: 2026 The Hermitbox Authors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-/** Existing public exec and log records are adapted from the direct agent through the edge.
- * Durable exec outcomes remain in control; direct SDK requests bypass control. */
+/** Existing public exec and log records are adapted from the direct agent through the edge, and
+ * a sandbox's logs while it doesn't run from its stored logbook, without waking it. Durable exec
+ * outcomes remain in control; direct SDK requests bypass control. */
 import { randomUUID } from 'node:crypto'
 import { StringDecoder } from 'node:string_decoder'
 import { StatusCodes } from 'http-status-codes'
 import type { z } from 'zod'
+import nodeSchema from '../../openapi/node-writes.openapi.json'
 import type { components } from '../../sdk/typescript/src/generated/api.ts'
 import { decodeLogFrames } from '../../sdk/typescript/src/logs.ts'
 import type { Agents } from './agents.ts'
@@ -204,8 +206,24 @@ export class AgentForward {
     signal: AbortSignal,
     requestUrl: string,
   ) {
+    const options = {
+      follow: query.get('follow') === 'true',
+      since: query.get('since') ?? undefined,
+      tail: query.has('tail') ? Number(query.get('tail')) : undefined,
+    }
+    if ((await this.agents.boxes.record(id, project)).state !== 'running') {
+      // Reading must not wake it: the agent's logbook is in the data directory, which the node
+      // serves without starting compute. Nothing is written while it doesn't run, so the
+      // stored lines are all there is, and the stream ends after them.
+      for await (const line of decodeLogFrames(
+        this.logbook(id, project, signal),
+        { ...options, follow: false },
+      ))
+        yield JSON.stringify(line)
+      return
+    }
     const credential = await this.agents.controlToken(id, project, requestUrl),
-      follow = query.get('follow') === 'true'
+      follow = options.follow
     const response = await this.agents.request(
       credential.url,
       `/_hermitbox/logs?${new URLSearchParams({ follow: String(follow) })}`,
@@ -219,12 +237,27 @@ export class AgentForward {
       for await (const raw of frames(response))
         yield frameSchema.parse(raw) as Frame
     }
-    const options = {
-      follow,
-      since: query.get('since') ?? undefined,
-      tail: query.has('tail') ? Number(query.get('tail')) : undefined,
-    }
     for await (const line of decodeLogFrames(checked(), options))
       yield JSON.stringify(line)
+  }
+
+  /** The agent's stored logbook, read through the node's file route, as the one replay frame
+   * the agent itself would send for it. */
+  private async *logbook(id: string, project: string, signal: AbortSignal) {
+    const response = await this.agents.data(
+      id,
+      project,
+      'content',
+      'GET',
+      nodeSchema['x-hermitbox-agent'].logPath,
+      signal,
+    )
+    if (response.status === StatusCodes.NOT_FOUND) {
+      await response.body?.cancel()
+      return
+    }
+    const chunks: unknown[] = []
+    for await (const chunk of frames(response)) chunks.push(chunk)
+    yield frameSchema.parse({ type: 'replay', chunks }) as Frame
   }
 }

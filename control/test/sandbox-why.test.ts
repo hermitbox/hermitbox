@@ -139,10 +139,10 @@ test.skipIf(!hasDatabase)(
   async () => {
     const ctx = await publicContext()
     try {
+      // Running, so the invalid frame below comes from its agent, not its stored log.
       const { id } = await (
         await ctx.request('/sandboxes', 'POST', {
           image: 'alpine:3.22',
-          start: false,
         })
       ).json()
       for (const query of [

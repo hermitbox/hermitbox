@@ -37,6 +37,12 @@ pub struct FileInfo {
     pub modified: i64,
 }
 
+/// Why an absolute path is refused, in every file operation's answer: it names what to use.
+pub const ABSOLUTE: &str = "file paths are relative to the sandbox's data directory, the \
+                            directory its commands start in; give this one without its leading /";
+/// Why a path that climbs out with `..` is refused.
+pub const OUTSIDE: &str = "a file path can't leave the sandbox's data directory";
+
 fn components(path: &str) -> io::Result<Vec<&str>> {
     let mut parts = Vec::new();
     for component in Path::new(path).components() {
@@ -45,7 +51,10 @@ fn components(path: &str) -> io::Result<Vec<&str>> {
                 parts.push(name.to_str().ok_or(io::ErrorKind::InvalidInput)?)
             }
             Component::CurDir => {}
-            _ => return Err(io::ErrorKind::PermissionDenied.into()),
+            Component::RootDir => {
+                return Err(io::Error::new(io::ErrorKind::InvalidInput, ABSOLUTE));
+            }
+            _ => return Err(io::Error::new(io::ErrorKind::PermissionDenied, OUTSIDE)),
         }
     }
     if parts.len() > MAX_COMPONENTS || path.contains('\0') {
@@ -365,6 +374,17 @@ mod tests {
         data.delete("three").unwrap();
         for path in ["..", "one/../../etc/passwd", "/etc/passwd", "a\0b"] {
             assert!(data.write(path).is_err(), "{path}");
+        }
+        // A refusal says why, for a person following an absolute path from elsewhere.
+        for (path, reason) in [("/data/app", ABSOLUTE), ("one/../..", OUTSIDE)] {
+            for error in [
+                data.write(path).unwrap_err(),
+                data.read(path).unwrap_err(),
+                data.list(path).unwrap_err(),
+                data.stat(path).unwrap_err(),
+            ] {
+                assert_eq!(error.to_string(), reason, "{path}");
+            }
         }
         symlink("/etc", dir.path().join("escape")).unwrap();
         assert!(data.read("escape/passwd").is_err());

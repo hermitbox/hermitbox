@@ -161,7 +161,16 @@ class Sandbox:
     def events(self,since=None,*,follow=False):
         query=urlencode({'stream':'true','follow':str(follow).lower(),**({'since':since} if since else {})})
         yield from self._http.lines(self._path('/events')+'?'+query)
-    def logs(self,**options):return self._agent.logs(**options)
+    def _logs_path(self,tail=None,since=None,follow=False):
+        if tail is not None and (not isinstance(tail,int) or isinstance(tail,bool) or tail<0):
+            raise ValueError("tail is a non-negative integer")
+        query={'follow':str(follow).lower(),**({'since':since} if since else {}),**({'tail':tail} if tail is not None else {})}
+        return self._path('/logs')+'?'+urlencode(query)
+    def logs(self,*,tail=None,since=None,follow=False):
+        # The public API reads a sandbox that isn't running from its stored log, without waking it.
+        for line in self._http.lines(self._logs_path(tail,since,follow)):
+            if 'error' in line:raise HermitboxError(0,line)
+            yield line
 
 class AsyncSnapshot(Snapshot):
     async def fork(self,*,key=None,**options):
@@ -277,3 +286,7 @@ class AsyncSandbox(Sandbox):
     async def events(self,since=None,*,follow=False):
         query=urlencode({'stream':'true','follow':str(follow).lower(),**({'since':since} if since else {})})
         async for event in self._http.lines(self._path('/events')+'?'+query):yield event
+    async def logs(self,*,tail=None,since=None,follow=False):
+        async for line in self._http.lines(self._logs_path(tail,since,follow)):
+            if 'error' in line:raise HermitboxError(0,line)
+            yield line

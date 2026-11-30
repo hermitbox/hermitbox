@@ -366,9 +366,21 @@ impl ProcessRuntime {
             cpu_throttled_periods: usage.throttled_periods,
             memory_usage: usage.memory_bytes.or_else(|| observe::resident_tree(pid)),
             memory_inactive_file: usage.memory_bytes.and(usage.inactive_file_bytes),
-            memory_limit: u64::try_from(entry.spec.memory_bytes).ok(),
+            // A limit is reported where the kernel enforces it, as `memory-limit` says; without
+            // the cgroup's memory.max the sandbox has only the sampled budget.
+            memory_limit: entry
+                .limits
+                .as_ref()
+                .is_some_and(|record| record.memory)
+                .then(|| u64::try_from(entry.spec.memory_bytes).ok())
+                .flatten(),
             pids: usage.pids,
-            pids_limit: u64::try_from(entry.spec.pids_limit).ok(),
+            pids_limit: entry
+                .limits
+                .as_ref()
+                .is_some_and(|record| record.pids)
+                .then(|| u64::try_from(entry.spec.pids_limit).ok())
+                .flatten(),
             ..Default::default()
         }
     }
@@ -395,6 +407,47 @@ mod tests {
                 controllers,
             },
         }
+    }
+
+    #[test]
+    fn stats_report_a_limit_only_where_the_kernel_enforces_it() {
+        let root = tempfile::tempdir().unwrap();
+        let runtime =
+            ProcessRuntime::new(root.path(), crate::config::ProcessConfig::default()).unwrap();
+        let mut spec = super::super::network::fixture_spec(root.path());
+        spec.memory_bytes = 512 * 1024 * 1024;
+        spec.pids_limit = 512;
+        let mut entry = Entry {
+            id: "stats".into(),
+            spec,
+            pid: None,
+            ticks: None,
+            code: 0,
+            started: None,
+            finished: None,
+            cleaned: true,
+            native_browser: None,
+            network: None,
+            network_boot: None,
+            network_launch_pending: false,
+            network_clean: false,
+            network_stop_nonce: None,
+            namespaced: None,
+            limits: None,
+        };
+        // memory-limit off: the sampled budget is no kernel limit, so none is reported.
+        let unlimited = runtime.resource_stats(&entry, std::process::id());
+        assert_eq!(unlimited.memory_limit, None);
+        assert_eq!(unlimited.pids_limit, None);
+        entry.limits = Some(Record {
+            cgroup: root.path().join("absent-cgroup"),
+            memory: true,
+            cpu: false,
+            pids: true,
+        });
+        let limited = runtime.resource_stats(&entry, std::process::id());
+        assert_eq!(limited.memory_limit, Some(512 * 1024 * 1024));
+        assert_eq!(limited.pids_limit, Some(512));
     }
 
     #[test]
