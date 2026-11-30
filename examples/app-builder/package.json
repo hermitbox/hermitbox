@@ -1,0 +1,13 @@
+{
+  "name": "hermitbox-example-app-builder",
+  "private": true,
+  "type": "module",
+  "license": "Apache-2.0",
+  "scripts": {
+    "start": "bun serve.ts"
+  },
+  "dependencies": {
+    "hermitbox": "workspace:*",
+    "http-status-codes": "2.3.0"
+  }
+}

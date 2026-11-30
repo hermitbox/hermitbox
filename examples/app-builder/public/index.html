@@ -1,0 +1,64 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>The app builder</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <h1>The app builder</h1>
+    <p class="muted">Say what you want. A coding agent builds it in a Hermitbox sandbox while you watch.</p>
+    <label>You are <input id="owner" placeholder="your name" autocomplete="name"></label>
+    <span id="agent" class="badge"></span>
+  </header>
+  <div class="layout">
+    <nav>
+      <button type="button" id="new">New app</button>
+      <h2>Your apps</h2>
+      <ul id="projects"></ul>
+      <h2>Everyone on this host</h2>
+      <p id="everyone" class="muted"></p>
+    </nav>
+    <main id="workspace" hidden>
+      <section class="build">
+        <h2 id="name">Your app</h2>
+        <p><span id="state" class="muted"></span> <button type="button" id="sleep" class="link">sleep now</button></p>
+        <form id="prompt">
+          <textarea id="request" rows="3" placeholder="Make a grocery list called Groceries in green"></textarea>
+          <button type="submit" id="send">Build</button>
+        </form>
+        <h3>The agent</h3>
+        <ol id="steps"></ol>
+        <h3>Versions</h3>
+        <ol id="versions"></ol>
+      </section>
+      <section class="previews">
+        <div id="frames"></div>
+      </section>
+      <section class="panels">
+        <div class="tabs">
+          <button type="button" data-tab="metrics" class="on">Metrics</button>
+          <button type="button" data-tab="logs">Logs</button>
+          <button type="button" data-tab="database">Database</button>
+          <button type="button" data-tab="reach">Isolation</button>
+          <button type="button" data-tab="export">Export</button>
+        </div>
+        <div id="metrics" class="tab"></div>
+        <pre id="logs" class="tab" hidden></pre>
+        <div id="database" class="tab" hidden></div>
+        <div id="reach" class="tab" hidden></div>
+        <div id="export" class="tab" hidden>
+          <p>Export the app's files as a git repository: one commit, with every request in its message.</p>
+          <input id="remote" placeholder="optional: a git remote to push to, with this machine's git credentials">
+          <button type="button" id="do-export">Export</button>
+          <p id="exported"></p>
+        </div>
+      </section>
+    </main>
+  </div>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

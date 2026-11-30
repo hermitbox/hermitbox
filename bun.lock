@@ -137,6 +137,13 @@
         "zod": "4.4.3",
       },
     },
+    "examples/app-builder": {
+      "name": "hermitbox-example-app-builder",
+      "dependencies": {
+        "hermitbox": "workspace:*",
+        "http-status-codes": "2.3.0",
+      },
+    },
     "integrations/celld": {
       "name": "@hermitbox/celld",
       "version": "0.1.0",
@@ -940,6 +947,8 @@
     "hermitbox-example-ai-openai": ["hermitbox-example-ai-openai@workspace:examples/ai-openai"],
 
     "hermitbox-example-ai-vercel": ["hermitbox-example-ai-vercel@workspace:examples/ai-vercel"],
+
+    "hermitbox-example-app-builder": ["hermitbox-example-app-builder@workspace:examples/app-builder"],
 
     "hono": ["hono@4.12.8", "", {}, "sha512-VJCEvtrezO1IAR+kqEYnxUOoStaQPGrCmX3j4wDTNOcD1uRPFpGlwQUIW8niPuvHXaTUxeOUl5MMDGrl+tmO9A=="],
 
