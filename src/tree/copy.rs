@@ -64,10 +64,12 @@ pub fn copy_tree(
         let (uid, gid) = owner.unwrap_or((entry.meta.uid, entry.meta.gid));
         match entry.kind {
             Kind::Dir => {
+                // A directory keeps how private it was (PostgreSQL refuses a data directory others
+                // can read), tamed like a file's mode, and its owner can always fill it.
                 let mode = if entry.path.as_os_str().is_empty() {
                     0o750
                 } else {
-                    0o755
+                    (entry.meta.mode & 0o755) | 0o700
                 };
                 fs::DirBuilder::new().mode(mode).create(&target)?;
                 std::os::unix::fs::lchown(&target, Some(uid), Some(gid))
