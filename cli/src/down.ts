@@ -8,7 +8,7 @@ import {
   rmdirSync,
   rmSync,
 } from 'node:fs'
-import { basename, dirname, join } from 'node:path'
+import { dirname, join, sep } from 'node:path'
 import { flags } from './sandbox.ts'
 import { localPaths } from './up-local.ts'
 import { acquireLifecycle } from './up-local-lock.ts'
@@ -89,44 +89,58 @@ export async function down(args: string[]) {
       throw new Error(
         'User unit was replaced; no installation files were removed',
       )
-    // The runtime directory holds the lifecycle lock, so it goes last, below.
-    for (const path of [
+    // The lifecycle lock is held until the end, wherever it is: a path that holds it (the
+    // runtime directory, or the cache when the runtime is the same directory) is emptied around
+    // it now and removed after it.
+    const lockDir = dirname(paths.operation)
+    const holdsLock = (path: string) =>
+      lockDir === path || lockDir.startsWith(`${path}${sep}`)
+    const remove = (path: string) => {
+      if (!holdsLock(path)) {
+        rmSync(path, { recursive: true, force: true })
+        return
+      }
+      for (const entry of readdirSync(path)) {
+        const child = join(path, entry)
+        if (child !== paths.operation) remove(child)
+      }
+    }
+    const targets = [
       ...new Set([
         paths.unit,
         paths.client,
         paths.cli,
+        paths.runtime,
         paths.cache,
         paths.state,
         paths.config,
         paths.data,
         paths.bootstrap,
       ]),
-    ]) {
+    ]
+    for (const path of targets) {
       if (existsSync(path)) {
-        rmSync(path, { recursive: true, force: true })
+        remove(path)
         removed.push(path)
-      }
-    }
-    const lock = basename(paths.operation)
-    const lockInRuntime = dirname(paths.operation) === paths.runtime
-    if (existsSync(paths.runtime)) {
-      for (const entry of readdirSync(paths.runtime))
-        if (!lockInRuntime || entry !== lock)
-          rmSync(join(paths.runtime, entry), { recursive: true, force: true })
-      if (!lockInRuntime) {
-        rmSync(paths.runtime, { recursive: true, force: true })
-        removed.push(paths.runtime)
       }
     }
     // Last mutation while still holding the old inode: no replacement lock can race deletion.
     rmSync(paths.operation)
     removed.push(paths.operation)
-    if (lockInRuntime) {
+    // Then the emptied directories that held it, innermost first. One that a new operation's
+    // lock already reoccupies stays.
+    for (
+      let directory = lockDir;
+      targets.some(
+        (path) => directory === path || directory.startsWith(`${path}${sep}`),
+      );
+      directory = dirname(directory)
+    ) {
       try {
-        // Fails, leaving it, only if a new operation already made its lock there.
-        rmdirSync(paths.runtime)
-        removed.push(paths.runtime)
-      } catch {}
+        rmdirSync(directory)
+      } catch {
+        break
+      }
     }
     const fallbackRuntime = join(paths.home, '.cache/hermitbox-runtime')
     if (

@@ -33,40 +33,45 @@ test('the lifecycle lock is in the runtime directory, not the home directory', (
   }
 })
 
-test('a purge removes the lifecycle lock and its runtime directory', async () => {
-  const home = mkdtempSync(join(tmpdir(), 'hermitbox-purge-'))
-  homes.push(home)
-  const paths = locations.userPaths({}, home)
-  const spy = spyOn(locations, 'userPaths').mockReturnValue(paths)
-  try {
-    for (const path of [paths.config, paths.data, paths.state, paths.runtime])
-      mkdirSync(path, { recursive: true, mode: 0o700 })
-    writeInstallation({
-      version: HERMITBOX_VERSION,
-      digest: 'a'.repeat(64),
-      bundle: join(paths.data, 'releases/fixture'),
-      preset: 'user',
-      tier: 'process',
-      runtime: 'process',
-      apiUrl: 'http://127.0.0.1:7331',
-      clientConfig: paths.client,
-      paths,
-      userUnit: false,
-      enabledLinger: false,
-    })
-    acquireLifecycle(paths.operation)()
-    expect(existsSync(paths.operation)).toBe(true)
-    const result = (await down(['--preset', 'user', '--purge'])) as {
-      removed: string[]
+for (const runtime of [undefined, '.cache'])
+  test(`a purge removes the lifecycle lock and its runtime directory, runtime ${runtime ?? 'default'}`, async () => {
+    const home = mkdtempSync(join(tmpdir(), 'hermitbox-purge-'))
+    homes.push(home)
+    // XDG_RUNTIME_DIR=$HOME/.cache makes the runtime directory the cache directory too.
+    const paths = locations.userPaths(
+      runtime ? { XDG_RUNTIME_DIR: join(home, runtime) } : {},
+      home,
+    )
+    const spy = spyOn(locations, 'userPaths').mockReturnValue(paths)
+    try {
+      for (const path of [paths.config, paths.data, paths.state, paths.runtime])
+        mkdirSync(path, { recursive: true, mode: 0o700 })
+      writeInstallation({
+        version: HERMITBOX_VERSION,
+        digest: 'a'.repeat(64),
+        bundle: join(paths.data, 'releases/fixture'),
+        preset: 'user',
+        tier: 'process',
+        runtime: 'process',
+        apiUrl: 'http://127.0.0.1:7331',
+        clientConfig: paths.client,
+        paths,
+        userUnit: false,
+        enabledLinger: false,
+      })
+      acquireLifecycle(paths.operation)()
+      expect(existsSync(paths.operation)).toBe(true)
+      const result = (await down(['--preset', 'user', '--purge'])) as {
+        removed: string[]
+      }
+      expect(result.removed).toContain(paths.operation)
+      expect(result.removed).toContain(paths.runtime)
+      for (const path of [paths.operation, paths.runtime, paths.config])
+        expect(existsSync(path)).toBe(false)
+      expect(
+        readdirSync(home).filter((name) => name.includes('hermitbox')),
+      ).toEqual([])
+    } finally {
+      spy.mockRestore()
     }
-    expect(result.removed).toContain(paths.operation)
-    expect(result.removed).toContain(paths.runtime)
-    for (const path of [paths.operation, paths.runtime, paths.config])
-      expect(existsSync(path)).toBe(false)
-    expect(
-      readdirSync(home).filter((name) => name.includes('hermitbox')),
-    ).toEqual([])
-  } finally {
-    spy.mockRestore()
-  }
-})
+  })
