@@ -113,6 +113,8 @@ export async function upLocal(
   mkdirSync(paths.home, { recursive: true, mode: 0o755 })
   let unlock = acquireLifecycle(paths.operation)
   let child: Bun.Subprocess | undefined
+  // A background supervisor outlives this command, so a failed start must stop it here.
+  let background: ReturnType<typeof launchBackground> | undefined
   let record: LocalInstallation | undefined
   let action =
     'Keep this foreground supervisor running; use a terminal multiplexer to keep it after logout'
@@ -259,7 +261,8 @@ export async function upLocal(
     if (!startUnit && preset === 'user') {
       // No user unit supervises it: the supervisor runs in a session of its own and this
       // command returns, so the installer's one command ends and logging out leaves it running.
-      await localReady(record, launchBackground(record))
+      background = launchBackground(record)
+      await localReady(record, background)
       await localSummary(record, action)
       return
     }
@@ -268,6 +271,7 @@ export async function upLocal(
     await localSummary(record, action)
   } catch (error) {
     child?.kill('SIGTERM')
+    if (background?.exitCode === null) background.kill('SIGTERM')
     throw error
   } finally {
     unlock()

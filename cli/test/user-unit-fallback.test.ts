@@ -243,6 +243,21 @@ test('a fresh user install starts one background supervisor when unit activation
   fixture.expectBackground()
 })
 
+test('a background supervisor that never becomes ready is stopped', async () => {
+  const ready = spyOn(processes, 'localReady').mockRejectedValue(
+    new Error('fixture never became ready'),
+  )
+  try {
+    await expect(fixture.up()).rejects.toThrow('fixture never became ready')
+    expect(fixture.launch).toHaveBeenCalledTimes(1)
+    const launched = fixture.launch.mock.results[0]?.value as Bun.Subprocess
+    expect(await launched.exited).not.toBe(0)
+    expect(launched.signalCode).toBe('SIGTERM')
+  } finally {
+    ready.mockRestore()
+  }
+})
+
 test('refused unit cleanup keeps the managed record and prevents a background launch', async () => {
   writeFileSync(join(fixture.bin, 'refuse-disable'), '')
   await expect(fixture.up()).rejects.toThrow()
