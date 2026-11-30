@@ -27,6 +27,11 @@ const eventSchema = agentSchema('Event'),
   frameSchema = agentSchema('Frame')
 
 async function* frames(response: Response): AsyncGenerator<unknown> {
+  for await (const line of lines(response)) yield JSON.parse(line)
+}
+
+/** A response's non-empty lines, each at most twice the agent's capture bound. */
+async function* lines(response: Response): AsyncGenerator<string> {
   if (!response.ok || !response.body)
     throw new SandboxError('operation_unknown', 'Agent request failed')
   const reader = response.body.getReader(),
@@ -36,20 +41,27 @@ async function* frames(response: Response): AsyncGenerator<unknown> {
     while (true) {
       const next = await reader.read()
       pending += decoder.decode(next.value, { stream: !next.done })
-      if (pending.length > 2 * SDK_DEFAULTS.captureBytes)
+      // The bound is on one line: a read may carry many whole ones.
+      let start = 0
+      let end = pending.indexOf('\n')
+      while (end >= 0) {
+        if (end - start > 2 * SDK_DEFAULTS.captureBytes) break
+        const line = pending.slice(start, end)
+        if (line) yield line
+        start = end + 1
+        end = pending.indexOf('\n', start)
+      }
+      pending = pending.slice(start)
+      if (
+        (end >= 0 ? end - start : pending.length) >
+        2 * SDK_DEFAULTS.captureBytes
+      )
         throw new SandboxError(
           'operation_unknown',
           'Agent frame exceeded its bound',
         )
-      let end = pending.indexOf('\n')
-      while (end >= 0) {
-        const line = pending.slice(0, end)
-        pending = pending.slice(end + 1)
-        if (line) yield JSON.parse(line)
-        end = pending.indexOf('\n')
-      }
       if (next.done) {
-        if (pending.trim()) yield JSON.parse(pending)
+        if (pending.trim()) yield pending
         return
       }
     }
@@ -256,8 +268,28 @@ export class AgentForward {
       await response.body?.cancel()
       return
     }
-    const chunks: unknown[] = []
-    for await (const chunk of frames(response)) chunks.push(chunk)
-    yield frameSchema.parse({ type: 'replay', chunks }) as Frame
+    // As the agent reads it back: its newest bytes alone, and only the lines that are chunks.
+    const limit = nodeSchema['x-hermitbox-agent'].logBytes
+    const kept: Array<{ chunk: unknown; bytes: number }> = []
+    let bytes = 0
+    for await (const line of lines(response)) {
+      let chunk: unknown
+      try {
+        chunk = (
+          frameSchema.parse({ type: 'chunk', chunk: JSON.parse(line) }) as {
+            chunk: unknown
+          }
+        ).chunk
+      } catch {
+        continue
+      }
+      kept.push({ chunk, bytes: line.length + 1 })
+      bytes += line.length + 1
+      while (bytes > limit) bytes -= kept.shift()?.bytes ?? bytes
+    }
+    yield frameSchema.parse({
+      type: 'replay',
+      chunks: kept.map((entry) => entry.chunk),
+    }) as Frame
   }
 }

@@ -138,6 +138,51 @@ describe.skipIf(!hasDatabase)('public CLI', () => {
       await ctx.close()
     }
   })
+  test("a stopped sandbox's stored log is read as the agent reads it: bounded, chunks only", async () => {
+    const ctx = await publicContext()
+    try {
+      const made = await ctx.request(
+        '/sandboxes',
+        'POST',
+        { image: 'alpine:3.22', start: false },
+        'stopped-logs',
+      )
+      const { id } = (await made.json()) as { id: string }
+      const limit = nodeWrites['x-hermitbox-agent'].logBytes
+      const line = (index: number) =>
+        JSON.stringify({
+          process: 'entry',
+          at: index,
+          stream: 'stdout',
+          bytes: Buffer.from(`${String(index).padStart(900, '0')}\n`).toString(
+            'base64',
+          ),
+        })
+      const count = Math.ceil((2 * limit) / (line(0).length + 1))
+      const stored = [
+        'not a chunk',
+        ...Array.from({ length: count }, (_, index) => line(index)),
+      ].join('\n')
+      const transfer = ctx.nodes.transfer.bind(ctx.nodes)
+      ctx.nodes.transfer = async (node, method, path, options) =>
+        method === 'GET' && path.includes('/files/content')
+          ? new Response(`${stored}\n`)
+          : transfer(node, method, path, options)
+      const response = await ctx.request(`/sandboxes/${id}/logs`)
+      const records = (await response.text())
+        .trim()
+        .split('\n')
+        .map((text) => JSON.parse(text) as { line?: string })
+      expect(
+        records.filter((record) => typeof record.line !== 'string'),
+      ).toEqual([])
+      expect(records.length).toBeLessThan(count)
+      expect(records.length).toBeGreaterThan(0)
+      expect(records.at(-1)?.line).toBe(String(count - 1).padStart(900, '0'))
+    } finally {
+      await ctx.close()
+    }
+  })
   test('find on a sleeping sandbox wakes it before asking its agent', async () => {
     const ctx = await publicContext()
     const asked: string[] = []

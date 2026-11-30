@@ -1006,6 +1006,7 @@
     "defaultBinary": "/usr/local/lib/hermitbox/hermitbox-agent",
     "fileTokenLifetimeSeconds": 60,
     "forwardHeader": "x-hermitbox-target-port",
+    "logBytes": 4194304,
     "logPath": ".hermitbox-agent/entrypoint-log.ndjson",
     "maxRequestBytes": 1048576,
     "maxTokenBytes": 4096,

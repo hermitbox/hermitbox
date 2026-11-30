@@ -15,7 +15,8 @@ use std::{
 };
 use tokio::sync::broadcast;
 pub const LOG_PATH: &str = ".hermitbox-agent/entrypoint-log.ndjson";
-const DISK_BYTES: u64 = (CAPTURE_BYTES * 4) as u64;
+/// The most of the logbook that is ever read back: its newest bytes.
+pub const DISK_BYTES: u64 = (CAPTURE_BYTES * 4) as u64;
 /// The process of a chunk that names none: an earlier agent's, from when the logbook held only
 /// the entrypoint's output.
 pub const UNNAMED_PROCESS: &str = "entrypoint";

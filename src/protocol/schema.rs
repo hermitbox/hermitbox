@@ -113,6 +113,7 @@ fn document(title: &str, contract: Contract, add: impl FnOnce(&mut SchemaGenerat
             // Where the agent keeps its logbook in the data directory, which control reads through
             // the node's file routes while compute is stopped or sleeping.
             "logPath": hermitbox_agent::logbook::LOG_PATH,
+            "logBytes": hermitbox_agent::logbook::DISK_BYTES,
         },
     });
     document.sort_all_objects();
