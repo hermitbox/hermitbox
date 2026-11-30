@@ -11,6 +11,7 @@ import { sql } from 'drizzle-orm'
 import type pg from 'pg'
 import nodeSchema from '../../openapi/node-reads.openapi.json'
 import { savedAddressNetwork } from './address-policy.ts'
+import type { SleepTier, WakeSource, WakeTier } from './api-schemas.ts'
 import { type Db, type Queryable, UNIQUE_VIOLATION } from './database.ts'
 import { MINUTE_S, SECOND_MS } from './durations.ts'
 import { type Guarantee, workloadGuarantees } from './guarantees.ts'
@@ -40,7 +41,7 @@ import { templateRetains } from './template-retention.ts'
 import type { WorkloadReport, WorkloadSpec } from './wire.ts'
 import { TRANSFER_MS } from './workload-api.ts'
 
-type SandboxWake = { sandbox: Sandbox; tier: 'resumed' | 'booted' | 'restored' }
+type SandboxWake = { sandbox: Sandbox; tier: WakeTier }
 
 export const SESSION_LIVE_SECONDS = 2 * MINUTE_S
 export type SandboxSpec = ProjectSpec & {
@@ -569,9 +570,10 @@ export class Sandboxes {
   async wake(
     id: string,
     project?: string,
-    source: 'request' | 'edge' = 'request',
+    source: WakeSource = 'request',
   ): Promise<SandboxWake> {
     return this.exclusive(id, async () => {
+      const startedAt = performance.now()
       const row = await this.record(id, project)
       const spec = runtimeSpec(row.spec)
       await this.projects?.start(row.project, id, row.spec)
@@ -606,20 +608,25 @@ export class Sandboxes {
         }
         await this.placement?.succeeded(row.region)
         await this.state(id, 'running', true)
+        const tier: WakeTier = restoring
+          ? 'restored'
+          : steps.findLast(
+                (step) => step === 'resuming' || step === 'booting',
+              ) === 'resuming'
+            ? 'resumed'
+            : 'booted'
+        const durationMs = Math.max(
+          0,
+          Math.round(performance.now() - startedAt),
+        )
         if (row.state === 'sleeping' || row.state === 'resting')
           await event(this.db, 'sandbox.woken', {
             workload: id,
-            data: { source },
+            data: { source, tier, durationMs },
           })
         return {
           sandbox: await this.get(id, row.project),
-          tier: restoring
-            ? 'restored'
-            : steps.findLast(
-                  (step) => step === 'resuming' || step === 'booting',
-                ) === 'resuming'
-              ? 'resumed'
-              : 'booted',
+          tier,
         }
       } catch (error) {
         await this.state(id, row.state)
@@ -656,7 +663,7 @@ export class Sandboxes {
   async sleep(
     id: string,
     project?: string,
-  ): Promise<{ sandbox: Sandbox; tier: 'suspended' | 'stopped' }> {
+  ): Promise<{ sandbox: Sandbox; tier: SleepTier }> {
     return this.exclusive(id, async () => {
       const row = await this.record(id, project)
       if (project !== undefined) await this.projects?.write(row.project)

@@ -39,6 +39,10 @@ from .sandbox_labels import SandboxLabels
 from .sandbox_metadata import SandboxMetadata
 from .sandbox_state import SandboxState
 from .sandbox_template_preview import SandboxTemplatePreview
+from .sandbox_woken_data import SandboxWokenData
+from .sandbox_woken_data_source import SandboxWokenDataSource
+from .sandbox_woken_data_tier import SandboxWokenDataTier
+from .sandbox_woken_event import SandboxWokenEvent
 from .snapshot import Snapshot
 
 __all__ = (
@@ -77,5 +81,9 @@ __all__ = (
     "SandboxMetadata",
     "SandboxState",
     "SandboxTemplatePreview",
+    "SandboxWokenData",
+    "SandboxWokenDataSource",
+    "SandboxWokenDataTier",
+    "SandboxWokenEvent",
     "Snapshot",
 )

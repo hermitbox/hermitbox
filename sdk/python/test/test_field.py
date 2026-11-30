@@ -256,3 +256,17 @@ class GitTraceSecurity(unittest.TestCase):
                     result=git.push(token='one-call-fixture-token')
                     if asynchronous:asyncio.run(result)
                 self.assertFalse(trace.exists())
+
+
+class WokenEventModel(unittest.TestCase):
+    def test_generated_woken_event_parses_tier_and_duration(self):
+        from hermitbox.generated.models import SandboxWokenEvent
+        event = SandboxWokenEvent.from_dict({
+            'id': '42',
+            'at': '2026-11-30T12:00:05Z',
+            'kind': 'sandbox.woken',
+            'data': {'source': 'edge', 'tier': 'resumed', 'durationMs': 42},
+        })
+        self.assertEqual(event.data.source.value, 'edge')
+        self.assertEqual(event.data.tier.value, 'resumed')
+        self.assertEqual(event.data.duration_ms, 42)

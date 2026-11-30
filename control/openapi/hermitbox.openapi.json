@@ -4867,8 +4867,7 @@
                     "events": {
                       "type": "array",
                       "items": {
-                        "type": "object",
-                        "additionalProperties": true
+                        "$ref": "#/components/schemas/SandboxEvent"
                       }
                     }
                   }
@@ -5455,6 +5454,36 @@
           "createdAt",
           "updatedAt",
           "expiresAt"
+        ]
+      },
+      "SandboxWokenData": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string",
+            "enum": [
+              "request",
+              "edge"
+            ]
+          },
+          "tier": {
+            "type": "string",
+            "enum": [
+              "resumed",
+              "booted",
+              "restored"
+            ]
+          },
+          "durationMs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "source",
+          "tier",
+          "durationMs"
         ]
       },
       "SandboxExplanations": {
@@ -7669,6 +7698,103 @@
           "createdAt",
           "limits",
           "usage"
+        ]
+      },
+      "SandboxWokenEvent": {
+        "type": "object",
+        "required": [
+          "id",
+          "at",
+          "kind",
+          "data"
+        ],
+        "properties": {
+          "id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              }
+            ]
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "epoch": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "kind": {
+            "type": "string",
+            "const": "sandbox.woken"
+          },
+          "data": {
+            "$ref": "#/components/schemas/SandboxWokenData"
+          }
+        }
+      },
+      "SandboxEvent": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/SandboxWokenEvent"
+          },
+          {
+            "type": "object",
+            "required": [
+              "id",
+              "at",
+              "kind",
+              "data"
+            ],
+            "properties": {
+              "id": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "integer"
+                  }
+                ]
+              },
+              "at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "epoch": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "kind": {
+                "type": "string"
+              },
+              "data": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            }
+          }
         ]
       }
     },

@@ -601,6 +601,13 @@ export interface components {
             updatedAt: string;
             expiresAt: string | null;
         };
+        SandboxWokenData: {
+            /** @enum {string} */
+            source: "request" | "edge";
+            /** @enum {string} */
+            tier: "resumed" | "booted" | "restored";
+            durationMs: number;
+        };
         SandboxExplanations: {
             network: {
                 /** @enum {string} */
@@ -1149,6 +1156,25 @@ export interface components {
                 snapshots: number;
                 snapshotBytes: number;
                 egressPorts: number;
+            };
+        };
+        SandboxWokenEvent: {
+            id: string | number;
+            /** Format: date-time */
+            at: string;
+            epoch?: string | number | null;
+            /** @constant */
+            kind: "sandbox.woken";
+            data: components["schemas"]["SandboxWokenData"];
+        };
+        SandboxEvent: components["schemas"]["SandboxWokenEvent"] | {
+            id: string | number;
+            /** Format: date-time */
+            at: string;
+            epoch?: string | number | null;
+            kind: string;
+            data: {
+                [key: string]: unknown;
             };
         };
     };
@@ -4763,9 +4789,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        events: {
-                            [key: string]: unknown;
-                        }[];
+                        events: components["schemas"]["SandboxEvent"][];
                     };
                 };
             };

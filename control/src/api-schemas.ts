@@ -270,6 +270,17 @@ export const templateSchema = z
         message: templateMounts,
       })
   })
+export const SLEEP_TIERS = ['suspended', 'stopped'] as const
+export const WAKE_TIERS = ['resumed', 'booted', 'restored'] as const
+export const WAKE_SOURCES = ['request', 'edge'] as const
+export type SleepTier = (typeof SLEEP_TIERS)[number]
+export type WakeTier = (typeof WAKE_TIERS)[number]
+export type WakeSource = (typeof WAKE_SOURCES)[number]
+export const sandboxWokenDataSchema = z.object({
+  source: z.enum(WAKE_SOURCES),
+  tier: z.enum(WAKE_TIERS),
+  durationMs: z.number().int().nonnegative(),
+})
 export type Make = z.infer<typeof makeSchema>
 export type Exec = z.infer<typeof execSchema>
 export type PublicPort = z.infer<typeof port>

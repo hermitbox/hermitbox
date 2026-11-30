@@ -330,12 +330,22 @@ function peer(version = 2, isolation: 'container' | 'wasm' = 'container') {
         return Response.json({ deliveries: [] })
       if (path.endsWith('/events'))
         return new Response(
-          `${JSON.stringify({
-            id: 1,
-            kind: 'sandbox.created',
-            at: 'now',
-            data: {},
-          })}\n`,
+          [
+            {
+              id: 1,
+              kind: 'sandbox.created',
+              at: '2026-11-30T12:00:00Z',
+              data: {},
+            },
+            {
+              id: 2,
+              kind: 'sandbox.woken',
+              at: '2026-11-30T12:00:05Z',
+              data: { source: 'edge', tier: 'resumed', durationMs: 42 },
+            },
+          ]
+            .map((entry) => `${JSON.stringify(entry)}\n`)
+            .join(''),
         )
       if (path.endsWith('/metrics'))
         return Response.json({ at: 'now', metrics: { memoryBytes: 12 } })
@@ -493,7 +503,12 @@ test('lookup, lifecycle, templates and webhooks use public ownership routes', as
   await box.setIdle('1m')
   await box.waitUntil('running')
   expect((await box.metrics()).metrics?.memoryBytes).toBe(12)
-  expect((await Array.fromAsync(box.events()))[0]?.kind).toBe('sandbox.created')
+  const sandboxEvents = await Array.fromAsync(box.events())
+  expect(sandboxEvents[0]?.kind).toBe('sandbox.created')
+  expect(sandboxEvents[1]).toMatchObject({
+    kind: 'sandbox.woken',
+    data: { source: 'edge', tier: 'resumed', durationMs: 42 },
+  })
   const t = await p.client.template({
     name: 'named',
     isolation: 'wasm',

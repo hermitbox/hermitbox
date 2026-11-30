@@ -197,7 +197,7 @@ lines.push(
   '',
   'The CLI streams these samples with `hermitbox sandbox top <sandbox-id>` and accepts `--since` and `--once`. History persists for the lifetime of the sandbox, and unavailable counters are null.',
   '',
-  'SDK `waitUntil` polls public state. `events` uses NDJSON with `stream=true`, an optional `since` timestamp and `follow=true`. Plain v1 events still returns its published JSON shape.',
+  'SDK `waitUntil` polls public state. `events` uses NDJSON with `stream=true`, an optional `since` timestamp and `follow=true`; `sandbox.woken` events carry `source` (`request` or `edge`), `tier` (`resumed`, `booted` or `restored`) and `durationMs`. Plain v1 events still returns its published JSON shape.',
   '',
   '### Processes and shells',
   '',
