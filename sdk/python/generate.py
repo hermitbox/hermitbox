@@ -25,7 +25,7 @@ with tempfile.TemporaryDirectory(prefix='hermitbox-python-') as tmp:
             elif isinstance(value,list):
                 for child in value:refs(child)
         refs(schemas[name])
-    for name in ('MakeRequest','Sandbox','Snapshot','AgentResult'):include(name)
+    for name in ('MakeRequest','Sandbox','SandboxMetrics','SandboxMetricsSample','SandboxMetricsHistory','Snapshot','AgentResult'):include(name)
     document['paths']={}
     document['components']['schemas']={name:schema for name,schema in schemas.items() if name in needed}
     spec=temporary/'models.openapi.json'

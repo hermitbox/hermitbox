@@ -193,7 +193,7 @@ lines.push(
   '',
   '`POST /v1/sandboxes/{id}/lifetime` takes exactly one positive `keepAlive`, `ttl` or `idle` in seconds, bounded by project ceilings and expiry. `keepAlive` extends access and touches activity; `ttl` replaces the deadline from now.',
   '',
-  '`GET /metrics` returns the last node CPU, memory, disk and network sample without polling; `since` returns up to 2000 minute samples. `GET /metrics/stream` pages through retained history from `since`, then follows current observations as NDJSON. Set `follow=false` for a finite result.',
+  '`GET /metrics` returns the last node CPU, memory, PID, throttling, limit, disk and network sample without polling; `since` returns up to 2000 minute samples. `GET /metrics/stream` pages through retained history from `since`, then follows current observations as NDJSON. Set `follow=false` for a finite result.',
   '',
   'The CLI streams these samples with `hermitbox sandbox top <sandbox-id>` and accepts `--since` and `--once`. History persists for the lifetime of the sandbox, and unavailable counters are null.',
   '',

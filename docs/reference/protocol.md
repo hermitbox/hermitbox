@@ -404,6 +404,10 @@ The body is `{ "command": ["argv", …], "timeoutSeconds": 1–600 }`, with a 30
 - `networkRxBytes`, `networkTxBytes`
 - `dataUsedBytes`, measured every `disk_usage_seconds` by a walk of the data directory that never
   follows a link out of it and leaves out any filesystem mounted inside it
+- Heartbeat `WorkloadReport.metrics` carries the same typed `WorkloadMetrics` counters (`at`,
+  `cpuCores`, `cpuSecondsTotal`, `cpuThrottledPeriods`, `cpuLimitMillis`, `memoryBytes`,
+  `memoryWorkingSetBytes`, `memoryLimitBytes`, `pids`, `pidsLimit`, `networkRxBytes`,
+  `networkTxBytes`, `dataUsedBytes`), with `cpuLimitMillis` reported only where enforced.
 
 ### `POST /v1/workloads/{id}/fence`
 

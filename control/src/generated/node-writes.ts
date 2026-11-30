@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 The Hermitbox Authors
 // SPDX-License-Identifier: AGPL-3.0-only
-// Generated from openapi/node-writes.openapi.json; sha256 c72a37f9cf398d0080584c0bfda2f4853fe9265b43876c9a9e48091a6c9cdbf1.
+// Generated from openapi/node-writes.openapi.json; sha256 0c3551c270e57625b0334238d55b925cc250dab08ddeb8d7363373ad51b5d191.
 export type paths = Record<string, never>;
 export type webhooks = Record<string, never>;
 export interface components {
@@ -702,6 +702,40 @@ export interface components {
          *     and one safe label value, so nothing downstream needs to escape it.
          */
         WorkloadId: string;
+        /** @description One workload's latest resource sample carried on a heartbeat (the metrics endpoints' source). */
+        WorkloadMetrics: {
+            at: string;
+            /**
+             * Format: double
+             * @description Cores in use over the last sampling interval (1.0 = one full core).
+             */
+            cpuCores: number | null;
+            /** Format: uint32 */
+            cpuLimitMillis: number | null;
+            /** Format: double */
+            cpuSecondsTotal: number | null;
+            /** Format: uint64 */
+            cpuThrottledPeriods: number | null;
+            /** Format: uint64 */
+            dataUsedBytes: number | null;
+            /** Format: uint64 */
+            memoryBytes: number | null;
+            /** Format: uint64 */
+            memoryLimitBytes: number | null;
+            /**
+             * Format: uint64
+             * @description Usage minus inactive page cache: what the kernel would have to reclaim to fit.
+             */
+            memoryWorkingSetBytes: number | null;
+            /** Format: uint64 */
+            networkRxBytes: number | null;
+            /** Format: uint64 */
+            networkTxBytes: number | null;
+            /** Format: uint64 */
+            pids: number | null;
+            /** Format: uint64 */
+            pidsLimit: number | null;
+        };
         WorkloadReport: {
             agent?: components["schemas"]["AgentView"] | null;
             backend?: components["schemas"]["BackendView"] | null;
@@ -733,7 +767,7 @@ export interface components {
             lastFailureAt: string | null;
             /** Format: uint32 */
             memoryMb: number;
-            metrics?: unknown;
+            metrics?: components["schemas"]["WorkloadMetrics"] | null;
             /** @description Port name → host port. */
             ports: {
                 [key: string]: number;

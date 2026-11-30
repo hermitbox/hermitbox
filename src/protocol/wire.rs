@@ -207,7 +207,7 @@ pub(crate) struct GatewaySnapshot {
     pub(crate) destinations: std::collections::VecDeque<GatewayDestination>,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct WorkloadReport {
@@ -217,7 +217,7 @@ pub struct WorkloadReport {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) backend: Option<super::BackendView>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) metrics: Option<serde_json::Value>,
+    pub(crate) metrics: Option<super::WorkloadMetrics>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) hostname_gateway: Option<GatewaySnapshot>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

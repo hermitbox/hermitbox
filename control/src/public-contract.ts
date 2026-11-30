@@ -12,6 +12,7 @@ import {
   execSchema,
   makeSchema,
   networkSchema,
+  sandboxMetricsSchema,
   sandboxSchema,
   snapshotSchema,
   templateSchema,
@@ -38,6 +39,7 @@ export function publicContract() {
     SshAddress: sshAddress,
     SandboxBackend: backendSchema,
     Sandbox: sandboxSchema,
+    SandboxMetrics: sandboxMetricsSchema,
     SandboxExplanations: z.object({
       network: networkHistorySchema,
       decisions: z.array(
@@ -94,10 +96,37 @@ export function publicContract() {
     })
     return result
   }
-  const components = Object.fromEntries(
-    Object.entries(definitions).map(([k, v]) => [k, json(v)]),
-  )
   const ref = (name: string) => ({ $ref: `#/components/schemas/${name}` })
+  const components: Record<string, unknown> = {
+    ...Object.fromEntries(
+      Object.entries(definitions).map(([k, v]) => [k, json(v)]),
+    ),
+    SandboxMetricsSample: {
+      type: 'object',
+      required: ['at', 'metrics'],
+      properties: {
+        at: { type: ['string', 'null'], format: 'date-time' },
+        metrics: { anyOf: [ref('SandboxMetrics'), { type: 'null' }] },
+      },
+    },
+    SandboxMetricsHistory: {
+      type: 'object',
+      required: ['samples'],
+      properties: {
+        samples: {
+          type: 'array',
+          items: {
+            type: 'object',
+            required: ['at', 'metrics'],
+            properties: {
+              at: { type: 'string', format: 'date-time' },
+              metrics: ref('SandboxMetrics'),
+            },
+          },
+        },
+      },
+    },
+  }
   const paths: Record<string, Record<string, unknown>> = {}
   const operation = (
     method: string,
@@ -209,14 +238,7 @@ export function publicContract() {
   operation(
     'get',
     '/v1/sandboxes/{id}/metrics/stream',
-    {
-      type: 'object',
-      required: ['at', 'metrics'],
-      properties: {
-        at: { type: ['string', 'null'], format: 'date-time' },
-        metrics: { type: ['object', 'null'], additionalProperties: true },
-      },
-    },
+    ref('SandboxMetricsSample'),
     undefined,
     StatusCodes.OK,
     'application/x-ndjson',
@@ -291,7 +313,9 @@ export function publicContract() {
   operation(
     'get',
     '/v1/sandboxes/{id}/metrics',
-    object,
+    {
+      oneOf: [ref('SandboxMetricsSample'), ref('SandboxMetricsHistory')],
+    },
     undefined,
     StatusCodes.OK,
     'application/json',
