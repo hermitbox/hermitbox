@@ -57,6 +57,9 @@ hermitbox doctor
 | HTTPS | A certificate for the domain from ACME, renewed by the `hermitbox-api-tls` unit |
 
 The node serves every tier its host permits, so process and Wasm sandboxes run beside these.
+The preset requires `private-network` of every sandbox, which a process sandbox has only with
+network `none`, so a sandbox that names no image or tier runs on a container from a pinned Debian
+image with Python.
 Server sandbox placement needs private network and PID namespaces and enforced CPU and memory
 limits. The main daemon's unit hardening stays in force.
 
