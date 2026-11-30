@@ -101,3 +101,28 @@ test("an earlier agent's chunk without a process is read under the entrypoint", 
     },
   ])
 })
+
+test('a replay of many short lines decodes in one pass and keeps only the tail', async () => {
+  const bytes = Buffer.from(
+    'x\n'.repeat(SDK_DEFAULTS.captureBytes / 2),
+  ).toString('base64')
+  const replay = {
+    type: 'replay',
+    chunks: [{ at: 1, process: 'entry', stream: 'stdout', bytes }],
+  }
+  const read = (tail?: number) =>
+    Array.fromAsync(
+      logs(
+        async () => new Response(`${JSON.stringify(replay)}\n`),
+        tail === undefined ? {} : { tail },
+      ),
+    )
+  const started = performance.now()
+  expect(await read(0)).toEqual([])
+  const last = await read(2)
+  expect(last).toHaveLength(2)
+  expect(last.at(-1)).toMatchObject({ process: 'entry', line: 'x' })
+  expect(await read()).toHaveLength(SDK_DEFAULTS.captureBytes / 2)
+  // Quadratic slicing took minutes on a replay this size; one pass takes well under a second each.
+  expect(performance.now() - started).toBeLessThan(10 * SDK_DEFAULTS.secondMs)
+})

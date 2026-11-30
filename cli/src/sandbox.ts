@@ -112,6 +112,16 @@ export const SANDBOX_VERBS = [
   'rm',
 ] as const
 export const SANDBOX_INTERNAL_VERBS = ['ssh-proxy'] as const
+/** The `FIELD_VERBS` that read the record or the data directory, which a sleeping sandbox
+ * answers as it is. The others run in its agent, so they wake it first, as `exec` does. */
+const SLEEP_SAFE: readonly string[] = [
+  'exists',
+  'keep-alive',
+  'ttl',
+  'idle',
+  'metrics',
+  'wait',
+] satisfies (typeof FIELD_VERBS)[number][]
 /** The flags each of `SANDBOX_VERBS` reads, beyond its positional arguments. */
 export const SANDBOX_FLAGS = {
   create: [...REQUEST_FLAGS, '--idempotency-key'],
@@ -372,7 +382,7 @@ export async function sandbox(args: string[]): Promise<unknown> {
     return
   }
   const extra = await field(
-    await client.sandbox(id, { wake: false }),
+    await client.sandbox(id, { wake: !SLEEP_SAFE.includes(verb) }),
     verb,
     rest,
   )

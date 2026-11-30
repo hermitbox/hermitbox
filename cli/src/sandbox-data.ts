@@ -71,14 +71,17 @@ export async function copy(
   if (Boolean(from) === Boolean(to))
     throw new Error('cp needs one sandbox:path and one local path')
   const match = (from ?? to) as RegExpExecArray
-  const box = await client.sandbox(match[1] as string, { wake: false })
+  // A directory goes up as one archive, which the sandbox's agent unpacks, so that alone wakes
+  // it; files and downloads use the data directory as it is.
+  const directory = !from && (await lstat(source)).isDirectory()
+  const box = await client.sandbox(match[1] as string, { wake: directory })
   const path = match[2] || '.'
   if (from)
     await ((await box.files.stat(path)).kind === 'directory'
       ? box.files.downloadDir(path, destination)
       : box.files.download(path, destination))
   else
-    await ((await lstat(source)).isDirectory()
+    await (directory
       ? box.files.uploadDir(source, path)
       : box.files.upload(source, path))
 }

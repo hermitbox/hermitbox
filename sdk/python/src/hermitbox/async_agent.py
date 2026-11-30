@@ -71,17 +71,6 @@ class AsyncAgent:
     async def expose(self, port): return (await self.request('/_hermitbox/ports', 'POST', {'port': port}))['url']
     async def unexpose(self, port): return await self.request(f'/_hermitbox/ports/{port}', 'DELETE')
     async def ports(self): return (await self.request('/_hermitbox/ports'))['ports']
-    async def logs(self, **options):
-        from .logs import Decoder
-        from urllib.parse import urlencode
-        decoder=Decoder(**options)
-        url,headers=await self.target("/_hermitbox/logs?"+urlencode({"follow":str(options.get("follow",False)).lower()}))
-        async with self.http.stream("GET",url,headers=headers) as response:
-            if not response.is_success: await response.aread(); _checked(response)
-            async for line in response.aiter_lines():
-                if line:
-                    for record in decoder.frame(json.loads(line)): yield record
-            for record in decoder.finish(): yield record
     async def socket(self, path):
         token = await self.token()
         url = token['url'].rstrip('/').replace('https:', 'wss:', 1).replace('http:', 'ws:', 1) + path

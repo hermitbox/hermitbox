@@ -111,8 +111,10 @@ sleeping sandbox. MCP uses the same capability boundary.
 
 ## Validation and measurements
 
-Public exec and logs forward through the edge to the agent. Entrypoint output is replayed from
-a bounded persistent logbook; a slow live reader receives an explicit gap. Private activity,
+Public exec forwards through the edge to the agent, and so do public logs of a running sandbox.
+Entrypoint output is replayed from a bounded persistent logbook; a slow live reader receives an
+explicit gap. Logs of a sandbox that isn't running are read from that logbook through the node's
+file feature, without waking it. Private activity,
 port and log checkpoints are hidden from normal listings and watch events. Stopped file writes
 use the sandbox's configured owner, so the agent can update them after start.
 

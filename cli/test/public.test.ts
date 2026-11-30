@@ -68,6 +68,164 @@ describe.skipIf(!hasDatabase)('public CLI', () => {
       await ctx.close()
     }
   })
+  test('logs of a sleeping sandbox come from its stored log without waking it', async () => {
+    const ctx = await publicContext()
+    const asked: string[] = []
+    const server = Bun.serve({
+      hostname: '127.0.0.1',
+      port: 0,
+      fetch: (request) => {
+        asked.push(new URL(request.url).pathname)
+        return ctx.app.fetch(request)
+      },
+    })
+    try {
+      const made = await ctx.request(
+        '/sandboxes',
+        'POST',
+        { image: 'alpine:3.22' },
+        'sleeping-logs',
+      )
+      const { id } = (await made.json()) as { id: string }
+      await ctx.boxes.sleep(id, 'default')
+      const at = Date.parse('2026-11-30T00:00:00Z')
+      const read: string[] = []
+      const transfer = ctx.nodes.transfer.bind(ctx.nodes)
+      ctx.nodes.transfer = async (node, method, path, options) => {
+        const url = new URL(path, 'https://node.test')
+        if (method !== 'GET' || !url.pathname.endsWith('/files/content'))
+          return transfer(node, method, path, options)
+        read.push(url.searchParams.get('path') ?? '')
+        return new Response(
+          `${JSON.stringify({
+            process: 'entry',
+            at,
+            stream: 'stdout',
+            bytes: Buffer.from('kept\n').toString('base64'),
+          })}\n`,
+        )
+      }
+      const child = Bun.spawn(
+        ['bun', 'cli/src/main.ts', 'sandbox', 'logs', id],
+        {
+          env: {
+            ...process.env,
+            HERMITBOX_API_URL: server.url.toString(),
+            HERMITBOX_API_KEY: ctx.credential.key,
+          },
+          stdout: 'pipe',
+          stderr: 'pipe',
+        },
+      )
+      const [stdout, stderr, code] = await Promise.all([
+        new Response(child.stdout).text(),
+        new Response(child.stderr).text(),
+        child.exited,
+      ])
+      expect({ code, stderr }).toEqual({ code: 0, stderr: '' })
+      expect(JSON.parse(stdout)).toEqual({
+        process: 'entry',
+        ts: new Date(at).toISOString(),
+        stream: 'stdout',
+        line: 'kept',
+      })
+      expect(read).toEqual([nodeWrites['x-hermitbox-agent'].logPath])
+      expect(asked.filter((path) => /\/(wake|token)$/.test(path))).toEqual([])
+      expect(ctx.peers.get(id)?.calls ?? []).toEqual([])
+      expect((await ctx.boxes.record(id, 'default')).state).toBe('sleeping')
+    } finally {
+      server.stop(true)
+      await ctx.close()
+    }
+  })
+  test("a stopped sandbox's stored log is read as the agent reads it: bounded, chunks only", async () => {
+    const ctx = await publicContext()
+    try {
+      const made = await ctx.request(
+        '/sandboxes',
+        'POST',
+        { image: 'alpine:3.22', start: false },
+        'stopped-logs',
+      )
+      const { id } = (await made.json()) as { id: string }
+      const limit = nodeWrites['x-hermitbox-agent'].captureBytes
+      const line = (index: number) =>
+        JSON.stringify({
+          process: 'entry',
+          at: index,
+          stream: 'stdout',
+          bytes: Buffer.from(`${String(index).padStart(900, '0')}\n`).toString(
+            'base64',
+          ),
+        })
+      const count = Math.ceil((2 * limit) / (line(0).length + 1))
+      const stored = [
+        'not a chunk',
+        ...Array.from({ length: count }, (_, index) => line(index)),
+      ].join('\n')
+      const transfer = ctx.nodes.transfer.bind(ctx.nodes)
+      ctx.nodes.transfer = async (node, method, path, options) =>
+        method === 'GET' && path.includes('/files/content')
+          ? new Response(`${stored}\n`)
+          : transfer(node, method, path, options)
+      const response = await ctx.request(`/sandboxes/${id}/logs`)
+      const records = (await response.text())
+        .trim()
+        .split('\n')
+        .map((text) => JSON.parse(text) as { line?: string })
+      expect(
+        records.filter((record) => typeof record.line !== 'string'),
+      ).toEqual([])
+      expect(records.length).toBeLessThan(count)
+      expect(records.length).toBeGreaterThan(0)
+      expect(records.at(-1)?.line).toBe(String(count - 1).padStart(900, '0'))
+    } finally {
+      await ctx.close()
+    }
+  })
+  test('find on a sleeping sandbox wakes it before asking its agent', async () => {
+    const ctx = await publicContext()
+    const asked: string[] = []
+    const server = Bun.serve({
+      hostname: '127.0.0.1',
+      port: 0,
+      fetch: (request) => {
+        asked.push(new URL(request.url).pathname)
+        return ctx.app.fetch(request)
+      },
+    })
+    try {
+      const made = await ctx.request(
+        '/sandboxes',
+        'POST',
+        { image: 'alpine:3.22' },
+        'sleeping-find',
+      )
+      const { id } = (await made.json()) as { id: string }
+      await ctx.boxes.sleep(id, 'default')
+      const child = Bun.spawn(
+        ['bun', 'cli/src/main.ts', 'sandbox', 'find', id, '**/*'],
+        {
+          env: {
+            ...process.env,
+            HERMITBOX_API_URL: server.url.toString(),
+            HERMITBOX_API_KEY: ctx.credential.key,
+          },
+          stdout: 'ignore',
+          stderr: 'ignore',
+        },
+      )
+      await child.exited
+      const wake = asked.indexOf(`/v1/sandboxes/${id}/wake`)
+      expect(wake).toBeGreaterThanOrEqual(0)
+      expect(asked.indexOf(`/v1/sandboxes/${id}/token`)).toBeGreaterThan(wake)
+      // The fixture agent answers health, which find asks first, and no search.
+      expect(ctx.peers.get(id)?.calls).toContain('GET /_hermitbox/health')
+    } finally {
+      server.stop(true)
+      await ctx.close()
+    }
+  })
   test('create and exec accept duration strings', async () => {
     const ctx = await publicContext()
     const server = Bun.serve({

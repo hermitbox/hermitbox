@@ -91,17 +91,22 @@ export async function* decodeLogFrames(
     }
     item.text += item.decoder.decode(bytes, { stream: true })
     const out: LogRecord[] = []
+    // One pass over the text, cut once at the end: a chunk can hold many short lines.
+    let start = 0
     let end = item.text.indexOf('\n')
-    while (end >= 0 || item.text.length >= SDK_DEFAULTS.captureBytes) {
+    while (end >= 0 || item.text.length - start >= SDK_DEFAULTS.captureBytes) {
       const size =
         end < 0
           ? SDK_DEFAULTS.captureBytes
-          : Math.min(end, SDK_DEFAULTS.captureBytes)
-      out.push(...line(item, item.text.slice(0, size).replace(/\r$/, '')))
-      item.text = item.text.slice(size + Number(end === size))
+          : Math.min(end - start, SDK_DEFAULTS.captureBytes)
+      out.push(
+        ...line(item, item.text.slice(start, start + size).replace(/\r$/, '')),
+      )
+      start += size + Number(end >= 0 && end - start === size)
       item.at = chunk.at
-      end = item.text.indexOf('\n')
+      end = item.text.indexOf('\n', start)
     }
+    item.text = item.text.slice(start)
     buffered += item.text.length
     // A sandbox can have 256 active processes. A lost exit frame or many unterminated lines
     // must not make a long-running subscriber retain every channel it has seen.
@@ -117,13 +122,22 @@ export async function* decodeLogFrames(
   }
   for await (const frame of frames) {
     if (frame.type === 'replay') {
-      const entries = frame.chunks.flatMap(read)
-      if (!options.follow) entries.push(...finish())
-      yield* options.tail === 0
-        ? []
-        : options.tail === undefined
-          ? entries
-          : entries.slice(-options.tail)
+      // Records are yielded as they decode, or with a tail only the newest kept, so a replay
+      // of many short lines never holds them all.
+      const tail = options.tail
+      const kept: LogRecord[] = []
+      const keep = function* (records: LogRecord[]) {
+        if (tail === undefined) {
+          yield* records
+          return
+        }
+        if (tail === 0) return
+        kept.push(...records)
+        if (kept.length > 2 * tail) kept.splice(0, kept.length - tail)
+      }
+      for (const chunk of frame.chunks) yield* keep(read(chunk))
+      if (!options.follow) yield* keep(finish())
+      if (tail) yield* kept.slice(-tail)
     } else if (frame.type === 'chunk') yield* read(frame.chunk)
     else {
       channels.clear()

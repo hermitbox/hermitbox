@@ -100,16 +100,6 @@ class Agent:
     def expose(self, port): return self.request('/_hermitbox/ports', 'POST', {'port': port})['url']
     def unexpose(self, port): return self.request(f'/_hermitbox/ports/{port}', 'DELETE')
     def ports(self): return self.request('/_hermitbox/ports')['ports']
-    def logs(self, **options):
-        from .logs import Decoder
-        from urllib.parse import urlencode
-        decoder = Decoder(**options)
-        url, headers = self.target("/_hermitbox/logs?"+urlencode({"follow":str(options.get("follow",False)).lower()}))
-        with self.http.stream("GET",url,headers=headers) as response:
-            if not response.is_success: response.read(); _checked(response)
-            for line in response.iter_lines():
-                if line: yield from decoder.frame(json.loads(line))
-            yield from decoder.finish()
     def socket(self, path):
         token = self.token()
         url = token['url'].rstrip('/').replace('https:', 'wss:', 1).replace('http:', 'ws:', 1) + path

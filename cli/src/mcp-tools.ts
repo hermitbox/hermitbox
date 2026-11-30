@@ -212,9 +212,10 @@ export function mcpServer(client: Hermitbox) {
       description: fileTools.sandbox_search.description,
       inputSchema: { id, ...fileTools.sandbox_search.inputSchema },
     },
+    // Search runs in the sandbox's agent, so a sleeping sandbox is woken first.
     ({ id, path, pattern }) =>
       answer(async () =>
-        (await client.sandbox(id, { wake: false })).files.grep(pattern, {
+        (await client.sandbox(id)).files.grep(pattern, {
           paths: [path],
         }),
       ),
@@ -302,7 +303,7 @@ export function mcpServer(client: Hermitbox) {
             match[2] === 'state'
               ? await client.sandbox(sandbox, { wake: false })
               : await Array.fromAsync(
-                  (await client.sandbox(sandbox)).logs({
+                  (await client.sandbox(sandbox, { wake: false })).logs({
                     follow: false,
                     tail: 200,
                   }),
