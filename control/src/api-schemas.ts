@@ -6,6 +6,7 @@ import { z } from 'zod'
 import node from '../../openapi/node-reads.openapi.json'
 import writes from '../../openapi/node-writes.openapi.json'
 import { addressNetworkCheck } from './address-policy.ts'
+import { BACKEND_ENGINES } from './backend.ts'
 import { GUARANTEES } from './guarantees.ts'
 import { ISOLATIONS } from './isolation.ts'
 import { agentSchema } from './node-contract.ts'
@@ -175,9 +176,14 @@ export const snapshotSchema = z.object({
   sizeBytes: z.number().optional(),
   at: z.string().optional(),
 })
+export const backendSchema = z.object({
+  engine: z.enum(BACKEND_ENGINES),
+  rootless: z.boolean(),
+})
 export const sandboxSchema = z.object({
   templatePreview: templatePreviewSchema.optional(),
   guarantees: z.record(z.enum(GUARANTEES), z.boolean()).optional(),
+  backend: backendSchema.optional(),
   name: z.string().optional(),
   labels: map.optional(),
   metadata: z.record(z.string(), z.unknown()).optional(),

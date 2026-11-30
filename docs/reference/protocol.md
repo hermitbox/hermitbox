@@ -287,6 +287,10 @@ A few fields need a word:
   data was complete was finished when `hermitboxd` started: whoever asked for it might not have heard).
 - **`pendingSpecDigest`**, present only while one waits: the digest of a spec a `PUT` deferred
   while the workload was suspended, put in place at its next boot.
+- **`backend`**, present once the tier's runtime info has been observed: `{ "engine", "rootless" }`,
+  naming the concrete engine (`docker`, `podman`, `firecracker`, `process` or `agentos`) and whether
+  it runs rootless. Each ready tier also announces `tier-<tier>:engine-<engine>` and
+  `tier-<tier>:rootless` or `tier-<tier>:rootful` in `features`.
 - **`locate`** is for operators. It is informational, never a contract.
 
 ### `POST /v1/workloads/{id}/start`

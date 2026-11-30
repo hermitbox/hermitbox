@@ -126,6 +126,33 @@
         ],
         "type": "object"
       },
+      "BackendEngine": {
+        "description": "The concrete engine serving a workload's isolation tier.",
+        "enum": [
+          "docker",
+          "podman",
+          "firecracker",
+          "process",
+          "agentos"
+        ],
+        "type": "string"
+      },
+      "BackendView": {
+        "description": "What runs a workload on its host: which engine, and whether it runs rootless.",
+        "properties": {
+          "engine": {
+            "$ref": "#/components/schemas/BackendEngine"
+          },
+          "rootless": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "engine",
+          "rootless"
+        ],
+        "type": "object"
+      },
       "CapacityView": {
         "properties": {
           "allocatableMemoryMb": {
@@ -2205,6 +2232,16 @@
               }
             ]
           },
+          "backend": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BackendView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "changedAt": {
             "type": "string"
           },
@@ -2418,6 +2455,16 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/AgentView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "backend": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BackendView"
               },
               {
                 "type": "null"

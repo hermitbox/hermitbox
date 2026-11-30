@@ -107,8 +107,50 @@ impl Manager {
                     .filter(|(_, on)| *on)
                     .map(|(guarantee, _)| format!("tier-{tier}:{}", guarantee.feature())),
             );
+            if let Some(backend) = self.tier_backend(tier) {
+                features.push(format!("tier-{tier}:engine-{}", backend.engine.as_str()));
+                features.push(format!(
+                    "tier-{tier}:{}",
+                    if backend.rootless {
+                        "rootless"
+                    } else {
+                        "rootful"
+                    }
+                ));
+            }
         }
         features
+    }
+
+    /// The concrete engine serving `tier` on this host, once that tier's runtime info has been
+    /// observed. Absent until probed, so callers never guess Docker or rootful in silence.
+    pub(super) fn tier_backend(&self, tier: &str) -> Option<crate::protocol::BackendView> {
+        if !self.runtime.tier_ready(tier) {
+            return None;
+        }
+        let info = self.runtime_info.lock().unwrap();
+        let tier_info = self.runtime.tier_info(tier);
+        let info = if self.runtime.multi_tier() {
+            tier_info.as_ref()
+        } else {
+            info.as_ref()
+        }?;
+        let engine = match crate::protocol::Isolation::from_name(tier)? {
+            crate::protocol::Isolation::Container | crate::protocol::Isolation::Gvisor => {
+                if info.podman {
+                    crate::protocol::BackendEngine::Podman
+                } else {
+                    crate::protocol::BackendEngine::Docker
+                }
+            }
+            crate::protocol::Isolation::Vm => crate::protocol::BackendEngine::Firecracker,
+            crate::protocol::Isolation::Process => crate::protocol::BackendEngine::Process,
+            crate::protocol::Isolation::Wasm => crate::protocol::BackendEngine::Agentos,
+        };
+        Some(crate::protocol::BackendView {
+            engine,
+            rootless: info.rootless,
+        })
     }
 
     pub async fn refresh_host_probe(&self) {

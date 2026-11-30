@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 The Hermitbox Authors
 // SPDX-License-Identifier: AGPL-3.0-only
-// Generated from openapi/node-writes.openapi.json; sha256 7ac91fd0276b3f9411b2d98827e5610d5c91c4f4e743dd9186c3c3e18a85d37e.
+// Generated from openapi/node-writes.openapi.json; sha256 fce75568d37930b767ae7ed7e0a89f729f440e7fc990b4d73cd93f1079585370.
 export type paths = Record<string, never>;
 export type webhooks = Record<string, never>;
 export interface components {
@@ -47,6 +47,16 @@ export interface components {
             portRevision: number;
             publicKey: string;
             spares: components["schemas"]["AgentPort"][];
+        };
+        /**
+         * @description The concrete engine serving a workload's isolation tier.
+         * @enum {string}
+         */
+        BackendEngine: "docker" | "podman" | "firecracker" | "process" | "agentos";
+        /** @description What runs a workload on its host: which engine, and whether it runs rootless. */
+        BackendView: {
+            engine: components["schemas"]["BackendEngine"];
+            rootless: boolean;
         };
         CapacityView: {
             /**
@@ -694,6 +704,7 @@ export interface components {
         WorkloadId: string;
         WorkloadReport: {
             agent?: components["schemas"]["AgentView"] | null;
+            backend?: components["schemas"]["BackendView"] | null;
             changedAt: string;
             /** Format: uint64 */
             epoch: number | null;
@@ -744,6 +755,7 @@ export interface components {
         WorkloadState: "running" | "creating" | "created" | "stopping" | "stopped" | "crashed" | "restarting" | "missing" | "retained" | "unknown" | "fenced" | "suspended";
         WorkloadView: {
             agent?: components["schemas"]["AgentView"] | null;
+            backend?: components["schemas"]["BackendView"] | null;
             /** @description When the state last changed, as the runtime recorded it (survives hermitboxd restarts). */
             changedAt: string;
             createdAt: string;

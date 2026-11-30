@@ -270,6 +270,7 @@ impl ContainerRuntime for WasmRuntime {
             .await
             .map_err(|_| RuntimeError::Unavailable("agentOS sidecar".into()))?;
         Ok(RuntimeInfo {
+            rootless: !rustix::process::geteuid().is_root(),
             version: Some(boot::distribution()?.version),
             storage_driver: Some("wasm".into()),
             security_options: vec!["wasm".into(), "v8".into(), "virtual-kernel".into()],

@@ -31,6 +31,8 @@ from .make_request_services_item import MakeRequestServicesItem
 from .make_request_storage import MakeRequestStorage
 from .sandbox import Sandbox
 from .sandbox_agent import SandboxAgent
+from .sandbox_backend import SandboxBackend
+from .sandbox_backend_engine import SandboxBackendEngine
 from .sandbox_endpoints_item import SandboxEndpointsItem
 from .sandbox_exit import SandboxExit
 from .sandbox_guarantees import SandboxGuarantees
@@ -69,6 +71,8 @@ __all__ = (
     "MakeRequestStorage",
     "Sandbox",
     "SandboxAgent",
+    "SandboxBackend",
+    "SandboxBackendEngine",
     "SandboxEndpointsItem",
     "SandboxExit",
     "SandboxGuarantees",

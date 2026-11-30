@@ -264,6 +264,7 @@ impl ContainerRuntime for ProcessRuntime {
                 .is_some_and(|resources| resources.has(controller))
         };
         Ok(RuntimeInfo {
+            rootless: self.shared_uid(),
             version: Some(env!("CARGO_PKG_VERSION").into()),
             storage_driver: Some("process".into()),
             memory_limit: has(MEMORY),
