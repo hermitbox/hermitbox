@@ -80,7 +80,7 @@ Keep the key in your process's private environment, never in a file you share.
 Install the TypeScript SDK from the release:
 
 ```sh
-npm install https://github.com/hermitbox/hermitbox/releases/download/v0.2.4/hermitbox-0.2.4.tgz
+npm install https://github.com/hermitbox/hermitbox/releases/download/v0.2.5/hermitbox-0.2.5.tgz
 ```
 
 Save this as `quickstart.ts`:
@@ -113,7 +113,7 @@ bun quickstart.ts
 Install the Python SDK from the release, on Python 3.12 or later:
 
 ```sh
-pip install https://github.com/hermitbox/hermitbox/releases/download/v0.2.4/hermitbox-0.2.4-py3-none-any.whl
+pip install https://github.com/hermitbox/hermitbox/releases/download/v0.2.5/hermitbox-0.2.5-py3-none-any.whl
 ```
 
 Save this as `quickstart.py`:

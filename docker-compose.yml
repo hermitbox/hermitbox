@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 services:
   hermitbox:
-    image: ghcr.io/hermitbox/hermitbox:0.2.4
+    image: ghcr.io/hermitbox/hermitbox:0.2.5
     build: .
     ports: ["8080:8080"]
     volumes: ["hermitbox:/var/lib/hermitbox"]

@@ -20,7 +20,7 @@ commands, stream output, transfer files, snapshot, and fork over the Hermitbox A
 On Python 3.12 or later:
 
 ```sh
-pip install https://github.com/hermitbox/hermitbox/releases/download/v0.2.4/hermitbox-0.2.4-py3-none-any.whl
+pip install https://github.com/hermitbox/hermitbox/releases/download/v0.2.5/hermitbox-0.2.5-py3-none-any.whl
 ```
 
 On the machine you installed on, the SDK reads the URL and key the installer saved. Elsewhere, set

@@ -18,7 +18,7 @@ stream output, transfer files, snapshot, and fork over the Hermitbox API.
 ## Install
 
 ```sh
-npm install https://github.com/hermitbox/hermitbox/releases/download/v0.2.4/hermitbox-0.2.4.tgz
+npm install https://github.com/hermitbox/hermitbox/releases/download/v0.2.5/hermitbox-0.2.5.tgz
 ```
 
 On the machine you installed on, the SDK reads the URL and key the installer saved. Elsewhere, set

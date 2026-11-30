@@ -13,7 +13,7 @@ agent: >-
 Create a sandbox, run a command, and delete it from a Node or Bun backend with the TypeScript SDK.
 
 1. Install the SDK from the release with your backend's package manager:
-   `npm install https://github.com/hermitbox/hermitbox/releases/download/v0.2.4/hermitbox-0.2.4.tgz`.
+   `npm install https://github.com/hermitbox/hermitbox/releases/download/v0.2.5/hermitbox-0.2.5.tgz`.
 2. Set `HERMITBOX_API_URL` and `HERMITBOX_API_KEY` in the backend's private environment.
 3. Run this module with your application's normal TypeScript runner or build.
 
