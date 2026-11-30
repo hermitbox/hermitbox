@@ -110,6 +110,9 @@ fn document(title: &str, contract: Contract, add: impl FnOnce(&mut SchemaGenerat
             "tokenClockSkewSeconds": hermitbox_agent::auth::TOKEN_CLOCK_SKEW_SECONDS,
             "maxTokenBytes": hermitbox_agent::auth::MAX_TOKEN_BYTES,
             "forwardHeader": hermitbox_agent::contract::FORWARD_HEADER,
+            // Where the agent keeps its logbook in the data directory, which control reads through
+            // the node's file routes while compute is stopped or sleeping.
+            "logPath": hermitbox_agent::logbook::LOG_PATH,
         },
     });
     document.sort_all_objects();

@@ -411,8 +411,38 @@ export class Sandbox {
       )
     ).endpoints
   }
-  logs(options: import('./logs.ts').LogsOptions = {}, signal?: AbortSignal) {
-    return this.#agent.logs(options, signal)
+  /** The sandbox's log lines. Read through the public API, which reads a sandbox that isn't
+   * running from its stored log, so reading never wakes it. */
+  async *logs(
+    options: import('./logs.ts').LogsOptions = {},
+    signal?: AbortSignal,
+  ): AsyncGenerator<import('./logs.ts').LogRecord> {
+    if (
+      options.tail !== undefined &&
+      (!Number.isSafeInteger(options.tail) || options.tail < 0)
+    )
+      throw new TypeError('tail is a non-negative integer')
+    const query = new URLSearchParams({
+      follow: String(options.follow ?? false),
+      ...(options.since === undefined ? {} : { since: options.since }),
+      ...(options.tail === undefined ? {} : { tail: String(options.tail) }),
+    })
+    for await (const line of ndjson<
+      | import('./logs.ts').LogRecord
+      | { error: { code: string; message: string } }
+    >(
+      await this.#api.raw(
+        `${this.path('/logs')}?${query}`,
+        'GET',
+        undefined,
+        undefined,
+        signal,
+      ),
+    )) {
+      if ('error' in line)
+        throw new HermitboxError(0, line.error.code, line.error.message)
+      yield line
+    }
   }
   private async lifetime(body: {
     keepAlive?: number

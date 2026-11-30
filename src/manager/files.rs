@@ -173,7 +173,12 @@ pub(crate) fn file_error(error: std::io::Error) -> NodeError {
     {
         NodeError::Invalid(vec![crate::protocol::FieldError {
             field: "path".into(),
-            problem: "file operation was refused".into(),
+            // The data directory's own reason, such as an absolute path's, where it gave one.
+            problem: if error.get_ref().is_some() {
+                error.to_string()
+            } else {
+                "file operation was refused".into()
+            },
         }])
     } else {
         NodeError::Io {

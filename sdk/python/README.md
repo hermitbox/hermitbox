@@ -101,7 +101,7 @@ use snake_case (`timed_out`, `stdout_truncated`, `duration_ms`). Create and proc
 | `snapshot.delete()` | Delete the snapshot. |
 | `box.endpoints()` | List assigned application endpoints. |
 | `box.events(options)` | Iterate lifecycle records with since and follow. |
-| `box.logs(**options)` | Read or follow agent logs. |
+| `box.logs(tail=, since=, follow=)` | Read or follow logs, without waking a sleeping sandbox. |
 | `box.terminal(options)` | Open a PTY with optional rows and cols. |
 | `box.mcp_url()` | Scoped sandbox-local MCP URL. |
 | `box.expose(port)` | Publish a spare port and return its URL. |

@@ -317,6 +317,10 @@ hermitbox sandbox chmod <sandbox-id> <mode> <path>
 A path in a sandbox is relative to its data directory, the directory its commands start in, on
 every tier. `cp` refuses local symbolic links.
 
+`exists`, and `cp` of a file or a download, read and write the data directory while the sandbox
+sleeps. `find`, `grep`, `replace`, `chmod`, `sync` and a directory upload run in the sandbox, so
+they wake it first.
+
 ```sh
 # Upload a directory, then download a file.
 hermitbox sandbox cp ./app "$SANDBOX_ID":app
@@ -378,7 +382,8 @@ hermitbox sandbox expose "$SANDBOX_ID" 8000
 
 ### Logs and measurements
 
-Read what a sandbox did, without waking it.
+Read what a sandbox did, without waking it. On a sandbox that isn't running, `logs` prints what
+it logged and ends, with `--follow` too.
 
 ```txt
 hermitbox sandbox logs <sandbox-id> [--follow] [--since <time>] [--tail <count>]

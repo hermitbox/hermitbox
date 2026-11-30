@@ -395,6 +395,8 @@ The body is `{ "command": ["argv", …], "timeoutSeconds": 1–600 }`, with a 30
   `cpuThrottledPeriods`, `cpuLimitMillis`
 - `memoryBytes`, `memoryWorkingSetBytes` (usage minus inactive page cache), `memoryLimitBytes`
 - `pids`, `pidsLimit`
+- `memoryLimitBytes` and `pidsLimit` are limits the kernel enforces. A process sandbox without
+  `memory-limit` has no kernel memory limit and reports no `memoryLimitBytes`.
 - `networkRxBytes`, `networkTxBytes`
 - `dataUsedBytes`, measured every `disk_usage_seconds` by a walk of the data directory that never
   follows a link out of it and leaves out any filesystem mounted inside it

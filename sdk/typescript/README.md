@@ -93,7 +93,7 @@ keeps the status, code and details. Credentials never enter serialized views.
 | `snapshot.delete()`                         | Delete the snapshot.                                                                                                                    |
 | `box.endpoints()`                           | List assigned application endpoints.                                                                                                    |
 | `box.events(options)`                       | Iterate lifecycle records with since and follow.                                                                                        |
-| `box.logs(options, signal)`                 | Read or follow agent log history; abort with signal.                                                                                    |
+| `box.logs(options, signal)`                 | Read or follow log history, without waking a sleeping sandbox; abort with signal.                                                       |
 | `box.terminal(options)`                     | Open a PTY with optional rows and cols.                                                                                                 |
 | `box.mcpUrl()`                              | Scoped sandbox-local MCP URL.                                                                                                           |
 | `box.expose(port)`                          | Publish a spare port and return its URL.                                                                                                |

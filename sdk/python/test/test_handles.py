@@ -101,3 +101,41 @@ class AsyncHandles(unittest.IsolatedAsyncioTestCase):
             await box.sleep(); self.assertEqual(box.state,'sleeping')
             await box.wake(); self.assertEqual(box.state,'running')
             await box.delete()
+
+
+class Logs(unittest.TestCase):
+    """A sandbox's logs come from the public API, never the agent, so reading one wakes nothing."""
+
+    LINE = {'process': 'entry', 'ts': '2026-11-30T00:00:00Z', 'stream': 'stdout', 'line': 'hello'}
+
+    def respond(self, request):
+        self.calls.append((request.method, request.url.path, dict(request.url.params)))
+        if request.url.path.endswith('/logs'):
+            lines = [self.LINE] if request.url.params.get('tail') != '0' else [{'error': {'code': 'not_running', 'message': 'Log stream ended'}}]
+            return httpx.Response(HTTPStatus.OK, text=''.join(json.dumps(line) + '\n' for line in lines))
+        return httpx.Response(HTTPStatus.OK, json=dict(VIEW, state='sleeping'))
+
+    def setUp(self):
+        self.calls = []
+
+    def test_sync(self):
+        with Hermitbox(url='http://api.test', key='secret', transport=httpx.MockTransport(self.respond)) as client:
+            box = client.sandbox('sbx_one', wake=False)
+            self.assertEqual(list(box.logs(tail=5, since='2026-11-29T00:00:00Z')), [self.LINE])
+            with self.assertRaises(HermitboxError) as refused:
+                list(box.logs(tail=0))
+            self.assertEqual(refused.exception.code, 'not_running')
+            with self.assertRaises(ValueError):
+                list(box.logs(tail=-1))
+        logs = [call for call in self.calls if call[1].endswith('/logs')]
+        self.assertEqual(logs[0], ('GET', '/v1/sandboxes/sbx_one/logs', {'follow': 'false', 'since': '2026-11-29T00:00:00Z', 'tail': '5'}))
+        self.assertFalse([call for call in self.calls if call[1].endswith(('/token', '/wake'))])
+
+    def test_async(self):
+        async def read():
+            async with Hermitbox(url='http://api.test', key='secret', transport=httpx.MockTransport(self.respond)) as client:
+                box = await client.sandbox('sbx_one', wake=False)
+                return [line async for line in box.logs(follow=True)]
+        import asyncio
+        self.assertEqual(asyncio.run(read()), [self.LINE])
+        self.assertFalse([call for call in self.calls if call[1].endswith(('/token', '/wake'))])
