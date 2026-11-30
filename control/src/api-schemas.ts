@@ -10,10 +10,15 @@ import { GUARANTEES } from './guarantees.ts'
 import { ISOLATIONS } from './isolation.ts'
 import { agentSchema } from './node-contract.ts'
 import { REQUIRED_TOOLS, TOOL_NETWORK_PROBLEM } from './tool-capabilities.ts'
-import type { WorkloadSpec } from './wire.ts'
+import type { WorkloadMetrics, WorkloadSpec } from './wire.ts'
 
 const map = z.record(z.string(), z.string())
 const nodeSchemas = node.components.schemas
+export const sandboxMetricsSchema = z.fromJSONSchema(
+  writes.components.schemas.WorkloadMetrics as Parameters<
+    typeof z.fromJSONSchema
+  >[0],
+) as z.ZodType<WorkloadMetrics>
 export const networkSchema = z.fromJSONSchema(
   nodeSchemas.NetworkMode as Parameters<typeof z.fromJSONSchema>[0],
 ) as z.ZodType<NonNullable<WorkloadSpec['network']>>

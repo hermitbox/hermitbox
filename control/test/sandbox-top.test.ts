@@ -278,3 +278,83 @@ test.skipIf(!hasDatabase)(
     }
   },
 )
+
+test.skipIf(!hasDatabase)(
+  'heartbeat metrics forward pids, throttling and CPU limits in the typed public schema',
+  async () => {
+    const { default: contract } = await import(
+      '../openapi/hermitbox.openapi.json'
+    )
+    const { heartbeat } = await import('../src/registry.ts')
+    const { beat, registryOptions, report } = await import('./nodes.ts')
+    const metricsSchema = contract.components.schemas.SandboxMetrics
+    expect(Object.keys(metricsSchema.properties).sort()).toEqual([
+      'at',
+      'cpuCores',
+      'cpuLimitMillis',
+      'cpuSecondsTotal',
+      'cpuThrottledPeriods',
+      'dataUsedBytes',
+      'memoryBytes',
+      'memoryLimitBytes',
+      'memoryWorkingSetBytes',
+      'networkRxBytes',
+      'networkTxBytes',
+      'pids',
+      'pidsLimit',
+    ])
+    const ctx = await publicContext()
+    try {
+      const made = await ctx.request('/sandboxes', 'POST', {
+        image: 'alpine:3.22',
+        start: false,
+      })
+      expect(made.status).toBe(StatusCodes.CREATED)
+      const box = (await made.json()) as { id: string; epoch: number }
+      const fullMetrics = {
+        at: '2026-11-30T12:00:00Z',
+        cpuCores: 0.42,
+        cpuSecondsTotal: 12.5,
+        cpuThrottledPeriods: 3,
+        cpuLimitMillis: 1000,
+        memoryBytes: 67_108_864,
+        memoryWorkingSetBytes: 62_914_560,
+        memoryLimitBytes: 268_435_456,
+        pids: 9,
+        pidsLimit: 128,
+        networkRxBytes: 4096,
+        networkTxBytes: 8192,
+        dataUsedBytes: 16_384,
+      }
+      await heartbeat(
+        ctx.db,
+        registryOptions(),
+        ctx.node.id,
+        ctx.node.sha,
+        beat(ctx.node, 'public', 10, [
+          report(box.id, box.epoch, {
+            state: 'running',
+            metrics: fullMetrics,
+          }),
+        ]),
+      )
+      const latest = (await (
+        await ctx.request(`/sandboxes/${box.id}/metrics`)
+      ).json()) as { at: string | null; metrics: typeof fullMetrics | null }
+      expect(latest.metrics).toEqual(fullMetrics)
+      const streamed = await ctx.request(
+        `/sandboxes/${box.id}/metrics/stream?follow=false`,
+      )
+      expect(streamed.status).toBe(StatusCodes.OK)
+      const items = await Array.fromAsync(
+        ndjson<{ at: string | null; metrics: typeof fullMetrics | null }>(
+          streamed,
+        ),
+      )
+      expect(items).toHaveLength(1)
+      expect(items[0]?.metrics).toEqual(fullMetrics)
+    } finally {
+      await ctx.close()
+    }
+  },
+)

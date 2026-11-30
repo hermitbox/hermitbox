@@ -10,6 +10,7 @@ import { SECOND_MS } from './durations.ts'
 import { checkLimit } from './project-model.ts'
 import { SandboxError, type Sandboxes } from './sandboxes.ts'
 import { event, jsonb, one, rows, toDate } from './sql.ts'
+import type { WorkloadMetrics } from './wire.ts'
 // PostgreSQL can retain sub-millisecond samples. Normalize the offset without rounding the cutoff.
 export const metricSince = z.iso
   .datetime({ offset: true })
@@ -79,7 +80,7 @@ export class SandboxLifetime {
     })
   }
   private async history(id: string, since: string, after?: string) {
-    const page = await rows<{ at: string; metrics: unknown }>(
+    const page = await rows<{ at: string; metrics: WorkloadMetrics }>(
       this.db,
       sql`SELECT at,metrics FROM sandbox_metrics WHERE sandbox=${id}
         AND at>=${since}::timestamptz ${after ? sql`AND at>${after}::timestamptz` : sql``}
@@ -102,7 +103,7 @@ export class SandboxLifetime {
   private async latest(
     id: string,
     since?: string,
-  ): Promise<{ at: string | null; metrics: unknown }> {
+  ): Promise<{ at: string | null; metrics: WorkloadMetrics | null }> {
     const raw = await this.latestRow(id, since)
     return {
       at: raw.at === null ? null : toDate(raw.at).toISOString(),
@@ -110,14 +111,14 @@ export class SandboxLifetime {
     }
   }
   private async latestRow(id: string, since?: string) {
-    const row = await one<{ at: string; metrics: unknown }>(
+    const row = await one<{ at: string; metrics: WorkloadMetrics }>(
       this.db,
       sql`SELECT o.observed_at AS at, o.report->'metrics' AS metrics FROM fleet_observations o JOIN fleet_placements p ON p.node_id=o.node_id AND p.workload=o.workload AND p.epoch=o.epoch WHERE p.workload=${id} AND o.report->'metrics' IS NOT NULL AND o.report->'metrics' <> 'null'::jsonb
         ${since ? sql`AND o.observed_at>=${since}::timestamptz` : sql``} ORDER BY o.observed_at DESC LIMIT 1`,
     )
     return (
       row ??
-      (await one<{ at: string; metrics: unknown }>(
+      (await one<{ at: string; metrics: WorkloadMetrics }>(
         this.db,
         sql`SELECT at,metrics FROM sandbox_metrics WHERE sandbox=${id}
           ${since ? sql`AND at>=${since}::timestamptz` : sql``} ORDER BY at DESC LIMIT 1`,
@@ -131,7 +132,9 @@ export class SandboxLifetime {
     follow: boolean,
     ended: () => boolean,
   ) {
-    let previous: { at: string | null; metrics: unknown } | undefined
+    let previous:
+      | { at: string | null; metrics: WorkloadMetrics | null }
+      | undefined
     if (since) {
       let cursor: string | undefined
       while (!ended()) {

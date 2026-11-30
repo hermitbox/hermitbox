@@ -37,6 +37,10 @@ from .sandbox_guarantees import SandboxGuarantees
 from .sandbox_isolation import SandboxIsolation
 from .sandbox_labels import SandboxLabels
 from .sandbox_metadata import SandboxMetadata
+from .sandbox_metrics import SandboxMetrics
+from .sandbox_metrics_history import SandboxMetricsHistory
+from .sandbox_metrics_history_samples_item import SandboxMetricsHistorySamplesItem
+from .sandbox_metrics_sample import SandboxMetricsSample
 from .sandbox_state import SandboxState
 from .sandbox_template_preview import SandboxTemplatePreview
 from .snapshot import Snapshot
@@ -75,6 +79,10 @@ __all__ = (
     "SandboxIsolation",
     "SandboxLabels",
     "SandboxMetadata",
+    "SandboxMetrics",
+    "SandboxMetricsHistory",
+    "SandboxMetricsHistorySamplesItem",
+    "SandboxMetricsSample",
     "SandboxState",
     "SandboxTemplatePreview",
     "Snapshot",

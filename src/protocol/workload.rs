@@ -233,6 +233,28 @@ pub struct WorkloadView {
     pub(crate) updated_at: String,
 }
 
+/// One workload's latest resource sample carried on a heartbeat (the metrics endpoints' source).
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct WorkloadMetrics {
+    pub at: String,
+    /// Cores in use over the last sampling interval (1.0 = one full core).
+    pub cpu_cores: Option<f64>,
+    pub cpu_seconds_total: Option<f64>,
+    pub cpu_throttled_periods: Option<u64>,
+    pub cpu_limit_millis: Option<u32>,
+    pub memory_bytes: Option<u64>,
+    /// Usage minus inactive page cache: what the kernel would have to reclaim to fit.
+    pub memory_working_set_bytes: Option<u64>,
+    pub memory_limit_bytes: Option<u64>,
+    pub pids: Option<u64>,
+    pub pids_limit: Option<u64>,
+    pub network_rx_bytes: Option<u64>,
+    pub network_tx_bytes: Option<u64>,
+    pub data_used_bytes: Option<u64>,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]

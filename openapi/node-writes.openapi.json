@@ -2193,6 +2193,126 @@
         "description": "What the control plane calls a workload: the control plane's sandbox id (a UUID) in practice, but any\nlowercase DNS label will do. The character set is the whole defence against path traversal\nand injection: a valid id is always one safe path component, one safe container-name suffix\nand one safe label value, so nothing downstream needs to escape it.",
         "type": "string"
       },
+      "WorkloadMetrics": {
+        "description": "One workload's latest resource sample carried on a heartbeat (the metrics endpoints' source).",
+        "properties": {
+          "at": {
+            "type": "string"
+          },
+          "cpuCores": {
+            "description": "Cores in use over the last sampling interval (1.0 = one full core).",
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "cpuLimitMillis": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "cpuSecondsTotal": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "cpuThrottledPeriods": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "dataUsedBytes": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "memoryBytes": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "memoryLimitBytes": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "memoryWorkingSetBytes": {
+            "description": "Usage minus inactive page cache: what the kernel would have to reclaim to fit.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "networkRxBytes": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "networkTxBytes": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "pids": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "pidsLimit": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "at",
+          "cpuCores",
+          "cpuSecondsTotal",
+          "cpuThrottledPeriods",
+          "cpuLimitMillis",
+          "memoryBytes",
+          "memoryWorkingSetBytes",
+          "memoryLimitBytes",
+          "pids",
+          "pidsLimit",
+          "networkRxBytes",
+          "networkTxBytes",
+          "dataUsedBytes"
+        ],
+        "type": "object"
+      },
       "WorkloadReport": {
         "properties": {
           "agent": {
@@ -2299,7 +2419,16 @@
             "minimum": 0,
             "type": "integer"
           },
-          "metrics": true,
+          "metrics": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorkloadMetrics"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "ports": {
             "additionalProperties": {
               "format": "uint16",
