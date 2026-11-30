@@ -4,6 +4,7 @@ import { loopbackPreview } from '../loopback-preview.ts'
 import type { TemplateOptions } from '../../../sdk/typescript/src/index.ts'
 import watchedBuild from '../watched-build.sh' with { type: 'text' }
 import aspnetSource from './aspnet/Program.cs' with { type: 'text' }
+import dotnetDev from './dotnet/dev.sh' with { type: 'text' }
 import dotnetSource from './dotnet/Program.cs' with { type: 'text' }
 import javaDev from './java/dev.sh' with { type: 'text' }
 import javaMain from './java/Main.java' with { type: 'text' }
@@ -43,6 +44,8 @@ function dotnetProject(web: boolean): RuntimeProject {
         '</Project>',
         '',
       ].join('\n'),
+      'dev.sh': dotnetDev,
+      'scripts/watch-build.sh': watchedBuild,
     },
     env: {
       // NuGet keeps its packages and migration lock under HOME, which is / for the workload user.
@@ -50,15 +53,12 @@ function dotnetProject(web: boolean): RuntimeProject {
       DOTNET_CLI_HOME: '/data/.hermitbox/dotnet',
       DOTNET_CLI_TELEMETRY_OPTOUT: '1',
       DOTNET_NOLOGO: '1',
-      DOTNET_USE_POLLING_FILE_WATCHER: '1',
-      DOTNET_WATCH_SUPPRESS_LAUNCH_BROWSER: '1',
-      DOTNET_WATCH_RESTART_ON_RUDE_EDIT: '1',
     },
     run: ['dotnet restore -p:NuGetAudit=false', 'dotnet run --no-restore -- --test'],
     ready: 'dotnet build --no-restore --configuration Release',
-    start: 'exec dotnet watch run --non-interactive --no-launch-profile',
+    start: 'exec sh dev.sh',
     guide:
-      'Edit `Program.cs` to change the HTTP response. Start the watched project with `dotnet watch run`, test with `dotnet run -- --test` and build with `dotnet build --configuration Release`.',
+      'Edit `Program.cs` to change the HTTP response. Start the watched project with `sh dev.sh`, test with `dotnet run -- --test` and build with `dotnet build --configuration Release`.',
   }
 }
 
