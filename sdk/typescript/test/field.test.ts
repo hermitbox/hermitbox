@@ -348,7 +348,24 @@ function peer(version = 2, isolation: 'container' | 'wasm' = 'container') {
             .join(''),
         )
       if (path.endsWith('/metrics'))
-        return Response.json({ at: 'now', metrics: { memoryBytes: 12 } })
+        return Response.json({
+          at: '2026-11-30T12:00:00Z',
+          metrics: {
+            at: '2026-11-30T12:00:00Z',
+            cpuCores: 0.25,
+            cpuSecondsTotal: 1.5,
+            cpuThrottledPeriods: 2,
+            cpuLimitMillis: 1000,
+            memoryBytes: 12,
+            memoryWorkingSetBytes: 10,
+            memoryLimitBytes: 256,
+            pids: 4,
+            pidsLimit: 64,
+            networkRxBytes: 100,
+            networkTxBytes: 200,
+            dataUsedBytes: 512,
+          },
+        })
       if (method === 'DELETE') return Response.json({ existed: true })
       return Response.json(view())
     }) as typeof fetch,
@@ -502,7 +519,12 @@ test('lookup, lifecycle, templates and webhooks use public ownership routes', as
   await box.setTtl('3m')
   await box.setIdle('1m')
   await box.waitUntil('running')
-  expect((await box.metrics()).metrics?.memoryBytes).toBe(12)
+  const latestMetrics = await box.metrics()
+  expect(latestMetrics.metrics?.memoryBytes).toBe(12)
+  expect(latestMetrics.metrics?.pids).toBe(4)
+  expect(latestMetrics.metrics?.pidsLimit).toBe(64)
+  expect(latestMetrics.metrics?.cpuThrottledPeriods).toBe(2)
+  expect(latestMetrics.metrics?.cpuLimitMillis).toBe(1000)
   const sandboxEvents = await Array.fromAsync(box.events())
   expect(sandboxEvents[0]?.kind).toBe('sandbox.created')
   expect(sandboxEvents[1]).toMatchObject({

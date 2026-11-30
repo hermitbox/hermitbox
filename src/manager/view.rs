@@ -228,6 +228,7 @@ impl Manager {
         WorkloadView {
             guarantees: self.workload_guarantees(record, info),
             isolation: record.isolation,
+            backend: self.tier_backend(self.record_tier(record)),
             agent: self.agent_view(record, info),
             id: record.id.clone(),
             generation: record.generation,
@@ -749,5 +750,153 @@ mod tests {
             report().workloads[0].guarantees.as_ref(),
             Some(&view.guarantees)
         );
+    }
+
+    #[tokio::test]
+    async fn backend_is_reported_per_tier_in_views_heartbeats_and_features() {
+        use crate::protocol::{BackendEngine, BackendView, Isolation};
+        let cases = [
+            (
+                Isolation::Container,
+                false,
+                false,
+                BackendView {
+                    engine: BackendEngine::Docker,
+                    rootless: false,
+                },
+            ),
+            (
+                Isolation::Container,
+                true,
+                true,
+                BackendView {
+                    engine: BackendEngine::Podman,
+                    rootless: true,
+                },
+            ),
+            (
+                Isolation::Gvisor,
+                false,
+                false,
+                BackendView {
+                    engine: BackendEngine::Docker,
+                    rootless: false,
+                },
+            ),
+            (
+                Isolation::Vm,
+                false,
+                true,
+                BackendView {
+                    engine: BackendEngine::Firecracker,
+                    rootless: true,
+                },
+            ),
+            (
+                Isolation::Vm,
+                false,
+                false,
+                BackendView {
+                    engine: BackendEngine::Firecracker,
+                    rootless: false,
+                },
+            ),
+            (
+                Isolation::Process,
+                false,
+                true,
+                BackendView {
+                    engine: BackendEngine::Process,
+                    rootless: true,
+                },
+            ),
+            (
+                Isolation::Wasm,
+                false,
+                true,
+                BackendView {
+                    engine: BackendEngine::Agentos,
+                    rootless: true,
+                },
+            ),
+        ];
+        let (uid, gid) = (
+            rustix::process::geteuid().as_raw(),
+            rustix::process::getegid().as_raw(),
+        );
+        for (tier, podman, rootless, expected) in cases {
+            let directory = tempfile::tempdir().unwrap();
+            let config: Config = toml::from_str(&format!(
+                "deployment_id = 'test'\nnode_id = 'node'\nstate_dir = '{}'\n[api]\nlisten = '127.0.0.1:0'\n\
+                 [workloads]\nallowed_images = ['alpine:']\ndata_owner = '{uid}:{gid}'\n[capacity]\nmin_free_disk_mb = 1\n",
+                directory.path().display()
+            ))
+            .unwrap();
+            let runtime = Arc::new(FakeRuntime::new().with_isolation(tier));
+            {
+                let mut info = runtime.runtime_info.lock().unwrap();
+                info.podman = podman;
+                info.rootless = rootless;
+                info.memory_limit = true;
+                info.cpu_limit = true;
+                info.own_kernel = tier == Isolation::Vm;
+            }
+            let store = Store::open(&config.state_dir).unwrap();
+            let manager = Manager::new(
+                Arc::new(config),
+                runtime,
+                store,
+                Arc::new(Metrics::new()),
+                Arc::new(|_, _| true),
+            );
+            // Unprobed node never fabricates an engine or rootless flag.
+            assert!(
+                !manager.features().iter().any(|f| f.contains(":engine-")
+                    || f.ends_with(":rootless")
+                    || f.ends_with(":rootful")),
+                "tier {tier:?} must not announce a backend before info is observed"
+            );
+            assert!(manager.reconcile(Records::FromDisk).await.error.is_none());
+            let features = manager.features();
+            assert!(features.contains(&format!(
+                "tier-{}:engine-{}",
+                tier.as_str(),
+                expected.engine.as_str()
+            )));
+            assert!(features.contains(&format!(
+                "tier-{}:{}",
+                tier.as_str(),
+                if expected.rootless {
+                    "rootless"
+                } else {
+                    "rootful"
+                }
+            )));
+            let id = WorkloadId::parse("box-backend").unwrap();
+            let image = match tier {
+                Isolation::Process | Isolation::Wasm => "",
+                _ => "alpine:3.22",
+            };
+            let spec = serde_json::from_value(serde_json::json!({
+                "isolation": tier.as_str(),
+                "image": image,
+                "resources": {"memoryMb": 256},
+                "storage": {"mountPath": "/data", "sizeGb": 1}
+            }))
+            .unwrap();
+            manager
+                .ensure(id.clone(), spec, Precondition::None, Some(1))
+                .await
+                .unwrap();
+            assert_eq!(manager.view(&id).unwrap().backend, Some(expected));
+            let report = crate::fleet::heartbeat::heartbeat_report(
+                &manager,
+                &crate::ids::NodeId::from("node"),
+                "s",
+                None,
+                1,
+            );
+            assert_eq!(report.workloads[0].backend, Some(expected));
+        }
     }
 }

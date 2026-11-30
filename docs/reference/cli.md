@@ -23,7 +23,8 @@ behind each command is in the [public API reference](api.md), which also summari
   prints a JSON array. Errors go to stderr, with a trace ID when the API gave one, and the exit
   status is 1.
 - Sandbox commands read `HERMITBOX_API_URL` and `HERMITBOX_API_KEY`. Without them, they read the
-  credentials `hermitbox up` saved in `~/.config/hermitbox/client.json`. See
+  credentials `hermitbox up` saved in `~/.config/hermitbox/client.json` (under `sudo`, in the
+  home of the account that ran it, never root's). See
   [Environment variables](#environment-variables).
 - Operator commands (`node`, `key`, `project` and `doctor --fleet`) need `HERMITBOX_OPERATOR_TOKEN`.
 - A `<duration>` is a number of seconds (`90`) or a number followed by `s`, `m`, `h` or `d`

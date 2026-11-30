@@ -16,6 +16,8 @@ import { nativeTools } from './tools.ts'
 import type {
   MakeRequest,
   SandboxEvent,
+  SandboxMetricsHistory,
+  SandboxMetricsSample,
   Sandbox as SandboxView,
   Snapshot as SnapshotView,
   Transport,
@@ -164,6 +166,9 @@ export class Sandbox {
   }
   get guarantees() {
     return this.view.guarantees
+  }
+  get backend() {
+    return this.view.backend
   }
   get units() {
     return this.view.units
@@ -471,12 +476,13 @@ export class Sandbox {
       this.path('/why'),
     )
   }
+  metrics(options: { since: string }): Promise<SandboxMetricsHistory>
+  metrics(options?: { since?: undefined }): Promise<SandboxMetricsSample>
+  metrics(options?: {
+    since?: string
+  }): Promise<SandboxMetricsSample | SandboxMetricsHistory>
   metrics(options: { since?: string } = {}) {
-    return this.#api.request<{
-      at: string | null
-      metrics: Record<string, unknown> | null
-      samples?: { at: string; metrics: Record<string, unknown> }[]
-    }>(
+    return this.#api.request<SandboxMetricsSample | SandboxMetricsHistory>(
       this.path('/metrics') +
         (options.since
           ? `?${new URLSearchParams({ since: options.since })}`
@@ -490,10 +496,7 @@ export class Sandbox {
       follow: String(options.follow ?? true),
       ...(options.since ? { since: options.since } : {}),
     })
-    yield* ndjson<{
-      at: string | null
-      metrics: Record<string, unknown> | null
-    }>(
+    yield* ndjson<SandboxMetricsSample>(
       await this.#api.raw(
         `${this.path('/metrics/stream')}?${query}`,
         'GET',

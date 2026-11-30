@@ -258,6 +258,33 @@ class GitTraceSecurity(unittest.TestCase):
                 self.assertFalse(trace.exists())
 
 
+class MetricsModel(unittest.TestCase):
+    def test_generated_metrics_model_parses_full_sample(self):
+        from hermitbox.generated.models import SandboxMetricsSample
+        sample = SandboxMetricsSample.from_dict({
+            'at': '2026-11-30T12:00:00Z',
+            'metrics': {
+                'at': '2026-11-30T12:00:00Z',
+                'cpuCores': 0.5,
+                'cpuSecondsTotal': 12.5,
+                'cpuThrottledPeriods': 3,
+                'cpuLimitMillis': 1000,
+                'memoryBytes': 1024,
+                'memoryWorkingSetBytes': 512,
+                'memoryLimitBytes': 4096,
+                'pids': 7,
+                'pidsLimit': 128,
+                'networkRxBytes': 64,
+                'networkTxBytes': 32,
+                'dataUsedBytes': 2048,
+            },
+        })
+        self.assertEqual(sample.metrics.pids, 7)
+        self.assertEqual(sample.metrics.pids_limit, 128)
+        self.assertEqual(sample.metrics.cpu_throttled_periods, 3)
+        self.assertEqual(sample.metrics.cpu_limit_millis, 1000)
+
+
 class WokenEventModel(unittest.TestCase):
     def test_generated_woken_event_parses_tier_and_duration(self):
         from hermitbox.generated.models import SandboxWokenEvent

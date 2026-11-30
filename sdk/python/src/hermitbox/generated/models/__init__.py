@@ -31,12 +31,18 @@ from .make_request_services_item import MakeRequestServicesItem
 from .make_request_storage import MakeRequestStorage
 from .sandbox import Sandbox
 from .sandbox_agent import SandboxAgent
+from .sandbox_backend import SandboxBackend
+from .sandbox_backend_engine import SandboxBackendEngine
 from .sandbox_endpoints_item import SandboxEndpointsItem
 from .sandbox_exit import SandboxExit
 from .sandbox_guarantees import SandboxGuarantees
 from .sandbox_isolation import SandboxIsolation
 from .sandbox_labels import SandboxLabels
 from .sandbox_metadata import SandboxMetadata
+from .sandbox_metrics import SandboxMetrics
+from .sandbox_metrics_history import SandboxMetricsHistory
+from .sandbox_metrics_history_samples_item import SandboxMetricsHistorySamplesItem
+from .sandbox_metrics_sample import SandboxMetricsSample
 from .sandbox_state import SandboxState
 from .sandbox_template_preview import SandboxTemplatePreview
 from .sandbox_woken_data import SandboxWokenData
@@ -73,12 +79,18 @@ __all__ = (
     "MakeRequestStorage",
     "Sandbox",
     "SandboxAgent",
+    "SandboxBackend",
+    "SandboxBackendEngine",
     "SandboxEndpointsItem",
     "SandboxExit",
     "SandboxGuarantees",
     "SandboxIsolation",
     "SandboxLabels",
     "SandboxMetadata",
+    "SandboxMetrics",
+    "SandboxMetricsHistory",
+    "SandboxMetricsHistorySamplesItem",
+    "SandboxMetricsSample",
     "SandboxState",
     "SandboxTemplatePreview",
     "SandboxWokenData",

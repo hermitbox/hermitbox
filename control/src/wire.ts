@@ -21,6 +21,8 @@ type Reads = NodeReads['schemas']
 type Writes = NodeWrites['schemas']
 
 export type WorkloadSpec = Reads['WorkloadSpec']
+export type BackendEngine = Writes['BackendEngine']
+export type BackendView = Writes['BackendView']
 export type AgentView = Writes['AgentView']
 export type AgentTokenRequest = Reads['AgentTokenRequest']
 export type AgentTokenResponse = Writes['AgentTokenResponse']
@@ -35,6 +37,7 @@ export type WorkloadView = Pick<
   Writes['WorkloadView'],
   | 'id'
   | 'agent'
+  | 'backend'
   | 'generation'
   | 'epoch'
   | 'supersededBy'
@@ -66,6 +69,7 @@ export type NodeAddresses = Writes['NodeAddresses']
 export type NodeFacts = Writes['NodeFacts']
 export type NodeIssue = Writes['Issue']
 export type WorkloadReport = Writes['WorkloadReport']
+export type WorkloadMetrics = Writes['WorkloadMetrics']
 export type EnrollRequest = Writes['EnrollRequest']
 export type EnrollResponse = Reads['EnrollResponse']
 export type HeartbeatRequest = Writes['HeartbeatRequest']

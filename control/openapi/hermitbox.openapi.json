@@ -686,27 +686,7 @@
             "content": {
               "application/x-ndjson": {
                 "schema": {
-                  "type": "object",
-                  "required": [
-                    "at",
-                    "metrics"
-                  ],
-                  "properties": {
-                    "at": {
-                      "type": [
-                        "string",
-                        "null"
-                      ],
-                      "format": "date-time"
-                    },
-                    "metrics": {
-                      "type": [
-                        "object",
-                        "null"
-                      ],
-                      "additionalProperties": true
-                    }
-                  }
+                  "$ref": "#/components/schemas/SandboxMetricsSample"
                 }
               }
             }
@@ -1853,8 +1833,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/SandboxMetricsSample"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SandboxMetricsHistory"
+                    }
+                  ]
                 }
               }
             }
@@ -5221,6 +5207,28 @@
           "transport"
         ]
       },
+      "SandboxBackend": {
+        "type": "object",
+        "properties": {
+          "engine": {
+            "type": "string",
+            "enum": [
+              "docker",
+              "podman",
+              "firecracker",
+              "process",
+              "agentos"
+            ]
+          },
+          "rootless": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "engine",
+          "rootless"
+        ]
+      },
       "Sandbox": {
         "type": "object",
         "properties": {
@@ -5276,6 +5284,28 @@
               "memory-sleep",
               "browser-sandbox",
               "private-pids"
+            ]
+          },
+          "backend": {
+            "type": "object",
+            "properties": {
+              "engine": {
+                "type": "string",
+                "enum": [
+                  "docker",
+                  "podman",
+                  "firecracker",
+                  "process",
+                  "agentos"
+                ]
+              },
+              "rootless": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "engine",
+              "rootless"
             ]
           },
           "name": {
@@ -5455,6 +5485,165 @@
           "updatedAt",
           "expiresAt"
         ]
+      },
+      "SandboxMetrics": {
+        "type": "object",
+        "properties": {
+          "at": {
+            "type": "string"
+          },
+          "cpuCores": {
+            "description": "Cores in use over the last sampling interval (1.0 = one full core).",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "cpuLimitMillis": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "cpuSecondsTotal": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "cpuThrottledPeriods": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "dataUsedBytes": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "memoryBytes": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "memoryLimitBytes": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "memoryWorkingSetBytes": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Usage minus inactive page cache: what the kernel would have to reclaim to fit."
+          },
+          "networkRxBytes": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "networkTxBytes": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pids": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pidsLimit": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "at",
+          "cpuCores",
+          "cpuLimitMillis",
+          "cpuSecondsTotal",
+          "cpuThrottledPeriods",
+          "dataUsedBytes",
+          "memoryBytes",
+          "memoryLimitBytes",
+          "memoryWorkingSetBytes",
+          "networkRxBytes",
+          "networkTxBytes",
+          "pids",
+          "pidsLimit"
+        ],
+        "additionalProperties": {},
+        "description": "One workload's latest resource sample carried on a heartbeat (the metrics endpoints' source)."
       },
       "SandboxWokenData": {
         "type": "object",
@@ -7699,6 +7888,59 @@
           "limits",
           "usage"
         ]
+      },
+      "SandboxMetricsSample": {
+        "type": "object",
+        "required": [
+          "at",
+          "metrics"
+        ],
+        "properties": {
+          "at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "metrics": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SandboxMetrics"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "SandboxMetricsHistory": {
+        "type": "object",
+        "required": [
+          "samples"
+        ],
+        "properties": {
+          "samples": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "at",
+                "metrics"
+              ],
+              "properties": {
+                "at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "metrics": {
+                  "$ref": "#/components/schemas/SandboxMetrics"
+                }
+              }
+            }
+          }
+        }
       },
       "SandboxWokenEvent": {
         "type": "object",

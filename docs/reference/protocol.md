@@ -287,6 +287,10 @@ A few fields need a word:
   data was complete was finished when `hermitboxd` started: whoever asked for it might not have heard).
 - **`pendingSpecDigest`**, present only while one waits: the digest of a spec a `PUT` deferred
   while the workload was suspended, put in place at its next boot.
+- **`backend`**, present once the tier's runtime info has been observed: `{ "engine", "rootless" }`,
+  naming the concrete engine (`docker`, `podman`, `firecracker`, `process` or `agentos`) and whether
+  it runs rootless. Each ready tier also announces `tier-<tier>:engine-<engine>` and
+  `tier-<tier>:rootless` or `tier-<tier>:rootful` in `features`.
 - **`locate`** is for operators. It is informational, never a contract.
 
 ### `POST /v1/workloads/{id}/start`
@@ -400,6 +404,10 @@ The body is `{ "command": ["argv", …], "timeoutSeconds": 1–600 }`, with a 30
 - `networkRxBytes`, `networkTxBytes`
 - `dataUsedBytes`, measured every `disk_usage_seconds` by a walk of the data directory that never
   follows a link out of it and leaves out any filesystem mounted inside it
+- Heartbeat `WorkloadReport.metrics` carries the same typed `WorkloadMetrics` counters (`at`,
+  `cpuCores`, `cpuSecondsTotal`, `cpuThrottledPeriods`, `cpuLimitMillis`, `memoryBytes`,
+  `memoryWorkingSetBytes`, `memoryLimitBytes`, `pids`, `pidsLimit`, `networkRxBytes`,
+  `networkTxBytes`, `dataUsedBytes`), with `cpuLimitMillis` reported only where enforced.
 
 ### `POST /v1/workloads/{id}/fence`
 

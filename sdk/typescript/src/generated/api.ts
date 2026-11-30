@@ -550,6 +550,11 @@ export interface components {
             /** Format: uri */
             webSocketUrl?: string;
         };
+        SandboxBackend: {
+            /** @enum {string} */
+            engine: "docker" | "podman" | "firecracker" | "process" | "agentos";
+            rootless: boolean;
+        };
         Sandbox: {
             templatePreview?: {
                 port: number;
@@ -557,6 +562,11 @@ export interface components {
             };
             guarantees?: {
                 [key: string]: boolean;
+            };
+            backend?: {
+                /** @enum {string} */
+                engine: "docker" | "podman" | "firecracker" | "process" | "agentos";
+                rootless: boolean;
             };
             name?: string;
             labels?: {
@@ -600,6 +610,26 @@ export interface components {
             createdAt: string;
             updatedAt: string;
             expiresAt: string | null;
+        };
+        /** @description One workload's latest resource sample carried on a heartbeat (the metrics endpoints' source). */
+        SandboxMetrics: {
+            at: string;
+            /** @description Cores in use over the last sampling interval (1.0 = one full core). */
+            cpuCores: number | null;
+            cpuLimitMillis: number | null;
+            cpuSecondsTotal: number | null;
+            cpuThrottledPeriods: number | null;
+            dataUsedBytes: number | null;
+            memoryBytes: number | null;
+            memoryLimitBytes: number | null;
+            /** @description Usage minus inactive page cache: what the kernel would have to reclaim to fit. */
+            memoryWorkingSetBytes: number | null;
+            networkRxBytes: number | null;
+            networkTxBytes: number | null;
+            pids: number | null;
+            pidsLimit: number | null;
+        } & {
+            [key: string]: unknown;
         };
         SandboxWokenData: {
             /** @enum {string} */
@@ -1158,6 +1188,18 @@ export interface components {
                 egressPorts: number;
             };
         };
+        SandboxMetricsSample: {
+            /** Format: date-time */
+            at: string | null;
+            metrics: components["schemas"]["SandboxMetrics"] | null;
+        };
+        SandboxMetricsHistory: {
+            samples: {
+                /** Format: date-time */
+                at: string;
+                metrics: components["schemas"]["SandboxMetrics"];
+            }[];
+        };
         SandboxWokenEvent: {
             id: string | number;
             /** Format: date-time */
@@ -1652,13 +1694,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/x-ndjson": {
-                        /** Format: date-time */
-                        at: string | null;
-                        metrics: {
-                            [key: string]: unknown;
-                        } | null;
-                    };
+                    "application/x-ndjson": components["schemas"]["SandboxMetricsSample"];
                 };
             };
             /** @description Request refused */
@@ -2543,9 +2579,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["SandboxMetricsSample"] | components["schemas"]["SandboxMetricsHistory"];
                 };
             };
             /** @description Request refused */

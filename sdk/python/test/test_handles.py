@@ -44,6 +44,17 @@ class Handles(unittest.TestCase):
             self.assertEqual({box.id: box.isolation.value for box in client.sandboxes()},
                              {tier.value: tier.value for tier in MakeRequestIsolation})
             self.assertEqual(set(SandboxIsolation), set(MakeRequestIsolation))
+            self.assertTrue(all(box.backend is None for box in client.sandboxes()))
+
+    def test_backend(self):
+        def respond(request):
+            return httpx.Response(
+                HTTPStatus.OK,
+                json=dict(VIEW, isolation='vm', backend={'engine': 'firecracker', 'rootless': True}),
+            )
+        with Hermitbox(url='http://api.test', key='test', transport=httpx.MockTransport(respond)) as client:
+            box = client.sandbox('sbx_one', wake=False)
+            self.assertEqual(box.backend, {'engine': 'firecracker', 'rootless': True})
 
 
     def test_sync(self):

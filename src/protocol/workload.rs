@@ -188,6 +188,39 @@ pub struct Locate {
     pub data_dir: String,
 }
 
+/// The concrete engine serving a workload's isolation tier.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, Hash)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(rename_all = "lowercase")]
+pub enum BackendEngine {
+    Docker,
+    Podman,
+    Firecracker,
+    Process,
+    Agentos,
+}
+
+impl BackendEngine {
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::Docker => "docker",
+            Self::Podman => "podman",
+            Self::Firecracker => "firecracker",
+            Self::Process => "process",
+            Self::Agentos => "agentos",
+        }
+    }
+}
+
+/// What runs a workload on its host: which engine, and whether it runs rootless.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct BackendView {
+    pub engine: BackendEngine,
+    pub rootless: bool,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
@@ -195,6 +228,8 @@ pub struct WorkloadView {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub guarantees: BTreeMap<super::Guarantee, bool>,
     pub isolation: super::Isolation,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub backend: Option<BackendView>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent: Option<super::AgentView>,
     pub(crate) id: WorkloadId,
@@ -231,6 +266,28 @@ pub struct WorkloadView {
     pub locate: Locate,
     pub(crate) created_at: String,
     pub(crate) updated_at: String,
+}
+
+/// One workload's latest resource sample carried on a heartbeat (the metrics endpoints' source).
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct WorkloadMetrics {
+    pub at: String,
+    /// Cores in use over the last sampling interval (1.0 = one full core).
+    pub cpu_cores: Option<f64>,
+    pub cpu_seconds_total: Option<f64>,
+    pub cpu_throttled_periods: Option<u64>,
+    pub cpu_limit_millis: Option<u32>,
+    pub memory_bytes: Option<u64>,
+    /// Usage minus inactive page cache: what the kernel would have to reclaim to fit.
+    pub memory_working_set_bytes: Option<u64>,
+    pub memory_limit_bytes: Option<u64>,
+    pub pids: Option<u64>,
+    pub pids_limit: Option<u64>,
+    pub network_rx_bytes: Option<u64>,
+    pub network_tx_bytes: Option<u64>,
+    pub data_used_bytes: Option<u64>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
