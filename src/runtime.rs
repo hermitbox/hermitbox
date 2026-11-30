@@ -306,8 +306,9 @@ pub struct NetworkReport {
 
 #[derive(Debug, Clone, thiserror::Error, serde::Serialize, serde::Deserialize)]
 pub enum RuntimeError {
-    /// The runtime can't be reached (daemon down, socket missing).
-    #[error("container runtime unavailable: {0}")]
+    /// The runtime can't be reached (daemon down, socket missing, no /dev/kvm). Its message says
+    /// which runtime and why, so it carries no prefix of its own.
+    #[error("{0}")]
     Unavailable(String),
     #[error("not found: {0}")]
     NotFound(String),

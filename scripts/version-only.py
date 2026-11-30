@@ -43,6 +43,15 @@ def _lock(path: str) -> list[Field]:
     return [Field(path, rf'^name = "{name}"\nversion = "([^"\n]*)"$') for name in ('hermitboxd', 'hermitbox-agent')]
 
 
+# The SDKs' release assets, as the docs and the SDK READMEs install them: the tag, then the file.
+SDK_TAG = r'releases/download/v([0-9][0-9A-Za-z.+-]*[0-9A-Za-z])/hermitbox-[0-9]'
+SDK_FILE = r'releases/download/v[^/\s]*/hermitbox-([0-9][0-9A-Za-z.+-]*[0-9A-Za-z])(?:\.tgz|-py3-none-any\.whl)'
+
+
+def _sdk(path: str) -> list[Field]:
+    return [Field(path, SDK_TAG), Field(path, SDK_FILE)]
+
+
 # The release image's tag, as the deploy templates and docs name it.
 IMAGE = r'ghcr\.io/hermitbox/hermitbox:([0-9][0-9A-Za-z.+-]*[0-9A-Za-z])'
 
@@ -68,6 +77,11 @@ FIELDS = [
     Field('docs/hosting/container.md', IMAGE, required=False),
     Field('docs/get-started/install.md', IMAGE, required=False),
     Field('docs/hosting/index.md', r'name the release image by version, `([^`\n]*)`', required=False),
+    *_sdk('docs/get-started/quickstart.md'),
+    *_sdk('docs/get-started/typescript.md'),
+    *_sdk('docs/get-started/python.md'),
+    *_sdk('sdk/typescript/README.md'),
+    *_sdk('sdk/python/README.md'),
 ]
 
 VERSION = re.compile(r'[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?')

@@ -58,10 +58,13 @@ export function withoutFrame(body: string) {
 }
 
 /** Gives a twin whose page carries no `# Title` of its own, such as the splash landing page, its title
- * and description, so every twin opens with an `h1` and a summary. */
+ * and description, so every twin opens with an `h1` and a summary. A page's own title can follow
+ * an HTML comment, such as its licence line; the twin opens with that title instead, since the
+ * HTML shows no comment either. */
 export function titled(markdown: string, title: string, description?: string) {
-  return /^#\s/.test(markdown)
-    ? markdown
+  const body = markdown.replace(/^(?:\s*<!--[\s\S]*?-->)*\s*/, '')
+  return /^#\s/.test(body)
+    ? body
     : [`# ${title}`, description, markdown].filter(Boolean).join('\n\n')
 }
 

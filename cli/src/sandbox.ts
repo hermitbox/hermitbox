@@ -257,8 +257,8 @@ export async function sandbox(args: string[]): Promise<unknown> {
         sandboxFlag.value(args, '--idempotency-key') ?? crypto.randomUUID(),
     })
   if (verb === 'ls')
-    return {
-      sandboxes: await client.sandboxes({
+    return (
+      await client.sandboxes({
         name: sandboxFlag.value(args, '--name'),
         state: sandboxFlag.value(args, '--state') as Parameters<
           Hermitbox['sandboxes']
@@ -270,8 +270,8 @@ export async function sandbox(args: string[]): Promise<unknown> {
         labels: sandboxFlag.value(args, '--labels')
           ? JSON.parse(sandboxFlag.value(args, '--labels') as string)
           : undefined,
-      }),
-    }
+      })
+    ).map((box) => box.toJSON())
   if (verb === 'cp') {
     if (!id || !rest[0])
       throw new Error(
@@ -307,7 +307,12 @@ export async function sandbox(args: string[]): Promise<unknown> {
       )
     return (await client.sandbox(id, { wake: false })).network(mode)
   }
-  if (verb === 'rm') return (await client.sandbox(id, { wake: false })).delete()
+  // A sandbox already gone answers existed: false, so a second rm succeeds as well.
+  if (verb === 'rm')
+    return publicTransport().request<{ existed: boolean }>(
+      `/v1/sandboxes/${encodeURIComponent(id)}`,
+      'DELETE',
+    )
   if (verb === 'snapshot')
     return (await client.sandbox(id, { wake: false })).snapshot()
   if (verb === 'fork')
@@ -317,9 +322,7 @@ export async function sandbox(args: string[]): Promise<unknown> {
         sandboxFlag.value(args, '--idempotency-key') ?? crypto.randomUUID(),
     })
   if (verb === 'endpoints')
-    return {
-      endpoints: await (await client.sandbox(id, { wake: false })).endpoints(),
-    }
+    return (await client.sandbox(id, { wake: false })).endpoints()
   if (verb === 'why') return (await client.sandbox(id, { wake: false })).why()
   if (verb === 'top') {
     const box = await client.sandbox(id, { wake: false })
@@ -347,9 +350,7 @@ export async function sandbox(args: string[]): Promise<unknown> {
     verb === 'wake' ||
     verb === 'rest'
   )
-    return {
-      sandbox: await (await client.sandbox(id, { wake: false }))[verb](),
-    }
+    return (await client.sandbox(id, { wake: false }))[verb]()
   if (verb === 'exec') {
     const split = rest.indexOf('--')
     const options = split < 0 ? [] : rest.slice(0, split)

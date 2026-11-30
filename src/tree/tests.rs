@@ -260,6 +260,24 @@ fn disk_usage_never_counts_or_enters_a_directory_swapped_for_a_link() {
 }
 
 #[test]
+fn a_copy_keeps_how_private_each_directory_was() {
+    let dir = tree();
+    let root = dir.path().join("data");
+    for (name, mode) in [("private", 0o700), ("open", 0o777), ("closed", 0o500)] {
+        fs::create_dir(root.join(name)).unwrap();
+        fs::write(root.join(name).join("inside"), b"kept").unwrap();
+        fs::set_permissions(root.join(name), fs::Permissions::from_mode(mode)).unwrap();
+    }
+    let dst = dir.path().join("copy");
+    copy_tree(&root, &dst, Some(me()), &[], &mut |_| Ok(())).unwrap();
+    let mode = |name: &str| fs::metadata(dst.join(name)).unwrap().permissions().mode() & 0o7777;
+    assert_eq!(mode("private"), 0o700);
+    assert_eq!(mode("open"), 0o755);
+    assert_eq!(mode("closed"), 0o700);
+    assert_eq!(fs::read(dst.join("private/inside")).unwrap(), b"kept");
+}
+
+#[test]
 fn a_copy_holds_the_same_bytes_and_tamed_modes() {
     let dir = tree();
     let root = dir.path().join("data");

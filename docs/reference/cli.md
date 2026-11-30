@@ -19,8 +19,9 @@ behind each command is in the [public API reference](api.md), which also summari
 
 ## Conventions
 
-- A command that returns a record prints it to stdout as JSON. Errors go to stderr, with a trace ID
-  when the API gave one, and the exit status is 1.
+- A command that returns a record prints it to stdout as JSON, and a command that lists records
+  prints a JSON array. Errors go to stderr, with a trace ID when the API gave one, and the exit
+  status is 1.
 - Sandbox commands read `HERMITBOX_API_URL` and `HERMITBOX_API_KEY`. Without them, they read the
   credentials `hermitbox up` saved in `~/.config/hermitbox/client.json`. See
   [Environment variables](#environment-variables).
@@ -117,7 +118,8 @@ hermitbox sandbox create \
 
 ### `sandbox ls`
 
-List the project's sandboxes. `hermitbox sandbox` with no verb does the same.
+List the project's sandboxes as a JSON array of records. `hermitbox sandbox` with no verb does
+the same.
 
 ```txt
 hermitbox sandbox ls [--name <name>] [--state <state>] [--labels <json>]
@@ -160,7 +162,7 @@ hermitbox sandbox exec <sandbox-id> [options] -- <command...>
 | `--idempotency-key <key>` | None | Run the command at most once for this key |
 
 ```sh
-hermitbox sandbox exec "$SANDBOX_ID" -- ls /
+hermitbox sandbox exec "$SANDBOX_ID" -- ls -la
 ```
 
 ```sh
@@ -169,7 +171,8 @@ echo hello | hermitbox sandbox exec "$SANDBOX_ID" --stdin -- cat
 
 ### Lifecycle verbs
 
-Change whether a sandbox runs, and how long it lives. Each prints the sandbox's record.
+Change whether a sandbox runs, and how long it lives. Each prints the sandbox's record, but `rm`,
+which prints `{"existed": true}`, or `{"existed": false}` when the sandbox was already gone.
 
 ```txt
 hermitbox sandbox <start|stop|sleep|wake|rest> <sandbox-id>
@@ -312,7 +315,7 @@ hermitbox sandbox chmod <sandbox-id> <mode> <path>
 | `chmod` | | Set an octal mode, such as `755` |
 
 A path in a sandbox is relative to its data directory, the directory its commands start in, on
-every tier. An absolute path is refused with that reason. `cp` refuses local symbolic links.
+every tier. `cp` refuses local symbolic links.
 
 `exists`, and `cp` of a file or a download, read and write the data directory while the sandbox
 sleeps. `find`, `grep`, `replace`, `chmod`, `sync` and a directory upload run in the sandbox, so
@@ -369,7 +372,7 @@ hermitbox sandbox mcp-url <sandbox-id>
 | --- | --- |
 | `expose` | Publish a port through the edge and print its URL |
 | `unexpose` | Withdraw a published port |
-| `endpoints` | List the sandbox's published endpoints |
+| `endpoints` | List the sandbox's published endpoints, as a JSON array |
 | `network` | Turn internet access on or off |
 | `mcp-url` | Print the sandbox's own MCP URL |
 
@@ -455,7 +458,7 @@ hermitbox connect "$SANDBOX_ID"
 
 ### `fork`
 
-Snapshot a sandbox and start a copy of it with the same labels.
+Snapshot a sandbox and start a copy of it with the same labels and idle time.
 
 ```txt
 hermitbox fork <sandbox-id>

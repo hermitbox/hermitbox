@@ -3,6 +3,7 @@
  * have separate lifecycles; check mode never downloads or writes configuration. */
 import { existsSync } from 'node:fs'
 import { RELEASE_MACHINES } from '../../control/src/bundle-release.ts'
+import { HERMITBOX_VERSION } from '../../control/src/generated/release.ts'
 import { probeBinary } from '../../deploy/host-probe.ts'
 import { joinHost, joinTokenFromEnvironment } from './join.ts'
 import { flags } from './sandbox.ts'
@@ -12,7 +13,13 @@ import { localPaths, runInstalled, upLocal } from './up-local.ts'
 import { inspectLocal } from './up-local-check.ts'
 import { localRequirements } from './up-local-policy.ts'
 import { readInstallation } from './up-local-record.ts'
-import { selectPreset, UP_FLAGS, UP_INTERNAL_FLAGS } from './up-preset.ts'
+import type { LocalPaths } from './up-paths.ts'
+import {
+  type Preset,
+  selectPreset,
+  UP_FLAGS,
+  UP_INTERNAL_FLAGS,
+} from './up-preset.ts'
 import { upPlan, up as upServer } from './up-server.ts'
 
 const flag = flags([...UP_FLAGS, ...UP_INTERNAL_FLAGS])
@@ -29,6 +36,27 @@ function nodeImageArgs(value: string | undefined): string[] {
       'HERMITBOX_NODE_ALLOW_IMAGES expects comma-separated image prefixes or digests',
     )
   return entries.flatMap((entry) => ['--allow-image', entry])
+}
+
+/** What `up` would install for a local preset, under the caller's own paths: never the server's
+ * root-only units, environments or volumes, which `upPlan` lists. */
+function localPlan(preset: Preset, paths: LocalPaths, probe: unknown) {
+  const installation = readInstallation(paths)
+  return {
+    architecture: process.arch,
+    version: HERMITBOX_VERSION,
+    linux: process.platform === 'linux',
+    root: process.getuid?.() === 0,
+    preset,
+    paths,
+    require: localRequirements(installation?.require),
+    probe,
+    actions: [
+      { item: 'release bundle', needed: !installation },
+      { item: 'CLI shortcut', needed: !existsSync(paths.cli) },
+    ],
+    changes: false,
+  }
 }
 
 export async function up(args: string[]) {
@@ -81,14 +109,7 @@ export async function up(args: string[]) {
           error instanceof Error ? error.message : 'Host probe failed',
       }
     }
-    return {
-      ...upPlan(flag.value(args, '--domain') ?? 'localhost'),
-      preset,
-      paths,
-      require: localRequirements(readInstallation(paths)?.require),
-      probe: checked,
-      changes: false,
-    }
+    return localPlan(preset, paths, checked)
   }
   if (preset === 'server' || flag.has(args, '--image'))
     return await upServer(args)

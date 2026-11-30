@@ -24,8 +24,8 @@ credentials, so they need no variables. To connect an agent there, see
 
 ## Find the URL and key
 
-The installer prints the API URL and key and saves them privately. `hermitbox config key` prints
-the saved key again. A server or platform install also serves a welcome page with an example for
+The installer prints the API URL and saves it and the key privately. `hermitbox config key` prints
+the saved key. A server or platform install also serves a welcome page with an example for
 each caller and its default tier.
 
 Keep the key on the server side: a browser bundle must never contain a project key.

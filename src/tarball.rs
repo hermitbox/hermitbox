@@ -299,6 +299,9 @@ fn unpack_at_most(
                     .recursive(true)
                     .mode(0o755)
                     .create(&target)?;
+                // A directory keeps how private it was (PostgreSQL refuses a data directory others
+                // can read), tamed like a file's mode, and its owner can always fill it.
+                fs::set_permissions(&target, fs::Permissions::from_mode((mode & 0o755) | 0o700))?;
             }
             tar::EntryType::Regular | tar::EntryType::Continuous | tar::EntryType::GNUSparse => {
                 if let Some(parent) = target.parent() {
@@ -481,6 +484,26 @@ mod tests {
             meta.blocks() * 512
         );
         assert!(landed < 4 * 1024 * 1024, "{landed} bytes landed");
+    }
+
+    #[test]
+    fn a_private_directory_stays_private_through_an_archive() {
+        let src = tempfile::tempdir().unwrap();
+        for (name, mode) in [("pgdata", 0o700), ("open", 0o777)] {
+            fs::create_dir(src.path().join(name)).unwrap();
+            fs::write(src.path().join(name).join("PG_VERSION"), b"17\n").unwrap();
+            fs::set_permissions(src.path().join(name), fs::Permissions::from_mode(mode)).unwrap();
+        }
+        let out = tempfile::tempdir().unwrap();
+        let archive = out.path().join("data.tar.gz");
+        pack(src.path(), &archive, &[], &mut |_| Ok(())).unwrap();
+        let dest = out.path().join("restored");
+        unpack(&archive, &dest, me(), &mut |_| Ok(())).unwrap();
+        let mode =
+            |name: &str| fs::metadata(dest.join(name)).unwrap().permissions().mode() & 0o7777;
+        assert_eq!(mode("pgdata"), 0o700);
+        assert_eq!(mode("open"), 0o755);
+        assert_eq!(fs::read(dest.join("pgdata/PG_VERSION")).unwrap(), b"17\n");
     }
 
     #[test]

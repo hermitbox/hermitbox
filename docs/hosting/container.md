@@ -17,8 +17,11 @@ Run the all-in-one Hermitbox release image with Docker or any container host. Th
 control, edge, the node daemon, embedded Postgres and an S3-compatible store.
 
 ```sh
-docker run -p 8080:8080 ghcr.io/hermitbox/hermitbox:0.2.4
+docker run -p 8080:8080 -v hermitbox:/var/lib/hermitbox ghcr.io/hermitbox/hermitbox:0.2.4
 ```
+
+The named volume `hermitbox` keeps the database, the keys and the sandboxes across restarts and
+upgrades. Keep it, and start every later container with it.
 
 ## First start
 
@@ -61,16 +64,6 @@ need an operator's host permissions and don't change the ordinary-container proc
 or provisions a systemd server as root.
 
 ## Storage and Compose
-
-Docker creates the image's state volume automatically. For a named persistent volume:
-
-```sh
-docker run \
-  --name hermitbox \
-  -p 8080:8080 \
-  -v hermitbox:/var/lib/hermitbox \
-  ghcr.io/hermitbox/hermitbox:0.2.4
-```
 
 `docker compose up --build` uses the root [docker-compose.yml](../../docker-compose.yml) with a
 named state volume. `docker compose logs hermitbox` shows the initial key on first start.

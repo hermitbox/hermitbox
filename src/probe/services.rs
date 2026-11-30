@@ -109,11 +109,19 @@ pub(super) async fn read(report: &mut Report) {
                     info.security_options.join(", ")
                 ))
             }
-            Err(error) => Capability::new(
-                socket_state(&socket),
-                error.to_string(),
-                "Start a Docker-compatible engine and grant this user socket access",
-            ),
+            Err(error) => {
+                let said = error.to_string();
+                Capability::new(
+                    socket_state(&socket),
+                    // The socket's path, once: "Socket not found: <path>" already names it.
+                    if said.contains(&socket.display().to_string()) {
+                        said
+                    } else {
+                        format!("{}: {said}", socket.display())
+                    },
+                    engine_action(&socket),
+                )
+            }
         };
         report.capabilities.insert(name.into(), capability);
     }
@@ -134,6 +142,40 @@ fn gvisor(info: &crate::runtime::RuntimeInfo) -> Capability {
     }
 }
 
+/// What would let this user use the engine at `socket`: its group, when the socket is there but
+/// refuses this user, as Docker's root:docker 0660 socket does.
+fn engine_action(socket: &std::path::Path) -> String {
+    use rustix::fs::{Access, access};
+    use std::os::unix::fs::MetadataExt;
+    match std::fs::metadata(socket) {
+        Ok(info) if access(socket, Access::READ_OK | Access::WRITE_OK).is_err() => format!(
+            "This user can't open {} (mode {:o}, group {}): add it to that group and log in \
+             again, or run rootless Docker or Podman as this user",
+            socket.display(),
+            info.mode() & 0o777,
+            group_name(info.gid())
+        ),
+        Ok(_) => format!(
+            "Start the engine that serves {}, or run rootless Docker or Podman as this user",
+            socket.display()
+        ),
+        Err(_) => "Start a Docker-compatible engine: rootless Docker or Podman as this user, or \
+                   Docker as root with the server preset"
+            .into(),
+    }
+}
+
+fn group_name(gid: u32) -> String {
+    std::fs::read_to_string("/etc/group")
+        .unwrap_or_default()
+        .lines()
+        .find_map(|line| {
+            let fields = line.split(':').collect::<Vec<_>>();
+            (fields.get(2)?.parse::<u32>().ok()? == gid).then(|| fields[0].to_owned())
+        })
+        .unwrap_or_else(|| gid.to_string())
+}
+
 fn socket_state(socket: &std::path::Path) -> State {
     match socket.try_exists() {
         Ok(false) => State::Off,
@@ -149,7 +191,11 @@ async fn user_session(path: &std::path::Path) -> Capability {
     .await
     {
         Ok(Ok(_)) => Capability::on(format!("{} accepted a connection", path.display())),
-        Ok(Err(error)) => Capability::error(error, "Start a systemd user session"),
+        // The socket's own path in the evidence: "/run/user/1000/systemd/private: No such file…".
+        Ok(Err(error)) => Capability::error(
+            std::io::Error::new(error.kind(), format!("{}: {error}", path.display())),
+            "Start a systemd user session",
+        ),
         Err(_) => Capability::new(
             State::Unknown,
             "User session socket did not answer",
@@ -225,8 +271,36 @@ mod tests {
         assert_eq!(user_session(&path).await.state, State::On);
         drop(listener);
         assert_eq!(user_session(&path).await.state, State::Unknown);
+        // A dead session socket's evidence names it.
+        assert!(
+            user_session(&path)
+                .await
+                .evidence
+                .contains(&path.display().to_string())
+        );
         let cycle = root.path().join("cycle");
         std::os::unix::fs::symlink(&cycle, &cycle).unwrap();
         assert_eq!(socket_state(&cycle), State::Unknown);
+    }
+
+    #[test]
+    fn a_socket_that_refuses_this_user_names_its_group() {
+        use std::os::unix::fs::PermissionsExt;
+        // Root opens any socket, so only an ordinary user sees the refusal.
+        if rustix::process::geteuid().is_root() {
+            return;
+        }
+        let root = tempfile::tempdir().unwrap();
+        let socket = root.path().join("docker.sock");
+        let _listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+        std::fs::set_permissions(&socket, std::fs::Permissions::from_mode(0o000)).unwrap();
+        let gid = rustix::process::getegid().as_raw();
+        let action = engine_action(&socket);
+        assert!(action.contains("can't open"), "{action}");
+        assert!(action.contains(&group_name(gid)), "{action}");
+        assert!(
+            engine_action(&root.path().join("absent.sock")).contains("rootless"),
+            "an absent socket names what to start"
+        );
     }
 }
