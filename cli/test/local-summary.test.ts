@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-/** Installer summaries use the managed service's observations and claim the first output once. */
+/** Installer summaries use the managed service's observations and never print the key. */
 import { expect, test } from 'bun:test'
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   rmSync,
-  statSync,
   writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -22,7 +22,7 @@ import { writeClientConfig } from '../src/client-config.ts'
 import { type LocalInstallation, supervisor } from '../src/up-local-record.ts'
 import { userPaths } from '../src/up-paths.ts'
 
-test('concurrent summaries claim the first key before any process prints', async () => {
+test('no summary prints the API key, the first one included', async () => {
   const home = mkdtempSync(join(tmpdir(), 'hermitbox-summary-'))
   const paths = userPaths({}, home)
   const bundle = join(home, 'bundle')
@@ -36,10 +36,8 @@ test('concurrent summaries claim the first key before any process prints', async
       '#!/bin/sh\n[ "$1" = probe ] && [ "$2" = --json ] && [ "$3" = --config ] && [ "$4" = "$HERMITBOX_TEST_NODE_CONFIG" ] || exit 1\nprintf \'%s\\n\' \'{"capabilities":{},"tiers":{}}\'\n',
       { mode: 0o700 },
     )
-    writeClientConfig(
-      { url: 'http://127.0.0.1:7331', key: crypto.randomUUID() },
-      paths.client,
-    )
+    const key = crypto.randomUUID()
+    writeClientConfig({ url: 'http://127.0.0.1:7331', key }, paths.client)
     const configured = join(paths.config, IMAGE_NODE_CONFIG)
     writeFileSync(configured, '# owned process node configuration\n', {
       mode: 0o600,
@@ -98,12 +96,15 @@ test('concurrent summaries claim the first key before any process prints', async
           new Response(child.stderr).text(),
           child.exited,
         ])
-        return { printedKey: stdout.includes('"apiKey"'), code }
+        return {
+          printedKey: stdout.includes('"apiKey"') || stdout.includes(key),
+          code,
+        }
       }),
     )
-    expect(results.filter((result) => result.printedKey)).toHaveLength(1)
+    expect(results.filter((result) => result.printedKey)).toHaveLength(0)
     expect(results.map((result) => result.code)).toEqual(Array(workers).fill(0))
-    expect(statSync(join(paths.config, 'key-printed')).mode & 0o777).toBe(0o600)
+    expect(existsSync(join(paths.config, 'key-printed'))).toBe(false)
   } finally {
     rmSync(home, { recursive: true, force: true })
   }
@@ -149,7 +150,6 @@ test('summary reports process limits announced by the running managed service', 
       { url: record.apiUrl, key: 'unused-fixture' },
       paths.client,
     )
-    createPrivateFile(join(paths.config, 'key-printed'), 'printed\n')
     service = Bun.spawn(
       [
         process.execPath,

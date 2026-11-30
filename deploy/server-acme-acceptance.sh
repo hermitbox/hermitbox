@@ -136,8 +136,10 @@ grep -Fxq 'export HERMITBOX_API_KEY=$(hermitbox config key)' <<< "$second"
 [ "$(hermitbox run --image alpine:3.22 -- echo hello)" = hello ]
 
 # The subsequent CLI, Action and SDK steps use the disposable installation's public API key.
-key=$(sed -n 's/^export HERMITBOX_API_KEY=//p' <<< "$output")
+# The installer prints no key, so a log of its output never holds one: the CLI reads the saved one.
+key=$(hermitbox config key)
 [[ $key == hermitbox_* ]]
+if grep -Fq "$key" <<< "$output"; then echo 'The installer printed the key' >&2; exit 1; fi
 printf '::add-mask::%s\n' "$key"
 # The README's container example, which a server preset runs as written.
 example=$(

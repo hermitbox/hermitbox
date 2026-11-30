@@ -36,6 +36,8 @@ ready() {
   while [ "$(date +%s)" -lt "$deadline" ]; do
     if grep -q '"apiUrl"' "$log" && [ -x "$cli" ]; then return; fi
     if ! kill -0 "$parent" 2>/dev/null; then
+      # Without a user unit the installer returns once its background supervisor is ready.
+      if grep -q '"apiUrl"' "$log" && [ -x "$cli" ]; then return; fi
       echo "The installer exited before authenticated readiness during $phase" >&2
       exit 1
     fi

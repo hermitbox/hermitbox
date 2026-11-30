@@ -260,8 +260,9 @@ jobs:
           export HERMITBOX_RELEASE_BASE_URL=http://127.0.0.1:9876
           # Only the download origin is replaced for this unreleased build.
           output=$(curl --retry 5 --retry-connrefused -fsSL "$HERMITBOX_RELEASE_BASE_URL/install.sh" | sudo sh)
-          key=$(printf '%s\n' "$output" | sed -n 's/^export HERMITBOX_API_KEY=//p')
+          key=$(hermitbox config key)
           [ -n "$key" ]
+          if printf '%s\n' "$output" | grep -Fq "$key"; then echo 'The installer printed the key'; exit 1; fi
           printf '::add-mask::%s\n' "$key"
           printf 'key=%s\n' "$key" >> "$GITHUB_OUTPUT"
           [ "$(hermitbox run --image alpine:3.22 -- echo hello)" = hello ]
