@@ -5,20 +5,28 @@
 /** Reads recorded fleet events for the project-scoped sandbox API. */
 import { sql } from 'drizzle-orm'
 import type { Db } from './database.ts'
-import { rows } from './sql.ts'
+import { rows, toDate } from './sql.ts'
 
-export const events = (
+export async function events(
   db: Db,
   sandbox: string,
   since?: string,
   after?: string,
-) =>
-  rows(
+) {
+  const page = await rows<{
+    id: string | number
+    at: string | Date
+    kind: string
+    epoch: string | number | null
+    data: unknown
+  }>(
     db,
     sql`
   SELECT id, at, kind, epoch, data FROM fleet_events WHERE workload = ${sandbox}
   ${since ? sql`AND at > ${since}::timestamptz` : sql``} ${after ? sql`AND id > ${after}::bigint` : sql``} ORDER BY id LIMIT 1000`,
   )
+  return page.map((row) => ({ ...row, at: toDate(row.at).toISOString() }))
+}
 
 const refusalClasses = new Set([
   'excluded',
@@ -56,7 +64,7 @@ export async function explanations(db: Db, sandbox: string) {
   )
   return recent.map(({ at, kind, data }) => {
     const explain = (reason: string, message: string) => ({
-      at: new Date(at).toISOString(),
+      at: toDate(at).toISOString(),
       reason,
       message,
     })
