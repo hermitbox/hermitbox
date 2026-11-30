@@ -475,7 +475,8 @@ epoch header (exact). The workload must exist (PUT first) and be stopped.
   given, before anything changes: `422 checksum_mismatch` leaves the data alone. It unpacks into a
   fresh directory beside the data: regular files and directories only (links, devices and the like
   are skipped and counted); no absolute paths or `..`; files opened with `O_NOFOLLOW`; modes masked
-  to 0755; owned by the workload's user; at most 256 GiB and 2 million entries; at most 1 MiB of
+  to 0755, and a directory's owner keeps full access, so a private (0700) directory stays private;
+  owned by the workload's user; at most 256 GiB and 2 million entries; at most 1 MiB of
   any member's long name, long link and PAX records, or of a skipped entry's data. Anything else is
   `422 invalid_archive`. An archive of several gzip members is read whole, as `gzip -d` reads it.
 - **From a snapshot** this node holds of the workload (`404 snapshot_not_found` otherwise), it
