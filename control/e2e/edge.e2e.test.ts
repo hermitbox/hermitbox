@@ -67,7 +67,12 @@ describe.skipIf(!ready)('edge through a real hermitboxd', () => {
           fetch(`http://127.0.0.1:${port('http:80')}/`, {
             headers: { host: `${made.id}.hermitbox.test` },
           }).then((r) => r.text())
-        expect((await call()).trim()).toBe('hello')
+        expect(
+          await until('HTTP server answers', async () => {
+            const text = (await call()).trim()
+            return text === 'hello' ? text : null
+          }),
+        ).toBe('hello')
         const command = Bun.spawn(
           ['bun', 'cli/src/main.ts', 'sandbox', 'sleep', made.id],
           {
@@ -180,7 +185,12 @@ describe.skipIf(!ready)('edge through a real hermitboxd', () => {
         await until('edge holds TLS', async () =>
           edge.table.held.get(`${made.id}:tls`),
         )
-        expect(await call()).toContain('s_server')
+        expect(
+          await until('TLS server answers', async () => {
+            const text = await call()
+            return text.includes('s_server') ? text : null
+          }),
+        ).toContain('s_server')
         await client.request<{ sandbox: SandboxView; tier?: string }>(
           `/v1/sandboxes/${encodeURIComponent(made.id)}/${'sleep'}`,
           'POST',
