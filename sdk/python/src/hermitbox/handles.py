@@ -65,6 +65,8 @@ class Sandbox:
     @property
     def guarantees(self):return {} if isinstance(self._view.guarantees,Unset) else self._view.guarantees.to_dict()
     @property
+    def backend(self):return None if isinstance(self._view.backend,Unset) else self._view.backend.to_dict()
+    @property
     def units(self):return None if isinstance(self._view.units,Unset) else self._view.units
     def prepare_preview(self,timeout=None):
         """Wait for the project's readiness check, then expose its port; `timeout` shortens the wait."""

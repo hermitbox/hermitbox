@@ -215,6 +215,8 @@ pub struct WorkloadReport {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) guarantees: Option<BTreeMap<super::Guarantee, bool>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) backend: Option<super::BackendView>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) metrics: Option<serde_json::Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) hostname_gateway: Option<GatewaySnapshot>,

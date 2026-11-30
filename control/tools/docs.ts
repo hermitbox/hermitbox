@@ -147,7 +147,7 @@ lines.push(
   '',
   'Creation accepts `container`, `gvisor`, `process`, `vm` or `wasm` isolation. Placement and template',
   'warming need a node that advertises the requested tier. Project usage counts all tiers in units.',
-  'Sandbox responses report the selected tier in `isolation`.',
+  'Sandbox responses report the selected tier in `isolation` and, once placed on a reporting node, its `backend` (`engine` and `rootless`).',
   '',
   'Container accepts host-permitted images. Process and wasm refuse images with a field-specific',
   '422 `invalid_request`. `packages` is an array of agentOS registry names, available only for wasm',

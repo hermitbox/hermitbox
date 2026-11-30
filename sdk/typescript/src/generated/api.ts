@@ -550,6 +550,11 @@ export interface components {
             /** Format: uri */
             webSocketUrl?: string;
         };
+        SandboxBackend: {
+            /** @enum {string} */
+            engine: "docker" | "podman" | "firecracker" | "process" | "agentos";
+            rootless: boolean;
+        };
         Sandbox: {
             templatePreview?: {
                 port: number;
@@ -557,6 +562,11 @@ export interface components {
             };
             guarantees?: {
                 [key: string]: boolean;
+            };
+            backend?: {
+                /** @enum {string} */
+                engine: "docker" | "podman" | "firecracker" | "process" | "agentos";
+                rootless: boolean;
             };
             name?: string;
             labels?: {

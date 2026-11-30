@@ -11,6 +11,7 @@ import { sql } from 'drizzle-orm'
 import type pg from 'pg'
 import nodeSchema from '../../openapi/node-reads.openapi.json'
 import { savedAddressNetwork } from './address-policy.ts'
+import { type BackendView, workloadBackend } from './backend.ts'
 import { type Db, type Queryable, UNIQUE_VIOLATION } from './database.ts'
 import { MINUTE_S, SECOND_MS } from './durations.ts'
 import { type Guarantee, workloadGuarantees } from './guarantees.ts'
@@ -65,6 +66,7 @@ export type SandboxState =
 export interface Sandbox {
   templatePreview?: SandboxSpec['templatePreview']
   guarantees?: Record<Guarantee, boolean>
+  backend?: BackendView
   name?: string
   labels?: Record<string, string>
   metadata?: Record<string, unknown>
@@ -344,6 +346,9 @@ export class Sandboxes {
     const files =
       row.handle &&
       this.engine.nodeAddress(row.handle)?.features?.includes('files')
+    const backend = observed
+      ? workloadBackend(observed.features, tier, observed.report?.backend)
+      : undefined
     return {
       name: row.spec.name,
       guarantees: workloadGuarantees(
@@ -351,6 +356,7 @@ export class Sandboxes {
         tier,
         observed?.report?.guarantees,
       ),
+      ...(backend ? { backend } : {}),
       labels: row.spec.labels,
       metadata: row.spec.metadata,
       templatePreview: row.spec.templatePreview,

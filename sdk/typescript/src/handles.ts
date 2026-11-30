@@ -164,6 +164,9 @@ export class Sandbox {
   get guarantees() {
     return this.view.guarantees
   }
+  get backend() {
+    return this.view.backend
+  }
   get units() {
     return this.view.units
   }

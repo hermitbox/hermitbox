@@ -54,6 +54,7 @@ export type {
   ExecRequest,
   MakeRequest,
   Sandbox as SandboxView,
+  SandboxBackend,
   Snapshot as SnapshotView,
 } from './transport.ts'
 export { HermitboxError } from './transport.ts'

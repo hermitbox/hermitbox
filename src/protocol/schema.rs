@@ -58,7 +58,7 @@ fn node_reads() -> Value {
 fn node_writes() -> Value {
     document("hermitboxd: what a node writes", Contract::Serialize, |g| {
         schemas!(g;
-            Guarantee, hermitbox_agent::auth::Claims, AgentTokenResponse, FileList, FileInfo, StoreLeaseIdentity, WorkloadView, ListResponse, StatsView, LogRecord, EnsureResponse, PowerResponse, FenceResponse,
+            BackendView, Guarantee, hermitbox_agent::auth::Claims, AgentTokenResponse, FileList, FileInfo, StoreLeaseIdentity, WorkloadView, ListResponse, StatsView, LogRecord, EnsureResponse, PowerResponse, FenceResponse,
             DeleteResponse, ExecResponse, ExecEvent, ExportResponse, RestoreResponse, SnapshotResponse, SnapshotList,
             SnapshotDeleteResponse, NodeHealth, NodeStatus, ErrorBody, EnrollRequest, HeartbeatRequest, RenewRequest,
         );
@@ -93,7 +93,9 @@ fn document(title: &str, contract: Contract, add: impl FnOnce(&mut SchemaGenerat
         "x-hermitbox-fleet": {"maxRequestBytes": crate::protocol::wire::FLEET_MAX_REQUEST_BYTES},
         "x-hermitbox-network": {"defaultPortRange": crate::protocol::DEFAULT_PORT_RANGE,
             "policyFeature": crate::protocol::NETWORK_POLICY_FEATURE},
-        "x-hermitbox-tiers": {"scopedFeatures": crate::protocol::TIER_SCOPED_FEATURES},
+        "x-hermitbox-tiers": {"scopedFeatures": crate::protocol::TIER_SCOPED_FEATURES,
+            "engineFeaturePrefix": crate::protocol::ENGINE_FEATURE_PREFIX,
+            "rootlessFeature": crate::protocol::ROOTLESS_FEATURE, "rootfulFeature": crate::protocol::ROOTFUL_FEATURE},
         "x-hermitbox-wasm": {"imageProblem": crate::protocol::WASM_IMAGE_PROBLEM, "portProblem": crate::protocol::WASM_PORT_PROBLEM, "maxPackages": crate::protocol::MAX_WASM_PACKAGES,
             "maxHttpFrameBytes":agentos_sidecar_client::wire::DEFAULT_MAX_FRAME_BYTES, "packageNamePattern": crate::protocol::PACKAGE_NAME_PATTERN},
         "x-hermitbox-process": {"imageProblem": crate::protocol::PROCESS_IMAGE_PROBLEM,

@@ -115,6 +115,7 @@ fn workload_reports(manager: &Manager) -> Vec<WorkloadReport> {
                     || browser
                     || (namespaced && tier == Isolation::Process.as_str()))
                 .then_some(v.guarantees),
+                backend: v.backend,
                 metrics: manager.cached_metrics(&v.id),
                 hostname_gateway: None,
                 agent: v.agent,

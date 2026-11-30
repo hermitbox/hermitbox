@@ -1043,6 +1043,9 @@
     "localForksFeature": "local-forks"
   },
   "x-hermitbox-tiers": {
+    "engineFeaturePrefix": "engine-",
+    "rootfulFeature": "rootful",
+    "rootlessFeature": "rootless",
     "scopedFeatures": [
       "network-policy",
       "egress-hostnames",
