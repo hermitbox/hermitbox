@@ -108,13 +108,17 @@ impl Manager {
                     .map(|(guarantee, _)| format!("tier-{tier}:{}", guarantee.feature())),
             );
             if let Some(backend) = self.tier_backend(tier) {
-                features.push(format!("tier-{tier}:engine-{}", backend.engine.as_str()));
+                features.push(format!(
+                    "tier-{tier}:{}{}",
+                    crate::protocol::ENGINE_FEATURE_PREFIX,
+                    backend.engine.as_str()
+                ));
                 features.push(format!(
                     "tier-{tier}:{}",
                     if backend.rootless {
-                        "rootless"
+                        crate::protocol::ROOTLESS_FEATURE
                     } else {
-                        "rootful"
+                        crate::protocol::ROOTFUL_FEATURE
                     }
                 ));
             }

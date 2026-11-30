@@ -13,6 +13,8 @@ import type { BackendEngine, BackendView } from './wire.ts'
 export type { BackendEngine, BackendView }
 export const BACKEND_ENGINES = contract.components.schemas.BackendEngine
   .enum as [BackendEngine, ...BackendEngine[]]
+const { engineFeaturePrefix, rootlessFeature, rootfulFeature } =
+  contract['x-hermitbox-tiers']
 
 /** The backend a node announces for `tier`, or undefined when engine or privilege mode is unannounced. */
 export function tierBackend(
@@ -21,11 +23,11 @@ export function tierBackend(
 ): BackendView | undefined {
   if (!features.includes(`tier-${tier}`)) return undefined
   const engine = BACKEND_ENGINES.find((name) =>
-    features.includes(`tier-${tier}:engine-${name}`),
+    features.includes(`tier-${tier}:${engineFeaturePrefix}${name}`),
   )
   if (!engine) return undefined
-  const rootless = features.includes(`tier-${tier}:rootless`)
-  const rootful = features.includes(`tier-${tier}:rootful`)
+  const rootless = features.includes(`tier-${tier}:${rootlessFeature}`)
+  const rootful = features.includes(`tier-${tier}:${rootfulFeature}`)
   if (rootless === rootful) return undefined
   return { engine, rootless }
 }
