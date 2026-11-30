@@ -22,6 +22,8 @@ trap cleanup EXIT HUP INT TERM
 installer=$!
 deadline=$(($(date +%s) + 180))
 until grep -q '"apiUrl"' "$HOME/install.log" && [ -x "$cli" ]; do
+  # Without a user unit the installer returns once its background supervisor is ready.
+  if ! kill -0 "$installer" 2>/dev/null && grep -q '"apiUrl"' "$HOME/install.log" && [ -x "$cli" ]; then break; fi
   if ! kill -0 "$installer" 2>/dev/null || [ "$(date +%s)" -ge "$deadline" ]; then
     echo 'Native user installation did not reach authenticated readiness; private account logs retained' >&2
     exit 1

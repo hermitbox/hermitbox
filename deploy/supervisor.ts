@@ -35,8 +35,10 @@ import {
   createPrivateFile,
   credentials,
   embedded,
+  HOST_PROBLEMS,
   IMAGE_NODE_CONFIG,
   privateLog,
+  publicOrigin,
   supervisedCommand,
   until,
 } from './image-state.ts'
@@ -51,29 +53,7 @@ async function serve() {
   const layout = await localLayout()
   const root = layout.root
   const publicPort = Number(process.env.PORT ?? 8080)
-  const origin =
-    process.env.HERMITBOX_PUBLIC_URL ??
-    process.env.RENDER_EXTERNAL_URL ??
-    (process.env.RAILWAY_PUBLIC_DOMAIN
-      ? `https://${process.env.RAILWAY_PUBLIC_DOMAIN}`
-      : undefined) ??
-    (process.env.FLY_APP_NAME
-      ? `https://${process.env.FLY_APP_NAME}.fly.dev`
-      : undefined) ??
-    (process.env.KOYEB_PUBLIC_DOMAIN
-      ? `https://${process.env.KOYEB_PUBLIC_DOMAIN}`
-      : undefined) ??
-    `http://127.0.0.1:${publicPort}`
-  const parsedOrigin = new URL(origin)
-  if (
-    !['http:', 'https:'].includes(parsedOrigin.protocol) ||
-    parsedOrigin.pathname !== '/' ||
-    parsedOrigin.search ||
-    parsedOrigin.hash ||
-    parsedOrigin.username ||
-    parsedOrigin.password
-  )
-    throw new Error('HERMITBOX_PUBLIC_URL must be an HTTP origin')
+  const origin = publicOrigin(process.env, publicPort)
   startupStage = 'credentials'
   const values = await credentials(root),
     children: Bun.Subprocess[] = []
@@ -336,6 +316,25 @@ control_ips = ["127.0.0.1"]
   }
   edge.agents.useControl(control.apiUrl)
   const probe = await hostProbe(layout.hermitboxd, process.env, nodeConfig)
+  // The address and the first key are in the log before /healthz first answers, so a
+  // platform that waits for health finds them there.
+  if (!layout.local)
+    console.log(
+      JSON.stringify({
+        apiUrl: origin,
+        tiers: servedTiers,
+        capabilities: capabilitySummary(probe),
+      }),
+    )
+  const printed = join(layout.private, 'key-printed')
+  if (
+    !layout.local &&
+    !process.env.HERMITBOX_BOOTSTRAP_API_KEY &&
+    !existsSync(printed)
+  ) {
+    createPrivateFile(printed, 'printed\n')
+    console.log(JSON.stringify({ apiUrl: origin, apiKey: values.key }))
+  }
   startupStage = 'gateway'
   const gateway = await front({
     host: layout.host,
@@ -387,23 +386,6 @@ control_ips = ["127.0.0.1"]
       { url: origin, key: values.key },
       process.env.HERMITBOX_CLIENT_CONFIG,
     )
-  if (!layout.local)
-    console.log(
-      JSON.stringify({
-        apiUrl: origin,
-        tiers: servedTiers,
-        capabilities: capabilitySummary(probe),
-      }),
-    )
-  const printed = join(layout.private, 'key-printed')
-  if (
-    !layout.local &&
-    !process.env.HERMITBOX_BOOTSTRAP_API_KEY &&
-    !existsSync(printed)
-  ) {
-    createPrivateFile(printed, 'printed\n')
-    console.log(JSON.stringify({ apiUrl: origin, apiKey: values.key }))
-  }
 }
 if (process.argv.length > 2) {
   const child = Bun.spawn(
@@ -443,6 +425,10 @@ await serve().catch(async (error: unknown) => {
       error: 'startup_failed',
       stage: startupStage,
       ...(/^[A-Z][A-Z0-9_]{0,47}$/.test(code) ? { code } : {}),
+      // A host problem the image names itself says what to change; other messages stay private.
+      ...(HOST_PROBLEMS.includes(code) && error instanceof Error
+        ? { message: error.message }
+        : {}),
     }),
   )
   process.exit(1)

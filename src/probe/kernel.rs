@@ -51,8 +51,24 @@ pub(super) fn read(root: &Path) -> Report {
 }
 
 fn cgroup(root: &Path) -> Capability {
+    let unified = root.join("sys/fs/cgroup/cgroup.controllers");
+    if !unified.exists() {
+        return Capability::new(
+            State::Off,
+            format!(
+                "{} is absent: cgroup v2 isn't mounted at {}",
+                unified.display(),
+                root.join("sys/fs/cgroup").display()
+            ),
+            "Run on a host that mounts cgroup v2 alone at /sys/fs/cgroup \
+             (systemd.unified_cgroup_hierarchy=1 on older systemd)",
+        );
+    }
     let result = (|| -> std::io::Result<String> {
-        let membership = fs::read_to_string(root.join("proc/self/cgroup"))?;
+        let path = root.join("proc/self/cgroup");
+        let membership = fs::read_to_string(&path).map_err(|error| {
+            std::io::Error::new(error.kind(), format!("{}: {error}", path.display()))
+        })?;
         let relative = membership
             .lines()
             .find_map(|line| line.strip_prefix("0::"))
@@ -68,7 +84,10 @@ fn cgroup(root: &Path) -> Capability {
         let directory = root
             .join("sys/fs/cgroup")
             .join(relative.trim_start_matches('/'));
-        let controllers = fs::read_to_string(directory.join("cgroup.controllers"))?;
+        let file = directory.join("cgroup.controllers");
+        let controllers = fs::read_to_string(&file).map_err(|error| {
+            std::io::Error::new(error.kind(), format!("{}: {error}", file.display()))
+        })?;
         Ok(format!("{}: {}", directory.display(), controllers.trim()))
     })();
     match result {
@@ -188,6 +207,32 @@ mod tests {
         fs::create_dir_all(root.path().join("proc/self")).unwrap();
         fs::create_dir_all(root.path().join("sys/fs/cgroup/user.slice")).unwrap();
         fs::write(root.path().join("proc/self/cgroup"), "0::/user.slice\n").unwrap();
+        // Without cgroup v2 at /sys/fs/cgroup the evidence names the file it looked for.
+        let missing = cgroup(root.path());
+        assert_eq!(missing.state, State::Off);
+        assert!(
+            missing.evidence.contains(
+                &root
+                    .path()
+                    .join("sys/fs/cgroup/cgroup.controllers")
+                    .display()
+                    .to_string()
+            ),
+            "{}",
+            missing.evidence
+        );
+        assert!(missing.action.contains("cgroup v2"), "{}", missing.action);
+        fs::write(
+            root.path().join("sys/fs/cgroup/cgroup.controllers"),
+            "memory pids\n",
+        )
+        .unwrap();
+        let unread = cgroup(root.path());
+        assert!(
+            unread.evidence.contains("user.slice/cgroup.controllers"),
+            "{}",
+            unread.evidence
+        );
         fs::write(
             root.path()
                 .join("sys/fs/cgroup/user.slice/cgroup.controllers"),

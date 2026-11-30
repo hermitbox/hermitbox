@@ -131,20 +131,21 @@ export function userPaths(
     env[name] && isAbsolute(env[name] as string)
       ? (env[name] as string)
       : join(home, fallback)
-  const runtime = base('XDG_RUNTIME_DIR', '.cache/hermitbox-runtime')
-  const inHome = relative(home, runtime)
+  const runtimeBase = base('XDG_RUNTIME_DIR', '.cache/hermitbox-runtime')
+  const inHome = relative(home, runtimeBase)
+  const runtime = join(
+    inHome === '..' || inHome.startsWith(`..${sep}`) || isAbsolute(inHome)
+      ? join(home, '.cache/hermitbox-runtime')
+      : runtimeBase,
+    'hermitbox',
+  )
   const paths = {
     home,
     data: join(base('XDG_DATA_HOME', '.local/share'), 'hermitbox'),
     config: join(base('XDG_CONFIG_HOME', '.config'), 'hermitbox'),
     state: join(base('XDG_STATE_HOME', '.local/state'), 'hermitbox'),
     cache: join(base('XDG_CACHE_HOME', '.cache'), 'hermitbox'),
-    runtime: join(
-      inHome === '..' || inHome.startsWith(`..${sep}`) || isAbsolute(inHome)
-        ? join(home, '.cache/hermitbox-runtime')
-        : runtime,
-      'hermitbox',
-    ),
+    runtime,
     cli: join(home, '.local/bin/hermitbox'),
     bootstrap: join(home, '.local/share/hermitbox-cli'),
     unit: join(
@@ -152,7 +153,8 @@ export function userPaths(
       'systemd/user/hermitbox.service',
     ),
     client: clientConfigPath(env, home),
-    operation: join(home, '.hermitbox-operation.sqlite'),
+    // The lifecycle lock is runtime state, so it lives in the XDG runtime directory.
+    operation: join(runtime, 'operation.sqlite'),
   }
   for (const path of Object.values(paths)) ownedPath(path, home)
   return paths

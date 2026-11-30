@@ -67,7 +67,8 @@ export function edgeConfig(
       agentTlsKey: env.HERMITBOX_EDGE_AGENT_TLS_KEY,
       tracesEndpoint: tracesEndpoint(env),
       control: env.HERMITBOX_CONTROL_URL ?? 'http://127.0.0.1:8082',
-      publicOrigin: env.HERMITBOX_PUBLIC_URL,
+      // Empty, as a platform's form can leave it, is unset.
+      publicOrigin: env.HERMITBOX_PUBLIC_URL?.trim() || undefined,
       managedApiTls: env.HERMITBOX_MANAGED_API_TLS === '1',
       token: env.HERMITBOX_EDGE_TOKEN,
       id: env.HERMITBOX_EDGE_ID ?? hostname(),

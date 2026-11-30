@@ -41,13 +41,59 @@ function serviceIds() {
   return embeddedUser()
 }
 const secret = () => randomBytes(32).toString('hex')
+/** The startup failures whose messages the image writes itself, naming only paths, IDs and the
+ * setting to change, so its log may show them. */
+export const HOST_PROBLEMS = ['UNSAFE_STATE', 'INVALID_PUBLIC_URL']
+/** The address callers reach the image at: `HERMITBOX_PUBLIC_URL`, else the one the platform
+ * names, else loopback. A variable set but empty, as a platform's form leaves one, is unset. */
+export function publicOrigin(env: NodeJS.ProcessEnv, port: number) {
+  const set = (name: string) => env[name]?.trim() || undefined
+  const origin =
+    set('HERMITBOX_PUBLIC_URL') ??
+    set('RENDER_EXTERNAL_URL') ??
+    (set('RAILWAY_PUBLIC_DOMAIN')
+      ? `https://${set('RAILWAY_PUBLIC_DOMAIN')}`
+      : undefined) ??
+    (set('FLY_APP_NAME')
+      ? `https://${set('FLY_APP_NAME')}.fly.dev`
+      : undefined) ??
+    (set('KOYEB_PUBLIC_DOMAIN')
+      ? `https://${set('KOYEB_PUBLIC_DOMAIN')}`
+      : undefined) ??
+    `http://127.0.0.1:${port}`
+  const parsed = URL.parse(origin)
+  if (
+    !parsed ||
+    !['http:', 'https:'].includes(parsed.protocol) ||
+    parsed.pathname !== '/' ||
+    parsed.search ||
+    parsed.hash ||
+    parsed.username ||
+    parsed.password
+  )
+    throw Object.assign(
+      new Error(
+        `HERMITBOX_PUBLIC_URL must be an HTTP origin such as https://sandboxes.example.com, with no path, query or credentials`,
+      ),
+      { code: 'INVALID_PUBLIC_URL' },
+    )
+  return origin
+}
 export async function credentials(root: string) {
   mkdirSync(root, { recursive: true, mode: 0o711 })
   const rootInfo = lstatSync(root)
-  if (!rootInfo.isDirectory() || rootInfo.uid !== process.getuid?.())
-    throw Object.assign(new Error('Unsafe state directory'), {
-      code: 'UNSAFE_STATE',
-    })
+  if (!rootInfo.isDirectory())
+    throw Object.assign(
+      new Error(`Unsafe state directory: ${root} is not a directory`),
+      { code: 'UNSAFE_STATE' },
+    )
+  if (rootInfo.uid !== process.getuid?.())
+    throw Object.assign(
+      new Error(
+        `Unsafe state directory: ${root} belongs to uid ${rootInfo.uid}, and this runs as uid ${process.getuid?.()}. Run the image as uid ${rootInfo.uid} (docker run --user ${rootInfo.uid}), or give the volume to uid ${process.getuid?.()} (chown -R ${process.getuid?.()} on it)`,
+      ),
+      { code: 'UNSAFE_STATE' },
+    )
   chmodSync(
     root,
     process.env.HERMITBOX_LOCAL_PRESET && process.getuid?.() !== 0

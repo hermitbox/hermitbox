@@ -87,13 +87,18 @@ pub(crate) async fn create_with_reasons(config: &Config) -> anyhow::Result<Const
 
 /// Read configured prerequisites without attaching kernel programs or starting compute.
 pub async fn availability(config: &Config) -> BTreeMap<&'static str, Option<String>> {
-    availability_with_kernel_policy(config, None).await
+    availability_with_kernel_policy(config, None)
+        .await
+        .into_iter()
+        .map(|(tier, off)| (tier, off.map(|off| off.evidence)))
+        .collect()
 }
 
+/// Each tier that is off, with why and what would turn it on.
 pub(crate) async fn availability_with_kernel_policy(
     config: &Config,
     kernel_policy: Option<bool>,
-) -> BTreeMap<&'static str, Option<String>> {
+) -> BTreeMap<&'static str, Option<Capability>> {
     let mut available = host_availability(config).await;
     if available["process"].is_none()
         && let Err(reason) = super::agent_metadata::require_configured_process_agent(
@@ -102,22 +107,109 @@ pub(crate) async fn availability_with_kernel_policy(
         )
         .await
     {
-        available.insert("process", Some(reason.into()));
+        available.insert(
+            "process",
+            Some(Capability::new(
+                State::Off,
+                reason,
+                "Run hermitbox upgrade, or the one-line installer again, so the process agent \
+                 matches this hermitboxd",
+            )),
+        );
     }
     available
 }
 
-async fn host_availability(
-    config: &Config,
-) -> std::collections::BTreeMap<&'static str, Option<String>> {
+/// Whether this process runs inside a container: the files and variable container engines and
+/// systemd-nspawn leave (Docker's `/.dockerenv`, Podman's `/run/.containerenv`, systemd's
+/// `/run/systemd/container` and `$container`), as `deploy/host-context.ts` reads them.
+fn inside_container() -> bool {
+    [
+        "/.dockerenv",
+        "/run/.containerenv",
+        "/run/systemd/container",
+    ]
+    .iter()
+    .any(|path| std::path::Path::new(path).exists())
+        || std::env::var_os("container").is_some()
+}
+
+/// Why the container engine is off, and what turns it on. The installers turn it off only inside
+/// a container (`deploy/supervisor.ts`): an engine reached from there starts its containers beside
+/// this one, where this container's sandbox data isn't.
+fn engine_off(problem: Option<String>) -> Capability {
+    const ENGINE: &str = "Start a Docker-compatible engine this user can reach: rootless Docker or \
+                          Podman as this user, or Docker as root with the server preset";
+    match problem {
+        Some(problem) => Capability::new(State::Off, problem, ENGINE),
+        None if inside_container() => Capability::new(
+            State::Off,
+            "off inside a container: an engine reached from here runs its containers outside \
+             this one, without its sandboxes' data",
+            "Run Hermitbox on the engine's own host: there the user preset uses this user's \
+             rootless Docker or Podman, and the server preset installs Docker as root",
+        ),
+        None => Capability::new(
+            State::Off,
+            "this node's configuration turns the container engine off",
+            "Set enabled = true under [docker] in hermitboxd.toml",
+        ),
+    }
+}
+
+/// Why the vm tier is off and what turns it on. Root's VM authority is the separate worker's, so
+/// root asks the worker; this daemon may not see `/dev/kvm` itself (the server unit's
+/// `PrivateDevices=yes`). An ordinary user's own backend needs KVM first.
+fn vm_off(config: &Config) -> Option<Capability> {
+    if !matches!(config.runtime, RuntimeKind::Auto | RuntimeKind::Vm) {
+        return Some(selected_elsewhere());
+    }
+    if rustix::process::geteuid().is_root() {
+        let problem = super::vm::worker::frontend::Frontend::available(&config.state_dir)
+            .err()?
+            .to_string();
+        return Some(Capability::new(
+            State::Off,
+            problem,
+            format!(
+                "Run systemctl status {}: the worker serves the vm tier where the host has KVM",
+                super::vm::worker::frontend::WORKER_UNIT
+            ),
+        ));
+    }
+    if let Err(problem) = super::vm::instance::VmRuntime::kvm() {
+        return Some(Capability::new(
+            State::Off,
+            problem.to_string(),
+            if cfg!(target_arch = "x86_64") {
+                "Run on a host with KVM, and give this user read and write access to /dev/kvm \
+                 (usually its kvm group)"
+            } else {
+                "Run the vm tier on an x86_64 host with KVM"
+            },
+        ));
+    }
+    let problem = super::vm::policy::settings(config).err()?.to_string();
+    Some(Capability::new(
+        State::Off,
+        problem,
+        "Run the one-line installer again, which installs the signed VM bundle",
+    ))
+}
+
+fn selected_elsewhere() -> Capability {
+    Capability::new(
+        State::Off,
+        "configuration selects another tier",
+        "Set runtime = auto",
+    )
+}
+
+async fn host_availability(config: &Config) -> BTreeMap<&'static str, Option<Capability>> {
     let process = if matches!(config.runtime, RuntimeKind::Auto | RuntimeKind::Process) {
         process_available(None)
     } else {
-        Capability::new(
-            State::Off,
-            "configuration selects another tier",
-            "Set runtime = auto",
-        )
+        selected_elsewhere()
     };
     let docker = async {
         let socket = super::engine::socket(&config.docker).await?;
@@ -130,52 +222,54 @@ async fn host_availability(
             })?
     };
     let engine = if !matches!(config.runtime, RuntimeKind::Auto | RuntimeKind::Container) {
-        Err("configuration selects another tier".to_string())
+        Err(selected_elsewhere())
     } else if !config.docker.enabled {
-        Err("disabled by this host preset; use the server preset for host engine access".into())
+        Err(engine_off(None))
     } else {
-        docker.await.map_err(|error| error.to_string())
+        docker
+            .await
+            .map_err(|error| engine_off(Some(error.to_string())))
     };
-    let container = engine.as_ref().map_or_else(
-        |error| Some(error.clone()),
-        |info| info.container_policy_problem.clone(),
-    );
+    let container = match &engine {
+        Err(off) => Some(off.clone()),
+        Ok(info) => info.container_policy_problem.clone().map(|problem| {
+            Capability::new(
+                State::Off,
+                problem,
+                "Select a supported Docker engine with docker.socket",
+            )
+        }),
+    };
     // gVisor is the container backend with another engine runtime, so it needs that tier first.
     let gvisor = if config.runtime != RuntimeKind::Auto {
-        Some("configuration selects another tier".into())
+        Some(selected_elsewhere())
     } else {
-        container
-            .clone()
-            .or_else(|| engine.as_ref().ok().and_then(super::docker::gvisor_problem))
+        container.clone().or_else(|| {
+            engine
+                .as_ref()
+                .ok()
+                .and_then(super::docker::gvisor_problem)
+                .map(|problem| {
+                    Capability::new(
+                        State::Off,
+                        problem,
+                        "Install gVisor's runsc and register it with the engine (runsc install), \
+                         or install Hermitbox as root with the server preset, which adds it",
+                    )
+                })
+        })
     };
-    std::collections::BTreeMap::from([
+    let wasm = if matches!(config.runtime, RuntimeKind::Auto | RuntimeKind::Wasm) {
+        Some(wasm_available(&config.wasm)).filter(|wasm| wasm.state != State::On)
+    } else {
+        Some(selected_elsewhere())
+    };
+    BTreeMap::from([
         ("container", container),
         (crate::protocol::Isolation::Gvisor.as_str(), gvisor),
-        (
-            "process",
-            (process.state != State::On).then_some(process.evidence),
-        ),
-        ("vm", {
-            if !matches!(config.runtime, RuntimeKind::Auto | RuntimeKind::Vm) {
-                Some("configuration selects another tier".into())
-            } else if rustix::process::geteuid().is_root() {
-                super::vm::worker::frontend::Frontend::available(&config.state_dir)
-                    .err()
-                    .map(|problem| problem.to_string())
-            } else {
-                super::vm::policy::settings(config)
-                    .err()
-                    .map(|problem| problem.to_string())
-            }
-        }),
-        ("wasm", {
-            if matches!(config.runtime, RuntimeKind::Auto | RuntimeKind::Wasm) {
-                let wasm = wasm_available(&config.wasm);
-                (wasm.state != State::On).then_some(wasm.evidence)
-            } else {
-                Some("configuration selects another tier".into())
-            }
-        }),
+        ("process", (process.state != State::On).then_some(process)),
+        ("vm", vm_off(config)),
+        ("wasm", wasm),
     ])
 }
 
@@ -195,7 +289,11 @@ async fn auto(config: &Config) -> anyhow::Result<Construction> {
     let config = &selected;
     // Keep process journals available for existing lifecycle operations when the installed
     // supervisor cannot start new compute. Its runtime reports that admission failure in info().
-    let mut available = host_availability(config).await;
+    let mut available: BTreeMap<_, _> = host_availability(config)
+        .await
+        .into_iter()
+        .map(|(tier, off)| (tier, off.map(|off| off.evidence)))
+        .collect();
     if let Some(reason) = engine_error {
         available.insert("container", Some(reason));
     }
@@ -331,6 +429,50 @@ mod tests {
     };
     use hermitbox_agent::process_environment::{UNSUPPORTED, VERSION};
     use std::{fs, os::unix::fs::PermissionsExt, path::Path};
+
+    #[test]
+    fn a_turned_off_engine_says_why_and_names_a_host_it_can_use() {
+        let off = engine_off(None);
+        assert_eq!(off.state, State::Off);
+        if inside_container() {
+            assert!(
+                off.evidence.contains("inside a container"),
+                "{}",
+                off.evidence
+            );
+            assert!(off.action.contains("engine's own host"), "{}", off.action);
+        } else {
+            assert!(off.action.contains("[docker]"), "{}", off.action);
+        }
+        let failed = engine_off(Some("/run/docker.sock: Permission denied".into()));
+        assert_eq!(failed.evidence, "/run/docker.sock: Permission denied");
+        assert!(failed.action.contains("rootless"), "{}", failed.action);
+    }
+
+    #[test]
+    fn an_unavailable_runtime_says_only_its_own_reason() {
+        assert_eq!(
+            RuntimeError::Unavailable("VM requires working /dev/kvm: absent".into()).to_string(),
+            "VM requires working /dev/kvm: absent"
+        );
+    }
+
+    #[test]
+    fn a_vm_tier_without_kvm_names_kvm_access() {
+        let mut config: Config =
+            toml::from_str("deployment_id = \"vm-off\"\n[api]\nlisten = \"127.0.0.1:0\"\n")
+                .unwrap();
+        config.runtime = RuntimeKind::Auto;
+        // Root asks the VM worker, never this daemon's own /dev/kvm.
+        if rustix::process::geteuid().is_root()
+            || super::super::vm::instance::VmRuntime::kvm().is_ok()
+        {
+            return;
+        }
+        let off = vm_off(&config).expect("no KVM leaves the vm tier off");
+        assert!(off.action.contains("KVM"), "{}", off.action);
+        assert!(!off.evidence.starts_with("container"), "{}", off.evidence);
+    }
 
     #[tokio::test]
     async fn configured_process_availability_refuses_legacy_agent() {

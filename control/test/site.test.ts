@@ -156,6 +156,13 @@ test('a twin without its own title opens with the page title and description', (
   )
   expect(titled('## Install', 'Hermitbox')).toBe('# Hermitbox\n\n## Install')
   expect(titled('# Install\n\nBody.', 'Other')).toBe('# Install\n\nBody.')
+  // A licence comment before the page's own title neither hides it nor repeats it.
+  // REUSE-IgnoreStart
+  const licence = '<!-- SPDX-License-Identifier: AGPL-3.0-only -->'
+  // REUSE-IgnoreEnd
+  expect(titled(`${licence}\n# Install\n\nBody.`, 'Install', 'Body.')).toBe(
+    '# Install\n\nBody.',
+  )
 })
 
 test('a task page with steps needs an agent prompt, named in the failure', () => {

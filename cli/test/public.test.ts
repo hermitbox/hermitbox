@@ -137,6 +137,47 @@ describe.skipIf(!hasDatabase)('public CLI', () => {
       await ctx.close()
     }
   })
+  test('records print bare, lists as arrays, and a second rm succeeds', async () => {
+    const ctx = await publicContext()
+    const server = Bun.serve({
+      hostname: '127.0.0.1',
+      port: 0,
+      fetch: ctx.app.fetch,
+    })
+    const invoke = async (args: string[]) => {
+      const child = Bun.spawn(['bun', 'cli/src/main.ts', 'sandbox', ...args], {
+        env: {
+          ...process.env,
+          HERMITBOX_API_URL: server.url.toString(),
+          HERMITBOX_API_KEY: ctx.credential.key,
+        },
+        stdout: 'pipe',
+        stderr: 'pipe',
+      })
+      const [stdout, stderr, code] = await Promise.all([
+        new Response(child.stdout).text(),
+        new Response(child.stderr).text(),
+        child.exited,
+      ])
+      expect({ args, code, stderr }).toEqual({ args, code: 0, stderr: '' })
+      return JSON.parse(stdout)
+    }
+    try {
+      const made = await invoke(['create', '--image', 'alpine:3.22'])
+      const id = made.id as string
+      for (const verb of ['get', 'sleep', 'wake', 'stop', 'start'])
+        expect(await invoke([verb, id])).toMatchObject({ id })
+      const listed = await invoke(['ls'])
+      expect(Array.isArray(listed)).toBe(true)
+      expect(listed).toEqual([expect.objectContaining({ id })])
+      expect(Array.isArray(await invoke(['endpoints', id]))).toBe(true)
+      expect(await invoke(['rm', id])).toEqual({ existed: true })
+      expect(await invoke(['rm', id])).toEqual({ existed: false })
+    } finally {
+      server.stop(true)
+      await ctx.close()
+    }
+  })
   test('run prints output, returns command status and deletes its sandbox', async () => {
     const ctx = await publicContext()
     const server = Bun.serve({

@@ -10,7 +10,11 @@ import { MINUTE_MS, SECOND_MS } from '../../control/src/durations.ts'
 import { HERMITBOX_VERSION } from '../../control/src/generated/release.ts'
 import { createPrivateFile } from '../../deploy/image-state.ts'
 import { processStart } from '../../deploy/supervisor-process.ts'
-import { stopLocal } from '../src/up-local-process.ts'
+import {
+  backgroundLog,
+  launchBackground,
+  stopLocal,
+} from '../src/up-local-process.ts'
 import {
   type LocalInstallation,
   readInstallation,
@@ -224,6 +228,51 @@ test('a clean service process restores the selected engine from its private inst
     expect(output).toBe('selected-engine')
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()))
+    rmSync(home, { recursive: true, force: true })
+  }
+})
+
+test('a background supervisor runs in a session of its own and outlives its launcher', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'hermitbox-background-'))
+  const installation = record(home)
+  try {
+    for (const path of [
+      installation.paths.config,
+      installation.paths.runtime,
+      join(installation.bundle, 'bin'),
+    ])
+      mkdirSync(path, { recursive: true, mode: 0o700 })
+    // The bundle's flock is the first program the supervisor command runs.
+    fs.writeFileSync(
+      join(installation.bundle, 'bin/flock'),
+      `#!/bin/sh\necho started\nexec sleep ${MINUTE_MS / SECOND_MS}\n`,
+      { mode: 0o700 },
+    )
+    const child = launchBackground(installation)
+    const pid = child.pid as number
+    try {
+      const deadline = performance.now() + 5 * SECOND_MS
+      while (
+        !fs
+          .readFileSync(backgroundLog(installation), 'utf8')
+          .includes('started')
+      ) {
+        expect(performance.now()).toBeLessThan(deadline)
+        await Bun.sleep(10)
+      }
+      // proc_pid_stat(5): the session ID is the sixth field, after the parenthesised name.
+      const session = (id: number | string) =>
+        fs
+          .readFileSync(`/proc/${id}/stat`, 'utf8')
+          .split(') ')[1]
+          ?.split(' ')[3]
+      expect(session(pid)).toBe(String(pid))
+      expect(session('self')).not.toBe(String(pid))
+      expect(fs.statSync(backgroundLog(installation)).mode & 0o777).toBe(0o600)
+    } finally {
+      process.kill(pid, 'SIGKILL')
+    }
+  } finally {
     rmSync(home, { recursive: true, force: true })
   }
 })

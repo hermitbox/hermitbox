@@ -12,8 +12,8 @@ agent: >-
 # Install Hermitbox
 
 Install and start Hermitbox with one command on Linux (`x86_64` or `aarch64`), as your own user,
-with no root and no Docker. The installer asks nothing, prints the API URL and key, and saves them
-privately.
+with no root and no Docker. The installer asks nothing, prints the API URL, and saves it and the
+key privately. `hermitbox config key` prints the key.
 
 ```sh
 curl -fsSL https://hbx.sh | sh
@@ -58,8 +58,9 @@ preset selects and reports Wasm instead. Hermitbox refuses any unsupported backe
 name.
 
 When systemd user services and linger are available, Hermitbox installs and starts
-`~/.config/systemd/user/hermitbox.service`. Otherwise it stays in the foreground and prints how
-to keep it running after logout. In a second terminal, run `~/.local/bin/hermitbox run -- echo hello`.
+`~/.config/systemd/user/hermitbox.service`. Otherwise it runs in the background, in a session of
+its own, and keeps running after you log out. After the machine restarts, run `hermitbox up` to
+start it again. Its output is in `~/.config/hermitbox/supervisor.log`.
 
 New POSIX shells find `hermitbox` through a managed `PATH` block. Read-only, unsafe or symlinked
 shell profiles stay untouched. The absolute path works in the current shell.
@@ -69,8 +70,8 @@ whether the managed service supports [process memory and CPU limits](../referenc
 
 ### Upgrade or remove
 
-- `hermitbox upgrade` authenticates the latest release and keeps state and credentials. Under
-  foreground supervision it stays attached to the upgraded service. Deployment requirements stay
+- `hermitbox upgrade` authenticates the latest release and keeps state and credentials.
+  Deployment requirements stay
   in place across user-manager restarts and upgrades. A backend change needs an explicit data
   migration.
 - `hermitbox down` stops the service and its retained compute, and keeps data.

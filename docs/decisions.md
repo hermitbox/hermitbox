@@ -169,12 +169,17 @@ Each line records one choice Hermitbox has made and why. A change that makes a n
 - A host bundle carries its programs' runtime libraries and loader, so neither host glibc age nor a different C library becomes an installation step.
 - Bundles are authenticated with the release keys and staged privately before activation; archive links and special file modes are refused even after verification.
 - An upgrade is authenticated before services stop, keeps previous bundle directories for running agents, and refuses a PostgreSQL major-version change.
-- The first API key is printed once. A first-key marker is claimed atomically before it is shown, and a later run prints a reference to the key instead.
+- The installers never print the API key, so a log of their output never holds one: it is saved in the private client file, and `hermitbox config key` prints it. The release image, whose log is the only way out of a container, prints its first key once, before `/healthz` first answers, unless `HERMITBOX_BOOTSTRAP_API_KEY` supplies it. A first-key marker is claimed atomically before it is shown.
+- Without a systemd user unit, the user preset's supervisor runs in a session of its own and `hermitbox up` returns, so the one command ends and logging out leaves it running; `hermitbox up` starts it again after a restart. The container preset stays in the foreground, as a container's main process.
+- The user preset's lifecycle lock is runtime state, in its XDG runtime directory, and a purge removes it with that directory.
+- The release image reads an empty public-address variable as unset, and names in its startup failure line the uid that owns a state directory it can't use and what to run instead.
 - The server preset keeps workloads on Docker with private network, private PIDs, and memory and CPU limits as its floor, and installs gVisor itself from the pinned release.
 - Under Ubuntu's unprivileged user-namespace restriction, the server preset loads the AppArmor profile the namespaced tiers need and widens the daemon's unit to exactly those namespaces, rather than adding a privileged helper.
 - The release image bundles control, edge, node, agent, a Debian userland, Node, Python and build tools. Embedded Postgres and S3 listen on loopback, and external database and S3 settings override them. The image uses one state volume and serves the API and agent traffic on one HTTP front, leaving TLS to the platform.
 - Each hosting platform gets a deployment shape that keeps state: a Render Blueprint, a Fly configuration, Railway and Coolify templates, Koyeb service fields, and cloud-init for a DigitalOcean machine, because App Platform has no persistent volume. A platform-supplied bootstrap key (`HERMITBOX_BOOTSTRAP_API_KEY`) is used without being stored or logged.
 - `install.sh` takes HOME from the account's passwd entry when started without one, as cloud-init and other system services start it.
+- Each tier that is off carries the action its own cause needs (`runtime/configured.rs`): an engine turned off inside a container names the engine's host, a missing `/dev/kvm` names KVM access, runsc names `runsc install`. An evidence line names the path it read, and an engine socket that refuses this user names its mode and group.
+- `hermitbox up --check` for the user and container presets lists what those presets install under their own paths; the server's root-only units, environments and volumes are the server preset's plan alone.
 
 ## Releases and CI
 
@@ -233,6 +238,9 @@ Each line records one choice Hermitbox has made and why. A change that makes a n
 - Integrations with Rivet, sandbox-agent, celld and OpenOrange are separate packages that talk to Hermitbox over its public API and never bundle the other project's code.
 - The GitHub Action is a thin shell over the CLI; an empty image input selects the default tier.
 - Coding agents install in the user's sandbox from pinned upstream packages; Hermitbox ships the recipes and no agent binaries.
+- The CLI prints a record bare and a list as a JSON array, for every verb, so each output reads the same way. `sandbox rm` deletes by ID without reading the record first, so a second `rm` prints `{"existed": false}` and succeeds, as the API answers.
+- `hermitbox fork` copies the source's labels and idle time and adds no setting of its own: a fork is a copy.
+- The docs install the SDKs from the release's assets, at the release's version, which `scripts/version-only.py` raises with every release: the `hermitbox` names on npm and PyPI hold placeholders, not the SDKs.
 
 ## Third-party software and licences
 

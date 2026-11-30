@@ -37,7 +37,7 @@ import {
   withServerRelease,
 } from './up-assets.ts'
 import { configurations } from './up-config.ts'
-import { readEnvironment, writeChanged, writeEnvironment } from './up-files.ts'
+import { readEnvironment, writeChanged } from './up-files.ts'
 import { checkHostRuntime, configureHostRuntime } from './up-host.ts'
 import { imageChoice, upImage } from './up-image.ts'
 import {
@@ -462,11 +462,6 @@ export async function up(args: string[]) {
       () => apiTlsReady(domain, pebble?.root),
       `HTTPS for ${domain}; check its public DNS and TCP 443 and the ${API_TLS_UNIT} journal`,
     )
-  const firstKey = !control.HERMITBOX_BOOTSTRAP_PRINTED
-  if (firstKey) {
-    control.HERMITBOX_BOOTSTRAP_PRINTED = '1'
-    writeEnvironment('/etc/hermitbox/control.env', control)
-  }
   const report = {
     version: HERMITBOX_VERSION,
     domain,
@@ -495,11 +490,8 @@ export async function up(args: string[]) {
   })
   console.log(JSON.stringify({ ...report, credentialPath }, null, 2))
   console.log(`export HERMITBOX_API_URL=${report.api}`)
-  console.log(
-    firstKey
-      ? `export HERMITBOX_API_KEY=${control.HERMITBOX_BOOTSTRAP_API_KEY}`
-      : 'export HERMITBOX_API_KEY=$(hermitbox config key)',
-  )
+  // The key stays in the private credential file; output that a log keeps never carries it.
+  console.log('export HERMITBOX_API_KEY=$(hermitbox config key)')
   console.log(`export HERMITBOX_PUBLIC_DOMAIN=${domain}`)
   console.log('hermitbox run --image alpine:3.22 -- echo hello')
 }

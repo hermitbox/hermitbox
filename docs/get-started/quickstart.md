@@ -23,9 +23,9 @@ Run the installer as your own user. Linux (`x86_64` or `aarch64`), no root, no D
 curl -fsSL https://hbx.sh | sh
 ```
 
-The installer starts Hermitbox and prints a JSON summary. `apiUrl` is your API URL, and `apiKey`
-is your key, printed on the first install only. Both are also saved privately for the CLI and
-`hermitbox mcp`.
+The installer starts Hermitbox and prints a JSON summary. `apiUrl` is your API URL. The URL and
+your key are saved privately for the CLI and `hermitbox mcp`, and `hermitbox config key` prints
+the key.
 
 ## Check it works
 
@@ -44,23 +44,24 @@ hello
 
 ## Use the CLI
 
-The CLI reads the credentials the installer saved. This block uses `jq` to read the new
-sandbox's ID.
+The CLI reads the credentials the installer saved. Create a sandbox:
 
 ```sh
-# Create a sandbox and save its ID.
-SANDBOX_ID=$(hermitbox sandbox create | jq -r .id)
-
-# Run a command in it.
-hermitbox sandbox exec "$SANDBOX_ID" -- echo hello
-
-# Delete it when you're done.
-hermitbox sandbox rm "$SANDBOX_ID"
+hermitbox sandbox create
 ```
 
-`hermitbox sandbox create` prints the new sandbox as JSON. With no tier named, the sandbox runs on
-the host's default tier. On a host that serves only containers, add `--image alpine:3.22` to
-`create`.
+It prints the new sandbox as JSON. Copy its `id` and use it in place of `<sandbox-id>`:
+
+```sh
+# Run a command in it.
+hermitbox sandbox exec <sandbox-id> -- echo hello
+
+# Delete it when you're done.
+hermitbox sandbox rm <sandbox-id>
+```
+
+With no tier named, the sandbox runs on the host's default tier. On a host that serves only
+containers, add `--image alpine:3.22` to `create`.
 
 ## Set the URL and key
 
@@ -79,7 +80,7 @@ Keep the key in your process's private environment, never in a file you share.
 Install the TypeScript SDK from the release:
 
 ```sh
-npm install https://github.com/hermitbox/hermitbox/releases/download/v0.2.1/hermitbox-0.2.1.tgz
+npm install https://github.com/hermitbox/hermitbox/releases/download/v0.2.4/hermitbox-0.2.4.tgz
 ```
 
 Save this as `quickstart.ts`:
@@ -112,7 +113,7 @@ bun quickstart.ts
 Install the Python SDK from the release, on Python 3.12 or later:
 
 ```sh
-pip install https://github.com/hermitbox/hermitbox/releases/download/v0.2.1/hermitbox-0.2.1-py3-none-any.whl
+pip install https://github.com/hermitbox/hermitbox/releases/download/v0.2.4/hermitbox-0.2.4-py3-none-any.whl
 ```
 
 Save this as `quickstart.py`:

@@ -2,7 +2,8 @@
 /** Serialize lifecycle mutations with the embedded SQLite engine. This is a mutex, never a
  * store for deployment data, and its transaction ends before following a foreground service. */
 import { Database, SQLiteError, constants as sqlite } from 'bun:sqlite'
-import { closeSync, constants, fstatSync, openSync } from 'node:fs'
+import { closeSync, constants, fstatSync, mkdirSync, openSync } from 'node:fs'
+import { dirname } from 'node:path'
 
 // SQLite result-code name (https://sqlite.org/rescode.html#busy); Bun exports open flags,
 // but exposes result names through SQLiteError.code rather than named result constants.
@@ -16,6 +17,8 @@ export function acquireLifecycle(
 ) {
   if (held.has(path))
     throw new Error('Another Hermitbox lifecycle operation is active')
+  if (mode === 'create')
+    mkdirSync(dirname(path), { recursive: true, mode: 0o700 })
   const fd = openSync(
     path,
     constants.O_RDWR |

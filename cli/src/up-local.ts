@@ -22,6 +22,7 @@ import { configuredPort, localPort } from './up-local-network.ts'
 import { localIsolation, localRequirements } from './up-local-policy.ts'
 import {
   followLocal,
+  launchBackground,
   launchLocal,
   localReady,
   stopLocal,
@@ -39,6 +40,7 @@ import {
 import { containerPaths, userPaths } from './up-paths.ts'
 import { type Preset, UP_FLAGS } from './up-preset.ts'
 import {
+  BACKGROUND,
   prepareUserUnit,
   startUserUnit,
   stopUserUnit,
@@ -111,6 +113,8 @@ export async function upLocal(
   mkdirSync(paths.home, { recursive: true, mode: 0o755 })
   let unlock = acquireLifecycle(paths.operation)
   let child: Bun.Subprocess | undefined
+  // A background supervisor outlives this command, so a failed start must stop it here.
+  let background: ReturnType<typeof launchBackground> | undefined
   let record: LocalInstallation | undefined
   let action =
     'Keep this foreground supervisor running; use a terminal multiplexer to keep it after logout'
@@ -251,15 +255,23 @@ export async function upLocal(
         unlock = acquireLifecycle(paths.operation, 'existing')
         record = await releaseUnitForForeground(record, refusal)
         startUnit = false
-        action =
-          'The systemd user unit could not start; keep the foreground supervisor running'
+        action = `The systemd user unit could not start, so Hermitbox runs in the background. ${BACKGROUND}`
       }
+    }
+    if (!startUnit && preset === 'user') {
+      // No user unit supervises it: the supervisor runs in a session of its own and this
+      // command returns, so the installer's one command ends and logging out leaves it running.
+      background = launchBackground(record)
+      await localReady(record, background)
+      await localSummary(record, action)
+      return
     }
     if (!startUnit) child = launchLocal(record)
     await localReady(record, child)
     await localSummary(record, action)
   } catch (error) {
     child?.kill('SIGTERM')
+    if (background?.exitCode === null) background.kill('SIGTERM')
     throw error
   } finally {
     unlock()
