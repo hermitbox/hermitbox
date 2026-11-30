@@ -69,7 +69,10 @@ When a request names no tier, control tries `container`, `vm`, `gvisor`, `proces
 that order, keeping only the tiers that fit the source:
 
 - An `image` runs on `container`, `vm` or `gvisor`.
-- No image runs on `process` or `wasm`.
+- No image runs on `process` or `wasm`. Where neither gives the guarantees in `require` (the
+  server preset requires `private-network`, which a process sandbox has only with network `none`),
+  a request naming no image or package runs on the first image tier that does, from a pinned
+  Debian image with Python, kept running as a process sandbox would be.
 - `packages` runs on `wasm`.
 
 The first tier that a healthy node serves, with the guarantees in `require`, wins. A snapshot or a
