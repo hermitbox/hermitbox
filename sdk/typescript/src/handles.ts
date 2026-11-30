@@ -15,6 +15,7 @@ import { Shell } from './shell.ts'
 import { nativeTools } from './tools.ts'
 import type {
   MakeRequest,
+  SandboxEvent,
   SandboxMetricsHistory,
   SandboxMetricsSample,
   Sandbox as SandboxView,
@@ -540,12 +541,7 @@ export class Sandbox {
       follow: String(options.follow ?? false),
       ...(options.since ? { since: options.since } : {}),
     })
-    yield* ndjson<{
-      id: string | number
-      kind: string
-      at: string
-      data: unknown
-    }>(
+    yield* ndjson<SandboxEvent>(
       await this.#api.raw(
         `${this.path('/events')}?${query}`,
         'GET',

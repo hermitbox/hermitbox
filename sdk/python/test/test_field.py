@@ -283,3 +283,17 @@ class MetricsModel(unittest.TestCase):
         self.assertEqual(sample.metrics.pids_limit, 128)
         self.assertEqual(sample.metrics.cpu_throttled_periods, 3)
         self.assertEqual(sample.metrics.cpu_limit_millis, 1000)
+
+
+class WokenEventModel(unittest.TestCase):
+    def test_generated_woken_event_parses_tier_and_duration(self):
+        from hermitbox.generated.models import SandboxWokenEvent
+        event = SandboxWokenEvent.from_dict({
+            'id': '42',
+            'at': '2026-11-30T12:00:05Z',
+            'kind': 'sandbox.woken',
+            'data': {'source': 'edge', 'tier': 'resumed', 'durationMs': 42},
+        })
+        self.assertEqual(event.data.source.value, 'edge')
+        self.assertEqual(event.data.tier.value, 'resumed')
+        self.assertEqual(event.data.duration_ms, 42)

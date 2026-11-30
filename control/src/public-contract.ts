@@ -12,10 +12,13 @@ import {
   execSchema,
   makeSchema,
   networkSchema,
+  SLEEP_TIERS,
   sandboxMetricsSchema,
   sandboxSchema,
+  sandboxWokenDataSchema,
   snapshotSchema,
   templateSchema,
+  WAKE_TIERS,
 } from './api-schemas.ts'
 import { auditRecord } from './audit.ts'
 import { versionSchema } from './code-templates.ts'
@@ -40,6 +43,7 @@ export function publicContract() {
     SandboxBackend: backendSchema,
     Sandbox: sandboxSchema,
     SandboxMetrics: sandboxMetricsSchema,
+    SandboxWokenData: sandboxWokenDataSchema,
     SandboxExplanations: z.object({
       network: networkHistorySchema,
       decisions: z.array(
@@ -97,6 +101,13 @@ export function publicContract() {
     return result
   }
   const ref = (name: string) => ({ $ref: `#/components/schemas/${name}` })
+  const eventBase = {
+    id: { anyOf: [{ type: 'string' }, { type: 'integer' }] },
+    at: { type: 'string', format: 'date-time' },
+    epoch: {
+      anyOf: [{ type: 'string' }, { type: 'integer' }, { type: 'null' }],
+    },
+  }
   const components: Record<string, unknown> = {
     ...Object.fromEntries(
       Object.entries(definitions).map(([k, v]) => [k, json(v)]),
@@ -125,6 +136,29 @@ export function publicContract() {
           },
         },
       },
+    },
+    SandboxWokenEvent: {
+      type: 'object',
+      required: ['id', 'at', 'kind', 'data'],
+      properties: {
+        ...eventBase,
+        kind: { type: 'string', const: 'sandbox.woken' },
+        data: ref('SandboxWokenData'),
+      },
+    },
+    SandboxEvent: {
+      oneOf: [
+        ref('SandboxWokenEvent'),
+        {
+          type: 'object',
+          required: ['id', 'at', 'kind', 'data'],
+          properties: {
+            ...eventBase,
+            kind: { type: 'string', not: { const: 'sandbox.woken' } },
+            data: { type: 'object', additionalProperties: true },
+          },
+        },
+      ],
     },
   }
   const paths: Record<string, Record<string, unknown>> = {}
@@ -349,7 +383,7 @@ export function publicContract() {
         sandbox: ref('Sandbox'),
         tier: {
           type: 'string',
-          enum: ['suspended', 'stopped', 'resumed', 'booted', 'restored'],
+          enum: [...SLEEP_TIERS, ...WAKE_TIERS],
         },
       },
     })
@@ -447,7 +481,7 @@ export function publicContract() {
   operation(
     'get',
     '/v1/sandboxes/{id}/events',
-    array('events', object),
+    array('events', ref('SandboxEvent')),
     undefined,
     StatusCodes.OK,
     'application/json',

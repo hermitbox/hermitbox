@@ -45,6 +45,10 @@ from .sandbox_metrics_history_samples_item import SandboxMetricsHistorySamplesIt
 from .sandbox_metrics_sample import SandboxMetricsSample
 from .sandbox_state import SandboxState
 from .sandbox_template_preview import SandboxTemplatePreview
+from .sandbox_woken_data import SandboxWokenData
+from .sandbox_woken_data_source import SandboxWokenDataSource
+from .sandbox_woken_data_tier import SandboxWokenDataTier
+from .sandbox_woken_event import SandboxWokenEvent
 from .snapshot import Snapshot
 
 __all__ = (
@@ -89,5 +93,9 @@ __all__ = (
     "SandboxMetricsSample",
     "SandboxState",
     "SandboxTemplatePreview",
+    "SandboxWokenData",
+    "SandboxWokenDataSource",
+    "SandboxWokenDataTier",
+    "SandboxWokenEvent",
     "Snapshot",
 )
