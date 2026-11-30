@@ -125,7 +125,7 @@ export function publicContract() {
           required: ['id', 'at', 'kind', 'data'],
           properties: {
             ...eventBase,
-            kind: { type: 'string' },
+            kind: { type: 'string', not: { const: 'sandbox.woken' } },
             data: { type: 'object', additionalProperties: true },
           },
         },

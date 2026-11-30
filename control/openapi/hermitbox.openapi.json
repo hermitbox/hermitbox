@@ -7787,7 +7787,10 @@
                 ]
               },
               "kind": {
-                "type": "string"
+                "type": "string",
+                "not": {
+                  "const": "sandbox.woken"
+                }
               },
               "data": {
                 "type": "object",
