@@ -220,9 +220,33 @@ test('a read that cannot be made fails the wait at once instead of being retried
 })
 
 test('check mode reports prerequisites without generating credentials', async () => {
-  const result = await up(['--check', '--domain', 'hermitbox.test'])
+  const result = await up([
+    '--preset',
+    'server',
+    '--check',
+    '--domain',
+    'hermitbox.test',
+  ])
   expect(JSON.stringify(result)).not.toContain('HERMITBOX_API_KEY')
   expect(result).toHaveProperty('domain', 'hermitbox.test')
+})
+test("a local preset's check lists what that preset installs, never the server's", async () => {
+  const server = (await up(['--preset', 'server', '--check'])) as {
+    actions: Array<{ item: string }>
+  }
+  for (const preset of ['user', 'container']) {
+    const result = (await up(['--preset', preset, '--check'])) as {
+      preset: string
+      actions: Array<{ item: string; needed: boolean }>
+      changes: boolean
+    }
+    expect(result).toMatchObject({ preset, changes: false })
+    expect(result).not.toHaveProperty('domain')
+    const items = result.actions.map((action) => action.item)
+    expect(items).toContain('release bundle')
+    for (const action of server.actions)
+      expect(items).not.toContain(action.item)
+  }
 })
 test('root-only environment files and generated secrets are stable on a second run', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'hermitbox-up-'))

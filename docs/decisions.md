@@ -174,6 +174,8 @@ Each line records one choice Hermitbox has made and why. A change that makes a n
 - The release image bundles control, edge, node, agent, a Debian userland, Node, Python and build tools. Embedded Postgres and S3 listen on loopback, and external database and S3 settings override them. The image uses one state volume and serves the API and agent traffic on one HTTP front, leaving TLS to the platform.
 - Each hosting platform gets a deployment shape that keeps state: a Render Blueprint, a Fly configuration, Railway and Coolify templates, Koyeb service fields, and cloud-init for a DigitalOcean machine, because App Platform has no persistent volume. A platform-supplied bootstrap key (`HERMITBOX_BOOTSTRAP_API_KEY`) is used without being stored or logged.
 - `install.sh` takes HOME from the account's passwd entry when started without one, as cloud-init and other system services start it.
+- Each tier that is off carries the action its own cause needs (`runtime/configured.rs`): an engine turned off inside a container names the engine's host, a missing `/dev/kvm` names KVM access, runsc names `runsc install`. An evidence line names the path it read, and an engine socket that refuses this user names its mode and group.
+- `hermitbox up --check` for the user and container presets lists what those presets install under their own paths; the server's root-only units, environments and volumes are the server preset's plan alone.
 
 ## Releases and CI
 

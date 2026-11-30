@@ -150,21 +150,17 @@ pub async fn for_config(config: &crate::config::Config) -> Report {
         crate::config::RuntimeKind::Wasm => Some("wasm"),
         crate::config::RuntimeKind::Vm => Some("vm"),
     };
-    for (tier, reason) in available {
+    for (tier, off) in available {
         let capability = if let Some(selected) = selected.filter(|selected| *selected != tier) {
             Capability::new(
                 State::Off,
                 format!("configuration selects the {selected} tier"),
                 "Set runtime = auto to serve every supported tier",
             )
-        } else if let Some(reason) = reason {
-            Capability::new(
-                State::Off,
-                reason,
-                "Inspect the host capability or distribution requirement",
-            )
         } else {
-            Capability::on("The configured tier's prerequisites are available")
+            off.unwrap_or_else(|| {
+                Capability::on("The configured tier's prerequisites are available")
+            })
         };
         report.tiers.insert(tier.into(), capability);
     }
