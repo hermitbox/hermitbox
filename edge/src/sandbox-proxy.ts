@@ -251,6 +251,37 @@ export class SandboxProxy {
     this.pending.set(route.sandbox, { key, revision, destination, work })
     return work
   }
+  /** The held route and spare endpoint an exposed port forwards to, or why there is none. */
+  private async portForward(
+    route: EdgeRoute,
+    exposedPort: number,
+  ): Promise<{ route: EdgeRoute; destination: string } | Response> {
+    const held = this.table.held.get(route.id)
+    if (
+      !held?.agent ||
+      held.epoch !== route.epoch ||
+      held.agent.manifest.publicKey !== route.agent?.manifest.publicKey
+    )
+      return new Response('Sandbox placement changed', {
+        status: StatusCodes.CONFLICT,
+      })
+    const port = (await this.exposed(held)).find(
+      (port) => port.port === exposedPort,
+    )
+    if (!port || !this.currentPortRoute(held))
+      return new Response('Port is not exposed', {
+        status: StatusCodes.NOT_FOUND,
+      })
+    const spare = held.agent.manifest.spares.find(
+      (spare) => spare.port === port.slot,
+    )
+    const destination = spare?.endpoints[0] ?? ''
+    if (!destination)
+      return new Response('No spare destination', {
+        status: StatusCodes.SERVICE_UNAVAILABLE,
+      })
+    return { route: held, destination }
+  }
   private validPorts(value: unknown, route: EdgeRoute): Port[] {
     if (!Array.isArray(value)) return []
     return value.filter(
@@ -454,31 +485,10 @@ export class SandboxProxy {
       if (health) await this.ready(ready.destination, health, signal)
     }
     if (exposedPort !== undefined) {
-      const held = this.table.held.get(route.id)
-      if (
-        !held?.agent ||
-        held.epoch !== route.epoch ||
-        held.agent.manifest.publicKey !== route.agent.manifest.publicKey
-      )
-        return new Response('Sandbox placement changed', {
-          status: StatusCodes.CONFLICT,
-        })
-      const port = (await this.exposed(held)).find(
-        (port) => port.port === exposedPort,
-      )
-      if (!port || !this.currentPortRoute(held))
-        return new Response('Port is not exposed', {
-          status: StatusCodes.NOT_FOUND,
-        })
-      forwardingRoute = held
-      const spare = held.agent.manifest.spares.find(
-        (spare) => spare.port === port.slot,
-      )
-      destination = spare?.endpoints[0] ?? ''
-      if (!destination)
-        return new Response('No spare destination', {
-          status: StatusCodes.SERVICE_UNAVAILABLE,
-        })
+      const forward = await this.portForward(route, exposedPort)
+      if (forward instanceof Response) return forward
+      forwardingRoute = forward.route
+      destination = forward.destination
     }
     const headers = this.forwardedHeaders(request.headers)
     for (const name of [
@@ -500,7 +510,7 @@ export class SandboxProxy {
       headers.set('connection', 'close')
       headers.set('host', request.headers.get('host') ?? url.host)
     }
-    const target = `http://${destination}${path}${url.search}`
+    let target = `http://${destination}${path}${url.search}`
     this.activity(forwardingRoute)
     if (request.headers.get('upgrade')?.toLowerCase() === 'websocket') {
       if (!server)
@@ -516,13 +526,12 @@ export class SandboxProxy {
         exposedPort,
       )
     }
-    const cancelled = new AbortController()
-    const untrack = this.table.track(
-      forwardingRoute,
-      forwardingRoute.destination,
-      forwardingRoute.epoch,
-      () => cancelled.abort(),
-    )
+    let cancelled = new AbortController()
+    const tracked = (route: EdgeRoute, cancelled: AbortController) =>
+      this.table.track(route, route.destination, route.epoch, () =>
+        cancelled.abort(),
+      )
+    let untrack = tracked(forwardingRoute, cancelled)
     let response: Response
     const bodiless = ['GET', 'HEAD'].includes(request.method)
     try {
@@ -541,12 +550,25 @@ export class SandboxProxy {
           // A sandbox this request woke can answer before its app listens again, and the agent
           // closes a forward the app refuses. A request without a body waits for the app, within
           // the same hold as the wake.
+          const rerouted = cancelled.signal.aborted && !request.signal.aborted
           if (
             !(woke && exposedPort !== undefined && bodiless) ||
             signal.aborted ||
-            !isConnectionDrop(error)
+            !(rerouted || isConnectionDrop(error))
           )
             throw error
+          // The routes the wake changed can arrive while it waits: a list read before the wake
+          // ended, then the woken route. Nothing reached the app yet, so it waits on the route
+          // held now, unless the sandbox moved.
+          if (rerouted) {
+            untrack()
+            const forward = await this.portForward(route, exposedPort)
+            if (forward instanceof Response) return forward
+            forwardingRoute = forward.route
+            target = `http://${forward.destination}${path}${url.search}`
+            cancelled = new AbortController()
+            untrack = tracked(forwardingRoute, cancelled)
+          }
           await Bun.sleep(SECOND_MS / 10)
         }
       }
