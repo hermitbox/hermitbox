@@ -147,7 +147,7 @@ Each line records one choice Hermitbox has made and why. A change that makes a n
 - Address rules (`egressAddresses`) are placed only on a tier that announces `egress-addresses`, and are refused on an isolated network.
 - The process tier follows the host's addresses through rtnetlink, so rules naming this host stay current, and a hostname gateway asks the kernel how a destination is routed before dialling it.
 - The container firewall covers both the ordinary and the internal Docker bridges, and the internal bridge has inter-container communication disabled.
-- A request without a body to an exposed port, on a sandbox that request woke, waits within the wake's own hold for the app to accept: the agent answers before a dev server listens again and closes a forward the app refuses, so the first preview after a wake was a 502. Other requests, and a port on a sandbox that was already running, fail at once as before.
+- A request without a body to an exposed port, on a sandbox that request woke, waits within the wake's own hold for the app to accept: the agent answers before a dev server listens again and closes a forward the app refuses, so the first preview after a wake was a 502. Other requests, and a port on a sandbox that was already running, fail at once as before. A route list that arrives during that wait (one read before the wake ended, then the woken route) doesn't end it: nothing has reached the app yet, so the request goes on waiting on the route held now, unless the sandbox's epoch or agent key changed.
 
 ## Control plane
 
