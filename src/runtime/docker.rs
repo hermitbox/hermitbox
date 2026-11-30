@@ -396,8 +396,52 @@ fn map_err(error: BollardError) -> RuntimeError {
         e @ (BollardError::IOError { .. }
         | BollardError::HyperResponseError { .. }
         | BollardError::HyperLegacyError { .. }
-        | BollardError::SocketNotFoundError(_)) => RuntimeError::Unavailable(e.to_string()),
+        | BollardError::SocketNotFoundError(_)) => RuntimeError::Unavailable(with_causes(&e)),
         other => RuntimeError::Other(other.to_string()),
+    }
+}
+
+/// An error's message followed by each cause it wraps that adds words of its own. A connection
+/// that failed says why ("Permission denied (os error 13)"), not only "client error (Connect)".
+fn with_causes(error: &dyn std::error::Error) -> String {
+    let mut text = error.to_string();
+    let mut source = error.source();
+    while let Some(cause) = source {
+        let said = cause.to_string();
+        if !text.contains(&said) {
+            text.push_str(": ");
+            text.push_str(&said);
+        }
+        source = cause.source();
+    }
+    text
+}
+
+#[cfg(test)]
+mod cause_tests {
+    #[derive(Debug)]
+    struct Wrapper(std::io::Error);
+    impl std::fmt::Display for Wrapper {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("client error (Connect)")
+        }
+    }
+    impl std::error::Error for Wrapper {
+        fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+            Some(&self.0)
+        }
+    }
+
+    #[test]
+    fn a_connection_failure_says_why() {
+        let error = Wrapper(std::io::Error::from(std::io::ErrorKind::PermissionDenied));
+        assert_eq!(
+            super::with_causes(&error),
+            format!(
+                "client error (Connect): {}",
+                std::io::Error::from(std::io::ErrorKind::PermissionDenied)
+            )
+        );
     }
 }
 

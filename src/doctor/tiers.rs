@@ -5,7 +5,7 @@ use super::check::Check;
 use crate::config::{Config, RuntimeKind};
 
 pub(super) async fn checks(config: &Config) -> Vec<Check> {
-    let available = crate::runtime::configured::availability(config).await;
+    let available = crate::runtime::configured::availability_with_kernel_policy(config, None).await;
     let mut checks = Vec::new();
     let mut possible = 0;
     for (tier, name, explicit) in [
@@ -23,17 +23,17 @@ pub(super) async fn checks(config: &Config) -> Vec<Check> {
                 "Set runtime = \"auto\" to enable every supported tier",
             ));
         } else if tier == "process"
-            && available[tier].as_deref()
+            && available[tier].as_ref().map(|off| off.evidence.as_str())
                 == Some(crate::runtime::configured::PROCESS_POLICY_UNMEASURED)
         {
             possible += 1;
             checks.push(Check::warn(name, crate::runtime::configured::PROCESS_POLICY_UNMEASURED,
                 "Run hermitboxd probe with this configuration to measure kernel network policy, or upgrade the process agent"));
-        } else if let Some(reason) = &available[tier] {
+        } else if let Some(off) = &available[tier] {
             checks.push(Check::warn(
                 name,
-                format!("off: {reason}"),
-                "Inspect hermitboxd probe for the missing host capability or distribution",
+                format!("off: {}", off.evidence),
+                off.action.clone(),
             ));
         } else {
             possible += 1;
