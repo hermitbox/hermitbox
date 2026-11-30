@@ -188,6 +188,39 @@ pub struct Locate {
     pub data_dir: String,
 }
 
+/// The concrete engine serving a workload's isolation tier.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, Hash)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(rename_all = "lowercase")]
+pub enum BackendEngine {
+    Docker,
+    Podman,
+    Firecracker,
+    Process,
+    Agentos,
+}
+
+impl BackendEngine {
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::Docker => "docker",
+            Self::Podman => "podman",
+            Self::Firecracker => "firecracker",
+            Self::Process => "process",
+            Self::Agentos => "agentos",
+        }
+    }
+}
+
+/// What runs a workload on its host: which engine, and whether it runs rootless.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct BackendView {
+    pub engine: BackendEngine,
+    pub rootless: bool,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
@@ -195,6 +228,8 @@ pub struct WorkloadView {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub guarantees: BTreeMap<super::Guarantee, bool>,
     pub isolation: super::Isolation,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub backend: Option<BackendView>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent: Option<super::AgentView>,
     pub(crate) id: WorkloadId,

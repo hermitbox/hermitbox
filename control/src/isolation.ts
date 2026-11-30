@@ -2,6 +2,7 @@
 /** Public isolation choices and the capability announced by a node running each backend. */
 import nodeReads from '../../openapi/node-reads.openapi.json'
 import nodeSchema from '../../openapi/node-writes.openapi.json'
+import codingImages from '../../templates/coding-agents/images.json'
 import type { components } from './generated/node-reads.ts'
 
 export const CPU_LIMIT_PROBLEM =
@@ -28,6 +29,11 @@ export const engineTier = (tier: Isolation | undefined) =>
 /** Tiers that start from an image. */
 export const startsFromImage = (tier: Isolation | undefined) =>
   engineTier(tier) || tier === 'vm'
+/**
+ * The image a request naming none runs where only an image tier gives the deployment's required
+ * guarantees: the pinned Debian image with Python, which the server preset's allowlist admits.
+ */
+export const DEFAULT_IMAGE = codingImages.python
 export const isolationOrder = (preference: IsolationDefault) =>
   typeof preference === 'string' ? [preference] : preference
 export function nodeIsolation(

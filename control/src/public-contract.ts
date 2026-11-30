@@ -6,6 +6,7 @@ import { StatusCodes } from 'http-status-codes'
 import { z } from 'zod'
 import { sandboxTokenSchema } from './agents.ts'
 import {
+  backendSchema,
   errorSchema,
   execEvent,
   execSchema,
@@ -36,6 +37,7 @@ export function publicContract() {
   const definitions = {
     SshRegister: sshRequest,
     SshAddress: sshAddress,
+    SandboxBackend: backendSchema,
     Sandbox: sandboxSchema,
     SandboxMetrics: sandboxMetricsSchema,
     SandboxExplanations: z.object({

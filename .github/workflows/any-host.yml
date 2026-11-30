@@ -1093,6 +1093,12 @@ jobs:
           started=$(date +%s)
           curl --retry 5 --retry-connrefused -fsS "$HERMITBOX_RELEASE_BASE_URL/install.sh" | sudo sh | tee "$RUNNER_TEMP/first-install.log" >/dev/null
           [ "$(hermitbox run --image alpine:3.22 -- echo hello)" = hello ]
+          # A sandbox naming no image or tier. The preset requires private-network, which a process
+          # sandbox has only offline, so it runs on a container from control's default image.
+          plain=$(hermitbox sandbox create)
+          jq -e '.isolation == "container" and .guarantees["private-network"]' <<< "$plain" > /dev/null
+          [ "$(hermitbox run -- echo hello)" = hello ]
+          hermitbox sandbox rm "$(jq -er .id <<< "$plain")" > /dev/null
           key_before=$(hermitbox config key | sha256sum)
           sudo hermitbox up --preset server | tee "$RUNNER_TEMP/repeat-install.log" >/dev/null
           [ "$(hermitbox config key | sha256sum)" = "$key_before" ]

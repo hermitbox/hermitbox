@@ -143,7 +143,8 @@ python3 quickstart.py
 
 ## Default tier
 
-These examples name no tier and no image, so Hermitbox picks `process` or `wasm`. On a host that
+These examples name no tier and no image, so Hermitbox picks `process` or `wasm`, or, on a server
+installed as root, a container from a pinned Debian image with Python. On a host that
 serves only containers, or whose default tier is `container`, pass an image to `hb.sandbox()`:
 `{ image: 'alpine:3.22' }` in TypeScript, `image='alpine:3.22'` in Python. See
 [Isolation tiers](../concepts/isolation.md).

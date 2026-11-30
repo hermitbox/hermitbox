@@ -10,6 +10,7 @@ import { Hermitbox, HermitboxError } from '../src/index.ts'
 const view = {
   id: 'sbx_one',
   isolation: 'container',
+  backend: { engine: 'podman', rootless: true },
   state: 'running',
   endpoints: [],
 }
@@ -91,6 +92,7 @@ test('handles normalize durations and assign one command identity', async () => 
     ]),
   )
   const box = await client.sandbox({ image: 'node:22', idle: '10m', ttl: '2h' })
+  expect(box.backend).toEqual({ engine: 'podman', rootless: true })
   expect(calls[0]?.body).toMatchObject({ idle: 600, ttl: 7200 })
   expect(calls[0]?.key).toBeString()
   expect('api' in client).toBe(false)

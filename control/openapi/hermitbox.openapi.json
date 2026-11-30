@@ -5208,6 +5208,28 @@
           "transport"
         ]
       },
+      "SandboxBackend": {
+        "type": "object",
+        "properties": {
+          "engine": {
+            "type": "string",
+            "enum": [
+              "docker",
+              "podman",
+              "firecracker",
+              "process",
+              "agentos"
+            ]
+          },
+          "rootless": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "engine",
+          "rootless"
+        ]
+      },
       "Sandbox": {
         "type": "object",
         "properties": {
@@ -5263,6 +5285,28 @@
               "memory-sleep",
               "browser-sandbox",
               "private-pids"
+            ]
+          },
+          "backend": {
+            "type": "object",
+            "properties": {
+              "engine": {
+                "type": "string",
+                "enum": [
+                  "docker",
+                  "podman",
+                  "firecracker",
+                  "process",
+                  "agentos"
+                ]
+              },
+              "rootless": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "engine",
+              "rootless"
             ]
           },
           "name": {

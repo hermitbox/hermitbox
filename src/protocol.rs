@@ -76,6 +76,11 @@ pub const TIER_SCOPED_FEATURES: &[&str] = &[
     "agent",
     "wasm-packages",
 ];
+/// A ready tier names the engine serving it as `tier-<tier>:engine-<engine>`.
+pub(crate) const ENGINE_FEATURE_PREFIX: &str = "engine-";
+/// A ready tier says whether its engine runs rootless (`tier-<tier>:rootless`) or rootful.
+pub(crate) const ROOTLESS_FEATURE: &str = "rootless";
+pub(crate) const ROOTFUL_FEATURE: &str = "rootful";
 /// Availability of network none with retained private ingress.
 pub const NETWORK_POLICY_FEATURE: &str = "network-policy";
 /// Availability of a workload's hostname egress policy, enforced by the tier serving it.

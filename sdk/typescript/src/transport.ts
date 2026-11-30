@@ -5,6 +5,7 @@
 import type { components } from './generated/api.ts'
 import { tracedRequest } from './trace.ts'
 export type Sandbox = components['schemas']['Sandbox']
+export type SandboxBackend = components['schemas']['SandboxBackend']
 export type SandboxMetrics = components['schemas']['SandboxMetrics']
 export type SandboxMetricsSample = components['schemas']['SandboxMetricsSample']
 export type SandboxMetricsHistory =

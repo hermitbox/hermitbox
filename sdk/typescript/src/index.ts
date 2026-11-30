@@ -54,6 +54,7 @@ export type {
   ExecRequest,
   MakeRequest,
   Sandbox as SandboxView,
+  SandboxBackend,
   SandboxMetrics,
   SandboxMetricsHistory,
   SandboxMetricsSample,

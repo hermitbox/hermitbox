@@ -18,6 +18,7 @@ from ..types import UNSET, Unset
 
 if TYPE_CHECKING:
     from ..models.sandbox_agent import SandboxAgent
+    from ..models.sandbox_backend import SandboxBackend
     from ..models.sandbox_endpoints_item import SandboxEndpointsItem
     from ..models.sandbox_exit import SandboxExit
     from ..models.sandbox_guarantees import SandboxGuarantees
@@ -47,6 +48,7 @@ class Sandbox:
         expires_at (Union[None, str]):
         template_preview (Union[Unset, SandboxTemplatePreview]):
         guarantees (Union[Unset, SandboxGuarantees]):
+        backend (Union[Unset, SandboxBackend]):
         name (Union[Unset, str]):
         labels (Union[Unset, SandboxLabels]):
         metadata (Union[Unset, SandboxMetadata]):
@@ -74,6 +76,7 @@ class Sandbox:
     expires_at: Union[None, str]
     template_preview: Union[Unset, "SandboxTemplatePreview"] = UNSET
     guarantees: Union[Unset, "SandboxGuarantees"] = UNSET
+    backend: Union[Unset, "SandboxBackend"] = UNSET
     name: Union[Unset, str] = UNSET
     labels: Union[Unset, "SandboxLabels"] = UNSET
     metadata: Union[Unset, "SandboxMetadata"] = UNSET
@@ -125,6 +128,10 @@ class Sandbox:
         guarantees: Union[Unset, dict[str, Any]] = UNSET
         if not isinstance(self.guarantees, Unset):
             guarantees = self.guarantees.to_dict()
+
+        backend: Union[Unset, dict[str, Any]] = UNSET
+        if not isinstance(self.backend, Unset):
+            backend = self.backend.to_dict()
 
         name = self.name
 
@@ -178,6 +185,8 @@ class Sandbox:
             field_dict["templatePreview"] = template_preview
         if guarantees is not UNSET:
             field_dict["guarantees"] = guarantees
+        if backend is not UNSET:
+            field_dict["backend"] = backend
         if name is not UNSET:
             field_dict["name"] = name
         if labels is not UNSET:
@@ -206,6 +215,7 @@ class Sandbox:
     @classmethod
     def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T:
         from ..models.sandbox_agent import SandboxAgent
+        from ..models.sandbox_backend import SandboxBackend
         from ..models.sandbox_endpoints_item import SandboxEndpointsItem
         from ..models.sandbox_exit import SandboxExit
         from ..models.sandbox_guarantees import SandboxGuarantees
@@ -272,6 +282,13 @@ class Sandbox:
         else:
             guarantees = SandboxGuarantees.from_dict(_guarantees)
 
+        _backend = d.pop("backend", UNSET)
+        backend: Union[Unset, SandboxBackend]
+        if isinstance(_backend, Unset):
+            backend = UNSET
+        else:
+            backend = SandboxBackend.from_dict(_backend)
+
         name = d.pop("name", UNSET)
 
         _labels = d.pop("labels", UNSET)
@@ -329,6 +346,7 @@ class Sandbox:
             expires_at=expires_at,
             template_preview=template_preview,
             guarantees=guarantees,
+            backend=backend,
             name=name,
             labels=labels,
             metadata=metadata,

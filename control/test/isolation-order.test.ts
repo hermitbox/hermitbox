@@ -6,8 +6,11 @@ import { sql } from 'drizzle-orm'
 import { StatusCodes } from 'http-status-codes'
 import nodeSchema from '../../openapi/node-writes.openapi.json'
 import { makeSchema } from '../src/api-schemas.ts'
+import type { Guarantee } from '../src/guarantees.ts'
+import { DEFAULT_IMAGE } from '../src/isolation.ts'
 import { PublicModel } from '../src/public-model.ts'
 import { runtimeSpec, type SandboxSpec } from '../src/sandboxes.ts'
+import { SDK_DEFAULTS } from '../src/sdk-defaults.ts'
 import { publicContext } from './public-context.ts'
 
 const features = [
@@ -340,6 +343,86 @@ test('open tier selection matches the request source before applying its prefere
       isolation: 'container',
     })
     expect(explicit.status).toBe(StatusCodes.UNPROCESSABLE_ENTITY)
+    expect(c.nodes.calls).toHaveLength(before)
+  } finally {
+    await c.close()
+  }
+})
+
+// What the server preset requires of every sandbox (cli/src/up-config.ts). A root node gives all
+// four on its container tier, and on its process tier all but private-network, which a process
+// sandbox has only offline and reports for itself.
+const SERVER_REQUIRE: Guarantee[] = [
+  'private-network',
+  'private-pids',
+  'memory-limit',
+  'cpu-limit',
+]
+const rootNode = [
+  ...features,
+  'tier-container',
+  'tier-container:agent',
+  ...SERVER_REQUIRE.map((name) => `tier-container:${name}`),
+  ...SERVER_REQUIRE.filter((name) => name !== 'private-network').map(
+    (name) => `tier-process:${name}`,
+  ),
+]
+
+test('a request naming no image runs the default image where only an image tier gives the required guarantees', async () => {
+  const c = await publicContext()
+  try {
+    await tiers(c, rootNode)
+    const server = new PublicModel(
+      c.db,
+      c.boxes,
+      'sandboxes.test',
+      undefined,
+      undefined,
+      undefined,
+      SERVER_REQUIRE,
+    )
+    const plain = await server.create(
+      'default',
+      makeSchema.parse({ name: 'plain' }),
+    )
+    expect(plain.isolation).toBe('container')
+    expect(plain.guarantees?.['private-network']).toBe(true)
+    const stored = await c.db.execute(
+      sql`SELECT spec->>'image' AS image,spec->'entrypoint' AS entrypoint FROM sandboxes WHERE id=${plain.id}`,
+    )
+    expect(stored.rows[0]).toEqual({
+      image: DEFAULT_IMAGE,
+      entrypoint: SDK_DEFAULTS.entrypoint,
+    })
+    const entrypoint = ['sleep', 'infinity']
+    const named = await server.create(
+      'default',
+      makeSchema.parse({ entrypoint }),
+    )
+    expect(named.isolation).toBe('container')
+    const kept = await c.db.execute(
+      sql`SELECT spec->'entrypoint' AS entrypoint FROM sandboxes WHERE id=${named.id}`,
+    )
+    expect(kept.rows[0]?.entrypoint).toEqual(entrypoint)
+    // Without the requirements, the tier that runs without an image still wins.
+    const open = await c.model.create('default', makeSchema.parse({}))
+    expect(open.isolation).toBe('process')
+    const before = c.nodes.calls.length
+    // Packages run on wasm alone; a template is never given an image.
+    await expect(
+      server.create('default', makeSchema.parse({ packages: ['python'] })),
+    ).rejects.toThrow('No healthy node')
+    await expect(
+      server.template('default', 'no-image', makeSchema.parse({})),
+    ).rejects.toThrow('No healthy node')
+    // No tier gives them: the refusal names them, and no sandbox runs without them.
+    await tiers(
+      c,
+      rootNode.filter((feature) => !feature.startsWith('tier-container')),
+    )
+    await expect(
+      server.create('default', makeSchema.parse({})),
+    ).rejects.toThrow('private-network')
     expect(c.nodes.calls).toHaveLength(before)
   } finally {
     await c.close()
