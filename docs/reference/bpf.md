@@ -47,7 +47,8 @@ namespace only where none is (ProtectKernelTunables, ProtectKernelLogs and Prote
 are off; `/sys` is read-only by ReadOnlyPaths, and syslog(2), sethostname(2) and
 setdomainname(2) are refused by SystemCallFilter instead). It doesn't give
 private-network to an Internet-enabled process sandbox, which shares the host's network stack,
-so the preset places none there; a control plane a node joins that places process sandboxes
+so the preset places none there: a sandbox naming no image runs on a container from control's
+default image instead ([isolation](../concepts/isolation.md#how-the-default-is-chosen)); a control plane a node joins that places process sandboxes
 gets them policed and limited.
 
 As root, granting it to a user means: the capabilities on its service

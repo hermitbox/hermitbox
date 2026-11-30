@@ -18,6 +18,7 @@ import { addresses, DEFAULT_EDGE_PORT_RANGE } from './edge-addresses.ts'
 import { shownState } from './edge-routed.ts'
 import { HERMITBOX_VERSION } from './generated/release.ts'
 import {
+  DEFAULT_IMAGE,
   DEFAULT_ISOLATION_ORDER,
   ISOLATIONS,
   type Isolation,
@@ -53,6 +54,15 @@ const networkNeeds = (body: Partial<Pick<Make, 'network'>>) =>
   body.network === 'none'
     ? [nodeSchema['x-hermitbox-network'].policyFeature]
     : []
+
+/** A request naming no image, given the default one; it stays up as a process sandbox does. */
+const withDefaultImage = <T extends Pick<Make, 'image' | 'entrypoint'>>(
+  body: T,
+): T => ({
+  ...body,
+  image: DEFAULT_IMAGE,
+  entrypoint: body.entrypoint ?? [...SDK_DEFAULTS.entrypoint],
+})
 
 function validateImage(tier: Isolation, image?: string) {
   if (startsFromImage(tier) || !image) return
@@ -113,6 +123,11 @@ export class PublicModel {
     readonly publicOrigin?: string,
     readonly require: import('./guarantees.ts').Guarantee[] = [],
   ) {}
+  /**
+   * The tier a request naming none runs on. One naming no image or package runs the default image
+   * on the first image tier that gives the required guarantees, where no tier without an image
+   * gives them (`withImage`); a template never does.
+   */
   private async defaultTier(
     required: readonly import('./guarantees.ts').Guarantee[],
     region?: string,
@@ -120,8 +135,10 @@ export class PublicModel {
     body: Partial<
       Pick<Make, 'network' | 'image' | 'packages' | 'requiredTools'>
     > = {},
-  ): Promise<import('./isolation.ts').Isolation> {
-    if (typeof this.defaultIsolation === 'string') return this.defaultIsolation
+    withImage = true,
+  ): Promise<{ isolation: Isolation; image?: string }> {
+    if (typeof this.defaultIsolation === 'string')
+      return { isolation: this.defaultIsolation }
     const order = this.defaultIsolation.filter(
       (tier) =>
         (body.image ? startsFromImage(tier) : !startsFromImage(tier)) &&
@@ -136,7 +153,19 @@ export class PublicModel {
       only,
       needs,
     )
-    if (tier) return tier
+    if (tier) return { isolation: tier }
+    const imageTier =
+      withImage && !body.image && !body.packages?.length
+        ? await this.boxes.engine.isolationChoice.firstIsolation(
+            this.db,
+            this.defaultIsolation.filter(startsFromImage),
+            required,
+            region,
+            only,
+            needs,
+          )
+        : undefined
+    if (imageTier) return { isolation: imageTier, image: DEFAULT_IMAGE }
     if (
       body.image &&
       !(await this.boxes.engine.isolationChoice.firstIsolation(
@@ -357,17 +386,19 @@ export class PublicModel {
         ...(body.require ?? inheritedRequirements),
       ]),
     ]
-    const isolation =
-      body.isolation ??
-      (source
-        ? source.isolation
+    const chosen = body.isolation
+      ? { isolation: body.isolation }
+      : source
+        ? { isolation: source.isolation }
         : await this.defaultTier(
             requirements,
             body.region,
             options.onlyNode,
             body,
-          ))
-    if (sources === 0 && startsFromImage(isolation))
+          )
+    const isolation = chosen.isolation
+    if (chosen.image) body = withDefaultImage(body)
+    if (sources === 0 && !chosen.image && startsFromImage(isolation))
       throw new SandboxError(
         'invalid_request',
         'Choose exactly one of image, snapshot or template',
@@ -609,12 +640,15 @@ export class PublicModel {
       body.isolation ??
       (prior
         ? prior.isolation
-        : await this.defaultTier(
-            [...this.require, ...(body.require ?? [])],
-            body.region,
-            undefined,
-            body,
-          ))
+        : (
+            await this.defaultTier(
+              [...this.require, ...(body.require ?? [])],
+              body.region,
+              undefined,
+              body,
+              false,
+            )
+          ).isolation)
     if (
       (!body.image && (isolation === 'container' || isolation === 'gvisor')) ||
       body.snapshot ||
