@@ -268,8 +268,9 @@ export class AgentForward {
       await response.body?.cancel()
       return
     }
-    // As the agent reads it back: its newest bytes alone, and only the lines that are chunks.
-    const limit = nodeSchema['x-hermitbox-agent'].logBytes
+    // As the agent replays it: the newest captureBytes of chunks (its in-memory history's bound),
+    // and only the lines that are chunks.
+    const limit = nodeSchema['x-hermitbox-agent'].captureBytes
     const kept: Array<{ chunk: unknown; bytes: number }> = []
     let bytes = 0
     for await (const line of lines(response)) {

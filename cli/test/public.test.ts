@@ -148,7 +148,7 @@ describe.skipIf(!hasDatabase)('public CLI', () => {
         'stopped-logs',
       )
       const { id } = (await made.json()) as { id: string }
-      const limit = nodeWrites['x-hermitbox-agent'].logBytes
+      const limit = nodeWrites['x-hermitbox-agent'].captureBytes
       const line = (index: number) =>
         JSON.stringify({
           process: 'entry',
