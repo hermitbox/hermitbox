@@ -293,3 +293,138 @@ test('a spliced raw connection survives the former hold deadline', async () => {
     await close(backend)
   }
 })
+
+test('a woken TLS connection survives pre-wake asleep and waking route lists', async () => {
+  const pems = await FleetCa.generate('edge-wake-race'),
+    ca = await FleetCa.fromPem(pems.certPem, pems.keyPem),
+    identity = await ca.identity('s.test', 'server', 1)
+  const table = new RouteTable()
+  const tls = tlsServer(
+    { cert: identity.certPem, key: identity.keyPem },
+    (_req, res) => {
+      // Simulate an in-flight route poll read before and during the wake completing while the
+      // woken TLS connection is active.
+      table.apply({
+        routes: [{ ...running, state: 'asleep', destination: '0.0.0.0:0' }],
+      })
+      table.apply({
+        routes: [{ ...running, state: 'waking', destination: '0.0.0.0:0' }],
+      })
+      table.apply({ routes: [running] })
+      res.end('tls-woken')
+    },
+  )
+  await new Promise<void>((resolve) => tls.listen(0, '127.0.0.1', resolve))
+  const running: EdgeRoute = {
+    ...route,
+    id: 's:tls',
+    front: 'tls',
+    publicPort: TLS_FRONT_PORT,
+    destination: `127.0.0.1:${port(tls)}`,
+  }
+  table.apply({
+    routes: [{ ...running, state: 'asleep', destination: '0.0.0.0:0' }],
+  })
+  const listener = await front({
+    host: '127.0.0.1',
+    port: 0,
+    kind: 'tls',
+    routePort: TLS_FRONT_PORT,
+    table,
+    gate: gate(),
+    hold: new Hold(async () => ({
+      outcome: 'ready',
+      destination: running.destination,
+      epoch: 1,
+    })),
+    holdMs: SECOND_MS,
+    greetingMs: SECOND_MS,
+    bufferBytes: 65536,
+    metrics: new Metrics(),
+    session: () => {},
+  })
+  try {
+    const body = await new Promise<string>((resolve, reject) => {
+      const req = request(
+        {
+          host: '127.0.0.1',
+          port: port(listener),
+          servername: 's.test',
+          ca: ca.pem,
+          agent: false,
+        },
+        (res) => {
+          let text = ''
+          res.on('data', (d) => {
+            text += d
+          })
+          res.on('end', () => resolve(text))
+        },
+      )
+      req.on('error', reject)
+      req.end()
+    })
+    expect(body).toBe('tls-woken')
+  } finally {
+    listener.closeClients()
+    await close(listener)
+    await close(tls)
+  }
+})
+
+test('a woken tracked connection still closes on higher epoch, waking-to-asleep, removal, or post-running sleep', () => {
+  const makeTable = () => {
+    const table = new RouteTable()
+    table.apply({
+      routes: [{ ...route, state: 'asleep', destination: '0.0.0.0:0' }],
+    })
+    let closed = 0
+    table.track(route, route.destination, 1, () => closed++)
+    return { table, closed: () => closed }
+  }
+  // Stale asleep then waking keep the woken connection; once running arrives, a later sleep closes it.
+  {
+    const { table, closed } = makeTable()
+    table.apply({
+      routes: [{ ...route, state: 'asleep', destination: '0.0.0.0:0' }],
+    })
+    table.apply({
+      routes: [{ ...route, state: 'waking', destination: '0.0.0.0:0' }],
+    })
+    expect(closed()).toBe(0)
+    table.apply({ routes: [route] })
+    expect(closed()).toBe(0)
+    table.apply({
+      routes: [{ ...route, state: 'asleep', destination: '0.0.0.0:0' }],
+    })
+    expect(closed()).toBe(1)
+  }
+  // A higher epoch still closes even while awaiting the running list.
+  {
+    const { table, closed } = makeTable()
+    table.apply({
+      routes: [
+        { ...route, epoch: 2, state: 'waking', destination: '0.0.0.0:0' },
+      ],
+    })
+    expect(closed()).toBe(1)
+  }
+  // A waking -> asleep transition closes the connection.
+  {
+    const { table, closed } = makeTable()
+    table.apply({
+      routes: [{ ...route, state: 'waking', destination: '0.0.0.0:0' }],
+    })
+    expect(closed()).toBe(0)
+    table.apply({
+      routes: [{ ...route, state: 'asleep', destination: '0.0.0.0:0' }],
+    })
+    expect(closed()).toBe(1)
+  }
+  // Route removal closes the connection.
+  {
+    const { table, closed } = makeTable()
+    table.apply({ routes: [] })
+    expect(closed()).toBe(1)
+  }
+})

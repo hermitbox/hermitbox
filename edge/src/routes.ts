@@ -11,6 +11,7 @@ export class RouteTable {
     sandbox: string
     epoch: number
     destination: string
+    awaitingRunning: boolean
     close: () => void
   }>()
   constructor(readonly stale: () => void = () => {}) {}
@@ -21,22 +22,41 @@ export class RouteTable {
       this.epochs.set(route.sandbox, route.epoch)
       const previous = this.held.get(route.id)
       this.held.set(route.id, route)
-      for (const c of [...this.connections])
+      const credentialsChanged =
+        previous?.agent?.manifest.publicKey !==
+          route.agent?.manifest.publicKey ||
+        previous?.ssh?.session !== route.ssh?.session ||
+        previous?.ssh?.targetPort !== route.ssh?.targetPort
+      for (const c of [...this.connections]) {
+        if (c.sandbox !== route.sandbox) continue
+        if (c.epoch < route.epoch) {
+          this.stale()
+          c.close()
+          this.connections.delete(c)
+          continue
+        }
+        if (c.route !== route.id) continue
+        if (c.awaitingRunning) {
+          if (route.state === undefined) {
+            c.awaitingRunning = false
+          } else if (
+            !credentialsChanged &&
+            (route.state === 'waking' ||
+              (route.state === 'asleep' && previous?.state === 'asleep'))
+          ) {
+            continue
+          }
+        }
         if (
-          c.sandbox === route.sandbox &&
-          (c.epoch < route.epoch ||
-            (c.route === route.id &&
-              (c.destination !== route.destination ||
-                route.state !== undefined ||
-                previous?.agent?.manifest.publicKey !==
-                  route.agent?.manifest.publicKey ||
-                previous?.ssh?.session !== route.ssh?.session ||
-                previous?.ssh?.targetPort !== route.ssh?.targetPort)))
+          c.destination !== route.destination ||
+          route.state !== undefined ||
+          credentialsChanged
         ) {
           this.stale()
           c.close()
           this.connections.delete(c)
         }
+      }
       if (previous && previous.sandbox !== route.sandbox)
         throw new Error('Route identity changed owner')
     }
@@ -81,6 +101,7 @@ export class RouteTable {
       sandbox: route.sandbox,
       destination,
       epoch,
+      awaitingRunning: held.state !== undefined,
       close,
     }
     this.connections.add(c)
