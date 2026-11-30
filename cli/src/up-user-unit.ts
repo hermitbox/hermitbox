@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 /** Optional user-manager supervision. Files remain under home; logind manages its own
- * explicitly enabled linger state. A refused noninteractive operation falls back to foreground. */
+ * explicitly enabled linger state. A refused noninteractive operation falls back to a background
+ * supervisor. */
 import { mkdirSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { MINUTE_MS, SECOND_MS } from '../../control/src/durations.ts'
@@ -10,6 +11,9 @@ import { readOwnedText } from './up-local-record.ts'
 import type { LocalPaths } from './up-paths.ts'
 
 const MARKER = '# Managed hermitbox user installation'
+/** What a background supervisor asks of its user, said in every summary that starts one. */
+export const BACKGROUND =
+  'It keeps running after you log out; after the machine restarts, run hermitbox up to start it again'
 const quote = (value: string, executable = false) =>
   JSON.stringify(
     value.replaceAll('%', '%%').replaceAll('$', executable ? '$$' : '$'),
@@ -82,8 +86,7 @@ export async function prepareUserUnit(
     return {
       enabled: false,
       enabledLinger: previousLinger,
-      action:
-        'No usable systemd user session; keep the foreground supervisor running',
+      action: `No usable systemd user session, so Hermitbox runs in the background. ${BACKGROUND}`,
     }
   const session = await command([
     'systemctl',
@@ -95,8 +98,7 @@ export async function prepareUserUnit(
     return {
       enabled: false,
       enabledLinger: previousLinger,
-      action:
-        'The systemd user manager did not answer; keep the foreground supervisor running',
+      action: `The systemd user manager did not answer, so Hermitbox runs in the background. ${BACKGROUND}`,
     }
   try {
     const existing = readOwnedText(paths.unit)
@@ -104,13 +106,13 @@ export async function prepareUserUnit(
       return {
         enabled: false,
         enabledLinger: previousLinger,
-        action: `Existing unit ${paths.unit} is not managed by Hermitbox; keep the foreground supervisor running`,
+        action: `Existing unit ${paths.unit} is not managed by Hermitbox, so Hermitbox runs in the background. ${BACKGROUND}`,
       }
   } catch {
     return {
       enabled: false,
       enabledLinger: previousLinger,
-      action: `User unit path ${paths.unit} is unavailable; keep the foreground supervisor running`,
+      action: `User unit path ${paths.unit} is unavailable, so Hermitbox runs in the background. ${BACKGROUND}`,
     }
   }
   let enabledLinger = previousLinger
@@ -125,7 +127,7 @@ export async function prepareUserUnit(
         enabled: false,
         enabledLinger,
         action:
-          'Linger was refused; an administrator can run loginctl enable-linger for this user. Keep the foreground supervisor running',
+          'Linger was refused, so Hermitbox runs in the background until you log out. An administrator can run loginctl enable-linger for this user to keep it running after that',
       }
     enabledLinger = true
     onLinger?.()
@@ -143,8 +145,7 @@ export async function prepareUserUnit(
     return {
       enabled: false,
       enabledLinger,
-      action:
-        'The user unit could not start; inspect systemctl --user status hermitbox. Keep the foreground supervisor running',
+      action: `The user unit could not be loaded, so Hermitbox runs in the background. ${BACKGROUND}`,
     }
   return {
     enabled: true,

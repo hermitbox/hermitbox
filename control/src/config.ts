@@ -150,7 +150,8 @@ export function loadConfig(
       .map((name) => name.trim())
       .filter(Boolean),
     tracesEndpoint: tracesEndpoint(env),
-    publicOrigin: env.HERMITBOX_PUBLIC_URL,
+    // Empty, as a platform's form can leave it, is unset.
+    publicOrigin: env.HERMITBOX_PUBLIC_URL?.trim() || undefined,
     managedApiTls: env.HERMITBOX_MANAGED_API_TLS === '1',
     siteUrl: env.HERMITBOX_SITE_URL,
     deployment: env.HERMITBOX_DEPLOYMENT ?? 'hermitbox',

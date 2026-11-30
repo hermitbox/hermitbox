@@ -144,14 +144,16 @@ esac
       },
     }),
   ]
-  const launch = spyOn(processes, 'launchLocal').mockImplementation(
+  const launch = spyOn(processes, 'launchBackground').mockImplementation(
     (record) => {
       expect(existsSync(join(bin, 'enabled'))).toBe(false)
       expect(() => acquireLifecycle(paths.operation)()).toThrow(
         'lifecycle operation is active',
       )
       expect(readInstallation(paths)?.userUnit).toBe(false)
-      return start(record, true)
+      return start(record, true) as unknown as ReturnType<
+        typeof processes.launchBackground
+      >
     },
   )
   const summary = spyOn(activate, 'localSummary').mockResolvedValue(undefined)
@@ -180,7 +182,7 @@ esac
       resume: () => writeFileSync(join(bin, `resume-${gate}`), ''),
     }
   }
-  async function stoppedForeground() {
+  async function stoppedBackground() {
     writeFileSync(join(bin, 'offline'), '')
     await up()
     expect(installation().userUnit).toBe(false)
@@ -192,16 +194,17 @@ esac
     summary.mockClear()
     healthChecks = 0
   }
-  function expectForeground() {
+  function expectBackground() {
     expect(launch).toHaveBeenCalledTimes(1)
-    expect(follow).toHaveBeenCalledWith(children.at(-1))
+    // The installer returns once its background supervisor is ready; nothing follows it.
+    expect(follow).not.toHaveBeenCalled()
     expect(healthChecks).toBeGreaterThan(0)
     expect(installation().userUnit).toBe(false)
     expect(supervisor(installation())).toMatchObject({
       pid: children.at(-1)?.pid,
       ready: true,
     })
-    expect(summary.mock.calls[0]?.[1]).toMatch(/foreground/i)
+    expect(summary.mock.calls[0]?.[1]).toMatch(/background/i)
   }
   async function close() {
     writeFileSync(join(bin, 'finished'), '')
@@ -221,9 +224,9 @@ esac
     start,
     up,
     gatedUp,
-    stoppedForeground,
+    stoppedBackground,
     close,
-    expectForeground,
+    expectBackground,
     launch,
   }
 }
@@ -234,13 +237,13 @@ beforeEach(() => {
 })
 afterEach(() => fixture.close())
 
-test('a fresh user install starts one foreground supervisor when unit activation is refused', async () => {
+test('a fresh user install starts one background supervisor when unit activation is refused', async () => {
   await fixture.up()
   expect(fixture.installation().runtime).toBe('auto')
-  fixture.expectForeground()
+  fixture.expectBackground()
 })
 
-test('refused unit cleanup keeps the managed record and prevents foreground launch', async () => {
+test('refused unit cleanup keeps the managed record and prevents a background launch', async () => {
   writeFileSync(join(fixture.bin, 'refuse-disable'), '')
   await expect(fixture.up()).rejects.toThrow()
   expect(fixture.launch).not.toHaveBeenCalled()
@@ -271,16 +274,16 @@ test('down during refused activation keeps the fresh installation stopped', asyn
   expect(fixture.launch).not.toHaveBeenCalled()
 })
 
-test('a stopped foreground installation recovers from refused unit activation on its next up', async () => {
-  await fixture.stoppedForeground()
+test('a stopped background installation recovers from refused unit activation on its next up', async () => {
+  await fixture.stoppedBackground()
   const previous = fixture.installation()
   await fixture.up()
-  fixture.expectForeground()
+  fixture.expectBackground()
   expect(fixture.installation().bundle).toBe(previous.bundle)
 })
 
-test('only the latest overlapping activation may recover the same foreground installation', async () => {
-  await fixture.stoppedForeground()
+test('only the latest overlapping activation may recover the same background installation', async () => {
+  await fixture.stoppedBackground()
   const older = await fixture.gatedUp('older')
   const newer = await fixture.gatedUp('newer')
   older.resume()
@@ -292,7 +295,7 @@ test('only the latest overlapping activation may recover the same foreground ins
   )
   newer.resume()
   await newer.completed
-  fixture.expectForeground()
+  fixture.expectBackground()
 })
 
 test('refused activation preserves an installation previously served by the user manager', async () => {
@@ -323,7 +326,7 @@ test('retry down after temporary cleanup refusal keeps an interrupted installati
   await down(['--preset', 'user'])
   expect(existsSync(join(fixture.bin, 'enabled'))).toBe(false)
   await fixture.up()
-  fixture.expectForeground()
+  fixture.expectBackground()
 })
 
 test('a failed preparation does not erase interrupted activation eligibility', async () => {
@@ -339,7 +342,7 @@ test('a failed preparation does not erase interrupted activation eligibility', a
     prepare.mockRestore()
   }
   await fixture.up()
-  fixture.expectForeground()
+  fixture.expectBackground()
 })
 
 test('offline preparation after partial enable must finish disabling the unit', async () => {
@@ -352,5 +355,5 @@ test('offline preparation after partial enable must finish disabling the unit', 
   expect(fixture.launch).not.toHaveBeenCalled()
   rmSync(join(fixture.bin, 'refuse-disable'))
   await fixture.up()
-  fixture.expectForeground()
+  fixture.expectBackground()
 })

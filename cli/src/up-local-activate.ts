@@ -94,14 +94,6 @@ export async function localSummary(record: LocalInstallation, action: string) {
       action: 'Check cgroup delegation for the managed service',
     }
   }
-  const printed = join(record.paths.config, 'key-printed')
-  let firstKey = false
-  try {
-    createPrivateFile(printed, 'printed\n')
-    firstKey = true
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
-  }
   console.log(
     JSON.stringify(
       {
@@ -116,7 +108,6 @@ export async function localSummary(record: LocalInstallation, action: string) {
         capabilities,
         credentialPath: record.clientConfig,
         supervision: action,
-        ...(firstKey ? { apiKey: saved.key } : {}),
       },
       null,
       2,

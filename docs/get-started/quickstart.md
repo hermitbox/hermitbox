@@ -23,9 +23,9 @@ Run the installer as your own user. Linux (`x86_64` or `aarch64`), no root, no D
 curl -fsSL https://hbx.sh | sh
 ```
 
-The installer starts Hermitbox and prints a JSON summary. `apiUrl` is your API URL, and `apiKey`
-is your key, printed on the first install only. Both are also saved privately for the CLI and
-`hermitbox mcp`.
+The installer starts Hermitbox and prints a JSON summary. `apiUrl` is your API URL. The URL and
+your key are saved privately for the CLI and `hermitbox mcp`, and `hermitbox config key` prints
+the key.
 
 ## Check it works
 

@@ -8,7 +8,7 @@ import {
   rmdirSync,
   rmSync,
 } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { flags } from './sandbox.ts'
 import { localPaths } from './up-local.ts'
 import { acquireLifecycle } from './up-local-lock.ts'
@@ -89,12 +89,12 @@ export async function down(args: string[]) {
       throw new Error(
         'User unit was replaced; no installation files were removed',
       )
+    // The runtime directory holds the lifecycle lock, so it goes last, below.
     for (const path of [
       ...new Set([
         paths.unit,
         paths.client,
         paths.cli,
-        paths.runtime,
         paths.cache,
         paths.state,
         paths.config,
@@ -107,6 +107,27 @@ export async function down(args: string[]) {
         removed.push(path)
       }
     }
+    const lock = basename(paths.operation)
+    const lockInRuntime = dirname(paths.operation) === paths.runtime
+    if (existsSync(paths.runtime)) {
+      for (const entry of readdirSync(paths.runtime))
+        if (!lockInRuntime || entry !== lock)
+          rmSync(join(paths.runtime, entry), { recursive: true, force: true })
+      if (!lockInRuntime) {
+        rmSync(paths.runtime, { recursive: true, force: true })
+        removed.push(paths.runtime)
+      }
+    }
+    // Last mutation while still holding the old inode: no replacement lock can race deletion.
+    rmSync(paths.operation)
+    removed.push(paths.operation)
+    if (lockInRuntime) {
+      try {
+        // Fails, leaving it, only if a new operation already made its lock there.
+        rmdirSync(paths.runtime)
+        removed.push(paths.runtime)
+      } catch {}
+    }
     const fallbackRuntime = join(paths.home, '.cache/hermitbox-runtime')
     if (
       preset === 'user' &&
@@ -117,9 +138,6 @@ export async function down(args: string[]) {
       rmdirSync(fallbackRuntime)
       removed.push(fallbackRuntime)
     }
-    // Last mutation while still holding the old inode: no replacement lock can race deletion.
-    rmSync(paths.operation)
-    removed.push(paths.operation)
     return { stopped: true, removed }
   } finally {
     unlock()
