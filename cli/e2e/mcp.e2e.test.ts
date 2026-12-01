@@ -2,6 +2,9 @@
 /** Reference MCP clients exercise real container commands and files through the CLI transports
  * and the sandbox's authenticated URL. These acceptance cases require CI's real deployment. */
 import { expect, test } from 'bun:test'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
@@ -9,8 +12,8 @@ import { CallToolResultSchema } from '@modelcontextprotocol/sdk/types.js'
 import { StatusCodes } from 'http-status-codes'
 import { agentDeployment } from '../../control/e2e/agent-context.ts'
 import { ready } from '../../control/e2e/deployment.ts'
-import { MINUTE_MS } from '../../control/src/durations.ts'
-import { mcpHttp } from '../src/mcp.ts'
+import { MINUTE_MS, SECOND_MS } from '../../control/src/durations.ts'
+import { writeClientConfig } from '../src/client-config.ts'
 
 function value(input: unknown) {
   const answer = CallToolResultSchema.parse(input)
@@ -21,29 +24,116 @@ function value(input: unknown) {
   if (text?.type !== 'text') throw new Error('MCP result omitted text')
   return JSON.parse(text.text)
 }
+
+async function startCliHttp(
+  command: string,
+  baseArgs: string[],
+  env: Record<string, string>,
+) {
+  const probe = Bun.serve({
+    hostname: '127.0.0.1',
+    port: 0,
+    fetch: () => new Response(),
+  })
+  const port = probe.port
+  probe.stop(true)
+  const child = Bun.spawn(
+    [command, ...baseArgs, 'mcp', '--http', String(port)],
+    {
+      env,
+      stdin: 'ignore',
+      stdout: 'ignore',
+      stderr: 'pipe',
+    },
+  )
+  const url = new URL(`http://127.0.0.1:${port}/mcp`)
+  const reader = child.stderr.getReader()
+  const decoder = new TextDecoder()
+  let output = ''
+  const deadline = Date.now() + 30 * SECOND_MS
+  try {
+    while (!output.includes(url.href)) {
+      const remaining = deadline - Date.now()
+      if (remaining <= 0)
+        throw new Error(
+          `CLI mcp --http did not listen on ${url.href}: ${output}`,
+        )
+      const part = await Promise.race([
+        reader.read(),
+        Bun.sleep(remaining).then(() => ({
+          done: false as const,
+          value: undefined,
+        })),
+      ])
+      if (part.value) output += decoder.decode(part.value, { stream: true })
+      if (part.done)
+        throw new Error(
+          `CLI mcp --http exited before listening on ${url.href}: ${output}`,
+        )
+    }
+  } catch (error) {
+    child.kill()
+    await child.exited
+    throw error
+  } finally {
+    reader.releaseLock()
+  }
+  return {
+    url,
+    stop: async () => {
+      child.kill()
+      await child.exited
+    },
+  }
+}
+
 test(
   'reference MCP clients create, execute and read through both CLI transports',
   async () => {
     if (!ready)
       throw new Error('MCP acceptance requires the real CI deployment')
-    const c = await agentDeployment(),
-      http = mcpHttp(c.sdk, 0, c.d.credential.key)
+    const c = await agentDeployment()
+    const configDir = mkdtempSync(join(tmpdir(), 'hermitbox-mcp-cli-'))
+    let http: Awaited<ReturnType<typeof startCliHttp>> | undefined
     try {
+      const configPath = join(configDir, 'client.json')
+      writeClientConfig(
+        {
+          url: c.d.control.apiUrl.replace(/\/$/, ''),
+          key: c.d.credential.key,
+        },
+        configPath,
+      )
+      const command = process.env.HERMITBOX_MCP_CLI ?? process.execPath
+      const baseArgs = process.env.HERMITBOX_MCP_CLI ? [] : ['cli/src/main.ts']
+      // Exercise the installed client.json credential path without API env overrides.
+      const cliEnv = Object.fromEntries(
+        Object.entries(c.d.env).filter(
+          (entry): entry is [string, string] =>
+            typeof entry[1] === 'string' &&
+            entry[0] !== 'HERMITBOX_API_URL' &&
+            entry[0] !== 'HERMITBOX_API_KEY',
+        ),
+      )
+      cliEnv.HERMITBOX_CONFIG = configPath
+      http = await startCliHttp(command, baseArgs, cliEnv)
+      expect(
+        (
+          await fetch(http.url, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: '{}',
+          })
+        ).status,
+      ).toBe(StatusCodes.UNAUTHORIZED)
       for (const transport of [
         new StdioClientTransport({
-          command: process.env.HERMITBOX_MCP_CLI ?? process.execPath,
-          args: process.env.HERMITBOX_MCP_CLI
-            ? ['mcp']
-            : ['cli/src/main.ts', 'mcp'],
-          env: Object.fromEntries(
-            Object.entries(c.d.env).filter(
-              (entry): entry is [string, string] =>
-                typeof entry[1] === 'string',
-            ),
-          ),
+          command,
+          args: [...baseArgs, 'mcp'],
+          env: cliEnv,
           stderr: 'inherit',
         }),
-        new StreamableHTTPClientTransport(new URL('/mcp', http.url), {
+        new StreamableHTTPClientTransport(http.url, {
           requestInit: {
             headers: { authorization: `Bearer ${c.d.credential.key}` },
           },
@@ -143,7 +233,8 @@ test(
         }
       }
     } finally {
-      http.stop(true)
+      await http?.stop()
+      rmSync(configDir, { recursive: true, force: true })
       await c.close()
     }
   },
