@@ -36,7 +36,7 @@ const crumbs = trail(sidebar).map((label) => label.toLowerCase())
       <div class="hb-dmeta" data-pagefind-ignore>
         <span>{readingMinutes(entry.body)} min read</span>
         <span>v{version}</span>
-        <a href={twinPath(pageId(route))}>this page as markdown</a>
+        <a href={twinPath(pageId(route))} data-astro-reload data-astro-prefetch="false">this page as markdown</a>
       </div>
     </div>
   </>

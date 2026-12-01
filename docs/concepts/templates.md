@@ -87,13 +87,50 @@ sandbox.
 
 ## Built-in templates
 
-`hermitbox template create` builds the plans Hermitbox ships for `python-interpreter`,
-`node-interpreter`, `desktop`, `browser` and `tools`. Starter projects such as `nextjs`, `vite-react`
-and `fastapi` are prepared on a container-capable node the first time a sandbox asks for one.
-`hermitbox template from <repo>` prepares a Git repository the same way.
+Hermitbox ships three kinds of built-in templates for the `container` tier, so common runtimes,
+tools and full starter stacks work without writing a build plan first.
+
+### Runtime and tool plans
+
+`hermitbox template create <name>` prepares Hermitbox's released container images (or an
+operator-built image with `--image`):
+
+| Template | What it provides |
+| --- | --- |
+| [`python-interpreter`](../reference/templates.md#python-interpreter) | CPython 3.12 with a prestarted IPython kernel and scientific libraries (`box.python()`) |
+| [`node-interpreter`](../reference/templates.md#node-interpreter) | Node.js 24 with a prestarted IJavascript kernel and Chart.js (`box.javascript()`) |
+| [`browser`](../reference/templates.md#browser) | Headless Chromium and Playwright with screenshots and expiring CDP URLs (`box.browser()`) |
+| [`desktop`](../reference/templates.md#desktop) | X11 desktop (Xvfb, JWM, noVNC) with computer-use actions and note preview (`box.desktop()`) |
+| [`tools`](../reference/templates.md#tools) | OpenSSH and `rclone` for interactive SSH sessions and S3/R2 bucket mounts (`box.ssh()`, `box.mount()`) |
+| [`sandbox-agent`](../reference/templates.md#sandbox-agent) | Rivet's `sandbox-agent` server on private port 3000 for runner harnesses |
+
+### Starter projects
+
+Passing a starter name such as `nextjs`, `vite-react` or `fastapi` to `hb.sandbox({ template })`
+prepares a warm, tested snapshot on a container-capable node the first time a sandbox asks for it,
+then forks a copy with a ready preview URL.
+
+Hermitbox ships 54 starters across
+[frontend and full-stack web](../reference/templates.md#frontend-and-full-stack-web),
+[JS/TS backends](../reference/templates.md#javascript-and-typescript-backends),
+[Python web](../reference/templates.md#python-web),
+[native and compiled backends](../reference/templates.md#native-and-compiled-backends),
+[databases and caches](../reference/templates.md#databases-and-caches),
+[vector stores](../reference/templates.md#vector-stores),
+[notebooks, local search and AI](../reference/templates.md#notebooks-local-search-and-ai), and
+[browser automation and desktop](../reference/templates.md#browser-automation-and-desktop).
+Compatible starters also accept `services: ['postgres']` or `services: ['redis']` to warm a
+fork-local database or cache alongside the app.
+
+### Git repositories
+
+`hermitbox template from <repo>` inspects an HTTPS repository or local Git checkout, infers its
+image, install command, start command and port, builds a template from the committed files, and
+launches a fork with a preview URL.
 
 ## Next steps
 
-- [Templates from code](../guides/templates-from-code.md): every builder field and starter.
-- [Code interpreters](../guides/code-interpreter.md) and [Native tools](../guides/browser-and-desktop.md): the built-in plans.
+- [Built-in templates](../reference/templates.md): every runtime, tool and starter template Hermitbox ships.
+- [Templates from code](../guides/templates-from-code.md): build custom templates, compose services and import Git repositories.
+- [Code interpreters](../guides/code-interpreter.md) and [Native tools](../guides/browser-and-desktop.md): deep dives on interpreters, browsers, desktops, SSH and mounts.
 - [Lifecycle](lifecycle.md): how snapshots and forks work.
