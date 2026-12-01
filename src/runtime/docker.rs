@@ -17,6 +17,7 @@
 //! - `podman.rs`: native Netavark isolation and hardened container creation.
 //! - `metadata.rs`: live engine capability and ownership observation.
 //! - `network.rs`: engine bridge creation and isolation observation.
+//! - `pull.rs`: image pulls tried again while the registry rate limits them.
 //! - `create.rs`: trusted container and agent creation.
 //! - `browser_policy.rs`: negotiated agent bootstrap and inner-browser policy observation.
 //! - `container.rs`: container construction and observation types.
@@ -56,6 +57,7 @@ pub(crate) mod ownership;
 mod podman;
 #[cfg(test)]
 mod policy_tests;
+mod pull;
 mod relay;
 mod relay_exec;
 mod remove;
@@ -622,31 +624,36 @@ impl ContainerRuntime for DockerRuntime {
             Err(RuntimeError::NotFound(_)) => {}
             Err(e) => return Err(e),
         }
-        let mut options = CreateImageOptionsBuilder::new().from_image(image);
-        if let Some(tag) = pull_tag(image) {
-            options = options.tag(tag);
-        }
-        let options = options.build();
-        let pull = async {
-            let mut stream = self.docker()?.create_image(Some(options), None, None);
-            while let Some(item) = stream.next().await {
-                // bollard hands an errorDetail in the progress stream over as a DockerStreamError.
-                item.map_err(|e| match e {
-                    BollardError::DockerStreamError { error } => {
-                        RuntimeError::Other(format!("pulling {image}: {error}"))
-                    }
-                    other => map_err(other),
-                })?;
+        let pull_once = |left: Duration| async move {
+            let mut options = CreateImageOptionsBuilder::new().from_image(image);
+            if let Some(tag) = pull_tag(image) {
+                options = options.tag(tag);
             }
-            Ok(())
+            let options = options.build();
+            let pull = async {
+                let mut stream = self.docker()?.create_image(Some(options), None, None);
+                while let Some(item) = stream.next().await {
+                    // bollard hands an errorDetail in the progress stream over as a DockerStreamError.
+                    item.map_err(|e| match e {
+                        BollardError::DockerStreamError { error } => {
+                            RuntimeError::Other(format!("pulling {image}: {error}"))
+                        }
+                        other => map_err(other),
+                    })?;
+                }
+                Ok(())
+            };
+            match tokio::time::timeout(left, pull).await {
+                Ok(result) => result,
+                Err(_) => Err(RuntimeError::Timeout(format!(
+                    "pulling {image} took longer than {}s",
+                    timeout.as_secs()
+                ))),
+            }
         };
-        match tokio::time::timeout(timeout, pull).await {
-            Ok(result) => result.map(|()| true),
-            Err(_) => Err(RuntimeError::Timeout(format!(
-                "pulling {image} took longer than {}s",
-                timeout.as_secs()
-            ))),
-        }
+        pull::retried(timeout, pull::FIRST_WAIT, pull_once)
+            .await
+            .map(|()| true)
     }
 
     async fn create(&self, spec: &ContainerSpec) -> Result<String, RuntimeError> {
