@@ -41,10 +41,10 @@ the result back, and delete the sandbox:
 from hermitbox import Hermitbox
 
 code = """
-import json
-rows = json.load(open('/data/orders.json'))
+import json, sys
+rows = json.load(open(sys.argv[1]))
 total = sum(row['amount'] for row in rows)
-open('/data/summary.txt', 'w').write(f'total={total}\\n')
+open(sys.argv[2], 'w').write(f'total={total}\\n')
 """
 
 with Hermitbox() as hb:
@@ -52,7 +52,7 @@ with Hermitbox() as hb:
     try:
         box.write('orders.json', '[{"amount": 12}, {"amount": 30}]')
         box.write('analyze.py', code)
-        result = box.run(['python3', '/data/analyze.py'])
+        result = box.run('python3 ./analyze.py "$PWD/orders.json" "$PWD/summary.txt"')
         if result.code != 0:
             raise RuntimeError(result.stderr)
         print(box.read('summary.txt').strip())

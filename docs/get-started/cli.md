@@ -25,15 +25,15 @@ another machine, set `HERMITBOX_API_URL` and `HERMITBOX_API_KEY`.
 
 ## Sleep and wake with state kept
 
-Create a sandbox, write a file in `/data`, put the sandbox to sleep, wake it again and read the
-file back:
+Create a sandbox, write a file in its data directory, put the sandbox to sleep, wake it again and
+read the file back:
 
 ```sh
 id=$(hermitbox sandbox create | jq -r .id)
-hermitbox sandbox exec "$id" -- sh -c 'echo "saved before sleep" > /data/notes.txt'
+hermitbox sandbox exec "$id" -- sh -c 'echo "saved before sleep" > notes.txt'
 hermitbox sandbox sleep "$id"
 hermitbox sandbox wake "$id"
-hermitbox sandbox exec "$id" -- cat /data/notes.txt
+hermitbox sandbox exec "$id" -- cat notes.txt
 hermitbox sandbox rm "$id"
 ```
 

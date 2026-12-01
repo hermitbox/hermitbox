@@ -70,7 +70,7 @@ with Hermitbox() as hb:
 
 ## Sleep and wake, keeping your files
 
-Put a sandbox to sleep to release compute while keeping everything under `/data`, then wake it and
+Put a sandbox to sleep to release compute while keeping its data directory, then wake it and
 pick up where you left off:
 
 ```ts

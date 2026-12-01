@@ -39,8 +39,7 @@ with Hermitbox() as hb:
 
 ## Sleep and wake
 
-Put a sandbox to sleep to release compute while keeping its files under `/data`, then wake it back
-up:
+Put a sandbox to sleep to release compute while keeping its data directory, then wake it back up:
 
 ```python
 from hermitbox import Hermitbox
