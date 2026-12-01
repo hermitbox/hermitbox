@@ -372,3 +372,24 @@ test('offline preparation after partial enable must finish disabling the unit', 
   await fixture.up()
   fixture.expectBackground()
 })
+
+test('purge removes the managed user unit and reloads the systemd user manager', async () => {
+  writeFileSync(join(fixture.bin, 'accept'), '')
+  const first = await fixture.gatedUp('purge-reload')
+  fixture.start(fixture.installation(), true)
+  first.resume()
+  await first.completed
+  const unit = fixture.installation().paths.unit
+  expect(existsSync(unit)).toBe(true)
+  await down(['--preset', 'user', '--purge'])
+  expect(existsSync(unit)).toBe(false)
+  const calls = readFileSync(join(fixture.bin, 'calls'), 'utf8')
+    .trim()
+    .split('\n')
+  const disableIndex = calls.findLastIndex((line) => line.includes(' disable '))
+  const reloadIndex = calls.findLastIndex((line) =>
+    line.includes(' daemon-reload'),
+  )
+  expect(disableIndex).toBeGreaterThan(-1)
+  expect(reloadIndex).toBeGreaterThan(disableIndex)
+})

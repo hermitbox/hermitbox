@@ -21,7 +21,11 @@ import {
   supersedePendingUserUnit,
 } from './up-local-record.ts'
 import { DOWN_FLAGS, selectPreset } from './up-preset.ts'
-import { disableUserLinger, stopUserUnit } from './up-user-unit.ts'
+import {
+  disableUserLinger,
+  reloadUserUnits,
+  stopUserUnit,
+} from './up-user-unit.ts'
 
 const flag = flags(DOWN_FLAGS)
 
@@ -124,6 +128,7 @@ export async function down(args: string[]) {
         removed.push(path)
       }
     }
+    if (record.userUnit || removed.includes(paths.unit)) await reloadUserUnits()
     // Last mutation while still holding the old inode: no replacement lock can race deletion.
     rmSync(paths.operation)
     removed.push(paths.operation)

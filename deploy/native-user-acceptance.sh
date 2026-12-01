@@ -58,12 +58,109 @@ else
 fi
 "${HERMITBOX_NATIVE_ACCEPTANCE_BIN:?}"
 if [ "${HERMITBOX_NATIVE_VM:-off}" = on ]; then ./vm-acceptance; fi
+cp "$HOME/.config/hermitbox/installation.json" "$HOME/before-purge.json"
 if ! "$cli" down --purge > "$HOME/native-purge.log" 2>&1; then
   echo 'Native purge failed:' >&2
   tail -c 4000 "$HOME/native-purge.log" >&2
   exit 1
 fi
-for left in "$HOME/.config/hermitbox" "$HOME/.local/share/hermitbox"; do
+for left in \
+  "$HOME/.config/hermitbox" \
+  "$HOME/.local/share/hermitbox" \
+  "$HOME/.local/state/hermitbox" \
+  "$HOME/.cache/hermitbox" \
+  "$HOME/.cache/hermitbox-runtime" \
+  "$HOME/.local/share/hermitbox-cli" \
+  "$HOME/.local/bin/hermitbox" \
+  "$HOME/.config/systemd/user/hermitbox.service" \
+  "$HOME/.config/systemd/user/default.target.wants/hermitbox.service"; do
   if [ -e "$left" ]; then echo "Native purge left $left" >&2; exit 1; fi
 done
+if [ -n "${XDG_RUNTIME_DIR:-}" ] && [ -e "$XDG_RUNTIME_DIR/hermitbox" ]; then
+  echo "Native purge left $XDG_RUNTIME_DIR/hermitbox" >&2
+  exit 1
+fi
+python3 - "$HOME/before-purge.json" <<'PY'
+import json, os, pathlib, socket, subprocess, sys
+from urllib.parse import urlparse
+
+record = json.loads(pathlib.Path(sys.argv[1]).read_text())
+home = pathlib.Path.home()
+uid = os.getuid()
+parsed = urlparse(record['apiUrl'])
+port = parsed.port or (443 if parsed.scheme == 'https' else 80)
+try:
+    with socket.create_connection((parsed.hostname or '127.0.0.1', port), timeout=1):
+        raise SystemExit(f'Port {port} is still accepting connections after native purge')
+except OSError:
+    pass
+
+ancestors = set()
+pid = os.getpid()
+while pid > 1 and pid not in ancestors:
+    ancestors.add(pid)
+    try:
+        status = pathlib.Path(f'/proc/{pid}/status').read_text()
+    except OSError:
+        break
+    pid = next((int(line.split()[1]) for line in status.splitlines() if line.startswith('PPid:')), 0)
+
+names = {
+    'hermitbox', 'hermitbox.real', 'hermitboxd', 'hermitboxd.real',
+    'hermitbox-control', 'hermitbox-control.real', 'hermitbox-edge', 'hermitbox-edge.real',
+    'hermitbox-image', 'hermitbox-image.real', 'hermitbox-agent', 'postgres', 'rustfs',
+}
+purged_roots = tuple(
+    p for p in [record.get('bundle'), record.get('paths', {}).get('state'), record.get('paths', {}).get('runtime')]
+    if p
+)
+leftovers = []
+for entry in os.listdir('/proc'):
+    if not entry.isdigit():
+        continue
+    proc_pid = int(entry)
+    if proc_pid <= 1 or proc_pid in ancestors:
+        continue
+    try:
+        if pathlib.Path(f'/proc/{entry}').stat().st_uid != uid:
+            continue
+        argv = [a for a in pathlib.Path(f'/proc/{entry}/cmdline').read_bytes().decode('utf-8', 'replace').split('\0') if a]
+        cgroup = pathlib.Path(f'/proc/{entry}/cgroup').read_text()
+    except OSError:
+        continue
+    if not argv:
+        continue
+    exe = os.path.basename(argv[0])
+    joined = ' '.join(argv)
+    if (
+        exe in names
+        or any(root in arg for root in purged_roots for arg in argv)
+        or (exe in {'tini', 'flock'} and 'hermitbox' in joined)
+        or 'hermitbox-' in cgroup
+    ):
+        leftovers.append((proc_pid, argv[:4]))
+assert not leftovers, f'Processes survived native purge: {leftovers}'
+
+for profile in ('.profile', '.bashrc', '.bash_profile', '.zprofile', '.zshrc'):
+    path = home / profile
+    if path.is_file():
+        text = path.read_text(errors='replace')
+        assert '# >>> hermitbox user PATH >>>' not in text, f'PATH block remained in {path}'
+        assert '# <<< hermitbox user PATH <<<' not in text, f'PATH block remained in {path}'
+
+if record.get('userUnit'):
+    env = dict(os.environ)
+    env.setdefault('XDG_RUNTIME_DIR', f'/run/user/{uid}')
+    active = subprocess.run(
+        ['systemctl', '--user', '--no-ask-password', 'is-active', 'hermitbox.service'],
+        env=env, capture_output=True, text=True,
+    )
+    assert active.returncode != 0, f'hermitbox.service still active after native purge: {active.stdout}'
+    units = subprocess.run(
+        ['systemctl', '--user', '--no-ask-password', 'list-unit-files', 'hermitbox.service', '--no-legend'],
+        env=env, capture_output=True, text=True,
+    )
+    assert not units.stdout.strip(), f'hermitbox.service still loaded after native purge: {units.stdout}'
+PY
+rm -f "$HOME/before-purge.json"
 echo 'native_installed_acceptance=passed purge=complete'
