@@ -1,6 +1,6 @@
 name: Dependabot
 
-# Dependabot's minor and patch group merges itself once `check` passes, as a security group would.
+# Dependabot's minor and patch group merges itself once every workflow's `check` passes on its head.
 # Majors and actions wait for a person. A merge made here releases nothing: a release is a pull
 # request that raises Cargo.toml's version (release.yml). The groups are in .github/dependabot.yml.
 on: pull_request
@@ -25,5 +25,30 @@ jobs:
       - if: contains(fromJSON('["cargo", "cargo-security"]'), steps.meta.outputs.dependency-group)
         env:
           PR: ${{ github.event.pull_request.html_url }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+          REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
-        run: gh pr merge --auto --squash "$PR"
+        # Main's ruleset requires only the title check, so auto-merge would not wait for CI, and a
+        # merge made with this token starts no runs on main. This waits for every workflow's
+        # `check` on the head to pass, and merges only that head.
+        run: |
+          sleep 300
+          for _ in $(seq 1 60); do
+            states=$(gh api "repos/$REPO/commits/$SHA/check-runs?check_name=check&per_page=100" \
+              --jq '[.check_runs[] | .conclusion // "pending"] | join(" ")')
+            case " $states " in
+              "  ") ;;
+              *" pending "*) ;;
+              *" failure "* | *" cancelled "* | *" timed_out "*)
+                echo "check: $states; not merging"
+                exit 0
+                ;;
+              *)
+                gh pr merge --squash --match-head-commit "$SHA" "$PR"
+                exit 0
+                ;;
+            esac
+            sleep 300
+          done
+          echo "check did not finish on $SHA"
+          exit 1
