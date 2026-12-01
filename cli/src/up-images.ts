@@ -99,3 +99,37 @@ export function refreshDefaultImages(
   recordDefaultImages(next, record)
   return true
 }
+
+const WORKLOADS_SECTION = /^\[workloads\][ \t]*\r?$/m
+
+/** The node configuration with `workloads.agent_public_origin` added when absent, or undefined
+ * when it is already set or the section is ambiguous: an operator's own value is never rewritten. */
+export function insertAgentPublicOrigin(text: string, origin: string) {
+  const workloads = (
+    Bun.TOML.parse(text) as { workloads?: { agent_public_origin?: unknown } }
+  ).workloads
+  if (workloads?.agent_public_origin !== undefined) return undefined
+  const line = `agent_public_origin = ${JSON.stringify(origin)}`
+  const headers = text.match(new RegExp(WORKLOADS_SECTION.source, 'gm')) ?? []
+  if (headers.length > 1) return undefined
+  const updated =
+    headers.length === 1
+      ? text.replace(WORKLOADS_SECTION, (header) => `${header}\n${line}`)
+      : `${text.endsWith('\n') ? text : `${text}\n`}\n[workloads]\n${line}\n`
+  const written = (
+    Bun.TOML.parse(updated) as { workloads?: { agent_public_origin?: unknown } }
+  ).workloads
+  if (written?.agent_public_origin !== origin)
+    throw new Error('The node agent_public_origin could not be written exactly')
+  return updated
+}
+
+/** On a repeat run of the server preset: sets `workloads.agent_public_origin` when absent so
+ * an existing server node exposes ports on the public origin instead of `<id>-<port>.localhost`. */
+export function ensureAgentPublicOrigin(origin: string, config = NODE_CONFIG) {
+  if (!existsSync(config)) return false
+  const updated = insertAgentPublicOrigin(readFileSync(config, 'utf8'), origin)
+  if (updated === undefined) return false
+  writeChanged(config, updated, 0o644)
+  return true
+}

@@ -42,6 +42,7 @@ import { checkHostRuntime, configureHostRuntime } from './up-host.ts'
 import { imageChoice, upImage } from './up-image.ts'
 import {
   defaultAllowedImages,
+  ensureAgentPublicOrigin,
   recordDefaultImages,
   refreshDefaultImages,
 } from './up-images.ts'
@@ -430,6 +431,9 @@ export async function up(args: string[]) {
         'join',
         '--address',
         '127.0.0.1',
+        ...(control.HERMITBOX_PUBLIC_URL
+          ? ['--agent-public-origin', control.HERMITBOX_PUBLIC_URL]
+          : []),
         ...(allow.length ? allow : images).flatMap((p) => ['--allow-image', p]),
       ],
       true,
@@ -437,8 +441,14 @@ export async function up(args: string[]) {
       `${body.joinToken}\n`,
     )
     if (!allow.length) recordDefaultImages(images)
-  } else if (!allow.length && refreshDefaultImages(images))
-    changed.add('hermitboxd')
+  } else {
+    if (!allow.length && refreshDefaultImages(images)) changed.add('hermitboxd')
+    if (
+      control.HERMITBOX_PUBLIC_URL &&
+      ensureAgentPublicOrigin(control.HERMITBOX_PUBLIC_URL)
+    )
+      changed.add('hermitboxd')
+  }
   if (existsSync('/etc/hermitboxd/hermitboxd.toml')) {
     await runInstallCommand([
       '/usr/local/bin/hermitboxd',
