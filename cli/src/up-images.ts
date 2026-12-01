@@ -100,7 +100,8 @@ export function refreshDefaultImages(
   return true
 }
 
-const WORKLOADS_SECTION = /^\[workloads\][ \t]*\r?$/m
+const WORKLOADS_SECTION =
+  /^[ \t]*\[[ \t]*workloads[ \t]*\][ \t]*(?:#[^\r\n]*)?\r?$/m
 
 /** The node configuration with `workloads.agent_public_origin` added when absent, or undefined
  * when it is already set or the section is ambiguous: an operator's own value is never rewritten. */
@@ -112,6 +113,9 @@ export function insertAgentPublicOrigin(text: string, origin: string) {
   const line = `agent_public_origin = ${JSON.stringify(origin)}`
   const headers = text.match(new RegExp(WORKLOADS_SECTION.source, 'gm')) ?? []
   if (headers.length > 1) return undefined
+  // Decline to append a second `[workloads]` header when the table already exists (for example,
+  // via dotted keys or a header form not matched above), which Rust's TOML parser would reject.
+  if (workloads !== undefined && headers.length === 0) return undefined
   const updated =
     headers.length === 1
       ? text.replace(WORKLOADS_SECTION, (header) => `${header}\n${line}`)

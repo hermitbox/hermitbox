@@ -413,6 +413,24 @@ test('a later server run sets agent_public_origin only when absent', () => {
     writeFileSync(config, custom)
     expect(ensureAgentPublicOrigin(origin, config)).toBe(false)
     expect(readFileSync(config, 'utf8')).toBe(custom)
+    // Commented or indented `[workloads]` headers are updated in place without duplicating the table.
+    for (const header of ['[workloads] # host policy', '  [ workloads ]']) {
+      const decorated = base.replace('[workloads]', header)
+      const inserted = insertAgentPublicOrigin(decorated, origin)
+      expect(inserted).toBeDefined()
+      expect((inserted as string).match(/\[.*workloads.*\]/g)?.length).toBe(1)
+      expect(
+        (
+          Bun.TOML.parse(inserted as string) as {
+            workloads: { agent_public_origin: string }
+          }
+        ).workloads.agent_public_origin,
+      ).toBe(origin)
+    }
+    // A dotted workloads table has no [workloads] header to insert under; decline rather than duplicate.
+    const dotted =
+      'deployment_id = "d"\nworkloads.allowed_images = ["alpine:"]\n'
+    expect(insertAgentPublicOrigin(dotted, origin)).toBeUndefined()
     // A config without a [workloads] table gets one appended.
     const noSection = 'deployment_id = "d"\n'
     const appended = insertAgentPublicOrigin(noSection, origin)
