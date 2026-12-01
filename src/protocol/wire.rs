@@ -16,7 +16,8 @@ use std::net::{IpAddr, SocketAddr};
 
 use serde::{Deserialize, Serialize};
 
-use super::{ExitInfo, Issue, ProtocolVersions, WorkloadState};
+use super::node::ProtocolVersions;
+use super::workload::{ExitInfo, Issue, WorkloadMetrics, WorkloadState};
 
 /// Where the control plane's node endpoint serves what this module describes, below its URL.
 pub(crate) const FLEET_API: &str = "/fleet/v1";
@@ -213,15 +214,15 @@ pub(crate) struct GatewaySnapshot {
 pub struct WorkloadReport {
     /// Copy-bound guarantees, announced by rootless engines rather than inferred from node capacity.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) guarantees: Option<BTreeMap<super::Guarantee, bool>>,
+    pub(crate) guarantees: Option<BTreeMap<super::guarantees::Guarantee, bool>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) backend: Option<super::BackendView>,
+    pub(crate) backend: Option<super::workload::BackendView>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) metrics: Option<super::WorkloadMetrics>,
+    pub(crate) metrics: Option<WorkloadMetrics>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) hostname_gateway: Option<GatewaySnapshot>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) agent: Option<super::AgentView>,
+    pub(crate) agent: Option<super::agent::AgentView>,
     pub id: String,
     pub(crate) epoch: Option<u64>,
     pub(crate) superseded_by: Option<u64>,

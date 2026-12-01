@@ -8,7 +8,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::WorkloadView;
+use super::workload::WorkloadView;
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[cfg_attr(test, derive(schemars::JsonSchema))]

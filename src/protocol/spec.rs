@@ -4,21 +4,14 @@
 
 //! What a workload is: the spec the control plane sends (`WorkloadSpec`), and the same spec as
 //! hermitboxd keeps it (`SpecRecord`, secret values dropped), with the defaults a request may leave out.
-//! Whether this host will run a spec is not decided here but in `spec/validate.rs`. What hermitboxd
+//! Whether this host will run a spec is not decided here but in `validate.rs`. What hermitboxd
 //! reports about a workload once it exists is in `workload.rs`.
-//!
-//! Parts (`spec/`):
-//! - `validate.rs`: decides whether a spec is one this host will run.
 
 use std::collections::BTreeMap;
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-
-mod validate;
-
-pub(crate) use validate::*;
 
 /// A secret value: never logged, never persisted by hermitboxd, never returned.
 #[derive(Clone, Deserialize, PartialEq, Eq)]
@@ -87,7 +80,7 @@ pub struct WorkloadSpec {
     #[serde(default)]
     pub(crate) image: String,
     #[serde(default)]
-    #[cfg_attr(test, schemars(length(max = super::MAX_WASM_PACKAGES)))]
+    #[cfg_attr(test, schemars(length(max = super::errors::MAX_WASM_PACKAGES)))]
     pub(crate) packages: Vec<String>,
     /// Replaces the image's entrypoint; absent, the image starts as it was built to.
     #[serde(default)]
@@ -122,12 +115,12 @@ pub struct WorkloadSpec {
     #[serde(default)]
     pub(crate) resumes_on: Option<String>,
     #[serde(default)]
-    pub(crate) agent: Option<super::AgentOptions>,
+    pub(crate) agent: Option<super::agent::AgentOptions>,
     #[serde(default)]
     #[cfg_attr(test, schemars(range(max = hermitbox_agent::contract::MAX_SPARE_PORTS)))]
     pub(crate) spare_ports: Option<u16>,
     #[serde(default)]
-    pub(crate) network: super::NetworkMode,
+    pub(crate) network: super::agent::NetworkMode,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -331,11 +324,11 @@ pub struct SpecRecord {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) packages: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) agent: Option<super::AgentOptions>,
+    pub(crate) agent: Option<super::agent::AgentOptions>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) spare_ports: Option<u16>,
-    #[serde(default, skip_serializing_if = "super::NetworkMode::is_default")]
-    pub(crate) network: super::NetworkMode,
+    #[serde(default, skip_serializing_if = "super::agent::NetworkMode::is_default")]
+    pub(crate) network: super::agent::NetworkMode,
     pub(crate) image: String,
     pub(crate) entrypoint: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -408,28 +401,30 @@ impl SpecRecord {
 }
 
 #[cfg(test)]
+pub(super) fn example_spec() -> serde_json::Value {
+    serde_json::json!({
+        "image": "ghcr.io/example/http-app:1.0",
+        "env": { "APP_MODE": "TRUE", "TYPE": "VANILLA", "VERSION": "1.21.8", "MEMORY": "2304M" },
+        "secrets": { "APP_TOKEN": "hunter2hunter2" },
+        "resources": { "memoryMb": 3072, "cpuMillis": 2000 },
+        "storage": { "mountPath": "/data", "sizeGb": 5 },
+        "ports": [
+            { "name": "http", "containerPort": crate::examples::HTTP_PORT, "audience": ["edge", "control"] },
+            { "name": "admin", "containerPort": crate::examples::ADMIN_PORT, "audience": ["control"] }
+        ],
+        "stop": { "signal": "SIGTERM", "timeoutSeconds": 90 },
+        "labels": { "example.sandbox": "0b6f1f2e-6a47-4c9a-9a39-2f4ac7e51f10" }
+    })
+}
+
+#[cfg(test)]
+pub(super) fn spec(value: serde_json::Value) -> WorkloadSpec {
+    serde_json::from_value(value).expect("parses")
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
-
-    pub(crate) fn example_spec() -> serde_json::Value {
-        serde_json::json!({
-            "image": "ghcr.io/example/http-app:1.0",
-            "env": { "APP_MODE": "TRUE", "TYPE": "VANILLA", "VERSION": "1.21.8", "MEMORY": "2304M" },
-            "secrets": { "APP_TOKEN": "hunter2hunter2" },
-            "resources": { "memoryMb": 3072, "cpuMillis": 2000 },
-            "storage": { "mountPath": "/data", "sizeGb": 5 },
-            "ports": [
-                { "name": "http", "containerPort": crate::examples::HTTP_PORT, "audience": ["edge", "control"] },
-                { "name": "admin", "containerPort": crate::examples::ADMIN_PORT, "audience": ["control"] }
-            ],
-            "stop": { "signal": "SIGTERM", "timeoutSeconds": 90 },
-            "labels": { "example.sandbox": "0b6f1f2e-6a47-4c9a-9a39-2f4ac7e51f10" }
-        })
-    }
-
-    pub(super) fn spec(value: serde_json::Value) -> WorkloadSpec {
-        serde_json::from_value(value).expect("parses")
-    }
 
     #[test]
     fn isolation_is_optional_but_an_explicit_choice_survives_recovery() {
