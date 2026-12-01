@@ -39,9 +39,36 @@ describe.skipIf(!hasDatabase)('install welcome', () => {
       const page = await app.request('/')
       const html = await page.text()
       expect(page.headers.get('cache-control')).toBe('no-store')
+      expect(page.headers.get('cross-origin-opener-policy')).toBe('same-origin')
       expect(page.headers.get('content-security-policy')).toContain(
         "frame-ancestors 'none'",
       )
+      expect(page.headers.get('content-security-policy')).toContain(
+        'sandbox allow-scripts allow-forms',
+      )
+      expect(page.headers.get('content-security-policy')).toContain(
+        'connect-src https://install.example.test',
+      )
+      const preflight = await app.request(WELCOME_DETAILS_PATH, {
+        method: 'OPTIONS',
+        headers: {
+          origin: 'null',
+          'access-control-request-method': 'GET',
+          'access-control-request-headers': 'authorization',
+        },
+      })
+      expect(preflight.status).toBe(StatusCodes.NO_CONTENT)
+      expect(preflight.headers.get('access-control-allow-origin')).toBe('null')
+      expect(preflight.headers.get('access-control-allow-headers')).toBe(
+        'Authorization',
+      )
+      const foreignPreflight = await app.request(WELCOME_DETAILS_PATH, {
+        method: 'OPTIONS',
+        headers: { origin: 'https://foreign.example' },
+      })
+      expect(
+        foreignPreflight.headers.get('access-control-allow-origin'),
+      ).toBeNull()
       expect(html).toContain('Render → service → Environment')
       expect(html).toContain(
         `https://docs.example.test/guide/v${HERMITBOX_VERSION}/get-started/typescript/`,

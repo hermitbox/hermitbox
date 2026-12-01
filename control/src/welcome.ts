@@ -70,18 +70,41 @@ export function withWelcome<E extends Env>(
     ? (locations[options.platform ?? ''] ??
       'HERMITBOX_BOOTSTRAP_API_KEY in the service environment settings')
     : 'the first successful startup in the service log (apiKey); on a server, the initial hermitbox up output'
+  const connectSrc = (() => {
+    if (options.origin) {
+      const parsed = new URL(options.origin)
+      const list = [parsed.origin]
+      if (parsed.hostname === '127.0.0.1')
+        list.push(
+          `${parsed.protocol}//localhost${parsed.port ? `:${parsed.port}` : ''}`,
+        )
+      return list.join(' ')
+    }
+    return 'http://127.0.0.1:* http://localhost:*'
+  })()
   app.use(WELCOME_DETAILS_PATH, async (c, next) => {
     c.header('Cache-Control', 'no-store')
     c.header('Referrer-Policy', 'no-referrer')
+    if (c.req.header('origin') === 'null') {
+      // The welcome document runs in an opaque CSP sandbox (`Origin: null`) so path-aliased
+      // workloads on the loopback origin cannot reach its Window. Details require an explicit
+      // Bearer key and never accept ambient cookies.
+      c.header('Access-Control-Allow-Origin', 'null')
+      c.header('Access-Control-Allow-Methods', 'GET, OPTIONS')
+      c.header('Access-Control-Allow-Headers', 'Authorization')
+      c.header('Vary', 'Origin')
+    }
     await next()
   })
+  app.options(WELCOME_DETAILS_PATH, (c) => c.body(null, StatusCodes.NO_CONTENT))
   app.get('/', (c) => {
     c.header('Cache-Control', 'no-store')
     c.header('Referrer-Policy', 'no-referrer')
     c.header('X-Content-Type-Options', 'nosniff')
+    c.header('Cross-Origin-Opener-Policy', 'same-origin')
     c.header(
       'Content-Security-Policy',
-      `default-src 'none'; script-src 'sha256-${scriptHash}'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`,
+      `default-src 'none'; sandbox allow-scripts allow-forms; script-src 'sha256-${scriptHash}'; style-src 'unsafe-inline'; connect-src ${connectSrc}; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`,
     )
     return c.html(
       `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>hermitbox runs here</title><style>:root{color-scheme:light dark;font:17px system-ui}body{max-width:54rem;margin:4rem auto;padding:0 1rem}input,button{font:inherit;padding:.6rem}pre{overflow:auto;padding:1rem;background:light-dark(#eee,#222)}section{margin:2rem 0}</style><h1>hermitbox runs here</h1><p>Version ${htmlText(HERMITBOX_VERSION)}</p><p>Find this install's key in ${htmlText(location)}.</p>${guideLinks}<form><label>API key <input type="password" autocomplete="off" required maxlength="4096"></label> <button>Connect</button></form><p role="status" aria-live="polite"></p><main id="details"></main><script>${script}</script></html>`,

@@ -116,6 +116,18 @@ test('an exposed spare is public and the SDK terminal keeps initial output and s
     expect(await response?.text()).toBe('exposed-app')
     const alias = await c.proxy.fetch(new Request(`${c.url}/ports/3000/`))
     expect(await alias?.text()).toBe('exposed-app')
+    c.hooks.app = () =>
+      new Response('worker', { headers: { 'Service-Worker-Allowed': '/' } })
+    const ownOrigin = await c.proxy.fetch(
+      new Request('http://one-3000.sandboxes.test/assets/sw.js'),
+    )
+    expect(ownOrigin?.headers.get('service-worker-allowed')).toBe('/')
+    const sharedOrigin = await c.proxy.fetch(
+      new Request(`${c.url}/ports/3000/assets/sw.js`),
+    )
+    expect(await sharedOrigin?.text()).toBe('worker')
+    expect(sharedOrigin?.headers.get('service-worker-allowed')).toBeNull()
+    c.hooks.app = undefined
     const unavailable = await c.proxy.fetch(
       new Request('http://one-3001.sandboxes.test/'),
     )

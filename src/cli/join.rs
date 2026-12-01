@@ -67,6 +67,8 @@ const CA_WAIT: Duration = Duration::from_secs(30);
 pub struct Join {
     /// Image reference prefixes the host permits; an empty list denies every image.
     pub allow_images: Vec<String>,
+    /// Origin the sandbox agent uses for exposed port URLs, when set by the deployment.
+    pub agent_public_origin: Option<String>,
     /// The token as pasted.
     pub token: String,
     /// The address to serve the fleet on, where the host's own can't be told (infer.rs).
@@ -110,9 +112,14 @@ pub async fn join(options: Join) -> anyhow::Result<String> {
     let config_file = options.config.as_path();
     let shown = config_file.display();
     let existing = std::fs::read_to_string(under(root, config_file)).ok();
-    let text = existing
-        .clone()
-        .unwrap_or_else(|| configuration(&token, options.address, &options.allow_images));
+    let text = existing.clone().unwrap_or_else(|| {
+        configuration(
+            &token,
+            options.address,
+            &options.allow_images,
+            options.agent_public_origin.as_deref(),
+        )
+    });
     let config = Config::parse(&text, config_file, root)?;
     let state_dir = under(root, &config.state_dir);
     let enrolled = Identity::load(&state_dir)?;
@@ -286,7 +293,12 @@ fn under(root: &Path, path: &Path) -> PathBuf {
 
 /// The configuration `join` writes: the deployment and where its control plane is, and the
 /// address only when the operator named it. Everything else is a default or worked out.
-fn configuration(token: &JoinToken, address: Option<IpAddr>, allow_images: &[String]) -> String {
+fn configuration(
+    token: &JoinToken,
+    address: Option<IpAddr>,
+    allow_images: &[String],
+    agent_public_origin: Option<&str>,
+) -> String {
     let quoted = |text: &str| toml::Value::String(text.to_owned()).to_string();
     let mut text = format!(
         "# Written by `hermitboxd join`. Every key left out has a default or is worked out from this host\n\
@@ -311,6 +323,9 @@ fn configuration(token: &JoinToken, address: Option<IpAddr>, allow_images: &[Str
                 .collect()
         )
     );
+    if let Some(origin) = agent_public_origin {
+        text += &format!("agent_public_origin = {}\n", quoted(origin));
+    }
     text + &format!(
         "\n[fleet]\nurl = {}\nca = \"{CA}\"\nenrollment_token_file = \"{TOKEN}\"\n",
         quoted(&token.url)
@@ -497,6 +512,30 @@ mod tests {
         assert_eq!(
             std::fs::read_to_string(path(super::UNIT)).unwrap(),
             super::UNIT_FILE
+        );
+    }
+
+    #[test]
+    fn configuration_writes_agent_public_origin_under_workloads_when_set() {
+        let token = super::JoinToken {
+            url: "https://127.0.0.1:8443".into(),
+            deployment_id: "hermitbox".into(),
+            ca_sha256: "0".repeat(64),
+            secret: "s".into(),
+            node: None,
+        };
+        let without = super::configuration(&token, None, &["alpine:".into()], None);
+        assert!(!without.contains("agent_public_origin"));
+        let with = super::configuration(
+            &token,
+            Some(std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST)),
+            &["alpine:".into()],
+            Some("http://127.0.0.1:7331"),
+        );
+        let parsed: toml::Value = toml::from_str(&with).unwrap();
+        assert_eq!(
+            parsed["workloads"]["agent_public_origin"].as_str(),
+            Some("http://127.0.0.1:7331")
         );
     }
 }

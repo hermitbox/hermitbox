@@ -129,6 +129,9 @@ enum Command {
         /// Image reference prefix allowed on this host, repeated for each prefix.
         #[arg(long = "allow-image")]
         allow_images: Vec<String>,
+        /// Origin the sandbox agent uses for exposed port URLs (e.g. http://127.0.0.1:7331).
+        #[arg(long = "agent-public-origin")]
+        agent_public_origin: Option<String>,
         /// Where `/` is, for tests.
         #[arg(long, hide = true, default_value = "/")]
         root: PathBuf,
@@ -317,6 +320,7 @@ fn main() -> ExitCode {
             address,
             no_start,
             allow_images,
+            agent_public_origin,
             root,
             config,
             systemctl,
@@ -330,6 +334,7 @@ fn main() -> ExitCode {
                     start: !no_start,
                     systemctl,
                     allow_images,
+                    agent_public_origin,
                 };
                 tokio::runtime::Builder::new_current_thread()
                     .enable_all()
@@ -689,13 +694,24 @@ mod tests {
             "alpine:",
             "--allow-image",
             "ghcr.io/example/",
+            "--agent-public-origin",
+            "http://127.0.0.1:7331",
             "--no-start",
         ])
         .unwrap();
-        let Command::Join { allow_images, .. } = cli.command else {
+        let Command::Join {
+            allow_images,
+            agent_public_origin,
+            ..
+        } = cli.command
+        else {
             panic!("join")
         };
         assert_eq!(allow_images, ["alpine:", "ghcr.io/example/"]);
+        assert_eq!(
+            agent_public_origin.as_deref(),
+            Some("http://127.0.0.1:7331")
+        );
     }
 
     #[test]

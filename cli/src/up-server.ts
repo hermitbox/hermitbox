@@ -42,8 +42,10 @@ import { checkHostRuntime, configureHostRuntime } from './up-host.ts'
 import { imageChoice, upImage } from './up-image.ts'
 import {
   defaultAllowedImages,
+  ensureAgentPublicOrigin,
   recordDefaultImages,
   refreshDefaultImages,
+  serverAgentPublicOrigin,
 } from './up-images.ts'
 import {
   installNamespaceHelper,
@@ -424,12 +426,19 @@ export async function up(args: string[]) {
       !body.joinToken
     )
       throw new Error('The control service did not supply a local join token')
+    const agentPublicOrigin = serverAgentPublicOrigin(
+      domain,
+      control.HERMITBOX_PUBLIC_URL,
+    )
     await runInstallCommand(
       [
         '/usr/local/bin/hermitboxd',
         'join',
         '--address',
         '127.0.0.1',
+        ...(agentPublicOrigin
+          ? ['--agent-public-origin', agentPublicOrigin]
+          : []),
         ...(allow.length ? allow : images).flatMap((p) => ['--allow-image', p]),
       ],
       true,
@@ -437,8 +446,15 @@ export async function up(args: string[]) {
       `${body.joinToken}\n`,
     )
     if (!allow.length) recordDefaultImages(images)
-  } else if (!allow.length && refreshDefaultImages(images))
-    changed.add('hermitboxd')
+  } else {
+    if (!allow.length && refreshDefaultImages(images)) changed.add('hermitboxd')
+    const agentPublicOrigin = serverAgentPublicOrigin(
+      domain,
+      control.HERMITBOX_PUBLIC_URL,
+    )
+    if (agentPublicOrigin && ensureAgentPublicOrigin(agentPublicOrigin))
+      changed.add('hermitboxd')
+  }
   if (existsSync('/etc/hermitboxd/hermitboxd.toml')) {
     await runInstallCommand([
       '/usr/local/bin/hermitboxd',

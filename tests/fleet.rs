@@ -579,6 +579,7 @@ async fn join(
 ) -> anyhow::Result<String> {
     let options = hermitboxd::cli::join::Join {
         allow_images: vec!["ghcr.io/example/".into(), "alpine:".into()],
+        agent_public_origin: None,
         token,
         address,
         config: hermitboxd::config::PATH.into(),

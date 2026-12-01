@@ -425,6 +425,7 @@ export class SandboxProxy {
       : this.portFromHost(host, route)
     const alias = `/sandboxes/${route.sandbox}`
     const prefix = publicAlias ? `${alias}/ports/${publicAlias[1]}` : alias
+    const sharedOrigin = url.pathname.startsWith(alias)
     const path = url.pathname.startsWith(prefix)
       ? url.pathname.slice(prefix.length) || '/'
       : url.pathname
@@ -606,7 +607,7 @@ export class SandboxProxy {
       return new Response(null, {
         status: response.status,
         statusText: response.statusText,
-        headers: responseHeaders(response.headers),
+        headers: responseHeaders(response.headers, { sharedOrigin }),
       })
     }
     const reader = response.body.getReader()
@@ -632,7 +633,7 @@ export class SandboxProxy {
       {
         status: response.status,
         statusText: response.statusText,
-        headers: responseHeaders(response.headers),
+        headers: responseHeaders(response.headers, { sharedOrigin }),
       },
     )
   }
