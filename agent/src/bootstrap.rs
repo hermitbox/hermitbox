@@ -295,6 +295,8 @@ pub async fn serve(
     let cid = args
         .vm_vsock
         .then_some(args.vm_cid.unwrap_or(tokio_vsock::VMADDR_CID_HOST + 1));
+    let mut term = signal(SignalKind::terminate())?;
+    let mut interrupt = signal(SignalKind::interrupt())?;
     let (servers, mut vm_ingress) = serve_http(
         agent.clone(),
         args.port,
@@ -305,8 +307,6 @@ pub async fn serve(
         false,
     )
     .await?;
-    let mut term = signal(SignalKind::terminate())?;
-    let mut interrupt = signal(SignalKind::interrupt())?;
     prepare_mounts(&agent, &servers, &mut term, &mut interrupt).await?;
     let entrypoint = start_entrypoint(&agent, args.entrypoint, args.entrypoint_cwd)?;
     let logs = forward_entrypoint(&entrypoint, logbook).await;

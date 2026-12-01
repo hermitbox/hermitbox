@@ -4,10 +4,12 @@
 //! The real bootstrap executable preserves listener addresses and retires an intentional stop.
 //! Kernel process-tier restrictions have separate fail-closed tests; these use local owned agents.
 
-use hermitbox_agent::auth::SigningKey;
+use hermitbox_agent::auth::{Claims, Scope, SigningKey, TOKEN_LIFETIME_SECONDS};
 use std::{
+    collections::HashSet,
     net::{Ipv4Addr, TcpListener, UdpSocket},
     process::{Child, Command, Stdio},
+    sync::{Mutex, OnceLock},
     time::Duration,
 };
 
@@ -32,6 +34,54 @@ fn failed_request(child: &mut Child, problem: impl std::fmt::Display, secret: &s
     panic!(
         "Bootstrap request failed: {problem}; child before cleanup: {status:?}; stderr: {diagnostics}"
     );
+}
+
+/// Linux's default `net.ipv4.ip_local_port_range` (Documentation/networking/ip-sysctl.rst) when
+/// procfs is unreadable.
+const DEFAULT_EPHEMERAL_PORT_RANGE: (u16, u16) = (32768, 60999);
+/// Start of the unprivileged scan below Linux's ephemeral range so spawned tests never collide
+/// with outbound client source ports (which can self-connect on TCP simultaneous open).
+const TEST_PORT_FLOOR: u16 = 10000;
+const TEST_PORT_CEILING: u16 = 65000;
+
+fn ephemeral_port_range() -> (u16, u16) {
+    let Ok(text) = std::fs::read_to_string("/proc/sys/net/ipv4/ip_local_port_range") else {
+        return DEFAULT_EPHEMERAL_PORT_RANGE;
+    };
+    let mut parts = text.split_whitespace();
+    match (
+        parts.next().and_then(|value| value.parse::<u16>().ok()),
+        parts.next().and_then(|value| value.parse::<u16>().ok()),
+    ) {
+        (Some(low), Some(high)) if low <= high => (low, high),
+        _ => DEFAULT_EPHEMERAL_PORT_RANGE,
+    }
+}
+
+/// Reserve a distinct unprivileged port outside Linux's ephemeral range across all IPv4
+/// interfaces, avoiding parallel-test collisions (including across 127.0.0.1 and 127.0.0.2) and
+/// TCP self-connect while the bootstrap child binds its listeners.
+fn reserve_port() -> u16 {
+    static RESERVED: OnceLock<Mutex<HashSet<u16>>> = OnceLock::new();
+    let (low, high) = ephemeral_port_range();
+    let mut reserved = RESERVED
+        .get_or_init(|| Mutex::new(HashSet::new()))
+        .lock()
+        .unwrap();
+    let base = TEST_PORT_FLOOR.saturating_add(u16::try_from(std::process::id() % 10000).unwrap());
+    let below = (base..low).chain(TEST_PORT_FLOOR..base.min(low));
+    let above = high.saturating_add(1)..=TEST_PORT_CEILING;
+    for port in below.chain(above) {
+        if reserved.contains(&port) {
+            continue;
+        }
+        if let Ok(listener) = TcpListener::bind((Ipv4Addr::UNSPECIFIED, port)) {
+            drop(listener);
+            reserved.insert(port);
+            return port;
+        }
+    }
+    panic!("no free non-ephemeral test port available");
 }
 
 fn health_client() -> reqwest::Client {
@@ -66,6 +116,49 @@ async fn bootstrap_health(
         return Err("health did not identify the bootstrap child".into());
     }
     Ok(())
+}
+
+async fn wait_for_bootstrap(
+    child: &mut Child,
+    client: &reqwest::Client,
+    port: u16,
+    key: &SigningKey,
+    secret: &str,
+) {
+    let now = hermitbox_agent::telemetry::now();
+    let token = key
+        .sign(&Claims {
+            sandbox: "one".into(),
+            epoch: 1,
+            issued_at: now,
+            expires_at: now + TOKEN_LIFETIME_SECONDS,
+            scope: Scope::Routes,
+            max_ports: 0,
+            max_exec_seconds: None,
+            file: None,
+        })
+        .unwrap();
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    while let Err(problem) = bootstrap_health(client, port, &token, child.id()).await {
+        if child.try_wait().unwrap().is_some() || tokio::time::Instant::now() >= deadline {
+            failed_request(child, problem, secret);
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
+#[test]
+fn reserved_test_ports_stay_distinct_and_outside_ephemeral_range() {
+    let (low, high) = ephemeral_port_range();
+    let first = reserve_port();
+    let second = reserve_port();
+    assert_ne!(first, second);
+    for port in [first, second] {
+        assert!(
+            port < low || port > high,
+            "reserved port {port} fell inside ephemeral range {low}..={high}"
+        );
+    }
 }
 
 #[tokio::test]
@@ -104,41 +197,18 @@ async fn bootstrap_readiness_requires_a_successful_health_response() {
 
 #[tokio::test]
 async fn agent_and_spare_listeners_are_unreachable_on_non_configured_interfaces() {
-    use hermitbox_agent::auth::{Claims, Scope, TOKEN_LIFETIME_SECONDS};
-
     // RFC 5737 TEST-NET-1 chooses an outbound route without sending a UDP datagram.
     let route = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).unwrap();
     route.connect("192.0.2.1:9").unwrap();
     let outside = route.local_addr().unwrap().ip();
     assert!(!outside.is_loopback() && !outside.is_unspecified());
-    let first = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
-    let agent_port = first.local_addr().unwrap().port();
-    let second = loop {
-        let spare = TcpListener::bind(("127.0.0.2", 0)).unwrap();
-        if spare.local_addr().unwrap().port() != agent_port {
-            break spare;
-        }
-    };
-    let spare_port = second.local_addr().unwrap().port();
+    let agent_port = reserve_port();
+    let spare_port = reserve_port();
     let addresses =
         serde_json::json!({agent_port.to_string(): ["127.0.0.1"], spare_port.to_string(): ["127.0.0.2"]}).to_string();
     let data = tempfile::tempdir().unwrap();
     let (key, encoded) = SigningKey::generate().unwrap();
-    let now = hermitbox_agent::telemetry::now();
-    let token = key
-        .sign(&Claims {
-            sandbox: "one".into(),
-            epoch: 1,
-            issued_at: now,
-            expires_at: now + TOKEN_LIFETIME_SECONDS,
-            scope: Scope::Routes,
-            max_ports: 0,
-            max_exec_seconds: None,
-            file: None,
-        })
-        .unwrap();
     let client = health_client();
-    drop((first, second));
     let mut child = Supervisor(
         Command::new(env!("CARGO_BIN_EXE_hermitbox-agent"))
             .args([
@@ -167,13 +237,7 @@ async fn agent_and_spare_listeners_are_unreachable_on_non_configured_interfaces(
             .spawn()
             .unwrap(),
     );
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
-    while let Err(problem) = bootstrap_health(&client, agent_port, &token, child.0.id()).await {
-        if child.0.try_wait().unwrap().is_some() || tokio::time::Instant::now() >= deadline {
-            failed_request(&mut child.0, problem, &encoded);
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
+    wait_for_bootstrap(&mut child.0, &client, agent_port, &key, &encoded).await;
     assert!(
         tokio::net::TcpStream::connect((outside, agent_port))
             .await
@@ -201,21 +265,17 @@ async fn agent_and_spare_listeners_are_unreachable_on_non_configured_interfaces(
 
 #[tokio::test]
 async fn process_spare_cannot_forward_a_service_outside_its_supervisor_tree() {
-    use hermitbox_agent::auth::{Claims, Scope, TOKEN_LIFETIME_SECONDS};
     use std::sync::{
         Arc,
         atomic::{AtomicUsize, Ordering},
     };
-    let _ = rustls::crypto::ring::default_provider().install_default();
-    let first = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
-    let second = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
-    let agent_port = first.local_addr().unwrap().port();
-    let spare_port = second.local_addr().unwrap().port();
+    let agent_port = reserve_port();
+    let spare_port = reserve_port();
     let bindings =
         serde_json::json!({agent_port.to_string(): ["127.0.0.1"], spare_port.to_string(): ["127.0.0.1"]}).to_string();
     let data = tempfile::tempdir().unwrap();
     let (key, encoded) = SigningKey::generate().unwrap();
-    drop((first, second));
+    let health = health_client();
     let mut child = Supervisor(
         Command::new(env!("CARGO_BIN_EXE_hermitbox-agent"))
             .args([
@@ -244,6 +304,7 @@ async fn process_spare_cannot_forward_a_service_outside_its_supervisor_tree() {
             .spawn()
             .unwrap(),
     );
+    wait_for_bootstrap(&mut child.0, &health, agent_port, &key, &encoded).await;
     let now = hermitbox_agent::telemetry::now();
     let token = key
         .sign(&Claims {
@@ -257,14 +318,6 @@ async fn process_spare_cannot_forward_a_service_outside_its_supervisor_tree() {
             file: None,
         })
         .unwrap();
-    let health = health_client();
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
-    while let Err(problem) = bootstrap_health(&health, agent_port, &token, child.0.id()).await {
-        if child.0.try_wait().unwrap().is_some() || tokio::time::Instant::now() >= deadline {
-            failed_request(&mut child.0, problem, &encoded);
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
     let hits = Arc::new(AtomicUsize::new(0));
     let count = hits.clone();
     let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
@@ -326,16 +379,13 @@ impl Drop for OwnedPty {
 
 #[tokio::test]
 async fn intentional_stop_retires_a_detached_term_resistant_pty() {
-    use hermitbox_agent::auth::{Claims, Scope, TOKEN_LIFETIME_SECONDS};
     use hermitbox_agent::process::{Command as ProcessCommand, Start};
 
-    let _ = rustls::crypto::ring::default_provider().install_default();
-    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
-    let port = listener.local_addr().unwrap().port();
+    let port = reserve_port();
     let bindings = serde_json::json!({port.to_string(): ["127.0.0.1"]}).to_string();
     let data = tempfile::tempdir().unwrap();
     let (key, encoded) = SigningKey::generate().unwrap();
-    drop(listener);
+    let health = health_client();
     let mut child = Supervisor(
         Command::new(env!("CARGO_BIN_EXE_hermitbox-agent"))
             .args([
@@ -362,6 +412,7 @@ async fn intentional_stop_retires_a_detached_term_resistant_pty() {
             .spawn()
             .unwrap(),
     );
+    wait_for_bootstrap(&mut child.0, &health, port, &key, &encoded).await;
     let now = hermitbox_agent::telemetry::now();
     let token = key
         .sign(&Claims {
@@ -375,14 +426,6 @@ async fn intentional_stop_retires_a_detached_term_resistant_pty() {
             file: None,
         })
         .unwrap();
-    let health = health_client();
-    let until = tokio::time::Instant::now() + Duration::from_secs(10);
-    while let Err(problem) = bootstrap_health(&health, port, &token, child.0.id()).await {
-        if child.0.try_wait().unwrap().is_some() || tokio::time::Instant::now() >= until {
-            failed_request(&mut child.0, problem, &encoded);
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
     let client = reqwest::Client::builder()
         .no_proxy()
         .timeout(Duration::from_secs(3))
