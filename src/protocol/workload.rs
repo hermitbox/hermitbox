@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use super::{Proto, Resources};
+use super::spec::{Proto, Resources};
 use crate::ids::WorkloadId;
 
 /// What a workload is doing, normalized. How it maps onto the control plane's `ObservedState`:
@@ -226,12 +226,12 @@ pub struct BackendView {
 #[serde(rename_all = "camelCase")]
 pub struct WorkloadView {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub guarantees: BTreeMap<super::Guarantee, bool>,
-    pub isolation: super::Isolation,
+    pub guarantees: BTreeMap<super::guarantees::Guarantee, bool>,
+    pub isolation: super::spec::Isolation,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub backend: Option<BackendView>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub agent: Option<super::AgentView>,
+    pub agent: Option<super::agent::AgentView>,
     pub(crate) id: WorkloadId,
     /// Bumped each time the container is made again for a new spec.
     pub generation: u64,
