@@ -4,7 +4,7 @@
  * html.ts owns parsed links/export; artifact.ts owns hashes/provenance; notices.ts retains legal text;
  * llms.ts writes llms.txt, llms-full.txt and each page's Markdown twin; design.ts checks the vendored
  * design system; logos.ts makes and checks the sidebar's product logos; publish.ts owns immutable
- * exports;
+ * exports; browser.ts checks the built pages in headless Chromium;
  * build.ts orchestrates checks. This command never publishes. */
 import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'

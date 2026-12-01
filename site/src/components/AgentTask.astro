@@ -20,5 +20,5 @@ const label = (/^.+?\.(?=\s|$)/.exec(prompt)?.[0] ?? prompt).replaceAll('`', '')
     <span class="hb-agent__label">let your agent do it</span>
     <div class="hb-agent__prompt"><q title={prompt}>{label}</q><button class="hb-agent__copy hb-agent__copy--primary" type="button" data-copy-text={prompt} aria-label="Copy the prompt for your agent"><Fragment set:html={art.copy} /><span>copy prompt</span></button></div>
   </div>
-  <div class="hb-agent__foot">Paste it into your agent. It follows this page as Markdown: <a href={twinPath(id)}>{twinPath(id).split('/').at(-1)}</a></div>
+  <div class="hb-agent__foot">Paste it into your agent. It follows this page as Markdown: <a href={twinPath(id)} data-astro-reload data-astro-prefetch="false">{twinPath(id).split('/').at(-1)}</a></div>
 </section>
