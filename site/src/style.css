@@ -27,6 +27,37 @@
   --sl-color-bg: var(--bg);
   --sl-color-hairline: var(--border);
   --sl-main-pad: 0;
+  --sl-nav-height: 56px;
+  --sl-mobile-toc-height: 0px;
+}
+html {
+  scroll-padding-top: calc(var(--sl-nav-height) + 20px);
+}
+#_top {
+  scroll-margin-top: 240px;
+}
+/* Keep the depth gauge above the sea floor (156px + 24px gap) and never pushed under the header. */
+.hb-drail {
+  padding-bottom: 180px;
+}
+.hb-depth {
+  display: flex;
+  flex-direction: column;
+  max-height: max(180px, calc(100vh - var(--dx-head) - 208px));
+}
+.hb-depth__hd,
+.hb-depth__foot {
+  flex: none;
+}
+.hb-depth__track {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 4px;
+  margin: -4px;
+}
+.hb-depth__track .hb-depth__crab {
+  left: 44px;
 }
 body {
   background: var(--bg);

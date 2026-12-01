@@ -487,7 +487,8 @@ hermitbox template from <repo> [--image <digest>] [--port <port>] [--install <co
 | `build` | Build the template a TypeScript file exports by default |
 | `from` | Make a template from an HTTPS Git repository or a local checkout, start a sandbox from it, and print its preview URL |
 
-See [templates from code](../guides/templates-from-code.md) for the built-in templates and what
+See [built-in templates](templates.md) for every runtime, tool and starter template Hermitbox ships,
+and [templates from code](../guides/templates-from-code.md) for custom plans and what
 `template from` recognizes.
 
 ```sh
