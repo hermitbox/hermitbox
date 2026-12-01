@@ -631,24 +631,19 @@ impl ContainerRuntime for DockerRuntime {
             }
             let options = options.build();
             let pull = async {
-                let mut stream = self.docker()?.create_image(Some(options), None, None);
+                let docker = self.docker().map_err(pull::Refusal::Other)?;
+                let mut stream = docker.create_image(Some(options), None, None);
                 while let Some(item) = stream.next().await {
-                    // bollard hands an errorDetail in the progress stream over as a DockerStreamError.
-                    item.map_err(|e| match e {
-                        BollardError::DockerStreamError { error } => {
-                            RuntimeError::Other(format!("pulling {image}: {error}"))
-                        }
-                        other => map_err(other),
-                    })?;
+                    item.map_err(|e| pull::refusal(image, e))?;
                 }
                 Ok(())
             };
             match tokio::time::timeout(left, pull).await {
                 Ok(result) => result,
-                Err(_) => Err(RuntimeError::Timeout(format!(
+                Err(_) => Err(pull::Refusal::Other(RuntimeError::Timeout(format!(
                     "pulling {image} took longer than {}s",
                     timeout.as_secs()
-                ))),
+                )))),
             }
         };
         pull::retried(timeout, pull::FIRST_WAIT, pull_once)

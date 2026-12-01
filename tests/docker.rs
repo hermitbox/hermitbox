@@ -18,6 +18,7 @@
 //! - `oom.rs`: real engine memory bounds and OOM reporting.
 //! - `oom_engine.rs`: read-only real-engine OOM evidence loss for causal journal acceptance.
 //! - `process_bound.rs`: actual host cgroup refusal and retirement evidence for gVisor forks.
+//! - `pull.rs`: a rate-limited registry's pull tried again, then refused.
 //! - `gvisor.rs`: the gvisor tier beside containers; `HERMITBOX_TEST_GVISOR` runs the suite on it.
 
 #[path = "docker/engine.rs"]
@@ -36,6 +37,8 @@ mod oom;
 mod oom_engine;
 #[path = "docker/process_bound.rs"]
 mod process_bound;
+#[path = "docker/pull.rs"]
+mod pull;
 mod support;
 
 use std::net::TcpListener;
