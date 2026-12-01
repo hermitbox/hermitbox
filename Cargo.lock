@@ -3453,9 +3453,9 @@ dependencies = [
 
 [[package]]
 name = "podman-api-stubs"
-version = "0.9.0"
+version = "0.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2d280c623f633a0dded88feab9e387f98451506431d5b7308a858c643305dcee"
+checksum = "284bd22ef478f87ab71b204ec786c780fe7d8ea86654a8424134ddce398306b5"
 dependencies = [
  "chrono",
  "serde",
