@@ -21,35 +21,46 @@ stream output, transfer files, snapshot, and fork over the Hermitbox API.
 npm install https://github.com/hermitbox/hermitbox/releases/download/v0.2.7/hermitbox-0.2.7.tgz
 ```
 
-On the machine you installed on, the SDK reads the URL and key the installer saved. Elsewhere, set
-`HERMITBOX_API_URL` and `HERMITBOX_API_KEY` to the values the installer printed.
+On the machine you installed on, `new Hermitbox()` connects automatically. Elsewhere, set
+`HERMITBOX_API_URL` and `HERMITBOX_API_KEY`.
 
 ## Quickstart
 
 ```ts
 import { Hermitbox } from 'hermitbox'
 
-// Connect with HERMITBOX_API_URL and HERMITBOX_API_KEY from the environment.
 const hb = new Hermitbox()
+const box = await hb.sandbox()
+console.log((await box.run('echo hello')).stdout.trim())
+await box.delete()
+```
 
-// Create a container sandbox that sleeps after ten idle minutes.
-const box = await hb.sandbox({ image: 'node:22', idle: '10m' })
+## Snapshot and fork
+
+Save a sandbox's files, fork an independent copy, and change the fork without touching the
+original:
+
+```ts
+import { Hermitbox } from 'hermitbox'
+
+const hb = new Hermitbox()
+const box = await hb.sandbox()
 
 try {
-  // Write a file and run it.
-  await box.write('hello.js', 'console.log("hello")')
-  const result = await box.run('node /data/hello.js')
+  await box.write('state.txt', 'v1')
+  const snapshot = await box.snapshot()
+  const fork = await snapshot.fork()
 
-  // Stop if the command failed.
-  if (result.code !== 0) throw new Error(result.stderr)
-  console.log(result.stdout) // hello
+  try {
+    await fork.write('state.txt', 'v2')
+    console.log(await box.read('state.txt'), await fork.read('state.txt')) // v1 v2
+  } finally {
+    await fork.delete()
+  }
 } finally {
-  // Delete it, even when something failed.
   await box.delete()
 }
 ```
-
-On a host whose default tier is `process` or `wasm`, leave out `image`.
 
 ## Reference
 

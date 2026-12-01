@@ -1,34 +1,47 @@
 ---
 title: Connect the CLI
 agent: >-
-  Connect the Hermitbox CLI and prove it works. Install the CLI with the one-command installer as
-  my ordinary user, never with sudo, if it isn't installed. Export `HERMITBOX_API_URL` and
-  `HERMITBOX_API_KEY` in the shell's private environment, and `HERMITBOX_IMAGE=alpine:3.22` only
-  if the install defaults to `container`. Never copy the key into a file or this chat. Run the
-  page's block, which prints hello and removes its sandbox, and show me the output.
+  Run a sandbox from the shell with the Hermitbox CLI. Install it with the one-command installer as
+  my ordinary user, never with sudo, if it isn't installed. The CLI reads the saved credentials
+  automatically on this machine; on another machine, set `HERMITBOX_API_URL` and
+  `HERMITBOX_API_KEY` in the shell's private environment, never in a file or this chat. Run the
+  page's quickstart and sleep-and-wake blocks and show me their output.
 ---
 
 # Connect the CLI
 
-Run a one-shot command in a sandbox from your shell with the Hermitbox CLI.
+Run commands in sandboxes from your shell with the Hermitbox CLI. If it isn't installed yet, run
+the [one-command installer](install.md).
 
-1. Install the CLI with the [one-command installer](install.md).
-2. Export `HERMITBOX_API_URL` and `HERMITBOX_API_KEY` privately. If your install defaults to
-   `container`, also export `HERMITBOX_IMAGE=alpine:3.22`; leave `HERMITBOX_IMAGE` unset for
-   `process` or `wasm`.
-3. Run this block. It prints hello and removes its sandbox.
+## Quickstart
 
 ```sh
-# A container host needs an image; process and Wasm hosts must not get one.
-if [ -n "${HERMITBOX_IMAGE:-}" ]; then
-  hermitbox run --image "$HERMITBOX_IMAGE" -- echo hello
-else
-  hermitbox run -- echo hello
-fi
+hermitbox run -- echo hello
 ```
 
-Images need the container tier and its engine. Process and Wasm refuse them, and the block keeps
-that refusal.
+`hermitbox run` creates a sandbox, runs the command, prints `hello` and deletes the sandbox. On the
+machine where you installed Hermitbox, the CLI uses the saved credentials automatically; from
+another machine, set `HERMITBOX_API_URL` and `HERMITBOX_API_KEY`.
 
-A server install's welcome page also prints an exact block for its configured tier. See
+## Sleep and wake with state kept
+
+Create a sandbox, write a file in `/data`, put the sandbox to sleep, wake it again and read the
+file back:
+
+```sh
+id=$(hermitbox sandbox create | jq -r .id)
+hermitbox sandbox exec "$id" -- sh -c 'echo "saved before sleep" > /data/notes.txt'
+hermitbox sandbox sleep "$id"
+hermitbox sandbox wake "$id"
+hermitbox sandbox exec "$id" -- cat /data/notes.txt
+hermitbox sandbox rm "$id"
+```
+
+Output includes:
+
+```txt
+saved before sleep
+```
+
+See the [CLI reference](../reference/cli.md) and
 [host boundaries](../hosting/index.md#tiers-and-guarantees).

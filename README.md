@@ -25,7 +25,7 @@ On Linux (x86_64 or aarch64), as your own user. No root, no Docker.
 curl -fsSL https://hbx.sh | sh
 ```
 
-It installs Hermitbox, starts it, and prints its API URL and key. Try it:
+It installs Hermitbox, starts it, and saves credentials for the CLI, `hermitbox mcp` and the SDKs. Try it:
 
 ```sh
 ~/.local/bin/hermitbox run -- echo hello
@@ -58,51 +58,35 @@ Or add it to your agent:
 Install the TypeScript SDK from the release:
 
 ```sh
-npm install https://github.com/hermitbox/hermitbox/releases/download/v0.2.1/hermitbox-0.2.1.tgz
+npm install https://github.com/hermitbox/hermitbox/releases/download/v0.2.7/hermitbox-0.2.7.tgz
 ```
-
-On the machine you installed on, the SDK reads the URL and key the installer saved. Elsewhere, set
-`HERMITBOX_API_URL` and `HERMITBOX_API_KEY` to the values the installer printed. Then:
 
 ```ts
 import { Hermitbox } from 'hermitbox'
 
-// Connect with HERMITBOX_API_URL and HERMITBOX_API_KEY from the environment.
 const hb = new Hermitbox()
-
-// Create a sandbox on the host's default tier.
 const box = await hb.sandbox()
-
-// Run a command in it.
-const result = await box.run('echo hello')
-console.log(result.stdout) // hello
-
-// Delete it when you're done.
+console.log((await box.run('echo hello')).stdout.trim())
 await box.delete()
 ```
+
+On the machine you installed on, `new Hermitbox()` connects automatically. Elsewhere, set
+`HERMITBOX_API_URL` and `HERMITBOX_API_KEY`.
 
 <details>
 <summary>Python</summary>
 
 ```sh
-pip install https://github.com/hermitbox/hermitbox/releases/download/v0.2.1/hermitbox-0.2.1-py3-none-any.whl
+pip install https://github.com/hermitbox/hermitbox/releases/download/v0.2.7/hermitbox-0.2.7-py3-none-any.whl
 ```
 
 ```python
 from hermitbox import Hermitbox
 
-# Connect with HERMITBOX_API_URL and HERMITBOX_API_KEY from the environment.
-hb = Hermitbox()
-
-# Create a sandbox on the host's default tier.
-box = hb.sandbox()
-
-# Run a command in it.
-result = box.run('echo hello')
-print(result.stdout)  # hello
-
-# Delete it when you're done.
-box.delete()
+with Hermitbox() as hb:
+    box = hb.sandbox()
+    print(box.run('echo hello').stdout.strip())
+    box.delete()
 ```
 
 </details>

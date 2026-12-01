@@ -43,7 +43,8 @@ else
       # docs/integrations/github-actions.md. docs/upstream/ and docs/integrations/ feed
       # acceptance's patches and examples, docs/licences/ the bundles.
       README.md | LICENSE.md | docs/get-started/cli.md | docs/get-started/http.md \
-        | docs/get-started/python.md | docs/get-started/typescript.md | docs/guides/webhooks.md \
+        | docs/get-started/python.md | docs/get-started/quickstart.md \
+        | docs/get-started/typescript.md | docs/guides/webhooks.md \
         | docs/integrations/* | docs/licences/*) reach workspaces acceptance hosts ;;
       sdk/typescript/README.md | sdk/python/README.md | docs/reference/capabilities.md | docs/upstream/*)
         reach workspaces acceptance ;;

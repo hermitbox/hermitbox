@@ -61,7 +61,7 @@ test('a change reaches the suites that read its files', () => {
       ['docs/integrations/github-actions.md', 'docs/integrations/rivet.md', 'docs/licences/micromamba-builder.json'],
       ['workspaces', 'acceptance', 'hosts'],
     ],
-    [['docs/get-started/typescript.md', 'docs/guides/webhooks.md'], ['workspaces', 'acceptance', 'hosts']],
+    [['docs/get-started/quickstart.md', 'docs/get-started/typescript.md', 'docs/guides/webhooks.md'], ['workspaces', 'acceptance', 'hosts']],
     [['docs/get-started/install.md', 'docs/concepts/lifecycle.md'], ['workspaces']],
     [['docs/reference/capabilities.md', 'sdk/typescript/README.md', 'sdk/python/README.md'], ['workspaces', 'acceptance']],
     [['docs/upstream/open-orange/change.patch'], ['workspaces', 'acceptance']],

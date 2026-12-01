@@ -23,34 +23,38 @@ On Python 3.12 or later:
 pip install https://github.com/hermitbox/hermitbox/releases/download/v0.2.7/hermitbox-0.2.7-py3-none-any.whl
 ```
 
-On the machine you installed on, the SDK reads the URL and key the installer saved. Elsewhere, set
-`HERMITBOX_API_URL` and `HERMITBOX_API_KEY` to the values the installer printed.
+On the machine you installed on, `Hermitbox()` connects automatically. Elsewhere, set
+`HERMITBOX_API_URL` and `HERMITBOX_API_KEY`.
 
 ## Quickstart
 
 ```python
 from hermitbox import Hermitbox
 
-# Connect with HERMITBOX_API_URL and HERMITBOX_API_KEY from the environment.
 with Hermitbox() as hb:
-    # Create a container sandbox that sleeps after ten idle minutes.
-    box = hb.sandbox(image='node:22', idle='10m')
-
-    try:
-        # Write a file and run it.
-        box.write('hello.js', 'console.log("hello")')
-        result = box.run('node /data/hello.js')
-
-        # Stop if the command failed.
-        if result.code != 0:
-            raise RuntimeError(result.stderr)
-        print(result.stdout)  # hello
-    finally:
-        # Delete it, even when something failed.
-        box.delete()
+    box = hb.sandbox()
+    print(box.run('echo hello').stdout.strip())
+    box.delete()
 ```
 
-On a host whose default tier is `process` or `wasm`, leave out `image`.
+## Sleep and wake
+
+Put a sandbox to sleep to release compute while keeping its files under `/data`, then wake it back
+up:
+
+```python
+from hermitbox import Hermitbox
+
+with Hermitbox() as hb:
+    box = hb.sandbox()
+    try:
+        box.write('notes.txt', 'still here')
+        box.sleep()
+        box.wake()
+        print(box.read('notes.txt'))  # still here
+    finally:
+        box.delete()
+```
 
 ## Reference
 

@@ -1,43 +1,70 @@
 ---
 title: Connect Python
 agent: >-
-  Connect a Python program to Hermitbox. Install the `hermitbox` SDK from the release URL the page
-  gives, in the program's Python environment, and set `HERMITBOX_API_URL` and `HERMITBOX_API_KEY` in that process's private
-  environment, never in a file or this chat. Run the page's example with the same interpreter: it
-  uses the install's default tier, adds an image only for containers, prints hello and deletes its
-  sandbox. Show me the output.
+  Connect a Python program to Hermitbox. Install the `hermitbox` SDK from the release URL on the
+  page in the program's Python environment. On this machine `Hermitbox()` reads the saved
+  credentials automatically; on another machine, set `HERMITBOX_API_URL` and `HERMITBOX_API_KEY`
+  in that process's private environment, never in a file or this chat. Run the page's quickstart
+  and agent-code examples with the same interpreter and show me their output.
 ---
 
 # Connect Python
 
 Create a sandbox, run a command, and delete it from Python with the Hermitbox SDK.
 
-1. Install the SDK from the release in your application's Python environment, on Python 3.12 or
-   later: `pip install https://github.com/hermitbox/hermitbox/releases/download/v0.2.7/hermitbox-0.2.7-py3-none-any.whl`.
-2. Set `HERMITBOX_API_URL` and `HERMITBOX_API_KEY` in that process's private environment.
-3. Run this with the same Python interpreter.
+Install the SDK from the release, on Python 3.12 or later:
+
+```sh
+pip install https://github.com/hermitbox/hermitbox/releases/download/v0.2.7/hermitbox-0.2.7-py3-none-any.whl
+```
+
+## Quickstart
 
 ```python
 from hermitbox import Hermitbox
 
-# Connect with HERMITBOX_API_URL and HERMITBOX_API_KEY from the environment.
 with Hermitbox() as hb:
-    # Use the install's default tier. A container also needs an image.
-    isolation = hb.project()['defaults']['isolation']
-    image = {'image': 'alpine:3.22'} if isolation == 'container' else {}
-    box = hb.sandbox(isolation=isolation, **image)
+    box = hb.sandbox()
+    print(box.run('echo hello').stdout.strip())
+    box.delete()
+```
 
+On the machine where you installed Hermitbox, `Hermitbox()` connects automatically. From another
+machine, set `HERMITBOX_API_URL` and `HERMITBOX_API_KEY` in the process's private environment.
+
+## Run code an agent wrote
+
+Write untrusted or model-generated code and its inputs into a sandbox, run it in isolation, read
+the result back, and delete the sandbox:
+
+```python
+from hermitbox import Hermitbox
+
+code = """
+import json
+rows = json.load(open('/data/orders.json'))
+total = sum(row['amount'] for row in rows)
+open('/data/summary.txt', 'w').write(f'total={total}\\n')
+"""
+
+with Hermitbox() as hb:
+    box = hb.sandbox()
     try:
-        # Run a command and stop if it failed.
-        result = box.run('echo hello')
+        box.write('orders.json', '[{"amount": 12}, {"amount": 30}]')
+        box.write('analyze.py', code)
+        result = box.run(['python3', '/data/analyze.py'])
         if result.code != 0:
             raise RuntimeError(result.stderr)
-        print(result.stdout)  # hello
+        print(box.read('summary.txt').strip())
     finally:
-        # Delete the sandbox, even when something failed.
         box.delete()
 ```
 
-This names the reported default tier and adds an image only for containers. An unavailable
-named tier is refused. See [tier limits](../reference/tiers.md) and the
+Output:
+
+```txt
+total=42
+```
+
+See [tier limits](../reference/tiers.md) and the
 [sync and async SDK reference](../../sdk/python/README.md).
