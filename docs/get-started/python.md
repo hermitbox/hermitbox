@@ -13,7 +13,7 @@ agent: >-
 Create a sandbox, run a command, and delete it from Python with the Hermitbox SDK.
 
 1. Install the SDK from the release in your application's Python environment, on Python 3.12 or
-   later: `pip install https://github.com/hermitbox/hermitbox/releases/download/v0.2.5/hermitbox-0.2.5-py3-none-any.whl`.
+   later: `pip install https://github.com/hermitbox/hermitbox/releases/download/v0.2.6/hermitbox-0.2.6-py3-none-any.whl`.
 2. Set `HERMITBOX_API_URL` and `HERMITBOX_API_KEY` in that process's private environment.
 3. Run this with the same Python interpreter.
 
