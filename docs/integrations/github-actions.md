@@ -21,7 +21,7 @@ the sandbox, runs the command and deletes the sandbox.
 3. Put this step in a workflow job. The Action runs `echo hello` and deletes its sandbox.
 
 ```yaml
-- uses: hermitbox/hermitbox/action@v0.2.6
+- uses: hermitbox/hermitbox/action@v0.2.7
   with:
     url: ${{ vars.HERMITBOX_API_URL }}
     key: ${{ secrets.HERMITBOX_API_KEY }}

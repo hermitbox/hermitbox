@@ -16,7 +16,7 @@ Prepare one web service in the Koyeb dashboard with these fields:
 
 | Field | Value |
 | --- | --- |
-| Image | `ghcr.io/hermitbox/hermitbox:0.2.6` |
+| Image | `ghcr.io/hermitbox/hermitbox:0.2.7` |
 | Port | `8080` |
 | HTTP route | `/` |
 | HTTP health check | `/healthz` |
