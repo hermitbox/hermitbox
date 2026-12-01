@@ -1103,7 +1103,7 @@ jobs:
           preview_pid=$(jq -er .id <<< "$preview_proc")
           hermitbox sandbox wait-port "$plain_id" "$preview_pid" 8080 --http
           exposed=$(hermitbox sandbox expose "$plain_id" 8080)
-          preview_url=$(jq -er .url <<< "$exposed")
+          preview_url=$(jq -er . <<< "$exposed")
           [ "$preview_url" = "http://127.0.0.1:7331/sandboxes/$plain_id/ports/8080" ]
           [ "$(curl --retry 5 --retry-connrefused --retry-delay 1 -fsS "$preview_url")" = "hello from root server" ]
           hermitbox sandbox unexpose "$plain_id" 8080
