@@ -128,8 +128,19 @@ export function insertAgentPublicOrigin(text: string, origin: string) {
   return updated
 }
 
-/** On a repeat run of the server preset: sets `workloads.agent_public_origin` when absent so
- * an existing server node exposes ports on the public origin instead of `<id>-<port>.localhost`. */
+/** Path-aliased exposed port URLs belong only to domainless loopback servers (`domain ===
+ * 'localhost'`); servers with a real domain keep exposed workloads on per-sandbox subdomains off
+ * the control API origin. */
+export function serverAgentPublicOrigin(
+  domain: string,
+  publicUrl: string | undefined,
+) {
+  return domain === 'localhost' ? publicUrl : undefined
+}
+
+/** On a repeat run of the domainless server preset: sets `workloads.agent_public_origin` when
+ * absent so an existing server node exposes ports on the local HTTP alias instead of
+ * `<id>-<port>.localhost`. */
 export function ensureAgentPublicOrigin(origin: string, config = NODE_CONFIG) {
   if (!existsSync(config)) return false
   const updated = insertAgentPublicOrigin(readFileSync(config, 'utf8'), origin)

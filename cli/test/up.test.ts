@@ -39,6 +39,7 @@ import {
   insertAgentPublicOrigin,
   refreshDefaultImages,
   replaceDefaultImages,
+  serverAgentPublicOrigin,
 } from '../src/up-images.ts'
 import { container, service } from '../src/up-units.ts'
 
@@ -442,6 +443,13 @@ test('a later server run sets agent_public_origin only when absent', () => {
         }
       ).workloads.agent_public_origin,
     ).toBe(origin)
+    expect(serverAgentPublicOrigin('localhost', origin)).toBe(origin)
+    expect(
+      serverAgentPublicOrigin(
+        'sandboxes.example.com',
+        'https://sandboxes.example.com',
+      ),
+    ).toBeUndefined()
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

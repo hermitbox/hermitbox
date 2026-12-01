@@ -10,6 +10,9 @@ export function responseHeaders(input: Headers) {
     'keep-alive',
     'proxy-authenticate',
     'proxy-authorization',
+    // Path-aliased sandboxes share the loopback HTTP origin with control's welcome page;
+    // stripping Service-Worker-Allowed confines any worker to its own /sandboxes/<id>/ports/<port>/ path.
+    'service-worker-allowed',
     'te',
     'trailer',
     'transfer-encoding',
