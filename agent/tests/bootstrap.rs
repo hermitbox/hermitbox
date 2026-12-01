@@ -244,13 +244,25 @@ async fn process_spare_cannot_forward_a_service_outside_its_supervisor_tree() {
             .spawn()
             .unwrap(),
     );
+    let now = hermitbox_agent::telemetry::now();
+    let token = key
+        .sign(&Claims {
+            sandbox: "one".into(),
+            epoch: 1,
+            issued_at: now,
+            expires_at: now + TOKEN_LIFETIME_SECONDS,
+            scope: Scope::Sandbox,
+            max_ports: 1,
+            max_exec_seconds: Some(10),
+            file: None,
+        })
+        .unwrap();
+    let health = health_client();
     let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
-    while tokio::net::TcpStream::connect((Ipv4Addr::LOCALHOST, agent_port))
-        .await
-        .is_err()
-    {
-        assert!(child.0.try_wait().unwrap().is_none());
-        assert!(tokio::time::Instant::now() < deadline);
+    while let Err(problem) = bootstrap_health(&health, agent_port, &token, child.0.id()).await {
+        if child.0.try_wait().unwrap().is_some() || tokio::time::Instant::now() >= deadline {
+            failed_request(&mut child.0, problem, &encoded);
+        }
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
     let hits = Arc::new(AtomicUsize::new(0));
@@ -270,19 +282,6 @@ async fn process_spare_cannot_forward_a_service_outside_its_supervisor_tree() {
         }),
     );
     let server = tokio::spawn(axum::serve(listener, app).into_future());
-    let now = hermitbox_agent::telemetry::now();
-    let token = key
-        .sign(&Claims {
-            sandbox: "one".into(),
-            epoch: 1,
-            issued_at: now,
-            expires_at: now + TOKEN_LIFETIME_SECONDS,
-            scope: Scope::Sandbox,
-            max_ports: 1,
-            max_exec_seconds: Some(10),
-            file: None,
-        })
-        .unwrap();
     let client = reqwest::Client::builder()
         .no_proxy()
         .timeout(Duration::from_secs(3))
@@ -363,21 +362,6 @@ async fn intentional_stop_retires_a_detached_term_resistant_pty() {
             .spawn()
             .unwrap(),
     );
-    let until = tokio::time::Instant::now() + Duration::from_secs(10);
-    while tokio::net::TcpStream::connect((Ipv4Addr::LOCALHOST, port))
-        .await
-        .is_err()
-    {
-        assert!(
-            child.0.try_wait().unwrap().is_none(),
-            "bootstrap exited before listening"
-        );
-        assert!(
-            tokio::time::Instant::now() < until,
-            "bootstrap did not listen"
-        );
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
     let now = hermitbox_agent::telemetry::now();
     let token = key
         .sign(&Claims {
@@ -391,6 +375,14 @@ async fn intentional_stop_retires_a_detached_term_resistant_pty() {
             file: None,
         })
         .unwrap();
+    let health = health_client();
+    let until = tokio::time::Instant::now() + Duration::from_secs(10);
+    while let Err(problem) = bootstrap_health(&health, port, &token, child.0.id()).await {
+        if child.0.try_wait().unwrap().is_some() || tokio::time::Instant::now() >= until {
+            failed_request(&mut child.0, problem, &encoded);
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
     let client = reqwest::Client::builder()
         .no_proxy()
         .timeout(Duration::from_secs(3))

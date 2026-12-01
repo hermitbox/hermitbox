@@ -5,6 +5,7 @@ import { expect, test } from 'bun:test'
 import { createHmac } from 'node:crypto'
 import { StatusCodes } from 'http-status-codes'
 import { MINUTE_MS } from '../src/durations.ts'
+import { DEFAULT_IMAGE } from '../src/isolation.ts'
 import { WEBHOOK_HEADERS, Webhooks } from '../src/webhooks.ts'
 import { WELCOME_IMAGE } from '../src/welcome-examples.ts'
 import { runSiteCallers } from '../tools/site-callers.ts'
@@ -22,9 +23,12 @@ for (const tier of ['container', 'process'] as const) {
       const python = process.env.HERMITBOX_PYTHON
       if (!cli || !python)
         throw new Error('Site acceptance requires the built CLI and Python SDK')
-      const c = await agentDeployment(tier, {
+      const c = await agentDeployment(tier === 'container' ? undefined : tier, {
         webhookAllowHosts: ['127.0.0.1'],
         repoImage: 'alpine:hermitbox-tls',
+        ...(tier === 'container'
+          ? { allowedImages: ['alpine:', DEFAULT_IMAGE] }
+          : {}),
       })
       const received: Array<{ body: string; headers: Headers }> = []
       const receiver = Bun.serve({

@@ -565,14 +565,17 @@ async function checkPhoneAndResize(browser: Browser, origin: string) {
   const page = await context.newPage()
   const errors = trackErrors(page)
   try {
-    await page.goto(`${origin}${base}get-started/quickstart/#use-the-cli`, {
-      waitUntil: 'networkidle',
-    })
+    await page.goto(
+      `${origin}${base}get-started/quickstart/#your-first-sandbox`,
+      {
+        waitUntil: 'networkidle',
+      },
+    )
     await waitFrames(page)
     const phone = await page.evaluate(() => {
       const rail = document.querySelector('.hb-drail')
       const head = document.querySelector('.hb-dhead')
-      const target = document.getElementById('use-the-cli')
+      const target = document.getElementById('your-first-sandbox')
       return {
         railDisplay: rail ? getComputedStyle(rail).display : null,
         scrollWidth: document.documentElement.scrollWidth,
@@ -595,7 +598,7 @@ async function checkPhoneAndResize(browser: Browser, origin: string) {
       phone.targetTop !== null &&
         phone.targetTop >= phone.headBottom &&
         phone.targetTop <= phone.headBottom + 40,
-      `phone: heading #use-the-cli misplaced (top=${phone.targetTop}, headBottom=${phone.headBottom})`,
+      `phone: heading #your-first-sandbox misplaced (top=${phone.targetTop}, headBottom=${phone.headBottom})`,
     )
 
     // Widening from phone to desktop must populate accurate desktop depth labels and crab position.
