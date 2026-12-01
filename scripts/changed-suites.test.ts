@@ -65,6 +65,10 @@ test('a change reaches the suites that read its files', () => {
     [['docs/get-started/install.md', 'docs/concepts/lifecycle.md'], ['workspaces']],
     [['docs/reference/capabilities.md', 'sdk/typescript/README.md', 'sdk/python/README.md'], ['workspaces', 'acceptance']],
     [['docs/upstream/open-orange/change.patch'], ['workspaces', 'acceptance']],
+    // The docs site, Cloudflare Workers under infra/, REUSE.toml and LICENSES/.
+    [['site/check.ts', 'site/tools/llms.ts', 'site/README.md'], ['workspaces', 'acceptance']],
+    [['infra/docs/src/index.ts', 'infra/cache/wrangler.toml', 'REUSE.toml'], ['workspaces']],
+    [['LICENSES/Apache-2.0.txt'], ['workspaces', 'acceptance', 'hosts']],
     // Prose inside another directory may be a template's file: every suite but cargo's.
     [['templates/stacks/nextjs/AGENTS.md'], ['workspaces', 'acceptance', 'hosts', 'vm', 'engines']],
     // TypeScript compiled into the CLI, control and edge.
@@ -109,7 +113,6 @@ test('files every side reads, and files nobody named, reach every suite', () => 
     'package.json',
     'bun.lock',
     'Dockerfile',
-    'site/check.ts',
     'something-new/file',
   ]) {
     expect(suites([file]), file).toEqual(every)
