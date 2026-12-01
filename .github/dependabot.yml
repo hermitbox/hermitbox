@@ -16,6 +16,9 @@ updates:
     cooldown:
       default-days: 7
       semver-major-days: 30
+    # The agentos crates only build as one matching set, pinned in Cargo.toml; they move by hand.
+    ignore:
+      - dependency-name: "agentos-*"
     groups:
       cargo-security:
         applies-to: security-updates
