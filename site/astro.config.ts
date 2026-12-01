@@ -119,6 +119,7 @@ const sidebar = [
       { label: 'CLI', link: '/reference/cli/' },
       { label: 'HTTP API', link: '/reference/api/' },
       { label: 'MCP tools', link: '/reference/mcp/' },
+      { label: 'Built-in templates', link: '/reference/templates/' },
       { label: 'Tiers in depth', link: '/reference/tiers/' },
       { label: 'Capabilities', link: '/reference/capabilities/' },
       {

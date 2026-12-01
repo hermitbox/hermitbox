@@ -91,6 +91,8 @@ Every page of the Hermitbox documentation, grouped as in the sidebar.
 - [CLI](reference/cli.md): the `hermitbox` command and its subcommands.
 - [HTTP API](reference/api.md): the public API under `/v1`.
 - [MCP tools](reference/mcp.md): the MCP server's tools, resources and transports.
+- [Built-in templates](reference/templates.md): every runtime, tool and starter template Hermitbox
+  ships.
 - [Tiers in depth](reference/tiers.md): each tier's guarantees, needs and measurements.
 - [Capabilities](reference/capabilities.md): every capability and where it is implemented.
 - [Host capabilities](reference/host-capabilities.md): the guarantees a host enforces, and how to
