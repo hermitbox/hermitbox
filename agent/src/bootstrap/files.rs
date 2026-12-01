@@ -52,6 +52,8 @@ impl Bootstrap {
             processes: Processes::new(temporary, self.secret_env),
             ports: Ports::bind_ports(self.sandbox, self.domain, self.port, Vec::new()).await?,
         });
+        let mut term = signal(SignalKind::terminate())?;
+        let mut interrupt = signal(SignalKind::interrupt())?;
         let (servers, mut ingress) = serve_http(
             agent,
             self.port,
@@ -62,8 +64,6 @@ impl Bootstrap {
             true,
         )
         .await?;
-        let mut term = signal(SignalKind::terminate())?;
-        let mut interrupt = signal(SignalKind::interrupt())?;
         let result = tokio::select! {
             error = ingress_failure(&mut ingress) => Err(error.into()),
             _ = term.recv() => Ok(0),
