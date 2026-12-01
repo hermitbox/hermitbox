@@ -196,11 +196,133 @@ if [ "${HERMITBOX_EXPECT_CONTAINER:-}" = on ]; then
 fi
 # Leave the real retained workload for purge to stop, rather than deleting it through the API.
 phase=purge
+python3 - "$config/installation.json" "$HOME/before-purge.json" <<'PY'
+import json, pathlib, sys
+record = json.loads(pathlib.Path(sys.argv[1]).read_text())
+meta = pathlib.Path(record['bundle']) / 'bundle.json'
+if meta.is_file():
+    record['serviceUid'] = json.loads(meta.read_text()).get('serviceUid')
+pathlib.Path(sys.argv[2]).write_text(json.dumps(record))
+PY
 hermitbox down --purge > "$HOME/purged.json"
 if [ "$(id -u)" = 0 ]; then
   for path in /etc/hermitbox-local /var/lib/hermitbox /opt/hermitbox/local /opt/hermitbox/cache /run/hermitbox-local /opt/hermitbox/cli /usr/local/bin/hermitbox /opt/hermitbox/operation.sqlite; do test ! -e "$path"; done
   test ! -e "$HOME/.config/hermitbox/client.json"
 else
-  for path in .config/hermitbox .local/share/hermitbox .local/state/hermitbox .cache/hermitbox .cache/hermitbox-runtime .local/share/hermitbox-cli .local/bin/hermitbox .hermitbox-operation.sqlite; do test ! -e "$HOME/$path"; done
+  for path in .config/hermitbox .local/share/hermitbox .local/state/hermitbox .cache/hermitbox .cache/hermitbox-runtime .local/share/hermitbox-cli .local/bin/hermitbox .hermitbox-operation.sqlite .config/systemd/user/hermitbox.service .config/systemd/user/default.target.wants/hermitbox.service; do test ! -e "$HOME/$path"; done
+  if [ -n "${XDG_RUNTIME_DIR:-}" ]; then test ! -e "$XDG_RUNTIME_DIR/hermitbox"; fi
 fi
+python3 - "$HOME/before-purge.json" <<'PY'
+import http.client, json, os, pathlib, socket, subprocess, sys
+from urllib.parse import urlparse
+
+record = json.loads(pathlib.Path(sys.argv[1]).read_text())
+home = pathlib.Path.home()
+uid = os.getuid()
+service_uid = record.get('serviceUid')
+
+# Nothing may remain listening on the purged installation's API port.
+parsed = urlparse(record['apiUrl'])
+port = parsed.port or (443 if parsed.scheme == 'https' else 80)
+try:
+    with socket.create_connection((parsed.hostname or '127.0.0.1', port), timeout=1):
+        raise SystemExit(f'Port {port} is still accepting connections after purge')
+except OSError:
+    pass
+
+# Collect our own ancestor chain so the test harness itself is never flagged.
+ancestors = set()
+pid = os.getpid()
+while pid > 1 and pid not in ancestors:
+    ancestors.add(pid)
+    try:
+        status = pathlib.Path(f'/proc/{pid}/status').read_text()
+    except OSError:
+        break
+    ppid = next((int(line.split()[1]) for line in status.splitlines() if line.startswith('PPid:')), 0)
+    pid = ppid
+
+names = {
+    'hermitbox', 'hermitbox.real', 'hermitboxd', 'hermitboxd.real',
+    'hermitbox-control', 'hermitbox-control.real', 'hermitbox-edge', 'hermitbox-edge.real',
+    'hermitbox-image', 'hermitbox-image.real', 'hermitbox-agent', 'postgres', 'rustfs',
+}
+purged_roots = tuple(
+    p for p in [record.get('bundle'), record.get('paths', {}).get('state'), record.get('paths', {}).get('runtime')]
+    if p
+)
+uids = {uid} | ({service_uid} if uid == 0 and isinstance(service_uid, int) else set())
+leftovers = []
+for entry in os.listdir('/proc'):
+    if not entry.isdigit():
+        continue
+    proc_pid = int(entry)
+    if proc_pid <= 1 or proc_pid in ancestors:
+        continue
+    try:
+        proc_uid = pathlib.Path(f'/proc/{entry}').stat().st_uid
+        if proc_uid not in uids:
+            continue
+        argv = [a for a in pathlib.Path(f'/proc/{entry}/cmdline').read_bytes().decode('utf-8', 'replace').split('\0') if a]
+        cgroup = pathlib.Path(f'/proc/{entry}/cgroup').read_text()
+    except OSError:
+        continue
+    if not argv:
+        continue
+    exe = os.path.basename(argv[0])
+    joined = ' '.join(argv)
+    if (
+        exe in names
+        or any(root in arg for root in purged_roots for arg in argv)
+        or (exe in {'tini', 'flock'} and 'hermitbox' in joined)
+        or 'hermitbox-' in cgroup
+    ):
+        leftovers.append((proc_pid, argv[:4]))
+assert not leftovers, f'Processes survived purge: {leftovers}'
+
+# No PATH block may remain in POSIX shell startup files.
+for profile in ('.profile', '.bashrc', '.bash_profile', '.zprofile', '.zshrc'):
+    path = home / profile
+    if path.is_file():
+        text = path.read_text(errors='replace')
+        assert '# >>> hermitbox user PATH >>>' not in text, f'PATH block remained in {path}'
+        assert '# <<< hermitbox user PATH <<<' not in text, f'PATH block remained in {path}'
+
+# When a systemd user unit managed the installation, reload must leave it absent and inactive.
+if uid != 0 and record.get('userUnit'):
+    env = dict(os.environ)
+    env.setdefault('XDG_RUNTIME_DIR', f'/run/user/{uid}')
+    active = subprocess.run(
+        ['systemctl', '--user', '--no-ask-password', 'is-active', 'hermitbox.service'],
+        env=env, capture_output=True, text=True,
+    )
+    assert active.returncode != 0, f'hermitbox.service still active after purge: {active.stdout}'
+    units = subprocess.run(
+        ['systemctl', '--user', '--no-ask-password', 'list-unit-files', 'hermitbox.service', '--no-legend'],
+        env=env, capture_output=True, text=True,
+    )
+    assert not units.stdout.strip(), f'hermitbox.service still loaded after purge: {units.stdout}'
+
+# When a container engine was attached, no Hermitbox-managed container may survive purge.
+engine_socket = record.get('engineSocket') or ''
+if engine_socket and os.path.exists(engine_socket):
+    class UnixHTTP(http.client.HTTPConnection):
+        def connect(self):
+            s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            s.settimeout(5)
+            s.connect(engine_socket)
+            self.sock = s
+    conn = UnixHTTP('localhost')
+    conn.request('GET', '/containers/json?all=1')
+    resp = conn.getresponse()
+    assert resp.status == 200, f'Engine query failed: {resp.status}'
+    containers = json.loads(resp.read().decode())
+    remaining = [
+        c.get('Names') or [c.get('Id', '')[:12]]
+        for c in containers
+        if any(k.startswith(('blocklyd.', 'hermitbox.')) for k in (c.get('Labels') or {}))
+    ]
+    assert not remaining, f'Managed containers survived purge: {remaining}'
+PY
+rm -f "$HOME/before-purge.json"
 echo 'upgrade_state=preserved purge=complete'

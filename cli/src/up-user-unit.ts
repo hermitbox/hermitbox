@@ -182,6 +182,10 @@ export async function stopUserUnit(paths: LocalPaths, removeLinger: boolean) {
     await disableUserLinger()
   }
 }
+export async function reloadUserUnits() {
+  if (!Bun.which('systemctl')) return
+  await command(['systemctl', '--user', '--no-ask-password', 'daemon-reload'])
+}
 export async function disableUserLinger() {
   const linger = await command([
     'loginctl',

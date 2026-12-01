@@ -9,7 +9,7 @@
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use super::FieldError;
+use super::errors::FieldError;
 use crate::ids::WorkloadId;
 
 #[derive(Clone, Debug, Deserialize)]
@@ -50,7 +50,7 @@ pub(crate) enum ExecEvent {
         duration_ms: u64,
     },
     Error {
-        error: super::ErrorDetail,
+        error: super::errors::ErrorDetail,
     },
 }
 

@@ -19,5 +19,7 @@ test('Phoenix ships a locked Mix project, native code reload and a ready API pre
     'export RELEASE_DISTRIBUTION=none',
   )
   expect(plan.files['mix.exs']).toContain('cookie: ""')
+  expect(plan.run).toContain('MIX_ENV=dev mix test')
+  expect(plan.run).not.toContain('mix compile')
   expect(plan.preview?.port).toBe(3000)
 })

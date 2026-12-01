@@ -141,12 +141,17 @@ export function checkAgentPrompts(
       `Pages with steps need an agent: prompt in their frontmatter: ${missing.join(', ')}`,
     )
 }
-/** The pages whose one code block runs against a real hermitboxd in CI (control/tools/site-callers.ts). */
-export const callerPages = [
+/** Quickstart pages whose runnable examples (CLI, TypeScript, Python) all run against a real daemon in CI. */
+export const quickstartPages = [
+  'docs/get-started/quickstart.md',
   'docs/get-started/cli.md',
-  'docs/get-started/http.md',
   'docs/get-started/python.md',
   'docs/get-started/typescript.md',
+]
+/** The pages whose code blocks run against a real hermitboxd in CI (control/tools/site-callers.ts). */
+export const callerPages = [
+  ...quickstartPages,
+  'docs/get-started/http.md',
   'docs/guides/webhooks.md',
   'docs/integrations/claude.md',
   'docs/integrations/codex.md',
@@ -164,6 +169,8 @@ export const mcpPages = [
   'integrations/codex',
   'integrations/vscode',
 ]
+/** A shell block on a quickstart page that invokes the Hermitbox CLI (not an installer or package install). */
+const runnableQuickstartShell = /(?:^|[\s($])(?:~\/\.local\/bin\/)?hermitbox\s/m
 export function callerBlocks() {
   return sourceFiles()
     .filter((file) => callerPages.includes(file))
@@ -185,6 +192,24 @@ export function callerBlocks() {
         for (const child of node.children ?? []) visit(child)
       }
       visit(document)
+      if (quickstartPages.includes(file)) {
+        const runnableBlocks = codes.filter(
+          ({ language, code }) =>
+            language === 'ts' ||
+            language === 'python' ||
+            (language === 'sh' && runnableQuickstartShell.test(code)),
+        )
+        if (runnableBlocks.length < 2)
+          throw new Error(
+            `Quickstart page needs a quickstart and showcase block: ${file}`,
+          )
+        return {
+          file,
+          id: routeId(file),
+          codes: runnableBlocks,
+          steps: [],
+        }
+      }
       const steps = document.children
         .filter((node) => node.type === 'list')
         .filter((node) => node.ordered)
