@@ -177,6 +177,45 @@ export async function runSiteCallers(options: {
     if (!blocks.length) throw new Error('No extracted connect blocks')
     for (const guide of blocks) {
       activeGuide = guide.file
+      if (
+        [
+          'get-started/quickstart',
+          'get-started/typescript',
+          'get-started/python',
+          'get-started/cli',
+        ].includes(guide.id)
+      ) {
+        if (guide.codes.length < 2)
+          throw new Error(`Missing quickstart blocks: ${guide.file}`)
+        for (const [index, block] of guide.codes.entries()) {
+          activeGuide = `${guide.file}#${index + 1}`
+          let output: string
+          if (block.language === 'ts') output = await node(block.code)
+          else if (block.language === 'python')
+            output = await run([options.python, '-'], block.code)
+          else if (block.language === 'sh')
+            output = await run([
+              'sh',
+              '-eu',
+              '-c',
+              block.code.replaceAll('~/.local/bin/hermitbox', 'hermitbox'),
+            ])
+          else
+            throw new Error(
+              `No live executor for ${guide.file}: ${block.language}`,
+            )
+          if (block.code.includes('echo hello')) {
+            if (!output.split('\n').some((line) => line.trim() === 'hello'))
+              throw new Error(`Site caller output differs: ${activeGuide}`)
+          } else if (!output.trim()) {
+            throw new Error(`Site showcase produced no output: ${activeGuide}`)
+          }
+        }
+        console.log(
+          `Site ${guide.id}: pass (${guide.codes.length} blocks, ${defaults.isolation})`,
+        )
+        continue
+      }
       const block = guide.codes[0]
       if (guide.codes.length !== 1 || !block)
         throw new Error(`Unexecuted caller blocks: ${guide.file}`)
@@ -218,20 +257,9 @@ try {
   console.log('hello')
 } finally { await sandboxProvider.destroy(actor, id) }
 `)
-      } else if (guide.id === 'get-started/typescript') {
-        if (block.language !== 'ts') throw new Error('Backend language drift')
-        output = await node(block.code)
-      } else if (
-        block.language === 'python' &&
-        guide.id === 'get-started/python'
-      ) {
-        output = await run([options.python, '-'], block.code)
-      } else if (
-        block.language === 'sh' &&
-        ['get-started/cli', 'get-started/http'].includes(guide.id)
-      ) {
+      } else if (block.language === 'sh' && guide.id === 'get-started/http') {
         output = await run(['sh', '-c', block.code])
-        if (guide.id === 'get-started/http' && !JSON.parse(output).defaults)
+        if (!JSON.parse(output).defaults)
           throw new Error('HTTP block did not read the project')
       } else if (
         guide.id === 'integrations/github-actions' &&

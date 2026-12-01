@@ -157,6 +157,7 @@ export const pageIcons: Record<string, TreeIcon> = {
   'reference/cli': 'terminal',
   'reference/api': 'api',
   'reference/mcp': 'tool',
+  'reference/templates': 'layers',
   'reference/tiers': 'tiers',
   'reference/capabilities': 'checklist',
   'reference/host-capabilities': 'cpu',

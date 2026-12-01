@@ -305,6 +305,19 @@ async fn process_spare_cannot_forward_a_service_outside_its_supervisor_tree() {
             .unwrap(),
     );
     wait_for_bootstrap(&mut child.0, &health, agent_port, &key, &encoded).await;
+    let now = hermitbox_agent::telemetry::now();
+    let token = key
+        .sign(&Claims {
+            sandbox: "one".into(),
+            epoch: 1,
+            issued_at: now,
+            expires_at: now + TOKEN_LIFETIME_SECONDS,
+            scope: Scope::Sandbox,
+            max_ports: 1,
+            max_exec_seconds: Some(10),
+            file: None,
+        })
+        .unwrap();
     let hits = Arc::new(AtomicUsize::new(0));
     let count = hits.clone();
     let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
@@ -322,19 +335,6 @@ async fn process_spare_cannot_forward_a_service_outside_its_supervisor_tree() {
         }),
     );
     let server = tokio::spawn(axum::serve(listener, app).into_future());
-    let now = hermitbox_agent::telemetry::now();
-    let token = key
-        .sign(&Claims {
-            sandbox: "one".into(),
-            epoch: 1,
-            issued_at: now,
-            expires_at: now + TOKEN_LIFETIME_SECONDS,
-            scope: Scope::Sandbox,
-            max_ports: 1,
-            max_exec_seconds: Some(10),
-            file: None,
-        })
-        .unwrap();
     let client = reqwest::Client::builder()
         .no_proxy()
         .timeout(Duration::from_secs(3))

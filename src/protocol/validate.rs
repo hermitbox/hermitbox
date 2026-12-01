@@ -3,14 +3,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 //! Whether a spec is one this host will run: the shape of every field, checked against the
-//! host's own bounds (`SpecPolicy`), with every problem reported at once. It sits under `spec`
-//! because it reads secret values, which only the spec's module may see. What a spec holds, and
+//! host's own bounds (`SpecPolicy`), with every problem reported at once. What a spec holds, and
 //! its defaults, are in `spec.rs`.
 
 use oci_spec::distribution::Reference;
 
-use super::{AddressPolicy, MAX_STOP_TIMEOUT, WorkloadSpec};
-use crate::protocol::{FieldError, RESERVED_LABEL_PREFIX};
+use super::errors::{FieldError, RESERVED_LABEL_PREFIX};
+use super::spec::{AddressPolicy, MAX_STOP_TIMEOUT, Proto, WorkloadSpec};
 
 /// The host's own bounds. The protocol validates shape; the host decides what it allows.
 #[derive(Clone, Debug)]
@@ -268,7 +267,7 @@ impl WorkloadSpec {
 
     fn check_image(&self, policy: &SpecPolicy, problems: &mut Problems) {
         if (!policy.wasm && !self.packages.is_empty())
-            || self.packages.len() > crate::protocol::MAX_WASM_PACKAGES
+            || self.packages.len() > crate::protocol::errors::MAX_WASM_PACKAGES
             || self.packages.iter().any(|name| {
                 name.is_empty()
                     || name.len() > 64
@@ -285,13 +284,13 @@ impl WorkloadSpec {
         }
         if policy.wasm {
             if !self.image.is_empty() {
-                problems.add("image", crate::protocol::WASM_IMAGE_PROBLEM);
+                problems.add("image", crate::protocol::errors::WASM_IMAGE_PROBLEM);
             }
             return;
         }
         if policy.process {
             if !self.image.is_empty() {
-                problems.add("image", crate::protocol::PROCESS_IMAGE_PROBLEM);
+                problems.add("image", crate::protocol::errors::PROCESS_IMAGE_PROBLEM);
             }
             return;
         }
@@ -348,7 +347,7 @@ impl WorkloadSpec {
             problems.check_variable("env", key, value);
         }
         for (key, value) in &self.secrets {
-            problems.check_variable("secrets", key, &value.0);
+            problems.check_variable("secrets", key, value.expose());
             if self.env.contains_key(key) {
                 problems.add(
                     format!("secrets.{key}"),
@@ -357,7 +356,7 @@ impl WorkloadSpec {
             }
         }
         let env = self.env.iter().map(|(k, v)| k.len() + v.len());
-        let secrets = self.secrets.iter().map(|(k, v)| k.len() + v.0.len());
+        let secrets = self.secrets.iter().map(|(k, v)| k.len() + v.expose().len());
         if env.chain(secrets).sum::<usize>() > MAX_ENV_TOTAL {
             problems.add(
                 "env",
@@ -376,7 +375,7 @@ impl WorkloadSpec {
         if !policy.process || !policy.kernel_network {
             problems.add(field, KERNEL_NETWORK_PROBLEM);
         }
-        if self.network == crate::protocol::NetworkMode::None {
+        if self.network == crate::protocol::agent::NetworkMode::None {
             problems.add(field, "address rules require network internet");
         }
         if addresses.allow.len() > MAX_ADDRESS_RULES || addresses.deny.len() > MAX_ADDRESS_RULES {
@@ -420,14 +419,17 @@ impl WorkloadSpec {
             }
             // A weight stays a container's; a ceiling holds in a process sandbox's own cgroup.
             let ceiling = match &policy.process_cpu_problem {
-                _ if policy.wasm => Some(crate::protocol::CPU_LIMIT_PROBLEM),
+                _ if policy.wasm => Some(crate::protocol::errors::CPU_LIMIT_PROBLEM),
                 problem => problem.as_deref(),
             };
             if let Some(problem) = ceiling.filter(|_| r.cpu_millis.is_some()) {
                 problems.add("resources.cpuMillis", problem);
             }
             if r.cpu_weight.is_some() {
-                problems.add("resources.cpuWeight", crate::protocol::CPU_LIMIT_PROBLEM);
+                problems.add(
+                    "resources.cpuWeight",
+                    crate::protocol::errors::CPU_LIMIT_PROBLEM,
+                );
             }
         }
         if r.memory_mb < policy.min_memory_mb || r.memory_mb > policy.max_memory_mb {
@@ -444,13 +446,13 @@ impl WorkloadSpec {
             ("cpuReservationMillis", r.cpu_reservation_millis),
         ] {
             if let Some(cpu) = cpu
-                && (cpu < crate::protocol::MIN_CPU_MILLIS || cpu > policy.max_cpu_millis)
+                && (cpu < crate::protocol::errors::MIN_CPU_MILLIS || cpu > policy.max_cpu_millis)
             {
                 problems.add(
                     format!("resources.{field}"),
                     format!(
                         "must be between {} and {} on this host",
-                        crate::protocol::MIN_CPU_MILLIS,
+                        crate::protocol::errors::MIN_CPU_MILLIS,
                         policy.max_cpu_millis
                     ),
                 );
@@ -496,10 +498,10 @@ impl WorkloadSpec {
         let mut names = std::collections::BTreeSet::new();
         let mut inside = std::collections::BTreeSet::new();
         for (i, port) in self.ports.iter().enumerate() {
-            if policy.wasm && port.protocol != crate::protocol::Proto::Tcp {
+            if policy.wasm && port.protocol != Proto::Tcp {
                 problems.add(
                     format!("ports[{i}].protocol"),
-                    crate::protocol::WASM_PORT_PROBLEM,
+                    crate::protocol::errors::WASM_PORT_PROBLEM,
                 );
             }
             if !port_name_ok(&port.name) {
@@ -581,16 +583,15 @@ impl WorkloadSpec {
 
 #[cfg(test)]
 mod tests {
-    use super::super::tests::{example_spec, spec};
+    use super::super::spec::{RestartSpec, example_spec, spec};
     use super::*;
-    use crate::protocol::{Proto, RestartSpec};
 
     pub(crate) fn policy() -> SpecPolicy {
         SpecPolicy {
             process: false,
             wasm: false,
             kernel_network: false,
-            process_cpu_problem: Some(crate::protocol::CPU_LIMIT_PROBLEM.into()),
+            process_cpu_problem: Some(crate::protocol::errors::CPU_LIMIT_PROBLEM.into()),
             allowed_images: vec!["ghcr.io/example/http-app:".into(), "alpine:".into()],
             min_memory_mb: 128,
             max_memory_mb: 16_384,
@@ -658,7 +659,7 @@ mod tests {
                 .collect::<Vec<_>>(),
             [(
                 "resources.cpuWeight".to_owned(),
-                crate::protocol::CPU_LIMIT_PROBLEM.to_owned()
+                crate::protocol::errors::CPU_LIMIT_PROBLEM.to_owned()
             )]
         );
         p.process_cpu_problem =
@@ -685,7 +686,11 @@ mod tests {
             assert!(s.validate(&p).is_ok());
             assert_eq!(s.resources.cpu_millis, None);
             assert_eq!(s.resources.cpu_reservation_millis, Some(250));
-            for cpu in [0, crate::protocol::MIN_CPU_MILLIS - 1, p.max_cpu_millis + 1] {
+            for cpu in [
+                0,
+                crate::protocol::errors::MIN_CPU_MILLIS - 1,
+                p.max_cpu_millis + 1,
+            ] {
                 v["resources"]["cpuReservationMillis"] = cpu.into();
                 assert!(
                     spec(v.clone())
@@ -830,10 +835,9 @@ mod tests {
     /// gets in through a pin.
     #[test]
     fn a_pinned_digest_admits_that_image_alone_and_narrowing_still_narrows() {
-        let pins: Vec<serde_json::Value> = serde_json::from_str(include_str!(
-            "../../../templates/vm-tools/image-inputs.json"
-        ))
-        .unwrap();
+        let pins: Vec<serde_json::Value> =
+            serde_json::from_str(include_str!("../../templates/vm-tools/image-inputs.json"))
+                .unwrap();
         let pins: Vec<String> = pins
             .iter()
             .map(|pin| pin["reference"].as_str().unwrap().to_owned())
@@ -897,9 +901,7 @@ mod tests {
         v["image"] = "".into();
         v["ports"][0]["protocol"] = "udp".into();
         let errors = spec(v).validate(&p).unwrap_err();
-        assert!(
-            errors.iter().any(|e| e.field == "ports[0].protocol"
-                && e.problem == crate::protocol::WASM_PORT_PROBLEM)
-        );
+        assert!(errors.iter().any(|e| e.field == "ports[0].protocol"
+            && e.problem == crate::protocol::errors::WASM_PORT_PROBLEM));
     }
 }

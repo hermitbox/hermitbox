@@ -43,13 +43,20 @@ else
       # docs/integrations/github-actions.md. docs/upstream/ and docs/integrations/ feed
       # acceptance's patches and examples, docs/licences/ the bundles.
       README.md | LICENSE.md | docs/get-started/cli.md | docs/get-started/http.md \
-        | docs/get-started/python.md | docs/get-started/typescript.md | docs/guides/webhooks.md \
+        | docs/get-started/python.md | docs/get-started/quickstart.md \
+        | docs/get-started/typescript.md | docs/guides/webhooks.md \
         | docs/integrations/* | docs/licences/*) reach workspaces acceptance hosts ;;
       sdk/typescript/README.md | sdk/python/README.md | docs/reference/capabilities.md | docs/upstream/*)
         reach workspaces acceptance ;;
       # The rest of docs/ and the prose at the top: read by the workspaces' own checks alone (the
       # site, docs/reference/api.md is generated).
       docs/* | +([!/]).md) reach workspaces ;;
+      # The docs site is checked by the workspaces' checks and acceptance's live caller suite.
+      site/*) reach workspaces acceptance ;;
+      # Workers under infra/ and REUSE.toml are checked by CI's workspaces and REUSE lint alone.
+      infra/* | REUSE.toml) reach workspaces ;;
+      # Dockerfile copies LICENSES/* into the release image and host bundle; REUSE also reads them.
+      LICENSES/*) reach workspaces acceptance hosts ;;
       # Prose inside another directory: never cargo's, but a template may carry it as a file.
       *.md) reach workspaces acceptance hosts vm engines ;;
       # The workspaces' tests: their checks, and the end-to-end suites that import them.

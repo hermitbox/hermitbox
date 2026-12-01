@@ -7,4 +7,4 @@ import { hasRail } from '../page.ts'
 const rail = hasRail(Astro.locals.starlightRoute)
 ---
 <div class="hb-dmain" style={rail ? undefined : '--dx-floor-r: -48px'}><slot /></div>
-{rail && <aside class="hb-drail" aria-label="On this page"><slot name="right-sidebar" /></aside>}
+{rail && <div class="hb-drail"><slot name="right-sidebar" /></div>}

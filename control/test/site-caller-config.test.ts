@@ -135,3 +135,22 @@ test('Action blocks cannot hide unexecuted steps, conditions or inputs', () => {
     ZodError,
   )
 })
+
+test('quickstart pages extract every runnable block without env-var or tier branching', () => {
+  const expected = {
+    'get-started/quickstart': ['sh', 'ts', 'python', 'ts'],
+    'get-started/typescript': ['ts', 'ts'],
+    'get-started/python': ['python', 'python'],
+    'get-started/cli': ['sh', 'sh'],
+  }
+  for (const [id, languages] of Object.entries(expected)) {
+    const page = guides.find((entry) => entry.id === id)
+    expect(page?.codes.map((block) => block.language)).toEqual(languages)
+    for (const block of page?.codes ?? []) {
+      expect(block.code).not.toContain('HERMITBOX_API_URL')
+      expect(block.code).not.toContain('HERMITBOX_API_KEY')
+      expect(block.code).not.toContain('HERMITBOX_IMAGE')
+      expect(block.code).not.toContain('hb.project()')
+    }
+  }
+})

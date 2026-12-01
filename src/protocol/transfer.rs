@@ -11,7 +11,7 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
-use super::FieldError;
+use super::errors::FieldError;
 use crate::ids::{SnapshotId, WorkloadId};
 
 /// The largest archive one presigned PUT may carry. S3-compatible stores refuse a single PUT above

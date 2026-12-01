@@ -16,7 +16,9 @@
 //! `NodeHealth::features` before anyone sends them.
 //!
 //! Parts (`protocol/`):
+//! - `errors.rs`: validation field errors, HTTP error payloads and the reserved label prefix.
 //! - `spec.rs`: what a workload is, as the control plane sends it and as hermitboxd keeps it.
+//! - `validate.rs`: decides whether a workload spec is one this host will run.
 //! - `workload.rs`: what hermitboxd reports about one workload: its view, stats and log lines.
 //! - `lifecycle.rs`: the verbs that create, start, suspend, stop, fence and delete a workload.
 //! - `transfer.rs`: moving a workload's data: export, restore, snapshots and their upload.
@@ -29,9 +31,8 @@
 //! - `schema.rs`: tests only; these types as the OpenAPI documents the control plane's TypeScript
 //!   types are generated from.
 
-use serde::{Deserialize, Serialize};
-
 mod agent;
+mod errors;
 mod exec;
 mod guarantees;
 mod lifecycle;
@@ -41,10 +42,12 @@ mod schema;
 mod spec;
 mod store_lease;
 mod transfer;
+mod validate;
 pub mod wire;
 mod workload;
 
 pub use agent::*;
+pub use errors::*;
 pub use exec::*;
 pub use guarantees::*;
 pub use lifecycle::*;
@@ -52,11 +55,10 @@ pub use node::*;
 pub use spec::*;
 pub(crate) use store_lease::*;
 pub use transfer::*;
+pub(crate) use validate::*;
 pub use workload::*;
 
 pub(crate) const PROTOCOL_VERSION: u32 = 1;
-/// The existing minimum requested CPU rate, shared by all runtime policies.
-pub const MIN_CPU_MILLIS: u32 = 100;
 /// Opt-in acceptance of a memory reservation on an engine without memory enforcement.
 pub const UNENFORCED_MEMORY_FEATURE: &str = "unenforced-memory";
 /// Rootless resource guarantees are bounded by observations of each workload copy.
@@ -144,45 +146,12 @@ pub fn features() -> Vec<String> {
     FEATURES.iter().map(|f| (*f).to_owned()).collect()
 }
 
-/// Process hosts share hermitbox's bundled userland rather than pulling workload images.
-pub const WASM_PORT_PROBLEM: &str =
-    "this host runs the wasm tier; application ports require HTTP over TCP";
-pub const WASM_IMAGE_PROBLEM: &str = "this host runs the wasm tier; images are not available";
-pub const MAX_WASM_PACKAGES: usize = 32;
 pub const PACKAGE_NAME_PATTERN: &str = "^[a-z][a-z0-9-]{0,63}$";
-pub const PROCESS_IMAGE_PROBLEM: &str = "this host runs the process tier; images are not available";
-pub const CPU_LIMIT_PROBLEM: &str = "CPU ceilings and weights require container isolation";
 
 /// The placement epoch a mutating request acts for: a fencing token the control plane issues,
 /// bumped each time a workload is placed anew (moved, recovered, or brought back). A node refuses
 /// a request older than the copy it holds, so a delayed or stale caller can't act on it.
 pub const EPOCH_HEADER: &str = "blocklyd-epoch";
-
-/// Label keys hermitboxd writes itself; a spec may not set anything under this prefix, so a
-/// request can never forge ownership of a container.
-pub(crate) const RESERVED_LABEL_PREFIX: &str = "blocklyd.";
-
-/// One thing wrong with a request, by the JSON path of the field.
-#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
-pub struct FieldError {
-    pub(crate) field: String,
-    pub(crate) problem: String,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
-#[cfg_attr(test, derive(schemars::JsonSchema))]
-pub(crate) struct ErrorBody {
-    pub(crate) error: ErrorDetail,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
-#[cfg_attr(test, derive(schemars::JsonSchema))]
-pub(crate) struct ErrorDetail {
-    pub(crate) code: String,
-    pub(crate) message: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) details: Option<serde_json::Value>,
-}
 
 #[cfg(test)]
 mod tests {
