@@ -81,15 +81,14 @@ dependencies = [
 
 [[package]]
 name = "agentos-sidecar-protocol"
-version = "0.4.9"
+version = "0.4.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "548759defd6fefe08813fbf9f6106dbc3d7743d07ee2008079c0489ecbbdbf09"
+checksum = "1659ba804b6ee0689ad84ce61fa9d3474e045ac198e7b92b760386002aacbe3a"
 dependencies = [
  "agentos-vm-config",
  "rivet-vbare-compiler",
  "serde",
  "serde_bare",
- "serde_bytes",
  "serde_json",
  "vbare",
 ]
@@ -119,9 +118,9 @@ dependencies = [
 
 [[package]]
 name = "agentos-vm-config"
-version = "0.4.9"
+version = "0.4.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2797aec402f3a07463e6544189bd2f2483139d6dca839d7377e414ac3e79d5ca"
+checksum = "65fed0e2ee48c4c84c1fd45fef88b1fa7e28b4402f47fcc50dfe93ce55356ef4"
 dependencies = [
  "serde",
  "serde_json",
@@ -1837,7 +1836,7 @@ checksum = "e17592d60ebacc7d5e169f4663c5f84f9161cc90328abcfe8456f41e4dfcb284"
 
 [[package]]
 name = "hermitbox-agent"
-version = "0.2.6"
+version = "0.2.7"
 dependencies = [
  "async-trait",
  "axum",
@@ -1890,7 +1889,7 @@ dependencies = [
 
 [[package]]
 name = "hermitboxd"
-version = "0.2.6"
+version = "0.2.7"
 dependencies = [
  "agentos-client",
  "agentos-sidecar-client",
