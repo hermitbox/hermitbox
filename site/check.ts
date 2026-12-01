@@ -21,6 +21,7 @@ for (const command of [
     '-p',
     'tsconfig.json',
   ],
+  ['bun', 'tools/browser.ts'],
 ]) {
   const child = Bun.spawn(command, {
     cwd,
