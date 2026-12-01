@@ -35,8 +35,11 @@ import {
 } from '../src/up-host.ts'
 import {
   defaultAllowedImages,
+  ensureAgentPublicOrigin,
+  insertAgentPublicOrigin,
   refreshDefaultImages,
   replaceDefaultImages,
+  serverAgentPublicOrigin,
 } from '../src/up-images.ts'
 import { container, service } from '../src/up-units.ts'
 
@@ -376,6 +379,77 @@ test('a later server run moves only an unchanged default allowlist to the new pi
     writeFileSync(config, node(previous))
     expect(refreshDefaultImages(next, config, record)).toBe(false)
     expect(readFileSync(config, 'utf8')).toBe(node(previous))
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('a later server run sets agent_public_origin only when absent', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'hermitbox-origin-'))
+  try {
+    const origin = 'http://127.0.0.1:7331'
+    const config = join(dir, 'hermitboxd.toml')
+    const base =
+      'deployment_id = "d"\nruntime = "auto"\n\n[workloads]\nallowed_images = ["alpine:"]\n\n[fleet]\nurl = "u"\n'
+    writeFileSync(config, base)
+    expect(ensureAgentPublicOrigin(origin, config)).toBe(true)
+    const after = readFileSync(config, 'utf8')
+    expect(
+      (
+        Bun.TOML.parse(after) as {
+          workloads: { agent_public_origin: string; allowed_images: string[] }
+        }
+      ).workloads,
+    ).toEqual({
+      agent_public_origin: origin,
+      allowed_images: ['alpine:'],
+    })
+    expect(ensureAgentPublicOrigin(origin, config)).toBe(false)
+    // An operator's own value is never rewritten.
+    const custom = base.replace(
+      '[workloads]\n',
+      '[workloads]\nagent_public_origin = "https://custom.example"\n',
+    )
+    expect(insertAgentPublicOrigin(custom, origin)).toBeUndefined()
+    writeFileSync(config, custom)
+    expect(ensureAgentPublicOrigin(origin, config)).toBe(false)
+    expect(readFileSync(config, 'utf8')).toBe(custom)
+    // Commented or indented `[workloads]` headers are updated in place without duplicating the table.
+    for (const header of ['[workloads] # host policy', '  [ workloads ]']) {
+      const decorated = base.replace('[workloads]', header)
+      const inserted = insertAgentPublicOrigin(decorated, origin)
+      expect(inserted).toBeDefined()
+      expect((inserted as string).match(/\[.*workloads.*\]/g)?.length).toBe(1)
+      expect(
+        (
+          Bun.TOML.parse(inserted as string) as {
+            workloads: { agent_public_origin: string }
+          }
+        ).workloads.agent_public_origin,
+      ).toBe(origin)
+    }
+    // A dotted workloads table has no [workloads] header to insert under; decline rather than duplicate.
+    const dotted =
+      'deployment_id = "d"\nworkloads.allowed_images = ["alpine:"]\n'
+    expect(insertAgentPublicOrigin(dotted, origin)).toBeUndefined()
+    // A config without a [workloads] table gets one appended.
+    const noSection = 'deployment_id = "d"\n'
+    const appended = insertAgentPublicOrigin(noSection, origin)
+    expect(appended).toBeDefined()
+    expect(
+      (
+        Bun.TOML.parse(appended as string) as {
+          workloads: { agent_public_origin: string }
+        }
+      ).workloads.agent_public_origin,
+    ).toBe(origin)
+    expect(serverAgentPublicOrigin('localhost', origin)).toBe(origin)
+    expect(
+      serverAgentPublicOrigin(
+        'sandboxes.example.com',
+        'https://sandboxes.example.com',
+      ),
+    ).toBeUndefined()
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

@@ -1100,9 +1100,19 @@ jobs:
           # A sandbox naming no image or tier. The preset requires private-network, which a process
           # sandbox has only offline, so it runs on a container from control's default image.
           plain=$(hermitbox sandbox create)
+          plain_id=$(jq -er .id <<< "$plain")
           jq -e '.isolation == "container" and .guarantees["private-network"]' <<< "$plain" > /dev/null
+          # On a domainless root server, exposed ports must return the local HTTP alias and serve it.
+          preview_proc=$(hermitbox sandbox spawn "$plain_id" -- sh -c 'mkdir -p preview && printf "hello from root server" > preview/index.html && exec python3 -m http.server 8080 --directory preview')
+          preview_pid=$(jq -er .id <<< "$preview_proc")
+          hermitbox sandbox wait-port "$plain_id" "$preview_pid" 8080 --http
+          exposed=$(hermitbox sandbox expose "$plain_id" 8080)
+          preview_url=$(jq -er . <<< "$exposed")
+          [ "$preview_url" = "http://127.0.0.1:7331/sandboxes/$plain_id/ports/8080" ]
+          [ "$(curl --retry 5 --retry-connrefused --retry-delay 1 -fsS "$preview_url")" = "hello from root server" ]
+          hermitbox sandbox unexpose "$plain_id" 8080
           [ "$(hermitbox run -- echo hello)" = hello ]
-          hermitbox sandbox rm "$(jq -er .id <<< "$plain")" > /dev/null
+          hermitbox sandbox rm "$plain_id" > /dev/null
           key_before=$(hermitbox config key | sha256sum)
           sudo hermitbox up --preset server | tee "$RUNNER_TEMP/repeat-install.log" >/dev/null
           [ "$(hermitbox config key | sha256sum)" = "$key_before" ]
