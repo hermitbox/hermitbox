@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# The registry hosts BuildKit pulls CI's image builds from, given to every
+# docker/setup-buildx-action as its buildkitd-config. BuildKit tries a registry's mirrors in
+# order and then the registry itself, for manifests and blobs alike, and moves on when one
+# answers an error such as 429 Too Many Requests. Every FROM is pinned by digest, so whichever
+# host answers gives the same bytes. Google's cache of Docker Hub comes first for both names.
+[registry."docker.io"]
+  mirrors = ["mirror.gcr.io"]
+
+[registry."mirror.gcr.io"]
+  mirrors = ["mirror.gcr.io", "registry-1.docker.io"]
