@@ -28,6 +28,7 @@ export function siteAddress(value?: string) {
 const callers = [
   ['get-started/typescript', 'TypeScript'],
   ['get-started/python', 'Python'],
+  ['get-started/rust', 'Rust'],
   ['get-started/cli', 'CLI'],
   ['integrations/github-actions', 'GitHub Actions'],
   ['integrations/mcp', 'Agents over MCP'],

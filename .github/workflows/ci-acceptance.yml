@@ -153,6 +153,8 @@ jobs:
         with:
           node-version-file: site/.node-version
       - run: bun install --frozen-lockfile
+      - name: Rust from rust-toolchain.toml
+        run: rustup toolchain install
       - name: Pull the test images
         run: |
           sh scripts/pull-rustfs.sh
@@ -883,6 +885,33 @@ jobs:
           .venv-python/bin/python sdk/python/e2e/handles.py
           bun control/tools/readme-example.ts sdk/typescript/README.md ts bun -
           bun control/tools/readme-example.ts sdk/python/README.md python .venv-python/bin/python -
+      - name: Rust against the one-box control
+        env:
+          HERMITBOX_API_URL: http://127.0.0.1:8082
+          HERMITBOX_API_KEY: ${{ steps.up.outputs.key }}
+          CARGO_PROFILE_TEST_DEBUG: '0'
+          CARGO_PROFILE_DEV_DEBUG: '0'
+        run: |
+          rustup toolchain install
+          cargo test --locked --manifest-path sdk/rust/Cargo.toml --test live -- --ignored
+          runner=$(mktemp -d)
+          trap 'rm -rf "$runner"' EXIT
+          mkdir -p "$runner/src"
+          cat > "$runner/Cargo.toml" <<EOF
+          [workspace]
+          [package]
+          name = "hermitbox-readme-example"
+          version = "0.0.0"
+          edition = "2024"
+          [dependencies]
+          hermitbox = { path = "$PWD/sdk/rust" }
+          tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+          EOF
+          cp sdk/rust/Cargo.lock "$runner/Cargo.lock"
+          for which in --print-first --print-last; do
+            bun control/tools/readme-example.ts "$which" sdk/rust/README.md rust > "$runner/src/main.rs"
+            CARGO_TARGET_DIR="$PWD/sdk/rust/target" cargo run --quiet --manifest-path "$runner/Cargo.toml"
+          done
       # The installed unit's hermitboxd proved kernel network policy for process sandboxes, as
       # the root installed acceptance on main checks too.
       - name: Kernel network policy in the installed server's hermitboxd

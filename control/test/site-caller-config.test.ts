@@ -138,9 +138,10 @@ test('Action blocks cannot hide unexecuted steps, conditions or inputs', () => {
 
 test('quickstart pages extract every runnable block without env-var or tier branching', () => {
   const expected = {
-    'get-started/quickstart': ['sh', 'ts', 'python', 'ts'],
+    'get-started/quickstart': ['sh', 'ts', 'python', 'rust', 'ts'],
     'get-started/typescript': ['ts', 'ts'],
     'get-started/python': ['python', 'python'],
+    'get-started/rust': ['rust', 'rust'],
     'get-started/cli': ['sh', 'sh'],
   }
   for (const [id, languages] of Object.entries(expected)) {

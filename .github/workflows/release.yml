@@ -510,12 +510,13 @@ jobs:
           subject-digest: ${{ steps.build.outputs.browser }}
           push-to-registry: true
 
-  # The SDKs, on npm and PyPI, once the release is out: taken from the release's own files, so the
-  # registries carry the bytes the release attested. Both trust this workflow in the release
-  # environment (OIDC); no token is stored. A version a registry already has is skipped, so
-  # re-running this job after a registry's outage publishes only what's missing.
+  # The SDKs and the CLI, on npm, PyPI and crates.io, once the release is out: npm and PyPI take the
+  # release's own attested files, and crates.io publishes sdk/rust at the release commit. All three
+  # trust this workflow in the release environment (OIDC); no token is stored. A version a registry
+  # already has is skipped, so re-running this job after a registry's outage publishes only what's
+  # missing.
   registries:
-    name: Publish the SDKs and the CLI to npm and PyPI
+    name: Publish the SDKs and the CLI to npm, PyPI and crates.io
     needs: [version, release]
     if: github.ref == 'refs/heads/main' && needs.version.outputs.new == 'true' && needs.version.outputs.sha != ''
     runs-on: ubuntu-24.04
@@ -573,3 +574,30 @@ jobs:
         with:
           packages-dir: python
           skip-existing: true
+      - name: Check whether crates.io has this version
+        id: crates-status
+        run: |
+          status=$(curl -sS -o /dev/null -w '%{http_code}' \
+            -A "hermitbox-release/1.0 (https://github.com/hermitbox/hermitbox)" \
+            "https://crates.io/api/v1/crates/hermitbox/$version")
+          if [ "$status" = 200 ]; then
+            echo "crates.io already has hermitbox $version."
+            echo "published=true" >> "$GITHUB_OUTPUT"
+          elif [ "$status" = 404 ]; then
+            echo "published=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "Unexpected crates.io status $status for hermitbox $version." >&2
+            exit 1
+          fi
+      - name: Rust from rust-toolchain.toml
+        if: steps.crates-status.outputs.published != 'true'
+        run: rustup toolchain install
+      - name: Authenticate to crates.io
+        id: crates-auth
+        if: steps.crates-status.outputs.published != 'true'
+        uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+      - name: Publish to crates.io
+        if: steps.crates-status.outputs.published != 'true'
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.crates-auth.outputs.token }}
+        run: cargo publish --locked --manifest-path sdk/rust/Cargo.toml

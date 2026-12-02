@@ -73,6 +73,10 @@ const raises: Record<string, (text: string, to: string) => string> = {
   'sdk/typescript/package.json': (text, to) => text.replace(`"version": "${current}",`, `"version": "${to}",`),
   'sdk/python/pyproject.toml': (text, to) =>
     text.replace(`name = "hermitbox"\nversion = "${current}"`, `name = "hermitbox"\nversion = "${to}"`),
+  'sdk/rust/Cargo.toml': (text, to) =>
+    text.replace(`name = "hermitbox"\nversion = "${current}"`, `name = "hermitbox"\nversion = "${to}"`),
+  'sdk/rust/Cargo.lock': (text, to) =>
+    text.replace(`name = "hermitbox"\nversion = "${current}"`, `name = "hermitbox"\nversion = "${to}"`),
   'control/src/generated/release.ts': (text, to) =>
     text.replace(`HERMITBOX_VERSION = '${current}'`, `HERMITBOX_VERSION = '${to}'`),
   'docs/integrations/github-actions.md': (text, to) => text.replace(`action@v${current}`, `action@v${to}`),
@@ -140,6 +144,8 @@ test('the fields are where this tree keeps its version', () => {
     'vm-image/Cargo.lock',
     'sdk/typescript/package.json',
     'sdk/python/pyproject.toml',
+    'sdk/rust/Cargo.toml',
+    'sdk/rust/Cargo.lock',
     'control/src/generated/release.ts',
     'docs/integrations/github-actions.md',
     'agent/openapi.json',

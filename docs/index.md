@@ -40,8 +40,8 @@ Then run your first command:
   and a fork copies one.
 - **No silent downgrade.** A request that names a tier gets it, or a refusal that says what the
   host is missing.
-- **Every caller.** Agents connect over MCP. Code calls the TypeScript and Python SDKs, the CLI or
-  the HTTP API.
+- **Every caller.** Agents connect over MCP. Code calls the TypeScript, Python and Rust SDKs, the
+  CLI or the HTTP API.
 
 ## Building blocks
 
@@ -71,6 +71,6 @@ Then run your first command:
 ## Next steps
 
 - [Quickstart](get-started/quickstart.md): create a sandbox, run `echo hello` and delete it from
-  the CLI, TypeScript or Python.
+  the CLI, TypeScript, Python or Rust.
 - [Connect your agent](get-started/agents.md): paste one prompt into your agent, or add
   `hermitbox mcp` to it yourself.

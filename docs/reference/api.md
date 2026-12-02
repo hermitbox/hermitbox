@@ -2,7 +2,7 @@
 
 Hermitbox's public HTTP API lives under `/v1` on your install's API URL. Authenticate every request with `Authorization: Bearer <key>`; requests and responses are JSON, and exec and logs stream NDJSON.
 
-Create, list and revoke keys with `hermitbox key` on the private operator listener; the key chooses the project. See [control/README.md](../../control/README.md) for configuration, and the [TypeScript](../../sdk/typescript/README.md) and [Python](../../sdk/python/README.md) SDKs for examples.
+Create, list and revoke keys with `hermitbox key` on the private operator listener; the key chooses the project. See [control/README.md](../../control/README.md) for configuration, and the [TypeScript](../../sdk/typescript/README.md), [Python](../../sdk/python/README.md) and [Rust](../../sdk/rust/README.md) SDKs for examples.
 
 ## Endpoints
 
@@ -161,8 +161,8 @@ The no-engine image default and measured comparison are in [tiers.md](tiers.md);
 
 ## SDK handles and live commands
 
-The TypeScript and Python SDK READMEs contain executable handle examples. Commands start on
-call: `run` returns a native promise or task, or a sync result, and `stream` iterates output with
+The TypeScript, Python and Rust SDK READMEs contain executable handle examples. Commands start on
+call: `run` returns a native promise, task, future or sync result, and `stream` iterates output with
 `lines` and `result`.
 
 Each command receives one idempotency key, and mutations never retry automatically. A stream ending
