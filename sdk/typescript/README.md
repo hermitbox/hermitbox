@@ -18,7 +18,7 @@ stream output, transfer files, snapshot, and fork over the Hermitbox API.
 ## Install
 
 ```sh
-npm install https://github.com/hermitbox/hermitbox/releases/download/v0.2.8/hermitbox-0.2.8.tgz
+npm install https://github.com/hermitbox/hermitbox/releases/download/v0.2.9/hermitbox-0.2.9.tgz
 ```
 
 On the machine you installed on, `new Hermitbox()` connects automatically. Elsewhere, set
