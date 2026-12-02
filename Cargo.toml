@@ -155,7 +155,7 @@ panic = "abort"
 
 [workspace]
 members = ["agent"]
-exclude = ["vm-image"]
+exclude = ["vm-image", "sdk/rust"]
 default-members = [".", "agent"]
 resolver = "3"
 

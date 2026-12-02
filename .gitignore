@@ -12,6 +12,7 @@ __pycache__/
 .venv-python/
 sdk/python/build/
 sdk/typescript/dist/
+sdk/rust/target/
 
 integrations/*/dist/
 

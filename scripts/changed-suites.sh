@@ -44,9 +44,9 @@ else
       # acceptance's patches and examples, docs/licences/ the bundles.
       README.md | LICENSE.md | docs/get-started/cli.md | docs/get-started/http.md \
         | docs/get-started/python.md | docs/get-started/quickstart.md \
-        | docs/get-started/typescript.md | docs/guides/webhooks.md \
+        | docs/get-started/rust.md | docs/get-started/typescript.md | docs/guides/webhooks.md \
         | docs/integrations/* | docs/licences/*) reach workspaces acceptance hosts ;;
-      sdk/typescript/README.md | sdk/python/README.md | docs/reference/capabilities.md | docs/upstream/*)
+      sdk/typescript/README.md | sdk/python/README.md | sdk/rust/README.md | docs/reference/capabilities.md | docs/upstream/*)
         reach workspaces acceptance ;;
       # The rest of docs/ and the prose at the top: read by the workspaces' own checks alone (the
       # site, docs/reference/api.md is generated).
@@ -62,8 +62,10 @@ else
       # The workspaces' tests: their checks, and the end-to-end suites that import them.
       control/test/* | control/e2e/* | edge/test/* | sdk/typescript/test/* | integrations/*/test/* \
         | integrations/*/e2e/*) reach workspaces acceptance ;;
-      # The release image carries sdk/python's pyproject.toml alone; acceptance runs the SDK.
+      # The release image carries sdk/python's pyproject.toml and sdk/rust's Cargo.toml alone; acceptance runs both SDKs.
       sdk/python/pyproject.toml) reach workspaces acceptance hosts ;;
+      sdk/rust/Cargo.toml) reach rust workspaces acceptance hosts ;;
+      sdk/rust/*) reach rust workspaces acceptance ;;
       sdk/python/* | tsconfig.json) reach workspaces acceptance ;;
       biome.json) reach workspaces ;;
       # Compiled into the CLI, control and edge, which the host bundle and the release image carry.

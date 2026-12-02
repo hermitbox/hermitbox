@@ -61,9 +61,9 @@ test('a change reaches the suites that read its files', () => {
       ['docs/integrations/github-actions.md', 'docs/integrations/rivet.md', 'docs/licences/micromamba-builder.json'],
       ['workspaces', 'acceptance', 'hosts'],
     ],
-    [['docs/get-started/quickstart.md', 'docs/get-started/typescript.md', 'docs/guides/webhooks.md'], ['workspaces', 'acceptance', 'hosts']],
+    [['docs/get-started/quickstart.md', 'docs/get-started/typescript.md', 'docs/get-started/rust.md', 'docs/guides/webhooks.md'], ['workspaces', 'acceptance', 'hosts']],
     [['docs/get-started/install.md', 'docs/concepts/lifecycle.md'], ['workspaces']],
-    [['docs/reference/capabilities.md', 'sdk/typescript/README.md', 'sdk/python/README.md'], ['workspaces', 'acceptance']],
+    [['docs/reference/capabilities.md', 'sdk/typescript/README.md', 'sdk/python/README.md', 'sdk/rust/README.md'], ['workspaces', 'acceptance']],
     [['docs/upstream/open-orange/change.patch'], ['workspaces', 'acceptance']],
     // The docs site, Cloudflare Workers under infra/, REUSE.toml and LICENSES/.
     [['site/check.ts', 'site/tools/llms.ts', 'site/README.md'], ['workspaces', 'acceptance']],
@@ -77,6 +77,8 @@ test('a change reaches the suites that read its files', () => {
       ['workspaces', 'acceptance', 'hosts'],
     ],
     [['sdk/python/pyproject.toml'], ['workspaces', 'acceptance', 'hosts']],
+    [['sdk/rust/Cargo.toml'], ['rust', 'workspaces', 'acceptance', 'hosts']],
+    [['sdk/rust/src/lib.rs', 'sdk/rust/generate.ts'], ['rust', 'workspaces', 'acceptance']],
     // The workspaces' tests, which the end-to-end suites import, and the Python SDK.
     [
       ['control/test/nodes.ts', 'control/e2e/site.e2e.test.ts', 'edge/test/agent.test.ts', 'sdk/typescript/test/fixtures/chart.cjs'],
@@ -298,11 +300,13 @@ test("CI's proof and main's push ask whether the change is only a version, and t
     "The Dockerfile's Rust is the same",
     './.github/actions/rust-build-cache',
     "Check the VM image helper's lockfile",
+    "Check the Rust SDK's lockfile",
     'The VM image helper builds from its lockfile',
     'The committed schemas are what the types and the version say',
   ])
   const commands = runs.map((step) => step.run ?? '').join('\n')
   expect(commands).toContain('cargo build --locked --manifest-path vm-image/Cargo.toml')
+  expect(commands).toContain('cargo package --locked --no-verify --manifest-path sdk/rust/Cargo.toml')
   expect(commands).toContain('cargo test --locked --lib protocol::schema')
   expect(commands).toContain('cargo test --locked -p hermitbox-agent --test schema')
   // Nothing of the Rust suites runs for it: every other Rust step asks for the Rust suites alone.

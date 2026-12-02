@@ -20,7 +20,12 @@ import {
 
 const canonical = glob({
   base: '..',
-  pattern: ['docs/**/*.md', 'sdk/typescript/README.md', 'sdk/python/README.md'],
+  pattern: [
+    'docs/**/*.md',
+    'sdk/typescript/README.md',
+    'sdk/python/README.md',
+    'sdk/rust/README.md',
+  ],
   generateId: ({ entry }) => routeId(entry),
 })
 export const collections = {

@@ -61,6 +61,7 @@ SDKs, the integrations, the GitHub Action and the stack templates) is Apache-2.0
 | CLI | [yes](../../cli/src/main.ts) |
 | TypeScript SDK | [yes](../../sdk/typescript/src/index.ts) |
 | Python SDK | [yes, sync and async](../../sdk/python/src/hermitbox/__init__.py) |
+| Rust SDK | [yes, Tokio async](../../sdk/rust/src/lib.rs) |
 | Self-hosted deployment | [yes, owned Linux hosts](../guides/operate.md) |
 | Runs without root | [process and Wasm tiers; vm where the user can open `/dev/kvm`](../guides/virtual-machines.md#what-a-host-needs) |
 | Projects and quotas | [yes](api.md#projects-and-limits) |

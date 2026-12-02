@@ -6,7 +6,7 @@
  * `release.ts check`: a lockfile that still pins the previous release names itself. It reads only
  * the workspace's crates, never what a lockfile resolved for anything else.
  */
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 type Manifest = {
@@ -18,7 +18,7 @@ type Lockfile = { package?: { name: string; version: string }[] }
 const manifest = (path: string) =>
   Bun.TOML.parse(readFileSync(path, 'utf8')) as Manifest
 
-/** Cargo.toml's release version and the crates that take it: the root package and the workspace's members. */
+/** Cargo.toml's release version and the crates that take it: the root package, workspace members and the Rust SDK. */
 export function releaseCrates(root: string): {
   version: string
   crates: string[]
@@ -29,7 +29,11 @@ export function releaseCrates(root: string): {
   const members = (workspace.workspace?.members ?? []).map(
     (member) => manifest(join(root, member, 'Cargo.toml')).package?.name,
   )
-  const crates = [workspace.package?.name, ...members].filter(
+  const rustSdkManifest = join(root, 'sdk/rust/Cargo.toml')
+  const rustSdk = existsSync(rustSdkManifest)
+    ? manifest(rustSdkManifest).package?.name
+    : undefined
+  const crates = [workspace.package?.name, ...members, rustSdk].filter(
     (name): name is string => !!name,
   )
   return { version, crates }

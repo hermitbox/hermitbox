@@ -62,6 +62,8 @@ FIELDS = [
     *_lock('vm-image/Cargo.lock'),
     Field('sdk/typescript/package.json', r'^  "version": "([^"\n]*)",$'),
     Field('sdk/python/pyproject.toml', r'^\[project\]\nname = "hermitbox"\nversion = "([^"\n]*)"$'),
+    Field('sdk/rust/Cargo.toml', r'^\[package\]\nname = "hermitbox"\nversion = "([^"\n]*)"$'),
+    Field('sdk/rust/Cargo.lock', r'^name = "hermitbox"\nversion = "([^"\n]*)"$'),
     Field('control/src/generated/release.ts', r"^export const HERMITBOX_VERSION = '([^'\n]*)'$"),
     Field('docs/integrations/github-actions.md', r'^- uses: hermitbox/hermitbox/action@v([^\s]*)$'),
     # agent/tests/schema.rs writes it from the crate's version.

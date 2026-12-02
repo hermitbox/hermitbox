@@ -99,6 +99,21 @@ box = hb.sandbox(
 print(box.isolation)  # container
 ```
 
+```rust
+use hermitbox::{Isolation, SandboxOptions};
+
+// Ask for a container from an image.
+let sandbox = hb
+    .create_sandbox(
+        SandboxOptions::new()
+            .isolation(Isolation::Container)
+            .image("alpine:3.22"),
+    )
+    .await?;
+
+println!("{}", sandbox.isolation().await); // container
+```
+
 The chosen tier is stored before compute starts and never changes for the life of the sandbox.
 
 ## Never a weaker guarantee
@@ -129,6 +144,19 @@ box = hb.sandbox(
     image='alpine:3.22',
     require=['memory-limit'],
 )
+```
+
+```rust
+use hermitbox::{Guarantee, SandboxOptions};
+
+// Place this sandbox only where memory limits are enforced.
+let sandbox = hb
+    .create_sandbox(
+        SandboxOptions::new()
+            .image("alpine:3.22")
+            .require([Guarantee::MemoryLimit]),
+    )
+    .await?;
 ```
 
 A request can't loosen the host's policy. Capabilities, mounts, images, users and network rules
