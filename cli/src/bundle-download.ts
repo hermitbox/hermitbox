@@ -3,12 +3,19 @@
  * Every file is checked from its private copy; this module never activates a bundle or opens a
  * public listener. */
 import { createHash } from 'node:crypto'
-import { constants, createWriteStream, existsSync, readFileSync } from 'node:fs'
+import {
+  constants,
+  createWriteStream,
+  existsSync,
+  readFileSync,
+  rmSync,
+} from 'node:fs'
 import { open } from 'node:fs/promises'
 import { join } from 'node:path'
 import { pipeline } from 'node:stream/promises'
+import { StatusCodes } from 'http-status-codes'
 import { HOST_BUNDLE } from '../../control/src/bundle-release.ts'
-import { MINUTE_MS } from '../../control/src/durations.ts'
+import { MINUTE_MS, SECOND_MS } from '../../control/src/durations.ts'
 import { HERMITBOX_VERSION } from '../../control/src/generated/release.ts'
 
 // A staging budget, not an expected artifact size. Signed release contents determine extraction.
@@ -58,11 +65,17 @@ function secure(url: URL, loopback: boolean) {
       (loopback && url.protocol === 'http:' && url.hostname === '127.0.0.1'))
   )
 }
+/** A refusal that another try would only repeat: a missing asset, a budget, a transport. */
+class Refused extends Error {}
+export const DOWNLOAD_ATTEMPTS = 3
+/** Download one release asset, trying again after a connection that failed or was reset and after
+ * a 5xx or 429 answer; a refusal and an existing target are final. */
 export async function downloadReleaseAsset(
   base: string,
   name: string,
   target: string,
   maximum: number,
+  pause = SECOND_MS,
 ) {
   const origin = new URL(base)
   const loopback =
@@ -71,13 +84,47 @@ export async function downloadReleaseAsset(
     throw new Error(
       'Release downloads require HTTPS or loopback HTTP artifacts',
     )
-  const response = await fetch(`${base}/${name}`, {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await downloadOnce(
+        `${base}/${name}`,
+        name,
+        target,
+        maximum,
+        loopback,
+      )
+    } catch (error) {
+      if (
+        error instanceof Refused ||
+        (error as NodeJS.ErrnoException).code === 'EEXIST' ||
+        attempt === DOWNLOAD_ATTEMPTS
+      )
+        throw error
+      // Only this function's own partial file can be there: the target was created exclusively.
+      rmSync(target, { force: true })
+      await Bun.sleep(pause * attempt)
+    }
+  }
+}
+async function downloadOnce(
+  url: string,
+  name: string,
+  target: string,
+  maximum: number,
+  loopback: boolean,
+) {
+  const response = await fetch(url, {
     signal: AbortSignal.timeout(5 * MINUTE_MS),
   })
-  if (!response.ok || !response.body)
-    throw new Error(`Release asset ${name} unavailable`)
+  if (!response.ok || !response.body) {
+    const transient =
+      response.status >= StatusCodes.INTERNAL_SERVER_ERROR ||
+      response.status === StatusCodes.TOO_MANY_REQUESTS
+    const Failure = transient ? Error : Refused
+    throw new Failure(`Release asset ${name} unavailable`)
+  }
   if (!secure(new URL(response.url), loopback))
-    throw new Error('Release redirect left its secure transport')
+    throw new Refused('Release redirect left its secure transport')
   await pipeline(
     response.body,
     async function* (source) {
@@ -85,7 +132,7 @@ export async function downloadReleaseAsset(
       for await (const chunk of source) {
         bytes += chunk.byteLength
         if (bytes > maximum)
-          throw new Error(`Release asset ${name} exceeds the staging budget`)
+          throw new Refused(`Release asset ${name} exceeds the staging budget`)
         yield chunk
       }
     },
