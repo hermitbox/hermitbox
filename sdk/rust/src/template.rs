@@ -13,7 +13,8 @@ use crate::Hermitbox;
 use crate::error::{HermitboxError, Result};
 use crate::generated::api::{Guarantee, Isolation};
 use crate::generated::defaults::TEMPLATE_STEP_TIMEOUT_SECONDS;
-use crate::handles::{Sandbox, SandboxOptions};
+use crate::handles::Sandbox;
+use crate::options::SandboxOptions;
 use crate::run::{RunOptions, RunResult};
 use crate::transport::{Transport, encode_segment};
 

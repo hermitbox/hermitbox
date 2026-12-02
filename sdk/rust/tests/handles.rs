@@ -542,7 +542,7 @@ async fn prepare_preview_reuses_idempotency_key_across_restarts() {
             "/_hermitbox/processes",
             post({
                 let keys = Arc::clone(&keys);
-                move |headers: HeaderMap| {
+                move |headers: HeaderMap, Json(body): Json<Value>| {
                     let keys = Arc::clone(&keys);
                     async move {
                         let key = headers
@@ -551,8 +551,9 @@ async fn prepare_preview_reuses_idempotency_key_across_restarts() {
                             .unwrap_or("")
                             .to_owned();
                         let mut seen = keys.lock().await;
-                        seen.push(key);
+                        seen.push(format!("{key}:{}", body["timeout"]));
                         if seen.len() == 1 {
+                            tokio::time::sleep(std::time::Duration::from_millis(1100)).await;
                             return (
                                 StatusCode::SERVICE_UNAVAILABLE,
                                 Json(json!({ "error": { "code": "not_running", "message": "restarting" } })),
@@ -589,7 +590,7 @@ async fn prepare_preview_reuses_idempotency_key_across_restarts() {
 
     let recorded = keys.lock().await;
     assert_eq!(recorded.len(), 2);
-    assert!(!recorded[0].is_empty());
+    assert!(!recorded[0].starts_with(':'));
     assert_eq!(recorded[0], recorded[1]);
     assert_eq!(
         sandbox.preview_url().await.as_deref(),

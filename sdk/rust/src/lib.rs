@@ -9,12 +9,12 @@
 //! `client_config.rs` reads saved installer credentials; `trace.rs` propagates W3C trace context;
 //! `transport.rs` owns private HTTP and NDJSON streaming; `stream.rs` owns UTF-8 output decoding,
 //! chunk framing and bounded capture; `agent.rs` owns agent tokens, processes and terminals;
-//! `run.rs` owns eager command observation; `handles.rs` owns sandbox and snapshot handles;
-//! `files.rs` and `local_files.rs` own binary and disk file transfers; `git.rs` and
-//! `git_proxy.rs` own Git operations; `shell.rs` owns persistent shells; `kernels.rs` owns
-//! language kernels; `tools.rs` owns browser, desktop, SSH and mounts; `template.rs` owns local
-//! template builds; `webhook.rs` owns webhook handles; `logs.rs` owns log decoding; `generated.rs`
-//! holds generated wire models and contract constants.
+//! `run.rs` owns eager command observation; `options.rs` owns sandbox option and filter builders;
+//! `handles.rs` owns sandbox and snapshot handles; `files.rs` and `local_files.rs` own binary and
+//! disk file transfers; `git.rs` and `git_proxy.rs` own Git operations; `shell.rs` owns persistent
+//! shells; `kernels.rs` owns language kernels; `tools.rs` owns browser, desktop, SSH and mounts;
+//! `template.rs` owns local template builds; `webhook.rs` owns webhook handles; `logs.rs` owns log
+//! decoding; `generated.rs` holds generated wire models and contract constants.
 
 mod agent;
 mod client_config;
@@ -28,6 +28,7 @@ mod handles;
 mod kernels;
 mod local_files;
 mod logs;
+mod options;
 mod run;
 mod shell;
 mod stream;
@@ -77,15 +78,14 @@ pub use crate::git::{
     Git, GitAuthor, GitCheckoutOptions, GitCloneOptions, GitCommitOptions, GitDiffOptions,
     GitLogEntry, GitLogOptions, GitPushOptions, GitResult, GitStatus, GitStatusEntry,
 };
-pub use crate::handles::{
-    EventsOptions, Sandbox, SandboxFilters, SandboxOptions, Snapshot, TopOptions,
-};
+pub use crate::handles::{Sandbox, Snapshot};
 pub use crate::kernels::{
     Kernel, KernelCompletion, KernelError, KernelOptions, KernelResult, KernelRunOptions,
     RichKernelEvent,
 };
 pub use crate::local_files::ProgressCallback;
 pub use crate::logs::{LogRecord, LogsOptions, decode_log_frames};
+pub use crate::options::{EventsOptions, SandboxFilters, SandboxOptions, TopOptions};
 pub use crate::run::{CommandStream, RunOptions, RunResult};
 pub use crate::shell::{Shell, ShellOptions};
 pub use crate::stream::{Chunk, StreamName};
@@ -96,7 +96,7 @@ pub use crate::webhook::Webhook;
 
 use crate::client_config::resolve_credentials;
 use crate::git::GitCloneOptions as CloneOpts;
-use crate::handles::make_options;
+use crate::options::make_options;
 use crate::template::build_template;
 use crate::transport::{Transport, build_http_client, encode_query, encode_segment};
 
