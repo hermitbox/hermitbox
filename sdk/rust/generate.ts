@@ -286,6 +286,7 @@ const REDACTED_FIELDS: Record<string, Set<string>> = {
   ]),
   SandboxToken: new Set(['token']),
   SshCreated: new Set(['key']),
+  ToolAccess: new Set(['url']),
   WebhookCreated: new Set(['secret']),
 }
 

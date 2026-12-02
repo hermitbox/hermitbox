@@ -456,7 +456,12 @@ mod safe_fs {
     }
 }
 
-fn collect_entries(root: &Path, prefix: &str, out: &mut Vec<LocalEntry>) -> Result<()> {
+fn collect_entries(
+    root: &Path,
+    prefix: &str,
+    out: &mut Vec<LocalEntry>,
+    max_entries: Option<usize>,
+) -> Result<()> {
     let dir_path = if prefix.is_empty() {
         root.to_path_buf()
     } else {
@@ -488,6 +493,14 @@ fn collect_entries(root: &Path, prefix: &str, out: &mut Vec<LocalEntry>) -> Resu
                 "Directory transfers refuse links and special files",
             ));
         }
+        if let Some(limit) = max_entries
+            && out.len() >= limit
+        {
+            return Err(HermitboxError::local(
+                "archive_limit",
+                "Archive exceeds entry budget",
+            ));
+        }
         let is_dir = ft.is_dir();
         out.push(LocalEntry {
             relative: rel.clone(),
@@ -497,10 +510,42 @@ fn collect_entries(root: &Path, prefix: &str, out: &mut Vec<LocalEntry>) -> Resu
             mode: safe_fs::entry_mode(&meta),
         });
         if is_dir {
-            collect_entries(root, &rel, out)?;
+            collect_entries(root, &rel, out, max_entries)?;
         }
     }
     Ok(())
+}
+
+struct BoundedArchiveWriter {
+    buf: Vec<u8>,
+    limit: u64,
+    overflowed: bool,
+}
+
+impl BoundedArchiveWriter {
+    fn new(limit: u64) -> Self {
+        Self {
+            buf: Vec::new(),
+            limit,
+            overflowed: false,
+        }
+    }
+}
+
+impl Write for BoundedArchiveWriter {
+    fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+        let next = (self.buf.len() as u64).saturating_add(data.len() as u64);
+        if next > self.limit {
+            self.overflowed = true;
+            return Err(std::io::Error::other("Archive exceeds byte budget"));
+        }
+        self.buf.extend_from_slice(data);
+        Ok(data.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
 }
 
 pub(crate) async fn upload(
@@ -617,6 +662,53 @@ pub(crate) async fn download_tree(
     Ok(())
 }
 
+fn build_bounded_archive(local: &Path, max_bytes: u64, max_entries: usize) -> Result<Vec<u8>> {
+    let mut entries = Vec::new();
+    collect_entries(local, "", &mut entries, Some(max_entries))?;
+    let mut estimated_bytes = 0u64;
+    for entry in &entries {
+        estimated_bytes = estimated_bytes.saturating_add(entry.size);
+        if estimated_bytes > max_bytes {
+            return Err(HermitboxError::local(
+                "archive_limit",
+                "Archive exceeds byte budget",
+            ));
+        }
+    }
+    let mut writer = BoundedArchiveWriter::new(max_bytes);
+    let write_outcome: std::io::Result<()> = (|| {
+        let mut builder = tar::Builder::new(&mut writer);
+        for entry in entries {
+            let mut header = tar::Header::new_gnu();
+            header.set_mode(entry.mode);
+            if entry.is_dir {
+                header.set_size(0);
+                header.set_entry_type(tar::EntryType::Directory);
+                header.set_cksum();
+                builder.append_data(&mut header, &entry.relative, std::io::empty())?;
+            } else {
+                let (mut file, actual_size) = safe_fs::open_input_file(&entry.local)
+                    .map_err(|error| std::io::Error::other(error.message))?;
+                header.set_size(actual_size);
+                header.set_entry_type(tar::EntryType::Regular);
+                header.set_cksum();
+                builder.append_data(&mut header, &entry.relative, &mut file)?;
+            }
+        }
+        builder.finish()
+    })();
+    if let Err(error) = write_outcome {
+        if writer.overflowed {
+            return Err(HermitboxError::local(
+                "archive_limit",
+                "Archive exceeds byte budget",
+            ));
+        }
+        return Err(HermitboxError::local("archive_error", error.to_string()));
+    }
+    Ok(writer.buf)
+}
+
 pub(crate) async fn upload_dir<F, Fut>(
     local: &Path,
     send: F,
@@ -626,43 +718,8 @@ where
     F: FnOnce(ByteStream) -> Fut,
     Fut: Future<Output = Result<()>>,
 {
-    let mut entries = Vec::new();
-    collect_entries(local, "", &mut entries)?;
-    let mut tar_bytes = Vec::new();
-    {
-        let mut builder = tar::Builder::new(&mut tar_bytes);
-        for entry in entries {
-            let mut header = tar::Header::new_gnu();
-            header.set_mode(entry.mode);
-            header.set_size(if entry.is_dir { 0 } else { entry.size });
-            header.set_entry_type(if entry.is_dir {
-                tar::EntryType::Directory
-            } else {
-                tar::EntryType::Regular
-            });
-            header.set_cksum();
-            if entry.is_dir {
-                builder
-                    .append_data(&mut header, &entry.relative, std::io::empty())
-                    .map_err(|error| HermitboxError::local("archive_error", error.to_string()))?;
-            } else {
-                let (mut file, _) = safe_fs::open_input_file(&entry.local)?;
-                builder
-                    .append_data(&mut header, &entry.relative, &mut file)
-                    .map_err(|error| HermitboxError::local("archive_error", error.to_string()))?;
-            }
-        }
-        builder
-            .finish()
-            .map_err(|error| HermitboxError::local("archive_error", error.to_string()))?;
-    }
+    let tar_bytes = build_bounded_archive(local, ARCHIVE_BYTES, ARCHIVE_ENTRIES)?;
     let total = tar_bytes.len() as u64;
-    if total > ARCHIVE_BYTES {
-        return Err(HermitboxError::local(
-            "archive_limit",
-            "Archive exceeds byte budget",
-        ));
-    }
     if let Some(cb) = &on_progress {
         cb(total, Some(total));
     }
@@ -758,7 +815,7 @@ fn validate_archive_path(path: &Path) -> Result<()> {
 pub(crate) async fn sync(files: &Files, local: &Path, remote: &str) -> Result<SyncResult> {
     files.mkdir(remote).await?;
     let mut entries = Vec::new();
-    collect_entries(local, "", &mut entries)?;
+    collect_entries(local, "", &mut entries, None)?;
     let mut result = SyncResult::default();
     for entry in entries {
         let remote_path = format!("{remote}/{}", entry.relative);
@@ -802,4 +859,33 @@ fn hash_local_file(path: &Path) -> Result<String> {
         hasher.update(&buf[..read]);
     }
     Ok(hex::encode(hasher.finalize()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn build_bounded_archive_enforces_byte_and_entry_limits() {
+        let dir = tempfile::TempDir::new().expect("tempdir");
+        std::fs::write(dir.path().join("a.bin"), vec![b'x'; 2048]).expect("write a");
+        std::fs::write(dir.path().join("b.bin"), vec![b'y'; 2048]).expect("write b");
+
+        let too_many = build_bounded_archive(dir.path(), 1024 * 1024, 1)
+            .expect_err("entry limit must trigger");
+        assert_eq!(too_many.code, "archive_limit");
+
+        // Total file size (4096) fits under 5000, but tar headers + padding push it past 5000,
+        // verifying BoundedArchiveWriter rejects overflow during archive writes.
+        let too_large_headers = build_bounded_archive(dir.path(), 5000, 10)
+            .expect_err("writer byte limit must trigger");
+        assert_eq!(too_large_headers.code, "archive_limit");
+
+        let too_large_raw =
+            build_bounded_archive(dir.path(), 1000, 10).expect_err("raw byte limit must trigger");
+        assert_eq!(too_large_raw.code, "archive_limit");
+
+        let ok = build_bounded_archive(dir.path(), 64 * 1024, 10).expect("within budget");
+        assert!(!ok.is_empty());
+    }
 }

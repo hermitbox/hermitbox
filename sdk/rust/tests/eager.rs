@@ -437,3 +437,105 @@ async fn terminal_error_after_1024_chunks_does_not_deadlock() {
         "exec_interrupted"
     );
 }
+
+#[tokio::test]
+async fn result_survives_cancelled_await() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let addr = listener.local_addr().expect("addr");
+    let origin = format!("http://{addr}");
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .expect("clock")
+        .as_secs() as i64;
+
+    let app = Router::new()
+        .route(
+            "/v1/sandboxes",
+            post({
+                let origin = origin.clone();
+                move || {
+                    let origin = origin.clone();
+                    async move {
+                        Json(json!({
+                            "id": "cancel-safe",
+                            "project": "prj_1",
+                            "isolation": "container",
+                            "state": "running",
+                            "node": "node_1",
+                            "epoch": 1,
+                            "agent": { "url": origin },
+                            "files": true,
+                            "endpoints": [],
+                            "usage": {},
+                            "issues": [],
+                            "createdAt": "2026-01-01T00:00:00Z",
+                            "updatedAt": "2026-01-01T00:00:00Z",
+                            "expiresAt": null
+                        }))
+                    }
+                }
+            }),
+        )
+        .route(
+            "/v1/sandboxes/{id}/token",
+            post({
+                let origin = origin.clone();
+                move || {
+                    let origin = origin.clone();
+                    async move {
+                        Json(json!({
+                            "token": "owned-fixture",
+                            "expiresAt": now + 60,
+                            "epoch": 1,
+                            "publicKey": "fixture",
+                            "url": origin
+                        }))
+                    }
+                }
+            }),
+        )
+        .route(
+            "/_hermitbox/processes",
+            post(|| async {
+                Json(json!({
+                    "id": "slow",
+                    "pid": 44,
+                    "running": true,
+                    "result": null
+                }))
+            }),
+        )
+        .route(
+            "/_hermitbox/processes/{id}/output",
+            get(|| async {
+                tokio::time::sleep(Duration::from_millis(80)).await;
+                let encoded = BASE64.encode(b"done\n");
+                format!(
+                    "{{\"type\":\"output\",\"stream\":\"stdout\",\"bytes\":\"{encoded}\"}}\n\
+                     {{\"type\":\"exit\",\"result\":{{\"code\":0,\"timedOut\":false,\"killed\":false,\"durationMs\":80,\"stdoutTruncated\":false,\"stderrTruncated\":false}}}}\n"
+                )
+            }),
+        );
+
+    tokio::spawn(async move { axum::serve(listener, app).await.expect("serve") });
+
+    let sdk = Hermitbox::connect(origin, "project-fixture").expect("sdk");
+    let sandbox = sdk
+        .create_sandbox(SandboxOptions::new().image("owned-fixture"))
+        .await
+        .expect("sandbox");
+
+    let mut stream = sandbox.stream("slow");
+    assert!(
+        tokio::time::timeout(Duration::from_millis(10), stream.result())
+            .await
+            .is_err(),
+        "first wait should time out and cancel"
+    );
+    let completed = stream
+        .result()
+        .await
+        .expect("result() must succeed after a cancelled await");
+    assert_eq!(completed.code, Some(0));
+    assert_eq!(completed.stdout, "done\n");
+}

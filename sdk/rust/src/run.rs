@@ -164,7 +164,7 @@ impl CommandStream {
         if let Some(cached) = &self.cached_result {
             return cached.clone();
         }
-        let outcome = match self.result_rx.take() {
+        let outcome = match self.result_rx.as_mut() {
             Some(rx) => rx.await.unwrap_or_else(|_| {
                 Err(HermitboxError::local(
                     "exec_interrupted",
@@ -176,6 +176,7 @@ impl CommandStream {
                 "Command result unavailable",
             )),
         };
+        self.result_rx = None;
         self.cached_result = Some(outcome.clone());
         outcome
     }

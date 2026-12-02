@@ -213,4 +213,19 @@ fn debug_output_never_prints_secrets_or_tokens() {
     }))
     .expect("ssh created");
     assert!(!format!("{ssh_created:?}").contains("PRIVATE KEY-----SECRET"));
+
+    let tool_access: hermitbox::ToolAccess = serde_json::from_value(json!({
+        "expiresAt": 123456,
+        "url": "https://agent.example.com/_hermitbox/tools/browser?token=browser_cap_secret"
+    }))
+    .expect("tool access");
+    assert!(!format!("{tool_access:?}").contains("browser_cap_secret"));
+    assert!(format!("{tool_access:?}").contains("[redacted]"));
+
+    let file_grant = hermitbox::FileUrlGrant {
+        url: "https://agent.example.com/_hermitbox/files/direct?token=file_grant_secret".to_owned(),
+        expires_at: 123456,
+    };
+    assert!(!format!("{file_grant:?}").contains("file_grant_secret"));
+    assert!(format!("{file_grant:?}").contains("[redacted]"));
 }
