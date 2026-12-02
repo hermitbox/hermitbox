@@ -349,6 +349,8 @@ async fn agent_processes_terminal_shell_files_logs_metrics_git_template_and_webh
                             .join(" ");
                         let stdout = if joined.contains("status --porcelain=v1") {
                             " M README.md\0".to_owned()
+                        } else if joined.contains("config --local") {
+                            "core.bare\nremote.origin.url\n".to_owned()
                         } else if joined.contains("rev-parse HEAD") {
                             "deadbeef\n".to_owned()
                         } else if joined.contains("clone") {
@@ -676,7 +678,14 @@ async fn agent_processes_terminal_shell_files_logs_metrics_git_template_and_webh
     assert!(top.next().await.expect("sample").is_ok());
     assert_eq!(sandbox.why().await.expect("why").decisions.len(), 1);
 
-    // Git: redacts token and validates URLs.
+    // Git: refuses authenticated push without caller-approved remote, redacts token, and pins clone origin.
+    let untrusted = sandbox
+        .git()
+        .push(hermitbox::GitPushOptions::new().token("tok_secret_git"))
+        .await
+        .expect_err("authenticated push before clone must require remote_url");
+    assert_eq!(untrusted.code, "untrusted_git_remote");
+
     let cloned = sandbox
         .git()
         .clone_repo(
@@ -687,6 +696,26 @@ async fn agent_processes_terminal_shell_files_logs_metrics_git_template_and_webh
         .expect("clone");
     assert!(!cloned.raw.stdout.contains("tok_secret_git"));
     assert!(cloned.raw.stdout.contains("[redacted]"));
+    sandbox
+        .git()
+        .push(hermitbox::GitPushOptions::new().token("tok_secret_git"))
+        .await
+        .expect("push to pinned clone origin");
+    let pushed_body = store
+        .last_process_body
+        .lock()
+        .await
+        .clone()
+        .expect("push body");
+    let pushed_argv = pushed_body["command"]
+        .as_array()
+        .expect("argv")
+        .iter()
+        .filter_map(Value::as_str)
+        .collect::<Vec<_>>();
+    assert!(pushed_argv.contains(&"https://github.com/hermitbox/example.git"));
+    assert_eq!(pushed_body["env"]["HERMITBOX_GIT_HOST"], "github.com");
+
     let status = sandbox.git().status(None).await.expect("status");
     assert!(!status.value.clean);
     assert_eq!(status.value.entries[0].path, "README.md");

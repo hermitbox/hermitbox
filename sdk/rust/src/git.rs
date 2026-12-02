@@ -163,13 +163,36 @@ pub struct GitCommitOptions {
 #[derive(Clone, Default)]
 pub struct GitPushOptions {
     pub token: Option<String>,
+    pub remote_url: Option<String>,
     pub timeout: Option<DurationSpec>,
+}
+
+impl GitPushOptions {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn token(mut self, token: impl Into<String>) -> Self {
+        self.token = Some(token.into());
+        self
+    }
+
+    pub fn remote_url(mut self, url: impl Into<String>) -> Self {
+        self.remote_url = Some(url.into());
+        self
+    }
+
+    pub fn timeout(mut self, timeout: impl Into<DurationSpec>) -> Self {
+        self.timeout = Some(timeout.into());
+        self
+    }
 }
 
 impl std::fmt::Debug for GitPushOptions {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("GitPushOptions")
             .field("token", &self.token.as_ref().map(|_| "[redacted]"))
+            .field("remote_url", &self.remote_url)
             .field("timeout", &self.timeout)
             .finish()
     }
@@ -197,6 +220,7 @@ pub struct Git {
     agent: Agent,
     view: Arc<RwLock<SandboxView>>,
     repo_path: Arc<RwLock<String>>,
+    trusted_origin: Arc<RwLock<Option<String>>>,
 }
 
 impl std::fmt::Debug for Git {
@@ -219,6 +243,7 @@ impl Git {
             agent,
             view,
             repo_path: Arc::new(RwLock::new("repo".to_owned())),
+            trusted_origin: Arc::new(RwLock::new(None)),
         }
     }
 
@@ -248,14 +273,16 @@ impl Git {
                     "Git token must be a single line",
                 ));
             }
+            let Some(remote) = options.credential_url else {
+                return Err(HermitboxError::local(
+                    "untrusted_git_remote",
+                    "Authenticated Git operations require an explicit caller-approved remote URL",
+                ));
+            };
             if !options.root {
                 self.verify_repo_transport_config(timeout.clone()).await?;
             }
-            let remote = match options.credential_url {
-                Some(url) => url.to_owned(),
-                None => self.origin_url(timeout.clone()).await?,
-            };
-            let parsed = Url::parse(&remote).map_err(|_| {
+            let parsed = Url::parse(remote).map_err(|_| {
                 HermitboxError::local(
                     "invalid_git_url",
                     "Git tokens require an HTTPS remote without credentials or query",
@@ -276,7 +303,7 @@ impl Git {
                 Some(port) => format!("{}:{port}", parsed.host_str().unwrap_or("")),
                 None => parsed.host_str().unwrap_or("").to_owned(),
             };
-            effective_remote = Some(remote);
+            effective_remote = Some(remote.to_owned());
         }
 
         let bridge = if self.isolation().await == Isolation::Wasm && is_network {
@@ -511,6 +538,7 @@ impl Git {
             )
             .await?;
         *self.repo_path.write().await = path.clone();
+        *self.trusted_origin.write().await = Some(url.to_owned());
         Ok(GitResult { value: path, raw })
     }
 
@@ -727,16 +755,45 @@ impl Git {
     }
 
     /// Push the current branch with an optional one-call HTTPS token.
+    ///
+    /// When `options.token` is set, the destination URL is taken from `options.remote_url` or the
+    /// clone URL pinned in host memory by `clone_repo` / `SandboxOptions::repo`; sandbox-local
+    /// `remote.origin.url` is never trusted to scope credentials.
     pub async fn push(&self, options: GitPushOptions) -> Result<GitResult<bool>> {
+        let target_url = match options.remote_url {
+            Some(url) => Some(url),
+            None if options.token.is_some() => Some(
+                self.trusted_origin
+                    .read()
+                    .await
+                    .clone()
+                    .ok_or_else(|| {
+                        HermitboxError::local(
+                            "untrusted_git_remote",
+                            "Authenticated push requires remote_url or a repository cloned by this handle",
+                        )
+                    })?,
+            ),
+            None => None,
+        };
+        let args = match &target_url {
+            Some(url) => vec![
+                "push".to_owned(),
+                "--".to_owned(),
+                url.clone(),
+                "HEAD".to_owned(),
+            ],
+            None => vec!["push".to_owned()],
+        };
         let raw = self
             .call(
-                vec!["push".to_owned()],
+                args,
                 CallOptions {
                     token: options.token.as_deref(),
                     env: BTreeMap::new(),
                     root: false,
                     timeout: options.timeout,
-                    credential_url: None,
+                    credential_url: target_url.as_deref(),
                 },
             )
             .await?;

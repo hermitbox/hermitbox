@@ -212,7 +212,27 @@ pub(crate) fn lines_stream(mut chunks: BoxStream<Chunk>) -> BoxStream<String> {
                 StreamName::Stdout => &mut stdout_rest,
                 StreamName::Stderr => &mut stderr_rest,
             };
-            if rest.len() + chunk.data.len() > CAPTURE_BYTES {
+            let mut slice = chunk.data.as_str();
+            while let Some(pos) = slice.find('\n') {
+                let segment = &slice[..pos];
+                if rest.len() + segment.len() > CAPTURE_BYTES {
+                    let _ = tx
+                        .send(Err(HermitboxError::local(
+                            "line_too_long",
+                            "Output line exceeds the bounded line buffer",
+                        )))
+                        .await;
+                    return;
+                }
+                rest.push_str(segment);
+                let line = rest.trim_end_matches('\r').to_owned();
+                rest.clear();
+                if tx.send(Ok(line)).await.is_err() {
+                    return;
+                }
+                slice = &slice[pos + 1..];
+            }
+            if rest.len() + slice.len() > CAPTURE_BYTES {
                 let _ = tx
                     .send(Err(HermitboxError::local(
                         "line_too_long",
@@ -221,14 +241,7 @@ pub(crate) fn lines_stream(mut chunks: BoxStream<Chunk>) -> BoxStream<String> {
                     .await;
                 return;
             }
-            rest.push_str(&chunk.data);
-            while let Some(pos) = rest.find('\n') {
-                let line = rest[..pos].trim_end_matches('\r').to_owned();
-                rest.drain(..=pos);
-                if tx.send(Ok(line)).await.is_err() {
-                    return;
-                }
-            }
+            rest.push_str(slice);
         }
         for leftover in [stdout_rest, stderr_rest] {
             if !leftover.is_empty() && tx.send(Ok(leftover)).await.is_err() {
@@ -297,5 +310,43 @@ pub(crate) fn push_bounded(target: &mut String, data: &str, truncated: &mut bool
         }
         target.push_str(&data[..cut]);
         *truncated = true;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use futures_util::StreamExt;
+
+    use super::*;
+
+    #[tokio::test]
+    async fn lines_stream_enforces_budget_per_line_across_chunk_boundaries() {
+        let long_valid = "a".repeat(CAPTURE_BYTES - 1);
+        let input: BoxStream<Chunk> = Box::pin(futures_util::stream::iter([
+            Ok(Chunk {
+                stream: StreamName::Stdout,
+                data: long_valid.clone(),
+            }),
+            Ok(Chunk {
+                stream: StreamName::Stdout,
+                data: "\nx\n".to_owned(),
+            }),
+        ]));
+        let mut lines = lines_stream(input);
+        assert_eq!(lines.next().await.expect("first").expect("ok"), long_valid);
+        assert_eq!(lines.next().await.expect("second").expect("ok"), "x");
+        assert!(lines.next().await.is_none());
+
+        let too_long: BoxStream<Chunk> = Box::pin(futures_util::stream::iter([Ok(Chunk {
+            stream: StreamName::Stdout,
+            data: format!("{}\n", "b".repeat(CAPTURE_BYTES + 1)),
+        })]));
+        let mut over = lines_stream(too_long);
+        let err = over
+            .next()
+            .await
+            .expect("error")
+            .expect_err("line over CAPTURE_BYTES must fail");
+        assert_eq!(err.code, "line_too_long");
     }
 }
