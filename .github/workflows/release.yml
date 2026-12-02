@@ -509,3 +509,42 @@ jobs:
           subject-name: ${{ env.REGISTRY }}/hermitbox-browser
           subject-digest: ${{ steps.build.outputs.browser }}
           push-to-registry: true
+
+  # The SDKs, on npm and PyPI, once the release is out: taken from the release's own files, so the
+  # registries carry the bytes the release attested. Both trust this workflow in the release
+  # environment (OIDC); no token is stored. A version a registry already has is skipped, so
+  # re-running this job after a registry's outage publishes only what's missing.
+  registries:
+    name: Publish the SDKs to npm and PyPI
+    needs: [version, release]
+    if: github.ref == 'refs/heads/main' && needs.version.outputs.new == 'true' && needs.version.outputs.sha != ''
+    runs-on: ubuntu-24.04
+    environment: release
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      version: ${{ needs.version.outputs.version }}
+    steps:
+      - name: Fetch the SDKs from the release
+        run: |
+          gh release download "v$version" -R "$GITHUB_REPOSITORY" -D npm -p "hermitbox-$version.tgz"
+          gh release download "v$version" -R "$GITHUB_REPOSITORY" -D python \
+            -p "hermitbox-$version-py3-none-any.whl" -p "hermitbox-$version.tar.gz"
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24.22.1
+      # npm takes trusted publishing from 11.5.1; Node 24's own npm may be older.
+      - name: Publish to npm
+        run: |
+          if npm view "hermitbox@$version" version > /dev/null 2>&1; then
+            echo "npm already has hermitbox $version."
+          else
+            npx --yes npm@11.6.2 publish "npm/hermitbox-$version.tgz" --access public
+          fi
+      - name: Publish to PyPI
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          packages-dir: python
+          skip-existing: true
