@@ -7,9 +7,9 @@ use std::time::Duration;
 
 use anyhow::{Context, ensure};
 
-use crate::config::Config;
+use crate::config::{Config, DockerConfig};
 use crate::labels::{LABEL_DEPLOYMENT, LABEL_WORKLOAD};
-use crate::runtime::{ContainerRuntime, configured};
+use crate::runtime::{ContainerRuntime, configured, engine, engine_tier};
 use crate::store::Store;
 
 pub fn command(path: &Path, purge: bool) -> anyhow::Result<()> {
@@ -30,6 +30,14 @@ async fn stop(config: &Config, purge: bool) -> anyhow::Result<()> {
         bad.is_empty(),
         "unreadable workload records; keep state and repair them before purging"
     );
+    if config.docker.enabled
+        && records
+            .iter()
+            .any(|record| engine_tier(record.isolation.as_str()))
+    {
+        // The construction below probes again and names the reason if it still doesn't answer.
+        engine_answers(&config.docker, ENGINE_WAIT).await;
+    }
     let configured::Construction {
         runtime,
         unavailable,
@@ -41,6 +49,30 @@ async fn stop(config: &Config, purge: bool) -> anyhow::Result<()> {
             .context("preparing the stopped native cache for purge")?;
     }
     Ok(())
+}
+
+/// How long a stop or purge waits for the engine its workloads run on to answer, such as one
+/// still starting after a restart (a socket-activated Podman service starts on the first
+/// request), before that tier counts as unavailable and state is kept.
+const ENGINE_WAIT: Duration = Duration::from_secs(30);
+/// The pause between two probes of an engine that hasn't answered yet.
+const ENGINE_RETRY: Duration = Duration::from_secs(1);
+
+/// Whether the configured engine answered its version and info within `wait`, probing again
+/// after each refusal or timeout.
+async fn engine_answers(docker: &DockerConfig, wait: Duration) -> bool {
+    let deadline = tokio::time::Instant::now() + wait;
+    loop {
+        if let Ok(socket) = engine::socket(docker).await
+            && engine::inspect(&socket).await.is_ok()
+        {
+            return true;
+        }
+        if tokio::time::Instant::now() + ENGINE_RETRY >= deadline {
+            return false;
+        }
+        tokio::time::sleep(ENGINE_RETRY).await;
+    }
 }
 
 /// The sealed read-only caches a purge must open first: native process tools and the VM
@@ -125,6 +157,27 @@ mod tests {
     use crate::protocol::Isolation;
     use crate::runtime::{fake::FakeRuntime, router::Router};
     use std::sync::Arc;
+
+    #[tokio::test]
+    async fn an_engine_that_never_answers_is_waited_for_then_given_up() {
+        let directory = tempfile::tempdir().unwrap();
+        let docker = DockerConfig {
+            socket: directory.path().join("absent.sock"),
+            discover: false,
+            ..DockerConfig::default()
+        };
+        let started = std::time::Instant::now();
+        assert!(!engine_answers(&docker, ENGINE_RETRY * 2).await);
+        let waited = started.elapsed();
+        assert!(
+            waited >= ENGINE_RETRY,
+            "probed again after a pause: {waited:?}"
+        );
+        assert!(
+            waited < ENGINE_RETRY * 5,
+            "gave up near the wait: {waited:?}"
+        );
+    }
 
     #[test]
     fn sealed_cache_purge_never_changes_link_targets() {
