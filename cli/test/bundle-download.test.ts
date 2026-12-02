@@ -111,3 +111,23 @@ test('a missing asset, an over-budget one and an existing target are final', asy
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test('an existing target survives a transient failure before the answer that would replace it', async () => {
+  const server = await serve([
+    answer(StatusCodes.SERVICE_UNAVAILABLE),
+    answer(StatusCodes.OK, BODY),
+  ])
+  const dir = directory()
+  try {
+    const existing = join(dir, 'asset')
+    writeFileSync(existing, 'kept')
+    await expect(
+      downloadReleaseAsset(server.base, 'asset', existing, 1024, 0),
+    ).rejects.toThrow()
+    expect(readFileSync(existing, 'utf8')).toBe('kept')
+    expect(server.requests()).toBe(2)
+  } finally {
+    server.close()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})

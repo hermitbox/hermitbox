@@ -3,6 +3,7 @@
  * Every file is checked from its private copy; this module never activates a bundle or opens a
  * public listener. */
 import { createHash } from 'node:crypto'
+import { once } from 'node:events'
 import {
   constants,
   createWriteStream,
@@ -85,6 +86,7 @@ export async function downloadReleaseAsset(
       'Release downloads require HTTPS or loopback HTTP artifacts',
     )
   for (let attempt = 1; ; attempt++) {
+    let created = false
     try {
       return await downloadOnce(
         `${base}/${name}`,
@@ -92,6 +94,9 @@ export async function downloadReleaseAsset(
         target,
         maximum,
         loopback,
+        () => {
+          created = true
+        },
       )
     } catch (error) {
       if (
@@ -100,8 +105,8 @@ export async function downloadReleaseAsset(
         attempt === DOWNLOAD_ATTEMPTS
       )
         throw error
-      // Only this function's own partial file can be there: the target was created exclusively.
-      rmSync(target, { force: true })
+      // Only a partial file this attempt created exclusively is removed; anything else stays.
+      if (created) rmSync(target, { force: true })
       await Bun.sleep(pause * attempt)
     }
   }
@@ -112,6 +117,7 @@ async function downloadOnce(
   target: string,
   maximum: number,
   loopback: boolean,
+  created: () => void,
 ) {
   const response = await fetch(url, {
     signal: AbortSignal.timeout(5 * MINUTE_MS),
@@ -125,6 +131,10 @@ async function downloadOnce(
   }
   if (!secure(new URL(response.url), loopback))
     throw new Refused('Release redirect left its secure transport')
+  // Opened before any byte is read, so a failure after this point is known to own the file.
+  const output = createWriteStream(target, { flags: 'wx', mode: 0o600 })
+  await once(output, 'open')
+  created()
   await pipeline(
     response.body,
     async function* (source) {
@@ -136,7 +146,7 @@ async function downloadOnce(
         yield chunk
       }
     },
-    createWriteStream(target, { flags: 'wx', mode: 0o600 }),
+    output,
   )
 }
 /** Copy one offline release file, bounded and never through a link, so a source directory another
