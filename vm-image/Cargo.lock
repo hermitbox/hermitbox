@@ -1828,7 +1828,7 @@ checksum = "e17592d60ebacc7d5e169f4663c5f84f9161cc90328abcfe8456f41e4dfcb284"
 
 [[package]]
 name = "hermitbox-agent"
-version = "0.2.7"
+version = "0.2.8"
 dependencies = [
  "async-trait",
  "axum",
@@ -1903,7 +1903,7 @@ dependencies = [
 
 [[package]]
 name = "hermitboxd"
-version = "0.2.7"
+version = "0.2.8"
 dependencies = [
  "agentos-client",
  "agentos-sidecar-client",
