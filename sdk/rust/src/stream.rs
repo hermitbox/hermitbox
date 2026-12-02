@@ -2,6 +2,9 @@
 //! Decoded command and terminal output streams: UTF-8 chunk assembly, line framing and bounded
 //! capture helpers. Owns no transport or process handles.
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use serde::{Deserialize, Serialize};
@@ -172,13 +175,19 @@ pub(crate) fn decode_output(mut events: BoxStream<AgentEvent>) -> BoxStream<Outp
 }
 
 /// Convert raw agent events into a stream of decoded non-empty stdout/stderr chunks.
-/// Yields `Err(HermitboxError { code: "output_truncated", .. })` after delivering any surviving
-/// chunks if the agent reported replay or capture truncation.
-pub(crate) fn chunks_from_events(events: BoxStream<AgentEvent>) -> BoxStream<Chunk> {
+/// Yields `Err(HermitboxError { code: "exec_interrupted", .. })` if the stream ends before an
+/// exit event (unless `closed_locally` is set by an explicit client terminal close), or
+/// `Err(HermitboxError { code: "output_truncated", .. })` after delivering surviving chunks if
+/// the agent reported replay or capture truncation.
+pub(crate) fn chunks_from_events(
+    events: BoxStream<AgentEvent>,
+    closed_locally: Option<Arc<AtomicBool>>,
+) -> BoxStream<Chunk> {
     let mut decoded = decode_output(events);
     let (tx, rx) = mpsc::channel::<Result<Chunk>>(64);
     tokio::spawn(async move {
         let mut truncated = false;
+        let mut exited = false;
         while let Some(item) = next_or_closed(&mut decoded, &tx).await {
             match item {
                 Ok(OutputEvent::Chunk {
@@ -192,6 +201,7 @@ pub(crate) fn chunks_from_events(events: BoxStream<AgentEvent>) -> BoxStream<Chu
                     }
                 }
                 Ok(OutputEvent::Exit(result)) => {
+                    exited = true;
                     truncated |= result.stdout_truncated || result.stderr_truncated;
                 }
                 Err(error) => {
@@ -200,7 +210,17 @@ pub(crate) fn chunks_from_events(events: BoxStream<AgentEvent>) -> BoxStream<Chu
                 }
             }
         }
-        if truncated {
+        let allow_close = closed_locally
+            .as_ref()
+            .is_some_and(|flag| flag.load(Ordering::Acquire));
+        if !exited && !allow_close {
+            let _ = tx
+                .send(Err(HermitboxError::local(
+                    "exec_interrupted",
+                    "Process stream ended before exit",
+                )))
+                .await;
+        } else if truncated {
             let _ = tx
                 .send(Err(HermitboxError::local(
                     "output_truncated",
@@ -394,7 +414,7 @@ mod tests {
                 },
             }),
         ]));
-        let mut lines = lines_stream(chunks_from_events(events));
+        let mut lines = lines_stream(chunks_from_events(events, None));
         assert_eq!(
             lines.next().await.expect("first line").expect("ok"),
             "kept-line"
@@ -427,7 +447,7 @@ mod tests {
                 },
             }),
         ]));
-        let mut chunks = chunks_from_events(events);
+        let mut chunks = chunks_from_events(events, None);
         assert_eq!(
             chunks.next().await.expect("chunk").expect("ok"),
             Chunk {
@@ -442,5 +462,33 @@ mod tests {
             .expect_err("exit truncation flag must surface error");
         assert_eq!(err.code, "output_truncated");
         assert!(chunks.next().await.is_none());
+    }
+
+    #[tokio::test]
+    async fn chunks_and_lines_surface_exec_interrupted_when_exit_is_missing() {
+        let events: BoxStream<AgentEvent> =
+            Box::pin(futures_util::stream::iter([Ok(AgentEvent::Output {
+                stream: "stdout".to_owned(),
+                bytes: BASE64.encode("first\npartial"),
+            })]));
+        let mut lines = lines_stream(chunks_from_events(events, None));
+        assert_eq!(lines.next().await.expect("first").expect("ok"), "first");
+        let err = lines
+            .next()
+            .await
+            .expect("interrupted error")
+            .expect_err("EOF before exit must fail with exec_interrupted");
+        assert_eq!(err.code, "exec_interrupted");
+        assert!(lines.next().await.is_none());
+
+        let closed = Arc::new(AtomicBool::new(true));
+        let term_events: BoxStream<AgentEvent> =
+            Box::pin(futures_util::stream::iter([Ok(AgentEvent::Output {
+                stream: "stdout".to_owned(),
+                bytes: BASE64.encode("bye\n"),
+            })]));
+        let mut term = chunks_from_events(term_events, Some(closed));
+        assert_eq!(term.next().await.expect("chunk").expect("ok").data, "bye\n");
+        assert!(term.next().await.is_none());
     }
 }

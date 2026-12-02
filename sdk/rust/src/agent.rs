@@ -4,6 +4,7 @@
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use base64::Engine as _;
@@ -851,7 +852,7 @@ impl Process {
     /// Stream decoded stdout and stderr chunks.
     pub async fn stream(&self) -> Result<BoxStream<Chunk>> {
         let events = self.events().await?;
-        Ok(chunks_from_events(events))
+        Ok(chunks_from_events(events, None))
     }
 
     /// Alias for `stream()`, matching TypeScript and Python `process.logs()`.
@@ -870,6 +871,7 @@ impl Process {
 pub struct Terminal {
     outbound: mpsc::Sender<Message>,
     inbound: Mutex<Option<mpsc::Receiver<Result<AgentEvent>>>>,
+    closed_locally: Arc<AtomicBool>,
 }
 
 impl std::fmt::Debug for Terminal {
@@ -961,6 +963,7 @@ impl Terminal {
         Self {
             outbound: out_tx,
             inbound: Mutex::new(Some(in_rx)),
+            closed_locally: Arc::new(AtomicBool::new(false)),
         }
     }
 
@@ -987,6 +990,7 @@ impl Terminal {
     }
 
     pub async fn close(&self) -> Result<()> {
+        self.closed_locally.store(true, Ordering::Release);
         let _ = self.outbound.send(Message::Close(None)).await;
         Ok(())
     }
@@ -1002,6 +1006,9 @@ impl Terminal {
     /// Take the terminal's decoded stdout/stderr stream (single consumer).
     pub async fn stream(&self) -> Result<BoxStream<Chunk>> {
         let events = self.events().await?;
-        Ok(chunks_from_events(events))
+        Ok(chunks_from_events(
+            events,
+            Some(self.closed_locally.clone()),
+        ))
     }
 }
