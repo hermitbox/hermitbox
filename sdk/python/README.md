@@ -20,7 +20,7 @@ commands, stream output, transfer files, snapshot, and fork over the Hermitbox A
 On Python 3.12 or later:
 
 ```sh
-pip install https://github.com/hermitbox/hermitbox/releases/download/v0.2.7/hermitbox-0.2.7-py3-none-any.whl
+pip install https://github.com/hermitbox/hermitbox/releases/download/v0.2.8/hermitbox-0.2.8-py3-none-any.whl
 ```
 
 On the machine you installed on, `Hermitbox()` connects automatically. Elsewhere, set

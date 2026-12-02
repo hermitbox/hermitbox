@@ -16,7 +16,7 @@ Create a sandbox, run a command, and delete it from a Node or Bun backend with t
 Install the SDK from the release:
 
 ```sh
-npm install https://github.com/hermitbox/hermitbox/releases/download/v0.2.7/hermitbox-0.2.7.tgz
+npm install https://github.com/hermitbox/hermitbox/releases/download/v0.2.8/hermitbox-0.2.8.tgz
 ```
 
 ## Quickstart
