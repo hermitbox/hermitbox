@@ -5,22 +5,15 @@
 //! An image pull through the engine, tried again while the registry says it is rate limited.
 //! A registry's rate limit lifts within seconds or minutes, so a pull it refused is repeated with
 //! a growing wait, inside the pull's own time budget. Any other refusal is returned at once.
-//! The engine's answer is classified here, as it arrives and before the image's name is added to
-//! it. Not for deciding whether to pull: `ensure_image` inspects the image first.
+//! The engine's answer is classified where Docker's answers are read, `pull_refusal` in
+//! `docker.rs`. Not for deciding whether to pull: `ensure_image` inspects the image first.
 
 use std::future::Future;
 use std::time::Duration;
 
-use bollard::errors::Error as BollardError;
-use hyper::StatusCode;
 use tokio::time::Instant;
 
-use super::{RuntimeError, map_err};
-
-/// The error code a registry answers a rate-limited request with: the OCI distribution
-/// specification's `TOOMANYREQUESTS`, which Docker's own image store puts in a pull's error
-/// lowercased, "toomanyrequests: …" (distribution's `errcode.ErrorCode.Error`).
-const RATE_LIMITED_CODE: &str = "toomanyrequests";
+use super::RuntimeError;
 
 /// The wait after the first rate-limited pull. Each later wait doubles, up to `LONGEST_WAIT`.
 pub(super) const FIRST_WAIT: Duration = Duration::from_secs(2);
@@ -38,40 +31,6 @@ impl Refusal {
             Self::RateLimited(error) | Self::Other(error) => error,
         }
     }
-}
-
-/// The engine's answer to a pull of `image`, whether it refused when the pull began or said so in
-/// its progress stream (bollard hands an errorDetail in the stream over as a DockerStreamError).
-pub(super) fn refusal(image: &str, error: BollardError) -> Refusal {
-    let said = match &error {
-        BollardError::DockerResponseServerError { message, .. } => Some(message.as_str()),
-        BollardError::DockerStreamError { error } => Some(error.as_str()),
-        _ => None,
-    };
-    let limited = said.is_some_and(rate_limited);
-    let error = match error {
-        BollardError::DockerStreamError { error } => {
-            RuntimeError::Other(format!("pulling {image}: {error}"))
-        }
-        other => map_err(other),
-    };
-    if limited {
-        Refusal::RateLimited(error)
-    } else {
-        Refusal::Other(error)
-    }
-}
-
-/// Docker's own image store says the registry's error code; its containerd image store says the
-/// registry's HTTP status line, "429 Too Many Requests", as Go's `http.Response.Status` spells it.
-fn rate_limited(said: &str) -> bool {
-    let status = StatusCode::TOO_MANY_REQUESTS;
-    let line = format!(
-        "{} {}",
-        status.as_str(),
-        status.canonical_reason().unwrap_or_default()
-    );
-    said.contains(RATE_LIMITED_CODE) || said.contains(&line)
 }
 
 /// Runs `pull` with the time left of `budget` until it succeeds, fails for another reason, or the
