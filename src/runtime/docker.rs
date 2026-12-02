@@ -408,6 +408,11 @@ fn map_err(error: BollardError) -> RuntimeError {
 /// lowercased, "toomanyrequests: …" (distribution's `errcode.ErrorCode.Error`).
 const RATE_LIMITED_CODE: &str = "toomanyrequests";
 
+/// What Docker's image store says when a registry answers a blob the manifest names with 404:
+/// distribution's `ErrBlobUnknown`. A digest-pinned manifest names only blobs that exist, so a
+/// mirror saying this is one still fetching it, and the pull is tried again.
+const BLOB_UNKNOWN: &str = "unknown blob";
+
 /// The engine's answer to a pull of `image`, whether it refused when the pull began or said so in
 /// its progress stream (bollard hands an errorDetail in the stream over as a DockerStreamError),
 /// classified before the image's name is added to it.
@@ -417,15 +422,15 @@ fn pull_refusal(image: &str, error: BollardError) -> pull::Refusal {
         BollardError::DockerStreamError { error } => Some(error.as_str()),
         _ => None,
     };
-    let limited = said.is_some_and(rate_limited);
+    let for_now = said.is_some_and(|said| rate_limited(said) || said.contains(BLOB_UNKNOWN));
     let error = match error {
         BollardError::DockerStreamError { error } => {
             RuntimeError::Other(format!("pulling {image}: {error}"))
         }
         other => map_err(other),
     };
-    if limited {
-        pull::Refusal::RateLimited(error)
+    if for_now {
+        pull::Refusal::Transient(error)
     } else {
         pull::Refusal::Other(error)
     }
