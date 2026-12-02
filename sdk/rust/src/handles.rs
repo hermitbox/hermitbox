@@ -259,7 +259,7 @@ impl Sandbox {
         };
         let initial_deadline = started + Duration::from_secs_f64(asked_secs);
         self.wait_agent_answering(initial_deadline).await?;
-        let limit = self.exec_limit_seconds().await?;
+        let limit = with_preview_deadline(initial_deadline, self.exec_limit_seconds()).await?;
         let effective_secs = match limit {
             Some(cap) => asked_secs.min(cap as f64),
             None => asked_secs,
@@ -269,15 +269,8 @@ impl Sandbox {
         let check_timeout = effective_secs.ceil().max(1.0) as u64;
         loop {
             self.wait_agent_answering(deadline).await?;
-            let remaining = deadline.saturating_duration_since(Instant::now());
-            if remaining.is_zero() {
-                return Err(HermitboxError::local(
-                    "template_not_ready",
-                    "The template readiness check timed out",
-                ));
-            }
-            let outcome = tokio::time::timeout(
-                remaining,
+            let outcome = with_preview_deadline(
+                deadline,
                 self.run_with(
                     preview.check.clone(),
                     RunOptions::new()
@@ -285,13 +278,7 @@ impl Sandbox {
                         .idempotency_key(check_key.clone()),
                 ),
             )
-            .await
-            .unwrap_or_else(|_| {
-                Err(HermitboxError::local(
-                    "template_not_ready",
-                    "The template readiness check timed out",
-                ))
-            });
+            .await;
             match outcome {
                 Ok(result) => {
                     if result.code != Some(0) {
@@ -314,30 +301,38 @@ impl Sandbox {
                 Err(error) => return Err(error),
             }
         }
-        let url = self.expose(preview.port).await?;
+        let url = with_preview_deadline(deadline, self.expose(preview.port)).await?;
         *self.preview_url.write().await = Some(url);
         Ok(())
     }
 
     async fn wait_agent_answering(&self, deadline: Instant) -> Result<()> {
         loop {
-            let remaining = deadline
-                .saturating_duration_since(Instant::now())
-                .max(Duration::from_millis(1));
-            match self
-                .agent
-                .raw(
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                return Err(preview_timeout_error());
+            }
+            match with_preview_deadline(
+                deadline,
+                self.agent.raw(
                     "/_hermitbox/health",
                     Method::GET,
                     None,
                     Vec::new(),
                     Some(remaining),
-                )
-                .await
+                ),
+            )
+            .await
             {
                 Ok(_) => return Ok(()),
-                Err(error) if is_restarting(&error) && Instant::now() <= deadline => {
-                    tokio::time::sleep(Duration::from_millis(SECOND_MS / 10)).await;
+                Err(error) if is_restarting(&error) => {
+                    let sleep_for = deadline
+                        .saturating_duration_since(Instant::now())
+                        .min(Duration::from_millis(SECOND_MS / 10));
+                    if sleep_for.is_zero() {
+                        return Err(preview_timeout_error());
+                    }
+                    tokio::time::sleep(sleep_for).await;
                 }
                 Err(error) => return Err(error),
             }
@@ -888,4 +883,24 @@ fn is_restarting(error: &HermitboxError) -> bool {
     error.code == "not_running"
         || error.code == "transport_error"
         || is_transient_gateway(error.status)
+}
+
+fn preview_timeout_error() -> HermitboxError {
+    HermitboxError::local(
+        "template_not_ready",
+        "The template readiness check timed out",
+    )
+}
+
+async fn with_preview_deadline<T>(
+    deadline: Instant,
+    fut: impl std::future::Future<Output = Result<T>>,
+) -> Result<T> {
+    let remaining = deadline.saturating_duration_since(Instant::now());
+    if remaining.is_zero() {
+        return Err(preview_timeout_error());
+    }
+    tokio::time::timeout(remaining, fut)
+        .await
+        .unwrap_or_else(|_| Err(preview_timeout_error()))
 }

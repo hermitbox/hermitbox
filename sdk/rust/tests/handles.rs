@@ -634,3 +634,39 @@ async fn wait_until_times_out_when_refresh_stalls() {
     .expect_err("stalled refresh must time out");
     assert_eq!(err.code, "wait_timeout");
 }
+
+#[tokio::test]
+async fn prepare_preview_times_out_when_token_acquisition_stalls() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let addr = listener.local_addr().expect("addr");
+    let mut preview_sandbox = sandbox_json("running");
+    preview_sandbox["templatePreview"] = json!({ "port": 3000, "check": ["true"] });
+
+    let app = Router::new()
+        .route(
+            "/v1/sandboxes/{id}",
+            get(move || {
+                let body = preview_sandbox.clone();
+                async move { Json(body) }
+            }),
+        )
+        .route(
+            "/v1/sandboxes/{id}/token",
+            post(|| async {
+                tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+                StatusCode::SERVICE_UNAVAILABLE
+            }),
+        );
+    tokio::spawn(async move { axum::serve(listener, app).await.expect("serve") });
+
+    let client = Hermitbox::connect(format!("http://{addr}"), "secret").expect("client");
+    let sandbox = client.get_sandbox("sbx_token_stall").await.expect("get");
+    let err = tokio::time::timeout(
+        std::time::Duration::from_secs(3),
+        sandbox.prepare_preview(Some(0.1.into())),
+    )
+    .await
+    .expect("prepare_preview must return within deadline")
+    .expect_err("stalled token acquisition must time out");
+    assert_eq!(err.code, "template_not_ready");
+}
