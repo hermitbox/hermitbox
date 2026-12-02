@@ -172,23 +172,41 @@ pub(crate) fn decode_output(mut events: BoxStream<AgentEvent>) -> BoxStream<Outp
 }
 
 /// Convert raw agent events into a stream of decoded non-empty stdout/stderr chunks.
+/// Yields `Err(HermitboxError { code: "output_truncated", .. })` after delivering any surviving
+/// chunks if the agent reported replay or capture truncation.
 pub(crate) fn chunks_from_events(events: BoxStream<AgentEvent>) -> BoxStream<Chunk> {
     let mut decoded = decode_output(events);
     let (tx, rx) = mpsc::channel::<Result<Chunk>>(64);
     tokio::spawn(async move {
+        let mut truncated = false;
         while let Some(item) = next_or_closed(&mut decoded, &tx).await {
             match item {
-                Ok(OutputEvent::Chunk { stream, data, .. }) if !data.is_empty() => {
-                    if tx.send(Ok(Chunk { stream, data })).await.is_err() {
+                Ok(OutputEvent::Chunk {
+                    stream,
+                    data,
+                    truncated: is_truncated,
+                }) => {
+                    truncated |= is_truncated;
+                    if !data.is_empty() && tx.send(Ok(Chunk { stream, data })).await.is_err() {
                         return;
                     }
                 }
-                Ok(_) => {}
+                Ok(OutputEvent::Exit(result)) => {
+                    truncated |= result.stdout_truncated || result.stderr_truncated;
+                }
                 Err(error) => {
                     let _ = tx.send(Err(error)).await;
                     return;
                 }
             }
+        }
+        if truncated {
+            let _ = tx
+                .send(Err(HermitboxError::local(
+                    "output_truncated",
+                    "Process output was truncated by the agent; use events() to inspect raw frames",
+                )))
+                .await;
         }
     });
     Box::pin(ReceiverStream(rx))
@@ -204,6 +222,13 @@ pub(crate) fn lines_stream(mut chunks: BoxStream<Chunk>) -> BoxStream<String> {
             let chunk = match item {
                 Ok(chunk) => chunk,
                 Err(error) => {
+                    if error.code == "output_truncated" {
+                        for leftover in [stdout_rest, stderr_rest] {
+                            if !leftover.is_empty() && tx.send(Ok(leftover)).await.is_err() {
+                                return;
+                            }
+                        }
+                    }
                     let _ = tx.send(Err(error)).await;
                     return;
                 }
@@ -348,5 +373,74 @@ mod tests {
             .expect("error")
             .expect_err("line over CAPTURE_BYTES must fail");
         assert_eq!(err.code, "line_too_long");
+    }
+
+    #[tokio::test]
+    async fn chunks_and_lines_surface_replay_truncation_after_surviving_output() {
+        let events: BoxStream<AgentEvent> = Box::pin(futures_util::stream::iter([
+            Ok(AgentEvent::Truncated),
+            Ok(AgentEvent::Output {
+                stream: "stdout".to_owned(),
+                bytes: BASE64.encode("kept-line\ntail"),
+            }),
+            Ok(AgentEvent::Exit {
+                result: AgentResult {
+                    code: Some(0),
+                    duration_ms: 5,
+                    killed: false,
+                    stderr_truncated: false,
+                    stdout_truncated: false,
+                    timed_out: false,
+                },
+            }),
+        ]));
+        let mut lines = lines_stream(chunks_from_events(events));
+        assert_eq!(
+            lines.next().await.expect("first line").expect("ok"),
+            "kept-line"
+        );
+        assert_eq!(lines.next().await.expect("tail line").expect("ok"), "tail");
+        let err = lines
+            .next()
+            .await
+            .expect("truncation error")
+            .expect_err("truncated stream must not end in plain EOF");
+        assert_eq!(err.code, "output_truncated");
+        assert!(lines.next().await.is_none());
+    }
+
+    #[tokio::test]
+    async fn chunks_surface_exit_truncation_flags() {
+        let events: BoxStream<AgentEvent> = Box::pin(futures_util::stream::iter([
+            Ok(AgentEvent::Output {
+                stream: "stderr".to_owned(),
+                bytes: BASE64.encode("warn\n"),
+            }),
+            Ok(AgentEvent::Exit {
+                result: AgentResult {
+                    code: Some(0),
+                    duration_ms: 5,
+                    killed: false,
+                    stderr_truncated: true,
+                    stdout_truncated: false,
+                    timed_out: false,
+                },
+            }),
+        ]));
+        let mut chunks = chunks_from_events(events);
+        assert_eq!(
+            chunks.next().await.expect("chunk").expect("ok"),
+            Chunk {
+                stream: StreamName::Stderr,
+                data: "warn\n".to_owned(),
+            }
+        );
+        let err = chunks
+            .next()
+            .await
+            .expect("truncation error")
+            .expect_err("exit truncation flag must surface error");
+        assert_eq!(err.code, "output_truncated");
+        assert!(chunks.next().await.is_none());
     }
 }
