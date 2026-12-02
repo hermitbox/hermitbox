@@ -637,17 +637,7 @@ pub(crate) async fn download_tree(
                     "Archive exceeds entry budget",
                 ));
             }
-            if entry.name.is_empty()
-                || matches!(entry.name.as_str(), "." | "..")
-                || entry.name.contains('/')
-                || entry.name.contains('\\')
-                || entry.name.contains('\0')
-            {
-                return Err(HermitboxError::local(
-                    "unsafe_path",
-                    "Unsafe remote directory entry",
-                ));
-            }
+            validate_remote_entry_name(&entry.name)?;
             let child_remote = format!("{source}/{}", entry.name);
             let child_local = destination.join(&entry.name);
             match entry.kind.as_str() {
@@ -818,17 +808,48 @@ pub(crate) async fn download_dir(
     Ok(())
 }
 
+fn has_drive_prefix(segment: &str) -> bool {
+    let bytes = segment.as_bytes();
+    bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':'
+}
+
+fn validate_remote_entry_name(name: &str) -> Result<()> {
+    if name.is_empty()
+        || matches!(name, "." | "..")
+        || name.contains('/')
+        || name.contains('\\')
+        || name.contains('\0')
+        || has_drive_prefix(name)
+    {
+        return Err(HermitboxError::local(
+            "unsafe_path",
+            "Unsafe remote directory entry",
+        ));
+    }
+    let mut components = Path::new(name).components();
+    match (components.next(), components.next()) {
+        (Some(Component::Normal(_)), None) => Ok(()),
+        _ => Err(HermitboxError::local(
+            "unsafe_path",
+            "Unsafe remote directory entry",
+        )),
+    }
+}
+
 fn validate_archive_path(path: &Path) -> Result<()> {
     let raw = path.to_string_lossy();
     if raw.starts_with('/') || raw.contains('\\') || raw.contains('\0') {
         return Err(HermitboxError::local("unsafe_path", "Unsafe archive path"));
     }
     for component in path.components() {
-        if matches!(
-            component,
-            Component::ParentDir | Component::RootDir | Component::Prefix(_)
-        ) {
-            return Err(HermitboxError::local("unsafe_path", "Unsafe archive path"));
+        match component {
+            Component::ParentDir | Component::RootDir | Component::Prefix(_) => {
+                return Err(HermitboxError::local("unsafe_path", "Unsafe archive path"));
+            }
+            Component::Normal(part) if has_drive_prefix(&part.to_string_lossy()) => {
+                return Err(HermitboxError::local("unsafe_path", "Unsafe archive path"));
+            }
+            Component::CurDir | Component::Normal(_) => {}
         }
     }
     Ok(())
@@ -886,6 +907,34 @@ fn hash_local_file(path: &Path) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn remote_and_archive_paths_refuse_windows_drive_prefixes() {
+        for bad in [
+            "",
+            ".",
+            "..",
+            "C:target.txt",
+            "c:foo",
+            "a/b",
+            "a\\b",
+            "a\0b",
+        ] {
+            assert!(
+                validate_remote_entry_name(bad).is_err(),
+                "remote entry {bad:?} must fail"
+            );
+        }
+        assert!(validate_remote_entry_name("normal.txt").is_ok());
+
+        for bad in ["C:target.txt", "sub/C:target.txt", "../escape", "/abs"] {
+            assert!(
+                validate_archive_path(Path::new(bad)).is_err(),
+                "archive path {bad:?} must fail"
+            );
+        }
+        assert!(validate_archive_path(Path::new("sub/normal.txt")).is_ok());
+    }
 
     #[test]
     fn build_bounded_archive_enforces_byte_and_entry_limits() {

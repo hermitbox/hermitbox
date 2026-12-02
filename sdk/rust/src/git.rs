@@ -873,13 +873,7 @@ const HTTP_TRANSPORT_OVERRIDES: &[(&str, &str)] = &[
     ("followRedirects", "false"),
     ("sslVerify", "true"),
     ("proxy", ""),
-    ("sslCAInfo", ""),
-    ("sslCAPath", ""),
-    ("sslCert", ""),
-    ("sslKey", ""),
-    ("pinnedPubkey", ""),
     ("extraHeader", ""),
-    ("cookieFile", ""),
 ];
 
 fn push_transport_overrides(
@@ -984,7 +978,7 @@ mod tests {
     }
 
     #[test]
-    fn transport_overrides_include_exact_remote_url_and_tls_enforcement() {
+    fn transport_overrides_include_exact_remote_url_and_preserve_default_ca() {
         let mut argv = Vec::new();
         let url = "https://github.com/org/repo.git";
         push_transport_overrides(&mut argv, Some(url), true, false);
@@ -992,10 +986,12 @@ mod tests {
         assert!(argv.contains(&"http.proxy=".to_owned()));
         assert!(argv.contains(&format!("http.{url}.sslVerify=true")));
         assert!(argv.contains(&format!("http.{url}.proxy=")));
-        assert!(argv.contains(&format!("http.{url}.sslCAInfo=")));
         assert!(argv.contains(&format!("credential.{url}.helper=")));
         assert!(argv.contains(&"protocol.allow=never".to_owned()));
         assert!(argv.contains(&"protocol.https.allow=always".to_owned()));
         assert!(!argv.contains(&"protocol.http.allow=always".to_owned()));
+        // Never assign empty filenames to TLS cert/CA settings, which breaks GnuTLS.
+        assert!(!argv.iter().any(|arg| arg.contains("sslCAInfo=")));
+        assert!(!argv.iter().any(|arg| arg.contains("sslCAPath=")));
     }
 }
