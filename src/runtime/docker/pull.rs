@@ -2,9 +2,10 @@
 //
 // SPDX-License-Identifier: AGPL-3.0-only
 
-//! An image pull through the engine, tried again while the registry says it is rate limited.
-//! A registry's rate limit lifts within seconds or minutes, so a pull it refused is repeated with
-//! a growing wait, inside the pull's own time budget. Any other refusal is returned at once.
+//! An image pull through the engine, tried again while the registry turns it away for now: it is
+//! rate limited, or a blob the pinned manifest names isn't there yet (a mirror under load answers
+//! both). Either lifts within seconds or minutes, so such a pull is repeated with a growing wait,
+//! inside the pull's own time budget. Any other refusal is returned at once.
 //! The engine's answer is classified where Docker's answers are read, `pull_refusal` in
 //! `docker.rs`. Not for deciding whether to pull: `ensure_image` inspects the image first.
 
@@ -15,20 +16,20 @@ use tokio::time::Instant;
 
 use super::RuntimeError;
 
-/// The wait after the first rate-limited pull. Each later wait doubles, up to `LONGEST_WAIT`.
+/// The wait after the first pull turned away for now. Each later wait doubles, up to `LONGEST_WAIT`.
 pub(super) const FIRST_WAIT: Duration = Duration::from_secs(2);
 const LONGEST_WAIT: Duration = Duration::from_secs(30);
 
-/// Why one pull failed: the registry rate limited it, or anything else.
+/// Why one pull failed: the registry turned it away for now, or anything else.
 pub(super) enum Refusal {
-    RateLimited(RuntimeError),
+    Transient(RuntimeError),
     Other(RuntimeError),
 }
 
 impl Refusal {
     fn into_error(self) -> RuntimeError {
         match self {
-            Self::RateLimited(error) | Self::Other(error) => error,
+            Self::Transient(error) | Self::Other(error) => error,
         }
     }
 }
@@ -50,13 +51,13 @@ where
         let left = deadline.saturating_duration_since(Instant::now());
         let error = match pull(left).await {
             Ok(()) => return Ok(()),
-            Err(Refusal::RateLimited(error)) if Instant::now() + wait < deadline => error,
+            Err(Refusal::Transient(error)) if Instant::now() + wait < deadline => error,
             Err(refusal) => return Err(refusal.into_error()),
         };
         tracing::warn!(
             error = %error,
             wait_secs = wait.as_secs_f64(),
-            "the registry rate limited a pull; pulling again"
+            "the registry turned a pull away for now; pulling again"
         );
         tokio::time::sleep(wait).await;
         wait = (wait * 2).min(LONGEST_WAIT);
@@ -72,11 +73,11 @@ mod tests {
     const WAIT: Duration = Duration::from_millis(5);
 
     fn limited() -> Refusal {
-        Refusal::RateLimited(RuntimeError::Other("rate limited".into()))
+        Refusal::Transient(RuntimeError::Other("rate limited".into()))
     }
 
     #[tokio::test]
-    async fn a_rate_limited_pull_is_pulled_again_until_it_succeeds() {
+    async fn a_pull_turned_away_for_now_is_pulled_again_until_it_succeeds() {
         let tries = AtomicU32::new(0);
         let result = retried(Duration::from_secs(5), WAIT, |_| {
             let n = tries.fetch_add(1, Ordering::SeqCst);
