@@ -1189,8 +1189,16 @@ impl Sandbox {
             None => RUN_TIMEOUT_SECONDS as f64,
         };
         let deadline = Instant::now() + Duration::from_secs_f64(secs);
+        let timeout_err =
+            || HermitboxError::local("wait_timeout", format!("Sandbox did not reach {state}"));
         loop {
-            let current = self.refresh().await?;
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                return Err(timeout_err());
+            }
+            let current = tokio::time::timeout(remaining, self.refresh())
+                .await
+                .map_err(|_| timeout_err())??;
             if current.state == state {
                 return Ok(current);
             }
@@ -1200,13 +1208,13 @@ impl Sandbox {
                     "Sandbox entered failed state",
                 ));
             }
-            if Instant::now() >= deadline {
-                return Err(HermitboxError::local(
-                    "wait_timeout",
-                    format!("Sandbox did not reach {state}"),
-                ));
+            let sleep_for = deadline
+                .saturating_duration_since(Instant::now())
+                .min(Duration::from_millis(SECOND_MS / 10));
+            if sleep_for.is_zero() {
+                return Err(timeout_err());
             }
-            tokio::time::sleep(Duration::from_millis(SECOND_MS / 10)).await;
+            tokio::time::sleep(sleep_for).await;
         }
     }
 

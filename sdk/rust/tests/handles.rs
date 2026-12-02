@@ -596,3 +596,40 @@ async fn prepare_preview_reuses_idempotency_key_across_restarts() {
         Some("https://preview.example.com")
     );
 }
+
+#[tokio::test]
+async fn wait_until_times_out_when_refresh_stalls() {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let addr = listener.local_addr().expect("addr");
+    let app = Router::new().route(
+        "/v1/sandboxes/{id}",
+        get({
+            let calls = Arc::clone(&calls);
+            move || {
+                let calls = Arc::clone(&calls);
+                async move {
+                    if calls.fetch_add(1, Ordering::SeqCst) > 0 {
+                        tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+                    }
+                    Json(sandbox_json("sleeping"))
+                }
+            }
+        }),
+    );
+    tokio::spawn(async move { axum::serve(listener, app).await.expect("serve") });
+
+    let client = Hermitbox::connect(format!("http://{addr}"), "secret").expect("client");
+    let sandbox = client
+        .get_sandbox_with("sbx_stall", false)
+        .await
+        .expect("get");
+    let err = tokio::time::timeout(
+        std::time::Duration::from_secs(3),
+        sandbox.wait_until(SandboxState::Running, Some(0.05.into())),
+    )
+    .await
+    .expect("wait_until must return within deadline")
+    .expect_err("stalled refresh must time out");
+    assert_eq!(err.code, "wait_timeout");
+}
