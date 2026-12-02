@@ -539,3 +539,119 @@ async fn result_survives_cancelled_await() {
     assert_eq!(completed.code, Some(0));
     assert_eq!(completed.stdout, "done\n");
 }
+
+#[tokio::test]
+async fn oneshot_run_deletes_sandbox_when_cancelled() {
+    use axum::routing::delete;
+    use hermitbox::RunOptions;
+
+    let deleted = Arc::new(AtomicUsize::new(0));
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let addr = listener.local_addr().expect("addr");
+    let origin = format!("http://{addr}");
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .expect("clock")
+        .as_secs() as i64;
+
+    let app = Router::new()
+        .route(
+            "/v1/sandboxes",
+            post({
+                let origin = origin.clone();
+                move || {
+                    let origin = origin.clone();
+                    async move {
+                        Json(json!({
+                            "id": "ephemeral-cancel",
+                            "project": "prj_1",
+                            "isolation": "container",
+                            "state": "running",
+                            "node": "node_1",
+                            "epoch": 1,
+                            "agent": { "url": origin },
+                            "files": true,
+                            "endpoints": [],
+                            "usage": {},
+                            "issues": [],
+                            "createdAt": "2026-01-01T00:00:00Z",
+                            "updatedAt": "2026-01-01T00:00:00Z",
+                            "expiresAt": null
+                        }))
+                    }
+                }
+            }),
+        )
+        .route(
+            "/v1/sandboxes/{id}",
+            delete({
+                let deleted = Arc::clone(&deleted);
+                move || {
+                    let deleted = Arc::clone(&deleted);
+                    async move {
+                        deleted.fetch_add(1, Ordering::SeqCst);
+                        Json(json!({ "existed": true }))
+                    }
+                }
+            }),
+        )
+        .route(
+            "/v1/sandboxes/{id}/token",
+            post({
+                let origin = origin.clone();
+                move || {
+                    let origin = origin.clone();
+                    async move {
+                        Json(json!({
+                            "token": "owned-fixture",
+                            "expiresAt": now + 60,
+                            "epoch": 1,
+                            "publicKey": "fixture",
+                            "url": origin
+                        }))
+                    }
+                }
+            }),
+        )
+        .route(
+            "/_hermitbox/processes",
+            post(|| async {
+                Json(json!({
+                    "id": "hang",
+                    "pid": 45,
+                    "running": true,
+                    "result": null
+                }))
+            }),
+        )
+        .route(
+            "/_hermitbox/processes/{id}/output",
+            get(|| async {
+                tokio::time::sleep(Duration::from_secs(30)).await;
+                String::new()
+            }),
+        );
+
+    tokio::spawn(async move { axum::serve(listener, app).await.expect("serve") });
+
+    let sdk = Hermitbox::connect(origin, "project-fixture").expect("sdk");
+    assert!(
+        tokio::time::timeout(
+            Duration::from_millis(80),
+            sdk.run("owned-fixture", "sleep 30", RunOptions::new()),
+        )
+        .await
+        .is_err(),
+        "run() should be cancelled by timeout"
+    );
+
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while deleted.load(Ordering::SeqCst) == 0 && Instant::now() < deadline {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert_eq!(
+        deleted.load(Ordering::SeqCst),
+        1,
+        "cancelled Hermitbox::run() must still delete its sandbox"
+    );
+}

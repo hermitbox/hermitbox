@@ -70,6 +70,9 @@ pub struct GitCloneOptions {
     pub path: Option<String>,
     pub branch: Option<String>,
     pub depth: Option<u32>,
+    /// One-call HTTPS credential passed to the sandbox's `git` credential helper (never written to
+    /// argv or `.git/config`). Because the Git process executes inside the sandbox, prefer
+    /// short-lived, repository-scoped tokens when running untrusted workloads.
     pub token: Option<String>,
     pub timeout: Option<DurationSpec>,
 }
@@ -162,6 +165,9 @@ pub struct GitCommitOptions {
 /// Options for `Git::push`.
 #[derive(Clone, Default)]
 pub struct GitPushOptions {
+    /// One-call HTTPS credential passed to the sandbox's `git` credential helper (never written to
+    /// argv or `.git/config`). Because the Git process executes inside the sandbox, prefer
+    /// short-lived, repository-scoped tokens when running untrusted workloads.
     pub token: Option<String>,
     pub remote_url: Option<String>,
     pub timeout: Option<DurationSpec>,
@@ -363,18 +369,17 @@ impl Git {
         for (k, v) in options.env {
             env.insert(k, v);
         }
-        env.insert(
-            "HERMITBOX_GIT_PROTOCOL".to_owned(),
-            bridge
-                .as_ref()
-                .map_or("https", |active| active.protocol)
-                .to_owned(),
-        );
-        env.insert(
-            "HERMITBOX_GIT_TOKEN".to_owned(),
-            options.token.unwrap_or("").to_owned(),
-        );
-        env.insert("HERMITBOX_GIT_HOST".to_owned(), credential_host);
+        if let Some(token) = options.token {
+            env.insert(
+                "HERMITBOX_GIT_PROTOCOL".to_owned(),
+                bridge
+                    .as_ref()
+                    .map_or("https", |active| active.protocol)
+                    .to_owned(),
+            );
+            env.insert("HERMITBOX_GIT_TOKEN".to_owned(), token.to_owned());
+            env.insert("HERMITBOX_GIT_HOST".to_owned(), credential_host);
+        }
 
         let mut start_opts = StartOptions::new().timeout(timeout).env(env);
         if let Some(workdir) = self.workdir().await {

@@ -396,19 +396,44 @@ impl Hermitbox {
             .await
     }
 
-    /// Create a sandbox from `image`, run `command`, and always delete the sandbox afterwards.
+    /// Create a sandbox from `image`, run `command`, and always delete the sandbox afterwards,
+    /// including if the caller cancels or times out the returned future.
     pub async fn run(
         &self,
         image: impl Into<String>,
         command: impl Into<Command>,
         options: RunOptions,
     ) -> Result<RunResult> {
-        let sandbox = self
-            .create_sandbox(SandboxOptions::new().image(image))
-            .await?;
-        let outcome = sandbox.run_with(command, options).await;
-        let _ = sandbox.delete().await;
-        outcome
+        let client = self.clone();
+        let image = image.into();
+        let command = command.into();
+        let (cancel_tx, cancel_rx) = tokio::sync::oneshot::channel::<()>();
+        let handle = tokio::spawn(async move {
+            let sandbox = client
+                .create_sandbox(SandboxOptions::new().image(image))
+                .await?;
+            let outcome = match futures_util::future::select(
+                std::pin::pin!(cancel_rx),
+                std::pin::pin!(sandbox.run_with(command, options)),
+            )
+            .await
+            {
+                futures_util::future::Either::Left(_) => Err(HermitboxError::local(
+                    "cancelled",
+                    "One-shot command was cancelled",
+                )),
+                futures_util::future::Either::Right((result, _)) => result,
+            };
+            let _ = sandbox.delete().await;
+            outcome
+        });
+        let _cancel_guard = cancel_tx;
+        handle.await.unwrap_or_else(|_| {
+            Err(HermitboxError::local(
+                "exec_interrupted",
+                "One-shot command task terminated unexpectedly",
+            ))
+        })
     }
 }
 

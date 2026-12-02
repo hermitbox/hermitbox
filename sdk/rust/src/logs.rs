@@ -108,6 +108,7 @@ impl DecoderState {
     }
 
     fn flush(&mut self, key: &(String, StreamName)) -> Vec<LogRecord> {
+        self.order.retain(|existing| existing != key);
         let Some(mut item) = self.channels.remove(key) else {
             return Vec::new();
         };
@@ -376,5 +377,31 @@ mod tests {
         assert_eq!(lines.len(), 2);
         assert_eq!(lines[0].len(), CAPTURE_BYTES - 1);
         assert_eq!(lines[1], "€");
+    }
+
+    #[test]
+    fn completed_channels_are_removed_from_eviction_queue() {
+        let mut state = DecoderState::new(i64::MIN);
+        for idx in 0..1000 {
+            let proc_id = format!("proc-{idx}");
+            let _ = state
+                .read_chunk(AgentLogChunk {
+                    at: 1_700_000_000_000,
+                    bytes: BASE64.encode(b"hi\n"),
+                    process: Some(proc_id.clone()),
+                    stream: LogStreamKind::Stdout,
+                })
+                .expect("stdout chunk");
+            let _ = state
+                .read_chunk(AgentLogChunk {
+                    at: 1_700_000_000_001,
+                    bytes: String::new(),
+                    process: Some(proc_id),
+                    stream: LogStreamKind::End,
+                })
+                .expect("end chunk");
+        }
+        assert!(state.channels.is_empty());
+        assert!(state.order.is_empty());
     }
 }
