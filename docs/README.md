@@ -14,7 +14,7 @@ Every page of the Hermitbox documentation, grouped as in the sidebar.
 ## Get started
 
 - [Quickstart](get-started/quickstart.md): install, then create a sandbox, run `echo hello` and
-  delete it from the CLI, TypeScript or Python.
+  delete it from the CLI, TypeScript, Python or Rust.
 - [Install](get-started/install.md): the one-command installer and its presets for a user, a
   server, a container, an image platform and a fleet node.
 - [Connect your agent](get-started/agents.md): the agent prompt, and `hermitbox mcp` for Claude,
@@ -22,6 +22,7 @@ Every page of the Hermitbox documentation, grouped as in the sidebar.
 - [Choose a caller](get-started/connect.md): every way to call Hermitbox, with its guide.
 - [TypeScript](get-started/typescript.md): create, run and delete from a Node or Bun backend.
 - [Python](get-started/python.md): create, run and delete from a Python application.
+- [Rust](get-started/rust.md): create, run and delete from a Rust program.
 - [CLI](get-started/cli.md): run a one-shot command in a sandbox from your shell.
 - [HTTP](get-started/http.md): call the API with `curl` and a project key.
 
@@ -88,6 +89,7 @@ Every page of the Hermitbox documentation, grouped as in the sidebar.
 
 - [TypeScript SDK](../sdk/typescript/README.md): every TypeScript method.
 - [Python SDK](../sdk/python/README.md): every Python method, sync and async.
+- [Rust SDK](../sdk/rust/README.md): every Rust method, on Tokio.
 - [CLI](reference/cli.md): the `hermitbox` command and its subcommands.
 - [HTTP API](reference/api.md): the public API under `/v1`.
 - [MCP tools](reference/mcp.md): the MCP server's tools, resources and transports.

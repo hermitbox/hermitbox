@@ -1,0 +1,609 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Safe local filesystem transfers: descriptor-walked uploads, downloads, bounded tar archives
+//! and SHA-256 syncs. Refuses symlinks, special files and archive traversal on every path.
+
+use std::future::Future;
+use std::io::{Read, Write};
+use std::path::{Component, Path, PathBuf};
+use std::sync::Arc;
+
+use bytes::Bytes;
+use futures_util::StreamExt;
+use http::StatusCode;
+use sha2::{Digest, Sha256};
+
+use crate::error::{HermitboxError, Result};
+use crate::files::{Files, SyncResult};
+use crate::generated::defaults::{ARCHIVE_BYTES, ARCHIVE_ENTRIES};
+use crate::transport::ByteStream;
+
+/// Progress callback invoked with `(transferred_bytes, optional_total_bytes)`.
+pub type ProgressCallback = Arc<dyn Fn(u64, Option<u64>) + Send + Sync>;
+
+struct LocalEntry {
+    relative: String,
+    local: PathBuf,
+    is_dir: bool,
+    size: u64,
+    mode: u32,
+}
+
+#[cfg(unix)]
+mod safe_fs {
+    use std::fs::{File, Permissions};
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+    use std::path::{Component, Path};
+
+    use rustix::fd::{AsFd, OwnedFd};
+    use rustix::fs::{Mode, OFlags, fstat, mkdirat, open, openat};
+    use rustix::io::Errno;
+
+    use crate::error::{HermitboxError, Result};
+
+    pub(super) fn open_dir_nofollow(path: &Path, create: bool) -> Result<OwnedFd> {
+        let resolved = if path.is_absolute() {
+            path.to_path_buf()
+        } else {
+            std::env::current_dir()
+                .map_err(|error| HermitboxError::local("local_fs", error.to_string()))?
+                .join(path)
+        };
+        let mut dir = open(
+            "/",
+            OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW,
+            Mode::empty(),
+        )
+        .map_err(|error| HermitboxError::local("local_fs", error.to_string()))?;
+
+        for component in resolved.components() {
+            match component {
+                Component::RootDir | Component::CurDir => {}
+                Component::ParentDir => {
+                    return Err(HermitboxError::local(
+                        "unsafe_path",
+                        "Local transfers refuse parent traversal",
+                    ));
+                }
+                Component::Normal(part) => {
+                    if create {
+                        match mkdirat(dir.as_fd(), part, Mode::from_bits_truncate(0o755)) {
+                            Ok(()) | Err(Errno::EXIST) => {}
+                            Err(error) => {
+                                return Err(HermitboxError::local("local_fs", error.to_string()));
+                            }
+                        }
+                    }
+                    dir = match openat(
+                        dir.as_fd(),
+                        part,
+                        OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW,
+                        Mode::empty(),
+                    ) {
+                        Ok(next) => next,
+                        Err(Errno::LOOP | Errno::NOTDIR) => {
+                            return Err(HermitboxError::local(
+                                "unsafe_path",
+                                "Local transfers refuse symlinks and non-directory parents",
+                            ));
+                        }
+                        Err(error) => {
+                            return Err(HermitboxError::local("local_fs", error.to_string()));
+                        }
+                    };
+                }
+                Component::Prefix(_) => {}
+            }
+        }
+        Ok(dir)
+    }
+
+    pub(super) fn open_input_file(path: &Path) -> Result<(File, u64)> {
+        let parent_path = path.parent().unwrap_or_else(|| Path::new("."));
+        let name = path
+            .file_name()
+            .ok_or_else(|| HermitboxError::local("unsafe_path", "Expected a regular file path"))?;
+        let parent = open_dir_nofollow(parent_path, false)?;
+        let fd = openat(
+            parent.as_fd(),
+            name,
+            OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK,
+            Mode::empty(),
+        )
+        .map_err(|error| match error {
+            Errno::LOOP => HermitboxError::local(
+                "unsafe_path",
+                "Local transfers refuse symlinks and non-directory parents",
+            ),
+            other => HermitboxError::local("local_fs", other.to_string()),
+        })?;
+        let file = File::from(fd);
+        let meta = file
+            .metadata()
+            .map_err(|error| HermitboxError::local("local_fs", error.to_string()))?;
+        if !meta.is_file() {
+            return Err(HermitboxError::local(
+                "unsafe_path",
+                "Expected a regular file",
+            ));
+        }
+        Ok((file, meta.len()))
+    }
+
+    pub(super) fn open_output_file(path: &Path) -> Result<File> {
+        let parent_path = path.parent().unwrap_or_else(|| Path::new("."));
+        let name = path
+            .file_name()
+            .ok_or_else(|| HermitboxError::local("unsafe_path", "Expected a regular file path"))?;
+        let parent = open_dir_nofollow(parent_path, true)?;
+        let fd = openat(
+            parent.as_fd(),
+            name,
+            OFlags::WRONLY | OFlags::CREATE | OFlags::NOFOLLOW | OFlags::NONBLOCK,
+            Mode::from_bits_truncate(0o600),
+        )
+        .map_err(|error| match error {
+            Errno::LOOP => HermitboxError::local(
+                "unsafe_path",
+                "Local transfers refuse symlinks and non-directory parents",
+            ),
+            other => HermitboxError::local("local_fs", other.to_string()),
+        })?;
+        let file = File::from(fd);
+        let meta = file
+            .metadata()
+            .map_err(|error| HermitboxError::local("local_fs", error.to_string()))?;
+        if !meta.is_file() {
+            return Err(HermitboxError::local(
+                "unsafe_path",
+                "Expected a regular file",
+            ));
+        }
+        file.set_len(0)
+            .map_err(|error| HermitboxError::local("local_fs", error.to_string()))?;
+        Ok(file)
+    }
+
+    pub(super) fn set_file_mode(file: &File, mode: u32) -> Result<()> {
+        file.set_permissions(Permissions::from_mode(mode & 0o777))
+            .map_err(|error| HermitboxError::local("local_fs", error.to_string()))
+    }
+
+    pub(super) fn set_dir_mode(path: &Path, mode: u32) -> Result<()> {
+        let fd = open_dir_nofollow(path, false)?;
+        let file = File::from(fd);
+        file.set_permissions(Permissions::from_mode(mode & 0o777))
+            .map_err(|error| HermitboxError::local("local_fs", error.to_string()))
+    }
+
+    pub(super) fn entry_mode(meta: &std::fs::Metadata) -> u32 {
+        meta.mode() & 0o777
+    }
+
+    pub(super) fn ensure_dir_no_symlink(path: &Path) -> Result<()> {
+        let fd = open_dir_nofollow(path, false)?;
+        let _ = fstat(&fd).map_err(|error| HermitboxError::local("local_fs", error.to_string()))?;
+        Ok(())
+    }
+}
+
+#[cfg(not(unix))]
+mod safe_fs {
+    use std::fs::{File, OpenOptions};
+    use std::path::Path;
+
+    use crate::error::{HermitboxError, Result};
+
+    pub(super) fn open_dir_nofollow(path: &Path, create: bool) -> Result<()> {
+        if create {
+            std::fs::create_dir_all(path)
+                .map_err(|error| HermitboxError::local("local_fs", error.to_string()))?;
+        }
+        let meta = std::fs::symlink_metadata(path)
+            .map_err(|error| HermitboxError::local("local_fs", error.to_string()))?;
+        if meta.file_type().is_symlink() || !meta.is_dir() {
+            return Err(HermitboxError::local(
+                "unsafe_path",
+                "Local transfers refuse symlinks and non-directory parents",
+            ));
+        }
+        Ok(())
+    }
+
+    pub(super) fn open_input_file(path: &Path) -> Result<(File, u64)> {
+        let meta = std::fs::symlink_metadata(path)
+            .map_err(|error| HermitboxError::local("local_fs", error.to_string()))?;
+        if meta.file_type().is_symlink() || !meta.is_file() {
+            return Err(HermitboxError::local(
+                "unsafe_path",
+                "Expected a regular file",
+            ));
+        }
+        let file = File::open(path)
+            .map_err(|error| HermitboxError::local("local_fs", error.to_string()))?;
+        Ok((file, meta.len()))
+    }
+
+    pub(super) fn open_output_file(path: &Path) -> Result<File> {
+        if let Some(parent) = path.parent() {
+            open_dir_nofollow(parent, true)?;
+        }
+        if let Ok(meta) = std::fs::symlink_metadata(path)
+            && (meta.file_type().is_symlink() || !meta.is_file())
+        {
+            return Err(HermitboxError::local(
+                "unsafe_path",
+                "Expected a regular file",
+            ));
+        }
+        OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .open(path)
+            .map_err(|error| HermitboxError::local("local_fs", error.to_string()))
+    }
+
+    pub(super) fn set_file_mode(_file: &File, _mode: u32) -> Result<()> {
+        Ok(())
+    }
+
+    pub(super) fn set_dir_mode(_path: &Path, _mode: u32) -> Result<()> {
+        Ok(())
+    }
+
+    pub(super) fn entry_mode(meta: &std::fs::Metadata) -> u32 {
+        if meta.is_dir() { 0o755 } else { 0o644 }
+    }
+
+    pub(super) fn ensure_dir_no_symlink(path: &Path) -> Result<()> {
+        open_dir_nofollow(path, false)
+    }
+}
+
+fn collect_entries(root: &Path, prefix: &str, out: &mut Vec<LocalEntry>) -> Result<()> {
+    let dir_path = if prefix.is_empty() {
+        root.to_path_buf()
+    } else {
+        root.join(prefix)
+    };
+    safe_fs::ensure_dir_no_symlink(&dir_path)?;
+    let mut names = Vec::new();
+    for entry in std::fs::read_dir(&dir_path)
+        .map_err(|error| HermitboxError::local("local_fs", error.to_string()))?
+    {
+        let entry = entry.map_err(|error| HermitboxError::local("local_fs", error.to_string()))?;
+        names.push(entry.file_name());
+    }
+    names.sort();
+    for name in names {
+        let name_str = name.to_string_lossy();
+        let rel = if prefix.is_empty() {
+            name_str.into_owned()
+        } else {
+            format!("{prefix}/{name_str}")
+        };
+        let local = root.join(&rel);
+        let meta = std::fs::symlink_metadata(&local)
+            .map_err(|error| HermitboxError::local("local_fs", error.to_string()))?;
+        let ft = meta.file_type();
+        if ft.is_symlink() || (!ft.is_dir() && !ft.is_file()) {
+            return Err(HermitboxError::local(
+                "unsafe_path",
+                "Directory transfers refuse links and special files",
+            ));
+        }
+        let is_dir = ft.is_dir();
+        out.push(LocalEntry {
+            relative: rel.clone(),
+            local,
+            is_dir,
+            size: if is_dir { 0 } else { meta.len() },
+            mode: safe_fs::entry_mode(&meta),
+        });
+        if is_dir {
+            collect_entries(root, &rel, out)?;
+        }
+    }
+    Ok(())
+}
+
+pub(crate) async fn upload(
+    files: &Files,
+    local: &Path,
+    remote: &str,
+    on_progress: Option<ProgressCallback>,
+) -> Result<()> {
+    let (mut file, total) = safe_fs::open_input_file(local)?;
+    let mut data = Vec::with_capacity(total.min(1024 * 1024) as usize);
+    let mut chunk = [0u8; 32 * 1024];
+    let mut sent = 0u64;
+    loop {
+        let read = file
+            .read(&mut chunk)
+            .map_err(|error| HermitboxError::local("local_fs", error.to_string()))?;
+        if read == 0 {
+            break;
+        }
+        data.extend_from_slice(&chunk[..read]);
+        sent += read as u64;
+        if let Some(cb) = &on_progress {
+            cb(sent, Some(total));
+        }
+    }
+    files.write(remote, data).await
+}
+
+pub(crate) async fn download(
+    files: &Files,
+    remote: &str,
+    local: &Path,
+    on_progress: Option<ProgressCallback>,
+) -> Result<()> {
+    let info = files.stat(remote).await?;
+    let mut file = safe_fs::open_output_file(local)?;
+    let mut stream = files.read_stream(remote).await?;
+    let mut written = 0u64;
+    while let Some(chunk) = stream.next().await {
+        let bytes = chunk?;
+        file.write_all(&bytes)
+            .map_err(|error| HermitboxError::local("local_fs", error.to_string()))?;
+        written += bytes.len() as u64;
+        if let Some(cb) = &on_progress {
+            cb(written, Some(info.size));
+        }
+    }
+    Ok(())
+}
+
+pub(crate) async fn download_tree(
+    files: &Files,
+    remote: &str,
+    local: &Path,
+    on_progress: Option<ProgressCallback>,
+) -> Result<()> {
+    let mut count = 0usize;
+    let mut bytes = 0u64;
+    let mut stack = vec![(remote.to_owned(), local.to_path_buf())];
+    while let Some((source, destination)) = stack.pop() {
+        let _ = safe_fs::open_dir_nofollow(&destination, true)?;
+        for entry in files.list(&source).await? {
+            count += 1;
+            if count > ARCHIVE_ENTRIES {
+                return Err(HermitboxError::local(
+                    "archive_limit",
+                    "Archive exceeds entry budget",
+                ));
+            }
+            if entry.name.is_empty()
+                || matches!(entry.name.as_str(), "." | "..")
+                || entry.name.contains('/')
+                || entry.name.contains('\\')
+                || entry.name.contains('\0')
+            {
+                return Err(HermitboxError::local(
+                    "unsafe_path",
+                    "Unsafe remote directory entry",
+                ));
+            }
+            let child_remote = format!("{source}/{}", entry.name);
+            let child_local = destination.join(&entry.name);
+            match entry.kind.as_str() {
+                "directory" => stack.push((child_remote, child_local)),
+                "file" => {
+                    let mut file = safe_fs::open_output_file(&child_local)?;
+                    let mut stream = files.read_stream(&child_remote).await?;
+                    while let Some(chunk) = stream.next().await {
+                        let data = chunk?;
+                        bytes += data.len() as u64;
+                        if bytes > ARCHIVE_BYTES {
+                            return Err(HermitboxError::local(
+                                "archive_limit",
+                                "Archive exceeds byte budget",
+                            ));
+                        }
+                        file.write_all(&data).map_err(|error| {
+                            HermitboxError::local("local_fs", error.to_string())
+                        })?;
+                        if let Some(cb) = &on_progress {
+                            cb(bytes, None);
+                        }
+                    }
+                }
+                _ => {
+                    return Err(HermitboxError::local(
+                        "unsafe_path",
+                        "Directory transfers refuse links and special files",
+                    ));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+pub(crate) async fn upload_dir<F, Fut>(
+    local: &Path,
+    send: F,
+    on_progress: Option<ProgressCallback>,
+) -> Result<()>
+where
+    F: FnOnce(ByteStream) -> Fut,
+    Fut: Future<Output = Result<()>>,
+{
+    let mut entries = Vec::new();
+    collect_entries(local, "", &mut entries)?;
+    let mut tar_bytes = Vec::new();
+    {
+        let mut builder = tar::Builder::new(&mut tar_bytes);
+        for entry in entries {
+            let mut header = tar::Header::new_gnu();
+            header.set_mode(entry.mode);
+            header.set_size(if entry.is_dir { 0 } else { entry.size });
+            header.set_entry_type(if entry.is_dir {
+                tar::EntryType::Directory
+            } else {
+                tar::EntryType::Regular
+            });
+            header.set_cksum();
+            if entry.is_dir {
+                builder
+                    .append_data(&mut header, &entry.relative, std::io::empty())
+                    .map_err(|error| HermitboxError::local("archive_error", error.to_string()))?;
+            } else {
+                let (mut file, _) = safe_fs::open_input_file(&entry.local)?;
+                builder
+                    .append_data(&mut header, &entry.relative, &mut file)
+                    .map_err(|error| HermitboxError::local("archive_error", error.to_string()))?;
+            }
+        }
+        builder
+            .finish()
+            .map_err(|error| HermitboxError::local("archive_error", error.to_string()))?;
+    }
+    let total = tar_bytes.len() as u64;
+    if total > ARCHIVE_BYTES {
+        return Err(HermitboxError::local(
+            "archive_limit",
+            "Archive exceeds byte budget",
+        ));
+    }
+    if let Some(cb) = &on_progress {
+        cb(total, Some(total));
+    }
+    let stream: ByteStream = Box::pin(futures_util::stream::once(async move {
+        Ok(Bytes::from(tar_bytes))
+    }));
+    send(stream).await
+}
+
+pub(crate) async fn download_dir(
+    mut stream: ByteStream,
+    local: &Path,
+    on_progress: Option<ProgressCallback>,
+) -> Result<()> {
+    let _ = safe_fs::open_dir_nofollow(local, true)?;
+    let mut raw = Vec::new();
+    let mut total = 0u64;
+    while let Some(chunk) = stream.next().await {
+        let data = chunk?;
+        total += data.len() as u64;
+        if total > ARCHIVE_BYTES {
+            return Err(HermitboxError::local(
+                "archive_limit",
+                "Archive exceeds byte budget",
+            ));
+        }
+        raw.extend_from_slice(&data);
+        if let Some(cb) = &on_progress {
+            cb(total, None);
+        }
+    }
+    let mut archive = tar::Archive::new(std::io::Cursor::new(raw));
+    let mut count = 0usize;
+    let mut dir_modes: Vec<(PathBuf, u32)> = Vec::new();
+    let entries = archive
+        .entries()
+        .map_err(|error| HermitboxError::local("archive_error", error.to_string()))?;
+    for entry in entries {
+        count += 1;
+        if count > ARCHIVE_ENTRIES {
+            return Err(HermitboxError::local(
+                "archive_limit",
+                "Archive exceeds entry budget",
+            ));
+        }
+        let mut entry =
+            entry.map_err(|error| HermitboxError::local("archive_error", error.to_string()))?;
+        let path = entry
+            .path()
+            .map_err(|error| HermitboxError::local("archive_error", error.to_string()))?
+            .into_owned();
+        validate_archive_path(&path)?;
+        let target = local.join(&path);
+        let entry_type = entry.header().entry_type();
+        let mode = entry.header().mode().unwrap_or(0o600);
+        if entry_type.is_dir() {
+            let _ = safe_fs::open_dir_nofollow(&target, true)?;
+            dir_modes.push((target, mode & 0o777));
+        } else if entry_type.is_file() {
+            let mut file = safe_fs::open_output_file(&target)?;
+            std::io::copy(&mut entry, &mut file)
+                .map_err(|error| HermitboxError::local("local_fs", error.to_string()))?;
+            safe_fs::set_file_mode(&file, mode)?;
+        } else {
+            return Err(HermitboxError::local(
+                "unsafe_path",
+                "Archive links and special files are refused",
+            ));
+        }
+    }
+    for (dir, mode) in dir_modes.into_iter().rev() {
+        safe_fs::set_dir_mode(&dir, mode)?;
+    }
+    Ok(())
+}
+
+fn validate_archive_path(path: &Path) -> Result<()> {
+    let raw = path.to_string_lossy();
+    if raw.starts_with('/') || raw.contains('\\') || raw.contains('\0') {
+        return Err(HermitboxError::local("unsafe_path", "Unsafe archive path"));
+    }
+    for component in path.components() {
+        if matches!(
+            component,
+            Component::ParentDir | Component::RootDir | Component::Prefix(_)
+        ) {
+            return Err(HermitboxError::local("unsafe_path", "Unsafe archive path"));
+        }
+    }
+    Ok(())
+}
+
+pub(crate) async fn sync(files: &Files, local: &Path, remote: &str) -> Result<SyncResult> {
+    files.mkdir(remote).await?;
+    let mut entries = Vec::new();
+    collect_entries(local, "", &mut entries)?;
+    let mut result = SyncResult::default();
+    for entry in entries {
+        let remote_path = format!("{remote}/{}", entry.relative);
+        if entry.is_dir {
+            files.mkdir(&remote_path).await?;
+            continue;
+        }
+        let local_hash = hash_local_file(&entry.local)?;
+        let same = match files.read_stream(&remote_path).await {
+            Ok(mut stream) => {
+                let mut hasher = Sha256::new();
+                while let Some(chunk) = stream.next().await {
+                    hasher.update(&chunk?);
+                }
+                hex::encode(hasher.finalize()) == local_hash
+            }
+            Err(error) if error.status == Some(StatusCode::NOT_FOUND) => false,
+            Err(error) => return Err(error),
+        };
+        if same {
+            result.unchanged.push(entry.relative);
+        } else {
+            upload(files, &entry.local, &remote_path, None).await?;
+            result.uploaded.push(entry.relative);
+        }
+    }
+    Ok(result)
+}
+
+fn hash_local_file(path: &Path) -> Result<String> {
+    let (mut file, _) = safe_fs::open_input_file(path)?;
+    let mut hasher = Sha256::new();
+    let mut buf = [0u8; 32 * 1024];
+    loop {
+        let read = file
+            .read(&mut buf)
+            .map_err(|error| HermitboxError::local("local_fs", error.to_string()))?;
+        if read == 0 {
+            break;
+        }
+        hasher.update(&buf[..read]);
+    }
+    Ok(hex::encode(hasher.finalize()))
+}

@@ -40,6 +40,22 @@ print(result.stdout)  # hello
 box.delete()
 ```
 
+```rust
+use hermitbox::Hermitbox;
+
+let hb = Hermitbox::new()?;
+
+// Create a sandbox on the host's default tier.
+let sandbox = hb.sandbox().await?;
+
+// Run a command in it.
+let result = sandbox.run("echo hello").await?;
+println!("{}", result.stdout); // hello
+
+// Delete it when you're done.
+sandbox.delete().await?;
+```
+
 | Part | What it is |
 | --- | --- |
 | Commands | One-shot commands, streams, background processes, shells and terminals |
@@ -77,6 +93,12 @@ console.log(await box.read('notes/today.txt')) // hello
 # Write a file into the data directory, then read it back.
 box.write('notes/today.txt', 'hello')
 print(box.read('notes/today.txt'))  # hello
+```
+
+```rust
+// Write a file into the data directory, then read it back.
+sandbox.write("notes/today.txt", "hello").await?;
+println!("{}", sandbox.read("notes/today.txt").await?); // hello
 ```
 
 Treat everything outside the data directory as temporary. By default a container's root
@@ -145,6 +167,18 @@ box = hb.sandbox('<sandbox-id>')
 
 # List the project's sandboxes that carry a label.
 boxes = hb.sandboxes(labels={'team': 'ci'})
+```
+
+```rust
+use hermitbox::SandboxFilters;
+
+// Find a sandbox again by its ID. A sleeping one wakes unless wake is false.
+let sandbox = hb.get_sandbox("<sandbox-id>").await?;
+
+// List the project's sandboxes that carry a label.
+let boxes = hb
+    .sandboxes(SandboxFilters::new().label("team", "ci"))
+    .await?;
 ```
 
 The same ID works in the CLI (`hermitbox sandbox get <sandbox-id>`) and in the HTTP API

@@ -1,6 +1,6 @@
 ---
 title: Choose a caller
-description: Call Hermitbox from TypeScript, Python, the CLI, HTTP, MCP, GitHub Actions or webhooks.
+description: Call Hermitbox from TypeScript, Python, Rust, the CLI, HTTP, MCP, GitHub Actions or webhooks.
 ---
 
 # Choose a caller
@@ -12,6 +12,7 @@ and key in its private environment as `HERMITBOX_API_URL` and `HERMITBOX_API_KEY
 | --- | --- | --- |
 | TypeScript | A Node or Bun backend, including serverless functions | [TypeScript](typescript.md) |
 | Python | A Python application, sync or async | [Python](python.md) |
+| Rust | A Rust application or service with Tokio | [Rust](rust.md) |
 | CLI | Your shell and scripts | [CLI](cli.md) |
 | HTTP | Any language, with `curl` or your HTTP client | [HTTP](http.md) |
 | MCP | An AI agent, through `hermitbox mcp` | [Any MCP client](../integrations/mcp.md) |

@@ -193,5 +193,5 @@ maintenance/GC. Virtual Git HTTP request bodies are bounded by the 16 MiB guest 
 
 A Postgres regression counts actual queries for the agent path above. Rust tests execute real
 local processes, PTYs, websocket streams, notifications, safe file walks, file capabilities and
-spare-slot reuse. The Docker acceptance suite exercises the TypeScript, synchronous Python and
-asynchronous Python handles through a real node and edge in CI.
+spare-slot reuse. The Docker acceptance suite exercises the TypeScript, synchronous Python,
+asynchronous Python and Rust handles through a real node and edge in CI.

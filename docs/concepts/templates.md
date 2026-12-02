@@ -31,6 +31,13 @@ const box = await hb.sandbox({ template: 'my-api' })
 box = hb.sandbox(template='my-api')
 ```
 
+```rust
+use hermitbox::SandboxOptions;
+
+// Each sandbox from it starts with the dependencies installed.
+let sandbox = hb.create_sandbox(SandboxOptions::new().template("my-api")).await?;
+```
+
 A create takes exactly one source: an `image`, a `snapshot` or a `template`. A sandbox from a
 template is an ordinary fork: it has its own ID and data, and changes never reach the template.
 
@@ -60,6 +67,21 @@ template = hb.template(
     run=['cd /data/app && npm ci'],
     start='cd app && npm start',
 )
+```
+
+```rust
+use hermitbox::TemplateOptions;
+
+// Copy the project in, install its dependencies, and save the result.
+let template = hb
+    .template(
+        TemplateOptions::new("my-api")
+            .from_image("node:22")
+            .copy_path("./", "app")
+            .run_step("cd /data/app && npm ci")
+            .start("cd app && npm start"),
+    )
+    .await?;
 ```
 
 Each `run` and `ready` command has up to ten minutes. A failed step says how it ended (its exit

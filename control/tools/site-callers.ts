@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto'
 import {
   chmodSync,
   copyFileSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
@@ -130,6 +131,7 @@ export async function runSiteCallers(options: {
     code?: string,
     env: NodeJS.ProcessEnv = environment,
     actionMask = false,
+    timeoutMs = MINUTE_MS,
   ) => {
     const child = Bun.spawn(command, {
       env,
@@ -137,7 +139,7 @@ export async function runSiteCallers(options: {
       stdout: 'pipe',
       stderr: 'pipe',
     })
-    const timeout = setTimeout(() => child.kill(), MINUTE_MS)
+    const timeout = setTimeout(() => child.kill(), timeoutMs)
     const [captured, stderr, status] = await Promise.all([
       new Response(child.stdout).text(),
       new Response(child.stderr).text(),
@@ -169,6 +171,40 @@ export async function runSiteCallers(options: {
       '--eval',
       new Bun.Transpiler({ loader: 'ts', target: 'node' }).transformSync(code),
     ])
+  const rustDir = join(temporary, 'rust-caller')
+  let rustPrepared = false
+  const rust = async (code: string) => {
+    if (!rustPrepared) {
+      mkdirSync(join(rustDir, 'src'), { recursive: true })
+      const sdkPath = resolve('sdk/rust')
+      writeFileSync(
+        join(rustDir, 'Cargo.toml'),
+        `[workspace]\n[package]\nname = "hermitbox-site-caller"\nversion = "0.0.0"\nedition = "2024"\n[dependencies]\nhermitbox = { path = ${JSON.stringify(sdkPath)} }\ntokio = { version = "1", features = ["macros", "rt-multi-thread"] }\n`,
+      )
+      copyFileSync(join(sdkPath, 'Cargo.lock'), join(rustDir, 'Cargo.lock'))
+      rustPrepared = true
+    }
+    writeFileSync(join(rustDir, 'src/main.rs'), code)
+    return run(
+      [
+        process.env.HERMITBOX_SITE_CARGO ?? 'cargo',
+        'run',
+        '--quiet',
+        '--manifest-path',
+        join(rustDir, 'Cargo.toml'),
+      ],
+      undefined,
+      {
+        ...environment,
+        CARGO_TARGET_DIR:
+          process.env.HERMITBOX_SITE_CARGO_TARGET_DIR ??
+          resolve('sdk/rust/target'),
+        CARGO_PROFILE_DEV_DEBUG: '0',
+      },
+      false,
+      5 * MINUTE_MS,
+    )
+  }
   try {
     symlinkSync(resolve(options.cli), join(temporary, 'hermitbox'))
     const blocks: Block[] = JSON.parse(
@@ -182,6 +218,7 @@ export async function runSiteCallers(options: {
           'get-started/quickstart',
           'get-started/typescript',
           'get-started/python',
+          'get-started/rust',
           'get-started/cli',
         ].includes(guide.id)
       ) {
@@ -193,6 +230,7 @@ export async function runSiteCallers(options: {
           if (block.language === 'ts') output = await node(block.code)
           else if (block.language === 'python')
             output = await run([options.python, '-'], block.code)
+          else if (block.language === 'rust') output = await rust(block.code)
           else if (block.language === 'sh')
             output = await run([
               'sh',

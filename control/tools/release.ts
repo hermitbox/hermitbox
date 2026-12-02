@@ -17,7 +17,14 @@ const sdkVersion = JSON.parse(
 const pythonVersion = /^version = "([^"]+)"/m.exec(
   readFileSync(join(root, 'sdk/python/pyproject.toml'), 'utf8'),
 )?.[1]
-if (sdkVersion !== version || pythonVersion !== version)
+const rustSdkVersion = /^version = "([^"]+)"/m.exec(
+  readFileSync(join(root, 'sdk/rust/Cargo.toml'), 'utf8'),
+)?.[1]
+if (
+  sdkVersion !== version ||
+  pythonVersion !== version ||
+  rustSdkVersion !== version
+)
   throw new Error('SDK versions must match Cargo.toml')
 const target = join(root, 'control/src/generated/release.ts')
 // REUSE-IgnoreStart

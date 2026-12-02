@@ -1,0 +1,62 @@
+[package]
+name = "hermitbox"
+version = "0.2.8"
+edition = "2024"
+rust-version = "1.99"
+license = "Apache-2.0"
+description = "The Hermitbox public sandbox SDK"
+repository = "https://github.com/hermitbox/hermitbox"
+homepage = "https://hermitbox.dev"
+documentation = "https://docs.rs/hermitbox"
+readme = "README.md"
+keywords = ["hermitbox", "sandbox", "containers", "agents", "sdk"]
+categories = ["api-bindings", "asynchronous", "development-tools"]
+include = ["Cargo.toml", "LICENSE.md", "README.md", "src/**"]
+
+# Standalone workspace so the Apache-2.0 SDK never links or shares a lockfile with hermitboxd.
+[workspace]
+
+[dependencies]
+base64 = "0.23"
+bytes = "1"
+futures-core = "0.3"
+futures-util = { version = "0.3", default-features = false, features = ["std", "sink"] }
+hex = "0.4"
+http = "1"
+opentelemetry = { version = "0.33", default-features = false, features = ["trace"] }
+opentelemetry_sdk = { version = "0.33", default-features = false, features = ["trace"] }
+percent-encoding = "2"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots-no-provider", "stream", "json", "http2"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.11"
+tar = { version = "0.4", default-features = false }
+thiserror = "2"
+time = { version = "0.3", features = ["formatting", "parsing"] }
+tokio = { version = "1", features = ["rt", "time", "sync", "fs", "io-util"] }
+tokio-tungstenite = { version = "0.29", default-features = false, features = ["connect", "rustls-tls-native-roots"] }
+tokio-util = { version = "0.7", features = ["io"] }
+url = "2"
+uuid = { version = "1", features = ["v4"] }
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", features = ["fs", "process"] }
+
+[dev-dependencies]
+axum = { version = "0.8", default-features = false, features = ["json", "query", "http1", "tokio", "ws"] }
+tempfile = "3"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "process"] }
+
+[lints.rust]
+unsafe_code = "deny"
+unreachable_pub = "warn"
+
+[lints.clippy]
+undocumented_unsafe_blocks = "warn"
+use_self = "warn"
+cast_lossless = "warn"
+derive_partial_eq_without_eq = "warn"
+redundant_closure_for_method_calls = "warn"
+unused_async = "warn"
+mod_module_files = "warn"

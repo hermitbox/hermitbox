@@ -222,19 +222,27 @@ jobs:
       - name: Check the VM image helper's lockfile
         if: needs.changes.outputs.rust == 'true' || needs.changes.outputs.release == 'true'
         run: cargo metadata --locked --manifest-path vm-image/Cargo.toml --format-version 1 --filter-platform x86_64-unknown-linux-musl > /dev/null
+      - name: Check the Rust SDK's lockfile
+        if: needs.changes.outputs.rust == 'true' || needs.changes.outputs.release == 'true'
+        run: cargo metadata --locked --manifest-path sdk/rust/Cargo.toml --format-version 1 > /dev/null
       # What a version left behind breaks on the Rust side: the VM image helper's lockfile names the
-      # daemon's version, and the committed OpenAPI documents, the agent's with the crate's version,
-      # must be what the types say. The root workspace builds --locked in Acceptance's build.
+      # daemon's version, the Rust SDK packages from its lockfile, and the committed OpenAPI
+      # documents, the agent's with the crate's version, must be what the types say. The root
+      # workspace builds --locked in Acceptance's build.
       - name: The VM image helper builds from its lockfile
         if: needs.changes.outputs.release == 'true'
-        run: cargo build --locked --manifest-path vm-image/Cargo.toml
+        run: |
+          cargo build --locked --manifest-path vm-image/Cargo.toml
+          cargo package --locked --no-verify --manifest-path sdk/rust/Cargo.toml
       - name: The committed schemas are what the types and the version say
         if: needs.changes.outputs.release == 'true'
         run: |
           cargo test --locked --lib protocol::schema
           cargo test --locked -p hermitbox-agent --test schema
       - if: needs.changes.outputs.rust == 'true'
-        run: cargo fmt --check
+        run: |
+          cargo fmt --check
+          cargo fmt --check --manifest-path sdk/rust/Cargo.toml
       # The C (the BPF program and two test fixtures) in .clang-format's style, by the pinned release.
       - name: C is formatted
         if: needs.changes.outputs.rust == 'true'
@@ -256,6 +264,12 @@ jobs:
       # target above, so something only the fake runtime uses is caught only here.
       - if: needs.changes.outputs.rust == 'true'
         run: cargo clippy --locked -- -D warnings
+      - name: Rust SDK clippy, tests and package
+        if: needs.changes.outputs.rust == 'true'
+        run: |
+          cargo clippy --locked --all-targets --manifest-path sdk/rust/Cargo.toml -- -D warnings
+          cargo test --locked --manifest-path sdk/rust/Cargo.toml --no-fail-fast
+          cargo package --locked --manifest-path sdk/rust/Cargo.toml
       # One implementation of the structure rules for both repositories: Cubepals'
       # scripts/check-structure.ts, which reads a repository that is one crate as this one, against
       # structure-baseline.json here. --rust holds clippy's complexity lints to it too. Pinned to a
@@ -653,7 +667,9 @@ jobs:
           tool: cargo-deny@0.20.2
       # Advisories (RustSec), licenses, banned crates and sources: deny.toml.
       - if: needs.changes.outputs.rust == 'true'
-        run: cargo deny --locked check
+        run: |
+          cargo deny --locked check
+          cargo deny --locked --manifest-path sdk/rust/Cargo.toml check --config deny.toml
 
   control:
     name: Control workspaces

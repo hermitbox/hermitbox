@@ -32,12 +32,13 @@ export function sourceFiles(directory = root) {
     } else if (file.endsWith('.md')) files.push(file)
   }
   visit('docs')
-  for (const file of ['sdk', 'sdk/typescript', 'sdk/python']) {
+  for (const file of ['sdk', 'sdk/typescript', 'sdk/python', 'sdk/rust']) {
     if (lstatSync(join(directory, file)).isSymbolicLink())
       throw new Error(`Documentation source is a symlink: ${file}`)
   }
   visit('sdk/typescript/README.md')
   visit('sdk/python/README.md')
+  visit('sdk/rust/README.md')
   return files.sort()
 }
 export function source(file: string, directory = root) {
@@ -97,7 +98,7 @@ const taskFolders = [
   'docs/integrations/',
   'docs/hosting/',
 ]
-/** The languages of a block the reader runs: a shell, TypeScript or JavaScript, or Python. */
+/** The languages of a block the reader runs: a shell, TypeScript or JavaScript, Python or Rust. */
 const runnable = new Set([
   'sh',
   'bash',
@@ -108,6 +109,8 @@ const runnable = new Set([
   'javascript',
   'python',
   'py',
+  'rust',
+  'rs',
 ])
 /** A page has steps when it has an ordered list or a block the reader runs. */
 export function hasSteps(body: string) {
@@ -141,11 +144,12 @@ export function checkAgentPrompts(
       `Pages with steps need an agent: prompt in their frontmatter: ${missing.join(', ')}`,
     )
 }
-/** Quickstart pages whose runnable examples (CLI, TypeScript, Python) all run against a real daemon in CI. */
+/** Quickstart pages whose runnable examples (CLI, TypeScript, Python, Rust) all run against a real daemon in CI. */
 export const quickstartPages = [
   'docs/get-started/quickstart.md',
   'docs/get-started/cli.md',
   'docs/get-started/python.md',
+  'docs/get-started/rust.md',
   'docs/get-started/typescript.md',
 ]
 /** The pages whose code blocks run against a real hermitboxd in CI (control/tools/site-callers.ts). */
@@ -170,7 +174,8 @@ export const mcpPages = [
   'integrations/vscode',
 ]
 /** A shell block on a quickstart page that invokes the Hermitbox CLI (not an installer or package install). */
-const runnableQuickstartShell = /(?:^|[\s($])(?:~\/\.local\/bin\/)?hermitbox\s/m
+const runnableQuickstartShell =
+  /(?:^|[;|&(]\s*)(?:~\/\.local\/bin\/)?hermitbox\s/m
 export function callerBlocks() {
   return sourceFiles()
     .filter((file) => callerPages.includes(file))
@@ -197,6 +202,7 @@ export function callerBlocks() {
           ({ language, code }) =>
             language === 'ts' ||
             language === 'python' ||
+            language === 'rust' ||
             (language === 'sh' && runnableQuickstartShell.test(code)),
         )
         if (runnableBlocks.length < 2)
