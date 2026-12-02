@@ -187,4 +187,30 @@ fn debug_output_never_prints_secrets_or_tokens() {
     }))
     .expect("webhook created");
     assert!(!format!("{webhook:?}").contains("whsec_signing_secret"));
+
+    let ws = hermitbox::WsConnection {
+        url: "wss://agent.example.com/_hermitbox/ssh/ws".to_owned(),
+        protocols: vec![
+            "hermitbox".to_owned(),
+            "hermitbox-token.cap_ws_secret_token".to_owned(),
+        ],
+    };
+    let ws_debug = format!("{ws:?}");
+    assert!(!ws_debug.contains("cap_ws_secret_token"));
+    assert!(ws_debug.contains("hermitbox-token.[redacted]"));
+    assert!(ws_debug.contains("\"hermitbox\""));
+
+    let ssh_created: hermitbox::generated::agent::SshCreated = serde_json::from_value(json!({
+        "expiresAt": 123456,
+        "hostKey": "ssh-ed25519 AAAA",
+        "id": "ssh_1",
+        "key": "-----BEGIN OPENSSH PRIVATE KEY-----SECRET",
+        "port": 2222,
+        "running": true,
+        "slot": 1,
+        "user": "sandbox",
+        "webSocket": true
+    }))
+    .expect("ssh created");
+    assert!(!format!("{ssh_created:?}").contains("PRIVATE KEY-----SECRET"));
 }

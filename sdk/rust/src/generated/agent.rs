@@ -59,7 +59,7 @@ pub struct MountView {
     pub state: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SshCreated {
     #[serde(rename = "expiresAt")]
     pub expires_at: i64,
@@ -73,6 +73,22 @@ pub struct SshCreated {
     pub user: String,
     #[serde(rename = "webSocket")]
     pub web_socket: bool,
+}
+
+impl std::fmt::Debug for SshCreated {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SshCreated")
+            .field("expires_at", &self.expires_at)
+            .field("host_key", &self.host_key)
+            .field("id", &self.id)
+            .field("key", &"[redacted]")
+            .field("port", &self.port)
+            .field("running", &self.running)
+            .field("slot", &self.slot)
+            .field("user", &self.user)
+            .field("web_socket", &self.web_socket)
+            .finish()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -83,26 +83,35 @@ pub struct RunResult {
 #[derive(Default)]
 struct StreamBudget {
     held_bytes: usize,
-    overflow: Option<HermitboxError>,
+    error: Option<HermitboxError>,
 }
 
 impl StreamBudget {
-    fn record_overflow(budget: &StdMutex<Self>) {
+    fn record_error(budget: &StdMutex<Self>, error: HermitboxError) {
         let mut guard = budget
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         guard.held_bytes = 0;
-        guard.overflow = Some(HermitboxError::local(
-            "stream_overflow",
-            "Command output consumer fell behind; result remains available",
-        ));
+        if guard.error.is_none() {
+            guard.error = Some(error);
+        }
     }
 
-    fn take_overflow(budget: &StdMutex<Self>) -> Option<HermitboxError> {
+    fn record_overflow(budget: &StdMutex<Self>) {
+        Self::record_error(
+            budget,
+            HermitboxError::local(
+                "stream_overflow",
+                "Command output consumer fell behind; result remains available",
+            ),
+        );
+    }
+
+    fn take_error(budget: &StdMutex<Self>) -> Option<HermitboxError> {
         budget
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .overflow
+            .error
             .take()
     }
 }
@@ -110,7 +119,7 @@ impl StreamBudget {
 /// Eagerly started command stream. Live chunks can be consumed once via `Stream` or `lines()`,
 /// while `result()` always returns the final bounded `RunResult` without restarting the command.
 pub struct CommandStream {
-    chunks: Option<mpsc::Receiver<Result<Chunk>>>,
+    chunks: Option<mpsc::Receiver<Chunk>>,
     budget: Arc<StdMutex<StreamBudget>>,
     result_rx: Option<oneshot::Receiver<Result<RunResult>>>,
     cached_result: Option<Result<RunResult>>,
@@ -128,7 +137,7 @@ impl CommandStream {
     where
         F: Future<Output = Result<Process>> + Send + 'static,
     {
-        let (chunk_tx, chunk_rx) = mpsc::channel::<Result<Chunk>>(1024);
+        let (chunk_tx, chunk_rx) = mpsc::channel::<Chunk>(1024);
         let (result_tx, result_rx) = oneshot::channel::<Result<RunResult>>();
         let budget = Arc::new(StdMutex::new(StreamBudget::default()));
         let budget_for_task = Arc::clone(&budget);
@@ -187,7 +196,7 @@ impl CommandStream {
 }
 
 struct TrackedChunkStream {
-    rx: mpsc::Receiver<Result<Chunk>>,
+    rx: mpsc::Receiver<Chunk>,
     budget: Arc<StdMutex<StreamBudget>>,
 }
 
@@ -196,17 +205,17 @@ impl Stream for TrackedChunkStream {
 
     fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
         match self.rx.poll_recv(cx) {
-            Poll::Ready(Some(Ok(chunk))) => {
+            Poll::Ready(Some(chunk)) => {
                 if let Ok(mut guard) = self.budget.lock() {
                     guard.held_bytes = guard.held_bytes.saturating_sub(chunk.data.len());
                 }
                 Poll::Ready(Some(Ok(chunk)))
             }
-            Poll::Ready(None) => match StreamBudget::take_overflow(&self.budget) {
+            Poll::Ready(None) => match StreamBudget::take_error(&self.budget) {
                 Some(error) => Poll::Ready(Some(Err(error))),
                 None => Poll::Ready(None),
             },
-            other => other,
+            Poll::Pending => Poll::Pending,
         }
     }
 }
@@ -219,19 +228,15 @@ impl Stream for CommandStream {
             return Poll::Ready(None);
         };
         match rx.poll_recv(cx) {
-            Poll::Ready(Some(Ok(chunk))) => {
+            Poll::Ready(Some(chunk)) => {
                 if let Ok(mut guard) = self.budget.lock() {
                     guard.held_bytes = guard.held_bytes.saturating_sub(chunk.data.len());
                 }
                 Poll::Ready(Some(Ok(chunk)))
             }
-            Poll::Ready(Some(Err(error))) => {
-                self.chunks = None;
-                Poll::Ready(Some(Err(error)))
-            }
             Poll::Ready(None) => {
                 self.chunks = None;
-                match StreamBudget::take_overflow(&self.budget) {
+                match StreamBudget::take_error(&self.budget) {
                     Some(error) => Poll::Ready(Some(Err(error))),
                     None => Poll::Ready(None),
                 }
@@ -241,7 +246,7 @@ impl Stream for CommandStream {
     }
 }
 
-type ChunkObserver = (mpsc::Sender<Result<Chunk>>, Arc<StdMutex<StreamBudget>>);
+type ChunkObserver = (mpsc::Sender<Chunk>, Arc<StdMutex<StreamBudget>>);
 
 async fn observe_command<F>(
     spawn_process: F,
@@ -253,8 +258,8 @@ where
     let process = match spawn_process.await {
         Ok(process) => process,
         Err(error) => {
-            if let Some((tx, _)) = observer {
-                let _ = tx.send(Err(error.clone())).await;
+            if let Some((_, budget)) = observer.take() {
+                StreamBudget::record_error(&budget, error.clone());
             }
             return Err(error);
         }
@@ -262,8 +267,8 @@ where
     let events = match process.events().await {
         Ok(events) => events,
         Err(error) => {
-            if let Some((tx, _)) = observer {
-                let _ = tx.send(Err(error.clone())).await;
+            if let Some((_, budget)) = observer.take() {
+                StreamBudget::record_error(&budget, error.clone());
             }
             return Err(error);
         }
@@ -277,10 +282,10 @@ where
         let event = match item {
             Ok(event) => event,
             Err(error) => {
-                if let Some((tx, _)) = observer
+                if let Some((_, budget)) = observer.take()
                     && !stream_failed
                 {
-                    let _ = tx.send(Err(error.clone())).await;
+                    StreamBudget::record_error(&budget, error.clone());
                 }
                 return Err(error);
             }
@@ -331,7 +336,7 @@ where
                         StreamBudget::record_overflow(budget);
                         stream_failed = true;
                         observer = None;
-                    } else if let Err(error) = tx.try_send(Ok(Chunk { stream, data })) {
+                    } else if let Err(error) = tx.try_send(Chunk { stream, data }) {
                         if matches!(error, mpsc::error::TrySendError::Full(_)) {
                             StreamBudget::record_overflow(budget);
                             stream_failed = true;
@@ -348,10 +353,10 @@ where
             "exec_interrupted",
             "Command ended without an exit result; its outcome is unknown",
         );
-        if let Some((tx, _)) = observer
+        if let Some((_, budget)) = observer.take()
             && !stream_failed
         {
-            let _ = tx.send(Err(error.clone())).await;
+            StreamBudget::record_error(&budget, error.clone());
         }
         return Err(error);
     }

@@ -40,10 +40,30 @@ use crate::transport::{
 pub type AgentSocket = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
 /// Pre-resolved WebSocket URL and subprotocols for connecting to an agent endpoint.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct WsConnection {
     pub url: String,
     pub protocols: Vec<String>,
+}
+
+impl std::fmt::Debug for WsConnection {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let protocols: Vec<&str> = self
+            .protocols
+            .iter()
+            .map(|protocol| {
+                if protocol.starts_with("hermitbox-token.") {
+                    "hermitbox-token.[redacted]"
+                } else {
+                    protocol.as_str()
+                }
+            })
+            .collect();
+        f.debug_struct("WsConnection")
+            .field("url", &self.url)
+            .field("protocols", &protocols)
+            .finish()
+    }
 }
 
 /// Optional stdin configuration for starting a process.

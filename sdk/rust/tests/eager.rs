@@ -319,3 +319,121 @@ async fn stream_overflow_preserved_when_chunk_channel_fills() {
         "expected stream_overflow from lines() after draining full channel"
     );
 }
+
+#[tokio::test]
+async fn terminal_error_after_1024_chunks_does_not_deadlock() {
+    use futures_util::StreamExt;
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let addr = listener.local_addr().expect("addr");
+    let origin = format!("http://{addr}");
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .expect("clock")
+        .as_secs() as i64;
+
+    let app = Router::new()
+        .route(
+            "/v1/sandboxes",
+            post({
+                let origin = origin.clone();
+                move || {
+                    let origin = origin.clone();
+                    async move {
+                        Json(json!({
+                            "id": "full-err",
+                            "project": "prj_1",
+                            "isolation": "container",
+                            "state": "running",
+                            "node": "node_1",
+                            "epoch": 1,
+                            "agent": { "url": origin },
+                            "files": true,
+                            "endpoints": [],
+                            "usage": {},
+                            "issues": [],
+                            "createdAt": "2026-01-01T00:00:00Z",
+                            "updatedAt": "2026-01-01T00:00:00Z",
+                            "expiresAt": null
+                        }))
+                    }
+                }
+            }),
+        )
+        .route(
+            "/v1/sandboxes/{id}/token",
+            post({
+                let origin = origin.clone();
+                move || {
+                    let origin = origin.clone();
+                    async move {
+                        Json(json!({
+                            "token": "owned-fixture",
+                            "expiresAt": now + 60,
+                            "epoch": 1,
+                            "publicKey": "fixture",
+                            "url": origin
+                        }))
+                    }
+                }
+            }),
+        )
+        .route(
+            "/_hermitbox/processes",
+            post(|| async {
+                Json(json!({
+                    "id": "exact1024",
+                    "pid": 43,
+                    "running": true,
+                    "result": null
+                }))
+            }),
+        )
+        .route(
+            "/_hermitbox/processes/{id}/output",
+            get(|| async {
+                let mut body = String::new();
+                let encoded = BASE64.encode(b"x\n");
+                for _ in 0..1024 {
+                    body.push_str(&format!(
+                        "{{\"type\":\"output\",\"stream\":\"stdout\",\"bytes\":\"{encoded}\"}}\n"
+                    ));
+                }
+                // Deliberately omit the exit event so observe_command returns exec_interrupted
+                // while all 1,024 slots in the chunk channel are occupied.
+                body
+            }),
+        );
+
+    tokio::spawn(async move { axum::serve(listener, app).await.expect("serve") });
+
+    let sdk = Hermitbox::connect(origin, "project-fixture").expect("sdk");
+    let sandbox = sdk
+        .create_sandbox(SandboxOptions::new().image("owned-fixture"))
+        .await
+        .expect("sandbox");
+
+    let mut stream = sandbox.stream("exact1024");
+    let err = tokio::time::timeout(Duration::from_secs(5), stream.result())
+        .await
+        .expect("result() must not deadlock when chunk channel is full")
+        .expect_err("missing exit must error");
+    assert_eq!(err.code, "exec_interrupted");
+
+    let mut count = 0usize;
+    let mut stream_err = None;
+    while let Some(item) = stream.next().await {
+        match item {
+            Ok(_) => count += 1,
+            Err(error) => {
+                stream_err = Some(error);
+                break;
+            }
+        }
+    }
+    assert_eq!(count, 1024);
+    assert_eq!(
+        stream_err.expect("terminal error on stream").code,
+        "exec_interrupted"
+    );
+}

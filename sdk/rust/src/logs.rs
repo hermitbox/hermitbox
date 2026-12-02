@@ -190,16 +190,16 @@ impl DecoderState {
             if newline.is_none() && remaining.len() < CAPTURE_BYTES {
                 break;
             }
-            let size = match newline {
+            let mut size = match newline {
                 Some(pos) => pos.min(CAPTURE_BYTES),
-                None => {
-                    let mut cut = CAPTURE_BYTES;
-                    while cut > 0 && !remaining.is_char_boundary(cut) {
-                        cut -= 1;
-                    }
-                    cut
-                }
+                None => CAPTURE_BYTES,
             };
+            while size > 0 && !remaining.is_char_boundary(size) {
+                size -= 1;
+            }
+            if size == 0 && !remaining.is_empty() && newline != Some(0) {
+                size = remaining.chars().next().map_or(0, char::len_utf8);
+            }
             let line = remaining[..size].trim_end_matches('\r').to_owned();
             if item.at_ms >= self.since_ms {
                 out.push(LogRecord::Line {
@@ -345,4 +345,35 @@ fn format_millis(millis: i64) -> String {
         .ok()
         .and_then(|dt| dt.format(&Rfc3339).ok())
         .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn decode_log_frames_splits_multibyte_long_lines_at_char_boundary() {
+        let mut payload = vec![b'a'; CAPTURE_BYTES - 1];
+        payload.extend_from_slice("€\n".as_bytes());
+        let frame = AgentLogFrame::Chunk {
+            chunk: AgentLogChunk {
+                at: 1_700_000_000_000,
+                bytes: BASE64.encode(&payload),
+                process: Some("main".to_owned()),
+                stream: LogStreamKind::Stdout,
+            },
+        };
+        let input = Box::pin(futures_util::stream::iter([Ok(frame)]));
+        let mut records = decode_log_frames(input, LogsOptions::new()).expect("decoder");
+
+        let mut lines = Vec::new();
+        while let Some(item) = records.next().await {
+            if let LogRecord::Line { line, .. } = item.expect("valid record") {
+                lines.push(line);
+            }
+        }
+        assert_eq!(lines.len(), 2);
+        assert_eq!(lines[0].len(), CAPTURE_BYTES - 1);
+        assert_eq!(lines[1], "€");
+    }
 }
