@@ -470,3 +470,129 @@ async fn path_segments_are_percent_encoded() {
     let _ = client.get_sandbox("sbx/a b").await.expect("get");
     assert_eq!(seen.lock().await.as_slice(), &["sbx/a b"]);
 }
+
+#[tokio::test]
+async fn prepare_preview_reuses_idempotency_key_across_restarts() {
+    let keys = Arc::new(Mutex::new(Vec::<String>::new()));
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let addr = listener.local_addr().expect("addr");
+    let origin = format!("http://{addr}");
+    let app = Router::new()
+        .route(
+            "/v1/sandboxes/{id}",
+            get(|| async {
+                let mut view = sandbox_json("running");
+                view["templatePreview"] = json!({
+                    "port": 3000,
+                    "check": ["echo", "ready"]
+                });
+                Json(view)
+            }),
+        )
+        .route(
+            "/v1/project",
+            get(|| async {
+                Json(json!({
+                    "id": "prj_1",
+                    "name": "demo",
+                    "state": "active",
+                    "createdAt": "2026-01-01T00:00:00Z",
+                    "limits": {
+                        "maxExecTimeout": 300,
+                        "maxSandboxes": 10
+                    },
+                    "usage": {
+                        "units": 1,
+                        "sandboxes": 1,
+                        "running": 1,
+                        "snapshots": 0,
+                        "snapshotBytes": 0,
+                        "egressPorts": 0
+                    }
+                }))
+            }),
+        )
+        .route(
+            "/v1/sandboxes/{id}/token",
+            post({
+                let origin = origin.clone();
+                move || {
+                    let origin = origin.clone();
+                    async move {
+                        let now = std::time::SystemTime::now()
+                            .duration_since(std::time::UNIX_EPOCH)
+                            .expect("clock")
+                            .as_secs() as i64;
+                        Json(json!({
+                            "token": "cap_preview",
+                            "expiresAt": now + 60,
+                            "epoch": 1,
+                            "publicKey": "pub",
+                            "url": origin
+                        }))
+                    }
+                }
+            }),
+        )
+        .route(
+            "/_hermitbox/health",
+            get(|| async { Json(json!({ "ok": true, "apiVersion": 2 })) }),
+        )
+        .route(
+            "/_hermitbox/processes",
+            post({
+                let keys = Arc::clone(&keys);
+                move |headers: HeaderMap| {
+                    let keys = Arc::clone(&keys);
+                    async move {
+                        let key = headers
+                            .get("idempotency-key")
+                            .and_then(|value| value.to_str().ok())
+                            .unwrap_or("")
+                            .to_owned();
+                        let mut seen = keys.lock().await;
+                        seen.push(key);
+                        if seen.len() == 1 {
+                            return (
+                                StatusCode::SERVICE_UNAVAILABLE,
+                                Json(json!({ "error": { "code": "not_running", "message": "restarting" } })),
+                            );
+                        }
+                        (
+                            StatusCode::OK,
+                            Json(json!({ "id": "proc_ready", "pid": 10, "running": true, "result": null })),
+                        )
+                    }
+                }
+            }),
+        )
+        .route(
+            "/_hermitbox/processes/{id}/output",
+            get(|| async {
+                format!(
+                    "{}\n",
+                    json!({ "type": "exit", "result": result_json(false) })
+                )
+            }),
+        )
+        .route(
+            "/_hermitbox/ports",
+            post(|| async {
+                Json(json!({ "port": 3000, "slot": 1, "url": "https://preview.example.com" }))
+            }),
+        );
+
+    tokio::spawn(async move { axum::serve(listener, app).await.expect("serve") });
+    let client = Hermitbox::connect(origin, "secret").expect("client");
+    let sandbox = client.get_sandbox("sbx_preview").await.expect("sandbox");
+    sandbox.prepare_preview(None).await.expect("preview ready");
+
+    let recorded = keys.lock().await;
+    assert_eq!(recorded.len(), 2);
+    assert!(!recorded[0].is_empty());
+    assert_eq!(recorded[0], recorded[1]);
+    assert_eq!(
+        sandbox.preview_url().await.as_deref(),
+        Some("https://preview.example.com")
+    );
+}

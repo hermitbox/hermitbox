@@ -633,6 +633,7 @@ impl Sandbox {
             None => asked_secs,
         };
         let deadline = started + Duration::from_secs_f64(effective_secs);
+        let check_key = Uuid::new_v4().to_string();
         loop {
             self.wait_agent_answering(deadline).await?;
             let remaining = deadline
@@ -641,7 +642,12 @@ impl Sandbox {
                 .ceil()
                 .max(1.0) as u64;
             let outcome = self
-                .run_with(preview.check.clone(), RunOptions::new().timeout(remaining))
+                .run_with(
+                    preview.check.clone(),
+                    RunOptions::new()
+                        .timeout(remaining)
+                        .idempotency_key(check_key.clone()),
+                )
                 .await;
             match outcome {
                 Ok(result) => {
