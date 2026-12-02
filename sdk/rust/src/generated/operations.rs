@@ -290,7 +290,7 @@ pub struct Webhook {
     pub created_at: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WebhookCreated {
     pub url: String,
     pub kinds: Vec<WebhookKind>,
@@ -299,6 +299,18 @@ pub struct WebhookCreated {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub created_at: Option<String>,
     pub secret: String,
+}
+
+impl std::fmt::Debug for WebhookCreated {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("WebhookCreated")
+            .field("url", &self.url)
+            .field("kinds", &self.kinds)
+            .field("id", &self.id)
+            .field("created_at", &self.created_at)
+            .field("secret", &"[redacted]")
+            .finish()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]

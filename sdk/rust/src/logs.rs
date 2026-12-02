@@ -11,11 +11,10 @@ use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 use tokio::sync::mpsc;
 
-use crate::agent::Utf8StreamDecoder;
 use crate::error::{HermitboxError, Result};
 use crate::generated::defaults::{CAPTURE_BYTES, LOG_PROCESS};
 use crate::generated::operations::{AgentLogChunk, AgentLogFrame, LogStreamKind};
-use crate::run::StreamName;
+use crate::stream::{StreamName, Utf8StreamDecoder};
 use crate::transport::{BoxStream, ReceiverStream};
 
 /// Options for `Sandbox::logs`.

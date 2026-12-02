@@ -50,13 +50,25 @@ pub struct GitResult<T> {
 }
 
 /// Options for `Git::clone_repo`.
-#[derive(Debug, Clone, Default)]
+#[derive(Clone, Default)]
 pub struct GitCloneOptions {
     pub path: Option<String>,
     pub branch: Option<String>,
     pub depth: Option<u32>,
     pub token: Option<String>,
     pub timeout: Option<DurationSpec>,
+}
+
+impl std::fmt::Debug for GitCloneOptions {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("GitCloneOptions")
+            .field("path", &self.path)
+            .field("branch", &self.branch)
+            .field("depth", &self.depth)
+            .field("token", &self.token.as_ref().map(|_| "[redacted]"))
+            .field("timeout", &self.timeout)
+            .finish()
+    }
 }
 
 impl GitCloneOptions {
@@ -133,10 +145,19 @@ pub struct GitCommitOptions {
 }
 
 /// Options for `Git::push`.
-#[derive(Debug, Clone, Default)]
+#[derive(Clone, Default)]
 pub struct GitPushOptions {
     pub token: Option<String>,
     pub timeout: Option<DurationSpec>,
+}
+
+impl std::fmt::Debug for GitPushOptions {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("GitPushOptions")
+            .field("token", &self.token.as_ref().map(|_| "[redacted]"))
+            .field("timeout", &self.timeout)
+            .finish()
+    }
 }
 
 /// Options for `Git::log`.

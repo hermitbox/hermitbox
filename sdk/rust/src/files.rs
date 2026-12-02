@@ -2,7 +2,6 @@
 //! Binary file operations on a sandbox. Streams through the sandbox agent while running and
 //! through the node's persistent data endpoint while compute is stopped.
 
-use std::path::Path;
 use std::sync::Arc;
 
 use bytes::Bytes;
@@ -17,7 +16,6 @@ use tokio_tungstenite::tungstenite::Message;
 use crate::agent::Agent;
 use crate::error::{HermitboxError, Result};
 use crate::generated::api::{FileInfo, Sandbox as SandboxView, SandboxState};
-use crate::local_files::{self, ProgressCallback};
 use crate::transport::{
     BoxStream, ByteStream, ReceiverStream, Transport, encode_query, encode_segment,
 };
@@ -126,7 +124,11 @@ impl Files {
         }
     }
 
-    async fn is_running(&self) -> bool {
+    pub(crate) fn agent(&self) -> &Agent {
+        &self.agent
+    }
+
+    pub(crate) async fn is_running(&self) -> bool {
         self.view.read().await.state == SandboxState::Running
     }
 
@@ -407,87 +409,5 @@ impl Files {
             }
         });
         Ok(Box::pin(ReceiverStream(rx)))
-    }
-
-    /// Upload one regular local file to `remote`, refusing symlinks.
-    pub async fn upload(
-        &self,
-        local_path: impl AsRef<Path>,
-        remote: &str,
-        on_progress: Option<ProgressCallback>,
-    ) -> Result<()> {
-        local_files::upload(self, local_path.as_ref(), remote, on_progress).await
-    }
-
-    /// Download `remote` to a local regular file, refusing symlinks.
-    pub async fn download(
-        &self,
-        remote: &str,
-        local_path: impl AsRef<Path>,
-        on_progress: Option<ProgressCallback>,
-    ) -> Result<()> {
-        local_files::download(self, remote, local_path.as_ref(), on_progress).await
-    }
-
-    /// Stream a local directory to `remote` as a bounded tar archive, refusing links.
-    pub async fn upload_dir(
-        &self,
-        local_dir: impl AsRef<Path>,
-        remote: &str,
-        on_progress: Option<ProgressCallback>,
-    ) -> Result<()> {
-        self.agent.require_version().await?;
-        let url = format!(
-            "/_hermitbox/files/archive?{}",
-            encode_query([("path", remote)])
-        );
-        let agent = self.agent.clone();
-        local_files::upload_dir(
-            local_dir.as_ref(),
-            move |stream| async move {
-                let _ = agent
-                    .raw(
-                        &url,
-                        Method::PUT,
-                        Some(Body::wrap_stream(stream)),
-                        Vec::new(),
-                        None,
-                    )
-                    .await?;
-                Ok(())
-            },
-            on_progress,
-        )
-        .await
-    }
-
-    /// Download `remote` directory to `local_dir`, refusing symlinks and path traversal.
-    pub async fn download_dir(
-        &self,
-        remote: &str,
-        local_dir: impl AsRef<Path>,
-        on_progress: Option<ProgressCallback>,
-    ) -> Result<()> {
-        if !self.is_running().await {
-            return local_files::download_tree(self, remote, local_dir.as_ref(), on_progress).await;
-        }
-        self.agent.require_version().await?;
-        let url = format!(
-            "/_hermitbox/files/archive?{}",
-            encode_query([("path", remote)])
-        );
-        let response = self
-            .agent
-            .raw(&url, Method::GET, None, Vec::new(), None)
-            .await?;
-        let stream: ByteStream = Box::pin(response.bytes_stream().map(|item| {
-            item.map_err(|error| HermitboxError::local("file_interrupted", error.to_string()))
-        }));
-        local_files::download_dir(stream, local_dir.as_ref(), on_progress).await
-    }
-
-    /// Upsert changed regular files from `local_dir` into `remote_dir` by SHA-256 without deleting.
-    pub async fn sync(&self, local_dir: impl AsRef<Path>, remote_dir: &str) -> Result<SyncResult> {
-        local_files::sync(self, local_dir.as_ref(), remote_dir).await
     }
 }

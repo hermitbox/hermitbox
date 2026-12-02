@@ -13,26 +13,12 @@ use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
 use tokio::sync::{mpsc, oneshot};
 
-use crate::agent::{OutputEvent, Process, decode_output, push_bounded};
+use crate::agent::Process;
 use crate::duration::DurationSpec;
 use crate::error::{HermitboxError, Result};
 use crate::generated::defaults::CAPTURE_BYTES;
-use crate::transport::{BoxStream, ReceiverStream};
-
-/// Stream channel for decoded command output chunks.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum StreamName {
-    Stdout,
-    Stderr,
-}
-
-/// One decoded output chunk from stdout or stderr.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Chunk {
-    pub stream: StreamName,
-    pub data: String,
-}
+use crate::stream::{Chunk, OutputEvent, StreamName, decode_output, lines_stream, push_bounded};
+use crate::transport::BoxStream;
 
 /// Options for `Sandbox::run_with`, `Sandbox::stream_with`, and `Hermitbox::run`.
 #[derive(Debug, Clone, Default)]
@@ -94,11 +80,38 @@ pub struct RunResult {
     pub stderr_truncated: bool,
 }
 
+#[derive(Default)]
+struct StreamBudget {
+    held_bytes: usize,
+    overflow: Option<HermitboxError>,
+}
+
+impl StreamBudget {
+    fn record_overflow(budget: &StdMutex<Self>) {
+        let mut guard = budget
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        guard.held_bytes = 0;
+        guard.overflow = Some(HermitboxError::local(
+            "stream_overflow",
+            "Command output consumer fell behind; result remains available",
+        ));
+    }
+
+    fn take_overflow(budget: &StdMutex<Self>) -> Option<HermitboxError> {
+        budget
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .overflow
+            .take()
+    }
+}
+
 /// Eagerly started command stream. Live chunks can be consumed once via `Stream` or `lines()`,
 /// while `result()` always returns the final bounded `RunResult` without restarting the command.
 pub struct CommandStream {
     chunks: Option<mpsc::Receiver<Result<Chunk>>>,
-    held_bytes: Arc<StdMutex<usize>>,
+    budget: Arc<StdMutex<StreamBudget>>,
     result_rx: Option<oneshot::Receiver<Result<RunResult>>>,
     cached_result: Option<Result<RunResult>>,
 }
@@ -117,18 +130,21 @@ impl CommandStream {
     {
         let (chunk_tx, chunk_rx) = mpsc::channel::<Result<Chunk>>(1024);
         let (result_tx, result_rx) = oneshot::channel::<Result<RunResult>>();
-        let held_bytes = Arc::new(StdMutex::new(0usize));
-        let held_for_task = Arc::clone(&held_bytes);
+        let budget = Arc::new(StdMutex::new(StreamBudget::default()));
+        let budget_for_task = Arc::clone(&budget);
 
         tokio::spawn(async move {
-            let outcome =
-                observe_command(spawn_process, observe.then_some((chunk_tx, held_for_task))).await;
+            let outcome = observe_command(
+                spawn_process,
+                observe.then_some((chunk_tx, budget_for_task)),
+            )
+            .await;
             let _ = result_tx.send(outcome);
         });
 
         Self {
             chunks: observe.then_some(chunk_rx),
-            held_bytes,
+            budget,
             result_rx: Some(result_rx),
             cached_result: None,
         }
@@ -164,15 +180,15 @@ impl CommandStream {
                 "A command stream has one consumer; use result() for its result",
             )
         })?;
-        let held = Arc::clone(&self.held_bytes);
-        let chunk_stream: BoxStream<Chunk> = Box::pin(TrackedChunkStream { rx, held });
+        let budget = Arc::clone(&self.budget);
+        let chunk_stream: BoxStream<Chunk> = Box::pin(TrackedChunkStream { rx, budget });
         Ok(lines_stream(chunk_stream))
     }
 }
 
 struct TrackedChunkStream {
     rx: mpsc::Receiver<Result<Chunk>>,
-    held: Arc<StdMutex<usize>>,
+    budget: Arc<StdMutex<StreamBudget>>,
 }
 
 impl Stream for TrackedChunkStream {
@@ -181,11 +197,15 @@ impl Stream for TrackedChunkStream {
     fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
         match self.rx.poll_recv(cx) {
             Poll::Ready(Some(Ok(chunk))) => {
-                if let Ok(mut guard) = self.held.lock() {
-                    *guard = guard.saturating_sub(chunk.data.len());
+                if let Ok(mut guard) = self.budget.lock() {
+                    guard.held_bytes = guard.held_bytes.saturating_sub(chunk.data.len());
                 }
                 Poll::Ready(Some(Ok(chunk)))
             }
+            Poll::Ready(None) => match StreamBudget::take_overflow(&self.budget) {
+                Some(error) => Poll::Ready(Some(Err(error))),
+                None => Poll::Ready(None),
+            },
             other => other,
         }
     }
@@ -200,8 +220,8 @@ impl Stream for CommandStream {
         };
         match rx.poll_recv(cx) {
             Poll::Ready(Some(Ok(chunk))) => {
-                if let Ok(mut guard) = self.held_bytes.lock() {
-                    *guard = guard.saturating_sub(chunk.data.len());
+                if let Ok(mut guard) = self.budget.lock() {
+                    guard.held_bytes = guard.held_bytes.saturating_sub(chunk.data.len());
                 }
                 Poll::Ready(Some(Ok(chunk)))
             }
@@ -211,14 +231,17 @@ impl Stream for CommandStream {
             }
             Poll::Ready(None) => {
                 self.chunks = None;
-                Poll::Ready(None)
+                match StreamBudget::take_overflow(&self.budget) {
+                    Some(error) => Poll::Ready(Some(Err(error))),
+                    None => Poll::Ready(None),
+                }
             }
             Poll::Pending => Poll::Pending,
         }
     }
 }
 
-type ChunkObserver = (mpsc::Sender<Result<Chunk>>, Arc<StdMutex<usize>>);
+type ChunkObserver = (mpsc::Sender<Result<Chunk>>, Arc<StdMutex<StreamBudget>>);
 
 async fn observe_command<F>(
     spawn_process: F,
@@ -289,36 +312,29 @@ where
                         }
                     }
                 }
-                if let Some((tx, held)) = &observer
+                if let Some((tx, budget)) = &observer
                     && !stream_failed
                     && !data.is_empty()
                 {
                     let overflow = {
-                        let mut guard = held
+                        let mut guard = budget
                             .lock()
                             .unwrap_or_else(std::sync::PoisonError::into_inner);
-                        if *guard + data.len() > CAPTURE_BYTES {
-                            *guard = 0;
+                        if guard.held_bytes + data.len() > CAPTURE_BYTES {
                             true
                         } else {
-                            *guard += data.len();
+                            guard.held_bytes += data.len();
                             false
                         }
                     };
                     if overflow {
+                        StreamBudget::record_overflow(budget);
                         stream_failed = true;
-                        let _ = tx.try_send(Err(HermitboxError::local(
-                            "stream_overflow",
-                            "Command output consumer fell behind; result remains available",
-                        )));
                         observer = None;
                     } else if let Err(error) = tx.try_send(Ok(Chunk { stream, data })) {
                         if matches!(error, mpsc::error::TrySendError::Full(_)) {
+                            StreamBudget::record_overflow(budget);
                             stream_failed = true;
-                            let _ = tx.try_send(Err(HermitboxError::local(
-                                "stream_overflow",
-                                "Command output consumer fell behind; result remains available",
-                            )));
                         }
                         observer = None;
                     }
@@ -340,49 +356,4 @@ where
         return Err(error);
     }
     Ok(result)
-}
-
-/// Split decoded stdout/stderr chunks into complete lines with bounded per-stream buffers.
-pub(crate) fn lines_stream(mut chunks: BoxStream<Chunk>) -> BoxStream<String> {
-    let (tx, rx) = mpsc::channel::<Result<String>>(64);
-    tokio::spawn(async move {
-        let mut stdout_rest = String::new();
-        let mut stderr_rest = String::new();
-        while let Some(item) = chunks.next().await {
-            let chunk = match item {
-                Ok(chunk) => chunk,
-                Err(error) => {
-                    let _ = tx.send(Err(error)).await;
-                    return;
-                }
-            };
-            let rest = match chunk.stream {
-                StreamName::Stdout => &mut stdout_rest,
-                StreamName::Stderr => &mut stderr_rest,
-            };
-            if rest.len() + chunk.data.len() > CAPTURE_BYTES {
-                let _ = tx
-                    .send(Err(HermitboxError::local(
-                        "line_too_long",
-                        "Output line exceeds the bounded line buffer",
-                    )))
-                    .await;
-                return;
-            }
-            rest.push_str(&chunk.data);
-            while let Some(pos) = rest.find('\n') {
-                let line = rest[..pos].trim_end_matches('\r').to_owned();
-                rest.drain(..=pos);
-                if tx.send(Ok(line)).await.is_err() {
-                    return;
-                }
-            }
-        }
-        for leftover in [stdout_rest, stderr_rest] {
-            if !leftover.is_empty() && tx.send(Ok(leftover)).await.is_err() {
-                return;
-            }
-        }
-    });
-    Box::pin(ReceiverStream(rx))
 }

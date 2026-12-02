@@ -669,7 +669,7 @@ jobs:
       - if: needs.changes.outputs.rust == 'true'
         run: |
           cargo deny --locked check
-          cargo deny --locked --manifest-path sdk/rust/Cargo.toml check --config deny.toml
+          cargo deny --locked --manifest-path sdk/rust/Cargo.toml --config deny.toml check
 
   control:
     name: Control workspaces

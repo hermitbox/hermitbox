@@ -13,7 +13,7 @@ use crate::duration::DurationSpec;
 use crate::error::{HermitboxError, Result};
 use crate::generated::defaults::{CAPTURE_BYTES, GIT_PROXY_SOURCE, GUEST_FRAME_BYTES};
 use crate::generated::operations::Command;
-use crate::run::StreamName;
+use crate::stream::StreamName;
 
 pub(crate) struct GitBridge {
     pub(crate) host: String,

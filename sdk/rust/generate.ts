@@ -277,6 +277,17 @@ function sharedEnumName(values: string[]): string | undefined {
   return SHARED_ENUMS.find((entry) => entry.values.join('\0') === key)?.name
 }
 
+const REDACTED_FIELDS: Record<string, Set<string>> = {
+  MakeRequest: new Set(['secrets']),
+  MakeRequestMountCredentials: new Set([
+    'access_key_id',
+    'secret_access_key',
+    'session_token',
+  ]),
+  SandboxToken: new Set(['token']),
+  WebhookCreated: new Set(['secret']),
+}
+
 function schemaFingerprint(schema: JsonSchema): string {
   return JSON.stringify(schema)
 }
@@ -454,8 +465,9 @@ class RustEmitter {
       fields.push({ wire, rust: toSnake(wire), ty, optional, req: isRequired })
     }
     if (!eq) this.noEq.add(name)
+    const redacted = REDACTED_FIELDS[name]
     const derives = [
-      'Debug',
+      ...(redacted ? [] : ['Debug']),
       'Clone',
       'PartialEq',
       ...(eq ? ['Eq'] : []),
@@ -479,6 +491,35 @@ class RustEmitter {
       lines.push(`    pub ${field.rust}: ${field.ty},`)
     }
     lines.push('}')
+    if (redacted) {
+      lines.push('')
+      lines.push(`impl std::fmt::Debug for ${name} {`)
+      lines.push(
+        "    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {",
+      )
+      lines.push(`        f.debug_struct(${rustString(name)})`)
+      for (const field of fields) {
+        const label = field.rust.replace(/^r#/, '')
+        if (redacted.has(label)) {
+          if (field.ty.startsWith('Option<BTreeMap<')) {
+            lines.push(
+              `            .field(\n                ${rustString(label)},\n                &self.${field.rust}.as_ref().map(|m| m.keys().collect::<Vec<_>>()),\n            )`,
+            )
+          } else if (field.ty.startsWith('Option<')) {
+            lines.push(
+              `            .field(\n                ${rustString(label)},\n                &self.${field.rust}.as_ref().map(|_| "[redacted]"),\n            )`,
+            )
+          } else {
+            lines.push(`            .field(${rustString(label)}, &"[redacted]")`)
+          }
+        } else {
+          lines.push(`            .field(${rustString(label)}, &self.${field.rust})`)
+        }
+      }
+      lines.push('            .finish()')
+      lines.push('    }')
+      lines.push('}')
+    }
     this.items.set(name, lines.join('\n'))
   }
 

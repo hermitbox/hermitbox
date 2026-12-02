@@ -26,10 +26,10 @@ use crate::duration::DurationSpec;
 use crate::error::{HermitboxError, Result};
 use crate::generated::api::SandboxToken;
 use crate::generated::defaults::{
-    AGENT_VERSION, CAPTURE_BYTES, RUN_TIMEOUT_SECONDS, STDIN_BYTES, TOKEN_RENEW_BEFORE_SECONDS,
+    AGENT_VERSION, RUN_TIMEOUT_SECONDS, STDIN_BYTES, TOKEN_RENEW_BEFORE_SECONDS,
 };
 use crate::generated::operations::{AgentEvent, AgentExposed, AgentProcess, AgentResult, Command};
-use crate::run::{Chunk, StreamName};
+use crate::stream::{Chunk, chunks_from_events, lines_stream};
 use crate::trace::traced_request;
 use crate::transport::{
     BoxStream, ReceiverStream, Transport, check_response, encode_segment, install_crypto_provider,
@@ -639,196 +639,6 @@ fn is_token_fresh(token: &SandboxToken) -> bool {
     token.expires_at > now + TOKEN_RENEW_BEFORE_SECONDS as i64
 }
 
-/// Decoded output or exit event from an agent process or terminal stream.
-#[derive(Debug, Clone)]
-pub(crate) enum OutputEvent {
-    Chunk {
-        stream: StreamName,
-        data: String,
-        truncated: bool,
-    },
-    Exit(AgentResult),
-}
-
-/// Decode base64 `AgentEvent` frames into incremental UTF-8 chunks and the terminal exit result.
-pub(crate) fn decode_output(mut events: BoxStream<AgentEvent>) -> BoxStream<OutputEvent> {
-    let (tx, rx) = mpsc::channel::<Result<OutputEvent>>(64);
-    tokio::spawn(async move {
-        let mut stdout_buf = Utf8StreamDecoder::default();
-        let mut stderr_buf = Utf8StreamDecoder::default();
-        while let Some(item) = events.next().await {
-            let event = match item {
-                Ok(event) => event,
-                Err(error) => {
-                    let _ = tx.send(Err(error)).await;
-                    return;
-                }
-            };
-            match event {
-                AgentEvent::Output { bytes, stream } => {
-                    let stream_name = match stream.as_str() {
-                        "stdout" => StreamName::Stdout,
-                        "stderr" => StreamName::Stderr,
-                        _ => {
-                            let _ = tx
-                                .send(Err(HermitboxError::local(
-                                    "agent_protocol",
-                                    "Unknown output stream",
-                                )))
-                                .await;
-                            return;
-                        }
-                    };
-                    let decoded = match BASE64.decode(&bytes) {
-                        Ok(raw) => raw,
-                        Err(error) => {
-                            let _ = tx
-                                .send(Err(HermitboxError::local(
-                                    "agent_protocol",
-                                    format!("Invalid output base64: {error}"),
-                                )))
-                                .await;
-                            return;
-                        }
-                    };
-                    let decoder = match stream_name {
-                        StreamName::Stdout => &mut stdout_buf,
-                        StreamName::Stderr => &mut stderr_buf,
-                    };
-                    let text = decoder.push(&decoded);
-                    if !text.is_empty()
-                        && tx
-                            .send(Ok(OutputEvent::Chunk {
-                                stream: stream_name,
-                                data: text,
-                                truncated: false,
-                            }))
-                            .await
-                            .is_err()
-                    {
-                        return;
-                    }
-                }
-                AgentEvent::Truncated => {
-                    if tx
-                        .send(Ok(OutputEvent::Chunk {
-                            stream: StreamName::Stdout,
-                            data: String::new(),
-                            truncated: true,
-                        }))
-                        .await
-                        .is_err()
-                    {
-                        return;
-                    }
-                }
-                AgentEvent::Exit { result } => {
-                    let stdout_tail = stdout_buf.finish();
-                    if !stdout_tail.is_empty()
-                        && tx
-                            .send(Ok(OutputEvent::Chunk {
-                                stream: StreamName::Stdout,
-                                data: stdout_tail,
-                                truncated: false,
-                            }))
-                            .await
-                            .is_err()
-                    {
-                        return;
-                    }
-                    let stderr_tail = stderr_buf.finish();
-                    if !stderr_tail.is_empty()
-                        && tx
-                            .send(Ok(OutputEvent::Chunk {
-                                stream: StreamName::Stderr,
-                                data: stderr_tail,
-                                truncated: false,
-                            }))
-                            .await
-                            .is_err()
-                    {
-                        return;
-                    }
-                    if result.stdout_truncated
-                        && tx
-                            .send(Ok(OutputEvent::Chunk {
-                                stream: StreamName::Stdout,
-                                data: String::new(),
-                                truncated: true,
-                            }))
-                            .await
-                            .is_err()
-                    {
-                        return;
-                    }
-                    if result.stderr_truncated
-                        && tx
-                            .send(Ok(OutputEvent::Chunk {
-                                stream: StreamName::Stderr,
-                                data: String::new(),
-                                truncated: true,
-                            }))
-                            .await
-                            .is_err()
-                    {
-                        return;
-                    }
-                    let _ = tx.send(Ok(OutputEvent::Exit(result))).await;
-                    // Close at the protocol's exit event without waiting for an intermediary EOF.
-                    return;
-                }
-            }
-        }
-    });
-    Box::pin(ReceiverStream(rx))
-}
-
-#[derive(Default)]
-pub(crate) struct Utf8StreamDecoder {
-    pending: Vec<u8>,
-}
-
-impl Utf8StreamDecoder {
-    pub(crate) fn push(&mut self, bytes: &[u8]) -> String {
-        self.pending.extend_from_slice(bytes);
-        let mut out = String::new();
-        loop {
-            match std::str::from_utf8(&self.pending) {
-                Ok(valid) => {
-                    out.push_str(valid);
-                    self.pending.clear();
-                    break;
-                }
-                Err(error) => {
-                    let valid_up_to = error.valid_up_to();
-                    if valid_up_to > 0 {
-                        if let Ok(prefix) = std::str::from_utf8(&self.pending[..valid_up_to]) {
-                            out.push_str(prefix);
-                        }
-                        self.pending.drain(..valid_up_to);
-                    }
-                    if let Some(len) = error.error_len() {
-                        out.push('\u{FFFD}');
-                        self.pending.drain(..len);
-                    } else {
-                        break;
-                    }
-                }
-            }
-        }
-        out
-    }
-
-    pub(crate) fn finish(&mut self) -> String {
-        if self.pending.is_empty() {
-            return String::new();
-        }
-        let out = String::from_utf8_lossy(&self.pending).into_owned();
-        self.pending.clear();
-        out
-    }
-}
-
 /// Handle to a running or retained process inside a sandbox.
 #[derive(Debug, Clone)]
 pub struct Process {
@@ -1032,30 +842,8 @@ impl Process {
     /// Stream complete lines from stdout and stderr with bounded line buffering.
     pub async fn lines(&self) -> Result<BoxStream<String>> {
         let chunks = self.stream().await?;
-        Ok(crate::run::lines_stream(chunks))
+        Ok(lines_stream(chunks))
     }
-}
-
-pub(crate) fn chunks_from_events(events: BoxStream<AgentEvent>) -> BoxStream<Chunk> {
-    let mut decoded = decode_output(events);
-    let (tx, rx) = mpsc::channel::<Result<Chunk>>(64);
-    tokio::spawn(async move {
-        while let Some(item) = decoded.next().await {
-            match item {
-                Ok(OutputEvent::Chunk { stream, data, .. }) if !data.is_empty() => {
-                    if tx.send(Ok(Chunk { stream, data })).await.is_err() {
-                        return;
-                    }
-                }
-                Ok(_) => {}
-                Err(error) => {
-                    let _ = tx.send(Err(error)).await;
-                    return;
-                }
-            }
-        }
-    });
-    Box::pin(ReceiverStream(rx))
 }
 
 /// Interactive PTY terminal handle over an agent WebSocket.
@@ -1195,20 +983,5 @@ impl Terminal {
     pub async fn stream(&self) -> Result<BoxStream<Chunk>> {
         let events = self.events().await?;
         Ok(chunks_from_events(events))
-    }
-}
-
-/// Ensure bounded capture room for stdout/stderr accumulation.
-pub(crate) fn push_bounded(target: &mut String, data: &str, truncated: &mut bool) {
-    let remaining = CAPTURE_BYTES.saturating_sub(target.len());
-    if data.len() <= remaining {
-        target.push_str(data);
-    } else {
-        let mut cut = remaining;
-        while cut > 0 && !data.is_char_boundary(cut) {
-            cut -= 1;
-        }
-        target.push_str(&data[..cut]);
-        *truncated = true;
     }
 }

@@ -82,7 +82,7 @@ pub struct SandboxBackend {
     pub rootless: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SandboxToken {
     pub token: String,
     #[serde(rename = "expiresAt")]
@@ -94,6 +94,19 @@ pub struct SandboxToken {
     #[serde(rename = "maxExecSeconds")]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_exec_seconds: Option<u64>,
+}
+
+impl std::fmt::Debug for SandboxToken {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SandboxToken")
+            .field("token", &"[redacted]")
+            .field("expires_at", &self.expires_at)
+            .field("epoch", &self.epoch)
+            .field("url", &self.url)
+            .field("public_key", &self.public_key)
+            .field("max_exec_seconds", &self.max_exec_seconds)
+            .finish()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -563,7 +576,7 @@ pub struct Sandbox {
     pub expires_at: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct MakeRequestMountCredentials {
     #[serde(rename = "accessKeyId")]
     pub access_key_id: String,
@@ -576,6 +589,21 @@ pub struct MakeRequestMountCredentials {
     #[serde(rename = "sessionToken")]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session_token: Option<String>,
+}
+
+impl std::fmt::Debug for MakeRequestMountCredentials {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("MakeRequestMountCredentials")
+            .field("access_key_id", &"[redacted]")
+            .field("endpoint", &self.endpoint)
+            .field("region", &self.region)
+            .field("secret_access_key", &"[redacted]")
+            .field(
+                "session_token",
+                &self.session_token.as_ref().map(|_| "[redacted]"),
+            )
+            .finish()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -833,7 +861,7 @@ pub struct MakeRequestEgressAddresses {
     pub deny: Option<Vec<MakeRequestEgressAddressesAllowItem>>,
 }
 
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct MakeRequest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mounts: Option<Vec<MakeRequestMount>>,
@@ -901,6 +929,47 @@ pub struct MakeRequest {
     pub start: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub region: Option<String>,
+}
+
+impl std::fmt::Debug for MakeRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("MakeRequest")
+            .field("mounts", &self.mounts)
+            .field("image", &self.image)
+            .field("packages", &self.packages)
+            .field("snapshot", &self.snapshot)
+            .field("template", &self.template)
+            .field("services", &self.services)
+            .field("entrypoint", &self.entrypoint)
+            .field("resources", &self.resources)
+            .field("units", &self.units)
+            .field("storage", &self.storage)
+            .field("ports", &self.ports)
+            .field("spare_ports", &self.spare_ports)
+            .field("network", &self.network)
+            .field("env", &self.env)
+            .field(
+                "secrets",
+                &self.secrets.as_ref().map(|m| m.keys().collect::<Vec<_>>()),
+            )
+            .field("ttl", &self.ttl)
+            .field("idle", &self.idle)
+            .field("isolation", &self.isolation)
+            .field("require", &self.require)
+            .field("required_tools", &self.required_tools)
+            .field("restart", &self.restart)
+            .field("labels", &self.labels)
+            .field("name", &self.name)
+            .field("metadata", &self.metadata)
+            .field("workdir", &self.workdir)
+            .field("user", &self.user)
+            .field("auto_delete", &self.auto_delete)
+            .field("egress", &self.egress)
+            .field("egress_addresses", &self.egress_addresses)
+            .field("start", &self.start)
+            .field("region", &self.region)
+            .finish()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]

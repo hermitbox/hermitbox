@@ -9,16 +9,101 @@ use std::sync::Arc;
 
 use bytes::Bytes;
 use futures_util::StreamExt;
-use http::StatusCode;
+use http::{Method, StatusCode};
+use reqwest::Body;
 use sha2::{Digest, Sha256};
 
 use crate::error::{HermitboxError, Result};
 use crate::files::{Files, SyncResult};
 use crate::generated::defaults::{ARCHIVE_BYTES, ARCHIVE_ENTRIES};
-use crate::transport::ByteStream;
+use crate::transport::{ByteStream, encode_query};
 
 /// Progress callback invoked with `(transferred_bytes, optional_total_bytes)`.
 pub type ProgressCallback = Arc<dyn Fn(u64, Option<u64>) + Send + Sync>;
+
+impl Files {
+    /// Upload one regular local file to `remote`, refusing symlinks.
+    pub async fn upload(
+        &self,
+        local_path: impl AsRef<Path>,
+        remote: &str,
+        on_progress: Option<ProgressCallback>,
+    ) -> Result<()> {
+        upload(self, local_path.as_ref(), remote, on_progress).await
+    }
+
+    /// Download `remote` to a local regular file, refusing symlinks.
+    pub async fn download(
+        &self,
+        remote: &str,
+        local_path: impl AsRef<Path>,
+        on_progress: Option<ProgressCallback>,
+    ) -> Result<()> {
+        download(self, remote, local_path.as_ref(), on_progress).await
+    }
+
+    /// Stream a local directory to `remote` as a bounded tar archive, refusing links.
+    pub async fn upload_dir(
+        &self,
+        local_dir: impl AsRef<Path>,
+        remote: &str,
+        on_progress: Option<ProgressCallback>,
+    ) -> Result<()> {
+        self.agent().require_version().await?;
+        let url = format!(
+            "/_hermitbox/files/archive?{}",
+            encode_query([("path", remote)])
+        );
+        let agent = self.agent().clone();
+        upload_dir(
+            local_dir.as_ref(),
+            move |stream| async move {
+                let _ = agent
+                    .raw(
+                        &url,
+                        Method::PUT,
+                        Some(Body::wrap_stream(stream)),
+                        Vec::new(),
+                        None,
+                    )
+                    .await?;
+                Ok(())
+            },
+            on_progress,
+        )
+        .await
+    }
+
+    /// Download `remote` directory to `local_dir`, refusing symlinks and path traversal.
+    pub async fn download_dir(
+        &self,
+        remote: &str,
+        local_dir: impl AsRef<Path>,
+        on_progress: Option<ProgressCallback>,
+    ) -> Result<()> {
+        if !self.is_running().await {
+            return download_tree(self, remote, local_dir.as_ref(), on_progress).await;
+        }
+        self.agent().require_version().await?;
+        let url = format!(
+            "/_hermitbox/files/archive?{}",
+            encode_query([("path", remote)])
+        );
+        let response = self
+            .agent()
+            .raw(&url, Method::GET, None, Vec::new(), None)
+            .await?;
+        let stream: ByteStream = Box::pin(response.bytes_stream().map(|item| {
+            item.map_err(|error| HermitboxError::local("file_interrupted", error.to_string()))
+        }));
+        download_dir(stream, local_dir.as_ref(), on_progress).await
+    }
+
+    /// Upsert changed regular files from `local_dir` into `remote_dir` by SHA-256 without deleting.
+    pub async fn sync(&self, local_dir: impl AsRef<Path>, remote_dir: &str) -> Result<SyncResult> {
+        sync(self, local_dir.as_ref(), remote_dir).await
+    }
+}
 
 struct LocalEntry {
     relative: String,
@@ -188,59 +273,169 @@ mod safe_fs {
 
 #[cfg(not(unix))]
 mod safe_fs {
-    use std::fs::{File, OpenOptions};
-    use std::path::Path;
+    use std::fs::{File, Metadata, OpenOptions};
+    use std::io::ErrorKind;
+    use std::path::{Component, Path, PathBuf};
 
     use crate::error::{HermitboxError, Result};
 
-    pub(super) fn open_dir_nofollow(path: &Path, create: bool) -> Result<()> {
-        if create {
-            std::fs::create_dir_all(path)
-                .map_err(|error| HermitboxError::local("local_fs", error.to_string()))?;
+    // Win32 CreateFileW flag from Microsoft FileAPI.h documentation.
+    #[cfg(windows)]
+    const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+    // Win32 file attribute constant from Microsoft winnt.h documentation.
+    #[cfg(windows)]
+    const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0000_0400;
+
+    fn is_link_or_reparse(meta: &Metadata) -> bool {
+        if meta.file_type().is_symlink() {
+            return true;
         }
-        let meta = std::fs::symlink_metadata(path)
-            .map_err(|error| HermitboxError::local("local_fs", error.to_string()))?;
-        if meta.file_type().is_symlink() || !meta.is_dir() {
-            return Err(HermitboxError::local(
-                "unsafe_path",
-                "Local transfers refuse symlinks and non-directory parents",
-            ));
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::MetadataExt;
+            if meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+                return true;
+            }
         }
-        Ok(())
+        false
+    }
+
+    fn verify_dir_component(current: &Path, create: bool) -> Result<()> {
+        match std::fs::symlink_metadata(current) {
+            Ok(meta) => {
+                if is_link_or_reparse(&meta) || !meta.is_dir() {
+                    return Err(HermitboxError::local(
+                        "unsafe_path",
+                        "Local transfers refuse symlinks and non-directory parents",
+                    ));
+                }
+                Ok(())
+            }
+            Err(error) if error.kind() == ErrorKind::NotFound && create => {
+                match std::fs::create_dir(current) {
+                    Ok(()) => {}
+                    Err(create_err) if create_err.kind() == ErrorKind::AlreadyExists => {}
+                    Err(create_err) => {
+                        return Err(HermitboxError::local("local_fs", create_err.to_string()));
+                    }
+                }
+                let meta = std::fs::symlink_metadata(current)
+                    .map_err(|err| HermitboxError::local("local_fs", err.to_string()))?;
+                if is_link_or_reparse(&meta) || !meta.is_dir() {
+                    return Err(HermitboxError::local(
+                        "unsafe_path",
+                        "Local transfers refuse symlinks and non-directory parents",
+                    ));
+                }
+                Ok(())
+            }
+            Err(error) => Err(HermitboxError::local("local_fs", error.to_string())),
+        }
+    }
+
+    pub(super) fn open_dir_nofollow(path: &Path, create: bool) -> Result<PathBuf> {
+        let resolved = if path.is_absolute() {
+            path.to_path_buf()
+        } else {
+            std::env::current_dir()
+                .map_err(|error| HermitboxError::local("local_fs", error.to_string()))?
+                .join(path)
+        };
+        let mut current = PathBuf::new();
+        for component in resolved.components() {
+            match component {
+                Component::Prefix(prefix) => current.push(prefix.as_os_str()),
+                Component::RootDir => current.push(Component::RootDir.as_os_str()),
+                Component::CurDir => {}
+                Component::ParentDir => {
+                    return Err(HermitboxError::local(
+                        "unsafe_path",
+                        "Local transfers refuse parent traversal",
+                    ));
+                }
+                Component::Normal(part) => {
+                    current.push(part);
+                    verify_dir_component(&current, create)?;
+                }
+            }
+        }
+        Ok(current)
     }
 
     pub(super) fn open_input_file(path: &Path) -> Result<(File, u64)> {
-        let meta = std::fs::symlink_metadata(path)
+        let parent_path = path.parent().unwrap_or_else(|| Path::new("."));
+        let name = path
+            .file_name()
+            .ok_or_else(|| HermitboxError::local("unsafe_path", "Expected a regular file path"))?;
+        let parent = open_dir_nofollow(parent_path, false)?;
+        let target = parent.join(name);
+        let leaf_meta = std::fs::symlink_metadata(&target)
             .map_err(|error| HermitboxError::local("local_fs", error.to_string()))?;
-        if meta.file_type().is_symlink() || !meta.is_file() {
+        if is_link_or_reparse(&leaf_meta) || !leaf_meta.is_file() {
             return Err(HermitboxError::local(
                 "unsafe_path",
                 "Expected a regular file",
             ));
         }
-        let file = File::open(path)
+        let mut opts = OpenOptions::new();
+        opts.read(true);
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            opts.custom_flags(FILE_FLAG_OPEN_REPARSE_POINT);
+        }
+        let file = opts
+            .open(&target)
             .map_err(|error| HermitboxError::local("local_fs", error.to_string()))?;
+        let meta = file
+            .metadata()
+            .map_err(|error| HermitboxError::local("local_fs", error.to_string()))?;
+        if is_link_or_reparse(&meta) || !meta.is_file() {
+            return Err(HermitboxError::local(
+                "unsafe_path",
+                "Expected a regular file",
+            ));
+        }
         Ok((file, meta.len()))
     }
 
     pub(super) fn open_output_file(path: &Path) -> Result<File> {
-        if let Some(parent) = path.parent() {
-            open_dir_nofollow(parent, true)?;
-        }
-        if let Ok(meta) = std::fs::symlink_metadata(path)
-            && (meta.file_type().is_symlink() || !meta.is_file())
+        let parent_path = path.parent().unwrap_or_else(|| Path::new("."));
+        let name = path
+            .file_name()
+            .ok_or_else(|| HermitboxError::local("unsafe_path", "Expected a regular file path"))?;
+        let parent = open_dir_nofollow(parent_path, true)?;
+        let target = parent.join(name);
+        if let Ok(meta) = std::fs::symlink_metadata(&target)
+            && (is_link_or_reparse(&meta) || !meta.is_file())
         {
             return Err(HermitboxError::local(
                 "unsafe_path",
                 "Expected a regular file",
             ));
         }
-        OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .open(path)
-            .map_err(|error| HermitboxError::local("local_fs", error.to_string()))
+        let mut opts = OpenOptions::new();
+        opts.write(true).create(true);
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            opts.custom_flags(FILE_FLAG_OPEN_REPARSE_POINT);
+        }
+        let file = opts
+            .open(&target)
+            .map_err(|error| HermitboxError::local("local_fs", error.to_string()))?;
+        let meta = file
+            .metadata()
+            .map_err(|error| HermitboxError::local("local_fs", error.to_string()))?;
+        if is_link_or_reparse(&meta) || !meta.is_file() {
+            return Err(HermitboxError::local(
+                "unsafe_path",
+                "Expected a regular file",
+            ));
+        }
+        file.set_len(0)
+            .map_err(|error| HermitboxError::local("local_fs", error.to_string()))?;
+        Ok(file)
     }
 
     pub(super) fn set_file_mode(_file: &File, _mode: u32) -> Result<()> {
@@ -251,12 +446,13 @@ mod safe_fs {
         Ok(())
     }
 
-    pub(super) fn entry_mode(meta: &std::fs::Metadata) -> u32 {
+    pub(super) fn entry_mode(meta: &Metadata) -> u32 {
         if meta.is_dir() { 0o755 } else { 0o644 }
     }
 
     pub(super) fn ensure_dir_no_symlink(path: &Path) -> Result<()> {
-        open_dir_nofollow(path, false)
+        let _ = open_dir_nofollow(path, false)?;
+        Ok(())
     }
 }
 

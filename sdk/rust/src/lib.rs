@@ -7,9 +7,10 @@
 //!
 //! Parts (`src/`): `error.rs` owns `HermitboxError`; `duration.rs` parses contract durations;
 //! `client_config.rs` reads saved installer credentials; `trace.rs` propagates W3C trace context;
-//! `transport.rs` owns private HTTP and NDJSON streaming; `agent.rs` owns agent tokens, processes
-//! and terminals; `run.rs` owns eager command observation; `handles.rs` owns sandbox and snapshot
-//! handles; `files.rs` and `local_files.rs` own binary and disk file transfers; `git.rs` and
+//! `transport.rs` owns private HTTP and NDJSON streaming; `stream.rs` owns UTF-8 output decoding,
+//! chunk framing and bounded capture; `agent.rs` owns agent tokens, processes and terminals;
+//! `run.rs` owns eager command observation; `handles.rs` owns sandbox and snapshot handles;
+//! `files.rs` and `local_files.rs` own binary and disk file transfers; `git.rs` and
 //! `git_proxy.rs` own Git operations; `shell.rs` owns persistent shells; `kernels.rs` owns
 //! language kernels; `tools.rs` owns browser, desktop, SSH and mounts; `template.rs` owns local
 //! template builds; `webhook.rs` owns webhook handles; `logs.rs` owns log decoding; `generated.rs`
@@ -29,6 +30,7 @@ mod local_files;
 mod logs;
 mod run;
 mod shell;
+mod stream;
 mod template;
 mod tools;
 mod trace;
@@ -84,8 +86,9 @@ pub use crate::kernels::{
 };
 pub use crate::local_files::ProgressCallback;
 pub use crate::logs::{LogRecord, LogsOptions, decode_log_frames};
-pub use crate::run::{Chunk, CommandStream, RunOptions, RunResult, StreamName};
+pub use crate::run::{CommandStream, RunOptions, RunResult};
 pub use crate::shell::{Shell, ShellOptions};
+pub use crate::stream::{Chunk, StreamName};
 pub use crate::template::{Template, TemplateOptions, TemplatePreviewSpec, TemplateView};
 pub use crate::tools::{Browser, Desktop, Ssh, SshAccess};
 pub use crate::transport::{BoxStream, ByteStream, ndjson_from_bytes, ndjson_stream};

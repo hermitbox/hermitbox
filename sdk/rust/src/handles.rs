@@ -44,7 +44,7 @@ use crate::transport::{
 
 /// Options for creating a sandbox (`Hermitbox::create_sandbox`) or forking a snapshot
 /// (`Snapshot::fork_with`).
-#[derive(Debug, Clone, Default)]
+#[derive(Clone, Default)]
 pub struct SandboxOptions {
     pub make: MakeRequest,
     pub idle: Option<DurationSpec>,
@@ -54,6 +54,21 @@ pub struct SandboxOptions {
     pub token: Option<String>,
     pub wake: Option<bool>,
     pub idempotency_key: Option<String>,
+}
+
+impl std::fmt::Debug for SandboxOptions {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SandboxOptions")
+            .field("make", &self.make)
+            .field("idle", &self.idle)
+            .field("ttl", &self.ttl)
+            .field("repo", &self.repo)
+            .field("branch", &self.branch)
+            .field("token", &self.token.as_ref().map(|_| "[redacted]"))
+            .field("wake", &self.wake)
+            .field("idempotency_key", &self.idempotency_key)
+            .finish()
+    }
 }
 
 impl SandboxOptions {

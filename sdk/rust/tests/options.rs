@@ -126,7 +126,7 @@ fn saved_file_reads_owner_only_and_refuses_loose_or_symlinked_files() {
 }
 
 #[test]
-fn debug_output_never_prints_api_key() {
+fn debug_output_never_prints_secrets_or_tokens() {
     let opts = HermitboxOptions::new()
         .url("https://sandboxes.example.com")
         .key("hermitbox_super_secret");
@@ -135,4 +135,56 @@ fn debug_output_never_prints_api_key() {
     let client =
         Hermitbox::connect("https://sandboxes.example.com", "hermitbox_super_secret").expect("ok");
     assert!(!format!("{client:?}").contains("hermitbox_super_secret"));
+
+    let sandbox_opts = hermitbox::SandboxOptions::new()
+        .repo("https://example.com/org/repo.git")
+        .token("git_pat_top_secret")
+        .secret("OPENAI_API_KEY", "sk_live_secret_value");
+    let sandbox_debug = format!("{sandbox_opts:?}");
+    assert!(!sandbox_debug.contains("git_pat_top_secret"));
+    assert!(!sandbox_debug.contains("sk_live_secret_value"));
+    assert!(sandbox_debug.contains("[redacted]"));
+
+    let clone_opts = hermitbox::GitCloneOptions::new().token("clone_secret_token");
+    assert!(!format!("{clone_opts:?}").contains("clone_secret_token"));
+    assert!(format!("{clone_opts:?}").contains("[redacted]"));
+
+    let push_opts = hermitbox::GitPushOptions {
+        token: Some("push_secret_token".to_owned()),
+        ..Default::default()
+    };
+    assert!(!format!("{push_opts:?}").contains("push_secret_token"));
+    assert!(format!("{push_opts:?}").contains("[redacted]"));
+
+    let mount_creds: hermitbox::generated::api::MakeRequestMountCredentials =
+        serde_json::from_value(json!({
+            "accessKeyId": "AKIA_SECRET_KEY",
+            "secretAccessKey": "AWS_SECRET_ACCESS_KEY",
+            "sessionToken": "AWS_SESSION_TOKEN"
+        }))
+        .expect("mount credentials");
+    let creds_debug = format!("{mount_creds:?}");
+    assert!(!creds_debug.contains("AKIA_SECRET_KEY"));
+    assert!(!creds_debug.contains("AWS_SECRET_ACCESS_KEY"));
+    assert!(!creds_debug.contains("AWS_SESSION_TOKEN"));
+
+    let sandbox_token: hermitbox::SandboxToken = serde_json::from_value(json!({
+        "epoch": 1,
+        "expiresAt": 123456,
+        "publicKey": "pub",
+        "token": "capability_bearer_secret",
+        "url": "https://agent.example.com"
+    }))
+    .expect("sandbox token");
+    assert!(!format!("{sandbox_token:?}").contains("capability_bearer_secret"));
+
+    let webhook: hermitbox::WebhookCreated = serde_json::from_value(json!({
+        "createdAt": "2026-01-01T00:00:00Z",
+        "id": "whk_1",
+        "kinds": ["woken"],
+        "secret": "whsec_signing_secret",
+        "url": "https://hooks.example.com/hermitbox"
+    }))
+    .expect("webhook created");
+    assert!(!format!("{webhook:?}").contains("whsec_signing_secret"));
 }

@@ -184,3 +184,138 @@ async fn stream_starts_before_result_is_awaited() {
     assert_eq!(completed.code, Some(0));
     assert_eq!(starts.load(Ordering::SeqCst), 1);
 }
+
+#[tokio::test]
+async fn stream_overflow_preserved_when_chunk_channel_fills() {
+    use futures_util::StreamExt;
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let addr = listener.local_addr().expect("addr");
+    let origin = format!("http://{addr}");
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .expect("clock")
+        .as_secs() as i64;
+
+    let app = Router::new()
+        .route(
+            "/v1/sandboxes",
+            post({
+                let origin = origin.clone();
+                move || {
+                    let origin = origin.clone();
+                    async move {
+                        Json(json!({
+                            "id": "overflow",
+                            "project": "prj_1",
+                            "isolation": "container",
+                            "state": "running",
+                            "node": "node_1",
+                            "epoch": 1,
+                            "agent": { "url": origin },
+                            "files": true,
+                            "endpoints": [],
+                            "usage": {},
+                            "issues": [],
+                            "createdAt": "2026-01-01T00:00:00Z",
+                            "updatedAt": "2026-01-01T00:00:00Z",
+                            "expiresAt": null
+                        }))
+                    }
+                }
+            }),
+        )
+        .route(
+            "/v1/sandboxes/{id}/token",
+            post({
+                let origin = origin.clone();
+                move || {
+                    let origin = origin.clone();
+                    async move {
+                        Json(json!({
+                            "token": "owned-fixture",
+                            "expiresAt": now + 60,
+                            "epoch": 1,
+                            "publicKey": "fixture",
+                            "url": origin
+                        }))
+                    }
+                }
+            }),
+        )
+        .route(
+            "/_hermitbox/processes",
+            post(|| async {
+                Json(json!({
+                    "id": "burst",
+                    "pid": 42,
+                    "running": true,
+                    "result": null
+                }))
+            }),
+        )
+        .route(
+            "/_hermitbox/processes/{id}/output",
+            get(|| async {
+                let mut body = String::new();
+                let encoded = BASE64.encode(b"x\n");
+                for _ in 0..1200 {
+                    body.push_str(&format!(
+                        "{{\"type\":\"output\",\"stream\":\"stdout\",\"bytes\":\"{encoded}\"}}\n"
+                    ));
+                }
+                body.push_str(
+                    "{\"type\":\"exit\",\"result\":{\"code\":0,\"timedOut\":false,\"killed\":false,\"durationMs\":1,\"stdoutTruncated\":false,\"stderrTruncated\":false}}\n",
+                );
+                body
+            }),
+        );
+
+    tokio::spawn(async move { axum::serve(listener, app).await.expect("serve") });
+
+    let sdk = Hermitbox::connect(origin, "project-fixture").expect("sdk");
+    let sandbox = sdk
+        .create_sandbox(SandboxOptions::new().image("owned-fixture"))
+        .await
+        .expect("sandbox");
+
+    // Let the producer finish before polling the chunk stream so all 1,024 slots fill up.
+    let mut stream = sandbox.stream("burst");
+    let result = stream.result().await.expect("result succeeds on overflow");
+    assert_eq!(result.code, Some(0));
+
+    let mut saw_overflow = false;
+    while let Some(item) = stream.next().await {
+        if let Err(err) = item {
+            assert_eq!(err.code, "stream_overflow");
+            saw_overflow = true;
+            break;
+        }
+    }
+    assert!(
+        saw_overflow,
+        "expected stream_overflow after draining full channel"
+    );
+
+    // Verify the same overflow surfaces through lines() too.
+    let mut line_stream = sandbox.stream("burst");
+    let line_result = line_stream
+        .result()
+        .await
+        .expect("result succeeds on lines overflow");
+    assert_eq!(line_result.code, Some(0));
+
+    let mut lines = line_stream.lines().expect("lines");
+    let mut saw_lines_overflow = false;
+    while let Some(item) = lines.next().await {
+        if let Err(err) = item {
+            assert_eq!(err.code, "stream_overflow");
+            saw_lines_overflow = true;
+            break;
+        }
+    }
+    assert!(
+        saw_lines_overflow,
+        "expected stream_overflow from lines() after draining full channel"
+    );
+}
