@@ -48,13 +48,20 @@ pub(super) fn input(name: &str) -> PathBuf {
 }
 /// A free port below Linux's default ephemeral range (ip(7), ip_local_port_range 32768-60999), so
 /// a helper's own ephemeral listener can't take it between this choice and the forwarder's bind.
+/// A port is free when its spec is written but bound only when its VM starts, so two specs written
+/// before either starts could draw the same one: no port is handed out twice in this process.
 fn agent_port() -> u16 {
     const BELOW_EPHEMERAL: std::ops::Range<u16> = 20_000..32_768;
+    static HANDED_OUT: std::sync::Mutex<Vec<u16>> = std::sync::Mutex::new(Vec::new());
+    let mut handed_out = HANDED_OUT.lock().unwrap();
     loop {
         let candidate = BELOW_EPHEMERAL.start
             + (uuid::Uuid::new_v4().as_u128()
                 % u128::from(BELOW_EPHEMERAL.end - BELOW_EPHEMERAL.start)) as u16;
-        if TcpListener::bind((Ipv4Addr::LOCALHOST, candidate)).is_ok() {
+        if !handed_out.contains(&candidate)
+            && TcpListener::bind((Ipv4Addr::LOCALHOST, candidate)).is_ok()
+        {
+            handed_out.push(candidate);
             return candidate;
         }
     }
