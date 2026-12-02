@@ -5,7 +5,6 @@ use std::collections::{HashMap, VecDeque};
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64;
-use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
@@ -242,7 +241,7 @@ pub fn decode_log_frames(
     let (tx, rx) = mpsc::channel::<Result<LogRecord>>(64);
     tokio::spawn(async move {
         let mut state = DecoderState::new(since_ms);
-        while let Some(item) = frames.next().await {
+        while let Some(item) = crate::transport::next_or_closed(&mut frames, &tx).await {
             let frame = match item {
                 Ok(frame) => frame,
                 Err(error) => {
@@ -349,6 +348,8 @@ fn format_millis(millis: i64) -> String {
 
 #[cfg(test)]
 mod tests {
+    use futures_util::StreamExt;
+
     use super::*;
 
     #[tokio::test]

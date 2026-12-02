@@ -4,14 +4,13 @@
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64;
-use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc;
 
 use crate::error::{HermitboxError, Result};
 use crate::generated::defaults::CAPTURE_BYTES;
 use crate::generated::operations::{AgentEvent, AgentResult};
-use crate::transport::{BoxStream, ReceiverStream};
+use crate::transport::{BoxStream, ReceiverStream, next_or_closed};
 
 /// Stream channel for decoded command output chunks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -45,7 +44,7 @@ pub(crate) fn decode_output(mut events: BoxStream<AgentEvent>) -> BoxStream<Outp
     tokio::spawn(async move {
         let mut stdout_buf = Utf8StreamDecoder::default();
         let mut stderr_buf = Utf8StreamDecoder::default();
-        while let Some(item) = events.next().await {
+        while let Some(item) = next_or_closed(&mut events, &tx).await {
             let event = match item {
                 Ok(event) => event,
                 Err(error) => {
@@ -177,7 +176,7 @@ pub(crate) fn chunks_from_events(events: BoxStream<AgentEvent>) -> BoxStream<Chu
     let mut decoded = decode_output(events);
     let (tx, rx) = mpsc::channel::<Result<Chunk>>(64);
     tokio::spawn(async move {
-        while let Some(item) = decoded.next().await {
+        while let Some(item) = next_or_closed(&mut decoded, &tx).await {
             match item {
                 Ok(OutputEvent::Chunk { stream, data, .. }) if !data.is_empty() => {
                     if tx.send(Ok(Chunk { stream, data })).await.is_err() {
@@ -201,7 +200,7 @@ pub(crate) fn lines_stream(mut chunks: BoxStream<Chunk>) -> BoxStream<String> {
     tokio::spawn(async move {
         let mut stdout_rest = String::new();
         let mut stderr_rest = String::new();
-        while let Some(item) = chunks.next().await {
+        while let Some(item) = next_or_closed(&mut chunks, &tx).await {
             let chunk = match item {
                 Ok(chunk) => chunk,
                 Err(error) => {

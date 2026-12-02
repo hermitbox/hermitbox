@@ -920,7 +920,7 @@ impl Terminal {
             let _ = writer.close().await;
         });
         tokio::spawn(async move {
-            while let Some(frame) = reader.next().await {
+            while let Some(frame) = crate::transport::next_or_closed(&mut reader, &in_tx).await {
                 match frame {
                     Ok(Message::Text(text)) => match serde_json::from_str::<AgentEvent>(&text) {
                         Ok(event) => {

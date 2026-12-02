@@ -554,24 +554,46 @@ pub(crate) async fn upload(
     remote: &str,
     on_progress: Option<ProgressCallback>,
 ) -> Result<()> {
-    let (mut file, total) = safe_fs::open_input_file(local)?;
-    let mut data = Vec::with_capacity(total.min(1024 * 1024) as usize);
-    let mut chunk = [0u8; 32 * 1024];
-    let mut sent = 0u64;
-    loop {
-        let read = file
-            .read(&mut chunk)
-            .map_err(|error| HermitboxError::local("local_fs", error.to_string()))?;
-        if read == 0 {
-            break;
+    let (file, total) = safe_fs::open_input_file(local)?;
+    let stream = file_byte_stream(file, total, on_progress);
+    files
+        .write(remote, crate::files::FileData::Stream(stream))
+        .await
+}
+
+fn file_byte_stream(
+    mut file: std::fs::File,
+    total: u64,
+    on_progress: Option<ProgressCallback>,
+) -> ByteStream {
+    let (tx, rx) = tokio::sync::mpsc::channel::<Result<Bytes>>(4);
+    tokio::task::spawn_blocking(move || {
+        let mut chunk = [0u8; 32 * 1024];
+        let mut sent = 0u64;
+        loop {
+            match file.read(&mut chunk) {
+                Ok(0) => break,
+                Ok(read) => {
+                    sent += read as u64;
+                    if tx
+                        .blocking_send(Ok(Bytes::copy_from_slice(&chunk[..read])))
+                        .is_err()
+                    {
+                        return;
+                    }
+                    if let Some(cb) = &on_progress {
+                        cb(sent, Some(total));
+                    }
+                }
+                Err(error) => {
+                    let _ =
+                        tx.blocking_send(Err(HermitboxError::local("local_fs", error.to_string())));
+                    return;
+                }
+            }
         }
-        data.extend_from_slice(&chunk[..read]);
-        sent += read as u64;
-        if let Some(cb) = &on_progress {
-            cb(sent, Some(total));
-        }
-    }
-    files.write(remote, data).await
+    });
+    Box::pin(crate::transport::ReceiverStream(rx))
 }
 
 pub(crate) async fn download(

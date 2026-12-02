@@ -379,7 +379,7 @@ impl Files {
         let (_, mut reader) = socket.split();
         let (tx, rx) = mpsc::channel::<Result<Value>>(128);
         tokio::spawn(async move {
-            while let Some(frame) = reader.next().await {
+            while let Some(frame) = crate::transport::next_or_closed(&mut reader, &tx).await {
                 match frame {
                     Ok(Message::Text(text)) => match serde_json::from_str::<Value>(&text) {
                         Ok(value) => {

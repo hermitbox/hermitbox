@@ -40,6 +40,21 @@ const UNSET_TRACE_ENV: &[&str] = &[
     "GIT_TRACE2_EVENT_BRIEF",
     "GIT_CONFIG_PARAMETERS",
     "GIT_SSL_NO_VERIFY",
+    "GIT_SSL_CAINFO",
+    "GIT_SSL_CAPATH",
+    "GIT_SSL_CERT",
+    "GIT_SSL_KEY",
+    "GIT_SSL_BACKEND",
+    "GIT_HTTP_PROXY_AUTHMETHOD",
+    "GIT_HTTP_USER_AGENT",
+    "HTTP_PROXY",
+    "HTTPS_PROXY",
+    "ALL_PROXY",
+    "NO_PROXY",
+    "http_proxy",
+    "https_proxy",
+    "all_proxy",
+    "no_proxy",
 ];
 
 /// Parsed Git output paired with the underlying bounded `RunResult`.
@@ -225,12 +240,16 @@ impl Git {
         });
 
         let mut credential_host = String::new();
+        let mut effective_remote: Option<String> = None;
         if let Some(token) = options.token {
             if token.contains('\r') || token.contains('\n') || token.contains('\0') {
                 return Err(HermitboxError::local(
                     "invalid_git_token",
                     "Git token must be a single line",
                 ));
+            }
+            if !options.root {
+                self.verify_repo_transport_config(timeout.clone()).await?;
             }
             let remote = match options.credential_url {
                 Some(url) => url.to_owned(),
@@ -257,10 +276,11 @@ impl Git {
                 Some(port) => format!("{}:{port}", parsed.host_str().unwrap_or("")),
                 None => parsed.host_str().unwrap_or("").to_owned(),
             };
+            effective_remote = Some(remote);
         }
 
         let bridge = if self.isolation().await == Isolation::Wasm && is_network {
-            let remote = match options.credential_url {
+            let remote = match effective_remote.as_deref().or(options.credential_url) {
                 Some(url) => url.to_owned(),
                 None => self.origin_url(timeout.clone()).await?,
             };
@@ -292,17 +312,12 @@ impl Git {
         if let Some(active) = &bridge {
             argv.extend(active.args.iter().cloned());
         }
-        for flag in [
-            "credential.helper=",
-            "http.followRedirects=false",
-            "core.hooksPath=/dev/null",
-            "core.fsmonitor=false",
-            "maintenance.auto=false",
-            "gc.auto=0",
-        ] {
-            argv.push("-c".to_owned());
-            argv.push(flag.to_owned());
-        }
+        push_transport_overrides(
+            &mut argv,
+            effective_remote.as_deref(),
+            options.token.is_some(),
+            bridge.is_some(),
+        );
         if !options.root {
             argv.push("-C".to_owned());
             argv.push(self.repo_path.read().await.clone());
@@ -368,6 +383,38 @@ impl Git {
             ));
         }
         Ok(raw)
+    }
+
+    async fn verify_repo_transport_config(&self, timeout: DurationSpec) -> Result<()> {
+        let raw = Box::pin(self.call(
+            vec![
+                "config".to_owned(),
+                "--local".to_owned(),
+                "--includes".to_owned(),
+                "--list".to_owned(),
+                "--name-only".to_owned(),
+            ],
+            CallOptions {
+                token: None,
+                env: BTreeMap::new(),
+                root: false,
+                timeout: Some(timeout),
+                credential_url: None,
+            },
+        ))
+        .await?;
+        for line in raw.stdout.lines() {
+            let key = line.trim();
+            if is_unsafe_repo_config_key(key) {
+                return Err(HermitboxError::local(
+                    "unsafe_git_config",
+                    format!(
+                        "Refusing authenticated Git operation with repository transport setting: {key}"
+                    ),
+                ));
+            }
+        }
+        Ok(())
     }
 
     async fn origin_url(&self, timeout: DurationSpec) -> Result<String> {
@@ -757,5 +804,136 @@ impl Git {
             value: entries,
             raw,
         })
+    }
+}
+
+const HTTP_TRANSPORT_OVERRIDES: &[(&str, &str)] = &[
+    ("followRedirects", "false"),
+    ("sslVerify", "true"),
+    ("proxy", ""),
+    ("sslCAInfo", ""),
+    ("sslCAPath", ""),
+    ("sslCert", ""),
+    ("sslKey", ""),
+    ("pinnedPubkey", ""),
+    ("extraHeader", ""),
+    ("cookieFile", ""),
+];
+
+fn push_transport_overrides(
+    argv: &mut Vec<String>,
+    remote_url: Option<&str>,
+    authenticated: bool,
+    allow_http_bridge: bool,
+) {
+    for flag in [
+        "credential.helper=",
+        "remote.origin.proxy=",
+        "core.hooksPath=/dev/null",
+        "core.fsmonitor=false",
+        "maintenance.auto=false",
+        "gc.auto=0",
+    ] {
+        argv.push("-c".to_owned());
+        argv.push(flag.to_owned());
+    }
+    for (key, value) in HTTP_TRANSPORT_OVERRIDES {
+        argv.push("-c".to_owned());
+        argv.push(format!("http.{key}={value}"));
+    }
+    if let Some(url) = remote_url {
+        for (key, value) in HTTP_TRANSPORT_OVERRIDES {
+            argv.push("-c".to_owned());
+            argv.push(format!("http.{url}.{key}={value}"));
+        }
+        argv.push("-c".to_owned());
+        argv.push(format!("credential.{url}.helper="));
+    }
+    if authenticated {
+        argv.push("-c".to_owned());
+        argv.push("protocol.allow=never".to_owned());
+        argv.push("-c".to_owned());
+        argv.push("protocol.https.allow=always".to_owned());
+        if allow_http_bridge {
+            argv.push("-c".to_owned());
+            argv.push("protocol.http.allow=always".to_owned());
+        }
+    }
+}
+
+fn is_unsafe_repo_config_key(key: &str) -> bool {
+    let lower = key.to_ascii_lowercase();
+    if lower.starts_with("http.")
+        || lower.starts_with("url.")
+        || lower.starts_with("credential.")
+        || lower.starts_with("protocol.")
+        || lower.starts_with("include.")
+        || lower.starts_with("includeif.")
+        || lower == "core.gitproxy"
+        || lower == "core.sshcommand"
+    {
+        return true;
+    }
+    if let Some(rest) = lower.strip_prefix("remote.") {
+        return rest.ends_with(".proxy")
+            || rest.ends_with(".pushurl")
+            || rest.ends_with(".receivepack")
+            || rest.ends_with(".uploadpack");
+    }
+    false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unsafe_repo_config_keys_are_refused() {
+        for bad in [
+            "http.proxy",
+            "http.sslVerify",
+            "http.https://github.com/org/repo.git.sslCAInfo",
+            "url.http://attacker.invalid/.insteadOf",
+            "credential.helper",
+            "credential.https://github.com.helper",
+            "protocol.ext.allow",
+            "remote.origin.proxy",
+            "remote.origin.pushurl",
+            "include.path",
+            "includeIf.gitdir:/tmp/.path",
+            "core.sshCommand",
+            "core.gitproxy",
+        ] {
+            assert!(is_unsafe_repo_config_key(bad), "should refuse {bad}");
+        }
+        for safe in [
+            "core.repositoryformatversion",
+            "core.filemode",
+            "core.bare",
+            "remote.origin.url",
+            "remote.origin.fetch",
+            "branch.main.remote",
+            "branch.main.merge",
+            "user.name",
+            "user.email",
+        ] {
+            assert!(!is_unsafe_repo_config_key(safe), "should allow {safe}");
+        }
+    }
+
+    #[test]
+    fn transport_overrides_include_exact_remote_url_and_tls_enforcement() {
+        let mut argv = Vec::new();
+        let url = "https://github.com/org/repo.git";
+        push_transport_overrides(&mut argv, Some(url), true, false);
+        assert!(argv.contains(&"http.sslVerify=true".to_owned()));
+        assert!(argv.contains(&"http.proxy=".to_owned()));
+        assert!(argv.contains(&format!("http.{url}.sslVerify=true")));
+        assert!(argv.contains(&format!("http.{url}.proxy=")));
+        assert!(argv.contains(&format!("http.{url}.sslCAInfo=")));
+        assert!(argv.contains(&format!("credential.{url}.helper=")));
+        assert!(argv.contains(&"protocol.allow=never".to_owned()));
+        assert!(argv.contains(&"protocol.https.allow=always".to_owned()));
+        assert!(!argv.contains(&"protocol.http.allow=always".to_owned()));
     }
 }

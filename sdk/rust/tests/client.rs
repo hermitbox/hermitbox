@@ -144,3 +144,41 @@ async fn redirects_are_never_followed() {
     assert_eq!(error.status, Some(StatusCode::FOUND));
     assert_eq!(redirected.load(Ordering::SeqCst), 0);
 }
+
+#[tokio::test]
+async fn ndjson_cancels_source_when_consumer_drops() {
+    use std::pin::Pin;
+    use std::task::{Context, Poll};
+
+    struct PendingDropStream {
+        dropped: Option<tokio::sync::oneshot::Sender<()>>,
+    }
+
+    impl Drop for PendingDropStream {
+        fn drop(&mut self) {
+            if let Some(tx) = self.dropped.take() {
+                let _ = tx.send(());
+            }
+        }
+    }
+
+    impl futures_util::Stream for PendingDropStream {
+        type Item = hermitbox::Result<bytes::Bytes>;
+
+        fn poll_next(self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+            Poll::Pending
+        }
+    }
+
+    let (dropped_tx, dropped_rx) = tokio::sync::oneshot::channel();
+    let source: hermitbox::ByteStream = Box::pin(PendingDropStream {
+        dropped: Some(dropped_tx),
+    });
+    let stream = hermitbox::ndjson_from_bytes::<serde_json::Value>(source, None);
+    drop(stream);
+
+    tokio::time::timeout(std::time::Duration::from_secs(2), dropped_rx)
+        .await
+        .expect("decoder task must cancel when consumer drops")
+        .expect("source stream must be dropped");
+}

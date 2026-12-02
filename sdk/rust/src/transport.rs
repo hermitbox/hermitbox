@@ -240,6 +240,22 @@ pub fn ndjson_stream<T: DeserializeOwned + Send + 'static>(
     ndjson_from_bytes(Box::pin(byte_stream), max_line)
 }
 
+/// Poll the next item from `stream`, returning `None` immediately once `tx` has no receiver.
+pub(crate) async fn next_or_closed<S, T>(
+    stream: &mut S,
+    tx: &tokio::sync::mpsc::Sender<T>,
+) -> Option<S::Item>
+where
+    S: futures_core::Stream + Unpin,
+{
+    let closed = std::pin::pin!(tx.closed());
+    let next = std::pin::pin!(stream.next());
+    match futures_util::future::select(closed, next).await {
+        futures_util::future::Either::Left(_) => None,
+        futures_util::future::Either::Right((item, _)) => item,
+    }
+}
+
 /// Decode a byte stream into NDJSON items; exposed for streaming tests without HTTP framing.
 pub fn ndjson_from_bytes<T: DeserializeOwned + Send + 'static>(
     mut stream: ByteStream,
@@ -248,7 +264,7 @@ pub fn ndjson_from_bytes<T: DeserializeOwned + Send + 'static>(
     let (tx, rx) = tokio::sync::mpsc::channel::<Result<T>>(64);
     tokio::spawn(async move {
         let mut buffer = Vec::<u8>::new();
-        while let Some(chunk) = stream.next().await {
+        while let Some(chunk) = next_or_closed(&mut stream, &tx).await {
             let bytes = match chunk {
                 Ok(bytes) => bytes,
                 Err(error) => {
