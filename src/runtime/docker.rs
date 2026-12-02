@@ -17,6 +17,7 @@
 //! - `podman.rs`: native Netavark isolation and hardened container creation.
 //! - `metadata.rs`: live engine capability and ownership observation.
 //! - `network.rs`: engine bridge creation and isolation observation.
+//! - `pull.rs`: image pulls tried again while the registry rate limits them.
 //! - `create.rs`: trusted container and agent creation.
 //! - `browser_policy.rs`: negotiated agent bootstrap and inner-browser policy observation.
 //! - `container.rs`: container construction and observation types.
@@ -56,6 +57,7 @@ pub(crate) mod ownership;
 mod podman;
 #[cfg(test)]
 mod policy_tests;
+mod pull;
 mod relay;
 mod relay_exec;
 mod remove;
@@ -401,6 +403,46 @@ fn map_err(error: BollardError) -> RuntimeError {
     }
 }
 
+/// The error code a registry answers a rate-limited request with: the OCI distribution
+/// specification's `TOOMANYREQUESTS`, which Docker's own image store puts in a pull's error
+/// lowercased, "toomanyrequests: …" (distribution's `errcode.ErrorCode.Error`).
+const RATE_LIMITED_CODE: &str = "toomanyrequests";
+
+/// The engine's answer to a pull of `image`, whether it refused when the pull began or said so in
+/// its progress stream (bollard hands an errorDetail in the stream over as a DockerStreamError),
+/// classified before the image's name is added to it.
+fn pull_refusal(image: &str, error: BollardError) -> pull::Refusal {
+    let said = match &error {
+        BollardError::DockerResponseServerError { message, .. } => Some(message.as_str()),
+        BollardError::DockerStreamError { error } => Some(error.as_str()),
+        _ => None,
+    };
+    let limited = said.is_some_and(rate_limited);
+    let error = match error {
+        BollardError::DockerStreamError { error } => {
+            RuntimeError::Other(format!("pulling {image}: {error}"))
+        }
+        other => map_err(other),
+    };
+    if limited {
+        pull::Refusal::RateLimited(error)
+    } else {
+        pull::Refusal::Other(error)
+    }
+}
+
+/// Docker's own image store says the registry's error code; its containerd image store says the
+/// registry's HTTP status line, "429 Too Many Requests", as Go's `http.Response.Status` spells it.
+fn rate_limited(said: &str) -> bool {
+    let status = StatusCode::TOO_MANY_REQUESTS;
+    let line = format!(
+        "{} {}",
+        status.as_str(),
+        status.canonical_reason().unwrap_or_default()
+    );
+    said.contains(RATE_LIMITED_CODE) || said.contains(&line)
+}
+
 /// An error's message followed by each cause it wraps that adds words of its own. A connection
 /// that failed says why ("Permission denied (os error 13)"), not only "client error (Connect)".
 fn with_causes(error: &dyn std::error::Error) -> String {
@@ -622,31 +664,31 @@ impl ContainerRuntime for DockerRuntime {
             Err(RuntimeError::NotFound(_)) => {}
             Err(e) => return Err(e),
         }
-        let mut options = CreateImageOptionsBuilder::new().from_image(image);
-        if let Some(tag) = pull_tag(image) {
-            options = options.tag(tag);
-        }
-        let options = options.build();
-        let pull = async {
-            let mut stream = self.docker()?.create_image(Some(options), None, None);
-            while let Some(item) = stream.next().await {
-                // bollard hands an errorDetail in the progress stream over as a DockerStreamError.
-                item.map_err(|e| match e {
-                    BollardError::DockerStreamError { error } => {
-                        RuntimeError::Other(format!("pulling {image}: {error}"))
-                    }
-                    other => map_err(other),
-                })?;
+        let pull_once = |left: Duration| async move {
+            let mut options = CreateImageOptionsBuilder::new().from_image(image);
+            if let Some(tag) = pull_tag(image) {
+                options = options.tag(tag);
             }
-            Ok(())
+            let options = options.build();
+            let pull = async {
+                let docker = self.docker().map_err(pull::Refusal::Other)?;
+                let mut stream = docker.create_image(Some(options), None, None);
+                while let Some(item) = stream.next().await {
+                    item.map_err(|e| pull_refusal(image, e))?;
+                }
+                Ok(())
+            };
+            match tokio::time::timeout(left, pull).await {
+                Ok(result) => result,
+                Err(_) => Err(pull::Refusal::Other(RuntimeError::Timeout(format!(
+                    "pulling {image} took longer than {}s",
+                    timeout.as_secs()
+                )))),
+            }
         };
-        match tokio::time::timeout(timeout, pull).await {
-            Ok(result) => result.map(|()| true),
-            Err(_) => Err(RuntimeError::Timeout(format!(
-                "pulling {image} took longer than {}s",
-                timeout.as_secs()
-            ))),
-        }
+        pull::retried(timeout, pull::FIRST_WAIT, pull_once)
+            .await
+            .map(|()| true)
     }
 
     async fn create(&self, spec: &ContainerSpec) -> Result<String, RuntimeError> {
