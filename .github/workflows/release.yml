@@ -509,3 +509,67 @@ jobs:
           subject-name: ${{ env.REGISTRY }}/hermitbox-browser
           subject-digest: ${{ steps.build.outputs.browser }}
           push-to-registry: true
+
+  # The SDKs, on npm and PyPI, once the release is out: taken from the release's own files, so the
+  # registries carry the bytes the release attested. Both trust this workflow in the release
+  # environment (OIDC); no token is stored. A version a registry already has is skipped, so
+  # re-running this job after a registry's outage publishes only what's missing.
+  registries:
+    name: Publish the SDKs and the CLI to npm and PyPI
+    needs: [version, release]
+    if: github.ref == 'refs/heads/main' && needs.version.outputs.new == 'true' && needs.version.outputs.sha != ''
+    runs-on: ubuntu-24.04
+    environment: release
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SHA: ${{ needs.version.outputs.sha }}
+      version: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.SHA }}
+          persist-credentials: false
+      - name: Fetch the SDKs from the release
+        run: |
+          gh release download "v$version" -R "$GITHUB_REPOSITORY" -D npm -p "hermitbox-$version.tgz"
+          gh release download "v$version" -R "$GITHUB_REPOSITORY" -D python \
+            -p "hermitbox-$version-py3-none-any.whl" -p "hermitbox-$version.tar.gz"
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+      - name: Lay out the CLI's npm packages from the release's binaries
+        run: |
+          gh release download "v$version" -R "$GITHUB_REPOSITORY" -D "$RUNNER_TEMP/cli" \
+            -p hermitbox -p hermitbox-linux-arm64
+          chmod +x "$RUNNER_TEMP/cli/hermitbox"
+          [ "$("$RUNNER_TEMP/cli/hermitbox" --version)" = "hermitbox $version" ]
+          bun cli/npm/packages.ts "$version" npm-cli \
+            "linux-x64=$RUNNER_TEMP/cli/hermitbox" "linux-arm64=$RUNNER_TEMP/cli/hermitbox-linux-arm64"
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24.22.1
+      # npm takes trusted publishing from 11.5.1; Node 24's own npm may be older.
+      - name: Publish to npm
+        run: |
+          if npm view "hermitbox@$version" version > /dev/null 2>&1; then
+            echo "npm already has hermitbox $version."
+          else
+            npx --yes npm@11.6.2 publish "npm/hermitbox-$version.tgz" --access public
+          fi
+          # Each platform's binary before @hermitbox/cli, whose optional dependencies name them.
+          for dir in cli-linux-x64 cli-linux-arm64 cli; do
+            name=$(jq -r .name "npm-cli/$dir/package.json")
+            if npm view "$name@$version" version > /dev/null 2>&1; then
+              echo "npm already has $name $version."
+            else
+              npx --yes npm@11.6.2 publish "./npm-cli/$dir" --access public
+            fi
+          done
+      - name: Publish to PyPI
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          packages-dir: python
+          skip-existing: true

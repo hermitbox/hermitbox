@@ -244,7 +244,8 @@ Each line records one choice Hermitbox has made and why. A change that makes a n
 - Coding agents install in the user's sandbox from pinned upstream packages; Hermitbox ships the recipes and no agent binaries.
 - The CLI prints a record bare and a list as a JSON array, for every verb, so each output reads the same way. `sandbox rm` deletes by ID without reading the record first, so a second `rm` prints `{"existed": false}` and succeeds, as the API answers.
 - `hermitbox fork` copies the source's labels and idle time and adds no setting of its own: a fork is a copy.
-- The docs install the SDKs from the release's assets, at the release's version, which `scripts/version-only.py` raises with every release: the `hermitbox` names on npm and PyPI hold placeholders, not the SDKs.
+- Every release publishes the TypeScript and Python SDKs to npm and PyPI as `hermitbox`, from the release's own attested files, through trusted publishing in the `release` environment, so no registry token is stored. The docs install them from the release's assets until a release has reached both registries.
+- The CLI reaches npm as `@hermitbox/cli`, with each platform's binary in its own package (`@hermitbox/cli-linux-x64`, `@hermitbox/cli-linux-arm64`) that npm installs only on a matching machine, and a small Node launcher (`cli/npm/hermitbox.js`) that runs it, so `npx @hermitbox/cli mcp` works in any agent's configuration with no download at run time. release.yml lays the packages out from the release's own binaries, checks the x64 one's version, and publishes the platform packages before the launcher.
 
 ## Third-party software and licences
 
@@ -360,6 +361,7 @@ Each line records one choice Hermitbox has made and why. A change that makes a n
 
 ### Build, test and documentation tools
 
+- npm 11.6.2 (Artistic-2.0), run by `npx` in release.yml to publish the SDK and the CLI, since trusted publishing needs 11.5.1; pypa/gh-action-pypi-publish 1.14.3 (BSD-3-Clause) publishes the Python SDK. Neither is shipped.
 - Rust 1.100.0 toolchain (MIT OR Apache-2.0), the newest the official Rust image publishes, so the release image and CI build with the same Rust. clang-18 and llvm-18 (Apache-2.0 WITH LLVM-exception) compile the BPF programs against libbpf-dev 1.3.0's headers (LGPL-2.1-only OR BSD-2-Clause, used under BSD-2-Clause) and linux-libc-dev's UAPI headers (GPL-2.0 WITH Linux-syscall-note); only declarations and macros reach the object.
 - actionlint 1.7.12 (MIT) and ShellCheck 0.11.0 (GPL-3.0, a separate program, never shipped).
 - sccache 0.18.0 (Apache-2.0), installed by taiki-e/install-action (Apache-2.0 OR MIT); actions/download-artifact 8.0.2 (MIT); GitHub CLI v2.103.3 (MIT).
