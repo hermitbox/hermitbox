@@ -91,19 +91,6 @@ const raises: Record<string, (text: string, to: string) => string> = {
       `"sdk/typescript": {\n      "name": "hermitbox",\n      "version": "${to}",`,
     ),
   'docs/hosting/index.md': (text, to) => text.replace(`by version, \`${current}\``, `by version, \`${to}\``),
-  ...Object.fromEntries(
-    [
-      'docs/get-started/quickstart.md',
-      'docs/get-started/typescript.md',
-      'docs/get-started/python.md',
-      'sdk/typescript/README.md',
-      'sdk/python/README.md',
-    ].map((path) => [path, sdk]),
-  ),
-}
-/** The SDK assets' download URLs: the release tag and the file name both carry the version. */
-function sdk(text: string, to: string) {
-  return text.replaceAll(`download/v${current}/hermitbox-${current}`, `download/v${to}/hermitbox-${to}`)
 }
 function lock(text: string, to: string) {
   let out = text
@@ -154,11 +141,6 @@ test('the fields are where this tree keeps its version', () => {
     'deploy/platforms/koyeb/template.md',
     'deploy/platforms/railway/template.md',
     'deploy/platforms/coolify/compose.yaml',
-    'docs/get-started/quickstart.md',
-    'docs/get-started/typescript.md',
-    'docs/get-started/python.md',
-    'sdk/typescript/README.md',
-    'sdk/python/README.md',
   ])
     expect(required, path).toContain(path)
   // Every field matches this tree, at its version: the script's patterns, read as JavaScript's.
@@ -177,6 +159,16 @@ test('every file that names the release image or Action by version is a version 
   const files = named.stdout.toString().trim().split('\n')
   expect(files.length).toBeGreaterThan(5)
   for (const file of files) expect(paths, file).toContain(file)
+})
+
+test('no page installs an SDK from a release asset', () => {
+  // The SDKs install from npm, PyPI and crates.io by name, so no install line carries a version
+  // for a release to raise.
+  const named = Bun.spawnSync(
+    ['git', 'grep', '-lE', String.raw`releases/download/v[^/ ]*/hermitbox-[0-9][^ ]*(\.tgz|\.whl)`],
+    { cwd: root },
+  )
+  expect(named.stdout.toString()).toBe('')
 })
 
 test('a whole release is version-only', () => {

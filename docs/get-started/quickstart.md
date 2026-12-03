@@ -36,10 +36,10 @@ SDKs. New shells find `hermitbox` on `PATH`; in the current shell, call `~/.loca
 
 ### TypeScript
 
-Install the TypeScript SDK from the release:
+Install the TypeScript SDK from npm:
 
 ```sh
-npm install https://github.com/hermitbox/hermitbox/releases/download/v0.2.10/hermitbox-0.2.10.tgz
+npm install hermitbox
 ```
 
 ```ts
@@ -53,10 +53,10 @@ await box.delete()
 
 ### Python
 
-Install the Python SDK from the release, on Python 3.12 or later:
+Install the Python SDK from PyPI, on Python 3.12 or later:
 
 ```sh
-pip install https://github.com/hermitbox/hermitbox/releases/download/v0.2.10/hermitbox-0.2.10-py3-none-any.whl
+pip install hermitbox
 ```
 
 ```python
@@ -70,7 +70,7 @@ with Hermitbox() as hb:
 
 ### Rust
 
-Add the `hermitbox` crate and Tokio, on Rust 1.99 or later:
+Add the `hermitbox` crate from crates.io and Tokio, on Rust 1.99 or later:
 
 ```sh
 cargo add hermitbox tokio --features tokio/macros,tokio/rt-multi-thread
