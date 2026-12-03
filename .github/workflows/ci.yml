@@ -1,8 +1,14 @@
 name: CI
 
 on:
+  # A push runs on main and on worker branches (k and a digit, or codex/, in either case). Any other
+  # branch is tested by its pull request: a push run there would repeat it at full scope.
   push:
-    branches: ['**']
+    branches:
+      - main
+      - '[kK][0-9]*'
+      - '[kK][0-9]*/**'
+      - '[cC][oO][dD][eE][xX]/**'
   pull_request:
   # A merge queue tests the pull request merged onto main's head, with the same jobs and names.
   merge_group:
