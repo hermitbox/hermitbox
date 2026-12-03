@@ -5,11 +5,12 @@
 name: PR assignee
 
 # A pull request is assigned to the account that opened it, so the list of open pull requests
-# shows whose each one is. pull_request_target gives the token write access on pull requests from
-# forks too; the job never checks out or runs their code. Bots can't be assigned: Dependabot's
-# pull requests are assigned in dependabot.yml.
+# shows whose each one is. It runs on pull_request, since GitHub blocks pull_request_target on
+# public repositories by default. A fork's pull request gets a read-only token there, so it is
+# skipped and assigned by hand. Bots can't be assigned: Dependabot's pull requests are assigned in
+# dependabot.yml.
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, reopened]
 
 permissions: {}
@@ -17,7 +18,9 @@ permissions: {}
 jobs:
   assign:
     name: Assign the author
-    if: github.event.pull_request.user.type != 'Bot'
+    if: >-
+      github.event.pull_request.user.type != 'Bot' &&
+      github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
     permissions:
       pull-requests: write
