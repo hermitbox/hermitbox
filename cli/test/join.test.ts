@@ -353,3 +353,33 @@ test('the join token never reaches a process argument on its way to hermitboxd j
     c.close()
   }
 })
+
+test('join bootstrap downloads refuse classical-only key exchange and TLS 1.2 servers', async () => {
+  const { createHash } = await import('node:crypto')
+  const { createServer } = await import('node:https')
+  const { pinnedJoinDownloads } = await import('../src/join-download.ts')
+  const pems = await FleetCa.generate('join-pq')
+  const ca = await FleetCa.fromPem(pems.certPem, pems.keyPem)
+  const identity = await ca.identity('join-pq', 'server', 1, {
+    ips: ['127.0.0.1'],
+  })
+  const hash = createHash('sha256').update(ca.pem).digest('hex')
+  for (const options of [
+    { minVersion: 'TLSv1.3' as const, ecdhCurve: 'X25519' },
+    { minVersion: 'TLSv1.2' as const, maxVersion: 'TLSv1.2' as const },
+  ]) {
+    const server = createServer(
+      { key: identity.keyPem, cert: identity.certPem, ...options },
+      (_req, res) => res.end(ca.pem),
+    )
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    const { port } = server.address() as { port: number }
+    try {
+      await expect(
+        pinnedJoinDownloads(`https://127.0.0.1:${port}`, hash),
+      ).rejects.toThrow('Bootstrap transport verification failed')
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()))
+    }
+  }
+})

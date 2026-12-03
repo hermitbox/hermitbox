@@ -243,7 +243,7 @@ impl ControlPlane {
 /// The endpoint's own TLS: a certificate for 127.0.0.1 from the fleet CA, and client certificates
 /// from it checked when one is presented (an enrollment presents none).
 fn endpoint_tls(ca: &Ca) -> Arc<rustls::ServerConfig> {
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let provider = hermitboxd::tls::provider();
     let key = KeyPair::generate().unwrap();
     let chain =
         vec![CertificateDer::from_pem_slice(ca.issue(&key, "127.0.0.1", true).as_bytes()).unwrap()];

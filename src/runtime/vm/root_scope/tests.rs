@@ -65,7 +65,7 @@ fn rejected_rights_close_every_delivered_file() {
 #[ignore = "requires actual root/TUN and the pinned scope/CNI programs; optional VM CI supplies them"]
 async fn actual_root_gateway_adoption_and_lease_retirement() {
     assert!(rustix::process::geteuid().is_root());
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    crate::tls::install_outbound_provider();
     let before = fs::read_link("/proc/self/ns/net").unwrap();
     let root = tempfile::tempdir().unwrap();
     let lease_path = root.path().join("monitor.lock");

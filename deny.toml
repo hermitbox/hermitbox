@@ -66,12 +66,10 @@ ignore = true
 multiple-versions = "warn"
 wildcards = "deny"
 deny = [
-    # TLS is rustls with ring: no OpenSSL to patch on every host.
+    # TLS is rustls with aws-lc-rs: no host OpenSSL or native-tls to patch.
     { name = "openssl" },
     { name = "openssl-sys" },
     { name = "native-tls" },
-    { name = "aws-lc-rs" },
-    { name = "aws-lc-sys" },
 ]
 
 [sources]

@@ -11,6 +11,7 @@
 //! - `schema.rs`: development-only agent wire schema.
 //! - `state.rs`: bounded, non-secret persistent checkpoints.
 //! - `telemetry.rs`: in-memory activity and stream ownership.
+//! - `tls.rs`: AWS-LC TLS 1.3 provider with hybrid X25519MLKEM768 preferred.
 //! - `process_retirement.rs`: final subreaper descendant retirement.
 //! - `process.rs`: supervised process trees, streams, stdin and completion.
 //! - `syscall_abi.rs`: native syscall ABI checks around maintained seccompiler policies.
@@ -105,6 +106,8 @@ pub mod state;
 mod syscall_abi;
 #[cfg(feature = "server")]
 pub mod telemetry;
+#[cfg(feature = "server")]
+pub mod tls;
 #[cfg(feature = "server")]
 pub mod vm_boot;
 #[cfg(feature = "server")]

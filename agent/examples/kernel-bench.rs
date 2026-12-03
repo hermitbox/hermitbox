@@ -46,7 +46,7 @@ fn checked(text: &str, mime: &str) {
 }
 #[tokio::main]
 async fn main() {
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    hermitbox_agent::tls::install_default();
     let dir = tempfile::tempdir().unwrap();
     let (key, _) = SigningKey::generate().unwrap();
     let token = key

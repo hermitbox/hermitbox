@@ -52,7 +52,7 @@ fn address_allowed(url: &reqwest::Url) -> bool {
 }
 
 fn host_client() -> Result<reqwest::ClientBuilder, Box<dyn std::error::Error>> {
-    let mut client = reqwest::Client::builder();
+    let mut client = reqwest::Client::builder().min_tls_version(reqwest::tls::Version::TLS_1_3);
     // Host trust configuration belongs to the pre-filesystem-policy worker. Workload
     // environment variables and bundle libraries never choose an acquisition trust store.
     const MAX_HOST_ROOTS_BYTES: u64 = 4 * 1024 * 1024;

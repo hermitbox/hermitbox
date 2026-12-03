@@ -149,11 +149,13 @@ impl ClientCertVerifier for StatedClientAuth {
 
     fn verify_tls12_signature(
         &self,
-        message: &[u8],
-        cert: &CertificateDer<'_>,
-        dss: &DigitallySignedStruct,
+        _message: &[u8],
+        _cert: &CertificateDer<'_>,
+        _dss: &DigitallySignedStruct,
     ) -> Result<HandshakeSignatureValid, rustls::Error> {
-        self.0.verify_tls12_signature(message, cert, dss)
+        Err(rustls::Error::PeerIncompatible(
+            rustls::PeerIncompatible::Tls12NotOffered,
+        ))
     }
 
     fn verify_tls13_signature(
@@ -204,13 +206,21 @@ pub(crate) fn identify(
 
 #[cfg(test)]
 mod tests {
+    use std::io::{Read, Write};
+    use std::sync::Arc;
+
     use rcgen::{
         BasicConstraints, CertificateParams, ExtendedKeyUsagePurpose, IsCa, Issuer, KeyPair,
         KeyUsagePurpose,
     };
-    use rustls_pki_types::{CertificateDer, UnixTime};
+    use rustls::crypto::aws_lc_rs::{self, kx_group};
+    use rustls::{ClientConfig, ClientConnection, NamedGroup, ServerConnection};
+    use rustls_pki_types::pem::PemObject;
+    use rustls_pki_types::{CertificateDer, PrivateKeyDer, ServerName, UnixTime};
 
-    use super::{RootCertStore, client_verifier};
+    use super::{RootCertStore, client_verifier, server_config};
+    use crate::certs;
+    use crate::config::TlsConfig;
 
     /// A dedicated CA, apart from the product's issuance, and a leaf from it with `usages`.
     fn verify(usages: Vec<ExtendedKeyUsagePurpose>) -> Result<(), rustls::Error> {
@@ -246,6 +256,141 @@ mod tests {
         assert!(
             verify(vec![ExtendedKeyUsagePurpose::ServerAuth]).is_err(),
             "serverAuth alone is refused"
+        );
+    }
+
+    fn drive_handshake(
+        client: &mut ClientConnection,
+        server: &mut ServerConnection,
+    ) -> Result<(), rustls::Error> {
+        let mut buf = Vec::new();
+        while client.is_handshaking() || server.is_handshaking() {
+            buf.clear();
+            while client.wants_write() {
+                client.write_tls(&mut buf).unwrap();
+            }
+            if !buf.is_empty() {
+                let mut slice = buf.as_slice();
+                while !slice.is_empty() {
+                    server.read_tls(&mut slice).unwrap();
+                }
+                server.process_new_packets()?;
+            }
+            buf.clear();
+            while server.wants_write() {
+                server.write_tls(&mut buf).unwrap();
+            }
+            if !buf.is_empty() {
+                let mut slice = buf.as_slice();
+                while !slice.is_empty() {
+                    client.read_tls(&mut slice).unwrap();
+                }
+                client.process_new_packets()?;
+            }
+        }
+        // Complete any post-handshake TLS 1.3 client certificate alert on the server.
+        let _ = client.writer().write_all(b"ping");
+        buf.clear();
+        while client.wants_write() {
+            client.write_tls(&mut buf).unwrap();
+        }
+        if !buf.is_empty() {
+            let mut slice = buf.as_slice();
+            while !slice.is_empty() {
+                server.read_tls(&mut slice).unwrap();
+            }
+            server.process_new_packets()?;
+            let mut sink = [0u8; 4];
+            let _ = server.reader().read(&mut sink);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn server_requires_tls13_and_x25519mlkem768_and_refuses_classical_and_tls12() {
+        let dir = tempfile::tempdir().unwrap();
+        let dev = certs::generate(
+            dir.path(),
+            &["localhost".into()],
+            &[],
+            "control-plane.test",
+            &[],
+        )
+        .unwrap();
+        let tls = server_config(&TlsConfig {
+            cert: dev.node_cert,
+            key: dev.node_key,
+            client_ca: dev.ca_cert.clone(),
+            allowed_clients: vec!["control-plane.test".into()],
+        })
+        .unwrap();
+        let ca = CertificateDer::from_pem_file(&dev.ca_cert).unwrap();
+        let client_chain = vec![CertificateDer::from_pem_file(&dev.client_cert).unwrap()];
+        let client_key = || PrivateKeyDer::from_pem_file(&dev.client_key).unwrap();
+        let roots = || {
+            let mut store = RootCertStore::empty();
+            store.add(ca.clone()).unwrap();
+            store
+        };
+
+        // Post-quantum hybrid TLS 1.3 client succeeds and negotiates X25519MLKEM768.
+        let pq_client = Arc::new(
+            ClientConfig::builder_with_provider(crate::tls::provider())
+                .with_protocol_versions(&[&rustls::version::TLS13])
+                .unwrap()
+                .with_root_certificates(roots())
+                .with_client_auth_cert(client_chain.clone(), client_key())
+                .unwrap(),
+        );
+        let mut client =
+            ClientConnection::new(pq_client, ServerName::try_from("localhost").unwrap()).unwrap();
+        let mut server = ServerConnection::new(tls.clone()).unwrap();
+        drive_handshake(&mut client, &mut server).expect("X25519MLKEM768 TLS 1.3 succeeds");
+        assert_eq!(
+            server.negotiated_key_exchange_group().unwrap().name(),
+            NamedGroup::X25519MLKEM768
+        );
+
+        // Classical-only TLS 1.3 clients (X25519, P-256, P-384) are refused.
+        for group in [kx_group::X25519, kx_group::SECP256R1, kx_group::SECP384R1] {
+            let mut classical = aws_lc_rs::default_provider();
+            classical.kx_groups = vec![group];
+            let classical_client = Arc::new(
+                ClientConfig::builder_with_provider(Arc::new(classical))
+                    .with_protocol_versions(&[&rustls::version::TLS13])
+                    .unwrap()
+                    .with_root_certificates(roots())
+                    .with_client_auth_cert(client_chain.clone(), client_key())
+                    .unwrap(),
+            );
+            let mut client =
+                ClientConnection::new(classical_client, ServerName::try_from("localhost").unwrap())
+                    .unwrap();
+            let mut server = ServerConnection::new(tls.clone()).unwrap();
+            assert!(
+                drive_handshake(&mut client, &mut server).is_err(),
+                "classical-only group {:?} must be refused",
+                group.name()
+            );
+        }
+
+        // A TLS 1.2 client is refused.
+        let tls12_provider = Arc::new(aws_lc_rs::default_provider());
+        let tls12_client = Arc::new(
+            ClientConfig::builder_with_provider(tls12_provider)
+                .with_protocol_versions(&[&rustls::version::TLS12])
+                .unwrap()
+                .with_root_certificates(roots())
+                .with_client_auth_cert(client_chain, client_key())
+                .unwrap(),
+        );
+        let mut client =
+            ClientConnection::new(tls12_client, ServerName::try_from("localhost").unwrap())
+                .unwrap();
+        let mut server = ServerConnection::new(tls).unwrap();
+        assert!(
+            drive_handshake(&mut client, &mut server).is_err(),
+            "TLS 1.2 client must be refused"
         );
     }
 }
