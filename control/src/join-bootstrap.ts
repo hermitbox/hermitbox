@@ -4,7 +4,6 @@ import { createHash } from 'node:crypto'
 import nodeSchema from '../../openapi/node-writes.openapi.json' with {
   type: 'json',
 }
-import { MINUTE_S } from './durations.ts'
 import { HERMITBOX_VERSION } from './generated/release.ts'
 import type { UpgradeOffer } from './wire.ts'
 
@@ -19,7 +18,9 @@ export function bootstrapStatement(version: string, sha256: string) {
 export const BOOTSTRAP_SIGNATURE_SUFFIX = '.bootstrap.sig'
 export const BOOTSTRAP_SIGNATURE_ASSET = `hermitboxd${BOOTSTRAP_SIGNATURE_SUFFIX}`
 // Bounded host staging, including endpoints that lie about Content-Length; never a code-size claim.
-const MAX_BOOTSTRAP_BINARY_BYTES = 128 * 1024 ** 2
+export const MAX_BOOTSTRAP_BINARY_BYTES = 128 * 1024 ** 2
+/** Private directory where the PQ-capable CLI stages verified-transport binaries before invoking bootstrap.sh. */
+export const BOOTSTRAP_ASSETS_DIR_ENV = 'HERMITBOX_JOIN_ASSETS'
 
 export function joinBootstrapScript(
   template: string,
@@ -30,10 +31,10 @@ export function joinBootstrapScript(
   for (const hash of [daemonHash, agentHash])
     if (!/^[a-f0-9]{64}$/.test(hash))
       throw new Error('Invalid bootstrap asset digest')
-  const prepare = String.raw`dir=$(mktemp -d)
-trap 'rm -rf "$dir"' EXIT HUP INT TERM
-curl --proto '=https' --max-time ${5 * MINUTE_S} --max-filesize ${MAX_BOOTSTRAP_BINARY_BYTES} -fsS --cacert "$ca" "$url/fleet/v1/blocklyd" | head -c ${MAX_BOOTSTRAP_BINARY_BYTES + 1} > "$dir/hermitboxd"
-curl --proto '=https' --max-time ${5 * MINUTE_S} --max-filesize ${MAX_BOOTSTRAP_BINARY_BYTES} -fsS --cacert "$ca" "$url/fleet/v1/hermitbox-agent" | head -c ${MAX_BOOTSTRAP_BINARY_BYTES + 1} > "$dir/hermitbox-agent"
+  const prepare = String.raw`dir=${'${'}${BOOTSTRAP_ASSETS_DIR_ENV}:?release assets directory is missing}
+[ -d "$dir" ] && [ ! -L "$dir" ] || fail "release assets directory is invalid"
+[ -f "$dir/hermitboxd" ] && [ ! -L "$dir/hermitboxd" ] || fail "hermitboxd asset is missing"
+[ -f "$dir/hermitbox-agent" ] && [ ! -L "$dir/hermitbox-agent" ] || fail "hermitbox-agent asset is missing"
 printf '%s  hermitboxd\n%s  hermitbox-agent\n' '${daemonHash}' '${agentHash}' > "$dir/assets.sha256"
 (cd "$dir" && sha256sum -c --quiet assets.sha256) || fail "release asset verification failed; nothing was installed or executed"
 if [ "$#" -gt 0 ] && [ "$1" = --verify-only ]; then exit 0; fi

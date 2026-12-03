@@ -21,6 +21,7 @@ import {
   joinBootstrapScript,
 } from '../../control/src/join-bootstrap.ts'
 import { joinCommand, joinToken } from '../../control/src/join-token.ts'
+import { FLEET_TLS, TLS13_ONLY_OPTIONS } from '../../control/src/tls.ts'
 import { joinHost } from '../src/join.ts'
 import { joinTarget, verifyBootstrapOffer } from '../src/join-trust.ts'
 
@@ -128,10 +129,16 @@ async function servedBootstrap() {
   }
   resign()
   const requested: string[] = []
+  const tlsOptions: Bun.TLSOptions & { ecdhCurve: string } = {
+    cert: identity.certPem,
+    key: identity.keyPem,
+    secureOptions: TLS13_ONLY_OPTIONS,
+    ecdhCurve: FLEET_TLS.ecdhCurve,
+  }
   const server = Bun.serve({
     hostname: '127.0.0.1',
     port: 0,
-    tls: { cert: identity.certPem, key: identity.keyPem },
+    tls: tlsOptions,
     fetch(request) {
       const path = new URL(request.url).pathname
       requested.push(path)
@@ -381,5 +388,30 @@ test('join bootstrap downloads refuse classical-only key exchange and TLS 1.2 se
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()))
     }
+  }
+})
+
+test('joinHost stages binaries over X25519MLKEM768 without invoking host curl', async () => {
+  const c = await servedBootstrap()
+  const bin = mkdtempSync(join(tmpdir(), 'hermitbox-join-no-curl-'))
+  const curlCalled = join(bin, 'curl-called')
+  writeFileSync(
+    join(bin, 'curl'),
+    `#!/bin/sh\nprintf invoked > ${quote(curlCalled)}\nexit 99\n`,
+    { mode: 0o700 },
+  )
+  const path = process.env.PATH
+  try {
+    expect(c.state.script).not.toContain('/fleet/v1/blocklyd')
+    expect(c.state.script).not.toContain('/fleet/v1/hermitbox-agent')
+    process.env.PATH = `${bin}:${path}`
+    await joinHost(c.token, { trustedKeys: c.publicKey, verifyOnly: true })
+    expect(existsSync(curlCalled)).toBe(false)
+    expect(c.requested).toContain('/fleet/v1/blocklyd')
+    expect(c.requested).toContain('/fleet/v1/hermitbox-agent')
+  } finally {
+    process.env.PATH = path
+    rmSync(bin, { recursive: true, force: true })
+    c.close()
   }
 })
