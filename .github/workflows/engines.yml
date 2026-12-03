@@ -3,29 +3,38 @@ name: Rootless engines
 on:
   # A dispatch on a worker branch (k and a digit, or codex/) proves it, with the branch's own copy
   # of this file. That branch's push starts a run whose jobs all skip: it takes no runner and only
-  # cancels a proof of an older commit. main's pushes run every job but for a version alone.
+  # cancels a proof of an older commit. main's pushes narrow against Rootless engines' last green run.
   workflow_dispatch:
-  # Every push to main runs every job, whatever it changed, but one that only raises the version.
+    inputs:
+      full_matrix:
+        description: Bypass path narrowing and run both rootless engines
+        type: boolean
+        default: false
+  workflow_call:
+    inputs:
+      full_matrix:
+        type: boolean
+        default: false
   push:
     branches:
       - main
       - '[kK][0-9]*'
       - '[kK][0-9]*/**'
       - '[cC][oO][dD][eE][xX]/**'
-  # Every pull request starts a run, so the workflow always reports; `changes` says whether the
-  # engine suites read anything it changes.
   pull_request:
+    types: [opened, synchronize, reopened, closed]
 
-# On main only the newest push needs testing: it cancels the run in progress, except a release's (a
-# push that changes Cargo.toml has a group of its own, as in ci.yml). Dispatches keep the branch's
-# group, apart from its pushes.
 concurrency:
   group: >-
-    ${{ github.workflow }}-${{ github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-    'push-' || '' }}${{ github.ref }}
-  # On a worker branch only its newest commit needs proving: its push cancels an older proof.
+    engines-${{
+    github.event_name == 'workflow_call' && format('call-{0}', github.run_id) ||
+    github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) ||
+    (github.event_name == 'push' && github.ref == 'refs/heads/main' && format('main-{0}', github.run_id)) ||
+    (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
+      format('dispatch-{0}', github.run_id)) ||
+    github.ref }}
   cancel-in-progress: >-
-    ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' ||
+    ${{ github.event_name == 'pull_request' ||
     startsWith(github.ref, 'refs/heads/k0') || startsWith(github.ref, 'refs/heads/k1') ||
     startsWith(github.ref, 'refs/heads/k2') || startsWith(github.ref, 'refs/heads/k3') ||
     startsWith(github.ref, 'refs/heads/k4') || startsWith(github.ref, 'refs/heads/k5') ||
@@ -41,22 +50,21 @@ defaults:
     shell: bash
 
 jobs:
-  # A pull request that changes none of what the engine suites read skips them, and the run still
-  # reports. A worker branch's proof skips them unless a file the branch changed reaches Rootless
-  # engines (scripts/changed-suites.sh, where a file nobody named reaches every suite), and a proof
-  # or a push to main that only raises the version skips them too. Every run but a worker branch's
-  # push asks; a dispatch on any other branch takes the suites, as every other run.
+  # Finds whether changed files reach Rootless engines. Main pushes narrow against Rootless
+  # engines' last green main run; Nightly (`workflow_call`) and `full_matrix` run everything.
   changes:
     name: Find what changed
-    if: github.event_name != 'push' || github.ref == 'refs/heads/main'
+    if: >-
+      (github.event_name != 'push' || github.ref == 'refs/heads/main') &&
+      (github.event_name != 'pull_request' || github.event.action != 'closed')
     runs-on: ubuntu-24.04
     permissions:
       contents: read
       pull-requests: read
-      # A push to main asks whether the four workflows passed on its parent.
       actions: read
     outputs:
       engines: ${{ steps.filter.outputs.engines || steps.suites.outputs.engines || 'true' }}
+      version_raised: ${{ steps.suites.outputs.version_raised || 'false' }}
     steps:
       - name: Whether this run proves a worker branch, or is a push to main
         id: scope
@@ -64,26 +72,30 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
           BRANCH: ${{ github.ref_name }}
+          FULL: ${{ inputs.full_matrix || github.event_name == 'workflow_call' }}
         run: |
           shopt -s nocasematch
           proof=false
           main=false
+          narrow=false
           case "$EVENT:$BRANCH" in workflow_dispatch:k[0-9]*|workflow_dispatch:codex/*) proof=true ;; esac
           if [ "$EVENT" = push ] && [ "$BRANCH" = main ]; then main=true; fi
-          printf 'proof=%s\nmain=%s\n' "$proof" "$main" | tee -a "$GITHUB_OUTPUT"
+          if [ "$FULL" != true ] && { [ "$proof" = true ] || [ "$main" = true ]; }; then narrow=true; fi
+          printf 'proof=%s\nmain=%s\nnarrow=%s\n' "$proof" "$main" "$narrow" | tee -a "$GITHUB_OUTPUT"
       - if: steps.scope.outputs.proof == 'true' || steps.scope.outputs.main == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          # The suites step compares the branch with main's history, or main with its parent.
+          # The suites step compares the branch with main's history, or main with its last green run.
           fetch-depth: 0
       - name: Which suites the files the branch changed reach
         id: suites
         if: steps.scope.outputs.proof == 'true' || steps.scope.outputs.main == 'true'
         uses: ./.github/actions/changed-suites
         with:
-          narrow: ${{ steps.scope.outputs.proof }}
+          narrow: ${{ steps.scope.outputs.narrow }}
           release: 'true'
+          workflow: engines.yml
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         if: github.event_name == 'pull_request'
         id: filter
@@ -110,27 +122,29 @@ jobs:
   engine:
     name: Rootless ${{ matrix.engine }}
     needs: changes
-    # A worker branch's push skips this, and so does a pull request from a worker branch of this
-    # repository: a dispatch on that branch proves its commits, when they reach the engine suites.
-    # Forks, other branches, main's pushes and other dispatches run it as before, a pull request
-    # only when it changes what this reads.
+    concurrency:
+      group: >-
+        engines-${{ matrix.engine }}-${{
+        github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+          (needs.changes.outputs.version_raised == 'true' && format('release-{0}', github.sha) || 'push-main') ||
+        format('run-{0}', github.run_id) }}
+      cancel-in-progress: >-
+        ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+        needs.changes.outputs.version_raised != 'true' }}
+    # Same-repository PRs defer rootless engine acceptance to main (or manual branch dispatch);
+    # fork PRs run it when engine files change.
     if: >-
       !cancelled() && needs.changes.outputs.engines == 'true' &&
-      (github.event_name != 'push' || github.ref == 'refs/heads/main') && (
-      github.event_name != 'pull_request' ||
-      github.event.pull_request.head.repo.full_name != github.repository ||
-      !(startsWith(github.head_ref, 'k0') || startsWith(github.head_ref, 'k1') ||
-        startsWith(github.head_ref, 'k2') || startsWith(github.head_ref, 'k3') ||
-        startsWith(github.head_ref, 'k4') || startsWith(github.head_ref, 'k5') ||
-        startsWith(github.head_ref, 'k6') || startsWith(github.head_ref, 'k7') ||
-        startsWith(github.head_ref, 'k8') || startsWith(github.head_ref, 'k9') ||
-        startsWith(github.head_ref, 'codex/')))
+      (github.event_name != 'push' || github.ref == 'refs/heads/main') &&
+      (github.event_name != 'pull_request' ||
+       (github.event.action != 'closed' && github.event.pull_request.head.repo.full_name != github.repository))
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     permissions:
       contents: read
-      # The Rust build cache is main's artifact.
       actions: read
+      # GitHub's OIDC token authenticates main's writes to R2 sccache.
+      id-token: write
     env:
       HERMITBOX_PROBE_DIAGNOSTICS: '1'
     strategy:

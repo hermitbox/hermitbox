@@ -134,6 +134,19 @@ grep -Fxq "export HERMITBOX_API_URL=https://$domain" <<< "$second"
 grep -Fxq 'export HERMITBOX_API_KEY=$(hermitbox config key)' <<< "$second"
 [ "$(grep -c '^export HERMITBOX_' <<< "$second")" = 3 ]
 [ "$(hermitbox run --image alpine:3.22 -- echo hello)" = hello ]
+# A domain server must place an imageless sandbox and serve exposed ports over HTTPS on the API
+# origin's path alias, including after a repeat `hermitbox up --domain`.
+plain=$(hermitbox sandbox create)
+plain_id=$(jq -er .id <<< "$plain")
+jq -e '.isolation == "container" and .guarantees["private-network"]' <<< "$plain" >/dev/null
+preview_proc=$(hermitbox sandbox spawn "$plain_id" -- sh -c 'mkdir -p p && printf "hello domain preview" > p/index.html && exec python3 -m http.server 8080 --directory p')
+preview_pid=$(jq -er .id <<< "$preview_proc")
+hermitbox sandbox wait-port "$plain_id" "$preview_pid" 8080 --http
+preview_url=$(hermitbox sandbox expose "$plain_id" 8080 | jq -er .)
+[ "$preview_url" = "https://$domain/sandboxes/$plain_id/ports/8080" ]
+[ "$(curl --noproxy '*' --resolve "$domain:443:127.0.0.1" --cacert "$fixture/issuance-root.pem" --retry 5 --retry-connrefused --retry-delay 1 -fsS "$preview_url")" = "hello domain preview" ]
+hermitbox sandbox unexpose "$plain_id" 8080
+hermitbox sandbox rm "$plain_id" >/dev/null
 
 # The subsequent CLI, Action and SDK steps use the disposable installation's public API key.
 # The installer prints no key, so a log of its output never holds one: the CLI reads the saved one.

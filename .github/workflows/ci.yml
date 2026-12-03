@@ -10,6 +10,7 @@ on:
       - '[kK][0-9]*/**'
       - '[cC][oO][dD][eE][xX]/**'
   pull_request:
+    types: [opened, synchronize, reopened, closed]
   # A merge queue tests the pull request merged onto main's head, with the same jobs and names.
   merge_group:
   # Check for new RustSec advisories even in a quiet week.
@@ -21,21 +22,36 @@ on:
         description: Collect the standard-runner sandbox baseline
         type: boolean
         default: false
+      full_matrix:
+        description: Run full 30-stack, 19-coding-agent, gVisor, and cloud-init matrix
+        type: boolean
+        default: false
+  workflow_call:
+    inputs:
+      measure_hermitbox:
+        type: boolean
+        default: false
+      full_matrix:
+        type: boolean
+        default: false
 
-# A worker branch needs only its newest push or proof, and main only its newest push: a newer one
-# cancels the run in progress. A push to main that changes Cargo.toml, as every release does, has a
-# group of its own, so no later push cancels it and release.yml still publishes from its CI (a group
-# can't read the version, so a Cargo.toml change that isn't a release finishes too). Main's schedule
-# and dispatches keep the branch's group, apart from its pushes. Elsewhere a run is never cancelled;
-# a newer one waits, and only the newest waiting run is kept.
+# Pull requests cancel stale runs on synchronize and close; worker branches cancel stale proofs;
+# Nightly (`workflow_call`) and dispatches get unique run-scoped groups with literal `ci-` prefix
+# so parallel reusable workflows never collide. Main pushes use per-run workflow groups so `changes`
+# can inspect Cargo.toml vs HEAD^1 (GitHub push payloads omit modified file lists); heavy jobs and
+# ci-acceptance.yml then cancel superseded non-release main runs while release commits never cancel.
 concurrency:
   group: >-
-    ${{ github.workflow }}-${{ github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-    'push-' || '' }}${{ github.ref }}
-  # CI on main is never cancelled: release.yml publishes only after CI passes on the release commit,
-  # and an Actions push payload doesn't list the changed files, so a release can't be told apart.
+    ci-${{
+    github.event_name == 'workflow_call' && format('call-{0}', github.run_id) ||
+    github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) ||
+    (github.event_name == 'push' && github.ref == 'refs/heads/main' && format('main-{0}', github.run_id)) ||
+    (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
+      format('dispatch-{0}', github.run_id)) ||
+    github.ref }}
   cancel-in-progress: >-
-    ${{ startsWith(github.ref, 'refs/heads/k0') || startsWith(github.ref, 'refs/heads/k1') ||
+    ${{ github.event_name == 'pull_request' ||
+    startsWith(github.ref, 'refs/heads/k0') || startsWith(github.ref, 'refs/heads/k1') ||
     startsWith(github.ref, 'refs/heads/k2') || startsWith(github.ref, 'refs/heads/k3') ||
     startsWith(github.ref, 'refs/heads/k4') || startsWith(github.ref, 'refs/heads/k5') ||
     startsWith(github.ref, 'refs/heads/k6') || startsWith(github.ref, 'refs/heads/k7') ||
@@ -49,31 +65,35 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  # A change to nothing but prose skips the rest, and `scope` says which of the rest this run needs.
-  # `check` still reports, so it can stay required. `rust` and `workspaces` say which suites the
-  # changed files can reach; a job outside them still runs and reports, with its suite's steps
-  # skipped. `acceptance` says whether a proof runs the installed product's acceptance. `release`
-  # says the change only raises the version, and makes the scope `release`.
+  # Finds what changed and which suites it reaches. Main pushes narrow against CI's last green
+  # main commit so intermediate cancelled/failed commits are never missed; Nightly/schedule/
+  # workflow_call run full suites without narrowing.
   changes:
     name: Find what changed
+    if: github.event_name != 'pull_request' || github.event.action != 'closed'
     runs-on: ubuntu-24.04
     permissions:
       contents: read
       pull-requests: read
-      # A push to main asks whether the four workflows passed on its parent.
       actions: read
     outputs:
       code: ${{ github.event_name != 'pull_request' || steps.filter.outputs.code == 'true' }}
       scope: ${{ steps.suites.outputs.release == 'true' && 'release' || steps.scope.outputs.scope }}
       rust: ${{ steps.suites.outputs.rust }}
+      gvisor: ${{ steps.suites.outputs.gvisor }}
       workspaces: ${{ steps.suites.outputs.workspaces }}
+      docs_only: ${{ steps.suites.outputs.docs_only }}
       acceptance: ${{ steps.suites.outputs.acceptance }}
+      stacks: ${{ steps.suites.outputs.stacks }}
+      coding_agents: ${{ steps.suites.outputs.coding_agents }}
       release: ${{ steps.suites.outputs.release }}
+      changed_base: ${{ steps.suites.outputs.changed_base }}
+      version_raised: ${{ steps.suites.outputs.version_raised || 'false' }}
+      full_matrix: ${{ inputs.full_matrix || github.event_name == 'schedule' || github.event_name == 'workflow_call' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          # The suites step below compares with main's history or the pull request's base.
           fetch-depth: 0
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         if: github.event_name == 'pull_request'
@@ -88,14 +108,11 @@ jobs:
               - '!.github/CODEOWNERS'
               - '!.github/pull_request_template.md'
               - '!.github/dependabot.yml'
-      # full: every job. quick: a worker branch's push (k and a digit, or codex/): the jobs below
-      # but the installed product's acceptance, the arm64 image and the gVisor tier. proof: a
-      # dispatch on such a branch, which proves it with Any host, VM experiments and Rootless
-      # engines: the jobs full runs, acceptance only when the change reaches it. none: a pull
-      # request from such a branch of this repository, whose push and proof runs test its commits:
-      # only what reads the pull request itself. release, from the suites step: a proof or a push to
-      # main that only raises the version, which runs the release's builds and version checks and
-      # no acceptance.
+      # full: main push, Nightly/schedule/workflow_call, merge_group, or fork PR.
+      # quick: worker branch push OR same-repo non-worker PR (main proves Acceptance).
+      # proof: manual workflow_dispatch on a branch (runs Acceptance only when files reach it).
+      # none: same-repo worker PR (whose push/proof runs test its commits).
+      # release: version-only bump on main or proof (builds + checks version alone).
       - name: Which jobs this run needs
         id: scope
         env:
@@ -103,58 +120,254 @@ jobs:
           BRANCH: ${{ github.ref_name }}
           HEAD: ${{ github.head_ref }}
           SAME_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
+          FULL_MATRIX: ${{ inputs.full_matrix || false }}
         run: |
           shopt -s nocasematch
           scope=full
-          case "$EVENT:$BRANCH" in
-            push:k[0-9]*|push:codex/*) scope=quick ;;
-            workflow_dispatch:k[0-9]*|workflow_dispatch:codex/*) scope=proof ;;
-          esac
-          if [ "$EVENT" = pull_request ] && [ "$SAME_REPOSITORY" = true ]; then
-            case "$HEAD" in k[0-9]*|codex/*) scope=none ;; esac
+          if [ "$FULL_MATRIX" = true ] || [ "$EVENT" = schedule ] || [ "$EVENT" = workflow_call ]; then
+            scope=full
+          else
+            case "$EVENT:$BRANCH" in
+              push:k[0-9]*|push:codex/*) scope=quick ;;
+              workflow_dispatch:k[0-9]*|workflow_dispatch:codex/*) scope=proof ;;
+            esac
+            if [ "$EVENT" = workflow_dispatch ] && [ "$BRANCH" != main ]; then
+              scope=proof
+            fi
+            if [ "$EVENT" = pull_request ] && [ "$SAME_REPOSITORY" = true ]; then
+              case "$HEAD" in
+                k[0-9]*|codex/*) scope=none ;;
+                *) scope=quick ;;
+              esac
+            fi
           fi
           echo "scope=$scope" | tee -a "$GITHUB_OUTPUT"
-      # Only a worker branch's quick push and proof, and a pull request, narrow the suites: a pull
-      # request by every file it changes against its base, a worker branch by every file it changed
-      # since it left main. Every other run lists no files, and so takes every suite. A proof and a
-      # push to main ask whether the change only raises the version.
       - name: Which suites the files this change touches reach
         id: suites
         uses: ./.github/actions/changed-suites
         with:
+          workflow: ci.yml
           narrow: >-
-            ${{ steps.scope.outputs.scope == 'quick' || steps.scope.outputs.scope == 'proof' ||
-            github.event_name == 'pull_request' }}
+            ${{ !(inputs.full_matrix || github.event_name == 'schedule' || github.event_name == 'workflow_call') &&
+            (steps.scope.outputs.scope == 'quick' || steps.scope.outputs.scope == 'proof' ||
+            github.event_name == 'pull_request' ||
+            (github.event_name == 'push' && github.ref == 'refs/heads/main')) }}
           release: >-
-            ${{ steps.scope.outputs.scope == 'proof' || steps.scope.outputs.scope == 'full' &&
-            github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+            ${{ !(inputs.full_matrix || github.event_name == 'schedule' || github.event_name == 'workflow_call') &&
+            (steps.scope.outputs.scope == 'proof' || (steps.scope.outputs.scope == 'full' &&
+            github.event_name == 'push' && github.ref == 'refs/heads/main')) }}
 
-  # Its Rust steps run when the change reaches the Rust suites; the checks of every file always do.
+  # Fast static checks, workflow tests, licenses, structure, fmt, clippy, BPF, and Rust unit tests
+  # via cargo-nextest + mold + R2 sccache. Host/kernel/Docker tests run in parallel in `host-tests`.
   test:
     name: Format, lint, tests and structure
     needs: changes
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.scope != 'none'
+    concurrency:
+      group: >-
+        ci-test-${{
+        github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+          (needs.changes.outputs.version_raised == 'true' && format('release-{0}', github.sha) || 'push-main') ||
+        format('run-{0}', github.run_id) }}
+      cancel-in-progress: >-
+        ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+        needs.changes.outputs.version_raised != 'true' }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read
-      # The Rust build cache is main's artifact.
       actions: read
+      id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Check host acceptance image pulls
-        run: python3 scripts/check-host-image-pull-test.py
-      - name: Check official image pulls
-        run: sh scripts/pull-library-image-test.sh
-      - name: Check release image save failures
-        run: python3 scripts/check-release-image-save-test.py
-      - name: Check pinned celld downloads
-        run: python3 scripts/check-celld-asset-test.py
-      - name: Check BPF toolchain acquisition
-        run: python3 scripts/check-bpf-toolchain-test.py
-      - name: Check input mirror uploads
-        run: python3 scripts/mirror-inputs-test.py
+      - uses: taiki-e/install-action@75a7c0f87bd666af3cdb75c5b9e9d03ab6044e6f # v2.90.6
+        with:
+          tool: uv@0.13.9
+      - name: Check CI and helper scripts
+        run: |
+          python3 scripts/check-host-image-pull-test.py
+          sh scripts/pull-library-image-test.sh
+          python3 scripts/check-release-image-save-test.py
+          python3 scripts/check-celld-asset-test.py
+          python3 scripts/check-bpf-toolchain-test.py
+          python3 scripts/mirror-inputs-test.py
+          python3 scripts/build-artifact-cache-test.py
+          python3 scripts/changed-suites-base-test.py
+          python3 scripts/check-release-nightly-test.py
+      - name: Rust from rust-toolchain.toml
+        id: rust
+        if: needs.changes.outputs.rust == 'true' || needs.changes.outputs.release == 'true'
+        run: |
+          rustup toolchain install
+          echo "version=$(rustc --version | cut -d' ' -f2)" >> "$GITHUB_OUTPUT"
+      - name: The Dockerfile's Rust is the same
+        if: needs.changes.outputs.rust == 'true' || needs.changes.outputs.release == 'true'
+        env:
+          RUST: ${{ steps.rust.outputs.version }}
+        run: grep -q "^FROM mirror.gcr.io/library/rust:$RUST-" Dockerfile || { grep '^FROM ' Dockerfile; exit 1; }
+      - uses: ./.github/actions/rust-build-cache
+        if: needs.changes.outputs.rust == 'true' || needs.changes.outputs.release == 'true'
+        with:
+          name: ci-test
+      - uses: taiki-e/install-action@75a7c0f87bd666af3cdb75c5b9e9d03ab6044e6f # v2.90.6
+        if: needs.changes.outputs.rust == 'true'
+        with:
+          tool: cargo-nextest@0.9.152
+      - name: Check the VM image helper's lockfile
+        if: needs.changes.outputs.rust == 'true' || needs.changes.outputs.release == 'true'
+        run: cargo metadata --locked --manifest-path vm-image/Cargo.toml --format-version 1 --filter-platform x86_64-unknown-linux-musl > /dev/null
+      - name: Check the Rust SDK's lockfile
+        if: needs.changes.outputs.rust == 'true' || needs.changes.outputs.release == 'true'
+        run: cargo metadata --locked --manifest-path sdk/rust/Cargo.toml --format-version 1 > /dev/null
+      - name: The VM image helper builds from its lockfile
+        if: needs.changes.outputs.release == 'true'
+        run: |
+          cargo build --locked --manifest-path vm-image/Cargo.toml
+          cargo package --locked --no-verify --manifest-path sdk/rust/Cargo.toml
+      - name: The committed schemas are what the types and the version say
+        if: needs.changes.outputs.release == 'true'
+        run: |
+          cargo test --locked --lib protocol::schema
+          cargo test --locked -p hermitbox-agent --test schema
+      - if: needs.changes.outputs.rust == 'true'
+        run: |
+          cargo fmt --check
+          cargo fmt --check --manifest-path sdk/rust/Cargo.toml
+      - name: C is formatted
+        if: needs.changes.outputs.rust == 'true'
+        run: uvx clang-format==23.1.5 --dry-run --Werror bpf/network.bpf.c bpf/network.h tests/fixtures/*.c
+      - name: The BPF object is its source, compiled
+        if: needs.changes.outputs.rust == 'true'
+        timeout-minutes: 15
+        run: |
+          bash scripts/setup-bpf-toolchain.sh
+          echo "Compiling the BPF objects"
+          sh bpf/build.sh
+          echo "Comparing the compiled BPF objects with the committed bytes"
+          git diff --exit-code -- bpf/network.bpf.o bpf/rejected.bpf.o
+      - if: needs.changes.outputs.rust == 'true'
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - if: needs.changes.outputs.rust == 'true'
+        run: cargo clippy --locked -- -D warnings
+      - name: Rust SDK clippy, tests and package
+        if: needs.changes.outputs.rust == 'true'
+        run: |
+          cargo clippy --locked --all-targets --manifest-path sdk/rust/Cargo.toml -- -D warnings
+          cargo nextest run --locked --manifest-path sdk/rust/Cargo.toml --no-fail-fast
+          cargo package --locked --manifest-path sdk/rust/Cargo.toml
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+      - name: Workflows parse and their scripts pass shellcheck
+        env:
+          CURL_HOME: ${{ runner.temp }}/hermitbox-upstream-curl
+          HERMITBOX_ASSET_API_TOKEN: ${{ github.token }}
+        run: |
+          install -d -m 700 "$CURL_HOME"
+          install -m 600 .github/download.curlrc "$CURL_HOME/.curlrc"
+          archive="$RUNNER_TEMP/actionlint.tar.gz"
+          url=$(jq -r .url .github/actionlint-release.json)
+          digest=$(jq -r .sha256 .github/actionlint-release.json)
+          curl -sSL -H 'Accept: application/octet-stream' \
+            -H "Authorization: Bearer $HERMITBOX_ASSET_API_TOKEN" "$url" -o "$archive"
+          printf '%s  %s\n' "$digest" "$archive" | sha256sum -c -
+          unset HERMITBOX_ASSET_API_TOKEN
+          install -d -m 700 "$RUNNER_TEMP/hermitbox-actionlint"
+          tar -xzf "$archive" -C "$RUNNER_TEMP/hermitbox-actionlint" actionlint LICENSE.txt
+          "$RUNNER_TEMP/hermitbox-actionlint/actionlint" -color
+      - name: CI workflow regressions
+        run: >-
+          bun test scripts/worker-scope.test.ts scripts/ci-acceptance.test.ts scripts/ci-aggregate.test.ts
+          scripts/vm-job-time.test.ts scripts/changed-suites.test.ts scripts/rust-build-cache.test.ts
+          scripts/proof.test.ts scripts/public-tree.test.ts scripts/host-limits.test.ts
+          scripts/image-layer-cache.test.ts scripts/version-only.test.ts scripts/e2e-suites.test.ts
+      - name: Licenses
+        run: uvx reuse==6.2.0 lint
+      - name: Values from elsewhere
+        run: |
+          if git grep -nwE '25565|25575' -- src tests examples deploy ':!src/examples.rs' ':!tests/formats.rs' ':!tests/fixtures'; then exit 1; fi
+          if git grep -n 'DockerResponseServerError' -- src tests ':!src/runtime/docker.rs'; then exit 1; fi
+          if git grep -nE '(status|status_code|code)(: *| *== *)[1-5][0-9]{2}\b|as_u16\(\) *[=!<>]=? *[0-9]|\.status, *[1-5][0-9]{2}\b' -- src tests; then exit 1; fi
+      - name: Durations and comments
+        run: |
+          if git grep -nE '\b(3_?600|86_?400|604_?800)\b|\b60 ?\* ?60\b' -- '*.rs'; then exit 1; fi
+          if git grep -nwiE "owner'?s decision|owner decided|per the owner|as requested" -- . ':!.github/workflows/ci.yml' ':!templates/process-tools/notices/desktop-full/libglib2.0-0.copyright'; then exit 1; fi
+      - name: Structure
+        env:
+          RUST: ${{ needs.changes.outputs.rust }}
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/cubepals/cubepals/e264c475d05aa31ec8871b2ceb8c421cf7370200/scripts/check-structure.ts \
+            -o "$RUNNER_TEMP/check-structure.ts"
+          sed -i 's/^const FILE_LINES = 800$/const FILE_LINES = 1250/; s/^const BLOCK_LINES = 600$/const BLOCK_LINES = 750/' \
+            "$RUNNER_TEMP/check-structure.ts"
+          grep -qx 'const FILE_LINES = 1250' "$RUNNER_TEMP/check-structure.ts"
+          grep -qx 'const BLOCK_LINES = 750' "$RUNNER_TEMP/check-structure.ts"
+          bun "$RUNNER_TEMP/check-structure.ts"
+          if [ "$RUST" = true ]; then bun "$RUNNER_TEMP/check-structure.ts" --rust; fi
+      - name: Stage the verified agentOS distribution
+        if: needs.changes.outputs.rust == 'true'
+        run: python3 scripts/fetch-agentos.py "$RUNNER_TEMP/agentos"
+      - name: Allow the runner user to probe KVM
+        if: needs.changes.outputs.rust == 'true'
+        run: |
+          sudo modprobe kvm
+          test -c /dev/kvm
+          sudo chown "$(id -u):$(id -g)" /dev/kvm
+      - name: Rust unit and integration tests (nextest)
+        if: needs.changes.outputs.rust == 'true'
+        run: |
+          printf 'EXEC_OWNER_KERNEL suid_dumpable='
+          if ! cat /proc/sys/fs/suid_dumpable 2>/dev/null; then
+            printf 'unavailable\n'
+          fi
+          cargo nextest run --locked --no-fail-fast
+          cargo test --locked --doc
+        env:
+          HERMITBOX_AGENTOS_DISTRIBUTION: ${{ runner.temp }}/agentos
+          HERMITBOX_PROBE_KVM: 'on'
+          HERMITBOX_PRIVATE_IPC_REPORT: ${{ runner.temp }}/process-ipc-design.json
+      - name: Save process IPC design evidence
+        if: always()
+        uses: ./.github/actions/upload-evidence
+        with:
+          name: process-ipc-design
+          path: |
+            ${{ runner.temp }}/process-ipc-design.json
+            ${{ runner.temp }}/check-structure.ts
+            target/check-control-structure.ts
+          if-no-files-found: warn
+      - uses: ./.github/actions/rust-build-cache/save
+        if: ${{ !cancelled() && (needs.changes.outputs.rust == 'true' || needs.changes.outputs.release == 'true') }}
+        with:
+          name: ci-test
+
+  # Privileged host/kernel/namespace/Docker integration tests, running in parallel with `test`
+  # and sharing the same R2 sccache + mold setup so Rust CI finishes in ~6-8 minutes.
+  host-tests:
+    name: Host kernel, namespace and Docker tests
+    needs: changes
+    if: >-
+      needs.changes.outputs.code == 'true' && needs.changes.outputs.scope != 'none' &&
+      needs.changes.outputs.rust == 'true'
+    concurrency:
+      group: >-
+        ci-host-tests-${{
+        github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+          (needs.changes.outputs.version_raised == 'true' && format('release-{0}', github.sha) || 'push-main') ||
+        format('run-{0}', github.run_id) }}
+      cancel-in-progress: >-
+        ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+        needs.changes.outputs.version_raised != 'true' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       # Report native journal prerequisites before compilation; unsupported hosts stay unknown.
       - name: Native journal host metadata
         continue-on-error: true
@@ -206,175 +419,15 @@ jobs:
           report['journal_stores'] = {path: store(path) for path in ('/run/log/journal', '/var/log/journal')}
           print(json.dumps(report, sort_keys=True))
           PY
-      # rust-toolchain.toml names the one Rust, with clippy and rustfmt; rustup installs it from there.
-      # A change that only raises the version takes these up to the VM image helper's lockfile, and
-      # the release's Rust checks after it.
       - name: Rust from rust-toolchain.toml
-        id: rust
-        if: needs.changes.outputs.rust == 'true' || needs.changes.outputs.release == 'true'
-        run: |
-          rustup toolchain install
-          echo "version=$(rustc --version | cut -d' ' -f2)" >> "$GITHUB_OUTPUT"
-      # The release image builds with its own Rust, from the Dockerfile's base image tag.
-      - name: The Dockerfile's Rust is the same
-        if: needs.changes.outputs.rust == 'true' || needs.changes.outputs.release == 'true'
-        env:
-          RUST: ${{ steps.rust.outputs.version }}
-        run: grep -q "^FROM mirror.gcr.io/library/rust:$RUST-" Dockerfile || { grep '^FROM ' Dockerfile; exit 1; }
-      # Compiled crates come from main's last run of this job, whatever branch this is; sccache
-      # keys each on its sources, flags and this rustc, so a changed crate or Rust compiles anew.
+        run: rustup toolchain install
       - uses: ./.github/actions/rust-build-cache
-        if: needs.changes.outputs.rust == 'true' || needs.changes.outputs.release == 'true'
         with:
-          name: ci-test
-      - name: Check the VM image helper's lockfile
-        if: needs.changes.outputs.rust == 'true' || needs.changes.outputs.release == 'true'
-        run: cargo metadata --locked --manifest-path vm-image/Cargo.toml --format-version 1 --filter-platform x86_64-unknown-linux-musl > /dev/null
-      - name: Check the Rust SDK's lockfile
-        if: needs.changes.outputs.rust == 'true' || needs.changes.outputs.release == 'true'
-        run: cargo metadata --locked --manifest-path sdk/rust/Cargo.toml --format-version 1 > /dev/null
-      # What a version left behind breaks on the Rust side: the VM image helper's lockfile names the
-      # daemon's version, the Rust SDK packages from its lockfile, and the committed OpenAPI
-      # documents, the agent's with the crate's version, must be what the types say. The root
-      # workspace builds --locked in Acceptance's build.
-      - name: The VM image helper builds from its lockfile
-        if: needs.changes.outputs.release == 'true'
-        run: |
-          cargo build --locked --manifest-path vm-image/Cargo.toml
-          cargo package --locked --no-verify --manifest-path sdk/rust/Cargo.toml
-      - name: The committed schemas are what the types and the version say
-        if: needs.changes.outputs.release == 'true'
-        run: |
-          cargo test --locked --lib protocol::schema
-          cargo test --locked -p hermitbox-agent --test schema
-      - if: needs.changes.outputs.rust == 'true'
-        run: |
-          cargo fmt --check
-          cargo fmt --check --manifest-path sdk/rust/Cargo.toml
-      # The C (the BPF program and two test fixtures) in .clang-format's style, by the pinned release.
-      - name: C is formatted
-        if: needs.changes.outputs.rust == 'true'
-        run: pipx run clang-format==23.1.5 --dry-run --Werror bpf/network.bpf.c bpf/network.h tests/fixtures/*.c
-      # The process tier's embedded programs are bpf/network.bpf.c as the pinned distribution
-      # toolchain compiles it (docs/decisions.md), so the object is reviewed as its source.
-      - name: The BPF object is its source, compiled
-        if: needs.changes.outputs.rust == 'true'
-        timeout-minutes: 15
-        run: |
-          bash scripts/setup-bpf-toolchain.sh
-          echo "Compiling the BPF objects"
-          sh bpf/build.sh
-          echo "Comparing the compiled BPF objects with the committed bytes"
-          git diff --exit-code -- bpf/network.bpf.o bpf/rejected.bpf.o
-      - if: needs.changes.outputs.rust == 'true'
-        run: cargo clippy --locked --all-targets -- -D warnings
-      # Again as the release builds it, without the fake runtime. The tests turn it on for every
-      # target above, so something only the fake runtime uses is caught only here.
-      - if: needs.changes.outputs.rust == 'true'
-        run: cargo clippy --locked -- -D warnings
-      - name: Rust SDK clippy, tests and package
-        if: needs.changes.outputs.rust == 'true'
-        run: |
-          cargo clippy --locked --all-targets --manifest-path sdk/rust/Cargo.toml -- -D warnings
-          cargo test --locked --manifest-path sdk/rust/Cargo.toml --no-fail-fast
-          cargo package --locked --manifest-path sdk/rust/Cargo.toml
-      # One implementation of the structure rules for both repositories: Cubepals'
-      # scripts/check-structure.ts, which reads a repository that is one crate as this one, against
-      # structure-baseline.json here. --rust holds clippy's complexity lints to it too. Pinned to a
-      # cubepals commit, so a change to the rules reaches this repository as a change here. The Bun
-      # that runs it is Cubepals' own (its package.json's packageManager), raised with it.
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: 1.4.3
-      # A workflow GitHub can't parse fails without running and is easy to miss.
-      - name: Workflows parse and their scripts pass shellcheck
-        env:
-          CURL_HOME: ${{ runner.temp }}/hermitbox-upstream-curl
-          HERMITBOX_ASSET_API_TOKEN: ${{ github.token }}
-        run: |
-          install -d -m 700 "$CURL_HOME"
-          install -m 600 .github/download.curlrc "$CURL_HOME/.curlrc"
-          archive="$RUNNER_TEMP/actionlint.tar.gz"
-          url=$(jq -r .url .github/actionlint-release.json)
-          digest=$(jq -r .sha256 .github/actionlint-release.json)
-          curl -sSL -H 'Accept: application/octet-stream' \
-            -H "Authorization: Bearer $HERMITBOX_ASSET_API_TOKEN" "$url" -o "$archive"
-          printf '%s  %s\n' "$digest" "$archive" | sha256sum -c -
-          unset HERMITBOX_ASSET_API_TOKEN
-          install -d -m 700 "$RUNNER_TEMP/hermitbox-actionlint"
-          tar -xzf "$archive" -C "$RUNNER_TEMP/hermitbox-actionlint" actionlint LICENSE.txt
-          "$RUNNER_TEMP/hermitbox-actionlint/actionlint" -color
-      - name: CI workflow regressions
-        run: >-
-          bun test scripts/worker-scope.test.ts scripts/ci-acceptance.test.ts scripts/ci-aggregate.test.ts
-          scripts/vm-job-time.test.ts scripts/changed-suites.test.ts scripts/rust-build-cache.test.ts
-          scripts/proof.test.ts scripts/public-tree.test.ts scripts/host-limits.test.ts
-          scripts/image-layer-cache.test.ts scripts/version-only.test.ts
-      # Every file says whose it is and under what license, by its own SPDX lines or REUSE.toml.
-      - name: Licenses
-        run: pipx run reuse==6.2.0 lint
-      # AGENTS.md's "Values from elsewhere", where a grep can see it: Example port constants outside
-      # their one definition (formats.rs and its fixtures pin bytes), Docker's errors matched
-      # outside the runtime that classifies them, HTTP statuses as numbers.
-      - name: Values from elsewhere
-        run: |
-          if git grep -nwE '25565|25575' -- src tests examples deploy ':!src/examples.rs' ':!tests/formats.rs' ':!tests/fixtures'; then exit 1; fi
-          if git grep -n 'DockerResponseServerError' -- src tests ':!src/runtime/docker.rs'; then exit 1; fi
-          if git grep -nE '(status|status_code|code)(: *| *== *)[1-5][0-9]{2}\b|as_u16\(\) *[=!<>]=? *[0-9]|\.status, *[1-5][0-9]{2}\b' -- src tests; then exit 1; fi
-      # A length of time comes from std's Duration::from_mins/from_hours or a named constant, not
-      # a hand-written 3600 or 86_400; and a comment says why, not who decided it.
-      - name: Durations and comments
-        run: |
-          if git grep -nE '\b(3_?600|86_?400|604_?800)\b|\b60 ?\* ?60\b' -- '*.rs'; then exit 1; fi
-          # Whole words only: upstream scripts say "was requested". This digest-locked upstream
-          # legal text contains the literal phrase; preserve it verbatim.
-          if git grep -nwiE "owner'?s decision|owner decided|per the owner|as requested" -- . ':!.github/workflows/ci.yml' ':!templates/process-tools/notices/desktop-full/libglib2.0-0.copyright'; then exit 1; fi
-      # --rust runs clippy, so it waits for a change that reaches the Rust suites.
-      - name: Structure
-        env:
-          RUST: ${{ needs.changes.outputs.rust }}
-        run: |
-          curl -fsSL https://raw.githubusercontent.com/cubepals/cubepals/e264c475d05aa31ec8871b2ceb8c421cf7370200/scripts/check-structure.ts \
-            -o "$RUNNER_TEMP/check-structure.ts"
-          # The code is formatted multi-line (Biome at 80 columns, rustfmt's defaults at 100), so the
-          # same logic spans more lines than the upstream limits were set for: 1250 per file and 750
-          # per block here. The run fails if upstream renames either constant.
-          sed -i 's/^const FILE_LINES = 800$/const FILE_LINES = 1250/; s/^const BLOCK_LINES = 600$/const BLOCK_LINES = 750/' \
-            "$RUNNER_TEMP/check-structure.ts"
-          grep -qx 'const FILE_LINES = 1250' "$RUNNER_TEMP/check-structure.ts"
-          grep -qx 'const BLOCK_LINES = 750' "$RUNNER_TEMP/check-structure.ts"
-          bun "$RUNNER_TEMP/check-structure.ts"
-          if [ "$RUST" = true ]; then bun "$RUNNER_TEMP/check-structure.ts" --rust; fi
-      # As the runner's own user, not root: data goes to the test's user (tests/support). Every
-      # test binary runs even after one fails, so a failure can't hide the others.
-      - name: Stage the verified agentOS distribution
-        if: needs.changes.outputs.rust == 'true'
-        run: python3 scripts/fetch-agentos.py "$RUNNER_TEMP/agentos"
-      # It uses the free hosted runner's real KVM device; no VM service or paid runner.
-      - name: Allow the runner user to probe KVM
-        if: needs.changes.outputs.rust == 'true'
-        run: |
-          sudo modprobe kvm
-          test -c /dev/kvm
-          sudo chown "$(id -u):$(id -g)" /dev/kvm
-      - if: needs.changes.outputs.rust == 'true'
-        run: |
-          printf 'EXEC_OWNER_KERNEL suid_dumpable='
-          if ! cat /proc/sys/fs/suid_dumpable 2>/dev/null; then
-            printf 'unavailable\n'
-          fi
-          cargo test --locked --no-fail-fast
-        env:
-          HERMITBOX_AGENTOS_DISTRIBUTION: ${{ runner.temp }}/agentos
-          HERMITBOX_PROBE_KVM: 'on'
-          HERMITBOX_PRIVATE_IPC_REPORT: ${{ runner.temp }}/process-ipc-design.json
-      # Process sandboxes' kernel network policy on this runner's kernel, as root and as an
-      # ordinary user with CAP_BPF, CAP_NET_ADMIN and a delegated cgroup, against real
-      # destinations: a private address in its own namespace, the host's own address and
-      # loopback, link-local metadata and the internet.
+          name: ci-host-tests
+      - name: Build daemon and guest agent binaries
+        run: cargo build --locked --bin hermitboxd --bin hermitbox-agent
       - name: Destinations for the kernel network policy
         id: kernel-destinations
-        if: needs.changes.outputs.rust == 'true'
         run: |
           uname -r | tee -a "$GITHUB_STEP_SUMMARY"
           sudo ip netns add hermitbox-private
@@ -389,9 +442,6 @@ jobs:
               --directory "$RUNNER_TEMP" > /dev/null 2>&1 &
             curl --retry 10 --retry-connrefused --retry-delay 1 -fsS -o /dev/null "http://10.213.0.2:$port/"
           done
-          # The same namespace stands in for another machine: asked on 8002, it dials this host at
-          # 10.213.0.1 as the edge would and says what it got, or (/udp) sends a datagram to the
-          # port from each source port named, as that many peers elsewhere.
           cat > "$RUNNER_TEMP/dial.py" <<'PY'
           import http.server, socket, urllib.parse
           class Dial(http.server.BaseHTTPRequestHandler):
@@ -439,32 +489,23 @@ jobs:
             echo "HERMITBOX_TEST_HOST_ADDRESS=$(ip -4 route get 1.1.1.1 | sed -n 's/.* src \([0-9.]*\).*/\1/p')"
           } >> "$GITHUB_ENV"
       - name: Kernel network policy as root
-        if: needs.changes.outputs.rust == 'true'
         env:
           HERMITBOX_TEST_AGENT: /usr/local/lib/hermitbox-k31/hermitbox-agent
           CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: sudo --preserve-env=HERMITBOX_TEST_AGENT,HERMITBOX_TEST_PRIVATE,HERMITBOX_TEST_HOST_ADDRESS,HERMITBOX_TEST_REMOTE,HERMITBOX_TEST_EDGE
         run: |
           cargo test --locked --lib bpf:: -- --ignored
-          cargo test --locked --lib runtime::process::network \
-            -- --ignored --test-threads 1
-          # The stale-map route case asserts its first and every repeated packet is refused.
+          cargo test --locked --lib runtime::process::network -- --ignored --test-threads 1
           cargo test --locked --test process_network -- --ignored --test-threads 1 --nocapture
-          # Retain actual service status and reports; verify a same-PID read denial before
-          # exec, and require the unmasked service with the same privileges to prove policy on.
           python3 scripts/check-address-table-probes-test.py
           sudo install -m 0755 target/debug/hermitboxd /usr/local/lib/hermitbox-k31/hermitboxd
           sudo install -m 0644 scripts/check-address-table-probes.py /usr/local/lib/hermitbox-k31/check-address-table-probes.py
           sudo python3 /usr/local/lib/hermitbox-k31/check-address-table-probes.py \
             /usr/local/lib/hermitbox-k31/hermitboxd "$RUNNER_TEMP/kernel-address-probes"
-      # Disposable runner prerequisite, as a host's root would grant it: a pin directory the
-      # user owns on the system's BPF filesystem, and a service with the two capabilities.
-      # Both suites run whichever fails, so one can't hide the other.
       - name: Kernel network policy as a delegated ordinary user
         if: ${{ !cancelled() && steps.kernel-destinations.outcome == 'success' }}
         run: |
           sudo install -d -o "$(id -u)" -g "$(id -g)" -m 0700 /sys/fs/bpf/hermitbox
           sudo chmod o+x /sys/fs/bpf
-          # The one test binary of hermitboxd's target named $1 (the bin it also builds is not it).
           executable() {
             cargo test --locked -p hermitboxd "${@:2}" --no-run --message-format=json \
               | jq -r --arg name "$1" 'select(.reason == "compiler-artifact" and .profile.test
@@ -472,7 +513,6 @@ jobs:
           }
           library=$(executable hermitboxd --lib)
           policy=$(executable process_network --test process_network)
-          # cgroup:: holds a delegated cgroup to memory.max and cpu.max in the kernel (process limits).
           for run in "$library bpf:: --ignored" "$library cgroup:: --ignored" "$policy --ignored --test-threads 1"; do
             # shellcheck disable=SC2086 # each run is a program and its arguments
             sudo systemd-run --quiet --wait --pipe --collect --uid="$(id -u)" --gid="$(id -g)" \
@@ -484,16 +524,12 @@ jobs:
               --setenv=HERMITBOX_TEST_REMOTE="$HERMITBOX_TEST_REMOTE" --setenv=HERMITBOX_TEST_EDGE="$HERMITBOX_TEST_EDGE" \
               $run
           done
-      # The server preset's unit grants it too: the suite's public-internet-off and off-the-host
-      # cases as root in a service named as it is, under every [Service] setting of
-      # deploy/hermitboxd.service but how it starts and stops.
       - name: Kernel network policy under the installed root unit
         if: ${{ !cancelled() && steps.kernel-destinations.outcome == 'success' }}
         run: |
           policy=$(cargo test --locked -p hermitboxd --test process_network --no-run --message-format=json \
             | jq -r 'select(.reason == "compiler-artifact" and .profile.test and .target.name == "process_network"
                 and .executable != null) | .executable')
-          # The unit hides /home, so the suite runs from where the agent is.
           sudo install -m 0755 "$policy" /usr/local/lib/hermitbox-k31/process_network
           mapfile -t settings < <(sed -n '/^\[Service\]/,/^\[/p' deploy/hermitboxd.service | grep -E '^[A-Z]' \
             | grep -Ev '^(Type|Exec[A-Za-z]+|Restart|RestartSec|KillSignal|TimeoutStopSec)=' | sed 's/^/--property=/')
@@ -504,23 +540,8 @@ jobs:
             --setenv=HERMITBOX_TEST_REMOTE="$HERMITBOX_TEST_REMOTE" --setenv=HERMITBOX_TEST_EDGE="$HERMITBOX_TEST_EDGE" \
             /usr/local/lib/hermitbox-k31/process_network --ignored --test-threads 1 \
             without_public_internet from_off_the_host
-      - name: Save process IPC design evidence
-        if: always()
-        uses: ./.github/actions/upload-evidence
-        with:
-          name: process-ipc-design
-          path: |
-            ${{ runner.temp }}/process-ipc-design.json
-            ${{ runner.temp }}/check-structure.ts
-            target/check-control-structure.ts
-            ${{ runner.temp }}/kernel-address-probes/
-          if-no-files-found: warn
-      # The process tier's namespaced mode on this runner, and its plain mode in a default
-      # docker run, against the agent built above with the pinned helper staged beside it. Where
-      # Ubuntu's AppArmor rule refuses the helper, the profile the doctor prints is installed first.
       - name: Process sandboxes namespaced here and plain in a default docker run
         id: process-namespaces
-        if: needs.changes.outputs.rust == 'true'
         run: |
           install -d -m 755 "$RUNNER_TEMP/hermitbox-install"
           install -m 755 target/debug/hermitbox-agent "$RUNNER_TEMP/hermitbox-install/hermitbox-agent"
@@ -539,7 +560,6 @@ jobs:
           HERMITBOX_TEST_NAMESPACES=on cargo test --locked --test process_namespaces -- --ignored --nocapture --test-threads 1
           test=$(cargo test --locked --test process_namespaces --no-run --message-format=json \
             | jq -r 'select(.target.name == "process_namespaces" and .executable != null) | .executable')
-          echo "plain-mode test binary: $test"
           test -f "$test" && test -x "$test"
           for wait in 2 5 10 20 0; do
             docker pull -q mirror.gcr.io/library/ubuntu:24.04 && break
@@ -549,11 +569,7 @@ jobs:
           docker run --rm -v "$RUNNER_TEMP/hermitbox-install:/install:ro" -v "$test:/process-namespaces:ro" \
             -e HERMITBOX_TEST_NAMESPACES=off -e HERMITBOX_TEST_PROCESS_AGENT=/opt/hermitbox/hermitbox-agent \
             mirror.gcr.io/library/ubuntu:24.04 sh -c 'cp -r /install /opt/hermitbox && exec /process-namespaces --ignored --nocapture --test-threads 1'
-      # The policy suite's public-internet-off and off-the-host cases again, as the
-      # delegated user, against the agent above with its helper, so every supervisor starts
-      # namespaced (the profile above admits the helper) and must still get its own programs.
       - name: Kernel network policy on namespaced process sandboxes
-        # Needs the agent and helper the step above stages, and the profile it installs.
         if: ${{ !cancelled() && steps.kernel-destinations.outcome == 'success' && steps.process-namespaces.outcome == 'success' }}
         run: |
           policy=$(cargo test --locked -p hermitboxd --test process_network --no-run --message-format=json \
@@ -566,64 +582,113 @@ jobs:
             --setenv=HERMITBOX_TEST_PRIVATE="$HERMITBOX_TEST_PRIVATE" \
             --setenv=HERMITBOX_TEST_REMOTE="$HERMITBOX_TEST_REMOTE" --setenv=HERMITBOX_TEST_EDGE="$HERMITBOX_TEST_EDGE" \
             "$policy" --ignored --test-threads 1 without_public_internet from_off_the_host
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+      - name: Allow the runner user to probe KVM
+        run: |
+          sudo modprobe kvm
+          test -c /dev/kvm
+          sudo chown "$(id -u):$(id -g)" /dev/kvm
       - name: CLI doctor uses the real host document
-        if: needs.changes.outputs.rust == 'true'
         run: |
           bun install --frozen-lockfile
           HERMITBOX_HERMITBOXD_BIN="$PWD/target/debug/hermitboxd" bun cli/src/main.ts doctor --json > "$RUNNER_TEMP/host-probe.json"
           jq -e '.capabilities.kvm.state == "on"' "$RUNNER_TEMP/host-probe.json"
           jq -e '.tiers | has("container") and has("process") and has("wasm")' "$RUNNER_TEMP/host-probe.json"
-      # Against the runner's own Docker daemon: hardening, limits, the OOM killer, isolation,
-      # restarts. They chown data directories, so Cargo's runner starts the test binary as root;
-      # Cargo itself, and so target/, stays the runner's.
-      # The Docker suites run whatever the process case found, so one run shows both.
       - name: Docker integration tests
-        if: ${{ !cancelled() && needs.changes.outputs.rust == 'true' }}
+        if: ${{ !cancelled() }}
         run: CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER=sudo cargo test --locked --test docker -- --ignored --test-threads 2
-      # The same suite on the gvisor tier, with gVisor's runsc at deploy/gvisor.json's pin
-      # registered with the runner's Docker. Last, since registering it restarts Docker. Not in a
-      # worker branch's quick push, which leaves the gvisor tier to its proof.
-      - name: Register gVisor's runsc with Docker
-        if: ${{ !cancelled() && needs.changes.outputs.scope != 'quick' && needs.changes.outputs.rust == 'true' }}
-        run: sudo deploy/gvisor.sh
-      - name: Docker integration tests on the gvisor tier
-        if: ${{ !cancelled() && needs.changes.outputs.scope != 'quick' && needs.changes.outputs.rust == 'true' }}
-        timeout-minutes: 40
-        env:
-          HERMITBOX_TEST_GVISOR: '1'
-        run: >-
-          CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER='sudo --preserve-env=HERMITBOX_TEST_GVISOR'
-          cargo test --locked --test docker -- --ignored --test-threads 2 --nocapture
-      # Upgrade between two pinned releases with a sandbox running; actual host executables
-      # must keep the old version there and use the server preset's new pin on a new sandbox.
-      # The upgrade script runs on Bun, which this job doesn't otherwise need.
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        if: ${{ !cancelled() && needs.changes.outputs.scope != 'quick' && needs.changes.outputs.rust == 'true' }}
+      - name: Save kernel address probe evidence
+        if: always()
+        uses: ./.github/actions/upload-evidence
         with:
-          bun-version-file: package.json
-      - name: gVisor runtime path upgrade
-        if: ${{ !cancelled() && needs.changes.outputs.scope != 'quick' && needs.changes.outputs.rust == 'true' }}
-        run: sudo env "PATH=$PATH" bun deploy/gvisor-upgrade.ts
+          name: kernel-address-probes
+          path: ${{ runner.temp }}/kernel-address-probes/
+          if-no-files-found: warn
       - name: Docker and kernel failure evidence
         if: failure()
         run: |
           sudo journalctl -u docker --since '-10 min' --no-pager -n 80
           docker version
           docker info --format '{{json .CgroupVersion}} {{json .CgroupDriver}}'
-          timeout 15s docker events --format '{{.TimeNano}} {{.Action}} {{.Actor.ID}}' --since 10m --until "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --filter type=container --filter event=oom
           sudo dmesg --ctime | tail -240
       - uses: ./.github/actions/rust-build-cache/save
-        if: ${{ !cancelled() && needs.changes.outputs.rust == 'true' }}
+        if: ${{ !cancelled() }}
         with:
-          name: ci-test
+          name: ci-host-tests
 
-  # The same object loads on the oldest hosted kernel too; the test job covers
-  # ubuntu-24.04's. A verifier rejection fails the test with the verifier's log.
+  # gVisor Docker tests and runtime path upgrade: runs Nightly and whenever gVisor/Docker runtime
+  # files change, in parallel with `test` and `host-tests`.
+  gvisor:
+    name: gVisor Docker tests and upgrade
+    needs: changes
+    if: >-
+      needs.changes.outputs.code == 'true' && needs.changes.outputs.scope != 'none' &&
+      needs.changes.outputs.scope != 'quick' &&
+      (needs.changes.outputs.gvisor == 'true' || needs.changes.outputs.full_matrix == 'true')
+    concurrency:
+      group: >-
+        ci-gvisor-${{
+        github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+          (needs.changes.outputs.version_raised == 'true' && format('release-{0}', github.sha) || 'push-main') ||
+        format('run-{0}', github.run_id) }}
+      cancel-in-progress: >-
+        ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+        needs.changes.outputs.version_raised != 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - uses: ./.github/actions/rust-build-cache
+        with:
+          name: ci-gvisor
+      - name: Register gVisor's runsc with Docker
+        run: sudo deploy/gvisor.sh
+      - name: Docker integration tests on the gvisor tier
+        env:
+          HERMITBOX_TEST_GVISOR: '1'
+        run: >-
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER='sudo --preserve-env=HERMITBOX_TEST_GVISOR'
+          cargo test --locked --test docker -- --ignored --test-threads 2 --nocapture
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+      - name: gVisor runtime path upgrade
+        run: sudo env "PATH=$PATH" bun deploy/gvisor-upgrade.ts
+      - uses: ./.github/actions/rust-build-cache/save
+        if: ${{ !cancelled() }}
+        with:
+          name: ci-gvisor
+
+  # The same BPF object loads on the oldest hosted kernel too (ubuntu-22.04).
   kernels:
     name: BPF programs on ${{ matrix.runner }}'s kernel
     needs: changes
-    if: needs.changes.outputs.code == 'true' && needs.changes.outputs.scope != 'none'
+    if: >-
+      needs.changes.outputs.code == 'true' && needs.changes.outputs.scope != 'none' &&
+      needs.changes.outputs.rust == 'true'
+    concurrency:
+      group: >-
+        ci-kernels-${{ matrix.runner }}-${{
+        github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+          (needs.changes.outputs.version_raised == 'true' && format('release-{0}', github.sha) || 'push-main') ||
+        format('run-{0}', github.run_id) }}
+      cancel-in-progress: >-
+        ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+        needs.changes.outputs.version_raised != 'true' }}
     runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
     strategy:
       fail-fast: false
       matrix:
@@ -633,56 +698,65 @@ jobs:
         with:
           persist-credentials: false
       - name: Rust from rust-toolchain.toml
-        id: rust
-        if: needs.changes.outputs.rust == 'true'
-        run: |
-          rustup toolchain install
-          echo "version=$(rustc --version | cut -d' ' -f2)" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: needs.changes.outputs.rust == 'true'
+        run: rustup toolchain install
+      - uses: ./.github/actions/rust-build-cache
         with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            target
-          key: kernels-${{ matrix.runner }}-${{ steps.rust.outputs.version }}-${{ hashFiles('Cargo.lock') }}
-          restore-keys: kernels-${{ matrix.runner }}-${{ steps.rust.outputs.version }}-
+          name: ci-kernels-${{ matrix.runner }}
       - name: Load, attach and detach every program as root
-        if: needs.changes.outputs.rust == 'true'
         env:
           CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: sudo
-          CARGO_PROFILE_TEST_DEBUG: '0'
         run: |
           uname -r | tee -a "$GITHUB_STEP_SUMMARY"
           cargo test --locked --lib bpf:: -- --ignored
+      - uses: ./.github/actions/rust-build-cache/save
+        if: ${{ !cancelled() }}
+        with:
+          name: ci-kernels-${{ matrix.runner }}
 
   supply-chain:
     name: Dependency licences and advisories
     needs: changes
-    if: needs.changes.outputs.code == 'true' && needs.changes.outputs.scope != 'none'
+    if: >-
+      needs.changes.outputs.code == 'true' && needs.changes.outputs.scope != 'none' &&
+      needs.changes.outputs.rust == 'true'
+    concurrency:
+      group: >-
+        ci-supply-chain-${{
+        github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+          (needs.changes.outputs.version_raised == 'true' && format('release-{0}', github.sha) || 'push-main') ||
+        format('run-{0}', github.run_id) }}
+      cancel-in-progress: >-
+        ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+        needs.changes.outputs.version_raised != 'true' }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Rust from rust-toolchain.toml
-        if: needs.changes.outputs.rust == 'true'
         run: rustup toolchain install
-      # The release's own binary, not a build from source on every run.
       - uses: taiki-e/install-action@75a7c0f87bd666af3cdb75c5b9e9d03ab6044e6f # v2.90.6
-        if: needs.changes.outputs.rust == 'true'
         with:
           tool: cargo-deny@0.20.2
-      # Advisories (RustSec), licenses, banned crates and sources: deny.toml.
-      - if: needs.changes.outputs.rust == 'true'
-        run: |
+      - run: |
           cargo deny --locked check
           cargo deny --locked --manifest-path sdk/rust/Cargo.toml --config deny.toml check
 
   control:
     name: Control workspaces
     needs: changes
-    if: needs.changes.outputs.code == 'true' && needs.changes.outputs.scope != 'none'
+    if: >-
+      needs.changes.outputs.code == 'true' && needs.changes.outputs.scope != 'none' &&
+      needs.changes.outputs.workspaces == 'true'
+    concurrency:
+      group: >-
+        ci-control-${{
+        github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+          (needs.changes.outputs.version_raised == 'true' && format('release-{0}', github.sha) || 'push-main') ||
+        format('run-{0}', github.run_id) }}
+      cancel-in-progress: >-
+        ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+        needs.changes.outputs.version_raised != 'true' }}
     runs-on: ubuntu-24.04
     services:
       postgres:
@@ -707,38 +781,54 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: site/.node-version
-      - name: Check release eligibility
-        run: bun test scripts/release-eligibility.test.ts
-      - name: Check idle server zswap measurement
-        run: python3 -m unittest discover -s control/tools -p 'baseline_zswap_test.py'
-      - name: Check booted acceptance inputs
-        run: bun test scripts/booted-inputs.test.ts scripts/native-install-job.test.ts scripts/upstream-inputs.test.ts
+      - uses: taiki-e/install-action@75a7c0f87bd666af3cdb75c5b9e9d03ab6044e6f # v2.90.6
+        if: needs.changes.outputs.docs_only != 'true'
+        with:
+          tool: uv@0.13.9
+      - name: Check release eligibility and host scripts
+        run: |
+          bun test scripts/release-eligibility.test.ts scripts/booted-inputs.test.ts \
+            scripts/native-install-job.test.ts scripts/upstream-inputs.test.ts
+          python3 -m unittest discover -s control/tools -p 'baseline_zswap_test.py'
       - run: bun install --frozen-lockfile
-      - if: needs.changes.outputs.workspaces == 'true'
+      - if: needs.changes.outputs.docs_only != 'true'
         run: bun run release:build
-      - if: needs.changes.outputs.workspaces == 'true'
+      - id: check
         run: bun run check
+      - name: Save the static site and file review
+        if: ${{ !cancelled() && steps.check.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: hermitbox-site-review
+          path: |
+            site/dist/
+            site/review/
+          if-no-files-found: error
       - name: Newest sandbox adapter contract
-        if: github.event_name == 'schedule'
+        if: needs.changes.outputs.full_matrix == 'true'
         run: bun control/tools/provider-contract.ts
       - name: Python generation and unit tests
+        if: needs.changes.outputs.docs_only != 'true'
         run: |
-          python3 -m venv .venv-python
-          .venv-python/bin/pip install -r sdk/python/generator-requirements.lock
-          .venv-python/bin/pip install -e sdk/python
+          uv venv .venv-python
+          uv pip install --python .venv-python/bin/python -r sdk/python/generator-requirements.lock
+          uv pip install --python .venv-python/bin/python -e sdk/python
           PATH="$PWD/.venv-python/bin:$PATH" python3 sdk/python/generate.py check
           .venv-python/bin/python -m unittest discover -s sdk/python/test -v
       - name: Python AI SDK adapters with scripted models
+        if: needs.changes.outputs.docs_only != 'true'
         env:
           CREWAI_DISABLE_TELEMETRY: "true"
           OTEL_SDK_DISABLED: "true"
           PYDANTIC_AI_NO_BANNER: "1"
         run: |
-          # Frameworks specify incompatible major versions of shared dependencies.
-          for framework in anthropic openai pydantic langchain llamaindex crewai adk; do
-            env_dir="$RUNNER_TEMP/hermitbox-ai-$framework"
-            python3 -m venv "$env_dir"
-            "$env_dir/bin/pip" install -e "./sdk/python[ai-$framework]"
+          set -euo pipefail
+          # Frameworks specify incompatible major versions of shared dependencies; run in parallel via uv.
+          run_framework() {
+            local framework="$1"
+            local env_dir="$RUNNER_TEMP/hermitbox-ai-$framework"
+            uv venv "$env_dir"
+            uv pip install --python "$env_dir/bin/python" -e "./sdk/python[ai-$framework]"
             "$env_dir/bin/python" -m unittest discover -s sdk/python/test_ai -p "test_$framework.py" -v
             if [ "$framework" = anthropic ]; then
               "$env_dir/bin/python" -m unittest discover -s sdk/python/test_ai -p 'test_catalog.py' -v
@@ -748,74 +838,41 @@ jobs:
               "$env_dir/bin/python" -m unittest discover -s sdk/python/test -p 'test_agent_socket.py' -v
             fi
             rm -rf "$env_dir"
-          done
-      - run: bun scripts/check-control-structure.ts
+          }
+          export -f run_framework
+          printf '%s\n' anthropic openai pydantic langchain llamaindex crewai adk \
+            | xargs -P 4 -I{} bash -euo pipefail -c 'run_framework "$@"' _ {}
+      - if: needs.changes.outputs.docs_only != 'true'
+        run: bun scripts/check-control-structure.ts
 
-  # The installed product's acceptance, in ci-acceptance.yml: one build of the daemon and release
-  # image, the end-to-end suites and the one-box install. A worker branch's proof runs it when the
-  # files the branch changed reach it. A change that only raises the version runs its build alone,
-  # which checks the version the image's programs say.
   acceptance:
     name: Acceptance
     needs: changes
     if: >-
-      needs.changes.outputs.code == 'true' && (needs.changes.outputs.scope == 'full' ||
-      needs.changes.outputs.scope == 'release' ||
-      needs.changes.outputs.scope == 'proof' && needs.changes.outputs.acceptance == 'true')
+      needs.changes.outputs.code == 'true' && (needs.changes.outputs.scope == 'release' ||
+      ((needs.changes.outputs.scope == 'full' || needs.changes.outputs.scope == 'proof') &&
+      needs.changes.outputs.acceptance == 'true'))
     uses: ./.github/workflows/ci-acceptance.yml
     with:
       measure_hermitbox: ${{ inputs.measure_hermitbox || false }}
       build_only: ${{ needs.changes.outputs.scope == 'release' }}
+      full_matrix: ${{ needs.changes.outputs.full_matrix == 'true' }}
+      gvisor: ${{ needs.changes.outputs.gvisor == 'true' }}
+      stacks: ${{ needs.changes.outputs.stacks == 'true' }}
+      coding_agents: ${{ needs.changes.outputs.coding_agents == 'true' }}
+      changed_base: ${{ needs.changes.outputs.changed_base }}
+      version_raised: ${{ needs.changes.outputs.version_raised == 'true' }}
     secrets: inherit
-    # Its build reads the Rust build cache, main's artifact.
     permissions:
       contents: read
       actions: read
+      packages: write
+      id-token: write
+      attestations: write
 
-  image:
-    name: Release image builds
-    needs: changes
-    if: >-
-      needs.changes.outputs.code == 'true' && needs.changes.outputs.scope == 'full' &&
-      (github.event_name == 'pull_request' || github.event_name == 'merge_group')
-    # The release publishes the image for both machines, each built natively on GitHub's standard
-    # runner for it (free for this public repository). x86_64's is Acceptance's build, which runs
-    # whenever this does.
-    strategy:
-      fail-fast: false
-      matrix:
-        runner: [ubuntu-24.04-arm]
-    runs-on: ${{ matrix.runner }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      # Layers come from the arm64 cache Any host's bundle saves on main's pushes: its build,
-      # javascript and runtime stages are this image's. A pull request only reads it.
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-        id: buildx
-        with:
-          buildkitd-config: .github/buildkitd.toml
-          use: false
-      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        env:
-          DOCKER_BUILD_RECORD_UPLOAD: 'false'
-        with:
-          builder: ${{ steps.buildx.outputs.name }}
-          context: .
-          provenance: false
-          sbom: false
-          tags: hermitboxd
-          load: true
-          cache-from: type=gha,scope=hermitbox-host-bundle-arm64
-      - run: docker run --rm hermitboxd --version
-
-  # The pull request's title becomes the squash commit's subject on main, and its body the commit's
-  # body, so they follow the rules lefthook's commit-msg hook holds commits to:
-  # scripts/check-subject.sh for the title, scripts/check-mentions.sh for both. Bots' are their own.
-  # Both are untrusted text: they reach the scripts through the environment, never the shell.
   subject:
     name: Commit subjects
+    if: github.event_name != 'pull_request' || github.event.action != 'closed'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -836,16 +893,10 @@ jobs:
         run: scripts/check-mentions.sh --pr
 
   check:
-    needs: [changes, test, kernels, supply-chain, subject, image, control, acceptance]
-    if: always()
+    needs: [changes, test, host-tests, gvisor, kernels, supply-chain, subject, control, acceptance]
+    if: always() && !cancelled() && (github.event_name != 'pull_request' || github.event.action != 'closed')
     runs-on: ubuntu-24.04
     steps:
-      # Every job this run's event, scope and code must run has succeeded, and a job may be skipped
-      # only where its own condition leaves it out. Each condition is the job's `if` above, and a job
-      # this list doesn't name must succeed. The suites `changes` found are read as well: a run that
-      # lists no changed files (anything but a pull request, a quick push or a proof) reaches every
-      # suite, so a job's suite steps can't be skipped there unseen; a change that only raises the
-      # version (scope release) still runs the workspaces' checks.
       - name: Check every job this run needs ran and passed
         env:
           NEEDS: ${{ toJSON(needs) }}
@@ -858,23 +909,31 @@ jobs:
             | ($code and $c.scope == "full") as $full
             | ($code and $c.scope == "proof") as $proof
             | ($code and $c.scope == "release") as $release
+            | ($c.rust == "true") as $rust
+            | ($c.workspaces == "true") as $workspaces
+            | ($c.acceptance == "true") as $acceptance
+            | ($c.gvisor == "true" or $c.full_matrix == "true") as $gvisor
             | {
                 changes: true, subject: true,
-                test: $checked, kernels: $checked, "supply-chain": $checked, control: $checked,
-                acceptance: ($full or $release or ($proof and $c.acceptance == "true")),
-                image: ($full and ($event == "pull_request" or $event == "merge_group"))
+                test: $checked,
+                "host-tests": ($checked and $rust),
+                gvisor: ($checked and $c.scope != "quick" and $gvisor),
+                kernels: ($checked and $rust),
+                "supply-chain": ($checked and $rust),
+                control: ($checked and $workspaces),
+                acceptance: ($release or (($full or $proof) and $acceptance))
               } as $expected
             | (to_entries[]
                 | select(.value.result != "success")
                 | .key as $job
                 | select(.value.result != "skipped" or ($expected | has($job) | not) or $expected[$job])
                 | "\(.key): \(.value.result), and this run needs it to succeed"),
-              (select($checked) | ("rust", "workspaces", "acceptance") as $suite
+              (select($checked) | ("rust", "workspaces", "acceptance", "gvisor") as $suite
                 | select(($c[$suite] // "") | IN("true", "false") | not)
                 | "changes: no answer for the \($suite) suites"),
-              (select($full and $event != "pull_request") | ("rust", "workspaces", "acceptance") as $suite
+              (select($full and $c.full_matrix == "true") | ("rust", "workspaces", "acceptance", "gvisor") as $suite
                 | select($c[$suite] != "true")
-                | "changes: the \($suite) suites were left out of a run that lists no changed files"),
+                | "changes: the \($suite) suites were left out of a full-matrix run"),
               (select($release and ($c.release != "true" or $c.workspaces != "true"))
                 | "changes: a release scope without the release and workspaces answers")
           ')

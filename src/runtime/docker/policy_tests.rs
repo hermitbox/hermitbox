@@ -409,3 +409,85 @@ async fn existing_rootless_data_owned_by_another_identity_is_refused_before_crea
     );
     server.abort();
 }
+
+#[tokio::test]
+async fn ensure_internal_network_rechecks_policy_after_create_conflict() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("engine.sock");
+    let listener = tokio::net::UnixListener::bind(&path).unwrap();
+    let inspects = Arc::new(AtomicUsize::new(0));
+    let enforce = Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let seen_inspects = inspects.clone();
+    let seen_enforce = enforce.clone();
+    let app = Router::new().fallback(any(move |request: Request| {
+        let seen_inspects = seen_inspects.clone();
+        let seen_enforce = seen_enforce.clone();
+        async move {
+            let uri = request.uri().path();
+            if uri.ends_with("/version") {
+                let value = serde_json::to_value(bollard::models::SystemVersion {
+                    api_version: Some(bollard::API_DEFAULT_VERSION.to_string()),
+                    ..Default::default()
+                })
+                .unwrap();
+                return (StatusCode::OK, Json(value));
+            }
+            if uri.ends_with("/info") {
+                let value = serde_json::to_value(bollard::models::SystemInfo {
+                    memory_limit: Some(true),
+                    cpu_cfs_quota: Some(true),
+                    cpu_shares: Some(true),
+                    pids_limit: Some(true),
+                    cgroup_driver: Some(bollard::models::SystemInfoCgroupDriverEnum::SYSTEMD),
+                    ..Default::default()
+                })
+                .unwrap();
+                return (StatusCode::OK, Json(value));
+            }
+            if request.method() == axum::http::Method::POST && uri.ends_with("/networks/create") {
+                return (
+                    StatusCode::CONFLICT,
+                    Json(serde_json::json!({"message": "network already exists"})),
+                );
+            }
+            if request.method() == axum::http::Method::GET && uri.contains("/networks/") {
+                let call = seen_inspects.fetch_add(1, Ordering::SeqCst);
+                if call.is_multiple_of(2) {
+                    return (
+                        StatusCode::NOT_FOUND,
+                        Json(serde_json::json!({"message": "not found"})),
+                    );
+                }
+                let ok = seen_enforce.load(Ordering::SeqCst);
+                let value = serde_json::to_value(bollard::models::NetworkInspect {
+                    internal: Some(ok),
+                    options: Some(HashMap::from([(
+                        ICC_OPTION.into(),
+                        if ok { "false" } else { "true" }.into(),
+                    )])),
+                    ..Default::default()
+                })
+                .unwrap();
+                return (StatusCode::OK, Json(value));
+            }
+            (StatusCode::NOT_FOUND, Json(serde_json::json!({})))
+        }
+    }));
+    let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let runtime = DockerRuntime::new(&path).unwrap();
+    runtime
+        .ensure_internal_network("blockly-workloads-internal", &BTreeMap::new())
+        .await
+        .unwrap();
+    enforce.store(false, Ordering::SeqCst);
+    let err = runtime
+        .ensure_internal_network("blockly-workloads-internal", &BTreeMap::new())
+        .await
+        .unwrap_err();
+    assert!(
+        err.to_string().contains("does not enforce host policy"),
+        "{err:?}"
+    );
+    assert_eq!(inspects.load(Ordering::SeqCst), 4);
+    server.abort();
+}

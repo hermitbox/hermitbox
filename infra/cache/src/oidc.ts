@@ -3,12 +3,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 /**
- * Who may write to the input mirror: a GitHub Actions OIDC token, verified with jose against
- * GitHub's published keys, from a run of main of hermitbox/hermitbox started by a push or a
- * dispatch. No credential is stored anywhere: GitHub signs each run's token and its keys decide.
+ * Who may write to the cache Worker: a GitHub Actions OIDC token, verified with jose against
+ * GitHub's published keys, from a trusted run of main, or a short-lived session JWT this Worker
+ * signed after verifying that OIDC token (so a Rust build longer than GitHub's 5-minute OIDC
+ * lifetime keeps writing through sccache without storing any static credential in Actions).
  *
- * Not for reading (anyone may read; the digest decides what a reader keeps) or for the bytes'
- * own check (`index.ts`).
+ * Not for reading (anyone may read; digests or build keys decide what a reader keeps) or for
+ * routing and R2 storage (`index.ts`).
  */
 import {
   createRemoteJWKSet,
@@ -16,6 +17,7 @@ import {
   errors,
   type JWTPayload,
   jwtVerify,
+  SignJWT,
 } from 'jose'
 import { HOUR_S, MINUTE_MS, MINUTE_S } from '../../../control/src/durations.ts'
 
@@ -24,7 +26,7 @@ export interface Policy {
   issuer: string
   jwks: string
   audience: string
-  repository: string
+  repository: string | readonly string[]
   ref: string
   events: readonly string[]
   /** How far a runner's clock may be from this one, in seconds. */
@@ -32,6 +34,10 @@ export interface Policy {
 }
 
 const GITHUB_ACTIONS = 'https://token.actions.githubusercontent.com'
+const SESSION_ISSUER = 'https://cache.hbx.sh'
+const SESSION_AUDIENCE = 'https://cache.hbx.sh/session'
+/** A write session outlives the longest CI job, then expires on its own. */
+export const SESSION_TTL_S = 2 * HOUR_S
 
 export const POLICY: Policy = {
   issuer: GITHUB_ACTIONS,
@@ -42,6 +48,19 @@ export const POLICY: Policy = {
   ref: 'refs/heads/main',
   events: ['push', 'workflow_dispatch'],
   leewaySeconds: MINUTE_S,
+}
+
+/** Trusted main runs of either Rust repository that may populate the shared sccache bucket. */
+export const CACHE_POLICY: Policy = {
+  ...POLICY,
+  repository: ['hermitbox/hermitbox', 'hermitbox/desktop'],
+  events: ['push', 'workflow_dispatch', 'schedule'],
+}
+
+/** Trusted main runs of hermitbox/hermitbox that may publish content-addressed build outputs. */
+export const BUILDS_POLICY: Policy = {
+  ...POLICY,
+  events: ['push', 'workflow_dispatch', 'schedule'],
 }
 
 /** Keys are fetched again after this long, or sooner for a key id not yet seen. */
@@ -131,4 +150,67 @@ export async function verify(
   claim(claims, 'ref', policy.ref)
   claim(claims, 'event_name', policy.events)
   return claims
+}
+
+/** Mint a short-lived HS256 write token scoped to one repository after OIDC verification. */
+export async function signSession(
+  repository: string,
+  secret: string,
+): Promise<{ token: string; expiresAt: string }> {
+  const nowSeconds = Math.floor(Date.now() / 1000)
+  const exp = nowSeconds + SESSION_TTL_S
+  const token = await new SignJWT({ repository })
+    .setProtectedHeader({ alg: 'HS256', typ: 'JWT' })
+    .setIssuer(SESSION_ISSUER)
+    .setAudience(SESSION_AUDIENCE)
+    .setSubject(repository)
+    .setIssuedAt(nowSeconds)
+    .setNotBefore(nowSeconds)
+    .setExpirationTime(exp)
+    .sign(new TextEncoder().encode(secret))
+  return { token, expiresAt: new Date(exp * 1000).toISOString() }
+}
+
+/** Verify a session token minted by this Worker and check its repository claim. */
+export async function verifySession(
+  token: string,
+  secret: string,
+  allowedRepository: string | readonly string[],
+): Promise<JWTPayload> {
+  let claims: JWTPayload
+  try {
+    ;({ payload: claims } = await jwtVerify(
+      token,
+      new TextEncoder().encode(secret),
+      {
+        algorithms: ['HS256'],
+        issuer: SESSION_ISSUER,
+        audience: SESSION_AUDIENCE,
+        clockTolerance: MINUTE_S,
+        maxTokenAge: SESSION_TTL_S + MINUTE_S,
+        requiredClaims: ['exp', 'nbf', 'iat', 'sub'],
+      },
+    ))
+  } catch (error) {
+    if (UNPROVEN.some((kind) => error instanceof kind)) {
+      throw new Refused('unauthenticated', (error as Error).message)
+    }
+    throw error
+  }
+  claim(claims, 'sub', allowedRepository)
+  return claims
+}
+
+/** Inspect a JWT header's algorithm without trusting it, to pick session vs GitHub OIDC checks. */
+export function jwtAlgorithm(token: string): string | null {
+  const first = token.split('.')[0]
+  if (!first) return null
+  try {
+    const padded = first.replace(/-/g, '+').replace(/_/g, '/')
+    const decoded = atob(padded.padEnd(Math.ceil(padded.length / 4) * 4, '='))
+    const header = JSON.parse(decoded) as { alg?: unknown }
+    return typeof header.alg === 'string' ? header.alg : null
+  } catch {
+    return null
+  }
 }

@@ -22,8 +22,8 @@ import {
   nativeSshCommand,
 } from './native-interactive-acceptance.ts'
 import {
-  NATIVE_SAMPLE_COUNT,
   type NativeSampleKind,
+  sampleCount,
   selectedSamples,
 } from './native-samples.ts'
 
@@ -414,15 +414,16 @@ if (browserOn && sampled.length > 0) {
       `${JSON.stringify({ uid: process.getuid?.(), preset: 'user', isolation: 'process', architecture: host.architecture, hostCLibrary: host.cLibrary, landlockAbi: host.landlockAbi, unit: 'ms', point: 'create-to-first-image', samplePoints: { ssh: 'create-to-command' }, samples }, null, 2)}\n`,
     )
   }
+  const count = sampleCount()
   // Without the tool checks before them, one untimed sandbox per cohort caches what they would.
   if (checks === 'off') for (const kind of sampled) await sample(kind)
   for (const kind of sampled) {
     const cohort: number[] = []
     samples[kind] = cohort
-    for (let index = 0; index < NATIVE_SAMPLE_COUNT; index++) {
+    for (let index = 0; index < count; index++) {
       cohort.push(await sample(kind))
       retainStartupSamples()
     }
-    assert.equal(cohort.length, NATIVE_SAMPLE_COUNT)
+    assert.equal(cohort.length, count)
   }
 }

@@ -12,8 +12,9 @@ export const GUARANTEES = contract.components.schemas.Guarantee.enum as [
 export function guarantees(
   features: readonly string[],
   tier: Isolation | undefined = nodeIsolation(features),
+  options?: { ownNetwork?: boolean },
 ): Record<Guarantee, boolean> {
-  return Object.fromEntries(
+  const result = Object.fromEntries(
     GUARANTEES.map((name) => [
       name,
       tier !== undefined &&
@@ -21,6 +22,12 @@ export function guarantees(
         features.includes(`tier-${tier}:${name}`),
     ]),
   ) as Record<Guarantee, boolean>
+  // A process node announces no private network for the tier: each copy reports its own, and the
+  // node starts one with network none in a network namespace of its own wherever it gives
+  // process sandboxes their own namespaces (which its private PIDs announce).
+  if (tier === 'process' && options?.ownNetwork && result['private-pids'])
+    result['private-network'] = true
+  return result
 }
 
 /** Placement capabilities are not evidence that an older copy was configured with limits. */

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 /** Exercise release eligibility before checkout using synthetic event and Actions API responses. */
 import { expect, test } from 'bun:test'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -10,6 +10,7 @@ type Step = {
   name?: string
   run?: string
   uses?: string
+  env?: Record<string, string>
   with?: { ref?: string; 'subject-name'?: string; 'subject-digest'?: string; 'push-to-registry'?: boolean }
 }
 type Job = {
@@ -18,7 +19,7 @@ type Job = {
   env?: Record<string, string>
   environment?: string
   permissions?: Record<string, string>
-  outputs?: { sha?: string }
+  outputs?: Record<string, string>
   steps: Step[]
 }
 const workflow = Bun.YAML.parse(
@@ -271,4 +272,226 @@ test('npm publishes local paths, never a name it could read as a GitHub reposito
     .filter((line) => / publish /.test(line) && line.includes('npm'))
   expect(publishes.length).toBeGreaterThan(0)
   for (const line of publishes) expect(line).toMatch(/ publish "?\.\//)
+})
+
+test('arm64 and x64 build in parallel, verify attested R2 build cache, and require a recent green Nightly', () => {
+  expect(jobs.nightly).toBeDefined()
+  expect([jobs.nightly.needs].flat()).toEqual(['version'])
+  expect(jobs.nightly.steps.find(checkout)?.with?.ref).toBeUndefined()
+  expect(
+    jobs.nightly.steps.some((step) => step.run?.includes('scripts/check-release-nightly.py --sha "$SHA"')),
+  ).toBe(true)
+  expect([jobs.arm64.needs].flat().sort()).toEqual(['nightly', 'version'])
+  expect([jobs.x64.needs].flat().sort()).toEqual(['nightly', 'version'])
+  expect([jobs.release.needs].flat().sort()).toEqual(['arm64', 'nightly', 'version', 'x64'])
+  const arm64Runs = jobs.arm64.steps.map((step) => step.run ?? '').join('\n')
+  const x64Runs = jobs.x64.steps.map((step) => step.run ?? '').join('\n')
+  const releaseRuns = jobs.release.steps.map((step) => step.run ?? '').join('\n')
+  // Release image builds never import a mutable GHCR tag directly; they verify SLSA provenance on
+  // the resolved digest and import the immutable @sha256:... reference (or build cache-free).
+  for (const [name, job] of [
+    ['arm64', jobs.arm64],
+    ['x64', jobs.x64],
+  ] as const) {
+    const build = job.steps.find((step) => step.name === 'Build the release image')
+    expect((build?.with as Record<string, string> | undefined)?.['cache-from'], name).toBe(
+      '${{ steps.release_cache.outputs.cache_from }}',
+    )
+    expect((build?.with as Record<string, string> | undefined)?.['cache-to'], name).toBeUndefined()
+  }
+  expect(arm64Runs).toContain('gh attestation verify "oci://$IMAGE@$digest"')
+  expect(arm64Runs).toContain('--signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml"')
+  expect(arm64Runs).toContain('--signer-workflow "$GITHUB_REPOSITORY/.github/workflows/any-host.yml"')
+  expect(arm64Runs).toContain('cache_from="type=registry,ref=$IMAGE@$digest"')
+  expect(x64Runs).toContain('gh attestation verify "oci://$IMAGE@$digest"')
+  expect(x64Runs).toContain('--signer-workflow "$GITHUB_REPOSITORY/.github/workflows/ci-acceptance.yml"')
+  expect(x64Runs).toContain('cache_from="type=registry,ref=$IMAGE@$digest"')
+  expect(x64Runs).toContain('scripts/build-artifact-cache.py fetch process-tools')
+  expect(x64Runs).toContain('scripts/build-artifact-cache.py fetch process-tools-sources')
+  expect(x64Runs).toContain('scripts/build-artifact-cache.py fetch vm-artifacts')
+  expect(x64Runs).toContain('gh attestation verify')
+  expect(x64Runs).toContain('--signer-workflow "$GITHUB_REPOSITORY/.github/workflows/any-host.yml"')
+  expect(x64Runs).toContain('scripts/build-artifact-cache.py verify-binding')
+  expect(x64Runs).toContain('stage="$RUNNER_TEMP/release-x64-stage"')
+  const x64Upload = jobs.x64.steps.find((step) => step.uses?.startsWith('actions/upload-artifact@'))
+  expect((x64Upload?.with as { path?: string } | undefined)?.path).toBe('${{ runner.temp }}/release-x64-stage')
+  expect(jobs.arm64.outputs?.digest).toBe('${{ steps.push.outputs.digest }}')
+  expect(jobs.x64.outputs?.digest).toBe('${{ steps.push.outputs.digest }}')
+  expect(releaseRuns).toContain('docker buildx imagetools create -t "$name:$version" "$IMAGE@$AMD64_DIGEST" "$IMAGE@$ARM64_DIGEST"')
+  expect(releaseRuns).not.toContain('"$IMAGE:$version-linux-amd64"')
+  expect(releaseRuns).not.toContain('"$IMAGE:$version-linux-arm64"')
+  expect(releaseRuns).toContain('scripts/build-artifact-cache.py fetch process-tools')
+  expect(releaseRuns).toContain('scripts/build-artifact-cache.py fetch vm-artifacts')
+  expect(releaseRuns).toContain('gh attestation verify')
+  expect(releaseRuns).toContain('scripts/build-artifact-cache.py verify-binding')
+})
+
+function runNightlyCheck(event: 'workflow_dispatch' | 'workflow_run', urgentInput: string, checkExitCode: number) {
+  const dir = mkdtempSync(join(tmpdir(), 'hermitbox-release-nightly-'))
+  try {
+    const output = join(dir, 'output')
+    const summary = join(dir, 'summary')
+    const calls = join(dir, 'calls')
+    writeFileSync(output, '')
+    writeFileSync(summary, '')
+    writeFileSync(calls, '')
+    writeFileSync(
+      join(dir, 'python3'),
+      '#!/bin/sh\nprintf "%s\\n" "$@" >> "$CALLS"\nexit "$CHECK_EXIT_CODE"\n',
+      { mode: 0o700 },
+    )
+    const step = jobs.nightly.steps.find((s) => s.id === 'check')
+    const run = Bun.spawnSync(['bash', '-eo', 'pipefail', '-c', step?.run ?? 'exit 1'], {
+      cwd: dir,
+      env: {
+        PATH: `${dir}:/usr/bin:/bin`,
+        CALLS: calls,
+        CHECK_EXIT_CODE: String(checkExitCode),
+        GITHUB_EVENT_NAME: event,
+        URGENT_INPUT: urgentInput,
+        SHA: selected,
+        GITHUB_OUTPUT: output,
+        GITHUB_STEP_SUMMARY: summary,
+      },
+    })
+    return {
+      status: run.exitCode,
+      output: readFileSync(output, 'utf8').trim(),
+      summary: readFileSync(summary, 'utf8').trim(),
+      calls: readFileSync(calls, 'utf8').trim().split('\n').filter(Boolean),
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+}
+
+function runPublish(event: 'workflow_dispatch' | 'workflow_run', nightlySkipped: string, urgentInput: string) {
+  const dir = mkdtempSync(join(tmpdir(), 'hermitbox-release-publish-'))
+  try {
+    const summary = join(dir, 'summary')
+    const calls = join(dir, 'calls')
+    mkdirSync(join(dir, 'dist'))
+    writeFileSync(join(dir, 'dist', 'hermitboxd'), 'binary')
+    writeFileSync(summary, '')
+    writeFileSync(calls, '')
+    writeFileSync(join(dir, 'gh'), '#!/bin/sh\nprintf "%s\\n" "$@" >> "$CALLS"\n', { mode: 0o700 })
+    const step = jobs.release.steps.find((s) => s.run?.includes('gh release create'))
+    const run = Bun.spawnSync(['bash', '-eo', 'pipefail', '-c', step?.run ?? 'exit 1'], {
+      cwd: dir,
+      env: {
+        PATH: `${dir}:/usr/bin:/bin`,
+        CALLS: calls,
+        GITHUB_EVENT_NAME: event,
+        NIGHTLY_SKIPPED: nightlySkipped,
+        URGENT_INPUT: urgentInput,
+        GITHUB_REPOSITORY: repository.full_name,
+        GITHUB_STEP_SUMMARY: summary,
+        IMAGE: 'ghcr.io/hermitbox/hermitboxd',
+        SHA: selected,
+        version: '0.2.12',
+        digest: `sha256:${'c'.repeat(64)}`,
+      },
+    })
+    return {
+      status: run.exitCode,
+      notes: readFileSync(join(dir, 'notes.md'), 'utf8'),
+      summary: readFileSync(summary, 'utf8').trim(),
+      calls: readFileSync(calls, 'utf8').trim().split('\n').filter(Boolean),
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+}
+
+test('urgent workflow_dispatch input is the only way around the Nightly check and records it plainly', () => {
+  const urgent = workflow.on.workflow_dispatch.inputs.urgent
+  expect(urgent.type).toBe('boolean')
+  expect(urgent.required).toBe(false)
+  expect(urgent.default).toBe(false)
+
+  // Every release runs nightly and gates arm64, x64 and release on it; version checks never read urgent.
+  expect(jobs.nightly.if).toBe(
+    "github.ref == 'refs/heads/main' && needs.version.outputs.new == 'true' && needs.version.outputs.sha != ''",
+  )
+  expect(jobs.nightly.outputs?.skipped).toBe('${{ steps.check.outputs.skipped }}')
+  expect(jobs.nightly.steps.find((s) => s.id === 'check')?.env?.URGENT_INPUT).toBe('${{ inputs.urgent }}')
+  for (const name of ['arm64', 'x64', 'release']) {
+    expect([jobs[name].needs].flat(), name).toContain('nightly')
+    expect(jobs[name].if, name).not.toContain('always()')
+    expect(jobs[name].if, name).not.toContain('urgent')
+  }
+  for (const step of jobs.version.steps) {
+    expect(step.run ?? '', step.name).not.toContain('urgent')
+    expect(JSON.stringify(step.env ?? {}), step.name).not.toContain('urgent')
+  }
+  expect(readText('scripts/check-release-nightly.py')).not.toContain('urgent')
+
+  const publish = jobs.release.steps.find((s) => s.run?.includes('gh release create'))
+  expect(publish?.env?.NIGHTLY_SKIPPED).toBe('${{ needs.nightly.outputs.skipped }}')
+  expect(publish?.env?.URGENT_INPUT).toBe('${{ inputs.urgent }}')
+
+  // Automatic workflow_run can never skip Nightly, even if URGENT_INPUT were set.
+  for (const value of ['', 'false', 'true']) {
+    const failed = runNightlyCheck('workflow_run', value, 1)
+    expect(failed.status, `workflow_run/${value}`).not.toBe(0)
+    expect(failed.calls, `workflow_run/${value}`).toEqual(['scripts/check-release-nightly.py', '--sha', selected])
+    expect(failed.summary, `workflow_run/${value}`).toBe('')
+    expect(failed.output, `workflow_run/${value}`).toBe('')
+  }
+  const autoOk = runNightlyCheck('workflow_run', '', 0)
+  expect(autoOk.status).toBe(0)
+  expect(autoOk.output).toBe('skipped=false')
+  expect(autoOk.summary).toBe('')
+
+  // Manual workflow_dispatch without urgent=true still enforces Nightly.
+  for (const value of ['', 'false', '1', 'TRUE', 'yes']) {
+    const failed = runNightlyCheck('workflow_dispatch', value, 1)
+    expect(failed.status, `dispatch/${value}`).not.toBe(0)
+    expect(failed.calls, `dispatch/${value}`).toEqual(['scripts/check-release-nightly.py', '--sha', selected])
+    expect(failed.summary, `dispatch/${value}`).toBe('')
+  }
+  const dispatchNormal = runNightlyCheck('workflow_dispatch', 'false', 0)
+  expect(dispatchNormal.status).toBe(0)
+  expect(dispatchNormal.output).toBe('skipped=false')
+  expect(dispatchNormal.summary).toBe('')
+
+  // Manual workflow_dispatch with urgent=true skips Nightly and says so plainly in the run summary.
+  const dispatchUrgent = runNightlyCheck('workflow_dispatch', 'true', 1)
+  expect(dispatchUrgent.status).toBe(0)
+  expect(dispatchUrgent.calls).toEqual([])
+  expect(dispatchUrgent.output).toBe('skipped=true')
+  expect(dispatchUrgent.summary).toMatch(/urgent release/i)
+  expect(dispatchUrgent.summary).toMatch(/skipped.*nightly/i)
+
+  // Publish records the urgent bypass in both the release notes and the run summary, and omits it normally.
+  for (const [event, urgentValue] of [
+    ['workflow_run', ''],
+    ['workflow_dispatch', 'false'],
+  ] as const) {
+    const normal = runPublish(event, 'false', urgentValue)
+    expect(normal.status, event).toBe(0)
+    expect(normal.calls, event).toContain('create')
+    expect(normal.notes, event).not.toMatch(/urgent|nightly/i)
+    expect(normal.summary, event).toBe('')
+  }
+
+  const urgentPublish = runPublish('workflow_dispatch', 'true', 'true')
+  expect(urgentPublish.status).toBe(0)
+  expect(urgentPublish.calls).toContain('create')
+  expect(urgentPublish.notes).toMatch(/urgent release/i)
+  expect(urgentPublish.notes).toMatch(/nightly/i)
+  expect(urgentPublish.summary).toMatch(/urgent release/i)
+  expect(urgentPublish.summary).toMatch(/nightly/i)
+
+  // Publish refuses any inconsistent or missing nightly state before creating a release.
+  for (const [event, skipped, urgentValue] of [
+    ['workflow_run', 'true', 'true'],
+    ['workflow_dispatch', 'true', 'false'],
+    ['workflow_dispatch', '', 'false'],
+    ['workflow_run', '', ''],
+  ] as const) {
+    const refused = runPublish(event, skipped, urgentValue)
+    expect(refused.status, `${event}/${skipped}/${urgentValue}`).not.toBe(0)
+    expect(refused.calls, `${event}/${skipped}/${urgentValue}`).toEqual([])
+  }
 })

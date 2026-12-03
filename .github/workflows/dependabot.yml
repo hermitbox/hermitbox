@@ -1,12 +1,16 @@
 name: Dependabot
 
-# Dependabot's minor and patch group merges itself once every workflow's `check` passes on its head.
-# Majors and actions wait for a person. A merge made here releases nothing: a release is a pull
-# request that raises Cargo.toml's version (release.yml). The groups are in .github/dependabot.yml.
-on: pull_request
+# Dependabot's minor and patch cargo group merges itself once CI's `check` passes on its head.
+# Triggered by CI completion rather than holding a runner in a sleep loop. Majors and actions wait
+# for a person. A merge made here releases nothing: a release raises Cargo.toml's version.
+on:
+  # Safe here: checks out no PR code and only merges open Dependabot cargo PRs whose head passed CI.
+  workflow_run: # zizmor: ignore[dangerous-triggers]
+    workflows: [CI]
+    types: [completed]
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event.workflow_run.head_sha }}
   cancel-in-progress: false
 
 permissions: {}
@@ -14,41 +18,58 @@ permissions: {}
 jobs:
   auto-merge:
     name: Auto-merge Dependabot updates
-    if: github.event.pull_request.user.login == 'dependabot[bot]'
-    runs-on: ubuntu-24.04
+    if: >-
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.actor.login == 'dependabot[bot]'
+    runs-on: ubuntu-slim
     permissions:
       contents: write
       pull-requests: write
+      checks: read
     steps:
-      - id: meta
-        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
-      - if: contains(fromJSON('["cargo", "cargo-security"]'), steps.meta.outputs.dependency-group)
+      - name: Merge passing Dependabot cargo pull request
         env:
-          PR: ${{ github.event.pull_request.html_url }}
-          SHA: ${{ github.event.pull_request.head.sha }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+          BRANCH: ${{ github.event.workflow_run.head_branch }}
           REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
-        # Main's ruleset requires only the title check, so auto-merge would not wait for CI, and a
-        # merge made with this token starts no runs on main. This waits for every workflow's
-        # `check` on the head to pass, and merges only that head.
         run: |
-          sleep 300
-          for _ in $(seq 1 60); do
-            states=$(gh api "repos/$REPO/commits/$SHA/check-runs?check_name=check&per_page=100" \
-              --jq '[.check_runs[] | .conclusion // "pending"] | join(" ")')
-            case " $states " in
-              "  ") ;;
-              *" pending "*) ;;
-              *" failure "* | *" cancelled "* | *" timed_out "*)
-                echo "check: $states; not merging"
-                exit 0
-                ;;
-              *)
-                gh pr merge --squash --match-head-commit "$SHA" "$PR"
-                exit 0
-                ;;
+          set -euo pipefail
+          case "$BRANCH" in
+            dependabot/cargo/*) ;;
+            *) echo "Skipping non-cargo Dependabot branch: $BRANCH"; exit 0 ;;
+          esac
+          pr_json=$(gh api "repos/$REPO/pulls?state=open&head=${REPO%%/*}:$BRANCH" \
+            --jq '[.[] | select(.user.login == "dependabot[bot]" and .head.sha == "'"$SHA"'")][0] // empty')
+          if [ -z "$pr_json" ]; then
+            echo "No open Dependabot PR matching $SHA"
+            exit 0
+          fi
+          pr=$(printf '%s\n' "$pr_json" | jq -r '.html_url')
+          pr_num=$(printf '%s\n' "$pr_json" | jq -r '.number')
+          # Verify Dependabot's commit YAML metadata names only cargo or cargo-security (never cargo-major).
+          groups=$(gh api "repos/$REPO/pulls/$pr_num/commits" --jq '.[].commit.message' \
+            | awk '/^---$/{in_yaml=1; next} /^\.\.\.$/{in_yaml=0} in_yaml && /^[[:space:]]*dependency-group:[[:space:]]*/{sub(/^[[:space:]]*dependency-group:[[:space:]]*/, ""); print}' \
+            | sort -u)
+          if [ -z "$groups" ]; then
+            echo "No dependency-group metadata on PR #$pr_num; not merging"
+            exit 0
+          fi
+          while IFS= read -r group; do
+            case "$group" in
+              cargo|cargo-security) ;;
+              *) echo "Skipping dependency-group '$group' on PR #$pr_num"; exit 0 ;;
             esac
-            sleep 300
-          done
-          echo "check did not finish on $SHA"
-          exit 1
+          done <<EOF
+          $groups
+          EOF
+          states=$(gh api "repos/$REPO/commits/$SHA/check-runs?check_name=check&per_page=100" \
+            --jq '[.check_runs[] | .conclusion // "pending"] | join(" ")')
+          case " $states " in
+            "  " | *" pending "* | *" failure "* | *" cancelled "* | *" timed_out "*)
+              echo "check: ${states:-none}; not merging"
+              exit 0
+              ;;
+          esac
+          gh pr merge --squash --match-head-commit "$SHA" "$pr"
