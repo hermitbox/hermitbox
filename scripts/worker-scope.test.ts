@@ -383,3 +383,49 @@ for (const [name, suite, gated] of proven) {
     }
   })
 }
+
+test('codeql cancels superseded non-release main pushes and PRs while preserving release commits', () => {
+  const codeql = loadWorkflow('codeql')
+  const at = (
+    block: Concurrency,
+    event_name: string,
+    ref: string,
+    opts: { sha?: string; pr?: number; run_id?: string; version_raised?: string; language?: string } = {},
+  ) =>
+    evalConcurrency(block, {
+      workflow: 'CodeQL',
+      event_name,
+      ref,
+      sha: opts.sha ?? 'a1',
+      run_id: opts.run_id ?? '99',
+      event: { pull_request: opts.pr ? { number: opts.pr } : undefined },
+      needs: { changes: { outputs: { version_raised: opts.version_raised ?? 'false' } } },
+      matrix: opts.language ? { language: opts.language } : undefined,
+    })
+
+  expect(at(codeql.concurrency, 'pull_request', 'refs/pull/7/merge', { pr: 7 })).toEqual({
+    group: 'codeql-pr-7',
+    cancel: true,
+  })
+  expect(at(codeql.concurrency, 'push', 'refs/heads/main', { run_id: '101' })).toEqual({
+    group: 'codeql-main-101',
+    cancel: false,
+  })
+  const analyze = codeql.jobs.analyze?.concurrency
+  expect(analyze).toBeDefined()
+  if (!analyze) return
+  for (const language of ['rust', 'actions']) {
+    expect(at(analyze, 'push', 'refs/heads/main', { version_raised: 'false', language })).toEqual({
+      group: `codeql-analyze-${language}-push-main`,
+      cancel: true,
+    })
+    expect(at(analyze, 'push', 'refs/heads/main', { sha: 'rel1', version_raised: 'true', language })).toEqual({
+      group: `codeql-analyze-${language}-release-rel1`,
+      cancel: false,
+    })
+    expect(at(analyze, 'schedule', 'refs/heads/main', { run_id: '202', language })).toEqual({
+      group: `codeql-analyze-${language}-run-202`,
+      cancel: false,
+    })
+  }
+})
