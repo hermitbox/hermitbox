@@ -55,10 +55,10 @@ Or add it to your agent:
 
 ## Quickstart
 
-Install the TypeScript SDK from the release:
+Install the TypeScript SDK from npm:
 
 ```sh
-npm install https://github.com/hermitbox/hermitbox/releases/download/v0.2.7/hermitbox-0.2.7.tgz
+npm install hermitbox
 ```
 
 ```ts
@@ -77,7 +77,7 @@ On the machine you installed on, `new Hermitbox()` connects automatically. Elsew
 <summary>Python</summary>
 
 ```sh
-pip install https://github.com/hermitbox/hermitbox/releases/download/v0.2.7/hermitbox-0.2.7-py3-none-any.whl
+pip install hermitbox
 ```
 
 ```python
