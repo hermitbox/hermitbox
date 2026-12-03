@@ -162,6 +162,8 @@ jobs:
     permissions:
       contents: read
       packages: write
+      id-token: write
+      attestations: write
     env:
       IMAGE: ghcr.io/hermitbox/hermitboxd
       GH_TOKEN: ${{ github.token }}
@@ -175,12 +177,36 @@ jobs:
       - name: Log in to GHCR
         run: echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
       # Its own builder: the signature and bundle steps below build FROM this image on the default
-      # one. Layers come from GHCR's thin-LTO arm64 cache warmed by Nightly and earlier releases.
+      # one. Release builds import only an immutable GHCR digest with verified SLSA provenance from
+      # main (release.yml or any-host.yml), falling back to a cache-free clean build if unverified.
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         id: buildx
         with:
           buildkitd-config: .github/buildkitd.toml
           use: false
+      - name: Resolve attested arm64 release BuildKit cache
+        id: release_cache
+        run: |
+          set -euo pipefail
+          cache_from=""
+          digest=$(docker buildx imagetools inspect "$IMAGE:buildcache-release-arm64" \
+            --format '{{json .Manifest}}' 2>/dev/null | jq -r '.digest // empty' || true)
+          if [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            if gh attestation verify "oci://$IMAGE@$digest" \
+                --repo "$GITHUB_REPOSITORY" \
+                --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
+                --source-ref refs/heads/main || \
+               gh attestation verify "oci://$IMAGE@$digest" \
+                --repo "$GITHUB_REPOSITORY" \
+                --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/any-host.yml" \
+                --source-ref refs/heads/main; then
+              cache_from="type=registry,ref=$IMAGE@$digest"
+              echo "Verified attested arm64 release cache digest: $digest"
+            else
+              echo "Ignoring unverified arm64 release cache tag ($digest); building cache-free." >&2
+            fi
+          fi
+          echo "cache_from=$cache_from" >> "$GITHUB_OUTPUT"
       - name: Build the release image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         env:
@@ -192,8 +218,28 @@ jobs:
           sbom: false
           tags: ${{ env.IMAGE }}:${{ env.version }}-linux-arm64
           load: true
-          cache-from: type=registry,ref=ghcr.io/hermitbox/hermitboxd:buildcache-release-arm64
-          cache-to: type=registry,ref=ghcr.io/hermitbox/hermitboxd:buildcache-release-arm64,mode=max,ignore-error=true
+          cache-from: ${{ steps.release_cache.outputs.cache_from }}
+      - name: Publish attested arm64 release BuildKit cache
+        id: publish_release_cache
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        env:
+          DOCKER_BUILD_RECORD_UPLOAD: 'false'
+        with:
+          builder: ${{ steps.buildx.outputs.name }}
+          context: .
+          target: build
+          push: true
+          provenance: false
+          sbom: false
+          tags: ${{ env.IMAGE }}:buildcache-release-arm64
+          cache-from: ${{ steps.release_cache.outputs.cache_from }}
+          cache-to: type=inline
+      - name: Attest arm64 release BuildKit cache
+        if: success() && steps.publish_release_cache.outputs.digest != ''
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.publish_release_cache.outputs.digest }}
       - name: Take the release image's programs
         run: |
           test "$(uname -m)" = aarch64
@@ -349,12 +395,32 @@ jobs:
       - name: Log in to GHCR
         run: echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
       # Its own builder: the signature and bundle steps below build FROM this image on the default
-      # one. Layers come from GHCR's thin-LTO release cache that CI's build just saved on this commit.
+      # one. Release builds import only an immutable GHCR digest with verified SLSA provenance from
+      # ci-acceptance.yml on main, falling back to a cache-free clean build if unverified.
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         id: buildx
         with:
           buildkitd-config: .github/buildkitd.toml
           use: false
+      - name: Resolve attested x86_64 release BuildKit cache
+        id: release_cache
+        run: |
+          set -euo pipefail
+          cache_from=""
+          digest=$(docker buildx imagetools inspect "$IMAGE:buildcache-release-amd64" \
+            --format '{{json .Manifest}}' 2>/dev/null | jq -r '.digest // empty' || true)
+          if [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            if gh attestation verify "oci://$IMAGE@$digest" \
+                --repo "$GITHUB_REPOSITORY" \
+                --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/ci-acceptance.yml" \
+                --source-ref refs/heads/main; then
+              cache_from="type=registry,ref=$IMAGE@$digest"
+              echo "Verified attested x86_64 release cache digest: $digest"
+            else
+              echo "Ignoring unverified x86_64 release cache tag ($digest); building cache-free." >&2
+            fi
+          fi
+          echo "cache_from=$cache_from" >> "$GITHUB_OUTPUT"
       - name: Build the release image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         env:
@@ -366,7 +432,7 @@ jobs:
           sbom: false
           tags: ${{ env.IMAGE }}:${{ env.version }}
           load: true
-          cache-from: type=registry,ref=ghcr.io/hermitbox/hermitboxd:buildcache-release-amd64
+          cache-from: ${{ steps.release_cache.outputs.cache_from }}
       - name: The binary says its version, and the files
         run: |
           [ "$(docker run --rm "$IMAGE:$version" --version)" = "hermitboxd $version" ]

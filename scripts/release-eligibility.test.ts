@@ -284,8 +284,28 @@ test('arm64 and x64 build in parallel, verify attested R2 build cache, and requi
   expect([jobs.arm64.needs].flat().sort()).toEqual(['nightly', 'version'])
   expect([jobs.x64.needs].flat().sort()).toEqual(['nightly', 'version'])
   expect([jobs.release.needs].flat().sort()).toEqual(['arm64', 'nightly', 'version', 'x64'])
+  const arm64Runs = jobs.arm64.steps.map((step) => step.run ?? '').join('\n')
   const x64Runs = jobs.x64.steps.map((step) => step.run ?? '').join('\n')
   const releaseRuns = jobs.release.steps.map((step) => step.run ?? '').join('\n')
+  // Release image builds never import a mutable GHCR tag directly; they verify SLSA provenance on
+  // the resolved digest and import the immutable @sha256:... reference (or build cache-free).
+  for (const [name, job] of [
+    ['arm64', jobs.arm64],
+    ['x64', jobs.x64],
+  ] as const) {
+    const build = job.steps.find((step) => step.name === 'Build the release image')
+    expect((build?.with as Record<string, string> | undefined)?.['cache-from'], name).toBe(
+      '${{ steps.release_cache.outputs.cache_from }}',
+    )
+    expect((build?.with as Record<string, string> | undefined)?.['cache-to'], name).toBeUndefined()
+  }
+  expect(arm64Runs).toContain('gh attestation verify "oci://$IMAGE@$digest"')
+  expect(arm64Runs).toContain('--signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml"')
+  expect(arm64Runs).toContain('--signer-workflow "$GITHUB_REPOSITORY/.github/workflows/any-host.yml"')
+  expect(arm64Runs).toContain('cache_from="type=registry,ref=$IMAGE@$digest"')
+  expect(x64Runs).toContain('gh attestation verify "oci://$IMAGE@$digest"')
+  expect(x64Runs).toContain('--signer-workflow "$GITHUB_REPOSITORY/.github/workflows/ci-acceptance.yml"')
+  expect(x64Runs).toContain('cache_from="type=registry,ref=$IMAGE@$digest"')
   expect(x64Runs).toContain('scripts/build-artifact-cache.py fetch process-tools')
   expect(x64Runs).toContain('scripts/build-artifact-cache.py fetch vm-artifacts')
   expect(x64Runs).toContain('gh attestation verify')
