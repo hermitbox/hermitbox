@@ -19,7 +19,7 @@ use std::{
 #[tokio::test]
 #[ignore = "requires the verified VM filesystem component; the optional VM workflow runs it"]
 async fn real_oci_layers_are_verified_cached_and_corruption_is_refused() {
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    hermitboxd::tls::install_outbound_provider();
     let component = PathBuf::from(
         std::env::var_os("HERMITBOX_VM_FILESYSTEM_COMPONENT")
             .expect("Stage the VM filesystem component"),

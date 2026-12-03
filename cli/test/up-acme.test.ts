@@ -90,4 +90,11 @@ test('the test issuer and its fallback both use Pebble, with production renewal 
   expect(production.apps.http.servers.api.routes[0]?.match).toEqual([
     { host: [domain] },
   ])
+  expect(production.apps.http.servers.api.tls_connection_policies).toEqual([
+    {
+      match: { sni: [domain] },
+      protocol_min: 'tls1.3',
+      curves: ['x25519mlkem768', 'secp384r1'],
+    },
+  ])
 })

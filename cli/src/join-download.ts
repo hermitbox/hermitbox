@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto'
 import { get, type RequestOptions } from 'node:https'
 import { StatusCodes } from 'http-status-codes'
 import { SECOND_MS } from '../../control/src/durations.ts'
+import { FLEET_TLS } from '../../control/src/tls.ts'
 
 function read(
   url: string,
@@ -13,7 +14,12 @@ function read(
   return new Promise((resolve, reject) => {
     const request = get(
       url,
-      { ...tls, agent: false, signal: AbortSignal.timeout(30 * SECOND_MS) },
+      {
+        ...FLEET_TLS,
+        ...tls,
+        agent: false,
+        signal: AbortSignal.timeout(30 * SECOND_MS),
+      },
       (response) => {
         if (response.statusCode !== StatusCodes.OK) {
           reject(

@@ -19,6 +19,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { StatusCodes } from 'http-status-codes'
 import { nodeName } from './ca.ts'
 import { MINUTE_MS, SECOND_MS } from './durations.ts'
+import { FLEET_TLS } from './tls.ts'
 
 const EPOCH_HEADER = 'blocklyd-epoch'
 export const CONFIRM_DELETE_HEADER = 'x-blockly-confirm-delete-data'
@@ -143,7 +144,7 @@ export class NodeClient {
       key: identity.keyPem,
       keepAlive: true,
       maxSockets: 16,
-      minVersion: 'TLSv1.3',
+      ...FLEET_TLS,
     })
   }
 

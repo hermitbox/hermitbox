@@ -67,7 +67,39 @@ test(
         req.on('error', reject)
         req.end()
       })
+    const dial = (opts: {
+      minVersion: 'TLSv1.2' | 'TLSv1.3'
+      maxVersion?: 'TLSv1.2' | 'TLSv1.3'
+      ecdhCurve?: string
+    }) =>
+      new Promise<boolean>((resolve) => {
+        const { connect } = require('node:tls') as typeof import('node:tls')
+        const socket = connect(
+          {
+            host: '127.0.0.1',
+            port: (listener.address() as AddressInfo).port,
+            servername: c.route.hostname,
+            ca: ca.pem,
+            ...opts,
+          },
+          () => {
+            socket.end()
+            resolve(true)
+          },
+        )
+        socket.once('error', () => resolve(false))
+      })
     try {
+      expect(
+        await dial({ minVersion: 'TLSv1.3', ecdhCurve: 'X25519MLKEM768' }),
+      ).toBe(true)
+      for (const refused of [
+        { minVersion: 'TLSv1.3' as const, ecdhCurve: 'X25519' },
+        { minVersion: 'TLSv1.3' as const, ecdhCurve: 'P-256' },
+        { minVersion: 'TLSv1.2' as const, maxVersion: 'TLSv1.2' as const },
+      ]) {
+        expect(await dial(refused)).toBe(false)
+      }
       expect(await get()).toBe(StatusCodes.UNAUTHORIZED)
       expect(c.wakes).toBe(0)
       expect(await get(c.token())).toBe(StatusCodes.OK)

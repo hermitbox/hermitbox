@@ -57,6 +57,80 @@ pub(crate) fn load_key(path: &Path) -> Result<PrivateKeyDer<'static>, TlsSetupEr
     PrivateKeyDer::from_pem_file(path).map_err(|e| file_err(path, e))
 }
 
-pub(crate) fn provider() -> Arc<rustls::crypto::CryptoProvider> {
-    Arc::new(rustls::crypto::ring::default_provider())
+/// Fleet and node TLS provider: AWS-LC, TLS 1.3 cipher suites only, and hybrid
+/// `X25519MLKEM768` as the sole key-exchange group so classical-only handshakes
+/// are refused on both ends.
+pub fn provider() -> Arc<rustls::crypto::CryptoProvider> {
+    let mut provider = rustls::crypto::aws_lc_rs::default_provider();
+    provider
+        .cipher_suites
+        .retain(|suite| suite.version() == &rustls::version::TLS13);
+    provider.kx_groups = vec![rustls::crypto::aws_lc_rs::kx_group::X25519MLKEM768];
+    Arc::new(provider)
+}
+
+/// Outbound HTTPS provider for third-party endpoints (object stores, registries,
+/// collectors): AWS-LC, TLS 1.3 cipher suites only, with hybrid `X25519MLKEM768`
+/// first, then P-384, and legacy curves last only for third-party servers that
+/// do not negotiate ML-KEM or P-384 yet.
+pub fn outbound_provider() -> Arc<rustls::crypto::CryptoProvider> {
+    use rustls::crypto::aws_lc_rs::kx_group;
+    let mut provider = rustls::crypto::aws_lc_rs::default_provider();
+    provider
+        .cipher_suites
+        .retain(|suite| suite.version() == &rustls::version::TLS13);
+    provider.kx_groups = vec![
+        kx_group::X25519MLKEM768,
+        kx_group::SECP384R1,
+        kx_group::X25519,
+        kx_group::SECP256R1,
+    ];
+    Arc::new(provider)
+}
+
+/// Installs [`outbound_provider`] as the process-wide rustls default for crates
+/// that build their own client configs (reqwest, OTLP, oci-client).
+pub fn install_outbound_provider() {
+    let _ = (*outbound_provider()).clone().install_default();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{outbound_provider, provider};
+    use rustls::NamedGroup;
+
+    #[test]
+    fn fleet_provider_offers_only_tls13_and_x25519mlkem768() {
+        let fleet = provider();
+        assert!(!fleet.cipher_suites.is_empty());
+        assert!(
+            fleet
+                .cipher_suites
+                .iter()
+                .all(|suite| suite.version() == &rustls::version::TLS13)
+        );
+        let groups: Vec<_> = fleet.kx_groups.iter().map(|g| g.name()).collect();
+        assert_eq!(groups, vec![NamedGroup::X25519MLKEM768]);
+    }
+
+    #[test]
+    fn outbound_provider_offers_only_tls13_and_prefers_x25519mlkem768_then_p384() {
+        let out = outbound_provider();
+        assert!(!out.cipher_suites.is_empty());
+        assert!(
+            out.cipher_suites
+                .iter()
+                .all(|suite| suite.version() == &rustls::version::TLS13)
+        );
+        let groups: Vec<_> = out.kx_groups.iter().map(|g| g.name()).collect();
+        assert_eq!(
+            groups,
+            vec![
+                NamedGroup::X25519MLKEM768,
+                NamedGroup::secp384r1,
+                NamedGroup::X25519,
+                NamedGroup::secp256r1,
+            ]
+        );
+    }
 }

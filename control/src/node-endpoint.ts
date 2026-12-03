@@ -40,6 +40,7 @@ import {
   type RegistryOptions,
   renew,
 } from './registry.ts'
+import { FLEET_TLS } from './tls.ts'
 import type {
   EnrollRequest,
   HeartbeatRequest,
@@ -228,7 +229,7 @@ export async function startNodeEndpoint(options: NodeEndpointOptions): Promise<{
       // Enrollment has no client certificate yet; heartbeats check theirs themselves.
       requestCert: true,
       rejectUnauthorized: false,
-      minVersion: 'TLSv1.3',
+      ...FLEET_TLS,
     },
     (socket) => {
       connections.add(socket)
@@ -247,6 +248,7 @@ export async function startNodeEndpoint(options: NodeEndpointOptions): Promise<{
           key: next.keyPem,
           cert: next.certPem,
           ca: [ca.pem],
+          ...FLEET_TLS,
         }),
       )
       .catch((error) =>

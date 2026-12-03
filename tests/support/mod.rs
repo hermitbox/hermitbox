@@ -262,7 +262,7 @@ pub(crate) async fn serve(manager: Arc<Manager>) -> Server {
 
 /// `serve`, with these caps on TLS handshakes in progress.
 pub(crate) async fn serve_with(manager: Arc<Manager>, handshakes: api::HandshakeLimits) -> Server {
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    hermitboxd::tls::install_outbound_provider();
     let config = manager.config.clone();
     let tls_material = config.api.tls.clone().expect("tests run single-node");
     let tls = api::tls::server_config(&tls_material).unwrap();
@@ -316,7 +316,7 @@ pub(crate) async fn tls_over(
     ca_pem: &str,
     identity: Option<&Identity>,
 ) -> Result<tokio_rustls::client::TlsStream<tokio::net::TcpStream>, String> {
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let provider = hermitboxd::tls::provider();
     let mut roots = rustls::RootCertStore::empty();
     for cert in CertificateDer::pem_slice_iter(ca_pem.as_bytes()) {
         roots.add(cert.unwrap()).unwrap();

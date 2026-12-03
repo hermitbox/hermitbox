@@ -119,7 +119,9 @@ a guest's own firewall.
 
 ### Node and control
 
-- **Mutual TLS.** The node API is TLS 1.3 only, with no 0-RTT; a client certificate must chain to
+- **Mutual TLS.** The node API and every fleet link are TLS 1.3 only, with no 0-RTT and hybrid
+  `X25519MLKEM768` as the sole key-exchange group ([`src/tls.rs`](../../src/tls.rs),
+  [`control/src/tls.ts`](../../control/src/tls.ts)); a client certificate must chain to
   the host's `client_ca`, carry `clientAuth` and name an allowed client
   ([`src/api/tls.rs`](../../src/api/tls.rs)). A node's key is made on the node and never sent
   ([`src/fleet/enroll.rs`](../../src/fleet/enroll.rs), [`src/fleet/identity.rs`](../../src/fleet/identity.rs)).
@@ -261,10 +263,16 @@ a guest's own firewall.
   Without it, failover waits for an operator's confirmed fence.
 - **A compromised fleet CA** cuts nodes off until each re-enrolls; dual CA trust isn't implemented.
 - **The edge sees agent and exposed-port traffic in clear,** since it terminates that TLS.
-- **Not post-quantum today:** release, bundle and join signatures are ML-DSA-65, but sandbox
-  capabilities are Ed25519; the node mTLS key exchange uses rustls's ring provider, whose groups are X25519 and NIST
-  curves ([`src/tls.rs`](../../src/tls.rs)); public WebPKI certificates and SSH host keys (Ed25519,
-  [`agent/src/tools/ssh.rs`](../../agent/src/tools/ssh.rs)) are classical too.
+- **Not post-quantum today:** release, bundle and join signatures are ML-DSA-65 and every fleet
+  and node TLS 1.3 key exchange requires hybrid `X25519MLKEM768` alone ([`src/tls.rs`](../../src/tls.rs),
+  [`control/src/tls.ts`](../../control/src/tls.ts)), while public HTTPS fronts
+  ([`edge/src/sandbox-proxy.ts`](../../edge/src/sandbox-proxy.ts),
+  [`cli/src/up-acme-config.ts`](../../cli/src/up-acme-config.ts)) allow `P-384` as a classical
+  fallback for older clients and outbound clients to third-party hosts keep legacy TLS 1.3 curves
+  behind `X25519MLKEM768` and `P-384` for external registries that negotiate neither. Sandbox
+  capabilities (Ed25519), fleet CA and node certificates (ECDSA P-256), public WebPKI certificates
+  and SSH keys (Ed25519, [`agent/src/tools/ssh.rs`](../../agent/src/tools/ssh.rs)) are classical
+  today.
 
 ## Report a vulnerability
 

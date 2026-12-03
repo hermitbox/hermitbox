@@ -8,7 +8,7 @@ use crate::runtime::ContainerRuntime;
 #[ignore = "requires real KVM and the verified archive; optional VM CI traces this one guest"]
 async fn actual_monitor_shutdown_threads_exit_cleanly() {
     assert!(!rustix::process::geteuid().is_root());
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    crate::tls::install_outbound_provider();
     let root = tempfile::tempdir().unwrap();
     let (artifact, server) = tests::artifact_server().await;
     let runtime = VmRuntime::new(

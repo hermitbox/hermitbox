@@ -85,7 +85,7 @@ fn reserve_port() -> u16 {
 }
 
 fn health_client() -> reqwest::Client {
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    hermitbox_agent::tls::install_default();
     reqwest::Client::builder()
         .no_proxy()
         .timeout(Duration::from_secs(1))

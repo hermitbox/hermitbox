@@ -211,5 +211,46 @@ describe.skipIf(!hasDatabase)(
       },
       MINUTE_MS,
     )
+
+    test('node endpoint refuses classical-only key exchange and TLS 1.2 clients', async () => {
+      const { connect: tlsConnect } = await import('node:tls')
+      const port = await freePort()
+      const endpoint = await startNodeEndpoint(options(port))
+      const dial = (opts: {
+        minVersion: 'TLSv1.2' | 'TLSv1.3'
+        maxVersion?: 'TLSv1.2' | 'TLSv1.3'
+        ecdhCurve?: string
+      }) =>
+        new Promise<boolean>((resolve) => {
+          const socket = tlsConnect(
+            {
+              host: '127.0.0.1',
+              port,
+              ca: ca.pem,
+              ...opts,
+            },
+            () => {
+              socket.end()
+              resolve(true)
+            },
+          )
+          socket.once('error', () => resolve(false))
+        })
+      try {
+        expect(
+          await dial({ minVersion: 'TLSv1.3', ecdhCurve: 'X25519MLKEM768' }),
+        ).toBe(true)
+        for (const refused of [
+          { minVersion: 'TLSv1.3' as const, ecdhCurve: 'X25519' },
+          { minVersion: 'TLSv1.3' as const, ecdhCurve: 'P-256' },
+          { minVersion: 'TLSv1.3' as const, ecdhCurve: 'P-384' },
+          { minVersion: 'TLSv1.2' as const, maxVersion: 'TLSv1.2' as const },
+        ]) {
+          expect(await dial(refused)).toBe(false)
+        }
+      } finally {
+        await endpoint.stop()
+      }
+    })
   },
 )

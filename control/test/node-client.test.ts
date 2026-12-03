@@ -259,3 +259,57 @@ test('a control request carries its server span to the actual mutually authentic
     await tracing.close()
   }
 })
+
+test('NodeClient refuses classical-only key exchange and TLS 1.2 servers', async () => {
+  const deployment = 'pq-only'
+  const ca = await testCa(deployment)
+  const id = '7a0c1d5e-0000-4000-8000-000000000002'
+  const serverIdentity = await ca.identity(
+    nodeName(id, deployment),
+    'server',
+    1,
+  )
+  const clientIdentity = await ca.identity(
+    controlPlaneName(deployment),
+    'client',
+    1,
+  )
+  for (const options of [
+    { minVersion: 'TLSv1.3' as const, ecdhCurve: 'X25519' },
+    { minVersion: 'TLSv1.3' as const, ecdhCurve: 'P-256' },
+    { minVersion: 'TLSv1.3' as const, ecdhCurve: 'P-384' },
+    { minVersion: 'TLSv1.2' as const, maxVersion: 'TLSv1.2' as const },
+  ]) {
+    const server = createTlsServer({
+      key: serverIdentity.keyPem,
+      cert: serverIdentity.certPem,
+      ca: ca.pem,
+      requestCert: true,
+      rejectUnauthorized: true,
+      ...options,
+    })
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    const address = server.address() as { port: number }
+    const client = new NodeClient(
+      {
+        caPem: ca.pem,
+        certPem: clientIdentity.certPem,
+        keyPem: clientIdentity.keyPem,
+      },
+      deployment,
+    )
+    try {
+      const error = await client
+        .call(
+          { id, apiAddress: `127.0.0.1:${address.port}` },
+          'GET',
+          '/v1/health',
+        )
+        .catch((e: unknown) => e)
+      expect(error).toBeInstanceOf(NodeUnreachable)
+      expect((error as NodeUnreachable).kind).toBe('tls')
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()))
+    }
+  }
+})

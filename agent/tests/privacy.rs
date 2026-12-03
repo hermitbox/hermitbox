@@ -81,7 +81,7 @@ fn host_fuse_approval_keeps_ordinary_images_in_their_user_namespace() {
 
 #[tokio::test]
 async fn same_user_processes_cannot_read_the_agent_environment() {
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    hermitbox_agent::tls::install_default();
     let dir = tempfile::tempdir().unwrap();
     let held = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let port = held.local_addr().unwrap().port();
