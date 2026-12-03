@@ -251,6 +251,37 @@ test('a partial download is kept between runs and the next run resumes it', asyn
   expect(server.ranges()).toEqual([null, 'bytes=16-', 'bytes=16-', 'bytes=16-'])
 })
 
+test('a content coding the client did not ask for is decoded, its lengths not trusted, and never resumed', async () => {
+  const gzipped = Bun.gzipSync(Buffer.from(BODY))
+  const encoded =
+    (cut: boolean): Answer =>
+    (socket) => {
+      socket.write(
+        head(StatusCodes.OK, {
+          'content-length': gzipped.length,
+          'content-encoding': 'gzip',
+        }),
+      )
+      if (!cut) {
+        socket.end(gzipped)
+        return
+      }
+      socket.write(gzipped.subarray(0, gzipped.length - 4))
+      setTimeout(() => socket.resetAndDestroy(), 50)
+    }
+  const server = await within(
+    [encoded(true), encoded(false)],
+    async (base, dir) => {
+      const target = join(dir, 'asset')
+      await downloadReleaseAsset(base, 'asset', target, 1024, quick)
+      expect(readFileSync(target, 'utf8')).toBe(BODY)
+    },
+  )
+  expect(server.ranges()).toEqual([null, null])
+  for (const request of server.requests)
+    expect(request).toMatch(/^accept-encoding: identity\r$/im)
+})
+
 test('a 5xx answer is tried again, a bounded number of times', async () => {
   const server = await within(
     [answer(StatusCodes.SERVICE_UNAVAILABLE)],

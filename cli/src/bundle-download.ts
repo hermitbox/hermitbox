@@ -117,6 +117,9 @@ type Download = {
   /** The ETag or Last-Modified the first answer gave, sent with a range as If-Range. */
   validator?: string
   total?: number
+  /** The server sent a content coding despite asking for none: fetch decodes it, so the
+   * answer's lengths and ranges do not count the bytes written, and nothing is resumed. */
+  encoded?: boolean
 }
 const sizeOf = (path: string) =>
   statSync(path, { throwIfNoEntry: false })?.size ?? 0
@@ -201,7 +204,7 @@ async function downloadOnce(download: Download) {
   const host = new URL(download.url).host
   const controller = new AbortController()
   let timer: ReturnType<typeof setTimeout> | undefined
-  let bytes = download.owned ? sizeOf(file) : 0
+  let bytes = download.owned && !download.encoded ? sizeOf(file) : 0
   const arm = () => {
     clearTimeout(timer)
     timer = setTimeout(
@@ -216,7 +219,8 @@ async function downloadOnce(download: Download) {
   }
   arm()
   try {
-    const headers: Record<string, string> = {}
+    // Lengths and ranges count the bytes of the representation asked for: the file itself.
+    const headers: Record<string, string> = { 'accept-encoding': 'identity' }
     if (bytes > 0) {
       headers.range = `bytes=${bytes}-`
       if (download.validator) headers['if-range'] = download.validator
@@ -247,6 +251,15 @@ async function downloadOnce(download: Download) {
     if (!secure(new URL(response.url), download.loopback))
       throw new Refused('Release redirect left its secure transport')
     const resumed = response.status === StatusCodes.PARTIAL_CONTENT
+    const coding = response.headers.get('content-encoding') ?? 'identity'
+    if (coding !== 'identity') {
+      download.encoded = true
+      if (resumed) {
+        await response.body.cancel()
+        truncateSync(file)
+        throw new Transient(`${host} resumed ${name} in ${coding} encoding`)
+      }
+    }
     if (resumed) {
       const range = /^bytes (\d+)-\d+\/(\d+|\*)$/.exec(
         response.headers.get('content-range') ?? '',
@@ -260,7 +273,8 @@ async function downloadOnce(download: Download) {
     } else {
       bytes = 0
       const length = response.headers.get('content-length')
-      download.total = length === null ? undefined : Number(length)
+      download.total =
+        length === null || download.encoded ? undefined : Number(length)
       const etag = response.headers.get('etag')
       download.validator =
         (etag && !etag.startsWith('W/') ? etag : undefined) ??
