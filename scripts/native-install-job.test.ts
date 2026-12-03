@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 /**
  * Check which jobs wait for the signed bundle and exercise the native acceptance image handoff.
- * The hosted workflow runs the installation and SDK checks against the bundle, split across
- * parallel runners whose observations one job joins under the artifact name they always had.
+ * Ordinary runs collect 1 sample per cohort on a single runner; Nightly/schedule/measure_hermitbox
+ * collect 30 samples across 3 parallel runners, joined by native-evidence under installed-native-tools.
  */
 import { expect, test } from 'bun:test'
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -15,6 +15,7 @@ import {
   NATIVE_MEASUREMENTS,
   NATIVE_SAMPLE_COUNT,
   NATIVE_SAMPLE_KINDS,
+  sampleCount,
   selectedSamples,
 } from '../deploy/native-samples.ts'
 
@@ -27,28 +28,52 @@ type Step = {
   with?: Record<string, string>
   env?: Record<string, string>
 }
-type Entry = { part: string; checks: string; samples: string }
+type Entry = { part: string; title: string; checks: string; samples: string }
 type Job = {
   if?: string
   needs?: string | string[]
   outputs?: Record<string, string>
-  strategy?: { matrix: { include: Entry[] } }
+  strategy?: { matrix: { include: string | Entry[] } }
   steps: Step[]
 }
 const { jobs } = Bun.YAML.parse(
   await Bun.file(new URL('../.github/workflows/any-host.yml', import.meta.url)).text(),
 ) as { jobs: Record<string, Job> }
 const parts = ['native-install', 'native-vm', 'native-image'] as const
-const entries = jobs['native-install'].strategy?.matrix.include ?? []
 const acceptance = (job: Job) => job.steps.find((step) => step.run === 'bash deploy/native-host-acceptance.sh')
+
+function evaluateNativeMatrix(full: boolean): { samples: number; entries: Entry[] } {
+  const step = jobs.changes.steps.find((s) => s.id === 'native_matrix')
+  if (!step?.run) throw new Error('Missing native_matrix step in any-host.yml')
+  const dir = mkdtempSync(join(tmpdir(), 'hermitbox-native-matrix-'))
+  try {
+    const out = join(dir, 'output')
+    writeFileSync(out, '')
+    const res = Bun.spawnSync(['bash', '-eo', 'pipefail', '-c', step.run], {
+      env: { ...process.env, FULL: String(full), GITHUB_OUTPUT: out },
+    })
+    expect(res.exitCode, res.stderr.toString()).toBe(0)
+    const kv = Object.fromEntries(
+      readFileSync(out, 'utf8')
+        .trim()
+        .split('\n')
+        .map((line) => {
+          const i = line.indexOf('=')
+          return [line.slice(0, i), line.slice(i + 1)]
+        }),
+    )
+    return { samples: Number(kv.samples), entries: JSON.parse(kv.matrix) as Entry[] }
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+}
 
 test('the signed bundle releases the leaf runners while native install acceptance runs independently', () => {
   for (const name of parts) {
     expect(jobs[name]).toBeDefined()
     expect(jobs[name].needs).toContain('bundle')
   }
-  // `changes` only says whether a change that is only a version skips the bundle's acceptance.
-  for (const name of ['containers', 'booted', 'user-engine', 'server'])
+  for (const name of ['containers', 'containers-extra', 'booted', 'booted-extra', 'user-engine', 'user-engine-extra', 'server'])
     expect(jobs[name].needs).toEqual(['changes', 'bundle'])
   const commands = parts.flatMap((name) => jobs[name].steps.map((step) => step.run)).join('\n')
   const producer = jobs.bundle.steps.map((step) => step.run).join('\n')
@@ -74,6 +99,7 @@ test('the signed bundle releases the leaf runners while native install acceptanc
     HERMITBOX_VM_SOURCES_DESCRIPTOR: '${{ needs.vm-artifacts.outputs.sources-descriptor }}',
   })
   expect(acceptance(vm)?.env?.HERMITBOX_NATIVE_VM).toBe('on')
+  expect(acceptance(vm)?.env?.HERMITBOX_BENCH_REPETITIONS).toBe('${{ needs.changes.outputs.native_samples }}')
   expect(names).toContain('hermitbox-vm-baseline')
   const upload = jobs.bundle.steps.find((step) => step.with?.name === 'native-acceptance-image')
   const download = jobs['native-image'].steps.find((step) => step.with?.name === 'native-acceptance-image')
@@ -85,21 +111,33 @@ test('the signed bundle releases the leaf runners while native install acceptanc
   expect(prepare).toBeLessThan(image.findIndex((step) => step.run?.includes('native-container-acceptance.sh')))
 })
 
-test('the parallel parts run every tool check, cohort and VM acceptance exactly once', () => {
-  expect(entries.filter((entry) => entry.checks === 'on')).toHaveLength(1)
-  for (const entry of entries) expect(['on', 'off']).toContain(entry.checks)
+test('both ordinary (1 sample) and full-matrix (30 samples) modes cover every tool check and cohort once', () => {
+  expect(jobs['native-install'].strategy?.matrix.include).toBe('${{ fromJSON(needs.changes.outputs.native_matrix) }}')
   expect(acceptance(jobs['native-install'])?.env).toEqual({
     HERMITBOX_NATIVE_VM: 'off',
     HERMITBOX_NATIVE_CHECKS: '${{ matrix.checks }}',
     HERMITBOX_NATIVE_SAMPLES: '${{ matrix.samples }}',
+    HERMITBOX_NATIVE_SAMPLE_COUNT: '${{ needs.changes.outputs.native_samples }}',
   })
   const vm = acceptance(jobs['native-vm'])?.env
   expect(vm?.HERMITBOX_NATIVE_CHECKS).toBe('off')
-  const cohorts = [...entries.map((entry) => entry.samples), vm?.HERMITBOX_NATIVE_SAMPLES ?? '']
-    .flatMap((value) => selectedSamples(value))
-    .sort()
-  expect(cohorts).toEqual([...NATIVE_SAMPLE_KINDS].sort())
-  expect(new Set(entries.map((entry) => entry.part)).size).toBe(entries.length)
+
+  const ordinary = evaluateNativeMatrix(false)
+  expect(ordinary.samples).toBe(1)
+  expect(ordinary.entries).toHaveLength(1)
+  const full = evaluateNativeMatrix(true)
+  expect(full.samples).toBe(NATIVE_SAMPLE_COUNT)
+  expect(full.entries).toHaveLength(3)
+
+  for (const { entries } of [ordinary, full]) {
+    expect(entries.filter((entry) => entry.checks === 'on')).toHaveLength(1)
+    for (const entry of entries) expect(['on', 'off']).toContain(entry.checks)
+    const cohorts = [...entries.map((entry) => entry.samples), vm?.HERMITBOX_NATIVE_SAMPLES ?? '']
+      .flatMap((value) => selectedSamples(value))
+      .sort()
+    expect(cohorts).toEqual([...NATIVE_SAMPLE_KINDS].sort())
+    expect(new Set(entries.map((entry) => entry.part)).size).toBe(entries.length)
+  }
   expect(acceptance(jobs['native-image'])).toBeDefined()
   expect(jobs['native-install'].steps.some((step) => step.with?.name === 'native-acceptance-image')).toBe(false)
   expect(jobs['native-vm'].steps.some((step) => step.with?.name === 'native-acceptance-image')).toBe(false)
@@ -117,11 +155,8 @@ test('one job retains every part under the artifact name the evidence always had
   const upload = evidence.steps.find((step) => step.with?.name === NATIVE_EVIDENCE)
   expect(upload?.if).toBe('${{ !cancelled() }}')
   expect(upload?.with?.['if-no-files-found']).toBe('error')
-  const retained = [
-    ...entries.map((entry) => `${NATIVE_EVIDENCE}-${entry.part}`),
-    `${NATIVE_EVIDENCE}-vm`,
-    `${NATIVE_EVIDENCE}-image`,
-  ]
+  const mergeStep = evidence.steps.find((step) => step.run?.includes('deploy/native-samples.ts merge'))
+  expect(mergeStep?.env?.HERMITBOX_NATIVE_SAMPLE_COUNT).toBe('${{ needs.changes.outputs.native_samples }}')
   const uploads = parts.flatMap((name) =>
     jobs[name].steps
       .filter((step) => step.with?.name?.startsWith(`${NATIVE_EVIDENCE}-`))
@@ -131,10 +166,6 @@ test('one job retains every part under the artifact name the evidence always had
     expect(step.if).toBe('always()')
     expect(step.with?.['if-no-files-found']).toBe('error')
   }
-  const named = uploads.flatMap(({ step }) =>
-    step.with?.name === `${NATIVE_EVIDENCE}-\${{ matrix.part }}` ? entries.map((entry) => `${NATIVE_EVIDENCE}-${entry.part}`) : [step.with?.name],
-  )
-  expect(named.sort()).toEqual(retained.sort())
   const paths = uploads.map(({ step }) => step.with?.path ?? '').join('\n')
   for (const file of [
     'native-user-acceptance.log',
@@ -149,7 +180,11 @@ test('one job retains every part under the artifact name the evidence always had
     expect(paths).toContain(`\${{ runner.temp }}/${file}`)
 })
 
-test('cohorts are chosen by name and joined only when their hosts agree', () => {
+test('cohorts and sample count are validated and joined only when their hosts agree', () => {
+  expect(sampleCount(undefined)).toBe(NATIVE_SAMPLE_COUNT)
+  expect(sampleCount('1')).toBe(1)
+  expect(sampleCount('30')).toBe(30)
+  expect(() => sampleCount('0')).toThrow(/Invalid/)
   expect(selectedSamples(undefined)).toEqual([...NATIVE_SAMPLE_KINDS])
   expect(selectedSamples('none')).toEqual([])
   expect(selectedSamples('ssh,browser')).toEqual(['browser', 'ssh'])
@@ -188,10 +223,10 @@ test('the evidence job keeps every part and reports a cohort it lacks after writ
     part('browser-javascript', { [NATIVE_MEASUREMENTS]: report(['browser', 'javascript']) })
     part('vm', { 'vm-installed-measurements.json': '{}\n', 'native-user-acceptance.log': 'vm\n' })
     part('image', { 'native-default-image.log': 'image\n' })
-    const run = () =>
+    const run = (extraEnv: Record<string, string> = {}) =>
       Bun.spawnSync(['bash', '-eo', 'pipefail', '-c', step.run as string], {
         cwd: join(import.meta.dir, '..'),
-        env: { ...process.env, RUNNER_TEMP: dir },
+        env: { ...process.env, RUNNER_TEMP: dir, ...extraEnv },
       })
     const out = join(dir, NATIVE_EVIDENCE)
     const short = run()
@@ -232,6 +267,15 @@ test('native acceptance loads only the image archive the producer exported', () 
       '  load) cat > "$RUNNER_TEMP/loaded" ;;',
       '  *) exit 2 ;;', 'esac', '',
     ].join('\n'), { mode: 0o755 })
+    // Provide a lightweight zstd stand-in if the local machine lacks zstd (runners ship it).
+    if (!Bun.which('zstd')) {
+      writeFileSync(join(dir, 'zstd'), [
+        '#!/bin/sh', 'set -eu',
+        'out=""', 'dc=0',
+        'while [ $# -gt 0 ]; do case "$1" in -dc) dc=1; shift ;; -o) out=$2; shift 2 ;; -*) shift ;; *) file=$1; shift ;; esac; done',
+        'if [ "$dc" = 1 ]; then cat "$file"; else cat > "$out"; fi',
+      ].join('\n'), { mode: 0o755 })
+    }
     writeFileSync(join(dir, 'source'), 'retained image bytes')
     const output = join(dir, 'output')
     const run = (script: string, extra: Record<string, string> = {}) =>

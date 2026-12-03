@@ -272,3 +272,17 @@ test('npm publishes local paths, never a name it could read as a GitHub reposito
   expect(publishes.length).toBeGreaterThan(0)
   for (const line of publishes) expect(line).toMatch(/ publish "?\.\//)
 })
+
+test('arm64 and x64 build in parallel, reuse R2 build cache, and version requires a recent green Nightly', () => {
+  expect(jobs.version.steps.some((step) => step.run?.includes('scripts/check-release-nightly.py'))).toBe(true)
+  expect([jobs.arm64.needs].flat()).toEqual(['version'])
+  expect([jobs.x64.needs].flat()).toEqual(['version'])
+  expect([jobs.release.needs].flat().sort()).toEqual(['arm64', 'version', 'x64'])
+  const x64Runs = jobs.x64.steps.map((step) => step.run ?? '').join('\n')
+  const releaseRuns = jobs.release.steps.map((step) => step.run ?? '').join('\n')
+  expect(x64Runs).toContain('scripts/build-artifact-cache.py fetch process-tools')
+  expect(x64Runs).toContain('scripts/build-artifact-cache.py fetch vm-artifacts')
+  expect(releaseRuns).toContain('scripts/build-artifact-cache.py fetch process-tools')
+  expect(releaseRuns).toContain('scripts/build-artifact-cache.py fetch vm-artifacts')
+})
+

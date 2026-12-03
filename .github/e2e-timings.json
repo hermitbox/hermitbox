@@ -1,10 +1,13 @@
 {
   "version": 1,
   "files": {
-    "cli/e2e/coding-agents.e2e.test.ts": 1162152,
+    "cli/e2e/coding-agents-1.e2e.test.ts": 290538,
+    "cli/e2e/coding-agents-2.e2e.test.ts": 290538,
+    "cli/e2e/coding-agents-3.e2e.test.ts": 290538,
+    "cli/e2e/coding-agents-4.e2e.test.ts": 290538,
     "cli/e2e/mcp.e2e.test.ts": 10280,
     "control/e2e/agent.e2e.test.ts": 37368,
-    "control/e2e/compare-links.e2e.test.ts": 2,
+    "control/e2e/app-builder.e2e.test.ts": 60000,
     "control/e2e/data-stacks.e2e.test.ts": 45109,
     "control/e2e/edge.e2e.test.ts": 6096,
     "control/e2e/egress.e2e.test.ts": 4619,
@@ -41,6 +44,7 @@
     "control/e2e/stack-nuxt.e2e.test.ts": 112835,
     "control/e2e/stack-pgvector.e2e.test.ts": 34291,
     "control/e2e/stack-phoenix.e2e.test.ts": 227858,
+    "control/e2e/stack-postgres-fork.e2e.test.ts": 45000,
     "control/e2e/stack-rails.e2e.test.ts": 24986,
     "control/e2e/stack-react-router.e2e.test.ts": 37751,
     "control/e2e/stack-rust.e2e.test.ts": 158330,

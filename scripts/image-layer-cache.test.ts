@@ -2,11 +2,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 /**
- * Hold the release image's builds to the layer cache: every workflow that builds the repository's
- * Dockerfile does it through buildx with GitHub's cache backend, on a builder of its own, and only
- * main's pushes save a cache. The Dockerfile compiles the Rust dependencies from
- * the manifests alone, before the sources, so that layer outlives a change to them. Not for what
- * the image holds or how the workflows use it afterwards.
+ * Hold the release image's builds to the GHCR registry layer cache: every workflow that builds the
+ * repository's Dockerfile does it through buildx with `type=registry` on GHCR (never GitHub's 10 GB
+ * cache), on a builder of its own, and only trusted main runs write back. The Dockerfile normalizes
+ * workspace versions to 0.0.0 in `deps-manifests` before compiling Rust dependencies so a version
+ * bump never invalidates the 400-crate dependency layer.
  */
 import { expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
@@ -17,41 +17,20 @@ const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.ur
 const workflow = (name: string) =>
   (Bun.YAML.parse(read(`.github/workflows/${name}`)) as { jobs: Record<string, Job> }).jobs
 
-const mainPush = (scope: string) =>
-  `\${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 'type=gha,scope=${scope},mode=max,ignore-error=true' || '' }}`
+const REGISTRY_PREFIX = 'type=registry,ref=ghcr.io/hermitbox/hermitboxd:'
 
-// Each build of the Dockerfile: its workflow and job, what it reads, and what it saves.
-const builds: { file: string; job: string; from: string[]; to?: string; target?: string }[] = [
-  { file: 'ci-acceptance.yml', job: 'build', from: ['hermitbox-release-amd64'], to: mainPush('hermitbox-release-amd64') },
-  { file: 'measure.yml', job: 'e2e', from: ['hermitbox-release-amd64'] },
-  { file: 'measure.yml', job: 'one-box', from: ['hermitbox-release-amd64'] },
-  { file: 'ci.yml', job: 'image', from: ['hermitbox-host-bundle-arm64'] },
-  {
-    file: 'any-host.yml',
-    job: 'bundle',
-    from: ['hermitbox-host-programs-amd64', 'hermitbox-release-amd64'],
-    target: 'bundle',
-  },
-  {
-    file: 'any-host.yml',
-    job: 'arm64',
-    from: ['hermitbox-host-bundle-arm64'],
-    to: mainPush('hermitbox-host-bundle-arm64'),
-    target: 'bundle',
-  },
-  // The release builds a commit main's push already built and saved, so it only reads.
-  { file: 'release.yml', job: 'arm64', from: ['hermitbox-host-bundle-arm64'] },
-  { file: 'release.yml', job: 'release', from: ['hermitbox-release-amd64'] },
+const builds: { file: string; job: string; tags: string[]; writes: boolean; target?: string }[] = [
+  { file: 'ci-acceptance.yml', job: 'build', tags: ['buildcache-amd64', 'buildcache-release-amd64'], writes: true },
+  { file: 'measure.yml', job: 'e2e', tags: ['buildcache-release-amd64'], writes: false },
+  { file: 'measure.yml', job: 'one-box', tags: ['buildcache-release-amd64'], writes: false },
+  { file: 'any-host.yml', job: 'bundle', tags: ['buildcache-amd64', 'buildcache-release-amd64'], writes: true, target: 'bundle' },
+  { file: 'any-host.yml', job: 'arm64', tags: ['buildcache-arm64'], writes: true, target: 'bundle' },
+  { file: 'release.yml', job: 'arm64', tags: ['buildcache-release-arm64'], writes: true },
+  { file: 'release.yml', job: 'x64', tags: ['buildcache-release-amd64'], writes: false },
 ]
 
-const scopes = (value: unknown) =>
-  String(value ?? '')
-    .split('\n')
-    .filter(Boolean)
-    .map((line) => line.match(/^type=gha,scope=([a-z0-9-]+)$/)?.[1] ?? `unparsed: ${line}`)
-
 for (const build of builds) {
-  test(`${build.file} ${build.job} builds the image through the layer cache`, () => {
+  test(`${build.file} ${build.job} builds the image through GHCR registry cache`, () => {
     const steps = workflow(build.file)[build.job]?.steps ?? []
     const step = steps.find((step) => step.uses?.startsWith('docker/build-push-action@'))
     expect(step, 'build step').toBeDefined()
@@ -59,31 +38,45 @@ for (const build of builds) {
     expect(config.context).toBe('.')
     expect(String(config.load)).toBe('true')
     expect(config.target).toBe(build.target)
-    expect(scopes(config['cache-from'])).toEqual(build.from)
-    expect(config['cache-to']).toBe(build.to)
-    if (build.job !== 'bundle') {
-      // Its own builder, so the job's other docker builds keep the default driver and its images.
-      const setup = steps.find((step) => step.uses?.startsWith('docker/setup-buildx-action@'))
-      expect(String(setup?.with?.use)).toBe('false')
-      expect(config.builder).toBe(`\${{ steps.${setup?.id}.outputs.name }}`)
-      // The image as plain docker build made it, with no attestation manifests beside it.
-      expect(String(config.provenance)).toBe('false')
-      expect(String(config.sbom)).toBe('false')
+    const from = String(config['cache-from'] ?? '')
+    expect(from).toContain(REGISTRY_PREFIX)
+    expect(from).not.toContain('type=gha')
+    for (const tag of build.tags) expect(from).toContain(tag)
+    const to = String(config['cache-to'] ?? '')
+    expect(to).not.toContain('type=gha')
+    if (build.writes) {
+      expect(to).toContain(REGISTRY_PREFIX)
+      expect(to).toContain('mode=max')
+    } else {
+      expect(config['cache-to']).toBeUndefined()
     }
+    const setup = steps.find((step) => step.uses?.startsWith('docker/setup-buildx-action@'))
+    expect(String(setup?.with?.use)).toBe('false')
+    expect(config.builder).toBe(`\${{ steps.${setup?.id}.outputs.name }}`)
+    expect(String(config.provenance)).toBe('false')
+    expect(String(config.sbom)).toBe('false')
   })
 }
 
-test('every scope a build reads is one a build saves', () => {
+test('no workflow uses GitHub Actions cache backend (type=gha) for Docker builds', () => {
+  for (const file of ['ci-acceptance.yml', 'any-host.yml', 'release.yml', 'ci.yml', 'measure.yml']) {
+    expect(read(`.github/workflows/${file}`), file).not.toContain('type=gha')
+  }
+})
+
+test('every registry cache tag a build reads is saved by a trusted main build', () => {
   const saved = new Set<string>()
   for (const file of ['ci-acceptance.yml', 'any-host.yml', 'release.yml', 'ci.yml', 'measure.yml']) {
     for (const job of Object.values(workflow(file))) {
       for (const step of job.steps ?? []) {
         const to = String(step.with?.['cache-to'] ?? '')
-        for (const scope of to.matchAll(/type=gha,scope=([a-z0-9-]+)/g)) saved.add(scope[1])
+        for (const match of to.matchAll(/buildcache-[a-z0-9-]+/g)) saved.add(match[0])
       }
     }
   }
-  for (const build of builds) for (const scope of build.from) expect(saved.has(scope), scope).toBe(true)
+  for (const build of builds) {
+    for (const tag of build.tags) expect(saved.has(tag), tag).toBe(true)
+  }
 })
 
 test('no workflow builds the Dockerfile with plain docker build', () => {
@@ -95,9 +88,18 @@ test('no workflow builds the Dockerfile with plain docker build', () => {
   }
 })
 
-test('the dependencies compile from the manifests before the sources arrive', () => {
+test('the dependencies compile from version-normalized manifests before the real sources arrive', () => {
   const dockerfile = read('Dockerfile')
-  const build = dockerfile.split(/^FROM /m).find((stage) => stage.split('\n', 1)[0].endsWith(' AS build')) ?? ''
+  const stages = dockerfile.split(/^FROM /m).slice(1)
+  const depsStage = stages.find((stage) => stage.split('\n', 1)[0].endsWith(' AS deps-manifests')) ?? ''
+  expect(depsStage).toContain('0.0.0')
+  const manifest = Bun.TOML.parse(read('Cargo.toml')) as { workspace: { members: string[] } }
+  expect(depsStage).toContain('COPY Cargo.toml Cargo.lock ./')
+  for (const member of manifest.workspace.members) {
+    expect(depsStage).toContain(`COPY ${member}/Cargo.toml ${member}/Cargo.toml`)
+  }
+
+  const build = stages.find((stage) => stage.split('\n', 1)[0].endsWith(' AS build')) ?? ''
   const lines = build.split('\n')
   const cargo = lines.findIndex((line) => line.includes('cargo build --locked --release'))
   const compile = lines.findLastIndex((line, index) => index <= cargo && line.startsWith('RUN '))
@@ -106,12 +108,11 @@ test('the dependencies compile from the manifests before the sources arrive', ()
   // Nothing of the stand-ins survives for the real build to take as already compiled.
   expect(dependencies).toContain('cargo clean --locked --release --package hermitboxd --package hermitbox-agent')
   const copied = lines.slice(0, compile).filter((line) => line.startsWith('COPY '))
-  const manifest = Bun.TOML.parse(read('Cargo.toml')) as { workspace: { members: string[] } }
   expect(copied).toEqual([
-    'COPY Cargo.toml Cargo.lock ./',
-    ...manifest.workspace.members.map((member) => `COPY ${member}/Cargo.toml ${member}/Cargo.toml`),
+    'COPY --from=deps-manifests /manifests/Cargo.toml /manifests/Cargo.lock ./',
+    ...manifest.workspace.members.map((member) => `COPY --from=deps-manifests /manifests/${member}/Cargo.toml ${member}/Cargo.toml`),
   ])
-  // The real build, the one the image ships, after the sources.
+  // Real manifests and sources arrive after the cached dependency layer.
   const sources = lines.indexOf('COPY src src')
   expect(sources).toBeGreaterThan(cargo)
   expect(lines.slice(sources).join('\n')).toContain('RUN cargo build --locked --release')

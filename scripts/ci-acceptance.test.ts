@@ -40,60 +40,68 @@ test('a version alone builds the daemon and release image, checks the version th
   expect(steps[said]?.run).toContain('= "hermitbox $version"')
   // The root workspace builds --locked there, so a version-only change proves its lockfile.
   expect(steps.some((step) => step.run?.includes('cargo build --locked\n'))).toBe(true)
-  // Only what the suites would read is skipped: the image saved for them and its upload.
-  const skipped = steps.filter((step) => step.if?.includes('inputs.build_only'))
-  expect(skipped.map((step) => step.name ?? step.uses?.split('@')[0])).toEqual([
-    'Save the release image under every tag the suites use',
-    './.github/actions/upload-evidence',
-  ])
-  for (const step of skipped) expect(step.if).toBe('${{ !inputs.build_only }}')
+  // Every step after version check is skipped on build_only (nothing consumer-only runs).
+  const afterVersion = steps.slice(said + 1)
+  expect(afterVersion.length).toBeGreaterThan(0)
+  for (const step of afterVersion) expect(step.if, step.name ?? step.uses).toContain('!inputs.build_only')
 })
 
-test('the shared acceptance build survives a consumer rerun requested on day 30', () => {
-  const artifact = 'ci-release-build'
-  const upload = jobs.build.steps.find(step => step.with?.name === artifact)
-  // Actions can queue a consumer on the last rerun day before it reaches the download.
-  expect(Number(upload?.with?.['retention-days'])).toBeGreaterThan(30)
-  for (const name of ['e2e', 'suites', 'one-box', 'cloud-init']) {
+test('shared acceptance artifacts survive a consumer rerun requested on day 30', () => {
+  for (const artifact of ['ci-release-build', 'ci-e2e-bins', 'ci-template-images']) {
+    const upload = jobs.build.steps.find((step) => step.with?.name === artifact)
+    expect(upload, artifact).toBeDefined()
+    expect(Number(upload?.with?.['retention-days']), artifact).toBeGreaterThan(30)
+  }
+  const expectedDownloads: Record<string, string[]> = {
+    e2e: ['ci-e2e-bins'],
+    tiers: ['ci-release-build', 'ci-template-images'],
+    'hosting-integrations': ['ci-release-build', 'ci-e2e-bins'],
+    'one-box': ['ci-release-build', 'ci-e2e-bins'],
+    'cloud-init': ['ci-release-build'],
+  }
+  for (const [name, artifacts] of Object.entries(expectedDownloads)) {
     const consumer = jobs[name]
     expect(consumer.needs).toBe('build')
-    const downloadsBuild = consumer.steps.some(step =>
-      step.uses?.startsWith('actions/download-artifact@') && step.with?.name === artifact
-    )
-    expect(downloadsBuild, name).toBe(true)
+    for (const artifact of artifacts) {
+      const downloads = consumer.steps.some(
+        (step) => step.uses?.startsWith('actions/download-artifact@') && step.with?.name === artifact,
+      )
+      expect(downloads, `${name} downloads ${artifact}`).toBe(true)
+    }
   }
 })
 
-test('every end-to-end shard runs its share by the recorded timings, and the evidence job reads them all', async () => {
-  const shards = jobs.e2e.strategy?.matrix.shard ?? []
-  expect(shards).toEqual(shards.map((_, index) => index + 1))
-  const run = jobs.e2e.steps.find(step => step.run?.includes('--shard='))?.run ?? ''
-  expect(run).toContain('control/e2e cli/e2e')
-  expect(run).toContain('--shard="$SHARD/$SHARDS"')
-  expect(run).toContain('--timings=.github/e2e-timings.json')
+test('every end-to-end shard runs its balanced slice from e2e-suites.ts, and e2e-evidence reads them all', async () => {
+  const shardExpr = String(jobs.e2e.strategy?.matrix.shard ?? '')
+  expect(shardExpr).toContain('[1, 2, 3, 4, 5, 6]')
+  expect(shardExpr).toContain('[1, 2, 3]')
+  const plan = jobs.e2e.steps.find((step) => step.run?.includes('scripts/e2e-suites.ts'))?.run ?? ''
+  expect(plan).toContain('--timings .github/e2e-timings.json')
+  const run = jobs.e2e.steps.find((step) => step.run?.includes('bun test "${files[@]}"'))?.run ?? ''
+  expect(run).toContain('--timings="$RUNNER_TEMP/e2e-timings.json" --update-timings')
   const timings = await Bun.file(new URL('../.github/e2e-timings.json', import.meta.url)).json()
   expect(timings.version).toBe(1)
 
-  const saved = jobs.e2e.steps.find(step => step.with?.name?.startsWith('control-e2e-'))
+  const saved = jobs.e2e.steps.find((step) => step.with?.name?.startsWith('control-e2e-'))
   expect(saved?.with?.name).toBe('control-e2e-${{ matrix.shard }}')
   expect(jobs['e2e-evidence'].needs).toContain('e2e')
-  const fetched = jobs['e2e-evidence'].steps.find(step => step.uses?.startsWith('actions/download-artifact@'))
+  const fetched = jobs['e2e-evidence'].steps.find((step) => step.uses?.startsWith('actions/download-artifact@'))
   expect(fetched?.with?.pattern).toBe('control-e2e-*')
 })
 
-test('every distribution of the cloud-init inventory boots on its own runner, on the schedule and on dispatch', async () => {
+test('every distribution of the cloud-init inventory boots on its own runner on Nightly, schedule, or dispatch', async () => {
   const inventory = await Bun.file(
     new URL('../deploy/platforms/cloud-init/images.json', import.meta.url),
   ).json()
   const job = jobs['cloud-init']
   expect(job.strategy?.matrix.image).toEqual(inventory.map((image: { name: string }) => image.name))
-  expect(job.if).toBe(
-    "${{ !inputs.build_only && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}",
-  )
-  const boot = job.steps.find(step => step.run?.includes('control/bench/hosting-cloud-init.ts'))
+  expect(job.if).toContain('!inputs.build_only')
+  expect(job.if).toContain('inputs.full_matrix')
+  expect(job.if).toContain("github.event_name == 'schedule'")
+  const boot = job.steps.find((step) => step.run?.includes('control/bench/hosting-cloud-init.ts'))
   expect(boot?.env?.HERMITBOX_CLOUD_INIT_IMAGE).toBe('${{ matrix.image }}')
   expect(boot?.env?.HERMITBOX_CLOUD_INIT_IMAGE_ARCHIVE).toBeDefined()
   // Each distribution boots once, on its own runner: the one-box job boots none.
-  const oneBoxBoots = jobs['one-box'].steps.some(step => step.run?.includes('hosting-cloud-init.ts'))
+  const oneBoxBoots = jobs['one-box'].steps.some((step) => step.run?.includes('hosting-cloud-init.ts'))
   expect(oneBoxBoots).toBe(false)
 })

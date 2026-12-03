@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
-# The input mirror's Worker (src/index.ts). It bundles from the repository's root install
-# (`bun install --frozen-lockfile`), which provides http-status-codes; it has no package.json.
+# The cache Worker at cache.hbx.sh (src/index.ts). It bundles from the repository's root install
+# (`bun install --frozen-lockfile`), which provides http-status-codes and jose; it has no package.json.
 name = "hermitbox-cache"
 main = "src/index.ts"
 compatibility_date = "2026-11-01"
@@ -14,3 +14,11 @@ routes = [
 [[r2_buckets]]
 binding = "INPUTS"
 bucket_name = "hermitbox-inputs"
+
+[[r2_buckets]]
+binding = "SCCACHE"
+bucket_name = "hermitbox-sccache"
+
+[[r2_buckets]]
+binding = "BUILDS"
+bucket_name = "hermitbox-builds"

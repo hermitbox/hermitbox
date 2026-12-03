@@ -131,6 +131,12 @@ hermitbox_native_share=(HERMITBOX_NATIVE_CHECKS="${HERMITBOX_NATIVE_CHECKS:-on}"
 if [ -n "${HERMITBOX_NATIVE_SAMPLES+set}" ]; then
   hermitbox_native_share+=(HERMITBOX_NATIVE_SAMPLES="$HERMITBOX_NATIVE_SAMPLES")
 fi
+if [ -n "${HERMITBOX_NATIVE_SAMPLE_COUNT+set}" ]; then
+  hermitbox_native_share+=(HERMITBOX_NATIVE_SAMPLE_COUNT="$HERMITBOX_NATIVE_SAMPLE_COUNT")
+fi
+if [ -n "${HERMITBOX_BENCH_REPETITIONS+set}" ]; then
+  hermitbox_native_share+=(HERMITBOX_BENCH_REPETITIONS="$HERMITBOX_BENCH_REPETITIONS")
+fi
 sudo cp -a sdk/python /home/hermitboxtools/sdk-source
 sudo chown -R hermitboxtools:hermitboxtools /home/hermitboxtools/sdk-source
 cd "$hermitbox_native_fixture"

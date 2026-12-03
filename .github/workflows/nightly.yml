@@ -1,0 +1,51 @@
+name: Nightly
+
+# The full proving run on main: all 30 stack templates, all 19 coding agents, gVisor, cloud-init,
+# all 13 distributions, 30 startup samples per cohort, 30/60 VM spike boots, rootless Docker and
+# Podman, plus warming GHCR's thin-LTO release layer caches and R2's content-addressed build cache.
+# Release publishing (release.yml) requires a recent green run of this workflow on an ancestor of
+# the commit being released.
+on:
+  schedule:
+    - cron: '0 2 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: nightly-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  actions: read
+  packages: write
+  id-token: write
+  pull-requests: read
+
+jobs:
+  ci:
+    name: CI (full matrix)
+    uses: ./.github/workflows/ci.yml
+    with:
+      full_matrix: true
+    secrets: inherit
+
+  any-host:
+    name: Any host (full matrix)
+    uses: ./.github/workflows/any-host.yml
+    with:
+      full_matrix: true
+    secrets: inherit
+
+  vm:
+    name: VM experiments (full matrix)
+    uses: ./.github/workflows/any-host-vm.yml
+    with:
+      full_matrix: true
+    secrets: inherit
+
+  engines:
+    name: Rootless engines (full matrix)
+    uses: ./.github/workflows/engines.yml
+    with:
+      full_matrix: true
+    secrets: inherit

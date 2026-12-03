@@ -14,22 +14,21 @@ const check = jobs.check as Required<Job>
 const step = check.steps.find((step) => step.env?.NEEDS === '${{ toJSON(needs) }}')
 if (!step) throw new Error('Missing aggregate step that reads job results')
 
+const flat = (text?: string) => (text ?? '').replace(/\s+/g, ' ').trim()
+const notClosed = "github.event_name != 'pull_request' || github.event.action != 'closed'"
 const checked = "needs.changes.outputs.code == 'true' && needs.changes.outputs.scope != 'none'"
-const full = "needs.changes.outputs.code == 'true' && needs.changes.outputs.scope == 'full'"
-const acceptance =
-  "needs.changes.outputs.code == 'true' && (needs.changes.outputs.scope == 'full' || " +
-  "needs.changes.outputs.scope == 'release' || " +
-  "needs.changes.outputs.scope == 'proof' && needs.changes.outputs.acceptance == 'true')"
-// Each job's own condition, which the aggregate's list of expected jobs follows.
-const conditions: Record<string, string | undefined> = {
-  changes: undefined,
-  subject: undefined,
+
+const conditions: Record<string, string> = {
+  changes: notClosed,
+  subject: notClosed,
   test: checked,
-  kernels: checked,
-  'supply-chain': checked,
-  control: checked,
-  acceptance,
-  image: `${full} && (github.event_name == 'pull_request' || github.event_name == 'merge_group')`,
+  'host-tests': `${checked} && needs.changes.outputs.rust == 'true'`,
+  gvisor: `${checked} && needs.changes.outputs.scope != 'quick' && (needs.changes.outputs.gvisor == 'true' || needs.changes.outputs.full_matrix == 'true')`,
+  kernels: `${checked} && needs.changes.outputs.rust == 'true'`,
+  'supply-chain': `${checked} && needs.changes.outputs.rust == 'true'`,
+  control: `${checked} && needs.changes.outputs.workspaces == 'true'`,
+  acceptance:
+    "needs.changes.outputs.code == 'true' && (needs.changes.outputs.scope == 'release' || ((needs.changes.outputs.scope == 'full' || needs.changes.outputs.scope == 'proof') && needs.changes.outputs.acceptance == 'true'))",
 }
 
 type Run = {
@@ -38,38 +37,164 @@ type Run = {
   code: string
   scope: string
   rust?: string
+  gvisor?: string
   workspaces?: string
   acceptance?: string
   release?: string
+  full_matrix?: string
   eligible: string[]
 }
 const always = ['changes', 'subject']
-const suites = ['test', 'kernels', 'supply-chain', 'control']
+const rustJobs = ['host-tests', 'kernels', 'supply-chain']
 const runs: Run[] = [
-  { name: 'full pull request', event: 'pull_request', code: 'true', scope: 'full', eligible: [...always, ...suites, 'acceptance', 'image'] },
-  { name: 'merge group', event: 'merge_group', code: 'true', scope: 'full', eligible: [...always, ...suites, 'acceptance', 'image'] },
-  { name: 'full push', event: 'push', code: 'true', scope: 'full', eligible: [...always, ...suites, 'acceptance'] },
-  { name: 'dispatch', event: 'workflow_dispatch', code: 'true', scope: 'full', eligible: [...always, ...suites, 'acceptance'] },
-  { name: 'schedule', event: 'schedule', code: 'true', scope: 'full', eligible: [...always, ...suites, 'acceptance'] },
-  { name: 'quick worker push', event: 'push', code: 'true', scope: 'quick', rust: 'false', eligible: [...always, ...suites] },
-  { name: 'worker proof', event: 'workflow_dispatch', code: 'true', scope: 'proof', eligible: [...always, ...suites, 'acceptance'] },
-  { name: 'worker proof outside acceptance', event: 'workflow_dispatch', code: 'true', scope: 'proof', rust: 'false', acceptance: 'false', eligible: [...always, ...suites] },
-  // A proof or a push to main that only raises the version: every job but the arm64 image, with
-  // Acceptance building alone.
-  { name: 'version-only proof', event: 'workflow_dispatch', code: 'true', scope: 'release', rust: 'false', acceptance: 'false', release: 'true', eligible: [...always, ...suites, 'acceptance'] },
-  { name: 'version-only push', event: 'push', code: 'true', scope: 'release', rust: 'false', acceptance: 'false', release: 'true', eligible: [...always, ...suites, 'acceptance'] },
-  { name: 'worker pull request', event: 'pull_request', code: 'true', scope: 'none', rust: 'false', workspaces: 'false', eligible: always },
-  { name: 'docs-only pull request', event: 'pull_request', code: 'false', scope: 'full', rust: 'false', eligible: always },
+  {
+    name: 'full-matrix nightly or schedule',
+    event: 'schedule',
+    code: 'true',
+    scope: 'full',
+    gvisor: 'true',
+    full_matrix: 'true',
+    eligible: [...always, 'test', ...rustJobs, 'gvisor', 'control', 'acceptance'],
+  },
+  {
+    name: 'narrowed Rust push to main',
+    event: 'push',
+    code: 'true',
+    scope: 'full',
+    rust: 'true',
+    gvisor: 'false',
+    workspaces: 'false',
+    acceptance: 'true',
+    full_matrix: 'false',
+    eligible: [...always, 'test', ...rustJobs, 'acceptance'],
+  },
+  {
+    name: 'narrowed gVisor push to main',
+    event: 'push',
+    code: 'true',
+    scope: 'full',
+    rust: 'true',
+    gvisor: 'true',
+    workspaces: 'false',
+    acceptance: 'true',
+    full_matrix: 'false',
+    eligible: [...always, 'test', ...rustJobs, 'gvisor', 'acceptance'],
+  },
+  {
+    name: 'narrowed TypeScript push to main',
+    event: 'push',
+    code: 'true',
+    scope: 'full',
+    rust: 'false',
+    gvisor: 'false',
+    workspaces: 'true',
+    acceptance: 'true',
+    full_matrix: 'false',
+    eligible: [...always, 'test', 'control', 'acceptance'],
+  },
+  {
+    name: 'narrowed docs-only push to main',
+    event: 'push',
+    code: 'true',
+    scope: 'full',
+    rust: 'false',
+    gvisor: 'false',
+    workspaces: 'true',
+    acceptance: 'false',
+    full_matrix: 'false',
+    eligible: [...always, 'test', 'control'],
+  },
+  {
+    name: 'same-repo PR (quick scope)',
+    event: 'pull_request',
+    code: 'true',
+    scope: 'quick',
+    rust: 'true',
+    gvisor: 'true',
+    workspaces: 'true',
+    acceptance: 'true',
+    full_matrix: 'false',
+    eligible: [...always, 'test', ...rustJobs, 'control'],
+  },
+  {
+    name: 'fork PR (full scope)',
+    event: 'pull_request',
+    code: 'true',
+    scope: 'full',
+    rust: 'true',
+    gvisor: 'false',
+    workspaces: 'true',
+    acceptance: 'true',
+    full_matrix: 'false',
+    eligible: [...always, 'test', ...rustJobs, 'control', 'acceptance'],
+  },
+  {
+    name: 'worker proof outside acceptance',
+    event: 'workflow_dispatch',
+    code: 'true',
+    scope: 'proof',
+    rust: 'false',
+    gvisor: 'false',
+    workspaces: 'true',
+    acceptance: 'false',
+    full_matrix: 'false',
+    eligible: [...always, 'test', 'control'],
+  },
+  {
+    name: 'version-only push',
+    event: 'push',
+    code: 'true',
+    scope: 'release',
+    rust: 'false',
+    gvisor: 'false',
+    workspaces: 'true',
+    acceptance: 'false',
+    release: 'true',
+    full_matrix: 'false',
+    eligible: [...always, 'test', 'control', 'acceptance'],
+  },
+  {
+    name: 'worker pull request',
+    event: 'pull_request',
+    code: 'true',
+    scope: 'none',
+    rust: 'false',
+    gvisor: 'false',
+    workspaces: 'false',
+    acceptance: 'false',
+    full_matrix: 'false',
+    eligible: always,
+  },
+  {
+    name: 'docs-only pull request',
+    event: 'pull_request',
+    code: 'false',
+    scope: 'quick',
+    rust: 'false',
+    gvisor: 'false',
+    workspaces: 'false',
+    acceptance: 'false',
+    full_matrix: 'false',
+    eligible: always,
+  },
 ]
 
 function aggregate(run: Run, results: Record<string, string>): { passes: boolean; stderr: string } {
-  // GitHub exposes only the job's direct dependencies in the needs context.
   const needs = Object.fromEntries(
     check.needs.map((name) => {
       const result = results[name] ?? (run.eligible.includes(name) ? 'success' : 'skipped')
       if (name !== 'changes') return [name, { result, outputs: {} }]
-      const { code, scope, rust = 'true', workspaces = 'true', acceptance = 'true', release = 'false' } = run
-      const outputs = { code, scope, rust, workspaces, acceptance, release }
+      const {
+        code,
+        scope,
+        rust = 'true',
+        gvisor = 'false',
+        workspaces = 'true',
+        acceptance = 'true',
+        release = 'false',
+        full_matrix = 'false',
+      } = run
+      const outputs = { code, scope, rust, gvisor, workspaces, acceptance, release, full_matrix }
       return [name, { result, outputs: result === 'success' ? outputs : {} }]
     }),
   )
@@ -79,10 +204,10 @@ function aggregate(run: Run, results: Record<string, string>): { passes: boolean
   return { passes: result.exitCode === 0, stderr: result.stderr.toString() }
 }
 
-test('the aggregate always runs and knows every job it waits for', () => {
-  expect(check.if).toBe('always()')
+test('the aggregate knows every job it waits for and matches each job condition', () => {
+  expect(flat(check.if)).toBe(`always() && (${notClosed})`)
   expect([...check.needs].sort()).toEqual(Object.keys(conditions).sort())
-  for (const [name, condition] of Object.entries(conditions)) expect(jobs[name]?.if, name).toBe(condition)
+  for (const [name, condition] of Object.entries(conditions)) expect(flat(jobs[name]?.if), name).toBe(condition)
 })
 
 for (const run of runs) {
@@ -101,7 +226,7 @@ for (const run of runs) {
     }
   })
 
-  test(`${run.name}: accepts a job it doesn't need succeeding, never failing`, () => {
+  test(`${run.name}: accepts a job it does not need succeeding, never failing`, () => {
     for (const name of check.needs.filter((name) => !run.eligible.includes(name))) {
       expect(aggregate(run, { [name]: 'success' }).passes, name).toBe(true)
       expect(aggregate(run, { [name]: 'failure' }).passes, name).toBe(false)
@@ -111,28 +236,17 @@ for (const run of runs) {
 
 const byName = (name: string) => runs.find((run) => run.name === name) as Run
 const suiteCases = [
-  ['full push', { rust: 'false' }, false],
-  ['full push', { workspaces: 'false' }, false],
-  ['full push', { acceptance: 'false' }, false],
-  ['schedule', { acceptance: '' }, false],
-  ['dispatch', { rust: '' }, false],
-  ['merge group', { workspaces: 'false' }, false],
-  ['full pull request', { rust: 'false' }, true],
-  ['full pull request', { workspaces: '' }, false],
-  ['quick worker push', { rust: 'false', workspaces: 'true' }, true],
-  ['quick worker push', { workspaces: '' }, false],
-  ['quick worker push', { acceptance: '' }, false],
-  ['worker proof', { rust: 'false', workspaces: 'false' }, true],
-  ['worker proof', { workspaces: '' }, false],
-  ['worker proof', { acceptance: '' }, false],
-  ['worker proof outside acceptance', { workspaces: 'false' }, true],
-  ['worker pull request', { rust: '', workspaces: '' }, true],
-  ['docs-only pull request', { rust: '', workspaces: '' }, true],
-  // A version alone never drops the workspaces' checks, and its scope comes with its answer.
+  ['full-matrix nightly or schedule', { rust: 'false' }, false],
+  ['full-matrix nightly or schedule', { gvisor: 'false' }, false],
+  ['full-matrix nightly or schedule', { workspaces: 'false' }, false],
+  ['full-matrix nightly or schedule', { acceptance: 'false' }, false],
+  ['narrowed Rust push to main', { workspaces: '' }, false],
+  ['narrowed TypeScript push to main', { gvisor: '' }, false],
+  ['same-repo PR (quick scope)', { rust: '' }, false],
   ['version-only push', { workspaces: 'false' }, false],
   ['version-only push', { release: 'false' }, false],
-  ['version-only proof', { workspaces: '' }, false],
-  ['version-only proof', { rust: 'true', acceptance: 'true' }, true],
+  ['worker pull request', { rust: '', workspaces: '', gvisor: '' }, true],
+  ['docs-only pull request', { rust: '', workspaces: '', gvisor: '' }, true],
 ] as const
 
 for (const [name, change, passes] of suiteCases) {

@@ -21,7 +21,9 @@ import time
 
 from inventory import ROOT
 
-SAMPLES = 30
+SAMPLES = int(os.environ.get('HERMITBOX_VM_SPIKE_SAMPLES', '30'))
+if SAMPLES < 1:
+    raise ValueError(f'HERMITBOX_VM_SPIKE_SAMPLES must be >= 1, got {SAMPLES}')
 REPORT_BYTES = 64 * 1024
 DISK_BYTES = 128 * 1024 * 1024
 
