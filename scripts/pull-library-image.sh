@@ -11,13 +11,14 @@ case "$image" in
   */* | *@*) echo "Expected an official image as NAME:TAG: $image" >&2; exit 1 ;;
 esac
 for wait in 2 5 10 20 40 0; do
-  for source in "mirror.gcr.io/library/$image" "docker.io/library/$image"; do
-    if docker pull -q "$source"; then
-      docker tag "$source" "$image"
-      docker image rm "$source" > /dev/null
-      exit 0
-    fi
-  done
+  # Docker Hub's copy is pulled as NAME:TAG itself: Docker names docker.io/library/NAME:TAG so,
+  # and a tag of it and a removal of the source would remove the image.
+  if docker pull -q "mirror.gcr.io/library/$image"; then
+    docker tag "mirror.gcr.io/library/$image" "$image"
+    docker image rm "mirror.gcr.io/library/$image" > /dev/null
+    exit 0
+  fi
+  docker pull -q "$image" && exit 0
   [ "$wait" = 0 ] && exit 1
   sleep "$wait"
 done

@@ -39,11 +39,9 @@ docker image rm mirror.gcr.io/library/alpine:3.22'
 
 pull 'mirror.gcr.io/'
 expect 'docker pull -q mirror.gcr.io/library/alpine:3.22
-docker pull -q docker.io/library/alpine:3.22
-docker tag docker.io/library/alpine:3.22 alpine:3.22
-docker image rm docker.io/library/alpine:3.22'
+docker pull -q alpine:3.22'
 
-if pull 'mirror.gcr.io/ docker.io/'; then
+if pull 'mirror.gcr.io/ alpine:'; then
   echo 'Both registries refused, yet the pull passed' >&2
   exit 1
 fi
