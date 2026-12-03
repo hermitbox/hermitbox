@@ -80,15 +80,25 @@ test('no workflow uses GitHub Actions cache backend (type=gha) for Docker builds
   }
 })
 
-test('every job that attests release artifacts stays off remote sccache and mutable GHCR tags', () => {
-  for (const file of ['ci-acceptance.yml', 'any-host.yml', 'release.yml', 'ci.yml', 'measure.yml']) {
-    for (const [name, job] of Object.entries(workflow(file))) {
+test('every job that attests release artifacts or holds write permissions stays off remote sccache and mutable GHCR tags', () => {
+  for (const file of ['ci-acceptance.yml', 'any-host.yml', 'release.yml', 'ci.yml', 'measure.yml', 'engines.yml', 'any-host-vm.yml']) {
+    const parsed = Bun.YAML.parse(read(`.github/workflows/${file}`)) as {
+      permissions?: Record<string, string>
+      jobs: Record<string, Job & { permissions?: Record<string, string> }>
+    }
+    const topPerms = parsed.permissions ?? {}
+    for (const [name, job] of Object.entries(parsed.jobs)) {
       const steps = job.steps ?? []
+      const perms = job.permissions ?? topPerms
+      const usesSccache = steps.some((step) => step.uses?.includes('rust-build-cache'))
+      const writePerms = Object.entries(perms)
+        .filter(([key, val]) => val === 'write' && key !== 'id-token')
+        .map(([key]) => key)
+      if (usesSccache) {
+        expect(writePerms, `${file}/${name} uses remote sccache with write permissions`).toEqual([])
+      }
       if (!steps.some((step) => step.uses?.startsWith('actions/attest-build-provenance@'))) continue
-      expect(
-        steps.some((step) => step.uses?.includes('rust-build-cache')),
-        `${file}/${name} must not use remote sccache`,
-      ).toBe(false)
+      expect(usesSccache, `${file}/${name} must not use remote sccache`).toBe(false)
       for (const step of steps) {
         const from = String(step.with?.['cache-from'] ?? '')
         expect(from, `${file}/${name} must not import mutable cache tag directly`).not.toContain('buildcache-')

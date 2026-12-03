@@ -64,24 +64,21 @@ jobs:
       contents: read
       actions: read
       packages: write
-      id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - run: rustup toolchain install
-      - uses: ./.github/actions/rust-build-cache
-        with:
-          name: acceptance-build
+      # Package-credentialed builds compile strictly from source without remote sccache so no
+      # mutable compiler cache can run before GHCR login.
       - name: Build the current daemon
+        env:
+          CARGO_PROFILE_DEV_DEBUG: '0'
+          CARGO_INCREMENTAL: '0'
         run: |
           cargo build --locked
           install -D -m 0755 target/debug/hermitboxd "$RUNNER_TEMP/ci-e2e-bins/hermitboxd-debug"
           cargo clean
-      - uses: ./.github/actions/rust-build-cache/save
-        if: ${{ !cancelled() }}
-        with:
-          name: acceptance-build
       - name: Log in to GHCR for layer cache writes on main
         if: >-
           github.ref == 'refs/heads/main' &&
