@@ -20,7 +20,8 @@ example of an app built on Hermitbox's public SDK alone, and it shows:
   host, its neighbours or private networks. The Isolation tab tries them from inside the sandbox
   and shows what the sandbox guarantees. A host that can't give it refuses by name, and the app is
   made without it and says so on the page.
-- **Export** to a git repository: a bundle to clone, or a push to a remote of yours.
+- **Export** to a git repository: a bundle to clone, or a push to a remote of yours (`https://`,
+  `ssh://` or `user@host:path`; never a path on the machine it runs on).
 - **Many people at once.** Each person names themselves on the page; their apps are their own,
   built side by side on one host.
 
@@ -43,23 +44,44 @@ agent's run in the sandbox alone, never to a file.
 
 | Setting             | Default                                                                                               |
 | ------------------- | ----------------------------------------------------------------------------------------------------- |
-| `APP_BUILDER_PORT`  | `3210`, on 127.0.0.1 only                                                                             |
+| `APP_BUILDER_PORT`  | `3210`, on 127.0.0.1 only; hosted, the platform's `PORT`                                              |
 | `APP_BUILDER_IDLE`  | `5m`: how long a sandbox waits before it sleeps                                                       |
 | `APP_BUILDER_STATE` | `~/.local/state/hermitbox-app-builder/projects.json`: which sandbox and snapshots belong to which app |
 
 Hermitbox's container tier runs the `vite-react` template; `hermitbox doctor` says whether this host
 has it.
 
+## Host it
+
+`examples/app-builder/Dockerfile` builds it as a service of its own, from the repository's root,
+and `railway.json` beside it is that build for Railway (set the service's config file to
+`/examples/app-builder/railway.json`). Hosted, it needs:
+
+| Variable                                    | Value                                                                 |
+| ------------------------------------------- | --------------------------------------------------------------------- |
+| `APP_BUILDER_PUBLIC_URL`                    | The address people open, such as `https://${{RAILWAY_PUBLIC_DOMAIN}}` |
+| `APP_BUILDER_PASSWORD`                      | At least 16 characters; the browser asks for it, with any user name   |
+| `HERMITBOX_API_URL` and `HERMITBOX_API_KEY` | The Hermitbox its projects run on                                     |
+
+With `APP_BUILDER_PUBLIC_URL` set it listens on every address at `PORT` and asks every request for
+the password, and it won't start without one. Mount a volume at `/data` to keep which sandbox
+belongs to which app across deploys; the image runs as the `bun` user, so the volume must be
+writable by it (Railway mounts volumes as root: set `RAILWAY_RUN_UID=0` there). The Hermitbox it points at needs the container tier: a server
+from the [server preset](../../docs/hosting/index.md), not a managed container service such as
+Railway's, whose Hermitbox runs the process tier only.
+
 ## How it is put together
 
-| File         | What it does                                                          |
-| ------------ | --------------------------------------------------------------------- |
-| `serve.ts`   | The page and its JSON and event-stream API                            |
-| `project.ts` | Apps: create, a turn, versions, restore, fork, sleep                  |
-| `agents.ts`  | Choosing the agent, installing it, reading its output                 |
-| `inspect.ts` | Status, metrics and logs, database, reachability, export              |
-| `sandbox/`   | The scripted agent and the reachability tries, run inside the sandbox |
-| `public/`    | The page                                                              |
+| File                         | What it does                                                          |
+| ---------------------------- | --------------------------------------------------------------------- |
+| `serve.ts`                   | The page and its JSON and event-stream API                            |
+| `project.ts`                 | Apps: create, a turn, versions, restore, fork, sleep                  |
+| `agents.ts`                  | Choosing the agent, installing it, reading its output                 |
+| `inspect.ts`                 | Status, metrics and logs, database, reachability, export              |
+| `hosting.ts`                 | Where it listens, and the password it asks for when hosted            |
+| `Dockerfile`, `railway.json` | Its image as a service of its own, and that build on Railway          |
+| `sandbox/`                   | The scripted agent and the reachability tries, run inside the sandbox |
+| `public/`                    | The page                                                              |
 
 `control/e2e/app-builder.e2e.test.ts` runs it in CI against a real deployment with the scripted
 agent: two people building at once, versions, a restore, a fork, the database, sleep and wake, the

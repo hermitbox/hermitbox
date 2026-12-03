@@ -120,6 +120,14 @@ with managed files under:
 
 Embedded PostgreSQL drops to its dedicated nonzero UID.
 
+Without systemd in the container, the command doesn't return: once installed, Hermitbox keeps
+running in the foreground as the container's supervisor, and its summary says so. Run it as the
+container's command, or start it in the background and use `hermitbox` from another shell:
+
+```sh
+(curl -fsSL https://hbx.sh | sh > ~/hermitbox-install.log 2>&1 &)
+```
+
 Process confinement must actually pass. Missing kernel syscalls cause a refusal that says what to
 change. A mounted Docker socket alone does not establish correct host bind paths or firewall
 coverage, so use the server preset on the engine host for image workloads.
