@@ -36,17 +36,34 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          # Only auto-merge cargo / cargo-security group updates (not actions or major updates).
           case "$BRANCH" in
             dependabot/cargo/*) ;;
             *) echo "Skipping non-cargo Dependabot branch: $BRANCH"; exit 0 ;;
           esac
-          pr=$(gh api "repos/$REPO/pulls?state=open&head=${REPO%%/*}:$BRANCH" \
-            --jq '.[] | select(.user.login == "dependabot[bot]" and .head.sha == "'"$SHA"'") | .html_url' | head -1)
-          if [ -z "$pr" ]; then
+          pr_json=$(gh api "repos/$REPO/pulls?state=open&head=${REPO%%/*}:$BRANCH" \
+            --jq '[.[] | select(.user.login == "dependabot[bot]" and .head.sha == "'"$SHA"'")][0] // empty')
+          if [ -z "$pr_json" ]; then
             echo "No open Dependabot PR matching $SHA"
             exit 0
           fi
+          pr=$(printf '%s\n' "$pr_json" | jq -r '.html_url')
+          pr_num=$(printf '%s\n' "$pr_json" | jq -r '.number')
+          # Verify Dependabot's commit YAML metadata names only cargo or cargo-security (never cargo-major).
+          groups=$(gh api "repos/$REPO/pulls/$pr_num/commits" --jq '.[].commit.message' \
+            | awk '/^---$/{in_yaml=1; next} /^\.\.\.$/{in_yaml=0} in_yaml && /^[[:space:]]*dependency-group:[[:space:]]*/{sub(/^[[:space:]]*dependency-group:[[:space:]]*/, ""); print}' \
+            | sort -u)
+          if [ -z "$groups" ]; then
+            echo "No dependency-group metadata on PR #$pr_num; not merging"
+            exit 0
+          fi
+          while IFS= read -r group; do
+            case "$group" in
+              cargo|cargo-security) ;;
+              *) echo "Skipping dependency-group '$group' on PR #$pr_num"; exit 0 ;;
+            esac
+          done <<EOF
+          $groups
+          EOF
           states=$(gh api "repos/$REPO/commits/$SHA/check-runs?check_name=check&per_page=100" \
             --jq '[.check_runs[] | .conclusion // "pending"] | join(" ")')
           case " $states " in

@@ -158,8 +158,9 @@ jobs:
     permissions:
       contents: read
       actions: read
-      # GitHub's OIDC token authenticates main's uploads to cache.hbx.sh (R2); nothing is stored.
+      # GitHub's OIDC token authenticates main's uploads to cache.hbx.sh (R2) and attests cache bindings.
       id-token: write
+      attestations: write
     outputs:
       descriptor: ${{ steps.package.outputs.descriptor || steps.build_cache.outputs.descriptor }}
     steps:
@@ -374,15 +375,37 @@ jobs:
         if: ${{ !cancelled() && (steps.build_cache.outputs.hit != 'true' || needs.changes.outputs.agent_changed == 'true') }}
         with:
           name: any-host-process-tools
+      - name: Write provenance bindings for process tools
+        if: >-
+          !cancelled() && steps.build_cache.outputs.hit != 'true' && github.ref == 'refs/heads/main' &&
+          (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+        run: |
+          python3 scripts/build-artifact-cache.py write-binding process-tools \
+            "$RUNNER_TEMP/cache-binding-process-tools.json" \
+            "$RUNNER_TEMP/hermitbox-process-tools-linux-x64.tar.gz" "$RUNNER_TEMP/process-tools.json"
+          python3 scripts/build-artifact-cache.py write-binding process-tools-sources \
+            "$RUNNER_TEMP/cache-binding-process-tools-sources.json" \
+            "$RUNNER_TEMP/hermitbox-process-tools-sources.tar.gz" "$RUNNER_TEMP/process-tool-sources.json"
+      - name: Attest process tools cache bindings
+        if: >-
+          !cancelled() && steps.build_cache.outputs.hit != 'true' && github.ref == 'refs/heads/main' &&
+          (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            ${{ runner.temp }}/cache-binding-process-tools.json
+            ${{ runner.temp }}/cache-binding-process-tools-sources.json
       - name: Publish verified process tools to the content-addressed build cache
         if: >-
           !cancelled() && steps.build_cache.outputs.hit != 'true' && github.ref == 'refs/heads/main' &&
           (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
         run: |
           python3 scripts/build-artifact-cache.py publish process-tools \
-            "$RUNNER_TEMP/hermitbox-process-tools-linux-x64.tar.gz" "$RUNNER_TEMP/process-tools.json"
+            "$RUNNER_TEMP/hermitbox-process-tools-linux-x64.tar.gz" "$RUNNER_TEMP/process-tools.json" \
+            "$RUNNER_TEMP/cache-binding-process-tools.json"
           python3 scripts/build-artifact-cache.py publish process-tools-sources \
-            "$RUNNER_TEMP/hermitbox-process-tools-sources.tar.gz" "$RUNNER_TEMP/process-tool-sources.json"
+            "$RUNNER_TEMP/hermitbox-process-tools-sources.tar.gz" "$RUNNER_TEMP/process-tool-sources.json" \
+            "$RUNNER_TEMP/cache-binding-process-tools-sources.json"
       - name: Retain the verified runtime for installed-product acceptance
         uses: ./.github/actions/upload-evidence
         with:
@@ -448,8 +471,9 @@ jobs:
     permissions:
       contents: read
       actions: read
-      # GitHub's OIDC token authenticates main's uploads to cache.hbx.sh (R2); nothing is stored.
+      # GitHub's OIDC token authenticates main's uploads to cache.hbx.sh (R2) and attests cache bindings.
       id-token: write
+      attestations: write
     outputs:
       runtime-descriptor: ${{ steps.descriptors.outputs.runtime-descriptor }}
       sources-descriptor: ${{ steps.descriptors.outputs.sources-descriptor }}
@@ -502,6 +526,25 @@ jobs:
         if: ${{ !cancelled() && steps.build_cache.outputs.hit != 'true' }}
         with:
           name: any-host-vm-artifacts
+      - name: Write provenance binding for VM artifacts
+        if: >-
+          !cancelled() && steps.build_cache.outputs.hit != 'true' && github.ref == 'refs/heads/main' &&
+          (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+        run: |
+          python3 scripts/build-artifact-cache.py write-binding vm-artifacts \
+            "$RUNNER_TEMP/vm-release/cache-binding-vm-artifacts.json" \
+            "$RUNNER_TEMP/vm-release/hermitbox-vm-linux-x64.tar.gz" \
+            "$RUNNER_TEMP/vm-release/hermitbox-vm-sources.tar.gz" \
+            "$RUNNER_TEMP/vm-release/vm-bundle.json" \
+            "$RUNNER_TEMP/vm-release/vm-sources.json" \
+            "$RUNNER_TEMP/vm-release/vm-http"
+      - name: Attest VM artifacts cache binding
+        if: >-
+          !cancelled() && steps.build_cache.outputs.hit != 'true' && github.ref == 'refs/heads/main' &&
+          (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/vm-release/cache-binding-vm-artifacts.json
       - name: Publish verified VM artifacts to the content-addressed build cache
         if: >-
           !cancelled() && steps.build_cache.outputs.hit != 'true' && github.ref == 'refs/heads/main' &&
@@ -512,7 +555,8 @@ jobs:
             "$RUNNER_TEMP/vm-release/hermitbox-vm-sources.tar.gz" \
             "$RUNNER_TEMP/vm-release/vm-bundle.json" \
             "$RUNNER_TEMP/vm-release/vm-sources.json" \
-            "$RUNNER_TEMP/vm-release/vm-http"
+            "$RUNNER_TEMP/vm-release/vm-http" \
+            "$RUNNER_TEMP/vm-release/cache-binding-vm-artifacts.json"
       - name: Pass the exact release descriptors to the bundle job
         id: descriptors
         run: |

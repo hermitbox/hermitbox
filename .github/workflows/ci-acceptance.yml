@@ -360,13 +360,13 @@ jobs:
           digest-mismatch: error
       - name: Load template and fixture images
         run: |
+          printf 'FROM scratch\n' > "$RUNNER_TEMP/empty.Dockerfile"
+          docker build -q -t alpine:hermitbox-empty -f "$RUNNER_TEMP/empty.Dockerfile" "$RUNNER_TEMP"
           if [ "${{ steps.plan.outputs.needs_template_images }}" = "true" ]; then
             (cd "$RUNNER_TEMP/ci-template-images" && sha256sum -c SHA256SUMS)
             zstd -dc "$RUNNER_TEMP/ci-template-images/template-images.tar.zst" | docker load
             rm -rf "$RUNNER_TEMP/ci-template-images"
           else
-            printf 'FROM scratch\n' > "$RUNNER_TEMP/empty.Dockerfile"
-            docker build -q -t alpine:hermitbox-empty -f "$RUNNER_TEMP/empty.Dockerfile" "$RUNNER_TEMP"
             printf 'FROM mirror.gcr.io/library/alpine:3.22\nRUN apk add --no-cache openssl busybox-extras ca-certificates git curl\n' > "$RUNNER_TEMP/tls.Dockerfile"
             docker build -q -t alpine:hermitbox-tls -f "$RUNNER_TEMP/tls.Dockerfile" "$RUNNER_TEMP"
           fi

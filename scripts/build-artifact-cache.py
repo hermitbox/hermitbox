@@ -398,6 +398,45 @@ def fetch_files(
     return True
 
 
+def write_binding(kind: str, input_hash: str, output_path: Path, files: list[Path]) -> dict:
+    file_digests: dict[str, str] = {}
+    for path in files:
+        if path.name in file_digests:
+            raise ValueError(f'Duplicate filename in binding: {path.name}')
+        file_digests[path.name] = file_sha256(path)
+    binding = {
+        'version': 1,
+        'kind': kind,
+        'inputHash': input_hash,
+        'files': dict(sorted(file_digests.items())),
+    }
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    output_path.write_text(json.dumps(binding, indent=2, sort_keys=True) + '\n', encoding='utf-8')
+    return binding
+
+
+def verify_binding(kind: str, expected_input_hash: str, binding_path: Path, files: list[Path]) -> None:
+    binding = json.loads(binding_path.read_text(encoding='utf-8'))
+    if binding.get('version') != 1:
+        raise ValueError(f'Unsupported binding version: {binding.get("version")!r}')
+    if binding.get('kind') != kind:
+        raise ValueError(f'Binding kind mismatch: expected {kind}, got {binding.get("kind")!r}')
+    if binding.get('inputHash') != expected_input_hash:
+        raise ValueError(
+            f'Binding inputHash mismatch for {kind}: expected {expected_input_hash}, got {binding.get("inputHash")!r}'
+        )
+    expected_files = binding.get('files')
+    if not isinstance(expected_files, dict) or not expected_files:
+        raise ValueError('Binding lists no files')
+    for path in files:
+        expected = expected_files.get(path.name)
+        if not isinstance(expected, str):
+            raise ValueError(f'File {path.name} is absent from attested binding')
+        actual = file_sha256(path)
+        if actual != expected:
+            raise ValueError(f'File {path.name} SHA-256 mismatch against attested binding: {actual} != {expected}')
+
+
 def main(argv: list[str] | None = None, environ=os.environ) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest='command', required=True)
@@ -414,10 +453,28 @@ def main(argv: list[str] | None = None, environ=os.environ) -> int:
     p_pub.add_argument('kind', choices=sorted(INPUT_SPECS))
     p_pub.add_argument('files', type=Path, nargs='+')
 
+    p_wb = sub.add_parser('write-binding')
+    p_wb.add_argument('kind', choices=sorted(INPUT_SPECS))
+    p_wb.add_argument('output', type=Path)
+    p_wb.add_argument('files', type=Path, nargs='+')
+
+    p_vb = sub.add_parser('verify-binding')
+    p_vb.add_argument('kind', choices=sorted(INPUT_SPECS))
+    p_vb.add_argument('binding', type=Path)
+    p_vb.add_argument('files', type=Path, nargs='+')
+
     args = parser.parse_args(argv)
     input_hash = compute_input_hash(args.kind)
     if args.command == 'hash':
         print(input_hash)
+        return 0
+
+    if args.command == 'write-binding':
+        write_binding(args.kind, input_hash, args.output, args.files)
+        return 0
+
+    if args.command == 'verify-binding':
+        verify_binding(args.kind, input_hash, args.binding, args.files)
         return 0
 
     base = environ.get('HERMITBOX_BUILD_CACHE', archive_retry.INPUT_MIRROR).rstrip('/')

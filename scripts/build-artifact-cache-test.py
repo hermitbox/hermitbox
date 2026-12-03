@@ -137,6 +137,29 @@ class BuildArtifactCacheTest(unittest.TestCase):
         finally:
             cache.close()
 
+    def test_binding_verifies_input_hash_and_file_digests(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            archive = root / 'hermitbox-vm-linux-x64.tar.gz'
+            desc = root / 'vm-bundle.json'
+            archive.write_bytes(b'real-vm-archive')
+            desc.write_text('{"sha256":"abc"}\n', encoding='utf-8')
+            binding = root / 'cache-binding-vm-artifacts.json'
+            input_hash = 'c' * 64
+
+            mod.write_binding('vm-artifacts', input_hash, binding, [archive, desc])
+            mod.verify_binding('vm-artifacts', input_hash, binding, [desc])
+            mod.verify_binding('vm-artifacts', input_hash, binding, [archive, desc])
+
+            with self.assertRaises(ValueError):
+                mod.verify_binding('vm-artifacts', 'd' * 64, binding, [archive])
+            with self.assertRaises(ValueError):
+                mod.verify_binding('process-tools', input_hash, binding, [archive])
+
+            archive.write_bytes(b'tampered-archive')
+            with self.assertRaises(ValueError):
+                mod.verify_binding('vm-artifacts', input_hash, binding, [archive])
+
 
 if __name__ == '__main__':
     unittest.main()

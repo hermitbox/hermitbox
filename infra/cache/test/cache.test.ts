@@ -634,7 +634,7 @@ test('content-addressed build chunks and manifests verify digests and restrict w
   )
   expect(forbidden.status).toBe(StatusCodes.FORBIDDEN)
 
-  // Release workflow_run on main can mint a write session; non-main workflow_run cannot.
+  // workflow_run cannot mint a cache write session; release.yml verifies immutable attestations instead.
   const releaseSession = await worker.fetch(
     new Request(`${ORIGIN}/token`, {
       method: 'POST',
@@ -644,15 +644,5 @@ test('content-addressed build chunks and manifests verify digests and restrict w
     }),
     env,
   )
-  expect(releaseSession.status).toBe(StatusCodes.OK)
-  const badRefRelease = await worker.fetch(
-    new Request(`${ORIGIN}/token`, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${await token({ event_name: 'workflow_run', ref: 'refs/heads/other' })}`,
-      },
-    }),
-    env,
-  )
-  expect(badRefRelease.status).toBe(StatusCodes.FORBIDDEN)
+  expect(releaseSession.status).toBe(StatusCodes.FORBIDDEN)
 })
