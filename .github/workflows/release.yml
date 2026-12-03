@@ -50,6 +50,7 @@ jobs:
       sha: ${{ steps.proof.outputs.sha }}
       version: ${{ steps.version.outputs.version }}
       new: ${{ steps.version.outputs.new }}
+      published: ${{ steps.version.outputs.published }}
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
@@ -96,8 +97,13 @@ jobs:
           if [ -z "$before" ] || [ "$before" = "$version" ]; then
             echo "This commit doesn't raise the version (${before:-no parent} to $version)."
             echo "new=false" >> "$GITHUB_OUTPUT"
-          elif gh release view "v$version" > /dev/null 2>&1 || git ls-remote --exit-code --tags origin "v$version" > /dev/null; then
+          elif gh release view "v$version" > /dev/null 2>&1; then
             echo "v$version is out already."
+            echo "new=false" >> "$GITHUB_OUTPUT"
+            # A dispatch publishes such a release's SDKs and CLI to whichever registry lacks them.
+            echo "published=true" >> "$GITHUB_OUTPUT"
+          elif git ls-remote --exit-code --tags origin "v$version" > /dev/null; then
+            echo "v$version is tagged already."
             echo "new=false" >> "$GITHUB_OUTPUT"
           else
             echo "new=true" >> "$GITHUB_OUTPUT"
@@ -518,7 +524,11 @@ jobs:
   registries:
     name: Publish the SDKs and the CLI to npm, PyPI and crates.io
     needs: [version, release]
-    if: github.ref == 'refs/heads/main' && needs.version.outputs.new == 'true' && needs.version.outputs.sha != ''
+    # The new release's, or on a dispatch a published release's, when a registry lacks it.
+    if: >-
+      !cancelled() && github.ref == 'refs/heads/main' && needs.version.outputs.sha != ''
+      && ((needs.version.outputs.new == 'true' && needs.release.result == 'success')
+      || (github.event_name == 'workflow_dispatch' && needs.version.outputs.published == 'true'))
     runs-on: ubuntu-24.04
     environment: release
     permissions:
@@ -558,7 +568,7 @@ jobs:
           if npm view "hermitbox@$version" version > /dev/null 2>&1; then
             echo "npm already has hermitbox $version."
           else
-            npx --yes npm@11.6.2 publish "npm/hermitbox-$version.tgz" --access public
+            npx --yes npm@11.6.2 publish "./npm/hermitbox-$version.tgz" --access public
           fi
           # Each platform's binary before @hermitbox/cli, whose optional dependencies name them.
           for dir in cli-linux-x64 cli-linux-arm64 cli; do

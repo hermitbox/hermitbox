@@ -220,7 +220,7 @@ test('the template job fetches its inputs as CI does, then attests every image i
   )
 })
 
-function versionStep(commits: string[]) {
+function versionStep(commits: string[], released = false) {
   const dir = mkdtempSync(join(tmpdir(), 'hermitbox-release-version-'))
   try {
     const git = (...args: string[]) => {
@@ -235,8 +235,8 @@ function versionStep(commits: string[]) {
     }
     const output = join(dir, 'output')
     writeFileSync(output, '')
-    // No gh and no origin: nothing reads as released, so only the version rule decides.
-    writeFileSync(join(dir, 'gh'), '#!/bin/sh\nexit 1\n', { mode: 0o700 })
+    // No origin, and gh answers whether the version has a GitHub release.
+    writeFileSync(join(dir, 'gh'), `#!/bin/sh\nexit ${released ? 0 : 1}\n`, { mode: 0o700 })
     const step = version.steps.find((s) => s.id === 'version')
     const run = Bun.spawnSync(['bash', '-eo', 'pipefail', '-c', step?.run ?? 'exit 1'], {
       cwd: dir,
@@ -253,4 +253,22 @@ test('only a commit that raises the version over its parent is a release', () =>
   expect(versionStep(['0.1.0'])).toContain('new=false')
   expect(versionStep(['0.1.0', '0.1.0'])).toContain('new=false')
   expect(versionStep(['0.1.0', '0.2.0'])).toEqual(['version=0.2.0', 'new=true'])
+})
+
+test('a dispatch publishes a published release to the registries alone', () => {
+  expect(versionStep(['0.1.0', '0.2.0'], true)).toEqual(['version=0.2.0', 'new=false', 'published=true'])
+  expect(versionStep(['0.1.0', '0.1.0'], true)).toEqual(['version=0.1.0', 'new=false'])
+  const registries = jobs.registries
+  expect(registries.if).toContain("needs.release.result == 'success'")
+  expect(registries.if).toContain("github.event_name == 'workflow_dispatch' && needs.version.outputs.published == 'true'")
+  expect(jobs.release.if).not.toContain('published')
+  expect(jobs.templates.if).not.toContain('published')
+})
+
+test('npm publishes local paths, never a name it could read as a GitHub repository', () => {
+  const publishes = jobs.registries.steps
+    .flatMap((step) => step.run?.split('\n') ?? [])
+    .filter((line) => / publish /.test(line) && line.includes('npm'))
+  expect(publishes.length).toBeGreaterThan(0)
+  for (const line of publishes) expect(line).toMatch(/ publish "?\.\//)
 })
