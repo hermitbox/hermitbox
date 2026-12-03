@@ -71,7 +71,7 @@ jobs:
   changes:
     name: Find what changed
     if: github.event_name != 'pull_request' || github.event.action != 'closed'
-    runs-on: ubuntu-slim
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
       pull-requests: read
@@ -870,7 +870,7 @@ jobs:
   subject:
     name: Commit subjects
     if: github.event_name != 'pull_request' || github.event.action != 'closed'
-    runs-on: ubuntu-slim
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -891,8 +891,8 @@ jobs:
 
   check:
     needs: [changes, test, host-tests, gvisor, kernels, supply-chain, subject, control, acceptance]
-    if: always() && (github.event_name != 'pull_request' || github.event.action != 'closed')
-    runs-on: ubuntu-slim
+    if: always() && !cancelled() && (github.event_name != 'pull_request' || github.event.action != 'closed')
+    runs-on: ubuntu-24.04
     steps:
       - name: Check every job this run needs ran and passed
         env:

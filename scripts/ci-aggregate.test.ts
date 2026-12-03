@@ -205,7 +205,7 @@ function aggregate(run: Run, results: Record<string, string>): { passes: boolean
 }
 
 test('the aggregate knows every job it waits for and matches each job condition', () => {
-  expect(flat(check.if)).toBe(`always() && (${notClosed})`)
+  expect(flat(check.if)).toBe(`always() && !cancelled() && (${notClosed})`)
   expect([...check.needs].sort()).toEqual(Object.keys(conditions).sort())
   for (const [name, condition] of Object.entries(conditions)) expect(flat(jobs[name]?.if), name).toBe(condition)
 })

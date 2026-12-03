@@ -67,7 +67,7 @@ jobs:
   changes:
     name: Find what changed
     if: github.event_name != 'push' || github.ref == 'refs/heads/main'
-    runs-on: ubuntu-slim
+    runs-on: ubuntu-24.04
     outputs:
       hosts: ${{ steps.suites.outputs.hosts || 'true' }}
       hosts_full_distros: ${{ steps.suites.outputs.hosts_full_distros || 'true' }}
@@ -1096,7 +1096,7 @@ jobs:
     name: Retain installed native observations and startup samples
     needs: [changes, bundle, native-install, native-vm, native-image]
     if: ${{ !cancelled() && needs.bundle.result == 'success' && needs.changes.outputs.release != 'true' }}
-    runs-on: ubuntu-slim
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
