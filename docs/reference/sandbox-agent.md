@@ -83,7 +83,9 @@ and never beyond the parent token. Treat the URL as a credential until it expire
 
 `sparePorts` reserves edge-only host bindings at creation, defaulting to three. Projects reserve
 their quota for these bindings up front. `expose(port)` assigns a spare and returns
-`https://<sandbox-id>-<port>.<public-domain>`; no restart or spec update occurs. Exhaustion returns
+`<public-origin>/sandboxes/<sandbox-id>/ports/<port>` on a node with a public origin (every
+server-preset node and the release image), else `https://<sandbox-id>-<port>.<public-domain>`;
+no restart or spec update occurs. Exhaustion returns
 409 `no_spare_port`. Unexpose closes existing forwards and frees the slot.
 
 Assignments survive agent restart in an atomic checkpoint. A target header checked by the agent prevents a stale

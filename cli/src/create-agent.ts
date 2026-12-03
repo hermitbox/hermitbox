@@ -49,7 +49,7 @@ function sessionOptions(args: string[]) {
   return { bin, digest, values }
 }
 
-// Control keeps a refused creation to place it later. This session tries the next tier instead.
+// Control keeps a creation refused for room to place it later. This session tries the next tier instead.
 async function discardRefused(
   client: Hermitbox,
   attempt: string,

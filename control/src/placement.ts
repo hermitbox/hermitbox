@@ -14,6 +14,7 @@ import type { Health } from './health.ts'
 import {
   CPU_LIMIT_PROBLEM,
   engineTier,
+  type Isolation,
   nodeFeature,
   nodeIsolations,
 } from './isolation.ts'
@@ -150,17 +151,13 @@ function refusal(
   if (node.health !== 'healthy') return ['health', `health ${node.health}`]
   if (node.regionKey !== request.regionKey)
     return ['region', `region ${node.regionKey}`]
-  const guarantees = enforcementRequirements(request, node.features).filter(
-    (name) =>
-      !tierGuarantees(node.features, request.isolation ?? 'container')[name],
-  )
+  // The tier first: a node without it has none of its guarantees, and naming those hides why.
+  const tiers = nodeIsolations(node.features)
+  if (!tiers.includes(request.isolation ?? 'container'))
+    return ['isolation', tierRefusal(request.isolation ?? 'container', tiers)]
+  const guarantees = missingOn(node, request)
   if (guarantees.length)
     return ['guarantees', `lacks required guarantees: ${guarantees.join(', ')}`]
-  if (!nodeIsolations(node.features).includes(request.isolation ?? 'container'))
-    return [
-      'isolation',
-      `isolation tier ${request.isolation ?? 'container'} does not match`,
-    ]
   if (request.cpuWeight && !engineTier(request.isolation))
     return ['cpu', CPU_LIMIT_PROBLEM]
   const missing = request.needs.filter(
@@ -215,6 +212,21 @@ function refusal(
   if (portsFree < request.ports)
     return ['ports', `ports: ${portsFree} free, needs ${request.ports}`]
   return null
+}
+
+/** What a node without the requested tier announces instead: the tiers it offers. */
+function tierRefusal(tier: Isolation, offered: readonly Isolation[]): string {
+  return offered.length
+    ? `offers ${offered.join(', ')}, not ${tier}`
+    : `offers no tier, not ${tier}`
+}
+
+/** The guarantees `request` needs that `node`'s tier for it doesn't announce. */
+function missingOn(node: NodeView, request: PlacementRequest): Guarantee[] {
+  return enforcementRequirements(request, node.features).filter(
+    (name) =>
+      !tierGuarantees(node.features, request.isolation ?? 'container')[name],
+  )
 }
 
 function enforcementRequirements(
@@ -325,13 +337,12 @@ export function selectNode(
   const fits: Fit[] = []
   for (const node of nodes) {
     const why = refusal(node, request, options)
-    const missingGuarantees = enforcementRequirements(
-      request,
-      node.features,
-    ).filter(
-      (name) =>
-        !tierGuarantees(node.features, request.isolation ?? 'container')[name],
+    // Only a node with the tier can lack its guarantees; one without it is refused for the tier.
+    const missingGuarantees = nodeIsolations(node.features).includes(
+      request.isolation ?? 'container',
     )
+      ? missingOn(node, request)
+      : []
     considered.push({
       node: node.id,
       name: node.name,

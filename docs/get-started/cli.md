@@ -1,17 +1,26 @@
 ---
 title: Connect the CLI
 agent: >-
-  Run a sandbox from the shell with the Hermitbox CLI. Install it with the one-command installer as
-  my ordinary user, never with sudo, if it isn't installed. The CLI reads the saved credentials
-  automatically on this machine; on another machine, set `HERMITBOX_API_URL` and
-  `HERMITBOX_API_KEY` in the shell's private environment, never in a file or this chat. Run the
-  page's quickstart and sleep-and-wake blocks and show me their output.
+  Run a sandbox from the shell with the Hermitbox CLI. If it isn't installed: on the machine that
+  runs Hermitbox, use the one-command installer as my ordinary user, never with sudo; on another
+  Linux machine (x64 or arm64) that uses a Hermitbox installed elsewhere, install only the CLI from
+  npm as the page shows. The CLI reads the saved credentials automatically on this machine; on
+  another machine, set `HERMITBOX_API_URL` and `HERMITBOX_API_KEY` in the shell's private
+  environment, never in a file or this chat. Run the page's quickstart and sleep-and-wake blocks
+  and show me their output.
 ---
 
 # Connect the CLI
 
 Run commands in sandboxes from your shell with the Hermitbox CLI. If it isn't installed yet, run
 the [one-command installer](install.md).
+
+On another Linux machine (x64 or arm64) that uses a Hermitbox installed elsewhere, you can install
+only the CLI, from npm:
+
+```sh
+npm install -g @hermitbox/cli
+```
 
 ## Quickstart
 

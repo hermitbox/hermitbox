@@ -53,6 +53,25 @@ export const missingGuarantees = (
   ...new Set(considered.flatMap((node) => node.missingGuarantees ?? [])),
 ]
 
+/**
+ * Refusals no node gives up as the fleet stands: what it offers, not what it has free, and
+ * whether it is a node the request may use at all. A node refused for room, health or lifecycle
+ * may take the request later; with no node at all, one may still join.
+ */
+const LASTING = new Set([
+  'excluded',
+  'requested_node',
+  'region',
+  'isolation',
+  'guarantees',
+  'features',
+])
+
+/** Whether every node was refused for what it is, so none as the fleet stands takes the request. */
+export const lastingRefusal = (considered: readonly Considered[]) =>
+  considered.length > 0 &&
+  considered.every((c) => LASTING.has(c.refusalKind ?? ''))
+
 export const placementRefused = (
   provider: string,
   considered: readonly Considered[],
@@ -65,6 +84,7 @@ export const placementRefused = (
     missingGuarantees(considered),
     isolation,
     requiredTools,
+    lastingRefusal(considered),
   )
 
 export class NodeChoice {

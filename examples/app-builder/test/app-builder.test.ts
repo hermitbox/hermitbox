@@ -14,10 +14,10 @@ import {
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { Sandbox } from 'hermitbox'
+import type { Hermitbox, Sandbox } from 'hermitbox'
 import { agentTurn, chooseAgent, readStep } from '../agents.ts'
 import { exportGit, remoteRefusal } from '../inspect.ts'
-import type { Project } from '../project.ts'
+import { Builder, type Project } from '../project.ts'
 import { Store } from '../store.ts'
 
 test('the agent is the one named, else the first whose key is set, else the scripted one', () => {
@@ -205,4 +205,37 @@ test('an export pushes only to a network remote', () => {
     'git@example.com:-oProxyCommand=id',
   ])
     expect(remoteRefusal(remote), remote).toBeString()
+})
+
+test("a page whose stream has closed doesn't fail a restore", async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'app-builder-listen-'))
+  try {
+    const fork = { id: 'fork', previewUrl: 'https://preview' }
+    const snapshot = { id: 'snap', fork: async () => fork }
+    const box = { state: 'stopped', snapshots: async () => [snapshot] }
+    const hb = { sandbox: async () => box } as unknown as Hermitbox
+    const builder = new Builder(hb, 'scripted', {}, join(dir, 'projects.json'))
+    builder.store.put('p', {
+      id: 'p',
+      owner: 'me',
+      name: 'App',
+      sandbox: 'first',
+      previewUrl: 'https://old',
+      versions: [
+        { n: 1, snapshot: 'snap', sandbox: 'first', prompt: 'x', at: '' },
+      ],
+      agentIn: [],
+      required: [],
+    } as Project)
+    const seen: string[] = []
+    builder.listen('p', () => {
+      throw new TypeError('Invalid state: Controller is already closed')
+    })
+    builder.listen('p', (event) => seen.push(event.type))
+    expect((await builder.restore('p', 1)).sandbox).toBe('fork')
+    expect(seen).toEqual(['project'])
+    expect((await builder.restore('p', 1)).sandbox).toBe('fork')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
 })

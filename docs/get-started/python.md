@@ -1,8 +1,8 @@
 ---
 title: Connect Python
 agent: >-
-  Connect a Python program to Hermitbox. Install the `hermitbox` SDK from the release URL on the
-  page in the program's Python environment. On this machine `Hermitbox()` reads the saved
+  Connect a Python program to Hermitbox. Install the `hermitbox` package from PyPI in the
+  program's Python environment. On this machine `Hermitbox()` reads the saved
   credentials automatically; on another machine, set `HERMITBOX_API_URL` and `HERMITBOX_API_KEY`
   in that process's private environment, never in a file or this chat. Run the page's quickstart
   and agent-code examples with the same interpreter and show me their output.
@@ -12,10 +12,10 @@ agent: >-
 
 Create a sandbox, run a command, and delete it from Python with the Hermitbox SDK.
 
-Install the SDK from the release, on Python 3.12 or later:
+Install the SDK from PyPI, on Python 3.12 or later:
 
 ```sh
-pip install https://github.com/hermitbox/hermitbox/releases/download/v0.2.10/hermitbox-0.2.10-py3-none-any.whl
+pip install hermitbox
 ```
 
 ## Quickstart

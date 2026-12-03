@@ -1,18 +1,19 @@
 ---
 title: Connect Rust
 agent: >-
-  Connect a Rust program to Hermitbox. Add the `hermitbox` crate and `tokio` (`macros` and
-  `rt-multi-thread` features) to the project with `cargo add`. On this machine `Hermitbox::new()`
-  reads the saved credentials automatically; on another machine, set `HERMITBOX_API_URL` and
-  `HERMITBOX_API_KEY` in the process's private environment, never in a file or this chat. Run the
-  page's quickstart and snapshot-and-fork examples with `cargo run` and show me their output.
+  Connect a Rust program to Hermitbox. Add the `hermitbox` crate from crates.io and `tokio`
+  (`macros` and `rt-multi-thread` features) to the project with `cargo add`. On this machine
+  `Hermitbox::new()` reads the saved credentials automatically; on another machine, set
+  `HERMITBOX_API_URL` and `HERMITBOX_API_KEY` in the process's private environment, never in a file
+  or this chat. Run the page's quickstart and snapshot-and-fork examples with `cargo run` and show
+  me their output.
 ---
 
 # Connect Rust
 
 Create a sandbox, run a command, and delete it from Rust with the Hermitbox SDK.
 
-Add the crate and Tokio, on Rust 1.99 or later:
+Add the crate from crates.io and Tokio, on Rust 1.99 or later:
 
 ```sh
 cargo add hermitbox tokio --features tokio/macros,tokio/rt-multi-thread
