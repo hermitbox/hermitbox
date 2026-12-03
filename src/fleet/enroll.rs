@@ -145,7 +145,7 @@ pub async fn ensure_identity(
     let identity = Identity::save(
         &config.state_dir,
         file,
-        &key.serialize_pem(),
+        key.serialize_pem(),
         &response.server_cert_pem,
         &response.client_cert_pem,
         &response.ca_pem,

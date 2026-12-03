@@ -23,6 +23,7 @@ import {
   repeatable,
 } from '../src/node-client.ts'
 import { RequestTracing } from '../src/request-tracing.ts'
+import { FLEET_TLS } from '../src/tls.ts'
 import { testCa } from './nodes.ts'
 
 /** A body that arrives in these chunks of bytes, as reads from a socket hand it over. */
@@ -102,6 +103,7 @@ async function flakyNode(
   const server = await ca.identity(nodeName(id, deployment), 'server', 1)
   const own = await ca.identity(controlPlaneName(deployment), 'client', 1)
   const tls = createTlsServer({
+    ...FLEET_TLS,
     key: server.keyPem,
     cert: server.certPem,
     ca: ca.pem,
@@ -275,9 +277,31 @@ test('NodeClient refuses classical-only key exchange and TLS 1.2 servers', async
     1,
   )
   for (const options of [
-    { minVersion: 'TLSv1.3' as const, ecdhCurve: 'X25519' },
-    { minVersion: 'TLSv1.3' as const, ecdhCurve: 'P-256' },
-    { minVersion: 'TLSv1.3' as const, ecdhCurve: 'P-384' },
+    {
+      minVersion: 'TLSv1.3' as const,
+      ecdhCurve: 'X25519',
+      sigalgs: FLEET_TLS.sigalgs,
+    },
+    {
+      minVersion: 'TLSv1.3' as const,
+      ecdhCurve: 'P-256',
+      sigalgs: FLEET_TLS.sigalgs,
+    },
+    {
+      minVersion: 'TLSv1.3' as const,
+      ecdhCurve: 'P-384',
+      sigalgs: FLEET_TLS.sigalgs,
+    },
+    {
+      minVersion: 'TLSv1.3' as const,
+      ecdhCurve: FLEET_TLS.ecdhCurve,
+      sigalgs: 'ecdsa_secp256r1_sha256',
+    },
+    {
+      minVersion: 'TLSv1.3' as const,
+      ecdhCurve: FLEET_TLS.ecdhCurve,
+      sigalgs: 'ed25519',
+    },
     { minVersion: 'TLSv1.2' as const, maxVersion: 'TLSv1.2' as const },
   ]) {
     const server = createTlsServer({

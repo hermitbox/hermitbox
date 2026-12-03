@@ -29,7 +29,7 @@ use hermitboxd::manager::Records;
 use hermitboxd::protocol::wire::{NodeCapacity, NodeFacts};
 use hermitboxd::runtime::fake::FakeRuntime;
 use hermitboxd::upgrade::Upgrader;
-use rcgen::{KeyPair, PublicKeyData};
+use rcgen::KeyPair;
 use rustls_pki_types::pem::PemObject;
 use rustls_pki_types::{CertificateDer, PrivateKeyDer, ServerName};
 use tokio_util::sync::CancellationToken;
@@ -138,7 +138,7 @@ impl Serving {
             let (tcp, _) = listener.accept().await.unwrap();
             let _ = acceptor.accept(tcp).await;
         });
-        let key = KeyPair::generate().unwrap();
+        let key = KeyPair::generate_for(hermitboxd::certs::FLEET_KEY_ALGORITHM).unwrap();
         let chain = vec![
             CertificateDer::from_pem_slice(
                 cp.shared.ca.issue(&key, support::CLIENT, false).as_bytes(),
@@ -189,9 +189,9 @@ fn facts() -> NodeFacts {
 
 /// The public key of the private key in a PEM file.
 fn public_key(path: &Path) -> Vec<u8> {
-    KeyPair::from_pem(&std::fs::read_to_string(path).unwrap())
+    hermitboxd::certs::FleetKey::from_pem(&std::fs::read_to_string(path).unwrap())
         .unwrap()
-        .der_bytes()
+        .public_key_raw()
         .to_vec()
 }
 
@@ -353,7 +353,13 @@ async fn a_node_with_an_identity_never_uses_an_enrollment_key() {
     let key = std::fs::read(identity.key_path()).unwrap();
     // What a crash between storing the identity and removing the enrollment key leaves.
     let leftover = node.identity_dir().join("enroll-key.pem");
-    std::fs::write(&leftover, KeyPair::generate().unwrap().serialize_pem()).unwrap();
+    std::fs::write(
+        &leftover,
+        KeyPair::generate_for(hermitboxd::certs::FLEET_KEY_ALGORITHM)
+            .unwrap()
+            .serialize_pem(),
+    )
+    .unwrap();
 
     let again = node.enroll().await.unwrap();
     assert_eq!(again.node_id(), identity.node_id());
@@ -660,7 +666,7 @@ async fn a_pasted_token_is_all_a_host_needs_to_join() {
     );
 
     // Enrolled, it changes nothing; a token for another deployment is refused.
-    let key = KeyPair::generate().unwrap();
+    let key = KeyPair::generate_for(hermitboxd::certs::FLEET_KEY_ALGORITHM).unwrap();
     let name = "n1.nodes.production.fleet";
     let file = IdentityFile {
         node_id: "n1".into(),

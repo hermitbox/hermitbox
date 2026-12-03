@@ -223,8 +223,11 @@ mod tests {
     use crate::config::TlsConfig;
 
     /// A dedicated CA, apart from the product's issuance, and a leaf from it with `usages`.
-    fn verify(usages: Vec<ExtendedKeyUsagePurpose>) -> Result<(), rustls::Error> {
-        let ca_key = KeyPair::generate().unwrap();
+    fn verify_with(
+        alg: &'static rcgen::SignatureAlgorithm,
+        usages: Vec<ExtendedKeyUsagePurpose>,
+    ) -> Result<(), rustls::Error> {
+        let ca_key = KeyPair::generate_for(alg).unwrap();
         let mut ca = CertificateParams::new(Vec::<String>::new()).unwrap();
         ca.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
         ca.key_usages = vec![KeyUsagePurpose::KeyCertSign];
@@ -233,7 +236,7 @@ mod tests {
         let mut leaf = CertificateParams::new(vec!["client.test".to_owned()]).unwrap();
         leaf.extended_key_usages = usages;
         let leaf = leaf
-            .signed_by(&KeyPair::generate().unwrap(), &issuer)
+            .signed_by(&KeyPair::generate_for(alg).unwrap(), &issuer)
             .unwrap();
         let mut roots = RootCertStore::empty();
         roots.add(ca_cert.der().clone()).unwrap();
@@ -242,6 +245,10 @@ mod tests {
             .unwrap()
             .verify_client_cert(&leaf, &[], UnixTime::now())
             .map(|_| ())
+    }
+
+    fn verify(usages: Vec<ExtendedKeyUsagePurpose>) -> Result<(), rustls::Error> {
+        verify_with(certs::FLEET_KEY_ALGORITHM, usages)
     }
 
     #[test]
@@ -257,6 +264,52 @@ mod tests {
             verify(vec![ExtendedKeyUsagePurpose::ServerAuth]).is_err(),
             "serverAuth alone is refused"
         );
+    }
+
+    #[test]
+    fn classical_and_other_ml_dsa_certificates_are_refused() {
+        for alg in [
+            &rcgen::PKCS_ECDSA_P256_SHA256,
+            &rcgen::PKCS_ECDSA_P384_SHA384,
+            &rcgen::PKCS_ED25519,
+            &rcgen::PKCS_ML_DSA_44,
+            &rcgen::PKCS_ML_DSA_87,
+        ] {
+            assert!(
+                verify_with(alg, vec![ExtendedKeyUsagePurpose::ClientAuth]).is_err(),
+                "non-ML-DSA-65 client certificate must be refused"
+            );
+            // ServerConfig also refuses loading a non-ML-DSA-65 server certificate/key.
+            let dir = tempfile::tempdir().unwrap();
+            let ca_key = KeyPair::generate_for(alg).unwrap();
+            let mut ca_params = CertificateParams::new(Vec::<String>::new()).unwrap();
+            ca_params.is_ca = IsCa::Ca(BasicConstraints::Constrained(0));
+            ca_params.key_usages = vec![KeyUsagePurpose::KeyCertSign];
+            let ca_cert = ca_params.self_signed(&ca_key).unwrap();
+            let issuer = Issuer::new(ca_params, ca_key);
+            let leaf_key = KeyPair::generate_for(alg).unwrap();
+            let mut leaf_params = CertificateParams::new(vec!["localhost".to_owned()]).unwrap();
+            leaf_params.extended_key_usages = vec![ExtendedKeyUsagePurpose::ServerAuth];
+            let leaf_cert = leaf_params.signed_by(&leaf_key, &issuer).unwrap();
+            let ca_path = dir.path().join("ca.pem");
+            let cert_path = dir.path().join("node.pem");
+            let key_path = dir.path().join("node.key");
+            std::fs::write(&ca_path, ca_cert.pem()).unwrap();
+            std::fs::write(&cert_path, leaf_cert.pem()).unwrap();
+            std::fs::write(&key_path, leaf_key.serialize_pem()).unwrap();
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&key_path, std::fs::Permissions::from_mode(0o600)).unwrap();
+            assert!(
+                server_config(&TlsConfig {
+                    cert: cert_path,
+                    key: key_path,
+                    client_ca: ca_path,
+                    allowed_clients: vec!["control-plane.test".into()],
+                })
+                .is_err(),
+                "non-ML-DSA-65 server key must be refused"
+            );
+        }
     }
 
     fn drive_handshake(

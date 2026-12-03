@@ -18,12 +18,16 @@ use hyper::body::Incoming;
 use hyper::server::conn::http1;
 use hyper::{Request, Response, StatusCode};
 use hyper_util::rt::TokioIo;
+use ml_dsa::pkcs8::DecodePublicKey;
+use ml_dsa::{MlDsa65, Signature, Verifier, VerifyingKey};
 use rcgen::{
-    BasicConstraints, CertificateParams, CertificateSigningRequestParams, DnType,
-    ExtendedKeyUsagePurpose, IsCa, Issuer, KeyPair, KeyUsagePurpose, PublicKeyData,
+    BasicConstraints, CertificateParams, DnType, ExtendedKeyUsagePurpose, IsCa, Issuer, KeyPair,
+    KeyUsagePurpose, PublicKeyData, SignatureAlgorithm,
 };
 use rustls_pki_types::pem::PemObject;
-use rustls_pki_types::{CertificateDer, PrivateKeyDer};
+use rustls_pki_types::{CertificateDer, CertificateSigningRequestDer, PrivateKeyDer};
+use x509_parser::certification_request::X509CertificationRequest;
+use x509_parser::prelude::FromDer;
 
 use super::support;
 
@@ -35,7 +39,7 @@ pub(super) struct Ca {
 
 impl Ca {
     pub(super) fn new(name: &str) -> Self {
-        let key = KeyPair::generate().unwrap();
+        let key = KeyPair::generate_for(hermitboxd::certs::FLEET_KEY_ALGORITHM).unwrap();
         let mut params = CertificateParams::new(Vec::<String>::new()).unwrap();
         params.is_ca = IsCa::Ca(BasicConstraints::Constrained(0));
         params.key_usages = vec![
@@ -244,7 +248,7 @@ impl ControlPlane {
 /// from it checked when one is presented (an enrollment presents none).
 fn endpoint_tls(ca: &Ca) -> Arc<rustls::ServerConfig> {
     let provider = hermitboxd::tls::provider();
-    let key = KeyPair::generate().unwrap();
+    let key = KeyPair::generate_for(hermitboxd::certs::FLEET_KEY_ALGORITHM).unwrap();
     let chain =
         vec![CertificateDer::from_pem_slice(ca.issue(&key, "127.0.0.1", true).as_bytes()).unwrap()];
     let mut roots = rustls::RootCertStore::empty();
@@ -327,12 +331,40 @@ async fn answer(
     }
 }
 
+/// An ML-DSA-65 public key parsed from a verified PKCS#10 certificate signing request.
+struct VerifiedCsrKey(Vec<u8>);
+
+impl PublicKeyData for VerifiedCsrKey {
+    fn der_bytes(&self) -> &[u8] {
+        &self.0
+    }
+
+    fn algorithm(&self) -> &'static SignatureAlgorithm {
+        hermitboxd::certs::FLEET_KEY_ALGORITHM
+    }
+}
+
+fn verified_csr_key(csr_pem: &str) -> VerifiedCsrKey {
+    let der = CertificateSigningRequestDer::from_pem_slice(csr_pem.as_bytes())
+        .expect("a PEM certificate signing request");
+    let (rest, csr) = X509CertificationRequest::from_der(der.as_ref())
+        .expect("a DER certificate signing request");
+    assert!(rest.is_empty(), "trailing CSR DER bytes");
+    let spki = &csr.certification_request_info.subject_pki;
+    let verifying =
+        VerifyingKey::<MlDsa65>::from_public_key_der(spki.raw).expect("an ML-DSA-65 CSR key");
+    let signature = Signature::<MlDsa65>::try_from(csr.signature_value.data.as_ref())
+        .expect("an ML-DSA-65 CSR signature");
+    verifying
+        .verify(csr.certification_request_info.raw, &signature)
+        .expect("a valid ML-DSA-65 CSR signature");
+    VerifiedCsrKey(spki.subject_public_key.data.to_vec())
+}
+
 /// As the control plane enrolls: a token is spent once, and a spent one is answered again only
 /// for the key that spent it, with fresh certificates for the same node.
 async fn enroll(shared: &Shared, request: EnrollRequest) -> Answered {
-    let key = CertificateSigningRequestParams::from_pem(&request.csr_pem)
-        .expect("a valid request")
-        .public_key;
+    let key = verified_csr_key(&request.csr_pem);
     let (node, answer) = {
         let mut state = shared.state.lock().unwrap();
         state
@@ -364,7 +396,11 @@ async fn enroll(shared: &Shared, request: EnrollRequest) -> Answered {
     };
     let name = format!("{node}.nodes.test.fleet");
     let server_cert_pem = match answer {
-        Answer::WrongKey => shared.ca.issue(&KeyPair::generate().unwrap(), &name, true),
+        Answer::WrongKey => shared.ca.issue(
+            &KeyPair::generate_for(hermitboxd::certs::FLEET_KEY_ALGORITHM).unwrap(),
+            &name,
+            true,
+        ),
         _ => shared.ca.issue(&key, &name, true),
     };
     json(
@@ -383,9 +419,7 @@ async fn enroll(shared: &Shared, request: EnrollRequest) -> Answered {
 
 /// New certificates for the key in the request, asked for with the node's current certificate.
 fn renew(shared: &Shared, peer: Vec<u8>, request: RenewRequest) -> Answered {
-    let key = CertificateSigningRequestParams::from_pem(&request.csr_pem)
-        .expect("a valid request")
-        .public_key;
+    let key = verified_csr_key(&request.csr_pem);
     let renewal = {
         let mut state = shared.state.lock().unwrap();
         state.renewals.push((peer, key.der_bytes().to_vec()));
@@ -404,7 +438,11 @@ fn renew(shared: &Shared, peer: Vec<u8>, request: RenewRequest) -> Answered {
             Ca::new("another CA").pem,
         ),
         Renewal::WrongKey => (
-            shared.ca.issue(&KeyPair::generate().unwrap(), &name, true),
+            shared.ca.issue(
+                &KeyPair::generate_for(hermitboxd::certs::FLEET_KEY_ALGORITHM).unwrap(),
+                &name,
+                true,
+            ),
             shared.ca.pem.clone(),
         ),
     };

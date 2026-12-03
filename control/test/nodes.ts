@@ -10,7 +10,7 @@ import * as x509 from '@peculiar/x509'
 import type { Logger } from 'drizzle-orm/logger'
 import { migrate } from 'drizzle-orm/node-postgres/migrator'
 import pg from 'pg'
-import { FleetCa, pemSha256 } from '../src/ca.ts'
+import { FLEET_CERT_ALGORITHM, FleetCa, pemSha256 } from '../src/ca.ts'
 import {
   createDb,
   createPool,
@@ -76,7 +76,7 @@ export async function testCa(deployment = 'test'): Promise<FleetCa> {
   return FleetCa.fromPem(certPem, keyPem)
 }
 
-const ALG = { name: 'ECDSA', namedCurve: 'P-256', hash: 'SHA-256' }
+const ALG = FLEET_CERT_ALGORITHM
 
 /** A node's key and a CSR for it, as hermitboxd makes them. */
 export async function nodeKey(): Promise<{ csrPem: string; keyPem: string }> {

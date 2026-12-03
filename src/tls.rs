@@ -57,15 +57,49 @@ pub(crate) fn load_key(path: &Path) -> Result<PrivateKeyDer<'static>, TlsSetupEr
     PrivateKeyDer::from_pem_file(path).map_err(|e| file_err(path, e))
 }
 
-/// Fleet and node TLS provider: AWS-LC, TLS 1.3 cipher suites only, and hybrid
-/// `X25519MLKEM768` as the sole key-exchange group so classical-only handshakes
-/// are refused on both ends.
+const FLEET_SIGNATURE_ALGORITHMS: rustls::crypto::WebPkiSupportedAlgorithms =
+    rustls::crypto::WebPkiSupportedAlgorithms {
+        all: &[webpki::aws_lc_rs::ML_DSA_65],
+        mapping: &[(
+            rustls::SignatureScheme::ML_DSA_65,
+            &[webpki::aws_lc_rs::ML_DSA_65],
+        )],
+    };
+
+#[derive(Debug)]
+struct FleetKeyProvider;
+
+impl rustls::crypto::KeyProvider for FleetKeyProvider {
+    fn load_private_key(
+        &self,
+        key_der: PrivateKeyDer<'static>,
+    ) -> Result<Arc<dyn rustls::sign::SigningKey>, rustls::Error> {
+        let key = rustls::crypto::aws_lc_rs::default_provider()
+            .key_provider
+            .load_private_key(key_der)?;
+        if key
+            .choose_scheme(&[rustls::SignatureScheme::ML_DSA_65])
+            .is_none()
+        {
+            return Err(rustls::Error::General(
+                "fleet TLS requires an ML-DSA-65 private key".into(),
+            ));
+        }
+        Ok(key)
+    }
+}
+
+/// Fleet and node TLS provider: AWS-LC, TLS 1.3 cipher suites only, hybrid
+/// `X25519MLKEM768` as the sole key-exchange group, and `ML-DSA-65` as the sole
+/// certificate signing and verification algorithm.
 pub fn provider() -> Arc<rustls::crypto::CryptoProvider> {
     let mut provider = rustls::crypto::aws_lc_rs::default_provider();
     provider
         .cipher_suites
         .retain(|suite| suite.version() == &rustls::version::TLS13);
     provider.kx_groups = vec![rustls::crypto::aws_lc_rs::kx_group::X25519MLKEM768];
+    provider.signature_verification_algorithms = FLEET_SIGNATURE_ALGORITHMS;
+    provider.key_provider = &FleetKeyProvider;
     Arc::new(provider)
 }
 
@@ -97,10 +131,12 @@ pub fn install_outbound_provider() {
 #[cfg(test)]
 mod tests {
     use super::{outbound_provider, provider};
-    use rustls::NamedGroup;
+    use rustls::{NamedGroup, SignatureScheme};
+    use rustls_pki_types::PrivateKeyDer;
+    use rustls_pki_types::pem::PemObject;
 
     #[test]
-    fn fleet_provider_offers_only_tls13_and_x25519mlkem768() {
+    fn fleet_provider_offers_only_tls13_x25519mlkem768_and_mldsa65() {
         let fleet = provider();
         assert!(!fleet.cipher_suites.is_empty());
         assert!(
@@ -111,6 +147,27 @@ mod tests {
         );
         let groups: Vec<_> = fleet.kx_groups.iter().map(|g| g.name()).collect();
         assert_eq!(groups, vec![NamedGroup::X25519MLKEM768]);
+        assert_eq!(
+            fleet.signature_verification_algorithms.supported_schemes(),
+            vec![SignatureScheme::ML_DSA_65]
+        );
+        let mldsa = rcgen::KeyPair::generate_for(&rcgen::PKCS_ML_DSA_65).unwrap();
+        let mldsa_der = PrivateKeyDer::from_pem_slice(mldsa.serialize_pem().as_bytes()).unwrap();
+        assert!(fleet.key_provider.load_private_key(mldsa_der).is_ok());
+        for refused in [
+            &rcgen::PKCS_ECDSA_P256_SHA256,
+            &rcgen::PKCS_ECDSA_P384_SHA384,
+            &rcgen::PKCS_ED25519,
+            &rcgen::PKCS_ML_DSA_44,
+            &rcgen::PKCS_ML_DSA_87,
+        ] {
+            let key = rcgen::KeyPair::generate_for(refused).unwrap();
+            let der = PrivateKeyDer::from_pem_slice(key.serialize_pem().as_bytes()).unwrap();
+            assert!(
+                fleet.key_provider.load_private_key(der).is_err(),
+                "non-ML-DSA-65 fleet key must be refused"
+            );
+        }
     }
 
     #[test]

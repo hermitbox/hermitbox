@@ -14,7 +14,7 @@ sandboxes and from the keys that run the fleet, at the strength of the tier you 
 | Sandbox and sandbox | Per-tier separation; credentials bound to one sandbox | Shared-UID process sandboxes can signal each other; wasm sandboxes share one sidecar |
 | Sandbox and network | `network: 'none'` on every tier; egress only through gateways the node owns | Without kernel network policy, internet-enabled process sandboxes can reach host listeners |
 | Client and API | A project key reaches only its project; control stores only its SHA-256 | The edge sees agent and exposed-port traffic in clear, since it terminates that TLS |
-| Control and node | Mutual TLS 1.3 with hybrid X25519MLKEM768, and an epoch on every change | Fleet CA and node certificates are classical |
+| Control and node | Mutual TLS 1.3 with hybrid X25519MLKEM768 and ML-DSA-65 certificates, and an epoch on every change | — |
 | Releases | ML-DSA-65 signatures checked before a binary runs | — |
 
 ## What Hermitbox trusts
@@ -62,10 +62,10 @@ disk.
 | --- | --- | --- |
 | Release, join bootstrap, host bundle and server manifest signatures | ML-DSA-65 (FIPS 204) | Yes |
 | Node and control mutual TLS key exchange | Hybrid X25519MLKEM768 (TLS 1.3 only) | Yes |
-| Fleet and node certificates | ECDSA P-256 | No |
+| Fleet and node certificates | ML-DSA-65 (FIPS 204) | Yes |
 | Sandbox capabilities | ML-DSA-65 (FIPS 204) | Yes |
 | SSH client and host keys | Ed25519, short-lived | No |
-| Public API certificates | Public WebPKI | No |
+| Public API certificates | Public WebPKI (ECDSA P-384 via ACME) | No |
 | Secrets at rest in control | AES-256-GCM, symmetric | Not a public-key scheme |
 
 A node checks every release before it downloads it: the version must be no older than its own, and

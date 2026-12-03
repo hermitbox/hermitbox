@@ -10,10 +10,11 @@
  */
 import { constants } from 'node:crypto'
 
-/** TLS 1.3 only, hybrid X25519MLKEM768 key exchange alone (both ends Hermitbox). */
+/** TLS 1.3 only, hybrid X25519MLKEM768 key exchange and ML-DSA-65 certificates alone (both ends Hermitbox). */
 export const FLEET_TLS = {
   minVersion: 'TLSv1.3',
   ecdhCurve: 'X25519MLKEM768',
+  sigalgs: 'mldsa65',
 } as const
 
 /** Public HTTPS front TLS 1.3 key-exchange groups: X25519MLKEM768 first, P-384 fallback only. */
