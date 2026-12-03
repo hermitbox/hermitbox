@@ -25,6 +25,13 @@ on:
         description: Commit of main to release (default the branch head)
         required: false
         default: ''
+      urgent:
+        # The only way to release without a recent green Nightly full run on main; recorded in the
+        # run summary and the release notes. Every other release check still runs.
+        description: Skip the recent green Nightly full-run check
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: read
@@ -111,6 +118,7 @@ jobs:
 
   # Verifies that main has a recent green full Nightly run covering an ancestor of the release
   # commit. Runs on default main with no dynamic ref checkout so only trusted code executes.
+  # A manual workflow_dispatch with urgent=true is the only way around this check.
   nightly:
     name: Verify a recent green Nightly full run
     needs: version
@@ -119,16 +127,29 @@ jobs:
     permissions:
       contents: read
       actions: read
+    outputs:
+      skipped: ${{ steps.check.outputs.skipped }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
       - name: Verify a recent green Nightly full run on main
+        id: check
         env:
           GH_TOKEN: ${{ github.token }}
           SHA: ${{ needs.version.outputs.sha }}
-        run: python3 scripts/check-release-nightly.py --sha "$SHA"
+          URGENT_INPUT: ${{ inputs.urgent }}
+        run: |
+          set -euo pipefail
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] && [ "$URGENT_INPUT" = true ]; then
+            echo "Urgent release: skipped the recent green Nightly full-run check (manual workflow_dispatch with urgent=true)." \
+              | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "skipped=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          python3 scripts/check-release-nightly.py --sha "$SHA"
+          echo "skipped=false" >> "$GITHUB_OUTPUT"
 
   # aarch64's programs, signatures, host bundle and image, built natively in parallel with x64.
   # The process tool and VM bundles stay x86_64's: hermitboxd on aarch64 says why those are off.
@@ -266,7 +287,7 @@ jobs:
           set -euo pipefail
           mkdir -p dist
           if python3 scripts/build-artifact-cache.py fetch process-tools "$RUNNER_TEMP/pt-desc" \
-              --wait-seconds 180 --only process-tools.json --only cache-binding-process-tools.json && \
+              --wait-seconds 360 --only process-tools.json --only cache-binding-process-tools.json && \
              gh attestation verify "$RUNNER_TEMP/pt-desc/cache-binding-process-tools.json" \
               --repo "$GITHUB_REPOSITORY" \
               --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/any-host.yml" \
@@ -278,7 +299,8 @@ jobs:
           import json, sys
           from pathlib import Path
           descriptor = json.loads(Path(sys.argv[1]).read_text())
-          descriptor['url'] = f'https://github.com/hermitbox/hermitbox/releases/download/v{sys.argv[2]}/hermitbox-process-tools-linux-x64.tar.gz'
+          expected = f'https://github.com/hermitbox/hermitbox/releases/download/v{sys.argv[2]}/hermitbox-process-tools-linux-x64.tar.gz'
+          assert descriptor['url'] == expected, (descriptor['url'], expected)
           Path('deploy/process-tools/process-tools.json').write_text(json.dumps(descriptor, indent=2) + '\n')
           PY
           else
@@ -301,7 +323,7 @@ jobs:
           set -euo pipefail
           mkdir -p dist
           if python3 scripts/build-artifact-cache.py fetch vm-artifacts "$RUNNER_TEMP/vm-desc" \
-              --wait-seconds 300 --only vm-bundle.json --only cache-binding-vm-artifacts.json && \
+              --wait-seconds 360 --only vm-bundle.json --only cache-binding-vm-artifacts.json && \
              gh attestation verify "$RUNNER_TEMP/vm-desc/cache-binding-vm-artifacts.json" \
               --repo "$GITHUB_REPOSITORY" \
               --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/any-host.yml" \
@@ -444,7 +466,7 @@ jobs:
           if-no-files-found: error
 
   release:
-    needs: [version, arm64, x64]
+    needs: [version, nightly, arm64, x64]
     if: github.ref == 'refs/heads/main' && needs.version.outputs.new == 'true' && needs.version.outputs.sha != ''
     runs-on: ubuntu-24.04
     # Configure the release environment to allow deployments only from the main branch.
@@ -596,7 +618,10 @@ jobs:
       - name: Publish the release
         env:
           digest: ${{ steps.push.outputs.digest }}
+          NIGHTLY_SKIPPED: ${{ needs.nightly.outputs.skipped }}
+          URGENT_INPUT: ${{ inputs.urgent }}
         run: |
+          set -euo pipefail
           cat > notes.md <<NOTES
           hermitboxd $version, under AGPL-3.0-only (LICENSE.md); the SDKs under Apache-2.0.
 
@@ -611,6 +636,18 @@ jobs:
           \`hermitboxd.sig\` is the release key's ML-DSA-65 signature that nodes check before they upgrade
           (the README's "Verify a release").
           NOTES
+          if [ "$NIGHTLY_SKIPPED" = true ]; then
+            if [ "$GITHUB_EVENT_NAME" != workflow_dispatch ] || [ "$URGENT_INPUT" != true ]; then
+              echo "Skipping the Nightly check is only allowed on manual workflow_dispatch with urgent=true." >&2
+              exit 1
+            fi
+            note="Urgent release: published via manual dispatch without a recent green Nightly full run."
+            printf '\n%s\n' "$note" >> notes.md
+            printf '%s\n' "$note" >> "$GITHUB_STEP_SUMMARY"
+          elif [ "$NIGHTLY_SKIPPED" != false ]; then
+            echo "Unexpected nightly.outputs.skipped value: $NIGHTLY_SKIPPED" >&2
+            exit 1
+          fi
           gh release create "v$version" dist/* --draft --target "$SHA" \
             --title "hermitboxd $version" --notes-file notes.md
           gh release edit "v$version" --draft=false --latest

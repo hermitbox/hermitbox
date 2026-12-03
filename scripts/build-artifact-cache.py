@@ -42,8 +42,9 @@ REQUEST_TIMEOUT = datetime.timedelta(minutes=3).total_seconds()
 PARALLEL_TRANSFERS = 4
 
 # Exact repository paths whose bytes determine each artifact kind's outputs.
-# process-tools and process-tools-sources embed no workspace version (only the descriptor's URL
-# carries the release tag, rewritten on fetch); vm-artifacts embeds hermitbox-agent and Cargo.toml.
+# All three kinds include the workspace version because process-tools embeds the versioned
+# corresponding-source release URL in notices/source-distribution.json and vm-artifacts embeds
+# hermitbox-agent and Cargo.toml.
 INPUT_SPECS = {
     'process-tools-sources': {
         'paths': [
@@ -53,7 +54,7 @@ INPUT_SPECS = {
             'LICENSES',
             'scripts/build-artifact-cache.py',
         ],
-        'include_version': False,
+        'include_version': True,
     },
     'process-tools': {
         'paths': [
@@ -64,7 +65,7 @@ INPUT_SPECS = {
             'LICENSES',
             'scripts/build-artifact-cache.py',
         ],
-        'include_version': False,
+        'include_version': True,
     },
     'vm-artifacts': {
         'paths': [

@@ -119,7 +119,10 @@ ran there, never that they passed on a machine where they didn't run.
 
 - A release is a pull request that raises `version` in `Cargo.toml`, and nothing else does.
   `release.yml` tags and publishes it once CI passes on that commit of `main` and `main` has a
-  recent green full `Nightly` run (`scripts/check-release-nightly.py`). Never push a tag by hand.
+  recent green full `Nightly` run (`scripts/check-release-nightly.py`). A manual `workflow_dispatch`
+  of `release.yml` with `urgent: true` is the only way to skip the Nightly check; it records that
+  in the run summary and release notes while keeping every other release check. Never push a tag by
+  hand.
 - It raises every version field `scripts/version-only.py` lists (the manifests, both lockfiles'
   `hermitboxd` and `hermitbox-agent`, the agent's OpenAPI document, the generated `release.ts`, the
   Action's pin and the image tags) and changes nothing else, so its proof and its push to main run
@@ -175,9 +178,9 @@ too, the release included.
   `release` to `changed-suites.sh`. CI runs its checks and workspaces, the VM image helper's
   `--locked` build, the schema checks, and Acceptance's thin-LTO build alone (verifying the version
   the image's programs say and populating `:buildcache-release-amd64`); Any host builds the host
-  bundle and refreshes `vm-artifacts` in R2 while skipping acceptance and arm64; VM experiments and
-  Rootless engines skip. Main takes it only when the parent's newest push runs of all four workflows
-  succeeded, and otherwise runs everything.
+  bundle and refreshes `process-tools` and `vm-artifacts` in R2 while skipping acceptance and arm64;
+  VM experiments and Rootless engines skip. Main takes it only when the parent's newest push runs of
+  all four workflows succeeded, and otherwise runs everything.
 - **On main a newer push replaces an older non-release push** across CI, Any host, VM experiments,
   Rootless engines and CodeQL. After `changes` compares `Cargo.toml` against `HEAD^1`, a release
   commit (raising the workspace version) gets its own per-SHA job concurrency group with
