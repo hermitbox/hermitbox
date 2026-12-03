@@ -79,6 +79,9 @@ Without an `--allow-image` list of your own, the node admits `alpine:` and `node
 pinned coding-agent and language-stack images, and the images the VM bundle is proven with. See
 [virtual machines](../guides/virtual-machines.md) for the VM tier's host requirements.
 
-The API is at `https://sandboxes.example.com` with an automatically renewed certificate. Existing
+The API is at `https://sandboxes.example.com` with an automatically renewed certificate.
+Exposed ports and template previews are served on the same address and certificate, at
+`https://sandboxes.example.com/sandboxes/<id>/ports/<port>`, so the one A record is all the DNS
+they need. Existing
 domains stay immutable. See [operations](../guides/operate.md) for DNS, TLS, server upgrades, more
 nodes and explicit data removal.

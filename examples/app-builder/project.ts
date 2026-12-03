@@ -88,7 +88,15 @@ export class Builder {
     const history = this.#history.get(id) ?? []
     history.push(event)
     this.#history.set(id, history.slice(-200))
-    for (const listener of this.#listeners.get(id) ?? []) listener(event)
+    // A page whose stream has closed (its tab went away, its metrics stream broke) mustn't fail
+    // the turn or restore that told it: it stops listening.
+    const listeners = this.#listeners.get(id) ?? new Set()
+    for (const listener of listeners)
+      try {
+        listener(event)
+      } catch {
+        listeners.delete(listener)
+      }
   }
   private save(project: Project) {
     this.store.put(project.id, project)
