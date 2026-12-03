@@ -145,6 +145,8 @@ jobs:
           persist-credentials: false
       - name: Check host acceptance image pulls
         run: python3 scripts/check-host-image-pull-test.py
+      - name: Check official image pulls
+        run: sh scripts/pull-library-image-test.sh
       - name: Check release image save failures
         run: python3 scripts/check-release-image-save-test.py
       - name: Check pinned celld downloads
