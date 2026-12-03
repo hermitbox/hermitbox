@@ -65,7 +65,6 @@ jobs:
       actions: read
       packages: write
       id-token: write
-      attestations: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -95,41 +94,6 @@ jobs:
         with:
           buildkitd-config: .github/buildkitd.toml
           use: false
-      # Release-profile builds import only an immutable GHCR digest attested by this workflow on
-      # main, falling back to a cache-free clean build if unverified.
-      - name: Resolve BuildKit cache source
-        id: release_cache
-        env:
-          GH_TOKEN: ${{ github.token }}
-          BUILD_ONLY: ${{ inputs.build_only }}
-          FULL_MATRIX: ${{ inputs.full_matrix }}
-        run: |
-          set -euo pipefail
-          release_cache_from=""
-          if [ "$BUILD_ONLY" = true ] || [ "$FULL_MATRIX" = true ]; then
-            digest=$(docker buildx imagetools inspect "ghcr.io/hermitbox/hermitboxd:buildcache-release-amd64" \
-              --format '{{json .Manifest}}' 2>/dev/null | jq -r '.digest // empty' || true)
-            if [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
-              if gh attestation verify "oci://ghcr.io/hermitbox/hermitboxd@$digest" \
-                  --repo "$GITHUB_REPOSITORY" \
-                  --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/ci-acceptance.yml" \
-                  --source-ref refs/heads/main; then
-                release_cache_from="type=registry,ref=ghcr.io/hermitbox/hermitboxd@$digest"
-                echo "Verified attested release cache digest: $digest"
-              else
-                echo "Ignoring unverified release cache tag ($digest); building cache-free." >&2
-              fi
-            fi
-          fi
-          if [ "$BUILD_ONLY" = true ]; then
-            build_cache_from="$release_cache_from"
-          else
-            build_cache_from="type=registry,ref=ghcr.io/hermitbox/hermitboxd:buildcache-amd64"
-          fi
-          echo "release_cache_from=$release_cache_from" >> "$GITHUB_OUTPUT"
-          echo "build_cache_from=$build_cache_from" >> "$GITHUB_OUTPUT"
-      # Version-only release pushes compile with the release thin-LTO profile using only the
-      # attested digest above; ordinary CI pushes use lto=false / codegen-units=16 with :buildcache-amd64.
       - name: Build the release image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         env:
@@ -142,55 +106,13 @@ jobs:
           tags: hermitbox-release
           load: true
           build-args: |
-            CARGO_PROFILE_RELEASE_LTO=${{ inputs.build_only && 'thin' || 'false' }}
-            CARGO_PROFILE_RELEASE_CODEGEN_UNITS=${{ inputs.build_only && '1' || '16' }}
-          cache-from: ${{ steps.release_cache.outputs.build_cache_from }}
+            CARGO_PROFILE_RELEASE_LTO=false
+            CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16
+          cache-from: type=registry,ref=ghcr.io/hermitbox/hermitboxd:buildcache-amd64
           cache-to: >-
-            ${{ !inputs.build_only && github.ref == 'refs/heads/main' &&
+            ${{ github.ref == 'refs/heads/main' &&
             (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') &&
             'type=registry,ref=ghcr.io/hermitbox/hermitboxd:buildcache-amd64,mode=max,ignore-error=true' || '' }}
-      # Nightly runs warm the attested release-profile cache in a fresh BuildKit builder so no
-      # mutable non-release CI layer can enter the attested release cache.
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-        id: release_buildx
-        if: >-
-          success() && !inputs.build_only && inputs.full_matrix && github.ref == 'refs/heads/main' &&
-          (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
-        with:
-          buildkitd-config: .github/buildkitd.toml
-          use: false
-      - name: Publish attested release-profile BuildKit cache
-        id: publish_release_cache
-        if: >-
-          success() && github.ref == 'refs/heads/main' &&
-          (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') &&
-          (inputs.build_only || inputs.full_matrix)
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        env:
-          DOCKER_BUILD_RECORD_UPLOAD: 'false'
-        with:
-          builder: ${{ inputs.build_only && steps.buildx.outputs.name || steps.release_buildx.outputs.name }}
-          context: .
-          target: build
-          push: true
-          provenance: false
-          sbom: false
-          tags: ghcr.io/hermitbox/hermitboxd:buildcache-release-amd64
-          build-args: |
-            CARGO_PROFILE_RELEASE_LTO=thin
-            CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1
-          cache-from: ${{ steps.release_cache.outputs.release_cache_from }}
-          cache-to: type=inline
-      - name: Attest release-profile BuildKit cache
-        if: >-
-          success() && github.ref == 'refs/heads/main' &&
-          (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') &&
-          (inputs.build_only || inputs.full_matrix) &&
-          steps.publish_release_cache.outputs.digest != ''
-        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
-        with:
-          subject-name: ghcr.io/hermitbox/hermitboxd
-          subject-digest: ${{ steps.publish_release_cache.outputs.digest }}
       # The daemon and the CLI in the image say the version Cargo.toml raised to.
       - name: The release image's programs say this version
         run: |
@@ -305,6 +227,80 @@ jobs:
           compression-level: '0'
           if-no-files-found: error
           retention-days: '35'
+
+  # Builds and attests the thin-LTO release-profile BuildKit cache in its own clean job (no
+  # sccache, no mutable non-release cache) on version-only pushes and Nightly runs on main.
+  release-cache:
+    name: Build attested release BuildKit cache
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') &&
+      (inputs.build_only || inputs.full_matrix)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Log in to GHCR
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        id: buildx
+        with:
+          buildkitd-config: .github/buildkitd.toml
+          use: false
+      - name: Resolve attested release-profile BuildKit cache
+        id: release_cache
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cache_from=""
+          digest=$(docker buildx imagetools inspect "ghcr.io/hermitbox/hermitboxd:buildcache-release-amd64" \
+            --format '{{json .Manifest}}' 2>/dev/null | jq -r '.digest // empty' || true)
+          if [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            if gh attestation verify "oci://ghcr.io/hermitbox/hermitboxd@$digest" \
+                --repo "$GITHUB_REPOSITORY" \
+                --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/ci-acceptance.yml" \
+                --source-ref refs/heads/main; then
+              cache_from="type=registry,ref=ghcr.io/hermitbox/hermitboxd@$digest"
+              echo "Verified attested release cache digest: $digest"
+            else
+              echo "Ignoring unverified release cache tag ($digest); building cache-free." >&2
+            fi
+          fi
+          echo "cache_from=$cache_from" >> "$GITHUB_OUTPUT"
+      - name: Publish attested release-profile BuildKit cache
+        id: publish_release_cache
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        env:
+          DOCKER_BUILD_RECORD_UPLOAD: 'false'
+        with:
+          builder: ${{ steps.buildx.outputs.name }}
+          context: .
+          target: build
+          push: true
+          provenance: false
+          sbom: false
+          tags: ghcr.io/hermitbox/hermitboxd:buildcache-release-amd64
+          build-args: |
+            CARGO_PROFILE_RELEASE_LTO=thin
+            CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1
+          cache-from: ${{ steps.release_cache.outputs.cache_from }}
+          cache-to: type=inline
+      - name: Attest release-profile BuildKit cache
+        if: success() && steps.publish_release_cache.outputs.digest != ''
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ghcr.io/hermitbox/hermitboxd
+          subject-digest: ${{ steps.publish_release_cache.outputs.digest }}
 
   # Core Hermitbox E2E + four representative stack families (+ any touched extended stacks or coding
   # agents) across 3 shards on normal runs, and the full 49-file matrix across 6 shards on Nightly.

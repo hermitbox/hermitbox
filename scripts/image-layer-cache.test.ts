@@ -27,13 +27,7 @@ const builds: {
   attested?: boolean
   target?: string
 }[] = [
-  {
-    file: 'ci-acceptance.yml',
-    job: 'build',
-    tags: ['buildcache-amd64', 'buildcache-release-amd64'],
-    writes: true,
-    attested: true,
-  },
+  { file: 'ci-acceptance.yml', job: 'build', tags: ['buildcache-amd64'], writes: true },
   { file: 'measure.yml', job: 'e2e', tags: ['buildcache-release-amd64'], writes: false },
   { file: 'measure.yml', job: 'one-box', tags: ['buildcache-release-amd64'], writes: false },
   { file: 'any-host.yml', job: 'bundle', tags: ['buildcache-amd64', 'buildcache-release-amd64'], writes: true, target: 'bundle' },
@@ -83,6 +77,23 @@ for (const build of builds) {
 test('no workflow uses GitHub Actions cache backend (type=gha) for Docker builds', () => {
   for (const file of ['ci-acceptance.yml', 'any-host.yml', 'release.yml', 'ci.yml', 'measure.yml']) {
     expect(read(`.github/workflows/${file}`), file).not.toContain('type=gha')
+  }
+})
+
+test('every job that attests release artifacts stays off remote sccache and mutable GHCR tags', () => {
+  for (const file of ['ci-acceptance.yml', 'any-host.yml', 'release.yml', 'ci.yml', 'measure.yml']) {
+    for (const [name, job] of Object.entries(workflow(file))) {
+      const steps = job.steps ?? []
+      if (!steps.some((step) => step.uses?.startsWith('actions/attest-build-provenance@'))) continue
+      expect(
+        steps.some((step) => step.uses?.includes('rust-build-cache')),
+        `${file}/${name} must not use remote sccache`,
+      ).toBe(false)
+      for (const step of steps) {
+        const from = String(step.with?.['cache-from'] ?? '')
+        expect(from, `${file}/${name} must not import mutable cache tag directly`).not.toContain('buildcache-')
+      }
+    }
   }
 })
 

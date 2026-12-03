@@ -364,6 +364,12 @@ for (const [name, suite, gated] of proven) {
         expect(job.if).toBeUndefined()
         continue
       }
+      if (name === 'any-host' && id === 'arm64-release-cache') {
+        expect(needs).toEqual(['changes'])
+        expect(flat(job.if)).toContain("needs.changes.outputs.full_matrix == 'true'")
+        expect(flat(job.if)).toContain("github.ref == 'refs/heads/main'")
+        continue
+      }
       if (name === 'any-host-vm' && id === 'memory') {
         expect(needs).toEqual(['changes', 'inputs'])
         expect(flat(job.if), id).toContain("needs.inputs.outputs.runtime-available == 'true'")

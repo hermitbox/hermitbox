@@ -29,6 +29,7 @@ test('a version alone builds the daemon and release image, checks the version th
   expect(on.workflow_call.inputs.build_only).toEqual({ type: 'boolean', default: false })
   for (const [name, job] of Object.entries(jobs)) {
     if (name === 'build') expect(job.if, name).toBeUndefined()
+    else if (name === 'release-cache') expect(job.if, name).toContain('inputs.build_only')
     else expect(job.if, name).toContain('!inputs.build_only')
   }
   const steps = jobs.build.steps

@@ -260,10 +260,11 @@ jobs:
           if [ -f /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
             sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           fi
-      - uses: ./.github/actions/rust-build-cache
+      # Release-producing process-tools validation compiles strictly from source without remote
+      # sccache so no mutable compiler cache can execute in a job that attests release artifacts.
+      - name: Prepare the repository Rust for process-tools validation
         if: steps.build_cache.outputs.hit != 'true' || needs.changes.outputs.agent_changed == 'true'
-        with:
-          name: any-host-process-tools
+        run: rustup toolchain install
       - name: Run tools through the complete process policy
         if: steps.build_cache.outputs.hit != 'true' || needs.changes.outputs.agent_changed == 'true'
         env:
@@ -371,10 +372,6 @@ jobs:
             CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0 CARGO_INCREMENTAL=0 \
             cargo test --locked -p hermitbox-agent --test ssh_process \
               real_native_ssh_command_pty_and_same_uid_privacy -- --ignored --nocapture
-      - uses: ./.github/actions/rust-build-cache/save
-        if: ${{ !cancelled() && (steps.build_cache.outputs.hit != 'true' || needs.changes.outputs.agent_changed == 'true') }}
-        with:
-          name: any-host-process-tools
       - name: Write provenance bindings for process tools
         if: >-
           success() && steps.build_cache.outputs.hit != 'true' && github.ref == 'refs/heads/main' &&
@@ -1564,8 +1561,6 @@ jobs:
     permissions:
       contents: read
       packages: write
-      id-token: write
-      attestations: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1621,74 +1616,6 @@ jobs:
             ${{ github.ref == 'refs/heads/main' &&
             (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') &&
             'type=registry,ref=ghcr.io/hermitbox/hermitboxd:buildcache-arm64,mode=max,ignore-error=true' || '' }}
-      # Nightly runs warm the attested thin-LTO arm64 release cache in a fresh BuildKit builder,
-      # importing only an immutable GHCR digest attested on main so no mutable CI layer can enter.
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-        id: release_buildx
-        if: >-
-          success() && needs.changes.outputs.full_matrix == 'true' && github.ref == 'refs/heads/main' &&
-          (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
-        with:
-          buildkitd-config: .github/buildkitd.toml
-          use: false
-      - name: Resolve attested arm64 release BuildKit cache
-        id: release_cache
-        if: >-
-          success() && needs.changes.outputs.full_matrix == 'true' && github.ref == 'refs/heads/main' &&
-          (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          cache_from=""
-          digest=$(docker buildx imagetools inspect "ghcr.io/hermitbox/hermitboxd:buildcache-release-arm64" \
-            --format '{{json .Manifest}}' 2>/dev/null | jq -r '.digest // empty' || true)
-          if [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
-            if gh attestation verify "oci://ghcr.io/hermitbox/hermitboxd@$digest" \
-                --repo "$GITHUB_REPOSITORY" \
-                --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
-                --source-ref refs/heads/main || \
-               gh attestation verify "oci://ghcr.io/hermitbox/hermitboxd@$digest" \
-                --repo "$GITHUB_REPOSITORY" \
-                --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/any-host.yml" \
-                --source-ref refs/heads/main; then
-              cache_from="type=registry,ref=ghcr.io/hermitbox/hermitboxd@$digest"
-              echo "Verified attested arm64 release cache digest: $digest"
-            else
-              echo "Ignoring unverified arm64 release cache tag ($digest); building cache-free." >&2
-            fi
-          fi
-          echo "cache_from=$cache_from" >> "$GITHUB_OUTPUT"
-      - name: Publish attested arm64 release BuildKit cache
-        id: publish_release_cache
-        if: >-
-          success() && needs.changes.outputs.full_matrix == 'true' && github.ref == 'refs/heads/main' &&
-          (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        env:
-          DOCKER_BUILD_RECORD_UPLOAD: 'false'
-        with:
-          builder: ${{ steps.release_buildx.outputs.name }}
-          context: .
-          target: build
-          push: true
-          provenance: false
-          sbom: false
-          tags: ghcr.io/hermitbox/hermitboxd:buildcache-release-arm64
-          build-args: |
-            CARGO_PROFILE_RELEASE_LTO=thin
-            CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1
-          cache-from: ${{ steps.release_cache.outputs.cache_from }}
-          cache-to: type=inline
-      - name: Attest arm64 release BuildKit cache
-        if: >-
-          success() && needs.changes.outputs.full_matrix == 'true' && github.ref == 'refs/heads/main' &&
-          (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') &&
-          steps.publish_release_cache.outputs.digest != ''
-        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
-        with:
-          subject-name: ghcr.io/hermitbox/hermitboxd
-          subject-digest: ${{ steps.publish_release_cache.outputs.digest }}
       - name: Take the bundle and the daemon from the built image
         env:
           HERMITBOX_BUILD_STARTED: ${{ steps.identity.outputs.started }}
@@ -1751,3 +1678,81 @@ jobs:
           python3 deploy/arm64_bundle_attempts.py --agent target/aarch64-unknown-linux-musl/debug/hermitbox-agent \
             | tee "$RUNNER_TEMP/arm64-bundle-attempts.jsonl"
           cat "$RUNNER_TEMP/arm64-bundle-attempts.jsonl" >> "$GITHUB_STEP_SUMMARY"
+
+  # Nightly warms the attested thin-LTO arm64 release BuildKit cache in its own clean job (no
+  # sccache, no mutable non-release cache) so release.yml hits 100% verified dependency cache.
+  arm64-release-cache:
+    name: Warm attested arm64 release BuildKit cache
+    needs: changes
+    if: >-
+      !cancelled() && needs.changes.outputs.full_matrix == 'true' && github.ref == 'refs/heads/main' &&
+      (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Log in to GHCR
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        id: buildx
+        with:
+          buildkitd-config: .github/buildkitd.toml
+          use: false
+      - name: Resolve attested arm64 release BuildKit cache
+        id: release_cache
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cache_from=""
+          digest=$(docker buildx imagetools inspect "ghcr.io/hermitbox/hermitboxd:buildcache-release-arm64" \
+            --format '{{json .Manifest}}' 2>/dev/null | jq -r '.digest // empty' || true)
+          if [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            if gh attestation verify "oci://ghcr.io/hermitbox/hermitboxd@$digest" \
+                --repo "$GITHUB_REPOSITORY" \
+                --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
+                --source-ref refs/heads/main || \
+               gh attestation verify "oci://ghcr.io/hermitbox/hermitboxd@$digest" \
+                --repo "$GITHUB_REPOSITORY" \
+                --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/any-host.yml" \
+                --source-ref refs/heads/main; then
+              cache_from="type=registry,ref=ghcr.io/hermitbox/hermitboxd@$digest"
+              echo "Verified attested arm64 release cache digest: $digest"
+            else
+              echo "Ignoring unverified arm64 release cache tag ($digest); building cache-free." >&2
+            fi
+          fi
+          echo "cache_from=$cache_from" >> "$GITHUB_OUTPUT"
+      - name: Publish attested arm64 release BuildKit cache
+        id: publish_release_cache
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        env:
+          DOCKER_BUILD_RECORD_UPLOAD: 'false'
+        with:
+          builder: ${{ steps.buildx.outputs.name }}
+          context: .
+          target: build
+          push: true
+          provenance: false
+          sbom: false
+          tags: ghcr.io/hermitbox/hermitboxd:buildcache-release-arm64
+          build-args: |
+            CARGO_PROFILE_RELEASE_LTO=thin
+            CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1
+          cache-from: ${{ steps.release_cache.outputs.cache_from }}
+          cache-to: type=inline
+      - name: Attest arm64 release BuildKit cache
+        if: success() && steps.publish_release_cache.outputs.digest != ''
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ghcr.io/hermitbox/hermitboxd
+          subject-digest: ${{ steps.publish_release_cache.outputs.digest }}
