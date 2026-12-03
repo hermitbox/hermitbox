@@ -6,6 +6,7 @@ import { generateKeyPairSync, sign } from 'node:crypto'
 import {
   existsSync,
   mkdirSync,
+  readFileSync,
   mkdtempSync,
   readdirSync,
   renameSync,
@@ -13,6 +14,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from 'node:fs'
+import { createServer, type Socket } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
@@ -300,6 +302,87 @@ test('release transport refuses insecure external origins before fetching', asyn
     ).rejects.toThrow('HTTPS')
     expect(existsSync(join(f.directory, HOST_BUNDLE))).toBe(false)
   } finally {
+    f.close()
+  }
+})
+
+/** Serves the fixture's release over loopback HTTP; `cut` decides, for each archive request, how
+ * many bytes it sends before the connection is reset, or undefined to send all it asks for. */
+async function release(
+  source: string,
+  cut: (request: number) => number | undefined,
+) {
+  const ranges: (string | null)[] = []
+  const server = createServer((socket: Socket) => {
+    socket.on('error', () => {})
+    socket.once('data', (data) => {
+      const request = data.toString()
+      const name = /^GET \/([^ ]+) /.exec(request)?.[1] ?? ''
+      const bytes = readFileSync(join(source, name))
+      const range = /^range: bytes=(\d+)-\r$/im.exec(request)
+      if (name === HOST_BUNDLE)
+        ranges.push(range ? range[0].slice(7, -1) : null)
+      const from = range ? Number(range[1]) : 0
+      const head = from
+        ? `HTTP/1.1 206 Partial Content\r\ncontent-range: bytes ${from}-${bytes.length - 1}/${bytes.length}\r\n`
+        : 'HTTP/1.1 200 OK\r\n'
+      socket.write(
+        `${head}content-length: ${bytes.length - from}\r\nconnection: close\r\n\r\n`,
+      )
+      const limit = name === HOST_BUNDLE ? cut(ranges.length) : undefined
+      if (limit === undefined) {
+        socket.end(bytes.subarray(from))
+        return
+      }
+      socket.write(bytes.subarray(from, limit))
+      // A reset discards what the peer has not read yet; a real cut comes after bytes were read.
+      setTimeout(() => socket.resetAndDestroy(), 50)
+    })
+  })
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const address = server.address()
+  if (!address || typeof address === 'string') throw new Error('no port')
+  return {
+    base: `http://127.0.0.1:${address.port}`,
+    ranges,
+    close: () => server.close(),
+  }
+}
+
+test('a bundle download cut off is kept, and the next up or upgrade resumes and verifies it', async () => {
+  const f = await fixture()
+  const archive = readFileSync(f.archive)
+  const half = Math.floor(archive.length / 2)
+  // The first run's connection is cut halfway, then twice more with nothing new.
+  const server = await release(f.source, (request) =>
+    request <= 3 ? half : undefined,
+  )
+  try {
+    const options = { base: server.base, trustedKeys: f.trustedKeys }
+    await expect(stageBundle(f.paths, options)).rejects.toThrow(
+      'it resumes where it stopped',
+    )
+    const kept = join(
+      f.paths.cache,
+      'downloads',
+      `${HOST_BUNDLE}.${f.digest}.partial`,
+    )
+    expect(readFileSync(kept).length).toBe(half)
+
+    // hermitbox upgrade stages through the same call, with the release it selected.
+    const staged = await stageBundle(f.paths, options)
+    expect(staged.digest).toBe(f.digest)
+    expect(existsSync(join(staged.unpacked, 'bin/sentinel'))).toBe(true)
+    expect(existsSync(kept)).toBe(false)
+    expect(server.ranges).toEqual([
+      null,
+      `bytes=${half}-`,
+      `bytes=${half}-`,
+      `bytes=${half}-`,
+    ])
+    rmSync(staged.temporary, { recursive: true })
+  } finally {
+    server.close()
     f.close()
   }
 })
