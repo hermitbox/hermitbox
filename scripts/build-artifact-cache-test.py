@@ -99,6 +99,21 @@ class BuildArtifactCacheTest(unittest.TestCase):
         self.assertEqual(len(h1), 64)
         self.assertEqual(len({h1, h2, h3}), 3)
         self.assertEqual(h1, mod.compute_input_hash('process-tools'))
+        repo = Path(__file__).resolve().parent.parent
+        vm_files = set(mod.tracked_files(repo, mod.INPUT_SPECS['vm-artifacts']['paths']))
+        for required in (
+            'templates/process-tools/package.py',
+            'templates/archive_retry.py',
+            'templates/archive_retry_test.py',
+        ):
+            self.assertIn(required, vm_files)
+        pt_files = set(mod.tracked_files(repo, mod.INPUT_SPECS['process-tools']['paths']))
+        for required in (
+            'templates/python-interpreter/requirements.txt',
+            'templates/node-interpreter/package.json',
+            'LICENSE.md',
+        ):
+            self.assertIn(required, pt_files)
 
     def test_chunked_publish_and_verified_fetch(self):
         cache = FakeCacheServer()

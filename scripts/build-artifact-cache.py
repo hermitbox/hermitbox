@@ -51,6 +51,9 @@ INPUT_SPECS = {
             'templates/process-tools',
             'templates/archive_retry.py',
             'templates/desktop',
+            'templates/python-interpreter',
+            'templates/node-interpreter',
+            'LICENSE.md',
             'LICENSES',
             'scripts/build-artifact-cache.py',
         ],
@@ -61,6 +64,8 @@ INPUT_SPECS = {
             'templates/process-tools',
             'templates/archive_retry.py',
             'templates/desktop',
+            'templates/python-interpreter',
+            'templates/node-interpreter',
             'LICENSE.md',
             'LICENSES',
             'scripts/build-artifact-cache.py',
@@ -70,6 +75,9 @@ INPUT_SPECS = {
     'vm-artifacts': {
         'paths': [
             'templates/vm-tools',
+            'templates/process-tools/package.py',
+            'templates/archive_retry.py',
+            'templates/archive_retry_test.py',
             'vm-image',
             'src',
             'agent',
