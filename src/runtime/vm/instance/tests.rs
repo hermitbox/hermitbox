@@ -289,7 +289,7 @@ pub(super) async fn artifact_server() -> (Artifact, tokio::task::JoinHandle<()>)
 #[tokio::test]
 #[ignore = "requires real KVM, verified VM archive and public registries; existing optional VM CI runs it"]
 async fn actual_runtime_cold_boot_exec_stop_wake_copy_and_fork() {
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    crate::tls::install_outbound_provider();
     let temporary = tempfile::tempdir().unwrap();
     let (artifact, server) = artifact_server().await;
     let mut runtime = VmRuntime::new(

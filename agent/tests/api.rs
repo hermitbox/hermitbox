@@ -650,7 +650,7 @@ async fn terminal_has_a_controlling_pty_and_resizes() {
 
 #[tokio::test]
 async fn remote_transfers_cannot_contact_an_owned_loopback_server_or_replace_files() {
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    hermitbox_agent::tls::install_default();
     use std::sync::atomic::{AtomicUsize, Ordering};
     let (dir, agent, token) = fixture().await;
     std::fs::write(dir.path().join("payload"), b"original").unwrap();

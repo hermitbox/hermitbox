@@ -67,7 +67,7 @@ impl Drop for Fixture {
 }
 impl Fixture {
     async fn new(external_link: bool) -> Self {
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        crate::tls::install_default();
         let (bytes, manifest_sha256, unpacked_bytes, entries) = bundle(external_link);
         let digest = cache::hash(Cursor::new(&bytes)).unwrap();
         let length = bytes.len() as u64;

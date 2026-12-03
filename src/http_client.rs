@@ -108,32 +108,27 @@ pub(crate) async fn file_range_body(
     Ok(BodyExt::boxed(StreamBody::new(stream)))
 }
 
-/// Client TLS settings: these roots, and a client identity for mutual TLS if given.
+/// Fleet client TLS settings: these roots, a client identity for mutual TLS if given,
+/// TLS 1.3 only, and hybrid `X25519MLKEM768` as the sole key-exchange group.
 pub(crate) fn tls_config(
     roots: Vec<CertificateDer<'static>>,
     identity: Option<(Vec<CertificateDer<'static>>, PrivateKeyDer<'static>)>,
-    tls13_only: bool,
 ) -> Result<Arc<rustls::ClientConfig>, rustls::Error> {
     let mut store = rustls::RootCertStore::empty();
     for root in roots {
         store.add(root)?;
     }
-    config_with(store, identity, tls13_only)
+    config_with(store, identity, crate::tls::provider())
 }
 
-/// Client TLS settings over roots already chosen.
+/// Client TLS settings over roots and provider already chosen; always TLS 1.3 only.
 fn config_with(
     store: rustls::RootCertStore,
     identity: Option<(Vec<CertificateDer<'static>>, PrivateKeyDer<'static>)>,
-    tls13_only: bool,
+    provider: Arc<rustls::crypto::CryptoProvider>,
 ) -> Result<Arc<rustls::ClientConfig>, rustls::Error> {
-    let versions: &[&rustls::SupportedProtocolVersion] = if tls13_only {
-        &[&rustls::version::TLS13]
-    } else {
-        rustls::DEFAULT_VERSIONS
-    };
-    let builder = rustls::ClientConfig::builder_with_provider(crate::tls::provider())
-        .with_protocol_versions(versions)?
+    let builder = rustls::ClientConfig::builder_with_provider(provider)
+        .with_protocol_versions(&[&rustls::version::TLS13])?
         .with_root_certificates(store);
     let mut config = match identity {
         Some((chain, key)) => builder.with_client_auth_cert(chain, key)?,
@@ -180,7 +175,7 @@ fn bundle_tls(bundle: &Path) -> Result<Arc<rustls::ClientConfig>, String> {
     if ignored > 0 {
         tracing::warn!(bundle = %bundle.display(), ignored, "left out roots of the system CA bundle that don't parse");
     }
-    config_with(store, None, false).map_err(|e| e.to_string())
+    config_with(store, None, crate::tls::outbound_provider()).map_err(|e| e.to_string())
 }
 
 /// Sends one request on a fresh connection and returns once the response head arrives.
@@ -451,7 +446,7 @@ mod tests {
 
     /// Calls `url` as a heartbeat does, under `limit`; the test fails rather than hangs.
     async fn ask(url: &str, limit: Duration) -> Result<serde_json::Value, JsonError> {
-        let tls = tls_config(Vec::new(), None, true).unwrap();
+        let tls = tls_config(Vec::new(), None).unwrap();
         tokio::time::timeout(
             limit + Duration::from_secs(5),
             json(Method::POST, url, &(), tls, limit),
@@ -529,7 +524,7 @@ mod tests {
         bundle_tls(&bundle).expect("the root that parses is trusted");
         let roots = crate::tls::load_certs(&bundle).unwrap();
         assert!(
-            tls_config(roots, None, true).is_err(),
+            tls_config(roots, None).is_err(),
             "a fleet CA that doesn't parse is still refused"
         );
         std::fs::write(&bundle, broken).unwrap();
@@ -557,5 +552,50 @@ mod tests {
         assert!(tls(Error::from(ErrorKind::ConnectionReset)).is_transient());
         assert!(!ClientError::BadUrl("ftp://cp.example".into()).is_transient());
         assert!(!ClientError::NoTls("https://cp.example".into()).is_transient());
+    }
+
+    #[tokio::test]
+    async fn fleet_client_refuses_classical_only_server() {
+        use rustls::crypto::aws_lc_rs::{self, kx_group};
+        use rustls_pki_types::pem::PemObject;
+        let dir = tempfile::tempdir().unwrap();
+        let dev = crate::certs::generate(
+            dir.path(),
+            &["localhost".into()],
+            &[],
+            "control-plane.test",
+            &[],
+        )
+        .unwrap();
+        let mut classical = aws_lc_rs::default_provider();
+        classical.kx_groups = vec![kx_group::X25519];
+        let chain = vec![CertificateDer::from_pem_file(&dev.node_cert).unwrap()];
+        let key = PrivateKeyDer::from_pem_file(&dev.node_key).unwrap();
+        let server_cfg = Arc::new(
+            rustls::ServerConfig::builder_with_provider(Arc::new(classical))
+                .with_protocol_versions(&[&rustls::version::TLS13])
+                .unwrap()
+                .with_no_client_auth()
+                .with_single_cert(chain, key)
+                .unwrap(),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let acceptor = tokio_rustls::TlsAcceptor::from(server_cfg);
+        tokio::spawn(async move {
+            if let Ok((tcp, _)) = listener.accept().await {
+                let _ = acceptor.accept(tcp).await;
+            }
+        });
+        let roots = vec![CertificateDer::from_pem_file(&dev.ca_cert).unwrap()];
+        let tls = tls_config(roots, None).unwrap();
+        let url = format!("https://localhost:{port}/fleet/v1/ca.pem");
+        let err = get_small(&url, Some(tls), 1024, Duration::from_secs(5))
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(err, ClientError::Tls(..)),
+            "classical-only server must fail TLS handshake: {err}"
+        );
     }
 }

@@ -248,7 +248,7 @@ impl Identity {
         let roots = load_certs(&self.dir.join("ca.pem"))?;
         let chain = load_certs(&self.client_cert_path())?;
         let key = load_key(&self.key_path())?;
-        crate::http_client::tls_config(roots, Some((chain, key)), true)
+        crate::http_client::tls_config(roots, Some((chain, key)))
             .map_err(|e| IdentityError::Invalid(format!("client TLS: {e}")))
     }
 

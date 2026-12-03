@@ -160,18 +160,37 @@ impl Transport {
     }
 }
 
-/// Ensure rustls uses the ring crypto provider once per process.
+/// Build the SDK's TLS 1.3-only AWS-LC crypto provider with hybrid
+/// `X25519MLKEM768` preferred ahead of P-384 and legacy curves.
+pub(crate) fn crypto_provider() -> rustls::crypto::CryptoProvider {
+    use rustls::crypto::aws_lc_rs::kx_group;
+    let mut provider = rustls::crypto::aws_lc_rs::default_provider();
+    provider
+        .cipher_suites
+        .retain(|suite| suite.version() == &rustls::version::TLS13);
+    provider.kx_groups = vec![
+        kx_group::X25519MLKEM768,
+        kx_group::SECP384R1,
+        kx_group::X25519,
+        kx_group::SECP256R1,
+    ];
+    provider
+}
+
+/// Ensure rustls uses the AWS-LC post-quantum TLS 1.3 provider once per process.
 pub(crate) fn install_crypto_provider() {
     static INSTALLED: OnceLock<()> = OnceLock::new();
     INSTALLED.get_or_init(|| {
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = crypto_provider().install_default();
     });
 }
 
-/// Build the default reqwest client with redirects disabled and rustls using ring.
+/// Build the default reqwest client with redirects disabled, TLS 1.3 only, and AWS-LC.
 pub(crate) fn build_http_client(timeout: Option<Duration>) -> Result<Client> {
     install_crypto_provider();
-    let mut builder = Client::builder().redirect(Policy::none());
+    let mut builder = Client::builder()
+        .redirect(Policy::none())
+        .min_tls_version(reqwest::tls::Version::TLS_1_3);
     if let Some(timeout) = timeout {
         builder = builder.timeout(timeout);
     }
@@ -364,4 +383,24 @@ pub(crate) fn is_transient_gateway(status: Option<StatusCode>) -> bool {
             StatusCode::BAD_GATEWAY | StatusCode::SERVICE_UNAVAILABLE | StatusCode::GATEWAY_TIMEOUT
         )
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::crypto_provider;
+    use rustls::NamedGroup;
+
+    #[test]
+    fn sdk_provider_is_tls13_only_and_prefers_x25519mlkem768() {
+        let provider = crypto_provider();
+        assert!(!provider.cipher_suites.is_empty());
+        assert!(
+            provider
+                .cipher_suites
+                .iter()
+                .all(|suite| suite.version() == &rustls::version::TLS13)
+        );
+        assert_eq!(provider.kx_groups[0].name(), NamedGroup::X25519MLKEM768);
+        assert_eq!(provider.kx_groups[1].name(), NamedGroup::secp384r1);
+    }
 }

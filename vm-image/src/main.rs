@@ -85,7 +85,8 @@ async fn prepare() -> Response {
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    rustls::crypto::ring::default_provider()
+    (*hermitboxd::tls::outbound_provider())
+        .clone()
         .install_default()
         .map_err(|_| "TLS provider was already installed")?;
     let response: Response = prepare().await;

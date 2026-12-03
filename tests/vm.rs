@@ -263,7 +263,7 @@ impl Node {
 #[tokio::test]
 #[ignore = "requires actual KVM and the verified archive; the existing optional VM CI job runs it"]
 async fn actual_vm_node_tls_admission_files_epochs_and_snapshot_restore() {
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    hermitboxd::tls::install_outbound_provider();
     // The VM tier's own warnings, its memory-sleep start test's included, go to the job log.
     let _ = tracing_subscriber::fmt()
         .with_env_filter("hermitboxd::runtime::vm=info")
@@ -514,7 +514,7 @@ async fn snapshot_restore(node: &Node, path: &str) {
 #[tokio::test]
 #[ignore = "requires actual KVM and the verified archive; the existing optional VM CI job runs it"]
 async fn actual_vm_memory_wake_on_another_class_boots_the_disk() {
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    hermitboxd::tls::install_outbound_provider();
     let _ = tracing_subscriber::fmt()
         .with_env_filter("hermitboxd::runtime::vm=info")
         .try_init();
@@ -651,7 +651,7 @@ async fn actual_vm_memory_wake_on_another_class_boots_the_disk() {
 #[tokio::test]
 #[ignore = "requires actual KVM and the verified archive; the existing optional VM CI job runs it"]
 async fn actual_vm_fork_with_memory_through_the_node_api() {
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    hermitboxd::tls::install_outbound_provider();
     let _ = tracing_subscriber::fmt()
         .with_env_filter("hermitboxd::runtime::vm=info,hermitboxd::manager=info")
         .try_init();
