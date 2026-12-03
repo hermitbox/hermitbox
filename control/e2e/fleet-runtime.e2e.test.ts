@@ -125,7 +125,7 @@ const SPEC: RuntimeSpec = {
   labels: { 'blockly.server': 'e2e' },
 }
 
-/** The node endpoint at `url`, on Node as production runs it (endpoint.e2e.ts says why), with this CA. */
+/** The node endpoint at `url`, on Bun as production runs it, with this CA. */
 async function startEndpoint(
   cert: string,
   key: string,
@@ -134,7 +134,7 @@ async function startEndpoint(
 ) {
   const args = [cert, key, new URL(url).port, DEPLOYMENT]
   const endpoint = Bun.spawn(
-    ['node', join(import.meta.dir, 'endpoint.e2e.ts'), ...args],
+    [process.execPath, join(import.meta.dir, 'endpoint.e2e.ts'), ...args],
     {
       env: { ...env, DATABASE_URL: database },
       stdout: 'pipe',
@@ -790,7 +790,7 @@ async function startServingEndpoint(
   bin: string,
 ) {
   const endpoint = Bun.spawn(
-    ['node', join(import.meta.dir, 'endpoint.e2e.ts'), ...args],
+    [process.execPath, join(import.meta.dir, 'endpoint.e2e.ts'), ...args],
     {
       env: { ...env, DATABASE_URL: databaseUrl, HERMITBOXD_STATIC_BIN: bin },
       stdout: 'pipe',

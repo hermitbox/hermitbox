@@ -3,11 +3,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 /**
- * The node endpoint in a process of its own, for fleet-runtime.e2e.test.ts. It runs on Node, as
- * production runs it: Bun's TLS server demands a client certificate whenever it asks for one, so a
- * node that has none yet couldn't enroll there.
+ * The node endpoint in a process of its own, for fleet-runtime.e2e.test.ts. It runs on Bun, as
+ * production runs it.
  *
- *   node endpoint.e2e.ts <ca.pem> <ca.key> <port> <deployment> [<listen host> [<ip,ip…>]]
+ *   bun endpoint.e2e.ts <ca.pem> <ca.key> <port> <deployment> [<listen host> [<ip,ip…>]]
  *
  * DATABASE_URL in the environment, and HERMITBOXD_STATIC_BIN for the hermitboxd it hands to joining
  * hosts and offers to older nodes (HERMITBOX_UPGRADES=off offers it to none). It listens on 127.0.0.1 unless told otherwise, and its certificate names 127.0.0.1 and

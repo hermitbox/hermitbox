@@ -125,21 +125,24 @@ impl Identity {
     /// any attempt sends a request for it. The control plane answers a spent token again for the
     /// key that spent it, so a node whose answer was lost (a timeout, a reset connection, a
     /// restart) asks again with this key and gets its identity, where a new key would be refused.
-    pub(crate) fn enrollment_key(state_dir: &Path) -> Result<rcgen::KeyPair, IdentityError> {
+    pub(crate) fn enrollment_key(
+        state_dir: &Path,
+    ) -> Result<crate::certs::FleetKey, IdentityError> {
         let path = Self::enrollment_key_path(state_dir);
         match fs::read_to_string(&path) {
             Ok(pem) => {
-                return rcgen::KeyPair::from_pem(&pem).map_err(|e| {
+                let key = crate::certs::FleetKey::from_pem(&pem).map_err(|e| {
                     IdentityError::Invalid(format!(
                         "{}: {e}; remove it to enroll with a new key",
                         path.display()
                     ))
-                });
+                })?;
+                return Ok(key);
             }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             Err(e) => return Err(io(&path)(e)),
         }
-        let key = rcgen::KeyPair::generate()
+        let key = crate::certs::FleetKey::generate()
             .map_err(|e| IdentityError::Invalid(format!("making a key: {e}")))?;
         make_dir(&Self::dir_for(state_dir))?;
         write_atomic(&path, key.serialize_pem().as_bytes(), 0o600)?;
@@ -344,7 +347,8 @@ impl Credentials {
     pub async fn renew(&self, control_plane: &str) -> anyhow::Result<u32> {
         use anyhow::Context;
         let current = self.identity.lock().unwrap().clone();
-        let key = rcgen::KeyPair::generate().context("making a new key")?;
+        let key = rcgen::KeyPair::generate_for(crate::certs::FLEET_KEY_ALGORITHM)
+            .context("making a new key")?;
         let csr = rcgen::CertificateParams::new(Vec::<String>::new())
             .context("certificate request")?
             .serialize_request(&key)

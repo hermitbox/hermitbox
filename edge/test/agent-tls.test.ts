@@ -5,9 +5,9 @@ import { expect, test } from 'bun:test'
 import { request } from 'node:https'
 import type { AddressInfo } from 'node:net'
 import { StatusCodes } from 'http-status-codes'
-import { FleetCa } from '../../control/src/ca.ts'
 import { SECOND_MS } from '../../control/src/durations.ts'
 import { TLS_FRONT_PORT } from '../../control/src/edge-headers.ts'
+import { publicTestCert } from '../../control/test/public-cert.ts'
 import { front } from '../src/front.ts'
 import { Gate } from '../src/limits.ts'
 import { Metrics } from '../src/metrics.ts'
@@ -17,9 +17,8 @@ test(
   'verified agent TLS authenticates before waking',
   async () => {
     const c = agentContext()
-    const pems = await FleetCa.generate('agent-tls-test')
-    const ca = await FleetCa.fromPem(pems.certPem, pems.keyPem)
-    const identity = await ca.identity(c.route.hostname, 'server', 1)
+    const identity = await publicTestCert(c.route.hostname)
+    const ca = { pem: identity.certPem }
     c.proxy.enableTls({ cert: identity.certPem, key: identity.keyPem })
     c.table.apply({ routes: [{ ...c.route, state: 'asleep' }] })
     const listener = await front({

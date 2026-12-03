@@ -27,14 +27,18 @@ const API_BASE: &str = "/v2/";
 /// distribution specification's `TOOMANYREQUESTS` error, as a rate-limited registry does. Returns
 /// its port and the times it was asked for something other than the base.
 async fn rate_limited_registry() -> (u16, Arc<Mutex<Vec<Instant>>>) {
-    let key = rcgen::generate_simple_self_signed(vec!["127.0.0.1".to_owned()]).unwrap();
+    let signing_key = rcgen::KeyPair::generate_for(&rcgen::PKCS_ECDSA_P384_SHA384).unwrap();
+    let cert = rcgen::CertificateParams::new(vec!["127.0.0.1".to_owned()])
+        .unwrap()
+        .self_signed(&signing_key)
+        .unwrap();
     let config = rustls::ServerConfig::builder_with_provider(hermitboxd::tls::outbound_provider())
         .with_protocol_versions(&[&rustls::version::TLS13])
         .unwrap()
         .with_no_client_auth()
         .with_single_cert(
-            vec![CertificateDer::from(key.cert.der().to_vec())],
-            PrivateKeyDer::from_pem_slice(key.signing_key.serialize_pem().as_bytes()).unwrap(),
+            vec![CertificateDer::from(cert.der().to_vec())],
+            PrivateKeyDer::from_pem_slice(signing_key.serialize_pem().as_bytes()).unwrap(),
         )
         .unwrap();
     let acceptor = tokio_rustls::TlsAcceptor::from(Arc::new(config));

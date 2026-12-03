@@ -164,6 +164,7 @@ export function caddyConfig(domain: string, pebble?: Pebble) {
             {
               subjects: [domain],
               issuers: [issuer],
+              key_type: 'p384',
               ...(pebble ? { renewal_window_ratio: 0.5 } : {}),
             },
           ],

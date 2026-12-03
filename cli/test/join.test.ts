@@ -37,10 +37,18 @@ test('a compromised fleet endpoint cannot execute its mutable bootstrap', async 
   const marker = join(dir, 'untrusted-executed')
   const script = `#!/bin/sh\nprintf compromised > ${quote(marker)}\n`
   const requests: string[] = []
+  const fleetServerTls = (cert: string, key: string) =>
+    ({
+      cert,
+      key,
+      secureOptions: TLS13_ONLY_OPTIONS,
+      ecdhCurve: FLEET_TLS.ecdhCurve,
+      sigalgs: FLEET_TLS.sigalgs,
+    }) as Bun.TLSOptions & { ecdhCurve: string; sigalgs: string }
   const server = Bun.serve({
     hostname: '127.0.0.1',
     port: 0,
-    tls: { cert: identity.certPem, key: identity.keyPem },
+    tls: fleetServerTls(identity.certPem, identity.keyPem),
     fetch(request) {
       const path = new URL(request.url).pathname
       requests.push(path)
@@ -129,11 +137,12 @@ async function servedBootstrap() {
   }
   resign()
   const requested: string[] = []
-  const tlsOptions: Bun.TLSOptions & { ecdhCurve: string } = {
+  const tlsOptions: Bun.TLSOptions & { ecdhCurve: string; sigalgs: string } = {
     cert: identity.certPem,
     key: identity.keyPem,
     secureOptions: TLS13_ONLY_OPTIONS,
     ecdhCurve: FLEET_TLS.ecdhCurve,
+    sigalgs: FLEET_TLS.sigalgs,
   }
   const server = Bun.serve({
     hostname: '127.0.0.1',
@@ -361,23 +370,52 @@ test('the join token never reaches a process argument on its way to hermitboxd j
   }
 })
 
-test('join bootstrap downloads refuse classical-only key exchange and TLS 1.2 servers', async () => {
+test('join bootstrap downloads refuse classical-only key exchange, classical certs and TLS 1.2 servers', async () => {
   const { createHash } = await import('node:crypto')
   const { createServer } = await import('node:https')
+  const { publicTestCert } = await import('../../control/test/public-cert.ts')
   const { pinnedJoinDownloads } = await import('../src/join-download.ts')
   const pems = await FleetCa.generate('join-pq')
   const ca = await FleetCa.fromPem(pems.certPem, pems.keyPem)
   const identity = await ca.identity('join-pq', 'server', 1, {
     ips: ['127.0.0.1'],
   })
-  const hash = createHash('sha256').update(ca.pem).digest('hex')
-  for (const options of [
-    { minVersion: 'TLSv1.3' as const, ecdhCurve: 'X25519' },
-    { minVersion: 'TLSv1.2' as const, maxVersion: 'TLSv1.2' as const },
-  ]) {
+  const classical = await publicTestCert('join-pq', { ip: '127.0.0.1' })
+  const cases = [
+    {
+      cert: identity.certPem,
+      key: identity.keyPem,
+      caPem: ca.pem,
+      options: {
+        minVersion: 'TLSv1.3' as const,
+        ecdhCurve: 'X25519',
+        sigalgs: FLEET_TLS.sigalgs,
+      },
+    },
+    {
+      cert: identity.certPem,
+      key: identity.keyPem,
+      caPem: ca.pem,
+      options: {
+        minVersion: 'TLSv1.2' as const,
+        maxVersion: 'TLSv1.2' as const,
+      },
+    },
+    {
+      cert: classical.certPem,
+      key: classical.keyPem,
+      caPem: classical.certPem,
+      options: {
+        minVersion: 'TLSv1.3' as const,
+        ecdhCurve: FLEET_TLS.ecdhCurve,
+      },
+    },
+  ]
+  for (const c of cases) {
+    const hash = createHash('sha256').update(c.caPem).digest('hex')
     const server = createServer(
-      { key: identity.keyPem, cert: identity.certPem, ...options },
-      (_req, res) => res.end(ca.pem),
+      { key: c.key, cert: c.cert, ...c.options },
+      (_req, res) => res.end(c.caPem),
     )
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
     const { port } = server.address() as { port: number }
