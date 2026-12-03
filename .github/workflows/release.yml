@@ -164,6 +164,8 @@ jobs:
       packages: write
       id-token: write
       attestations: write
+    outputs:
+      digest: ${{ steps.push.outputs.digest }}
     env:
       IMAGE: ghcr.io/hermitbox/hermitboxd
       GH_TOKEN: ${{ github.token }}
@@ -298,7 +300,13 @@ jobs:
           sh deploy/namespace-archive.sh "$RUNNER_TEMP/release-lib" dist/hermitbox-namespaces-linux-arm64.tar.gz
           du -h dist/* | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Push the aarch64 image
-        run: docker push -q "$IMAGE:$version-linux-arm64"
+        id: push
+        run: |
+          set -euo pipefail
+          docker push -q "$IMAGE:$version-linux-arm64"
+          digest=$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE:$version-linux-arm64" | cut -d@ -f2)
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "No pushed digest for $IMAGE:$version-linux-arm64" >&2; exit 1; }
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-arm64
@@ -318,6 +326,8 @@ jobs:
       contents: read
       packages: write
       attestations: read
+    outputs:
+      digest: ${{ steps.push.outputs.digest }}
     env:
       IMAGE: ghcr.io/hermitbox/hermitboxd
       GH_TOKEN: ${{ github.token }}
@@ -503,9 +513,14 @@ jobs:
       - name: Put the signature in the image
         run: printf 'FROM %s\nCOPY hermitboxd.sig /hermitboxd.sig\nCOPY hermitboxd.bootstrap.sig /hermitboxd.bootstrap.sig\n' "$IMAGE:$version" | docker build -q -t "$IMAGE:$version" -f - dist
       - name: Push the x86_64 image
+        id: push
         run: |
+          set -euo pipefail
           docker tag "$IMAGE:$version" "$IMAGE:$version-linux-amd64"
           docker push -q "$IMAGE:$version-linux-amd64"
+          digest=$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE:$version-linux-amd64" | cut -d@ -f2)
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "No pushed digest for $IMAGE:$version-linux-amd64" >&2; exit 1; }
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
       - name: Pack and sign the ordinary-user runtime
         env:
           RELEASE_KEY: ${{ secrets.HERMITBOXD_RELEASE_KEY }}
@@ -642,18 +657,29 @@ jobs:
           with archive.open('rb') as stream:
               assert hashlib.file_digest(stream, 'sha256').hexdigest() == runtime['sha256']
           PY
-      # One index for both machines, under both names; x64 and arm64 already pushed their halves.
-      # Pushed before the server manifests are signed, since they carry its digest.
+      # One index for both machines, under both names, assembled strictly from the exact digests
+      # pushed by x64 and arm64 (never mutable tags) and verified before server manifests are signed.
       - name: Push the image
         id: push
+        env:
+          AMD64_DIGEST: ${{ needs.x64.outputs.digest }}
+          ARM64_DIGEST: ${{ needs.arm64.outputs.digest }}
         run: |
+          set -euo pipefail
+          [[ "$AMD64_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "Missing amd64 image digest" >&2; exit 1; }
+          [[ "$ARM64_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "Missing arm64 image digest" >&2; exit 1; }
           echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           for name in "$IMAGE" "$RELEASE_IMAGE"; do
-            docker buildx imagetools create -t "$name:$version" "$IMAGE:$version-linux-amd64" "$IMAGE:$version-linux-arm64"
+            docker buildx imagetools create -t "$name:$version" "$IMAGE@$AMD64_DIGEST" "$IMAGE@$ARM64_DIGEST"
           done
           docker buildx imagetools inspect "$IMAGE:$version"
-          digest=$(docker buildx imagetools inspect "$IMAGE:$version" --format '{{json .Manifest}}' | jq -r .digest)
-          [ "$(docker buildx imagetools inspect "$RELEASE_IMAGE:$version" --format '{{json .Manifest}}' | jq -r .digest)" = "$digest" ]
+          docker buildx imagetools inspect "$IMAGE:$version" --raw > "$RUNNER_TEMP/index-manifest.json"
+          digest="sha256:$(sha256sum "$RUNNER_TEMP/index-manifest.json" | cut -d' ' -f1)"
+          jq -e --arg amd "$AMD64_DIGEST" --arg arm "$ARM64_DIGEST" \
+            '[.manifests[].digest] | sort == ([$amd, $arm] | sort)' "$RUNNER_TEMP/index-manifest.json" > /dev/null
+          docker buildx imagetools inspect "$RELEASE_IMAGE:$version" --raw > "$RUNNER_TEMP/release-index-manifest.json"
+          release_digest="sha256:$(sha256sum "$RUNNER_TEMP/release-index-manifest.json" | cut -d' ' -f1)"
+          [ "$release_digest" = "$digest" ]
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
           echo "$IMAGE:$version@$digest"
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
