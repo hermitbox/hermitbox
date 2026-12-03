@@ -48,7 +48,10 @@ download() {
       https://*) curl --proto '=https' --proto-redir '=https' --connect-timeout 15 --speed-limit 1 --speed-time 60 -C - -fL $show "$base/$1" -o "$temporary/$1" && return ;;
       http://127.0.0.1:*) curl --proto '=http' --connect-timeout 15 --speed-limit 1 --speed-time 60 -C - -f $show "$base/$1" -o "$temporary/$1" && return ;;
     esac
+    status=$?
     after=$(size "$temporary/$1")
+    # 33: the server refused or ignored the range. The part goes and the next request is whole.
+    if [ "$status" = 33 ]; then rm -f "$temporary/$1"; echo "Restarting $1 from its first byte" >&2; continue; fi
     if [ "$after" -gt "$before" ]; then failures=1; else failures=$((failures + 1)); fi
     if [ "$failures" -ge 3 ]; then
       echo "Downloading $1 from $base failed 3 times in a row with no new data ($after bytes arrived). Check this machine's network, proxy or VPN, then run the installer again." >&2

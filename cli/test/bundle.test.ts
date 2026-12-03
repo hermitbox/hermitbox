@@ -5,6 +5,7 @@ import { expect, test } from 'bun:test'
 import { generateKeyPairSync, sign } from 'node:crypto'
 import {
   existsSync,
+  lstatSync,
   mkdirSync,
   readFileSync,
   mkdtempSync,
@@ -380,6 +381,29 @@ test('a bundle download cut off is kept, and the next up or upgrade resumes and 
       `bytes=${half}-`,
       `bytes=${half}-`,
     ])
+    rmSync(staged.temporary, { recursive: true })
+  } finally {
+    server.close()
+    f.close()
+  }
+})
+
+test('a link in place of the resume directory is removed, never followed', async () => {
+  const f = await fixture()
+  const server = await release(f.source, () => undefined)
+  const elsewhere = join(f.directory, 'elsewhere')
+  try {
+    mkdirSync(elsewhere)
+    writeFileSync(join(elsewhere, 'unrelated'), 'kept')
+    mkdirSync(f.paths.cache, { recursive: true, mode: 0o700 })
+    symlinkSync(elsewhere, join(f.paths.cache, 'downloads'))
+    const staged = await stageBundle(f.paths, {
+      base: server.base,
+      trustedKeys: f.trustedKeys,
+    })
+    expect(staged.digest).toBe(f.digest)
+    expect(readFileSync(join(elsewhere, 'unrelated'), 'utf8')).toBe('kept')
+    expect(lstatSync(join(f.paths.cache, 'downloads')).isDirectory()).toBe(true)
     rmSync(staged.temporary, { recursive: true })
   } finally {
     server.close()

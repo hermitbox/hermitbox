@@ -8,6 +8,7 @@ import {
   constants,
   createWriteStream,
   existsSync,
+  lstatSync,
   mkdirSync,
   readdirSync,
   readFileSync,
@@ -362,6 +363,24 @@ export async function hashFile(path: string) {
   for await (const chunk of Bun.file(path).stream()) hash.update(chunk)
   return hash.digest('hex')
 }
+/** Make `path` a directory only this account can use. Anything else found there, a link
+ * included, is removed (a link, not what it points to) and the directory made again. */
+function privateDirectory(path: string) {
+  const entry = lstatSync(path, { throwIfNoEntry: false })
+  if (
+    entry &&
+    !(
+      entry.isDirectory() &&
+      entry.uid === process.getuid?.() &&
+      (entry.mode & 0o077) === 0
+    )
+  )
+    rmSync(path, { recursive: true, force: true })
+  if (!existsSync(path)) mkdirSync(path, { mode: 0o700 })
+  const made = lstatSync(path)
+  if (!made.isDirectory() || (made.mode & 0o077) !== 0)
+    throw new Error(`${path} must be a private directory`)
+}
 /** The SHA256SUMS row for `name`, if it has exactly one. */
 function expectedDigest(sums: string, name: string) {
   const rows = sums.split('\n').flatMap((line) => {
@@ -396,10 +415,12 @@ export async function bundleFiles(
       expectedDigest(readFileSync(join(directory, 'SHA256SUMS'), 'utf8'), name)
     let partial: string | undefined
     if (resume && digest) {
-      mkdirSync(resume, { recursive: true, mode: 0o700 })
+      privateDirectory(resume)
       partial = `${HOST_BUNDLE}.${digest}.partial`
-      for (const stale of readdirSync(resume))
-        if (stale !== partial) rmSync(join(resume, stale), { force: true })
+      // Entries are removed, never followed: a link goes, its target stays.
+      for (const entry of readdirSync(resume, { withFileTypes: true }))
+        if (entry.name !== partial || !entry.isFile())
+          rmSync(join(resume, entry.name), { recursive: true, force: true })
       partial = join(resume, partial)
     }
     await downloadReleaseAsset(base, name, target, limit, {
