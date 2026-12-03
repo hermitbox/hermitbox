@@ -80,6 +80,8 @@ test('every end-to-end shard runs its balanced slice from e2e-suites.ts, and e2e
   expect(plan).toContain('--timings .github/e2e-timings.json')
   const run = jobs.e2e.steps.find((step) => step.run?.includes('bun test "${files[@]}"'))?.run ?? ''
   expect(run).toContain('--timings="$RUNNER_TEMP/e2e-timings.json" --update-timings')
+  const siteDeps = jobs.e2e.steps.find((step) => step.run?.includes('(cd site && bun install --frozen-lockfile --ignore-scripts)'))
+  expect(siteDeps?.if).toContain("steps.plan.outputs.needs_rust == 'true'")
   const timings = await Bun.file(new URL('../.github/e2e-timings.json', import.meta.url)).json()
   expect(timings.version).toBe(1)
 

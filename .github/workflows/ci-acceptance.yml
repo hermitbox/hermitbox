@@ -420,9 +420,11 @@ jobs:
             printf 'FROM mirror.gcr.io/library/alpine:3.22\nRUN apk add --no-cache openssl busybox-extras ca-certificates git curl\n' > "$RUNNER_TEMP/tls.Dockerfile"
             docker build -q -t alpine:hermitbox-tls -f "$RUNNER_TEMP/tls.Dockerfile" "$RUNNER_TEMP"
           fi
-      - name: Install Rust for live caller checks
+      - name: Install Rust and site dependencies for live caller checks
         if: steps.plan.outputs.needs_rust == 'true'
-        run: rustup toolchain install
+        run: |
+          rustup toolchain install
+          (cd site && bun install --frozen-lockfile --ignore-scripts)
       - uses: ./.github/actions/rust-build-cache
         if: steps.plan.outputs.needs_rust == 'true'
         with:
