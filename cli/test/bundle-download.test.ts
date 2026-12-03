@@ -1,27 +1,49 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-/** Release downloads over a real loopback socket: a connection reset mid-body or a 5xx answer is
- * tried again, a refusal is not. Not for signature or archive checks (bundle.test.ts). */
+/** Release downloads over a real loopback socket that is slow, stalls or is cut mid-body: an
+ * attempt ends on a stall, not on the transfer's length, and the next resumes with a Range
+ * request. Also the progress lines. Not for signature or archive checks (bundle.test.ts). */
 import { expect, test } from 'bun:test'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { createServer, type Socket } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { getReasonPhrase, StatusCodes } from 'http-status-codes'
+import { SECOND_MS } from '../../control/src/durations.ts'
 import {
   DOWNLOAD_ATTEMPTS,
+  type DownloadOptions,
   downloadReleaseAsset,
 } from '../src/bundle-download.ts'
+import { quietProgress, streamProgress } from '../src/progress.ts'
 
-const BODY = 'the whole release asset'
+const BODY = 'the whole release asset, in a number of pieces'
+/** A stall limit short enough for a test and long against loopback's latency. */
+const STALL_MS = SECOND_MS / 4
+const quick: DownloadOptions = {
+  pause: 0,
+  stall: STALL_MS,
+  progress: quietProgress,
+}
+
+type Answer = (socket: Socket, request: string) => void
 
 /** A loopback HTTP server that answers each request in turn with the next of `answers`. */
-async function serve(answers: ((socket: Socket) => void)[]) {
-  let requests = 0
+async function serve(answers: Answer[]) {
+  const requests: string[] = []
+  const sockets = new Set<Socket>()
   const server = createServer((socket) => {
-    socket.once('data', () => {
-      const answer = answers[Math.min(requests, answers.length - 1)]
-      requests++
-      answer?.(socket)
+    sockets.add(socket)
+    socket.on('error', () => {})
+    socket.once('data', (data) => {
+      const answer = answers[Math.min(requests.length, answers.length - 1)]
+      requests.push(data.toString())
+      answer?.(socket, data.toString())
     })
   })
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
@@ -29,105 +51,311 @@ async function serve(answers: ((socket: Socket) => void)[]) {
   if (!address || typeof address === 'string') throw new Error('no port')
   return {
     base: `http://127.0.0.1:${address.port}`,
-    requests: () => requests,
-    close: () => server.close(),
+    requests,
+    /** The Range header each request sent, or null. */
+    ranges: () =>
+      requests.map((request) => /^range: (.+)\r$/im.exec(request)?.[1] ?? null),
+    close: () => {
+      for (const socket of sockets) socket.destroy()
+      server.close()
+    },
   }
 }
 
-function answer(status: number, body = '') {
-  return (socket: Socket) =>
+function head(status: number, headers: Record<string, string | number>) {
+  return (
+    `HTTP/1.1 ${status} ${getReasonPhrase(status)}\r\n` +
+    Object.entries(headers)
+      .map(([name, value]) => `${name}: ${value}\r\n`)
+      .join('') +
+    'connection: close\r\n\r\n'
+  )
+}
+
+function answer(status: number, body = ''): Answer {
+  return (socket) =>
     socket.end(
-      `HTTP/1.1 ${status} ${getReasonPhrase(status)}\r\n` +
-        `content-length: ${Buffer.byteLength(body)}\r\nconnection: close\r\n\r\n${body}`,
+      head(status, { 'content-length': Buffer.byteLength(body) }) + body,
     )
 }
 
-/** Promises the whole body, sends part of it, then resets the connection. */
-function reset(socket: Socket) {
-  socket.write(
-    `HTTP/1.1 ${StatusCodes.OK} ${getReasonPhrase(StatusCodes.OK)}\r\n` +
-      `content-length: ${Buffer.byteLength(BODY)}\r\n\r\n${BODY.slice(0, 5)}`,
-    () => socket.resetAndDestroy(),
-  )
+/** The byte the request's Range starts at, or 0. */
+function start(request: string) {
+  return Number(/^range: bytes=(\d+)-\r$/im.exec(request)?.[1] ?? 0)
+}
+
+/** Answers the Range a request asks for with 206, or the whole body with 200, sending the bytes
+ * from `from` up to `to` and then doing `then` to the socket. */
+function body(
+  then: 'end' | 'stall' | 'reset',
+  to = BODY.length,
+  pieceMs = 0,
+): Answer {
+  return async (socket, request) => {
+    const from = start(request)
+    socket.write(
+      from
+        ? head(StatusCodes.PARTIAL_CONTENT, {
+            'content-length': BODY.length - from,
+            'content-range': `bytes ${from}-${BODY.length - 1}/${BODY.length}`,
+          })
+        : head(StatusCodes.OK, { 'content-length': BODY.length, etag: '"a"' }),
+    )
+    for (let at = from; at < to; at += 4) {
+      socket.write(BODY.slice(at, Math.min(at + 4, to)))
+      if (pieceMs) await Bun.sleep(pieceMs)
+    }
+    if (then === 'end') socket.end()
+    // A reset discards what the peer has not read yet; real cuts come after bytes were read.
+    if (then === 'reset') setTimeout(() => socket.resetAndDestroy(), 50)
+  }
 }
 
 function directory() {
   return mkdtempSync(join(tmpdir(), 'hermitbox-download-'))
 }
 
-test('a connection reset mid-download is tried again from an empty file', async () => {
-  const server = await serve([reset, answer(StatusCodes.OK, BODY)])
+async function within(
+  answers: Answer[],
+  run: (base: string, dir: string) => Promise<void>,
+) {
+  const server = await serve(answers)
   const dir = directory()
   try {
-    const target = join(dir, 'asset')
-    await downloadReleaseAsset(server.base, 'asset', target, 1024, 0)
-    expect(readFileSync(target, 'utf8')).toBe(BODY)
-    expect(server.requests()).toBe(2)
+    await run(server.base, dir)
   } finally {
     server.close()
     rmSync(dir, { recursive: true, force: true })
   }
+  return server
+}
+
+test('a slow transfer that takes far longer than the stall limit still finishes in one request', async () => {
+  // About a dozen pieces, each well inside the stall limit: the whole takes several limits.
+  const server = await within(
+    [body('end', BODY.length, STALL_MS / 2)],
+    async (base, dir) => {
+      const target = join(dir, 'asset')
+      await downloadReleaseAsset(base, 'asset', target, 1024, quick)
+      expect(readFileSync(target, 'utf8')).toBe(BODY)
+    },
+  )
+  expect(server.requests.length).toBe(1)
+})
+
+test('a transfer that stalls mid-body resumes from where it stopped', async () => {
+  const server = await within(
+    [body('stall', 12), body('end')],
+    async (base, dir) => {
+      const target = join(dir, 'asset')
+      await downloadReleaseAsset(base, 'asset', target, 1024, quick)
+      expect(readFileSync(target, 'utf8')).toBe(BODY)
+    },
+  )
+  expect(server.ranges()).toEqual([null, 'bytes=12-'])
+  // The second request is sent only if the first answer's ETag still holds.
+  expect(server.requests[1]).toMatch(/^if-range: "a"\r$/im)
+})
+
+test('a connection cut mid-body resumes, and so does each cut after it', async () => {
+  const server = await within(
+    [body('reset', 8), body('reset', 20), body('end')],
+    async (base, dir) => {
+      const target = join(dir, 'asset')
+      await downloadReleaseAsset(base, 'asset', target, 1024, quick)
+      expect(readFileSync(target, 'utf8')).toBe(BODY)
+    },
+  )
+  expect(server.ranges()).toEqual([null, 'bytes=8-', 'bytes=20-'])
+})
+
+test('a server that ignores the range sends the whole file again, and it replaces the part', async () => {
+  const server = await within(
+    [body('reset', 8), answer(StatusCodes.OK, BODY)],
+    async (base, dir) => {
+      const target = join(dir, 'asset')
+      await downloadReleaseAsset(base, 'asset', target, 1024, quick)
+      expect(readFileSync(target, 'utf8')).toBe(BODY)
+    },
+  )
+  expect(server.ranges()).toEqual([null, 'bytes=8-'])
+})
+
+test('a refused range starts the file again from its first byte', async () => {
+  const server = await within(
+    [
+      body('reset', 8),
+      answer(StatusCodes.REQUESTED_RANGE_NOT_SATISFIABLE),
+      body('end'),
+    ],
+    async (base, dir) => {
+      const target = join(dir, 'asset')
+      await downloadReleaseAsset(base, 'asset', target, 1024, quick)
+      expect(readFileSync(target, 'utf8')).toBe(BODY)
+    },
+  )
+  expect(server.ranges()).toEqual([null, 'bytes=8-', null])
+})
+
+test('a download that keeps stalling gives up with what was slow and what to do', async () => {
+  const server = await within(
+    [body('stall', 8), body('stall', 8)],
+    async (base, dir) => {
+      const error = await downloadReleaseAsset(
+        base,
+        'asset',
+        join(dir, 'asset'),
+        1024,
+        quick,
+      ).catch((caught: Error) => caught)
+      expect(error).toBeInstanceOf(Error)
+      const message = (error as Error).message
+      expect(message).toContain('The download of asset from 127.0.0.1')
+      expect(message).toContain('stalled: no data for')
+      expect(message).toContain(`8 B of ${BODY.length} B arrived`)
+      expect(message).toContain('run the command again')
+    },
+  )
+  // The first attempt brought bytes; the ones after it brought none.
+  expect(server.requests.length).toBe(DOWNLOAD_ATTEMPTS)
+})
+
+test('a server that never answers is a stall too', async () => {
+  const server = await within([() => {}], async (base, dir) => {
+    await expect(
+      downloadReleaseAsset(base, 'asset', join(dir, 'asset'), 1024, quick),
+    ).rejects.toThrow('stalled')
+  })
+  expect(server.requests.length).toBe(DOWNLOAD_ATTEMPTS)
+})
+
+test('a partial download is kept between runs and the next run resumes it', async () => {
+  const server = await within(
+    [body('stall', 16), body('stall', 16), body('stall', 16), body('end')],
+    async (base, dir) => {
+      const target = join(dir, 'asset')
+      const partial = join(dir, 'asset.partial')
+      const options = { ...quick, partial }
+      await expect(
+        downloadReleaseAsset(base, 'asset', target, 1024, options),
+      ).rejects.toThrow('it resumes where it stopped')
+      expect(readFileSync(partial, 'utf8')).toBe(BODY.slice(0, 16))
+      expect(existsSync(target)).toBe(false)
+
+      await downloadReleaseAsset(base, 'asset', target, 1024, options)
+      expect(readFileSync(target, 'utf8')).toBe(BODY)
+      expect(existsSync(partial)).toBe(false)
+    },
+  )
+  // A new run knows no ETag from the last, so it asks for the range alone.
+  expect(server.ranges()).toEqual([null, 'bytes=16-', 'bytes=16-', 'bytes=16-'])
 })
 
 test('a 5xx answer is tried again, a bounded number of times', async () => {
-  const server = await serve([answer(StatusCodes.SERVICE_UNAVAILABLE)])
-  const dir = directory()
-  try {
-    await expect(
-      downloadReleaseAsset(server.base, 'asset', join(dir, 'asset'), 1024, 0),
-    ).rejects.toThrow('Release asset asset unavailable')
-    expect(server.requests()).toBe(DOWNLOAD_ATTEMPTS)
-  } finally {
-    server.close()
-    rmSync(dir, { recursive: true, force: true })
-  }
+  const server = await within(
+    [answer(StatusCodes.SERVICE_UNAVAILABLE)],
+    async (base, dir) => {
+      await expect(
+        downloadReleaseAsset(base, 'asset', join(dir, 'asset'), 1024, quick),
+      ).rejects.toThrow('Release asset asset unavailable: 127.0.0.1')
+    },
+  )
+  expect(server.requests.length).toBe(DOWNLOAD_ATTEMPTS)
 })
 
 test('a missing asset, an over-budget one and an existing target are final', async () => {
-  const missing = await serve([answer(StatusCodes.NOT_FOUND)])
-  const large = await serve([answer(StatusCodes.OK, BODY)])
-  const dir = directory()
-  try {
-    await expect(
-      downloadReleaseAsset(missing.base, 'asset', join(dir, 'a'), 1024, 0),
-    ).rejects.toThrow('Release asset asset unavailable')
-    expect(missing.requests()).toBe(1)
+  const missing = await within(
+    [answer(StatusCodes.NOT_FOUND)],
+    async (base, dir) => {
+      await expect(
+        downloadReleaseAsset(base, 'asset', join(dir, 'a'), 1024, quick),
+      ).rejects.toThrow('Release asset asset unavailable')
+    },
+  )
+  expect(missing.requests.length).toBe(1)
 
-    await expect(
-      downloadReleaseAsset(large.base, 'asset', join(dir, 'b'), 4, 0),
-    ).rejects.toThrow('exceeds the staging budget')
-    expect(large.requests()).toBe(1)
+  const large = await within(
+    [answer(StatusCodes.OK, BODY)],
+    async (base, dir) => {
+      await expect(
+        downloadReleaseAsset(base, 'asset', join(dir, 'b'), 4, quick),
+      ).rejects.toThrow('exceeds the staging budget')
+      expect(existsSync(join(dir, 'b'))).toBe(false)
 
-    const existing = join(dir, 'c')
-    writeFileSync(existing, 'kept')
-    await expect(
-      downloadReleaseAsset(large.base, 'asset', existing, 1024, 0),
-    ).rejects.toThrow()
-    expect(readFileSync(existing, 'utf8')).toBe('kept')
-    expect(large.requests()).toBe(2)
-  } finally {
-    missing.close()
-    large.close()
-    rmSync(dir, { recursive: true, force: true })
-  }
+      const existing = join(dir, 'c')
+      writeFileSync(existing, 'kept')
+      await expect(
+        downloadReleaseAsset(base, 'asset', existing, 1024, quick),
+      ).rejects.toThrow()
+      expect(readFileSync(existing, 'utf8')).toBe('kept')
+    },
+  )
+  expect(large.requests.length).toBe(2)
 })
 
 test('an existing target survives a transient failure before the answer that would replace it', async () => {
-  const server = await serve([
-    answer(StatusCodes.SERVICE_UNAVAILABLE),
-    answer(StatusCodes.OK, BODY),
-  ])
-  const dir = directory()
-  try {
-    const existing = join(dir, 'asset')
-    writeFileSync(existing, 'kept')
-    await expect(
-      downloadReleaseAsset(server.base, 'asset', existing, 1024, 0),
-    ).rejects.toThrow()
-    expect(readFileSync(existing, 'utf8')).toBe('kept')
-    expect(server.requests()).toBe(2)
-  } finally {
-    server.close()
-    rmSync(dir, { recursive: true, force: true })
+  const server = await within(
+    [answer(StatusCodes.SERVICE_UNAVAILABLE), answer(StatusCodes.OK, BODY)],
+    async (base, dir) => {
+      const existing = join(dir, 'asset')
+      writeFileSync(existing, 'kept')
+      await expect(
+        downloadReleaseAsset(base, 'asset', existing, 1024, quick),
+      ).rejects.toThrow()
+      expect(readFileSync(existing, 'utf8')).toBe('kept')
+    },
+  )
+  expect(server.requests.length).toBe(2)
+})
+
+/** An output that records what is written, and a clock the test moves. */
+function recorder(isTTY: boolean) {
+  let time = 0
+  const written: string[] = []
+  const progress = streamProgress(
+    { isTTY, write: (text: string) => written.push(text) },
+    () => time,
+  )
+  return {
+    progress,
+    written,
+    at: (ms: number) => {
+      time = ms
+    },
   }
+}
+
+test('without a terminal, progress is plain lines a few seconds apart', () => {
+  const r = recorder(false)
+  const total = 556_000_000
+  r.progress.transfer('bundle.tar.gz', 0, total)
+  for (let second = 1; second <= 12; second++) {
+    r.at(second * SECOND_MS)
+    r.progress.transfer('bundle.tar.gz', second * 2_000_000, total)
+  }
+  r.progress.note('Unpacking the host bundle')
+  expect(r.written).toEqual([
+    'Downloading bundle.tar.gz: 0 B of 556.0 MB (0%)\n',
+    'Downloading bundle.tar.gz: 10.0 MB of 556.0 MB (1%), 2.0 MB/s, about 5 min left\n',
+    'Downloading bundle.tar.gz: 20.0 MB of 556.0 MB (3%), 2.0 MB/s, about 4 min left\n',
+    'Unpacking the host bundle\n',
+  ])
+})
+
+test('on a terminal, progress redraws one line and ends it before a note', () => {
+  const r = recorder(true)
+  r.progress.transfer('bundle.tar.gz', 0, 2_000_000)
+  r.at(SECOND_MS)
+  r.progress.transfer('bundle.tar.gz', 1_000_000, 2_000_000)
+  r.progress.note('Stalled; trying again')
+  r.at(2 * SECOND_MS)
+  r.progress.transfer('bundle.tar.gz', 2_000_000, 2_000_000)
+  expect(r.written).toEqual([
+    '\r\x1b[KDownloading bundle.tar.gz: 0 B of 2.0 MB (0%)',
+    '\r\x1b[KDownloading bundle.tar.gz: 1.0 MB of 2.0 MB (50%), 1.0 MB/s, about 1 s left',
+    '\r\x1b[K',
+    'Stalled; trying again\n',
+    '\r\x1b[KDownloading bundle.tar.gz: 2.0 MB of 2.0 MB (100%), 1.0 MB/s',
+    '\n',
+  ])
 })

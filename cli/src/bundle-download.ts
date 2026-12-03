@@ -8,8 +8,13 @@ import {
   constants,
   createWriteStream,
   existsSync,
+  mkdirSync,
+  readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
+  statSync,
+  truncateSync,
 } from 'node:fs'
 import { open } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -18,6 +23,12 @@ import { StatusCodes } from 'http-status-codes'
 import { HOST_BUNDLE } from '../../control/src/bundle-release.ts'
 import { MINUTE_MS, SECOND_MS } from '../../control/src/durations.ts'
 import { HERMITBOX_VERSION } from '../../control/src/generated/release.ts'
+import {
+  formatBytes,
+  formatDuration,
+  type Progress,
+  streamProgress,
+} from './progress.ts'
 
 // A staging budget, not an expected artifact size. Signed release contents determine extraction.
 export const MAX_RELEASE_ASSET_BYTES = 1024 ** 3
@@ -68,15 +79,57 @@ function secure(url: URL, loopback: boolean) {
 }
 /** A refusal that another try would only repeat: a missing asset, a budget, a transport. */
 class Refused extends Error {}
+/** A failure this module named that another attempt may get past. */
+class Transient extends Error {}
+/** An attempt that ended because no byte arrived for the stall limit. */
+class Stalled extends Transient {}
+/** Consecutive attempts that may fail without a byte of progress before the download gives up. */
 export const DOWNLOAD_ATTEMPTS = 3
-/** Download one release asset, trying again after a connection that failed or was reset and after
- * a 5xx or 429 answer; a refusal and an existing target are final. */
+/** How long a transfer may go without a byte before its attempt ends. A slow line still sends
+ * bytes; a stalled one sends none. The transfer as a whole has no time limit. */
+export const DOWNLOAD_STALL_MS = MINUTE_MS
+/** Transfers smaller than this report no progress lines of their own. */
+const PROGRESS_MIN_BYTES = 1000 ** 2
+
+export type DownloadOptions = {
+  /** The pause before a retry, multiplied by the number of failures in a row. */
+  pause?: number
+  /** How long the transfer may go without a byte before an attempt ends. */
+  stall?: number
+  progress?: Progress
+  /** A private path that keeps an incomplete download between runs. It must name its content
+   * (a digest), since it is resumed without asking the server whether it changed. Whole, it
+   * becomes `target`. */
+  partial?: string
+}
+/** What one download knows across its attempts. */
+type Download = {
+  url: string
+  name: string
+  file: string
+  maximum: number
+  loopback: boolean
+  stall: number
+  progress: Progress
+  /** The file is this download's to append to, truncate or remove. */
+  owned: boolean
+  /** The ETag or Last-Modified the first answer gave, sent with a range as If-Range. */
+  validator?: string
+  total?: number
+}
+const sizeOf = (path: string) =>
+  statSync(path, { throwIfNoEntry: false })?.size ?? 0
+
+/** Download one release asset. An attempt ends when no byte arrives for the stall limit or the
+ * connection fails, and the next resumes with a Range request where the server allows it. It
+ * gives up after DOWNLOAD_ATTEMPTS failures in a row that brought no byte; a refusal and an
+ * existing target are final. The caller verifies the whole file against its digest. */
 export async function downloadReleaseAsset(
   base: string,
   name: string,
   target: string,
   maximum: number,
-  pause = SECOND_MS,
+  options: DownloadOptions = {},
 ) {
   const origin = new URL(base)
   const loopback =
@@ -85,69 +138,189 @@ export async function downloadReleaseAsset(
     throw new Error(
       'Release downloads require HTTPS or loopback HTTP artifacts',
     )
-  for (let attempt = 1; ; attempt++) {
-    let created = false
+  const file = options.partial ?? target
+  if (options.partial && existsSync(target))
+    throw Object.assign(new Error(`${target} already exists`), {
+      code: 'EEXIST',
+    })
+  const download: Download = {
+    url: `${base}/${name}`,
+    name,
+    file,
+    maximum,
+    loopback,
+    stall: options.stall ?? DOWNLOAD_STALL_MS,
+    progress: options.progress ?? streamProgress(),
+    owned: options.partial !== undefined && existsSync(file),
+  }
+  const pause = options.pause ?? SECOND_MS
+  if (download.owned)
+    download.progress.note(`Resuming ${name} from ${formatBytes(sizeOf(file))}`)
+  for (let failures = 0; ; ) {
+    const before = download.owned ? sizeOf(file) : 0
     try {
-      return await downloadOnce(
-        `${base}/${name}`,
-        name,
-        target,
-        maximum,
-        loopback,
-        () => {
-          created = true
-        },
-      )
+      await downloadOnce(download)
+      break
     } catch (error) {
       if (
         error instanceof Refused ||
-        (error as NodeJS.ErrnoException).code === 'EEXIST' ||
-        attempt === DOWNLOAD_ATTEMPTS
-      )
+        (error as NodeJS.ErrnoException).code === 'EEXIST'
+      ) {
+        if (download.owned) rmSync(file, { force: true })
         throw error
-      // Only a partial file this attempt created exclusively is removed; anything else stays.
-      if (created) rmSync(target, { force: true })
-      await Bun.sleep(pause * attempt)
+      }
+      const after = download.owned ? sizeOf(file) : 0
+      failures = after > before ? 1 : failures + 1
+      const reason = (error as Error).message
+      if (failures >= DOWNLOAD_ATTEMPTS)
+        throw new Error(
+          `${reason}. ${DOWNLOAD_ATTEMPTS} attempts in a row made no progress; ` +
+            `${formatBytes(after)}${download.total ? ` of ${formatBytes(download.total)}` : ''} arrived. ` +
+            `Check this machine's network, proxy or VPN, then run the command again` +
+            (options.partial ? '; it resumes where it stopped' : ''),
+          { cause: error },
+        )
+      download.progress.note(
+        `${reason}; trying again (${failures} of ${DOWNLOAD_ATTEMPTS} without progress)`,
+      )
+      await Bun.sleep(pause * failures)
     }
   }
-}
-async function downloadOnce(
-  url: string,
-  name: string,
-  target: string,
-  maximum: number,
-  loopback: boolean,
-  created: () => void,
-) {
-  const response = await fetch(url, {
-    signal: AbortSignal.timeout(5 * MINUTE_MS),
-  })
-  if (!response.ok || !response.body) {
-    const transient =
-      response.status >= StatusCodes.INTERNAL_SERVER_ERROR ||
-      response.status === StatusCodes.TOO_MANY_REQUESTS
-    const Failure = transient ? Error : Refused
-    throw new Failure(`Release asset ${name} unavailable`)
+  if (options.partial) {
+    if (existsSync(target))
+      throw Object.assign(new Error(`${target} already exists`), {
+        code: 'EEXIST',
+      })
+    renameSync(options.partial, target)
   }
-  if (!secure(new URL(response.url), loopback))
-    throw new Refused('Release redirect left its secure transport')
-  // Opened before any byte is read, so a failure after this point is known to own the file.
-  const output = createWriteStream(target, { flags: 'wx', mode: 0o600 })
-  await once(output, 'open')
-  created()
-  await pipeline(
-    response.body,
-    async function* (source) {
-      let bytes = 0
-      for await (const chunk of source) {
-        bytes += chunk.byteLength
-        if (bytes > maximum)
-          throw new Refused(`Release asset ${name} exceeds the staging budget`)
-        yield chunk
+}
+/** One request, resumed from the bytes the file already holds where there are any. */
+async function downloadOnce(download: Download) {
+  const { name, file, maximum, progress } = download
+  const host = new URL(download.url).host
+  const controller = new AbortController()
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let bytes = download.owned ? sizeOf(file) : 0
+  const arm = () => {
+    clearTimeout(timer)
+    timer = setTimeout(
+      () =>
+        controller.abort(
+          new Stalled(
+            `The download of ${name} from ${host} stalled: no data for ${formatDuration(download.stall)}`,
+          ),
+        ),
+      download.stall,
+    )
+  }
+  arm()
+  try {
+    const headers: Record<string, string> = {}
+    if (bytes > 0) {
+      headers.range = `bytes=${bytes}-`
+      if (download.validator) headers['if-range'] = download.validator
+    }
+    const response = await fetch(download.url, {
+      headers,
+      signal: controller.signal,
+    })
+    if (
+      response.status === StatusCodes.REQUESTED_RANGE_NOT_SATISFIABLE &&
+      bytes > 0
+    ) {
+      // The server no longer has these bytes' file: the next attempt starts again.
+      await response.body?.cancel()
+      truncateSync(file)
+      throw new Transient(`${host} refused to resume ${name}`)
+    }
+    if (!response.ok || !response.body) {
+      await response.body?.cancel()
+      const transient =
+        response.status >= StatusCodes.INTERNAL_SERVER_ERROR ||
+        response.status === StatusCodes.TOO_MANY_REQUESTS
+      const Failure = transient ? Transient : Refused
+      throw new Failure(
+        `Release asset ${name} unavailable: ${host} answered ${response.status}`,
+      )
+    }
+    if (!secure(new URL(response.url), download.loopback))
+      throw new Refused('Release redirect left its secure transport')
+    const resumed = response.status === StatusCodes.PARTIAL_CONTENT
+    if (resumed) {
+      const range = /^bytes (\d+)-\d+\/(\d+|\*)$/.exec(
+        response.headers.get('content-range') ?? '',
+      )
+      if (Number(range?.[1]) !== bytes) {
+        await response.body.cancel()
+        truncateSync(file)
+        throw new Transient(`${host} resumed ${name} at the wrong place`)
       }
-    },
-    output,
-  )
+      if (range?.[2] !== '*') download.total = Number(range?.[2])
+    } else {
+      bytes = 0
+      const length = response.headers.get('content-length')
+      download.total = length === null ? undefined : Number(length)
+      const etag = response.headers.get('etag')
+      download.validator =
+        (etag && !etag.startsWith('W/') ? etag : undefined) ??
+        response.headers.get('last-modified') ??
+        undefined
+    }
+    if (download.total !== undefined && download.total > maximum) {
+      await response.body.cancel()
+      throw new Refused(`Release asset ${name} exceeds the staging budget`)
+    }
+    const shown = (download.total ?? maximum) >= PROGRESS_MIN_BYTES
+    // Opened before any byte is read, so a failure after this point is known to own the file.
+    const output = createWriteStream(file, {
+      flags: download.owned ? (resumed ? 'a' : 'w') : 'wx',
+      mode: 0o600,
+    })
+    await once(output, 'open')
+    download.owned = true
+    const started = performance.now()
+    const from = bytes
+    if (shown) progress.transfer(name, bytes, download.total)
+    await pipeline(
+      response.body,
+      async function* (source) {
+        for await (const chunk of source) {
+          arm()
+          bytes += chunk.byteLength
+          if (bytes > maximum)
+            throw new Refused(
+              `Release asset ${name} exceeds the staging budget`,
+            )
+          if (shown) progress.transfer(name, bytes, download.total)
+          yield chunk
+        }
+      },
+      output,
+    )
+    if (download.total !== undefined && bytes !== download.total)
+      throw new Transient(
+        `The connection to ${host} closed early during ${name}`,
+      )
+    if (shown)
+      progress.note(
+        `Downloaded ${name} (${formatBytes(bytes - from)} in ${formatDuration(performance.now() - started)})`,
+      )
+  } catch (error) {
+    const reason = controller.signal.reason
+    if (controller.signal.aborted && reason instanceof Stalled) throw reason
+    if (
+      error instanceof Refused ||
+      error instanceof Transient ||
+      (error as NodeJS.ErrnoException).code === 'EEXIST'
+    )
+      throw error
+    throw new Error(
+      `The connection to ${host} failed during ${name} (${(error as Error).message})`,
+      { cause: error },
+    )
+  } finally {
+    clearTimeout(timer)
+  }
 }
 /** Copy one offline release file, bounded and never through a link, so a source directory another
  * account can write cannot change it after it is checked. */
@@ -189,31 +362,59 @@ export async function hashFile(path: string) {
   for await (const chunk of Bun.file(path).stream()) hash.update(chunk)
   return hash.digest('hex')
 }
+/** The SHA256SUMS row for `name`, if it has exactly one. */
+function expectedDigest(sums: string, name: string) {
+  const rows = sums.split('\n').flatMap((line) => {
+    const entry = /^([a-f0-9]{64}) [ *](.+)$/.exec(line)
+    return entry?.[2] === name ? [entry[1] as string] : []
+  })
+  return rows.length === 1 ? rows[0] : undefined
+}
 /** Stage the host bundle's files in the caller's private directory, from the release or from an
- * offline source, and return the private archive whose digest was checked. */
+ * offline source, and return the private archive whose digest was checked. An archive download
+ * that stops is kept in `resume`, a private directory, named by its expected digest, and the next
+ * call resumes it; partial archives of other digests there are removed. */
 export async function bundleFiles(
   directory: string,
   source?: string,
   base = releaseBase(),
+  resume?: string,
 ) {
+  const progress = streamProgress()
   for (const [name, limit] of [
     ['SHA256SUMS', MAX_MANIFEST_BYTES],
     [`${HOST_BUNDLE}.sig`, MAX_MANIFEST_BYTES],
     [HOST_BUNDLE, MAX_RELEASE_ASSET_BYTES],
   ] as const) {
     const target = join(directory, name)
-    if (source) await stageLocalAsset(source, name, name, target, limit)
-    else await downloadReleaseAsset(base, name, target, limit)
-  }
-  const expected = readFileSync(join(directory, 'SHA256SUMS'), 'utf8')
-    .split('\n')
-    .flatMap((line) => {
-      const entry = /^([a-f0-9]{64}) [ *](.+)$/.exec(line)
-      return entry?.[2] === HOST_BUNDLE ? [entry[1] as string] : []
+    if (source) {
+      await stageLocalAsset(source, name, name, target, limit)
+      continue
+    }
+    const digest =
+      name === HOST_BUNDLE &&
+      expectedDigest(readFileSync(join(directory, 'SHA256SUMS'), 'utf8'), name)
+    let partial: string | undefined
+    if (resume && digest) {
+      mkdirSync(resume, { recursive: true, mode: 0o700 })
+      partial = `${HOST_BUNDLE}.${digest}.partial`
+      for (const stale of readdirSync(resume))
+        if (stale !== partial) rmSync(join(resume, stale), { force: true })
+      partial = join(resume, partial)
+    }
+    await downloadReleaseAsset(base, name, target, limit, {
+      progress,
+      partial,
     })
+  }
+  const expected = expectedDigest(
+    readFileSync(join(directory, 'SHA256SUMS'), 'utf8'),
+    HOST_BUNDLE,
+  )
   const archive = join(directory, HOST_BUNDLE)
+  progress.note('Checking the host bundle')
   const digest = await hashFile(archive)
-  if (expected.length !== 1 || digest !== expected[0])
+  if (digest !== expected)
     throw new Error('Host bundle SHA256 verification failed')
   return {
     archive,

@@ -160,7 +160,8 @@ test('signed VM pins keep their readonly mode under a private installer umask', 
       new Response(child.stdout).text(),
       new Response(child.stderr).text(),
     ])
-    expect(error).toBe('')
+    // Only the steps' progress lines: no warning or error.
+    expect(error).toBe('Checking the host bundle\nUnpacking the host bundle\n')
     expect(status).toBe(0)
     expect(Number(output.trim())).toBe(0o444)
   } finally {
