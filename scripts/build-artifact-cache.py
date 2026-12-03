@@ -70,6 +70,7 @@ INPUT_SPECS = {
         'paths': [
             'templates/vm-tools',
             'vm-image',
+            'src',
             'agent',
             'deploy/vm',
             'Cargo.toml',

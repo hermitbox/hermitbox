@@ -57,6 +57,9 @@ outputs:
   changed_base:
     description: Commit SHA used as the diff base for changed files (empty means full run)
     value: ${{ steps.base.outputs.diff_base }}
+  version_raised:
+    description: "'true' when HEAD raises Cargo.toml's workspace version over HEAD^1"
+    value: ${{ steps.base.outputs.version_raised || 'false' }}
 runs:
   using: composite
   steps:
@@ -85,8 +88,17 @@ runs:
         if [ "$EVENT:$REF" = push:refs/heads/main ] && [ -n "$WORKFLOW_FILE" ] && [ -n "$base" ]; then
           diff_base=$(python3 scripts/changed-suites-base.py --workflow "$WORKFLOW_FILE" --parent 'HEAD^1') || diff_base=
         fi
+        version_raised=false
+        if [ -n "$base" ]; then
+          cur=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
+          prev=$({ git show "$base:Cargo.toml" 2>/dev/null || true; } | sed -n 's/^version = "\(.*\)"$/\1/p' | head -1)
+          if [ -n "$cur" ] && [ -n "$prev" ] && [ "$cur" != "$prev" ]; then
+            version_raised=true
+          fi
+        fi
         echo "base=$base" | tee -a "$GITHUB_OUTPUT"
         echo "diff_base=$diff_base" | tee -a "$GITHUB_OUTPUT"
+        echo "version_raised=$version_raised" | tee -a "$GITHUB_OUTPUT"
     - name: Files this change touches
       if: inputs.narrow == 'true'
       shell: bash

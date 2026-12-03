@@ -277,7 +277,7 @@ test('the action lists the files only when asked, resolves last green main commi
   expect(parent?.if).toBe("steps.version.outputs.version-only == 'true' && github.event_name == 'push'")
   expect(chosen?.id).toBe('suites')
   expect(chosen?.run).toBe('bash scripts/changed-suites.sh "$RUNNER_TEMP/changed-files" "$RELEASE"')
-  expect(Object.keys(action.outputs).sort()).toEqual([...allOutputs, 'changed_base'].sort())
+  expect(Object.keys(action.outputs).sort()).toEqual([...allOutputs, 'changed_base', 'version_raised'].sort())
 })
 
 test('CI narrows ordinary pushes, PRs, and proofs, and bypasses narrowing on Nightly/schedule/full_matrix', () => {
@@ -290,6 +290,7 @@ test('CI narrows ordinary pushes, PRs, and proofs, and bypasses narrowing on Nig
   expect(chosen?.with?.narrow).toContain("github.event_name == 'workflow_call'")
   for (const name of ['rust', 'gvisor', 'workspaces', 'docs_only', 'acceptance', 'stacks', 'coding_agents', 'release', 'changed_base'])
     expect(changes.outputs?.[name]).toBe(`\${{ steps.suites.outputs.${name} }}`)
+  expect(changes.outputs?.version_raised).toBe("${{ steps.suites.outputs.version_raised || 'false' }}")
 })
 
 test("CI's proof and main's push ask whether the change is only a version, and take scope release", () => {

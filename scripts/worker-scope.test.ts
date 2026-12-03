@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 type Step = { id?: string; if?: string; uses?: string; run?: string; with?: Record<string, string> }
+type Concurrency = { group: string; 'cancel-in-progress': string }
 type Context = {
   workflow: string
   event_name: string
@@ -17,16 +18,18 @@ type Context = {
   sha: string
   run_id: string
   event: {
-    head_commit?: { modified: string[]; message: string }
     pull_request?: { number: number }
   }
+  needs?: { changes?: { outputs?: { version_raised?: string } } }
+  inputs?: { full_matrix?: boolean; version_raised?: boolean }
+  matrix?: Record<string, string>
 }
 type Workflow = {
-  on: { push: { branches: string[] } }
-  concurrency: { group: string; 'cancel-in-progress': string }
+  on: { push?: { branches: string[] } }
+  concurrency: Concurrency
   jobs: {
-    changes: { if?: string; outputs?: Record<string, string>; steps: Step[] }
-  } & Record<string, { if?: string; needs?: string | string[] }>
+    changes?: { if?: string; outputs?: Record<string, string>; steps: Step[] }
+  } & Record<string, { if?: string; needs?: string | string[]; concurrency?: Concurrency }>
 }
 
 const workflows = ['ci', 'any-host', 'engines', 'any-host-vm'] as const
@@ -59,7 +62,7 @@ function runStep(run: string | undefined, env: Record<string, string>, output: s
 }
 
 test('CI selects quick for worker pushes and same-repo PRs, skips worker PRs, and fully tests main and forks', () => {
-  const step = loadWorkflow('ci').jobs.changes.steps.find(({ id }) => id === 'scope')
+  const step = loadWorkflow('ci').jobs.changes?.steps.find(({ id }) => id === 'scope')
   if (!step) throw new Error('Missing CI scope step')
   const dir = mkdtempSync(join(tmpdir(), 'hermitbox-worker-scope-'))
   const output = join(dir, 'output')
@@ -82,7 +85,7 @@ test('CI selects quick for worker pushes and same-repo PRs, skips worker PRs, an
 })
 
 /** GitHub's expressions as these concurrency blocks use them, evaluated in JavaScript. */
-function evaluate(text: string, github: Context): string {
+function evaluate(text: string, ctx: Context): string {
   const functions = {
     startsWith: (value: string | undefined, prefix: string) =>
       (value ?? '').toLowerCase().startsWith(prefix.toLowerCase()),
@@ -90,21 +93,44 @@ function evaluate(text: string, github: Context): string {
     format: (pattern: string, ...values: string[]) => pattern.replace(/\{(\d+)\}/g, (_, i) => values[Number(i)] ?? ''),
   }
   return text.replace(/\$\{\{(.*?)\}\}/gs, (_, expression: string) => {
-    const js = expression.replace(/==/g, '===')
-    const run = new Function('github', ...Object.keys(functions), `return (${js})`)
-    return String(run(github, ...Object.values(functions)))
+    const js = expression.replace(/==/g, '===').replace(/!=/g, '!==')
+    const run = new Function('github', 'needs', 'inputs', 'matrix', ...Object.keys(functions), `return (${js})`)
+    return String(run(ctx, ctx.needs ?? {}, ctx.inputs ?? {}, ctx.matrix ?? {}, ...Object.values(functions)))
   })
 }
 
-function concurrency(workflow: Workflow, github: Context) {
-  const cancel = evaluate(workflow.concurrency['cancel-in-progress'], github)
-  return { group: evaluate(workflow.concurrency.group, github), cancel: cancel === 'true' }
+function evalConcurrency(block: Concurrency, ctx: Context) {
+  const cancel = evaluate(block['cancel-in-progress'], ctx)
+  return { group: evaluate(block.group, ctx), cancel: cancel === 'true' }
+}
+
+const jobChecks: Record<(typeof workflows)[number], { job: string; matrix?: Record<string, string>; label: string }[]> = {
+  ci: [
+    { job: 'test', label: 'ci-test' },
+    { job: 'host-tests', label: 'ci-host-tests' },
+    { job: 'gvisor', label: 'ci-gvisor' },
+    { job: 'kernels', matrix: { runner: 'ubuntu-22.04' }, label: 'ci-kernels-ubuntu-22.04' },
+    { job: 'supply-chain', label: 'ci-supply-chain' },
+    { job: 'control', label: 'ci-control' },
+  ],
+  'any-host': [
+    { job: 'process-tools', label: 'any-host-process-tools' },
+    { job: 'vm-artifacts', label: 'any-host-vm-artifacts' },
+    { job: 'bundle', label: 'any-host-bundle' },
+    { job: 'arm64', label: 'any-host-arm64' },
+    { job: 'server', label: 'any-host-server' },
+  ],
+  'any-host-vm': [
+    { job: 'inputs', label: 'any-host-vm-inputs' },
+    { job: 'memory', label: 'any-host-vm-memory' },
+  ],
+  engines: [{ job: 'engine', matrix: { engine: 'docker' }, label: 'engines-docker' }],
 }
 
 for (const name of workflows) {
   const workflow = loadWorkflow(name)
   test(`${name} pushes match worker and ordinary branches as intended`, () => {
-    const patterns = workflow.on.push.branches.map((pattern) => new Bun.Glob(pattern))
+    const patterns = (workflow.on.push?.branches ?? []).map((pattern) => new Bun.Glob(pattern))
     for (const [branch, worker] of branches) {
       expect(
         patterns.some((pattern) => pattern.match(branch)),
@@ -130,68 +156,117 @@ for (const name of workflows) {
     })
   }
 
-  test(`${name}: non-release main pushes cancel older pushes, release commits never cancel, PRs cancel on close`, () => {
-    const prefix = name === 'ci' ? 'ci' : name
+  test(`${name}: literal prefixes keep Nightly distinct, PRs cancel on close, and jobs protect releases`, () => {
+    expect(workflow.concurrency.group).not.toContain('github.workflow')
+    expect(workflow.concurrency.group).not.toContain('head_commit.modified')
     const at = (
+      block: Concurrency,
       event_name: string,
       ref: string,
-      opts: { sha?: string; modified?: string[]; message?: string; pr?: number; run_id?: string } = {},
+      opts: { sha?: string; pr?: number; run_id?: string; version_raised?: string; matrix?: Record<string, string> } = {},
     ) =>
-      concurrency(workflow, {
-        workflow: name,
+      evalConcurrency(block, {
+        workflow: 'Nightly',
         event_name,
         ref,
         sha: opts.sha ?? 'a1',
         run_id: opts.run_id ?? '99',
-        event: {
-          head_commit: { modified: opts.modified ?? ['src/main.rs'], message: opts.message ?? 'Fix bug' },
-          pull_request: opts.pr ? { number: opts.pr } : undefined,
-        },
+        event: { pull_request: opts.pr ? { number: opts.pr } : undefined },
+        needs: { changes: { outputs: { version_raised: opts.version_raised ?? 'false' } } },
+        matrix: opts.matrix,
       })
 
-    // Ordinary pushes to main share one cancellable group.
-    const ordinary = at('push', 'refs/heads/main')
-    expect(ordinary).toEqual({ group: `${prefix}-push-main`, cancel: true })
-    expect(at('push', 'refs/heads/main', { sha: 'b2' })).toEqual(ordinary)
-
-    // Release commits (modifying Cargo.toml or titled "Release ...") get a unique non-cancellable group.
-    expect(at('push', 'refs/heads/main', { sha: 'rel1', modified: ['Cargo.toml'] })).toEqual({
-      group: `${prefix}-release-rel1`,
-      cancel: false,
-    })
-    expect(at('push', 'refs/heads/main', { sha: 'rel2', message: 'Release 0.2.12 (#120)' })).toEqual({
-      group: `${prefix}-release-rel2`,
+    // Main pushes get per-run workflow groups so `changes` inspects Cargo.toml vs HEAD^1 first.
+    expect(at(workflow.concurrency, 'push', 'refs/heads/main', { run_id: '101' })).toEqual({
+      group: `${name}-main-101`,
       cancel: false,
     })
 
-    // Nightly (`workflow_call`), schedule, and main dispatches keep their own non-cancellable groups.
-    expect(at('workflow_call', 'refs/heads/main', { run_id: '777' })).toEqual({
-      group: `${prefix}-call-777`,
+    // Nightly (`workflow_call`), schedule, and main dispatches keep distinct literal prefixes.
+    expect(at(workflow.concurrency, 'workflow_call', 'refs/heads/main', { run_id: '777' })).toEqual({
+      group: `${name}-call-777`,
       cancel: false,
     })
-    expect(at('workflow_dispatch', 'refs/heads/main', { run_id: '555' })).toEqual({
-      group: `${prefix}-dispatch-555`,
+    expect(at(workflow.concurrency, 'workflow_dispatch', 'refs/heads/main', { run_id: '555' })).toEqual({
+      group: `${name}-dispatch-555`,
       cancel: false,
     })
-    expect(at('schedule', 'refs/heads/main')).toEqual({ group: `${prefix}-refs/heads/main`, cancel: false })
+    expect(at(workflow.concurrency, 'schedule', 'refs/heads/main')).toEqual({
+      group: `${name}-refs/heads/main`,
+      cancel: false,
+    })
 
     // Worker branches cancel stale proofs; ordinary feature branches never cancel on push.
-    expect(at('push', 'refs/heads/k15-topic')).toEqual({ group: `${prefix}-refs/heads/k15-topic`, cancel: true })
-    expect(at('workflow_dispatch', 'refs/heads/k15-topic')).toEqual({
-      group: `${prefix}-refs/heads/k15-topic`,
+    expect(at(workflow.concurrency, 'push', 'refs/heads/k15-topic')).toEqual({
+      group: `${name}-refs/heads/k15-topic`,
       cancel: true,
     })
-    expect(at('push', 'refs/heads/topic')).toEqual({ group: `${prefix}-refs/heads/topic`, cancel: false })
+    expect(at(workflow.concurrency, 'workflow_dispatch', 'refs/heads/k15-topic')).toEqual({
+      group: `${name}-refs/heads/k15-topic`,
+      cancel: true,
+    })
+    expect(at(workflow.concurrency, 'push', 'refs/heads/topic')).toEqual({
+      group: `${name}-refs/heads/topic`,
+      cancel: false,
+    })
 
     // Pull requests (where triggered) share a per-PR cancellable group so merge/close cancels in-flight runs.
     if (name !== 'any-host') {
-      expect(at('pull_request', 'refs/pull/7/merge', { pr: 7 })).toEqual({
-        group: `${prefix}-pr-7`,
+      expect(at(workflow.concurrency, 'pull_request', 'refs/pull/7/merge', { pr: 7 })).toEqual({
+        group: `${name}-pr-7`,
         cancel: true,
+      })
+    }
+
+    // Heavy jobs cancel superseded non-release main pushes while isolating version-bump releases.
+    for (const { job, matrix, label } of jobChecks[name]) {
+      const block = workflow.jobs[job]?.concurrency
+      expect(block, `${name}.${job} concurrency`).toBeDefined()
+      if (!block) continue
+      expect(at(block, 'push', 'refs/heads/main', { version_raised: 'false', matrix }), `${name}.${job} non-release`).toEqual({
+        group: `${label}-push-main`,
+        cancel: true,
+      })
+      expect(
+        at(block, 'push', 'refs/heads/main', { sha: 'rel1', version_raised: 'true', matrix }),
+        `${name}.${job} release`,
+      ).toEqual({
+        group: `${label}-release-rel1`,
+        cancel: false,
+      })
+      expect(at(block, 'workflow_call', 'refs/heads/main', { run_id: '777', matrix }), `${name}.${job} nightly`).toEqual({
+        group: `${label}-run-777`,
+        cancel: false,
       })
     }
   })
 }
+
+test('ci-acceptance cancels superseded non-release main runs and isolates releases and Nightly', () => {
+  const acceptance = loadWorkflow('ci-acceptance')
+  const at = (event_name: string, inputs: { full_matrix?: boolean; version_raised?: boolean }, sha = 'a1', run_id = '99') =>
+    evalConcurrency(acceptance.concurrency, {
+      workflow: 'Nightly',
+      event_name,
+      ref: 'refs/heads/main',
+      sha,
+      run_id,
+      event: {},
+      inputs,
+    })
+  expect(at('push', { full_matrix: false, version_raised: false })).toEqual({
+    group: 'ci-acceptance-push-main',
+    cancel: true,
+  })
+  expect(at('push', { full_matrix: false, version_raised: true }, 'rel1')).toEqual({
+    group: 'ci-acceptance-release-rel1',
+    cancel: false,
+  })
+  expect(at('workflow_call', { full_matrix: true, version_raised: false }, 'a1', '777')).toEqual({
+    group: 'ci-acceptance-nightly-777',
+    cancel: false,
+  })
+})
 
 const proven = [
   ['any-host', 'hosts', ['process-tools', 'vm-artifacts', 'arm64']],
@@ -214,7 +289,8 @@ const installs = [
 
 for (const [name, suite, gated] of proven) {
   const workflow = loadWorkflow(name)
-  const { changes } = workflow.jobs
+  const changes = workflow.jobs.changes
+  if (!changes) throw new Error(`Missing changes job in ${name}`)
   const flat = (text?: string) => (text ?? '').replace(/\s+/g, ' ')
 
   test(`${name} narrows worker proofs and main pushes, and runs full on Nightly/schedule/full_matrix`, () => {
@@ -286,6 +362,11 @@ for (const [name, suite, gated] of proven) {
       if (name === 'any-host' && id === 'bundle') {
         expect(needs).toEqual(['changes', 'process-tools', 'vm-artifacts'])
         expect(job.if).toBeUndefined()
+        continue
+      }
+      if (name === 'any-host-vm' && id === 'memory') {
+        expect(needs).toEqual(['changes', 'inputs'])
+        expect(flat(job.if), id).toContain("needs.inputs.outputs.runtime-available == 'true'")
         continue
       }
       expect(needs, id).not.toContain('changes')

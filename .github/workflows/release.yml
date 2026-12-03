@@ -108,9 +108,16 @@ jobs:
           else
             echo "new=true" >> "$GITHUB_OUTPUT"
           fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.version.outputs.new == 'true'
+        with:
+          path: tooling
+          persist-credentials: false
       - name: Verify a recent green Nightly full run on main
         if: steps.version.outputs.new == 'true'
-        run: python3 scripts/check-release-nightly.py --sha "${{ steps.proof.outputs.sha }}"
+        env:
+          SHA: ${{ steps.proof.outputs.sha }}
+        run: python3 tooling/scripts/check-release-nightly.py --sha "$SHA"
 
   # aarch64's programs, signatures, host bundle and image, built natively in parallel with x64.
   # The process tool and VM bundles stay x86_64's: hermitboxd on aarch64 says why those are off.
@@ -411,12 +418,17 @@ jobs:
           sh deploy/render-installer.sh dist "$version"
           du -h dist/hermitbox-*-linux-x64.tar.gz | tee -a "$GITHUB_STEP_SUMMARY"
           echo "Additional host bundle packaging: $(($(date +%s)-started)) seconds" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Stage x86_64 release artifact under one root
+        run: |
+          stage="$RUNNER_TEMP/release-x64-stage"
+          rm -rf "$stage"
+          mkdir -p "$stage/dist"
+          cp -a dist/. "$stage/dist/"
+          cp "$RUNNER_TEMP/expected-process-tools.json" "$stage/expected-process-tools.json"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-x64
-          path: |
-            dist/
-            ${{ runner.temp }}/expected-process-tools.json
+          path: ${{ runner.temp }}/release-x64-stage
           if-no-files-found: error
 
   release:

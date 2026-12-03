@@ -31,28 +31,20 @@ on:
       - '[kK][0-9]*/**'
       - '[cC][oO][dD][eE][xX]/**'
 
-# On a worker branch only its newest commit needs proving: its push cancels an older proof. On main
-# only the newest push needs testing: it cancels an older non-release push (and changed-suites diffs
-# against Any host's last green main commit), while a release push gets its own non-cancellable
-# per-SHA group so its build cache artifacts always publish. Schedule, dispatches, and workflow_call
-# (Nightly) keep groups apart from pushes.
+# On a worker branch only its newest commit needs proving: its push cancels an older proof.
+# Uses a literal `any-host-` prefix so parallel Nightly (`workflow_call`) workflows never collide
+# on `github.workflow`. Main pushes keep per-run workflow groups so `changes` inspects Cargo.toml
+# vs HEAD^1 before job-level concurrency cancels superseded non-release runs.
 concurrency:
   group: >-
-    ${{ github.workflow }}-${{
+    any-host-${{
     github.event_name == 'workflow_call' && format('call-{0}', github.run_id) ||
-    (github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-      (contains(github.event.head_commit.modified, 'Cargo.toml') ||
-       startsWith(github.event.head_commit.message, 'Release ')) &&
-      format('release-{0}', github.sha)) ||
-    (github.event_name == 'push' && github.ref == 'refs/heads/main' && 'push-main') ||
+    (github.event_name == 'push' && github.ref == 'refs/heads/main' && format('main-{0}', github.run_id)) ||
     (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
       format('dispatch-{0}', github.run_id)) ||
     github.ref }}
   cancel-in-progress: >-
-    ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-      !contains(github.event.head_commit.modified, 'Cargo.toml') &&
-      !startsWith(github.event.head_commit.message, 'Release ')) ||
-    startsWith(github.ref, 'refs/heads/k0') || startsWith(github.ref, 'refs/heads/k1') ||
+    ${{ startsWith(github.ref, 'refs/heads/k0') || startsWith(github.ref, 'refs/heads/k1') ||
     startsWith(github.ref, 'refs/heads/k2') || startsWith(github.ref, 'refs/heads/k3') ||
     startsWith(github.ref, 'refs/heads/k4') || startsWith(github.ref, 'refs/heads/k5') ||
     startsWith(github.ref, 'refs/heads/k6') || startsWith(github.ref, 'refs/heads/k7') ||
@@ -80,6 +72,7 @@ jobs:
       hosts: ${{ steps.suites.outputs.hosts || 'true' }}
       hosts_full_distros: ${{ steps.suites.outputs.hosts_full_distros || 'true' }}
       release: ${{ steps.suites.outputs.release || 'false' }}
+      version_raised: ${{ steps.suites.outputs.version_raised || 'false' }}
       changed_base: ${{ steps.suites.outputs.changed_base || '' }}
       agent_changed: ${{ steps.agent.outputs.changed || 'true' }}
       full_matrix: ${{ inputs.full_matrix || github.event_name == 'schedule' || github.event_name == 'workflow_call' }}
@@ -151,6 +144,15 @@ jobs:
     if: >-
       !cancelled() && (github.event_name != 'push' || github.ref == 'refs/heads/main') &&
       (needs.changes.outputs.hosts == 'true' || needs.changes.outputs.release == 'true')
+    concurrency:
+      group: >-
+        any-host-process-tools-${{
+        github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+          (needs.changes.outputs.version_raised == 'true' && format('release-{0}', github.sha) || 'push-main') ||
+        format('run-{0}', github.run_id) }}
+      cancel-in-progress: >-
+        ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+        needs.changes.outputs.version_raised != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:
@@ -432,6 +434,15 @@ jobs:
     if: >-
       !cancelled() && (github.event_name != 'push' || github.ref == 'refs/heads/main') &&
       (needs.changes.outputs.hosts == 'true' || needs.changes.outputs.release == 'true')
+    concurrency:
+      group: >-
+        any-host-vm-artifacts-${{
+        github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+          (needs.changes.outputs.version_raised == 'true' && format('release-{0}', github.sha) || 'push-main') ||
+        format('run-{0}', github.run_id) }}
+      cancel-in-progress: >-
+        ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+        needs.changes.outputs.version_raised != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:
@@ -531,6 +542,15 @@ jobs:
   bundle:
     name: Build and upload the host bundle
     needs: [changes, process-tools, vm-artifacts]
+    concurrency:
+      group: >-
+        any-host-bundle-${{
+        github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+          (needs.changes.outputs.version_raised == 'true' && format('release-{0}', github.sha) || 'push-main') ||
+        format('run-{0}', github.run_id) }}
+      cancel-in-progress: >-
+        ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+        needs.changes.outputs.version_raised != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 80
     permissions:
@@ -821,6 +841,15 @@ jobs:
     name: Bundle runtime acceptance, ${{ matrix.title }}
     needs: [changes, bundle]
     if: needs.changes.outputs.release != 'true'
+    concurrency:
+      group: >-
+        any-host-native-install-${{ matrix.part }}-${{
+        github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+          (needs.changes.outputs.version_raised == 'true' && format('release-{0}', github.sha) || 'push-main') ||
+        format('run-{0}', github.run_id) }}
+      cancel-in-progress: >-
+        ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+        needs.changes.outputs.version_raised != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     strategy:
@@ -884,6 +913,15 @@ jobs:
     name: Bundle runtime acceptance, installed VM
     needs: [changes, bundle, vm-artifacts]
     if: needs.changes.outputs.release != 'true'
+    concurrency:
+      group: >-
+        any-host-native-vm-${{
+        github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+          (needs.changes.outputs.version_raised == 'true' && format('release-{0}', github.sha) || 'push-main') ||
+        format('run-{0}', github.run_id) }}
+      cancel-in-progress: >-
+        ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+        needs.changes.outputs.version_raised != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: ${{ inputs.measure_hermitbox && 120 || 80 }}
     steps:
@@ -937,6 +975,15 @@ jobs:
     name: Bundle runtime acceptance, release image userland
     needs: [changes, bundle]
     if: needs.changes.outputs.release != 'true'
+    concurrency:
+      group: >-
+        any-host-native-image-${{
+        github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+          (needs.changes.outputs.version_raised == 'true' && format('release-{0}', github.sha) || 'push-main') ||
+        format('run-{0}', github.run_id) }}
+      cancel-in-progress: >-
+        ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+        needs.changes.outputs.version_raised != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -1034,6 +1081,15 @@ jobs:
     name: Ordinary user in ${{ matrix.distro }} Docker
     needs: [changes, bundle]
     if: needs.changes.outputs.release != 'true'
+    concurrency:
+      group: >-
+        any-host-containers-${{ matrix.distro }}-${{
+        github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+          (needs.changes.outputs.version_raised == 'true' && format('release-{0}', github.sha) || 'push-main') ||
+        format('run-{0}', github.run_id) }}
+      cancel-in-progress: >-
+        ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+        needs.changes.outputs.version_raised != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:
@@ -1105,6 +1161,15 @@ jobs:
     if: >-
       needs.changes.outputs.release != 'true' &&
       (needs.changes.outputs.full_matrix == 'true' || needs.changes.outputs.hosts_full_distros == 'true')
+    concurrency:
+      group: >-
+        any-host-containers-extra-${{ matrix.distro }}-${{
+        github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+          (needs.changes.outputs.version_raised == 'true' && format('release-{0}', github.sha) || 'push-main') ||
+        format('run-{0}', github.run_id) }}
+      cancel-in-progress: >-
+        ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+        needs.changes.outputs.version_raised != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:
@@ -1127,6 +1192,15 @@ jobs:
     name: Ordinary user in booted ${{ matrix.distro }}
     needs: [changes, bundle]
     if: needs.changes.outputs.release != 'true'
+    concurrency:
+      group: >-
+        any-host-booted-${{ matrix.distro }}-${{
+        github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+          (needs.changes.outputs.version_raised == 'true' && format('release-{0}', github.sha) || 'push-main') ||
+        format('run-{0}', github.run_id) }}
+      cancel-in-progress: >-
+        ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+        needs.changes.outputs.version_raised != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     strategy:
@@ -1173,6 +1247,15 @@ jobs:
     if: >-
       needs.changes.outputs.release != 'true' &&
       (needs.changes.outputs.full_matrix == 'true' || needs.changes.outputs.hosts_full_distros == 'true')
+    concurrency:
+      group: >-
+        any-host-booted-extra-${{ matrix.distro }}-${{
+        github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+          (needs.changes.outputs.version_raised == 'true' && format('release-{0}', github.sha) || 'push-main') ||
+        format('run-{0}', github.run_id) }}
+      cancel-in-progress: >-
+        ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+        needs.changes.outputs.version_raised != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     strategy:
@@ -1191,6 +1274,15 @@ jobs:
     name: User preset with rootless ${{ matrix.engine }}
     needs: [changes, bundle]
     if: needs.changes.outputs.release != 'true'
+    concurrency:
+      group: >-
+        any-host-user-engine-${{ matrix.engine }}-${{
+        github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+          (needs.changes.outputs.version_raised == 'true' && format('release-{0}', github.sha) || 'push-main') ||
+        format('run-{0}', github.run_id) }}
+      cancel-in-progress: >-
+        ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+        needs.changes.outputs.version_raised != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     strategy:
@@ -1238,6 +1330,15 @@ jobs:
     if: >-
       needs.changes.outputs.release != 'true' &&
       (needs.changes.outputs.full_matrix == 'true' || needs.changes.outputs.hosts_full_distros == 'true')
+    concurrency:
+      group: >-
+        any-host-user-engine-extra-${{ matrix.engine }}-${{
+        github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+          (needs.changes.outputs.version_raised == 'true' && format('release-{0}', github.sha) || 'push-main') ||
+        format('run-{0}', github.run_id) }}
+      cancel-in-progress: >-
+        ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+        needs.changes.outputs.version_raised != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     strategy:
@@ -1250,6 +1351,15 @@ jobs:
     name: Domainless sudo bootstrap
     needs: [changes, bundle]
     if: needs.changes.outputs.release != 'true'
+    concurrency:
+      group: >-
+        any-host-server-${{
+        github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+          (needs.changes.outputs.version_raised == 'true' && format('release-{0}', github.sha) || 'push-main') ||
+        format('run-{0}', github.run_id) }}
+      cancel-in-progress: >-
+        ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+        needs.changes.outputs.version_raised != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -1403,6 +1513,15 @@ jobs:
     if: >-
       !cancelled() && (github.event_name != 'push' || github.ref == 'refs/heads/main') &&
       needs.changes.outputs.hosts == 'true'
+    concurrency:
+      group: >-
+        any-host-arm64-${{
+        github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+          (needs.changes.outputs.version_raised == 'true' && format('release-{0}', github.sha) || 'push-main') ||
+        format('run-{0}', github.run_id) }}
+      cancel-in-progress: >-
+        ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+        needs.changes.outputs.version_raised != 'true' }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 60
     permissions:

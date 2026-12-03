@@ -35,30 +35,22 @@ on:
         type: boolean
         default: false
 
-# On main, a newer push cancels an older non-release push (and changed-suites diffs against the
-# last green main commit so cancelled commits never slip through). A release push (modifying
-# Cargo.toml or titled "Release ...") gets a unique per-SHA concurrency group with
-# cancel-in-progress: false so a later push can never cancel it and release.yml always publishes.
 # Pull requests cancel stale runs on synchronize and close; worker branches cancel stale proofs;
-# workflow_call / Nightly dispatches get their own run-scoped group.
+# Nightly (`workflow_call`) and dispatches get unique run-scoped groups with literal `ci-` prefix
+# so parallel reusable workflows never collide. Main pushes use per-run workflow groups so `changes`
+# can inspect Cargo.toml vs HEAD^1 (GitHub push payloads omit modified file lists); heavy jobs and
+# ci-acceptance.yml then cancel superseded non-release main runs while release commits never cancel.
 concurrency:
   group: >-
     ci-${{
     github.event_name == 'workflow_call' && format('call-{0}', github.run_id) ||
     github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) ||
-    (github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-      (contains(github.event.head_commit.modified, 'Cargo.toml') ||
-       startsWith(github.event.head_commit.message, 'Release ')) &&
-      format('release-{0}', github.sha)) ||
-    (github.event_name == 'push' && github.ref == 'refs/heads/main' && 'push-main') ||
+    (github.event_name == 'push' && github.ref == 'refs/heads/main' && format('main-{0}', github.run_id)) ||
     (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
       format('dispatch-{0}', github.run_id)) ||
     github.ref }}
   cancel-in-progress: >-
     ${{ github.event_name == 'pull_request' ||
-    (github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-      !contains(github.event.head_commit.modified, 'Cargo.toml') &&
-      !startsWith(github.event.head_commit.message, 'Release ')) ||
     startsWith(github.ref, 'refs/heads/k0') || startsWith(github.ref, 'refs/heads/k1') ||
     startsWith(github.ref, 'refs/heads/k2') || startsWith(github.ref, 'refs/heads/k3') ||
     startsWith(github.ref, 'refs/heads/k4') || startsWith(github.ref, 'refs/heads/k5') ||
@@ -96,6 +88,7 @@ jobs:
       coding_agents: ${{ steps.suites.outputs.coding_agents }}
       release: ${{ steps.suites.outputs.release }}
       changed_base: ${{ steps.suites.outputs.changed_base }}
+      version_raised: ${{ steps.suites.outputs.version_raised || 'false' }}
       full_matrix: ${{ inputs.full_matrix || github.event_name == 'schedule' || github.event_name == 'workflow_call' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -170,6 +163,15 @@ jobs:
     name: Format, lint, tests and structure
     needs: changes
     if: needs.changes.outputs.code == 'true' && needs.changes.outputs.scope != 'none'
+    concurrency:
+      group: >-
+        ci-test-${{
+        github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+          (needs.changes.outputs.version_raised == 'true' && format('release-{0}', github.sha) || 'push-main') ||
+        format('run-{0}', github.run_id) }}
+      cancel-in-progress: >-
+        ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+        needs.changes.outputs.version_raised != 'true' }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -347,6 +349,15 @@ jobs:
     if: >-
       needs.changes.outputs.code == 'true' && needs.changes.outputs.scope != 'none' &&
       needs.changes.outputs.rust == 'true'
+    concurrency:
+      group: >-
+        ci-host-tests-${{
+        github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+          (needs.changes.outputs.version_raised == 'true' && format('release-{0}', github.sha) || 'push-main') ||
+        format('run-{0}', github.run_id) }}
+      cancel-in-progress: >-
+        ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+        needs.changes.outputs.version_raised != 'true' }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -614,6 +625,15 @@ jobs:
       needs.changes.outputs.code == 'true' && needs.changes.outputs.scope != 'none' &&
       needs.changes.outputs.scope != 'quick' &&
       (needs.changes.outputs.gvisor == 'true' || needs.changes.outputs.full_matrix == 'true')
+    concurrency:
+      group: >-
+        ci-gvisor-${{
+        github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+          (needs.changes.outputs.version_raised == 'true' && format('release-{0}', github.sha) || 'push-main') ||
+        format('run-{0}', github.run_id) }}
+      cancel-in-progress: >-
+        ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+        needs.changes.outputs.version_raised != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:
@@ -653,6 +673,15 @@ jobs:
     if: >-
       needs.changes.outputs.code == 'true' && needs.changes.outputs.scope != 'none' &&
       needs.changes.outputs.rust == 'true'
+    concurrency:
+      group: >-
+        ci-kernels-${{ matrix.runner }}-${{
+        github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+          (needs.changes.outputs.version_raised == 'true' && format('release-{0}', github.sha) || 'push-main') ||
+        format('run-{0}', github.run_id) }}
+      cancel-in-progress: >-
+        ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+        needs.changes.outputs.version_raised != 'true' }}
     runs-on: ${{ matrix.runner }}
     permissions:
       contents: read
@@ -688,6 +717,15 @@ jobs:
     if: >-
       needs.changes.outputs.code == 'true' && needs.changes.outputs.scope != 'none' &&
       needs.changes.outputs.rust == 'true'
+    concurrency:
+      group: >-
+        ci-supply-chain-${{
+        github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+          (needs.changes.outputs.version_raised == 'true' && format('release-{0}', github.sha) || 'push-main') ||
+        format('run-{0}', github.run_id) }}
+      cancel-in-progress: >-
+        ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+        needs.changes.outputs.version_raised != 'true' }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -708,6 +746,15 @@ jobs:
     if: >-
       needs.changes.outputs.code == 'true' && needs.changes.outputs.scope != 'none' &&
       needs.changes.outputs.workspaces == 'true'
+    concurrency:
+      group: >-
+        ci-control-${{
+        github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+          (needs.changes.outputs.version_raised == 'true' && format('release-{0}', github.sha) || 'push-main') ||
+        format('run-{0}', github.run_id) }}
+      cancel-in-progress: >-
+        ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+        needs.changes.outputs.version_raised != 'true' }}
     runs-on: ubuntu-24.04
     services:
       postgres:
@@ -812,6 +859,7 @@ jobs:
       stacks: ${{ needs.changes.outputs.stacks == 'true' }}
       coding_agents: ${{ needs.changes.outputs.coding_agents == 'true' }}
       changed_base: ${{ needs.changes.outputs.changed_base }}
+      version_raised: ${{ needs.changes.outputs.version_raised == 'true' }}
     secrets: inherit
     permissions:
       contents: read

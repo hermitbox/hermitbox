@@ -26,22 +26,15 @@ on:
 
 concurrency:
   group: >-
-    ${{ github.workflow }}-${{
+    engines-${{
     github.event_name == 'workflow_call' && format('call-{0}', github.run_id) ||
     github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) ||
-    (github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-      (contains(github.event.head_commit.modified, 'Cargo.toml') ||
-       startsWith(github.event.head_commit.message, 'Release ')) &&
-      format('release-{0}', github.sha)) ||
-    (github.event_name == 'push' && github.ref == 'refs/heads/main' && 'push-main') ||
+    (github.event_name == 'push' && github.ref == 'refs/heads/main' && format('main-{0}', github.run_id)) ||
     (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
       format('dispatch-{0}', github.run_id)) ||
     github.ref }}
   cancel-in-progress: >-
     ${{ github.event_name == 'pull_request' ||
-    (github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-      !contains(github.event.head_commit.modified, 'Cargo.toml') &&
-      !startsWith(github.event.head_commit.message, 'Release ')) ||
     startsWith(github.ref, 'refs/heads/k0') || startsWith(github.ref, 'refs/heads/k1') ||
     startsWith(github.ref, 'refs/heads/k2') || startsWith(github.ref, 'refs/heads/k3') ||
     startsWith(github.ref, 'refs/heads/k4') || startsWith(github.ref, 'refs/heads/k5') ||
@@ -71,6 +64,7 @@ jobs:
       actions: read
     outputs:
       engines: ${{ steps.filter.outputs.engines || steps.suites.outputs.engines || 'true' }}
+      version_raised: ${{ steps.suites.outputs.version_raised || 'false' }}
     steps:
       - name: Whether this run proves a worker branch, or is a push to main
         id: scope
@@ -128,6 +122,15 @@ jobs:
   engine:
     name: Rootless ${{ matrix.engine }}
     needs: changes
+    concurrency:
+      group: >-
+        engines-${{ matrix.engine }}-${{
+        github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+          (needs.changes.outputs.version_raised == 'true' && format('release-{0}', github.sha) || 'push-main') ||
+        format('run-{0}', github.run_id) }}
+      cancel-in-progress: >-
+        ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+        needs.changes.outputs.version_raised != 'true' }}
     # Same-repository PRs defer rootless engine acceptance to main (or manual branch dispatch);
     # fork PRs run it when engine files change.
     if: >-

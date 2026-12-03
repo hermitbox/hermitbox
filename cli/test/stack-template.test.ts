@@ -21,7 +21,7 @@ test('the release image stages each embedded Next.js project file before compili
   )
   const stage = dockerfile
     .split(/^FROM .* AS javascript$/m)[1]
-    ?.split(/^RUN bun install/m)[0]
+    ?.split(/^RUN bun run release:build/m)[0]
   if (!stage) throw new Error('Missing release JavaScript build stage')
   const copies = [...stage.matchAll(/^COPY (\S+) (\S+)$/gm)]
   const files = builtinTemplate('nextjs')?.files

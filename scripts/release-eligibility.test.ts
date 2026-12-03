@@ -274,7 +274,14 @@ test('npm publishes local paths, never a name it could read as a GitHub reposito
 })
 
 test('arm64 and x64 build in parallel, reuse R2 build cache, and version requires a recent green Nightly', () => {
-  expect(jobs.version.steps.some((step) => step.run?.includes('scripts/check-release-nightly.py'))).toBe(true)
+  expect(jobs.version.steps.filter(checkout).at(1)?.with).toEqual({
+    path: 'tooling',
+    'persist-credentials': false,
+  })
+  const nightlyCheck = jobs.version.steps.find((step) =>
+    step.run?.includes('tooling/scripts/check-release-nightly.py --sha "$SHA"'),
+  )
+  expect(nightlyCheck).toBeDefined()
   expect([jobs.arm64.needs].flat()).toEqual(['version'])
   expect([jobs.x64.needs].flat()).toEqual(['version'])
   expect([jobs.release.needs].flat().sort()).toEqual(['arm64', 'version', 'x64'])
@@ -282,6 +289,9 @@ test('arm64 and x64 build in parallel, reuse R2 build cache, and version require
   const releaseRuns = jobs.release.steps.map((step) => step.run ?? '').join('\n')
   expect(x64Runs).toContain('scripts/build-artifact-cache.py fetch process-tools')
   expect(x64Runs).toContain('scripts/build-artifact-cache.py fetch vm-artifacts')
+  expect(x64Runs).toContain('stage="$RUNNER_TEMP/release-x64-stage"')
+  const x64Upload = jobs.x64.steps.find((step) => step.uses?.startsWith('actions/upload-artifact@'))
+  expect((x64Upload?.with as { path?: string } | undefined)?.path).toBe('${{ runner.temp }}/release-x64-stage')
   expect(releaseRuns).toContain('scripts/build-artifact-cache.py fetch process-tools')
   expect(releaseRuns).toContain('scripts/build-artifact-cache.py fetch vm-artifacts')
 })

@@ -8,9 +8,18 @@
  */
 import { expect, test } from 'bun:test'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { STATUS_CODES } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { StatusCodes } from 'http-status-codes'
+
+function httpStatus(reason: string): number {
+  const entry = Object.entries(STATUS_CODES).find(([, text]) => text === reason)
+  if (!entry) throw new Error(`Unknown HTTP status: ${reason}`)
+  return Number(entry[0])
+}
+const HTTP_UNAUTHORIZED = httpStatus('Unauthorized')
+const HTTP_NOT_FOUND = httpStatus('Not Found')
+const HTTP_SERVICE_UNAVAILABLE = httpStatus('Service Unavailable')
 
 const script = join(
   import.meta.dir,
@@ -52,24 +61,24 @@ async function runSession(
       if (url.pathname === '/oidc') {
         oidcCalls += 1
         if (request.headers.get('Authorization') !== 'bearer req-secret') {
-          return new Response(null, { status: StatusCodes.UNAUTHORIZED })
+          return new Response(null, { status: HTTP_UNAUTHORIZED })
         }
         return Response.json({ value: 'oidc-jwt-fixture' })
       }
       if (url.pathname === '/token' && request.method === 'POST') {
         tokenCalls += 1
         if (options.failToken) {
-          return new Response(null, { status: StatusCodes.SERVICE_UNAVAILABLE })
+          return new Response(null, { status: HTTP_SERVICE_UNAVAILABLE })
         }
         if (request.headers.get('Authorization') !== 'Bearer oidc-jwt-fixture') {
-          return new Response(null, { status: StatusCodes.UNAUTHORIZED })
+          return new Response(null, { status: HTTP_UNAUTHORIZED })
         }
         return Response.json({
           token: 'session-jwt-fixture',
           expiresAt: '2026-12-03T16:00:00.000Z',
         })
       }
-      return new Response(null, { status: StatusCodes.NOT_FOUND })
+      return new Response(null, { status: HTTP_NOT_FOUND })
     },
   })
 

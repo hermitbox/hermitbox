@@ -30,6 +30,19 @@ on:
       changed_base:
         type: string
         default: ''
+      version_raised:
+        type: boolean
+        default: false
+
+concurrency:
+  group: >-
+    ci-acceptance-${{
+    inputs.full_matrix && format('nightly-{0}', github.run_id) ||
+    (github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      (inputs.version_raised && format('release-{0}', github.sha) || 'push-main')) ||
+    format('run-{0}', github.run_id) }}
+  cancel-in-progress: >-
+    ${{ !inputs.full_matrix && github.event_name == 'push' && github.ref == 'refs/heads/main' && !inputs.version_raised }}
 
 permissions:
   contents: read
@@ -210,8 +223,6 @@ jobs:
               sleep "$wait"
             done
           done
-          printf 'FROM scratch\n' > "$RUNNER_TEMP/empty.Dockerfile"
-          docker build -q -t alpine:hermitbox-empty -f "$RUNNER_TEMP/empty.Dockerfile" "$RUNNER_TEMP"
           printf 'FROM mirror.gcr.io/library/alpine:3.22\nRUN apk add --no-cache openssl busybox-extras ca-certificates git curl\n' > "$RUNNER_TEMP/tls.Dockerfile"
           docker build -q -t alpine:hermitbox-tls -f "$RUNNER_TEMP/tls.Dockerfile" "$RUNNER_TEMP"
           python3 -m unittest discover -s templates/native-tools -p '*_test.py'
@@ -223,8 +234,10 @@ jobs:
           docker build -q -t alpine:hermitbox-python-interpreter templates/python-interpreter
           docker build -q -t alpine:hermitbox-node-interpreter templates/node-interpreter
           mkdir -p "$RUNNER_TEMP/ci-template-images"
+          # alpine:hermitbox-empty (FROM scratch) has zero layers so docker save rejects it;
+          # consumers build that one-line scratch image locally.
           docker save \
-            alpine:hermitbox-empty alpine:hermitbox-tls \
+            alpine:hermitbox-tls \
             alpine:hermitbox-native-tools alpine:hermitbox-desktop alpine:hermitbox-rclone-tools \
             alpine:hermitbox-browser alpine:hermitbox-python-interpreter alpine:hermitbox-node-interpreter \
             | zstd -T0 -1 -q -o "$RUNNER_TEMP/ci-template-images/template-images.tar.zst"

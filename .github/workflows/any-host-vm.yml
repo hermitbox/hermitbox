@@ -37,22 +37,15 @@ on:
 
 concurrency:
   group: >-
-    ${{ github.workflow }}-${{
+    any-host-vm-${{
     github.event_name == 'workflow_call' && format('call-{0}', github.run_id) ||
     github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) ||
-    (github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-      (contains(github.event.head_commit.modified, 'Cargo.toml') ||
-       startsWith(github.event.head_commit.message, 'Release ')) &&
-      format('release-{0}', github.sha)) ||
-    (github.event_name == 'push' && github.ref == 'refs/heads/main' && 'push-main') ||
+    (github.event_name == 'push' && github.ref == 'refs/heads/main' && format('main-{0}', github.run_id)) ||
     (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
       format('dispatch-{0}', github.run_id)) ||
     github.ref }}
   cancel-in-progress: >-
     ${{ github.event_name == 'pull_request' ||
-    (github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-      !contains(github.event.head_commit.modified, 'Cargo.toml') &&
-      !startsWith(github.event.head_commit.message, 'Release ')) ||
     startsWith(github.ref, 'refs/heads/k0') || startsWith(github.ref, 'refs/heads/k1') ||
     startsWith(github.ref, 'refs/heads/k2') || startsWith(github.ref, 'refs/heads/k3') ||
     startsWith(github.ref, 'refs/heads/k4') || startsWith(github.ref, 'refs/heads/k5') ||
@@ -83,6 +76,7 @@ jobs:
       actions: read
     outputs:
       vm: ${{ steps.filter.outputs.vm || steps.suites.outputs.vm || 'true' }}
+      version_raised: ${{ steps.suites.outputs.version_raised || 'false' }}
       full_matrix: ${{ inputs.full_matrix || github.event_name == 'schedule' || github.event_name == 'workflow_call' }}
       spike_samples: ${{ (inputs.full_matrix || inputs.measure_hermitbox || github.event_name == 'schedule' || github.event_name == 'workflow_call') && '30' || '1' }}
     steps:
@@ -140,6 +134,15 @@ jobs:
   inputs:
     name: Published kernel and network spikes
     needs: changes
+    concurrency:
+      group: >-
+        any-host-vm-inputs-${{
+        github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+          (needs.changes.outputs.version_raised == 'true' && format('release-{0}', github.sha) || 'push-main') ||
+        format('run-{0}', github.run_id) }}
+      cancel-in-progress: >-
+        ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+        needs.changes.outputs.version_raised != 'true' }}
     outputs:
       runtime-available: ${{ steps.vm-bundle.outcome == 'success' && steps.vm-inventory-upload.outcome == 'success' }}
     # Same-repository PRs defer heavy KVM acceptance to main (or manual branch dispatch); fork PRs
@@ -533,9 +536,18 @@ jobs:
   # Memory sleep and forks with memory, on their own runner so neither job nears its time limit.
   memory:
     name: VM memory sleep and forks with memory
-    needs: inputs
+    needs: [changes, inputs]
     # Independent acceptance failures still allow memory tests of an available runtime.
     if: ${{ !cancelled() && needs.inputs.outputs.runtime-available == 'true' }}
+    concurrency:
+      group: >-
+        any-host-vm-memory-${{
+        github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+          (needs.changes.outputs.version_raised == 'true' && format('release-{0}', github.sha) || 'push-main') ||
+        format('run-{0}', github.run_id) }}
+      cancel-in-progress: >-
+        ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+        needs.changes.outputs.version_raised != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
