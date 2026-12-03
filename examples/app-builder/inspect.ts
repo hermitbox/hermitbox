@@ -111,6 +111,23 @@ function git(cwd: string, ...args: string[]) {
   return done.stdout.trim()
 }
 
+/** Why `remote` can't take an export, or nothing when it can. Only a network remote, `https://`,
+ * `ssh://` or `user@host:path`: a path on this machine would run that repository's hooks here, and
+ * the project's own files, which the agent wrote, could be that repository. */
+export function remoteRefusal(remote: string) {
+  if (remote.startsWith('-')) return 'A remote is a URL, not an option'
+  if (/^[\w.-]+@[\w.-]+:[^/-]/.test(remote)) return undefined
+  let url: URL
+  try {
+    url = new URL(remote)
+  } catch {
+    return 'Give the remote as an https:// or ssh:// URL, or user@host:path'
+  }
+  if (!['https:', 'ssh:'].includes(url.protocol) || !url.hostname)
+    return 'Only an https:// or ssh:// remote takes an export'
+  return undefined
+}
+
 /** The project's files as a git repository on this machine: one commit with every request in its
  * message, pushed to `remote` when one is given (with this machine's own git credentials), and
  * written as a bundle either way. */
@@ -119,6 +136,8 @@ export async function exportGit(
   project: Project,
   remote?: string,
 ) {
+  const refused = remote === undefined ? undefined : remoteRefusal(remote)
+  if (refused) throw new Error(refused)
   await box.files.mkdir('.app-builder')
   const tar = await box.run([
     'tar',
@@ -174,7 +193,22 @@ export async function exportGit(
     '-m',
     message,
   )
-  if (remote) git(repository, 'push', '-q', remote, 'main')
+  if (remote) {
+    // Checked above; git refuses any other transport too, a local path's above all.
+    git(
+      repository,
+      '-c',
+      'protocol.allow=never',
+      '-c',
+      'protocol.https.allow=always',
+      '-c',
+      'protocol.ssh.allow=always',
+      'push',
+      '-q',
+      remote,
+      'main',
+    )
+  }
   const bundle = join(directory, 'project.bundle')
   git(repository, 'bundle', 'create', '-q', bundle, 'HEAD', 'main')
   return {

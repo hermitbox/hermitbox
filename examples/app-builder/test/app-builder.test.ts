@@ -16,7 +16,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Sandbox } from 'hermitbox'
 import { agentTurn, chooseAgent, readStep } from '../agents.ts'
-import { exportGit } from '../inspect.ts'
+import { exportGit, remoteRefusal } from '../inspect.ts'
 import type { Project } from '../project.ts'
 import { Store } from '../store.ts'
 
@@ -185,4 +185,24 @@ test("the export leaves the sandbox's git, packages and hooks behind, and refuse
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
+})
+
+test('an export pushes only to a network remote', () => {
+  for (const remote of [
+    'https://example.com/owner/app.git',
+    'ssh://git@example.com/owner/app.git',
+    'git@example.com:owner/app.git',
+  ])
+    expect(remoteRefusal(remote), remote).toBeUndefined()
+  for (const remote of [
+    'main',
+    './main',
+    '/srv/repo',
+    'file:///srv/repo',
+    'ext::sh -c id',
+    '--upload-pack=id',
+    'http://example.com/app.git',
+    'git@example.com:-oProxyCommand=id',
+  ])
+    expect(remoteRefusal(remote), remote).toBeString()
 })

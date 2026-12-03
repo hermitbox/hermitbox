@@ -20,7 +20,8 @@ example of an app built on Hermitbox's public SDK alone, and it shows:
   host, its neighbours or private networks. The Isolation tab tries them from inside the sandbox
   and shows what the sandbox guarantees. A host that can't give it refuses by name, and the app is
   made without it and says so on the page.
-- **Export** to a git repository: a bundle to clone, or a push to a remote of yours.
+- **Export** to a git repository: a bundle to clone, or a push to a remote of yours (`https://`,
+  `ssh://` or `user@host:path`; never a path on the machine it runs on).
 - **Many people at once.** Each person names themselves on the page; their apps are their own,
   built side by side on one host.
 

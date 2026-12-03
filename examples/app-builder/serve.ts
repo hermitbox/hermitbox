@@ -13,7 +13,14 @@ import { type Duration, Hermitbox, HermitboxError } from 'hermitbox'
 import { StatusCodes } from 'http-status-codes'
 import { type AgentName, chooseAgent } from './agents.ts'
 import { hosting, refuseUnsigned } from './hosting.ts'
-import { database, exportGit, live, reachability, status } from './inspect.ts'
+import {
+  database,
+  exportGit,
+  live,
+  reachability,
+  remoteRefusal,
+  status,
+} from './inspect.ts'
 import { Builder, type Event } from './project.ts'
 
 const PAGE = ['index.html', 'app.js', 'style.css']
@@ -213,6 +220,10 @@ export function startAppBuilder(options: AppBuilderOptions = {}) {
     if (verb === 'reach')
       return answer(await reachability(await builder.awake(project)))
     if (verb === 'export' && post) {
+      const refused =
+        typeof remote === 'string' && remote ? remoteRefusal(remote) : undefined
+      if (refused)
+        return answer({ error: { message: refused } }, StatusCodes.BAD_REQUEST)
       const done = await exportGit(
         await builder.awake(project),
         project,
