@@ -10,6 +10,7 @@ import {
   retainBundle,
   stageBundle,
 } from './bundle-install.ts'
+import { streamProgress } from './progress.ts'
 import { flags } from './sandbox.ts'
 import {
   activateCli,
@@ -245,6 +246,7 @@ export async function upLocal(
       startUnit = unit.enabled
     }
     writeInstallation(record)
+    streamProgress().note('Starting Hermitbox')
     if (startUnit) {
       // The unit invokes runInstalled, which acquires its own lifecycle lock.
       unlock()

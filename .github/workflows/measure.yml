@@ -255,10 +255,8 @@ jobs:
           bun control/tools/server-sign.ts dist "$RUNNER_TEMP/preview.key" x64
           rm "$RUNNER_TEMP/preview.key"
           (cd dist && sha256sum -- * > SHA256SUMS)
-          docker pull -q mirror.gcr.io/library/alpine:3.22
-          docker tag mirror.gcr.io/library/alpine:3.22 alpine:3.22
-          docker pull -q mirror.gcr.io/library/node:22
-          docker tag mirror.gcr.io/library/node:22 node:22
+          sh scripts/pull-library-image.sh alpine:3.22
+          sh scripts/pull-library-image.sh node:22
           python3 -m http.server 9876 --bind 127.0.0.1 --directory dist > "$RUNNER_TEMP/artifact-server.log" 2>&1 &
           printf 'Defaults env_keep += "HERMITBOX_RELEASE_BASE_URL"\n' | sudo tee /etc/sudoers.d/hermitbox-ci-artifacts >/dev/null
       - name: One-command quickstart and repeat install

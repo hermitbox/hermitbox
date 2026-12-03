@@ -187,6 +187,7 @@ jobs:
       - name: Check CI and helper scripts
         run: |
           python3 scripts/check-host-image-pull-test.py
+          sh scripts/pull-library-image-test.sh
           python3 scripts/check-release-image-save-test.py
           python3 scripts/check-celld-asset-test.py
           python3 scripts/check-bpf-toolchain-test.py
@@ -367,6 +368,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # Report native journal prerequisites before compilation; unsupported hosts stay unknown.
       - name: Native journal host metadata
         continue-on-error: true
         run: |
