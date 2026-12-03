@@ -3,15 +3,14 @@
 # The installed server preset's hermitboxd, as its own unit (deploy/hermitboxd.service) runs it, proved
 # kernel network policy for process sandboxes at its current start: every program loaded,
 # attached to a cgroup below the unit's, a process moved in, and all of it removed again. Read
-# from that process's own journal line. The preset's control plane requires private-network,
-# private-pids, memory-limit and cpu-limit of every sandbox; the process tier gives the limits
-# and private-pids here but not private-network, so no process sandbox is placed through it
-# here; CI runs the policy suite under the unit's settings ("Kernel network policy under the
-# installed root unit"). Changes nothing.
+# from that process's own journal line. Offline process sandboxes may also run on the server
+# preset and log "kernel network policy detached" on teardown, so match the startup probe event
+# itself. CI also runs the full policy suite under the unit's settings ("Kernel network policy
+# under the installed root unit"). Changes nothing.
 set -eu
 pid=$(systemctl show hermitboxd --property=MainPID --value)
 test "$pid" -gt 0
-line=$(sudo journalctl "_PID=$pid" _SYSTEMD_UNIT=hermitboxd.service --no-pager --output=cat | grep 'kernel network policy' | tail -n 1)
+line=$(sudo journalctl "_PID=$pid" _SYSTEMD_UNIT=hermitboxd.service --no-pager --output=cat | grep -E '"message":"kernel network policy"|kernel network policy[[:space:]]+on=' | tail -n 1)
 echo "$line"
 case $line in
   *'"on":true'* | *'on=true'*) echo 'root_installed_kernel_network_policy=on' ;;
