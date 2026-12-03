@@ -54,13 +54,13 @@ export const POLICY: Policy = {
 export const CACHE_POLICY: Policy = {
   ...POLICY,
   repository: ['hermitbox/hermitbox', 'hermitbox/desktop'],
-  events: ['push', 'workflow_dispatch', 'schedule'],
+  events: ['push', 'workflow_dispatch', 'schedule', 'workflow_run'],
 }
 
 /** Trusted main runs of hermitbox/hermitbox that may publish content-addressed build outputs. */
 export const BUILDS_POLICY: Policy = {
   ...POLICY,
-  events: ['push', 'workflow_dispatch', 'schedule'],
+  events: ['push', 'workflow_dispatch', 'schedule', 'workflow_run'],
 }
 
 /** Keys are fetched again after this long, or sooner for a key id not yet seen. */
