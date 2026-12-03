@@ -17,7 +17,9 @@ import { decodeHandle } from './handle.ts'
 import { agentSchema } from './node-contract.ts'
 import { SandboxError, type Sandboxes, type SandboxRow } from './sandboxes.ts'
 import { one, rows } from './sql.ts'
-export const SSH_HOST_KEY_PATTERN = /^ecdsa-sha2-nistp384 [A-Za-z0-9+/=]+$/
+import { SSH_HOST_KEY_PATTERN } from './ssh-policy.ts'
+
+export { SSH_HOST_KEY_PATTERN }
 
 export const sshRequest = z.object({ id: z.uuid() }).strict()
 export const sshAddress = z.object({

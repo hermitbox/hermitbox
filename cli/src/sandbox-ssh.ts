@@ -8,15 +8,14 @@ import { join } from 'node:path'
 import { setTimeout as pause } from 'node:timers/promises'
 import type { Hermitbox } from 'hermitbox'
 import { SECOND_MS } from '../../control/src/durations.ts'
-import { SSH_HOST_KEY_PATTERN } from '../../control/src/native-ssh.ts'
+import {
+  SSH_HOST_KEY_PATTERN,
+  SSH_KEY_ALGORITHM,
+  SSH_PQ_KEX_ALGORITHMS,
+} from '../../control/src/ssh-policy.ts'
 import { bundleBinary } from '../../deploy/local-layout.ts'
 
-export const SSH_KEY_ALGORITHM = 'ecdsa-sha2-nistp384'
-export const SSH_PQ_KEX_ALGORITHMS = [
-  'mlkem768x25519-sha256',
-  'sntrup761x25519-sha512',
-  'sntrup761x25519-sha512@openssh.com',
-] as const
+export { SSH_KEY_ALGORITHM, SSH_PQ_KEX_ALGORITHMS }
 
 export function selectPqKex(supported: readonly string[]): string {
   const available = new Set(supported.map((entry) => entry.trim()))
