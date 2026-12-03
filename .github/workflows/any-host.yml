@@ -1089,8 +1089,7 @@ jobs:
       - name: Install with sudo, run hello through aliases and repeat
         run: |
           umask 077
-          docker pull -q mirror.gcr.io/library/alpine:3.22
-          docker tag mirror.gcr.io/library/alpine:3.22 alpine:3.22
+          sh scripts/pull-library-image.sh alpine:3.22
           python3 -m http.server 9876 --bind 127.0.0.1 --directory server-artifacts > "$RUNNER_TEMP/artifact-server.log" 2>&1 &
           printf 'Defaults env_keep += "HERMITBOX_RELEASE_BASE_URL"\n' | sudo tee /etc/sudoers.d/hermitbox-ci-artifacts >/dev/null
           export HERMITBOX_RELEASE_BASE_URL=http://127.0.0.1:9876
