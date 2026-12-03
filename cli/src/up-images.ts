@@ -8,6 +8,10 @@ import { existsSync, readFileSync } from 'node:fs'
 import codingImages from '../../templates/coding-agents/images.json'
 import nativeImages from '../../templates/stacks/native/images.json'
 import vmImages from '../../templates/vm-tools/image-inputs.json'
+import {
+  BUILTIN_IMAGE_REPOSITORY,
+  BUILTIN_TEMPLATES,
+} from './builtin-template.ts'
 import { writeChanged } from './up-files.ts'
 
 /** The node configuration `hermitboxd join` writes, and where the preset records the default it gave. */
@@ -15,13 +19,15 @@ const NODE_CONFIG = '/etc/hermitboxd/hermitboxd.toml'
 const DEFAULTS_RECORD = '/etc/hermitbox/node-images.json'
 const ALLOWED_LINE = /^allowed_images = .*$/m
 
-/** The alpine and node prefixes, and, when the install carries the release's VM descriptor,
- * exactly the images that VM bundle is proven with, each by its full digest reference, which
- * admits that digest and no other. */
+/** The alpine and node prefixes, the release's built-in template images (`template create
+ * python-interpreter`, `browser`, …) by their repositories, and, when the install carries the
+ * release's VM descriptor, exactly the images that VM bundle is proven with, each by its full
+ * digest reference, which admits that digest and no other. */
 export function defaultAllowedImages(vmDescriptor: boolean) {
   return [
     'alpine:',
     'node:',
+    ...BUILTIN_TEMPLATES.map((name) => `${BUILTIN_IMAGE_REPOSITORY}${name}:`),
     ...Object.values(codingImages),
     ...Object.values(nativeImages),
     ...(vmDescriptor ? vmImages.map((image) => image.reference) : []),

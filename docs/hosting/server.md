@@ -74,7 +74,8 @@ automatically. Other distributions need Docker and nftables installed first, and
 names them before it provisions anything.
 
 Without an `--allow-image` list of your own, the node admits `alpine:` and `node:` images, the
-pinned coding-agent and language-stack images, and the images the VM bundle is proven with. See
+release's built-in template images (`ghcr.io/hermitbox/hermitbox-<name>:`), the pinned
+coding-agent and language-stack images, and the images the VM bundle is proven with. See
 [virtual machines](../guides/virtual-machines.md) for the VM tier's host requirements.
 
 The API is at `https://sandboxes.example.com` with an automatically renewed certificate.

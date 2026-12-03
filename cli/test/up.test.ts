@@ -15,6 +15,7 @@ import { join } from 'node:path'
 import { MINUTE_MS, SECOND_MS } from '../../control/src/durations.ts'
 import gvisor from '../../deploy/gvisor.json'
 import vmImages from '../../templates/vm-tools/image-inputs.json'
+import { BUILTIN_TEMPLATES } from '../src/builtin-template.ts'
 import * as joining from '../src/join.ts'
 import { runInstallCommand, up } from '../src/up.ts'
 import { FLEET_HERMITBOXD_BIN, installBinary } from '../src/up-assets.ts'
@@ -332,9 +333,17 @@ test('installing identical binary bytes retains the inode and signature copies p
 test('a server install admits the VM bundle images by digest only with its descriptor', () => {
   const base = defaultAllowedImages(false)
   expect(base.slice(0, 2)).toEqual(['alpine:', 'node:'])
-  expect(base.slice(2).every((ref) => /@sha256:[a-f0-9]{64}$/.test(ref))).toBe(
-    true,
+  // The release's own built-in template images, by repository: they are built with the release,
+  // after the CLI, so no digest can be pinned for them.
+  const builtin = base.slice(2, 2 + BUILTIN_TEMPLATES.length)
+  expect(builtin).toEqual(
+    BUILTIN_TEMPLATES.map((name) => `ghcr.io/hermitbox/hermitbox-${name}:`),
   )
+  expect(
+    base
+      .slice(2 + BUILTIN_TEMPLATES.length)
+      .every((ref) => /@sha256:[a-f0-9]{64}$/.test(ref)),
+  ).toBe(true)
   const pinned = defaultAllowedImages(true).slice(base.length)
   expect(pinned).toEqual(vmImages.map((image) => image.reference))
   for (const reference of pinned)

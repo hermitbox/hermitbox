@@ -7,6 +7,8 @@ import { TOOL_DEFAULTS } from '../../sdk/typescript/src/generated/tools.ts'
 
 import { builtinProject } from '../../templates/stacks/projects.ts'
 
+/** Where each built-in template's released image lives: this prefix, its name, then the version. */
+export const BUILTIN_IMAGE_REPOSITORY = 'ghcr.io/hermitbox/hermitbox-'
 /** Released tool images that `template create` turns into templates by name. */
 export const TOOL_TEMPLATES = ['desktop', 'browser', 'tools'] as const
 /** Released interpreter images, by template name, with the kernel each prestarts. */
@@ -31,7 +33,7 @@ export function builtinTemplate(
   if ((TOOL_TEMPLATES as readonly string[]).includes(name))
     return {
       name,
-      from: image ?? `ghcr.io/hermitbox/hermitbox-${name}:${HERMITBOX_VERSION}`,
+      from: image ?? `${BUILTIN_IMAGE_REPOSITORY}${name}:${HERMITBOX_VERSION}`,
       isolation: 'container',
       sparePorts: 3,
       env: { [TOOL_DEFAULTS.kindEnv]: name },
@@ -55,7 +57,7 @@ export function builtinTemplate(
   if (!language) return
   return {
     name,
-    from: image ?? `ghcr.io/hermitbox/hermitbox-${name}:${HERMITBOX_VERSION}`,
+    from: image ?? `${BUILTIN_IMAGE_REPOSITORY}${name}:${HERMITBOX_VERSION}`,
     isolation: 'container',
     env: { [KERNEL_DEFAULTS.prestartEnv]: language },
     ready:
