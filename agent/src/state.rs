@@ -10,7 +10,7 @@ use std::io::{self, Read};
 
 pub const PORTS_PATH: &str = ".hermitbox-agent/ports.json";
 pub const ACTIVITY_PATH: &str = ".hermitbox-agent/activity.json";
-const MAX_CHECKPOINT_BYTES: u64 = 8192;
+const MAX_CHECKPOINT_BYTES: u64 = 16 * 1024;
 // A revision is carried through JSON clients whose numeric mantissa is IEEE 754 binary64.
 pub const MAX_REVISION: u64 = (1_u64 << f64::MANTISSA_DIGITS) - 1;
 

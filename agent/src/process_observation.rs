@@ -5,6 +5,7 @@ use crate::auth::{self, SigningKey};
 use serde::{Deserialize, Serialize};
 
 pub const NONCE_HEADER: &str = "x-hermitbox-process-nonce";
+pub const MAX_RESPONSE_BYTES: usize = 16 * 1024;
 const MAX_NONCE_BYTES: usize = 64;
 const CONTEXT: &str = "hermitbox process observation v1";
 
@@ -79,6 +80,8 @@ mod tests {
             ipc_scoped: true,
         };
         let proof = sign(&key, observation);
+        let serialized = serde_json::to_vec(&proof).unwrap();
+        assert!(serialized.len() > 4096 && serialized.len() < MAX_RESPONSE_BYTES);
         let verify_here = |proof: &Proof, nonce, sandbox, epoch, pid| {
             verify(proof, &key.public_key(), nonce, sandbox, epoch, pid)
         };
