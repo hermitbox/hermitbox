@@ -142,7 +142,8 @@ too, the release included.
   (below). A red run on main is fixed first: nothing else lands until main is green again, and a
   release waits for it. Main's ruleset requires only the title check. Worker branch names start
   with `k` followed by a digit or with `codex/`, ignoring case. A push to one runs CI's quick jobs,
-  and Any host, VM experiments and Rootless engines skip every job. CI checks only the title and
+  and Any host, VM experiments and Rootless engines skip every job. A push to any other branch
+  but main runs no CI: its pull request tests it. CI checks only the title and
   body on a worker pull request from this repository, and uses full scope for fork pull requests.
   Anyone who wants an answer before merging can still dispatch the four on a branch
   (`gh workflow run <file> --ref <branch>`): each runs what the branch's changes reach (below),
