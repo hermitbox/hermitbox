@@ -26,6 +26,8 @@ export type Lifecycle = 'active' | 'draining' | 'lost' | 'retired'
 export interface PlacementRequest {
   require?: readonly import('./guarantees.ts').Guarantee[]
   isolation?: import('./isolation.ts').Isolation
+  /** A process sandbox with network none: on a namespaced node it starts in a network of its own. */
+  ownNetwork?: boolean
   memoryMb: number
   /** An originally named container memory ceiling, independent of its admission reservation. */
   memoryLimit?: boolean
@@ -223,9 +225,15 @@ function tierRefusal(tier: Isolation, offered: readonly Isolation[]): string {
 
 /** The guarantees `request` needs that `node`'s tier for it doesn't announce. */
 function missingOn(node: NodeView, request: PlacementRequest): Guarantee[] {
+  const tier = request.isolation ?? 'container'
+  const offered = tierGuarantees(node.features, tier)
+  // A process node announces no private network for the tier: each copy reports its own, and the
+  // node starts one with network none in a network namespace of its own wherever it gives
+  // process sandboxes their own namespaces (which its private PIDs announce).
+  if (tier === 'process' && request.ownNetwork && offered['private-pids'])
+    offered['private-network'] = true
   return enforcementRequirements(request, node.features).filter(
-    (name) =>
-      !tierGuarantees(node.features, request.isolation ?? 'container')[name],
+    (name) => !offered[name],
   )
 }
 

@@ -549,3 +549,32 @@ test('native tool placement selects only the tier with observed tool support', (
     selectNode(request({ isolation: 'container', needs }), [eligible]).node,
   ).toBeNull()
 })
+
+test('a process sandbox with network none has its own network on a namespaced node', () => {
+  const server = (features: string[]) =>
+    node('server', {
+      features: [
+        'placement-epochs',
+        'tier-container',
+        'tier-process',
+        ...features,
+      ],
+    })
+  const namespaced = server(['tier-process:private-pids'])
+  const plain = server([])
+  const own = request({
+    isolation: 'process',
+    require: ['private-network'],
+    ownNetwork: true,
+  })
+  expect(selectNode(own, [namespaced]).node?.id).toBe('server')
+  // Without namespaces, or with the internet, a process sandbox shares the host's network.
+  expect(selectNode(own, [plain]).node).toBeNull()
+  expect(
+    selectNode({ ...own, ownNetwork: undefined }, [namespaced]).node,
+  ).toBeNull()
+  // The container tier is unchanged: it never takes a private network from the request.
+  expect(
+    selectNode({ ...own, isolation: 'container' }, [plain]).node,
+  ).toBeNull()
+})

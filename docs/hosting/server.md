@@ -56,7 +56,9 @@ hermitbox doctor
 | Kernel network policy | Per-sandbox cgroup programs for process sandboxes: `host-firewall`, hostname egress and address rules |
 | HTTPS | A certificate for the domain from ACME, renewed by the `hermitbox-api-tls` unit |
 
-The node serves every tier its host permits, so process and Wasm sandboxes run beside these.
+Process sandboxes run beside these with network `none` (`--isolation process --network none`), in
+network, PID and user namespaces of their own. The Wasm tier is off on a server: it gives no
+private network, PIDs or limits, which the preset requires of every sandbox.
 The preset requires `private-network` of every sandbox, which a process sandbox has only with
 network `none`, so a sandbox that names no image or tier runs on a container from a pinned Debian
 image with Python.

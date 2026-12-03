@@ -116,6 +116,9 @@ export class NodeChoice {
     return {
       require: spec.require,
       isolation: spec.isolation,
+      ...(spec.isolation === 'process' && spec.network === 'none'
+        ? { ownNetwork: true }
+        : {}),
       memoryMb: spec.resources.memoryMb,
       memoryLimit:
         engineTier(spec.isolation) &&

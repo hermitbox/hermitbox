@@ -163,6 +163,7 @@ Each line records one choice Hermitbox has made and why. A change that makes a n
 - The welcome page is served by control's own listener and keeps an entered key only in page memory.
 - The documentation site is static with local search, built from `docs/` and published only by an explicit maintainer step.
 - The capability page (`docs/reference/capabilities.md`) lists Hermitbox's own capabilities, each linked to the code or document that implements it, and names no other product.
+- Placement credits a process request with network `none` with `private-network` on a node that announces the process tier's `private-pids` (its namespaces), as hermitboxd starts such a copy in a network namespace of its own and reports it; the tier itself never announces a private network, so the server preset, which requires it of every sandbox, refused every process sandbox.
 
 ## Installation and hosts
 
