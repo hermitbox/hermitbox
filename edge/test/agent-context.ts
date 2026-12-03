@@ -15,8 +15,10 @@ import { fileToken, requestToken, sandboxToken } from '../src/sandbox-token.ts'
 import type { EdgeRoute } from '../src/wire.ts'
 
 export function agentContext(sandbox = 'one') {
-  const { privateKey, publicKey } = generateKeyPairSync('ed25519')
-  const publicEncoded = publicKey.export({ format: 'jwk' }).x as string
+  const { privateKey, publicKey } = generateKeyPairSync('ml-dsa-65')
+  const publicEncoded = publicKey
+    .export({ format: 'der', type: 'spki' })
+    .toString('base64url')
   const result = {
     code: 0,
     durationMs: 1,
