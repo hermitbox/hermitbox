@@ -23,11 +23,13 @@ import type { ExecResponse } from './wire.ts'
 
 /** The longest piece of a failed step's output its refusal quotes. */
 const QUOTED_OUTPUT_CHARS = 300
+/** A line that reports an error: Maven's `[ERROR]`, npm's `npm error`, Cargo's and Go's `error:`. */
+const FIRST_ERROR = /\berror\b/i
 
 /**
- * A failed preparation step's refusal, saying how it ended and the last line
- * it wrote (standard error first), so a build's own reason reaches whoever
- * asked for the sandbox.
+ * A failed preparation step's refusal, saying how it ended and the first line
+ * that reports an error (standard error first), or else the last line it
+ * wrote, so a build's own reason reaches whoever asked for the sandbox.
  */
 export function preparationFailure(
   result: Pick<ExecResponse, 'exitCode' | 'timedOut' | 'stdout' | 'stderr'>,
@@ -36,10 +38,18 @@ export function preparationFailure(
   const ended = result.timedOut
     ? `timed out after ${timeoutSeconds}s`
     : `exited ${result.exitCode}`
-  const said = [result.stderr, result.stdout]
-    .map((text) => text.trimEnd().split('\n').at(-1)?.trim() ?? '')
-    .find((line) => line !== '')
-  const quoted = said ? `: ${said.slice(-QUOTED_OUTPUT_CHARS)}` : ''
+  const lines = [result.stderr, result.stdout].map((text) =>
+    text
+      .split('\n')
+      .map((line) => line.trim())
+      .filter((line) => line !== ''),
+  )
+  // A build's first error line names its cause; the lines after it are
+  // usually its tool's advice. Without one, the last line it wrote.
+  const said =
+    lines.flat().find((line) => FIRST_ERROR.test(line)) ??
+    lines.map((each) => each.at(-1)).find((line) => line !== undefined)
+  const quoted = said ? `: ${said.slice(0, QUOTED_OUTPUT_CHARS)}` : ''
   return new SandboxError(
     'not_running',
     `The stack preparation command ${ended}${quoted}`,
