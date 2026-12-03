@@ -12,6 +12,15 @@ test('Spring Boot ships its Maven wrapper, locked distribution and Java applicat
   expect(plan.files['.mvn/wrapper/maven-wrapper.properties']).toMatch(
     /distributionSha256Sum=[a-f0-9]{64}/,
   )
+  expect(plan.files['.mvn/maven.config']).toMatch(
+    /\$\{maven\.multiModuleProjectDirectory\}\/\.mvn\/settings\.xml/,
+  )
+  expect(plan.files['.mvn/settings.xml']).toContain(
+    '<mirrorOf>central</mirrorOf>',
+  )
+  expect(plan.files['.mvn/settings.xml']).toContain(
+    'https://maven-central.storage-download.googleapis.com/maven2/',
+  )
   expect(plan.files['pom.xml']).toContain('spring-boot-starter-webmvc')
   expect(plan.files['src/main/java/example/Application.java']).toContain(
     '@SpringBootApplication',
