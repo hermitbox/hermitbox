@@ -9,7 +9,7 @@
  */
 
 import contract from '../../openapi/node-writes.openapi.json'
-import { type Guarantee, guarantees as tierGuarantees } from './guarantees.ts'
+import { type Guarantee, sandboxGuarantees } from './guarantees.ts'
 import type { Health } from './health.ts'
 import {
   CPU_LIMIT_PROBLEM,
@@ -226,12 +226,11 @@ function tierRefusal(tier: Isolation, offered: readonly Isolation[]): string {
 /** The guarantees `request` needs that `node`'s tier for it doesn't announce. */
 function missingOn(node: NodeView, request: PlacementRequest): Guarantee[] {
   const tier = request.isolation ?? 'container'
-  const offered = tierGuarantees(node.features, tier)
-  // A process node announces no private network for the tier: each copy reports its own, and the
-  // node starts one with network none in a network namespace of its own wherever it gives
-  // process sandboxes their own namespaces (which its private PIDs announce).
-  if (tier === 'process' && request.ownNetwork && offered['private-pids'])
-    offered['private-network'] = true
+  const offered = sandboxGuarantees(
+    node.features,
+    tier,
+    request.ownNetwork ? 'none' : undefined,
+  )
   return enforcementRequirements(request, node.features).filter(
     (name) => !offered[name],
   )

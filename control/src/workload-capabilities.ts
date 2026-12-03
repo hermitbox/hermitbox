@@ -4,7 +4,7 @@
 import { StatusCodes } from 'http-status-codes'
 import { z } from 'zod'
 import contract from '../../openapi/node-writes.openapi.json'
-import { guarantees as tierGuarantees } from './guarantees.ts'
+import { sandboxGuarantees } from './guarantees.ts'
 import { nodeFeature, nodeIsolation, nodeIsolations } from './isolation.ts'
 import { NodeRefused } from './node-client.ts'
 import { RuntimeFull, type RuntimeSpec } from './runtime-model.ts'
@@ -58,7 +58,8 @@ export function requireWorkloadFeatures(
     )
   const guarantees =
     spec.require?.filter(
-      (name) => !tierGuarantees(features, spec.isolation)[name],
+      (name) =>
+        !sandboxGuarantees(features, spec.isolation, spec.network)[name],
     ) ?? []
   if (guarantees.length)
     throw new RuntimeFull(

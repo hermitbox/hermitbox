@@ -23,6 +23,24 @@ export function guarantees(
   ) as Record<Guarantee, boolean>
 }
 
+/**
+ * The guarantees a node's tier gives one sandbox. A process node announces no private network for
+ * the tier: each copy reports its own, and the node starts one with network none in a network
+ * namespace of its own wherever it gives process sandboxes their own namespaces (which its private
+ * PIDs announce). Placement and the node-feature check both read this, so they can't disagree.
+ */
+export function sandboxGuarantees(
+  features: readonly string[],
+  tier: Isolation | undefined,
+  network: string | undefined,
+): Record<Guarantee, boolean> {
+  const resolved = tier ?? nodeIsolation(features)
+  const offered = guarantees(features, resolved)
+  if (resolved === 'process' && network === 'none' && offered['private-pids'])
+    offered['private-network'] = true
+  return offered
+}
+
 /** Placement capabilities are not evidence that an older copy was configured with limits. */
 export function workloadGuarantees(
   features: readonly string[],
