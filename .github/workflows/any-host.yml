@@ -397,12 +397,12 @@ jobs:
           success() && steps.build_cache.outputs.hit != 'true' && github.ref == 'refs/heads/main' &&
           (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
         run: |
-          python3 scripts/build-artifact-cache.py publish process-tools \
-            "$RUNNER_TEMP/hermitbox-process-tools-linux-x64.tar.gz" "$RUNNER_TEMP/process-tools.json" \
-            "$RUNNER_TEMP/cache-binding-process-tools.json"
           python3 scripts/build-artifact-cache.py publish process-tools-sources \
             "$RUNNER_TEMP/hermitbox-process-tools-sources.tar.gz" "$RUNNER_TEMP/process-tool-sources.json" \
             "$RUNNER_TEMP/cache-binding-process-tools-sources.json"
+          python3 scripts/build-artifact-cache.py publish process-tools \
+            "$RUNNER_TEMP/hermitbox-process-tools-linux-x64.tar.gz" "$RUNNER_TEMP/process-tools.json" \
+            "$RUNNER_TEMP/cache-binding-process-tools.json"
       - name: Retain the verified runtime for installed-product acceptance
         uses: ./.github/actions/upload-evidence
         with:
