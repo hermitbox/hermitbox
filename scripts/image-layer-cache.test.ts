@@ -19,14 +19,27 @@ const workflow = (name: string) =>
 
 const REGISTRY_PREFIX = 'type=registry,ref=ghcr.io/hermitbox/hermitboxd:'
 
-const builds: { file: string; job: string; tags: string[]; writes: boolean; target?: string }[] = [
-  { file: 'ci-acceptance.yml', job: 'build', tags: ['buildcache-amd64', 'buildcache-release-amd64'], writes: true },
+const builds: {
+  file: string
+  job: string
+  tags: string[]
+  writes: boolean
+  attested?: boolean
+  target?: string
+}[] = [
+  {
+    file: 'ci-acceptance.yml',
+    job: 'build',
+    tags: ['buildcache-amd64', 'buildcache-release-amd64'],
+    writes: true,
+    attested: true,
+  },
   { file: 'measure.yml', job: 'e2e', tags: ['buildcache-release-amd64'], writes: false },
   { file: 'measure.yml', job: 'one-box', tags: ['buildcache-release-amd64'], writes: false },
   { file: 'any-host.yml', job: 'bundle', tags: ['buildcache-amd64', 'buildcache-release-amd64'], writes: true, target: 'bundle' },
   { file: 'any-host.yml', job: 'arm64', tags: ['buildcache-arm64'], writes: true, target: 'bundle' },
-  { file: 'release.yml', job: 'arm64', tags: ['buildcache-release-arm64'], writes: true },
-  { file: 'release.yml', job: 'x64', tags: ['buildcache-release-amd64'], writes: false },
+  { file: 'release.yml', job: 'arm64', tags: ['buildcache-release-arm64'], writes: false, attested: true },
+  { file: 'release.yml', job: 'x64', tags: ['buildcache-release-amd64'], writes: false, attested: true },
 ]
 
 for (const build of builds) {
@@ -39,9 +52,18 @@ for (const build of builds) {
     expect(String(config.load)).toBe('true')
     expect(config.target).toBe(build.target)
     const from = String(config['cache-from'] ?? '')
-    expect(from).toContain(REGISTRY_PREFIX)
     expect(from).not.toContain('type=gha')
-    for (const tag of build.tags) expect(from).toContain(tag)
+    if (build.attested) {
+      expect(from).toMatch(/^\$\{\{ steps\.release_cache\.outputs\.(build_)?cache_from \}\}$/)
+      const resolver = steps.find((s) => s.id === 'release_cache')
+      expect(resolver?.run ?? '').toContain('gh attestation verify')
+      expect(resolver?.run ?? '').toContain('--source-ref refs/heads/main')
+      expect(resolver?.run ?? '').toContain('@$digest')
+      for (const tag of build.tags) expect(resolver?.run ?? '').toContain(tag)
+    } else {
+      expect(from).toContain(REGISTRY_PREFIX)
+      for (const tag of build.tags) expect(from).toContain(tag)
+    }
     const to = String(config['cache-to'] ?? '')
     expect(to).not.toContain('type=gha')
     if (build.writes) {
@@ -66,16 +88,30 @@ test('no workflow uses GitHub Actions cache backend (type=gha) for Docker builds
 
 test('every registry cache tag a build reads is saved by a trusted main build', () => {
   const saved = new Set<string>()
+  const attested = new Set<string>()
   for (const file of ['ci-acceptance.yml', 'any-host.yml', 'release.yml', 'ci.yml', 'measure.yml']) {
     for (const job of Object.values(workflow(file))) {
-      for (const step of job.steps ?? []) {
+      const steps = job.steps ?? []
+      for (const step of steps) {
         const to = String(step.with?.['cache-to'] ?? '')
         for (const match of to.matchAll(/buildcache-[a-z0-9-]+/g)) saved.add(match[0])
+        if (to === 'type=inline' && String(step.with?.push) === 'true') {
+          const tags = String(step.with?.tags ?? '')
+          for (const match of tags.matchAll(/buildcache-[a-z0-9-]+/g)) {
+            saved.add(match[0])
+            if (steps.some((s) => s.uses?.startsWith('actions/attest-build-provenance@'))) {
+              attested.add(match[0])
+            }
+          }
+        }
       }
     }
   }
   for (const build of builds) {
-    for (const tag of build.tags) expect(saved.has(tag), tag).toBe(true)
+    for (const tag of build.tags) {
+      expect(saved.has(tag), tag).toBe(true)
+      if (tag.startsWith('buildcache-release-')) expect(attested.has(tag), `attested ${tag}`).toBe(true)
+    }
   }
 })
 

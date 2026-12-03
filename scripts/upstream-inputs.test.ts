@@ -101,13 +101,14 @@ test('main alone, after its pushes, copies verified inputs to the input mirror, 
     },
   }
   // Every job with id-token: write uses it solely for OIDC auth to cache.hbx.sh (input mirror,
-  // R2 sccache, or R2 build cache) with no static secrets.
+  // R2 sccache, or R2 build cache) or SLSA provenance attestation, with no static secrets.
   const uploading: string[] = []
   for (const [file, jobs] of Object.entries(workflows)) {
     for (const [name, job] of Object.entries(jobs)) {
       const steps = job.steps ?? []
       const hasOidcConsumer =
         steps.some((step) => step.uses === './.github/actions/rust-build-cache') ||
+        steps.some((step) => step.uses?.startsWith('actions/attest-build-provenance@')) ||
         steps.some((step) => step.run?.includes('scripts/mirror-inputs.py')) ||
         steps.some((step) => step.run?.includes('scripts/build-artifact-cache.py'))
       if (job.permissions?.['id-token'] === 'write' && steps.length > 0) {
