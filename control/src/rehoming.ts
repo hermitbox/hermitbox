@@ -191,7 +191,12 @@ export class Rehoming {
         throw new Error(`The placement is ${row.state}`)
       const decision = await this.#choice.choose(t, request)
       if (decision.node === null)
-        throw placementRefused(this.#provider, decision.considered)
+        throw placementRefused(
+          this.#provider,
+          decision.considered,
+          spec.isolation,
+          spec.requiredTools,
+        )
       const to = {
         node: decision.node.id,
         epoch: await nextEpoch(t, ref.key),

@@ -96,7 +96,7 @@ TTL expires access immediately, and upkeep deletes data. Idle is evaluated from 
 
 Public endpoints include their edge hostname and port; private endpoints are reachable only on the private network.
 
-Errors have the node envelope `{error:{code,message,details}}`. Invalid fields answer 422, missing keys 401, forbidden operations 403, missing resources 404, state conflicts 409, expired TTL 410 and unavailable placement 503. API v1 evolves additively.
+Errors have the node envelope `{error:{code,message,details}}`. Invalid fields answer 422, missing keys 401, forbidden operations 403, missing resources 404, state conflicts 409, expired TTL 410 and unavailable placement 503. A 503 `no_room` names the tier, what is missing and each node's reason; a create refused because no node offers what it asks leaves no sandbox, and one refused only for room stays and is placed when a node has it. API v1 evolves additively.
 
 ## Direct sandbox operations
 

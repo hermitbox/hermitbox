@@ -65,6 +65,7 @@ export function requireWorkloadFeatures(
       'fleet',
       `Node lacks required guarantees: ${guarantees.join(', ')}`,
       guarantees,
+      spec.isolation,
     )
   if (
     (spec.isolation ?? nodeIsolation(features)) === 'process' &&

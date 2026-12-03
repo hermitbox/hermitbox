@@ -537,13 +537,32 @@ export class RuntimeUnsupported extends Error {
 export class RuntimeFull extends Error {
   constructor(
     provider: string,
-    detail: string,
+    /** Why, node by node where placement judged each (`name: reason; …`). */
+    readonly detail: string,
     readonly missingGuarantees: readonly import('./guarantees.ts').Guarantee[] = [],
+    /** The tier the request was placed for. */
     readonly missingIsolation?: import('./isolation.ts').Isolation,
     readonly requiredTools: readonly import('./tool-capabilities.ts').RequiredTool[] = [],
+    /** Every node was refused for what it is, none for room: no node as the fleet stands takes it. */
+    readonly lasting = false,
   ) {
     super(`The ${provider} runtime has no room: ${detail}`)
     this.name = 'RuntimeFull'
+  }
+
+  /** What a caller is told: what is missing, on which tier, and why each node said no. */
+  refusal(): string {
+    const tier = this.missingIsolation
+      ? ` on the ${this.missingIsolation} tier`
+      : ''
+    const what = this.missingGuarantees.length
+      ? `No node provides required guarantees${tier}: ${this.missingGuarantees.join(', ')}`
+      : this.requiredTools.length
+        ? `No node can serve this request with required tools${tier}: ${this.requiredTools.join(', ')}`
+        : this.missingIsolation
+          ? `No node can serve the ${this.missingIsolation} tier for this request`
+          : 'No node can complete this request'
+    return `${what} (${this.detail})`
   }
 }
 

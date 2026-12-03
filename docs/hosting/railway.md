@@ -57,6 +57,9 @@ volume across redeploys. Process admission still requires the kernel policy in
 [Tiers and guarantees](index.md#tiers-and-guarantees); no user namespace, delegated cgroup, Docker
 or KVM is assumed.
 
+The [app builder](../../examples/app-builder/README.md#host-it) can run as a second Railway
+service, but its projects need the container tier, so point it at a Hermitbox on a server.
+
 [Templates](https://docs.railway.com/templates),
 [variable functions](https://docs.railway.com/variables/reference),
 [volumes](https://docs.railway.com/volumes), [pricing](https://railway.com/pricing).

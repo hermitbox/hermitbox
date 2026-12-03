@@ -443,13 +443,12 @@ test('a later server run sets agent_public_origin only when absent', () => {
         }
       ).workloads.agent_public_origin,
     ).toBe(origin)
-    expect(serverAgentPublicOrigin('localhost', origin)).toBe(origin)
-    expect(
-      serverAgentPublicOrigin(
-        'sandboxes.example.com',
-        'https://sandboxes.example.com',
-      ),
-    ).toBeUndefined()
+    expect(serverAgentPublicOrigin(origin)).toBe(origin)
+    // A server with a domain has no wildcard certificate or DNS for per-port subdomains, so its
+    // ports are exposed on the API origin's path alias too.
+    expect(serverAgentPublicOrigin('https://sandboxes.example.com')).toBe(
+      'https://sandboxes.example.com',
+    )
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

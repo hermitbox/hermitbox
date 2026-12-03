@@ -1,17 +1,26 @@
 // SPDX-License-Identifier: Apache-2.0
 /** The app builder's web server: the page, and the small JSON and event-stream API the page
- * calls. It listens on this machine's loopback address only. `bun examples/app-builder/serve.ts`
+ * calls. It listens on this machine's loopback address, or, hosted, where hosting.ts says and
+ * behind its password. `bun examples/app-builder/serve.ts`
  * starts it with the Hermitbox the installer set up and the agent whose key is in the
  * environment (agents.ts). Not for building, history or inspection, which it hands to
  * project.ts and inspect.ts.
- * Parts (`./`): `agents.ts`, `project.ts`, `store.ts`, `inspect.ts`, `public/` (the page),
+ * Parts (`./`): `agents.ts`, `project.ts`, `store.ts`, `inspect.ts`, `hosting.ts`, `public/` (the page),
  * `sandbox/` (the scripts that run inside a project's sandbox). */
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { type Duration, Hermitbox, HermitboxError } from 'hermitbox'
 import { StatusCodes } from 'http-status-codes'
 import { type AgentName, chooseAgent } from './agents.ts'
-import { database, exportGit, live, reachability, status } from './inspect.ts'
+import { hosting, refuseUnsigned } from './hosting.ts'
+import {
+  database,
+  exportGit,
+  live,
+  reachability,
+  remoteRefusal,
+  status,
+} from './inspect.ts'
 import { Builder, type Event } from './project.ts'
 
 const PAGE = ['index.html', 'app.js', 'style.css']
@@ -28,6 +37,7 @@ export type AppBuilderOptions = {
   statePath?: string
   port?: number
   idle?: Duration
+  env?: Record<string, string | undefined>
 }
 
 function answer(value: unknown, status: number = StatusCodes.OK) {
@@ -94,6 +104,7 @@ function events(
 }
 
 export function startAppBuilder(options: AppBuilderOptions = {}) {
+  const place = hosting(options.env ?? process.env, options.port)
   const chosen =
     options.agent === undefined
       ? chooseAgent(process.env)
@@ -123,6 +134,8 @@ export function startAppBuilder(options: AppBuilderOptions = {}) {
     // is refused before anything runs.
     if (url.host !== new URL(origin).host)
       return answer({}, StatusCodes.MISDIRECTED_REQUEST)
+    const unsigned = refuseUnsigned(request, place.password)
+    if (unsigned) return unsigned
     const from = request.headers.get('origin')
     if (
       request.method !== 'GET' &&
@@ -207,6 +220,10 @@ export function startAppBuilder(options: AppBuilderOptions = {}) {
     if (verb === 'reach')
       return answer(await reachability(await builder.awake(project)))
     if (verb === 'export' && post) {
+      const refused =
+        typeof remote === 'string' && remote ? remoteRefusal(remote) : undefined
+      if (refused)
+        return answer({ error: { message: refused } }, StatusCodes.BAD_REQUEST)
       const done = await exportGit(
         await builder.awake(project),
         project,
@@ -228,13 +245,13 @@ export function startAppBuilder(options: AppBuilderOptions = {}) {
     return answer({}, StatusCodes.NOT_FOUND)
   }
   const server = Bun.serve({
-    hostname: '127.0.0.1',
-    port: options.port ?? Number(process.env.APP_BUILDER_PORT ?? 3210),
+    hostname: place.hostname,
+    port: place.port,
     idleTimeout: 0,
     fetch: (request) => route(request, new URL(request.url)).catch(failure),
   })
-  origin = server.url.href
-  return { builder, url: server.url.href, stop: () => server.stop(true) }
+  origin = place.publicUrl?.href ?? server.url.href
+  return { builder, url: origin, stop: () => server.stop(true) }
 }
 
 if (import.meta.main) {
