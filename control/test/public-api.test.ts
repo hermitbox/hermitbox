@@ -689,7 +689,8 @@ test('code-template versions retain their owned completed snapshot', async () =>
 })
 
 test('hostname egress refuses tiers without host enforcement', async () => {
-  const ctx = await publicContext()
+  // The process tier is offered, so its refusals are for what it lacks, not for being absent.
+  const ctx = await publicContext(undefined, ['tier-process'])
   try {
     const wasm = await ctx.request('/sandboxes', 'POST', {
       isolation: 'wasm',
