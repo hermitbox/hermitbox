@@ -29,6 +29,7 @@ pub(crate) use api::routes;
 pub(crate) use state::prepare;
 
 pub use defaults::VERSION;
+pub use ssh::generate_p384_key;
 
 pub(crate) use state::wait_mounts;
 

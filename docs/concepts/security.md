@@ -64,7 +64,8 @@ disk.
 | Node and control mutual TLS key exchange | Hybrid X25519MLKEM768 (TLS 1.3 only) | Yes |
 | Fleet and node certificates | ML-DSA-65 (FIPS 204) | Yes |
 | Sandbox capabilities | ML-DSA-65 (FIPS 204) | Yes |
-| SSH client and host keys | Ed25519, short-lived | No |
+| SSH key exchange | Hybrid `mlkem768x25519-sha256` or `sntrup761x25519-sha512@openssh.com` (refuses classical-only KEX) | Yes |
+| SSH client and host keys | ECDSA P-384 (`ecdsa-sha2-nistp384`), short-lived | No |
 | Public API certificates | Public WebPKI (ECDSA P-384 via ACME) | No |
 | Secrets at rest in control | AES-256-GCM, symmetric | Not a public-key scheme |
 

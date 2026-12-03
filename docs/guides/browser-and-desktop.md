@@ -273,7 +273,8 @@ await box.ssh.revoke()
 
 `hermitbox sandbox ssh <sandbox-id>` wraps OpenSSH, loads the one-time private key into a dedicated
 local ssh-agent over stdin, pins the returned host key, and revokes on exit. It never writes the
-client private key. Each call creates an independent Ed25519 key and listener.
+client private key. Each call creates an independent ECDSA P-384 key and listener requiring hybrid
+post-quantum key exchange (`mlkem768x25519-sha256` or `sntrup761x25519-sha512@openssh.com`).
 
 Raw SSH is
 routed through the edge's hold/wake front with a session-bound preface. Raw slots are absent
