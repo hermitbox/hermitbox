@@ -87,7 +87,7 @@ for (const name of workflows) {
       expect(
         patterns.some((pattern) => pattern.match(branch)),
         branch,
-      ).toBe(name === 'ci' || branch === 'main' || worker)
+      ).toBe(branch === 'main' || worker)
     }
   })
 
