@@ -39,7 +39,7 @@ SDKs. New shells find `hermitbox` on `PATH`; in the current shell, call `~/.loca
 Install the TypeScript SDK from the release:
 
 ```sh
-npm install https://github.com/hermitbox/hermitbox/releases/download/v0.2.9/hermitbox-0.2.9.tgz
+npm install https://github.com/hermitbox/hermitbox/releases/download/v0.2.10/hermitbox-0.2.10.tgz
 ```
 
 ```ts
@@ -56,7 +56,7 @@ await box.delete()
 Install the Python SDK from the release, on Python 3.12 or later:
 
 ```sh
-pip install https://github.com/hermitbox/hermitbox/releases/download/v0.2.9/hermitbox-0.2.9-py3-none-any.whl
+pip install https://github.com/hermitbox/hermitbox/releases/download/v0.2.10/hermitbox-0.2.10-py3-none-any.whl
 ```
 
 ```python
