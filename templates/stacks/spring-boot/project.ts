@@ -8,6 +8,7 @@ import dev from './dev.sh' with { type: 'text' }
 import wrapperLicense from './maven-wrapper-LICENSE.md' with { type: 'text' }
 import wrapperNotice from './maven-wrapper-NOTICE.md' with { type: 'text' }
 import wrapperProperties from './maven-wrapper.properties' with { type: 'text' }
+import mavenSettings from './maven-settings.xml' with { type: 'text' }
 import wrapper from './mvnw.sh' with { type: 'text' }
 import pom from './pom.xml' with { type: 'text' }
 import application from './src/main/java/example/Application.java' with { type: 'text' }
@@ -27,6 +28,8 @@ export function springBootProject(image = images.java) {
     },
     files: {
       'AGENTS.md': agents, 'pom.xml': pom, mvnw: wrapper,
+      '.mvn/maven.config': '-s\n${maven.multiModuleProjectDirectory}/.mvn/settings.xml\n',
+      '.mvn/settings.xml': mavenSettings,
       '.mvn/wrapper/maven-wrapper.properties': wrapperProperties,
       '.mvn/wrapper/LICENSE': wrapperLicense, '.mvn/wrapper/NOTICE': wrapperNotice,
       'src/main/java/example/Application.java': application,
