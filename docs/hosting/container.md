@@ -17,7 +17,7 @@ Run the all-in-one Hermitbox release image with Docker or any container host. Th
 control, edge, the node daemon, embedded Postgres and an S3-compatible store.
 
 ```sh
-docker run -p 8080:8080 -v hermitbox:/var/lib/hermitbox ghcr.io/hermitbox/hermitbox:0.2.10
+docker run -p 8080:8080 -v hermitbox:/var/lib/hermitbox ghcr.io/hermitbox/hermitbox:0.2.11
 ```
 
 The named volume `hermitbox` keeps the database, the keys and the sandboxes across restarts and
