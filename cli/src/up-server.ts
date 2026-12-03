@@ -427,7 +427,6 @@ export async function up(args: string[]) {
     )
       throw new Error('The control service did not supply a local join token')
     const agentPublicOrigin = serverAgentPublicOrigin(
-      domain,
       control.HERMITBOX_PUBLIC_URL,
     )
     await runInstallCommand(
@@ -449,7 +448,6 @@ export async function up(args: string[]) {
   } else {
     if (!allow.length && refreshDefaultImages(images)) changed.add('hermitboxd')
     const agentPublicOrigin = serverAgentPublicOrigin(
-      domain,
       control.HERMITBOX_PUBLIC_URL,
     )
     if (agentPublicOrigin && ensureAgentPublicOrigin(agentPublicOrigin))

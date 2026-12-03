@@ -128,19 +128,16 @@ export function insertAgentPublicOrigin(text: string, origin: string) {
   return updated
 }
 
-/** Path-aliased exposed port URLs belong only to domainless loopback servers (`domain ===
- * 'localhost'`); servers with a real domain keep exposed workloads on per-sandbox subdomains off
- * the control API origin. */
-export function serverAgentPublicOrigin(
-  domain: string,
-  publicUrl: string | undefined,
-) {
-  return domain === 'localhost' ? publicUrl : undefined
+/** The server preset's exposed port URLs: the path alias on its own public origin
+ * (`<origin>/sandboxes/<id>/ports/<port>`), with or without a domain. It installs no wildcard
+ * certificate or DNS for `<id>-<port>.<domain>` subdomains, so those would answer nothing; the
+ * alias rides on the API's own certificate and A record. */
+export function serverAgentPublicOrigin(publicUrl: string | undefined) {
+  return publicUrl
 }
 
-/** On a repeat run of the domainless server preset: sets `workloads.agent_public_origin` when
- * absent so an existing server node exposes ports on the local HTTP alias instead of
- * `<id>-<port>.localhost`. */
+/** On a repeat run of the server preset: sets `workloads.agent_public_origin` when absent so an
+ * existing server node exposes ports on its path alias instead of `<id>-<port>.<domain>`. */
 export function ensureAgentPublicOrigin(origin: string, config = NODE_CONFIG) {
   if (!existsSync(config)) return false
   const updated = insertAgentPublicOrigin(readFileSync(config, 'utf8'), origin)
