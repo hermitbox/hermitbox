@@ -920,7 +920,7 @@ jobs:
         run: |
           trap 'sudo python3 control/tools/image-diagnostics.py /var/lib/hermitbox-image' ERR
           sudo systemctl stop hermitbox-api-tls hermitbox-edge hermitbox-control hermitboxd hermitbox-postgres hermitbox-store
-          docker image rm mirror.gcr.io/library/node:22
+          docker image rm node:22
           gzip -dc "$RUNNER_TEMP/hermitbox-one-box-image.tar.gz" | docker load
           rm "$RUNNER_TEMP/hermitbox-one-box-image.tar.gz"
           df -h .

@@ -34,19 +34,21 @@ expect() {
 
 pull ''
 expect 'docker pull -q mirror.gcr.io/library/alpine:3.22
-docker tag mirror.gcr.io/library/alpine:3.22 alpine:3.22'
+docker tag mirror.gcr.io/library/alpine:3.22 alpine:3.22
+docker image rm mirror.gcr.io/library/alpine:3.22'
 
 pull 'mirror.gcr.io/'
 expect 'docker pull -q mirror.gcr.io/library/alpine:3.22
 docker pull -q docker.io/library/alpine:3.22
-docker tag docker.io/library/alpine:3.22 alpine:3.22'
+docker tag docker.io/library/alpine:3.22 alpine:3.22
+docker image rm docker.io/library/alpine:3.22'
 
 if pull 'mirror.gcr.io/ docker.io/'; then
   echo 'Both registries refused, yet the pull passed' >&2
   exit 1
 fi
 if [ "$(grep -c '^docker pull' "$work/log")" != 12 ] || [ "$(grep -c '^sleep' "$work/log")" != 5 ] ||
-  grep -q '^docker tag' "$work/log"; then
+  grep -qE '^docker (tag|image)' "$work/log"; then
   cat "$work/log" >&2
   exit 1
 fi
