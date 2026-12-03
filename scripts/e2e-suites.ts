@@ -127,6 +127,7 @@ const TEMPLATE_IMAGE_TESTS = new Set([
   'control/e2e/interpreter-startup.e2e.test.ts',
   'control/e2e/interpreter.e2e.test.ts',
   'control/e2e/native-tools.e2e.test.ts',
+  'control/e2e/provider.e2e.test.ts',
   'control/e2e/stack-assistants.e2e.test.ts',
   'control/e2e/stack-browsers.e2e.test.ts',
   'control/e2e/stack-desktop.e2e.test.ts',

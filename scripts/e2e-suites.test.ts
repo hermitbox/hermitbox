@@ -83,3 +83,22 @@ test('sharding partitions selected files completely and balances load by recorde
     expect(reqs.filter((r) => r.needsOpenOrange)).toHaveLength(1)
   }
 })
+
+test('every sharded E2E file referencing a shared template image or host Python declares it', () => {
+  const templateImageRef =
+    /alpine:hermitbox-(browser|desktop|native-tools|rclone-tools|python-interpreter|node-interpreter)/
+  for (const file of [
+    ...CORE_E2E,
+    ...EXTENDED_STACK_E2E,
+    ...CODING_AGENT_E2E,
+  ]) {
+    const body = readFileSync(join(root, file), 'utf8')
+    const reqs = shardRequirements([file])
+    if (templateImageRef.test(body)) {
+      expect(reqs.needsTemplateImages, file).toBe(true)
+    }
+    if (body.includes('HERMITBOX_PYTHON')) {
+      expect(reqs.needsPython, file).toBe(true)
+    }
+  }
+})
