@@ -10,7 +10,8 @@ RUN apt-get update \
 WORKDIR /src
 COPY . .
 RUN bun install --frozen-lockfile --filter hermitbox-example-app-builder
-# A volume mounted at /data keeps which sandbox belongs to which app across deploys.
+# /data keeps which sandbox belongs to which app; a volume there keeps it across deploys.
+RUN mkdir -p /data && chown bun:bun /data
 ENV APP_BUILDER_STATE=/data/projects.json
 USER bun
 CMD ["bun", "examples/app-builder/serve.ts"]

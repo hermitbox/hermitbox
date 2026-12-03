@@ -64,7 +64,8 @@ and `railway.json` beside it is that build for Railway (set the service's config
 
 With `APP_BUILDER_PUBLIC_URL` set it listens on every address at `PORT` and asks every request for
 the password, and it won't start without one. Mount a volume at `/data` to keep which sandbox
-belongs to which app across deploys. The Hermitbox it points at needs the container tier: a server
+belongs to which app across deploys; the image runs as the `bun` user, so the volume must be
+writable by it (Railway mounts volumes as root: set `RAILWAY_RUN_UID=0` there). The Hermitbox it points at needs the container tier: a server
 from the [server preset](../../docs/hosting/index.md), not a managed container service such as
 Railway's, whose Hermitbox runs the process tier only.
 
