@@ -170,10 +170,33 @@ jobs:
       - name: Restore verified process tools from the content-addressed build cache
         id: build_cache
         env:
+          GH_TOKEN: ${{ github.token }}
           HERMITBOX_BUILD_CACHE_REFRESH: ${{ (needs.changes.outputs.full_matrix == 'true' || github.event_name == 'schedule') && '1' || '0' }}
         run: |
-          if python3 scripts/build-artifact-cache.py fetch process-tools "$RUNNER_TEMP" && \
-             python3 scripts/build-artifact-cache.py fetch process-tools-sources "$RUNNER_TEMP" --only process-tool-sources.json; then
+          stage="$RUNNER_TEMP/process-tools-cache"
+          rm -rf "$stage"
+          mkdir -p "$stage"
+          if python3 scripts/build-artifact-cache.py fetch process-tools "$stage" && \
+             python3 scripts/build-artifact-cache.py fetch process-tools-sources "$stage" \
+               --only process-tool-sources.json --only cache-binding-process-tools-sources.json && \
+             gh attestation verify "$stage/cache-binding-process-tools.json" \
+               --repo "$GITHUB_REPOSITORY" \
+               --source-ref refs/heads/main \
+               --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/any-host.yml" && \
+             python3 scripts/build-artifact-cache.py verify-binding process-tools \
+               "$stage/cache-binding-process-tools.json" \
+               "$stage/hermitbox-process-tools-linux-x64.tar.gz" "$stage/process-tools.json" && \
+             gh attestation verify "$stage/cache-binding-process-tools-sources.json" \
+               --repo "$GITHUB_REPOSITORY" \
+               --source-ref refs/heads/main \
+               --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/any-host.yml" && \
+             python3 scripts/build-artifact-cache.py verify-binding process-tools-sources \
+               "$stage/cache-binding-process-tools-sources.json" \
+               "$stage/process-tool-sources.json"; then
+            mv "$stage/hermitbox-process-tools-linux-x64.tar.gz" "$RUNNER_TEMP/hermitbox-process-tools-linux-x64.tar.gz"
+            mv "$stage/process-tools.json" "$RUNNER_TEMP/process-tools.json"
+            mv "$stage/process-tool-sources.json" "$RUNNER_TEMP/process-tool-sources.json"
+            rm -rf "$stage"
             python3 - <<'PY' >> "$GITHUB_OUTPUT"
           import json, os, tomllib
           from pathlib import Path
@@ -187,6 +210,7 @@ jobs:
           print('descriptor=' + json.dumps(descriptor, separators=(',', ':')))
           PY
           else
+            rm -rf "$stage"
             echo 'hit=false' >> "$GITHUB_OUTPUT"
           fi
       - name: Restore pinned process and desktop archives
@@ -481,14 +505,31 @@ jobs:
       - name: Restore verified VM artifacts from the content-addressed build cache
         id: build_cache
         env:
+          GH_TOKEN: ${{ github.token }}
           HERMITBOX_BUILD_CACHE_REFRESH: ${{ (needs.changes.outputs.full_matrix == 'true' || github.event_name == 'schedule') && '1' || '0' }}
         run: |
-          if python3 scripts/build-artifact-cache.py fetch vm-artifacts "$RUNNER_TEMP/vm-release"; then
+          stage="$RUNNER_TEMP/vm-release-cache"
+          rm -rf "$stage" "$RUNNER_TEMP/vm-release"
+          mkdir -p "$stage"
+          if python3 scripts/build-artifact-cache.py fetch vm-artifacts "$stage" && \
+             gh attestation verify "$stage/cache-binding-vm-artifacts.json" \
+               --repo "$GITHUB_REPOSITORY" \
+               --source-ref refs/heads/main \
+               --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/any-host.yml" && \
+             python3 scripts/build-artifact-cache.py verify-binding vm-artifacts \
+               "$stage/cache-binding-vm-artifacts.json" \
+               "$stage/hermitbox-vm-linux-x64.tar.gz" \
+               "$stage/hermitbox-vm-sources.tar.gz" \
+               "$stage/vm-bundle.json" \
+               "$stage/vm-sources.json" \
+               "$stage/vm-http"; then
+            mv "$stage" "$RUNNER_TEMP/vm-release"
             cp "$RUNNER_TEMP/vm-release/vm-bundle.json" deploy/vm/vm-bundle.json
             chmod 0444 deploy/vm/vm-bundle.json
             cp "$RUNNER_TEMP/vm-release/vm-sources.json" "$RUNNER_TEMP/vm-sources.json"
             echo 'hit=true' >> "$GITHUB_OUTPUT"
           else
+            rm -rf "$stage"
             echo 'hit=false' >> "$GITHUB_OUTPUT"
           fi
       - name: Release compilation space

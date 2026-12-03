@@ -97,6 +97,23 @@ test('every job that attests release artifacts or holds write permissions stays 
       if (usesSccache) {
         expect(writePerms, `${file}/${name} uses remote sccache with write permissions`).toEqual([])
       }
+      for (const step of steps) {
+        const run = String(step.run ?? '')
+        if (run.includes('scripts/build-artifact-cache.py fetch')) {
+          expect(run, `${file}/${name} build-artifact-cache fetch must verify SLSA attestation`).toContain(
+            'gh attestation verify',
+          )
+          expect(run, `${file}/${name} build-artifact-cache fetch must pin refs/heads/main`).toContain(
+            '--source-ref refs/heads/main',
+          )
+          expect(run, `${file}/${name} build-artifact-cache fetch must pin signer-workflow`).toContain(
+            '--signer-workflow',
+          )
+          expect(run, `${file}/${name} build-artifact-cache fetch must verify binding digests`).toContain(
+            'scripts/build-artifact-cache.py verify-binding',
+          )
+        }
+      }
       if (!steps.some((step) => step.uses?.startsWith('actions/attest-build-provenance@'))) continue
       expect(usesSccache, `${file}/${name} must not use remote sccache`).toBe(false)
       for (const step of steps) {
