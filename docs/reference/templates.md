@@ -129,8 +129,15 @@ box = hb.sandbox(template='nextjs')
 print(box.preview_url)
 ```
 
+```rust
+use hermitbox::SandboxOptions;
+
+let sandbox = hb.create_sandbox(SandboxOptions::new().template("nextjs")).await?;
+println!("{:?}", sandbox.preview_url().await);
+```
+
 Each sandbox forks its own copy, starts its development server, and waits for readiness before
-returning `box.previewUrl` (`box.preview_url` in Python). If readiness fails, the error identifies
+returning `box.previewUrl` (`box.preview_url` in Python, `sandbox.preview_url()` in Rust). If readiness fails, the error identifies
 the sandbox so you can inspect its logs or delete it. Every starter includes an `AGENTS.md` in its
 working directory listing its run, test and build commands. To build a starter explicitly or select
 a different digest-pinned image, run `hermitbox template create <name> [--image <image>]`.

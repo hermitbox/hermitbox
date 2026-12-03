@@ -99,8 +99,9 @@ await py.close()
 await box.delete()
 ```
 
-Python has the same handles in synchronous and asynchronous client contexts. `result.png` is
-`bytes`; TypeScript returns `Uint8Array`.
+Python and Rust expose the same handles (synchronous and asynchronous in Python, Tokio async in
+Rust). `result.png` is `bytes` in Python, `Uint8Array` in TypeScript and `Option<Vec<u8>>`
+(`result.png()`) in Rust.
 
 Python `kernel.run` in an asynchronous context starts an eager task, so an interrupt can be issued
 while awaiting that task. `stream` yields events as they arrive.

@@ -30,11 +30,12 @@ function workspace(
 ) {
   const root = mkdtempSync(join(tmpdir(), 'hermitbox-release-lockfiles-'))
   const files: Record<string, string> = {
-    'Cargo.toml': `[package]\nname = "hermitboxd"\nversion.workspace = true\n\n[workspace]\nmembers = ["agent"]\nexclude = ["vm-image"]\n\n[workspace.package]\nversion = "${version}"\n`,
+    'Cargo.toml': `[package]\nname = "hermitboxd"\nversion.workspace = true\n\n[workspace]\nmembers = ["agent"]\nexclude = ["vm-image", "sdk/rust"]\n\n[workspace.package]\nversion = "${version}"\n`,
     'agent/Cargo.toml':
       '[package]\nname = "hermitbox-agent"\nversion.workspace = true\n',
     'vm-image/Cargo.toml':
       '[package]\nname = "hermitbox-vm-image"\nversion = "0.0.0"\n',
+    'sdk/rust/Cargo.toml': `[package]\nname = "hermitbox"\nversion = "${version}"\n`,
     ...tracked,
   }
   for (const [path, contents] of Object.entries({ ...files, ...untracked })) {
@@ -50,11 +51,11 @@ function workspace(
   return root
 }
 
-test('the release crates are the root package and the workspace members, at the workspace version', () => {
+test('the release crates are the root package, workspace members and Rust SDK, at the workspace version', () => {
   const root = workspace('0.2.0', {})
   expect(releaseCrates(root)).toEqual({
     version: '0.2.0',
-    crates: ['hermitboxd', 'hermitbox-agent'],
+    crates: ['hermitboxd', 'hermitbox-agent', 'hermitbox'],
   })
 })
 
@@ -68,6 +69,10 @@ test('a committed lockfile behind Cargo.toml is named with the crates it lists a
     '0.2.0',
     {
       'Cargo.lock': current,
+      'sdk/rust/Cargo.lock': lock([
+        ['hermitbox', '0.1.0'],
+        ['serde', '1.0.0'],
+      ]),
       'vm-image/Cargo.lock': lock([
         ['hermitbox-agent', '0.1.0'],
         ['hermitbox-vm-image', '0.0.0'],
@@ -82,10 +87,12 @@ test('a committed lockfile behind Cargo.toml is named with the crates it lists a
   )
   expect(committedLockfiles(root)).toEqual([
     'Cargo.lock',
+    'sdk/rust/Cargo.lock',
     'templates/stacks/rust/standalone/Cargo.lock',
     'vm-image/Cargo.lock',
   ])
   expect(lockfileDrift(root)).toEqual([
+    "sdk/rust/Cargo.lock lists hermitbox 0.1.0, not Cargo.toml's 0.2.0; run cargo update --manifest-path sdk/rust/Cargo.toml -p hermitbox",
     "vm-image/Cargo.lock lists hermitbox-agent 0.1.0, hermitboxd 0.1.0, not Cargo.toml's 0.2.0; run cargo update --manifest-path vm-image/Cargo.toml -p hermitbox-agent -p hermitboxd",
   ])
 })
@@ -99,9 +106,13 @@ test('the root lockfile is checked too', () => {
   ])
 })
 
-test("this repository's committed lockfiles, the root's and the VM image's among them, agree with Cargo.toml", () => {
+test("this repository's committed lockfiles, the root's, the Rust SDK's and the VM image's among them, agree with Cargo.toml", () => {
   expect(committedLockfiles(repository)).toEqual(
-    expect.arrayContaining(['Cargo.lock', 'vm-image/Cargo.lock']),
+    expect.arrayContaining([
+      'Cargo.lock',
+      'sdk/rust/Cargo.lock',
+      'vm-image/Cargo.lock',
+    ]),
   )
   expect(lockfileDrift(repository)).toEqual([])
 })

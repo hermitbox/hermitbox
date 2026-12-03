@@ -29,6 +29,7 @@ const sidebar = [
           { label: 'Choose a caller', link: '/get-started/connect/' },
           { label: 'TypeScript', link: '/get-started/typescript/' },
           { label: 'Python', link: '/get-started/python/' },
+          { label: 'Rust', link: '/get-started/rust/' },
           { label: 'CLI', link: '/get-started/cli/' },
           { label: 'HTTP', link: '/get-started/http/' },
         ],
@@ -116,6 +117,7 @@ const sidebar = [
     items: [
       { label: 'TypeScript SDK', link: '/sdk/typescript/' },
       { label: 'Python SDK', link: '/sdk/python/' },
+      { label: 'Rust SDK', link: '/sdk/rust/' },
       { label: 'CLI', link: '/reference/cli/' },
       { label: 'HTTP API', link: '/reference/api/' },
       { label: 'MCP tools', link: '/reference/mcp/' },

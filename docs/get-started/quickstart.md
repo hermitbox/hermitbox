@@ -1,12 +1,12 @@
 ---
 title: Quickstart
-description: Install Hermitbox, run a sandbox from the CLI, TypeScript or Python, and put it to sleep with its state kept.
+description: Install Hermitbox, run a sandbox from the CLI, TypeScript, Python or Rust, and put it to sleep with its state kept.
 agent: >-
   Install Hermitbox on this machine and run a first sandbox. Run `curl -fsSL https://hbx.sh | sh`
   as my ordinary user, never with sudo, then run `~/.local/bin/hermitbox run -- echo hello`. If I
-  want TypeScript or Python, install that SDK from the release URL on the page and run its example;
-  the SDK finds this machine's installation on its own. Never copy a key into a file or this chat.
-  Show me each output.
+  want TypeScript, Python or Rust, install that SDK as shown on the page and run its example; the
+  SDK finds this machine's installation on its own. Never copy a key into a file or this chat. Show
+  me each output.
 ---
 
 # Quickstart
@@ -68,6 +68,27 @@ with Hermitbox() as hb:
     box.delete()
 ```
 
+### Rust
+
+Add the `hermitbox` crate and Tokio, on Rust 1.99 or later:
+
+```sh
+cargo add hermitbox tokio --features tokio/macros,tokio/rt-multi-thread
+```
+
+```rust
+use hermitbox::Hermitbox;
+
+#[tokio::main]
+async fn main() -> hermitbox::Result<()> {
+    let hb = Hermitbox::new()?;
+    let sandbox = hb.sandbox().await?;
+    println!("{}", sandbox.run("echo hello").await?.stdout.trim());
+    sandbox.delete().await?;
+    Ok(())
+}
+```
+
 ## Sleep and wake, keeping your files
 
 Put a sandbox to sleep to release compute while keeping its data directory, then wake it and
@@ -103,8 +124,8 @@ key` prints the saved key).
 
 - [Connect your agent](agents.md): paste one prompt into your agent, or add `hermitbox mcp` to it
   yourself.
-- [TypeScript](typescript.md), [Python](python.md) and [CLI](cli.md): snapshots, forks, running
-  generated code and shell workflows.
+- [TypeScript](typescript.md), [Python](python.md), [Rust](rust.md) and [CLI](cli.md): snapshots,
+  forks, running generated code and shell workflows.
 - [Concepts](../concepts/sandboxes.md): sandboxes, their lifecycle, isolation tiers and templates.
 - [Hosting](../hosting/index.md): run Hermitbox on a server, a platform that runs images, or a
   fleet of machines.

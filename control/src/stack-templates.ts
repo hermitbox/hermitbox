@@ -21,6 +21,31 @@ import {
 } from './stack-import-services.ts'
 import type { ExecResponse } from './wire.ts'
 
+/** The longest piece of a failed step's output its refusal quotes. */
+const QUOTED_OUTPUT_CHARS = 300
+
+/**
+ * A failed preparation step's refusal, saying how it ended and the last line
+ * it wrote (standard error first), so a build's own reason reaches whoever
+ * asked for the sandbox.
+ */
+export function preparationFailure(
+  result: Pick<ExecResponse, 'exitCode' | 'timedOut' | 'stdout' | 'stderr'>,
+  timeoutSeconds: number,
+) {
+  const ended = result.timedOut
+    ? `timed out after ${timeoutSeconds}s`
+    : `exited ${result.exitCode}`
+  const said = [result.stderr, result.stdout]
+    .map((text) => text.trimEnd().split('\n').at(-1)?.trim() ?? '')
+    .find((line) => line !== '')
+  const quoted = said ? `: ${said.slice(-QUOTED_OUTPUT_CHARS)}` : ''
+  return new SandboxError(
+    'not_running',
+    `The stack preparation command ${ended}${quoted}`,
+  )
+}
+
 type Builtin = NonNullable<ReturnType<typeof builtinProject>>
 export type StoredStack = Pick<Builtin, 'workdir' | 'files' | 'run' | 'start'> &
   Partial<Pick<Builtin, 'ready' | 'preview'>> & {
@@ -222,13 +247,7 @@ export async function prepareStack(
       },
     )
     if (result.exitCode !== 0 || result.timedOut)
-      throw (
-        refusal ??
-        new SandboxError(
-          'not_running',
-          'The stack preparation command did not complete successfully',
-        )
-      )
+      throw refusal ?? preparationFailure(result, timeout)
   }
   if (plan.imported)
     await execute(

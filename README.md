@@ -91,7 +91,29 @@ with Hermitbox() as hb:
 
 </details>
 
-[TypeScript SDK](sdk/typescript/README.md) · [Python SDK](sdk/python/README.md)
+<details>
+<summary>Rust</summary>
+
+```sh
+cargo add hermitbox tokio --features tokio/macros,tokio/rt-multi-thread
+```
+
+```rust
+use hermitbox::Hermitbox;
+
+#[tokio::main]
+async fn main() -> hermitbox::Result<()> {
+    let hb = Hermitbox::new()?;
+    let sandbox = hb.sandbox().await?;
+    println!("{}", sandbox.run("echo hello").await?.stdout.trim());
+    sandbox.delete().await?;
+    Ok(())
+}
+```
+
+</details>
+
+[TypeScript SDK](sdk/typescript/README.md) · [Python SDK](sdk/python/README.md) · [Rust SDK](sdk/rust/README.md)
 
 ## What a box can do
 

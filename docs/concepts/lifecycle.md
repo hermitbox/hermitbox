@@ -79,6 +79,14 @@ box.sleep()
 box.wake()
 ```
 
+```rust
+// Sleep: compute stops, the data stays.
+sandbox.sleep().await?;
+
+// Wake it yourself, or let the next command or connection wake it.
+sandbox.wake().await?;
+```
+
 With an `idle` timer, control sleeps a sandbox that has had no activity and no live session for
 that long. With `autoDelete` as well, it deletes the sandbox instead.
 
@@ -117,6 +125,14 @@ snapshot = box.snapshot()
 
 # Start an independent copy from that snapshot.
 copy = snapshot.fork()
+```
+
+```rust
+// Save the sandbox as it is.
+let snapshot = sandbox.snapshot().await?;
+
+// Start an independent copy from that snapshot.
+let copy = snapshot.fork().await?;
 ```
 
 A fork is a new sandbox with its own ID and agent key, on the snapshot's tier. Changes to one never
