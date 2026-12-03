@@ -270,9 +270,12 @@ a guest's own firewall.
   while public HTTPS fronts ([`edge/src/sandbox-proxy.ts`](../../edge/src/sandbox-proxy.ts),
   [`cli/src/up-acme-config.ts`](../../cli/src/up-acme-config.ts)) allow `P-384` as a classical
   fallback for older clients and outbound clients to third-party hosts keep legacy TLS 1.3 curves
-  behind `X25519MLKEM768` and `P-384` for external registries that negotiate neither. Public WebPKI
-  certificates (ECDSA P-384 via ACME until public CAs and browsers support ML-DSA) and SSH keys
-  (Ed25519, [`agent/src/tools/ssh.rs`](../../agent/src/tools/ssh.rs)) are classical today.
+  behind `X25519MLKEM768` and `P-384` for external registries that negotiate neither, and sandbox
+  SSH requires hybrid post-quantum key exchange (`mlkem768x25519-sha256` on OpenSSH 9.9+ or
+  `sntrup761x25519-sha512@openssh.com` on OpenSSH 9.0–9.8, refusing classical-only KEX). Public
+  WebPKI certificates (ECDSA P-384 via ACME until public CAs and browsers support ML-DSA) and SSH
+  host and user keys (ECDSA P-384, [`agent/src/tools/ssh.rs`](../../agent/src/tools/ssh.rs), until
+  OpenSSH supports ML-DSA keys) are classical today.
 
 ## Report a vulnerability
 

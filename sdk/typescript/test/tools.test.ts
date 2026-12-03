@@ -36,7 +36,7 @@ test('desktop/browser binary calls and SSH registration use their storage owners
         return Response.json({
           id: 'a',
           key: 'PRIVATE-ONCE',
-          hostKey: 'ssh-ed25519 public',
+          hostKey: 'ecdsa-sha2-nistp384 public',
           port: 1234,
           slot: 2,
           user: 'hermitbox',
@@ -54,7 +54,7 @@ test('desktop/browser binary calls and SSH registration use their storage owners
                 port: 22000,
                 user: 'hermitbox',
                 transport,
-                hostKey: 'ssh-ed25519 public',
+                hostKey: 'ecdsa-sha2-nistp384 public',
                 expiresAt: 123,
               },
         )
