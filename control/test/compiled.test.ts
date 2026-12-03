@@ -8,6 +8,7 @@ import { request } from 'node:https'
 import { createServer } from 'node:net'
 import { FleetCa } from '../src/ca.ts'
 import { SECOND_MS } from '../src/durations.ts'
+import { FLEET_TLS } from '../src/tls.ts'
 import { freshDatabase, hasDatabase } from './nodes.ts'
 
 const root = new URL('../../', import.meta.url).pathname,
@@ -73,6 +74,7 @@ describe.skipIf(!hasDatabase || !existsSync(bin))(
                 port: node,
                 path: '/fleet/v1/join.sh',
                 ca: pems.certPem,
+                ...FLEET_TLS,
               },
               (r) => {
                 let text = ''
