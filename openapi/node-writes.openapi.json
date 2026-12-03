@@ -2813,7 +2813,7 @@
     "forwardHeader": "x-hermitbox-target-port",
     "logPath": ".hermitbox-agent/entrypoint-log.ndjson",
     "maxRequestBytes": 1048576,
-    "maxTokenBytes": 4096,
+    "maxTokenBytes": 8192,
     "tokenClockSkewSeconds": 30,
     "tokenLifetimeSeconds": 300,
     "tokenPrefix": "pa1"

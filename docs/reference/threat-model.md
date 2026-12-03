@@ -156,10 +156,10 @@ a guest's own firewall.
 
 - **Edge to control** uses the private `/edge/v1` with a bearer edge token compared in constant
   time ([`control/src/edge-api.ts`](../../control/src/edge-api.ts)).
-- **Sandbox capabilities** are `pa1.` tokens the node signs with Ed25519. They name one sandbox,
-  one epoch and a scope (`sandbox`, `routes` or `file`), live at most five minutes with 30 seconds
-  of clock skew ([`agent/src/auth.rs`](../../agent/src/auth.rs)), and the edge verifies them offline
-  before any wake ([`edge/src/sandbox-token.ts`](../../edge/src/sandbox-token.ts),
+- **Sandbox capabilities** are `pa1.` tokens the node signs with ML-DSA-65 (FIPS 204). They name
+  one sandbox, one epoch and a scope (`sandbox`, `routes` or `file`), live at most five minutes
+  with 30 seconds of clock skew ([`agent/src/auth.rs`](../../agent/src/auth.rs)), and the edge
+  verifies them offline before any wake ([`edge/src/sandbox-token.ts`](../../edge/src/sandbox-token.ts),
   [`edge/src/sandbox-proxy.ts`](../../edge/src/sandbox-proxy.ts)). A route-only capability can list
   port assignments but can't run commands or read data; a file URL is one path and one method for
   at most a minute ([agent.md](sandbox-agent.md)). The project key never reaches a sandbox.
@@ -263,16 +263,15 @@ a guest's own firewall.
   Without it, failover waits for an operator's confirmed fence.
 - **A compromised fleet CA** cuts nodes off until each re-enrolls; dual CA trust isn't implemented.
 - **The edge sees agent and exposed-port traffic in clear,** since it terminates that TLS.
-- **Not post-quantum today:** release, bundle and join signatures are ML-DSA-65 and every fleet
-  and node TLS 1.3 key exchange requires hybrid `X25519MLKEM768` alone ([`src/tls.rs`](../../src/tls.rs),
-  [`control/src/tls.ts`](../../control/src/tls.ts)), while public HTTPS fronts
-  ([`edge/src/sandbox-proxy.ts`](../../edge/src/sandbox-proxy.ts),
+- **Not post-quantum today:** release, bundle, join and sandbox capability signatures are ML-DSA-65
+  (FIPS 204) and every fleet and node TLS 1.3 key exchange requires hybrid `X25519MLKEM768` alone
+  ([`src/tls.rs`](../../src/tls.rs), [`control/src/tls.ts`](../../control/src/tls.ts)), while
+  public HTTPS fronts ([`edge/src/sandbox-proxy.ts`](../../edge/src/sandbox-proxy.ts),
   [`cli/src/up-acme-config.ts`](../../cli/src/up-acme-config.ts)) allow `P-384` as a classical
   fallback for older clients and outbound clients to third-party hosts keep legacy TLS 1.3 curves
-  behind `X25519MLKEM768` and `P-384` for external registries that negotiate neither. Sandbox
-  capabilities (Ed25519), fleet CA and node certificates (ECDSA P-256), public WebPKI certificates
-  and SSH keys (Ed25519, [`agent/src/tools/ssh.rs`](../../agent/src/tools/ssh.rs)) are classical
-  today.
+  behind `X25519MLKEM768` and `P-384` for external registries that negotiate neither. Fleet CA and
+  node certificates (ECDSA P-256), public WebPKI certificates and SSH keys (Ed25519,
+  [`agent/src/tools/ssh.rs`](../../agent/src/tools/ssh.rs)) are classical today.
 
 ## Report a vulnerability
 

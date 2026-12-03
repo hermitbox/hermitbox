@@ -5,15 +5,24 @@
 //! Signing material has no Debug representation and is never part of a protocol response.
 
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
-use ring::rand::SystemRandom;
-use ring::signature::{self, Ed25519KeyPair, KeyPair};
+use ml_dsa::{
+    Keypair, MlDsa65, Signature, Verifier, VerifyingKey,
+    pkcs8::{
+        SubjectPublicKeyInfoRef,
+        der::Decode,
+        spki::{AssociatedAlgorithmIdentifier, EncodePublicKey},
+    },
+    signature::Signer,
+};
+use ring::rand::{SecureRandom, SystemRandom};
 use serde::{Deserialize, Serialize};
 
 pub const TOKEN_PREFIX: &str = "pa1";
 pub const TOKEN_LIFETIME_SECONDS: i64 = 5 * 60;
 pub const TOKEN_CLOCK_SKEW_SECONDS: i64 = 30;
-pub const MAX_TOKEN_BYTES: usize = 4096;
+pub const MAX_TOKEN_BYTES: usize = 8192;
 pub const FILE_TOKEN_LIFETIME_SECONDS: i64 = 60;
+const SEED_BYTES: usize = 32;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -79,23 +88,23 @@ pub enum AuthError {
     Scope,
 }
 
-pub struct SigningKey(Ed25519KeyPair);
+pub struct SigningKey(Box<ml_dsa::SigningKey<MlDsa65>>);
 
 impl SigningKey {
     /// The second value goes straight into the container's private bootstrap environment.
     pub fn generate() -> Result<(Self, String), AuthError> {
-        let document =
-            Ed25519KeyPair::generate_pkcs8(&SystemRandom::new()).map_err(|_| AuthError::Invalid)?;
-        Ok((
-            Self::from_bytes(document.as_ref())?,
-            URL_SAFE_NO_PAD.encode(document.as_ref()),
-        ))
+        let mut seed = [0u8; SEED_BYTES];
+        SystemRandom::new()
+            .fill(&mut seed)
+            .map_err(|_| AuthError::Invalid)?;
+        Ok((Self::from_bytes(&seed)?, URL_SAFE_NO_PAD.encode(seed)))
     }
 
     fn from_bytes(bytes: &[u8]) -> Result<Self, AuthError> {
-        Ed25519KeyPair::from_pkcs8(bytes)
-            .map(Self)
-            .map_err(|_| AuthError::Invalid)
+        let seed: [u8; SEED_BYTES] = bytes.try_into().map_err(|_| AuthError::Invalid)?;
+        Ok(Self(Box::new(ml_dsa::SigningKey::<MlDsa65>::from_seed(
+            &seed.into(),
+        ))))
     }
 
     pub fn from_encoded(encoded: &str) -> Result<Self, AuthError> {
@@ -106,12 +115,17 @@ impl SigningKey {
     }
 
     pub fn public_key(&self) -> String {
-        URL_SAFE_NO_PAD.encode(self.0.public_key().as_ref())
+        let spki = self
+            .0
+            .verifying_key()
+            .to_public_key_der()
+            .expect("ML-DSA-65 public key encodes as SubjectPublicKeyInfo");
+        URL_SAFE_NO_PAD.encode(spki.as_bytes())
     }
 
     #[cfg(feature = "server")]
     pub(crate) fn sign_bytes(&self, bytes: &[u8]) -> String {
-        URL_SAFE_NO_PAD.encode(self.0.sign(bytes).as_ref())
+        URL_SAFE_NO_PAD.encode(self.0.sign(bytes).encode())
     }
 
     pub fn sign(&self, claims: &Claims) -> Result<String, AuthError> {
@@ -120,7 +134,7 @@ impl SigningKey {
         let signed = format!("{TOKEN_PREFIX}.{payload}");
         let token = format!(
             "{signed}.{}",
-            URL_SAFE_NO_PAD.encode(self.0.sign(signed.as_bytes()).as_ref())
+            URL_SAFE_NO_PAD.encode(self.0.sign(signed.as_bytes()).encode())
         );
         if token.len() > MAX_TOKEN_BYTES {
             return Err(AuthError::Invalid);
@@ -134,13 +148,20 @@ pub(crate) fn verify_bytes(
     bytes: &[u8],
     encoded_signature: &str,
 ) -> Result<(), AuthError> {
-    let public = URL_SAFE_NO_PAD
+    let spki = URL_SAFE_NO_PAD
         .decode(key)
         .map_err(|_| AuthError::Invalid)?;
-    let signature = URL_SAFE_NO_PAD
+    let info = SubjectPublicKeyInfoRef::from_der(&spki).map_err(|_| AuthError::Invalid)?;
+    if info.algorithm.oid != MlDsa65::ALGORITHM_IDENTIFIER.oid {
+        return Err(AuthError::Invalid);
+    }
+    let verifying = VerifyingKey::<MlDsa65>::try_from(info).map_err(|_| AuthError::Invalid)?;
+    let raw_signature = URL_SAFE_NO_PAD
         .decode(encoded_signature)
         .map_err(|_| AuthError::Invalid)?;
-    signature::UnparsedPublicKey::new(&signature::ED25519, public)
+    let signature =
+        Signature::<MlDsa65>::try_from(raw_signature.as_slice()).map_err(|_| AuthError::Invalid)?;
+    verifying
         .verify(bytes, &signature)
         .map_err(|_| AuthError::Invalid)
 }
@@ -188,6 +209,7 @@ pub fn verify(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ring::signature::{Ed25519KeyPair, KeyPair};
 
     fn claims() -> Claims {
         Claims {
@@ -266,6 +288,93 @@ mod tests {
                 ..claims()
             })
             .is_err()
+        );
+    }
+
+    #[test]
+    fn classical_and_other_ml_dsa_keys_and_tokens_are_refused() {
+        use ml_dsa::{MlDsa44, MlDsa87};
+        use ring::signature::{ECDSA_P256_SHA256_ASN1_SIGNING, EcdsaKeyPair};
+
+        let rng = SystemRandom::new();
+        let payload = URL_SAFE_NO_PAD.encode(serde_json::to_vec(&claims()).unwrap());
+        let signed = format!("{TOKEN_PREFIX}.{payload}");
+
+        // Ed25519 PKCS#8 private key, raw 32-byte public key and RFC 8410 SPKI DER are refused.
+        let pkcs8 = Ed25519KeyPair::generate_pkcs8(&rng).unwrap();
+        assert!(SigningKey::from_encoded(&URL_SAFE_NO_PAD.encode(pkcs8.as_ref())).is_err());
+        let ed = Ed25519KeyPair::from_pkcs8(pkcs8.as_ref()).unwrap();
+        let ed_token = format!(
+            "{signed}.{}",
+            URL_SAFE_NO_PAD.encode(ed.sign(signed.as_bytes()).as_ref())
+        );
+        let raw_pub = URL_SAFE_NO_PAD.encode(ed.public_key().as_ref());
+        assert_eq!(
+            verify(&ed_token, &raw_pub, "sandbox-a", 7, 1100),
+            Err(AuthError::Invalid)
+        );
+        let mut ed_spki = vec![
+            0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00,
+        ];
+        ed_spki.extend_from_slice(ed.public_key().as_ref());
+        assert_eq!(
+            verify(
+                &ed_token,
+                &URL_SAFE_NO_PAD.encode(&ed_spki),
+                "sandbox-a",
+                7,
+                1100
+            ),
+            Err(AuthError::Invalid)
+        );
+
+        // ECDSA P-256 PKCS#8 private key and RFC 5480 SPKI DER are refused.
+        let p256_pkcs8 =
+            EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_ASN1_SIGNING, &rng).unwrap();
+        assert!(SigningKey::from_encoded(&URL_SAFE_NO_PAD.encode(p256_pkcs8.as_ref())).is_err());
+        let p256 =
+            EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_ASN1_SIGNING, p256_pkcs8.as_ref(), &rng)
+                .unwrap();
+        let p256_sig = p256.sign(&rng, signed.as_bytes()).unwrap();
+        let p256_token = format!("{signed}.{}", URL_SAFE_NO_PAD.encode(p256_sig.as_ref()));
+        let mut p256_spki = vec![
+            0x30, 0x59, 0x30, 0x13, 0x06, 0x07, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02, 0x01, 0x06,
+            0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07, 0x03, 0x42, 0x00,
+        ];
+        p256_spki.extend_from_slice(p256.public_key().as_ref());
+        assert_eq!(
+            verify(
+                &p256_token,
+                &URL_SAFE_NO_PAD.encode(&p256_spki),
+                "sandbox-a",
+                7,
+                1100
+            ),
+            Err(AuthError::Invalid)
+        );
+
+        // Non-65 ML-DSA parameter sets (ML-DSA-44 and ML-DSA-87) are refused.
+        let seed = [0x11u8; SEED_BYTES];
+        let k44 = ml_dsa::SigningKey::<MlDsa44>::from_seed(&seed.into());
+        let pub44 = URL_SAFE_NO_PAD.encode(k44.verifying_key().to_public_key_der().unwrap());
+        let tok44 = format!(
+            "{signed}.{}",
+            URL_SAFE_NO_PAD.encode(k44.sign(signed.as_bytes()).encode())
+        );
+        assert_eq!(
+            verify(&tok44, &pub44, "sandbox-a", 7, 1100),
+            Err(AuthError::Invalid)
+        );
+
+        let k87 = ml_dsa::SigningKey::<MlDsa87>::from_seed(&seed.into());
+        let pub87 = URL_SAFE_NO_PAD.encode(k87.verifying_key().to_public_key_der().unwrap());
+        let tok87 = format!(
+            "{signed}.{}",
+            URL_SAFE_NO_PAD.encode(k87.sign(signed.as_bytes()).encode())
+        );
+        assert_eq!(
+            verify(&tok87, &pub87, "sandbox-a", 7, 1100),
+            Err(AuthError::Invalid)
         );
     }
 }
