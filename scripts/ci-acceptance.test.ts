@@ -108,3 +108,22 @@ test('every distribution of the cloud-init inventory boots on its own runner on 
   const oneBoxBoots = jobs['one-box'].steps.some((step) => step.run?.includes('hosting-cloud-init.ts'))
   expect(oneBoxBoots).toBe(false)
 })
+
+test('every workflow job using a local action checks out the repository before calling it', async () => {
+  const { readdirSync, readFileSync } = await import('node:fs')
+  const { join } = await import('node:path')
+  const dir = join(import.meta.dir, '../.github/workflows')
+  for (const name of readdirSync(dir).filter((f) => f.endsWith('.yml')).sort()) {
+    const doc = Bun.YAML.parse(readFileSync(join(dir, name), 'utf8')) as {
+      jobs?: Record<string, { steps?: Step[] }>
+    }
+    for (const [jobName, job] of Object.entries(doc.jobs ?? {})) {
+      const steps = job.steps ?? []
+      const localIdx = steps.findIndex((s) => s.uses?.startsWith('./.github/actions/'))
+      if (localIdx < 0) continue
+      const checkoutIdx = steps.findIndex((s) => s.uses?.startsWith('actions/checkout@'))
+      expect(checkoutIdx, `${name}/${jobName} needs actions/checkout before ${steps[localIdx]?.uses}`).toBeGreaterThanOrEqual(0)
+      expect(checkoutIdx, `${name}/${jobName} checkout must precede local action`).toBeLessThan(localIdx)
+    }
+  }
+})
