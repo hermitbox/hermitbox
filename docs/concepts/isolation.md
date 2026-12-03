@@ -120,10 +120,10 @@ The chosen tier is stored before compute starts and never changes for the life o
 
 A tier you name is never swapped for another. A `container` request never runs on `runsc`, and a
 `gvisor` request never runs without it. When no healthy node serves the tier, creation answers 503
-`no_room`:
+`no_room`, naming each node and what it offers, and leaves no sandbox behind:
 
 ```txt
-No node can serve the vm tier for this request
+No node can serve the vm tier for this request (node-1: offers container, process, not vm)
 ```
 
 The same holds for guarantees. Each sandbox reports `guarantees`, such as `own-kernel`,

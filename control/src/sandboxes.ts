@@ -121,6 +121,34 @@ export class SandboxError extends Error {
     super(message)
   }
 }
+/**
+ * Removes a sandbox placement refused for good while nothing of it was placed: no node holds it,
+ * no archive or snapshot of its own exists. Such a create leaves no record, and a repeat with the
+ * same Idempotency-Key starts afresh with the same id. False, and nothing removed, when anything was.
+ */
+async function forgetUnplaced(
+  db: Db,
+  engine: FleetRuntime,
+  id: string,
+): Promise<boolean> {
+  const unplaced = await one(
+    db,
+    sql`SELECT 1 FROM sandboxes b WHERE b.id=${id}
+      AND NOT EXISTS (SELECT 1 FROM fleet_placements p WHERE p.workload=b.id AND p.node_id IS NOT NULL)
+      AND NOT EXISTS (SELECT 1 FROM fleet_archives a WHERE a.workload=b.id AND a.status<>'deleted')
+      AND NOT EXISTS (SELECT 1 FROM sandbox_snapshots s WHERE s.sandbox=b.id)`,
+  )
+  if (!unplaced) return false
+  // A fork's adopted placement holds no data of its own; there is none at all for an image.
+  await engine.destroy(runtimeKey(id))
+  await db.transaction(async (t) => {
+    await event(t, 'sandbox.deleted', { workload: id })
+    await t.execute(sql`DELETE FROM edge_addresses WHERE sandbox=${id}`)
+    await t.execute(sql`DELETE FROM sandbox_mounts WHERE sandbox=${id}`)
+    await t.execute(sql`DELETE FROM sandboxes WHERE id=${id}`)
+  })
+  return true
+}
 function storedTier(spec: SandboxSpec): Isolation {
   if (!ISOLATIONS.includes(spec.isolation))
     throw new Error('Stored sandbox has no valid isolation tier')
@@ -527,6 +555,10 @@ export class Sandboxes {
         if (error instanceof RuntimeFull) {
           await this.projects?.stopped(id)
           await this.placement?.refused(row.region, row.spec)
+          // No node of the fleet as it stands takes it, and its caller, told no, holds no id.
+          // A refusal for room keeps the record for upkeep to place once a node has it.
+          if (error.lasting && (await forgetUnplaced(this.db, this.engine, id)))
+            throw error
         }
         await this.state(id, 'failed')
         throw error
