@@ -56,10 +56,11 @@ export function requireWorkloadFeatures(
       [],
       spec.isolation,
     )
-  const guarantees =
-    spec.require?.filter(
-      (name) => !tierGuarantees(features, spec.isolation)[name],
-    ) ?? []
+  const tier = spec.isolation ?? nodeIsolation(features)
+  const offered = tierGuarantees(features, tier, {
+    ownNetwork: tier === 'process' && spec.network === 'none',
+  })
+  const guarantees = spec.require?.filter((name) => !offered[name]) ?? []
   if (guarantees.length)
     throw new RuntimeFull(
       'fleet',

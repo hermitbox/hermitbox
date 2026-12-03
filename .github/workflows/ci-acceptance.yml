@@ -314,7 +314,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: ${{ fromJSON(inputs.full_matrix && '[1, 2, 3, 4, 5, 6]' || '[1, 2, 3]') }}
+        shard: ${{ fromJSON((inputs.full_matrix || inputs.stacks || inputs.coding_agents) && '[1, 2, 3, 4, 5, 6]' || '[1, 2, 3]') }}
     services:
       postgres:
         image: mirror.gcr.io/library/postgres:17-alpine
@@ -703,6 +703,15 @@ jobs:
           (cd "$RUNNER_TEMP/ci-template-images" && sha256sum -c SHA256SUMS)
           zstd -dc "$RUNNER_TEMP/ci-template-images/template-images.tar.zst" | docker load
           rm -rf "$RUNNER_TEMP/ci-template-images"
+          sudo modprobe fuse
+          if [ -r /sys/module/apparmor/parameters/enabled ] && [ "$(cat /sys/module/apparmor/parameters/enabled)" = Y ]; then
+            if ! command -v apparmor_parser > /dev/null; then
+              sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 update
+              sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 install -y apparmor
+            fi
+            sudo apparmor_parser -r deploy/hermitbox-native-tools.apparmor
+            echo 'HERMITBOX_NATIVE_TOOLS_APPARMOR=hermitbox-native-tools' >> "$GITHUB_ENV"
+          fi
           sudo install -m 600 deploy/native-tools-seccomp.json /usr/local/lib/hermitbox/native-tools-seccomp.json
           sudo deploy/gvisor.sh
           docker start hermitbox-s3
@@ -825,6 +834,8 @@ jobs:
           done
           docker tag mirror.gcr.io/library/alpine:3.22 alpine:3.22
           docker tag mirror.gcr.io/rivetdev/sandbox-agent:0.5.5-full rivetdev/sandbox-agent:0.5.5-full
+          printf 'FROM mirror.gcr.io/library/alpine:3.22\nRUN apk add --no-cache openssl busybox-extras ca-certificates git curl\n' > "$RUNNER_TEMP/tls.Dockerfile"
+          docker build -q -t alpine:hermitbox-tls -f "$RUNNER_TEMP/tls.Dockerfile" "$RUNNER_TEMP"
           docker run -d --name hermitbox-s3 -p 9000:9000 -e RUSTFS_ACCESS_KEY=blockly-test \
             -e RUSTFS_SECRET_KEY=blockly-test-secret ghcr.io/rustfs/rustfs:1.0.0 /data
       - name: Fetch shared E2E binaries

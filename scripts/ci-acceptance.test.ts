@@ -127,3 +127,23 @@ test('every workflow job using a local action checks out the repository before c
     }
   }
 })
+
+test('every Acceptance job enabling native tools seccomp also loads fuse and enforcing AppArmor policy', () => {
+  for (const [jobName, job] of Object.entries(jobs)) {
+    const usesSeccomp = job.steps.some((step) => step.env?.HERMITBOX_NATIVE_TOOLS_SECCOMP)
+    if (!usesSeccomp) continue
+    const joined = job.steps.map((step) => step.run ?? '').join('\n')
+    expect(joined, `${jobName} must load fuse`).toContain('modprobe fuse')
+    expect(joined, `${jobName} must load enforcing AppArmor profile`).toContain(
+      'apparmor_parser -r deploy/hermitbox-native-tools.apparmor',
+    )
+    expect(joined, `${jobName} must export HERMITBOX_NATIVE_TOOLS_APPARMOR`).toContain(
+      'HERMITBOX_NATIVE_TOOLS_APPARMOR=hermitbox-native-tools',
+    )
+  }
+})
+
+test('hosting-integrations builds alpine:hermitbox-tls required by celld worker e2e', () => {
+  const joined = jobs['hosting-integrations'].steps.map((step) => step.run ?? '').join('\n')
+  expect(joined).toContain('docker build -q -t alpine:hermitbox-tls')
+})

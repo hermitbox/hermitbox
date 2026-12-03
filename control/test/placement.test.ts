@@ -5,6 +5,7 @@
 /** A node; unless `over` says otherwise, every server placed on it runs. */
 
 import { describe, expect, test } from 'bun:test'
+import contract from '../../openapi/node-writes.openapi.json'
 import { CPU_LIMIT_PROBLEM, ISOLATIONS } from '../src/isolation.ts'
 import {
   cpuRequest,
@@ -14,7 +15,9 @@ import {
   selectNode,
   startRefusal,
 } from '../src/placement.ts'
+import type { RuntimeSpec } from '../src/runtime-model.ts'
 import { toolFeatures } from '../src/tool-capabilities.ts'
+import { requireWorkloadFeatures } from '../src/workload-capabilities.ts'
 
 function node(
   id: string,
@@ -577,4 +580,48 @@ test('a process sandbox with network none has its own network on a namespaced no
   expect(
     selectNode({ ...own, isolation: 'container' }, [plain]).node,
   ).toBeNull()
+})
+
+test('requireWorkloadFeatures grants private-network to offline process sandboxes on namespaced nodes', () => {
+  const policy = contract['x-hermitbox-network'].policyFeature
+  const base: RuntimeSpec = {
+    image: '',
+    isolation: 'process',
+    network: 'none',
+    require: ['private-network'],
+    env: {},
+    secrets: {},
+    resources: { memoryMb: 512, cpuMillis: 500 },
+    storage: { sizeGb: 1, mountPath: '/workspace' },
+    ports: [],
+    stop: { signal: 'SIGTERM', timeoutSeconds: 5 },
+    labels: {},
+  }
+  const namespaced = [
+    'tier-container',
+    'tier-process',
+    'tier-process:private-pids',
+    `tier-process:${policy}`,
+  ]
+  expect(() => requireWorkloadFeatures(base, namespaced)).not.toThrow()
+  // Default-tier process resolution works the same when isolation is left to the node default.
+  expect(() =>
+    requireWorkloadFeatures({ ...base, isolation: undefined }, [
+      'default-tier-process',
+      ...namespaced,
+    ]),
+  ).not.toThrow()
+  // Without namespaces, with internet access, or on container tier, private-network is refused.
+  expect(() =>
+    requireWorkloadFeatures(base, ['tier-process', `tier-process:${policy}`]),
+  ).toThrow('private-network')
+  expect(() =>
+    requireWorkloadFeatures({ ...base, network: 'internet' }, namespaced),
+  ).toThrow('private-network')
+  expect(() =>
+    requireWorkloadFeatures({ ...base, isolation: 'container' }, [
+      'tier-container',
+      `tier-container:${policy}`,
+    ]),
+  ).toThrow('private-network')
 })
