@@ -93,7 +93,8 @@ export class Agent {
         },
       )
       if (!response.ok) {
-        const value = (await response.json().catch(() => ({}))) as {
+        // Bun reads an empty body (a proxy's bare 502) as null.
+        const value = ((await response.json().catch(() => null)) ?? {}) as {
           error?: { code?: string; message?: string; details?: unknown }
         }
         throw new HermitboxError(

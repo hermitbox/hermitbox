@@ -5,7 +5,7 @@
 import { expect, test } from 'bun:test'
 import { StatusCodes } from 'http-status-codes'
 import { Hermitbox, HermitboxError } from '../src/index.ts'
-import { ndjson } from '../src/transport.ts'
+import { ndjson, Transport } from '../src/transport.ts'
 
 test('NDJSON carries split UTF-8, final lines and cancels its source', async () => {
   const bytes = new TextEncoder().encode('{"data":"é"}\n{"last":true}')
@@ -41,4 +41,25 @@ test('a refused mutation carries its envelope and is sent once', async () => {
     HermitboxError,
   )
   expect(count).toBe(1)
+})
+
+test('a bare 502 from a proxy in front of the API is reported as such', async () => {
+  const server = Bun.serve({
+    port: 0,
+    hostname: '127.0.0.1',
+    fetch: () =>
+      new Response(null, { status: 502, headers: { 'content-length': '0' } }),
+  })
+  try {
+    const transport = new Transport({
+      url: `http://127.0.0.1:${server.port}`,
+      key: 'hbk_test',
+    })
+    const error = await transport.request('/v1/sandboxes').catch((e) => e)
+    expect(error).toBeInstanceOf(HermitboxError)
+    expect(error.status).toBe(StatusCodes.BAD_GATEWAY)
+    expect(error.message).toBe('Bad Gateway')
+  } finally {
+    server.stop(true)
+  }
 })

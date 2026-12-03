@@ -68,7 +68,8 @@ export class Transport {
         },
       })
       if (!response.ok) {
-        const data = (await response.json().catch(() => ({}))) as {
+        // Bun reads an empty body (a proxy's bare 502) as null.
+        const data = ((await response.json().catch(() => null)) ?? {}) as {
           error?: { code?: string; message?: string; details?: unknown }
         }
         throw new HermitboxError(

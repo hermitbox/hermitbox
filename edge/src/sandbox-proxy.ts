@@ -87,10 +87,11 @@ export class SandboxProxy {
   private listen(tls?: { cert: string; key: string }, unix?: string) {
     const options = {
       maxRequestBodySize: Number.MAX_SAFE_INTEGER,
-      fetch: (request, server) => {
-        if (unix) server.timeout(request, 0)
-        return this.fetch(request, server)
-      },
+      // A relayed long poll (a command's output, a wait) sends nothing until it ends. Bun's
+      // default closes a request after 10 idle seconds, and a per-request timeout of 0 doesn't
+      // lift that on a unix socket, so every listener turns it off.
+      idleTimeout: 0,
+      fetch: (request, server) => this.fetch(request, server),
       error: (error) => this.relayFailure(error),
       websocket: {
         open: (socket) => {
@@ -135,7 +136,6 @@ export class SandboxProxy {
           tls,
           hostname: '127.0.0.1',
           port: 0,
-          idleTimeout: 0,
         })
   }
   destination(tls = false) {

@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 /** Agent authentication precedes wake, port changes reach the public front, and websocket relays retain output. */
 import { expect, test } from 'bun:test'
+import { mkdtempSync } from 'node:fs'
 import { type AddressInfo, createServer } from 'node:net'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { setTimeout as pause } from 'node:timers/promises'
 import { StatusCodes } from 'http-status-codes'
 import { SECOND_MS } from '../../control/src/durations.ts'
@@ -803,3 +806,32 @@ test('a preview sent as its sandbox fell asleep wakes it and is answered', async
     c.close()
   }
 })
+
+// A server with a domain serves its API behind the edge's managed unix socket. A long poll (a
+// command's output, a wait) sends nothing until it ends, so it must outlast Bun's idle limit.
+test(
+  'a long poll through the managed socket outlasts the idle limit',
+  async () => {
+    const c = agentContext()
+    const socket = join(
+      mkdtempSync(join(tmpdir(), 'edge-managed-')),
+      'api.sock',
+    )
+    try {
+      c.proxy.enableManagedApi(socket)
+      c.hooks.ports = async () => {
+        await pause(12 * SECOND_MS)
+        return Response.json({ ports: [] })
+      }
+      const response = await fetch(
+        `${c.url.replace(/^http:\/\/[^/]+/, 'http://api.test')}/_hermitbox/ports`,
+        { unix: socket, headers: { authorization: `Bearer ${c.token()}` } },
+      )
+      expect(response.status).toBe(StatusCodes.OK)
+      expect(await response.json()).toEqual({ ports: [] })
+    } finally {
+      c.close()
+    }
+  },
+  30 * SECOND_MS,
+)
