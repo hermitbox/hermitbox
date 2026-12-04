@@ -47,7 +47,7 @@ Every page of the Hermitbox documentation, grouped as in the sidebar.
 - [Templates from code](guides/templates-from-code.md): prepare a sandbox once and start others
   from it.
 - [Webhooks](guides/webhooks.md): receive signed sandbox lifecycle events at your HTTPS endpoint.
-- [Docker clients](guides/docker-clients.md): container engines and the Docker socket experiment.
+- [Container engines (experiment)](guides/docker-clients.md): a patched engine on the public API, and a Docker socket experiment that is not shipped.
 - [Add machines](guides/add-machines.md): machine providers that add and remove fleet hosts.
 - [Operate a fleet](guides/operate.md): nodes, placement, upgrades and the operator API.
 

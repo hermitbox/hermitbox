@@ -12,8 +12,8 @@
 <p align="center">
   <a href="https://hermitbox.dev/">Website</a> ·
   <a href="https://docs.hermitbox.dev/">Docs</a> ·
-  <a href="https://docs.hermitbox.dev/agents/">Use with your agent</a> ·
-  <a href="https://docs.hermitbox.dev/tiers/">Isolation tiers</a> ·
+  <a href="https://docs.hermitbox.dev/get-started/agents/">Use with your agent</a> ·
+  <a href="https://docs.hermitbox.dev/reference/tiers/">Isolation tiers</a> ·
   <a href="LICENSE.md">Licence</a>
 </p>
 
@@ -47,10 +47,10 @@ Prove it works: create a sandbox, run `echo hello` in it, show me the output, th
 Or add it to your agent:
 
 <p>
-  <a href="https://docs.hermitbox.dev/agents/#claude"><img alt="Add to Claude" src=".github/assets/add-to-claude.png" height="28"></a>
-  <a href="https://docs.hermitbox.dev/agents/#cursor"><img alt="Add to Cursor" src=".github/assets/add-to-cursor.png" height="28"></a>
-  <a href="https://docs.hermitbox.dev/agents/#vs-code"><img alt="Add to VS Code" src=".github/assets/add-to-vscode.png" height="28"></a>
-  <a href="https://docs.hermitbox.dev/agents/#codex"><img alt="Add to Codex" src=".github/assets/add-to-codex.png" height="28"></a>
+  <a href="https://docs.hermitbox.dev/get-started/agents/#claude"><img alt="Add to Claude" src=".github/assets/add-to-claude.png" height="28"></a>
+  <a href="https://docs.hermitbox.dev/get-started/agents/#cursor"><img alt="Add to Cursor" src=".github/assets/add-to-cursor.png" height="28"></a>
+  <a href="https://docs.hermitbox.dev/get-started/agents/#vs-code"><img alt="Add to VS Code" src=".github/assets/add-to-vscode.png" height="28"></a>
+  <a href="https://docs.hermitbox.dev/get-started/agents/#codex"><img alt="Add to Codex" src=".github/assets/add-to-codex.png" height="28"></a>
 </p>
 
 ## Quickstart

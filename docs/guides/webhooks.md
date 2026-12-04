@@ -48,8 +48,21 @@ console.log('Webhook registered')
 ```
 
 The file is created without overwriting an existing path; the block never prints the secret.
-Verify timestamp and HMAC on the exact received bytes, deduplicate delivery IDs and acknowledge
-promptly. [Signing, retries and dead letters](../reference/api.md#lifecycle-webhooks) describe the receiver contract.
+
+## What your receiver gets
+
+- **Kinds:** `created`, `running`, `sleeping`, `woken`, `resting`, `deleted`, `failed`,
+  `ttl_expired` and `idle_slept`. Register only the ones you need.
+- **Payload:** `{id, event, sandboxId, at}`. It never carries the sandbox's environment, metadata
+  or secret values.
+- **Signature:** verify `hermitbox-signature` (`v1=` and a lowercase hex HMAC-SHA256 with the saved
+  secret) over `hermitbox-timestamp`, a dot and the exact received bytes. Compare in constant time,
+  reject stale timestamps and deduplicate `hermitbox-id` across retries.
+- **Deadline and retries:** each attempt has ten seconds. Return 2xx once you have durably accepted
+  the event; otherwise it is retried after one, two, four and eight minutes, five attempts in all,
+  then kept as a dead letter (`hermitbox webhook deadletters <webhook-id>`).
+
+[Lifecycle webhooks](../reference/api.md#lifecycle-webhooks) has the full receiver contract.
 
 Private destinations need the host's allowlist; a caller cannot relax it. Events still reflect
 the selected [tier's lifecycle limits](../reference/tiers.md).
