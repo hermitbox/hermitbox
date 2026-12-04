@@ -1,5 +1,6 @@
 ---
-title: Connect webhooks
+title: Receive sandbox events by webhook
+description: Have Hermitbox send a signed HTTPS request to your endpoint when a sandbox is created, wakes, sleeps or is deleted.
 agent: >-
   Register my HTTPS receiver for Hermitbox sandbox lifecycle events. Ask me for the receiver's URL
   and a new file path, in an existing private directory, for its signing secret. Set
@@ -8,14 +9,17 @@ agent: >-
   signing secret or copy the key into this chat; tell me only that it registered.
 ---
 
-# Connect webhooks
+# Receive sandbox events by webhook
 
-Register an HTTPS endpoint for sandbox lifecycle events and save its signing secret to a private file.
+Hermitbox can send a signed HTTPS request to your endpoint when a sandbox is created, wakes, goes
+to sleep, fails or is deleted. Register your endpoint once, and save its signing secret to a
+private file: Hermitbox shows the secret only at registration.
 
-1. Prepare your HTTPS receiver and choose a new file in an existing private directory for its signing secret.
-2. Set `HERMITBOX_API_URL`, `HERMITBOX_API_KEY`, `HERMITBOX_WEBHOOK_URL` and `HERMITBOX_WEBHOOK_FILE` privately;
-   install `hermitbox` in the Node program that registers the receiver.
-3. Run this once. Keep the saved file private: the signing secret is returned only at registration.
+1. Have your HTTPS receiver ready, and pick a new file in an existing private directory for its
+   signing secret.
+2. Set `HERMITBOX_API_URL`, `HERMITBOX_API_KEY`, `HERMITBOX_WEBHOOK_URL` and `HERMITBOX_WEBHOOK_FILE`
+   privately, and install `hermitbox` in the Node program that registers the receiver.
+3. Run this once.
 
 ```ts
 import { writeFileSync } from 'node:fs'
@@ -47,7 +51,12 @@ try {
 console.log('Webhook registered')
 ```
 
-The file is created without overwriting an existing path; the block never prints the secret.
+The block never prints the secret, and it won't overwrite an existing file. If it can't save the
+secret, it removes the registration.
+
+From a terminal, `hermitbox webhook create <url> --kinds created,deleted` registers the same way
+and prints the secret once; `webhook ls`, `webhook rm` and `webhook deadletters` manage
+registrations ([CLI](../reference/cli.md)).
 
 ## What your receiver gets
 
@@ -63,6 +72,9 @@ The file is created without overwriting an existing path; the block never prints
   then kept as a dead letter (`hermitbox webhook deadletters <webhook-id>`).
 
 [Lifecycle webhooks](../reference/api.md#lifecycle-webhooks) has the full receiver contract.
+Events reflect the [lifecycle limits of the sandbox's tier](../reference/tiers.md).
 
-Private destinations need the host's allowlist; a caller cannot relax it. Events still reflect
-the selected [tier's lifecycle limits](../reference/tiers.md).
+## Private receivers
+
+Hermitbox delivers only to public addresses unless the host's operator allows a private receiver.
+A caller can't relax that allowlist.

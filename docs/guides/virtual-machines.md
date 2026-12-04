@@ -10,22 +10,27 @@ agent: >-
 
 # Virtual machines
 
-The `vm` tier runs each sandbox as a virtual machine with a Linux kernel of its own, made from
-an ordinary OCI image. [Firecracker](https://github.com/firecracker-microvm/firecracker) is the
-monitor and KVM runs the guest. The sandbox's agent runs inside the guest and serves exec,
-files, logs, stats and ports as on every other tier.
+Give a sandbox a Linux kernel of its own. On an x86_64 host with KVM, the `vm` tier boots each
+sandbox as a [Firecracker](https://github.com/firecracker-microvm/firecracker) virtual machine,
+made from an ordinary OCI image, so the code inside runs on the guest's kernel instead of the
+host's. You use it like any other sandbox: its agent runs inside the guest and serves exec, files,
+logs, stats and ports as on every other tier.
 
-Ask for it by name, `isolation: "vm"` in the SDKs or from the CLI, or require one of its
-guarantees:
+## Run one
+
+1. Check the host. `hermitbox doctor` prints `tier.vm` as on or off, with the reason and what would
+   change it ([What a host needs](#what-a-host-needs)).
+2. Ask for the tier by name, `isolation: "vm"` in the SDKs or `--isolation vm` from the CLI, or
+   require one of its guarantees. This prints the guest's kernel version:
 
 ```sh
 hermitbox run --isolation vm --image alpine:3.22 -- uname -r
 ```
 
-A `vm` request is placed only on a node that
-announces the tier; where none does, it is refused with `no_room` naming `vm`. It is never run
-on another tier. A request that leaves the tier open and has an image goes to a container first,
-then a VM, in control's default order ([tiers](../reference/tiers.md)).
+A `vm` request gets a VM or a refusal. It is placed only on a node that announces the tier; where
+none does, it is refused with `no_room` naming `vm`, and it is never run on another tier. A request
+that leaves the tier open and has an image goes to a container first, then a VM, in control's
+default order ([tiers](../reference/tiers.md)).
 
 A VM sandbox reports these [guarantees](../reference/host-capabilities.md):
 
@@ -58,10 +63,10 @@ is on when all of these hold:
   descriptor and agent must be owned by `hermitboxd`'s user or root, in directories no other user can
   write. A build from source has no descriptor and leaves the tier off.
 
-The descriptor pins one release asset by size, SHA-256 and inventory. The asset is fetched on
-first use and cached under `hermitboxd`'s state directory; installing asks nothing more. Every file in
-it is checked against the inventory (size, digest and mode) before any of its programs runs. A
-mismatch refuses the work and runs nothing.
+Installing asks nothing more. The descriptor pins one release asset by size, SHA-256 and
+inventory, and the asset is fetched on first use and cached under `hermitboxd`'s state directory.
+Every file in it is checked against the inventory (size, digest and mode) before any of its
+programs runs. A mismatch refuses the work and runs nothing.
 
 ### What the bundle holds
 
@@ -77,12 +82,13 @@ mismatch refuses the work and runs nothing.
 | Guest init and agent | The static `hermitbox-agent`, also the host launcher | AGPL-3.0-only | PID 1 and the sandbox supervisor |
 
 Each licence was recorded in [decisions](../decisions.md) before use. The kernel and every GPL
-program are separate files, never linked into `hermitboxd`. The monitor is built from source so that
-its C library matches the launcher's confinement. It keeps Firecracker's own restrictive
-seccomp policy; only the libc-specific thread-signal, wait, terminal, file-open and
-file-metadata rules are translated (`openat` where the published policy allows `open`, `statx`
-where it allows `stat`, both met first in snapshot creation), and a read of its own PID is added
-([how to rebuild it](../../templates/vm-tools/monitor-REBUILD.md)).
+program are separate files, never linked into `hermitboxd`.
+
+The monitor is built from source so that its C library matches the launcher's confinement. It keeps
+Firecracker's own restrictive seccomp policy. Only the libc-specific thread-signal, wait, terminal,
+file-open and file-metadata rules are translated (`openat` where the published policy allows
+`open`, `statx` where it allows `stat`, both met first in snapshot creation), and a read of its own
+PID is added ([how to rebuild it](../../templates/vm-tools/monitor-REBUILD.md)).
 
 The kernel is pinned in [kernel-selection.json](../../templates/vm-tools/kernel-selection.json)
 with the built-in options the guest needs: EROFS, overlayfs, ext4, virtio block and MMIO, vsock
@@ -97,7 +103,8 @@ no kernel.
 
 ## How an image becomes a disk
 
-There is no image daemon. `hermitboxd` runs `hermitbox-vm-image`, a separate helper from the bundle:
+Any OCI image the host allows becomes the VM's disks, with no image daemon: `hermitboxd` runs
+`hermitbox-vm-image`, a separate helper from the bundle.
 
 1. It pulls the manifest and layers with [oci-client](https://crates.io/crates/oci-client),
    anonymously, and checks each layer against its digest and its uncompressed `diff_id`.
@@ -121,8 +128,8 @@ There is no image daemon. `hermitboxd` runs `hermitbox-vm-image`, a separate hel
 The guest boots from a fixed read-only bootstrap image. Its PID 1 is the static agent, which
 receives its configuration and secrets over vsock into memory, never onto a disk.
 
-It mounts the layers and the ext4 disk, joins them as an overlay, binds the data directory at the
-mount path, and mounts `/tmp`, `/run` and `/dev/shm` at the spec's temporary size. It sets the
+PID 1 mounts the layers and the ext4 disk, joins them as an overlay, binds the data directory at
+the mount path, and mounts `/tmp`, `/run` and `/dev/shm` at the spec's temporary size. It sets the
 hostname and the guest's PID limit and applies the guest firewall. Only then does it start the
 agent as the spec's non-root user with the image's environment, entrypoint and working directory.
 
@@ -130,21 +137,25 @@ The host's `allowed_images` policy applies as on the container tier.
 
 ## Reach the guest
 
-`hermitboxd` reaches the agent over vsock, through the monitor's Unix socket. Exec, files, logs and
-stats go there, authenticated as on other tiers. Declared TCP ports are forwarded by host-owned
-relays over the same socket to the guest, and the edge reaches them as on any tier; the
-host-side listeners are private. UDP ports are refused.
+Exec, files, logs, stats and ports reach the guest as they reach any sandbox. `hermitboxd` talks to
+the agent over vsock, through the monitor's Unix socket, authenticated as on other tiers. Declared
+TCP ports are forwarded by host-owned relays over the same socket to the guest, and the edge
+reaches them as on any tier; the host-side listeners are private. UDP ports are refused.
 
 A VM's declared and spare ports share 64 simultaneous connections; one more is closed at once,
-and the guest never sees it. The binding `hermitboxd` marks as reserved, the agent's own, has 64 of its
-own that no public connection can use, so exec, files and stats keep working while a public port
-is full.
+and the guest never sees it. The agent's own binding, which `hermitboxd` marks as reserved, has 64
+of its own that no public connection can use. So exec, files and stats keep working while a public
+port is full.
 
 While a VM is stopped or asleep, its files and logs are still readable and writable: `hermitboxd`
 boots a short-lived file-only guest on the same disk, with fresh credentials, no network and no
 workload, and shuts it down after.
 
 ## Network
+
+A VM sandbox gets the default network, a hostname allowlist or no network. The guest's own
+firewall and the host both enforce the choice, so a guest kernel that drops its own rules does not
+widen them.
 
 ### As an ordinary user
 
@@ -171,7 +182,7 @@ Internet sockets and routing netlink sockets, which only read how the host route
 listeners, other netlink families or Unix sockets.
 
 The packet helper also decides on the host, so a guest kernel that drops its own rules does not
-widen them. Before it dials any TCP, UDP or ICMP flow it refuses loopback, link-local and
+widen them. Before it dials any TCP, UDP or ICMP flow, it refuses loopback, link-local and
 metadata, private, multicast and broadcast destinations, and any address the host itself would
 receive.
 
@@ -216,6 +227,11 @@ each by its full digest reference, which admits that digest and no other. They a
 list narrows the tier with it, and adds prefixes there for other images, as for containers.
 
 ## Lifecycle and snapshots
+
+A VM sleeps, wakes, snapshots and forks like any sandbox. As an ordinary user, once the tier's
+start test passes, it can also sleep with its memory: after the wake, its processes, terminals and
+`/tmp` carry on where they stopped. On a guest with one vCPU and 256 MiB, that wake takes 220 ms at
+p50 ([measured](../reference/tiers.md#memory-sleep-and-wake)).
 
 - **Sleep with memory**, for an ordinary user's tier. At start, `hermitboxd` sleeps and wakes a
   file-only guest on a scratch disk; once that passes, the tier reports `memory-sleep` and
@@ -285,8 +301,8 @@ list narrows the tier with it, and adds prefixes there for other images, as for 
 
 ## Confinement of the monitor
 
-As an ordinary user, the monitor is started by the static launcher, which takes the sandbox's
-lifetime lease and then confines it:
+The monitor runs on the host, so Hermitbox confines it too. As an ordinary user, it is started by
+the static launcher, which takes the sandbox's lifetime lease and then confines it:
 
 - **Landlock**, fully enforced: read only its own program, the kernel, the bootstrap image, the
   image's layers, its configuration and a few `/proc`, `/sys` and `/dev` entries; write only its
@@ -334,6 +350,7 @@ output's admitted size.
 
 ## Where KVM exists
 
+Whether a machine has KVM depends on its CPU, its firmware and, in a cloud, its hypervisor.
 Hermitbox measures the host; a provider's name decides nothing.
 
 - **Bare-metal x86_64 servers and Linux laptops or desktops** whose CPU has Intel VT-x or AMD-V
@@ -345,7 +362,8 @@ Hermitbox measures the host; a provider's name decides nothing.
   opt-in on AWS (some Intel families), Google Cloud and Azure, and absent on Hetzner Cloud and on
   arm64 virtual machines. Bare-metal cloud instances expose it directly.
 - **GitHub's hosted `ubuntu-24.04` runners** have `/dev/kvm`; Hermitbox's VM CI runs on them, granting
-  the runner's user access in the job, on every pull request that changes VM code.
+  the runner's user access in the job. It runs on pushes to `main` that change VM code, on pull
+  requests from forks that change it, and on a schedule.
 - **A container** can be given `/dev/kvm` with `--device /dev/kvm`, without `--privileged`;
   `hermitboxd` inside must run as an ordinary user for this tier.
 - **arm64 hosts** keep the tier off.
