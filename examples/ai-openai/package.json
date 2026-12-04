@@ -6,6 +6,6 @@
     "hermitbox": "workspace:*",
     "@openai/agents": "0.22.0",
     "zod": "4.6.7",
-    "zod-to-json-schema": "3.25.1"
+    "zod-to-json-schema": "3.25.2"
   }
 }
