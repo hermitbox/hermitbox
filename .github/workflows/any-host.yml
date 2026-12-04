@@ -153,7 +153,8 @@ jobs:
         format('run-{0}', github.run_id) }}
       cancel-in-progress: >-
         ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-        needs.changes.outputs.version_raised != 'true' }}
+        needs.changes.outputs.version_raised != 'true' &&
+        github.run_attempt == '1' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:
@@ -504,7 +505,8 @@ jobs:
         format('run-{0}', github.run_id) }}
       cancel-in-progress: >-
         ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-        needs.changes.outputs.version_raised != 'true' }}
+        needs.changes.outputs.version_raised != 'true' &&
+        github.run_attempt == '1' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:
@@ -742,7 +744,8 @@ jobs:
         format('run-{0}', github.run_id) }}
       cancel-in-progress: >-
         ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-        needs.changes.outputs.version_raised != 'true' }}
+        needs.changes.outputs.version_raised != 'true' &&
+        github.run_attempt == '1' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:
@@ -1126,7 +1129,8 @@ jobs:
         format('run-{0}', github.run_id) }}
       cancel-in-progress: >-
         ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-        needs.changes.outputs.version_raised != 'true' }}
+        needs.changes.outputs.version_raised != 'true' &&
+        github.run_attempt == '1' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     strategy:
@@ -1232,7 +1236,8 @@ jobs:
         format('run-{0}', github.run_id) }}
       cancel-in-progress: >-
         ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-        needs.changes.outputs.version_raised != 'true' }}
+        needs.changes.outputs.version_raised != 'true' &&
+        github.run_attempt == '1' }}
     runs-on: ubuntu-24.04
     timeout-minutes: ${{ inputs.measure_hermitbox && 120 || 80 }}
     steps:
@@ -1371,7 +1376,8 @@ jobs:
         format('run-{0}', github.run_id) }}
       cancel-in-progress: >-
         ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-        needs.changes.outputs.version_raised != 'true' }}
+        needs.changes.outputs.version_raised != 'true' &&
+        github.run_attempt == '1' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -1477,7 +1483,8 @@ jobs:
         format('run-{0}', github.run_id) }}
       cancel-in-progress: >-
         ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-        needs.changes.outputs.version_raised != 'true' }}
+        needs.changes.outputs.version_raised != 'true' &&
+        github.run_attempt == '1' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:
@@ -1557,7 +1564,8 @@ jobs:
         format('run-{0}', github.run_id) }}
       cancel-in-progress: >-
         ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-        needs.changes.outputs.version_raised != 'true' }}
+        needs.changes.outputs.version_raised != 'true' &&
+        github.run_attempt == '1' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:
@@ -1588,7 +1596,8 @@ jobs:
         format('run-{0}', github.run_id) }}
       cancel-in-progress: >-
         ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-        needs.changes.outputs.version_raised != 'true' }}
+        needs.changes.outputs.version_raised != 'true' &&
+        github.run_attempt == '1' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     strategy:
@@ -1643,7 +1652,8 @@ jobs:
         format('run-{0}', github.run_id) }}
       cancel-in-progress: >-
         ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-        needs.changes.outputs.version_raised != 'true' }}
+        needs.changes.outputs.version_raised != 'true' &&
+        github.run_attempt == '1' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     strategy:
@@ -1670,7 +1680,8 @@ jobs:
         format('run-{0}', github.run_id) }}
       cancel-in-progress: >-
         ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-        needs.changes.outputs.version_raised != 'true' }}
+        needs.changes.outputs.version_raised != 'true' &&
+        github.run_attempt == '1' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     strategy:
@@ -1726,7 +1737,8 @@ jobs:
         format('run-{0}', github.run_id) }}
       cancel-in-progress: >-
         ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-        needs.changes.outputs.version_raised != 'true' }}
+        needs.changes.outputs.version_raised != 'true' &&
+        github.run_attempt == '1' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     strategy:
@@ -1747,7 +1759,8 @@ jobs:
         format('run-{0}', github.run_id) }}
       cancel-in-progress: >-
         ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-        needs.changes.outputs.version_raised != 'true' }}
+        needs.changes.outputs.version_raised != 'true' &&
+        github.run_attempt == '1' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -1939,7 +1952,8 @@ jobs:
         format('run-{0}', github.run_id) }}
       cancel-in-progress: >-
         ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-        needs.changes.outputs.version_raised != 'true' }}
+        needs.changes.outputs.version_raised != 'true' &&
+        github.run_attempt == '1' }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 60
     permissions:
