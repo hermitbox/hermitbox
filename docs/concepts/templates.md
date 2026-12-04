@@ -1,12 +1,16 @@
 ---
 title: Templates
-description: A template is a sandbox prepared once and saved as a snapshot, so every sandbox made from it starts in the same state.
+description: Start every sandbox ready to work, with installs and builds done once. A template is a sandbox prepared once and saved as a snapshot.
 ---
 
 # Templates
 
-A template is a sandbox prepared once and saved as a snapshot, so every sandbox made from it starts
-in the same state. Installs and builds run once, when the template is made, never again per sandbox.
+A template makes new sandboxes start ready to work, with dependencies installed and builds done.
+You prepare a sandbox once and save it as a snapshot. Every sandbox made from it starts in that
+state, and installs and builds never run again per sandbox.
+
+Hermitbox also ships templates for interpreters, a browser, a desktop and 54 starter projects, and
+makes one from a Git repository with one command ([Built-in templates](#built-in-templates)).
 
 | Part | What it holds |
 | --- | --- |
@@ -19,7 +23,7 @@ in the same state. Installs and builds run once, when the template is made, neve
 ## Start from a template
 
 Pass the template's name or ID when you create a sandbox. Hermitbox forks the newest version's
-snapshot and runs its start command.
+snapshot and runs its start command, so the sandbox starts with the template's work already done.
 
 ```ts
 // Each sandbox from it starts with the dependencies installed.
@@ -43,9 +47,9 @@ template is an ordinary fork: it has its own ID and data, and changes never reac
 
 ## Build one from code
 
-`hb.template` starts a sandbox from `from`, copies your files in, runs each `run` command, and
-snapshots the result. The copy happens from your machine; only the build plan and the finished
-snapshot reach control.
+Describe a template in your own code. `hb.template` starts a sandbox from `from`, copies your
+files in, runs each `run` command, and snapshots the result. The copy happens from your machine;
+only the build plan and the finished snapshot reach control.
 
 ```ts
 // Copy the project in, install its dependencies, and save the result.
@@ -90,9 +94,9 @@ a file: `hermitbox template build -f hermitbox.template.ts`.
 
 ## Template versions
 
-Each build registers a new, numbered version, and a version never changes. `template.rebuild()`
-builds the next one from the same local files. New sandboxes start from the newest version, and
-`hb.templates()` lists them.
+Rebuild a template when its project changes. Each build registers a new, numbered version, and a
+version never changes. `template.rebuild()` builds the next one from the same local files. New
+sandboxes start from the newest version, and `hb.templates()` lists them.
 
 A snapshot that a version uses can't be deleted, and neither can the sandbox that built it, while
 that version exists.
@@ -109,8 +113,8 @@ sandbox.
 
 ## Built-in templates
 
-Hermitbox ships three kinds of built-in templates for the `container` tier, so common runtimes,
-tools and full starter stacks work without writing a build plan first.
+Common runtimes, tools and full starter stacks work without writing a build plan first. Hermitbox
+ships three kinds of built-in templates for the `container` tier.
 
 ### Runtime and tool plans
 
@@ -146,6 +150,7 @@ fork-local database or cache alongside the app.
 
 ### Git repositories
 
+Point Hermitbox at a repository and get a running copy with a preview URL.
 `hermitbox template from <repo>` inspects an HTTPS repository or local Git checkout, infers its
 image, install command, start command and port, builds a template from the committed files, and
 launches a fork with a preview URL.
