@@ -1,4 +1,4 @@
-# Monthly and grouped, as Cubepals' own: at most two pull requests per ecosystem a month, one for
+# Cargo and actions: monthly and grouped, as Cubepals' own: at most two pull requests per ecosystem a month, one for
 # minor and patch updates and one for majors. New releases wait a week (a month for majors) before
 # they are offered, so a broken or hijacked release has time to be pulled. Security fixes skip all
 # of that: they arrive when published. Each pull request is labelled `dependencies` only and
@@ -41,4 +41,96 @@ updates:
       default-days: 7
     groups:
       actions:
+        patterns: ['*']
+  # Bun and Mix have no Dependabot security updates, only version updates: monthly and grouped,
+  # with cargo's cooldown, one pull request for minor and patch and one for majors. A person merges
+  # them (workflows/dependabot.yml merges cargo alone).
+  - package-ecosystem: bun
+    directories: ['/', '/site']
+    schedule:
+      interval: monthly
+    labels: [dependencies]
+    assignees: [v0id-user]
+    open-pull-requests-limit: 2
+    cooldown:
+      default-days: 7
+      semver-major-days: 30
+    groups:
+      bun:
+        patterns: ['*']
+        update-types: [minor, patch]
+      bun-major:
+        patterns: ['*']
+        update-types: [major]
+  - package-ecosystem: mix
+    directory: /templates/stacks/phoenix
+    schedule:
+      interval: monthly
+    labels: [dependencies]
+    assignees: [v0id-user]
+    open-pull-requests-limit: 1
+    cooldown:
+      default-days: 7
+      semver-major-days: 30
+    groups:
+      mix:
+        patterns: ['*']
+  # The starter templates and the Python SDK take security updates only: `open-pull-requests-limit:
+  # 0` turns version updates off while advisories still open pull requests. Each ecosystem has one
+  # security group, so a directory gets one pull request with all its fixes. A person merges them
+  # once their checks pass.
+  - package-ecosystem: npm
+    directories: ['/templates/**']
+    schedule:
+      interval: monthly
+    labels: [dependencies]
+    assignees: [v0id-user]
+    open-pull-requests-limit: 0
+    groups:
+      npm-security:
+        applies-to: security-updates
+        patterns: ['*']
+  - package-ecosystem: pip
+    directories: ['/sdk/python', '/templates/**']
+    schedule:
+      interval: monthly
+    labels: [dependencies]
+    assignees: [v0id-user]
+    open-pull-requests-limit: 0
+    groups:
+      pip-security:
+        applies-to: security-updates
+        patterns: ['*']
+  - package-ecosystem: gomod
+    directories: ['/templates/**']
+    schedule:
+      interval: monthly
+    labels: [dependencies]
+    assignees: [v0id-user]
+    open-pull-requests-limit: 0
+    groups:
+      gomod-security:
+        applies-to: security-updates
+        patterns: ['*']
+  - package-ecosystem: bundler
+    directories: ['/templates/**']
+    schedule:
+      interval: monthly
+    labels: [dependencies]
+    assignees: [v0id-user]
+    open-pull-requests-limit: 0
+    groups:
+      bundler-security:
+        applies-to: security-updates
+        patterns: ['*']
+  - package-ecosystem: composer
+    directories: ['/templates/**']
+    schedule:
+      interval: monthly
+    labels: [dependencies]
+    assignees: [v0id-user]
+    open-pull-requests-limit: 0
+    groups:
+      composer-security:
+        applies-to: security-updates
         patterns: ['*']
