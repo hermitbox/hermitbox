@@ -5,6 +5,6 @@
   "license": "AGPL-3.0-only",
   "dependencies": {
     "puppeteer-core": "25.17.0",
-    "ws": "8.22.1"
+    "ws": "8.23.1"
   }
 }
