@@ -315,6 +315,7 @@ Each line records one choice Hermitbox has made and why. A change that makes a n
 - Mountpoint for Amazon S3 1.24.0 (Apache-2.0, signature verified) and rclone 1.76.0 (MIT, its 269 vendored modules recorded, with ginkgo v1.16.5 and goconvey v1.8.1 MIT notices).
 - Browser template: the official Playwright 1.65.0 image (Apache-2.0) with Chromium headless shell 158.0.8127.18 and FFmpeg (LGPL-2.1), and http-proxy 1.18.1 (MIT) for HTTP and WebSocket transport.
 - Desktop template Python: websockify 0.13.0, jwcrypto (LGPL-3.0, external) and NumPy. browser-use 1.0.8 (MIT), on the same pinned headless shell.
+- The browser-use starter installs its fully hashed lock with `pip --no-deps`, so it takes Pillow 13.0.0 (the advisory fixes) over the `pillow==12.3.0` pins in browser-use 1.0.8/1.0.9 and browser-harness 0.1.13. The lock is the complete dependency closure, and neither package calls a Pillow API that 13.0 removed. browser-harness stays at 0.1.13, the version browser-use pins exactly. Drop the override once browser-use allows Pillow 13.
 - Desktop stack: jlesage/baseimage-gui v4.15.0 (MIT build recipes) with TigerVNC 1.16.2, JWM 2.4.3 and rxvt-unicode as separate GPL programs.
 
 ### VM tier
