@@ -55,6 +55,11 @@ updates:
     cooldown:
       default-days: 7
       semver-major-days: 30
+    # `typescript` is the compiler API openapi-typescript loads, which TypeScript 7 does not ship;
+    # TypeScript 7 typechecks as `typescript-native`.
+    ignore:
+      - dependency-name: "typescript"
+        update-types: ["version-update:semver-major"]
     groups:
       bun:
         patterns: ['*']
