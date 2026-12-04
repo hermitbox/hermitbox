@@ -1,6 +1,6 @@
 ---
 title: Host on Fly.io
-description: Deploy Hermitbox on one Fly.io Machine with a persistent state volume, from a Fly Launch configuration.
+description: Deploy Hermitbox on one Fly.io Machine with HTTPS and a persistent state volume, from one launch configuration.
 agent: >-
   Deploy Hermitbox on Fly.io. Copy the page's `fly.toml` into an empty directory, change
   `primary_region` only if I ask, and run `fly launch`, keeping the existing configuration. Check
@@ -11,9 +11,9 @@ agent: >-
 
 # Host on Fly.io
 
-Deploy Hermitbox on one Fly.io Machine with a persistent state volume. The
-[Fly Launch configuration](../../deploy/platforms/fly/fly.toml) names the release image, the
-`hermitbox_state` volume, port `8080` and the `/healthz` check.
+Get Hermitbox on one Fly.io Machine with HTTPS and a persistent state volume, from one file and
+`fly launch`. The [Fly Launch configuration](../../deploy/platforms/fly/fly.toml) names the
+release image, the `hermitbox_state` volume, port `8080` and the `/healthz` check.
 
 ## Launch the app
 
@@ -36,7 +36,7 @@ shows.
 
 ## Fly.io notes
 
-Keep one Machine. Don't scale to a second Machine, since it would get an independent state volume.
+Keep one Machine. A second Machine would get its own, independent state volume.
 
 Fly's secrets store accepts values you supply, but the launch configuration generates none, so
 the key appears only in the log. `FLY_APP_NAME` gives the HTTPS origin,

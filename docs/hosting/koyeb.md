@@ -1,6 +1,6 @@
 ---
 title: Host on Koyeb
-description: Deploy Hermitbox on Koyeb as one web service with a persistent volume you create first.
+description: Deploy Hermitbox on Koyeb as one web service with HTTPS and a persistent volume you create first.
 agent: >-
   Deploy Hermitbox on Koyeb. Create a persistent volume in the service's region, then one web
   service from the image the Koyeb service fields name, with the volume at `/var/lib/hermitbox`
@@ -12,8 +12,8 @@ agent: >-
 
 # Host on Koyeb
 
-Deploy Hermitbox on Koyeb as one web service with a persistent volume you create first. The
-[Koyeb service fields](../../deploy/platforms/koyeb/template.md) list every value to enter.
+Get Hermitbox on Koyeb with HTTPS as one web service, with a persistent volume you create first.
+The [Koyeb service fields](../../deploy/platforms/koyeb/template.md) list every value to enter.
 
 Koyeb's deploy button can't attach a volume, so there is no Hermitbox button for Koyeb. Create the
 service in the Koyeb dashboard.
@@ -41,7 +41,7 @@ shows.
 ## Koyeb notes
 
 The deploy-button format supports an image, variables and ports, but not a volume attachment.
-Each way around that falls short:
+There are three ways around that:
 
 - A bare button loses state on replacement.
 - An external database still loses local identity and sandbox data.

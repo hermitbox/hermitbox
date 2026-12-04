@@ -1,6 +1,6 @@
 ---
 title: Host on Render
-description: Deploy Hermitbox on Render from the repository Dockerfile, with a state disk and managed Postgres.
+description: Deploy Hermitbox on Render from one Blueprint, with HTTPS, a state disk and managed Postgres.
 agent: >-
   Deploy Hermitbox on Render from the repository's Blueprint. Keep its Standard web-service plan
   and its disk. If you can't act in my Render account, walk me through each step. When `/healthz`
@@ -11,8 +11,9 @@ agent: >-
 
 # Host on Render
 
-Deploy Hermitbox on Render from the repository Dockerfile, with a state disk and managed Postgres.
-The [root Blueprint](../../render.yaml) describes the whole service.
+Get Hermitbox on Render with HTTPS, a state disk and managed Postgres, from one Blueprint. Render
+builds the repository Dockerfile, and the [root Blueprint](../../render.yaml) describes the whole
+service.
 
 [Deploy on Render](https://render.com/deploy?repo=https://github.com/hermitbox/hermitbox)
 
@@ -45,7 +46,7 @@ Render generates `HERMITBOX_BOOTSTRAP_API_KEY`. The key is never logged and neve
 public welcome page.
 
 The image reads `RENDER_EXTERNAL_URL`, so agent and port aliases use the service's verified HTTPS
-origin. Set `HERMITBOX_PUBLIC_URL` yourself when you add a custom domain.
+origin. When you add a custom domain, set `HERMITBOX_PUBLIC_URL` yourself.
 
 The image's default user is root, and Render supplies the container filesystem and the disk. Host
 namespaces and cgroups are not assumed, and no Docker or KVM is attached. Keep the disk attached

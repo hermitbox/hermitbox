@@ -1,6 +1,6 @@
 ---
 title: Host on Railway
-description: Deploy Hermitbox on Railway from its published template, as one service with one state volume.
+description: Deploy Hermitbox on Railway from its published template, as one service with HTTPS and one state volume.
 agent: >-
   Deploy Hermitbox on Railway from its published template, https://railway.com/deploy/hermitbox,
   as one service with one state volume. If you can't act in my Railway account, walk me through each
@@ -12,14 +12,14 @@ agent: >-
 
 # Host on Railway
 
-Deploy Hermitbox on Railway as one service with one state volume.
+Get Hermitbox on Railway with HTTPS, as one service with one state volume, from the published
+template.
 
 [![Deploy on Railway](https://railway.com/button.svg)](https://railway.com/deploy/hermitbox)
 
-The published template sets every value in the
-[Railway fields](../../deploy/platforms/railway/template.md) and generates the first API key.
-After it deploys, give the service 2 GiB of memory to start, then
-[verify the service](#verify-the-service).
+The template sets every value in the [Railway fields](../../deploy/platforms/railway/template.md)
+and generates the first API key. After it deploys, give the service 2 GiB of memory to start,
+then [verify the service](#verify-the-service).
 
 ## Create the service yourself
 
@@ -58,7 +58,7 @@ volume across redeploys. Process admission still requires the kernel policy in
 or KVM is assumed.
 
 The [app builder](../../examples/app-builder/README.md#host-it) can run as a second Railway
-service, but its projects need the container tier, so point it at a Hermitbox on a server.
+service. Its projects need the container tier, so point it at a Hermitbox on a server.
 
 [Templates](https://docs.railway.com/templates),
 [variable functions](https://docs.railway.com/variables/reference),
