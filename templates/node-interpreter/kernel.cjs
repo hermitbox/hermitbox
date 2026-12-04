@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 /** IJavascript speaks Jupyter; current ZeroMQ's official compatibility API serves its legacy
- * jmp binding. Resolution changes only that dependency, never the sandbox user's imports. */
+ * jmp binding, and current uuid its v4 import. Resolution changes only jmp's imports, never
+ * the sandbox user's. */
 const { registerHooks } = require('node:module')
 const { pathToFileURL } = require('node:url')
 // NEL uses spawn rather than fork, so NODE_OPTIONS carries the trusted preload to its VM.
@@ -8,10 +9,13 @@ const interrupt = require('node:path').join(__dirname, 'interrupt.cjs')
 process.env.NODE_OPTIONS = `${process.env.NODE_OPTIONS ?? ''} --require ${JSON.stringify(interrupt)}`
 require('./interrupt.cjs')
 const compat = require('node:path').join(__dirname, 'legacy-socket.cjs')
+const uuid = require('node:path').join(__dirname, 'legacy-uuid.cjs')
+const legacy = { zeromq: compat, 'uuid/v4': uuid }
 const owner = pathToFileURL(require.resolve('jmp')).href
 registerHooks({
   resolve(specifier, context, next) {
-    return next(specifier === 'zeromq' && context.parentURL === owner ? compat : specifier, context)
+    const routed = context.parentURL === owner && Object.hasOwn(legacy, specifier)
+    return next(routed ? legacy[specifier] : specifier, context)
   },
 })
 // jmp subclasses a callable v5 constructor. Create the actual current socket first, then let
