@@ -105,38 +105,6 @@ function evalConcurrency(block: Concurrency, ctx: Context) {
   return { group: evaluate(block.group, ctx), cancel: cancel === 'true' }
 }
 
-const jobChecks: Record<(typeof workflows)[number], { job: string; matrix?: Record<string, string>; label: string }[]> = {
-  ci: [
-    { job: 'test', label: 'ci-test' },
-    { job: 'host-tests', label: 'ci-host-tests' },
-    { job: 'gvisor', label: 'ci-gvisor' },
-    { job: 'kernels', matrix: { runner: 'ubuntu-22.04' }, label: 'ci-kernels-ubuntu-22.04' },
-    { job: 'supply-chain', label: 'ci-supply-chain' },
-    { job: 'control', label: 'ci-control' },
-  ],
-  'any-host': [
-    { job: 'process-tools', label: 'any-host-process-tools' },
-    { job: 'vm-artifacts', label: 'any-host-vm-artifacts' },
-    { job: 'bundle', label: 'any-host-bundle' },
-    { job: 'native-install', matrix: { part: 'tools' }, label: 'any-host-native-install-tools' },
-    { job: 'native-vm', label: 'any-host-native-vm' },
-    { job: 'native-image', label: 'any-host-native-image' },
-    { job: 'containers', matrix: { distro: 'Ubuntu' }, label: 'any-host-containers-Ubuntu' },
-    { job: 'containers-extra', matrix: { distro: 'Debian' }, label: 'any-host-containers-extra-Debian' },
-    { job: 'booted', matrix: { distro: 'Debian 13' }, label: 'any-host-booted-Debian 13' },
-    { job: 'booted-extra', matrix: { distro: 'Ubuntu 24.04' }, label: 'any-host-booted-extra-Ubuntu 24.04' },
-    { job: 'user-engine', matrix: { engine: 'podman' }, label: 'any-host-user-engine-podman' },
-    { job: 'user-engine-extra', matrix: { engine: 'docker' }, label: 'any-host-user-engine-extra-docker' },
-    { job: 'server', label: 'any-host-server' },
-    { job: 'arm64', label: 'any-host-arm64' },
-  ],
-  'any-host-vm': [
-    { job: 'inputs', label: 'any-host-vm-inputs' },
-    { job: 'memory', label: 'any-host-vm-memory' },
-  ],
-  engines: [{ job: 'engine', matrix: { engine: 'docker' }, label: 'engines-docker' }],
-}
-
 for (const name of workflows) {
   const workflow = loadWorkflow(name)
   test(`${name} pushes match worker and ordinary branches as intended`, () => {
@@ -236,65 +204,52 @@ for (const name of workflows) {
       })
     }
 
-    // Every job carrying a push-main concurrency group must be checked below so none can drift untested.
-    const checkedJobs = new Set(jobChecks[name].map((entry) => entry.job))
-    for (const [jobId, job] of Object.entries(workflow.jobs)) {
-      if (job.concurrency?.group.includes('push-main')) {
-        expect(checkedJobs.has(jobId), `${name}.${jobId} missing from jobChecks`).toBe(true)
-      }
+    // Job-level concurrency must never group main pushes under shared 'push-main' across concurrent runs.
+    const rootJobsByWorkflow: Record<string, string[]> = {
+      ci: ['test', 'host-tests', 'gvisor', 'kernels', 'supply-chain', 'control', 'acceptance'],
+      'any-host': ['process-tools', 'vm-artifacts', 'arm64'],
+      'any-host-vm': ['inputs'],
+      engines: ['engine'],
     }
-
-    // First attempts cancel superseded non-release main pushes while re-runs never self-cancel and releases stay isolated.
-    for (const { job, matrix, label } of jobChecks[name]) {
-      const block = workflow.jobs[job]?.concurrency
-      expect(block, `${name}.${job} concurrency`).toBeDefined()
-      if (!block) continue
-      expect(
-        at(block, 'push', 'refs/heads/main', { run_attempt: '1', version_raised: 'false', matrix }),
-        `${name}.${job} non-release attempt 1`,
-      ).toEqual({
-        group: `${label}-push-main`,
-        cancel: true,
-      })
-      expect(
-        at(block, 'push', 'refs/heads/main', { run_attempt: '2', version_raised: 'false', matrix }),
-        `${name}.${job} non-release attempt 2 rerun`,
-      ).toEqual({
-        group: `${label}-push-main`,
-        cancel: false,
-      })
-      expect(
-        at(block, 'push', 'refs/heads/main', { sha: 'rel1', run_attempt: '1', version_raised: 'true', matrix }),
-        `${name}.${job} release attempt 1`,
-      ).toEqual({
-        group: `${label}-release-rel1`,
-        cancel: false,
-      })
-      expect(
-        at(block, 'push', 'refs/heads/main', { sha: 'rel1', run_attempt: '2', version_raised: 'true', matrix }),
-        `${name}.${job} release attempt 2 rerun`,
-      ).toEqual({
-        group: `${label}-release-rel1`,
-        cancel: false,
-      })
-      expect(at(block, 'workflow_call', 'refs/heads/main', { run_id: '777', matrix }), `${name}.${job} nightly`).toEqual({
-        group: `${label}-run-777`,
-        cancel: false,
-      })
+    for (const [jobId, job] of Object.entries(workflow.jobs)) {
+      const typed = job as {
+        concurrency?: Concurrency
+        if?: string
+        permissions?: Record<string, string>
+        outputs?: Record<string, string>
+        steps?: Array<{ name?: string; if?: string; run?: string }>
+      }
+      expect(typed.concurrency?.group.includes('push-main') ?? false, `${name}.${jobId} push-main concurrency`).toBe(false)
+      if (jobId === 'changes') {
+        expect(typed.permissions?.actions, `${name}.changes actions permission`).toBe('write')
+        expect(typed.outputs?.superseded, `${name}.changes superseded output`).toBe(
+          `\${{ steps.main_concurrency.outputs.superseded || 'false' }}`,
+        )
+        const step = typed.steps?.find((entry) => entry.run?.includes('scripts/main-push-concurrency.py'))
+        expect(step, `${name}.changes supersede step`).toBeDefined()
+        expect(step?.if).toBe("github.event_name == 'push' && github.ref == 'refs/heads/main' && github.run_attempt == '1'")
+        expect(step?.run).toContain(`--workflow ${name}.yml`)
+      } else {
+        expect(typed.permissions?.actions, `${name}.${jobId} must not grant actions:write`).not.toBe('write')
+      }
+      if ((rootJobsByWorkflow[name] ?? []).includes(jobId)) {
+        expect(typed.if, `${name}.${jobId} superseded gate`).toContain("needs.changes.outputs.superseded != 'true'")
+      }
     }
   })
 }
 
-test('ci-acceptance cancels superseded non-release main runs on attempt 1, preserves re-runs, and isolates releases and Nightly', () => {
+test('ci-acceptance cancels nothing on workflow concurrency and isolates Nightly runs', () => {
   const acceptance = loadWorkflow('ci-acceptance')
-  const at = (
+  expect(acceptance.concurrency['cancel-in-progress'] as unknown).toBe(false)
+  const groupAt = (
     event_name: string,
     inputs: { full_matrix?: boolean; version_raised?: boolean },
     sha = 'a1',
     run_id = '99',
     run_attempt = '1',
   ) =>
-    evalConcurrency(acceptance.concurrency, {
+    evaluate(acceptance.concurrency.group, {
       workflow: 'Nightly',
       event_name,
       ref: 'refs/heads/main',
@@ -304,26 +259,16 @@ test('ci-acceptance cancels superseded non-release main runs on attempt 1, prese
       event: {},
       inputs,
     })
-  expect(at('push', { full_matrix: false, version_raised: false }, 'a1', '99', '1')).toEqual({
-    group: 'ci-acceptance-push-main',
-    cancel: true,
-  })
-  expect(at('push', { full_matrix: false, version_raised: false }, 'a1', '99', '2')).toEqual({
-    group: 'ci-acceptance-push-main',
-    cancel: false,
-  })
-  expect(at('push', { full_matrix: false, version_raised: true }, 'rel1', '99', '1')).toEqual({
-    group: 'ci-acceptance-release-rel1',
-    cancel: false,
-  })
-  expect(at('push', { full_matrix: false, version_raised: true }, 'rel1', '99', '2')).toEqual({
-    group: 'ci-acceptance-release-rel1',
-    cancel: false,
-  })
-  expect(at('workflow_call', { full_matrix: true, version_raised: false }, 'a1', '777')).toEqual({
-    group: 'ci-acceptance-nightly-777',
-    cancel: false,
-  })
+  expect(groupAt('workflow_call', { full_matrix: true, version_raised: false }, 'a1', '777')).toBe(
+    'ci-acceptance-nightly-777',
+  )
+  expect(groupAt('workflow_call', { full_matrix: false, version_raised: false }, 'a1', '99', '1')).toBe(
+    'ci-acceptance-run-99',
+  )
+  for (const [jobId, job] of Object.entries(acceptance.jobs)) {
+    const typed = job as { concurrency?: Concurrency }
+    expect(typed.concurrency?.group.includes('push-main') ?? false, `ci-acceptance.${jobId}`).toBe(false)
+  }
 })
 
 const proven = [
@@ -387,7 +332,7 @@ for (const [name, suite, gated] of proven) {
     expect(suites?.with?.release).toBe('true')
     expect(suites?.with?.workflow).toBe(`${name}.yml`)
     const permissions = (changes as { permissions?: Record<string, string> }).permissions
-    if (permissions) expect(permissions.actions).toBe('read')
+    if (permissions) expect(permissions.actions).toBe('write')
     const filter = name === 'any-host' ? '' : `steps.filter.outputs.${suite} || `
     expect(changes.outputs?.[suite]).toBe(`\${{ ${filter}steps.suites.outputs.${suite} || 'true' }}`)
     if (name === 'any-host') {
@@ -489,46 +434,20 @@ test('codeql cancels superseded non-release main pushes on attempt 1, preserves 
     cancel: false,
   })
   const analyze = codeql.jobs.analyze?.concurrency
-  expect(analyze).toBeDefined()
-  if (!analyze) return
-  for (const language of ['rust', 'actions']) {
-    expect(
-      at(analyze, 'push', 'refs/heads/main', { run_attempt: '1', version_raised: 'false', language }),
-    ).toEqual({
-      group: `codeql-analyze-${language}-push-main`,
-      cancel: true,
-    })
-    expect(
-      at(analyze, 'push', 'refs/heads/main', { run_attempt: '2', version_raised: 'false', language }),
-    ).toEqual({
-      group: `codeql-analyze-${language}-push-main`,
-      cancel: false,
-    })
-    expect(
-      at(analyze, 'push', 'refs/heads/main', {
-        sha: 'rel1',
-        run_attempt: '1',
-        version_raised: 'true',
-        language,
-      }),
-    ).toEqual({
-      group: `codeql-analyze-${language}-release-rel1`,
-      cancel: false,
-    })
-    expect(
-      at(analyze, 'push', 'refs/heads/main', {
-        sha: 'rel1',
-        run_attempt: '2',
-        version_raised: 'true',
-        language,
-      }),
-    ).toEqual({
-      group: `codeql-analyze-${language}-release-rel1`,
-      cancel: false,
-    })
-    expect(at(analyze, 'schedule', 'refs/heads/main', { run_id: '202', language })).toEqual({
-      group: `codeql-analyze-${language}-run-202`,
-      cancel: false,
-    })
+  expect(analyze).toBeUndefined()
+  const changesJob = codeql.jobs.changes as {
+    permissions?: Record<string, string>
+    outputs?: Record<string, string>
+    steps?: Array<{ if?: string; run?: string }>
   }
+  expect(changesJob.permissions?.actions).toBe('write')
+  expect(changesJob.outputs?.superseded).toBe(`\${{ steps.main_concurrency.outputs.superseded || 'false' }}`)
+  const step = changesJob.steps?.find((entry) => entry.run?.includes('scripts/main-push-concurrency.py'))
+  expect(step).toBeDefined()
+  expect(step?.if).toBe("github.event_name == 'push' && github.ref == 'refs/heads/main' && github.run_attempt == '1'")
+  expect(step?.run).toContain('--workflow codeql.yml')
+  expect(step?.run).toContain('--no-check-main-head')
+  const analyzeJob = codeql.jobs.analyze as { if?: string; permissions?: Record<string, string> }
+  expect(analyzeJob.permissions?.actions).not.toBe('write')
+  expect(analyzeJob.if).toContain("needs.changes.outputs.superseded != 'true'")
 })

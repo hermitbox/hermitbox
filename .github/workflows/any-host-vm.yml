@@ -73,10 +73,11 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
-      actions: read
+      actions: write
     outputs:
       vm: ${{ steps.filter.outputs.vm || steps.suites.outputs.vm || 'true' }}
       version_raised: ${{ steps.suites.outputs.version_raised || 'false' }}
+      superseded: ${{ steps.main_concurrency.outputs.superseded || 'false' }}
       full_matrix: ${{ inputs.full_matrix || github.event_name == 'schedule' || github.event_name == 'workflow_call' }}
       spike_samples: ${{ (inputs.full_matrix || inputs.measure_hermitbox || github.event_name == 'schedule' || github.event_name == 'workflow_call') && '30' || '1' }}
     steps:
@@ -110,6 +111,19 @@ jobs:
           narrow: ${{ steps.scope.outputs.narrow }}
           release: 'true'
           workflow: any-host-vm.yml
+      - name: Cancel superseded older main push runs
+        id: main_concurrency
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.run_attempt == '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          python3 scripts/main-push-concurrency.py
+          --workflow any-host-vm.yml
+          --run-id "$GITHUB_RUN_ID"
+          --sha "$GITHUB_SHA"
+          --version-raised "${{ steps.suites.outputs.version_raised || 'false' }}"
+          --repository "$GITHUB_REPOSITORY"
+          --github-output "$GITHUB_OUTPUT"
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         if: github.event_name == 'pull_request'
         id: filter
@@ -137,22 +151,13 @@ jobs:
   inputs:
     name: Published kernel and network spikes
     needs: changes
-    concurrency:
-      group: >-
-        any-host-vm-inputs-${{
-        github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-          (needs.changes.outputs.version_raised == 'true' && format('release-{0}', github.sha) || 'push-main') ||
-        format('run-{0}', github.run_id) }}
-      cancel-in-progress: >-
-        ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-        needs.changes.outputs.version_raised != 'true' &&
-        github.run_attempt == '1' }}
     outputs:
       runtime-available: ${{ steps.vm-bundle.outcome == 'success' && steps.vm-inventory-upload.outcome == 'success' }}
     # Same-repository PRs defer heavy KVM acceptance to main (or manual branch dispatch); fork PRs
     # run it when VM files change. Main pushes narrow via `changes`; Nightly/schedule run everything.
     if: >-
       !cancelled() && needs.changes.outputs.vm == 'true' &&
+      needs.changes.outputs.superseded != 'true' &&
       (github.event_name != 'push' || github.ref == 'refs/heads/main') &&
       (github.event_name != 'pull_request' ||
        (github.event.action != 'closed' && github.event.pull_request.head.repo.full_name != github.repository))
@@ -543,16 +548,6 @@ jobs:
     needs: [changes, inputs]
     # Independent acceptance failures still allow memory tests of an available runtime.
     if: ${{ !cancelled() && needs.inputs.outputs.runtime-available == 'true' }}
-    concurrency:
-      group: >-
-        any-host-vm-memory-${{
-        github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-          (needs.changes.outputs.version_raised == 'true' && format('release-{0}', github.sha) || 'push-main') ||
-        format('run-{0}', github.run_id) }}
-      cancel-in-progress: >-
-        ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-        needs.changes.outputs.version_raised != 'true' &&
-        github.run_attempt == '1' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:

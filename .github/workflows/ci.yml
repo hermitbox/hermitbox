@@ -75,7 +75,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
-      actions: read
+      actions: write
     outputs:
       code: ${{ github.event_name != 'pull_request' || steps.filter.outputs.code == 'true' }}
       scope: ${{ steps.suites.outputs.release == 'true' && 'release' || steps.scope.outputs.scope }}
@@ -89,6 +89,7 @@ jobs:
       release: ${{ steps.suites.outputs.release }}
       changed_base: ${{ steps.suites.outputs.changed_base }}
       version_raised: ${{ steps.suites.outputs.version_raised || 'false' }}
+      superseded: ${{ steps.main_concurrency.outputs.superseded || 'false' }}
       full_matrix: ${{ inputs.full_matrix || github.event_name == 'schedule' || github.event_name == 'workflow_call' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -156,23 +157,26 @@ jobs:
             ${{ !(inputs.full_matrix || github.event_name == 'schedule' || github.event_name == 'workflow_call') &&
             (steps.scope.outputs.scope == 'proof' || (steps.scope.outputs.scope == 'full' &&
             github.event_name == 'push' && github.ref == 'refs/heads/main')) }}
+      - name: Cancel superseded older main push runs
+        id: main_concurrency
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.run_attempt == '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          python3 scripts/main-push-concurrency.py
+          --workflow ci.yml
+          --run-id "$GITHUB_RUN_ID"
+          --sha "$GITHUB_SHA"
+          --version-raised "${{ steps.suites.outputs.version_raised || 'false' }}"
+          --repository "$GITHUB_REPOSITORY"
+          --github-output "$GITHUB_OUTPUT"
 
   # Fast static checks, workflow tests, licenses, structure, fmt, clippy, BPF, and Rust unit tests
   # via cargo-nextest + mold + R2 sccache. Host/kernel/Docker tests run in parallel in `host-tests`.
   test:
     name: Format, lint, tests and structure
     needs: changes
-    if: needs.changes.outputs.code == 'true' && needs.changes.outputs.scope != 'none'
-    concurrency:
-      group: >-
-        ci-test-${{
-        github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-          (needs.changes.outputs.version_raised == 'true' && format('release-{0}', github.sha) || 'push-main') ||
-        format('run-{0}', github.run_id) }}
-      cancel-in-progress: >-
-        ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-        needs.changes.outputs.version_raised != 'true' &&
-        github.run_attempt == '1' }}
+    if: needs.changes.outputs.superseded != 'true' && needs.changes.outputs.code == 'true' && needs.changes.outputs.scope != 'none'
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -190,6 +194,7 @@ jobs:
           python3 scripts/check-host-image-pull-test.py
           sh scripts/pull-library-image-test.sh
           sh scripts/start-postgres-test.sh
+          python3 scripts/main-push-concurrency-test.py
           python3 scripts/check-release-image-save-test.py
           python3 scripts/check-celld-asset-test.py
           python3 scripts/check-bpf-toolchain-test.py
@@ -351,18 +356,9 @@ jobs:
     name: Host kernel, namespace and Docker tests
     needs: changes
     if: >-
+      needs.changes.outputs.superseded != 'true' &&
       needs.changes.outputs.code == 'true' && needs.changes.outputs.scope != 'none' &&
       needs.changes.outputs.rust == 'true'
-    concurrency:
-      group: >-
-        ci-host-tests-${{
-        github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-          (needs.changes.outputs.version_raised == 'true' && format('release-{0}', github.sha) || 'push-main') ||
-        format('run-{0}', github.run_id) }}
-      cancel-in-progress: >-
-        ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-        needs.changes.outputs.version_raised != 'true' &&
-        github.run_attempt == '1' }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -628,19 +624,10 @@ jobs:
     name: gVisor Docker tests and upgrade
     needs: changes
     if: >-
+      needs.changes.outputs.superseded != 'true' &&
       needs.changes.outputs.code == 'true' && needs.changes.outputs.scope != 'none' &&
       needs.changes.outputs.scope != 'quick' &&
       (needs.changes.outputs.gvisor == 'true' || needs.changes.outputs.full_matrix == 'true')
-    concurrency:
-      group: >-
-        ci-gvisor-${{
-        github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-          (needs.changes.outputs.version_raised == 'true' && format('release-{0}', github.sha) || 'push-main') ||
-        format('run-{0}', github.run_id) }}
-      cancel-in-progress: >-
-        ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-        needs.changes.outputs.version_raised != 'true' &&
-        github.run_attempt == '1' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:
@@ -678,18 +665,9 @@ jobs:
     name: BPF programs on ${{ matrix.runner }}'s kernel
     needs: changes
     if: >-
+      needs.changes.outputs.superseded != 'true' &&
       needs.changes.outputs.code == 'true' && needs.changes.outputs.scope != 'none' &&
       needs.changes.outputs.rust == 'true'
-    concurrency:
-      group: >-
-        ci-kernels-${{ matrix.runner }}-${{
-        github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-          (needs.changes.outputs.version_raised == 'true' && format('release-{0}', github.sha) || 'push-main') ||
-        format('run-{0}', github.run_id) }}
-      cancel-in-progress: >-
-        ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-        needs.changes.outputs.version_raised != 'true' &&
-        github.run_attempt == '1' }}
     runs-on: ${{ matrix.runner }}
     permissions:
       contents: read
@@ -723,18 +701,9 @@ jobs:
     name: Dependency licences and advisories
     needs: changes
     if: >-
+      needs.changes.outputs.superseded != 'true' &&
       needs.changes.outputs.code == 'true' && needs.changes.outputs.scope != 'none' &&
       needs.changes.outputs.rust == 'true'
-    concurrency:
-      group: >-
-        ci-supply-chain-${{
-        github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-          (needs.changes.outputs.version_raised == 'true' && format('release-{0}', github.sha) || 'push-main') ||
-        format('run-{0}', github.run_id) }}
-      cancel-in-progress: >-
-        ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-        needs.changes.outputs.version_raised != 'true' &&
-        github.run_attempt == '1' }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -753,18 +722,9 @@ jobs:
     name: Control workspaces
     needs: changes
     if: >-
+      needs.changes.outputs.superseded != 'true' &&
       needs.changes.outputs.code == 'true' && needs.changes.outputs.scope != 'none' &&
       needs.changes.outputs.workspaces == 'true'
-    concurrency:
-      group: >-
-        ci-control-${{
-        github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-          (needs.changes.outputs.version_raised == 'true' && format('release-{0}', github.sha) || 'push-main') ||
-        format('run-{0}', github.run_id) }}
-      cancel-in-progress: >-
-        ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-        needs.changes.outputs.version_raised != 'true' &&
-        github.run_attempt == '1' }}
     runs-on: ubuntu-24.04
     env:
       DATABASE_URL: postgres://hermitbox:hermitbox-test@127.0.0.1:5432/hermitbox
@@ -848,6 +808,7 @@ jobs:
     name: Acceptance
     needs: changes
     if: >-
+      needs.changes.outputs.superseded != 'true' &&
       needs.changes.outputs.code == 'true' && (needs.changes.outputs.scope == 'release' ||
       ((needs.changes.outputs.scope == 'full' || needs.changes.outputs.scope == 'proof') &&
       needs.changes.outputs.acceptance == 'true'))
@@ -934,7 +895,9 @@ jobs:
                 | select($c[$suite] != "true")
                 | "changes: the \($suite) suites were left out of a full-matrix run"),
               (select($release and ($c.release != "true" or $c.workspaces != "true"))
-                | "changes: a release scope without the release and workspaces answers")
+                | "changes: a release scope without the release and workspaces answers"),
+              (select(($c.superseded // "false") == "true")
+                | "changes: superseded by newer main push")
           ')
           if [ -n "$problems" ]; then
             printf '%s\n' "$problems" >&2

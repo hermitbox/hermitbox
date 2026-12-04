@@ -303,7 +303,7 @@ test("CI's proof and main's push ask whether the change is only a version, and t
   expect(changes.outputs?.scope).toBe(
     "${{ steps.suites.outputs.release == 'true' && 'release' || steps.scope.outputs.scope }}",
   )
-  expect((changes as Job & { permissions?: Record<string, string> }).permissions?.actions).toBe('read')
+  expect((changes as Job & { permissions?: Record<string, string> }).permissions?.actions).toBe('write')
   const release = "needs.changes.outputs.release == 'true'"
   const runs = ci.jobs.test.steps.filter((step) => step.if?.includes(release))
   const commands = runs.map((step) => step.run ?? '').join('\n')

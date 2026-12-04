@@ -183,12 +183,14 @@ too, the release included.
   VM experiments and Rootless engines skip. Main takes it only when the parent's newest push runs of
   all four workflows succeeded, and otherwise runs everything.
 - **On main a newer push replaces an older non-release push** across CI, Any host, VM experiments,
-  Rootless engines and CodeQL. After `changes` compares `Cargo.toml` against `HEAD^1`, a release
-  commit (raising the workspace version) gets its own per-SHA job concurrency group with
-  `cancel-in-progress: false` so a later push can never cancel it and `release.yml` always publishes,
-  and job-level / `ci-acceptance.yml` `cancel-in-progress` checks `github.run_attempt == '1'` so only
-  a newer commit cancels an older push, never a re-run attempt of the same commit. Schedule, dispatches
-  and `Nightly` keep distinct literal-prefix groups apart from pushes.
+  Rootless engines and CodeQL. Each workflow keeps per-run workflow concurrency (`main-<run_id>`)
+  with `cancel-in-progress: false` so `changes` checks `Cargo.toml` against `HEAD^1` first, then
+  runs `scripts/main-push-concurrency.py` (with `actions: write` scoped to `changes` alone): any
+  attempt-1 non-release push whose `HEAD` is already a strict Git ancestor of `origin/main` or of a
+  newer run of that workflow self-cancels, while the newest run cancels only strictly older Git
+  ancestor non-release runs (never cancelling a release commit that raises the version, and never
+  cancelling re-run attempts). Schedule, dispatches and `Nightly` keep distinct literal-prefix
+  groups apart from pushes.
 - **Caches live on Cloudflare R2 and GHCR, off GitHub's 10 GB cache**: Rust jobs compile through
   `sccache` (`.github/actions/rust-build-cache`) over WebDAV at `https://cache.hbx.sh/sccache/hermitbox`,
   while CI Acceptance, Any host, and Release share content-addressed `process-tools`,

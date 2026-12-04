@@ -16,7 +16,8 @@ if (!step) throw new Error('Missing aggregate step that reads job results')
 
 const flat = (text?: string) => (text ?? '').replace(/\s+/g, ' ').trim()
 const notClosed = "github.event_name != 'pull_request' || github.event.action != 'closed'"
-const checked = "needs.changes.outputs.code == 'true' && needs.changes.outputs.scope != 'none'"
+const checked =
+  "needs.changes.outputs.superseded != 'true' && needs.changes.outputs.code == 'true' && needs.changes.outputs.scope != 'none'"
 
 const conditions: Record<string, string> = {
   changes: notClosed,
@@ -28,7 +29,7 @@ const conditions: Record<string, string> = {
   'supply-chain': `${checked} && needs.changes.outputs.rust == 'true'`,
   control: `${checked} && needs.changes.outputs.workspaces == 'true'`,
   acceptance:
-    "needs.changes.outputs.code == 'true' && (needs.changes.outputs.scope == 'release' || ((needs.changes.outputs.scope == 'full' || needs.changes.outputs.scope == 'proof') && needs.changes.outputs.acceptance == 'true'))",
+    "needs.changes.outputs.superseded != 'true' && needs.changes.outputs.code == 'true' && (needs.changes.outputs.scope == 'release' || ((needs.changes.outputs.scope == 'full' || needs.changes.outputs.scope == 'proof') && needs.changes.outputs.acceptance == 'true'))",
 }
 
 type Run = {
