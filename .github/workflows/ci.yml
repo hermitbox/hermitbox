@@ -171,7 +171,8 @@ jobs:
         format('run-{0}', github.run_id) }}
       cancel-in-progress: >-
         ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-        needs.changes.outputs.version_raised != 'true' }}
+        needs.changes.outputs.version_raised != 'true' &&
+        github.run_attempt == '1' }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -359,7 +360,8 @@ jobs:
         format('run-{0}', github.run_id) }}
       cancel-in-progress: >-
         ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-        needs.changes.outputs.version_raised != 'true' }}
+        needs.changes.outputs.version_raised != 'true' &&
+        github.run_attempt == '1' }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -636,7 +638,8 @@ jobs:
         format('run-{0}', github.run_id) }}
       cancel-in-progress: >-
         ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-        needs.changes.outputs.version_raised != 'true' }}
+        needs.changes.outputs.version_raised != 'true' &&
+        github.run_attempt == '1' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:
@@ -684,7 +687,8 @@ jobs:
         format('run-{0}', github.run_id) }}
       cancel-in-progress: >-
         ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-        needs.changes.outputs.version_raised != 'true' }}
+        needs.changes.outputs.version_raised != 'true' &&
+        github.run_attempt == '1' }}
     runs-on: ${{ matrix.runner }}
     permissions:
       contents: read
@@ -728,7 +732,8 @@ jobs:
         format('run-{0}', github.run_id) }}
       cancel-in-progress: >-
         ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-        needs.changes.outputs.version_raised != 'true' }}
+        needs.changes.outputs.version_raised != 'true' &&
+        github.run_attempt == '1' }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -757,7 +762,8 @@ jobs:
         format('run-{0}', github.run_id) }}
       cancel-in-progress: >-
         ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-        needs.changes.outputs.version_raised != 'true' }}
+        needs.changes.outputs.version_raised != 'true' &&
+        github.run_attempt == '1' }}
     runs-on: ubuntu-24.04
     services:
       postgres:

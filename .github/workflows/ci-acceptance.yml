@@ -42,7 +42,8 @@ concurrency:
       (inputs.version_raised && format('release-{0}', github.sha) || 'push-main')) ||
     format('run-{0}', github.run_id) }}
   cancel-in-progress: >-
-    ${{ !inputs.full_matrix && github.event_name == 'push' && github.ref == 'refs/heads/main' && !inputs.version_raised }}
+    ${{ !inputs.full_matrix && github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+    !inputs.version_raised && github.run_attempt == '1' }}
 
 permissions:
   contents: read

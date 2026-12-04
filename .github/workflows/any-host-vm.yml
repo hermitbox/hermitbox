@@ -145,7 +145,8 @@ jobs:
         format('run-{0}', github.run_id) }}
       cancel-in-progress: >-
         ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-        needs.changes.outputs.version_raised != 'true' }}
+        needs.changes.outputs.version_raised != 'true' &&
+        github.run_attempt == '1' }}
     outputs:
       runtime-available: ${{ steps.vm-bundle.outcome == 'success' && steps.vm-inventory-upload.outcome == 'success' }}
     # Same-repository PRs defer heavy KVM acceptance to main (or manual branch dispatch); fork PRs
@@ -550,7 +551,8 @@ jobs:
         format('run-{0}', github.run_id) }}
       cancel-in-progress: >-
         ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-        needs.changes.outputs.version_raised != 'true' }}
+        needs.changes.outputs.version_raised != 'true' &&
+        github.run_attempt == '1' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:

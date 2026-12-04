@@ -185,8 +185,10 @@ too, the release included.
 - **On main a newer push replaces an older non-release push** across CI, Any host, VM experiments,
   Rootless engines and CodeQL. After `changes` compares `Cargo.toml` against `HEAD^1`, a release
   commit (raising the workspace version) gets its own per-SHA job concurrency group with
-  `cancel-in-progress: false` so a later push can never cancel it and `release.yml` always publishes.
-  Schedule, dispatches and `Nightly` keep distinct literal-prefix groups apart from pushes.
+  `cancel-in-progress: false` so a later push can never cancel it and `release.yml` always publishes,
+  and job-level / `ci-acceptance.yml` `cancel-in-progress` checks `github.run_attempt == '1'` so only
+  a newer commit cancels an older push, never a re-run attempt of the same commit. Schedule, dispatches
+  and `Nightly` keep distinct literal-prefix groups apart from pushes.
 - **Caches live on Cloudflare R2 and GHCR, off GitHub's 10 GB cache**: Rust jobs compile through
   `sccache` (`.github/actions/rust-build-cache`) over WebDAV at `https://cache.hbx.sh/sccache/hermitbox`,
   while CI Acceptance, Any host, and Release share content-addressed `process-tools`,
