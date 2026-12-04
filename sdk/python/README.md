@@ -180,7 +180,7 @@ use snake_case (`timed_out`, `stdout_truncated`, `duration_ms`). Create and proc
 
 Handles expose `id`, `state`, `isolation`, `units` and `files`. Option and result models are
 exported alongside the seven handle and error classes. Models come from the committed OpenAPI.
-See [agent security](../../docs/reference/sandbox-agent.md) and [tiers](../../docs/reference/tiers.md).
+See [agent security](https://docs.hermitbox.dev/reference/sandbox-agent/) and [tiers](https://docs.hermitbox.dev/reference/tiers/).
 
 Git works in `repo` by default, and a clone changes that handle's path. Tokens go through a
 one-call credential helper, never a credential file. A public clone needs permitted internet access
@@ -194,11 +194,11 @@ Wasm clones keep metadata in persistent guest storage and checkout files in data
 stop and snapshots.
 
 Shells use serialized pipes with independent stdout and stderr markers. Search and tar budgets and
-link refusals are in [agent security](../../docs/reference/sandbox-agent.md).
+link refusals are in [agent security](https://docs.hermitbox.dev/reference/sandbox-agent/).
 
 Container hostname egress needs the host firewall feature its node advertises. Process sandboxes
-take it where their node announces kernel network policy ([bpf](../../docs/reference/bpf.md)), and wasm refuses
-it, naming the tier. Webhook signatures and retry limits are in [the API reference](../../docs/reference/api.md).
+take it where their node announces kernel network policy ([bpf](https://docs.hermitbox.dev/reference/bpf/)), and wasm refuses
+it, naming the tier. Webhook signatures and retry limits are in [the API reference](https://docs.hermitbox.dev/reference/api/).
 
 ## AI integrations
 
@@ -213,19 +213,19 @@ wake the bound sandbox. Read-only access and subdirectory scopes omit these whol
 
 Install `hermitbox[ai-openai]` and pass the tools from
 `hermitbox.ai.openai.hermitbox_tools(box)` to an Agent.
-[Agents runner example](../../examples/ai-openai/read_project.py)
+[Agents runner example](https://github.com/hermitbox/hermitbox/blob/main/examples/ai-openai/read_project.py)
 
 ### Anthropic Messages SDK
 
 Install `hermitbox[ai-anthropic]` and pass the tools from
 `hermitbox.ai.anthropic.hermitbox_tools(box)` to the Messages tool runner.
-[Messages runner example](../../examples/ai-anthropic/read_project.py)
+[Messages runner example](https://github.com/hermitbox/hermitbox/blob/main/examples/ai-anthropic/read_project.py)
 
 ### Pydantic AI
 
 Install `hermitbox[ai-pydantic]` and pass
 `hermitbox.ai.pydantic.hermitbox_tools(box)` as an Agent's `tools`.
-[Pydantic AI example](../../examples/ai-pydantic/read_project.py)
+[Pydantic AI example](https://github.com/hermitbox/hermitbox/blob/main/examples/ai-pydantic/read_project.py)
 
 ### LangChain and LangGraph
 
@@ -233,25 +233,25 @@ Install `hermitbox[ai-langchain]`. The LangChain structured tools returned by
 `hermitbox.ai.langchain.hermitbox_tools(box)` run in LangGraph tool nodes and
 LangChain agents. With `stream_mode="custom"`, project tasks emit bounded stdout
 and stderr chunks as they arrive. The tool result includes the exit status.
-[LangGraph-backed agent example](../../examples/ai-langchain/read_project.py)
+[LangGraph-backed agent example](https://github.com/hermitbox/hermitbox/blob/main/examples/ai-langchain/read_project.py)
 
 ### LlamaIndex
 
 Install `hermitbox[ai-llamaindex]` to pass the tools returned by
 `hermitbox.ai.llamaindex.hermitbox_tools` to a LlamaIndex function agent.
-[LlamaIndex example](../../examples/ai-llamaindex/read_project.py)
+[LlamaIndex example](https://github.com/hermitbox/hermitbox/blob/main/examples/ai-llamaindex/read_project.py)
 
 ### CrewAI
 
 Install `hermitbox[ai-crewai]` for CrewAI tools. Use the asynchronous agent
 entry point with your AsyncSandbox.
-[CrewAI example](../../examples/ai-crewai/read_project.py)
+[CrewAI example](https://github.com/hermitbox/hermitbox/blob/main/examples/ai-crewai/read_project.py)
 
 ### Google ADK
 
 Install `hermitbox[ai-adk]` for Google ADK tools. The ADK selects
 websockets 15.0.1. The regular SDK also supports 17.4.
-[ADK example](../../examples/ai-adk/read_project.py)
+[ADK example](https://github.com/hermitbox/hermitbox/blob/main/examples/ai-adk/read_project.py)
 
 ### Commands and ports
 

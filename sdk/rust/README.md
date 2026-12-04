@@ -198,7 +198,7 @@ so the common path needs no boilerplate.
 Handles expose `id()`, `state()`, `isolation()`, `units()`, `preview_url()` and `files()`. Option
 and result models are exported at the crate root alongside the handles and `HermitboxError`. Wire
 models come from the committed OpenAPI documents. See
-[agent security](../../docs/reference/sandbox-agent.md) and [tiers](../../docs/reference/tiers.md).
+[agent security](https://docs.hermitbox.dev/reference/sandbox-agent/) and [tiers](https://docs.hermitbox.dev/reference/tiers/).
 
 Git works in `repo` by default, and a clone changes that handle's path. Tokens go through a
 one-call credential helper, never a credential file. A public clone needs permitted internet access
@@ -212,12 +212,12 @@ Wasm clones keep metadata in persistent guest storage and checkout files in data
 stop and snapshots.
 
 Shells use serialized pipes with independent stdout and stderr markers. Search and tar budgets and
-link refusals are in [agent security](../../docs/reference/sandbox-agent.md).
+link refusals are in [agent security](https://docs.hermitbox.dev/reference/sandbox-agent/).
 
 Container hostname egress needs the host firewall feature its node advertises. Process sandboxes
-take it where their node announces kernel network policy ([bpf](../../docs/reference/bpf.md)), and
+take it where their node announces kernel network policy ([bpf](https://docs.hermitbox.dev/reference/bpf/)), and
 wasm refuses it, naming the tier. Webhook signatures and retry limits are in
-[the API reference](../../docs/reference/api.md).
+[the API reference](https://docs.hermitbox.dev/reference/api/).
 
 <p align="center">
   <picture>
