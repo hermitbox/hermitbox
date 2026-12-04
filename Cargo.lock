@@ -1861,7 +1861,7 @@ dependencies = [
  "seccompiler",
  "serde",
  "serde_json",
- "ssh-encoding 0.3.0",
+ "ssh-encoding",
  "ssh-key",
  "tar",
  "tempfile",
@@ -1905,7 +1905,7 @@ dependencies = [
  "kvm-ioctls",
  "libc",
  "ml-dsa",
- "object 0.39.1",
+ "object 0.40.0",
  "oci-spec",
  "opentelemetry",
  "opentelemetry-http",
@@ -3645,9 +3645,9 @@ dependencies = [
 
 [[package]]
 name = "prometheus-client"
-version = "0.25.2"
+version = "0.26.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6d150ad7bf80e60f45769d18a0a8c01028ab8f56355f33ed7bfce3a31f82e696"
+checksum = "f021d42d29841d029b61b45a25a7ef94feaf1d744913e59665103333a56045b8"
 dependencies = [
  "dtoa",
  "itoa",
@@ -4766,7 +4766,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "caac132742f0d33c3af65bfcde7f6aa8f62f0e991d80db99149eb9d44708784f"
 dependencies = [
  "cipher",
- "ssh-encoding 0.2.0",
+ "ssh-encoding",
 ]
 
 [[package]]
@@ -4779,12 +4779,6 @@ dependencies = [
  "pem-rfc7468 0.7.0",
  "sha2 0.10.9",
 ]
-
-[[package]]
-name = "ssh-encoding"
-version = "0.3.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7b54d0ed0498daf3f78d82e00e28c8eec9d75a067c4cfbcc7a0f7d0f4077749e"
 
 [[package]]
 name = "ssh-key"
@@ -4800,7 +4794,7 @@ dependencies = [
  "sha2 0.10.9",
  "signature 2.2.0",
  "ssh-cipher",
- "ssh-encoding 0.2.0",
+ "ssh-encoding",
  "subtle",
  "zeroize",
 ]
