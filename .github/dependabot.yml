@@ -42,22 +42,43 @@ updates:
     groups:
       actions:
         patterns: ['*']
-  # The TypeScript workspaces, the site and every starter template take security updates only:
-  # `open-pull-requests-limit: 0` turns version updates off while advisories still open pull
-  # requests. Each ecosystem has one security group, so a directory gets one pull request with all
-  # its fixes. None of these merge themselves (workflows/dependabot.yml merges cargo alone); a
-  # person merges them once their checks pass.
+  # Bun and Mix have no Dependabot security updates, only version updates: monthly and grouped,
+  # with cargo's cooldown, one pull request for minor and patch and one for majors. A person merges
+  # them (workflows/dependabot.yml merges cargo alone).
   - package-ecosystem: bun
     directories: ['/', '/site']
     schedule:
       interval: monthly
     labels: [dependencies]
     assignees: [v0id-user]
-    open-pull-requests-limit: 0
+    open-pull-requests-limit: 2
+    cooldown:
+      default-days: 7
+      semver-major-days: 30
     groups:
-      bun-security:
-        applies-to: security-updates
+      bun:
         patterns: ['*']
+        update-types: [minor, patch]
+      bun-major:
+        patterns: ['*']
+        update-types: [major]
+  - package-ecosystem: mix
+    directory: /templates/stacks/phoenix
+    schedule:
+      interval: monthly
+    labels: [dependencies]
+    assignees: [v0id-user]
+    open-pull-requests-limit: 1
+    cooldown:
+      default-days: 7
+      semver-major-days: 30
+    groups:
+      mix:
+        patterns: ['*']
+  # The starter templates and the Python SDK take security updates only: `open-pull-requests-limit:
+  # 0` turns version updates off while advisories still open pull requests. Each ecosystem has one
+  # security group, so a directory gets one pull request with all its fixes. A person merges them
+  # once their checks pass.
   - package-ecosystem: npm
     directories: ['/templates/**']
     schedule:
@@ -111,16 +132,5 @@ updates:
     open-pull-requests-limit: 0
     groups:
       composer-security:
-        applies-to: security-updates
-        patterns: ['*']
-  - package-ecosystem: mix
-    directories: ['/templates/**']
-    schedule:
-      interval: monthly
-    labels: [dependencies]
-    assignees: [v0id-user]
-    open-pull-requests-limit: 0
-    groups:
-      mix-security:
         applies-to: security-updates
         patterns: ['*']
