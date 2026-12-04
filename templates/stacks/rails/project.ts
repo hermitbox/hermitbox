@@ -15,7 +15,7 @@ import environment from './config/environment.rb' with { type: 'text' }
 import routes from './config/routes.rb' with { type: 'text' }
 import test from './test/controller_test.rb' with { type: 'text' }
 
-export function railsProject(image = images.ruby) {
+export function railsProject(image = images.rails) {
   if (!/@sha256:[a-f0-9]{64}$/.test(image)) throw new Error('Stack templates require a digest-pinned image')
   return {
     name: 'rails',

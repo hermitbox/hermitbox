@@ -107,7 +107,7 @@ aya = { version = "=0.16.0", default-features = false }
 
 [target.'cfg(target_arch = "x86_64")'.dependencies]
 kvm-ioctls = "=0.24.0"
-kvm-bindings = "=0.14.0"
+kvm-bindings = "=0.14.2"
 
 [features]
 # The fake container runtime (src/runtime/fake.rs), for tests only: the tests in tests/ turn it on

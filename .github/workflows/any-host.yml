@@ -1120,7 +1120,9 @@ jobs:
   native-install:
     name: Bundle runtime acceptance, ${{ matrix.title }}
     needs: [changes, bundle]
-    if: needs.changes.outputs.release != 'true'
+    if: >-
+      !cancelled() && needs.bundle.result == 'success' &&
+      needs.changes.outputs.release != 'true'
     concurrency:
       group: >-
         any-host-native-install-${{ matrix.part }}-${{
@@ -1367,7 +1369,9 @@ jobs:
   native-image:
     name: Bundle runtime acceptance, release image userland
     needs: [changes, bundle]
-    if: needs.changes.outputs.release != 'true'
+    if: >-
+      !cancelled() && needs.bundle.result == 'success' &&
+      needs.changes.outputs.release != 'true'
     concurrency:
       group: >-
         any-host-native-image-${{
@@ -1474,7 +1478,9 @@ jobs:
   containers:
     name: Ordinary user in ${{ matrix.distro }} Docker
     needs: [changes, bundle]
-    if: needs.changes.outputs.release != 'true'
+    if: >-
+      !cancelled() && needs.bundle.result == 'success' &&
+      needs.changes.outputs.release != 'true'
     concurrency:
       group: >-
         any-host-containers-${{ matrix.distro }}-${{
@@ -1554,6 +1560,7 @@ jobs:
     name: Ordinary user in ${{ matrix.distro }} Docker
     needs: [changes, bundle]
     if: >-
+      !cancelled() && needs.bundle.result == 'success' &&
       needs.changes.outputs.release != 'true' &&
       (needs.changes.outputs.full_matrix == 'true' || needs.changes.outputs.hosts_full_distros == 'true')
     concurrency:
@@ -1587,7 +1594,9 @@ jobs:
   booted:
     name: Ordinary user in booted ${{ matrix.distro }}
     needs: [changes, bundle]
-    if: needs.changes.outputs.release != 'true'
+    if: >-
+      !cancelled() && needs.bundle.result == 'success' &&
+      needs.changes.outputs.release != 'true'
     concurrency:
       group: >-
         any-host-booted-${{ matrix.distro }}-${{
@@ -1642,6 +1651,7 @@ jobs:
     name: Ordinary user in booted ${{ matrix.distro }}
     needs: [changes, bundle]
     if: >-
+      !cancelled() && needs.bundle.result == 'success' &&
       needs.changes.outputs.release != 'true' &&
       (needs.changes.outputs.full_matrix == 'true' || needs.changes.outputs.hosts_full_distros == 'true')
     concurrency:
@@ -1671,7 +1681,9 @@ jobs:
   user-engine:
     name: User preset with rootless ${{ matrix.engine }}
     needs: [changes, bundle]
-    if: needs.changes.outputs.release != 'true'
+    if: >-
+      !cancelled() && needs.bundle.result == 'success' &&
+      needs.changes.outputs.release != 'true'
     concurrency:
       group: >-
         any-host-user-engine-${{ matrix.engine }}-${{
@@ -1727,6 +1739,7 @@ jobs:
     name: User preset with rootless ${{ matrix.engine }}
     needs: [changes, bundle]
     if: >-
+      !cancelled() && needs.bundle.result == 'success' &&
       needs.changes.outputs.release != 'true' &&
       (needs.changes.outputs.full_matrix == 'true' || needs.changes.outputs.hosts_full_distros == 'true')
     concurrency:
@@ -1750,7 +1763,9 @@ jobs:
   server:
     name: Domainless sudo bootstrap
     needs: [changes, bundle]
-    if: needs.changes.outputs.release != 'true'
+    if: >-
+      !cancelled() && needs.bundle.result == 'success' &&
+      needs.changes.outputs.release != 'true'
     concurrency:
       group: >-
         any-host-server-${{
