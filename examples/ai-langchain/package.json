@@ -6,6 +6,6 @@
     "@langchain/core": "1.5.1",
     "langchain": "1.6.8",
     "hermitbox": "workspace:*",
-    "zod": "4.4.3"
+    "zod": "4.6.7"
   }
 }
