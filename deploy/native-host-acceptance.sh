@@ -12,14 +12,22 @@ if [ -f /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
   sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 fi
 . deploy/loopback-tls.sh
-hermitbox_loopback_tls "$hermitbox_native_artifacts" "$hermitbox_native_trust" "$RUNNER_TEMP/native-host-artifact-server.log"
-hermitbox_native_tls=$hermitbox_loopback_tls_pid
-python3 -m http.server 9876 --bind 127.0.0.1 --directory "$PWD/host-artifacts" > "$RUNNER_TEMP/native-host-release-server.log" 2>&1 &
-hermitbox_native_http=$!
+hermitbox_native_tls=
+hermitbox_native_http=
 hermitbox_vm_memory=
 hermitbox_vm_socket=
 hermitbox_vm_public=
 hermitbox_vm_address="$PWD/deploy/vm-host-public-address.sh"
+if [ "${HERMITBOX_NATIVE_HOST_INSTALL:-on}" = off ]; then
+  hermitbox_loopback_tls_certs "$hermitbox_native_trust"
+  : > "$RUNNER_TEMP/native-host-artifact-server.log"
+  : > "$RUNNER_TEMP/native-host-release-server.log"
+else
+  hermitbox_loopback_tls "$hermitbox_native_artifacts" "$hermitbox_native_trust" "$RUNNER_TEMP/native-host-artifact-server.log"
+  hermitbox_native_tls=$hermitbox_loopback_tls_pid
+  python3 -m http.server 9876 --bind 127.0.0.1 --directory "$PWD/host-artifacts" > "$RUNNER_TEMP/native-host-release-server.log" 2>&1 &
+  hermitbox_native_http=$!
+fi
 copy_vm_baseline() {
   local name=$1 source="/home/hermitboxtools/$1" output="$RUNNER_TEMP/$1"
   if ! sudo -u hermitboxtools test -e "$source"; then return 0; fi
@@ -71,14 +79,18 @@ cleanup() {
     sudo cp /home/hermitboxtools/sdk-install.log "$RUNNER_TEMP/native-python-sdk-install.log" || result=1
     sudo chown "$(id -u):$(id -g)" "$RUNNER_TEMP/native-python-sdk-install.log" || result=1
   fi
-  kill "$hermitbox_native_tls" "$hermitbox_native_http" 2>/dev/null || true
-  wait "$hermitbox_native_tls" "$hermitbox_native_http" || true
+  for pid in $hermitbox_native_tls $hermitbox_native_http; do
+    kill "$pid" 2>/dev/null || true
+    wait "$pid" || true
+  done
   exit "$result"
 }
 trap cleanup EXIT
-curl --retry 5 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:9876/install.sh > /dev/null
-curl --retry 5 --retry-connrefused --retry-delay 1 --head -fsS https://127.0.0.1:9877/hermitbox-process-tools-linux-x64.tar.gz > /dev/null
-sudo useradd --create-home --shell /bin/bash hermitboxtools
+if [ "${HERMITBOX_NATIVE_HOST_INSTALL:-on}" != off ]; then
+  curl --retry 5 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:9876/install.sh > /dev/null
+  curl --retry 5 --retry-connrefused --retry-delay 1 --head -fsS https://127.0.0.1:9877/hermitbox-process-tools-linux-x64.tar.gz > /dev/null
+  sudo useradd --create-home --shell /bin/bash hermitboxtools
+fi
 if [ "${HERMITBOX_NATIVE_VM:-off}" = on ]; then
   sudo modprobe kvm
   test -c /dev/kvm

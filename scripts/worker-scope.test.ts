@@ -332,7 +332,10 @@ for (const [name, suite, gated] of proven) {
     if (permissions) expect(permissions.actions).toBe('read')
     const filter = name === 'any-host' ? '' : `steps.filter.outputs.${suite} || `
     expect(changes.outputs?.[suite]).toBe(`\${{ ${filter}steps.suites.outputs.${suite} || 'true' }}`)
-    if (name === 'any-host') expect(changes.outputs?.release).toBe("${{ steps.suites.outputs.release || 'false' }}")
+    if (name === 'any-host') {
+      expect(changes.outputs?.release).toBe("${{ steps.suites.outputs.release || 'false' }}")
+      expect(changes.outputs?.vm).toBe("${{ steps.suites.outputs.vm || 'true' }}")
+    }
   })
 
   test(`${name} runs its suites only when the change reaches them`, () => {
@@ -345,7 +348,9 @@ for (const [name, suite, gated] of proven) {
           ? `!cancelled() && needs.changes.outputs.${suite} == 'true' && `
           : id === 'arm64'
             ? `&& needs.changes.outputs.hosts == 'true'`
-            : `(needs.changes.outputs.hosts == 'true' || needs.changes.outputs.release == 'true')`
+            : id === 'vm-artifacts'
+              ? `(needs.changes.outputs.vm == 'true' || needs.changes.outputs.full_matrix == 'true')`
+              : `(needs.changes.outputs.hosts == 'true' || needs.changes.outputs.release == 'true')`
       expect(flat(job.if), id).toContain(asked)
       if (id === 'arm64') expect(job.if, id).not.toContain('release')
     }
@@ -357,11 +362,15 @@ for (const [name, suite, gated] of proven) {
         expect(needs, id).toContain('changes')
         expect(needs, id).toContain('bundle')
         expect(flat(job.if), id).toContain("needs.changes.outputs.release != 'true'")
+        if (id === 'native-vm') {
+          expect(flat(job.if), id).toContain("needs.vm-artifacts.result == 'success' || needs.vm-artifacts.result == 'skipped'")
+        }
         continue
       }
       if (name === 'any-host' && id === 'bundle') {
         expect(needs).toEqual(['changes', 'process-tools', 'vm-artifacts'])
-        expect(job.if).toBeUndefined()
+        expect(flat(job.if)).toContain("needs.process-tools.result == 'success'")
+        expect(flat(job.if)).toContain("needs.vm-artifacts.result == 'success' || needs.vm-artifacts.result == 'skipped'")
         continue
       }
       if (name === 'any-host' && id === 'arm64-release-cache') {

@@ -71,6 +71,7 @@ jobs:
     outputs:
       hosts: ${{ steps.suites.outputs.hosts || 'true' }}
       hosts_full_distros: ${{ steps.suites.outputs.hosts_full_distros || 'true' }}
+      vm: ${{ steps.suites.outputs.vm || 'true' }}
       release: ${{ steps.suites.outputs.release || 'false' }}
       version_raised: ${{ steps.suites.outputs.version_raised || 'false' }}
       changed_base: ${{ steps.suites.outputs.changed_base || '' }}
@@ -163,6 +164,7 @@ jobs:
       attestations: write
     outputs:
       descriptor: ${{ steps.package.outputs.descriptor || steps.build_cache.outputs.descriptor }}
+      from-cache: ${{ steps.build_cache.outputs.from_cache || 'false' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -171,12 +173,20 @@ jobs:
         id: build_cache
         env:
           GH_TOKEN: ${{ github.token }}
+          AGENT_CHANGED: ${{ needs.changes.outputs.agent_changed }}
           HERMITBOX_BUILD_CACHE_REFRESH: ${{ (needs.changes.outputs.full_matrix == 'true' || github.event_name == 'schedule') && '1' || '0' }}
         run: |
           stage="$RUNNER_TEMP/process-tools-cache"
           rm -rf "$stage"
           mkdir -p "$stage"
-          if python3 scripts/build-artifact-cache.py fetch process-tools "$stage" && \
+          only_runtime=()
+          binding_files=("$stage/process-tools.json")
+          if [ "$AGENT_CHANGED" != true ]; then
+            only_runtime=(--only process-tools.json --only cache-binding-process-tools.json)
+          else
+            binding_files=("$stage/hermitbox-process-tools-linux-x64.tar.gz" "$stage/process-tools.json")
+          fi
+          if python3 scripts/build-artifact-cache.py fetch process-tools "$stage" "${only_runtime[@]}" && \
              python3 scripts/build-artifact-cache.py fetch process-tools-sources "$stage" \
                --only process-tool-sources.json --only cache-binding-process-tools-sources.json && \
              gh attestation verify "$stage/cache-binding-process-tools.json" \
@@ -185,7 +195,7 @@ jobs:
                --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/any-host.yml" && \
              python3 scripts/build-artifact-cache.py verify-binding process-tools \
                "$stage/cache-binding-process-tools.json" \
-               "$stage/hermitbox-process-tools-linux-x64.tar.gz" "$stage/process-tools.json" && \
+               "${binding_files[@]}" && \
              gh attestation verify "$stage/cache-binding-process-tools-sources.json" \
                --repo "$GITHUB_REPOSITORY" \
                --source-ref refs/heads/main \
@@ -193,7 +203,12 @@ jobs:
              python3 scripts/build-artifact-cache.py verify-binding process-tools-sources \
                "$stage/cache-binding-process-tools-sources.json" \
                "$stage/process-tool-sources.json"; then
-            mv "$stage/hermitbox-process-tools-linux-x64.tar.gz" "$RUNNER_TEMP/hermitbox-process-tools-linux-x64.tar.gz"
+            if [ "$AGENT_CHANGED" = true ]; then
+              mv "$stage/hermitbox-process-tools-linux-x64.tar.gz" "$RUNNER_TEMP/hermitbox-process-tools-linux-x64.tar.gz"
+              echo 'from_cache=false' >> "$GITHUB_OUTPUT"
+            else
+              echo 'from_cache=true' >> "$GITHUB_OUTPUT"
+            fi
             version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
             python3 scripts/build-artifact-cache.py set-url \
               "$stage/process-tools.json" "$RUNNER_TEMP/process-tools.json" \
@@ -211,7 +226,10 @@ jobs:
           PY
           else
             rm -rf "$stage"
-            echo 'hit=false' >> "$GITHUB_OUTPUT"
+            {
+              echo 'hit=false'
+              echo 'from_cache=false'
+            } >> "$GITHUB_OUTPUT"
           fi
       - name: Restore pinned process and desktop archives
         id: process_archives
@@ -426,6 +444,7 @@ jobs:
             "$RUNNER_TEMP/hermitbox-process-tools-linux-x64.tar.gz" "$RUNNER_TEMP/process-tools.json" \
             "$RUNNER_TEMP/cache-binding-process-tools.json"
       - name: Retain the verified runtime for installed-product acceptance
+        if: steps.build_cache.outputs.from_cache != 'true'
         uses: ./.github/actions/upload-evidence
         with:
           name: process-tool-runtime
@@ -467,15 +486,16 @@ jobs:
         if: ${{ !cancelled() && steps.build_cache.outputs.hit != 'true' && github.ref == 'refs/heads/main' && github.event_name == 'push' }}
         run: python3 scripts/mirror-inputs.py "$RUNNER_TEMP/tool-inputs"
 
-  # Runs in parallel with process-tools (no dead dependency): checks R2 content-addressed build cache
-  # first, and on a miss compiles with R2 sccache using the real GitHub release URL so release.yml
-  # can reuse the exact tarballs and descriptors verbatim.
+  # Runs in parallel with process-tools when VM inputs change, on full_matrix/schedule, or on a
+  # release: checks R2 content-addressed build cache first, and on a miss compiles without sccache
+  # using the real GitHub release URL so release.yml reuses the exact tarballs verbatim.
   vm-artifacts:
     name: Package VM release artifacts
     needs: changes
     if: >-
       !cancelled() && (github.event_name != 'push' || github.ref == 'refs/heads/main') &&
-      (needs.changes.outputs.hosts == 'true' || needs.changes.outputs.release == 'true')
+      ((needs.changes.outputs.hosts == 'true' && (needs.changes.outputs.vm == 'true' || needs.changes.outputs.full_matrix == 'true')) ||
+      needs.changes.outputs.release == 'true')
     concurrency:
       group: >-
         any-host-vm-artifacts-${{
@@ -565,8 +585,7 @@ jobs:
         run: |
           sudo rm -rf /usr/local/lib/android & p1=$!
           sudo rm -rf /usr/share/dotnet & p2=$!
-          sudo rm -rf /opt/ghc & p3=$!
-          wait "$p1" "$p2" "$p3"
+          wait "$p1" "$p2"
       - uses: ./.github/actions/cache-vm-archives
         if: steps.build_cache.outputs.hit != 'true' && steps.upstream_cache.outputs.hit != 'true'
       - name: Prepare the repository Rust for VM tools
@@ -712,6 +731,9 @@ jobs:
   bundle:
     name: Build and upload the host bundle
     needs: [changes, process-tools, vm-artifacts]
+    if: >-
+      !cancelled() && needs.process-tools.result == 'success' &&
+      (needs.vm-artifacts.result == 'success' || needs.vm-artifacts.result == 'skipped')
     concurrency:
       group: >-
         any-host-bundle-${{
@@ -722,21 +744,29 @@ jobs:
         ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' &&
         needs.changes.outputs.version_raised != 'true' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 80
+    timeout-minutes: 45
     permissions:
       contents: read
       actions: read
-      packages: write
+      # GitHub's OIDC token authenticates main's uploads to cache.hbx.sh (R2) and attests cache bindings.
+      id-token: write
+      attestations: write
     outputs:
-      image-sha256: ${{ steps.save_image.outputs.sha256 }}
+      image-sha256: ${{ steps.save_image.outputs.sha256 || steps.host_bundle_cache.outputs.image_sha256 }}
       booted-inputs-sha256: ${{ steps.booted_inputs.outputs.sha256 }}
       parts: ${{ steps.transport.outputs.count }}
       manifest: ${{ steps.transport.outputs.manifest }}
       transport: ${{ steps.transport.outputs.transport }}
+      process-tools-from-cache: ${{ needs.process-tools.outputs.from-cache }}
+      vm-from-cache: ${{ steps.vm_descriptors.outputs.from_cache || 'false' }}
+      vm-cache-ref: ${{ steps.vm_descriptors.outputs.cache_ref || '' }}
+      vm-runtime-descriptor: ${{ steps.vm_descriptors.outputs.runtime-descriptor }}
+      vm-sources-descriptor: ${{ steps.vm_descriptors.outputs.sources-descriptor }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: ${{ needs.vm-artifacts.result == 'skipped' && 0 || 1 }}
       - name: Package booted acceptance inputs
         id: booted_inputs
         run: |
@@ -749,169 +779,250 @@ jobs:
           name: booted-inputs
           path: ${{ runner.temp }}/booted-inputs.tar
           if-no-files-found: error
-      - name: Release compilation space
+      - name: Resolve verified VM descriptors
+        id: vm_descriptors
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VM_ARTIFACTS_RESULT: ${{ needs.vm-artifacts.result }}
+          VM_RUNTIME_DESCRIPTOR: ${{ needs.vm-artifacts.outputs.runtime-descriptor }}
+          VM_SOURCES_DESCRIPTOR: ${{ needs.vm-artifacts.outputs.sources-descriptor }}
         run: |
-          sudo rm -rf /usr/local/lib/android & p1=$!
-          sudo rm -rf /usr/share/dotnet & p2=$!
-          sudo rm -rf /opt/ghc & p3=$!
-          wait "$p1" "$p2" "$p3"
-      - name: Artifact acquisition rejects incomplete reads
+          set -euo pipefail
+          if [ "$VM_ARTIFACTS_RESULT" = success ]; then
+            {
+              echo 'from_cache=false'
+              echo 'cache_ref='
+              echo "runtime-descriptor=$VM_RUNTIME_DESCRIPTOR"
+              echo "sources-descriptor=$VM_SOURCES_DESCRIPTOR"
+            } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          stage="$RUNNER_TEMP/vm-descriptors-cache"
+          meta="$RUNNER_TEMP/vm-descriptor-ancestor.out"
+          rm -rf "$stage" "$meta"
+          mkdir -p "$stage"
+          python3 scripts/build-artifact-cache.py fetch-ancestor vm-artifacts "$stage" \
+            --only vm-bundle.json --only vm-sources.json --only cache-binding-vm-artifacts.json \
+            --github-output "$meta"
+          vm_ref=$(sed -n 's/^ref=//p' "$meta" | head -1)
+          test -n "$vm_ref"
+          gh attestation verify "$stage/cache-binding-vm-artifacts.json" \
+            --repo "$GITHUB_REPOSITORY" \
+            --source-ref refs/heads/main \
+            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/any-host.yml"
+          python3 scripts/build-artifact-cache.py verify-binding vm-artifacts \
+            "$stage/cache-binding-vm-artifacts.json" \
+            "$stage/vm-bundle.json" \
+            "$stage/vm-sources.json" \
+            --ref "$vm_ref"
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
+          python3 scripts/build-artifact-cache.py set-url \
+            "$stage/vm-bundle.json" "$RUNNER_TEMP/vm-bundle-release.json" \
+            "https://github.com/hermitbox/hermitbox/releases/download/v$version/hermitbox-vm-linux-x64.tar.gz"
+          python3 scripts/build-artifact-cache.py set-url \
+            "$stage/vm-sources.json" "$RUNNER_TEMP/vm-sources-release.json" \
+            "https://github.com/hermitbox/hermitbox/releases/download/v$version/hermitbox-vm-sources.tar.gz"
+          runtime_descriptor=$(base64 -w 0 "$RUNNER_TEMP/vm-bundle-release.json")
+          sources_descriptor=$(base64 -w 0 "$RUNNER_TEMP/vm-sources-release.json")
+          {
+            echo 'from_cache=true'
+            echo "cache_ref=$vm_ref"
+            echo "runtime-descriptor=$runtime_descriptor"
+            echo "sources-descriptor=$sources_descriptor"
+          } >> "$GITHUB_OUTPUT"
+          rm -rf "$stage" "$meta" "$RUNNER_TEMP/vm-bundle-release.json" "$RUNNER_TEMP/vm-sources-release.json"
+      - name: Restore verified host bundle stage from the content-addressed build cache
+        id: host_bundle_cache
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IS_RELEASE: ${{ needs.changes.outputs.release }}
+          HERMITBOX_BUILD_CACHE_REFRESH: ${{ (needs.changes.outputs.full_matrix == 'true' || github.event_name == 'schedule') && '1' || '0' }}
         run: |
+          if [ "$IS_RELEASE" = true ]; then
+            echo 'hit=false' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          stage="$RUNNER_TEMP/host-bundle-cache"
+          rm -rf "$stage" "$RUNNER_TEMP/host-bundle-stage"
+          mkdir -p "$stage"
+          if python3 scripts/build-artifact-cache.py fetch host-bundle "$stage" && \
+             gh attestation verify "$stage/cache-binding-host-bundle.json" \
+               --repo "$GITHUB_REPOSITORY" \
+               --source-ref refs/heads/main \
+               --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/any-host.yml" && \
+             python3 scripts/build-artifact-cache.py verify-binding host-bundle \
+               "$stage/cache-binding-host-bundle.json" \
+               "$stage/host-bundle-stage.tar.zst" \
+               "$stage/native-acceptance-image.tar.zst"; then
+            mkdir -p "$RUNNER_TEMP/host-bundle-stage"
+            zstd -dc "$stage/host-bundle-stage.tar.zst" | tar -C "$RUNNER_TEMP/host-bundle-stage" -xf -
+            mv "$stage/native-acceptance-image.tar.zst" "$RUNNER_TEMP/native-acceptance-image.tar.zst"
+            digest=$(sha256sum "$RUNNER_TEMP/native-acceptance-image.tar.zst" | cut -d ' ' -f1)
+            {
+              echo 'hit=true'
+              echo "image_sha256=$digest"
+            } >> "$GITHUB_OUTPUT"
+            rm -rf "$stage"
+          else
+            rm -rf "$stage"
+            echo 'hit=false' >> "$GITHUB_OUTPUT"
+          fi
+      - name: Release compilation space and test artifact acquisition
+        env:
+          HIT: ${{ steps.host_bundle_cache.outputs.hit }}
+        run: |
+          p1="" p2=""
+          if [ "$HIT" != true ]; then
+            sudo rm -rf /usr/local/lib/android & p1=$!
+            sudo rm -rf /usr/share/dotnet & p2=$!
+          fi
           bash deploy/host-artifacts.test.sh
           python3 -m unittest discover -s deploy -p 'artifact_read_test.py'
+          for pid in $p1 $p2; do wait "$pid"; done
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: package.json
       - run: bun install --frozen-lockfile
       - name: Create an isolated preview signing identity
+        id: preview_key
         run: |
           bun control/tools/release-sign.ts keygen "$RUNNER_TEMP/preview.key" "$RUNNER_TEMP/preview.pub"
-      - &fetch_process_runtime
-        name: Fetch the producing job's native runtime
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: process-tool-runtime
-          path: ${{ runner.temp }}/native-distribution
-          digest-mismatch: error
-      - &fetch_vm_runtime
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: vm-installed-preview
-          path: ${{ runner.temp }}/vm-installed-preview
-          digest-mismatch: error
-      - &fetch_vm_sources
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: vm-source-archive
-          path: ${{ runner.temp }}/vm-source-archive
-          digest-mismatch: error
-      - &verify_vm_inputs
-        name: Verify VM archives against their release descriptors
-        id: vm_inputs
-        env:
-          HERMITBOX_VM_RUNTIME_DESCRIPTOR: ${{ needs.vm-artifacts.outputs.runtime-descriptor }}
-          HERMITBOX_VM_SOURCES_DESCRIPTOR: ${{ needs.vm-artifacts.outputs.sources-descriptor }}
-        run: |
-          python3 - <<'PYVM'
-          import base64, hashlib, json, os
-          from pathlib import Path
-
-          root = Path(os.environ['RUNNER_TEMP'])
-          runtime = root / 'vm-installed-preview/hermitbox-vm-linux-x64.tar.gz'
-          sources = root / 'vm-source-archive/hermitbox-vm-sources.tar.gz'
-          runtime_descriptor = base64.b64decode(os.environ['HERMITBOX_VM_RUNTIME_DESCRIPTOR'], validate=True)
-          source_descriptor = base64.b64decode(os.environ['HERMITBOX_VM_SOURCES_DESCRIPTOR'], validate=True)
-          parsed_runtime = None
-          for archive, descriptor_bytes in ((runtime, runtime_descriptor), (sources, source_descriptor)):
-              descriptor = json.loads(descriptor_bytes)
-              with archive.open('rb') as stream:
-                  digest = hashlib.file_digest(stream, 'sha256').hexdigest()
-              if digest != descriptor['sha256'] or archive.stat().st_size != descriptor['bytes']:
-                  raise SystemExit(f'VM artifact differs from its release descriptor: {archive.name}')
-              if archive is runtime:
-                  parsed_runtime = descriptor
-
-          for archive in (runtime, sources):
-              archive.rename(root / 'native-distribution' / archive.name)
-          # Preview bundle points at the local TLS fixture; production keeps the GitHub release URL.
-          parsed_runtime['url'] = f'https://127.0.0.1:9877/{runtime.name}'
-          installed = Path('deploy/vm/vm-bundle.json')
-          installed.write_text(json.dumps(parsed_runtime, indent=2) + '\n')
-          installed.chmod(0o444)
-          PYVM
-      - name: Reuse CI's release-program cache on the same commit when in progress
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+          echo "started=$(date +%s)" >> "$GITHUB_OUTPUT"
+      - name: Resolve attested BuildKit cache digest
+        id: release_cache
+        if: steps.host_bundle_cache.outputs.hit != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE: ${{ needs.changes.outputs.release }}
         run: |
-          deadline=$((SECONDS + 240))
-          while [ "$SECONDS" -lt "$deadline" ]; do
-            run_id=$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs" \
-              -f head_sha="$GITHUB_SHA" -f event=push -f branch=main -f per_page=1 \
-              --jq '.workflow_runs[0].id // empty' 2>/dev/null || true)
-            [ -n "$run_id" ] || break
-            status=$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/runs/$run_id/jobs" \
-              -f per_page=100 \
-              --jq '[.jobs[] | select(.name | endswith("Build the release image"))][0].status // empty' 2>/dev/null || true)
-            case "$status" in
-              queued|in_progress|waiting|pending)
-                echo "Waiting for CI Build the release image (run $run_id) to publish GHCR cache..."
-                sleep 15
-                ;;
-              *)
+          set -euo pipefail
+          cache_from=""
+          if [ "$RELEASE" = true ]; then
+            tags="buildcache-release-amd64 buildcache-amd64"
+          else
+            tags="buildcache-amd64 buildcache-release-amd64"
+          fi
+          for tag in $tags; do
+            digest=$(docker buildx imagetools inspect "ghcr.io/hermitbox/hermitboxd:$tag" \
+              --format '{{json .Manifest}}' 2>/dev/null | jq -r '.digest // empty' || true)
+            if [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+              if gh attestation verify "oci://ghcr.io/hermitbox/hermitboxd@$digest" \
+                  --repo "$GITHUB_REPOSITORY" \
+                  --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/ci-acceptance.yml" \
+                  --source-ref refs/heads/main; then
+                cache_from="type=registry,ref=ghcr.io/hermitbox/hermitboxd@$digest"
+                echo "Verified attested BuildKit cache digest ($tag): $digest"
                 break
-                ;;
-            esac
+              else
+                echo "Ignoring unverified cache tag $tag ($digest)." >&2
+              fi
+            fi
           done
-      - name: Log in to GHCR for layer cache writes on main
-        if: >-
-          github.ref == 'refs/heads/main' &&
-          (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          echo "cache_from=$cache_from" >> "$GITHUB_OUTPUT"
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         id: buildx
+        if: steps.host_bundle_cache.outputs.hit != 'true'
         with:
           buildkitd-config: .github/buildkitd.toml
           use: false
-      - name: Prepare the preview inputs for the release image
-        id: image_inputs
-        env:
-          HERMITBOX_NATIVE_DESCRIPTOR: ${{ needs.process-tools.outputs.descriptor }}
-        run: |
-          python3 - <<'PY'
-          import hashlib, json, os
-          from pathlib import Path
-          descriptor = json.loads(os.environ['HERMITBOX_NATIVE_DESCRIPTOR'])
-          runtime = Path(os.environ['RUNNER_TEMP']) / 'native-distribution/hermitbox-process-tools-linux-x64.tar.gz'
-          with runtime.open('rb') as stream:
-              assert hashlib.file_digest(stream, 'sha256').hexdigest() == descriptor['sha256']
-          assert runtime.stat().st_size == descriptor['bytes']
-          # The same preview descriptor enters the signed bundle; production keeps its release URL.
-          descriptor['url'] = 'https://127.0.0.1:9877/hermitbox-process-tools-linux-x64.tar.gz'
-          Path('deploy/process-tools/process-tools.json').write_text(json.dumps(descriptor) + '\n')
-          PY
-          {
-            echo "started=$(date +%s)"
-            echo 'public-key<<PEM'
-            cat "$RUNNER_TEMP/preview.pub"
-            echo PEM
-          } >> "$GITHUB_OUTPUT"
-      - name: Build the same programs as the release image
+      - name: Build the release image for host bundle staging and image acceptance
+        if: steps.host_bundle_cache.outputs.hit != 'true'
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         env:
           DOCKER_BUILD_RECORD_UPLOAD: 'false'
-          HERMITBOX_PREVIEW_PUBLIC_KEY: ${{ steps.image_inputs.outputs.public-key }}
         with:
           builder: ${{ steps.buildx.outputs.name }}
           context: .
-          target: bundle
+          target: release
           provenance: false
           sbom: false
           build-args: |
-            HERMITBOX_PREVIEW_PUBLIC_KEY
             CARGO_PROFILE_RELEASE_LTO=${{ needs.changes.outputs.release == 'true' && 'thin' || 'false' }}
             CARGO_PROFILE_RELEASE_CODEGEN_UNITS=${{ needs.changes.outputs.release == 'true' && '1' || '16' }}
-          cache-from: >-
-            type=registry,ref=ghcr.io/hermitbox/hermitboxd:${{ needs.changes.outputs.release == 'true' &&
-            'buildcache-release-amd64' || 'buildcache-amd64' }}
-          cache-to: >-
-            ${{ needs.changes.outputs.release != 'true' && github.ref == 'refs/heads/main' &&
-            (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') &&
-            'type=registry,ref=ghcr.io/hermitbox/hermitboxd:buildcache-amd64,mode=max,ignore-error=true' || '' }}
+          cache-from: ${{ steps.release_cache.outputs.cache_from }}
           tags: hermitbox-host-bundle
           load: true
-      - name: Extract the bundle from the built image
-        env:
-          HERMITBOX_BUILD_STARTED: ${{ steps.image_inputs.outputs.started }}
+      - name: Stage the host bundle from the built image
+        if: steps.host_bundle_cache.outputs.hit != 'true'
         run: |
-          mkdir host-artifacts
-          id=$(docker create hermitbox-host-bundle)
-          docker cp "$id:/bundle/." host-artifacts/
-          docker rm -v "$id"
-          docker run --rm --entrypoint /bin/sh hermitbox-host-bundle -c 'cat /source/deploy/postgresql.json' > host-artifacts/postgresql.json
+          stage="$RUNNER_TEMP/host-bundle-stage"
+          rm -rf "$stage"
+          mkdir -p "$stage"
+          docker run --rm --entrypoint /bin/sh \
+            --mount "type=bind,source=$PWD/deploy,target=/source/deploy,readonly" \
+            --mount "type=bind,source=$stage,target=/stage" \
+            hermitbox-host-bundle -c 'python3 /source/deploy/bundle.py --stage-only /stage && chown -R "$1:$2" /stage' \
+            _ "$(id -u)" "$(id -g)"
           docker run --rm --entrypoint /usr/local/bin/hermitbox hermitbox-host-bundle --version
+      - name: Retain the image used to produce the signed bundle
+        id: save_image
+        if: steps.host_bundle_cache.outputs.hit != 'true' && needs.changes.outputs.release != 'true'
+        run: |
+          set -o pipefail
+          archive="$RUNNER_TEMP/native-acceptance-image.tar.zst"
+          docker save hermitbox-host-bundle | zstd -T0 -1 -q -f -o "$archive"
+          digest=$(sha256sum "$archive" | cut -d ' ' -f1)
+          echo "sha256=$digest" >> "$GITHUB_OUTPUT"
+      - name: Write provenance binding for host bundle stage
+        if: >-
+          success() && steps.host_bundle_cache.outputs.hit != 'true' && needs.changes.outputs.release != 'true' &&
+          github.ref == 'refs/heads/main' &&
+          (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+        run: |
+          set -o pipefail
+          tar -C "$RUNNER_TEMP/host-bundle-stage" -cf - . \
+            | zstd -T0 -1 -q -f -o "$RUNNER_TEMP/host-bundle-stage.tar.zst"
+          python3 scripts/build-artifact-cache.py write-binding host-bundle \
+            "$RUNNER_TEMP/cache-binding-host-bundle.json" \
+            "$RUNNER_TEMP/host-bundle-stage.tar.zst" \
+            "$RUNNER_TEMP/native-acceptance-image.tar.zst"
+      - name: Attest host bundle cache binding
+        if: >-
+          success() && steps.host_bundle_cache.outputs.hit != 'true' && needs.changes.outputs.release != 'true' &&
+          github.ref == 'refs/heads/main' &&
+          (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/cache-binding-host-bundle.json
+      - name: Publish verified host bundle stage to the content-addressed build cache
+        if: >-
+          success() && steps.host_bundle_cache.outputs.hit != 'true' && needs.changes.outputs.release != 'true' &&
+          github.ref == 'refs/heads/main' &&
+          (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+        run: |
+          python3 scripts/build-artifact-cache.py publish host-bundle \
+            "$RUNNER_TEMP/host-bundle-stage.tar.zst" \
+            "$RUNNER_TEMP/native-acceptance-image.tar.zst" \
+            "$RUNNER_TEMP/cache-binding-host-bundle.json"
+          rm -f "$RUNNER_TEMP/host-bundle-stage.tar.zst" "$RUNNER_TEMP/cache-binding-host-bundle.json"
+      - name: Build the preview CLI and pack the host bundle
+        env:
+          HERMITBOX_PROCESS_DESCRIPTOR: ${{ needs.process-tools.outputs.descriptor }}
+          HERMITBOX_VM_RUNTIME_DESCRIPTOR: ${{ steps.vm_descriptors.outputs.runtime-descriptor }}
+          HERMITBOX_BUILD_STARTED: ${{ steps.preview_key.outputs.started }}
+        run: |
+          set -euo pipefail
+          pub=$(cat "$RUNNER_TEMP/preview.pub")
+          HERMITBOX_PREVIEW_PUBLIC_KEY="$pub" bun control/tools/release.ts build-cli
+          python3 - <<'PYDESC'
+          import base64, json, os
+          from pathlib import Path
+          root = Path(os.environ['RUNNER_TEMP'])
+          pt = json.loads(os.environ['HERMITBOX_PROCESS_DESCRIPTOR'])
+          pt['url'] = 'https://127.0.0.1:9877/hermitbox-process-tools-linux-x64.tar.gz'
+          (root / 'preview-process-tools.json').write_text(json.dumps(pt) + '\n')
+          vm = json.loads(base64.b64decode(os.environ['HERMITBOX_VM_RUNTIME_DESCRIPTOR'], validate=True))
+          vm['url'] = 'https://127.0.0.1:9877/hermitbox-vm-linux-x64.tar.gz'
+          (root / 'preview-vm-bundle.json').write_text(json.dumps(vm, indent=2) + '\n')
+          PYDESC
+          HERMITBOX_BUNDLE_FAST_GZIP=1 python3 deploy/bundle.py \
+            --pack-from "$RUNNER_TEMP/host-bundle-stage" \
+            --cli-bin dist/hermitbox \
+            --process-tools "$RUNNER_TEMP/preview-process-tools.json" \
+            --vm-bundle "$RUNNER_TEMP/preview-vm-bundle.json" \
+            host-artifacts
+          cp deploy/postgresql.json host-artifacts/postgresql.json
+          rm -rf "$RUNNER_TEMP/host-bundle-stage" "$RUNNER_TEMP/preview-process-tools.json" "$RUNNER_TEMP/preview-vm-bundle.json"
           echo "Bundle build: $(($(date +%s)-HERMITBOX_BUILD_STARTED)) seconds" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Sign the preview archive and finish its manifest
         run: |
@@ -939,15 +1050,8 @@ jobs:
             "$server/hermitbox-control-assets.tar.gz" "$server/hermitbox-namespaces.tar.gz" host-artifacts/
           (cd host-artifacts && sha256sum -- * > SHA256SUMS)
           du -h host-artifacts/* | tee -a "$GITHUB_STEP_SUMMARY"
-      - name: Retain the image used to produce the signed bundle
-        id: save_image
-        run: |
-          set -o pipefail
-          archive="$RUNNER_TEMP/native-acceptance-image.tar.zst"
-          docker save hermitbox-host-bundle | zstd -T0 -1 -q -f -o "$archive"
-          digest=$(sha256sum "$archive" | cut -d ' ' -f1)
-          echo "sha256=$digest" >> "$GITHUB_OUTPUT"
       - uses: ./.github/actions/upload-evidence
+        if: needs.changes.outputs.release != 'true'
         with:
           name: native-acceptance-image
           path: ${{ runner.temp }}/native-acceptance-image.tar.zst
@@ -1034,21 +1138,18 @@ jobs:
         with:
           persist-credentials: false
       # The daemon places a sandbox only above its host disk floor.
-      - &release_native_disk
-        name: Release disk space for the image and native distributions
-        run: |
-          sudo rm -rf /usr/local/lib/android & p1=$!
-          sudo rm -rf /usr/share/dotnet & p2=$!
-          sudo rm -rf /opt/ghc & p3=$!
-          wait "$p1" "$p2" "$p3"
-      - &fetch_native_parts
-        name: Fetch every producing-job archive part
+      - &release_native_disk_and_fetch_parts
+        name: Release disk space and fetch every producing-job archive part
         env:
           GH_TOKEN: ${{ github.token }}
           HERMITBOX_EXPECTED_PARTS: ${{ needs.bundle.outputs.parts }}
           HERMITBOX_PARTS_MANIFEST: ${{ needs.bundle.outputs.manifest }}
           HERMITBOX_TRANSPORT_DIGEST: ${{ needs.bundle.outputs.transport }}
-        run: bash deploy/host-artifacts.sh
+        run: |
+          sudo rm -rf /usr/local/lib/android & p1=$!
+          sudo rm -rf /usr/share/dotnet & p2=$!
+          bash deploy/host-artifacts.sh
+          wait "$p1" "$p2"
       - &reconstruct_native_transport
         name: Verify and reconstruct the release transport
         run: |
@@ -1059,7 +1160,37 @@ jobs:
           tar -xf host-transport.tar -C host-artifacts
           (cd host-artifacts && sha256sum -c SHA256SUMS)
           rm -r host-parts host-transport.tar
-      - *fetch_process_runtime
+      - &fetch_process_runtime_artifact
+        name: Fetch the producing job's native runtime
+        if: needs.bundle.outputs.process-tools-from-cache != 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: process-tool-runtime
+          path: ${{ runner.temp }}/native-distribution
+          digest-mismatch: error
+      - &fetch_process_runtime_cache
+        name: Fetch verified native runtime from the content-addressed build cache
+        if: needs.bundle.outputs.process-tools-from-cache == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          stage="$RUNNER_TEMP/process-tools-cache"
+          dest="$RUNNER_TEMP/native-distribution"
+          rm -rf "$stage" "$dest"
+          mkdir -p "$stage" "$dest"
+          python3 scripts/build-artifact-cache.py fetch process-tools "$stage" \
+            --only hermitbox-process-tools-linux-x64.tar.gz \
+            --only cache-binding-process-tools.json
+          gh attestation verify "$stage/cache-binding-process-tools.json" \
+            --repo "$GITHUB_REPOSITORY" \
+            --source-ref refs/heads/main \
+            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/any-host.yml"
+          python3 scripts/build-artifact-cache.py verify-binding process-tools \
+            "$stage/cache-binding-process-tools.json" \
+            "$stage/hermitbox-process-tools-linux-x64.tar.gz"
+          mv "$stage/hermitbox-process-tools-linux-x64.tar.gz" "$dest/hermitbox-process-tools-linux-x64.tar.gz"
+          rm -rf "$stage"
       - &native_bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
@@ -1089,7 +1220,10 @@ jobs:
   native-vm:
     name: Bundle runtime acceptance, installed VM
     needs: [changes, bundle, vm-artifacts]
-    if: needs.changes.outputs.release != 'true'
+    if: >-
+      !cancelled() && needs.bundle.result == 'success' &&
+      (needs.vm-artifacts.result == 'success' || needs.vm-artifacts.result == 'skipped') &&
+      needs.changes.outputs.release != 'true'
     concurrency:
       group: >-
         any-host-native-vm-${{
@@ -1105,13 +1239,90 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - *release_native_disk
-      - *fetch_native_parts
+          fetch-depth: ${{ needs.bundle.outputs.vm-from-cache == 'true' && 0 || 1 }}
+      - *release_native_disk_and_fetch_parts
       - *reconstruct_native_transport
-      - *fetch_process_runtime
-      - *fetch_vm_runtime
-      - *fetch_vm_sources
-      - *verify_vm_inputs
+      - *fetch_process_runtime_artifact
+      - *fetch_process_runtime_cache
+      - name: Fetch VM runtime archive from workflow artifacts
+        if: needs.bundle.outputs.vm-from-cache != 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: vm-installed-preview
+          path: ${{ runner.temp }}/vm-installed-preview
+          digest-mismatch: error
+      - name: Fetch VM source archive from workflow artifacts
+        if: needs.bundle.outputs.vm-from-cache != 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: vm-source-archive
+          path: ${{ runner.temp }}/vm-source-archive
+          digest-mismatch: error
+      - name: Fetch verified VM archives from the content-addressed build cache
+        if: needs.bundle.outputs.vm-from-cache == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VM_CACHE_REF: ${{ needs.bundle.outputs.vm-cache-ref }}
+        run: |
+          set -euo pipefail
+          test -n "$VM_CACHE_REF"
+          stage="$RUNNER_TEMP/vm-artifacts-cache"
+          rm -rf "$stage" "$RUNNER_TEMP/vm-installed-preview" "$RUNNER_TEMP/vm-source-archive"
+          mkdir -p "$stage" "$RUNNER_TEMP/vm-installed-preview" "$RUNNER_TEMP/vm-source-archive"
+          python3 scripts/build-artifact-cache.py fetch vm-artifacts "$stage" \
+            --ref "$VM_CACHE_REF" \
+            --only hermitbox-vm-linux-x64.tar.gz \
+            --only hermitbox-vm-sources.tar.gz \
+            --only vm-http \
+            --only cache-binding-vm-artifacts.json
+          gh attestation verify "$stage/cache-binding-vm-artifacts.json" \
+            --repo "$GITHUB_REPOSITORY" \
+            --source-ref refs/heads/main \
+            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/any-host.yml"
+          python3 scripts/build-artifact-cache.py verify-binding vm-artifacts \
+            "$stage/cache-binding-vm-artifacts.json" \
+            "$stage/hermitbox-vm-linux-x64.tar.gz" \
+            "$stage/hermitbox-vm-sources.tar.gz" \
+            "$stage/vm-http" \
+            --ref "$VM_CACHE_REF"
+          mv "$stage/hermitbox-vm-linux-x64.tar.gz" "$RUNNER_TEMP/vm-installed-preview/hermitbox-vm-linux-x64.tar.gz"
+          mv "$stage/vm-http" "$RUNNER_TEMP/vm-installed-preview/vm-http"
+          chmod 0755 "$RUNNER_TEMP/vm-installed-preview/vm-http"
+          mv "$stage/hermitbox-vm-sources.tar.gz" "$RUNNER_TEMP/vm-source-archive/hermitbox-vm-sources.tar.gz"
+          rm -rf "$stage"
+      - name: Verify VM archives against their release descriptors
+        id: vm_inputs
+        env:
+          HERMITBOX_VM_RUNTIME_DESCRIPTOR: ${{ needs.bundle.outputs.vm-runtime-descriptor }}
+          HERMITBOX_VM_SOURCES_DESCRIPTOR: ${{ needs.bundle.outputs.vm-sources-descriptor }}
+        run: |
+          python3 - <<'PYVM'
+          import base64, hashlib, json, os
+          from pathlib import Path
+
+          root = Path(os.environ['RUNNER_TEMP'])
+          runtime = root / 'vm-installed-preview/hermitbox-vm-linux-x64.tar.gz'
+          sources = root / 'vm-source-archive/hermitbox-vm-sources.tar.gz'
+          runtime_descriptor = base64.b64decode(os.environ['HERMITBOX_VM_RUNTIME_DESCRIPTOR'], validate=True)
+          source_descriptor = base64.b64decode(os.environ['HERMITBOX_VM_SOURCES_DESCRIPTOR'], validate=True)
+          parsed_runtime = None
+          for archive, descriptor_bytes in ((runtime, runtime_descriptor), (sources, source_descriptor)):
+              descriptor = json.loads(descriptor_bytes)
+              with archive.open('rb') as stream:
+                  digest = hashlib.file_digest(stream, 'sha256').hexdigest()
+              if digest != descriptor['sha256'] or archive.stat().st_size != descriptor['bytes']:
+                  raise SystemExit(f'VM artifact differs from its release descriptor: {archive.name}')
+              if archive is runtime:
+                  parsed_runtime = descriptor
+
+          for archive in (runtime, sources):
+              archive.rename(root / 'native-distribution' / archive.name)
+          # Preview bundle points at the local TLS fixture; production keeps the GitHub release URL.
+          parsed_runtime['url'] = f'https://127.0.0.1:9877/{runtime.name}'
+          installed = Path('deploy/vm/vm-bundle.json')
+          installed.write_text(json.dumps(parsed_runtime, indent=2) + '\n')
+          installed.chmod(0o444)
+          PYVM
       - *native_bun
       - *native_bun_install
       - name: Run the signed ordinary-user install and installed VM acceptance
@@ -1167,10 +1378,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - *release_native_disk
-      - *fetch_native_parts
+      - *release_native_disk_and_fetch_parts
       - *reconstruct_native_transport
-      - *fetch_process_runtime
+      - *fetch_process_runtime_artifact
+      - *fetch_process_runtime_cache
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: native-acceptance-image
@@ -1543,6 +1754,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: ${{ needs.bundle.outputs.vm-from-cache == 'true' && 0 || 1 }}
       - name: Fetch every producing-job archive part
         env:
           GH_TOKEN: ${{ github.token }}
@@ -1569,11 +1781,41 @@ jobs:
           sh deploy/render-installer.sh server-artifacts "$version" hermitbox
           (cd server-artifacts && sha256sum -- * > SHA256SUMS)
       - name: Fetch the VM runtime and guest fixture
+        if: needs.bundle.outputs.vm-from-cache != 'true'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: vm-installed-preview
           path: ${{ runner.temp }}/vm-installed-preview
           digest-mismatch: error
+      - name: Fetch verified VM runtime and guest fixture from the content-addressed build cache
+        if: needs.bundle.outputs.vm-from-cache == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VM_CACHE_REF: ${{ needs.bundle.outputs.vm-cache-ref }}
+        run: |
+          set -euo pipefail
+          test -n "$VM_CACHE_REF"
+          stage="$RUNNER_TEMP/vm-artifacts-cache"
+          rm -rf "$stage" "$RUNNER_TEMP/vm-installed-preview"
+          mkdir -p "$stage" "$RUNNER_TEMP/vm-installed-preview"
+          python3 scripts/build-artifact-cache.py fetch vm-artifacts "$stage" \
+            --ref "$VM_CACHE_REF" \
+            --only hermitbox-vm-linux-x64.tar.gz \
+            --only vm-http \
+            --only cache-binding-vm-artifacts.json
+          gh attestation verify "$stage/cache-binding-vm-artifacts.json" \
+            --repo "$GITHUB_REPOSITORY" \
+            --source-ref refs/heads/main \
+            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/any-host.yml"
+          python3 scripts/build-artifact-cache.py verify-binding vm-artifacts \
+            "$stage/cache-binding-vm-artifacts.json" \
+            "$stage/hermitbox-vm-linux-x64.tar.gz" \
+            "$stage/vm-http" \
+            --ref "$VM_CACHE_REF"
+          mv "$stage/hermitbox-vm-linux-x64.tar.gz" "$RUNNER_TEMP/vm-installed-preview/hermitbox-vm-linux-x64.tar.gz"
+          mv "$stage/vm-http" "$RUNNER_TEMP/vm-installed-preview/vm-http"
+          chmod 0755 "$RUNNER_TEMP/vm-installed-preview/vm-http"
+          rm -rf "$stage"
       - name: Serve the VM runtime the descriptor names
         run: |
           sudo modprobe kvm

@@ -36,14 +36,20 @@ test('bundle packaging reuses GHCR release-program layers without a duplicate re
   expect(jobs['release-build']).toBeUndefined()
   expect(jobs['process-tools'].needs).toBe('changes')
   expect(jobs['vm-artifacts'].needs).toBe('changes')
-  expect(jobs['vm-artifacts'].if).toBe(jobs['process-tools'].if)
+  expect(jobs['vm-artifacts'].if).toContain("needs.changes.outputs.vm == 'true' || needs.changes.outputs.full_matrix == 'true'")
+  expect(jobs['vm-artifacts'].if).toContain("needs.changes.outputs.release == 'true'")
   expect(bundle.needs).toEqual(['changes', 'process-tools', 'vm-artifacts'])
   const assemble = bundle.steps.find((step) => step.uses?.startsWith('docker/build-push-action@'))
-  expect(String(assemble?.with?.['cache-from'])).toContain('type=registry,ref=ghcr.io/hermitbox/hermitboxd:')
+  expect(assemble?.with?.['cache-from']).toBe('${{ steps.release_cache.outputs.cache_from }}')
   expect(assemble?.with?.context).toBe('.')
-  expect(assemble?.with?.target).toBe('bundle')
+  expect(assemble?.with?.target).toBe('release')
   expect(assemble?.with?.tags).toBe('hermitbox-host-bundle')
   expect(String(assemble?.with?.load)).toBe('true')
+  const bundleRun = bundle.steps.map((step) => step.run).join('\n')
+  expect(bundleRun).toContain('scripts/build-artifact-cache.py fetch host-bundle')
+  expect(bundleRun).toContain('deploy/bundle.py')
+  expect(bundleRun).toContain('--stage-only')
+  expect(bundleRun).toContain('--pack-from')
 
   const dockerfile = readFileSync(new URL('../Dockerfile', import.meta.url), 'utf8')
   const stages = dockerfile.split(/^FROM /m).slice(1)
@@ -56,7 +62,7 @@ test('bundle packaging reuses GHCR release-program layers without a duplicate re
   }
 })
 
-test('VM archives and the guest fixture come from the release recipe in parallel with process-tools', () => {
+test('VM archives and the guest fixture come from the release recipe or verified ancestor R2 cache', () => {
   const producer = jobs['vm-artifacts']
   expect(producer).toBeDefined()
   expect(producer.needs).toBe('changes')
@@ -72,29 +78,37 @@ test('VM archives and the guest fixture come from the release recipe in parallel
   expect(command).toContain('bash templates/vm-tools/release.sh')
   expect(command).toContain('vm-build-tools/go/go/bin/go')
   expect(command).toContain('./cmd/serve')
-  expect(bundle.steps.some((step) => step.run?.includes('templates/vm-tools/release.sh'))).toBe(false)
+  const bundleRun = bundle.steps.map((step) => step.run).join('\n')
+  expect(bundleRun).not.toContain('templates/vm-tools/release.sh')
+  expect(bundleRun).toContain('scripts/build-artifact-cache.py fetch-ancestor vm-artifacts')
+  expect(bundleRun).toContain('scripts/build-artifact-cache.py verify-binding vm-artifacts')
   for (const name of ['vm-installed-preview', 'vm-source-archive']) {
     const upload = producer.steps.find((step) => step.with?.name === name)
     expect(upload?.with?.['if-no-files-found']).toBe('error')
-    const download = bundle.steps.find((step) => step.with?.name === name)
-    expect(download?.with?.['digest-mismatch']).toBe('error')
+    const vmDownload = jobs['native-vm'].steps.find((step) => step.with?.name === name)
+    expect(vmDownload?.with?.['digest-mismatch']).toBe('error')
   }
+  const vmRun = jobs['native-vm'].steps.map((step) => step.run).join('\n')
+  expect(vmRun).toContain('scripts/build-artifact-cache.py fetch vm-artifacts')
+  expect(vmRun).toContain('scripts/build-artifact-cache.py verify-binding vm-artifacts')
   const rootDownload = jobs.server.steps.find((step) => step.with?.name === 'vm-installed-preview')
   expect(rootDownload?.with?.['digest-mismatch']).toBe('error')
-  const verify = bundle.steps.findIndex((step) => step.id === 'vm_inputs')
+  const serverRun = jobs.server.steps.map((step) => step.run).join('\n')
+  expect(serverRun).toContain('scripts/build-artifact-cache.py fetch vm-artifacts')
+  expect(serverRun).toContain('scripts/build-artifact-cache.py verify-binding vm-artifacts')
+  const verify = jobs['native-vm'].steps.findIndex((step) => step.id === 'vm_inputs')
   expect(verify).toBeGreaterThan(-1)
-  expect(verify).toBeLessThan(bundle.steps.findIndex((step) => step.with?.target === 'bundle'))
   const native = readFileSync(new URL('../deploy/native-host-acceptance.sh', import.meta.url), 'utf8')
   expect(native).toContain('install -m 0755 "$RUNNER_TEMP/vm-installed-preview/vm-http" "$hermitbox_native_fixture/vm-http"')
 })
 
-test('a fresh bundle runner verifies both VM archives and rewrites the preview URL to loopback', () => {
-  const verify = bundle.steps.find((step) => step.id === 'vm_inputs')
+test('a fresh runner verifies both VM archives and rewrites the preview URL to loopback', () => {
+  const verify = jobs['native-vm'].steps.find((step) => step.id === 'vm_inputs')
   const descriptors = jobs['vm-artifacts']?.steps.find((step) => step.id === 'descriptors')
-  if (!verify?.run || !descriptors?.run) throw new Error('The bundle needs a VM artifact handoff')
+  if (!verify?.run || !descriptors?.run) throw new Error('Native VM acceptance needs a VM artifact handoff')
   expect(verify.env).toEqual({
-    HERMITBOX_VM_RUNTIME_DESCRIPTOR: '${{ needs.vm-artifacts.outputs.runtime-descriptor }}',
-    HERMITBOX_VM_SOURCES_DESCRIPTOR: '${{ needs.vm-artifacts.outputs.sources-descriptor }}',
+    HERMITBOX_VM_RUNTIME_DESCRIPTOR: '${{ needs.bundle.outputs.vm-runtime-descriptor }}',
+    HERMITBOX_VM_SOURCES_DESCRIPTOR: '${{ needs.bundle.outputs.vm-sources-descriptor }}',
   })
   const dir = mkdtempSync(join(tmpdir(), 'hermitbox-vm-inputs-'))
   try {

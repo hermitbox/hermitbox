@@ -110,6 +110,7 @@ test('a change reaches the suites that read its files', () => {
     [['src/runtime/docker.rs'], ['rust', 'gvisor', 'acceptance', 'hosts', 'engines']],
     [['tests/docker.rs'], ['rust', 'gvisor', 'engines']],
     [['src/runtime/vm/instance.rs', 'agent/src/vm_guest.rs'], ['rust', 'acceptance', 'hosts', 'vm', 'engines']],
+    [['src/durable.rs', 'src/tls.rs', 'src/tree.rs'], ['rust', 'acceptance', 'hosts', 'vm', 'engines']],
     [['tests/vm.rs', 'agent/tests/vm_boot.rs'], ['rust', 'vm', 'engines']],
     [['vm-image/src/main.rs'], ['rust', 'hosts', 'vm']],
     [['tests/fixtures/workload-full.json', 'agent/examples/kernel-bench.rs'], ['rust', 'engines']],

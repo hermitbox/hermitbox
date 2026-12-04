@@ -144,9 +144,9 @@ else
         | deploy/postgresql.json | deploy/namespace-helper.py | deploy/hermitboxd.service)
         all_docs=false
         reach workspaces acceptance hosts hosts_full_distros ;;
-      # The VM runtime's Rust, as VM experiments' pull requests name it.
-      src/runtime/vm.rs | src/runtime/vm/* | src/config/vm.rs | src/probe/kvm.rs | agent/src/vm_* \
-        | agent/src/transfer_target.rs)
+      # The VM runtime's Rust (and helper imports from hermitboxd), as VM experiments' pull requests name it.
+      src/runtime/vm.rs | src/runtime/vm/* | src/config/vm.rs | src/probe/kvm.rs \
+        | src/durable.rs | src/tls.rs | src/tree.rs | agent/src/vm_* | agent/src/transfer_target.rs)
         all_docs=false
         reach rust acceptance hosts vm engines ;;
       agent/tests/vm_* | tests/vm.rs)
