@@ -1,5 +1,6 @@
 ---
 title: Connect a TypeScript backend
+description: Create a sandbox, run a command and delete it from a Node or Bun backend, then snapshot it and try a change on a fork.
 agent: >-
   Connect my Node or Bun backend to Hermitbox. Install the `hermitbox` package from npm with the
   project's package manager. On this machine `new Hermitbox()` reads the saved
@@ -11,7 +12,8 @@ agent: >-
 
 # Connect a TypeScript backend
 
-Create a sandbox, run a command, and delete it from a Node or Bun backend with the TypeScript SDK.
+Give your Node or Bun backend sandboxes: create one, run a command in it and delete it with the
+TypeScript SDK.
 
 Install the SDK from npm:
 
@@ -36,8 +38,8 @@ environment.
 
 ## Snapshot and fork
 
-Save a sandbox at a clean checkpoint, fork an independent copy to try a risky change, and discard
-the fork without touching the original:
+Try a risky change without touching the original. Save a sandbox at a clean checkpoint, fork an
+independent copy, change the fork and throw it away:
 
 ```ts
 import { Hermitbox } from 'hermitbox'
@@ -69,8 +71,8 @@ original: {"mode":"safe"}
 fork: {"mode":"experimental"}
 ```
 
-Keep this on the server: browser bundles must never contain a project key. On serverless
-platforms, await work inside the request lifetime or use a supported background worker; the
+Keep this code on the server. A browser bundle must never contain a project key. On serverless
+platforms, await work inside the request lifetime or use a supported background worker: the
 platform can stop an unawaited promise when the request ends.
 
 Long streams need a runtime that permits their duration. The host tier still controls

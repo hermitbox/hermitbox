@@ -1,5 +1,6 @@
 ---
-title: Connect Python
+title: Connect a Python program
+description: Create a sandbox, run a command and delete it from Python, then run code a model wrote in isolation and read back its result.
 agent: >-
   Connect a Python program to Hermitbox. Install the `hermitbox` package from PyPI in the
   program's Python environment. On this machine `Hermitbox()` reads the saved
@@ -8,9 +9,10 @@ agent: >-
   and agent-code examples with the same interpreter and show me their output.
 ---
 
-# Connect Python
+# Connect a Python program
 
-Create a sandbox, run a command, and delete it from Python with the Hermitbox SDK.
+Give your Python program sandboxes: create one, run a command in it and delete it with the
+Hermitbox SDK.
 
 Install the SDK from PyPI, on Python 3.12 or later:
 
@@ -34,8 +36,8 @@ machine, set `HERMITBOX_API_URL` and `HERMITBOX_API_KEY` in the process's privat
 
 ## Run code an agent wrote
 
-Write untrusted or model-generated code and its inputs into a sandbox, run it in isolation, read
-the result back, and delete the sandbox:
+Run code a model wrote in a sandbox instead of your own process. Write the code and its inputs
+into the sandbox, run it there, read the result back and delete the sandbox:
 
 ```python
 from hermitbox import Hermitbox

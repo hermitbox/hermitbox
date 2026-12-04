@@ -1,36 +1,40 @@
 ---
 title: All documentation
-description: Every page of the Hermitbox documentation, grouped as in the sidebar.
+description: Every page of the Hermitbox documentation, grouped as in the sidebar, with a line on what each one covers.
 ---
 
 # All documentation
 
-Every page of the Hermitbox documentation, grouped as in the sidebar.
+Every page of the Hermitbox documentation, grouped as in the sidebar. New here? Start with the
+[Quickstart](get-started/quickstart.md).
 
 ## Introduction
 
-- [Hermitbox](index.md): what Hermitbox is, who it is for and how these docs are organised.
+- [Hermitbox](index.md): what Hermitbox gives your agents and your code, who it is for and how
+  these docs are organised.
 
 ## Get started
 
 - [Quickstart](get-started/quickstart.md): install, then create a sandbox, run `echo hello` and
   delete it from the CLI, TypeScript, Python or Rust.
-- [Install](get-started/install.md): the one-command installer and its presets for a user, a
-  server, a container, an image platform and a fleet node.
+- [Install](get-started/install.md): the one-command installer, its presets for a user, a
+  server, a container and a fleet node, and the release image for platforms that run images.
 - [Connect your agent](get-started/agents.md): the agent prompt, and `hermitbox mcp` for Claude,
   Cursor, VS Code, Codex and any MCP client.
-- [Choose a caller](get-started/connect.md): every way to call Hermitbox, with its guide.
+- [Choose a caller](get-started/connect.md): every way to call Hermitbox, and the guide for each.
 - [TypeScript](get-started/typescript.md): create, run and delete from a Node or Bun backend.
 - [Python](get-started/python.md): create, run and delete from a Python application.
 - [Rust](get-started/rust.md): create, run and delete from a Rust program.
-- [CLI](get-started/cli.md): run a one-shot command in a sandbox from your shell.
+- [CLI](get-started/cli.md): run a command in a sandbox from your shell, or sleep and wake one with its
+  files kept.
 - [HTTP](get-started/http.md): call the API with `curl` and a project key.
 
 ## Concepts
 
 - [Sandboxes](concepts/sandboxes.md): an isolated place to run commands, keep files and serve
   ports.
-- [Lifecycle](concepts/lifecycle.md): how sandboxes start, sleep, wake, snapshot, fork and delete.
+- [Lifecycle](concepts/lifecycle.md): how sandboxes start, sleep, wake, archive (`rest`), snapshot,
+  fork and delete.
 - [Isolation tiers](concepts/isolation.md): each tier, from a confined process to a virtual
   machine.
 - [Templates](concepts/templates.md): starting every new sandbox in the same state.

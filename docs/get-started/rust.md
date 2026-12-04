@@ -1,5 +1,6 @@
 ---
-title: Connect Rust
+title: Connect a Rust program
+description: Create a sandbox, run a command and delete it from a Rust program on Tokio, then snapshot it and try a change on a fork.
 agent: >-
   Connect a Rust program to Hermitbox. Add the `hermitbox` crate from crates.io and `tokio`
   (`macros` and `rt-multi-thread` features) to the project with `cargo add`. On this machine
@@ -9,9 +10,10 @@ agent: >-
   me their output.
 ---
 
-# Connect Rust
+# Connect a Rust program
 
-Create a sandbox, run a command, and delete it from Rust with the Hermitbox SDK.
+Give your Rust program sandboxes: create one, run a command in it and delete it with the Hermitbox
+SDK.
 
 Add the crate from crates.io and Tokio, on Rust 1.99 or later:
 
@@ -40,8 +42,8 @@ environment.
 
 ## Snapshot and fork
 
-Save a sandbox at a clean checkpoint, fork an independent copy to try a risky change, and discard
-the fork without touching the original:
+Try a risky change without touching the original. Save a sandbox at a clean checkpoint, fork an
+independent copy, change the fork and throw it away:
 
 ```rust
 use hermitbox::Hermitbox;
