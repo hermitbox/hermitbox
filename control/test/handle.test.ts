@@ -70,4 +70,50 @@ describe('fleet handles', () => {
       'not issued by the fleet runtime',
     )
   })
+
+  test('refuse padded, non-alphabet, and non-canonical base64url payloads', () => {
+    const alphabet =
+      'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'
+    const flipLowBit = (token: string, prefix: string) => {
+      const raw = token.slice(prefix.length)
+      const tail = raw.at(-1) ?? ''
+      const alt = alphabet[alphabet.indexOf(tail) ^ 1]
+      return `${prefix}${raw.slice(0, -1)}${alt}`
+    }
+
+    const paddedHandle = encodeHandle(ref)
+    const paddedSnap = encodeSnapshot({
+      deployment: 'test',
+      key: ref.key,
+      archive: '9d6b1f3a-0000-4000-8000-000000000003',
+      epoch: 3,
+    })
+
+    for (const [decode, sample, prefix] of [
+      [
+        decodeHandle,
+        paddedHandle.slice('fleet:v1:'.length).length % 4 !== 0
+          ? paddedHandle
+          : encodeHandle({ ...ref, deployment: 'test-x' }),
+        'fleet:v1:',
+      ],
+      [
+        decodeSnapshot,
+        paddedSnap.slice('fleet-snap:v1:'.length).length % 4 !== 0
+          ? paddedSnap
+          : encodeSnapshot({
+              deployment: 'test-x',
+              key: ref.key,
+              archive: '9d6b1f3a-0000-4000-8000-000000000003',
+              epoch: 3,
+            }),
+        'fleet-snap:v1:',
+      ],
+    ] as const) {
+      expect(() => decode(`${sample}=`)).toThrow('Malformed')
+      expect(() => decode(`${sample} `)).toThrow('Malformed')
+      expect(() => decode(`${sample}+/`)).toThrow('Malformed')
+      expect(() => decode(flipLowBit(sample, prefix))).toThrow('Malformed')
+    }
+  })
 })
