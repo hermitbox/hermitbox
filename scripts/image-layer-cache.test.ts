@@ -27,10 +27,17 @@ const builds: {
   attested?: boolean
   target?: string
 }[] = [
-  { file: 'ci-acceptance.yml', job: 'build', tags: ['buildcache-amd64'], writes: true },
+  { file: 'ci-acceptance.yml', job: 'build', tags: ['buildcache-amd64'], writes: true, attested: true },
   { file: 'measure.yml', job: 'e2e', tags: ['buildcache-release-amd64'], writes: false },
   { file: 'measure.yml', job: 'one-box', tags: ['buildcache-release-amd64'], writes: false },
-  { file: 'any-host.yml', job: 'bundle', tags: ['buildcache-amd64', 'buildcache-release-amd64'], writes: true, target: 'bundle' },
+  {
+    file: 'any-host.yml',
+    job: 'bundle',
+    tags: ['buildcache-amd64', 'buildcache-release-amd64'],
+    writes: false,
+    attested: true,
+    target: 'release',
+  },
   { file: 'any-host.yml', job: 'arm64', tags: ['buildcache-arm64'], writes: true, target: 'bundle' },
   { file: 'release.yml', job: 'arm64', tags: ['buildcache-release-arm64'], writes: false, attested: true },
   { file: 'release.yml', job: 'x64', tags: ['buildcache-release-amd64'], writes: false, attested: true },
@@ -130,16 +137,18 @@ test('every registry cache tag a build reads is saved by a trusted main build', 
   for (const file of ['ci-acceptance.yml', 'any-host.yml', 'release.yml', 'ci.yml', 'measure.yml']) {
     for (const job of Object.values(workflow(file))) {
       const steps = job.steps ?? []
+      const hasAttestation = steps.some((s) => s.uses?.startsWith('actions/attest-build-provenance@'))
       for (const step of steps) {
         const to = String(step.with?.['cache-to'] ?? '')
-        for (const match of to.matchAll(/buildcache-[a-z0-9-]+/g)) saved.add(match[0])
+        for (const match of to.matchAll(/buildcache-[a-z0-9-]+/g)) {
+          saved.add(match[0])
+          if (hasAttestation) attested.add(match[0])
+        }
         if (to === 'type=inline' && String(step.with?.push) === 'true') {
           const tags = String(step.with?.tags ?? '')
           for (const match of tags.matchAll(/buildcache-[a-z0-9-]+/g)) {
             saved.add(match[0])
-            if (steps.some((s) => s.uses?.startsWith('actions/attest-build-provenance@'))) {
-              attested.add(match[0])
-            }
+            if (hasAttestation) attested.add(match[0])
           }
         }
       }
@@ -148,7 +157,7 @@ test('every registry cache tag a build reads is saved by a trusted main build', 
   for (const build of builds) {
     for (const tag of build.tags) {
       expect(saved.has(tag), tag).toBe(true)
-      if (tag.startsWith('buildcache-release-')) expect(attested.has(tag), `attested ${tag}`).toBe(true)
+      if (tag.startsWith('buildcache-release-') || build.attested) expect(attested.has(tag), `attested ${tag}`).toBe(true)
     }
   }
 })

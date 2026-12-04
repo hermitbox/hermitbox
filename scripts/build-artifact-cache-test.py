@@ -98,7 +98,18 @@ import sys
 class BuildArtifactCacheTest(unittest.TestCase):
     def test_input_hashes_are_stable_and_distinct(self):
         hashes = {kind: mod.compute_input_hash(kind) for kind in mod.INPUT_SPECS}
-        self.assertEqual(set(hashes), {'process-tools', 'process-tools-sources', 'vm-artifacts', 'vm-upstream', 'debug-daemon', 'template-images'})
+        self.assertEqual(
+            set(hashes),
+            {
+                'process-tools',
+                'process-tools-sources',
+                'vm-artifacts',
+                'vm-upstream',
+                'debug-daemon',
+                'template-images',
+                'host-bundle',
+            },
+        )
         for kind, digest in hashes.items():
             self.assertEqual(len(digest), 64, kind)
             self.assertEqual(digest, mod.compute_input_hash(kind), kind)
@@ -128,6 +139,29 @@ class BuildArtifactCacheTest(unittest.TestCase):
             'templates/node-interpreter/Dockerfile',
         ):
             self.assertIn(required, tpl_files)
+        hb_files = set(mod.tracked_files(repo, mod.INPUT_SPECS['host-bundle']['paths']))
+        for required in (
+            'Dockerfile',
+            'deploy/bundle.py',
+            'deploy/postgresql.json',
+            'deploy/image.ts',
+            'control/src/main.ts',
+            'cli/src/main.ts',
+            'edge/src/agent.ts',
+            'src/main.rs',
+            'agent/src/main.rs',
+            'deploy/process-tools/process-tools.NOTICE',
+            'deploy/vm/vm-bundle.NOTICE',
+        ):
+            self.assertIn(required, hb_files)
+        for excluded in (
+            'control/test/placement.test.ts',
+            'control/e2e/public-api.e2e.test.ts',
+            'cli/test/up.test.ts',
+            'deploy/native-host-acceptance.sh',
+            'docs/decisions.md',
+        ):
+            self.assertNotIn(excluded, hb_files)
 
     def test_version_bump_preserves_bundle_hashes_and_changes_debug_daemon(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -157,6 +191,10 @@ class BuildArtifactCacheTest(unittest.TestCase):
                 ),
                 'agent/src/main.rs': 'fn main() {}\n',
                 'bpf/network.bpf.o': 'bpf',
+                'control/src/main.ts': 'console.log(1)\n',
+                'control/test/dummy.test.ts': 'console.log(2)\n',
+                'Dockerfile': 'FROM scratch\n',
+                'deploy/bundle.py': '# bundle\n',
                 'templates/process-tools/package.py': 'pkg\n',
                 'templates/process-tools/compatibility.json': '{}\n',
                 'templates/process-tools/browser/protocol.json': '{}\n',
@@ -183,10 +221,19 @@ class BuildArtifactCacheTest(unittest.TestCase):
                 path = repo / rel
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text(content, encoding='utf-8')
+            git_env = {
+                'GIT_AUTHOR_NAME': 'Test',
+                'GIT_AUTHOR_EMAIL': 'test@example.invalid',
+                'GIT_COMMITTER_NAME': 'Test',
+                'GIT_COMMITTER_EMAIL': 'test@example.invalid',
+            }
             subprocess.run(['git', 'init', '-q'], cwd=repo, check=True)
             subprocess.run(['git', 'add', '.'], cwd=repo, check=True)
+            subprocess.run(['git', 'commit', '-q', '--no-gpg-sign', '-m', 'init'], cwd=repo, env=git_env, check=True)
 
             before = {k: mod.compute_input_hash(k, repo) for k in mod.INPUT_SPECS}
+            for k in mod.INPUT_SPECS:
+                self.assertEqual(mod.compute_input_hash(k, repo, ref='HEAD'), before[k], k)
 
             # Simulate raising release version from 0.2.11 -> 0.99.0 across all workspace manifests/locks and agent OpenAPI.
             (repo / 'Cargo.toml').write_text(
@@ -216,6 +263,14 @@ class BuildArtifactCacheTest(unittest.TestCase):
             for kind in ('process-tools', 'process-tools-sources', 'vm-artifacts', 'vm-upstream', 'template-images'):
                 self.assertEqual(after_bump[kind], before[kind], f'{kind} must survive version bump')
             self.assertNotEqual(after_bump['debug-daemon'], before['debug-daemon'])
+            self.assertNotEqual(after_bump['host-bundle'], before['host-bundle'])
+
+            # Editing test-only files must NOT change host-bundle, whereas editing control/src MUST.
+            (repo / 'control/test/dummy.test.ts').write_text('console.log(999)\n', encoding='utf-8')
+            self.assertEqual(mod.compute_input_hash('host-bundle', repo), after_bump['host-bundle'])
+            (repo / 'control/src/main.ts').write_text('console.log(2)\n', encoding='utf-8')
+            after_control = mod.compute_input_hash('host-bundle', repo)
+            self.assertNotEqual(after_control, after_bump['host-bundle'])
 
             # Editing a non-version line in agent/openapi.json MUST invalidate vm-artifacts.
             (repo / 'agent/openapi.json').write_text(
@@ -226,7 +281,7 @@ class BuildArtifactCacheTest(unittest.TestCase):
             after_openapi = mod.compute_input_hash('vm-artifacts', repo)
             self.assertNotEqual(after_openapi, after_bump['vm-artifacts'])
 
-            # Real dependency checksum change or Rust source change MUST invalidate vm-artifacts & debug-daemon.
+            # Real dependency checksum change or Rust source change MUST invalidate vm-artifacts & debug-daemon & host-bundle.
             (repo / 'Cargo.lock').write_text(
                 (repo / 'Cargo.lock').read_text(encoding='utf-8').replace('abcd', 'ef01'),
                 encoding='utf-8',
@@ -236,6 +291,78 @@ class BuildArtifactCacheTest(unittest.TestCase):
             (repo / 'src/main.rs').write_text('fn main() { println!("hi"); }\n', encoding='utf-8')
             self.assertNotEqual(mod.compute_input_hash('vm-artifacts', repo), after_dep)
             self.assertNotEqual(mod.compute_input_hash('debug-daemon', repo), after_bump['debug-daemon'])
+            self.assertNotEqual(mod.compute_input_hash('host-bundle', repo), after_control)
+
+    def test_ref_hashing_and_fetch_ancestor_lookup(self):
+        cache = FakeCacheServer()
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                repo = root / 'repo'
+                repo.mkdir()
+                git_env = {
+                    'GIT_AUTHOR_NAME': 'Test',
+                    'GIT_AUTHOR_EMAIL': 'test@example.invalid',
+                    'GIT_COMMITTER_NAME': 'Test',
+                    'GIT_COMMITTER_EMAIL': 'test@example.invalid',
+                }
+                for rel, content in {
+                    'src/main.rs': 'fn main() {}\n',
+                    'control/src/main.ts': 'console.log(1)\n',
+                    'deploy/vm/vm-bundle.NOTICE': 'notice\n',
+                }.items():
+                    path = repo / rel
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_text(content, encoding='utf-8')
+                subprocess.run(['git', 'init', '-q'], cwd=repo, check=True)
+                subprocess.run(['git', 'add', '.'], cwd=repo, check=True)
+                subprocess.run(['git', 'commit', '-q', '--no-gpg-sign', '-m', 'base'], cwd=repo, env=git_env, check=True)
+                base_sha = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=repo, text=True).strip()
+
+                # Publish vm-artifacts at base_sha.
+                stage_pub = root / 'pub'
+                stage_pub.mkdir()
+                vm_bundle = stage_pub / 'vm-bundle.json'
+                vm_sources = stage_pub / 'vm-sources.json'
+                vm_bundle.write_text('{"bundle":1}\n', encoding='utf-8')
+                vm_sources.write_text('{"sources":1}\n', encoding='utf-8')
+                base_hash = mod.compute_input_hash('vm-artifacts', repo, ref=base_sha)
+                binding = stage_pub / 'cache-binding-vm-artifacts.json'
+                mod.write_binding('vm-artifacts', base_hash, binding, [vm_bundle, vm_sources])
+                mod.publish_files(cache.base, 'vm-artifacts', base_hash, [vm_bundle, vm_sources, binding], 'test-session')
+
+                # Subsequent commits change non-VM src/ and control/src/ without publishing vm-artifacts.
+                (repo / 'src/main.rs').write_text('fn main() { println!("v2"); }\n', encoding='utf-8')
+                subprocess.run(['git', 'commit', '-q', '--no-gpg-sign', '-am', 'rust-only'], cwd=repo, env=git_env, check=True)
+                (repo / 'control/src/main.ts').write_text('console.log(2)\n', encoding='utf-8')
+                subprocess.run(['git', 'commit', '-q', '--no-gpg-sign', '-am', 'ts-only'], cwd=repo, env=git_env, check=True)
+                # Make a side branch commit that is not an ancestor of HEAD to test ancestry refusal.
+                subprocess.run(['git', 'checkout', '-q', '-b', 'side', base_sha], cwd=repo, check=True)
+                (repo / 'src/main.rs').write_text('fn main() { println!("side"); }\n', encoding='utf-8')
+                subprocess.run(['git', 'commit', '-q', '--no-gpg-sign', '-am', 'side'], cwd=repo, env=git_env, check=True)
+                side_sha = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=repo, text=True).strip()
+                subprocess.run(['git', 'checkout', '-q', 'master' if subprocess.run(['git', 'rev-parse', '--verify', 'master'], cwd=repo, capture_output=True).returncode == 0 else 'main'], cwd=repo, check=True)
+
+                restored = root / 'restored'
+                matched = mod.fetch_ancestor_commit(
+                    cache.base,
+                    'vm-artifacts',
+                    restored,
+                    repo=repo,
+                    only_names={'vm-bundle.json', 'vm-sources.json', 'cache-binding-vm-artifacts.json'},
+                )
+                self.assertEqual(matched, (base_sha, base_hash))
+                matched_hash = mod.compute_input_hash('vm-artifacts', repo, ref=matched[0])
+                mod.verify_binding(
+                    'vm-artifacts',
+                    matched_hash,
+                    restored / 'cache-binding-vm-artifacts.json',
+                    [restored / 'vm-bundle.json', restored / 'vm-sources.json'],
+                )
+                with self.assertRaises(subprocess.CalledProcessError):
+                    mod.compute_input_hash('vm-artifacts', repo, ref=side_sha)
+        finally:
+            cache.close()
 
     def test_set_descriptor_url_validates_fields_and_sets_mode(self):
         with tempfile.TemporaryDirectory() as tmp:

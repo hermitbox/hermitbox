@@ -587,6 +587,7 @@ test('content-addressed build chunks and manifests verify digests and restrict w
     'vm-upstream',
     'debug-daemon',
     'template-images',
+    'host-bundle',
   ]) {
     const manifest = {
       version: 1,

@@ -4,9 +4,10 @@
 """Content-addressed cache for large build outputs behind cache.hbx.sh (R2).
 
 Stores and retrieves multi-hundred-MB build artifacts (process-tools, process-tools-sources,
-vm-artifacts, vm-upstream, debug-daemon, template-images) keyed by a deterministic SHA-256 of their
-exact repository inputs, splitting large files into 64 MiB SHA-256-verified chunks under
-`/builds/chunks/<sha256>` and publishing a manifest under `/builds/manifests/<kind>/<input-hash>.json`.
+vm-artifacts, vm-upstream, debug-daemon, template-images, host-bundle) keyed by a deterministic
+SHA-256 of their exact repository inputs, splitting large files into 64 MiB SHA-256-verified
+chunks under `/builds/chunks/<sha256>` and publishing a manifest under
+`/builds/manifests/<kind>/<input-hash>.json`.
 
 Version fields in workspace manifests and lockfiles are normalized for artifacts whose bytes do not
 embed the release version (`process-tools`, `process-tools-sources`, `vm-artifacts`, `vm-upstream`,
@@ -19,9 +20,12 @@ manifest, and falls back to a local build on miss or corruption.
 
 Not for pinned upstream inputs (scripts/mirror-inputs.py) or release signing.
 
-    scripts/build-artifact-cache.py hash <kind>
-    scripts/build-artifact-cache.py fetch <kind> <dest-dir> [--wait-seconds N]
+    scripts/build-artifact-cache.py hash <kind> [--ref REF]
+    scripts/build-artifact-cache.py fetch <kind> <dest-dir> [--wait-seconds N] [--ref REF]
+    scripts/build-artifact-cache.py fetch-ancestor <kind> <dest-dir> [--max-commits N]
     scripts/build-artifact-cache.py publish <kind> <file>...
+    scripts/build-artifact-cache.py write-binding <kind> <output> <file>...
+    scripts/build-artifact-cache.py verify-binding <kind> <binding> <file>... [--ref REF]
     scripts/build-artifact-cache.py set-url <src> <dest> <url> [--mode OCTAL]
     scripts/build-artifact-cache.py stamp-archive <in> <out> <descriptor> --url URL --source-url URL
 """
@@ -51,15 +55,17 @@ sys.path.insert(0, str(REPOSITORY / 'templates'))
 import archive_retry  # noqa: E402
 
 CHUNK_BYTES = 64 * 1024 * 1024
-REQUEST_TIMEOUT = datetime.timedelta(minutes=3).total_seconds()
+REQUEST_TIMEOUT = datetime.timedelta(minutes=1).total_seconds()
 PARALLEL_TRANSFERS = 4
+DOWNLOAD_TRANSFERS = 8
 
 VERSIONED_MANIFEST_FILES = ('Cargo.toml', 'Cargo.lock', 'vm-image/Cargo.lock', 'agent/openapi.json')
 
 # Exact repository paths whose bytes determine each artifact kind's outputs.
 # process-tools, process-tools-sources, vm-artifacts, vm-upstream, and template-images normalize
 # version fields so a version-only bump reuses them verbatim and stamps the versioned release URL
-# at release time via `set-url`. debug-daemon embeds CARGO_PKG_VERSION so it keeps real manifests.
+# at release time via `set-url`. debug-daemon and host-bundle embed the release version so they
+# keep the real manifests.
 INPUT_SPECS = {
     'process-tools-sources': {
         'paths': [
@@ -164,6 +170,92 @@ INPUT_SPECS = {
         'include_version': False,
         'normalize_version': False,
     },
+    'host-bundle': {
+        'paths': [
+            'Dockerfile',
+            'Cargo.toml',
+            'Cargo.lock',
+            'rust-toolchain.toml',
+            'src',
+            'agent/Cargo.toml',
+            'agent/src',
+            'agent/openapi.json',
+            'bpf/network.bpf.o',
+            'package.json',
+            'bun.lock',
+            'control/package.json',
+            'control/src',
+            'control/tools',
+            'control/openapi',
+            'edge/package.json',
+            'edge/src',
+            'cli/package.json',
+            'cli/src',
+            'sdk/typescript/package.json',
+            'sdk/typescript/src',
+            'integrations/rivet/package.json',
+            'integrations/rivet/src',
+            'integrations/celld/package.json',
+            'integrations/celld/src',
+            'openapi',
+            'sdk/python/pyproject.toml',
+            'sdk/rust/Cargo.toml',
+            'templates/vm-tools/image-inputs.json',
+            'templates/coding-agents/images.json',
+            'templates/process-tools/compatibility.json',
+            'templates/process-tools/browser/protocol.json',
+            'templates/process-tools/desktop/protocol.json',
+            'templates/process-tools/desktop-full.json',
+            'templates/process-tools/artifacts.json',
+            'templates/process-tools/artifacts-aarch64.json',
+            'templates/process-tools/desktop-web.lock.json',
+            'templates/process-tools/archive_inputs.py',
+            'templates/process-tools/mirrors.json',
+            'templates/process-tools/helpers.lock.json',
+            'templates/process-tools/libraries.lock.json',
+            'templates/process-tools/namespaces-aarch64.lock.json',
+            'templates/desktop/jwm.xml',
+            'templates/desktop/policy.py',
+            'templates/desktop/web.py',
+            'templates/archive_retry.py',
+            'templates/stacks',
+            'deploy/agentos.json',
+            'deploy/agentos.NOTICE',
+            'deploy/bundle.NOTICE',
+            'deploy/bundle.py',
+            'deploy/caddy.json',
+            'deploy/daemon.json',
+            'deploy/gvisor.json',
+            'deploy/hermitboxd.service',
+            'deploy/hermitboxd-vm-worker.service',
+            'deploy/host-context.ts',
+            'deploy/host-probe.ts',
+            'deploy/image-network.ts',
+            'deploy/image-state.ts',
+            'deploy/image-tier.ts',
+            'deploy/image.ts',
+            'deploy/install.sh',
+            'deploy/local-layout.ts',
+            'deploy/namespace-helper.py',
+            'deploy/notices',
+            'deploy/postgresql.json',
+            'deploy/private-file.ts',
+            'deploy/process-facts.py',
+            'deploy/process-tools/process-tools.NOTICE',
+            'deploy/release-keys.pem',
+            'deploy/render-installer.sh',
+            'deploy/supervisor-process.ts',
+            'deploy/supervisor.ts',
+            'deploy/vm/vm-bundle.NOTICE',
+            'deploy/webpki-roots.NOTICE',
+            'scripts/fetch-agentos.py',
+            'scripts/build-artifact-cache.py',
+            'LICENSE.md',
+            'LICENSES',
+        ],
+        'include_version': False,
+        'normalize_version': False,
+    },
 }
 
 
@@ -206,8 +298,14 @@ def normalize_versioned_manifest(rel: str, raw: bytes) -> bytes:
     return text.encode('utf-8')
 
 
-def workspace_version(repo: Path) -> str:
+def workspace_version(repo: Path, ref: str | None = None) -> str:
     import tomllib
+    if ref is not None:
+        raw = subprocess.check_output(
+            ['git', 'show', f'{ref}:Cargo.toml'],
+            cwd=repo,
+        )
+        return tomllib.loads(raw.decode('utf-8'))['workspace']['package']['version']
     with (repo / 'Cargo.toml').open('rb') as stream:
         return tomllib.load(stream)['workspace']['package']['version']
 
@@ -222,12 +320,110 @@ def tracked_files(repo: Path, paths: list[str]) -> list[str]:
     return sorted(p for p in result.stdout.decode('utf-8').split('\0') if p)
 
 
-def compute_input_hash(kind: str, repo: Path = REPOSITORY) -> str:
+def resolve_ancestor_commit(repo: Path, ref: str) -> str:
+    commit = subprocess.check_output(
+        ['git', 'rev-parse', '--verify', f'{ref}^{{commit}}'],
+        cwd=repo,
+        text=True,
+    ).strip()
+    subprocess.run(
+        ['git', 'merge-base', '--is-ancestor', commit, 'HEAD'],
+        cwd=repo,
+        check=True,
+    )
+    return commit
+
+
+def tree_entries_at_ref(repo: Path, commit: str, paths: list[str]) -> tuple[bytes, list[tuple[str, str, str]]]:
+    result = subprocess.run(
+        ['git', 'ls-tree', '-r', '-z', commit, '--', *paths],
+        cwd=repo,
+        capture_output=True,
+        check=True,
+    )
+    raw = result.stdout
+    entries: list[tuple[str, str, str]] = []
+    for record in raw.split(b'\0'):
+        if not record:
+            continue
+        meta, rel_bytes = record.split(b'\t', 1)
+        mode, obj_type, sha = meta.decode('utf-8').split(' ')
+        if obj_type != 'blob':
+            continue
+        entries.append((rel_bytes.decode('utf-8'), mode, sha))
+    entries.sort(key=lambda item: item[0])
+    return raw, entries
+
+
+def read_git_blobs(repo: Path, oids: list[str]) -> dict[str, bytes]:
+    if not oids:
+        return {}
+    unique = list(dict.fromkeys(oids))
+    with subprocess.Popen(
+        ['git', 'cat-file', '--batch'],
+        cwd=repo,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+    ) as proc:
+        assert proc.stdin is not None and proc.stdout is not None
+        try:
+            payload = ('\n'.join(unique) + '\n').encode('utf-8')
+            proc.stdin.write(payload)
+            proc.stdin.close()
+            blobs: dict[str, bytes] = {}
+            for expected in unique:
+                header = proc.stdout.readline().decode('utf-8').rstrip('\n')
+                parts = header.split(' ')
+                if len(parts) != 3 or parts[1] != 'blob':
+                    proc.kill()
+                    raise RuntimeError(f'Missing or invalid git blob {expected}: {header}')
+                size = int(parts[2])
+                data = proc.stdout.read(size)
+                if len(data) != size:
+                    proc.kill()
+                    raise RuntimeError(f'Truncated git blob {expected}')
+                if proc.stdout.read(1) != b'\n':
+                    proc.kill()
+                    raise RuntimeError(f'Malformed git cat-file record for {expected}')
+                blobs[expected] = data
+        finally:
+            proc.stdout.close()
+        if proc.wait() != 0:
+            raise subprocess.CalledProcessError(proc.returncode, proc.args)
+    return blobs
+
+
+def compute_input_hash(
+    kind: str,
+    repo: Path = REPOSITORY,
+    ref: str | None = None,
+    tree_entries: list[tuple[str, str, str]] | None = None,
+) -> str:
     if kind not in INPUT_SPECS:
         raise ValueError(f'Unknown build artifact kind: {kind}')
     spec = INPUT_SPECS[kind]
     hasher = hashlib.sha256()
     hasher.update(f'hermitbox-build-cache-v1\nkind={kind}\n'.encode('utf-8'))
+    if ref is not None:
+        commit = resolve_ancestor_commit(repo, ref)
+        if spec.get('include_version'):
+            hasher.update(f'version={workspace_version(repo, commit)}\n'.encode('utf-8'))
+        entries = tree_entries if tree_entries is not None else tree_entries_at_ref(repo, commit, spec['paths'])[1]
+        if not entries:
+            raise RuntimeError(f'No tracked files matched inputs for {kind} at {ref}')
+        blobs = read_git_blobs(repo, [sha for _, _, sha in entries])
+        for rel, git_mode, sha in entries:
+            raw = blobs[sha]
+            if git_mode == '120000':
+                target = raw.decode('utf-8')
+                hasher.update(f'L {rel} -> {target}\n'.encode('utf-8'))
+            else:
+                mode = '100755' if git_mode == '100755' else '100644'
+                data = normalize_versioned_manifest(rel, raw) if spec.get('normalize_version') else raw
+                digest = hashlib.sha256(data).hexdigest()
+                hasher.update(f'F {mode} {rel} {digest}\n'.encode('utf-8'))
+        return hasher.hexdigest()
+
     if spec.get('include_version'):
         hasher.update(f'version={workspace_version(repo)}\n'.encode('utf-8'))
     files = tracked_files(repo, spec['paths'])
@@ -248,6 +444,45 @@ def compute_input_hash(kind: str, repo: Path = REPOSITORY) -> str:
                 digest = file_sha256(full)
             hasher.update(f'F {mode} {rel} {digest}\n'.encode('utf-8'))
     return hasher.hexdigest()
+
+
+def fetch_ancestor_commit(
+    base: str,
+    kind: str,
+    dest_dir: Path,
+    repo: Path = REPOSITORY,
+    max_commits: int = 100,
+    only_names: set[str] | None = None,
+) -> tuple[str, str] | None:
+    if kind not in INPUT_SPECS:
+        raise ValueError(f'Unknown build artifact kind: {kind}')
+    spec = INPUT_SPECS[kind]
+    commits = subprocess.check_output(
+        ['git', 'rev-list', '--first-parent', '-n', str(max_commits), 'HEAD'],
+        cwd=repo,
+        text=True,
+    ).splitlines()
+    seen_trees: set[bytes] = set()
+    seen_hashes: set[str] = set()
+    for commit in commits:
+        if not commit:
+            continue
+        raw_tree, entries = tree_entries_at_ref(repo, commit, spec['paths'])
+        if not entries:
+            continue
+        tree_key = hashlib.sha256(raw_tree).digest()
+        if spec.get('include_version'):
+            tree_key += workspace_version(repo, commit).encode('utf-8')
+        if tree_key in seen_trees:
+            continue
+        seen_trees.add(tree_key)
+        input_hash = compute_input_hash(kind, repo, ref=commit, tree_entries=entries)
+        if input_hash in seen_hashes:
+            continue
+        seen_hashes.add(input_hash)
+        if fetch_files(base, kind, input_hash, dest_dir, only_names=only_names):
+            return commit, input_hash
+    return None
 
 
 def exchange_session_token(base: str, environ=os.environ) -> str | None:
@@ -484,7 +719,7 @@ def fetch_files(
             digest, size = item
             download_chunk(base, digest, size, chunk_dir / digest)
 
-        with ThreadPoolExecutor(max_workers=PARALLEL_TRANSFERS) as pool:
+        with ThreadPoolExecutor(max_workers=DOWNLOAD_TRANSFERS) as pool:
             list(pool.map(_get, unique_chunks.items()))
 
         for entry in entries:
@@ -771,12 +1006,21 @@ def main(argv: list[str] | None = None, environ=os.environ) -> int:
     sub = parser.add_subparsers(dest='command', required=True)
     p_hash = sub.add_parser('hash')
     p_hash.add_argument('kind', choices=sorted(INPUT_SPECS))
+    p_hash.add_argument('--ref', default=None)
 
     p_fetch = sub.add_parser('fetch')
     p_fetch.add_argument('kind', choices=sorted(INPUT_SPECS))
     p_fetch.add_argument('dest', type=Path)
     p_fetch.add_argument('--wait-seconds', type=int, default=0)
     p_fetch.add_argument('--only', action='append', default=[], help='Fetch only the named file(s)')
+    p_fetch.add_argument('--ref', default=None)
+
+    p_fa = sub.add_parser('fetch-ancestor')
+    p_fa.add_argument('kind', choices=sorted(INPUT_SPECS))
+    p_fa.add_argument('dest', type=Path)
+    p_fa.add_argument('--max-commits', type=int, default=100)
+    p_fa.add_argument('--only', action='append', default=[], help='Fetch only the named file(s)')
+    p_fa.add_argument('--github-output', type=Path, default=None)
 
     p_pub = sub.add_parser('publish')
     p_pub.add_argument('kind', choices=sorted(INPUT_SPECS))
@@ -791,6 +1035,7 @@ def main(argv: list[str] | None = None, environ=os.environ) -> int:
     p_vb.add_argument('kind', choices=sorted(INPUT_SPECS))
     p_vb.add_argument('binding', type=Path)
     p_vb.add_argument('files', type=Path, nargs='+')
+    p_vb.add_argument('--ref', default=None)
 
     p_url = sub.add_parser('set-url')
     p_url.add_argument('src', type=Path)
@@ -823,7 +1068,38 @@ def main(argv: list[str] | None = None, environ=os.environ) -> int:
         )
         return 0
 
-    input_hash = compute_input_hash(args.kind)
+    base = environ.get('HERMITBOX_BUILD_CACHE', archive_retry.INPUT_MIRROR).rstrip('/')
+    if args.command == 'fetch-ancestor':
+        if not base:
+            print('Build artifact cache disabled', flush=True)
+            return 1
+        if environ.get('HERMITBOX_BUILD_CACHE_REFRESH') == '1':
+            print(f'Build cache refresh requested for {args.kind}', flush=True)
+            return 1
+        try:
+            only = set(args.only) if args.only else None
+            matched = fetch_ancestor_commit(
+                base,
+                args.kind,
+                args.dest,
+                REPOSITORY,
+                max_commits=args.max_commits,
+                only_names=only,
+            )
+            if not matched:
+                print(f'Build cache {args.kind} ancestor lookup: MISS', flush=True)
+                return 1
+            commit, input_hash = matched
+            print(f'Build cache {args.kind} ancestor {commit[:12]} ({input_hash[:12]}): HIT', flush=True)
+            if args.github_output is not None:
+                with args.github_output.open('a', encoding='utf-8') as out:
+                    out.write(f'ref={commit}\ninput_hash={input_hash}\n')
+            return 0
+        except Exception as error:
+            warn(f'Ancestor fetch failed for {args.kind}: {error}')
+            return 1
+
+    input_hash = compute_input_hash(args.kind, REPOSITORY, ref=getattr(args, 'ref', None))
     if args.command == 'hash':
         print(input_hash)
         return 0
@@ -836,7 +1112,6 @@ def main(argv: list[str] | None = None, environ=os.environ) -> int:
         verify_binding(args.kind, input_hash, args.binding, args.files)
         return 0
 
-    base = environ.get('HERMITBOX_BUILD_CACHE', archive_retry.INPUT_MIRROR).rstrip('/')
     if not base:
         print('Build artifact cache disabled', flush=True)
         return 1 if args.command == 'fetch' else 0

@@ -85,6 +85,7 @@ test('the signed bundle releases the leaf runners while native install acceptanc
     const steps = jobs[name].steps
     const run = steps.map((step) => step.run).join('\n')
     expect(steps.map((step) => step.with?.name)).toContain('process-tool-runtime')
+    expect(run).toContain('scripts/build-artifact-cache.py fetch process-tools')
     expect(run).toContain('bash deploy/host-artifacts.sh')
     expect(run).toContain('sha256sum -c host-parts/TRANSPORT.sha256')
     expect(run).toContain('sha256sum -c SHA256SUMS')
@@ -95,8 +96,8 @@ test('the signed bundle releases the leaf runners while native install acceptanc
   const names = vm.steps.map((step) => step.with?.name)
   for (const name of ['vm-installed-preview', 'vm-source-archive']) expect(names).toContain(name)
   expect(vm.steps.find((step) => step.id === 'vm_inputs')?.env).toEqual({
-    HERMITBOX_VM_RUNTIME_DESCRIPTOR: '${{ needs.vm-artifacts.outputs.runtime-descriptor }}',
-    HERMITBOX_VM_SOURCES_DESCRIPTOR: '${{ needs.vm-artifacts.outputs.sources-descriptor }}',
+    HERMITBOX_VM_RUNTIME_DESCRIPTOR: '${{ needs.bundle.outputs.vm-runtime-descriptor }}',
+    HERMITBOX_VM_SOURCES_DESCRIPTOR: '${{ needs.bundle.outputs.vm-sources-descriptor }}',
   })
   expect(acceptance(vm)?.env?.HERMITBOX_NATIVE_VM).toBe('on')
   expect(acceptance(vm)?.env?.HERMITBOX_BENCH_REPETITIONS).toBe('${{ needs.changes.outputs.native_samples }}')
@@ -257,7 +258,7 @@ test('native acceptance loads only the image archive the producer exported', () 
   const load = jobs['native-image']?.steps.find((step) => step.id === 'load_image')
   if (!save?.run || !load?.run) throw new Error('Native acceptance needs the bundle image from its producer')
   expect(load.env?.HERMITBOX_IMAGE_SHA256).toBe('${{ needs.bundle.outputs.image-sha256 }}')
-  expect(jobs.bundle.outputs?.['image-sha256']).toBe('${{ steps.save_image.outputs.sha256 }}')
+  expect(jobs.bundle.outputs?.['image-sha256']).toBe('${{ steps.save_image.outputs.sha256 || steps.host_bundle_cache.outputs.image_sha256 }}')
   const dir = mkdtempSync(join(tmpdir(), 'hermitbox-native-image-'))
   try {
     const docker = join(dir, 'docker')

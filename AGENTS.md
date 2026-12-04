@@ -190,14 +190,16 @@ too, the release included.
 - **Caches live on Cloudflare R2 and GHCR, off GitHub's 10 GB cache**: Rust jobs compile through
   `sccache` (`.github/actions/rust-build-cache`) over WebDAV at `https://cache.hbx.sh/sccache/hermitbox`,
   while CI Acceptance, Any host, and Release share content-addressed `process-tools`,
-  `process-tools-sources`, `vm-artifacts`, `vm-upstream`, `debug-daemon`, and `template-images`
-  outputs through `scripts/build-artifact-cache.py` at `https://cache.hbx.sh/builds/`. Bundle,
-  intermediate, and template keys exclude or normalize version fields so version-only releases reuse
-  them verbatim and stamp immutable versioned URLs (`stamp-archive`) at release time. Trusted `main`
-  runs exchange a GitHub OIDC token at `/token` for a short-lived write session; pull requests and
-  forks are read-only. Docker builds use BuildKit registry caches in GHCR
-  (`ghcr.io/hermitbox/hermitboxd:buildcache-*`), with `Dockerfile`'s `deps-manifests` stage
-  normalizing workspace versions to `0.0.0` so version bumps keep the compiled dependency layer.
+  `process-tools-sources`, `vm-artifacts`, `vm-upstream`, `debug-daemon`, `template-images`, and
+  `host-bundle` outputs through `scripts/build-artifact-cache.py` at `https://cache.hbx.sh/builds/`.
+  Bundle, intermediate, and template keys exclude or normalize version fields so version-only
+  releases reuse them verbatim and stamp immutable versioned URLs (`stamp-archive`) at release
+  time, and non-VM `Any host` runs skip `vm-artifacts` and reuse the newest verified ancestor from
+  R2 (`fetch-ancestor`). Trusted `main` runs exchange a GitHub OIDC token at `/token` for a
+  short-lived write session; pull requests and forks are read-only. Docker builds use BuildKit
+  registry caches in GHCR (`ghcr.io/hermitbox/hermitboxd:buildcache-*`), with `Dockerfile`'s
+  `deps-manifests` stage normalizing workspace versions to `0.0.0` so version bumps keep the
+  compiled dependency layer.
 
 ## Agents finish what they open
 
