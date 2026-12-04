@@ -34,7 +34,8 @@ integrity-pinned IJavascript 5.2.1 (BSD-3-Clause) dependency graph, preserving u
 LICENSE/NOTICE files.
 
 The final AGPL-3.0-only launcher routes only jmp's legacy ZeroMQ import to ZeroMQ.js 6.8.0's
-official v5 compatibility API; IJavascript/jp-kernel supplies the whole Jupyter server. It never
+official v5 compatibility API, and its legacy `uuid/v4` import to current uuid's `v4`;
+IJavascript/jp-kernel supplies the whole Jupyter server. It never
 invokes the Jupyter CLI.
 
 Charts use Chart.js 4.6.1 (MIT) and napi-rs/canvas 1.1.0 (MIT; bundled Skia and Chromium

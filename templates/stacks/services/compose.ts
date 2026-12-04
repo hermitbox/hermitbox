@@ -10,6 +10,7 @@ import { bookwormServiceEntrypoint, withBookwormService } from './bookworm.ts'
 import { postgresEntrypoint, withPostgres } from './postgres.ts'
 import { redisEntrypoint, withRedis } from './redis.ts'
 
+const bookwormImages = new Set<string>([PYTHON_PROJECT_IMAGE, images.rails, images.llama, images.desktop])
 const alpineImages = new Set<string>([images.go, images.ruby, images.php, images.rust, images.java, images.dotnet, images.elixir])
 
 export function composeStackService<T extends ServiceProject & { from: string }>(base: T, service: 'postgres' | 'redis') {
@@ -17,7 +18,7 @@ export function composeStackService<T extends ServiceProject & { from: string }>
     return service === 'postgres'
       ? { plan: withPostgres(base), entrypoint: postgresEntrypoint }
       : { plan: withRedis(base), entrypoint: redisEntrypoint }
-  if (base.from === PYTHON_PROJECT_IMAGE || base.from === images.llama || base.from === images.desktop) {
+  if (bookwormImages.has(base.from)) {
     const certificates = base.from === images.desktop ? '/data/.hermitbox/services/roots.pem' : undefined
     const plan = withBookwormService(base, service, certificates)
     if (certificates) {

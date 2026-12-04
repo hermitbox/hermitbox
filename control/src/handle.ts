@@ -56,11 +56,16 @@ function unpack<T>(
 ): T {
   if (!text.startsWith(prefix))
     throw new Error(`This ${what} was not issued by the fleet runtime`)
+  const encoded = text.slice(prefix.length)
+  if (
+    !/^[A-Za-z0-9_-]+$/.test(encoded) ||
+    Buffer.from(encoded, 'base64url').toString('base64url') !== encoded
+  ) {
+    throw new Error(`Malformed fleet ${what}`)
+  }
   let json: unknown = null
   try {
-    json = JSON.parse(
-      Buffer.from(text.slice(prefix.length), 'base64url').toString(),
-    )
+    json = JSON.parse(Buffer.from(encoded, 'base64url').toString())
   } catch {
     json = null
   }

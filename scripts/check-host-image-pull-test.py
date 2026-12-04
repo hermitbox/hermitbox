@@ -33,6 +33,10 @@ done
 cached() { [ "$(cat cache)" = "$image" ]; }
 pull() {
     echo "pull $image" >> events
+    if [ -n "$TIMEOUTS" ] && [ "$(wc -l < events)" -le "$TIMEOUTS" ]; then
+        echo 'registry: context deadline exceeded (Client.Timeout exceeded while awaiting headers)' >&2
+        return 1
+    fi
     if [ "$AVAILABLE" != "$image" ]; then echo 'registry: toomanyrequests' >&2; return 1; fi
     echo "$image" > cache
     echo "$image"
@@ -70,12 +74,14 @@ class HostImagePull(unittest.TestCase):
         self.assertRegex(self.mirror, r'^mirror\.gcr\.io/library/alpine:[^@]+@sha256:[0-9a-f]{64}$')
         self.origin = self.mirror.replace('mirror.gcr.io/', 'docker.io/', 1)
 
-    def exercise(self, step=MATRIX, *, image=None, available='', cached='', acceptance_status=0, evict_on_run=False):
+    def exercise(self, step=MATRIX, *, image=None, available='', cached='', acceptance_status=0, evict_on_run=False,
+                 timeouts=0):
         (self.work / 'cache').write_text(cached)
         (self.work / 'events').write_text('')
         env = {'PATH': str(self.work) + os.pathsep + os.defpath, 'AVAILABLE': available,
                'ACCEPTANCE_STATUS': str(acceptance_status), 'EVICT_ON_RUN': '1' if evict_on_run else '0',
-               'GITHUB_STEP_SUMMARY': os.devnull}
+               'GITHUB_STEP_SUMMARY': os.devnull, 'TIMEOUTS': str(timeouts) if timeouts else '',
+               'HERMITBOX_PULL_RETRY_DELAY': '0'}
         if step == MATRIX:
             env.update(TEST_IMAGE=image or self.mirror, TEST_MODE='default')
         result = subprocess.run(['bash', '-eo', 'pipefail', '-c', step_command(step)], cwd=self.work,
@@ -111,6 +117,18 @@ class HostImagePull(unittest.TestCase):
         result, events = self.exercise(available=self.mirror, acceptance_status=23)
         self.assertEqual(result.returncode, 23, result.stderr)
         self.assertEqual(events, [f'pull {self.mirror}', f'run {self.mirror}'])
+
+    def test_registry_timeout_is_asked_again(self):
+        image = IMAGES['Fedora']
+        result, events = self.exercise(image=image, timeouts=3)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(events, [f'pull {image}'] * 3)
+
+    def test_registry_timeout_then_success_runs_acceptance(self):
+        image = IMAGES['Fedora']
+        result, events = self.exercise(image=image, available=image, timeouts=2)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(events, [f'pull {image}'] * 3 + [f'run {image}'])
 
     def test_other_registry_failure_uses_only_its_configured_source(self):
         image = IMAGES['Fedora']

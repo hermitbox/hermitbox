@@ -6,6 +6,9 @@
   "dependencies": {
     "@openai/agents": "0.22.0",
     "openai": "7.64.0",
-    "zod": "4.4.3"
+    "zod": "4.6.7"
+  },
+  "overrides": {
+    "tar": "8.1.2"
   }
 }
