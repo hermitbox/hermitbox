@@ -1,7 +1,11 @@
 # The sandbox agent
 
+Commands, files, terminals and ports reach a sandbox through a small agent that runs inside it,
+`hermitbox-agent`. This page is for anyone calling the agent's API without an SDK, or reviewing
+what it trusts: its capabilities and routes, ports, logs and keys, and the version 2 routes.
+
 `hermitbox-agent` runs as PID 1, as the image's user and within the sandbox's resource limits.
-The node mounts its static binary read-only; images need no installed shell or file utilities
+The node mounts its static binary read-only, so images need no installed shell or file utilities
 for agent operations. The original image entrypoint remains a supervised child. SDK-created
 sandboxes use the agent itself to stay alive.
 
@@ -62,7 +66,7 @@ Processes outlive disconnected clients. Completion waits for the actual process 
 including commands that close stdout and stderr early. Signals address the process group.
 
 Output events carry base64 byte chunks, followed by an exit result. Detached replay is bounded
-to 1 MiB; a slow subscriber has a bounded queue and is detached after backpressure times out.
+to 1 MiB. A slow subscriber has a bounded queue, and is detached after backpressure times out.
 Results expose truncation. SDK collected output and line buffers are bounded; use `stream()`
 for large or indefinitely long output. PTYs provide a controlling terminal and support resize.
 
@@ -71,25 +75,31 @@ relative to persistent data, opened with descriptor-relative walks that refuse p
 special files and traversal. A watch first sends `ready`, then `change` messages; overflow is
 explicit.
 
-URL transfers accept only HTTP and HTTPS destinations without user information. They resolve the hostname before connecting, refuse every non-public answer (including
-loopback, private, link-local and multicast addresses), and pin connections to that first
-answer set. Redirects and transfer-client proxy overrides are disabled; HTTPS certificate
-and hostname verification remain enabled. This applies to container, process and Wasm agents.
+URL transfers accept only HTTP and HTTPS destinations without user information. They resolve the
+hostname before connecting, and refuse every non-public answer (including loopback, private,
+link-local and multicast addresses). They pin connections to that first answer set. Redirects and
+transfer-client proxy overrides are disabled; HTTPS certificate and hostname verification remain
+enabled. This applies to container, process and Wasm agents.
 
-`files.url(path, 'GET' | 'PUT')` returns a capability URL bound to that path and method for at most one minute,
-and never beyond the parent token. Treat the URL as a credential until it expires.
+`files.url(path, 'GET' | 'PUT')` returns a capability URL bound to that path and method for at
+most one minute, and never beyond the parent token. Treat the URL as a credential until it
+expires.
 
 ## Ports, activity and network
 
-`sparePorts` reserves edge-only host bindings at creation, defaulting to three. Projects reserve
-their quota for these bindings up front. `expose(port)` assigns a spare and returns
-`<public-origin>/sandboxes/<sandbox-id>/ports/<port>` on a node with a public origin (every
-server-preset node and the release image), else `https://<sandbox-id>-<port>.<public-domain>`;
-no restart or spec update occurs. Exhaustion returns
-409 `no_spare_port`. Unexpose closes existing forwards and frees the slot.
+`sparePorts` reserves edge-only host bindings at creation, three by default. Projects reserve
+their quota for these bindings up front. `expose(port)` assigns a spare, with no restart or spec
+update, and returns:
 
-Assignments survive agent restart in an atomic checkpoint. A target header checked by the agent prevents a stale
-hostname from reaching a reused slot; it is removed before the application sees the request.
+- `<public-origin>/sandboxes/<sandbox-id>/ports/<port>` on a node with a public origin (every
+  server-preset node and the release image);
+- `https://<sandbox-id>-<port>.<public-domain>` elsewhere.
+
+Exhaustion returns 409 `no_spare_port`. Unexpose closes existing forwards and frees the slot.
+
+Assignments survive agent restart in an atomic checkpoint. A target header checked by the agent
+stops a stale hostname from reaching a reused slot; it is removed before the application sees the
+request.
 
 On the process tier, the agent also proves the connected application socket belongs to its
 supervisor tree before sending request bytes. Foreign sockets are refused even for the same
@@ -103,22 +113,23 @@ and active streams; the sandbox's absolute TTL still applies.
 `network: 'none'` removes outbound connectivity while retaining private node and edge ingress.
 Rootful Docker and Podman use isolated internal bridges; supported rootless Docker uses a
 loopback-only namespace and the protected agent's private exec transport. Missing support is
-refused by name. `box.network('internet' | 'none')`
-changes the policy while retaining persistent data. It replaces compute, so running processes
-and terminals end. The SDK invalidates the old capability. Hostname policy is described below.
+refused by name. `box.network('internet' | 'none')` changes the policy while retaining persistent
+data. It replaces compute, so running processes and terminals end. The SDK invalidates the old
+capability. Hostname policy depends on the tier
+([tiers.md](tiers.md#policy-and-convenience-tools)).
 
 The node's file feature supplies read, write, list and stat while compute is stopped or sleeping.
 The SDK selects that path automatically. Interactive operations use the agent and can wake a
 sleeping sandbox. MCP uses the same capability boundary.
 
-## Validation and measurements
+## Logs, keys and TLS
 
 Public exec forwards through the edge to the agent, and so do public logs of a running sandbox.
 Entrypoint output is replayed from a bounded persistent logbook; a slow live reader receives an
 explicit gap. Logs of a sandbox that isn't running are read from that logbook through the node's
-file feature, without waking it. Private activity,
-port and log checkpoints are hidden from normal listings and watch events. Stopped file writes
-use the sandbox's configured owner, so the agent can update them after start.
+file feature, without waking it. Private activity, port and log checkpoints are hidden from normal
+listings and watch events. Stopped file writes use the sandbox's configured owner, so the agent
+can update them after start.
 
 The supervisor disables process dumps and same-user proc inspection before loading its private
 material. Signing keys live outside sandbox data under the node state directory, mode 0600,
@@ -137,13 +148,8 @@ after wake before a user mutation is forwarded.
 
 ## Field API version 2
 
-Process agents also report `processIpcScoped: true` after installing their own
-Landlock abstract-socket scope. The field is absent otherwise, including legacy agents.
-It describes an enforced IPC primitive, not native-tool availability or isolation from
-unscoped legacy peers; `toolsVersion` and `kernelsVersion` remain API versions.
-
 Authenticated health announces `apiVersion: 2`. SDKs check it before every new route family,
-cache that answer per capability and invalidate it after lifecycle changes. New routes are:
+cache that answer per capability, and invalidate it after lifecycle changes. New routes are:
 
 | Operation | Path |
 | --- | --- |
@@ -172,10 +178,17 @@ Replace treats replacement text literally and retains ordinary file modes. Tar t
 files and empty directories, refuse links/devices/traversal and special permission bits, cap
 packed and expanded bytes at 256 MiB and entries at 100,000.
 
-Two archive slots bound anonymous
-on-disk spools; download retains its slot until the body ends. Blocking file work is tracked and
-drained before VM stop/snapshot. Local SDK disk walks also hold no-follow parent descriptors.
-Sync hashes content and upserts changes; it never deletes remote data.
+Two archive slots bound anonymous on-disk spools; a download keeps its slot until the body ends.
+Blocking file work is tracked and drained before VM stop/snapshot. Local SDK disk walks also hold
+no-follow parent descriptors. Sync hashes content and upserts changes; it never deletes remote
+data.
+
+Process agents also report `processIpcScoped: true` after installing their own
+Landlock abstract-socket scope. The field is absent otherwise, including legacy agents.
+It describes an enforced IPC primitive, not native-tool availability or isolation from
+unscoped legacy peers; `toolsVersion` and `kernelsVersion` remain API versions.
+
+### Git
 
 Git tokens stay in the one-call process environment and a host-scoped helper, never a URL or
 credential file. Hooks, global/system config, redirects and trace environment settings are
@@ -185,11 +198,12 @@ HTTPS remote and terminates after the call. VM network policy and upstream TLS r
 Container hostname egress is enforced by the host bridge. Process sandboxes take it where their
 node announces kernel network policy ([bpf.md](bpf.md)); wasm refuses it explicitly.
 
-Wasm Git clones keep their object database in the VM’s persistent guest filesystem via Git’s
-separate-git-dir option; checkout files stay in persistent data. This avoids the host mount’s
+Wasm Git clones keep their object database in the VM's persistent guest filesystem, through Git's
+separate-git-dir option; checkout files stay in persistent data. This avoids the host mount's
 read-only object-write limitation without relaxing permissions. Both are retained by stop and
-snapshot. Git network helpers have a five-minute default and per-call timeout overrides and disable automatic background
-maintenance/GC. Virtual Git HTTP request bodies are bounded by the 16 MiB guest frame limit.
+snapshot. Git network helpers have a five-minute default timeout with per-call overrides, and
+disable automatic background maintenance/GC. Virtual Git HTTP request bodies are bounded by the
+16 MiB guest frame limit.
 
 ## How this is tested
 

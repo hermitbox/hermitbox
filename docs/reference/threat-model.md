@@ -2,26 +2,29 @@
 
 # Threat model
 
-Hermitbox isolates untrusted sandbox workloads from the host, from each other, and from fleet
-credentials. The sections below define the adversaries, trust boundaries, invariants, and accepted
-limits on `main`; any change that moves a boundary updates the threat model in the same pull
-request.
+This page says what Hermitbox defends, against whom, and where each defence lives in the code.
+It is for reviewers, human or automated, judging whether a change weakens Hermitbox, and for
+anyone deciding which tier to trust with which work. The [security model](../concepts/security.md)
+is the short version.
 
-Reviewers, human or automated, use it to judge whether a change weakens Hermitbox. Each mechanism
-names the file that implements it, and a change that moves a boundary says why.
+Hermitbox isolates untrusted sandbox workloads from the host, from each other, and from fleet
+credentials. The sections below define the adversaries, trust boundaries, invariants and accepted
+limits on `main`. Each mechanism names the file that implements it. Any change that moves a
+boundary updates this page in the same pull request, and says why.
 
 ## What Hermitbox protects
 
 - **The host from its sandboxes.** A workload can't read or write the host's files, credentials
-  or other sandboxes' data, can't reach the host's own services, and can't take more memory, CPU
-  or processes than the host admits for it.
+  or other sandboxes' data, and can't reach the host's own services. It can't take more memory,
+  CPU or processes than the host admits for it.
 - **Sandboxes from each other.** One tenant's sandbox can't read, signal, dial or impersonate
   another's, through the host, the edge or a shared port.
-- **A sandbox's data, snapshots and secrets.** Data is never copied out through a link, a restore
-  never damages the current data, a snapshot is never lost as the only copy, and a secret value
-  never appears in a record, label, log, view or error.
-- **The fleet's control.** Only an enrolled node with its own key talks to control; only control
-  calls a node; a copy of a sandbox never runs twice; a node runs only a signed `hermitboxd`.
+- **A sandbox's data, snapshots and secrets.** Data is never copied out through a link, and a
+  restore never damages the current data. A snapshot is never lost as the only copy. A secret
+  value never appears in a record, label, log, view or error.
+- **The fleet's control.** Only an enrolled node with its own key talks to control, and only
+  control calls a node. A copy of a sandbox never runs twice. A node runs only a signed
+  `hermitboxd`.
 - **The public API and edge.** A credential reaches only what it was issued for, and only the
   edge's fronts face the internet.
 
@@ -40,8 +43,8 @@ names the file that implements it, and a change that moves a boundary says why.
   isolation, another image, another user, or a capability the host doesn't give.
 
 Out of scope: the host's own root, the operator and whoever holds the operator token or the fleet
-CA key, physical access, and bugs in the kernel itself, except where Hermitbox chooses a tier
-because of them (the `vm` tier's own kernel; [tiers.md](tiers.md) on choosing one).
+CA key, physical access, and bugs in the kernel itself. The exception is where Hermitbox chooses a
+tier because of them (the `vm` tier's own kernel; [tiers.md](tiers.md) on choosing one).
 
 ## Trust boundaries
 
@@ -67,12 +70,12 @@ Never trusted from the sandbox side:
   ([`src/tree.rs`](../../src/tree.rs), [`agent/src/files.rs`](../../agent/src/files.rs),
   [`src/tarball.rs`](../../src/tarball.rs)).
 - **Its guest kernel.** On the `vm` tier the host's packet helper decides every flow again, so a
-  guest that drops its own rules gains nothing ([`src/runtime/vm/network.rs`](../../src/runtime/vm/network.rs));
-  disks a guest wrote are checked and repaired only by confined tools on a staged copy
+  guest that drops its own rules gains nothing ([`src/runtime/vm/network.rs`](../../src/runtime/vm/network.rs)).
+  Disks a guest wrote are checked and repaired only by confined tools on a staged copy
   ([`src/runtime/vm/disk.rs`](../../src/runtime/vm/disk.rs)).
-- **Its claims about who owns a socket.** The process tier's port proxy proves the server socket
-  belongs to the supervisor's tree from kernel evidence before sending any bytes; a shared UID or
-  matching port is never proof ([`agent/src/process_peer.rs`](../../agent/src/process_peer.rs)).
+- **Its claims about who owns a socket.** Before sending any bytes, the process tier's port proxy
+  proves from kernel evidence that the server socket belongs to the supervisor's tree. A shared
+  UID or matching port is never proof ([`agent/src/process_peer.rs`](../../agent/src/process_peer.rs)).
 - **Its private runtime state.** Process journals and agent signing keys live outside every data
   grant, snapshot and export ([`src/runtime/process/journal.rs`](../../src/runtime/process/journal.rs),
   [`src/manager/agent_keys.rs`](../../src/manager/agent_keys.rs)).
@@ -96,12 +99,16 @@ Never trusted from the sandbox side:
 ### Sandbox and network
 
 - **Egress.** `network: none` is the boundary on every tier. Hostname policy (`egress`) runs only
-  through gateways `hermitboxd` owns: a dedicated bridge and root firewall for containers
-  ([`src/runtime/docker/egress.rs`](../../src/runtime/docker/egress.rs)), eBPF redirects for process
-  sandboxes ([`src/runtime/process/network.rs`](../../src/runtime/process/network.rs)), guest rules
-  plus host gateways on the `vm` tier. Address rules (`egressAddresses`) are the process tier's,
-  with kernel policy. A tier or node that doesn't announce a policy refuses it by name; `gvisor`
-  and `wasm` refuse hostname egress ([tiers.md](tiers.md)).
+  through gateways `hermitboxd` owns:
+  - a dedicated bridge and root firewall for containers
+    ([`src/runtime/docker/egress.rs`](../../src/runtime/docker/egress.rs));
+  - eBPF redirects for process sandboxes
+    ([`src/runtime/process/network.rs`](../../src/runtime/process/network.rs));
+  - guest rules plus host gateways on the `vm` tier.
+
+  Address rules (`egressAddresses`) are the process tier's, with kernel policy. A tier or node that
+  doesn't announce a policy refuses it by name; `gvisor` and `wasm` refuse hostname egress
+  ([tiers.md](tiers.md)).
 - **Gateways** resolve once, refuse a name if any answer is non-public, an address of this host,
   or one the sandbox's rules refuse, and dial that resolution only
   ([`src/runtime/egress/gateway.rs`](../../src/runtime/egress/gateway.rs)).
@@ -121,7 +128,7 @@ a guest's own firewall.
 
 - **Mutual TLS.** The node API and every fleet link are TLS 1.3 only, with no 0-RTT and hybrid
   `X25519MLKEM768` as the sole key-exchange group ([`src/tls.rs`](../../src/tls.rs),
-  [`control/src/tls.ts`](../../control/src/tls.ts)); a client certificate must chain to
+  [`control/src/tls.ts`](../../control/src/tls.ts)). A client certificate must chain to
   the host's `client_ca`, carry `clientAuth` and name an allowed client
   ([`src/api/tls.rs`](../../src/api/tls.rs)). A node's key is made on the node and never sent
   ([`src/fleet/enroll.rs`](../../src/fleet/enroll.rs), [`src/fleet/identity.rs`](../../src/fleet/identity.rs)).
@@ -133,18 +140,22 @@ a guest's own firewall.
   [`control/src/registry.ts`](../../control/src/registry.ts)).
 - **Epochs and fencing.** Control raises a placement's epoch only by compare-and-set
   ([`control/src/ledger.ts`](../../control/src/ledger.ts)). Every mutating node verb checks it with
-  `check_epoch` ([`src/manager/error.rs`](../../src/manager/error.rs)): start, suspend, exec, export,
-  snapshot and restore need exactly the copy's epoch; stop, kill and delete accept it or newer;
-  a superseded copy refuses everything except stop, kill and delete. A fence stops a copy, keeps its data, and never
-  starts it again ([`src/manager/fence.rs`](../../src/manager/fence.rs)). A move fills the new copy
-  before it fences the old one ([`control/src/rehoming.ts`](../../control/src/rehoming.ts)), and the
-  edge closes connections from older epochs ([`edge/src/routes.ts`](../../edge/src/routes.ts)).
+  `check_epoch` ([`src/manager/error.rs`](../../src/manager/error.rs)):
+  - start, suspend, exec, export, snapshot and restore need exactly the copy's epoch;
+  - stop, kill and delete accept it or newer;
+  - a superseded copy refuses everything except stop, kill and delete.
+
+  A fence stops a copy, keeps its data, and never starts it again
+  ([`src/manager/fence.rs`](../../src/manager/fence.rs)). A move fills the new copy before it
+  fences the old one ([`control/src/rehoming.ts`](../../control/src/rehoming.ts)), and the edge
+  closes connections from older epochs ([`edge/src/routes.ts`](../../edge/src/routes.ts)).
 - **Execution lease.** A node restarts or resumes on its own only while its last heartbeat's lease
   lasts ([`src/manager/fleet.rs`](../../src/manager/fleet.rs), [`src/manager/restarts.rs`](../../src/manager/restarts.rs)).
   No timer declares a host lost: an operator confirms it after fencing it outside Hermitbox
-  ([operations.md](../guides/operate.md)). The opt-in object-store lease adds a watchdog that freezes (`cgroup.freeze`)
-  and kills a leased cgroup when its term ends, and control displaces a copy only after winning a
-  conditional fence in the store ([`src/store_lease/guard.rs`](../../src/store_lease/guard.rs),
+  ([operations.md](../guides/operate.md)). The opt-in object-store lease adds a watchdog that
+  freezes (`cgroup.freeze`) and kills a leased cgroup when its term ends. Control then displaces a
+  copy only after winning a conditional fence in the store
+  ([`src/store_lease/guard.rs`](../../src/store_lease/guard.rs),
   [`control/src/store-lease.ts`](../../control/src/store-lease.ts), [store-lease.md](store-lease.md)).
 - **Never trusted from control:** a request for weaker isolation than host policy, an image outside
   `allowed_images`, an unannounced field (refused with `422`), or an upgrade that fails the checks
@@ -157,8 +168,8 @@ a guest's own firewall.
 - **Edge to control** uses the private `/edge/v1` with a bearer edge token compared in constant
   time ([`control/src/edge-api.ts`](../../control/src/edge-api.ts)).
 - **Sandbox capabilities** are `pa1.` tokens the node signs with ML-DSA-65 (FIPS 204). They name
-  one sandbox, one epoch and a scope (`sandbox`, `routes` or `file`), live at most five minutes
-  with 30 seconds of clock skew ([`agent/src/auth.rs`](../../agent/src/auth.rs)), and the edge
+  one sandbox, one epoch and a scope (`sandbox`, `routes` or `file`). They live at most five
+  minutes, with 30 seconds of clock skew ([`agent/src/auth.rs`](../../agent/src/auth.rs)). The edge
   verifies them offline before any wake ([`edge/src/sandbox-token.ts`](../../edge/src/sandbox-token.ts),
   [`edge/src/sandbox-proxy.ts`](../../edge/src/sandbox-proxy.ts)). A route-only capability can list
   port assignments but can't run commands or read data; a file URL is one path and one method for
@@ -175,20 +186,24 @@ a guest's own firewall.
 
 ### Releases, joins and bundles
 
-- **Upgrades** ([`src/upgrade/trust.rs`](../../src/upgrade/trust.rs)). Before anything is downloaded,
-  a node checks that the offered version is `MAJOR.MINOR.PATCH` and no older than its own, and that
-  the offer carries an ML-DSA-65 signature (FIPS 204), by one of the public keys compiled in from
-  [`deploy/release-keys.pem`](../../deploy/release-keys.pem) (a release key and a recovery key), over
-  exactly `hermitboxd release`, the version and the lowercase sha256, one per line. It then keeps
-  the download only if its sha256 matches and it prints the offered version, and rolls back if it
-  doesn't reconcile and beat in time ([`src/upgrade.rs`](../../src/upgrade.rs)). Only a debug build
-  also takes the key `HERMITBOXD_TEST_RELEASE_KEY` names. A control plane or its fleet CA can pass
-  a signature on but can't make one.
+- **Upgrades** ([`src/upgrade/trust.rs`](../../src/upgrade/trust.rs)). Before anything is
+  downloaded, a node checks three things:
+  - the offered version is `MAJOR.MINOR.PATCH` and no older than its own;
+  - the offer carries an ML-DSA-65 signature (FIPS 204), by one of the public keys compiled in from
+    [`deploy/release-keys.pem`](../../deploy/release-keys.pem) (a release key and a recovery key);
+  - the signature covers exactly `hermitboxd release`, the version and the lowercase sha256, one
+    per line.
+
+  It then keeps the download only if its sha256 matches and it prints the offered version. It
+  rolls back if the new binary doesn't reconcile and beat in time
+  ([`src/upgrade.rs`](../../src/upgrade.rs)). Only a debug build also takes the key
+  `HERMITBOXD_TEST_RELEASE_KEY` names. A control plane or its fleet CA can pass a signature on but
+  can't make one.
 - **Joins and installs.** The CLI verifies the fleet bootstrap and the server asset manifest with
   the same compiled keys; the fleet CA authenticates transport only
   ([`cli/src/join-trust.ts`](../../cli/src/join-trust.ts), [`cli/src/bundle-trust.ts`](../../cli/src/bundle-trust.ts)).
   Preview builds carry a separate identity that can't replace production keys ([install.md](../get-started/install.md)).
-- **Pinned upstream.** The VM descriptor comes from the signed installation, never a workload, and
+- **Pinned upstream.** The VM descriptor comes from the signed installation, never a workload. It
   pins its bundle by size, SHA-256 and a per-file inventory checked before any program runs
   ([`src/runtime/vm/policy.rs`](../../src/runtime/vm/policy.rs), [`src/runtime/vm/bundle.rs`](../../src/runtime/vm/bundle.rs)).
   The agentOS distribution is checksum-pinned ([`src/config/wasm.rs`](../../src/config/wasm.rs)); gVisor
@@ -214,30 +229,31 @@ a guest's own firewall.
    can't remove a deployment requirement ([`control/src/public-model.ts`](../../control/src/public-model.ts)).
 2. **A requested isolation or capability is given or refused, never weakened in silence.** A named
    tier is never substituted, and a mutation is never retried on another tier
-   ([`src/runtime/router.rs`](../../src/runtime/router.rs), [`src/manager/tiers.rs`](../../src/manager/tiers.rs));
-   required features are checked on create and on an unchanged wake
-   ([`control/src/workload-capabilities.ts`](../../control/src/workload-capabilities.ts)); unannounced
-   guarantees read false ([`control/src/guarantees.ts`](../../control/src/guarantees.ts)).
+   ([`src/runtime/router.rs`](../../src/runtime/router.rs), [`src/manager/tiers.rs`](../../src/manager/tiers.rs)).
+   Required features are checked on create and on an unchanged wake
+   ([`control/src/workload-capabilities.ts`](../../control/src/workload-capabilities.ts)).
+   Unannounced guarantees read false ([`control/src/guarantees.ts`](../../control/src/guarantees.ts)).
 3. **No walk follows a link** out of a sandbox's data ([`src/tree.rs`](../../src/tree.rs)).
 4. **No secret value in a record, label, log, view or error.** Secret values have no `Debug` and
-   never enter the spec digest ([`src/protocol/spec.rs`](../../src/protocol/spec.rs)); control seals
-   them at rest ([`control/src/sealed-secrets.ts`](../../control/src/sealed-secrets.ts)); signing keys
-   stay out of records and responses ([`agent/src/auth.rs`](../../agent/src/auth.rs)).
+   never enter the spec digest ([`src/protocol/spec.rs`](../../src/protocol/spec.rs)). Control seals
+   them at rest ([`control/src/sealed-secrets.ts`](../../control/src/sealed-secrets.ts)). Signing
+   keys stay out of records and responses ([`agent/src/auth.rs`](../../agent/src/auth.rs)).
 5. **No listener on a public address unless it is meant to be.** An unauthenticated listener can
-   bind only loopback or a private address (`private_or_loopback` in [`src/config.rs`](../../src/config.rs));
-   workload ports are private; the edge's fronts are the intended public ones.
+   bind only loopback or a private address (`private_or_loopback` in [`src/config.rs`](../../src/config.rs)).
+   Workload ports are private; the edge's fronts are the intended public ones.
 6. **Certificate checks are never loosened.** mTLS stays TLS 1.3 with client certificates, and no
    HTTPS call turns off certificate or hostname verification. The one unverified fetch, the fleet
    CA at join, is checked against the token's hash before anything uses it.
 7. **A mutating verb checks the epoch** through `check_epoch`.
 8. **A restore never touches current data before it is whole.**
-9. **A snapshot's deletion never drops the only copy.** Rest uploads before it releases local data
-   and keeps it if the upload fails ([`control/src/sandboxes.ts`](../../control/src/sandboxes.ts)); a
-   node's local snapshots upload before its copy is deleted ([`control/src/transfers.ts`](../../control/src/transfers.ts));
-   a template's snapshot can't be deleted while a version uses it.
+9. **A snapshot's deletion never drops the only copy.** Rest uploads before it releases local data,
+   and keeps it if the upload fails ([`control/src/sandboxes.ts`](../../control/src/sandboxes.ts)).
+   A node's local snapshots upload before its copy is deleted
+   ([`control/src/transfers.ts`](../../control/src/transfers.ts)). A template's snapshot can't be
+   deleted while a version uses it.
 10. **Verbs that aren't safe to repeat aren't retried.** Node verbs are idempotent and exec takes an
-    `Idempotency-Key` ([`src/manager/exec.rs`](../../src/manager/exec.rs)); an exec with an uncertain
-    outcome is never replayed ([`control/src/operations.ts`](../../control/src/operations.ts)); a
+    `Idempotency-Key` ([`src/manager/exec.rs`](../../src/manager/exec.rs)). An exec with an uncertain
+    outcome is never replayed ([`control/src/operations.ts`](../../control/src/operations.ts)). A
     container start whose answer timed out is inspected, never repeated ([tiers.md](tiers.md)).
 11. **Copyleft code is never linked.** `deny.toml` admits permissive licences; GPL and LGPL programs
     run as separate executables; every licence is in [decisions.md](../decisions.md) before use.
@@ -263,19 +279,23 @@ a guest's own firewall.
   Without it, failover waits for an operator's confirmed fence.
 - **A compromised fleet CA** cuts nodes off until each re-enrolls; dual CA trust isn't implemented.
 - **The edge sees agent and exposed-port traffic in clear,** since it terminates that TLS.
-- **Not post-quantum today:** release, bundle, join, sandbox capability and fleet CA, node and
-  client certificates are ML-DSA-65 (FIPS 204), and every fleet and node TLS 1.3 link requires
-  hybrid `X25519MLKEM768` and `ML-DSA-65` alone ([`src/tls.rs`](../../src/tls.rs),
-  [`control/src/tls.ts`](../../control/src/tls.ts), [`control/src/ca.ts`](../../control/src/ca.ts)),
-  while public HTTPS fronts ([`edge/src/sandbox-proxy.ts`](../../edge/src/sandbox-proxy.ts),
-  [`cli/src/up-acme-config.ts`](../../cli/src/up-acme-config.ts)) allow `P-384` as a classical
-  fallback for older clients and outbound clients to third-party hosts keep legacy TLS 1.3 curves
-  behind `X25519MLKEM768` and `P-384` for external registries that negotiate neither, and sandbox
-  SSH requires hybrid post-quantum key exchange (`mlkem768x25519-sha256` on OpenSSH 9.9+ or
-  `sntrup761x25519-sha512@openssh.com` on OpenSSH 9.0–9.8, refusing classical-only KEX). Public
-  WebPKI certificates (ECDSA P-384 via ACME until public CAs and browsers support ML-DSA) and SSH
-  host and user keys (ECDSA P-384, [`agent/src/tools/ssh.rs`](../../agent/src/tools/ssh.rs), until
-  OpenSSH supports ML-DSA keys) are classical today.
+- **Not post-quantum today:**
+  - public WebPKI certificates: ECDSA P-384 via ACME, until public CAs and browsers support ML-DSA;
+  - SSH host and user keys: ECDSA P-384 ([`agent/src/tools/ssh.rs`](../../agent/src/tools/ssh.rs)),
+    until OpenSSH supports ML-DSA keys;
+  - public HTTPS fronts ([`edge/src/sandbox-proxy.ts`](../../edge/src/sandbox-proxy.ts),
+    [`cli/src/up-acme-config.ts`](../../cli/src/up-acme-config.ts)) allow `P-384` as a classical
+    fallback for older clients;
+  - outbound clients to third-party hosts keep legacy TLS 1.3 curves behind `X25519MLKEM768` and
+    `P-384`, for external registries that negotiate neither.
+
+  These are post-quantum: release, bundle, join, sandbox capability and fleet CA, node and client
+  certificates are ML-DSA-65 (FIPS 204). Every fleet and node TLS 1.3 link requires hybrid
+  `X25519MLKEM768` and `ML-DSA-65` alone ([`src/tls.rs`](../../src/tls.rs),
+  [`control/src/tls.ts`](../../control/src/tls.ts), [`control/src/ca.ts`](../../control/src/ca.ts)).
+  Sandbox SSH requires hybrid post-quantum key exchange and refuses classical-only KEX:
+  `mlkem768x25519-sha256` on OpenSSH 9.9+, or `sntrup761x25519-sha512@openssh.com` on OpenSSH
+  9.0–9.8.
 
 ## Report a vulnerability
 

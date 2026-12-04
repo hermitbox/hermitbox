@@ -1,20 +1,20 @@
 ---
 title: CLI
-description: Every command, option and environment variable of the Hermitbox CLI.
+description: Every command, option and environment variable of the hermitbox CLI, which runs sandboxes, connects agents and installs Hermitbox on your hosts.
 ---
 
 # CLI
 
-`hermitbox` runs sandboxes, connects agents, and installs and operates Hermitbox on your hosts. The
-installer puts it at `~/.local/bin/hermitbox` for the user preset and at `/usr/local/bin/hermitbox`
-when it runs as root.
+With `hermitbox` you run a command in a fresh sandbox, open a shell or start a coding agent in one,
+and install and run Hermitbox on your hosts. The installer puts it at `~/.local/bin/hermitbox` for
+the user preset, and at `/usr/local/bin/hermitbox` when it runs as root.
 
 ```txt
 hermitbox <command> [options]
 ```
 
-To install it and run a first command, see [Connect the CLI](../get-started/cli.md). The HTTP API
-behind each command is in the [public API reference](api.md), which also summarizes the
+[Connect the CLI](../get-started/cli.md) installs it and runs a first command. The HTTP
+API behind each command is in the [public API reference](api.md), which also summarizes the
 [CLI subcommands](api.md#cli-subcommands).
 
 ## Conventions
@@ -172,8 +172,9 @@ echo hello | hermitbox sandbox exec "$SANDBOX_ID" --stdin -- cat
 
 ### Lifecycle verbs
 
-Change whether a sandbox runs, and how long it lives. Each prints the sandbox's record, but `rm`,
-which prints `{"existed": true}`, or `{"existed": false}` when the sandbox was already gone.
+Change whether a sandbox runs, and how long it lives. Each verb prints the sandbox's record,
+except `rm`: it prints `{"existed": true}`, or `{"existed": false}` when the sandbox was already
+gone.
 
 ```txt
 hermitbox sandbox <start|stop|sleep|wake|rest> <sandbox-id>
@@ -383,8 +384,8 @@ hermitbox sandbox expose "$SANDBOX_ID" 8000
 
 ### Logs and measurements
 
-Read what a sandbox did, without waking it. On a sandbox that isn't running, `logs` prints what
-it logged and ends, with `--follow` too.
+Read what a sandbox did, without waking it. On a sandbox that isn't running, `logs` prints what it
+logged and ends, even with `--follow`.
 
 ```txt
 hermitbox sandbox logs <sandbox-id> [--follow] [--since <time>] [--tail <count>]
@@ -430,8 +431,9 @@ hermitbox create --list
 | `--list` | List the agents Hermitbox knows |
 
 Hermitbox tries `vm`, then `gvisor`, `container` and `process`, and uses the first tier a host can
-place. With `--env` it skips `vm`, because VM memory snapshots could keep the values. The sandbox
-sleeps after 15 minutes idle. Hermitbox prints the `connect` command to reattach.
+place. With `--env` it skips `vm`, because a VM's memory snapshot could keep the values. The
+sandbox sleeps after 15 minutes idle, and Hermitbox prints the `connect` command that reattaches
+you.
 
 ```sh
 hermitbox create --list
@@ -552,7 +554,7 @@ hermitbox webhook create https://hooks.example.com/hermitbox --kinds created,run
 Install or start Hermitbox on this host, with the preset the host fits.
 
 ```txt
-hermitbox up [--preset <preset>] [--check]
+hermitbox up [--preset <preset>] [--check] [--from-dir <directory>]
 hermitbox up --preset server [--domain <domain>] [--image [<image>]] [--allow-image <prefix>]
 ```
 
@@ -565,7 +567,7 @@ hermitbox up --preset server [--domain <domain>] [--image [<image>]] [--allow-im
 | `--allow-image <prefix>` | The default allowlist | An image prefix or digest the server's node accepts. Repeat for more. |
 | `--from-dir <directory>` | Download | Install from release assets in this directory |
 
-An ordinary user gets `user`. Root gets `container` inside a container and `server` on a systemd
+An ordinary user gets `user`. Root gets `container` inside a container, and `server` on a systemd
 host. The `node` preset joins a fleet with `HERMITBOX_JOIN_TOKEN`, allowing the images in
 `HERMITBOX_NODE_ALLOW_IMAGES`. See [install](../get-started/install.md) and
 [operate](../guides/operate.md).
