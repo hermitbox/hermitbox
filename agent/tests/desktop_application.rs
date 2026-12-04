@@ -190,7 +190,7 @@ fn neighbour(input: &Input) {
 #[test]
 #[ignore = "closed subprocess entry for hosted desktop acceptance"]
 fn desktop_application_worker() {
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    hermitbox_agent::tls::install_default();
     let input: Input = serde_json::from_str(&std::env::var(INPUT).unwrap()).unwrap();
     if input.neighbour {
         neighbour(&input)

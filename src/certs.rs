@@ -13,10 +13,14 @@ use std::net::IpAddr;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
+use ml_dsa::pkcs8::DecodePrivateKey;
+use ml_dsa::{Keypair as _, MlDsa65, Signer as _, SigningKey as MlDsaSigningKey};
 use rcgen::{
     BasicConstraints, CertificateParams, DistinguishedName, DnType, ExtendedKeyUsagePurpose, IsCa,
-    Issuer, KeyPair, KeyUsagePurpose, SanType,
+    Issuer, KeyPair, KeyUsagePurpose, PublicKeyData, SanType, SignatureAlgorithm, SigningKey,
 };
+use rustls_pki_types::PrivateKeyDer;
+use rustls_pki_types::pem::PemObject;
 use time::{Duration, OffsetDateTime};
 
 pub struct DevCerts {
@@ -37,6 +41,66 @@ fn write(path: &Path, contents: &str, mode: u32) -> std::io::Result<()> {
     file.write_all(contents.as_bytes())
 }
 
+/// Fleet CA, node, client and dev-certs key and signature algorithm: ML-DSA-65 (FIPS 204).
+pub const FLEET_KEY_ALGORITHM: &SignatureAlgorithm = &rcgen::PKCS_ML_DSA_65;
+
+/// An ML-DSA-65 private key that round-trips through RFC 9881 PKCS#8 PEM and signs CSRs.
+///
+/// `rcgen 0.14` generates ML-DSA-65 keys but omits ML-DSA from `KeyPair::from_pem`, so reloading a
+/// persisted enrollment key parses PKCS#8 with `ml-dsa` and refuses any other algorithm.
+pub struct FleetKey {
+    signing: MlDsaSigningKey<MlDsa65>,
+    public_key: Vec<u8>,
+    pem: String,
+}
+
+impl FleetKey {
+    pub fn generate() -> Result<Self, String> {
+        let key = KeyPair::generate_for(FLEET_KEY_ALGORITHM).map_err(|e| e.to_string())?;
+        Self::from_pem(&key.serialize_pem())
+    }
+
+    pub fn from_pem(pem: &str) -> Result<Self, String> {
+        let der = PrivateKeyDer::from_pem_slice(pem.as_bytes())
+            .map_err(|e| format!("not a PEM private key: {e}"))?;
+        let PrivateKeyDer::Pkcs8(pkcs8) = der else {
+            return Err("key is not ML-DSA-65 PKCS#8".into());
+        };
+        let signing = MlDsaSigningKey::<MlDsa65>::from_pkcs8_der(pkcs8.secret_pkcs8_der())
+            .map_err(|e| format!("key is not ML-DSA-65: {e}"))?;
+        let public_key = signing.verifying_key().encode().to_vec();
+        Ok(Self {
+            signing,
+            public_key,
+            pem: pem.to_owned(),
+        })
+    }
+
+    pub fn serialize_pem(&self) -> &str {
+        &self.pem
+    }
+
+    pub fn public_key_raw(&self) -> &[u8] {
+        &self.public_key
+    }
+}
+
+impl PublicKeyData for FleetKey {
+    fn der_bytes(&self) -> &[u8] {
+        &self.public_key
+    }
+
+    fn algorithm(&self) -> &'static SignatureAlgorithm {
+        FLEET_KEY_ALGORITHM
+    }
+}
+
+impl SigningKey for FleetKey {
+    fn sign(&self, msg: &[u8]) -> Result<Vec<u8>, rcgen::Error> {
+        Ok(self.signing.sign(msg).encode().to_vec())
+    }
+}
+
 /// How far before now a certificate is valid from, so a peer whose clock runs a little behind
 /// accepts it.
 const BACKDATE: Duration = Duration::minutes(5);
@@ -49,7 +113,7 @@ pub struct Authority {
 }
 
 pub fn authority(name: &str) -> anyhow::Result<Authority> {
-    let key = KeyPair::generate()?;
+    let key = KeyPair::generate_for(FLEET_KEY_ALGORITHM)?;
     let mut params = CertificateParams::new(Vec::<String>::new())?;
     params.is_ca = IsCa::Ca(BasicConstraints::Constrained(0));
     params.key_usages = vec![
@@ -85,7 +149,7 @@ pub fn leaf(
     ips: &[IpAddr],
     role: Role,
 ) -> anyhow::Result<(String, String)> {
-    let key = KeyPair::generate()?;
+    let key = KeyPair::generate_for(FLEET_KEY_ALGORITHM)?;
     let mut params = CertificateParams::new(dns.to_vec())?;
     for ip in ips {
         params.subject_alt_names.push(SanType::IpAddress(*ip));
@@ -139,4 +203,35 @@ pub fn generate(
     write(&paths.client_cert, &client_cert, 0o644)?;
     write(&paths.client_key, &client_key, 0o600)?;
     Ok(paths)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fleet_key_round_trips_ml_dsa_65_and_refuses_other_algorithms() {
+        let generated = FleetKey::generate().expect("generate ML-DSA-65 fleet key");
+        let reloaded = FleetKey::from_pem(generated.serialize_pem()).expect("reload ML-DSA-65 key");
+        assert_eq!(reloaded.public_key_raw(), generated.public_key_raw());
+        let csr = CertificateParams::new(Vec::<String>::new())
+            .unwrap()
+            .serialize_request(&reloaded)
+            .expect("sign ML-DSA-65 CSR");
+        assert!(csr.pem().unwrap().contains("BEGIN CERTIFICATE REQUEST"));
+
+        for alg in [
+            &rcgen::PKCS_ECDSA_P256_SHA256,
+            &rcgen::PKCS_ECDSA_P384_SHA384,
+            &rcgen::PKCS_ED25519,
+            &rcgen::PKCS_ML_DSA_44,
+            &rcgen::PKCS_ML_DSA_87,
+        ] {
+            let other = KeyPair::generate_for(alg).unwrap();
+            assert!(
+                FleetKey::from_pem(&other.serialize_pem()).is_err(),
+                "FleetKey::from_pem must refuse {alg:?}"
+            );
+        }
+    }
 }

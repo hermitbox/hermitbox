@@ -118,11 +118,18 @@ ran there, never that they passed on a machine where they didn't run.
 ## Releases
 
 - A release is a pull request that raises `version` in `Cargo.toml`, and nothing else does.
-  `release.yml` tags and publishes it once CI passes on that commit of `main`. Never push a tag by hand.
+  `release.yml` tags and publishes it once CI passes on that commit of `main` and `main` has a
+  recent green full `Nightly` run (`scripts/check-release-nightly.py`). A manual `workflow_dispatch`
+  of `release.yml` with `urgent: true` is the only way to skip the Nightly check; it records that
+  in the run summary and release notes while keeping every other release check. Never push a tag by
+  hand.
 - It raises every version field `scripts/version-only.py` lists (the manifests, both lockfiles'
   `hermitboxd` and `hermitbox-agent`, the agent's OpenAPI document, the generated `release.ts`, the
   Action's pin and the image tags) and changes nothing else, so its proof and its push to main run
   the short set (CI, below). A field left behind, or any other edit, runs everything.
+- `release.yml` builds `x86_64` and `aarch64` in parallel, reusing thin-LTO Docker layers from
+  GHCR (`buildcache-release-*`) and content-addressed `process-tools` and `vm-artifacts` outputs
+  from `cache.hbx.sh` (R2).
 - The control service, the edge, the CLI and the SDKs release with the daemon, from the same tag.
 
 ## CI
@@ -136,45 +143,61 @@ too, the release included.
   decision. A change that adds more than a minute to CI says so in the pull request.
 - **A failure outside the code is still a failure.** A registry's rate limit or an outage gets a
   fix (a mirror, a retry), not a rerun until it passes.
-- **Main is the proof.** A pull request merges once its own checks pass: its title, and the
-  suites its files reach (below). The four workflows (CI, Any host, Rootless engines and VM
-  experiments) then run in full on main; pushes to main run everything but a version alone
-  (below). A red run on main is fixed first: nothing else lands until main is green again, and a
-  release waits for it. Main's ruleset requires only the title check. Worker branch names start
-  with `k` followed by a digit or with `codex/`, ignoring case. A push to one runs CI's quick jobs,
-  and Any host, VM experiments and Rootless engines skip every job. A push to any other branch
-  but main runs no CI: its pull request tests it. CI checks only the title and
-  body on a worker pull request from this repository, and uses full scope for fork pull requests.
-  Anyone who wants an answer before merging can still dispatch the four on a branch
-  (`gh workflow run <file> --ref <branch>`): each runs what the branch's changes reach (below),
-  and when the last of them finishes, `proof.yml` posts the `proof` status on that commit.
-- **A quick push, a proof or a pull request runs the suites its files reach**: a worker branch's
-  files are those it changed since it left main, a pull request's those it changes against its
-  base. `scripts/changed-suites.sh` decides, through `.github/actions/changed-suites`, for CI and
-  for a proof's Any host, VM experiments and Rootless engines; their pull requests keep their own
-  `changes` filters. A proof's CI runs acceptance and the gvisor tier only when the change reaches
-  them, and Any host, VM experiments and Rootless engines skip every job but `changes` when it
-  doesn't reach theirs: a docs-only proof runs CI's checks and workspaces alone, a TypeScript one
-  adds acceptance and Any host (the CLI and the bundle compile control and the SDK), and a Rust one
-  runs CI's Rust suites, acceptance, Any host and Rootless engines, and VM experiments only for the
-  VM runtime's files. A CI job outside them
-  still runs and passes with that suite's steps skipped, so the aggregate never sees it missing.
-  A file nobody named there reaches everything. Other dispatches, the schedule and pushes to main
-  run everything, but for a version alone.
+- **Main is the proof.** A pull request merges once its own checks pass: its title, and the quick
+  checks for the files it changes. Same-repository pull requests skip Acceptance, VM experiments
+  and Rootless engines (main proves them); fork pull requests keep full scope. Closing or merging
+  a pull request cancels its in-flight runs. Main's ruleset requires only the title check. Worker
+  branch names start with `k` followed by a digit or with `codex/`, ignoring case. A push to one
+  runs CI's quick jobs, and Any host, VM experiments and Rootless engines skip every job. A push to
+  any other branch but main runs no CI: its pull request tests it. Anyone who wants an answer before
+  merging can dispatch the four proving workflows on a branch (`gh workflow run <file> --ref <branch>`):
+  each runs what the branch's changes reach, and when the last finishes, `proof.yml` posts `proof`.
+  A red run on main is fixed first: nothing else lands until main is green again, and a release
+  waits for it.
+- **Per-change runs narrow to what changed, against each suite's last green main commit**:
+  `scripts/changed-suites.sh` decides through `.github/actions/changed-suites` for pull requests,
+  worker pushes, proofs, and ordinary pushes to `main`. On `main`, `scripts/changed-suites-base.py`
+  finds each workflow's last green `main` push ancestor of `HEAD^1`, so intermediate cancelled or
+  failed pushes can never leave a gap. A file nobody named reaches every suite. Pure docs/site
+  changes (`docs_only`) run CI's checks and docs/site validation without Rust or Docker builds;
+  TypeScript/CLI/stack changes skip Rust, VM and engines; Rust changes skip workspaces and run VM
+  experiments only for VM files. Non-release CI compiles Rust with `cargo-nextest`, `mold`, and
+  `CARGO_PROFILE_RELEASE_LTO=false` / `CODEGEN_UNITS=16`; releases keep thin LTO and 1 codegen unit.
+- **Nightly proves the full matrix, and releases require it**: `.github/workflows/nightly.yml`
+  runs daily (and on dispatch) across all four workflows with `full_matrix: true` — all 30 stack
+  templates, all 19 coding agents (sharded across 4 files), gVisor, cloud-init, all 13 Linux
+  distributions, 30 native/VM startup samples per cohort, 30/60 VM spike boots, and both rootless
+  engines — while also warming GHCR's thin-LTO release caches and R2's content-addressed build
+  cache. On ordinary per-change `main` pushes, Acceptance runs core Hermitbox E2E plus 4
+  representative stack families (and any stack or coding-agent suite whose files changed), parallelized
+  acceptance builds (`build`, `build-daemon`, `build-templates`) and split consumer jobs (`tiers-wasm`,
+  `tiers-nodes`, `hosting`, `integrations`), Any host runs representative distros plus expanded
+  server-preset checks with 1 startup sample per cohort (full 13 distros when installer or process-tools
+  files change), and gVisor runs when gVisor files change.
 - **A change that only raises the version runs a short set**, as a proof and as a push to main:
-  `scripts/version-only.py` decides from its content, against the same base, and the action passes
-  `release` to `changed-suites.sh`. CI runs its checks and workspaces (the CLI's build,
-  `release:check`, `openapi:check`, `docs:check`), the VM image helper's `--locked` build, the schema
-  checks (`protocol::schema` and the agent's) and Acceptance's build alone, which checks the version
-  the image's programs say; Any host builds the host bundle and skips its acceptance and arm64; VM
-  experiments and Rootless engines skip. Main takes it only when the parent's newest push runs of
+  `scripts/version-only.py` decides from its content, against `HEAD^1`, and the action passes
+  `release` to `changed-suites.sh`. CI runs its checks and workspaces, the VM image helper's
+  `--locked` build, the schema checks, and Acceptance's thin-LTO build alone (verifying the version
+  the image's programs say and populating `:buildcache-release-amd64`); Any host builds the host
+  bundle and refreshes `process-tools` and `vm-artifacts` in R2 while skipping acceptance and arm64;
+  VM experiments and Rootless engines skip. Main takes it only when the parent's newest push runs of
   all four workflows succeeded, and otherwise runs everything.
-- **On main a newer push replaces the older push's runs** in Any host, VM experiments and Rootless
-  engines. CI's runs on main are never cancelled (a newer one waits, and only the newest waiting run
-  is kept), because `release.yml` publishes only after CI passes on the release commit. Main's
-  schedule and dispatches keep a group apart from its pushes.
-- **Rust jobs compile through sccache** (`.github/actions/rust-build-cache`), from the cache the
-  same job left on main's newest push. Only main's pushes publish one.
+- **On main a newer push replaces an older non-release push** across CI, Any host, VM experiments,
+  Rootless engines and CodeQL. After `changes` compares `Cargo.toml` against `HEAD^1`, a release
+  commit (raising the workspace version) gets its own per-SHA job concurrency group with
+  `cancel-in-progress: false` so a later push can never cancel it and `release.yml` always publishes.
+  Schedule, dispatches and `Nightly` keep distinct literal-prefix groups apart from pushes.
+- **Caches live on Cloudflare R2 and GHCR, off GitHub's 10 GB cache**: Rust jobs compile through
+  `sccache` (`.github/actions/rust-build-cache`) over WebDAV at `https://cache.hbx.sh/sccache/hermitbox`,
+  while CI Acceptance, Any host, and Release share content-addressed `process-tools`,
+  `process-tools-sources`, `vm-artifacts`, `vm-upstream`, `debug-daemon`, and `template-images`
+  outputs through `scripts/build-artifact-cache.py` at `https://cache.hbx.sh/builds/`. Bundle,
+  intermediate, and template keys exclude or normalize version fields so version-only releases reuse
+  them verbatim and stamp immutable versioned URLs (`stamp-archive`) at release time. Trusted `main`
+  runs exchange a GitHub OIDC token at `/token` for a short-lived write session; pull requests and
+  forks are read-only. Docker builds use BuildKit registry caches in GHCR
+  (`ghcr.io/hermitbox/hermitboxd:buildcache-*`), with `Dockerfile`'s `deps-manifests` stage
+  normalizing workspace versions to `0.0.0` so version bumps keep the compiled dependency layer.
 
 ## Agents finish what they open
 

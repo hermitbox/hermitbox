@@ -81,7 +81,7 @@ pub async fn ensure_identity(
         .pem()
         .context("encoding the certificate request")?;
     let roots = load_certs(&fleet.ca).context("the fleet CA certificate")?;
-    let tls = client::tls_config(roots.clone(), None, true).context("TLS to the control plane")?;
+    let tls = client::tls_config(roots.clone(), None).context("TLS to the control plane")?;
     let url = format!("{}{FLEET_API}/enroll", fleet.url.trim_end_matches('/'));
     let request = EnrollRequest {
         token,
@@ -145,7 +145,7 @@ pub async fn ensure_identity(
     let identity = Identity::save(
         &config.state_dir,
         file,
-        &key.serialize_pem(),
+        key.serialize_pem(),
         &response.server_cert_pem,
         &response.client_cert_pem,
         &response.ca_pem,

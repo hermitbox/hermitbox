@@ -227,7 +227,7 @@ test('the release build stages the coding agent image and portable runtime manif
   )
   const stage = dockerfile
     .split(/^FROM .* AS javascript$/m)[1]
-    ?.split(/^RUN bun install/m)[0]
+    ?.split(/^RUN bun run release:build/m)[0]
   if (!stage) throw new Error('Missing release JavaScript build stage')
   const copies = [...stage.matchAll(/^COPY (.+)$/gm)].flatMap(([, args]) => {
     const inputs = (args ?? '').trim().split(/\s+/)

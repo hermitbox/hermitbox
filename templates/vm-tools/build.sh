@@ -76,9 +76,17 @@ case "${1:?Name one VM build phase}" in
     "$hermitbox_go" test -mod=readonly ./...
     "$hermitbox_go" mod verify
     ;;
+  cross)
+    if [ ! -d "$RUNNER_TEMP/vm-cross/sysroot" ]; then
+      python3 templates/vm-tools/cross.py --root "$RUNNER_TEMP/vm-cross" \
+        --cache "$RUNNER_TEMP/vm-archives" | tee "$RUNNER_TEMP/vm-cross.log"
+    fi
+    ;;
   bootstrap)
-    python3 templates/vm-tools/cross.py --root "$RUNNER_TEMP/vm-cross" \
-      --cache "$RUNNER_TEMP/vm-archives" | tee "$RUNNER_TEMP/vm-cross.log"
+    if [ ! -d "$RUNNER_TEMP/vm-cross/sysroot" ]; then
+      python3 templates/vm-tools/cross.py --root "$RUNNER_TEMP/vm-cross" \
+        --cache "$RUNNER_TEMP/vm-archives" | tee "$RUNNER_TEMP/vm-cross.log"
+    fi
     rustup target add x86_64-unknown-linux-musl
     export CC_x86_64_unknown_linux_musl=cc
     export CFLAGS_x86_64_unknown_linux_musl="--sysroot=$RUNNER_TEMP/vm-cross/sysroot"

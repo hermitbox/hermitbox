@@ -5,7 +5,6 @@ use super::journal::error;
 use super::*;
 use base64::{Engine, engine::general_purpose::STANDARD};
 use hermitbox_agent::auth::{Claims, Scope, SigningKey};
-const MAX_SCOPE_RESPONSE_BYTES: usize = 4096;
 
 impl ProcessRuntime {
     async fn raw(
@@ -77,7 +76,7 @@ impl ProcessRuntime {
             crate::http_client::read_body(
                 response,
                 if nonce.is_some() {
-                    MAX_SCOPE_RESPONSE_BYTES
+                    hermitbox_agent::process_observation::MAX_RESPONSE_BYTES
                 } else {
                     hermitbox_agent::contract::MAX_REQUEST_BYTES * 2
                 },
@@ -270,5 +269,95 @@ impl ProcessRuntime {
             .and_then(serde_json::Value::as_bool)
             .unwrap_or(false);
         Ok(result)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use hermitbox_agent::paths::DataDir;
+    use hermitbox_agent::ports::Ports;
+    use hermitbox_agent::process::Processes;
+    use hermitbox_agent::server::{Agent, files_router, now};
+
+    #[tokio::test]
+    async fn scope_response_limit_accepts_ml_dsa_process_observation() {
+        let dir = tempfile::tempdir().unwrap();
+        let (key, _) = SigningKey::generate().unwrap();
+        let public_key = key.public_key();
+        let token = key
+            .sign(&Claims {
+                sandbox: "sandbox-scope".into(),
+                epoch: 3,
+                issued_at: now(),
+                expires_at: now() + hermitbox_agent::auth::TOKEN_LIFETIME_SECONDS,
+                scope: Scope::Sandbox,
+                max_ports: 1,
+                max_exec_seconds: None,
+                file: None,
+            })
+            .unwrap();
+        let agent = Arc::new(Agent {
+            vm_resources: false,
+            file_tasks: Default::default(),
+            shells: Default::default(),
+            logs: Arc::new(hermitbox_agent::logbook::Logbook::open(dir.path()).unwrap()),
+            telemetry: Arc::default(),
+            sandbox: "sandbox-scope".into(),
+            epoch: 3,
+            public_key,
+            forked: Default::default(),
+            retirement_nonce: Default::default(),
+            key,
+            data: DataDir::open(dir.path()).unwrap(),
+            processes: Processes::new(dir.path().into(), "HERMITBOX_AGENT_SECRET_test".into()),
+            ports: Ports::bind("sandbox-scope".into(), "example.test".into(), 0)
+                .await
+                .unwrap(),
+        });
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let _ = axum::serve(listener, files_router(agent)).await;
+        });
+
+        let nonce = uuid::Uuid::new_v4().to_string();
+        let headers = vec![
+            ("authorization", format!("Bearer {token}")),
+            (
+                hermitbox_agent::process_observation::NONCE_HEADER,
+                nonce.clone(),
+            ),
+        ];
+        let response = crate::http_client::send(
+            hyper::Method::GET,
+            &format!("http://{addr}/_hermitbox/health"),
+            &headers,
+            crate::http_client::empty(),
+            None,
+            Duration::from_secs(5),
+        )
+        .await
+        .unwrap();
+        assert_eq!(response.status(), hyper::StatusCode::OK);
+        let read = crate::http_client::read_body(
+            response,
+            hermitbox_agent::process_observation::MAX_RESPONSE_BYTES,
+        )
+        .await
+        .unwrap();
+        server.abort();
+
+        assert!(
+            read.len() > 4096
+                && read.len() <= hermitbox_agent::process_observation::MAX_RESPONSE_BYTES
+        );
+        let parsed: serde_json::Value = serde_json::from_slice(&read).unwrap();
+        let decoded: hermitbox_agent::process_observation::Proof =
+            serde_json::from_value(parsed["processObservation"].clone()).unwrap();
+        assert_eq!(decoded.observation.nonce, nonce);
+        assert_eq!(decoded.observation.sandbox, "sandbox-scope");
+        assert_eq!(decoded.observation.epoch, 3);
+        assert_eq!(decoded.observation.pid, std::process::id());
     }
 }

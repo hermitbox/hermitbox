@@ -13,9 +13,9 @@ class Peer:
         if path.endswith('/token'):value={'url':'http://agent.test','token':'scoped','expiresAt':time.time()+300,'epoch':1}
         elif path.endswith('/health'):value={'toolsVersion':TOOL_DEFAULTS['version']}
         elif path.endswith('/screenshot'):return httpx.Response(HTTPStatus.OK,content=PNG,headers={'content-type':'image/png'})
-        elif path=='/_hermitbox/ssh':value={'id':'a','key':'PRIVATE-ONCE','hostKey':'ssh-ed25519 public','port':1234,'slot':2,'user':'hermitbox','expiresAt':123,'running':True,'webSocket':True}
+        elif path=='/_hermitbox/ssh':value={'id':'a','key':'PRIVATE-ONCE','hostKey':'ecdsa-sha2-nistp384 public','port':1234,'slot':2,'user':'hermitbox','expiresAt':123,'running':True,'webSocket':True}
         elif path=='/v1/sandboxes/one/ssh':
-            value={'revoked':True} if request.method=='DELETE' else {'id':'a','host':'one.test','port':22000,'transport':'tcp','user':'hermitbox','hostKey':'ssh-ed25519 public','expiresAt':123}
+            value={'revoked':True} if request.method=='DELETE' else {'id':'a','host':'one.test','port':22000,'transport':'tcp','user':'hermitbox','hostKey':'ecdsa-sha2-nistp384 public','expiresAt':123}
             if not self.ssh_transport:value.pop('transport',None)
         elif path=='/_hermitbox/mounts':value={'mounts':[{'bucket':'s3://test','path':'/mnt/data','state':'mounted','backend':'rclone','readOnly':False}]}
         elif path.startswith('/_hermitbox/'):value={'url':'http://preview.test','expiresAt':123}

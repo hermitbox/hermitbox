@@ -77,7 +77,7 @@ async fn retired(directory: &Path, lease: &Path, ports: (u16, u16, u16)) {
 #[tokio::test]
 #[ignore = "requires the staged actual launcher and maintained packet helper"]
 async fn actual_helper_and_gateways_retire_after_cancelled_stop_and_drop() {
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    crate::tls::install_outbound_provider();
     let root = tempfile::tempdir().unwrap();
     let (launcher, program) = inputs(root.path());
     let (boots, lease) = layout(root.path());

@@ -1,11 +1,13 @@
-name: Rust build cache, kept
+name: Rust build cache, stats
 description: >-
-  Report what ./.github/actions/rust-build-cache served this job and, on a push to main alone,
-  leave the cache for later runs of the same job on every branch.
+  Report what ./.github/actions/rust-build-cache served this job and stop the sccache daemon.
+  Trusted main runs stream cache writes directly to R2 during compilation, so no artifact upload
+  is needed.
 inputs:
   name:
     description: The name this job gave ./.github/actions/rust-build-cache
-    required: true
+    required: false
+    default: rust
 runs:
   using: composite
   steps:
@@ -19,20 +21,3 @@ runs:
           "Rust build cache: \(.compile_requests) compilations asked, \([.cache_hits.counts[]] | add // 0) hit, \([.cache_misses.counts[]] | add // 0) missed"' \
           | tee -a "$GITHUB_STEP_SUMMARY" || true
         sccache --stop-server > /dev/null 2>&1 || true
-        if [ -n "${SCCACHE_DIR:-}" ]; then du -sh "$SCCACHE_DIR"; fi
-    # Only main's own pushes publish a cache; branches, pull requests and dispatches only read
-    # one, so nothing a branch compiles reaches another branch's build.
-    - name: Leave the cache for later runs
-      if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && env.RUSTC_WRAPPER == 'sccache' }}
-      # A cache that isn't kept costs the next run time, never this run its result.
-      continue-on-error: true
-      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-      with:
-        name: rust-build-cache-${{ inputs.name }}
-        path: ${{ runner.temp }}/rust-build-cache
-        # sccache stores its entries compressed already.
-        compression-level: 0
-        retention-days: 14
-        if-no-files-found: ignore
-        # A rerun of the job replaces its own cache.
-        overwrite: true

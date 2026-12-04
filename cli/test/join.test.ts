@@ -21,6 +21,7 @@ import {
   joinBootstrapScript,
 } from '../../control/src/join-bootstrap.ts'
 import { joinCommand, joinToken } from '../../control/src/join-token.ts'
+import { FLEET_TLS, TLS13_ONLY_OPTIONS } from '../../control/src/tls.ts'
 import { joinHost } from '../src/join.ts'
 import { joinTarget, verifyBootstrapOffer } from '../src/join-trust.ts'
 
@@ -36,10 +37,18 @@ test('a compromised fleet endpoint cannot execute its mutable bootstrap', async 
   const marker = join(dir, 'untrusted-executed')
   const script = `#!/bin/sh\nprintf compromised > ${quote(marker)}\n`
   const requests: string[] = []
+  const fleetServerTls = (cert: string, key: string) =>
+    ({
+      cert,
+      key,
+      secureOptions: TLS13_ONLY_OPTIONS,
+      ecdhCurve: FLEET_TLS.ecdhCurve,
+      sigalgs: FLEET_TLS.sigalgs,
+    }) as Bun.TLSOptions & { ecdhCurve: string; sigalgs: string }
   const server = Bun.serve({
     hostname: '127.0.0.1',
     port: 0,
-    tls: { cert: identity.certPem, key: identity.keyPem },
+    tls: fleetServerTls(identity.certPem, identity.keyPem),
     fetch(request) {
       const path = new URL(request.url).pathname
       requests.push(path)
@@ -128,10 +137,17 @@ async function servedBootstrap() {
   }
   resign()
   const requested: string[] = []
+  const tlsOptions: Bun.TLSOptions & { ecdhCurve: string; sigalgs: string } = {
+    cert: identity.certPem,
+    key: identity.keyPem,
+    secureOptions: TLS13_ONLY_OPTIONS,
+    ecdhCurve: FLEET_TLS.ecdhCurve,
+    sigalgs: FLEET_TLS.sigalgs,
+  }
   const server = Bun.serve({
     hostname: '127.0.0.1',
     port: 0,
-    tls: { cert: identity.certPem, key: identity.keyPem },
+    tls: tlsOptions,
     fetch(request) {
       const path = new URL(request.url).pathname
       requested.push(path)
@@ -347,6 +363,90 @@ test('the join token never reaches a process argument on its way to hermitboxd j
     expect(c.state.script).toContain(
       '/usr/local/bin/hermitboxd join "$@" <"$token_file"',
     )
+  } finally {
+    process.env.PATH = path
+    rmSync(bin, { recursive: true, force: true })
+    c.close()
+  }
+})
+
+test('join bootstrap downloads refuse classical-only key exchange, classical certs and TLS 1.2 servers', async () => {
+  const { createHash } = await import('node:crypto')
+  const { createServer } = await import('node:https')
+  const { publicTestCert } = await import('../../control/test/public-cert.ts')
+  const { pinnedJoinDownloads } = await import('../src/join-download.ts')
+  const pems = await FleetCa.generate('join-pq')
+  const ca = await FleetCa.fromPem(pems.certPem, pems.keyPem)
+  const identity = await ca.identity('join-pq', 'server', 1, {
+    ips: ['127.0.0.1'],
+  })
+  const classical = await publicTestCert('join-pq', { ip: '127.0.0.1' })
+  const cases = [
+    {
+      cert: identity.certPem,
+      key: identity.keyPem,
+      caPem: ca.pem,
+      options: {
+        minVersion: 'TLSv1.3' as const,
+        ecdhCurve: 'X25519',
+        sigalgs: FLEET_TLS.sigalgs,
+      },
+    },
+    {
+      cert: identity.certPem,
+      key: identity.keyPem,
+      caPem: ca.pem,
+      options: {
+        minVersion: 'TLSv1.2' as const,
+        maxVersion: 'TLSv1.2' as const,
+      },
+    },
+    {
+      cert: classical.certPem,
+      key: classical.keyPem,
+      caPem: classical.certPem,
+      options: {
+        minVersion: 'TLSv1.3' as const,
+        ecdhCurve: FLEET_TLS.ecdhCurve,
+      },
+    },
+  ]
+  for (const c of cases) {
+    const hash = createHash('sha256').update(c.caPem).digest('hex')
+    const server = createServer(
+      { key: c.key, cert: c.cert, ...c.options },
+      (_req, res) => res.end(c.caPem),
+    )
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    const { port } = server.address() as { port: number }
+    try {
+      await expect(
+        pinnedJoinDownloads(`https://127.0.0.1:${port}`, hash),
+      ).rejects.toThrow('Bootstrap transport verification failed')
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()))
+    }
+  }
+})
+
+test('joinHost stages binaries over X25519MLKEM768 without invoking host curl', async () => {
+  const c = await servedBootstrap()
+  const bin = mkdtempSync(join(tmpdir(), 'hermitbox-join-no-curl-'))
+  const curlCalled = join(bin, 'curl-called')
+  writeFileSync(
+    join(bin, 'curl'),
+    `#!/bin/sh\nprintf invoked > ${quote(curlCalled)}\nexit 99\n`,
+    { mode: 0o700 },
+  )
+  const path = process.env.PATH
+  try {
+    expect(c.state.script).not.toContain('/fleet/v1/blocklyd')
+    expect(c.state.script).not.toContain('/fleet/v1/hermitbox-agent')
+    process.env.PATH = `${bin}:${path}`
+    await joinHost(c.token, { trustedKeys: c.publicKey, verifyOnly: true })
+    expect(existsSync(curlCalled)).toBe(false)
+    expect(c.requested).toContain('/fleet/v1/blocklyd')
+    expect(c.requested).toContain('/fleet/v1/hermitbox-agent')
   } finally {
     process.env.PATH = path
     rmSync(bin, { recursive: true, force: true })

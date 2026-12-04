@@ -6,13 +6,12 @@
 import { expect, test } from 'bun:test'
 import { request, createServer as tlsServer } from 'node:https'
 import { type AddressInfo, connect, type Socket } from 'node:net'
-import { FleetCa } from '../../control/src/ca.ts'
 import { SECOND_MS } from '../../control/src/durations.ts'
-
 import {
   HTTP_FRONT_PORT,
   TLS_FRONT_PORT,
 } from '../../control/src/edge-headers.ts'
+import { publicTestCert } from '../../control/test/public-cert.ts'
 import { front } from '../src/front.ts'
 import { httpHost, tlsSni } from '../src/greeters.ts'
 import { Hold } from '../src/hold.ts'
@@ -149,9 +148,8 @@ test('waiting connections share a wake even if the first leaves', async () => {
 test(
   'HTTP hold replays the body and TLS forwards the original ClientHello',
   async () => {
-    const pems = await FleetCa.generate('edge-test'),
-      ca = await FleetCa.fromPem(pems.certPem, pems.keyPem),
-      identity = await ca.identity('s.test', 'server', 1)
+    const identity = await publicTestCert('s.test'),
+      ca = { pem: identity.certPem }
     const tls = tlsServer(
       { cert: identity.certPem, key: identity.keyPem },
       (_req, res) => {
@@ -295,9 +293,8 @@ test('a spliced raw connection survives the former hold deadline', async () => {
 })
 
 test('a woken TLS connection survives pre-wake asleep and waking route lists', async () => {
-  const pems = await FleetCa.generate('edge-wake-race'),
-    ca = await FleetCa.fromPem(pems.certPem, pems.keyPem),
-    identity = await ca.identity('s.test', 'server', 1)
+  const identity = await publicTestCert('s.test'),
+    ca = { pem: identity.certPem }
   const table = new RouteTable()
   const tls = tlsServer(
     { cert: identity.certPem, key: identity.keyPem },

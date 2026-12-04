@@ -475,7 +475,7 @@ async fn serve(path: &Path) -> anyhow::Result<()> {
     let boot = Instant::now();
     let mut config = Config::load(path)?;
     starting(&config);
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    hermitboxd::tls::install_outbound_provider();
 
     let store = Store::open(&config.state_dir)?;
     // Held until exit: a second hermitboxd on this state directory refuses to start.

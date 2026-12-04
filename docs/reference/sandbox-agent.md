@@ -18,7 +18,7 @@ Every supported node runs the agent. The v1 node wire retains its published endp
 `POST /v1/sandboxes/{id}/token` requires the project's API key and returns a sandbox capability,
 expiry, epoch, public key and agent base URL. Capabilities expire within five minutes, are bound
 to one sandbox and epoch, and enforce project execution and spare-port limits. The node's
-private Ed25519 key stays in the container's private bootstrap environment; records, labels,
+private ML-DSA-65 key stays in the container's private bootstrap environment; records, labels,
 responses and logs never contain it. Child process environments omit the bootstrap entry.
 
 The SDK caches its capability, renews it before expiry, and invalidates it on lifecycle refresh.

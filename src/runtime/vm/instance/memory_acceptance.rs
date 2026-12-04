@@ -252,7 +252,7 @@ async fn cold_boot_after(runtime: &VmRuntime, id: &str, refused: Result<(), Runt
 #[tokio::test]
 #[ignore = "requires real KVM and the verified VM archive; the VM experiments workflow runs it"]
 async fn actual_memory_sleep_keeps_a_running_process_and_falls_back_to_its_disk() {
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    crate::tls::install_outbound_provider();
     let temporary = tempfile::tempdir().unwrap();
     let (artifact, server) = artifact_server().await;
     let settings = Settings {
@@ -664,7 +664,7 @@ async fn retire_fork(
 #[tokio::test]
 #[ignore = "requires real KVM and the verified VM archive; the VM experiments workflow runs it"]
 async fn actual_forks_with_memory_wake_as_themselves() {
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    crate::tls::install_outbound_provider();
     let temporary = tempfile::tempdir().unwrap();
     let (artifact, server) = artifact_server().await;
     let settings = Settings {
@@ -725,7 +725,7 @@ async fn actual_forks_with_memory_wake_as_themselves() {
 #[tokio::test]
 #[ignore = "requires real KVM, the verified VM archive and public DNS; the VM experiments workflow runs it"]
 async fn actual_memory_wake_keeps_a_networked_guests_dns_and_egress() {
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    crate::tls::install_outbound_provider();
     let temporary = tempfile::tempdir().unwrap();
     let (artifact, server) = artifact_server().await;
     let settings = Settings {
@@ -874,7 +874,7 @@ async fn boot_directory_of(runtime: &VmRuntime, id: &str) -> PathBuf {
 #[tokio::test]
 #[ignore = "requires real KVM, the verified VM archive and public DNS; the VM experiments workflow runs it"]
 async fn actual_failed_snapshots_resume_or_retire_the_guest() {
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    crate::tls::install_outbound_provider();
     let temporary = tempfile::tempdir().unwrap();
     let (artifact, server) = artifact_server().await;
     let settings = Settings {
@@ -986,7 +986,7 @@ async fn actual_failed_snapshots_resume_or_retire_the_guest() {
 #[tokio::test]
 #[ignore = "requires real KVM and the verified VM archive; the VM experiments workflow runs it"]
 async fn actual_memory_goes_with_its_sandbox() {
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    crate::tls::install_outbound_provider();
     let temporary = tempfile::tempdir().unwrap();
     let (artifact, server) = artifact_server().await;
     let settings = Settings {
@@ -1033,7 +1033,7 @@ async fn actual_memory_goes_with_its_sandbox() {
 #[tokio::test]
 #[ignore = "requires real KVM and the verified VM archive; the VM experiments workflow runs it"]
 async fn actual_memory_is_used_once_across_a_crash() {
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    crate::tls::install_outbound_provider();
     let temporary = tempfile::tempdir().unwrap();
     let (artifact, server) = artifact_server().await;
     let settings = Settings {

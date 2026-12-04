@@ -8,7 +8,7 @@ import 'reflect-metadata'
 import { webcrypto } from 'node:crypto'
 import * as x509 from '@peculiar/x509'
 import { sql } from 'drizzle-orm'
-import type { FleetCa } from '../src/ca.ts'
+import { FLEET_CERT_ALGORITHM, type FleetCa } from '../src/ca.ts'
 import type { Db } from '../src/database.ts'
 import { heartbeat } from '../src/registry.ts'
 import { rows } from '../src/sql.ts'
@@ -55,7 +55,7 @@ const pastHold = (id: string) =>
     sql`UPDATE fleet_nodes SET session_started_at = now() - interval '30 seconds' WHERE id = ${id}`,
   )
 
-const ALG = { name: 'ECDSA', namedCurve: 'P-256', hash: 'SHA-256' }
+const ALG = FLEET_CERT_ALGORITHM
 
 /** Two requests for one key, as a node that keeps its key between attempts signs them. */
 async function requestsForOneKey(): Promise<[string, string]> {

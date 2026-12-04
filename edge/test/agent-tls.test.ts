@@ -5,9 +5,9 @@ import { expect, test } from 'bun:test'
 import { request } from 'node:https'
 import type { AddressInfo } from 'node:net'
 import { StatusCodes } from 'http-status-codes'
-import { FleetCa } from '../../control/src/ca.ts'
 import { SECOND_MS } from '../../control/src/durations.ts'
 import { TLS_FRONT_PORT } from '../../control/src/edge-headers.ts'
+import { publicTestCert } from '../../control/test/public-cert.ts'
 import { front } from '../src/front.ts'
 import { Gate } from '../src/limits.ts'
 import { Metrics } from '../src/metrics.ts'
@@ -17,9 +17,8 @@ test(
   'verified agent TLS authenticates before waking',
   async () => {
     const c = agentContext()
-    const pems = await FleetCa.generate('agent-tls-test')
-    const ca = await FleetCa.fromPem(pems.certPem, pems.keyPem)
-    const identity = await ca.identity(c.route.hostname, 'server', 1)
+    const identity = await publicTestCert(c.route.hostname)
+    const ca = { pem: identity.certPem }
     c.proxy.enableTls({ cert: identity.certPem, key: identity.keyPem })
     c.table.apply({ routes: [{ ...c.route, state: 'asleep' }] })
     const listener = await front({
@@ -67,7 +66,39 @@ test(
         req.on('error', reject)
         req.end()
       })
+    const dial = (opts: {
+      minVersion: 'TLSv1.2' | 'TLSv1.3'
+      maxVersion?: 'TLSv1.2' | 'TLSv1.3'
+      ecdhCurve?: string
+    }) =>
+      new Promise<boolean>((resolve) => {
+        const { connect } = require('node:tls') as typeof import('node:tls')
+        const socket = connect(
+          {
+            host: '127.0.0.1',
+            port: (listener.address() as AddressInfo).port,
+            servername: c.route.hostname,
+            ca: ca.pem,
+            ...opts,
+          },
+          () => {
+            socket.end()
+            resolve(true)
+          },
+        )
+        socket.once('error', () => resolve(false))
+      })
     try {
+      expect(
+        await dial({ minVersion: 'TLSv1.3', ecdhCurve: 'X25519MLKEM768' }),
+      ).toBe(true)
+      for (const refused of [
+        { minVersion: 'TLSv1.3' as const, ecdhCurve: 'X25519' },
+        { minVersion: 'TLSv1.3' as const, ecdhCurve: 'P-256' },
+        { minVersion: 'TLSv1.2' as const, maxVersion: 'TLSv1.2' as const },
+      ]) {
+        expect(await dial(refused)).toBe(false)
+      }
       expect(await get()).toBe(StatusCodes.UNAUTHORIZED)
       expect(c.wakes).toBe(0)
       expect(await get(c.token())).toBe(StatusCodes.OK)

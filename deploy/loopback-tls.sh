@@ -7,9 +7,9 @@
 hermitbox_loopback_tls() {
   local directory=$1 trust=$2 log=$3
   mkdir -m 700 "$trust"
-  openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=Hermitbox CI installed tools CA' \
+  openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-384 -noenc -days 1 -subj '/CN=Hermitbox CI installed tools CA' \
     -keyout "$trust/ca.key" -out "$trust/ca.crt" > "$trust/openssl.log" 2>&1
-  openssl req -newkey rsa:2048 -nodes -subj '/CN=127.0.0.1' \
+  openssl req -newkey ec -pkeyopt ec_paramgen_curve:P-384 -noenc -subj '/CN=127.0.0.1' \
     -keyout "$trust/server.key" -out "$trust/server.csr" >> "$trust/openssl.log" 2>&1
   printf '%s\n' 'subjectAltName=IP:127.0.0.1' 'extendedKeyUsage=serverAuth' > "$trust/extensions"
   openssl x509 -req -in "$trust/server.csr" -CA "$trust/ca.crt" \

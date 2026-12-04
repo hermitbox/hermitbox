@@ -1,12 +1,12 @@
 name: Release
 
-# A commit on main whose CI passed, which raises Cargo.toml's version over its parent's and whose
-# version has no tag yet, is a release:
+# A commit on main whose CI passed, which raises Cargo.toml's version over its parent's, whose
+# version has no tag yet, and which has a recent green Nightly full run on main, is a release:
 # v<version> is tagged on that commit, and the binary, its signature by the release key, its specs,
 # its deploy files and its licence are published, attested, as an immutable GitHub Release and as
-# ghcr.io/hermitbox/hermitboxd:<version>, one image for x86_64 and aarch64. x86_64's files keep their
-# first names; aarch64's carry the machine after the stem (hermitboxd-linux-arm64.sig), each built
-# natively on GitHub's standard runner for it.
+# ghcr.io/hermitbox/hermitboxd:<version>, one image for x86_64 and aarch64. x86_64 and aarch64 build
+# in parallel, reusing content-addressed process-tools and VM artifacts from cache.hbx.sh (R2) and
+# thin-LTO Docker layers from GHCR.
 # The template images (ghcr.io/hermitbox/hermitbox-<template>:<version>) follow once the release is
 # out, built from the same commit, pushed and attested by the templates job; one that fails fails
 # the run, and re-running the failed jobs builds them again.
@@ -25,6 +25,13 @@ on:
         description: Commit of main to release (default the branch head)
         required: false
         default: ''
+      urgent:
+        # The only way to release without a recent green Nightly full run on main; recorded in the
+        # run summary and the release notes. Every other release check still runs.
+        description: Skip the recent green Nightly full-run check
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: read
@@ -86,7 +93,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ steps.proof.outputs.sha }}
-          fetch-depth: 2
+          fetch-depth: 0
           persist-credentials: false
       - id: version
         run: |
@@ -109,17 +116,56 @@ jobs:
             echo "new=true" >> "$GITHUB_OUTPUT"
           fi
 
-  # aarch64's programs, signatures, host bundle and image, built on GitHub's standard arm64 runner.
+  # Verifies that main has a recent green full Nightly run covering an ancestor of the release
+  # commit. Runs on default main with no dynamic ref checkout so only trusted code executes.
+  # A manual workflow_dispatch with urgent=true is the only way around this check.
+  nightly:
+    name: Verify a recent green Nightly full run
+    needs: version
+    if: github.ref == 'refs/heads/main' && needs.version.outputs.new == 'true' && needs.version.outputs.sha != ''
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      skipped: ${{ steps.check.outputs.skipped }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify a recent green Nightly full run on main
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ needs.version.outputs.sha }}
+          URGENT_INPUT: ${{ inputs.urgent }}
+        run: |
+          set -euo pipefail
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] && [ "$URGENT_INPUT" = true ]; then
+            echo "Urgent release: skipped the recent green Nightly full-run check (manual workflow_dispatch with urgent=true)." \
+              | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "skipped=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          python3 scripts/check-release-nightly.py --sha "$SHA"
+          echo "skipped=false" >> "$GITHUB_OUTPUT"
+
+  # aarch64's programs, signatures, host bundle and image, built natively in parallel with x64.
   # The process tool and VM bundles stay x86_64's: hermitboxd on aarch64 says why those are off.
   arm64:
     name: Build the aarch64 files and image
-    needs: version
+    needs: [version, nightly]
     if: github.ref == 'refs/heads/main' && needs.version.outputs.new == 'true' && needs.version.outputs.sha != ''
     runs-on: ubuntu-24.04-arm
     environment: release
     permissions:
       contents: read
       packages: write
+      id-token: write
+      attestations: write
+    outputs:
+      digest: ${{ steps.push.outputs.digest }}
     env:
       IMAGE: ghcr.io/hermitbox/hermitboxd
       GH_TOKEN: ${{ github.token }}
@@ -130,14 +176,39 @@ jobs:
         with:
           ref: ${{ env.SHA }}
           persist-credentials: false
+      - name: Log in to GHCR
+        run: echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
       # Its own builder: the signature and bundle steps below build FROM this image on the default
-      # one. Layers come from the cache Any host's arm64 job saves on main's pushes. The release
-      # saves none: its commit is one main's push already built and saved.
+      # one. Release builds import only an immutable GHCR digest with verified SLSA provenance from
+      # main (release.yml or any-host.yml), falling back to a cache-free clean build if unverified.
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         id: buildx
         with:
           buildkitd-config: .github/buildkitd.toml
           use: false
+      - name: Resolve attested arm64 release BuildKit cache
+        id: release_cache
+        run: |
+          set -euo pipefail
+          cache_from=""
+          digest=$(docker buildx imagetools inspect "$IMAGE:buildcache-release-arm64" \
+            --format '{{json .Manifest}}' 2>/dev/null | jq -r '.digest // empty' || true)
+          if [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            if gh attestation verify "oci://$IMAGE@$digest" \
+                --repo "$GITHUB_REPOSITORY" \
+                --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
+                --source-ref refs/heads/main || \
+               gh attestation verify "oci://$IMAGE@$digest" \
+                --repo "$GITHUB_REPOSITORY" \
+                --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/any-host.yml" \
+                --source-ref refs/heads/main; then
+              cache_from="type=registry,ref=$IMAGE@$digest"
+              echo "Verified attested arm64 release cache digest: $digest"
+            else
+              echo "Ignoring unverified arm64 release cache tag ($digest); building cache-free." >&2
+            fi
+          fi
+          echo "cache_from=$cache_from" >> "$GITHUB_OUTPUT"
       - name: Build the release image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         env:
@@ -149,7 +220,28 @@ jobs:
           sbom: false
           tags: ${{ env.IMAGE }}:${{ env.version }}-linux-arm64
           load: true
-          cache-from: type=gha,scope=hermitbox-host-bundle-arm64
+          cache-from: ${{ steps.release_cache.outputs.cache_from }}
+      - name: Publish attested arm64 release BuildKit cache
+        id: publish_release_cache
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        env:
+          DOCKER_BUILD_RECORD_UPLOAD: 'false'
+        with:
+          builder: ${{ steps.buildx.outputs.name }}
+          context: .
+          target: build
+          push: true
+          provenance: false
+          sbom: false
+          tags: ${{ env.IMAGE }}:buildcache-release-arm64
+          cache-from: ${{ steps.release_cache.outputs.cache_from }}
+          cache-to: type=inline
+      - name: Attest arm64 release BuildKit cache
+        if: success() && steps.publish_release_cache.outputs.digest != ''
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.publish_release_cache.outputs.digest }}
       - name: Take the release image's programs
         run: |
           test "$(uname -m)" = aarch64
@@ -208,17 +300,272 @@ jobs:
           sh deploy/namespace-archive.sh "$RUNNER_TEMP/release-lib" dist/hermitbox-namespaces-linux-arm64.tar.gz
           du -h dist/* | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Push the aarch64 image
+        id: push
         run: |
-          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          set -euo pipefail
           docker push -q "$IMAGE:$version-linux-arm64"
+          digest=$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE:$version-linux-arm64" | cut -d@ -f2)
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "No pushed digest for $IMAGE:$version-linux-arm64" >&2; exit 1; }
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-arm64
           path: dist/
           if-no-files-found: error
 
+  # x86_64's programs, SDKs, signatures, host bundle and image, built in parallel with arm64.
+  # Reuses the content-addressed descriptors from cache.hbx.sh (R2) and the thin-LTO Docker layers
+  # that CI just built on this exact commit.
+  x64:
+    name: Build the x86_64 files, SDKs and image
+    needs: [version, nightly]
+    if: github.ref == 'refs/heads/main' && needs.version.outputs.new == 'true' && needs.version.outputs.sha != ''
+    runs-on: ubuntu-24.04
+    environment: release
+    permissions:
+      contents: read
+      packages: write
+      attestations: read
+    outputs:
+      digest: ${{ steps.push.outputs.digest }}
+    env:
+      IMAGE: ghcr.io/hermitbox/hermitboxd
+      GH_TOKEN: ${{ github.token }}
+      SHA: ${{ needs.version.outputs.sha }}
+      version: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.SHA }}
+          persist-credentials: false
+      - name: Fetch attested or assemble the process-tools descriptor
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          if python3 scripts/build-artifact-cache.py fetch process-tools "$RUNNER_TEMP/pt-desc" \
+              --wait-seconds 360 \
+              --only hermitbox-process-tools-linux-x64.tar.gz --only process-tools.json \
+              --only cache-binding-process-tools.json && \
+             python3 scripts/build-artifact-cache.py fetch process-tools-sources "$RUNNER_TEMP/pt-desc" \
+              --wait-seconds 120 --only process-tool-sources.json --only cache-binding-process-tools-sources.json && \
+             gh attestation verify "$RUNNER_TEMP/pt-desc/cache-binding-process-tools.json" \
+              --repo "$GITHUB_REPOSITORY" \
+              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/any-host.yml" \
+              --source-ref refs/heads/main && \
+             python3 scripts/build-artifact-cache.py verify-binding process-tools \
+              "$RUNNER_TEMP/pt-desc/cache-binding-process-tools.json" \
+              "$RUNNER_TEMP/pt-desc/hermitbox-process-tools-linux-x64.tar.gz" \
+              "$RUNNER_TEMP/pt-desc/process-tools.json" && \
+             gh attestation verify "$RUNNER_TEMP/pt-desc/cache-binding-process-tools-sources.json" \
+              --repo "$GITHUB_REPOSITORY" \
+              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/any-host.yml" \
+              --source-ref refs/heads/main && \
+             python3 scripts/build-artifact-cache.py verify-binding process-tools-sources \
+              "$RUNNER_TEMP/pt-desc/cache-binding-process-tools-sources.json" \
+              "$RUNNER_TEMP/pt-desc/process-tool-sources.json"; then
+            python3 scripts/build-artifact-cache.py stamp-archive \
+              "$RUNNER_TEMP/pt-desc/hermitbox-process-tools-linux-x64.tar.gz" \
+              dist/hermitbox-process-tools-linux-x64.tar.gz \
+              deploy/process-tools/process-tools.json \
+              --url "https://github.com/hermitbox/hermitbox/releases/download/v$version/hermitbox-process-tools-linux-x64.tar.gz" \
+              --source-url "https://github.com/hermitbox/hermitbox/releases/download/v$version/hermitbox-process-tools-sources.tar.gz" \
+              --expected-descriptor "$RUNNER_TEMP/pt-desc/process-tools.json"
+            rm -rf "$RUNNER_TEMP/pt-desc"
+          else
+            rm -rf "$RUNNER_TEMP/pt-desc"
+            python3 templates/process-tools/build.py --cache "$RUNNER_TEMP/tool-inputs" --output "$RUNNER_TEMP/process-tools"
+            python3 templates/process-tools/sources.py --runtime "$RUNNER_TEMP/process-tools" \
+              --cache "$RUNNER_TEMP/tool-inputs" --output "$RUNNER_TEMP/process-tool-sources" \
+              --archive dist/hermitbox-process-tools-sources.tar.gz \
+              --descriptor "$RUNNER_TEMP/process-tool-sources.json" \
+              --url "https://github.com/hermitbox/hermitbox/releases/download/v$version/hermitbox-process-tools-sources.tar.gz"
+            python3 templates/process-tools/package.py --root "$RUNNER_TEMP/process-tools" \
+              --archive dist/hermitbox-process-tools-linux-x64.tar.gz \
+              --descriptor deploy/process-tools/process-tools.json \
+              --url "https://github.com/hermitbox/hermitbox/releases/download/v$version/hermitbox-process-tools-linux-x64.tar.gz"
+          fi
+      - name: Fetch attested or assemble the VM descriptor
+        env:
+          CARGO_TARGET_DIR: ${{ github.workspace }}/target
+          CARGO_PROFILE_DEV_DEBUG: '0'
+          CARGO_INCREMENTAL: '0'
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          if python3 scripts/build-artifact-cache.py fetch vm-artifacts "$RUNNER_TEMP/vm-desc" \
+              --wait-seconds 360 \
+              --only hermitbox-vm-linux-x64.tar.gz --only vm-bundle.json \
+              --only cache-binding-vm-artifacts.json && \
+             gh attestation verify "$RUNNER_TEMP/vm-desc/cache-binding-vm-artifacts.json" \
+              --repo "$GITHUB_REPOSITORY" \
+              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/any-host.yml" \
+              --source-ref refs/heads/main && \
+             python3 scripts/build-artifact-cache.py verify-binding vm-artifacts \
+              "$RUNNER_TEMP/vm-desc/cache-binding-vm-artifacts.json" \
+              "$RUNNER_TEMP/vm-desc/hermitbox-vm-linux-x64.tar.gz" \
+              "$RUNNER_TEMP/vm-desc/vm-bundle.json"; then
+            python3 scripts/build-artifact-cache.py stamp-archive \
+              "$RUNNER_TEMP/vm-desc/hermitbox-vm-linux-x64.tar.gz" \
+              dist/hermitbox-vm-linux-x64.tar.gz \
+              deploy/vm/vm-bundle.json \
+              --url "https://github.com/hermitbox/hermitbox/releases/download/v$version/hermitbox-vm-linux-x64.tar.gz" \
+              --source-url "https://github.com/hermitbox/hermitbox/releases/download/v$version/hermitbox-vm-sources.tar.gz" \
+              --expected-descriptor "$RUNNER_TEMP/vm-desc/vm-bundle.json" \
+              --mode 0444
+            rm -rf "$RUNNER_TEMP/vm-desc"
+          else
+            rm -rf "$RUNNER_TEMP/vm-desc"
+            rustup toolchain install
+            export HERMITBOX_VM_RELEASE_BASE_URL="https://github.com/hermitbox/hermitbox/releases/download/v$version"
+            bash templates/vm-tools/release.sh dist
+          fi
+      - name: Log in to GHCR
+        run: echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+      # Its own builder: the signature and bundle steps below build FROM this image on the default
+      # one. Release builds import only an immutable GHCR digest with verified SLSA provenance from
+      # ci-acceptance.yml on main, falling back to a cache-free clean build if unverified.
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        id: buildx
+        with:
+          buildkitd-config: .github/buildkitd.toml
+          use: false
+      - name: Resolve attested x86_64 release BuildKit cache
+        id: release_cache
+        run: |
+          set -euo pipefail
+          cache_from=""
+          digest=$(docker buildx imagetools inspect "$IMAGE:buildcache-release-amd64" \
+            --format '{{json .Manifest}}' 2>/dev/null | jq -r '.digest // empty' || true)
+          if [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            if gh attestation verify "oci://$IMAGE@$digest" \
+                --repo "$GITHUB_REPOSITORY" \
+                --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/ci-acceptance.yml" \
+                --source-ref refs/heads/main; then
+              cache_from="type=registry,ref=$IMAGE@$digest"
+              echo "Verified attested x86_64 release cache digest: $digest"
+            else
+              echo "Ignoring unverified x86_64 release cache tag ($digest); building cache-free." >&2
+            fi
+          fi
+          echo "cache_from=$cache_from" >> "$GITHUB_OUTPUT"
+      - name: Build the release image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        env:
+          DOCKER_BUILD_RECORD_UPLOAD: 'false'
+        with:
+          builder: ${{ steps.buildx.outputs.name }}
+          context: .
+          provenance: false
+          sbom: false
+          tags: ${{ env.IMAGE }}:${{ env.version }}
+          load: true
+          cache-from: ${{ steps.release_cache.outputs.cache_from }}
+      - name: The binary says its version, and the files
+        run: |
+          [ "$(docker run --rm "$IMAGE:$version" --version)" = "hermitboxd $version" ]
+          mkdir -p dist
+          id=$(docker create "$IMAGE:$version")
+          # The server preset installs vm-bundle.json beside hermitbox-agent when the release lists it.
+          for f in hermitboxd usr/local/lib/hermitbox/hermitbox-agent usr/local/lib/hermitbox/vm-bundle.json \
+                   openapi/node-reads.openapi.json openapi/node-writes.openapi.json \
+                   deploy/daemon.json deploy/hermitboxd.service LICENSE.md; do
+            docker cp "$id:/$f" "dist/$(basename "$f")"
+          done
+          cp deploy/process-tools/process-tools.json "$RUNNER_TEMP/expected-process-tools.json"
+          # The server preset unpacks the namespace helper beside hermitbox-agent.
+          mkdir "$RUNNER_TEMP/release-lib"
+          docker cp "$id:/usr/local/lib/hermitbox/namespaces" "$RUNNER_TEMP/release-lib/namespaces"
+          sh deploy/namespace-archive.sh "$RUNNER_TEMP/release-lib" dist/hermitbox-namespaces.tar.gz
+          docker cp "$id:/usr/local/lib/hermitbox/agentos/agentos-runtime-sidecar-linux-x64-gnu/agentos-native-sidecar" dist/agentos-native-sidecar
+          docker cp "$id:/licenses/CDLA-Permissive-2.0.txt" dist/webpki-roots-LICENSE.txt
+          docker cp "$id:/licenses/webpki-roots.NOTICE" dist/webpki-roots-NOTICE.txt
+          mkdir -p "$RUNNER_TEMP/agentos-assets"
+          for f in agentos-core licenses NOTICE distribution.json; do
+            docker cp "$id:/usr/local/lib/hermitbox/agentos/$f" "$RUNNER_TEMP/agentos-assets/$f"
+          done
+          tar -C "$RUNNER_TEMP/agentos-assets" -czf dist/agentos-assets-linux-x64.tar.gz .
+          docker rm "$id" > /dev/null
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+      - run: bun install --frozen-lockfile
+      - name: Install uv for Python SDK packaging
+        uses: taiki-e/install-action@75a7c0f87bd666af3cdb75c5b9e9d03ab6044e6f # v2.90.6
+        with:
+          tool: uv@0.13.9
+      - name: Build service binaries and pack SDKs
+        run: |
+          bun run release:build
+          bun pm pack --cwd sdk/typescript --destination ../../dist
+          bun run --cwd integrations/rivet build
+          bun pm pack --cwd integrations/rivet --destination ../../dist
+          cp control/openapi/hermitbox.openapi.json control/openapi/edge.openapi.json dist/
+          # The server preset takes every file by its machine's name; the control assets are the same.
+          cp dist/hermitbox-control-assets.tar.gz dist/hermitbox-control-assets-linux-arm64.tar.gz
+          uv venv .venv-python
+          uv pip install --python .venv-python/bin/python build==1.3.0
+          .venv-python/bin/python -m build sdk/python --outdir dist
+      # What a node checks before it upgrades (src/upgrade/trust.rs): the version and the binary's
+      # sha256, signed with a key whose public half is in deploy/release-keys.pem, or no node would
+      # take the release.
+      - name: Sign the version and the binary's sha256
+        env:
+          RELEASE_KEY: ${{ secrets.HERMITBOXD_RELEASE_KEY }}
+        run: |
+          [ -n "$RELEASE_KEY" ] || { echo "The release environment has no HERMITBOXD_RELEASE_KEY."; exit 1; }
+          printf 'hermitboxd release\n%s\n%s\n' "$version" "$(sha256sum dist/hermitboxd | cut -d' ' -f1)" > statement
+          bun control/tools/release-sign.ts sign statement dist/hermitboxd.sig
+          bun control/tools/join-bootstrap.ts dist/hermitboxd dist/hermitbox-agent "$RUNNER_TEMP/join-bootstrap.statement"
+          bun control/tools/release-sign.ts sign "$RUNNER_TEMP/join-bootstrap.statement" dist/hermitboxd.bootstrap.sig
+      # Beside the binary in the image too, for the control plane that carries it to pass on.
+      - name: Put the signature in the image
+        run: printf 'FROM %s\nCOPY hermitboxd.sig /hermitboxd.sig\nCOPY hermitboxd.bootstrap.sig /hermitboxd.bootstrap.sig\n' "$IMAGE:$version" | docker build -q -t "$IMAGE:$version" -f - dist
+      - name: Push the x86_64 image
+        id: push
+        run: |
+          set -euo pipefail
+          docker tag "$IMAGE:$version" "$IMAGE:$version-linux-amd64"
+          docker push -q "$IMAGE:$version-linux-amd64"
+          digest=$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE:$version-linux-amd64" | cut -d@ -f2)
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "No pushed digest for $IMAGE:$version-linux-amd64" >&2; exit 1; }
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+      - name: Pack and sign the ordinary-user runtime
+        env:
+          RELEASE_KEY: ${{ secrets.HERMITBOXD_RELEASE_KEY }}
+        run: |
+          started=$(date +%s)
+          printf 'FROM %s\nCOPY deploy/bundle.py deploy/postgresql.json /source/deploy/\nRUN python3 /source/deploy/bundle.py /bundle\n' "$IMAGE:$version" > "$RUNNER_TEMP/host-bundle.Dockerfile"
+          docker build -t hermitbox-release-host-bundle -f "$RUNNER_TEMP/host-bundle.Dockerfile" .
+          id=$(docker create hermitbox-release-host-bundle)
+          docker cp "$id:/bundle/." dist/
+          docker rm -v "$id"
+          key=$(mktemp)
+          chmod 600 "$key"
+          trap 'rm -f "$key"' EXIT
+          printf '%s\n' "$RELEASE_KEY" > "$key"
+          bun control/tools/bundle-sign.ts dist "$key"
+          digest=$(sha256sum dist/hermitbox-bundle-linux-x64.tar.gz | cut -d' ' -f1)
+          printf 'hermitbox host bundle\n%s\n%s\n' "$version" "$digest" > "$RUNNER_TEMP/host-bundle.statement"
+          bun control/tools/release-sign.ts verify "$RUNNER_TEMP/host-bundle.statement" dist/hermitbox-bundle-linux-x64.tar.gz.sig
+          sh deploy/render-installer.sh dist "$version"
+          du -h dist/hermitbox-*-linux-x64.tar.gz | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "Additional host bundle packaging: $(($(date +%s)-started)) seconds" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Stage x86_64 release artifact under one root
+        run: |
+          stage="$RUNNER_TEMP/release-x64-stage"
+          rm -rf "$stage"
+          mkdir -p "$stage/dist"
+          cp -a dist/. "$stage/dist/"
+          cp "$RUNNER_TEMP/expected-process-tools.json" "$stage/expected-process-tools.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-x64
+          path: ${{ runner.temp }}/release-x64-stage
+          compression-level: '0'
+          if-no-files-found: error
+
   release:
-    needs: [version, arm64]
+    needs: [version, nightly, arm64, x64]
     if: github.ref == 'refs/heads/main' && needs.version.outputs.new == 'true' && needs.version.outputs.sha != ''
     runs-on: ubuntu-24.04
     # Configure the release environment to allow deployments only from the main branch.
@@ -239,164 +586,162 @@ jobs:
         with:
           ref: ${{ env.SHA }}
           persist-credentials: false
-      - name: Assemble the separate native tool distributions
-        # Native tools are separate lazy assets; only their digest descriptor enters the image.
-        # Source archives, recipes and patches are retained unchanged as data.
+      - name: Fetch the x86_64 files
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-x64
+          path: ${{ runner.temp }}/release-x64
+          digest-mismatch: error
+      - name: Stage x86_64 files
         run: |
           mkdir -p dist
-          python3 templates/process-tools/build.py --cache "$RUNNER_TEMP/tool-inputs" --output "$RUNNER_TEMP/process-tools"
-          python3 templates/process-tools/sources.py --runtime "$RUNNER_TEMP/process-tools" \
-            --cache "$RUNNER_TEMP/tool-inputs" --output "$RUNNER_TEMP/process-tool-sources" \
-            --archive dist/hermitbox-process-tools-sources.tar.gz \
-            --descriptor "$RUNNER_TEMP/process-tool-sources.json"
-          python3 templates/process-tools/package.py --root "$RUNNER_TEMP/process-tools" \
-            --archive dist/hermitbox-process-tools-linux-x64.tar.gz \
-            --descriptor deploy/process-tools/process-tools.json \
-            --url "https://github.com/hermitbox/hermitbox/releases/download/v$version/hermitbox-process-tools-linux-x64.tar.gz"
-      - name: Assemble the separate VM distributions
-        env:
-          CARGO_TARGET_DIR: ${{ github.workspace }}/target
-          CARGO_PROFILE_DEV_DEBUG: '0'
-          CARGO_INCREMENTAL: '0'
-        run: |
-          export HERMITBOX_VM_RELEASE_BASE_URL="https://github.com/hermitbox/hermitbox/releases/download/v$version"
-          bash templates/vm-tools/release.sh dist
-      # Its own builder: the signature and bundle steps below build FROM this image on the default
-      # one. Layers come from the release image cache main's pushes save (ci-acceptance.yml), whose
-      # build of this same commit finished before CI passed. The release saves none of its own.
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-        id: buildx
-        with:
-          buildkitd-config: .github/buildkitd.toml
-          use: false
-      - name: Build the release image
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        env:
-          DOCKER_BUILD_RECORD_UPLOAD: 'false'
-        with:
-          builder: ${{ steps.buildx.outputs.name }}
-          context: .
-          provenance: false
-          sbom: false
-          tags: ${{ env.IMAGE }}:${{ env.version }}
-          load: true
-          cache-from: type=gha,scope=hermitbox-release-amd64
-      - name: The binary says its version, and the files
-        run: |
-          [ "$(docker run --rm "$IMAGE:$version" --version)" = "hermitboxd $version" ]
-          mkdir -p dist
-          id=$(docker create "$IMAGE:$version")
-          # The server preset installs vm-bundle.json beside hermitbox-agent when the release lists it.
-          for f in hermitboxd usr/local/lib/hermitbox/hermitbox-agent usr/local/lib/hermitbox/vm-bundle.json \
-                   openapi/node-reads.openapi.json openapi/node-writes.openapi.json \
-                   deploy/daemon.json deploy/hermitboxd.service LICENSE.md; do
-            docker cp "$id:/$f" "dist/$(basename "$f")"
-          done
-          # The server preset unpacks the namespace helper beside hermitbox-agent.
-          mkdir "$RUNNER_TEMP/release-lib"
-          docker cp "$id:/usr/local/lib/hermitbox/namespaces" "$RUNNER_TEMP/release-lib/namespaces"
-          sh deploy/namespace-archive.sh "$RUNNER_TEMP/release-lib" dist/hermitbox-namespaces.tar.gz
-          python3 - dist/vm-bundle.json "dist/hermitbox-vm-linux-x64.tar.gz" "$version" <<'PY'
-          import hashlib, json, sys
-          from pathlib import Path
-          runtime = json.loads(Path(sys.argv[1]).read_text())
-          archive = Path(sys.argv[2])
-          assert runtime['url'] == f'https://github.com/hermitbox/hermitbox/releases/download/v{sys.argv[3]}/{archive.name}'
-          assert runtime['bytes'] == archive.stat().st_size
-          with archive.open('rb') as stream:
-              assert hashlib.file_digest(stream, 'sha256').hexdigest() == runtime['sha256']
-          PY
-          docker cp "$id:/usr/local/lib/hermitbox/agentos/agentos-runtime-sidecar-linux-x64-gnu/agentos-native-sidecar" dist/agentos-native-sidecar
-          docker cp "$id:/licenses/CDLA-Permissive-2.0.txt" dist/webpki-roots-LICENSE.txt
-          docker cp "$id:/licenses/webpki-roots.NOTICE" dist/webpki-roots-NOTICE.txt
-          mkdir -p "$RUNNER_TEMP/agentos-assets"
-          for f in agentos-core licenses NOTICE distribution.json; do
-            docker cp "$id:/usr/local/lib/hermitbox/agentos/$f" "$RUNNER_TEMP/agentos-assets/$f"
-          done
-          tar -C "$RUNNER_TEMP/agentos-assets" -czf dist/agentos-assets-linux-x64.tar.gz .
-          docker rm "$id" > /dev/null
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version-file: package.json
-      - run: bun install --frozen-lockfile
-      - name: Build service binaries and pack SDKs
-        run: |
-          bun run release:build
-          bun pm pack --cwd sdk/typescript --destination ../../dist
-          bun run --cwd integrations/rivet build
-          bun pm pack --cwd integrations/rivet --destination ../../dist
-          cp control/openapi/hermitbox.openapi.json control/openapi/edge.openapi.json dist/
-          # The server preset takes every file by its machine's name; the control assets are the same.
-          cp dist/hermitbox-control-assets.tar.gz dist/hermitbox-control-assets-linux-arm64.tar.gz
-          python3 -m venv .venv-python
-          .venv-python/bin/pip install build==1.3.0
-          .venv-python/bin/python -m build sdk/python --outdir dist
+          cp -a "$RUNNER_TEMP/release-x64/dist/." dist/
+          mv "$RUNNER_TEMP/release-x64/expected-process-tools.json" "$RUNNER_TEMP/expected-process-tools.json"
       - name: Fetch the aarch64 files
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release-arm64
           path: dist
           digest-mismatch: error
-      # What a node checks before it upgrades (src/upgrade/trust.rs): the version and the binary's
-      # sha256, signed with a key whose public half is in deploy/release-keys.pem, or no node would
-      # take the release.
-      - name: Sign the version and the binary's sha256
-        env:
-          RELEASE_KEY: ${{ secrets.HERMITBOXD_RELEASE_KEY }}
+      - name: Fetch attested native tool distributions from build cache
         run: |
-          [ -n "$RELEASE_KEY" ] || { echo "The release environment has no HERMITBOXD_RELEASE_KEY."; exit 1; }
-          printf 'hermitboxd release\n%s\n%s\n' "$version" "$(sha256sum dist/hermitboxd | cut -d' ' -f1)" > statement
-          bun control/tools/release-sign.ts sign statement dist/hermitboxd.sig
-          bun control/tools/join-bootstrap.ts dist/hermitboxd dist/hermitbox-agent "$RUNNER_TEMP/join-bootstrap.statement"
-          bun control/tools/release-sign.ts sign "$RUNNER_TEMP/join-bootstrap.statement" dist/hermitboxd.bootstrap.sig
-          (cd dist && sha256sum -- * > SHA256SUMS && cat SHA256SUMS)
-      # Beside the binary in the image too, for the control plane that carries it to pass on.
-      - name: Put the signature in the image
-        run: printf 'FROM %s\nCOPY hermitboxd.sig /hermitboxd.sig\nCOPY hermitboxd.bootstrap.sig /hermitboxd.bootstrap.sig\n' "$IMAGE:$version" | docker build -q -t "$IMAGE:$version" -f - dist
-      # One index for both machines, under both names; the aarch64 job pushed its half. It is
-      # pushed before the server manifests are signed, since they carry its digest.
+          set -euo pipefail
+          if [ ! -f dist/hermitbox-process-tools-linux-x64.tar.gz ]; then
+            python3 scripts/build-artifact-cache.py fetch process-tools "$RUNNER_TEMP/pt-dist" \
+              --wait-seconds 180 --only hermitbox-process-tools-linux-x64.tar.gz --only cache-binding-process-tools.json
+            gh attestation verify "$RUNNER_TEMP/pt-dist/cache-binding-process-tools.json" \
+              --repo "$GITHUB_REPOSITORY" \
+              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/any-host.yml" \
+              --source-ref refs/heads/main
+            python3 scripts/build-artifact-cache.py verify-binding process-tools \
+              "$RUNNER_TEMP/pt-dist/cache-binding-process-tools.json" \
+              "$RUNNER_TEMP/pt-dist/hermitbox-process-tools-linux-x64.tar.gz"
+            mv "$RUNNER_TEMP/pt-dist/hermitbox-process-tools-linux-x64.tar.gz" dist/
+          fi
+          if [ ! -f dist/hermitbox-process-tools-sources.tar.gz ]; then
+            python3 scripts/build-artifact-cache.py fetch process-tools-sources "$RUNNER_TEMP/pt-dist" \
+              --wait-seconds 180 --only hermitbox-process-tools-sources.tar.gz --only cache-binding-process-tools-sources.json
+            gh attestation verify "$RUNNER_TEMP/pt-dist/cache-binding-process-tools-sources.json" \
+              --repo "$GITHUB_REPOSITORY" \
+              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/any-host.yml" \
+              --source-ref refs/heads/main
+            python3 scripts/build-artifact-cache.py verify-binding process-tools-sources \
+              "$RUNNER_TEMP/pt-dist/cache-binding-process-tools-sources.json" \
+              "$RUNNER_TEMP/pt-dist/hermitbox-process-tools-sources.tar.gz"
+            mv "$RUNNER_TEMP/pt-dist/hermitbox-process-tools-sources.tar.gz" dist/
+          fi
+          rm -rf "$RUNNER_TEMP/pt-dist"
+          python3 - "$RUNNER_TEMP/expected-process-tools.json" dist/hermitbox-process-tools-linux-x64.tar.gz dist/hermitbox-process-tools-sources.tar.gz "$version" <<'PY'
+          import hashlib, json, sys, tarfile
+          from pathlib import Path
+          expected = json.loads(Path(sys.argv[1]).read_text())
+          archive = Path(sys.argv[2])
+          sources = Path(sys.argv[3])
+          version = sys.argv[4]
+          assert expected['url'] == f'https://github.com/hermitbox/hermitbox/releases/download/v{version}/{archive.name}'
+          assert expected['bytes'] == archive.stat().st_size
+          with archive.open('rb') as stream:
+              assert hashlib.file_digest(stream, 'sha256').hexdigest() == expected['sha256']
+          with sources.open('rb') as stream:
+              sources_sha256 = hashlib.file_digest(stream, 'sha256').hexdigest()
+          with tarfile.open(archive, 'r:gz') as tar:
+              member = next(m for m in tar.getmembers() if m.name.removeprefix('./') == 'notices/source-distribution.json')
+              notice = json.load(tar.extractfile(member))
+          assert notice['distribution']['url'] == f'https://github.com/hermitbox/hermitbox/releases/download/v{version}/{sources.name}', notice
+          assert notice['distribution']['sha256'] == sources_sha256, notice
+          PY
+      - name: Fetch attested VM distributions from build cache
+        run: |
+          set -euo pipefail
+          if [ ! -f dist/hermitbox-vm-linux-x64.tar.gz ]; then
+            python3 scripts/build-artifact-cache.py fetch vm-artifacts "$RUNNER_TEMP/vm-dist" \
+              --wait-seconds 180 --only hermitbox-vm-linux-x64.tar.gz --only cache-binding-vm-artifacts.json
+            gh attestation verify "$RUNNER_TEMP/vm-dist/cache-binding-vm-artifacts.json" \
+              --repo "$GITHUB_REPOSITORY" \
+              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/any-host.yml" \
+              --source-ref refs/heads/main
+            python3 scripts/build-artifact-cache.py verify-binding vm-artifacts \
+              "$RUNNER_TEMP/vm-dist/cache-binding-vm-artifacts.json" \
+              "$RUNNER_TEMP/vm-dist/hermitbox-vm-linux-x64.tar.gz"
+            mv "$RUNNER_TEMP/vm-dist/hermitbox-vm-linux-x64.tar.gz" dist/
+          fi
+          if [ ! -f dist/hermitbox-vm-sources.tar.gz ]; then
+            python3 scripts/build-artifact-cache.py fetch vm-artifacts "$RUNNER_TEMP/vm-dist" \
+              --wait-seconds 180 --only hermitbox-vm-sources.tar.gz --only cache-binding-vm-artifacts.json
+            gh attestation verify "$RUNNER_TEMP/vm-dist/cache-binding-vm-artifacts.json" \
+              --repo "$GITHUB_REPOSITORY" \
+              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/any-host.yml" \
+              --source-ref refs/heads/main
+            python3 scripts/build-artifact-cache.py verify-binding vm-artifacts \
+              "$RUNNER_TEMP/vm-dist/cache-binding-vm-artifacts.json" \
+              "$RUNNER_TEMP/vm-dist/hermitbox-vm-sources.tar.gz"
+            mv "$RUNNER_TEMP/vm-dist/hermitbox-vm-sources.tar.gz" dist/
+          fi
+          rm -rf "$RUNNER_TEMP/vm-dist"
+          python3 - dist/vm-bundle.json dist/hermitbox-vm-linux-x64.tar.gz dist/hermitbox-vm-sources.tar.gz "$version" <<'PY'
+          import hashlib, json, sys, tarfile
+          from pathlib import Path
+          runtime = json.loads(Path(sys.argv[1]).read_text())
+          archive = Path(sys.argv[2])
+          sources = Path(sys.argv[3])
+          version = sys.argv[4]
+          assert runtime['url'] == f'https://github.com/hermitbox/hermitbox/releases/download/v{version}/{archive.name}'
+          assert runtime['bytes'] == archive.stat().st_size
+          with archive.open('rb') as stream:
+              assert hashlib.file_digest(stream, 'sha256').hexdigest() == runtime['sha256']
+          with sources.open('rb') as stream:
+              sources_sha256 = hashlib.file_digest(stream, 'sha256').hexdigest()
+          with tarfile.open(archive, 'r:gz') as tar:
+              member = next(m for m in tar.getmembers() if m.name.removeprefix('./') == 'notices/source-distribution.json')
+              notice = json.load(tar.extractfile(member))
+          assert notice['url'] == f'https://github.com/hermitbox/hermitbox/releases/download/v{version}/{sources.name}', notice
+          assert notice['sha256'] == sources_sha256, notice
+          PY
+      # One index for both machines, under both names, assembled strictly from the exact digests
+      # pushed by x64 and arm64 (never mutable tags) and verified before server manifests are signed.
       - name: Push the image
         id: push
+        env:
+          AMD64_DIGEST: ${{ needs.x64.outputs.digest }}
+          ARM64_DIGEST: ${{ needs.arm64.outputs.digest }}
         run: |
+          set -euo pipefail
+          [[ "$AMD64_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "Missing amd64 image digest" >&2; exit 1; }
+          [[ "$ARM64_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "Missing arm64 image digest" >&2; exit 1; }
           echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          docker tag "$IMAGE:$version" "$IMAGE:$version-linux-amd64"
-          docker push -q "$IMAGE:$version-linux-amd64"
           for name in "$IMAGE" "$RELEASE_IMAGE"; do
-            docker buildx imagetools create -t "$name:$version" "$IMAGE:$version-linux-amd64" "$IMAGE:$version-linux-arm64"
+            docker buildx imagetools create -t "$name:$version" "$IMAGE@$AMD64_DIGEST" "$IMAGE@$ARM64_DIGEST"
           done
           docker buildx imagetools inspect "$IMAGE:$version"
-          digest=$(docker buildx imagetools inspect "$IMAGE:$version" --format '{{json .Manifest}}' | jq -r .digest)
-          [ "$(docker buildx imagetools inspect "$RELEASE_IMAGE:$version" --format '{{json .Manifest}}' | jq -r .digest)" = "$digest" ]
+          docker buildx imagetools inspect "$IMAGE:$version" --raw > "$RUNNER_TEMP/index-manifest.json"
+          digest="sha256:$(sha256sum "$RUNNER_TEMP/index-manifest.json" | cut -d' ' -f1)"
+          jq -e --arg amd "$AMD64_DIGEST" --arg arm "$ARM64_DIGEST" \
+            '[.manifests[].digest] | sort == ([$amd, $arm] | sort)' "$RUNNER_TEMP/index-manifest.json" > /dev/null
+          docker buildx imagetools inspect "$RELEASE_IMAGE:$version" --raw > "$RUNNER_TEMP/release-index-manifest.json"
+          release_digest="sha256:$(sha256sum "$RUNNER_TEMP/release-index-manifest.json" | cut -d' ' -f1)"
+          [ "$release_digest" = "$digest" ]
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
           echo "$IMAGE:$version@$digest"
-      - name: Pack and sign the ordinary-user runtime
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+      - run: bun install --frozen-lockfile
+      - name: Sign the server manifests and finish SHA256SUMS
         env:
           RELEASE_KEY: ${{ secrets.HERMITBOXD_RELEASE_KEY }}
           IMAGE_DIGEST: ${{ steps.push.outputs.digest }}
         run: |
-          started=$(date +%s)
-          printf 'FROM %s\nCOPY deploy/bundle.py deploy/postgresql.json /source/deploy/\nRUN python3 /source/deploy/bundle.py /bundle\n' "$IMAGE:$version" > "$RUNNER_TEMP/host-bundle.Dockerfile"
-          docker build -t hermitbox-release-host-bundle -f "$RUNNER_TEMP/host-bundle.Dockerfile" .
-          id=$(docker create hermitbox-release-host-bundle)
-          docker cp "$id:/bundle/." dist/
-          docker rm -v "$id"
+          [ -n "$RELEASE_KEY" ] || { echo "The release environment has no HERMITBOXD_RELEASE_KEY."; exit 1; }
           key=$(mktemp)
           chmod 600 "$key"
           trap 'rm -f "$key"' EXIT
           printf '%s\n' "$RELEASE_KEY" > "$key"
-          bun control/tools/bundle-sign.ts dist "$key"
-          digest=$(sha256sum dist/hermitbox-bundle-linux-x64.tar.gz | cut -d' ' -f1)
-          printf 'hermitbox host bundle\n%s\n%s\n' "$version" "$digest" > "$RUNNER_TEMP/host-bundle.statement"
-          bun control/tools/release-sign.ts verify "$RUNNER_TEMP/host-bundle.statement" dist/hermitbox-bundle-linux-x64.tar.gz.sig
-          sh deploy/render-installer.sh dist "$version"
           for arch in x64 arm64; do
             manifest=$(bun control/tools/server-sign.ts dist "$key" "$arch" "$IMAGE_DIGEST")
             bun control/tools/release-sign.ts verify "$manifest" "$manifest.sig"
           done
           rm -f dist/SHA256SUMS
-          (cd dist && sha256sum -- * > SHA256SUMS)
-          du -h dist/hermitbox-*-linux-x64.tar.gz | tee -a "$GITHUB_STEP_SUMMARY"
-          echo "Additional host bundle packaging: $(($(date +%s)-started)) seconds" | tee -a "$GITHUB_STEP_SUMMARY"
+          (cd dist && sha256sum -- * > SHA256SUMS && cat SHA256SUMS)
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-name: ${{ env.IMAGE }}
@@ -414,7 +759,10 @@ jobs:
       - name: Publish the release
         env:
           digest: ${{ steps.push.outputs.digest }}
+          NIGHTLY_SKIPPED: ${{ needs.nightly.outputs.skipped }}
+          URGENT_INPUT: ${{ inputs.urgent }}
         run: |
+          set -euo pipefail
           cat > notes.md <<NOTES
           hermitboxd $version, under AGPL-3.0-only (LICENSE.md); the SDKs under Apache-2.0.
 
@@ -429,6 +777,18 @@ jobs:
           \`hermitboxd.sig\` is the release key's ML-DSA-65 signature that nodes check before they upgrade
           (the README's "Verify a release").
           NOTES
+          if [ "$NIGHTLY_SKIPPED" = true ]; then
+            if [ "$GITHUB_EVENT_NAME" != workflow_dispatch ] || [ "$URGENT_INPUT" != true ]; then
+              echo "Skipping the Nightly check is only allowed on manual workflow_dispatch with urgent=true." >&2
+              exit 1
+            fi
+            note="Urgent release: published via manual dispatch without a recent green Nightly full run."
+            printf '\n%s\n' "$note" >> notes.md
+            printf '%s\n' "$note" >> "$GITHUB_STEP_SUMMARY"
+          elif [ "$NIGHTLY_SKIPPED" != false ]; then
+            echo "Unexpected nightly.outputs.skipped value: $NIGHTLY_SKIPPED" >&2
+            exit 1
+          fi
           gh release create "v$version" dist/* --draft --target "$SHA" \
             --title "hermitboxd $version" --notes-file notes.md
           gh release edit "v$version" --draft=false --latest

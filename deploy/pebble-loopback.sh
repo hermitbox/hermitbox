@@ -24,10 +24,10 @@ start_pebble() {
     chmod 0700 "$server/linux/amd64/pebble" "$resolver/linux/amd64/pebble-challtestsrv"
 
     # This CA authenticates the ACME transport. Pebble independently generates its issuance root.
-    openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -noenc -days 1 \
+    openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-384 -noenc -days 1 \
       -subj '/CN=hermitbox Pebble transport root' -keyout transport-ca.key -out transport-ca.pem \
       -addext 'basicConstraints=critical,CA:TRUE' 2>/dev/null
-    openssl req -newkey ec -pkeyopt ec_paramgen_curve:P-256 -noenc -subj '/CN=localhost' \
+    openssl req -newkey ec -pkeyopt ec_paramgen_curve:P-384 -noenc -subj '/CN=localhost' \
       -keyout directory.key -out directory.csr 2>/dev/null
     printf 'subjectAltName=IP:127.0.0.1\nextendedKeyUsage=serverAuth\n' > directory.extensions
     openssl x509 -req -in directory.csr -CA transport-ca.pem -CAkey transport-ca.key \

@@ -21,7 +21,7 @@ import { DAY_MS, MINUTE_MS } from './durations.ts'
 
 x509.cryptoProvider.set(webcrypto as unknown as Crypto)
 
-const ALG = { name: 'ECDSA', namedCurve: 'P-256', hash: 'SHA-256' }
+export const FLEET_CERT_ALGORITHM = { name: 'ML-DSA-65' } as const
 
 export type Usage = 'server' | 'client'
 
@@ -95,10 +95,15 @@ export class FleetCa {
   /** The CA as configuration holds it: its certificate, and its PKCS#8 key. */
   static async fromPem(certPem: string, keyPem: string): Promise<FleetCa> {
     const cert = new x509.X509Certificate(certPem)
+    if (
+      cert.publicKey.algorithm.name !== FLEET_CERT_ALGORITHM.name ||
+      cert.signatureAlgorithm.name !== FLEET_CERT_ALGORITHM.name
+    )
+      throw new Error('HERMITBOX_CA_CERT must be an ML-DSA-65 certificate')
     const key = await webcrypto.subtle.importKey(
       'pkcs8',
       der(keyPem),
-      ALG,
+      FLEET_CERT_ALGORITHM,
       false,
       ['sign'],
     )
@@ -121,17 +126,18 @@ export class FleetCa {
     deployment: string,
     years = 10,
   ): Promise<{ certPem: string; keyPem: string }> {
-    const keys = (await webcrypto.subtle.generateKey(ALG, true, [
-      'sign',
-      'verify',
-    ])) as CryptoKeyPair
+    const keys = (await webcrypto.subtle.generateKey(
+      FLEET_CERT_ALGORITHM,
+      true,
+      ['sign', 'verify'],
+    )) as CryptoKeyPair
     const now = Date.now()
     const cert = await x509.X509CertificateGenerator.createSelfSigned({
       serialNumber: serial(),
       name: `CN=Blockly fleet CA (${deployment})`,
       notBefore: new Date(now - MINUTE_MS),
       notAfter: new Date(now + years * 365 * DAY_MS),
-      signingAlgorithm: ALG,
+      signingAlgorithm: FLEET_CERT_ALGORITHM,
       keys,
       extensions: [
         new x509.BasicConstraintsExtension(true, 0, true),
@@ -167,7 +173,7 @@ export class FleetCa {
       issuer: this.cert.subject,
       notBefore: new Date(now - MINUTE_MS),
       notAfter: expiresAt,
-      signingAlgorithm: ALG,
+      signingAlgorithm: FLEET_CERT_ALGORITHM,
       publicKey,
       signingKey: this.#key,
       extensions: [
@@ -207,6 +213,11 @@ export class FleetCa {
     days: number,
   ) {
     const csr = new x509.Pkcs10CertificateRequest(csrPem)
+    if (
+      csr.publicKey.algorithm.name !== FLEET_CERT_ALGORITHM.name ||
+      csr.signatureAlgorithm.name !== FLEET_CERT_ALGORITHM.name
+    )
+      throw new Error('the certificate request must use ML-DSA-65')
     if (!(await csr.verify()))
       throw new Error('the certificate request is not signed by its own key')
     const name = nodeName(nodeId, deployment)
@@ -223,10 +234,11 @@ export class FleetCa {
     days: number,
     extra: { ips?: readonly string[]; dns?: readonly string[] } = {},
   ): Promise<Identity> {
-    const keys = (await webcrypto.subtle.generateKey(ALG, true, [
-      'sign',
-      'verify',
-    ])) as CryptoKeyPair
+    const keys = (await webcrypto.subtle.generateKey(
+      FLEET_CERT_ALGORITHM,
+      true,
+      ['sign', 'verify'],
+    )) as CryptoKeyPair
     const issued = await this.issue(keys.publicKey, name, usage, days, extra)
     return {
       ...issued,
@@ -238,12 +250,13 @@ export class FleetCa {
   }
 }
 
-/** Whether a peer certificate is a clientAuth certificate for exactly `name`. */
+/** Whether a peer certificate is an ML-DSA-65 clientAuth certificate for exactly `name`. */
 export function isClientCertFor(certDer: Buffer, name: string): boolean {
   const cert = new NodeX509(certDer)
   const names = (cert.subjectAltName ?? '').split(',').map((s) => s.trim())
   const eku = cert.keyUsage ?? []
   return (
+    cert.publicKey.asymmetricKeyType === 'ml-dsa-65' &&
     names.includes(`DNS:${name}`) &&
     eku.includes(x509.ExtendedKeyUsage.clientAuth)
   )

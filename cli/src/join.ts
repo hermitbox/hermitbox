@@ -2,10 +2,14 @@
 /** Authenticate bootstrap code with compiled release keys before invoking it on the host.
  * Parts (`./`): `join-trust.ts` owns release/token validation; `join-download.ts` owns bounded TLS reads.
  */
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { bootstrapHash } from '../../control/src/join-bootstrap.ts'
+import {
+  BOOTSTRAP_ASSETS_DIR_ENV,
+  bootstrapHash,
+  MAX_BOOTSTRAP_BINARY_BYTES,
+} from '../../control/src/join-bootstrap.ts'
 import { JOIN_TOKEN_ENV } from '../../control/src/join-token.ts'
 import { pinnedJoinDownloads } from './join-download.ts'
 import { joinTarget, verifyBootstrapOffer } from './join-trust.ts'
@@ -42,7 +46,19 @@ export async function joinHost(
   try {
     const file = join(dir, 'bootstrap.sh'),
       ca = join(dir, 'ca.pem'),
-      secret = join(dir, 'token')
+      secret = join(dir, 'token'),
+      assets = join(dir, 'assets')
+    mkdirSync(assets, { mode: 0o700 })
+    await downloads.toFile(
+      'blocklyd',
+      join(assets, 'hermitboxd'),
+      MAX_BOOTSTRAP_BINARY_BYTES,
+    )
+    await downloads.toFile(
+      'hermitbox-agent',
+      join(assets, 'hermitbox-agent'),
+      MAX_BOOTSTRAP_BINARY_BYTES,
+    )
     writeFileSync(file, script, { mode: 0o600, flag: 'wx' })
     writeFileSync(ca, downloads.ca, { mode: 0o600, flag: 'wx' })
     // The token goes by a private file, never an argument another account could read in /proc.
@@ -57,7 +73,7 @@ export async function joinHost(
         ...(options.verifyOnly ? ['--verify-only'] : (options.args ?? [])),
       ],
       {
-        env,
+        env: { ...env, [BOOTSTRAP_ASSETS_DIR_ENV]: assets },
         stdin: 'inherit',
         stdout: 'inherit',
         stderr: 'inherit',

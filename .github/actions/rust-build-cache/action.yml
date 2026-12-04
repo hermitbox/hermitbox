@@ -1,71 +1,76 @@
 name: Rust build cache
 description: >-
-  Compile this job's Rust through sccache, starting from the cache that main's newest push left
-  for the same job. Pair it with ./.github/actions/rust-build-cache/save at the end of the job.
+  Compile this job's Rust through sccache backed by Cloudflare R2 (cache.hbx.sh) and link with
+  mold on Linux. Trusted main runs write via an OIDC-minted session; pull requests and forks read
+  only. Pair with ./.github/actions/rust-build-cache/save at the end of the job.
 inputs:
   name:
-    description: This job's cache, unique within its workflow run (a matrix job names its entry)
-    required: true
+    description: Label for this job's cache stats summary
+    required: false
+    default: rust
   token:
-    description: A token that may read this repository's Actions artifacts (actions read)
-    default: ${{ github.token }}
+    description: Unused legacy input kept for caller compatibility
+    required: false
+    default: ''
+  mold:
+    description: Install mold and use it as the Linux GNU linker
+    required: false
+    default: 'true'
+  ci-profile:
+    description: Disable debug info and incremental builds for faster CI compiles
+    required: false
+    default: 'true'
 runs:
   using: composite
   steps:
-    # sccache (Apache-2.0) at a pinned release, checked against install-action's recorded digest.
-    # Without it the job compiles as before, with a warning: the cache only saves time.
+    # sccache (Apache-2.0) and mold (MIT) at pinned releases, checked against install-action's digests.
+    # Without them the job compiles as before, with a warning: the cache and linker only save time.
     - id: install
       continue-on-error: true
-      uses: taiki-e/install-action@1e29709c0ec63babbe8f266397a465f29a825f91 # v2.87.31
+      uses: taiki-e/install-action@75a7c0f87bd666af3cdb75c5b9e9d03ab6044e6f # v2.90.6
       with:
-        tool: sccache@0.18.0
-    - name: Find main's newest cache for this job
-      id: source
+        tool: ${{ inputs.mold == 'true' && runner.os == 'Linux' && 'sccache@0.18.0,mold@3.0.0' || 'sccache@0.18.0' }}
+    - name: Configure R2 WebDAV sccache session
+      id: session
       if: steps.install.outcome == 'success'
       continue-on-error: true
       shell: bash
-      env:
-        GH_TOKEN: ${{ inputs.token }}
-        HERMITBOX_CACHE_NAME: rust-build-cache-${{ inputs.name }}
-      run: bash "$GITHUB_ACTION_PATH/source.sh"
-    # A cache that doesn't arrive only means a cold build, never a failed job.
-    - name: Fetch it
-      id: fetch
-      if: steps.source.outputs.run-id != ''
-      continue-on-error: true
-      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-      with:
-        name: rust-build-cache-${{ inputs.name }}
-        path: ${{ runner.temp }}/rust-build-cache
-        run-id: ${{ steps.source.outputs.run-id }}
-        repository: ${{ github.repository }}
-        github-token: ${{ inputs.token }}
-        digest-mismatch: error
+      run: bash "$GITHUB_ACTION_PATH/session.sh"
     # Every later cargo in the job compiles through sccache. Incremental compilation is off: sccache
     # can't cache it, and a runner's empty target directory gains nothing from it.
-    - name: Compile through sccache
+    - name: Start sccache and configure linker
       shell: bash
       env:
-        FETCH: ${{ steps.fetch.outcome }}
-        SCCACHE_DIR: ${{ runner.temp }}/rust-build-cache
-        SCCACHE_CACHE_SIZE: 3G
-        SCCACHE_IDLE_TIMEOUT: '0'
+        USE_MOLD: ${{ inputs.mold }}
+        CI_PROFILE: ${{ inputs.ci-profile }}
       run: |
-        # Half a download is discarded whole rather than read.
-        if [ "$FETCH" = failure ]; then
-          rm -rf "$SCCACHE_DIR"
-          echo 'Rust build cache: the download failed; compiling cold' | tee -a "$GITHUB_STEP_SUMMARY"
+        if [ "$CI_PROFILE" = "true" ]; then
+          {
+            echo CARGO_INCREMENTAL=0
+            echo CARGO_PROFILE_DEV_DEBUG=0
+            echo CARGO_PROFILE_TEST_DEBUG=0
+          } >> "$GITHUB_ENV"
         fi
-        mkdir -p "$SCCACHE_DIR"
-        if ! command -v sccache > /dev/null || ! sccache --start-server; then
+        if [ "$USE_MOLD" = "true" ] && command -v mold > /dev/null 2>&1; then
+          arch=$(uname -m)
+          case "$arch" in
+            x86_64)
+              echo "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS=-C link-arg=-fuse-ld=mold" >> "$GITHUB_ENV"
+              ;;
+            aarch64|arm64)
+              echo "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUSTFLAGS=-C link-arg=-fuse-ld=mold" >> "$GITHUB_ENV"
+              ;;
+          esac
+        fi
+        if [ -z "${SCCACHE_WEBDAV_ENDPOINT:-}" ] || ! command -v sccache > /dev/null 2>&1; then
+          echo '::warning::sccache did not install or configure; this job compiles without the Rust build cache'
+          exit 0
+        fi
+        if ! sccache --start-server; then
           echo '::warning::sccache did not start; this job compiles without the Rust build cache'
           exit 0
         fi
         {
           echo RUSTC_WRAPPER=sccache
-          echo "SCCACHE_DIR=$SCCACHE_DIR"
-          echo "SCCACHE_CACHE_SIZE=$SCCACHE_CACHE_SIZE"
-          echo "SCCACHE_IDLE_TIMEOUT=$SCCACHE_IDLE_TIMEOUT"
           echo CARGO_INCREMENTAL=0
         } >> "$GITHUB_ENV"
-        du -sh "$SCCACHE_DIR"

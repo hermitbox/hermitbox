@@ -786,7 +786,7 @@ async fn boot(
 #[tokio::test]
 #[ignore = "requires real KVM and staged verified inputs; the optional VM workflow runs it"]
 async fn actual_agent_boots_both_oci_images_and_reboots_synced_disks() {
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    hermitboxd::tls::install_outbound_provider();
     let component = input("HERMITBOX_VM_FILESYSTEM_COMPONENT");
     let manifest = std::env::var("HERMITBOX_VM_FILESYSTEM_MANIFEST").unwrap();
     let tools =

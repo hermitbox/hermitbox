@@ -54,12 +54,33 @@ pub(super) async fn internal(
         labels: Some(labels.clone().into_iter().collect()),
         ..Default::default()
     };
-    quick(
+    match quick(
         "create internal network",
         runtime.docker()?.create_network(request),
     )
-    .await?;
-    Ok(())
+    .await
+    {
+        Ok(_) => Ok(()),
+        // Made by another daemon in between, maybe without policy: inspect again.
+        Err(RuntimeError::Conflict(message)) => {
+            match quick(
+                "inspect internal network",
+                runtime
+                    .docker()?
+                    .inspect_network(name, None::<InspectNetworkOptions>),
+            )
+            .await
+            {
+                Ok(network) if enforces_private(&network) => Ok(()),
+                Ok(_) => Err(RuntimeError::Other(
+                    "The internal network does not enforce host policy".into(),
+                )),
+                Err(RuntimeError::NotFound(_)) => Err(RuntimeError::Conflict(message)),
+                Err(error) => Err(error),
+            }
+        }
+        Err(error) => Err(error),
+    }
 }
 
 fn enforces_private(network: &bollard::models::NetworkInspect) -> bool {

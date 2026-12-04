@@ -15,6 +15,7 @@ import {
   MANAGED_API_SOCKET,
   MANAGED_API_TLS_SOCKET,
 } from '../../control/src/managed-api.ts'
+import { CADDY_TLS_CURVES } from '../../control/src/tls.ts'
 
 export const API_TLS_CONFIG = '/etc/hermitbox-api-tls'
 export const API_TLS_BIN = '/opt/hermitbox/caddy'
@@ -163,6 +164,7 @@ export function caddyConfig(domain: string, pebble?: Pebble) {
             {
               subjects: [domain],
               issuers: [issuer],
+              key_type: 'p384',
               ...(pebble ? { renewal_window_ratio: 0.5 } : {}),
             },
           ],
@@ -174,7 +176,13 @@ export function caddyConfig(domain: string, pebble?: Pebble) {
           api: {
             listen: [`unix/${MANAGED_API_TLS_SOCKET}|0660`],
             automatic_https: { disable_redirects: true },
-            tls_connection_policies: [{ match: { sni: [domain] } }],
+            tls_connection_policies: [
+              {
+                match: { sni: [domain] },
+                protocol_min: 'tls1.3',
+                curves: [...CADDY_TLS_CURVES],
+              },
+            ],
             strict_sni_host: true,
             protocols: ['h1', 'h2'],
             routes: [

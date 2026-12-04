@@ -27,7 +27,7 @@ import (
 
 const maxRequestBytes = 512 * 1024
 const maxResponseBytes = 4 * 1024 * 1024
-const maxShutdownProofBytes = 4 * 1024
+const maxShutdownProofBytes = 16 * 1024
 const shutdownAdmissionTimeout = 5 * time.Second
 
 type request struct {

@@ -6,6 +6,7 @@ import { request as http } from 'node:http'
 import { request as https } from 'node:https'
 import { BlockList, isIP } from 'node:net'
 import { SECOND_MS } from './durations.ts'
+import { FLEET_TLS } from './tls.ts'
 
 const blocked = new BlockList()
 for (const [ip, bits] of [
@@ -77,7 +78,8 @@ export async function deliver(
     addresses.find((address) => address.family === 4) ?? addresses[0]
   if (!pinned) throw new Error('No destination')
   return new Promise((resolve, reject) => {
-    const request = (target.protocol === 'https:' ? https : http)(
+    const isHttps = target.protocol === 'https:'
+    const request = (isHttps ? https : http)(
       {
         protocol: target.protocol,
         hostname: pinned.address,
@@ -87,6 +89,7 @@ export async function deliver(
         method: 'POST',
         signal,
         agent: false,
+        ...(isHttps ? { minVersion: FLEET_TLS.minVersion } : {}),
         headers: {
           ...headers,
           host: target.host,

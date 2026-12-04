@@ -20,6 +20,7 @@ import type {
   PutPart,
   UploadTarget,
 } from './runtime-model.ts'
+import { FLEET_TLS } from './tls.ts'
 
 /** A presigned URL is checked when a transfer starts, so this only has to cover the wait to start. */
 const URL_TTL_SECONDS = 30 * MINUTE_S
@@ -179,13 +180,15 @@ async function send(
     )
   const body = response.body
   const url = new URL(to.url)
-  const request = url.protocol === 'https:' ? https.request : http.request
+  const isHttps = url.protocol === 'https:'
+  const request = isHttps ? https.request : http.request
   return new Promise<string>((resolve, reject) => {
     const put = request(
       url,
       {
         method: 'PUT',
         headers: { ...to.headers, 'content-length': String(length) },
+        ...(isHttps ? { minVersion: FLEET_TLS.minVersion } : {}),
       },
       (answer) => {
         const status = answer.statusCode ?? 0

@@ -142,6 +142,7 @@ pub(crate) async fn request(
     let client = reqwest::Client::builder()
         .no_proxy()
         .dns_resolver(Arc::new(pinned))
+        .min_tls_version(reqwest::tls::Version::TLS_1_3)
         .redirect(reqwest::redirect::Policy::none())
         .connect_timeout(CONNECT_TIMEOUT)
         .build()
@@ -206,7 +207,7 @@ mod tests {
 
     #[tokio::test]
     async fn rejects_resolved_localhost_bad_schemes_and_user_information() {
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        crate::tls::install_default();
         for url in [
             "http://localhost/file",
             "file:///etc/passwd",

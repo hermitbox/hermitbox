@@ -9,7 +9,7 @@
  */
 
 import contract from '../../openapi/node-writes.openapi.json'
-import { type Guarantee, sandboxGuarantees } from './guarantees.ts'
+import { type Guarantee, guarantees as tierGuarantees } from './guarantees.ts'
 import type { Health } from './health.ts'
 import {
   CPU_LIMIT_PROBLEM,
@@ -226,11 +226,9 @@ function tierRefusal(tier: Isolation, offered: readonly Isolation[]): string {
 /** The guarantees `request` needs that `node`'s tier for it doesn't announce. */
 function missingOn(node: NodeView, request: PlacementRequest): Guarantee[] {
   const tier = request.isolation ?? 'container'
-  const offered = sandboxGuarantees(
-    node.features,
-    tier,
-    request.ownNetwork ? 'none' : undefined,
-  )
+  const offered = tierGuarantees(node.features, tier, {
+    ownNetwork: request.ownNetwork,
+  })
   return enforcementRequirements(request, node.features).filter(
     (name) => !offered[name],
   )

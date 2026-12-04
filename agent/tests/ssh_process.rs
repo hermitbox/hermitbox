@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Explicit actual OpenSSH command/PTY and same-UID privacy acceptance. Client keys enter
 //! the maintained dedicated ssh-agent through stdin and never reach argv or disk.
-use hermitbox_agent::{process_policy, process_tool_policy, process_tools::ssh};
+use hermitbox_agent::{process_policy, process_tool_policy, process_tools::ssh, tools};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use ssh_key::{Algorithm, LineEnding, PrivateKey};
+use ssh_key::LineEnding;
 use std::{
     fs,
     io::{Read, Write},
@@ -172,6 +172,12 @@ fn client(input: &Input, root: &Path, command: Option<&str>) -> Command {
             "StrictHostKeyChecking=yes",
             "-o",
             "GlobalKnownHostsFile=/dev/null",
+            "-o",
+            "KexAlgorithms=sntrup761x25519-sha512@openssh.com",
+            "-o",
+            "HostKeyAlgorithms=ecdsa-sha2-nistp384",
+            "-o",
+            "PubkeyAcceptedAlgorithms=ecdsa-sha2-nistp384",
         ])
         .arg("-o")
         .arg(format!(
@@ -223,8 +229,8 @@ fn real_native_ssh_command_pty_and_same_uid_privacy() {
         b"neighbour-private-data",
     )
     .unwrap();
-    let private = PrivateKey::random(&mut ssh_key::rand_core::OsRng, Algorithm::Ed25519).unwrap();
-    let host = PrivateKey::random(&mut ssh_key::rand_core::OsRng, Algorithm::Ed25519).unwrap();
+    let private = tools::generate_p384_key().unwrap();
+    let host = tools::generate_p384_key().unwrap();
     let files = input.root.join("scratch/ssh");
     fs::write(
         files.join("host_key"),
@@ -244,7 +250,7 @@ fn real_native_ssh_command_pty_and_same_uid_privacy() {
     .unwrap();
     let mount = PathBuf::from(process_tool_policy::SSH_AUTH_DIRECTORY).join("ssh");
     let configuration = format!(
-        "HostKey \"{}/host_key\"\nAuthorizedKeysFile \"{}/authorized_keys\"\nAllowUsers hermitbox\nUsePAM no\nPasswordAuthentication no\nKbdInteractiveAuthentication no\nAuthenticationMethods publickey\nPubkeyAuthentication yes\nPermitRootLogin no\nPermitEmptyPasswords no\nAllowAgentForwarding no\nAllowTcpForwarding no\nX11Forwarding no\nPermitTunnel no\nPermitUserEnvironment no\nPermitUserRC no\nCompression no\nUseDNS no\nStrictModes yes\nLogLevel ERROR\nSetEnv HERMITBOX_SSH_EXECUTABLE=\"{}\"\n",
+        "HostKey \"{}/host_key\"\nKexAlgorithms sntrup761x25519-sha512@openssh.com\nHostKeyAlgorithms ecdsa-sha2-nistp384\nPubkeyAcceptedAlgorithms ecdsa-sha2-nistp384\nAuthorizedKeysFile \"{}/authorized_keys\"\nAllowUsers hermitbox\nUsePAM no\nPasswordAuthentication no\nKbdInteractiveAuthentication no\nAuthenticationMethods publickey\nPubkeyAuthentication yes\nPermitRootLogin no\nPermitEmptyPasswords no\nAllowAgentForwarding no\nAllowTcpForwarding no\nX11Forwarding no\nPermitTunnel no\nPermitUserEnvironment no\nPermitUserRC no\nCompression no\nUseDNS no\nStrictModes yes\nLogLevel ERROR\nSetEnv HERMITBOX_SSH_EXECUTABLE=\"{}\"\n",
         config_word(&mount),
         config_word(&mount),
         config_word(Path::new(env!("CARGO_BIN_EXE_hermitbox-agent")))

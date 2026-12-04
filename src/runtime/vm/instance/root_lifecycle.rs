@@ -90,7 +90,7 @@ async fn cold_boot(
 #[ignore = "requires real root, KVM and the verified bundle; existing optional VM CI runs it"]
 async fn actual_root_runtime_cold_boot_files_and_daemon_loss() {
     assert!(rustix::process::geteuid().is_root());
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    crate::tls::install_outbound_provider();
     let root = tempfile::tempdir().unwrap();
     let host = root.path().join("host-only");
     crate::durable::write_atomic(&host, uuid::Uuid::new_v4().as_bytes(), 0o600).unwrap();

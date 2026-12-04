@@ -35,6 +35,7 @@ const claimsSchema = z.fromJSONSchema(
   >[0],
 )
 const policy = schema['x-hermitbox-agent']
+const SANDBOX_KEY_TYPE = 'ml-dsa-65'
 export function sandboxToken(
   token: string | undefined,
   route: EdgeRoute,
@@ -51,9 +52,11 @@ export function sandboxToken(
     return undefined
   try {
     const key = createPublicKey({
-      key: { kty: 'OKP', crv: 'Ed25519', x: route.agent.manifest.publicKey },
-      format: 'jwk',
+      key: Buffer.from(route.agent.manifest.publicKey, 'base64url'),
+      format: 'der',
+      type: 'spki',
     })
+    if (key.asymmetricKeyType !== SANDBOX_KEY_TYPE) return undefined
     if (
       !verify(
         null,
