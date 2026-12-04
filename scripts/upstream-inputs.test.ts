@@ -93,7 +93,7 @@ test('main alone, after its pushes, copies verified inputs to the input mirror, 
     },
     'any-host.yml/vm-artifacts': {
       args: ['"$RUNNER_TEMP/vm-archives"'],
-      cond: "${{ !cancelled() && steps.build_cache.outputs.hit != 'true' && github.ref == 'refs/heads/main' && github.event_name == 'push' }}",
+      cond: "${{ !cancelled() && steps.build_cache.outputs.hit != 'true' && steps.upstream_cache.outputs.hit != 'true' && github.ref == 'refs/heads/main' && github.event_name == 'push' }}",
     },
     'any-host-vm.yml/inputs': {
       args: ['"$RUNNER_TEMP/vm-archives"', '"$RUNNER_TEMP/vm-network-archives"'],

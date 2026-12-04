@@ -91,20 +91,25 @@ class FakeCacheServer:
         self.server.server_close()
 
 
+import subprocess
+import sys
+
+
 class BuildArtifactCacheTest(unittest.TestCase):
     def test_input_hashes_are_stable_and_distinct(self):
-        h1 = mod.compute_input_hash('process-tools')
-        h2 = mod.compute_input_hash('process-tools-sources')
-        h3 = mod.compute_input_hash('vm-artifacts')
-        self.assertEqual(len(h1), 64)
-        self.assertEqual(len({h1, h2, h3}), 3)
-        self.assertEqual(h1, mod.compute_input_hash('process-tools'))
+        hashes = {kind: mod.compute_input_hash(kind) for kind in mod.INPUT_SPECS}
+        self.assertEqual(set(hashes), {'process-tools', 'process-tools-sources', 'vm-artifacts', 'vm-upstream', 'debug-daemon', 'template-images'})
+        for kind, digest in hashes.items():
+            self.assertEqual(len(digest), 64, kind)
+            self.assertEqual(digest, mod.compute_input_hash(kind), kind)
+        self.assertEqual(len(set(hashes.values())), len(hashes))
         repo = Path(__file__).resolve().parent.parent
         vm_files = set(mod.tracked_files(repo, mod.INPUT_SPECS['vm-artifacts']['paths']))
         for required in (
             'templates/process-tools/package.py',
             'templates/archive_retry.py',
             'templates/archive_retry_test.py',
+            'bpf/network.bpf.o',
         ):
             self.assertIn(required, vm_files)
         pt_files = set(mod.tracked_files(repo, mod.INPUT_SPECS['process-tools']['paths']))
@@ -114,6 +119,169 @@ class BuildArtifactCacheTest(unittest.TestCase):
             'LICENSE.md',
         ):
             self.assertIn(required, pt_files)
+        tpl_files = set(mod.tracked_files(repo, mod.INPUT_SPECS['template-images']['paths']))
+        for required in (
+            'templates/native-tools/Dockerfile',
+            'templates/desktop/Dockerfile',
+            'templates/browser/Dockerfile',
+            'templates/python-interpreter/Dockerfile',
+            'templates/node-interpreter/Dockerfile',
+        ):
+            self.assertIn(required, tpl_files)
+
+    def test_version_bump_preserves_bundle_hashes_and_changes_debug_daemon(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            for rel, content in {
+                'Cargo.toml': (
+                    '[package]\nname = "hermitboxd"\nversion.workspace = true\n'
+                    '[workspace.package]\nversion = "0.2.11"\n'
+                    '[workspace.dependencies]\nhermitbox-agent = { path = "agent", version = "0.2", default-features = false }\n'
+                ),
+                'Cargo.lock': (
+                    '[[package]]\nname = "hermitbox-agent"\nversion = "0.2.11"\n\n'
+                    '[[package]]\nname = "hermitboxd"\nversion = "0.2.11"\n\n'
+                    '[[package]]\nname = "serde"\nversion = "1.0.1"\nchecksum = "abcd"\n'
+                ),
+                'vm-image/Cargo.lock': (
+                    '[[package]]\nname = "hermitbox-agent"\nversion = "0.2.11"\n\n'
+                    '[[package]]\nname = "hermitboxd"\nversion = "0.2.11"\n'
+                ),
+                'vm-image/Cargo.toml': '[package]\nname = "hermitbox-vm-image"\nversion = "0.0.0"\n',
+                'rust-toolchain.toml': '[toolchain]\nchannel = "1.99.0"\n',
+                'src/main.rs': 'fn main() {}\n',
+                'agent/Cargo.toml': '[package]\nname = "hermitbox-agent"\nversion.workspace = true\n',
+                'agent/openapi.json': (
+                    '{\n  "components": {},\n  "info": {\n    "title": "hermitbox sandbox agent",\n'
+                    '    "version": "0.2.11"\n  },\n  "openapi": "3.1.0"\n}\n'
+                ),
+                'agent/src/main.rs': 'fn main() {}\n',
+                'bpf/network.bpf.o': 'bpf',
+                'templates/process-tools/package.py': 'pkg\n',
+                'templates/process-tools/compatibility.json': '{}\n',
+                'templates/process-tools/browser/protocol.json': '{}\n',
+                'templates/process-tools/desktop/protocol.json': '{}\n',
+                'templates/process-tools/desktop-full.json': '{}\n',
+                'templates/vm-tools/release.sh': 'exit 0\n',
+                'templates/native-tools/Dockerfile': 'FROM alpine\n',
+                'templates/desktop/Dockerfile': 'FROM alpine\n',
+                'templates/browser/Dockerfile': 'FROM alpine\n',
+                'templates/python-interpreter/Dockerfile': 'FROM alpine\n',
+                'templates/node-interpreter/Dockerfile': 'FROM alpine\n',
+                'templates/archive_retry.py': 'x = 1\n',
+                'templates/archive_retry_test.py': 'x = 2\n',
+                'deploy/vm/vm-bundle.NOTICE': 'notice\n',
+                'deploy/agentos.json': '{}\n',
+                'deploy/daemon.json': '{}\n',
+                'deploy/hermitboxd.service': '[Unit]\n',
+                'deploy/hermitboxd-vm-worker.service': '[Unit]\n',
+                'deploy/release-keys.pem': 'pem\n',
+                'LICENSE.md': 'AGPL\n',
+                'LICENSES/AGPL-3.0-only.txt': 'AGPL\n',
+                'scripts/build-artifact-cache.py': '# cache\n',
+            }.items():
+                path = repo / rel
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(content, encoding='utf-8')
+            subprocess.run(['git', 'init', '-q'], cwd=repo, check=True)
+            subprocess.run(['git', 'add', '.'], cwd=repo, check=True)
+
+            before = {k: mod.compute_input_hash(k, repo) for k in mod.INPUT_SPECS}
+
+            # Simulate raising release version from 0.2.11 -> 0.99.0 across all workspace manifests/locks and agent OpenAPI.
+            (repo / 'Cargo.toml').write_text(
+                '[package]\nname = "hermitboxd"\nversion.workspace = true\n'
+                '[workspace.package]\nversion = "0.99.0"\n'
+                '[workspace.dependencies]\nhermitbox-agent = { path = "agent", version = "0.99", default-features = false }\n',
+                encoding='utf-8',
+            )
+            (repo / 'Cargo.lock').write_text(
+                '[[package]]\nname = "hermitbox-agent"\nversion = "0.99.0"\n\n'
+                '[[package]]\nname = "hermitboxd"\nversion = "0.99.0"\n\n'
+                '[[package]]\nname = "serde"\nversion = "1.0.1"\nchecksum = "abcd"\n',
+                encoding='utf-8',
+            )
+            (repo / 'vm-image/Cargo.lock').write_text(
+                '[[package]]\nname = "hermitbox-agent"\nversion = "0.99.0"\n\n'
+                '[[package]]\nname = "hermitboxd"\nversion = "0.99.0"\n',
+                encoding='utf-8',
+            )
+            (repo / 'agent/openapi.json').write_text(
+                '{\n  "components": {},\n  "info": {\n    "title": "hermitbox sandbox agent",\n'
+                '    "version": "0.99.0"\n  },\n  "openapi": "3.1.0"\n}\n',
+                encoding='utf-8',
+            )
+            after_bump = {k: mod.compute_input_hash(k, repo) for k in mod.INPUT_SPECS}
+
+            for kind in ('process-tools', 'process-tools-sources', 'vm-artifacts', 'vm-upstream', 'template-images'):
+                self.assertEqual(after_bump[kind], before[kind], f'{kind} must survive version bump')
+            self.assertNotEqual(after_bump['debug-daemon'], before['debug-daemon'])
+
+            # Editing a non-version line in agent/openapi.json MUST invalidate vm-artifacts.
+            (repo / 'agent/openapi.json').write_text(
+                '{\n  "components": {"x": 1},\n  "info": {\n    "title": "hermitbox sandbox agent",\n'
+                '    "version": "0.99.0"\n  },\n  "openapi": "3.1.0"\n}\n',
+                encoding='utf-8',
+            )
+            after_openapi = mod.compute_input_hash('vm-artifacts', repo)
+            self.assertNotEqual(after_openapi, after_bump['vm-artifacts'])
+
+            # Real dependency checksum change or Rust source change MUST invalidate vm-artifacts & debug-daemon.
+            (repo / 'Cargo.lock').write_text(
+                (repo / 'Cargo.lock').read_text(encoding='utf-8').replace('abcd', 'ef01'),
+                encoding='utf-8',
+            )
+            after_dep = mod.compute_input_hash('vm-artifacts', repo)
+            self.assertNotEqual(after_dep, after_openapi)
+            (repo / 'src/main.rs').write_text('fn main() { println!("hi"); }\n', encoding='utf-8')
+            self.assertNotEqual(mod.compute_input_hash('vm-artifacts', repo), after_dep)
+            self.assertNotEqual(mod.compute_input_hash('debug-daemon', repo), after_bump['debug-daemon'])
+
+    def test_set_descriptor_url_validates_fields_and_sets_mode(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            src = root / 'canonical.json'
+            dest = root / 'deploy/vm/vm-bundle.json'
+            payload = {
+                'url': 'https://github.com/hermitbox/hermitbox/releases/latest/download/hermitbox-vm-linux-x64.tar.gz',
+                'sha256': 'a' * 64,
+                'manifest_sha256': 'b' * 64,
+                'bytes': 12345,
+                'unpacked_bytes': 67890,
+                'entries': 42,
+            }
+            src.write_text(json.dumps(payload), encoding='utf-8')
+            release_url = 'https://github.com/hermitbox/hermitbox/releases/download/v0.3.0/hermitbox-vm-linux-x64.tar.gz'
+            script = Path(__file__).resolve().with_name('build-artifact-cache.py')
+            subprocess.run(
+                [sys.executable, str(script), 'set-url', str(src), str(dest), release_url, '--mode', '0444'],
+                check=True,
+            )
+            written = json.loads(dest.read_text(encoding='utf-8'))
+            self.assertEqual(written['url'], release_url)
+            self.assertEqual(written['sha256'], 'a' * 64)
+            self.assertEqual(written['manifest_sha256'], 'b' * 64)
+            self.assertEqual(written['bytes'], 12345)
+            self.assertEqual(written['unpacked_bytes'], 67890)
+            self.assertEqual(written['entries'], 42)
+            self.assertEqual(dest.stat().st_mode & 0o777, 0o444)
+            # Writing again over 0444 destination succeeds.
+            release_url_2 = 'https://github.com/hermitbox/hermitbox/releases/download/v0.3.1/hermitbox-vm-linux-x64.tar.gz'
+            mod.set_descriptor_url(src, dest, release_url_2, 0o444)
+            self.assertEqual(json.loads(dest.read_text(encoding='utf-8'))['url'], release_url_2)
+
+            with self.assertRaises(ValueError):
+                mod.set_descriptor_url(src, dest, 'http://insecure.example/a.tar.gz')
+            bad = root / 'bad.json'
+            bad.write_text(json.dumps({**payload, 'sha256': 'short'}), encoding='utf-8')
+            with self.assertRaises(ValueError):
+                mod.set_descriptor_url(bad, dest, release_url)
+            bad.write_text(json.dumps({**payload, 'bytes': 0}), encoding='utf-8')
+            with self.assertRaises(ValueError):
+                mod.set_descriptor_url(bad, dest, release_url)
+            bad.write_text(json.dumps({**payload, 'url': 'http://old'}), encoding='utf-8')
+            with self.assertRaises(ValueError):
+                mod.set_descriptor_url(bad, dest, release_url)
 
     def test_chunked_publish_and_verified_fetch(self):
         cache = FakeCacheServer()

@@ -4,9 +4,14 @@
 """Content-addressed cache for large build outputs behind cache.hbx.sh (R2).
 
 Stores and retrieves multi-hundred-MB build artifacts (process-tools, process-tools-sources,
-vm-artifacts) keyed by a deterministic SHA-256 of their exact repository inputs, splitting large
-files into 64 MiB SHA-256-verified chunks under `/builds/chunks/<sha256>` and publishing a manifest
-under `/builds/manifests/<kind>/<input-hash>.json`.
+vm-artifacts, vm-upstream, debug-daemon, template-images) keyed by a deterministic SHA-256 of their
+exact repository inputs, splitting large files into 64 MiB SHA-256-verified chunks under
+`/builds/chunks/<sha256>` and publishing a manifest under `/builds/manifests/<kind>/<input-hash>.json`.
+
+Version fields in workspace manifests and lockfiles are normalized for artifacts whose bytes do not
+embed the release version (`process-tools`, `process-tools-sources`, `vm-artifacts`, `vm-upstream`,
+`template-images`) so a version-only release bump reuses them and fills in the versioned release
+download URL via `set-url` at release time.
 
 Only trusted main runs write (exchanging GitHub Actions OIDC at `/token` for a short-lived session
 token). Any reader verifies every chunk SHA-256 and every reassembled file SHA-256 against the
@@ -17,6 +22,7 @@ Not for pinned upstream inputs (scripts/mirror-inputs.py) or release signing.
     scripts/build-artifact-cache.py hash <kind>
     scripts/build-artifact-cache.py fetch <kind> <dest-dir> [--wait-seconds N]
     scripts/build-artifact-cache.py publish <kind> <file>...
+    scripts/build-artifact-cache.py set-url <src> <dest> <url> [--mode OCTAL]
 """
 import argparse
 from concurrent.futures import ThreadPoolExecutor
@@ -26,6 +32,7 @@ from http import HTTPStatus
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import time
@@ -41,10 +48,12 @@ CHUNK_BYTES = 64 * 1024 * 1024
 REQUEST_TIMEOUT = datetime.timedelta(minutes=3).total_seconds()
 PARALLEL_TRANSFERS = 4
 
+VERSIONED_MANIFEST_FILES = ('Cargo.toml', 'Cargo.lock', 'vm-image/Cargo.lock', 'agent/openapi.json')
+
 # Exact repository paths whose bytes determine each artifact kind's outputs.
-# All three kinds include the workspace version because process-tools embeds the versioned
-# corresponding-source release URL in notices/source-distribution.json and vm-artifacts embeds
-# hermitbox-agent and Cargo.toml.
+# process-tools, process-tools-sources, vm-artifacts, vm-upstream, and template-images normalize
+# version fields so a version-only bump reuses them verbatim and stamps the versioned release URL
+# at release time via `set-url`. debug-daemon embeds CARGO_PKG_VERSION so it keeps real manifests.
 INPUT_SPECS = {
     'process-tools-sources': {
         'paths': [
@@ -57,7 +66,8 @@ INPUT_SPECS = {
             'LICENSES',
             'scripts/build-artifact-cache.py',
         ],
-        'include_version': True,
+        'include_version': False,
+        'normalize_version': False,
     },
     'process-tools': {
         'paths': [
@@ -70,18 +80,39 @@ INPUT_SPECS = {
             'LICENSES',
             'scripts/build-artifact-cache.py',
         ],
-        'include_version': True,
+        'include_version': False,
+        'normalize_version': False,
+    },
+    'vm-upstream': {
+        'paths': [
+            'templates/vm-tools',
+            'templates/archive_retry.py',
+            'templates/archive_retry_test.py',
+            'scripts/build-artifact-cache.py',
+        ],
+        'include_version': False,
+        'normalize_version': False,
     },
     'vm-artifacts': {
         'paths': [
             'templates/vm-tools',
             'templates/process-tools/package.py',
+            'templates/process-tools/compatibility.json',
+            'templates/process-tools/browser/protocol.json',
+            'templates/process-tools/desktop/protocol.json',
+            'templates/process-tools/desktop-full.json',
             'templates/archive_retry.py',
             'templates/archive_retry_test.py',
             'vm-image',
             'src',
             'agent',
+            'bpf/network.bpf.o',
             'deploy/vm',
+            'deploy/agentos.json',
+            'deploy/daemon.json',
+            'deploy/hermitboxd.service',
+            'deploy/hermitboxd-vm-worker.service',
+            'deploy/release-keys.pem',
             'Cargo.toml',
             'Cargo.lock',
             'rust-toolchain.toml',
@@ -89,7 +120,43 @@ INPUT_SPECS = {
             'LICENSES',
             'scripts/build-artifact-cache.py',
         ],
-        'include_version': True,
+        'include_version': False,
+        'normalize_version': True,
+    },
+    'debug-daemon': {
+        'paths': [
+            'Cargo.toml',
+            'Cargo.lock',
+            'rust-toolchain.toml',
+            'src',
+            'agent',
+            'bpf/network.bpf.o',
+            'templates/process-tools/compatibility.json',
+            'templates/process-tools/browser/protocol.json',
+            'templates/process-tools/desktop/protocol.json',
+            'templates/process-tools/desktop-full.json',
+            'deploy/agentos.json',
+            'deploy/daemon.json',
+            'deploy/hermitboxd.service',
+            'deploy/hermitboxd-vm-worker.service',
+            'deploy/release-keys.pem',
+            'scripts/build-artifact-cache.py',
+        ],
+        'include_version': False,
+        'normalize_version': False,
+    },
+    'template-images': {
+        'paths': [
+            'templates/native-tools',
+            'templates/desktop',
+            'templates/browser',
+            'templates/python-interpreter',
+            'templates/node-interpreter',
+            'templates/archive_retry.py',
+            'scripts/build-artifact-cache.py',
+        ],
+        'include_version': False,
+        'normalize_version': False,
     },
 }
 
@@ -101,6 +168,36 @@ def warn(message: str) -> None:
 def file_sha256(path: Path) -> str:
     with path.open('rb') as stream:
         return hashlib.file_digest(stream, 'sha256').hexdigest()
+
+
+def normalize_versioned_manifest(rel: str, raw: bytes) -> bytes:
+    if rel not in VERSIONED_MANIFEST_FILES:
+        return raw
+    text = raw.decode('utf-8')
+    if rel == 'Cargo.toml':
+        text = re.sub(
+            r'(?m)^(\[workspace\.package\]\nversion = )"[^"\n]+"$',
+            r'\1"0.0.0"',
+            text,
+        )
+        text = re.sub(
+            r'(?m)^(hermitbox-agent = \{[^}\n]*), version = "[^"\n]+"',
+            r'\1',
+            text,
+        )
+    elif rel == 'agent/openapi.json':
+        text = re.sub(
+            r'(?m)^(  "info": \{\n    "title": "hermitbox sandbox agent",\n    "version": )"[^"\n]+"(\n  \})',
+            r'\1"0.0.0"\2',
+            text,
+        )
+    else:
+        text = re.sub(
+            r'(?m)^(name = "(?:hermitboxd|hermitbox-agent)"\nversion = )"[^"\n]+"$',
+            r'\1"0.0.0"',
+            text,
+        )
+    return text.encode('utf-8')
 
 
 def workspace_version(repo: Path) -> str:
@@ -125,7 +222,7 @@ def compute_input_hash(kind: str, repo: Path = REPOSITORY) -> str:
     spec = INPUT_SPECS[kind]
     hasher = hashlib.sha256()
     hasher.update(f'hermitbox-build-cache-v1\nkind={kind}\n'.encode('utf-8'))
-    if spec['include_version']:
+    if spec.get('include_version'):
         hasher.update(f'version={workspace_version(repo)}\n'.encode('utf-8'))
     files = tracked_files(repo, spec['paths'])
     if not files:
@@ -139,7 +236,11 @@ def compute_input_hash(kind: str, repo: Path = REPOSITORY) -> str:
             hasher.update(f'L {rel} -> {target}\n'.encode('utf-8'))
         elif full.is_file():
             mode = '100755' if os.access(full, os.X_OK) else '100644'
-            hasher.update(f'F {mode} {rel} {file_sha256(full)}\n'.encode('utf-8'))
+            if spec.get('normalize_version') and rel in VERSIONED_MANIFEST_FILES:
+                digest = hashlib.sha256(normalize_versioned_manifest(rel, full.read_bytes())).hexdigest()
+            else:
+                digest = file_sha256(full)
+            hasher.update(f'F {mode} {rel} {digest}\n'.encode('utf-8'))
     return hasher.hexdigest()
 
 
@@ -446,6 +547,37 @@ def verify_binding(kind: str, expected_input_hash: str, binding_path: Path, file
             raise ValueError(f'File {path.name} SHA-256 mismatch against attested binding: {actual} != {expected}')
 
 
+HEX64 = re.compile(r'^[0-9a-f]{64}$')
+
+
+def set_descriptor_url(src: Path, dest: Path, url: str, mode: int | None = None) -> dict:
+    if not isinstance(url, str) or not url.startswith('https://'):
+        raise ValueError(f'Descriptor url must start with https://, got {url!r}')
+    descriptor = json.loads(src.read_text(encoding='utf-8'))
+    if not isinstance(descriptor, dict):
+        raise ValueError('Descriptor JSON must be an object')
+    existing_url = descriptor.get('url')
+    if not isinstance(existing_url, str) or not existing_url.startswith('https://'):
+        raise ValueError(f'Existing descriptor url must start with https://, got {existing_url!r}')
+    for field in ('sha256', 'manifest_sha256'):
+        val = descriptor.get(field)
+        if not isinstance(val, str) or not HEX64.fullmatch(val):
+            raise ValueError(f'Descriptor {field} must be a 64-character hex digest, got {val!r}')
+    for field in ('bytes', 'unpacked_bytes', 'entries'):
+        val = descriptor.get(field)
+        if isinstance(val, bool) or not isinstance(val, int) or val <= 0:
+            raise ValueError(f'Descriptor {field} must be a positive integer, got {val!r}')
+    updated = dict(descriptor)
+    updated['url'] = url
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    if dest.exists() and (dest.stat().st_mode & 0o222) == 0:
+        dest.chmod(0o644)
+    dest.write_text(json.dumps(updated, indent=2) + '\n', encoding='utf-8')
+    if mode is not None:
+        dest.chmod(mode)
+    return updated
+
+
 def main(argv: list[str] | None = None, environ=os.environ) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest='command', required=True)
@@ -472,7 +604,17 @@ def main(argv: list[str] | None = None, environ=os.environ) -> int:
     p_vb.add_argument('binding', type=Path)
     p_vb.add_argument('files', type=Path, nargs='+')
 
+    p_url = sub.add_parser('set-url')
+    p_url.add_argument('src', type=Path)
+    p_url.add_argument('dest', type=Path)
+    p_url.add_argument('url')
+    p_url.add_argument('--mode', type=lambda s: int(s, 8), default=None)
+
     args = parser.parse_args(argv)
+    if args.command == 'set-url':
+        set_descriptor_url(args.src, args.dest, args.url, args.mode)
+        return 0
+
     input_hash = compute_input_hash(args.kind)
     if args.command == 'hash':
         print(input_hash)

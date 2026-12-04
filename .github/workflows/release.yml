@@ -360,20 +360,17 @@ jobs:
              python3 scripts/build-artifact-cache.py verify-binding process-tools-sources \
               "$RUNNER_TEMP/pt-desc/cache-binding-process-tools-sources.json" \
               "$RUNNER_TEMP/pt-desc/process-tool-sources.json"; then
-            python3 - "$RUNNER_TEMP/pt-desc/process-tools.json" "$version" <<'PY'
-          import json, sys
-          from pathlib import Path
-          descriptor = json.loads(Path(sys.argv[1]).read_text())
-          expected = f'https://github.com/hermitbox/hermitbox/releases/download/v{sys.argv[2]}/hermitbox-process-tools-linux-x64.tar.gz'
-          assert descriptor['url'] == expected, (descriptor['url'], expected)
-          Path('deploy/process-tools/process-tools.json').write_text(json.dumps(descriptor, indent=2) + '\n')
-          PY
+            python3 scripts/build-artifact-cache.py set-url \
+              "$RUNNER_TEMP/pt-desc/process-tools.json" \
+              deploy/process-tools/process-tools.json \
+              "https://github.com/hermitbox/hermitbox/releases/download/v$version/hermitbox-process-tools-linux-x64.tar.gz"
           else
             python3 templates/process-tools/build.py --cache "$RUNNER_TEMP/tool-inputs" --output "$RUNNER_TEMP/process-tools"
             python3 templates/process-tools/sources.py --runtime "$RUNNER_TEMP/process-tools" \
               --cache "$RUNNER_TEMP/tool-inputs" --output "$RUNNER_TEMP/process-tool-sources" \
               --archive dist/hermitbox-process-tools-sources.tar.gz \
-              --descriptor "$RUNNER_TEMP/process-tool-sources.json"
+              --descriptor "$RUNNER_TEMP/process-tool-sources.json" \
+              --url "https://github.com/hermitbox/hermitbox/releases/download/v$version/hermitbox-process-tools-sources.tar.gz"
             python3 templates/process-tools/package.py --root "$RUNNER_TEMP/process-tools" \
               --archive dist/hermitbox-process-tools-linux-x64.tar.gz \
               --descriptor deploy/process-tools/process-tools.json \
@@ -396,16 +393,11 @@ jobs:
              python3 scripts/build-artifact-cache.py verify-binding vm-artifacts \
               "$RUNNER_TEMP/vm-desc/cache-binding-vm-artifacts.json" \
               "$RUNNER_TEMP/vm-desc/vm-bundle.json"; then
-            python3 - "$RUNNER_TEMP/vm-desc/vm-bundle.json" "$version" <<'PY'
-          import json, sys
-          from pathlib import Path
-          descriptor = json.loads(Path(sys.argv[1]).read_text())
-          expected = f'https://github.com/hermitbox/hermitbox/releases/download/v{sys.argv[2]}/hermitbox-vm-linux-x64.tar.gz'
-          assert descriptor['url'] == expected, (descriptor['url'], expected)
-          out = Path('deploy/vm/vm-bundle.json')
-          out.write_text(json.dumps(descriptor, indent=2) + '\n')
-          out.chmod(0o444)
-          PY
+            python3 scripts/build-artifact-cache.py set-url \
+              "$RUNNER_TEMP/vm-desc/vm-bundle.json" \
+              deploy/vm/vm-bundle.json \
+              "https://github.com/hermitbox/hermitbox/releases/download/v$version/hermitbox-vm-linux-x64.tar.gz" \
+              --mode 0444
           else
             rustup toolchain install
             export HERMITBOX_VM_RELEASE_BASE_URL="https://github.com/hermitbox/hermitbox/releases/download/v$version"

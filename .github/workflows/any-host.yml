@@ -194,18 +194,18 @@ jobs:
                "$stage/cache-binding-process-tools-sources.json" \
                "$stage/process-tool-sources.json"; then
             mv "$stage/hermitbox-process-tools-linux-x64.tar.gz" "$RUNNER_TEMP/hermitbox-process-tools-linux-x64.tar.gz"
-            mv "$stage/process-tools.json" "$RUNNER_TEMP/process-tools.json"
-            mv "$stage/process-tool-sources.json" "$RUNNER_TEMP/process-tool-sources.json"
+            version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
+            python3 scripts/build-artifact-cache.py set-url \
+              "$stage/process-tools.json" "$RUNNER_TEMP/process-tools.json" \
+              "https://github.com/hermitbox/hermitbox/releases/download/v$version/hermitbox-process-tools-linux-x64.tar.gz"
+            python3 scripts/build-artifact-cache.py set-url \
+              "$stage/process-tool-sources.json" "$RUNNER_TEMP/process-tool-sources.json" \
+              "https://github.com/hermitbox/hermitbox/releases/download/v$version/hermitbox-process-tools-sources.tar.gz"
             rm -rf "$stage"
             python3 - <<'PY' >> "$GITHUB_OUTPUT"
-          import json, os, tomllib
+          import json, os
           from pathlib import Path
-          with open('Cargo.toml', 'rb') as source:
-              version = tomllib.load(source)['workspace']['package']['version']
-          root = Path(os.environ['RUNNER_TEMP'])
-          descriptor = json.loads((root / 'process-tools.json').read_text())
-          expected = f'https://github.com/hermitbox/hermitbox/releases/download/v{version}/hermitbox-process-tools-linux-x64.tar.gz'
-          assert descriptor['url'] == expected, (descriptor['url'], expected)
+          descriptor = json.loads((Path(os.environ['RUNNER_TEMP']) / 'process-tools.json').read_text())
           print('hit=true')
           print('descriptor=' + json.dumps(descriptor, separators=(',', ':')))
           PY
@@ -239,20 +239,18 @@ jobs:
             --cache "$RUNNER_TEMP/tool-inputs" --output "$RUNNER_TEMP/process-tool-sources" \
             --archive "$RUNNER_TEMP/hermitbox-process-tools-sources.tar.gz" \
             --descriptor "$RUNNER_TEMP/process-tool-sources.json"
-          python3 - <<'PY' > "$RUNNER_TEMP/tool-release-url"
-          import tomllib
-          with open('Cargo.toml', 'rb') as source:
-              cargo = tomllib.load(source)
-          version = cargo['workspace']['package']['version']
-          print(f'https://github.com/hermitbox/hermitbox/releases/download/v{version}/hermitbox-process-tools-linux-x64.tar.gz')
-          PY
           python3 templates/process-tools/package.py --root "$RUNNER_TEMP/process-tools" \
             --archive "$RUNNER_TEMP/hermitbox-process-tools-linux-x64.tar.gz" \
-            --descriptor "$RUNNER_TEMP/process-tools.json" --url "$(cat "$RUNNER_TEMP/tool-release-url")"
+            --descriptor "$RUNNER_TEMP/process-tools.json" \
+            --url 'https://github.com/hermitbox/hermitbox/releases/latest/download/hermitbox-process-tools-linux-x64.tar.gz'
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
+          python3 scripts/build-artifact-cache.py set-url \
+            "$RUNNER_TEMP/process-tools.json" "$RUNNER_TEMP/process-tools-versioned.json" \
+            "https://github.com/hermitbox/hermitbox/releases/download/v$version/hermitbox-process-tools-linux-x64.tar.gz"
           python3 - <<'PY' >> "$GITHUB_OUTPUT"
           import json, os
           from pathlib import Path
-          descriptor = json.loads((Path(os.environ['RUNNER_TEMP']) / 'process-tools.json').read_text())
+          descriptor = json.loads((Path(os.environ['RUNNER_TEMP']) / 'process-tools-versioned.json').read_text())
           print('descriptor=' + json.dumps(descriptor, separators=(',', ':')))
           PY
       - name: Run both real kernels after physical relocation
@@ -524,9 +522,39 @@ jobs:
                "$stage/vm-sources.json" \
                "$stage/vm-http"; then
             mv "$stage" "$RUNNER_TEMP/vm-release"
-            cp "$RUNNER_TEMP/vm-release/vm-bundle.json" deploy/vm/vm-bundle.json
-            chmod 0444 deploy/vm/vm-bundle.json
-            cp "$RUNNER_TEMP/vm-release/vm-sources.json" "$RUNNER_TEMP/vm-sources.json"
+            version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
+            python3 scripts/build-artifact-cache.py set-url \
+              "$RUNNER_TEMP/vm-release/vm-bundle.json" deploy/vm/vm-bundle.json \
+              "https://github.com/hermitbox/hermitbox/releases/download/v$version/hermitbox-vm-linux-x64.tar.gz" \
+              --mode 0444
+            python3 scripts/build-artifact-cache.py set-url \
+              "$RUNNER_TEMP/vm-release/vm-sources.json" "$RUNNER_TEMP/vm-sources.json" \
+              "https://github.com/hermitbox/hermitbox/releases/download/v$version/hermitbox-vm-sources.tar.gz"
+            echo 'hit=true' >> "$GITHUB_OUTPUT"
+          else
+            rm -rf "$stage"
+            echo 'hit=false' >> "$GITHUB_OUTPUT"
+          fi
+      - name: Restore verified VM upstream intermediates from the content-addressed build cache
+        id: upstream_cache
+        if: steps.build_cache.outputs.hit != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HERMITBOX_BUILD_CACHE_REFRESH: ${{ (needs.changes.outputs.full_matrix == 'true' || github.event_name == 'schedule') && '1' || '0' }}
+        run: |
+          stage="$RUNNER_TEMP/vm-upstream-cache"
+          rm -rf "$stage"
+          mkdir -p "$stage"
+          if python3 scripts/build-artifact-cache.py fetch vm-upstream "$stage" && \
+             gh attestation verify "$stage/cache-binding-vm-upstream.json" \
+               --repo "$GITHUB_REPOSITORY" \
+               --source-ref refs/heads/main \
+               --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/any-host.yml" && \
+             python3 scripts/build-artifact-cache.py verify-binding vm-upstream \
+               "$stage/cache-binding-vm-upstream.json" \
+               "$stage/vm-upstream.tar.zst"; then
+            zstd -dc "$stage/vm-upstream.tar.zst" | tar -C "$RUNNER_TEMP" -xf -
+            rm -rf "$stage"
             echo 'hit=true' >> "$GITHUB_OUTPUT"
           else
             rm -rf "$stage"
@@ -534,9 +562,13 @@ jobs:
           fi
       - name: Release compilation space
         if: steps.build_cache.outputs.hit != 'true'
-        run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
+        run: |
+          sudo rm -rf /usr/local/lib/android & p1=$!
+          sudo rm -rf /usr/share/dotnet & p2=$!
+          sudo rm -rf /opt/ghc & p3=$!
+          wait "$p1" "$p2" "$p3"
       - uses: ./.github/actions/cache-vm-archives
-        if: steps.build_cache.outputs.hit != 'true'
+        if: steps.build_cache.outputs.hit != 'true' && steps.upstream_cache.outputs.hit != 'true'
       - name: Prepare the repository Rust for VM tools
         if: steps.build_cache.outputs.hit != 'true'
         run: rustup toolchain install
@@ -546,18 +578,69 @@ jobs:
         if: steps.build_cache.outputs.hit != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
+          UPSTREAM_HIT: ${{ steps.upstream_cache.outputs.hit }}
           CARGO_TARGET_DIR: ${{ runner.temp }}/vm-release-target
           CARGO_PROFILE_DEV_DEBUG: '0'
           CARGO_PROFILE_TEST_DEBUG: '0'
           CARGO_INCREMENTAL: '0'
         run: |
-          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
-          export HERMITBOX_VM_RELEASE_BASE_URL="https://github.com/hermitbox/hermitbox/releases/download/v$version"
-          bash templates/vm-tools/release.sh "$RUNNER_TEMP/vm-release"
-          (cd templates/vm-tools && CGO_ENABLED=0 GOTOOLCHAIN=local "$RUNNER_TEMP/vm-build-tools/go/go/bin/go" \
-            build -mod=readonly -trimpath -o "$RUNNER_TEMP/vm-release/vm-http" ./cmd/serve)
+          export HERMITBOX_VM_RELEASE_BASE_URL='https://github.com/hermitbox/hermitbox/releases/latest/download'
+          if [ "$UPSTREAM_HIT" != true ]; then
+            HERMITBOX_VM_UPSTREAM_ONLY=1 bash templates/vm-tools/release.sh "$RUNNER_TEMP/vm-release"
+            (cd templates/vm-tools && CGO_ENABLED=0 GOTOOLCHAIN=local "$RUNNER_TEMP/vm-build-tools/go/go/bin/go" \
+              build -mod=readonly -trimpath -o "$RUNNER_TEMP/vm-http" ./cmd/serve)
+            tar -C "$RUNNER_TEMP" -cf - \
+              vm-native-monitor-build/component \
+              vm-archive-inspection.json \
+              vm-selected-files \
+              vm-corresponding-sources \
+              vm-filesystem-component \
+              vm-spike-notices \
+              vm-network-notices \
+              vm-root-network-notices \
+              vm-root-network-sources \
+              vm-root-scope \
+              vm-root-cni \
+              vm-config \
+              vm-agent-client \
+              vm-network-proxy \
+              vm-network-guest \
+              vm-gvforwarder \
+              vm-network-probe \
+              vm-cross \
+              vm-http \
+              | zstd -T0 -1 -q -o "$RUNNER_TEMP/vm-upstream.tar.zst"
+          fi
+          HERMITBOX_VM_UPSTREAM_READY=1 bash templates/vm-tools/release.sh "$RUNNER_TEMP/vm-release"
+          cp "$RUNNER_TEMP/vm-http" "$RUNNER_TEMP/vm-release/vm-http"
           cp deploy/vm/vm-bundle.json "$RUNNER_TEMP/vm-release/vm-bundle.json"
           cp "$RUNNER_TEMP/vm-sources.json" "$RUNNER_TEMP/vm-release/vm-sources.json"
+      - name: Write provenance binding for VM upstream intermediates
+        if: >-
+          success() && steps.build_cache.outputs.hit != 'true' && steps.upstream_cache.outputs.hit != 'true' &&
+          github.ref == 'refs/heads/main' &&
+          (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+        run: |
+          python3 scripts/build-artifact-cache.py write-binding vm-upstream \
+            "$RUNNER_TEMP/cache-binding-vm-upstream.json" \
+            "$RUNNER_TEMP/vm-upstream.tar.zst"
+      - name: Attest VM upstream cache binding
+        if: >-
+          success() && steps.build_cache.outputs.hit != 'true' && steps.upstream_cache.outputs.hit != 'true' &&
+          github.ref == 'refs/heads/main' &&
+          (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/cache-binding-vm-upstream.json
+      - name: Publish verified VM upstream intermediates to the content-addressed build cache
+        if: >-
+          success() && steps.build_cache.outputs.hit != 'true' && steps.upstream_cache.outputs.hit != 'true' &&
+          github.ref == 'refs/heads/main' &&
+          (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+        run: |
+          python3 scripts/build-artifact-cache.py publish vm-upstream \
+            "$RUNNER_TEMP/vm-upstream.tar.zst" \
+            "$RUNNER_TEMP/cache-binding-vm-upstream.json"
       - name: Write provenance binding for VM artifacts
         if: >-
           success() && steps.build_cache.outputs.hit != 'true' && github.ref == 'refs/heads/main' &&
@@ -589,6 +672,17 @@ jobs:
             "$RUNNER_TEMP/vm-release/vm-sources.json" \
             "$RUNNER_TEMP/vm-release/vm-http" \
             "$RUNNER_TEMP/vm-release/cache-binding-vm-artifacts.json"
+      - name: Set versioned release URLs in VM descriptors
+        if: steps.build_cache.outputs.hit != 'true'
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
+          python3 scripts/build-artifact-cache.py set-url \
+            "$RUNNER_TEMP/vm-release/vm-bundle.json" deploy/vm/vm-bundle.json \
+            "https://github.com/hermitbox/hermitbox/releases/download/v$version/hermitbox-vm-linux-x64.tar.gz" \
+            --mode 0444
+          python3 scripts/build-artifact-cache.py set-url \
+            "$RUNNER_TEMP/vm-release/vm-sources.json" "$RUNNER_TEMP/vm-sources.json" \
+            "https://github.com/hermitbox/hermitbox/releases/download/v$version/hermitbox-vm-sources.tar.gz"
       - name: Pass the exact release descriptors to the bundle job
         id: descriptors
         run: |
@@ -612,7 +706,7 @@ jobs:
       # The input mirror (infra/cache/) keeps the pinned inputs this run verified, so later runs
       # read them there when their upstream is down. It is a cache: a failed upload only warns.
       - name: Mirror the verified inputs
-        if: ${{ !cancelled() && steps.build_cache.outputs.hit != 'true' && github.ref == 'refs/heads/main' && github.event_name == 'push' }}
+        if: ${{ !cancelled() && steps.build_cache.outputs.hit != 'true' && steps.upstream_cache.outputs.hit != 'true' && github.ref == 'refs/heads/main' && github.event_name == 'push' }}
         run: python3 scripts/mirror-inputs.py "$RUNNER_TEMP/vm-archives"
 
   bundle:
@@ -656,7 +750,11 @@ jobs:
           path: ${{ runner.temp }}/booted-inputs.tar
           if-no-files-found: error
       - name: Release compilation space
-        run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
+        run: |
+          sudo rm -rf /usr/local/lib/android & p1=$!
+          sudo rm -rf /usr/share/dotnet & p2=$!
+          sudo rm -rf /opt/ghc & p3=$!
+          wait "$p1" "$p2" "$p3"
       - name: Artifact acquisition rejects incomplete reads
         run: |
           bash deploy/host-artifacts.test.sh
@@ -734,10 +832,10 @@ jobs:
             [ -n "$run_id" ] || break
             status=$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/runs/$run_id/jobs" \
               -f per_page=100 \
-              --jq '[.jobs[] | select(.name | endswith("Build the daemon and release image"))][0].status // empty' 2>/dev/null || true)
+              --jq '[.jobs[] | select(.name | endswith("Build the release image"))][0].status // empty' 2>/dev/null || true)
             case "$status" in
               queued|in_progress|waiting|pending)
-                echo "Waiting for CI Build the daemon and release image (run $run_id) to publish GHCR cache..."
+                echo "Waiting for CI Build the release image (run $run_id) to publish GHCR cache..."
                 sleep 15
                 ;;
               *)
@@ -938,7 +1036,11 @@ jobs:
       # The daemon places a sandbox only above its host disk floor.
       - &release_native_disk
         name: Release disk space for the image and native distributions
-        run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
+        run: |
+          sudo rm -rf /usr/local/lib/android & p1=$!
+          sudo rm -rf /usr/share/dotnet & p2=$!
+          sudo rm -rf /opt/ghc & p3=$!
+          wait "$p1" "$p2" "$p3"
       - &fetch_native_parts
         name: Fetch every producing-job archive part
         env:
