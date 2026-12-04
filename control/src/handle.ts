@@ -14,8 +14,8 @@ import type { RuntimeHandle, SnapshotHandle } from './runtime-model.ts'
 
 const Ref = z.object({
   agent: agentViewSchema.optional(),
-  deployment: z.string(),
-  key: z.string(),
+  deployment: z.string().min(1),
+  key: z.string().min(1),
   /** Null once released: the data rests in the archive store and the handle names no node. */
   node: z.string().nullable(),
   nodeName: z.string().nullable(),
@@ -33,10 +33,10 @@ const Ref = z.object({
 export type FleetRef = z.infer<typeof Ref>
 
 const Snap = z.object({
-  deployment: z.string(),
-  key: z.string(),
+  deployment: z.string().min(1),
+  key: z.string().min(1),
   /** The `fleet_archives` row: its node copy, and its copy in the archive store once uploaded. */
-  archive: z.string(),
+  archive: z.string().min(1),
   /** The placement epoch the copy was taken at. */
   epoch: z.number().int().nonnegative(),
 })
