@@ -180,12 +180,16 @@ jobs:
         run: |
           set -euo pipefail
           bins="$RUNNER_TEMP/ci-e2e-bins"
-          mkdir -p "$bins"
+          raw_bins="$RUNNER_TEMP/ci-e2e-bins-raw"
+          mkdir -p "$bins" "$raw_bins"
           id=$(docker create hermitbox-release)
           trap 'docker rm -v "$id" >/dev/null 2>&1 || true' EXIT
-          docker cp "$id:/hermitboxd" "$bins/hermitboxd"
-          docker cp "$id:/usr/local/bin/hermitbox" "$bins/hermitbox-cli"
-          docker cp "$id:/usr/local/lib/hermitbox/hermitbox-agent" "$bins/hermitbox-agent"
+          docker cp "$id:/hermitboxd" "$raw_bins/hermitboxd"
+          docker cp "$id:/usr/local/bin/hermitbox" "$raw_bins/hermitbox-cli"
+          docker cp "$id:/usr/local/lib/hermitbox/hermitbox-agent" "$raw_bins/hermitbox-agent"
+          tar -C "$raw_bins" -cf - hermitboxd hermitbox-cli hermitbox-agent \
+            | zstd -T0 -3 -q -o "$bins/hermitbox-bins.tar.zst"
+          rm -rf "$raw_bins"
           docker cp "$id:/usr/local/lib/hermitbox/agentos" "$RUNNER_TEMP/agentos"
           tar -C "$RUNNER_TEMP" -cf - agentos | zstd -T0 -1 -q -o "$bins/agentos.tar.zst"
           rm -rf "$RUNNER_TEMP/agentos"
@@ -629,6 +633,7 @@ jobs:
         run: |
           bins="$RUNNER_TEMP/ci-e2e-bins"
           (cd "$bins" && sha256sum -c SHA256SUMS)
+          zstd -dc "$bins/hermitbox-bins.tar.zst" | tar -C "$bins" -xf -
           (cd "$RUNNER_TEMP/ci-debug-daemon" && sha256sum -c SHA256SUMS)
           mkdir -p target/debug
           zstd -dc "$RUNNER_TEMP/ci-debug-daemon/hermitboxd-debug.zst" > target/debug/hermitboxd
@@ -860,9 +865,9 @@ jobs:
       matrix:
         include:
           - part: agent
-            files: control/e2e/agent.e2e.test.ts
+            files: control/e2e/agent.e2e.test.ts control/e2e/wasm.e2e.test.ts
           - part: runtime
-            files: control/e2e/wasm.e2e.test.ts control/e2e/field.e2e.test.ts
+            files: control/e2e/field.e2e.test.ts
     env:
       DATABASE_URL: postgres://hermitbox:hermitbox-test@127.0.0.1:5432/hermitbox
       S3_TEST_ENDPOINT: http://127.0.0.1:9000
@@ -907,6 +912,7 @@ jobs:
         run: |
           bins="$RUNNER_TEMP/ci-e2e-bins"
           (cd "$bins" && sha256sum -c SHA256SUMS)
+          zstd -dc "$bins/hermitbox-bins.tar.zst" | tar -C "$bins" -xf -
           install -m 0755 "$bins/hermitboxd" "$RUNNER_TEMP/hermitboxd"
           install -m 0755 "$bins/hermitbox-cli" "$RUNNER_TEMP/hermitbox-cli"
           sudo install -D -m 0755 "$bins/hermitbox-agent" /usr/local/lib/hermitbox/hermitbox-agent
@@ -986,6 +992,7 @@ jobs:
         run: |
           bins="$RUNNER_TEMP/ci-e2e-bins"
           (cd "$bins" && sha256sum -c SHA256SUMS)
+          zstd -dc "$bins/hermitbox-bins.tar.zst" | tar -C "$bins" -xf -
           (cd "$RUNNER_TEMP/ci-debug-daemon" && sha256sum -c SHA256SUMS)
           mkdir -p target/debug
           zstd -dc "$RUNNER_TEMP/ci-debug-daemon/hermitboxd-debug.zst" > target/debug/hermitboxd
@@ -1187,6 +1194,7 @@ jobs:
         run: |
           bins="$RUNNER_TEMP/ci-e2e-bins"
           (cd "$bins" && sha256sum -c SHA256SUMS)
+          zstd -dc "$bins/hermitbox-bins.tar.zst" | tar -C "$bins" -xf -
           install -m 0755 "$bins/hermitboxd" "$RUNNER_TEMP/hermitboxd"
           install -m 0755 "$bins/hermitbox-cli" "$RUNNER_TEMP/hermitbox-cli"
           sudo install -D -m 0755 "$bins/hermitbox-agent" /usr/local/lib/hermitbox/hermitbox-agent
@@ -1328,6 +1336,7 @@ jobs:
         run: |
           bins="$RUNNER_TEMP/ci-e2e-bins"
           (cd "$bins" && sha256sum -c SHA256SUMS)
+          zstd -dc "$bins/hermitbox-bins.tar.zst" | tar -C "$bins" -xf -
           (cd "$RUNNER_TEMP/ci-debug-daemon" && sha256sum -c SHA256SUMS)
           mkdir -p target/debug
           zstd -dc "$RUNNER_TEMP/ci-debug-daemon/hermitboxd-debug.zst" > target/debug/hermitboxd
@@ -1445,6 +1454,7 @@ jobs:
         run: |
           bins="$RUNNER_TEMP/ci-e2e-bins"
           (cd "$bins" && sha256sum -c SHA256SUMS)
+          zstd -dc "$bins/hermitbox-bins.tar.zst" | tar -C "$bins" -xf -
           (cd "$RUNNER_TEMP/ci-debug-daemon" && sha256sum -c SHA256SUMS)
           (cd "$RUNNER_TEMP/ci-release-build" && sha256sum -c SHA256SUMS)
           sudo rm -rf /usr/local/lib/android & p1=$!
@@ -1610,6 +1620,7 @@ jobs:
         run: |
           bins="$RUNNER_TEMP/ci-e2e-bins"
           (cd "$bins" && sha256sum -c SHA256SUMS)
+          zstd -dc "$bins/hermitbox-bins.tar.zst" | tar -C "$bins" -xf -
           (cd "$RUNNER_TEMP/ci-debug-daemon" && sha256sum -c SHA256SUMS)
           (cd "$RUNNER_TEMP/ci-release-build" && sha256sum -c SHA256SUMS)
           zstd -dc "$RUNNER_TEMP/ci-debug-daemon/hermitboxd-debug.zst" > dist/hermitboxd

@@ -39,122 +39,145 @@ try {
 } finally {
   await command(['docker', 'rm', '-v', fixture])
 }
-const summaries: string[] = []
-try {
-  for (const platform of [
-    'render',
-    'railway',
-    'fly',
-    'koyeb',
-    'coolify',
-    'ordinary-user',
-  ]) {
-    const name = `hermitbox-hosting-${platform}-${process.pid}`
-    const volume = `${name}-state`
-    const supplied = ['render', 'railway', 'coolify'].includes(platform)
-    const key = `hermitbox_${randomBytes(32).toString('base64url')}`
-    const port = 18080
-    const internalPort =
-      platform === 'render' ? 10000 : platform === 'ordinary-user' ? 9080 : 8080
-    const origin = `http://127.0.0.1:${port}`
-    const environment = { ...process.env, HERMITBOX_BOOTSTRAP_API_KEY: key }
-    const platformOrigin =
-      platform === 'render'
-        ? ['-e', `RENDER_EXTERNAL_URL=${origin}`]
-        : ['-e', `HERMITBOX_PUBLIC_URL=${origin}`]
-    try {
-      await command(
-        [
-          'docker',
-          'run',
-          '-d',
-          '--name',
-          name,
-          '--memory',
-          '2g',
-          '--security-opt',
-          'no-new-privileges',
-          ...(platform === 'ordinary-user' ? ['--user', '1000:1000'] : []),
-          '-p',
-          `127.0.0.1:${port}:${internalPort}`,
-          '--mount',
-          `type=volume,source=${volume},target=/var/lib/hermitbox`,
-          '-e',
-          `PORT=${internalPort}`,
-          '-e',
-          `HERMITBOX_HOSTING_PLATFORM=${platform}`,
-          ...(supplied ? ['-e', 'HERMITBOX_BOOTSTRAP_API_KEY'] : []),
-          ...platformOrigin,
-          image,
-        ],
-        environment,
-      )
-      const healthy = async () => {
-        const deadline = Date.now() + 2 * MINUTE_MS
-        while (Date.now() < deadline) {
-          if ((await fetch(`${origin}/healthz`).catch(() => undefined))?.ok)
-            return
-          await Bun.sleep(SECOND_MS)
-        }
-        // Capture private diagnostics without printing a credential-bearing service log.
-        throw new Error(
-          `${platform} image did not become healthy; inspect the runner container before cleanup`,
-        )
+const PLATFORMS = [
+  'render',
+  'railway',
+  'fly',
+  'koyeb',
+  'coolify',
+  'ordinary-user',
+] as const
+const CONCURRENCY = 3
+const BASE_PORT = 18080
+
+const summaries: string[] = Array.from({ length: PLATFORMS.length })
+
+async function acceptPlatform(
+  platform: (typeof PLATFORMS)[number],
+  index: number,
+) {
+  const name = `hermitbox-hosting-${platform}-${process.pid}`
+  const volume = `${name}-state`
+  const supplied = ['render', 'railway', 'coolify'].includes(platform)
+  const port = BASE_PORT + index
+  const key = `hermitbox_${randomBytes(32).toString('base64url')}`
+  const internalPort =
+    platform === 'render' ? 10000 : platform === 'ordinary-user' ? 9080 : 8080
+  const origin = `http://127.0.0.1:${port}`
+  const environment = { ...process.env, HERMITBOX_BOOTSTRAP_API_KEY: key }
+  const platformOrigin =
+    platform === 'render'
+      ? ['-e', `RENDER_EXTERNAL_URL=${origin}`]
+      : ['-e', `HERMITBOX_PUBLIC_URL=${origin}`]
+  try {
+    await command(
+      [
+        'docker',
+        'run',
+        '-d',
+        '--name',
+        name,
+        '--memory',
+        '2g',
+        '--security-opt',
+        'no-new-privileges',
+        ...(platform === 'ordinary-user' ? ['--user', '1000:1000'] : []),
+        '-p',
+        `127.0.0.1:${port}:${internalPort}`,
+        '--mount',
+        `type=volume,source=${volume},target=/var/lib/hermitbox`,
+        '-e',
+        `PORT=${internalPort}`,
+        '-e',
+        `HERMITBOX_HOSTING_PLATFORM=${platform}`,
+        ...(supplied ? ['-e', 'HERMITBOX_BOOTSTRAP_API_KEY'] : []),
+        ...platformOrigin,
+        image,
+      ],
+      environment,
+    )
+    const healthy = async () => {
+      const deadline = Date.now() + 2 * MINUTE_MS
+      while (Date.now() < deadline) {
+        if ((await fetch(`${origin}/healthz`).catch(() => undefined))?.ok)
+          return
+        await Bun.sleep(SECOND_MS)
       }
-      await healthy()
-      let apiKey = key
-      const readKeys = async () =>
-        (await command(['docker', 'logs', name]))
-          .split('\n')
-          .flatMap((line) => {
-            try {
-              const parsed = JSON.parse(line)
-              return typeof parsed.apiKey === 'string'
-                ? [parsed.apiKey as string]
-                : []
-            } catch {
-              return []
-            }
-          })
-      const keys = await readKeys()
-      if (
-        supplied &&
-        (keys.length || (await command(['docker', 'logs', name])).includes(key))
+      // Capture private diagnostics without printing a credential-bearing service log.
+      throw new Error(
+        `${platform} image did not become healthy; inspect the runner container before cleanup`,
       )
-        throw new Error('Platform key printed to service log')
-      if (!supplied) {
-        if (keys.length !== 1 || !keys[0])
-          throw new Error('Generated key not printed once')
-        apiKey = keys[0]
-      }
-      const details = await fetch(`${origin}${WELCOME_DETAILS_PATH}`, {
-        headers: { authorization: `Bearer ${apiKey}` },
-      })
-      if (!details.ok)
-        throw new Error(
-          `${platform} welcome details returned HTTP ${details.status}`,
-        )
-      await command([process.execPath, 'control/tools/hosting-callers.ts'], {
-        ...process.env,
-        HERMITBOX_API_URL: origin,
-        HERMITBOX_API_KEY: apiKey,
-        HERMITBOX_HOSTING_CLI: resolve(cli),
-      })
-      await command(['docker', 'restart', name])
-      await healthy()
-      const retained = await fetch(`${origin}/v1/project`, {
-        headers: { authorization: `Bearer ${apiKey}` },
-      })
-      if (!retained.ok || (await readKeys()).length !== keys.length)
-        throw new Error('Restart changed or repeated the first key')
-      const summary = `${platform}: ordinary Docker envelope; rootfs writable; PORT=${internalPort}; one volume; no added privilege; welcome/auth, six callers, restart: pass`
-      summaries.push(summary)
-      console.log(summary)
-    } finally {
-      await command(['docker', 'rm', '-f', name])
-      await command(['docker', 'volume', 'rm', volume])
     }
+    await healthy()
+    let apiKey = key
+    const readKeys = async () =>
+      (await command(['docker', 'logs', name])).split('\n').flatMap((line) => {
+        try {
+          const parsed = JSON.parse(line)
+          return typeof parsed.apiKey === 'string'
+            ? [parsed.apiKey as string]
+            : []
+        } catch {
+          return []
+        }
+      })
+    const keys = await readKeys()
+    if (
+      supplied &&
+      (keys.length || (await command(['docker', 'logs', name])).includes(key))
+    )
+      throw new Error('Platform key printed to service log')
+    if (!supplied) {
+      if (keys.length !== 1 || !keys[0])
+        throw new Error('Generated key not printed once')
+      apiKey = keys[0]
+    }
+    const details = await fetch(`${origin}${WELCOME_DETAILS_PATH}`, {
+      headers: { authorization: `Bearer ${apiKey}` },
+    })
+    if (!details.ok)
+      throw new Error(
+        `${platform} welcome details returned HTTP ${details.status}`,
+      )
+    await command([process.execPath, 'control/tools/hosting-callers.ts'], {
+      ...process.env,
+      HERMITBOX_API_URL: origin,
+      HERMITBOX_API_KEY: apiKey,
+      HERMITBOX_HOSTING_CLI: resolve(cli),
+    })
+    await command(['docker', 'restart', name])
+    await healthy()
+    const retained = await fetch(`${origin}/v1/project`, {
+      headers: { authorization: `Bearer ${apiKey}` },
+    })
+    if (!retained.ok || (await readKeys()).length !== keys.length)
+      throw new Error('Restart changed or repeated the first key')
+    const summary = `${platform}: ordinary Docker envelope; rootfs writable; PORT=${internalPort}; one volume; no added privilege; welcome/auth, six callers, restart: pass`
+    summaries[index] = summary
+    console.log(summary)
+  } finally {
+    await command(['docker', 'rm', '-f', name]).catch(() => {})
+    await command(['docker', 'volume', 'rm', volume]).catch(() => {})
   }
+}
+
+try {
+  let next = 0
+  const workers = Array.from(
+    { length: Math.min(CONCURRENCY, PLATFORMS.length) },
+    async () => {
+      while (next < PLATFORMS.length) {
+        const index = next++
+        const platform = PLATFORMS[index]
+        if (platform !== undefined) await acceptPlatform(platform, index)
+      }
+    },
+  )
+  const results = await Promise.allSettled(workers)
+  const failed = results.find(
+    (result): result is PromiseRejectedResult => result.status === 'rejected',
+  )
+  if (failed) throw failed.reason
 } finally {
   rmSync(temporary, { recursive: true, force: true })
 }
