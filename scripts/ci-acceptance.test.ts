@@ -15,7 +15,14 @@ type Job = {
   name?: string
   needs?: string | string[]
   if?: string
-  strategy?: { matrix: { shard?: number[]; image?: string[] } }
+  outputs?: Record<string, string>
+  strategy?: {
+    matrix: {
+      shard?: number[]
+      image?: string[]
+      include?: Array<{ part: string; title: string; files: string }>
+    }
+  }
   steps: Step[]
 }
 
@@ -87,7 +94,7 @@ test('shared acceptance artifacts survive a consumer rerun requested on day 30',
 test('every end-to-end shard runs its balanced slice from e2e-suites.ts, and e2e-evidence reads them all', async () => {
   const shardExpr = String(jobs.e2e.strategy?.matrix.shard ?? '')
   expect(shardExpr).toContain('[1, 2, 3, 4, 5, 6]')
-  expect(shardExpr).toContain('[1, 2, 3]')
+  expect(shardExpr).toContain('[1, 2, 3, 4]')
   const plan = jobs.e2e.steps.find((step) => step.run?.includes('scripts/e2e-suites.ts'))?.run ?? ''
   expect(plan).toContain('--timings .github/e2e-timings.json')
   const run = jobs.e2e.steps.find((step) => step.run?.includes('bun test "${files[@]}"'))?.run ?? ''
@@ -163,4 +170,49 @@ test('integrations builds alpine:hermitbox-tls while hosting stays free of Rust 
   const hostingJoined = jobs.hosting.steps.map((step) => step.run ?? '').join('\n')
   expect(hostingUses).not.toContain('rust-build-cache')
   expect(hostingJoined).not.toContain('celld')
+})
+
+test('e2e and tiers-nodes fetch template-images directly from attested R2 cache when populated', () => {
+  expect(jobs['build-templates'].outputs?.['from-cache']).toContain(
+    "steps.build_cache.outputs.hit == 'true'",
+  )
+  for (const jobName of ['e2e', 'tiers-nodes'] as const) {
+    const steps = jobs[jobName].steps
+    const artifactFetch = steps.find(
+      (step) =>
+        step.uses?.startsWith('actions/download-artifact@') &&
+        step.with?.name === 'ci-template-images',
+    )
+    expect(artifactFetch?.if, jobName).toContain(
+      "needs.build-templates.outputs.from-cache != 'true'",
+    )
+    const r2Fetch = steps.find((step) =>
+      step.run?.includes(
+        'scripts/build-artifact-cache.py fetch template-images',
+      ),
+    )
+    expect(r2Fetch, jobName).toBeDefined()
+    expect(r2Fetch?.if, jobName).toContain(
+      "needs.build-templates.outputs.from-cache == 'true'",
+    )
+    expect(r2Fetch?.run, jobName).toContain('gh attestation verify')
+    expect(r2Fetch?.run, jobName).toContain(
+      'scripts/build-artifact-cache.py verify-binding template-images',
+    )
+  }
+})
+
+test('tiers-wasm splits agent/wasm and field E2E files across parallel matrix runners once each', () => {
+  const entries = jobs['tiers-wasm'].strategy?.matrix.include ?? []
+  expect(entries).toHaveLength(2)
+  const files = entries.flatMap((entry) => entry.files.trim().split(/\s+/))
+  expect(files.sort()).toEqual([
+    'control/e2e/agent.e2e.test.ts',
+    'control/e2e/field.e2e.test.ts',
+    'control/e2e/wasm.e2e.test.ts',
+  ])
+  const runStep = jobs['tiers-wasm'].steps.find((step) =>
+    step.run?.includes('bun test'),
+  )
+  expect(runStep?.env?.WASM_FILES).toBe('${{ matrix.files }}')
 })

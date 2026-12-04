@@ -324,6 +324,8 @@ jobs:
       contents: read
       id-token: write
       attestations: write
+    outputs:
+      from-cache: ${{ (steps.build_cache.outputs.hit == 'true' || steps.publish_cache.outcome == 'success') && 'true' || 'false' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -401,6 +403,7 @@ jobs:
         with:
           subject-path: ${{ runner.temp }}/cache-binding-template-images.json
       - name: Publish verified template images to the content-addressed build cache
+        id: publish_cache
         if: >-
           success() && steps.build_cache.outputs.hit != 'true' && github.ref == 'refs/heads/main' &&
           (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
@@ -409,6 +412,7 @@ jobs:
             "$RUNNER_TEMP/ci-template-images/template-images.tar.zst" \
             "$RUNNER_TEMP/cache-binding-template-images.json"
       - name: Upload shared template images
+        if: steps.build_cache.outputs.hit != 'true' && steps.publish_cache.outcome != 'success'
         uses: ./.github/actions/upload-evidence
         with:
           name: ci-template-images
@@ -492,7 +496,7 @@ jobs:
           subject-digest: ${{ steps.publish_release_cache.outputs.digest }}
 
   # Core Hermitbox E2E + four representative stack families (+ any touched extended stacks or coding
-  # agents) across 3 shards on normal runs, and the full 49-file matrix across 6 shards on Nightly.
+  # agents) across 4 shards on normal runs, and the full 49-file matrix across 6 shards on Nightly.
   # Each shard computes its exact file list first and installs only the tools its files actually use.
   e2e:
     name: Control end to end (${{ matrix.shard }})
@@ -506,7 +510,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: ${{ fromJSON((inputs.full_matrix || inputs.stacks || inputs.coding_agents) && '[1, 2, 3, 4, 5, 6]' || '[1, 2, 3]') }}
+        shard: ${{ fromJSON((inputs.full_matrix || inputs.stacks || inputs.coding_agents) && '[1, 2, 3, 4, 5, 6]' || '[1, 2, 3, 4]') }}
     services:
       postgres:
         image: mirror.gcr.io/library/postgres:17-alpine
@@ -601,12 +605,33 @@ jobs:
           docker run -d --name hermitbox-s3 -p 9000:9000 -e RUSTFS_ACCESS_KEY=blockly-test \
             -e RUSTFS_SECRET_KEY=blockly-test-secret ghcr.io/rustfs/rustfs:1.0.0 /data
       - name: Fetch shared template images
-        if: steps.plan.outputs.needs_template_images == 'true'
+        if: steps.plan.outputs.needs_template_images == 'true' && needs.build-templates.outputs.from-cache != 'true'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ci-template-images
           path: ${{ runner.temp }}/ci-template-images
           digest-mismatch: error
+      - name: Fetch verified template images from the content-addressed build cache
+        if: steps.plan.outputs.needs_template_images == 'true' && needs.build-templates.outputs.from-cache == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          stage="$RUNNER_TEMP/template-images-cache"
+          dest="$RUNNER_TEMP/ci-template-images"
+          rm -rf "$stage" "$dest"
+          mkdir -p "$stage" "$dest"
+          python3 scripts/build-artifact-cache.py fetch template-images "$stage"
+          gh attestation verify "$stage/cache-binding-template-images.json" \
+            --repo "$GITHUB_REPOSITORY" \
+            --source-ref refs/heads/main \
+            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/ci-acceptance.yml"
+          python3 scripts/build-artifact-cache.py verify-binding template-images \
+            "$stage/cache-binding-template-images.json" \
+            "$stage/template-images.tar.zst"
+          mv "$stage/template-images.tar.zst" "$dest/template-images.tar.zst"
+          (cd "$dest" && sha256sum -- * > SHA256SUMS)
+          rm -rf "$stage"
       - name: Load template and fixture images
         run: |
           printf 'FROM scratch\n' > "$RUNNER_TEMP/empty.Dockerfile"
@@ -770,11 +795,21 @@ jobs:
   # Wasm agent suite, split from node/lease/gVisor mutations so both run in parallel right after
   # `build` without waiting for `build-daemon` or `build-templates`.
   tiers-wasm:
-    name: Wasm tier
+    name: Wasm tier (${{ matrix.title }})
     needs: [build]
     if: ${{ !inputs.build_only }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: agent-wasm
+            title: agent and wasm
+            files: control/e2e/agent.e2e.test.ts control/e2e/wasm.e2e.test.ts
+          - part: field
+            title: field surface
+            files: control/e2e/field.e2e.test.ts
     services:
       postgres:
         image: mirror.gcr.io/library/postgres:17-alpine
@@ -840,8 +875,11 @@ jobs:
           uv pip install --python .venv-agent-python/bin/python -e sdk/python
       - name: Agent suite on the wasm tier
         if: ${{ !cancelled() && steps.static.outcome == 'success' }}
-        run: bun test control/e2e/agent.e2e.test.ts control/e2e/wasm.e2e.test.ts control/e2e/field.e2e.test.ts
+        run: |
+          read -r -a files <<< "$WASM_FILES"
+          bun test "${files[@]}"
         env:
+          WASM_FILES: ${{ matrix.files }}
           HERMITBOX_TEST_TIER: wasm
           HERMITBOXD_SUDO: '0'
           HERMITBOX_PYTHON: ${{ github.workspace }}/.venv-agent-python/bin/python
@@ -969,12 +1007,33 @@ jobs:
           if [ -f "$RUNNER_TEMP/store-lease-measurements.json" ]; then cat "$RUNNER_TEMP/store-lease-measurements.json" >> "$GITHUB_STEP_SUMMARY"; fi
       # gVisor tool templates run on Nightly, measurements, and whenever gVisor files change.
       - name: Fetch shared template images for gVisor
-        if: ${{ !cancelled() && steps.static.outcome == 'success' && (inputs.gvisor || inputs.full_matrix || inputs.measure_hermitbox) }}
+        if: ${{ !cancelled() && steps.static.outcome == 'success' && (inputs.gvisor || inputs.full_matrix || inputs.measure_hermitbox) && needs.build-templates.outputs.from-cache != 'true' }}
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ci-template-images
           path: ${{ runner.temp }}/ci-template-images
           digest-mismatch: error
+      - name: Fetch verified template images from the content-addressed build cache for gVisor
+        if: ${{ !cancelled() && steps.static.outcome == 'success' && (inputs.gvisor || inputs.full_matrix || inputs.measure_hermitbox) && needs.build-templates.outputs.from-cache == 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          stage="$RUNNER_TEMP/template-images-cache"
+          dest="$RUNNER_TEMP/ci-template-images"
+          rm -rf "$stage" "$dest"
+          mkdir -p "$stage" "$dest"
+          python3 scripts/build-artifact-cache.py fetch template-images "$stage"
+          gh attestation verify "$stage/cache-binding-template-images.json" \
+            --repo "$GITHUB_REPOSITORY" \
+            --source-ref refs/heads/main \
+            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/ci-acceptance.yml"
+          python3 scripts/build-artifact-cache.py verify-binding template-images \
+            "$stage/cache-binding-template-images.json" \
+            "$stage/template-images.tar.zst"
+          mv "$stage/template-images.tar.zst" "$dest/template-images.tar.zst"
+          (cd "$dest" && sha256sum -- * > SHA256SUMS)
+          rm -rf "$stage"
       - name: Register gVisor's runsc for the tool templates
         if: ${{ !cancelled() && steps.static.outcome == 'success' && (inputs.gvisor || inputs.full_matrix || inputs.measure_hermitbox) }}
         id: gvisor-host
