@@ -1,6 +1,6 @@
 ---
 title: Quickstart
-description: Install Hermitbox, run a sandbox from the CLI, TypeScript, Python or Rust, and put it to sleep with its state kept.
+description: Install Hermitbox with one command, run your first sandbox from the shell, TypeScript, Python or Rust, then put one to sleep and wake it with its files kept.
 agent: >-
   Install Hermitbox on this machine and run a first sandbox. Run `curl -fsSL https://hbx.sh | sh`
   as my ordinary user, never with sudo, then run `~/.local/bin/hermitbox run -- echo hello`. If I
@@ -11,18 +11,20 @@ agent: >-
 
 # Quickstart
 
-Install Hermitbox, run a sandbox, and see state survive sleep.
+Install Hermitbox, run a first sandbox that prints `hello`, then put a sandbox to sleep and find
+its files still there when it wakes.
 
 ## Install
 
-On Linux (`x86_64` or `aarch64`), as your own user. No root, no Docker.
+Run this on Linux (`x86_64` or `aarch64`) as your own user. It needs no root and no Docker.
 
 ```sh
 curl -fsSL https://hbx.sh | sh
 ```
 
-The installer starts Hermitbox and saves credentials privately for the CLI, `hermitbox mcp` and the
-SDKs. New shells find `hermitbox` on `PATH`; in the current shell, call `~/.local/bin/hermitbox`.
+The installer starts Hermitbox and saves its credentials privately, where the CLI, `hermitbox mcp`
+and the SDKs find them. New shells find `hermitbox` on `PATH`; in this shell, call
+`~/.local/bin/hermitbox`.
 
 ## Your first sandbox
 
@@ -32,7 +34,8 @@ SDKs. New shells find `hermitbox` on `PATH`; in the current shell, call `~/.loca
 ~/.local/bin/hermitbox run -- echo hello
 ```
 
-`hermitbox run` creates a sandbox, runs the command, prints `hello` and deletes the sandbox.
+`hermitbox run` creates a sandbox, runs the command in it, prints `hello` and deletes the
+sandbox.
 
 ### TypeScript
 
@@ -91,8 +94,8 @@ async fn main() -> hermitbox::Result<()> {
 
 ## Sleep and wake, keeping your files
 
-Put a sandbox to sleep to release compute while keeping its data directory, then wake it and
-pick up where you left off:
+Sleep stops a sandbox's compute and keeps its data directory. Wake it, and your files are where
+you left them:
 
 ```ts
 import { Hermitbox } from 'hermitbox'
@@ -116,9 +119,9 @@ Output:
 still here after sleep
 ```
 
-On the machine you installed on, the CLI and SDKs connect automatically with no environment
-variables. From another machine, set `HERMITBOX_API_URL` and `HERMITBOX_API_KEY` (`hermitbox config
-key` prints the saved key).
+On the machine you installed on, the CLI and SDKs connect by themselves, with no environment
+variables. From another machine, set `HERMITBOX_API_URL` and `HERMITBOX_API_KEY`; `hermitbox config
+key` prints the saved key.
 
 ## Next steps
 

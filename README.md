@@ -1,12 +1,12 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset=".github/assets/header-dark.png">
-    <img alt="Hermitbox: sandboxes on Linux hosts you own" src=".github/assets/header-light.png" width="100%">
+    <img alt="Hermitbox: sandboxes for your agents and your code, on Linux machines you own" src=".github/assets/header-light.png" width="100%">
   </picture>
 </p>
 
 <p align="center">
-  <b>Sandboxes for your agents, on Linux machines you own.</b>
+  <b>Sandboxes for your agents and your code, on Linux machines you own.</b>
 </p>
 
 <p align="center">
@@ -17,15 +17,19 @@
   <a href="LICENSE.md">Licence</a>
 </p>
 
-## Install
+Hermitbox gives your agent a real computer to work in: a sandbox that runs commands, keeps its
+files and publishes ports with a URL. The box your agent works in is one you can step into, with
+a terminal, SSH or a desktop in your browser. Give it an idle timer and a quiet box sleeps with
+its files kept; the next command or connection wakes it.
 
-On Linux (x86_64 or aarch64), as your own user. No root, no Docker.
+## Install
 
 ```sh
 curl -fsSL https://hbx.sh | sh
 ```
 
-It installs Hermitbox, starts it, and saves credentials for the CLI, `hermitbox mcp` and the SDKs. Try it:
+Linux (x86_64 or aarch64), as your own user, with no root and no Docker. It installs Hermitbox,
+starts it, and saves credentials for the CLI, `hermitbox mcp` and the SDKs. Try it:
 
 ```sh
 ~/.local/bin/hermitbox run -- echo hello
@@ -33,7 +37,8 @@ It installs Hermitbox, starts it, and saves credentials for the CLI, `hermitbox 
 
 ### Connect your agent
 
-Paste this into any agent that can run commands on your machine:
+Paste this into any agent that can run commands on your machine. It installs Hermitbox, connects
+itself and proves it works:
 
 ```text
 Install Hermitbox on this machine and connect yourself to it.
@@ -55,7 +60,7 @@ Or add it to your agent:
 
 ## Quickstart
 
-Install the TypeScript SDK from npm:
+Create a sandbox, run a command in it and delete it. Install the TypeScript SDK from npm:
 
 ```sh
 npm install hermitbox
@@ -70,7 +75,7 @@ console.log((await box.run('echo hello')).stdout.trim())
 await box.delete()
 ```
 
-On the machine you installed on, `new Hermitbox()` connects automatically. Elsewhere, set
+On the machine you installed on, `new Hermitbox()` connects by itself. Elsewhere, set
 `HERMITBOX_API_URL` and `HERMITBOX_API_KEY`.
 
 <details>
@@ -157,12 +162,15 @@ const copy = await snapshot.fork()
 
 ### <img src=".github/assets/crab-desktop.png" width="48" alt=""> Browsers, desktops, Git and more
 
-A browser with CDP, X11 desktops over noVNC, Git, shells, webhooks and events:
-[native tools](docs/guides/browser-and-desktop.md) and [the SDK reference](sdk/typescript/README.md).
+A box can also run a browser you drive over CDP and an X11 desktop you watch over noVNC. It has
+Git, shells, webhooks and events too. See [native tools](docs/guides/browser-and-desktop.md) and
+[the SDK reference](sdk/typescript/README.md).
 
 ## Lifecycle
 
-Every sandbox moves through six states.
+Every sandbox moves through six states. Sleep stops a box's compute and keeps its files; a
+suspended wake measured 27.56 ms at p50 in the
+[budget checks](docs/reference/tiers.md#paired-budget-checks).
 
 <p align="center">
   <picture>
@@ -189,8 +197,9 @@ await box.wake()
 | `gvisor` | Images, under gVisor | Docker with gVisor's `runsc` |
 | `vm` | amd64 images with their own kernel | x86_64 with KVM |
 
-Ask for a tier and you get it, or a refusal that says what the host is missing.
-[Tier comparison](docs/reference/tiers.md), [VM requirements](docs/guides/virtual-machines.md).
+Ask for a tier and you get it, or a refusal that says what the host is missing. Process and
+container sandboxes share the host's kernel; for a kernel of its own, ask for `vm`. See the
+[tier comparison](docs/reference/tiers.md) and [VM requirements](docs/guides/virtual-machines.md).
 
 A container needs Docker or Podman on the host, or a server install:
 
@@ -215,8 +224,9 @@ await box.delete()
 
 ## On a server
 
-On a Linux server with root, point a domain's DNS A record at it and allow TCP 443. The installer
-gets a TLS certificate for the API and renews it.
+With root and a domain, the installer sets up a Linux server with an HTTPS address for its API.
+Point the domain's DNS A record at the server and allow TCP 443; the installer gets a TLS
+certificate for the API and renews it.
 
 ```sh
 curl -fsSL https://hbx.sh | sudo HERMITBOX_DOMAIN=sandboxes.example.com sh

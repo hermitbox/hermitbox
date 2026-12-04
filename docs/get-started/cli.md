@@ -1,5 +1,6 @@
 ---
 title: Connect the CLI
+description: Run a command in a sandbox from your shell with one line, then sleep and wake a sandbox with its files kept.
 agent: >-
   Run a sandbox from the shell with the Hermitbox CLI. If it isn't installed: on the machine that
   runs Hermitbox, use the one-command installer as my ordinary user, never with sudo; on another
@@ -12,11 +13,11 @@ agent: >-
 
 # Connect the CLI
 
-Run commands in sandboxes from your shell with the Hermitbox CLI. If it isn't installed yet, run
-the [one-command installer](install.md).
+Run any command in a fresh sandbox from your shell, or keep a sandbox and work in it step by step.
+If the CLI isn't installed yet, run the [one-command installer](install.md).
 
-On another Linux machine (x64 or arm64) that uses a Hermitbox installed elsewhere, you can install
-only the CLI, from npm:
+To use a Hermitbox installed elsewhere from another Linux machine (`x86_64` or `aarch64`, which npm
+calls x64 and arm64), install only the CLI, from npm:
 
 ```sh
 npm install -g @hermitbox/cli
@@ -28,14 +29,14 @@ npm install -g @hermitbox/cli
 hermitbox run -- echo hello
 ```
 
-`hermitbox run` creates a sandbox, runs the command, prints `hello` and deletes the sandbox. On the
-machine where you installed Hermitbox, the CLI uses the saved credentials automatically; from
+`hermitbox run` creates a sandbox, runs the command in it, prints `hello` and deletes the sandbox.
+On the machine where you installed Hermitbox, the CLI uses the saved credentials by itself. From
 another machine, set `HERMITBOX_API_URL` and `HERMITBOX_API_KEY`.
 
 ## Sleep and wake with state kept
 
-Create a sandbox, write a file in its data directory, put the sandbox to sleep, wake it again and
-read the file back:
+A sandbox you keep holds its files while it sleeps. Create one, write a file in its data
+directory, put it to sleep, wake it and read the file back:
 
 ```sh
 id=$(hermitbox sandbox create | jq -r .id)
