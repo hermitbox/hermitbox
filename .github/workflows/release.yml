@@ -547,7 +547,6 @@ jobs:
           digest=$(sha256sum dist/hermitbox-bundle-linux-x64.tar.gz | cut -d' ' -f1)
           printf 'hermitbox host bundle\n%s\n%s\n' "$version" "$digest" > "$RUNNER_TEMP/host-bundle.statement"
           bun control/tools/release-sign.ts verify "$RUNNER_TEMP/host-bundle.statement" dist/hermitbox-bundle-linux-x64.tar.gz.sig
-          sh deploy/render-installer.sh dist "$version"
           du -h dist/hermitbox-*-linux-x64.tar.gz | tee -a "$GITHUB_STEP_SUMMARY"
           echo "Additional host bundle packaging: $(($(date +%s)-started)) seconds" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Stage x86_64 release artifact under one root
@@ -603,6 +602,9 @@ jobs:
           name: release-arm64
           path: dist
           digest-mismatch: error
+      # The installer pins both architectures' programs, so it is rendered once both jobs' files are here.
+      - name: Render the installer
+        run: sh deploy/render-installer.sh dist "$version"
       - name: Fetch attested native tool distributions from build cache
         run: |
           set -euo pipefail
