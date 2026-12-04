@@ -59,6 +59,8 @@ export function agentContext(sandbox = 'one') {
   const agent = Bun.serve({
     hostname: '127.0.0.1',
     port: 0,
+    // The node's agent holds a long poll open as long as it lasts.
+    idleTimeout: 0,
     async fetch(request, server) {
       const path = new URL(request.url).pathname
       const claim = sandboxToken(requestToken(request), route)

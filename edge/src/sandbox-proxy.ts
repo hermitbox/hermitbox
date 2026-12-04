@@ -88,10 +88,7 @@ export class SandboxProxy {
   private listen(tls?: { cert: string; key: string }, unix?: string) {
     const options = {
       maxRequestBodySize: Number.MAX_SAFE_INTEGER,
-      fetch: (request, server) => {
-        if (unix) server.timeout(request, 0)
-        return this.fetch(request, server)
-      },
+      fetch: (request, server) => this.fetch(request, server),
       error: (error) => this.relayFailure(error),
       websocket: {
         open: (socket) => {
@@ -136,8 +133,16 @@ export class SandboxProxy {
           ecdhCurve: PUBLIC_TLS_CURVES,
         }
       : undefined
+    // A relayed long poll (a command's output, a wait) sends nothing until it ends. Bun's default
+    // closes a request after 10 idle seconds, and a per-request timeout of 0 doesn't lift that on a
+    // unix socket, so every listener turns it off. Bun's types forbid idleTimeout on a unix
+    // listener, but Bun honours it there (edge/test/sandbox-proxy.test.ts).
     return unix
-      ? Bun.serve<SocketState>({ ...options, unix })
+      ? Bun.serve<SocketState>({
+          ...options,
+          unix,
+          idleTimeout: 0,
+        } as unknown as Bun.Serve.Options<SocketState, never>)
       : Bun.serve<SocketState>({
           ...options,
           tls: serveTls,
