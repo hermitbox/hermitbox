@@ -27,7 +27,7 @@ uuid = { version = "1", features = ["v4"] }
 libc = "0.2.189"
 axum = { version = "0.8", default-features = false }
 reqwest = { version = "0.12", default-features = false }
-rustls = { version = "0.23.45", default-features = false, features = ["ring", "std"] }
+rustls = { version = "0.23.45", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std"] }
 rustix = { version = "1", features = ["process", "fs"] }
 
 [dev-dependencies]

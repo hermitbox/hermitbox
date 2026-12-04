@@ -35,11 +35,31 @@ case "$base" in
 esac
 temporary=$(mktemp -d "$HOME/.hermitbox-bootstrap.XXXXXX")
 trap 'rm -rf "$temporary"' EXIT HUP INT TERM
+# An attempt ends when under a byte a second arrives for a minute; a slow line runs on, with no
+# limit on the whole. The next attempt resumes the partial file. Three failures in a row that
+# bring no byte end the installation with what to do.
+size() { if [ -f "$1" ]; then wc -c < "$1" | tr -d ' '; else echo 0; fi; }
 download() {
-  case "$base" in
-    https://*) curl --proto '=https' --proto-redir '=https' --retry 5 --retry-all-errors --connect-timeout 15 --max-time 300 -fsSL "$base/$1" -o "$temporary/$1" ;;
-    http://127.0.0.1:*) curl --proto '=http' --connect-timeout 15 --max-time 300 -fsS "$base/$1" -o "$temporary/$1" ;;
-  esac
+  if [ -t 2 ]; then show=--progress-bar; else show=-sS; echo "Downloading $1" >&2; fi
+  failures=0
+  while :; do
+    before=$(size "$temporary/$1")
+    case "$base" in
+      https://*) curl --proto '=https' --proto-redir '=https' --connect-timeout 15 --speed-limit 1 --speed-time 60 -C - -fL $show "$base/$1" -o "$temporary/$1" && return ;;
+      http://127.0.0.1:*) curl --proto '=http' --connect-timeout 15 --speed-limit 1 --speed-time 60 -C - -f $show "$base/$1" -o "$temporary/$1" && return ;;
+    esac
+    status=$?
+    after=$(size "$temporary/$1")
+    # 33: the server refused or ignored the range. The part goes and the next request is whole.
+    if [ "$status" = 33 ]; then rm -f "$temporary/$1"; echo "Restarting $1 from its first byte" >&2; continue; fi
+    if [ "$after" -gt "$before" ]; then failures=1; else failures=$((failures + 1)); fi
+    if [ "$failures" -ge 3 ]; then
+      echo "Downloading $1 from $base failed 3 times in a row with no new data ($after bytes arrived). Check this machine's network, proxy or VPN, then run the installer again." >&2
+      exit 1
+    fi
+    echo "Downloading $1 was interrupted at $after bytes; resuming" >&2
+    sleep "$failures"
+  done
 }
 download_verified() {
   digest=$2

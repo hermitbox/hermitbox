@@ -404,8 +404,10 @@ mod hello_tests {
     use super::*;
     #[test]
     fn reads_the_sni_of_a_real_rustls_client_hello() {
-        let _ = rustls::crypto::ring::default_provider().install_default();
-        let config = rustls::ClientConfig::builder()
+        crate::tls::install_outbound_provider();
+        let config = rustls::ClientConfig::builder_with_provider(crate::tls::provider())
+            .with_protocol_versions(&[&rustls::version::TLS13])
+            .unwrap()
             .with_root_certificates(rustls::RootCertStore::empty())
             .with_no_client_auth();
         let mut client = rustls::ClientConnection::new(

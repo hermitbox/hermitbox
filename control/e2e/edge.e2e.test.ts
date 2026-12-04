@@ -12,6 +12,7 @@ import {
   Transport,
 } from '../../sdk/typescript/src/transport.ts'
 import { MINUTE_MS } from '../src/durations.ts'
+import { publicTestCert } from '../test/public-cert.ts'
 import { deployment, ready } from './deployment.ts'
 import { until } from './waits.ts'
 
@@ -132,7 +133,7 @@ describe.skipIf(!ready)('edge through a real hermitboxd', () => {
     async () => {
       const alias = `tls-${crypto.randomUUID().slice(0, 8)}`,
         hostname = `${alias}.hermitbox.test`,
-        identity = await d.control.ca.identity(hostname, 'server', 1)
+        identity = await publicTestCert(hostname)
       const made = await client.request<SandboxView>(
         '/v1/sandboxes',
         'POST',
@@ -167,7 +168,7 @@ describe.skipIf(!ready)('edge through a real hermitboxd', () => {
               host: '127.0.0.1',
               port: port('tls:443'),
               servername: hostname,
-              ca: d.control.ca.pem,
+              ca: identity.certPem,
               agent: false,
             },
             (r) => {

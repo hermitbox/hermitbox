@@ -13,6 +13,7 @@ __pycache__/
 sdk/python/build/
 sdk/typescript/dist/
 sdk/rust/target/
+vm-image/target/
 
 integrations/*/dist/
 

@@ -4,16 +4,36 @@
 # The default entrypoint chooses process isolation without an engine socket; --version and
 # explicit node subcommands delegate to /hermitboxd. All build bases are reviewed digest pins, each a
 # multi-platform index, so the same file builds the image natively on x86_64 and on aarch64.
-FROM mirror.gcr.io/library/rust:1.100.0-alpine3.24@sha256:8d0e82abfdf9a38071e07cabc5afba4ddbe077631a80e4e742a760c38beadc33 AS build
-RUN apk add --no-cache musl-dev file
-WORKDIR /src
-# The dependencies compile in a layer of their own, from the workspace's manifests alone, so a
-# change to the crates' sources reuses it from the build cache. Empty stand-ins take the place of
-# every target the manifests name, with the same set of targets as the real build so the
-# dependencies compile exactly as they do for it. Cleaning both crates afterwards leaves nothing of
-# the stand-ins for the real build to take as fresh.
+# Normalize the workspace version to 0.0.0 before compiling third-party dependencies so a
+# version-only release bump reuses the cached dependency layer verbatim; the real manifests
+# return before the workspace crates compile, keeping --locked verified against Cargo.lock.
+FROM mirror.gcr.io/library/rust:1.100.0-alpine3.24@sha256:8d0e82abfdf9a38071e07cabc5afba4ddbe077631a80e4e742a760c38beadc33 AS deps-manifests
+WORKDIR /manifests
 COPY Cargo.toml Cargo.lock ./
 COPY agent/Cargo.toml agent/Cargo.toml
+RUN awk ' \
+      /^version = "/ { print "version = \"0.0.0\""; next } \
+      /^hermitbox-agent = / { sub(/, version = "[^"]+"/, ""); print; next } \
+      { print } \
+    ' Cargo.toml > Cargo.toml.norm && mv Cargo.toml.norm Cargo.toml \
+ && awk ' \
+      /^name = "(hermitboxd|hermitbox-agent)"$/ { pkg = 1; print; next } \
+      pkg && /^version = "/ { print "version = \"0.0.0\""; pkg = 0; next } \
+      { pkg = 0; print } \
+    ' Cargo.lock > Cargo.lock.norm && mv Cargo.lock.norm Cargo.lock
+
+FROM mirror.gcr.io/library/rust:1.100.0-alpine3.24@sha256:8d0e82abfdf9a38071e07cabc5afba4ddbe077631a80e4e742a760c38beadc33 AS build
+# Default to Cargo.toml's release profile (thin LTO, 1 codegen unit) so releases stay compact;
+# non-release CI passes false / 16 to cut compile and link time.
+ARG CARGO_PROFILE_RELEASE_LTO=thin
+ARG CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1
+RUN apk add --no-cache musl-dev file
+WORKDIR /src
+# The dependencies compile in a layer of their own, from the normalized workspace manifests alone,
+# so both source edits and version bumps reuse it from the build cache. Empty stand-ins take the
+# place of every target the manifests name, with the same set of targets as the real build.
+COPY --from=deps-manifests /manifests/Cargo.toml /manifests/Cargo.lock ./
+COPY --from=deps-manifests /manifests/agent/Cargo.toml agent/Cargo.toml
 RUN mkdir -p src agent/src tests/compat \
  && touch src/lib.rs agent/src/lib.rs tests/compat/formats.rs \
  && echo 'fn main() {}' > src/main.rs \
@@ -21,6 +41,9 @@ RUN mkdir -p src agent/src tests/compat \
  && cargo build --locked --release \
  && cargo clean --locked --release --package hermitboxd --package hermitbox-agent \
  && rm -r src agent/src tests
+# Restore the real versioned manifests before compiling the workspace crates.
+COPY Cargo.toml Cargo.lock ./
+COPY agent/Cargo.toml agent/Cargo.toml
 COPY src src
 # The process tier's kernel programs, compiled from bpf/network.bpf.c and embedded by src/bpf/.
 COPY bpf/network.bpf.o bpf/network.bpf.o
@@ -41,7 +64,15 @@ RUN cargo build --locked --release \
 # inspect), with linux/amd64 sha256:7c8e62d7… and linux/arm64 sha256:ecd90f2f….
 FROM oven/bun:1.4.5@sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f145615f62b2ee18 AS javascript
 WORKDIR /src
+# Install dependencies from the workspace manifests alone so TypeScript edits reuse node_modules.
 COPY package.json bun.lock ./
+COPY control/package.json control/package.json
+COPY edge/package.json edge/package.json
+COPY cli/package.json cli/package.json
+COPY sdk/typescript/package.json sdk/typescript/package.json
+COPY integrations/rivet/package.json integrations/rivet/package.json
+COPY integrations/celld/package.json integrations/celld/package.json
+RUN bun install --frozen-lockfile
 COPY control control
 COPY edge edge
 COPY cli cli
@@ -62,8 +93,7 @@ COPY templates/stacks templates/stacks
 # The server preset's store unit starts the RustFS index this file pins (cli/src/up-units.ts).
 COPY Dockerfile Dockerfile
 COPY deploy/*.ts deploy/*.json deploy/release-keys.pem deploy/render-installer.sh deploy/install.sh deploy/
-RUN bun install --frozen-lockfile \
- && bun run release:build \
+RUN bun run release:build \
  && bun build --compile deploy/image.ts --outfile dist/hermitbox-image
 
 # In CI one cache export covers both compilers before the native and VM descriptors exist.

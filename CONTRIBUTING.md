@@ -44,9 +44,12 @@ The structure rules are `scripts/check-structure.ts` from cubepals/cubepals, pin
 
 ## How changes land
 
-`main` is the trunk. Branch from it, keep the change small, and open a pull request. CI's `check`
-must pass. Pull requests are squash-merged, so the title becomes the commit on `main`: a plain
-sentence about what changes, of 50 characters or fewer. `main` keeps a linear history.
+`main` is the trunk. Branch from it, keep the change small, and open a pull request. Same-repository
+pull requests run quick checks for the files they change (full acceptance, VM and rootless engine
+suites prove the change on `main`, and `nightly.yml` proves the full stack, coding-agent, gVisor,
+cloud-init and 13-distro matrix every night). Pull requests are squash-merged, so the title becomes
+the commit on `main`: a plain sentence about what changes, of 50 characters or fewer. `main` keeps
+a linear history.
 
 Commit subjects follow the same rule, which [lefthook](https://lefthook.dev)'s `commit-msg` hook
 checks (`lefthook.yml`, `scripts/check-subject.sh`), with `scripts/check-mentions.sh` for names
@@ -60,7 +63,7 @@ Before the first public release, update protocol shapes and every caller togethe
 the specs with `HERMITBOXD_WRITE_SCHEMA=1 cargo test --lib protocol::schema` and commit `openapi/`.
 Compatibility within a major version starts at the first public release.
 
-A release is a pull request that raises `version` in `Cargo.toml`; [AGENTS.md](AGENTS.md#releases) describes publication after it merges.
+A release is a pull request that raises `version` in `Cargo.toml`; [AGENTS.md](AGENTS.md#releases) describes publication after it merges and the required green Nightly run.
 
 ## Your contribution's licence
 

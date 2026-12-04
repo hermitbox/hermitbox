@@ -17,6 +17,10 @@ import { decodeHandle } from './handle.ts'
 import { agentSchema } from './node-contract.ts'
 import { SandboxError, type Sandboxes, type SandboxRow } from './sandboxes.ts'
 import { one, rows } from './sql.ts'
+import { SSH_HOST_KEY_PATTERN } from './ssh-policy.ts'
+
+export { SSH_HOST_KEY_PATTERN }
+
 export const sshRequest = z.object({ id: z.uuid() }).strict()
 export const sshAddress = z.object({
   id: z.uuid(),
@@ -74,7 +78,7 @@ export class NativeSsh {
       view.id !== body.id ||
       !view.running ||
       !ref.agent?.spares.some((s) => s.port === view.slot) ||
-      !/^ssh-ed25519 [A-Za-z0-9+/=]+$/.test(view.hostKey) ||
+      !SSH_HOST_KEY_PATTERN.test(view.hostKey) ||
       !/^[A-Za-z0-9_-]+$/.test(view.user)
     )
       throw new SandboxError('invalid_request', 'Invalid SSH lease binding')

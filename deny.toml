@@ -15,10 +15,6 @@ yanked = "deny"
 ignore = [
     # Maintained shell, Jupyter and agentOS releases still require unmaintained chrono.
     "RUSTSEC-2026-0543",
-    # curve25519-dalek 4.1.3 (through ssh-key's ed25519-dalek) has the AVX-512 bug only when built
-    # with a nightly compiler, and hermitboxd builds on stable (rust-toolchain.toml). The only
-    # patched release is 5.1.0, which ssh-key doesn't take yet.
-    "RUSTSEC-2026-0620",
 ]
 
 [licenses]
@@ -66,12 +62,10 @@ ignore = true
 multiple-versions = "warn"
 wildcards = "deny"
 deny = [
-    # TLS is rustls with ring: no OpenSSL to patch on every host.
+    # TLS is rustls with aws-lc-rs: no host OpenSSL or native-tls to patch.
     { name = "openssl" },
     { name = "openssl-sys" },
     { name = "native-tls" },
-    { name = "aws-lc-rs" },
-    { name = "aws-lc-sys" },
 ]
 
 [sources]

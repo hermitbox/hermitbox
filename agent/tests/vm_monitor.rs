@@ -301,7 +301,7 @@ async fn actual_packet_proxy_serves_its_inherited_private_socket() {
     use std::{collections::BTreeSet, os::unix::fs::PermissionsExt, time::Duration};
     use tokio::io::AsyncReadExt;
     assert!(!rustix::process::geteuid().is_root());
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    hermitbox_agent::tls::install_default();
     let root = tempfile::tempdir().unwrap();
     // The runner's download/build directory can have writable ancestors. Exercise
     // the actual launcher only after staging into the same private boundary as an install.

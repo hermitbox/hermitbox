@@ -16,7 +16,7 @@ use tokio_vsock::{VMADDR_CID_HOST, VsockAddr, VsockListener, VsockStream};
 
 pub const PORT: u32 = 11828;
 const CONTEXT: &str = "hermitbox VM shutdown request v1";
-const MAX_BYTES: u64 = 4096;
+const MAX_BYTES: u64 = 16 * 1024;
 /// A request that names no grace keeps the original five seconds before the cgroup is killed.
 pub const DEFAULT_GRACE: Duration = Duration::from_secs(5);
 /// After the workload's grace, init's bound on emptying its cgroup plus its flush and record.

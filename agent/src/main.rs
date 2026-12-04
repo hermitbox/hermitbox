@@ -113,7 +113,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // bootstrap environment or memory through ptrace/procfs, without adding a privilege.
     rustix::process::set_dumpable_behavior(rustix::process::DumpableBehavior::NotDumpable)?;
     rustix::process::set_child_subreaper(rustix::process::Pid::from_raw(1))?;
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    hermitbox_agent::tls::install_default();
     if matches!(
         arguments.first().map(String::as_str),
         Some("tool-child" | "mount-child")

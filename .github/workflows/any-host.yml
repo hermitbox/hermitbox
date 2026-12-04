@@ -5,11 +5,23 @@ on:
     - cron: '41 4 * * 2'
   # A dispatch on a worker branch (k and a digit, or codex/) proves it, with the branch's own copy
   # of this file. That branch's push starts a run whose jobs all skip: it takes no runner and only
-  # cancels a proof of an older commit. main's pushes run every job.
+  # cancels a proof of an older commit. main's pushes narrow against Any host's last green main run.
   workflow_dispatch:
     inputs:
       measure_hermitbox:
         description: Collect the installed VM sandbox baseline
+        type: boolean
+        default: false
+      full_matrix:
+        description: Rebuild upstream caches, run all 13 distros, and collect 30 startup samples
+        type: boolean
+        default: false
+  workflow_call:
+    inputs:
+      measure_hermitbox:
+        type: boolean
+        default: false
+      full_matrix:
         type: boolean
         default: false
   push:
@@ -19,17 +31,20 @@ on:
       - '[kK][0-9]*/**'
       - '[cC][oO][dD][eE][xX]/**'
 
-# On a worker branch only its newest commit needs proving: its push cancels an older proof. On main
-# only the newest push needs testing: it cancels the run in progress, except a release's (a push
-# that changes Cargo.toml has a group of its own, as in ci.yml). The schedule and dispatches keep
-# the branch's group, apart from its pushes.
+# On a worker branch only its newest commit needs proving: its push cancels an older proof.
+# Uses a literal `any-host-` prefix so parallel Nightly (`workflow_call`) workflows never collide
+# on `github.workflow`. Main pushes keep per-run workflow groups so `changes` inspects Cargo.toml
+# vs HEAD^1 before job-level concurrency cancels superseded non-release runs.
 concurrency:
   group: >-
-    ${{ github.workflow }}-${{ github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-    'push-' || '' }}${{ github.ref }}
+    any-host-${{
+    github.event_name == 'workflow_call' && format('call-{0}', github.run_id) ||
+    (github.event_name == 'push' && github.ref == 'refs/heads/main' && format('main-{0}', github.run_id)) ||
+    (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
+      format('dispatch-{0}', github.run_id)) ||
+    github.ref }}
   cancel-in-progress: >-
-    ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' ||
-    startsWith(github.ref, 'refs/heads/k0') || startsWith(github.ref, 'refs/heads/k1') ||
+    ${{ startsWith(github.ref, 'refs/heads/k0') || startsWith(github.ref, 'refs/heads/k1') ||
     startsWith(github.ref, 'refs/heads/k2') || startsWith(github.ref, 'refs/heads/k3') ||
     startsWith(github.ref, 'refs/heads/k4') || startsWith(github.ref, 'refs/heads/k5') ||
     startsWith(github.ref, 'refs/heads/k6') || startsWith(github.ref, 'refs/heads/k7') ||
@@ -45,130 +60,201 @@ defaults:
     shell: bash
 
 jobs:
-  # A worker branch's proof skips every other job unless a file the branch changed reaches Any host
-  # (scripts/changed-suites.sh, where a file nobody named reaches every suite); the run still
-  # reports. A proof, or a push to main, that only raises the version (`release`) builds the host
-  # bundle and skips its acceptance and arm64. Every run but a worker branch's push runs this, and
-  # any other run takes every job. The jobs below wait on release-build, process-tools or arm64, so
-  # those three carry it, and the bundle's acceptance asks for `release` itself.
+  # Finds what changed against main (on worker proofs) or against Any host's last green main run
+  # (on main pushes). A version-only commit (`release`) builds the host bundle and skips acceptance
+  # and arm64. Schedule, Nightly (`workflow_call`), and `full_matrix` runs test every distro and
+  # collect 30 startup samples; ordinary pushes run the fast matrix and 1 sample per cohort.
   changes:
     name: Find what changed
     if: github.event_name != 'push' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     outputs:
       hosts: ${{ steps.suites.outputs.hosts || 'true' }}
+      hosts_full_distros: ${{ steps.suites.outputs.hosts_full_distros || 'true' }}
       release: ${{ steps.suites.outputs.release || 'false' }}
+      version_raised: ${{ steps.suites.outputs.version_raised || 'false' }}
+      changed_base: ${{ steps.suites.outputs.changed_base || '' }}
+      agent_changed: ${{ steps.agent.outputs.changed || 'true' }}
+      full_matrix: ${{ inputs.full_matrix || github.event_name == 'schedule' || github.event_name == 'workflow_call' }}
+      native_matrix: ${{ steps.native_matrix.outputs.matrix }}
+      native_samples: ${{ steps.native_matrix.outputs.samples }}
     steps:
       - name: Whether this run proves a worker branch, or is a push to main
         id: scope
         env:
           EVENT: ${{ github.event_name }}
           BRANCH: ${{ github.ref_name }}
+          FULL: ${{ inputs.full_matrix || github.event_name == 'schedule' || github.event_name == 'workflow_call' }}
         run: |
           shopt -s nocasematch
           proof=false
           main=false
+          narrow=false
           case "$EVENT:$BRANCH" in workflow_dispatch:k[0-9]*|workflow_dispatch:codex/*) proof=true ;; esac
           if [ "$EVENT" = push ] && [ "$BRANCH" = main ]; then main=true; fi
-          printf 'proof=%s\nmain=%s\n' "$proof" "$main" | tee -a "$GITHUB_OUTPUT"
+          if [ "$FULL" != true ] && { [ "$proof" = true ] || [ "$main" = true ]; }; then narrow=true; fi
+          printf 'proof=%s\nmain=%s\nnarrow=%s\n' "$proof" "$main" "$narrow" | tee -a "$GITHUB_OUTPUT"
       - if: steps.scope.outputs.proof == 'true' || steps.scope.outputs.main == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          # The suites step compares the branch with main's history, or main with its parent.
+          # The suites step compares the branch with main's history, or main with its last green run.
           fetch-depth: 0
       - name: Which suites the files the branch changed reach
         id: suites
         if: steps.scope.outputs.proof == 'true' || steps.scope.outputs.main == 'true'
         uses: ./.github/actions/changed-suites
         with:
-          narrow: ${{ steps.scope.outputs.proof }}
+          narrow: ${{ steps.scope.outputs.narrow }}
           release: 'true'
+          workflow: any-host.yml
+      - name: Whether hermitbox-agent changed since the comparison base
+        id: agent
+        if: steps.scope.outputs.proof == 'true' || steps.scope.outputs.main == 'true'
+        env:
+          BASE: ${{ steps.suites.outputs.changed_base }}
+          RELEASE: ${{ steps.suites.outputs.release }}
+        run: |
+          changed=false
+          if [ "$RELEASE" = true ]; then
+            changed=false
+          elif [ -z "$BASE" ] || ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            changed=true
+          elif [ -n "$(git diff --name-only "$BASE" HEAD -- agent/ Cargo.lock)" ]; then
+            changed=true
+          fi
+          echo "changed=$changed" | tee -a "$GITHUB_OUTPUT"
+      - name: Select native startup sample matrix
+        id: native_matrix
+        env:
+          FULL: ${{ inputs.full_matrix || inputs.measure_hermitbox || github.event_name == 'schedule' || github.event_name == 'workflow_call' }}
+        run: |
+          if [ "$FULL" = true ]; then
+            samples=30
+            matrix='[{"part":"tools","title":"tools and Python startup","checks":"on","samples":"python"},{"part":"browser-javascript","title":"browser and JavaScript startup","checks":"off","samples":"browser,javascript"},{"part":"desktop-ssh","title":"desktop and SSH startup","checks":"off","samples":"desktop,ssh"}]'
+          else
+            samples=1
+            matrix='[{"part":"all","title":"tools and 1 startup sample each","checks":"on","samples":"browser,python,javascript,desktop,ssh"}]'
+          fi
+          printf 'samples=%s\nmatrix=%s\n' "$samples" "$matrix" >> "$GITHUB_OUTPUT"
 
-  release-build:
-    name: Compile release programs
-    needs: changes
-    if: >-
-      !cancelled() && (github.event_name != 'push' || github.ref == 'refs/heads/main') &&
-      (needs.changes.outputs.hosts == 'true' || needs.changes.outputs.release == 'true')
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    env:
-      DOCKER_BUILD_RECORD_UPLOAD: 'false'
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-        with:
-          buildkitd-config: .github/buildkitd.toml
-      - name: Cache release compilers for bundle packaging
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: .
-          target: release-programs
-          outputs: type=cacheonly
-          cache-from: type=gha,scope=hermitbox-host-programs-amd64
-          cache-to: type=gha,scope=hermitbox-host-programs-amd64,mode=max,ignore-error=true
   process-tools:
     name: Relocatable upstream process tools
     needs: changes
     if: >-
       !cancelled() && (github.event_name != 'push' || github.ref == 'refs/heads/main') &&
       (needs.changes.outputs.hosts == 'true' || needs.changes.outputs.release == 'true')
+    concurrency:
+      group: >-
+        any-host-process-tools-${{
+        github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+          (needs.changes.outputs.version_raised == 'true' && format('release-{0}', github.sha) || 'push-main') ||
+        format('run-{0}', github.run_id) }}
+      cancel-in-progress: >-
+        ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+        needs.changes.outputs.version_raised != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:
       contents: read
       actions: read
-      # GitHub's OIDC token authenticates main's uploads to the input mirror; nothing is stored.
+      # GitHub's OIDC token authenticates main's uploads to cache.hbx.sh (R2) and attests cache bindings.
       id-token: write
+      attestations: write
     outputs:
-      descriptor: ${{ steps.package.outputs.descriptor }}
+      descriptor: ${{ steps.package.outputs.descriptor || steps.build_cache.outputs.descriptor }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Restore verified process tools from the content-addressed build cache
+        id: build_cache
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HERMITBOX_BUILD_CACHE_REFRESH: ${{ (needs.changes.outputs.full_matrix == 'true' || github.event_name == 'schedule') && '1' || '0' }}
+        run: |
+          stage="$RUNNER_TEMP/process-tools-cache"
+          rm -rf "$stage"
+          mkdir -p "$stage"
+          if python3 scripts/build-artifact-cache.py fetch process-tools "$stage" && \
+             python3 scripts/build-artifact-cache.py fetch process-tools-sources "$stage" \
+               --only process-tool-sources.json --only cache-binding-process-tools-sources.json && \
+             gh attestation verify "$stage/cache-binding-process-tools.json" \
+               --repo "$GITHUB_REPOSITORY" \
+               --source-ref refs/heads/main \
+               --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/any-host.yml" && \
+             python3 scripts/build-artifact-cache.py verify-binding process-tools \
+               "$stage/cache-binding-process-tools.json" \
+               "$stage/hermitbox-process-tools-linux-x64.tar.gz" "$stage/process-tools.json" && \
+             gh attestation verify "$stage/cache-binding-process-tools-sources.json" \
+               --repo "$GITHUB_REPOSITORY" \
+               --source-ref refs/heads/main \
+               --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/any-host.yml" && \
+             python3 scripts/build-artifact-cache.py verify-binding process-tools-sources \
+               "$stage/cache-binding-process-tools-sources.json" \
+               "$stage/process-tool-sources.json"; then
+            mv "$stage/hermitbox-process-tools-linux-x64.tar.gz" "$RUNNER_TEMP/hermitbox-process-tools-linux-x64.tar.gz"
+            version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
+            python3 scripts/build-artifact-cache.py set-url \
+              "$stage/process-tools.json" "$RUNNER_TEMP/process-tools.json" \
+              "https://github.com/hermitbox/hermitbox/releases/download/v$version/hermitbox-process-tools-linux-x64.tar.gz"
+            python3 scripts/build-artifact-cache.py set-url \
+              "$stage/process-tool-sources.json" "$RUNNER_TEMP/process-tool-sources.json" \
+              "https://github.com/hermitbox/hermitbox/releases/download/v$version/hermitbox-process-tools-sources.tar.gz"
+            rm -rf "$stage"
+            python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, os
+          from pathlib import Path
+          descriptor = json.loads((Path(os.environ['RUNNER_TEMP']) / 'process-tools.json').read_text())
+          print('hit=true')
+          print('descriptor=' + json.dumps(descriptor, separators=(',', ':')))
+          PY
+          else
+            rm -rf "$stage"
+            echo 'hit=false' >> "$GITHUB_OUTPUT"
+          fi
       - name: Restore pinned process and desktop archives
         id: process_archives
-        if: github.event_name != 'schedule'
+        if: github.event_name != 'schedule' && steps.build_cache.outputs.hit != 'true'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/tool-inputs
           key: hermitbox-process-archives-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('templates/process-tools/artifacts.json', 'templates/process-tools/*.lock.json') }}
       - name: Record whether the process and desktop archives were restored
+        if: steps.build_cache.outputs.hit != 'true'
         env:
           CACHE_HIT: ${{ steps.process_archives.outputs.cache-hit }}
         run: echo "Process and desktop upstream archives cache hit = ${CACHE_HIT:-false}" >> "$GITHUB_STEP_SUMMARY"
       - name: Assemble verified upstream runtimes
+        if: steps.build_cache.outputs.hit != 'true'
         run: |
           python3 -m unittest discover -s templates -p 'archive_retry_test.py'
           python3 -m unittest discover -s templates/process-tools -p '*_test.py'
           python3 templates/process-tools/build.py --cache "$RUNNER_TEMP/tool-inputs" --output "$RUNNER_TEMP/process-tools"
       - name: Package the separate lazy tool artifact
         id: package
+        if: steps.build_cache.outputs.hit != 'true'
         run: |
           python3 templates/process-tools/sources.py --runtime "$RUNNER_TEMP/process-tools" \
             --cache "$RUNNER_TEMP/tool-inputs" --output "$RUNNER_TEMP/process-tool-sources" \
             --archive "$RUNNER_TEMP/hermitbox-process-tools-sources.tar.gz" \
             --descriptor "$RUNNER_TEMP/process-tool-sources.json"
-          python3 - <<'PY' > "$RUNNER_TEMP/tool-release-url"
-          import tomllib
-          with open('Cargo.toml', 'rb') as source:
-              cargo = tomllib.load(source)
-          version = cargo['workspace']['package']['version']
-          print(f'https://github.com/hermitbox/hermitbox/releases/download/v{version}/hermitbox-process-tools-linux-x64.tar.gz')
-          PY
           python3 templates/process-tools/package.py --root "$RUNNER_TEMP/process-tools" \
             --archive "$RUNNER_TEMP/hermitbox-process-tools-linux-x64.tar.gz" \
-            --descriptor "$RUNNER_TEMP/process-tools.json" --url "$(cat "$RUNNER_TEMP/tool-release-url")"
+            --descriptor "$RUNNER_TEMP/process-tools.json" \
+            --url 'https://github.com/hermitbox/hermitbox/releases/latest/download/hermitbox-process-tools-linux-x64.tar.gz'
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
+          python3 scripts/build-artifact-cache.py set-url \
+            "$RUNNER_TEMP/process-tools.json" "$RUNNER_TEMP/process-tools-versioned.json" \
+            "https://github.com/hermitbox/hermitbox/releases/download/v$version/hermitbox-process-tools-linux-x64.tar.gz"
           python3 - <<'PY' >> "$GITHUB_OUTPUT"
           import json, os
           from pathlib import Path
-          descriptor = json.loads((Path(os.environ['RUNNER_TEMP']) / 'process-tools.json').read_text())
+          descriptor = json.loads((Path(os.environ['RUNNER_TEMP']) / 'process-tools-versioned.json').read_text())
           print('descriptor=' + json.dumps(descriptor, separators=(',', ':')))
           PY
       - name: Run both real kernels after physical relocation
+        if: steps.build_cache.outputs.hit != 'true'
         run: |
           test "$(id -u)" -ne 0
           moved="$RUNNER_TEMP/ordinary user tools moved to a substantially longer path"
@@ -178,6 +264,7 @@ jobs:
           "$moved/bin/chrome-headless-shell" --version
           cp "$moved/manifest.json" "$RUNNER_TEMP/upstream-tool-manifest.json"
       - name: Run Chromium over its debugging pipe
+        if: steps.build_cache.outputs.hit != 'true'
         run: |
           # This positive fixture needs a host that permits the namespace capability.
           # Product installation changes no sysctl; default-profile negative cases remain.
@@ -186,10 +273,22 @@ jobs:
           fi
           moved="$RUNNER_TEMP/ordinary user tools moved to a substantially longer path"
           "$moved/bin/node" "$moved/browser-client/smoke.mjs" "$moved" | tee "$RUNNER_TEMP/upstream-browser.jsonl"
-      - uses: ./.github/actions/rust-build-cache
-        with:
-          name: any-host-process-tools
+      - name: Unpack cached process tools when agent code changed
+        if: steps.build_cache.outputs.hit == 'true' && needs.changes.outputs.agent_changed == 'true'
+        run: |
+          moved="$RUNNER_TEMP/ordinary user tools moved to a substantially longer path"
+          mkdir -p "$moved"
+          tar -xzf "$RUNNER_TEMP/hermitbox-process-tools-linux-x64.tar.gz" -C "$moved"
+          if [ -f /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+      # Release-producing process-tools validation compiles strictly from source without remote
+      # sccache so no mutable compiler cache can execute in a job that attests release artifacts.
+      - name: Prepare the repository Rust for process-tools validation
+        if: steps.build_cache.outputs.hit != 'true' || needs.changes.outputs.agent_changed == 'true'
+        run: rustup toolchain install
       - name: Run tools through the complete process policy
+        if: steps.build_cache.outputs.hit != 'true' || needs.changes.outputs.agent_changed == 'true'
         env:
           HERMITBOX_NATIVE_TOOL_DESCRIPTOR: ${{ runner.temp }}/native-distribution/fixture-process-tools.json
           CARGO_PROFILE_DEV_DEBUG: '0'
@@ -235,6 +334,7 @@ jobs:
             cargo test --locked -p hermitbox-agent --test native_process -- --ignored --nocapture --test-threads=1 2>&1 \
             | tee "$RUNNER_TEMP/native-process-namespaced.log"
       - name: Record the real X11 display transport design
+        if: steps.build_cache.outputs.hit != 'true'
         env:
           HERMITBOX_DESKTOP_DESIGN_FIXTURE: ${{ runner.temp }}/desktop-design-fixture
           HERMITBOX_DESKTOP_DESIGN_REPORT: ${{ runner.temp }}/desktop-design.json
@@ -248,6 +348,7 @@ jobs:
             --output "$HERMITBOX_DESKTOP_DESIGN_FIXTURE" --libraries "$moved/libraries/lib"
           cargo test --locked -p hermitbox-agent --test desktop_design -- --ignored --nocapture
       - name: Stage X11 tools without publishing or enabling them
+        if: steps.build_cache.outputs.hit != 'true'
         run: |
           moved="$RUNNER_TEMP/ordinary user tools moved to a substantially longer path"
           python3 templates/process-tools/desktop.py --cache "$RUNNER_TEMP/tool-inputs" \
@@ -266,6 +367,7 @@ jobs:
               private_temporary_x11_allows_own_client_and_denies_same_uid_neighbour -- --ignored --nocapture
       - name: Stage the complete desktop programs and source closure
         id: desktop-component
+        if: steps.build_cache.outputs.hit != 'true'
         run: |
           moved="$RUNNER_TEMP/ordinary user tools moved to a substantially longer path"
           relocated="$moved/desktop"
@@ -275,7 +377,7 @@ jobs:
           HERMITBOX_DESKTOP_FULL_TEST_COMPONENT="$relocated" \
             python3 -m unittest discover -s templates/process-tools -p 'desktop_full_test.py'
       - name: Run actual headful input and desktop privacy
-        if: ${{ !cancelled() && steps.desktop-component.outcome == 'success' }}
+        if: ${{ !cancelled() && (steps.desktop-component.outcome == 'success' || (steps.build_cache.outputs.hit == 'true' && needs.changes.outputs.agent_changed == 'true')) }}
         run: |
           moved="$RUNNER_TEMP/ordinary user tools moved to a substantially longer path"
           HERMITBOX_DESKTOP_APPLICATION_BUNDLE="$moved" \
@@ -284,7 +386,7 @@ jobs:
             cargo test --locked -p hermitbox-agent --test desktop_application \
               real_headful_input_vnc_and_neighbour_privacy -- --ignored --nocapture
       - name: Run actual private OpenSSH commands and PTY
-        if: ${{ !cancelled() && steps.desktop-component.outcome == 'success' }}
+        if: ${{ !cancelled() && (steps.desktop-component.outcome == 'success' || (steps.build_cache.outputs.hit == 'true' && needs.changes.outputs.agent_changed == 'true')) }}
         run: |
           moved="$RUNNER_TEMP/ordinary user tools moved to a substantially longer path"
           HERMITBOX_DESKTOP_APPLICATION_BUNDLE="$moved" \
@@ -292,10 +394,37 @@ jobs:
             CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0 CARGO_INCREMENTAL=0 \
             cargo test --locked -p hermitbox-agent --test ssh_process \
               real_native_ssh_command_pty_and_same_uid_privacy -- --ignored --nocapture
-      - uses: ./.github/actions/rust-build-cache/save
-        if: ${{ !cancelled() }}
+      - name: Write provenance bindings for process tools
+        if: >-
+          success() && steps.build_cache.outputs.hit != 'true' && github.ref == 'refs/heads/main' &&
+          (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+        run: |
+          python3 scripts/build-artifact-cache.py write-binding process-tools \
+            "$RUNNER_TEMP/cache-binding-process-tools.json" \
+            "$RUNNER_TEMP/hermitbox-process-tools-linux-x64.tar.gz" "$RUNNER_TEMP/process-tools.json"
+          python3 scripts/build-artifact-cache.py write-binding process-tools-sources \
+            "$RUNNER_TEMP/cache-binding-process-tools-sources.json" \
+            "$RUNNER_TEMP/hermitbox-process-tools-sources.tar.gz" "$RUNNER_TEMP/process-tool-sources.json"
+      - name: Attest process tools cache bindings
+        if: >-
+          success() && steps.build_cache.outputs.hit != 'true' && github.ref == 'refs/heads/main' &&
+          (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          name: any-host-process-tools
+          subject-path: |
+            ${{ runner.temp }}/cache-binding-process-tools.json
+            ${{ runner.temp }}/cache-binding-process-tools-sources.json
+      - name: Publish verified process tools to the content-addressed build cache
+        if: >-
+          success() && steps.build_cache.outputs.hit != 'true' && github.ref == 'refs/heads/main' &&
+          (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+        run: |
+          python3 scripts/build-artifact-cache.py publish process-tools-sources \
+            "$RUNNER_TEMP/hermitbox-process-tools-sources.tar.gz" "$RUNNER_TEMP/process-tool-sources.json" \
+            "$RUNNER_TEMP/cache-binding-process-tools-sources.json"
+          python3 scripts/build-artifact-cache.py publish process-tools \
+            "$RUNNER_TEMP/hermitbox-process-tools-linux-x64.tar.gz" "$RUNNER_TEMP/process-tools.json" \
+            "$RUNNER_TEMP/cache-binding-process-tools.json"
       - name: Retain the verified runtime for installed-product acceptance
         uses: ./.github/actions/upload-evidence
         with:
@@ -304,7 +433,7 @@ jobs:
           compression-level: '0'
           if-no-files-found: error
       - name: Retain the separate corresponding-source distribution
-        if: always()
+        if: ${{ always() && steps.build_cache.outputs.hit != 'true' }}
         uses: ./.github/actions/upload-evidence
         with:
           name: process-tool-sources
@@ -312,7 +441,7 @@ jobs:
           compression-level: '0'
           if-no-files-found: error
       - name: Retain ordinary-user bundle observations
-        if: always()
+        if: ${{ always() && steps.build_cache.outputs.hit != 'true' }}
         uses: ./.github/actions/upload-evidence
         with:
           name: upstream-process-tools
@@ -335,18 +464,35 @@ jobs:
       # The input mirror (infra/cache/) keeps the pinned inputs this run verified, so later runs
       # read them there when their upstream is down. It is a cache: a failed upload only warns.
       - name: Mirror the verified inputs
-        if: ${{ !cancelled() && github.ref == 'refs/heads/main' && github.event_name == 'push' }}
+        if: ${{ !cancelled() && steps.build_cache.outputs.hit != 'true' && github.ref == 'refs/heads/main' && github.event_name == 'push' }}
         run: python3 scripts/mirror-inputs.py "$RUNNER_TEMP/tool-inputs"
+
+  # Runs in parallel with process-tools (no dead dependency): checks R2 content-addressed build cache
+  # first, and on a miss compiles with R2 sccache using the real GitHub release URL so release.yml
+  # can reuse the exact tarballs and descriptors verbatim.
   vm-artifacts:
     name: Package VM release artifacts
-    needs: process-tools
+    needs: changes
+    if: >-
+      !cancelled() && (github.event_name != 'push' || github.ref == 'refs/heads/main') &&
+      (needs.changes.outputs.hosts == 'true' || needs.changes.outputs.release == 'true')
+    concurrency:
+      group: >-
+        any-host-vm-artifacts-${{
+        github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+          (needs.changes.outputs.version_raised == 'true' && format('release-{0}', github.sha) || 'push-main') ||
+        format('run-{0}', github.run_id) }}
+      cancel-in-progress: >-
+        ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+        needs.changes.outputs.version_raised != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:
       contents: read
       actions: read
-      # GitHub's OIDC token authenticates main's uploads to the input mirror; nothing is stored.
+      # GitHub's OIDC token authenticates main's uploads to cache.hbx.sh (R2) and attests cache bindings.
       id-token: write
+      attestations: write
     outputs:
       runtime-descriptor: ${{ steps.descriptors.outputs.runtime-descriptor }}
       sources-descriptor: ${{ steps.descriptors.outputs.sources-descriptor }}
@@ -354,21 +500,189 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Release compilation space
-        run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
-      - uses: ./.github/actions/cache-vm-archives
-      - name: Build the same separate VM artifacts as the release
+      - name: Restore verified VM artifacts from the content-addressed build cache
+        id: build_cache
         env:
           GH_TOKEN: ${{ github.token }}
-          HERMITBOX_VM_RELEASE_BASE_URL: https://127.0.0.1:9877
+          HERMITBOX_BUILD_CACHE_REFRESH: ${{ (needs.changes.outputs.full_matrix == 'true' || github.event_name == 'schedule') && '1' || '0' }}
+        run: |
+          stage="$RUNNER_TEMP/vm-release-cache"
+          rm -rf "$stage" "$RUNNER_TEMP/vm-release"
+          mkdir -p "$stage"
+          if python3 scripts/build-artifact-cache.py fetch vm-artifacts "$stage" && \
+             gh attestation verify "$stage/cache-binding-vm-artifacts.json" \
+               --repo "$GITHUB_REPOSITORY" \
+               --source-ref refs/heads/main \
+               --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/any-host.yml" && \
+             python3 scripts/build-artifact-cache.py verify-binding vm-artifacts \
+               "$stage/cache-binding-vm-artifacts.json" \
+               "$stage/hermitbox-vm-linux-x64.tar.gz" \
+               "$stage/hermitbox-vm-sources.tar.gz" \
+               "$stage/vm-bundle.json" \
+               "$stage/vm-sources.json" \
+               "$stage/vm-http"; then
+            mv "$stage" "$RUNNER_TEMP/vm-release"
+            version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
+            python3 scripts/build-artifact-cache.py set-url \
+              "$RUNNER_TEMP/vm-release/vm-bundle.json" deploy/vm/vm-bundle.json \
+              "https://github.com/hermitbox/hermitbox/releases/download/v$version/hermitbox-vm-linux-x64.tar.gz" \
+              --mode 0444
+            python3 scripts/build-artifact-cache.py set-url \
+              "$RUNNER_TEMP/vm-release/vm-sources.json" "$RUNNER_TEMP/vm-sources.json" \
+              "https://github.com/hermitbox/hermitbox/releases/download/v$version/hermitbox-vm-sources.tar.gz"
+            echo 'hit=true' >> "$GITHUB_OUTPUT"
+          else
+            rm -rf "$stage"
+            echo 'hit=false' >> "$GITHUB_OUTPUT"
+          fi
+      - name: Restore verified VM upstream intermediates from the content-addressed build cache
+        id: upstream_cache
+        if: steps.build_cache.outputs.hit != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HERMITBOX_BUILD_CACHE_REFRESH: ${{ (needs.changes.outputs.full_matrix == 'true' || github.event_name == 'schedule') && '1' || '0' }}
+        run: |
+          stage="$RUNNER_TEMP/vm-upstream-cache"
+          rm -rf "$stage"
+          mkdir -p "$stage"
+          if python3 scripts/build-artifact-cache.py fetch vm-upstream "$stage" && \
+             gh attestation verify "$stage/cache-binding-vm-upstream.json" \
+               --repo "$GITHUB_REPOSITORY" \
+               --source-ref refs/heads/main \
+               --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/any-host.yml" && \
+             python3 scripts/build-artifact-cache.py verify-binding vm-upstream \
+               "$stage/cache-binding-vm-upstream.json" \
+               "$stage/vm-upstream.tar.zst"; then
+            zstd -dc "$stage/vm-upstream.tar.zst" | tar -C "$RUNNER_TEMP" -xf -
+            rm -rf "$stage"
+            echo 'hit=true' >> "$GITHUB_OUTPUT"
+          else
+            rm -rf "$stage"
+            echo 'hit=false' >> "$GITHUB_OUTPUT"
+          fi
+      - name: Release compilation space
+        if: steps.build_cache.outputs.hit != 'true'
+        run: |
+          sudo rm -rf /usr/local/lib/android & p1=$!
+          sudo rm -rf /usr/share/dotnet & p2=$!
+          sudo rm -rf /opt/ghc & p3=$!
+          wait "$p1" "$p2" "$p3"
+      - uses: ./.github/actions/cache-vm-archives
+        if: steps.build_cache.outputs.hit != 'true' && steps.upstream_cache.outputs.hit != 'true'
+      - name: Prepare the repository Rust for VM tools
+        if: steps.build_cache.outputs.hit != 'true'
+        run: rustup toolchain install
+      # Release-producing VM builds compile strictly from verified sources without remote sccache
+      # so no mutable compiler cache can enter an attested release artifact.
+      - name: Build the same separate VM artifacts as the release
+        if: steps.build_cache.outputs.hit != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          UPSTREAM_HIT: ${{ steps.upstream_cache.outputs.hit }}
           CARGO_TARGET_DIR: ${{ runner.temp }}/vm-release-target
           CARGO_PROFILE_DEV_DEBUG: '0'
           CARGO_PROFILE_TEST_DEBUG: '0'
           CARGO_INCREMENTAL: '0'
         run: |
-          bash templates/vm-tools/release.sh "$RUNNER_TEMP/vm-release"
-          (cd templates/vm-tools && CGO_ENABLED=0 GOTOOLCHAIN=local "$RUNNER_TEMP/vm-build-tools/go/go/bin/go" \
-            build -mod=readonly -trimpath -o "$RUNNER_TEMP/vm-release/vm-http" ./cmd/serve)
+          export HERMITBOX_VM_RELEASE_BASE_URL='https://github.com/hermitbox/hermitbox/releases/latest/download'
+          if [ "$UPSTREAM_HIT" != true ]; then
+            HERMITBOX_VM_UPSTREAM_ONLY=1 bash templates/vm-tools/release.sh "$RUNNER_TEMP/vm-release"
+            (cd templates/vm-tools && CGO_ENABLED=0 GOTOOLCHAIN=local "$RUNNER_TEMP/vm-build-tools/go/go/bin/go" \
+              build -mod=readonly -trimpath -o "$RUNNER_TEMP/vm-http" ./cmd/serve)
+            tar -C "$RUNNER_TEMP" -cf - \
+              vm-native-monitor-build/component \
+              vm-archive-inspection.json \
+              vm-selected-files \
+              vm-corresponding-sources \
+              vm-filesystem-component \
+              vm-spike-notices \
+              vm-network-notices \
+              vm-root-network-notices \
+              vm-root-network-sources \
+              vm-root-scope \
+              vm-root-cni \
+              vm-config \
+              vm-agent-client \
+              vm-network-proxy \
+              vm-network-guest \
+              vm-gvforwarder \
+              vm-network-probe \
+              vm-cross \
+              vm-http \
+              | zstd -T0 -1 -q -o "$RUNNER_TEMP/vm-upstream.tar.zst"
+          fi
+          HERMITBOX_VM_UPSTREAM_READY=1 bash templates/vm-tools/release.sh "$RUNNER_TEMP/vm-release"
+          cp "$RUNNER_TEMP/vm-http" "$RUNNER_TEMP/vm-release/vm-http"
+          cp deploy/vm/vm-bundle.json "$RUNNER_TEMP/vm-release/vm-bundle.json"
+          cp "$RUNNER_TEMP/vm-sources.json" "$RUNNER_TEMP/vm-release/vm-sources.json"
+      - name: Write provenance binding for VM upstream intermediates
+        if: >-
+          success() && steps.build_cache.outputs.hit != 'true' && steps.upstream_cache.outputs.hit != 'true' &&
+          github.ref == 'refs/heads/main' &&
+          (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+        run: |
+          python3 scripts/build-artifact-cache.py write-binding vm-upstream \
+            "$RUNNER_TEMP/cache-binding-vm-upstream.json" \
+            "$RUNNER_TEMP/vm-upstream.tar.zst"
+      - name: Attest VM upstream cache binding
+        if: >-
+          success() && steps.build_cache.outputs.hit != 'true' && steps.upstream_cache.outputs.hit != 'true' &&
+          github.ref == 'refs/heads/main' &&
+          (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/cache-binding-vm-upstream.json
+      - name: Publish verified VM upstream intermediates to the content-addressed build cache
+        if: >-
+          success() && steps.build_cache.outputs.hit != 'true' && steps.upstream_cache.outputs.hit != 'true' &&
+          github.ref == 'refs/heads/main' &&
+          (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+        run: |
+          python3 scripts/build-artifact-cache.py publish vm-upstream \
+            "$RUNNER_TEMP/vm-upstream.tar.zst" \
+            "$RUNNER_TEMP/cache-binding-vm-upstream.json"
+      - name: Write provenance binding for VM artifacts
+        if: >-
+          success() && steps.build_cache.outputs.hit != 'true' && github.ref == 'refs/heads/main' &&
+          (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+        run: |
+          python3 scripts/build-artifact-cache.py write-binding vm-artifacts \
+            "$RUNNER_TEMP/vm-release/cache-binding-vm-artifacts.json" \
+            "$RUNNER_TEMP/vm-release/hermitbox-vm-linux-x64.tar.gz" \
+            "$RUNNER_TEMP/vm-release/hermitbox-vm-sources.tar.gz" \
+            "$RUNNER_TEMP/vm-release/vm-bundle.json" \
+            "$RUNNER_TEMP/vm-release/vm-sources.json" \
+            "$RUNNER_TEMP/vm-release/vm-http"
+      - name: Attest VM artifacts cache binding
+        if: >-
+          success() && steps.build_cache.outputs.hit != 'true' && github.ref == 'refs/heads/main' &&
+          (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/vm-release/cache-binding-vm-artifacts.json
+      - name: Publish verified VM artifacts to the content-addressed build cache
+        if: >-
+          success() && steps.build_cache.outputs.hit != 'true' && github.ref == 'refs/heads/main' &&
+          (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+        run: |
+          python3 scripts/build-artifact-cache.py publish vm-artifacts \
+            "$RUNNER_TEMP/vm-release/hermitbox-vm-linux-x64.tar.gz" \
+            "$RUNNER_TEMP/vm-release/hermitbox-vm-sources.tar.gz" \
+            "$RUNNER_TEMP/vm-release/vm-bundle.json" \
+            "$RUNNER_TEMP/vm-release/vm-sources.json" \
+            "$RUNNER_TEMP/vm-release/vm-http" \
+            "$RUNNER_TEMP/vm-release/cache-binding-vm-artifacts.json"
+      - name: Set versioned release URLs in VM descriptors
+        if: steps.build_cache.outputs.hit != 'true'
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
+          python3 scripts/build-artifact-cache.py set-url \
+            "$RUNNER_TEMP/vm-release/vm-bundle.json" deploy/vm/vm-bundle.json \
+            "https://github.com/hermitbox/hermitbox/releases/download/v$version/hermitbox-vm-linux-x64.tar.gz" \
+            --mode 0444
+          python3 scripts/build-artifact-cache.py set-url \
+            "$RUNNER_TEMP/vm-release/vm-sources.json" "$RUNNER_TEMP/vm-sources.json" \
+            "https://github.com/hermitbox/hermitbox/releases/download/v$version/hermitbox-vm-sources.tar.gz"
       - name: Pass the exact release descriptors to the bundle job
         id: descriptors
         run: |
@@ -392,13 +706,27 @@ jobs:
       # The input mirror (infra/cache/) keeps the pinned inputs this run verified, so later runs
       # read them there when their upstream is down. It is a cache: a failed upload only warns.
       - name: Mirror the verified inputs
-        if: ${{ !cancelled() && github.ref == 'refs/heads/main' && github.event_name == 'push' }}
+        if: ${{ !cancelled() && steps.build_cache.outputs.hit != 'true' && steps.upstream_cache.outputs.hit != 'true' && github.ref == 'refs/heads/main' && github.event_name == 'push' }}
         run: python3 scripts/mirror-inputs.py "$RUNNER_TEMP/vm-archives"
+
   bundle:
     name: Build and upload the host bundle
-    needs: [process-tools, release-build, vm-artifacts]
+    needs: [changes, process-tools, vm-artifacts]
+    concurrency:
+      group: >-
+        any-host-bundle-${{
+        github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+          (needs.changes.outputs.version_raised == 'true' && format('release-{0}', github.sha) || 'push-main') ||
+        format('run-{0}', github.run_id) }}
+      cancel-in-progress: >-
+        ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+        needs.changes.outputs.version_raised != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 80
+    permissions:
+      contents: read
+      actions: read
+      packages: write
     outputs:
       image-sha256: ${{ steps.save_image.outputs.sha256 }}
       booted-inputs-sha256: ${{ steps.booted_inputs.outputs.sha256 }}
@@ -422,7 +750,11 @@ jobs:
           path: ${{ runner.temp }}/booted-inputs.tar
           if-no-files-found: error
       - name: Release compilation space
-        run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
+        run: |
+          sudo rm -rf /usr/local/lib/android & p1=$!
+          sudo rm -rf /usr/share/dotnet & p2=$!
+          sudo rm -rf /opt/ghc & p3=$!
+          wait "$p1" "$p2" "$p3"
       - name: Artifact acquisition rejects incomplete reads
         run: |
           bash deploy/host-artifacts.test.sh
@@ -469,32 +801,69 @@ jobs:
           sources = root / 'vm-source-archive/hermitbox-vm-sources.tar.gz'
           runtime_descriptor = base64.b64decode(os.environ['HERMITBOX_VM_RUNTIME_DESCRIPTOR'], validate=True)
           source_descriptor = base64.b64decode(os.environ['HERMITBOX_VM_SOURCES_DESCRIPTOR'], validate=True)
+          parsed_runtime = None
           for archive, descriptor_bytes in ((runtime, runtime_descriptor), (sources, source_descriptor)):
               descriptor = json.loads(descriptor_bytes)
               with archive.open('rb') as stream:
                   digest = hashlib.file_digest(stream, 'sha256').hexdigest()
               if digest != descriptor['sha256'] or archive.stat().st_size != descriptor['bytes']:
                   raise SystemExit(f'VM artifact differs from its release descriptor: {archive.name}')
+              if archive is runtime:
+                  parsed_runtime = descriptor
 
           for archive in (runtime, sources):
               archive.rename(root / 'native-distribution' / archive.name)
+          # Preview bundle points at the local TLS fixture; production keeps the GitHub release URL.
+          parsed_runtime['url'] = f'https://127.0.0.1:9877/{runtime.name}'
           installed = Path('deploy/vm/vm-bundle.json')
-          installed.write_bytes(runtime_descriptor)
+          installed.write_text(json.dumps(parsed_runtime, indent=2) + '\n')
           installed.chmod(0o444)
           PYVM
+      - name: Reuse CI's release-program cache on the same commit when in progress
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          deadline=$((SECONDS + 240))
+          while [ "$SECONDS" -lt "$deadline" ]; do
+            run_id=$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs" \
+              -f head_sha="$GITHUB_SHA" -f event=push -f branch=main -f per_page=1 \
+              --jq '.workflow_runs[0].id // empty' 2>/dev/null || true)
+            [ -n "$run_id" ] || break
+            status=$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/runs/$run_id/jobs" \
+              -f per_page=100 \
+              --jq '[.jobs[] | select(.name | endswith("Build the release image"))][0].status // empty' 2>/dev/null || true)
+            case "$status" in
+              queued|in_progress|waiting|pending)
+                echo "Waiting for CI Build the release image (run $run_id) to publish GHCR cache..."
+                sleep 15
+                ;;
+              *)
+                break
+                ;;
+            esac
+          done
+      - name: Log in to GHCR for layer cache writes on main
+        if: >-
+          github.ref == 'refs/heads/main' &&
+          (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        id: buildx
         with:
           buildkitd-config: .github/buildkitd.toml
+          use: false
       - name: Prepare the preview inputs for the release image
         id: image_inputs
         env:
           HERMITBOX_NATIVE_DESCRIPTOR: ${{ needs.process-tools.outputs.descriptor }}
         run: |
           python3 - <<'PY'
-          import json, os
+          import hashlib, json, os
           from pathlib import Path
           descriptor = json.loads(os.environ['HERMITBOX_NATIVE_DESCRIPTOR'])
-          import hashlib
           runtime = Path(os.environ['RUNNER_TEMP']) / 'native-distribution/hermitbox-process-tools-linux-x64.tar.gz'
           with runtime.open('rb') as stream:
               assert hashlib.file_digest(stream, 'sha256').hexdigest() == descriptor['sha256']
@@ -515,13 +884,22 @@ jobs:
           DOCKER_BUILD_RECORD_UPLOAD: 'false'
           HERMITBOX_PREVIEW_PUBLIC_KEY: ${{ steps.image_inputs.outputs.public-key }}
         with:
+          builder: ${{ steps.buildx.outputs.name }}
           context: .
           target: bundle
-          build-args: HERMITBOX_PREVIEW_PUBLIC_KEY
-          # The compilers from release-build; the other stages from main's release image cache.
-          cache-from: |
-            type=gha,scope=hermitbox-host-programs-amd64
-            type=gha,scope=hermitbox-release-amd64
+          provenance: false
+          sbom: false
+          build-args: |
+            HERMITBOX_PREVIEW_PUBLIC_KEY
+            CARGO_PROFILE_RELEASE_LTO=${{ needs.changes.outputs.release == 'true' && 'thin' || 'false' }}
+            CARGO_PROFILE_RELEASE_CODEGEN_UNITS=${{ needs.changes.outputs.release == 'true' && '1' || '16' }}
+          cache-from: >-
+            type=registry,ref=ghcr.io/hermitbox/hermitboxd:${{ needs.changes.outputs.release == 'true' &&
+            'buildcache-release-amd64' || 'buildcache-amd64' }}
+          cache-to: >-
+            ${{ needs.changes.outputs.release != 'true' && github.ref == 'refs/heads/main' &&
+            (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') &&
+            'type=registry,ref=ghcr.io/hermitbox/hermitboxd:buildcache-amd64,mode=max,ignore-error=true' || '' }}
           tags: hermitbox-host-bundle
           load: true
       - name: Extract the bundle from the built image
@@ -630,32 +1008,27 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  # The bundle's runtime acceptance, shared by runners that run in parallel: the installed tools and
-  # their five startup cohorts (deploy/native-samples.ts), the VM tier, and the release image's
-  # userland. Each retains its own observations; native-evidence joins them as installed-native-tools.
-  # It and every other job that installs the bundle skip a change that only raises the version.
+  # Ordinary runs collect 1 startup sample per cohort on a single runner; Nightly, schedule, and
+  # measure_hermitbox collect 30 samples per cohort across 3 parallel runners.
   native-install:
     name: Bundle runtime acceptance, ${{ matrix.title }}
     needs: [changes, bundle]
     if: needs.changes.outputs.release != 'true'
+    concurrency:
+      group: >-
+        any-host-native-install-${{ matrix.part }}-${{
+        github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+          (needs.changes.outputs.version_raised == 'true' && format('release-{0}', github.sha) || 'push-main') ||
+        format('run-{0}', github.run_id) }}
+      cancel-in-progress: >-
+        ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+        needs.changes.outputs.version_raised != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - part: tools
-            title: tools and Python startup
-            checks: 'on'
-            samples: python
-          - part: browser-javascript
-            title: browser and JavaScript startup
-            checks: 'off'
-            samples: browser,javascript
-          - part: desktop-ssh
-            title: desktop and SSH startup
-            checks: 'off'
-            samples: desktop,ssh
+        include: ${{ fromJSON(needs.changes.outputs.native_matrix) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -663,7 +1036,11 @@ jobs:
       # The daemon places a sandbox only above its host disk floor.
       - &release_native_disk
         name: Release disk space for the image and native distributions
-        run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
+        run: |
+          sudo rm -rf /usr/local/lib/android & p1=$!
+          sudo rm -rf /usr/share/dotnet & p2=$!
+          sudo rm -rf /opt/ghc & p3=$!
+          wait "$p1" "$p2" "$p3"
       - &fetch_native_parts
         name: Fetch every producing-job archive part
         env:
@@ -694,6 +1071,7 @@ jobs:
           HERMITBOX_NATIVE_VM: 'off'
           HERMITBOX_NATIVE_CHECKS: ${{ matrix.checks }}
           HERMITBOX_NATIVE_SAMPLES: ${{ matrix.samples }}
+          HERMITBOX_NATIVE_SAMPLE_COUNT: ${{ needs.changes.outputs.native_samples }}
         run: bash deploy/native-host-acceptance.sh
       - name: Retain this part's installed native observations and samples
         if: always()
@@ -712,6 +1090,15 @@ jobs:
     name: Bundle runtime acceptance, installed VM
     needs: [changes, bundle, vm-artifacts]
     if: needs.changes.outputs.release != 'true'
+    concurrency:
+      group: >-
+        any-host-native-vm-${{
+        github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+          (needs.changes.outputs.version_raised == 'true' && format('release-{0}', github.sha) || 'push-main') ||
+        format('run-{0}', github.run_id) }}
+      cancel-in-progress: >-
+        ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+        needs.changes.outputs.version_raised != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: ${{ inputs.measure_hermitbox && 120 || 80 }}
     steps:
@@ -732,6 +1119,7 @@ jobs:
           HERMITBOX_NATIVE_VM: 'on'
           HERMITBOX_NATIVE_CHECKS: 'off'
           HERMITBOX_NATIVE_SAMPLES: none
+          HERMITBOX_BENCH_REPETITIONS: ${{ needs.changes.outputs.native_samples }}
           HERMITBOX_MEASURE_VM: ${{ inputs.measure_hermitbox && 'on' || 'off' }}
           HERMITBOX_VM_SOURCE: ${{ github.sha }}
           HERMITBOX_VM_CI_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
@@ -746,7 +1134,7 @@ jobs:
           name: hermitbox-vm-baseline
           path: ${{ runner.temp }}/hermitbox-vm-baseline.*
           if-no-files-found: error
-      - name: Retain the installed VM observations and all thirty samples
+      - name: Retain the installed VM observations and samples
         if: always()
         uses: ./.github/actions/upload-evidence
         with:
@@ -764,6 +1152,15 @@ jobs:
     name: Bundle runtime acceptance, release image userland
     needs: [changes, bundle]
     if: needs.changes.outputs.release != 'true'
+    concurrency:
+      group: >-
+        any-host-native-image-${{
+        github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+          (needs.changes.outputs.version_raised == 'true' && format('release-{0}', github.sha) || 'push-main') ||
+        format('run-{0}', github.run_id) }}
+      cancel-in-progress: >-
+        ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+        needs.changes.outputs.version_raised != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -829,7 +1226,7 @@ jobs:
             "$image" /bundle-smoke.sh
 
   native-evidence:
-    name: Retain installed native observations and all thirty samples
+    name: Retain installed native observations and startup samples
     needs: [changes, bundle, native-install, native-vm, native-image]
     if: ${{ !cancelled() && needs.bundle.result == 'success' && needs.changes.outputs.release != 'true' }}
     runs-on: ubuntu-24.04
@@ -845,8 +1242,10 @@ jobs:
           digest-mismatch: error
       - *native_bun
       - name: Join the parts and their startup cohorts
+        env:
+          HERMITBOX_NATIVE_SAMPLE_COUNT: ${{ needs.changes.outputs.native_samples }}
         run: bun deploy/native-samples.ts merge "$RUNNER_TEMP/native-parts" "$RUNNER_TEMP/installed-native-tools"
-      - name: Retain installed native observations and all thirty samples
+      - name: Retain installed native observations and startup samples
         if: ${{ !cancelled() }}
         uses: ./.github/actions/upload-evidence
         with:
@@ -854,34 +1253,34 @@ jobs:
           path: ${{ runner.temp }}/installed-native-tools
           if-no-files-found: error
 
+  # Core representative distros (glibc, musl, Wasm fallback) run on every Any host change.
   containers:
     name: Ordinary user in ${{ matrix.distro }} Docker
     needs: [changes, bundle]
     if: needs.changes.outputs.release != 'true'
+    concurrency:
+      group: >-
+        any-host-containers-${{ matrix.distro }}-${{
+        github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+          (needs.changes.outputs.version_raised == 'true' && format('release-{0}', github.sha) || 'push-main') ||
+        format('run-{0}', github.run_id) }}
+      cancel-in-progress: >-
+        ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+        needs.changes.outputs.version_raised != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
         include:
-          - distro: Debian
-            image: debian:trixie-slim@sha256:7378260c0a098d27ac206225db5e7d92b8c7c84ea7afccc86eeb513756bbd392
           - distro: Ubuntu
             image: mirror.gcr.io/library/ubuntu:24.04@sha256:78d4744ead1f5b19b04d0df558ab182a5300903900755e515b2ca4d10eb2044d
-          - distro: Fedora
-            image: registry.fedoraproject.org/fedora:44@sha256:acb5e2218545b173cb73206435c64cb43d493df508b9d875c2dff1c44c82867f
           - distro: Alpine
             image: mirror.gcr.io/library/alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
-          - distro: Alpine with Landlock denied
-            image: mirror.gcr.io/library/alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
-            mode: unsupported
           - distro: Ubuntu with Landlock denied
             image: mirror.gcr.io/library/ubuntu:24.04@sha256:78d4744ead1f5b19b04d0df558ab182a5300903900755e515b2ca4d10eb2044d
             mode: wasm
-          - distro: Debian root preset
-            image: debian:trixie-slim@sha256:7378260c0a098d27ac206225db5e7d92b8c7c84ea7afccc86eeb513756bbd392
-            mode: root
-    steps:
+    steps: &container_acceptance_steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -932,10 +1331,53 @@ jobs:
             "$image" sh /container-acceptance.sh | tee acceptance.txt
           cat acceptance.txt >> "$GITHUB_STEP_SUMMARY"
 
+  # Extended distro coverage runs on Nightly, schedule, and install/bundle changes.
+  containers-extra:
+    name: Ordinary user in ${{ matrix.distro }} Docker
+    needs: [changes, bundle]
+    if: >-
+      needs.changes.outputs.release != 'true' &&
+      (needs.changes.outputs.full_matrix == 'true' || needs.changes.outputs.hosts_full_distros == 'true')
+    concurrency:
+      group: >-
+        any-host-containers-extra-${{ matrix.distro }}-${{
+        github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+          (needs.changes.outputs.version_raised == 'true' && format('release-{0}', github.sha) || 'push-main') ||
+        format('run-{0}', github.run_id) }}
+      cancel-in-progress: >-
+        ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+        needs.changes.outputs.version_raised != 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - distro: Debian
+            image: debian:trixie-slim@sha256:7378260c0a098d27ac206225db5e7d92b8c7c84ea7afccc86eeb513756bbd392
+          - distro: Fedora
+            image: registry.fedoraproject.org/fedora:44@sha256:acb5e2218545b173cb73206435c64cb43d493df508b9d875c2dff1c44c82867f
+          - distro: Alpine with Landlock denied
+            image: mirror.gcr.io/library/alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
+            mode: unsupported
+          - distro: Debian root preset
+            image: debian:trixie-slim@sha256:7378260c0a098d27ac206225db5e7d92b8c7c84ea7afccc86eeb513756bbd392
+            mode: root
+    steps: *container_acceptance_steps
+
   booted:
     name: Ordinary user in booted ${{ matrix.distro }}
     needs: [changes, bundle]
     if: needs.changes.outputs.release != 'true'
+    concurrency:
+      group: >-
+        any-host-booted-${{ matrix.distro }}-${{
+        github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+          (needs.changes.outputs.version_raised == 'true' && format('release-{0}', github.sha) || 'push-main') ||
+        format('run-{0}', github.run_id) }}
+      cancel-in-progress: >-
+        ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+        needs.changes.outputs.version_raised != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     strategy:
@@ -944,13 +1386,7 @@ jobs:
         include:
           - distro: Debian 13
             image: debian/13/cloud
-          - distro: Ubuntu 24.04
-            image: ubuntu/24.04/cloud
-          - distro: Fedora 44
-            image: fedora/44/cloud
-          - distro: Alpine 3.24
-            image: alpine/3.24
-    steps:
+    steps: &booted_acceptance_steps
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: booted-inputs
@@ -982,17 +1418,55 @@ jobs:
           TEST_IMAGE: ${{ matrix.image }}
         run: bash deploy/booted-acceptance.sh "$TEST_IMAGE"
 
-  user-engine:
-    name: User preset with rootless ${{ matrix.engine }}
+  booted-extra:
+    name: Ordinary user in booted ${{ matrix.distro }}
     needs: [changes, bundle]
-    if: needs.changes.outputs.release != 'true'
+    if: >-
+      needs.changes.outputs.release != 'true' &&
+      (needs.changes.outputs.full_matrix == 'true' || needs.changes.outputs.hosts_full_distros == 'true')
+    concurrency:
+      group: >-
+        any-host-booted-extra-${{ matrix.distro }}-${{
+        github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+          (needs.changes.outputs.version_raised == 'true' && format('release-{0}', github.sha) || 'push-main') ||
+        format('run-{0}', github.run_id) }}
+      cancel-in-progress: >-
+        ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+        needs.changes.outputs.version_raised != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        engine: [docker, podman]
-    steps:
+        include:
+          - distro: Ubuntu 24.04
+            image: ubuntu/24.04/cloud
+          - distro: Fedora 44
+            image: fedora/44/cloud
+          - distro: Alpine 3.24
+            image: alpine/3.24
+    steps: *booted_acceptance_steps
+
+  user-engine:
+    name: User preset with rootless ${{ matrix.engine }}
+    needs: [changes, bundle]
+    if: needs.changes.outputs.release != 'true'
+    concurrency:
+      group: >-
+        any-host-user-engine-${{ matrix.engine }}-${{
+        github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+          (needs.changes.outputs.version_raised == 'true' && format('release-{0}', github.sha) || 'push-main') ||
+        format('run-{0}', github.run_id) }}
+      cancel-in-progress: >-
+        ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+        needs.changes.outputs.version_raised != 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [podman]
+    steps: &user_engine_steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -1027,10 +1501,42 @@ jobs:
           sh deploy/local-acceptance.sh | tee acceptance.txt
           cat acceptance.txt >> "$GITHUB_STEP_SUMMARY"
 
+  user-engine-extra:
+    name: User preset with rootless ${{ matrix.engine }}
+    needs: [changes, bundle]
+    if: >-
+      needs.changes.outputs.release != 'true' &&
+      (needs.changes.outputs.full_matrix == 'true' || needs.changes.outputs.hosts_full_distros == 'true')
+    concurrency:
+      group: >-
+        any-host-user-engine-extra-${{ matrix.engine }}-${{
+        github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+          (needs.changes.outputs.version_raised == 'true' && format('release-{0}', github.sha) || 'push-main') ||
+        format('run-{0}', github.run_id) }}
+      cancel-in-progress: >-
+        ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+        needs.changes.outputs.version_raised != 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [docker]
+    steps: *user_engine_steps
+
   server:
     name: Domainless sudo bootstrap
     needs: [changes, bundle]
     if: needs.changes.outputs.release != 'true'
+    concurrency:
+      group: >-
+        any-host-server-${{
+        github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+          (needs.changes.outputs.version_raised == 'true' && format('release-{0}', github.sha) || 'push-main') ||
+        format('run-{0}', github.run_id) }}
+      cancel-in-progress: >-
+        ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+        needs.changes.outputs.version_raised != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -1089,8 +1595,7 @@ jobs:
       - name: Install with sudo, run hello through aliases and repeat
         run: |
           umask 077
-          docker pull -q mirror.gcr.io/library/alpine:3.22
-          docker tag mirror.gcr.io/library/alpine:3.22 alpine:3.22
+          sh scripts/pull-library-image.sh alpine:3.22
           python3 -m http.server 9876 --bind 127.0.0.1 --directory server-artifacts > "$RUNNER_TEMP/artifact-server.log" 2>&1 &
           printf 'Defaults env_keep += "HERMITBOX_RELEASE_BASE_URL"\n' | sudo tee /etc/sudoers.d/hermitbox-ci-artifacts >/dev/null
           export HERMITBOX_RELEASE_BASE_URL=http://127.0.0.1:9876
@@ -1113,6 +1618,28 @@ jobs:
           hermitbox sandbox unexpose "$plain_id" 8080
           [ "$(hermitbox run -- echo hello)" = hello ]
           hermitbox sandbox rm "$plain_id" > /dev/null
+          # Server preset checks: built-in template allowlist + unlisted image refusal, and
+          # namespaced process offline execution + online process refusal.
+          sudo python3 - <<'PY'
+          import tomllib
+          with open('/etc/hermitboxd/hermitboxd.toml', 'rb') as stream:
+              allowed = tomllib.load(stream)['workloads']['allowed_images']
+          for name in ('python-interpreter', 'node-interpreter', 'browser', 'desktop', 'tools'):
+              prefix = f'ghcr.io/hermitbox/hermitbox-{name}:'
+              assert prefix in allowed, f'Server allowlist missing {prefix}: {allowed}'
+          PY
+          docker tag alpine:3.22 ghcr.io/hermitbox/hermitbox-tools:ci-check
+          [ "$(hermitbox run --image ghcr.io/hermitbox/hermitbox-tools:ci-check -- echo builtin-admitted)" = builtin-admitted ]
+          docker image rm ghcr.io/hermitbox/hermitbox-tools:ci-check > /dev/null
+          if hermitbox sandbox create --image ghcr.io/example/unlisted:1 > "$RUNNER_TEMP/unlisted.log" 2>&1; then
+            echo 'Server admitted an unlisted image' >&2
+            exit 1
+          fi
+          [ "$(hermitbox run --isolation process --network none -- echo process-offline-ok)" = process-offline-ok ]
+          if hermitbox sandbox create --isolation process --network internet > "$RUNNER_TEMP/process-online.log" 2>&1; then
+            echo 'Server placed an internet-connected process sandbox despite requiring private-network' >&2
+            exit 1
+          fi
           key_before=$(hermitbox config key | sha256sum)
           sudo hermitbox up --preset server | tee "$RUNNER_TEMP/repeat-install.log" >/dev/null
           [ "$(hermitbox config key | sha256sum)" = "$key_before" ]
@@ -1162,8 +1689,20 @@ jobs:
     if: >-
       !cancelled() && (github.event_name != 'push' || github.ref == 'refs/heads/main') &&
       needs.changes.outputs.hosts == 'true'
+    concurrency:
+      group: >-
+        any-host-arm64-${{
+        github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+          (needs.changes.outputs.version_raised == 'true' && format('release-{0}', github.sha) || 'push-main') ||
+        format('run-{0}', github.run_id) }}
+      cancel-in-progress: >-
+        ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+        needs.changes.outputs.version_raised != 'true' }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1183,8 +1722,15 @@ jobs:
             cat "$RUNNER_TEMP/preview.pub"
             echo PEM
           } >> "$GITHUB_OUTPUT"
+      - name: Log in to GHCR for layer cache writes on main
+        if: >-
+          github.ref == 'refs/heads/main' &&
+          (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
       # Its own builder, so the acceptance's docker builds keep the default one. Layers come from
-      # the cache main's last push saved here; only main's pushes save one.
+      # GHCR's arm64 registry cache; only trusted main runs save back.
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         id: buildx
         with:
@@ -1199,15 +1745,19 @@ jobs:
           builder: ${{ steps.buildx.outputs.name }}
           context: .
           target: bundle
-          build-args: HERMITBOX_PREVIEW_PUBLIC_KEY
+          build-args: |
+            HERMITBOX_PREVIEW_PUBLIC_KEY
+            CARGO_PROFILE_RELEASE_LTO=false
+            CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16
           provenance: false
           sbom: false
           tags: hermitbox-host-bundle
           load: true
-          cache-from: type=gha,scope=hermitbox-host-bundle-arm64
+          cache-from: type=registry,ref=ghcr.io/hermitbox/hermitboxd:buildcache-arm64
           cache-to: >-
-            ${{ github.event_name == 'push' && github.ref == 'refs/heads/main'
-            && 'type=gha,scope=hermitbox-host-bundle-arm64,mode=max,ignore-error=true' || '' }}
+            ${{ github.ref == 'refs/heads/main' &&
+            (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') &&
+            'type=registry,ref=ghcr.io/hermitbox/hermitboxd:buildcache-arm64,mode=max,ignore-error=true' || '' }}
       - name: Take the bundle and the daemon from the built image
         env:
           HERMITBOX_BUILD_STARTED: ${{ steps.identity.outputs.started }}
@@ -1250,12 +1800,9 @@ jobs:
           curl --retry 5 --retry-connrefused --retry-delay 1 --max-time 10 -fsS http://127.0.0.1:9876/install.sh -o /dev/null
           sh deploy/local-acceptance.sh | tee acceptance.txt
           cat acceptance.txt >> "$GITHUB_STEP_SUMMARY"
-      # Evidence only: what aarch64 process tool and VM bundles would take, the
-      # aarch64 counterpart of each of the x86_64 bundles' pinned inputs fetched against the digest
-      # its upstream publishes, and run or resolved here (deploy/arm64_bundle_attempts.py), with
-      # the guest agent built for aarch64-unknown-linux-musl. docs/decisions.md records the answers.
+      # Evidence only (Nightly / full_matrix): what aarch64 process tool and VM bundles would take.
       - name: aarch64 tool and VM bundle attempts
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && needs.changes.outputs.full_matrix == 'true' }}
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
@@ -1273,3 +1820,81 @@ jobs:
           python3 deploy/arm64_bundle_attempts.py --agent target/aarch64-unknown-linux-musl/debug/hermitbox-agent \
             | tee "$RUNNER_TEMP/arm64-bundle-attempts.jsonl"
           cat "$RUNNER_TEMP/arm64-bundle-attempts.jsonl" >> "$GITHUB_STEP_SUMMARY"
+
+  # Nightly warms the attested thin-LTO arm64 release BuildKit cache in its own clean job (no
+  # sccache, no mutable non-release cache) so release.yml hits 100% verified dependency cache.
+  arm64-release-cache:
+    name: Warm attested arm64 release BuildKit cache
+    needs: changes
+    if: >-
+      !cancelled() && needs.changes.outputs.full_matrix == 'true' && github.ref == 'refs/heads/main' &&
+      (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Log in to GHCR
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        id: buildx
+        with:
+          buildkitd-config: .github/buildkitd.toml
+          use: false
+      - name: Resolve attested arm64 release BuildKit cache
+        id: release_cache
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cache_from=""
+          digest=$(docker buildx imagetools inspect "ghcr.io/hermitbox/hermitboxd:buildcache-release-arm64" \
+            --format '{{json .Manifest}}' 2>/dev/null | jq -r '.digest // empty' || true)
+          if [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            if gh attestation verify "oci://ghcr.io/hermitbox/hermitboxd@$digest" \
+                --repo "$GITHUB_REPOSITORY" \
+                --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
+                --source-ref refs/heads/main || \
+               gh attestation verify "oci://ghcr.io/hermitbox/hermitboxd@$digest" \
+                --repo "$GITHUB_REPOSITORY" \
+                --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/any-host.yml" \
+                --source-ref refs/heads/main; then
+              cache_from="type=registry,ref=ghcr.io/hermitbox/hermitboxd@$digest"
+              echo "Verified attested arm64 release cache digest: $digest"
+            else
+              echo "Ignoring unverified arm64 release cache tag ($digest); building cache-free." >&2
+            fi
+          fi
+          echo "cache_from=$cache_from" >> "$GITHUB_OUTPUT"
+      - name: Publish attested arm64 release BuildKit cache
+        id: publish_release_cache
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        env:
+          DOCKER_BUILD_RECORD_UPLOAD: 'false'
+        with:
+          builder: ${{ steps.buildx.outputs.name }}
+          context: .
+          target: build
+          push: true
+          provenance: false
+          sbom: false
+          tags: ghcr.io/hermitbox/hermitboxd:buildcache-release-arm64
+          build-args: |
+            CARGO_PROFILE_RELEASE_LTO=thin
+            CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1
+          cache-from: ${{ steps.release_cache.outputs.cache_from }}
+          cache-to: type=inline
+      - name: Attest arm64 release BuildKit cache
+        if: success() && steps.publish_release_cache.outputs.digest != ''
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ghcr.io/hermitbox/hermitboxd
+          subject-digest: ${{ steps.publish_release_cache.outputs.digest }}

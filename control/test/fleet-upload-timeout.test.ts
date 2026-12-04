@@ -18,6 +18,7 @@ import { SECOND_MS } from '../src/durations.ts'
 import { encodeSnapshot } from '../src/handle.ts'
 import { THRESHOLDS } from '../src/health.ts'
 import { getNode } from '../src/registry.ts'
+import { FLEET_TLS } from '../src/tls.ts'
 import { Transfers } from '../src/transfers.ts'
 import { WorkloadApi } from '../src/workload-api.ts'
 import { enrollNode, freshDatabase, hasDatabase, testCa } from './nodes.ts'
@@ -71,6 +72,7 @@ test.skipIf(!hasDatabase)(
         ca: ca.pem,
         requestCert: true,
         rejectUnauthorized: true,
+        ...FLEET_TLS,
       },
       (socket) => {
         sockets.add(socket)

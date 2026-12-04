@@ -47,7 +47,7 @@ impl Drop for Fixture {
 
 impl Fixture {
     async fn new(held: bool) -> Self {
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        crate::tls::install_outbound_provider();
         let content = b"A pinned native artifact fixture\n";
         let inventory = serde_json::to_vec(&serde_json::json!({"files":[
             {"path":"tool.txt","sha256":digest(content)}
@@ -378,7 +378,7 @@ fn consume_host_cache() {
         std::io::ErrorKind::PermissionDenied,
         "artifact origin stays filtered"
     );
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    crate::tls::install_outbound_provider();
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()

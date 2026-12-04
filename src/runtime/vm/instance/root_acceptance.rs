@@ -313,7 +313,7 @@ pub(super) async fn probe(
 #[ignore = "requires actual root, KVM and the verified VM archive; optional VM CI runs this test"]
 async fn actual_jailer_boots_both_images_and_recovers_the_original_disk() {
     assert!(rustix::process::geteuid().is_root());
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    crate::tls::install_outbound_provider();
     let root = tempfile::tempdir().unwrap();
     crate::durable::write_atomic(
         &root.path().join("host-only"),

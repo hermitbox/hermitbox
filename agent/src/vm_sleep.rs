@@ -43,7 +43,7 @@ pub const RESUME_PORT: u32 = 11833;
 const REQUEST_CONTEXT: &str = "hermitbox VM sleep request v1";
 const RESUME_CONTEXT: &str = "hermitbox VM resume v1";
 const RECOVER_CONTEXT: &str = "hermitbox VM recover v1";
-const MAX_BYTES: u64 = 4096;
+const MAX_BYTES: u64 = 16 * 1024;
 /// Host entropy a resume carries, written into the guest's input pool.
 pub const SEED_BYTES: usize = 64;
 /// What init writes to the serial console once its resume hook has run.

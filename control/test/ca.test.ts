@@ -11,23 +11,24 @@ import * as x509 from '@peculiar/x509'
 import {
   controlPlaneName,
   endpointName,
+  FLEET_CERT_ALGORITHM,
   FleetCa,
   isClientCertFor,
   nodeName,
   pemSha256,
 } from '../src/ca.ts'
 
-const ALG = { name: 'ECDSA', namedCurve: 'P-256', hash: 'SHA-256' }
-
-async function csr(): Promise<string> {
-  const keys = (await webcrypto.subtle.generateKey(ALG, true, [
+async function csr(
+  alg: Algorithm | EcdsaParams = FLEET_CERT_ALGORITHM,
+): Promise<string> {
+  const keys = (await webcrypto.subtle.generateKey(alg, true, [
     'sign',
     'verify',
   ])) as CryptoKeyPair
   const request = await x509.Pkcs10CertificateRequestGenerator.create({
     name: 'CN=whatever-the-node-says',
     keys,
-    signingAlgorithm: ALG,
+    signingAlgorithm: alg,
   })
   return request.toString('pem')
 }
@@ -44,6 +45,8 @@ describe('the fleet CA', () => {
     const server = new x509.X509Certificate(issued.server.certPem)
     const client = new x509.X509Certificate(issued.client.certPem)
     expect(server.subject).toBe(`CN=${nodeName('node-1', 'test')}`)
+    expect(server.publicKey.algorithm.name).toBe('ML-DSA-65')
+    expect(server.signatureAlgorithm.name).toBe('ML-DSA-65')
     expect(
       await server.verify({
         publicKey: ca.cert.publicKey,
@@ -61,6 +64,41 @@ describe('the fleet CA', () => {
       isClientCertFor(Buffer.from(client.rawData), nodeName('node-2', 'test')),
     ).toBe(false)
     expect(issued.client.sha256).toBe(pemSha256(issued.client.certPem))
+  })
+
+  test('refuses classical and non-65 ML-DSA CA certificates and CSRs', async () => {
+    const ca = await freshCa()
+    const refusedAlgs = [
+      { name: 'ECDSA', namedCurve: 'P-256', hash: 'SHA-256' },
+      { name: 'ECDSA', namedCurve: 'P-384', hash: 'SHA-384' },
+      { name: 'Ed25519' },
+      { name: 'ML-DSA-44' },
+      { name: 'ML-DSA-87' },
+    ] as const
+    for (const alg of refusedAlgs) {
+      await expect(
+        ca.issueForNode(await csr(alg), 'node-bad', 'test', 30),
+      ).rejects.toThrow('ML-DSA-65')
+      const keys = (await webcrypto.subtle.generateKey(alg, true, [
+        'sign',
+        'verify',
+      ])) as CryptoKeyPair
+      const cert = await x509.X509CertificateGenerator.createSelfSigned({
+        serialNumber: '01',
+        name: 'CN=Legacy CA',
+        notBefore: new Date(Date.now() - 60_000),
+        notAfter: new Date(Date.now() + 86_400_000),
+        signingAlgorithm: alg,
+        keys,
+      })
+      const pkcs8 = Buffer.from(
+        await webcrypto.subtle.exportKey('pkcs8', keys.privateKey),
+      ).toString('base64')
+      const keyPem = `-----BEGIN PRIVATE KEY-----\n${pkcs8.replace(/.{64}/g, '$&\n')}\n-----END PRIVATE KEY-----\n`
+      await expect(
+        FleetCa.fromPem(cert.toString('pem'), keyPem),
+      ).rejects.toThrow('ML-DSA-65')
+    }
   })
 
   test('refuses a request not signed by its own key', async () => {

@@ -95,13 +95,21 @@ describe.skipIf(!token)('Hetzner live provider', () => {
         `UserKnownHostsFile=${dir}/known_hosts`,
         '-o',
         'ConnectTimeout=5',
+        '-o',
+        'KexAlgorithms=sntrup761x25519-sha512@openssh.com',
+        '-o',
+        'HostKeyAlgorithms=ecdsa-sha2-nistp384',
+        '-o',
+        'PubkeyAcceptedAlgorithms=ecdsa-sha2-nistp384',
       ]
       try {
         for (const key of ['client', 'host'])
           execFileSync('ssh-keygen', [
             '-q',
             '-t',
-            'ed25519',
+            'ecdsa',
+            '-b',
+            '384',
             '-N',
             '',
             '-C',
@@ -165,7 +173,7 @@ describe.skipIf(!token)('Hetzner live provider', () => {
           sshKeys: [String(sshKey)],
           image: 'ubuntu-24.04',
           joinAddress: '127.0.0.1',
-          userDataPrefix: `printf %s '${Buffer.from(hostKey).toString('base64')}' | base64 -d > /etc/ssh/ssh_host_ed25519_key\nchmod 0600 /etc/ssh/ssh_host_ed25519_key\nsystemctl restart ssh\n`,
+          userDataPrefix: `printf %s '${Buffer.from(hostKey).toString('base64')}' | base64 -d > /etc/ssh/ssh_host_ecdsa_key\nchmod 0600 /etc/ssh/ssh_host_ecdsa_key\nsystemctl restart ssh\n`,
         })
         const s3 = {
           endpoint: process.env.S3_TEST_ENDPOINT ?? 'http://127.0.0.1:9000',

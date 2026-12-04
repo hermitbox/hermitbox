@@ -6,7 +6,7 @@ name: Docs preview
 # secrets. Not a required check.
 on:
   pull_request:
-    types: [opened, reopened, synchronize]
+    types: [opened, reopened, synchronize, closed]
     paths:
       - 'docs/**'
       - 'site/**'
@@ -26,7 +26,7 @@ concurrency:
 jobs:
   preview:
     name: Docs preview
-    if: github.event.pull_request.head.repo.full_name == github.repository
+    if: github.event.action != 'closed' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:

@@ -36,7 +36,7 @@ async function lease(
     id = randomUUID()
   if (slot === undefined) throw new Error('Missing spare slot')
   await c.db.execute(
-    sql`INSERT INTO sandbox_ssh(id,sandbox,project,epoch,slot,target_port,username,host_key,expires_at) VALUES(${id},${sandbox},'default',${ref.epoch + epochOffset},${slot},2222,'hermitbox','ssh-ed25519 AAAA',now()+(${MINUTE_S}*interval '1 second'))`,
+    sql`INSERT INTO sandbox_ssh(id,sandbox,project,epoch,slot,target_port,username,host_key,expires_at) VALUES(${id},${sandbox},'default',${ref.epoch + epochOffset},${slot},2222,'hermitbox','ecdsa-sha2-nistp384 AAAA',now()+(${MINUTE_S}*interval '1 second'))`,
   )
   const port: PublicPort = {
     name: `ssh-${id}`,
@@ -139,7 +139,9 @@ async function checkRegistration(acknowledged: boolean) {
         'ssh-keygen',
         '-q',
         '-t',
-        'ed25519',
+        'ecdsa',
+        '-b',
+        '384',
         '-N',
         '',
         '-C',
@@ -320,3 +322,56 @@ test('SSH registration returns a bare IPv6 host and revocation removes its route
 
 test('SSH registration retires its lease when no serving edge acknowledges the route', () =>
   checkRegistration(false))
+
+test('SSH registration refuses Ed25519 and ECDSA P-256 host keys', async () => {
+  const c = await publicContext()
+  let server: ReturnType<typeof Bun.serve> | undefined
+  try {
+    const made = await c.request('/sandboxes', 'POST', {
+      image: 'alpine:3.22',
+      idle: 60,
+    })
+    expect(made.status).toBe(StatusCodes.CREATED)
+    const box = (await made.json()) as { id: string }
+    const peer = c.peers.get(box.id)
+    if (!peer) throw new Error('Missing authenticated agent peer')
+    const slot = peer.route.agent?.manifest?.spares[0]?.port
+    if (slot === undefined) throw new Error('Missing spare slot')
+    const id = randomUUID()
+    let returnedHostKey = 'ssh-ed25519 AAAA'
+    server = Bun.serve({
+      hostname: '127.0.0.1',
+      port: 0,
+      fetch(request) {
+        if (!sandboxToken(requestToken(request), peer.route))
+          return new Response(null, { status: StatusCodes.UNAUTHORIZED })
+        const path = new URL(request.url).pathname
+        if (path.endsWith('/_hermitbox/health'))
+          return Response.json({ status: 'ok' })
+        if (path.endsWith(`/_hermitbox/ssh/${id}`))
+          return Response.json({
+            id,
+            port: 2222,
+            slot,
+            user: 'hermitbox',
+            hostKey: returnedHostKey,
+            expiresAt: Math.floor(Date.now() / SECOND_MS) + 30,
+            running: true,
+            webSocket: true,
+          })
+        return new Response(null, { status: StatusCodes.NOT_FOUND })
+      },
+    })
+    c.agents.localOrigin = server.url.origin
+    const service = new NativeSsh(c.db, c.boxes, c.agents, 'sandboxes.test')
+    for (const hostKey of ['ssh-ed25519 AAAA', 'ecdsa-sha2-nistp256 AAAA']) {
+      returnedHostKey = hostKey
+      await expect(
+        service.register(box.id, 'default', { id }, 'http://[::1]:8080'),
+      ).rejects.toThrow('Invalid SSH lease binding')
+    }
+  } finally {
+    server?.stop(true)
+    await c.close()
+  }
+})

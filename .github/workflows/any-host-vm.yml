@@ -5,43 +5,47 @@ on:
     - cron: '23 5 * * 2'
   # A dispatch on a worker branch (k and a digit, or codex/) proves it, with the branch's own copy
   # of this file. That branch's push starts a run whose jobs all skip: it takes no runner and only
-  # cancels a proof of an older commit. main's pushes run every job but for a version alone.
+  # cancels a proof of an older commit. main's pushes narrow against VM experiments' last green run.
   workflow_dispatch:
     inputs:
       measure_hermitbox:
         description: Record paired VM boot timings and balloon reporting counters
         type: boolean
         default: false
-  # Every push to main runs every job, whatever it changed, but one that only raises the version.
+      full_matrix:
+        description: Run all 30/60 VM spike boots and bypass path narrowing
+        type: boolean
+        default: false
+  workflow_call:
+    inputs:
+      measure_hermitbox:
+        type: boolean
+        default: false
+      full_matrix:
+        type: boolean
+        default: false
   push:
     branches:
       - main
       - '[kK][0-9]*'
       - '[kK][0-9]*/**'
       - '[cC][oO][dD][eE][xX]/**'
-  # Every pull request starts a run, so the workflow always reports; one that changes VM code runs
-  # the KVM acceptance too (`changes`).
+  # Pull requests cancel stale runs on synchronize and close; fork PRs run KVM acceptance when VM
+  # files change, while same-repository PRs defer KVM acceptance to main.
   pull_request:
+    types: [opened, synchronize, reopened, closed]
 
-# Pushes and the schedule share their branch's group; a dispatch has its own, but on a worker
-# branch it shares the push group, so the branch's newest push or proof cancels an older proof; each
-# pull request has its own, where a newer commit stops the run it supersedes. On main only the
-# newest push needs testing: it cancels the run in progress, except a release's (a push that
-# changes Cargo.toml has a group of its own, as in ci.yml), and its pushes keep a group apart from
-# the schedule's.
 concurrency:
   group: >-
-    ${{ github.workflow }}-${{ github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-    'push-' || '' }}${{ github.event_name == 'workflow_dispatch' &&
-    !(startsWith(github.ref, 'refs/heads/k0') || startsWith(github.ref, 'refs/heads/k1') ||
-    startsWith(github.ref, 'refs/heads/k2') || startsWith(github.ref, 'refs/heads/k3') ||
-    startsWith(github.ref, 'refs/heads/k4') || startsWith(github.ref, 'refs/heads/k5') ||
-    startsWith(github.ref, 'refs/heads/k6') || startsWith(github.ref, 'refs/heads/k7') ||
-    startsWith(github.ref, 'refs/heads/k8') || startsWith(github.ref, 'refs/heads/k9') ||
-    startsWith(github.ref, 'refs/heads/codex/')) && 'dispatch-' || '' }}${{ github.ref }}
+    any-host-vm-${{
+    github.event_name == 'workflow_call' && format('call-{0}', github.run_id) ||
+    github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) ||
+    (github.event_name == 'push' && github.ref == 'refs/heads/main' && format('main-{0}', github.run_id)) ||
+    (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
+      format('dispatch-{0}', github.run_id)) ||
+    github.ref }}
   cancel-in-progress: >-
     ${{ github.event_name == 'pull_request' ||
-    github.event_name == 'push' && github.ref == 'refs/heads/main' ||
     startsWith(github.ref, 'refs/heads/k0') || startsWith(github.ref, 'refs/heads/k1') ||
     startsWith(github.ref, 'refs/heads/k2') || startsWith(github.ref, 'refs/heads/k3') ||
     startsWith(github.ref, 'refs/heads/k4') || startsWith(github.ref, 'refs/heads/k5') ||
@@ -57,22 +61,24 @@ defaults:
     shell: bash
 
 jobs:
-  # A pull request that changes no VM code skips the KVM acceptance, and the run still reports. A
-  # worker branch's proof skips it unless a file the branch changed reaches VM experiments
-  # (scripts/changed-suites.sh, where a file nobody named reaches every suite), and a proof or a push
-  # to main that only raises the version skips it too. Every run but a worker branch's push asks; a
-  # dispatch on any other branch and the schedule take the acceptance, as every other run.
+  # Finds whether changed files reach VM experiments. Main pushes narrow against VM experiments'
+  # last green main run; schedule, Nightly (`workflow_call`), and `full_matrix` run every check
+  # with all 30/60 spike boots.
   changes:
     name: Find what changed
-    if: github.event_name != 'push' || github.ref == 'refs/heads/main'
+    if: >-
+      (github.event_name != 'push' || github.ref == 'refs/heads/main') &&
+      (github.event_name != 'pull_request' || github.event.action != 'closed')
     runs-on: ubuntu-24.04
     permissions:
       contents: read
       pull-requests: read
-      # A push to main asks whether the four workflows passed on its parent.
       actions: read
     outputs:
       vm: ${{ steps.filter.outputs.vm || steps.suites.outputs.vm || 'true' }}
+      version_raised: ${{ steps.suites.outputs.version_raised || 'false' }}
+      full_matrix: ${{ inputs.full_matrix || github.event_name == 'schedule' || github.event_name == 'workflow_call' }}
+      spike_samples: ${{ (inputs.full_matrix || inputs.measure_hermitbox || github.event_name == 'schedule' || github.event_name == 'workflow_call') && '30' || '1' }}
     steps:
       - name: Whether this run proves a worker branch, or is a push to main
         id: scope
@@ -80,26 +86,30 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
           BRANCH: ${{ github.ref_name }}
+          FULL: ${{ inputs.full_matrix || github.event_name == 'schedule' || github.event_name == 'workflow_call' }}
         run: |
           shopt -s nocasematch
           proof=false
           main=false
+          narrow=false
           case "$EVENT:$BRANCH" in workflow_dispatch:k[0-9]*|workflow_dispatch:codex/*) proof=true ;; esac
           if [ "$EVENT" = push ] && [ "$BRANCH" = main ]; then main=true; fi
-          printf 'proof=%s\nmain=%s\n' "$proof" "$main" | tee -a "$GITHUB_OUTPUT"
+          if [ "$FULL" != true ] && { [ "$proof" = true ] || [ "$main" = true ]; }; then narrow=true; fi
+          printf 'proof=%s\nmain=%s\nnarrow=%s\n' "$proof" "$main" "$narrow" | tee -a "$GITHUB_OUTPUT"
       - if: steps.scope.outputs.proof == 'true' || steps.scope.outputs.main == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          # The suites step compares the branch with main's history, or main with its parent.
+          # The suites step compares the branch with main's history, or main with its last green run.
           fetch-depth: 0
       - name: Which suites the files the branch changed reach
         id: suites
         if: steps.scope.outputs.proof == 'true' || steps.scope.outputs.main == 'true'
         uses: ./.github/actions/changed-suites
         with:
-          narrow: ${{ steps.scope.outputs.proof }}
+          narrow: ${{ steps.scope.outputs.narrow }}
           release: 'true'
+          workflow: any-host-vm.yml
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         if: github.event_name == 'pull_request'
         id: filter
@@ -124,30 +134,30 @@ jobs:
   inputs:
     name: Published kernel and network spikes
     needs: changes
+    concurrency:
+      group: >-
+        any-host-vm-inputs-${{
+        github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+          (needs.changes.outputs.version_raised == 'true' && format('release-{0}', github.sha) || 'push-main') ||
+        format('run-{0}', github.run_id) }}
+      cancel-in-progress: >-
+        ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+        needs.changes.outputs.version_raised != 'true' }}
     outputs:
       runtime-available: ${{ steps.vm-bundle.outcome == 'success' && steps.vm-inventory-upload.outcome == 'success' }}
-    # A worker branch's push skips this and so memory, and so does a pull request from a worker
-    # branch of this repository: a dispatch on that branch proves its commits, when they reach VM
-    # experiments. Forks, other branches, main's pushes, other dispatches and the schedule run it
-    # as before, a pull request only when it changes VM code.
+    # Same-repository PRs defer heavy KVM acceptance to main (or manual branch dispatch); fork PRs
+    # run it when VM files change. Main pushes narrow via `changes`; Nightly/schedule run everything.
     if: >-
       !cancelled() && needs.changes.outputs.vm == 'true' &&
-      (github.event_name != 'push' || github.ref == 'refs/heads/main') && (
-      github.event_name != 'pull_request' ||
-      github.event.pull_request.head.repo.full_name != github.repository ||
-      !(startsWith(github.head_ref, 'k0') || startsWith(github.head_ref, 'k1') ||
-        startsWith(github.head_ref, 'k2') || startsWith(github.head_ref, 'k3') ||
-        startsWith(github.head_ref, 'k4') || startsWith(github.head_ref, 'k5') ||
-        startsWith(github.head_ref, 'k6') || startsWith(github.head_ref, 'k7') ||
-        startsWith(github.head_ref, 'k8') || startsWith(github.head_ref, 'k9') ||
-        startsWith(github.head_ref, 'codex/')))
+      (github.event_name != 'push' || github.ref == 'refs/heads/main') &&
+      (github.event_name != 'pull_request' ||
+       (github.event.action != 'closed' && github.event.pull_request.head.repo.full_name != github.repository))
     runs-on: ubuntu-24.04
     timeout-minutes: ${{ inputs.measure_hermitbox && 45 || 40 }}
     permissions:
       contents: read
-      # The Rust build cache is main's artifact.
       actions: read
-      # GitHub's OIDC token authenticates main's uploads to the input mirror; nothing is stored.
+      # GitHub's OIDC token authenticates main's uploads to cache.hbx.sh (R2); nothing is stored.
       id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -184,7 +194,9 @@ jobs:
           sudo chown "$(id -u):$(id -g)" /dev/kvm
           test "$(id -u)" -ne 0
           test -r /dev/kvm && test -w /dev/kvm
-      - name: Boot EROFS overlay and vsock thirty times
+      - name: Boot EROFS overlay and vsock
+        env:
+          HERMITBOX_VM_SPIKE_SAMPLES: ${{ needs.changes.outputs.spike_samples }}
         run: |
           python3 templates/vm-tools/kernel.py \
             --inspection "$RUNNER_TEMP/vm-archive-inspection.json" \
@@ -211,6 +223,8 @@ jobs:
           sudo modprobe tun
           test -c /dev/net/tun
       - name: Compare pasta TAP and maintained vsock networking
+        env:
+          HERMITBOX_VM_SPIKE_SAMPLES: ${{ needs.changes.outputs.spike_samples }}
         run: |
           python3 templates/vm-tools/network_compare.py \
             --inspection "$RUNNER_TEMP/vm-archive-inspection.json" --staged "$RUNNER_TEMP/vm-selected-files" \
@@ -240,6 +254,8 @@ jobs:
             --uid "$(id -u)" --gid "$(id -g)" --gateways | tee "$RUNNER_TEMP/vm-root-kernel-gateways.json"
       - name: Prove vsock without host user namespaces or TUN
         if: ${{ !cancelled() && steps.network-prerequisites.outcome == 'success' }}
+        env:
+          HERMITBOX_VM_SPIKE_SAMPLES: ${{ needs.changes.outputs.spike_samples }}
         run: |
           hermitbox_userns_limit=$(cat /proc/sys/user/max_user_namespaces)
           hermitbox_tun_mode=$(stat -c '%a' /dev/net/tun)
@@ -517,20 +533,28 @@ jobs:
         if: ${{ !cancelled() && github.ref == 'refs/heads/main' && github.event_name == 'push' }}
         run: python3 scripts/mirror-inputs.py "$RUNNER_TEMP/vm-archives" "$RUNNER_TEMP/vm-network-archives"
 
-  # Memory sleep and forks with memory, on their own runner so neither job nears its time limit:
-  # the first job took 23 of its 30 minutes with them. They run the VM runtime that job built and
-  # retained, unchanged, as an ordinary user with KVM and no other host change.
+  # Memory sleep and forks with memory, on their own runner so neither job nears its time limit.
   memory:
     name: VM memory sleep and forks with memory
-    needs: inputs
+    needs: [changes, inputs]
     # Independent acceptance failures still allow memory tests of an available runtime.
     if: ${{ !cancelled() && needs.inputs.outputs.runtime-available == 'true' }}
+    concurrency:
+      group: >-
+        any-host-vm-memory-${{
+        github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+          (needs.changes.outputs.version_raised == 'true' && format('release-{0}', github.sha) || 'push-main') ||
+        format('run-{0}', github.run_id) }}
+      cancel-in-progress: >-
+        ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+        needs.changes.outputs.version_raised != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
       contents: read
-      # The Rust build cache is main's artifact.
       actions: read
+      # GitHub's OIDC token authenticates main's writes to R2 sccache.
+      id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

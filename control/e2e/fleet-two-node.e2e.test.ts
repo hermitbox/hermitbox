@@ -459,7 +459,7 @@ describe.skipIf(!ready)('FleetRuntime across two nodes', () => {
     )
     endpoint = Bun.spawn(
       [
-        'node',
+        process.execPath,
         join(import.meta.dir, 'endpoint.e2e.ts'),
         join(dir, 'ca.pem'),
         join(dir, 'ca.key'),

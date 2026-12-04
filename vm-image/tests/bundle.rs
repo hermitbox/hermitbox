@@ -47,7 +47,7 @@ fn input(name: &str) -> PathBuf {
 #[tokio::test]
 #[ignore = "requires the actual assembled VM bundle; the optional VM workflow runs it"]
 async fn actual_bundle_acquires_whole_and_refuses_changed_inputs() {
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    hermitboxd::tls::install_outbound_provider();
     let root = input("HERMITBOX_VM_RUNTIME");
     let archive = input("HERMITBOX_VM_RUNTIME_ARCHIVE");
     let mut artifact = policy::descriptor(&hermitboxd::config::VmConfig {

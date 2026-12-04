@@ -32,24 +32,14 @@ const { bundle, booted } = jobs
 const pack = bundle.steps.find((step) => step.id === 'booted_inputs')
 const unpack = booted.steps.find((step) => step.name === 'Verify and unpack booted acceptance inputs')
 
-test('bundle packaging reuses release programs built alongside the native tools', () => {
-  const producer = jobs['release-build']
-  expect(producer).toBeDefined()
-  // It waits on nothing but the finding of whether a proof reaches Any host.
-  expect(producer.needs).toBe('changes')
+test('bundle packaging reuses GHCR release-program layers without a duplicate release-build job', () => {
+  expect(jobs['release-build']).toBeUndefined()
   expect(jobs['process-tools'].needs).toBe('changes')
-  expect(producer.if).toBe(jobs['process-tools'].if)
-  expect(bundle.needs).toContain('release-build')
-  expect(bundle.needs).toContain('process-tools')
-  const build = producer.steps.find((step) => step.uses?.startsWith('docker/build-push-action@'))
+  expect(jobs['vm-artifacts'].needs).toBe('changes')
+  expect(jobs['vm-artifacts'].if).toBe(jobs['process-tools'].if)
+  expect(bundle.needs).toEqual(['changes', 'process-tools', 'vm-artifacts'])
   const assemble = bundle.steps.find((step) => step.uses?.startsWith('docker/build-push-action@'))
-  expect(build?.with?.target).toBe('release-programs')
-  expect(build?.with?.outputs).toBe('type=cacheonly')
-  const cache = build?.with?.['cache-from']
-  expect(cache).toMatch(/^type=gha,scope=.+/)
-  expect(build?.with?.['cache-to']).toContain(`${cache},mode=max`)
-  // First the compilers release-build saved in this run, then main's release image layers.
-  expect(String(assemble?.with?.['cache-from']).split('\n')[0]).toBe(cache)
+  expect(String(assemble?.with?.['cache-from'])).toContain('type=registry,ref=ghcr.io/hermitbox/hermitboxd:')
   expect(assemble?.with?.context).toBe('.')
   expect(assemble?.with?.target).toBe('bundle')
   expect(assemble?.with?.tags).toBe('hermitbox-host-bundle')
@@ -66,16 +56,19 @@ test('bundle packaging reuses release programs built alongside the native tools'
   }
 })
 
-test('VM archives and the guest fixture come from the release recipe on a separate runner', () => {
+test('VM archives and the guest fixture come from the release recipe in parallel with process-tools', () => {
   const producer = jobs['vm-artifacts']
   expect(producer).toBeDefined()
-  expect(producer.needs).toBe('process-tools')
+  expect(producer.needs).toBe('changes')
   expect(bundle.needs).toContain('vm-artifacts')
   expect(producer.outputs).toEqual({
     'runtime-descriptor': '${{ steps.descriptors.outputs.runtime-descriptor }}',
     'sources-descriptor': '${{ steps.descriptors.outputs.sources-descriptor }}',
   })
   const command = producer.steps.map((step) => step.run).join('\n')
+  expect(command).toContain('scripts/build-artifact-cache.py fetch vm-upstream')
+  expect(command).toContain('scripts/build-artifact-cache.py verify-binding vm-upstream')
+  expect(command).toContain('scripts/build-artifact-cache.py fetch vm-artifacts')
   expect(command).toContain('bash templates/vm-tools/release.sh')
   expect(command).toContain('vm-build-tools/go/go/bin/go')
   expect(command).toContain('./cmd/serve')
@@ -95,7 +88,7 @@ test('VM archives and the guest fixture come from the release recipe on a separa
   expect(native).toContain('install -m 0755 "$RUNNER_TEMP/vm-installed-preview/vm-http" "$hermitbox_native_fixture/vm-http"')
 })
 
-test('a fresh bundle runner verifies both VM archives before installing the exact runtime descriptor', () => {
+test('a fresh bundle runner verifies both VM archives and rewrites the preview URL to loopback', () => {
   const verify = bundle.steps.find((step) => step.id === 'vm_inputs')
   const descriptors = jobs['vm-artifacts']?.steps.find((step) => step.id === 'descriptors')
   if (!verify?.run || !descriptors?.run) throw new Error('The bundle needs a VM artifact handoff')
@@ -109,16 +102,18 @@ test('a fresh bundle runner verifies both VM archives before installing the exac
       mkdirSync(join(dir, name), { recursive: true })
     const runtime = 'hermitbox-vm-linux-x64.tar.gz'
     const sources = 'hermitbox-vm-sources.tar.gz'
-    const descriptor = (name: string, content: string) =>
+    const descriptor = (name: string, content: string, baseUrl: string) =>
       JSON.stringify({
-        url: `https://127.0.0.1:9877/${name}`,
+        url: `${baseUrl}/${name}`,
         bytes: Buffer.byteLength(content),
         sha256: createHash('sha256').update(content).digest('hex'),
       }, null, 2) + '\n'
     const target = join(dir, 'deploy/vm/vm-bundle.json')
-    const runtimeJson = descriptor(runtime, 'runtime')
+    const releaseBase = 'https://github.com/hermitbox/hermitbox/releases/download/v0.2.11'
+    const runtimeJson = descriptor(runtime, 'runtime', releaseBase)
+    const previewJson = descriptor(runtime, 'runtime', 'https://127.0.0.1:9877')
     writeFileSync(target, runtimeJson)
-    writeFileSync(join(dir, 'vm-sources.json'), descriptor(sources, 'sources'))
+    writeFileSync(join(dir, 'vm-sources.json'), descriptor(sources, 'sources', releaseBase))
     const output = join(dir, 'outputs')
     const run = (script: string, overrides: Record<string, string> = {}) =>
       Bun.spawnSync(['bash', '-eo', 'pipefail', '-c', script], {
@@ -150,7 +145,7 @@ test('a fresh bundle runner verifies both VM archives before installing the exac
     }
     const result = run(verify.run, transferred)
     expect(result.exitCode, result.stderr.toString()).toBe(0)
-    expect(readFileSync(target, 'utf8')).toBe(runtimeJson)
+    expect(readFileSync(target, 'utf8')).toBe(previewJson)
     expect(statSync(target).mode & 0o777).toBe(0o444)
     expect(readFileSync(join(dir, 'native-distribution', runtime), 'utf8')).toBe('runtime')
     expect(readFileSync(join(dir, 'native-distribution', sources), 'utf8')).toBe('sources')

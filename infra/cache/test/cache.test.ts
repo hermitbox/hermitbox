@@ -27,8 +27,12 @@ const BYTES = new TextEncoder().encode('pinned upstream archive\u0000')
 const DIGEST = sha256(BYTES)
 const ORIGIN = 'https://cache.hbx.sh'
 
-async function collect(stream: ReadableStream<Uint8Array>) {
-  return new Uint8Array(await new Response(stream).arrayBuffer())
+async function collect(
+  value: ReadableStream<Uint8Array> | Uint8Array | string,
+) {
+  if (typeof value === 'string') return new TextEncoder().encode(value)
+  if (value instanceof Uint8Array) return new Uint8Array(value)
+  return new Uint8Array(await new Response(value).arrayBuffer())
 }
 
 /** R2 as the Worker sees it, refusing a put whose bytes miss its sha256 as R2 does. */
@@ -50,12 +54,17 @@ class MemoryBucket implements Bucket {
   }
   async put(
     key: string,
-    value: ReadableStream<Uint8Array>,
-    options: { sha256: string },
+    value: ReadableStream<Uint8Array> | Uint8Array | string,
+    options?: { sha256?: string },
   ) {
     this.puts += 1
-    const bytes = await collect(value)
-    if (sha256(bytes) !== options.sha256)
+    const bytes =
+      value instanceof ReadableStream
+        ? await collect(value)
+        : typeof value === 'string'
+          ? new TextEncoder().encode(value)
+          : new Uint8Array(value)
+    if (options?.sha256 && sha256(bytes) !== options.sha256)
       throw new Error('put: The SHA-256 checksum you specified did not match')
     this.objects.set(key, bytes)
     return {}
@@ -379,4 +388,293 @@ test('the key set is kept, and fetched again only when stale or for an unknown k
   setSystemTime(now)
   await put(BYTES)
   expect(fetched).toHaveLength(3)
+})
+
+test('trusted main runs exchange OIDC for a session token and write sccache, while forks and PRs only read', async () => {
+  const sccacheBucket = new MemoryBucket()
+  const buildsBucket = new MemoryBucket()
+  const sessionKey = 'test-session-secret-key-32-bytes-minimum'
+  const env = {
+    INPUTS: bucket,
+    SCCACHE: sccacheBucket,
+    BUILDS: buildsBucket,
+    SESSION_KEY: sessionKey,
+  }
+  // Fork PR cannot mint a token.
+  const denied = await worker.fetch(
+    new Request(`${ORIGIN}/token`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${await token({ repository: 'someone/hermitbox' })}`,
+      },
+    }),
+    env,
+  )
+  expect(denied.status).toBe(StatusCodes.FORBIDDEN)
+
+  // PR event cannot mint a token.
+  const deniedPr = await worker.fetch(
+    new Request(`${ORIGIN}/token`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${await token({ event_name: 'pull_request', ref: 'refs/pull/9/merge' })}`,
+      },
+    }),
+    env,
+  )
+  expect(deniedPr.status).toBe(StatusCodes.FORBIDDEN)
+
+  // Trusted main push for hermitbox/hermitbox mints a 2-hour session token.
+  const minted = await worker.fetch(
+    new Request(`${ORIGIN}/token`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${await token()}` },
+    }),
+    env,
+  )
+  expect(minted.status).toBe(StatusCodes.OK)
+  const { token: sessionToken, repository } = (await minted.json()) as {
+    token: string
+    repository: string
+  }
+  expect(repository).toBe('hermitbox/hermitbox')
+
+  // WebDAV PROPFIND on root directory returns 207 with collection and getlastmodified (required by opendal).
+  const propfindRoot = await worker.fetch(
+    new Request(`${ORIGIN}/sccache/hermitbox/`, { method: 'PROPFIND' }),
+    env,
+  )
+  expect(propfindRoot.status).toBe(StatusCodes.MULTI_STATUS)
+  const rootXml = await propfindRoot.text()
+  expect(rootXml).toContain('<D:collection/>')
+  expect(rootXml).toContain('<D:getlastmodified>')
+
+  // Session writes to hermitbox sccache, readable anonymously (for PRs and forks).
+  const putRes = await worker.fetch(
+    new Request(`${ORIGIN}/sccache/hermitbox/a/b/obj123`, {
+      method: 'PUT',
+      body: BYTES,
+      headers: {
+        Authorization: `Bearer ${sessionToken}`,
+        'Content-Length': String(BYTES.byteLength),
+      },
+    }),
+    env,
+  )
+  expect(putRes.status).toBe(StatusCodes.CREATED)
+
+  const getRes = await worker.fetch(
+    new Request(`${ORIGIN}/sccache/hermitbox/a/b/obj123`),
+    env,
+  )
+  expect(getRes.status).toBe(StatusCodes.OK)
+  expect(new Uint8Array(await getRes.arrayBuffer())).toEqual(BYTES)
+
+  const propfindObj = await worker.fetch(
+    new Request(`${ORIGIN}/sccache/hermitbox/a/b/obj123`, {
+      method: 'PROPFIND',
+    }),
+    env,
+  )
+  expect(propfindObj.status).toBe(StatusCodes.MULTI_STATUS)
+  expect(await propfindObj.text()).toContain(
+    `<D:getcontentlength>${BYTES.byteLength}</D:getcontentlength>`,
+  )
+
+  // Cross-repo isolation: hermitbox session cannot write desktop's sccache.
+  const cross = await worker.fetch(
+    new Request(`${ORIGIN}/sccache/desktop/a/b/obj123`, {
+      method: 'PUT',
+      body: BYTES,
+      headers: { Authorization: `Bearer ${sessionToken}` },
+    }),
+    env,
+  )
+  expect(cross.status).toBe(StatusCodes.FORBIDDEN)
+
+  // Desktop main push can mint its own session and write desktop sccache.
+  const desktopMinted = await worker.fetch(
+    new Request(`${ORIGIN}/token`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${await token({ repository: 'hermitbox/desktop', event_name: 'schedule' })}`,
+      },
+    }),
+    env,
+  )
+  expect(desktopMinted.status).toBe(StatusCodes.OK)
+  const desktopSession = ((await desktopMinted.json()) as { token: string })
+    .token
+  const desktopPut = await worker.fetch(
+    new Request(`${ORIGIN}/sccache/desktop/c/d/obj456`, {
+      method: 'PUT',
+      body: BYTES,
+      headers: { Authorization: `Bearer ${desktopSession}` },
+    }),
+    env,
+  )
+  expect(desktopPut.status).toBe(StatusCodes.CREATED)
+
+  // Path traversal is refused.
+  expect(
+    (
+      await worker.fetch(
+        new Request(`${ORIGIN}/sccache/hermitbox/a/..%2Fb`, {
+          method: 'PUT',
+          body: BYTES,
+          headers: { Authorization: `Bearer ${sessionToken}` },
+        }),
+        env,
+      )
+    ).status,
+  ).toBe(StatusCodes.NOT_FOUND)
+})
+
+test('content-addressed build chunks and manifests verify digests and restrict writes to hermitbox main', async () => {
+  const buildsBucket = new MemoryBucket()
+  const sessionKey = 'test-session-secret-key-32-bytes-minimum'
+  const env = {
+    INPUTS: bucket,
+    SCCACHE: new MemoryBucket(),
+    BUILDS: buildsBucket,
+    SESSION_KEY: sessionKey,
+  }
+  const session = (
+    (await (
+      await worker.fetch(
+        new Request(`${ORIGIN}/token`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${await token()}` },
+        }),
+        env,
+      )
+    ).json()) as { token: string }
+  ).token
+
+  // Chunk upload verifies SHA-256.
+  const chunkOk = await worker.fetch(
+    new Request(`${ORIGIN}/builds/chunks/${DIGEST}`, {
+      method: 'PUT',
+      body: BYTES,
+      headers: {
+        Authorization: `Bearer ${session}`,
+        'Content-Length': String(BYTES.byteLength),
+      },
+    }),
+    env,
+  )
+  expect(chunkOk.status).toBe(StatusCodes.OK)
+
+  const chunkBad = await worker.fetch(
+    new Request(`${ORIGIN}/builds/chunks/${'0'.repeat(64)}`, {
+      method: 'PUT',
+      body: BYTES,
+      headers: {
+        Authorization: `Bearer ${session}`,
+        'Content-Length': String(BYTES.byteLength),
+      },
+    }),
+    env,
+  )
+  expect(chunkBad.status).toBe(StatusCodes.BAD_REQUEST)
+
+  // Manifest validates schema and inputHash match across every allowed build cache kind.
+  const inputHash = 'f'.repeat(64)
+  for (const kind of [
+    'process-tools',
+    'process-tools-sources',
+    'vm-artifacts',
+    'vm-upstream',
+    'debug-daemon',
+    'template-images',
+  ]) {
+    const manifest = {
+      version: 1,
+      kind,
+      inputHash,
+      files: [
+        {
+          name: 'hermitbox-vm-linux-x64.tar.gz',
+          sha256: DIGEST,
+          bytes: BYTES.byteLength,
+          chunks: [{ sha256: DIGEST, bytes: BYTES.byteLength }],
+        },
+      ],
+    }
+    const manifestPut = await worker.fetch(
+      new Request(`${ORIGIN}/builds/manifests/${kind}/${inputHash}.json`, {
+        method: 'PUT',
+        body: JSON.stringify(manifest),
+        headers: { Authorization: `Bearer ${session}` },
+      }),
+      env,
+    )
+    expect(manifestPut.status, kind).toBe(StatusCodes.OK)
+
+    const manifestGet = await worker.fetch(
+      new Request(`${ORIGIN}/builds/manifests/${kind}/${inputHash}.json`),
+      env,
+    )
+    expect(manifestGet.status, kind).toBe(StatusCodes.OK)
+    expect(await manifestGet.json()).toEqual(manifest)
+  }
+
+  const manifest = {
+    version: 1,
+    kind: 'vm-artifacts',
+    inputHash,
+    files: [
+      {
+        name: 'hermitbox-vm-linux-x64.tar.gz',
+        sha256: DIGEST,
+        bytes: BYTES.byteLength,
+        chunks: [{ sha256: DIGEST, bytes: BYTES.byteLength }],
+      },
+    ],
+  }
+  const unknownKind = await worker.fetch(
+    new Request(`${ORIGIN}/builds/manifests/unknown-kind/${inputHash}.json`, {
+      method: 'PUT',
+      body: JSON.stringify({ ...manifest, kind: 'unknown-kind' }),
+      headers: { Authorization: `Bearer ${session}` },
+    }),
+    env,
+  )
+  expect(unknownKind.status).toBe(StatusCodes.NOT_FOUND)
+
+  // Desktop token cannot write hermitbox build manifests.
+  const desktopSession = (
+    (await (
+      await worker.fetch(
+        new Request(`${ORIGIN}/token`, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${await token({ repository: 'hermitbox/desktop' })}`,
+          },
+        }),
+        env,
+      )
+    ).json()) as { token: string }
+  ).token
+  const forbidden = await worker.fetch(
+    new Request(`${ORIGIN}/builds/manifests/vm-artifacts/${inputHash}.json`, {
+      method: 'PUT',
+      body: JSON.stringify(manifest),
+      headers: { Authorization: `Bearer ${desktopSession}` },
+    }),
+    env,
+  )
+  expect(forbidden.status).toBe(StatusCodes.FORBIDDEN)
+
+  // workflow_run cannot mint a cache write session; release.yml verifies immutable attestations instead.
+  const releaseSession = await worker.fetch(
+    new Request(`${ORIGIN}/token`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${await token({ event_name: 'workflow_run', ref: 'refs/heads/main' })}`,
+      },
+    }),
+    env,
+  )
+  expect(releaseSession.status).toBe(StatusCodes.FORBIDDEN)
 })

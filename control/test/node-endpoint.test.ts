@@ -21,6 +21,7 @@ import {
   type NodeEndpointOptions,
   startNodeEndpoint,
 } from '../src/node-endpoint.ts'
+import { FLEET_TLS } from '../src/tls.ts'
 import { freshDatabase, hasDatabase } from './nodes.ts'
 
 async function freePort(): Promise<number> {
@@ -115,10 +116,12 @@ describe.skipIf(!hasDatabase)(
           body: JSON.stringify({ nodeId: id, workloads: [] }),
           tls: {
             ca: ca.pem,
+            ecdhCurve: FLEET_TLS.ecdhCurve,
+            sigalgs: FLEET_TLS.sigalgs,
             ...(identity
               ? { cert: identity.certPem, key: identity.keyPem }
               : {}),
-          },
+          } as Bun.TLSOptions,
         })
       try {
         expect((await request()).status).toBe(StatusCodes.UNAUTHORIZED)
@@ -144,7 +147,11 @@ describe.skipIf(!hasDatabase)(
         'endpoint',
       ]
       const child = Bun.spawn(
-        ['node', join(import.meta.dir, '../e2e/endpoint.e2e.ts'), ...args],
+        [
+          process.execPath,
+          join(import.meta.dir, '../e2e/endpoint.e2e.ts'),
+          ...args,
+        ],
         {
           env: {
             ...process.env,
@@ -211,5 +218,67 @@ describe.skipIf(!hasDatabase)(
       },
       MINUTE_MS,
     )
+
+    test('node endpoint refuses classical-only key exchange, classical sigalgs and TLS 1.2 clients', async () => {
+      const { connect: tlsConnect } = await import('node:tls')
+      const port = await freePort()
+      const endpoint = await startNodeEndpoint(options(port))
+      const dial = (opts: {
+        minVersion: 'TLSv1.2' | 'TLSv1.3'
+        maxVersion?: 'TLSv1.2' | 'TLSv1.3'
+        ecdhCurve?: string
+        sigalgs?: string
+      }) =>
+        new Promise<boolean>((resolve) => {
+          const socket = tlsConnect(
+            {
+              host: '127.0.0.1',
+              port,
+              ca: ca.pem,
+              ...opts,
+            },
+            () => {
+              socket.end()
+              resolve(true)
+            },
+          )
+          socket.once('error', () => resolve(false))
+        })
+      try {
+        expect(await dial({ ...FLEET_TLS })).toBe(true)
+        for (const refused of [
+          {
+            minVersion: 'TLSv1.3' as const,
+            ecdhCurve: 'X25519',
+            sigalgs: FLEET_TLS.sigalgs,
+          },
+          {
+            minVersion: 'TLSv1.3' as const,
+            ecdhCurve: 'P-256',
+            sigalgs: FLEET_TLS.sigalgs,
+          },
+          {
+            minVersion: 'TLSv1.3' as const,
+            ecdhCurve: 'P-384',
+            sigalgs: FLEET_TLS.sigalgs,
+          },
+          {
+            minVersion: 'TLSv1.3' as const,
+            ecdhCurve: FLEET_TLS.ecdhCurve,
+            sigalgs: 'ecdsa_secp256r1_sha256',
+          },
+          {
+            minVersion: 'TLSv1.3' as const,
+            ecdhCurve: FLEET_TLS.ecdhCurve,
+            sigalgs: 'ed25519',
+          },
+          { minVersion: 'TLSv1.2' as const, maxVersion: 'TLSv1.2' as const },
+        ]) {
+          expect(await dial(refused)).toBe(false)
+        }
+      } finally {
+        await endpoint.stop()
+      }
+    })
   },
 )

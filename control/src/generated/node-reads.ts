@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 The Hermitbox Authors
 // SPDX-License-Identifier: AGPL-3.0-only
-// Generated from openapi/node-reads.openapi.json; sha256 95d14e0f71b3ed3e4183c370aa4d998537c11437817b5d78951f9c53c1c9da9f.
+// Generated from openapi/node-reads.openapi.json; sha256 db63cd22988d55b843324488c392215ec14a3f8dc0f2bba3ede2cd9bd9d4de7c.
 export type paths = Record<string, never>;
 export type webhooks = Record<string, never>;
 export interface components {

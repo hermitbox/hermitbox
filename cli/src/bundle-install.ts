@@ -17,6 +17,7 @@ import { HOST_MACHINE } from '../../control/src/bundle-release.ts'
 import { HERMITBOX_VERSION } from '../../control/src/generated/release.ts'
 import { bundleFiles } from './bundle-download.ts'
 import { verifyBundleSignature } from './bundle-trust.ts'
+import { streamProgress } from './progress.ts'
 import { type LocalPaths, ownedPath } from './up-paths.ts'
 
 export type BundleMetadata = {
@@ -39,7 +40,13 @@ export async function stageBundle(
   mkdirSync(paths.cache, { recursive: true, mode: 0o700 })
   const temporary = mkdtempSync(join(paths.cache, 'bundle-'))
   try {
-    const files = await bundleFiles(temporary, options.source, options.base)
+    // Kept between runs, so a download that stopped resumes. The lifecycle lock is held.
+    const files = await bundleFiles(
+      temporary,
+      options.source,
+      options.base,
+      join(paths.cache, 'downloads'),
+    )
     const version = options.version ?? HERMITBOX_VERSION
     verifyBundleSignature(
       version,
@@ -49,6 +56,7 @@ export async function stageBundle(
     )
     const unpacked = join(temporary, 'unpacked')
     mkdirSync(unpacked, { mode: 0o700 })
+    streamProgress().note('Unpacking the host bundle')
     const listing = Bun.spawnSync(['tar', '-tzf', files.archive], {
       stdout: 'pipe',
       stderr: 'pipe',

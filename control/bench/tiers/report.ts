@@ -3,7 +3,15 @@
 import { writeFileSync } from 'node:fs'
 import { cpus, release, totalmem } from 'node:os'
 
-export const REPETITIONS = 30
+const parsedRepetitions = process.env.HERMITBOX_BENCH_REPETITIONS
+  ? Number(process.env.HERMITBOX_BENCH_REPETITIONS)
+  : 30
+if (!Number.isInteger(parsedRepetitions) || parsedRepetitions < 1) {
+  throw new Error(
+    `HERMITBOX_BENCH_REPETITIONS must be a positive integer, got ${process.env.HERMITBOX_BENCH_REPETITIONS}`,
+  )
+}
+export const REPETITIONS = parsedRepetitions
 export const DATA_BYTES = 100_000_000
 export type Samples = Record<string, number[]>
 export function percentile(values: number[], fraction: number) {

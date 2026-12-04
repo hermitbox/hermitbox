@@ -48,6 +48,9 @@ jobs:
         with:
           node-version: 22.23.2
       - run: rustup toolchain install
+      - uses: ./.github/actions/rust-build-cache
+        with:
+          name: measure-e2e
       - run: bun install --frozen-lockfile
       - name: Pull the test images
         run: |
@@ -98,7 +101,7 @@ jobs:
           sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
           df -h .
       # Its own builder, so the job's other docker builds keep the default one; layers come from
-      # the release image cache main's pushes save (ci-acceptance.yml), and this only reads it.
+      # GHCR's thin-LTO release image cache warmed by Nightly and releases.
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         id: buildx
         with:
@@ -115,7 +118,7 @@ jobs:
           sbom: false
           tags: hermitbox-static-test
           load: true
-          cache-from: type=gha,scope=hermitbox-release-amd64
+          cache-from: type=registry,ref=ghcr.io/hermitbox/hermitboxd:buildcache-release-amd64
       - name: Take a static daemon for isolated nodes
         id: static
         env:
@@ -188,6 +191,9 @@ jobs:
         with:
           bun-version-file: package.json
       - run: rustup toolchain install
+      - uses: ./.github/actions/rust-build-cache
+        with:
+          name: measure-one-box
       - run: cargo build --locked
       - run: bun install --frozen-lockfile
       - name: Build the CLI with the preview signing identity
@@ -200,7 +206,7 @@ jobs:
           cargo clean
           df -h .
       # Its own builder, so the job's other docker builds keep the default one; layers come from
-      # the release image cache main's pushes save (ci-acceptance.yml), and this only reads it.
+      # GHCR's thin-LTO release image cache warmed by Nightly and releases.
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         id: buildx
         with:
@@ -217,7 +223,7 @@ jobs:
           sbom: false
           tags: hermitbox-one-box-release
           load: true
-          cache-from: type=gha,scope=hermitbox-release-amd64
+          cache-from: type=registry,ref=ghcr.io/hermitbox/hermitboxd:buildcache-release-amd64
       - name: Take the static agent release asset
         run: |
           id=$(docker create hermitbox-one-box-release)
@@ -249,10 +255,8 @@ jobs:
           bun control/tools/server-sign.ts dist "$RUNNER_TEMP/preview.key" x64
           rm "$RUNNER_TEMP/preview.key"
           (cd dist && sha256sum -- * > SHA256SUMS)
-          docker pull -q mirror.gcr.io/library/alpine:3.22
-          docker tag mirror.gcr.io/library/alpine:3.22 alpine:3.22
-          docker pull -q mirror.gcr.io/library/node:22
-          docker tag mirror.gcr.io/library/node:22 node:22
+          sh scripts/pull-library-image.sh alpine:3.22
+          sh scripts/pull-library-image.sh node:22
           python3 -m http.server 9876 --bind 127.0.0.1 --directory dist > "$RUNNER_TEMP/artifact-server.log" 2>&1 &
           printf 'Defaults env_keep += "HERMITBOX_RELEASE_BASE_URL"\n' | sudo tee /etc/sudoers.d/hermitbox-ci-artifacts >/dev/null
       - name: One-command quickstart and repeat install

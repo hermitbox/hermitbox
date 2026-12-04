@@ -14,6 +14,7 @@ import {
   recordHttpResult,
   ServiceTracing,
 } from '../../control/src/service-tracing.ts'
+import { PUBLIC_TLS_CURVES, TLS13_ONLY_OPTIONS } from '../../control/src/tls.ts'
 import { WELCOME_DETAILS_PATH } from '../../control/src/welcome-path.ts'
 import nodeSchema from '../../openapi/node-writes.openapi.json'
 import type { Hold } from './hold.ts'
@@ -129,11 +130,18 @@ export class SandboxProxy {
         closeOnBackpressureLimit: true,
       },
     } satisfies Bun.Serve.Options<SocketState, never>
+    const serveTls: (Bun.TLSOptions & { ecdhCurve: string }) | undefined = tls
+      ? {
+          ...tls,
+          secureOptions: TLS13_ONLY_OPTIONS,
+          ecdhCurve: PUBLIC_TLS_CURVES,
+        }
+      : undefined
     return unix
       ? Bun.serve<SocketState>({ ...options, unix })
       : Bun.serve<SocketState>({
           ...options,
-          tls,
+          tls: serveTls,
           hostname: '127.0.0.1',
           port: 0,
         })

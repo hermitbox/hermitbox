@@ -23,6 +23,7 @@ import {
   repeatable,
 } from '../src/node-client.ts'
 import { RequestTracing } from '../src/request-tracing.ts'
+import { FLEET_TLS } from '../src/tls.ts'
 import { testCa } from './nodes.ts'
 
 /** A body that arrives in these chunks of bytes, as reads from a socket hand it over. */
@@ -102,6 +103,7 @@ async function flakyNode(
   const server = await ca.identity(nodeName(id, deployment), 'server', 1)
   const own = await ca.identity(controlPlaneName(deployment), 'client', 1)
   const tls = createTlsServer({
+    ...FLEET_TLS,
     key: server.keyPem,
     cert: server.certPem,
     ca: ca.pem,
@@ -257,5 +259,81 @@ test('a control request carries its server span to the actual mutually authentic
   } finally {
     node.close()
     await tracing.close()
+  }
+})
+
+test('NodeClient refuses classical-only key exchange and TLS 1.2 servers', async () => {
+  const deployment = 'pq-only'
+  const ca = await testCa(deployment)
+  const id = '7a0c1d5e-0000-4000-8000-000000000002'
+  const serverIdentity = await ca.identity(
+    nodeName(id, deployment),
+    'server',
+    1,
+  )
+  const clientIdentity = await ca.identity(
+    controlPlaneName(deployment),
+    'client',
+    1,
+  )
+  for (const options of [
+    {
+      minVersion: 'TLSv1.3' as const,
+      ecdhCurve: 'X25519',
+      sigalgs: FLEET_TLS.sigalgs,
+    },
+    {
+      minVersion: 'TLSv1.3' as const,
+      ecdhCurve: 'P-256',
+      sigalgs: FLEET_TLS.sigalgs,
+    },
+    {
+      minVersion: 'TLSv1.3' as const,
+      ecdhCurve: 'P-384',
+      sigalgs: FLEET_TLS.sigalgs,
+    },
+    {
+      minVersion: 'TLSv1.3' as const,
+      ecdhCurve: FLEET_TLS.ecdhCurve,
+      sigalgs: 'ecdsa_secp256r1_sha256',
+    },
+    {
+      minVersion: 'TLSv1.3' as const,
+      ecdhCurve: FLEET_TLS.ecdhCurve,
+      sigalgs: 'ed25519',
+    },
+    { minVersion: 'TLSv1.2' as const, maxVersion: 'TLSv1.2' as const },
+  ]) {
+    const server = createTlsServer({
+      key: serverIdentity.keyPem,
+      cert: serverIdentity.certPem,
+      ca: ca.pem,
+      requestCert: true,
+      rejectUnauthorized: true,
+      ...options,
+    })
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    const address = server.address() as { port: number }
+    const client = new NodeClient(
+      {
+        caPem: ca.pem,
+        certPem: clientIdentity.certPem,
+        keyPem: clientIdentity.keyPem,
+      },
+      deployment,
+    )
+    try {
+      const error = await client
+        .call(
+          { id, apiAddress: `127.0.0.1:${address.port}` },
+          'GET',
+          '/v1/health',
+        )
+        .catch((e: unknown) => e)
+      expect(error).toBeInstanceOf(NodeUnreachable)
+      expect((error as NodeUnreachable).kind).toBe('tls')
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()))
+    }
   }
 })

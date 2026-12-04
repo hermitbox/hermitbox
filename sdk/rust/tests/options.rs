@@ -202,7 +202,7 @@ fn debug_output_never_prints_secrets_or_tokens() {
 
     let ssh_created: hermitbox::generated::agent::SshCreated = serde_json::from_value(json!({
         "expiresAt": 123456,
-        "hostKey": "ssh-ed25519 AAAA",
+        "hostKey": "ecdsa-sha2-nistp384 AAAA",
         "id": "ssh_1",
         "key": "-----BEGIN OPENSSH PRIVATE KEY-----SECRET",
         "port": 2222,

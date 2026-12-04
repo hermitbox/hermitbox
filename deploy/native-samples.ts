@@ -21,11 +21,22 @@ export const NATIVE_SAMPLE_KINDS = [
   'ssh',
 ] as const
 export type NativeSampleKind = (typeof NATIVE_SAMPLE_KINDS)[number]
-/** Fresh sandboxes timed per cohort. */
+/** Fresh sandboxes timed per cohort on nightly measurements; normal runs may override via HERMITBOX_NATIVE_SAMPLE_COUNT. */
 export const NATIVE_SAMPLE_COUNT = 30
 export const NATIVE_MEASUREMENTS = 'native-process-measurements.json'
 /** The artifact each acceptance part retains; the merged evidence keeps the bare name. */
 export const NATIVE_EVIDENCE = 'installed-native-tools'
+
+/** Sample count per cohort, defaulting to NATIVE_SAMPLE_COUNT (30) when unset. */
+export function sampleCount(
+  raw: string | undefined = process.env.HERMITBOX_NATIVE_SAMPLE_COUNT,
+): number {
+  if (raw === undefined || raw === '') return NATIVE_SAMPLE_COUNT
+  const value = Number(raw)
+  if (!Number.isInteger(value) || value < 1)
+    throw new Error(`Invalid HERMITBOX_NATIVE_SAMPLE_COUNT: ${raw}`)
+  return value
+}
 
 export type NativeMeasurements = {
   samples: Partial<Record<NativeSampleKind, number[]>>
@@ -82,15 +93,22 @@ export function mergeMeasurements(
 }
 
 /** The cohorts a complete run collects that this report lacks or holds short. */
-export function missingSamples(report: NativeMeasurements): NativeSampleKind[] {
+export function missingSamples(
+  report: NativeMeasurements,
+  expected = sampleCount(),
+): NativeSampleKind[] {
   return NATIVE_SAMPLE_KINDS.filter(
-    (kind) => report.samples[kind]?.length !== NATIVE_SAMPLE_COUNT,
+    (kind) => report.samples[kind]?.length !== expected,
   )
 }
 
 /** Copy every downloaded part's regular files (`<parts>/installed-native-tools-<part>/`, links
  * skipped) into `<out>/<part>/` and write the joined report. Returns the cohorts still missing. */
-export function mergeEvidence(parts: string, out: string): NativeSampleKind[] {
+export function mergeEvidence(
+  parts: string,
+  out: string,
+  expected = sampleCount(),
+): NativeSampleKind[] {
   const prefix = `${NATIVE_EVIDENCE}-`
   const reports: NativeMeasurements[] = []
   mkdirSync(out, { recursive: true })
@@ -112,21 +130,20 @@ export function mergeEvidence(parts: string, out: string): NativeSampleKind[] {
     join(out, NATIVE_MEASUREMENTS),
     `${JSON.stringify(merged, null, 2)}\n`,
   )
-  return missingSamples(merged)
+  return missingSamples(merged, expected)
 }
 
 if (import.meta.main) {
   const [command, parts, out] = Bun.argv.slice(2)
   if (command !== 'merge' || !parts || !out)
     throw new Error('Usage: native-samples.ts merge <parts> <out>')
-  const missing = mergeEvidence(parts, out)
+  const expected = sampleCount()
+  const missing = mergeEvidence(parts, out, expected)
   if (missing.length > 0) {
     console.error(
-      `Native process measurements lack ${NATIVE_SAMPLE_COUNT} samples of: ${missing.join(', ')}`,
+      `Native process measurements lack ${expected} samples of: ${missing.join(', ')}`,
     )
     process.exit(1)
   }
-  console.log(
-    `native_samples=${NATIVE_SAMPLE_KINDS.join(',')} n=${NATIVE_SAMPLE_COUNT}`,
-  )
+  console.log(`native_samples=${NATIVE_SAMPLE_KINDS.join(',')} n=${expected}`)
 }
