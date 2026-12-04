@@ -169,10 +169,11 @@ too, the release included.
   distributions, 30 native/VM startup samples per cohort, 30/60 VM spike boots, and both rootless
   engines — while also warming GHCR's thin-LTO release caches and R2's content-addressed build
   cache. On ordinary per-change `main` pushes, Acceptance runs core Hermitbox E2E plus 4
-  representative stack families (and any stack or coding-agent suite whose files changed), Any host
-  runs representative distros plus expanded server-preset checks with 1 startup sample per cohort
-  (full 13 distros when installer or process-tools files change), and gVisor runs when gVisor files
-  change.
+  representative stack families (and any stack or coding-agent suite whose files changed), parallelized
+  acceptance builds (`build`, `build-daemon`, `build-templates`) and split consumer jobs (`tiers-wasm`,
+  `tiers-nodes`, `hosting`, `integrations`), Any host runs representative distros plus expanded
+  server-preset checks with 1 startup sample per cohort (full 13 distros when installer or process-tools
+  files change), and gVisor runs when gVisor files change.
 - **A change that only raises the version runs a short set**, as a proof and as a push to main:
   `scripts/version-only.py` decides from its content, against `HEAD^1`, and the action passes
   `release` to `changed-suites.sh`. CI runs its checks and workspaces, the VM image helper's
@@ -187,13 +188,16 @@ too, the release included.
   `cancel-in-progress: false` so a later push can never cancel it and `release.yml` always publishes.
   Schedule, dispatches and `Nightly` keep distinct literal-prefix groups apart from pushes.
 - **Caches live on Cloudflare R2 and GHCR, off GitHub's 10 GB cache**: Rust jobs compile through
-  `sccache` (`.github/actions/rust-build-cache`) over WebDAV at `https://cache.hbx.sh/sccache/hermitbox`
-  and `Any host` / `Release` share `process-tools` and `vm-artifacts` through
-  `scripts/build-artifact-cache.py` at `https://cache.hbx.sh/builds/`. Trusted `main` runs exchange
-  a GitHub OIDC token at `/token` for a short-lived write session; pull requests and forks are
-  read-only. Docker builds use BuildKit registry caches in GHCR (`ghcr.io/hermitbox/hermitboxd:buildcache-*`),
-  with `Dockerfile`'s `deps-manifests` stage normalizing workspace versions to `0.0.0` so version
-  bumps keep the compiled dependency layer.
+  `sccache` (`.github/actions/rust-build-cache`) over WebDAV at `https://cache.hbx.sh/sccache/hermitbox`,
+  while CI Acceptance, Any host, and Release share content-addressed `process-tools`,
+  `process-tools-sources`, `vm-artifacts`, `vm-upstream`, `debug-daemon`, and `template-images`
+  outputs through `scripts/build-artifact-cache.py` at `https://cache.hbx.sh/builds/`. Bundle,
+  intermediate, and template keys exclude or normalize version fields so version-only releases reuse
+  them verbatim and stamp immutable versioned URLs (`stamp-archive`) at release time. Trusted `main`
+  runs exchange a GitHub OIDC token at `/token` for a short-lived write session; pull requests and
+  forks are read-only. Docker builds use BuildKit registry caches in GHCR
+  (`ghcr.io/hermitbox/hermitboxd:buildcache-*`), with `Dockerfile`'s `deps-manifests` stage
+  normalizing workspace versions to `0.0.0` so version bumps keep the compiled dependency layer.
 
 ## Agents finish what they open
 
