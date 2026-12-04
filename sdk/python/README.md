@@ -180,7 +180,7 @@ use snake_case (`timed_out`, `stdout_truncated`, `duration_ms`). Create and proc
 
 Handles expose `id`, `state`, `isolation`, `units` and `files`. Option and result models are
 exported alongside the seven handle and error classes. Models come from the committed OpenAPI.
-See [agent security](https://docs.hermitbox.dev/reference/sandbox-agent/) and [tiers](https://docs.hermitbox.dev/reference/tiers/).
+See [agent security](../../docs/reference/sandbox-agent.md) and [tiers](../../docs/reference/tiers.md).
 
 Git works in `repo` by default, and a clone changes that handle's path. Tokens go through a
 one-call credential helper, never a credential file. A public clone needs permitted internet access
@@ -194,11 +194,11 @@ Wasm clones keep metadata in persistent guest storage and checkout files in data
 stop and snapshots.
 
 Shells use serialized pipes with independent stdout and stderr markers. Search and tar budgets and
-link refusals are in [agent security](https://docs.hermitbox.dev/reference/sandbox-agent/).
+link refusals are in [agent security](../../docs/reference/sandbox-agent.md).
 
 Container hostname egress needs the host firewall feature its node advertises. Process sandboxes
-take it where their node announces kernel network policy ([bpf](https://docs.hermitbox.dev/reference/bpf/)), and wasm refuses
-it, naming the tier. Webhook signatures and retry limits are in [the API reference](https://docs.hermitbox.dev/reference/api/).
+take it where their node announces kernel network policy ([bpf](../../docs/reference/bpf.md)), and wasm refuses
+it, naming the tier. Webhook signatures and retry limits are in [the API reference](../../docs/reference/api.md).
 
 ## AI integrations
 
