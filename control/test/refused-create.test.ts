@@ -187,3 +187,33 @@ test('upkeep removes a refused record an earlier release left failed instead of 
     await c.close()
   }
 })
+
+// The server preset requires a private network of every sandbox. A process sandbox with network
+// none gets one where the node gives process sandboxes their own namespaces, and every check on
+// the way (placement, then the node's features before the spec is sent) agrees.
+test('a process sandbox with network none is created where private-network is required', async () => {
+  const c = await publicContext(undefined, [
+    'tier-process',
+    'tier-process:private-pids',
+    'tier-process:agent',
+    'tier-process:network-policy',
+    'network-policy',
+  ])
+  try {
+    const made = await c.request('/sandboxes', 'POST', {
+      isolation: 'process',
+      network: 'none',
+      require: ['private-network'],
+    })
+    expect(made.status).toBe(StatusCodes.CREATED)
+    // With a network, the same request is refused for what the node is, and nothing stays.
+    const refused = await c.request('/sandboxes', 'POST', {
+      isolation: 'process',
+      require: ['private-network'],
+    })
+    expect(refused.status).toBe(StatusCodes.SERVICE_UNAVAILABLE)
+    expect(await listed(c)).toHaveLength(1)
+  } finally {
+    await c.close()
+  }
+})
