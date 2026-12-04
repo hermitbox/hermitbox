@@ -22,6 +22,9 @@ class FakeCacheServer:
     def __init__(self):
         self.chunks: dict[str, bytes] = {}
         self.manifests: dict[str, bytes] = {}
+        # Chunks whose next GET ends after half the body: with the full Content-Length, or with
+        # none, as a body cut short in transit arrives.
+        self.cut_short: dict[str, bool] = {}
         outer = self
 
         class Handler(http.server.BaseHTTPRequestHandler):
@@ -49,6 +52,15 @@ class FakeCacheServer:
                 if data is None:
                     self.send_response(404)
                     self.end_headers()
+                    return
+                if self.path.startswith('/builds/chunks/') and digest in outer.cut_short:
+                    with_length = outer.cut_short.pop(digest)
+                    self.send_response(200)
+                    if with_length:
+                        self.send_header('Content-Length', str(len(data)))
+                    self.end_headers()
+                    self.wfile.write(data[: len(data) // 2])
+                    self.close_connection = True
                     return
                 self.send_response(200)
                 self.send_header('Content-Length', str(len(data)))
@@ -412,8 +424,8 @@ class BuildArtifactCacheTest(unittest.TestCase):
 
     def test_chunked_publish_and_verified_fetch(self):
         cache = FakeCacheServer()
-        old_chunk_size = mod.CHUNK_BYTES
-        mod.CHUNK_BYTES = 1024
+        old_chunk_size, old_delays = mod.CHUNK_BYTES, mod.RETRY_DELAYS
+        mod.CHUNK_BYTES, mod.RETRY_DELAYS = 1024, (0, 0)
         try:
             with tempfile.TemporaryDirectory() as tmp:
                 root = Path(tmp)
@@ -436,7 +448,30 @@ class BuildArtifactCacheTest(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     mod.fetch_files(cache.base, 'vm-artifacts', input_hash, root / 'bad')
         finally:
-            mod.CHUNK_BYTES = old_chunk_size
+            mod.CHUNK_BYTES, mod.RETRY_DELAYS = old_chunk_size, old_delays
+            cache.close()
+
+    def test_fetch_retries_a_chunk_cut_short(self):
+        cache = FakeCacheServer()
+        old_chunk_size, old_delays = mod.CHUNK_BYTES, mod.RETRY_DELAYS
+        mod.CHUNK_BYTES, mod.RETRY_DELAYS = 1024, (0, 0)
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                src = root / 'payload.bin'
+                payload = bytes(range(256)) * 11
+                src.write_bytes(payload)
+                input_hash = 'c' * 64
+                manifest = mod.publish_files(cache.base, 'vm-artifacts', input_hash, [src], 'test-session')
+                chunks = [chunk['sha256'] for chunk in manifest['files'][0]['chunks']]
+                for with_length in (True, False):
+                    cache.cut_short = {chunks[-1]: with_length}
+                    dest = root / f'restored-{with_length}'
+                    self.assertTrue(mod.fetch_files(cache.base, 'vm-artifacts', input_hash, dest))
+                    self.assertEqual((dest / 'payload.bin').read_bytes(), payload)
+                    self.assertEqual(cache.cut_short, {})
+        finally:
+            mod.CHUNK_BYTES, mod.RETRY_DELAYS = old_chunk_size, old_delays
             cache.close()
 
     def test_missing_manifest_returns_false(self):

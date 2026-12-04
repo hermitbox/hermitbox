@@ -36,6 +36,7 @@ import datetime
 import gzip
 import hashlib
 from http import HTTPStatus
+import http.client
 import io
 import json
 import os
@@ -56,6 +57,8 @@ import archive_retry  # noqa: E402
 
 CHUNK_BYTES = 64 * 1024 * 1024
 REQUEST_TIMEOUT = datetime.timedelta(minutes=1).total_seconds()
+# Seconds to wait before each retry of a request; one more attempt than there are delays.
+RETRY_DELAYS = (2, 5)
 PARALLEL_TRANSFERS = 4
 DOWNLOAD_TRANSFERS = 8
 
@@ -513,19 +516,24 @@ def exchange_session_token(base: str, environ=os.environ) -> str | None:
         return token
 
 
+class ChunkVerificationError(ValueError):
+    """A downloaded chunk whose size or digest differs from its manifest, as a body cut short
+    in transit leaves it: retried like a network error, and a ValueError once retries run out."""
+
+
 def retry_io(fn):
-    for delay in (2, 5, 0):
+    for delay in (*RETRY_DELAYS, None):
         try:
             return fn()
         except urllib.error.HTTPError as error:
             if error.code < 500 and error.code != HTTPStatus.TOO_MANY_REQUESTS:
                 raise
-            if delay == 0:
+            if delay is None:
                 raise
             error.close()
             time.sleep(delay)
-        except OSError:
-            if delay == 0:
+        except (OSError, http.client.IncompleteRead, ChunkVerificationError):
+            if delay is None:
                 raise
             time.sleep(delay)
 
@@ -589,7 +597,7 @@ def download_chunk(base: str, digest: str, expected_bytes: int, dest: Path) -> N
                     out.write(block)
         if seen != expected_bytes or hasher.hexdigest() != digest:
             dest.unlink(missing_ok=True)
-            raise ValueError(
+            raise ChunkVerificationError(
                 f'Chunk {digest} failed verification (got {seen} bytes, sha256={hasher.hexdigest()})'
             )
 
