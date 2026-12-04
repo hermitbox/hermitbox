@@ -4,6 +4,7 @@
 import { expect, test } from 'bun:test'
 
 type Step = {
+  id?: string
   name?: string
   if?: string
   uses?: string
@@ -15,7 +16,8 @@ type Job = {
   name?: string
   needs?: string | string[]
   if?: string
-  strategy?: { matrix: { shard?: number[]; image?: string[] } }
+  outputs?: Record<string, string>
+  strategy?: { matrix: { shard?: number[]; image?: string[]; include?: Array<Record<string, string>> } }
   steps: Step[]
 }
 
@@ -87,7 +89,7 @@ test('shared acceptance artifacts survive a consumer rerun requested on day 30',
 test('every end-to-end shard runs its balanced slice from e2e-suites.ts, and e2e-evidence reads them all', async () => {
   const shardExpr = String(jobs.e2e.strategy?.matrix.shard ?? '')
   expect(shardExpr).toContain('[1, 2, 3, 4, 5, 6]')
-  expect(shardExpr).toContain('[1, 2, 3]')
+  expect(shardExpr).toContain('[1, 2, 3, 4]')
   const plan = jobs.e2e.steps.find((step) => step.run?.includes('scripts/e2e-suites.ts'))?.run ?? ''
   expect(plan).toContain('--timings .github/e2e-timings.json')
   const run = jobs.e2e.steps.find((step) => step.run?.includes('bun test "${files[@]}"'))?.run ?? ''
@@ -102,6 +104,39 @@ test('every end-to-end shard runs its balanced slice from e2e-suites.ts, and e2e
   expect(jobs['e2e-evidence'].needs).toContain('e2e')
   const fetched = jobs['e2e-evidence'].steps.find((step) => step.uses?.startsWith('actions/download-artifact@'))
   expect(fetched?.with?.pattern).toBe('control-e2e-*')
+})
+
+test('template images use verified R2 passthrough in e2e and tiers-nodes and tiers-wasm splits into 2 parts', () => {
+  const producer = jobs['build-templates']
+  expect(producer.outputs?.['from-cache']).toContain('steps.build_cache.outputs.hit')
+  expect(producer.outputs?.['from-cache']).toContain('steps.publish_cache.outputs.published')
+  const pub = producer.steps.find((step) => step.id === 'publish_cache')
+  expect(pub?.run).toContain('gh attestation verify')
+  expect(pub?.run).toContain('verify-binding template-images')
+  expect(pub?.run).toContain('cmp -s')
+  const upload = producer.steps.find((step) => step.with?.name === 'ci-template-images')
+  expect(upload?.if).toContain("steps.build_cache.outputs.hit != 'true'")
+  expect(upload?.if).toContain("steps.publish_cache.outputs.published != 'true'")
+
+  for (const name of ['e2e', 'tiers-nodes'] as const) {
+    const job = jobs[name]
+    const dl = job.steps.find(
+      (step) => step.uses?.startsWith('actions/download-artifact@') && step.with?.name === 'ci-template-images',
+    )
+    expect(dl?.if, `${name} artifact download`).toContain("needs.build-templates.outputs.from-cache != 'true'")
+    const r2 = job.steps.find((step) => step.run?.includes('scripts/build-artifact-cache.py fetch template-images'))
+    expect(r2?.if, `${name} R2 fetch`).toContain("needs.build-templates.outputs.from-cache == 'true'")
+    expect(r2?.run, `${name} R2 attestation verify`).toContain('gh attestation verify')
+    expect(r2?.run, `${name} R2 binding verify`).toContain('verify-binding template-images')
+  }
+
+  const wasm = jobs['tiers-wasm']
+  expect(wasm.name).toBe('Wasm tier (${{ matrix.part }})')
+  expect(wasm.strategy?.matrix.include).toEqual([
+    { part: 'agent', files: 'control/e2e/agent.e2e.test.ts' },
+    { part: 'runtime', files: 'control/e2e/wasm.e2e.test.ts control/e2e/field.e2e.test.ts' },
+  ])
+  expect(wasm.steps.some((step) => step.run?.trim() === 'bun test ${{ matrix.files }}')).toBe(true)
 })
 
 test('every distribution of the cloud-init inventory boots on its own runner on Nightly, schedule, or dispatch', async () => {
