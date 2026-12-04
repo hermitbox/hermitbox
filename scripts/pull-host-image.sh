@@ -13,21 +13,25 @@ sources=("$image")
 if [[ $image == mirror.gcr.io/library/* ]]; then
   sources+=("docker.io/${image#mirror.gcr.io/}")
 fi
-# A registry that times out once (registry.fedoraproject.org has) gets two more tries per source.
+# A registry that times out or drops the connection is asked again, up to three times in all, with
+# a growing wait. A rate limit moves on to the next source at once: asking again won't lift it.
+delay=${HERMITBOX_PULL_RETRY_DELAY:-5}
+pull() {
+  local source=$1 attempt err
+  for attempt in 1 2 3; do
+    if err=$(docker pull -q "$source" 2>&1 >&2); then
+      return 0
+    fi
+    printf '%s\n' "$err" >&2
+    case $err in *toomanyrequests*|*"429 Too Many Requests"*) return 1 ;; esac
+    [ "$attempt" = 3 ] || sleep $((delay * attempt))
+  done
+  return 1
+}
 for source in "${sources[@]}"; do
-  if docker image inspect "$source" >/dev/null 2>&1; then
+  if docker image inspect "$source" >/dev/null 2>&1 || pull "$source"; then
     printf '%s\n' "$source"
     exit 0
   fi
-  for delay in 10 30 0; do
-    if docker pull -q "$source" >&2; then
-      printf '%s\n' "$source"
-      exit 0
-    fi
-    if [ "$delay" -gt 0 ]; then
-      echo "Pulling $source failed; retrying in ${delay}s" >&2
-      sleep "$delay"
-    fi
-  done
 done
 exit 1
