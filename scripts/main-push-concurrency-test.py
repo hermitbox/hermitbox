@@ -271,6 +271,22 @@ class MainPushConcurrencyTests(unittest.TestCase):
         self.assertEqual(cancelled, [1, 4, 5])
         self.assertEqual(wait_ids, [2, 4])
 
+        observed: set[int] = set()
+        self.assertEqual(
+            MOD.merge_observed_blockers([10, 20], observed, lambda _: False),
+            [10, 20],
+        )
+        # Even if a later run listing omits 10/20, retain 10 until finished_check says True.
+        self.assertEqual(
+            MOD.merge_observed_blockers([], observed, lambda rid: rid == 20),
+            [10],
+        )
+        self.assertEqual(observed, {10})
+        self.assertEqual(
+            MOD.merge_observed_blockers([], observed, lambda rid: rid == 10),
+            [],
+        )
+
     def test_real_git_ancestry_and_cargo_version_check(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)

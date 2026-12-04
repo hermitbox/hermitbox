@@ -198,7 +198,47 @@ def fetch_main_head(repository: str, repo_dir: Path = REPOSITORY) -> str | None:
 
 
 def fetch_push_runs(repository: str, workflow_file: str) -> list[dict]:
-    res = subprocess.run(
+    runs_by_id: dict[int, dict] = {}
+    for status in sorted(ACTIVE_STATUSES):
+        res = subprocess.run(
+            [
+                'gh',
+                'api',
+                '--paginate',
+                '--slurp',
+                '--method',
+                'GET',
+                f'repos/{repository}/actions/workflows/{workflow_file}/runs',
+                '-f',
+                'branch=main',
+                '-f',
+                'event=push',
+                '-f',
+                f'status={status}',
+                '-f',
+                'per_page=100',
+            ],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        if res.returncode != 0:
+            print(
+                f'Warning: failed to list {status} workflow runs for {workflow_file}: {res.stderr.strip()}',
+                file=sys.stderr,
+            )
+            continue
+        try:
+            pages = json.loads(res.stdout)
+        except json.JSONDecodeError:
+            continue
+        for page in pages:
+            for run in page.get('workflow_runs') or []:
+                rid = run.get('id')
+                if rid is not None:
+                    runs_by_id[int(rid)] = run
+
+    recent = subprocess.run(
         [
             'gh',
             'api',
@@ -210,20 +250,41 @@ def fetch_push_runs(repository: str, workflow_file: str) -> list[dict]:
             '-f',
             'event=push',
             '-f',
-            'per_page=30',
+            'per_page=100',
         ],
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
     )
-    if res.returncode != 0:
-        print(f'Warning: failed to list workflow runs for {workflow_file}: {res.stderr.strip()}', file=sys.stderr)
-        return []
-    try:
-        payload = json.loads(res.stdout)
-    except json.JSONDecodeError:
-        return []
-    return payload.get('workflow_runs') or []
+    if recent.returncode != 0:
+        print(
+            f'Warning: failed to list recent workflow runs for {workflow_file}: {recent.stderr.strip()}',
+            file=sys.stderr,
+        )
+    else:
+        try:
+            payload = json.loads(recent.stdout)
+        except json.JSONDecodeError:
+            payload = {}
+        for run in payload.get('workflow_runs') or []:
+            rid = run.get('id')
+            if rid is not None:
+                runs_by_id[int(rid)] = run
+    return list(runs_by_id.values())
+
+
+def merge_observed_blockers(
+    current_wait_ids: list[int],
+    observed_blockers: set[int],
+    finished_check,
+) -> list[int]:
+    """Retain previously observed blockers across polls until completion is verified."""
+    observed_blockers.update(current_wait_ids)
+    current_set = set(current_wait_ids)
+    for rid in list(observed_blockers):
+        if rid not in current_set and finished_check(rid):
+            observed_blockers.discard(rid)
+    return sorted(observed_blockers)
 
 
 def run_cancellation_state(repository: str, run_id: int) -> str:
@@ -365,6 +426,7 @@ def main() -> int:
 
     workflow_path = f'.github/workflows/{args.workflow}'
     deadline = time.monotonic() + args.wait_timeout
+    observed_blockers: set[int] = set()
 
     while True:
         runs = fetch_push_runs(args.repository, args.workflow)
@@ -410,7 +472,11 @@ def main() -> int:
             finished_fn=lambda rid: run_is_finished(args.repository, rid),
             workflow=args.workflow,
         )
-        wait_ids = sorted(set(to_wait) | set(extra_wait))
+        wait_ids = merge_observed_blockers(
+            sorted(set(to_wait) | set(extra_wait)),
+            observed_blockers,
+            lambda rid: run_is_finished(args.repository, rid),
+        )
 
         if not wait_ids:
             _write_output(args.github_output, False)
