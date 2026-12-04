@@ -9,8 +9,8 @@
     "preview": "ASTRO_TELEMETRY_DISABLED=1 astro preview --host 127.0.0.1"
   },
   "dependencies": {
-    "astro": "7.4.12",
-    "@astrojs/starlight": "0.43.1",
+    "astro": "7.4.13",
+    "@astrojs/starlight": "0.43.2",
     "pagefind": "1.6.0",
     "parse5": "8.1.1",
     "gray-matter": "4.0.3",
@@ -19,6 +19,6 @@
   },
   "devDependencies": {
     "http-status-codes": "2.3.0",
-    "playwright-core": "1.65.0"
+    "playwright-core": "1.65.1"
   }
 }

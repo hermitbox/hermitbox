@@ -22,16 +22,16 @@
   ],
   "dependencies": {
     "hermitbox": "workspace:*",
-    "rivetkit": "3.0.1",
-    "sandbox-agent": "0.5.5",
+    "rivetkit": "3.1.1",
+    "sandbox-agent": "0.5.7",
     "http-status-codes": "2.3.0"
   },
   "devDependencies": {
-    "@rivet-dev/agentos-core": "0.4.7",
-    "openai": "7.50.0"
+    "@rivet-dev/agentos-core": "0.4.9",
+    "openai": "7.65.0"
   },
   "peerDependencies": {
-    "@rivet-dev/agentos-core": "0.4.7"
+    "@rivet-dev/agentos-core": "0.4.9"
   },
   "peerDependenciesMeta": {
     "@rivet-dev/agentos-core": {
