@@ -3,7 +3,7 @@
 
 /** Sandbox capability verification accepts ML-DSA-65 keys and refuses classical or other ML-DSA algorithms. */
 import { expect, test } from 'bun:test'
-import { generateKeyPairSync, sign } from 'node:crypto'
+import { generateKeyPairSync, type KeyObject, sign } from 'node:crypto'
 import { SECOND_MS } from '../../control/src/durations.ts'
 import { AGENT_ROUTE_PORT } from '../../control/src/edge-headers.ts'
 import node from '../../openapi/node-writes.openapi.json'
@@ -35,7 +35,7 @@ function routeWithKey(publicKey: string): EdgeRoute {
 }
 
 function makeSignedToken(
-  privateKey: ReturnType<typeof generateKeyPairSync>['privateKey'],
+  privateKey: KeyObject,
   algorithm: string | null = null,
 ) {
   const now = Math.floor(Date.now() / SECOND_MS)
