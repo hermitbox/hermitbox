@@ -1,12 +1,13 @@
 # Capabilities
 
-Each row names a Hermitbox capability and links to the code or the document that implements it.
-Measurements are in [speed](speed.md), and [tiers](tiers.md) states each tier's limits.
-Hermitbox's local tools require the prepared images and the host policy in
+What a Hermitbox sandbox can do, one capability per row, each linked to the code or the page that
+implements it. Use it to check whether a feature exists before you build on it. Measurements are
+in [speed](speed.md), and [tiers](tiers.md) states each tier's limits. The browser, desktop, SSH
+and mount tools need the prepared images and host policy in
 [native tools](../guides/browser-and-desktop.md).
 
-Hermitbox is **open source under AGPL-3.0-only**. What you embed or copy into your own project (the
-SDKs, the integrations, the GitHub Action and the stack templates) is Apache-2.0.
+Hermitbox is **open source under AGPL-3.0-only**. The parts you embed or copy into your own project
+(the SDKs, the integrations, the GitHub Action and the stack templates) are Apache-2.0.
 
 | Capability | Hermitbox |
 | --- | --- |
@@ -63,15 +64,16 @@ SDKs, the integrations, the GitHub Action and the stack templates) is Apache-2.0
 | Python SDK | [yes, sync and async](../../sdk/python/src/hermitbox/__init__.py) |
 | Rust SDK | [yes, Tokio async](../../sdk/rust/src/lib.rs) |
 | Self-hosted deployment | [yes, owned Linux hosts](../guides/operate.md) |
-| Runs without root | [process and Wasm tiers; vm where the user can open `/dev/kvm`](../guides/virtual-machines.md#what-a-host-needs) |
+| Runs without root | Process and Wasm tiers; containers on a rootless engine that maps the data owner, such as Podman with keep-id ([rootless engines](tiers.md#rootless-engine-measurements)); [vm where the user can open `/dev/kvm`](../guides/virtual-machines.md#what-a-host-needs) |
 | Projects and quotas | [yes](api.md#projects-and-limits) |
 | Machine providers and autoscale | [yes, owned-node adapters](../guides/add-machines.md) |
 | Source availability and licence | [AGPL-3.0-only](../../LICENSE.md); SDKs, integrations, GitHub Action and stack templates [Apache-2.0](../../LICENSES/Apache-2.0.txt) |
 
 ## Guarantees by tier
 
-Each Hermitbox sandbox reports the [guarantees](host-capabilities.md) its tier gives on that host,
-and a create can `require` any of them. A guarantee a node doesn't announce is false.
+Every sandbox reports the [guarantees](host-capabilities.md) its tier gives on its host, and a
+create can `require` any of them. A guarantee the node doesn't announce reads false. Where each
+one can be true:
 
 - `own-kernel`: vm only.
 - `memory-limit`: container when the engine enforces it, and vm (the guest's RAM).
@@ -87,13 +89,13 @@ and a create can `require` any of them. A guarantee a node doesn't announce is f
   process when its browser probe passes.
 
 The vm tier runs only where KVM works: as an ordinary user, or as root through its separate
-worker service, which the server preset installs. Its guarantees, network policy and limits are
-in [vm.md](../guides/virtual-machines.md), with what is tested, and its thirty-sample measurements in
-[tiers.md](tiers.md#vm-tier-measurements).
+worker service, which the server preset installs. [Virtual machines](../guides/virtual-machines.md)
+covers its guarantees, network policy, limits and what is tested;
+[tiers.md](tiers.md#vm-tier-measurements) has its thirty-sample measurements.
 
 ## How this is tested
 
-Every implementation in the table is exercised by the unit, Docker or end-to-end CI suites.
-Process desktop and HTTP SSH are tested as an ordinary user on the signed installation, through
-both SDKs and the installed CLI. [Startup measurements](speed.md) give thirty samples per tool and
-the different resource guarantees of containers and processes.
+CI's unit, Docker or end-to-end suites exercise every implementation in the table. The process
+tier's desktop and HTTP SSH are tested as an ordinary user on the signed installation, through
+both SDKs and the installed CLI. [Startup measurements](speed.md) give thirty samples per tool, and
+show how the resource guarantees of containers and processes differ.

@@ -12,8 +12,9 @@
   <a href="https://docs.hermitbox.dev/">Docs</a>
 </p>
 
-Run and manage Hermitbox sandboxes from TypeScript and Node.js. Create sandboxes, run commands,
-stream output, transfer files, snapshot, and fork over the Hermitbox API.
+Give your agent, or your own code, a computer of its own. From TypeScript or Node.js, create a
+sandbox on a Linux machine you own, run commands in it, move files in and out, then put it to
+sleep, snapshot it or fork it.
 
 ## Install
 
@@ -21,8 +22,10 @@ stream output, transfer files, snapshot, and fork over the Hermitbox API.
 npm install hermitbox
 ```
 
-On the machine you installed on, `new Hermitbox()` connects automatically. Elsewhere, set
-`HERMITBOX_API_URL` and `HERMITBOX_API_KEY`.
+The SDK talks to a Hermitbox install. On the machine where you installed Hermitbox,
+`new Hermitbox()` connects by itself; anywhere else, set `HERMITBOX_API_URL` and
+`HERMITBOX_API_KEY`. Hermitbox installs on Linux (x86_64 or aarch64) with one command, as your own
+user: `curl -fsSL https://hbx.sh | sh`.
 
 ## Quickstart
 
@@ -34,6 +37,17 @@ const box = await hb.sandbox()
 console.log((await box.run('echo hello')).stdout.trim())
 await box.delete()
 ```
+
+## What you get
+
+- Sandboxes on your own Linux machines, with no hosted service in between.
+- Sleep keeps state. It stops a sandbox's compute and keeps its files, and the next command wakes
+  it. A suspended wake measured 27.56 ms at p50 in our
+  [budget checks](../../docs/reference/tiers.md#paired-budget-checks).
+- Five isolation tiers, from `process` to `vm`, a Firecracker VM with its own kernel. Name one and
+  you get it, or a refusal that says what is missing.
+- Tools for your agent's framework from `hermitbox/ai`, so a model can work in the sandbox
+  ([AI integrations](#ai-integrations)).
 
 ## Snapshot and fork
 
@@ -63,6 +77,8 @@ try {
 ```
 
 ## Reference
+
+Every method on the client and its handles. These rules hold across all of them.
 
 Durations are positive seconds or `s`, `m`, `h`, `d` strings. String commands use `sh -c`, and
 argv bypasses the shell. Commands run in persistent storage unless `cwd` overrides it.
@@ -203,8 +219,10 @@ it, naming the tier. Webhook signatures and retry limits are in [the API referen
 
 ## AI integrations
 
-With the sandbox root in scope, the AI tools can also snapshot, fork an owned snapshot, sleep and
-wake the bound sandbox. Read-only access and subdirectory scopes omit these whole-sandbox actions.
+Each adapter turns one sandbox into tools a model can call: read, write, list and search its files,
+and, where you allow them, run the commands you list and open preview ports. With the sandbox root in
+scope, the tools can also snapshot, fork an owned snapshot, sleep and wake the bound sandbox.
+Read-only access and subdirectory scopes leave these whole-sandbox actions out.
 
 ### Vercel AI SDK
 

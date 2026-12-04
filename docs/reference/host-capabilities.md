@@ -1,14 +1,15 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 # Host capabilities and guarantees
 
-Each sandbox reports which isolation guarantees its host enforces, and a create can require any
-of them. `hermitbox doctor` shows what this host can do and what would turn on the rest.
+Know what protects a sandbox before you trust it with work. Each sandbox reports which isolation
+guarantees its host enforces, and a create can require any of them, so it runs only where they
+hold. `hermitbox doctor` shows what this host can do and what would turn on the rest.
 
 ## Guarantees
 
-A public sandbox view carries `guarantees`, with a boolean for every name below. A false
-value includes unknown or unannounced enforcement; it is never an implicit promise.
-The view reads the latest node announcement. A resting sandbox with no node reports false.
+A public sandbox view carries `guarantees`, with a boolean for every name below. False also covers
+enforcement that is unknown or that the node didn't announce, so only true is a promise. The view
+reads the node's latest announcement, and a resting sandbox, which has no node, reports false.
 
 | Guarantee | Current evidence |
 | --- | --- |
@@ -17,18 +18,18 @@ The view reads the latest node announcement. A resting sandbox with no node repo
 | `cpu-limit` | Engine info reports CPU quota and weights and a cgroup driver; on the process tier, the cpu controller in each sandbox's own cgroup, and its `cpu.max` where it asked for a ceiling (weights stay a container's) |
 | `private-network` | The container backend's separate network namespace, gvisor's included; a namespaced process sandbox started with network none (reported per sandbox, never announced for the process tier) |
 | `host-firewall` | Rootful engine with a readable installed nftables table; refreshed before heartbeats. On the process tier, the `kernel-network-policy` probe (a disposable cgroup, every program loaded by the verifier, attached and removed) and that sandbox's own attached, verified programs ([bpf.md](bpf.md)) |
-| `own-kernel` | The `vm` tier, whose guest boots its own kernel ([vm.md](../guides/virtual-machines.md)); false on every other tier |
+| `own-kernel` | The `vm` tier, whose guest boots its own kernel ([virtual machines](../guides/virtual-machines.md)); false on every other tier |
 | `memory-sleep` | Process suspension or a rootful container engine with cgroup enforcement; false on Wasm and rootless engines |
 | `browser-sandbox` | Observed browser launch policy plus usable namespaces and the approved container or verified native process policy |
 | `private-pids` | The container backend's private PID namespace, gvisor's included; the process tier where the `process-namespaces` probe started the installation's helper, as each sandbox reports it started |
 
-Containers do not claim a unique numeric host uid: several containers can use the same
-configured uid. Their namespace boundaries remain the container tier's boundary. Use a
-requirement only for a guarantee the deployment actually provides.
+Containers don't claim a unique numeric host uid: several containers can share the configured
+uid, and their namespaces stay the container tier's boundary. Require only a guarantee your
+deployment actually provides.
 
 ## Require guarantees
 
-Creation accepts an optional list, for example:
+A create accepts an optional list, for example:
 
 ```json
 {
@@ -37,27 +38,28 @@ Creation accepts an optional list, for example:
 }
 ```
 
-`HERMITBOX_REQUIRE=memory-limit,host-firewall` adds deployment requirements to every creation.
-A request cannot remove a deployment requirement. Placement refuses missing guarantees
-with `no_room` and names them. Wake checks them again, including when the spec has not
-changed. Omitting requirements keeps the previous placement behavior.
+`HERMITBOX_REQUIRE=memory-limit,host-firewall` adds deployment requirements to every create, and
+no request can remove one. Placement refuses a sandbox whose guarantees are missing with `no_room`,
+naming them. Wake checks them again, even when the spec hasn't changed. Leaving requirements out
+changes nothing about placement.
 
-Requested `egress`, `network:none`, `user`, `workdir` and nonempty `packages` require their
-node feature on both create and wake. They are refused before a write or start when the
-feature is missing. Default Internet networking remains compatible with older v1 nodes,
-where the absent field already means Internet. CPU reservation remains admission metadata
-and retains its existing feature gate; it never becomes an implied kernel quota.
+A requested `egress`, `network:none`, `user`, `workdir` or nonempty `packages` needs its node
+feature on both create and wake, and is refused before any write or start when the feature is
+missing. Default internet networking still works with older v1 nodes, where a missing field
+already means internet. CPU reservation stays admission metadata behind its existing feature gate;
+it never becomes an implied kernel quota.
 
-Optional `requiredTools: ["desktop", "ssh"]` selects a process tier that announces those native
-tools and checks them again before wake. It remains control placement intent rather than an
-extra node request field. Native tool features are scoped to their tier; container or Wasm
-requests cannot inherit the process tier's readiness. Existing container tool calls continue
-to use their image and host-policy checks. See [native tools](../guides/browser-and-desktop.md) for prerequisites.
+The optional `requiredTools: ["desktop", "ssh"]` picks a process tier that announces those native
+tools, and checks them again before wake. Control uses it for placement only; it adds no field to
+the node request. Native tool features belong to their tier, so a container or Wasm request can't
+borrow the process tier's readiness. Container tool calls keep their image and host-policy checks.
+[Native tools](../guides/browser-and-desktop.md) lists the prerequisites.
 
 ## Unenforced memory
 
-A container request with a memory limit is refused when the engine lacks its controller;
-the refusal names `memory-limit`. An ordinary user can explicitly accept a reservation:
+A container request with a memory limit is refused when the engine lacks the memory controller,
+and the refusal names `memory-limit`. An ordinary user can explicitly accept a reservation that
+isn't enforced:
 
 ```json
 {
@@ -70,32 +72,32 @@ the refusal names `memory-limit`. An ordinary user can explicitly accept a reser
 ```
 
 The node must announce `unenforced-memory` before control sends this field. Without a
-controller, the sandbox reports `memory-limit: false` and 256 MiB still counts for admission.
-Every capable engine applies the hard limit even when acceptance is true.
+controller, the sandbox reports `memory-limit: false`, and its 256 MiB still counts for admission.
+An engine that can enforce the limit applies it, even when acceptance is true.
 
-This field cannot remove deployment requirements, CPU limits or PID limits: a requested CPU
-quota, weight or PID limit that the engine cannot enforce is refused. Omitted fields retain their
-original spec and record bytes. Doctor explains missing controller delegation and slow VFS
-storage.
+This field can't remove deployment requirements, CPU limits or PID limits: a CPU quota, weight or
+PID limit the engine can't enforce is still refused. Leaving the field out keeps the spec and the
+stored record byte for byte as they were. Doctor explains missing controller delegation and slow
+VFS storage.
 
-Podman's networks are made through its native API with bridge isolation, and a network that
-does not keep it is refused. The host firewall, FUSE and custom native-tool profiles are not
-available on Podman.
+Podman networks are made through Podman's native API with bridge isolation, and a network that
+loses it is refused. The host firewall, FUSE and custom native-tool profiles aren't available on
+Podman.
 
-The static `suspend` protocol feature remains for compatibility. `memory-sleep` is the
-additional statement that sleep preserves processes: Wasm data sleep disposes and recreates
-the VM. A browser on a host without usable namespaces has no `browser-sandbox` promise;
-the existing native-tool startup refusal remains.
+The static `suspend` protocol feature stays for compatibility. `memory-sleep` says more: that
+sleep keeps processes alive. Wasm sleep keeps data but disposes of the VM and makes a new one. A
+browser on a host without usable namespaces gets no `browser-sandbox` promise, and the native
+tool's startup refusal still applies.
 
 ## How host probing works
 
-`hermitboxd probe --json` tests the current caller's access without changing host configuration.
-It needs no node configuration or root. `hermitbox doctor` prints the same document as text;
-`hermitbox doctor --json` preserves its JSON form.
+`hermitboxd probe --json` tests what the current caller can do, without changing the host's
+configuration. It needs no node configuration and no root. `hermitbox doctor` prints the same
+document as text, and `hermitbox doctor --json` keeps it as JSON.
 
-Evidence names what was tested and an action
-names what would enable an unavailable capability. A permission failure is `unknown`, not
-evidence that the kernel lacks the capability. Only `on` can become a promised guarantee.
+Each result's evidence says what was tested, and its action says what would turn on a capability
+that is off. A permission failure reads `unknown`, not proof that the kernel lacks the capability.
+Only `on` can become a promised guarantee.
 
 The probe checks, without changing the host:
 
@@ -106,23 +108,23 @@ The probe checks, without changing the host:
 - Devices it can open.
 - On x86_64 with KVM access, ten real guest HLT exits, measured.
 
-Namespace and guest children have a two-second deadline. Engine discovery asks for version and
-info, in order: Unix `DOCKER_HOST`, system Docker, user Docker, user Podman, system Podman. The
-first complete answer selects the engine.
+Namespace and guest child processes get a two-second deadline. To find a container engine, the
+probe asks for version and info in this order: Unix `DOCKER_HOST`, system Docker, user Docker,
+user Podman, system Podman. The first complete answer picks the engine.
 
-An explicit `docker.socket` in the configuration never falls back. Remote engines are refused
-because they cannot establish this host's data bind paths. The report also covers the firewall
-table, systemd, the user session, linger, architecture and the host C library.
+A `docker.socket` set in the configuration never falls back to another. Remote engines are refused,
+because they can't use this host's paths for sandbox data. The report also covers the firewall
+table, systemd, the user session, linger, the architecture and the host's C library.
 
-`hermitboxd doctor --config …` checks the selected runtime. Process nodes check enforceable
-Landlock rather than requiring Docker; Wasm nodes check their pinned distribution. State
-ownership uses the same runtime-specific policy as `serve`.
+`hermitboxd doctor --config …` checks the runtime the configuration selects. Process nodes check
+that Landlock can be enforced instead of requiring Docker; Wasm nodes check their pinned
+distribution. State ownership follows the same per-runtime policy as `serve`.
 
-`hermitbox doctor` also discovers the caller's protected installed configuration. With it,
+`hermitbox doctor` also finds the caller's protected installed configuration. With it,
 `process-desktop` and `process-ssh` report the verified native bundle, host glibc, agent support,
-namespaces and scoped-peer prerequisites. A bare probe keeps them off until a configured
-installation can be checked. This inspection reads existing process history without creating
-or repairing it, starting compute or downloading tools.
+namespaces and scoped-peer prerequisites. A bare probe leaves them off until it can check a
+configured installation. This inspection reads the existing process history; it creates or repairs
+nothing, starts no compute and downloads no tools.
 
-The probe reports facts about this caller; a privileged service can have different access from
-an interactive user on the same machine.
+The probe reports facts about the user who runs it. A privileged service can have different access
+from an interactive user on the same machine.

@@ -1,8 +1,9 @@
 # Architecture
 
-`hermitboxd` runs sandboxes on each host and owns their local files. Control owns desired sandbox
-state, placement epochs and the Postgres ledger, and reaches hosts only through `hermitboxd`'s
-mutual-TLS API.
+Hermitbox has three parts. `hermitboxd`, on each host, runs the sandboxes and owns their local
+files. Control decides what should run where: it owns each sandbox's desired state, its placement
+epochs and the Postgres ledger, and it reaches hosts only through `hermitboxd`'s mutual-TLS API.
+The edge takes public traffic to sandboxes and wakes them when it arrives.
 
 ```mermaid
 flowchart LR
@@ -16,16 +17,22 @@ flowchart LR
   hermitboxd -->|presigned transfers| S3
 ```
 
-Edge is the public entry point: it polls routes, reads TLS SNI or HTTP Host (or uses a dedicated
-TCP port), holds bytes while control wakes a sandbox, then relays them. Applications receive
-no platform greeting and need no application-specific integration.
+The edge is the public entry point. It polls routes and picks a sandbox by TLS SNI, by HTTP Host
+or by a dedicated TCP port. If the sandbox sleeps, it holds the bytes while control wakes it, then
+relays them. Applications get no platform greeting and need no integration of their own.
 
-Make persists intent before asking a node, then places and boots (or provisions stopped).
-Sleep keeps data and tries to suspend process memory; without that node feature it stops.
-Wake resumes memory, boots from files, or restores a resting snapshot under a new epoch.
-Rest first captures/uploads a snapshot, then releases local compute/data. Snapshot and fork
-copy persistent files rather than memory. These verbs preserve state deliberately; delete
-removes data and snapshots too.
+What each lifecycle verb does underneath:
+
+- **Create** records the request before it asks a node, then places and boots the sandbox, or
+  provisions it stopped.
+- **Sleep** keeps the data and tries to suspend process memory. On a node without that feature,
+  it stops the sandbox.
+- **Wake** resumes memory, boots from files, or restores a resting snapshot under a new epoch.
+- **Rest** captures and uploads a snapshot first, then releases local compute and data.
+- **Snapshot** and **fork** copy persistent files, not memory.
+- **Delete** removes the data and the snapshots too. Every other verb keeps state on purpose.
+
+A sandbox that isn't running sits at one of three depths, each keeping less on the host:
 
 | Tier | Retained resources | Wake |
 | --- | --- | --- |
@@ -33,9 +40,10 @@ removes data and snapshots too.
 | Stopped | Local disk and placement | Boot image from files |
 | Resting | Object-store snapshot | Place, download, restore, boot |
 
-Prices come from operator/provider configuration, never product constants. Suspension still
-uses memory; stopped sandboxes still use local disk; resting copies use store space and transfer
-requests. XFS reflink shares unchanged blocks; other filesystems make a full copy.
+Each depth still costs something: a suspended sandbox holds memory, a stopped one holds local
+disk, and a resting copy uses object-store space and transfer requests. Prices come from the
+operator's or provider's configuration, never from constants in the product. On XFS, reflink
+shares unchanged blocks; other filesystems make a full copy.
 
 ## Isolation tiers
 
@@ -49,19 +57,22 @@ requests. XFS reflink shares unchanged blocks; other filesystems make a full cop
   limits and API mapping are in [agentos.md](../integrations/agentos.md).
 - **VM** boots each sandbox in a Firecracker virtual machine with its own kernel. A node announces
   it only where KVM works for `hermitboxd`'s ordinary user and a signed installation supplies its
-  bundle; a root node serves it only through the separate VM worker service ([vm.md](../guides/virtual-machines.md)).
+  bundle; a root node serves it only through the separate VM worker service ([virtual machines](../guides/virtual-machines.md)).
 
-[tiers.md](tiers.md) compares the tiers. Placement enforces the requested isolation tier. A
-sandbox request cannot loosen host policy. Workload ports are private; only configured
-control/edge sources can dial them.
+[tiers.md](tiers.md) compares the tiers. Placement gives a sandbox the isolation tier it asked
+for, and no request can loosen host policy. Workload ports are private: only the configured
+control and edge sources can dial them.
 
 ## Epochs and failures
 
-An epoch names one placement. Every mutating node request carries `blocklyd-epoch`; older handles
-cannot affect a newer copy. Moves fence and retire the old copy, and the edge closes connections
-from older epochs. The control execution lease permits autonomous restart only while current;
-its expiry does not stop an already running sandbox. Operator-confirmed loss remains necessary
-for failover when the optional store lease is off.
+An epoch names one placement of a sandbox, and it keeps an old copy from acting after a move.
+Every mutating node request carries its epoch in `blocklyd-epoch`, so an older handle can't change
+a newer copy. A move fences and retires the old copy, and the edge closes connections from older
+epochs. Control's execution lease allows a restart without an operator only while it is current;
+when it expires, a sandbox that is already running keeps running. With the optional store lease
+off, failover still needs an operator to confirm the host is lost.
+
+What happens when a part fails:
 
 | Failure | Hermitbox behavior | Caller sees |
 | --- | --- | --- |
@@ -77,10 +88,12 @@ for failover when the optional store lease is off.
 | Edge dies | Sessions age out; other edges continue | Connections through that edge close |
 | TTL expires | Access refuses immediately; upkeep deletes | gone |
 
-The node protocol keeps its original v1 wire/on-disk names. Rust generates node OpenAPI;
-Zod generates public and edge contracts; clients and documentation are checked for drift.
+The node protocol keeps its original v1 names on the wire and on disk. Rust types generate the
+node's OpenAPI document, Zod generates the public and edge contracts, and checks catch clients and
+documentation that drift from them.
 
-Control's durable create identity survives retries, while uncertain execs are never replayed
-blindly. Secrets are excluded from views/events and node digests, and API keys are hash-only.
-See [protocol.md](protocol.md) for exact node semantics, [operations.md](../guides/operate.md) for
-recovery and [edge.md](edge.md) for measured client wait bounds.
+A create keeps a durable identity in control across retries, and an exec with an uncertain outcome
+is never replayed blindly. Secrets stay out of views, events and node digests, and API keys are
+stored only as hashes. [protocol.md](protocol.md) has the exact node semantics,
+[operate](../guides/operate.md) covers recovery, and [edge.md](edge.md) has the measured client
+wait bounds.
