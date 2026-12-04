@@ -22,6 +22,8 @@ class FakeCacheServer:
     def __init__(self):
         self.chunks: dict[str, bytes] = {}
         self.manifests: dict[str, bytes] = {}
+        self.truncate_once: set[str] = set()
+        self.get_counts: dict[str, int] = {}
         outer = self
 
         class Handler(http.server.BaseHTTPRequestHandler):
@@ -40,7 +42,18 @@ class FakeCacheServer:
             def do_GET(self):
                 if self.path.startswith('/builds/chunks/'):
                     digest = self.path.removeprefix('/builds/chunks/')
+                    outer.get_counts[digest] = outer.get_counts.get(digest, 0) + 1
                     data = outer.chunks.get(digest)
+                    if data is not None and digest in outer.truncate_once:
+                        outer.truncate_once.remove(digest)
+                        self.close_connection = True
+                        self.send_response(200)
+                        self.send_header('Content-Length', str(len(data)))
+                        self.send_header('Connection', 'close')
+                        self.end_headers()
+                        self.wfile.write(data[: len(data) // 2])
+                        self.wfile.flush()
+                        return
                 elif self.path.startswith('/builds/manifests/'):
                     key = self.path.removeprefix('/builds/manifests/')
                     data = outer.manifests.get(key)
@@ -653,6 +666,37 @@ class BuildArtifactCacheTest(unittest.TestCase):
                 mod.file_sha256(vm_extracted / 'notices/source-distribution.json'),
             )
             self.assertEqual(result['manifest_sha256'], mod.file_sha256(vm_extracted / 'manifest.json'))
+
+    def test_download_chunk_retries_truncated_stream_and_refuses_corrupt_digest(self):
+        cache = FakeCacheServer()
+        orig_sleep = mod.time.sleep
+        mod.time.sleep = lambda _seconds: None
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                payload = b'hermitbox-chunk-' * 4096
+                digest = hashlib.sha256(payload).hexdigest()
+                cache.chunks[digest] = payload
+                cache.truncate_once.add(digest)
+
+                dest = root / f'{digest}.bin'
+                mod.download_chunk(cache.base, digest, len(payload), dest)
+                self.assertEqual(cache.get_counts[digest], 2)
+                self.assertEqual(dest.read_bytes(), payload)
+
+                corrupt = bytearray(payload)
+                corrupt[0] ^= 0xFF
+                wrong_expected = hashlib.sha256(payload).hexdigest()
+                cache.chunks[wrong_expected] = bytes(corrupt)
+                cache.get_counts[wrong_expected] = 0
+                bad_dest = root / 'bad.bin'
+                with self.assertRaises(ValueError):
+                    mod.download_chunk(cache.base, wrong_expected, len(payload), bad_dest)
+                self.assertEqual(cache.get_counts[wrong_expected], 1)
+                self.assertFalse(bad_dest.exists())
+        finally:
+            mod.time.sleep = orig_sleep
+            cache.close()
 
 
 if __name__ == '__main__':
