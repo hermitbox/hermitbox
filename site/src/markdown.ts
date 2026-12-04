@@ -2,8 +2,8 @@
 /** The Markdown pages in the design system's docs parts, at build time: every code block in a
  * code frame (`.hb-frame`, a title strip and a copy button, a coral `$` before each shell command),
  * every table a data sheet (`.hb-dtable`), `:::note` and its kind as `.hb-aside` with a mono
- * label, and each heading's anchor as the margin `#`. Not for the canonical Markdown, which stays as
- * written, and not for anything the pages say. */
+ * label, long inline code marked `long`, and each heading's anchor as the margin `#`. Not for the
+ * canonical Markdown, which stays as written, and not for anything the pages say. */
 import type { AstroUserConfig } from 'astro'
 import Slugger from 'github-slugger'
 import { asideIcon, icon, iconNode } from './art.ts'
@@ -156,6 +156,30 @@ const tables = {
   },
 }
 
+/** Inline code longer than a 320px phone's line holds whole (`long`): the stylesheet lets it wrap
+ * at its spaces, where shorter code keeps the design system's single line. A code block's `code`
+ * holds highlighted spans, not one run of text, so it is left as it is. */
+const LONG_CODE = 24
+const inlineCode = {
+  name: 'hermitbox-inline-code',
+  element: {
+    filter: ['code'],
+    visit(node: Node) {
+      const [only, ...rest] = node.children ?? []
+      const value = only?.type === 'text' ? (only.value ?? '') : ''
+      if (rest.length > 0 || value.includes('\n')) return
+      if (value.length <= LONG_CODE) return
+      return {
+        ...node,
+        properties: {
+          ...node.properties,
+          class: [...classes(node), 'long'].join(' '),
+        },
+      }
+    },
+  },
+}
+
 const variants = ['note', 'tip', 'caution', 'danger'] as const
 type Directive = {
   name: string
@@ -230,7 +254,7 @@ const anchors = () => {
 }
 
 export const mdastPlugins = [asides]
-export const hastPlugins = [tables, anchors]
+export const hastPlugins = [tables, inlineCode, anchors]
 
 /** Code's colours: the design system's four syntax tokens (`--code-keyword`, `--code-string`,
  * `--code-fn`, `--code-comment`) on `--code-bg`, the same deep water in both themes. A shell

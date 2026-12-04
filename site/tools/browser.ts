@@ -644,6 +644,71 @@ async function checkPhoneAndResize(browser: Browser, origin: string) {
   }
 }
 
+/** Every built page fits a 320px phone and a 768px tablet with no sideways scroll, and at 1280px no
+ * title leaves its last word alone on a line. */
+async function checkEveryPageFits(browser: Browser, origin: string) {
+  const root = join(site, 'dist', base)
+  const routes = readdirSync(root, { recursive: true, encoding: 'utf8' })
+    .filter((file) => file.endsWith('index.html'))
+    .map((file) => file.replace(/index\.html$/, ''))
+    .sort()
+  const failures: string[] = []
+  for (const width of [320, 768, 1280]) {
+    const context = await browser.newContext({
+      viewport: { width, height: 900 },
+    })
+    const page = await context.newPage()
+    try {
+      for (const route of routes) {
+        await page.goto(`${origin}${base}${route}`, { waitUntil: 'load' })
+        await page.evaluate(() => document.fonts.ready)
+        const fit = await page.evaluate(() => {
+          // The last word's line against the line of the word before it.
+          const title = document.querySelector('h1')
+          const walker = document.createTreeWalker(
+            title ?? document.body,
+            NodeFilter.SHOW_TEXT,
+          )
+          const words: Array<{ node: Node; start: number; end: number }> = []
+          for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+            for (const match of (node.textContent ?? '').matchAll(/\S+/g)) {
+              const start = match.index ?? 0
+              words.push({ node, start, end: start + match[0].length })
+            }
+          }
+          const top = (word: (typeof words)[number] | undefined) => {
+            if (!word) return 0
+            const range = document.createRange()
+            range.setStart(word.node, word.start)
+            range.setEnd(word.node, word.end)
+            return Math.round(range.getBoundingClientRect().top)
+          }
+          const lone =
+            title !== null &&
+            words.length > 2 &&
+            top(words.at(-1)) > top(words.at(-2))
+          return {
+            scrollWidth: document.documentElement.scrollWidth,
+            innerWidth: window.innerWidth,
+            lone: lone ? (title?.textContent ?? '').trim() : '',
+          }
+        })
+        if (fit.scrollWidth > fit.innerWidth) {
+          failures.push(
+            `${route || '/'} at ${width}px scrolls sideways (${fit.scrollWidth}px)`,
+          )
+        }
+        if (width === 1280 && fit.lone) {
+          failures.push(`${route || '/'}: title "${fit.lone}" ends on one word`)
+        }
+      }
+    } finally {
+      await context.close()
+    }
+  }
+  assert(failures.length === 0, failures.join('; '))
+}
+
 async function main() {
   const executablePath = findChrome()
   const server = startStaticServer(join(site, 'dist'))
@@ -673,8 +738,9 @@ async function main() {
     await checkShortPageTallViewport(browser, server.origin)
     await checkClientRouterSwap(browser, server.origin)
     await checkPhoneAndResize(browser, server.origin)
+    await checkEveryPageFits(browser, server.origin)
     console.log(
-      'Site browser check: depth gauge, scroll-spy, links, markdown, keyboard, client swaps and phone layout pass',
+      'Site browser check: depth gauge, scroll-spy, links, markdown, keyboard, client swaps, phone layout and every page at three widths pass',
     )
   } finally {
     await browser?.close()
