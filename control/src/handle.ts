@@ -28,7 +28,7 @@ const Ref = z.object({
   edgeHost: z.string().nullable(),
   controlHost: z.string().nullable(),
   /** Port name → host port on the node. */
-  ports: z.record(z.string(), z.number().int()),
+  ports: z.record(z.string(), z.number().int().min(1).max(65535)),
 })
 export type FleetRef = z.infer<typeof Ref>
 
