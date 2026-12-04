@@ -188,10 +188,11 @@ too, the release included.
   `scripts/main-push-concurrency.py` (with `actions: write` scoped to `nightly.yml` and `changes`
   alone) right after checkout and before `changed-suites`: commits raising `Cargo.toml`'s version
   bypass the queue immediately (`release-<sha>` / L-070), superseded attempt-1 non-release pushes
-  self-cancel, older pending/queued attempt-1 non-release runs are cancelled so only the newest
-  push waits, and active runs already past `changes` finish uninterrupted while the waiting push
-  pauses before narrowing against `last green`. Schedule, dispatches and `Nightly` keep distinct
-  literal-prefix groups apart from pushes.
+  self-cancel, older queued attempt-1 non-release runs with zero started jobs are cancelled so
+  only the newest push waits, and in-progress runs wait so gate runs self-cancel cooperatively and
+  runs past `changes` finish uninterrupted while the waiting push pauses before narrowing against
+  `last green`. Schedule, dispatches and `Nightly` keep distinct literal-prefix groups apart from
+  pushes.
 - **Caches live on Cloudflare R2 and GHCR, off GitHub's 10 GB cache**: Rust jobs compile through
   `sccache` (`.github/actions/rust-build-cache`) over WebDAV at `https://cache.hbx.sh/sccache/hermitbox`,
   while CI Acceptance, Any host, and Release share content-addressed `process-tools`,

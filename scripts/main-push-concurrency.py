@@ -19,11 +19,10 @@ import time
 
 
 SHA40 = re.compile(r'^[0-9a-f]{40}$')
-ACTIVE_STATUSES = {'queued', 'in_progress', 'waiting', 'pending', 'requested'}
+QUEUED_STATUSES = {'queued', 'waiting', 'pending', 'requested'}
+ACTIVE_STATUSES = QUEUED_STATUSES | {'in_progress'}
 VERSION_RE = re.compile(r'^version\s*=\s*"([^"]+)"', re.MULTILINE)
 REPOSITORY = Path(__file__).resolve().parent.parent
-CHANGES_JOB_NAMES = {'Find what changed', 'Check release commit'}
-NON_DOWNSTREAM_JOB_NAMES = CHANGES_JOB_NAMES | {'Commit subjects'}
 
 
 def _git_show(ref_spec: str, repo_dir: Path = REPOSITORY) -> str | None:
@@ -65,17 +64,9 @@ def is_strict_ancestor(ancestor: str, descendant: str, repo_dir: Path = REPOSITO
     return res.returncode == 0
 
 
-def jobs_executing_downstream(jobs: list[dict]) -> bool:
-    """Return True once changes succeeded or any non-gate downstream job has started."""
-    for job in jobs:
-        name = job.get('name') or ''
-        status = job.get('status') or ''
-        conclusion = job.get('conclusion') or ''
-        if name in CHANGES_JOB_NAMES and status == 'completed' and conclusion == 'success':
-            return True
-        if name not in NON_DOWNSTREAM_JOB_NAMES and status in ('in_progress', 'completed'):
-            return True
-    return False
+def jobs_have_started(jobs: list[dict]) -> bool:
+    """Return True if any job in the run has started or already completed."""
+    return any((job.get('status') or '') in ('in_progress', 'completed') for job in jobs)
 
 
 def _same_workflow_main_push(run: dict, repository: str, workflow_path: str, current_run_id: int) -> bool:
@@ -104,17 +95,17 @@ def decide_actions(
     version_raised: bool,
     ancestor_check,
     release_check,
-    downstream_started_check,
     check_main_head: bool = True,
 ) -> tuple[bool, list[int], list[int]]:
-    """Decide whether current run is superseded, which pending runs to cancel, and which active runs to wait on.
+    """Decide whether current run is superseded, which queued runs to cancel, and which in-progress runs to wait on.
 
     Returns `(self_superseded, run_ids_to_cancel, run_ids_to_wait)`.
     Release commits bypass queueing completely. Non-release runs self-cancel when
     `main_head` (unless `check_main_head=False`) or another push-main run is a strict
     descendant of `current_sha`. Strictly older non-release attempt-1 runs that are
-    still queued/in `changes` are cancelled (keeping only the newest push waiting),
-    while runs already executing downstream jobs are waited on instead of cancelled.
+    still queued are candidates for cancellation (re-verified for zero started jobs before
+    cancelling), while all in-progress older non-release runs wait so gate runs self-cancel
+    cooperatively and downstream runs finish uninterrupted.
     """
     if version_raised:
         return (False, [], [])
@@ -138,7 +129,8 @@ def decide_actions(
     to_cancel: list[int] = []
     to_wait: list[int] = []
     for run in matching:
-        if run.get('status') not in ACTIVE_STATUSES:
+        status = run.get('status') or ''
+        if status not in ACTIVE_STATUSES:
             continue
         head_sha = run.get('head_sha') or ''
         if head_sha == current_sha:
@@ -148,10 +140,10 @@ def decide_actions(
         if not ancestor_check(head_sha, current_sha) or release_check(head_sha):
             continue
         run_id = int(run['id'])
-        if downstream_started_check(run_id):
-            to_wait.append(run_id)
-        else:
+        if status in QUEUED_STATUSES:
             to_cancel.append(run_id)
+        else:
+            to_wait.append(run_id)
     return (False, sorted(to_cancel), sorted(to_wait))
 
 
@@ -234,8 +226,30 @@ def fetch_push_runs(repository: str, workflow_file: str) -> list[dict]:
     return payload.get('workflow_runs') or []
 
 
-def is_run_executing_downstream(repository: str, run_id: int) -> bool:
-    res = subprocess.run(
+def run_cancellation_state(repository: str, run_id: int) -> str:
+    """Return 'queued' only while run is queued/pending attempt-1 with zero started jobs."""
+    run_res = subprocess.run(
+        ['gh', 'api', '--method', 'GET', f'repos/{repository}/actions/runs/{run_id}'],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    if run_res.returncode != 0:
+        print(f'Warning: failed to inspect run {run_id}: {run_res.stderr.strip()}', file=sys.stderr)
+        return 'in_progress'
+    try:
+        run_payload = json.loads(run_res.stdout)
+    except json.JSONDecodeError:
+        print(f'Warning: invalid run payload for run {run_id}', file=sys.stderr)
+        return 'in_progress'
+
+    status = run_payload.get('status') or ''
+    if status == 'completed':
+        return 'completed'
+    if status not in QUEUED_STATUSES or int(run_payload.get('run_attempt') or 1) != 1:
+        return 'in_progress'
+
+    jobs_res = subprocess.run(
         [
             'gh',
             'api',
@@ -249,15 +263,43 @@ def is_run_executing_downstream(repository: str, run_id: int) -> bool:
         stderr=subprocess.PIPE,
         text=True,
     )
-    if res.returncode != 0:
-        print(f'Warning: failed to list jobs for run {run_id}: {res.stderr.strip()}', file=sys.stderr)
-        return True
+    if jobs_res.returncode != 0:
+        print(f'Warning: failed to list jobs for run {run_id}: {jobs_res.stderr.strip()}', file=sys.stderr)
+        return 'in_progress'
     try:
-        payload = json.loads(res.stdout)
+        jobs_payload = json.loads(jobs_res.stdout)
     except json.JSONDecodeError:
         print(f'Warning: invalid jobs payload for run {run_id}', file=sys.stderr)
-        return True
-    return jobs_executing_downstream(payload.get('jobs') or [])
+        return 'in_progress'
+    jobs = jobs_payload.get('jobs') or []
+    if int(jobs_payload.get('total_count') or 0) > len(jobs) or jobs_have_started(jobs):
+        return 'in_progress'
+    return 'queued'
+
+
+def cancel_queued_runs(
+    run_ids: list[int],
+    *,
+    inspect_state,
+    cancel_fn,
+    finished_fn,
+    workflow: str,
+) -> list[int]:
+    """Cancel only still-queued runs; return any IDs that started and must be waited on instead."""
+    started_to_wait: list[int] = []
+    for old_id in run_ids:
+        state = inspect_state(old_id)
+        if state == 'queued':
+            print(f'Cancelling older pending main run {old_id} in {workflow}.', flush=True)
+            if not cancel_fn(old_id) and not finished_fn(old_id):
+                started_to_wait.append(old_id)
+        elif state == 'in_progress':
+            print(
+                f'Older main run {old_id} in {workflow} started before cancellation; waiting instead.',
+                flush=True,
+            )
+            started_to_wait.append(old_id)
+    return started_to_wait
 
 
 def run_is_finished(repository: str, run_id: int) -> bool:
@@ -337,7 +379,6 @@ def main() -> int:
             version_raised=False,
             ancestor_check=is_strict_ancestor,
             release_check=version_raised_at,
-            downstream_started_check=lambda rid: is_run_executing_downstream(args.repository, rid),
             check_main_head=not args.no_check_main_head,
         )
 
@@ -362,20 +403,25 @@ def main() -> int:
                 time.sleep(2.0)
             return 0 if run_is_finished(args.repository, args.run_id) else 1
 
-        for old_id in to_cancel:
-            print(f'Cancelling older pending main run {old_id} in {args.workflow}.', flush=True)
-            cancel_run(args.repository, old_id)
+        extra_wait = cancel_queued_runs(
+            to_cancel,
+            inspect_state=lambda rid: run_cancellation_state(args.repository, rid),
+            cancel_fn=lambda rid: cancel_run(args.repository, rid),
+            finished_fn=lambda rid: run_is_finished(args.repository, rid),
+            workflow=args.workflow,
+        )
+        wait_ids = sorted(set(to_wait) | set(extra_wait))
 
-        if not to_wait:
+        if not wait_ids:
             _write_output(args.github_output, False)
             return 0
 
         if time.monotonic() >= deadline:
-            print(f'Timed out waiting on active main runs {to_wait} in {args.workflow}; proceeding.', flush=True)
+            print(f'Timed out waiting on active main runs {wait_ids} in {args.workflow}; proceeding.', flush=True)
             _write_output(args.github_output, False)
             return 0
 
-        print(f'Waiting for active older main run(s) {to_wait} in {args.workflow} to finish...', flush=True)
+        print(f'Waiting for active older main run(s) {wait_ids} in {args.workflow} to finish...', flush=True)
         time.sleep(args.poll_interval)
 
 

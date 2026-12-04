@@ -69,19 +69,20 @@ class MainPushConcurrencyTests(unittest.TestCase):
         ]
         # Older c3 finishing late sees main_head=c4 -> self-cancels and never touches c4 or others.
         superseded, cancel_from_c3, wait_from_c3 = MOD.decide_actions(
-            runs, REPO, WF, 103, c3, c4, False, ancestor, lambda _: False, lambda rid: rid == 101
+            runs, REPO, WF, 103, c3, c4, False, ancestor, lambda _: False
         )
         self.assertTrue(superseded)
         self.assertEqual(cancel_from_c3, [])
         self.assertEqual(wait_from_c3, [])
 
-        # Newest c4 waits for active downstream run 101 instead of cancelling it, while cancelling pending 102 and 103.
+        # Newest c4 waits for in_progress runs 101 (downstream) and 103 (self-cancels cooperatively at gate),
+        # while cancelling only queued pending run 102.
         superseded_4, cancel_from_c4, wait_from_c4 = MOD.decide_actions(
-            runs, REPO, WF, 104, c4, c4, False, ancestor, lambda _: False, lambda rid: rid == 101
+            runs, REPO, WF, 104, c4, c4, False, ancestor, lambda _: False
         )
         self.assertFalse(superseded_4)
-        self.assertEqual(cancel_from_c4, [102, 103])
-        self.assertEqual(wait_from_c4, [101])
+        self.assertEqual(cancel_from_c4, [102])
+        self.assertEqual(wait_from_c4, [101, 103])
 
     def test_stale_main_head_reading_older_commit_never_cancels_newer_commit(self) -> None:
         older, newer = sha('a'), sha('b')
@@ -93,7 +94,7 @@ class MainPushConcurrencyTests(unittest.TestCase):
         ]
         # Even if main_head temporarily read stale `older`, `newer` is NOT an ancestor of `older`.
         superseded, to_cancel, to_wait = MOD.decide_actions(
-            runs, REPO, WF, 501, newer, older, False, ancestor, lambda _: False, lambda _: False
+            runs, REPO, WF, 501, newer, older, False, ancestor, lambda _: False
         )
         self.assertFalse(superseded)
         self.assertEqual(to_cancel, [500])
@@ -108,7 +109,7 @@ class MainPushConcurrencyTests(unittest.TestCase):
             make_run(500, newer, status='in_progress'),
         ]
         superseded, to_cancel, to_wait = MOD.decide_actions(
-            runs, REPO, WF, 500, newer, None, False, ancestor, lambda _: False, lambda _: False
+            runs, REPO, WF, 500, newer, None, False, ancestor, lambda _: False
         )
         self.assertFalse(superseded)
         self.assertEqual(to_cancel, [999])
@@ -116,7 +117,7 @@ class MainPushConcurrencyTests(unittest.TestCase):
 
         # Even if main_head lookup failed (None), older run 999 sees descendant 500 in same workflow and self-cancels.
         superseded_old, cancel_old, wait_old = MOD.decide_actions(
-            runs, REPO, WF, 999, older, None, False, ancestor, lambda _: False, lambda _: False
+            runs, REPO, WF, 999, older, None, False, ancestor, lambda _: False
         )
         self.assertTrue(superseded_old)
         self.assertEqual(cancel_old, [])
@@ -131,7 +132,7 @@ class MainPushConcurrencyTests(unittest.TestCase):
             make_run(201, newer, status='in_progress', run_attempt=1),
         ]
         superseded, to_cancel, to_wait = MOD.decide_actions(
-            runs, REPO, WF, 201, newer, newer, False, ancestor, lambda _: False, lambda _: False
+            runs, REPO, WF, 201, newer, newer, False, ancestor, lambda _: False
         )
         self.assertFalse(superseded)
         self.assertEqual(to_cancel, [])
@@ -155,15 +156,18 @@ class MainPushConcurrencyTests(unittest.TestCase):
             False,
             ancestor,
             lambda _: False,
-            lambda _: False,
             check_main_head=False,
         )
         self.assertFalse(superseded_1)
         self.assertEqual(cancel_1, [])
         self.assertEqual(wait_1, [])
 
-        # Once a newer commit (`newer_rust`) actually triggers CodeQL, `rust_change` IS superseded.
-        runs_with_newer_cql = runs_without_newer_cql + [make_run(20, newer_rust, path=cql)]
+        # Once a newer commit (`newer_rust`) triggers CodeQL, `in_progress` older run 10 self-cancels
+        # cooperatively while newer run 20 waits instead of remotely cancelling it; queued run 11 cancels.
+        runs_with_newer_cql = runs_without_newer_cql + [
+            make_run(11, rust_change, status='queued', path=cql),
+            make_run(20, newer_rust, path=cql),
+        ]
         superseded_2, cancel_2, wait_2 = MOD.decide_actions(
             runs_with_newer_cql,
             REPO,
@@ -173,7 +177,6 @@ class MainPushConcurrencyTests(unittest.TestCase):
             newer_rust,
             False,
             ancestor,
-            lambda _: False,
             lambda _: False,
             check_main_head=False,
         )
@@ -191,12 +194,11 @@ class MainPushConcurrencyTests(unittest.TestCase):
             False,
             ancestor,
             lambda _: False,
-            lambda _: False,
             check_main_head=False,
         )
         self.assertFalse(superseded_3)
-        self.assertEqual(cancel_3, [10])
-        self.assertEqual(wait_3, [])
+        self.assertEqual(cancel_3, [11])
+        self.assertEqual(wait_3, [10])
 
     def test_release_commits_bypass_queue_and_are_never_cancelled_or_self_superseded(self) -> None:
         older, rel, after = sha('1'), sha('2'), sha('3')
@@ -210,7 +212,7 @@ class MainPushConcurrencyTests(unittest.TestCase):
         ]
         # Commit after release skips release commit 20 when cancelling/waiting older ancestors.
         superseded_after, cancel_after, wait_after = MOD.decide_actions(
-            runs, REPO, WF, 30, after, after, False, ancestor, is_rel, lambda _: True
+            runs, REPO, WF, 30, after, after, False, ancestor, is_rel
         )
         self.assertFalse(superseded_after)
         self.assertEqual(cancel_after, [])
@@ -218,7 +220,7 @@ class MainPushConcurrencyTests(unittest.TestCase):
 
         # Release commit itself bypasses queue completely (neither waits nor self-cancels).
         superseded_rel, cancel_rel, wait_rel = MOD.decide_actions(
-            runs, REPO, WF, 20, rel, after, True, ancestor, is_rel, lambda _: True
+            runs, REPO, WF, 20, rel, after, True, ancestor, is_rel
         )
         self.assertFalse(superseded_rel)
         self.assertEqual(cancel_rel, [])
@@ -238,36 +240,36 @@ class MainPushConcurrencyTests(unittest.TestCase):
             make_run(7, old, status='waiting'),
         ]
         superseded, to_cancel, to_wait = MOD.decide_actions(
-            runs, REPO, WF, 99, cur, cur, False, ancestor, lambda _: False, lambda _: False
+            runs, REPO, WF, 99, cur, cur, False, ancestor, lambda _: False
         )
         self.assertFalse(superseded)
         self.assertEqual(to_cancel, [7])
         self.assertEqual(to_wait, [])
 
-    def test_jobs_executing_downstream_distinguishes_waiting_gate_from_active_work(self) -> None:
-        self.assertFalse(MOD.jobs_executing_downstream([]))
-        self.assertFalse(
-            MOD.jobs_executing_downstream([
-                {'name': 'Commit subjects', 'status': 'completed', 'conclusion': 'success'},
-                {'name': 'Find what changed', 'status': 'in_progress', 'conclusion': None},
-                {'name': 'Format, lint, tests and structure', 'status': 'queued', 'conclusion': None},
-            ])
+    def test_jobs_have_started_and_cancel_queued_runs_guard(self) -> None:
+        self.assertFalse(MOD.jobs_have_started([]))
+        self.assertFalse(MOD.jobs_have_started([{'name': 'Find what changed', 'status': 'queued'}]))
+        self.assertTrue(MOD.jobs_have_started([{'name': 'Find what changed', 'status': 'in_progress'}]))
+        self.assertTrue(MOD.jobs_have_started([{'name': 'Find what changed', 'status': 'completed'}]))
+
+        cancelled: list[int] = []
+        states = {1: 'queued', 2: 'in_progress', 3: 'completed', 4: 'queued', 5: 'queued'}
+        cancel_results = {1: True, 4: False, 5: False}
+        finished_results = {4: False, 5: True}
+
+        def fake_cancel(rid: int) -> bool:
+            cancelled.append(rid)
+            return cancel_results[rid]
+
+        wait_ids = MOD.cancel_queued_runs(
+            [1, 2, 3, 4, 5],
+            inspect_state=lambda rid: states[rid],
+            cancel_fn=fake_cancel,
+            finished_fn=lambda rid: finished_results[rid],
+            workflow='ci.yml',
         )
-        self.assertTrue(
-            MOD.jobs_executing_downstream([
-                {'name': 'Find what changed', 'status': 'completed', 'conclusion': 'success'},
-            ])
-        )
-        self.assertTrue(
-            MOD.jobs_executing_downstream([
-                {'name': 'Check release commit', 'status': 'completed', 'conclusion': 'success'},
-            ])
-        )
-        self.assertTrue(
-            MOD.jobs_executing_downstream([
-                {'name': 'Format, lint, tests and structure', 'status': 'in_progress', 'conclusion': None},
-            ])
-        )
+        self.assertEqual(cancelled, [1, 4, 5])
+        self.assertEqual(wait_ids, [2, 4])
 
     def test_real_git_ancestry_and_cargo_version_check(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
