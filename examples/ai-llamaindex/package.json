@@ -6,6 +6,6 @@
     "hermitbox": "workspace:*",
     "@llamaindex/core": "0.6.22",
     "@llamaindex/workflow": "1.1.24",
-    "zod": "4.4.3"
+    "zod": "4.6.7"
   }
 }
