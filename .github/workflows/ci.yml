@@ -37,15 +37,18 @@ on:
 
 # Pull requests cancel stale runs on synchronize and close; worker branches cancel stale proofs;
 # Nightly (`workflow_call`) and dispatches get unique run-scoped groups with literal `ci-` prefix
-# so parallel reusable workflows never collide. Main pushes use per-run workflow groups so `changes`
-# can inspect Cargo.toml vs HEAD^1 (GitHub push payloads omit modified file lists); heavy jobs and
-# ci-acceptance.yml then cancel superseded non-release main runs while release commits never cancel.
+# so parallel reusable workflows never collide. Main pushes share `ci-push-main` with
+# `cancel-in-progress: false` (active runs finish uninterrupted while GitHub keeps only the newest
+# waiting push; release commits and re-runs get their own isolated groups).
 concurrency:
   group: >-
     ci-${{
     github.event_name == 'workflow_call' && format('call-{0}', github.run_id) ||
     github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) ||
-    (github.event_name == 'push' && github.ref == 'refs/heads/main' && format('main-{0}', github.run_id)) ||
+    (github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      (github.run_attempt != '1' && format('rerun-{0}-{1}', github.run_id, github.run_attempt) ||
+      startsWith(github.event.head_commit.message || '', 'Release ') && format('release-{0}', github.sha) ||
+      'push-main')) ||
     (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
       format('dispatch-{0}', github.run_id)) ||
     github.ref }}
@@ -72,11 +75,10 @@ jobs:
     name: Find what changed
     if: github.event_name != 'pull_request' || github.event.action != 'closed'
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
     permissions:
       contents: read
       pull-requests: read
-      actions: write
+      actions: read
     outputs:
       code: ${{ github.event_name != 'pull_request' || steps.filter.outputs.code == 'true' }}
       scope: ${{ steps.suites.outputs.release == 'true' && 'release' || steps.scope.outputs.scope }}
@@ -90,25 +92,12 @@ jobs:
       release: ${{ steps.suites.outputs.release }}
       changed_base: ${{ steps.suites.outputs.changed_base }}
       version_raised: ${{ steps.suites.outputs.version_raised || 'false' }}
-      superseded: ${{ steps.main_concurrency.outputs.superseded || 'false' }}
       full_matrix: ${{ inputs.full_matrix || github.event_name == 'schedule' || github.event_name == 'workflow_call' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0
-      - name: Queue behind active main runs and cancel stale pending runs
-        id: main_concurrency
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.run_attempt == '1'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: >-
-          python3 scripts/main-push-concurrency.py
-          --workflow ci.yml
-          --run-id "$GITHUB_RUN_ID"
-          --sha "$GITHUB_SHA"
-          --repository "$GITHUB_REPOSITORY"
-          --github-output "$GITHUB_OUTPUT"
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         if: github.event_name == 'pull_request'
         id: filter
@@ -176,7 +165,7 @@ jobs:
   test:
     name: Format, lint, tests and structure
     needs: changes
-    if: needs.changes.outputs.superseded != 'true' && needs.changes.outputs.code == 'true' && needs.changes.outputs.scope != 'none'
+    if: needs.changes.outputs.code == 'true' && needs.changes.outputs.scope != 'none'
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -194,7 +183,6 @@ jobs:
           python3 scripts/check-host-image-pull-test.py
           sh scripts/pull-library-image-test.sh
           sh scripts/start-postgres-test.sh
-          python3 scripts/main-push-concurrency-test.py
           python3 scripts/check-release-image-save-test.py
           python3 scripts/check-celld-asset-test.py
           python3 scripts/check-bpf-toolchain-test.py
@@ -356,7 +344,6 @@ jobs:
     name: Host kernel, namespace and Docker tests
     needs: changes
     if: >-
-      needs.changes.outputs.superseded != 'true' &&
       needs.changes.outputs.code == 'true' && needs.changes.outputs.scope != 'none' &&
       needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-24.04
@@ -624,7 +611,6 @@ jobs:
     name: gVisor Docker tests and upgrade
     needs: changes
     if: >-
-      needs.changes.outputs.superseded != 'true' &&
       needs.changes.outputs.code == 'true' && needs.changes.outputs.scope != 'none' &&
       needs.changes.outputs.scope != 'quick' &&
       (needs.changes.outputs.gvisor == 'true' || needs.changes.outputs.full_matrix == 'true')
@@ -665,7 +651,6 @@ jobs:
     name: BPF programs on ${{ matrix.runner }}'s kernel
     needs: changes
     if: >-
-      needs.changes.outputs.superseded != 'true' &&
       needs.changes.outputs.code == 'true' && needs.changes.outputs.scope != 'none' &&
       needs.changes.outputs.rust == 'true'
     runs-on: ${{ matrix.runner }}
@@ -701,7 +686,6 @@ jobs:
     name: Dependency licences and advisories
     needs: changes
     if: >-
-      needs.changes.outputs.superseded != 'true' &&
       needs.changes.outputs.code == 'true' && needs.changes.outputs.scope != 'none' &&
       needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-24.04
@@ -722,7 +706,6 @@ jobs:
     name: Control workspaces
     needs: changes
     if: >-
-      needs.changes.outputs.superseded != 'true' &&
       needs.changes.outputs.code == 'true' && needs.changes.outputs.scope != 'none' &&
       needs.changes.outputs.workspaces == 'true'
     runs-on: ubuntu-24.04
@@ -808,7 +791,6 @@ jobs:
     name: Acceptance
     needs: changes
     if: >-
-      needs.changes.outputs.superseded != 'true' &&
       needs.changes.outputs.code == 'true' && (needs.changes.outputs.scope == 'release' ||
       ((needs.changes.outputs.scope == 'full' || needs.changes.outputs.scope == 'proof') &&
       needs.changes.outputs.acceptance == 'true'))
@@ -895,9 +877,7 @@ jobs:
                 | select($c[$suite] != "true")
                 | "changes: the \($suite) suites were left out of a full-matrix run"),
               (select($release and ($c.release != "true" or $c.workspaces != "true"))
-                | "changes: a release scope without the release and workspaces answers"),
-              (select(($c.superseded // "false") == "true")
-                | "changes: superseded by newer main push")
+                | "changes: a release scope without the release and workspaces answers")
           ')
           if [ -n "$problems" ]; then
             printf '%s\n' "$problems" >&2

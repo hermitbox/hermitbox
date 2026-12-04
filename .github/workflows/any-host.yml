@@ -33,13 +33,17 @@ on:
 
 # On a worker branch only its newest commit needs proving: its push cancels an older proof.
 # Uses a literal `any-host-` prefix so parallel Nightly (`workflow_call`) workflows never collide
-# on `github.workflow`. Main pushes keep per-run workflow groups so `changes` inspects Cargo.toml
-# vs HEAD^1 before job-level concurrency cancels superseded non-release runs.
+# on `github.workflow`. Main pushes share `any-host-push-main` with `cancel-in-progress: false`
+# (active runs finish uninterrupted while GitHub keeps only the newest waiting push; release commits
+# and re-runs get their own isolated groups).
 concurrency:
   group: >-
     any-host-${{
     github.event_name == 'workflow_call' && format('call-{0}', github.run_id) ||
-    (github.event_name == 'push' && github.ref == 'refs/heads/main' && format('main-{0}', github.run_id)) ||
+    (github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      (github.run_attempt != '1' && format('rerun-{0}-{1}', github.run_id, github.run_attempt) ||
+      startsWith(github.event.head_commit.message || '', 'Release ') && format('release-{0}', github.sha) ||
+      'push-main')) ||
     (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
       format('dispatch-{0}', github.run_id)) ||
     github.ref }}
@@ -68,17 +72,12 @@ jobs:
     name: Find what changed
     if: github.event_name != 'push' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    permissions:
-      contents: read
-      actions: write
     outputs:
       hosts: ${{ steps.suites.outputs.hosts || 'true' }}
       hosts_full_distros: ${{ steps.suites.outputs.hosts_full_distros || 'true' }}
       vm: ${{ steps.suites.outputs.vm || 'true' }}
       release: ${{ steps.suites.outputs.release || 'false' }}
       version_raised: ${{ steps.suites.outputs.version_raised || 'false' }}
-      superseded: ${{ steps.main_concurrency.outputs.superseded || 'false' }}
       changed_base: ${{ steps.suites.outputs.changed_base || '' }}
       agent_changed: ${{ steps.agent.outputs.changed || 'true' }}
       full_matrix: ${{ inputs.full_matrix || github.event_name == 'schedule' || github.event_name == 'workflow_call' }}
@@ -106,18 +105,6 @@ jobs:
           persist-credentials: false
           # The suites step compares the branch with main's history, or main with its last green run.
           fetch-depth: 0
-      - name: Queue behind active main runs and cancel stale pending runs
-        id: main_concurrency
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.run_attempt == '1'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: >-
-          python3 scripts/main-push-concurrency.py
-          --workflow any-host.yml
-          --run-id "$GITHUB_RUN_ID"
-          --sha "$GITHUB_SHA"
-          --repository "$GITHUB_REPOSITORY"
-          --github-output "$GITHUB_OUTPUT"
       - name: Which suites the files the branch changed reach
         id: suites
         if: steps.scope.outputs.proof == 'true' || steps.scope.outputs.main == 'true'
@@ -160,8 +147,7 @@ jobs:
     name: Relocatable upstream process tools
     needs: changes
     if: >-
-      !cancelled() && needs.changes.outputs.superseded != 'true' &&
-      (github.event_name != 'push' || github.ref == 'refs/heads/main') &&
+      !cancelled() && (github.event_name != 'push' || github.ref == 'refs/heads/main') &&
       (needs.changes.outputs.hosts == 'true' || needs.changes.outputs.release == 'true')
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -502,8 +488,7 @@ jobs:
     name: Package VM release artifacts
     needs: changes
     if: >-
-      !cancelled() && needs.changes.outputs.superseded != 'true' &&
-      (github.event_name != 'push' || github.ref == 'refs/heads/main') &&
+      !cancelled() && (github.event_name != 'push' || github.ref == 'refs/heads/main') &&
       ((needs.changes.outputs.hosts == 'true' && (needs.changes.outputs.vm == 'true' || needs.changes.outputs.full_matrix == 'true')) ||
       needs.changes.outputs.release == 'true')
     runs-on: ubuntu-24.04
@@ -1867,8 +1852,7 @@ jobs:
     name: arm64 one command and tier report
     needs: changes
     if: >-
-      !cancelled() && needs.changes.outputs.superseded != 'true' &&
-      (github.event_name != 'push' || github.ref == 'refs/heads/main') &&
+      !cancelled() && (github.event_name != 'push' || github.ref == 'refs/heads/main') &&
       needs.changes.outputs.hosts == 'true'
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 60

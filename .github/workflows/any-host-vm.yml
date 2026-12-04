@@ -40,7 +40,10 @@ concurrency:
     any-host-vm-${{
     github.event_name == 'workflow_call' && format('call-{0}', github.run_id) ||
     github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) ||
-    (github.event_name == 'push' && github.ref == 'refs/heads/main' && format('main-{0}', github.run_id)) ||
+    (github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      (github.run_attempt != '1' && format('rerun-{0}-{1}', github.run_id, github.run_attempt) ||
+      startsWith(github.event.head_commit.message || '', 'Release ') && format('release-{0}', github.sha) ||
+      'push-main')) ||
     (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
       format('dispatch-{0}', github.run_id)) ||
     github.ref }}
@@ -70,15 +73,13 @@ jobs:
       (github.event_name != 'push' || github.ref == 'refs/heads/main') &&
       (github.event_name != 'pull_request' || github.event.action != 'closed')
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
     permissions:
       contents: read
       pull-requests: read
-      actions: write
+      actions: read
     outputs:
       vm: ${{ steps.filter.outputs.vm || steps.suites.outputs.vm || 'true' }}
       version_raised: ${{ steps.suites.outputs.version_raised || 'false' }}
-      superseded: ${{ steps.main_concurrency.outputs.superseded || 'false' }}
       full_matrix: ${{ inputs.full_matrix || github.event_name == 'schedule' || github.event_name == 'workflow_call' }}
       spike_samples: ${{ (inputs.full_matrix || inputs.measure_hermitbox || github.event_name == 'schedule' || github.event_name == 'workflow_call') && '30' || '1' }}
     steps:
@@ -104,18 +105,6 @@ jobs:
           persist-credentials: false
           # The suites step compares the branch with main's history, or main with its last green run.
           fetch-depth: 0
-      - name: Queue behind active main runs and cancel stale pending runs
-        id: main_concurrency
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.run_attempt == '1'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: >-
-          python3 scripts/main-push-concurrency.py
-          --workflow any-host-vm.yml
-          --run-id "$GITHUB_RUN_ID"
-          --sha "$GITHUB_SHA"
-          --repository "$GITHUB_REPOSITORY"
-          --github-output "$GITHUB_OUTPUT"
       - name: Which suites the files the branch changed reach
         id: suites
         if: steps.scope.outputs.proof == 'true' || steps.scope.outputs.main == 'true'
@@ -157,7 +146,6 @@ jobs:
     # run it when VM files change. Main pushes narrow via `changes`; Nightly/schedule run everything.
     if: >-
       !cancelled() && needs.changes.outputs.vm == 'true' &&
-      needs.changes.outputs.superseded != 'true' &&
       (github.event_name != 'push' || github.ref == 'refs/heads/main') &&
       (github.event_name != 'pull_request' ||
        (github.event.action != 'closed' && github.event.pull_request.head.repo.full_name != github.repository))

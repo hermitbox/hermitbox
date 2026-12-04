@@ -29,7 +29,10 @@ concurrency:
     engines-${{
     github.event_name == 'workflow_call' && format('call-{0}', github.run_id) ||
     github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) ||
-    (github.event_name == 'push' && github.ref == 'refs/heads/main' && format('main-{0}', github.run_id)) ||
+    (github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      (github.run_attempt != '1' && format('rerun-{0}-{1}', github.run_id, github.run_attempt) ||
+      startsWith(github.event.head_commit.message || '', 'Release ') && format('release-{0}', github.sha) ||
+      'push-main')) ||
     (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
       format('dispatch-{0}', github.run_id)) ||
     github.ref }}
@@ -58,15 +61,13 @@ jobs:
       (github.event_name != 'push' || github.ref == 'refs/heads/main') &&
       (github.event_name != 'pull_request' || github.event.action != 'closed')
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
     permissions:
       contents: read
       pull-requests: read
-      actions: write
+      actions: read
     outputs:
       engines: ${{ steps.filter.outputs.engines || steps.suites.outputs.engines || 'true' }}
       version_raised: ${{ steps.suites.outputs.version_raised || 'false' }}
-      superseded: ${{ steps.main_concurrency.outputs.superseded || 'false' }}
     steps:
       - name: Whether this run proves a worker branch, or is a push to main
         id: scope
@@ -90,18 +91,6 @@ jobs:
           persist-credentials: false
           # The suites step compares the branch with main's history, or main with its last green run.
           fetch-depth: 0
-      - name: Queue behind active main runs and cancel stale pending runs
-        id: main_concurrency
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.run_attempt == '1'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: >-
-          python3 scripts/main-push-concurrency.py
-          --workflow engines.yml
-          --run-id "$GITHUB_RUN_ID"
-          --sha "$GITHUB_SHA"
-          --repository "$GITHUB_REPOSITORY"
-          --github-output "$GITHUB_OUTPUT"
       - name: Which suites the files the branch changed reach
         id: suites
         if: steps.scope.outputs.proof == 'true' || steps.scope.outputs.main == 'true'
@@ -140,7 +129,6 @@ jobs:
     # fork PRs run it when engine files change.
     if: >-
       !cancelled() && needs.changes.outputs.engines == 'true' &&
-      needs.changes.outputs.superseded != 'true' &&
       (github.event_name != 'push' || github.ref == 'refs/heads/main') &&
       (github.event_name != 'pull_request' ||
        (github.event.action != 'closed' && github.event.pull_request.head.repo.full_name != github.repository))
