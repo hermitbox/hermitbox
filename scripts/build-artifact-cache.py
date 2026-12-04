@@ -35,6 +35,7 @@ import copy
 import datetime
 import gzip
 import hashlib
+import http.client
 from http import HTTPStatus
 import io
 import json
@@ -57,7 +58,7 @@ import archive_retry  # noqa: E402
 CHUNK_BYTES = 64 * 1024 * 1024
 REQUEST_TIMEOUT = datetime.timedelta(minutes=1).total_seconds()
 PARALLEL_TRANSFERS = 4
-DOWNLOAD_TRANSFERS = 8
+DOWNLOAD_TRANSFERS = 4
 
 VERSIONED_MANIFEST_FILES = ('Cargo.toml', 'Cargo.lock', 'vm-image/Cargo.lock', 'agent/openapi.json')
 
@@ -514,17 +515,17 @@ def exchange_session_token(base: str, environ=os.environ) -> str | None:
 
 
 def retry_io(fn):
-    for delay in (2, 5, 0):
+    for delay in (2, 5, 10, 0):
         try:
             return fn()
         except urllib.error.HTTPError as error:
-            if error.code < 500 and error.code != HTTPStatus.TOO_MANY_REQUESTS:
+            if not archive_retry.transient_status(error.code):
                 raise
             if delay == 0:
                 raise
             error.close()
             time.sleep(delay)
-        except OSError:
+        except (OSError, http.client.HTTPException):
             if delay == 0:
                 raise
             time.sleep(delay)
@@ -578,15 +579,30 @@ def download_chunk(base: str, digest: str, expected_bytes: int, dest: Path) -> N
         )
         hasher = hashlib.sha256()
         seen = 0
-        with urllib.request.urlopen(req, timeout=REQUEST_TIMEOUT) as resp:
-            with dest.open('wb') as out:
-                while True:
-                    block = resp.read(1024 * 1024)
-                    if not block:
-                        break
-                    hasher.update(block)
-                    seen += len(block)
-                    out.write(block)
+        declared_bytes: int | None = None
+        try:
+            with urllib.request.urlopen(req, timeout=REQUEST_TIMEOUT) as resp:
+                declared = resp.headers.get('Content-Length')
+                if declared is not None and declared.isdigit():
+                    declared_bytes = int(declared)
+                with dest.open('wb') as out:
+                    while True:
+                        block = resp.read(1024 * 1024)
+                        if not block:
+                            break
+                        hasher.update(block)
+                        seen += len(block)
+                        out.write(block)
+        except (OSError, http.client.HTTPException):
+            dest.unlink(missing_ok=True)
+            raise
+        if (declared_bytes is not None and seen != declared_bytes) or (
+            declared_bytes is None and seen != expected_bytes
+        ):
+            dest.unlink(missing_ok=True)
+            raise ConnectionError(
+                f'Chunk {digest} truncated (got {seen} of {expected_bytes} bytes, sha256={hasher.hexdigest()})'
+            )
         if seen != expected_bytes or hasher.hexdigest() != digest:
             dest.unlink(missing_ok=True)
             raise ValueError(
