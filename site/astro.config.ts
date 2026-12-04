@@ -187,7 +187,8 @@ export default defineConfig({
     },
     starlight({
       title: 'Hermitbox',
-      description: 'Sandboxes on Linux hosts you own.',
+      description:
+        'Sandboxes for your agents and your code, on Linux machines you own.',
       favicon: '/favicon.svg',
       customCss: ['./src/style.css'],
       // The design system, vendored unchanged under public/design-system/ (design-system.lock.json),
