@@ -419,6 +419,8 @@ for (const [name, suite, gated] of proven) {
       if (name === 'any-host' && installs.includes(id)) {
         expect(needs, id).toContain('changes')
         expect(needs, id).toContain('bundle')
+        expect(flat(job.if), id).toContain('!cancelled()')
+        expect(flat(job.if), id).toContain("needs.bundle.result == 'success'")
         expect(flat(job.if), id).toContain("needs.changes.outputs.release != 'true'")
         if (id === 'native-vm') {
           expect(flat(job.if), id).toContain("needs.vm-artifacts.result == 'success' || needs.vm-artifacts.result == 'skipped'")
