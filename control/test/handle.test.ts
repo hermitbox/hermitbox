@@ -127,4 +127,27 @@ describe('fleet handles', () => {
       ).toThrow()
     }
   })
+
+  test('require non-empty ids in encoded and decoded fleet and snapshot handles', () => {
+    const snap = {
+      deployment: ref.deployment,
+      key: ref.key,
+      archive: '9d6b1f3a-0000-4000-8000-000000000003',
+      epoch: 3,
+    }
+    const rawHandle = (value: object) =>
+      `fleet:v1:${Buffer.from(JSON.stringify(value)).toString('base64url')}`
+    const rawSnap = (value: object) =>
+      `fleet-snap:v1:${Buffer.from(JSON.stringify(value)).toString('base64url')}`
+
+    for (const bad of [{ deployment: '' }, { key: '' }]) {
+      expect(() => encodeHandle({ ...ref, ...bad })).toThrow()
+      expect(() => decodeHandle(rawHandle({ ...ref, ...bad }))).toThrow()
+    }
+
+    for (const bad of [{ deployment: '' }, { key: '' }, { archive: '' }]) {
+      expect(() => encodeSnapshot({ ...snap, ...bad })).toThrow()
+      expect(() => decodeSnapshot(rawSnap({ ...snap, ...bad }))).toThrow()
+    }
+  })
 })
