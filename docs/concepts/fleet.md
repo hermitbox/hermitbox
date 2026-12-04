@@ -1,12 +1,13 @@
 ---
 title: Nodes and fleet
-description: One machine runs Hermitbox on its own; more machines join it as nodes, and the control service decides what runs where.
+description: Start on one machine and add more when you need them. Machines join as nodes, and the control service decides what runs where.
 ---
 
 # Nodes and fleet
 
-One machine runs Hermitbox on its own; more machines join it as nodes. The control service decides
-what runs where, and each node runs only what control asks of it.
+Start on one machine and add more when you need them. One machine runs Hermitbox on its own, and
+each machine you add joins it as a node with one install command and a token. The control service
+decides what runs where, and each node runs only what control asks of it.
 
 | Part | Where it runs | What it does |
 | --- | --- | --- |
@@ -30,8 +31,8 @@ more: the rest of this page is about adding hosts.
 
 ## Add a node
 
-A node joins with a token that an operator mints for a region. On a trusted host with the operator
-credentials, run:
+A new machine joins with a token that an operator mints for a region. On a trusted host with the
+operator credentials, run:
 
 ```sh
 # Mint a join token for a region.
@@ -47,10 +48,14 @@ curl -fsSL https://hbx.sh | \
   sudo --preserve-env=HERMITBOX_JOIN_TOKEN HERMITBOX_PRESET=node sh
 ```
 
+The installer's node preset installs the CLI, then joins. On a host that already has the CLI, the
+command `hermitbox node token` prints (`hermitbox node join`) makes the same join; see
+[Operate Hermitbox](../guides/operate.md).
+
 The joining host checks the signed bootstrap with the release keys built into the CLI. It trusts
-the fleet's certificate authority only when it matches the token's hash, makes its own key, and
-never sends that key anywhere. A new node allows no container images until the operator names some
-with `--allow-image`.
+the fleet's certificate authority only when it matches the token's hash. It makes its own key and
+never sends that key anywhere. A new node allows no container images until the operator names
+some with `--allow-image`.
 
 Control, the edge and the nodes talk over a private network, such as WireGuard. Once
 `hermitbox node ls` shows the node healthy, placement starts using it. Machine providers can rent
@@ -62,8 +67,8 @@ A node never decides what should run; control does.
 
 - **Placement.** Control picks a node by region, tier, required guarantees and features, and free
   memory, CPU, disk and ports. A sandbox the fleet can't fit is refused with `no_room`.
-- **Epochs.** Each placement has an epoch. Every request that changes a sandbox carries it, and a
-  node refuses an older one, so one sandbox never runs as two copies.
+- **Epochs.** One sandbox never runs as two copies. Each placement has an epoch, and every request
+  that changes a sandbox carries it. A node refuses a request with an older epoch.
 - **Moves.** Draining a node moves its sandboxes where another node has room. A resting sandbox can
   wake on any node in its region.
 - **Health.** Nodes send heartbeats. A silent node is suspect after 15 seconds, and gets no new
@@ -77,10 +82,11 @@ rebuilds its sandboxes from their newest uploaded snapshots, where another node 
 
 ## The edge
 
-The edge is the only part that faces the internet. It reads the TLS server name, the HTTP host or a
-dedicated TCP port to find a sandbox, using routes it polls from control. When the sandbox is
-asleep, the edge holds the client's first bytes, asks control to wake it, then relays them. The
-application sees an ordinary connection.
+The edge lets clients reach a sandbox whether it is asleep or awake. It is the only part that faces
+the internet. It reads the TLS server name, the HTTP host or a dedicated TCP port to find a
+sandbox, using routes it polls from control. When the sandbox is asleep, the edge holds the
+client's first bytes, asks control to wake it, then relays them. The application sees an ordinary
+connection.
 
 ## When a part fails
 

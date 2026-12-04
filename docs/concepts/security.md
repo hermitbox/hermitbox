@@ -1,12 +1,16 @@
 ---
 title: Security model
-description: Hermitbox treats code in a sandbox as hostile and keeps it away from the host, other sandboxes and the fleet's keys, at the strength of the tier you choose.
+description: How Hermitbox keeps code you don't trust away from your host, other sandboxes and the fleet's keys, at the strength of the tier you choose, and where each boundary is weaker.
 ---
 
 # Security model
 
-Hermitbox treats code in a sandbox as hostile. It keeps that code away from the host, from other
+Hermitbox is made for code you don't trust: an agent's output, a pull request, a repository you
+just cloned. It treats code in a sandbox as hostile and keeps it away from the host, from other
 sandboxes and from the keys that run the fleet, at the strength of the tier you choose.
+
+The table says what holds each boundary and where it is weaker. [Known limits](#known-limits)
+lists the gaps, so you can pick the tier that fits the code you run.
 
 | Boundary | What holds it | Where it is weaker |
 | --- | --- | --- |
@@ -29,10 +33,10 @@ answers, proxy settings in a sandbox, or images beyond the host's allowed prefix
 
 ## Host policy wins
 
-Capabilities, mounts, images, users, network rules and limits come from the host's configuration,
-never from a request. Control decides what runs, but it can't decide how weakly: a node refuses
-weaker isolation than its policy, an image outside `allowed_images`, and any field it hasn't
-announced.
+The host's operator sets the rules, and no request can loosen them. Capabilities, mounts, images,
+users, network rules and limits come from the host's configuration, never from a request. Control
+decides what runs, but it can't decide how weakly: a node refuses weaker isolation than its policy,
+an image outside `allowed_images`, and any field it hasn't announced.
 
 A request that names a tier or a guarantee gets it, or a refusal that names what is missing.
 [Isolation tiers](isolation.md) shows how.
@@ -57,6 +61,11 @@ event, a log or a record's digest. A `vm` guest receives them over vsock into me
 disk.
 
 ## Post-quantum keys
+
+Releases, the join bootstrap, host bundles, server manifests, fleet and node certificates and
+sandbox capabilities are signed with ML-DSA-65. The key exchange between nodes and control, and
+SSH's, is hybrid post-quantum. SSH client and host keys and public API certificates are not
+post-quantum; the table marks each.
 
 | Use | Algorithm | Post-quantum |
 | --- | --- | --- |
