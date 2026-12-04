@@ -168,6 +168,9 @@ impl PortAllocator {
 
     /// Ports per protocol this host can hand out.
     pub(crate) fn capacity(&self) -> u32 {
+        if self.range.is_empty() {
+            return 0;
+        }
         u32::from(*self.range.end() - *self.range.start()) + 1
     }
 
@@ -202,7 +205,10 @@ impl PortAllocator {
                 && !self.held.contains_key(&(proto, port))
                 && let Some(since) = now.checked_sub(ago)
             {
-                self.resting.insert((proto, port), since);
+                self.resting
+                    .entry((proto, port))
+                    .and_modify(|prev| *prev = (*prev).max(since))
+                    .or_insert(since);
             }
         }
     }
@@ -353,5 +359,28 @@ mod tests {
         ports.release(&id("b"), Proto::Tcp, 42000);
         assert_eq!(ports.holder(Proto::Tcp, 42000), Some(&id("a")));
         assert_eq!(ports.allocated(), 1);
+    }
+
+    #[test]
+    fn empty_range_has_zero_capacity() {
+        let empty = std::ops::RangeInclusive::new(42001, 42000);
+        let ports = PortAllocator::new(empty, Duration::ZERO, always());
+        assert_eq!(ports.capacity(), 0);
+    }
+
+    #[test]
+    fn restore_resting_keeps_latest_release_timestamp() {
+        let mut ports = PortAllocator::new(42000..=42001, Duration::from_secs(60), always());
+        ports.restore_resting([
+            (Proto::Tcp, 42000, Duration::from_secs(2)),
+            (Proto::Tcp, 42000, Duration::from_secs(30)),
+        ]);
+        let snapshot = ports.resting();
+        assert_eq!(snapshot.len(), 1);
+        assert!(
+            snapshot[0].2 < Duration::from_secs(10),
+            "expected newer 2s release timestamp to win, got {:?}",
+            snapshot[0].2
+        );
     }
 }
