@@ -214,8 +214,8 @@ Framework starters ship a preinstalled, hash-locked `.venv` in the warm snapshot
 
 ### Native and compiled backends
 
-Each runs on a digest-pinned Alpine language image, serves port 3000, and includes source tests and
-an `AGENTS.md` with its run and build commands.
+Each runs on a digest-pinned Alpine language image (Rails on Debian Bookworm), serves port 3000,
+and includes source tests and an `AGENTS.md` with its run and build commands.
 
 | Template | Stack | Port | Edit to update |
 | --- | --- | --- | --- |
@@ -276,7 +276,7 @@ preview on port 8000 comparing three coordinates per point.
 | Template | Vector store and native port | Preview port | Edit to update |
 | --- | --- | --- | --- |
 | `qdrant` | Qdrant on loopback port 6333 | 8000 | `vectors.json` |
-| `chroma` | Chroma on loopback port 8001 | 8000 | `vectors.json` |
+| `typesense` | Typesense on loopback port 8108 | 8000 | `vectors.json` |
 
 Edit `vectors.json` to update the seeded points on the next request, or talk directly to the native
 database API from inside the fork. The preview returns a point's title when supplied and otherwise

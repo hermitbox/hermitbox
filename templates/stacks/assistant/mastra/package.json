@@ -6,6 +6,6 @@
   "dependencies": {
     "@mastra/core": "1.86.0",
     "@ai-sdk/openai-compatible": "3.0.94",
-    "zod": "4.4.3"
+    "zod": "4.6.7"
   }
 }

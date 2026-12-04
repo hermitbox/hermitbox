@@ -9,11 +9,10 @@ import time
 
 import database
 
-port = 6333 if database.command[0].endswith("qdrant") else 8001
 with socket.socket() as check:
     # A just-stopped database can leave its own connections in TIME_WAIT.
     check.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-    check.bind(("127.0.0.1", port))
+    check.bind(("127.0.0.1", database.port))
 
 
 def stop(_signal, _frame):
