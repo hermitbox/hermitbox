@@ -93,7 +93,7 @@ export function builtinProject(name: string, image?: string) {
     case 'vite-react':
       return reactProject(image)
     case 'qdrant':
-    case 'chroma':
+    case 'typesense':
       return vectorProject(name,image)
     case 'vue':
       return vueProject(image)

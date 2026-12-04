@@ -6,7 +6,7 @@ import { defaultAllowedImages } from '../../cli/src/up-images.ts'
 import { MINUTE_MS } from '../src/durations.ts'
 import { withStackDeployment } from './stack-deployment.ts'
 
-for (const name of ['qdrant', 'chroma']) {
+for (const name of ['qdrant', 'typesense']) {
   test(
     `${name} queries and updates its local vector collection through both previews`,
     async () => {
@@ -38,8 +38,8 @@ for (const name of ['qdrant', 'chroma']) {
           await search('Sun terrace')
           const id = crypto.randomUUID()
           const insert =
-            name === 'chroma'
-              ? "db.client().get_collection('hermitbox_samples', embedding_function=None).upsert(ids=[key], embeddings=[[20,20,20]], metadatas=[{'kind':'custom'}])"
+            name === 'typesense'
+              ? "db.call(db.collection + '/documents?action=upsert', 'POST', {'id':key, 'vector':[20,20,20], 'kind':'custom'})"
               : "db.call(db.collection + '/points?wait=true', 'PUT', {'points':[{'id':key, 'vector':[20,20,20], 'payload':{'kind':'custom'}}]})"
           const custom = await box.run([
             '.venv/bin/python',

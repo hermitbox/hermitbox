@@ -3,7 +3,7 @@
 import { expect, test } from 'bun:test'
 import { builtinTemplate } from '../src/builtin-template.ts'
 
-for (const name of ['qdrant', 'chroma']) {
+for (const name of ['qdrant', 'typesense']) {
   test(`${name} warms its database and exposes a local vector search`, () => {
     const plan = builtinTemplate(name)
     expect(plan?.name).toBe(name)
