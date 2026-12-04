@@ -272,6 +272,29 @@ body {
 .docs-agent .hb-agent__target {
   color: var(--ink);
 }
+/* A page's prompt can carry a link longer than a phone's line; it breaks rather than widen the
+ * page. */
+.docs-agent .hb-agent__prompt q {
+  overflow-wrap: break-word;
+}
+
+/* Wraps: a title's or heading's lines even out instead of leaving one word alone, a paragraph
+ * doesn't end on one word and breaks a bare link only when it is longer than the line, and inline
+ * code too long for a phone's line (`long`, from
+ * src/markdown.ts) wraps at its spaces instead of running off the screen. */
+.hb-dhome__sky h1,
+.hb-dtitle h1,
+.hb-dprose :is(h2, h3, h4) {
+  text-wrap: balance;
+}
+.hb-dprose :is(p, li) {
+  text-wrap: pretty;
+  overflow-wrap: break-word;
+}
+.hb-dprose :not(pre) > code.long {
+  white-space: normal;
+  overflow-wrap: break-word;
+}
 
 /* A wide table scrolls inside the article instead of widening the page. */
 .hb-dtable-scroll {
@@ -315,6 +338,13 @@ body {
 }
 @media (max-width: 560px) {
   .hb-dsearch__more {
+    display: none;
+  }
+}
+/* Below a 360px phone the search keeps its prompt mark alone (the button's label still names it),
+ * so the header fits. */
+@media (max-width: 359px) {
+  .hb-dsearch > span:not(.pr, .hb-keys) {
     display: none;
   }
 }
