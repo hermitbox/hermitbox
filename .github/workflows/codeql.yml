@@ -43,6 +43,7 @@ jobs:
     name: Check release commit
     if: github.event_name != 'pull_request' || github.event.action != 'closed'
     runs-on: ubuntu-24.04
+    timeout-minutes: 60
     permissions:
       contents: read
       actions: write
@@ -72,7 +73,7 @@ jobs:
             fi
           fi
           echo "version_raised=$version_raised" >> "$GITHUB_OUTPUT"
-      - name: Cancel superseded older main push runs
+      - name: Queue behind active main runs and cancel stale pending runs
         id: main_concurrency
         if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.run_attempt == '1'
         env:
@@ -83,7 +84,6 @@ jobs:
           --no-check-main-head
           --run-id "$GITHUB_RUN_ID"
           --sha "$GITHUB_SHA"
-          --version-raised "${{ steps.check.outputs.version_raised || 'false' }}"
           --repository "$GITHUB_REPOSITORY"
           --github-output "$GITHUB_OUTPUT"
 

@@ -22,6 +22,8 @@ SHA40 = re.compile(r'^[0-9a-f]{40}$')
 ACTIVE_STATUSES = {'queued', 'in_progress', 'waiting', 'pending', 'requested'}
 VERSION_RE = re.compile(r'^version\s*=\s*"([^"]+)"', re.MULTILINE)
 REPOSITORY = Path(__file__).resolve().parent.parent
+CHANGES_JOB_NAMES = {'Find what changed', 'Check release commit'}
+NON_DOWNSTREAM_JOB_NAMES = CHANGES_JOB_NAMES | {'Commit subjects'}
 
 
 def _git_show(ref_spec: str, repo_dir: Path = REPOSITORY) -> str | None:
@@ -63,6 +65,19 @@ def is_strict_ancestor(ancestor: str, descendant: str, repo_dir: Path = REPOSITO
     return res.returncode == 0
 
 
+def jobs_executing_downstream(jobs: list[dict]) -> bool:
+    """Return True once changes succeeded or any non-gate downstream job has started."""
+    for job in jobs:
+        name = job.get('name') or ''
+        status = job.get('status') or ''
+        conclusion = job.get('conclusion') or ''
+        if name in CHANGES_JOB_NAMES and status == 'completed' and conclusion == 'success':
+            return True
+        if name not in NON_DOWNSTREAM_JOB_NAMES and status in ('in_progress', 'completed'):
+            return True
+    return False
+
+
 def _same_workflow_main_push(run: dict, repository: str, workflow_path: str, current_run_id: int) -> bool:
     if (run.get('repository') or {}).get('full_name') != repository:
         return False
@@ -89,43 +104,55 @@ def decide_actions(
     version_raised: bool,
     ancestor_check,
     release_check,
+    downstream_started_check,
     check_main_head: bool = True,
-) -> tuple[bool, list[int]]:
-    """Decide whether the current run is superseded and which older push-main run IDs to cancel.
+) -> tuple[bool, list[int], list[int]]:
+    """Decide whether current run is superseded, which pending runs to cancel, and which active runs to wait on.
 
-    Returns `(self_superseded, run_ids_to_cancel)`. Non-release runs self-cancel
-    when `main_head` (unless `check_main_head=False` for path-filtered workflows
-    like `codeql.yml`) or another same-workflow push-main run is a strict Git
-    descendant of `current_sha`. Active runs only cancel strictly older Git
-    ancestors that are not release commits (L-070).
+    Returns `(self_superseded, run_ids_to_cancel, run_ids_to_wait)`.
+    Release commits bypass queueing completely. Non-release runs self-cancel when
+    `main_head` (unless `check_main_head=False`) or another push-main run is a strict
+    descendant of `current_sha`. Strictly older non-release attempt-1 runs that are
+    still queued/in `changes` are cancelled (keeping only the newest push waiting),
+    while runs already executing downstream jobs are waited on instead of cancelled.
     """
+    if version_raised:
+        return (False, [], [])
+
     matching = [
         run for run in runs if _same_workflow_main_push(run, repository, workflow_path, current_run_id)
     ]
 
-    if not version_raised:
-        if (
-            check_main_head
-            and SHA40.fullmatch(main_head or '')
-            and main_head != current_sha
-            and ancestor_check(current_sha, main_head)
-        ):
-            return (True, [])
-        for run in matching:
-            other_sha = run.get('head_sha') or ''
-            if other_sha != current_sha and ancestor_check(current_sha, other_sha):
-                return (True, [])
+    if (
+        check_main_head
+        and SHA40.fullmatch(main_head or '')
+        and main_head != current_sha
+        and ancestor_check(current_sha, main_head)
+    ):
+        return (True, [], [])
+    for run in matching:
+        other_sha = run.get('head_sha') or ''
+        if other_sha != current_sha and ancestor_check(current_sha, other_sha):
+            return (True, [], [])
 
     to_cancel: list[int] = []
+    to_wait: list[int] = []
     for run in matching:
         if run.get('status') not in ACTIVE_STATUSES:
             continue
         head_sha = run.get('head_sha') or ''
         if head_sha == current_sha:
             continue
-        if ancestor_check(head_sha, current_sha) and not release_check(head_sha):
-            to_cancel.append(int(run['id']))
-    return (False, sorted(to_cancel))
+        if int(run.get('run_attempt') or 1) != 1:
+            continue
+        if not ancestor_check(head_sha, current_sha) or release_check(head_sha):
+            continue
+        run_id = int(run['id'])
+        if downstream_started_check(run_id):
+            to_wait.append(run_id)
+        else:
+            to_cancel.append(run_id)
+    return (False, sorted(to_cancel), sorted(to_wait))
 
 
 def fetch_main_head(repository: str, repo_dir: Path = REPOSITORY) -> str | None:
@@ -207,6 +234,32 @@ def fetch_push_runs(repository: str, workflow_file: str) -> list[dict]:
     return payload.get('workflow_runs') or []
 
 
+def is_run_executing_downstream(repository: str, run_id: int) -> bool:
+    res = subprocess.run(
+        [
+            'gh',
+            'api',
+            '--method',
+            'GET',
+            f'repos/{repository}/actions/runs/{run_id}/jobs',
+            '-f',
+            'per_page=100',
+        ],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    if res.returncode != 0:
+        print(f'Warning: failed to list jobs for run {run_id}: {res.stderr.strip()}', file=sys.stderr)
+        return True
+    try:
+        payload = json.loads(res.stdout)
+    except json.JSONDecodeError:
+        print(f'Warning: invalid jobs payload for run {run_id}', file=sys.stderr)
+        return True
+    return jobs_executing_downstream(payload.get('jobs') or [])
+
+
 def run_is_finished(repository: str, run_id: int) -> bool:
     res = subprocess.run(
         ['gh', 'api', '--method', 'GET', f'repos/{repository}/actions/runs/{run_id}', '--jq', '.status'],
@@ -242,9 +295,11 @@ def main() -> int:
     parser.add_argument('--workflow', required=True, help='Workflow filename under .github/workflows/')
     parser.add_argument('--run-id', type=int, required=True)
     parser.add_argument('--sha', required=True)
-    parser.add_argument('--version-raised', default='false')
+    parser.add_argument('--version-raised', default=None)
     parser.add_argument('--repository', default=os.environ.get('GITHUB_REPOSITORY', ''))
     parser.add_argument('--github-output', type=Path, default=None)
+    parser.add_argument('--poll-interval', type=int, default=20)
+    parser.add_argument('--wait-timeout', type=int, default=3300)
     parser.add_argument(
         '--no-check-main-head',
         action='store_true',
@@ -256,48 +311,72 @@ def main() -> int:
         _write_output(args.github_output, False)
         return 0
 
-    version_raised = args.version_raised.lower() == 'true'
+    if args.version_raised in (None, ''):
+        version_raised = version_raised_at(args.sha)
+    else:
+        version_raised = args.version_raised.lower() == 'true'
+
+    if version_raised:
+        print(f'Run {args.run_id} ({args.sha[:12]}) raises Cargo.toml version; bypassing main push queue.', flush=True)
+        _write_output(args.github_output, False)
+        return 0
+
     workflow_path = f'.github/workflows/{args.workflow}'
-    runs = fetch_push_runs(args.repository, args.workflow)
-    main_head = fetch_main_head(args.repository)
-    superseded, to_cancel = decide_actions(
-        runs=runs,
-        repository=args.repository,
-        workflow_path=workflow_path,
-        current_run_id=args.run_id,
-        current_sha=args.sha,
-        main_head=main_head,
-        version_raised=version_raised,
-        ancestor_check=is_strict_ancestor,
-        release_check=version_raised_at,
-        check_main_head=not args.no_check_main_head,
-    )
-    _write_output(args.github_output, superseded)
+    deadline = time.monotonic() + args.wait_timeout
 
-    if superseded:
-        print(
-            f'Run {args.run_id} ({args.sha[:12]}) is superseded by newer main work; cancelling self.',
-            flush=True,
+    while True:
+        runs = fetch_push_runs(args.repository, args.workflow)
+        main_head = fetch_main_head(args.repository)
+        superseded, to_cancel, to_wait = decide_actions(
+            runs=runs,
+            repository=args.repository,
+            workflow_path=workflow_path,
+            current_run_id=args.run_id,
+            current_sha=args.sha,
+            main_head=main_head,
+            version_raised=False,
+            ancestor_check=is_strict_ancestor,
+            release_check=version_raised_at,
+            downstream_started_check=lambda rid: is_run_executing_downstream(args.repository, rid),
+            check_main_head=not args.no_check_main_head,
         )
-        cancelled = False
-        for attempt in range(3):
-            if cancel_run(args.repository, args.run_id) or run_is_finished(args.repository, args.run_id):
-                cancelled = True
-                break
-            time.sleep(2 ** attempt)
-        if not cancelled:
-            return 1
-        deadline = time.monotonic() + 60.0
-        while time.monotonic() < deadline:
-            if run_is_finished(args.repository, args.run_id):
-                return 0
-            time.sleep(2.0)
-        return 0 if run_is_finished(args.repository, args.run_id) else 1
 
-    for old_id in to_cancel:
-        print(f'Cancelling superseded older main run {old_id} in {args.workflow}.', flush=True)
-        cancel_run(args.repository, old_id)
-    return 0
+        if superseded:
+            _write_output(args.github_output, True)
+            print(
+                f'Run {args.run_id} ({args.sha[:12]}) is superseded by newer main work; cancelling self.',
+                flush=True,
+            )
+            cancelled = False
+            for attempt in range(3):
+                if cancel_run(args.repository, args.run_id) or run_is_finished(args.repository, args.run_id):
+                    cancelled = True
+                    break
+                time.sleep(2 ** attempt)
+            if not cancelled:
+                return 1
+            cancel_deadline = time.monotonic() + 60.0
+            while time.monotonic() < cancel_deadline:
+                if run_is_finished(args.repository, args.run_id):
+                    return 0
+                time.sleep(2.0)
+            return 0 if run_is_finished(args.repository, args.run_id) else 1
+
+        for old_id in to_cancel:
+            print(f'Cancelling older pending main run {old_id} in {args.workflow}.', flush=True)
+            cancel_run(args.repository, old_id)
+
+        if not to_wait:
+            _write_output(args.github_output, False)
+            return 0
+
+        if time.monotonic() >= deadline:
+            print(f'Timed out waiting on active main runs {to_wait} in {args.workflow}; proceeding.', flush=True)
+            _write_output(args.github_output, False)
+            return 0
+
+        print(f'Waiting for active older main run(s) {to_wait} in {args.workflow} to finish...', flush=True)
+        time.sleep(args.poll_interval)
 
 
 if __name__ == '__main__':

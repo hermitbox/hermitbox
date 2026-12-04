@@ -225,8 +225,13 @@ for (const name of workflows) {
         expect(typed.outputs?.superseded, `${name}.changes superseded output`).toBe(
           `\${{ steps.main_concurrency.outputs.superseded || 'false' }}`,
         )
-        const step = typed.steps?.find((entry) => entry.run?.includes('scripts/main-push-concurrency.py'))
-        expect(step, `${name}.changes supersede step`).toBeDefined()
+        const steps = typed.steps ?? []
+        const stepIdx = steps.findIndex((entry) => entry.run?.includes('scripts/main-push-concurrency.py'))
+        const suitesIdx = steps.findIndex((entry) => entry.uses === './.github/actions/changed-suites')
+        expect(stepIdx, `${name}.changes supersede step`).toBeGreaterThanOrEqual(0)
+        expect(suitesIdx, `${name}.changes changed-suites step`).toBeGreaterThanOrEqual(0)
+        expect(stepIdx, `${name}.changes queue step must precede changed-suites`).toBeLessThan(suitesIdx)
+        const step = steps[stepIdx]
         expect(step?.if).toBe("github.event_name == 'push' && github.ref == 'refs/heads/main' && github.run_attempt == '1'")
         expect(step?.run).toContain(`--workflow ${name}.yml`)
       } else {
@@ -238,6 +243,11 @@ for (const name of workflows) {
     }
   })
 }
+
+test('nightly permits actions:write for called changes jobs while keeping called downstream jobs read-only', () => {
+  const nightly = loadWorkflow('nightly') as Workflow & { permissions?: Record<string, string> }
+  expect(nightly.permissions?.actions).toBe('write')
+})
 
 test('ci-acceptance cancels nothing on workflow concurrency and isolates Nightly runs', () => {
   const acceptance = loadWorkflow('ci-acceptance')
