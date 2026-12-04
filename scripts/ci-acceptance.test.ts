@@ -39,8 +39,8 @@ test('a version alone builds the daemon and release image, checks the version th
   expect(steps[said]?.if).toBeUndefined()
   expect(steps[said]?.run).toContain('= "hermitboxd $version"')
   expect(steps[said]?.run).toContain('= "hermitbox $version"')
-  // The root workspace builds --locked there, so a version-only change proves its lockfile.
-  expect(steps.some((step) => step.run?.includes('cargo build --locked\n'))).toBe(true)
+  // The root workspace builds --locked in build-daemon, proving its lockfile.
+  expect(jobs['build-daemon'].steps.some((step) => step.run?.includes('cargo build --locked\n'))).toBe(true)
   // Every step after version check is skipped on build_only (nothing consumer-only runs).
   const afterVersion = steps.slice(said + 1)
   expect(afterVersion.length).toBeGreaterThan(0)
@@ -48,22 +48,34 @@ test('a version alone builds the daemon and release image, checks the version th
 })
 
 test('shared acceptance artifacts survive a consumer rerun requested on day 30', () => {
-  for (const artifact of ['ci-release-build', 'ci-e2e-bins', 'ci-template-images']) {
-    const upload = jobs.build.steps.find((step) => step.with?.name === artifact)
-    expect(upload, artifact).toBeDefined()
-    expect(Number(upload?.with?.['retention-days']), artifact).toBeGreaterThan(30)
+  const producers: Record<string, string[]> = {
+    build: ['ci-release-build', 'ci-e2e-bins'],
+    'build-daemon': ['ci-debug-daemon'],
+    'build-templates': ['ci-template-images'],
   }
-  const expectedDownloads: Record<string, string[]> = {
-    e2e: ['ci-e2e-bins'],
-    tiers: ['ci-release-build', 'ci-template-images'],
-    'hosting-integrations': ['ci-release-build', 'ci-e2e-bins'],
-    'one-box': ['ci-release-build', 'ci-e2e-bins'],
-    'cloud-init': ['ci-release-build'],
-  }
-  for (const [name, artifacts] of Object.entries(expectedDownloads)) {
-    const consumer = jobs[name]
-    expect(consumer.needs).toBe('build')
+  for (const [producer, artifacts] of Object.entries(producers)) {
     for (const artifact of artifacts) {
+      const upload = jobs[producer].steps.find((step) => step.with?.name === artifact)
+      expect(upload, `${producer} uploads ${artifact}`).toBeDefined()
+      expect(Number(upload?.with?.['retention-days']), artifact).toBeGreaterThan(30)
+    }
+  }
+  const expectedConsumers: Record<string, { needs: string[]; artifacts: string[] }> = {
+    e2e: { needs: ['build', 'build-daemon', 'build-templates'], artifacts: ['ci-e2e-bins', 'ci-debug-daemon', 'ci-template-images'] },
+    'tiers-wasm': { needs: ['build'], artifacts: ['ci-e2e-bins'] },
+    'tiers-nodes': {
+      needs: ['build', 'build-daemon', 'build-templates'],
+      artifacts: ['ci-e2e-bins', 'ci-debug-daemon', 'ci-template-images', 'ci-release-build'],
+    },
+    hosting: { needs: ['build'], artifacts: ['ci-release-build', 'ci-e2e-bins'] },
+    integrations: { needs: ['build', 'build-daemon'], artifacts: ['ci-e2e-bins', 'ci-debug-daemon'] },
+    'one-box': { needs: ['build', 'build-daemon'], artifacts: ['ci-release-build', 'ci-e2e-bins', 'ci-debug-daemon'] },
+    'cloud-init': { needs: ['build', 'build-daemon'], artifacts: ['ci-release-build', 'ci-e2e-bins', 'ci-debug-daemon'] },
+  }
+  for (const [name, expected] of Object.entries(expectedConsumers)) {
+    const consumer = jobs[name]
+    expect(consumer.needs, `${name} needs`).toEqual(expected.needs)
+    for (const artifact of expected.artifacts) {
       const downloads = consumer.steps.some(
         (step) => step.uses?.startsWith('actions/download-artifact@') && step.with?.name === artifact,
       )
@@ -143,7 +155,12 @@ test('every Acceptance job enabling native tools seccomp also loads fuse and enf
   }
 })
 
-test('hosting-integrations builds alpine:hermitbox-tls required by celld worker e2e', () => {
-  const joined = jobs['hosting-integrations'].steps.map((step) => step.run ?? '').join('\n')
-  expect(joined).toContain('docker build -q -t alpine:hermitbox-tls')
+test('integrations builds alpine:hermitbox-tls while hosting stays free of Rust and celld', () => {
+  const integrationsJoined = jobs.integrations.steps.map((step) => step.run ?? '').join('\n')
+  expect(integrationsJoined).toContain('docker build -q -t alpine:hermitbox-tls')
+  expect(jobs.integrations.steps.some((step) => step.with?.name === 'ci-release-build')).toBe(false)
+  const hostingUses = jobs.hosting.steps.map((step) => step.uses ?? '').join('\n')
+  const hostingJoined = jobs.hosting.steps.map((step) => step.run ?? '').join('\n')
+  expect(hostingUses).not.toContain('rust-build-cache')
+  expect(hostingJoined).not.toContain('celld')
 })

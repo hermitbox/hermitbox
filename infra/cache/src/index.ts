@@ -9,7 +9,8 @@
  * - `/sccache/<repo>/<key>`: WebDAV-compatible Rust build cache (`SCCACHE` bucket); public reads
  *   for pull requests and forks, trusted main writes only.
  * - `/builds/chunks/<hex>` and `/builds/manifests/<kind>/<hex>.json`: content-addressed build
- *   outputs (`BUILDS` bucket) so Any host and Release reuse identical process-tools and VM builds.
+ *   outputs (`BUILDS` bucket: process-tools, process-tools-sources, vm-artifacts, vm-upstream,
+ *   debug-daemon, and template-images) so CI, Any host, and Release reuse identical builds.
  *
  * Not for listing or deleting cached objects (R2 lifecycle rules expire stale caches).
  */
@@ -96,7 +97,7 @@ const ROUTE_SHA256 = /^\/sha256\/([0-9a-f]{64})$/
 const ROUTE_SCCACHE = /^\/sccache\/(hermitbox|desktop)(?:\/(.*))?$/
 const ROUTE_BUILD_CHUNK = /^\/builds\/chunks\/([0-9a-f]{64})$/
 const ROUTE_BUILD_MANIFEST =
-  /^\/builds\/manifests\/(process-tools|process-tools-sources|vm-artifacts)\/([0-9a-f]{64})\.json$/
+  /^\/builds\/manifests\/(process-tools|process-tools-sources|vm-artifacts|vm-upstream|debug-daemon|template-images)\/([0-9a-f]{64})\.json$/
 const SAFE_SEGMENT = /^[A-Za-z0-9._-]+$/
 
 const SCCACHE_REPOS: Record<string, string> = {

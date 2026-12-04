@@ -578,8 +578,47 @@ test('content-addressed build chunks and manifests verify digests and restrict w
   )
   expect(chunkBad.status).toBe(StatusCodes.BAD_REQUEST)
 
-  // Manifest validates schema and inputHash match.
+  // Manifest validates schema and inputHash match across every allowed build cache kind.
   const inputHash = 'f'.repeat(64)
+  for (const kind of [
+    'process-tools',
+    'process-tools-sources',
+    'vm-artifacts',
+    'vm-upstream',
+    'debug-daemon',
+    'template-images',
+  ]) {
+    const manifest = {
+      version: 1,
+      kind,
+      inputHash,
+      files: [
+        {
+          name: 'hermitbox-vm-linux-x64.tar.gz',
+          sha256: DIGEST,
+          bytes: BYTES.byteLength,
+          chunks: [{ sha256: DIGEST, bytes: BYTES.byteLength }],
+        },
+      ],
+    }
+    const manifestPut = await worker.fetch(
+      new Request(`${ORIGIN}/builds/manifests/${kind}/${inputHash}.json`, {
+        method: 'PUT',
+        body: JSON.stringify(manifest),
+        headers: { Authorization: `Bearer ${session}` },
+      }),
+      env,
+    )
+    expect(manifestPut.status, kind).toBe(StatusCodes.OK)
+
+    const manifestGet = await worker.fetch(
+      new Request(`${ORIGIN}/builds/manifests/${kind}/${inputHash}.json`),
+      env,
+    )
+    expect(manifestGet.status, kind).toBe(StatusCodes.OK)
+    expect(await manifestGet.json()).toEqual(manifest)
+  }
+
   const manifest = {
     version: 1,
     kind: 'vm-artifacts',
@@ -593,22 +632,15 @@ test('content-addressed build chunks and manifests verify digests and restrict w
       },
     ],
   }
-  const manifestPut = await worker.fetch(
-    new Request(`${ORIGIN}/builds/manifests/vm-artifacts/${inputHash}.json`, {
+  const unknownKind = await worker.fetch(
+    new Request(`${ORIGIN}/builds/manifests/unknown-kind/${inputHash}.json`, {
       method: 'PUT',
-      body: JSON.stringify(manifest),
+      body: JSON.stringify({ ...manifest, kind: 'unknown-kind' }),
       headers: { Authorization: `Bearer ${session}` },
     }),
     env,
   )
-  expect(manifestPut.status).toBe(StatusCodes.OK)
-
-  const manifestGet = await worker.fetch(
-    new Request(`${ORIGIN}/builds/manifests/vm-artifacts/${inputHash}.json`),
-    env,
-  )
-  expect(manifestGet.status).toBe(StatusCodes.OK)
-  expect(await manifestGet.json()).toEqual(manifest)
+  expect(unknownKind.status).toBe(StatusCodes.NOT_FOUND)
 
   // Desktop token cannot write hermitbox build manifests.
   const desktopSession = (

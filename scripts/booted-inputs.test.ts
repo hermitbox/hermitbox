@@ -66,6 +66,8 @@ test('VM archives and the guest fixture come from the release recipe in parallel
     'sources-descriptor': '${{ steps.descriptors.outputs.sources-descriptor }}',
   })
   const command = producer.steps.map((step) => step.run).join('\n')
+  expect(command).toContain('scripts/build-artifact-cache.py fetch vm-upstream')
+  expect(command).toContain('scripts/build-artifact-cache.py verify-binding vm-upstream')
   expect(command).toContain('scripts/build-artifact-cache.py fetch vm-artifacts')
   expect(command).toContain('bash templates/vm-tools/release.sh')
   expect(command).toContain('vm-build-tools/go/go/bin/go')

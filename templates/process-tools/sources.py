@@ -13,7 +13,6 @@ import re
 import shutil
 import subprocess
 import tempfile
-import tomllib
 import build
 import package
 import desktop_sources
@@ -84,6 +83,10 @@ def main():
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--archive', type=Path, required=True)
     parser.add_argument('--descriptor', type=Path, required=True)
+    parser.add_argument(
+        '--url',
+        default='https://github.com/hermitbox/hermitbox/releases/latest/download/hermitbox-process-tools-sources.tar.gz',
+    )
     options = parser.parse_args()
     runtime = options.runtime.resolve()
     output = options.output.resolve()
@@ -93,10 +96,7 @@ def main():
         if any(path.resolve().is_relative_to(root) for root in [runtime, output]):
             raise ValueError('Source archive and descriptor must be outside input directories')
     collect(runtime, options.cache, output)
-    with (build.REPO / 'Cargo.toml').open('rb') as source:
-        version = tomllib.load(source)['workspace']['package']['version']
-    url = f'https://github.com/hermitbox/hermitbox/releases/download/v{version}/hermitbox-process-tools-sources.tar.gz'
-    descriptor = package.package(output, options.archive, url)
+    descriptor = package.package(output, options.archive, options.url)
     options.descriptor.write_text(json.dumps(descriptor, indent=2) + '\n')
     record = dict(distribution=descriptor, inputs=json.loads((build.ROOT / 'sources.lock.json').read_text()))
     (runtime / 'notices/source-distribution.json').write_text(json.dumps(record, indent=2) + '\n')
