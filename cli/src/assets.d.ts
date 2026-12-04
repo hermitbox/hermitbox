@@ -164,3 +164,17 @@ declare module '*/Dockerfile' {
   const text: string
   export default text
 }
+// The starters import these as text. bun-types declares every `*.xml` import as a parsed XML
+// document, and a relative prefix outranks that wildcard.
+declare module '../../desktop/*jwm.xml' {
+  const text: string
+  export default text
+}
+declare module './*pom.xml' {
+  const text: string
+  export default text
+}
+declare module './*maven-settings.xml' {
+  const text: string
+  export default text
+}
