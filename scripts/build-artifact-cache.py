@@ -23,18 +23,24 @@ Not for pinned upstream inputs (scripts/mirror-inputs.py) or release signing.
     scripts/build-artifact-cache.py fetch <kind> <dest-dir> [--wait-seconds N]
     scripts/build-artifact-cache.py publish <kind> <file>...
     scripts/build-artifact-cache.py set-url <src> <dest> <url> [--mode OCTAL]
+    scripts/build-artifact-cache.py stamp-archive <in> <out> <descriptor> --url URL --source-url URL
 """
 import argparse
 from concurrent.futures import ThreadPoolExecutor
+import copy
 import datetime
+import gzip
 import hashlib
 from http import HTTPStatus
+import io
 import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
+import tarfile
 import time
 import urllib.error
 import urllib.parse
@@ -550,10 +556,7 @@ def verify_binding(kind: str, expected_input_hash: str, binding_path: Path, file
 HEX64 = re.compile(r'^[0-9a-f]{64}$')
 
 
-def set_descriptor_url(src: Path, dest: Path, url: str, mode: int | None = None) -> dict:
-    if not isinstance(url, str) or not url.startswith('https://'):
-        raise ValueError(f'Descriptor url must start with https://, got {url!r}')
-    descriptor = json.loads(src.read_text(encoding='utf-8'))
+def _validate_descriptor_fields(descriptor: dict) -> dict:
     if not isinstance(descriptor, dict):
         raise ValueError('Descriptor JSON must be an object')
     existing_url = descriptor.get('url')
@@ -567,15 +570,200 @@ def set_descriptor_url(src: Path, dest: Path, url: str, mode: int | None = None)
         val = descriptor.get(field)
         if isinstance(val, bool) or not isinstance(val, int) or val <= 0:
             raise ValueError(f'Descriptor {field} must be a positive integer, got {val!r}')
-    updated = dict(descriptor)
-    updated['url'] = url
+    return descriptor
+
+
+def _write_descriptor(dest: Path, payload: dict, mode: int | None = None) -> dict:
     dest.parent.mkdir(parents=True, exist_ok=True)
     if dest.exists() and (dest.stat().st_mode & 0o222) == 0:
         dest.chmod(0o644)
-    dest.write_text(json.dumps(updated, indent=2) + '\n', encoding='utf-8')
+    dest.write_text(json.dumps(payload, indent=2) + '\n', encoding='utf-8')
     if mode is not None:
         dest.chmod(mode)
-    return updated
+    return payload
+
+
+def set_descriptor_url(src: Path, dest: Path, url: str, mode: int | None = None) -> dict:
+    if not isinstance(url, str) or not url.startswith('https://'):
+        raise ValueError(f'Descriptor url must start with https://, got {url!r}')
+    descriptor = _validate_descriptor_fields(json.loads(src.read_text(encoding='utf-8')))
+    updated = dict(descriptor)
+    updated['url'] = url
+    return _write_descriptor(dest, updated, mode)
+
+
+def _iter_gzip_tar_pass(archive_in: Path, handler):
+    pigz = shutil.which('pigz')
+    if pigz:
+        proc = subprocess.Popen([pigz, '-dc', str(archive_in)], stdout=subprocess.PIPE)
+        assert proc.stdout is not None
+        try:
+            with tarfile.open(fileobj=proc.stdout, mode='r|') as tin:
+                handler(tin)
+            while proc.stdout.read(65536):
+                pass
+        finally:
+            proc.stdout.close()
+        code = proc.wait()
+        if code != 0:
+            raise subprocess.CalledProcessError(code, proc.args)
+    else:
+        with gzip.open(archive_in, 'rb') as stream:
+            with tarfile.open(fileobj=stream, mode='r|') as tin:
+                handler(tin)
+
+
+def _rewrite_gzip_tar(archive_in: Path, archive_out: Path, writer):
+    pigz = shutil.which('pigz')
+    archive_out.parent.mkdir(parents=True, exist_ok=True)
+    tmp_out = archive_out.with_name(f'.{archive_out.name}.tmp.{os.getpid()}')
+    try:
+        if pigz:
+            with tmp_out.open('wb') as raw_out:
+                proc = subprocess.Popen([pigz, '-6', '-n', '-c'], stdin=subprocess.PIPE, stdout=raw_out)
+                assert proc.stdin is not None
+                try:
+                    with tarfile.open(fileobj=proc.stdin, mode='w|', format=tarfile.PAX_FORMAT) as tout:
+                        _iter_gzip_tar_pass(archive_in, lambda tin: writer(tin, tout))
+                finally:
+                    proc.stdin.close()
+                code = proc.wait()
+                if code != 0:
+                    raise subprocess.CalledProcessError(code, proc.args)
+        else:
+            with tmp_out.open('wb') as raw_out:
+                with gzip.GzipFile(filename='', fileobj=raw_out, mode='wb', mtime=0, compresslevel=6) as gz_out:
+                    with tarfile.open(fileobj=gz_out, mode='w|', format=tarfile.PAX_FORMAT) as tout:
+                        _iter_gzip_tar_pass(archive_in, lambda tin: writer(tin, tout))
+        os.replace(tmp_out, archive_out)
+    except Exception:
+        tmp_out.unlink(missing_ok=True)
+        raise
+
+
+def stamp_archive_urls(
+    archive_in: Path,
+    archive_out: Path,
+    descriptor_out: Path,
+    url: str,
+    source_url: str,
+    expected_descriptor: Path | None = None,
+    mode: int | None = None,
+) -> dict:
+    for label, candidate in (('url', url), ('source_url', source_url)):
+        if not isinstance(candidate, str) or not candidate.startswith('https://'):
+            raise ValueError(f'{label} must start with https://, got {candidate!r}')
+    if archive_in.resolve() == archive_out.resolve():
+        raise ValueError('archive_in and archive_out must be distinct paths')
+
+    old_manifest_bytes: bytes | None = None
+    old_notice_bytes: bytes | None = None
+
+    def _inspect(tin: tarfile.TarFile) -> None:
+        nonlocal old_manifest_bytes, old_notice_bytes
+        for member in tin:
+            target_name = member.name.removeprefix('./')
+            if target_name == 'manifest.json':
+                if not member.isfile() or old_manifest_bytes is not None:
+                    raise ValueError('Archive must contain exactly one regular manifest.json')
+                stream = tin.extractfile(member)
+                assert stream is not None
+                old_manifest_bytes = stream.read()
+            elif target_name == 'notices/source-distribution.json':
+                if not member.isfile() or old_notice_bytes is not None:
+                    raise ValueError('Archive must contain exactly one regular notices/source-distribution.json')
+                stream = tin.extractfile(member)
+                assert stream is not None
+                old_notice_bytes = stream.read()
+
+    _iter_gzip_tar_pass(archive_in, _inspect)
+    if old_manifest_bytes is None or old_notice_bytes is None:
+        raise ValueError('Archive missing manifest.json or notices/source-distribution.json')
+
+    old_manifest_sha = hashlib.sha256(old_manifest_bytes).hexdigest()
+    if expected_descriptor is not None:
+        expected = _validate_descriptor_fields(json.loads(expected_descriptor.read_text(encoding='utf-8')))
+        if expected['manifest_sha256'] != old_manifest_sha:
+            raise ValueError(
+                f'Archive manifest_sha256 mismatch: {old_manifest_sha} != {expected["manifest_sha256"]}'
+            )
+        if expected['bytes'] != archive_in.stat().st_size or expected['sha256'] != file_sha256(archive_in):
+            raise ValueError('Archive digest or size differs from expected descriptor')
+
+    manifest = json.loads(old_manifest_bytes.decode('utf-8'))
+    notice = json.loads(old_notice_bytes.decode('utf-8'))
+    if not isinstance(manifest, dict) or not isinstance(notice, dict):
+        raise ValueError('Archive manifest.json and notices/source-distribution.json must be objects')
+    matches = [
+        entry
+        for entry in manifest.get('files', [])
+        if isinstance(entry, dict) and entry.get('path') == 'notices/source-distribution.json'
+    ]
+    if len(matches) != 1:
+        raise ValueError(f'Expected 1 notices/source-distribution.json manifest entry, got {len(matches)}')
+    notice_entry = matches[0]
+    old_notice_sha = hashlib.sha256(old_notice_bytes).hexdigest()
+    if notice_entry.get('sha256') != old_notice_sha:
+        raise ValueError('Archive notices/source-distribution.json SHA-256 differs from manifest.json')
+    if 'bytes' in notice_entry and notice_entry['bytes'] != len(old_notice_bytes):
+        raise ValueError('Archive notices/source-distribution.json byte count differs from manifest.json')
+
+    if isinstance(notice.get('distribution'), dict):
+        old_url = notice['distribution'].get('url')
+        if not isinstance(old_url, str) or not old_url.startswith('https://'):
+            raise ValueError(f'Existing notice distribution.url must start with https://, got {old_url!r}')
+        notice['distribution']['url'] = source_url
+    elif isinstance(notice.get('url'), str):
+        if not notice['url'].startswith('https://'):
+            raise ValueError(f'Existing notice url must start with https://, got {notice["url"]!r}')
+        notice['url'] = source_url
+    else:
+        raise ValueError('Unsupported notices/source-distribution.json schema')
+
+    new_notice_bytes = (json.dumps(notice, indent=2) + '\n').encode('utf-8')
+    notice_entry['sha256'] = hashlib.sha256(new_notice_bytes).hexdigest()
+    if 'bytes' in notice_entry:
+        notice_entry['bytes'] = len(new_notice_bytes)
+    new_manifest_bytes = (json.dumps(manifest, indent=2) + '\n').encode('utf-8')
+
+    entries = 0
+    unpacked_bytes = 0
+
+    def _stamp(tin: tarfile.TarFile, tout: tarfile.TarFile) -> None:
+        nonlocal entries, unpacked_bytes
+        for member in tin:
+            target_name = member.name.removeprefix('./')
+            out_info = copy.copy(member)
+            out_info.uid = out_info.gid = out_info.mtime = 0
+            out_info.uname = out_info.gname = ''
+            pax = dict(member.pax_headers)
+            pax.pop('size', None)
+            out_info.pax_headers = pax
+            if target_name == 'notices/source-distribution.json':
+                out_info.size = len(new_notice_bytes)
+                tout.addfile(out_info, io.BytesIO(new_notice_bytes))
+            elif target_name == 'manifest.json':
+                out_info.size = len(new_manifest_bytes)
+                tout.addfile(out_info, io.BytesIO(new_manifest_bytes))
+            elif member.isfile():
+                src_member = tin.extractfile(member)
+                assert src_member is not None
+                tout.addfile(out_info, src_member)
+            else:
+                tout.addfile(out_info)
+            entries += 1
+            unpacked_bytes += out_info.size
+
+    _rewrite_gzip_tar(archive_in, archive_out, _stamp)
+    descriptor = {
+        'url': url,
+        'sha256': file_sha256(archive_out),
+        'manifest_sha256': hashlib.sha256(new_manifest_bytes).hexdigest(),
+        'bytes': archive_out.stat().st_size,
+        'unpacked_bytes': unpacked_bytes,
+        'entries': entries,
+    }
+    return _write_descriptor(descriptor_out, descriptor, mode)
 
 
 def main(argv: list[str] | None = None, environ=os.environ) -> int:
@@ -610,9 +798,29 @@ def main(argv: list[str] | None = None, environ=os.environ) -> int:
     p_url.add_argument('url')
     p_url.add_argument('--mode', type=lambda s: int(s, 8), default=None)
 
+    p_stamp = sub.add_parser('stamp-archive')
+    p_stamp.add_argument('archive_in', type=Path)
+    p_stamp.add_argument('archive_out', type=Path)
+    p_stamp.add_argument('descriptor_out', type=Path)
+    p_stamp.add_argument('--url', required=True)
+    p_stamp.add_argument('--source-url', required=True)
+    p_stamp.add_argument('--expected-descriptor', type=Path, default=None)
+    p_stamp.add_argument('--mode', type=lambda s: int(s, 8), default=None)
+
     args = parser.parse_args(argv)
     if args.command == 'set-url':
         set_descriptor_url(args.src, args.dest, args.url, args.mode)
+        return 0
+    if args.command == 'stamp-archive':
+        stamp_archive_urls(
+            args.archive_in,
+            args.archive_out,
+            args.descriptor_out,
+            args.url,
+            args.source_url,
+            args.expected_descriptor,
+            args.mode,
+        )
         return 0
 
     input_hash = compute_input_hash(args.kind)

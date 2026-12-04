@@ -312,7 +312,7 @@ test('arm64 and x64 build in parallel, verify attested R2 build cache, and requi
   expect(x64Runs).toContain('gh attestation verify')
   expect(x64Runs).toContain('--signer-workflow "$GITHUB_REPOSITORY/.github/workflows/any-host.yml"')
   expect(x64Runs).toContain('scripts/build-artifact-cache.py verify-binding')
-  expect(x64Runs).toContain('scripts/build-artifact-cache.py set-url')
+  expect(x64Runs).toContain('scripts/build-artifact-cache.py stamp-archive')
   expect(x64Runs).toContain('deploy/process-tools/process-tools.json')
   expect(x64Runs).toContain('deploy/vm/vm-bundle.json')
   expect(x64Runs).toContain('stage="$RUNNER_TEMP/release-x64-stage"')
