@@ -17,7 +17,6 @@ use ml_dsa::pkcs8::{
 };
 use ring::rand::SystemRandom;
 use ring::signature::{ECDSA_P384_SHA384_ASN1_SIGNING, EcdsaKeyPair, KeyPair as _};
-use ssh_encoding::Decode as _;
 use ssh_key::{
     LineEnding, PrivateKey,
     private::{EcdsaKeypair, EcdsaPrivateKey, KeypairData},
@@ -164,13 +163,8 @@ pub fn generate_p384_key() -> Result<PrivateKey, &'static str> {
             Ok(out)
         })
         .map_err(|_: ml_dsa::pkcs8::der::Error| err)?;
-    let mut framed = [0u8; 4 + P384_SCALAR_BYTES];
-    framed[..4].copy_from_slice(&(P384_SCALAR_BYTES as u32).to_be_bytes());
-    framed[4..].copy_from_slice(&scalar);
-    let private = EcdsaPrivateKey::<P384_SCALAR_BYTES>::decode(&mut framed.as_slice());
+    let private = EcdsaPrivateKey::<P384_SCALAR_BYTES>::from(scalar);
     scalar.fill(0);
-    framed.fill(0);
-    let private = private.map_err(|_| err)?;
     let keypair = EcdsaKeypair::NistP384 { public, private };
     PrivateKey::new(KeypairData::Ecdsa(keypair), "").map_err(|_| err)
 }

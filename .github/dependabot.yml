@@ -19,9 +19,6 @@ updates:
     # The agentos crates only build as one matching set, pinned in Cargo.toml; they move by hand.
     ignore:
       - dependency-name: "agentos-*"
-      # ssh-encoding's Decode is ssh-key's own trait, so its major moves with ssh-key's.
-      - dependency-name: "ssh-encoding"
-        update-types: ["version-update:semver-major"]
       # 0.10 and 0.11 dropped libpod's /info model (HostInfo), which the Podman limits read.
       - dependency-name: "podman-api-stubs"
         versions: [">= 0.10, < 0.12"]
