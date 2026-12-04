@@ -130,11 +130,38 @@ test('template images use verified R2 passthrough in e2e and tiers-nodes and tie
     expect(r2?.run, `${name} R2 binding verify`).toContain('verify-binding template-images')
   }
 
+  const buildBins = jobs.build.steps.find((step) =>
+    step.run?.includes('hermitbox-bins.tar.zst'),
+  )
+  expect(buildBins?.run).toContain('hermitboxd hermitbox-cli hermitbox-agent')
+  for (const name of [
+    'e2e',
+    'tiers-wasm',
+    'tiers-nodes',
+    'hosting',
+    'integrations',
+    'one-box',
+    'cloud-init',
+  ] as const) {
+    const unpack = jobs[name].steps.find((step) =>
+      step.run?.includes('hermitbox-bins.tar.zst'),
+    )
+    expect(unpack?.run, `${name} unpacks hermitbox-bins.tar.zst`).toContain(
+      'sha256sum -c SHA256SUMS',
+    )
+    expect(unpack?.run.indexOf('sha256sum -c SHA256SUMS')).toBeLessThan(
+      unpack?.run.indexOf('hermitbox-bins.tar.zst') ?? -1,
+    )
+  }
+
   const wasm = jobs['tiers-wasm']
   expect(wasm.name).toBe('Wasm tier (${{ matrix.part }})')
   expect(wasm.strategy?.matrix.include).toEqual([
-    { part: 'agent', files: 'control/e2e/agent.e2e.test.ts' },
-    { part: 'runtime', files: 'control/e2e/wasm.e2e.test.ts control/e2e/field.e2e.test.ts' },
+    {
+      part: 'agent',
+      files: 'control/e2e/agent.e2e.test.ts control/e2e/wasm.e2e.test.ts',
+    },
+    { part: 'runtime', files: 'control/e2e/field.e2e.test.ts' },
   ])
   expect(wasm.steps.some((step) => step.run?.trim() === 'bun test ${{ matrix.files }}')).toBe(true)
 })
