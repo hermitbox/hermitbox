@@ -116,4 +116,15 @@ describe('fleet handles', () => {
       expect(() => decode(flipLowBit(sample, prefix))).toThrow('Malformed')
     }
   })
+
+  test('enforce TCP/UDP port range 1..65535 on decoded fleet handles', () => {
+    const valid = { ...ref, ports: { min: 1, max: 65535 } }
+    expect(decodeHandle(encodeHandle(valid))).toEqual(valid)
+
+    for (const port of [0, -1, 65536]) {
+      expect(() =>
+        decodeHandle(encodeHandle({ ...ref, ports: { bad: port } })),
+      ).toThrow()
+    }
+  })
 })
