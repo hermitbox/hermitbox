@@ -1,24 +1,32 @@
 # Edge wake hold measurements
 
-The edge holds a client's first bytes while control wakes a sandbox, then relays them. These
-measurements show how long common clients wait on a server that accepts but never answers, which
-bounds the default hold.
+A request to a sleeping sandbox wakes it. The edge, Hermitbox's public entry point, holds the
+client's first bytes while control wakes the sandbox, then relays them. A hold only helps while the
+client is still waiting, so this page measures how long common clients wait on a server that
+accepts a connection but never answers. That wait bounds the default hold.
 
 ## How the edge holds connections
 
-The edge keeps TLS ClientHello and HTTP request bytes, sends no hold messages, and splices them once control wakes the sandbox.
+The edge keeps the TLS ClientHello and HTTP request bytes, sends the client nothing while it
+waits, and splices the bytes through once control has woken the sandbox.
 
-Snapshots restore files, so a rest wake can take longer than a memory resume. Choose the configured hold using the clients and images actually deployed. A failed hold closes; the caller can reconnect after startup finishes.
+Waking an archived (`rest`) sandbox restores its files from a snapshot, so it can take longer than
+resuming one whose memory was kept. Set the hold for the clients and images you actually run. When
+a hold fails, the connection closes, and the caller can reconnect once startup finishes.
 
-Control uses database-generated route versions and records each edge’s last fully held version. A running sandbox is shown as starting until every counted edge holds the first version naming it running. Liveness rules exclude quiet or lagging edges and bound that display wait to 15 seconds; they do not fence a node or authorize failover. Route epochs fence edge connections independently.
+Control numbers route versions in the database and records the last version each edge holds in
+full. A running sandbox shows as starting until every counted edge holds the first version that
+names it running. Liveness rules leave out quiet or lagging edges and cap that wait at 15 seconds;
+they never fence a node or authorize failover. Route epochs fence edge connections separately.
 
 ## Measurements
 
-Run on Linux with a TCP listener that accepts but never writes, using clients with their default
-timeouts. `n=3` per client/protocol; each observation is capped at 15 seconds.
+Measured on Linux against a TCP listener that accepts but never writes, with each client's
+default timeouts. `n=3` per client and protocol; each observation stops at 15 seconds.
 
-Censored rows show lower bounds, not estimated timeouts. p90 uses the nearest-rank sample maximum.
-These measurements characterize these versions on this host, not every client version.
+A censored row hit that cap, so its numbers are lower bounds, not estimated timeouts. p90 is the
+nearest-rank sample maximum. The results describe these client versions on this host, not every
+version.
 
 | Client | Wait | n | p50 seconds | p90 seconds | Censored |
 | --- | --- | --- | --- | --- | --- |
@@ -35,7 +43,12 @@ These measurements characterize these versions on this host, not every client ve
 | curl | TLS | 3 | ≥ 15.048 | ≥ 15.049 | 3/3 |
 | Safari | TLS and HTTP | 0 | unavailable | unavailable | Safari cannot run on this Linux host |
 
-The default hold is **5 seconds**, below the smallest uncensored bound measured: Go net/http TLS (about 10 seconds). Node fetch TLS also timed out near 11 seconds. The other clients stayed connected through the cap. Safari is unmeasured, so no Safari bound or universal guarantee is claimed. A longer configured hold can help slow boots but cannot extend a client timeout.
+The default hold is **5 seconds**, below the shortest timeout measured: Go net/http over TLS, at
+about 10 seconds. Node fetch over TLS gave up near 11 seconds, and every other client stayed
+connected through the cap. Safari is unmeasured, so this page claims no Safari bound and no
+guarantee for every client. `HERMITBOX_EDGE_HOLD_SECONDS` changes the hold
+([edge/README.md](../../edge/README.md)). A longer hold can cover a slow boot, but it can't make a
+client wait longer than its own timeout.
 
 ## Reproduce the measurements
 
@@ -49,7 +62,11 @@ export PATH="$HOME/.local/hermitbox-edge-measure/bin:$HOME/.local/go/bin:$PATH"
 python3 control/tools/measure-edge.py
 ```
 
-The script builds a standard Go HTTP client, runs curl without a max-time, Node fetch without an AbortSignal, Python requests without a timeout, Go http.Get, Chromium headless with dump-dom, and ssh with no ConnectTimeout. Chromium uses no-sandbox only for this local test. Each capped process group is killed at the observation boundary. Go was installed from its published archive with its published SHA256 checked.
+The script builds a standard Go HTTP client, then runs curl without a max-time, Node fetch without
+an AbortSignal, Python requests without a timeout, Go http.Get, headless Chromium with dump-dom,
+and ssh with no ConnectTimeout. Chromium runs with no-sandbox for this local test only. Each
+process group still running at the cap is killed there. Go came from its published archive, with
+its published SHA256 checked.
 
 ## Tested client versions
 

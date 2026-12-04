@@ -1,11 +1,12 @@
 ---
 title: Built-in templates
-description: Every runtime, tool and starter project template Hermitbox ships, what each includes, and how to compose services or import a Git repository.
+description: Start a sandbox that already runs your stack. Every runtime, tool and starter project template Hermitbox ships, what each includes, and how to add a database or import a Git repository.
 ---
 
 # Built-in templates
 
-Hermitbox ships three kinds of built-in templates:
+A template starts a sandbox that is ready to work in: a project already running behind a preview
+URL, a code interpreter, a browser or a desktop. Hermitbox ships three kinds of built-in templates:
 
 - **Runtime and tool plans** (`hermitbox template create <name>`): released container images for
   code interpreters, headless browsers, X11 desktops, SSH and bucket mounts, and Rivet's
@@ -20,8 +21,9 @@ template's image, and built-in plans never weaken host policy.
 
 ## Runtime and tool plans
 
-Create these explicitly with `hermitbox template create <name>`. Each defaults to Hermitbox's
-released image for its version, or takes `--image <image>` to select an operator-built image.
+These give a sandbox a tool to drive: a kernel, a browser, a desktop, SSH or a bucket mount.
+Create one with `hermitbox template create <name>`. Each uses Hermitbox's released image for its
+version by default; `--image <image>` selects an operator-built one.
 
 | Template | What it includes | How you use it | Guide |
 | --- | --- | --- | --- |
@@ -29,7 +31,7 @@ released image for its version, or takes `--image <image>` to select an operator
 | [`node-interpreter`](#node-interpreter) | Node.js 24, prestarted IJavascript kernel, Chart.js | `box.javascript()` | [Code interpreters](../guides/code-interpreter.md) |
 | [`browser`](#browser) | Headless Chromium shell, `playwright-core`, loopback CDP proxy | `box.browser()`, `box.browser.screenshot()` | [Browser and desktop](../guides/browser-and-desktop.md) |
 | [`desktop`](#desktop) | Xvfb, JWM, x11vnc, noVNC, `xdotool`, `scrot`, editable note preview | `box.desktop()`, `box.previewUrl` | [Browser and desktop](../guides/browser-and-desktop.md) |
-| [`tools`](#tools) | OpenSSH (`sshd`), `rclone`, FUSE mount support | `box.ssh()`, `box.mount()` | [Browser and desktop](../guides/browser-and-desktop.md) |
+| [`tools`](#tools) | OpenSSH (`sshd`), `rclone`, FUSE mount support | `box.ssh()`, `mounts` at creation, `box.mounts()` | [Browser and desktop](../guides/browser-and-desktop.md) |
 | [`sandbox-agent`](#sandbox-agent) | Rivet's `sandbox-agent` server on private port 3000 | Rivet runner / private port `agent` | [Rivet agent harness](../integrations/rivet-harness.md) |
 
 ### `python-interpreter`
@@ -91,7 +93,8 @@ process-tier desktop details.
 
 Prepares a container template from `ghcr.io/hermitbox/hermitbox-tools:<version>` with three spare
 ports, OpenSSH (`sshd`) and `rclone`. Use it for interactive SSH access (`box.ssh()`) and S3 or R2
-object-store bucket mounts (`box.mount()`). Bucket mounts require explicit host opt-in.
+object-store bucket mounts (`mounts` at creation, listed by `box.mounts()`). Bucket mounts
+require explicit host opt-in.
 
 ```sh
 hermitbox template create tools
@@ -115,9 +118,10 @@ See [Rivet agent harness](../integrations/rivet-harness.md) for connecting a Riv
 
 ## Starter projects
 
-Request any starter by name on a container-capable host. The first request prepares a warm project
-snapshot on an eligible node, installs its locked dependencies and runs its build and smoke tests.
-Concurrent requests share that preparation, and the fleet warms copies on other eligible nodes.
+Ask for any starter by name on a host that runs containers, and you get a working project with
+its preview URL. The first request prepares a warm project snapshot on an eligible node: it
+installs the locked dependencies and runs the build and smoke tests. Requests that arrive meanwhile
+share that preparation, and the fleet warms copies on other eligible nodes.
 
 ```ts
 const box = await hb.sandbox({ template: 'nextjs' })
@@ -136,11 +140,13 @@ let sandbox = hb.create_sandbox(SandboxOptions::new().template("nextjs")).await?
 println!("{:?}", sandbox.preview_url().await);
 ```
 
-Each sandbox forks its own copy, starts its development server, and waits for readiness before
-returning `box.previewUrl` (`box.preview_url` in Python, `sandbox.preview_url()` in Rust). If readiness fails, the error identifies
-the sandbox so you can inspect its logs or delete it. Every starter includes an `AGENTS.md` in its
-working directory listing its run, test and build commands. To build a starter explicitly or select
-a different digest-pinned image, run `hermitbox template create <name> [--image <image>]`.
+Each sandbox forks its own copy, starts its development server and waits until it is ready, then
+returns `box.previewUrl` (`box.preview_url` in Python, `sandbox.preview_url()` in Rust). If it never
+gets ready, the error names the sandbox so you can read its logs or delete it.
+
+Every starter has an `AGENTS.md` in its working directory listing its run, test and build commands,
+so a coding agent knows how to work on it. To build a starter ahead of time or select a different
+digest-pinned image, run `hermitbox template create <name> [--image <image>]`.
 
 ### Frontend and full-stack web
 
@@ -327,8 +333,8 @@ All eight starters run entirely inside the fork without external provider accoun
 
 ## Composable services
 
-Pass `services: ['postgres']` or `services: ['redis']` when creating a sandbox from a compatible
-starter project or imported repository to run a fork-local database or cache alongside your app:
+To run a database or cache next to your app, in the same sandbox, pass `services: ['postgres']` or
+`services: ['redis']` when you create it from a compatible starter project or imported repository:
 
 ```ts
 const box = await hb.sandbox({ template: 'nextjs', services: ['postgres'] })
@@ -343,8 +349,8 @@ box = hb.sandbox(template='nextjs', services=['postgres'])
 - **`redis`**: runs a fork-local Redis on container loopback with its append-only log under `/data`
   and sets `REDIS_URL`.
 
-Each composed starter warms its own separate snapshot, and the service starts and answers before
-the application entrypoint runs. Composable services work with the catalog's Node, Python and
+Each starter with a service warms its own snapshot, and the service starts and answers before the
+application's entrypoint runs. Composable services work with the catalog's Node, Python and
 Alpine language projects, `llama-cpp`, `desktop`, and Git repositories imported on those pinned
 images. See [Databases and caches](../guides/templates-from-code.md#databases-and-caches) for
 details.

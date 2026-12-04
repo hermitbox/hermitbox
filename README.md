@@ -191,8 +191,8 @@ await box.wake()
 
 | Tier | Runs | Needs |
 | --- | --- | --- |
-| `process` | Native commands as your user | Nothing extra |
-| `wasm` | agentOS registry packages | Nothing extra |
+| `process` | Native commands as your user | Linux with Landlock ABI 3 (6.2 or later) |
+| `wasm` | agentOS registry packages | `x86_64` |
 | `container` | Images | Docker or Podman |
 | `gvisor` | Images, under gVisor | Docker with gVisor's `runsc` |
 | `vm` | amd64 images with their own kernel | x86_64 with KVM |
