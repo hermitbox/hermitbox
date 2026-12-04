@@ -1,12 +1,17 @@
 ---
 title: Lifecycle
-description: Sandboxes are created, started, stopped, put to sleep, woken, rested, snapshotted, forked and deleted, and each verb says what it keeps.
+description: A sandbox can sleep, wake, be archived, snapshotted and forked without losing its files. Each verb says what it keeps and what it frees.
 ---
 
 # Lifecycle
 
-A sandbox is created, started, stopped, put to sleep, woken, rested, snapshotted, forked and
-deleted. Every verb but `delete` keeps the sandbox's data; they differ in what else they keep.
+A sandbox keeps its work when it isn't running. Put it to sleep and it frees its CPU; the next
+command, connection or API call wakes it with its files and, where it can keep memory, with its
+running processes too. Archive it (`rest`) and it uses no machine at all until it wakes. Snapshot
+it, and you can fork independent copies from that point.
+
+Every verb but `delete` keeps the sandbox's data. They differ in what else they keep and what they
+release.
 
 | Verb | SDK | Afterwards | Released |
 | --- | --- | --- | --- |
@@ -41,12 +46,18 @@ A sandbox reports one of these in `box.state`:
 
 ## Sleep and wake
 
+Sleep lets a sandbox wait without holding CPU, then carry on where it left off. In the
+[paired budget checks](../reference/tiers.md#paired-budget-checks), a suspended wake measured
+27.56 ms at p50 (n=30). A `vm` sandbox with one vCPU and 256 MiB woke with its memory in
+220.05 ms at p50, its process still running
+([Memory sleep and wake](../reference/tiers.md#memory-sleep-and-wake)).
+
 `box.sleep()` suspends the sandbox where its tier can keep memory, and stops it otherwise. The
-answer's `tier` says which: `suspended` or `stopped`. A node that announces `memory-sleep` keeps
-processes and terminals across sleep:
+answer's `tier` field says which: `suspended` or `stopped`. Where the node announces
+`memory-sleep`, processes and terminals survive sleep:
 
 - `process`, always.
-- `container`, on a rootful engine with memory limits.
+- `container` and `gvisor`, on a rootful engine with memory limits; otherwise they stop.
 - `vm`, as an ordinary user, once its start test has restored a guest on that host.
 - `wasm` never does: sleep ends its processes and keeps its data.
 
@@ -56,12 +67,13 @@ A sandbox wakes in any of these ways:
 - **A lookup:** `hb.sandbox('<sandbox-id>')` in the SDK, or `hermitbox sandbox exec`, wakes a
   sleeping or resting sandbox. Pass `wake: false` to the SDK to look without waking.
 - **A command or a connection:** an SDK command or a connection to one of its ports reaches the
-  edge, which holds the bytes while control wakes the sandbox, then relays them.
+  edge, which holds the bytes while control wakes the sandbox, then relays them. The client sees
+  an ordinary connection.
 
 `POST /v1/sandboxes/<sandbox-id>/exec` doesn't wake: it answers 409 `not_running` until you do.
 
-The wake's `tier` says what happened: `resumed` (memory restored), `booted` (started from its files)
-or `restored` (rebuilt from a resting snapshot).
+The wake's `tier` field says what happened: `resumed` (memory restored), `booted` (started from its
+files) or `restored` (rebuilt from a resting snapshot).
 
 ```ts
 // Sleep: compute stops, the data stays.
@@ -87,25 +99,35 @@ sandbox.sleep().await?;
 sandbox.wake().await?;
 ```
 
-With an `idle` timer, control sleeps a sandbox that has had no activity and no live session for
-that long. With `autoDelete` as well, it deletes the sandbox instead.
+You don't have to remember to sleep a sandbox. With an `idle` timer, control sleeps one that has had
+no activity and no live session for that long. With `autoDelete` as well, it deletes the sandbox
+instead.
 
 ## Stop and start
 
-`box.stop()` ends every process: the stop signal first, then a kill after the grace period. Data and
-placement stay on the node. `box.start()` boots compute again from those files, and an `entrypoint`
-runs again from the beginning.
+Stop a sandbox for a clean start with the same files. `box.stop()` ends every process: the stop
+signal first, then a kill after the grace period. Data and placement stay on the node.
+`box.start()` boots compute again from those files, and an `entrypoint` runs again from the
+beginning.
 
 ## Rest and restore
 
+Rest archives a sandbox you won't need for a while. It keeps its ID, and its data waits in the
+object store while it uses no node at all.
+
 `box.rest()` takes a snapshot, uploads it to the object store, and only then releases the
 sandbox's compute and local data. If the upload doesn't complete, the local data stays and rest
-fails. A resting sandbox keeps its ID and uses no node at all.
+fails.
 
 A wake places it on a node with room, downloads and restores the snapshot, and boots it under a
-new placement epoch. It can land on a different node from the one it left.
+new placement epoch, the fleet's guard against two copies of one sandbox
+([Nodes and fleet](fleet.md#what-control-decides)). It can land on a different node from the one
+it left.
 
 ## Snapshot and fork
+
+A snapshot saves a sandbox's files at one point, and a fork starts a new sandbox from them. Use
+them to start several sandboxes in the same state, or to try something on a copy.
 
 A snapshot copies the sandbox's persistent files, not its memory. A running sandbox is stopped for
 the copy and started again, so its processes restart. A `vm` sandbox asleep with its memory is
@@ -140,9 +162,10 @@ reach the other. `snapshot.delete()` removes a snapshot, except while a template
 
 ## Delete a sandbox
 
-`box.delete()` removes the sandbox's compute, data and snapshots, and retires its addresses. It is
-refused while a template still uses the sandbox's data. After a `ttl` passes, access stops at once
-(410 `gone`) and upkeep deletes the sandbox.
+Delete a sandbox when you're done with it and its snapshots. `box.delete()` removes the sandbox's
+compute, data and snapshots, and retires its addresses. It is refused while a template still uses
+the sandbox's data. After a `ttl` passes, access stops at once (410 `gone`) and upkeep deletes the
+sandbox.
 
 ## Next steps
 

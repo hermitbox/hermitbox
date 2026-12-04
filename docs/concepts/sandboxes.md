@@ -1,12 +1,16 @@
 ---
 title: Sandboxes
-description: A sandbox is an isolated place to run commands, keep files and serve ports, with its own network policy and limits.
+description: A sandbox gives your code or your agent an isolated place to work. It runs commands, keeps files and serves ports, with its own network policy and limits.
 ---
 
 # Sandboxes
 
-A sandbox is an isolated place to run commands, keep files and serve ports. Each one has its own
-data directory, network policy and limits, and runs on one isolation tier for its whole life.
+A sandbox gives your code, or your agent, an isolated place to work. It runs commands, keeps its
+files and serves ports, apart from your host and from other sandboxes. The box your agent works in
+is one you can step into too: open a shell in it, read its files, open its ports.
+
+Each sandbox has its own data directory, network policy and limits. It keeps one kind of isolation,
+its tier, for its whole life; [Isolation tiers](isolation.md) explains the choice.
 
 ```ts
 import { Hermitbox } from 'hermitbox'
@@ -67,21 +71,24 @@ sandbox.delete().await?;
 
 ## Run commands
 
-Every sandbox runs a Hermitbox agent that starts commands and serves files. `box.run` waits for the
-result, `box.stream` yields output as it arrives, and `box.spawn` starts a background process.
+Run a command and get its output back, watch it as it arrives, or leave it running. Every sandbox
+runs a Hermitbox agent that starts commands and serves files: `box.run` waits for the result,
+`box.stream` yields output as it arrives, and `box.spawn` starts a background process.
 
 A string command runs with `sh -c`. An argument array, such as `['cat', 'app.py']`, skips the
 shell. Commands start in the data directory unless `cwd` or the sandbox's `workdir` says otherwise.
 
-Each command carries one idempotency key, and Hermitbox never retries it on its own. A stream that
-ends without an exit has an unknown outcome: inspect the sandbox before you run it again.
+Hermitbox never retries a command on its own; each one carries one idempotency key. If a stream
+ends without an exit, the outcome is unknown, so inspect the sandbox before you run the command
+again.
 
 ## Files and what persists
 
-The data directory is the part of a sandbox that lasts. Stop, sleep, rest and moves keep it, and
-snapshots and forks copy it. On the `container`, `gvisor` and `vm` tiers it is mounted at `/data`.
-On the `process` tier it is a host directory: commands start there, and `HOME` and `TMPDIR` point
-to it.
+The data directory is where a sandbox keeps its work, and the part that lasts. Stop, sleep, rest
+(an archive to the object store) and moves keep it, and snapshots and forks copy it.
+
+On the `container`, `gvisor` and `vm` tiers the data directory is mounted at `/data`. On the
+`process` tier it is a host directory: commands start there, and `HOME` and `TMPDIR` point to it.
 
 ```ts
 // Write a file into the data directory, then read it back.
@@ -102,38 +109,44 @@ println!("{}", sandbox.read("notes/today.txt").await?); // hello
 ```
 
 Treat everything outside the data directory as temporary. By default a container's root
-filesystem is read-only and its `/tmp` lives in memory. Reading, writing, listing and checking
-files work while the sandbox is stopped or sleeping too: the node serves them without starting
-compute. Searching, replacing, changing modes and uploading a directory run in the sandbox, so
-they wake it. File paths are relative to the data directory on every tier.
+filesystem is read-only and its `/tmp` lives in memory.
+
+You can read, write, list and check files while the sandbox is stopped or asleep: the node serves
+them without starting compute. Searching, replacing, changing modes and uploading a directory run
+in the sandbox, so they wake it. File paths are relative to the data directory on every tier.
 
 ## Ports and endpoints
 
-A sandbox can declare ports at creation, each `public` or `private`. Public ports get an address on
-the edge, and private ones are reachable only on the fleet's private network. A sandbox also has
-three spare ports by default, which `box.expose(port)` publishes on demand and returns as a URL.
+A server running in a sandbox can get a URL, so you and your agent can open what it serves. A
+sandbox has three spare ports by default, and `box.expose(port)` publishes one on demand and
+returns its URL.
+
+A sandbox can also declare ports at creation, each `public` or `private`. Public ports get an
+address on the edge, the part of Hermitbox that faces clients. Private ones are reachable only on
+the fleet's private network.
 
 Workload ports are never bound to a public address on the host. Only the edge and control can dial
 them, and a connection that arrives through the edge wakes a sleeping sandbox.
 
 ## Network and limits
 
-`network: 'none'` cuts a sandbox off on every tier. With `internet`, egress rules for hostnames or
-addresses apply where the node enforces them, and a node that can't refuses them by name.
-`box.network('none')` replaces a running or stopped sandbox's compute with the new policy and
-keeps its data.
+You decide what a sandbox can reach and how much it can use. `network: 'none'` cuts a sandbox off
+on every tier. With `internet`, egress rules for hostnames or addresses apply where the node
+enforces them, and a node that can't refuses them by name. `box.network('none')` replaces a
+running or stopped sandbox's compute with the new policy and keeps its data.
 
 Resources come in units: one unit is 512 MiB and 250 CPU millis unless the operator sets other
 values. How strictly a tier enforces them differs, and [Isolation tiers](isolation.md) says how.
 
-Timers put a sandbox to sleep or end it for you. `ttl` sets a deadline after which access stops and the
-sandbox is deleted. `idle` sleeps it after that long without activity, or deletes it when
-`autoDelete` is set. `box.keepAlive(duration)` extends access and counts as activity. Project
-ceilings bound all three.
+Timers put a sandbox to sleep or end it for you, so one nobody is using stops using compute.
+`ttl` sets a deadline after which access stops and the sandbox is deleted. `idle` sleeps it after
+that long without activity, or deletes it when `autoDelete` is set. `box.keepAlive(duration)`
+extends access and counts as activity. Project ceilings bound all three.
 
 ## Projects and keys
 
-Every sandbox belongs to one project, and every API key belongs to one project. The key you use
+A project groups sandboxes under their own keys and limits, out of reach of every other
+project's keys. Every sandbox belongs to one project, and so does every API key. The key you use
 chooses the project, and another project's sandbox IDs answer 404 to it.
 
 An operator creates projects and keys on the private operator listener. The installer creates the
@@ -150,8 +163,9 @@ a limit gets 403 `limit_exceeded` with the limit's name.
 
 ## Address a sandbox
 
-Each sandbox has an ID, assigned at creation (`box.id`). It can also have a `name`, unique within
-its project, plus `labels` and `metadata` you set.
+Come back to a sandbox later by its ID, or find it among others by its labels. Each sandbox has an
+ID, assigned at creation (`box.id`). It can also have a `name`, unique within its project, plus
+`labels` and `metadata` you set.
 
 ```ts
 // Find a sandbox again by its ID. A sleeping one wakes unless wake is false.
