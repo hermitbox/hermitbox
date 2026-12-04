@@ -189,6 +189,7 @@ jobs:
         run: |
           python3 scripts/check-host-image-pull-test.py
           sh scripts/pull-library-image-test.sh
+          sh scripts/start-postgres-test.sh
           python3 scripts/check-release-image-save-test.py
           python3 scripts/check-celld-asset-test.py
           python3 scripts/check-bpf-toolchain-test.py
@@ -765,23 +766,14 @@ jobs:
         needs.changes.outputs.version_raised != 'true' &&
         github.run_attempt == '1' }}
     runs-on: ubuntu-24.04
-    services:
-      postgres:
-        image: mirror.gcr.io/library/postgres:17-alpine
-        env:
-          POSTGRES_USER: hermitbox
-          POSTGRES_PASSWORD: hermitbox-test
-          POSTGRES_DB: hermitbox
-        ports: ['5432:5432']
-        options: >-
-          --health-cmd "pg_isready -U hermitbox"
-          --health-interval 5s --health-timeout 5s --health-retries 10
     env:
       DATABASE_URL: postgres://hermitbox:hermitbox-test@127.0.0.1:5432/hermitbox
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Start Postgres
+        run: sh scripts/start-postgres.sh
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: package.json
