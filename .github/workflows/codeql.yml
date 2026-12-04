@@ -32,58 +32,18 @@ concurrency:
   group: >-
     codeql-${{
     github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) ||
-    (github.event_name == 'push' && github.ref == 'refs/heads/main' && format('main-{0}', github.run_id)) ||
+    (github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      (github.run_attempt != '1' && format('rerun-{0}-{1}', github.run_id, github.run_attempt) ||
+      startsWith(github.event.head_commit.message || '', 'Release ') && format('release-{0}', github.sha) ||
+      'push-main')) ||
     format('run-{0}', github.run_id) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions: {}
 
 jobs:
-  changes:
-    name: Check release commit
-    if: github.event_name != 'pull_request' || github.event.action != 'closed'
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: read
-    outputs:
-      version_raised: ${{ steps.check.outputs.version_raised }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        with:
-          fetch-depth: 2
-          persist-credentials: false
-      - id: check
-        env:
-          EVENT: ${{ github.event_name }}
-          REF: ${{ github.ref }}
-        run: |
-          version_raised=false
-          if [ "$EVENT:$REF" = push:refs/heads/main ]; then
-            base=$(git rev-parse --verify --quiet 'HEAD^1') || base=
-            if [ -n "$base" ]; then
-              cur=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
-              prev=$({ git show "$base:Cargo.toml" 2>/dev/null || true; } | sed -n 's/^version = "\(.*\)"$/\1/p' | head -1)
-              if [ -n "$cur" ] && [ -n "$prev" ] && [ "$cur" != "$prev" ]; then
-                version_raised=true
-              fi
-            fi
-          fi
-          echo "version_raised=$version_raised" >> "$GITHUB_OUTPUT"
-
   analyze:
-    needs: changes
     if: github.event_name != 'pull_request' || github.event.action != 'closed'
-    concurrency:
-      group: >-
-        codeql-analyze-${{ matrix.language }}-${{
-        github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-          (needs.changes.outputs.version_raised == 'true' && format('release-{0}', github.sha) || 'push-main') ||
-        format('run-{0}', github.run_id) }}
-      cancel-in-progress: >-
-        ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-        needs.changes.outputs.version_raised != 'true' &&
-        github.run_attempt == '1' }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read

@@ -29,7 +29,10 @@ concurrency:
     engines-${{
     github.event_name == 'workflow_call' && format('call-{0}', github.run_id) ||
     github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) ||
-    (github.event_name == 'push' && github.ref == 'refs/heads/main' && format('main-{0}', github.run_id)) ||
+    (github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      (github.run_attempt != '1' && format('rerun-{0}-{1}', github.run_id, github.run_attempt) ||
+      startsWith(github.event.head_commit.message || '', 'Release ') && format('release-{0}', github.sha) ||
+      'push-main')) ||
     (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
       format('dispatch-{0}', github.run_id)) ||
     github.ref }}
@@ -122,16 +125,6 @@ jobs:
   engine:
     name: Rootless ${{ matrix.engine }}
     needs: changes
-    concurrency:
-      group: >-
-        engines-${{ matrix.engine }}-${{
-        github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-          (needs.changes.outputs.version_raised == 'true' && format('release-{0}', github.sha) || 'push-main') ||
-        format('run-{0}', github.run_id) }}
-      cancel-in-progress: >-
-        ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-        needs.changes.outputs.version_raised != 'true' &&
-        github.run_attempt == '1' }}
     # Same-repository PRs defer rootless engine acceptance to main (or manual branch dispatch);
     # fork PRs run it when engine files change.
     if: >-

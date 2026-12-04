@@ -40,7 +40,10 @@ concurrency:
     any-host-vm-${{
     github.event_name == 'workflow_call' && format('call-{0}', github.run_id) ||
     github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) ||
-    (github.event_name == 'push' && github.ref == 'refs/heads/main' && format('main-{0}', github.run_id)) ||
+    (github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      (github.run_attempt != '1' && format('rerun-{0}-{1}', github.run_id, github.run_attempt) ||
+      startsWith(github.event.head_commit.message || '', 'Release ') && format('release-{0}', github.sha) ||
+      'push-main')) ||
     (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
       format('dispatch-{0}', github.run_id)) ||
     github.ref }}
@@ -137,16 +140,6 @@ jobs:
   inputs:
     name: Published kernel and network spikes
     needs: changes
-    concurrency:
-      group: >-
-        any-host-vm-inputs-${{
-        github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-          (needs.changes.outputs.version_raised == 'true' && format('release-{0}', github.sha) || 'push-main') ||
-        format('run-{0}', github.run_id) }}
-      cancel-in-progress: >-
-        ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-        needs.changes.outputs.version_raised != 'true' &&
-        github.run_attempt == '1' }}
     outputs:
       runtime-available: ${{ steps.vm-bundle.outcome == 'success' && steps.vm-inventory-upload.outcome == 'success' }}
     # Same-repository PRs defer heavy KVM acceptance to main (or manual branch dispatch); fork PRs
@@ -543,16 +536,6 @@ jobs:
     needs: [changes, inputs]
     # Independent acceptance failures still allow memory tests of an available runtime.
     if: ${{ !cancelled() && needs.inputs.outputs.runtime-available == 'true' }}
-    concurrency:
-      group: >-
-        any-host-vm-memory-${{
-        github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-          (needs.changes.outputs.version_raised == 'true' && format('release-{0}', github.sha) || 'push-main') ||
-        format('run-{0}', github.run_id) }}
-      cancel-in-progress: >-
-        ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-        needs.changes.outputs.version_raised != 'true' &&
-        github.run_attempt == '1' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
