@@ -1,6 +1,6 @@
 ---
 title: Connect Claude Code
-description: Give Claude Code the Hermitbox tools for a remote install through hermitbox mcp over stdio.
+description: Let Claude Code create sandboxes and run commands in them on a remote Hermitbox install, through hermitbox mcp over stdio.
 agent: >-
   Connect Claude Code to my remote Hermitbox install through `hermitbox mcp`. Install the
   Hermitbox CLI where Claude Code runs, start Claude Code with `HERMITBOX_API_URL` and
@@ -12,14 +12,17 @@ agent: >-
 
 # Connect Claude Code
 
-Give Claude Code the Hermitbox tools for a remote install through `hermitbox mcp` over stdio.
-On the machine where you ran the installer, use the keyless setup in
-[Use Hermitbox with your agent](../get-started/agents.md) instead.
+Claude Code gets tools to create sandboxes, run commands in them, and snapshot, fork, sleep and
+delete them, on a Hermitbox install on another machine, through `hermitbox mcp` over stdio.
+
+On the machine where you ran the installer, skip this page: [Connect your
+agent](../get-started/agents.md) sets Claude Code up without a key.
 
 1. Install the [Hermitbox CLI](../get-started/cli.md) where Claude Code runs.
 2. Start Claude Code with `HERMITBOX_API_URL` and `HERMITBOX_API_KEY` in its private environment.
-3. Merge this into project `.mcp.json`, restart, and ask for project defaults, a sandbox,
-   hello and cleanup. Container defaults need an image; process and Wasm must omit it.
+3. Merge this into the project's `.mcp.json` and restart Claude Code. Ask it for the project's
+   defaults, a sandbox, `echo hello` in it and cleanup. A container default needs an image;
+   process and Wasm defaults must leave it out.
 
 ```json
 {
@@ -37,6 +40,7 @@ On the machine where you ran the installer, use the keyless setup in
 }
 ```
 
-[Claude Code's reference](https://code.claude.com/docs/en/mcp) defines this file and its
-variable expansion. Host admission enforces [tier limits](../reference/tiers.md), so an agent
-can't grant a capability the host lacks.
+The file names the two variables, never their values; [Claude Code's
+reference](https://code.claude.com/docs/en/mcp) defines it and its variable expansion. Host
+admission enforces [tier limits](../reference/tiers.md), so an agent can't grant a capability the
+host lacks.

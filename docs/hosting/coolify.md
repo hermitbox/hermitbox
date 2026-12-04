@@ -1,6 +1,6 @@
 ---
 title: Host on Coolify
-description: Deploy Hermitbox as a Docker Compose service on a host where you already run Coolify.
+description: Run Hermitbox beside your other apps on a Coolify host, as one pasted Docker Compose service.
 agent: >-
   Deploy Hermitbox on my Coolify installation. Add a Docker Compose Empty service with the page's
   `compose.yaml`. If you can't act in Coolify yourself, walk me through each step. Have me find
@@ -11,8 +11,9 @@ agent: >-
 
 # Host on Coolify
 
-Deploy Hermitbox as a Docker Compose service on a host where you already run Coolify. Paste the
-[Compose service](../../deploy/platforms/coolify/compose.yaml) into Coolify.
+Run Hermitbox beside your other apps on a host where you already run Coolify. Paste one
+[Compose service](../../deploy/platforms/coolify/compose.yaml), and Coolify assigns its domain and
+generates its key.
 
 Coolify's service catalog doesn't list Hermitbox yet, so you add it as an empty Compose service.
 
@@ -40,8 +41,8 @@ shows.
 `HERMITBOX_PUBLIC_URL`. `SERVICE_PASSWORD_64_HERMITBOX` generates the bootstrap key. The file
 also gives the service a health check on `/healthz` and restarts it unless you stop it.
 
-The generated URL follows your Coolify installation's domain and TLS policy. Configure HTTPS there
-before you deploy.
+The generated URL follows your Coolify installation's domain and TLS policy, so configure HTTPS
+there before you deploy.
 
 Keep the named volume, the image user, the writable container root and Docker's ordinary security
 policy. Coolify runs on your host, so Landlock and seccomp availability comes from that host. No

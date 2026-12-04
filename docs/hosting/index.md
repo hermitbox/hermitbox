@@ -1,6 +1,6 @@
 ---
 title: Choose where to host Hermitbox
-description: Compare the platforms Hermitbox runs on and pick one, from a managed service to a Linux server of your own.
+description: Pick where Hermitbox runs in under a minute, from a managed platform that gives you HTTPS to a Linux server of your own that runs containers and virtual machines.
 agent: >-
   Help me choose where to host Hermitbox, then deploy it there. Ask me which platform I use, or
   whether I have a Linux machine of my own, and follow that platform's guide. Once it is up, check
@@ -12,75 +12,76 @@ agent: >-
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 # Choose where to host Hermitbox
 
-Run Hermitbox on a managed platform or on a Linux machine of your own. Each option keeps one state
-volume and serves Hermitbox on port `8080`, with readiness at `/healthz`.
+A managed platform gives Hermitbox HTTPS and a public address, with no machine to look after. A
+Linux machine of your own also lets sandboxes run container images and virtual machines. Every
+option keeps one state volume and serves Hermitbox on port `8080`, with readiness at `/healthz`.
 
-| Platform | What it deploys | Guide |
+## How to choose
+
+| You want | Use | Sandboxes run on |
 | --- | --- | --- |
-| Render | The repository Dockerfile with a state disk and managed Postgres | [Host on Render](render.md) |
-| Railway | The release image with one volume, from a published template | [Host on Railway](railway.md) |
-| Fly.io | The release image on one Machine with a persistent volume | [Host on Fly.io](fly.md) |
-| Koyeb | The release image with a volume you create first | [Host on Koyeb](koyeb.md) |
-| Coolify | A Docker Compose service on your Coolify host | [Host on Coolify](coolify.md) |
-| DigitalOcean | A Droplet with cloud-init, since App Platform has no volumes | [Host on DigitalOcean](digitalocean.md) |
-| Own machine | The release image under systemd from cloud-init, with Docker and its firewall policy | [Host on your own machine](own-machine.md) |
-| Server with root | The server preset: Docker, nftables, systemd units and, with a domain, managed TLS | [Host on a server with root](server.md) |
-| Any container host | The release image with `docker run` | [Deploy the release image](container.md) |
+| HTTPS and a public address, with no machine to run | [Render](render.md), [Railway](railway.md), [Fly.io](fly.md) or [Koyeb](koyeb.md) | Process, and Wasm where its probe passes |
+| Hermitbox beside your apps on a Coolify host | [Coolify](coolify.md) | Process, and Wasm where its probe passes |
+| Containers, gVisor and virtual machines, with HTTPS for your domain | [A server with root](server.md) | Containers and process sandboxes; gVisor on `x86_64`; virtual machines on `x86_64` with KVM |
+| A cloud machine that sets itself up from cloud-init | [Your own machine](own-machine.md) or a [DigitalOcean Droplet](digitalocean.md) | Containers |
+| One container on a host you already run | [The release image](container.md) | Process and Wasm where their probes pass; containers where the host's engine is usable |
+
+A container engine turns on images, and KVM turns on virtual machines. No managed platform
+template attaches either, so for those, use a machine you control.
+
+## Platform notes
 
 The templates name the release image by version, `0.2.11`. Render builds the repository
 Dockerfile, so its button uses the source directly. The platform documentation linked from each
 guide was checked on 2026-11-14; see each platform's own pricing link.
 
-## How to choose
-
-Pick a managed platform when you want HTTPS and a public address without running a machine.
-Sandboxes there run on the process tier, and on Wasm where its probe passes.
-
-Pick a machine you control when you need images or virtual machines. A container engine turns on
-images, and KVM turns on virtual machines; no managed platform template attaches either.
-
 ### Render
 
-Render deploys from the repository with one Blueprint, including managed Postgres.
+One Blueprint deploys the repository Dockerfile with a state disk and managed Postgres.
 [Deploy on Render](https://render.com/deploy?repo=https://github.com/hermitbox/hermitbox), then
 follow [Host on Render](render.md).
 
 ### Railway
 
-Railway runs the release image from its published template.
+Railway runs the release image with one volume, from its published template.
 [Deploy on Railway](https://railway.com/deploy/hermitbox), then follow
 [Host on Railway](railway.md).
 
 ### Fly.io
 
-Fly.io runs the release image on one Machine from a launch configuration. See
-[Host on Fly.io](fly.md).
+Fly.io runs the release image on one Machine with a persistent volume, from a launch
+configuration. See [Host on Fly.io](fly.md).
 
 ### Koyeb
 
-Koyeb runs the release image once you create its volume in the dashboard. See
-[Host on Koyeb](koyeb.md).
+Koyeb runs the release image once you create its volume in the dashboard; its deploy button
+can't attach one. See [Host on Koyeb](koyeb.md).
 
 ### Coolify
 
-Coolify runs a Compose service on a host where you already run Coolify. See
+Coolify runs Hermitbox as a Docker Compose service on a host where you already run Coolify. See
 [Host on Coolify](coolify.md).
 
 ### DigitalOcean App Platform
 
 App Platform has no persistent volumes, and none of its three storage paths keeps a whole
-install. Use a Droplet instead, as [Host on DigitalOcean](digitalocean.md) explains.
+install. Use a Droplet with cloud-init instead, as [Host on DigitalOcean](digitalocean.md)
+explains.
 
 ### A machine of your own
 
 Any Linux machine that accepts cloud-init user data runs the release image under systemd, with
-Docker and its firewall policy. See [Host on your own machine](own-machine.md). To install the
-server preset instead, see [Host on a server with root](server.md).
+Docker and its firewall policy. See [Host on your own machine](own-machine.md).
+
+To install the server preset instead (Docker, nftables, systemd units and, with a domain,
+managed TLS), see [Host on a server with root](server.md). For the release image with
+`docker run` on any container host, see [Deploy the release image](container.md).
 
 ## Connect after deployment
 
-Open the service's HTTPS address to find its key location and connect. Enter the key to see this
-install's caller examples; the page keeps it only for the current request in this tab.
+Open the service's HTTPS address. Its page shows where to find the key and how to connect; enter
+the key to see this install's caller examples. The page keeps the key only for the current
+request in this tab.
 
 Check that the service is ready:
 
@@ -106,39 +107,39 @@ replacements. The image exposes only port `8080` (`PORT` overrides it), with rea
 
 ## Tiers and guarantees
 
-On managed platforms (Coolify, Fly.io, Koyeb, Railway and Render), the image uses the process
+On the platform templates (Coolify, Fly.io, Koyeb, Railway and Render), the image uses the process
 policy where the kernel enforces Landlock and seccomp. The platform files attach no nested engine
 or KVM.
 
-On an ordinary container, the default process tier requires Landlock and seccomp. The image
-refuses to start when it cannot enforce that floor. Root gives per-sandbox UIDs; an ordinary
-service user gives shared UID isolation, which is weaker and is reported.
+In an ordinary container, the default process tier requires Landlock and seccomp, and the image
+refuses to start when it can't enforce that floor. Running as root gives each sandbox its own
+UID. An ordinary service user gives shared UID isolation, which is weaker, and Hermitbox reports
+it.
 
-Shared UID workloads must trust each other. Internet-enabled process workloads share host
-networking, even with separate UIDs. User namespaces and writable cgroups are not assumed. See
-[process tier](../reference/process-tier.md).
+Workloads that share a UID must trust each other. Process workloads with internet access share
+the host's network, even with separate UIDs. User namespaces and writable cgroups are not
+assumed. See [process tier](../reference/process-tier.md).
 
-No platform name proves a kernel capability. The welcome page reports the configured default
-isolation and says that it does not show the host probe report. Node admission refuses requests
-it cannot enforce.
+No platform name proves a kernel capability, and a provider can change its kernel without
+changing a template. Only a live probe establishes Landlock ABI, seccomp, user namespaces and
+cgroup delegation. The welcome page reports the configured default isolation and says that it
+doesn't show the host probe report. Node admission refuses requests it can't enforce.
 
 These templates add no privilege, engine socket, device or host policy override. The image
 chooses from what it can use; no preset flag is required.
 
-The process path has no container images and no browser or desktop templates. Process sleep
-keeps memory while the supervisor survives; after a platform restart, a sandbox starts a fresh
-process from its retained files.
+What each tier gives on these platforms:
 
-Wasm runs on `x86_64` beside the process tier where its probe passes, and
-`HERMITBOX_RUNTIME=wasm` serves it alone. It has a virtual kernel, a shared sidecar and
-[its limits](../integrations/agentos.md), and it never substitutes for a requested process
-policy.
-
-The container tier needs an engine and the host firewall, which these managed-service templates
-lack. No template attaches a KVM device, so the `vm` tier is off on them.
-
-A provider can change its kernel without changing a template. Only a live probe establishes
-Landlock ABI, seccomp, user namespaces and cgroup delegation there.
+- **Process.** No container images and no browser or desktop templates. Process sleep keeps
+  memory while the supervisor survives; after a platform restart, a sandbox starts a fresh
+  process from its retained files.
+- **Wasm.** Runs on `x86_64` beside the process tier where its probe passes, and
+  `HERMITBOX_RUNTIME=wasm` serves it alone. It has a virtual kernel, a shared sidecar and
+  [its limits](../integrations/agentos.md), and it never stands in for a requested process
+  policy.
+- **Container.** Needs an engine and the host firewall, which these managed-service templates
+  lack.
+- **VM.** Off: no template attaches a KVM device.
 
 ## How this is tested
 

@@ -1,6 +1,6 @@
 ---
 title: Host on a server with root
-description: Install Hermitbox on a Linux server as root, which turns on containers, gVisor, virtual machines and a separate user for each process sandbox.
+description: Install Hermitbox on a Linux server as root to turn on containers, gVisor, virtual machines and a separate user for each process sandbox, with HTTPS for your domain.
 agent: >-
   Install Hermitbox on this Linux systemd server with the server preset, which runs as root. Check
   that the domain's DNS A record points at this server and that inbound TCP 443 is open. Show me
@@ -11,22 +11,24 @@ agent: >-
 
 # Host on a server with root
 
-Install Hermitbox on a Linux systemd server as root with the server preset. Root turns on the
-tiers an ordinary user can't have: containers, gVisor, virtual machines and a separate user for
-each process sandbox.
+One command as root turns a Linux systemd server into a Hermitbox host with the tiers an ordinary
+user can't have: containers, gVisor, virtual machines and a separate user for each process
+sandbox. Give it a domain and it serves the API over HTTPS with a certificate it renews itself.
 
 ```sh
 curl -fsSL https://hbx.sh | sudo HERMITBOX_DOMAIN=sandboxes.example.com sh
 ```
+
+This is the server preset.
 
 ## Before you install
 
 Point a DNS A record for the domain at the server, and allow inbound TCP 443 for HTTPS and
 certificate validation. The edge needs local TCP ports 80 and 443 for its HTTP and TLS fronts.
 
-Omit `HERMITBOX_DOMAIN` to install a local server on loopback port 7331, with path aliases. Run
-`sudo hermitbox up --check --domain sandboxes.example.com` on an installed CLI to print the plan
-without changing anything.
+Omit `HERMITBOX_DOMAIN` to install a local server on loopback port 7331, with path aliases. To
+print the plan without changing anything, run
+`sudo hermitbox up --check --domain sandboxes.example.com` on an installed CLI.
 
 ## Verify the install
 
@@ -56,17 +58,19 @@ hermitbox doctor
 | Kernel network policy | Per-sandbox cgroup programs for process sandboxes: `host-firewall`, hostname egress and address rules |
 | HTTPS | A certificate for the domain from ACME, renewed by the `hermitbox-api-tls` unit |
 
-Process sandboxes run beside these with network `none` (`--isolation process --network none`), in
-network, PID and user namespaces of their own. The Wasm tier is off on a server: it gives no
-private network, PIDs or limits, which the preset requires of every sandbox.
-The preset requires `private-network` of every sandbox, which a process sandbox has only with
-network `none`, so a sandbox that names no image or tier runs on a container from a pinned Debian
-image with Python.
-Server sandbox placement needs private network and PID namespaces and enforced CPU and memory
-limits. The main daemon's unit hardening stays in force.
+The preset requires every sandbox to have a private network, private PIDs and enforced CPU and
+memory limits. That shapes the defaults:
 
-[Isolation tiers](../concepts/isolation.md) explains each tier, and
-[host capabilities](../reference/host-capabilities.md) lists every guarantee.
+- A sandbox that names no image or tier runs on a container from a pinned Debian image with
+  Python.
+- Process sandboxes run beside the other tiers with network `none`
+  (`--isolation process --network none`), in network, PID and user namespaces of their own. A
+  process sandbox has `private-network` only with network `none`.
+- The Wasm tier is off on a server: it gives no private network, PIDs or limits.
+
+The main daemon's unit hardening stays in force. [Isolation tiers](../concepts/isolation.md)
+explains each tier, and [host capabilities](../reference/host-capabilities.md) lists every
+guarantee.
 
 ## Server notes
 
@@ -81,8 +85,7 @@ coding-agent and language-stack images, and the images the VM bundle is proven w
 [virtual machines](../guides/virtual-machines.md) for the VM tier's host requirements.
 
 The API is at `https://sandboxes.example.com` with an automatically renewed certificate.
-Exposed ports and template previews are served on the same address and certificate, at
+Exposed ports and template previews share that address and certificate, at
 `https://sandboxes.example.com/sandboxes/<id>/ports/<port>`, so the one A record is all the DNS
-they need. Existing
-domains stay immutable. See [operations](../guides/operate.md) for DNS, TLS, server upgrades, more
-nodes and explicit data removal.
+they need. Existing domains stay immutable. See [operations](../guides/operate.md) for DNS, TLS,
+server upgrades, more nodes and explicit data removal.

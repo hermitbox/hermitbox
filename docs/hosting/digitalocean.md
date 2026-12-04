@@ -1,6 +1,6 @@
 ---
 title: Host on DigitalOcean
-description: Deploy Hermitbox on a DigitalOcean Droplet with cloud-init user data, keeping its state on the Droplet's disk.
+description: Run Hermitbox on a DigitalOcean Droplet from one cloud-init file, with containers on and its state on the Droplet's disk.
 agent: >-
   Deploy Hermitbox on a DigitalOcean Droplet. Create it from Ubuntu 24.04 or 26.04, with at least
   two vCPUs and 4 GiB of memory and the page's `user-data.yaml` as its user data. If you can't act
@@ -11,12 +11,13 @@ agent: >-
 
 # Host on DigitalOcean
 
-Deploy Hermitbox on a DigitalOcean Droplet with the shipped
-[cloud-init user data](../../deploy/platforms/cloud-init/user-data.yaml). Its state stays on the
-Droplet's disk across restarts.
+Run Hermitbox on a DigitalOcean Droplet by pasting the shipped
+[cloud-init user data](../../deploy/platforms/cloud-init/user-data.yaml) when you create it. The
+Droplet comes up with Docker and container sandboxes, and its state stays on the Droplet's disk
+across restarts.
 
-Hermitbox has no DigitalOcean Marketplace image or App Platform button. App Platform has no
-persistent volumes, so it can't keep a complete install.
+Use a Droplet. App Platform has no persistent volumes, so it can't keep a complete install.
+Hermitbox has no DigitalOcean Marketplace image or App Platform button.
 
 ## Create the Droplet
 
@@ -45,7 +46,7 @@ None of App Platform's three storage paths keeps a whole install:
 - Postgres with Spaces still loses local fleet identity.
 - Keeping all state in the instance loses it on replacement.
 
-For that reason Hermitbox ships no App Platform button or stateless app spec. A Droplet keeps all
+That's why Hermitbox ships no App Platform button or stateless app spec. A Droplet keeps all
 state.
 
 The Droplet path installs Docker and its host firewall policy, and attaches no KVM device.

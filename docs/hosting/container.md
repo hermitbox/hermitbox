@@ -1,6 +1,6 @@
 ---
 title: Deploy the release image
-description: Run the all-in-one Hermitbox release image with Docker or any container host.
+description: Run all of Hermitbox in one container with Docker or any container host, keeping its state in one named volume.
 agent: >-
   Run the Hermitbox release image on this container host. Start it with `docker run`, publishing
   port 8080 and keeping a named volume at `/var/lib/hermitbox`, as the page shows. Have me read
@@ -13,7 +13,7 @@ agent: >-
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 # Deploy the release image
 
-Run the all-in-one Hermitbox release image with Docker or any container host. The image bundles
+Run all of Hermitbox in one container, on Docker or any container host. The release image bundles
 control, edge, the node daemon, embedded Postgres and an S3-compatible store.
 
 ```sh
@@ -36,15 +36,15 @@ or SDK environment, then run a command with the bundled userland:
 hermitbox run -- echo hello
 ```
 
-`hermitbox run --image alpine:3.22 -- echo hello` is refused on the process tier, with the image
+On the process tier, `hermitbox run --image alpine:3.22 -- echo hello` is refused with the image
 error in [process tier](../reference/process-tier.md). See [hosting](index.md) for platform files
 and exact validation boundaries.
 
 ## Tiers in the image
 
-The image serves process and agentOS VMs together where their probes succeed, and container
-workloads where the host engine is usable. Control chooses an eligible tier for a request that
-names none, and reports the result.
+The image serves process sandboxes and agentOS VMs together where their probes succeed, and
+container workloads where the host engine is usable. For a request that names no tier, control
+chooses an eligible one and reports which.
 
 A request with `isolation` fixes its tier, and a missing runtime is refused by name.
 `hermitbox doctor` lists what this host supports and why a tier is off. Priority and
@@ -105,7 +105,7 @@ Without `S3_ENDPOINT`, it starts a private S3-compatible store in the volume. To
 set `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY` and `S3_SECRET_KEY` together. Normal TLS
 certificate checks stay on.
 
-Keep the state volume even with external stores. It also holds fleet identity, private
+Keep the state volume even with external stores: it also holds fleet identity, private
 credentials and local sandbox data. Back up the database, object store and state together.
 
 ## Managed platforms
@@ -119,7 +119,7 @@ and managed Postgres. [Host on Render](render.md) has the steps. Every other pla
 
 On a fresh Linux host, `sudo hermitbox up --image --domain sandboxes.example.com` installs the
 same release image as a systemd service. It pulls, copies from and runs that image only by the
-index digest in the release's signed server manifest. It refuses a cached image under any other
+index digest in the release's signed server manifest, and refuses a cached image under any other
 digest.
 
 An explicit image reference can follow `--image`, or be set in `HERMITBOX_IMAGE`. It is used as
@@ -134,9 +134,9 @@ A repeated installation keeps its credentials. Stop an existing binary installat
 its data first; the installer refuses an active binary deployment.
 
 The host installation reserves its configured workload ports in Linux's
-`ip_local_reserved_ports`, keeping existing reservations and writing a sysctl drop-in. Outgoing
-connections then can't take a stopped sandbox's published port. For an existing manually
-installed node, run:
+`ip_local_reserved_ports`, keeping existing reservations and writing a sysctl drop-in, so outgoing
+connections can't take a stopped sandbox's published port. For an existing manually installed
+node, run:
 
 ```sh
 sudo hermitboxd reserve-ports --config /etc/hermitboxd/hermitboxd.toml
