@@ -1,12 +1,13 @@
 ---
 title: ChatGPT support
-description: ChatGPT connects to MCP servers at a public HTTPS address, and Hermitbox's project-wide MCP server runs only on your machine today.
+description: ChatGPT on the web can't add Hermitbox yet. It needs an MCP server at a public HTTPS address, and Hermitbox's runs only on your machine.
 ---
 
 # ChatGPT support
 
-ChatGPT on the web connects to an MCP server at a public HTTPS address. Hermitbox's project-wide
-MCP server runs only on your machine, so there is nothing for ChatGPT to add yet.
+ChatGPT on the web can't add Hermitbox yet. It connects to MCP servers at a public HTTPS address,
+and Hermitbox's project-wide MCP server runs only on your machine. To give Hermitbox to an agent
+today, [use one that runs locally](#use-a-local-agent-instead).
 
 ## What Hermitbox offers
 
@@ -16,12 +17,12 @@ MCP server runs only on your machine, so there is nothing for ChatGPT to add yet
 | `hermitbox mcp --http <port>` | `http://127.0.0.1:<port>/mcp`, bound to loopback, with Host and Origin checked | No |
 | A sandbox's own MCP endpoint | Your install's address, with an expiring capability for that one sandbox | Not tested |
 
-A sandbox's own endpoint comes from `hermitbox sandbox mcp-url <sandbox-id>`. Its tools act on
-that sandbox alone, and the URL expires on the agent token schedule. It isn't a project-wide
-endpoint, so it can't create or list sandboxes. [MCP](../reference/mcp.md) describes both
+`hermitbox sandbox mcp-url <sandbox-id>` gives a sandbox its own endpoint. Its tools act on that
+sandbox alone, and the URL expires on the agent token schedule. It can't create or list sandboxes,
+so it doesn't stand in for a project-wide server. [MCP](../reference/mcp.md) describes both
 surfaces.
 
 ## Use a local agent instead
 
-Give the prompt in [Use Hermitbox with your agent](../get-started/agents.md#ask-your-agent) to an
-agent that runs on your machine, or connect [Codex](codex.md).
+Give the prompt in [Connect your agent](../get-started/agents.md#ask-your-agent) to an agent that
+runs on your machine, or connect [Codex](codex.md).

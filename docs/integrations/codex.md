@@ -1,6 +1,6 @@
 ---
 title: Connect Codex
-description: Give Codex the Hermitbox tools for a remote install through hermitbox mcp over stdio.
+description: Let Codex create sandboxes and run commands in them on a remote Hermitbox install, through hermitbox mcp over stdio.
 agent: >-
   Connect Codex to my remote Hermitbox install through `hermitbox mcp`. Install the Hermitbox CLI
   on the machine running Codex, start Codex with `HERMITBOX_API_URL` and `HERMITBOX_API_KEY` in
@@ -12,14 +12,16 @@ agent: >-
 
 # Connect Codex
 
-Give Codex the Hermitbox tools for a remote install through `hermitbox mcp` over stdio. On
-the machine where you ran the installer, use the keyless setup in
-[Use Hermitbox with your agent](../get-started/agents.md#codex) instead.
+Codex gets tools to create sandboxes, run commands in them, and snapshot, fork, sleep and
+delete them, on a Hermitbox install on another machine, through `hermitbox mcp` over stdio.
+
+On the machine where you ran the installer, skip this page: [Connect your
+agent](../get-started/agents.md#codex) sets Codex up without a key.
 
 1. Install the [Hermitbox CLI](../get-started/cli.md) on the machine running Codex.
 2. Start Codex with `HERMITBOX_API_URL` and `HERMITBOX_API_KEY` in its private environment.
-3. Merge this into `~/.codex/config.toml`, restart, and ask for project defaults, a sandbox,
-   hello and cleanup. Supply an image only for a container default.
+3. Merge this into `~/.codex/config.toml` and restart Codex. Ask it for the project's defaults, a
+   sandbox, `echo hello` in it and cleanup. Supply an image only for a container default.
 
 ```toml
 [mcp_servers.hermitbox]
@@ -28,6 +30,7 @@ args = ["mcp"]
 env_vars = ["HERMITBOX_API_URL", "HERMITBOX_API_KEY"]
 ```
 
-The [Codex reference](https://learn.chatgpt.com/docs/extend/mcp?surface=cli) also documents a
-project `.codex/config.toml` in trusted projects. `env_vars` passes the named values without
-storing the key. Host policy and [tier limits](../reference/tiers.md) stay in force.
+`env_vars` passes the named values without storing the key. The [Codex
+reference](https://learn.chatgpt.com/docs/extend/mcp?surface=cli) also documents a project
+`.codex/config.toml` in trusted projects. Host policy and [tier limits](../reference/tiers.md)
+stay in force.
