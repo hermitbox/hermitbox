@@ -214,8 +214,8 @@ Framework starters ship a preinstalled, hash-locked `.venv` in the warm snapshot
 
 ### Native and compiled backends
 
-Each runs on a digest-pinned Alpine language image, serves port 3000, and includes source tests and
-an `AGENTS.md` with its run and build commands.
+Each runs on a digest-pinned Alpine language image (Rails on Debian Bookworm), serves port 3000,
+and includes source tests and an `AGENTS.md` with its run and build commands.
 
 | Template | Stack | Port | Edit to update |
 | --- | --- | --- | --- |
