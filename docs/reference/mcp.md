@@ -10,7 +10,7 @@ machine where you ran the installer, it reads the saved credentials automaticall
 For a remote install, set `HERMITBOX_API_URL` and `HERMITBOX_API_KEY` in the agent's environment,
 never in a file you share. Standard output contains only MCP messages.
 
-For a `.mcp.json` configuration:
+For a `.mcp.json` configuration, which names the variables and never their values:
 
 ```json
 {
@@ -19,23 +19,21 @@ For a `.mcp.json` configuration:
       "command": "hermitbox",
       "args": ["mcp"],
       "env": {
-        "HERMITBOX_API_URL": "https://sandboxes.example.com",
-        "HERMITBOX_API_KEY": "<project-key>"
+        "HERMITBOX_API_URL": "${HERMITBOX_API_URL}",
+        "HERMITBOX_API_KEY": "${HERMITBOX_API_KEY}"
       }
     }
   }
 }
 ```
 
-For a `config.toml` configuration:
+For a `config.toml` configuration, whose `env_vars` passes them through without storing the key:
 
 ```toml
 [mcp_servers.hermitbox]
 command = "hermitbox"
 args = ["mcp"]
-[mcp_servers.hermitbox.env]
-HERMITBOX_API_URL = "https://sandboxes.example.com"
-HERMITBOX_API_KEY = "<project-key>"
+env_vars = ["HERMITBOX_API_URL", "HERMITBOX_API_KEY"]
 ```
 
 ## Loopback HTTP transport

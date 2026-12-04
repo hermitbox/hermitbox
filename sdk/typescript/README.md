@@ -213,42 +213,42 @@ With the optional AI SDK and Zod peers installed, pass an existing sandbox to
 search persistent data. For example, `hermitboxTools(box, { readOnly: true, cwd: 'src' })`
 lets the model inspect files under `src`. Use `allow` to select individual tool names.
 Large results identify the sandbox path and SDK method for the full contents.
-[Runnable example](../../examples/ai-vercel/read-project.ts)
+[Runnable example](https://github.com/hermitbox/hermitbox/blob/main/examples/ai-vercel/read-project.ts)
 
 ### OpenAI Agents SDK
 
 Import `hermitboxTools` from `hermitbox/ai/openai` and pass its result to an Agent's
 `tools`. It accepts the same sandbox, directory and access options as the Vercel adapter.
-[Scripted runner example](../../examples/ai-openai/read-project.ts)
+[Scripted runner example](https://github.com/hermitbox/hermitbox/blob/main/examples/ai-openai/read-project.ts)
 
 ### Anthropic Messages SDK
 
 Pass the result of `hermitboxTools(box, options)` from `hermitbox/ai/anthropic` to
 `client.beta.messages.toolRunner`. The runner sends the selected sandbox tools
 with the message and returns their results on its next turn.
-[Messages runner example](../../examples/ai-anthropic/read-project.ts)
+[Messages runner example](https://github.com/hermitbox/hermitbox/blob/main/examples/ai-anthropic/read-project.ts)
 
 ### LangChain and LangGraph
 
 Pass `hermitboxTools(box, options)` from `hermitbox/ai/langchain` to a LangChain
 agent's `tools` or a LangGraph tool node.
-[Graph-backed agent example](../../examples/ai-langchain/read-project.ts)
+[Graph-backed agent example](https://github.com/hermitbox/hermitbox/blob/main/examples/ai-langchain/read-project.ts)
 
 ### Claude Agent SDK
 
 Pass the tools from `hermitbox/ai/claude` to
 `createSdkMcpServer`. Limit the session to that server and its selected tools.
-[Claude project reader](../../examples/ai-claude/read-project.ts)
+[Claude project reader](https://github.com/hermitbox/hermitbox/blob/main/examples/ai-claude/read-project.ts)
 
 ### Mastra
 
 Mastra accepts the tool record from `hermitbox/ai/mastra` in its Agent.
-[Mastra project reader](../../examples/ai-mastra/read-project.ts)
+[Mastra project reader](https://github.com/hermitbox/hermitbox/blob/main/examples/ai-mastra/read-project.ts)
 
 ### LlamaIndex
 
 LlamaIndex workflows accept the function tools from `hermitbox/ai/llamaindex`.
-[LlamaIndex project reader](../../examples/ai-llamaindex/read-project.ts)
+[LlamaIndex project reader](https://github.com/hermitbox/hermitbox/blob/main/examples/ai-llamaindex/read-project.ts)
 
 ### Commands and ports
 
@@ -273,7 +273,7 @@ ANTHROPIC_API_KEY } })`, so the key reaches only that run.
 Rivet's sandbox provider is a separate entry point, `hermitbox/provider`:
 `hermitboxProvider()` reads `HERMITBOX_API_URL` and `HERMITBOX_API_KEY`; `hermitboxPortAddress(id, port)` returns
 an edge preview. See [the integration guide](../../docs/integrations/rivet.md) and
-[the runnable example](../../examples/rivet-provider.ts), including the current OpenOrange
+[the runnable example](https://github.com/hermitbox/hermitbox/blob/main/examples/rivet-provider.ts), including the current OpenOrange
 registration and required-guarantee boundaries.
 
 <p align="center">

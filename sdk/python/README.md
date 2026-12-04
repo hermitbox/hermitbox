@@ -213,19 +213,19 @@ wake the bound sandbox. Read-only access and subdirectory scopes omit these whol
 
 Install `hermitbox[ai-openai]` and pass the tools from
 `hermitbox.ai.openai.hermitbox_tools(box)` to an Agent.
-[Agents runner example](../../examples/ai-openai/read_project.py)
+[Agents runner example](https://github.com/hermitbox/hermitbox/blob/main/examples/ai-openai/read_project.py)
 
 ### Anthropic Messages SDK
 
 Install `hermitbox[ai-anthropic]` and pass the tools from
 `hermitbox.ai.anthropic.hermitbox_tools(box)` to the Messages tool runner.
-[Messages runner example](../../examples/ai-anthropic/read_project.py)
+[Messages runner example](https://github.com/hermitbox/hermitbox/blob/main/examples/ai-anthropic/read_project.py)
 
 ### Pydantic AI
 
 Install `hermitbox[ai-pydantic]` and pass
 `hermitbox.ai.pydantic.hermitbox_tools(box)` as an Agent's `tools`.
-[Pydantic AI example](../../examples/ai-pydantic/read_project.py)
+[Pydantic AI example](https://github.com/hermitbox/hermitbox/blob/main/examples/ai-pydantic/read_project.py)
 
 ### LangChain and LangGraph
 
@@ -233,25 +233,25 @@ Install `hermitbox[ai-langchain]`. The LangChain structured tools returned by
 `hermitbox.ai.langchain.hermitbox_tools(box)` run in LangGraph tool nodes and
 LangChain agents. With `stream_mode="custom"`, project tasks emit bounded stdout
 and stderr chunks as they arrive. The tool result includes the exit status.
-[LangGraph-backed agent example](../../examples/ai-langchain/read_project.py)
+[LangGraph-backed agent example](https://github.com/hermitbox/hermitbox/blob/main/examples/ai-langchain/read_project.py)
 
 ### LlamaIndex
 
 Install `hermitbox[ai-llamaindex]` to pass the tools returned by
 `hermitbox.ai.llamaindex.hermitbox_tools` to a LlamaIndex function agent.
-[LlamaIndex example](../../examples/ai-llamaindex/read_project.py)
+[LlamaIndex example](https://github.com/hermitbox/hermitbox/blob/main/examples/ai-llamaindex/read_project.py)
 
 ### CrewAI
 
 Install `hermitbox[ai-crewai]` for CrewAI tools. Use the asynchronous agent
 entry point with your AsyncSandbox.
-[CrewAI example](../../examples/ai-crewai/read_project.py)
+[CrewAI example](https://github.com/hermitbox/hermitbox/blob/main/examples/ai-crewai/read_project.py)
 
 ### Google ADK
 
 Install `hermitbox[ai-adk]` for Google ADK tools. The ADK selects
 websockets 15.0.1. The regular SDK also supports 17.4.
-[ADK example](../../examples/ai-adk/read_project.py)
+[ADK example](https://github.com/hermitbox/hermitbox/blob/main/examples/ai-adk/read_project.py)
 
 ### Commands and ports
 
