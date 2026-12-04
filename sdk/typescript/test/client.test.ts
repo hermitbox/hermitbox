@@ -55,7 +55,9 @@ test('a bare 502 from a proxy in front of the API is reported as such', async ()
       url: `http://127.0.0.1:${server.port}`,
       key: 'hbk_test',
     })
-    const error = await transport.request('/v1/sandboxes').catch((e) => e)
+    const error = (await transport
+      .request('/v1/sandboxes')
+      .catch((e) => e)) as HermitboxError
     expect(error).toBeInstanceOf(HermitboxError)
     expect(error.status).toBe(StatusCodes.BAD_GATEWAY)
     expect(error.message).toBe('Bad Gateway')
