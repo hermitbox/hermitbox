@@ -33,7 +33,7 @@ export function browserUseProject(image?: string) {
       ...base.run,
       'mkdir -p .hermitbox && node --use-env-proxy --use-system-ca install-python.mjs',
       '.hermitbox/python/install/bin/python3 -m venv .venv',
-      '.venv/bin/python -m pip install --no-cache-dir --disable-pip-version-check --only-binary=:all: --require-hashes -r requirements.txt',
+      '.venv/bin/python -m pip install --no-cache-dir --disable-pip-version-check --only-binary=:all: --no-deps --require-hashes -r requirements.txt',
       '.venv/bin/python -m py_compile scenario.py',
     ],
     ready: base.ready + ' && .venv/bin/python -c "from browser_use import Browser"',
