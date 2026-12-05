@@ -246,12 +246,25 @@ export class Box extends DurableObject<Env> {
       const sql = this.ctx.storage.sql
       let stored = 0
       this.#vm = null
-      await vm.snapshot({
-        stop: true,
-        commit: (snapshot) => {
-          stored = saveSnapshot(sql, snapshot)
-        },
-      })
+      try {
+        await vm.snapshot({
+          stop: true,
+          commit: (snapshot) => {
+            stored = saveSnapshot(sql, snapshot)
+          },
+        })
+      } catch (error) {
+        // unkernel gives the kernel up only once commit has stored the
+        // snapshot, so a failed save leaves it running: keep using it.
+        sql.exec("DELETE FROM meta WHERE k = 'snapshot'")
+        this.#vm = vm
+        this.#state = 'awake'
+        this.#broadcast(
+          this.#stateMessage({ note: `The box could not sleep: ${error}` }),
+        )
+        this.#armIdle(limits.idleMs)
+        return
+      }
       this.#setMeta('snapshot', stored)
       this.#setMeta('scrollback', this.#scrollback)
       this.#sleptHere = true
