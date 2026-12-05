@@ -34,7 +34,10 @@ export const DEFAULT_LIMITS: Limits = {
   runsPerWindow: 10,
   windowMs: 60 * MINUTE_S * SECOND_MS,
   lifetimeS: 15 * MINUTE_S,
-  cpuMillis: 500,
+  // One of Hermitbox's sandbox units (control's `UNIT_DEFAULTS`: 512 MB and 250 ms of CPU). A
+  // sandbox reserves as many units as its largest resource asks for, so 250 ms with 256 MB is one
+  // unit, and twice the CPU would reserve twice the host's memory.
+  cpuMillis: 250,
   memoryMb: 256,
   pidsLimit: 128,
 }

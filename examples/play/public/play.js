@@ -30,7 +30,10 @@ async function call(verb, body) {
   })
   const value = await response.json().catch(() => ({}))
   if (!response.ok)
-    throw new Error(value.error?.message ?? `The ${verb} failed`)
+    throw Object.assign(
+      new Error(value.error?.message ?? `The ${verb} failed`),
+      { code: value.error?.code },
+    )
   return value
 }
 
@@ -38,10 +41,11 @@ const REFUSALS = {
   full: 'Every playground sandbox is in use. Try again in a few minutes.',
   rate_limited: 'This address has started enough sandboxes for now.',
   session_full: 'This session already has its sandbox and its fork.',
+  no_room: 'The playground host is full right now. Try again in a minute.',
 }
 
 function explain(error) {
-  return REFUSALS[error.message] ?? error.message
+  return REFUSALS[error.code] ?? error.message
 }
 
 function log(pane, text) {
