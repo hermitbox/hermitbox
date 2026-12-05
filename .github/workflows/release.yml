@@ -881,6 +881,66 @@ jobs:
           subject-digest: ${{ steps.build.outputs.browser }}
           push-to-registry: true
 
+  # The documentation at docs.hermitbox.dev, once the release is out: every release's pages, each
+  # built from its own tag (infra/docs/releases.sh) under /v<version>/, with this release's Worker,
+  # whose version is the default and /latest/. A dispatch for the newest published release deploys
+  # them again; one for an older release changes nothing, so the newest stays the default.
+  docs:
+    name: Deploy the documentation of every release
+    needs: [version, release]
+    if: >-
+      !cancelled() && github.ref == 'refs/heads/main' && needs.version.outputs.sha != ''
+      && ((needs.version.outputs.new == 'true' && needs.release.result == 'success')
+      || (github.event_name == 'workflow_dispatch' && needs.version.outputs.published == 'true'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PREVIEW_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: c498b3e3af06d8f6316dc6cbe97a4695
+      SHA: ${{ needs.version.outputs.sha }}
+      version: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.SHA }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: This release is the newest
+        id: newest
+        run: |
+          git fetch -q --tags origin
+          newest=$(git tag -l 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | grep -v -- - | head -n 1)
+          if [ "$newest" = "v$version" ]; then
+            echo 'deploy=true' >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::$newest is newer than v$version, so its documentation stays the default."
+            echo 'deploy=false' >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.newest.outputs.deploy == 'true'
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+      - name: Build every release's documentation from its tag
+        if: steps.newest.outputs.deploy == 'true'
+        run: infra/docs/releases.sh site/dist
+      - name: Deploy the documentation Worker
+        if: steps.newest.outputs.deploy == 'true'
+        working-directory: infra/docs
+        run: |
+          (cd ../.. && bun install --frozen-lockfile --ignore-scripts)
+          wrangler() { WRANGLER_SEND_METRICS=false bunx wrangler@4.169.0 "$@"; }
+          out=$(wrangler versions upload --message "v$version" 2>&1) || { printf '%s\n' "$out"; exit 1; }
+          printf '%s\n' "$out"
+          id=$(printf '%s\n' "$out" | sed -n 's/.*Version ID: *\([0-9a-f-]\{36\}\).*/\1/p' | head -n 1)
+          [ -n "$id" ] || { echo 'wrangler printed no version ID' >&2; exit 1; }
+          wrangler versions deploy "$id@100%" --yes --message "v$version"
+          for page in "v$version/" latest/ llms.txt; do
+            curl -sSfL --retry 5 --retry-all-errors --retry-delay 5 -o /dev/null "https://docs.hermitbox.dev/$page"
+          done
+          echo "docs.hermitbox.dev serves v$version as the default, with every release since v0.3.0." >> "$GITHUB_STEP_SUMMARY"
+
   # The SDKs and the CLI, on npm, PyPI and crates.io, once the release is out: npm and PyPI take the
   # release's own attested files, and crates.io publishes sdk/rust at the release commit. All three
   # trust this workflow in the release environment (OIDC); no token is stored. A version a registry
