@@ -8,6 +8,7 @@ import { hostProbe, probeBinary } from '../../deploy/host-probe.ts'
 import { IMAGE_NODE_CONFIG } from '../../deploy/image-state.ts'
 import { privateDirectory, stateRoot } from '../../deploy/local-layout.ts'
 import { styleFor } from './brand.ts'
+import { applyFixes, fixesFor } from './doctor-fix.ts'
 import { doctorMetrics } from './doctor-metrics.ts'
 import { doctorLines } from './doctor-view.ts'
 import { containerPaths } from './up-paths.ts'
@@ -66,6 +67,7 @@ export const DOCTOR_FLAGS = [
   '--metrics',
   '--json',
   '--verbose',
+  '--fix',
 ] as const
 const has = (args: string[], name: (typeof DOCTOR_FLAGS)[number]) =>
   args.includes(name)
@@ -73,10 +75,13 @@ const has = (args: string[], name: (typeof DOCTOR_FLAGS)[number]) =>
 export async function doctor(args: string[]) {
   if (has(args, '--fleet') || has(args, '--metrics')) return doctorMetrics(args)
   if (
-    args.some((argument) => argument !== '--json' && argument !== '--verbose')
+    args.some(
+      (argument) => !['--json', '--verbose', '--fix'].includes(argument),
+    ) ||
+    (has(args, '--fix') && args.length > 1)
   )
     throw new Error(
-      'Usage: hermitbox doctor [--fleet | --metrics <url>] [--json | --verbose]',
+      'Usage: hermitbox doctor [--fleet | --metrics <url>] [--json | --verbose | --fix]',
     )
   const binary =
     probeBinary() ??
@@ -86,6 +91,13 @@ export async function doctor(args: string[]) {
       'hermitboxd is missing; install Hermitbox on this host before running hermitbox doctor',
     )
   const config = configuredNode()
+  if (has(args, '--fix')) {
+    const style = styleFor(process.stdout)
+    const probe = await hostProbe(binary, process.env, config)
+    const lines = await applyFixes(fixesFor(probe), style)
+    if (lines.length) console.log(lines.join('\n'))
+    return
+  }
   // A person at a terminal gets the measurements grouped; anything else gets the probe's own.
   if (!has(args, '--json') && !has(args, '--verbose') && process.stdout.isTTY) {
     const probe = await hostProbe(binary, process.env, config)

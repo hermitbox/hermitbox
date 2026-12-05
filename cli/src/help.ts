@@ -453,7 +453,7 @@ const pages: Record<string, Page> = {
     summary:
       'Check this host, the fleet or a metrics endpoint, and say what each tier needs.',
     usage: [
-      'hermitbox doctor [--fleet | --metrics <url>] [--json | --verbose]',
+      'hermitbox doctor [--fleet | --metrics <url>] [--json | --verbose | --fix]',
     ],
     sections: [
       [
@@ -463,12 +463,14 @@ const pages: Record<string, Page> = {
           '--metrics <url>  Check a Prometheus metrics endpoint',
           '--json  Print the result as JSON',
           '--verbose  Print every measurement with its full evidence',
+          '--fix  Make the changes doctor names that this account may make, and print the sudo command for the rest',
         ],
       ],
     ],
     examples: [
       'hermitbox doctor',
       'hermitbox doctor --verbose',
+      'hermitbox doctor --fix',
       'hermitbox doctor --json',
       'hermitbox doctor --metrics http://127.0.0.1:9100/metrics',
     ],
