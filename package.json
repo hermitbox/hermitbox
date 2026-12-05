@@ -22,9 +22,9 @@
   ],
   "scripts": {
     "check": "bun site/check.ts && bun run lint && bun run typecheck && bun run openapi:check && bun run docs:check && bun run release:check && bun run test",
-    "lint": "biome check control cli sdk/typescript sdk/rust/generate.ts edge integrations deploy site infra examples/app-builder",
+    "lint": "biome check control cli sdk/typescript sdk/rust/generate.ts edge integrations deploy site infra examples/app-builder examples/linux",
     "typecheck": "bun node_modules/typescript-native/bin/tsc --noEmit",
-    "test": "bun test --timeout 30000 control/test cli/test sdk/typescript/test edge/test integrations/rivet/test integrations/celld/test infra/cache/test infra/docs/test examples/app-builder/test",
+    "test": "bun test --timeout 30000 control/test cli/test sdk/typescript/test edge/test integrations/rivet/test integrations/celld/test infra/cache/test infra/docs/test examples/app-builder/test examples/linux/test",
     "e2e": "bun test control/e2e cli/e2e",
     "openapi:generate": "bun control/tools/openapi.ts generate && bun sdk/typescript/generate-agent.ts generate && bun sdk/typescript/generate-model-tools.ts generate && bun sdk/typescript/generate-coding-agents.ts generate && bun sdk/rust/generate.ts generate",
     "openapi:check": "bun control/tools/openapi.ts check && bun sdk/typescript/generate-agent.ts check && bun sdk/typescript/generate-model-tools.ts check && bun sdk/typescript/generate-coding-agents.ts check && bun sdk/rust/generate.ts check",
