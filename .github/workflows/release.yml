@@ -907,6 +907,12 @@ jobs:
           ref: ${{ env.SHA }}
           fetch-depth: 0
           persist-credentials: false
+      # The builder is this workflow's own, so a release commit from before it existed (published
+      # by a dispatch with `sha`) builds and deploys the same way.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: tooling
+          persist-credentials: false
       - name: This release is the newest
         id: newest
         run: |
@@ -924,7 +930,7 @@ jobs:
           bun-version-file: package.json
       - name: Build every release's documentation from its tag
         if: steps.newest.outputs.deploy == 'true'
-        run: infra/docs/releases.sh site/dist
+        run: tooling/infra/docs/releases.sh site/dist
       - name: Deploy the documentation Worker
         if: steps.newest.outputs.deploy == 'true'
         working-directory: infra/docs
