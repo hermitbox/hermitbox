@@ -441,12 +441,20 @@ export class Builder {
           })
           this.store.delete(project.id)
         }
+      // An app can be made while this waits: whose a sandbox is, is asked again just before each
+      // deletion, never taken from before a wait.
+      const kept = (owner: string) =>
+        this.#making.has(owner) ||
+        this.live(new Date()).some((project) => project.id === owner)
       for (const box of await this.hb.sandboxes()) {
         const owner = box.toJSON().labels?.[LABEL]
-        if (!owner || alive.has(owner) || this.#making.has(owner)) continue
+        if (!owner || kept(owner)) continue
         try {
-          for (const snapshot of await box.snapshots()) await snapshot.delete()
-          await box.delete()
+          for (const snapshot of await box.snapshots()) {
+            if (kept(owner)) break
+            await snapshot.delete()
+          }
+          if (!kept(owner)) await box.delete()
         } catch {}
       }
     } finally {

@@ -261,3 +261,40 @@ test('a fork lives as long as the app whose snapshots it starts from', async () 
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test('a sweep leaves a sandbox whose app was saved while it waited', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'app-builder-sweep-'))
+  try {
+    const deleted: string[] = []
+    const box = (id: string, owner: string) => ({
+      toJSON: () => ({ labels: { 'app-builder.project': owner } }),
+      snapshots: async () => [],
+      delete: async () => {
+        deleted.push(id)
+      },
+    })
+    let builder: Builder | undefined
+    const hb = {
+      sandboxes: async () => {
+        // An app is saved while the sweep waits for the list.
+        builder?.store.put('new', {
+          id: 'new',
+          createdAt: new Date().toISOString(),
+        } as Project)
+        return [box('new-box', 'new'), box('old-box', 'gone')]
+      },
+    } as unknown as Hermitbox
+    builder = new Builder(
+      hb,
+      'scripted',
+      {},
+      join(dir, 'projects.json'),
+      '5m',
+      { lifetimeMinutes: 15 },
+    )
+    await builder.sweep()
+    expect(deleted).toEqual(['old-box'])
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
