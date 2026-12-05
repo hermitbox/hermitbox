@@ -56,8 +56,15 @@ export function styleFor(
     unicode: /utf-?8/i.test(locale),
   }
 }
+/** The TERM these terminals set for themselves, each 24-bit: ssh carries TERM to a server but not
+ * COLORTERM, so over ssh their name is all a program sees. From each one's documentation: Ghostty,
+ * kitty, Alacritty, foot and WezTerm's own terminfo. A name ending in `-direct` is ncurses' own
+ * convention for a 24-bit entry. */
+const TRUECOLOR_TERMS =
+  /^(xterm-ghostty|xterm-kitty|alacritty|foot|wezterm)$|-direct$/
 function depth(env: Record<string, string | undefined>) {
   if (/^(truecolor|24bit)$/i.test(env.COLORTERM ?? '')) return 'truecolor'
+  if (TRUECOLOR_TERMS.test(env.TERM ?? '')) return 'truecolor'
   return /256/.test(env.TERM ?? '') ? '256' : '16'
 }
 
