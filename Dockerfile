@@ -76,6 +76,9 @@ RUN bun install --frozen-lockfile
 COPY control control
 COPY edge edge
 COPY cli cli
+# The CLI's brand reads the design system's terminal colours and logo (cli/src/brand.ts).
+COPY site/public/design-system/tokens.css site/public/design-system/tokens.css
+COPY site/src/agent.ts site/src/agent.ts
 COPY sdk/typescript sdk/typescript
 COPY integrations integrations
 COPY openapi openapi
