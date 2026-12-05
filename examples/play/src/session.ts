@@ -15,6 +15,7 @@ import { type PlayFrame, readPageFrame, toAgent } from './frames.ts'
 import {
   HermitboxApi,
   HermitboxFailure,
+  imageRequest,
   type MakeRequest,
   type SandboxView,
 } from './hermitbox.ts'
@@ -26,9 +27,6 @@ import {
   socketPair,
   upgraded,
 } from './runtime.ts'
-
-/** The image a playground sandbox runs: small, with a shell. */
-const DEFAULT_IMAGE = 'debian:bookworm-slim'
 
 type Box = {
   id: string
@@ -185,7 +183,7 @@ export class PlaySession {
     const made = await this.#leased(session, true, () =>
       this.#api.make({
         ...this.#spec(),
-        image: (this.env.PLAY_IMAGE as string | undefined) ?? DEFAULT_IMAGE,
+        ...imageRequest(this.env.PLAY_IMAGE as string | undefined),
       }),
     )
     await this.#save({

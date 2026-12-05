@@ -7,11 +7,13 @@
  *
  * Parts (`src/`): `worker.ts` routes; `session.ts` is a visitor's session; `capacity.ts` holds the
  * limits across sessions; `limits.ts` is their arithmetic; `hermitbox.ts` calls Hermitbox's API;
- * `frames.ts` is the terminal's frames; `turnstile.ts` checks a token; `runtime.ts` types the
- * Workers runtime.
+ * `frames.ts` is the terminal's frames; `run.ts` is the Run button's throwaway run;
+ * `turnstile.ts` checks a token; `runtime.ts` types the Workers runtime.
  */
 
 import { StatusCodes } from 'http-status-codes'
+import { HermitboxFailure } from './hermitbox.ts'
+import { MAX_CODE_CHARS, readCode, runOnce } from './run.ts'
 import type { Env, Namespace, ObjectId } from './runtime.ts'
 import { verifyTurnstile } from './turnstile.ts'
 
@@ -50,6 +52,41 @@ function failure(status: number, code: string, message: string) {
   return Response.json({ error: { code, message } }, { status })
 }
 
+/** The Run button's call, from `embed.html` on this origin: Turnstile, then one throwaway run. */
+async function run(request: Request, env: Env): Promise<Response> {
+  if (request.method !== 'POST')
+    return failure(StatusCodes.METHOD_NOT_ALLOWED, 'method', 'A run is a POST')
+  const address = request.headers.get('cf-connecting-ip') ?? ''
+  const body = (await request.json().catch(() => ({}))) as {
+    token?: string
+    code?: unknown
+  }
+  const code = readCode(body.code)
+  if (code === undefined)
+    return failure(
+      StatusCodes.BAD_REQUEST,
+      'code',
+      `The code is empty or longer than ${MAX_CODE_CHARS} characters`,
+    )
+  if (!(await verifyTurnstile(env.TURNSTILE_SECRET, body.token, address)))
+    return failure(
+      StatusCodes.FORBIDDEN,
+      'turnstile',
+      'The check that you are a person did not pass',
+    )
+  try {
+    return Response.json(await runOnce(env, code, address))
+  } catch (error) {
+    if (error instanceof HermitboxFailure)
+      return failure(
+        error.status || StatusCodes.BAD_GATEWAY,
+        error.code,
+        error.message,
+      )
+    throw error
+  }
+}
+
 async function route(request: Request, env: Env): Promise<Response> {
   const url = new URL(request.url)
   if (url.pathname === '/api/config')
@@ -65,6 +102,7 @@ async function route(request: Request, env: Env): Promise<Response> {
       'cross_origin',
       'Calls come from the page',
     )
+  if (url.pathname === '/api/run') return run(request, env)
   const { id, fresh } = sessionId(request, env.SESSIONS)
   const verb = url.pathname.slice('/api/'.length)
   const address = request.headers.get('cf-connecting-ip') ?? ''

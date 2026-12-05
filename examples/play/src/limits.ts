@@ -17,6 +17,8 @@ export type Limits = {
   perSession: number
   /** Sessions one address may start in `windowMs`. */
   startsPerWindow: number
+  /** Throwaway runs (the Run button) one address may make in `windowMs`. */
+  runsPerWindow: number
   windowMs: number
   /** How long a session and its sandboxes live, in seconds. */
   lifetimeS: number
@@ -29,6 +31,7 @@ export const DEFAULT_LIMITS: Limits = {
   concurrent: 4,
   perSession: 2,
   startsPerWindow: 3,
+  runsPerWindow: 10,
   windowMs: 60 * MINUTE_S * SECOND_MS,
   lifetimeS: 15 * MINUTE_S,
   cpuMillis: 500,
@@ -43,6 +46,7 @@ const NUMBER_VARS: Record<keyof Limits, string> = {
   concurrent: 'PLAY_CONCURRENT',
   perSession: 'PLAY_PER_SESSION',
   startsPerWindow: 'PLAY_STARTS_PER_HOUR',
+  runsPerWindow: 'PLAY_RUNS_PER_HOUR',
   windowMs: 'PLAY_WINDOW_MS',
   lifetimeS: 'PLAY_LIFETIME_S',
   cpuMillis: 'PLAY_CPU_MILLIS',
@@ -90,18 +94,28 @@ export function prune(ledger: Ledger, limits: Limits, now: number): Ledger {
   }
 }
 
+/** What a fresh sandbox counts against: a session's start, or a Run button's throwaway run. */
+export type Kind = 'session' | 'run'
+
+/** The ledger's key for an address's starts of one kind, and that kind's allowance. */
+function allowance(limits: Limits, address: string, kind: Kind = 'session') {
+  return kind === 'run'
+    ? { key: `run:${address}`, allowed: limits.runsPerWindow }
+    : { key: address, allowed: limits.startsPerWindow }
+}
+
 /** Whether a new sandbox may be made. A first sandbox (`fresh`) also counts against the
  * address's starts; a fork counts only against the global and the session's caps. */
 export function admit(
   ledger: Ledger,
   limits: Limits,
-  request: { session: string; address: string; fresh: boolean },
+  request: { session: string; address: string; fresh: boolean; kind?: Kind },
   now: number,
 ): Refusal | undefined {
   const current = prune(ledger, limits, now)
-  const starts = current.starts[request.address] ?? []
-  if (request.fresh && starts.length >= limits.startsPerWindow)
-    return 'rate_limited'
+  const { key, allowed } = allowance(limits, request.address, request.kind)
+  const starts = current.starts[key] ?? []
+  if (request.fresh && starts.length >= allowed) return 'rate_limited'
   const mine = current.leases.filter(
     (lease) => lease.session === request.session,
   )
@@ -115,15 +129,12 @@ export function record(
   ledger: Ledger,
   limits: Limits,
   lease: Lease,
-  start: { address: string; fresh: boolean },
+  start: { address: string; fresh: boolean; kind?: Kind },
   now: number,
 ): Ledger {
   const current = prune(ledger, limits, now)
-  if (start.fresh)
-    current.starts[start.address] = [
-      ...(current.starts[start.address] ?? []),
-      now,
-    ]
+  const { key } = allowance(limits, start.address, start.kind)
+  if (start.fresh) current.starts[key] = [...(current.starts[key] ?? []), now]
   current.leases = [
     ...current.leases.filter((held) => held.box !== lease.box),
     lease,
