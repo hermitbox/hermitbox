@@ -11,6 +11,7 @@ import { StatusCodes } from 'http-status-codes'
 import {
   admit,
   emptyLedger,
+  type Kind,
   type Ledger,
   type Limits,
   readLimits,
@@ -24,6 +25,7 @@ export type AdmitRequest = {
   session: string
   address: string
   fresh: boolean
+  kind?: Kind
   expiresAt: number
 }
 

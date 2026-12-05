@@ -8,7 +8,12 @@
  * an outgoing socket with `fetch` and an `Upgrade` header instead.
  */
 
-import type { MakeRequest, SandboxView, SnapshotView } from 'hermitbox'
+import type {
+  ExecEvent,
+  MakeRequest,
+  SandboxView,
+  SnapshotView,
+} from 'hermitbox'
 
 export type { MakeRequest, SandboxView, SnapshotView }
 
@@ -17,6 +22,39 @@ type SandboxToken = { token: string; url: string }
 
 /** `fetch` as this file calls it, so a test can pass its own. */
 export type Fetch = (url: string, init?: RequestInit) => Promise<Response>
+
+export type ExecOutcome = {
+  stdout: string
+  stderr: string
+  code: number | null
+  timedOut: boolean
+  truncated: boolean
+}
+
+/** Reads `exec`'s NDJSON events (the API's `ExecEvent`) into what the command printed and how
+ * it ended. An `error` event is thrown. */
+export function readExec(text: string): ExecOutcome {
+  const outcome: ExecOutcome = {
+    stdout: '',
+    stderr: '',
+    code: null,
+    timedOut: false,
+    truncated: false,
+  }
+  for (const line of text.split('\n')) {
+    if (!line.trim()) continue
+    const event = JSON.parse(line) as ExecEvent
+    if (event.type === 'stdout' || event.type === 'stderr') {
+      outcome[event.type] += event.data
+      outcome.truncated ||= event.truncated
+    } else if (event.type === 'exit') {
+      outcome.code = event.code
+      outcome.timedOut = event.timedOut
+    } else if (event.type === 'error')
+      throw new HermitboxFailure(0, event.error.code, event.error.message)
+  }
+  return outcome
+}
 
 export class HermitboxFailure extends Error {
   constructor(
@@ -131,6 +169,46 @@ export class HermitboxApi {
       `/v1/sandboxes/${encodeURIComponent(id)}/snapshots/${encodeURIComponent(snapshot)}`,
       'DELETE',
     )
+  }
+
+  /** Runs a command to its end and collects what it printed, as the API's `exec` streams it:
+   * one JSON event per line. A sandbox just made can answer `not_running` for a moment, so that
+   * answer is retried until `readyMs` has passed. */
+  async exec(
+    id: string,
+    command: string[],
+    timeoutS: number,
+    readyMs = 10_000,
+  ): Promise<Timed<ExecOutcome>> {
+    const started = Date.now()
+    for (;;) {
+      const response = await this.#fetch(
+        `${this.#url}/v1/sandboxes/${encodeURIComponent(id)}/exec`,
+        {
+          method: 'POST',
+          headers: {
+            authorization: `Bearer ${this.#key}`,
+            'content-type': 'application/json',
+          },
+          body: JSON.stringify({ command, timeout: timeoutS }),
+        },
+      )
+      if (response.ok) {
+        const value = readExec(await response.text())
+        return { value, ms: Date.now() - started }
+      }
+      const failure = ((await response.json().catch(() => null)) ?? {}) as {
+        error?: { code?: string; message?: string }
+      }
+      const code = failure.error?.code ?? 'hermitbox_error'
+      if (code !== 'not_running' || Date.now() - started > readyMs)
+        throw new HermitboxFailure(
+          response.status,
+          code,
+          failure.error?.message ?? response.statusText,
+        )
+      await new Promise((resolve) => setTimeout(resolve, 250))
+    }
   }
 
   /** Opens the sandbox's terminal: a token from the public API, then a socket to the sandbox's

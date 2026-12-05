@@ -39,6 +39,26 @@ that it `require`s (a host that can't enforce them refuses instead of making a w
 and a `ttl` that ends with the session, so Hermitbox deletes it even if the Worker never does.
 The session's lifetime is fifteen minutes at most; a variable can shorten it, never lengthen it.
 
+## A Run button for any page
+
+The same Worker serves `run.js`, a script any web page can add to turn a code block into a Run
+button:
+
+```html
+<script src="https://play.hermitbox.dev/run.js" defer></script>
+
+<pre data-hermitbox-run><code>echo hello | tr a-z A-Z</code></pre>
+```
+
+Only blocks marked `data-hermitbox-run` get a button. A click opens a small frame from the
+playground below the block (`public/embed.html`). The frame asks Turnstile, sends the block's
+text to `/api/run`, and shows what it printed with the time each step took. `src/run.ts` makes
+one throwaway sandbox for the run (no network, the same limits, a `ttl` of a minute and a half),
+runs the text with `sh -c` for at most twenty seconds, deletes the sandbox and releases its lease.
+Runs share the global cap with sessions and have their own per-address allowance
+(`PLAY_RUNS_PER_HOUR`, 10 by default). The embedding page learns only the frame's height and when
+the run is done; it never talks to Hermitbox.
+
 ## Run it yourself
 
 You need a Linux server with a public address and a hostname whose DNS A record points at it,
@@ -75,6 +95,7 @@ Turnstile test keys that always pass) and run `bun run dev`.
 | `PLAY_CONCURRENT`      | 4                      | Sandboxes running at once, every visitor together    |
 | `PLAY_PER_SESSION`     | 2                      | Sandboxes one visitor holds: the original and a fork |
 | `PLAY_STARTS_PER_HOUR` | 3                      | Sessions one address may start per window            |
+| `PLAY_RUNS_PER_HOUR`   | 10                     | Run-button runs one address may make per window      |
 | `PLAY_WINDOW_MS`       | one hour               | That window                                          |
 | `PLAY_LIFETIME_S`      | 900                    | A session's life; never more than 900                |
 | `PLAY_CPU_MILLIS`      | 500                    | CPU per sandbox, in thousandths of a core            |
