@@ -66,6 +66,11 @@ start it again. Its output is in `~/.config/hermitbox/supervisor.log`.
 New POSIX shells find `hermitbox` through a managed `PATH` block. Hermitbox leaves read-only,
 unsafe or symlinked shell profiles untouched. The absolute path works in the current shell.
 
+On a terminal the installer shows each step with its progress and time, then a short summary: the
+API URL, the tiers that are on, each tier that is off with what would turn it on, and the command to
+run next. `hermitbox doctor` lists every capability. Piped into a file or run by CI, the output
+is plain lines and the summary is a JSON record. `NO_COLOR` turns colour off.
+
 Process sandboxes share your UID, so use them for work you trust. The setup summary reports
 whether the managed service supports [process memory and CPU limits](../reference/process-tier.md#limits).
 

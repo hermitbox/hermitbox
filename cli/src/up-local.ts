@@ -40,6 +40,7 @@ import {
 } from './up-local-record.ts'
 import { containerPaths, userPaths } from './up-paths.ts'
 import { type Preset, UP_FLAGS } from './up-preset.ts'
+import { announce } from './up-summary.ts'
 import {
   BACKGROUND,
   prepareUserUnit,
@@ -109,7 +110,13 @@ export async function upLocal(
   localRequirements()
   localIsolation()
   const observed = readInstallation(paths)
+  announce(preset)
+  const checking = streamProgress().step(
+    'Checking this host',
+    'Checked this host',
+  )
   let initial = await inspectLocal(preset, { installation: observed })
+  checking.done(initial.tier ? `${initial.tier} tier` : undefined)
   // This probe and all path checks finish before the first persistent mutation.
   mkdirSync(paths.home, { recursive: true, mode: 0o755 })
   let unlock = acquireLifecycle(paths.operation)
@@ -166,6 +173,10 @@ export async function upLocal(
       const source = flag.value(args, '--from-dir')
       const selected = await selectedRelease(upgrading, source)
       const staged = await stageBundle(paths, { source, ...selected })
+      const installing = streamProgress().step(
+        'Installing Hermitbox',
+        'Installed Hermitbox',
+      )
       try {
         const checked = await inspectLocal(preset, {
           bundle: staged.unpacked,
@@ -204,6 +215,9 @@ export async function upLocal(
           require,
           defaultIsolation,
         }
+        installing.done(
+          `${staged.metadata.version} for ${staged.metadata.architecture}`,
+        )
       } finally {
         rmSync(staged.temporary, { recursive: true, force: true })
       }
@@ -246,7 +260,10 @@ export async function upLocal(
       startUnit = unit.enabled
     }
     writeInstallation(record)
-    streamProgress().note('Starting Hermitbox')
+    const starting = streamProgress().step(
+      'Starting Hermitbox',
+      'Started Hermitbox',
+    )
     if (startUnit) {
       // The unit invokes runInstalled, which acquires its own lifecycle lock.
       unlock()
@@ -265,11 +282,13 @@ export async function upLocal(
       // command returns, so the installer's one command ends and logging out leaves it running.
       background = launchBackground(record)
       await localReady(record, background)
+      starting.done('in the background')
       await localSummary(record, action)
       return
     }
     if (!startUnit) child = launchLocal(record)
     await localReady(record, child)
+    starting.done(startUnit ? 'as a systemd user service' : 'in the foreground')
     await localSummary(record, action)
   } catch (error) {
     child?.kill('SIGTERM')

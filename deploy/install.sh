@@ -39,8 +39,10 @@ trap 'rm -rf "$temporary"' EXIT HUP INT TERM
 # limit on the whole. The next attempt resumes the partial file. Three failures in a row that
 # bring no byte end the installation with what to do.
 size() { if [ -f "$1" ]; then wc -c < "$1" | tr -d ' '; else echo 0; fi; }
+# A person at a terminal gets a bar; a log gets the file's name alone.
+if [ -t 2 ] && [ "${TERM:-}" != dumb ]; then terminal=1; else terminal=0; fi
 download() {
-  if [ -t 2 ]; then show=--progress-bar; else show=-sS; echo "Downloading $1" >&2; fi
+  if [ "$terminal" = 1 ]; then show=--progress-bar; echo "  Downloading $1" >&2; else show=-sS; echo "Downloading $1" >&2; fi
   failures=0
   while :; do
     before=$(size "$temporary/$1")
@@ -102,7 +104,8 @@ else
   fi
   "$temporary/unpacked/bin/hermitbox" bootstrap-install "$temporary/unpacked" "$bootstrap" "$destination"
 fi
-"$destination" --version
+# Proves the installed shortcut runs; on a terminal the banner of hermitbox up shows the version.
+if [ "$terminal" = 1 ]; then "$destination" --version >/dev/null; else "$destination" --version; fi
 if [ "${HERMITBOX_NO_UP:-0}" != 1 ]; then
   # sh -s may be consuming the script from stdin; services never inherit that pipe.
   "$destination" up "$@" </dev/null

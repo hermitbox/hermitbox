@@ -53,6 +53,7 @@ import {
   reconcileNamespaceProfile,
 } from './up-namespaces.ts'
 import { UP_FLAGS } from './up-preset.ts'
+import { printSummary } from './up-summary.ts'
 import { container, nodeUnits, service } from './up-units.ts'
 
 const flag = flags(UP_FLAGS)
@@ -491,6 +492,31 @@ export async function up(args: string[]) {
     ],
   }
   const probe = await hostProbe('/usr/local/bin/hermitboxd')
+  const credentials = () =>
+    installClientConfig({
+      url: report.api,
+      key: control.HERMITBOX_BOOTSTRAP_API_KEY as string,
+    })
+  const run = 'hermitbox run --image alpine:3.22 -- echo hello'
+  if (
+    process.stdout.isTTY &&
+    printSummary({
+      version: report.version,
+      preset: 'server',
+      apiUrl: report.api,
+      tiers: ['container'],
+      probe,
+      credentialPath: credentials(),
+      supervision: `systemd units ${report.units.join(', ')}`,
+      next: [
+        `export HERMITBOX_API_URL=${report.api}`,
+        'export HERMITBOX_API_KEY=$(hermitbox config key)',
+        `export HERMITBOX_PUBLIC_DOMAIN=${domain}`,
+        run,
+      ],
+    })
+  )
+    return
   console.log(
     JSON.stringify(
       { tiers: ['container'], capabilities: capabilitySummary(probe) },
@@ -498,14 +524,11 @@ export async function up(args: string[]) {
       2,
     ),
   )
-  const credentialPath = installClientConfig({
-    url: report.api,
-    key: control.HERMITBOX_BOOTSTRAP_API_KEY as string,
-  })
+  const credentialPath = credentials()
   console.log(JSON.stringify({ ...report, credentialPath }, null, 2))
   console.log(`export HERMITBOX_API_URL=${report.api}`)
   // The key stays in the private credential file; output that a log keeps never carries it.
   console.log('export HERMITBOX_API_KEY=$(hermitbox config key)')
   console.log(`export HERMITBOX_PUBLIC_DOMAIN=${domain}`)
-  console.log('hermitbox run --image alpine:3.22 -- echo hello')
+  console.log(run)
 }
