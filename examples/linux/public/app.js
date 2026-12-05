@@ -140,6 +140,11 @@ function stop() {
   vm = null
 }
 
+/** How long the person check may take, a challenge the visitor answers included. */
+const TURNSTILE_MS = 90 * 1000
+const TURNSTILE_STUCK =
+  'the person check did not finish; a content blocker or network filter may be stopping challenges.cloudflare.com'
+
 /** Resolves with a Turnstile token, showing the challenge only if Cloudflare asks for one. */
 let turnstileLoaded
 function turnstileToken(sitekey) {
@@ -148,7 +153,11 @@ function turnstileToken(sitekey) {
     script.src =
       'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit'
     script.onload = resolve
-    script.onerror = () => reject(new Error('Turnstile did not load'))
+    script.onerror = () => {
+      script.remove()
+      turnstileLoaded = undefined
+      reject(new Error(TURNSTILE_STUCK))
+    }
     document.head.append(script)
   })
   return turnstileLoaded.then(
@@ -158,12 +167,30 @@ function turnstileToken(sitekey) {
         box.replaceChildren()
         const holder = document.createElement('div')
         box.append(holder)
+        const timer = setTimeout(
+          () => reject(new Error(TURNSTILE_STUCK)),
+          TURNSTILE_MS,
+        )
+        const settle = (done) => (value) => {
+          clearTimeout(timer)
+          done(value)
+        }
         window.turnstile.render(holder, {
           sitekey,
           appearance: 'interaction-only',
-          callback: resolve,
-          'error-callback': () => reject(new Error('the check failed')),
-          'expired-callback': () => reject(new Error('the check expired')),
+          callback: settle(resolve),
+          'error-callback': settle(() =>
+            reject(new Error('the person check failed')),
+          ),
+          'expired-callback': settle(() =>
+            reject(new Error('the person check expired')),
+          ),
+          'timeout-callback': settle(() =>
+            reject(new Error('the person check timed out')),
+          ),
+          'unsupported-callback': settle(() =>
+            reject(new Error('this browser cannot run the person check')),
+          ),
         })
       }),
   )
