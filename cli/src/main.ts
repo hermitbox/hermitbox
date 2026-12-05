@@ -5,6 +5,7 @@
 import { HermitboxError } from 'hermitbox'
 import { HERMITBOX_VERSION } from '../../control/src/generated/release.ts'
 import { bootstrapInstall } from './bootstrap-install.ts'
+import { logo, styleFor } from './brand.ts'
 import { type CONFIG_VERBS, readClientConfig } from './client-config.ts'
 import { doctor } from './doctor.ts'
 import { down } from './down.ts'
@@ -18,6 +19,8 @@ import { up } from './up.ts'
 import { upgrade } from './upgrade.ts'
 
 if (process.argv[2] === '--version') {
+  // A terminal gets the logo above the line; the line itself never changes.
+  for (const line of logo(styleFor(process.stdout))) console.log(line)
   console.log(`hermitbox ${HERMITBOX_VERSION}`)
   process.exit(0)
 }
