@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <b>Sandboxes for your agents and your code, on Linux machines you own.</b>
+  <b>Sandboxes for your agents, on your machines.</b>
 </p>
 
 <p align="center">
@@ -17,10 +17,12 @@
   <a href="LICENSE.md">Licence</a>
 </p>
 
-Hermitbox gives your agent a real computer to work in: a sandbox that runs commands, keeps its
-files and publishes ports with a URL. The box your agent works in is one you can step into, with
-a terminal, SSH or a desktop in your browser. Give it an idle timer and a quiet box sleeps with
-its files kept; the next command or connection wakes it.
+Give every agent its own computer to run code, open a browser and keep files in. Hermitbox runs
+them on your laptop, your server or a fleet, installed with one command. The box your agent works
+in is a box you can step into: open its shell, its preview URL or its desktop.
+
+Agents work in bursts. Hermitbox isolates each one, sleeps it between bursts and copies it when
+you want to try again.
 
 ## Install
 
@@ -119,6 +121,19 @@ async fn main() -> hermitbox::Result<()> {
 </details>
 
 [TypeScript SDK](sdk/typescript/README.md) · [Python SDK](sdk/python/README.md) · [Rust SDK](sdk/rust/README.md)
+
+## What runs in a box
+
+- **Coding agents:** run Codex or another coding agent inside a box instead of on your laptop,
+  with the strongest isolation the host offers (`hermitbox create codex`).
+- **Code interpreter:** a Python kernel that stays warm between calls (`box.python()`).
+- **Browser and desktop:** a browser your agent drives over CDP, or a full desktop you can watch
+  (`hb.sandbox({ template: 'desktop' })`).
+- **Dev environment from any repo:** point it at a Git repository and get a box with its stack
+  ready (`hermitbox template from <repo>`).
+- **Previews:** publish a port and get a URL for it (`box.expose(port)`).
+- **Code you didn't write:** a pull request, a customer's script, an agent's output, isolated up to
+  a VM with its own kernel (`--isolation vm`).
 
 ## What a box can do
 
