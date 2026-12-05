@@ -7,14 +7,20 @@ main = "src/worker.ts"
 compatibility_date = "2025-11-01"
 compatibility_flags = ["nodejs_compat"]
 
+# The hosted playground: play.hermitbox.dev, on a Hetzner host whose API answers at its address
+# through sslip.io. Change both, and the site key above, for your own.
+routes = [
+  { pattern = "play.hermitbox.dev", custom_domain = true },
+]
+
 [assets]
 directory = "public"
 binding = "ASSETS"
 run_worker_first = ["/api/*"]
 
 [vars]
-HERMITBOX_API_URL = "https://play-api.example.com"
-TURNSTILE_SITE_KEY = ""
+HERMITBOX_API_URL = "https://2-31-211-159.sslip.io"
+TURNSTILE_SITE_KEY = "0x4AAAAAAGhrYm8vZqFtGH1V"
 
 [[durable_objects.bindings]]
 name = "SESSIONS"
