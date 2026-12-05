@@ -27,8 +27,14 @@ export const limits = {
   unwatchedMs: 5 * SECOND,
   /** The largest keystroke message taken (a paste). */
   inputBytes: 4096,
-  /** Machines alive at once across the whole demo. */
-  liveBoxes: 200,
+  /**
+   * A machine's kernel runs at most this long in all, over its whole life;
+   * then it sleeps and stays asleep. With `boxesPerHour`, this bounds what
+   * the demo can keep running however it is used.
+   */
+  awakeMs: 4 * MINUTE,
+  /** Machines the whole demo makes in an hour. */
+  boxesPerHour: 30,
   /** Machines one address may make in `perAddressWindowMs`. */
   perAddress: 5,
   perAddressWindowMs: HOUR,
