@@ -5,7 +5,7 @@
 import { HermitboxError } from 'hermitbox'
 import { HERMITBOX_VERSION } from '../../control/src/generated/release.ts'
 import { bootstrapInstall } from './bootstrap-install.ts'
-import { logo, styleFor } from './brand.ts'
+import { logo, paint, styleFor } from './brand.ts'
 import { type CONFIG_VERBS, readClientConfig } from './client-config.ts'
 import { doctor } from './doctor.ts'
 import { down } from './down.ts'
@@ -82,7 +82,12 @@ try {
   if (result !== undefined) console.log(JSON.stringify(result, null, 2))
 } catch (error) {
   interruptProgress()
-  console.error(error instanceof Error ? error.message : 'Command failed')
+  const message = error instanceof Error ? error.message : 'Command failed'
+  const style = styleFor(process.stderr)
+  // A person reads the failure in the error colour; a log keeps the message as it was.
+  if (style.live)
+    process.stderr.write(`  ${paint(style, 'error', `✗ ${message}`)}\n`)
+  else console.error(message)
   if (
     error instanceof Error &&
     'traceId' in error &&
