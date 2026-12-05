@@ -38,6 +38,8 @@ export class Box extends DurableObject<object> {
   #scrollback = new Uint8Array(0)
   /** True once this instance has put the machine to sleep: a wake without it came after an eviction. */
   #sleptHere = false
+  /** Set when the deadline starts the teardown: no wake or sleep begins after it. */
+  #expired = false
 
   constructor(ctx: DurableObjectState, env: object) {
     super(ctx, env)
@@ -111,7 +113,10 @@ export class Box extends DurableObject<object> {
 
   /** The deadline: the machine and everything it stored are deleted. */
   async alarm(): Promise<void> {
+    this.#expired = true
     clearTimeout(this.#idle)
+    // A wake or sleep in flight finishes first, so its kernel is stopped here.
+    while (this.#busy) await this.#busy.catch(() => {})
     const vm = this.#vm
     this.#vm = null
     if (vm) await vm.stop()
@@ -180,7 +185,7 @@ export class Box extends DurableObject<object> {
   /** Boots the machine, or restores it from its snapshot; one at a time. */
   async #wake(): Promise<void> {
     while (this.#busy) await this.#busy
-    if (this.#vm) return
+    if (this.#vm || this.#expired) return
     const run = this.#doWake()
     this.#busy = run
     try {
@@ -243,7 +248,7 @@ export class Box extends DurableObject<object> {
   async #sleep(): Promise<void> {
     while (this.#busy) await this.#busy
     const vm = this.#vm
-    if (!vm) return
+    if (!vm || this.#expired) return
     clearTimeout(this.#idle)
     const run = (async () => {
       this.#state = 'sleeping'
