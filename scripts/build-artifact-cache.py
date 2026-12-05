@@ -192,6 +192,8 @@ INPUT_SPECS = {
             'edge/src',
             'cli/package.json',
             'cli/src',
+            'site/public/design-system/tokens.css',
+            'site/src/agent.ts',
             'sdk/typescript/package.json',
             'sdk/typescript/src',
             'integrations/rivet/package.json',

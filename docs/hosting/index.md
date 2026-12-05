@@ -31,7 +31,7 @@ template attaches either, so for those, use a machine you control.
 
 ## Platform notes
 
-The templates name the release image by version, `0.3.1`. Render builds the repository
+The templates name the release image by version, `0.3.0`. Render builds the repository
 Dockerfile, so its button uses the source directly. The platform documentation linked from each
 guide was checked on 2026-11-14; see each platform's own pricing link.
 
