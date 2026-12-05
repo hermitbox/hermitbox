@@ -86,9 +86,18 @@ export class Box extends DurableObject<object> {
   ): Promise<void> {
     if (typeof message !== 'string') {
       if (message.byteLength > limits.inputBytes) return
-      await this.#wake()
-      this.#vm?.write(new Uint8Array(message))
-      this.#armIdle(limits.idleMs)
+      // A sleep queued behind this wake can take the kernel before this
+      // handler resumes; wake again until the key is written, so a keystroke
+      // always ends with the box awake.
+      for (let tries = 0; tries < 3 && !this.#expired; tries++) {
+        await this.#wake()
+        const vm = this.#vm
+        if (vm) {
+          vm.write(new Uint8Array(message))
+          this.#armIdle(limits.idleMs)
+          return
+        }
+      }
       return
     }
     let command: { t?: string; cols?: number; rows?: number }
