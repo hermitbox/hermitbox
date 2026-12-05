@@ -8,20 +8,46 @@ const { join } = require('node:path')
 const { Readable } = require('node:stream')
 const { pipeline } = require('node:stream/promises')
 
-// A mirror's dropped connection or bare 5xx is worth another try; a digest that
-// differs on a whole download is not, so only fetch and transfer errors retry.
+// Pinned bytes are read first from Hermitbox's content-addressed input mirror
+// (infra/cache/, the address templates/archive_retry.py's INPUT_MIRROR names), so
+// a stack never waits on, or loads, an upstream archive. One try there; anything
+// but the pinned bytes moves on to the pinned address. HERMITBOX_INPUT_MIRROR set
+// empty turns the mirror off.
+const inputMirror = (process.env.HERMITBOX_INPUT_MIRROR ?? 'https://cache.hbx.sh').replace(/\/+$/, '')
+// The mirror's Browser Integrity Check refuses a bare runtime User-Agent
+// (archive_retry.USER_AGENT is the same).
+const userAgent = 'hermitbox (+https://github.com/hermitbox/hermitbox)'
+// A dropped connection or a bare 5xx from upstream is worth another try; a digest
+// that differs on a whole download is not, so only fetch and transfer errors retry.
 const downloadAttempts = 3
 
-async function downloadOnce(pin, file) {
-  const response = await fetch(pin.url, { signal: AbortSignal.timeout(120_000) })
+async function downloadOnce(url, file) {
+  const response = await fetch(url, { headers: { 'User-Agent': userAgent }, signal: AbortSignal.timeout(120_000) })
   if (!response.ok || !response.body) throw new Error(`Service download failed with HTTP ${response.status}`)
   await pipeline(Readable.fromWeb(response.body), createWriteStream(file, { flags: 'wx', mode: 0o600 }))
 }
 
+async function sha256(file) {
+  const digest = createHash('sha256')
+  for await (const chunk of createReadStream(file)) digest.update(chunk)
+  return digest.digest('hex')
+}
+
+async function fromMirror(pin, file) {
+  if (!inputMirror || !/^[0-9a-f]{64}$/.test(pin.sha256)) return false
+  try {
+    await downloadOnce(`${inputMirror}/sha256/${pin.sha256}`, file)
+    if ((await sha256(file)) === pin.sha256) return true
+  } catch {}
+  await rm(file, { force: true })
+  return false
+}
+
 async function verifiedDownload(pin, file) {
+  if (await fromMirror(pin, file)) return
   for (let attempt = 1; ; attempt++) {
     try {
-      await downloadOnce(pin, file)
+      await downloadOnce(pin.url, file)
       break
     } catch (error) {
       await rm(file, { force: true })
@@ -30,9 +56,7 @@ async function verifiedDownload(pin, file) {
       await new Promise(resolve => setTimeout(resolve, attempt * 2_000))
     }
   }
-  const digest = createHash('sha256')
-  for await (const chunk of createReadStream(file)) digest.update(chunk)
-  if (digest.digest('hex') !== pin.sha256) throw new Error('Service download digest mismatch')
+  if ((await sha256(file)) !== pin.sha256) throw new Error('Service download digest mismatch')
 }
 
 function unpack(command, args) {
