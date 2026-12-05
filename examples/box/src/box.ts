@@ -17,7 +17,12 @@ import { bundledBoot, createKernel, readKwsparse } from 'unkernel/web'
 import kernelModule from '../node_modules/unkernel/dist/unkernel.wasm'
 import { CHUNK, createDiskTables, SqlDisk, seedDisk } from './disk.ts'
 import { limits } from './limits.ts'
-import { createSnapshotTables, loadSnapshot, saveSnapshot } from './snapshot.ts'
+import {
+  createSnapshotTables,
+  dropSnapshot,
+  loadSnapshot,
+  saveSnapshot,
+} from './snapshot.ts'
 
 type Kernel = Awaited<ReturnType<typeof createKernel>>
 type State = 'new' | 'asleep' | 'waking' | 'awake' | 'sleeping'
@@ -223,6 +228,7 @@ export class Box extends DurableObject<object> {
       this.#vm = null
       this.#state = 'new'
       this.ctx.storage.sql.exec("DELETE FROM meta WHERE k = 'snapshot'")
+      dropSnapshot(this.ctx.storage.sql)
       this.#broadcast(this.#stateMessage({ note: 'the machine powered off' }))
     })
     const size = String(this.#meta('size') ?? '')
@@ -256,6 +262,7 @@ export class Box extends DurableObject<object> {
         // unkernel gives the kernel up only once commit has stored the
         // snapshot, so a failed save leaves it running: keep using it.
         sql.exec("DELETE FROM meta WHERE k = 'snapshot'")
+        dropSnapshot(sql)
         this.#vm = vm
         this.#state = 'awake'
         this.#broadcast(

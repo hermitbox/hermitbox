@@ -99,6 +99,8 @@ export class SqlDisk {
     if (size === undefined) throw new Error('the disk was never seeded')
     this.size = size
     this.#gen = getValue(sql, 'gen') ?? 1
+    // A seal outlives this instance: the snapshot it was for is still stored.
+    this.#sealed = getValue(sql, 'sealed') === 1
     const row = sql.exec('SELECT count(*) AS n FROM blocks').toArray()[0]
     this.#used = Number(row?.n ?? 0)
   }
@@ -161,6 +163,7 @@ export class SqlDisk {
     done: Promise<void>
   } {
     this.#sealed = true
+    setValue(this.#sql, 'sealed', 1)
     return { state: this.snapshotState(), done: Promise.resolve() }
   }
 
@@ -170,6 +173,7 @@ export class SqlDisk {
     this.#sealed = false
     this.#gen++
     setValue(this.#sql, 'gen', this.#gen)
+    setValue(this.#sql, 'sealed', 0)
   }
 
   #chunk(index: number): Uint8Array | undefined {

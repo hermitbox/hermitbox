@@ -70,4 +70,16 @@ describe('SqlDisk', () => {
     expect(next.gen).toBe(sealed.gen + 1)
     expect(new SqlDisk(sql, 64, 'test').snapshotState()).toEqual(next)
   })
+
+  test('a seal holds for the next instance: its first write starts a generation', () => {
+    const { sql, disk: d } = disk()
+    const sealed = d.snapshotSeal().state
+    const reopened = new SqlDisk(sql, 64, 'test')
+    reopened.write(0, [new Uint8Array(512).fill(1)])
+    expect(reopened.snapshotState().gen).toBe(sealed.gen + 1)
+    reopened.write(512, [new Uint8Array(512).fill(1)])
+    expect(new SqlDisk(sql, 64, 'test').snapshotState().gen).toBe(
+      sealed.gen + 1,
+    )
+  })
 })

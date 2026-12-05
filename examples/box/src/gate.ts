@@ -30,6 +30,9 @@ export class Gate extends DurableObject<object> {
 
   /** Admits one new machine for `address`, or says why not. */
   async admit(id: string, address: string, now: number): Promise<Admission> {
+    // Hashed first: no await between counting and inserting, so two
+    // admissions can't both see room for one.
+    const who = await digest(address)
     const sql = this.ctx.storage.sql
     const keep = Math.max(limits.lifetimeMs, limits.perAddressWindowMs)
     sql.exec('DELETE FROM made WHERE at < ?', now - keep)
@@ -45,7 +48,6 @@ export class Gate extends DurableObject<object> {
         reason: 'The demo is full right now. Try again in a few minutes.',
       }
     }
-    const who = await digest(address)
     const mine = sql
       .exec(
         'SELECT count(*) AS n FROM made WHERE who = ? AND at >= ?',
