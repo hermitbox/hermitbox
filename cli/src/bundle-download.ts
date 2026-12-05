@@ -98,6 +98,8 @@ export type DownloadOptions = {
   /** How long the transfer may go without a byte before an attempt ends. */
   stall?: number
   progress?: Progress
+  /** What a terminal calls the file while it arrives, in place of its name. */
+  label?: string
   /** A private path that keeps an incomplete download between runs. It must name its content
    * (a digest), since it is resumed without asking the server whether it changed. Whole, it
    * becomes `target`. */
@@ -112,6 +114,7 @@ type Download = {
   loopback: boolean
   stall: number
   progress: Progress
+  label?: string
   /** The file is this download's to append to, truncate or remove. */
   owned: boolean
   /** The ETag or Last-Modified the first answer gave, sent with a range as If-Range. */
@@ -155,6 +158,7 @@ export async function downloadReleaseAsset(
     loopback,
     stall: options.stall ?? DOWNLOAD_STALL_MS,
     progress: options.progress ?? streamProgress(),
+    label: options.label,
     owned: options.partial !== undefined && existsSync(file),
   }
   const pause = options.pause ?? SECOND_MS
@@ -200,7 +204,7 @@ export async function downloadReleaseAsset(
 }
 /** One request, resumed from the bytes the file already holds where there are any. */
 async function downloadOnce(download: Download) {
-  const { name, file, maximum, progress } = download
+  const { name, file, maximum, progress, label } = download
   const host = new URL(download.url).host
   const controller = new AbortController()
   let timer: ReturnType<typeof setTimeout> | undefined
@@ -295,7 +299,7 @@ async function downloadOnce(download: Download) {
     download.owned = true
     const started = performance.now()
     const from = bytes
-    if (shown) progress.transfer(name, bytes, download.total)
+    if (shown) progress.transfer(name, bytes, download.total, label)
     await pipeline(
       response.body,
       async function* (source) {
@@ -306,7 +310,7 @@ async function downloadOnce(download: Download) {
             throw new Refused(
               `Release asset ${name} exceeds the staging budget`,
             )
-          if (shown) progress.transfer(name, bytes, download.total)
+          if (shown) progress.transfer(name, bytes, download.total, label)
           yield chunk
         }
       },
@@ -317,8 +321,11 @@ async function downloadOnce(download: Download) {
         `The connection to ${host} closed early during ${name}`,
       )
     if (shown)
-      progress.note(
-        `Downloaded ${name} (${formatBytes(bytes - from)} in ${formatDuration(performance.now() - started)})`,
+      progress.transferred(
+        name,
+        bytes - from,
+        performance.now() - started,
+        label,
       )
   } catch (error) {
     const reason = controller.signal.reason
@@ -372,9 +379,14 @@ export async function stageLocalAsset(
     await handle.close()
   }
 }
-export async function hashFile(path: string) {
+export async function hashFile(path: string, read?: (bytes: number) => void) {
   const hash = createHash('sha256')
-  for await (const chunk of Bun.file(path).stream()) hash.update(chunk)
+  let bytes = 0
+  for await (const chunk of Bun.file(path).stream()) {
+    hash.update(chunk)
+    bytes += chunk.byteLength
+    read?.(bytes)
+  }
   return hash.digest('hex')
 }
 /** Make `path` a directory only this account can use. Anything else found there, a link
@@ -440,6 +452,7 @@ export async function bundleFiles(
     await downloadReleaseAsset(base, name, target, limit, {
       progress,
       partial,
+      label: name === HOST_BUNDLE ? 'the host bundle' : undefined,
     })
   }
   const expected = expectedDigest(
@@ -447,10 +460,22 @@ export async function bundleFiles(
     HOST_BUNDLE,
   )
   const archive = join(directory, HOST_BUNDLE)
-  progress.note('Checking the host bundle')
-  const digest = await hashFile(archive)
-  if (digest !== expected)
+  const checking = progress.step(
+    'Checking the host bundle',
+    'Checked the host bundle',
+  )
+  const size = statSync(archive).size
+  const digest = await hashFile(archive, (bytes) =>
+    checking.advance(bytes / size, 'SHA-256'),
+  ).catch((error) => {
+    checking.fail()
+    throw error
+  })
+  if (digest !== expected) {
+    checking.fail()
     throw new Error('Host bundle SHA256 verification failed')
+  }
+  checking.done('SHA-256 matches the release')
   return {
     archive,
     digest,

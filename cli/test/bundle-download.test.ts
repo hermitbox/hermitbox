@@ -339,13 +339,15 @@ test('an existing target survives a transient failure before the answer that wou
   expect(server.requests.length).toBe(2)
 })
 
-/** An output that records what is written, and a clock the test moves. */
+/** An output that records what is written, and a clock the test moves. A terminal here has no
+ * colour, so the test reads its words. */
 function recorder(isTTY: boolean) {
   let time = 0
   const written: string[] = []
   const progress = streamProgress(
-    { isTTY, write: (text: string) => written.push(text) },
+    { isTTY, columns: 120, write: (text: string) => written.push(text) },
     () => time,
+    { TERM: 'xterm-256color', NO_COLOR: '1' },
   )
   return {
     progress,
@@ -355,7 +357,6 @@ function recorder(isTTY: boolean) {
     },
   }
 }
-
 test('without a terminal, progress is plain lines a few seconds apart', () => {
   const r = recorder(false)
   const total = 556_000_000
@@ -373,20 +374,62 @@ test('without a terminal, progress is plain lines a few seconds apart', () => {
   ])
 })
 
-test('on a terminal, progress redraws one line and ends it before a note', () => {
+test('on a terminal, a transfer redraws one line and a note keeps it', () => {
   const r = recorder(true)
-  r.progress.transfer('bundle.tar.gz', 0, 2_000_000)
+  r.progress.transfer('bundle.tar.gz', 0, 2_000_000, 'the bundle')
   r.at(SECOND_MS)
-  r.progress.transfer('bundle.tar.gz', 1_000_000, 2_000_000)
+  r.progress.transfer('bundle.tar.gz', 1_000_000, 2_000_000, 'the bundle')
   r.progress.note('Stalled; trying again')
   r.at(2 * SECOND_MS)
-  r.progress.transfer('bundle.tar.gz', 2_000_000, 2_000_000)
+  r.progress.transfer('bundle.tar.gz', 2_000_000, 2_000_000, 'the bundle')
+  r.progress.transferred(
+    'bundle.tar.gz',
+    2_000_000,
+    2 * SECOND_MS,
+    'the bundle',
+  )
+  const bar = (filled: number) => '━'.repeat(filled) + '─'.repeat(20 - filled)
   expect(r.written).toEqual([
-    '\r\x1b[KDownloading bundle.tar.gz: 0 B of 2.0 MB (0%)',
-    '\r\x1b[KDownloading bundle.tar.gz: 1.0 MB of 2.0 MB (50%), 1.0 MB/s, about 1 s left',
+    `\r\x1b[K  ⠋ Downloading the bundle  ${bar(0)}   0%  0 B of 2.0 MB`,
+    `\r\x1b[K  ⠋ Downloading the bundle  ${bar(10)}  50%  1.0 MB of 2.0 MB · 1.0 MB/s · about 1 s left  1 s`,
     '\r\x1b[K',
-    'Stalled; trying again\n',
-    '\r\x1b[KDownloading bundle.tar.gz: 2.0 MB of 2.0 MB (100%), 1.0 MB/s',
-    '\n',
+    '  · Stalled; trying again\n',
+    `\r\x1b[K  ⠋ Downloading the bundle  ${bar(10)}  50%  1.0 MB of 2.0 MB · 1.0 MB/s · about 1 s left  1 s`,
+    `\r\x1b[K  ⠋ Downloading the bundle  ${bar(20)} 100%  2.0 MB of 2.0 MB · 1.0 MB/s  2 s`,
+    '\r\x1b[K',
+    '  ✓ Downloaded the bundle  2.0 MB                          2.0 s\n',
+  ])
+})
+
+test('on a terminal, a step shows its share and time and leaves a checked line', () => {
+  const r = recorder(true)
+  const step = r.progress.step('Unpacking the bundle', 'Unpacked the bundle')
+  r.at(SECOND_MS)
+  step.advance(0.25, 'checking every entry')
+  r.at(2500)
+  step.done('3 entries')
+  const failed = r.progress.step('Starting', 'Started')
+  failed.fail()
+  failed.done()
+  expect(r.written).toEqual([
+    '\r\x1b[K  ⠋ Unpacking the bundle  ',
+    `\r\x1b[K  ⠋ Unpacking the bundle  ${'━'.repeat(5)}${'─'.repeat(15)}  25%  checking every entry  1 s`,
+    '\r\x1b[K',
+    '  ✓ Unpacked the bundle  3 entries                         2.5 s\n',
+    '\r\x1b[K  ⠋ Starting  ',
+    '\r\x1b[K',
+    '  ✗ Starting                                               0.0 s\n',
+  ])
+})
+
+test('without a terminal, a step is its name on a line of its own', () => {
+  const r = recorder(false)
+  const step = r.progress.step('Unpacking the bundle', 'Unpacked the bundle')
+  step.advance(0.5, 'writing files')
+  step.done('3 entries')
+  r.progress.transferred('bundle.tar.gz', 2_000_000, 2 * SECOND_MS)
+  expect(r.written).toEqual([
+    'Unpacking the bundle\n',
+    'Downloaded bundle.tar.gz (2.0 MB in 2 s)\n',
   ])
 })

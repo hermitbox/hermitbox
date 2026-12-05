@@ -4,6 +4,7 @@
 import {
   chmodSync,
   cpSync,
+  createReadStream,
   existsSync,
   lstatSync,
   mkdirSync,
@@ -11,13 +12,16 @@ import {
   readFileSync,
   renameSync,
   rmSync,
+  statSync,
 } from 'node:fs'
 import { join } from 'node:path'
+import { Readable } from 'node:stream'
+import { createGunzip } from 'node:zlib'
 import { HOST_MACHINE } from '../../control/src/bundle-release.ts'
 import { HERMITBOX_VERSION } from '../../control/src/generated/release.ts'
 import { bundleFiles } from './bundle-download.ts'
 import { verifyBundleSignature } from './bundle-trust.ts'
-import { streamProgress } from './progress.ts'
+import { formatBytes, streamProgress } from './progress.ts'
 import { type LocalPaths, ownedPath } from './up-paths.ts'
 
 export type BundleMetadata = {
@@ -26,6 +30,95 @@ export type BundleMetadata = {
   postgres: { major: string; version: string }
   serviceUid: number
   serviceGid: number
+}
+/** How much of the archive is read, and inflated, at a time. */
+const CHUNK_BYTES = 1024 ** 2
+/** One line of `tar -tv`: an ordinary file or directory, its mode, owner, size, date and time,
+ * then its name as tar quotes it. Links, devices and any line in another shape do not match. */
+const LISTED = /^[d-][rwx-]{9}\s+\S+\s+\d+\s+\S+\s+\S+ (.+)$/
+/** One pass of tar over `archive`, inflated here: Bun's zlib is faster than tar's gzip, and the
+ * share of the archive read can be shown. */
+async function tarPass(
+  archive: string,
+  args: string[],
+  read: (bytes: number) => void,
+) {
+  let bytes = 0
+  const source = createReadStream(archive, { highWaterMark: CHUNK_BYTES })
+  source.on('data', (chunk) => {
+    bytes += chunk.length
+    read(bytes)
+  })
+  let failure: Error | undefined
+  const inflated = source
+    .on('error', (error) => {
+      failure = error
+    })
+    .pipe(createGunzip({ chunkSize: CHUNK_BYTES }))
+    .on('error', (error) => {
+      failure = error
+    })
+  const child = Bun.spawn(['tar', ...args, '-f', '-'], {
+    stdin: Readable.toWeb(inflated) as unknown as ReadableStream,
+    stdout: 'pipe',
+    stderr: 'pipe',
+  })
+  const [stdout, stderr, status] = await Promise.all([
+    new Response(child.stdout).text(),
+    new Response(child.stderr).text(),
+    child.exited,
+  ])
+  if (failure)
+    throw new Error(`Host bundle could not be read: ${failure.message}`)
+  return { stdout, stderr, status }
+}
+/** Check every entry of the archive, then extract it. Each pass inflates the archive once:
+ * the listing gives each entry's type and name together, so nothing is extracted from an archive
+ * with a link, a special file, an absolute path or a `..` component. */
+async function unpackArchive(archive: string, unpacked: string) {
+  const size = statSync(archive).size
+  const step = streamProgress().step(
+    'Unpacking the host bundle',
+    'Unpacked the host bundle',
+  )
+  try {
+    const advance = (pass: number, detail: string) => (bytes: number) =>
+      step.advance((pass + bytes / size) / 2, detail)
+    const listing = await tarPass(
+      archive,
+      ['-tv'],
+      advance(0, 'checking every entry'),
+    )
+    const entries = listing.stdout.trimEnd().split('\n')
+    if (listing.status)
+      throw new Error(
+        `Host bundle could not be listed: ${listing.stderr.trim() || `tar exited ${listing.status}`}`,
+      )
+    if (entries.some((entry) => !LISTED.test(entry)))
+      throw new Error(
+        'Host bundle permits only ordinary files and directories; links and special modes are refused',
+      )
+    if (
+      entries.some((entry) => {
+        const name = LISTED.exec(entry)?.[1] as string
+        return name.startsWith('/') || name.split('/').includes('..')
+      })
+    )
+      throw new Error('Host bundle contains an unsafe archive path')
+    const extract = await tarPass(
+      archive,
+      ['--no-same-owner', '-x', '-C', unpacked],
+      advance(1, 'writing files'),
+    )
+    if (extract.status)
+      throw new Error(
+        `Host bundle extraction failed: ${extract.stderr.trim() || `tar exited ${extract.status}`}`,
+      )
+    step.done(`${entries.length} entries, ${formatBytes(size)}`)
+  } catch (error) {
+    step.fail()
+    throw error
+  }
 }
 export async function stageBundle(
   paths: LocalPaths,
@@ -48,57 +141,25 @@ export async function stageBundle(
       join(paths.cache, 'downloads'),
     )
     const version = options.version ?? HERMITBOX_VERSION
-    verifyBundleSignature(
-      version,
-      files.digest,
-      files.signature,
-      options.trustedKeys,
+    const signed = streamProgress().step(
+      'Verifying the release signature',
+      'Verified the release signature',
     )
+    try {
+      verifyBundleSignature(
+        version,
+        files.digest,
+        files.signature,
+        options.trustedKeys,
+      )
+    } catch (error) {
+      signed.fail()
+      throw error
+    }
+    signed.done(`Hermitbox ${version}`)
     const unpacked = join(temporary, 'unpacked')
     mkdirSync(unpacked, { mode: 0o700 })
-    streamProgress().note('Unpacking the host bundle')
-    const listing = Bun.spawnSync(['tar', '-tzf', files.archive], {
-      stdout: 'pipe',
-      stderr: 'pipe',
-    })
-    if (
-      listing.exitCode ||
-      listing.stdout
-        .toString()
-        .split('\n')
-        .some((name) => name.startsWith('/') || name.split('/').includes('..'))
-    )
-      throw new Error('Host bundle contains an unsafe archive path')
-    const types = Bun.spawnSync(['tar', '-tvzf', files.archive], {
-      stdout: 'pipe',
-      stderr: 'pipe',
-    })
-    if (
-      types.exitCode ||
-      types.stdout
-        .toString()
-        .trimEnd()
-        .split('\n')
-        .some((line) => !/^[d-][rwx-]{9}\s/.test(line))
-    )
-      throw new Error(
-        'Host bundle permits only ordinary files and directories; links and special modes are refused',
-      )
-    const extract = Bun.spawn(
-      ['tar', '--no-same-owner', '-xzf', files.archive, '-C', unpacked],
-      {
-        stdout: 'ignore',
-        stderr: 'pipe',
-      },
-    )
-    const [stderr, status] = await Promise.all([
-      new Response(extract.stderr).text(),
-      extract.exited,
-    ])
-    if (status)
-      throw new Error(
-        `Host bundle extraction failed: ${stderr.trim() || `tar exited ${status}`}`,
-      )
+    await unpackArchive(files.archive, unpacked)
     const vm = join(unpacked, 'bin/vm-bundle.json')
     if (existsSync(vm)) {
       if (!lstatSync(vm).isFile())

@@ -164,7 +164,9 @@ test('signed VM pins keep their readonly mode under a private installer umask', 
       new Response(child.stderr).text(),
     ])
     // Only the steps' progress lines: no warning or error.
-    expect(error).toBe('Checking the host bundle\nUnpacking the host bundle\n')
+    expect(error).toBe(
+      'Checking the host bundle\nVerifying the release signature\nUnpacking the host bundle\n',
+    )
     expect(status).toBe(0)
     expect(Number(output.trim())).toBe(0o444)
   } finally {
@@ -251,6 +253,70 @@ test('even a signed archive cannot introduce a link outside its staging tree', a
       stageBundle(f.paths, { source: f.source, trustedKeys: f.trustedKeys }),
     ).rejects.toThrow('links and special modes')
     expect(readdirSync(f.paths.cache)).toEqual([])
+  } finally {
+    f.close()
+  }
+})
+
+test('a signed archive naming a path outside its tree is refused before extraction', async () => {
+  for (const [name, args] of [
+    ['absolute', (contents: string) => ['-P', join(contents, 'escape')]],
+    ['parent', () => ['-P', '../contents/escape']],
+  ] as const) {
+    const f = await fixture()
+    try {
+      const contents = join(f.directory, 'contents')
+      mkdirSync(contents)
+      writeFileSync(join(contents, 'escape'), name)
+      const packed = Bun.spawnSync([
+        'tar',
+        '-czf',
+        f.archive,
+        '-C',
+        contents,
+        ...args(contents),
+      ])
+      expect(packed.exitCode).toBe(0)
+      await f.resign()
+      await expect(
+        stageBundle(f.paths, { source: f.source, trustedKeys: f.trustedKeys }),
+      ).rejects.toThrow('unsafe archive path')
+      expect(readdirSync(f.paths.cache)).toEqual([])
+    } finally {
+      f.close()
+    }
+  }
+})
+
+test('names with spaces list and extract in one checked pass each', async () => {
+  const f = await fixture()
+  try {
+    await Bun.Archive.write(
+      f.archive,
+      {
+        'bundle.json': JSON.stringify({
+          version: HERMITBOX_VERSION,
+          architecture: HOST_MACHINE,
+          serviceUid: 1001,
+          serviceGid: 1001,
+          postgres: { major: '17', version: '17.12.0' },
+        }),
+        'share/a name with spaces.txt': 'kept',
+      },
+      { compress: 'gzip' },
+    )
+    await f.resign()
+    const staged = await stageBundle(f.paths, {
+      source: f.source,
+      trustedKeys: f.trustedKeys,
+    })
+    expect(
+      readFileSync(
+        join(staged.unpacked, 'share/a name with spaces.txt'),
+        'utf8',
+      ),
+    ).toBe('kept')
+    rmSync(staged.temporary, { recursive: true })
   } finally {
     f.close()
   }

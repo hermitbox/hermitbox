@@ -11,6 +11,7 @@ import { down } from './down.ts'
 import { helpFor } from './help.ts'
 import { key } from './key.ts'
 import { node } from './node.ts'
+import { interruptProgress } from './progress.ts'
 import { project } from './project.ts'
 import { run, sandbox } from './sandbox.ts'
 import { up } from './up.ts'
@@ -77,6 +78,7 @@ try {
                                       })()
   if (result !== undefined) console.log(JSON.stringify(result, null, 2))
 } catch (error) {
+  interruptProgress()
   console.error(error instanceof Error ? error.message : 'Command failed')
   if (
     error instanceof Error &&
