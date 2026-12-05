@@ -317,6 +317,11 @@ Each line records one choice Hermitbox has made and why. A change that makes a n
 - The process desktop stages Debian's Xvfb 21.1.7-3+deb12u13 (MIT/X11), xdotool 3.20160805.1-5 (BSD-3-Clause), xauth and xkbcomp, Chromium 156.0.8078.79-1~deb12u1, scrot 1.8.1-1, x11vnc 0.9.16-9 (GPL-2.0), OpenSSH 9.2p1-2+deb12u10, NSS 3.87.1 (MPL-2.0) and libsqlite3-0 3.40.1-2+deb12u2 (public domain; Debian packaging GPL-2+), with their libaudit, libcap-ng, libgcrypt, libgpg-error and libsystemd libraries (LGPL-2.1).
 - noVNC 1.7.0 (MPL-2.0, with BSD, MIT and OFL assets) and websockify 0.13.0 (LGPL-3.0-only), run unmodified with only their Unix-socket and token-file features.
 
+### Examples
+
+- `examples/linux` (the Linux-in-a-tab page) serves unkernel 0.3.0-261202-b033dc7 (npm, `MIT AND GPL-2.0-only`: its kernel bundle `unkernel.wasm` is Linux 7.3.4 GPL-2.0 with BusyBox 1.37.0 GPL-2.0 in its base, its own code GPL-2.0-or-later, its JavaScript SDK MIT; source commit `b033dc7b5026b31c3eb8491ccb36559e5f2fc306`) and its Alpine 3.24.4 image (`alpine.erofs`, each package its own licence), checked against the npm integrity and the release's SHA-256. They run in the visitor's browser as their own program, unmodified and never linked into Hermitbox; serving them is distribution, so the page links that commit's source, serves a copy of it at `/source/`, and links the Linux release it builds on. xterm.js 6.0.0 and its fit addon 0.11.0 (MIT) draw the terminal.
+- The page boots the guest with no network, 512 MiB and one CPU, fixed, because a snapshot resumes only on the same kernel build, memory size and CPU count; snapshots are gzip-compressed in the browser, capped at 64 MiB, stored in R2 for 7 days behind a Turnstile check and a per-address rate limit, and the Worker serves the distro image's byte ranges itself, because static assets answered a Range request with the whole file.
+
 ### Interpreter, browser, desktop and tool templates
 
 - Interpreter bases: CPython 3.12.14 (PSF-2.0), Node.js 24.22.1 (MIT) and Debian bookworm packages, whose LGPL and GPL system packages stay unmodified image dependencies.

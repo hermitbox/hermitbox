@@ -1,0 +1,27 @@
+{
+  "unkernel": {
+    "version": "0.3.0-261202-b033dc7",
+    "tarball": "https://registry.npmjs.org/unkernel/-/unkernel-0.3.0-261202-b033dc7.tgz",
+    "integrity": "sha512-j09cYr6iNkv9sNRKbfXKmZx1JFe2E8VY4rOPB8pMw1zOg/vAIl6Mm51CRRfqr+xyhFYkZ8x6CuEvJQmzO9kfaw==",
+    "commit": "b033dc7b5026b31c3eb8491ccb36559e5f2fc306",
+    "source": "https://github.com/pithings/unkernel/tree/b033dc7b5026b31c3eb8491ccb36559e5f2fc306",
+    "kernel": "Linux 7.3.4",
+    "kernelSource": "https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tag/?h=v7.3.4"
+  },
+  "alpine": {
+    "release": "Alpine 3.24.4",
+    "url": "https://github.com/pithings/unkernel/releases/download/v0.3.0-261202-b033dc7/alpine.erofs",
+    "size": 4046848,
+    "sha256": "2826402c876e22d1ac0fa07d9324eb66273234aaaf8e81b8b8521db517e3c395"
+  },
+  "xterm": {
+    "version": "6.0.0",
+    "tarball": "https://registry.npmjs.org/@xterm/xterm/-/xterm-6.0.0.tgz",
+    "integrity": "sha512-TQwDdQGtwwDt+2cgKDLn0IRaSxYu1tSUjgKarSDkUM0ZNiSRXFpjxEsvc/Zgc5kq5omJ+V0a8/kIM2WD3sMOYg=="
+  },
+  "xtermFit": {
+    "version": "0.11.0",
+    "tarball": "https://registry.npmjs.org/@xterm/addon-fit/-/addon-fit-0.11.0.tgz",
+    "integrity": "sha512-jYcgT6xtVYhnhgxh3QgYDnnNMYTcf8ElbxxFzX0IZo+vabQqSPAjC3c1wJrKB5E19VwQei89QCiZZP86DCPF7g=="
+  }
+}
