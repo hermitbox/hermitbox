@@ -4,10 +4,12 @@
 import { existsSync, lstatSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { probeBinary } from '../../deploy/host-probe.ts'
+import { hostProbe, probeBinary } from '../../deploy/host-probe.ts'
 import { IMAGE_NODE_CONFIG } from '../../deploy/image-state.ts'
 import { privateDirectory, stateRoot } from '../../deploy/local-layout.ts'
+import { styleFor } from './brand.ts'
 import { doctorMetrics } from './doctor-metrics.ts'
+import { doctorLines } from './doctor-view.ts'
 import { containerPaths } from './up-paths.ts'
 
 function configuredNode() {
@@ -59,15 +61,22 @@ function configuredNode() {
 }
 
 /** The flags `doctor` reads; `--fleet` and `--metrics` go to `doctor-metrics.ts`. */
-export const DOCTOR_FLAGS = ['--fleet', '--metrics', '--json'] as const
+export const DOCTOR_FLAGS = [
+  '--fleet',
+  '--metrics',
+  '--json',
+  '--verbose',
+] as const
 const has = (args: string[], name: (typeof DOCTOR_FLAGS)[number]) =>
   args.includes(name)
 
 export async function doctor(args: string[]) {
   if (has(args, '--fleet') || has(args, '--metrics')) return doctorMetrics(args)
-  if (args.some((argument) => argument !== '--json'))
+  if (
+    args.some((argument) => argument !== '--json' && argument !== '--verbose')
+  )
     throw new Error(
-      'Usage: hermitbox doctor [--fleet | --metrics <url>] [--json]',
+      'Usage: hermitbox doctor [--fleet | --metrics <url>] [--json | --verbose]',
     )
   const binary =
     probeBinary() ??
@@ -77,6 +86,12 @@ export async function doctor(args: string[]) {
       'hermitboxd is missing; install Hermitbox on this host before running hermitbox doctor',
     )
   const config = configuredNode()
+  // A person at a terminal gets the measurements grouped; anything else gets the probe's own.
+  if (!has(args, '--json') && !has(args, '--verbose') && process.stdout.isTTY) {
+    const probe = await hostProbe(binary, process.env, config)
+    console.log(doctorLines(probe, styleFor(process.stdout)).join('\n'))
+    return
+  }
   const child = Bun.spawn(
     [
       binary,
