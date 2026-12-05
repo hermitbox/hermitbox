@@ -2,7 +2,9 @@
 /** The app builder's projects, each a Hermitbox sandbox made from the `vite-react` template with
  * PostgreSQL beside it: a turn runs the coding agent in the sandbox and saves a snapshot as a
  * version; a version can be restored or forked into a second project side by side; a project
- * sleeps when idle and wakes when its preview is opened. Everything goes through the public SDK.
+ * sleeps when idle and wakes when its preview is opened. Opened to anyone, each sandbox gets the
+ * units, egress and lifetime public.ts read, and an app past its lifetime is deleted with every
+ * sandbox and snapshot it made. Everything goes through the public SDK.
  * Not for HTTP (serve.ts), agents (agents.ts), or what the sandbox shows of itself (inspect.ts). */
 import {
   type Duration,
@@ -19,6 +21,7 @@ import {
   readStep,
   type Step,
 } from './agents.ts'
+import { expiry, minutesLeft } from './public.ts'
 import { Store } from './store.ts'
 
 export type Version = {
@@ -36,8 +39,9 @@ export type Project = {
   previewUrl?: string
   versions: Version[]
   parent?: { project: string; version: number }
-  /** Sandboxes the agent was installed in; a fork or a restore carries it. */
+  /** `agent@sandbox` for each agent installed in a sandbox; a fork or a restore carries them. */
   agentIn: string[]
+  createdAt?: string
   /** What the builder asked Hermitbox to guarantee, and why it got less, if it did. */
   required: string[]
   refused?: string
@@ -52,6 +56,13 @@ export type Event =
 const TEMPLATE = 'vite-react'
 /** The guarantee that keeps a generated app off the host and private networks. */
 const KEEP_OFF_HOST: NonNullable<SandboxOptions['require']> = ['host-firewall']
+/** What every sandbox of a builder may be given: its units, the hosts it reaches, how long an app
+ * lives. */
+export type Place = {
+  units?: number
+  egress?: string[]
+  lifetimeMinutes?: number
+}
 const LABEL = 'app-builder.project'
 const ATTEMPT = 'app-builder.attempt'
 const TURN_TIMEOUT = '20m'
@@ -61,6 +72,8 @@ const REPAIR_WAIT = '15s'
 export class Builder {
   readonly store: Store<Project>
   #busy = new Set<string>()
+  /** Apps whose first sandbox is being made, which a sweep must leave alone. */
+  #making = new Set<string>()
   #listeners = new Map<string, Set<(event: Event) => void>>()
   #history = new Map<string, Event[]>()
   constructor(
@@ -69,6 +82,7 @@ export class Builder {
     private keys: Record<string, string>,
     statePath: string,
     private idle: SandboxOptions['idle'] = '5m',
+    readonly place: Place = {},
   ) {
     this.store = new Store(statePath)
   }
@@ -114,15 +128,51 @@ export class Builder {
     return project
   }
 
+  /** What each of this project's sandboxes is made with: its timers, units and egress. */
+  private made(createdAt: string, labels: Record<string, string>) {
+    const { units, egress, lifetimeMinutes } = this.place
+    return {
+      idle: this.idle,
+      labels,
+      ...(units ? { units } : {}),
+      ...(egress ? { egress: { allow: egress } } : {}),
+      ...(lifetimeMinutes
+        ? {
+            ttl: `${minutesLeft(createdAt, lifetimeMinutes, new Date())}m` as const,
+          }
+        : {}),
+    }
+  }
+
   /** A new project: a sandbox from the template, asked to keep the app off the host. A host that
    * can't promise that refuses by name; the project is then made without it and says so. */
-  async create(owner: string, name: string) {
+  /** Holds a place for a new app when fewer than `most` are alive or being made, atomically:
+   * its id, or nothing when there is no room. `release` gives an unused place back. */
+  reserve(most?: number) {
+    if (most && this.live().length + this.#making.size >= most) return undefined
     const id = crypto.randomUUID()
+    this.#making.add(id)
+    return id
+  }
+  release(id: string) {
+    this.#making.delete(id)
+  }
+
+  async create(owner: string, name: string, place?: string) {
+    const id = place ?? this.reserve() ?? crypto.randomUUID()
+    this.#making.add(id)
+    try {
+      return await this.creating(id, owner, name)
+    } finally {
+      this.#making.delete(id)
+    }
+  }
+  private async creating(id: string, owner: string, name: string) {
+    const createdAt = new Date().toISOString()
     const base = {
       template: TEMPLATE,
       services: ['postgres' as const],
-      idle: this.idle,
-      labels: { [LABEL]: id },
+      ...this.made(createdAt, { [LABEL]: id }),
     }
     let box: Sandbox
     let refused: string | undefined
@@ -159,6 +209,7 @@ export class Builder {
       agentIn: [],
       required: refused ? [] : [...KEEP_OFF_HOST],
       refused,
+      createdAt,
     })
   }
 
@@ -174,7 +225,14 @@ export class Builder {
   }
 
   /** One request: the agent works in the sandbox, then the result is saved as a version. */
-  async turn(id: string, prompt: string) {
+  async turn(
+    id: string,
+    prompt: string,
+    visitor?: { agent: AgentName; keys: Record<string, string> },
+  ) {
+    // A visitor's key is used for this turn alone: it is never saved, sent to the page or logged.
+    const agent = visitor?.agent ?? this.agent
+    const keys = visitor?.keys ?? this.keys
     if (this.#busy.has(id))
       throw new HermitboxError(
         StatusCodes.CONFLICT,
@@ -205,18 +263,18 @@ export class Builder {
         })
         box = await this.hb.sandbox(project.sandbox, { wake: false })
       }
-      if (!project.agentIn.includes(box.id)) {
+      if (!project.agentIn.includes(`${agent}@${box.id}`)) {
         this.emit(id, {
           type: 'step',
-          step: { kind: 'tool', name: 'Install', detail: this.agent },
+          step: { kind: 'tool', name: 'Install', detail: agent },
         })
-        await installAgent(box, this.agent)
+        await installAgent(box, agent)
         project = this.save({
           ...project,
-          agentIn: [...project.agentIn, box.id],
+          agentIn: [...project.agentIn, `${agent}@${box.id}`],
         })
       }
-      const { command, env } = agentTurn(this.agent, prompt, this.keys)
+      const { command, env } = agentTurn(agent, prompt, keys)
       const stream = box.stream(command, { env, timeout: TURN_TIMEOUT })
       for await (const line of stream.lines())
         for (const step of readStep(line)) this.emit(id, { type: 'step', step })
@@ -298,11 +356,12 @@ export class Builder {
   }
   private async restoring(id: string, n: number) {
     const project = this.get(id)
-    const { snapshot } = await this.snapshotOf(project, n)
-    const fork = await snapshot.fork({
-      idle: this.idle,
-      labels: { [LABEL]: id },
-    })
+    const { version, snapshot } = await this.snapshotOf(project, n)
+    const fork = await snapshot.fork(
+      this.made(project.createdAt ?? new Date().toISOString(), {
+        [LABEL]: id,
+      }),
+    )
     const left = await this.hb.sandbox(project.sandbox, { wake: false })
     if (left.state === 'running') await left.stop()
     return this.save({
@@ -310,21 +369,36 @@ export class Builder {
       sandbox: fork.id,
       previewUrl: fork.previewUrl,
       versions: project.versions.filter((each) => each.n <= n),
-      agentIn: [...project.agentIn, fork.id],
+      agentIn: carried(project.agentIn, version.sandbox, fork.id),
     })
   }
 
   /** A second project from one version, to try another idea beside the first. */
-  async fork(id: string, n: number) {
-    const project = this.get(id)
-    const { snapshot } = await this.snapshotOf(project, n)
-    const forkId = crypto.randomUUID()
-    const fork = await snapshot.fork({
-      idle: this.idle,
-      labels: {
-        [LABEL]: forkId,
-      },
-    })
+  /** A fork keeps its source's lifetime: the versions it starts with are the source's snapshots,
+   * which go when the source does. */
+  async fork(id: string, n: number, place?: string) {
+    const forkId = place ?? crypto.randomUUID()
+    this.#making.add(forkId)
+    try {
+      const project = this.get(id)
+      const { version, snapshot } = await this.snapshotOf(project, n)
+      const createdAt = project.createdAt ?? new Date().toISOString()
+      const fork = await snapshot.fork(
+        this.made(createdAt, { [LABEL]: forkId }),
+      )
+      return this.forked(project, n, version.sandbox, forkId, fork, createdAt)
+    } finally {
+      this.#making.delete(forkId)
+    }
+  }
+  private forked(
+    project: Project,
+    n: number,
+    from: string,
+    forkId: string,
+    fork: Sandbox,
+    createdAt: string,
+  ) {
     return this.save({
       ...project,
       id: forkId,
@@ -332,10 +406,62 @@ export class Builder {
       sandbox: fork.id,
       previewUrl: fork.previewUrl,
       versions: project.versions.filter((each) => each.n <= n),
-      parent: { project: id, version: n },
-      agentIn: [...project.agentIn, fork.id],
+      parent: { project: project.id, version: n },
+      agentIn: carried(project.agentIn, from, fork.id),
+      createdAt,
     })
   }
+
+  /** Apps alive now: all of them, or those whose lifetime hasn't passed. */
+  live(now = new Date()) {
+    const minutes = this.place.lifetimeMinutes
+    return this.store
+      .all()
+      .filter(
+        (project) =>
+          !minutes ||
+          (project.createdAt !== undefined &&
+            expiry(project.createdAt, minutes) > now),
+      )
+  }
+
+  /** Delete every app past its lifetime, with each sandbox and snapshot it made, and any sandbox
+   * of this builder's that no app holds any more. A deletion that fails is tried on the next
+   * sweep; the sandboxes' own TTL ends them meanwhile. */
+  async sweep(now = new Date()) {
+    if (!this.place.lifetimeMinutes || this.#sweeping) return
+    this.#sweeping = true
+    try {
+      const alive = new Set(this.live(now).map((project) => project.id))
+      for (const project of this.store.all())
+        if (!alive.has(project.id) && !this.#busy.has(project.id)) {
+          this.emit(project.id, {
+            type: 'error',
+            message: 'This app reached the end of its time and was deleted.',
+          })
+          this.store.delete(project.id)
+        }
+      // An app can be made while this waits: whose a sandbox is, is asked again just before each
+      // deletion, never taken from before a wait.
+      const kept = (owner: string) =>
+        this.#making.has(owner) ||
+        this.live(new Date()).some((project) => project.id === owner)
+      for (const box of await this.hb.sandboxes()) {
+        const owner = box.toJSON().labels?.[LABEL]
+        if (!owner || kept(owner)) continue
+        try {
+          for (const snapshot of await box.snapshots()) {
+            if (kept(owner)) break
+            await snapshot.delete()
+          }
+          if (!kept(owner)) await box.delete()
+        } catch {}
+      }
+    } finally {
+      this.#sweeping = false
+    }
+  }
+  #sweeping = false
 
   /** Sleep now, as idling would; opening the preview wakes it. */
   async sleep(id: string) {
@@ -343,4 +469,12 @@ export class Builder {
     if (box.state === 'running') await box.sleep()
     return box.state
   }
+}
+
+/** The agents installed in `from`, now in `to` too: a snapshot carries what was installed. */
+function carried(agentIn: string[], from: string, to: string) {
+  const here = agentIn
+    .filter((each) => each.endsWith(`@${from}`))
+    .map((each) => `${each.slice(0, -from.length)}${to}`)
+  return [...agentIn, ...here]
 }

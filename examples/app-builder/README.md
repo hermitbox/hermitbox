@@ -70,18 +70,60 @@ writable by it (Railway mounts volumes as root: set `RAILWAY_RUN_UID=0` there). 
 from the [server preset](../../docs/hosting/index.md), not a managed container service such as
 Railway's, whose Hermitbox runs the process tier only.
 
+## Open it to anyone
+
+Hosted with Turnstile in place of the password, anyone can try it, so it holds what one server can
+afford. Each visitor proves they are a person once per new app; each app, with every sandbox and
+snapshot it made, is deleted after its lifetime; and its sandbox reaches only the hosts you list.
+Without a key the scripted agent builds the app, which costs nothing in model use. A visitor may
+paste their own Anthropic or OpenAI key: it stays in their browser tab, goes with each request to
+the agent's run in their sandbox, and is never saved or logged. An export is a bundle to download;
+nothing is pushed from the server.
+
+| Variable                                                            | What it does                                                                          |
+| ------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| `APP_BUILDER_TURNSTILE_SITE_KEY` and `APP_BUILDER_TURNSTILE_SECRET` | A Cloudflare Turnstile widget; with them and no password, it is open to anyone        |
+| `APP_BUILDER_LIFETIME_MINUTES`                                      | How long an app lives before it and its sandboxes and snapshots are deleted           |
+| `APP_BUILDER_MAX_PROJECTS`                                          | Apps alive at once, across everyone                                                   |
+| `APP_BUILDER_PER_IP`                                                | New apps and forks one address may make in an hour                                    |
+| `APP_BUILDER_CLIENT_IP_HEADER`                                      | The header a fronting proxy puts the visitor's address in, such as `cf-connecting-ip` |
+| `APP_BUILDER_UNITS`                                                 | Units each sandbox asks for (a unit is 512 MiB and a quarter of a core)               |
+| `APP_BUILDER_EGRESS`                                                | The only hosts a sandbox reaches, comma-separated                                     |
+| `APP_BUILDER_MIN_FREE_GB`                                           | Free disk to keep: below it, no new app is made                                       |
+| `APP_BUILDER_HOSTNAME`                                              | The address it listens on, such as `127.0.0.1` behind a tunnel                        |
+
+Give it a [project](../../docs/concepts/sandboxes.md#projects-and-keys) of its own as well, so
+Hermitbox itself caps what visitors' sandboxes can hold: `hermitbox project create --max-running 3
+--max-units-per-sandbox 4 --max-ttl 15m --key`.
+
+`host/` puts it on a server of its own the way we host it: Hermitbox's server preset for the
+sandboxes and their previews, the app builder on loopback as its own user, and a Cloudflare Tunnel
+that carries your address to it, so the server opens only 80 and 443 (the previews) and SSH. On
+the server, after `curl -fsSL https://hbx.sh | HERMITBOX_DOMAIN=<domain> sh` as root:
+
+1. Write `/etc/app-builder/app-builder.env` with `APP_BUILDER_PUBLIC_URL`, `APP_BUILDER_PORT`,
+   `HERMITBOX_API_URL`, `HERMITBOX_API_KEY` (the project's key) and the variables above.
+2. Create a locally configured tunnel and save its credentials as `/etc/app-builder/tunnel.json`
+   (`cloudflared tunnel create`), and point your host name's DNS at it
+   (`cloudflared tunnel route dns`).
+3. Run `examples/app-builder/host/deploy.sh` from a clone of this repository. It installs pinned
+   Bun and cloudflared, checking their digests, and starts `app-builder.service` and
+   `app-builder-tunnel.service`. Run it again after pulling to update.
+
 ## How it is put together
 
-| File                         | What it does                                                          |
-| ---------------------------- | --------------------------------------------------------------------- |
-| `serve.ts`                   | The page and its JSON and event-stream API                            |
-| `project.ts`                 | Apps: create, a turn, versions, restore, fork, sleep                  |
-| `agents.ts`                  | Choosing the agent, installing it, reading its output                 |
-| `inspect.ts`                 | Status, metrics and logs, database, reachability, export              |
-| `hosting.ts`                 | Where it listens, and the password it asks for when hosted            |
-| `Dockerfile`, `railway.json` | Its image as a service of its own, and that build on Railway          |
-| `sandbox/`                   | The scripted agent and the reachability tries, run inside the sandbox |
-| `public/`                    | The page                                                              |
+| File                         | What it does                                                           |
+| ---------------------------- | ---------------------------------------------------------------------- |
+| `serve.ts`                   | The page and its JSON and event-stream API                             |
+| `project.ts`                 | Apps: create, a turn, versions, restore, fork, sleep                   |
+| `agents.ts`                  | Choosing the agent, installing it, reading its output                  |
+| `inspect.ts`                 | Status, metrics and logs, database, reachability, export               |
+| `hosting.ts`                 | Where it listens, and the password it asks for when hosted             |
+| `public.ts`                  | The limits that open it to anyone: Turnstile, allowances, lifetime     |
+| `host/`                      | A server of its own: the deploy script, its units, the tunnel's config |
+| `Dockerfile`, `railway.json` | Its image as a service of its own, and that build on Railway           |
+| `sandbox/`                   | The scripted agent and the reachability tries, run inside the sandbox  |
+| `public/`                    | The page                                                               |
 
 `control/e2e/app-builder.e2e.test.ts` runs it in CI against a real deployment with the scripted
 agent: two people building at once, versions, a restore, a fork, the database, sleep and wake, the

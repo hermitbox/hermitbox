@@ -5,7 +5,8 @@
  * starts it with the Hermitbox the installer set up and the agent whose key is in the
  * environment (agents.ts). Not for building, history or inspection, which it hands to
  * project.ts and inspect.ts.
- * Parts (`./`): `agents.ts`, `project.ts`, `store.ts`, `inspect.ts`, `hosting.ts`, `public/` (the page),
+ * Parts (`./`): `agents.ts`, `project.ts`, `store.ts`, `inspect.ts`, `hosting.ts`, `public.ts`,
+ * `public/` (the page), `host/` (a server of its own),
  * `sandbox/` (the scripts that run inside a project's sandbox). */
 import { homedir } from 'node:os'
 import { join } from 'node:path'
@@ -22,6 +23,17 @@ import {
   status,
 } from './inspect.ts'
 import { Builder, type Event } from './project.ts'
+import {
+  Allowance,
+  clientAddress,
+  freeBytes,
+  limits,
+  verifyTurnstile,
+  visitorAgent,
+} from './public.ts'
+
+/** How often apps past their lifetime are looked for. */
+const SWEEP_MS = 30_000
 
 const PAGE = ['index.html', 'app.js', 'style.css']
 const TYPES: Record<string, string> = {
@@ -38,6 +50,8 @@ export type AppBuilderOptions = {
   port?: number
   idle?: Duration
   env?: Record<string, string | undefined>
+  /** Turnstile's check, replaceable in tests. */
+  verify?: typeof verifyTurnstile
 }
 
 function answer(value: unknown, status: number = StatusCodes.OK) {
@@ -104,7 +118,11 @@ function events(
 }
 
 export function startAppBuilder(options: AppBuilderOptions = {}) {
-  const place = hosting(options.env ?? process.env, options.port)
+  const env = options.env ?? process.env
+  const place = hosting(env, options.port)
+  const open = limits(env)
+  const verify = options.verify ?? verifyTurnstile
+  const allowance = open.perAddress ? new Allowance(open.perAddress) : undefined
   const chosen =
     options.agent === undefined
       ? chooseAgent(process.env)
@@ -126,10 +144,57 @@ export function startAppBuilder(options: AppBuilderOptions = {}) {
     options.idle ??
       (process.env.APP_BUILDER_IDLE as Duration | undefined) ??
       '5m',
+    {
+      units: open.units,
+      egress: open.egress,
+      lifetimeMinutes: open.lifetimeMinutes,
+    },
   )
+  const sweeping = open.lifetimeMinutes
+    ? setInterval(() => builder.sweep().catch(() => undefined), SWEEP_MS)
+    : undefined
+  /** A place for a new sandbox (an app or a fork), held until it is made, or the answer that
+   * refuses one the limits don't allow or a visitor Turnstile didn't pass. */
+  const admit = async (
+    address: string,
+    token: unknown,
+  ): Promise<{ place: string } | { refused: Response }> => {
+    const refuse = (message: string, status: number) => ({
+      refused: answer({ error: { message } }, status),
+    })
+    if (
+      open.turnstile &&
+      !(await verify(open.turnstile.secret, token, address))
+    )
+      return refuse(
+        'The check that you are a person failed; try again',
+        StatusCodes.FORBIDDEN,
+      )
+    // From here to the reservation nothing waits, so concurrent requests can't all pass the cap.
+    if (open.minFreeBytes && freeBytes(builder.store.path) < open.minFreeBytes)
+      return refuse(
+        'This server is short of disk; try again in a few minutes',
+        StatusCodes.SERVICE_UNAVAILABLE,
+      )
+    const place = builder.reserve(open.maxProjects)
+    if (!place)
+      return refuse(
+        `${open.maxProjects} apps are being built right now, the most this server takes; try again in a few minutes`,
+        StatusCodes.SERVICE_UNAVAILABLE,
+      )
+    if (allowance && !allowance.take(address)) {
+      builder.release(place)
+      return refuse(
+        `Each visitor makes at most ${open.perAddress} apps an hour`,
+        StatusCodes.TOO_MANY_REQUESTS,
+      )
+    }
+    return { place }
+  }
   const bundles = new Map<string, string>()
   let origin = ''
-  const route = async (request: Request, url: URL) => {
+  const route = async (request: Request, url: URL, socket?: string) => {
+    const address = clientAddress(request, open.clientIpHeader, socket)
     // Only this page may drive the builder: another site's page, or a name rebound to loopback,
     // is refused before anything runs.
     if (url.host !== new URL(origin).host)
@@ -157,26 +222,40 @@ export function startAppBuilder(options: AppBuilderOptions = {}) {
         },
       )
     }
-    if (collection === 'config') return answer({ agent: builder.agent })
+    if (collection === 'config')
+      return answer({
+        agent: builder.agent,
+        turnstile: open.turnstile?.siteKey,
+        visitorKeys: open.visitorKeys,
+        push: open.push,
+        lifetimeMinutes: open.lifetimeMinutes,
+        live: builder.live().length,
+        maxProjects: open.maxProjects,
+      })
     if (collection !== 'projects') return answer({}, StatusCodes.NOT_FOUND)
     const post = request.method === 'POST'
     if (!id) {
       if (!post) {
         const owner = url.searchParams.get('owner')
+        // Open to anyone, a visitor sees their own apps alone.
+        if (open.turnstile && !owner) return answer([])
         return answer(
           builder.store.all().filter((p) => !owner || p.owner === owner),
         )
       }
-      const { owner, name } = await body(request)
+      const { owner, name, turnstile } = await body(request)
       if (typeof owner !== 'string' || !owner.trim())
         return answer(
           { error: { message: 'Say who you are' } },
           StatusCodes.BAD_REQUEST,
         )
+      const admitted = await admit(address, turnstile)
+      if ('refused' in admitted) return admitted.refused
       return answer(
         await builder.create(
           owner.trim(),
           String(name || 'Untitled app').slice(0, 80),
+          admitted.place,
         ),
         StatusCodes.CREATED,
       )
@@ -186,10 +265,24 @@ export function startAppBuilder(options: AppBuilderOptions = {}) {
     if (verb === 'events')
       return events(builder, id, url.searchParams.has('logs'), request)
     if (verb === 'turns' && post) {
-      const { prompt } = await body(request)
+      const { prompt, key } = await body(request)
       if (typeof prompt !== 'string' || !prompt.trim())
         return answer(
           { error: { message: 'Say what to build' } },
+          StatusCodes.BAD_REQUEST,
+        )
+      const pasted = typeof key === 'string' ? key.trim() : ''
+      const visitor =
+        open.visitorKeys && pasted ? visitorAgent(pasted) : undefined
+      if (pasted && !visitor)
+        return answer(
+          {
+            error: {
+              message: open.visitorKeys
+                ? 'That key is neither an Anthropic nor an OpenAI key'
+                : 'This builder uses its own agent',
+            },
+          },
           StatusCodes.BAD_REQUEST,
         )
       if (builder.building(id))
@@ -198,17 +291,22 @@ export function startAppBuilder(options: AppBuilderOptions = {}) {
           StatusCodes.CONFLICT,
         )
       // The page follows the turn on its event stream; a failure is one of its events.
-      builder.turn(id, prompt.trim().slice(0, 4000)).catch(() => undefined)
+      builder
+        .turn(id, prompt.trim().slice(0, 4000), visitor)
+        .catch(() => undefined)
       return answer({ started: true }, StatusCodes.ACCEPTED)
     }
-    const { version, remote } = post ? await body(request) : {}
+    const { version, remote, turnstile } = post ? await body(request) : {}
     if (verb === 'restore' && post)
       return answer(await builder.restore(id, Number(version)))
-    if (verb === 'fork' && post)
+    if (verb === 'fork' && post) {
+      const admitted = await admit(address, turnstile)
+      if ('refused' in admitted) return admitted.refused
       return answer(
-        await builder.fork(id, Number(version)),
+        await builder.fork(id, Number(version), admitted.place),
         StatusCodes.CREATED,
       )
+    }
     if (verb === 'sleep' && post)
       return answer({ state: await builder.sleep(id) })
     if (verb === 'wake' && post) {
@@ -221,7 +319,11 @@ export function startAppBuilder(options: AppBuilderOptions = {}) {
       return answer(await reachability(await builder.awake(project)))
     if (verb === 'export' && post) {
       const refused =
-        typeof remote === 'string' && remote ? remoteRefusal(remote) : undefined
+        typeof remote === 'string' && remote
+          ? open.push
+            ? remoteRefusal(remote)
+            : 'This builder exports a bundle to download; it pushes nowhere'
+          : undefined
       if (refused)
         return answer({ error: { message: refused } }, StatusCodes.BAD_REQUEST)
       const done = await exportGit(
@@ -248,10 +350,22 @@ export function startAppBuilder(options: AppBuilderOptions = {}) {
     hostname: place.hostname,
     port: place.port,
     idleTimeout: 0,
-    fetch: (request) => route(request, new URL(request.url)).catch(failure),
+    fetch: (request, server) =>
+      route(
+        request,
+        new URL(request.url),
+        server.requestIP(request)?.address,
+      ).catch(failure),
   })
   origin = place.publicUrl?.href ?? server.url.href
-  return { builder, url: origin, stop: () => server.stop(true) }
+  return {
+    builder,
+    url: origin,
+    stop: () => {
+      clearInterval(sweeping)
+      return server.stop(true)
+    },
+  }
 }
 
 if (import.meta.main) {

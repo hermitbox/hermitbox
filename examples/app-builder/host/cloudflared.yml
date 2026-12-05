@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: Apache-2.0
+# deploy.sh fills in the tunnel, the public host name and the app builder's port.
+tunnel: "__TUNNEL__"
+credentials-file: /etc/app-builder/tunnel.json
+# The tunnel's connection to Cloudflare uses the hybrid post-quantum key exchange only.
+post-quantum: true
+no-autoupdate: true
+ingress:
+  - hostname: "__HOST__"
+    service: "http://127.0.0.1:__PORT__"
+    originRequest:
+      httpHostHeader: "__HOST__"
+  - service: http_status:404

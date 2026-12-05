@@ -7,7 +7,7 @@ import { dirname } from 'node:path'
 
 export class Store<T> {
   #records: Record<string, T>
-  constructor(private path: string) {
+  constructor(readonly path: string) {
     try {
       this.#records = JSON.parse(readFileSync(path, 'utf8'))
     } catch {
@@ -22,6 +22,13 @@ export class Store<T> {
   }
   put(id: string, record: T) {
     this.#records[id] = record
+    this.#write()
+  }
+  delete(id: string) {
+    delete this.#records[id]
+    this.#write()
+  }
+  #write() {
     mkdirSync(dirname(this.path), { recursive: true, mode: 0o700 })
     const temporary = `${this.path}.${process.pid}.tmp`
     writeFileSync(temporary, JSON.stringify(this.#records, null, 2), {
