@@ -210,7 +210,12 @@ function mib(bytes) {
 }
 
 async function save(config, pins) {
+  // The machine being saved; New machine waits until the save ends, and
+  // nothing below touches the page once another machine has replaced it.
+  const gen = generation
+  const current = () => gen === generation
   saveButton.disabled = true
+  freshButton.disabled = true
   $('share').hidden = true
   try {
     setStatus('Checking you are a person…')
@@ -234,6 +239,7 @@ async function save(config, pins) {
       body,
     })
     const answer = await response.json().catch(() => ({}))
+    if (!current()) return
     if (!response.ok) {
       throw new Error(answer.error ?? `the upload failed (${response.status})`)
     }
@@ -242,10 +248,13 @@ async function save(config, pins) {
     $('share').hidden = false
     setStatus(`Saved ${mib(body.byteLength)}. The machine keeps running.`, 'ok')
   } catch (error) {
-    setStatus(`Not saved: ${error.message}`, 'error')
+    if (current()) setStatus(`Not saved: ${error.message}`, 'error')
   } finally {
     $('turnstile').replaceChildren()
-    saveButton.disabled = !vm
+    if (current()) {
+      saveButton.disabled = !vm
+      freshButton.disabled = false
+    }
   }
 }
 
