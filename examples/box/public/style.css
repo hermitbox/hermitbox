@@ -1,0 +1,153 @@
+:root {
+  --navy: #0a1150;
+  --navy-2: #121a63;
+  --paper: #f3f2ed;
+  --red: #ff3b2f;
+  --red-deep: #e02a1b;
+  --muted: #b9bdd9;
+  --line: #2a3380;
+  color-scheme: dark;
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: var(--navy);
+  color: var(--paper);
+  font:
+    16px / 1.55 "Schibsted Grotesk",
+    system-ui,
+    sans-serif;
+}
+main {
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 32px 16px 64px;
+}
+a {
+  color: var(--paper);
+  text-decoration-color: var(--red);
+}
+.kicker {
+  font:
+    13px ui-monospace,
+    monospace;
+  color: var(--red);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  margin: 0;
+}
+h1 {
+  font-size: clamp(28px, 5vw, 44px);
+  line-height: 1.1;
+  margin: 8px 0 16px;
+  font-weight: 800;
+}
+h2 {
+  font-size: 20px;
+  margin: 0 0 8px;
+}
+.lede {
+  color: var(--muted);
+  max-width: 720px;
+}
+.panel {
+  border: 1px solid var(--line);
+  padding: 16px;
+  margin: 24px 0;
+  background: var(--navy-2);
+}
+button {
+  font:
+    600 15px "Schibsted Grotesk",
+    system-ui,
+    sans-serif;
+  background: var(--red);
+  color: #fff;
+  border: 0;
+  padding: 8px 14px;
+  cursor: pointer;
+}
+button:hover {
+  background: var(--red-deep);
+}
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+button.quiet {
+  background: transparent;
+  border: 1px solid var(--line);
+}
+.error {
+  color: var(--red);
+}
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin: 24px 0 8px;
+  font:
+    13px ui-monospace,
+    monospace;
+}
+.bar .spacer {
+  flex: 1;
+}
+.state {
+  padding: 2px 8px;
+  border: 1px solid var(--line);
+  text-transform: uppercase;
+}
+.state.awake {
+  background: #1f8a4c;
+  border-color: #1f8a4c;
+}
+.state.asleep {
+  background: #26306f;
+}
+.state.waking,
+.state.sleeping {
+  background: #b56b00;
+  border-color: #b56b00;
+}
+#facts {
+  color: var(--muted);
+}
+#terminal {
+  border: 1px solid var(--line);
+  background: #000;
+  padding: 4px;
+  height: 420px;
+}
+.hint {
+  color: var(--muted);
+  font-size: 14px;
+}
+code {
+  font:
+    13px ui-monospace,
+    monospace;
+  background: #000;
+  padding: 1px 4px;
+}
+#log {
+  font:
+    13px ui-monospace,
+    monospace;
+  color: var(--muted);
+  padding-left: 20px;
+  max-height: 220px;
+  overflow: auto;
+}
+#log li {
+  margin: 2px 0;
+}
+.how ul {
+  padding-left: 20px;
+}
+.agent button {
+  margin-left: 8px;
+}

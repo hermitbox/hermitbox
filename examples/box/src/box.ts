@@ -1,0 +1,268 @@
+/**
+ * One visitor's Linux machine: a Durable Object that runs unkernel.
+ *
+ * The machine's disk is rows in the object's SQLite database (disk.ts). When
+ * nobody has typed for a while, the kernel is snapshotted into the same
+ * database (snapshot.ts) and stopped; with no kernel and only hibernatable
+ * WebSockets left, Cloudflare can evict the object from memory, and an idle
+ * machine costs only its stored rows. The next keystroke wakes the object,
+ * which restores the snapshot and hands the key to the shell that was there.
+ *
+ * It is not a general sandbox host: the guest has no network, one CPU and a
+ * fixed memory and disk, and the whole machine is deleted when it expires.
+ */
+import { DurableObject } from 'cloudflare:workers'
+import { bundledBoot, createKernel, readKwsparse } from 'unkernel/web'
+// wrangler bundles a .wasm import as a compiled module; it does not follow package exports.
+import kernelModule from '../node_modules/unkernel/dist/unkernel.wasm'
+import { CHUNK, createDiskTables, SqlDisk, seedDisk } from './disk.ts'
+import type { Env } from './env.ts'
+import { limits } from './limits.ts'
+import { createSnapshotTables, loadSnapshot, saveSnapshot } from './snapshot.ts'
+
+type Kernel = Awaited<ReturnType<typeof createKernel>>
+type State = 'new' | 'asleep' | 'waking' | 'awake' | 'sleeping'
+
+/** Console output kept for a tab that connects later, in bytes. */
+const SCROLLBACK = 32 * 1024
+
+export class Box extends DurableObject<Env> {
+  #vm: Kernel | null = null
+  #state: State = 'new'
+  #busy: Promise<void> | null = null
+  #idle: ReturnType<typeof setTimeout> | undefined
+  #scrollback = new Uint8Array(0)
+  /** True once this instance has put the machine to sleep: a wake without it came after an eviction. */
+  #sleptHere = false
+
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env)
+    const sql = ctx.storage.sql
+    sql.exec('CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v)')
+    createDiskTables(sql)
+    createSnapshotTables(sql)
+    const saved = this.#meta('scrollback')
+    if (saved instanceof ArrayBuffer) this.#scrollback = new Uint8Array(saved)
+    if (this.#meta('snapshot') !== undefined) this.#state = 'asleep'
+  }
+
+  /** Makes the machine: its disk from the kernel's template, and its deadline. */
+  async create(expiresAt: number): Promise<void> {
+    if (this.#meta('expiresAt') !== undefined)
+      throw new Error('this box exists')
+    const template = bundledBoot(kernelModule).datadisk
+    if (template === undefined)
+      throw new Error('the kernel carries no data disk')
+    seedDisk(this.ctx.storage.sql, await readKwsparse(template))
+    this.#setMeta('expiresAt', expiresAt)
+    await this.ctx.storage.setAlarm(expiresAt)
+  }
+
+  async fetch(request: Request): Promise<Response> {
+    if (this.#meta('expiresAt') === undefined) {
+      return new Response('no such box', { status: 404 })
+    }
+    if (request.headers.get('Upgrade') !== 'websocket') {
+      return new Response('expected a WebSocket', { status: 426 })
+    }
+    const pair = new WebSocketPair()
+    const [client, server] = Object.values(pair)
+    this.ctx.acceptWebSocket(server)
+    server.send(this.#stateMessage())
+    if (this.#scrollback.length > 0) server.send(this.#scrollback)
+    if (this.#state === 'new') void this.#wake()
+    return new Response(null, { status: 101, webSocket: client })
+  }
+
+  async webSocketMessage(
+    ws: WebSocket,
+    message: string | ArrayBuffer,
+  ): Promise<void> {
+    if (typeof message !== 'string') {
+      if (message.byteLength > limits.inputBytes) return
+      await this.#wake()
+      this.#vm?.write(new Uint8Array(message))
+      this.#armIdle(limits.idleMs)
+      return
+    }
+    let command: { t?: string; cols?: number; rows?: number }
+    try {
+      command = JSON.parse(message)
+    } catch {
+      return
+    }
+    if (command.t === 'sleep') await this.#sleep()
+    else if (command.t === 'resize') {
+      const cols = Math.min(Math.max(Number(command.cols) | 0, 20), 300)
+      const rows = Math.min(Math.max(Number(command.rows) | 0, 5), 100)
+      this.#setMeta('size', `${cols}x${rows}`)
+      this.#vm?.resize(cols, rows)
+    } else if (command.t === 'state') ws.send(this.#stateMessage())
+  }
+
+  async webSocketClose(ws: WebSocket, code: number): Promise<void> {
+    ws.close(code === 1006 || code === 1005 ? 1000 : code, 'closed')
+    if (this.ctx.getWebSockets().length === 0) this.#armIdle(limits.unwatchedMs)
+  }
+
+  /** The deadline: the machine and everything it stored are deleted. */
+  async alarm(): Promise<void> {
+    clearTimeout(this.#idle)
+    const vm = this.#vm
+    this.#vm = null
+    if (vm) await vm.stop()
+    for (const ws of this.ctx.getWebSockets()) {
+      ws.send(JSON.stringify({ t: 'gone' }))
+      ws.close(4000, 'this box expired')
+    }
+    await this.ctx.storage.deleteAll()
+  }
+
+  #meta(key: string): unknown {
+    const row = this.ctx.storage.sql
+      .exec('SELECT v FROM meta WHERE k = ?', key)
+      .toArray()[0]
+    return row?.v
+  }
+
+  #setMeta(key: string, value: unknown): void {
+    this.ctx.storage.sql.exec(
+      'INSERT OR REPLACE INTO meta VALUES (?, ?)',
+      key,
+      value,
+    )
+  }
+
+  #disk(): SqlDisk {
+    return new SqlDisk(this.ctx.storage.sql, limits.diskBytes / CHUNK, 'box')
+  }
+
+  #stateMessage(extra: Record<string, unknown> = {}): string {
+    const disk = this.#disk()
+    return JSON.stringify({
+      t: 'state',
+      state: this.#state,
+      expiresAt: this.#meta('expiresAt'),
+      diskBytes: disk.used() * CHUNK,
+      diskQuota: limits.diskBytes,
+      memoryMiB: limits.memoryMiB,
+      snapshotBytes: this.#meta('snapshot') ?? 0,
+      ...extra,
+    })
+  }
+
+  #broadcast(message: string | Uint8Array): void {
+    for (const ws of this.ctx.getWebSockets()) {
+      try {
+        ws.send(message)
+      } catch {
+        // A socket that is closing; its close handler cleans up.
+      }
+    }
+  }
+
+  #keep(bytes: Uint8Array): void {
+    const joined = new Uint8Array(this.#scrollback.length + bytes.length)
+    joined.set(this.#scrollback)
+    joined.set(bytes, this.#scrollback.length)
+    this.#scrollback = joined.subarray(Math.max(0, joined.length - SCROLLBACK))
+  }
+
+  #armIdle(ms: number): void {
+    clearTimeout(this.#idle)
+    this.#idle = setTimeout(() => void this.#sleep(), ms)
+  }
+
+  /** Boots the machine, or restores it from its snapshot; one at a time. */
+  async #wake(): Promise<void> {
+    while (this.#busy) await this.#busy
+    if (this.#vm) return
+    const run = this.#doWake()
+    this.#busy = run
+    try {
+      await run
+    } finally {
+      this.#busy = null
+    }
+  }
+
+  async #doWake(): Promise<void> {
+    const evicted = this.#state === 'asleep' && !this.#sleptHere
+    this.#state = 'waking'
+    this.#broadcast(this.#stateMessage())
+    const disk = this.#disk()
+    const options = { kernel: kernelModule, jit: false, disks: [disk] }
+    const snapshot = loadSnapshot(this.ctx.storage.sql)
+    let vm: Kernel | null = null
+    let how = 'booted'
+    if (snapshot) {
+      try {
+        vm = await createKernel({ ...options, restore: snapshot })
+        how = 'restored'
+      } catch (error) {
+        console.warn('restore failed', String(error))
+        this.#keep(
+          new TextEncoder().encode(
+            `\r\n[restore failed: ${error}; booting]\r\n`,
+          ),
+        )
+      }
+    }
+    vm ??= await createKernel({
+      ...options,
+      memoryMiB: limits.memoryMiB,
+      // The bundled command line, quiet: the kernel's boot log stays off the terminal.
+      cmdline: 'console=hvc0 rdinit=/init quiet loglevel=3',
+    })
+    this.#vm = vm
+    vm.onOutput((bytes: Uint8Array) => {
+      this.#keep(bytes)
+      this.#broadcast(bytes)
+    })
+    void vm.exited.then(() => {
+      if (this.#vm !== vm) return
+      this.#vm = null
+      this.#state = 'new'
+      this.ctx.storage.sql.exec("DELETE FROM meta WHERE k = 'snapshot'")
+      this.#broadcast(this.#stateMessage({ note: 'the machine powered off' }))
+    })
+    const size = String(this.#meta('size') ?? '')
+    const [cols, rows] = size.split('x').map(Number)
+    if (cols && rows) vm.resize(cols, rows)
+    this.#state = 'awake'
+    this.#broadcast(this.#stateMessage({ how, evicted }))
+    this.#armIdle(limits.idleMs)
+  }
+
+  /** Snapshots the machine into SQLite and stops the kernel. */
+  async #sleep(): Promise<void> {
+    while (this.#busy) await this.#busy
+    const vm = this.#vm
+    if (!vm) return
+    clearTimeout(this.#idle)
+    const run = (async () => {
+      this.#state = 'sleeping'
+      this.#broadcast(this.#stateMessage())
+      const sql = this.ctx.storage.sql
+      let stored = 0
+      this.#vm = null
+      await vm.snapshot({
+        stop: true,
+        commit: (snapshot) => {
+          stored = saveSnapshot(sql, snapshot)
+        },
+      })
+      this.#setMeta('snapshot', stored)
+      this.#setMeta('scrollback', this.#scrollback)
+      this.#sleptHere = true
+      this.#state = 'asleep'
+      this.#broadcast(this.#stateMessage({ slept: true }))
+    })()
+    this.#busy = run
+    try {
+      await run
+    } finally {
+      this.#busy = null
+    }
+  }
+}
