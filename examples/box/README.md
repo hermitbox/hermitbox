@@ -82,13 +82,12 @@ kernel runs inside a Cloudflare Durable Object there, then deploy it to my own C
 account following its README.
 ```
 
-## What it costs
+## What a box holds while it sleeps
 
-A sleeping box is a few rows of SQLite storage: its disk (about 2 MB to
-start) and its snapshot (about 20 MB). An awake box is a Durable Object
-billed by wall-clock time at 128 MB while it runs; it sleeps after 30
-seconds without input, so a visitor who types for five minutes costs about
-40 GB-seconds. Boxes are deleted after 15 minutes, storage included.
+A sleeping box is only rows in SQLite: its disk (about 2 MB to start) and its
+snapshot (about 20 MB). Nothing of it is running. An awake box is a Durable
+Object in memory; it sleeps after 30 seconds without input, and every box is
+deleted after 15 minutes, its rows included.
 
 ## Files
 
