@@ -1,12 +1,12 @@
 #!/bin/sh
 # SPDX-License-Identifier: Apache-2.0
 # Makes the playground's host on Hetzner Cloud with the hcloud CLI: a firewall that admits TCP 80,
-# 443 and 22 alone, and the smallest shared x86 server, labelled, with host/cloud-init.yaml. Set
+# 443 and 22 alone, and a shared x86 server with 8 GB (room for several sandboxes), labelled, with host/cloud-init.yaml. Set
 # HCLOUD_TOKEN, and PLAY_SSH_KEY to the name of an SSH key already in the project. PLAY_TYPE and
 # PLAY_LOCATION overrule the server type and location.
 set -eu
 here=$(dirname "$0")
-type=${PLAY_TYPE:-cx22}
+type=${PLAY_TYPE:-cx33}
 location=${PLAY_LOCATION:-fsn1}
 
 hcloud firewall create --name hermitbox-play --label hermitbox= --label demo=play
