@@ -1,0 +1,104 @@
+# A Linux box that sleeps for free
+
+A real Linux kernel, running inside one Cloudflare Durable Object, reached
+from a terminal in your browser. When you stop typing, the machine is saved
+and the object leaves memory. When you press a key, it comes back where it
+was: the same shell, the same variables, the same files.
+
+Try it at [box.hermitbox.dev](https://box.hermitbox.dev).
+
+## The idea in plain words
+
+A sandbox that is always on costs money all the time, even when nobody uses
+it. Most sandboxes are idle most of the time. So the useful trick is a machine
+that sleeps when nobody is looking, costs (almost) nothing while it sleeps,
+and wakes fast enough that the person typing doesn't notice.
+
+Durable Objects already work that way. An object is a small program with its
+own SQLite database. Cloudflare keeps it in memory while it has work, and
+evicts it when it is idle; its database stays. A WebSocket can stay open while
+the object is evicted, and the next message on it starts the object again.
+
+This example puts a Linux machine in that shape:
+
+| The machine | Where it lives |
+| --- | --- |
+| The CPU and kernel | [unkernel](https://github.com/pithings/unkernel): Linux built for WebAssembly, with an aarch64 emulator for programs. It boots its base system (busybox and a shell). |
+| The disk | A block device whose 4 KiB blocks are rows in the object's SQLite database (`src/disk.ts`). Blocks never written take no rows. |
+| Sleep | After 30 seconds without a keystroke (5 with no tab open), the kernel's memory is snapshotted into the same database and the kernel stops (`src/snapshot.ts`). Nothing is left running, so Cloudflare can evict the object. |
+| Wake | Your next key arrives on the open WebSocket. Cloudflare starts the object, which reads the snapshot back and resumes the kernel; the key goes to the shell that was waiting for it (`src/box.ts`). |
+| The terminal | xterm.js in the page, joined to the object by that WebSocket. |
+
+The page shows each wake: how long it took from your key, whether the
+machine booted or was restored, and whether the object had really left memory.
+
+## Limits
+
+Each box has 48 MB of memory, 128 MB of disk, one CPU and no network, and is
+deleted 15 minutes after it is made (`src/limits.ts`). A box needs a
+Turnstile check, and one Durable Object (`src/gate.ts`) caps how many boxes
+are alive at once and how many one address may make in an hour.
+
+What is rough:
+
+- The guest sees a 4 GB file system on `/data` (the size of unkernel's disk
+  template), but only 128 MB of it can be written; past that, writes fail with
+  an I/O error rather than "disk full".
+- 48 MB, not 64: a Durable Object's isolate has 128 MB, and a wake holds the
+  guest's memory twice (the snapshot being read and the new kernel). A 64 MB
+  guest boots and sleeps, but its restore goes over the limit.
+- No JIT: Workers don't compile WebAssembly at run time, so guest programs run
+  on unkernel's interpreter. A shell is quick; CPU-heavy programs are slow.
+- No network in the guest. unkernel can take a network backend; this demo
+  doesn't give it one.
+- Changes outside `/data` live in the guest's memory: they survive sleep
+  (they are in the snapshot) but not a reboot.
+
+## Run it yourself
+
+You need [Bun](https://bun.sh) and a Cloudflare account on the Workers paid
+plan (Durable Objects with SQLite).
+
+```sh
+cd examples/box
+bun install
+cp .dev.vars.example .dev.vars   # Turnstile's test keys, which always pass
+bunx wrangler dev                # http://localhost:8787
+bun run check                    # types and tests
+```
+
+To deploy it to your account:
+
+1. Make a Turnstile widget for your hostname in the Cloudflare dashboard and
+   put its site key in `wrangler.toml` (`TURNSTILE_SITE_KEY`).
+2. `bunx wrangler deploy`
+3. `bunx wrangler secret put TURNSTILE_SECRET` with the widget's secret key.
+
+Or hand it to your agent:
+
+```text
+Read https://github.com/hermitbox/hermitbox/tree/main/examples/box and explain how a Linux
+kernel runs inside a Cloudflare Durable Object there, then deploy it to my own Cloudflare
+account following its README.
+```
+
+## What a box holds while it sleeps
+
+A sleeping box is only rows in SQLite: its disk (about 2 MB to start) and its
+snapshot (about 20 MB). Nothing of it is running. An awake box is a Durable
+Object in memory; it sleeps after 30 seconds without input, and every box is
+deleted after 15 minutes, its rows included.
+
+## Files
+
+- `src/worker.ts`: the page, making boxes, and passing each terminal to its box.
+- `src/box.ts`: the Durable Object that runs the kernel, sleeps and wakes it.
+- `src/disk.ts`: the SQLite block device.
+- `src/snapshot.ts`: storing a snapshot in SQLite rows.
+- `src/gate.ts`: the caps on boxes alive and per address.
+- `src/limits.ts`: every limit in one place.
+- `public/`: the page.
+
+unkernel is `MIT AND GPL-2.0-only`: its SDK is MIT, its Linux kernel GPL-2.0.
+This example runs the kernel unmodified, as published on npm; its source is
+the unkernel repository.

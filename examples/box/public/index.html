@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A Linux box that sleeps for free · Hermitbox</title>
+<meta name="description" content="A real Linux kernel in a Cloudflare Durable Object. Its disk is SQLite rows; it sleeps when you stop typing and wakes on the next key.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;600;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/css/xterm.css">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<main>
+  <header>
+    <p class="kicker">Hermitbox demo · box</p>
+    <h1>A Linux box that sleeps for free and wakes on a keystroke</h1>
+    <p class="lede">
+      This is a real Linux kernel, compiled to WebAssembly, running inside one Cloudflare Durable
+      Object. Its disk is rows in the object's SQLite database. Stop typing for 30 seconds and the
+      machine is snapshotted into the same database and stopped, so the object can leave memory and
+      costs nothing but storage. Press a key and it comes back where it was.
+    </p>
+  </header>
+
+  <section id="start" class="panel">
+    <p>Each visitor gets a box of their own: 48 MB of memory, 128 MB of disk, one CPU and no network.
+       It is deleted 15 minutes after it is made.</p>
+    <div id="turnstile"></div>
+    <button id="make" type="button" disabled>Make my box</button>
+    <p id="error" class="error" hidden></p>
+  </section>
+
+  <section id="machine" hidden>
+    <div class="bar">
+      <span id="state" class="state">connecting</span>
+      <span id="facts"></span>
+      <span id="clock"></span>
+      <span class="spacer"></span>
+      <button id="sleep" type="button">Sleep now</button>
+      <button id="share" type="button">Copy link</button>
+    </div>
+    <div id="terminal"></div>
+    <p class="hint">Try: <code>echo hello &gt; /data/note</code>, then <b>Sleep now</b>, then a key.
+      Open the copied link in another tab: both see the same machine.</p>
+    <ol id="log"></ol>
+  </section>
+
+  <section class="panel how">
+    <h2>How it works</h2>
+    <ul>
+      <li><b>The kernel</b> is <a href="https://github.com/pithings/unkernel">unkernel</a>: Linux 7.3
+        built for WebAssembly, with an aarch64 CPU emulator for user programs. Here it boots its base
+        system: busybox and a shell.</li>
+      <li><b>The disk</b> is a block device whose 4 KiB blocks are rows in the Durable Object's
+        SQLite database. Blocks never written take no space.</li>
+      <li><b>Sleep</b> is a snapshot of the guest's memory, stored in the same database (zero pages
+        skipped), and then the kernel stops. The terminal's WebSocket is a hibernatable one, so it
+        stays open while the object is evicted.</li>
+      <li><b>Wake</b> is the next message on that WebSocket: Cloudflare starts the object again, it
+        reads the snapshot back and resumes the kernel, and your key reaches the same shell.</li>
+    </ul>
+    <p>The source and how to run it on your own account:
+      <a href="https://github.com/hermitbox/hermitbox/tree/main/examples/box">examples/box</a>.</p>
+    <p class="agent">Hand it to your agent:
+      <button id="prompt" type="button">Copy prompt</button></p>
+  </section>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/lib/xterm.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.10.0/lib/addon-fit.js"></script>
+<script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit" async defer></script>
+<script src="/app.js" type="module"></script>
+</body>
+</html>

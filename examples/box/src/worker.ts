@@ -1,0 +1,81 @@
+/**
+ * The Worker in front of the demo: it serves the page, makes machines after a
+ * Turnstile check and the gate's limits, and passes each terminal's WebSocket
+ * to its machine's Durable Object. Everything else is in box.ts.
+ */
+import type { Env } from './env.ts'
+import { limits } from './limits.ts'
+
+export { Box } from './box.ts'
+export { Gate } from './gate.ts'
+
+const ID = /^[0-9a-f]{32}$/
+const SITEVERIFY = 'https://challenges.cloudflare.com/turnstile/v0/siteverify'
+
+function json(body: unknown, status = 200): Response {
+  return Response.json(body, {
+    status,
+    headers: { 'Cache-Control': 'no-store' },
+  })
+}
+
+async function verifyTurnstile(
+  env: Env,
+  token: string,
+  address: string,
+): Promise<boolean> {
+  const form = new FormData()
+  form.append('secret', env.TURNSTILE_SECRET)
+  form.append('response', token)
+  form.append('remoteip', address)
+  const answer = await fetch(SITEVERIFY, { method: 'POST', body: form })
+  const outcome = (await answer.json()) as { success?: boolean }
+  return outcome.success === true
+}
+
+async function makeBox(request: Request, env: Env): Promise<Response> {
+  const body = (await request.json().catch(() => ({}))) as { token?: unknown }
+  const address = request.headers.get('CF-Connecting-IP') ?? 'unknown'
+  if (
+    typeof body.token !== 'string' ||
+    !(await verifyTurnstile(env, body.token, address))
+  ) {
+    return json(
+      {
+        error: 'The check that you are a person failed. Reload and try again.',
+      },
+      403,
+    )
+  }
+  const id = [...crypto.getRandomValues(new Uint8Array(16))]
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('')
+  const now = Date.now()
+  const gate = env.GATE.get(env.GATE.idFromName('gate'))
+  const admission = await gate.admit(id, address, now)
+  if (!admission.ok) return json({ error: admission.reason }, 429)
+  const expiresAt = now + limits.lifetimeMs
+  await env.BOX.get(env.BOX.idFromName(id)).create(expiresAt)
+  return json({ id, expiresAt })
+}
+
+export default {
+  async fetch(request: Request, env: Env): Promise<Response> {
+    const url = new URL(request.url)
+    if (url.pathname === '/api/config') {
+      return json({ siteKey: env.TURNSTILE_SITE_KEY, limits })
+    }
+    if (url.pathname === '/api/boxes' && request.method === 'POST') {
+      return makeBox(request, env)
+    }
+    const match = url.pathname.match(/^\/api\/boxes\/([^/]+)\/terminal$/)
+    if (match) {
+      const id = match[1]
+      if (!ID.test(id)) return json({ error: 'no such box' }, 404)
+      return env.BOX.get(env.BOX.idFromName(id)).fetch(request)
+    }
+    if (url.pathname.startsWith('/api/'))
+      return json({ error: 'not found' }, 404)
+    return env.ASSETS.fetch(request)
+  },
+} satisfies ExportedHandler<Env>

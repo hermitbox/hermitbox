@@ -1,0 +1,20 @@
+{
+  "name": "hermitbox-example-box",
+  "private": true,
+  "type": "module",
+  "license": "Apache-2.0",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "check": "tsc -p . && bun test test"
+  },
+  "dependencies": {
+    "unkernel": "0.3.0-261202-b033dc7"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "5.20261127.1",
+    "@types/bun": "1.4.5",
+    "typescript": "6.0.3",
+    "wrangler": "4.169.0"
+  }
+}
