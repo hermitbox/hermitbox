@@ -15,6 +15,7 @@ import { node } from './node.ts'
 import { interruptProgress } from './progress.ts'
 import { project } from './project.ts'
 import { run, sandbox } from './sandbox.ts'
+import { tableLines } from './table.ts'
 import { up } from './up.ts'
 import { upgrade } from './upgrade.ts'
 
@@ -23,6 +24,13 @@ if (process.argv[2] === '--version') {
   for (const line of logo(styleFor(process.stdout))) console.log(line)
   console.log(`hermitbox ${HERMITBOX_VERSION}`)
   process.exit(0)
+}
+/** What a command's list holds, for the table's count. */
+const LIST_NOUNS: Record<string, string> = {
+  sandbox: 'sandboxes',
+  node: 'nodes',
+  key: 'keys',
+  project: 'projects',
 }
 const help = helpFor(process.argv.slice(2))
 if (help !== undefined) {
@@ -79,7 +87,14 @@ try {
                                           `Unknown command: ${group}. Run 'hermitbox --help' for the commands.`,
                                         )
                                       })()
-  if (result !== undefined) console.log(JSON.stringify(result, null, 2))
+  if (result !== undefined) {
+    // A list reads as a table at a terminal; anywhere else it stays the JSON scripts parse.
+    const style = styleFor(process.stdout)
+    const table = style.live
+      ? tableLines(result, style, LIST_NOUNS[group ?? ''])
+      : undefined
+    console.log(table ? table.join('\n') : JSON.stringify(result, null, 2))
+  }
 } catch (error) {
   interruptProgress()
   const message = error instanceof Error ? error.message : 'Command failed'
