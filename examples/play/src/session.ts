@@ -50,11 +50,18 @@ type Terminal = {
 
 const SAVED = 'session'
 
+/** What the page sees of a session: ids, states and the expiry, never a key or a token. */
+type SessionView = {
+  expiresAt: number | null
+  boxes: { id: string; state: Box['state']; forkOf: string | null }[]
+}
+
 export class PlaySession {
   readonly #api: HermitboxApi
   readonly #limits: Limits
   readonly #terminals = new Map<string, Terminal>()
   #saved?: Saved
+  #starting?: Promise<SessionView & { ms: number }>
   constructor(
     private state: ObjectState,
     private env: Env,
@@ -74,7 +81,7 @@ export class PlaySession {
     await this.state.storage.put(SAVED, saved)
   }
 
-  #view() {
+  #view(): SessionView {
     const saved = this.#saved
     return {
       expiresAt: saved?.expiresAt ?? null,
@@ -148,28 +155,34 @@ export class PlaySession {
     )
   }
 
-  /** Makes a sandbox under a fresh lease, releasing the lease if the make fails. */
-  async #made(
-    session: string,
-    fresh: boolean,
-    make: () => Promise<{ value: SandboxView; ms: number }>,
-  ) {
+  /** Runs `work` under a fresh lease, admitted before anything else happens and released if
+   * `work` fails, so a refusal changes nothing. */
+  async #leased<T>(session: string, fresh: boolean, work: () => Promise<T>) {
     const lease = crypto.randomUUID()
     await this.#admit(lease, session, fresh)
     try {
-      return { lease, ...(await make()) }
+      return { lease, ...(await work()) }
     } catch (error) {
       await this.#release(lease)
       throw error
     }
   }
 
-  async start(session: string, address: string) {
-    if (this.#saved?.boxes.length) return { ...this.#view(), ms: 0 }
+  /** A session's first sandbox. Concurrent starts (two tabs) share the one being made. */
+  start(session: string, address: string) {
+    if (this.#saved?.boxes.length)
+      return Promise.resolve({ ...this.#view(), ms: 0 })
+    this.#starting ??= this.#start(session, address).finally(() => {
+      this.#starting = undefined
+    })
+    return this.#starting
+  }
+
+  async #start(session: string, address: string) {
     const expiresAt = Date.now() + this.#limits.lifetimeS * SECOND_MS
     await this.#save({ address, expiresAt, boxes: [] })
     await this.state.storage.setAlarm(expiresAt)
-    const made = await this.#made(session, true, () =>
+    const made = await this.#leased(session, true, () =>
       this.#api.make({
         ...this.#spec(),
         image: (this.env.PLAY_IMAGE as string | undefined) ?? DEFAULT_IMAGE,
@@ -220,28 +233,31 @@ export class PlaySession {
     return { ...this.#view(), snapshot: taken.value.id, ms: taken.ms }
   }
 
+  /** A snapshot, then a sandbox from it. The fork's lease is admitted first: a session or a
+   * host at its cap refuses before the snapshot restarts the original. */
   async fork(session: string, id: string) {
     const box = this.#box(id)
-    const taken = await this.#api.snapshot(id)
-    box.snapshots.push(taken.value.id)
-    await this.#save(this.#saved as Saved)
-    this.#dropAgent(id)
-    const made = await this.#made(session, false, () =>
-      this.#api.fork(taken.value.id, this.#spec()),
-    )
+    const made = await this.#leased(session, false, async () => {
+      const taken = await this.#api.snapshot(id)
+      box.snapshots.push(taken.value.id)
+      await this.#save(this.#saved as Saved)
+      this.#dropAgent(id)
+      const forked = await this.#api.fork(taken.value.id, this.#spec())
+      return { taken, forked }
+    })
     ;(this.#saved as Saved).boxes.push({
-      id: made.value.id,
+      id: made.forked.value.id,
       lease: made.lease,
-      state: made.value.state,
+      state: made.forked.value.state,
       forkOf: id,
       snapshots: [],
     })
     await this.#save(this.#saved as Saved)
     return {
       ...this.#view(),
-      fork: made.value.id,
-      snapshotMs: taken.ms,
-      ms: made.ms,
+      fork: made.forked.value.id,
+      snapshotMs: made.taken.ms,
+      ms: made.forked.ms,
     }
   }
 
