@@ -17,7 +17,7 @@ In Template Composer add one image service:
 | Field | Value |
 | --- | --- |
 | Name | `hermitbox` |
-| Image | `ghcr.io/hermitbox/hermitbox:0.3.1` |
+| Image | `ghcr.io/hermitbox/hermitbox:0.3.2` |
 | Replicas | 1 |
 | Volume mount | `/var/lib/hermitbox` |
 | Public networking | Generate domain, target port `8080` |
