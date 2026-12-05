@@ -2,7 +2,7 @@
 # fly launch assigns the globally unique app name; keep one machine and its volume together.
 primary_region = "ams"
 [build]
-  image = "ghcr.io/hermitbox/hermitbox:0.3.0"
+  image = "ghcr.io/hermitbox/hermitbox:0.3.1"
 [env]
   PORT = "8080"
   HERMITBOX_HOSTING_PLATFORM = "fly"
