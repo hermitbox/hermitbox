@@ -894,6 +894,7 @@ jobs:
     runs-on: ubuntu-24.04
     environment: release
     permissions:
+      actions: write
       contents: read
       id-token: write
     env:
@@ -961,15 +962,24 @@ jobs:
             echo "Unexpected crates.io status $status for hermitbox $version." >&2
             exit 1
           fi
+      # crates.io's trusted publishing refuses a token to a workflow_run run, the trigger every
+      # release starts from, so that run hands crates.io to a dispatch of this workflow for the same
+      # commit, which finds npm and PyPI done and publishes the crate.
+      - name: Hand crates.io to a dispatched run
+        if: steps.crates-status.outputs.published != 'true' && github.event_name != 'workflow_dispatch'
+        run: |
+          gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/release.yml/dispatches" \
+            -f ref=main -f "inputs[sha]=$SHA"
+          echo "crates.io gets hermitbox $version from a dispatched run of this workflow." >> "$GITHUB_STEP_SUMMARY"
       - name: Rust from rust-toolchain.toml
-        if: steps.crates-status.outputs.published != 'true'
+        if: steps.crates-status.outputs.published != 'true' && github.event_name == 'workflow_dispatch'
         run: rustup toolchain install
       - name: Authenticate to crates.io
         id: crates-auth
-        if: steps.crates-status.outputs.published != 'true'
+        if: steps.crates-status.outputs.published != 'true' && github.event_name == 'workflow_dispatch'
         uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
       - name: Publish to crates.io
-        if: steps.crates-status.outputs.published != 'true'
+        if: steps.crates-status.outputs.published != 'true' && github.event_name == 'workflow_dispatch'
         env:
           CARGO_REGISTRY_TOKEN: ${{ steps.crates-auth.outputs.token }}
         run: cargo publish --locked --manifest-path sdk/rust/Cargo.toml
