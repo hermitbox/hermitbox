@@ -484,6 +484,9 @@ jobs:
             docker cp "$id:/usr/local/lib/hermitbox/agentos/$f" "$RUNNER_TEMP/agentos-assets/$f"
           done
           tar -C "$RUNNER_TEMP/agentos-assets" -czf dist/agentos-assets-linux-x64.tar.gz .
+          # The server preset installs the whole distribution for its wasm tier (cli/src/up-agentos.ts).
+          docker cp "$id:/usr/local/lib/hermitbox/agentos" "$RUNNER_TEMP/agentos"
+          tar -C "$RUNNER_TEMP/agentos" -czf dist/agentos.tar.gz .
           docker rm "$id" > /dev/null
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:

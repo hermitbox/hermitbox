@@ -15,7 +15,10 @@ export const RELEASE_FILES = [
   'hermitbox-edge',
   'hermitbox-control-assets.tar.gz',
 ] as const
-export const OPTIONAL_RELEASE_FILES = ['vm-bundle.json'] as const
+/** The whole agentOS distribution the wasm tier runs, as release.yml packs it from the release
+ * image; only x86_64 has one, so other machines' manifests leave it out. */
+export const AGENTOS_ASSET = 'agentos.tar.gz'
+export const OPTIONAL_RELEASE_FILES = ['vm-bundle.json', AGENTOS_ASSET] as const
 /** The manifest's row for the release image's multi-architecture index: the hex of its sha256
  * digest, which names an image in the registry rather than a file in the release. */
 export const RELEASE_IMAGE_ENTRY = 'hermitbox-image.index'

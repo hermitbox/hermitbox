@@ -75,12 +75,14 @@ async function tarPass(
 /** Check every entry of the archive, then extract it. Each pass inflates the archive once:
  * the listing gives each entry's type and name together, so nothing is extracted from an archive
  * with a link, a special file, an absolute path or a `..` component. */
-async function unpackArchive(archive: string, unpacked: string) {
+export async function unpackArchive(
+  archive: string,
+  unpacked: string,
+  what = 'Host bundle',
+  [title, finished] = ['Unpacking the host bundle', 'Unpacked the host bundle'],
+) {
   const size = statSync(archive).size
-  const step = streamProgress().step(
-    'Unpacking the host bundle',
-    'Unpacked the host bundle',
-  )
+  const step = streamProgress().step(title, finished)
   try {
     const advance = (pass: number, detail: string) => (bytes: number) =>
       step.advance((pass + bytes / size) / 2, detail)
@@ -92,11 +94,11 @@ async function unpackArchive(archive: string, unpacked: string) {
     const entries = listing.stdout.trimEnd().split('\n')
     if (listing.status)
       throw new Error(
-        `Host bundle could not be listed: ${listing.stderr.trim() || `tar exited ${listing.status}`}`,
+        `${what} could not be listed: ${listing.stderr.trim() || `tar exited ${listing.status}`}`,
       )
     if (entries.some((entry) => !LISTED.test(entry)))
       throw new Error(
-        'Host bundle permits only ordinary files and directories; links and special modes are refused',
+        `${what} permits only ordinary files and directories; links and special modes are refused`,
       )
     if (
       entries.some((entry) => {
@@ -104,7 +106,7 @@ async function unpackArchive(archive: string, unpacked: string) {
         return name.startsWith('/') || name.split('/').includes('..')
       })
     )
-      throw new Error('Host bundle contains an unsafe archive path')
+      throw new Error(`${what} contains an unsafe archive path`)
     const extract = await tarPass(
       archive,
       ['--no-same-owner', '-x', '-C', unpacked],
@@ -112,7 +114,7 @@ async function unpackArchive(archive: string, unpacked: string) {
     )
     if (extract.status)
       throw new Error(
-        `Host bundle extraction failed: ${extract.stderr.trim() || `tar exited ${extract.status}`}`,
+        `${what} extraction failed: ${extract.stderr.trim() || `tar exited ${extract.status}`}`,
       )
     step.done(`${entries.length} entries, ${formatBytes(size)}`)
   } catch (error) {
