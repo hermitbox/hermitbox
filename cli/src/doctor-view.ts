@@ -21,6 +21,19 @@ const LOOK: Record<string, [string, Tone]> = {
 }
 const look = (state: string): [string, Tone] => LOOK[state] ?? ['?', 'muted']
 
+/** A probe's evidence in plain words: an operating system's error for a path that is not there
+ * says the host has no such path. */
+export function plainEvidence(text: string) {
+  return text
+    .replaceAll(
+      ': No such file or directory (os error 2)',
+      ': not on this host',
+    )
+    .replaceAll(
+      ': Permission denied (os error 13)',
+      ': this account may not use it',
+    )
+}
 /** The first line of `text`, cut to `width` columns. */
 function oneLine(text: string, width: number) {
   const first = [...(text.split('\n')[0] ?? '')]
@@ -93,7 +106,7 @@ function offGroup(style: Style, members: [string, Measured][]) {
   ]
   if (first[1].evidence)
     lines.push(
-      `${indent}    ${paint(style, 'muted', oneLine(first[1].evidence, room))}`,
+      `${indent}    ${paint(style, 'muted', oneLine(plainEvidence(first[1].evidence), room))}`,
     )
   for (const [index, text] of wrap(first[1].action, room - 2).entries())
     lines.push(
@@ -159,6 +172,7 @@ export function doctorLines(probe: HostProbe, style: Style) {
   }
   lines.push(
     '',
+    `${indent}${paint(style, 'muted', 'Make what this account can:')} hermitbox doctor --fix`,
     `${indent}${paint(style, 'muted', 'Every measurement in full:')} hermitbox doctor --verbose${paint(style, 'muted', ', or --json for scripts')}`,
     '',
   )
