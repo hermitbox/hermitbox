@@ -98,13 +98,18 @@ Turnstile test keys that always pass) and run `bun run dev`.
 | `PLAY_RUNS_PER_HOUR`   | 10            | Run-button runs one address may make per window                          |
 | `PLAY_WINDOW_MS`       | one hour      | That window                                                              |
 | `PLAY_LIFETIME_S`      | 900           | A session's life; never more than 900                                    |
-| `PLAY_CPU_MILLIS`      | 500           | CPU per sandbox, in thousandths of a core                                |
+| `PLAY_CPU_MILLIS`      | 250           | CPU per sandbox, in thousandths of a core                                |
 | `PLAY_MEMORY_MB`       | 256           | Memory per sandbox                                                       |
 | `PLAY_PIDS`            | 128           | Processes per sandbox                                                    |
 | `PLAY_IMAGE`           | `alpine:3.22` | The image each sandbox runs; the server preset's allowlist must admit it |
 
 ## Limits worth knowing
 
+- Hermitbox reserves memory for a sandbox in units of 512 MB and 250 ms of CPU, as many as its
+  largest resource asks for; the defaults here are one unit each. On a 4 GB server, the server
+  preset's own services leave room for about one, so a playground that should hold a sandbox and
+  its fork for a few visitors at once wants 8 GB. Set `PLAY_CONCURRENT` to what the host holds. A
+  host that is full answers `no_room`, and the page says to try again in a minute.
 - A sandbox's own disk is bounded by the host's free-disk floor, not by a per-sandbox quota; the
   cap on sandboxes at once and their fifteen-minute life keep the total small.
 - A snapshot of a running sandbox restarts it, so its shell starts again; the terminal reopens on

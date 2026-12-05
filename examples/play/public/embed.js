@@ -10,6 +10,12 @@ const output = document.getElementById('output')
 let code
 let token
 
+const REFUSALS = {
+  full: 'Every playground sandbox is in use. Try again in a minute.',
+  no_room: 'The playground host is full right now. Try again in a minute.',
+  rate_limited: 'This address has used its runs for now. Try again later.',
+}
+
 function tellParent(message) {
   window.parent.postMessage(message, '*')
 }
@@ -32,7 +38,12 @@ async function run() {
       body: JSON.stringify({ code, token }),
     })
     const result = await response.json()
-    if (!response.ok) throw new Error(result.error?.message ?? 'The run failed')
+    if (!response.ok)
+      throw new Error(
+        REFUSALS[result.error?.code] ??
+          result.error?.message ??
+          'The run failed',
+      )
     output.textContent = result.stdout + result.stderr || '(it printed nothing)'
     output.hidden = false
     const { makeMs, runMs, deleteMs } = result.timings
