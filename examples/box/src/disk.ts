@@ -139,7 +139,31 @@ export class SqlDisk {
 
   writeZeroes(off: number, len: number): void {
     this.#touch()
-    this.#writeRange(off, new Uint8Array(len))
+    if (off + len > this.size)
+      throw new Error('zeroes past the end of the disk')
+    // Whole chunks lose their rows; only the partial edges are written, so the
+    // memory used doesn't grow with the range (a guest may zero gigabytes).
+    const first = Math.ceil(off / CHUNK)
+    const end = Math.floor((off + len) / CHUNK)
+    if (first >= end) {
+      this.#writeRange(off, new Uint8Array(len))
+      return
+    }
+    if (off < first * CHUNK) {
+      this.#writeRange(off, new Uint8Array(first * CHUNK - off))
+    }
+    const gone = this.#sql
+      .exec(
+        'SELECT count(*) AS n FROM blocks WHERE i >= ? AND i < ?',
+        first,
+        end,
+      )
+      .toArray()[0]
+    this.#sql.exec('DELETE FROM blocks WHERE i >= ? AND i < ?', first, end)
+    this.#used -= Number(gone?.n ?? 0)
+    if (off + len > end * CHUNK) {
+      this.#writeRange(end * CHUNK, new Uint8Array(off + len - end * CHUNK))
+    }
   }
 
   get flushSeq(): number {

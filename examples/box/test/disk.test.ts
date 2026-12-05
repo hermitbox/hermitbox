@@ -82,4 +82,20 @@ describe('SqlDisk', () => {
       sealed.gen + 1,
     )
   })
+
+  test('zeroing a large range drops whole rows and keeps the edges right', () => {
+    const { disk: d } = disk()
+    const ones = new Uint8Array(6 * CHUNK).fill(1)
+    d.write(0, [ones])
+    expect(d.used()).toBe(6)
+    d.discard(CHUNK + 100, 3 * CHUNK)
+    expect(read(d, CHUNK, 100).every((b) => b === 1)).toBe(true)
+    expect(read(d, CHUNK + 100, 3 * CHUNK).every((b) => b === 0)).toBe(true)
+    expect(read(d, 4 * CHUNK + 100, CHUNK - 100).every((b) => b === 1)).toBe(
+      true,
+    )
+    expect(d.used()).toBe(4)
+    d.writeZeroes(0, d.size)
+    expect(d.used()).toBe(0)
+  })
 })
