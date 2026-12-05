@@ -38,7 +38,9 @@ if ! /usr/local/bin/cloudflared --version 2>/dev/null | grep -q " $cloudflared_v
 fi
 id app-builder >/dev/null 2>&1 ||
   useradd --system --home-dir /var/lib/app-builder --shell /usr/sbin/nologin app-builder
-chown root:app-builder "$etc/app-builder.env" "$etc/tunnel.json"
+# The services run as app-builder: they read their settings, and nothing else here can be written.
+chown root:app-builder "$etc" "$etc/app-builder.env" "$etc/tunnel.json"
+chmod 750 "$etc"
 chmod 640 "$etc/app-builder.env" "$etc/tunnel.json"
 (cd "$src" && /usr/local/bin/bun install --frozen-lockfile --filter hermitbox-example-app-builder)
 
@@ -48,6 +50,8 @@ port=$(sed -n 's/^APP_BUILDER_PORT=//p' "$etc/app-builder.env")
 tunnel=$(sed -n 's/.*"TunnelID" *: *"\([^"]*\)".*/\1/p' "$etc/tunnel.json")
 sed -e "s#__TUNNEL__#$tunnel#" -e "s#__HOST__#$host#" -e "s#__PORT__#${port:-3210}#" \
   "$here/cloudflared.yml" > "$etc/cloudflared.yml"
+chown root:app-builder "$etc/cloudflared.yml"
+chmod 640 "$etc/cloudflared.yml"
 sed -e "s#__SRC__#$src#" "$here/app-builder.service" > /etc/systemd/system/app-builder.service
 install -m 644 "$here/app-builder-tunnel.service" /etc/systemd/system/app-builder-tunnel.service
 systemctl daemon-reload

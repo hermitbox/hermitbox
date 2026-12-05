@@ -12,7 +12,10 @@ EnvironmentFile=/etc/app-builder/app-builder.env
 Environment=APP_BUILDER_STATE=/var/lib/app-builder/projects.json HOME=/var/lib/app-builder
 StateDirectory=app-builder
 StateDirectoryMode=0700
-WorkingDirectory=__SRC__
+# The checkout may sit in a directory only root can enter: it is mounted read-only where the
+# service's user can reach it.
+BindReadOnlyPaths=__SRC__:/run/app-builder-src
+WorkingDirectory=/run/app-builder-src
 # Loopback whatever the environment file says: only the tunnel reaches it, so only Cloudflare sets
 # the visitor's address header.
 ExecStart=/usr/bin/env APP_BUILDER_HOSTNAME=127.0.0.1 /usr/local/bin/bun examples/app-builder/serve.ts
