@@ -52,6 +52,10 @@ else
       sdk/typescript/README.md | sdk/python/README.md | sdk/rust/README.md | docs/upstream/*)
         all_docs=false
         reach workspaces acceptance ;;
+      # The design system's terminal colours and logo, compiled into the CLI (cli/src/brand.ts).
+      site/public/design-system/tokens.css | site/src/agent.ts)
+        all_docs=false
+        reach workspaces acceptance hosts ;;
       # Static docs site tools and content config (read by acceptance's site-callers.ts).
       site/src/content.config.ts | site/tools/* | site/check.ts)
         all_docs=false
