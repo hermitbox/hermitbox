@@ -320,6 +320,20 @@ export class Box extends DurableObject<object> {
         // snapshot, so a failed save leaves it running: keep using it.
         sql.exec("DELETE FROM meta WHERE k = 'snapshot'")
         dropSnapshot(sql)
+        // #vm is null here, so count this run's time explicitly.
+        const spent = Number(this.#meta('awakeMs') ?? 0)
+        if (spent + Date.now() - this.#awakeSince >= limits.awakeMs) {
+          // Out of awake time: no retry; the kernel stops without a snapshot.
+          this.#account()
+          await vm.stop()
+          this.#state = 'new'
+          this.#broadcast(
+            this.#stateMessage({
+              note: `The box could not sleep (${error}) and is out of awake time; it stopped.`,
+            }),
+          )
+          return
+        }
         this.#vm = vm
         this.#state = 'awake'
         this.#broadcast(
