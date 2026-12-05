@@ -12,7 +12,10 @@ import {
   symlinkSync,
 } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { RELEASE_MACHINES } from '../../control/src/bundle-release.ts'
+import {
+  HOST_MACHINE,
+  RELEASE_MACHINES,
+} from '../../control/src/bundle-release.ts'
 import { MINUTE_MS, SECOND_MS } from '../../control/src/durations.ts'
 import { HERMITBOX_VERSION } from '../../control/src/generated/release.ts'
 import {
@@ -26,6 +29,7 @@ import { ensureBucket } from '../../control/src/store-bootstrap.ts'
 import { capabilitySummary, hostProbe } from '../../deploy/host-probe.ts'
 import nodeSchema from '../../openapi/node-writes.openapi.json'
 import { installClientConfig } from './client-config.ts'
+import { streamProgress } from './progress.ts'
 import { flags } from './sandbox.ts'
 import { apiTlsReady, configureApiTls } from './up-acme.ts'
 import { managedApiTls, pebbleOptions, serverDomain } from './up-acme-config.ts'
@@ -53,7 +57,7 @@ import {
   reconcileNamespaceProfile,
 } from './up-namespaces.ts'
 import { UP_FLAGS } from './up-preset.ts'
-import { printSummary } from './up-summary.ts'
+import { announce, printSummary } from './up-summary.ts'
 import { container, nodeUnits, service } from './up-units.ts'
 
 const flag = flags(UP_FLAGS)
@@ -155,7 +159,23 @@ async function installServerAssets(assets: string) {
     [dirname(nodeSchema['x-hermitbox-agent'].defaultBinary), 0o755],
   ] as const)
     prepareDirectory(path, mode)
+  // apt can take minutes on a fresh host: a person watches it as a step, never a still screen.
+  const missing = [
+    !Bun.which('docker') && 'Docker',
+    !Bun.which('nft') && 'nftables',
+  ]
+    .filter(Boolean)
+    .join(' and ')
+  const host = streamProgress().step(
+    missing ? `Installing ${missing}` : 'Configuring Docker',
+    missing ? `Installed ${missing}` : 'Configured Docker',
+  )
   await configureHostRuntime(runInstallCommand)
+  host.done()
+  const installing = streamProgress().step(
+    'Installing Hermitbox',
+    'Installed Hermitbox',
+  )
   if (Bun.spawnSync(['id', '-u', 'hermitbox']).exitCode !== 0)
     await runInstallCommand([
       'useradd',
@@ -274,6 +294,7 @@ async function installServerAssets(assets: string) {
     writeChanged('/opt/hermitbox/.assets.sha256', hash, 0o644)
     changed.add('hermitbox-control')
   }
+  installing.done(`${HERMITBOX_VERSION} for ${HOST_MACHINE}`)
   return {
     changed,
     hasVmDescriptor: existsSync(join(assets, 'vm-bundle.json')),
@@ -323,15 +344,25 @@ export async function up(args: string[]) {
   if (!plan.root)
     throw new Error('The server installer requires root; run sudo hermitbox up')
   if (image) return upImage(args, domain, runInstallCommand)
+  announce('server')
+  const checking = streamProgress().step(
+    'Checking this host',
+    'Checked this host',
+  )
   const apiTls = managedApiTls(domain, saved)
   const pebble = apiTls ? pebbleOptions() : undefined
   checkHostRuntime()
+  checking.done()
   // Version probes execute from a private directory on the server binary filesystem (tmp may be noexec).
   prepareDirectory('/opt/hermitbox', 0o755)
   const { changed, hasVmDescriptor } = await withServerRelease(
     flag.value(args, '--from-dir'),
     '/opt/hermitbox',
     installServerAssets,
+  )
+  const starting = streamProgress().step(
+    'Starting Hermitbox',
+    'Started Hermitbox',
   )
   if (apiTls && (await configureApiTls(domain, pebble, runInstallCommand)))
     changed.add(API_TLS_UNIT)
@@ -477,6 +508,7 @@ export async function up(args: string[]) {
       () => apiTlsReady(domain, pebble?.root),
       `HTTPS for ${domain}; check its public DNS and TCP 443 and the ${API_TLS_UNIT} journal`,
     )
+  starting.done('as systemd services')
   const report = {
     version: HERMITBOX_VERSION,
     domain,
