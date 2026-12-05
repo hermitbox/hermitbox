@@ -41,7 +41,13 @@ export async function installAgentos(assets: string, target: string) {
     writeChanged(join(next, STAMP), digest, 0o644)
     // The node never sees half of one distribution and half of another.
     if (existsSync(target)) renameSync(target, old)
-    renameSync(next, target)
+    try {
+      renameSync(next, target)
+    } catch (error) {
+      // The installed distribution goes back rather than being lost with `old`.
+      if (existsSync(old)) renameSync(old, target)
+      throw error
+    }
   } finally {
     rmSync(next, { recursive: true, force: true })
     rmSync(old, { recursive: true, force: true })

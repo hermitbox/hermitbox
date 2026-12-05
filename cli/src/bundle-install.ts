@@ -68,7 +68,12 @@ async function tarPass(
     new Response(child.stderr).text(),
     child.exited,
   ])
-  if (failure)
+  // tar stops reading at the archive's end marker and closes its input, which aborts the rest of
+  // the stream (the gzip trailer, record padding); that is no failure when tar itself succeeded.
+  const aborted =
+    failure?.name === 'AbortError' ||
+    (failure as NodeJS.ErrnoException | undefined)?.code === 'ABORT_ERR'
+  if (failure && !(aborted && status === 0))
     throw new Error(`Host bundle could not be read: ${failure.message}`)
   return { stdout, stderr, status }
 }
