@@ -9,8 +9,10 @@ import { Hermitbox, type MakeRequest } from 'hermitbox'
 import { seconds } from '../../sdk/typescript/src/duration.ts'
 import { SDK_DEFAULTS } from '../../sdk/typescript/src/generated/defaults.ts'
 import { Transport } from '../../sdk/typescript/src/transport.ts'
+import { paint, styleFor } from './brand.ts'
 import { readClientConfig } from './client-config.ts'
 import { diagnosticFetch } from './http-diagnostics.ts'
+import { quietProgress, stepDuration, streamProgress } from './progress.ts'
 import { copy, terminal } from './sandbox-data.ts'
 import { type FIELD_VERBS, field } from './sandbox-field.ts'
 
@@ -396,11 +398,17 @@ export async function run(args: string[]) {
   if (split < 0 || split === args.length - 1)
     throw new Error('Usage: hermitbox run [options] -- <command...>')
   const client = publicClient()
+  // Scripts read the command's own output and nothing else, so the step shows on a terminal only.
+  const starting = (
+    styleFor(process.stderr).live ? streamProgress() : quietProgress
+  ).step('Starting a sandbox', 'Started a sandbox')
   const made = await client.sandbox({
     ...makeRequest(args.slice(0, split)),
     idempotencyKey: crypto.randomUUID(),
     entrypoint: [...SDK_DEFAULTS.entrypoint],
   })
+  starting.done(made.id)
+  const started = performance.now()
   try {
     const timeout = runFlag.value(args.slice(0, split), '--timeout')
     const code = await execCommand(client, made.id, args.slice(split + 1), {
@@ -421,7 +429,18 @@ export async function run(args: string[]) {
       if (output && kept) writeFileSync(output, `${kept.id}\n`, { mode: 0o600 })
     }
     process.exitCode = code
+    runFooter(code, performance.now() - started)
   } finally {
     await made.delete()
   }
+}
+/** After the command's own output, on a terminal: how it exited and how long it took. */
+function runFooter(code: number, ms: number) {
+  const style = styleFor(process.stderr)
+  if (!style.live) return
+  const [mark, tone] =
+    code === 0 ? ['✓', 'ok' as const] : ['✗', 'error' as const]
+  process.stderr.write(
+    `  ${paint(style, tone, `${mark} exit ${code}`)}${paint(style, 'muted', `  ${stepDuration(ms)}`)}\n`,
+  )
 }
