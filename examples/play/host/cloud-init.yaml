@@ -1,0 +1,15 @@
+#cloud-config
+# SPDX-License-Identifier: Apache-2.0
+# The playground's Hermitbox host: a fresh Debian or Ubuntu server that installs Hermitbox with
+# the one-line installer, server preset, for the API hostname set below. Hetzner's own firewall
+# (host/hetzner.sh) admits TCP 80, 443 and SSH alone; SSH takes keys only.
+write_files:
+  - path: /etc/ssh/sshd_config.d/10-keys-only.conf
+    content: |
+      PasswordAuthentication no
+      KbdInteractiveAuthentication no
+      PermitRootLogin prohibit-password
+runcmd:
+  - systemctl reload ssh || systemctl reload sshd
+  # Replace the domain with the API hostname whose A record points at this server.
+  - curl -fsSL https://hbx.sh | HERMITBOX_DOMAIN=play-api.example.com sh

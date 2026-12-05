@@ -1,0 +1,55 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+:root {
+  --bg: #fafaf8;
+  --fg: #1c1c1a;
+  --muted: #62625c;
+  --accent: #2f5d50;
+  color-scheme: light dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #151514;
+    --fg: #ecece6;
+    --muted: #a3a39b;
+    --accent: #7fb8a6;
+  }
+}
+
+body {
+  margin: 0;
+  padding: 10px 12px;
+  background: var(--bg);
+  color: var(--fg);
+  font:
+    14px / 1.5 system-ui,
+    sans-serif;
+}
+
+#status,
+#footer {
+  margin: 4px 0;
+  color: var(--muted);
+}
+
+#footer {
+  font-size: 12px;
+}
+
+#output {
+  margin: 6px 0;
+  padding: 8px 10px;
+  max-height: 360px;
+  overflow: auto;
+  border-radius: 4px;
+  background: #000;
+  color: #e6e6e6;
+  font:
+    13px / 1.45 ui-monospace,
+    monospace;
+  white-space: pre-wrap;
+}
+
+a {
+  color: var(--accent);
+}

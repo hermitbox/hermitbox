@@ -1,0 +1,35 @@
+# SPDX-License-Identifier: Apache-2.0
+# The playground's Worker. Secrets, set with `wrangler secret put`: HERMITBOX_API_KEY and
+# TURNSTILE_SECRET. The limits' variables (PLAY_CONCURRENT and the rest, in src/limits.ts) are
+# optional; without them the defaults there apply.
+name = "hermitbox-play"
+main = "src/worker.ts"
+compatibility_date = "2025-11-01"
+compatibility_flags = ["nodejs_compat"]
+
+# The hosted playground: play.hermitbox.dev, on a Hetzner host whose API answers at its address
+# through sslip.io. Change both, and the site key above, for your own.
+routes = [
+  { pattern = "play.hermitbox.dev", custom_domain = true },
+]
+
+[assets]
+directory = "public"
+binding = "ASSETS"
+run_worker_first = ["/api/*"]
+
+[vars]
+HERMITBOX_API_URL = "https://2-31-211-159.sslip.io"
+TURNSTILE_SITE_KEY = "0x4AAAAAAGhrYm8vZqFtGH1V"
+
+[[durable_objects.bindings]]
+name = "SESSIONS"
+class_name = "PlaySession"
+
+[[durable_objects.bindings]]
+name = "CAPACITY"
+class_name = "Capacity"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["PlaySession", "Capacity"]

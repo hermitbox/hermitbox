@@ -1,0 +1,118 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+# The playground
+
+A web page that gives each visitor a real Hermitbox sandbox with its terminal in the page, and
+buttons for what Hermitbox does with sandboxes, each showing how long it took:
+
+- **Sleep.** The sandbox stops using CPU and keeps its files (and, where the host can, its
+  memory and processes).
+- **Wake on the next keystroke.** Type into a sleeping sandbox: the first key wakes it, and the
+  log says how long the wake took.
+- **Snapshot.** A copy of the sandbox, to make new sandboxes from.
+- **Fork.** A snapshot, then a second sandbox made from it, opened beside the first with its own
+  terminal. Change a file in one and the other keeps its own.
+- **Delete.** The sandbox is gone.
+
+## How it works
+
+```
+browser ──HTTPS/WebSocket──▶ Cloudflare Worker ──▶ one Durable Object per visitor ──HTTPS/WebSocket──▶ Hermitbox host
+                                     │                         │
+                                     └── Turnstile             └── one Durable Object for the global limits
+```
+
+- **The Worker** (`src/worker.ts`) serves the page from `public/`, gives each visitor a session
+  named by a cookie, and checks Turnstile before the session makes its first sandbox.
+- **A visitor's session** (`src/session.ts`) is a Durable Object. It holds the ids of the
+  visitor's sandboxes, calls Hermitbox's public API for each button, and carries the terminal:
+  the page's socket on one side, the sandbox's agent socket on the other. When a keystroke
+  arrives for a sleeping sandbox it wakes it first, then opens the terminal, then forwards the
+  key. An alarm deletes everything the session made when its lifetime ends.
+- **The limits** (`src/capacity.ts`, `src/limits.ts`) are one Durable Object every session asks
+  before it makes a sandbox: a cap on sandboxes running at once, a cap per visitor (the original
+  and one fork), and a cap on how many sessions one address may start in an hour.
+- **The Hermitbox key** is a secret of the Worker. The page sees sandbox ids, states and times,
+  never the key or an agent token.
+
+Each sandbox is made with `network: 'none'` (no internet at all), CPU, memory and process limits
+that it `require`s (a host that can't enforce them refuses instead of making a weaker sandbox),
+and a `ttl` that ends with the session, so Hermitbox deletes it even if the Worker never does.
+The session's lifetime is fifteen minutes at most; a variable can shorten it, never lengthen it.
+
+## A Run button for any page
+
+The same Worker serves `run.js`, a script any web page can add to turn a code block into a Run
+button:
+
+```html
+<script src="https://play.hermitbox.dev/run.js" defer></script>
+
+<pre data-hermitbox-run><code>echo hello | tr a-z A-Z</code></pre>
+```
+
+Only blocks marked `data-hermitbox-run` get a button. A click opens a small frame from the
+playground below the block (`public/embed.html`). The frame asks Turnstile, sends the block's
+text to `/api/run`, and shows what it printed with the time each step took. `src/run.ts` makes
+one throwaway sandbox for the run (no network, the same limits, a `ttl` of a minute and a half),
+runs the text with `sh -c` for at most twenty seconds, deletes the sandbox and releases its lease.
+Runs share the global cap with sessions and have their own per-address allowance
+(`PLAY_RUNS_PER_HOUR`, 10 by default). The embedding page learns only the frame's height and when
+the run is done; it never talks to Hermitbox.
+
+## Run it yourself
+
+You need a Linux server with a public address and a hostname whose DNS A record points at it,
+and a Cloudflare account.
+
+1. Install Hermitbox on the server, as root, with the server preset:
+
+   ```sh
+   curl -fsSL https://hbx.sh | sudo HERMITBOX_DOMAIN=play-api.example.com sh
+   ```
+
+   It prints the API URL and a key. Allow inbound TCP 80 and 443 (and SSH). `host/` has the same
+   setup for Hetzner Cloud: `host/hetzner.sh` makes a firewall that admits only 22, 80 and 443
+   and a small server with `host/cloud-init.yaml`, which turns off SSH passwords and runs the
+   installer.
+
+2. Make a Turnstile widget for your playground's hostname in the Cloudflare dashboard.
+
+3. From this directory, after `bun install` at the repository's root, set the Worker's
+   configuration and deploy it:
+
+   ```sh
+   # wrangler.toml: HERMITBOX_API_URL and TURNSTILE_SITE_KEY under [vars]
+   bunx wrangler@4.160.0 secret put HERMITBOX_API_KEY
+   bunx wrangler@4.160.0 secret put TURNSTILE_SECRET
+   bun run deploy
+   ```
+
+To try it on your own machine, put the same four values in `.dev.vars` (Cloudflare publishes
+Turnstile test keys that always pass) and run `bun run dev`.
+
+| Variable               | Default       | What it limits                                                           |
+| ---------------------- | ------------- | ------------------------------------------------------------------------ |
+| `PLAY_CONCURRENT`      | 4             | Sandboxes running at once, every visitor together                        |
+| `PLAY_PER_SESSION`     | 2             | Sandboxes one visitor holds: the original and a fork                     |
+| `PLAY_STARTS_PER_HOUR` | 3             | Sessions one address may start per window                                |
+| `PLAY_RUNS_PER_HOUR`   | 10            | Run-button runs one address may make per window                          |
+| `PLAY_WINDOW_MS`       | one hour      | That window                                                              |
+| `PLAY_LIFETIME_S`      | 900           | A session's life; never more than 900                                    |
+| `PLAY_CPU_MILLIS`      | 250           | CPU per sandbox, in thousandths of a core                                |
+| `PLAY_MEMORY_MB`       | 256           | Memory per sandbox                                                       |
+| `PLAY_PIDS`            | 128           | Processes per sandbox                                                    |
+| `PLAY_IMAGE`           | `alpine:3.22` | The image each sandbox runs; the server preset's allowlist must admit it |
+
+## Limits worth knowing
+
+- Hermitbox reserves memory for a sandbox in units of 512 MB and 250 ms of CPU, as many as its
+  largest resource asks for; the defaults here are one unit each. On a 4 GB server, the server
+  preset's own services leave room for about one, so a playground that should hold a sandbox and
+  its fork for a few visitors at once wants 8 GB. Set `PLAY_CONCURRENT` to what the host holds. A
+  host that is full answers `no_room`, and the page says to try again in a minute.
+- A sandbox's own disk is bounded by the host's free-disk floor, not by a per-sandbox quota; the
+  cap on sandboxes at once and their fifteen-minute life keep the total small.
+- A snapshot of a running sandbox restarts it, so its shell starts again; the terminal reopens on
+  the next key.
+- The tests in `test/` cover the limits, the terminal's frames, the Turnstile check and the
+  origin and cookie rules. Run them with `bun test examples/play/test` from the repository's root.

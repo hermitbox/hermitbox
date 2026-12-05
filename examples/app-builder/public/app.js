@@ -4,7 +4,13 @@
  * talks only to serve.ts. */
 const $ = (id) => document.getElementById(id)
 const json = { 'content-type': 'application/json' }
-const state = { project: undefined, events: undefined, tab: 'metrics' }
+const state = {
+  project: undefined,
+  events: undefined,
+  tab: 'metrics',
+  config: {},
+  check: undefined,
+}
 
 async function call(path, body) {
   const response = await fetch(
@@ -24,12 +30,57 @@ function element(tag, text, attributes = {}) {
     node.setAttribute(name, value)
   return node
 }
+/** Open to anyone, a name alone could be someone else's: it carries a tag this browser keeps. */
 function owner() {
-  return $('owner').value.trim()
+  const name = $('owner').value.trim()
+  if (!name || !state.config.turnstile) return name
+  let tag = localStorage.getItem('owner-tag')
+  if (!tag) {
+    tag = crypto.randomUUID().slice(0, 8)
+    localStorage.setItem('owner-tag', tag)
+  }
+  return `${name} #${tag}`
+}
+
+/** Turnstile's widget, when the server asks for it: each new sandbox spends one token. */
+function turnstile(siteKey) {
+  const script = element('script', undefined, {
+    src: 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit',
+    async: '',
+  })
+  script.onload = () => {
+    $('check').hidden = false
+    state.check = window.turnstile.render('#check', {
+      sitekey: siteKey,
+      size: 'flexible',
+      callback: (token) => {
+        state.token = token
+      },
+      'expired-callback': () => {
+        state.token = undefined
+      },
+    })
+  }
+  document.head.append(script)
+}
+/** The token for one new sandbox, waiting for the widget if it is still checking, after which the
+ * widget asks again. */
+async function spend() {
+  if (state.check === undefined) return undefined
+  for (let tries = 0; !state.token && tries < 60; tries++)
+    await new Promise((done) => setTimeout(done, 500))
+  const token = state.token
+  state.token = undefined
+  window.turnstile.reset(state.check)
+  return token
 }
 
 async function refreshProjects() {
-  const all = await call('/api/projects')
+  const all = await call(
+    state.config.turnstile
+      ? `/api/projects?owner=${encodeURIComponent(owner())}`
+      : '/api/projects',
+  )
   const mine = all.filter((project) => project.owner === owner())
   $('projects').replaceChildren(
     ...mine.map((project) => {
@@ -42,9 +93,12 @@ async function refreshProjects() {
       return item
     }),
   )
+  if (state.config.turnstile)
+    state.config.live = (await call('/api/config')).live
   const owners = new Set(all.map((project) => project.owner))
-  $('everyone').textContent =
-    `${all.length} apps by ${owners.size} ${owners.size === 1 ? 'person' : 'people'}`
+  $('everyone').textContent = state.config.turnstile
+    ? `${state.config.live ?? 0} of ${state.config.maxProjects ?? '?'} apps building now`
+    : `${all.length} apps by ${owners.size} ${owners.size === 1 ? 'person' : 'people'}`
 }
 
 function frame(project, label) {
@@ -102,6 +156,7 @@ function showVersions(project) {
       fork.onclick = async () => {
         const made = await act(`/api/projects/${project.id}/fork`, {
           version: version.n,
+          turnstile: await spend(),
         })
         if (made) await open(made.id)
       }
@@ -312,7 +367,11 @@ $('new').onclick = async () => {
   $('new').disabled = true
   $('new').textContent = 'Making a sandbox…'
   try {
-    const project = await call('/api/projects', { owner: owner(), name })
+    const project = await call('/api/projects', {
+      owner: owner(),
+      name,
+      turnstile: await spend(),
+    })
     await open(project.id)
   } catch (error) {
     alert(error.message)
@@ -326,8 +385,10 @@ $('prompt').onsubmit = async (event) => {
   const request = $('request').value.trim()
   if (!request || !state.project) return
   $('send').disabled = true
+  const key = $('key').value.trim()
   await call(`/api/projects/${state.project.id}/turns`, {
     prompt: request,
+    ...(key ? { key } : {}),
   }).catch((error) => step({ kind: 'done', text: error.message, failed: true }))
   $('request').value = ''
 }
@@ -349,10 +410,26 @@ $('do-export').onclick = async () => {
     $('exported').textContent = error.message
   }
 }
-call('/api/config').then((config) => {
+async function configure() {
+  const config = await call('/api/config')
+  state.config = config
   $('agent').textContent = `agent: ${config.agent}`
-})
-refreshProjects()
+  if (config.turnstile) turnstile(config.turnstile)
+  if (config.visitorKeys) {
+    $('own-key').hidden = false
+    // The key lives in this tab alone and leaves with it.
+    $('key').value = sessionStorage.getItem('key') ?? ''
+    $('key').onchange = () =>
+      sessionStorage.setItem('key', $('key').value.trim())
+  }
+  if (!config.push) $('remote').hidden = true
+  if (config.lifetimeMinutes) {
+    $('limits').hidden = false
+    $('limits').textContent =
+      `Each app and its sandbox are deleted ${config.lifetimeMinutes} minutes after they are made.`
+  }
+}
+configure().then(refreshProjects)
 setInterval(async () => {
   if (state.project) showStatus(await call(`/api/projects/${state.project.id}`))
 }, 5000)

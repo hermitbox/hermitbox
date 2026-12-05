@@ -51,3 +51,16 @@ test('hosted, every request needs the password', () => {
   )
   expect(refuseUnsigned(signed(PASSWORD), PASSWORD)).toBeUndefined()
 })
+
+test('open to anyone, Turnstile stands where the password would', () => {
+  const place = hosting({
+    APP_BUILDER_PUBLIC_URL: 'https://builder.example',
+    APP_BUILDER_TURNSTILE_SITE_KEY: 'site',
+    APP_BUILDER_HOSTNAME: '127.0.0.1',
+  })
+  expect(place.password).toBeUndefined()
+  expect(place.hostname).toBe('127.0.0.1')
+  expect(refuseUnsigned(new Request('http://builder/'), place.password)).toBe(
+    undefined,
+  )
+})

@@ -22,9 +22,12 @@
     "edge/**/*.ts",
     "integrations/**/*.ts",
     "infra/**/*.ts",
-    "examples/app-builder/**/*.ts"
+    "examples/app-builder/**/*.ts",
+    "examples/linux/**/*.ts",
+    "examples/play/**/*.ts"
   ],
   "exclude": [
-    "node_modules"
+    "node_modules",
+    "examples/linux/test/browser.ts"
   ]
 }
