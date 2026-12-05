@@ -6,6 +6,7 @@ import { HERMITBOX_VERSION } from '../../control/src/generated/release.ts'
 import tokens from '../../site/public/design-system/tokens.css' with {
   type: 'text',
 }
+import crab from '../src/ascii-crab.txt' with { type: 'text' }
 import { logo, paint, palette, styleFor } from '../src/brand.ts'
 import { announce, summaryLines } from '../src/up-summary.ts'
 
@@ -18,8 +19,12 @@ test('colour and art need a terminal, a TERM that is not dumb and no NO_COLOR', 
     live: true,
     color: 'truecolor',
     width: 120,
+    tty: true,
+    unicode: false,
   })
-  expect(styleFor(tty, { TERM: 'xterm' }).color).toBe('256')
+  expect(styleFor(tty, { ...env, LANG: 'C.UTF-8' }).unicode).toBe(true)
+  expect(styleFor(tty, { TERM: 'xterm-256color' }).color).toBe('256')
+  expect(styleFor(tty, { TERM: 'xterm' }).color).toBe('16')
   expect(styleFor(tty, { ...env, NO_COLOR: '1' })).toMatchObject({
     live: true,
     color: 'none',
@@ -76,9 +81,54 @@ test('the banner goes to a terminal only', () => {
     if (previous === undefined) delete process.env.NO_COLOR
     else process.env.NO_COLOR = previous
   }
+  // Without colour, a terminal gets the plain ASCII crab and the release under it.
   expect(written.join('')).toBe(
-    `\n  Hermitbox ${HERMITBOX_VERSION} · user preset · x86_64\n\n`,
+    `\n${crab.replace('|   __', `|   __${' '.repeat(3)}hermitbox`)}\n  ${HERMITBOX_VERSION} · user preset · x86_64\n\n`,
   )
+})
+
+test('the ASCII crab is the design system art, unchanged', () => {
+  expect(new Bun.CryptoHasher('sha256').update(crab).digest('hex')).toBe(
+    '772fb0100fb252f02744e2ef5982e553f9712ab0373b6c3f62836f9326b8ad3b',
+  )
+})
+
+test('the pixel logo needs 256 colours and UTF-8; any other terminal gets the crab', () => {
+  const tty = { isTTY: true, columns: 100 }
+  const pixel = logo(
+    styleFor(tty, { TERM: 'xterm-256color', LANG: 'en_US.UTF-8' }),
+  )
+  expect(pixel.join('')).toContain('▀')
+  for (const env of [
+    { TERM: 'xterm', LANG: 'en_US.UTF-8' },
+    { TERM: 'xterm-256color', COLORTERM: 'truecolor', LANG: 'C' },
+  ]) {
+    const art = logo(styleFor(tty, env))
+    expect(art).toHaveLength(5)
+    expect(art.join('')).toContain('\x1b[')
+    expect(art.join('')).not.toContain('▀')
+    expect(plain(art.join('\n'))).toContain('(####)|==(  >')
+  }
+  // 16 colours: the box in kraft's nearest basic colour, the claw in purple's.
+  const basic = logo(styleFor(tty, { TERM: 'xterm', LANG: 'C.UTF-8' }))
+  const codes = [...basic.join('').matchAll(/\[(\d+)m/g)].map(([, code]) =>
+    Number(code),
+  )
+  expect(codes.every((code) => code === 0 || code === 1 || code >= 30)).toBe(
+    true,
+  )
+  expect(new Set(codes.filter((code) => code >= 30)).size).toBe(3)
+  expect(basic.join('')).not.toContain('38;')
+  for (const env of [
+    { TERM: 'xterm-256color', NO_COLOR: '1', LANG: 'C.UTF-8' },
+    { TERM: 'dumb', LANG: 'C.UTF-8' },
+  ]) {
+    const art = logo(styleFor(tty, env))
+    expect(art.join('\n')).toBe(
+      crab.trimEnd().replace('|   __', `|   __${' '.repeat(3)}hermitbox`),
+    )
+  }
+  expect(logo(styleFor({ isTTY: false }, { TERM: 'xterm' }))).toEqual([])
 })
 
 test('the summary names what runs, what is off with what turns it on, and the next command', () => {
