@@ -2,9 +2,12 @@
  * The demo's limits, in one place: what one machine may use, how long it
  * lives, and how many the whole demo runs at once.
  */
-const SECOND = 1000
-const MINUTE = 60 * SECOND
-const HOUR = 60 * MINUTE
+import {
+  HOUR_MS as HOUR,
+  MINUTE_MS as MINUTE,
+  SECOND_MS as SECOND,
+} from '../../../control/src/durations.ts'
+
 const MIB = 1024 * 1024
 
 export const limits = {
