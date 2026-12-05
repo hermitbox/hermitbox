@@ -21,6 +21,8 @@ const MEMORY_MIB = 512
 const CPUS = 1
 /** How long the shell waits, in the guest's time, for a restored page to take it over. */
 const DETACH_MS = 10 * 60 * 1000
+/** The most an encoded snapshot of this guest can take: its memory, plus room for the header. */
+const MAX_SNAPSHOT_BYTES = (MEMORY_MIB + 16) * 1024 * 1024
 const DISTRO = new URL('/vendor/alpine.erofs', location.origin).href
 const LINK = /^\/m\/([a-z0-9]{26})\/?$/
 const BROWSERS =
@@ -174,9 +176,33 @@ async function compress(bytes) {
   return new Uint8Array(await new Response(stream).arrayBuffer())
 }
 
-async function decompress(stream) {
-  const plain = stream.pipeThrough(new DecompressionStream('gzip'))
-  return new Uint8Array(await new Response(plain).arrayBuffer())
+/**
+ * Decompresses a snapshot, refusing one that grows past `limit` bytes before
+ * it is all in memory: a snapshot is never larger than the guest's memory.
+ */
+async function decompress(stream, limit) {
+  const reader = stream.pipeThrough(new DecompressionStream('gzip')).getReader()
+  const chunks = []
+  let total = 0
+  for (;;) {
+    const { value, done } = await reader.read()
+    if (done) break
+    total += value.length
+    if (total > limit) {
+      await reader.cancel()
+      throw new Error(
+        'this snapshot is larger than any machine this page makes',
+      )
+    }
+    chunks.push(value)
+  }
+  const bytes = new Uint8Array(total)
+  let at = 0
+  for (const chunk of chunks) {
+    bytes.set(chunk, at)
+    at += chunk.length
+  }
+  return bytes
 }
 
 function mib(bytes) {
@@ -239,7 +265,7 @@ async function loadLinked(id, pins) {
       'this machine was saved by an older version of the page, which this one cannot resume',
     )
   }
-  return decodeSnapshot(await decompress(response.body))
+  return decodeSnapshot(await decompress(response.body, MAX_SNAPSHOT_BYTES))
 }
 
 function copy(button, text) {

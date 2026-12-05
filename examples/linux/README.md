@@ -66,8 +66,9 @@ pass; snapshots go to a local R2 bucket that wrangler keeps under `.wrangler/`.
 `scripts/vendor.ts` downloads every file at the version `vendor.json` pins and checks its digest
 first. To host it on your own Cloudflare account, create an R2 bucket and a Turnstile widget, put
 their names in `wrangler.toml`, set the widget's secret with `wrangler secret put
-TURNSTILE_SECRET`, add a lifecycle rule that deletes objects under `m/` after 7 days, and
-`wrangler deploy`.
+TURNSTILE_SECRET`, add a lifecycle rule that deletes objects under `m/` after 7 days, put the
+kernel's source copy in the bucket with `bun examples/linux/scripts/source.ts --upload` (the page
+links it, as GPL-2.0 asks), and `wrangler deploy`.
 
 Tests:
 
