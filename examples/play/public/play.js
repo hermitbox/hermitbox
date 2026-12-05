@@ -85,6 +85,12 @@ function played(pane, frame) {
   }
   if (frame.event === 'error') log(pane, `error: ${frame.message}`)
   if (frame.event === 'closed') pane.closed = true
+  if (frame.event === 'replaced') {
+    pane.closed = true
+    pane.terminal.write(
+      '\r\n[this terminal opened in another tab; reload here to take it back]\r\n',
+    )
+  }
 }
 
 function setState(pane, state) {

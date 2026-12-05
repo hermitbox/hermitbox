@@ -334,7 +334,14 @@ export class PlaySession {
     this.#box(id)
     const { client, server } = socketPair()
     server.accept()
-    this.#terminals.get(id)?.page.close()
+    // One terminal per sandbox: an older page (another tab) is told it was replaced, so it
+    // stops reconnecting instead of taking the terminal back.
+    const previous = this.#terminals.get(id)
+    if (previous) {
+      this.#tell(id, { type: 'play', event: 'replaced' })
+      previous.agent?.close()
+      previous.page.close()
+    }
     const terminal: Terminal = { page: server }
     this.#terminals.set(id, terminal)
     const queued: string[] = []

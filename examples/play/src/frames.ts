@@ -22,7 +22,7 @@ export type AgentFrame =
 
 export type PlayFrame = {
   type: 'play'
-  event: 'woke' | 'slept' | 'waking' | 'closed' | 'error'
+  event: 'woke' | 'slept' | 'waking' | 'closed' | 'replaced' | 'error'
   ms?: number
   message?: string
 }
