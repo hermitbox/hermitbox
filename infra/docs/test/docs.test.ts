@@ -5,6 +5,7 @@ import { StatusCodes } from 'http-status-codes'
 import worker, {
   CURRENT,
   KEEP,
+  LATEST,
   PRODUCTION_HOST,
   REVALIDATE,
 } from '../src/index.ts'
@@ -41,6 +42,30 @@ test('an address without a version goes to the current version', async () => {
     expect(answer.status).toBe(StatusCodes.MOVED_TEMPORARILY)
     expect(answer.headers.get('location')).toBe(location)
   }
+})
+test('latest goes to the same page of the newest release', async () => {
+  for (const [path, location] of [
+    [LATEST, CURRENT],
+    [`${LATEST}/`, CURRENT],
+    [
+      `${LATEST}/get-started/install/?x=1`,
+      `${CURRENT}get-started/install/?x=1`,
+    ],
+  ]) {
+    const answer = await get(path)
+    expect(answer.status).toBe(StatusCodes.MOVED_TEMPORARILY)
+    expect(answer.headers.get('location')).toBe(location)
+  }
+  // A page whose name only starts with "latest" is a page of the newest release, not the alias.
+  expect((await get('/latest-news/')).headers.get('location')).toBe(
+    `${CURRENT}latest-news/`,
+  )
+})
+test('an older release is served from its own pages', async () => {
+  files['/v0.1.0/'] = '<h1>old docs</h1>'
+  const answer = await get('/v0.1.0/')
+  expect(answer.status).toBe(StatusCodes.OK)
+  expect(await answer.text()).toBe('<h1>old docs</h1>')
 })
 test("a version's root without its slash goes to that version's index", async () => {
   const answer = await get(CURRENT.slice(0, -1))

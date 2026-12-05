@@ -3,10 +3,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 /**
- * The documentation at docs.hermitbox.dev: serves the built site (`site/`), whose pages live under
- * `/v<version>/`. An address without a version goes to the same page of the version this Worker
- * was built with, and `/llms.txt` and `/llms-full.txt` answer with that version's files, so agents
- * have one stable address. Every host but docs.hermitbox.dev (the workers.dev preview) is kept out
+ * The documentation at docs.hermitbox.dev: serves every release's built site (`site/`, gathered by
+ * infra/docs/releases.sh), each under `/v<version>/`. The version this Worker was built with is the
+ * newest: `/latest/…` and an address without a version go to the same page of it, and `/llms.txt`
+ * and `/llms-full.txt` answer with its files, so people and agents have one stable address. Every host but docs.hermitbox.dev (the workers.dev preview) is kept out
  * of search engines. Files whose address changes with their content (Astro's hashed `_astro/`
  * files, and the design system's under `design-system/`, linked with their digest or renamed when
  * they change) are kept for a year; pages, their Markdown twins and the agent files are checked
@@ -19,6 +19,7 @@ import { HERMITBOX_VERSION } from '../../../control/src/generated/release.ts'
 
 export const PRODUCTION_HOST = 'docs.hermitbox.dev'
 export const CURRENT = `/v${HERMITBOX_VERSION}/`
+export const LATEST = '/latest'
 const VERSIONED = /^\/v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\/|$)/
 const AGENT_FILES = new Set(['/llms.txt', '/llms-full.txt'])
 const IMMUTABLE = /^\/v[^/]+\/(?:_astro|design-system)\//
@@ -87,13 +88,17 @@ export default {
               status: StatusCodes.MOVED_TEMPORARILY,
               headers: { location: `${url.pathname}/${url.search}` },
             })
-    else
+    else {
+      // `/latest/…` names the newest release on purpose; any other address names no version.
+      const page =
+        url.pathname === LATEST || url.pathname.startsWith(`${LATEST}/`)
+          ? url.pathname.slice(LATEST.length + 1)
+          : url.pathname.slice(1)
       answer = new Response(null, {
         status: StatusCodes.MOVED_TEMPORARILY,
-        headers: {
-          location: `${CURRENT}${url.pathname.slice(1)}${url.search}`,
-        },
+        headers: { location: `${CURRENT}${page}${url.search}` },
       })
+    }
     return new Response(answer.body, {
       status: answer.status,
       statusText: answer.statusText,

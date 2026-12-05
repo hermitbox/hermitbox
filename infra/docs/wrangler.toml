@@ -3,8 +3,8 @@
 # from the repository's root install like infra/get. It answers at docs.hermitbox.dev, its custom
 # domain, and on its workers.dev address, which is kept out of search engines. Preview versions
 # (infra/docs/preview.sh, .github/workflows/docs-preview.yml) answer at pr-<n>-docs.priv.hbx.sh.
-# A deploy serves the current release's pages alone, built in site/ with
-# `HERMITBOX_SITE_URL=https://docs.hermitbox.dev/ bun tools/build.ts`.
+# A deploy serves every release's pages, each built from its tag by infra/docs/releases.sh into
+# site/dist/v<version>/; the release workflow's docs job deploys them with each release.
 name = "hermitbox-docs"
 main = "src/index.ts"
 compatibility_date = "2026-11-01"
