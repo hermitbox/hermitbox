@@ -48,12 +48,15 @@ export class Box extends DurableObject<object> {
   constructor(ctx: DurableObjectState, env: object) {
     super(ctx, env)
     // Only read here: a request for an id nobody made must leave no storage.
-    this.#made =
-      ctx.storage.sql
-        .exec(
-          "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'meta'",
-        )
-        .toArray().length > 0
+    // A box is made once create() stored its deadline. The table alone isn't
+    // enough: earlier builds made it for any id that was asked for.
+    const sql = ctx.storage.sql
+    const table = sql
+      .exec(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'meta'",
+      )
+      .toArray()
+    this.#made = table.length > 0 && this.#meta('expiresAt') !== undefined
     if (!this.#made) return
     const saved = this.#meta('scrollback')
     if (saved instanceof ArrayBuffer) this.#scrollback = new Uint8Array(saved)
@@ -67,12 +70,12 @@ export class Box extends DurableObject<object> {
     sql.exec('CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v)')
     createDiskTables(sql)
     createSnapshotTables(sql)
-    this.#made = true
     const template = bundledBoot(kernelModule).datadisk
     if (template === undefined)
       throw new Error('the kernel carries no data disk')
     seedDisk(this.ctx.storage.sql, await readKwsparse(template))
     this.#setMeta('expiresAt', expiresAt)
+    this.#made = true
     await this.ctx.storage.setAlarm(expiresAt)
   }
 
