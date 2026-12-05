@@ -40,13 +40,19 @@ export class Box extends DurableObject<object> {
   #sleptHere = false
   /** Set when the deadline starts the teardown: no wake or sleep begins after it. */
   #expired = false
+  /** Whether create() ran: its tables exist. */
+  #made: boolean
 
   constructor(ctx: DurableObjectState, env: object) {
     super(ctx, env)
-    const sql = ctx.storage.sql
-    sql.exec('CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v)')
-    createDiskTables(sql)
-    createSnapshotTables(sql)
+    // Only read here: a request for an id nobody made must leave no storage.
+    this.#made =
+      ctx.storage.sql
+        .exec(
+          "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'meta'",
+        )
+        .toArray().length > 0
+    if (!this.#made) return
     const saved = this.#meta('scrollback')
     if (saved instanceof ArrayBuffer) this.#scrollback = new Uint8Array(saved)
     if (this.#meta('snapshot') !== undefined) this.#state = 'asleep'
@@ -54,8 +60,12 @@ export class Box extends DurableObject<object> {
 
   /** Makes the machine: its disk from the kernel's template, and its deadline. */
   async create(expiresAt: number): Promise<void> {
-    if (this.#meta('expiresAt') !== undefined)
-      throw new Error('this box exists')
+    if (this.#made) throw new Error('this box exists')
+    const sql = this.ctx.storage.sql
+    sql.exec('CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v)')
+    createDiskTables(sql)
+    createSnapshotTables(sql)
+    this.#made = true
     const template = bundledBoot(kernelModule).datadisk
     if (template === undefined)
       throw new Error('the kernel carries no data disk')
@@ -65,7 +75,7 @@ export class Box extends DurableObject<object> {
   }
 
   async fetch(request: Request): Promise<Response> {
-    if (this.#meta('expiresAt') === undefined) {
+    if (!this.#made) {
       return new Response('no such box', { status: 404 })
     }
     if (request.headers.get('Upgrade') !== 'websocket') {
@@ -133,6 +143,7 @@ export class Box extends DurableObject<object> {
       ws.send(JSON.stringify({ t: 'gone' }))
       ws.close(4000, 'this box expired')
     }
+    this.#made = false
     await this.ctx.storage.deleteAll()
   }
 
