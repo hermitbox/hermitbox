@@ -135,6 +135,24 @@ function onList(style: Style, names: string[]) {
   return lines
 }
 
+/** What a root server install has no use for: its services are the system's, so a user
+ * session and its linger never keep them running. */
+const USER_SESSION = ['linger', 'user-session']
+
+/** The measurements that apply to this installation: a server install leaves out a user
+ * session's. */
+export function applicable(probe: HostProbe, server: boolean): HostProbe {
+  if (!server) return probe
+  return {
+    ...probe,
+    capabilities: Object.fromEntries(
+      Object.entries(probe.capabilities).filter(
+        ([name]) => !USER_SESSION.includes(name),
+      ),
+    ),
+  }
+}
+
 /** The whole report as terminal lines. */
 export function doctorLines(probe: HostProbe, style: Style) {
   const lines = header(style, probe)

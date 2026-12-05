@@ -3,7 +3,7 @@
  * a tick and nothing more for what is on. */
 import { expect, test } from 'bun:test'
 import type { HostProbe } from '../../deploy/host-probe.ts'
-import { doctorLines } from '../src/doctor-view.ts'
+import { applicable, doctorLines } from '../src/doctor-view.ts'
 
 const fine = {
   state: 'on' as const,
@@ -61,4 +61,31 @@ test('doctor colours and draws the mark only where colour is wanted', () => {
   }).join('\n')
   expect(text).toContain('\x1b[')
   expect(text).toContain('▀')
+})
+
+test('a server install leaves out what only a user session needs', () => {
+  const withSession = {
+    ...probe,
+    capabilities: {
+      ...probe.capabilities,
+      linger: {
+        state: 'off' as const,
+        evidence: 'absent',
+        action: 'Run loginctl',
+      },
+      'user-session': {
+        state: 'off' as const,
+        evidence: 'absent',
+        action: 'Start one',
+      },
+    },
+  }
+  const style = { live: true, color: 'none' as const, width: 80 }
+  expect(
+    doctorLines(applicable(withSession, false), style).join('\n'),
+  ).toContain('linger')
+  const server = doctorLines(applicable(withSession, true), style).join('\n')
+  expect(server).not.toContain('linger')
+  expect(server).not.toContain('user-session')
+  expect(server).toContain('docker, podman')
 })

@@ -10,7 +10,7 @@ import { privateDirectory, stateRoot } from '../../deploy/local-layout.ts'
 import { styleFor } from './brand.ts'
 import { applyFixes, fixesFor } from './doctor-fix.ts'
 import { doctorMetrics } from './doctor-metrics.ts'
-import { doctorLines } from './doctor-view.ts'
+import { applicable, doctorLines } from './doctor-view.ts'
 import { containerPaths } from './up-paths.ts'
 
 function configuredNode() {
@@ -91,16 +91,25 @@ export async function doctor(args: string[]) {
       'hermitboxd is missing; install Hermitbox on this host before running hermitbox doctor',
     )
   const config = configuredNode()
+  // The server preset's node runs as the system's service under root.
+  const server =
+    process.getuid?.() === 0 && config === '/etc/hermitboxd/hermitboxd.toml'
   if (has(args, '--fix')) {
     const style = styleFor(process.stdout)
-    const probe = await hostProbe(binary, process.env, config)
+    const probe = applicable(
+      await hostProbe(binary, process.env, config),
+      server,
+    )
     const lines = await applyFixes(fixesFor(probe), style)
     if (lines.length) console.log(lines.join('\n'))
     return
   }
   // A person at a terminal gets the measurements grouped; anything else gets the probe's own.
   if (!has(args, '--json') && !has(args, '--verbose') && process.stdout.isTTY) {
-    const probe = await hostProbe(binary, process.env, config)
+    const probe = applicable(
+      await hostProbe(binary, process.env, config),
+      server,
+    )
     console.log(doctorLines(probe, styleFor(process.stdout)).join('\n'))
     return
   }
