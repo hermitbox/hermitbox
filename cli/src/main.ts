@@ -32,7 +32,7 @@ const LIST_NOUNS: Record<string, string> = {
   key: 'keys',
   project: 'projects',
 }
-const help = helpFor(process.argv.slice(2))
+const help = helpFor(process.argv.slice(2), styleFor(process.stdout))
 if (help !== undefined) {
   console.log(help)
   process.exit(0)
