@@ -25,6 +25,14 @@ test('colour and art need a terminal, a TERM that is not dumb and no NO_COLOR', 
   expect(styleFor(tty, { ...env, LANG: 'C.UTF-8' }).unicode).toBe(true)
   expect(styleFor(tty, { TERM: 'xterm-256color' }).color).toBe('256')
   expect(styleFor(tty, { TERM: 'xterm' }).color).toBe('16')
+  // Over ssh only TERM arrives: a 24-bit terminal's own name says so.
+  for (const TERM of [
+    'xterm-ghostty',
+    'xterm-kitty',
+    'alacritty',
+    'xterm-direct',
+  ])
+    expect(styleFor(tty, { TERM }).color).toBe('truecolor')
   expect(styleFor(tty, { ...env, NO_COLOR: '1' })).toMatchObject({
     live: true,
     color: 'none',
