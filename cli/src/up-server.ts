@@ -27,12 +27,14 @@ import type { OperatorToken } from '../../control/src/operator-api.ts'
 import { NAMESPACE_HELPER_ASSET } from '../../control/src/server-release.ts'
 import { ensureBucket } from '../../control/src/store-bootstrap.ts'
 import { capabilitySummary, hostProbe } from '../../deploy/host-probe.ts'
+import { DEFAULT_AGENTOS } from '../../deploy/local-layout.ts'
 import nodeSchema from '../../openapi/node-writes.openapi.json'
 import { installClientConfig } from './client-config.ts'
 import { streamProgress } from './progress.ts'
 import { flags } from './sandbox.ts'
 import { apiTlsReady, configureApiTls } from './up-acme.ts'
 import { managedApiTls, pebbleOptions, serverDomain } from './up-acme-config.ts'
+import { installAgentos } from './up-agentos.ts'
 import {
   FLEET_HANDOUT_DIR,
   FLEET_HERMITBOXD_BIN,
@@ -282,6 +284,8 @@ async function installServerAssets(assets: string) {
     changed.add('hermitboxd')
   if (await reconcileNamespaceProfile(link, agent, runInstallCommand))
     changed.add('hermitboxd')
+  // The wasm tier's agentOS, where the release has one for this machine.
+  if (await installAgentos(assets, DEFAULT_AGENTOS)) changed.add('hermitboxd')
   const archive = join(assets, 'hermitbox-control-assets.tar.gz')
   const hash = await Bun.file(archive)
     .arrayBuffer()
@@ -530,13 +534,18 @@ export async function up(args: string[]) {
       key: control.HERMITBOX_BOOTSTRAP_API_KEY as string,
     })
   const run = 'hermitbox run --image alpine:3.22 -- echo hello'
+  // The node runs every tier its host measures on (`runtime = "auto"`), wasm included once
+  // agentOS is installed.
+  const tiers = Object.entries(probe.tiers)
+    .filter(([, measured]) => measured.state === 'on')
+    .map(([tier]) => tier)
   if (
     process.stdout.isTTY &&
     printSummary({
       version: report.version,
       preset: 'server',
       apiUrl: report.api,
-      tiers: ['container'],
+      tiers,
       probe,
       credentialPath: credentials(),
       supervision: `systemd units ${report.units.join(', ')}`,
@@ -550,11 +559,7 @@ export async function up(args: string[]) {
   )
     return
   console.log(
-    JSON.stringify(
-      { tiers: ['container'], capabilities: capabilitySummary(probe) },
-      null,
-      2,
-    ),
+    JSON.stringify({ tiers, capabilities: capabilitySummary(probe) }, null, 2),
   )
   const credentialPath = credentials()
   console.log(JSON.stringify({ ...report, credentialPath }, null, 2))

@@ -4,6 +4,9 @@
 import { readFileSync } from 'node:fs'
 import { createServer, type Server } from 'node:net'
 import { join } from 'node:path'
+/** Where a host's agentOS distribution lives unless configured: `hermitboxd`'s `[wasm]
+ * distribution default (src/config/wasm.rs). */
+export const DEFAULT_AGENTOS = '/usr/local/lib/hermitbox/agentos'
 
 const IMAGE_PORTS = {
   fleet: 8443,
@@ -114,6 +117,6 @@ export async function localLayout() {
       process.env.HERMITBOX_AGENTOS_DISTRIBUTION ??
       (process.env.HERMITBOX_BUNDLE_DIR
         ? join(process.env.HERMITBOX_BUNDLE_DIR, 'agentos')
-        : '/usr/local/lib/hermitbox/agentos'),
+        : DEFAULT_AGENTOS),
   }
 }

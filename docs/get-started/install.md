@@ -95,9 +95,10 @@ curl -fsSL https://hbx.sh | sudo HERMITBOX_DOMAIN=sandboxes.example.com sh
 ```
 
 The server gets Docker, nftables, persistent Docker volumes for the database and object store,
-control and edge units, and its enrolled local node. On Debian and Ubuntu the installer can add
-missing packages itself. Other distributions need Docker and nftables installed first, and the
-installer names them before it provisions anything.
+control and edge units, and its enrolled local node. On `x86_64` it also gets the release's
+agentOS distribution, so its node serves wasm sandboxes beside containers. On Debian and Ubuntu
+the installer can add missing packages itself. Other distributions need Docker and nftables
+installed first, and the installer names them before it provisions anything.
 
 Server sandbox placement needs private network and PID namespaces and enforced CPU and memory
 limits. The main daemon's unit hardening stays in force.

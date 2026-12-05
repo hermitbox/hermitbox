@@ -8,6 +8,7 @@ import { join } from 'node:path'
 import { releaseAsset } from '../../control/src/bundle-release.ts'
 import { HERMITBOX_VERSION } from '../../control/src/generated/release.ts'
 import {
+  AGENTOS_ASSET,
   parseServerManifest,
   RELEASE_FILES,
   RELEASE_IMAGE_ENTRY,
@@ -34,7 +35,9 @@ test('server packaging signs the files shipped for each release architecture', (
     const index = 'e'.repeat(64)
     for (const arch of ['x64', 'arm64']) {
       const names =
-        arch === 'x64' ? [...RELEASE_FILES, 'vm-bundle.json'] : RELEASE_FILES
+        arch === 'x64'
+          ? [...RELEASE_FILES, 'vm-bundle.json', AGENTOS_ASSET]
+          : RELEASE_FILES
       const expected = new Map<string, string>()
       for (const name of names) {
         const asset = releaseAsset(name, arch)
