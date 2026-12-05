@@ -6,6 +6,7 @@
  * entry once the window it counts in has passed.
  */
 import { DurableObject } from 'cloudflare:workers'
+import { HOUR_MS } from '../../../control/src/durations.ts'
 import { limits } from './limits.ts'
 
 export type Admission = { ok: true } | { ok: false; reason: string }
@@ -34,18 +35,16 @@ export class Gate extends DurableObject<object> {
     // admissions can't both see room for one.
     const who = await digest(address)
     const sql = this.ctx.storage.sql
-    const keep = Math.max(limits.lifetimeMs, limits.perAddressWindowMs)
+    const keep = Math.max(HOUR_MS, limits.perAddressWindowMs)
     sql.exec('DELETE FROM made WHERE at < ?', now - keep)
-    const live = sql
-      .exec(
-        'SELECT count(*) AS n FROM made WHERE at >= ?',
-        now - limits.lifetimeMs,
-      )
+    const made = sql
+      .exec('SELECT count(*) AS n FROM made WHERE at >= ?', now - HOUR_MS)
       .one().n as number
-    if (live >= limits.liveBoxes) {
+    if (made >= limits.boxesPerHour) {
       return {
         ok: false,
-        reason: 'The demo is full right now. Try again in a few minutes.',
+        reason:
+          'The demo has made all the boxes it makes in an hour. Try again later.',
       }
     }
     const mine = sql

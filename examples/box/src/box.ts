@@ -35,18 +35,29 @@ export class Box extends DurableObject<object> {
   #state: State = 'new'
   #busy: Promise<void> | null = null
   #idle: ReturnType<typeof setTimeout> | undefined
+  /** When the running kernel woke, for the box's budget of awake time. */
+  #awakeSince = 0
   #scrollback = new Uint8Array(0)
   /** True once this instance has put the machine to sleep: a wake without it came after an eviction. */
   #sleptHere = false
   /** Set when the deadline starts the teardown: no wake or sleep begins after it. */
   #expired = false
+  /** Whether create() ran: its tables exist. */
+  #made: boolean
 
   constructor(ctx: DurableObjectState, env: object) {
     super(ctx, env)
+    // Only read here: a request for an id nobody made must leave no storage.
+    // A box is made once create() stored its deadline. The table alone isn't
+    // enough: earlier builds made it for any id that was asked for.
     const sql = ctx.storage.sql
-    sql.exec('CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v)')
-    createDiskTables(sql)
-    createSnapshotTables(sql)
+    const table = sql
+      .exec(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'meta'",
+      )
+      .toArray()
+    this.#made = table.length > 0 && this.#meta('expiresAt') !== undefined
+    if (!this.#made) return
     const saved = this.#meta('scrollback')
     if (saved instanceof ArrayBuffer) this.#scrollback = new Uint8Array(saved)
     if (this.#meta('snapshot') !== undefined) this.#state = 'asleep'
@@ -54,18 +65,22 @@ export class Box extends DurableObject<object> {
 
   /** Makes the machine: its disk from the kernel's template, and its deadline. */
   async create(expiresAt: number): Promise<void> {
-    if (this.#meta('expiresAt') !== undefined)
-      throw new Error('this box exists')
+    if (this.#made) throw new Error('this box exists')
+    const sql = this.ctx.storage.sql
+    sql.exec('CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v)')
+    createDiskTables(sql)
+    createSnapshotTables(sql)
     const template = bundledBoot(kernelModule).datadisk
     if (template === undefined)
       throw new Error('the kernel carries no data disk')
     seedDisk(this.ctx.storage.sql, await readKwsparse(template))
     this.#setMeta('expiresAt', expiresAt)
+    this.#made = true
     await this.ctx.storage.setAlarm(expiresAt)
   }
 
   async fetch(request: Request): Promise<Response> {
-    if (this.#meta('expiresAt') === undefined) {
+    if (!this.#made) {
       return new Response('no such box', { status: 404 })
     }
     if (request.headers.get('Upgrade') !== 'websocket') {
@@ -97,6 +112,7 @@ export class Box extends DurableObject<object> {
           this.#armIdle(limits.idleMs)
           return
         }
+        if (this.#awakeLeft() <= 0) return
       }
       return
     }
@@ -133,6 +149,7 @@ export class Box extends DurableObject<object> {
       ws.send(JSON.stringify({ t: 'gone' }))
       ws.close(4000, 'this box expired')
     }
+    this.#made = false
     await this.ctx.storage.deleteAll()
   }
 
@@ -165,6 +182,7 @@ export class Box extends DurableObject<object> {
       diskQuota: limits.diskBytes,
       memoryMiB: limits.memoryMiB,
       snapshotBytes: this.#meta('snapshot') ?? 0,
+      awakeLeftMs: Math.max(0, this.#awakeLeft()),
       ...extra,
     })
   }
@@ -186,15 +204,38 @@ export class Box extends DurableObject<object> {
     this.#scrollback = joined.subarray(Math.max(0, joined.length - SCROLLBACK))
   }
 
+  /** Sleeps after `ms`, or sooner when the box's awake time runs out. */
   #armIdle(ms: number): void {
     clearTimeout(this.#idle)
-    this.#idle = setTimeout(() => void this.#sleep(), ms)
+    const left = Math.max(0, this.#awakeLeft())
+    this.#idle = setTimeout(() => void this.#sleep(), Math.min(ms, left))
+  }
+
+  /** Awake time the box has left, counting the kernel running now. */
+  #awakeLeft(): number {
+    const spent = Number(this.#meta('awakeMs') ?? 0)
+    const now = this.#vm ? Date.now() - this.#awakeSince : 0
+    return limits.awakeMs - spent - now
+  }
+
+  /** Adds the running kernel's time to what the box has spent awake. */
+  #account(): void {
+    const spent = Number(this.#meta('awakeMs') ?? 0)
+    this.#setMeta('awakeMs', spent + Date.now() - this.#awakeSince)
   }
 
   /** Boots the machine, or restores it from its snapshot; one at a time. */
   async #wake(): Promise<void> {
     while (this.#busy) await this.#busy
     if (this.#vm || this.#expired) return
+    if (this.#awakeLeft() <= 0) {
+      this.#broadcast(
+        this.#stateMessage({
+          note: 'This box has used its minutes awake; make a new one to go on.',
+        }),
+      )
+      return
+    }
     const run = this.#doWake()
     this.#busy = run
     try {
@@ -239,6 +280,7 @@ export class Box extends DurableObject<object> {
     })
     void vm.exited.then(() => {
       if (this.#vm !== vm) return
+      this.#account()
       this.#vm = null
       this.#state = 'new'
       this.ctx.storage.sql.exec("DELETE FROM meta WHERE k = 'snapshot'")
@@ -248,6 +290,7 @@ export class Box extends DurableObject<object> {
     const size = String(this.#meta('size') ?? '')
     const [cols, rows] = size.split('x').map(Number)
     if (cols && rows) vm.resize(cols, rows)
+    this.#awakeSince = Date.now()
     this.#state = 'awake'
     this.#broadcast(this.#stateMessage({ how, evicted }))
     this.#armIdle(limits.idleMs)
@@ -277,6 +320,20 @@ export class Box extends DurableObject<object> {
         // snapshot, so a failed save leaves it running: keep using it.
         sql.exec("DELETE FROM meta WHERE k = 'snapshot'")
         dropSnapshot(sql)
+        // #vm is null here, so count this run's time explicitly.
+        const spent = Number(this.#meta('awakeMs') ?? 0)
+        if (spent + Date.now() - this.#awakeSince >= limits.awakeMs) {
+          // Out of awake time: no retry; the kernel stops without a snapshot.
+          this.#account()
+          await vm.stop()
+          this.#state = 'new'
+          this.#broadcast(
+            this.#stateMessage({
+              note: `The box could not sleep (${error}) and is out of awake time; it stopped.`,
+            }),
+          )
+          return
+        }
         this.#vm = vm
         this.#state = 'awake'
         this.#broadcast(
@@ -285,6 +342,7 @@ export class Box extends DurableObject<object> {
         this.#armIdle(limits.idleMs)
         return
       }
+      this.#account()
       this.#setMeta('snapshot', stored)
       this.#setMeta('scrollback', this.#scrollback)
       this.#sleptHere = true

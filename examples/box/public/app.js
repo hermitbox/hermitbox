@@ -155,7 +155,8 @@ function open(id) {
     setState(message.state)
     $('facts').textContent =
       `disk ${mb(message.diskBytes)} of ${mb(message.diskQuota)} · ` +
-      `memory ${message.memoryMiB} MB` +
+      `memory ${message.memoryMiB} MB · ` +
+      `${Math.ceil(message.awakeLeftMs / 1000)} s awake left` +
       (message.snapshotBytes ? ` · snapshot ${mb(message.snapshotBytes)}` : '')
     if (message.state === 'sleeping' && before !== 'sleeping')
       since = performance.now()
