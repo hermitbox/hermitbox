@@ -1,0 +1,63 @@
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * What the page and the Worker say to each other over a terminal socket, and how a page's frame
+ * becomes a frame for the sandbox's agent. The page sends keystrokes and its size; the Worker
+ * passes the agent's output through unchanged and adds `play` frames for what it did (a wake on a
+ * keystroke, with its time). Anything else the page sends is dropped, so a page can never reach
+ * an agent verb the playground doesn't offer.
+ */
+
+/** The largest keystroke frame the Worker forwards; a paste longer than this is cut. */
+export const MAX_STDIN_CHARS = 4096
+const MAX_COLS = 400
+const MAX_ROWS = 200
+
+export type PageFrame =
+  | { type: 'stdin'; data: string }
+  | { type: 'resize'; cols: number; rows: number }
+
+export type AgentFrame =
+  | { type: 'stdin'; bytes: string }
+  | { type: 'resize'; cols: number; rows: number }
+
+export type PlayFrame = {
+  type: 'play'
+  event: 'woke' | 'slept' | 'waking' | 'closed' | 'replaced' | 'error'
+  ms?: number
+  message?: string
+}
+
+/** Reads a page's frame, or `undefined` for anything the playground doesn't forward. */
+export function readPageFrame(text: unknown): PageFrame | undefined {
+  if (typeof text !== 'string') return undefined
+  let value: unknown
+  try {
+    value = JSON.parse(text)
+  } catch {
+    return undefined
+  }
+  if (typeof value !== 'object' || value === null) return undefined
+  const frame = value as Record<string, unknown>
+  if (frame.type === 'stdin' && typeof frame.data === 'string')
+    return { type: 'stdin', data: frame.data.slice(0, MAX_STDIN_CHARS) }
+  if (
+    frame.type === 'resize' &&
+    Number.isInteger(frame.cols) &&
+    Number.isInteger(frame.rows)
+  )
+    return {
+      type: 'resize',
+      cols: Math.min(Math.max(frame.cols as number, 1), MAX_COLS),
+      rows: Math.min(Math.max(frame.rows as number, 1), MAX_ROWS),
+    }
+  return undefined
+}
+
+/** The agent's terminal takes stdin as base64 bytes, as the SDK's `Terminal` sends it. */
+export function toAgent(frame: PageFrame): AgentFrame {
+  if (frame.type === 'resize') return frame
+  const bytes = new TextEncoder().encode(frame.data)
+  let text = ''
+  for (const byte of bytes) text += String.fromCharCode(byte)
+  return { type: 'stdin', bytes: btoa(text) }
+}
