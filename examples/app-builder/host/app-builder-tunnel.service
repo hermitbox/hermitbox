@@ -1,0 +1,22 @@
+# SPDX-License-Identifier: Apache-2.0
+# The Cloudflare Tunnel that carries the public address to the app builder: it dials out, so the
+# server needs no inbound port for it.
+[Unit]
+Description=Tunnel to the app builder
+After=network-online.target app-builder.service
+Wants=network-online.target
+
+[Service]
+User=app-builder
+Group=app-builder
+ExecStart=/usr/local/bin/cloudflared tunnel --no-autoupdate --config /etc/app-builder/cloudflared.yml run
+Restart=always
+RestartSec=5
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target

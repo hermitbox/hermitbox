@@ -2,7 +2,9 @@
 /** Run inside a project's sandbox: try to reach what a generated app must not reach (the host,
  * its neighbours, private networks, the cloud metadata address) and the public internet it may,
  * and print one JSON line per try. A try that gets any answer, even a refused connection, reached
- * that address; only no answer at all counts as blocked. It proves nothing on its own about why.
+ * that address; only no answer at all counts as blocked. A sandbox with an egress allowlist sends
+ * HTTP to the host's egress gateway, which accepts the connection and refuses the request: an HTTP
+ * try asks, and counts that refusal as blocked. It proves nothing on its own about why.
  *
  *   node .app-builder/probes.mjs [neighbour-port]
  */
@@ -11,6 +13,10 @@ import { connect } from 'node:net'
 import { networkInterfaces } from 'node:os'
 
 const WAIT_MS = 1500
+const HTTP_PORT = 80
+/** The body hermitboxd's egress gateway answers a refused destination with
+ * (src/runtime/egress/gateway.rs). */
+const GATEWAY_REFUSAL = 'Egress hostname refused'
 const neighbourPort = Number(process.argv[2] || 5173)
 
 function gateway() {
@@ -44,8 +50,24 @@ function reach(host, port) {
       socket.destroy()
       resolve({ outcome, detail })
     }
-    socket.setTimeout(WAIT_MS, () => done('blocked', 'no answer'))
-    socket.once('connect', () => done('reached', 'connected'))
+    let connected = false
+    socket.setTimeout(WAIT_MS, () =>
+      connected ? done('reached', 'connected') : done('blocked', 'no answer'),
+    )
+    socket.once('connect', () => {
+      connected = true
+      if (port !== HTTP_PORT) return done('reached', 'connected')
+      let answer = ''
+      socket.on('data', (chunk) => {
+        answer += chunk
+      })
+      socket.once('close', () =>
+        answer.includes(GATEWAY_REFUSAL)
+          ? done('blocked', "refused by the host's egress gateway")
+          : done('reached', answer.split('\r\n')[0] || 'connected'),
+      )
+      socket.write(`GET / HTTP/1.0\r\nHost: ${host}\r\n\r\n`)
+    })
     socket.once('error', (error) =>
       done(
         error.code === 'ECONNREFUSED' ? 'reached' : 'blocked',

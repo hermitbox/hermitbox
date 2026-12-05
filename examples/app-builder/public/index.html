@@ -17,6 +17,8 @@
   <div class="layout">
     <nav>
       <button type="button" id="new">New app</button>
+      <div id="check" hidden></div>
+      <p id="limits" class="muted" hidden></p>
       <h2>Your apps</h2>
       <ul id="projects"></ul>
       <h2>Everyone on this host</h2>
@@ -29,6 +31,11 @@
         <form id="prompt">
           <textarea id="request" rows="3" placeholder="Make a grocery list called Groceries in green"></textarea>
           <button type="submit" id="send">Build</button>
+          <details id="own-key" hidden>
+            <summary>Use a real coding agent with your own key</summary>
+            <p class="muted">Paste an Anthropic key (Claude Code) or an OpenAI key (Codex). It stays in this tab, goes with each request to the agent's run in your sandbox, and is never saved or logged. Without one, a scripted agent builds a small app.</p>
+            <input id="key" type="password" autocomplete="off" spellcheck="false" placeholder="sk-ant-… or sk-…">
+          </details>
         </form>
         <h3>The agent</h3>
         <ol id="steps"></ol>

@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 /** Where the app builder listens and who may use it. On a machine of its own it listens on
  * loopback and asks for nothing. Hosted (`APP_BUILDER_PUBLIC_URL` set, as on Railway), it listens
- * on every address at the platform's port and asks every request for `APP_BUILDER_PASSWORD`, and it
- * refuses to start without one. Not for the API itself, which serve.ts answers. */
+ * on every address at the platform's port (or `APP_BUILDER_HOSTNAME`, behind a tunnel) and asks
+ * every request for `APP_BUILDER_PASSWORD`, and it refuses to start without one, unless it is open
+ * to anyone behind Turnstile and the limits public.ts reads. Not for the API itself, which serve.ts
+ * answers. */
 import { createHash, timingSafeEqual } from 'node:crypto'
 import { StatusCodes } from 'http-status-codes'
 
@@ -29,17 +31,17 @@ export function hosting(
       port: port ?? Number(env.APP_BUILDER_PORT ?? LOCAL_PORT),
     }
   const publicUrl = new URL(given)
+  const hostname = env.APP_BUILDER_HOSTNAME?.trim() || '0.0.0.0'
+  const listen = port ?? Number(env.APP_BUILDER_PORT ?? env.PORT ?? LOCAL_PORT)
   const password = env.APP_BUILDER_PASSWORD ?? ''
+  // Open to anyone: Turnstile stands where the password would, and public.ts holds the limits.
+  if (!password && env.APP_BUILDER_TURNSTILE_SITE_KEY?.trim())
+    return { hostname, port: listen, publicUrl }
   if (password.length < MIN_PASSWORD_LENGTH)
     throw new Error(
-      `APP_BUILDER_PUBLIC_URL puts the app builder on a public address; set APP_BUILDER_PASSWORD to at least ${MIN_PASSWORD_LENGTH} characters`,
+      `APP_BUILDER_PUBLIC_URL puts the app builder on a public address; set APP_BUILDER_PASSWORD to at least ${MIN_PASSWORD_LENGTH} characters, or open it to anyone with APP_BUILDER_TURNSTILE_SITE_KEY and APP_BUILDER_TURNSTILE_SECRET`,
     )
-  return {
-    hostname: '0.0.0.0',
-    port: port ?? Number(env.APP_BUILDER_PORT ?? env.PORT ?? LOCAL_PORT),
-    publicUrl,
-    password,
-  }
+  return { hostname, port: listen, publicUrl, password }
 }
 
 function digest(value: string) {
