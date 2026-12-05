@@ -17,6 +17,8 @@
       "integrations/**",
       "infra/**",
       "examples/app-builder/**",
+      "examples/play/**",
+      "!examples/play/.wrangler",
       "!integrations/**/dist",
       "site/**",
       "!site/node_modules",

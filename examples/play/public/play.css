@@ -1,0 +1,147 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+:root {
+  --bg: #fafaf8;
+  --fg: #1c1c1a;
+  --muted: #62625c;
+  --line: #d9d9d2;
+  --panel: #ffffff;
+  --accent: #2f5d50;
+  color-scheme: light dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #151514;
+    --fg: #ecece6;
+    --muted: #a3a39b;
+    --line: #34342f;
+    --panel: #1e1e1c;
+    --accent: #7fb8a6;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0 auto;
+  max-width: 1200px;
+  padding: 24px 16px 48px;
+  background: var(--bg);
+  color: var(--fg);
+  font:
+    16px / 1.5 system-ui,
+    sans-serif;
+}
+
+h1 {
+  margin: 0 0 8px;
+  font-size: 28px;
+}
+
+header p,
+.note,
+dd {
+  color: var(--muted);
+}
+
+button {
+  font: inherit;
+  padding: 6px 14px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--fg);
+  cursor: pointer;
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+#start-button {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--bg);
+}
+
+#start {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin: 16px 0;
+}
+
+#boxes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 520px), 1fr));
+  gap: 16px;
+}
+
+.box {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  padding: 12px;
+  min-width: 0;
+}
+
+.box header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.box h2 {
+  margin: 0 0 8px;
+  font-size: 16px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.box-state {
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.terminal {
+  height: 360px;
+  overflow: hidden;
+  border-radius: 4px;
+  background: #000;
+}
+
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 0;
+}
+
+.log {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font:
+    13px / 1.5 ui-monospace,
+    monospace;
+  color: var(--muted);
+  max-height: 140px;
+  overflow-y: auto;
+}
+
+dt {
+  font-weight: 600;
+}
+
+dd {
+  margin: 0 0 8px;
+}
+
+a {
+  color: var(--accent);
+}

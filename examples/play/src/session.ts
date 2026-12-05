@@ -1,0 +1,426 @@
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * One visitor's session, as a Durable Object: it holds the ids of the visitor's sandboxes (the
+ * original and its fork), carries their terminals between the page and the sandboxes' agents,
+ * runs the buttons (sleep, wake, snapshot, fork, delete) and reports each one's time. An alarm
+ * deletes everything the session made when its lifetime ends. The Hermitbox key is the Worker's
+ * secret and stays here; the page only ever sees sandbox ids, states and times.
+ *
+ * Admission (Turnstile, the global cap and the per-address limit) is decided before a sandbox is
+ * made, by `worker.ts` and `capacity.ts`.
+ */
+
+import { StatusCodes } from 'http-status-codes'
+import { type PlayFrame, readPageFrame, toAgent } from './frames.ts'
+import {
+  HermitboxApi,
+  HermitboxFailure,
+  type MakeRequest,
+  type SandboxView,
+} from './hermitbox.ts'
+import { type Limits, readLimits, SECOND_MS } from './limits.ts'
+import {
+  type Env,
+  type ObjectState,
+  type ServerSocket,
+  socketPair,
+  upgraded,
+} from './runtime.ts'
+
+/** The image a playground sandbox runs: small, with a shell. */
+const DEFAULT_IMAGE = 'debian:bookworm-slim'
+
+type Box = {
+  id: string
+  lease: string
+  state: SandboxView['state']
+  forkOf?: string
+  snapshots: string[]
+}
+
+type Saved = { address: string; expiresAt: number; boxes: Box[] }
+
+type Terminal = {
+  page: ServerSocket
+  agent?: WebSocket
+  opening?: Promise<void>
+  /** The page's last size, sent to each agent socket as it opens. */
+  size?: string
+}
+
+const SAVED = 'session'
+
+export class PlaySession {
+  readonly #api: HermitboxApi
+  readonly #limits: Limits
+  readonly #terminals = new Map<string, Terminal>()
+  #saved?: Saved
+  constructor(
+    private state: ObjectState,
+    private env: Env,
+  ) {
+    this.#api = new HermitboxApi({
+      url: env.HERMITBOX_API_URL,
+      key: env.HERMITBOX_API_KEY,
+    })
+    this.#limits = readLimits(env)
+    state.blockConcurrencyWhile(async () => {
+      this.#saved = await state.storage.get<Saved>(SAVED)
+    })
+  }
+
+  async #save(saved: Saved) {
+    this.#saved = saved
+    await this.state.storage.put(SAVED, saved)
+  }
+
+  #view() {
+    const saved = this.#saved
+    return {
+      expiresAt: saved?.expiresAt ?? null,
+      boxes: (saved?.boxes ?? []).map(({ id, state, forkOf }) => ({
+        id,
+        state,
+        forkOf: forkOf ?? null,
+      })),
+    }
+  }
+
+  #box(id: unknown) {
+    const box = this.#saved?.boxes.find((held) => held.id === id)
+    if (!box)
+      throw new HermitboxFailure(
+        StatusCodes.NOT_FOUND,
+        'not_found',
+        'No such sandbox in this session',
+      )
+    return box
+  }
+
+  #spec(): MakeRequest {
+    const expiresAt = this.#saved?.expiresAt ?? Date.now()
+    const ttl = Math.max(Math.ceil((expiresAt - Date.now()) / SECOND_MS), 1)
+    return {
+      network: 'none',
+      ttl,
+      resources: {
+        cpuMillis: this.#limits.cpuMillis,
+        memoryMb: this.#limits.memoryMb,
+        pidsLimit: this.#limits.pidsLimit,
+      },
+      require: ['memory-limit', 'cpu-limit', 'private-pids'],
+      labels: { demo: 'play' },
+    }
+  }
+
+  /** Asks `capacity.ts` for a lease; a refusal is thrown with its reason as the code. */
+  async #admit(lease: string, session: string, fresh: boolean) {
+    const capacity = this.env.CAPACITY.get(
+      this.env.CAPACITY.idFromName('global'),
+    )
+    const response = await capacity.fetch(
+      new Request('https://capacity/admit', {
+        method: 'POST',
+        body: JSON.stringify({
+          lease,
+          session,
+          address: this.#saved?.address ?? '',
+          fresh,
+          expiresAt: this.#saved?.expiresAt ?? Date.now(),
+        }),
+      }),
+    )
+    if (!response.ok) {
+      const { reason } = (await response.json()) as { reason: string }
+      throw new HermitboxFailure(response.status, reason, reason)
+    }
+  }
+
+  async #release(lease: string) {
+    const capacity = this.env.CAPACITY.get(
+      this.env.CAPACITY.idFromName('global'),
+    )
+    await capacity.fetch(
+      new Request('https://capacity/release', {
+        method: 'POST',
+        body: JSON.stringify({ lease }),
+      }),
+    )
+  }
+
+  /** Makes a sandbox under a fresh lease, releasing the lease if the make fails. */
+  async #made(
+    session: string,
+    fresh: boolean,
+    make: () => Promise<{ value: SandboxView; ms: number }>,
+  ) {
+    const lease = crypto.randomUUID()
+    await this.#admit(lease, session, fresh)
+    try {
+      return { lease, ...(await make()) }
+    } catch (error) {
+      await this.#release(lease)
+      throw error
+    }
+  }
+
+  async start(session: string, address: string) {
+    if (this.#saved?.boxes.length) return { ...this.#view(), ms: 0 }
+    const expiresAt = Date.now() + this.#limits.lifetimeS * SECOND_MS
+    await this.#save({ address, expiresAt, boxes: [] })
+    await this.state.storage.setAlarm(expiresAt)
+    const made = await this.#made(session, true, () =>
+      this.#api.make({
+        ...this.#spec(),
+        image: (this.env.PLAY_IMAGE as string | undefined) ?? DEFAULT_IMAGE,
+      }),
+    )
+    await this.#save({
+      address,
+      expiresAt,
+      boxes: [
+        {
+          id: made.value.id,
+          lease: made.lease,
+          state: made.value.state,
+          snapshots: [],
+        },
+      ],
+    })
+    return { ...this.#view(), ms: made.ms }
+  }
+
+  async sleep(id: string) {
+    const box = this.#box(id)
+    const terminal = this.#terminals.get(id)
+    terminal?.agent?.close()
+    if (terminal) terminal.agent = undefined
+    const slept = await this.#api.sleep(id)
+    box.state = slept.value.state
+    await this.#save(this.#saved as Saved)
+    this.#tell(id, { type: 'play', event: 'slept', ms: slept.ms })
+    return { ...this.#view(), ms: slept.ms }
+  }
+
+  async wake(id: string) {
+    const box = this.#box(id)
+    const woke = await this.#api.wake(id)
+    box.state = woke.value.state
+    await this.#save(this.#saved as Saved)
+    return { ...this.#view(), ms: woke.ms }
+  }
+
+  async snapshot(id: string) {
+    const box = this.#box(id)
+    const taken = await this.#api.snapshot(id)
+    box.snapshots.push(taken.value.id)
+    await this.#save(this.#saved as Saved)
+    // A snapshot of a running sandbox restarts it; its terminal opens again on the next key.
+    this.#dropAgent(id)
+    return { ...this.#view(), snapshot: taken.value.id, ms: taken.ms }
+  }
+
+  async fork(session: string, id: string) {
+    const box = this.#box(id)
+    const taken = await this.#api.snapshot(id)
+    box.snapshots.push(taken.value.id)
+    await this.#save(this.#saved as Saved)
+    this.#dropAgent(id)
+    const made = await this.#made(session, false, () =>
+      this.#api.fork(taken.value.id, this.#spec()),
+    )
+    ;(this.#saved as Saved).boxes.push({
+      id: made.value.id,
+      lease: made.lease,
+      state: made.value.state,
+      forkOf: id,
+      snapshots: [],
+    })
+    await this.#save(this.#saved as Saved)
+    return {
+      ...this.#view(),
+      fork: made.value.id,
+      snapshotMs: taken.ms,
+      ms: made.ms,
+    }
+  }
+
+  async delete(id: string) {
+    const box = this.#box(id)
+    const deleted = await this.#remove(box)
+    const saved = this.#saved as Saved
+    saved.boxes = saved.boxes.filter((held) => held.id !== id)
+    await this.#save(saved)
+    return { ...this.#view(), ms: deleted }
+  }
+
+  /** Deletes a sandbox and its snapshots, closes its terminal and releases its lease. A sandbox
+   * already gone (its own `ttl` ran out) counts as deleted. */
+  async #remove(box: Box) {
+    const terminal = this.#terminals.get(box.id)
+    this.#tell(box.id, { type: 'play', event: 'closed' })
+    terminal?.agent?.close()
+    terminal?.page.close()
+    this.#terminals.delete(box.id)
+    let ms = 0
+    try {
+      ms = (await this.#api.delete(box.id)).ms
+    } catch (error) {
+      if (
+        !(error instanceof HermitboxFailure) ||
+        error.status !== StatusCodes.NOT_FOUND
+      )
+        throw error
+    }
+    await this.#release(box.lease)
+    return ms
+  }
+
+  /** The session's end: every sandbox goes, forks first, then every snapshot, and the session forgets
+   * itself. */
+  async alarm() {
+    const saved = this.#saved
+    if (saved) {
+      const order = [...saved.boxes].sort(
+        (a, b) => Number(Boolean(b.forkOf)) - Number(Boolean(a.forkOf)),
+      )
+      for (const box of order) await this.#remove(box).catch(() => undefined)
+      // Then the snapshots, once nothing made from them is left; one already gone is fine.
+      for (const box of order)
+        for (const snapshot of box.snapshots)
+          await this.#api
+            .deleteSnapshot(box.id, snapshot)
+            .catch(() => undefined)
+    }
+    this.#saved = undefined
+    await this.state.storage.delete(SAVED)
+  }
+
+  #tell(id: string, frame: PlayFrame) {
+    try {
+      this.#terminals.get(id)?.page.send(JSON.stringify(frame))
+    } catch {
+      // The page has gone; nothing to tell.
+    }
+  }
+
+  #dropAgent(id: string) {
+    const terminal = this.#terminals.get(id)
+    if (!terminal) return
+    terminal.agent?.close()
+    terminal.agent = undefined
+  }
+
+  /** The page's terminal socket. The agent's end opens on the first keystroke, waking the
+   * sandbox first when it sleeps, and that wake's time goes back to the page. A resize alone
+   * opens nothing, so loading the page never wakes a sleeping sandbox. */
+  terminal(id: string) {
+    this.#box(id)
+    const { client, server } = socketPair()
+    server.accept()
+    this.#terminals.get(id)?.page.close()
+    const terminal: Terminal = { page: server }
+    this.#terminals.set(id, terminal)
+    const queued: string[] = []
+    server.addEventListener('message', (event) => {
+      const frame = readPageFrame(event.data)
+      if (!frame) return
+      const text = JSON.stringify(toAgent(frame))
+      if (frame.type === 'resize') {
+        terminal.size = text
+        if (terminal.agent && !terminal.opening) terminal.agent.send(text)
+        return
+      }
+      if (terminal.agent && !terminal.opening) {
+        terminal.agent.send(text)
+        return
+      }
+      queued.push(text)
+      terminal.opening ??= this.#open(id, terminal)
+        .then(() => {
+          for (const waiting of queued.splice(0)) terminal.agent?.send(waiting)
+        })
+        .catch((error: unknown) =>
+          this.#tell(id, {
+            type: 'play',
+            event: 'error',
+            message: error instanceof Error ? error.message : String(error),
+          }),
+        )
+        .finally(() => {
+          terminal.opening = undefined
+        })
+    })
+    server.addEventListener('close', () => {
+      terminal.agent?.close()
+      if (this.#terminals.get(id) === terminal) this.#terminals.delete(id)
+    })
+    return upgraded(client)
+  }
+
+  async #open(id: string, terminal: Terminal) {
+    const box = this.#box(id)
+    const started = Date.now()
+    const asleep = box.state !== 'running'
+    if (asleep) {
+      this.#tell(id, { type: 'play', event: 'waking' })
+      const woke = await this.#api.wake(id)
+      box.state = woke.value.state
+      await this.#save(this.#saved as Saved)
+    }
+    const agent = await this.#api.terminal(id)
+    terminal.agent = agent
+    if (terminal.size) agent.send(terminal.size)
+    agent.addEventListener('message', (event) => {
+      try {
+        terminal.page.send(String(event.data))
+      } catch {
+        agent.close()
+      }
+    })
+    agent.addEventListener('close', () => {
+      if (terminal.agent === agent) terminal.agent = undefined
+    })
+    if (asleep)
+      this.#tell(id, { type: 'play', event: 'woke', ms: Date.now() - started })
+  }
+
+  async fetch(request: Request): Promise<Response> {
+    const url = new URL(request.url)
+    const session = request.headers.get('x-play-session') ?? ''
+    try {
+      if (url.pathname === '/terminal')
+        return this.terminal(url.searchParams.get('box') ?? '')
+      if (url.pathname === '/state') return Response.json(this.#view())
+      const body = (await request.json().catch(() => ({}))) as { box?: string }
+      const box = body.box ?? ''
+      switch (url.pathname) {
+        case '/start':
+          return Response.json(
+            await this.start(
+              session,
+              request.headers.get('x-play-address') ?? '',
+            ),
+          )
+        case '/sleep':
+          return Response.json(await this.sleep(box))
+        case '/wake':
+          return Response.json(await this.wake(box))
+        case '/snapshot':
+          return Response.json(await this.snapshot(box))
+        case '/fork':
+          return Response.json(await this.fork(session, box))
+        case '/delete':
+          return Response.json(await this.delete(box))
+      }
+      return new Response(null, { status: StatusCodes.NOT_FOUND })
+    } catch (error) {
+      if (error instanceof HermitboxFailure)
+        return Response.json(
+          { error: { code: error.code, message: error.message } },
+          { status: error.status || StatusCodes.BAD_GATEWAY },
+        )
+      throw error
+    }
+  }
+}

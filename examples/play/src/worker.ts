@@ -1,0 +1,116 @@
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * The playground's Worker: it serves the page, gives each visitor a session (a Durable Object,
+ * named by a cookie), checks Turnstile before a session makes its first sandbox, and passes the
+ * page's calls and terminal sockets to that session. The sandbox work itself is `session.ts`'s;
+ * the global cap and the per-address limit are `capacity.ts`'s.
+ *
+ * Parts (`src/`): `worker.ts` routes; `session.ts` is a visitor's session; `capacity.ts` holds the
+ * limits across sessions; `limits.ts` is their arithmetic; `hermitbox.ts` calls Hermitbox's API;
+ * `frames.ts` is the terminal's frames; `turnstile.ts` checks a token; `runtime.ts` types the
+ * Workers runtime.
+ */
+
+import { StatusCodes } from 'http-status-codes'
+import type { Env, Namespace, ObjectId } from './runtime.ts'
+import { verifyTurnstile } from './turnstile.ts'
+
+export { Capacity } from './capacity.ts'
+export { PlaySession } from './session.ts'
+
+const COOKIE = 'play_session'
+const VERBS = new Set(['sleep', 'wake', 'snapshot', 'fork', 'delete'])
+
+/** The session the cookie names, or a new one; a cookie that isn't an object id starts over. */
+export function sessionId(
+  request: Request,
+  sessions: Namespace,
+): { id: ObjectId; fresh: boolean } {
+  const cookie = request.headers.get('cookie') ?? ''
+  const named = cookie
+    .split(';')
+    .map((part) => part.trim().split('='))
+    .find(([name]) => name === COOKIE)?.[1]
+  if (named)
+    try {
+      return { id: sessions.idFromString(named), fresh: false }
+    } catch {
+      // Not one of ours; make another.
+    }
+  return { id: sessions.newUniqueId(), fresh: true }
+}
+
+/** A call from another site can't drive a visitor's session: the page's own origin only. */
+export function sameOrigin(request: Request) {
+  const origin = request.headers.get('origin')
+  return origin === null || origin === new URL(request.url).origin
+}
+
+function failure(status: number, code: string, message: string) {
+  return Response.json({ error: { code, message } }, { status })
+}
+
+async function route(request: Request, env: Env): Promise<Response> {
+  const url = new URL(request.url)
+  if (url.pathname === '/api/config')
+    return Response.json({ turnstileSiteKey: env.TURNSTILE_SITE_KEY })
+  if (url.pathname === '/api/capacity')
+    return env.CAPACITY.get(env.CAPACITY.idFromName('global')).fetch(
+      new Request('https://capacity/status'),
+    )
+  if (!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(request)
+  if (!sameOrigin(request))
+    return failure(
+      StatusCodes.FORBIDDEN,
+      'cross_origin',
+      'Calls come from the page',
+    )
+  const { id, fresh } = sessionId(request, env.SESSIONS)
+  const verb = url.pathname.slice('/api/'.length)
+  const address = request.headers.get('cf-connecting-ip') ?? ''
+  let body = ''
+  if (verb === 'start') {
+    const { token } = (await request.json().catch(() => ({}))) as {
+      token?: string
+    }
+    if (!(await verifyTurnstile(env.TURNSTILE_SECRET, token, address)))
+      return failure(
+        StatusCodes.FORBIDDEN,
+        'turnstile',
+        'The check that you are a person did not pass',
+      )
+  } else if (verb === 'state' || verb === 'terminal') {
+    // Read the session, or open a terminal: no body.
+  } else if (VERBS.has(verb)) body = await request.text()
+  else
+    return failure(
+      StatusCodes.NOT_FOUND,
+      'not_found',
+      'No such playground call',
+    )
+  const inner = new Request(`https://session/${verb}${url.search}`, {
+    method: request.method,
+    headers: {
+      'x-play-session': id.toString(),
+      'x-play-address': address,
+      ...(verb === 'terminal'
+        ? { upgrade: request.headers.get('upgrade') ?? '' }
+        : {}),
+    },
+    body: request.method === 'GET' ? undefined : body,
+  })
+  const response = await env.SESSIONS.get(id).fetch(inner)
+  if (!fresh || verb === 'terminal') return response
+  const answered = new Response(response.body, response)
+  answered.headers.append(
+    'set-cookie',
+    `${COOKIE}=${id.toString()}; Path=/; HttpOnly; Secure; SameSite=Strict`,
+  )
+  return answered
+}
+
+export default {
+  fetch(request: Request, env: Env) {
+    return route(request, env)
+  },
+}

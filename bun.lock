@@ -144,6 +144,15 @@
         "http-status-codes": "2.3.0",
       },
     },
+    "examples/play": {
+      "name": "hermitbox-example-play",
+      "dependencies": {
+        "http-status-codes": "2.3.0",
+      },
+      "devDependencies": {
+        "hermitbox": "workspace:*",
+      },
+    },
     "integrations/celld": {
       "name": "@hermitbox/celld",
       "version": "0.1.0",
@@ -945,6 +954,8 @@
     "hermitbox-example-ai-vercel": ["hermitbox-example-ai-vercel@workspace:examples/ai-vercel"],
 
     "hermitbox-example-app-builder": ["hermitbox-example-app-builder@workspace:examples/app-builder"],
+
+    "hermitbox-example-play": ["hermitbox-example-play@workspace:examples/play"],
 
     "hono": ["hono@4.13.23", "", {}, "sha512-OS90dj7dcsftEEWCOef8jRbnHE5lbrOq0hNRqjSyPsOnaGZvvfof1KS05hQNb4kUOCfDq1mG3PmHoX37DMnHQg=="],
 

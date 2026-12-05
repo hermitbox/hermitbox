@@ -1,0 +1,105 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Hermitbox playground</title>
+    <meta
+      name="description"
+      content="A real Hermitbox sandbox in your browser: sleep it, wake it with a keystroke, snapshot it, fork it and delete it, with the time each one takes."
+    />
+    <link
+      rel="stylesheet"
+      href="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/css/xterm.min.css"
+      integrity="sha384-tStR1zLfWgsiXCF3IgfB3lBa8KmBe/lG287CL9WCeKgQYcp1bjb4/+mwN6oti4Co"
+      crossorigin="anonymous"
+    />
+    <link rel="stylesheet" href="/play.css" />
+    <script
+      src="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/lib/xterm.min.js"
+      integrity="sha384-J4qzUjBl1FxyLsl/kQPQIOeINsmp17OHYXDOMpMxlKX53ZfYsL+aWHpgArvOuof9"
+      crossorigin="anonymous"
+    ></script>
+    <script
+      src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&amp;onload=playTurnstileLoaded"
+      async
+      defer
+    ></script>
+    <script src="/play.js" defer></script>
+  </head>
+  <body>
+    <header>
+      <h1>Hermitbox playground</h1>
+      <p>
+        A real sandbox on a Hermitbox host, with its terminal here. Put it to
+        sleep, wake it by typing, snapshot it, fork it beside itself and delete
+        it. Every button shows how long Hermitbox took.
+      </p>
+    </header>
+
+    <section id="start">
+      <div id="human-check"></div>
+      <button id="start-button" type="button" disabled>
+        Start a sandbox
+      </button>
+      <p id="start-note" class="note">
+        It has no internet, small CPU and memory limits, and is deleted after
+        fifteen minutes.
+      </p>
+    </section>
+
+    <section id="boxes" aria-live="polite"></section>
+
+    <section id="concepts">
+      <h2>What the buttons do</h2>
+      <dl>
+        <dt>Sleep</dt>
+        <dd>
+          The sandbox stops using CPU. Its files stay, and where the host can
+          keep memory, its processes too.
+        </dd>
+        <dt>Wake on the next keystroke</dt>
+        <dd>
+          Type into a sleeping sandbox: the first key wakes it, and the time it
+          took appears in the log.
+        </dd>
+        <dt>Snapshot</dt>
+        <dd>A copy of the sandbox's files, kept to make sandboxes from.</dd>
+        <dt>Fork</dt>
+        <dd>
+          A snapshot, then a second sandbox made from it, opened beside the
+          first. Change one; the other doesn't move.
+        </dd>
+        <dt>Delete</dt>
+        <dd>
+          The sandbox is gone. A fork of it stays until you delete it too.
+        </dd>
+      </dl>
+      <p>
+        Hermitbox is open source.
+        <a href="https://github.com/hermitbox/hermitbox/tree/main/examples/play"
+          >This playground's code</a
+        >
+        shows how it is made, and how to run it on your own host.
+      </p>
+    </section>
+
+    <template id="box-template">
+      <article class="box">
+        <header>
+          <h2 class="box-title">Sandbox</h2>
+          <span class="box-state"></span>
+        </header>
+        <div class="terminal"></div>
+        <div class="buttons">
+          <button type="button" data-verb="sleep">Sleep</button>
+          <button type="button" data-verb="snapshot">Snapshot</button>
+          <button type="button" data-verb="fork">Fork</button>
+          <button type="button" data-verb="delete">Delete</button>
+        </div>
+        <ol class="log"></ol>
+      </article>
+    </template>
+  </body>
+</html>

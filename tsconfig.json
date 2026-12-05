@@ -22,7 +22,8 @@
     "edge/**/*.ts",
     "integrations/**/*.ts",
     "infra/**/*.ts",
-    "examples/app-builder/**/*.ts"
+    "examples/app-builder/**/*.ts",
+    "examples/play/**/*.ts"
   ],
   "exclude": [
     "node_modules"
