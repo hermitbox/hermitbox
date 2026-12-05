@@ -90,18 +90,18 @@ and a Cloudflare account.
 To try it on your own machine, put the same four values in `.dev.vars` (Cloudflare publishes
 Turnstile test keys that always pass) and run `bun run dev`.
 
-| Variable               | Default                | What it limits                                       |
-| ---------------------- | ---------------------- | ---------------------------------------------------- |
-| `PLAY_CONCURRENT`      | 4                      | Sandboxes running at once, every visitor together    |
-| `PLAY_PER_SESSION`     | 2                      | Sandboxes one visitor holds: the original and a fork |
-| `PLAY_STARTS_PER_HOUR` | 3                      | Sessions one address may start per window            |
-| `PLAY_RUNS_PER_HOUR`   | 10                     | Run-button runs one address may make per window      |
-| `PLAY_WINDOW_MS`       | one hour               | That window                                          |
-| `PLAY_LIFETIME_S`      | 900                    | A session's life; never more than 900                |
-| `PLAY_CPU_MILLIS`      | 500                    | CPU per sandbox, in thousandths of a core            |
-| `PLAY_MEMORY_MB`       | 256                    | Memory per sandbox                                   |
-| `PLAY_PIDS`            | 128                    | Processes per sandbox                                |
-| `PLAY_IMAGE`           | `debian:bookworm-slim` | The image each sandbox runs                          |
+| Variable               | Default       | What it limits                                                           |
+| ---------------------- | ------------- | ------------------------------------------------------------------------ |
+| `PLAY_CONCURRENT`      | 4             | Sandboxes running at once, every visitor together                        |
+| `PLAY_PER_SESSION`     | 2             | Sandboxes one visitor holds: the original and a fork                     |
+| `PLAY_STARTS_PER_HOUR` | 3             | Sessions one address may start per window                                |
+| `PLAY_RUNS_PER_HOUR`   | 10            | Run-button runs one address may make per window                          |
+| `PLAY_WINDOW_MS`       | one hour      | That window                                                              |
+| `PLAY_LIFETIME_S`      | 900           | A session's life; never more than 900                                    |
+| `PLAY_CPU_MILLIS`      | 500           | CPU per sandbox, in thousandths of a core                                |
+| `PLAY_MEMORY_MB`       | 256           | Memory per sandbox                                                       |
+| `PLAY_PIDS`            | 128           | Processes per sandbox                                                    |
+| `PLAY_IMAGE`           | `alpine:3.22` | The image each sandbox runs; the server preset's allowlist must admit it |
 
 ## Limits worth knowing
 

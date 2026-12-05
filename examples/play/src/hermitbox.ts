@@ -14,8 +14,23 @@ import type {
   SandboxView,
   SnapshotView,
 } from 'hermitbox'
+import { SDK_DEFAULTS } from '../../../sdk/typescript/src/generated/defaults.ts'
 
 export type { MakeRequest, SandboxView, SnapshotView }
+
+/** The image a playground sandbox runs: small, with a shell, and admitted by the server preset's
+ * default image allowlist (`alpine:`), the image Hermitbox's own docs run. */
+export const DEFAULT_IMAGE = 'alpine:3.22'
+
+/** The image part of a make request. A sandbox made from an image keeps that image's own
+ * command, which for a shell image exits at once; the SDK gives such a request its keep-alive
+ * entrypoint, and so does this, taken from the SDK's generated defaults. */
+export function imageRequest(image: string | undefined) {
+  return {
+    image: image || DEFAULT_IMAGE,
+    entrypoint: [...SDK_DEFAULTS.entrypoint],
+  }
+}
 
 /** The fields of the API's `SandboxToken` this file reads; the SDK doesn't export that type. */
 type SandboxToken = { token: string; url: string }

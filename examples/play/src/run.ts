@@ -12,6 +12,7 @@ import {
   type ExecOutcome,
   HermitboxApi,
   HermitboxFailure,
+  imageRequest,
 } from './hermitbox.ts'
 import { readLimits, SECOND_MS } from './limits.ts'
 import type { Env } from './runtime.ts'
@@ -22,7 +23,6 @@ export const MAX_CODE_CHARS = 8192
 const RUN_TIMEOUT_S = 20
 /** How long a run's sandbox and lease may outlive a Worker that never deletes them. */
 const RUN_LIFETIME_S = 90
-const DEFAULT_IMAGE = 'debian:bookworm-slim'
 
 export type RunResult = ExecOutcome & {
   timings: { makeMs: number; runMs: number; deleteMs: number }
@@ -70,7 +70,7 @@ export async function runOnce(
   let box: string | undefined
   try {
     const made = await api.make({
-      image: (env.PLAY_IMAGE as string | undefined) ?? DEFAULT_IMAGE,
+      ...imageRequest(env.PLAY_IMAGE as string | undefined),
       network: 'none',
       ttl: RUN_LIFETIME_S,
       resources: {

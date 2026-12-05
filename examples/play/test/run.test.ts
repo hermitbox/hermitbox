@@ -2,7 +2,13 @@
 /** The Run button's backend: code checks, exec's events, the run allowance and cleanup. */
 
 import { describe, expect, test } from 'bun:test'
-import { type Fetch, HermitboxApi, readExec } from '../src/hermitbox.ts'
+import { SDK_DEFAULTS } from '../../../sdk/typescript/src/generated/defaults.ts'
+import {
+  DEFAULT_IMAGE,
+  type Fetch,
+  HermitboxApi,
+  readExec,
+} from '../src/hermitbox.ts'
 import { admit, DEFAULT_LIMITS, emptyLedger, record } from '../src/limits.ts'
 import { MAX_CODE_CHARS, readCode, runOnce } from '../src/run.ts'
 import type { Env } from '../src/runtime.ts'
@@ -71,6 +77,7 @@ describe('run allowance', () => {
 describe('runOnce', () => {
   function world(execStatus = 200) {
     const calls: string[] = []
+    const bodies = new Map<string, unknown>()
     const capacity = {
       fetch: async (request: Request) => {
         calls.push(`capacity ${new URL(request.url).pathname}`)
@@ -83,6 +90,8 @@ describe('runOnce', () => {
     const send: Fetch = async (url, init) => {
       const path = new URL(url).pathname
       calls.push(`${init?.method ?? 'GET'} ${path}`)
+      if (typeof init?.body === 'string')
+        bodies.set(path, JSON.parse(init.body))
       if (path === '/v1/sandboxes')
         return Response.json({ id: 'sbx', state: 'running' })
       if (path.endsWith('/exec'))
@@ -97,8 +106,17 @@ describe('runOnce', () => {
       return Response.json({ existed: true })
     }
     const api = new HermitboxApi({ url: 'https://api', key: 'k', fetch: send })
-    return { calls, env, api }
+    return { calls, env, api, bodies }
   }
+
+  test('a run asks for an admitted image with a keep-alive entrypoint', async () => {
+    const { env, api, bodies } = world()
+    await runOnce(env, 'echo ok', '1.2.3.4', api)
+    const made = bodies.get('/v1/sandboxes') as Record<string, unknown>
+    expect(made.image).toBe(DEFAULT_IMAGE)
+    expect(made.entrypoint).toEqual([...SDK_DEFAULTS.entrypoint])
+    expect(made.network).toBe('none')
+  })
 
   test('a run makes, runs, deletes and releases', async () => {
     const { calls, env, api } = world()
