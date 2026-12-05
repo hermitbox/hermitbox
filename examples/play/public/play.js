@@ -11,9 +11,15 @@ const startNote = document.getElementById('start-note')
 const template = document.getElementById('box-template')
 const panes = new Map()
 let turnstileToken = ''
-// Turnstile's script calls this once it has loaded (its `onload` parameter).
+// Turnstile's script calls this once it has loaded (its `onload` parameter). The script is
+// added only after the callback exists, so it can never load first and call nothing.
 const turnstileLoaded = new Promise((resolve) => {
   window.playTurnstileLoaded = resolve
+  const script = document.createElement('script')
+  script.src =
+    'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&onload=playTurnstileLoaded'
+  script.async = true
+  document.head.append(script)
 })
 
 async function call(verb, body) {
