@@ -9,6 +9,7 @@
 import { JOIN_TOKEN_ENV } from '../../control/src/join-token.ts'
 import { SANDBOX_AGENT_TEMPLATE } from '../../integrations/rivet/src/template.ts'
 import { SDK_DEFAULTS } from '../../sdk/typescript/src/generated/defaults.ts'
+import { paint, type Style } from './brand.ts'
 import { BUILTIN_TEMPLATES } from './builtin-template.ts'
 import { GIT_VERBS } from './sandbox-field.ts'
 import { LOCAL_PRESETS, PRESETS } from './up-preset.ts'
@@ -615,11 +616,15 @@ const durationPages = ['run', 'sandbox', 'project']
 for (const name of durationPages)
   (pages[name] as Page).sections.push(['Durations', [durations]])
 
-function render(page: Page, name?: string) {
+/** Help is words for a person: plain unless `style` brings colour. */
+const PLAIN: Style = { live: false, color: 'none', width: 80 }
+
+function render(page: Page, name?: string, style = PLAIN) {
+  const heading = (text: string) => paint(style, undefined, text, true)
   const lines = [
-    page.summary,
+    heading(page.summary),
     '',
-    'Usage:',
+    heading('Usage:'),
     ...page.usage.map((line) => `  ${line}`),
   ]
   for (const [title, rows] of page.sections) {
@@ -635,17 +640,31 @@ function render(page: Page, name?: string) {
     )
     lines.push(
       '',
-      `${title}:`,
+      heading(`${title}:`),
       ...split.map(([left, right]) =>
-        right ? `  ${(left as string).padEnd(width)}  ${right}` : `  ${left}`,
+        right
+          ? `  ${paint(style, 'claw', (left as string).padEnd(width))}  ${right}`
+          : `  ${left}`,
       ),
     )
   }
-  lines.push('', 'Examples:', ...page.examples.map((line) => `  ${line}`), '')
   lines.push(
-    name
-      ? `Run 'hermitbox --help' for every command. Docs: ${docs}`
-      : `Run 'hermitbox <command> --help' for details. Docs: ${docs}`,
+    '',
+    heading('Examples:'),
+    ...page.examples.map(
+      (line) =>
+        `  ${style.color === 'none' ? '' : `${paint(style, 'prompt', '$')} `}${line}`,
+    ),
+    '',
+  )
+  lines.push(
+    paint(
+      style,
+      'muted',
+      name
+        ? `Run 'hermitbox --help' for every command. Docs: ${docs}`
+        : `Run 'hermitbox <command> --help' for details. Docs: ${docs}`,
+    ),
   )
   return lines.join('\n')
 }
@@ -656,19 +675,20 @@ const asksHelp = (word: string | undefined) =>
 /** The help to print for these arguments, or undefined when they ask for none. A `--` ends the
  * search, so `run -- grep --help` runs grep. `config` alone has nothing to run, so it prints its
  * page. */
-export function helpFor(argv: string[]): string | undefined {
+export function helpFor(argv: string[], style = PLAIN): string | undefined {
   const [group, ...args] = argv
-  if (group === undefined || asksHelp(group)) return render(root)
+  if (group === undefined || asksHelp(group))
+    return render(root, undefined, style)
   if (group === 'help') {
     const page = args[0] === undefined ? undefined : pages[args[0]]
-    return page ? render(page, args[0]) : render(root)
+    return page ? render(page, args[0], style) : render(root, undefined, style)
   }
   if (group === 'config' && args.length === 0)
-    return render(pages.config as Page, group)
+    return render(pages.config as Page, group, style)
   const end = args.indexOf('--')
   if (!(end < 0 ? args : args.slice(0, end)).some(asksHelp)) return undefined
   const page = pages[group]
-  return page ? render(page, group) : render(root)
+  return page ? render(page, group, style) : render(root, undefined, style)
 }
 
 /** The page `hermitbox <command> --help` prints, for the test that holds it to the parser. */
