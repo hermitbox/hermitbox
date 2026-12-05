@@ -111,7 +111,12 @@ function open(id) {
       since = performance.now()
       echoFrom = since
     }
-    ws.send(encoder.encode(data))
+    // The box drops a message over its input limit, so a paste goes in pieces.
+    const bytes = encoder.encode(data)
+    const most = config.limits.inputBytes
+    for (let at = 0; at < bytes.length; at += most) {
+      ws.send(bytes.subarray(at, at + most))
+    }
   })
   $('sleep').onclick = () => {
     since = performance.now()
