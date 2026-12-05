@@ -3,15 +3,33 @@
 const { createHash } = require('node:crypto')
 const { spawnSync } = require('node:child_process')
 const { createReadStream, createWriteStream } = require('node:fs')
-const { mkdir, chmod } = require('node:fs/promises')
+const { mkdir, chmod, rm } = require('node:fs/promises')
 const { join } = require('node:path')
 const { Readable } = require('node:stream')
 const { pipeline } = require('node:stream/promises')
 
-async function verifiedDownload(pin, file) {
+// A mirror's dropped connection or bare 5xx is worth another try; a digest that
+// differs on a whole download is not, so only fetch and transfer errors retry.
+const downloadAttempts = 3
+
+async function downloadOnce(pin, file) {
   const response = await fetch(pin.url, { signal: AbortSignal.timeout(120_000) })
   if (!response.ok || !response.body) throw new Error(`Service download failed with HTTP ${response.status}`)
   await pipeline(Readable.fromWeb(response.body), createWriteStream(file, { flags: 'wx', mode: 0o600 }))
+}
+
+async function verifiedDownload(pin, file) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await downloadOnce(pin, file)
+      break
+    } catch (error) {
+      await rm(file, { force: true })
+      if (attempt >= downloadAttempts) throw error
+      console.error(`${error.message}; retrying (${attempt + 1} of ${downloadAttempts})`)
+      await new Promise(resolve => setTimeout(resolve, attempt * 2_000))
+    }
+  }
   const digest = createHash('sha256')
   for await (const chunk of createReadStream(file)) digest.update(chunk)
   if (digest.digest('hex') !== pin.sha256) throw new Error('Service download digest mismatch')
