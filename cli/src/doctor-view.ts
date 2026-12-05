@@ -63,19 +63,20 @@ function header(style: Style, probe: HostProbe) {
   ]
     .filter(Boolean)
     .join(' · ')
-  const mark = logo({ ...style, width: 0 })
+  const mark = logo(style, 2, true)
   const words = [
     '',
     '',
     `${paint(style, undefined, 'hermitbox doctor', true)}`,
     paint(style, 'muted', facts),
   ]
+  const widest = Math.max(0, ...mark.map((line) => Bun.stripANSI(line).length))
   if (!mark.length) return ['', `${indent}${words[2]}  ${words[3]}`, '']
   return [
     '',
     ...mark.map(
       (line, row) =>
-        `${line}${words[row] ? `${' '.repeat(MARK_WIDTH - Bun.stripANSI(line).length)}${words[row]}` : ''}`,
+        `${line}${words[row] ? `${' '.repeat(Math.max(MARK_WIDTH, widest + 3) - Bun.stripANSI(line).length)}${words[row]}` : ''}`,
     ),
     '',
   ]

@@ -26,17 +26,13 @@ export function announce(
   } = process.stderr,
 ) {
   const style = styleFor(output)
-  if (!style.live) return
   const art = logo(style)
-  const title = art.length
-    ? ''
-    : `  ${paint(style, undefined, 'Hermitbox', true)} `
+  if (!art.length) return
   const facts = [HERMITBOX_VERSION, `${preset} preset`, architecture].join(
     ' · ',
   )
   output.write(
-    `\n${art.map((line) => `${line}\n`).join('')}${art.length ? '\n' : ''}` +
-      `${title}${paint(style, 'muted', art.length ? `  ${facts}` : facts)}\n\n`,
+    `\n${art.map((line) => `${line}\n`).join('')}\n${paint(style, 'muted', `  ${facts}`)}\n\n`,
   )
 }
 

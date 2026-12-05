@@ -7,6 +7,9 @@ import tokens from '../../site/public/design-system/tokens.css' with {
   type: 'text',
 }
 import { art } from '../../site/src/agent.ts'
+/** The design system's ASCII crab (`project/assets/Illustrations/ascii-crab.txt`), vendored
+ * unchanged: the logo for a terminal that can't draw the pixel art. */
+import crab from './ascii-crab.txt' with { type: 'text' }
 
 /** One of the design system's `--term-*` colours, as `#rrggbb`. */
 function token(name: string) {
@@ -30,8 +33,12 @@ type Stream = { isTTY?: boolean; columns?: number }
 export type Style = {
   /** A terminal that can redraw a line and wants words for a person, not records. */
   live: boolean
-  color: 'none' | '256' | 'truecolor'
+  color: 'none' | '16' | '256' | 'truecolor'
   width: number
+  /** A terminal at all, `TERM=dumb` included: it gets the plain crab. */
+  tty?: boolean
+  /** The locale can show the pixel logo's half blocks. */
+  unicode?: boolean
 }
 export function styleFor(
   stream: Stream,
@@ -40,10 +47,18 @@ export function styleFor(
   const live = Boolean(stream.isTTY) && env.TERM !== 'dumb'
   // no-color.org: present and not empty.
   const color = !live || env.NO_COLOR ? 'none' : depth(env)
-  return { live, color, width: stream.columns || 80 }
+  const locale = env.LC_ALL || env.LC_CTYPE || env.LANG || ''
+  return {
+    live,
+    color,
+    width: stream.columns || 80,
+    tty: Boolean(stream.isTTY),
+    unicode: /utf-?8/i.test(locale),
+  }
 }
 function depth(env: Record<string, string | undefined>) {
-  return /^(truecolor|24bit)$/i.test(env.COLORTERM ?? '') ? 'truecolor' : '256'
+  if (/^(truecolor|24bit)$/i.test(env.COLORTERM ?? '')) return 'truecolor'
+  return /256/.test(env.TERM ?? '') ? '256' : '16'
 }
 
 const rgb = (hex: string) =>
@@ -70,9 +85,48 @@ function xterm(hex: string) {
 }
 /** The SGR parameters that set `hex` as the foreground (38) or background (48). */
 function sgr(style: Style, hex: string, layer: 38 | 48) {
-  return style.color === 'truecolor'
-    ? `${layer};2;${rgb(hex).join(';')}`
-    : `${layer};5;${xterm(hex)}`
+  if (style.color === 'truecolor') return `${layer};2;${rgb(hex).join(';')}`
+  if (style.color === '16') return String(basic(hex) + (layer === 48 ? 10 : 0))
+  return `${layer};5;${xterm(hex)}`
+}
+/** The xterm colours of the 16 basic ANSI codes, in code order: 30–37, then 90–97. */
+const BASIC = [
+  [0, 0, 0],
+  [205, 0, 0],
+  [0, 205, 0],
+  [205, 205, 0],
+  [0, 0, 238],
+  [205, 0, 205],
+  [0, 205, 205],
+  [229, 229, 229],
+  [127, 127, 127],
+  [255, 0, 0],
+  [0, 255, 0],
+  [255, 255, 0],
+  [92, 92, 255],
+  [255, 0, 255],
+  [0, 255, 255],
+  [255, 255, 255],
+]
+/** The basic foreground code (30–37, 90–97) nearest `hex`. */
+function basic(hex: string) {
+  const [r, g, b] = rgb(hex)
+  // A coloured token keeps a colour: black, white and the greys stand only for greys.
+  const saturated = Math.max(r, g, b) - Math.min(r, g, b) > 64
+  let best = 0
+  let nearest = Number.POSITIVE_INFINITY
+  for (const [index, [cr, cg, cb]] of BASIC.entries()) {
+    if (saturated && [0, 7, 8, 15].includes(index)) continue
+    const distance =
+      ((cr as number) - r) ** 2 +
+      ((cg as number) - g) ** 2 +
+      ((cb as number) - b) ** 2
+    if (distance < nearest) {
+      nearest = distance
+      best = index
+    }
+  }
+  return best < 8 ? 30 + best : 82 + best
 }
 /** `text` in `tone`, bold where asked; unchanged without colour. */
 export function paint(
@@ -107,16 +161,25 @@ function pixels() {
 /** The columns the crab's mark takes before the wordmark starts. */
 const MARK_COLUMNS = 16
 
-/** The logo as terminal lines, two pixel rows to a line in half blocks, or nothing without
- * colour. A terminal narrower than the wordmark gets the mark alone. */
-export function logo(style: Style, indent = 2) {
-  if (style.color === 'none') return []
+/** The logo as terminal lines. A terminal with 256 colours or more and a UTF-8 locale gets the
+ * pixel logo, two pixel rows to a line in half blocks, and the mark alone where it is narrower
+ * than the wordmark. Any other terminal gets the ASCII crab with the word beside it, in colour
+ * where it has any. Output that is not a terminal gets nothing. `mark` leaves the word out. */
+export function logo(style: Style, indent = 2, mark = false) {
+  if (!style.tty && !style.live) return []
+  const pixel =
+    (style.color === 'truecolor' || style.color === '256') &&
+    style.unicode !== false
+  if (!pixel) return asciiCrab(style, indent, mark)
   const grid = pixels()
-  const full = (grid[0]?.length ?? 0) + indent < style.width
-  const columns = full ? (grid[0]?.length ?? 0) : MARK_COLUMNS
+  const wide = grid[0]?.length ?? 0
+  // The 79-column lockup fits an 80-column terminal by giving up its indent.
+  const full = !mark && wide < style.width
+  const margin = full ? Math.min(indent, style.width - 1 - wide) : indent
+  const columns = full ? wide : MARK_COLUMNS
   const lines: string[] = []
   for (let y = 0; y < grid.length; y += 2) {
-    let line = ' '.repeat(indent)
+    let line = ' '.repeat(margin)
     for (let x = 0; x < columns; x++)
       line += cell(style, grid[y]?.[x], grid[y + 1]?.[x])
     lines.push(`${line.trimEnd()}\x1b[0m`)
@@ -134,4 +197,24 @@ function cell(style: Style, top?: string, bottom?: string) {
   // The terminal's own colour can only be a foreground, so it takes the half it is in.
   if (bottom === 'ink') return `\x1b[0;${fg(bottom)};${bg(top)}m▄`
   return `\x1b[0;${fg(top)};${bg(bottom)}m▀`
+}
+
+/** Where the crab's parts are, by line and column: its claw right of the box, its body and `>_`
+ * in coral, the box itself in kraft, as the design system's Terminal component colours them. */
+function crabTone(line: number, column: number): Tone {
+  if (column >= 18) return 'claw'
+  if (line >= 1 && column >= 9) return 'prompt'
+  if (line === 1 && (column === 4 || column === 5)) return 'prompt'
+  return 'box'
+}
+function asciiCrab(style: Style, indent: number, mark: boolean) {
+  const lines = crab.replace(/\n$/, '').split('\n')
+  return lines.map((text, line) => {
+    let out = ' '.repeat(Math.max(0, indent - 2))
+    for (const [column, char] of [...text].entries())
+      out += char === ' ' ? char : paint(style, crabTone(line, column), char)
+    return !mark && line === 2
+      ? `${out}${' '.repeat(26 - text.length)}${paint(style, undefined, 'hermitbox', true)}`
+      : out
+  })
 }
