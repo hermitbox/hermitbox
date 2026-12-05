@@ -146,8 +146,20 @@ export class Builder {
 
   /** A new project: a sandbox from the template, asked to keep the app off the host. A host that
    * can't promise that refuses by name; the project is then made without it and says so. */
-  async create(owner: string, name: string) {
+  /** Holds a place for a new app when fewer than `most` are alive or being made, atomically:
+   * its id, or nothing when there is no room. `release` gives an unused place back. */
+  reserve(most?: number) {
+    if (most && this.live().length + this.#making.size >= most) return undefined
     const id = crypto.randomUUID()
+    this.#making.add(id)
+    return id
+  }
+  release(id: string) {
+    this.#making.delete(id)
+  }
+
+  async create(owner: string, name: string, place?: string) {
+    const id = place ?? this.reserve() ?? crypto.randomUUID()
     this.#making.add(id)
     try {
       return await this.creating(id, owner, name)
@@ -362,13 +374,15 @@ export class Builder {
   }
 
   /** A second project from one version, to try another idea beside the first. */
-  async fork(id: string, n: number) {
-    const project = this.get(id)
-    const { version, snapshot } = await this.snapshotOf(project, n)
-    const forkId = crypto.randomUUID()
-    const createdAt = new Date().toISOString()
+  /** A fork keeps its source's lifetime: the versions it starts with are the source's snapshots,
+   * which go when the source does. */
+  async fork(id: string, n: number, place?: string) {
+    const forkId = place ?? crypto.randomUUID()
     this.#making.add(forkId)
     try {
+      const project = this.get(id)
+      const { version, snapshot } = await this.snapshotOf(project, n)
+      const createdAt = project.createdAt ?? new Date().toISOString()
       const fork = await snapshot.fork(
         this.made(createdAt, { [LABEL]: forkId }),
       )

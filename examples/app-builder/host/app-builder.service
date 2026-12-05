@@ -13,7 +13,9 @@ Environment=APP_BUILDER_STATE=/var/lib/app-builder/projects.json HOME=/var/lib/a
 StateDirectory=app-builder
 StateDirectoryMode=0700
 WorkingDirectory=__SRC__
-ExecStart=/usr/local/bin/bun examples/app-builder/serve.ts
+# Loopback whatever the environment file says: only the tunnel reaches it, so only Cloudflare sets
+# the visitor's address header.
+ExecStart=/usr/bin/env APP_BUILDER_HOSTNAME=127.0.0.1 /usr/local/bin/bun examples/app-builder/serve.ts
 Restart=always
 RestartSec=5
 NoNewPrivileges=yes

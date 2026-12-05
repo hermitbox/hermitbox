@@ -153,14 +153,15 @@ export function startAppBuilder(options: AppBuilderOptions = {}) {
   const sweeping = open.lifetimeMinutes
     ? setInterval(() => builder.sweep().catch(() => undefined), SWEEP_MS)
     : undefined
-  /** Refuses a new sandbox the limits don't allow, or a visitor Turnstile didn't pass; nothing
-   * when it may be made. */
+  /** A place for a new sandbox (an app or a fork), held until it is made, or the answer that
+   * refuses one the limits don't allow or a visitor Turnstile didn't pass. */
   const admit = async (
     address: string,
     token: unknown,
-  ): Promise<Response | undefined> => {
-    const refuse = (message: string, status: number) =>
-      answer({ error: { message } }, status)
+  ): Promise<{ place: string } | { refused: Response }> => {
+    const refuse = (message: string, status: number) => ({
+      refused: answer({ error: { message } }, status),
+    })
     if (
       open.turnstile &&
       !(await verify(open.turnstile.secret, token, address))
@@ -169,22 +170,26 @@ export function startAppBuilder(options: AppBuilderOptions = {}) {
         'The check that you are a person failed; try again',
         StatusCodes.FORBIDDEN,
       )
-    if (open.maxProjects && builder.live().length >= open.maxProjects)
-      return refuse(
-        `${open.maxProjects} apps are being built right now, the most this server takes; try again in a few minutes`,
-        StatusCodes.SERVICE_UNAVAILABLE,
-      )
+    // From here to the reservation nothing waits, so concurrent requests can't all pass the cap.
     if (open.minFreeBytes && freeBytes(builder.store.path) < open.minFreeBytes)
       return refuse(
         'This server is short of disk; try again in a few minutes',
         StatusCodes.SERVICE_UNAVAILABLE,
       )
-    if (allowance && !allowance.take(address))
+    const place = builder.reserve(open.maxProjects)
+    if (!place)
+      return refuse(
+        `${open.maxProjects} apps are being built right now, the most this server takes; try again in a few minutes`,
+        StatusCodes.SERVICE_UNAVAILABLE,
+      )
+    if (allowance && !allowance.take(address)) {
+      builder.release(place)
       return refuse(
         `Each visitor makes at most ${open.perAddress} apps an hour`,
         StatusCodes.TOO_MANY_REQUESTS,
       )
-    return undefined
+    }
+    return { place }
   }
   const bundles = new Map<string, string>()
   let origin = ''
@@ -244,12 +249,13 @@ export function startAppBuilder(options: AppBuilderOptions = {}) {
           { error: { message: 'Say who you are' } },
           StatusCodes.BAD_REQUEST,
         )
-      const refused = await admit(address, turnstile)
-      if (refused) return refused
+      const admitted = await admit(address, turnstile)
+      if ('refused' in admitted) return admitted.refused
       return answer(
         await builder.create(
           owner.trim(),
           String(name || 'Untitled app').slice(0, 80),
+          admitted.place,
         ),
         StatusCodes.CREATED,
       )
@@ -294,10 +300,10 @@ export function startAppBuilder(options: AppBuilderOptions = {}) {
     if (verb === 'restore' && post)
       return answer(await builder.restore(id, Number(version)))
     if (verb === 'fork' && post) {
-      const refused = await admit(address, turnstile)
-      if (refused) return refused
+      const admitted = await admit(address, turnstile)
+      if ('refused' in admitted) return admitted.refused
       return answer(
-        await builder.fork(id, Number(version)),
+        await builder.fork(id, Number(version), admitted.place),
         StatusCodes.CREATED,
       )
     }

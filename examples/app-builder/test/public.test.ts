@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Hermitbox } from 'hermitbox'
 import { StatusCodes } from 'http-status-codes'
+import { Builder, type Project } from '../project.ts'
 import {
   Allowance,
   clientAddress,
@@ -169,6 +170,94 @@ test('open to anyone, the server refuses a visitor Turnstile failed, past the ca
     })
   } finally {
     builder.stop()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('apps being made count against the cap, so concurrent requests cannot pass it together', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'app-builder-cap-'))
+  let made = 0
+  const hb = {
+    sandbox: async () => {
+      made++
+      await Bun.sleep(50)
+      return { id: `box-${made}`, previewUrl: 'https://preview' }
+    },
+    sandboxes: async () => [],
+  } as unknown as Hermitbox
+  const port = 40000 + Math.floor(Math.random() * 20000)
+  const builder = startAppBuilder({
+    hb,
+    agent: 'scripted',
+    statePath: join(dir, 'projects.json'),
+    port,
+    env: {
+      APP_BUILDER_PUBLIC_URL: `http://127.0.0.1:${port}/`,
+      APP_BUILDER_HOSTNAME: '127.0.0.1',
+      APP_BUILDER_TURNSTILE_SITE_KEY: 'site',
+      APP_BUILDER_TURNSTILE_SECRET: 'secret',
+      APP_BUILDER_MAX_PROJECTS: '1',
+      APP_BUILDER_LIFETIME_MINUTES: '15',
+    },
+    verify: async () => true,
+  })
+  try {
+    const statuses = await Promise.all(
+      [1, 2, 3].map(async () => {
+        const response = await fetch(`${builder.url}api/projects`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ owner: 'me #1', name: 'App', turnstile: 't' }),
+        })
+        return response.status
+      }),
+    )
+    expect(statuses.sort()).toEqual([
+      StatusCodes.CREATED,
+      StatusCodes.SERVICE_UNAVAILABLE,
+      StatusCodes.SERVICE_UNAVAILABLE,
+    ])
+    expect(made).toBe(1)
+  } finally {
+    builder.stop()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('a fork lives as long as the app whose snapshots it starts from', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'app-builder-fork-'))
+  try {
+    const snapshot = {
+      id: 'snap',
+      fork: async () => ({ id: 'fork-box', previewUrl: 'https://p' }),
+    }
+    const hb = {
+      sandbox: async () => ({ snapshots: async () => [snapshot] }),
+    } as unknown as Hermitbox
+    const builder = new Builder(
+      hb,
+      'scripted',
+      {},
+      join(dir, 'projects.json'),
+      '5m',
+      { lifetimeMinutes: 15 },
+    )
+    builder.store.put('p', {
+      id: 'p',
+      owner: 'me',
+      name: 'App',
+      sandbox: 'first',
+      versions: [
+        { n: 1, snapshot: 'snap', sandbox: 'first', prompt: 'x', at: '' },
+      ],
+      agentIn: ['scripted@first'],
+      required: [],
+      createdAt: '2026-12-05T10:00:00.000Z',
+    } as Project)
+    const fork = await builder.fork('p', 1)
+    expect(fork.createdAt).toBe('2026-12-05T10:00:00.000Z')
+    expect(fork.agentIn).toContain('scripted@fork-box')
+  } finally {
     rmSync(dir, { recursive: true, force: true })
   }
 })
