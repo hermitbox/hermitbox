@@ -1,3 +1,4 @@
+/** Tests of the SQLite block device: reads, writes across chunks, the quota and generations. */
 import { describe, expect, test } from 'bun:test'
 import { CHUNK, SqlDisk, seedDisk } from '../src/disk.ts'
 import { memorySql } from './sql.ts'

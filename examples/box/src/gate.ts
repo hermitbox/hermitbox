@@ -6,7 +6,6 @@
  * entry once the window it counts in has passed.
  */
 import { DurableObject } from 'cloudflare:workers'
-import type { Env } from './env.ts'
 import { limits } from './limits.ts'
 
 export type Admission = { ok: true } | { ok: false; reason: string }
@@ -21,8 +20,8 @@ async function digest(text: string): Promise<string> {
     .join('')
 }
 
-export class Gate extends DurableObject<Env> {
-  constructor(ctx: DurableObjectState, env: Env) {
+export class Gate extends DurableObject<object> {
+  constructor(ctx: DurableObjectState, env: object) {
     super(ctx, env)
     ctx.storage.sql.exec(
       'CREATE TABLE IF NOT EXISTS made (id TEXT PRIMARY KEY, who TEXT NOT NULL, at INTEGER NOT NULL)',

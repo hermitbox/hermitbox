@@ -16,7 +16,6 @@ import { bundledBoot, createKernel, readKwsparse } from 'unkernel/web'
 // wrangler bundles a .wasm import as a compiled module; it does not follow package exports.
 import kernelModule from '../node_modules/unkernel/dist/unkernel.wasm'
 import { CHUNK, createDiskTables, SqlDisk, seedDisk } from './disk.ts'
-import type { Env } from './env.ts'
 import { limits } from './limits.ts'
 import { createSnapshotTables, loadSnapshot, saveSnapshot } from './snapshot.ts'
 
@@ -26,7 +25,7 @@ type State = 'new' | 'asleep' | 'waking' | 'awake' | 'sleeping'
 /** Console output kept for a tab that connects later, in bytes. */
 const SCROLLBACK = 32 * 1024
 
-export class Box extends DurableObject<Env> {
+export class Box extends DurableObject<object> {
   #vm: Kernel | null = null
   #state: State = 'new'
   #busy: Promise<void> | null = null
@@ -35,7 +34,7 @@ export class Box extends DurableObject<Env> {
   /** True once this instance has put the machine to sleep: a wake without it came after an eviction. */
   #sleptHere = false
 
-  constructor(ctx: DurableObjectState, env: Env) {
+  constructor(ctx: DurableObjectState, env: object) {
     super(ctx, env)
     const sql = ctx.storage.sql
     sql.exec('CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v)')
