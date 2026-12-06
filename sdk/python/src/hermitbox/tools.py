@@ -42,11 +42,25 @@ class Desktop:
     def type(self,text):return self._request('desktop/type',{'text':text})
     def key(self,combo):return self._request('desktop/key',{'combo':combo})
     def scroll(self,dx,dy):return self._request('desktop/scroll',{'dx':dx,'dy':dy})
+def _engine_refused(engine,health):
+    """An earlier agent ignores a named engine and would serve Chromium in its place."""
+    if engine not in (None,'chromium') and engine not in (health.get('browserEngines') or ()):
+        return HermitboxError(0,{'error':{'code':'unsupported','message':f'This agent does not offer the {engine} browser engine; upgrade Hermitbox'}})
 class Browser(Desktop):
-    def __call__(self):return self._request('browser')
-    def screenshot(self,url):
+    """The headless browser: engine 'chromium', the default, or 'lightpanda', which serves CDP
+    without rendering pixels, so a screenshot asked of it is refused."""
+    def _engine(self,engine):
+        if engine in (None,'chromium'):return
+        refused=_engine_refused(engine,self.agent.request('/_hermitbox/health'))
+        if refused:raise refused
+    def __call__(self,engine=None):
+        if engine is None:return self._request('browser')
+        self._engine(engine)
+        return self._request('browser',{'engine':engine})
+    def screenshot(self,url,engine=None):
         self._check()
-        return self.agent.raw('/_hermitbox/browser/screenshot','POST',json_body={'url':url}).content
+        self._engine(engine)
+        return self.agent.raw('/_hermitbox/browser/screenshot','POST',json_body={'url':url} if engine is None else {'url':url,'engine':engine}).content
 class Ssh(Desktop):
     def __init__(self,agent,http,id):super().__init__(agent);self.http,self.path=http,f'/v1/sandboxes/{quote(id,safe="")}/ssh'
     def __call__(self):
@@ -77,10 +91,19 @@ class AsyncDesktop:
     async def key(self,combo):return await self._request('desktop/key',{'combo':combo})
     async def scroll(self,dx,dy):return await self._request('desktop/scroll',{'dx':dx,'dy':dy})
 class AsyncBrowser(AsyncDesktop):
-    async def __call__(self):return await self._request('browser')
-    async def screenshot(self,url):
+    """The headless browser, as Browser."""
+    async def _engine(self,engine):
+        if engine in (None,'chromium'):return
+        refused=_engine_refused(engine,await self.agent.request('/_hermitbox/health'))
+        if refused:raise refused
+    async def __call__(self,engine=None):
+        if engine is None:return await self._request('browser')
+        await self._engine(engine)
+        return await self._request('browser',{'engine':engine})
+    async def screenshot(self,url,engine=None):
         await self._check()
-        return (await self.agent.raw('/_hermitbox/browser/screenshot','POST',json_body={'url':url})).content
+        await self._engine(engine)
+        return (await self.agent.raw('/_hermitbox/browser/screenshot','POST',json_body={'url':url} if engine is None else {'url':url,'engine':engine})).content
 class AsyncSsh(AsyncDesktop):
     def __init__(self,agent,http,id):super().__init__(agent);self.http,self.path=http,f'/v1/sandboxes/{quote(id,safe="")}/ssh'
     async def __call__(self):

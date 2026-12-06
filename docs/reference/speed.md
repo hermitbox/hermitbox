@@ -58,6 +58,31 @@ images have no absolute latency budget. The same deployment case checks desktop 
 raw SSH wake and revocation, real Mountpoint and rclone reads and writes, a read-only refusal,
 browser CDP, chroot denial for ordinary commands, and both SDKs.
 
+## Browser engines
+
+The browser serves Chromium's headless shell by default, or Lightpanda when it is opened with
+`engine: 'lightpanda'` ([choose a browser engine](../guides/browser-and-desktop.md#choose-a-browser-engine)).
+Each sample creates a sandbox from the warm browser template, starts a local page server, opens
+the browser on one engine and loads that page over CDP through the edge, with Playwright's CDP
+client. The engines alternate which goes first. Memory is the proportional set size (PSS) of the
+engine's processes with that page open: Chromium runs seven, Lightpanda one.
+
+| Operation | n | Chromium p50 / p90 | Lightpanda p50 / p90 |
+| --- | --- | --- | --- |
+| Create to first page | 30 | 1913.7 / 2287.9 ms | 1612.0 / 2065.1 ms |
+| `box.browser()` to first page | 30 | 546.7 / 603.9 ms | 204.6 / 225.3 ms |
+| Engine memory with one page open | 30 | 181.5 / 182.0 MB | 21.9 / 22.0 MB |
+
+Lightpanda opens a page 2.7 times as fast and holds it in an eighth of the memory. Creating the
+sandbox takes most of create to first page, so that gap is smaller. Lightpanda renders no pixels,
+so it has no screenshot row. Each engine starts on its first use: started at boot instead,
+Chromium measured 1798.2 / 1983.2 ms from create to first page, and every Lightpanda sandbox
+carried Chromium's 190 MB.
+
+These samples come from one Linux x86_64 development host (4 CPUs, 15.7 GiB, Docker 29.9.3 on
+cgroup v1), through the real control and edge, at four default units. They are observations, not a
+capacity claim.
+
 ## Startup by tool
 
 These timers start before the sandbox exists and end at the first validated result, through the
@@ -99,4 +124,6 @@ On the container tier, the interpreter execution budgets hold in the same run: m
   CI uploads every observation as `interpreter-measurements` and prints p50 and p90 in the job
   summary.
 - The native deployment suite's report is uploaded as `native-tools-measurements`, with p50 and
-  p90 in the job summary.
+  p90 in the job summary. The browser engine cohort is in the
+  [same suite](../../control/e2e/native-tools.e2e.test.ts), uploaded beside it as
+  `browser-engine-measurements.json`.

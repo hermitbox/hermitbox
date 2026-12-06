@@ -122,7 +122,8 @@ distribution. State ownership follows the same per-runtime policy as `serve`.
 
 `hermitbox doctor` also finds the caller's protected installed configuration. With it,
 `process-desktop` and `process-ssh` report the verified native bundle, host glibc, agent support,
-namespaces and scoped-peer prerequisites. A bare probe leaves them off until it can check a
+namespaces and scoped-peer prerequisites. `browser-lightpanda` reports whether the container tier
+can serve the Lightpanda browser engine from the x86_64 browser template. A bare probe leaves them off until it can check a
 configured installation. This inspection reads the existing process history; it creates or repairs
 nothing, starts no compute and downloads no tools.
 

@@ -102,6 +102,10 @@ pub async fn run() -> Report {
         hermitbox_agent::process_tool_policy::SSH_CAPABILITY.into(),
         crate::capability::process_tools::ssh_capability(&native, false),
     );
+    report.capabilities.insert(
+        crate::capability::browser_engines::LIGHTPANDA_CAPABILITY.into(),
+        crate::capability::browser_engines::lightpanda(&report.architecture, None),
+    );
     services::read(&mut report).await;
     report
 }
@@ -165,6 +169,14 @@ pub async fn for_config(config: &crate::config::Config) -> Report {
         report.tiers.insert(tier.into(), capability);
     }
     native_tools_for_config(&mut report, config).await;
+    let lightpanda = crate::capability::browser_engines::lightpanda(
+        &report.architecture,
+        report.tiers.get("container"),
+    );
+    report.capabilities.insert(
+        crate::capability::browser_engines::LIGHTPANDA_CAPABILITY.into(),
+        lightpanda,
+    );
     report
 }
 

@@ -29,6 +29,30 @@ impl std::fmt::Display for KernelLanguage {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub enum BrowserEngine {
+    #[serde(rename = "chromium")]
+    Chromium,
+    #[serde(rename = "lightpanda")]
+    Lightpanda,
+}
+
+impl BrowserEngine {
+    /// Wire string representation as sent in the public API.
+    pub const fn as_str(&self) -> &'static str {
+        match self {
+            Self::Chromium => "chromium",
+            Self::Lightpanda => "lightpanda",
+        }
+    }
+}
+
+impl std::fmt::Display for BrowserEngine {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct KernelView {
     pub context: String,
@@ -44,6 +68,8 @@ pub struct KernelView {
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ToolAccess {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub engine: Option<BrowserEngine>,
     #[serde(rename = "expiresAt")]
     pub expires_at: i64,
     pub url: String,
@@ -52,6 +78,7 @@ pub struct ToolAccess {
 impl std::fmt::Debug for ToolAccess {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("ToolAccess")
+            .field("engine", &self.engine)
             .field("expires_at", &self.expires_at)
             .field("url", &"[redacted]")
             .finish()

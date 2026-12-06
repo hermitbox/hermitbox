@@ -272,6 +272,7 @@ hermitbox sandbox terminal <sandbox-id>
 hermitbox sandbox shell <sandbox-id> [--cwd <path>] [--command <command>]
 hermitbox sandbox ssh <sandbox-id> [<ssh-argument...>]
 hermitbox sandbox python [<sandbox-id>] [-c <code>] [--context <name>]
+hermitbox sandbox browser <sandbox-id> [--engine chromium|lightpanda]
 ```
 
 | Verb | What it does |
@@ -280,6 +281,7 @@ hermitbox sandbox python [<sandbox-id>] [-c <code>] [--context <name>]
 | `shell` | Run lines in one shell that keeps its state between them. `--command` runs one line and exits. |
 | `ssh` | Connect with OpenSSH through a short-lived key, revoked on exit. Arguments after the ID go to `ssh`. |
 | `python` | Run Python in a live kernel. `-c` runs one snippet; without it you get a multiline prompt. `--context` names the kernel context. |
+| `browser` | Open the headless browser and print its expiring CDP URL and engine. `--engine lightpanda` serves CDP from Lightpanda, which renders no pixels; Chromium is the default. See [browsers](../guides/browser-and-desktop.md#choose-a-browser-engine). |
 
 `sandbox python` without a sandbox ID creates a `container` sandbox from the `python-interpreter`
 template and deletes it on exit. See [code interpreters](../guides/code-interpreter.md).

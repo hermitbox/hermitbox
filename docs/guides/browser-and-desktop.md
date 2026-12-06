@@ -40,6 +40,37 @@ const answer = await python.run('6 * 7')
 console.log(answer.text) // 42
 ```
 
+## Choose a browser engine
+
+The browser serves Chromium's headless shell unless you name another engine. On the container
+tier, the browser template also carries [Lightpanda](https://github.com/lightpanda-io/browser), a
+headless browser written in Zig that runs pages' JavaScript and answers CDP without rendering
+them. It starts in a fraction of Chromium's time and memory
+([measurements](../reference/speed.md#browser-engines)).
+
+```ts
+const box = await hb.sandbox({ template: 'browser' })
+
+// CDP from Lightpanda; Playwright and Puppeteer connect to it as to Chromium.
+const { url, engine } = await box.browser({ engine: 'lightpanda' })
+```
+
+From the CLI, `hermitbox sandbox browser <sandbox-id> --engine lightpanda` prints the same URL,
+and both MCP surfaces take the same `engine`. Python takes `box.browser(engine='lightpanda')`, Rust
+`box.browser().open_engine(BrowserEngine::Lightpanda)`.
+
+Lightpanda renders no pixels. A screenshot, PDF or screencast asked of it is refused with a reason
+that names the engine, from `box.browser.screenshot(url, { engine: 'lightpanda' })` and from CDP's
+`Page.captureScreenshot`, `Page.printToPDF` and `Page.startScreencast` alike; use Chromium for
+those. Each engine starts on its first use, so a sandbox that only drives Lightpanda never starts
+Chromium.
+
+Lightpanda has no sandbox of its own. It runs as the sandbox's user inside the sandbox's
+isolation, and `browser-sandbox` keeps describing Chromium's own sandbox alone. Its telemetry is
+off. A process or VM sandbox, an aarch64 host and a browser template from a release without
+Lightpanda refuse `engine: 'lightpanda'` and say why; `hermitbox doctor` reports
+`browser-lightpanda` with what would turn it on.
+
 ## Which tools each tier has
 
 | Tool | `container` | `process` |

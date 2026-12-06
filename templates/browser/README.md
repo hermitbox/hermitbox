@@ -24,12 +24,19 @@ The final image contains Chromium headless shell revision 1254, version 158.0.81
 retained third-party notices), and FFmpeg revision 1013 (LGPL-2.1 and retained notices). The
 headless shell keeps Chromium's sandbox enabled.
 
+It also carries Lightpanda 1.0.7 (AGPL-3.0), the upstream `lightpanda-x86_64-linux` release binary
+checked by SHA-256, unmodified, with its licence and the directions to its corresponding source in
+`/opt/hermitbox/lightpanda/` ([LIGHTPANDA-SOURCE.txt](LIGHTPANDA-SOURCE.txt)). It serves CDP when
+a browser is opened with `engine: 'lightpanda'`, on a Unix socket in the private tool directory,
+with telemetry off. Each engine starts on its first use.
+
 The donor's full Chromium includes proprietary Widevine. The build removes that tree, Firefox and
 WebKit before it copies the sanitized filesystem into a scratch final image, so no published layer
 contains Widevine.
 
 [package-lock.json](package-lock.json) pins playwright-core 1.65.0 (Apache-2.0), http-proxy 1.18.1
-and its MIT dependencies. The launch and proxy wrappers are AGPL-3.0-only; browser and proxy
+and its MIT dependencies, and ws 8.23.1 (MIT) for the Lightpanda relay, which refuses the CDP
+methods that return pixels. The launch and proxy wrappers are AGPL-3.0-only; browser and proxy
 listeners bind to loopback and preview access requires an expiring token.
 
 ## Licences

@@ -109,3 +109,63 @@ test('desktop/browser binary calls and SSH registration use their storage owners
   ).toBe(true)
   expect(JSON.stringify(calls)).not.toContain('PRIVATE-ONCE')
 })
+test('a named browser engine is sent, and refused by an agent that predates it', async () => {
+  const opened: unknown[] = []
+  let engines: string[] | undefined = ['chromium', 'lightpanda']
+  const client = new Hermitbox({
+    url: 'http://control.test',
+    key: 'project',
+    fetch: (async (input, init) => {
+      const path = new URL(String(input)).pathname
+      if (path.endsWith('/token'))
+        return Response.json({
+          token: 'scoped',
+          url: 'http://agent.test',
+          expiresAt: Date.now() / SDK_DEFAULTS.secondMs + 300,
+          epoch: 1,
+        })
+      if (path === '/_hermitbox/health')
+        return Response.json({
+          toolsVersion: TOOL_DEFAULTS.version,
+          browserEngines: engines,
+        })
+      if (path === '/_hermitbox/browser') {
+        opened.push(
+          typeof init?.body === 'string' ? JSON.parse(init.body) : undefined,
+        )
+        return Response.json({
+          url: 'http://preview.test',
+          expiresAt: 123,
+          engine: 'lightpanda',
+        })
+      }
+      return Response.json({
+        id: 'one',
+        project: 'default',
+        state: 'running',
+        isolation: 'container',
+        node: null,
+        epoch: 1,
+        agent: { url: 'http://agent.test' },
+        files: true,
+        endpoints: [],
+        usage: null,
+        issues: [],
+        createdAt: '',
+        updatedAt: '',
+        expiresAt: null,
+      })
+    }) as typeof fetch,
+  })
+  const box = await client.sandbox('one')
+  expect((await box.browser({ engine: 'lightpanda' })).engine).toBe(
+    'lightpanda',
+  )
+  await box.browser()
+  expect(opened).toEqual([{ engine: 'lightpanda' }, undefined])
+  engines = undefined
+  await expect(box.browser({ engine: 'lightpanda' })).rejects.toThrow(
+    'does not offer the lightpanda browser engine',
+  )
+  expect(opened).toHaveLength(2)
+})

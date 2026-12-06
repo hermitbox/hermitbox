@@ -10,6 +10,11 @@ import { HermitboxError } from './transport.ts'
 
 type Schemas = components['schemas']
 export type ToolAccess = Schemas['ToolAccess']
+/** `chromium`, the default, or `lightpanda`, which serves CDP without rendering pixels. */
+export type BrowserEngine = Schemas['BrowserEngine']
+export interface BrowserOptions {
+  engine?: BrowserEngine
+}
 export type Mount = Schemas['MountView']
 export type SshAddress = PublicComponents['schemas']['SshAddress']
 export class SshAccess {
@@ -95,9 +100,26 @@ export function nativeTools(agent: Agent, api: Transport, id: string) {
     scroll: (dx: number, dy: number) =>
       request<void>('desktop/scroll', 'POST', { dx, dy }),
   })
-  const browser = Object.assign(() => request<ToolAccess>('browser'), {
-    screenshot: (url: string) => png('browser/screenshot', { url }),
-  })
+  async function engine(options: BrowserOptions) {
+    if (options.engine && options.engine !== 'chromium')
+      await agent.requireBrowserEngine(options.engine)
+    return options.engine ? { engine: options.engine } : {}
+  }
+  const browser = Object.assign(
+    async (options: BrowserOptions = {}) => {
+      const body = await engine(options)
+      return request<ToolAccess>(
+        'browser',
+        'POST',
+        options.engine ? body : undefined,
+      )
+    },
+    {
+      /** Lightpanda renders no pixels, so a screenshot asked of it is refused. */
+      screenshot: async (url: string, options: BrowserOptions = {}) =>
+        png('browser/screenshot', { url, ...(await engine(options)) }),
+    },
+  )
   const path = `/v1/sandboxes/${encodeURIComponent(id)}/ssh`
   const ssh = Object.assign(
     async () => {

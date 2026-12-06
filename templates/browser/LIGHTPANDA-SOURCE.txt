@@ -1,0 +1,11 @@
+Lightpanda 1.0.7, as shipped in this image at /opt/hermitbox/lightpanda/lightpanda, is the
+unmodified upstream release binary lightpanda-x86_64-linux
+(SHA-256 955491863b0eec8c92a2093697205d331a8944174965ba3f772c67492e3a4d16).
+
+Licence: GNU Affero General Public License version 3 (LICENSE beside this file). The project's
+LICENSING.md names AGPL-3.0-only; its source files offer version 3 or any later version.
+
+Corresponding source: tag 1.0.7, commit a2814cbe8786478ac717ca7cce21f58125b869cb, of
+https://github.com/lightpanda-io/browser, with the dependencies its build.zig.zon pins.
+
+It runs as its own program, started by /opt/hermitbox/browser/start.cjs. Nothing links it.

@@ -6,6 +6,7 @@
 //!
 //! Parts (`api/`):
 //! - `process_logs.rs`: aggregate output through the authenticated process and log endpoints.
+//! - `browser_engines.rs`: browser engine announcement and refusals.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -452,6 +453,8 @@ async fn authentication_precedes_process_creation_and_keys_bind_requests() {
     assert_eq!(result["code"], 0);
 }
 
+#[path = "api/browser_engines.rs"]
+mod browser_engines;
 #[path = "api/process_logs.rs"]
 mod process_logs;
 

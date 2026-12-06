@@ -269,6 +269,8 @@ struct HealthResponse {
     kernels_version: Option<u64>,
     #[serde(rename = "toolsVersion")]
     tools_version: Option<u64>,
+    #[serde(rename = "browserEngines", default)]
+    browser_engines: Vec<String>,
 }
 
 impl Agent {
@@ -461,6 +463,25 @@ impl Agent {
             ));
         }
         self.state.write().await.tools_checked = Some(version);
+        Ok(())
+    }
+
+    /// Refuses a browser engine this agent predates: an earlier agent ignores the choice and
+    /// would serve Chromium in its place.
+    pub(crate) async fn require_browser_engine(&self, engine: &str) -> Result<()> {
+        let health: HealthResponse = self
+            .request("/_hermitbox/health", Method::GET, None, None)
+            .await?;
+        if !health
+            .browser_engines
+            .iter()
+            .any(|offered| offered == engine)
+        {
+            return Err(HermitboxError::local(
+                "unsupported",
+                format!("This agent does not offer the {engine} browser engine; upgrade Hermitbox"),
+            ));
+        }
         Ok(())
     }
 

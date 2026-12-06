@@ -4,10 +4,11 @@
 /** Sandbox and one-shot run commands use only the public SDK and caller-provided credentials. */
 
 import { readFileSync, writeFileSync } from 'node:fs'
-import type { Duration } from 'hermitbox'
+import type { BrowserEngine, Duration } from 'hermitbox'
 import { Hermitbox, type MakeRequest } from 'hermitbox'
 import { seconds } from '../../sdk/typescript/src/duration.ts'
 import { SDK_DEFAULTS } from '../../sdk/typescript/src/generated/defaults.ts'
+import { TOOL_DEFAULTS } from '../../sdk/typescript/src/generated/tools.ts'
 import { Transport } from '../../sdk/typescript/src/transport.ts'
 import { paint, styleFor } from './brand.ts'
 import { readClientConfig } from './client-config.ts'
@@ -94,6 +95,7 @@ export const SANDBOX_VERBS = [
   'python',
   'ssh',
   'terminal',
+  'browser',
   'cp',
   'logs',
   'events',
@@ -133,6 +135,7 @@ export const SANDBOX_FLAGS = {
   logs: ['--follow', '--since', '--tail'],
   events: ['--since', '--follow'],
   top: ['--since', '--once'],
+  browser: ['--engine'],
 } as const
 /** The flags `run` reads before its `--`. */
 export const RUN_FLAGS = [
@@ -291,6 +294,15 @@ export async function sandbox(args: string[]): Promise<unknown> {
   if (verb === 'terminal') {
     await terminal(await client.sandbox(id))
     return
+  }
+  if (verb === 'browser') {
+    const engine = sandboxFlag.value(args, '--engine')
+    const engines: readonly string[] = TOOL_DEFAULTS.browserEngines
+    if (engine !== undefined && !engines.includes(engine))
+      throw new Error(`--engine is one of ${engines.join(', ')}`)
+    return (await client.sandbox(id)).browser(
+      engine ? { engine: engine as BrowserEngine } : {},
+    )
   }
   if (verb === 'expose') {
     if (!rest[0])

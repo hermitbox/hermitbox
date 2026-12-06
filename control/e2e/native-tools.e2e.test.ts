@@ -3,6 +3,7 @@
  * sample includes create-to-first-image, and failures clean each created sandbox. */
 import { expect, test } from 'bun:test'
 import { writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import {
   GetObjectCommand,
   PutObjectCommand,
@@ -76,6 +77,187 @@ test(
     }
   },
   5 * MINUTE_MS,
+)
+/** The part of Playwright's CDP client this suite drives, loaded from the browser template's own
+ * locked packages (CI installs them), so its types are written here. */
+interface CdpPage {
+  goto(url: string): Promise<unknown>
+  title(): Promise<string>
+  screenshot(): Promise<unknown>
+  pdf(): Promise<unknown>
+  close(): Promise<void>
+}
+interface CdpContext {
+  newPage(): Promise<CdpPage>
+}
+interface CdpBrowser {
+  contexts(): CdpContext[]
+  newContext(): Promise<CdpContext>
+  close(): Promise<void>
+}
+const { chromium: cdpClient } = createRequire(import.meta.url)(
+  '../../templates/browser/node_modules/playwright-core',
+) as { chromium: { connectOverCDP(url: string): Promise<CdpBrowser> } }
+const ENGINE_SAMPLES = 30
+/** Each engine's processes by their executable, as the browser template installs them. */
+const ENGINE_PROGRAMS = {
+  chromium: 'chrome-headless-shell',
+  lightpanda: '/opt/hermitbox/lightpanda/lightpanda',
+} as const
+// Proportional set size of an engine's processes, in KiB: shared pages split between them.
+const ENGINE_MEMORY = `
+import glob, json, sys
+total, count = 0, 0
+for proc in glob.glob('/proc/[0-9]*'):
+    try:
+        # Chromium's children rewrite their title, joining their arguments with spaces.
+        argv0 = open(proc + '/cmdline', 'rb').read().split(b'\\0')[0].split(b' ')[0].decode()
+        if not argv0.endswith(sys.argv[1]):
+            continue
+        for line in open(proc + '/smaps_rollup'):
+            if line.startswith('Pss:'):
+                total += int(line.split()[1]); count += 1
+    except OSError:
+        pass
+print(json.dumps({'kib': total, 'processes': count}))
+`
+async function engineMemory(box: Sandbox, program: string) {
+  const result = await box.run(['python3', '-c', ENGINE_MEMORY, program])
+  expect(result.code).toBe(0)
+  return JSON.parse(result.stdout) as { kib: number; processes: number }
+}
+test(
+  'the browser serves the engine asked for, refuses Lightpanda pixels, and measures both',
+  async () => {
+    expect(ready).toBe(true)
+    const c = await agentDeployment('container', { publicToolOrigin: true })
+    let box: Sandbox | undefined
+    const samples: Record<string, number[]> = {}
+    const record = (name: string, value: number) => {
+      samples[name] ??= []
+      samples[name]?.push(value)
+    }
+    try {
+      const plan = builtinTemplate('browser', 'alpine:hermitbox-browser')
+      if (!plan) throw new Error('Missing browser plan')
+      await c.sdk.template(plan)
+      for (let i = 0; i < ENGINE_SAMPLES; i++)
+        // Alternate which engine goes first, so neither always follows the other's teardown.
+        for (const engine of i % 2 === 0
+          ? (['chromium', 'lightpanda'] as const)
+          : (['lightpanda', 'chromium'] as const)) {
+          const started = performance.now()
+          box = await c.sdk.sandbox({
+            template: 'browser',
+            units: 4,
+            idle: '10m',
+          })
+          await box.write(
+            'index.html',
+            '<!doctype html><title>engine page</title><h1>Rendered page</h1>',
+          )
+          const server = await box.spawn([
+            'python3',
+            '-m',
+            'http.server',
+            '3000',
+            '--bind',
+            '127.0.0.1',
+            '--directory',
+            '/data',
+          ])
+          await server.waitForPort(3000)
+          const opened = performance.now()
+          const access = await box.browser({ engine })
+          expect(access.engine).toBe(engine)
+          const browser = await cdpClient.connectOverCDP(access.url)
+          try {
+            const context =
+              browser.contexts()[0] ?? (await browser.newContext())
+            const page = await context.newPage()
+            await page.goto('http://127.0.0.1:3000/')
+            expect(await page.title()).toBe('engine page')
+            const loaded = performance.now()
+            record(`browser_${engine}_create_to_first_page`, loaded - started)
+            record(`browser_${engine}_open_to_first_page`, loaded - opened)
+            const memory = await engineMemory(box, ENGINE_PROGRAMS[engine])
+            expect(memory.processes).toBeGreaterThan(0)
+            record(`browser_${engine}_memory_one_page_kib`, memory.kib)
+            record(`browser_${engine}_processes`, memory.processes)
+            if (engine === 'lightpanda' && i < 2) {
+              // Engines start on first use: this box never launched Chromium.
+              expect(
+                (await engineMemory(box, ENGINE_PROGRAMS.chromium)).processes,
+              ).toBe(0)
+              for (const pixels of [() => page.screenshot(), () => page.pdf()])
+                await expect(pixels()).rejects.toThrow(
+                  'lightpanda browser engine renders no pixels',
+                )
+              await expect(
+                box.browser.screenshot('http://127.0.0.1:3000/', {
+                  engine: 'lightpanda',
+                }),
+              ).rejects.toThrow('renders no pixels')
+              expect(
+                (await fetch(access.url.replace(/\?.*$/, ''))).status,
+              ).toBe(StatusCodes.FORBIDDEN)
+              // Discovery answers the same debugger URL however often it is asked.
+              const discovery = new URL(access.url)
+              discovery.pathname = `${discovery.pathname.replace(/\/$/, '')}/json/version`
+              const debuggers = await Promise.all(
+                [0, 1].map(async () => {
+                  const version = (await (await fetch(discovery)).json()) as {
+                    webSocketDebuggerUrl: string
+                  }
+                  return version.webSocketDebuggerUrl
+                }),
+              )
+              expect(debuggers[1]).toBe(debuggers[0])
+            }
+            await page.close()
+          } finally {
+            await browser.close()
+          }
+          await box.delete()
+          box = undefined
+        }
+      const summary = Object.fromEntries(
+        Object.entries(samples).map(([name, values]) => {
+          const sorted = [...values].sort((a, b) => a - b)
+          return [
+            name,
+            {
+              n: values.length,
+              p50: sorted[Math.ceil(values.length * 0.5) - 1],
+              p90: sorted[Math.ceil(values.length * 0.9) - 1],
+            },
+          ]
+        }),
+      )
+      writeFileSync(
+        process.env.HERMITBOX_BROWSER_ENGINE_MEASUREMENTS ??
+          '/tmp/hermitbox-browser-engine-measurements.json',
+        `${JSON.stringify(
+          {
+            samples,
+            summary,
+            resources: { units: 4 },
+            scope:
+              "create on a warm template through the first page loaded over CDP through the edge, local page server startup included; open is box.browser() through that page; memory is the engine processes' PSS with that page open",
+          },
+          null,
+          2,
+        )}\n`,
+      )
+    } catch (error) {
+      deploymentDiagnostics(c.d)
+      throw error
+    } finally {
+      await box?.delete()
+      await c.close()
+    }
+  },
+  30 * MINUTE_MS,
 )
 async function command(
   argv: string[],

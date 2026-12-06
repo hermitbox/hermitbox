@@ -255,4 +255,11 @@ export class Hermitbox {
   }
 }
 
-export type { Mount, SshAccess, SshAddress, ToolAccess } from './tools.ts'
+export type {
+  BrowserEngine,
+  BrowserOptions,
+  Mount,
+  SshAccess,
+  SshAddress,
+  ToolAccess,
+} from './tools.ts'
