@@ -42,7 +42,10 @@ const decoder = new TextDecoder()
 
 export class Names {
   readonly #prefix: string
-  #pending = new Uint8Array(0)
+  /** Bytes received and not yet a whole message, as they came: a long message is copied once,
+   * when its last chunk arrives, not again with every chunk before it. */
+  #chunks: Uint8Array[] = []
+  #size = 0
   #started = false
   /** The prefixed names of the statements this connection prepared and has not closed. */
   readonly statements = new Set<string>()
@@ -54,41 +57,73 @@ export class Names {
   /** Takes a chunk from the client and returns the whole messages in it, renamed; a message cut
    * at the chunk's end waits for the next chunk. */
   push(chunk: Uint8Array): Uint8Array {
-    const bytes = new Uint8Array(this.#pending.length + chunk.length)
-    bytes.set(this.#pending)
-    bytes.set(chunk, this.#pending.length)
-    const view = new DataView(bytes.buffer)
+    if (chunk.length) {
+      this.#chunks.push(chunk)
+      this.#size += chunk.length
+    }
     const out: Uint8Array[] = []
-    let at = 0
     for (;;) {
       if (!this.#started) {
-        if (bytes.length - at < LENGTH_BYTES * 2) break
-        const length = view.getInt32(at)
+        if (this.#size < LENGTH_BYTES * 2) break
+        const head = new DataView(this.#peek(LENGTH_BYTES * 2).buffer)
+        const length = head.getInt32(0)
         if (length < LENGTH_BYTES * 2 || length > MAX_STARTUP_BYTES)
           throw new Error(`A startup message cannot be ${length} bytes`)
-        if (bytes.length - at < length) break
-        const kind = view.getInt32(at + LENGTH_BYTES)
+        if (this.#size < length) break
+        const kind = head.getInt32(LENGTH_BYTES)
         // The startup message ends the untyped phase; an SSL or GSS request comes before it.
         if (kind !== SSL_REQUEST && kind !== GSSENC_REQUEST)
           this.#started = true
         if (kind === CANCEL_REQUEST) this.#started = false
-        out.push(bytes.subarray(at, at + length))
-        at += length
+        out.push(this.#take(length))
         continue
       }
-      if (bytes.length - at < HEADER_BYTES) break
-      const length = view.getInt32(at + 1)
+      if (this.#size < HEADER_BYTES) break
+      const length = new DataView(this.#peek(HEADER_BYTES).buffer).getInt32(1)
       // The length counts itself, so a message is never shorter than it.
       if (length < LENGTH_BYTES)
         throw new Error(`A message cannot be ${length} bytes`)
-      const end = at + 1 + length
-      if (bytes.length < end) break
+      if (this.#size < 1 + length) break
       // PGlite 0.3.15 cannot take COPY FROM STDIN; Postgres refuses it instead (`guard`).
-      out.push(this.#rename(guard(bytes.subarray(at, end))))
-      at = end
+      out.push(this.#rename(guard(this.#take(1 + length))))
     }
-    this.#pending = bytes.slice(at)
     return join(out)
+  }
+
+  /** The first `count` received bytes, copied, left in place. */
+  #peek(count: number) {
+    const out = new Uint8Array(count)
+    let at = 0
+    for (const chunk of this.#chunks) {
+      if (at === count) break
+      const part = chunk.subarray(0, count - at)
+      out.set(part, at)
+      at += part.length
+    }
+    return out
+  }
+
+  /** The first `count` received bytes, taken out: one copy, or none when one chunk holds them. */
+  #take(count: number) {
+    const first = this.#chunks[0] as Uint8Array
+    if (first.length >= count) {
+      this.#chunks[0] = first.subarray(count)
+      if (!this.#chunks[0].length) this.#chunks.shift()
+      this.#size -= count
+      return first.subarray(0, count)
+    }
+    const out = new Uint8Array(count)
+    let at = 0
+    while (at < count) {
+      const chunk = this.#chunks[0] as Uint8Array
+      const part = chunk.subarray(0, count - at)
+      out.set(part, at)
+      at += part.length
+      if (part.length === chunk.length) this.#chunks.shift()
+      else this.#chunks[0] = chunk.subarray(part.length)
+    }
+    this.#size -= count
+    return out
   }
 
   #name(name: string) {

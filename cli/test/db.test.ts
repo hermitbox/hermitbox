@@ -288,3 +288,27 @@ test('an rm whose record cannot be written changes nothing and can be retried', 
   await supervisor.rm('pr-46')
   expect(readRecord(paths).map((one) => one.name)).not.toContain('pr-46')
 })
+
+test('a large message in many chunks is put together once, quickly', () => {
+  const names = new Names('h4_')
+  const startup = new Uint8Array(8)
+  new DataView(startup.buffer).setInt32(0, 8)
+  new DataView(startup.buffer).setInt32(4, 196608)
+  names.push(startup)
+  const body = new TextEncoder().encode(
+    `SELECT '${'x'.repeat(32 * 1024 * 1024)}'\0`,
+  )
+  const query = new Uint8Array(5 + body.length)
+  query[0] = 'Q'.charCodeAt(0)
+  new DataView(query.buffer).setInt32(1, 4 + body.length)
+  query.set(body, 5)
+  const started = performance.now()
+  let out: Uint8Array = new Uint8Array(0)
+  for (let at = 0; at < query.length; at += 64 * 1024) {
+    const got = names.push(query.subarray(at, at + 64 * 1024))
+    if (got.length) out = got
+  }
+  expect(out.length).toBe(query.length)
+  expect(out[out.length - 3]).toBe('x'.charCodeAt(0))
+  expect(performance.now() - started).toBeLessThan(5000)
+})
