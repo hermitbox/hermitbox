@@ -82,6 +82,8 @@ export class Supervisor {
   #changing: Promise<unknown> = Promise.resolve()
   /** Connections taken so far, for each one's statement-name prefix. */
   #connected = 0
+  /** Set once `stop` has begun: no new change to the record starts. */
+  #stopping = false
   #dumped = 0
   readonly #command: string[]
 
@@ -143,6 +145,8 @@ export class Supervisor {
   }
 
   #turn<T>(work: () => Promise<T>): Promise<T> {
+    if (this.#stopping)
+      return Promise.reject(new Error('The database supervisor is stopping'))
     const next = this.#changing.then(work, work)
     this.#changing = next.catch(() => undefined)
     return next
@@ -155,12 +159,12 @@ export class Supervisor {
       if (this.#held.has(name)) throw new Conflict(`${name} already exists`)
       const database = await this.#plan(name, null)
       const dir = dataDir(this.#paths, name)
-      await this.#undoing(dir, async () => {
+      await this.#undoing(name, dir, async () => {
         await mkdir(dir, { recursive: true, mode: 0o700 })
         await this.#once('init', dir)
         await this.#hold(database)
+        this.#commit(database)
       })
-      this.#commit(database)
       return this.get(name)
     })
   }
@@ -175,7 +179,7 @@ export class Supervisor {
       const target = dataDir(this.#paths, to)
       await rm(target, { recursive: true, force: true })
       const database = await this.#plan(to, from)
-      await this.#undoing(target, async () => {
+      await this.#undoing(to, target, async () => {
         await this.#locked(source, async () => {
           if (source.awake) {
             const dump = join(this.#paths.root, `${to}.dump.tar`)
@@ -193,8 +197,8 @@ export class Supervisor {
             })
         })
         await this.#hold(database)
+        this.#commit(database)
       })
-      this.#commit(database)
       return this.get(to)
     })
   }
@@ -214,11 +218,17 @@ export class Supervisor {
     writeRecord(this.#paths, [...readRecord(this.#paths), database])
   }
 
-  /** Runs `work`, which makes the files in `dir`; if it fails, they go and the port is let go. */
-  async #undoing(dir: string, work: () => Promise<void>) {
+  /** Runs `work`, which makes database `name`'s files in `dir`, holds its port and records it.
+   * If any step fails, the port is let go and the files go, and nothing is recorded. */
+  async #undoing(name: string, dir: string, work: () => Promise<void>) {
     try {
       await work()
     } catch (error) {
+      const held = this.#held.get(name)
+      if (held) {
+        this.#held.delete(name)
+        await new Promise((resolve) => held.listener.close(resolve))
+      }
       await rm(dir, { recursive: true, force: true })
       throw error
     }
@@ -439,8 +449,11 @@ export class Supervisor {
         )
   }
 
-  /** Every database to sleep, for a clean exit. */
+  /** A clean exit: no new change starts, the one under way (a create or fork still writing its
+   * files) finishes, and then every database sleeps. */
   async stop() {
+    this.#stopping = true
+    await this.#changing
     for (const held of this.#held.values()) await this.#sleep(held)
   }
 }

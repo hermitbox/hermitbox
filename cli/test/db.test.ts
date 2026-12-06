@@ -253,3 +253,26 @@ test('COPY FROM STDIN is refused by Postgres, and the database goes on serving',
   expect((await sql`SELECT count(*)::int AS n FROM notes`)[0].n).toBe(1)
   await sql.close()
 })
+
+test('stop lets a create under way finish, and refuses a new one', async () => {
+  const other = mkdtempSync(join(tmpdir(), 'hermitbox-db-stop-'))
+  const stopping: DbPaths = {
+    ...paths,
+    root: other,
+    record: join(other, 'databases.json'),
+  }
+  const local = new Supervisor(stopping, 1, [
+    process.execPath,
+    new URL('../src/main.ts', import.meta.url).pathname,
+  ])
+  await local.start()
+  const making = local.create('late')
+  await Bun.sleep(50)
+  await local.stop()
+  // The create had its turn before stop returned: its record and files are whole.
+  expect((await making).name).toBe('late')
+  expect(readRecord(stopping).map((one) => one.name)).toEqual(['late'])
+  await expect(local.create('later')).rejects.toThrow('stopping')
+  await local.rm('late').catch(() => undefined)
+  await rm(other, { recursive: true, force: true })
+})
