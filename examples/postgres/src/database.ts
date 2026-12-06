@@ -72,7 +72,8 @@ type Batch = {
   pages: { path: string; n: number; data: ArrayBuffer }[]
 }
 
-const FORK_BATCH_PAGES = 256
+/** Pages per fork call: 16 MiB, half of what one RPC message may carry. */
+const FORK_BATCH_PAGES = 2048
 
 function shown(value: unknown): string {
   if (value === null || value === undefined) return ''
@@ -100,6 +101,19 @@ export class Database extends DurableObject<object> {
   #pg?: PGlite
   #fs?: PagesFs
   #opening?: Promise<Start>
+  /** Every statement, sleep and fork, one at a time. */
+  #queue: Promise<unknown> = Promise.resolve()
+
+  /**
+   * Runs `body` after everything queued before it. A fork copies the stored
+   * pages across several awaited calls, and no statement may change them
+   * between two of those calls.
+   */
+  #exclusive<T>(body: () => Promise<T>): Promise<T> {
+    const next = this.#queue.then(body, body)
+    this.#queue = next.catch(() => undefined)
+    return next
+  }
 
   #store(): Store {
     const storage = this.ctx.storage
@@ -148,7 +162,9 @@ export class Database extends DurableObject<object> {
     if (this.#meta('expires') === undefined)
       throw new Error('This database was never made, or it has been deleted.')
     this.#opening ??= (async () => {
-      const fs = new PagesFs(this.#store())
+      const fs = new PagesFs(this.#store(), {
+        quotaBytes: limits.storedBytes,
+      })
       const made = !fs.initialized
       const pg = await asWorker(() =>
         PGlite.create({
@@ -170,6 +186,10 @@ export class Database extends DurableObject<object> {
 
   /** Runs one or more statements, as psql's simple query does. */
   async run(text: string): Promise<Answer> {
+    return this.#exclusive(() => this.#run(text))
+  }
+
+  async #run(text: string): Promise<Answer> {
     if (new TextEncoder().encode(text).length > limits.statementBytes)
       return {
         ok: false,
@@ -181,14 +201,6 @@ export class Database extends DurableObject<object> {
     try {
       start = await this.#open()
       const fs = this.#fs as PagesFs
-      if (fs.usage().bytes > limits.storedBytes)
-        return {
-          ok: false,
-          start,
-          error: {
-            message: `This database stores over ${limits.storedBytes / 1048576} MiB, the demo's most.`,
-          },
-        }
       const results = await (this.#pg as PGlite).exec(text)
       await this.#schedule()
       return { ok: true, start, results: results.map(result), ...fs.usage() }
@@ -212,6 +224,10 @@ export class Database extends DurableObject<object> {
 
   /** Shuts Postgres down and drops it from memory; says what stays stored. */
   async sleep(): Promise<{ pages: number; bytes: number; was: boolean }> {
+    return this.#exclusive(() => this.#sleep())
+  }
+
+  async #sleep(): Promise<{ pages: number; bytes: number; was: boolean }> {
     await this.#opening?.catch(() => undefined)
     const was = this.#pg !== undefined
     if (this.#pg) {
@@ -230,7 +246,14 @@ export class Database extends DurableObject<object> {
     child: DurableObjectStub<Database>,
     expiresAt: number,
   ): Promise<{ pages: number; bytes: number }> {
-    await this.sleep()
+    return this.#exclusive(() => this.#fork(child, expiresAt))
+  }
+
+  async #fork(
+    child: DurableObjectStub<Database>,
+    expiresAt: number,
+  ): Promise<{ pages: number; bytes: number }> {
+    await this.#sleep()
     await child.create(expiresAt)
     const sql = this.ctx.storage.sql
     const nodes = sql.exec('SELECT * FROM pg_node').toArray()
@@ -294,6 +317,10 @@ export class Database extends DurableObject<object> {
   }
 
   async alarm(): Promise<void> {
+    await this.#exclusive(() => this.#alarm())
+  }
+
+  async #alarm(): Promise<void> {
     const expires = this.#meta('expires')
     if (expires !== undefined && Date.now() >= expires) {
       await this.#pg?.close().catch(() => undefined)
@@ -302,6 +329,6 @@ export class Database extends DurableObject<object> {
       await this.ctx.storage.deleteAll()
       return
     }
-    await this.sleep()
+    await this.#sleep()
   }
 }

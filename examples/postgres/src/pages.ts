@@ -12,6 +12,11 @@
  * never stored, since a missing page reads as zeros: Postgres zero-fills each
  * new WAL segment, and this keeps those out of storage.
  *
+ * Files outside `pg_wal` may hold at most `quotaBytes` together. A write that
+ * would grow them past that fails with ENOSPC, which Postgres reports as a
+ * recoverable error ("could not extend file"); dropping or truncating a table
+ * makes room again.
+ *
  * It is not a general file system: no links, no permissions checks, one
  * process. It holds what Postgres needs and nothing more.
  */
@@ -48,16 +53,30 @@ export function createPageTables(store: Store) {
   )
 }
 
+/**
+ * "No space left on device" in Emscripten's errno numbering, which PGlite's
+ * `ERRNO_CODES` doesn't carry; the number is from the ERRNO_CODES table in
+ * PGlite 0.3.15's own Emscripten runtime (dist/index.js).
+ */
+const ENOSPC = 51
+
+const ERRNO = { ...ERRNO_CODES, ENOSPC }
+
 class FsError extends Error {
   readonly code: number
 
-  constructor(code: keyof typeof ERRNO_CODES, path: string) {
+  constructor(code: keyof typeof ERRNO, path: string) {
     super(`${code}: ${path}`)
-    this.code = ERRNO_CODES[code]
+    this.code = ERRNO[code]
   }
 }
 
 type Node = { dir: boolean; mode: number; size: number; mtime: number }
+
+/** Postgres's write-ahead log, which recycles its segments: not counted in the quota. */
+const WAL = '/pg_wal/'
+
+const counted = (path: string, node: Node) => !node.dir && !path.startsWith(WAL)
 
 /** A path as one key: rooted, no empty or trailing parts. */
 export function clean(path: string) {
@@ -78,16 +97,20 @@ export class PagesFs extends BaseFilesystem {
   readonly #nodes = new Map<string, Node>()
   readonly #dirty = new Map<string, Map<number, Uint8Array>>()
   readonly #fds = new Map<number, string>()
+  readonly #quota: number
   #nextFd = 3
+  /** Bytes in files the quota counts. */
+  #used = 0
 
-  constructor(store: Store) {
+  constructor(store: Store, { quotaBytes = Number.POSITIVE_INFINITY } = {}) {
     super('/', { debug: false })
     this.#store = store
+    this.#quota = quotaBytes
     createPageTables(store)
     for (const row of store.exec(
       'SELECT path, dir, mode, size, mtime FROM pg_node',
     ))
-      this.#nodes.set(String(row.path), {
+      this.#keep(String(row.path), {
         dir: Number(row.dir) === 1,
         mode: Number(row.mode),
         size: Number(row.size),
@@ -140,8 +163,26 @@ export class PagesFs extends BaseFilesystem {
     this.#dirty.clear()
   }
 
-  #put(path: string, node: Node) {
+  /** Holds a node in memory, keeping the quota's count. */
+  #keep(path: string, node: Node) {
+    this.#drop(path)
     this.#nodes.set(path, node)
+    if (counted(path, node)) this.#used += node.size
+  }
+
+  #drop(path: string) {
+    const old = this.#nodes.get(path)
+    if (old && counted(path, old)) this.#used -= old.size
+    this.#nodes.delete(path)
+  }
+
+  /** Bytes the quota counts now. */
+  get used() {
+    return this.#used
+  }
+
+  #put(path: string, node: Node) {
+    this.#keep(path, node)
     this.#store.exec(
       'INSERT OR REPLACE INTO pg_node (path, dir, mode, size, mtime) VALUES (?, ?, ?, ?, ?)',
       path,
@@ -153,7 +194,7 @@ export class PagesFs extends BaseFilesystem {
   }
 
   #forget(path: string) {
-    this.#nodes.delete(path)
+    this.#drop(path)
     this.#dirty.delete(path)
     this.#store.exec('DELETE FROM pg_node WHERE path = ?', path)
     this.#store.exec('DELETE FROM pg_page WHERE path = ?', path)
@@ -319,6 +360,9 @@ export class PagesFs extends BaseFilesystem {
     const buffer = data instanceof Uint8Array ? data : new Uint8Array(data)
     const path = this.#fdPath(fd)
     const node = this.#node(path)
+    const grows = position + length - node.size
+    if (grows > 0 && counted(path, node) && this.#used + grows > this.#quota)
+      throw new FsError('ENOSPC', path)
     let done = 0
     for (let at = position; done < length; ) {
       const n = Math.floor(at / PAGE_BYTES)
@@ -351,7 +395,7 @@ export class PagesFs extends BaseFilesystem {
     )
     for (const [key, node] of moved) {
       const next = to + key.slice(from.length)
-      this.#nodes.delete(key)
+      this.#drop(key)
       this.#store.exec('DELETE FROM pg_node WHERE path = ?', key)
       this.#put(next, node)
       this.#store.exec('UPDATE pg_page SET path = ? WHERE path = ?', next, key)

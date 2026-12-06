@@ -127,3 +127,27 @@ test('Postgres runs on the pages and finds its data again after a restart', asyn
   expect(rows.rows[0].n).toBe(500)
   await again.close()
 }, 120_000)
+
+test('a table past the quota fails with disk_full, and dropping it makes room', async () => {
+  const pg = await PGlite.create({
+    fs: new PagesFs(memoryStore(), { quotaBytes: 40 * 1024 * 1024 }),
+  })
+  await pg.exec('CREATE TABLE big (filler text)')
+  const fill = () =>
+    pg.exec(
+      "INSERT INTO big SELECT repeat('x', 1800) FROM generate_series(1, 4000)",
+    )
+  let failure: { code?: string } | undefined
+  for (let i = 0; i < 20 && !failure; i++)
+    await fill().catch((error) => {
+      failure = error
+    })
+  expect(failure?.code).toBe('53100')
+  await pg.exec('DROP TABLE big')
+  await pg.exec('CREATE TABLE small (a int); INSERT INTO small VALUES (1)')
+  const rows = await pg.query<{ n: number }>(
+    'SELECT count(*)::int AS n FROM small',
+  )
+  expect(rows.rows[0].n).toBe(1)
+  await pg.close()
+}, 120_000)

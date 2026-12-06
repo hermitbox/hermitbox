@@ -75,6 +75,9 @@ What is rough:
 You need [Bun](https://bun.sh) and a Cloudflare account on the Workers Paid
 plan: the Worker is about 5.8 MB compressed, over the free plan's 3 MB.
 
+From this directory (it isn't a workspace of the repository's root, so the
+root's `bun install` leaves it out):
+
 ```sh
 bun install
 cp .dev.vars.example .dev.vars   # Turnstile's test keys
@@ -83,7 +86,7 @@ bun run check                    # types and tests
 ```
 
 To deploy, make a Turnstile widget for your workers.dev host, put its site
-key in `wrangler.toml`, then:
+key in `wrangler.toml` in place of the demo's, then:
 
 ```sh
 bunx wrangler secret put TURNSTILE_SECRET

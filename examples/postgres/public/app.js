@@ -401,7 +401,12 @@ async function start() {
   term.onData((data) => {
     keys = keys.then(() => key(data))
   })
+  const asked = now()
   config = await (await fetch('/api/config')).json()
+  log(
+    'info',
+    `Times are measured in this page and include the network: a round trip to the Worker took ${took(asked)}`,
+  )
   busy = true
   keys = begin().then(() => {
     busy = false
