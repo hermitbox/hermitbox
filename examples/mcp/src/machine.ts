@@ -107,7 +107,6 @@ export class Machine extends DurableObject<object> {
     this.#check(owner)
     this.#within()
     const wake = await this.#machine().rewind(snapshot)
-    this.#woke(wake)
     await this.#used()
     return wake
   }
@@ -208,12 +207,19 @@ export class Machine extends DurableObject<object> {
   async #ready(owner: string): Promise<void> {
     this.#check(owner)
     this.#within()
-    this.#woke(await this.#machine().wake())
+    await this.#machine().wake()
   }
 
-  #woke(wake: Wake): void {
-    if (wake.how !== 'running' && this.#meta('awakeSince') === undefined)
-      this.#setMeta('awakeSince', Date.now())
+  /** Counts the kernel's running time from its own starts and stops. */
+  #running(on: boolean): void {
+    const since = this.#meta('awakeSince')
+    if (on) {
+      if (since === undefined) this.#setMeta('awakeSince', Date.now())
+      return
+    }
+    if (typeof since !== 'number') return
+    this.#setMeta('awakeUsed', this.#awakeUsed())
+    this.ctx.storage.sql.exec("DELETE FROM machine_meta WHERE k = 'awakeSince'")
   }
 
   #awakeUsed(): number {
@@ -232,15 +238,7 @@ export class Machine extends DurableObject<object> {
   }
 
   async #sleep(): Promise<{ bytes: number } | null> {
-    const slept = await this.#machine().sleep()
-    const since = this.#meta('awakeSince')
-    if (typeof since === 'number') {
-      this.#setMeta('awakeUsed', this.#awakeUsed())
-      this.ctx.storage.sql.exec(
-        "DELETE FROM machine_meta WHERE k = 'awakeSince'",
-      )
-    }
-    return slept
+    return this.#machine().sleep()
   }
 
   #machine(): Linux {
@@ -250,6 +248,7 @@ export class Machine extends DurableObject<object> {
       memoryMiB: limits.memoryMiB,
       diskBytes: limits.diskBytes,
       admit: () => this.#within(),
+      running: (on) => this.#running(on),
     })
     return this.#linux
   }

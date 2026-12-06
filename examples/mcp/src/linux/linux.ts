@@ -94,6 +94,11 @@ export interface LinuxOptions {
    * calls queued together can't all pass it before any of them runs.
    */
   admit?: () => void
+  /**
+   * Called each time the kernel starts (true) or stops (false), wherever
+   * that happens, so a caller can count how long it ran.
+   */
+  running?: (on: boolean) => void
 }
 
 export interface RunResult {
@@ -191,6 +196,7 @@ export class Linux {
           throw error
         }
         this.#sleptHere = true
+        this.#options.running?.(false)
         return { bytes }
       }),
     )
@@ -256,7 +262,10 @@ export class Linux {
         this.#options.admit?.()
         const vm = this.#vm
         this.#vm = null
-        if (vm) await vm.stop()
+        if (vm) {
+          await vm.stop()
+          this.#options.running?.(false)
+        }
         restorePoint(this.#sql, id)
         this.#sleptHere = true
         return this.#wake()
@@ -346,7 +355,10 @@ export class Linux {
   async stop(): Promise<void> {
     const vm = this.#vm
     this.#vm = null
-    if (vm) await vm.stop()
+    if (vm) {
+      await vm.stop()
+      this.#options.running?.(false)
+    }
     dropSnapshot(this.#sql)
   }
 
@@ -388,6 +400,7 @@ export class Linux {
     if (snapshot) {
       try {
         this.#vm = await createKernel({ ...options, restore: snapshot })
+        this.#options.running?.(true)
         return { how: 'restored', evicted }
       } catch (error) {
         console.warn('restore failed; booting', String(error))
@@ -403,6 +416,7 @@ export class Linux {
       initrd: initramfs(bundled, this.#options.name),
       cmdline: 'console=hvc0 rdinit=/init quiet loglevel=3',
     })
+    this.#options.running?.(true)
     return { how: 'booted', evicted: false }
   }
 }
