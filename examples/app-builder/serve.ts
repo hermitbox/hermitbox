@@ -43,6 +43,28 @@ const TYPES: Record<string, string> = {
   png: 'image/png',
 }
 
+/** The page's scripts and styles, which index.html names by their content's hash. */
+const VERSIONED = ['app.js', 'console.css', 'builder.css']
+
+/** index.html as served: each script and style named `file?v=<hash>` and the card image's full
+ * address. */
+export async function page(origin: string) {
+  const read = (file: string) =>
+    Bun.file(new URL(`./public/${file}`, import.meta.url))
+  let html = await read('index.html').text()
+  for (const file of VERSIONED) {
+    const hash = new Bun.CryptoHasher('sha256')
+      .update(await read(file).arrayBuffer())
+      .digest('hex')
+      .slice(0, 12)
+    html = html.replaceAll(`"${file}"`, `"${file}?v=${hash}"`)
+  }
+  return html.replaceAll(
+    'content="og.png"',
+    `content="${new URL('og.png', origin).href}"`,
+  )
+}
+
 /** How long a call took, in whole milliseconds, for the page to print beside what it did. */
 async function timed<T>(call: () => Promise<T>) {
   const started = performance.now()
@@ -224,24 +246,22 @@ export function startAppBuilder(options: AppBuilderOptions = {}) {
       const file = url.pathname === '/' ? 'index.html' : url.pathname.slice(1)
       if (!PAGE.includes(file))
         return new Response(null, { status: StatusCodes.NOT_FOUND })
-      // Link previews need the card image's full address, which only the running server knows.
+      // Link previews need the card image's full address, which only the running server knows;
+      // each script and style is named with its content's hash, so a cache in front of the
+      // server never hands a page a file from an earlier deploy.
       if (file === 'index.html')
-        return new Response(
-          (
-            await Bun.file(
-              new URL('./public/index.html', import.meta.url),
-            ).text()
-          ).replaceAll(
-            'content="og.png"',
-            `content="${new URL('og.png', origin).href}"`,
-          ),
-          { headers: { 'content-type': TYPES.html as string } },
-        )
+        return new Response(await page(origin), {
+          headers: {
+            'content-type': TYPES.html as string,
+            'cache-control': 'no-cache',
+          },
+        })
       return new Response(
         Bun.file(new URL(`./public/${file}`, import.meta.url)),
         {
           headers: {
             'content-type': TYPES[file.split('.').pop() ?? ''] ?? 'text/plain',
+            'cache-control': 'no-cache',
           },
         },
       )
