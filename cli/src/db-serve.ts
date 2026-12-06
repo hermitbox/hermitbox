@@ -15,7 +15,7 @@
  */
 import { cp, mkdir, rm } from 'node:fs/promises'
 import { connect, createServer, type Server, type Socket } from 'node:net'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import type { Subprocess } from 'bun'
 import { SECOND_MS } from '../../control/src/durations.ts'
 import type { BackendAnswer, BackendMessage } from './db-backend.ts'
@@ -35,6 +35,8 @@ import { IDLE_MS } from './db-verbs.ts'
 const SWEEP_MS = 15 * SECOND_MS
 /** How long a backend has to start, or to close cleanly when told to stop. */
 const BACKEND_MS = 30 * SECOND_MS
+/** A Unix socket's path, NUL included, fits `sun_path` (108 bytes on Linux, `sys/un.h`). */
+const UNIX_PATH_BYTES = 108
 
 type Awake = {
   child: Subprocess<'ignore', 'inherit', 'inherit'>
@@ -140,10 +142,14 @@ export class Supervisor {
     return this.#turn(async () => {
       checkName(name)
       if (this.#held.has(name)) throw new Conflict(`${name} already exists`)
-      const database = await this.#record(name, null)
-      await mkdir(dataDir(this.#paths, name), { recursive: true, mode: 0o700 })
-      await this.#once('init', dataDir(this.#paths, name))
-      await this.#hold(database)
+      const database = await this.#plan(name, null)
+      const dir = dataDir(this.#paths, name)
+      await this.#undoing(dir, async () => {
+        await mkdir(dir, { recursive: true, mode: 0o700 })
+        await this.#once('init', dir)
+        await this.#hold(database)
+      })
+      this.#commit(database)
       return this.get(name)
     })
   }
@@ -157,37 +163,54 @@ export class Supervisor {
       if (this.#held.has(to)) throw new Conflict(`${to} already exists`)
       const target = dataDir(this.#paths, to)
       await rm(target, { recursive: true, force: true })
-      await this.#locked(source, async () => {
-        if (source.awake) {
-          const dump = join(this.#paths.root, `${to}.dump.tar`)
-          await this.#dump(source.awake, dump)
-          await mkdir(target, { recursive: true, mode: 0o700 })
-          try {
-            await this.#once('seed', target, dump)
-          } finally {
-            await rm(dump, { force: true })
-          }
-        } else
-          await cp(dataDir(this.#paths, from), target, {
-            recursive: true,
-            errorOnExist: true,
-          })
+      const database = await this.#plan(to, from)
+      await this.#undoing(target, async () => {
+        await this.#locked(source, async () => {
+          if (source.awake) {
+            const dump = join(this.#paths.root, `${to}.dump.tar`)
+            await this.#dump(source.awake, dump)
+            await mkdir(target, { recursive: true, mode: 0o700 })
+            try {
+              await this.#once('seed', target, dump)
+            } finally {
+              await rm(dump, { force: true })
+            }
+          } else
+            await cp(dataDir(this.#paths, from), target, {
+              recursive: true,
+              errorOnExist: true,
+            })
+        })
+        await this.#hold(database)
       })
-      await this.#hold(await this.#record(to, from))
+      this.#commit(database)
       return this.get(to)
     })
   }
 
-  async #record(name: string, forkOf: string | null): Promise<Database> {
-    const databases = readRecord(this.#paths)
-    const database: Database = {
+  /** The record a new database will have, on the first free port. It is written only once
+   * the database's files exist and its port is held (`#commit`). */
+  async #plan(name: string, forkOf: string | null): Promise<Database> {
+    return {
       name,
-      port: await nextPort(databases, portFree),
+      port: await nextPort(readRecord(this.#paths), portFree),
       createdAt: new Date().toISOString(),
       forkOf,
     }
-    writeRecord(this.#paths, [...databases, database])
-    return database
+  }
+
+  #commit(database: Database) {
+    writeRecord(this.#paths, [...readRecord(this.#paths), database])
+  }
+
+  /** Runs `work`, which makes the files in `dir`; if it fails, they go and the port is let go. */
+  async #undoing(dir: string, work: () => Promise<void>) {
+    try {
+      await work()
+    } catch (error) {
+      await rm(dir, { recursive: true, force: true })
+      throw error
+    }
   }
 
   /** Closes the database's connections and its PGlite; the next connection wakes it. */
@@ -298,9 +321,16 @@ export class Supervisor {
     return this.#locked(held, async () => {
       if (held.removed) throw new NotFound(`${held.database.name} was deleted`)
       if (held.awake) return held.awake
-      const sockets = join(this.#paths.root, 'sockets')
-      await mkdir(sockets, { recursive: true, mode: 0o700 })
-      const socket = join(sockets, `${held.database.name}.sock`)
+      // Beside the control socket, named by port: short, whatever the database's name.
+      const socket = join(
+        dirname(this.#paths.socket),
+        `db-${held.database.port}.sock`,
+      )
+      if (Buffer.byteLength(socket) >= UNIX_PATH_BYTES)
+        throw new Error(
+          `The socket path ${socket} is longer than Linux allows; set XDG_RUNTIME_DIR to a shorter directory`,
+        )
+      await mkdir(dirname(socket), { recursive: true, mode: 0o700 })
       await rm(socket, { force: true })
       let ready!: () => void
       const started = new Promise<void>((resolve) => {
@@ -329,7 +359,15 @@ export class Supervisor {
       const ended = child.exited.then((code) => {
         throw new Error(`its backend ended (${code}) before it was ready`)
       })
-      await Promise.race([started, ended, timeout('start')])
+      try {
+        await Promise.race([started, ended, timeout('start')])
+      } catch (error) {
+        // A backend that did not come up is stopped before anything else may try.
+        child.kill('SIGKILL')
+        await child.exited
+        await rm(socket, { force: true })
+        throw error
+      }
       const awake: Awake = { child, socket, dumps }
       // A backend that ends by itself leaves the database asleep, not broken.
       child.exited.then(() => {

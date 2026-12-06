@@ -12,7 +12,13 @@ import { join } from 'node:path'
 import { SQL } from 'bun'
 import { Names } from '../src/db-names.ts'
 import { Supervisor } from '../src/db-serve.ts'
-import { checkName, type DbPaths, dataDir, nextPort } from '../src/db-store.ts'
+import {
+  checkName,
+  type DbPaths,
+  dataDir,
+  nextPort,
+  readRecord,
+} from '../src/db-store.ts'
 
 const root = mkdtempSync(join(tmpdir(), 'hermitbox-db-'))
 const paths: DbPaths = {
@@ -177,4 +183,22 @@ test('rm ends a database that a client still holds open, and the next verb is no
   const next = await supervisor.fork('dev', 'pr-45')
   expect(next.state).toBe('asleep')
   await supervisor.rm('pr-45')
+})
+
+test('a create that fails leaves no record and no files, and can be tried again', async () => {
+  const other = mkdtempSync(join(tmpdir(), 'hermitbox-db-fail-'))
+  const failing: DbPaths = {
+    ...paths,
+    root: other,
+    record: join(other, 'databases.json'),
+  }
+  // A backend that cannot start: create's init fails.
+  const broken = new Supervisor(failing, 1, ['/bin/false'])
+  await broken.start()
+  await expect(broken.create('dev')).rejects.toThrow('backend failed')
+  expect(readRecord(failing)).toEqual([])
+  expect(existsSync(dataDir(failing, 'dev'))).toBe(false)
+  await expect(broken.create('dev')).rejects.toThrow('backend failed')
+  expect(readRecord(failing)).toEqual([])
+  await rm(other, { recursive: true, force: true })
 })
