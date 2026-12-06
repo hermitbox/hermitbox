@@ -52,9 +52,9 @@ function installVector(pg: PGlite) {
   }
 }
 
-/** What a bridge's WebSocket keeps through hibernation: the backend it began on, and its own
- * statement-name prefix and the statements it has prepared there. */
-type Wire = { backend?: string; prefix: string; names: string[] }
+/** What a bridge's WebSocket keeps through hibernation, bounded in size: the backend it began
+ * on and its own statement-name prefix. The statements it prepared are Postgres's to list. */
+type Wire = { backend?: string; prefix: string }
 
 type EmscriptenFs = {
   mkdirTree(path: string): void
@@ -426,7 +426,6 @@ export class Database extends DurableObject<object> {
     // Each bridge connection's prepared statements are its own (`Statements`).
     pair[1].serializeAttachment({
       prefix: `h${crypto.randomUUID().slice(0, 8)}_`,
-      names: [],
     } satisfies Wire)
     return new Response(null, {
       status: 101,
@@ -452,19 +451,18 @@ export class Database extends DurableObject<object> {
           ws.close(1012, 'The database restarted; connect again.')
           return
         }
-        const statements = new Statements(kept.prefix, kept.names)
-        const answered = await answer(
-          this.#pg as PGlite,
-          new Uint8Array(message),
-          statements,
+        if (!kept.backend)
+          ws.serializeAttachment({
+            backend: this.#backend,
+            prefix: kept.prefix,
+          } satisfies Wire)
+        ws.send(
+          await answer(
+            this.#pg as PGlite,
+            new Uint8Array(message),
+            new Statements(kept.prefix),
+          ),
         )
-        // The names ride in the attachment, so they outlive hibernation.
-        ws.serializeAttachment({
-          backend: this.#backend,
-          prefix: kept.prefix,
-          names: [...statements.names],
-        } satisfies Wire)
-        ws.send(answered)
         await this.#schedule()
       } catch (error) {
         const reason = error instanceof Error ? error.message : String(error)
@@ -476,10 +474,14 @@ export class Database extends DurableObject<object> {
   /** A bridge connection ended: what it prepared on the shared backend goes with it. */
   async webSocketClose(ws: WebSocket) {
     const kept = ws.deserializeAttachment() as Wire
-    if (!kept.names.length) return
     await this.#exclusive(async () => {
-      if (!this.#pg || kept.backend !== this.#backend) return
-      for (const name of kept.names)
+      if (!this.#pg || !kept.backend || kept.backend !== this.#backend) return
+      // Postgres knows what this connection prepared: every name carries its prefix.
+      const left = await this.#pg.query<{ name: string }>(
+        'SELECT name FROM pg_prepared_statements WHERE starts_with(name, $1)',
+        [kept.prefix],
+      )
+      for (const { name } of left.rows)
         await this.#pg.exec(deallocate(name)).catch(() => undefined)
     })
   }
