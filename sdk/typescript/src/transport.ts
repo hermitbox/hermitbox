@@ -31,13 +31,21 @@ export class HermitboxError extends Error {
 }
 export class Transport {
   readonly baseUrl: string
-  readonly fetch: typeof fetch
+  readonly fetch: (
+    input: RequestInfo | URL,
+    init?: RequestInit,
+  ) => Promise<Response>
   constructor(
     readonly options: { url: string; key: string; fetch?: typeof fetch },
   ) {
     Object.defineProperty(this, 'options', { enumerable: false })
     this.baseUrl = options.url.replace(/\/$/, '')
-    this.fetch = options.fetch ?? globalThis.fetch
+    // Called through a function, never as this object's method: a Worker refuses `fetch`
+    // called with any `this` but the global one ("Illegal invocation").
+    this.fetch =
+      options.fetch ??
+      ((input: RequestInfo | URL, init?: RequestInit) =>
+        globalThis.fetch(input, init))
   }
   async raw(
     path: string,
