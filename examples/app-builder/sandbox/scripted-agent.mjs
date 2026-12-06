@@ -71,18 +71,21 @@ const page = (spec) => `import { useEffect, useState } from 'react'
 // Vite keeps the base it was given, so a preview path without its closing slash is joined with one.
 const api = \`\${import.meta.env.BASE_URL.replace(/\\/?$/, '/')}api/items\`
 
+// While the database starts (after a wake or a restore) the API answers an error, not a list.
+const listOf = (value) => (Array.isArray(value) ? value : [])
+
 export default function App() {
   const [items, setItems] = useState([])
   const [draft, setDraft] = useState('')
   const list = ${spec.list}
   useEffect(() => {
-    if (list) fetch(api).then((r) => r.json()).then(setItems)
+    if (list) fetch(api).then((r) => r.json()).then(listOf).then(setItems).catch(() => {})
   }, [list])
   async function add(event) {
     event.preventDefault()
     if (!draft.trim()) return
     const response = await fetch(api, { method: 'POST', body: draft })
-    setItems(await response.json())
+    setItems(listOf(await response.json()))
     setDraft('')
   }
   return (

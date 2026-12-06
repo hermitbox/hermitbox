@@ -49,7 +49,7 @@ export type Project = {
 export type Event =
   | { type: 'step'; step: Step }
   | { type: 'turn'; running: boolean; prompt?: string }
-  | { type: 'version'; version: Version }
+  | { type: 'version'; version: Version; ms?: number }
   | { type: 'project'; project: Project }
   | { type: 'error'; message: string }
 
@@ -62,6 +62,9 @@ export type Place = {
   units?: number
   egress?: string[]
   lifetimeMinutes?: number
+  /** The label that marks this builder's sandboxes, so two builders sharing one Hermitbox project
+   * each sweep only their own. */
+  label?: string
 }
 const LABEL = 'app-builder.project'
 const ATTEMPT = 'app-builder.attempt'
@@ -85,11 +88,15 @@ export class Builder {
     readonly place: Place = {},
   ) {
     this.store = new Store(statePath)
+    this.label = place.label ?? LABEL
   }
+  readonly label: string
 
   /** Follow one project's events: what happened so far this run, then each as it comes. */
-  listen(id: string, listener: (event: Event) => void) {
-    for (const event of this.#history.get(id) ?? []) listener(event)
+  listen(id: string, listener: (event: Event & { replay?: true }) => void) {
+    // What happened before this listener came is marked, so a page can draw it without timings.
+    for (const event of this.#history.get(id) ?? [])
+      listener({ ...event, replay: true })
     const set = this.#listeners.get(id) ?? new Set()
     this.#listeners.set(id, set)
     set.add(listener)
@@ -172,7 +179,7 @@ export class Builder {
     const base = {
       template: TEMPLATE,
       services: ['postgres' as const],
-      ...this.made(createdAt, { [LABEL]: id }),
+      ...this.made(createdAt, { [this.label]: id }),
     }
     let box: Sandbox
     let refused: string | undefined
@@ -303,7 +310,9 @@ export class Builder {
 
   /** Save the sandbox as the project's next version. */
   private async keep(project: Project, box: Sandbox, prompt: string) {
+    const started = performance.now()
     const snapshot = await box.snapshot()
+    const ms = Math.round(performance.now() - started)
     const version: Version = {
       n: (project.versions.at(-1)?.n ?? 0) + 1,
       snapshot: snapshot.id,
@@ -312,7 +321,7 @@ export class Builder {
       at: new Date().toISOString(),
     }
     this.save({ ...project, versions: [...project.versions, version] })
-    this.emit(project.id, { type: 'version', version })
+    this.emit(project.id, { type: 'version', version, ms })
     return version
   }
 
@@ -359,7 +368,7 @@ export class Builder {
     const { version, snapshot } = await this.snapshotOf(project, n)
     const fork = await snapshot.fork(
       this.made(project.createdAt ?? new Date().toISOString(), {
-        [LABEL]: id,
+        [this.label]: id,
       }),
     )
     const left = await this.hb.sandbox(project.sandbox, { wake: false })
@@ -384,7 +393,7 @@ export class Builder {
       const { version, snapshot } = await this.snapshotOf(project, n)
       const createdAt = project.createdAt ?? new Date().toISOString()
       const fork = await snapshot.fork(
-        this.made(createdAt, { [LABEL]: forkId }),
+        this.made(createdAt, { [this.label]: forkId }),
       )
       return this.forked(project, n, version.sandbox, forkId, fork, createdAt)
     } finally {
@@ -425,6 +434,16 @@ export class Builder {
       )
   }
 
+  /** Whole minutes until the first live app reaches its lifetime, if apps have one. */
+  nextFree(now = new Date()) {
+    const minutes = this.place.lifetimeMinutes
+    const made = this.live(now).flatMap((p) =>
+      p.createdAt ? [p.createdAt] : [],
+    )
+    if (!minutes || !made.length) return undefined
+    return Math.min(...made.map((at) => minutesLeft(at, minutes, now)))
+  }
+
   /** Delete every app past its lifetime, with each sandbox and snapshot it made, and any sandbox
    * of this builder's that no app holds any more. A deletion that fails is tried on the next
    * sweep; the sandboxes' own TTL ends them meanwhile. */
@@ -447,7 +466,7 @@ export class Builder {
         this.#making.has(owner) ||
         this.live(new Date()).some((project) => project.id === owner)
       for (const box of await this.hb.sandboxes()) {
-        const owner = box.toJSON().labels?.[LABEL]
+        const owner = box.toJSON().labels?.[this.label]
         if (!owner || kept(owner)) continue
         try {
           for (const snapshot of await box.snapshots()) {

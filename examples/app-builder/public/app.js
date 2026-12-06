@@ -1,18 +1,71 @@
 // SPDX-License-Identifier: Apache-2.0
-/** The app builder's page: pick or start an app, ask for changes, watch the agent and the
- * preview, step back through versions, fork one beside another, and look inside the sandbox. It
- * talks only to serve.ts. */
+/** The app builder's console. It starts an app the moment it opens and builds a first version
+ * with the agent; then everything is a command typed at the prompt: anything that isn't a command
+ * is a request to the agent. Each thing Hermitbox does prints one boot-log line with how long it
+ * took. It talks only to serve.ts. */
 const $ = (id) => document.getElementById(id)
 const json = { 'content-type': 'application/json' }
+const FIRST = [
+  'a grocery list called Groceries in green',
+  'a reading list called Books in purple',
+  'a todo list called Today in teal',
+  'a packing list called Trip in orange',
+]
 const state = {
+  config: {},
   project: undefined,
   events: undefined,
-  tab: 'metrics',
-  config: {},
+  sample: undefined,
+  building: false,
+  turnStarted: 0,
+  lastStep: 0,
   check: undefined,
+  waiters: [],
+  history: [],
+  back: 0,
 }
 
+// ---- output ----------------------------------------------------------------
+
+function span(text, cls) {
+  const node = document.createElement('span')
+  node.textContent = text
+  if (cls) node.className = cls
+  return node
+}
+function print(...parts) {
+  const row = document.createElement('div')
+  for (const part of parts)
+    row.append(typeof part === 'string' ? document.createTextNode(part) : part)
+  $('out').append(row)
+  $('term').scrollTop = $('term').scrollHeight
+  return row
+}
+const ms = (n) =>
+  n === undefined
+    ? ''
+    : ` (${n < 10000 ? `${n} ms` : `${(n / 1000).toFixed(1)} s`})`
+function ok(text, took) {
+  print('[', span('  OK  ', 'ok'), '] ', text, span(ms(took), 'dim'))
+  event(text)
+}
+function fail(text) {
+  print('[', span('FAILED', 'err'), '] ', text)
+  event(text, 'err')
+}
+function note(text) {
+  print(span(text, 'dim'))
+}
+function event(text, cls) {
+  $('s-event').textContent = text
+  $('s-event').className = `fill${cls ? ` ${cls}` : ''}`
+}
+const short = (id) => `hbx-${id.slice(0, 4)}`
+
+// ---- calls -------------------------------------------------------------------
+
 async function call(path, body) {
+  const started = performance.now()
   const response = await fetch(
     path,
     body === undefined
@@ -20,416 +73,546 @@ async function call(path, body) {
       : { method: 'POST', headers: json, body: JSON.stringify(body) },
   )
   const value = await response.json().catch(() => ({}))
-  if (!response.ok) throw new Error(value.error?.message ?? response.statusText)
+  if (!response.ok) {
+    const error = new Error(value.error?.message ?? response.statusText)
+    error.status = response.status
+    throw error
+  }
+  value.took ??= Math.round(performance.now() - started)
   return value
 }
-function element(tag, text, attributes = {}) {
-  const node = document.createElement(tag)
-  if (text !== undefined) node.textContent = text
-  for (const [name, value] of Object.entries(attributes))
-    node.setAttribute(name, value)
-  return node
-}
-/** Open to anyone, a name alone could be someone else's: it carries a tag this browser keeps. */
+
+/** A tag this browser keeps, so a reload finds its own app again. */
 function owner() {
-  const name = $('owner').value.trim()
-  if (!name || !state.config.turnstile) return name
   let tag = localStorage.getItem('owner-tag')
   if (!tag) {
     tag = crypto.randomUUID().slice(0, 8)
     localStorage.setItem('owner-tag', tag)
   }
-  return `${name} #${tag}`
+  return `visitor #${tag}`
 }
 
-/** Turnstile's widget, when the server asks for it: each new sandbox spends one token. */
-function turnstile(siteKey) {
-  const script = element('script', undefined, {
-    src: 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit',
-    async: '',
-  })
-  script.onload = () => {
-    $('check').hidden = false
-    state.check = window.turnstile.render('#check', {
-      sitekey: siteKey,
-      size: 'flexible',
-      callback: (token) => {
-        state.token = token
-      },
-      'expired-callback': () => {
-        state.token = undefined
-      },
-    })
-  }
-  document.head.append(script)
-}
-/** The token for one new sandbox, waiting for the widget if it is still checking, after which the
- * widget asks again. */
-async function spend() {
-  if (state.check === undefined) return undefined
-  for (let tries = 0; !state.token && tries < 60; tries++)
-    await new Promise((done) => setTimeout(done, 500))
-  const token = state.token
-  state.token = undefined
-  window.turnstile.reset(state.check)
-  return token
-}
+// ---- the person check --------------------------------------------------------
 
-async function refreshProjects() {
-  const all = await call(
-    state.config.turnstile
-      ? `/api/projects?owner=${encodeURIComponent(owner())}`
-      : '/api/projects',
-  )
-  const mine = all.filter((project) => project.owner === owner())
-  $('projects').replaceChildren(
-    ...mine.map((project) => {
-      const item = element('li')
-      const button = element('button', project.name, {
-        class: project.id === state.project?.id ? 'link on' : 'link',
+function loadCheck(siteKey) {
+  return new Promise((ready) => {
+    const script = document.createElement('script')
+    script.src =
+      'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit'
+    script.async = true
+    script.onload = () => {
+      state.check = window.turnstile.render('#check', {
+        sitekey: siteKey,
+        appearance: 'interaction-only',
+        execution: 'execute',
+        callback: (token) => {
+          for (const waiter of state.waiters.splice(0)) waiter.ok(token)
+        },
+        'error-callback': () => {
+          for (const waiter of state.waiters.splice(0))
+            waiter.no(new Error('the person check could not run'))
+        },
+        'before-interactive-callback': () => {
+          $('check').hidden = false
+        },
+        'after-interactive-callback': () => {
+          $('check').hidden = true
+        },
       })
-      button.onclick = () => open(project.id)
-      item.append(button)
-      return item
-    }),
-  )
-  if (state.config.turnstile)
-    state.config.live = (await call('/api/config')).live
-  const owners = new Set(all.map((project) => project.owner))
-  $('everyone').textContent = state.config.turnstile
-    ? `${state.config.live ?? 0} of ${state.config.maxProjects ?? '?'} apps building now`
-    : `${all.length} apps by ${owners.size} ${owners.size === 1 ? 'person' : 'people'}`
+      ready()
+    }
+    document.head.append(script)
+  })
+}
+/** One token for one new sandbox; the widget shows itself only if it needs a person. */
+async function token() {
+  if (state.check === undefined) return undefined
+  const started = performance.now()
+  const value = await new Promise((resolve, reject) => {
+    state.waiters.push({ ok: resolve, no: reject })
+    window.turnstile.reset(state.check)
+    window.turnstile.execute(state.check)
+  })
+  ok('Passed the person check', Math.round(performance.now() - started))
+  return value
 }
 
-function frame(project, label) {
-  const box = element('figure')
-  const caption = element('figcaption')
-  caption.append(element('strong', label), ' ')
-  if (project.previewUrl) {
-    const link = element('a', 'open', {
-      href: project.previewUrl,
+// ---- the app -----------------------------------------------------------------
+
+function life(project) {
+  const minutes = state.config.lifetimeMinutes
+  if (!minutes || !project?.createdAt) return ''
+  const end = new Date(project.createdAt)
+  end.setMinutes(end.getMinutes() + minutes)
+  const left = Math.max(0, Math.round((end - Date.now()) / 60000))
+  return `deleted in ${left}m`
+}
+function size() {
+  const units = state.config.units
+  if (!units) return ''
+  return `${((units * 512) / 1024).toFixed(1)}G · ${(units * 0.25).toFixed(2)} cpu`
+}
+function showStatus() {
+  const project = state.project
+  $('s-box').textContent = project ? short(project.sandbox) : 'no sandbox'
+  $('s-version').textContent = `v${project?.versions.at(-1)?.n ?? 0}`
+  $('s-size').textContent = state.sample
+    ? `${Math.round((state.sample.memoryWorkingSetBytes ?? state.sample.memoryBytes ?? 0) / 1048576)}M of ${size()}`
+    : size()
+  $('s-life').textContent = life(project)
+  $('ps1').textContent = project ? `${short(project.sandbox)}:~$` : '$'
+}
+function setState(text, cls) {
+  $('s-state').textContent = text
+  $('s-state').className = `seg ${cls ?? ''}`
+}
+function preview(project, reload) {
+  const pane = $('preview-pane')
+  if (!project?.previewUrl || !project.versions.length) return
+  $('preview-title').replaceChildren(
+    span('1:preview', 'hi'),
+    ` ${short(project.sandbox)} `,
+    Object.assign(document.createElement('a'), {
+      href: `${project.previewUrl}/`,
       target: '_blank',
       rel: 'noopener',
-    })
-    const reload = element('button', 'reload', { class: 'link' })
-    caption.append(link, ' ', reload)
-    const view = element('iframe', undefined, {
-      src: project.previewUrl,
-      title: `${label} preview`,
-    })
-    reload.onclick = () => {
-      view.src = project.previewUrl
-    }
-    box.append(caption, view)
-  } else box.append(caption, element('p', 'No preview yet', { class: 'muted' }))
-  return box
-}
-
-async function showFrames(project) {
-  const frames = [frame(project, project.name)]
-  if (project.parent) {
-    const parent = await call(`/api/projects/${project.parent.project}`).catch(
-      () => undefined,
-    )
-    if (parent) frames.unshift(frame(parent, parent.name))
-  }
-  $('frames').replaceChildren(...frames)
-  $('frames').className = frames.length > 1 ? 'side' : ''
-}
-
-function showVersions(project) {
-  $('versions').replaceChildren(
-    ...[...project.versions].reverse().map((version) => {
-      const item = element('li')
-      item.append(
-        element('span', `v${version.n} `, { class: 'badge' }),
-        element('span', version.prompt),
-        ' ',
-      )
-      const restore = element('button', 'step back here', { class: 'link' })
-      restore.onclick = async () => {
-        await act(`/api/projects/${project.id}/restore`, { version: version.n })
-      }
-      const fork = element('button', 'fork to try another idea', {
-        class: 'link',
-      })
-      fork.onclick = async () => {
-        const made = await act(`/api/projects/${project.id}/fork`, {
-          version: version.n,
-          turnstile: await spend(),
-        })
-        if (made) await open(made.id)
-      }
-      item.append(restore, ' · ', fork)
-      return item
+      textContent: 'open',
     }),
   )
+  const src = `${project.previewUrl}/`
+  if (pane.tagName !== 'IFRAME') {
+    const frame = document.createElement('iframe')
+    frame.id = 'preview-pane'
+    frame.className = 'preview'
+    frame.title = 'preview'
+    frame.src = src
+    pane.replaceWith(frame)
+  } else if (reload || pane.getAttribute('src') !== src) pane.src = src
 }
 
-async function act(path, body) {
-  try {
-    const result = await call(path, body)
-    await open(state.project.id)
-    return result
-  } catch (error) {
-    step({ kind: 'done', text: error.message, failed: true })
-  }
-}
-
-function showStatus(project) {
-  const s = project.status ?? {}
-  const kept = project.required?.length
-    ? `${project.required.join(', ')} guaranteed`
-    : `not kept off the host: ${project.refused ?? 'unknown'}`
-  $('state').textContent =
-    `Sandbox ${project.sandbox.slice(0, 8)} · ${s.state ?? '?'} on the ${s.isolation ?? '?'} tier · ${kept}`
-  const sleeping = ['sleeping', 'resting', 'stopped'].includes(s.state)
-  $('state').classList.toggle('asleep', sleeping)
-  if (sleeping) $('state').textContent += ' · opening the preview wakes it'
-}
-
-function step(entry) {
-  const item = element('li', undefined, {
-    class: entry.kind + (entry.failed ? ' failed' : ''),
-  })
-  if (entry.kind === 'tool')
-    item.append(element('code', entry.name), ' ', entry.detail)
-  else item.textContent = entry.text
-  $('steps').append(item)
-  item.scrollIntoView({ block: 'nearest' })
-}
-
-function metrics(sample) {
-  const m = sample?.metrics
-  if (!m) return
-  const mb = (bytes) =>
-    bytes === undefined ? '?' : `${(bytes / 1048576).toFixed(0)} MB`
-  const rows = [
-    [
-      'CPU',
-      m.cpuCores === undefined ? '?' : `${(m.cpuCores * 100).toFixed(1)}%`,
-    ],
-    [
-      'Memory',
-      `${mb(m.memoryWorkingSetBytes ?? m.memoryBytes)} of ${mb(m.memoryLimitBytes)}`,
-    ],
-    ['Processes', m.pids ?? '?'],
-    ['Network in / out', `${mb(m.networkRxBytes)} / ${mb(m.networkTxBytes)}`],
-    ['Disk', mb(m.dataUsedBytes)],
-    ['At', sample.at ?? ''],
-  ]
-  const table = element('table')
-  for (const [name, value] of rows) {
-    const row = element('tr')
-    row.append(element('th', name), element('td', String(value)))
-    table.append(row)
-  }
-  $('metrics').replaceChildren(table)
-}
-
-/** Follow the project's events, its sandbox's metrics and, while the Logs tab is open, its logs.
- * A new project, sandbox (after a step back) or logging mode reconnects; the server replays the
- * project's events so far, so the steps are drawn again from them. */
+/** Follow the app's events: the agent's steps, versions, and the sandbox's metrics. */
 function follow(project) {
-  const key = `${project.id} ${project.sandbox} ${state.tab === 'logs'}`
-  if (state.following === key) return
-  state.following = key
   state.events?.close()
-  $('logs').textContent = ''
-  $('steps').replaceChildren()
-  // The replayed events say whether this project is building; until then it isn't.
-  $('send').disabled = false
-  const events = new EventSource(
-    `/api/projects/${project.id}/events${state.tab === 'logs' ? '?logs' : ''}`,
-  )
+  const events = new EventSource(`/api/projects/${project.id}/events`)
   state.events = events
-  events.onmessage = async (message) => {
-    const event = JSON.parse(message.data)
-    if (event.type === 'step') step(event.step)
-    if (event.type === 'turn') {
-      $('send').disabled = event.running
-      if (event.running) step({ kind: 'text', text: `You: ${event.prompt}` })
+  events.onmessage = (message) => {
+    const e = JSON.parse(message.data)
+    if (e.type === 'metrics') {
+      state.sample = e.data?.metrics
+      showStatus()
+      return
     }
-    if (event.type === 'error')
-      step({ kind: 'done', text: event.message, failed: true })
-    if (
-      event.type === 'version' ||
-      (event.type === 'project' && event.project.id === state.project?.id)
-    ) {
-      const fresh = await call(`/api/projects/${project.id}`)
-      // Another project may have been opened while this was on its way.
-      if (state.events !== events) return
-      state.project = fresh
-      showVersions(fresh)
-      showStatus(fresh)
-      follow(fresh)
-      if (event.type === 'project') await showFrames(fresh)
-      if (event.type === 'version')
-        for (const view of document.querySelectorAll('iframe'))
-          view.setAttribute('src', view.getAttribute('src'))
+    if (e.replay) return
+    if (e.type === 'turn') {
+      state.building = e.running
+      setState(e.running ? 'building' : 'running', e.running ? 'warn' : 'ok')
+      if (e.running) {
+        state.turnStarted = performance.now()
+        state.lastStep = state.turnStarted
+      }
     }
-    if (event.type === 'metrics') metrics(event.data)
-    if (event.type === 'log' && event.data.line !== undefined)
-      $('logs').textContent += `${event.data.line}\n`
+    if (e.type === 'step') step(e.step)
+    if (e.type === 'version') {
+      ok(`Snapshot v${e.version.n} saved`, e.ms)
+      call(`/api/projects/${project.id}`).then((fresh) => {
+        state.project = fresh
+        showStatus()
+        preview(fresh, true)
+      })
+    }
+    if (e.type === 'error') fail(e.message)
   }
 }
+function step(entry) {
+  const now = performance.now()
+  const took = Math.round(now - state.lastStep)
+  state.lastStep = now
+  if (entry.kind === 'text') note(`  ${entry.text}`)
+  else if (entry.kind === 'tool')
+    print(
+      '[',
+      span('  OK  ', 'ok'),
+      '] ',
+      span(entry.name, 'hi'),
+      ` ${entry.detail}`,
+      span(ms(took), 'dim'),
+    )
+  else if (entry.failed) fail(entry.text || 'the agent stopped')
+  else
+    ok(
+      `Agent finished: ${entry.text || 'done'}`,
+      Math.round(now - state.turnStarted),
+    )
+}
 
-async function open(id) {
-  const project = await call(`/api/projects/${id}`)
-  const changed = state.project?.id !== id
+async function attach(project, how) {
   state.project = project
-  $('workspace').hidden = false
-  $('name').textContent = project.name
+  showStatus()
+  setState(project.status?.state ?? 'running', 'ok')
+  preview(project)
   follow(project)
-  showStatus(project)
-  showVersions(project)
-  await showFrames(project)
-  await refreshProjects()
-  // What the Database or Isolation tab shows belongs to the project open now.
-  if (changed && ['database', 'reach'].includes(state.tab))
-    await showTab(state.tab)
+  if (how) ok(how, project.ms ?? project.took)
 }
 
-async function showTab(tab) {
-  state.tab = tab
-  for (const button of document.querySelectorAll('[data-tab]'))
-    button.classList.toggle('on', button.dataset.tab === tab)
-  for (const panel of document.querySelectorAll('.tab'))
-    panel.hidden = panel.id !== tab
-  const project = state.project
-  if (!project) return
-  follow(project)
-  if (tab === 'database') {
-    $('database').textContent = 'Reading the database…'
-    const tables = await call(`/api/projects/${project.id}/database`).catch(
-      (error) => error,
-    )
-    if (state.project?.id !== project.id) return
-    if (tables instanceof Error) {
-      $('database').textContent = tables.message
-      return
-    }
-    $('database').replaceChildren(
-      ...(tables.length ? tables : [{ table: 'No tables yet', rows: [] }]).map(
-        ({ table, rows }) => {
-          const block = element('div')
-          block.append(
-            element('h4', table),
-            element('pre', rows.map((row) => JSON.stringify(row)).join('\n')),
-          )
-          return block
-        },
-      ),
-    )
-  }
-  if (tab === 'reach') {
-    $('reach').textContent = 'Trying from inside the sandbox…'
-    const tries = await call(`/api/projects/${project.id}/reach`).catch(
-      (error) => error,
-    )
-    if (state.project?.id !== project.id) return
-    if (tries instanceof Error) {
-      $('reach').textContent = tries.message
-      return
-    }
-    const table = element('table')
-    for (const each of tries) {
-      const row = element('tr', undefined, { class: each.outcome })
-      row.append(
-        element('td', each.label),
-        element('td', each.outcome),
-        element('td', each.detail, { class: 'muted' }),
+async function make() {
+  const config = state.config
+  for (;;) {
+    try {
+      const made = await call('/api/projects', {
+        owner: owner(),
+        name: 'app',
+        turnstile: await token(),
+      })
+      const status = (await call(`/api/projects/${made.id}`)).status ?? {}
+      await attach(
+        { ...made, status },
+        `Created sandbox ${short(made.sandbox)} from vite-react with postgres on the ${status.isolation ?? '?'} tier`,
       )
-      table.append(row)
+      if (made.required?.length)
+        ok(
+          `Kept off the host and private networks (${made.required.join(', ')})`,
+        )
+      else fail(`Not kept off the host: ${made.refused ?? 'refused'}`)
+      if (config.egress?.length)
+        ok(`Outbound traffic limited to ${config.egress.join(', ')}`)
+      if (config.lifetimeMinutes)
+        ok(
+          `${size() || 'sandbox'}, deleted with its snapshots in ${config.lifetimeMinutes} min`,
+        )
+      return made
+    } catch (error) {
+      fail(error.message)
+      if (error.status !== 503) return undefined
+      note('  trying again in 30 s')
+      await new Promise((done) => setTimeout(done, 30000))
     }
-    const guarantees = Object.entries(project.status?.guarantees ?? {})
-      .filter(([, on]) => on)
-      .map(([name]) => name)
-    $('reach').replaceChildren(
-      element(
-        'p',
-        `Guaranteed by this sandbox: ${guarantees.join(', ') || 'none named'}`,
-      ),
-      table,
-    )
   }
 }
 
-$('owner').value = localStorage.getItem('owner') ?? ''
-$('owner').onchange = () => {
-  localStorage.setItem('owner', owner())
-  refreshProjects()
+// ---- commands ------------------------------------------------------------------
+
+const HELP = [
+  ['<anything else>', 'ask the agent for it; each request ends in a snapshot'],
+  ['versions', 'list the snapshots of this app'],
+  ['back v2', 'restore v2 into a fresh sandbox'],
+  ['fork v2', 'a second app from v2, next to this one'],
+  ['apps / open hbx-…', 'your apps, and switch to one'],
+  ['sleep / wake', 'sleep the sandbox now; the preview wakes it too'],
+  ['stats', "the sandbox's cpu, memory, processes, disk"],
+  ['db', "the app's postgres tables"],
+  ['isolation', 'try the host, neighbours and metadata from inside'],
+  ['export', 'the files as a git bundle'],
+  [
+    'key sk-… / key clear',
+    'run claude or codex with your key, kept in this tab only',
+  ],
+  ['new', 'start another app'],
+  ['clear / about', ''],
+]
+
+function need() {
+  if (!state.project) throw new Error('no app yet; type new')
+  return state.project
 }
-$('new').onclick = async () => {
-  if (!owner()) return $('owner').focus()
-  const name = prompt('Name your app', 'My app')
-  if (!name) return
-  $('new').disabled = true
-  $('new').textContent = 'Making a sandbox…'
-  try {
-    const project = await call('/api/projects', {
-      owner: owner(),
-      name,
-      turnstile: await spend(),
-    })
-    await open(project.id)
-  } catch (error) {
-    alert(error.message)
-  } finally {
-    $('new').disabled = false
-    $('new').textContent = 'New app'
-  }
+const version = (word) => {
+  const n = Number(String(word ?? '').replace(/^v/i, ''))
+  if (!Number.isInteger(n) || n < 1) throw new Error('name a version, like v2')
+  return n
 }
-$('prompt').onsubmit = async (event) => {
-  event.preventDefault()
-  const request = $('request').value.trim()
-  if (!request || !state.project) return
-  $('send').disabled = true
-  const key = $('key').value.trim()
-  await call(`/api/projects/${state.project.id}/turns`, {
-    prompt: request,
-    ...(key ? { key } : {}),
-  }).catch((error) => step({ kind: 'done', text: error.message, failed: true }))
-  $('request').value = ''
-}
-for (const button of document.querySelectorAll('[data-tab]'))
-  button.onclick = () => showTab(button.dataset.tab)
-$('sleep').onclick = () => act(`/api/projects/${state.project.id}/sleep`, {})
-$('do-export').onclick = async () => {
-  $('exported').textContent = 'Exporting…'
-  try {
-    const done = await call(`/api/projects/${state.project.id}/export`, {
-      remote: $('remote').value.trim(),
-    })
-    $('exported').replaceChildren(
-      `Commit ${done.commit.slice(0, 12)}${done.pushed ? ', pushed' : ''}. `,
-      element('a', 'Download the bundle', { href: done.bundle }),
-      ' (git clone project.bundle)',
+
+const COMMANDS = {
+  help() {
+    for (const [name, what] of HELP)
+      print(span(name.padEnd(22), 'hi'), span(what, 'dim'))
+  },
+  clear() {
+    $('out').replaceChildren()
+  },
+  about() {
+    note('hermitbox build: an example app on the Hermitbox SDK, Apache-2.0.')
+    note(
+      'the agent runs in a Hermitbox sandbox on this server; Hermitbox is AGPL-3.0.',
     )
+    note('source and how to host it yourself: the source link below.')
+  },
+  versions() {
+    const project = need()
+    if (!project.versions.length) return note('no versions yet')
+    for (const v of project.versions)
+      print(
+        span(`v${v.n}`.padEnd(5), 'hi'),
+        span(new Date(v.at).toLocaleTimeString().padEnd(12), 'dim'),
+        v.prompt,
+        v.n === project.versions.at(-1).n ? span('  (current)', 'dim') : '',
+      )
+  },
+  async back(word) {
+    const project = need()
+    const n = version(word)
+    const restored = await call(`/api/projects/${project.id}/restore`, {
+      version: n,
+    })
+    await attach(restored)
+    ok(
+      `Restored v${n} into a fresh sandbox ${short(restored.sandbox)}`,
+      restored.ms,
+    )
+    preview(restored, true)
+  },
+  async fork(word) {
+    const project = need()
+    const n = version(word)
+    const forked = await call(`/api/projects/${project.id}/fork`, {
+      version: n,
+      turnstile: await token(),
+    })
+    ok(
+      `Forked v${n} into ${short(forked.sandbox)}, a second app; open ${short(project.sandbox)} to go back`,
+      forked.ms,
+    )
+    await attach(forked)
+    preview(forked, true)
+  },
+  async apps() {
+    const mine = await call(
+      `/api/projects?owner=${encodeURIComponent(owner())}`,
+    )
+    if (!mine.length) return note('no apps')
+    for (const p of mine)
+      print(
+        span(short(p.sandbox).padEnd(10), 'hi'),
+        `v${p.versions.at(-1)?.n ?? 0}  `.padEnd(5),
+        span(p.parent ? `fork of v${p.parent.version}` : 'app', 'dim'),
+        p.id === state.project?.id ? span('  (open)', 'dim') : '',
+      )
+  },
+  async open(word) {
+    const mine = await call(
+      `/api/projects?owner=${encodeURIComponent(owner())}`,
+    )
+    const want = String(word ?? '').replace(/^hbx-/, '')
+    const found = mine.find((p) => want && p.sandbox.startsWith(want))
+    if (!found) throw new Error('no app by that name; type apps')
+    await attach(await call(`/api/projects/${found.id}`))
+    ok(`Opened ${short(found.sandbox)}`)
+  },
+  async sleep() {
+    const project = need()
+    const slept = await call(`/api/projects/${project.id}/sleep`, {})
+    setState(slept.state, 'warn')
+    ok(
+      `Sandbox ${short(project.sandbox)} is ${slept.state}; its files and database are kept`,
+      slept.ms,
+    )
+  },
+  async wake() {
+    const project = need()
+    const woke = await call(`/api/projects/${project.id}/wake`, {})
+    setState('running', 'ok')
+    ok(
+      `Woke ${short(project.sandbox)} with its files and database as they were`,
+      woke.ms,
+    )
+    preview(woke, true)
+  },
+  stats() {
+    need()
+    const m = state.sample
+    if (!m) return note('no sample yet')
+    const mb = (b) => (b === undefined ? '?' : `${Math.round(b / 1048576)}M`)
+    const rows = [
+      [
+        'cpu',
+        m.cpuCores === undefined ? '?' : `${(m.cpuCores * 100).toFixed(1)}%`,
+      ],
+      [
+        'memory',
+        `${mb(m.memoryWorkingSetBytes ?? m.memoryBytes)} of ${mb(m.memoryLimitBytes)}`,
+      ],
+      ['processes', String(m.pids ?? '?')],
+      ['disk', mb(m.dataUsedBytes)],
+      ['net in/out', `${mb(m.networkRxBytes)} / ${mb(m.networkTxBytes)}`],
+    ]
+    for (const [name, value] of rows) print(span(name.padEnd(12), 'dim'), value)
+  },
+  async db() {
+    const project = need()
+    const tables = await call(`/api/projects/${project.id}/database`)
+    ok(`Read the app's postgres`, tables.took)
+    if (!tables.length) return note('  no tables yet')
+    for (const { table, rows } of tables) {
+      print(span(`  ${table}`, 'hi'), span(` ${rows.length} rows`, 'dim'))
+      for (const row of rows.slice(0, 10)) note(`    ${JSON.stringify(row)}`)
+    }
+  },
+  async isolation() {
+    const project = need()
+    const tries = await call(`/api/projects/${project.id}/reach`)
+    ok('Tried from inside the sandbox', tries.took)
+    for (const each of Array.isArray(tries) ? tries : []) {
+      const blocked = each.outcome === 'blocked'
+      const expected = blocked === (each.kind !== 'internet')
+      print(
+        '[',
+        span(blocked ? 'BLOCKED' : 'REACHED', expected ? 'ok' : 'err'),
+        '] ',
+        each.label,
+        span(` ${each.detail}`, 'dim'),
+      )
+    }
+  },
+  async export() {
+    const project = need()
+    const done = await call(`/api/projects/${project.id}/export`, {})
+    ok(`Exported commit ${done.commit.slice(0, 12)}`, done.took)
+    const link = Object.assign(document.createElement('a'), {
+      href: done.bundle,
+      textContent: 'project.bundle',
+    })
+    print('  ', link, span('  (git clone project.bundle)', 'dim'))
+  },
+  key(word) {
+    if (!state.config.visitorKeys)
+      throw new Error('this builder runs its own agent')
+    if (!word) {
+      const kept = sessionStorage.getItem('key')
+      return note(
+        kept
+          ? `a key is kept in this tab: ${agentOf(kept)}`
+          : 'no key: the scripted agent builds',
+      )
+    }
+    if (word === 'clear') {
+      sessionStorage.removeItem('key')
+      return ok('Key forgotten; the scripted agent builds')
+    }
+    const agent = agentOf(word)
+    if (!agent) throw new Error('not an Anthropic or OpenAI key')
+    sessionStorage.setItem('key', word)
+    ok(`Key kept in this tab only; requests now run ${agent}`)
+  },
+  async new() {
+    await make()
+  },
+}
+function agentOf(key) {
+  if (key.startsWith('sk-ant-')) return 'claude'
+  if (key.startsWith('sk-')) return 'codex'
+  return undefined
+}
+
+async function request(text) {
+  const project = need()
+  if (state.building) throw new Error('still building; wait for its snapshot')
+  const key = sessionStorage.getItem('key')
+  state.building = true
+  try {
+    await call(`/api/projects/${project.id}/turns`, {
+      prompt: text,
+      ...(key ? { key } : {}),
+    })
   } catch (error) {
-    $('exported').textContent = error.message
+    state.building = false
+    throw error
   }
 }
-async function configure() {
-  const config = await call('/api/config')
-  state.config = config
-  $('agent').textContent = `agent: ${config.agent}`
-  if (config.turnstile) turnstile(config.turnstile)
-  if (config.visitorKeys) {
-    $('own-key').hidden = false
-    // The key lives in this tab alone and leaves with it.
-    $('key').value = sessionStorage.getItem('key') ?? ''
-    $('key').onchange = () =>
-      sessionStorage.setItem('key', $('key').value.trim())
-  }
-  if (!config.push) $('remote').hidden = true
-  if (config.lifetimeMinutes) {
-    $('limits').hidden = false
-    $('limits').textContent =
-      `Each app and its sandbox are deleted ${config.lifetimeMinutes} minutes after they are made.`
+
+async function run(line) {
+  const text = line.trim()
+  // A key is never printed back.
+  print(
+    span($('ps1').textContent, 'dim'),
+    ' ',
+    text.replace(/(\bkey\s+)\S+/, '$1••••'),
+  )
+  if (!text) return
+  state.history.push(text)
+  state.back = state.history.length
+  const [word, ...rest] = text.split(/\s+/)
+  const command = COMMANDS[word.toLowerCase()]
+  try {
+    if (command) await command(...rest)
+    else await request(text)
+  } catch (error) {
+    fail(error.message)
   }
 }
-configure().then(refreshProjects)
-setInterval(async () => {
-  if (state.project) showStatus(await call(`/api/projects/${state.project.id}`))
-}, 5000)
+
+// ---- input -------------------------------------------------------------------
+
+$('cmd').addEventListener('keydown', (e) => {
+  const input = $('cmd')
+  if (e.key === 'Enter') {
+    const line = input.value
+    input.value = ''
+    run(line)
+  } else if (e.key === 'ArrowUp' && state.back > 0) {
+    input.value = state.history[--state.back]
+    e.preventDefault()
+  } else if (e.key === 'ArrowDown') {
+    state.back = Math.min(state.history.length, state.back + 1)
+    input.value = state.history[state.back] ?? ''
+    e.preventDefault()
+  } else if (e.key === 'l' && e.ctrlKey) {
+    COMMANDS.clear()
+    e.preventDefault()
+  }
+})
+$('term').addEventListener('click', () => {
+  if (!window.getSelection()?.toString()) $('cmd').focus()
+})
+$('s-help').addEventListener('click', () => run('help'))
+
+/** Type a request into the prompt the way a person would, then send it. */
+async function typeIn(text) {
+  const input = $('cmd')
+  for (const ch of text) {
+    input.value += ch
+    await new Promise((done) => setTimeout(done, 18))
+  }
+  input.value = ''
+  await run(text)
+}
+
+// ---- boot --------------------------------------------------------------------
+
+async function boot() {
+  if (matchMedia('(min-width: 641px)').matches) $('cmd').focus()
+  try {
+    const config = await call('/api/config')
+    state.config = config
+    ok(`Reached ${location.host}`, config.took)
+    const waits = config.turnstile ? loadCheck(config.turnstile) : undefined
+    const mine = await call(
+      `/api/projects?owner=${encodeURIComponent(owner())}`,
+    ).catch(() => [])
+    const latest = mine.at(-1)
+    if (latest) {
+      const project = await call(`/api/projects/${latest.id}`)
+      await attach(
+        project,
+        `Reattached to ${short(project.sandbox)}, ${project.versions.length} versions, ${life(project) || 'kept'}`,
+      )
+      banner()
+      return
+    }
+    await waits
+    const made = await make()
+    banner()
+    if (made) await typeIn(FIRST[Math.floor(Math.random() * FIRST.length)])
+  } catch (error) {
+    fail(error.message)
+    banner()
+  }
+}
+function banner() {
+  print('\u00a0')
+  print(
+    span('Hermitbox build.', 'hi'),
+    ' An agent builds your app in a sandbox; every request is a snapshot.',
+  )
+  print(span('Type what you want built, or help.', 'dim'))
+  print('\u00a0')
+}
+setInterval(showStatus, 30000)
+boot()
