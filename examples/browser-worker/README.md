@@ -62,7 +62,7 @@ You need Docker (to fetch Kitesurf's build from its image) and Bun.
 bun install
 bun run fetch                      # Kitesurf 2026.12.3's Worker build into vendor/
 printf 'BROWSER_SECRET=dev-only-secret\n' > .dev.vars
-bunx wrangler dev                  # http://localhost:8787
+bunx wrangler dev --var PAGE_TIMEOUT_MS:4000   # http://localhost:8787, a short deadline for the tests
 BROWSER_WORKER_URL=http://localhost:8787 BROWSER_SECRET=dev-only-secret bun test
 ```
 

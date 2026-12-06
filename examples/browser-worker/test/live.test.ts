@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 /** The Worker under `wrangler dev`, with Kitesurf rendering real pages. Runs when
- * BROWSER_WORKER_URL names the dev server and BROWSER_SECRET its secret (README.md); skipped
- * otherwise, since it needs the fetched build and the network. */
+ * BROWSER_WORKER_URL names the dev server and BROWSER_SECRET its secret, with the dev server's
+ * PAGE_TIMEOUT_MS under 10 s (README.md); skipped otherwise, since it needs the fetched build and
+ * the network. */
 import { expect, test } from 'bun:test'
 import { StatusCodes } from 'http-status-codes'
 
@@ -55,4 +56,20 @@ live(
         StatusCodes.NOT_FOUND,
       )
   },
+)
+
+live('a body that is not an object is refused, not thrown on', async () => {
+  expect((await ask(null)).status).toBe(StatusCodes.BAD_REQUEST)
+})
+
+live(
+  'a page past its deadline answers 504, and the next page still loads',
+  async () => {
+    // httpbin answers this one after 10 s, its longest; README.md runs the dev server with a
+    // PAGE_TIMEOUT_MS shorter than that.
+    const response = await ask({ url: 'https://httpbin.org/delay/10' })
+    expect(response.status).toBe(StatusCodes.GATEWAY_TIMEOUT)
+    expect((await ask({ url: PAGE })).status).toBe(StatusCodes.OK)
+  },
+  { timeout: 60_000 },
 )
