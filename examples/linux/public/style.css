@@ -1,203 +1,86 @@
 /* SPDX-License-Identifier: Apache-2.0 */
-/* The page's layout, on the design system's tokens (vendor/ds/tokens.css): Deep by default,
-   sharp corners, 1px hairlines, coral the only loud colour. */
-* {
-  box-sizing: border-box;
+/* The panes: one terminal per machine, split tmux-style as machines fork. The
+   theme itself is console.css. */
+.screen {
+  display: grid;
+  gap: 0;
+  padding: 0;
+  grid-template-columns: 1fr;
+  grid-auto-rows: 1fr;
 }
-html,
-body {
-  margin: 0;
+.screen[data-count="2"] {
+  grid-template-columns: 1fr 1fr;
 }
-body {
-  background: var(--bg);
-  color: var(--ink);
-  font-family: "Schibsted Grotesk", system-ui, sans-serif;
-  font-size: 16px;
-  line-height: 1.55;
+.screen[data-count="3"],
+.screen[data-count="4"] {
+  grid-template-columns: 1fr 1fr;
+  grid-template-rows: 1fr 1fr;
 }
-a {
-  color: var(--sea-ink);
+.screen[data-count="3"] .pane:first-child {
+  grid-row: span 2;
 }
-:focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: 2px;
+@media (max-width: 640px), (max-aspect-ratio: 4 / 5) {
+  .screen[data-count="2"],
+  .screen[data-count="3"],
+  .screen[data-count="4"] {
+    grid-template-columns: 1fr;
+    grid-template-rows: none;
+  }
+  .screen[data-count="3"] .pane:first-child {
+    grid-row: auto;
+  }
 }
-code {
-  font-family: "Departure Mono", ui-monospace, monospace;
-  font-size: 0.9em;
-  color: var(--sand);
-}
-
-.top {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 12px 16px;
-  border-bottom: 1px solid var(--border);
-}
-.brand {
-  color: var(--ink);
-  font-family: "Redaction 50", Georgia, serif;
-  font-weight: 700;
-  font-size: 20px;
-  text-decoration: none;
-}
-.tag {
-  font-family: "Departure Mono", monospace;
-  font-size: 12px;
-  color: var(--ink-subtle);
-  border: 1px solid var(--border-strong);
-  padding: 0 6px;
-}
-
-main {
-  max-width: 1040px;
-  margin: 0 auto;
-  padding: 24px 16px 48px;
-}
-h1,
-h2 {
-  font-family: "Redaction 50", Georgia, serif;
-  font-weight: 700;
-  line-height: 1.15;
-  text-wrap: balance;
-}
-h1 {
-  font-size: clamp(30px, 6vw, 46px);
-  margin: 8px 0 12px;
-}
-h2 {
-  font-size: 24px;
-  margin: 40px 0 8px;
-}
-p {
-  max-width: 72ch;
-  text-wrap: pretty;
-  color: var(--ink-muted);
-}
-p strong {
-  color: var(--ink);
-}
-.note {
-  color: var(--glass);
-}
-
-.machine {
-  border: 1px solid var(--border-strong);
-  background: var(--surface-sunk);
-  margin-top: 20px;
-}
-.bar {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 16px;
-  align-items: center;
-  justify-content: space-between;
-  padding: 8px 12px;
-  border-bottom: 1px solid var(--border);
-}
-.status {
-  font-family: "Departure Mono", monospace;
-  font-size: 13px;
-  color: var(--ink-muted);
-}
-.status[data-kind="ok"] {
-  color: var(--glass);
-}
-.status[data-kind="error"] {
-  color: var(--danger);
-}
-.actions {
-  display: flex;
-  gap: 8px;
-}
-button {
-  font: inherit;
-  font-size: 14px;
-  font-weight: 600;
-  cursor: pointer;
-  background: var(--coral);
-  color: var(--on-coral);
-  border: 1px solid var(--coral);
-  padding: 6px 14px;
-}
-button:disabled {
-  opacity: 0.45;
-  cursor: default;
-}
-button:hover:not(:disabled) {
-  background: var(--coral-bright);
-}
-button.ghost {
-  background: transparent;
-  color: var(--ink);
-  border-color: var(--border-control);
-}
-button.ghost:hover:not(:disabled) {
-  background: var(--surface-hover);
-}
-
-.terminal {
-  height: min(62vh, 560px);
-  min-height: 280px;
-  background: #050a2e;
-  padding: 8px;
-}
-.terminal .xterm .xterm-viewport {
-  background-color: #050a2e;
-}
-.unsupported {
-  padding: 24px 16px;
-  color: var(--warning);
-}
-.share {
-  padding: 12px;
-  border-top: 1px solid var(--border);
-}
-.share label {
-  display: block;
-  font-size: 14px;
-  color: var(--ink-muted);
-  margin-bottom: 6px;
-}
-.share .row {
-  display: flex;
-  gap: 8px;
-}
-.share input {
-  flex: 1;
+.pane {
+  position: relative;
   min-width: 0;
-  font-family: "Departure Mono", monospace;
-  font-size: 14px;
-  background: var(--surface);
-  color: var(--ink);
-  border: 1px solid var(--border-control);
-  padding: 6px 8px;
+  min-height: 0;
+  padding: 6px 4px 2px 10px;
+  border: 1px solid transparent;
+  overflow: hidden;
 }
-.turnstile:not(:empty) {
-  padding: 12px;
-  border-top: 1px solid var(--border);
+.screen:not([data-count="1"]) .pane {
+  padding-top: 16px;
+  border-color: var(--line);
 }
-
-ul {
-  padding-left: 20px;
-  color: var(--ink-muted);
+.screen:not([data-count="1"]) .pane.active {
+  border-color: var(--ok);
 }
-li {
-  margin: 4px 0;
+.pane .label {
+  position: absolute;
+  top: 0;
+  right: 8px;
+  z-index: 2;
+  padding: 0 4px;
+  background: var(--bg);
+  color: var(--dim);
+  font-size: 11px;
+  line-height: 14px;
+  pointer-events: none;
 }
-.prompt {
-  margin-top: 12px;
+.screen[data-count="1"] .pane .label {
+  display: none;
 }
-
-footer {
-  border-top: 1px solid var(--border);
-  padding: 16px;
-  font-size: 13px;
-  color: var(--ink-subtle);
+.pane .term {
+  width: 100%;
+  height: 100%;
 }
-footer p {
-  max-width: 1040px;
-  margin: 4px auto;
-  color: var(--ink-subtle);
+.pane.asleep .term {
+  opacity: 0.45;
+}
+.xterm .xterm-viewport {
+  background: transparent !important;
+  scrollbar-width: thin;
+  scrollbar-color: #2a2a2a transparent;
+}
+.xterm .scrollbar .slider {
+  background: #262626 !important;
+}
+.turnstile {
+  position: fixed;
+  right: 12px;
+  bottom: 34px;
+  z-index: 10;
+}
+.nojs {
+  margin: 16px;
 }

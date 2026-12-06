@@ -55,8 +55,9 @@ async function makeBox(request: Request, env: Env): Promise<Response> {
   const admission = await gate.admit(id, address, now)
   if (!admission.ok) return json({ error: admission.reason }, 429)
   const expiresAt = now + limits.lifetimeMs
-  await env.BOX.get(env.BOX.idFromName(id)).create(expiresAt)
-  return json({ id, expiresAt })
+  const name = `box-${id.slice(0, 4)}`
+  await env.BOX.get(env.BOX.idFromName(id)).create(name, now, expiresAt)
+  return json({ id, name, expiresAt })
 }
 
 export default {
@@ -68,7 +69,7 @@ export default {
     if (url.pathname === '/api/boxes' && request.method === 'POST') {
       return makeBox(request, env)
     }
-    const match = url.pathname.match(/^\/api\/boxes\/([^/]+)\/terminal$/)
+    const match = url.pathname.match(/^\/api\/boxes\/([^/]+)(\/terminal)?$/)
     if (match) {
       const id = match[1]
       if (!ID.test(id)) return json({ error: 'no such box' }, 404)
