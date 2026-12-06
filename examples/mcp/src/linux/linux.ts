@@ -125,6 +125,8 @@ export class Linux {
   #busy: Promise<unknown> | null = null
   /** Set once this instance has slept: a wake without it came after an eviction. */
   #sleptHere = false
+  /** Set by stop(): the machine is being deleted and never wakes again. */
+  #closed = false
   /** The command, snapshot or sleep running now; the next starts after it. */
   #runs: Promise<unknown> = Promise.resolve()
 
@@ -363,15 +365,22 @@ export class Linux {
     },
   }
 
-  /** Stops the kernel without saving it, and forgets its snapshot (points stay). */
+  /**
+   * Stops the kernel without saving it and forgets its snapshot (points
+   * stay), for good: in its turn after a wake in progress, so a kernel that
+   * wake makes is stopped too, and no later call wakes the machine again.
+   */
   async stop(): Promise<void> {
-    const vm = this.#vm
-    this.#vm = null
-    if (vm) {
-      await vm.stop()
-      this.#options.running?.(false)
-    }
-    dropSnapshot(this.#sql)
+    this.#closed = true
+    await this.#one(async () => {
+      const vm = this.#vm
+      this.#vm = null
+      if (vm) {
+        await vm.stop()
+        this.#options.running?.(false)
+      }
+      dropSnapshot(this.#sql)
+    })
   }
 
   #hasSnapshot(): boolean {
@@ -400,6 +409,7 @@ export class Linux {
   }
 
   async #wake(): Promise<Wake> {
+    if (this.#closed) throw new Error('the machine was deleted')
     if (this.#vm) return { how: 'running', evicted: false }
     const evicted = this.#hasSnapshot() && !this.#sleptHere
     const options = {
