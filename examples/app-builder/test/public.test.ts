@@ -352,3 +352,12 @@ test('past the cap, the refusal says when the next place frees', () => {
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test('the page names its scripts and styles by content, so no cache serves an old one', async () => {
+  const { page } = await import('../serve.ts')
+  const html = await page('https://builder.example/')
+  expect(html).toMatch(/"app\.js\?v=[0-9a-f]{12}"/)
+  expect(html).toMatch(/"console\.css\?v=[0-9a-f]{12}"/)
+  expect(html).toMatch(/"builder\.css\?v=[0-9a-f]{12}"/)
+  expect(html).toContain('content="https://builder.example/og.png"')
+})
