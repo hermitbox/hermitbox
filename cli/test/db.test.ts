@@ -166,3 +166,15 @@ test('a connection during a sleep waits for it, and a sleep during a fork waits 
   ).toBe(1)
   await supervisor.rm('pr-43')
 })
+
+test('rm ends a database that a client still holds open, and the next verb is not held up', async () => {
+  const held = await supervisor.fork('dev', 'pr-44')
+  const sql = new SQL(held.url, { max: 1 })
+  await sql`SELECT 1`
+  await supervisor.rm('pr-44')
+  await expect(sql`SELECT 1`).rejects.toThrow()
+  await sql.close().catch(() => undefined)
+  const next = await supervisor.fork('dev', 'pr-45')
+  expect(next.state).toBe('asleep')
+  await supervisor.rm('pr-45')
+})

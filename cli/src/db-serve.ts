@@ -57,6 +57,10 @@ type Held = {
   /** Waking, sleeping and copying the files, one at a time: a backend never starts while
    * another still holds the data directory, nor while its files are being copied. */
   lifecycle: Promise<unknown>
+  /** Its clients' sockets, so removing it can close them. */
+  clients: Set<Socket>
+  /** Set once `rm` has begun: nothing may wake it again. */
+  removed?: true
   connections: number
   lastUsed: number
 }
@@ -196,10 +200,14 @@ export class Supervisor {
   rm(name: string) {
     return this.#turn(async () => {
       const held = this.#find(name)
-      // No new connection first; then the backend ends, and only then do its files go.
-      await new Promise((resolve) => held.listener.close(resolve))
+      // No new connection first, and no wake; then the backend ends and its clients are
+      // closed, and only then do its files go. The listener's close waits for those clients.
+      held.removed = true
+      const closed = new Promise((resolve) => held.listener.close(resolve))
       this.#held.delete(name)
       await this.#sleep(held)
+      for (const client of held.clients) client.destroy()
+      await closed
       writeRecord(
         this.#paths,
         readRecord(this.#paths).filter((database) => database.name !== name),
@@ -218,6 +226,7 @@ export class Supervisor {
       connections: 0,
       lastUsed: Date.now(),
       lifecycle: Promise.resolve(),
+      clients: new Set(),
     }
     await new Promise<void>((resolve, reject) => {
       held.listener.once('error', reject)
@@ -232,6 +241,7 @@ export class Supervisor {
   #connection(held: Held, client: Socket) {
     held.connections++
     held.lastUsed = Date.now()
+    held.clients.add(client)
     client.pause()
     const names = new Names(`h${(++this.#connected).toString(36)}_`)
     let closed = false
@@ -239,6 +249,7 @@ export class Supervisor {
     const done = () => {
       if (closed) return
       closed = true
+      held.clients.delete(client)
       held.connections--
       held.lastUsed = Date.now()
       // The backend outlives the connection: drop what it prepared there, if it is still up.
@@ -285,6 +296,7 @@ export class Supervisor {
 
   #wake(held: Held): Promise<Awake> {
     return this.#locked(held, async () => {
+      if (held.removed) throw new NotFound(`${held.database.name} was deleted`)
       if (held.awake) return held.awake
       const sockets = join(this.#paths.root, 'sockets')
       await mkdir(sockets, { recursive: true, mode: 0o700 })
