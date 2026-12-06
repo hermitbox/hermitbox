@@ -13,8 +13,10 @@
  */
 import { DurableObject } from 'cloudflare:workers'
 import { bundledBoot, createKernel, readKwsparse } from 'unkernel/web'
+import { SECOND_MS } from '../../../control/src/durations.ts'
 // wrangler bundles a .wasm import as a compiled module; it does not follow package exports.
 import kernelModule from '../node_modules/unkernel/dist/unkernel.wasm'
+import { type BrowserEnv, fetchPage, type Page } from './browser.ts'
 import { type Facts, hbx } from './commands.ts'
 import { CHUNK, createDiskTables, SqlDisk, seedDisk } from './disk.ts'
 import { initramfs } from './guest.ts'
@@ -91,12 +93,16 @@ class FirstLine {
 
 /** Console output kept for a tab that connects later, in bytes. */
 const SCROLLBACK = 32 * 1024
+/** How soon a sleep put off by a running `hbx browse` tries again. */
+const RETRY_SLEEP_MS = SECOND_MS
 
 export class Box extends DurableObject<object> {
   #vm: Kernel | null = null
   #state: State = 'new'
   #busy: Promise<void> | null = null
   #idle: ReturnType<typeof setTimeout> | undefined
+  /** `hbx` calls waiting on the network now; the machine doesn't sleep under them. */
+  #hostCalls = 0
   /** When the running kernel woke, for the box's budget of awake time. */
   #awakeSince = 0
   #scrollback = new Uint8Array(0)
@@ -304,6 +310,31 @@ export class Box extends DurableObject<object> {
     this.#idle = setTimeout(() => void this.#sleep(), Math.min(ms, left))
   }
 
+  /** A page for `hbx browse` and `hbx shot`, within this box's page budget. */
+  async #browse(
+    url: string,
+    screenshot: boolean,
+    signal: AbortSignal,
+  ): Promise<Page> {
+    const used = Number(this.#meta('pages') ?? 0)
+    if (used >= limits.pagesPerBox)
+      return {
+        kind: 'error',
+        message: `this box has fetched its ${limits.pagesPerBox} pages`,
+      }
+    // Counted before the fetch: a page that fails still used the browser.
+    this.#setMeta('pages', used + 1)
+    this.#hostCalls++
+    try {
+      return await fetchPage(this.env as BrowserEnv, url, screenshot, {
+        timeoutMs: limits.browseTimeoutMs,
+        signal,
+      })
+    } finally {
+      this.#hostCalls--
+    }
+  }
+
   /** What `hbx` reports, read when it runs. */
   #facts(): Facts {
     const n = (key: string) => Number(this.#meta(key) ?? 0)
@@ -367,6 +398,7 @@ export class Box extends DurableObject<object> {
       hbx: hbx(
         () => this.#facts(),
         () => void this.#sleep(),
+        (url, screenshot, signal) => this.#browse(url, screenshot, signal),
       ),
     }
     const options = {
@@ -444,6 +476,14 @@ export class Box extends DurableObject<object> {
     while (this.#busy) await this.#busy
     const vm = this.#vm
     if (!vm || this.#expired) return
+    // Not while `hbx browse` waits on the network: the guest process in it
+    // can't reach the snapshot's resting point, and the sleep would hang.
+    // It tries again a second after; the command ends within its timeout.
+    if (this.#hostCalls > 0) {
+      clearTimeout(this.#idle)
+      this.#idle = setTimeout(() => void this.#sleep(), RETRY_SLEEP_MS)
+      return
+    }
     clearTimeout(this.#idle)
     const run = (async () => {
       this.#state = 'sleeping'

@@ -26,6 +26,14 @@ run_worker_first = ["/api/*"]
 # local runs (README.md).
 TURNSTILE_SITE_KEY = "0x4AAAAAAGhp6D_MhFNV1vqe"
 
+# The browser Worker (examples/browser-worker) for `hbx browse` and `hbx shot`,
+# reached by service binding, never a public fetch. Its shared secret is
+# BROWSER_SECRET (`wrangler secret put BROWSER_SECRET`). Without the binding or
+# the secret, hbx says the box has no browser.
+[[services]]
+binding = "BROWSER"
+service = "hermitbox-browser"
+
 [[durable_objects.bindings]]
 name = "BOX"
 class_name = "Box"

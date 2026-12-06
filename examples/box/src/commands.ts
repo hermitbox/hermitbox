@@ -4,10 +4,12 @@
  * unkernel links a host command into the guest's PATH: running `hbx stats`
  * in the shell calls this code in the object, and what it returns is the
  * program's output. So the machine can ask what it runs on, and tell it to
- * sleep, with an ordinary command. It reports and schedules; it never runs
- * guest code or touches storage itself.
+ * sleep, with an ordinary command. It reports and schedules, and fetches
+ * pages through the object (browser.ts); it never runs guest code or
+ * touches storage itself.
  */
 import type { HostCommand } from 'unkernel/web'
+import type { Page } from './browser.ts'
 
 /** What the object knows about its machine, read when a command runs. */
 export interface Facts {
@@ -51,17 +53,63 @@ const HELP = `hbx: verbs for this machine, answered by the Durable Object it liv
   hbx sleep    snapshot memory into SQLite and stop the kernel, now
   hbx stats    what this machine uses, and how its last wake went
   hbx about    what runs here, licences, source
+  hbx browse URL         a web page's title and text, read by a browser
+                         outside this machine (it has no network)
+  hbx shot URL > a.png   the same page as a 1280x720 PNG
 
 It also sleeps by itself 20 s after your last key. Any key wakes it.
 Close the tab and open the page again: same machine, until it is deleted.
 `
 
-/** The `hbx` command. `sleep` is called once the command has exited. */
-export function hbx(facts: () => Facts, sleep: () => void): HostCommand {
+/** The most of a page's text `hbx browse` prints. */
+const TEXT_BYTES = 64 * 1024
+
+/**
+ * The `hbx` command. `sleep` is called once the command has exited;
+ * `browse` asks for a page, or says why not (the box's page budget).
+ */
+export function hbx(
+  facts: () => Facts,
+  sleep: () => void,
+  browse: (
+    url: string,
+    screenshot: boolean,
+    signal: AbortSignal,
+  ) => Promise<Page>,
+): HostCommand {
   return async (ctx) => {
     const verb = ctx.args[0] ?? 'help'
     const now = Date.now()
+    const fail = async (message: string, code = 1) => {
+      const err = ctx.stderr.getWriter()
+      await err.write(`hbx: ${message}\n`)
+      err.releaseLock()
+      return code
+    }
     if (verb === 'help' || verb === '-h' || verb === '--help') return HELP
+    if (verb === 'browse' || verb === 'shot') {
+      const url = ctx.args[1]
+      if (!url) return fail(`usage: hbx ${verb} URL`, 2)
+      // A PNG on a terminal is noise: it goes to a file or a pipe.
+      if (verb === 'shot' && ctx.isTTY.stdout)
+        return fail(
+          `hbx shot writes a PNG; send it to a file: hbx shot ${url} > page.png`,
+          2,
+        )
+      const page = await browse(url, verb === 'shot', ctx.signal)
+      if (page.kind === 'error') return fail(page.message)
+      if (page.kind === 'png') return page.bytes
+      const bytes = new TextEncoder().encode(page.text)
+      const cut = bytes.length > TEXT_BYTES
+      const text = cut
+        ? new TextDecoder().decode(bytes.subarray(0, TEXT_BYTES))
+        : page.text
+      const note =
+        cut || page.truncated
+          ? `\n${DIM}[the page goes on; cut here]${OFF}\n`
+          : '\n'
+      return `${page.title ? `${page.title}\n\n` : ''}${text}${note}`
+    }
     if (verb === 'sleep') {
       // After the command exits, so the snapshot holds no half-run hbx.
       setTimeout(sleep, 250)
@@ -116,9 +164,6 @@ export function hbx(facts: () => Facts, sleep: () => void): HostCommand {
         '',
       ].join('\n')
     }
-    const err = ctx.stderr.getWriter()
-    await err.write(`hbx: no verb "${verb}". Try hbx help.\n`)
-    err.releaseLock()
-    return 2
+    return fail(`no verb "${verb}". Try hbx help.`, 2)
   }
 }
