@@ -182,3 +182,13 @@ declare module '*.css' {
   const text: string
   export default text
 }
+// PGlite's module and file bundle, imported with `type: 'file'`: a path Bun can read, inside the
+// executable once compiled.
+declare module '*/pglite.wasm' {
+  const path: string
+  export default path
+}
+declare module '*/pglite.data' {
+  const path: string
+  export default path
+}

@@ -61,6 +61,7 @@ const sidebar = [
         link: '/guides/templates-from-code/',
       },
       { label: 'Webhooks', link: '/guides/webhooks/' },
+      { label: 'Development databases', link: '/guides/databases/' },
       {
         label: 'Container engines (experiment)',
         link: '/guides/docker-clients/',
