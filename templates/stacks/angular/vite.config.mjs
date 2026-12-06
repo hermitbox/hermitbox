@@ -5,5 +5,5 @@ import { defineConfig } from 'vite'
 export default defineConfig({
   plugins: [angular()],
   resolve: { mainFields: ['module'] },
-  base: process.env.HERMITBOX_PREVIEW_PATH || '/',
+  base: `${process.env.HERMITBOX_PREVIEW_PATH || ''}/`,
 })
