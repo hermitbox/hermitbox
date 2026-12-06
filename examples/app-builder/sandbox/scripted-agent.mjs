@@ -68,7 +68,8 @@ function plan(spec) {
 
 const page = (spec) => `import { useEffect, useState } from 'react'
 
-const api = \`\${import.meta.env.BASE_URL}api/items\`
+// Vite keeps the base it was given, so a preview path without its closing slash is joined with one.
+const api = \`\${import.meta.env.BASE_URL.replace(/\\/?$/, '/')}api/items\`
 
 export default function App() {
   const [items, setItems] = useState([])
@@ -143,7 +144,7 @@ const CONFIG = `import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
 import { itemsApi } from './api.mjs'
 
-export default defineConfig({ plugins: [react(), itemsApi()], base: process.env.HERMITBOX_PREVIEW_PATH || '/' })
+export default defineConfig({ plugins: [react(), itemsApi()], base: \`\${process.env.HERMITBOX_PREVIEW_PATH || ''}/\` })
 `
 
 if (!request) {
