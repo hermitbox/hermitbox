@@ -101,7 +101,7 @@ export class Linux {
   /** Set once this instance has slept: a wake without it came after an eviction. */
   #sleptHere = false
   #snapshots = 0
-  /** The command running now; the next one starts after it. */
+  /** The command, snapshot or sleep running now; the next starts after it. */
   #runs: Promise<unknown> = Promise.resolve()
 
   constructor(sql: Sql, options: LinuxOptions) {
@@ -151,42 +151,47 @@ export class Linux {
 
   /** Saves the guest's memory into SQLite and stops the kernel. */
   async sleep(): Promise<{ bytes: number } | null> {
-    return this.#one(async () => {
-      const vm = this.#vm
-      if (!vm) return null
-      let bytes = 0
-      this.#vm = null
-      try {
-        await vm.snapshot({
-          stop: true,
-          commit: (snapshot) => {
-            bytes = saveSnapshot(this.#sql, snapshot)
-          },
-        })
-      } catch (error) {
-        // unkernel gives the kernel up only once commit stored the snapshot.
-        this.#vm = vm
-        throw error
-      }
-      this.#sleptHere = true
-      return { bytes }
-    })
+    // After any command already queued: a sleep never stops a running one.
+    return this.#queue(() =>
+      this.#one(async () => {
+        const vm = this.#vm
+        if (!vm) return null
+        let bytes = 0
+        this.#vm = null
+        try {
+          await vm.snapshot({
+            stop: true,
+            commit: (snapshot) => {
+              bytes = saveSnapshot(this.#sql, snapshot)
+            },
+          })
+        } catch (error) {
+          // unkernel gives the kernel up only once commit stored the snapshot.
+          this.#vm = vm
+          throw error
+        }
+        this.#sleptHere = true
+        return { bytes }
+      }),
+    )
   }
 
   /** Saves the guest's memory into SQLite and keeps it running. */
   async snapshot(): Promise<{ id: string; bytes: number }> {
-    await this.wake()
-    return this.#one(async () => {
-      const vm = this.#vm
-      if (!vm) throw new Error('the machine is not running')
-      let bytes = 0
-      await vm.snapshot({
-        commit: (snapshot) => {
-          bytes = saveSnapshot(this.#sql, snapshot)
-        },
+    return this.#queue(async () => {
+      await this.wake()
+      return this.#one(async () => {
+        const vm = this.#vm
+        if (!vm) throw new Error('the machine is not running')
+        let bytes = 0
+        await vm.snapshot({
+          commit: (snapshot) => {
+            bytes = saveSnapshot(this.#sql, snapshot)
+          },
+        })
+        this.#snapshots++
+        return { id: `${this.#options.name}-snap-${this.#snapshots}`, bytes }
       })
-      this.#snapshots++
-      return { id: `${this.#options.name}-snap-${this.#snapshots}`, bytes }
     })
   }
 
@@ -196,9 +201,7 @@ export class Linux {
     options: { input?: string; timeoutMs: number; signal?: AbortSignal },
   ): Promise<RunResult> {
     if (argv.length === 0) throw new Error('an empty command')
-    // One command at a time: commands run at once in this guest have timed
-    // out opening their session (measured on Cloudflare, 2026-12-06).
-    const turn = this.#runs.then(async () => {
+    return this.#queue(async () => {
       // Woken here, not before waiting: a sleep may come between.
       await this.wake()
       const vm = this.#vm
@@ -217,6 +220,16 @@ export class Linux {
         stderr: String(result.stderr),
       }
     })
+  }
+
+  /**
+   * Runs `work` after everything queued before it. Commands, snapshots and
+   * sleeps take turns: commands run at once in this guest have timed out
+   * opening their session (measured on Cloudflare, 2026-12-06), and a sleep
+   * or snapshot mustn't stop or copy the kernel under a running command.
+   */
+  #queue<T>(work: () => Promise<T>): Promise<T> {
+    const turn = this.#runs.then(work)
     this.#runs = turn.catch(() => {})
     return turn
   }
