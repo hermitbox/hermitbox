@@ -47,6 +47,25 @@ dev=# \l                       your databases
 
 SQL runs when a line ends with `;`, as in psql.
 
+## Measured on Cloudflare
+
+One run against the deployed Worker, from `wrangler tail`: the Worker's own
+wall time for each request, and what a client one network hop away saw
+(about 120 to 190 ms of that is the network).
+
+| Step                                   | Worker   | Client   |
+| -------------------------------------- | -------- | -------- |
+| First statement: make `dev`, initdb    | 3,001 ms | 3,163 ms |
+| A statement on a running database      | 74 ms    | 211 ms   |
+| 20,000 rows and an index               | 435 ms   | 567 ms   |
+| `fork dev pr-42` (3,756 pages, 29 MiB) | 1,881 ms | 2,002 ms |
+| First statement on the fork (wake)     | 501 ms   | 634 ms   |
+| `sleep`                                | 81 ms    | 256 ms   |
+| A statement after sleep (wake)         | 465 ms   | 594 ms   |
+
+initdb is CPU: about 2.4 s of the 3 s. A fork is mostly waiting: 0.24 s of
+CPU in 1.9 s, as its 29 MiB of pages are written into the new object's SQLite.
+
 ## psql in a sandbox
 
 Each database also answers Postgres's wire protocol over a WebSocket, so any
