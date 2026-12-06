@@ -5,11 +5,14 @@
 use super::*;
 
 #[tokio::test]
-async fn lightpanda_is_announced_and_refused_where_it_cannot_serve() {
+async fn engines_are_announced_and_refused_where_they_cannot_serve() {
     let (_dir, agent, token) = fixture().await;
     let (status, health) = call(&agent, &token, "GET", "/_hermitbox/health", Value::Null).await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(health["browserEngines"], json!(["chromium", "lightpanda"]));
+    assert_eq!(
+        health["browserEngines"],
+        json!(["chromium", "lightpanda", "kitesurf"])
+    );
     let (status, refused) = call(
         &agent,
         &token,
@@ -42,6 +45,24 @@ async fn lightpanda_is_announced_and_refused_where_it_cannot_serve() {
             .unwrap()
             .contains("no lightpanda engine")
     );
+    // Kitesurf takes screenshots, so its refusal here is the missing engine, not its pixels.
+    for (path, body) in [
+        ("/_hermitbox/browser", json!({"engine":"kitesurf"})),
+        (
+            "/_hermitbox/browser/screenshot",
+            json!({"url":"http://127.0.0.1:3000","engine":"kitesurf"}),
+        ),
+    ] {
+        let (status, refused) = call(&agent, &token, "POST", path, body).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{path}");
+        assert!(
+            refused["error"]["message"]
+                .as_str()
+                .unwrap()
+                .contains("no kitesurf engine"),
+            "{path}"
+        );
+    }
     let (status, refused) = call(
         &agent,
         &token,

@@ -4,7 +4,7 @@
 //!
 //! Parts (`capability/`):
 //! - `process_tools.rs`: the upstream tool bundle's host-glibc prerequisite.
-//! - `browser_engines.rs`: whether the host can serve the Lightpanda browser engine.
+//! - `browser_engines.rs`: whether the host can serve the Lightpanda and Kitesurf browser engines.
 pub(crate) mod browser_engines;
 pub(crate) mod process_tools;
 use serde::{Deserialize, Serialize};

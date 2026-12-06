@@ -9,6 +9,7 @@ import { Database } from './database.ts'
 import type { Env } from './env.ts'
 import { Gate } from './gate.ts'
 import { limits } from './limits.ts'
+import { tokenOf } from './wire.ts'
 
 export { Database, Gate }
 
@@ -81,6 +82,23 @@ async function start(request: Request, env: Env): Promise<Response> {
   })
 }
 
+/** A database object's id, as `DurableObjectId.toString()` writes it. */
+const OBJECT_ID = /^[0-9a-f]{64}$/
+
+/**
+ * A bridge's WebSocket, to the database its token names. The token, not a
+ * cookie, admits it (a bridge runs in a sandbox, not in the visitor's
+ * browser), and it comes in Sec-WebSocket-Protocol (`src/wire.ts`).
+ */
+function wire(request: Request, env: Env): Promise<Response> {
+  const offered = tokenOf(request)
+  if (!offered.ok) return Promise.resolve(refuse(offered.reason, 403))
+  const id = offered.token.split('.')[0]
+  if (!OBJECT_ID.test(id))
+    return Promise.resolve(refuse('No such database, or a wrong token.', 403))
+  return env.DATABASE.get(env.DATABASE.idFromString(id)).fetch(request)
+}
+
 type Body = { db?: unknown; sql?: unknown; from?: unknown; to?: unknown }
 
 async function act(
@@ -96,6 +114,18 @@ async function act(
   const held = await gate(env).databases(visitor, now)
   if (path === '/api/databases')
     return json({ ok: true, databases: held, expiresAt })
+  if (path === '/api/conninfo') {
+    const body = (await request.json().catch(() => ({}))) as Body
+    const db =
+      typeof body.db === 'string' && held.includes(body.db)
+        ? body.db
+        : undefined
+    if (!db) return refuse('No such database.', 404)
+    const token = await database(env, visitor, db).wireToken()
+    const url = new URL('/api/wire', request.url)
+    url.protocol = url.protocol === 'http:' ? 'ws:' : 'wss:'
+    return json({ ok: true, url: url.toString(), token, expiresAt })
+  }
   const body = (await request.json().catch(() => ({}))) as Body
   const named = (value: unknown) =>
     typeof value === 'string' && held.includes(value) ? value : undefined
@@ -146,6 +176,7 @@ export default {
       return json({ siteKey: env.TURNSTILE_SITE_KEY, limits })
     if (url.pathname === '/api/start' && request.method === 'POST')
       return start(request, env)
+    if (url.pathname === '/api/wire') return wire(request, env)
     if (url.pathname.startsWith('/api/')) {
       const visitor = visitorOf(request)
       if (!visitor) return refuse('No databases yet. Reload to start.', 401)

@@ -1430,10 +1430,10 @@ export interface components {
     schemas: {
         /**
          * @description A browser engine the browser template can serve. Chromium is the default when a request
-         *     names none; Lightpanda serves CDP without rendering pixels.
+         *     names none; Lightpanda serves CDP without rendering pixels; Kitesurf renders on workerd.
          * @enum {string}
          */
-        BrowserEngine: "chromium" | "lightpanda";
+        BrowserEngine: "chromium" | "lightpanda" | "kitesurf";
         /** @description Opening the browser optionally names its engine. */
         BrowserOpen: {
             /** @default null */

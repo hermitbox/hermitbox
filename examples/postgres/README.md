@@ -47,6 +47,56 @@ dev=# \l                       your databases
 
 SQL runs when a line ends with `;`, as in psql.
 
+## Measured on Cloudflare
+
+One run against the deployed Worker, from `wrangler tail`: the Worker's own
+wall time for each request, and what a client one network hop away saw
+(about 120 to 190 ms of that is the network).
+
+| Step                                   | Worker   | Client   |
+| -------------------------------------- | -------- | -------- |
+| First statement: make `dev`, initdb    | 3,001 ms | 3,163 ms |
+| A statement on a running database      | 74 ms    | 211 ms   |
+| 20,000 rows and an index               | 435 ms   | 567 ms   |
+| `fork dev pr-42` (3,756 pages, 29 MiB) | 1,881 ms | 2,002 ms |
+| First statement on the fork (wake)     | 501 ms   | 634 ms   |
+| `sleep`                                | 81 ms    | 256 ms   |
+| A statement after sleep (wake)         | 465 ms   | 594 ms   |
+
+initdb is CPU: about 2.4 s of the 3 s. A fork is mostly waiting: 0.24 s of
+CPU in 1.9 s, as its 29 MiB of pages are written into the new object's SQLite.
+
+## psql in a sandbox
+
+Each database also answers Postgres's wire protocol over a WebSocket, so any
+Postgres client can use it. In the console, `\conninfo` prints the address
+and a token; in a sandbox with this directory and Bun, run the bridge with
+them and connect as you would to a local Postgres:
+
+```sh
+bun install
+HERMITBOX_PG_TOKEN='…' bun bridge.ts 'wss://…/api/wire' &
+psql postgres://postgres@localhost:5432/postgres
+```
+
+`bridge.ts` listens on 127.0.0.1 and answers startup and authentication
+itself with [pg-gateway](https://github.com/supabase-community/pg-gateway)
+(trust: nothing outside the sandbox can reach it). Every message after that
+goes to the database over one WebSocket per connection, held until one the
+client waits on (Query, Sync, Flush), so an extended query costs one round
+trip. The token is the database's object id and a secret the object keeps,
+and it ends with the database. It travels in the WebSocket's
+`Sec-WebSocket-Protocol` header (`hermitbox`, then `hermitbox-token.<token>`,
+as Hermitbox's agent sockets do), never in the address, so no log of a
+request's URL keeps it; a token in the query string is refused. The WebSocket hibernates between
+frames, so an idle connection costs nothing, and a frame for a sleeping
+database wakes it.
+
+Every client shares the database's one backend: `SET`, temporary tables and
+an open transaction are seen by all of them, as with a pooler in statement
+mode. That suits development, migrations and tests; it is not a server for
+many users.
+
 ## Limits
 
 A visitor's databases live 15 minutes from the first, at most 4 of them, each
@@ -69,6 +119,9 @@ What is rough:
   PGlite's file system when it starts (PGlite's own extension loader takes
   the Node path in workerd). Another extension would need the same.
 - One connection, PGlite's: statements from two tabs take turns.
+- No `COPY … FROM STDIN` (psql's `\copy … from`): PGlite 0.3.15 hangs or
+  exits on it, so the console and the bridge refuse it with SQLSTATE 0A000
+  before it reaches Postgres. `COPY … TO STDOUT` works.
 
 ## Run it yourself
 

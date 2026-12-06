@@ -172,7 +172,7 @@ const pages: Record<string, Page> = {
           'python [<sandbox-id>] [-c <code>] [--context <name>]  Run Python in a kernel; without an ID, in a new sandbox deleted after',
           'ssh <sandbox-id> [<command...>]  Open an SSH session through OpenSSH',
           'terminal <sandbox-id>  Open an interactive terminal',
-          'browser <sandbox-id> [--engine chromium|lightpanda]  Open its headless browser and print the expiring CDP URL',
+          'browser <sandbox-id> [--engine chromium|lightpanda|kitesurf]  Open its headless browser and print the expiring CDP URL',
         ],
       ],
       [

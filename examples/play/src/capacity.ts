@@ -14,9 +14,11 @@ import {
   type Kind,
   type Ledger,
   type Limits,
+  nextFreeMs,
   readLimits,
   record,
   release,
+  SECOND_MS,
 } from './limits.ts'
 import type { Env, ObjectState } from './runtime.ts'
 
@@ -51,11 +53,27 @@ export class Capacity {
       const body = (await request.json()) as AdmitRequest
       const ledger = await this.#ledger()
       const refusal = admit(ledger, this.#limits, body, now)
-      if (refusal)
+      if (refusal) {
+        // A full playground says how long until a slot frees by itself.
+        const waitS =
+          refusal === 'full'
+            ? Math.ceil(nextFreeMs(ledger, this.#limits, now) / SECOND_MS)
+            : undefined
         return Response.json(
-          { admitted: false, reason: refusal },
-          { status: StatusCodes.TOO_MANY_REQUESTS },
+          {
+            admitted: false,
+            reason: refusal,
+            ...(waitS === undefined
+              ? {}
+              : { retryAfterS: waitS, capacity: this.#limits.concurrent }),
+          },
+          {
+            status: StatusCodes.TOO_MANY_REQUESTS,
+            headers:
+              waitS === undefined ? {} : { 'retry-after': String(waitS) },
+          },
         )
+      }
       await this.state.storage.put(
         LEDGER,
         record(

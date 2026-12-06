@@ -1,0 +1,14 @@
+Kitesurf 2026.12.3, as shipped in the browser-kitesurf image at /opt/kitesurf with its workerd at
+/opt/hermitbox/kitesurf/workerd, is copied unmodified from the upstream image
+ghcr.io/cloudflare/kitesurf:2026.12.3, linux/amd64 manifest
+sha256:c864071c8b3defb76599a0c4018450aaf23e60a334453ccd941d081e52350636.
+
+Licence: Apache-2.0 (LICENSE and NOTICE beside this file). Kitesurf builds in Stylo under
+MPL-2.0 and other open-source Rust projects; NOTICE lists them. Its Chrome DevTools frontend in
+/opt/kitesurf/public/inspector keeps its own LICENSE files. Upstream calls Kitesurf experimental.
+
+Corresponding source: tag 2026.12.3, commit df8f5bbd21fde8f606eff4b034f6f13632a5f678, of
+https://github.com/cloudflare/kitesurf, including the patches under scripts/patches/ that its
+build applies to its Rust dependencies.
+
+It runs as its own program, started by /opt/hermitbox/browser/start.cjs. Nothing links it.

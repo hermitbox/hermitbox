@@ -30,6 +30,7 @@ version by default; `--image <image>` selects an operator-built one.
 | [`python-interpreter`](#python-interpreter) | CPython 3.12, prestarted IPython kernel, NumPy, pandas, Matplotlib, SciPy, scikit-learn, Requests, Pillow | `box.python()`, `hermitbox sandbox python` | [Code interpreters](../guides/code-interpreter.md) |
 | [`node-interpreter`](#node-interpreter) | Node.js 24, prestarted IJavascript kernel, Chart.js | `box.javascript()` | [Code interpreters](../guides/code-interpreter.md) |
 | [`browser`](#browser) | Headless Chromium shell and Lightpanda, `playwright-core`, loopback CDP proxy | `box.browser()`, `box.browser.screenshot()` | [Browser and desktop](../guides/browser-and-desktop.md) |
+| [`browser-kitesurf`](#browser-kitesurf) | The browser template with Kitesurf on workerd | `box.browser({ engine: 'kitesurf' })` | [Browser and desktop](../guides/browser-and-desktop.md#choose-a-browser-engine) |
 | [`desktop`](#desktop) | Xvfb, JWM, x11vnc, noVNC, `xdotool`, `scrot`, editable note preview | `box.desktop()`, `box.previewUrl` | [Browser and desktop](../guides/browser-and-desktop.md) |
 | [`tools`](#tools) | OpenSSH (`sshd`), `rclone`, FUSE mount support | `box.ssh()`, `mounts` at creation, `box.mounts()` | [Browser and desktop](../guides/browser-and-desktop.md) |
 | [`sandbox-agent`](#sandbox-agent) | Rivet's `sandbox-agent` server on private port 3000 | Rivet runner / private port `agent` | [Rivet agent harness](../integrations/rivet-harness.md) |
@@ -76,6 +77,19 @@ hermitbox template create browser
 On the `process` tier, the verified process tool bundle provides `box.browser()` without creating a
 container template. See [Browser and desktop](../guides/browser-and-desktop.md) for host seccomp
 and namespace prerequisites.
+
+### `browser-kitesurf`
+
+The `browser` template with Kitesurf 2026.12.3 added, from
+`ghcr.io/hermitbox/hermitbox-browser-kitesurf:<version>`. Kitesurf is Cloudflare's experimental
+browser engine, Rust compiled to WebAssembly on workerd. It renders pages and takes screenshots
+when the browser is opened with `engine: 'kitesurf'`. It is a template of its own so that the
+`browser` image, which every Chromium sandbox pulls, doesn't carry Kitesurf's 290 MB. Container
+tier, x86_64 only; see [choose a browser engine](../guides/browser-and-desktop.md#choose-a-browser-engine).
+
+```sh
+hermitbox template create browser-kitesurf
+```
 
 ### `desktop`
 

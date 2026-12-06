@@ -126,6 +126,7 @@ operator-built image with `--image`):
 | [`python-interpreter`](../reference/templates.md#python-interpreter) | CPython 3.12 with a prestarted IPython kernel and scientific libraries (`box.python()`) |
 | [`node-interpreter`](../reference/templates.md#node-interpreter) | Node.js 24 with a prestarted IJavascript kernel and Chart.js (`box.javascript()`) |
 | [`browser`](../reference/templates.md#browser) | Headless Chromium and Playwright with screenshots and expiring CDP URLs (`box.browser()`) |
+| [`browser-kitesurf`](../reference/templates.md#browser-kitesurf) | The browser with Kitesurf added, an experimental engine on workerd (`box.browser({ engine: 'kitesurf' })`) |
 | [`desktop`](../reference/templates.md#desktop) | X11 desktop (Xvfb, JWM, noVNC) with computer-use actions and note preview (`box.desktop()`) |
 | [`tools`](../reference/templates.md#tools) | OpenSSH and `rclone` for interactive SSH sessions and S3/R2 bucket mounts (`box.ssh()`, `box.mount()`) |
 | [`sandbox-agent`](../reference/templates.md#sandbox-agent) | Rivet's `sandbox-agent` server on private port 3000 for runner harnesses |

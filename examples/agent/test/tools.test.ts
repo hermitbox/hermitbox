@@ -17,7 +17,7 @@ function fake(stdout = '', wake: Wake = { how: 'running', evicted: false }) {
       return { exitCode: 0, stdout, stderr: 'warn' }
     },
     sleep: async () => ({ bytes: 5 }),
-    snapshot: async () => ({ id: 'agent-test-snap-1', bytes: 5 }),
+    snapshot: async (id: string) => ({ id, bytes: 5 }),
     files: { read: async () => stdout, write: async () => {} },
   } as unknown as Linux
   const seen: string[] = []

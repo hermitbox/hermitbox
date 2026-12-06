@@ -9,6 +9,7 @@ import {
   DEFAULT_LIMITS,
   emptyLedger,
   MAX_LIFETIME_S,
+  nextFreeMs,
   readLimits,
   record,
   release,
@@ -53,6 +54,26 @@ describe('limits', () => {
     expect(
       admit(ledger, limits, { session: 's3', address: 'x', fresh: true }, 1),
     ).toBeUndefined()
+  })
+
+  test('a full playground says when its first lease ends by itself', () => {
+    let ledger = emptyLedger()
+    expect(nextFreeMs(ledger, limits, 0)).toBe(0)
+    for (const [box, expiresAt] of [
+      ['a', 900],
+      ['b', 300],
+    ] as const)
+      ledger = record(
+        ledger,
+        limits,
+        { box, session: box, expiresAt },
+        { address: box, fresh: true },
+        0,
+      )
+    expect(nextFreeMs(ledger, limits, 100)).toBe(200)
+    // A lease past its expiry is not waited on.
+    expect(nextFreeMs(ledger, limits, 400)).toBe(500)
+    expect(readLimits({ PLAY_ABANDON_S: '30' }).abandonS).toBe(30)
   })
 
   test('a lease ends at its expiry without a release', () => {

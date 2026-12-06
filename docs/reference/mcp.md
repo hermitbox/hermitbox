@@ -61,7 +61,7 @@ The client's configuration carries the same project key:
 
 The tools create, list, get and delete sandboxes; run commands or start them in the background;
 read, write and list files; snapshot, fork, sleep and wake; expose ports; open a sandbox's
-headless browser (`sandbox_browser`, whose `engine` is `chromium` or `lightpanda`); and report the
+headless browser (`sandbox_browser`, whose `engine` is `chromium`, `lightpanda` or `kitesurf`); and report the
 project's usage. Each sandbox's state and logs are resources, at
 `hermitbox://sandboxes/<sandbox-id>/state` and `hermitbox://sandboxes/<sandbox-id>/logs`.
 
@@ -82,7 +82,7 @@ when it does.
 Its tools run commands and background processes, send stdin and signals, and work with files and
 exposed ports. In a desktop or browser sandbox, they also take screenshots, click and type, and
 open the browser's CDP URL (`browser`, with the same `engine`; a screenshot asked of `lightpanda`
-is refused, since it renders no pixels). Its resources are `hermitbox://sandbox/state` and `hermitbox://sandbox/logs`.
+is refused, since it renders no pixels, and `kitesurf` takes its own). Its resources are `hermitbox://sandbox/state` and `hermitbox://sandbox/logs`.
 Requests with a browser Origin are refused. To build the sandbox agent without this optional
 endpoint, run `cargo build -p hermitbox-agent --no-default-features --features server`.
 

@@ -68,7 +68,7 @@ test('reference MCP clients use CLI HTTP and stdio with project authority', asyn
           (tool) => tool.name === 'sandbox_browser',
         )
         expect(browser?.inputSchema.properties?.engine).toMatchObject({
-          enum: ['chromium', 'lightpanda'],
+          enum: ['chromium', 'lightpanda', 'kitesurf'],
         })
         expect(tools.tools).toHaveLength(17)
         const created = await client.callTool({

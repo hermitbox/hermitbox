@@ -13,6 +13,8 @@ import { SDK_DEFAULTS } from '../../../sdk/typescript/src/generated/defaults.ts'
 import type { Linux, Wake } from './linux/linux.ts'
 
 const RUN_TIMEOUT_MS = SDK_DEFAULTS.runTimeoutSeconds * SDK_DEFAULTS.secondMs
+/** Snapshots one machine keeps; a new one drops the oldest. */
+const SNAPSHOTS_KEPT = 3
 const encoder = new TextEncoder()
 const decoder = new TextDecoder()
 
@@ -96,8 +98,18 @@ export function linuxTools(linux: Linux, observe: Observer) {
       description: 'Snapshot sandbox data',
       inputSchema: z.object({}),
       execute: async () => {
-        await awake()
-        const { id } = await linux.snapshot()
+        // Not woken first: an asleep machine's snapshot is copied from its
+        // rows, and a running one is left asleep (Linux.snapshot()).
+        const name = [...crypto.getRandomValues(new Uint8Array(6))]
+          .map((b) => b.toString(16).padStart(2, '0'))
+          .join('')
+        const wasRunning = linux.state === 'awake'
+        const { id, bytes } = await linux.snapshot(
+          `snap-${name}`,
+          Date.now(),
+          SNAPSHOTS_KEPT,
+        )
+        if (wasRunning) observe.slept(bytes)
         return { id }
       },
     }),
