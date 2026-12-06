@@ -6,11 +6,13 @@
  * row is `<left>  <right>`, split at the first run of two or more spaces. `test/help.test.ts` holds
  * every page to the flags and verbs its parser's lists name. Not for the commands' own behaviour or
  * their error messages. */
+import { MINUTE_MS, SECOND_MS } from '../../control/src/durations.ts'
 import { JOIN_TOKEN_ENV } from '../../control/src/join-token.ts'
 import { SANDBOX_AGENT_TEMPLATE } from '../../integrations/rivet/src/template.ts'
 import { SDK_DEFAULTS } from '../../sdk/typescript/src/generated/defaults.ts'
 import { paint, type Style } from './brand.ts'
 import { BUILTIN_TEMPLATES } from './builtin-template.ts'
+import { DB_GUARANTEE, IDLE_MS } from './db-verbs.ts'
 import { GIT_VERBS } from './sandbox-field.ts'
 import { LOCAL_PRESETS, PRESETS } from './up-preset.ts'
 import { DEFAULT_KINDS } from './webhook.ts'
@@ -81,6 +83,7 @@ const root: Page = {
         "connect  Reattach to a coding agent's session in a sandbox",
         'fork  Copy a sandbox through a snapshot and start the copy',
         'template  List, create or build templates (alias: templates, to list)',
+        'db  Development Postgres databases: create, fork, sleep; each prints a DATABASE_URL',
       ],
     ],
     [
@@ -599,6 +602,47 @@ const pages: Record<string, Page> = {
       'hermitbox project create --name staging --key',
       'hermitbox project set <project-id> --max-running 20 --max-idle 30m',
       'hermitbox project usage <project-id>',
+    ],
+  },
+  db: {
+    summary: `Postgres for development on this machine (${DB_GUARANTEE}).`,
+    usage: [
+      'hermitbox db create <name>',
+      'hermitbox db fork <from> <to>',
+      'hermitbox db <url|sleep|rm> <name>',
+      'hermitbox db ls',
+    ],
+    sections: [
+      [
+        'Verbs',
+        [
+          'create <name>  Make an empty database and print its DATABASE_URL',
+          "fork <from> <to>  Copy a database, awake or asleep, and print the copy's DATABASE_URL",
+          "url <name>  Print a database's URL",
+          'ls  List databases, their state and URL',
+          'sleep <name>  Close its connections and free its memory; the next connection wakes it',
+          'rm <name>  Delete a database and its data',
+          'serve  Run the supervisor in the foreground; the other verbs start it when it is not running',
+        ],
+      ],
+      [
+        'About them',
+        [
+          'Each is PGlite (Postgres 17.5 in WebAssembly) on a port on 127.0.0.1, as your own user.',
+          `Every connection shares its one backend. With no connection for ${IDLE_MS / MINUTE_MS} minutes it sleeps.`,
+        ],
+      ],
+      [
+        'Environment',
+        [
+          `HERMITBOX_DB_IDLE_SECONDS  Seconds without a connection before a database sleeps (default: ${IDLE_MS / SECOND_MS})`,
+        ],
+      ],
+    ],
+    examples: [
+      'hermitbox db create dev',
+      'export DATABASE_URL=$(hermitbox db url dev)',
+      'hermitbox db fork dev pr-42',
     ],
   },
   config: {

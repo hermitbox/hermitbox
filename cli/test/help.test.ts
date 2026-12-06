@@ -9,6 +9,7 @@ import { SANDBOX_AGENT_TEMPLATE } from '../../integrations/rivet/src/template.ts
 import { BUILTIN_TEMPLATES } from '../src/builtin-template.ts'
 import { CONFIG_VERBS } from '../src/client-config.ts'
 import { CONNECT_FLAGS, CREATE_FLAGS } from '../src/create-agent.ts'
+import { DB_INTERNAL_VERBS, DB_VERBS } from '../src/db-verbs.ts'
 import { DOCTOR_FLAGS } from '../src/doctor.ts'
 import { helpFor, helpPage } from '../src/help.ts'
 import { KEY_FLAGS, KEY_VERBS } from '../src/key.ts'
@@ -138,10 +139,12 @@ const accepted: Record<string, readonly string[]> = {
   node: [...NODE_VERBS, ...NODE_FLAGS, ...JOIN_FLAGS],
   key: [...KEY_VERBS, ...KEY_FLAGS],
   project: [...PROJECT_VERBS, ...PROJECT_FLAGS],
+  db: DB_VERBS,
   config: CONFIG_VERBS,
 }
 /** What the installer and OpenSSH call, which no person types. */
 const internal: Record<string, readonly string[]> = {
+  db: DB_INTERNAL_VERBS,
   sandbox: SANDBOX_INTERNAL_VERBS,
   up: UP_INTERNAL_FLAGS,
 }

@@ -194,6 +194,8 @@ INPUT_SPECS = {
             'cli/src',
             'site/public/design-system/tokens.css',
             'site/src/agent.ts',
+            # hermitbox db's COPY guard, which the CLI compiles (cli/src/db-names.ts).
+            'examples/postgres/src/wire.ts',
             'sdk/typescript/package.json',
             'sdk/typescript/src',
             'integrations/rivet/package.json',
