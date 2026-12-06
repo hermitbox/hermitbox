@@ -43,3 +43,15 @@ test('a Linux asked for vm is refused before it stores anything', () => {
     sql.exec("SELECT name FROM sqlite_master WHERE type = 'table'").toArray(),
   ).toEqual([])
 })
+
+test('a rewind to a missing snapshot is refused and changes nothing', async () => {
+  const sql = memorySql()
+  const linux = new Linux(sql, {
+    name: 't',
+    kernel: {} as WebAssembly.Module,
+    memoryMiB: 64,
+    diskBytes: 4096,
+  })
+  await expect(linux.rewind('gone')).rejects.toThrow('no snapshot gone')
+  expect(linux.state).toBe('off')
+})

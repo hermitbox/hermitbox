@@ -241,9 +241,11 @@ export class Linux {
    * resumes from there.
    */
   async rewind(id: string): Promise<Wake> {
-    if (!hasPoint(this.#sql, id)) throw new Error(`no snapshot ${id}`)
     return this.#queue(() =>
       this.#one(async () => {
+        // Checked in its turn: a snapshot queued before it may have dropped
+        // this point, and nothing is stopped for a rewind that can't happen.
+        if (!hasPoint(this.#sql, id)) throw new Error(`no snapshot ${id}`)
         const vm = this.#vm
         this.#vm = null
         if (vm) await vm.stop()
@@ -253,6 +255,7 @@ export class Linux {
       }),
     )
   }
+
 
   /** One page of point `id`'s rows, for copying it into another machine. */
   pointRows(id: string, table: PointTable, after: number, bytes: number) {
