@@ -88,6 +88,17 @@ export interface LinuxOptions {
   isolation?: string
   /** Programs in the guest's PATH that call back into the host. */
   commands?: Record<string, HostCommand>
+  /**
+   * Called as each command, snapshot or rewind starts its turn, after the
+   * ones queued before it; a throw refuses it. A budget is checked here, so
+   * calls queued together can't all pass it before any of them runs.
+   */
+  admit?: () => void
+  /**
+   * Called each time the kernel starts (true) or stops (false), wherever
+   * that happens, so a caller can count how long it ran.
+   */
+  running?: (on: boolean) => void
 }
 
 export interface RunResult {
@@ -185,6 +196,7 @@ export class Linux {
           throw error
         }
         this.#sleptHere = true
+        this.#options.running?.(false)
         return { bytes }
       }),
     )
@@ -192,42 +204,55 @@ export class Linux {
 
   /**
    * Keeps the whole machine as point `id` (its disk and memory, from one
-   * instant) and keeps it running. With `keep` points already, the oldest
-   * is dropped first.
+   * instant). A running kernel is stopped at the snapshot and the machine
+   * is left asleep: keeping it running would copy the guest's memory beside
+   * the running one, and restoring it in the same request holds the memory
+   * twice more; either went over a Durable Object's 128 MB (measured on
+   * Cloudflare, 2026-12-06). The next command wakes it, as after a sleep.
+   * With `keep` points already, the oldest is dropped first.
    */
   async snapshot(
     id: string,
     now: number,
     keep: number,
   ): Promise<{ id: string; bytes: number }> {
-    return this.#queue(async () => {
-      await this.wake()
-      return this.#one(async () => {
-        const vm = this.#vm
-        if (!vm) throw new Error('the machine is not running')
+    return this.#queue(() =>
+      this.#one(async () => {
+        this.#options.admit?.()
+        // A machine never started has nothing to keep yet: boot it first.
+        if (!this.#vm && !this.#hasSnapshot()) await this.#wake()
         const points = listPoints(this.#sql)
         for (const old of points.slice(
           0,
           Math.max(0, points.length - keep + 1),
         ))
           dropPoint(this.#sql, old.id)
+        const vm = this.#vm
+        if (!vm) {
+          // Asleep: its stored snapshot and disk rows are already one instant.
+          return { id, bytes: savePoint(this.#sql, id, now) }
+        }
         let bytes = 0
-        await vm.snapshot({
-          // Synchronous, with the guest paused: the disk rows copied here are
-          // the ones this memory saw.
-          commit: (snapshot) => {
-            saveSnapshot(this.#sql, snapshot)
-            bytes = savePoint(this.#sql, id, now)
-          },
-          // A commit stops the kernel unless a hold says go on.
-          hold: () => 'continue',
-        })
-        // The guest writes its disk again, so the sleep snapshot just stored
-        // is stale; the point keeps its own copy.
-        dropSnapshot(this.#sql)
+        this.#vm = null
+        try {
+          await vm.snapshot({
+            // Synchronous, with the guest paused: the disk rows copied here
+            // are the ones this memory saw.
+            commit: (snapshot) => {
+              saveSnapshot(this.#sql, snapshot)
+              bytes = savePoint(this.#sql, id, now)
+            },
+          })
+        } catch (error) {
+          // unkernel gives the kernel up only once commit stored the snapshot.
+          this.#vm = vm
+          throw error
+        }
+        this.#sleptHere = true
+        this.#options.running?.(false)
         return { id, bytes }
-      })
-    })
+      }),
+    )
   }
 
   /** The machine's points, oldest first. */
@@ -237,25 +262,28 @@ export class Linux {
 
   /**
    * Puts the machine back as it was at point `id`: its running kernel is
-   * dropped unsaved, its disk and memory replaced by the point's, and it
-   * resumes from there.
+   * dropped unsaved and its disk and memory replaced by the point's. It is
+   * left asleep there, and the next command resumes it (a restore in this
+   * request too would hold the memory twice; see snapshot()).
    */
-  async rewind(id: string): Promise<Wake> {
+  async rewind(id: string): Promise<void> {
     return this.#queue(() =>
       this.#one(async () => {
         // Checked in its turn: a snapshot queued before it may have dropped
         // this point, and nothing is stopped for a rewind that can't happen.
         if (!hasPoint(this.#sql, id)) throw new Error(`no snapshot ${id}`)
+        this.#options.admit?.()
         const vm = this.#vm
         this.#vm = null
-        if (vm) await vm.stop()
+        if (vm) {
+          await vm.stop()
+          this.#options.running?.(false)
+        }
         restorePoint(this.#sql, id)
         this.#sleptHere = true
-        return this.#wake()
       }),
     )
   }
-
 
   /** One page of point `id`'s rows, for copying it into another machine. */
   pointRows(id: string, table: PointTable, after: number, bytes: number) {
@@ -279,6 +307,7 @@ export class Linux {
   ): Promise<RunResult> {
     if (argv.length === 0) throw new Error('an empty command')
     return this.#queue(async () => {
+      this.#options.admit?.()
       // Woken here, not before waiting: a sleep may come between.
       await this.wake()
       const vm = this.#vm
@@ -338,7 +367,10 @@ export class Linux {
   async stop(): Promise<void> {
     const vm = this.#vm
     this.#vm = null
-    if (vm) await vm.stop()
+    if (vm) {
+      await vm.stop()
+      this.#options.running?.(false)
+    }
     dropSnapshot(this.#sql)
   }
 
@@ -380,6 +412,7 @@ export class Linux {
     if (snapshot) {
       try {
         this.#vm = await createKernel({ ...options, restore: snapshot })
+        this.#options.running?.(true)
         return { how: 'restored', evicted }
       } catch (error) {
         console.warn('restore failed; booting', String(error))
@@ -395,6 +428,7 @@ export class Linux {
       initrd: initramfs(bundled, this.#options.name),
       cmdline: 'console=hvc0 rdinit=/init quiet loglevel=3',
     })
+    this.#options.running?.(true)
     return { how: 'booted', evicted: false }
   }
 }

@@ -98,15 +98,18 @@ export function linuxTools(linux: Linux, observe: Observer) {
       description: 'Snapshot sandbox data',
       inputSchema: z.object({}),
       execute: async () => {
-        await awake()
+        // Not woken first: an asleep machine's snapshot is copied from its
+        // rows, and a running one is left asleep (Linux.snapshot()).
         const name = [...crypto.getRandomValues(new Uint8Array(6))]
           .map((b) => b.toString(16).padStart(2, '0'))
           .join('')
-        const { id } = await linux.snapshot(
+        const wasRunning = linux.state === 'awake'
+        const { id, bytes } = await linux.snapshot(
           `snap-${name}`,
           Date.now(),
           SNAPSHOTS_KEPT,
         )
+        if (wasRunning) observe.slept(bytes)
         return { id }
       },
     }),
