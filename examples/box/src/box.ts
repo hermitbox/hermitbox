@@ -15,6 +15,7 @@ import { DurableObject } from 'cloudflare:workers'
 import { bundledBoot, createKernel, readKwsparse } from 'unkernel/web'
 // wrangler bundles a .wasm import as a compiled module; it does not follow package exports.
 import kernelModule from '../node_modules/unkernel/dist/unkernel.wasm'
+import { type Facts, hbx } from './commands.ts'
 import { CHUNK, createDiskTables, SqlDisk, seedDisk } from './disk.ts'
 import { limits } from './limits.ts'
 import {
@@ -64,7 +65,11 @@ export class Box extends DurableObject<object> {
   }
 
   /** Makes the machine: its disk from the kernel's template, and its deadline. */
-  async create(expiresAt: number): Promise<void> {
+  async create(
+    name: string,
+    createdAt: number,
+    expiresAt: number,
+  ): Promise<void> {
     if (this.#made) throw new Error('this box exists')
     const sql = this.ctx.storage.sql
     sql.exec('CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v)')
@@ -74,6 +79,8 @@ export class Box extends DurableObject<object> {
     if (template === undefined)
       throw new Error('the kernel carries no data disk')
     seedDisk(this.ctx.storage.sql, await readKwsparse(template))
+    this.#setMeta('name', name)
+    this.#setMeta('createdAt', createdAt)
     this.#setMeta('expiresAt', expiresAt)
     this.#made = true
     await this.ctx.storage.setAlarm(expiresAt)
@@ -84,13 +91,21 @@ export class Box extends DurableObject<object> {
       return new Response('no such box', { status: 404 })
     }
     if (request.headers.get('Upgrade') !== 'websocket') {
-      return new Response('expected a WebSocket', { status: 426 })
+      // The page asks this before it connects, to say what it found.
+      return new Response(this.#stateMessage(), {
+        headers: {
+          'Content-Type': 'application/json',
+          'Cache-Control': 'no-store',
+        },
+      })
     }
     const pair = new WebSocketPair()
     const [client, server] = Object.values(pair)
     this.ctx.acceptWebSocket(server)
-    server.send(this.#stateMessage())
-    if (this.#scrollback.length > 0) server.send(this.#scrollback)
+    // hello: the first message; scrollback: a frame of earlier output follows.
+    const scrollback = this.#scrollback.length > 0
+    server.send(this.#stateMessage({ hello: true, scrollback }))
+    if (scrollback) server.send(this.#scrollback)
     if (this.#state === 'new') void this.#wake()
     return new Response(null, { status: 101, webSocket: client })
   }
@@ -116,7 +131,7 @@ export class Box extends DurableObject<object> {
       }
       return
     }
-    let command: { t?: string; cols?: number; rows?: number }
+    let command: { t?: string; cols?: number; rows?: number; ms?: number }
     try {
       command = JSON.parse(message)
     } catch {
@@ -128,6 +143,10 @@ export class Box extends DurableObject<object> {
       const rows = Math.min(Math.max(Number(command.rows) | 0, 5), 100)
       this.#setMeta('size', `${cols}x${rows}`)
       this.#vm?.resize(cols, rows)
+    } else if (command.t === 'timing') {
+      // The page's measure of its last wake, keystroke to shell, for hbx stats.
+      const ms = Math.round(Number(command.ms))
+      if (ms > 0 && ms < 60_000) this.#setMeta('lastWakeMs', ms)
     } else if (command.t === 'state') ws.send(this.#stateMessage())
   }
 
@@ -183,6 +202,13 @@ export class Box extends DurableObject<object> {
       memoryMiB: limits.memoryMiB,
       snapshotBytes: this.#meta('snapshot') ?? 0,
       awakeLeftMs: Math.max(0, this.#awakeLeft()),
+      awakeMs: limits.awakeMs,
+      idleMs: limits.idleMs,
+      name: this.#meta('name'),
+      createdAt: this.#meta('createdAt'),
+      sleptAt: this.#meta('sleptAt'),
+      wakes: Number(this.#meta('wakes') ?? 0),
+      evictedWakes: Number(this.#meta('evictedWakes') ?? 0),
       ...extra,
     })
   }
@@ -209,6 +235,26 @@ export class Box extends DurableObject<object> {
     clearTimeout(this.#idle)
     const left = Math.max(0, this.#awakeLeft())
     this.#idle = setTimeout(() => void this.#sleep(), Math.min(ms, left))
+  }
+
+  /** What `hbx` reports, read when it runs. */
+  #facts(): Facts {
+    const n = (key: string) => Number(this.#meta(key) ?? 0)
+    return {
+      name: String(this.#meta('name') ?? 'box'),
+      createdAt: n('createdAt'),
+      expiresAt: n('expiresAt'),
+      awakeUsedMs: limits.awakeMs - Math.max(0, this.#awakeLeft()),
+      awakeMs: limits.awakeMs,
+      memoryMiB: limits.memoryMiB,
+      diskBytes: this.#disk().used() * CHUNK,
+      diskQuota: limits.diskBytes,
+      snapshotBytes: n('snapshot'),
+      wakes: n('wakes'),
+      evictedWakes: n('evictedWakes'),
+      lastWakeMs: n('lastWakeMs'),
+      lastWakeHow: String(this.#meta('lastWakeHow') ?? ''),
+    }
   }
 
   /** Awake time the box has left, counting the kernel running now. */
@@ -250,7 +296,18 @@ export class Box extends DurableObject<object> {
     this.#state = 'waking'
     this.#broadcast(this.#stateMessage())
     const disk = this.#disk()
-    const options = { kernel: kernelModule, jit: false, disks: [disk] }
+    const commands = {
+      hbx: hbx(
+        () => this.#facts(),
+        () => void this.#sleep(),
+      ),
+    }
+    const options = {
+      kernel: kernelModule,
+      jit: false,
+      disks: [disk],
+      commands,
+    }
     const snapshot = loadSnapshot(this.ctx.storage.sql)
     let vm: Kernel | null = null
     let how = 'booted'
@@ -290,6 +347,21 @@ export class Box extends DurableObject<object> {
     const size = String(this.#meta('size') ?? '')
     const [cols, rows] = size.split('x').map(Number)
     if (cols && rows) vm.resize(cols, rows)
+    if (how === 'restored') {
+      this.#setMeta('wakes', Number(this.#meta('wakes') ?? 0) + 1)
+      if (evicted) {
+        this.#setMeta(
+          'evictedWakes',
+          Number(this.#meta('evictedWakes') ?? 0) + 1,
+        )
+      }
+    }
+    this.#setMeta(
+      'lastWakeHow',
+      how === 'restored'
+        ? `restored from snapshot${evicted ? ', object had left memory' : ''}`
+        : 'booted',
+    )
     this.#awakeSince = Date.now()
     this.#state = 'awake'
     this.#broadcast(this.#stateMessage({ how, evicted }))
@@ -345,6 +417,7 @@ export class Box extends DurableObject<object> {
       this.#account()
       this.#setMeta('snapshot', stored)
       this.#setMeta('scrollback', this.#scrollback)
+      this.#setMeta('sleptAt', Date.now())
       this.#sleptHere = true
       this.#state = 'asleep'
       this.#broadcast(this.#stateMessage({ slept: true }))

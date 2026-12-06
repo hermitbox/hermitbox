@@ -25,17 +25,23 @@ This example puts a Linux machine in that shape:
 | --- | --- |
 | The CPU and kernel | [unkernel](https://github.com/pithings/unkernel): Linux built for WebAssembly, with an aarch64 emulator for programs. It boots its base system (busybox and a shell). |
 | The disk | A block device whose 4 KiB blocks are rows in the object's SQLite database (`src/disk.ts`). Blocks never written take no rows. |
-| Sleep | After 30 seconds without a keystroke (5 with no tab open), the kernel's memory is snapshotted into the same database and the kernel stops (`src/snapshot.ts`). Nothing is left running, so Cloudflare can evict the object. |
+| Sleep | After 20 seconds without a keystroke (5 with no tab open), or on `hbx sleep`, the kernel's memory is snapshotted into the same database and the kernel stops (`src/snapshot.ts`). Nothing is left running, so Cloudflare can evict the object. |
 | Wake | Your next key arrives on the open WebSocket. Cloudflare starts the object, which reads the snapshot back and resumes the kernel; the key goes to the shell that was waiting for it (`src/box.ts`). |
+| Coming back | The page keeps the machine's id (in the address and the browser's storage). Close the tab, open the page again: it finds the same machine, asleep, with its screen, until the machine is deleted. |
+| `hbx` | A program in the guest's PATH that the object answers itself, through unkernel's host commands (`src/commands.ts`): `hbx sleep` puts the machine to sleep now, `hbx stats` says what it uses and how its last wake went, `hbx about` lists what runs here. |
 | The terminal | xterm.js in the page, joined to the object by that WebSocket. |
 
-The page shows each wake: how long it took from your key, whether the
-machine booted or was restored, and whether the object had really left memory.
+The page opens straight into the machine and prints a systemd-style line for
+each step it sees finish: the Turnstile check (invisible unless Cloudflare asks),
+the object made, Linux booted, and every sleep and wake, with how long it took
+and whether the object had really left memory. Those times are measured in the
+page, from your key to the answer: a Worker's clock stands still while it
+computes, so it can't time itself.
 
 ## Limits
 
 Each box has 48 MB of memory, 128 MB of disk, one CPU and no network. Its
-kernel may run for 4 minutes in all over its life (it sleeps whenever you stop
+kernel may run for 3 minutes in all over its life (it sleeps whenever you stop
 typing, and sleeping doesn't count), and it is deleted 15 minutes after it is
 made (`src/limits.ts`). A box needs a Turnstile check, and one Durable Object
 (`src/gate.ts`) caps how many boxes the demo makes in an hour, and how many one
@@ -88,7 +94,7 @@ account following its README.
 
 A sleeping box is only rows in SQLite: its disk (about 2 MB to start) and its
 snapshot (about 20 MB). Nothing of it is running. An awake box is a Durable
-Object in memory; it sleeps after 30 seconds without input, and every box is
+Object in memory; it sleeps after 20 seconds without input, and every box is
 deleted after 15 minutes, its rows included.
 
 ## Files

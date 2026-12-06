@@ -22,7 +22,7 @@ export const limits = {
   /** A machine and everything it stored are deleted this long after it was made. */
   lifetimeMs: 15 * MINUTE,
   /** With a tab open, a machine nobody types in is put to sleep after this long. */
-  idleMs: 30 * SECOND,
+  idleMs: 20 * SECOND,
   /** With no tab open, it sleeps after this long. */
   unwatchedMs: 5 * SECOND,
   /** The largest keystroke message taken (a paste). */
@@ -32,9 +32,9 @@ export const limits = {
    * then it sleeps and stays asleep. With `boxesPerHour`, this bounds what
    * the demo can keep running however it is used.
    */
-  awakeMs: 4 * MINUTE,
+  awakeMs: 3 * MINUTE,
   /** Machines the whole demo makes in an hour. */
-  boxesPerHour: 30,
+  boxesPerHour: 40,
   /** Machines one address may make in `perAddressWindowMs`. */
   perAddress: 5,
   perAddressWindowMs: HOUR,
