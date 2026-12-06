@@ -3,91 +3,34 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Linux in your tab · Hermitbox</title>
-  <meta name="description" content="A real Linux kernel and Alpine boot in this browser tab, with no server running them. Save the whole machine and share a link that forks it.">
+  <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
+  <title>hermitbox · linux</title>
+  <meta name="description" content="A Linux machine in your tab that you can put to sleep, wake with a key, rewind, fork into a split and share as a link. No server runs it.">
+  <meta property="og:title" content="hermitbox · linux">
+  <meta property="og:description" content="Linux in your tab: sleep it, wake it with a key, rewind it, fork it into a split, share it as a link.">
+  <meta property="og:image" content="https://linux.hermitbox.dev/og.png">
+  <meta property="og:url" content="https://linux.hermitbox.dev/">
+  <meta property="og:type" content="website">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="theme-color" content="#0a0a0a">
   <link rel="icon" href="/vendor/ds/favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="/vendor/ds/tokens.css">
   <link rel="stylesheet" href="/vendor/xterm/xterm.css">
+  <link rel="stylesheet" href="/console.css">
   <link rel="stylesheet" href="/style.css">
   <script type="module" src="/app.js"></script>
 </head>
 <body>
-  <header class="top">
-    <a class="brand" href="https://hermitbox.dev/">Hermitbox</a>
-    <span class="tag">demo</span>
-  </header>
-
-  <main>
-    <section class="intro">
-      <h1>Linux in your browser tab</h1>
-      <p>
-        A real Linux kernel, compiled to WebAssembly, boots Alpine in this tab. Nothing runs on a
-        server: the machine is yours, and it has no network.
-        <strong>Save</strong> takes a snapshot of the whole machine, memory and all, and gives you a
-        link. Whoever opens the link gets their own copy of that machine, right where you left it.
-      </p>
-      <p id="forked" class="note" hidden></p>
-    </section>
-
-    <section class="machine" aria-label="Machine">
-      <div class="bar">
-        <span id="status" class="status" role="status">Loading…</span>
-        <span class="actions">
-          <button id="save" type="button" disabled>Save and share</button>
-          <button id="fresh" type="button" class="ghost" disabled>New machine</button>
-        </span>
-      </div>
-      <div id="terminal" class="terminal"></div>
-      <div id="unsupported" class="unsupported" hidden></div>
-      <div id="share" class="share" hidden>
-        <label for="link">Anyone with this link gets a copy of this machine for 7 days:</label>
-        <div class="row">
-          <input id="link" type="text" readonly>
-          <button id="copy-link" type="button">Copy</button>
-        </div>
-      </div>
-      <div id="turnstile" class="turnstile"></div>
-    </section>
-
-    <section class="try">
-      <h2>Things to try</h2>
-      <ul>
-        <li><code>uname -a</code> and <code>cat /etc/alpine-release</code></li>
-        <li><code>echo "left here by me" &gt; note.txt</code>, then save, and open the link in another tab</li>
-        <li><code>top</code>, leave it running, save: the copy opens with it still running</li>
-        <li><code>vi hello.c</code> or <code>awk</code>, <code>sed</code>, <code>sh</code> scripts</li>
-      </ul>
-    </section>
-
-    <section class="how">
-      <h2>How it works</h2>
-      <p>
-        The kernel is <a href="https://github.com/pithings/unkernel">unkernel</a>: Linux built for
-        WebAssembly, with Alpine's aarch64 programs running on it unmodified. It boots here from
-        about 17&nbsp;MB of static files. A snapshot is the guest's memory and devices, compressed
-        in your browser; the only server part is a small Worker that stores it for 7 days. Opening a
-        link downloads that snapshot and resumes it in a new kernel: a fork, not a recording.
-      </p>
-      <p>
-        Hermitbox does the same with sandboxes on machines you own: snapshot, fork, sleep and wake,
-        for people and for AI agents.
-        <a href="https://github.com/hermitbox/hermitbox">See Hermitbox on GitHub</a>, or hand it to
-        your agent:
-      </p>
-      <div class="prompt">
-        <button id="copy-prompt" type="button">Copy: Install Hermitbox and set it up for me</button>
-      </div>
-    </section>
-  </main>
-
-  <footer>
-    <p id="credits">
-      Runs unkernel, unmodified (kernel GPL-2.0, SDK MIT).
-    </p>
-    <p>
-      This page's code: <a href="https://github.com/hermitbox/hermitbox/tree/main/examples/linux">examples/linux</a>.
-    </p>
+  <main class="screen" id="panes" aria-label="Machines"></main>
+  <footer class="status" aria-live="polite">
+    <span class="mark">hermitbox</span>
+    <span class="seg">linux</span>
+    <span class="seg" id="windows"></span>
+    <span class="seg wide" id="machine">512M · 1 cpu · no net</span>
+    <span class="fill" id="event">booting…</span>
+    <span class="seg wide">type <b>help</b></span>
+    <a class="seg" href="https://github.com/hermitbox/hermitbox/tree/main/examples/linux">source</a>
   </footer>
+  <div id="turnstile" class="turnstile" hidden></div>
+  <noscript><p class="nojs">This page runs a Linux kernel in your browser, and needs JavaScript for it.</p></noscript>
 </body>
 </html>
