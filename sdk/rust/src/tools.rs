@@ -117,7 +117,7 @@ impl Browser {
     }
 
     /// Open the headless browser on `engine` and return its expiring CDP URL. Lightpanda
-    /// serves CDP without rendering pixels.
+    /// serves CDP without rendering pixels; Kitesurf renders on workerd and has no screencast.
     pub async fn open_engine(&self, engine: BrowserEngine) -> Result<ToolAccess> {
         self.agent.require_tools(TOOLS_VERSION).await?;
         self.require_engine(engine).await?;

@@ -15,7 +15,7 @@ pub struct ToolAccess {
 }
 
 /// A browser engine the browser template can serve. Chromium is the default when a request
-/// names none; Lightpanda serves CDP without rendering pixels.
+/// names none; Lightpanda serves CDP without rendering pixels; Kitesurf renders on workerd.
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -23,13 +23,15 @@ pub enum BrowserEngine {
     #[default]
     Chromium,
     Lightpanda,
+    Kitesurf,
 }
 impl BrowserEngine {
-    pub const ALL: [Self; 2] = [Self::Chromium, Self::Lightpanda];
+    pub const ALL: [Self; 3] = [Self::Chromium, Self::Lightpanda, Self::Kitesurf];
     pub fn name(self) -> &'static str {
         match self {
             Self::Chromium => "chromium",
             Self::Lightpanda => "lightpanda",
+            Self::Kitesurf => "kitesurf",
         }
     }
 }

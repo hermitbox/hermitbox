@@ -400,6 +400,7 @@ jobs:
           docker build -q -t alpine:hermitbox-desktop --build-arg NATIVE_IMAGE=alpine:hermitbox-native-tools templates/desktop
           docker build -q -t alpine:hermitbox-rclone-tools --build-arg NATIVE_IMAGE=alpine:hermitbox-native-tools -f templates/native-tools/rclone.Dockerfile templates/native-tools
           docker build -q -t alpine:hermitbox-browser templates/browser
+          docker build -q -t alpine:hermitbox-browser-kitesurf --build-arg BROWSER_IMAGE=alpine:hermitbox-browser -f templates/browser/kitesurf.Dockerfile templates/browser
           docker build -q -t alpine:hermitbox-python-interpreter templates/python-interpreter
           docker build -q -t alpine:hermitbox-node-interpreter templates/node-interpreter
           mkdir -p "$RUNNER_TEMP/ci-template-images"
@@ -408,7 +409,8 @@ jobs:
           docker save \
             alpine:hermitbox-tls \
             alpine:hermitbox-native-tools alpine:hermitbox-desktop alpine:hermitbox-rclone-tools \
-            alpine:hermitbox-browser alpine:hermitbox-python-interpreter alpine:hermitbox-node-interpreter \
+            alpine:hermitbox-browser alpine:hermitbox-browser-kitesurf \
+            alpine:hermitbox-python-interpreter alpine:hermitbox-node-interpreter \
             | zstd -T0 -1 -q -o "$RUNNER_TEMP/ci-template-images/template-images.tar.zst"
           (cd "$RUNNER_TEMP/ci-template-images" && sha256sum -- * > SHA256SUMS && du -h -- *)
       - name: Write provenance binding for template images

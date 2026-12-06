@@ -47,8 +47,9 @@ def _engine_refused(engine,health):
     if engine not in (None,'chromium') and engine not in (health.get('browserEngines') or ()):
         return HermitboxError(0,{'error':{'code':'unsupported','message':f'This agent does not offer the {engine} browser engine; upgrade Hermitbox'}})
 class Browser(Desktop):
-    """The headless browser: engine 'chromium', the default, or 'lightpanda', which serves CDP
-    without rendering pixels, so a screenshot asked of it is refused."""
+    """The headless browser: engine 'chromium', the default; 'lightpanda', which serves CDP
+    without rendering pixels, so a screenshot asked of it is refused; or 'kitesurf', which renders
+    on workerd and has no screencast."""
     def _engine(self,engine):
         if engine in (None,'chromium'):return
         refused=_engine_refused(engine,self.agent.request('/_hermitbox/health'))

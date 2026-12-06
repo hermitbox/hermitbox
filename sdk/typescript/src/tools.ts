@@ -10,7 +10,8 @@ import { HermitboxError } from './transport.ts'
 
 type Schemas = components['schemas']
 export type ToolAccess = Schemas['ToolAccess']
-/** `chromium`, the default, or `lightpanda`, which serves CDP without rendering pixels. */
+/** `chromium`, the default; `lightpanda`, which serves CDP without rendering pixels; or
+ * `kitesurf`, which renders on workerd and has no screencast. */
 export type BrowserEngine = Schemas['BrowserEngine']
 export interface BrowserOptions {
   engine?: BrowserEngine

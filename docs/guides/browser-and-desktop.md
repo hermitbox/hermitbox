@@ -43,33 +43,58 @@ console.log(answer.text) // 42
 ## Choose a browser engine
 
 The browser serves Chromium's headless shell unless you name another engine. On the container
-tier, the browser template also carries [Lightpanda](https://github.com/lightpanda-io/browser), a
-headless browser written in Zig that runs pages' JavaScript and answers CDP without rendering
-them. It starts in a fraction of Chromium's time and memory
-([measurements](../reference/speed.md#browser-engines)).
+tier, two others start only when a sandbox asks for them
+([measurements](../reference/speed.md#browser-engines)):
+
+- [Lightpanda](https://github.com/lightpanda-io/browser), a headless browser written in Zig, in
+  the `browser` template. It runs pages' JavaScript and answers CDP without rendering them, in a
+  fraction of Chromium's time and memory.
+- [Kitesurf](https://github.com/cloudflare/kitesurf), Cloudflare's browser engine: Rust compiled
+  to WebAssembly, on workerd. It renders pages and takes real screenshots without Chromium, but on
+  a host it is slower and larger than Chromium. Upstream calls it experimental. It has a template
+  of its own, `browser-kitesurf` (`hermitbox template create browser-kitesurf`), so the `browser`
+  image doesn't carry its bytes; the `browser` template refuses it and names that template.
 
 ```ts
+// CDP from Lightpanda; Playwright and Puppeteer connect as to Chromium.
 const box = await hb.sandbox({ template: 'browser' })
-
-// CDP from Lightpanda; Playwright and Puppeteer connect to it as to Chromium.
 const { url, engine } = await box.browser({ engine: 'lightpanda' })
+
+// A screenshot from Kitesurf, in a sandbox from its own template.
+const kite = await hb.sandbox({ template: 'browser-kitesurf' })
+const png = await kite.browser.screenshot('https://example.com', {
+  engine: 'kitesurf',
+})
 ```
 
 From the CLI, `hermitbox sandbox browser <sandbox-id> --engine lightpanda` prints the same URL,
 and both MCP surfaces take the same `engine`. Python takes `box.browser(engine='lightpanda')`, Rust
 `box.browser().open_engine(BrowserEngine::Lightpanda)`.
 
-Lightpanda renders no pixels. A screenshot, PDF or screencast asked of it is refused with a reason
-that names the engine, from `box.browser.screenshot(url, { engine: 'lightpanda' })` and from CDP's
-`Page.captureScreenshot`, `Page.printToPDF` and `Page.startScreencast` alike; use Chromium for
-those. Each engine starts on its first use, so a sandbox that only drives Lightpanda never starts
-Chromium.
+Each engine refuses what it can't do, with a reason that names it, and Chromium does all of it:
 
-Lightpanda has no sandbox of its own. It runs as the sandbox's user inside the sandbox's
-isolation, and `browser-sandbox` keeps describing Chromium's own sandbox alone. Its telemetry is
-off. A process or VM sandbox, an aarch64 host and a browser template from a release without
-Lightpanda refuse `engine: 'lightpanda'` and say why; `hermitbox doctor` reports
-`browser-lightpanda` with what would turn it on.
+| Engine | Screenshot | PDF | Screencast | Its own sandbox |
+| --- | --- | --- | --- | --- |
+| `chromium` | yes | yes | yes | yes, where the host allows (`browser-sandbox`) |
+| `lightpanda` | refused | refused | refused | no |
+| `kitesurf` | yes | refused | refused | no: workerd's V8 isolates |
+
+Lightpanda renders no pixels, so `box.browser.screenshot(url, { engine: 'lightpanda' })` and
+CDP's `Page.captureScreenshot`, `Page.printToPDF` and `Page.startScreencast` are refused.
+Kitesurf has no screencast, video or WebGL, returns no PDF a CDP client can read, and isn't made
+for long logged-in sessions; CDP's `Page.startScreencast` and `Page.printToPDF` are refused. Each engine starts on its first use, so a sandbox that only
+drives Lightpanda or Kitesurf never starts Chromium.
+
+Neither has a sandbox of its own. Lightpanda runs as the sandbox's user inside the sandbox's
+isolation. Kitesurf runs page JavaScript in workerd's V8 isolates, which upstream says are not a
+hardened sandbox, inside the same Hermitbox sandbox: that sandbox's isolation is what contains a
+page, as it contains any program you run there. `browser-sandbox` keeps describing Chromium's own
+sandbox alone. Lightpanda's telemetry is off, and Kitesurf blocks requests from public pages to
+private addresses, as upstream does.
+
+A process or VM sandbox, an aarch64 host and a browser template from a release without the engine
+refuse it and say why; `hermitbox doctor` reports `browser-lightpanda` and `browser-kitesurf` with
+what would turn each on.
 
 ## Which tools each tier has
 

@@ -676,21 +676,25 @@ async fn unavailable_browser_names_namespace_policy_without_acquiring_tools() {
             .unwrap()
             .contains("user namespaces")
     );
-    let response = agent
-        .call(
-            reqwest::Method::POST,
-            "/_hermitbox/browser",
-            json!({"engine":"lightpanda"}),
-        )
-        .await;
-    assert_eq!(response.status(), axum::http::StatusCode::NOT_IMPLEMENTED);
-    let body: Value = serde_json::from_slice(&response.bytes().await.unwrap()).unwrap();
-    assert!(
-        body["error"]["message"]
-            .as_str()
-            .unwrap()
-            .contains("lightpanda browser engine runs in the container tier")
-    );
+    for engine in ["lightpanda", "kitesurf"] {
+        let response = agent
+            .call(
+                reqwest::Method::POST,
+                "/_hermitbox/browser",
+                json!({ "engine": engine }),
+            )
+            .await;
+        assert_eq!(response.status(), axum::http::StatusCode::NOT_IMPLEMENTED);
+        let body: Value = serde_json::from_slice(&response.bytes().await.unwrap()).unwrap();
+        assert!(
+            body["error"]["message"]
+                .as_str()
+                .unwrap()
+                .contains(&format!(
+                    "{engine} browser engine runs in the container tier"
+                ))
+        );
+    }
     assert_eq!(fs::read_dir(&agent.cache).unwrap().count(), 0);
 }
 

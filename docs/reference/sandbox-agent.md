@@ -189,7 +189,7 @@ It describes an enforced IPC primitive, not native-tool availability or isolatio
 unscoped legacy peers; `toolsVersion` and `kernelsVersion` remain API versions.
 
 Health also lists `browserEngines`, the engines `POST /_hermitbox/browser` understands
-(`chromium`, `lightpanda`). That route takes an optional `{"engine": …}` and answers with the
+(`chromium`, `lightpanda`, `kitesurf`). That route takes an optional `{"engine": …}` and answers with the
 engine it serves; an agent without the field predates the choice and serves Chromium, so the SDKs
 refuse another engine there.
 

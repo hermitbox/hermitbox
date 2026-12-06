@@ -118,6 +118,10 @@ pub(crate) fn prepare(agent: &Agent, browser_sandbox: bool) -> Result<(), Failur
             "HERMITBOX_BROWSER_PORT".into(),
             super::defaults::BROWSER_PORT.to_string(),
         ),
+        (
+            "HERMITBOX_KITESURF_PORT".into(),
+            super::defaults::KITESURF_PORT.to_string(),
+        ),
     ]);
     if matches!(state.kind.as_deref(), Some("desktop" | "browser")) {
         std::fs::create_dir(state.directory.path().join("home"))?;

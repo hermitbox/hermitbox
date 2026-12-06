@@ -204,6 +204,7 @@ test('the template job fetches its inputs as CI does, then attests every image i
     'hermitbox-tools',
     'hermitbox-desktop',
     'hermitbox-browser',
+    'hermitbox-browser-kitesurf',
   ])
   // Every image at the release's version; the one build is publish's, which pushes and records it.
   expect(build.run).toContain('image="$REGISTRY/$2:$version"')
