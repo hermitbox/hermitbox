@@ -67,7 +67,7 @@ const requestOptions = [
   '--package <package>  wasm: a package to install, by registry name; repeat for each',
   '--stopped  Create it without starting it',
   '--from-snapshot <snapshot-id>  Start from a snapshot; the other options are ignored',
-  '--spec <file>  Read the whole request from a JSON file; the other options are ignored',
+  '--spec <file>  Read the whole request from a JSON file; the other options are ignored. "postgres": "<name>" names a hermitbox db database for the sandbox',
 ]
 
 const root: Page = {

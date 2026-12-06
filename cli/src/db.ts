@@ -85,6 +85,11 @@ export async function db(args: string[]) {
   throw new Error(`Usage: hermitbox db <${verbs}> [name]`)
 }
 
+/** The local database called `name`, from the supervisor (started if it is not running). */
+export function localDatabase(name: string) {
+  return ask<DatabaseView>(dbPaths(), 'GET', `/db/${encodeURIComponent(name)}`)
+}
+
 function need(name: string | undefined) {
   if (!name) throw new Error('Name the database: hermitbox db <verb> <name>')
   return encodeURIComponent(name)

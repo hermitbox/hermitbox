@@ -46,6 +46,15 @@ stays on disk. The next connection wakes it in about half a second, on the same 
 `hermitbox db sleep dev` puts one to sleep now. `HERMITBOX_DB_IDLE_SECONDS` changes the five
 minutes.
 
+## In a sandbox
+
+A sandbox spec can name a database: `"postgres": "dev"` in the file `--spec` reads. The CLI
+resolves it before anything is sent, and the API never sees the field. For a database on your
+machine the answer today is a refusal that says why. A sandbox never reaches this host's
+services, whatever its network, because Hermitbox keeps sandboxes off the host, and nothing yet
+carries a database's connections from this host into a sandbox. Use the `DATABASE_URL` from your
+machine until that relay exists.
+
 ## The rest
 
 ```sh
