@@ -24,6 +24,7 @@ import {
 } from './db-serve.ts'
 import { type DbPaths, dbPaths } from './db-store.ts'
 import { DB_GUARANTEE, DB_VERBS, IDLE_MS } from './db-verbs.ts'
+import { acquireLifecycle } from './up-local-lock.ts'
 
 /** How long a verb waits for a supervisor it started to answer. */
 const START_WAIT_MS = 10 * SECOND_MS
@@ -142,17 +143,23 @@ async function startSupervisor(paths: DbPaths) {
 
 /** Runs the supervisor in the foreground and answers the verbs on its socket. */
 async function serve(paths: DbPaths) {
-  const running = await fetch('http://db/health', { unix: paths.socket }).catch(
-    () => undefined,
-  )
-  if (running?.ok) {
-    console.error(`A database supervisor already answers on ${paths.socket}`)
+  // One supervisor per user: it holds this lock until it exits, and only the holder may touch
+  // the control socket.
+  let release: () => void
+  try {
+    release = acquireLifecycle(paths.lock)
+  } catch {
+    console.error(`A database supervisor is already running on ${paths.socket}`)
     return
   }
   await rm(paths.socket, { force: true })
-  mkdirSync(dirname(paths.socket), { recursive: true, mode: 0o700 })
   const supervisor = new Supervisor(paths, idleMs())
-  await supervisor.start()
+  try {
+    await supervisor.start()
+  } catch (error) {
+    release()
+    throw error
+  }
   const server = Bun.serve({
     unix: paths.socket,
     fetch: (request) => route(supervisor, request),

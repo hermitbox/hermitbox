@@ -18,6 +18,7 @@ import {
   dataDir,
   nextPort,
   readRecord,
+  writeRecord,
 } from '../src/db-store.ts'
 
 const root = mkdtempSync(join(tmpdir(), 'hermitbox-db-'))
@@ -25,6 +26,7 @@ const paths: DbPaths = {
   root,
   record: join(root, 'databases.json'),
   socket: join(root, 'db.sock'),
+  lock: join(root, 'db.lock'),
   log: join(root, 'db.log'),
 }
 // Asleep as soon as nothing is connected, so the test sees a sweep without waiting minutes.
@@ -200,5 +202,43 @@ test('a create that fails leaves no record and no files, and can be tried again'
   expect(existsSync(dataDir(failing, 'dev'))).toBe(false)
   await expect(broken.create('dev')).rejects.toThrow('backend failed')
   expect(readRecord(failing)).toEqual([])
+  await rm(other, { recursive: true, force: true })
+})
+
+test('a supervisor that cannot hold every port lets go of the ones it held', async () => {
+  const other = mkdtempSync(join(tmpdir(), 'hermitbox-db-ports-'))
+  const taken: DbPaths = {
+    ...paths,
+    root: other,
+    record: join(other, 'databases.json'),
+  }
+  const blocker = Bun.listen({
+    hostname: '127.0.0.1',
+    port: 0,
+    socket: { data() {} },
+  })
+  // A port nothing holds: the system's choice, let go at once.
+  const probe = Bun.listen({
+    hostname: '127.0.0.1',
+    port: 0,
+    socket: { data() {} },
+  })
+  const free = probe.port
+  probe.stop(true)
+  writeRecord(taken, [
+    { name: 'a', port: free, createdAt: '', forkOf: null },
+    { name: 'b', port: blocker.port, createdAt: '', forkOf: null },
+  ])
+  await expect(
+    new Supervisor(taken, 1, ['/bin/false']).start(),
+  ).rejects.toThrow()
+  // The first port is free again.
+  const again = Bun.listen({
+    hostname: '127.0.0.1',
+    port: free,
+    socket: { data() {} },
+  })
+  again.stop(true)
+  blocker.stop(true)
   await rm(other, { recursive: true, force: true })
 })

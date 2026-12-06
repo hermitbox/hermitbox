@@ -36,6 +36,8 @@ export type DbPaths = {
   record: string
   /** The supervisor's control socket. */
   socket: string
+  /** Held by the one running supervisor for its whole life. */
+  lock: string
   /** The supervisor's output, for when it will not start. */
   log: string
 }
@@ -47,6 +49,7 @@ export function dbPaths(env = process.env): DbPaths {
     root,
     record: join(root, 'databases.json'),
     socket: join(paths.runtime, 'db.sock'),
+    lock: join(paths.runtime, 'db.lock'),
     log: join(paths.state, 'db.log'),
   }
 }

@@ -104,7 +104,18 @@ export class Supervisor {
 
   /** Holds every recorded database's port. */
   async start() {
-    for (const database of readRecord(this.#paths)) await this.#hold(database)
+    try {
+      for (const database of readRecord(this.#paths)) await this.#hold(database)
+    } catch (error) {
+      // A port another program took: let go of the ones already held, so a retry can bind them.
+      await Promise.all(
+        [...this.#held.values()].map(
+          (held) => new Promise((resolve) => held.listener.close(resolve)),
+        ),
+      )
+      this.#held.clear()
+      throw error
+    }
     setInterval(() => void this.#sweep(), SWEEP_MS).unref()
   }
 
