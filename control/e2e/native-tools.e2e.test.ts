@@ -201,6 +201,18 @@ test(
               expect(
                 (await fetch(access.url.replace(/\?.*$/, ''))).status,
               ).toBe(StatusCodes.FORBIDDEN)
+              // Discovery answers the same debugger URL however often it is asked.
+              const discovery = new URL(access.url)
+              discovery.pathname = `${discovery.pathname.replace(/\/$/, '')}/json/version`
+              const debuggers = await Promise.all(
+                [0, 1].map(async () => {
+                  const version = (await (await fetch(discovery)).json()) as {
+                    webSocketDebuggerUrl: string
+                  }
+                  return version.webSocketDebuggerUrl
+                }),
+              )
+              expect(debuggers[1]).toBe(debuggers[0])
             }
             await page.close()
           } finally {

@@ -131,7 +131,8 @@ async function main(){
     const light=policy.engine==='lightpanda'
     if(request.url.split('?')[0].replace(/\/$/,'')==='/json/version'){
       try{
-        const version=light?await startLightpanda().started:(await startChromium(),await (await fetch(`http://127.0.0.1:${cdp}/json/version`)).json())
+        // Fresh discovery each time: rewrite() changes the answer it is given.
+        const version=light?(await startLightpanda().started,await lightpandaVersion()):(await startChromium(),await (await fetch(`http://127.0.0.1:${cdp}/json/version`)).json())
         response.setHeader('content-type','application/json');response.end(JSON.stringify(rewrite(version,policy)))
       }catch{response.writeHead(HTTP_STATUS_BAD_GATEWAY);response.end()}
     }else if(light){
