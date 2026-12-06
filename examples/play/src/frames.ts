@@ -25,6 +25,8 @@ export type PlayFrame = {
   event: 'woke' | 'slept' | 'waking' | 'closed' | 'replaced' | 'error'
   ms?: number
   message?: string
+  /** How a wake came back: `resumed` with its memory, or `booted` from its files. */
+  tier?: string
 }
 
 /** Reads a page's frame, or `undefined` for anything the playground doesn't forward. */

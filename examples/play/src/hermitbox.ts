@@ -131,15 +131,14 @@ export class HermitboxApi {
     )
   }
 
+  /** Sleep or wake. A wake also says how it came back (`tier`: `resumed` with its memory, or
+   * `booted` from its files), which the console shows. */
   #verb(id: string, verb: 'sleep' | 'wake') {
-    return this.#timed(
-      async () =>
-        (
-          await this.#call<{ sandbox: SandboxView }>(
-            `/v1/sandboxes/${encodeURIComponent(id)}/${verb}`,
-            'POST',
-          )
-        ).sandbox,
+    return this.#timed(() =>
+      this.#call<{ sandbox: SandboxView; tier?: string }>(
+        `/v1/sandboxes/${encodeURIComponent(id)}/${verb}`,
+        'POST',
+      ),
     )
   }
 
