@@ -29,7 +29,7 @@ version by default; `--image <image>` selects an operator-built one.
 | --- | --- | --- | --- |
 | [`python-interpreter`](#python-interpreter) | CPython 3.12, prestarted IPython kernel, NumPy, pandas, Matplotlib, SciPy, scikit-learn, Requests, Pillow | `box.python()`, `hermitbox sandbox python` | [Code interpreters](../guides/code-interpreter.md) |
 | [`node-interpreter`](#node-interpreter) | Node.js 24, prestarted IJavascript kernel, Chart.js | `box.javascript()` | [Code interpreters](../guides/code-interpreter.md) |
-| [`browser`](#browser) | Headless Chromium shell and Lightpanda, `playwright-core`, loopback CDP proxy | `box.browser()`, `box.browser.screenshot()` | [Browser and desktop](../guides/browser-and-desktop.md) |
+| [`browser`](#browser) | Headless Chromium shell, Lightpanda and Kitesurf, `playwright-core`, loopback CDP proxy | `box.browser()`, `box.browser.screenshot()` | [Browser and desktop](../guides/browser-and-desktop.md) |
 | [`desktop`](#desktop) | Xvfb, JWM, x11vnc, noVNC, `xdotool`, `scrot`, editable note preview | `box.desktop()`, `box.previewUrl` | [Browser and desktop](../guides/browser-and-desktop.md) |
 | [`tools`](#tools) | OpenSSH (`sshd`), `rclone`, FUSE mount support | `box.ssh()`, `mounts` at creation, `box.mounts()` | [Browser and desktop](../guides/browser-and-desktop.md) |
 | [`sandbox-agent`](#sandbox-agent) | Rivet's `sandbox-agent` server on private port 3000 | Rivet runner / private port `agent` | [Rivet agent harness](../integrations/rivet-harness.md) |
@@ -66,7 +66,8 @@ Prepares a container template from `ghcr.io/hermitbox/hermitbox-browser:<version
 ports and Chromium's headless shell (`playwright-core`) running with Chromium's sandbox enabled.
 Sandboxes expose `box.browser.screenshot()` and expiring Chrome DevTools Protocol (CDP) URLs
 through `box.browser()`. The template also carries Lightpanda 1.0.7 (x86_64), which serves CDP
-without rendering pixels when the browser is opened with `engine: 'lightpanda'`; see
+without rendering pixels when the browser is opened with `engine: 'lightpanda'`, and Kitesurf
+2026.12.3 on workerd, an experimental engine that renders pages, with `engine: 'kitesurf'`; see
 [choose a browser engine](../guides/browser-and-desktop.md#choose-a-browser-engine).
 
 ```sh

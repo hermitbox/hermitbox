@@ -2,10 +2,11 @@
   "components": {
     "schemas": {
       "BrowserEngine": {
-        "description": "A browser engine the browser template can serve. Chromium is the default when a request\nnames none; Lightpanda serves CDP without rendering pixels.",
+        "description": "A browser engine the browser template can serve. Chromium is the default when a request\nnames none; Lightpanda serves CDP without rendering pixels; Kitesurf renders on workerd.",
         "enum": [
           "chromium",
-          "lightpanda"
+          "lightpanda",
+          "kitesurf"
         ],
         "type": "string"
       },
@@ -1860,7 +1861,8 @@
   "x-hermitbox-tools": {
     "browserEngines": [
       "chromium",
-      "lightpanda"
+      "lightpanda",
+      "kitesurf"
     ],
     "browserPort": 9223,
     "cdpPort": 9222,
@@ -1869,6 +1871,8 @@
     "forwardHeader": "x-hermitbox-target-port",
     "fuseFeature": "native-fuse-mounts",
     "kindEnv": "HERMITBOX_TOOL_TEMPLATE",
+    "kitesurfEnv": "HERMITBOX_KITESURF",
+    "kitesurfPort": 9224,
     "lightpandaEnv": "HERMITBOX_LIGHTPANDA",
     "mountsEnv": "HERMITBOX_BOOTSTRAP_MOUNTS",
     "sshForwardHeader": "x-hermitbox-ssh-session",

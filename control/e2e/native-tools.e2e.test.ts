@@ -83,7 +83,7 @@ test(
 interface CdpPage {
   goto(url: string): Promise<unknown>
   title(): Promise<string>
-  screenshot(): Promise<unknown>
+  screenshot(): Promise<Uint8Array>
   pdf(): Promise<unknown>
   close(): Promise<void>
 }
@@ -103,7 +103,11 @@ const ENGINE_SAMPLES = 30
 const ENGINE_PROGRAMS = {
   chromium: 'chrome-headless-shell',
   lightpanda: '/opt/hermitbox/lightpanda/lightpanda',
+  kitesurf: '/opt/hermitbox/kitesurf/workerd',
 } as const
+const ENGINES = ['chromium', 'lightpanda', 'kitesurf'] as const
+/** Pages each sample loads before its memory after pages is read. */
+const ENGINE_PAGES = 5
 // Proportional set size of an engine's processes, in KiB: shared pages split between them.
 const ENGINE_MEMORY = `
 import glob, json, sys
@@ -127,7 +131,7 @@ async function engineMemory(box: Sandbox, program: string) {
   return JSON.parse(result.stdout) as { kib: number; processes: number }
 }
 test(
-  'the browser serves the engine asked for, refuses Lightpanda pixels, and measures both',
+  'the browser serves the engine asked for, refuses what each cannot give, and measures them',
   async () => {
     expect(ready).toBe(true)
     const c = await agentDeployment('container', { publicToolOrigin: true })
@@ -142,10 +146,11 @@ test(
       if (!plan) throw new Error('Missing browser plan')
       await c.sdk.template(plan)
       for (let i = 0; i < ENGINE_SAMPLES; i++)
-        // Alternate which engine goes first, so neither always follows the other's teardown.
-        for (const engine of i % 2 === 0
-          ? (['chromium', 'lightpanda'] as const)
-          : (['lightpanda', 'chromium'] as const)) {
+        // Rotate which engine goes first, so none always follows another's teardown.
+        for (const engine of [
+          ...ENGINES.slice(i % ENGINES.length),
+          ...ENGINES.slice(0, i % ENGINES.length),
+        ]) {
           const started = performance.now()
           box = await c.sdk.sandbox({
             template: 'browser',
@@ -172,6 +177,9 @@ test(
           expect(access.engine).toBe(engine)
           const browser = await cdpClient.connectOverCDP(access.url)
           try {
+            const idle = await engineMemory(box, ENGINE_PROGRAMS[engine])
+            expect(idle.processes).toBeGreaterThan(0)
+            record(`browser_${engine}_memory_idle_kib`, idle.kib)
             const context =
               browser.contexts()[0] ?? (await browser.newContext())
             const page = await context.newPage()
@@ -180,40 +188,25 @@ test(
             const loaded = performance.now()
             record(`browser_${engine}_create_to_first_page`, loaded - started)
             record(`browser_${engine}_open_to_first_page`, loaded - opened)
+            if (engine !== 'lightpanda') {
+              png(await page.screenshot())
+              record(
+                `browser_${engine}_create_to_png`,
+                performance.now() - started,
+              )
+            }
             const memory = await engineMemory(box, ENGINE_PROGRAMS[engine])
-            expect(memory.processes).toBeGreaterThan(0)
             record(`browser_${engine}_memory_one_page_kib`, memory.kib)
             record(`browser_${engine}_processes`, memory.processes)
-            if (engine === 'lightpanda' && i < 2) {
-              // Engines start on first use: this box never launched Chromium.
-              expect(
-                (await engineMemory(box, ENGINE_PROGRAMS.chromium)).processes,
-              ).toBe(0)
-              for (const pixels of [() => page.screenshot(), () => page.pdf()])
-                await expect(pixels()).rejects.toThrow(
-                  'lightpanda browser engine renders no pixels',
-                )
-              await expect(
-                box.browser.screenshot('http://127.0.0.1:3000/', {
-                  engine: 'lightpanda',
-                }),
-              ).rejects.toThrow('renders no pixels')
-              expect(
-                (await fetch(access.url.replace(/\?.*$/, ''))).status,
-              ).toBe(StatusCodes.FORBIDDEN)
-              // Discovery answers the same debugger URL however often it is asked.
-              const discovery = new URL(access.url)
-              discovery.pathname = `${discovery.pathname.replace(/\/$/, '')}/json/version`
-              const debuggers = await Promise.all(
-                [0, 1].map(async () => {
-                  const version = (await (await fetch(discovery)).json()) as {
-                    webSocketDebuggerUrl: string
-                  }
-                  return version.webSocketDebuggerUrl
-                }),
-              )
-              expect(debuggers[1]).toBe(debuggers[0])
+            for (let n = 1; n < ENGINE_PAGES; n++) {
+              await page.goto(`http://127.0.0.1:3000/?page=${n}`)
+              expect(await page.title()).toBe('engine page')
             }
+            record(
+              `browser_${engine}_memory_after_pages_kib`,
+              (await engineMemory(box, ENGINE_PROGRAMS[engine])).kib,
+            )
+            if (i < ENGINES.length) await refusals(box, engine, access, page)
             await page.close()
           } finally {
             await browser.close()
@@ -224,12 +217,15 @@ test(
       const summary = Object.fromEntries(
         Object.entries(samples).map(([name, values]) => {
           const sorted = [...values].sort((a, b) => a - b)
+          const rank = (share: number) =>
+            sorted[Math.ceil(values.length * share) - 1]
           return [
             name,
             {
               n: values.length,
-              p50: sorted[Math.ceil(values.length * 0.5) - 1],
-              p90: sorted[Math.ceil(values.length * 0.9) - 1],
+              p50: rank(0.5),
+              p90: rank(0.9),
+              p95: rank(0.95),
             },
           ]
         }),
@@ -242,8 +238,7 @@ test(
             samples,
             summary,
             resources: { units: 4 },
-            scope:
-              "create on a warm template through the first page loaded over CDP through the edge, local page server startup included; open is box.browser() through that page; memory is the engine processes' PSS with that page open",
+            scope: `create on a warm template through the first page loaded over CDP through the edge, local page server startup included, and through its PNG; open is box.browser() through that page; memory is the engine processes' PSS once connected (idle), with that page open, and after ${ENGINE_PAGES} pages`,
           },
           null,
           2,
@@ -257,8 +252,60 @@ test(
       await c.close()
     }
   },
-  30 * MINUTE_MS,
+  45 * MINUTE_MS,
 )
+/** What an engine refuses, by name, and that a box that chose another never ran Chromium. */
+async function refusals(
+  box: Sandbox,
+  engine: (typeof ENGINES)[number],
+  access: { url: string },
+  page: CdpPage,
+) {
+  expect((await fetch(access.url.replace(/\?.*$/, ''))).status).toBe(
+    StatusCodes.FORBIDDEN,
+  )
+  // Discovery answers the same debugger URL however often it is asked.
+  const discovery = new URL(access.url)
+  discovery.pathname = `${discovery.pathname.replace(/\/$/, '')}/json/version`
+  const debuggers = await Promise.all(
+    [0, 1].map(async () => {
+      const version = (await (await fetch(discovery)).json()) as {
+        webSocketDebuggerUrl: string
+      }
+      return version.webSocketDebuggerUrl
+    }),
+  )
+  expect(debuggers[1]).toBe(debuggers[0])
+  if (engine === 'chromium') return
+  // Engines start on first use: this box never launched Chromium.
+  expect((await engineMemory(box, ENGINE_PROGRAMS.chromium)).processes).toBe(0)
+  if (engine === 'lightpanda') {
+    for (const pixels of [() => page.screenshot(), () => page.pdf()])
+      await expect(pixels()).rejects.toThrow(
+        'lightpanda browser engine renders no pixels',
+      )
+    await expect(
+      box.browser.screenshot('http://127.0.0.1:3000/', {
+        engine: 'lightpanda',
+      }),
+    ).rejects.toThrow('renders no pixels')
+    return
+  }
+  png(
+    await box.browser.screenshot('http://127.0.0.1:3000/', {
+      engine: 'kitesurf',
+    }),
+  )
+  // A screenshot over CDP, and a screencast refused by name.
+  await command([
+    'node',
+    'templates/browser/cdp-check.cjs',
+    access.url,
+    'kitesurf',
+    'http://127.0.0.1:3000/',
+    'engine page',
+  ])
+}
 async function command(
   argv: string[],
   env?: Record<string, string | undefined>,

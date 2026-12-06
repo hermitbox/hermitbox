@@ -272,7 +272,7 @@ export function mcpServer(client: Hermitbox) {
     'sandbox_browser',
     {
       description:
-        'Open the sandbox headless browser and return its expiring CDP URL and engine. Chromium is the default; lightpanda serves CDP without rendering pixels',
+        'Open the sandbox headless browser and return its expiring CDP URL and engine. Chromium is the default; lightpanda serves CDP without rendering pixels; kitesurf renders on workerd without a screencast',
       inputSchema: {
         id,
         engine: z.enum(TOOL_DEFAULTS.browserEngines).optional(),

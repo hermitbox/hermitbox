@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 /** Official Playwright owns Chromium and CDP; http-proxy owns HTTP/WebSocket forwarding.
  * The adapter adds a short-lived capability and rewrites discovery through the exposed prefix.
- * Each engine starts on its first use, so a sandbox that only drives one never runs the other.
- * A capability that names Lightpanda reaches its CDP server, on a private Unix socket;
- * Lightpanda renders no pixels, so its relay refuses the CDP methods that return them, naming
- * the engine. `browser.sock`, in the same private directory, starts Chromium for screenshot.cjs.
- * It is not a CDP implementation: both engines answer CDP themselves. */
+ * Each engine starts on its first use, so a sandbox that drives one never runs the others.
+ * A capability that names Lightpanda or Kitesurf reaches that engine's own CDP server, which the
+ * adapter starts: Lightpanda on a private Unix socket, Kitesurf's workerd on a loopback port.
+ * Their relay answers the CDP methods an engine can't serve with an error naming it: Lightpanda
+ * renders no pixels, Kitesurf has no screencast or readable PDF. `browser.sock`, in the same private directory,
+ * starts Chromium or Kitesurf for screenshot.cjs. It is not a CDP implementation: every engine
+ * answers CDP itself. */
 const { chromium } = require('playwright-core')
 const http = require('node:http')
 const {HTTP_STATUS_BAD_GATEWAY,HTTP_STATUS_FORBIDDEN,HTTP_STATUS_NOT_FOUND,HTTP_STATUS_NO_CONTENT}=require('node:http2').constants
@@ -19,13 +21,36 @@ const sandboxed=require('./sandbox.cjs')
 const root=process.env.HERMITBOX_TOOL_DIRECTORY
 const cdp=Number(process.env.HERMITBOX_CDP_PORT)
 const publicPort=Number(process.env.HERMITBOX_BROWSER_PORT)
-const lightpandaPath=process.env.HERMITBOX_LIGHTPANDA
+const kitesurfPort=Number(process.env.HERMITBOX_KITESURF_PORT)
 const lightpandaSocket=join(root,'lightpanda.sock')
 const controlSocket=join(root,'browser.sock')
 // JSON-RPC 2.0 reserves -32000 to -32099 for server errors; Chromium answers CDP refusals so.
 const CDP_SERVER_ERROR=-32000
-const PIXEL_METHODS=new Set(['Page.captureScreenshot','Page.printToPDF','Page.startScreencast','HeadlessExperimental.beginFrame'])
-const LIGHTPANDA_READY_MS=10_000
+const ENGINE_READY_MS=30_000
+/** The engines this adapter starts itself: how, where their CDP answers, and what they refuse. */
+const ENGINES={
+  lightpanda:{
+    argv:[process.env.HERMITBOX_LIGHTPANDA,'serve','--unix-socket',lightpandaSocket,'--log-level','warn'],
+    env:{LIGHTPANDA_DISABLE_TELEMETRY:'true',LIGHTPANDA_DISABLE_CORE_DUMP:'1'},
+    request:{socketPath:lightpandaSocket},
+    target:{socketPath:lightpandaSocket},
+    socket:(path)=>`ws+unix://${lightpandaSocket}:${path}`,
+    refused:new Set(['Page.captureScreenshot','Page.printToPDF','Page.startScreencast','HeadlessExperimental.beginFrame']),
+    reason:'renders no pixels',
+    use:'the chromium or kitesurf engine',
+  },
+  kitesurf:{
+    // Upstream's entrypoint, with its defaults from env.sh, on loopback instead of every address.
+    argv:['/bin/sh','-c','. /opt/kitesurf/env.sh && exec "$0" serve --experimental --socket-addr "http=127.0.0.1:$1" /opt/kitesurf/config.capnp',process.env.HERMITBOX_KITESURF,String(kitesurfPort)],
+    env:{},
+    request:{host:'127.0.0.1',port:kitesurfPort},
+    target:`http://127.0.0.1:${kitesurfPort}`,
+    socket:(path)=>`ws://127.0.0.1:${kitesurfPort}${path}`,
+    refused:new Set(['Page.startScreencast','Page.printToPDF']),
+    reason:'has no screencast and returns no PDF a CDP client can read',
+    use:'the chromium engine',
+  },
+}
 function access(request){
   try{
     const url=new URL(request.url,'http://localhost'),token=url.searchParams.get('token')??''
@@ -37,9 +62,9 @@ function access(request){
     return policy
   }catch{return}
 }
-function lightpandaVersion(){
+function engineVersion(name){
   return new Promise((resolve,reject)=>{
-    const request=http.get({socketPath:lightpandaSocket,path:'/json/version'},(response)=>{
+    const request=http.get({...ENGINES[name].request,path:'/json/version'},(response)=>{
       let body='';response.setEncoding('utf8')
       response.on('data',(chunk)=>{body+=chunk})
       response.on('end',()=>{try{resolve(JSON.parse(body))}catch(error){reject(error)}})
@@ -47,42 +72,42 @@ function lightpandaVersion(){
     request.on('error',reject)
   })
 }
-let lightpanda
-/** Starts Lightpanda once, on a socket only this sandbox's user reaches, without telemetry. */
-function startLightpanda(){
-  if(lightpanda)return lightpanda
-  const child=spawn(lightpandaPath,['serve','--unix-socket',lightpandaSocket,'--log-level','warn'],{
-    env:{...process.env,LIGHTPANDA_DISABLE_TELEMETRY:'true',LIGHTPANDA_DISABLE_CORE_DUMP:'1'},
-    stdio:['ignore','inherit','inherit'],
-  })
+const running={}
+/** Starts an engine once, reachable only inside this sandbox, and waits until its CDP answers. */
+function startEngine(name){
+  if(running[name])return running[name]
+  const [command,...args]=ENGINES[name].argv
+  const child=spawn(command,args,{env:{...process.env,...ENGINES[name].env},stdio:['ignore','inherit','inherit']})
   const started=(async()=>{
-    const deadline=Date.now()+LIGHTPANDA_READY_MS
+    const deadline=Date.now()+ENGINE_READY_MS
     for(;;){
-      if(child.exitCode!==null)throw new Error('Lightpanda exited')
-      try{return await lightpandaVersion()}catch{}
-      if(Date.now()>deadline)throw new Error('Lightpanda did not start')
+      if(child.exitCode!==null)throw new Error(`${name} exited`)
+      try{return await engineVersion(name)}catch{}
+      if(Date.now()>deadline)throw new Error(`${name} did not start`)
       await new Promise((resolve)=>setTimeout(resolve,50))
     }
   })()
-  lightpanda={child,started}
-  child.on('exit',()=>{if(lightpanda?.child===child)lightpanda=undefined})
-  started.catch(()=>{child.kill();if(lightpanda?.child===child)lightpanda=undefined})
-  return lightpanda
+  const engine={child,started}
+  running[name]=engine
+  child.on('exit',()=>{if(running[name]===engine)delete running[name]})
+  started.catch(()=>{child.kill();if(running[name]===engine)delete running[name]})
+  return engine
 }
-function refusal(message){
-  return {code:CDP_SERVER_ERROR,message:`The lightpanda browser engine renders no pixels, so ${message} is refused; open the browser with the chromium engine`}
+function refusal(name,method){
+  const engine=ENGINES[name]
+  return {code:CDP_SERVER_ERROR,message:`The ${name} browser engine ${engine.reason}, so ${method} is refused; open the browser with ${engine.use}`}
 }
-/** Relays one CDP connection to Lightpanda, answering pixel methods itself. */
-function relayLightpanda(client,path){
-  const upstream=new WebSocket(`ws+unix://${lightpandaSocket}:${path}`,{perMessageDeflate:false,maxPayload:0})
+/** Relays one CDP connection to an engine, answering the methods it refuses itself. */
+function relay(name,client,path){
+  const upstream=new WebSocket(ENGINES[name].socket(path),{perMessageDeflate:false,maxPayload:0})
   const pending=[]
   upstream.on('open',()=>{for(const message of pending.splice(0))upstream.send(message)})
   client.on('message',(data,binary)=>{
     if(!binary){
       let message
       try{message=JSON.parse(data.toString('utf8'))}catch{}
-      if(message&&PIXEL_METHODS.has(message.method)){
-        const answer={id:message.id,error:refusal(message.method)}
+      if(message&&ENGINES[name].refused.has(message.method)){
+        const answer={id:message.id,error:refusal(name,message.method)}
         if(message.sessionId!==undefined)answer.sessionId=message.sessionId
         client.send(JSON.stringify(answer))
         return
@@ -128,32 +153,40 @@ async function main(){
     const policy=access(request)
     if(!policy){response.writeHead(HTTP_STATUS_FORBIDDEN);response.end();return}
     response.setHeader('cache-control','no-store')
-    const light=policy.engine==='lightpanda'
+    const name=Object.hasOwn(ENGINES,policy.engine)?policy.engine:undefined
     if(request.url.split('?')[0].replace(/\/$/,'')==='/json/version'){
       try{
-        const version=light?(await startLightpanda().started,await lightpandaVersion()):(await startChromium(),await (await fetch(`http://127.0.0.1:${cdp}/json/version`)).json())
+        // Fresh discovery each time, rewritten as a copy.
+        const version=name?(await startEngine(name).started,await engineVersion(name)):(await startChromium(),await (await fetch(`http://127.0.0.1:${cdp}/json/version`)).json())
         response.setHeader('content-type','application/json');response.end(JSON.stringify(rewrite(version,policy)))
       }catch{response.writeHead(HTTP_STATUS_BAD_GATEWAY);response.end()}
-    }else if(light){
-      try{await startLightpanda().started}catch{response.writeHead(HTTP_STATUS_BAD_GATEWAY);response.end();return}
-      proxy.web(request,response,{target:{socketPath:lightpandaSocket}})
+    }else if(name){
+      try{await startEngine(name).started}catch{response.writeHead(HTTP_STATUS_BAD_GATEWAY);response.end();return}
+      proxy.web(request,response,{target:ENGINES[name].target})
     }else{await startChromium();proxy.web(request,response)}
   })
   server.on('upgrade',async(request,socket,head)=>{
     const policy=access(request)
     if(!policy){socket.destroy();return}
-    if(policy.engine!=='lightpanda'){await startChromium();proxy.ws(request,socket,head);return}
-    try{await startLightpanda().started}catch{socket.destroy();return}
+    const name=Object.hasOwn(ENGINES,policy.engine)?policy.engine:undefined
+    if(!name){await startChromium();proxy.ws(request,socket,head);return}
+    try{await startEngine(name).started}catch{socket.destroy();return}
     const path=request.url
-    sockets.handleUpgrade(request,socket,head,(client)=>relayLightpanda(client,path))
+    sockets.handleUpgrade(request,socket,head,(client)=>relay(name,client,path))
   })
   server.listen(publicPort,'127.0.0.1')
+  // screenshot.cjs asks for the engine it drives: POST /chromium or POST /kitesurf.
   const control=http.createServer(async(request,response)=>{
-    if(request.method!=='POST'||request.url!=='/chromium'){response.writeHead(HTTP_STATUS_NOT_FOUND);response.end();return}
-    await startChromium();response.writeHead(HTTP_STATUS_NO_CONTENT);response.end()
+    if(request.method!=='POST'||!['/chromium','/kitesurf'].includes(request.url)){response.writeHead(HTTP_STATUS_NOT_FOUND);response.end();return}
+    try{
+      if(request.url==='/chromium')await startChromium()
+      else await startEngine('kitesurf').started
+      response.writeHead(HTTP_STATUS_NO_CONTENT)
+    }catch{response.writeHead(HTTP_STATUS_BAD_GATEWAY)}
+    response.end()
   })
   control.listen(controlSocket)
-  const stop=async()=>{stopping=true;server.close();control.close();proxy.close();lightpanda?.child.kill();await (await chromiumStarted)?.close();process.exit(0)}
+  const stop=async()=>{stopping=true;server.close();control.close();proxy.close();for(const engine of Object.values(running))engine.child.kill();await (await chromiumStarted)?.close();process.exit(0)}
   process.on('SIGTERM',stop);process.on('SIGINT',stop)
 }
 main().catch(()=>{console.error('The browser adapter failed to start');process.exit(1)})

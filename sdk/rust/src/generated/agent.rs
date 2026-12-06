@@ -35,6 +35,8 @@ pub enum BrowserEngine {
     Chromium,
     #[serde(rename = "lightpanda")]
     Lightpanda,
+    #[serde(rename = "kitesurf")]
+    Kitesurf,
 }
 
 impl BrowserEngine {
@@ -43,6 +45,7 @@ impl BrowserEngine {
         match self {
             Self::Chromium => "chromium",
             Self::Lightpanda => "lightpanda",
+            Self::Kitesurf => "kitesurf",
         }
     }
 }

@@ -31,13 +31,13 @@ pub(super) fn catalog() -> Value {
         (
             "screenshot",
             "Capture desktop or browser PNG",
-            json!({"url":text,"engine":{"enum":["chromium","lightpanda"],"description":"lightpanda renders no pixels, so it is refused"}}),
+            json!({"url":text,"engine":{"enum":["chromium","lightpanda","kitesurf"],"description":"lightpanda renders no pixels, so it is refused"}}),
             vec![],
         ),
         (
             "browser",
-            "Open the headless browser and return its expiring CDP URL; engine lightpanda serves CDP without rendering pixels",
-            json!({"engine":{"enum":["chromium","lightpanda"]}}),
+            "Open the headless browser and return its expiring CDP URL; engine lightpanda serves CDP without rendering pixels, and kitesurf renders on workerd without a screencast",
+            json!({"engine":{"enum":["chromium","lightpanda","kitesurf"]}}),
             vec![],
         ),
         (

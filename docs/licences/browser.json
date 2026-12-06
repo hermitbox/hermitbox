@@ -1,5 +1,5 @@
 {
   "measurement": "browser licences",
   "commit": "recorded in 3c1c6d2; measurement revision not recorded",
-  "result": "Inventory/review of 6 npm entries (ws 8.23.1, MIT, added for the Lightpanda relay) and the Lightpanda 1.0.7 binary (AGPL-3.0, upstream release, unmodified, SHA-256 955491863b0eec8c92a2093697205d331a8944174965ba3f772c67492e3a4d16, with its licence and source directions in the image); complete notices are retained with the corresponding build inputs and distribution."
+  "result": "Inventory/review of 6 npm entries (ws 8.23.1, MIT, added for the Lightpanda relay) and the Lightpanda 1.0.7 binary (AGPL-3.0, upstream release, unmodified, SHA-256 955491863b0eec8c92a2093697205d331a8944174965ba3f772c67492e3a4d16, with its licence and source directions in the image), and Kitesurf 2026.12.3 (Apache-2.0 with MPL-2.0 Stylo and the notices its NOTICE lists; upstream image files unmodified, linux/amd64 manifest sha256:c864071c8b3defb76599a0c4018450aaf23e60a334453ccd941d081e52350636, with its LICENSE, NOTICE and source directions in the image); complete notices are retained with the corresponding build inputs and distribution."
 }
