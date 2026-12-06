@@ -36,5 +36,16 @@ export const limits = {
   perAddressWindowMs: HOUR,
   /** Model calls the whole demo makes in `stepWindowMs`. */
   stepsPerDay: 300,
+  /**
+   * Tokens, in and out, the whole demo spends in `stepWindowMs`; an answer
+   * starts only while some are left, and stops taking steps once it has
+   * spent `tokensPerTurn`.
+   */
+  tokensPerDay: 2_000_000,
+  tokensPerTurn: 40_000,
+  /** The most tokens one model call may write. */
+  outputTokens: 1024,
+  /** The conversation the model is given back, as JSON; older turns are dropped. */
+  historyBytes: 48 * 1024,
   stepWindowMs: DAY,
 } as const

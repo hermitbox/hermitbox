@@ -103,14 +103,19 @@ async fn open_browser(
     Extension(claims): Extension<Claims>,
     body: axum::body::Bytes,
 ) -> Result<Json<ToolAccess>, Failure> {
-    // The body is optional: an earlier client opens the browser with none.
-    let body = if body.is_empty() {
-        BrowserOpen::default()
-    } else {
-        serde_json::from_slice(&body)
-            .map_err(|_| super::state::failure("invalid_request", "Invalid browser request"))?
-    };
-    Ok(Json(browser::open(&agent, &claims, body).await?))
+    Ok(Json(
+        browser::open(&agent, &claims, browser_open(&body)?).await?,
+    ))
+}
+/// An open request's options. The body is optional: an earlier client opens the browser with none,
+/// or with JSON `null`, and both mean the defaults.
+fn browser_open(body: &[u8]) -> Result<BrowserOpen, Failure> {
+    if body.is_empty() {
+        return Ok(BrowserOpen::default());
+    }
+    serde_json::from_slice::<Option<BrowserOpen>>(body)
+        .map(Option::unwrap_or_default)
+        .map_err(|_| super::state::failure("invalid_request", "Invalid browser request"))
 }
 async fn browser_shot(
     State(agent): State<Arc<Agent>>,
@@ -218,4 +223,17 @@ pub(crate) async fn mcp(
     } else {
         serde_json::json!({"content":[{"type":"text","text":"Completed"}],"isError":false})
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::browser_open;
+
+    #[test]
+    fn a_browser_opens_with_no_body_or_null_and_refuses_unknown_fields() {
+        assert!(browser_open(b"").is_ok());
+        assert!(browser_open(b"null").is_ok());
+        assert!(browser_open(b"{}").is_ok());
+        assert!(browser_open(b"{\"nope\":1}").is_err());
+    }
 }
