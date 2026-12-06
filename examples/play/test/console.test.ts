@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
-/** What the console reports about a sandbox, and the tiers a visitor may name. */
+/** What the console reports about a sandbox, the tiers a visitor may name, and the command. */
 
 import { expect, describe as group, test } from 'bun:test'
+import { SDK_DEFAULTS } from '../../../sdk/typescript/src/generated/defaults.ts'
+import { COMMAND, entrypoint, OSC_VERB } from '../src/command.ts'
 import type { SandboxView } from '../src/hermitbox.ts'
 import { describe, readIsolation } from '../src/session.ts'
 
@@ -41,5 +43,26 @@ group('isolation names', () => {
     expect(() => readIsolation('docker')).toThrow(
       'No isolation tier called docker',
     )
+  })
+})
+
+group('the hermitbox command', () => {
+  test('prints its arguments in the escape the page listens for', async () => {
+    const run = Bun.spawn(
+      ['sh', '-c', COMMAND, 'hermitbox', 'fork', '--isolation', 'gvisor'],
+      {
+        stdout: 'pipe',
+      },
+    )
+    const printed = await new Response(run.stdout).text()
+    expect(await run.exited).toBe(0)
+    expect(printed).toBe(`\x1b]${OSC_VERB};fork --isolation gvisor\x07`)
+  })
+
+  test('is installed before the SDK keep-alive, which runs unchanged', () => {
+    const [shell, flag, script] = entrypoint()
+    expect([shell, flag]).toEqual([...SDK_DEFAULTS.entrypoint.slice(0, 2)])
+    expect(script?.endsWith(`; ${SDK_DEFAULTS.entrypoint[2]}`)).toBe(true)
+    expect(script).toContain('/usr/local/bin/hermitbox')
   })
 })
