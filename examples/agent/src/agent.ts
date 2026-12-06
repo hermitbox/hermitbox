@@ -270,7 +270,7 @@ export class LinuxAgent extends Agent<AgentEnv> {
         message: `The model call failed: ${String(error)}`,
       })
     } finally {
-      await gate.refund(limits.stepsPerTurn - steps, Date.now())
+      await gate.refund(reserved.id, limits.stepsPerTurn - steps)
       this.#emit({ t: 'done', turnsLeft: limits.turns - turns - 1 })
       if (this.#linux?.state === 'awake') this.#used()
     }

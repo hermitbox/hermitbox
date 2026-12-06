@@ -11,6 +11,9 @@ import { HOUR_MS } from '../../../control/src/durations.ts'
 import { limits } from './limits.ts'
 
 export type Admission = { ok: true } | { ok: false; reason: string }
+export type Reservation =
+  | { ok: true; id: number }
+  | { ok: false; reason: string }
 
 async function digest(text: string): Promise<string> {
   const bytes = await crypto.subtle.digest(
@@ -83,7 +86,7 @@ export class Gate extends DurableObject<object> {
   }
 
   /** Reserves `n` model calls for one answer, or says why not. */
-  reserve(n: number, now: number): Admission {
+  reserve(n: number, now: number): Reservation {
     const sql = this.ctx.storage.sql
     sql.exec('DELETE FROM steps WHERE at < ?', now - limits.stepWindowMs)
     const used = sql.exec('SELECT coalesce(sum(n), 0) AS n FROM steps').one()
@@ -95,13 +98,22 @@ export class Gate extends DurableObject<object> {
           'The demo has used all the model calls it makes in a day. Try again tomorrow.',
       }
     }
-    sql.exec('INSERT INTO steps VALUES (?, ?)', now, n)
-    return { ok: true }
+    const id = sql
+      .exec('INSERT INTO steps VALUES (?, ?) RETURNING rowid AS id', now, n)
+      .one().id as number
+    return { ok: true, id }
   }
 
-  /** Gives back what an answer reserved and didn't use. */
-  refund(n: number, now: number): void {
-    if (n > 0)
-      this.ctx.storage.sql.exec('INSERT INTO steps VALUES (?, ?)', now, -n)
+  /**
+   * Gives back what reservation `id` didn't use, from its own row, so the
+   * refund leaves the window when the reservation does.
+   */
+  refund(id: number, unused: number): void {
+    if (unused > 0)
+      this.ctx.storage.sql.exec(
+        'UPDATE steps SET n = max(0, n - ?) WHERE rowid = ?',
+        unused,
+        id,
+      )
   }
 }
