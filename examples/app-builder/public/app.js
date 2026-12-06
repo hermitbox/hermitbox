@@ -168,7 +168,19 @@ function setState(text, cls) {
 }
 function preview(project, reload) {
   const pane = $('preview-pane')
-  if (!project?.previewUrl || !project.versions.length) return
+  // An app with nothing built yet shows nothing, never the app that was open before it.
+  if (!project?.previewUrl || !project.versions.length) {
+    $('preview-title').replaceChildren(
+      span('1:preview', 'hi'),
+      ' waiting for the first build',
+    )
+    const empty = document.createElement('div')
+    empty.id = 'preview-pane'
+    empty.className = 'preview-empty'
+    empty.textContent = 'nothing built yet'
+    pane.replaceWith(empty)
+    return
+  }
   $('preview-title').replaceChildren(
     span('1:preview', 'hi'),
     ` ${short(project.sandbox)} `,
@@ -195,6 +207,14 @@ function follow(project) {
   state.events?.close()
   const events = new EventSource(`/api/projects/${project.id}/events`)
   state.events = events
+  const refresh = () =>
+    call(`/api/projects/${project.id}`).then((fresh) => {
+      // Another app may have been opened while this was on its way.
+      if (state.events !== events) return
+      state.project = fresh
+      showStatus()
+      preview(fresh, true)
+    })
   events.onmessage = (message) => {
     const e = JSON.parse(message.data)
     if (e.type === 'metrics') {
@@ -202,10 +222,13 @@ function follow(project) {
       showStatus()
       return
     }
-    // What happened before this page was following is not printed again, but whether the app
-    // is building still counts.
-    if (e.type === 'turn' && e.replay) state.building = e.running
-    if (e.replay) return
+    // What happened before this page was following is not printed again, but what it changed
+    // (whether the app is building, its versions) still counts.
+    if (e.replay) {
+      if (e.type === 'turn') state.building = e.running
+      if (e.type === 'version') refresh()
+      return
+    }
     if (e.type === 'turn') {
       state.building = e.running
       setState(e.running ? 'building' : 'running', e.running ? 'warn' : 'ok')
@@ -217,13 +240,7 @@ function follow(project) {
     if (e.type === 'step') step(e.step)
     if (e.type === 'version') {
       ok(`Snapshot v${e.version.n} saved`, e.ms)
-      call(`/api/projects/${project.id}`).then((fresh) => {
-        // Another app may have been opened while this was on its way.
-        if (state.events !== events) return
-        state.project = fresh
-        showStatus()
-        preview(fresh, true)
-      })
+      refresh()
     }
     if (e.type === 'error') fail(e.message)
   }
