@@ -10,7 +10,49 @@
  * round trip, not four.
  *
  * Startup and authentication never cross: the bridge answers them itself.
+ *
+ * The bridge's token rides in `Sec-WebSocket-Protocol`, never in the URL, so
+ * no log of a request's address keeps it: the shape Hermitbox's agent
+ * sockets use (sdk/typescript/src/agent.ts), `hermitbox` and then
+ * `hermitbox-token.<token>`, with the server answering `hermitbox`.
  */
+
+/** The subprotocol a database answers a bridge with. */
+export const PROTOCOL = 'hermitbox'
+const TOKEN_PROTOCOL = 'hermitbox-token.'
+
+/** The subprotocols a bridge offers: the protocol, then its token. */
+export function protocolsFor(token: string): string[] {
+  return [PROTOCOL, `${TOKEN_PROTOCOL}${token}`]
+}
+
+/**
+ * The token a bridge's request carries, or why it is refused. A token in the
+ * query string is refused outright, so nobody comes to rely on a form that
+ * puts the secret in logs.
+ */
+export function tokenOf(
+  request: Request,
+): { ok: true; token: string } | { ok: false; reason: string } {
+  if (new URL(request.url).searchParams.has('token'))
+    return {
+      ok: false,
+      reason:
+        'A token goes in Sec-WebSocket-Protocol, never in the address: run bridge.ts as \\conninfo shows.',
+    }
+  const offered = (request.headers.get('Sec-WebSocket-Protocol') ?? '')
+    .split(',')
+    .map((part) => part.trim())
+  const token = offered
+    .find((part) => part.startsWith(TOKEN_PROTOCOL))
+    ?.slice(TOKEN_PROTOCOL.length)
+  if (!offered.includes(PROTOCOL) || !token)
+    return {
+      ok: false,
+      reason: `A bridge offers the ${PROTOCOL} subprotocol and its token.`,
+    }
+  return { ok: true, token }
+}
 
 /** Frontend message types, from Postgres's protocol documentation (Message Formats). */
 export const FRONTEND = {

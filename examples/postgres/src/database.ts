@@ -22,7 +22,7 @@ import { INITIAL_MEMORY, limits } from './limits.ts'
 import { PagesFs, type Store } from './pages.ts'
 import { untar } from './tar.ts'
 import { asWorker, installCompiled } from './wasm.ts'
-import { answer } from './wire.ts'
+import { answer, PROTOCOL, tokenOf } from './wire.ts'
 
 installCompiled(COMPILED)
 
@@ -383,9 +383,11 @@ export class Database extends DurableObject<object> {
       return new Response('A bridge connects with a WebSocket.', {
         status: 426,
       })
-    const given = new URL(request.url).searchParams.get('token') ?? ''
+    const given = tokenOf(request)
     const secret = this.#secret(false)
-    const offered = new TextEncoder().encode(given.split('.')[1] ?? '')
+    const offered = new TextEncoder().encode(
+      given.ok ? (given.token.split('.')[1] ?? '') : '',
+    )
     const kept = new TextEncoder().encode(secret ?? '')
     if (
       !secret ||
@@ -397,7 +399,11 @@ export class Database extends DurableObject<object> {
       })
     const pair = new WebSocketPair()
     this.ctx.acceptWebSocket(pair[1])
-    return new Response(null, { status: 101, webSocket: pair[0] })
+    return new Response(null, {
+      status: 101,
+      webSocket: pair[0],
+      headers: { 'Sec-WebSocket-Protocol': PROTOCOL },
+    })
   }
 
   /** One frame of a bridge's messages, answered in turn with every statement. */

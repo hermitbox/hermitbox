@@ -4,9 +4,11 @@
  * Postgres client there reaches a demo database as
  * `postgres://postgres@localhost:5432/postgres`.
  *
- *   bun bridge.ts 'wss://…/api/wire?token=…' [port]
+ *   HERMITBOX_PG_TOKEN='…' bun bridge.ts 'wss://…/api/wire' [port]
  *
- * The console's `\conninfo` prints the address. The bridge listens on
+ * The console's `\conninfo` prints both. The token goes to the database in
+ * Sec-WebSocket-Protocol, never in the address (`src/wire.ts`), and comes
+ * from the environment so it stays out of `ps`. The bridge listens on
  * 127.0.0.1 only and answers startup and authentication itself (pg-gateway,
  * trust: nothing outside the sandbox can reach it). Every message after that
  * goes to the database over one WebSocket per client connection, held until
@@ -17,15 +19,15 @@
  */
 import { createServer, type Socket } from 'node:net'
 import { fromNodeSocket } from 'pg-gateway/node'
-import { concat, FRONTEND, SENDS_AT } from './src/wire.ts'
+import { concat, FRONTEND, protocolsFor, SENDS_AT } from './src/wire.ts'
 
 /** The Postgres version a client is told; the database itself is PGlite 0.3.15's. */
 const SERVER_VERSION = '17.5'
 const DEFAULT_PORT = 5432
 
 /** One client's WebSocket: frames out, answers back, in order. */
-function channel(url: string) {
-  const ws = new WebSocket(url)
+function channel(url: string, token: string) {
+  const ws = new WebSocket(url, protocolsFor(token))
   ws.binaryType = 'arraybuffer'
   const waiting: ((bytes: Uint8Array) => void)[] = []
   let failure: Error | undefined
@@ -58,8 +60,8 @@ function channel(url: string) {
 }
 
 /** Serves one client connection until it or the database closes. */
-export async function serve(socket: Socket, url: string) {
-  const database = channel(url)
+export async function serve(socket: Socket, url: string, token: string) {
+  const database = channel(url, token)
   let held: Uint8Array[] = []
   database.closed.then(() => socket.destroy())
   socket.on('close', () => database.close())
@@ -85,9 +87,9 @@ export async function serve(socket: Socket, url: string) {
 }
 
 /** Listens on 127.0.0.1:`port` (0 for any) and says where. */
-export function listen(url: string, port = DEFAULT_PORT) {
+export function listen(url: string, token: string, port = DEFAULT_PORT) {
   const server = createServer((socket) => {
-    serve(socket, url).catch((error) => {
+    serve(socket, url, token).catch((error) => {
       console.error(`bridge: ${error.message}`)
       socket.destroy()
     })
@@ -105,11 +107,18 @@ export function listen(url: string, port = DEFAULT_PORT) {
 
 if (import.meta.main) {
   const [url, port] = process.argv.slice(2)
-  if (!url?.startsWith('wss://') && !url?.startsWith('ws://')) {
-    console.error("usage: bun bridge.ts 'wss://…/api/wire?token=…' [port]")
+  const token = process.env.HERMITBOX_PG_TOKEN
+  if (!token || (!url?.startsWith('wss://') && !url?.startsWith('ws://'))) {
+    console.error(
+      "usage: HERMITBOX_PG_TOKEN='…' bun bridge.ts 'wss://…/api/wire' [port]",
+    )
     process.exit(2)
   }
-  const { port: bound } = await listen(url, port ? Number(port) : undefined)
+  const { port: bound } = await listen(
+    url,
+    token,
+    port ? Number(port) : undefined,
+  )
   console.log(
     `bridge: postgres://postgres@localhost:${bound}/postgres reaches the database`,
   )

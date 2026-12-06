@@ -173,13 +173,15 @@ async function conninfo() {
     'info',
     `${db} answers Postgres's wire protocol over a WebSocket. In a sandbox, with examples/postgres there:`,
   )
-  term.write(`  ${C.hi}bun bridge.ts '${answer.url}'${C.off}\r\n`)
+  term.write(
+    `  ${C.hi}HERMITBOX_PG_TOKEN='${answer.token}' bun bridge.ts '${answer.url}' &${C.off}\r\n`,
+  )
   term.write(
     `  ${C.hi}psql postgres://postgres@localhost:5432/postgres${C.off}\r\n`,
   )
   log(
     'info',
-    "the token in that address is this database's; it ends with the database",
+    "the token is this database's and ends with it; it travels in a WebSocket header, never in a URL",
   )
 }
 

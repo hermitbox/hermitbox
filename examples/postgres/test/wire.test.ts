@@ -8,18 +8,34 @@ import { afterAll, beforeAll, expect, test } from 'bun:test'
 import { PGlite } from '@electric-sql/pglite'
 import { Client } from 'pg'
 import { listen } from '../bridge.ts'
-import { answer, concat, FRONTEND, messages } from '../src/wire.ts'
+import {
+  answer,
+  concat,
+  FRONTEND,
+  messages,
+  PROTOCOL,
+  protocolsFor,
+  tokenOf,
+} from '../src/wire.ts'
 
 let pg: PGlite
 let server: ReturnType<typeof Bun.serve>
 let bridge: { port: number; close(): void }
+const TOKEN = 'abc.secret'
 
 beforeAll(async () => {
   pg = await PGlite.create()
   server = Bun.serve({
     port: 0,
     fetch(request, srv) {
-      return srv.upgrade(request, { data: undefined })
+      // As the database object does: the token from the subprotocol, or 403.
+      const offered = tokenOf(request)
+      if (!offered.ok || offered.token !== TOKEN)
+        return new Response('wrong token', { status: 403 })
+      return srv.upgrade(request, {
+        data: undefined,
+        headers: { 'Sec-WebSocket-Protocol': PROTOCOL },
+      })
         ? undefined
         : new Response('no', { status: 400 })
     },
@@ -29,7 +45,7 @@ beforeAll(async () => {
       },
     },
   })
-  bridge = await listen(`ws://127.0.0.1:${server.port}/`, 0)
+  bridge = await listen(`ws://127.0.0.1:${server.port}/`, TOKEN, 0)
 })
 
 afterAll(async () => {
@@ -92,4 +108,39 @@ test('a frame splits into whole messages, and a cut one is refused', () => {
     FRONTEND.sync,
   ])
   expect(() => messages(query.subarray(0, 8))).toThrow()
+})
+
+test('a token travels in the subprotocol, and one in the address is refused', () => {
+  const at = (url: string, protocols?: string[]) =>
+    tokenOf(
+      new Request(url, {
+        headers: protocols
+          ? { 'Sec-WebSocket-Protocol': protocols.join(', ') }
+          : {},
+      }),
+    )
+  expect(at('https://x/api/wire', protocolsFor('id.secret'))).toEqual({
+    ok: true,
+    token: 'id.secret',
+  })
+  expect(at('https://x/api/wire?token=id.secret').ok).toBe(false)
+  expect(
+    at('https://x/api/wire?token=id.secret', protocolsFor('id.secret')).ok,
+  ).toBe(false)
+  expect(at('https://x/api/wire').ok).toBe(false)
+  expect(at('https://x/api/wire', ['hermitbox-token.id.secret']).ok).toBe(false)
+})
+
+test('a bridge with a wrong token never reaches the database', async () => {
+  const wrong = await listen(`ws://127.0.0.1:${server.port}/`, 'abc.nope', 0)
+  const client = new Client({
+    host: '127.0.0.1',
+    port: wrong.port,
+    user: 'postgres',
+    database: 'postgres',
+  })
+  client.on('error', () => undefined)
+  await client.connect().catch(() => undefined)
+  await expect(client.query('SELECT 1')).rejects.toThrow()
+  wrong.close()
 })

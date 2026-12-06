@@ -69,13 +69,13 @@ CPU in 1.9 s, as its 29 MiB of pages are written into the new object's SQLite.
 ## psql in a sandbox
 
 Each database also answers Postgres's wire protocol over a WebSocket, so any
-Postgres client can use it. In the console, `\conninfo` prints the address;
-in a sandbox with this directory and Bun, run the bridge with it and connect
-as you would to a local Postgres:
+Postgres client can use it. In the console, `\conninfo` prints the address
+and a token; in a sandbox with this directory and Bun, run the bridge with
+them and connect as you would to a local Postgres:
 
 ```sh
 bun install
-bun bridge.ts 'wss://…/api/wire?token=…' &
+HERMITBOX_PG_TOKEN='…' bun bridge.ts 'wss://…/api/wire' &
 psql postgres://postgres@localhost:5432/postgres
 ```
 
@@ -84,8 +84,11 @@ itself with [pg-gateway](https://github.com/supabase-community/pg-gateway)
 (trust: nothing outside the sandbox can reach it). Every message after that
 goes to the database over one WebSocket per connection, held until one the
 client waits on (Query, Sync, Flush), so an extended query costs one round
-trip. The token in the address is the database's object id and a secret the
-object keeps; it ends with the database. The WebSocket hibernates between
+trip. The token is the database's object id and a secret the object keeps,
+and it ends with the database. It travels in the WebSocket's
+`Sec-WebSocket-Protocol` header (`hermitbox`, then `hermitbox-token.<token>`,
+as Hermitbox's agent sockets do), never in the address, so no log of a
+request's URL keeps it; a token in the query string is refused. The WebSocket hibernates between
 frames, so an idle connection costs nothing, and a frame for a sleeping
 database wakes it.
 
