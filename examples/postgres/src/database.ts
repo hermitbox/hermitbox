@@ -22,7 +22,15 @@ import { INITIAL_MEMORY, limits } from './limits.ts'
 import { PagesFs, type Store } from './pages.ts'
 import { untar } from './tar.ts'
 import { asWorker, installCompiled } from './wasm.ts'
-import { answer, COPY_IN_REFUSED, isCopyIn, PROTOCOL, tokenOf } from './wire.ts'
+import {
+  answer,
+  COPY_IN_REFUSED,
+  deallocate,
+  isCopyIn,
+  PROTOCOL,
+  Statements,
+  tokenOf,
+} from './wire.ts'
 
 installCompiled(COMPILED)
 
@@ -43,6 +51,10 @@ function installVector(pg: PGlite) {
     fs.writeFile(path, bytes)
   }
 }
+
+/** What a bridge's WebSocket keeps through hibernation: the backend it began on, and its own
+ * statement-name prefix and the statements it has prepared there. */
+type Wire = { backend?: string; prefix: string; names: string[] }
 
 type EmscriptenFs = {
   mkdirTree(path: string): void
@@ -411,6 +423,11 @@ export class Database extends DurableObject<object> {
       })
     const pair = new WebSocketPair()
     this.ctx.acceptWebSocket(pair[1])
+    // Each bridge connection's prepared statements are its own (`Statements`).
+    pair[1].serializeAttachment({
+      prefix: `h${crypto.randomUUID().slice(0, 8)}_`,
+      names: [],
+    } satisfies Wire)
     return new Response(null, {
       status: 101,
       webSocket: pair[0],
@@ -430,18 +447,40 @@ export class Database extends DurableObject<object> {
     await this.#exclusive(async () => {
       try {
         await this.#open()
-        const kept = ws.deserializeAttachment() as { backend?: string } | null
-        if (kept?.backend && kept.backend !== this.#backend) {
+        const kept = ws.deserializeAttachment() as Wire
+        if (kept.backend && kept.backend !== this.#backend) {
           ws.close(1012, 'The database restarted; connect again.')
           return
         }
-        if (!kept?.backend) ws.serializeAttachment({ backend: this.#backend })
-        ws.send(await answer(this.#pg as PGlite, new Uint8Array(message)))
+        const statements = new Statements(kept.prefix, kept.names)
+        const answered = await answer(
+          this.#pg as PGlite,
+          new Uint8Array(message),
+          statements,
+        )
+        // The names ride in the attachment, so they outlive hibernation.
+        ws.serializeAttachment({
+          backend: this.#backend,
+          prefix: kept.prefix,
+          names: [...statements.names],
+        } satisfies Wire)
+        ws.send(answered)
         await this.#schedule()
       } catch (error) {
         const reason = error instanceof Error ? error.message : String(error)
         ws.close(1011, reason.slice(0, 120))
       }
+    })
+  }
+
+  /** A bridge connection ended: what it prepared on the shared backend goes with it. */
+  async webSocketClose(ws: WebSocket) {
+    const kept = ws.deserializeAttachment() as Wire
+    if (!kept.names.length) return
+    await this.#exclusive(async () => {
+      if (!this.#pg || kept.backend !== this.#backend) return
+      for (const name of kept.names)
+        await this.#pg.exec(deallocate(name)).catch(() => undefined)
     })
   }
 
