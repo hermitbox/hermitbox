@@ -118,7 +118,8 @@ describe('runOnce', () => {
     const run = made.entrypoint as string[]
     expect(run.slice(0, 2)).toEqual([...SDK_DEFAULTS.entrypoint.slice(0, 2)])
     expect(run[2]?.endsWith(keepAlive)).toBe(true)
-    expect(run[2]).toContain('/usr/local/bin/hermitbox')
+    expect(run[2]).toContain('/tmp/.hermitbox.sh')
+    expect(made.env).toEqual({ ENV: '/tmp/.hermitbox.sh' })
     expect(made.network).toBe('none')
   })
 

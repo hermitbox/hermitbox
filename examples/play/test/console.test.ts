@@ -3,7 +3,13 @@
 
 import { expect, describe as group, test } from 'bun:test'
 import { SDK_DEFAULTS } from '../../../sdk/typescript/src/generated/defaults.ts'
-import { COMMAND, entrypoint, OSC_VERB } from '../src/command.ts'
+import {
+  entrypoint,
+  environment,
+  FUNCTIONS,
+  OSC_VERB,
+  SHELL_FILE,
+} from '../src/command.ts'
 import type { SandboxView } from '../src/hermitbox.ts'
 import { describe, readIsolation } from '../src/session.ts'
 
@@ -47,9 +53,9 @@ group('isolation names', () => {
 })
 
 group('the hermitbox command', () => {
-  test('prints its arguments in the escape the page listens for', async () => {
+  test('the functions print their arguments in the escape the page listens for', async () => {
     const run = Bun.spawn(
-      ['sh', '-c', COMMAND, 'hermitbox', 'fork', '--isolation', 'gvisor'],
+      ['sh', '-c', `${FUNCTIONS}\nhb fork --isolation gvisor`],
       {
         stdout: 'pipe',
       },
@@ -59,10 +65,12 @@ group('the hermitbox command', () => {
     expect(printed).toBe(`\x1b]${OSC_VERB};fork --isolation gvisor\x07`)
   })
 
-  test('is installed before the SDK keep-alive, which runs unchanged', () => {
+  test('are written before the SDK keep-alive, which runs unchanged, and named by ENV', () => {
     const [shell, flag, script] = entrypoint()
     expect([shell, flag]).toEqual([...SDK_DEFAULTS.entrypoint.slice(0, 2)])
     expect(script?.endsWith(`; ${SDK_DEFAULTS.entrypoint[2]}`)).toBe(true)
-    expect(script).toContain('/usr/local/bin/hermitbox')
+    expect(script).toContain(`> ${SHELL_FILE}`)
+    expect(SHELL_FILE.startsWith('/tmp/')).toBe(true)
+    expect(environment()).toEqual({ ENV: SHELL_FILE })
   })
 })

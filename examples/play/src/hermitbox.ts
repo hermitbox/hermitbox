@@ -15,7 +15,7 @@ import type {
   SandboxView,
   SnapshotView,
 } from 'hermitbox'
-import { entrypoint } from './command.ts'
+import { entrypoint, environment } from './command.ts'
 
 export type { MakeRequest, SandboxView, SnapshotView }
 
@@ -25,9 +25,14 @@ export const DEFAULT_IMAGE = 'alpine:3.22'
 
 /** The image part of a make request. A sandbox made from an image keeps that image's own
  * command, which for a shell image exits at once; this gives it `command.ts`'s entrypoint,
- * which installs the `hermitbox` command and then runs the SDK's keep-alive. */
+ * which writes the `hermitbox` functions and then runs the SDK's keep-alive, and the `ENV`
+ * that has the terminal's shell read them. */
 export function imageRequest(image: string | undefined) {
-  return { image: image || DEFAULT_IMAGE, entrypoint: entrypoint() }
+  return {
+    image: image || DEFAULT_IMAGE,
+    entrypoint: entrypoint(),
+    env: environment(),
+  }
 }
 
 /** The fields of the API's `SandboxToken` this file reads; the SDK doesn't export that type. */

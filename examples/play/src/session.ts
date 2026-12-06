@@ -11,6 +11,7 @@
  */
 
 import { StatusCodes } from 'http-status-codes'
+import { entrypoint, environment } from './command.ts'
 import { type PlayFrame, readPageFrame, toAgent } from './frames.ts'
 import {
   HermitboxApi,
@@ -306,8 +307,11 @@ export class PlaySession {
       box.snapshots.push(taken.value.id)
       await this.#save(this.#saved as Saved)
       this.#dropAgent(id)
+      // The fork gets the same command as its original, whatever the snapshot carries.
       const forked = await this.#api.fork(taken.value.id, {
         ...this.#spec(),
+        entrypoint: entrypoint(),
+        env: environment(),
         ...(tier ? { isolation: tier } : {}),
       })
       return { taken, forked }

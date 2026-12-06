@@ -39,11 +39,13 @@ browser ──HTTPS/WebSocket──▶ Cloudflare Worker ──▶ one Durable O
 - **The limits** (`src/capacity.ts`, `src/limits.ts`) are one Durable Object every session asks
   before it makes a sandbox: a cap on sandboxes running at once, a cap per visitor (the original
   and one fork), and a cap on how many sessions one address may start in an hour.
-- **The `hermitbox` command** (`src/command.ts`) is installed in each sandbox by its entrypoint,
-  before the SDK's keep-alive. It prints a private terminal escape (OSC 7701) with its arguments
-  and returns; the page (`public/play.js`) catches the escape in xterm.js, runs the verb through
-  the Worker, and prints the result in place of the shell's next prompt. Nothing travels back
-  into the sandbox, and the sandbox, with no network, reaches nothing itself.
+- **The `hermitbox` command** (`src/command.ts`) is two shell functions, `hermitbox` and `hb`.
+  A sandbox runs as an ordinary user, so the entrypoint writes them to a file under `/tmp` on
+  every start, before the SDK's keep-alive, and the make request sets `ENV` to that file, which
+  the terminal's interactive shell reads. A verb prints a private terminal escape (OSC 7701) with
+  its arguments and returns; the page (`public/play.js`) catches the escape in xterm.js, runs the
+  verb through the Worker, and prints the result in place of the shell's next prompt. Nothing
+  travels back into the sandbox, and the sandbox, with no network, reaches nothing itself.
 - **The Hermitbox key** is a secret of the Worker. The page sees sandbox ids, states and times,
   never the key or an agent token.
 
