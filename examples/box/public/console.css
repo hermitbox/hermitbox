@@ -1,0 +1,102 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/**
+ * The Hermitbox console theme: every demo is one full-viewport terminal,
+ * mono, sharp, dark, a systemd-style boot log, a tmux-style status line.
+ * Copied unchanged into each demo's public/ (examples stand alone).
+ *
+ * Not for layout of anything but a console page.
+ */
+:root {
+  --bg: #0a0a0a;
+  --fg: #d4d4d4;
+  --dim: #6e6e6e;
+  --hi: #ffffff;
+  --line: #1f1f1f;
+  --bar: #141414;
+  --ok: #4ec96b;
+  --warn: #e0b341;
+  --err: #ff5a47;
+  --accent: #ff5a47;
+  --mono: ui-monospace, 'SF Mono', 'JetBrains Mono', 'Cascadia Mono', Menlo,
+    Consolas, 'DejaVu Sans Mono', 'Liberation Mono', monospace;
+  color-scheme: dark;
+}
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  border-radius: 0 !important;
+}
+html,
+body {
+  margin: 0;
+  height: 100%;
+  background: var(--bg);
+  color: var(--fg);
+  font: 13px/1.45 var(--mono);
+  -webkit-font-smoothing: antialiased;
+}
+body {
+  display: grid;
+  grid-template-rows: 1fr auto;
+  height: 100dvh;
+  overflow: hidden;
+}
+a {
+  color: var(--fg);
+  text-decoration: underline;
+  text-decoration-color: var(--dim);
+  text-underline-offset: 2px;
+}
+a:hover {
+  color: var(--hi);
+}
+::selection {
+  background: #333;
+}
+.screen {
+  min-height: 0;
+  padding: 8px 10px 4px;
+  overflow: hidden;
+}
+/* tmux-style status line, one row, at the bottom */
+.status {
+  display: flex;
+  gap: 0;
+  align-items: stretch;
+  height: 22px;
+  line-height: 22px;
+  background: var(--bar);
+  border-top: 1px solid var(--line);
+  white-space: nowrap;
+  overflow: hidden;
+  font-size: 12px;
+}
+.status > * {
+  padding: 0 10px;
+}
+.status .mark {
+  background: var(--accent);
+  color: #000;
+  font-weight: 700;
+}
+.status .seg {
+  color: var(--dim);
+  border-right: 1px solid var(--line);
+}
+.status .seg b {
+  color: var(--fg);
+  font-weight: 400;
+}
+.status .fill {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--dim);
+}
+.status .ok { color: var(--ok); }
+.status .warn { color: var(--warn); }
+.status .err { color: var(--err); }
+@media (max-width: 640px) {
+  .status .wide { display: none; }
+}
