@@ -9,6 +9,38 @@ use serde::{Deserialize, Serialize};
 pub struct ToolAccess {
     pub url: String,
     pub expires_at: i64,
+    /// The browser engine serving this CDP endpoint; absent for the desktop.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub engine: Option<BrowserEngine>,
+}
+
+/// A browser engine the browser template can serve. Chromium is the default when a request
+/// names none; Lightpanda serves CDP without rendering pixels.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub enum BrowserEngine {
+    #[default]
+    Chromium,
+    Lightpanda,
+}
+impl BrowserEngine {
+    pub const ALL: [Self; 2] = [Self::Chromium, Self::Lightpanda];
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Chromium => "chromium",
+            Self::Lightpanda => "lightpanda",
+        }
+    }
+}
+
+/// Opening the browser optionally names its engine.
+#[derive(Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct BrowserOpen {
+    #[serde(default)]
+    pub engine: Option<BrowserEngine>,
 }
 
 #[derive(Deserialize)]
@@ -42,6 +74,8 @@ pub struct Scroll {
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct BrowserShot {
     pub url: String,
+    #[serde(default)]
+    pub engine: Option<BrowserEngine>,
 }
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]

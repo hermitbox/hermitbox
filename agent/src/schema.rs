@@ -42,6 +42,7 @@ pub fn document() -> serde_json::Value {
     requests.subschema_for::<crate::tools::types::Key>();
     requests.subschema_for::<crate::tools::types::Scroll>();
     requests.subschema_for::<crate::tools::types::BrowserShot>();
+    requests.subschema_for::<crate::tools::types::BrowserOpen>();
     requests.subschema_for::<crate::tools::types::SshExpiry>();
     requests.subschema_for::<crate::tools::types::MountsInit>();
     generator.subschema_for::<crate::tools::types::ToolAccess>();
@@ -55,7 +56,7 @@ pub fn document() -> serde_json::Value {
         "x-hermitbox-agent-version":crate::contract::API_VERSION,
         "x-hermitbox-kernels-version":crate::kernels::VERSION,
         "x-hermitbox-kernels":{"version":crate::kernels::VERSION,"prestartEnv":crate::kernels::PRESTART_ENV,"defaultTimeoutSeconds":crate::kernels::DEFAULT_RUN.as_secs()},
-        "x-hermitbox-tools": {"version":crate::tools::defaults::VERSION,"kindEnv":crate::tools::defaults::KIND_ENV,"directoryEnv":crate::tools::defaults::DIRECTORY_ENV,"desktopPort":crate::tools::defaults::DESKTOP_PORT,"browserPort":crate::tools::defaults::BROWSER_PORT,"cdpPort":crate::tools::defaults::CDP_PORT,"vncPort":crate::tools::defaults::VNC_PORT,"forwardHeader":crate::contract::FORWARD_HEADER,"sshForwardHeader":crate::contract::SSH_FORWARD_HEADER,"fuseFeature":crate::contract::FUSE_FEATURE,"mountsEnv":crate::contract::MOUNTS_ENV},
+        "x-hermitbox-tools": {"version":crate::tools::defaults::VERSION,"kindEnv":crate::tools::defaults::KIND_ENV,"directoryEnv":crate::tools::defaults::DIRECTORY_ENV,"desktopPort":crate::tools::defaults::DESKTOP_PORT,"browserPort":crate::tools::defaults::BROWSER_PORT,"cdpPort":crate::tools::defaults::CDP_PORT,"vncPort":crate::tools::defaults::VNC_PORT,"forwardHeader":crate::contract::FORWARD_HEADER,"sshForwardHeader":crate::contract::SSH_FORWARD_HEADER,"fuseFeature":crate::contract::FUSE_FEATURE,"mountsEnv":crate::contract::MOUNTS_ENV,"lightpandaEnv":crate::tools::defaults::LIGHTPANDA_ENV,"browserEngines":crate::tools::types::BrowserEngine::ALL.map(crate::tools::types::BrowserEngine::name)},
         "paths":{}, "components":{"schemas":definitions}
     });
     for (method, path, schema) in [
@@ -66,7 +67,7 @@ pub fn document() -> serde_json::Value {
         ("post", "/_hermitbox/desktop/type", Some("Text")),
         ("post", "/_hermitbox/desktop/key", Some("Key")),
         ("post", "/_hermitbox/desktop/scroll", Some("Scroll")),
-        ("post", "/_hermitbox/browser", None),
+        ("post", "/_hermitbox/browser", Some("BrowserOpen")),
         (
             "post",
             "/_hermitbox/browser/screenshot",
@@ -109,7 +110,9 @@ pub fn document() -> serde_json::Value {
     ] {
         let mut operation = serde_json::json!({"x-hermitbox-agent-version":crate::contract::API_VERSION,"responses":{"200":{"description":"Completed"},"204":{"description":"Completed without content"}}});
         if let Some(schema) = schema {
-            operation["requestBody"] = serde_json::json!({"required":true,"content":{"application/json":{"schema":{"$ref":format!("#/components/schemas/{schema}")}}}});
+            // Opening the browser takes an optional body: an earlier client sends none.
+            let required = path != "/_hermitbox/browser";
+            operation["requestBody"] = serde_json::json!({"required":required,"content":{"application/json":{"schema":{"$ref":format!("#/components/schemas/{schema}")}}}});
         }
         if path == "/_hermitbox/ssh/{id}/connect" {
             operation["responses"] = serde_json::json!({"101":{"description":"Binary OpenSSH stream over an authenticated WebSocket; lease expiry and revocation close the stream"}});

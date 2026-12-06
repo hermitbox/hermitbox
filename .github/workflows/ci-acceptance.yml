@@ -755,6 +755,7 @@ jobs:
           HERMITBOX_INTERPRETER_MEASUREMENTS: ${{ runner.temp }}/interpreter-measurements.json
           HERMITBOX_INTERPRETER_IMAGE_MEASUREMENTS: ${{ runner.temp }}/interpreter-create-to-image.json
           HERMITBOX_NATIVE_MEASUREMENTS: ${{ runner.temp }}/native-tools-measurements.json
+          HERMITBOX_BROWSER_ENGINE_MEASUREMENTS: ${{ runner.temp }}/browser-engine-measurements.json
           HERMITBOX_NATIVE_TOOLS_SECCOMP: /usr/local/lib/hermitbox/native-tools-seccomp.json
           SHARD_FILES: ${{ steps.plan.outputs.files }}
         run: |
@@ -775,6 +776,7 @@ jobs:
             ${{ runner.temp }}/e2e.xml
             ${{ runner.temp }}/e2e-timings.json
             ${{ runner.temp }}/native-tools-measurements.json
+            ${{ runner.temp }}/browser-engine-measurements.json
             ${{ runner.temp }}/interpreter-measurements.json
             ${{ runner.temp }}/interpreter-create-to-image.json
           if-no-files-found: error
@@ -798,7 +800,7 @@ jobs:
       - name: Gather the measurements and merge the durations
         run: |
           shards="$RUNNER_TEMP/control-e2e"
-          for name in native-tools-measurements.json interpreter-measurements.json interpreter-create-to-image.json; do
+          for name in native-tools-measurements.json browser-engine-measurements.json interpreter-measurements.json interpreter-create-to-image.json; do
             mapfile -t found < <(find "$shards" -name "$name")
             if [ "${#found[@]}" -gt 1 ]; then
               echo "More than one shard wrote $name" >&2
@@ -821,6 +823,7 @@ jobs:
           name: native-tools-measurements
           path: |
             ${{ runner.temp }}/native-tools-measurements.json
+            ${{ runner.temp }}/browser-engine-measurements.json
             ${{ runner.temp }}/e2e-*.xml
           if-no-files-found: error
       - name: Summarize native tool measurements
@@ -828,6 +831,9 @@ jobs:
         run: |
           if [ -f "$RUNNER_TEMP/native-tools-measurements.json" ]; then
             jq '.after.summary' "$RUNNER_TEMP/native-tools-measurements.json" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          if [ -f "$RUNNER_TEMP/browser-engine-measurements.json" ]; then
+            jq '.summary' "$RUNNER_TEMP/browser-engine-measurements.json" >> "$GITHUB_STEP_SUMMARY"
           fi
       - name: Save interpreter measurements
         if: always()

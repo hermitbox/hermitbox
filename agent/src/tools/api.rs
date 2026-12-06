@@ -101,8 +101,16 @@ async fn scroll(
 async fn open_browser(
     State(agent): State<Arc<Agent>>,
     Extension(claims): Extension<Claims>,
+    body: axum::body::Bytes,
 ) -> Result<Json<ToolAccess>, Failure> {
-    Ok(Json(browser::open(&agent, &claims).await?))
+    // The body is optional: an earlier client opens the browser with none.
+    let body = if body.is_empty() {
+        BrowserOpen::default()
+    } else {
+        serde_json::from_slice(&body)
+            .map_err(|_| super::state::failure("invalid_request", "Invalid browser request"))?
+    };
+    Ok(Json(browser::open(&agent, &claims, body).await?))
 }
 async fn browser_shot(
     State(agent): State<Arc<Agent>>,
@@ -179,6 +187,12 @@ pub(crate) async fn mcp(
             .map_err(|_| super::state::failure("invalid_request", "Invalid computer-use arguments"))
     }
     let image = match name {
+        "browser" => {
+            let access = browser::open(agent, claims, parse(args)?).await?;
+            return Ok(
+                serde_json::json!({"content":[{"type":"text","text":serde_json::to_string(&access).unwrap_or_default()}],"isError":false}),
+            );
+        }
         "screenshot" => Some(if args.get("url").is_some() {
             browser::screenshot(agent, claims, parse(args)?).await?
         } else {

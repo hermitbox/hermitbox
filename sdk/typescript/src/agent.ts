@@ -181,6 +181,19 @@ export class Agent {
       })
     return this.#tools
   }
+  /** Refuses a browser engine this agent predates: an earlier agent ignores the choice and
+   * would serve Chromium in its place. */
+  async requireBrowserEngine(engine: string) {
+    const health = await this.request<{ browserEngines?: string[] }>(
+      '/_hermitbox/health',
+    )
+    if (!health.browserEngines?.includes(engine))
+      throw new HermitboxError(
+        0,
+        'unsupported',
+        `This agent does not offer the ${engine} browser engine; upgrade Hermitbox`,
+      )
+  }
   async requestV2<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
     await this.requireVersion()
     return this.request<T>(path, method, body)

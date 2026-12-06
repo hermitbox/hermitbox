@@ -55,6 +55,7 @@ pub(crate) async fn open(agent: &Agent, claims: &Claims) -> Result<ToolAccess, F
             url.trim_end_matches('/')
         ),
         expires_at,
+        engine: None,
     })
 }
 fn check_point(point: &Point) -> Result<(), Failure> {

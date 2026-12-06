@@ -147,7 +147,7 @@ async fn health(State(agent): State<Arc<Agent>>, headers: HeaderMap) -> Json<ser
     {
         *agent.retirement_nonce.lock().unwrap() = Some(nonce.into());
     }
-    let mut value = serde_json::json!({"status":"ok","apiVersion":crate::contract::API_VERSION,"kernelsVersion":crate::kernels::VERSION,"toolsVersion":crate::tools::VERSION,"mountsPending":crate::tools::mounts_pending(&agent)});
+    let mut value = serde_json::json!({"status":"ok","apiVersion":crate::contract::API_VERSION,"kernelsVersion":crate::kernels::VERSION,"toolsVersion":crate::tools::VERSION,"browserEngines":crate::tools::types::BrowserEngine::ALL.map(crate::tools::types::BrowserEngine::name),"mountsPending":crate::tools::mounts_pending(&agent)});
     value["state"] = serde_json::to_value(crate::state::Snapshot {
         ports: agent.ports.snapshot().await,
         activity: agent.telemetry.snapshot(),

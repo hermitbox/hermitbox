@@ -1,14 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Browser discovery exposes a token-protected CDP proxy, while screenshots use the official
 //! Playwright client against private Chromium. Chromium's own sandbox is always required.
+//! The proxy serves the engine the request named: Chromium by default, or Lightpanda, which
+//! renders no pixels, so a screenshot asked of it is refused here and in the proxy.
 use super::{
     command, state,
-    types::{BrowserShot, ToolAccess},
+    types::{BrowserEngine, BrowserOpen, BrowserShot, ToolAccess},
 };
 use crate::{
     auth::Claims,
     context::{Agent, Failure},
 };
+use axum::http::StatusCode;
 use serde_json::json;
 
 async fn ready(agent: &Agent) -> Result<std::sync::Arc<state::State>, Failure> {
@@ -26,7 +29,52 @@ async fn ready(agent: &Agent) -> Result<std::sync::Arc<state::State>, Failure> {
     state::ready(agent, super::defaults::BROWSER_PORT).await?;
     Ok(state)
 }
-pub(crate) async fn open(agent: &Agent, claims: &Claims) -> Result<ToolAccess, Failure> {
+/// Refuses an engine this sandbox can't serve, naming it and what would turn it on.
+fn engine(agent: &Agent, requested: Option<BrowserEngine>) -> Result<BrowserEngine, Failure> {
+    let engine = requested.unwrap_or_default();
+    if engine != BrowserEngine::Lightpanda {
+        return Ok(engine);
+    }
+    if let Some(tier) = agent.processes.kernel_unsupported_tier() {
+        return Err(Failure(
+            StatusCode::NOT_IMPLEMENTED,
+            "unsupported",
+            format!(
+                "The lightpanda browser engine runs in the container tier's browser template, not on the {tier} tier{}; create the sandbox from the browser template on a container host",
+                if tier == "process" {
+                    ", whose tool bundle carries Chromium alone"
+                } else {
+                    ""
+                }
+            ),
+        ));
+    }
+    let executable = crate::process_environment::var(super::defaults::LIGHTPANDA_ENV).ok();
+    if !executable.is_some_and(|path| std::path::Path::new(&path).is_file()) {
+        return Err(state::failure(
+            "unsupported",
+            "This browser template has no lightpanda engine; recreate it with `hermitbox template create browser` from a release that carries Lightpanda",
+        ));
+    }
+    Ok(engine)
+}
+/// Lightpanda keeps no pixels: its screenshot, PDF and screencast are refused by name.
+pub(crate) fn pixels(engine: BrowserEngine) -> Result<(), Failure> {
+    if engine == BrowserEngine::Lightpanda {
+        return Err(Failure(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "unsupported",
+            "The lightpanda browser engine renders no pixels, so it takes no screenshot, PDF or screencast; use the chromium engine".into(),
+        ));
+    }
+    Ok(())
+}
+pub(crate) async fn open(
+    agent: &Agent,
+    claims: &Claims,
+    body: BrowserOpen,
+) -> Result<ToolAccess, Failure> {
+    let engine = engine(agent, body.engine)?;
     let state = ready(agent).await?;
     let _lock = state.access.lock().await;
     let token = state::nonce()?;
@@ -39,11 +87,12 @@ pub(crate) async fn open(agent: &Agent, claims: &Claims) -> Result<ToolAccess, F
     state::write(
         &state,
         "browser-access.json",
-        &json!({"token":token,"expiresAt":expires_at,"url":url}),
+        &json!({"token":token,"expiresAt":expires_at,"url":url,"engine":engine}),
     )?;
     Ok(ToolAccess {
         url: format!("{url}/?token={token}"),
         expires_at,
+        engine: Some(engine),
     })
 }
 pub(crate) async fn screenshot(
@@ -51,6 +100,7 @@ pub(crate) async fn screenshot(
     claims: &Claims,
     body: BrowserShot,
 ) -> Result<Vec<u8>, Failure> {
+    pixels(body.engine.unwrap_or_default())?;
     let state = ready(agent).await?;
     let url = reqwest::Url::parse(&body.url)
         .map_err(|_| state::failure("invalid_request", "Browser URL must use HTTP or HTTPS"))?;

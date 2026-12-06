@@ -20,6 +20,7 @@ import { lifecycleTools } from '../../sdk/typescript/src/ai-catalog.ts'
 import { fileTools, readFileText } from '../../sdk/typescript/src/ai-files.ts'
 import { processTools } from '../../sdk/typescript/src/ai-process.ts'
 import { SDK_DEFAULTS } from '../../sdk/typescript/src/generated/defaults.ts'
+import { TOOL_DEFAULTS } from '../../sdk/typescript/src/generated/tools.ts'
 
 const id = z.string().min(1).max(128)
 const FILE_BYTES = SDK_DEFAULTS.captureBytes
@@ -266,6 +267,21 @@ export function mcpServer(client: Hermitbox) {
     },
     ({ id, port }) =>
       answer(async () => (await client.sandbox(id)).expose(port)),
+  )
+  registerTool(
+    'sandbox_browser',
+    {
+      description:
+        'Open the sandbox headless browser and return its expiring CDP URL and engine. Chromium is the default; lightpanda serves CDP without rendering pixels',
+      inputSchema: {
+        id,
+        engine: z.enum(TOOL_DEFAULTS.browserEngines).optional(),
+      },
+    },
+    ({ id, engine }) =>
+      answer(async () =>
+        (await client.sandbox(id)).browser(engine ? { engine } : {}),
+      ),
   )
   registerTool(
     'project_usage',

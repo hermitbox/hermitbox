@@ -31,7 +31,13 @@ pub(super) fn catalog() -> Value {
         (
             "screenshot",
             "Capture desktop or browser PNG",
-            json!({"url":text}),
+            json!({"url":text,"engine":{"enum":["chromium","lightpanda"],"description":"lightpanda renders no pixels, so it is refused"}}),
+            vec![],
+        ),
+        (
+            "browser",
+            "Open the headless browser and return its expiring CDP URL; engine lightpanda serves CDP without rendering pixels",
+            json!({"engine":{"enum":["chromium","lightpanda"]}}),
             vec![],
         ),
         (
@@ -230,7 +236,9 @@ pub(super) async fn result(
     claims: &Claims,
     params: &Value,
 ) -> Result<Value, Failure> {
-    if let Some(name @ ("screenshot" | "click" | "type" | "key")) = params["name"].as_str() {
+    if let Some(name @ ("screenshot" | "browser" | "click" | "type" | "key")) =
+        params["name"].as_str()
+    {
         return crate::tools::mcp(
             agent,
             claims,

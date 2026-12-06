@@ -57,7 +57,9 @@ pub use crate::client_config::{
 pub use crate::duration::{DurationSpec, seconds};
 pub use crate::error::{HermitboxError, Result};
 pub use crate::files::{FileData, FileUrlGrant, FileUrlMethod, Files, GrepMatch, SyncResult};
-pub use crate::generated::agent::{KernelEvent, KernelLanguage, KernelView, MountView, ToolAccess};
+pub use crate::generated::agent::{
+    BrowserEngine, KernelEvent, KernelLanguage, KernelView, MountView, ToolAccess,
+};
 pub use crate::generated::api::{
     EventId, FileInfo, GenericSandboxEvent, Guarantee, Isolation, LifetimeRequest, MakeRequest,
     MakeRequestEgress, MakeRequestEgressAddresses, MakeRequestMount, MakeRequestPort,

@@ -188,6 +188,11 @@ Landlock abstract-socket scope. The field is absent otherwise, including legacy 
 It describes an enforced IPC primitive, not native-tool availability or isolation from
 unscoped legacy peers; `toolsVersion` and `kernelsVersion` remain API versions.
 
+Health also lists `browserEngines`, the engines `POST /_hermitbox/browser` understands
+(`chromium`, `lightpanda`). That route takes an optional `{"engine": …}` and answers with the
+engine it serves; an agent without the field predates the choice and serves Chromium, so the SDKs
+refuse another engine there.
+
 ### Git
 
 Git tokens stay in the one-call process environment and a host-scoped helper, never a URL or

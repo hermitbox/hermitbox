@@ -9,7 +9,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use axum::http::StatusCode;
 use axum::routing::{delete, get, post};
 use axum::{Json, Router};
-use hermitbox::{Hermitbox, SshTransport};
+use hermitbox::{BrowserEngine, Hermitbox, SshTransport};
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
 
@@ -169,6 +169,19 @@ async fn desktop_browser_ssh_and_mounts_work_and_hide_ssh_key() {
 
     let browser_url = sandbox.browser().open().await.expect("browser");
     assert_eq!(browser_url.url, "wss://cdp.test");
+    // This agent's health names no browser engines: it predates them, so Lightpanda is refused
+    // before a request that it would answer with Chromium.
+    let refused = sandbox
+        .browser()
+        .open_engine(BrowserEngine::Lightpanda)
+        .await
+        .expect_err("an agent without browser engines refuses lightpanda");
+    assert!(refused.to_string().contains("lightpanda browser engine"));
+    sandbox
+        .browser()
+        .open_engine(BrowserEngine::Chromium)
+        .await
+        .expect("chromium needs no announcement");
     assert_eq!(
         sandbox
             .browser()

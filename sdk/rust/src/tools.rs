@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 
 use crate::agent::{Agent, AgentSocket, WsConnection};
 use crate::error::{HermitboxError, Result};
-use crate::generated::agent::{MountView, SshCreated, ToolAccess};
+use crate::generated::agent::{BrowserEngine, MountView, SshCreated, ToolAccess};
 use crate::generated::defaults::TOOLS_VERSION;
 use crate::generated::operations::{SshAddress, SshTransport};
 use crate::transport::{Transport, encode_segment};
@@ -116,10 +116,44 @@ impl Browser {
             .await
     }
 
+    /// Open the headless browser on `engine` and return its expiring CDP URL. Lightpanda
+    /// serves CDP without rendering pixels.
+    pub async fn open_engine(&self, engine: BrowserEngine) -> Result<ToolAccess> {
+        self.agent.require_tools(TOOLS_VERSION).await?;
+        self.require_engine(engine).await?;
+        self.agent
+            .request(
+                "/_hermitbox/browser",
+                Method::POST,
+                Some(json!({ "engine": engine.as_str() })),
+                None,
+            )
+            .await
+    }
+
+    async fn require_engine(&self, engine: BrowserEngine) -> Result<()> {
+        if engine == BrowserEngine::Chromium {
+            return Ok(());
+        }
+        self.agent.require_browser_engine(engine.as_str()).await
+    }
+
     /// Navigate to `url` and return a PNG screenshot.
     pub async fn screenshot(&self, url: &str) -> Result<Vec<u8>> {
+        self.shoot(json!({ "url": url })).await
+    }
+
+    /// Navigate to `url` on `engine` and return a PNG screenshot. Lightpanda renders no
+    /// pixels, so the agent refuses it.
+    pub async fn screenshot_engine(&self, url: &str, engine: BrowserEngine) -> Result<Vec<u8>> {
+        self.require_engine(engine).await?;
+        self.shoot(json!({ "url": url, "engine": engine.as_str() }))
+            .await
+    }
+
+    async fn shoot(&self, body: serde_json::Value) -> Result<Vec<u8>> {
         self.agent.require_tools(TOOLS_VERSION).await?;
-        let payload = serde_json::to_vec(&json!({ "url": url }))
+        let payload = serde_json::to_vec(&body)
             .map_err(|error| HermitboxError::local("serialize_error", error.to_string()))?;
         let response = self
             .agent

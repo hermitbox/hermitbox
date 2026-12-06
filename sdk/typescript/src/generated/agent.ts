@@ -17,7 +17,11 @@ export interface paths {
                 path?: never;
                 cookie?: never;
             };
-            requestBody?: never;
+            requestBody?: {
+                content: {
+                    "application/json": components["schemas"]["BrowserOpen"];
+                };
+            };
             responses: {
                 /** @description Completed */
                 200: {
@@ -1424,7 +1428,20 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * @description A browser engine the browser template can serve. Chromium is the default when a request
+         *     names none; Lightpanda serves CDP without rendering pixels.
+         * @enum {string}
+         */
+        BrowserEngine: "chromium" | "lightpanda";
+        /** @description Opening the browser optionally names its engine. */
+        BrowserOpen: {
+            /** @default null */
+            engine: components["schemas"]["BrowserEngine"] | null;
+        };
         BrowserShot: {
+            /** @default null */
+            engine: components["schemas"]["BrowserEngine"] | null;
             url: string;
         };
         Chunk: {
@@ -1666,6 +1683,8 @@ export interface components {
             text: string;
         };
         ToolAccess: {
+            /** @description The browser engine serving this CDP endpoint; absent for the desktop. */
+            engine?: components["schemas"]["BrowserEngine"] | null;
             /** Format: int64 */
             expiresAt: number;
             url: string;

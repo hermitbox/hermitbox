@@ -7,5 +7,8 @@ pub const DIRECTORY_ENV: &str = "HERMITBOX_TOOL_DIRECTORY";
 pub const DESKTOP_PORT: u16 = 6080;
 pub const VNC_PORT: u16 = 5900;
 pub const CDP_PORT: u16 = 9222;
+/// The browser template names its Lightpanda executable in this variable; an image without it
+/// serves Chromium alone.
+pub const LIGHTPANDA_ENV: &str = "HERMITBOX_LIGHTPANDA";
 pub(crate) use crate::contract::PNG;
 pub use crate::contract::{BROWSER_PORT, MAX_IMAGE_BYTES};

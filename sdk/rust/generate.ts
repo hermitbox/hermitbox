@@ -831,6 +831,9 @@ function generateAgent(): string {
   const language = schemas.Language
   if (!language?.enum) throw new Error('Missing agent Language enum')
   emitter.emitEnum('KernelLanguage', language.enum)
+  const engine = schemas.BrowserEngine
+  if (!engine?.enum) throw new Error('Missing agent BrowserEngine enum')
+  emitter.emitEnum('BrowserEngine', engine.enum)
   for (const name of ['KernelView', 'ToolAccess', 'MountView', 'SshCreated']) {
     const schema = schemas[name]
     if (!schema) throw new Error(`Missing agent OpenAPI schema: ${name}`)

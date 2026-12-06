@@ -1,9 +1,46 @@
 {
   "components": {
     "schemas": {
+      "BrowserEngine": {
+        "description": "A browser engine the browser template can serve. Chromium is the default when a request\nnames none; Lightpanda serves CDP without rendering pixels.",
+        "enum": [
+          "chromium",
+          "lightpanda"
+        ],
+        "type": "string"
+      },
+      "BrowserOpen": {
+        "additionalProperties": false,
+        "description": "Opening the browser optionally names its engine.",
+        "properties": {
+          "engine": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BrowserEngine"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "type": "object"
+      },
       "BrowserShot": {
         "additionalProperties": false,
         "properties": {
+          "engine": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BrowserEngine"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
           "url": {
             "type": "string"
           }
@@ -897,6 +934,17 @@
       },
       "ToolAccess": {
         "properties": {
+          "engine": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BrowserEngine"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The browser engine serving this CDP endpoint; absent for the desktop."
+          },
           "expiresAt": {
             "format": "int64",
             "type": "integer"
@@ -1006,6 +1054,16 @@
   "paths": {
     "/_hermitbox/browser": {
       "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BrowserOpen"
+              }
+            }
+          },
+          "required": false
+        },
         "responses": {
           "200": {
             "description": "Completed"
@@ -1800,6 +1858,10 @@
   },
   "x-hermitbox-kernels-version": 1,
   "x-hermitbox-tools": {
+    "browserEngines": [
+      "chromium",
+      "lightpanda"
+    ],
     "browserPort": 9223,
     "cdpPort": 9222,
     "desktopPort": 6080,
@@ -1807,6 +1869,7 @@
     "forwardHeader": "x-hermitbox-target-port",
     "fuseFeature": "native-fuse-mounts",
     "kindEnv": "HERMITBOX_TOOL_TEMPLATE",
+    "lightpandaEnv": "HERMITBOX_LIGHTPANDA",
     "mountsEnv": "HERMITBOX_BOOTSTRAP_MOUNTS",
     "sshForwardHeader": "x-hermitbox-ssh-session",
     "version": 1,
