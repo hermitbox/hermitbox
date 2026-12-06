@@ -1,0 +1,94 @@
+# Postgres in a Durable Object
+
+A real Postgres, one per Cloudflare Durable Object, reached from a console in
+your browser. Its data directory is rows in the object's own SQLite. When
+nobody sends it a statement it sleeps and leaves memory; your next key wakes
+it from those rows. `fork dev pr-42` copies a database into a second one
+beside it, for a branch or a preview.
+
+It is a development database: one backend (one connection at a time) and
+128 MB of memory for Postgres and its page cache together, a Durable
+Object's whole allowance.
+
+## The idea in plain words
+
+A development database is idle most of the day. A server that holds it costs
+money all day anyway. A Durable Object is a small program with its own SQLite
+database that Cloudflare keeps in memory only while it has work. Put Postgres
+in that shape and a development database costs almost nothing while you are
+not using it, wakes in a fraction of a second when you are, and copies in
+about as long as it takes to read its pages.
+
+| The database | Where it lives                                                                                                                                                 |
+| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Postgres     | [PGlite](https://github.com/electric-sql/pglite) 0.3.15: Postgres 17.5 built for WebAssembly, one per object, with PGlite's pgvector 0.8.0.                    |
+| Its files    | `src/pages.ts`: a file system PGlite writes to, one row per file and each file's bytes as 8 KiB pages, Postgres's own page size. A page of zeros takes no row. |
+| Durability   | PGlite syncs after every statement; the dirty pages go to SQLite in one transaction then, and the object's output gate holds the answer until they are stored. |
+| Sleep        | `sleep`, or a minute with no statement: Postgres shuts down cleanly and PGlite leaves memory. Nothing stays running, so Cloudflare can evict the object.       |
+| Wake         | The next statement starts PGlite on the stored pages.                                                                                                          |
+| Fork         | The source shuts down, and its rows are copied, 256 pages at a time, into a new object. Both then go on alone.                                                 |
+
+## The console
+
+The page opens straight into a database called `dev`, after an invisible
+Turnstile check. Each step prints a `[  OK  ]` line with how long it took,
+measured in the page (a Worker's clock stands still while it computes):
+
+```
+dev=# create table notes (id serial, body text);
+dev=# create extension vector;  pgvector 0.8.0 ships with it
+dev=# \dx vector               installed extensions, by name
+dev=# fork dev pr-42           copy dev into a new database, pr-42, and switch to it
+pr-42=# \c dev                 switch back
+dev=# sleep                    shut Postgres down; any key wakes it
+dev=# stats                    pages stored, awake or not
+dev=# \l                       your databases
+```
+
+SQL runs when a line ends with `;`, as in psql.
+
+## Limits
+
+A visitor's databases live 15 minutes from the first, at most 4 of them, each
+storing up to 96 MiB. A statement may be 16 KiB, and a result shows its first
+100 rows. The demo admits 60 visitors an hour, 5 from one address
+(`src/limits.ts`, `src/gate.ts`).
+
+What is rough:
+
+- A new database runs initdb in the object, about 2 seconds, and stores about
+  27 MiB of pages: three databases' catalogs and the WAL.
+- PGlite 0.3.15, not the newest: later versions ask for 128 MiB of memory
+  before they start, which is all a Durable Object has. 0.3.15 starts at
+  32 MiB. It passes Postgres 128 MB of shared buffers, so `scripts/assets.ts`
+  changes that to 4 MB in its wasm, in the same bytes.
+- Workers don't compile WebAssembly at run time. Postgres loads plpgsql and
+  its encodings with dlopen, and Emscripten builds a small module per JS
+  callback; all of them ship compiled, and `src/wasm.ts` hands them over when
+  PGlite asks to compile the same bytes. pgvector's files are written into
+  PGlite's file system when it starts (PGlite's own extension loader takes
+  the Node path in workerd). Another extension would need the same.
+- One connection, PGlite's: statements from two tabs take turns.
+
+## Run it yourself
+
+You need [Bun](https://bun.sh) and a Cloudflare account on the Workers Paid
+plan: the Worker is about 5.8 MB compressed, over the free plan's 3 MB.
+
+From this directory (it isn't a workspace of the repository's root, so the
+root's `bun install` leaves it out):
+
+```sh
+bun install
+cp .dev.vars.example .dev.vars   # Turnstile's test keys
+bun run dev                      # prepares PGlite's files, then wrangler dev
+bun run check                    # types and tests
+```
+
+To deploy, make a Turnstile widget for your workers.dev host, put its site
+key in `wrangler.toml` in place of the demo's, then:
+
+```sh
+bunx wrangler secret put TURNSTILE_SECRET
+bun run deploy
+```

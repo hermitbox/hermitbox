@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
+<title>hermitbox · postgres</title>
+<meta name="description" content="Postgres in a Cloudflare Durable Object: its pages in the object's SQLite, asleep for free when idle, awake on your next key, forked into a second database beside it.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="hermitbox · postgres">
+<meta property="og:description" content="Postgres in a Durable Object: pages in SQLite, sleeps when idle, wakes on your next key, forks beside itself.">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:title" content="hermitbox · postgres">
+<meta name="twitter:description" content="Postgres in a Durable Object: pages in SQLite, sleeps when idle, wakes on your next key, forks beside itself.">
+<meta name="theme-color" content="#0a0a0a">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/css/xterm.css">
+<link rel="stylesheet" href="/console.css">
+<style>
+  #term { height: 100%; }
+  #ts { position: fixed; right: 10px; bottom: 32px; }
+  #ts.shown { padding: 6px; background: var(--bg); border: 1px solid var(--line); }
+  .status button { all: unset; cursor: pointer; padding: 0 10px; color: var(--dim); }
+  .status button:hover, .status a:hover { color: var(--hi); }
+</style>
+</head>
+<body>
+<main class="screen"><div id="term"></div></main>
+<footer class="status">
+  <span class="mark">hermitbox</span>
+  <span class="seg" id="s-db">dev</span>
+  <span class="seg" id="s-state">starting</span>
+  <span class="seg wide" id="s-pages">pages -</span>
+  <span class="seg wide" id="s-size">-</span>
+  <span class="fill" id="s-fill">connecting</span>
+  <button type="button" id="s-help">help</button>
+  <a class="seg" href="https://github.com/hermitbox/hermitbox/tree/main/examples/postgres" style="border-right:0">source</a>
+</footer>
+<div id="ts"></div>
+<script src="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/lib/xterm.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.10.0/lib/addon-fit.js"></script>
+<script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit" async defer></script>
+<script src="/app.js" type="module"></script>
+</body>
+</html>

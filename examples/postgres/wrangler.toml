@@ -1,0 +1,44 @@
+# The Postgres demo: PGlite in one Durable Object per database, its data
+# directory as 8 KiB pages in the object's SQLite. `bun run dev` or
+# `bun run deploy` prepares PGlite's files first (scripts/assets.ts).
+name = "hermitbox-postgres"
+main = "src/worker.ts"
+compatibility_date = "2026-11-01"
+workers_dev = true
+
+[[rules]]
+type = "CompiledWasm"
+globs = ["**/*.wasm"]
+fallthrough = false
+
+[[rules]]
+type = "Data"
+globs = ["**/*.data"]
+fallthrough = false
+
+[assets]
+directory = "public"
+binding = "ASSETS"
+run_worker_first = ["/api/*"]
+
+[vars]
+# The demo's own Turnstile widget; on your account, make one for your
+# workers.dev host, put its site key here and its secret in
+# `wrangler secret put TURNSTILE_SECRET`. `.dev.vars` overrides it with
+# Turnstile's always-passing test pair for local runs.
+TURNSTILE_SITE_KEY = "0x4AAAAAAGjFfwFXohccJakM"
+
+[[durable_objects.bindings]]
+name = "DATABASE"
+class_name = "Database"
+
+[[durable_objects.bindings]]
+name = "GATE"
+class_name = "Gate"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Database", "Gate"]
+
+[observability]
+enabled = true
