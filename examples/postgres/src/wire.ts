@@ -84,13 +84,91 @@ export const SENDS_AT = new Set<number>([
  * hangs its exec and ends its process on the wire. Such a statement never
  * reaches it; Postgres refuses it instead. COPY … TO STDOUT works.
  */
-const COPY_FROM_STDIN = /\bcopy\b[\s\S]*?\bfrom\s+stdin\b/i
 export const COPY_IN_REFUSED =
   'COPY FROM STDIN is not supported here: PGlite cannot take rows from a client. Use INSERT, or COPY TO STDOUT to read.'
 
-/** Whether `sql` holds a COPY that reads from the client. */
+type Word = { word: string; depth: number }
+
+/**
+ * The words of each statement in `sql`, upper-cased, with comments, string
+ * literals (plain, E'' and dollar-quoted) and quoted identifiers left out,
+ * and each word's parenthesis depth. Enough to find a COPY's direction; not a
+ * parser.
+ */
+export function statementWords(sql: string): Word[][] {
+  const statements: Word[][] = [[]]
+  let depth = 0
+  let i = 0
+  const skipQuoted = (quote: string, backslash: boolean) => {
+    for (i++; i < sql.length; i++) {
+      if (backslash && sql[i] === '\\') i++
+      else if (sql[i] === quote) {
+        if (sql[i + 1] === quote) i++
+        else break
+      }
+    }
+    i++
+  }
+  while (i < sql.length) {
+    const c = sql[i]
+    if (c === '-' && sql[i + 1] === '-') {
+      while (i < sql.length && sql[i] !== '\n') i++
+    } else if (c === '/' && sql[i + 1] === '*') {
+      let nested = 0
+      for (; i < sql.length; i++) {
+        if (sql[i] === '/' && sql[i + 1] === '*') {
+          nested++
+          i++
+        } else if (sql[i] === '*' && sql[i + 1] === '/') {
+          nested--
+          i++
+          if (nested === 0) break
+        }
+      }
+      i++
+    } else if (c === "'") skipQuoted("'", false)
+    else if (c === '"') skipQuoted('"', false)
+    else if (c === '$' && /^\$[A-Za-z_]?[A-Za-z0-9_]*\$/.test(sql.slice(i))) {
+      const tag = (
+        sql.slice(i).match(/^\$[A-Za-z_]?[A-Za-z0-9_]*\$/) as RegExpMatchArray
+      )[0]
+      const end = sql.indexOf(tag, i + tag.length)
+      i = end < 0 ? sql.length : end + tag.length
+    } else if (/[A-Za-z_]/.test(c)) {
+      let j = i
+      while (j < sql.length && /[A-Za-z0-9_$]/.test(sql[j])) j++
+      const word = sql.slice(i, j).toUpperCase()
+      if (
+        (word === 'E' || word === 'X' || word === 'B' || word === 'U&') &&
+        sql[j] === "'"
+      ) {
+        i = j
+        skipQuoted("'", word === 'E')
+      } else {
+        statements[statements.length - 1].push({ word, depth })
+        i = j
+      }
+    } else {
+      if (c === '(') depth++
+      else if (c === ')') depth = Math.max(0, depth - 1)
+      else if (c === ';') {
+        statements.push([])
+        depth = 0
+      }
+      i++
+    }
+  }
+  return statements.filter((words) => words.length > 0)
+}
+
+/** Whether `sql` holds a COPY that reads its rows from the client. */
 export function isCopyIn(sql: string): boolean {
-  return COPY_FROM_STDIN.test(sql)
+  return statementWords(sql).some((words) => {
+    if (words[0]?.word !== 'COPY') return false
+    const top = words.filter((w) => w.depth === 0).map((w) => w.word)
+    const from = top.indexOf('FROM')
+    return from >= 0 && top[from + 1] === 'STDIN'
+  })
 }
 
 /** A statement that makes Postgres raise the refusal itself, with the right transaction state. */

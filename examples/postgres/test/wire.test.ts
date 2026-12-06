@@ -169,6 +169,28 @@ test('a Parse of COPY FROM STDIN keeps its statement name and loses the COPY', (
   const guarded = new TextDecoder().decode(guard(parse).subarray(5))
   expect(guarded.startsWith('s1\0DO $refused$')).toBe(true)
   expect(guarded.includes('copy t from stdin')).toBe(false)
+  expect(isCopyIn(guarded)).toBe(false)
   expect(isCopyIn('COPY t (a, b) FROM\n  STDIN WITH (FORMAT csv)')).toBe(true)
   expect(isCopyIn('COPY t TO STDOUT')).toBe(false)
+})
+
+test('COPY FROM STDIN is found past comments and case, never inside strings', () => {
+  const copyIn = [
+    'COPY t FROM STDIN',
+    'copy t from /* the client */ stdin',
+    'COPY t (a, b) FROM\n  -- rows follow\n  STDIN WITH (FORMAT csv)',
+    'SELECT 1; COPY t FROM STDIN',
+    'COPY "My Table" FROM stdin',
+  ]
+  const not = [
+    "SELECT 'copy from stdin'",
+    'SELECT $$ COPY t FROM STDIN $$',
+    "SELECT E'it\\'s copy t from stdin'",
+    '-- COPY t FROM STDIN\nSELECT 1',
+    'COPY t TO STDOUT',
+    'COPY (SELECT * FROM stdin) TO STDOUT',
+    'SELECT * FROM stdin',
+  ]
+  for (const sql of copyIn) expect([sql, isCopyIn(sql)]).toEqual([sql, true])
+  for (const sql of not) expect([sql, isCopyIn(sql)]).toEqual([sql, false])
 })
