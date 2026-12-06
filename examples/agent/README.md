@@ -20,7 +20,7 @@ machine sleeps when the agent does.
 | The agent | `src/agent.ts`: an `Agent` from the agents SDK. A visitor's message goes to Workers AI with the tools below; the answer, each tool call and its result stream back over the page's WebSocket. |
 | The Linux | `src/linux/`: [unkernel](https://github.com/pithings/unkernel), Linux built for WebAssembly with an aarch64 emulator for programs, in the same object. Its disk is 4 KiB rows in the object's SQLite (`disk.ts`); sleep is a snapshot of its memory in the same database (`snapshot.ts`). `linux.ts` is the one class the agent uses, and it knows nothing about the agent. |
 | The tools | `src/tools.ts`: the Hermitbox SDK's sandbox tools, with the same names, descriptions and input shapes (`sandbox_run`, `sandbox_read`, `sandbox_write`, `sandbox_snapshot`, `sandbox_sleep`, `sandbox_wake`), and output bounded as the SDK bounds it. A tool called while the Linux sleeps wakes it first. |
-| Sleep | 20 seconds after the agent's last tool call, or on `sandbox_sleep`, the Linux's memory goes into SQLite and its kernel stops. Nothing is left running, so the object can be evicted. |
+| Sleep | 5 seconds after the agent's last tool call, or on `sandbox_sleep`, the Linux's memory goes into SQLite and its kernel stops. Nothing is left running, so the object can be evicted. |
 | Wake | The next tool call reads the snapshot back and resumes the kernel. A process started with `&` before the sleep is still running after it. |
 | The page | `public/`: a console that prints a systemd-style line for each step it sees finish (the Turnstile check, the agent made, the Linux booted, every sleep and wake, each answer) with the time the page measured: a Worker's clock stands still while it computes, so it can't time itself. |
 
@@ -37,9 +37,10 @@ asleep at that instant, as after a snapshot. `DELETE /api/agents/<id>` deletes a
 agent and its Linux now rather than at its deadline.
 
 The forks page, `/showcase.html` on the demo, shows it: an agent writes a small project whose
-test fails, it is forked three times, each fork tries a different fix at once,
+test fails, it is forked three times, each fork tries a different fix,
 and the fork whose test passes is kept while the other two are deleted, each
-step with its time.
+step with its time. The fixes run one after another, each fork asleep before
+the next wakes (see what is rough, below).
 
 ## Isolation
 
@@ -71,6 +72,13 @@ call writes at most 1024 tokens, and the conversation the model is given back
 is kept within 48 KB, oldest turns dropped first.
 
 What is rough:
+
+- The demo's agents are Durable Objects of one class, and Cloudflare may run
+  several in one isolate, sharing its 128 MB. Two awake 64 MB machines, or one
+  awake while another wakes, can go over it, and the isolate is reset: the
+  agent's next call boots or restores its Linux again. So a Linux sleeps 5
+  seconds after the agent's last tool call, and the forks page runs one fork
+  at a time.
 
 - No JIT: Workers don't compile WebAssembly at run time, so guest programs
   run on unkernel's interpreter. A shell is quick; CPU-heavy programs are slow.

@@ -11,13 +11,13 @@ const now = () => performance.now()
 const took = (t) => `${Math.round(now() - t)} ms`
 
 /** The broken project the first agent writes, and the three fixes. */
-const SETUP = `Create the directory /data/proj with exactly these two files.
+const SETUP = `Write these two files exactly as given, with sandbox_write, and do not fix or change anything: the test is meant to fail for now.
 calc.sh:
 add() { echo $(($1 - $2)); }
 test.sh:
 . /data/proj/calc.sh
 if [ "$(add 2 3)" = 5 ]; then echo PASS; else echo FAIL; exit 1; fi
-Then run: sh /data/proj/test.sh`
+Then run: sh /data/proj/test.sh, and tell me what it printed.`
 const FIXES = [
   ['times', '*'],
   ['plus', '+'],
@@ -128,23 +128,38 @@ function ask(id, text) {
   })
 }
 
+/** Waits until agent `id`'s Linux is asleep (its idle sleep), so the next one can wake. */
+function rest(id) {
+  return new Promise((resolve) => {
+    const scheme = location.protocol === 'https:' ? 'wss' : 'ws'
+    const ws = new WebSocket(
+      `${scheme}://${location.host}/agents/linux-agent/${id}`,
+    )
+    const done = () => {
+      clearTimeout(timer)
+      ws.close()
+      resolve()
+    }
+    // Never longer than the idle sleep and a margin.
+    const timer = setTimeout(done, config.limits.idleMs + 5000)
+    ws.onmessage = (event) => {
+      const m = JSON.parse(event.data)
+      if (m.t === 'hello' && m.state !== 'awake') done()
+      if (m.t === 'slept') done()
+    }
+    ws.onerror = done
+  })
+}
+
 /** The last command result in an answer, and whether the test passed. */
 function verdict(events) {
   const results = events.filter(
     (e) => e.t === 'result' && e.name === 'sandbox_run',
   )
-  const last = results.at(-1)
-  const passed = Boolean(
-    last && /"code":0/.test(last.output) && /PASS/.test(last.output),
-  )
-  let shown = ''
-  try {
-    shown = String(JSON.parse(last?.output ?? '{}').stdout ?? '').trim()
-  } catch {
-    // Cut for the page: the test's word is still in it.
-    shown = /PASS|FAIL/.exec(last?.output ?? '')?.[0] ?? ''
-  }
-  return { passed, shown }
+  const last = results.at(-1)?.output ?? ''
+  // The test prints one word; an agent may have printed more around it.
+  const shown = [...last.matchAll(/PASS|FAIL/g)].at(-1)?.[0] ?? ''
+  return { passed: /"code":0/.test(last) && shown === 'PASS', shown }
 }
 
 async function run() {
@@ -185,26 +200,28 @@ async function run() {
   }
 
   t = now()
-  line('info', `Each fork tries a different fix, all at once`)
-  const tries = await Promise.all(
-    forks.map(async (fork, i) => {
-      const t0 = now()
-      try {
-        const events = await ask(fork.id, fix(FIXES[i][1]))
-        return { fork, ...verdict(events), time: took(t0) }
-      } catch (error) {
-        return { fork, passed: false, shown: error.message, time: took(t0) }
-      }
-    }),
-  )
-  for (const tried of tries) {
+  // One fork at a time, each asleep before the next wakes: machines of one
+  // class can share an isolate's 128 MB, so two awake 64 MiB guests may not fit.
+  line('info', 'Each fork tries a different fix, one after another')
+  const tries = []
+  for (const [i, fork] of forks.entries()) {
+    const t0 = now()
+    let tried
+    try {
+      const events = await ask(fork.id, fix(FIXES[i][1]))
+      tried = { fork, ...verdict(events), time: took(t0) }
+    } catch (error) {
+      tried = { fork, passed: false, shown: error.message, time: took(t0) }
+    }
+    tries.push(tried)
     line(
       tried.passed ? 'ok' : 'fail',
-      `${tried.fork.name} tried "${FIXES[forks.indexOf(tried.fork)][1]}": its test says ${tried.shown || '(nothing)'}`,
+      `${fork.name} tried "${FIXES[i][1]}": its test says ${tried.shown || '(nothing)'}`,
       tried.time,
     )
+    await rest(fork.id)
   }
-  line('info', `The three fixes ran side by side`, took(t))
+  line('info', 'The three fixes, one after another', took(t))
 
   const kept = tries.find((tried) => tried.passed)
   t = now()

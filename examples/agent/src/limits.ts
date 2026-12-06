@@ -21,8 +21,12 @@ export const limits = {
   diskBytes: 128 * MIB,
   /** An agent, its Linux and everything they stored are deleted this long after it was made. */
   lifetimeMs: 15 * MINUTE,
-  /** The Linux sleeps this long after the agent's last tool call. */
-  idleMs: 20 * SECOND,
+  /**
+   * The Linux sleeps this long after the agent's last tool call. Short: the
+   * machines of this demo can share one isolate's 128 MB, so the fewer are
+   * awake at once the better (README.md).
+   */
+  idleMs: 5 * SECOND,
   /** The longest message a visitor may send the agent. */
   promptChars: 2000,
   /** Messages one agent answers over its life. */
