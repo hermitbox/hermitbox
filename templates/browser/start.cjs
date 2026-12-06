@@ -102,13 +102,13 @@ function debuggerPath(address){
   const url=new URL(address)
   return url.protocol==='ws+unix:'?url.pathname.slice(url.pathname.lastIndexOf(':')+1)||'/':url.pathname
 }
+/** A copy of the discovery answer whose debugger URL goes through the exposed prefix. */
 function rewrite(version,policy){
   const external=new URL(policy.url)
   external.protocol=external.protocol==='https:'?'wss:':'ws:'
   external.pathname=external.pathname.replace(/\/$/,'')+debuggerPath(version.webSocketDebuggerUrl)
   external.search=new URLSearchParams({token:policy.token}).toString()
-  version.webSocketDebuggerUrl=external.toString()
-  return version
+  return {...version,webSocketDebuggerUrl:external.toString()}
 }
 // Read at boot: the agent writes this policy before it issues any access, which replaces it.
 const chromiumSandbox=sandboxed(root)
@@ -131,7 +131,6 @@ async function main(){
     const light=policy.engine==='lightpanda'
     if(request.url.split('?')[0].replace(/\/$/,'')==='/json/version'){
       try{
-        // Fresh discovery each time: rewrite() changes the answer it is given.
         const version=light?(await startLightpanda().started,await lightpandaVersion()):(await startChromium(),await (await fetch(`http://127.0.0.1:${cdp}/json/version`)).json())
         response.setHeader('content-type','application/json');response.end(JSON.stringify(rewrite(version,policy)))
       }catch{response.writeHead(HTTP_STATUS_BAD_GATEWAY);response.end()}
