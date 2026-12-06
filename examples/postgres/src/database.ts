@@ -22,6 +22,7 @@ import { INITIAL_MEMORY, limits } from './limits.ts'
 import { PagesFs, type Store } from './pages.ts'
 import { untar } from './tar.ts'
 import { asWorker, installCompiled } from './wasm.ts'
+import { answer, COPY_IN_REFUSED, isCopyIn, PROTOCOL, tokenOf } from './wire.ts'
 
 installCompiled(COMPILED)
 
@@ -102,6 +103,13 @@ export class Database extends DurableObject<object> {
   #pg?: PGlite
   #fs?: PagesFs
   #opening?: Promise<Start>
+  /**
+   * Names the running Postgres backend. A bridge's WebSocket keeps the one it
+   * started on (its attachment): a socket whose backend has gone (a sleep, or
+   * the object leaving memory) would otherwise carry on in a fresh backend,
+   * with its transaction and prepared statements silently gone.
+   */
+  #backend?: string
   /** Every statement, sleep and fork, one at a time. */
   #queue: Promise<unknown> = Promise.resolve()
 
@@ -219,6 +227,7 @@ export class Database extends DurableObject<object> {
       installVector(pg)
       this.#pg = pg
       this.#fs = fs
+      this.#backend = crypto.randomUUID()
       return made ? 'made' : 'woke'
     })().finally(() => {
       this.#opening = undefined
@@ -232,6 +241,8 @@ export class Database extends DurableObject<object> {
   }
 
   async #run(text: string): Promise<Answer> {
+    if (isCopyIn(text))
+      return { ok: false, error: { message: COPY_IN_REFUSED, code: '0A000' } }
     if (new TextEncoder().encode(text).length > limits.statementBytes)
       return {
         ok: false,
@@ -278,7 +289,9 @@ export class Database extends DurableObject<object> {
       await this.#pg.close()
       this.#fs?.flush()
       this.#pg = undefined
+      this.#backend = undefined
     }
+    this.#endWireSessions('The database slept; connect again.')
     const usage = new PagesFs(this.#store()).usage()
     this.#fs = undefined
     await this.#schedule()
@@ -355,6 +368,88 @@ export class Database extends DurableObject<object> {
     })
   }
 
+  /**
+   * The token a bridge connects with: this object's id, then a secret it
+   * keeps. Made on first use; it ends when the database is deleted.
+   */
+  async wireToken(): Promise<string> {
+    this.#mustBeWhole()
+    return `${this.ctx.id.toString()}.${this.#secret(true)}`
+  }
+
+  #secret(make: boolean): string | undefined {
+    const sql = this.ctx.storage.sql
+    sql.exec('CREATE TABLE IF NOT EXISTS wire (secret TEXT NOT NULL)')
+    const row = sql.exec('SELECT secret FROM wire').toArray()[0]
+    if (row || !make) return row ? String(row.secret) : undefined
+    const secret = [...crypto.getRandomValues(new Uint8Array(24))]
+      .map((b) => b.toString(16).padStart(2, '0'))
+      .join('')
+    sql.exec('INSERT INTO wire VALUES (?)', secret)
+    return secret
+  }
+
+  /** A bridge's WebSocket, once its token matches; hibernates between frames. */
+  async fetch(request: Request): Promise<Response> {
+    if (request.headers.get('Upgrade') !== 'websocket')
+      return new Response('A bridge connects with a WebSocket.', {
+        status: 426,
+      })
+    const given = tokenOf(request)
+    const secret = this.#secret(false)
+    const offered = new TextEncoder().encode(
+      given.ok ? (given.token.split('.')[1] ?? '') : '',
+    )
+    const kept = new TextEncoder().encode(secret ?? '')
+    if (
+      !secret ||
+      offered.length !== kept.length ||
+      !crypto.subtle.timingSafeEqual(offered, kept)
+    )
+      return new Response('No such database, or a wrong token.', {
+        status: 403,
+      })
+    const pair = new WebSocketPair()
+    this.ctx.acceptWebSocket(pair[1])
+    return new Response(null, {
+      status: 101,
+      webSocket: pair[0],
+      headers: { 'Sec-WebSocket-Protocol': PROTOCOL },
+    })
+  }
+
+  /** One frame of a bridge's messages, answered in turn with every statement. */
+  async webSocketMessage(ws: WebSocket, message: ArrayBuffer | string) {
+    if (
+      typeof message === 'string' ||
+      message.byteLength > limits.wireFrameBytes
+    ) {
+      ws.close(1003, 'The wire protocol comes in binary frames up to 1 MiB.')
+      return
+    }
+    await this.#exclusive(async () => {
+      try {
+        await this.#open()
+        const kept = ws.deserializeAttachment() as { backend?: string } | null
+        if (kept?.backend && kept.backend !== this.#backend) {
+          ws.close(1012, 'The database restarted; connect again.')
+          return
+        }
+        if (!kept?.backend) ws.serializeAttachment({ backend: this.#backend })
+        ws.send(await answer(this.#pg as PGlite, new Uint8Array(message)))
+        await this.#schedule()
+      } catch (error) {
+        const reason = error instanceof Error ? error.message : String(error)
+        ws.close(1011, reason.slice(0, 120))
+      }
+    })
+  }
+
+  /** Closes every bridge's WebSocket: their backend is ending. */
+  #endWireSessions(reason: string) {
+    for (const ws of this.ctx.getWebSockets()) ws.close(1012, reason)
+  }
+
   /** Whether Postgres is running here now, and what is stored. */
   async stats(): Promise<{ awake: boolean; pages: number; bytes: number }> {
     return {
@@ -373,6 +468,8 @@ export class Database extends DurableObject<object> {
       await this.#pg?.close().catch(() => undefined)
       this.#pg = undefined
       this.#fs = undefined
+      this.#backend = undefined
+      this.#endWireSessions('The database has ended.')
       await this.ctx.storage.deleteAll()
       return
     }

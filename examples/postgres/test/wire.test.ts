@@ -1,0 +1,237 @@
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * The bridge end to end: node-postgres connects to the bridge on localhost,
+ * which carries the wire protocol over a WebSocket to a server that answers
+ * the way a database's Durable Object does (`answer` on a real PGlite).
+ */
+import { afterAll, beforeAll, expect, test } from 'bun:test'
+import { PGlite } from '@electric-sql/pglite'
+import { Client } from 'pg'
+import { listen } from '../bridge.ts'
+import {
+  answer,
+  concat,
+  FRONTEND,
+  guard,
+  INVALID_AUTHORIZATION,
+  isCopyIn,
+  messages,
+  PROTOCOL,
+  protocolsFor,
+  tokenOf,
+} from '../src/wire.ts'
+
+let pg: PGlite
+let server: ReturnType<typeof Bun.serve>
+let bridge: { port: number; close(): void }
+const TOKEN = 'abc.secret'
+
+beforeAll(async () => {
+  pg = await PGlite.create()
+  server = Bun.serve({
+    port: 0,
+    fetch(request, srv) {
+      // As the database object does: the token from the subprotocol, or 403.
+      const offered = tokenOf(request)
+      if (!offered.ok || offered.token !== TOKEN)
+        return new Response('wrong token', { status: 403 })
+      return srv.upgrade(request, {
+        data: undefined,
+        headers: { 'Sec-WebSocket-Protocol': PROTOCOL },
+      })
+        ? undefined
+        : new Response('no', { status: 400 })
+    },
+    websocket: {
+      async message(ws, data) {
+        ws.send(await answer(pg, new Uint8Array(data as Buffer)))
+      },
+    },
+  })
+  bridge = await listen(`ws://127.0.0.1:${server.port}/`, TOKEN, 0)
+})
+
+afterAll(async () => {
+  bridge.close()
+  server.stop(true)
+  await pg.close()
+})
+
+const connect = async () => {
+  const client = new Client({
+    host: '127.0.0.1',
+    port: bridge.port,
+    user: 'postgres',
+    database: 'postgres',
+  })
+  await client.connect()
+  return client
+}
+
+test('a client runs simple and parameterized queries through the bridge', async () => {
+  const client = await connect()
+  await client.query('CREATE TABLE notes (id serial, body text)')
+  await client.query('INSERT INTO notes (body) VALUES ($1), ($2)', ['a', 'b'])
+  const rows = await client.query<{ body: string }>(
+    'SELECT body FROM notes WHERE id > $1 ORDER BY id',
+    [0],
+  )
+  expect(rows.rows.map((row) => row.body)).toEqual(['a', 'b'])
+  await client.end()
+})
+
+test('an error answers that query only, and the connection goes on', async () => {
+  const client = await connect()
+  await expect(client.query('SELECT * FROM missing')).rejects.toThrow(
+    'relation "missing" does not exist',
+  )
+  const ok = await client.query<{ n: number }>('SELECT 1::int AS n')
+  expect(ok.rows[0].n).toBe(1)
+  await client.end()
+})
+
+test('a second connection sees what the first committed', async () => {
+  const first = await connect()
+  await first.query('CREATE TABLE seen (a int); INSERT INTO seen VALUES (7)')
+  await first.end()
+  const second = await connect()
+  const rows = await second.query<{ a: number }>('SELECT a FROM seen')
+  expect(rows.rows[0].a).toBe(7)
+  await second.end()
+})
+
+test('a frame splits into whole messages, and a cut one is refused', () => {
+  const sync = new Uint8Array([FRONTEND.sync, 0, 0, 0, 4])
+  const query = concat([
+    new Uint8Array([FRONTEND.query, 0, 0, 0, 13]),
+    new TextEncoder().encode('SELECT 1\0'),
+  ])
+  expect(messages(concat([query, sync])).map((m) => m[0])).toEqual([
+    FRONTEND.query,
+    FRONTEND.sync,
+  ])
+  expect(() => messages(query.subarray(0, 8))).toThrow()
+})
+
+test('a token travels in the subprotocol, and one in the address is refused', () => {
+  const at = (url: string, protocols?: string[]) =>
+    tokenOf(
+      new Request(url, {
+        headers: protocols
+          ? { 'Sec-WebSocket-Protocol': protocols.join(', ') }
+          : {},
+      }),
+    )
+  expect(at('https://x/api/wire', protocolsFor('id.secret'))).toEqual({
+    ok: true,
+    token: 'id.secret',
+  })
+  expect(at('https://x/api/wire?token=id.secret').ok).toBe(false)
+  expect(
+    at('https://x/api/wire?token=id.secret', protocolsFor('id.secret')).ok,
+  ).toBe(false)
+  expect(at('https://x/api/wire').ok).toBe(false)
+  expect(at('https://x/api/wire', ['hermitbox-token.id.secret']).ok).toBe(false)
+})
+
+test('a wrong token gets a FATAL 28000 at connect, and the bridge serves the next client', async () => {
+  const wrong = await listen(`ws://127.0.0.1:${server.port}/`, 'abc.nope', 0)
+  const refused = new Client({
+    host: '127.0.0.1',
+    port: wrong.port,
+    user: 'postgres',
+    database: 'postgres',
+  })
+  refused.on('error', () => undefined)
+  const failure = (await refused.connect().catch((error) => error)) as {
+    code?: string
+    severity?: string
+    message?: string
+  }
+  expect(failure.code).toBe(INVALID_AUTHORIZATION)
+  expect(failure.severity).toBe('FATAL')
+  expect(failure.message).toContain('run \\conninfo again')
+  // The same bridge, the next client: refused the same way, not dropped.
+  const again = new Client({
+    host: '127.0.0.1',
+    port: wrong.port,
+    user: 'postgres',
+    database: 'postgres',
+  })
+  again.on('error', () => undefined)
+  const second = (await again.connect().catch((error) => error)) as {
+    code?: string
+  }
+  expect(second.code).toBe(INVALID_AUTHORIZATION)
+  wrong.close()
+})
+
+test('COPY FROM STDIN is refused by Postgres itself, and the connection goes on', async () => {
+  const client = await connect()
+  await client.query('CREATE TABLE copied (a int)')
+  const refused = await client
+    .query('COPY copied FROM STDIN')
+    .catch((error: { code?: string }) => error)
+  expect((refused as { code?: string }).code).toBe('0A000')
+  const out = await client.query<{ n: number }>('SELECT 1::int AS n')
+  expect(out.rows[0].n).toBe(1)
+  await client.end()
+})
+
+test('a Parse of COPY FROM STDIN keeps its statement name and loses the COPY', () => {
+  const encode = (text: string) => new TextEncoder().encode(text)
+  const body = concat([encode('s1\0copy t from stdin\0'), new Uint8Array(2)])
+  const parse = new Uint8Array(5 + body.length)
+  parse[0] = FRONTEND.parse
+  new DataView(parse.buffer).setInt32(1, 4 + body.length)
+  parse.set(body, 5)
+  const guarded = new TextDecoder().decode(guard(parse).subarray(5))
+  expect(guarded.startsWith('s1\0DO $refused$')).toBe(true)
+  expect(guarded.includes('copy t from stdin')).toBe(false)
+  expect(isCopyIn(guarded)).toBe(false)
+  expect(isCopyIn('COPY t (a, b) FROM\n  STDIN WITH (FORMAT csv)')).toBe(true)
+  expect(isCopyIn('COPY t TO STDOUT')).toBe(false)
+})
+
+test('COPY FROM STDIN is found past comments and case, never inside strings', () => {
+  const copyIn = [
+    'COPY t FROM STDIN',
+    'copy t from /* the client */ stdin',
+    'COPY t (a, b) FROM\n  -- rows follow\n  STDIN WITH (FORMAT csv)',
+    'SELECT 1; COPY t FROM STDIN',
+    'COPY "My Table" FROM stdin',
+  ]
+  const not = [
+    "SELECT 'copy from stdin'",
+    'SELECT $$ COPY t FROM STDIN $$',
+    "SELECT E'it\\'s copy t from stdin'",
+    '-- COPY t FROM STDIN\nSELECT 1',
+    'COPY t TO STDOUT',
+    'COPY (SELECT * FROM stdin) TO STDOUT',
+    'SELECT * FROM stdin',
+  ]
+  for (const sql of copyIn) expect([sql, isCopyIn(sql)]).toEqual([sql, true])
+  for (const sql of not) expect([sql, isCopyIn(sql)]).toEqual([sql, false])
+})
+
+test('a database that refuses the WebSocket ends that client only, not the bridge', async () => {
+  const refused = await listen('ws://127.0.0.1:1/', 'x.y', 0)
+  const attempt = new Client({
+    host: '127.0.0.1',
+    port: refused.port,
+    user: 'postgres',
+    database: 'postgres',
+  })
+  attempt.on('error', () => undefined)
+  const failure = (await attempt.connect().catch((error) => error)) as {
+    code?: string
+  }
+  expect(failure.code).toBe(INVALID_AUTHORIZATION)
+  // The same bridge process still serves other bridges' clients.
+  const ok = await connect()
+  expect((await ok.query<{ n: number }>('SELECT 2::int AS n')).rows[0].n).toBe(
+    2,
+  )
+  await ok.end()
+  refused.close()
+})

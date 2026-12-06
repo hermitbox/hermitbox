@@ -10,5 +10,5 @@
     "lib": ["es2023"],
     "types": ["@cloudflare/workers-types", "bun"]
   },
-  "include": ["src", "test", "scripts", "generated"]
+  "include": ["bridge.ts", "src", "test", "scripts", "generated"]
 }
