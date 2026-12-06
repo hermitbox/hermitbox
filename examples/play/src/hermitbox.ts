@@ -11,7 +11,7 @@
 import type {
   ExecEvent,
   MakeRequest,
-  SandboxMetrics,
+  SandboxMetricsSample,
   SandboxView,
   SnapshotView,
 } from 'hermitbox'
@@ -235,10 +235,11 @@ export class HermitboxApi {
     )
   }
 
-  /** The sandbox's latest usage sample: CPU, memory and processes against its limits. */
+  /** The sandbox's latest usage sample: CPU, memory and processes against its limits, or a
+   * sample whose `metrics` is null when none has been taken yet. */
   metrics(id: string) {
     return this.#timed(() =>
-      this.#call<{ at: string; metrics: SandboxMetrics }>(
+      this.#call<SandboxMetricsSample>(
         `/v1/sandboxes/${encodeURIComponent(id)}/metrics`,
       ),
     )

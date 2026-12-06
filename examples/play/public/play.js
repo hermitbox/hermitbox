@@ -184,6 +184,8 @@ class Pane {
     this.closed = false
     /** Frames waiting for the socket to (re)open. */
     this.pending = []
+    /** Keys the visitor has typed, so a late verb never submits their unfinished line. */
+    this.keys = 0
     this.el = document.createElement('section')
     this.el.className = 'pane'
     this.label = document.createElement('span')
@@ -207,7 +209,10 @@ class Pane {
       this.verb(data)
       return true
     })
-    this.term.onData((data) => this.send({ type: 'stdin', data }))
+    this.term.onData((data) => {
+      this.keys += 1
+      this.send({ type: 'stdin', data })
+    })
     this.term.onResize(({ cols, rows }) =>
       this.send({ type: 'resize', cols, rows }),
     )
@@ -247,6 +252,11 @@ class Pane {
   }
 
   line(text = '') {
+    // While a verb runs, a line the visitor started typing ends before the verb's output.
+    if (this.typing !== undefined && this.keys !== this.typing) {
+      this.term.write('\r\n')
+      this.typing = this.keys
+    }
     this.term.write(`${text}\r\n`)
   }
 
@@ -337,12 +347,15 @@ class Pane {
 
   /** A typed `hermitbox …` command, as the sandbox printed it. Its lines replace the prompt
    * the shell printed when the command returned, and a fresh prompt follows them, except after
-   * `sleep` (the next key wakes it) and `delete` (the pane goes). */
+   * `sleep` (the next key wakes it), `delete` (the pane goes), or when the visitor has typed
+   * meanwhile. */
   async verb(text) {
     const [name = 'help', ...args] = text.trim().split(/\s+/)
     const run = Object.hasOwn(VERBS, name) ? VERBS[name] : undefined
     await this.settle()
     this.clearPrompt()
+    const keys = this.keys
+    this.typing = keys
     let quiet = false
     try {
       if (!run)
@@ -352,7 +365,12 @@ class Pane {
       this.line(failed(error.message))
       event(error.message)
     }
-    if (!quiet) this.prompt()
+    this.typing = undefined
+    if (quiet) return
+    // A fresh prompt only when the shell's line is still empty: an Enter sent over what the
+    // visitor typed meanwhile would run it for them.
+    if (this.keys === keys) this.prompt()
+    else this.line(dim('(what you typed is still on the line: Enter runs it)'))
   }
 }
 
@@ -473,13 +491,20 @@ const VERBS = {
   async stats(pane) {
     const result = await call('stats', { box: pane.id })
     const m = result.metrics
+    if (!m) {
+      pane.line(dim('no usage sample yet; try again in a few seconds'))
+      return
+    }
+    const value = (number, show) => (number == null ? '-' : show(number))
     pane.line(
-      `  cpu     ${m.cpuSecondsTotal.toFixed(2)} s used, limit ${(m.cpuLimitMillis ?? 0) / 1000} cpu`,
+      `  cpu     ${value(m.cpuSecondsTotal, (n) => `${n.toFixed(2)} s`)} used, limit ${value(m.cpuLimitMillis, (n) => `${n / 1000} cpu`)}`,
     )
     pane.line(
-      `  memory  ${mib(m.memoryWorkingSetBytes ?? m.memoryBytes)} of ${mib(m.memoryLimitBytes)}`,
+      `  memory  ${value(m.memoryWorkingSetBytes ?? m.memoryBytes, mib)} of ${value(m.memoryLimitBytes, mib)}`,
     )
-    pane.line(`  pids    ${m.pids} of ${m.pidsLimit}`)
+    pane.line(
+      `  pids    ${value(m.pids, String)} of ${value(m.pidsLimit, String)}`,
+    )
     pane.line(ok(`Read ${pane.id}'s usage`, result.ms))
   },
 
