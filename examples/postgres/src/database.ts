@@ -178,14 +178,19 @@ export class Database extends DurableObject<object> {
     await this.ctx.storage.setAlarm(Math.min(expires, idle))
   }
 
-  async #open(): Promise<Start> {
-    if (this.#pg) return 'running'
+  /** Refuses a database never made, deleted, or still receiving a fork. */
+  #mustBeWhole() {
     if (this.#meta('expires') === undefined)
       throw new Error('This database was never made, or it has been deleted.')
     if (this.#meta('copying') === 1)
       throw new Error(
         'This database is still being forked. Try again in a moment.',
       )
+  }
+
+  async #open(): Promise<Start> {
+    if (this.#pg) return 'running'
+    this.#mustBeWhole()
     this.#opening ??= (async () => {
       const fs = new PagesFs(this.#store(), {
         quotaBytes: limits.storedBytes,
@@ -278,6 +283,7 @@ export class Database extends DurableObject<object> {
     child: DurableObjectStub<Database>,
     expiresAt: number,
   ): Promise<{ pages: number; bytes: number }> {
+    this.#mustBeWhole()
     await this.#sleep()
     await child.prepareCopy(expiresAt)
     const sql = this.ctx.storage.sql

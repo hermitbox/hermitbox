@@ -130,7 +130,10 @@ async function act(
       // What a failed fork copied goes before its name can be taken again.
       await database(env, visitor, body.to).discard()
       await gate(env).release(visitor, body.to)
-      throw error
+      return refuse(
+        error instanceof Error ? error.message : 'The fork failed.',
+        409,
+      )
     }
   }
   return refuse('Not found.', 404)
