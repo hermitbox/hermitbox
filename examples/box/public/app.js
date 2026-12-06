@@ -39,6 +39,8 @@ let replay = false
 let missed = -1
 /** Console bytes this page has had, counted as the object counts them. */
 let received = 0
+/** Replay frames xterm is still rendering; its answers to their queries aren't typing. */
+let rendering = 0
 let since = 0
 let sleepSince = 0
 let activity = 0
@@ -138,16 +140,23 @@ function banner() {
 function release() {
   if (!holding) return
   holding = false
-  for (const bytes of held) output(bytes)
+  for (const bytes of held) output(bytes, true)
   held = []
 }
 
-function output(bytes) {
+function output(bytes, replayed = false) {
   if (holding) {
     held.push(bytes)
     return
   }
-  term.write(bytes)
+  if (replayed) {
+    rendering++
+    term.write(bytes, () => {
+      rendering--
+    })
+  } else {
+    term.write(bytes)
+  }
   const text = decoder.decode(bytes, { stream: true })
   const cut = text.lastIndexOf('\n')
   // The prompt asks the terminal where its cursor is; a redraw mustn't ask again.
@@ -235,9 +244,11 @@ function connect(id) {
           bytes = bytes.subarray(Math.max(0, bytes.length - missed))
         replay = false
         missed = -1
-      } else {
-        received += bytes.length
+        // Held output (the first replay) is rendered by release(), also guarded.
+        output(bytes, true)
+        return
       }
+      received += bytes.length
       output(bytes)
       return
     }
@@ -426,7 +437,7 @@ async function start() {
   term.onData((data) => {
     // A cursor-position report answers an old query: the shell gave up on it.
     if (data.startsWith('\u001b[') && /^.\[\d+;\d+R$/.test(data)) return
-    if (ws?.readyState !== WebSocket.OPEN || holding) return
+    if (ws?.readyState !== WebSocket.OPEN || holding || rendering) return
     if (state === 'asleep' || state === 'new') {
       since = now()
       setState('waking')
