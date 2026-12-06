@@ -5,7 +5,7 @@
  * connections from a real Postgres client, forks into an independent copy, sleeps when idle, wakes
  * on the next connection and is deleted with its data. */
 import { afterAll, beforeAll, expect, test } from 'bun:test'
-import { existsSync, mkdtempSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -275,4 +275,16 @@ test('stop lets a create under way finish, and refuses a new one', async () => {
   await expect(local.create('later')).rejects.toThrow('stopping')
   await local.rm('late').catch(() => undefined)
   await rm(other, { recursive: true, force: true })
+})
+
+test('an rm whose record cannot be written changes nothing and can be retried', async () => {
+  await supervisor.fork('dev', 'pr-46')
+  // The record's next version cannot be written: a directory sits where its file would go.
+  mkdirSync(`${paths.record}.next`)
+  await expect(supervisor.rm('pr-46')).rejects.toThrow()
+  expect(supervisor.get('pr-46').name).toBe('pr-46')
+  expect(readRecord(paths).map((one) => one.name)).toContain('pr-46')
+  await rm(`${paths.record}.next`, { recursive: true })
+  await supervisor.rm('pr-46')
+  expect(readRecord(paths).map((one) => one.name)).not.toContain('pr-46')
 })

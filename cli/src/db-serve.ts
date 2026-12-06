@@ -61,7 +61,7 @@ type Held = {
   lifecycle: Promise<unknown>
   /** Its clients' sockets, so removing it can close them. */
   clients: Set<Socket>
-  /** Set once `rm` has begun: nothing may wake it again. */
+  /** Set once `rm` or shutdown has begun: nothing may wake it again. */
   removed?: true
   connections: number
   lastUsed: number
@@ -160,6 +160,8 @@ export class Supervisor {
       const database = await this.#plan(name, null)
       const dir = dataDir(this.#paths, name)
       await this.#undoing(name, dir, async () => {
+        // Files no record names are a removal that did not finish: they are not this database.
+        await rm(dir, { recursive: true, force: true })
         await mkdir(dir, { recursive: true, mode: 0o700 })
         await this.#once('init', dir)
         await this.#hold(database)
@@ -244,18 +246,15 @@ export class Supervisor {
   rm(name: string) {
     return this.#turn(async () => {
       const held = this.#find(name)
-      // No new connection first, and no wake; then the backend ends and its clients are
-      // closed, and only then do its files go. The listener's close waits for those clients.
-      held.removed = true
-      const closed = new Promise((resolve) => held.listener.close(resolve))
-      this.#held.delete(name)
-      await this.#sleep(held)
-      for (const client of held.clients) client.destroy()
-      await closed
+      // The record first: if it cannot be written, nothing has changed and rm can be retried.
       writeRecord(
         this.#paths,
         readRecord(this.#paths).filter((database) => database.name !== name),
       )
+      // Then no new connection and no wake; the backend ends and its clients are closed, and
+      // only then do its files go. The listener's close waits for those clients.
+      this.#held.delete(name)
+      await this.#close(held)
       await this.#locked(held, () =>
         rm(dataDir(this.#paths, name), { recursive: true, force: true }),
       )
@@ -344,7 +343,8 @@ export class Supervisor {
 
   #wake(held: Held): Promise<Awake> {
     return this.#locked(held, async () => {
-      if (held.removed) throw new NotFound(`${held.database.name} was deleted`)
+      if (held.removed)
+        throw new NotFound(`${held.database.name} is deleted or shutting down`)
       if (held.awake) return held.awake
       // Beside the control socket, named by port: short, whatever the database's name.
       const socket = join(
@@ -449,12 +449,22 @@ export class Supervisor {
         )
   }
 
+  /** Ends a database's service: no new connection or wake, its backend stopped, its clients
+   * closed and its listener closed. */
+  async #close(held: Held) {
+    held.removed = true
+    const closed = new Promise((resolve) => held.listener.close(resolve))
+    await this.#sleep(held)
+    for (const client of held.clients) client.destroy()
+    await closed
+  }
+
   /** A clean exit: no new change starts, the one under way (a create or fork still writing its
-   * files) finishes, and then every database sleeps. */
+   * files) finishes, and then every database stops taking connections and its backend ends. */
   async stop() {
     this.#stopping = true
     await this.#changing
-    for (const held of this.#held.values()) await this.#sleep(held)
+    await Promise.all([...this.#held.values()].map((held) => this.#close(held)))
   }
 }
 
