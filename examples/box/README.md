@@ -29,6 +29,7 @@ This example puts a Linux machine in that shape:
 | Wake | Your next key arrives on the open WebSocket. Cloudflare starts the object, which reads the snapshot back and resumes the kernel; the key goes to the shell that was waiting for it (`src/box.ts`). |
 | Coming back | The page keeps the machine's id (in the address and the browser's storage). Close the tab, open the page again: it finds the same machine, asleep, with its screen, until the machine is deleted. |
 | `hbx` | A program in the guest's PATH that the object answers itself, through unkernel's host commands (`src/commands.ts`): `hbx sleep` puts the machine to sleep now, `hbx stats` says what it uses and how its last wake went, `hbx about` lists what runs here. |
+| The prompt | The kernel's own initramfs, with a small archive appended at boot (`src/guest.ts`): Hermitbox's prompt, the box's name as host name, and the base system's start-up script without its notes. No program of unkernel's is changed. |
 | The terminal | xterm.js in the page, joined to the object by that WebSocket. |
 
 The page opens straight into the machine and prints a systemd-style line for
