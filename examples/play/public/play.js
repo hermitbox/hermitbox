@@ -72,6 +72,9 @@ function took(ms) {
 function ok(text, ms) {
   return `[${green('  OK  ')}] ${text}${ms === undefined ? '' : dim(` (${took(ms)})`)}`
 }
+function waiting(text) {
+  return `[${dim(' WAIT ')}] ${text}`
+}
 function failed(text) {
   return `[${red('FAILED')}] ${text}`
 }
@@ -182,7 +185,7 @@ async function waitForSlot(pane, details) {
   const capacity = details?.capacity ?? '?'
   const longest = Date.now() + (details?.retryAfterS ?? 60) * 1000
   pane.line(
-    failed(
+    waiting(
       `All ${capacity} playground sandboxes are in use. Each lives at most 15 minutes, so one frees by ${clock(longest)} at the latest.`,
     ),
   )
@@ -688,7 +691,7 @@ async function boot() {
     expiresAt = started.expiresAt
     placeholder.line(
       ok(
-        `Deletes itself at ${clock(expiresAt)}, or ${limits.abandonS / 60} minutes after you close this page`,
+        `Deletes itself at ${clock(expiresAt)}, or ${Math.max(1, Math.round(limits.abandonS / 60))} min after you close this page`,
       ),
     )
     placeholder.id = box.id
