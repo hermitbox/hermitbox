@@ -5,6 +5,7 @@
  */
 import { routeAgentRequest } from 'agents'
 import type { Env } from './env.ts'
+import { forkAgent } from './fork.ts'
 import { limits } from './limits.ts'
 import { checkIsolation, IsolationRefused } from './linux/linux.ts'
 
@@ -84,6 +85,36 @@ async function makeAgent(request: Request, env: Env): Promise<Response> {
   return json({ id, name, expiresAt })
 }
 
+/** Forks an agent (fork.ts), counted by the gate as a new agent. */
+async function makeFork(
+  request: Request,
+  env: Env,
+  from: string,
+): Promise<Response> {
+  const address = request.headers.get('CF-Connecting-IP') ?? 'unknown'
+  const id = [...crypto.getRandomValues(new Uint8Array(16))]
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('')
+  const now = Date.now()
+  const admission = await gate(env).admit(id, address, now)
+  if (!admission.ok) return json({ error: admission.reason }, 429)
+  const forked = await forkAgent(env, from, id, now)
+  if (!forked.ok) return json({ error: forked.error }, forked.status)
+  return json({ id: forked.id, name: forked.name })
+}
+
+/** Deletes an agent, its Linux and their rows now, instead of at its deadline. */
+async function deleteAgent(env: Env, id: string): Promise<Response> {
+  const stub = env.LinuxAgent.get(env.LinuxAgent.idFromName(id))
+  if (!(await stub.status())) return json({ error: 'no such agent' }, 404)
+  try {
+    await stub.expire()
+  } catch {
+    // destroy() ends the object's isolate under the call; the rows are gone.
+  }
+  return json({ deleted: id })
+}
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url)
@@ -93,6 +124,13 @@ export default {
     if (url.pathname === '/api/agents' && request.method === 'POST') {
       return makeAgent(request, env)
     }
+    const forkOf = url.pathname.match(/^\/api\/agents\/([^/]+)\/fork$/)
+    if (forkOf && request.method === 'POST') {
+      const from = forkOf[1]
+      if (!ID.test(from) || !(await gate(env).known(from, Date.now())))
+        return json({ error: 'no such agent' }, 404)
+      return makeFork(request, env, from)
+    }
     const status = url.pathname.match(/^\/api\/agents\/([^/]+)$/)
     const socket = url.pathname.match(AGENT_PATH)
     const id = (status ?? socket)?.[1]
@@ -101,6 +139,7 @@ export default {
       // nobody made leaves no Durable Object behind.
       if (!ID.test(id) || !(await gate(env).known(id, Date.now())))
         return json({ error: 'no such agent' }, 404)
+      if (status && request.method === 'DELETE') return deleteAgent(env, id)
       if (status) {
         const s = await env.LinuxAgent.get(
           env.LinuxAgent.idFromName(id),

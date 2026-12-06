@@ -45,6 +45,12 @@ export const limits = {
   tokensPerTurn: 40_000,
   /** The most tokens one model call may write. */
   outputTokens: 1024,
+  /** Snapshots one agent's Linux keeps (a fork takes one); a new one drops the oldest. */
+  snapshotsKept: 3,
+  /** How much of a snapshot's rows one copy step moves into a fork. */
+  copyBytes: 4 * MIB,
+  /** Forks one agent may make over its life. */
+  forksPerAgent: 3,
   /** The conversation the model is given back, as JSON; older turns are dropped. */
   historyBytes: 48 * 1024,
   stepWindowMs: DAY,

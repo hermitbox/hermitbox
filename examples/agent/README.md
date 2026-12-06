@@ -27,6 +27,20 @@ machine sleeps when the agent does.
 Try asking it to start a counter in the background, wait until the status
 line says the Linux is asleep, then ask whether the counter is still going.
 
+## Forks
+
+`POST /api/agents/<id>/fork` makes a new agent from one: it gets the
+conversation, the turns already used, the page's log, and a copy of the Linux
+from one instant (its disk rows and its memory, so its files and running
+processes), and then each goes on by itself (`src/fork.ts`). The parent is left
+asleep at that instant, as after a snapshot. `DELETE /api/agents/<id>` deletes an
+agent and its Linux now rather than at its deadline.
+
+The forks page, `/showcase.html` on the demo, shows it: an agent writes a small project whose
+test fails, it is forked three times, each fork tries a different fix at once,
+and the fork whose test passes is kept while the other two are deleted, each
+step with its time.
+
 ## Isolation
 
 This machine's isolation is WebAssembly's inside a V8 isolate, which the
@@ -46,7 +60,9 @@ Hermitbox node.
 
 Each agent's Linux has 64 MB of memory, 128 MB of disk, one CPU and no
 network. An agent answers 20 messages, with at most 8 model calls each, and
-is deleted 15 minutes after it is made, with everything it stored. Making one
+is deleted 15 minutes after it is made, with everything it stored. A fork is
+counted as a new agent, keeps its parent's deadline and the turns it had used,
+and an agent forks at most 3 times. Making one
 needs a Turnstile check, and one Durable Object (`src/gate.ts`) caps how many
 agents the demo makes in an hour, how many one address may make, and how many
 model calls and tokens the whole demo spends in a day (`src/limits.ts`). One
@@ -95,7 +111,8 @@ Cloudflare account following its README.
 ## Files
 
 - `src/worker.ts`: the page, making agents, and passing each page's WebSocket to its agent.
-- `src/agent.ts`: the Agent: the model, its tools, and the Linux's idle sleep.
+- `src/agent.ts`: the Agent: the model, its tools, the Linux's idle sleep, and its side of a fork.
+- `src/fork.ts`: forking an agent with its Linux.
 - `src/tools.ts`: the SDK's sandbox tools on this Linux.
 - `src/linux/linux.ts`: the Linux machine, its sleep and wake, and the isolation check.
 - `src/linux/disk.ts`: the SQLite block device.
