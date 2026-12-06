@@ -25,6 +25,7 @@ import {
 
 let pg: PGlite
 let connections = 0
+let open = 0
 let server: ReturnType<typeof Bun.serve<Statements>>
 let bridge: { port: number; close(): void }
 const TOKEN = 'abc.secret'
@@ -50,14 +51,12 @@ beforeAll(async () => {
       async message(ws, data) {
         ws.send(await answer(pg, new Uint8Array(data as Buffer), ws.data))
       },
-      async close(ws) {
-        // As the database object does: what Postgres lists under this connection's prefix.
-        const left = await pg.query<{ name: string }>(
-          'SELECT name FROM pg_prepared_statements WHERE starts_with(name, $1)',
-          [ws.data.prefix],
-        )
-        for (const { name } of left.rows)
-          await pg.exec(deallocate(name)).catch(() => undefined)
+      async open() {
+        open++
+      },
+      async close() {
+        // As the database object does: once no connection is left, nobody is mid-query.
+        if (--open === 0) await pg.exec('DEALLOCATE ALL').catch(() => undefined)
       },
     },
   })
@@ -258,18 +257,22 @@ test('two clients that prepare the same names at once, and a reconnect, do not c
   await one.end()
   const three = await connect()
   expect((await three.query({ ...read, values: [3] })).rows[0].n).toBe(4)
-  // The first client's statement goes with it, once its close is handled; the other two remain.
-  const count = async () =>
+  // While others are connected, a closed client's statement stays under its own prefix.
+  const prepared = async (client: Client) =>
     (
-      await three.query<{ n: number }>(
+      await client.query<{ n: number }>(
         'SELECT count(*)::int AS n FROM pg_prepared_statements',
       )
     ).rows[0].n
-  for (let tries = 0; tries < 50 && (await count()) !== 2; tries++)
-    await Bun.sleep(20)
-  expect(await count()).toBe(2)
+  expect(await prepared(three)).toBe(3)
   await two.end()
   await three.end()
+  // Once nobody is connected, they all go.
+  const four = await connect()
+  for (let tries = 0; tries < 50 && (await prepared(four)) !== 0; tries++)
+    await Bun.sleep(20)
+  expect(await prepared(four)).toBe(0)
+  await four.end()
 })
 
 test('a renamed Parse keeps its query, and the unnamed statement stays unnamed', () => {

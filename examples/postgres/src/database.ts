@@ -25,7 +25,6 @@ import { asWorker, installCompiled } from './wasm.ts'
 import {
   answer,
   COPY_IN_REFUSED,
-  deallocate,
   isCopyIn,
   PROTOCOL,
   Statements,
@@ -471,18 +470,21 @@ export class Database extends DurableObject<object> {
     })
   }
 
-  /** A bridge connection ended: what it prepared on the shared backend goes with it. */
+  /**
+   * A bridge connection ended. Its statements stay under its own prefix, where nobody can
+   * collide with them, until no connection is left: only then is no client in the middle of an
+   * extended query whose unnamed statement or portal a cleanup would replace, and DEALLOCATE ALL
+   * clears every connection's at once. Sleep clears them too.
+   */
   async webSocketClose(ws: WebSocket) {
     const kept = ws.deserializeAttachment() as Wire
     await this.#exclusive(async () => {
       if (!this.#pg || !kept.backend || kept.backend !== this.#backend) return
-      // Postgres knows what this connection prepared: every name carries its prefix.
-      const left = await this.#pg.query<{ name: string }>(
-        'SELECT name FROM pg_prepared_statements WHERE starts_with(name, $1)',
-        [kept.prefix],
-      )
-      for (const { name } of left.rows)
-        await this.#pg.exec(deallocate(name)).catch(() => undefined)
+      const open = this.ctx
+        .getWebSockets()
+        .filter((other) => other !== ws && other.readyState === WebSocket.OPEN)
+      if (open.length === 0)
+        await this.#pg.exec('DEALLOCATE ALL').catch(() => undefined)
     })
   }
 
