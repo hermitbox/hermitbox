@@ -202,6 +202,9 @@ function follow(project) {
       showStatus()
       return
     }
+    // What happened before this page was following is not printed again, but whether the app
+    // is building still counts.
+    if (e.type === 'turn' && e.replay) state.building = e.running
     if (e.replay) return
     if (e.type === 'turn') {
       state.building = e.running
@@ -215,6 +218,8 @@ function follow(project) {
     if (e.type === 'version') {
       ok(`Snapshot v${e.version.n} saved`, e.ms)
       call(`/api/projects/${project.id}`).then((fresh) => {
+        // Another app may have been opened while this was on its way.
+        if (state.events !== events) return
         state.project = fresh
         showStatus()
         preview(fresh, true)
@@ -247,6 +252,7 @@ function step(entry) {
 
 async function attach(project, how) {
   state.project = project
+  state.building = false
   showStatus()
   setState(project.status?.state ?? 'running', 'ok')
   preview(project)
@@ -523,7 +529,7 @@ async function run(line) {
   print(
     span($('ps1').textContent, 'dim'),
     ' ',
-    text.replace(/(\bkey\s+)\S+/, '$1••••'),
+    text.replace(/^(\s*key\s+)\S+/i, '$1••••'),
   )
   if (!text) return
   state.history.push(text)
