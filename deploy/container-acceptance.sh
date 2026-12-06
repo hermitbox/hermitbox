@@ -42,6 +42,17 @@ install_apt_prerequisites() {
     fixture_apt install -y dbus-user-session libpam-systemd polkitd
   fi
 }
+# A Fedora mirror can answer at a trickle. dnf's defaults wait out each file, so a slow mirror is
+# dropped after 15 s under 64 KiB/s and librepo takes the next one from the metalink; a whole
+# install that still fails is tried again, up to three times.
+fixture_dnf() {
+  for hermitbox_dnf_try in 1 2 3; do
+    if timeout --kill-after=5s 75s dnf install -y --setopt=timeout=15 --setopt=minrate=64k \
+      --setopt=retries=5 "$@"; then return 0; fi
+    echo "dnf install $* failed (try $hermitbox_dnf_try of 3)" >&2
+  done
+  return 1
+}
 install_ubuntu_prerequisites() {
   for hermitbox_ubuntu_mirror in ${HERMITBOX_TEST_UBUNTU_MIRRORS:?The Ubuntu fixture needs its archive mirrors}; do
     rewrite_ubuntu_sources "$1" "$hermitbox_ubuntu_mirror" || return 1
@@ -59,8 +70,11 @@ if command -v apt-get >/dev/null; then
 elif command -v apk >/dev/null; then
   apk add --no-cache curl ca-certificates python3 shadow tar
 elif command -v dnf >/dev/null; then
-  dnf install -y python3 shadow-utils util-linux tar gzip
-  command -v curl >/dev/null || dnf install -y curl-minimal
+  fixture_dnf python3 shadow-utils util-linux tar gzip
+  command -v curl >/dev/null || fixture_dnf curl-minimal
+  if [ "${HERMITBOX_PREPARE_ONLY:-0}" = 1 ]; then
+    fixture_dnf systemd-pam dbus-broker polkit
+  fi
 else
   echo 'Test preparation needs a supported distribution package manager' >&2; exit 1
 fi

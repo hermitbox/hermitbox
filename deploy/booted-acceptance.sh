@@ -50,18 +50,14 @@ hermitbox_guest_env=(--env "HERMITBOX_TEST_UBUNTU_MIRRORS=$(jq -r '.ubuntuMirror
 echo 'Booted acceptance: detecting guest init'
 hermitbox_guest_init=$(fixture_incus exec hermitbox "${hermitbox_guest_env[@]}" -- cat /proc/1/comm)
 if [ "$hermitbox_guest_init" = systemd ]; then
-  # The host deadline also covers entering the guest. The inner phases allow six minutes for
-  # prerequisites, two for Fedora login packages and one for logind, plus bounded checks and cleanup.
+  # The host deadline also covers entering the guest. The inner phases allow eight minutes for
+  # prerequisites (the login packages included) and one for logind, plus bounded checks and cleanup.
   echo 'Booted acceptance: entering guest preparation'
-  sudo timeout --kill-after=5s 10m incus exec hermitbox "${hermitbox_guest_env[@]}" -- sh -c '
+  sudo timeout --kill-after=5s 12m incus exec hermitbox "${hermitbox_guest_env[@]}" -- sh -c '
     set -eu
     echo "Booted acceptance: installing guest prerequisites"
-    HERMITBOX_PREPARE_ONLY=1 timeout --kill-after=5s 6m sh /container-acceptance.sh
+    HERMITBOX_PREPARE_ONLY=1 timeout --kill-after=5s 8m sh /container-acceptance.sh
     [ "$(id -u hermitboxtest)" = 1001 ]
-    if [ "$(. /etc/os-release; echo "$ID")" = fedora ]; then
-      echo "Booted acceptance: installing Fedora login packages"
-      timeout --kill-after=5s 2m dnf install -y systemd-pam dbus-broker polkit
-    fi
     echo "Booted acceptance: starting guest logind"
     if ! timeout --kill-after=5s 1m systemctl start systemd-logind.service ||
        ! timeout --kill-after=5s 5s systemctl is-active --quiet systemd-logind.service; then
