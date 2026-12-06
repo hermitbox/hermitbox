@@ -161,7 +161,18 @@ export class Database extends DurableObject<object> {
 
   /** The fork's last batch has arrived: the database may open. */
   async finish(): Promise<void> {
+    this.#mustBeCopying()
     this.#setMeta('copying', 0)
+  }
+
+  /**
+   * Refuses a batch for a copy that is no longer under way: the expiry alarm
+   * may have deleted the destination between two batches, and pages taken
+   * after that would have no expiry left to delete them.
+   */
+  #mustBeCopying() {
+    if (this.#meta('expires') === undefined || this.#meta('copying') !== 1)
+      throw new Error('This fork ended before its copy was whole.')
   }
 
   /** Deletes everything, for a fork that failed part way. */
@@ -318,6 +329,7 @@ export class Database extends DurableObject<object> {
 
   /** Takes one batch of a fork. */
   async receive(batch: Batch): Promise<void> {
+    this.#mustBeCopying()
     const store = this.#store()
     new PagesFs(store)
     this.ctx.storage.transactionSync(() => {
