@@ -13,6 +13,7 @@
 
 import { StatusCodes } from 'http-status-codes'
 import { HermitboxFailure } from './hermitbox.ts'
+import { readLimits } from './limits.ts'
 import { MAX_CODE_CHARS, readCode, runOnce } from './run.ts'
 import type { Env, Namespace, ObjectId } from './runtime.ts'
 import { verifyTurnstile } from './turnstile.ts'
@@ -21,7 +22,15 @@ export { Capacity } from './capacity.ts'
 export { PlaySession } from './session.ts'
 
 const COOKIE = 'play_session'
-const VERBS = new Set(['sleep', 'wake', 'snapshot', 'fork', 'delete'])
+const VERBS = new Set([
+  'sleep',
+  'wake',
+  'snapshot',
+  'snapshots',
+  'fork',
+  'delete',
+  'stats',
+])
 
 /** The session the cookie names, or a new one; a cookie that isn't an object id starts over. */
 export function sessionId(
@@ -46,6 +55,18 @@ export function sessionId(
 export function sameOrigin(request: Request) {
   const origin = request.headers.get('origin')
   return origin === null || origin === new URL(request.url).origin
+}
+
+/** The limits a visitor's sandbox gets, as the console's status line shows them. */
+export function publicLimits(env: Env) {
+  const limits = readLimits(env)
+  return {
+    cpuMillis: limits.cpuMillis,
+    memoryMb: limits.memoryMb,
+    pidsLimit: limits.pidsLimit,
+    lifetimeS: limits.lifetimeS,
+    network: 'none',
+  }
 }
 
 function failure(status: number, code: string, message: string) {
@@ -90,7 +111,10 @@ async function run(request: Request, env: Env): Promise<Response> {
 async function route(request: Request, env: Env): Promise<Response> {
   const url = new URL(request.url)
   if (url.pathname === '/api/config')
-    return Response.json({ turnstileSiteKey: env.TURNSTILE_SITE_KEY })
+    return Response.json({
+      turnstileSiteKey: env.TURNSTILE_SITE_KEY,
+      limits: publicLimits(env),
+    })
   if (url.pathname === '/api/capacity')
     return env.CAPACITY.get(env.CAPACITY.idFromName('global')).fetch(
       new Request('https://capacity/status'),

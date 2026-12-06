@@ -11,10 +11,11 @@
 import type {
   ExecEvent,
   MakeRequest,
+  SandboxMetrics,
   SandboxView,
   SnapshotView,
 } from 'hermitbox'
-import { SDK_DEFAULTS } from '../../../sdk/typescript/src/generated/defaults.ts'
+import { entrypoint } from './command.ts'
 
 export type { MakeRequest, SandboxView, SnapshotView }
 
@@ -23,13 +24,10 @@ export type { MakeRequest, SandboxView, SnapshotView }
 export const DEFAULT_IMAGE = 'alpine:3.22'
 
 /** The image part of a make request. A sandbox made from an image keeps that image's own
- * command, which for a shell image exits at once; the SDK gives such a request its keep-alive
- * entrypoint, and so does this, taken from the SDK's generated defaults. */
+ * command, which for a shell image exits at once; this gives it `command.ts`'s entrypoint,
+ * which installs the `hermitbox` command and then runs the SDK's keep-alive. */
 export function imageRequest(image: string | undefined) {
-  return {
-    image: image || DEFAULT_IMAGE,
-    entrypoint: [...SDK_DEFAULTS.entrypoint],
-  }
+  return { image: image || DEFAULT_IMAGE, entrypoint: entrypoint() }
 }
 
 /** The fields of the API's `SandboxToken` this file reads; the SDK doesn't export that type. */
@@ -223,6 +221,27 @@ export class HermitboxApi {
         )
       await new Promise((resolve) => setTimeout(resolve, 250))
     }
+  }
+
+  /** The sandbox's snapshots, as the API lists them: id, size and when. */
+  snapshots(id: string) {
+    return this.#timed(
+      async () =>
+        (
+          await this.#call<{ snapshots: SnapshotView[] }>(
+            `/v1/sandboxes/${encodeURIComponent(id)}/snapshots`,
+          )
+        ).snapshots,
+    )
+  }
+
+  /** The sandbox's latest usage sample: CPU, memory and processes against its limits. */
+  metrics(id: string) {
+    return this.#timed(() =>
+      this.#call<{ at: string; metrics: SandboxMetrics }>(
+        `/v1/sandboxes/${encodeURIComponent(id)}/metrics`,
+      ),
+    )
   }
 
   /** Opens the sandbox's terminal: a token from the public API, then a socket to the sandbox's

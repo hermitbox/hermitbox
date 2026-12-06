@@ -109,12 +109,16 @@ describe('runOnce', () => {
     return { calls, env, api, bodies }
   }
 
-  test('a run asks for an admitted image with a keep-alive entrypoint', async () => {
+  test('a run asks for an admitted image, the command and the keep-alive', async () => {
     const { env, api, bodies } = world()
     await runOnce(env, 'echo ok', '1.2.3.4', api)
     const made = bodies.get('/v1/sandboxes') as Record<string, unknown>
     expect(made.image).toBe(DEFAULT_IMAGE)
-    expect(made.entrypoint).toEqual([...SDK_DEFAULTS.entrypoint])
+    const keepAlive = SDK_DEFAULTS.entrypoint[2]
+    const run = made.entrypoint as string[]
+    expect(run.slice(0, 2)).toEqual([...SDK_DEFAULTS.entrypoint.slice(0, 2)])
+    expect(run[2]?.endsWith(keepAlive)).toBe(true)
+    expect(run[2]).toContain('/usr/local/bin/hermitbox')
     expect(made.network).toBe('none')
   })
 

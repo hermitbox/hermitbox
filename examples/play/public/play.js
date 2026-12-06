@@ -1,26 +1,97 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
- * The playground page: it asks for a Turnstile token, starts a session, and draws one pane per
- * sandbox, each with its terminal (xterm.js), its buttons and a log of how long each took. It
- * talks only to the playground's Worker; it never sees a Hermitbox key.
+ * The playground console: a real Hermitbox sandbox's shell filling the tab, opened the moment
+ * the page loads, after a boot log of what Hermitbox did and how long each step took. Hermitbox's
+ * verbs are a command inside the sandbox, `hermitbox` (or `hb`): it prints a private escape
+ * (OSC 7701) that this page catches, runs through the playground's Worker, and answers with
+ * `[  OK  ]` lines and the API's times in place of the shell's next prompt. A fork splits the screen
+ * tmux-style, with the second sandbox live beside the first.
+ *
+ * Not for keys: the page talks only to the Worker, which holds the Hermitbox key.
  */
 
-const boxes = document.getElementById('boxes')
-const startButton = document.getElementById('start-button')
-const startNote = document.getElementById('start-note')
-const template = document.getElementById('box-template')
-const panes = new Map()
-let turnstileToken = ''
-// Turnstile's script calls this once it has loaded (its `onload` parameter). The script is
-// added only after the callback exists, so it can never load first and call nothing.
-const turnstileLoaded = new Promise((resolve) => {
-  window.playTurnstileLoaded = resolve
-  const script = document.createElement('script')
-  script.src =
-    'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&onload=playTurnstileLoaded'
-  script.async = true
-  document.head.append(script)
-})
+const OSC_VERB = 7701
+const ESC = '\x1b['
+const paint = (code) => (text) => `${ESC}${code}m${text}${ESC}0m`
+const green = paint('32')
+const red = paint('31')
+const dim = paint('90')
+const bold = paint('1')
+
+const THEME = {
+  background: '#0a0a0a',
+  foreground: '#d4d4d4',
+  cursor: '#ff5a47',
+  cursorAccent: '#0a0a0a',
+  selectionBackground: '#333333',
+  black: '#0a0a0a',
+  red: '#ff5a47',
+  green: '#4ec96b',
+  yellow: '#e0b341',
+  blue: '#7aa2f7',
+  magenta: '#c49cde',
+  cyan: '#6cc4c4',
+  white: '#d4d4d4',
+  brightBlack: '#6e6e6e',
+  brightRed: '#ff7a6b',
+  brightGreen: '#6fe08a',
+  brightYellow: '#f0cc6a',
+  brightBlue: '#9ab8fa',
+  brightMagenta: '#d8b8ec',
+  brightCyan: '#8ee0e0',
+  brightWhite: '#ffffff',
+}
+const MONO = getComputedStyle(document.documentElement)
+  .getPropertyValue('--mono')
+  .trim()
+
+/** What each tier is, in the docs' words (docs/concepts/isolation.md). */
+const TIERS = [
+  ['process', "confined processes on the host's kernel"],
+  ['wasm', 'WebAssembly in a virtual kernel'],
+  ['container', "namespaces and cgroups on the host's kernel"],
+  ['gvisor', "the container's settings under gVisor's user-space kernel"],
+  ['vm', 'a Firecracker virtual machine with its own kernel'],
+]
+
+const REFUSALS = {
+  full: 'every playground sandbox is in use; try again in a minute',
+  rate_limited: 'this address has started enough sandboxes for now',
+  session_full: 'this session already holds two sandboxes; delete one first',
+  turnstile: 'the check that you are a person did not pass; reload to retry',
+}
+
+const $ = (id) => document.getElementById(id)
+const now = () => performance.now()
+
+function took(ms) {
+  return ms < 1000
+    ? `${Math.max(1, Math.round(ms))} ms`
+    : `${(ms / 1000).toFixed(2)} s`
+}
+function ok(text, ms) {
+  return `[${green('  OK  ')}] ${text}${ms === undefined ? '' : dim(` (${took(ms)})`)}`
+}
+function failed(text) {
+  return `[${red('FAILED')}] ${text}`
+}
+function mib(bytes) {
+  return `${(bytes / 1024 / 1024).toFixed(1)} MiB`
+}
+function short(id) {
+  return id.length > 14 ? `${id.slice(0, 6)}…${id.slice(-4)}` : id
+}
+function decode(base64) {
+  return Uint8Array.from(atob(base64), (char) => char.charCodeAt(0))
+}
+
+/** A refused call: its code picks a plain reason, else the API's own message is shown. */
+class Refused extends Error {
+  constructor(code, message) {
+    super(REFUSALS[code] ?? message)
+    this.code = code
+  }
+}
 
 async function call(verb, body) {
   const response = await fetch(`/api/${verb}`, {
@@ -30,189 +101,505 @@ async function call(verb, body) {
   })
   const value = await response.json().catch(() => ({}))
   if (!response.ok)
-    throw Object.assign(
-      new Error(value.error?.message ?? `The ${verb} failed`),
-      { code: value.error?.code },
+    throw new Refused(
+      value.error?.code,
+      value.error?.message ?? `${verb} failed (${response.status})`,
     )
   return value
 }
 
-const REFUSALS = {
-  full: 'Every playground sandbox is in use. Try again in a few minutes.',
-  rate_limited: 'This address has started enough sandboxes for now.',
-  session_full: 'This session already has its sandbox and its fork.',
-  no_room: 'The playground host is full right now. Try again in a minute.',
-}
-
-function explain(error) {
-  return REFUSALS[error.code] ?? error.message
-}
-
-function log(pane, text) {
-  const item = document.createElement('li')
-  item.textContent = `${new Date().toLocaleTimeString()}  ${text}`
-  pane.log.append(item)
-  pane.log.scrollTop = pane.log.scrollHeight
-}
-
-function decode(base64) {
-  return Uint8Array.from(atob(base64), (char) => char.charCodeAt(0))
-}
-
-function connect(pane) {
-  const scheme = location.protocol === 'https:' ? 'wss' : 'ws'
-  const socket = new WebSocket(
-    `${scheme}://${location.host}/api/terminal?box=${encodeURIComponent(pane.id)}`,
-  )
-  pane.socket = socket
-  socket.addEventListener('open', () => {
-    socket.send(
-      JSON.stringify({
-        type: 'resize',
-        cols: pane.terminal.cols,
-        rows: pane.terminal.rows,
+/* Turnstile: interaction-only, so it shows only if Cloudflare asks, in a corner. Its script is
+   added after its callback exists, so it can never load first and call nothing. */
+let turnstileReady
+function personCheck(sitekey) {
+  turnstileReady ??= new Promise((resolve, reject) => {
+    window.playTurnstileLoaded = resolve
+    const script = document.createElement('script')
+    script.src =
+      'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&onload=playTurnstileLoaded'
+    script.async = true
+    script.onerror = () =>
+      reject(new Error('the person check did not load; reload to retry'))
+    document.head.append(script)
+  })
+  return turnstileReady.then(
+    () =>
+      new Promise((resolve, reject) => {
+        window.turnstile.render('#human-check', {
+          sitekey,
+          appearance: 'interaction-only',
+          callback: resolve,
+          'error-callback': () =>
+            reject(new Error('the person check failed; reload to retry')),
+        })
       }),
-    )
-  })
-  socket.addEventListener('message', (event) => {
-    const frame = JSON.parse(event.data)
-    if (frame.type === 'output') pane.terminal.write(decode(frame.bytes))
-    else if (frame.type === 'exit')
-      pane.terminal.write('\r\n[the shell ended; press a key for another]\r\n')
-    else if (frame.type === 'play') played(pane, frame)
-  })
-  socket.addEventListener('close', () => {
-    if (panes.get(pane.id) === pane && !pane.closed)
-      setTimeout(() => connect(pane), 1000)
-  })
-}
-
-function played(pane, frame) {
-  if (frame.event === 'waking') setState(pane, 'waking')
-  if (frame.event === 'woke') {
-    setState(pane, 'running')
-    log(pane, `woke on a keystroke in ${frame.ms} ms`)
-  }
-  if (frame.event === 'error') log(pane, `error: ${frame.message}`)
-  if (frame.event === 'closed') pane.closed = true
-  if (frame.event === 'replaced') {
-    pane.closed = true
-    pane.terminal.write(
-      '\r\n[this terminal opened in another tab; reload here to take it back]\r\n',
-    )
-  }
-}
-
-function setState(pane, state) {
-  pane.state.textContent = state
-}
-
-function addPane(box, title) {
-  if (panes.has(box.id)) return panes.get(box.id)
-  const node = template.content.firstElementChild.cloneNode(true)
-  const pane = {
-    id: box.id,
-    node,
-    log: node.querySelector('.log'),
-    state: node.querySelector('.box-state'),
-    terminal: new window.Terminal({
-      cols: 80,
-      rows: 20,
-      convertEol: false,
-      fontSize: 13,
-    }),
-    closed: false,
-  }
-  node.querySelector('.box-title').textContent = title
-  setState(pane, box.state)
-  pane.terminal.open(node.querySelector('.terminal'))
-  pane.terminal.write('Press Enter to open the shell.\r\n')
-  pane.terminal.onData((data) => {
-    if (pane.socket?.readyState === WebSocket.OPEN)
-      pane.socket.send(JSON.stringify({ type: 'stdin', data }))
-  })
-  for (const button of node.querySelectorAll('[data-verb]'))
-    button.addEventListener('click', () => verb(pane, button))
-  boxes.append(node)
-  panes.set(box.id, pane)
-  connect(pane)
-  return pane
-}
-
-async function verb(pane, button) {
-  const name = button.dataset.verb
-  for (const each of pane.node.querySelectorAll('button')) each.disabled = true
-  try {
-    const result = await call(name, { box: pane.id })
-    if (name === 'sleep') {
-      setState(pane, 'sleeping')
-      log(pane, `slept in ${result.ms} ms; type to wake it`)
-    }
-    if (name === 'snapshot') log(pane, `snapshot taken in ${result.ms} ms`)
-    if (name === 'fork') {
-      log(
-        pane,
-        `snapshot in ${result.snapshotMs} ms, fork made in ${result.ms} ms`,
-      )
-      const fork = result.boxes.find((box) => box.id === result.fork)
-      const forkPane = addPane(fork, `Fork of ${pane.id}`)
-      log(forkPane, `made from a snapshot in ${result.ms} ms`)
-    }
-    if (name === 'delete') {
-      pane.closed = true
-      pane.socket?.close()
-      log(pane, `deleted in ${result.ms} ms`)
-      setState(pane, 'deleted')
-      panes.delete(pane.id)
-      return
-    }
-  } catch (error) {
-    log(pane, explain(error))
-  }
-  for (const each of pane.node.querySelectorAll('button')) each.disabled = false
-}
-
-async function start() {
-  startButton.disabled = true
-  try {
-    const result = await call('start', { token: turnstileToken })
-    const [box] = result.boxes
-    const pane = addPane(box, `Sandbox ${box.id}`)
-    log(pane, `made in ${result.ms} ms`)
-    startButton.hidden = true
-    document.getElementById('human-check').hidden = true
-  } catch (error) {
-    startNote.textContent = explain(error)
-    startButton.disabled = false
-    window.turnstile?.reset()
-  }
-}
-
-async function resume() {
-  const response = await fetch('/api/state', { method: 'POST' })
-  if (!response.ok) return false
-  const state = await response.json()
-  for (const box of state.boxes)
-    addPane(box, box.forkOf ? `Fork of ${box.forkOf}` : `Sandbox ${box.id}`)
-  return state.boxes.length > 0
-}
-
-async function main() {
-  startButton.addEventListener('click', start)
-  if (await resume().catch(() => false)) {
-    startButton.hidden = true
-    return
-  }
-  const config = await (await fetch('/api/config')).json()
-  turnstileLoaded.then(() =>
-    window.turnstile.render('#human-check', {
-      sitekey: config.turnstileSiteKey,
-      callback: (token) => {
-        turnstileToken = token
-        startButton.disabled = false
-      },
-    }),
   )
 }
 
-main()
+/** @type {Pane[]} */ const panes = []
+/** @type {Pane | undefined} */ let active
+let expiresAt = null
+let machine = ''
+
+function event(text) {
+  $('event').textContent = text
+}
+
+function renderStatus() {
+  $('panes').dataset.count = String(panes.length)
+  $('windows').textContent = panes
+    .map(
+      (pane, i) =>
+        `${i + 1}:${short(pane.id)}${pane === active ? '*' : ''}${pane.state === 'sleeping' ? ' zz' : ''}`,
+    )
+    .join('  ')
+  $('machine').textContent = [machine, active?.about?.isolation]
+    .filter(Boolean)
+    .join(' · ')
+}
+
+function renderClock() {
+  if (!expiresAt) return
+  const left = Math.max(0, expiresAt - Date.now())
+  const minutes = Math.floor(left / 60000)
+  const seconds = Math.floor((left % 60000) / 1000)
+  $('left').textContent = `${minutes}:${String(seconds).padStart(2, '0')} left`
+}
+setInterval(renderClock, 1000)
+
+function layout() {
+  renderStatus()
+  requestAnimationFrame(() => {
+    for (const pane of panes) pane.fitTerminal()
+  })
+}
+addEventListener('resize', layout)
+
+/** One sandbox and its terminal. */
+class Pane {
+  constructor(box) {
+    this.id = box.id
+    this.state = box.state
+    this.about = box.about
+    this.closed = false
+    /** Frames waiting for the socket to (re)open. */
+    this.pending = []
+    this.el = document.createElement('section')
+    this.el.className = 'pane'
+    this.label = document.createElement('span')
+    this.label.className = 'label'
+    const host = document.createElement('div')
+    host.className = 'term'
+    this.el.append(this.label, host)
+    $('panes').append(this.el)
+    this.term = new window.Terminal({
+      cursorBlink: true,
+      fontFamily: MONO,
+      fontSize: innerWidth < 640 ? 12 : 13,
+      lineHeight: 1.15,
+      scrollback: 5000,
+      theme: THEME,
+    })
+    this.fit = new window.FitAddon.FitAddon()
+    this.term.loadAddon(this.fit)
+    this.term.open(host)
+    this.term.parser.registerOscHandler(OSC_VERB, (data) => {
+      this.verb(data)
+      return true
+    })
+    this.term.onData((data) => this.send({ type: 'stdin', data }))
+    this.term.onResize(({ cols, rows }) =>
+      this.send({ type: 'resize', cols, rows }),
+    )
+    this.term.textarea?.addEventListener('focus', () => this.focus())
+    host.addEventListener('pointerdown', () => this.focus())
+    panes.push(this)
+    this.setLabel()
+    layout()
+  }
+
+  setLabel() {
+    this.label.textContent = [short(this.id), this.about?.isolation]
+      .filter(Boolean)
+      .join(' · ')
+  }
+
+  setState(state) {
+    this.state = state
+    this.el.classList.toggle('asleep', state === 'sleeping')
+    renderStatus()
+  }
+
+  focus() {
+    if (active === this) return
+    active?.el.classList.remove('active')
+    active = this
+    this.el.classList.add('active')
+    renderStatus()
+  }
+
+  fitTerminal() {
+    try {
+      this.fit.fit()
+    } catch {
+      // Not laid out yet; the next layout fits it.
+    }
+  }
+
+  line(text = '') {
+    this.term.write(`${text}\r\n`)
+  }
+
+  /** Sends a frame to the sandbox's terminal, holding it while the socket reconnects so no
+   * key is lost. */
+  send(frame) {
+    if (this.socket?.readyState === WebSocket.OPEN)
+      this.socket.send(JSON.stringify(frame))
+    else this.pending.push(frame)
+  }
+
+  /** The terminal's socket to the Worker. The shell opens on the first key it sends. */
+  connect() {
+    const scheme = location.protocol === 'https:' ? 'wss' : 'ws'
+    const socket = new WebSocket(
+      `${scheme}://${location.host}/api/terminal?box=${encodeURIComponent(this.id)}`,
+    )
+    this.socket = socket
+    return new Promise((resolve) => {
+      socket.addEventListener('open', () => {
+        this.send({
+          type: 'resize',
+          cols: this.term.cols,
+          rows: this.term.rows,
+        })
+        for (const frame of this.pending.splice(0)) this.send(frame)
+        resolve()
+      })
+      socket.addEventListener('message', (message) => {
+        const frame = JSON.parse(message.data)
+        if (frame.type === 'output') {
+          this.term.write(decode(frame.bytes))
+        } else if (frame.type === 'exit')
+          this.line(dim('[the shell ended; press a key for another]'))
+        else if (frame.type === 'play') this.played(frame)
+      })
+      socket.addEventListener('close', (closed) => {
+        console.debug('terminal socket closed', this.id, closed.code)
+        if (!this.closed && panes.includes(this))
+          setTimeout(() => this.connect(), 1000)
+      })
+    })
+  }
+
+  played(frame) {
+    if (frame.event === 'waking') event(`waking ${short(this.id)}…`)
+    if (frame.event === 'woke') {
+      this.setState('running')
+      const how =
+        frame.tier === 'resumed'
+          ? 'resumed with its memory'
+          : frame.tier === 'booted'
+            ? 'booted from its files'
+            : 'running'
+      this.line(ok(`Woke ${this.id}: ${how}`, frame.ms))
+      event(`woke ${short(this.id)} in ${took(frame.ms)}`)
+    }
+    if (frame.event === 'error') this.line(failed(frame.message))
+    if (frame.event === 'closed') this.closed = true
+    if (frame.event === 'replaced') {
+      this.closed = true
+      this.line(
+        dim(
+          '[this terminal opened in another tab; reload here to take it back]',
+        ),
+      )
+    }
+  }
+
+  /** Clears the prompt the shell printed when the `hermitbox` command returned. */
+  clearPrompt() {
+    this.term.write('\r\x1b[2K')
+  }
+
+  /** Asks the shell for a fresh prompt below a verb's late result. */
+  prompt() {
+    this.send({ type: 'stdin', data: '\r' })
+  }
+
+  /** Resolves once the terminal has drawn what it already received (the command's escape
+   * usually arrives with the prompt after it), and a moment more for a prompt sent apart. A
+   * prompt later still only means one extra prompt line. */
+  settle() {
+    return new Promise((resolve) => {
+      this.term.write('', () => setTimeout(resolve, 60))
+    })
+  }
+
+  /** A typed `hermitbox …` command, as the sandbox printed it. Its lines replace the prompt
+   * the shell printed when the command returned, and a fresh prompt follows them, except after
+   * `sleep` (the next key wakes it) and `delete` (the pane goes). */
+  async verb(text) {
+    const [name = 'help', ...args] = text.trim().split(/\s+/)
+    const run = Object.hasOwn(VERBS, name) ? VERBS[name] : undefined
+    await this.settle()
+    this.clearPrompt()
+    let quiet = false
+    try {
+      if (!run)
+        throw new Error(`hermitbox: no verb called ${name}; try hermitbox help`)
+      quiet = (await run(this, args)) === QUIET
+    } catch (error) {
+      this.line(failed(error.message))
+      event(error.message)
+    }
+    if (!quiet) this.prompt()
+  }
+}
+
+/** A verb's answer meaning: no new prompt, the shell is gone or asleep. */
+const QUIET = Symbol('quiet')
+
+function flag(args, name) {
+  const at = args.indexOf(`--${name}`)
+  if (at >= 0) return args[at + 1]
+  const inline = args.find((arg) => arg.startsWith(`--${name}=`))
+  return inline?.slice(name.length + 3)
+}
+
+const VERBS = {
+  help(pane) {
+    for (const [usage, what] of [
+      ['sleep', 'stop using CPU; the next key wakes it'],
+      ['snapshot', 'save the sandbox as it is now'],
+      ['snapshots', "list this sandbox's snapshots"],
+      [
+        'fork [--isolation TIER]',
+        'snapshot, then a second sandbox beside this one',
+      ],
+      ['tiers', 'the isolation tiers, and how to ask for one'],
+      ['stats', 'CPU, memory and processes against the limits'],
+      ['delete', 'delete this sandbox'],
+      ['about', 'what this is, its source and licences'],
+    ])
+      pane.line(`  hermitbox ${usage.padEnd(24)} ${dim(what)}`)
+  },
+
+  about(pane) {
+    pane.line(
+      'hermitbox play: Hermitbox sandboxes on a Hermitbox server, from this page.',
+    )
+    pane.line(
+      `source ${dim('https://github.com/hermitbox/hermitbox/tree/main/examples/play')}`,
+    )
+    pane.line(
+      `licences ${dim('Hermitbox AGPL-3.0-only, this example Apache-2.0, xterm.js MIT')}`,
+    )
+  },
+
+  async sleep(pane) {
+    const result = await call('sleep', { box: pane.id })
+    pane.setState('sleeping')
+    const kept = pane.about?.guarantees.includes('memory-sleep')
+      ? 'memory and processes kept'
+      : 'files kept'
+    pane.line(ok(`Slept ${pane.id}: ${kept}`, result.ms))
+    pane.line(dim('press any key to wake it'))
+    event(`slept ${short(pane.id)} in ${took(result.ms)}`)
+    return QUIET
+  },
+
+  async snapshot(pane) {
+    pane.line(dim('snapshotting: the sandbox restarts to copy its data whole'))
+    const result = await call('snapshot', { box: pane.id })
+    pane.line(
+      ok(
+        `Snapshot ${result.snapshot} saved, ${mib(result.sizeBytes)}`,
+        result.ms,
+      ),
+    )
+    event(`snapshot in ${took(result.ms)}`)
+  },
+
+  async snapshots(pane) {
+    const result = await call('snapshots', { box: pane.id })
+    if (!result.snapshots.length)
+      pane.line(dim('no snapshots yet: hermitbox snapshot'))
+    for (const snapshot of result.snapshots)
+      pane.line(
+        `  ${snapshot.id}  ${mib(snapshot.sizeBytes).padStart(10)}  ${dim(new Date(snapshot.at).toTimeString().slice(0, 8))}`,
+      )
+    pane.line(ok(`Listed ${result.snapshots.length} snapshot(s)`, result.ms))
+  },
+
+  async fork(pane, args) {
+    const isolation = flag(args, 'isolation')
+    if (panes.length >= 2) throw new Refused('session_full')
+    event(`forking ${short(pane.id)}${isolation ? ` on ${isolation}` : ''}…`)
+    pane.line(dim('forking: a snapshot first, which restarts this sandbox'))
+    const result = await call('fork', { box: pane.id, isolation })
+    const box = result.boxes.find((held) => held.id === result.fork)
+    pane.line(ok(`Snapshot ${result.snapshot} taken`, result.snapshotMs))
+    pane.line(ok('Leased 1 unit', result.leaseMs))
+    pane.line(
+      ok(
+        `Forked ${box.id} on ${box.about?.isolation}${isolation ? ', as asked' : ', the host’s default'}`,
+        result.ms,
+      ),
+    )
+    const fork = new Pane(box)
+    fork.line(
+      ok(`Forked from ${pane.id} on ${box.about?.isolation}`, result.ms),
+    )
+    fork.line(guarantees(box.about))
+    await fork.connect()
+    fork.send({ type: 'stdin', data: '\r' })
+    fork.focus()
+    fork.term.focus()
+    event(
+      `forked into ${short(box.id)} in ${took(result.snapshotMs + result.ms)}`,
+    )
+  },
+
+  tiers(pane) {
+    for (const [tier, what] of TIERS)
+      pane.line(
+        `  ${tier === pane.about?.isolation ? green('*') : ' '} ${tier.padEnd(10)} ${dim(what)}`,
+      )
+    pane.line(
+      `ask for one: ${bold('hermitbox fork --isolation gvisor')}; the host gives it or says what it lacks`,
+    )
+  },
+
+  async stats(pane) {
+    const result = await call('stats', { box: pane.id })
+    const m = result.metrics
+    pane.line(
+      `  cpu     ${m.cpuSecondsTotal.toFixed(2)} s used, limit ${(m.cpuLimitMillis ?? 0) / 1000} cpu`,
+    )
+    pane.line(
+      `  memory  ${mib(m.memoryWorkingSetBytes ?? m.memoryBytes)} of ${mib(m.memoryLimitBytes)}`,
+    )
+    pane.line(`  pids    ${m.pids} of ${m.pidsLimit}`)
+    pane.line(ok(`Read ${pane.id}'s usage`, result.ms))
+  },
+
+  async delete(pane) {
+    const result = await call('delete', { box: pane.id })
+    pane.closed = true
+    pane.socket?.close()
+    pane.line(ok(`Deleted ${pane.id}`, result.ms))
+    event(`deleted ${short(pane.id)} in ${took(result.ms)}`)
+    // The pane goes a moment after the line is read.
+    setTimeout(() => removePane(pane), 1200)
+    return QUIET
+  },
+}
+
+function removePane(pane) {
+  panes.splice(panes.indexOf(pane), 1)
+  pane.el.remove()
+  if (active === pane) {
+    active = undefined
+    panes[0]?.focus()
+  }
+  layout()
+  if (!panes.length) location.reload()
+}
+
+function guarantees(about) {
+  if (!about) return dim('no description from the host')
+  const engine = about.engine
+    ? `${about.engine}${about.rootless ? ', rootless' : ''}`
+    : 'its engine'
+  return ok(
+    `Isolation ${about.isolation} on ${engine}: ${about.guarantees.join(' ')}`,
+  )
+}
+
+async function boot() {
+  const config = await (await fetch('/api/config')).json()
+  machine = `${config.limits.memoryMb}M · ${config.limits.cpuMillis / 1000} cpu · no net`
+  const state = await call('state').catch(() => ({ boxes: [] }))
+  if (state.boxes.length) return resume(state)
+  const placeholder = new Pane({ id: 'booting', state: 'creating' })
+  placeholder.focus()
+  placeholder.line(dim(`hermitbox play · ${location.host}`))
+  placeholder.line()
+  try {
+    event('checking you are a person…')
+    let at = now()
+    const token = await personCheck(config.turnstileSiteKey)
+    placeholder.line(ok('Checked you are a person', now() - at))
+    event('creating a sandbox…')
+    at = now()
+    const started = await call('start', { token })
+    const box = started.boxes[0]
+    placeholder.line(
+      ok('Leased 1 unit on the playground host', started.leaseMs),
+    )
+    placeholder.line(
+      ok(`Created sandbox ${box.id} from ${started.image}`, started.ms),
+    )
+    placeholder.line(guarantees(box.about))
+    const limits = config.limits
+    placeholder.line(
+      ok(
+        `Limited to ${limits.memoryMb}M, ${limits.cpuMillis / 1000} cpu, ${limits.pidsLimit} processes, network ${limits.network}`,
+      ),
+    )
+    expiresAt = started.expiresAt
+    placeholder.line(
+      ok(`Deletes itself at ${new Date(expiresAt).toTimeString().slice(0, 5)}`),
+    )
+    placeholder.id = box.id
+    placeholder.state = box.state
+    placeholder.about = box.about
+    placeholder.setLabel()
+    at = now()
+    await placeholder.connect()
+    placeholder.line(ok('Attached its terminal', now() - at))
+    placeholder.line()
+    placeholder.line(
+      `${bold('hermitbox play')}: a real sandbox on a real server, yours for 15 minutes.`,
+    )
+    placeholder.line(
+      `Hermitbox's verbs are a command in it: ${bold('hermitbox help')}`,
+    )
+    placeholder.line(
+      dim('try: hermitbox sleep · hermitbox fork --isolation gvisor'),
+    )
+    placeholder.send({ type: 'stdin', data: '\r' })
+    placeholder.term.focus()
+    event(`created ${short(box.id)} in ${took(started.ms)}`)
+    renderStatus()
+    renderClock()
+  } catch (error) {
+    placeholder.line(failed(error.message))
+    event(error.message)
+  }
+}
+
+async function resume(state) {
+  expiresAt = state.expiresAt
+  for (const box of state.boxes) {
+    const pane = new Pane(box)
+    pane.line(
+      ok(
+        `Reattached sandbox ${box.id}${box.forkOf ? `, forked from ${box.forkOf}` : ''}`,
+      ),
+    )
+    pane.line(guarantees(box.about))
+    if (box.state === 'sleeping') {
+      pane.setState('sleeping')
+      pane.line(dim('it is asleep: press any key to wake it'))
+    }
+    await pane.connect()
+    if (box.state !== 'sleeping') pane.send({ type: 'stdin', data: '\r' })
+  }
+  panes[0]?.focus()
+  panes[0]?.term.focus()
+  event(`reattached ${panes.length} sandbox(es)`)
+  renderClock()
+}
+
+boot()

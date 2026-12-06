@@ -4,20 +4,26 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Hermitbox run</title>
+    <title>hermitbox · run</title>
+    <link rel="stylesheet" href="/console.css" />
     <link rel="stylesheet" href="/embed.css" />
     <script src="/embed.js" defer></script>
   </head>
   <body>
-    <div id="human-check"></div>
-    <p id="status">Checking that you are a person, then running it in a sandbox.</p>
-    <pre id="output" hidden></pre>
-    <p id="footer">
-      Ran in a throwaway
-      <a href="https://play.hermitbox.dev/" target="_blank" rel="noopener"
-        >Hermitbox</a
+    <main class="screen"><pre id="log"></pre></main>
+    <footer class="status">
+      <span class="mark">hermitbox</span>
+      <span class="seg">run</span>
+      <span class="fill" id="event">checking you are a person…</span>
+      <span class="seg wide">no net · deleted after</span>
+      <a
+        class="seg"
+        href="https://play.hermitbox.dev/"
+        target="_blank"
+        rel="noopener"
+        >play</a
       >
-      sandbox: no network, small limits, deleted after the run.
-    </p>
+    </footer>
+    <div id="human-check" class="turnstile"></div>
   </body>
 </html>

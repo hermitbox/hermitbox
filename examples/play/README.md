@@ -1,17 +1,25 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 # The playground
 
-A web page that gives each visitor a real Hermitbox sandbox with its terminal in the page, and
-buttons for what Hermitbox does with sandboxes, each showing how long it took:
+A real Hermitbox sandbox on a real server, in a browser tab. The page opens straight into a fresh
+sandbox's shell, after a boot log of what Hermitbox did and how long each step took: the lease,
+the image it was made from, the isolation tier the host gave and its guarantees, the limits, the
+terminal. Hermitbox's verbs are a command inside the sandbox:
 
-- **Sleep.** The sandbox stops using CPU and keeps its files (and, where the host can, its
-  memory and processes).
-- **Wake on the next keystroke.** Type into a sleeping sandbox: the first key wakes it, and the
-  log says how long the wake took.
-- **Snapshot.** A copy of the sandbox, to make new sandboxes from.
-- **Fork.** A snapshot, then a second sandbox made from it, opened beside the first with its own
-  terminal. Change a file in one and the other keeps its own.
-- **Delete.** The sandbox is gone.
+```
+hermitbox help                         the verbs
+hermitbox sleep                        stop using CPU; the next key you type wakes it
+hermitbox snapshot                     save the sandbox as it is now
+hermitbox snapshots                    list its snapshots
+hermitbox fork [--isolation gvisor]    snapshot, then a second live sandbox in a split beside it
+hermitbox tiers                        the isolation tiers, and how to ask for one
+hermitbox stats                        CPU, memory and processes against the limits
+hermitbox delete                       delete this sandbox
+```
+
+Each verb prints a `[  OK  ]` line with the API's own time, or `[FAILED]` with the reason. Ask a
+fork for a tier the host doesn't serve and the refusal names what is missing; `hb` is a short
+name for the command.
 
 ## How it works
 
@@ -24,13 +32,18 @@ browser ──HTTPS/WebSocket──▶ Cloudflare Worker ──▶ one Durable O
 - **The Worker** (`src/worker.ts`) serves the page from `public/`, gives each visitor a session
   named by a cookie, and checks Turnstile before the session makes its first sandbox.
 - **A visitor's session** (`src/session.ts`) is a Durable Object. It holds the ids of the
-  visitor's sandboxes, calls Hermitbox's public API for each button, and carries the terminal:
+  visitor's sandboxes, calls Hermitbox's public API for each verb, and carries the terminal:
   the page's socket on one side, the sandbox's agent socket on the other. When a keystroke
   arrives for a sleeping sandbox it wakes it first, then opens the terminal, then forwards the
   key. An alarm deletes everything the session made when its lifetime ends.
 - **The limits** (`src/capacity.ts`, `src/limits.ts`) are one Durable Object every session asks
   before it makes a sandbox: a cap on sandboxes running at once, a cap per visitor (the original
   and one fork), and a cap on how many sessions one address may start in an hour.
+- **The `hermitbox` command** (`src/command.ts`) is installed in each sandbox by its entrypoint,
+  before the SDK's keep-alive. It prints a private terminal escape (OSC 7701) with its arguments
+  and returns; the page (`public/play.js`) catches the escape in xterm.js, runs the verb through
+  the Worker, and prints the result in place of the shell's next prompt. Nothing travels back
+  into the sandbox, and the sandbox, with no network, reaches nothing itself.
 - **The Hermitbox key** is a secret of the Worker. The page sees sandbox ids, states and times,
   never the key or an agent token.
 

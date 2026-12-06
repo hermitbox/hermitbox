@@ -5,15 +5,44 @@
  * long each step took. It tells the embedding page only its height and when it is done.
  */
 
-const status = document.getElementById('status')
-const output = document.getElementById('output')
+const log = document.getElementById('log')
+const event = document.getElementById('event')
 let code
 let token
+const now = () => performance.now()
 
 const REFUSALS = {
-  full: 'Every playground sandbox is in use. Try again in a minute.',
-  no_room: 'The playground host is full right now. Try again in a minute.',
-  rate_limited: 'This address has used its runs for now. Try again later.',
+  full: 'every playground sandbox is in use; try again in a minute',
+  rate_limited: 'this address has used its runs for now; try again later',
+}
+
+function took(ms) {
+  return ms < 1000
+    ? `${Math.max(1, Math.round(ms))} ms`
+    : `${(ms / 1000).toFixed(2)} s`
+}
+
+/** Appends one line: `[  OK  ]` or `[FAILED]`, the text, and its time, dim. */
+function line(text, { state, ms, className } = {}) {
+  const row = document.createElement('div')
+  if (state) {
+    const mark = document.createElement('span')
+    mark.className = state === 'ok' ? 'ok' : 'err'
+    mark.textContent = state === 'ok' ? '  OK  ' : 'FAILED'
+    row.append('[', mark, '] ')
+  }
+  const body = document.createElement('span')
+  if (className) body.className = className
+  body.textContent = text
+  row.append(body)
+  if (ms !== undefined) {
+    const time = document.createElement('span')
+    time.className = 'dim'
+    time.textContent = ` (${took(ms)})`
+    row.append(time)
+  }
+  log.append(row)
+  resize()
 }
 
 function tellParent(message) {
@@ -29,8 +58,7 @@ function resize() {
 
 async function run() {
   if (code === undefined || token === undefined) return
-  status.textContent = 'Running…'
-  resize()
+  event.textContent = 'running…'
   try {
     const response = await fetch('/api/run', {
       method: 'POST',
@@ -42,17 +70,26 @@ async function run() {
       throw new Error(
         REFUSALS[result.error?.code] ??
           result.error?.message ??
-          'The run failed',
+          'the run failed',
       )
-    output.textContent = result.stdout + result.stderr || '(it printed nothing)'
-    output.hidden = false
     const { makeMs, runMs, deleteMs } = result.timings
-    const ending = result.timedOut
-      ? 'stopped at the time limit'
-      : `exit ${result.code}`
-    status.textContent = `${ending} · sandbox made in ${makeMs} ms, ran in ${runMs} ms, deleted in ${deleteMs} ms${result.truncated ? ' · output cut short' : ''}`
+    line('Created a sandbox: no network, small limits', {
+      state: 'ok',
+      ms: makeMs,
+    })
+    const printed = result.stdout + result.stderr
+    if (printed) line(printed.replace(/\n$/, ''))
+    line(
+      result.timedOut
+        ? 'Stopped at the time limit'
+        : `Ran it with sh, exit ${result.code}${result.truncated ? ', output cut short' : ''}`,
+      { state: result.timedOut || result.code ? 'failed' : 'ok', ms: runMs },
+    )
+    line('Deleted the sandbox', { state: 'ok', ms: deleteMs })
+    event.textContent = `done in ${took(makeMs + runMs + deleteMs)}`
   } catch (error) {
-    status.textContent = error.message
+    line(error.message, { state: 'failed' })
+    event.textContent = error.message
   }
   resize()
   tellParent({ type: 'hermitbox-run:done' })
@@ -68,14 +105,15 @@ window.addEventListener('message', (event) => {
 
 async function main() {
   const config = await (await fetch('/api/config')).json()
+  const asked = now()
   // The callback exists before Turnstile's script is added, so it can't load first.
   window.playTurnstileLoaded = () => {
     window.turnstile.render('#human-check', {
       sitekey: config.turnstileSiteKey,
-      size: 'flexible',
+      appearance: 'interaction-only',
       callback: (value) => {
         token = value
-        document.getElementById('human-check').hidden = true
+        line('Checked you are a person', { state: 'ok', ms: now() - asked })
         run()
       },
     })

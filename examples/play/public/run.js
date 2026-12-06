@@ -19,7 +19,7 @@
     frame.title = 'Hermitbox run'
     frame.loading = 'lazy'
     frame.style.cssText =
-      'display:block;width:100%;height:120px;border:1px solid #d9d9d2;border-radius:6px;margin:8px 0;background:transparent'
+      'display:block;width:100%;height:96px;border:1px solid #1f1f1f;border-radius:0;margin:6px 0;background:#0a0a0a;color-scheme:dark'
     window.addEventListener('message', (event) => {
       if (event.source !== frame.contentWindow || event.origin !== origin)
         return
@@ -30,7 +30,7 @@
           origin,
         )
       if (message.type === 'hermitbox-run:height')
-        frame.style.height = `${Math.min(Math.max(message.height, 80), 600)}px`
+        frame.style.height = `${Math.min(Math.max(message.height, 60), 480)}px`
       if (message.type === 'hermitbox-run:done') button.disabled = false
     })
     return frame
@@ -39,9 +39,9 @@
   function decorate(block) {
     const button = document.createElement('button')
     button.type = 'button'
-    button.textContent = 'Run'
+    button.textContent = 'run'
     button.style.cssText =
-      'font:inherit;margin:4px 0;padding:4px 12px;border:1px solid #2f5d50;border-radius:6px;background:#2f5d50;color:#fff;cursor:pointer'
+      'font:12px/1.45 ui-monospace,"SF Mono",Menlo,Consolas,monospace;margin:4px 0;padding:2px 10px;border:1px solid #1f1f1f;border-radius:0;background:#0a0a0a;color:#d4d4d4;cursor:pointer'
     let frame
     button.addEventListener('click', () => {
       button.disabled = true

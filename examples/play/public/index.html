@@ -3,98 +3,69 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Hermitbox playground</title>
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, interactive-widget=resizes-content"
+    />
+    <title>hermitbox · play</title>
     <meta
       name="description"
-      content="A real Hermitbox sandbox in your browser: sleep it, wake it with a keystroke, snapshot it, fork it and delete it, with the time each one takes."
+      content="A real Hermitbox sandbox on a real server, in your browser: sleep it, wake it with a key, snapshot it, fork it into a split and ask for another isolation tier, each with its time."
     />
+    <meta property="og:title" content="hermitbox · play" />
+    <meta
+      property="og:description"
+      content="A real sandbox on a real server: sleep, wake on a key, snapshot, fork into a split, ask for an isolation tier. Every verb prints its time."
+    />
+    <meta property="og:image" content="https://play.hermitbox.dev/og.png" />
+    <meta property="og:url" content="https://play.hermitbox.dev/" />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="hermitbox · play" />
+    <meta name="twitter:image" content="https://play.hermitbox.dev/og.png" />
+    <meta name="theme-color" content="#0a0a0a" />
     <link
       rel="stylesheet"
-      href="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/css/xterm.min.css"
-      integrity="sha384-tStR1zLfWgsiXCF3IgfB3lBa8KmBe/lG287CL9WCeKgQYcp1bjb4/+mwN6oti4Co"
+      href="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/css/xterm.css"
+      integrity="sha384-8Xk9wy/gzEDUKrXtrmCFa2bBuK3BpjpDuL/p0SeKQX19Khl/M+lHOgD/CyYf7efP"
       crossorigin="anonymous"
     />
-    <link rel="stylesheet" href="/play.css" />
+    <link rel="stylesheet" href="/console.css" />
+    <link rel="stylesheet" href="/style.css" />
     <script
-      src="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/lib/xterm.min.js"
-      integrity="sha384-J4qzUjBl1FxyLsl/kQPQIOeINsmp17OHYXDOMpMxlKX53ZfYsL+aWHpgArvOuof9"
+      src="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/lib/xterm.js"
+      integrity="sha384-M169f14mRZOXm3hD/v2Ti0ThIT/RnAQagXA9nlE15yHAtrW19gdePJh/HaTzUOe/"
+      crossorigin="anonymous"
+    ></script>
+    <script
+      src="https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.10.0/lib/addon-fit.js"
+      integrity="sha384-iF+jqbuti4XlB64clWgFWYEscb+UnSRv3VgVikGYZu+otNFnSHr7y7NcKfBnGizn"
       crossorigin="anonymous"
     ></script>
     <script src="/play.js" defer></script>
   </head>
   <body>
-    <header>
-      <h1>Hermitbox playground</h1>
-      <p>
-        A real sandbox on a Hermitbox host, with its terminal here. Put it to
-        sleep, wake it by typing, snapshot it, fork it beside itself and delete
-        it. Every button shows how long Hermitbox took.
-      </p>
-    </header>
-
-    <section id="start">
-      <div id="human-check"></div>
-      <button id="start-button" type="button" disabled>
-        Start a sandbox
-      </button>
-      <p id="start-note" class="note">
-        It has no internet, small CPU and memory limits, and is deleted after
-        fifteen minutes.
-      </p>
-    </section>
-
-    <section id="boxes" aria-live="polite"></section>
-
-    <section id="concepts">
-      <h2>What the buttons do</h2>
-      <dl>
-        <dt>Sleep</dt>
-        <dd>
-          The sandbox stops using CPU. Its files stay, and where the host can
-          keep memory, its processes too.
-        </dd>
-        <dt>Wake on the next keystroke</dt>
-        <dd>
-          Type into a sleeping sandbox: the first key wakes it, and the time it
-          took appears in the log.
-        </dd>
-        <dt>Snapshot</dt>
-        <dd>A copy of the sandbox's files, kept to make sandboxes from.</dd>
-        <dt>Fork</dt>
-        <dd>
-          A snapshot, then a second sandbox made from it, opened beside the
-          first. Change one; the other doesn't move.
-        </dd>
-        <dt>Delete</dt>
-        <dd>
-          The sandbox is gone. A fork of it stays until you delete it too.
-        </dd>
-      </dl>
-      <p>
-        Hermitbox is open source.
-        <a href="https://github.com/hermitbox/hermitbox/tree/main/examples/play"
-          >This playground's code</a
-        >
-        shows how it is made, and how to run it on your own host.
-      </p>
-    </section>
-
-    <template id="box-template">
-      <article class="box">
-        <header>
-          <h2 class="box-title">Sandbox</h2>
-          <span class="box-state"></span>
-        </header>
-        <div class="terminal"></div>
-        <div class="buttons">
-          <button type="button" data-verb="sleep">Sleep</button>
-          <button type="button" data-verb="snapshot">Snapshot</button>
-          <button type="button" data-verb="fork">Fork</button>
-          <button type="button" data-verb="delete">Delete</button>
-        </div>
-        <ol class="log"></ol>
-      </article>
-    </template>
+    <main class="screen" id="panes" aria-label="Sandboxes"></main>
+    <footer class="status" aria-live="polite">
+      <span class="mark">hermitbox</span>
+      <span class="seg">play</span>
+      <span class="seg" id="windows"></span>
+      <span class="seg wide" id="machine"></span>
+      <span class="fill" id="event">booting…</span>
+      <span class="seg wide" id="left"></span>
+      <span class="seg wide">type <b>hermitbox help</b></span>
+      <a
+        class="seg"
+        href="https://github.com/hermitbox/hermitbox/tree/main/examples/play"
+        >source</a
+      >
+    </footer>
+    <div id="human-check" class="turnstile"></div>
+    <noscript
+      ><p class="nojs">
+        This page opens a terminal on a Hermitbox sandbox, and needs JavaScript
+        for it.
+      </p></noscript
+    >
   </body>
 </html>

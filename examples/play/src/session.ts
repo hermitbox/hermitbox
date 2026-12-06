@@ -253,7 +253,12 @@ export class PlaySession {
         },
       ],
     })
-    return { ...this.#view(), ms: made.ms, leaseMs: made.leaseMs }
+    return {
+      ...this.#view(),
+      ms: made.ms,
+      leaseMs: made.leaseMs,
+      image: imageRequest(this.env.PLAY_IMAGE as string | undefined).image,
+    }
   }
 
   async sleep(id: string) {
@@ -283,7 +288,12 @@ export class PlaySession {
     await this.#save(this.#saved as Saved)
     // A snapshot of a running sandbox restarts it; its terminal opens again on the next key.
     this.#dropAgent(id)
-    return { ...this.#view(), snapshot: taken.value.id, ms: taken.ms }
+    return {
+      ...this.#view(),
+      snapshot: taken.value.id,
+      sizeBytes: taken.value.sizeBytes,
+      ms: taken.ms,
+    }
   }
 
   /** A snapshot, then a sandbox from it. The fork's lease is admitted first: a session or a
@@ -314,9 +324,27 @@ export class PlaySession {
     return {
       ...this.#view(),
       fork: made.forked.value.id,
+      snapshot: made.taken.value.id,
       snapshotMs: made.taken.ms,
       leaseMs: made.leaseMs,
       ms: made.forked.ms,
+    }
+  }
+
+  async snapshots(id: string) {
+    this.#box(id)
+    const listed = await this.#api.snapshots(id)
+    return { snapshots: listed.value, ms: listed.ms }
+  }
+
+  /** The sandbox's usage against its limits, and how long the session has left. */
+  async stats(id: string) {
+    this.#box(id)
+    const read = await this.#api.metrics(id)
+    return {
+      ...read.value,
+      expiresAt: this.#saved?.expiresAt ?? null,
+      ms: read.ms,
     }
   }
 
@@ -504,6 +532,10 @@ export class PlaySession {
           return Response.json(await this.fork(session, box, body.isolation))
         case '/delete':
           return Response.json(await this.delete(box))
+        case '/snapshots':
+          return Response.json(await this.snapshots(box))
+        case '/stats':
+          return Response.json(await this.stats(box))
       }
       return new Response(null, { status: StatusCodes.NOT_FOUND })
     } catch (error) {
