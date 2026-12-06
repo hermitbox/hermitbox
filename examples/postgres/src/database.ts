@@ -1,0 +1,281 @@
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * One Postgres database: a Durable Object running PGlite, its data directory
+ * in the object's SQLite as 8 KiB pages (`pages.ts`).
+ *
+ * - The first statement makes the database (initdb); later ones run in it.
+ * - `sleep` shuts Postgres down cleanly and drops it from memory; the object
+ *   can then leave memory too. The next statement wakes it from its pages.
+ * - `fork` shuts the database down, copies its pages into another object, and
+ *   lets both go on alone: two databases that share a past.
+ * - After `limits.idleMs` with no statement it sleeps by itself, and when the
+ *   visitor's lifetime ends it deletes everything it stored.
+ *
+ * Times are measured by the page, not here: a Worker's clock stands still
+ * while it computes. The object says only what it did (made, woke, ran).
+ */
+
+import { DurableObject } from 'cloudflare:workers'
+import { PGlite, type Results } from '@electric-sql/pglite'
+import { bundle, COMPILED, pglite } from '../generated/modules.ts'
+import { INITIAL_MEMORY, limits } from './limits.ts'
+import { PagesFs, type Store } from './pages.ts'
+import { asWorker, installCompiled } from './wasm.ts'
+
+installCompiled(COMPILED)
+
+/** How the statement found Postgres: already running, woken from pages, or made. */
+export type Start = 'running' | 'woke' | 'made'
+
+export type Result = {
+  fields: string[]
+  rows: string[][]
+  rowCount: number
+  affected?: number
+}
+
+export type Answer =
+  | { ok: true; start: Start; results: Result[]; pages: number; bytes: number }
+  | {
+      ok: false
+      start?: Start
+      error: { message: string; code?: string; position?: string }
+    }
+
+/** One batch of a fork: files, then pages, as rows. */
+type Batch = {
+  nodes: Record<string, unknown>[]
+  pages: { path: string; n: number; data: ArrayBuffer }[]
+}
+
+const FORK_BATCH_PAGES = 256
+
+function shown(value: unknown): string {
+  if (value === null || value === undefined) return ''
+  if (value instanceof Date) return value.toISOString()
+  if (value instanceof Uint8Array)
+    return `\\x${[...value].map((b) => b.toString(16).padStart(2, '0')).join('')}`
+  if (typeof value === 'object') return JSON.stringify(value)
+  return String(value)
+}
+
+function result(raw: Results): Result {
+  const fields = raw.fields.map((field) => field.name)
+  const rows = (raw.rows as Record<string, unknown>[])
+    .slice(0, limits.rowsShown)
+    .map((row) => fields.map((name) => shown(row[name])))
+  return {
+    fields,
+    rows,
+    rowCount: raw.rows.length,
+    ...(raw.affectedRows !== undefined ? { affected: raw.affectedRows } : {}),
+  }
+}
+
+export class Database extends DurableObject<object> {
+  #pg?: PGlite
+  #fs?: PagesFs
+  #opening?: Promise<Start>
+
+  #store(): Store {
+    const storage = this.ctx.storage
+    return {
+      exec: (query, ...bindings) => storage.sql.exec(query, ...bindings),
+      transaction: (body) => storage.transactionSync(body),
+    }
+  }
+
+  #meta(key: string): number | undefined {
+    this.ctx.storage.sql.exec(
+      'CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v INTEGER NOT NULL)',
+    )
+    const row = this.ctx.storage.sql
+      .exec('SELECT v FROM meta WHERE k = ?', key)
+      .toArray()[0]
+    return row ? Number(row.v) : undefined
+  }
+
+  #setMeta(key: string, value: number) {
+    this.#meta(key)
+    this.ctx.storage.sql.exec(
+      'INSERT OR REPLACE INTO meta VALUES (?, ?)',
+      key,
+      value,
+    )
+  }
+
+  /** Marks the object as a database that ends at `expiresAt`. */
+  async create(expiresAt: number): Promise<void> {
+    this.#setMeta('expires', expiresAt)
+    await this.#schedule()
+  }
+
+  async #schedule() {
+    const expires = this.#meta('expires')
+    if (expires === undefined) return
+    const idle = this.#pg
+      ? Date.now() + limits.idleMs
+      : Number.POSITIVE_INFINITY
+    await this.ctx.storage.setAlarm(Math.min(expires, idle))
+  }
+
+  async #open(): Promise<Start> {
+    if (this.#pg) return 'running'
+    if (this.#meta('expires') === undefined)
+      throw new Error('This database was never made, or it has been deleted.')
+    this.#opening ??= (async () => {
+      const fs = new PagesFs(this.#store())
+      const made = !fs.initialized
+      this.#pg = await asWorker(() =>
+        PGlite.create({
+          fs,
+          wasmModule: pglite,
+          fsBundle: new Blob([bundle]),
+          initialMemory: INITIAL_MEMORY,
+        }),
+      )
+      this.#fs = fs
+      return made ? 'made' : 'woke'
+    })().finally(() => {
+      this.#opening = undefined
+    })
+    return this.#opening
+  }
+
+  /** Runs one or more statements, as psql's simple query does. */
+  async run(text: string): Promise<Answer> {
+    if (new TextEncoder().encode(text).length > limits.statementBytes)
+      return {
+        ok: false,
+        error: {
+          message: `A statement may be ${limits.statementBytes} bytes.`,
+        },
+      }
+    let start: Start | undefined
+    try {
+      start = await this.#open()
+      const fs = this.#fs as PagesFs
+      if (fs.usage().bytes > limits.storedBytes)
+        return {
+          ok: false,
+          start,
+          error: {
+            message: `This database stores over ${limits.storedBytes / 1048576} MiB, the demo's most.`,
+          },
+        }
+      const results = await (this.#pg as PGlite).exec(text)
+      await this.#schedule()
+      return { ok: true, start, results: results.map(result), ...fs.usage() }
+    } catch (error) {
+      const failure = error as {
+        message?: string
+        code?: string
+        position?: string
+      }
+      return {
+        ok: false,
+        start,
+        error: {
+          message: failure.message ?? String(error),
+          code: failure.code,
+          position: failure.position,
+        },
+      }
+    }
+  }
+
+  /** Shuts Postgres down and drops it from memory; says what stays stored. */
+  async sleep(): Promise<{ pages: number; bytes: number; was: boolean }> {
+    await this.#opening?.catch(() => undefined)
+    const was = this.#pg !== undefined
+    if (this.#pg) {
+      await this.#pg.close()
+      this.#fs?.flush()
+      this.#pg = undefined
+    }
+    const usage = new PagesFs(this.#store()).usage()
+    this.#fs = undefined
+    await this.#schedule()
+    return { ...usage, was }
+  }
+
+  /** Copies this database into `child`, asleep, and says how much it copied. */
+  async fork(
+    child: DurableObjectStub<Database>,
+    expiresAt: number,
+  ): Promise<{ pages: number; bytes: number }> {
+    await this.sleep()
+    await child.create(expiresAt)
+    const sql = this.ctx.storage.sql
+    const nodes = sql.exec('SELECT * FROM pg_node').toArray()
+    await child.receive({ nodes, pages: [] })
+    let after = { path: '', n: -1 }
+    let pages = 0
+    let bytes = 0
+    for (;;) {
+      const batch = sql
+        .exec(
+          'SELECT path, n, data FROM pg_page WHERE (path, n) > (?, ?) ORDER BY path, n LIMIT ?',
+          after.path,
+          after.n,
+          FORK_BATCH_PAGES,
+        )
+        .toArray()
+        .map((row) => ({
+          path: String(row.path),
+          n: Number(row.n),
+          data: row.data as ArrayBuffer,
+        }))
+      if (batch.length === 0) break
+      await child.receive({ nodes: [], pages: batch })
+      pages += batch.length
+      for (const page of batch) bytes += page.data.byteLength
+      after = batch[batch.length - 1]
+    }
+    return { pages, bytes }
+  }
+
+  /** Takes one batch of a fork. */
+  async receive(batch: Batch): Promise<void> {
+    const store = this.#store()
+    new PagesFs(store)
+    this.ctx.storage.transactionSync(() => {
+      for (const node of batch.nodes)
+        store.exec(
+          'INSERT OR REPLACE INTO pg_node (path, dir, mode, size, mtime) VALUES (?, ?, ?, ?, ?)',
+          node.path,
+          node.dir,
+          node.mode,
+          node.size,
+          node.mtime,
+        )
+      for (const page of batch.pages)
+        store.exec(
+          'INSERT OR REPLACE INTO pg_page (path, n, data) VALUES (?, ?, ?)',
+          page.path,
+          page.n,
+          page.data,
+        )
+    })
+  }
+
+  /** Whether Postgres is running here now, and what is stored. */
+  async stats(): Promise<{ awake: boolean; pages: number; bytes: number }> {
+    return {
+      awake: this.#pg !== undefined,
+      ...new PagesFs(this.#store()).usage(),
+    }
+  }
+
+  async alarm(): Promise<void> {
+    const expires = this.#meta('expires')
+    if (expires !== undefined && Date.now() >= expires) {
+      await this.#pg?.close().catch(() => undefined)
+      this.#pg = undefined
+      this.#fs = undefined
+      await this.ctx.storage.deleteAll()
+      return
+    }
+    await this.sleep()
+  }
+}
