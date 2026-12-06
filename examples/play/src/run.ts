@@ -64,8 +64,17 @@ export async function runOnce(
     expiresAt: Date.now() + RUN_LIFETIME_S * SECOND_MS,
   })
   if (!admitted.ok) {
-    const { reason } = (await admitted.json()) as { reason: string }
-    throw new HermitboxFailure(StatusCodes.TOO_MANY_REQUESTS, reason, reason)
+    const { reason, ...wait } = (await admitted.json()) as {
+      reason: string
+      retryAfterS?: number
+      capacity?: number
+    }
+    throw new HermitboxFailure(
+      StatusCodes.TOO_MANY_REQUESTS,
+      reason,
+      reason,
+      wait.retryAfterS === undefined ? undefined : wait,
+    )
   }
   let box: string | undefined
   try {

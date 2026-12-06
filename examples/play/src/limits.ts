@@ -22,6 +22,9 @@ export type Limits = {
   windowMs: number
   /** How long a session and its sandboxes live, in seconds. */
   lifetimeS: number
+  /** How long a session's sandboxes outlive its last open page, in seconds: a closed tab gives
+   * its lease back this long after, not at the end of the lifetime. */
+  abandonS: number
   cpuMillis: number
   memoryMb: number
   pidsLimit: number
@@ -34,6 +37,7 @@ export const DEFAULT_LIMITS: Limits = {
   runsPerWindow: 10,
   windowMs: 60 * MINUTE_S * SECOND_MS,
   lifetimeS: 15 * MINUTE_S,
+  abandonS: 3 * MINUTE_S,
   // One of Hermitbox's sandbox units (control's `UNIT_DEFAULTS`: 512 MB and 250 ms of CPU). A
   // sandbox reserves as many units as its largest resource asks for, so 250 ms with 256 MB is one
   // unit, and twice the CPU would reserve twice the host's memory.
@@ -52,6 +56,7 @@ const NUMBER_VARS: Record<keyof Limits, string> = {
   runsPerWindow: 'PLAY_RUNS_PER_HOUR',
   windowMs: 'PLAY_WINDOW_MS',
   lifetimeS: 'PLAY_LIFETIME_S',
+  abandonS: 'PLAY_ABANDON_S',
   cpuMillis: 'PLAY_CPU_MILLIS',
   memoryMb: 'PLAY_MEMORY_MB',
   pidsLimit: 'PLAY_PIDS',
@@ -143,6 +148,13 @@ export function record(
     lease,
   ]
   return current
+}
+
+/** Milliseconds until the first lease ends by itself: the longest a refused visitor waits for a
+ * slot when nobody deletes a sandbox sooner. Zero when nothing is leased. */
+export function nextFreeMs(ledger: Ledger, limits: Limits, now: number) {
+  const ends = prune(ledger, limits, now).leases.map((lease) => lease.expiresAt)
+  return ends.length ? Math.max(0, Math.min(...ends) - now) : 0
 }
 
 export function release(ledger: Ledger, box: string): Ledger {

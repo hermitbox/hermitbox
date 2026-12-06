@@ -55,7 +55,7 @@ const TIERS = [
 ]
 
 const REFUSALS = {
-  full: 'every playground sandbox is in use; try again in a minute',
+  full: 'every playground sandbox is in use; one frees within 15 minutes',
   rate_limited: 'this address has started enough sandboxes for now',
   session_full: 'this session already holds two sandboxes; delete one first',
   turnstile: 'the check that you are a person did not pass; reload to retry',
@@ -95,6 +95,7 @@ class Refused extends Error {
       REFUSALS[code] ?? [message, explain(details)].filter(Boolean).join(': '),
     )
     this.code = code
+    this.details = details
   }
 }
 
@@ -143,18 +144,60 @@ function personCheck(sitekey) {
       reject(new Error('the person check did not load; reload to retry'))
     document.head.append(script)
   })
+  // A token is good for one start: a second check (a retry after a full playground) resets the
+  // one widget rather than rendering another.
   return turnstileReady.then(
     () =>
       new Promise((resolve, reject) => {
-        window.turnstile.render('#human-check', {
+        turnstileWaiting = { resolve, reject }
+        if (turnstileWidget !== undefined) {
+          window.turnstile.reset(turnstileWidget)
+          return
+        }
+        turnstileWidget = window.turnstile.render('#human-check', {
           sitekey,
           appearance: 'interaction-only',
-          callback: resolve,
+          callback: (token) => turnstileWaiting?.resolve(token),
           'error-callback': () =>
-            reject(new Error('the person check failed; reload to retry')),
+            turnstileWaiting?.reject(
+              new Error('the person check failed; reload to retry'),
+            ),
         })
       }),
   )
+}
+let turnstileWidget
+let turnstileWaiting
+
+/** A clock time, HH:MM. */
+function clock(at) {
+  return new Date(at).toTimeString().slice(0, 5)
+}
+
+/** How often a page waiting for a free slot asks whether one is free. */
+const WAIT_POLL_MS = 15 * 1000
+
+/** Waits until the playground has a free slot, saying on `pane` how long it may take. */
+async function waitForSlot(pane, details) {
+  const capacity = details?.capacity ?? '?'
+  const longest = Date.now() + (details?.retryAfterS ?? 60) * 1000
+  pane.line(
+    failed(
+      `All ${capacity} playground sandboxes are in use. Each lives at most 15 minutes, so one frees by ${clock(longest)} at the latest.`,
+    ),
+  )
+  pane.line(
+    dim('This page waits and starts yours when a slot frees; keep it open.'),
+  )
+  for (;;) {
+    const left = Math.max(0, Math.ceil((longest - Date.now()) / 60000))
+    event(`waiting for a free sandbox (at most ${left} min)…`)
+    await new Promise((resolve) => setTimeout(resolve, WAIT_POLL_MS))
+    const status = await fetch('/api/capacity')
+      .then((response) => response.json())
+      .catch(() => undefined)
+    if (status && status.running < status.capacity) return
+  }
 }
 
 /** @type {Pane[]} */ const panes = []
@@ -612,7 +655,22 @@ async function boot() {
     placeholder.line(ok('Checked you are a person', now() - at))
     event('creating a sandbox…')
     at = now()
-    const started = await call('start', { token })
+    let started
+    for (
+      let check = token;
+      ;
+      check = await personCheck(config.turnstileSiteKey)
+    ) {
+      try {
+        started = await call('start', { token: check })
+        break
+      } catch (error) {
+        if (error.code !== 'full') throw error
+        await waitForSlot(placeholder, error.details)
+        placeholder.line(ok('A sandbox is free; starting yours'))
+        event('creating a sandbox…')
+      }
+    }
     const box = started.boxes[0]
     placeholder.line(
       ok('Leased 1 unit on the playground host', started.leaseMs),
@@ -629,7 +687,9 @@ async function boot() {
     )
     expiresAt = started.expiresAt
     placeholder.line(
-      ok(`Deletes itself at ${new Date(expiresAt).toTimeString().slice(0, 5)}`),
+      ok(
+        `Deletes itself at ${clock(expiresAt)}, or ${limits.abandonS / 60} minutes after you close this page`,
+      ),
     )
     placeholder.id = box.id
     placeholder.state = box.state

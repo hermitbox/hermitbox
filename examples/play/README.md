@@ -35,10 +35,14 @@ browser ──HTTPS/WebSocket──▶ Cloudflare Worker ──▶ one Durable O
   visitor's sandboxes, calls Hermitbox's public API for each verb, and carries the terminal:
   the page's socket on one side, the sandbox's agent socket on the other. When a keystroke
   arrives for a sleeping sandbox it wakes it first, then opens the terminal, then forwards the
-  key. An alarm deletes everything the session made when its lifetime ends.
+  key. An alarm deletes everything the session made when its lifetime ends, or `PLAY_ABANDON_S`
+  after its last page closed, so a closed tab gives its slot back in minutes.
 - **The limits** (`src/capacity.ts`, `src/limits.ts`) are one Durable Object every session asks
   before it makes a sandbox: a cap on sandboxes running at once, a cap per visitor (the original
-  and one fork), and a cap on how many sessions one address may start in an hour.
+  and one fork), and a cap on how many sessions one address may start in an hour. A refusal for
+  a full playground carries how long until the first lease ends by itself (`retryAfterS`, and
+  `Retry-After`); the page says so, waits, checks `/api/capacity` and starts the visitor's
+  sandbox once a slot frees, after a fresh Turnstile check.
 - **The `hermitbox` command** (`src/command.ts`) is two shell functions, `hermitbox` and `hb`.
   A sandbox runs as an ordinary user, so the entrypoint writes them to a file under `/tmp` on
   every start, before the SDK's keep-alive, and the make request sets `ENV` to that file, which
@@ -113,6 +117,7 @@ Turnstile test keys that always pass) and run `bun run dev`.
 | `PLAY_RUNS_PER_HOUR`   | 10            | Run-button runs one address may make per window                          |
 | `PLAY_WINDOW_MS`       | one hour      | That window                                                              |
 | `PLAY_LIFETIME_S`      | 900           | A session's life; never more than 900                                    |
+| `PLAY_ABANDON_S`       | 180           | How long a session outlives its last open page                           |
 | `PLAY_CPU_MILLIS`      | 250           | CPU per sandbox, in thousandths of a core                                |
 | `PLAY_MEMORY_MB`       | 256           | Memory per sandbox                                                       |
 | `PLAY_PIDS`            | 128           | Processes per sandbox                                                    |

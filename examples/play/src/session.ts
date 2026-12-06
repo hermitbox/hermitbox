@@ -203,8 +203,17 @@ export class PlaySession {
       }),
     )
     if (!response.ok) {
-      const { reason } = (await response.json()) as { reason: string }
-      throw new HermitboxFailure(response.status, reason, reason)
+      const { reason, ...wait } = (await response.json()) as {
+        reason: string
+        retryAfterS?: number
+        capacity?: number
+      }
+      throw new HermitboxFailure(
+        response.status,
+        reason,
+        reason,
+        wait.retryAfterS === undefined ? undefined : wait,
+      )
     }
   }
 
@@ -268,6 +277,9 @@ export class PlaySession {
         },
       ],
     })
+    // Until the page attaches a terminal, the session counts as abandoned: a tab closed while
+    // the sandbox was being made gives the lease back soon, not at the end of the lifetime.
+    await this.#letGo()
     return {
       ...this.#view(),
       ms: made.ms,
@@ -411,10 +423,30 @@ export class PlaySession {
     return ms
   }
 
-  /** The session's end: every sandbox goes, forks first, then every snapshot, and the session forgets
-   * itself. */
+  /** A page holds the session: its sandboxes live to the end of the lifetime. */
+  async #hold() {
+    if (this.#saved) await this.state.storage.setAlarm(this.#saved.expiresAt)
+  }
+
+  /** No page is left: the session ends `abandonS` from now, or at its expiry if that is sooner. */
+  async #letGo() {
+    if (!this.#saved || this.#terminals.size > 0) return
+    await this.state.storage.setAlarm(
+      Math.min(
+        this.#saved.expiresAt,
+        Date.now() + this.#limits.abandonS * SECOND_MS,
+      ),
+    )
+  }
+
+  /** The session's end, at its expiry or once no page has held it for `abandonS`: every sandbox
+   * goes, forks first, then every snapshot, and the session forgets itself. */
   async alarm() {
     const saved = this.#saved
+    if (saved && this.#terminals.size > 0 && Date.now() < saved.expiresAt) {
+      await this.#hold()
+      return
+    }
     if (saved) {
       const order = [...saved.boxes].sort(
         (a, b) => Number(Boolean(b.forkOf)) - Number(Boolean(a.forkOf)),
@@ -463,6 +495,7 @@ export class PlaySession {
     }
     const terminal: Terminal = { page: server }
     this.#terminals.set(id, terminal)
+    void this.#hold()
     const queued: string[] = []
     server.addEventListener('message', (event) => {
       const frame = readPageFrame(event.data)
@@ -496,6 +529,7 @@ export class PlaySession {
     server.addEventListener('close', () => {
       terminal.agent?.close()
       if (this.#terminals.get(id) === terminal) this.#terminals.delete(id)
+      void this.#letGo()
     })
     return upgraded(client)
   }

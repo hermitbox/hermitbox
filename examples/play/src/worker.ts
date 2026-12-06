@@ -65,6 +65,7 @@ export function publicLimits(env: Env) {
     memoryMb: limits.memoryMb,
     pidsLimit: limits.pidsLimit,
     lifetimeS: limits.lifetimeS,
+    abandonS: limits.abandonS,
     network: 'none',
   }
 }
