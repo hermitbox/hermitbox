@@ -73,6 +73,9 @@ class HostImagePull(unittest.TestCase):
         self.mirror = IMAGES['Alpine']
         self.assertRegex(self.mirror, r'^mirror\.gcr\.io/library/alpine:[^@]+@sha256:[0-9a-f]{64}$')
         self.origin = self.mirror.replace('mirror.gcr.io/', 'docker.io/', 1)
+        # An image with one source: not behind mirror.gcr.io, so no Docker Hub fallback.
+        self.single = IMAGES['Debian']
+        self.assertNotRegex(self.single, r'^mirror\.gcr\.io/')
 
     def exercise(self, step=MATRIX, *, image=None, available='', cached='', acceptance_status=0, evict_on_run=False,
                  timeouts=0):
@@ -119,19 +122,19 @@ class HostImagePull(unittest.TestCase):
         self.assertEqual(events, [f'pull {self.mirror}', f'run {self.mirror}'])
 
     def test_registry_timeout_is_asked_again(self):
-        image = IMAGES['Fedora']
+        image = self.single
         result, events = self.exercise(image=image, timeouts=3)
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(events, [f'pull {image}'] * 3)
 
     def test_registry_timeout_then_success_runs_acceptance(self):
-        image = IMAGES['Fedora']
+        image = self.single
         result, events = self.exercise(image=image, available=image, timeouts=2)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(events, [f'pull {image}'] * 3 + [f'run {image}'])
 
     def test_other_registry_failure_uses_only_its_configured_source(self):
-        image = IMAGES['Fedora']
+        image = self.single
         result, events = self.exercise(image=image)
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(events, [f'pull {image}'])
