@@ -464,7 +464,7 @@ const VERBS = {
     const result = await call('snapshot', { box: pane.id })
     pane.line(
       ok(
-        `Snapshot ${result.snapshot} saved${typeof result.sizeBytes === 'number' ? `, ${mib(result.sizeBytes)}` : ''}`,
+        `Snapshot ${result.snapshot} saved${result.sizeBytes > 0 ? `, ${mib(result.sizeBytes)}` : ''}`,
         result.ms,
       ),
     )
@@ -479,7 +479,7 @@ const VERBS = {
       pane.line(
         [
           `  ${snapshot.id}`,
-          typeof snapshot.sizeBytes === 'number' ? mib(snapshot.sizeBytes) : '',
+          snapshot.sizeBytes > 0 ? mib(snapshot.sizeBytes) : '',
           snapshot.at
             ? dim(new Date(snapshot.at).toTimeString().slice(0, 8))
             : '',
