@@ -210,6 +210,35 @@ export function guard(original: Uint8Array): Uint8Array {
   return original
 }
 
+/** ErrorResponse and its fields, from Postgres's protocol documentation (Error and Notice Message Fields). */
+const ERROR_RESPONSE = 'E'.charCodeAt(0)
+const FIELD = {
+  severity: 'S'.charCodeAt(0),
+  severityName: 'V'.charCodeAt(0),
+  code: 'C'.charCodeAt(0),
+  message: 'M'.charCodeAt(0),
+} as const
+
+/** SQLSTATE invalid_authorization_specification, from Postgres's Appendix A. */
+export const INVALID_AUTHORIZATION = '28000'
+
+/** A FATAL ErrorResponse: the client shows it and the connection ends. */
+export function fatal(code: string, text: string): Uint8Array {
+  const encode = (value: string) => new TextEncoder().encode(`${value}\0`)
+  const fields = concat([
+    new Uint8Array([FIELD.severity]),
+    encode('FATAL'),
+    new Uint8Array([FIELD.severityName]),
+    encode('FATAL'),
+    new Uint8Array([FIELD.code]),
+    encode(code),
+    new Uint8Array([FIELD.message]),
+    encode(text),
+    new Uint8Array([0]),
+  ])
+  return message(ERROR_RESPONSE, fields)
+}
+
 /** A frontend message's length field counts itself and the body, not the type byte. */
 const HEADER_BYTES = 5
 
