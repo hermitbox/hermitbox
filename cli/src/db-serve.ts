@@ -54,7 +54,9 @@ type Held = {
   database: Database
   listener: Server
   awake?: Awake
-  waking?: Promise<Awake>
+  /** Waking, sleeping and copying the files, one at a time: a backend never starts while
+   * another still holds the data directory, nor while its files are being copied. */
+  lifecycle: Promise<unknown>
   connections: number
   lastUsed: number
 }
@@ -151,20 +153,22 @@ export class Supervisor {
       if (this.#held.has(to)) throw new Conflict(`${to} already exists`)
       const target = dataDir(this.#paths, to)
       await rm(target, { recursive: true, force: true })
-      if (source.awake) {
-        const dump = join(this.#paths.root, `${to}.dump.tar`)
-        await this.#dump(source.awake, dump)
-        await mkdir(target, { recursive: true, mode: 0o700 })
-        try {
-          await this.#once('seed', target, dump)
-        } finally {
-          await rm(dump, { force: true })
-        }
-      } else
-        await cp(dataDir(this.#paths, from), target, {
-          recursive: true,
-          errorOnExist: true,
-        })
+      await this.#locked(source, async () => {
+        if (source.awake) {
+          const dump = join(this.#paths.root, `${to}.dump.tar`)
+          await this.#dump(source.awake, dump)
+          await mkdir(target, { recursive: true, mode: 0o700 })
+          try {
+            await this.#once('seed', target, dump)
+          } finally {
+            await rm(dump, { force: true })
+          }
+        } else
+          await cp(dataDir(this.#paths, from), target, {
+            recursive: true,
+            errorOnExist: true,
+          })
+      })
       await this.#hold(await this.#record(to, from))
       return this.get(to)
     })
@@ -192,14 +196,17 @@ export class Supervisor {
   rm(name: string) {
     return this.#turn(async () => {
       const held = this.#find(name)
-      await this.#sleep(held)
+      // No new connection first; then the backend ends, and only then do its files go.
       await new Promise((resolve) => held.listener.close(resolve))
       this.#held.delete(name)
+      await this.#sleep(held)
       writeRecord(
         this.#paths,
         readRecord(this.#paths).filter((database) => database.name !== name),
       )
-      await rm(dataDir(this.#paths, name), { recursive: true, force: true })
+      await this.#locked(held, () =>
+        rm(dataDir(this.#paths, name), { recursive: true, force: true }),
+      )
       return { name, deleted: true }
     })
   }
@@ -210,6 +217,7 @@ export class Supervisor {
       listener: createServer((socket) => this.#connection(held, socket)),
       connections: 0,
       lastUsed: Date.now(),
+      lifecycle: Promise.resolve(),
     }
     await new Promise<void>((resolve, reject) => {
       held.listener.once('error', reject)
@@ -268,9 +276,16 @@ export class Supervisor {
     )
   }
 
+  /** Runs `work` once everything before it on this database's lifecycle has finished. */
+  #locked<T>(held: Held, work: () => Promise<T>): Promise<T> {
+    const next = held.lifecycle.then(work, work)
+    held.lifecycle = next.catch(() => undefined)
+    return next
+  }
+
   #wake(held: Held): Promise<Awake> {
-    if (held.awake) return Promise.resolve(held.awake)
-    held.waking ??= (async () => {
+    return this.#locked(held, async () => {
+      if (held.awake) return held.awake
       const sockets = join(this.#paths.root, 'sockets')
       await mkdir(sockets, { recursive: true, mode: 0o700 })
       const socket = join(sockets, `${held.database.name}.sock`)
@@ -310,10 +325,7 @@ export class Supervisor {
       })
       held.awake = awake
       return awake
-    })().finally(() => {
-      held.waking = undefined
     })
-    return held.waking
   }
 
   /** Has an awake backend write its data directory to `path`, keeping its connections. */
@@ -326,16 +338,20 @@ export class Supervisor {
     )
   }
 
-  async #sleep(held: Held) {
-    if (held.waking) await held.waking.catch(() => undefined)
-    const awake = held.awake
-    if (!awake) return
-    held.awake = undefined
-    tell(awake, { stop: true })
-    await Promise.race([awake.child.exited, timeout('stop')]).catch(() =>
-      awake.child.kill('SIGKILL'),
-    )
-    await rm(awake.socket, { force: true })
+  /** Stops the backend, if `still` holds once the database's turn comes, and waits for its
+   * process to end and its socket to go before anything else may wake it. */
+  #sleep(held: Held, still: () => boolean = () => true) {
+    return this.#locked(held, async () => {
+      const awake = held.awake
+      if (!awake || !still()) return
+      held.awake = undefined
+      tell(awake, { stop: true })
+      await Promise.race([awake.child.exited, timeout('stop')]).catch(() =>
+        awake.child.kill('SIGKILL'),
+      )
+      await awake.child.exited
+      await rm(awake.socket, { force: true })
+    })
   }
 
   /** Puts to sleep every database that has had no connection for the idle time. */
@@ -347,7 +363,13 @@ export class Supervisor {
         held.connections === 0 &&
         now - held.lastUsed >= this.#idleMs
       )
-        await this.#sleep(held).catch((error: unknown) =>
+        // A connection may come while it waits its turn; then it stays awake.
+        await this.#sleep(
+          held,
+          () =>
+            held.connections === 0 &&
+            Date.now() - held.lastUsed >= this.#idleMs,
+        ).catch((error: unknown) =>
           console.error(`db ${held.database.name}: could not sleep: ${error}`),
         )
   }

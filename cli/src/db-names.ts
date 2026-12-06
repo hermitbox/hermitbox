@@ -20,6 +20,9 @@ const CANCEL_REQUEST = 80877102
 /** A typed message's header: its type byte, then its length, which counts itself. */
 const HEADER_BYTES = 5
 const LENGTH_BYTES = 4
+/** Postgres refuses a startup packet longer than this (`MAX_STARTUP_PACKET_LENGTH`, in
+ * `src/include/libpq/pqcomm.h`). */
+const MAX_STARTUP_BYTES = 10000
 
 const code = (letter: string) => letter.charCodeAt(0)
 const PARSE = code('P')
@@ -56,6 +59,8 @@ export class Names {
       if (!this.#started) {
         if (bytes.length - at < LENGTH_BYTES * 2) break
         const length = view.getInt32(at)
+        if (length < LENGTH_BYTES * 2 || length > MAX_STARTUP_BYTES)
+          throw new Error(`A startup message cannot be ${length} bytes`)
         if (bytes.length - at < length) break
         const kind = view.getInt32(at + LENGTH_BYTES)
         // The startup message ends the untyped phase; an SSL or GSS request comes before it.
@@ -67,7 +72,11 @@ export class Names {
         continue
       }
       if (bytes.length - at < HEADER_BYTES) break
-      const end = at + 1 + view.getInt32(at + 1)
+      const length = view.getInt32(at + 1)
+      // The length counts itself, so a message is never shorter than it.
+      if (length < LENGTH_BYTES)
+        throw new Error(`A message cannot be ${length} bytes`)
+      const end = at + 1 + length
       if (bytes.length < end) break
       out.push(this.#rename(bytes.subarray(at, end)))
       at = end

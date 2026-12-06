@@ -126,3 +126,43 @@ test('a renamed message may arrive cut across chunks', () => {
   expect(new DataView(out.buffer).getInt32(1)).toBe(out.length - 1)
   expect([...names.statements]).toEqual(['h1_P0'])
 })
+
+test('a frame whose length is impossible is refused, not looped on', () => {
+  const names = new Names('h2_')
+  const startup = new Uint8Array(8)
+  new DataView(startup.buffer).setInt32(0, 8)
+  new DataView(startup.buffer).setInt32(4, 196608)
+  names.push(startup)
+  const bad = new Uint8Array([81, 0xff, 0xff, 0xff, 0xff])
+  expect(() => names.push(bad)).toThrow('cannot be -1 bytes')
+  expect(() => new Names('h3_').push(new Uint8Array(8))).toThrow(
+    'startup message cannot be 0 bytes',
+  )
+})
+
+test('a connection during a sleep waits for it, and a sleep during a fork waits for the copy', async () => {
+  const { url } = supervisor.get('dev')
+  const count = () =>
+    query(
+      url,
+      async (sql) => (await sql`SELECT count(*)::int AS n FROM notes`)[0].n,
+    )
+  await count()
+  // Sleep and connect at once: the connection gets a backend started after the old one ended.
+  const [, n] = await Promise.all([supervisor.sleep('dev'), count()])
+  expect(n).toBe(1)
+  // Fork a sleeping database while connections wake it: the copy is whole and both answer.
+  await supervisor.sleep('dev')
+  const [fork, again] = await Promise.all([
+    supervisor.fork('dev', 'pr-43'),
+    count(),
+  ])
+  expect(again).toBe(1)
+  expect(
+    await query(
+      fork.url,
+      async (sql) => (await sql`SELECT count(*)::int AS n FROM notes`)[0].n,
+    ),
+  ).toBe(1)
+  await supervisor.rm('pr-43')
+})
