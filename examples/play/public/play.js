@@ -288,36 +288,45 @@ class Pane {
     else this.pending.push(frame)
   }
 
-  /** The terminal's socket to the Worker. The shell opens on the first key it sends. */
+  /** The terminal's socket to the Worker. The shell opens on the first key it sends. Resolves
+   * once a socket has opened, however many tries that took. */
   connect() {
+    this.opened ??= new Promise((resolve) => {
+      this.markOpen = resolve
+    })
+    this.open()
+    return this.opened
+  }
+
+  /** One try at the socket; a close (before or after it opened) tries again, unless the pane
+   * is gone. */
+  open() {
     const scheme = location.protocol === 'https:' ? 'wss' : 'ws'
     const socket = new WebSocket(
       `${scheme}://${location.host}/api/terminal?box=${encodeURIComponent(this.id)}`,
     )
     this.socket = socket
-    return new Promise((resolve) => {
-      socket.addEventListener('open', () => {
-        this.send({
-          type: 'resize',
-          cols: this.term.cols,
-          rows: this.term.rows,
-        })
-        for (const frame of this.pending.splice(0)) this.send(frame)
-        resolve()
+    socket.addEventListener('open', () => {
+      this.send({
+        type: 'resize',
+        cols: this.term.cols,
+        rows: this.term.rows,
       })
-      socket.addEventListener('message', (message) => {
-        const frame = JSON.parse(message.data)
-        if (frame.type === 'output') {
-          this.term.write(decode(frame.bytes))
-        } else if (frame.type === 'exit')
-          this.line(dim('[the shell ended; press a key for another]'))
-        else if (frame.type === 'play') this.played(frame)
-      })
-      socket.addEventListener('close', (closed) => {
-        console.debug('terminal socket closed', this.id, closed.code)
-        if (!this.closed && panes.includes(this))
-          setTimeout(() => this.connect(), 1000)
-      })
+      for (const frame of this.pending.splice(0)) this.send(frame)
+      this.markOpen?.()
+    })
+    socket.addEventListener('message', (message) => {
+      const frame = JSON.parse(message.data)
+      if (frame.type === 'output') {
+        this.term.write(decode(frame.bytes))
+      } else if (frame.type === 'exit')
+        this.line(dim('[the shell ended; press a key for another]'))
+      else if (frame.type === 'play') this.played(frame)
+    })
+    socket.addEventListener('close', (closed) => {
+      console.debug('terminal socket closed', this.id, closed.code)
+      if (!this.closed && panes.includes(this))
+        setTimeout(() => this.open(), 1000)
     })
   }
 
