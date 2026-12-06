@@ -75,8 +75,11 @@ function ok(text, ms) {
 function failed(text) {
   return `[${red('FAILED')}] ${text}`
 }
-function mib(bytes) {
-  return `${(bytes / 1024 / 1024).toFixed(1)} MiB`
+/** A size in KiB below a MiB, so a snapshot of a few files does not read as 0.0 MiB. */
+function size(bytes) {
+  return bytes < 1024 * 1024
+    ? `${Math.max(1, Math.round(bytes / 1024))} KiB`
+    : `${(bytes / 1024 / 1024).toFixed(1)} MiB`
 }
 function short(id) {
   return id.length > 14 ? `${id.slice(0, 6)}…${id.slice(-4)}` : id
@@ -464,7 +467,7 @@ const VERBS = {
     const result = await call('snapshot', { box: pane.id })
     pane.line(
       ok(
-        `Snapshot ${result.snapshot} saved${result.sizeBytes > 0 ? `, ${mib(result.sizeBytes)}` : ''}`,
+        `Snapshot ${result.snapshot} saved${result.sizeBytes > 0 ? `, ${size(result.sizeBytes)}` : ''}`,
         result.ms,
       ),
     )
@@ -479,7 +482,7 @@ const VERBS = {
       pane.line(
         [
           `  ${snapshot.id}`,
-          snapshot.sizeBytes > 0 ? mib(snapshot.sizeBytes) : '',
+          snapshot.sizeBytes > 0 ? size(snapshot.sizeBytes) : '',
           snapshot.at
             ? dim(new Date(snapshot.at).toTimeString().slice(0, 8))
             : '',
