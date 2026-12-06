@@ -215,6 +215,25 @@ function follow(project) {
       showStatus()
       preview(fresh, true)
     })
+  let syncing
+  const sync = () => {
+    if (syncing) return
+    syncing = call(`/api/projects/${project.id}`)
+      .then((fresh) => {
+        // This tab's own back moves the app itself.
+        if (state.events !== events || state.moving) return
+        if (fresh.sandbox !== state.project?.sandbox) {
+          ok(`App moved to sandbox ${short(fresh.sandbox)}`)
+          return attach(fresh)
+        }
+        state.project = fresh
+        showStatus()
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        syncing = undefined
+      })
+  }
   events.onmessage = (message) => {
     const e = JSON.parse(message.data)
     if (e.type === 'metrics') {
@@ -224,6 +243,11 @@ function follow(project) {
     }
     // What happened before this page was following is not printed again, but what it changed
     // (whether the app is building, its versions) still counts.
+    // Another tab's back or fork moves the app to another sandbox: ask the server which one.
+    if (e.type === 'project') {
+      sync()
+      return
+    }
     if (e.replay) {
       if (e.type === 'turn') state.building = e.running
       if (e.type === 'version') refresh()
@@ -372,8 +396,11 @@ const COMMANDS = {
   async back(word) {
     const project = need()
     const n = version(word)
+    state.moving = true
     const restored = await call(`/api/projects/${project.id}/restore`, {
       version: n,
+    }).finally(() => {
+      state.moving = false
     })
     await attach(restored)
     ok(
@@ -549,7 +576,8 @@ async function run(line) {
     text.replace(/^(\s*key\s+)\S+/i, '$1••••'),
   )
   if (!text) return
-  state.history.push(text)
+  // A key never goes in the history, where the arrow keys would bring it back.
+  if (!/^key\s+\S/i.test(text)) state.history.push(text)
   state.back = state.history.length
   const [word, ...rest] = text.split(/\s+/)
   const command = COMMANDS[word.toLowerCase()]
