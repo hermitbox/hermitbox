@@ -106,6 +106,21 @@ test('the scripted agent builds the page and its database API, and keeps what it
     expect(readFileSync(join(project, 'vite.config.mjs'), 'utf8')).toContain(
       'itemsApi()',
     )
+    // The preview is served under a path that Vite's base keeps without its closing slash; the
+    // page's API address must still land under it.
+    const line = page.split('\n').find((each) => each.startsWith('const api'))
+    for (const base of ['/sandboxes/s/ports/5173', '/sandboxes/s/ports/5173/'])
+      expect(
+        new Function(
+          'meta',
+          `${line?.replaceAll('import.meta', 'meta')}; return api`,
+        )({
+          env: { BASE_URL: base },
+        }),
+      ).toBe('/sandboxes/s/ports/5173/api/items')
+    expect(readFileSync(join(project, 'vite.config.mjs'), 'utf8')).toContain(
+      "base: `${process.env.HERMITBOX_PREVIEW_PATH || ''}/`",
+    )
     run('Now make it purple')
     const second = readFileSync(join(project, 'src/App.jsx'), 'utf8')
     expect(second).toContain('{"Groceries"}')
