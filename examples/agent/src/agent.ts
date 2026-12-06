@@ -127,7 +127,15 @@ export class LinuxAgent extends Agent<AgentEnv> {
       connection.close(4404, 'no such agent')
       return
     }
-    connection.send(JSON.stringify({ t: 'hello', ...status, log: this.#log() }))
+    // `busy` and the whole log let a page that reconnects mid-answer catch up.
+    connection.send(
+      JSON.stringify({
+        t: 'hello',
+        ...status,
+        busy: this.#turning,
+        log: this.#log(),
+      }),
+    )
   }
 
   async onMessage(connection: Connection, message: WSMessage): Promise<void> {
@@ -139,11 +147,22 @@ export class LinuxAgent extends Agent<AgentEnv> {
       return
     }
     if (typeof text !== 'string' || !text.trim()) return
+    // Sent to this page alone and not kept (`own`); refused before any answer
+    // starts, so `final` tells the page to take input again.
     const fail = (message: string) =>
-      connection.send(JSON.stringify({ t: 'error', message }))
+      connection.send(
+        JSON.stringify({ t: 'error', message, final: true, own: true }),
+      )
     if (text.length > limits.promptChars)
       return fail(`Keep a message under ${limits.promptChars} characters.`)
-    if (this.#turning) return fail('The agent is still answering.')
+    if (this.#turning)
+      return connection.send(
+        JSON.stringify({
+          t: 'error',
+          message: 'The agent is still answering.',
+          own: true,
+        }),
+      )
     const turns = Number(this.#meta('turns'))
     if (turns >= limits.turns)
       return fail(
@@ -181,6 +200,7 @@ export class LinuxAgent extends Agent<AgentEnv> {
     const reserved = await gate.reserve(limits.stepsPerTurn, Date.now())
     if (!reserved.ok) {
       this.#emit({ t: 'error', message: reserved.reason })
+      this.#emit({ t: 'done', turnsLeft: limits.turns - turns })
       return
     }
     this.#setMeta('turns', turns + 1)

@@ -16,6 +16,8 @@ let ws
 let status = {}
 let state = 'starting'
 let busy = false
+/** Events of the agent's log this page has drawn. */
+let drawn = 0
 let reconnecting = false
 /** When the visitor's message was sent: every line of its answer is timed from here. */
 let sentAt = 0
@@ -283,7 +285,9 @@ function draw(m, live) {
       break
     case 'error':
       log('fail', m.message)
-      if (live && !sentAt) {
+      // Refused before an answer started; any other error is followed by `done`.
+      if (live && m.final) {
+        sentAt = 0
         busy = false
         ask(true)
       }
@@ -299,10 +303,13 @@ function onMessage(m) {
     $('s-name').textContent = m.name
     $('s-mem').textContent = `${m.memoryMiB}M`
     setState(m.state === 'off' ? 'asleep' : m.state)
-    if (first) {
-      banner()
-      for (const e of m.log) draw(e, false)
-    }
+    if (first) banner()
+    // Events this page hasn't drawn: all of them at first, those missed while
+    // the socket was down after a reconnect.
+    for (const e of m.log.slice(drawn)) draw(e, false)
+    drawn = m.log.length
+    busy = m.busy
+    if (!busy) sentAt = 0
     reconnecting = false
     ask(m.turnsLeft > 0 && !busy)
     if (m.turnsLeft <= 0)
@@ -312,6 +319,9 @@ function onMessage(m) {
       )
     return
   }
+  // Every broadcast event is also kept in the agent's log, in the same order;
+  // an `own` answer to this page alone isn't.
+  if (!m.own) drawn++
   draw(m, true)
 }
 
