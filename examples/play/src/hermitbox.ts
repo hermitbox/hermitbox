@@ -11,10 +11,11 @@
 import type {
   ExecEvent,
   MakeRequest,
+  SandboxMetricsSample,
   SandboxView,
   SnapshotView,
 } from 'hermitbox'
-import { SDK_DEFAULTS } from '../../../sdk/typescript/src/generated/defaults.ts'
+import { entrypoint, environment } from './command.ts'
 
 export type { MakeRequest, SandboxView, SnapshotView }
 
@@ -23,12 +24,14 @@ export type { MakeRequest, SandboxView, SnapshotView }
 export const DEFAULT_IMAGE = 'alpine:3.22'
 
 /** The image part of a make request. A sandbox made from an image keeps that image's own
- * command, which for a shell image exits at once; the SDK gives such a request its keep-alive
- * entrypoint, and so does this, taken from the SDK's generated defaults. */
+ * command, which for a shell image exits at once; this gives it `command.ts`'s entrypoint,
+ * which writes the `hermitbox` functions and then runs the SDK's keep-alive, and the `ENV`
+ * that has the terminal's shell read them. */
 export function imageRequest(image: string | undefined) {
   return {
     image: image || DEFAULT_IMAGE,
-    entrypoint: [...SDK_DEFAULTS.entrypoint],
+    entrypoint: entrypoint(),
+    env: environment(),
   }
 }
 
@@ -76,6 +79,8 @@ export class HermitboxFailure extends Error {
     readonly status: number,
     readonly code: string,
     message: string,
+    /** The API's `details`, as it sent them: which field, and what is wrong with it. */
+    readonly details?: unknown,
   ) {
     super(message)
     this.name = 'HermitboxFailure'
@@ -108,12 +113,13 @@ export class HermitboxApi {
     })
     if (!response.ok) {
       const failure = ((await response.json().catch(() => null)) ?? {}) as {
-        error?: { code?: string; message?: string }
+        error?: { code?: string; message?: string; details?: unknown }
       }
       throw new HermitboxFailure(
         response.status,
         failure.error?.code ?? 'hermitbox_error',
         failure.error?.message ?? response.statusText,
+        failure.error?.details,
       )
     }
     return (await response.json()) as T
@@ -131,15 +137,14 @@ export class HermitboxApi {
     )
   }
 
+  /** Sleep or wake, and the `tier` the answer reports: a sleep `suspended` (memory kept) or
+   * `stopped` (files kept), a wake `resumed` with its memory or `booted` from its files. */
   #verb(id: string, verb: 'sleep' | 'wake') {
-    return this.#timed(
-      async () =>
-        (
-          await this.#call<{ sandbox: SandboxView }>(
-            `/v1/sandboxes/${encodeURIComponent(id)}/${verb}`,
-            'POST',
-          )
-        ).sandbox,
+    return this.#timed(() =>
+      this.#call<{ sandbox: SandboxView; tier?: string }>(
+        `/v1/sandboxes/${encodeURIComponent(id)}/${verb}`,
+        'POST',
+      ),
     )
   }
 
@@ -224,6 +229,28 @@ export class HermitboxApi {
         )
       await new Promise((resolve) => setTimeout(resolve, 250))
     }
+  }
+
+  /** The sandbox's snapshots, as the API lists them: id, size and when. */
+  snapshots(id: string) {
+    return this.#timed(
+      async () =>
+        (
+          await this.#call<{ snapshots: SnapshotView[] }>(
+            `/v1/sandboxes/${encodeURIComponent(id)}/snapshots`,
+          )
+        ).snapshots,
+    )
+  }
+
+  /** The sandbox's latest usage sample: CPU, memory and processes against its limits, or a
+   * sample whose `metrics` is null when none has been taken yet. */
+  metrics(id: string) {
+    return this.#timed(() =>
+      this.#call<SandboxMetricsSample>(
+        `/v1/sandboxes/${encodeURIComponent(id)}/metrics`,
+      ),
+    )
   }
 
   /** Opens the sandbox's terminal: a token from the public API, then a socket to the sandbox's

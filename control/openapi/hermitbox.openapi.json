@@ -25,6 +25,7 @@
       "d": 86400
     },
     "fileChunkBytes": 32768,
+    "vmCpuMillis": 1000,
     "entrypoint": [
       "sh",
       "-c",

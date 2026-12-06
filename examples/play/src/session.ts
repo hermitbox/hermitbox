@@ -11,6 +11,8 @@
  */
 
 import { StatusCodes } from 'http-status-codes'
+import { SDK_DEFAULTS } from '../../../sdk/typescript/src/generated/defaults.ts'
+import { entrypoint, environment } from './command.ts'
 import { type PlayFrame, readPageFrame, toAgent } from './frames.ts'
 import {
   HermitboxApi,
@@ -28,12 +30,71 @@ import {
   upgraded,
 } from './runtime.ts'
 
+/** What Hermitbox says it made: the tier, the engine under it and the guarantees it gives. */
+export type About = {
+  isolation: SandboxView['isolation']
+  engine: string | null
+  rootless: boolean | null
+  guarantees: string[]
+  /** The node it runs on, and the units it reserved there. */
+  node: string | null
+  units: number | null
+}
+
+export function describe(view: SandboxView): About {
+  return {
+    isolation: view.isolation,
+    engine: view.backend?.engine ?? null,
+    rootless: view.backend?.rootless ?? null,
+    guarantees: Object.entries(view.guarantees ?? {})
+      .filter(([, given]) => given)
+      .map(([name]) => name),
+    node: view.node ?? null,
+    units: view.units ?? null,
+  }
+}
+
+/** The isolation tiers a visitor may ask a fork for; the host gives each or refuses it by name. */
+export const ISOLATIONS = [
+  'container',
+  'process',
+  'wasm',
+  'vm',
+  'gvisor',
+] as const
+
+/** VM CPUs are whole: the vm tier takes CPU in multiples of the SDK's `vmCpuMillis`, so a fork
+ * onto it asks for the playground's share rounded up to one. */
+const VCPU_MILLIS = SDK_DEFAULTS.vmCpuMillis
+
+export function wholeCpus(resources: MakeRequest['resources']) {
+  if (!resources) return resources
+  const millis = resources.cpuMillis ?? VCPU_MILLIS
+  return {
+    ...resources,
+    cpuMillis: Math.max(1, Math.ceil(millis / VCPU_MILLIS)) * VCPU_MILLIS,
+  }
+}
+
+/** A tier the visitor named, or `undefined` for none; a name that isn't a tier is refused. */
+export function readIsolation(value: unknown): About['isolation'] | undefined {
+  if (value === undefined || value === null || value === '') return undefined
+  if (ISOLATIONS.includes(value as (typeof ISOLATIONS)[number]))
+    return value as About['isolation']
+  throw new HermitboxFailure(
+    StatusCodes.BAD_REQUEST,
+    'unknown_isolation',
+    `No isolation tier called ${String(value).slice(0, 40)}: try ${ISOLATIONS.join(', ')}`,
+  )
+}
+
 type Box = {
   id: string
   lease: string
   state: SandboxView['state']
   forkOf?: string
   snapshots: string[]
+  about?: About
 }
 
 type Saved = { address: string; expiresAt: number; boxes: Box[] }
@@ -51,7 +112,12 @@ const SAVED = 'session'
 /** What the page sees of a session: ids, states and the expiry, never a key or a token. */
 type SessionView = {
   expiresAt: number | null
-  boxes: { id: string; state: Box['state']; forkOf: string | null }[]
+  boxes: {
+    id: string
+    state: Box['state']
+    forkOf: string | null
+    about: About | null
+  }[]
 }
 
 export class PlaySession {
@@ -83,10 +149,11 @@ export class PlaySession {
     const saved = this.#saved
     return {
       expiresAt: saved?.expiresAt ?? null,
-      boxes: (saved?.boxes ?? []).map(({ id, state, forkOf }) => ({
+      boxes: (saved?.boxes ?? []).map(({ id, state, forkOf, about }) => ({
         id,
         state,
         forkOf: forkOf ?? null,
+        about: about ?? null,
       })),
     }
   }
@@ -157,9 +224,11 @@ export class PlaySession {
    * `work` fails, so a refusal changes nothing. */
   async #leased<T>(session: string, fresh: boolean, work: () => Promise<T>) {
     const lease = crypto.randomUUID()
+    const asked = Date.now()
     await this.#admit(lease, session, fresh)
+    const leaseMs = Date.now() - asked
     try {
-      return { lease, ...(await work()) }
+      return { lease, leaseMs, ...(await work()) }
     } catch (error) {
       await this.#release(lease)
       throw error
@@ -195,10 +264,16 @@ export class PlaySession {
           lease: made.lease,
           state: made.value.state,
           snapshots: [],
+          about: describe(made.value),
         },
       ],
     })
-    return { ...this.#view(), ms: made.ms }
+    return {
+      ...this.#view(),
+      ms: made.ms,
+      leaseMs: made.leaseMs,
+      image: imageRequest(this.env.PLAY_IMAGE as string | undefined).image,
+    }
   }
 
   async sleep(id: string) {
@@ -207,18 +282,18 @@ export class PlaySession {
     terminal?.agent?.close()
     if (terminal) terminal.agent = undefined
     const slept = await this.#api.sleep(id)
-    box.state = slept.value.state
+    box.state = slept.value.sandbox.state
     await this.#save(this.#saved as Saved)
     this.#tell(id, { type: 'play', event: 'slept', ms: slept.ms })
-    return { ...this.#view(), ms: slept.ms }
+    return { ...this.#view(), ms: slept.ms, tier: slept.value.tier ?? null }
   }
 
   async wake(id: string) {
     const box = this.#box(id)
     const woke = await this.#api.wake(id)
-    box.state = woke.value.state
+    box.state = woke.value.sandbox.state
     await this.#save(this.#saved as Saved)
-    return { ...this.#view(), ms: woke.ms }
+    return { ...this.#view(), ms: woke.ms, tier: woke.value.tier ?? null }
   }
 
   async snapshot(id: string) {
@@ -228,19 +303,45 @@ export class PlaySession {
     await this.#save(this.#saved as Saved)
     // A snapshot of a running sandbox restarts it; its terminal opens again on the next key.
     this.#dropAgent(id)
-    return { ...this.#view(), snapshot: taken.value.id, ms: taken.ms }
+    return {
+      ...this.#view(),
+      snapshot: taken.value.id,
+      sizeBytes: taken.value.sizeBytes,
+      ms: taken.ms,
+    }
   }
 
   /** A snapshot, then a sandbox from it. The fork's lease is admitted first: a session or a
    * host at its cap refuses before the snapshot restarts the original. */
-  async fork(session: string, id: string) {
+  async fork(session: string, id: string, isolation?: unknown) {
     const box = this.#box(id)
+    const tier = readIsolation(isolation)
     const made = await this.#leased(session, false, async () => {
       const taken = await this.#api.snapshot(id)
       box.snapshots.push(taken.value.id)
       await this.#save(this.#saved as Saved)
       this.#dropAgent(id)
-      const forked = await this.#api.fork(taken.value.id, this.#spec())
+      // The fork gets the same command as its original, whatever the snapshot carries.
+      const spec = this.#spec()
+      const forked = await this.#api
+        .fork(taken.value.id, {
+          ...spec,
+          ...(tier === 'vm' ? { resources: wholeCpus(spec.resources) } : {}),
+          entrypoint: entrypoint(),
+          env: environment(),
+          ...(tier ? { isolation: tier } : {}),
+        })
+        .catch(async (error: unknown) => {
+          // A refused fork leaves no snapshot behind.
+          await this.#api
+            .deleteSnapshot(id, taken.value.id)
+            .catch(() => undefined)
+          box.snapshots = box.snapshots.filter(
+            (held) => held !== taken.value.id,
+          )
+          await this.#save(this.#saved as Saved)
+          throw error
+        })
       return { taken, forked }
     })
     ;(this.#saved as Saved).boxes.push({
@@ -249,13 +350,33 @@ export class PlaySession {
       state: made.forked.value.state,
       forkOf: id,
       snapshots: [],
+      about: describe(made.forked.value),
     })
     await this.#save(this.#saved as Saved)
     return {
       ...this.#view(),
       fork: made.forked.value.id,
+      snapshot: made.taken.value.id,
       snapshotMs: made.taken.ms,
+      leaseMs: made.leaseMs,
       ms: made.forked.ms,
+    }
+  }
+
+  async snapshots(id: string) {
+    this.#box(id)
+    const listed = await this.#api.snapshots(id)
+    return { snapshots: listed.value, ms: listed.ms }
+  }
+
+  /** The sandbox's usage against its limits, and how long the session has left. */
+  async stats(id: string) {
+    this.#box(id)
+    const read = await this.#api.metrics(id)
+    return {
+      ...read.value,
+      expiresAt: this.#saved?.expiresAt ?? null,
+      ms: read.ms,
     }
   }
 
@@ -383,10 +504,12 @@ export class PlaySession {
     const box = this.#box(id)
     const started = Date.now()
     const asleep = box.state !== 'running'
+    let tier: string | undefined
     if (asleep) {
       this.#tell(id, { type: 'play', event: 'waking' })
       const woke = await this.#api.wake(id)
-      box.state = woke.value.state
+      box.state = woke.value.sandbox.state
+      tier = woke.value.tier
       await this.#save(this.#saved as Saved)
     }
     const agent = await this.#api.terminal(id)
@@ -403,7 +526,12 @@ export class PlaySession {
       if (terminal.agent === agent) terminal.agent = undefined
     })
     if (asleep)
-      this.#tell(id, { type: 'play', event: 'woke', ms: Date.now() - started })
+      this.#tell(id, {
+        type: 'play',
+        event: 'woke',
+        ms: Date.now() - started,
+        ...(tier ? { tier } : {}),
+      })
   }
 
   async fetch(request: Request): Promise<Response> {
@@ -413,7 +541,10 @@ export class PlaySession {
       if (url.pathname === '/terminal')
         return this.terminal(url.searchParams.get('box') ?? '')
       if (url.pathname === '/state') return Response.json(this.#view())
-      const body = (await request.json().catch(() => ({}))) as { box?: string }
+      const body = (await request.json().catch(() => ({}))) as {
+        box?: string
+        isolation?: unknown
+      }
       const box = body.box ?? ''
       switch (url.pathname) {
         case '/start':
@@ -430,15 +561,25 @@ export class PlaySession {
         case '/snapshot':
           return Response.json(await this.snapshot(box))
         case '/fork':
-          return Response.json(await this.fork(session, box))
+          return Response.json(await this.fork(session, box, body.isolation))
         case '/delete':
           return Response.json(await this.delete(box))
+        case '/snapshots':
+          return Response.json(await this.snapshots(box))
+        case '/stats':
+          return Response.json(await this.stats(box))
       }
       return new Response(null, { status: StatusCodes.NOT_FOUND })
     } catch (error) {
       if (error instanceof HermitboxFailure)
         return Response.json(
-          { error: { code: error.code, message: error.message } },
+          {
+            error: {
+              code: error.code,
+              message: error.message,
+              details: error.details ?? null,
+            },
+          },
           { status: error.status || StatusCodes.BAD_GATEWAY },
         )
       throw error
