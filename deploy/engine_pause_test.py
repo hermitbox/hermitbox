@@ -98,6 +98,35 @@ else:
 '''
 
 
+class Listeners(unittest.TestCase):
+    """The listener is found in any thread's table, since the leader's can be another namespace's."""
+
+    def table(self, root, *rows):
+        root.mkdir(parents=True, exist_ok=True)
+        lines = ['Num       RefCount Protocol Flags    Type St Inode Path', *rows]
+        (root / 'unix').write_text('\n'.join(lines) + '\n')
+
+    def test_a_thread_in_the_engines_namespace_shows_the_listener(self):
+        with tempfile.TemporaryDirectory() as directory:
+            proc = Path(directory)
+            endpoint = Path('/run/engine/podman.sock')
+            listening = f'0000000000000000: 00000002 00000000 00010000 0001 01 4242 {endpoint}'
+            connected = f'0000000000000000: 00000003 00000000 00000000 0001 03 4343 {endpoint}'
+            # The leader is visiting a container's namespace: its table has no such listener.
+            self.table(proc / '7' / 'net')
+            self.table(proc / '7' / 'task' / '7' / 'net')
+            self.table(proc / '7' / 'task' / '9' / 'net', listening, connected)
+            self.assertEqual(engine_pause.listeners(7, endpoint, proc), {'socket:[4242]'})
+
+    def test_no_listener_anywhere_is_still_refused(self):
+        with tempfile.TemporaryDirectory() as directory:
+            proc = Path(directory)
+            self.table(proc / '7' / 'net')
+            self.table(proc / '7' / 'task' / '7' / 'net')
+            with self.assertRaisesRegex(AssertionError, 'not 0'):
+                engine_pause.listeners(7, Path('/run/engine/podman.sock'), proc)
+
+
 class EnginePause(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

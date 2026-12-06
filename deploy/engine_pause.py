@@ -91,13 +91,26 @@ def within(pid, leader, entries):
     return False
 
 
-def listeners(peer, endpoint):
+def listeners(peer, endpoint, proc=Path('/proc')):
+    """The listening sockets bound to `endpoint` in the peer's network namespace.
+
+    /proc/<pid>/net follows only the thread group leader's namespace, and an engine written in
+    Go can move that thread into a container's namespace while it creates one (rootless podman
+    does, for each container it starts). Every thread's table is read, so the leader's passing
+    visit elsewhere can't hide the listener.
+    """
     found = set()
-    for line in (Path('/proc') / str(peer) / 'net/unix').read_text().splitlines()[1:]:
-        fields = line.split(maxsplit=7)
-        if len(fields) == 8 and fields[7] == str(endpoint) and int(fields[3], 16) & SO_ACCEPTCON:
-            found.add('socket:[' + fields[6] + ']')
-    assert len(found) == 1, 'The fixture must have exactly one live API listener'
+    tables = [proc / str(peer) / 'net/unix', *sorted((proc / str(peer) / 'task').glob('*/net/unix'))]
+    for table in tables:
+        try:
+            lines = table.read_text().splitlines()[1:]
+        except (FileNotFoundError, ProcessLookupError):
+            continue
+        for line in lines:
+            fields = line.split(maxsplit=7)
+            if len(fields) == 8 and fields[7] == str(endpoint) and int(fields[3], 16) & SO_ACCEPTCON:
+                found.add('socket:[' + fields[6] + ']')
+    assert len(found) == 1, f'The fixture must have exactly one live API listener, not {len(found)}'
     return found
 
 
