@@ -127,6 +127,8 @@ async function act(
       )
       return json({ ok: true, ...copied })
     } catch (error) {
+      // What a failed fork copied goes before its name can be taken again.
+      await database(env, visitor, body.to).discard()
       await gate(env).release(visitor, body.to)
       throw error
     }

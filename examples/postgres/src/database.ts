@@ -148,6 +148,27 @@ export class Database extends DurableObject<object> {
     await this.#schedule()
   }
 
+  /**
+   * Readies the object to take a fork: whatever an earlier, failed fork left
+   * is deleted, and it refuses statements until `finish` says the copy is
+   * whole.
+   */
+  async prepareCopy(expiresAt: number): Promise<void> {
+    await this.ctx.storage.deleteAll()
+    this.#setMeta('copying', 1)
+    await this.create(expiresAt)
+  }
+
+  /** The fork's last batch has arrived: the database may open. */
+  async finish(): Promise<void> {
+    this.#setMeta('copying', 0)
+  }
+
+  /** Deletes everything, for a fork that failed part way. */
+  async discard(): Promise<void> {
+    await this.ctx.storage.deleteAll()
+  }
+
   async #schedule() {
     const expires = this.#meta('expires')
     if (expires === undefined) return
@@ -161,6 +182,10 @@ export class Database extends DurableObject<object> {
     if (this.#pg) return 'running'
     if (this.#meta('expires') === undefined)
       throw new Error('This database was never made, or it has been deleted.')
+    if (this.#meta('copying') === 1)
+      throw new Error(
+        'This database is still being forked. Try again in a moment.',
+      )
     this.#opening ??= (async () => {
       const fs = new PagesFs(this.#store(), {
         quotaBytes: limits.storedBytes,
@@ -254,7 +279,7 @@ export class Database extends DurableObject<object> {
     expiresAt: number,
   ): Promise<{ pages: number; bytes: number }> {
     await this.#sleep()
-    await child.create(expiresAt)
+    await child.prepareCopy(expiresAt)
     const sql = this.ctx.storage.sql
     const nodes = sql.exec('SELECT * FROM pg_node').toArray()
     await child.receive({ nodes, pages: [] })
@@ -281,6 +306,7 @@ export class Database extends DurableObject<object> {
       for (const page of batch) bytes += page.data.byteLength
       after = batch[batch.length - 1]
     }
+    await child.finish()
     return { pages, bytes }
   }
 
