@@ -13,6 +13,7 @@ import {
   concat,
   FRONTEND,
   guard,
+  INVALID_AUTHORIZATION,
   isCopyIn,
   messages,
   PROTOCOL,
@@ -133,17 +134,35 @@ test('a token travels in the subprotocol, and one in the address is refused', ()
   expect(at('https://x/api/wire', ['hermitbox-token.id.secret']).ok).toBe(false)
 })
 
-test('a bridge with a wrong token never reaches the database', async () => {
+test('a wrong token gets a FATAL 28000 at connect, and the bridge serves the next client', async () => {
   const wrong = await listen(`ws://127.0.0.1:${server.port}/`, 'abc.nope', 0)
-  const client = new Client({
+  const refused = new Client({
     host: '127.0.0.1',
     port: wrong.port,
     user: 'postgres',
     database: 'postgres',
   })
-  client.on('error', () => undefined)
-  await client.connect().catch(() => undefined)
-  await expect(client.query('SELECT 1')).rejects.toThrow()
+  refused.on('error', () => undefined)
+  const failure = (await refused.connect().catch((error) => error)) as {
+    code?: string
+    severity?: string
+    message?: string
+  }
+  expect(failure.code).toBe(INVALID_AUTHORIZATION)
+  expect(failure.severity).toBe('FATAL')
+  expect(failure.message).toContain('run \\conninfo again')
+  // The same bridge, the next client: refused the same way, not dropped.
+  const again = new Client({
+    host: '127.0.0.1',
+    port: wrong.port,
+    user: 'postgres',
+    database: 'postgres',
+  })
+  again.on('error', () => undefined)
+  const second = (await again.connect().catch((error) => error)) as {
+    code?: string
+  }
+  expect(second.code).toBe(INVALID_AUTHORIZATION)
   wrong.close()
 })
 
@@ -204,7 +223,10 @@ test('a database that refuses the WebSocket ends that client only, not the bridg
     database: 'postgres',
   })
   attempt.on('error', () => undefined)
-  await expect(attempt.connect()).rejects.toThrow()
+  const failure = (await attempt.connect().catch((error) => error)) as {
+    code?: string
+  }
+  expect(failure.code).toBe(INVALID_AUTHORIZATION)
   // The same bridge process still serves other bridges' clients.
   const ok = await connect()
   expect((await ok.query<{ n: number }>('SELECT 2::int AS n')).rows[0].n).toBe(

@@ -18,12 +18,23 @@
  * `SET`, temporary tables and open transactions are shared between them.
  */
 import { createServer, type Socket } from 'node:net'
+import type { PostgresConnection } from 'pg-gateway'
 import { fromNodeSocket } from 'pg-gateway/node'
-import { concat, FRONTEND, protocolsFor, SENDS_AT } from './src/wire.ts'
+import {
+  concat,
+  FRONTEND,
+  fatal,
+  INVALID_AUTHORIZATION,
+  protocolsFor,
+  SENDS_AT,
+} from './src/wire.ts'
 
 /** The Postgres version a client is told; the database itself is PGlite 0.3.15's. */
 const SERVER_VERSION = '17.5'
 const DEFAULT_PORT = 5432
+/** What a client is told when the database refuses the bridge's WebSocket. */
+const REFUSED =
+  'the database refused this token (wrong, or its database has ended); run \\conninfo again'
 
 /** One client's WebSocket: frames out, answers back, in order. */
 function channel(url: string, token: string) {
@@ -34,7 +45,7 @@ function channel(url: string, token: string) {
   const opened = new Promise<void>((resolve, reject) => {
     ws.addEventListener('open', () => resolve())
     ws.addEventListener('error', () => {
-      failure = new Error('the database WebSocket failed')
+      failure = new Error('the database refused the WebSocket')
       reject(failure)
     })
   })
@@ -64,17 +75,37 @@ function channel(url: string, token: string) {
 export async function serve(socket: Socket, url: string, token: string) {
   const database = channel(url, token)
   let held: Uint8Array[] = []
-  // A database that refuses the WebSocket (a wrong token, an ended database)
-  // ends this client's connection only, never the bridge.
-  database.opened.catch((error: Error) => {
-    console.error(`bridge: ${error.message}`)
-    socket.destroy()
+  let refused = false
+  let connection: PostgresConnection | undefined
+  // A refusal is answered at startup (below); this only keeps it from
+  // being an unhandled rejection that could end the bridge.
+  database.opened.catch(() => {
+    refused = true
   })
-  database.closed.then(() => socket.destroy())
+  database.closed.then(() => {
+    if (!refused) socket.destroy()
+  })
   socket.on('close', () => database.close())
-  await fromNodeSocket(socket, {
+  connection = await fromNodeSocket(socket, {
     serverVersion: SERVER_VERSION,
     auth: { method: 'trust' },
+    // Before telling the client it is in, the bridge waits for the
+    // database's WebSocket. If the database refuses it, the client gets a
+    // FATAL ErrorResponse it can show, and this connection alone ends.
+    async onStartup() {
+      const open = await database.opened.then(
+        () => true,
+        () => false,
+      )
+      if (open) return
+      console.error(`bridge: ${REFUSED}`)
+      if (!connection) {
+        socket.destroy()
+        return
+      }
+      await connection.detach()
+      socket.end(fatal(INVALID_AUTHORIZATION, REFUSED))
+    },
     async onMessage(data, { isAuthenticated }) {
       // Startup and authentication are pg-gateway's to answer.
       if (!isAuthenticated) return
