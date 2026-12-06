@@ -304,7 +304,11 @@ export class Supervisor {
         client.on('data', (chunk: Buffer) => {
           held.lastUsed = Date.now()
           try {
-            backend.write(names.push(chunk))
+            // A backend slower than its client holds the client back, not the supervisor's memory.
+            if (!backend.write(names.push(chunk))) {
+              client.pause()
+              backend.once('drain', () => client.resume())
+            }
           } catch {
             client.destroy()
           }

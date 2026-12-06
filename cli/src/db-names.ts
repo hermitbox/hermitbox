@@ -9,9 +9,14 @@
  * own, and deallocates the connection's statements when it closes. The unnamed statement and
  * portal are left as they are: a client uses them within one Sync.
  *
+ * On the way, a COPY FROM STDIN becomes Postgres's own refusal, with the guard the Durable Object
+ * backend uses (`examples/postgres/src/wire.ts`): PGlite 0.3.15 hangs on one, and every other
+ * connection with it.
+ *
  * Message layouts are Postgres's (Frontend/Backend Protocol, Message Formats). Not for the
  * backend's answers, which carry no statement names.
  */
+import { guard } from '../../examples/postgres/src/wire.ts'
 
 /** Message codes in an untyped startup-phase message, from Postgres's protocol documentation. */
 const SSL_REQUEST = 80877103
@@ -78,7 +83,8 @@ export class Names {
         throw new Error(`A message cannot be ${length} bytes`)
       const end = at + 1 + length
       if (bytes.length < end) break
-      out.push(this.#rename(bytes.subarray(at, end)))
+      // PGlite 0.3.15 cannot take COPY FROM STDIN; Postgres refuses it instead (`guard`).
+      out.push(this.#rename(guard(bytes.subarray(at, end))))
       at = end
     }
     this.#pending = bytes.slice(at)

@@ -242,3 +242,14 @@ test('a supervisor that cannot hold every port lets go of the ones it held', asy
   blocker.stop(true)
   await rm(other, { recursive: true, force: true })
 })
+
+test('COPY FROM STDIN is refused by Postgres, and the database goes on serving', async () => {
+  const { url } = supervisor.get('dev')
+  const sql = new SQL(url, { max: 1 })
+  const refused = await sql
+    .unsafe('COPY notes FROM STDIN')
+    .catch((error) => error)
+  expect(String(refused)).toContain('COPY FROM STDIN is not supported here')
+  expect((await sql`SELECT count(*)::int AS n FROM notes`)[0].n).toBe(1)
+  await sql.close()
+})
