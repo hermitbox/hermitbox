@@ -7,7 +7,7 @@
  * sent them after startup; the answer is the backend's bytes for all of them.
  * The bridge holds a client's messages until one that the client waits on
  * (`SENDS_AT`), so an extended query (Parse, Bind, Execute, Sync) costs one
- * round trip, not four.
+ * round trip, not four, and a COPY's rows go with their CopyDone.
  *
  * Startup and authentication never cross: the bridge answers them itself.
  *
@@ -60,6 +60,9 @@ export const FRONTEND = {
   sync: 'S'.charCodeAt(0),
   flush: 'H'.charCodeAt(0),
   terminate: 'X'.charCodeAt(0),
+  parse: 'P'.charCodeAt(0),
+  copyDone: 'c'.charCodeAt(0),
+  copyFail: 'f'.charCodeAt(0),
 } as const
 
 /**
@@ -71,7 +74,63 @@ export const SENDS_AT = new Set<number>([
   FRONTEND.query,
   FRONTEND.sync,
   FRONTEND.flush,
+  // COPY FROM STDIN ends with one of these, and the client then waits.
+  FRONTEND.copyDone,
+  FRONTEND.copyFail,
 ])
+
+/**
+ * PGlite 0.3.15 cannot take a COPY's rows from a client: `COPY … FROM STDIN`
+ * hangs its exec and ends its process on the wire. Such a statement never
+ * reaches it; Postgres refuses it instead. COPY … TO STDOUT works.
+ */
+const COPY_FROM_STDIN = /\bcopy\b[\s\S]*?\bfrom\s+stdin\b/i
+export const COPY_IN_REFUSED =
+  'COPY FROM STDIN is not supported here: PGlite cannot take rows from a client. Use INSERT, or COPY TO STDOUT to read.'
+
+/** Whether `sql` holds a COPY that reads from the client. */
+export function isCopyIn(sql: string): boolean {
+  return COPY_FROM_STDIN.test(sql)
+}
+
+/** A statement that makes Postgres raise the refusal itself, with the right transaction state. */
+const REFUSAL = `DO $refused$ BEGIN RAISE EXCEPTION USING ERRCODE = 'feature_not_supported', MESSAGE = '${COPY_IN_REFUSED}'; END $refused$`
+
+function message(type: number, body: Uint8Array): Uint8Array {
+  const out = new Uint8Array(HEADER_BYTES + body.length)
+  out[0] = type
+  new DataView(out.buffer).setInt32(1, 4 + body.length)
+  out.set(body, HEADER_BYTES)
+  return out
+}
+
+/** Parse is a statement name and a query, each NUL-ended, then parameter types. */
+function parseParts(body: Uint8Array) {
+  const nameEnd = body.indexOf(0)
+  const queryEnd = body.indexOf(0, nameEnd + 1)
+  return {
+    name: body.subarray(0, nameEnd + 1),
+    query: new TextDecoder().decode(body.subarray(nameEnd + 1, queryEnd)),
+  }
+}
+
+/** The message as the database should run it: a COPY FROM STDIN becomes the refusal. */
+export function guard(original: Uint8Array): Uint8Array {
+  const body = original.subarray(HEADER_BYTES)
+  const encode = (text: string) => new TextEncoder().encode(`${text}\0`)
+  if (original[0] === FRONTEND.query) {
+    const sql = new TextDecoder().decode(body.subarray(0, body.indexOf(0)))
+    return isCopyIn(sql) ? message(FRONTEND.query, encode(REFUSAL)) : original
+  }
+  if (original[0] === FRONTEND.parse) {
+    const { name, query } = parseParts(body)
+    if (!isCopyIn(query)) return original
+    // No parameter types: the refusal takes none.
+    const rebuilt = concat([name, encode(REFUSAL), new Uint8Array(2)])
+    return message(FRONTEND.parse, rebuilt)
+  }
+  return original
+}
 
 /** A frontend message's length field counts itself and the body, not the type byte. */
 const HEADER_BYTES = 5
@@ -123,7 +182,7 @@ export async function answer(
     if (message[0] === FRONTEND.terminate) continue
     // A copy: PGlite answers with a view of its own buffer, which the next
     // call writes over.
-    out.push((await backend.execProtocolRaw(message)).slice())
+    out.push((await backend.execProtocolRaw(guard(message))).slice())
   }
   return concat(out)
 }

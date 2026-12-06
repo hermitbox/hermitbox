@@ -22,7 +22,7 @@ import { INITIAL_MEMORY, limits } from './limits.ts'
 import { PagesFs, type Store } from './pages.ts'
 import { untar } from './tar.ts'
 import { asWorker, installCompiled } from './wasm.ts'
-import { answer, PROTOCOL, tokenOf } from './wire.ts'
+import { answer, COPY_IN_REFUSED, isCopyIn, PROTOCOL, tokenOf } from './wire.ts'
 
 installCompiled(COMPILED)
 
@@ -233,6 +233,8 @@ export class Database extends DurableObject<object> {
   }
 
   async #run(text: string): Promise<Answer> {
+    if (isCopyIn(text))
+      return { ok: false, error: { message: COPY_IN_REFUSED, code: '0A000' } }
     if (new TextEncoder().encode(text).length > limits.statementBytes)
       return {
         ok: false,

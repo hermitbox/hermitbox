@@ -12,6 +12,8 @@ import {
   answer,
   concat,
   FRONTEND,
+  guard,
+  isCopyIn,
   messages,
   PROTOCOL,
   protocolsFor,
@@ -143,4 +145,30 @@ test('a bridge with a wrong token never reaches the database', async () => {
   await client.connect().catch(() => undefined)
   await expect(client.query('SELECT 1')).rejects.toThrow()
   wrong.close()
+})
+
+test('COPY FROM STDIN is refused by Postgres itself, and the connection goes on', async () => {
+  const client = await connect()
+  await client.query('CREATE TABLE copied (a int)')
+  const refused = await client
+    .query('COPY copied FROM STDIN')
+    .catch((error: { code?: string }) => error)
+  expect((refused as { code?: string }).code).toBe('0A000')
+  const out = await client.query<{ n: number }>('SELECT 1::int AS n')
+  expect(out.rows[0].n).toBe(1)
+  await client.end()
+})
+
+test('a Parse of COPY FROM STDIN keeps its statement name and loses the COPY', () => {
+  const encode = (text: string) => new TextEncoder().encode(text)
+  const body = concat([encode('s1\0copy t from stdin\0'), new Uint8Array(2)])
+  const parse = new Uint8Array(5 + body.length)
+  parse[0] = FRONTEND.parse
+  new DataView(parse.buffer).setInt32(1, 4 + body.length)
+  parse.set(body, 5)
+  const guarded = new TextDecoder().decode(guard(parse).subarray(5))
+  expect(guarded.startsWith('s1\0DO $refused$')).toBe(true)
+  expect(guarded.includes('copy t from stdin')).toBe(false)
+  expect(isCopyIn('COPY t (a, b) FROM\n  STDIN WITH (FORMAT csv)')).toBe(true)
+  expect(isCopyIn('COPY t TO STDOUT')).toBe(false)
 })

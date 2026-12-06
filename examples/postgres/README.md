@@ -119,6 +119,9 @@ What is rough:
   PGlite's file system when it starts (PGlite's own extension loader takes
   the Node path in workerd). Another extension would need the same.
 - One connection, PGlite's: statements from two tabs take turns.
+- No `COPY … FROM STDIN` (psql's `\copy … from`): PGlite 0.3.15 hangs or
+  exits on it, so the console and the bridge refuse it with SQLSTATE 0A000
+  before it reaches Postgres. `COPY … TO STDOUT` works.
 
 ## Run it yourself
 
