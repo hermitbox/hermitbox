@@ -103,6 +103,8 @@ export class Box extends DurableObject<object> {
   #idle: ReturnType<typeof setTimeout> | undefined
   /** `hbx` calls waiting on the network now; the machine doesn't sleep under them. */
   #hostCalls = 0
+  /** Cancels those calls when the box's awake time runs out. */
+  #hostAbort = new AbortController()
   /** When the running kernel woke, for the box's budget of awake time. */
   #awakeSince = 0
   #scrollback = new Uint8Array(0)
@@ -328,7 +330,7 @@ export class Box extends DurableObject<object> {
     try {
       return await fetchPage(this.env as BrowserEnv, url, screenshot, {
         timeoutMs: limits.browseTimeoutMs,
-        signal,
+        signal: AbortSignal.any([signal, this.#hostAbort.signal]),
       })
     } finally {
       this.#hostCalls--
@@ -480,6 +482,12 @@ export class Box extends DurableObject<object> {
     // can't reach the snapshot's resting point, and the sleep would hang.
     // It tries again a second after; the command ends within its timeout.
     if (this.#hostCalls > 0) {
+      // Out of awake time: the calls are cancelled, not waited for, so the
+      // kernel doesn't run past its budget; they end within moments.
+      if (this.#awakeLeft() <= 0) {
+        this.#hostAbort.abort()
+        this.#hostAbort = new AbortController()
+      }
       clearTimeout(this.#idle)
       this.#idle = setTimeout(() => void this.#sleep(), RETRY_SLEEP_MS)
       return

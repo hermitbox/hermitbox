@@ -84,3 +84,26 @@ test("a browser that doesn't answer times out", async () => {
     message: "the browser didn't answer in 0.05 s",
   })
 })
+
+test('a cancelled call stops at once and says so', async () => {
+  const BROWSER = {
+    fetch: (_url: string, init: RequestInit) =>
+      new Promise<Response>((_resolve, reject) =>
+        init.signal?.addEventListener('abort', () =>
+          reject(init.signal?.reason),
+        ),
+      ),
+  } as unknown as Fetcher
+  const stop = new AbortController()
+  const page = fetchWith(
+    { BROWSER, BROWSER_SECRET: 's' },
+    'https://example.com/',
+    false,
+    { timeoutMs: 60_000, signal: stop.signal },
+  )
+  stop.abort()
+  expect(await page).toEqual({
+    kind: 'error',
+    message: 'stopped before the browser answered',
+  })
+})

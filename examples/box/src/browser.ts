@@ -56,6 +56,8 @@ export async function fetchPage(
         kind: 'error',
         message: `the browser didn't answer in ${options.timeoutMs / 1000} s`,
       }
+    if (options.signal?.aborted)
+      return { kind: 'error', message: 'stopped before the browser answered' }
     return { kind: 'error', message: `the browser failed: ${String(error)}` }
   }
   if (!answer.ok) {
