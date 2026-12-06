@@ -165,6 +165,24 @@ async function extensions(pattern = '*') {
     log('info', `${name} is here but not installed: CREATE EXTENSION ${name};`)
 }
 
+/** Where a bridge in a sandbox reaches the current database. */
+async function conninfo() {
+  const answer = await call('conninfo', { db })
+  if (!answer.ok) return log('fail', answer.error.message)
+  log(
+    'info',
+    `${db} answers Postgres's wire protocol over a WebSocket. In a sandbox, with examples/postgres there:`,
+  )
+  term.write(`  ${C.hi}bun bridge.ts '${answer.url}'${C.off}\r\n`)
+  term.write(
+    `  ${C.hi}psql postgres://postgres@localhost:5432/postgres${C.off}\r\n`,
+  )
+  log(
+    'info',
+    "the token in that address is this database's; it ends with the database",
+  )
+}
+
 async function sleep() {
   const t = now()
   const answer = await call('sleep', { db })
@@ -192,6 +210,7 @@ function help() {
     ['fork FROM TO', 'copy FROM into a new database TO, beside it'],
     ['sleep', 'shut Postgres down; any key wakes it'],
     ['stats', 'pages stored, awake or not'],
+    ['\\conninfo', 'how psql in a sandbox reaches this database (bridge.ts)'],
     ['about', 'what runs here'],
   ]
   for (const [verb, what] of rows)
@@ -239,6 +258,7 @@ async function enter(text) {
       return log('info', `You are now connected to database "${db}"`)
     }
     if (verb === '\\dx') return extensions(args[0])
+    if (verb === '\\conninfo') return conninfo()
     if (verb === 'stats') {
       const answer = await call('stats', { db })
       if (!answer.ok) return log('fail', answer.error.message)

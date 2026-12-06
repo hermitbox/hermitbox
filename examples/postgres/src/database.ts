@@ -22,6 +22,7 @@ import { INITIAL_MEMORY, limits } from './limits.ts'
 import { PagesFs, type Store } from './pages.ts'
 import { untar } from './tar.ts'
 import { asWorker, installCompiled } from './wasm.ts'
+import { answer } from './wire.ts'
 
 installCompiled(COMPILED)
 
@@ -352,6 +353,71 @@ export class Database extends DurableObject<object> {
           page.n,
           page.data,
         )
+    })
+  }
+
+  /**
+   * The token a bridge connects with: this object's id, then a secret it
+   * keeps. Made on first use; it ends when the database is deleted.
+   */
+  async wireToken(): Promise<string> {
+    this.#mustBeWhole()
+    return `${this.ctx.id.toString()}.${this.#secret(true)}`
+  }
+
+  #secret(make: boolean): string | undefined {
+    const sql = this.ctx.storage.sql
+    sql.exec('CREATE TABLE IF NOT EXISTS wire (secret TEXT NOT NULL)')
+    const row = sql.exec('SELECT secret FROM wire').toArray()[0]
+    if (row || !make) return row ? String(row.secret) : undefined
+    const secret = [...crypto.getRandomValues(new Uint8Array(24))]
+      .map((b) => b.toString(16).padStart(2, '0'))
+      .join('')
+    sql.exec('INSERT INTO wire VALUES (?)', secret)
+    return secret
+  }
+
+  /** A bridge's WebSocket, once its token matches; hibernates between frames. */
+  async fetch(request: Request): Promise<Response> {
+    if (request.headers.get('Upgrade') !== 'websocket')
+      return new Response('A bridge connects with a WebSocket.', {
+        status: 426,
+      })
+    const given = new URL(request.url).searchParams.get('token') ?? ''
+    const secret = this.#secret(false)
+    const offered = new TextEncoder().encode(given.split('.')[1] ?? '')
+    const kept = new TextEncoder().encode(secret ?? '')
+    if (
+      !secret ||
+      offered.length !== kept.length ||
+      !crypto.subtle.timingSafeEqual(offered, kept)
+    )
+      return new Response('No such database, or a wrong token.', {
+        status: 403,
+      })
+    const pair = new WebSocketPair()
+    this.ctx.acceptWebSocket(pair[1])
+    return new Response(null, { status: 101, webSocket: pair[0] })
+  }
+
+  /** One frame of a bridge's messages, answered in turn with every statement. */
+  async webSocketMessage(ws: WebSocket, message: ArrayBuffer | string) {
+    if (
+      typeof message === 'string' ||
+      message.byteLength > limits.wireFrameBytes
+    ) {
+      ws.close(1003, 'The wire protocol comes in binary frames up to 1 MiB.')
+      return
+    }
+    await this.#exclusive(async () => {
+      try {
+        await this.#open()
+        ws.send(await answer(this.#pg as PGlite, new Uint8Array(message)))
+        await this.#schedule()
+      } catch (error) {
+        const reason = error instanceof Error ? error.message : String(error)
+        ws.close(1011, reason.slice(0, 120))
+      }
     })
   }
 

@@ -22,6 +22,8 @@ export const limits = {
   storedBytes: 96 * MIB,
   /** The longest statement taken. */
   statementBytes: 16 * 1024,
+  /** The largest wire-protocol frame a bridge may send (`src/wire.ts`). */
+  wireFrameBytes: MIB,
   /** Rows sent back per result; the count says how many there were. */
   rowsShown: 100,
   /** Visitors the whole demo admits in an hour. */

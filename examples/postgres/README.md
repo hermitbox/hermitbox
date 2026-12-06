@@ -47,6 +47,34 @@ dev=# \l                       your databases
 
 SQL runs when a line ends with `;`, as in psql.
 
+## psql in a sandbox
+
+Each database also answers Postgres's wire protocol over a WebSocket, so any
+Postgres client can use it. In the console, `\conninfo` prints the address;
+in a sandbox with this directory and Bun, run the bridge with it and connect
+as you would to a local Postgres:
+
+```sh
+bun install
+bun bridge.ts 'wss://…/api/wire?token=…' &
+psql postgres://postgres@localhost:5432/postgres
+```
+
+`bridge.ts` listens on 127.0.0.1 and answers startup and authentication
+itself with [pg-gateway](https://github.com/supabase-community/pg-gateway)
+(trust: nothing outside the sandbox can reach it). Every message after that
+goes to the database over one WebSocket per connection, held until one the
+client waits on (Query, Sync, Flush), so an extended query costs one round
+trip. The token in the address is the database's object id and a secret the
+object keeps; it ends with the database. The WebSocket hibernates between
+frames, so an idle connection costs nothing, and a frame for a sleeping
+database wakes it.
+
+Every client shares the database's one backend: `SET`, temporary tables and
+an open transaction are seen by all of them, as with a pooler in statement
+mode. That suits development, migrations and tests; it is not a server for
+many users.
+
 ## Limits
 
 A visitor's databases live 15 minutes from the first, at most 4 of them, each
