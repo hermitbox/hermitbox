@@ -12,7 +12,7 @@ let token
 const now = () => performance.now()
 
 const REFUSALS = {
-  full: 'every playground sandbox is in use; try again in a minute',
+  full: 'every playground sandbox is in use; try again in a few minutes',
   rate_limited: 'this address has used its runs for now; try again later',
 }
 
@@ -68,9 +68,11 @@ async function run() {
     const result = await response.json()
     if (!response.ok)
       throw new Error(
-        REFUSALS[result.error?.code] ??
-          result.error?.message ??
-          'the run failed',
+        result.error?.code === 'full' && result.error.details?.retryAfterS
+          ? `every playground sandbox is in use; one frees within ${Math.ceil(result.error.details.retryAfterS / 60)} min`
+          : (REFUSALS[result.error?.code] ??
+              result.error?.message ??
+              'the run failed'),
       )
     const { makeMs, runMs, deleteMs } = result.timings
     line('Created a sandbox: no network, small limits', {
