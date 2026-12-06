@@ -128,7 +128,7 @@ export function createServer(env: Env, signIn: SignIn): McpServer {
     },
     tool(async ({ sandbox: id }) => {
       const s = await machine(id).snapshot(signIn.owner)
-      return { id: s.id }
+      return { id: s.id, state: 'asleep' }
     }),
   )
 
@@ -144,7 +144,7 @@ export function createServer(env: Env, signIn: SignIn): McpServer {
     },
     tool(async ({ snapshot, sandbox: id }) => {
       await machine(id).rewind(signIn.owner, snapshot)
-      return { id: id ?? signIn.machine, snapshot, state: 'awake' }
+      return { id: id ?? signIn.machine, snapshot, state: 'asleep' }
     }),
   )
 
@@ -209,6 +209,15 @@ async function fork(
   key: string | undefined,
 ): Promise<{ id: string }> {
   const gate = env.GATE.get(env.GATE.idFromName('gate'))
+  // A retried fork first: its machine exists even if its snapshot has gone.
+  if (key !== undefined) {
+    const done = await gate.keyedFork(signIn.owner, key)
+    if (done?.ready) return { id: done.id }
+    if (done)
+      throw new Error(
+        'A fork with this key is still being made. Try again in a few seconds.',
+      )
+  }
   const source = env.MACHINE.get(env.MACHINE.idFromName(from))
   // Checks the caller owns the source and the snapshot exists before anything is made.
   const info = await source.info(signIn.owner)

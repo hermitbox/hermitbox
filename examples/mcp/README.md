@@ -29,8 +29,8 @@ Any client with an MCP config file:
 | Sign-in | `src/worker.ts` and `src/authorize.ts`: [Cloudflare's OAuth provider](https://github.com/cloudflare/workers-oauth-provider) serves discovery, client registration and tokens. `/authorize` is the page that says which client is asking and where the sign-in goes back to, takes a Turnstile check, and on approval makes the sign-in's first machine. The token carries the sign-in's id and machine. |
 | The MCP server | `src/server.ts`: the agents SDK's stateless `createMcpHandler` builds it for each request. Nothing lasts in an MCP session; everything lasts in the machines. |
 | A machine | `src/machine.ts`: one Durable Object holding a Linux machine (`src/linux/`, the agent example's, with [unkernel](https://github.com/pithings/unkernel)'s Linux). It answers only the sign-in that made it. Its disk is rows in its SQLite, and it sleeps into the same database 20 seconds after the last tool call. |
-| Snapshots | `src/linux/points.ts`: a snapshot copies the machine's disk rows and its memory from one instant, taken while the guest is paused, and the machine goes on. A machine keeps its 3 newest. |
-| Rewind | Drops the running kernel unsaved, puts the snapshot's rows back, and resumes from its memory: files, memory and processes as they were. |
+| Snapshots | `src/linux/points.ts`: a snapshot copies the machine's disk rows and its memory from one instant, taken while the guest is paused. The machine is left asleep at that instant, and the next tool call wakes it there, processes and all: keeping it running would hold the guest's memory twice, more than a Durable Object has. A machine keeps its 3 newest. |
+| Rewind | Drops the running kernel unsaved and puts the snapshot's rows back; the next tool call resumes from its memory: files, memory and processes as they were. |
 | Fork | Copies a snapshot's rows into a new Durable Object, a machine of its own that the same sign-in can use with the `sandbox` argument. A `key` makes a retried fork give back the same machine. |
 
 ## The tools

@@ -135,6 +135,18 @@ export class Gate extends DurableObject<object> {
     return { ok: true, id }
   }
 
+  /** The fork sign-in `owner` made with `key`, and whether it is made yet. */
+  keyedFork(owner: string, key: string): { id: string; ready: boolean } | null {
+    const row = this.ctx.storage.sql
+      .exec(
+        'SELECT id, ready FROM made WHERE owner = ? AND key = ?',
+        owner,
+        key,
+      )
+      .toArray()[0]
+    return row ? { id: String(row.id), ready: Number(row.ready) === 1 } : null
+  }
+
   /** Marks fork `id` made: listed, and given to a retry with its key. */
   ready(id: string): void {
     this.ctx.storage.sql.exec('UPDATE made SET ready = 1 WHERE id = ?', id)

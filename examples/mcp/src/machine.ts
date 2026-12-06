@@ -94,7 +94,9 @@ export class Machine extends DurableObject<object> {
   }
 
   async snapshot(owner: string): Promise<{ id: string; bytes: number }> {
-    await this.#ready(owner)
+    // Not woken first: an asleep machine's snapshot is copied from its rows.
+    this.#check(owner)
+    this.#within()
     const id = `snap-${random(6)}`
     try {
       return await this.#machine().snapshot(id, Date.now(), limits.snapshots)
@@ -103,12 +105,11 @@ export class Machine extends DurableObject<object> {
     }
   }
 
-  async rewind(owner: string, snapshot: string): Promise<Wake> {
+  async rewind(owner: string, snapshot: string): Promise<void> {
     this.#check(owner)
     this.#within()
-    const wake = await this.#machine().rewind(snapshot)
+    await this.#machine().rewind(snapshot)
     await this.#used()
-    return wake
   }
 
   async sleep(owner: string): Promise<{ bytes: number } | null> {
@@ -155,9 +156,8 @@ export class Machine extends DurableObject<object> {
     this.#check(owner)
     const linux = this.#machine()
     linux.finishPoint(id, Date.now())
+    // Asleep at the snapshot until a tool uses it.
     await linux.rewind(id)
-    // Asleep until a tool uses it: a fork made isn't a fork in use.
-    await this.#sleep()
   }
 
   async alarm(): Promise<void> {
