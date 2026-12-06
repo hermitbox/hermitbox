@@ -29,6 +29,7 @@ This example puts a Linux machine in that shape:
 | Wake | Your next key arrives on the open WebSocket. Cloudflare starts the object, which reads the snapshot back and resumes the kernel; the key goes to the shell that was waiting for it (`src/box.ts`). |
 | Coming back | The page keeps the machine's id (in the address and the browser's storage). Close the tab, open the page again: it finds the same machine, asleep, with its screen, until the machine is deleted. |
 | `hbx` | A program in the guest's PATH that the object answers itself, through unkernel's host commands (`src/commands.ts`): `hbx sleep` puts the machine to sleep now, `hbx stats` says what it uses and how its last wake went, `hbx about` lists what runs here. |
+| `hbx browse`, `hbx shot` | The guest has no network and no room for a browser, so these ask the object, which asks the browser Worker ([`examples/browser-worker`](../browser-worker), Kitesurf) through a service binding (`src/browser.ts`): `hbx browse URL` prints a page's title and text, and `hbx shot URL > page.png` writes it as a 1280x720 PNG. |
 | The prompt | The kernel's own initramfs, with a small archive appended at boot (`src/guest.ts`): Hermitbox's prompt, the box's name as host name, and the base system's start-up script without its notes. No program of unkernel's is changed. |
 | The terminal | xterm.js in the page, joined to the object by that WebSocket. |
 
@@ -46,7 +47,8 @@ kernel may run for 3 minutes in all over its life (it sleeps whenever you stop
 typing, and sleeping doesn't count), and it is deleted 15 minutes after it is
 made (`src/limits.ts`). A box needs a Turnstile check, and one Durable Object
 (`src/gate.ts`) caps how many boxes the demo makes in an hour, and how many one
-address may make.
+address may make. A box may fetch 20 pages through the browser Worker over its
+life, so the boxes an hour also cap the pages an hour.
 
 What is rough:
 
@@ -59,7 +61,8 @@ What is rough:
 - No JIT: Workers don't compile WebAssembly at run time, so guest programs run
   on unkernel's interpreter. A shell is quick; CPU-heavy programs are slow.
 - No network in the guest. unkernel can take a network backend; this demo
-  doesn't give it one.
+  doesn't give it one. Pages come through `hbx browse` and `hbx shot`, which a
+  browser outside the guest fetches.
 - Changes outside `/data` live in the guest's memory: they survive sleep
   (they are in the snapshot) but not a reboot.
 
@@ -82,6 +85,9 @@ To deploy it to your account:
    put its site key in `wrangler.toml` (`TURNSTILE_SITE_KEY`).
 2. `bunx wrangler deploy`
 3. `bunx wrangler secret put TURNSTILE_SECRET` with the widget's secret key.
+4. For `hbx browse` and `hbx shot`, deploy [`examples/browser-worker`](../browser-worker)
+   on the same account and `bunx wrangler secret put BROWSER_SECRET` with its secret.
+   Without it, a box works and says it has no browser.
 
 Or hand it to your agent:
 

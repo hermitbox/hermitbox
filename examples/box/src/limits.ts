@@ -35,6 +35,13 @@ export const limits = {
   awakeMs: 3 * MINUTE,
   /** Machines the whole demo makes in an hour. */
   boxesPerHour: 40,
+  /**
+   * Pages one machine may fetch through the browser Worker (`hbx browse`,
+   * `hbx shot`) over its life; with `boxesPerHour`, the demo's pages an hour.
+   */
+  pagesPerBox: 20,
+  /** How long `hbx browse` waits for the browser Worker (its own deadline is 15 s). */
+  browseTimeoutMs: 20 * SECOND,
   /** Machines one address may make in `perAddressWindowMs`. */
   perAddress: 5,
   perAddressWindowMs: HOUR,
