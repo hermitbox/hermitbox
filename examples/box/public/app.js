@@ -33,7 +33,12 @@ let col0 = true
 let holding = true
 let held = []
 let reconnecting = false
-let dropScrollback = false
+/** The next frame is the object's scrollback, replayed on connect. */
+let replay = false
+/** How much of that replay this page never saw (-1: all of it is new). */
+let missed = -1
+/** Console bytes this page has had, counted as the object counts them. */
+let received = 0
 let since = 0
 let sleepSince = 0
 let activity = 0
@@ -223,11 +228,17 @@ function connect(id) {
   }
   ws.onmessage = (event) => {
     if (typeof event.data !== 'string') {
-      if (dropScrollback) {
-        dropScrollback = false
-        return
+      let bytes = new Uint8Array(event.data)
+      if (replay) {
+        // After a reconnect, only the tail that came while the socket was down.
+        if (missed >= 0)
+          bytes = bytes.subarray(Math.max(0, bytes.length - missed))
+        replay = false
+        missed = -1
+      } else {
+        received += bytes.length
       }
-      output(new Uint8Array(event.data))
+      output(bytes)
       return
     }
     onMessage(JSON.parse(event.data))
@@ -254,8 +265,14 @@ function onMessage(m) {
   const before = state
   last = m
   lastAt = Date.now()
-  // Earlier output is shown once: a reconnect skips it, unless none was shown yet.
-  if (m.hello && reconnecting && !holding) dropScrollback = m.scrollback
+  // Earlier output is shown once: a reconnect replays only what was missed.
+  if (m.hello) {
+    if (m.scrollback) {
+      replay = true
+      missed = reconnecting && !holding ? Math.max(0, m.outEnd - received) : -1
+    }
+    received = m.outEnd
+  }
   setState(m.state)
   if (m.state === 'awake' && m.how) {
     const t = took(since)

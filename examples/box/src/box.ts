@@ -39,6 +39,8 @@ export class Box extends DurableObject<object> {
   /** When the running kernel woke, for the box's budget of awake time. */
   #awakeSince = 0
   #scrollback = new Uint8Array(0)
+  /** Console bytes sent since the machine was made; the scrollback ends here. */
+  #outBytes = 0
   /** True once this instance has put the machine to sleep: a wake without it came after an eviction. */
   #sleptHere = false
   /** Set when the deadline starts the teardown: no wake or sleep begins after it. */
@@ -61,6 +63,7 @@ export class Box extends DurableObject<object> {
     if (!this.#made) return
     const saved = this.#meta('scrollback')
     if (saved instanceof ArrayBuffer) this.#scrollback = new Uint8Array(saved)
+    this.#outBytes = Number(this.#meta('outBytes') ?? this.#scrollback.length)
     if (this.#meta('snapshot') !== undefined) this.#state = 'asleep'
   }
 
@@ -104,7 +107,9 @@ export class Box extends DurableObject<object> {
     this.ctx.acceptWebSocket(server)
     // hello: the first message; scrollback: a frame of earlier output follows.
     const scrollback = this.#scrollback.length > 0
-    server.send(this.#stateMessage({ hello: true, scrollback }))
+    server.send(
+      this.#stateMessage({ hello: true, scrollback, outEnd: this.#outBytes }),
+    )
     if (scrollback) server.send(this.#scrollback)
     if (this.#state === 'new') void this.#wake()
     return new Response(null, { status: 101, webSocket: client })
@@ -224,6 +229,7 @@ export class Box extends DurableObject<object> {
   }
 
   #keep(bytes: Uint8Array): void {
+    this.#outBytes += bytes.length
     const joined = new Uint8Array(this.#scrollback.length + bytes.length)
     joined.set(this.#scrollback)
     joined.set(bytes, this.#scrollback.length)
@@ -417,6 +423,7 @@ export class Box extends DurableObject<object> {
       this.#account()
       this.#setMeta('snapshot', stored)
       this.#setMeta('scrollback', this.#scrollback)
+      this.#setMeta('outBytes', this.#outBytes)
       this.#setMeta('sleptAt', Date.now())
       this.#sleptHere = true
       this.#state = 'asleep'
