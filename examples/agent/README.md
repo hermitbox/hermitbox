@@ -49,7 +49,10 @@ network. An agent answers 20 messages, with at most 8 model calls each, and
 is deleted 15 minutes after it is made, with everything it stored. Making one
 needs a Turnstile check, and one Durable Object (`src/gate.ts`) caps how many
 agents the demo makes in an hour, how many one address may make, and how many
-model calls the whole demo makes in a day (`src/limits.ts`).
+model calls and tokens the whole demo spends in a day (`src/limits.ts`). One
+answer stops taking steps once it has spent its share of tokens, each model
+call writes at most 1024 tokens, and the conversation the model is given back
+is kept within 48 KB, oldest turns dropped first.
 
 What is rough:
 
