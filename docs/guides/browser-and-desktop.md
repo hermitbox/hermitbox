@@ -43,22 +43,28 @@ console.log(answer.text) // 42
 ## Choose a browser engine
 
 The browser serves Chromium's headless shell unless you name another engine. On the container
-tier, the browser template also carries two lighter ones, each started only when a sandbox asks
-for it ([measurements](../reference/speed.md#browser-engines)):
+tier, two others start only when a sandbox asks for them
+([measurements](../reference/speed.md#browser-engines)):
 
-- [Lightpanda](https://github.com/lightpanda-io/browser), a headless browser written in Zig. It
-  runs pages' JavaScript and answers CDP without rendering them, in a fraction of Chromium's time
-  and memory.
+- [Lightpanda](https://github.com/lightpanda-io/browser), a headless browser written in Zig, in
+  the `browser` template. It runs pages' JavaScript and answers CDP without rendering them, in a
+  fraction of Chromium's time and memory.
 - [Kitesurf](https://github.com/cloudflare/kitesurf), Cloudflare's browser engine: Rust compiled
-  to WebAssembly, on workerd. It renders pages and takes real screenshots without Chromium.
-  Upstream calls it experimental.
+  to WebAssembly, on workerd. It renders pages and takes real screenshots without Chromium, but on
+  a host it is slower and larger than Chromium. Upstream calls it experimental. It has a template
+  of its own, `browser-kitesurf` (`hermitbox template create browser-kitesurf`), so the `browser`
+  image doesn't carry its bytes; the `browser` template refuses it and names that template.
 
 ```ts
+// CDP from Lightpanda; Playwright and Puppeteer connect as to Chromium.
 const box = await hb.sandbox({ template: 'browser' })
-
-// CDP from Lightpanda or Kitesurf; Playwright and Puppeteer connect as to Chromium.
 const { url, engine } = await box.browser({ engine: 'lightpanda' })
-const png = await box.browser.screenshot('https://example.com', { engine: 'kitesurf' })
+
+// A screenshot from Kitesurf, in a sandbox from its own template.
+const kite = await hb.sandbox({ template: 'browser-kitesurf' })
+const png = await kite.browser.screenshot('https://example.com', {
+  engine: 'kitesurf',
+})
 ```
 
 From the CLI, `hermitbox sandbox browser <sandbox-id> --engine lightpanda` prints the same URL,

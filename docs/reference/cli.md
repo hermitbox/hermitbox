@@ -487,7 +487,7 @@ hermitbox template from <repo> [--image <digest>] [--port <port>] [--install <co
 | Verb | What it does |
 | --- | --- |
 | `ls` | List the project's templates |
-| `create` | Prepare a built-in template, such as `python-interpreter`, `node-interpreter`, `browser`, `desktop`, `tools` or `sandbox-agent`. `--image` selects an operator-built image. |
+| `create` | Prepare a built-in template, such as `python-interpreter`, `node-interpreter`, `browser`, `browser-kitesurf`, `desktop`, `tools` or `sandbox-agent`. `--image` selects an operator-built image. |
 | `build` | Build the template a TypeScript file exports by default |
 | `from` | Make a template from an HTTPS Git repository or a local checkout, start a sandbox from it, and print its preview URL |
 

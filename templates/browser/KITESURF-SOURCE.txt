@@ -1,4 +1,4 @@
-Kitesurf 2026.12.3, as shipped in this image at /opt/kitesurf with its workerd at
+Kitesurf 2026.12.3, as shipped in the browser-kitesurf image at /opt/kitesurf with its workerd at
 /opt/hermitbox/kitesurf/workerd, is copied unmodified from the upstream image
 ghcr.io/cloudflare/kitesurf:2026.12.3, linux/amd64 manifest
 sha256:c864071c8b3defb76599a0c4018450aaf23e60a334453ccd941d081e52350636.

@@ -142,9 +142,14 @@ test(
       samples[name]?.push(value)
     }
     try {
-      const plan = builtinTemplate('browser', 'alpine:hermitbox-browser')
-      if (!plan) throw new Error('Missing browser plan')
-      await c.sdk.template(plan)
+      for (const [name, image] of [
+        ['browser', 'alpine:hermitbox-browser'],
+        ['browser-kitesurf', 'alpine:hermitbox-browser-kitesurf'],
+      ] as const) {
+        const plan = builtinTemplate(name, image)
+        if (!plan) throw new Error(`Missing ${name} plan`)
+        await c.sdk.template(plan)
+      }
       for (let i = 0; i < ENGINE_SAMPLES; i++)
         // Rotate which engine goes first, so none always follows another's teardown.
         for (const engine of [
@@ -153,7 +158,8 @@ test(
         ]) {
           const started = performance.now()
           box = await c.sdk.sandbox({
-            template: 'browser',
+            // Kitesurf has its own template, so the browser image doesn't carry its bytes.
+            template: engine === 'kitesurf' ? 'browser-kitesurf' : 'browser',
             units: 4,
             idle: '10m',
           })
@@ -161,6 +167,10 @@ test(
             'index.html',
             '<!doctype html><title>engine page</title><h1>Rendered page</h1>',
           )
+          if (engine === 'chromium' && i === 0)
+            await expect(box.browser({ engine: 'kitesurf' })).rejects.toThrow(
+              'create the sandbox from the browser-kitesurf template',
+            )
           const server = await box.spawn([
             'python3',
             '-m',

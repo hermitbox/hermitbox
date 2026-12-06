@@ -33,10 +33,17 @@ async fn ready(agent: &Agent) -> Result<std::sync::Arc<state::State>, Failure> {
 /// Refuses an engine this sandbox can't serve, naming it and what would turn it on.
 fn engine(agent: &Agent, requested: Option<BrowserEngine>) -> Result<BrowserEngine, Failure> {
     let engine = requested.unwrap_or_default();
-    let (variable, upstream) = match engine {
+    // Kitesurf has its own template, so that only a sandbox that asks for it pulls its bytes.
+    let (variable, remedy) = match engine {
         BrowserEngine::Chromium => return Ok(engine),
-        BrowserEngine::Lightpanda => (super::defaults::LIGHTPANDA_ENV, "Lightpanda"),
-        BrowserEngine::Kitesurf => (super::defaults::KITESURF_ENV, "Kitesurf"),
+        BrowserEngine::Lightpanda => (
+            super::defaults::LIGHTPANDA_ENV,
+            "recreate the browser template with `hermitbox template create browser` from a release that carries Lightpanda",
+        ),
+        BrowserEngine::Kitesurf => (
+            super::defaults::KITESURF_ENV,
+            "create the sandbox from the browser-kitesurf template (`hermitbox template create browser-kitesurf`)",
+        ),
     };
     let name = engine.name();
     if let Some(tier) = agent.processes.kernel_unsupported_tier() {
@@ -57,9 +64,7 @@ fn engine(agent: &Agent, requested: Option<BrowserEngine>) -> Result<BrowserEngi
     if !executable.is_some_and(|path| std::path::Path::new(&path).is_file()) {
         return Err(state::failure(
             "unsupported",
-            &format!(
-                "This browser template has no {name} engine; recreate it with `hermitbox template create browser` from a release that carries {upstream}"
-            ),
+            &format!("This browser template has no {name} engine; {remedy}"),
         ));
     }
     Ok(engine)

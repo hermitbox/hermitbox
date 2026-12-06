@@ -1789,7 +1789,7 @@ jobs:
           import tomllib
           with open('/etc/hermitboxd/hermitboxd.toml', 'rb') as stream:
               allowed = tomllib.load(stream)['workloads']['allowed_images']
-          for name in ('python-interpreter', 'node-interpreter', 'browser', 'desktop', 'tools'):
+          for name in ('python-interpreter', 'node-interpreter', 'browser', 'browser-kitesurf', 'desktop', 'tools'):
               prefix = f'ghcr.io/hermitbox/hermitbox-{name}:'
               assert prefix in allowed, f'Server allowlist missing {prefix}: {allowed}'
           PY

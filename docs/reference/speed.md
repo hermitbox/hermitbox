@@ -62,25 +62,26 @@ browser CDP, chroot denial for ordinary commands, and both SDKs.
 
 The browser serves Chromium's headless shell by default, Lightpanda when it is opened with
 `engine: 'lightpanda'`, or Kitesurf, an experimental engine on workerd, with `engine: 'kitesurf'`
+from the `browser-kitesurf` template
 ([choose a browser engine](../guides/browser-and-desktop.md#choose-a-browser-engine)). Each sample
-creates a sandbox from the warm browser template, starts a local page server, opens the browser
+creates a sandbox from the engine's warm template, starts a local page server, opens the browser
 on one engine and loads that page over CDP through the edge, with Playwright's CDP client, then
 takes its PNG where the engine renders one. The engines rotate which goes first.
 
 | Operation, p50 / p95 | n | Chromium | Lightpanda | Kitesurf |
 | --- | --- | --- | --- | --- |
-| Create to rendered PNG | 30 | 1928.0 / 2280.4 ms | no pixels | 3595.0 / 4126.0 ms |
-| Create to first page | 30 | 1846.0 / 2180.7 ms | 1596.3 / 1805.8 ms | 3483.9 / 4017.2 ms |
-| `box.browser()` to first page | 30 | 605.0 / 746.8 ms | 245.2 / 304.4 ms | 2255.3 / 2442.2 ms |
-| Engine memory once connected | 30 | 163.9 / 165.1 MiB | 16.4 / 16.4 MiB | 370.6 / 371.7 MiB |
-| Engine memory with one page open | 30 | 200.6 / 201.6 MiB | 22.2 / 22.2 MiB | 412.6 / 413.6 MiB |
-| Engine memory after five pages | 30 | 200.3 / 201.1 MiB | 23.0 / 23.1 MiB | 423.9 / 426.2 MiB |
+| Create to rendered PNG | 30 | 1751.4 / 2363.6 ms | no pixels | 3365.3 / 3939.8 ms |
+| Create to first page | 30 | 1666.0 / 2302.9 ms | 1707.8 / 1924.6 ms | 3254.6 / 3755.4 ms |
+| `box.browser()` to first page | 30 | 552.5 / 663.5 ms | 208.0 / 252.9 ms | 2026.5 / 2223.1 ms |
+| Engine memory once connected | 30 | 155.0 / 155.7 MiB | 15.9 / 15.9 MiB | 366.4 / 367.4 MiB |
+| Engine memory with one page open | 30 | 189.1 / 189.9 MiB | 21.4 / 21.4 MiB | 407.3 / 408.5 MiB |
+| Engine memory after five pages | 30 | 188.5 / 189.2 MiB | 22.1 / 22.2 MiB | 418.6 / 421.4 MiB |
 
 Memory is the proportional set size (PSS) of the engine's processes: Chromium runs seven,
-Lightpanda one, and Kitesurf one workerd. Lightpanda opens a page in about 40% of Chromium's time
+Lightpanda one, and Kitesurf one workerd. Lightpanda opens a page in about 38% of Chromium's time
 and holds it in about a ninth of the memory. Kitesurf is the slowest and largest of the three:
-2.3 s from `box.browser()` to first page, and about 371 MiB before any page, close to upstream's
-own figure of about 350 MiB at idle (its 424 MiB after five pages is below the 550 MiB upstream
+2.0 s from `box.browser()` to first page, and about 366 MiB before any page, close to upstream's
+own figure of about 350 MiB at idle (its 419 MiB after five pages is below the 550 MiB upstream
 gives after it runs pages, with this suite's small page). Creating the sandbox takes most of create to first page, so
 the gaps there are smaller.
 

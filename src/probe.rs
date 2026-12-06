@@ -102,10 +102,14 @@ pub async fn run() -> Report {
         hermitbox_agent::process_tool_policy::SSH_CAPABILITY.into(),
         crate::capability::process_tools::ssh_capability(&native, false),
     );
-    for (capability, name) in crate::capability::browser_engines::ENGINES {
+    for (capability, name, template) in crate::capability::browser_engines::ENGINES {
         report.capabilities.insert(
             capability.into(),
-            crate::capability::browser_engines::engine(name, &report.architecture, None),
+            crate::capability::browser_engines::engine(
+                (name, template),
+                &report.architecture,
+                None,
+            ),
         );
     }
     services::read(&mut report).await;
@@ -171,9 +175,9 @@ pub async fn for_config(config: &crate::config::Config) -> Report {
         report.tiers.insert(tier.into(), capability);
     }
     native_tools_for_config(&mut report, config).await;
-    for (capability, name) in crate::capability::browser_engines::ENGINES {
+    for (capability, name, template) in crate::capability::browser_engines::ENGINES {
         let served = crate::capability::browser_engines::engine(
-            name,
+            (name, template),
             &report.architecture,
             report.tiers.get("container"),
         );

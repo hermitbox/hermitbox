@@ -30,11 +30,13 @@ checked by SHA-256, unmodified, with its licence and the directions to its corre
 a browser is opened with `engine: 'lightpanda'`, on a Unix socket in the private tool directory,
 with telemetry off.
 
-It carries Kitesurf 2026.12.3 (Apache-2.0, with Stylo under MPL-2.0), its upstream image's
-workerd and engine files copied unmodified from the amd64 manifest pinned by digest, with its
-LICENSE, NOTICE and source directions in `/opt/hermitbox/kitesurf/`
-([KITESURF-SOURCE.txt](KITESURF-SOURCE.txt)). It serves CDP on loopback port 9224 when a browser
-is opened with `engine: 'kitesurf'`. Upstream calls it experimental and warns that workerd is not
+[kitesurf.Dockerfile](kitesurf.Dockerfile) builds the `browser-kitesurf` image: this one with
+Kitesurf 2026.12.3 (Apache-2.0, with Stylo under MPL-2.0) added, its upstream image's workerd and
+engine files copied unmodified from the amd64 manifest pinned by digest, with its LICENSE, NOTICE
+and source directions in `/opt/hermitbox/kitesurf/` ([KITESURF-SOURCE.txt](KITESURF-SOURCE.txt)).
+It is a separate image so that this one, which every Chromium sandbox pulls, doesn't carry
+Kitesurf's 290 MB. Kitesurf serves CDP on loopback port 9224 when a browser is opened with
+`engine: 'kitesurf'`. Upstream calls it experimental and warns that workerd is not
 a hardened sandbox; the Hermitbox sandbox is what contains its pages.
 
 Each engine starts on its first use.
