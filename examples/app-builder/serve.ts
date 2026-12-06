@@ -35,11 +35,19 @@ import {
 /** How often apps past their lifetime are looked for. */
 const SWEEP_MS = 30_000
 
-const PAGE = ['index.html', 'app.js', 'style.css']
+const PAGE = ['index.html', 'app.js', 'console.css', 'builder.css', 'og.png']
 const TYPES: Record<string, string> = {
   html: 'text/html; charset=utf-8',
   js: 'text/javascript; charset=utf-8',
   css: 'text/css; charset=utf-8',
+  png: 'image/png',
+}
+
+/** How long a call took, in whole milliseconds, for the page to print beside what it did. */
+async function timed<T>(call: () => Promise<T>) {
+  const started = performance.now()
+  const value = await call()
+  return { value, ms: Math.round(performance.now() - started) }
 }
 
 export type AppBuilderOptions = {
@@ -148,6 +156,7 @@ export function startAppBuilder(options: AppBuilderOptions = {}) {
       units: open.units,
       egress: open.egress,
       lifetimeMinutes: open.lifetimeMinutes,
+      label: env.APP_BUILDER_LABEL?.trim() || undefined,
     },
   )
   const sweeping = open.lifetimeMinutes
@@ -177,11 +186,13 @@ export function startAppBuilder(options: AppBuilderOptions = {}) {
         StatusCodes.SERVICE_UNAVAILABLE,
       )
     const place = builder.reserve(open.maxProjects)
-    if (!place)
+    if (!place) {
+      const soonest = builder.nextFree()
       return refuse(
-        `${open.maxProjects} apps are being built right now, the most this server takes; try again in a few minutes`,
+        `${open.maxProjects} apps are being built right now, the most this server takes; ${soonest === undefined ? 'try again in a few minutes' : `the next place frees in ${soonest} min`}`,
         StatusCodes.SERVICE_UNAVAILABLE,
       )
+    }
     if (allowance && !allowance.take(address)) {
       builder.release(place)
       return refuse(
@@ -213,6 +224,19 @@ export function startAppBuilder(options: AppBuilderOptions = {}) {
       const file = url.pathname === '/' ? 'index.html' : url.pathname.slice(1)
       if (!PAGE.includes(file))
         return new Response(null, { status: StatusCodes.NOT_FOUND })
+      // Link previews need the card image's full address, which only the running server knows.
+      if (file === 'index.html')
+        return new Response(
+          (
+            await Bun.file(
+              new URL('./public/index.html', import.meta.url),
+            ).text()
+          ).replaceAll(
+            'content="og.png"',
+            `content="${new URL('og.png', origin).href}"`,
+          ),
+          { headers: { 'content-type': TYPES.html as string } },
+        )
       return new Response(
         Bun.file(new URL(`./public/${file}`, import.meta.url)),
         {
@@ -231,6 +255,8 @@ export function startAppBuilder(options: AppBuilderOptions = {}) {
         lifetimeMinutes: open.lifetimeMinutes,
         live: builder.live().length,
         maxProjects: open.maxProjects,
+        units: open.units,
+        egress: open.egress,
       })
     if (collection !== 'projects') return answer({}, StatusCodes.NOT_FOUND)
     const post = request.method === 'POST'
@@ -251,14 +277,14 @@ export function startAppBuilder(options: AppBuilderOptions = {}) {
         )
       const admitted = await admit(address, turnstile)
       if ('refused' in admitted) return admitted.refused
-      return answer(
-        await builder.create(
+      const made = await timed(() =>
+        builder.create(
           owner.trim(),
           String(name || 'Untitled app').slice(0, 80),
           admitted.place,
         ),
-        StatusCodes.CREATED,
       )
+      return answer({ ...made.value, ms: made.ms }, StatusCodes.CREATED)
     }
     const project = builder.get(id)
     if (!verb) return answer({ ...project, status: await status(hb, project) })
@@ -297,21 +323,25 @@ export function startAppBuilder(options: AppBuilderOptions = {}) {
       return answer({ started: true }, StatusCodes.ACCEPTED)
     }
     const { version, remote, turnstile } = post ? await body(request) : {}
-    if (verb === 'restore' && post)
-      return answer(await builder.restore(id, Number(version)))
+    if (verb === 'restore' && post) {
+      const restored = await timed(() => builder.restore(id, Number(version)))
+      return answer({ ...restored.value, ms: restored.ms })
+    }
     if (verb === 'fork' && post) {
       const admitted = await admit(address, turnstile)
       if ('refused' in admitted) return admitted.refused
-      return answer(
-        await builder.fork(id, Number(version), admitted.place),
-        StatusCodes.CREATED,
+      const forked = await timed(() =>
+        builder.fork(id, Number(version), admitted.place),
       )
+      return answer({ ...forked.value, ms: forked.ms }, StatusCodes.CREATED)
     }
-    if (verb === 'sleep' && post)
-      return answer({ state: await builder.sleep(id) })
+    if (verb === 'sleep' && post) {
+      const slept = await timed(() => builder.sleep(id))
+      return answer({ state: slept.value, ms: slept.ms })
+    }
     if (verb === 'wake' && post) {
-      await builder.awake(project)
-      return answer(builder.get(id))
+      const woke = await timed(() => builder.awake(project))
+      return answer({ ...builder.get(id), ms: woke.ms })
     }
     if (verb === 'database')
       return answer(await database(await builder.awake(project)))

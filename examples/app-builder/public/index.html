@@ -3,69 +3,50 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>The app builder</title>
-  <link rel="stylesheet" href="style.css">
+  <meta name="viewport" content="width=device-width,initial-scale=1,interactive-widget=resizes-content">
+  <title>hermitbox · build</title>
+  <meta name="description" content="Type what you want; a coding agent builds it in a Hermitbox sandbox with a live preview, and every request is a snapshot you can go back to or fork.">
+  <meta property="og:title" content="hermitbox · build">
+  <meta property="og:description" content="A coding agent builds your app in a Hermitbox sandbox. Every request is a snapshot: back v2, fork v2.">
+  <meta property="og:type" content="website">
+  <meta property="og:image" content="og.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="hermitbox · build">
+  <meta name="twitter:description" content="A coding agent builds your app in a Hermitbox sandbox. Every request is a snapshot: back v2, fork v2.">
+  <meta name="twitter:image" content="og.png">
+  <meta name="theme-color" content="#0a0a0a">
+  <link rel="stylesheet" href="console.css">
+  <link rel="stylesheet" href="builder.css">
 </head>
 <body>
-  <header>
-    <h1>The app builder</h1>
-    <p class="muted">Say what you want. A coding agent builds it in a Hermitbox sandbox while you watch.</p>
-    <label>You are <input id="owner" placeholder="your name" autocomplete="name"></label>
-    <span id="agent" class="badge"></span>
-  </header>
-  <div class="layout">
-    <nav>
-      <button type="button" id="new">New app</button>
-      <div id="check" hidden></div>
-      <p id="limits" class="muted" hidden></p>
-      <h2>Your apps</h2>
-      <ul id="projects"></ul>
-      <h2>Everyone on this host</h2>
-      <p id="everyone" class="muted"></p>
-    </nav>
-    <main id="workspace" hidden>
-      <section class="build">
-        <h2 id="name">Your app</h2>
-        <p><span id="state" class="muted"></span> <button type="button" id="sleep" class="link">sleep now</button></p>
-        <form id="prompt">
-          <textarea id="request" rows="3" placeholder="Make a grocery list called Groceries in green"></textarea>
-          <button type="submit" id="send">Build</button>
-          <details id="own-key" hidden>
-            <summary>Use a real coding agent with your own key</summary>
-            <p class="muted">Paste an Anthropic key (Claude Code) or an OpenAI key (Codex). It stays in this tab, goes with each request to the agent's run in your sandbox, and is never saved or logged. Without one, a scripted agent builds a small app.</p>
-            <input id="key" type="password" autocomplete="off" spellcheck="false" placeholder="sk-ant-… or sk-…">
-          </details>
-        </form>
-        <h3>The agent</h3>
-        <ol id="steps"></ol>
-        <h3>Versions</h3>
-        <ol id="versions"></ol>
-      </section>
-      <section class="previews">
-        <div id="frames"></div>
-      </section>
-      <section class="panels">
-        <div class="tabs">
-          <button type="button" data-tab="metrics" class="on">Metrics</button>
-          <button type="button" data-tab="logs">Logs</button>
-          <button type="button" data-tab="database">Database</button>
-          <button type="button" data-tab="reach">Isolation</button>
-          <button type="button" data-tab="export">Export</button>
-        </div>
-        <div id="metrics" class="tab"></div>
-        <pre id="logs" class="tab" hidden></pre>
-        <div id="database" class="tab" hidden></div>
-        <div id="reach" class="tab" hidden></div>
-        <div id="export" class="tab" hidden>
-          <p>Export the app's files as a git repository: one commit, with every request in its message.</p>
-          <input id="remote" placeholder="optional: a git remote to push to, with this machine's git credentials">
-          <button type="button" id="do-export">Export</button>
-          <p id="exported"></p>
-        </div>
-      </section>
-    </main>
-  </div>
+  <main class="screen split">
+    <section class="pane" aria-label="terminal">
+      <div class="pane-title"><b>0:build</b> agent in sandbox</div>
+      <div class="term" id="term" role="log" aria-live="polite">
+        <div id="out"></div>
+        <label class="prompt" id="prompt"><span id="ps1" class="dim">$</span><input id="cmd" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="send" aria-label="command"></label>
+      </div>
+    </section>
+    <section class="pane" aria-label="preview">
+      <div class="pane-title" id="preview-title"><b>1:preview</b> waiting for the first build</div>
+      <div id="preview-pane" class="preview-empty">nothing built yet</div>
+    </section>
+  </main>
+  <footer class="status">
+    <span class="mark">hermitbox</span>
+    <span class="seg">build</span>
+    <span class="seg" id="s-box">no sandbox</span>
+    <span class="seg" id="s-state">starting</span>
+    <span class="seg wide" id="s-size"></span>
+    <span class="seg" id="s-version">v0</span>
+    <span class="fill" id="s-event">booting</span>
+    <span class="seg wide" id="s-life"></span>
+    <button type="button" id="s-help">help</button>
+    <a href="https://github.com/hermitbox/hermitbox/tree/main/examples/app-builder" rel="noopener">source</a>
+  </footer>
+  <div id="check" hidden></div>
   <script type="module" src="app.js"></script>
 </body>
 </html>

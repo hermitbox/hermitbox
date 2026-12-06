@@ -17,6 +17,7 @@
       "integrations/**",
       "infra/**",
       "examples/app-builder/**",
+      "!examples/app-builder/public/console.css",
       "examples/linux/**",
       "!examples/linux/public/vendor",
       "!examples/linux/.wrangler",

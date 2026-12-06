@@ -2,7 +2,9 @@
 # The app builder
 
 Type what you want; a coding agent builds it in a Hermitbox sandbox while you watch. It is an
-example of an app built on Hermitbox's public SDK alone, and it shows:
+example of an app built on Hermitbox's public SDK alone. The page is a console: it makes an app
+the moment it opens and builds a first version, each thing Hermitbox does prints one line with
+how long it took, and the live preview sits beside it. It shows:
 
 - **The agent at work in its sandbox.** Claude Code or Codex, installed from Hermitbox's
   coding-agent catalog (`hermitbox/coding-agents`), runs inside the project's sandbox with your own
@@ -22,8 +24,26 @@ example of an app built on Hermitbox's public SDK alone, and it shows:
   made without it and says so on the page.
 - **Export** to a git repository: a bundle to clone, or a push to a remote of yours (`https://`,
   `ssh://` or `user@host:path`; never a path on the machine it runs on).
-- **Many people at once.** Each person names themselves on the page; their apps are their own,
-  built side by side on one host.
+- **Many people at once.** Each browser keeps a tag of its own; its apps are its own, built side
+  by side on one host, and a reload finds them again.
+
+## The console
+
+Anything that isn't a command is a request to the agent, and each request ends in a snapshot.
+
+| Command                         | What it does                                                        |
+| ------------------------------- | ------------------------------------------------------------------- |
+| `versions`                      | The app's snapshots                                                 |
+| `back v2`                       | Restore v2 into a fresh sandbox                                     |
+| `fork v2`                       | A second app from v2                                                |
+| `apps`, `open hbx-…`            | Your apps, and switch to one                                        |
+| `sleep`, `wake`                 | Sleep the sandbox now (opening the preview wakes it too)            |
+| `stats`                         | CPU, memory, processes, disk and network of the sandbox             |
+| `db`                            | The app's PostgreSQL tables                                         |
+| `isolation`                     | Try the host, neighbours, private networks and metadata from inside |
+| `export`                        | The files as a git bundle                                           |
+| `key sk-…`, `key clear`         | Run Claude Code or Codex with your key, kept in that tab only       |
+| `new`, `clear`, `about`, `help` | Another app, a clean screen, credits, this list                     |
 
 ## Run it
 
@@ -80,17 +100,18 @@ paste their own Anthropic or OpenAI key: it stays in their browser tab, goes wit
 the agent's run in their sandbox, and is never saved or logged. An export is a bundle to download;
 nothing is pushed from the server.
 
-| Variable                                                            | What it does                                                                          |
-| ------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| `APP_BUILDER_TURNSTILE_SITE_KEY` and `APP_BUILDER_TURNSTILE_SECRET` | A Cloudflare Turnstile widget; with them and no password, it is open to anyone        |
-| `APP_BUILDER_LIFETIME_MINUTES`                                      | How long an app lives before it and its sandboxes and snapshots are deleted           |
-| `APP_BUILDER_MAX_PROJECTS`                                          | Apps alive at once, across everyone                                                   |
-| `APP_BUILDER_PER_IP`                                                | New apps and forks one address may make in an hour                                    |
-| `APP_BUILDER_CLIENT_IP_HEADER`                                      | The header a fronting proxy puts the visitor's address in, such as `cf-connecting-ip` |
-| `APP_BUILDER_UNITS`                                                 | Units each sandbox asks for (a unit is 512 MiB and a quarter of a core)               |
-| `APP_BUILDER_EGRESS`                                                | The only hosts a sandbox reaches, comma-separated                                     |
-| `APP_BUILDER_MIN_FREE_GB`                                           | Free disk to keep: below it, no new app is made                                       |
-| `APP_BUILDER_HOSTNAME`                                              | The address it listens on, such as `127.0.0.1` behind a tunnel                        |
+| Variable                                                            | What it does                                                                                               |
+| ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `APP_BUILDER_TURNSTILE_SITE_KEY` and `APP_BUILDER_TURNSTILE_SECRET` | A Cloudflare Turnstile widget; with them and no password, it is open to anyone                             |
+| `APP_BUILDER_LIFETIME_MINUTES`                                      | How long an app lives before it and its sandboxes and snapshots are deleted                                |
+| `APP_BUILDER_MAX_PROJECTS`                                          | Apps alive at once, across everyone                                                                        |
+| `APP_BUILDER_PER_IP`                                                | New apps and forks one address may make in an hour                                                         |
+| `APP_BUILDER_CLIENT_IP_HEADER`                                      | The header a fronting proxy puts the visitor's address in, such as `cf-connecting-ip`                      |
+| `APP_BUILDER_UNITS`                                                 | Units each sandbox asks for (a unit is 512 MiB and a quarter of a core)                                    |
+| `APP_BUILDER_EGRESS`                                                | The only hosts a sandbox reaches, comma-separated                                                          |
+| `APP_BUILDER_MIN_FREE_GB`                                           | Free disk to keep: below it, no new app is made                                                            |
+| `APP_BUILDER_HOSTNAME`                                              | The address it listens on, such as `127.0.0.1` behind a tunnel                                             |
+| `APP_BUILDER_LABEL`                                                 | The label on its sandboxes (`app-builder.project`); builders sharing one project each sweep only their own |
 
 Give it a [project](../../docs/concepts/sandboxes.md#projects-and-keys) of its own as well, so
 Hermitbox itself caps what visitors' sandboxes can hold: `hermitbox project create --max-running 3
@@ -112,18 +133,18 @@ the server, after `curl -fsSL https://hbx.sh | HERMITBOX_DOMAIN=<domain> sh` as 
 
 ## How it is put together
 
-| File                         | What it does                                                           |
-| ---------------------------- | ---------------------------------------------------------------------- |
-| `serve.ts`                   | The page and its JSON and event-stream API                             |
-| `project.ts`                 | Apps: create, a turn, versions, restore, fork, sleep                   |
-| `agents.ts`                  | Choosing the agent, installing it, reading its output                  |
-| `inspect.ts`                 | Status, metrics and logs, database, reachability, export               |
-| `hosting.ts`                 | Where it listens, and the password it asks for when hosted             |
-| `public.ts`                  | The limits that open it to anyone: Turnstile, allowances, lifetime     |
-| `host/`                      | A server of its own: the deploy script, its units, the tunnel's config |
-| `Dockerfile`, `railway.json` | Its image as a service of its own, and that build on Railway           |
-| `sandbox/`                   | The scripted agent and the reachability tries, run inside the sandbox  |
-| `public/`                    | The page                                                               |
+| File                         | What it does                                                                |
+| ---------------------------- | --------------------------------------------------------------------------- |
+| `serve.ts`                   | The page and its JSON and event-stream API                                  |
+| `project.ts`                 | Apps: create, a turn, versions, restore, fork, sleep                        |
+| `agents.ts`                  | Choosing the agent, installing it, reading its output                       |
+| `inspect.ts`                 | Status, metrics and logs, database, reachability, export                    |
+| `hosting.ts`                 | Where it listens, and the password it asks for when hosted                  |
+| `public.ts`                  | The limits that open it to anyone: Turnstile, allowances, lifetime          |
+| `host/`                      | A server of its own: the deploy script, its units, the tunnel's config      |
+| `Dockerfile`, `railway.json` | Its image as a service of its own, and that build on Railway                |
+| `sandbox/`                   | The scripted agent and the reachability tries, run inside the sandbox       |
+| `public/`                    | The console page; `console.css` is the shared console theme, kept unchanged |
 
 `control/e2e/app-builder.e2e.test.ts` runs it in CI against a real deployment with the scripted
 agent: two people building at once, versions, a restore, a fork, the database, sleep and wake, the

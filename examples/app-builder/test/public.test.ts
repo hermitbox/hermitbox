@@ -298,3 +298,57 @@ test('a sweep leaves a sandbox whose app was saved while it waited', async () =>
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test("a builder's sweep leaves sandboxes with another builder's label alone", async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'app-builder-label-'))
+  try {
+    const deleted: string[] = []
+    const box = (id: string, labels: Record<string, string>) => ({
+      toJSON: () => ({ labels }),
+      snapshots: async () => [],
+      delete: async () => {
+        deleted.push(id)
+      },
+    })
+    const hb = {
+      sandboxes: async () => [
+        box('theirs', { 'app-builder.project': 'gone' }),
+        box('mine', { 'app-builder.test.project': 'gone' }),
+      ],
+    } as unknown as Hermitbox
+    const builder = new Builder(hb, 'scripted', {}, join(dir, 'p.json'), '5m', {
+      lifetimeMinutes: 15,
+      label: 'app-builder.test.project',
+    })
+    await builder.sweep()
+    expect(deleted).toEqual(['mine'])
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('past the cap, the refusal says when the next place frees', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'app-builder-free-'))
+  try {
+    const builder = new Builder(
+      {} as Hermitbox,
+      'scripted',
+      {},
+      join(dir, 'p.json'),
+      '5m',
+      { lifetimeMinutes: 15 },
+    )
+    const now = new Date('2026-12-06T10:00:00.000Z')
+    builder.store.put('a', {
+      id: 'a',
+      createdAt: '2026-12-06T09:50:00.000Z',
+    } as Project)
+    builder.store.put('b', {
+      id: 'b',
+      createdAt: '2026-12-06T09:55:00.000Z',
+    } as Project)
+    expect(builder.nextFree(now)).toBe(5)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
