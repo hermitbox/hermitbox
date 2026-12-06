@@ -13,7 +13,8 @@
  * for stronger isolation is refused (`checkIsolation`).
  *
  * Parts (`linux/`): linux.ts (this class), disk.ts (the SQLite block
- * device), snapshot.ts (snapshots in SQLite rows), guest.ts (the files laid
+ * device), snapshot.ts (snapshots in SQLite rows), points.ts (rewind points:
+ * copies of the whole machine), guest.ts (the files laid
  * over unkernel's base system at boot).
  */
 import {
@@ -24,6 +25,19 @@ import {
 } from 'unkernel/web'
 import { CHUNK, createDiskTables, type Sql, SqlDisk, seedDisk } from './disk.ts'
 import { initramfs } from './guest.ts'
+import {
+  createPointTables,
+  dropPoint,
+  finishPoint,
+  hasPoint,
+  listPoints,
+  type PointRow,
+  type PointTable,
+  readPointRows,
+  restorePoint,
+  savePoint,
+  writePointRows,
+} from './points.ts'
 import {
   createSnapshotTables,
   dropSnapshot,
@@ -100,7 +114,6 @@ export class Linux {
   #busy: Promise<unknown> | null = null
   /** Set once this instance has slept: a wake without it came after an eviction. */
   #sleptHere = false
-  #snapshots = 0
   /** The command, snapshot or sleep running now; the next starts after it. */
   #runs: Promise<unknown> = Promise.resolve()
 
@@ -110,6 +123,7 @@ export class Linux {
     this.#options = options
     createDiskTables(sql)
     createSnapshotTables(sql)
+    createPointTables(sql)
   }
 
   /** Makes the disk from the kernel's template, once. */
@@ -176,23 +190,83 @@ export class Linux {
     )
   }
 
-  /** Saves the guest's memory into SQLite and keeps it running. */
-  async snapshot(): Promise<{ id: string; bytes: number }> {
+  /**
+   * Keeps the whole machine as point `id` (its disk and memory, from one
+   * instant) and keeps it running. With `keep` points already, the oldest
+   * is dropped first.
+   */
+  async snapshot(
+    id: string,
+    now: number,
+    keep: number,
+  ): Promise<{ id: string; bytes: number }> {
     return this.#queue(async () => {
       await this.wake()
       return this.#one(async () => {
         const vm = this.#vm
         if (!vm) throw new Error('the machine is not running')
+        const points = listPoints(this.#sql)
+        for (const old of points.slice(
+          0,
+          Math.max(0, points.length - keep + 1),
+        ))
+          dropPoint(this.#sql, old.id)
         let bytes = 0
         await vm.snapshot({
+          // Synchronous, with the guest paused: the disk rows copied here are
+          // the ones this memory saw.
           commit: (snapshot) => {
-            bytes = saveSnapshot(this.#sql, snapshot)
+            saveSnapshot(this.#sql, snapshot)
+            bytes = savePoint(this.#sql, id, now)
           },
+          // A commit stops the kernel unless a hold says go on.
+          hold: () => 'continue',
         })
-        this.#snapshots++
-        return { id: `${this.#options.name}-snap-${this.#snapshots}`, bytes }
+        // The guest writes its disk again, so the sleep snapshot just stored
+        // is stale; the point keeps its own copy.
+        dropSnapshot(this.#sql)
+        return { id, bytes }
       })
     })
+  }
+
+  /** The machine's points, oldest first. */
+  points(): { id: string; at: number; bytes: number }[] {
+    return listPoints(this.#sql)
+  }
+
+  /**
+   * Puts the machine back as it was at point `id`: its running kernel is
+   * dropped unsaved, its disk and memory replaced by the point's, and it
+   * resumes from there.
+   */
+  async rewind(id: string): Promise<Wake> {
+    if (!hasPoint(this.#sql, id)) throw new Error(`no snapshot ${id}`)
+    return this.#queue(() =>
+      this.#one(async () => {
+        const vm = this.#vm
+        this.#vm = null
+        if (vm) await vm.stop()
+        restorePoint(this.#sql, id)
+        this.#sleptHere = true
+        return this.#wake()
+      }),
+    )
+  }
+
+  /** One page of point `id`'s rows, for copying it into another machine. */
+  pointRows(id: string, table: PointTable, after: number, bytes: number) {
+    return readPointRows(this.#sql, id, table, after, bytes)
+  }
+
+  /** Adds rows of point `id` read from another machine. */
+  putPointRows(id: string, table: PointTable, rows: PointRow[]): void {
+    writePointRows(this.#sql, id, table, rows)
+  }
+
+  /** Records point `id` once all its rows were copied here. */
+  finishPoint(id: string, at: number): void {
+    finishPoint(this.#sql, id, at)
   }
 
   /** Runs an argument vector, waking the machine first if it sleeps. */
@@ -257,7 +331,7 @@ export class Linux {
     },
   }
 
-  /** Stops the kernel without saving it, and forgets its snapshot. */
+  /** Stops the kernel without saving it, and forgets its snapshot (points stay). */
   async stop(): Promise<void> {
     const vm = this.#vm
     this.#vm = null
@@ -273,11 +347,9 @@ export class Linux {
   }
 
   #disk(): SqlDisk {
-    return new SqlDisk(
-      this.#sql,
-      this.#options.diskBytes / CHUNK,
-      this.#options.name,
-    )
+    // One name for every machine's disk: a snapshot names the disk it saw,
+    // and a fork restores another machine's snapshot on its copy of the rows.
+    return new SqlDisk(this.#sql, this.#options.diskBytes / CHUNK, 'disk')
   }
 
   /** One wake, sleep or snapshot at a time. */
