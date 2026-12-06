@@ -278,6 +278,7 @@ export class Agent {
     }
   }
   async socket(path: string, attach?: (socket: WebSocket) => void) {
+    if (inWorker()) return this.upgrade(path, attach)
     const connection = await this.connection(path)
     const socket = new WebSocket(connection.url, connection.protocols)
     socket.binaryType = 'arraybuffer'
@@ -295,6 +296,41 @@ export class Agent {
     })
     return socket
   }
+  /** A Worker opens an outgoing socket with `fetch` and an `Upgrade` header, through the
+   * client's own `fetch` (a service binding works too), and the socket is open once accepted. */
+  async upgrade(path: string, attach?: (socket: WebSocket) => void) {
+    const token = await this.token()
+    const response = await this.api.fetch(
+      `${token.url.replace(/\/$/, '')}${path}`,
+      {
+        headers: {
+          upgrade: 'websocket',
+          'sec-websocket-protocol': `hermitbox, hermitbox-token.${token.token}`,
+        },
+      },
+    )
+    const socket = (
+      response as Response & {
+        webSocket?: (WebSocket & { accept(): void }) | null
+      }
+    ).webSocket
+    if (!socket)
+      throw new HermitboxError(
+        response.status,
+        'agent_socket',
+        'Agent websocket failed',
+      )
+    attach?.(socket)
+    socket.accept()
+    return socket as WebSocket
+  }
+}
+
+/** Cloudflare Workers name themselves in `navigator.userAgent`
+ * (developers.cloudflare.com/workers/runtime-apis/web-standards/). */
+const WORKERS_USER_AGENT = 'Cloudflare-Workers'
+function inWorker() {
+  return globalThis.navigator?.userAgent === WORKERS_USER_AGENT
 }
 
 export function binaryBody(
