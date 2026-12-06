@@ -69,8 +69,16 @@ export function publicLimits(env: Env) {
   }
 }
 
-function failure(status: number, code: string, message: string) {
-  return Response.json({ error: { code, message } }, { status })
+function failure(
+  status: number,
+  code: string,
+  message: string,
+  details?: unknown,
+) {
+  return Response.json(
+    { error: { code, message, details: details ?? null } },
+    { status },
+  )
 }
 
 /** The Run button's call, from `embed.html` on this origin: Turnstile, then one throwaway run. */
@@ -103,6 +111,7 @@ async function run(request: Request, env: Env): Promise<Response> {
         error.status || StatusCodes.BAD_GATEWAY,
         error.code,
         error.message,
+        error.details,
       )
     throw error
   }

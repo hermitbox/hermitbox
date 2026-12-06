@@ -62,6 +62,19 @@ export const ISOLATIONS = [
   'gvisor',
 ] as const
 
+/** VM CPUs are whole: the vm tier takes CPU in multiples of `VCPU_MILLIS`, so a fork onto it
+ * asks for the playground's share rounded up to one. */
+export const VCPU_MILLIS = 1000
+
+export function wholeCpus(resources: MakeRequest['resources']) {
+  if (!resources) return resources
+  const millis = resources.cpuMillis ?? VCPU_MILLIS
+  return {
+    ...resources,
+    cpuMillis: Math.max(1, Math.ceil(millis / VCPU_MILLIS)) * VCPU_MILLIS,
+  }
+}
+
 /** A tier the visitor named, or `undefined` for none; a name that isn't a tier is refused. */
 export function readIsolation(value: unknown): About['isolation'] | undefined {
   if (value === undefined || value === null || value === '') return undefined
@@ -271,7 +284,7 @@ export class PlaySession {
     box.state = slept.value.sandbox.state
     await this.#save(this.#saved as Saved)
     this.#tell(id, { type: 'play', event: 'slept', ms: slept.ms })
-    return { ...this.#view(), ms: slept.ms }
+    return { ...this.#view(), ms: slept.ms, tier: slept.value.tier ?? null }
   }
 
   async wake(id: string) {
@@ -308,12 +321,26 @@ export class PlaySession {
       await this.#save(this.#saved as Saved)
       this.#dropAgent(id)
       // The fork gets the same command as its original, whatever the snapshot carries.
-      const forked = await this.#api.fork(taken.value.id, {
-        ...this.#spec(),
-        entrypoint: entrypoint(),
-        env: environment(),
-        ...(tier ? { isolation: tier } : {}),
-      })
+      const spec = this.#spec()
+      const forked = await this.#api
+        .fork(taken.value.id, {
+          ...spec,
+          ...(tier === 'vm' ? { resources: wholeCpus(spec.resources) } : {}),
+          entrypoint: entrypoint(),
+          env: environment(),
+          ...(tier ? { isolation: tier } : {}),
+        })
+        .catch(async (error: unknown) => {
+          // A refused fork leaves no snapshot behind.
+          await this.#api
+            .deleteSnapshot(id, taken.value.id)
+            .catch(() => undefined)
+          box.snapshots = box.snapshots.filter(
+            (held) => held !== taken.value.id,
+          )
+          await this.#save(this.#saved as Saved)
+          throw error
+        })
       return { taken, forked }
     })
     ;(this.#saved as Saved).boxes.push({
@@ -545,7 +572,13 @@ export class PlaySession {
     } catch (error) {
       if (error instanceof HermitboxFailure)
         return Response.json(
-          { error: { code: error.code, message: error.message } },
+          {
+            error: {
+              code: error.code,
+              message: error.message,
+              details: error.details ?? null,
+            },
+          },
           { status: error.status || StatusCodes.BAD_GATEWAY },
         )
       throw error

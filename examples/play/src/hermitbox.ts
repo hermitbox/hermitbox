@@ -79,6 +79,8 @@ export class HermitboxFailure extends Error {
     readonly status: number,
     readonly code: string,
     message: string,
+    /** The API's `details`, as it sent them: which field, and what is wrong with it. */
+    readonly details?: unknown,
   ) {
     super(message)
     this.name = 'HermitboxFailure'
@@ -111,12 +113,13 @@ export class HermitboxApi {
     })
     if (!response.ok) {
       const failure = ((await response.json().catch(() => null)) ?? {}) as {
-        error?: { code?: string; message?: string }
+        error?: { code?: string; message?: string; details?: unknown }
       }
       throw new HermitboxFailure(
         response.status,
         failure.error?.code ?? 'hermitbox_error',
         failure.error?.message ?? response.statusText,
+        failure.error?.details,
       )
     }
     return (await response.json()) as T
@@ -134,8 +137,8 @@ export class HermitboxApi {
     )
   }
 
-  /** Sleep or wake. A wake also says how it came back (`tier`: `resumed` with its memory, or
-   * `booted` from its files), which the console shows. */
+  /** Sleep or wake, and the `tier` the answer reports: a sleep `suspended` (memory kept) or
+   * `stopped` (files kept), a wake `resumed` with its memory or `booted` from its files. */
   #verb(id: string, verb: 'sleep' | 'wake') {
     return this.#timed(() =>
       this.#call<{ sandbox: SandboxView; tier?: string }>(

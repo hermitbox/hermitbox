@@ -87,10 +87,27 @@ function decode(base64) {
 
 /** A refused call: its code picks a plain reason, else the API's own message is shown. */
 class Refused extends Error {
-  constructor(code, message) {
-    super(REFUSALS[code] ?? message)
+  constructor(code, message, details) {
+    super(
+      REFUSALS[code] ?? [message, explain(details)].filter(Boolean).join(': '),
+    )
     this.code = code
   }
+}
+
+/** The API's `details`, in its own words: each field and what is wrong with it. */
+function explain(details) {
+  if (details == null) return ''
+  const items = Array.isArray(details) ? details : [details]
+  return items
+    .map((item) =>
+      typeof item === 'object' && item !== null
+        ? [item.field, item.problem ?? item.message]
+            .filter(Boolean)
+            .join(' ') || JSON.stringify(item)
+        : String(item),
+    )
+    .join('; ')
 }
 
 async function call(verb, body) {
@@ -104,6 +121,7 @@ async function call(verb, body) {
     throw new Refused(
       value.error?.code,
       value.error?.message ?? `${verb} failed (${response.status})`,
+      value.error?.details,
     )
   return value
 }
@@ -137,6 +155,8 @@ function personCheck(sitekey) {
 }
 
 /** @type {Pane[]} */ const panes = []
+/** Tiers the host refused this visit, and its words, so a retry costs no snapshot. */
+const refusedTiers = new Map()
 /** @type {Pane | undefined} */ let active
 let expiresAt = null
 let machine = ''
@@ -417,9 +437,13 @@ const VERBS = {
   async sleep(pane) {
     const result = await call('sleep', { box: pane.id })
     pane.setState('sleeping')
-    const kept = pane.about?.guarantees.includes('memory-sleep')
-      ? 'memory and processes kept'
-      : 'files kept'
+    // What the sleep answer reports, never what the guarantees allow.
+    const kept =
+      result.tier === 'suspended'
+        ? 'suspended, memory and processes kept'
+        : result.tier === 'stopped'
+          ? 'stopped, its files kept'
+          : 'asleep'
     pane.line(ok(`Slept ${pane.id}: ${kept}`, result.ms))
     pane.line(dim('press any key to wake it'))
     event(`slept ${short(pane.id)} in ${took(result.ms)}`)
@@ -431,7 +455,7 @@ const VERBS = {
     const result = await call('snapshot', { box: pane.id })
     pane.line(
       ok(
-        `Snapshot ${result.snapshot} saved, ${mib(result.sizeBytes)}`,
+        `Snapshot ${result.snapshot} saved${typeof result.sizeBytes === 'number' ? `, ${mib(result.sizeBytes)}` : ''}`,
         result.ms,
       ),
     )
@@ -444,7 +468,15 @@ const VERBS = {
       pane.line(dim('no snapshots yet: hermitbox snapshot'))
     for (const snapshot of result.snapshots)
       pane.line(
-        `  ${snapshot.id}  ${mib(snapshot.sizeBytes).padStart(10)}  ${dim(new Date(snapshot.at).toTimeString().slice(0, 8))}`,
+        [
+          `  ${snapshot.id}`,
+          typeof snapshot.sizeBytes === 'number' ? mib(snapshot.sizeBytes) : '',
+          snapshot.at
+            ? dim(new Date(snapshot.at).toTimeString().slice(0, 8))
+            : '',
+        ]
+          .filter(Boolean)
+          .join('  '),
       )
     pane.line(ok(`Listed ${result.snapshots.length} snapshot(s)`, result.ms))
   },
@@ -452,9 +484,20 @@ const VERBS = {
   async fork(pane, args) {
     const isolation = flag(args, 'isolation')
     if (panes.length >= 2) throw new Refused('session_full')
+    // A tier the host already refused is refused again without a snapshot that restarts this.
+    const before = refusedTiers.get(isolation)
+    if (isolation && before)
+      throw new Error(`${before} (as the host said before)`)
     event(`forking ${short(pane.id)}${isolation ? ` on ${isolation}` : ''}…`)
     pane.line(dim('forking: a snapshot first, which restarts this sandbox'))
-    const result = await call('fork', { box: pane.id, isolation })
+    const result = await call('fork', { box: pane.id, isolation }).catch(
+      (error) => {
+        // Kept only when the host says it doesn't serve the tier: a full host is temporary.
+        if (isolation && error.message.includes(`not ${isolation}`))
+          refusedTiers.set(isolation, error.message)
+        throw error
+      },
+    )
     const box = result.boxes.find((held) => held.id === result.fork)
     pane.line(ok(`Snapshot ${result.snapshot} taken`, result.snapshotMs))
     pane.line(ok('Leased 1 unit', result.leaseMs))
