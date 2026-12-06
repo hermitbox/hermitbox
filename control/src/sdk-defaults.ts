@@ -4,6 +4,7 @@
 import agent from '../../agent/openapi.json'
 import node from '../../openapi/node-reads.openapi.json'
 import { DAY_S, HOUR_S, MINUTE_S, SECOND_MS } from './durations.ts'
+import { VM_CPU_MILLIS } from './isolation.ts'
 export const SDK_DEFAULTS = {
   stdinBytes: node['x-hermitbox-agent'].maxRequestBytes,
   guestFrameBytes: node['x-hermitbox-wasm'].maxHttpFrameBytes,
@@ -22,6 +23,8 @@ export const SDK_DEFAULTS = {
   sparePorts: 3,
   units: { s: 1, m: MINUTE_S, h: HOUR_S, d: DAY_S },
   fileChunkBytes: 32 * 1024,
+  // The vm tier takes CPU in whole vCPUs: cpuMillis a multiple of this.
+  vmCpuMillis: VM_CPU_MILLIS,
   entrypoint: [
     'sh',
     '-c',

@@ -11,12 +11,7 @@ import {
   SHELL_FILE,
 } from '../src/command.ts'
 import type { SandboxView } from '../src/hermitbox.ts'
-import {
-  describe,
-  readIsolation,
-  VCPU_MILLIS,
-  wholeCpus,
-} from '../src/session.ts'
+import { describe, readIsolation, wholeCpus } from '../src/session.ts'
 
 group('sandbox description', () => {
   test('lists the guarantees given, the engine and the units', () => {
@@ -83,11 +78,11 @@ group('the hermitbox command', () => {
 group('vm forks', () => {
   test('ask for whole vCPUs, rounded up from the playground share', () => {
     expect(wholeCpus({ cpuMillis: 250, memoryMb: 256 })).toEqual({
-      cpuMillis: VCPU_MILLIS,
+      cpuMillis: SDK_DEFAULTS.vmCpuMillis,
       memoryMb: 256,
     })
     expect(wholeCpus({ cpuMillis: 1500, memoryMb: 256 })?.cpuMillis).toBe(
-      2 * VCPU_MILLIS,
+      2 * SDK_DEFAULTS.vmCpuMillis,
     )
   })
 })

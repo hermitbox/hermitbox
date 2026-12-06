@@ -11,6 +11,7 @@
  */
 
 import { StatusCodes } from 'http-status-codes'
+import { SDK_DEFAULTS } from '../../../sdk/typescript/src/generated/defaults.ts'
 import { entrypoint, environment } from './command.ts'
 import { type PlayFrame, readPageFrame, toAgent } from './frames.ts'
 import {
@@ -62,9 +63,9 @@ export const ISOLATIONS = [
   'gvisor',
 ] as const
 
-/** VM CPUs are whole: the vm tier takes CPU in multiples of `VCPU_MILLIS`, so a fork onto it
- * asks for the playground's share rounded up to one. */
-export const VCPU_MILLIS = 1000
+/** VM CPUs are whole: the vm tier takes CPU in multiples of the SDK's `vmCpuMillis`, so a fork
+ * onto it asks for the playground's share rounded up to one. */
+const VCPU_MILLIS = SDK_DEFAULTS.vmCpuMillis
 
 export function wholeCpus(resources: MakeRequest['resources']) {
   if (!resources) return resources
