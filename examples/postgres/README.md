@@ -6,6 +6,10 @@ nobody sends it a statement it sleeps and leaves memory; your next key wakes
 it from those rows. `fork dev pr-42` copies a database into a second one
 beside it, for a branch or a preview.
 
+It is a development database: one backend (one connection at a time) and
+128 MB of memory for Postgres and its page cache together, a Durable
+Object's whole allowance.
+
 ## The idea in plain words
 
 A development database is idle most of the day. A server that holds it costs
@@ -17,7 +21,7 @@ about as long as it takes to read its pages.
 
 | The database | Where it lives                                                                                                                                                 |
 | ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Postgres     | [PGlite](https://github.com/electric-sql/pglite) 0.3.15: Postgres 17.5 built for WebAssembly, one per object.                                                  |
+| Postgres     | [PGlite](https://github.com/electric-sql/pglite) 0.3.15: Postgres 17.5 built for WebAssembly, one per object, with PGlite's pgvector 0.8.0.                    |
 | Its files    | `src/pages.ts`: a file system PGlite writes to, one row per file and each file's bytes as 8 KiB pages, Postgres's own page size. A page of zeros takes no row. |
 | Durability   | PGlite syncs after every statement; the dirty pages go to SQLite in one transaction then, and the object's output gate holds the answer until they are stored. |
 | Sleep        | `sleep`, or a minute with no statement: Postgres shuts down cleanly and PGlite leaves memory. Nothing stays running, so Cloudflare can evict the object.       |
@@ -32,7 +36,8 @@ measured in the page (a Worker's clock stands still while it computes):
 
 ```
 dev=# create table notes (id serial, body text);
-dev=# \dx                      installed extensions
+dev=# create extension vector;  pgvector 0.8.0 ships with it
+dev=# \dx vector               installed extensions, by name
 dev=# fork dev pr-42           copy dev into a new database, pr-42, and switch to it
 pr-42=# \c dev                 switch back
 dev=# sleep                    shut Postgres down; any key wakes it
@@ -60,8 +65,9 @@ What is rough:
 - Workers don't compile WebAssembly at run time. Postgres loads plpgsql and
   its encodings with dlopen, and Emscripten builds a small module per JS
   callback; all of them ship compiled, and `src/wasm.ts` hands them over when
-  PGlite asks to compile the same bytes. An extension outside PGlite's bundle
-  would need the same.
+  PGlite asks to compile the same bytes. pgvector's files are written into
+  PGlite's file system when it starts (PGlite's own extension loader takes
+  the Node path in workerd). Another extension would need the same.
 - One connection, PGlite's: statements from two tabs take turns.
 
 ## Run it yourself

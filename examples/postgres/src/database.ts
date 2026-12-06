@@ -17,12 +17,36 @@
 
 import { DurableObject } from 'cloudflare:workers'
 import { PGlite, type Results } from '@electric-sql/pglite'
-import { bundle, COMPILED, pglite } from '../generated/modules.ts'
+import { bundle, COMPILED, pglite, vector } from '../generated/modules.ts'
 import { INITIAL_MEMORY, limits } from './limits.ts'
 import { PagesFs, type Store } from './pages.ts'
+import { untar } from './tar.ts'
 import { asWorker, installCompiled } from './wasm.ts'
 
 installCompiled(COMPILED)
+
+/** Where PGlite keeps Postgres's installed files (share/, lib/) in its own file system. */
+const PREFIX = '/tmp/pglite'
+
+/**
+ * pgvector's files, from PGlite's own bundle, written where Postgres looks
+ * for an extension; `CREATE EXTENSION vector` then turns it on. PGlite's own
+ * extension loader reads the bundle as a file on Node or a URL elsewhere,
+ * and in workerd it takes the Node path, so the files are placed here.
+ */
+function installVector(pg: PGlite) {
+  const fs = (pg as unknown as { Module: { FS: EmscriptenFs } }).Module.FS
+  for (const [name, bytes] of untar(new Uint8Array(vector))) {
+    const path = `${PREFIX}/${name}`
+    fs.mkdirTree(path.slice(0, path.lastIndexOf('/')))
+    fs.writeFile(path, bytes)
+  }
+}
+
+type EmscriptenFs = {
+  mkdirTree(path: string): void
+  writeFile(path: string, data: Uint8Array): void
+}
 
 /** How the statement found Postgres: already running, woken from pages, or made. */
 export type Start = 'running' | 'woke' | 'made'
@@ -126,7 +150,7 @@ export class Database extends DurableObject<object> {
     this.#opening ??= (async () => {
       const fs = new PagesFs(this.#store())
       const made = !fs.initialized
-      this.#pg = await asWorker(() =>
+      const pg = await asWorker(() =>
         PGlite.create({
           fs,
           wasmModule: pglite,
@@ -134,6 +158,8 @@ export class Database extends DurableObject<object> {
           initialMemory: INITIAL_MEMORY,
         }),
       )
+      installVector(pg)
+      this.#pg = pg
       this.#fs = fs
       return made ? 'made' : 'woke'
     })().finally(() => {

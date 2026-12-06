@@ -148,6 +148,23 @@ async function fork(from, to) {
   log('info', `Now on ${to}; \\c ${from} goes back`)
 }
 
+/** psql's \\dx: installed extensions, by name pattern (* as wildcard). */
+async function extensions(pattern = '*') {
+  if (!/^[a-z0-9_*]+$/.test(pattern))
+    return log('fail', '\\dx takes a name pattern: letters, digits, _ and *')
+  const like = pattern.replaceAll('*', '%')
+  const answer = await sql(
+    `SELECT e.extname AS "Name", e.extversion AS "Version", n.nspname AS "Schema", c.description AS "Description" FROM pg_extension e JOIN pg_namespace n ON n.oid = e.extnamespace LEFT JOIN pg_description c ON c.objoid = e.oid AND c.classoid = 'pg_extension'::regclass WHERE e.extname LIKE '${like}' ORDER BY 1`,
+  )
+  if (!answer.ok || answer.results[0].rowCount) return
+  const available = await sql(
+    `SELECT name FROM pg_available_extensions WHERE installed_version IS NULL AND name LIKE '${like}' ORDER BY 1`,
+    true,
+  )
+  for (const [name] of available.ok ? available.results[0].rows : [])
+    log('info', `${name} is here but not installed: CREATE EXTENSION ${name};`)
+}
+
 async function sleep() {
   const t = now()
   const answer = await call('sleep', { db })
@@ -166,7 +183,10 @@ function help() {
   log('info', 'Postgres (PGlite) in one Cloudflare Durable Object per database')
   const rows = [
     ['SQL;', 'runs on the current database; end it with ;'],
-    ['\\dx', 'installed extensions'],
+    [
+      '\\dx [NAME]',
+      'installed extensions; pgvector is here: CREATE EXTENSION vector;',
+    ],
     ['\\l', 'your databases'],
     ['\\c NAME', 'switch database'],
     ['fork FROM TO', 'copy FROM into a new database TO, beside it'],
@@ -181,7 +201,11 @@ function help() {
 function about() {
   log(
     'info',
-    'PGlite 0.3.15: Postgres 17.5 built for WebAssembly, Apache-2.0 and PostgreSQL licences',
+    'PGlite 0.3.15: Postgres 17.5 built for WebAssembly (Apache-2.0 or PostgreSQL licence), with pgvector 0.8.0',
+  )
+  log(
+    'info',
+    'a development database: one backend (one connection at a time) and 128 MB of memory for Postgres and its pages together',
   )
   log(
     'info',
@@ -214,10 +238,7 @@ async function enter(text) {
       db = args[0]
       return log('info', `You are now connected to database "${db}"`)
     }
-    if (verb === '\\dx')
-      return sql(
-        'SELECT e.extname AS "Name", e.extversion AS "Version", n.nspname AS "Schema", c.description AS "Description" FROM pg_extension e JOIN pg_namespace n ON n.oid = e.extnamespace LEFT JOIN pg_description c ON c.objoid = e.oid AND c.classoid = \'pg_extension\'::regclass ORDER BY 1',
-      )
+    if (verb === '\\dx') return extensions(args[0])
     if (verb === 'stats') {
       const answer = await call('stats', { db })
       if (!answer.ok) return log('fail', answer.error.message)
@@ -340,6 +361,7 @@ async function begin() {
   )
   const answer = await sql('SELECT version()', true)
   if (answer.ok) log('info', answer.results[0].rows[0][0].split(',')[0])
+  log('info', 'A development database: one backend, 128 MB of memory')
 }
 
 async function start() {
