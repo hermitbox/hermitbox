@@ -254,18 +254,13 @@ function onMessage(m) {
   const before = state
   last = m
   lastAt = Date.now()
-  if (m.hello && reconnecting) dropScrollback = m.scrollback
+  // Earlier output is shown once: a reconnect skips it, unless none was shown yet.
+  if (m.hello && reconnecting && !holding) dropScrollback = m.scrollback
   setState(m.state)
-  if (m.hello && !reconnecting && m.state !== 'new' && m.state !== 'waking') {
-    banner()
-    release()
-  }
   if (m.state === 'awake' && m.how) {
     const t = took(since)
     if (m.how === 'booted') {
       log('ok', `Booted Linux 7.3.4 in the object, ${m.memoryMiB} MiB`, t)
-      banner()
-      release()
     } else {
       const where = m.evicted
         ? 'the object had left memory and was started again'
@@ -279,6 +274,12 @@ function onMessage(m) {
       redraw()
     }
     activity = Date.now()
+  }
+  // Whatever way the page got here (first boot, a reconnect, joining a wake),
+  // a machine that is up or asleep gets the banner once and its held output.
+  if (holding && ['awake', 'asleep', 'sleeping'].includes(m.state)) {
+    banner()
+    release()
   }
   if (m.state === 'sleeping' && before !== 'sleeping') sleepSince = now()
   if (m.state === 'asleep' && m.slept) {
