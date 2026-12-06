@@ -1,0 +1,155 @@
+/**
+ * The model's tools for its Linux: the names, descriptions and input shapes
+ * of the Hermitbox SDK's sandbox tools (run, read, write, snapshot, sleep,
+ * wake), implemented on the `Linux` in this Durable Object.
+ *
+ * The SDK's `sandbox_run` runs only commands a project approved in advance;
+ * here the machine is the agent's own, so any command runs. Output is
+ * bounded as the SDK bounds it. Not for anything but this example's agent.
+ */
+import { type Tool, type ToolSet, tool } from 'ai'
+import { z } from 'zod'
+import { SDK_DEFAULTS } from '../../../sdk/typescript/src/generated/defaults.ts'
+import type { Linux, Wake } from './linux/linux.ts'
+
+const RUN_TIMEOUT_MS = SDK_DEFAULTS.runTimeoutSeconds * SDK_DEFAULTS.secondMs
+const encoder = new TextEncoder()
+const decoder = new TextDecoder()
+
+/** Keeps the first `limit` bytes of `text`, and says whether it cut. */
+export function bound(
+  text: string,
+  limit: number,
+): { text: string; truncated: boolean } {
+  const bytes = encoder.encode(text)
+  if (bytes.length <= limit) return { text, truncated: false }
+  // A cut through a character drops the partial character.
+  return {
+    text: decoder.decode(bytes.subarray(0, limit)).replace(/�$/, ''),
+    truncated: true,
+  }
+}
+
+/** What the tools tell the page about the machine as they use it. */
+export interface Observer {
+  woke(wake: Wake): void
+  slept(bytes: number): void
+}
+
+export function linuxTools(linux: Linux, observe: Observer) {
+  const awake = async () => {
+    const wake = await linux.wake()
+    if (wake.how !== 'running') observe.woke(wake)
+  }
+  return {
+    sandbox_run: tool({
+      description: 'Run a command and collect its bounded output',
+      inputSchema: z.object({
+        command: z.array(z.string()).min(1).max(256),
+      }),
+      execute: async ({ command }, { abortSignal }) => {
+        await awake()
+        const result = await linux.run(command, {
+          timeoutMs: RUN_TIMEOUT_MS,
+          signal: abortSignal,
+        })
+        // One budget for both streams, as the SDK keeps one per process.
+        const stdout = bound(result.stdout, SDK_DEFAULTS.fileChunkBytes)
+        const left =
+          SDK_DEFAULTS.fileChunkBytes - encoder.encode(stdout.text).length
+        const stderr = bound(result.stderr, left)
+        return {
+          code: result.exitCode,
+          stdout: stdout.text,
+          stderr: stderr.text,
+          truncated: stdout.truncated || stderr.truncated,
+        }
+      },
+    }),
+    sandbox_read: tool({
+      description: 'Read a UTF-8 file with bounded output',
+      inputSchema: z.object({ path: z.string().max(4096) }),
+      execute: async ({ path }) => {
+        await awake()
+        const read = bound(
+          await linux.files.read(path, RUN_TIMEOUT_MS),
+          SDK_DEFAULTS.fileChunkBytes,
+        )
+        return read.truncated
+          ? { text: read.text, truncated: true, path }
+          : { text: read.text }
+      },
+    }),
+    sandbox_write: tool({
+      description: 'Write a UTF-8 file',
+      inputSchema: z.object({
+        path: z.string().max(4096),
+        text: z.string().max(SDK_DEFAULTS.captureBytes),
+      }),
+      execute: async ({ path, text }) => {
+        await awake()
+        await linux.files.write(path, text, RUN_TIMEOUT_MS)
+        return { written: true }
+      },
+    }),
+    sandbox_snapshot: tool({
+      description: 'Snapshot sandbox data',
+      inputSchema: z.object({}),
+      execute: async () => {
+        await awake()
+        const { id } = await linux.snapshot()
+        return { id }
+      },
+    }),
+    sandbox_sleep: tool({
+      description: 'Put the sandbox to sleep',
+      inputSchema: z.object({}),
+      execute: async () => {
+        const slept = await linux.sleep()
+        if (slept) observe.slept(slept.bytes)
+        return { id: linux.name, state: linux.state }
+      },
+    }),
+    sandbox_wake: tool({
+      description: 'Wake the sandbox',
+      inputSchema: z.object({}),
+      execute: async () => {
+        await awake()
+        return { id: linux.name, state: linux.state }
+      },
+    }),
+  }
+}
+
+/** What `watched` reports as the model's tool calls run. */
+export interface Calls {
+  called(id: string, name: string, input: unknown): void
+  returned(id: string, name: string, output: unknown, failed: boolean): void
+}
+
+type Execute = NonNullable<Tool['execute']>
+
+/** The same tools, reporting each call as it starts and as it ends. */
+export function watched<T extends ToolSet>(tools: T, calls: Calls): T {
+  const out: ToolSet = {}
+  for (const [name, each] of Object.entries(tools)) {
+    const run = each.execute as Execute | undefined
+    if (!run) {
+      out[name] = each
+      continue
+    }
+    const execute: Execute = async (input, options) => {
+      calls.called(options.toolCallId, name, input)
+      try {
+        const output = await run(input, options)
+        calls.returned(options.toolCallId, name, output, false)
+        return output
+      } catch (error) {
+        calls.returned(options.toolCallId, name, String(error), true)
+        throw error
+      }
+    }
+    out[name] = { ...each, execute } as Tool
+  }
+  return out as T
+}

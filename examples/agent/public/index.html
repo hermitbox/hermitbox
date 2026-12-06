@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
+<title>hermitbox · agent</title>
+<meta name="description" content="A Cloudflare Agent with its own Linux in the same Durable Object. The Linux sleeps into SQLite with the agent, processes kept, and wakes on its next tool call.">
+<meta name="theme-color" content="#0a0a0a">
+<link rel="stylesheet" href="/console.css">
+<style>
+  .screen { display: grid; grid-template-rows: 1fr auto; padding: 0; }
+  #log { overflow-y: auto; padding: 8px 10px 4px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  #log .you { color: var(--hi); margin-top: 1em; }
+  #log .say { color: var(--fg); }
+  #log .call { color: var(--dim); }
+  #log .out { color: var(--dim); border-left: 1px solid var(--line); padding-left: 8px; margin: 0 0 0 2ch; max-height: 14em; overflow-y: auto; }
+  #log .bad { color: var(--err); }
+  #log .ok { color: var(--ok); }
+  #log .warn { color: var(--warn); }
+  #log .err { color: var(--err); }
+  #log .info { color: var(--dim); }
+  #log .t { color: var(--dim); }
+  #log .hi { color: var(--hi); }
+  form { display: flex; gap: 1ch; padding: 6px 10px 8px; border-top: 1px solid var(--line); }
+  form span { color: var(--accent); }
+  input { all: unset; flex: 1; color: var(--hi); caret-color: var(--accent); }
+  input::placeholder { color: var(--dim); }
+  #ts { position: fixed; right: 10px; bottom: 32px; }
+  #ts.shown { padding: 6px; background: var(--bg); border: 1px solid var(--line); }
+</style>
+</head>
+<body>
+<main class="screen">
+  <div id="log" aria-live="polite"></div>
+  <form id="ask" autocomplete="off">
+    <span>›</span>
+    <input id="q" maxlength="2000" placeholder="starting…" disabled aria-label="Message the agent">
+  </form>
+</main>
+<footer class="status">
+  <span class="mark">hermitbox</span>
+  <span class="seg" id="s-name">agent</span>
+  <span class="seg" id="s-state">starting</span>
+  <span class="seg wide" id="s-mem">64M</span>
+  <span class="seg wide" id="s-turns">- left</span>
+  <span class="fill" id="s-fill">connecting</span>
+  <a class="seg" href="https://github.com/hermitbox/hermitbox/tree/main/examples/agent" style="border-right:0">source</a>
+</footer>
+<div id="ts"></div>
+<script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit" async defer></script>
+<script src="/app.js" type="module"></script>
+</body>
+</html>

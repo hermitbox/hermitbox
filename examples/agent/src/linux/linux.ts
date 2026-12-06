@@ -1,0 +1,312 @@
+/**
+ * A Linux machine kept in a Durable Object's SQLite: the part of the box
+ * example an Agent needs, as one class.
+ *
+ * The kernel is unkernel's, run unmodified; the disk is rows in the object's
+ * SQLite (disk.ts) and sleep is a snapshot of the guest's memory in the same
+ * database (snapshot.ts). Commands run through unkernel's exec, so the guest
+ * needs no console. The class keeps nothing outside its SQLite rows that it
+ * can't rebuild, so the object holding it may be evicted while it sleeps.
+ *
+ * It is not a sandbox host: one machine, no network, the isolation of
+ * WebAssembly and unkernel's host interface inside a V8 isolate. A request
+ * for stronger isolation is refused (`checkIsolation`).
+ *
+ * Parts (`linux/`): linux.ts (this class), disk.ts (the SQLite block
+ * device), snapshot.ts (snapshots in SQLite rows), guest.ts (the files laid
+ * over unkernel's base system at boot).
+ */
+import {
+  bundledBoot,
+  createKernel,
+  type HostCommand,
+  readKwsparse,
+} from 'unkernel/web'
+import { CHUNK, createDiskTables, type Sql, SqlDisk, seedDisk } from './disk.ts'
+import { initramfs } from './guest.ts'
+import {
+  createSnapshotTables,
+  dropSnapshot,
+  loadSnapshot,
+  saveSnapshot,
+} from './snapshot.ts'
+
+type Kernel = Awaited<ReturnType<typeof createKernel>>
+
+/** The isolation this machine gives: WebAssembly's, in a V8 isolate. */
+export const ISOLATION = 'wasm-linux'
+
+/** What each stronger isolation needs, which a Durable Object doesn't have. */
+const NEEDS: Record<string, string> = {
+  process: 'a Hermitbox node (a Linux host): processes there run on its kernel',
+  container:
+    'a Hermitbox node with a container runtime (rootless Podman or Docker)',
+  gvisor: 'a Hermitbox node with gVisor (runsc)',
+  vm: 'a Hermitbox node with KVM (/dev/kvm) for a microVM',
+}
+
+export class IsolationRefused extends Error {
+  constructor(readonly isolation: string) {
+    super(
+      NEEDS[isolation]
+        ? `isolation "${isolation}" needs ${NEEDS[isolation]}; this machine is unkernel in a V8 isolate ("${ISOLATION}"), which has none of that`
+        : `isolation "${isolation}" is unknown; this machine gives "${ISOLATION}"`,
+    )
+    this.name = 'IsolationRefused'
+  }
+}
+
+/** Accepts "wasm-linux" or nothing; refuses anything stronger, naming what it needs. */
+export function checkIsolation(requested?: string): typeof ISOLATION {
+  if (requested === undefined || requested === ISOLATION) return ISOLATION
+  throw new IsolationRefused(requested)
+}
+
+export interface LinuxOptions {
+  /** The machine's host name. */
+  name: string
+  /** The unkernel module (wrangler bundles the .wasm as a compiled module). */
+  kernel: WebAssembly.Module
+  memoryMiB: number
+  /** Disk the guest may fill, as stored 4 KiB rows. */
+  diskBytes: number
+  /** Only "wasm-linux"; stronger isolation is refused. */
+  isolation?: string
+  /** Programs in the guest's PATH that call back into the host. */
+  commands?: Record<string, HostCommand>
+}
+
+export interface RunResult {
+  exitCode: number | null
+  stdout: string
+  stderr: string
+}
+
+export type Wake = { how: 'running' | 'booted' | 'restored'; evicted: boolean }
+
+/** What one command may print in all before unkernel stops collecting it. */
+const MAX_BUFFER = 1024 * 1024
+
+/** Quotes one word for sh. */
+function quote(word: string): string {
+  return `'${word.replaceAll("'", `'\\''`)}'`
+}
+
+export class Linux {
+  readonly isolation = ISOLATION
+  #sql: Sql
+  #options: LinuxOptions
+  #vm: Kernel | null = null
+  #busy: Promise<unknown> | null = null
+  /** Set once this instance has slept: a wake without it came after an eviction. */
+  #sleptHere = false
+  #snapshots = 0
+  /** The command running now; the next one starts after it. */
+  #runs: Promise<unknown> = Promise.resolve()
+
+  constructor(sql: Sql, options: LinuxOptions) {
+    checkIsolation(options.isolation)
+    this.#sql = sql
+    this.#options = options
+    createDiskTables(sql)
+    createSnapshotTables(sql)
+  }
+
+  /** Makes the disk from the kernel's template, once. */
+  async create(): Promise<void> {
+    const made = this.#sql
+      .exec("SELECT v FROM linux_disk WHERE k = 'size'")
+      .toArray()
+    if (made.length > 0) return
+    const template = bundledBoot(this.#options.kernel).datadisk
+    if (template === undefined)
+      throw new Error('the kernel carries no data disk')
+    seedDisk(this.#sql, await readKwsparse(template))
+  }
+
+  get name(): string {
+    return this.#options.name
+  }
+
+  get state(): 'awake' | 'asleep' | 'off' {
+    if (this.#vm) return 'awake'
+    return this.#hasSnapshot() ? 'asleep' : 'off'
+  }
+
+  /** Bytes the disk and the saved memory take in SQLite. */
+  usage(): { diskBytes: number; snapshotBytes: number } {
+    const row = this.#sql
+      .exec('SELECT coalesce(sum(length(data)), 0) AS n FROM linux_snap_parts')
+      .toArray()[0]
+    return {
+      diskBytes: this.#disk().used() * CHUNK,
+      snapshotBytes: Number(row?.n ?? 0),
+    }
+  }
+
+  /** Boots the machine or restores its snapshot; a running one is left as it is. */
+  async wake(): Promise<Wake> {
+    return this.#one(() => this.#wake())
+  }
+
+  /** Saves the guest's memory into SQLite and stops the kernel. */
+  async sleep(): Promise<{ bytes: number } | null> {
+    return this.#one(async () => {
+      const vm = this.#vm
+      if (!vm) return null
+      let bytes = 0
+      this.#vm = null
+      try {
+        await vm.snapshot({
+          stop: true,
+          commit: (snapshot) => {
+            bytes = saveSnapshot(this.#sql, snapshot)
+          },
+        })
+      } catch (error) {
+        // unkernel gives the kernel up only once commit stored the snapshot.
+        this.#vm = vm
+        throw error
+      }
+      this.#sleptHere = true
+      return { bytes }
+    })
+  }
+
+  /** Saves the guest's memory into SQLite and keeps it running. */
+  async snapshot(): Promise<{ id: string; bytes: number }> {
+    await this.wake()
+    return this.#one(async () => {
+      const vm = this.#vm
+      if (!vm) throw new Error('the machine is not running')
+      let bytes = 0
+      await vm.snapshot({
+        commit: (snapshot) => {
+          bytes = saveSnapshot(this.#sql, snapshot)
+        },
+      })
+      this.#snapshots++
+      return { id: `${this.#options.name}-snap-${this.#snapshots}`, bytes }
+    })
+  }
+
+  /** Runs an argument vector, waking the machine first if it sleeps. */
+  async run(
+    argv: readonly string[],
+    options: { input?: string; timeoutMs: number; signal?: AbortSignal },
+  ): Promise<RunResult> {
+    if (argv.length === 0) throw new Error('an empty command')
+    // One command at a time: commands run at once in this guest have timed
+    // out opening their session (measured on Cloudflare, 2026-12-06).
+    const turn = this.#runs.then(async () => {
+      // Woken here, not before waiting: a sleep may come between.
+      await this.wake()
+      const vm = this.#vm
+      if (!vm) throw new Error('the machine is not running')
+      const timeout = AbortSignal.timeout(options.timeoutMs)
+      const result = await vm.exec(argv[0], argv.slice(1), {
+        input: options.input,
+        maxBuffer: MAX_BUFFER,
+        signal: options.signal
+          ? AbortSignal.any([timeout, options.signal])
+          : timeout,
+      })
+      return {
+        exitCode: result.exitCode,
+        stdout: String(result.stdout),
+        stderr: String(result.stderr),
+      }
+    })
+    this.#runs = turn.catch(() => {})
+    return turn
+  }
+
+  /** The machine's files, through the guest's own tools. */
+  readonly files = {
+    read: async (path: string, timeoutMs: number): Promise<string> => {
+      const r = await this.run(['cat', '--', path], { timeoutMs })
+      if (r.exitCode !== 0)
+        throw new Error(r.stderr.trim() || `cannot read ${path}`)
+      return r.stdout
+    },
+    write: async (
+      path: string,
+      text: string,
+      timeoutMs: number,
+    ): Promise<void> => {
+      const target = quote(path)
+      const r = await this.run(
+        ['sh', '-c', `mkdir -p "$(dirname -- ${target})" && cat > ${target}`],
+        { input: text, timeoutMs },
+      )
+      if (r.exitCode !== 0)
+        throw new Error(r.stderr.trim() || `cannot write ${path}`)
+    },
+  }
+
+  /** Stops the kernel without saving it, and forgets its snapshot. */
+  async stop(): Promise<void> {
+    const vm = this.#vm
+    this.#vm = null
+    if (vm) await vm.stop()
+    dropSnapshot(this.#sql)
+  }
+
+  #hasSnapshot(): boolean {
+    return (
+      this.#sql.exec('SELECT 1 FROM linux_snap_head WHERE k = 0').toArray()
+        .length > 0
+    )
+  }
+
+  #disk(): SqlDisk {
+    return new SqlDisk(
+      this.#sql,
+      this.#options.diskBytes / CHUNK,
+      this.#options.name,
+    )
+  }
+
+  /** One wake, sleep or snapshot at a time. */
+  async #one<T>(work: () => Promise<T>): Promise<T> {
+    while (this.#busy) await this.#busy.catch(() => {})
+    const run = work()
+    this.#busy = run
+    try {
+      return await run
+    } finally {
+      this.#busy = null
+    }
+  }
+
+  async #wake(): Promise<Wake> {
+    if (this.#vm) return { how: 'running', evicted: false }
+    const evicted = this.#hasSnapshot() && !this.#sleptHere
+    const options = {
+      kernel: this.#options.kernel,
+      jit: false,
+      disks: [this.#disk()],
+      commands: this.#options.commands,
+    }
+    const snapshot = loadSnapshot(this.#sql)
+    if (snapshot) {
+      try {
+        this.#vm = await createKernel({ ...options, restore: snapshot })
+        return { how: 'restored', evicted }
+      } catch (error) {
+        console.warn('restore failed; booting', String(error))
+        dropSnapshot(this.#sql)
+      }
+    }
+    const bundled = bundledBoot(this.#options.kernel).initrd
+    if (bundled === undefined)
+      throw new Error('the kernel carries no initramfs')
+    this.#vm = await createKernel({
+      ...options,
+      memoryMiB: this.#options.memoryMiB,
+      initrd: initramfs(bundled, this.#options.name),
+      cmdline: 'console=hvc0 rdinit=/init quiet loglevel=3',
+    })
+    return { how: 'booted', evicted: false }
+  }
+}

@@ -1,0 +1,47 @@
+# The agent demo: a Cloudflare Agent with its own Linux (unkernel) in one
+# Durable Object. Deploy with `bunx wrangler deploy` after `bun install`
+# (README.md).
+name = "hermitbox-agent"
+main = "src/worker.ts"
+compatibility_date = "2026-11-01"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = true
+
+# unkernel's browser build reads import.meta.url once at load to find its own
+# files; the kernel is passed to it as a module instead, so any URL will do.
+[define]
+"import.meta.url" = '"https://agent.invalid/unkernel/"'
+
+[[rules]]
+type = "CompiledWasm"
+globs = ["**/*.wasm"]
+fallthrough = false
+
+[ai]
+binding = "AI"
+
+[assets]
+directory = "public"
+binding = "ASSETS"
+run_worker_first = ["/api/*", "/agents/*"]
+
+[vars]
+# The demo's own Turnstile widget; on your account, put your widget's site key
+# here. `.dev.vars` overrides it with Turnstile's always-passing test key for
+# local runs (README.md).
+TURNSTILE_SITE_KEY = "0x4AAAAAAGjD1qNhdZDVxtFc"
+
+[[durable_objects.bindings]]
+name = "LinuxAgent"
+class_name = "LinuxAgent"
+
+[[durable_objects.bindings]]
+name = "GATE"
+class_name = "Gate"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["LinuxAgent", "Gate"]
+
+[observability]
+enabled = true

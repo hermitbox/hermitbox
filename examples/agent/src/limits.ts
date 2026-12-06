@@ -1,0 +1,40 @@
+/**
+ * The demo's limits, in one place: what one agent's Linux may use, how long
+ * an agent lives, and how much the whole demo does in an hour and a day.
+ */
+import {
+  DAY_MS as DAY,
+  HOUR_MS as HOUR,
+  MINUTE_MS as MINUTE,
+  SECOND_MS as SECOND,
+} from '../../../control/src/durations.ts'
+
+const MIB = 1024 * 1024
+
+export const limits = {
+  /**
+   * Guest memory. 64 MiB boots, sleeps and restores beside the agents SDK
+   * and the AI SDK in one Durable Object's 128 MB isolate (README.md).
+   */
+  memoryMiB: 64,
+  /** Disk the guest may fill, as stored 4 KiB rows. */
+  diskBytes: 128 * MIB,
+  /** An agent, its Linux and everything they stored are deleted this long after it was made. */
+  lifetimeMs: 15 * MINUTE,
+  /** The Linux sleeps this long after the agent's last tool call. */
+  idleMs: 20 * SECOND,
+  /** The longest message a visitor may send the agent. */
+  promptChars: 2000,
+  /** Messages one agent answers over its life. */
+  turns: 20,
+  /** Model calls one answer may take (each tool round trip is one). */
+  stepsPerTurn: 8,
+  /** Agents the whole demo makes in an hour. */
+  agentsPerHour: 40,
+  /** Agents one address may make in `perAddressWindowMs`. */
+  perAddress: 5,
+  perAddressWindowMs: HOUR,
+  /** Model calls the whole demo makes in `stepWindowMs`. */
+  stepsPerDay: 300,
+  stepWindowMs: DAY,
+} as const

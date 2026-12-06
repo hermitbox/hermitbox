@@ -1,0 +1,360 @@
+/**
+ * The agent: a Cloudflare Agent (the agents SDK) on Workers AI whose tools
+ * drive its own Linux, kept in the same Durable Object (linux/linux.ts).
+ *
+ * A visitor's page talks to it over one hibernatable WebSocket: it sends a
+ * message, and the agent streams back its words, each tool call and result,
+ * and every time its Linux boots, wakes or sleeps. The Linux sleeps into
+ * SQLite `limits.idleMs` after the last tool call; the object can then be
+ * evicted, and the next tool call wakes the Linux where it was, processes
+ * and all. Times are measured by the page: a Worker's clock stands still
+ * while it computes.
+ *
+ * Not for the page, the gate or making agents (worker.ts, gate.ts).
+ */
+import { Agent, type Connection, type WSMessage } from 'agents'
+import { generateText, type ModelMessage, stepCountIs } from 'ai'
+import { createWorkersAI } from 'workers-ai-provider'
+import kernelModule from '../node_modules/unkernel/dist/unkernel.wasm'
+import type { Gate } from './gate.ts'
+import { limits } from './limits.ts'
+import { Linux, type Wake } from './linux/linux.ts'
+import { bound, linuxTools, watched } from './tools.ts'
+
+/**
+ * A model on Workers AI that calls tools with well-formed input (compared on
+ * Cloudflare, 2026-12-06, with the same tool and prompt).
+ */
+const MODEL = '@cf/zai-org/glm-4.7-flash'
+
+/** How much of a tool's input or output the page is shown. */
+const SHOWN = 2048
+
+/** Messages kept for the model; older ones are dropped whole. */
+const KEPT = 40
+
+const SYSTEM = `You are an agent with your own Linux machine. It runs Linux 7.3.4
+with busybox (sh, ls, cat, grep, sed, awk, ps, top, free, df and the rest), on
+one emulated aarch64 CPU, with ${limits.memoryMiB} MiB of memory and no network.
+/data is its disk; everything else lives in its memory. It sleeps when you
+stop using it and wakes on your next tool call with its files, memory and
+running processes as they were.
+
+Use your tools to act on it: sandbox_run takes an argument vector, so a shell
+command is ["sh", "-c", "..."]; a process you start in the background with &
+keeps running across sleeps. Answer briefly and plainly, and say what you ran.`
+
+interface AgentEnv {
+  AI: Ai
+  GATE: DurableObjectNamespace<Gate>
+}
+
+/** What the page is sent, and kept for a page that comes later. */
+type Event =
+  | { t: 'you'; text: string }
+  | { t: 'text'; text: string }
+  | { t: 'call'; id: string; name: string; input: string }
+  | { t: 'result'; id: string; name: string; output: string; failed: boolean }
+  | {
+      t: 'linux'
+      how: Wake['how']
+      evicted: boolean
+      snapshotBytes: number
+    }
+  | { t: 'slept'; bytes: number; idle: boolean }
+  | { t: 'done'; turnsLeft: number }
+  | { t: 'error'; message: string }
+
+export interface Status {
+  name: string
+  createdAt: number
+  expiresAt: number
+  state: Linux['state']
+  turnsLeft: number
+  memoryMiB: number
+  idleMs: number
+  snapshotBytes: number
+}
+
+function show(value: unknown): string {
+  const text = typeof value === 'string' ? value : JSON.stringify(value)
+  const shown = bound(text ?? '', SHOWN)
+  return shown.truncated ? `${shown.text}…` : shown.text
+}
+
+export class LinuxAgent extends Agent<AgentEnv> {
+  static options = { sendIdentityOnConnect: false }
+  #linux: Linux | undefined
+  #turning = false
+
+  /** The page gets this example's messages only, not the SDK's own. */
+  shouldSendProtocolMessages(): boolean {
+    return false
+  }
+
+  /** Makes the agent and its Linux's disk; the Worker calls it once. */
+  async create(name: string, now: number, expiresAt: number): Promise<void> {
+    if (this.#meta('expiresAt') !== undefined)
+      throw new Error('this agent exists')
+    this.#setMeta('name', name)
+    this.#setMeta('createdAt', now)
+    this.#setMeta('turns', 0)
+    await this.#machine(name).create()
+    await this.schedule(new Date(expiresAt), 'expire')
+    // Stored last: an agent with a deadline is a made one.
+    this.#setMeta('expiresAt', expiresAt)
+  }
+
+  status(): Status | null {
+    const expiresAt = this.#meta('expiresAt')
+    if (typeof expiresAt !== 'number') return null
+    const linux = this.#machine()
+    return {
+      name: String(this.#meta('name')),
+      createdAt: Number(this.#meta('createdAt')),
+      expiresAt,
+      state: linux.state,
+      turnsLeft: limits.turns - Number(this.#meta('turns')),
+      memoryMiB: limits.memoryMiB,
+      idleMs: limits.idleMs,
+      snapshotBytes: linux.usage().snapshotBytes,
+    }
+  }
+
+  onConnect(connection: Connection): void {
+    const status = this.status()
+    if (!status) {
+      connection.close(4404, 'no such agent')
+      return
+    }
+    // `busy` and the whole log let a page that reconnects mid-answer catch up.
+    connection.send(
+      JSON.stringify({
+        t: 'hello',
+        ...status,
+        busy: this.#turning,
+        log: this.#log(),
+      }),
+    )
+  }
+
+  async onMessage(connection: Connection, message: WSMessage): Promise<void> {
+    if (typeof message !== 'string') return
+    let text: unknown
+    try {
+      text = (JSON.parse(message) as { text?: unknown }).text
+    } catch {
+      return
+    }
+    if (typeof text !== 'string' || !text.trim()) return
+    // Sent to this page alone and not kept (`own`); refused before any answer
+    // starts, so `final` tells the page to take input again.
+    const fail = (message: string) =>
+      connection.send(
+        JSON.stringify({ t: 'error', message, final: true, own: true }),
+      )
+    if (text.length > limits.promptChars)
+      return fail(`Keep a message under ${limits.promptChars} characters.`)
+    if (this.#turning)
+      return connection.send(
+        JSON.stringify({
+          t: 'error',
+          message: 'The agent is still answering.',
+          own: true,
+        }),
+      )
+    const turns = Number(this.#meta('turns'))
+    if (turns >= limits.turns)
+      return fail(
+        `This agent has answered its ${limits.turns} messages. Open the page with #new for another.`,
+      )
+    this.#turning = true
+    try {
+      await this.#turn(text.trim(), turns)
+    } finally {
+      this.#turning = false
+    }
+  }
+
+  /** Puts the Linux to sleep once nothing has used it for `limits.idleMs`. */
+  async idle(): Promise<void> {
+    const last = Number(this.#meta('usedAt') ?? 0)
+    if (this.#turning || Date.now() - last < limits.idleMs) return
+    const slept = await this.#machine().sleep()
+    if (slept) this.#emit({ t: 'slept', bytes: slept.bytes, idle: true })
+  }
+
+  /** Deletes the agent, its Linux and every row they stored. */
+  async expire(): Promise<void> {
+    for (const connection of this.getConnections()) {
+      connection.send(JSON.stringify({ t: 'gone' }))
+      connection.close(4410, 'expired')
+    }
+    await this.#linux?.stop()
+    this.#linux = undefined
+    await this.destroy()
+  }
+
+  async #turn(text: string, turns: number): Promise<void> {
+    const gate = this.env.GATE.get(this.env.GATE.idFromName('gate'))
+    const reserved = await gate.reserve(limits.stepsPerTurn, Date.now())
+    if (!reserved.ok) {
+      this.#emit({ t: 'error', message: reserved.reason })
+      this.#emit({ t: 'done', turnsLeft: limits.turns - turns })
+      return
+    }
+    this.#setMeta('turns', turns + 1)
+    this.#emit({ t: 'you', text })
+    const linux = this.#machine()
+    const tools = linuxTools(linux, {
+      woke: (wake) =>
+        this.#emit({
+          t: 'linux',
+          how: wake.how,
+          evicted: wake.evicted,
+          snapshotBytes: linux.usage().snapshotBytes,
+        }),
+      slept: (bytes) => this.#emit({ t: 'slept', bytes, idle: false }),
+    })
+    const history = this.#history()
+    history.push({ role: 'user', content: text })
+    let steps = 0
+    // Calls whose input the model got wrong never reach a tool; each step's
+    // end reports them.
+    const seen = new Set<string>()
+    const calls = watched(tools, {
+      called: (id, name, input) => {
+        seen.add(id)
+        this.#emit({ t: 'call', id, name, input: show(input) })
+      },
+      returned: (id, name, output, failed) => {
+        this.#emit({ t: 'result', id, name, output: show(output), failed })
+        this.#used()
+      },
+    })
+    try {
+      // Whole steps, not a token stream: the page shows each call and its
+      // result as a line, and a step's words once it is done.
+      const result = await generateText({
+        model: createWorkersAI({ binding: this.env.AI })(MODEL),
+        system: SYSTEM,
+        messages: history,
+        tools: calls,
+        stopWhen: stepCountIs(limits.stepsPerTurn),
+        onStepFinish: (step) => {
+          steps++
+          for (const part of step.content) {
+            if (part.type !== 'tool-error' || seen.has(part.toolCallId))
+              continue
+            this.#emit({
+              t: 'call',
+              id: part.toolCallId,
+              name: part.toolName,
+              input: show(part.input),
+            })
+            this.#emit({
+              t: 'result',
+              id: part.toolCallId,
+              name: part.toolName,
+              output: show(String(part.error)),
+              failed: true,
+            })
+          }
+          if (step.text.trim()) this.#emit({ t: 'text', text: step.text })
+        },
+      })
+      this.#remember([...history, ...result.response.messages])
+    } catch (error) {
+      this.#emit({
+        t: 'error',
+        message: `The model call failed: ${String(error)}`,
+      })
+    } finally {
+      await gate.refund(reserved.id, limits.stepsPerTurn - steps)
+      this.#emit({ t: 'done', turnsLeft: limits.turns - turns - 1 })
+      if (this.#linux?.state === 'awake') this.#used()
+    }
+  }
+
+  /** Notes a use of the Linux and schedules the check that sleeps it. */
+  #used(): void {
+    this.#setMeta('usedAt', Date.now())
+    void this.schedule(Math.ceil(limits.idleMs / 1000), 'idle')
+  }
+
+  #machine(name?: string): Linux {
+    this.#linux ??= new Linux(this.ctx.storage.sql, {
+      name: name ?? String(this.#meta('name')),
+      kernel: kernelModule,
+      memoryMiB: limits.memoryMiB,
+      diskBytes: limits.diskBytes,
+    })
+    return this.#linux
+  }
+
+  /** Sends an event to every open page and keeps it for pages that come later. */
+  #emit(event: Event): void {
+    this.#keep(event)
+    this.#send(event)
+  }
+
+  #send(event: Event): void {
+    this.broadcast(JSON.stringify(event))
+  }
+
+  #keep(event: Event): void {
+    this.#tables()
+    this.ctx.storage.sql.exec(
+      'INSERT INTO agent_log (event) VALUES (?)',
+      JSON.stringify(event),
+    )
+  }
+
+  #log(): Event[] {
+    this.#tables()
+    return this.ctx.storage.sql
+      .exec('SELECT event FROM agent_log ORDER BY seq')
+      .toArray()
+      .map((row) => JSON.parse(String(row.event)) as Event)
+  }
+
+  #history(): ModelMessage[] {
+    const raw = this.#meta('history')
+    return typeof raw === 'string' ? (JSON.parse(raw) as ModelMessage[]) : []
+  }
+
+  #remember(messages: ModelMessage[]): void {
+    let kept = messages.slice(-KEPT)
+    // A kept history starts at a user message, never mid tool exchange.
+    const start = kept.findIndex((m) => m.role === 'user')
+    kept = start < 0 ? [] : kept.slice(start)
+    this.#setMeta('history', JSON.stringify(kept))
+  }
+
+  #tables(): void {
+    const sql = this.ctx.storage.sql
+    sql.exec(
+      'CREATE TABLE IF NOT EXISTS agent_meta (k TEXT PRIMARY KEY, v TEXT NOT NULL)',
+    )
+    sql.exec(
+      'CREATE TABLE IF NOT EXISTS agent_log (seq INTEGER PRIMARY KEY AUTOINCREMENT, event TEXT NOT NULL)',
+    )
+  }
+
+  #meta(key: string): unknown {
+    this.#tables()
+    const row = this.ctx.storage.sql
+      .exec('SELECT v FROM agent_meta WHERE k = ?', key)
+      .toArray()[0]
+    return row ? JSON.parse(String(row.v)) : undefined
+  }
+
+  #setMeta(key: string, value: unknown): void {
+    this.#tables()
+    this.ctx.storage.sql.exec(
+      'INSERT OR REPLACE INTO agent_meta VALUES (?, ?)',
+      key,
+      JSON.stringify(value),
+    )
+  }
+}
