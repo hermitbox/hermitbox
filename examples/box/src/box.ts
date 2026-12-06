@@ -17,6 +17,7 @@ import { bundledBoot, createKernel, readKwsparse } from 'unkernel/web'
 import kernelModule from '../node_modules/unkernel/dist/unkernel.wasm'
 import { type Facts, hbx } from './commands.ts'
 import { CHUNK, createDiskTables, SqlDisk, seedDisk } from './disk.ts'
+import { initramfs } from './guest.ts'
 import { limits } from './limits.ts'
 import {
   createSnapshotTables,
@@ -26,7 +27,67 @@ import {
 } from './snapshot.ts'
 
 type Kernel = Awaited<ReturnType<typeof createKernel>>
+
+/** The kernel's own initramfs, with the box's files appended (guest.ts). */
+function bootImage(name: string): Uint8Array {
+  const bundled = bundledBoot(kernelModule).initrd
+  if (bundled === undefined) throw new Error('the kernel carries no initramfs')
+  return initramfs(bundled, name)
+}
 type State = 'new' | 'asleep' | 'waking' | 'awake' | 'sleeping'
+
+/** The line editor's question to the terminal: it ends every prompt it draws. */
+const ASK = '\u001b[6n'
+
+/**
+ * Gets a fresh boot's shell past its first line before anyone types.
+ *
+ * On Cloudflare the console's line discipline is still in cooked mode for
+ * the base shell's first read, after the shell has drawn its prompt and set
+ * the terminal raw (seen: Ctrl-A echoed as ^A, the line echoed twice); every
+ * later read is raw. So at the first prompt this sends an empty line, and
+ * the console shows nothing until the second prompt. If the second prompt
+ * never comes, whatever was held is shown after a few seconds anyway.
+ */
+class FirstLine {
+  #vm: Kernel
+  #held = ''
+  #entered = false
+  #done = false
+  #decoder = new TextDecoder()
+
+  constructor(vm: Kernel) {
+    this.#vm = vm
+    setTimeout(() => {
+      this.#done = true
+    }, 3000)
+  }
+
+  /** The bytes to show now (none while the first line is being skipped). */
+  take(bytes: Uint8Array): Uint8Array {
+    if (this.#done && !this.#held) return bytes
+    this.#held += this.#decoder.decode(bytes, { stream: true })
+    if (!this.#entered && this.#held.includes(ASK)) {
+      this.#entered = true
+      this.#held = ''
+      this.#vm.write(new TextEncoder().encode('\r'))
+      return new Uint8Array(0)
+    }
+    if (this.#entered && this.#held.includes(ASK)) {
+      // From the start of the second prompt's line.
+      const text = this.#held.slice(this.#held.lastIndexOf('\n') + 1)
+      this.#held = ''
+      this.#done = true
+      return new TextEncoder().encode(text)
+    }
+    if (this.#done) {
+      const text = this.#held
+      this.#held = ''
+      return new TextEncoder().encode(text)
+    }
+    return new Uint8Array(0)
+  }
+}
 
 /** Console output kept for a tab that connects later, in bytes. */
 const SCROLLBACK = 32 * 1024
@@ -333,13 +394,17 @@ export class Box extends DurableObject<object> {
     vm ??= await createKernel({
       ...options,
       memoryMiB: limits.memoryMiB,
+      initrd: bootImage(String(this.#meta('name') ?? 'box')),
       // The bundled command line, quiet: the kernel's boot log stays off the terminal.
       cmdline: 'console=hvc0 rdinit=/init quiet loglevel=3',
     })
     this.#vm = vm
+    const prime = how === 'booted' ? new FirstLine(vm) : null
     vm.onOutput((bytes: Uint8Array) => {
-      this.#keep(bytes)
-      this.#broadcast(bytes)
+      const shown = prime ? prime.take(bytes) : bytes
+      if (shown.length === 0) return
+      this.#keep(shown)
+      this.#broadcast(shown)
     })
     void vm.exited.then(() => {
       if (this.#vm !== vm) return

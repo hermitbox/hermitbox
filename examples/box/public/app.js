@@ -140,13 +140,14 @@ function banner() {
 function release() {
   if (!holding) return
   holding = false
-  for (const bytes of held) output(bytes, true)
+  for (const [bytes, replayed] of held) output(bytes, replayed)
   held = []
 }
 
 function output(bytes, replayed = false) {
   if (holding) {
-    held.push(bytes)
+    // Held output from a boot is live (its questions get answers); a replay isn't.
+    held.push([bytes, replayed])
     return
   }
   if (replayed) {
@@ -165,6 +166,16 @@ function output(bytes, replayed = false) {
     '',
   )
   if (text) col0 = text.endsWith('\n')
+}
+
+/** Keys to the machine. The box drops a message over its input limit, so a paste goes in pieces. */
+function send(data) {
+  if (ws?.readyState !== WebSocket.OPEN) return
+  const bytes = encoder.encode(data)
+  const most = config.limits.inputBytes
+  for (let at = 0; at < bytes.length; at += most) {
+    ws.send(bytes.subarray(at, at + most))
+  }
 }
 
 function turnstileToken() {
@@ -435,20 +446,16 @@ async function start() {
   setInterval(paint, 1000)
 
   term.onData((data) => {
-    // A cursor-position report answers an old query: the shell gave up on it.
-    if (data.startsWith('\u001b[') && /^.\[\d+;\d+R$/.test(data)) return
+    // The shell's line editor asks where the cursor is and waits for the
+    // answer before it takes the terminal: xterm's live answers go through.
+    // Answers to replayed output (rendering) are not typing and are dropped.
     if (ws?.readyState !== WebSocket.OPEN || holding || rendering) return
     if (state === 'asleep' || state === 'new') {
       since = now()
       setState('waking')
     }
     activity = Date.now()
-    // The box drops a message over its input limit, so a paste goes in pieces.
-    const bytes = encoder.encode(data)
-    const most = config.limits.inputBytes
-    for (let at = 0; at < bytes.length; at += most) {
-      ws.send(bytes.subarray(at, at + most))
-    }
+    send(data)
   })
 
   config = await (await fetch('/api/config')).json()
