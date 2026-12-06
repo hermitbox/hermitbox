@@ -1,0 +1,15 @@
+{
+  "compilerOptions": {
+    "target": "es2023",
+    "module": "es2022",
+    "moduleResolution": "bundler",
+    "strict": true,
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "skipLibCheck": true,
+    "lib": ["es2023"],
+    "types": ["@cloudflare/workers-types", "bun"],
+    "paths": { "kitesurf-engine": ["./src/kitesurf-engine.d.ts"] }
+  },
+  "include": ["src", "test"]
+}

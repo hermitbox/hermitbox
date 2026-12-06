@@ -1,0 +1,4 @@
+node_modules
+vendor
+.wrangler
+.dev.vars
