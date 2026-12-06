@@ -1,0 +1,50 @@
+# The MCP demo: one remote MCP URL whose sign-ins each get a Linux machine
+# (unkernel) in a Durable Object. Deploy with `bunx wrangler deploy` after
+# `bun install` (README.md).
+name = "hermitbox-mcp"
+main = "src/worker.ts"
+compatibility_date = "2026-11-01"
+compatibility_flags = ["nodejs_compat", "global_fetch_strictly_public"]
+workers_dev = true
+
+# unkernel's browser build reads import.meta.url once at load to find its own
+# files; the kernel is passed to it as a module instead, so any URL will do.
+[define]
+"import.meta.url" = '"https://mcp.invalid/unkernel/"'
+
+[[rules]]
+type = "CompiledWasm"
+globs = ["**/*.wasm"]
+fallthrough = false
+
+[assets]
+directory = "public"
+binding = "ASSETS"
+run_worker_first = ["/mcp", "/authorize", "/token", "/register", "/api/*", "/.well-known/*"]
+
+[vars]
+# The address MCP clients connect to; tokens are issued for it alone. On your
+# account, your Worker's address. `.dev.vars` overrides it for local runs.
+MCP_URL = "https://hermitbox-mcp.cloudflare-c49.workers.dev/mcp"
+# The demo's own Turnstile widget; on your account, your widget's site key.
+TURNSTILE_SITE_KEY = "0x4AAAAAAGjIzzCGsuXcWO5L"
+
+# The OAuth library's grants, clients and tokens (`wrangler kv namespace create`).
+[[kv_namespaces]]
+binding = "OAUTH_KV"
+id = "fcb3b089da754acaa3b35421a8b2aaa1"
+
+[[durable_objects.bindings]]
+name = "MACHINE"
+class_name = "Machine"
+
+[[durable_objects.bindings]]
+name = "GATE"
+class_name = "Gate"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Machine", "Gate"]
+
+[observability]
+enabled = true

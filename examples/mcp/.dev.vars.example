@@ -1,0 +1,4 @@
+# Copy to .dev.vars for `wrangler dev`: Turnstile's test keys, which always pass.
+TURNSTILE_SITE_KEY="1x00000000000000000000AA"
+TURNSTILE_SECRET="1x0000000000000000000000000000000AA"
+MCP_URL="http://localhost:8787/mcp"

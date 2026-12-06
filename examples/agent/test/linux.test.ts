@@ -55,3 +55,15 @@ test('a rewind to a missing snapshot is refused and changes nothing', async () =
   await expect(linux.rewind('gone')).rejects.toThrow('no snapshot gone')
   expect(linux.state).toBe('off')
 })
+
+test('a stopped machine never wakes again', async () => {
+  const linux = new Linux(memorySql(), {
+    name: 't',
+    kernel: {} as WebAssembly.Module,
+    memoryMiB: 64,
+    diskBytes: 4096,
+  })
+  await linux.stop()
+  await expect(linux.wake()).rejects.toThrow('the machine was deleted')
+  expect(linux.state).toBe('off')
+})
