@@ -86,9 +86,10 @@ function shown(value: unknown): string {
 
 function result(raw: Results): Result {
   const fields = raw.fields.map((field) => field.name)
-  const rows = (raw.rows as Record<string, unknown>[])
+  // Rows come as arrays (rowMode 'array'): two columns may share a name.
+  const rows = (raw.rows as unknown[][])
     .slice(0, limits.rowsShown)
-    .map((row) => fields.map((name) => shown(row[name])))
+    .map((row) => row.map(shown))
   return {
     fields,
     rows,
@@ -242,7 +243,9 @@ export class Database extends DurableObject<object> {
     try {
       start = await this.#open()
       const fs = this.#fs as PagesFs
-      const results = await (this.#pg as PGlite).exec(text)
+      const results = await (this.#pg as PGlite).exec(text, {
+        rowMode: 'array',
+      })
       await this.#schedule()
       return { ok: true, start, results: results.map(result), ...fs.usage() }
     } catch (error) {
