@@ -248,19 +248,34 @@ function connect(id) {
     reconnecting = true
     setState('offline')
     fillText = 'connection lost; reconnecting'
-    setTimeout(() => connect(id), 1500)
+    setTimeout(() => retry(id), 1500)
   }
 }
 
-function onMessage(m) {
-  if (m.t === 'gone') {
-    log(
-      'fail',
-      `${nameOf(boxId)} reached its ${span(config.limits.lifetimeMs)}; it and its SQLite rows are deleted. Reload for a new one.`,
-    )
-    remember('')
-    return setState('gone')
+function expired() {
+  log(
+    'fail',
+    `${nameOf(boxId)} reached its ${span(config.limits.lifetimeMs)}; it and its SQLite rows are deleted. Reload for a new one.`,
+  )
+  remember('')
+  setState('gone')
+}
+
+/** Reconnects, unless the machine has expired meanwhile (its gone message lost with the socket). */
+async function retry(id) {
+  if (last.expiresAt && Date.now() >= last.expiresAt) return expired()
+  try {
+    const answer = await fetch(`/api/boxes/${id}`)
+    if (answer.status === 404) return expired()
+  } catch {
+    // Still offline: try again shortly.
+    return setTimeout(() => retry(id), 3000)
   }
+  connect(id)
+}
+
+function onMessage(m) {
+  if (m.t === 'gone') return expired()
   if (m.t !== 'state') return
   const before = state
   last = m
