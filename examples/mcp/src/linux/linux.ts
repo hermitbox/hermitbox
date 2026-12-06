@@ -88,6 +88,12 @@ export interface LinuxOptions {
   isolation?: string
   /** Programs in the guest's PATH that call back into the host. */
   commands?: Record<string, HostCommand>
+  /**
+   * Called as each command, snapshot or rewind starts its turn, after the
+   * ones queued before it; a throw refuses it. A budget is checked here, so
+   * calls queued together can't all pass it before any of them runs.
+   */
+  admit?: () => void
 }
 
 export interface RunResult {
@@ -201,6 +207,7 @@ export class Linux {
     keep: number,
   ): Promise<{ id: string; bytes: number }> {
     return this.#queue(async () => {
+      this.#options.admit?.()
       await this.wake()
       return this.#one(async () => {
         const vm = this.#vm
@@ -246,6 +253,7 @@ export class Linux {
         // Checked in its turn: a snapshot queued before it may have dropped
         // this point, and nothing is stopped for a rewind that can't happen.
         if (!hasPoint(this.#sql, id)) throw new Error(`no snapshot ${id}`)
+        this.#options.admit?.()
         const vm = this.#vm
         this.#vm = null
         if (vm) await vm.stop()
@@ -255,7 +263,6 @@ export class Linux {
       }),
     )
   }
-
 
   /** One page of point `id`'s rows, for copying it into another machine. */
   pointRows(id: string, table: PointTable, after: number, bytes: number) {
@@ -279,6 +286,7 @@ export class Linux {
   ): Promise<RunResult> {
     if (argv.length === 0) throw new Error('an empty command')
     return this.#queue(async () => {
+      this.#options.admit?.()
       // Woken here, not before waiting: a sleep may come between.
       await this.wake()
       const vm = this.#vm

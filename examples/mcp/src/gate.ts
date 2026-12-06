@@ -26,7 +26,7 @@ export class Gate extends DurableObject<object> {
   constructor(ctx: DurableObjectState, env: object) {
     super(ctx, env)
     ctx.storage.sql.exec(
-      'CREATE TABLE IF NOT EXISTS made (id TEXT PRIMARY KEY, who TEXT NOT NULL, owner TEXT NOT NULL, key TEXT, at INTEGER NOT NULL, until INTEGER NOT NULL)',
+      'CREATE TABLE IF NOT EXISTS made (id TEXT PRIMARY KEY, who TEXT NOT NULL, owner TEXT NOT NULL, key TEXT, at INTEGER NOT NULL, until INTEGER NOT NULL, ready INTEGER NOT NULL)',
     )
   }
 
@@ -67,7 +67,7 @@ export class Gate extends DurableObject<object> {
           'You have signed in several times in the last hour. Try again later.',
       }
     this.ctx.storage.sql.exec(
-      'INSERT INTO made VALUES (?, ?, ?, NULL, ?, ?)',
+      'INSERT INTO made VALUES (?, ?, ?, NULL, ?, ?, 1)',
       id,
       who,
       owner,
@@ -90,8 +90,19 @@ export class Gate extends DurableObject<object> {
     const sql = this.ctx.storage.sql
     if (key !== undefined) {
       const row = sql
-        .exec('SELECT id FROM made WHERE owner = ? AND key = ?', owner, key)
+        .exec(
+          'SELECT id, ready FROM made WHERE owner = ? AND key = ?',
+          owner,
+          key,
+        )
         .toArray()[0]
+      // The first request with this key is still copying: no id until it's made.
+      if (row && Number(row.ready) !== 1)
+        return {
+          ok: false,
+          reason:
+            'A fork with this key is still being made. Try again in a few seconds.',
+        }
       if (row) return { ok: true, id: String(row.id), existing: true }
     }
     const full = this.#full(now)
@@ -114,7 +125,7 @@ export class Gate extends DurableObject<object> {
       }
     // A fork lives as long as its sign-in's first machine.
     sql.exec(
-      "INSERT INTO made VALUES (?, '', ?, ?, ?, ?)",
+      "INSERT INTO made VALUES (?, '', ?, ?, ?, ?, 0)",
       id,
       owner,
       key ?? `fork-${id}`,
@@ -122,6 +133,11 @@ export class Gate extends DurableObject<object> {
       Number(root.until),
     )
     return { ok: true, id }
+  }
+
+  /** Marks fork `id` made: listed, and given to a retry with its key. */
+  ready(id: string): void {
+    this.ctx.storage.sql.exec('UPDATE made SET ready = 1 WHERE id = ?', id)
   }
 
   /** Forgets a fork that couldn't be made, so it doesn't count. */
@@ -133,7 +149,7 @@ export class Gate extends DurableObject<object> {
   machines(owner: string, now: number): { id: string; until: number }[] {
     return this.ctx.storage.sql
       .exec(
-        'SELECT id, until FROM made WHERE owner = ? AND until > ? ORDER BY at',
+        'SELECT id, until FROM made WHERE owner = ? AND until > ? AND ready = 1 ORDER BY at',
         owner,
         now,
       )

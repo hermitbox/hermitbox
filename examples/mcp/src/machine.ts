@@ -249,6 +249,7 @@ export class Machine extends DurableObject<object> {
       kernel: kernelModule,
       memoryMiB: limits.memoryMiB,
       diskBytes: limits.diskBytes,
+      admit: () => this.#within(),
     })
     return this.#linux
   }

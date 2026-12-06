@@ -242,6 +242,7 @@ async function fork(
       }
     }
     await target.adopt(signIn.owner, snapshot)
+    await gate.ready(id)
   } catch (error) {
     // The half-made machine deletes itself at its deadline; it just isn't listed.
     await gate.drop(id)
