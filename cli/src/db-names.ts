@@ -16,7 +16,7 @@
  * Message layouts are Postgres's (Frontend/Backend Protocol, Message Formats). Not for the
  * backend's answers, which carry no statement names.
  */
-import { guard } from '../../examples/postgres/src/wire.ts'
+import { guard, Statements } from '../../examples/postgres/src/wire.ts'
 
 /** Message codes in an untyped startup-phase message, from Postgres's protocol documentation. */
 const SSL_REQUEST = 80877103
@@ -29,29 +29,20 @@ const LENGTH_BYTES = 4
  * `src/include/libpq/pqcomm.h`). */
 const MAX_STARTUP_BYTES = 10000
 
-const code = (letter: string) => letter.charCodeAt(0)
-const PARSE = code('P')
-const BIND = code('B')
-const DESCRIBE = code('D')
-const CLOSE = code('C')
-const EXECUTE = code('E')
-const STATEMENT = code('S')
-
-const encoder = new TextEncoder()
-const decoder = new TextDecoder()
-
 export class Names {
-  readonly #prefix: string
+  readonly #statements: Statements
   /** Bytes received and not yet a whole message, as they came: a long message is copied once,
    * when its last chunk arrives, not again with every chunk before it. */
   #chunks: Uint8Array[] = []
   #size = 0
   #started = false
-  /** The prefixed names of the statements this connection prepared and has not closed. */
-  readonly statements = new Set<string>()
-
   constructor(prefix: string) {
-    this.#prefix = prefix
+    this.#statements = new Statements(prefix)
+  }
+
+  /** The prefixed names of the statements this connection prepared and has not closed. */
+  get statements() {
+    return this.#statements.names
   }
 
   /** Takes a chunk from the client and returns the whole messages in it, renamed; a message cut
@@ -85,7 +76,7 @@ export class Names {
         throw new Error(`A message cannot be ${length} bytes`)
       if (this.#size < 1 + length) break
       // PGlite 0.3.15 cannot take COPY FROM STDIN; Postgres refuses it instead (`guard`).
-      out.push(this.#rename(guard(this.#take(1 + length))))
+      out.push(this.#statements.rename(guard(this.#take(1 + length))))
     }
     return join(out)
   }
@@ -125,62 +116,6 @@ export class Names {
     this.#size -= count
     return out
   }
-
-  #name(name: string) {
-    return name === '' ? '' : `${this.#prefix}${name}`
-  }
-
-  #rename(message: Uint8Array): Uint8Array {
-    const type = message[0]
-    const body = message.subarray(HEADER_BYTES)
-    if (type === PARSE) {
-      const [name, rest] = cString(body)
-      const renamed = this.#name(name)
-      if (renamed) this.statements.add(renamed)
-      return typed(type, [encodeC(renamed), rest])
-    }
-    if (type === BIND) {
-      const [portal, afterPortal] = cString(body)
-      const [statement, rest] = cString(afterPortal)
-      return typed(type, [
-        encodeC(this.#name(portal)),
-        encodeC(this.#name(statement)),
-        rest,
-      ])
-    }
-    if (type === DESCRIBE || type === CLOSE) {
-      const [name, rest] = cString(body.subarray(1))
-      const renamed = this.#name(name)
-      if (type === CLOSE && body[0] === STATEMENT)
-        this.statements.delete(renamed)
-      return typed(type, [body.subarray(0, 1), encodeC(renamed), rest])
-    }
-    if (type === EXECUTE) {
-      const [portal, rest] = cString(body)
-      return typed(type, [encodeC(this.#name(portal)), rest])
-    }
-    return message
-  }
-}
-
-/** A NUL-ended string at the start of `bytes`, and what follows it. */
-function cString(bytes: Uint8Array): [string, Uint8Array] {
-  const end = bytes.indexOf(0)
-  if (end < 0) throw new Error('A protocol string has no end')
-  return [decoder.decode(bytes.subarray(0, end)), bytes.subarray(end + 1)]
-}
-
-function encodeC(text: string) {
-  return encoder.encode(`${text}\0`)
-}
-
-function typed(type: number, parts: Uint8Array[]) {
-  const body = join(parts)
-  const out = new Uint8Array(HEADER_BYTES + body.length)
-  out[0] = type
-  new DataView(out.buffer).setInt32(1, LENGTH_BYTES + body.length)
-  out.set(body, HEADER_BYTES)
-  return out
 }
 
 function join(parts: Uint8Array[]) {
@@ -193,9 +128,4 @@ function join(parts: Uint8Array[]) {
     at += part.length
   }
   return out
-}
-
-/** The SQL that drops a statement this connection left prepared. */
-export function deallocate(name: string) {
-  return `DEALLOCATE "${name.replaceAll('"', '""')}"`
 }
