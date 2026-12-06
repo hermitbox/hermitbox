@@ -103,6 +103,13 @@ export class Database extends DurableObject<object> {
   #pg?: PGlite
   #fs?: PagesFs
   #opening?: Promise<Start>
+  /**
+   * Names the running Postgres backend. A bridge's WebSocket keeps the one it
+   * started on (its attachment): a socket whose backend has gone (a sleep, or
+   * the object leaving memory) would otherwise carry on in a fresh backend,
+   * with its transaction and prepared statements silently gone.
+   */
+  #backend?: string
   /** Every statement, sleep and fork, one at a time. */
   #queue: Promise<unknown> = Promise.resolve()
 
@@ -220,6 +227,7 @@ export class Database extends DurableObject<object> {
       installVector(pg)
       this.#pg = pg
       this.#fs = fs
+      this.#backend = crypto.randomUUID()
       return made ? 'made' : 'woke'
     })().finally(() => {
       this.#opening = undefined
@@ -281,7 +289,9 @@ export class Database extends DurableObject<object> {
       await this.#pg.close()
       this.#fs?.flush()
       this.#pg = undefined
+      this.#backend = undefined
     }
+    this.#endWireSessions('The database slept; connect again.')
     const usage = new PagesFs(this.#store()).usage()
     this.#fs = undefined
     await this.#schedule()
@@ -420,6 +430,12 @@ export class Database extends DurableObject<object> {
     await this.#exclusive(async () => {
       try {
         await this.#open()
+        const kept = ws.deserializeAttachment() as { backend?: string } | null
+        if (kept?.backend && kept.backend !== this.#backend) {
+          ws.close(1012, 'The database restarted; connect again.')
+          return
+        }
+        if (!kept?.backend) ws.serializeAttachment({ backend: this.#backend })
         ws.send(await answer(this.#pg as PGlite, new Uint8Array(message)))
         await this.#schedule()
       } catch (error) {
@@ -427,6 +443,11 @@ export class Database extends DurableObject<object> {
         ws.close(1011, reason.slice(0, 120))
       }
     })
+  }
+
+  /** Closes every bridge's WebSocket: their backend is ending. */
+  #endWireSessions(reason: string) {
+    for (const ws of this.ctx.getWebSockets()) ws.close(1012, reason)
   }
 
   /** Whether Postgres is running here now, and what is stored. */
@@ -447,6 +468,8 @@ export class Database extends DurableObject<object> {
       await this.#pg?.close().catch(() => undefined)
       this.#pg = undefined
       this.#fs = undefined
+      this.#backend = undefined
+      this.#endWireSessions('The database has ended.')
       await this.ctx.storage.deleteAll()
       return
     }

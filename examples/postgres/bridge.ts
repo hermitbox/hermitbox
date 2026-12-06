@@ -42,6 +42,7 @@ function channel(url: string, token: string) {
     waiting.shift()?.(new Uint8Array(event.data as ArrayBuffer))
   })
   return {
+    opened,
     async send(frame: Uint8Array): Promise<Uint8Array> {
       await opened
       if (failure) throw failure
@@ -63,6 +64,12 @@ function channel(url: string, token: string) {
 export async function serve(socket: Socket, url: string, token: string) {
   const database = channel(url, token)
   let held: Uint8Array[] = []
+  // A database that refuses the WebSocket (a wrong token, an ended database)
+  // ends this client's connection only, never the bridge.
+  database.opened.catch((error: Error) => {
+    console.error(`bridge: ${error.message}`)
+    socket.destroy()
+  })
   database.closed.then(() => socket.destroy())
   socket.on('close', () => database.close())
   await fromNodeSocket(socket, {

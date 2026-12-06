@@ -194,3 +194,22 @@ test('COPY FROM STDIN is found past comments and case, never inside strings', ()
   for (const sql of copyIn) expect([sql, isCopyIn(sql)]).toEqual([sql, true])
   for (const sql of not) expect([sql, isCopyIn(sql)]).toEqual([sql, false])
 })
+
+test('a database that refuses the WebSocket ends that client only, not the bridge', async () => {
+  const refused = await listen('ws://127.0.0.1:1/', 'x.y', 0)
+  const attempt = new Client({
+    host: '127.0.0.1',
+    port: refused.port,
+    user: 'postgres',
+    database: 'postgres',
+  })
+  attempt.on('error', () => undefined)
+  await expect(attempt.connect()).rejects.toThrow()
+  // The same bridge process still serves other bridges' clients.
+  const ok = await connect()
+  expect((await ok.query<{ n: number }>('SELECT 2::int AS n')).rows[0].n).toBe(
+    2,
+  )
+  await ok.end()
+  refused.close()
+})
