@@ -17,6 +17,7 @@ import { generateText, type ModelMessage, stepCountIs } from 'ai'
 import { createWorkersAI } from 'workers-ai-provider'
 import kernelModule from '../node_modules/unkernel/dist/unkernel.wasm'
 import type { Gate } from './gate.ts'
+import { trimmed } from './history.ts'
 import { limits } from './limits.ts'
 import { Linux, type Wake } from './linux/linux.ts'
 import { bound, linuxTools, watched } from './tools.ts'
@@ -29,9 +30,6 @@ const MODEL = '@cf/zai-org/glm-4.7-flash'
 
 /** How much of a tool's input or output the page is shown. */
 const SHOWN = 2048
-
-/** Messages kept for the model; older ones are dropped whole. */
-const KEPT = 40
 
 const SYSTEM = `You are an agent with your own Linux machine. It runs Linux 7.3.4
 with busybox (sh, ls, cat, grep, sed, awk, ps, top, free, df and the rest), on
@@ -219,6 +217,7 @@ export class LinuxAgent extends Agent<AgentEnv> {
     const history = this.#history()
     history.push({ role: 'user', content: text })
     let steps = 0
+    let tokens = 0
     // Calls whose input the model got wrong never reach a tool; each step's
     // end reports them.
     const seen = new Set<string>()
@@ -240,9 +239,15 @@ export class LinuxAgent extends Agent<AgentEnv> {
         system: SYSTEM,
         messages: history,
         tools: calls,
-        stopWhen: stepCountIs(limits.stepsPerTurn),
+        maxOutputTokens: limits.outputTokens,
+        stopWhen: [
+          stepCountIs(limits.stepsPerTurn),
+          () => tokens >= limits.tokensPerTurn,
+        ],
         onStepFinish: (step) => {
           steps++
+          tokens +=
+            (step.usage.inputTokens ?? 0) + (step.usage.outputTokens ?? 0)
           for (const part of step.content) {
             if (part.type !== 'tool-error' || seen.has(part.toolCallId))
               continue
@@ -270,7 +275,7 @@ export class LinuxAgent extends Agent<AgentEnv> {
         message: `The model call failed: ${String(error)}`,
       })
     } finally {
-      await gate.refund(reserved.id, limits.stepsPerTurn - steps)
+      await gate.settle(reserved.id, limits.stepsPerTurn - steps, tokens)
       this.#emit({ t: 'done', turnsLeft: limits.turns - turns - 1 })
       if (this.#linux?.state === 'awake') this.#used()
     }
@@ -324,11 +329,10 @@ export class LinuxAgent extends Agent<AgentEnv> {
   }
 
   #remember(messages: ModelMessage[]): void {
-    let kept = messages.slice(-KEPT)
-    // A kept history starts at a user message, never mid tool exchange.
-    const start = kept.findIndex((m) => m.role === 'user')
-    kept = start < 0 ? [] : kept.slice(start)
-    this.#setMeta('history', JSON.stringify(kept))
+    this.#setMeta(
+      'history',
+      JSON.stringify(trimmed(messages, limits.historyBytes)),
+    )
   }
 
   #tables(): void {

@@ -34,6 +34,9 @@ export class Gate extends DurableObject<object> {
     ctx.storage.sql.exec(
       'CREATE TABLE IF NOT EXISTS steps (at INTEGER NOT NULL, n INTEGER NOT NULL)',
     )
+    ctx.storage.sql.exec(
+      'CREATE TABLE IF NOT EXISTS spent (at INTEGER NOT NULL, tokens INTEGER NOT NULL)',
+    )
   }
 
   /** Admits one new agent for `address`, or says why not. */
@@ -89,9 +92,13 @@ export class Gate extends DurableObject<object> {
   reserve(n: number, now: number): Reservation {
     const sql = this.ctx.storage.sql
     sql.exec('DELETE FROM steps WHERE at < ?', now - limits.stepWindowMs)
+    sql.exec('DELETE FROM spent WHERE at < ?', now - limits.stepWindowMs)
     const used = sql.exec('SELECT coalesce(sum(n), 0) AS n FROM steps').one()
       .n as number
-    if (used + n > limits.stepsPerDay) {
+    const tokens = sql
+      .exec('SELECT coalesce(sum(tokens), 0) AS n FROM spent')
+      .one().n as number
+    if (used + n > limits.stepsPerDay || tokens >= limits.tokensPerDay) {
       return {
         ok: false,
         reason:
@@ -105,14 +112,18 @@ export class Gate extends DurableObject<object> {
   }
 
   /**
-   * Gives back what reservation `id` didn't use, from its own row, so the
-   * refund leaves the window when the reservation does.
+   * Settles reservation `id` once its answer is done: gives back the calls
+   * it didn't use and counts the tokens it spent, both on the reservation's
+   * own time, so they leave the window when the reservation does.
    */
-  refund(id: number, unused: number): void {
+  settle(id: number, unused: number, tokens: number): void {
+    const sql = this.ctx.storage.sql
     if (unused > 0)
-      this.ctx.storage.sql.exec(
-        'UPDATE steps SET n = max(0, n - ?) WHERE rowid = ?',
-        unused,
+      sql.exec('UPDATE steps SET n = max(0, n - ?) WHERE rowid = ?', unused, id)
+    if (tokens > 0)
+      sql.exec(
+        'INSERT INTO spent SELECT at, ? FROM steps WHERE rowid = ?',
+        tokens,
         id,
       )
   }
