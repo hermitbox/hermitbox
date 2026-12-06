@@ -29,7 +29,7 @@ run_worker_first = ["/api/*", "/agents/*"]
 # The demo's own Turnstile widget; on your account, put your widget's site key
 # here. `.dev.vars` overrides it with Turnstile's always-passing test key for
 # local runs (README.md).
-TURNSTILE_SITE_KEY = "1x00000000000000000000AA"
+TURNSTILE_SITE_KEY = "0x4AAAAAAGjD1qNhdZDVxtFc"
 
 [[durable_objects.bindings]]
 name = "LinuxAgent"

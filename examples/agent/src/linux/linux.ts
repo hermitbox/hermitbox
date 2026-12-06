@@ -101,6 +101,8 @@ export class Linux {
   /** Set once this instance has slept: a wake without it came after an eviction. */
   #sleptHere = false
   #snapshots = 0
+  /** The command running now; the next one starts after it. */
+  #runs: Promise<unknown> = Promise.resolve()
 
   constructor(sql: Sql, options: LinuxOptions) {
     checkIsolation(options.isolation)
@@ -194,22 +196,29 @@ export class Linux {
     options: { input?: string; timeoutMs: number; signal?: AbortSignal },
   ): Promise<RunResult> {
     if (argv.length === 0) throw new Error('an empty command')
-    await this.wake()
-    const vm = this.#vm
-    if (!vm) throw new Error('the machine is not running')
-    const timeout = AbortSignal.timeout(options.timeoutMs)
-    const result = await vm.exec(argv[0], argv.slice(1), {
-      input: options.input,
-      maxBuffer: MAX_BUFFER,
-      signal: options.signal
-        ? AbortSignal.any([timeout, options.signal])
-        : timeout,
+    // One command at a time: commands run at once in this guest have timed
+    // out opening their session (measured on Cloudflare, 2026-12-06).
+    const turn = this.#runs.then(async () => {
+      // Woken here, not before waiting: a sleep may come between.
+      await this.wake()
+      const vm = this.#vm
+      if (!vm) throw new Error('the machine is not running')
+      const timeout = AbortSignal.timeout(options.timeoutMs)
+      const result = await vm.exec(argv[0], argv.slice(1), {
+        input: options.input,
+        maxBuffer: MAX_BUFFER,
+        signal: options.signal
+          ? AbortSignal.any([timeout, options.signal])
+          : timeout,
+      })
+      return {
+        exitCode: result.exitCode,
+        stdout: String(result.stdout),
+        stderr: String(result.stderr),
+      }
     })
-    return {
-      exitCode: result.exitCode,
-      stdout: String(result.stdout),
-      stderr: String(result.stderr),
-    }
+    this.#runs = turn.catch(() => {})
+    return turn
   }
 
   /** The machine's files, through the guest's own tools. */

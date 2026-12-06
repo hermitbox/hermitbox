@@ -7,7 +7,7 @@
  * here the machine is the agent's own, so any command runs. Output is
  * bounded as the SDK bounds it. Not for anything but this example's agent.
  */
-import { tool } from 'ai'
+import { type Tool, type ToolSet, tool } from 'ai'
 import { z } from 'zod'
 import { SDK_DEFAULTS } from '../../../sdk/typescript/src/generated/defaults.ts'
 import type { Linux, Wake } from './linux/linux.ts'
@@ -119,4 +119,37 @@ export function linuxTools(linux: Linux, observe: Observer) {
       },
     }),
   }
+}
+
+/** What `watched` reports as the model's tool calls run. */
+export interface Calls {
+  called(id: string, name: string, input: unknown): void
+  returned(id: string, name: string, output: unknown, failed: boolean): void
+}
+
+type Execute = NonNullable<Tool['execute']>
+
+/** The same tools, reporting each call as it starts and as it ends. */
+export function watched<T extends ToolSet>(tools: T, calls: Calls): T {
+  const out: ToolSet = {}
+  for (const [name, each] of Object.entries(tools)) {
+    const run = each.execute as Execute | undefined
+    if (!run) {
+      out[name] = each
+      continue
+    }
+    const execute: Execute = async (input, options) => {
+      calls.called(options.toolCallId, name, input)
+      try {
+        const output = await run(input, options)
+        calls.returned(options.toolCallId, name, output, false)
+        return output
+      } catch (error) {
+        calls.returned(options.toolCallId, name, String(error), true)
+        throw error
+      }
+    }
+    out[name] = { ...each, execute } as Tool
+  }
+  return out as T
 }

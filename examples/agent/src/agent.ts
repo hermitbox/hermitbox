@@ -13,16 +13,19 @@
  * Not for the page, the gate or making agents (worker.ts, gate.ts).
  */
 import { Agent, type Connection, type WSMessage } from 'agents'
-import { type ModelMessage, stepCountIs, streamText } from 'ai'
+import { generateText, type ModelMessage, stepCountIs } from 'ai'
 import { createWorkersAI } from 'workers-ai-provider'
 import kernelModule from '../node_modules/unkernel/dist/unkernel.wasm'
 import type { Gate } from './gate.ts'
 import { limits } from './limits.ts'
 import { Linux, type Wake } from './linux/linux.ts'
-import { bound, linuxTools } from './tools.ts'
+import { bound, linuxTools, watched } from './tools.ts'
 
-/** A model on Workers AI that calls tools. */
-const MODEL = '@cf/meta/llama-4-scout-17b-16e-instruct'
+/**
+ * A model on Workers AI that calls tools with well-formed input (compared on
+ * Cloudflare, 2026-12-06, with the same tool and prompt).
+ */
+const MODEL = '@cf/zai-org/glm-4.7-flash'
 
 /** How much of a tool's input or output the page is shown. */
 const SHOWN = 2048
@@ -46,7 +49,7 @@ interface AgentEnv {
   GATE: DurableObjectNamespace<Gate>
 }
 
-/** What the page is sent; `text` parts are streamed, the rest arrive whole. */
+/** What the page is sent, and kept for a page that comes later. */
 type Event =
   | { t: 'you'; text: string }
   | { t: 'text'; text: string }
@@ -196,59 +199,52 @@ export class LinuxAgent extends Agent<AgentEnv> {
     const history = this.#history()
     history.push({ role: 'user', content: text })
     let steps = 0
-    let words = ''
-    const flush = () => {
-      if (words) this.#keep({ t: 'text', text: words })
-      words = ''
-    }
-    const result = streamText({
-      model: createWorkersAI({ binding: this.env.AI })(MODEL),
-      system: SYSTEM,
-      messages: history,
-      tools,
-      stopWhen: stepCountIs(limits.stepsPerTurn),
+    // Calls whose input the model got wrong never reach a tool; each step's
+    // end reports them.
+    const seen = new Set<string>()
+    const calls = watched(tools, {
+      called: (id, name, input) => {
+        seen.add(id)
+        this.#emit({ t: 'call', id, name, input: show(input) })
+      },
+      returned: (id, name, output, failed) => {
+        this.#emit({ t: 'result', id, name, output: show(output), failed })
+        this.#used()
+      },
     })
     try {
-      for await (const part of result.fullStream) {
-        switch (part.type) {
-          case 'text-delta':
-            words += part.text
-            this.#send({ t: 'text', text: part.text })
-            break
-          case 'tool-call':
-            flush()
+      // Whole steps, not a token stream: the page shows each call and its
+      // result as a line, and a step's words once it is done.
+      const result = await generateText({
+        model: createWorkersAI({ binding: this.env.AI })(MODEL),
+        system: SYSTEM,
+        messages: history,
+        tools: calls,
+        stopWhen: stepCountIs(limits.stepsPerTurn),
+        onStepFinish: (step) => {
+          steps++
+          for (const part of step.content) {
+            if (part.type !== 'tool-error' || seen.has(part.toolCallId))
+              continue
             this.#emit({
               t: 'call',
               id: part.toolCallId,
               name: part.toolName,
               input: show(part.input),
             })
-            break
-          case 'tool-result':
-          case 'tool-error':
             this.#emit({
               t: 'result',
               id: part.toolCallId,
               name: part.toolName,
-              output: show(
-                part.type === 'tool-result' ? part.output : String(part.error),
-              ),
-              failed: part.type === 'tool-error',
+              output: show(String(part.error)),
+              failed: true,
             })
-            this.#used()
-            break
-          case 'finish-step':
-            steps++
-            break
-          case 'error':
-            throw part.error
-        }
-      }
-      flush()
-      const response = await result.response
-      this.#remember([...history, ...response.messages])
+          }
+          if (step.text.trim()) this.#emit({ t: 'text', text: step.text })
+        },
+      })
+      this.#remember([...history, ...result.response.messages])
     } catch (error) {
-      flush()
       this.#emit({
         t: 'error',
         message: `The model call failed: ${String(error)}`,
