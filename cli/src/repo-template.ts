@@ -134,6 +134,22 @@ export function repositoryPreviewCheck(
   ]
 }
 
+/** The environment variable Vite's dev and preview servers add to
+ * `server.allowedHosts` (Vite's `resolveServerOptions`). Without it, Vite
+ * refuses a request whose Host it doesn't know, the preview's address
+ * included, with 403 "Blocked request". */
+export const VITE_ALLOWED_HOSTS = '__VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS'
+
+/** The command an imported repository's sandbox starts its app with: in its
+ * working directory, with the preview's host, which control sets in
+ * `HERMITBOX_PREVIEW_HOST`, passed on to Vite and the frameworks built on it. */
+export function repositoryStart(
+  plan: Awaited<ReturnType<typeof inferRepository>>,
+) {
+  const activate = plan.python ? '. /data/.venv/bin/activate && ' : ''
+  return `export ${VITE_ALLOWED_HOSTS}="$HERMITBOX_PREVIEW_HOST" && cd ${shellWord(plan.workdir ?? '/data/repo')} && ${activate}${plan.start}`
+}
+
 /** The flags `template from` reads. */
 export const TEMPLATE_FROM_FLAGS = [
   '--image',
@@ -201,7 +217,7 @@ export async function templateFrom(args: string[]) {
           ? [`cd /data/repo && ${activate}${plan.install}`]
           : []),
       ],
-      start: `cd ${shellWord(plan.workdir ?? '/data/repo')} && ${activate}${plan.start}`,
+      start: repositoryStart(plan),
       preview: {
         port: plan.port,
         check: repositoryPreviewCheck(plan, check),

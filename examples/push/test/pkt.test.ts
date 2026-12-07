@@ -1,4 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+/**
+ * Tests the Git pkt-lines the Worker reads and writes: ref updates, report
+ * lines, progress and refusals. Not for the push's limits or the hand-off to
+ * Artifacts (`git.ts`).
+ */
 import { describe, expect, test } from 'bun:test'
 import {
   BAND,

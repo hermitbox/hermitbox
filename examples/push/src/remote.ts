@@ -11,7 +11,6 @@
 import { DurableObject } from 'cloudflare:workers'
 import { Hermitbox } from 'hermitbox'
 import { MINUTE_MS, SECOND_MS } from '../../../control/src/durations.ts'
-import type { Env } from './env.ts'
 import type { Limits } from './limits.ts'
 import { type Update, ZERO_ID } from './pkt.ts'
 
@@ -49,7 +48,16 @@ const STALE_BUILD_MS = 20 * MINUTE_MS
 /** How often visits give a preview more time. */
 const EXTEND_EVERY_MS = 10 * MINUTE_MS
 
-export function client(env: Env) {
+/** What a remote uses of the Worker's environment; `env.ts`'s `Env` holds it
+ * and the rest. */
+export interface RemoteEnv {
+  ARTIFACTS: Artifacts
+  /** Where Hermitbox's API answers, and a project key for it (a secret). */
+  HERMITBOX_API_URL: string
+  HERMITBOX_API_KEY: string
+}
+
+export function client(env: RemoteEnv) {
   return new Hermitbox({
     url: env.HERMITBOX_API_URL,
     key: env.HERMITBOX_API_KEY,
@@ -68,7 +76,7 @@ export async function removeSandbox(hb: Hermitbox, id: string) {
   }
 }
 
-export class Remote extends DurableObject<Env> {
+export class Remote extends DurableObject<RemoteEnv> {
   async #read() {
     return this.ctx.storage.get<State>('state')
   }
