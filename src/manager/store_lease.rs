@@ -70,7 +70,12 @@ impl Manager {
                 (
                     crate::protocol::PROCESSES_FEATURE,
                     isolation != crate::protocol::Isolation::Wasm
-                        && self.agent_binary(runtime.as_ref()).is_some(),
+                        && self.agent_binary(runtime.as_ref()).is_some()
+                        && self
+                            .host_probe
+                            .lock()
+                            .unwrap()
+                            .on(crate::protocol::PROCESSES_FEATURE),
                 ),
             ] {
                 if available {
@@ -233,6 +238,48 @@ impl Manager {
             );
         }
         *self.host_probe.lock().unwrap() = report;
+        self.refresh_spec_processes().await;
+    }
+
+    /// Asks the trusted agent again whether it starts a spec's processes (`features`).
+    pub(crate) async fn refresh_spec_processes(&self) {
+        let capability = self.spec_processes_capability().await;
+        self.host_probe
+            .lock()
+            .unwrap()
+            .capabilities
+            .insert(crate::protocol::PROCESSES_FEATURE.into(), capability);
+    }
+
+    /// Whether the trusted agent starts a spec's processes, asked of the executable itself: a
+    /// tier announces `processes` only where this is on, so placement never picks an agent that
+    /// would refuse them.
+    async fn spec_processes_capability(&self) -> crate::capability::Capability {
+        let binary = self
+            .runtime
+            .tiers()
+            .into_iter()
+            .filter_map(crate::protocol::Isolation::from_name)
+            .filter(|isolation| *isolation != crate::protocol::Isolation::Wasm)
+            .filter_map(|isolation| self.runtime_for(Some(isolation)).ok())
+            .find_map(|runtime| self.agent_binary(runtime.as_ref()));
+        let Some(binary) = binary else {
+            return crate::capability::Capability::new(
+                crate::capability::State::Off,
+                "No trusted agent executable",
+                "Install hermitbox's agent on this host",
+            );
+        };
+        match crate::runtime::agent_capabilities(&binary).await {
+            Some(found) if found.processes_version >= hermitbox_agent::spec_processes::VERSION => {
+                crate::capability::Capability::on("The trusted agent starts a spec's processes")
+            }
+            _ => crate::capability::Capability::new(
+                crate::capability::State::Off,
+                hermitbox_agent::spec_processes::UNSUPPORTED,
+                "Update hermitbox on this host",
+            ),
+        }
     }
 
     pub(crate) async fn refresh_firewall(&self) {

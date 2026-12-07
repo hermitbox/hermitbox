@@ -586,11 +586,7 @@ listen = "127.0.0.1:0"
                     .iter()
                     .any(|feature| feature == "default-tier-process")
             );
-            for feature in [
-                "tier-process",
-                "tier-process:agent",
-                "tier-process:processes",
-            ] {
+            for feature in ["tier-process", "tier-process:agent"] {
                 assert_eq!(
                     health.features.iter().any(|entry| entry == feature),
                     advertised,
@@ -598,18 +594,20 @@ listen = "127.0.0.1:0"
                 );
             }
         }
-        // A spec's processes are refused by name until the agent announces them.
-        for (metadata, taken) in [
-            (legacy.to_string(), false),
-            (
-                serde_json::json!({
-                    "processesVersion": hermitbox_agent::spec_processes::VERSION
-                })
-                .to_string(),
-                true,
-            ),
-        ] {
+        // A spec's processes are announced and taken only once the agent reports them; until
+        // then a request naming them is refused by name.
+        let mut announcing: serde_json::Value = serde_json::from_str(&current).unwrap();
+        announcing["processesVersion"] = hermitbox_agent::spec_processes::VERSION.into();
+        for (metadata, taken) in [(current.clone(), false), (announcing.to_string(), true)] {
             fs::write(&metadata_path, metadata).unwrap();
+            manager.refresh_spec_processes().await;
+            let features = manager.health().await.features;
+            assert_eq!(
+                features
+                    .iter()
+                    .any(|entry| entry == "tier-process:processes"),
+                taken && filesystem,
+            );
             let outcome = manager
                 .require_spec_processes(manager.runtime.as_ref())
                 .await;
