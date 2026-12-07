@@ -13,13 +13,19 @@ import {
   readdirSync,
   readFileSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { HERMITBOX_VERSION } from '../../control/src/generated/release.ts'
 import { EXAMPLES } from '../src/example.ts'
-import { readmeFacts, repoPathOf, VENDOR_DIR } from '../src/example-pack.ts'
+import {
+  packExamples,
+  readmeFacts,
+  repoPathOf,
+  VENDOR_DIR,
+} from '../src/example-pack.ts'
 
 const main = new URL('../src/main.ts', import.meta.url).pathname
 const root = new URL('../../', import.meta.url).pathname
@@ -233,4 +239,44 @@ test('the image build that compiles the CLI copies every file the example pack r
     files.map(({ path }) => repoPathOf(name, path)),
   )
   expect(read.filter((path) => !covered(path))).toEqual([])
+})
+
+test("the CLI image's cache key covers every file the example pack reads", () => {
+  const script = readFileSync(
+    join(root, 'scripts/build-artifact-cache.py'),
+    'utf8',
+  )
+  const block = script.match(/'host-bundle': \{\s*'paths': \[([^\]]*)\]/)?.[1]
+  const keyed = [
+    ...(block ?? '').replace(/#.*$/gm, '').matchAll(/'([^']+)'/g),
+  ].map((m) => m[1] as string)
+  expect(keyed.length).toBeGreaterThan(0)
+  const read = EXAMPLES.flatMap(({ name, files }) =>
+    files.map(({ path }) => repoPathOf(name, path)),
+  )
+  expect(
+    read.filter(
+      (path) => !keyed.some((at) => path === at || path.startsWith(`${at}/`)),
+    ),
+  ).toEqual([])
+})
+
+test('the pack refuses a symbolic link, naming it, and reads nothing through it', () => {
+  const checkout = scratch()
+  const outside = join(scratch(), 'secret.txt')
+  writeFileSync(outside, 'not for the CLI')
+  const example = join(checkout, 'examples/demo')
+  mkdirSync(example, { recursive: true })
+  writeFileSync(
+    join(example, 'README.md'),
+    '# Demo\n\nA demo.\n\n## Run it\n\n```sh\nls\n```\n',
+  )
+  expect(packExamples(checkout).map(({ name }) => name)).toEqual(['demo'])
+  symlinkSync(outside, join(example, 'secret.txt'))
+  expect(() => packExamples(checkout)).toThrow(
+    'examples/demo/secret.txt is a symbolic link',
+  )
+  const linked = join(checkout, 'examples/linked')
+  symlinkSync(join(outside, '..'), linked)
+  expect(() => packExamples(checkout)).toThrow('is a symbolic link')
 })

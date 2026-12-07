@@ -11,7 +11,7 @@
  * release's source on GitHub; a `workspace:*` dependency on the SDK becomes this version.
  *
  * Not for writing files or for the command's words: `example.ts` does both. */
-import { readdirSync, readFileSync, statSync } from 'node:fs'
+import { lstatSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { join, posix } from 'node:path'
 import { HERMITBOX_VERSION } from '../../control/src/generated/release.ts'
 
@@ -34,7 +34,9 @@ export type Example = {
 /** Where an example's files from elsewhere in the repository go, at their repository paths. */
 export const VENDOR_DIR = 'hermitbox'
 const SOURCE = 'https://github.com/hermitbox/hermitbox'
-const root = new URL('../../', import.meta.url).pathname
+const REPOSITORY = new URL('../../', import.meta.url).pathname
+/** The checkout being packed: this one, or another a test lays out. */
+let root = REPOSITORY
 /** Ignored wherever they are, as the repository's own `.gitignore` files and tools leave them. */
 const ALWAYS_IGNORED = ['node_modules', '.wrangler', '.dev.vars', '.git']
 /** A relative path written in a file: one or more `../` and what follows. */
@@ -121,6 +123,19 @@ function outside(file: string, reference: string, inside: string) {
 const under = (paths: string[], path: string) =>
   paths.some((at) => path === at || path.startsWith(`${at}/`))
 
+/** Refuses a path any part of which is a symbolic link: a link could carry a file from outside the
+ * checkout into the CLI, so the pack fails and names it rather than reading through it. */
+function refuseLinks(path: string) {
+  const parts = path.split('/')
+  for (let at = 1; at <= parts.length; at++) {
+    const part = parts.slice(0, at).join('/')
+    if (lstatSync(join(root, part)).isSymbolicLink())
+      throw new Error(
+        `${part} is a symbolic link; the example pack reads no links`,
+      )
+  }
+}
+
 const asRelative = (path: string) =>
   path.startsWith('../') ? path : `./${path}`
 
@@ -162,18 +177,20 @@ export function readmeFacts(readme: string) {
 
 function pack(name: string): Example {
   const home = `examples/${name}`
+  refuseLinks(home)
   const out = new Map<string, ExampleFile>()
   const own = filesUnder(home)
   const vendored: string[] = []
   const vendor = (path: string) => {
     if (!under(vendored, path)) vendored.push(path)
   }
-  const references = (file: string) =>
-    CODE.test(file)
-      ? [...readFileSync(join(root, file), 'latin1').matchAll(RELATIVE)].map(
-          (match) => match[1] as string,
-        )
-      : []
+  const references = (file: string) => {
+    if (!CODE.test(file)) return []
+    refuseLinks(file)
+    return [...readFileSync(join(root, file), 'latin1').matchAll(RELATIVE)].map(
+      (match) => match[1] as string,
+    )
+  }
   // What the example's code names elsewhere is packed: first what exists, so that a path under it
   // that a script makes later (a `generated/` directory) is rewritten too.
   for (const file of own)
@@ -199,6 +216,7 @@ function pack(name: string): Example {
     return asRelative(to) + (reference.endsWith('/') ? '/' : '')
   }
   const add = (file: string, path: string) => {
+    refuseLinks(file)
     const bytes = readFileSync(join(root, file))
     const contents = text(bytes)
     if (contents === undefined) {
@@ -240,11 +258,17 @@ function pack(name: string): Example {
 }
 
 /** Every example, by name. A macro: its value is computed when the CLI is built. */
-export function packExamples(): Example[] {
-  return readdirSync(join(root, 'examples'), { withFileTypes: true })
-    .filter((entry) => entry.isDirectory())
-    .map((entry) => pack(entry.name))
-    .sort((a, b) => (a.name < b.name ? -1 : 1))
+export function packExamples(repository = REPOSITORY): Example[] {
+  root = repository
+  try {
+    refuseLinks('examples')
+    return readdirSync(join(root, 'examples'), { withFileTypes: true })
+      .filter((entry) => entry.isDirectory() || entry.isSymbolicLink())
+      .map((entry) => pack(entry.name))
+      .sort((a, b) => (a.name < b.name ? -1 : 1))
+  } finally {
+    root = REPOSITORY
+  }
 }
 
 /** The directory a packed file came from, for the test that holds the pack to git. */
