@@ -39,7 +39,7 @@ export const INITIAL_MEMORY = 32 * MIB
  * small, harmless default. */
 export const DEFAULT_LIVE_DATABASES = 20
 /** The Worker's variable that sets it (`wrangler.toml`). */
-export const LIVE_DATABASES_VAR = 'POSTGRES_LIVE_DATABASES'
+export const LIVE_DATABASES_VAR = 'POSTGRES_LIVE_DATABASES' as const
 
 /** The ceiling on live databases, from the Worker's variables; the default where it is absent
  * or not a positive whole number. */

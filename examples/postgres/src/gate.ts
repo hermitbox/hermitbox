@@ -12,8 +12,7 @@
  */
 import { DurableObject } from 'cloudflare:workers'
 import { HOUR_MS } from '../../../control/src/durations.ts'
-import type { Env } from './env.ts'
-import { limits, liveDatabases } from './limits.ts'
+import { LIVE_DATABASES_VAR, limits, liveDatabases } from './limits.ts'
 
 export type Admission = { ok: true } | { ok: false; reason: string }
 
@@ -31,12 +30,15 @@ async function digest(text: string): Promise<string> {
 const FULL =
   'Every database is taken right now. Try again later, when one has ended.'
 
-export class Gate extends DurableObject<Env> {
+/** The one variable the gate reads (`env.ts` has the Worker's bindings). */
+type GateEnv = { [LIVE_DATABASES_VAR]?: string }
+
+export class Gate extends DurableObject<GateEnv> {
   readonly #live: number
 
-  constructor(ctx: DurableObjectState, env: Env) {
+  constructor(ctx: DurableObjectState, env: GateEnv) {
     super(ctx, env)
-    this.#live = liveDatabases(env as unknown as Record<string, unknown>)
+    this.#live = liveDatabases(env)
     ctx.storage.sql.exec(
       'CREATE TABLE IF NOT EXISTS visitor (id TEXT PRIMARY KEY, who TEXT NOT NULL, at INTEGER NOT NULL)',
     )
