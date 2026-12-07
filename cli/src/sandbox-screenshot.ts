@@ -2,10 +2,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 /** `hermitbox sandbox screenshot [<sandbox-id>] <url>`: a web page as a sandbox's browser renders
- * it, written to stdout as a PNG. Without an ID it uses a new sandbox, deleted after, as
- * `sandbox python` does. Not for keeping a browser open: `sandbox browser` prints its CDP URL. */
-import type { BrowserEngine, Hermitbox } from 'hermitbox'
+ * it, written to stdout as a PNG. Without an ID it uses a new sandbox, deleted after, making
+ * the host's browser template first when the host needs one and has none. Not for keeping a browser open: `sandbox browser` prints its CDP URL. */
+import { type BrowserEngine, type Hermitbox, HermitboxError } from 'hermitbox'
 import { TOOL_DEFAULTS } from '../../sdk/typescript/src/generated/tools.ts'
+import { builtinTemplate } from './builtin-template.ts'
 
 const usage =
   'Usage: hermitbox sandbox screenshot [<sandbox-id>] <url> [--engine chromium|kitesurf] > page.png'
@@ -30,33 +31,89 @@ export function screenshotArgs(args: string[]) {
   }
 }
 
-/** A new sandbox's request: the host's browser template when it has one (`browser-kitesurf`
- * for Kitesurf), since a container's browser is that template's. Without one, an ordinary
- * sandbox: a process host renders with its own browser, and a container host's refusal names
- * the template to create. */
-async function request(client: Hermitbox, engine?: BrowserEngine) {
-  const name = engine === 'kitesurf' ? 'browser-kitesurf' : 'browser'
+/** The template a container host's browser for this engine comes from. */
+const templateFor = (engine?: BrowserEngine) =>
+  engine === 'kitesurf' ? 'browser-kitesurf' : 'browser'
+
+/** Writes the PNG of `url` from `box`'s browser to `out`. */
+async function shoot(
+  box: Awaited<ReturnType<Hermitbox['sandbox']>>,
+  url: string,
+  engine: BrowserEngine | undefined,
+  out: NodeJS.WriteStream,
+) {
+  const png = await box.browser.screenshot(url, engine ? { engine } : {})
+  await new Promise<void>((resolve, reject) =>
+    out.write(png, (error) => (error ? reject(error) : resolve())),
+  )
+}
+
+/** One new sandbox, deleted after, with its PNG written. */
+async function once(
+  client: Hermitbox,
+  request: { template?: string },
+  url: string,
+  engine: BrowserEngine | undefined,
+  out: NodeJS.WriteStream,
+) {
+  const box = await client.sandbox(request)
+  try {
+    await shoot(box, url, engine, out)
+  } finally {
+    await box.delete()
+  }
+}
+
+/** Without an ID: the host's browser template when it has one. Without one, an ordinary
+ * sandbox, whose browser a process host serves itself; a container host refuses it as
+ * unsupported, since its browser is the template's, so the template is made here, as
+ * `template create` makes it, and the page is taken from it. */
+async function fresh(
+  client: Hermitbox,
+  url: string,
+  engine: BrowserEngine | undefined,
+  out: NodeJS.WriteStream,
+  say: (line: string) => void,
+) {
+  const name = templateFor(engine)
   const names = (await client.templates()).map(
     (template) => (template as { name?: unknown }).name,
   )
-  return names.includes(name) ? { template: name } : {}
+  if (names.includes(name))
+    return once(client, { template: name }, url, engine, out)
+  let refusal: HermitboxError
+  try {
+    return await once(client, {}, url, engine, out)
+  } catch (error) {
+    if (!(error instanceof HermitboxError) || error.code !== 'unsupported')
+      throw error
+    refusal = error
+  }
+  say(
+    `This host's browser runs from the ${name} template, which it doesn't have yet: making it now (the first pull takes a while).`,
+  )
+  try {
+    await client.template(
+      builtinTemplate(name) as NonNullable<ReturnType<typeof builtinTemplate>>,
+    )
+  } catch (error) {
+    throw new Error(
+      `${refusal.message}. Making the ${name} template failed too: ${error instanceof Error ? error.message : String(error)}`,
+    )
+  }
+  say(`Made the ${name} template; next time it is used at once.`)
+  return once(client, { template: name }, url, engine, out)
 }
 
 export async function screenshot(
   client: Hermitbox,
   args: string[],
   out: NodeJS.WriteStream = process.stdout,
+  say: (line: string) => void = (line) => console.error(line),
 ) {
   const { id, url, engine } = screenshotArgs(args)
   // A PNG in a terminal is noise: it goes to a file or a pipe.
   if (out.isTTY) throw new Error(`Redirect the PNG to a file. ${usage}`)
-  const box = await client.sandbox(id ?? (await request(client, engine)))
-  try {
-    const png = await box.browser.screenshot(url, engine ? { engine } : {})
-    await new Promise<void>((resolve, reject) =>
-      out.write(png, (error) => (error ? reject(error) : resolve())),
-    )
-  } finally {
-    if (!id) await box.delete()
-  }
+  if (!id) return fresh(client, url, engine, out, say)
+  await shoot(await client.sandbox(id), url, engine, out)
 }

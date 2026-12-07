@@ -3,7 +3,7 @@
 
 /** `hermitbox sandbox screenshot`: its arguments, and a sandbox made for it deleted after. */
 import { expect, test } from 'bun:test'
-import type { Hermitbox } from 'hermitbox'
+import { type Hermitbox, HermitboxError } from 'hermitbox'
 import { screenshot, screenshotArgs } from '../src/sandbox-screenshot.ts'
 
 test('an address alone, or an ID before it, with an optional engine', () => {
@@ -22,24 +22,42 @@ test('an address alone, or an ID before it, with an optional engine', () => {
   )
 })
 
-/** A sandbox that renders one fixed PNG and records what happened to it. */
-function fake(asked: string[], templates: string[] = []) {
-  const box = {
-    browser: {
-      screenshot: async (url: string) => {
-        asked.push(`screenshot ${url}`)
-        return new Uint8Array([0x89, 0x50, 0x4e, 0x47])
-      },
-    },
-    delete: async () => {
-      asked.push('delete')
-    },
-  }
+/** A host that records what happened. A container host renders only from a browser
+ * template and refuses an ordinary sandbox as unsupported, as the agent does; a process host
+ * renders in any sandbox. */
+function fake(
+  asked: string[],
+  { templates = [] as string[], container = false, canMake = true } = {},
+) {
+  const made = [...templates]
   return {
-    templates: async () => templates.map((name) => ({ name })),
+    templates: async () => made.map((name) => ({ name })),
+    template: async (options: { name: string }) => {
+      asked.push(`template ${options.name}`)
+      if (!canMake) throw new Error('no container runtime on this host')
+      made.push(options.name)
+    },
     sandbox: async (options: unknown) => {
       asked.push(`sandbox ${JSON.stringify(options)}`)
-      return box
+      const fromTemplate =
+        typeof options === 'object' && options !== null && 'template' in options
+      return {
+        browser: {
+          screenshot: async (url: string) => {
+            if (container && !fromTemplate && typeof options !== 'string')
+              throw new HermitboxError(
+                501,
+                'unsupported',
+                'Use the browser template for this tool',
+              )
+            asked.push(`screenshot ${url}`)
+            return new Uint8Array([0x89, 0x50, 0x4e, 0x47])
+          },
+        },
+        delete: async () => {
+          asked.push('delete')
+        },
+      }
     },
   } as unknown as Hermitbox
 }
@@ -71,18 +89,54 @@ test('without an ID it makes a sandbox, writes the PNG and deletes the sandbox',
 test('without an ID it uses the host browser template when there is one', async () => {
   const asked: string[] = []
   await screenshot(
-    fake(asked, ['browser', 'browser-kitesurf']),
+    fake(asked, { templates: ['browser', 'browser-kitesurf'] }),
     ['https://example.com'],
     sink([]),
   )
   expect(asked[0]).toBe('sandbox {"template":"browser"}')
   const kite: string[] = []
   await screenshot(
-    fake(kite, ['browser', 'browser-kitesurf']),
+    fake(kite, { templates: ['browser', 'browser-kitesurf'] }),
     ['https://example.com', '--engine', 'kitesurf'],
     sink([]),
   )
   expect(kite[0]).toBe('sandbox {"template":"browser-kitesurf"}')
+})
+
+test('a container host with no template yet gets one made, then the page', async () => {
+  const asked: string[] = []
+  const said: string[] = []
+  const chunks: Uint8Array[] = []
+  await screenshot(
+    fake(asked, { container: true }),
+    ['https://example.com'],
+    sink(chunks),
+    (line) => said.push(line),
+  )
+  expect(asked).toEqual([
+    'sandbox {}',
+    'delete',
+    'template browser',
+    'sandbox {"template":"browser"}',
+    'screenshot https://example.com',
+    'delete',
+  ])
+  expect(said[0]).toContain('making it now')
+  expect(chunks).toHaveLength(1)
+})
+
+test('a template that cannot be made is refused, naming both reasons', async () => {
+  const asked: string[] = []
+  await expect(
+    screenshot(
+      fake(asked, { container: true, canMake: false }),
+      ['https://example.com'],
+      sink([]),
+      () => {},
+    ),
+  ).rejects.toThrow(
+    'Use the browser template for this tool. Making the browser template failed too: no container runtime',
+  )
 })
 
 test('with an ID it uses that sandbox and keeps it', async () => {
