@@ -225,7 +225,17 @@ async function create() {
   return true
 }
 
-$('addr').onfocus = () => $('addr').select()
+// The click that focuses the bar selects its address; its mouseup would
+// otherwise drop the selection.
+let focusing = false
+$('addr').onfocus = () => {
+  $('addr').select()
+  focusing = true
+}
+$('addr').onmouseup = (event) => {
+  if (focusing) event.preventDefault()
+  focusing = false
+}
 
 $('s-code').onclick = () => {
   $('get').hidden = claimed
