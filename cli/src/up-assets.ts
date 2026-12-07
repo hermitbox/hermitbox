@@ -20,6 +20,7 @@ import { releaseAsset } from '../../control/src/bundle-release.ts'
 import { HERMITBOX_VERSION } from '../../control/src/generated/release.ts'
 import { RELEASE_SIGNATURE_BYTES } from '../../control/src/release-signature.ts'
 import {
+  type CLIENT_RELEASE_FILES,
   OPTIONAL_RELEASE_FILES,
   parseServerManifest,
   RELEASE_FILES,
@@ -101,6 +102,38 @@ export async function releaseManifest(source?: string, trustedKeys?: string) {
   const dir = mkdtempSync(join(tmpdir(), 'hermitbox-release-'))
   try {
     return await signedManifest(stager(dir, source), trustedKeys)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+}
+
+/**
+ * One file the CLI takes from the release when it needs it (`CLIENT_RELEASE_FILES`), authenticated
+ * the same way as the server's: this machine's manifest checked against the compiled release keys,
+ * then the file's bytes against the manifest's sha256. Its bytes, or a refusal that says why;
+ * nothing unauthenticated is returned.
+ */
+export async function releaseClientFile(
+  file: (typeof CLIENT_RELEASE_FILES)[number],
+  source?: string,
+  trustedKeys?: string,
+) {
+  const dir = mkdtempSync(join(tmpdir(), 'hermitbox-release-'))
+  try {
+    const stage = stager(dir, source)
+    const sums = await signedManifest(stage, trustedKeys)
+    const remote = releaseAsset(file)
+    const digest = sums.get(remote)
+    if (!digest)
+      throw new Error(
+        `Release ${HERMITBOX_VERSION}'s signed manifest lists no ${remote}; a newer hermitbox carries it`,
+      )
+    const target = await stage(remote, file, MAX_RELEASE_ASSET_BYTES)
+    if ((await hashFile(target)) !== digest)
+      throw new Error(
+        `Release asset ${remote} failed SHA256 verification against the signed manifest`,
+      )
+    return new Uint8Array(readFileSync(target))
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

@@ -21,6 +21,8 @@ import {
 import { join } from 'node:path'
 import { StatusCodes } from 'http-status-codes'
 import { SECOND_MS } from '../../control/src/durations.ts'
+import { HERMITBOX_VERSION } from '../../control/src/generated/release.ts'
+import { DB_WORKER_ASSET } from '../../control/src/server-release.ts'
 import {
   type BundleWorker,
   unpack,
@@ -221,18 +223,35 @@ export function uploadForm(
   return form
 }
 
-/** Where the bundled Worker is: `--bundle`, or the one `bun run bundle` built in this tree. */
-function bundlePath(given?: string) {
+/** Where the Worker to upload came from, said when link says what it uploaded. */
+export type WorkerBundle = { bytes: Uint8Array; from: string }
+
+/**
+ * The Worker `link` uploads. A released hermitbox takes it from its own release, authenticated by
+ * the release keys compiled into it (`releaseClientFile`), and refuses it when that check fails.
+ * Run from a source tree, it takes the bundle `bun run --cwd integrations/postgres bundle` built
+ * there, which is the developer's own code and says so.
+ */
+export async function workerBundle(): Promise<WorkerBundle> {
+  if (Bun.main.startsWith('/$bunfs/')) {
+    const { releaseClientFile } = await import('./up-assets.ts')
+    return {
+      bytes: await releaseClientFile(DB_WORKER_ASSET),
+      from: `release ${HERMITBOX_VERSION}, its signature checked`,
+    }
+  }
   const built = join(
     import.meta.dir,
     '../../integrations/postgres/generated/hermitbox-db.bundle',
   )
-  const path = given ?? built
-  if (!existsSync(path))
+  if (!existsSync(built))
     throw new Error(
-      `No ${WORKER_NAME} Worker bundle at ${path}. Build it with \`bun run --cwd integrations/postgres bundle\`, or pass --bundle <file>.`,
+      `No ${WORKER_NAME} Worker bundle at ${built}. Build it with \`bun run --cwd integrations/postgres bundle\`.`,
     )
-  return path
+  return {
+    bytes: new Uint8Array(await Bun.file(built).arrayBuffer()),
+    from: 'this source tree, unsigned: you built it',
+  }
 }
 
 /** The token, from CLOUDFLARE_API_TOKEN or standard input; never echoed. */
@@ -257,17 +276,16 @@ export async function link(
   args: string[],
   env = process.env,
   pollMs = READY_POLL_MS,
+  load: () => Promise<WorkerBundle> = workerBundle,
 ) {
   const account = option(args, '--account') ?? env.CLOUDFLARE_ACCOUNT_ID
   if (!account)
     throw new Error(
-      `Usage: hermitbox db link cloudflare --account <account-id> [--bundle <file>]\nThe token, with ${PERMISSION}, comes from CLOUDFLARE_API_TOKEN or standard input.`,
+      `Usage: hermitbox db link cloudflare --account <account-id>\nThe token, with ${PERMISSION}, comes from CLOUDFLARE_API_TOKEN or standard input.`,
     )
-  const bundle = unpack(
-    new Uint8Array(
-      await Bun.file(bundlePath(option(args, '--bundle'))).arrayBuffer(),
-    ),
-  )
+  // Checked before the token is read or anything reaches Cloudflare.
+  const worker = await load()
+  const bundle = unpack(worker.bytes)
   const token = await readToken(env)
   const api = cloudflare(account, token)
   if (!(await api.verify()))
@@ -284,7 +302,7 @@ export async function link(
   const url = `https://${WORKER_NAME}.${subdomain}.workers.dev`
   writeLink({ account, token, url, key }, env)
   console.error(
-    `Uploaded the ${WORKER_NAME} Worker; waiting for ${url} to serve it (up to ${READY_WAIT_MS / SECOND_MS} seconds)`,
+    `Uploaded the ${WORKER_NAME} Worker (from ${worker.from}); waiting for ${url} to serve it (up to ${READY_WAIT_MS / SECOND_MS} seconds)`,
   )
   await ready(url, key, pollMs)
   console.error(

@@ -741,6 +741,8 @@ jobs:
           chmod 600 "$key"
           trap 'rm -f "$key"' EXIT
           printf '%s\n' "$RELEASE_KEY" > "$key"
+          # The hermitbox-db Worker, under each machine's name, for its signed manifest to list.
+          bun control/tools/db-worker-asset.ts dist
           for arch in x64 arm64; do
             manifest=$(bun control/tools/server-sign.ts dist "$key" "$arch" "$IMAGE_DIGEST")
             bun control/tools/release-sign.ts verify "$manifest" "$manifest.sig"
