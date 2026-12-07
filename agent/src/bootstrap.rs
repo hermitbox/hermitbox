@@ -137,6 +137,9 @@ pub struct Bootstrap {
     vm_port_base: u32,
     #[arg(long, value_delimiter = ',')]
     vm_ports: Vec<u16>,
+    /// The spec's processes besides the entrypoint, as JSON (`spec_processes.rs`).
+    #[arg(long = crate::spec_processes::ARGUMENT)]
+    processes: Option<String>,
     #[arg(last = true)]
     entrypoint: Vec<String>,
 }
@@ -147,6 +150,7 @@ impl Bootstrap {
             && (!self.vm_vsock
                 || self.vm_cid.is_none()
                 || !self.entrypoint.is_empty()
+                || self.processes.is_some()
                 || !self.spare_ports.is_empty()
                 || !self.vm_ports.is_empty()
                 || self.host_bindings.is_some())
@@ -308,7 +312,13 @@ pub async fn serve(
     )
     .await?;
     prepare_mounts(&agent, &servers, &mut term, &mut interrupt).await?;
-    let entrypoint = start_entrypoint(&agent, args.entrypoint, args.entrypoint_cwd)?;
+    // Read before anything starts: a list no node would send stops the boot, whole.
+    let processes = match &args.processes {
+        Some(argument) => crate::spec_processes::parse(argument)?,
+        None => Vec::new(),
+    };
+    let entrypoint = start_entrypoint(&agent, args.entrypoint, args.entrypoint_cwd.clone())?;
+    let supervised = crate::spec_processes::supervise(&agent, processes, &args.entrypoint_cwd);
     let logs = forward_entrypoint(&entrypoint, logbook).await;
     let reaper = spawn_reaper(agent.clone());
     let exited = async {
@@ -337,6 +347,9 @@ pub async fn serve(
     }
     for server in servers {
         server.abort();
+    }
+    for process in supervised {
+        process.abort();
     }
     reaper.abort();
     if let Some(logs) = logs {

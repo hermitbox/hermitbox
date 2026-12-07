@@ -1,0 +1,163 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+//! The processes a workload's spec names besides its entrypoint (`processes`), started by the
+//! bootstrap on every boot, wake, restart, fork, move and restore, and started again when one
+//! ends. The node passes them as one bootstrap argument (`--processes`, JSON), so each boot reads
+//! the spec it was given; files a process needs live in the sandbox's own storage, which moves
+//! with it. Not for commands a client runs (`process.rs`) or for the entrypoint.
+#[cfg(feature = "server")]
+use std::sync::Arc;
+use std::time::Duration;
+
+use serde::{Deserialize, Serialize};
+
+#[cfg(feature = "server")]
+use crate::process::{Command, Start};
+
+/// What `--processes` takes, announced as `processesVersion` in the bootstrap probe.
+pub const VERSION: u16 = 1;
+/// The bootstrap argument that carries them.
+pub const ARGUMENT: &str = "processes";
+/// The most a spec names, and the longest a name is; the node refuses more before it boots.
+pub const MAX_PROCESSES: usize = 8;
+pub const MAX_NAME_BYTES: usize = 32;
+/// A process that ends is started again after this, doubling to `MAX_BACKOFF` while it keeps
+/// ending quickly; one that ran `STEADY` or longer starts again at `FIRST_BACKOFF`.
+const FIRST_BACKOFF: Duration = Duration::from_secs(1);
+const MAX_BACKOFF: Duration = Duration::from_secs(30);
+const STEADY: Duration = Duration::from_secs(60);
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SpecProcess {
+    /// Names it in the agent's process list and its keys: lowercase letters, digits and dashes.
+    pub name: String,
+    pub command: Vec<String>,
+}
+
+/// The processes `--processes` names, or why it can't be read. The node validated them; this
+/// refuses what no node would send rather than start part of a list.
+pub fn parse(argument: &str) -> Result<Vec<SpecProcess>, &'static str> {
+    let processes: Vec<SpecProcess> =
+        serde_json::from_str(argument).map_err(|_| "Spec processes are not valid JSON")?;
+    if processes.len() > MAX_PROCESSES {
+        return Err("Too many spec processes");
+    }
+    let mut names = std::collections::BTreeSet::new();
+    for process in &processes {
+        let named = !process.name.is_empty()
+            && process.name.len() <= MAX_NAME_BYTES
+            && process
+                .name
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
+        if !named || !names.insert(process.name.clone()) || process.command.is_empty() {
+            return Err("Spec processes need unique names and a command");
+        }
+    }
+    Ok(processes)
+}
+
+/// The wait before starting a process again, from how long its last run lasted.
+pub fn backoff(previous: Duration, ran: Duration) -> Duration {
+    if ran >= STEADY {
+        FIRST_BACKOFF
+    } else {
+        (previous * 2).clamp(FIRST_BACKOFF, MAX_BACKOFF)
+    }
+}
+
+/// Starts each process in `cwd` with the workload's environment, and starts it again whenever it
+/// ends, until the supervisor stops admitting processes (the sandbox is stopping).
+#[cfg(feature = "server")]
+pub fn supervise(
+    agent: &Arc<crate::server::Agent>,
+    processes: Vec<SpecProcess>,
+    cwd: &str,
+) -> Vec<tokio::task::JoinHandle<()>> {
+    processes
+        .into_iter()
+        .map(|process| {
+            let agent = agent.clone();
+            let cwd = cwd.to_owned();
+            tokio::spawn(async move {
+                let mut wait = Duration::ZERO;
+                for run in 0u64.. {
+                    let start = Start {
+                        command: Command::Argv(process.command.clone()),
+                        env: Default::default(),
+                        cwd: Some(cwd.clone()),
+                        stdin: false,
+                        pty: false,
+                        cols: None,
+                        rows: None,
+                        timeout: None,
+                    };
+                    // A key per run: an ended run keeps its key for a while, and the next run is
+                    // a new process, not that one again.
+                    let key = format!("process:{}:{run}", process.name);
+                    let started = tokio::time::Instant::now();
+                    match agent.processes.start(start, &key, None) {
+                        Ok(running) => {
+                            running.wait().await;
+                        }
+                        // The supervisor is stopping: the sandbox is going down.
+                        Err(_) if agent.processes.is_closed() => return,
+                        Err(_) => {}
+                    }
+                    wait = backoff(wait, started.elapsed());
+                    tokio::time::sleep(wait).await;
+                }
+            })
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_list_of_named_commands_parses() {
+        let parsed = parse(r#"[{"name":"pg-bridge","command":["bun","/data/b.mjs"]}]"#).unwrap();
+        assert_eq!(
+            parsed,
+            vec![SpecProcess {
+                name: "pg-bridge".into(),
+                command: vec!["bun".into(), "/data/b.mjs".into()]
+            }]
+        );
+        assert_eq!(parse("[]").unwrap(), vec![]);
+    }
+
+    #[test]
+    fn what_no_node_sends_is_refused_whole() {
+        for bad in [
+            "{}",
+            r#"[{"name":"","command":["x"]}]"#,
+            r#"[{"name":"Up","command":["x"]}]"#,
+            r#"[{"name":"a","command":[]}]"#,
+            r#"[{"name":"a","command":["x"]},{"name":"a","command":["y"]}]"#,
+            r#"[{"name":"a","command":["x"],"files":[]}]"#,
+        ] {
+            assert!(parse(bad).is_err(), "{bad}");
+        }
+        let many = (0..=MAX_PROCESSES)
+            .map(|i| format!(r#"{{"name":"p{i}","command":["x"]}}"#))
+            .collect::<Vec<_>>()
+            .join(",");
+        assert!(parse(&format!("[{many}]")).is_err());
+    }
+
+    #[test]
+    fn a_process_that_keeps_ending_waits_longer_and_a_steady_one_starts_over() {
+        let quick = Duration::from_millis(10);
+        let mut wait = Duration::ZERO;
+        let mut seen = vec![];
+        for _ in 0..7 {
+            wait = backoff(wait, quick);
+            seen.push(wait.as_secs());
+        }
+        assert_eq!(seen, vec![1, 2, 4, 8, 16, 30, 30]);
+        assert_eq!(backoff(MAX_BACKOFF, STEADY), FIRST_BACKOFF);
+    }
+}

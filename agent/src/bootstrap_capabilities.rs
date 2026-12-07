@@ -94,6 +94,9 @@ pub struct Capabilities {
     /// The memory-sleep requests and resume this init answers (`vm_sleep.rs`); 0 for none.
     #[serde(default)]
     pub vm_sleep_version: u16,
+    /// The `--processes` this bootstrap takes (`spec_processes.rs`); 0 for none.
+    #[serde(default)]
+    pub processes_version: u16,
 }
 
 #[cfg(feature = "server")]
@@ -142,6 +145,7 @@ pub fn probe() -> Capabilities {
         vm_network_policy_version: crate::vm_boot::NETWORK_POLICY_VERSION,
         vm_packet_port: crate::vm_boot::PACKET_PORT,
         vm_sleep_version: crate::vm_sleep::VERSION,
+        processes_version: crate::spec_processes::VERSION,
     }
 }
 
