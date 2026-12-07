@@ -435,6 +435,13 @@ function help() {
 /** Whether this page has a machine: until then the code panel keeps its button. */
 let claimed = true
 
+/** The page's real limits, in a few words, for the first screen's last line. */
+function limitsLine() {
+  const hours = Math.round(config.limits.lifetimeMs / 3600000)
+  const days = config.limits.maxAgeDays
+  return `yours for ${hours} h after your last visit, ${days} day${days === 1 ? '' : 's'} at most`
+}
+
 async function start() {
   const small = matchMedia('(max-width: 640px)').matches
   term = new window.Terminal({
@@ -472,7 +479,23 @@ async function start() {
   $('s-code').onclick = () => {
     // The button stays until a machine is made, so the panel never strands a first visit.
     $('get').hidden = claimed
-    $('claim').hidden = !$('claim').hidden
+    // Shown and scrolled to, unless it is already what the visitor sees.
+    const showing = !$('first').hidden && !$('how').hidden
+    $('how').hidden = false
+    $('first').hidden = showing
+    if (!showing) $('how').scrollIntoView({ behavior: 'smooth' })
+  }
+  $('copy-cli').onclick = async () => {
+    const lines = [...document.querySelectorAll('.cli code')]
+      .map((code) => code.textContent)
+      .join('\n')
+    await navigator.clipboard.writeText(lines).catch(() => undefined)
+    $('copy-cli').textContent = 'copied'
+  }
+  $('how-link').onclick = (event) => {
+    event.preventDefault()
+    $('how').hidden = false
+    $('how').scrollIntoView({ behavior: 'smooth' })
   }
   setInterval(paint, 1000)
 
@@ -518,13 +541,13 @@ async function start() {
   claimed = false
   // Nothing is made until the visitor asks for it.
   $('c-mem').textContent = config.limits.memoryMiB
-  $('c-life').textContent = lifetime()
-  $('claim').hidden = false
+  $('limits').textContent = limitsLine()
+  $('first').hidden = false
   $('get').focus()
   await new Promise((resolve) => {
     $('get').onclick = resolve
   })
-  $('claim').hidden = true
+  $('first').hidden = true
   claimed = true
   term.focus()
   await create()
