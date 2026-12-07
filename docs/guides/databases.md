@@ -58,10 +58,13 @@ anything is sent, and the API never sees the field.
 - **`"postgres": { "name": "dev", "on": "cloudflare" }`**, a database in your linked Cloudflare
   account, is put in the sandbox. It gets `DATABASE_URL=postgres://postgres@127.0.0.1:5432/postgres`,
   the database's own token as a secret (never an environment value you can read in the spec), and,
-  if the spec has an egress allowlist, the Worker's host added to it. Once the sandbox is made, the
-  CLI starts a bridge in it with the image's Bun or Node 22. An image with neither, or a spec with
-  `network: none`, is refused with the reason, and a sandbox that couldn't get its bridge is
-  deleted.
+  if the spec has an egress allowlist, the Worker's host added to it. The bridge is one of the
+  sandbox's `processes`, `postgres-bridge`, so its agent starts it on every boot: after a wake, a
+  restart, a move or a fork, the database answers again with nothing to run. Once the sandbox is
+  made, the CLI checks its image for Bun or Node 22, then writes the bridge into its storage. An
+  image with neither, or a spec with `network: none`, is refused with the reason, and a sandbox
+  that couldn't get its bridge is deleted. The node must announce `processes` for the sandbox's
+  tier; one that doesn't is refused by name.
 
 ```json
 { "image": "oven/bun:1", "postgres": { "name": "dev", "on": "cloudflare" } }

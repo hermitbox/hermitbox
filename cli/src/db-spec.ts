@@ -10,9 +10,11 @@
  * - `"postgres": { "name": "dev", "on": "cloudflare" }` names one in the linked Cloudflare account.
  *   The request gains the database's own token as a sealed secret (`HERMITBOX_PG_TOKEN`), a
  *   `DATABASE_URL` on 127.0.0.1, and the Worker's host in an egress allowlist if the spec has one;
- *   after the sandbox is made, the bridge (`integrations/postgres/bridge.bundle.txt`) is written
- *   into it and started with its Bun or Node. A spec with `network: none`, or an image with neither
- *   runtime, is refused by name.
+ *   and a `postgres-bridge` process, which the sandbox's agent keeps running on every boot. Once the
+ *   sandbox is made, its image is checked for Bun or Node before anything is written; then the
+ *   bridge (`integrations/postgres/bridge.bundle.txt`) goes into its storage, so a wake, restart,
+ *   move or fork finds it. A spec with `network: none`, or an image with neither runtime, is
+ *   refused by name, and the sandbox just made for it is deleted.
  *
  * Not for running databases (`db-serve.ts`) or managing Cloudflare ones (`db-cloud-verbs.ts`).
  */
@@ -38,10 +40,15 @@ export type Resolved = {
 /** Where the bridge listens in the sandbox, as every Postgres client expects. */
 export const BRIDGE_PORT = 5432
 export const SANDBOX_DATABASE_URL = `postgres://postgres@127.0.0.1:${BRIDGE_PORT}/postgres`
-const BRIDGE_PATH = '/tmp/hermitbox-pg-bridge.mjs'
-/** How long the bridge has to start listening. */
+/** The process that runs the bridge, as the sandbox's spec names it. */
+export const BRIDGE_PROCESS = 'postgres-bridge'
+/** Where the bridge lives inside the sandbox's storage. */
+const BRIDGE_FILE = '.hermitbox/postgres-bridge.mjs'
+/** Control's storage mount path when a request names none (`public-model.ts`). */
+const DEFAULT_MOUNT_PATH = '/data'
+/** How long the bridge has to start listening: the process checks for its file each second. */
 const BRIDGE_TRIES = 50
-const BRIDGE_POLL_MS = 100
+const BRIDGE_POLL_MS = 200
 
 /** Why a local database can't be put in a sandbox, and what will turn it on. */
 export function localRefusal(database: DatabaseView) {
@@ -77,9 +84,11 @@ export async function resolveSpec(
       `postgres: ${name} on Cloudflare: ${error instanceof Error ? error.message : String(error)}; make it with hermitbox db create ${name} --on cloudflare`,
     )
   })
+  const path = `${request.storage?.mountPath ?? DEFAULT_MOUNT_PATH}/${BRIDGE_FILE}`
+  const image = request.image ?? 'the default image'
   return {
-    request: cloudRequest(request, name, database),
-    after: (sandbox) => startBridge(sandbox, name, database),
+    request: cloudRequest(request, name, database, path),
+    after: (sandbox) => placeBridge(sandbox, name, image, path),
   }
 }
 
@@ -88,6 +97,7 @@ export function cloudRequest(
   request: MakeRequest,
   name: string,
   database: CloudDatabase,
+  path: string,
 ): MakeRequest {
   const host = new URL(database.wire).host
   if (request.network === 'none')
@@ -104,17 +114,46 @@ export function cloudRequest(
     ...request,
     env: { ...request.env, DATABASE_URL: SANDBOX_DATABASE_URL },
     secrets: { ...request.secrets, HERMITBOX_PG_TOKEN: database.token },
+    processes: [
+      ...(request.processes ?? []),
+      bridgeProcess(path, database.wire),
+    ],
     ...(request.egress && allow && !allow.includes(host)
       ? { egress: { ...request.egress, allow: [...allow, host] } }
       : {}),
   }
 }
 
-/** Writes the bridge into the sandbox and starts it with the image's Bun or Node. */
-export async function startBridge(
+/** The bridge's process: it waits for its file in the sandbox's storage, then runs it with
+ * the image's Bun or Node. The sandbox's agent starts it on every boot and again if it ends, so
+ * it outlives a wake, a restart, a move or a fork; the file lives where the data does. */
+export function bridgeProcess(path: string, wire: string) {
+  const script = [
+    `while [ ! -f "$1" ]; do sleep 1; done`,
+    'runtime=$(command -v bun || command -v node) || exit 1',
+    'exec "$runtime" "$1" "$2" "$3"',
+  ].join('; ')
+  return {
+    name: BRIDGE_PROCESS,
+    command: [
+      'sh',
+      '-c',
+      script,
+      BRIDGE_PROCESS,
+      path,
+      wire,
+      String(BRIDGE_PORT),
+    ],
+  }
+}
+
+/** Checks the image runs the bridge, before anything is written into the sandbox, then puts the
+ * bridge in its storage and waits until it listens. */
+export async function placeBridge(
   sandbox: Sandbox,
   name: string,
-  database: CloudDatabase,
+  image: string,
+  path: string,
 ) {
   const found = await sandbox.run([
     'sh',
@@ -124,15 +163,9 @@ export async function startBridge(
   const runtime = found.stdout.trim().split('\n')[0]
   if (found.code !== 0 || !runtime)
     throw new Error(
-      `postgres: ${name} needs Bun or Node 22 in the sandbox's image to run its bridge, and this image has neither. Use an image with one (oven/bun, node:22).`,
+      `postgres: ${name} needs Bun or Node 22 in the sandbox's image to run its bridge, and ${image} has neither. Add one to the image, or use one that has it (oven/bun, node:22).`,
     )
-  await sandbox.write(BRIDGE_PATH, bridgeSource)
-  await sandbox.spawn([
-    runtime,
-    BRIDGE_PATH,
-    database.wire,
-    String(BRIDGE_PORT),
-  ])
+  await sandbox.write(path, bridgeSource)
   const probe = `require('net').connect(${BRIDGE_PORT},'127.0.0.1').on('connect',()=>process.exit(0)).on('error',()=>process.exit(1))`
   for (let tries = 0; tries < BRIDGE_TRIES; tries++) {
     if ((await sandbox.run([runtime, '-e', probe])).code === 0) return

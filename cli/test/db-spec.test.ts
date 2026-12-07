@@ -9,11 +9,15 @@ import type { Sandbox } from 'hermitbox'
 import type { DatabaseView } from '../src/db-serve.ts'
 import {
   BRIDGE_PORT,
+  BRIDGE_PROCESS,
+  bridgeProcess,
   type CloudDatabase,
+  placeBridge,
   resolveSpec,
   SANDBOX_DATABASE_URL,
-  startBridge,
 } from '../src/db-spec.ts'
+
+const BRIDGE = '/data/.hermitbox/postgres-bridge.mjs'
 
 const dev: DatabaseView = {
   name: 'dev',
@@ -79,6 +83,7 @@ test('a Cloudflare database gives the sandbox its token as a secret and a local 
     image: 'oven/bun:1',
     env: { APP: 'x', DATABASE_URL: SANDBOX_DATABASE_URL },
     secrets: { HERMITBOX_PG_TOKEN: cloud.token },
+    processes: [bridgeProcess(BRIDGE, cloud.wire)],
   })
   expect(resolved.after).toBeFunction()
   // The token is a secret, sealed by control, never an environment value.
@@ -106,10 +111,34 @@ test("an egress allowlist gains only the Worker's host; network: none is refused
   ).rejects.toThrow('sets DATABASE_URL and HERMITBOX_PG_TOKEN itself')
 })
 
-/** A stand-in sandbox: `run` answers by command, and writes and spawns are recorded. */
+test('the bridge is a spec process: kept running on every boot, its file in the storage', async () => {
+  const process = bridgeProcess(BRIDGE, cloud.wire)
+  expect(process.name).toBe(BRIDGE_PROCESS)
+  expect(process.command.slice(-3)).toEqual([
+    BRIDGE,
+    cloud.wire,
+    String(BRIDGE_PORT),
+  ])
+  // The token travels as the sandbox's secret, never as an argument.
+  expect(JSON.stringify(process)).not.toContain(cloud.token)
+  const elsewhere = await resolveSpec(
+    {
+      storage: { mountPath: '/srv', sizeGb: 1 },
+      processes: [{ name: 'app', command: ['bun', 'app.ts'] }],
+      postgres: onCloudflare,
+    },
+    find,
+    findCloud,
+  )
+  expect(elsewhere.request.processes).toEqual([
+    { name: 'app', command: ['bun', 'app.ts'] },
+    bridgeProcess('/srv/.hermitbox/postgres-bridge.mjs', cloud.wire),
+  ])
+})
+
+/** A stand-in sandbox: `run` answers by command, and writes are recorded. */
 function sandbox(runtime: string | undefined) {
   const wrote: string[] = []
-  const spawned: string[][] = []
   const box = {
     run: async (command: string[]) =>
       command[0] === 'sh'
@@ -118,33 +147,20 @@ function sandbox(runtime: string | undefined) {
     write: async (path: string) => {
       wrote.push(path)
     },
-    spawn: async (command: string[]) => {
-      spawned.push(command)
-    },
   }
-  return { box: box as unknown as Sandbox, wrote, spawned }
+  return { box: box as unknown as Sandbox, wrote }
 }
 
-test("the bridge is written and started with the image's runtime, listening where DATABASE_URL points", async () => {
-  const { box, wrote, spawned } = sandbox('/usr/local/bin/bun')
-  await startBridge(box, 'dev', cloud)
-  expect(wrote).toEqual(['/tmp/hermitbox-pg-bridge.mjs'])
-  expect(spawned).toEqual([
-    [
-      '/usr/local/bin/bun',
-      '/tmp/hermitbox-pg-bridge.mjs',
-      cloud.wire,
-      String(BRIDGE_PORT),
-    ],
-  ])
-  // The token travels as the sandbox's secret, never as an argument.
-  expect(JSON.stringify(spawned)).not.toContain(cloud.token)
+test("the bridge is written into the storage once the image's runtime is found, and listens", async () => {
+  const { box, wrote } = sandbox('/usr/local/bin/bun')
+  await placeBridge(box, 'dev', 'oven/bun:1', BRIDGE)
+  expect(wrote).toEqual([BRIDGE])
 })
 
-test('an image with neither Bun nor Node is refused by name', async () => {
+test('an image with neither Bun nor Node is refused by name before anything is written', async () => {
   const { box, wrote } = sandbox(undefined)
-  await expect(startBridge(box, 'dev', cloud)).rejects.toThrow(
-    'needs Bun or Node 22',
+  await expect(placeBridge(box, 'dev', 'alpine:3.22', BRIDGE)).rejects.toThrow(
+    "needs Bun or Node 22 in the sandbox's image to run its bridge, and alpine:3.22 has neither",
   )
   expect(wrote).toEqual([])
 })
