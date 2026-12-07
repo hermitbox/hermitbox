@@ -146,6 +146,42 @@ test('a token travels in the subprotocol, and one in the address is refused', ()
   expect(at('https://x/api/wire', ['hermitbox-token.id.secret']).ok).toBe(false)
 })
 
+test('a bridge with a password admits only a client that gives it, and serves that one', async () => {
+  const password = 'per-sandbox-secret'
+  const guarded = await listen(
+    `ws://127.0.0.1:${server.port}/`,
+    TOKEN,
+    0,
+    password,
+  )
+  const client = (given?: string) => {
+    const made = new Client({
+      host: '127.0.0.1',
+      port: guarded.port,
+      user: 'postgres',
+      database: 'postgres',
+      ...(given === undefined ? {} : { password: given }),
+    })
+    made.on('error', () => undefined)
+    return made
+  }
+  for (const given of [undefined, 'wrong'])
+    expect(
+      await client(given)
+        .connect()
+        .then(
+          () => 'connected',
+          () => 'refused',
+        ),
+    ).toBe('refused')
+  const admitted = client(password)
+  await admitted.connect()
+  const rows = await admitted.query<{ n: number }>('SELECT 40 + 2 AS n')
+  expect(rows.rows[0]?.n).toBe(42)
+  await admitted.end()
+  guarded.close()
+})
+
 test('a wrong token gets a FATAL 28000 at connect, and the bridge serves the next client', async () => {
   const wrong = await listen(`ws://127.0.0.1:${server.port}/`, 'abc.nope', 0)
   const refused = new Client({

@@ -1115,23 +1115,25 @@ function channel(url, token) {
   };
 }
 async function serve(socket, url, token, scram) {
-  const database = channel(url, token);
+  let database;
   let held = [];
   let refused = false;
   let connection;
-  database.opened.catch(() => {
-    refused = true;
-  });
-  database.closed.then(() => {
-    if (!refused)
-      socket.destroy();
-  });
-  socket.on("close", () => database.close());
+  socket.on("close", () => database?.close());
   connection = await A(socket, {
     serverVersion: SERVER_VERSION,
     auth: scram ? { method: "scram-sha-256", getScramSha256Data: () => scram } : { method: "trust" },
-    async onStartup() {
-      const open = await database.opened.then(() => true, () => false);
+    async onAuthenticated() {
+      const opening = channel(url, token);
+      database = opening;
+      opening.opened.catch(() => {
+        refused = true;
+      });
+      opening.closed.then(() => {
+        if (!refused)
+          socket.destroy();
+      });
+      const open = await opening.opened.then(() => true, () => false);
       if (open)
         return;
       console.error(`bridge: ${REFUSED}`);
@@ -1143,7 +1145,7 @@ async function serve(socket, url, token, scram) {
       socket.end(fatal(INVALID_AUTHORIZATION, REFUSED));
     },
     async onMessage(data, { isAuthenticated }) {
-      if (!isAuthenticated)
+      if (!isAuthenticated || !database)
         return;
       if (data[0] === FRONTEND.terminate) {
         database.close();

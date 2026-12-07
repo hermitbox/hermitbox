@@ -76,26 +76,19 @@ function channel(url: string, token: string) {
   }
 }
 
-/** Serves one client connection until it or the database closes. */
+/** Serves one client connection until it or the database closes. The database's WebSocket opens
+ * only once the client is authenticated, so a client without the password never reaches it. */
 export async function serve(
   socket: Socket,
   url: string,
   token: string,
   scram?: ScramSha256Data,
 ) {
-  const database = channel(url, token)
+  let database: ReturnType<typeof channel> | undefined
   let held: Uint8Array[] = []
   let refused = false
   let connection: PostgresConnection | undefined
-  // A refusal is answered at startup (below); this only keeps it from
-  // being an unhandled rejection that could end the bridge.
-  database.opened.catch(() => {
-    refused = true
-  })
-  database.closed.then(() => {
-    if (!refused) socket.destroy()
-  })
-  socket.on('close', () => database.close())
+  socket.on('close', () => database?.close())
   connection = await fromNodeSocket(socket, {
     serverVersion: SERVER_VERSION,
     auth: scram
@@ -104,8 +97,18 @@ export async function serve(
     // Before telling the client it is in, the bridge waits for the
     // database's WebSocket. If the database refuses it, the client gets a
     // FATAL ErrorResponse it can show, and this connection alone ends.
-    async onStartup() {
-      const open = await database.opened.then(
+    async onAuthenticated() {
+      const opening = channel(url, token)
+      database = opening
+      // A refusal is answered below; this only keeps it from being an
+      // unhandled rejection that could end the bridge.
+      opening.opened.catch(() => {
+        refused = true
+      })
+      opening.closed.then(() => {
+        if (!refused) socket.destroy()
+      })
+      const open = await opening.opened.then(
         () => true,
         () => false,
       )
@@ -120,7 +123,7 @@ export async function serve(
     },
     async onMessage(data, { isAuthenticated }) {
       // Startup and authentication are pg-gateway's to answer.
-      if (!isAuthenticated) return
+      if (!isAuthenticated || !database) return
       // Terminate ends this client's connection, not the database: nothing
       // to send, and the client closes its socket next.
       if (data[0] === FRONTEND.terminate) {
