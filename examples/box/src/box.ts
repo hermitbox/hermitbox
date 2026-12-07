@@ -262,6 +262,9 @@ export class Box extends DurableObject<object> {
       await this.ctx.storage.setAlarm(expiresAt)
       return
     }
+    // From here no use renews it: the deadline has passed, whatever arrives
+    // while the gate is told.
+    this.#expired = true
     // The gate counts it as alive until told; a failure here has the alarm
     // tried again, before anything is deleted.
     const id = this.#meta('id')
@@ -269,7 +272,6 @@ export class Box extends DurableObject<object> {
       await (this.env as Env).GATE.get(
         (this.env as Env).GATE.idFromName('gate'),
       ).gone(id)
-    this.#expired = true
     clearTimeout(this.#idle)
     // A wake or sleep in flight finishes first, so its kernel is stopped here.
     while (this.#busy) await this.#busy.catch(() => {})

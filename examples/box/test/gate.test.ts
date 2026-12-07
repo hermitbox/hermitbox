@@ -50,6 +50,22 @@ test('a machine past its maximum age no longer counts, told or not', async () =>
   expect((await g.admit('b', '2.2.2.2', 3 * DAY_MS)).ok).toBe(true)
 })
 
+test('a machine keeps the maximum age it was made with', async () => {
+  const ctx = { storage: { sql: memorySql() } }
+  const before = new Gate(ctx as never, { BOX_MAX_AGE_DAYS: '2' })
+  expect(await before.admit('a', '1.1.1.1', 0)).toEqual({
+    ok: true,
+    maxAt: 2 * DAY_MS,
+  })
+  // The setting lowered: the machine made before still counts until its own.
+  const after = new Gate(ctx as never, {
+    BOX_MAX_AGE_DAYS: '1',
+    BOX_LIVE_MACHINES: '1',
+  })
+  expect((await after.admit('b', '2.2.2.2', DAY_MS + 1)).ok).toBe(false)
+  expect((await after.admit('b', '2.2.2.2', 2 * DAY_MS)).ok).toBe(true)
+})
+
 test('a variable that is not a positive whole number keeps the default', async () => {
   const g = gate({ BOX_LIVE_MACHINES: 'many', BOX_ADDRESS_MACHINES: '0' })
   expect((await g.admit('a', '1.1.1.1', 0)).ok).toBe(true)

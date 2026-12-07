@@ -54,7 +54,7 @@ async function makeBox(request: Request, env: Env): Promise<Response> {
   const gate = env.GATE.get(env.GATE.idFromName('gate'))
   const admission = await gate.admit(id, address, now)
   if (!admission.ok) return json({ error: admission.reason }, 429)
-  const maxAt = now + bounds(env).maxAgeMs
+  const { maxAt } = admission
   const expiresAt = Math.min(now + limits.lifetimeMs, maxAt)
   const name = `box-${id.slice(0, 4)}`
   try {
