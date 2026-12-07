@@ -98,6 +98,18 @@ What is rough:
   answer worked; the other 2 were refused after 20 s, naming why, when the
   guest's sleep waited behind a command still running.
 
+- Sometimes the guest stops being run: it reports running, but a command never
+  gets its session and the object spends almost no CPU. Before each tool call
+  the agent asks the Linux for one `true`. One that gives no answer is stopped
+  unsaved and woken once more from its last sleep, with a line on the page,
+  and a second failure ends the answer. A command killed at its time limit on
+  a Linux that still answers goes back to the model as too long, not as a
+  stuck machine. Each model call has 60 s and each answer 180 s, and an
+  answer cut off when the isolate was reset is ended when the agent starts
+  again, so the page can send again. Measured on 20 fresh agents, each one
+  answer, a fork and one answer in the fork: first answers took 17 s at the
+  median and 39 s at the 90th percentile. 2 of 20 needed the retry (63 s and
+  103 s), 2 of the 40 answers never ended, and 3 of 20 forks were refused.
 - No JIT: Workers don't compile WebAssembly at run time, so guest programs
   run on unkernel's interpreter. A shell is quick; CPU-heavy programs are slow.
 - No network in the guest.
