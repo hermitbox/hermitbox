@@ -89,21 +89,44 @@ export async function prepareTemplate(box: Sandbox, options: TemplateOptions) {
     if (result.code !== 0) throw failed(result)
   }
 }
+/** The label on a template build's sandbox, valued with that build's own id. */
+export const BUILD_LABEL = 'hermitbox-template-build'
+
+/** Deletes whatever sandbox a failed build's create left, found by its label. */
+async function forgetBuild(http: Transport, labels: Record<string, string>) {
+  const query = new URLSearchParams({ labels: JSON.stringify(labels) })
+  const { sandboxes } = await http.request<{ sandboxes: { id: string }[] }>(
+    `/v1/sandboxes?${query}`,
+  )
+  for (const left of sandboxes)
+    await http.request(`/v1/sandboxes/${encodeURIComponent(left.id)}`, 'DELETE')
+}
+
 export async function buildTemplate(
   http: Transport,
   create: (options: SandboxOptions) => Promise<Sandbox>,
   options: TemplateOptions,
 ): Promise<Template> {
-  const box = await create({
-    image: options.from,
-    isolation: options.isolation,
-    units: options.units,
-    user: options.user,
-    require: options.require,
-    env: options.env,
-    sparePorts: options.sparePorts,
-    workdir: options.workdir,
-  })
+  // The build's sandbox carries a label of its own: a create the node refused leaves a failed
+  // record whose id never reached here, and the label finds it to delete.
+  const labels = { [BUILD_LABEL]: crypto.randomUUID() }
+  let box: Sandbox
+  try {
+    box = await create({
+      image: options.from,
+      isolation: options.isolation,
+      units: options.units,
+      user: options.user,
+      require: options.require,
+      env: options.env,
+      sparePorts: options.sparePorts,
+      workdir: options.workdir,
+      labels,
+    })
+  } catch (error) {
+    await forgetBuild(http, labels).catch(() => {})
+    throw error
+  }
   let registered = false
   try {
     await prepareTemplate(box, options)
