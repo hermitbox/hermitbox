@@ -331,6 +331,14 @@ export async function sandbox(args: string[]): Promise<unknown> {
     await copy(client, id, rest[0])
     return
   }
+  if (verb === 'terminal' && !id) {
+    // Without an ID, as `python`: a new sandbox, from the project's defaults.
+    // It is kept, and its ID printed first, so the terminal can be opened again.
+    const box = await client.sandbox()
+    console.error(newTerminalLine(box.id))
+    await terminal(box)
+    return
+  }
   if (!id) throw new Error(`Usage: hermitbox sandbox ${verb} <sandbox-id>`)
   if (verb === 'get') return client.sandbox(id, { wake: false })
   if (verb === 'mcp-url') {
@@ -501,4 +509,9 @@ function runFooter(code: number, ms: number) {
   process.stderr.write(
     `  ${paint(style, tone, `${mark} exit ${code}`)}${paint(style, 'muted', `  ${stepDuration(ms)}`)}\n`,
   )
+}
+
+/** What `sandbox terminal` with no ID says before it opens: the new sandbox and how to come back. */
+export function newTerminalLine(id: string) {
+  return `Made sandbox ${id}. Open its terminal again with: hermitbox sandbox terminal ${id}`
 }

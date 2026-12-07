@@ -268,7 +268,7 @@ hermitbox sandbox wait-port "$SANDBOX_ID" "$PROCESS_ID" 8000 --http
 Work in a sandbox interactively.
 
 ```txt
-hermitbox sandbox terminal <sandbox-id>
+hermitbox sandbox terminal [<sandbox-id>]
 hermitbox sandbox shell <sandbox-id> [--cwd <path>] [--command <command>]
 hermitbox sandbox ssh <sandbox-id> [<ssh-argument...>]
 hermitbox sandbox python [<sandbox-id>] [-c <code>] [--context <name>]
@@ -277,7 +277,7 @@ hermitbox sandbox browser <sandbox-id> [--engine chromium|lightpanda|kitesurf]
 
 | Verb | What it does |
 | --- | --- |
-| `terminal` | Open a full terminal in the sandbox |
+| `terminal` | Open a full terminal in the sandbox. Without an ID, make a sandbox from the project's defaults, print its ID, and open its terminal; the sandbox is kept. |
 | `shell` | Run lines in one shell that keeps its state between them. `--command` runs one line and exits. |
 | `ssh` | Connect with OpenSSH through a short-lived key, revoked on exit. Arguments after the ID go to `ssh`. |
 | `python` | Run Python in a live kernel. `-c` runs one snippet; without it you get a multiline prompt. `--context` names the kernel context. |
@@ -287,6 +287,7 @@ hermitbox sandbox browser <sandbox-id> [--engine chromium|lightpanda|kitesurf]
 template and deletes it on exit. See [code interpreters](../guides/code-interpreter.md).
 
 ```sh
+hermitbox sandbox terminal             # a new sandbox, kept: its ID is printed first
 hermitbox sandbox terminal "$SANDBOX_ID"
 ```
 
