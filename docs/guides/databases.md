@@ -62,11 +62,11 @@ anything is sent, and the API never sees the field.
   `DATABASE_URL=postgres://postgres:<password>@127.0.0.1:5432/postgres` holding it; and, if the spec
   has an egress allowlist, the Worker's host added to it. The bridge is one of the sandbox's
   `processes`, `postgres-bridge`, so its agent starts it on every boot: after a wake, a restart, a
-  move or a fork, the database answers again with nothing to run. A spec's own `entrypoint` starts
-  once the bridge listens, so one that connects at startup (to run migrations, say) finds the
-  database there; after 30 seconds without it, the entrypoint starts anyway and a line on stderr
-  says the bridge isn't listening. Once the sandbox is made, the CLI checks its image for `sh` and
-  for Bun or Node 22 (a global `WebSocket`), and that nothing in it already listens on
+  move or a fork, the database answers again with nothing to run. A spec's own `entrypoint` and its
+  other `processes` start once the bridge listens, so one that connects at startup (to run
+  migrations, say) finds the database there; after 30 seconds without it, each starts anyway and a
+  line on stderr says the bridge isn't listening. Once the sandbox is made, the CLI checks its image
+  for `sh` and for Bun or Node 22 (a global `WebSocket`), and that nothing in it already listens on
   127.0.0.1:5432, then writes the bridge into its storage and waits until the bridge itself holds
   the port. An image without them (a distroless one has no `sh`), an image with its own listener on
   5432, a spec with `network: none`, `start: false` or an egress deny rule matching the Worker's

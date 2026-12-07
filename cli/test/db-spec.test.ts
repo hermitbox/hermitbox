@@ -167,7 +167,7 @@ test('the bridge is a spec process: kept running on every boot, its file in the 
     findCloud,
   )
   expect(elsewhere.request.processes).toEqual([
-    { name: 'app', command: ['bun', 'app.ts'] },
+    { name: 'app', command: afterBridge(['bun', 'app.ts']) },
     bridgeProcess(BRIDGE_FILE, cloud.wire),
   ])
 })
@@ -391,6 +391,22 @@ test("a snapshot's or template's processes are named in the spec, never dropped 
       BRIDGE_PROCESS,
     ])
   }
+})
+
+test("a spec's own processes start once the bridge listens, and the bridge itself doesn't wait", async () => {
+  const resolved = await resolveSpec(
+    {
+      processes: [{ name: 'web', command: ['bun', 'serve.ts'] }],
+      postgres: onCloudflare,
+    },
+    find,
+    findCloud,
+  )
+  const [web, bridge] = resolved.request.processes ?? []
+  expect(web?.name).toBe('web')
+  expect(web?.command).toEqual(afterBridge(['bun', 'serve.ts']))
+  expect(bridge?.name).toBe(BRIDGE_PROCESS)
+  expect(bridge?.command.join(' ')).not.toContain('/proc/net/tcp')
 })
 
 test('the entrypoint waits for a listener on 127.0.0.1, and starts anyway once the wait ends', async () => {

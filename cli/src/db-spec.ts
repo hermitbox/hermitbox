@@ -180,8 +180,14 @@ export function cloudRequest(
       HERMITBOX_PG_PASSWORD: password,
       DATABASE_URL: sandboxDatabaseUrl(password),
     },
+    // The spec's own processes start with the bridge, on every boot; each waits for it as the
+    // entrypoint does.
     processes: [
-      ...(request.processes ?? []),
+      ...(request.processes ?? []).map((process) =>
+        process.command.length
+          ? { ...process, command: afterBridge(process.command) }
+          : process,
+      ),
       bridgeProcess(path, database.wire),
     ],
     ...(request.entrypoint?.length
@@ -196,13 +202,13 @@ export function cloudRequest(
 /** How long a spec's own entrypoint waits for the bridge before it starts anyway. */
 export const BRIDGE_WAIT_MS = 30 * SECOND_MS
 
-/** The spec's own entrypoint, started once the bridge listens: the agent starts the entrypoint
+/** The spec's own entrypoint or process, started once the bridge listens: the agent starts the entrypoint
  * before its processes, and the bridge only once its file is written after the sandbox is made, so
  * an entrypoint that connects at startup (migrations, say) would find nothing there and could take
  * the sandbox down with it. It waits on the kernel's own table of listening sockets in the
  * sandbox's network, the one place every tier shows whatever its working directory. The wait is
  * bounded: a bridge that never listens (its runtime gone from the image, a crash at start) leaves a
- * line on stderr, in the sandbox's logs, and the entrypoint starts and meets the failure itself. */
+ * line on stderr, in the sandbox's logs, and the command starts and meets the failure itself. */
 export function afterBridge(
   entrypoint: readonly string[],
   port = BRIDGE_PORT,
@@ -214,7 +220,7 @@ export function afterBridge(
   const seconds = BRIDGE_POLL_MS / SECOND_MS
   const late =
     `hermitbox: the database bridge is not listening on 127.0.0.1:${port} ` +
-    `after ${waitMs / SECOND_MS}s; starting the entrypoint anyway`
+    `after ${waitMs / SECOND_MS}s; starting anyway`
   return [
     'sh',
     '-c',
