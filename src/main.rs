@@ -517,6 +517,11 @@ async fn serve(path: &Path) -> anyhow::Result<()> {
         ports::bind_probe(publish),
     );
     manager.refresh_host_probe().await;
+    manager.refresh_spec_processes(false).await;
+    tokio::spawn({
+        let manager = manager.clone();
+        async move { manager.refresh_spec_processes(true).await }
+    });
     if let (Some(identity), Some(fleet)) = (&identity, &config.fleet) {
         manager.set_fleet(identity.node_id(), &fleet.url);
     }

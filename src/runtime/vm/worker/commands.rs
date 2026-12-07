@@ -20,6 +20,8 @@ use std::{collections::BTreeMap, sync::Arc, time::Duration};
 #[serde(tag = "operation", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Command {
     Capabilities,
+    /// The guest bootstrap's `processes` version; a worker that predates it refuses the command.
+    GuestProcessesVersion,
     Info,
     Limits,
     EnsureNetwork {
@@ -119,6 +121,9 @@ fn encode(value: impl Serialize) -> Result<Value, RuntimeError> {
 async fn execute(runtime: &dyn ContainerRuntime, command: Command) -> Result<Value, RuntimeError> {
     match command {
         Command::Capabilities => encode(Capabilities::of(runtime)?),
+        Command::GuestProcessesVersion => {
+            encode(runtime.guest_processes_version().await.unwrap_or(0))
+        }
         Command::Info => encode(runtime.info().await?),
         Command::Limits => encode(runtime.resource_limits().await?),
         Command::EnsureNetwork { name, labels } => {

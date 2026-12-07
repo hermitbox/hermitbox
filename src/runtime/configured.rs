@@ -600,7 +600,7 @@ listen = "127.0.0.1:0"
         announcing["processesVersion"] = hermitbox_agent::spec_processes::VERSION.into();
         for (metadata, taken) in [(current.clone(), false), (announcing.to_string(), true)] {
             fs::write(&metadata_path, metadata).unwrap();
-            manager.refresh_spec_processes().await;
+            manager.refresh_spec_processes(false).await;
             let features = manager.health().await.features;
             assert_eq!(
                 features

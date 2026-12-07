@@ -478,6 +478,17 @@ pub trait ContainerRuntime: Send + Sync + 'static {
     fn is_process(&self) -> bool {
         false
     }
+    /// The `processes` version of the agent inside this tier's guest bootstrap, where the tier
+    /// boots its own (a VM's bundle); `None` where the host's agent executable runs as the
+    /// sandbox's agent and answers for itself.
+    async fn guest_processes_version(&self) -> Option<u16> {
+        None
+    }
+    /// Whether this tier's sandboxes run an agent of their own (`guest_processes_version`)
+    /// rather than the host's agent executable.
+    fn boots_own_agent(&self) -> bool {
+        false
+    }
     async fn native_browser(&self, _binary: &std::path::Path) -> Result<(), RuntimeError> {
         Err(RuntimeError::Other(
             "Native process browser is unavailable on this backend".into(),

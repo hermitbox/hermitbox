@@ -166,6 +166,17 @@ impl ContainerRuntime for Frontend {
     fn supports_agent(&self) -> bool {
         self.capabilities.supports_agent
     }
+    fn boots_own_agent(&self) -> bool {
+        true
+    }
+    async fn guest_processes_version(&self) -> Option<u16> {
+        // A worker that predates the question has a guest that predates processes.
+        Some(
+            self.call(Command::GuestProcessesVersion, Duration::ZERO)
+                .await
+                .unwrap_or(0),
+        )
+    }
     fn supports_network_policy(&self) -> bool {
         self.capabilities.supports_network_policy
     }

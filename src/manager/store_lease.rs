@@ -75,7 +75,7 @@ impl Manager {
                             .host_probe
                             .lock()
                             .unwrap()
-                            .on(crate::protocol::PROCESSES_FEATURE),
+                            .on(&spec_processes_key(tier)),
                 ),
             ] {
                 if available {
@@ -238,22 +238,43 @@ impl Manager {
             );
         }
         *self.host_probe.lock().unwrap() = report;
-        self.refresh_spec_processes().await;
     }
 
-    /// Asks the trusted agent again whether it starts a spec's processes (`features`).
-    pub(crate) async fn refresh_spec_processes(&self) {
-        let capability = self.spec_processes_capability().await;
-        self.host_probe
-            .lock()
-            .unwrap()
-            .capabilities
-            .insert(crate::protocol::PROCESSES_FEATURE.into(), capability);
+    /// Asks each ready tier's agent whether it starts a spec's processes (`features`). With
+    /// `guests` false, the tiers whose sandboxes run the host's agent executable, a quick
+    /// question asked at startup; with `guests` true, the tiers that boot their own agent (a VM's
+    /// guest bootstrap), whose bundle may first have to be fetched, so that is asked beside
+    /// startup. Until a tier has answered, it announces no processes.
+    pub async fn refresh_spec_processes(&self, guests: bool) {
+        let host = self.spec_processes_capability().await;
+        let mut tiers = Vec::new();
+        for tier in self.runtime.tiers() {
+            let Some(isolation) = crate::protocol::Isolation::from_name(tier) else {
+                continue;
+            };
+            let Ok(runtime) = self.runtime_for(Some(isolation)) else {
+                continue;
+            };
+            if runtime.boots_own_agent() != guests || !self.runtime.tier_ready(tier) {
+                continue;
+            }
+            let capability = match runtime.guest_processes_version().await {
+                Some(version) if version < hermitbox_agent::spec_processes::VERSION => {
+                    crate::capability::Capability::new(
+                        crate::capability::State::Off,
+                        hermitbox_agent::spec_processes::UNSUPPORTED,
+                        "Update this host's VM bundle with hermitbox",
+                    )
+                }
+                _ => host.clone(),
+            };
+            tiers.push((spec_processes_key(tier), capability));
+        }
+        let mut probe = self.host_probe.lock().unwrap();
+        probe.capabilities.extend(tiers);
     }
 
-    /// Whether the trusted agent starts a spec's processes, asked of the executable itself: a
-    /// tier announces `processes` only where this is on, so placement never picks an agent that
-    /// would refuse them.
+    /// Whether the trusted agent executable starts a spec's processes, asked of it.
     async fn spec_processes_capability(&self) -> crate::capability::Capability {
         let binary = self
             .runtime
@@ -578,4 +599,9 @@ fn namespace_capability(
             "Install a release whose agent is protected",
         ),
     }
+}
+
+/// The host probe's record of whether `tier` starts a spec's processes.
+fn spec_processes_key(tier: &str) -> String {
+    format!("{}:{tier}", crate::protocol::PROCESSES_FEATURE)
 }
