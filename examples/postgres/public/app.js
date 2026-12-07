@@ -267,8 +267,7 @@ const INSTALL = 'curl -fsSL https://hbx.sh | sh'
 const GUIDE =
   'https://github.com/hermitbox/hermitbox/blob/main/docs/guides/databases.md'
 /** How to build this same database in your own Cloudflare account. */
-const SHOWCASE =
-  'https://github.com/hermitbox/hermitbox/blob/main/docs/showcases/get-your-own-postgres.md'
+const SHOWCASE = 'https://docs.hermitbox.dev/showcases/get-your-own-postgres/'
 /** The copy-prompt: what a visitor pastes to their coding agent. */
 const AGENT_PROMPT = [
   'Give this project a development Postgres database with Hermitbox.',
