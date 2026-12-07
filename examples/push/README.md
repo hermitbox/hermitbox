@@ -5,7 +5,7 @@ A Git remote that answers each push with a link to your app running in a Hermitb
 
 Live at [push.hermitbox.dev](https://push.hermitbox.dev). How it works, and how to build it in your
 own Cloudflare account, is the showcase
-[Get a preview from git push](../../docs/showcases/get-a-preview-from-git-push.md).
+[Get a preview from git push](https://docs.hermitbox.dev/showcases/get-a-preview-from-git-push/).
 
 Push a repository to `https://push.hermitbox.dev/<name>` and the push prints a link to the app
 running in a Hermitbox sandbox. The next push forks the last preview and gets its own link. A
