@@ -13,13 +13,23 @@ Each showcase is something you get with one click on a live demo, and a page tha
 nothing in your own account. Each names who needs it and why, then gives the real code, the limits
 and what it costs to run.
 
-| Showcase | What you get | Live demo |
-| --- | --- | --- |
-| [Get your own AI agent with a Linux on Cloudflare](get-your-own-agent.md) | An AI agent per user, with a Linux machine of its own that sleeps between turns and keeps its files and processes | [agent demo](https://agent.hermitbox.dev) |
-| [Get your own MCP URL with a Linux behind it](get-your-own-mcp-url.md) | An MCP URL per user, backed by a Linux machine their own agent drives, that sleeps when unused | [MCP demo](https://mcp.hermitbox.dev) |
-| [Get your own Linux on Cloudflare](get-your-own-linux.md) | A Linux machine in a Durable Object, made for one visitor, that sleeps into its own database and wakes on the next key | [box.hermitbox.dev](https://box.hermitbox.dev) |
-| [Get your own browser on Cloudflare](get-your-own-browser.md) | A web browser in a Durable Object, made for one visitor, that loads pages in an engine running in Workers and keeps their screenshots | [browser.hermitbox.dev](https://browser.hermitbox.dev) |
-| [Get your own Postgres on Cloudflare](get-your-own-postgres.md) | A Postgres database in a Durable Object, made for one visitor, asleep when idle and reachable from your own machine | [postgres.hermitbox.dev](https://postgres.hermitbox.dev) |
+The code of each is an example the CLI writes for you, as a project of its own, with the commands
+that run it:
+
+```sh
+hermitbox examples          # every example, with what it gives you
+hermitbox example box       # the Linux showcase's code, in ./box
+```
+
+| Showcase | What you get | Live demo | Code |
+| --- | --- | --- | --- |
+| [Get your own AI app builder](get-your-own-app-builder.md) | A page where someone says what app they want and an agent builds it in a sandbox with a live preview, a snapshot per request and its own Postgres, on your own server | [build.hermitbox.dev](https://build.hermitbox.dev) | `hermitbox example app-builder` |
+| [Get your own AI agent with a Linux on Cloudflare](get-your-own-agent.md) | An AI agent per user, with a Linux machine of its own that sleeps between turns and keeps its files and processes | [agent demo](https://agent.hermitbox.dev) | `hermitbox example agent` |
+| [Get your own MCP URL with a Linux behind it](get-your-own-mcp-url.md) | An MCP URL per user, backed by a Linux machine their own agent drives, that sleeps when unused | [MCP demo](https://mcp.hermitbox.dev) | `hermitbox example mcp` |
+| [Get your own Linux on Cloudflare](get-your-own-linux.md) | A Linux machine in a Durable Object, made for one visitor, that sleeps into its own database and wakes on the next key | [box.hermitbox.dev](https://box.hermitbox.dev) | `hermitbox example box` |
+| [Get your own browser on Cloudflare](get-your-own-browser.md) | A web browser in a Durable Object, made for one visitor, that loads pages in an engine running in Workers and keeps their screenshots | [browser.hermitbox.dev](https://browser.hermitbox.dev) | `hermitbox example browser` |
+| [Get your own sandbox on a real server](get-your-own-sandbox.md) | A real Hermitbox sandbox per visitor on a server you run, with a terminal in the browser, no internet and a fifteen-minute life | [play.hermitbox.dev](https://play.hermitbox.dev) | `hermitbox example play` |
+| [Get your own Postgres on Cloudflare](get-your-own-postgres.md) | A Postgres database in a Durable Object, made for one visitor, asleep when idle and reachable from your own machine | [postgres.hermitbox.dev](https://postgres.hermitbox.dev) | `hermitbox example postgres` |
 
 The demos run on Cloudflare: each visitor's machine is a Durable Object, one small server with its
 own database, and the Linux inside it is a WebAssembly kernel. On a Linux machine you own, a

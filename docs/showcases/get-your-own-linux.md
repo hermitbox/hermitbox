@@ -10,6 +10,9 @@ agent: >-
 
 # Get your own Linux on Cloudflare
 
+The quickest way to get the code is the CLI: `hermitbox example box` writes it into `./box`, a
+project of its own, and prints the commands that run it.
+
 Try it: [box.hermitbox.dev](https://box.hermitbox.dev). Click **get my Linux**, type a command,
 close the tab, come back: the machine is still yours, asleep where you left it.
 
@@ -49,12 +52,23 @@ with SQLite).
 1. Get the code and try it locally:
 
    ```sh
-   git clone https://github.com/hermitbox/hermitbox
-   cd hermitbox/examples/box
+   hermitbox example box
+   cd box
    bun install
    cp .dev.vars.example .dev.vars   # Turnstile's test keys, which always pass
    bunx wrangler dev                # http://localhost:8787
    ```
+
+   `hermitbox example` comes with Hermitbox. On a Linux machine without it, install it first:
+
+   ```sh
+   curl -fsSL https://hbx.sh | sh
+   export PATH="$HOME/.local/bin:$PATH"
+   hermitbox example box
+   ```
+
+   Elsewhere, `git clone https://github.com/hermitbox/hermitbox` and work in
+   `hermitbox/examples/box`.
 
 2. In `wrangler.toml`, put your own hostname in `routes` in place of `box.hermitbox.dev`, or set
    `workers_dev = true` and remove `routes` to use your `workers.dev` address.

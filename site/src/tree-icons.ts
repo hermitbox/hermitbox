@@ -135,6 +135,7 @@ export const pageIcons: Record<string, TreeIcon> = {
   'showcases/get-your-own-linux': 'terminal',
   'showcases/get-your-own-agent': 'agent',
   'showcases/get-your-own-mcp-url': 'plug',
+  'showcases/get-your-own-sandbox': 'box',
   'showcases/get-your-own-browser': 'browser',
   'showcases/get-your-own-postgres': 'cloud',
   'guides/docker-clients': 'container',

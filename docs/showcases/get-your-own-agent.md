@@ -10,6 +10,9 @@ agent: >-
 
 # Get your own AI agent with a Linux on Cloudflare
 
+The quickest way to get the code is the CLI: `hermitbox example agent` writes it into `./agent`, a
+project of its own, and prints the commands that run it.
+
 Try it: [the agent demo](https://agent.hermitbox.dev). Click **get my agent**,
 ask it to write a file and start something in the background, wait a few seconds, then ask again:
 its Linux slept in between and came back with the file and the process.
@@ -51,12 +54,23 @@ with SQLite, and Workers AI).
 1. Get the code and try it locally (Workers AI runs on your account even in `wrangler dev`):
 
    ```sh
-   git clone https://github.com/hermitbox/hermitbox
-   cd hermitbox/examples/agent
+   hermitbox example agent
+   cd agent
    bun install
    cp .dev.vars.example .dev.vars   # Turnstile's test keys, which always pass
    bunx wrangler dev                # http://localhost:8787
    ```
+
+   `hermitbox example` comes with Hermitbox. On a Linux machine without it, install it first:
+
+   ```sh
+   curl -fsSL https://hbx.sh | sh
+   export PATH="$HOME/.local/bin:$PATH"
+   hermitbox example agent
+   ```
+
+   Elsewhere, `git clone https://github.com/hermitbox/hermitbox` and work in
+   `hermitbox/examples/agent`.
 
 2. In `wrangler.toml`, put your own hostname in `routes` in place of `agent.hermitbox.dev`, or set
    `workers_dev = true` and remove `routes` to use your `workers.dev` address.
@@ -81,7 +95,7 @@ secrets, with small defaults without them:
 
 | Limit | Value |
 | --- | --- |
-| The agent's Linux | 64 MiB of memory, 128 MiB of disk, one CPU, no network |
+| The agent's Linux | 48 MiB of memory, 128 MiB of disk, one CPU, no network |
 | An agent | 20 messages of at most 8 model calls each; deleted a day after its last use, and at its maximum age (`AGENT_MAX_AGE_DAYS`) however often it is used |
 | Alive at once | At most `AGENT_LIVE_AGENTS` agents, and `AGENT_ADDRESS_AGENTS` from one address, forks included |
 | The whole demo | A Turnstile check, caps on agents an hour and per address, and a daily budget of model calls and tokens |

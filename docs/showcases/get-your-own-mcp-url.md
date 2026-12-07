@@ -10,6 +10,9 @@ agent: >-
 
 # Get your own MCP URL with a Linux behind it on Cloudflare
 
+The quickest way to get the code is the CLI: `hermitbox example mcp` writes it into `./mcp`, a
+project of its own, and prints the commands that run it.
+
 Try it: [the MCP demo](https://mcp.hermitbox.dev). Click **get my MCP URL**,
 add it to Claude Code, Cursor or VS Code, and ask your agent to run something there.
 
@@ -49,12 +52,23 @@ with SQLite, and KV for the OAuth URL).
 1. Get the code and try it locally:
 
    ```sh
-   git clone https://github.com/hermitbox/hermitbox
-   cd hermitbox/examples/mcp
+   hermitbox example mcp
+   cd mcp
    bun install
    cp .dev.vars.example .dev.vars   # Turnstile's test keys, and the local URL
    bunx wrangler dev                # http://localhost:8787
    ```
+
+   `hermitbox example` comes with Hermitbox. On a Linux machine without it, install it first:
+
+   ```sh
+   curl -fsSL https://hbx.sh | sh
+   export PATH="$HOME/.local/bin:$PATH"
+   hermitbox example mcp
+   ```
+
+   Elsewhere, `git clone https://github.com/hermitbox/hermitbox` and work in
+   `hermitbox/examples/mcp`.
 
 2. Make a KV namespace for the OAuth URL's grants and put its id in `wrangler.toml`:
 

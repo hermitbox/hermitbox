@@ -6,7 +6,7 @@
  * close), and how main pushes and proofs narrow suites.
  */
 import { expect, test } from 'bun:test'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -489,4 +489,16 @@ test('codeql queues main pushes without cancelling active runs, preserves re-run
   expect(codeql.jobs.changes).toBeUndefined()
   expect(codeql.jobs.analyze?.concurrency).toBeUndefined()
   expect(codeql.jobs.analyze?.permissions?.actions).not.toBe('write')
+})
+
+test('no workflow expression picks a falsy literal with && and ||', () => {
+  // In GitHub's expressions 0, '' and false are falsy, so `cond && 0 || 1` is always 1. Quote the
+  // number (`'0'`) or reorder the condition.
+  const dir = join(import.meta.dir, '..', '.github', 'workflows')
+  const falsy = /&&\s*(0|''|false)\s*\|\|/
+  for (const file of readdirSync(dir).filter((name) => name.endsWith('.yml'))) {
+    const lines = readFileSync(join(dir, file), 'utf8').split('\n')
+    const found = lines.flatMap((line, i) => (falsy.test(line) ? [`${file}:${i + 1}: ${line.trim()}`] : []))
+    expect(found).toEqual([])
+  }
 })

@@ -16,7 +16,15 @@ import pins from '../vendor.json' with { type: 'json' }
 
 const root = join(import.meta.dir, '..')
 const out = join(root, 'public', 'vendor')
-const designSystem = join(root, '..', '..', 'site', 'public', 'design-system')
+// The site's design system: its tokens and fonts, their licence and the icon.
+const designSystem = new URL(
+  '../../../site/public/design-system/',
+  import.meta.url,
+).pathname
+const licence = new URL('../../../site/public/OFL-1.1.txt', import.meta.url)
+  .pathname
+const icon = new URL('../../../site/public/favicon.svg', import.meta.url)
+  .pathname
 
 /** Downloads `url` and refuses it unless its digest is `expected`. */
 async function fetchChecked(
@@ -86,8 +94,8 @@ cpSync(join(fit, 'lib', 'addon-fit.mjs'), join(out, 'xterm', 'addon-fit.mjs'))
 
 mkdirSync(join(out, 'ds'))
 cpSync(join(designSystem, 'tokens.css'), join(out, 'ds', 'tokens.css'))
-cpSync(join(designSystem, '..', 'OFL-1.1.txt'), join(out, 'ds', 'OFL-1.1.txt'))
-cpSync(join(designSystem, '..', 'favicon.svg'), join(out, 'ds', 'favicon.svg'))
+cpSync(licence, join(out, 'ds', 'OFL-1.1.txt'))
+cpSync(icon, join(out, 'ds', 'favicon.svg'))
 cpSync(join(designSystem, 'fonts'), join(out, 'ds', 'fonts'), {
   recursive: true,
 })

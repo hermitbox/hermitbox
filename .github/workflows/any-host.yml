@@ -743,7 +743,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: ${{ needs.vm-artifacts.result == 'skipped' && 0 || 1 }}
+          fetch-depth: ${{ needs.vm-artifacts.result == 'skipped' && '0' || '1' }}
       - name: Package booted acceptance inputs
         id: booted_inputs
         run: |
@@ -1221,7 +1221,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: ${{ needs.bundle.outputs.vm-from-cache == 'true' && 0 || 1 }}
+          fetch-depth: ${{ needs.bundle.outputs.vm-from-cache == 'true' && '0' || '1' }}
       - *release_native_disk_and_fetch_parts
       - *reconstruct_native_transport
       - *fetch_process_runtime_artifact
@@ -1677,7 +1677,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: ${{ needs.bundle.outputs.vm-from-cache == 'true' && 0 || 1 }}
+          fetch-depth: ${{ needs.bundle.outputs.vm-from-cache == 'true' && '0' || '1' }}
       - name: Fetch every producing-job archive part
         env:
           GH_TOKEN: ${{ github.token }}

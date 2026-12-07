@@ -14,6 +14,7 @@ import io
 import json
 import os
 from pathlib import Path
+import re
 import tempfile
 import threading
 import unittest
@@ -155,11 +156,31 @@ class AcquireTests(unittest.TestCase):
         self.assertEqual(self.clock.waits, [])
 
     def mirror(self):
-        """Make the loopback server's /debian/ an archive whose mirror is its /mirror/debian/."""
+        """Make the loopback server's /debian/ an archive whose mirror is its /mirror/debian/.
+
+        Its snapshot is /snapshot/debian/.
+        """
         table = patch.object(archive_inputs, 'MIRRORS', [
-            dict(prefix=self.base + '/debian/', mirrors=[self.base + '/mirror/debian/'])])
+            dict(prefix=self.base + '/debian/', snapshot=self.base + '/snapshot/debian/',
+                 mirrors=[self.base + '/mirror/debian/'])])
         table.start()
         self.addCleanup(table.stop)
+
+    def test_a_snapshot_outage_falls_back_to_the_current_archive_and_its_mirrors(self):
+        self.mirror()
+        pinned = '/snapshot/debian/20261102T213348Z/pool/input.deb'
+        self.server.script[pinned] = [HTTPStatus.SERVICE_UNAVAILABLE]
+        self.server.script['/debian/pool/input.deb'] = [HTTPStatus.NOT_FOUND]
+        self.server.script['/mirror/debian/pool/input.deb'] = [PAYLOAD]
+        self.assertEqual(self.acquire(self.item(pinned)).read_bytes(), PAYLOAD)
+        self.assertEqual(self.server.requests, [pinned, '/debian/pool/input.deb', '/mirror/debian/pool/input.deb'])
+
+    def test_a_snapshot_that_lost_the_file_fails_at_once(self):
+        self.mirror()
+        pinned = '/snapshot/debian/20261102T213348Z/pool/input.deb'
+        with self.assertRaises(urllib.error.HTTPError):
+            self.acquire(self.item(pinned))
+        self.assertEqual(self.server.requests, [pinned])
 
     def test_an_archive_outage_falls_back_to_its_mirror(self):
         self.mirror()
@@ -318,13 +339,17 @@ class MirrorTable(unittest.TestCase):
         self.assertTrue(mirrored)
         for url in mirrored:
             origin = urllib.parse.urlsplit(url)
+            kept = origin.path
+            if origin.hostname == 'snapshot.debian.org':
+                # /archive/<archive>/<time>/<path> is <path> in Debian's own /<archive>/.
+                kept = re.sub(r'^/archive/([^/]+)/[0-9]{8}T[0-9]{6}Z/', r'/\1/', kept)
             for address in archive_inputs.addresses(url)[1:]:
                 self.assertTrue(address.startswith('https://'), address)
                 path = urllib.parse.urlsplit(address).path
                 if origin.hostname == 'download.savannah.gnu.org':
                     self.assertTrue(path.endswith(origin.path.removeprefix('/releases')), address)
                 else:
-                    self.assertEqual(path, origin.path, url)
+                    self.assertEqual(path, kept, url)
 
     def test_only_an_archive_s_own_prefix_is_rewritten(self):
         for archive in archive_inputs.MIRRORS:
@@ -335,6 +360,12 @@ class MirrorTable(unittest.TestCase):
                 self.assertEqual(archive_inputs.addresses(url), [url])
             self.assertEqual(len(archive_inputs.addresses(archive['prefix'] + 'pool/input.deb')),
                              1 + len(archive['mirrors']))
+            if snapshot := archive.get('snapshot'):
+                timeless = snapshot + 'pool/input.deb'
+                self.assertEqual(archive_inputs.addresses(timeless), [timeless])
+                pinned = snapshot + '20261102T213348Z/pool/input.deb'
+                self.assertEqual(archive_inputs.addresses(pinned),
+                                 [pinned, *archive_inputs.addresses(archive['prefix'] + 'pool/input.deb')])
 
 
 if __name__ == '__main__':

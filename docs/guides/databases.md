@@ -14,7 +14,7 @@ one prints a `DATABASE_URL` your code and tools already understand:
 
 ```sh
 hermitbox db create dev
-# DATABASE_URL=postgres://postgres@127.0.0.1:54320/postgres
+# DATABASE_URL=postgres://postgres:<password>@127.0.0.1:54320/postgres
 ```
 
 **A development database: one backend, 128 MB.** Read that before you rely on one:
@@ -26,14 +26,16 @@ hermitbox db create dev
 - **128 MB.** That is a database's memory on Cloudflare, the backend Hermitbox uses once a
   Cloudflare account is linked. On your machine an awake database takes about 300 MB and a
   sleeping one none.
-- **For development.** It is PGlite, Postgres 17.5 compiled to WebAssembly, with no replication,
-  no TLS and no password: only your machine reaches it, on 127.0.0.1.
+- **For development.** It is PGlite, Postgres 17.5 compiled to WebAssembly, with no replication
+  and no TLS. It listens on 127.0.0.1 only, and every database has a password of its own, in its
+  `DATABASE_URL`, because other accounts on your machine reach 127.0.0.1 too. A client proves it
+  with SCRAM-SHA-256, so the password never crosses the socket.
 
 ## Fork one per branch
 
 ```sh
 hermitbox db fork dev pr-42
-# DATABASE_URL=postgres://postgres@127.0.0.1:54321/postgres
+# DATABASE_URL=postgres://postgres:<password>@127.0.0.1:54321/postgres
 ```
 
 A fork is a full copy that goes its own way: what you write to `pr-42` never reaches `dev`. A
@@ -97,11 +99,12 @@ printed:
 hermitbox db link cloudflare --account <account id> < token.txt
 hermitbox db create dev --on cloudflare
 hermitbox db bridge dev
-# DATABASE_URL=postgres://postgres@127.0.0.1:41234/postgres
+# DATABASE_URL=postgres://postgres:<password>@127.0.0.1:41234/postgres
 ```
 
-`bridge` serves the database on 127.0.0.1 for as long as it runs; any Postgres client connects
-there. `ls`, `url`, `fork`, `sleep` and `rm` take `--on cloudflare` too, and `hermitbox mcp` gives
+`bridge` serves the database on 127.0.0.1 for as long as it runs, and asks every client for a
+password made from the database's own token, so it is the same each time you start the bridge;
+any Postgres client connects with the `DATABASE_URL` it prints. `ls`, `url`, `fork`, `sleep` and `rm` take `--on cloudflare` too, and `hermitbox mcp` gives
 an agent the same verbs as tools (`cloud_database_list`, `_create`, `_fork`, `_sleep`, `_delete`).
 These tools are on `hermitbox mcp`'s stdio transport only, where the agent runs as you; its HTTP
 transport, which anyone with the project key reaches, has the project's tools alone. Linking takes

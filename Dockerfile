@@ -77,8 +77,13 @@ RUN bun install --frozen-lockfile
 COPY control control
 COPY edge edge
 COPY cli cli
-# The CLI's brand reads the design system's terminal colours and logo (cli/src/brand.ts).
-COPY site/public/design-system/tokens.css site/public/design-system/tokens.css
+# The CLI's brand reads the design system's terminal colours and logo (cli/src/brand.ts), and
+# `hermitbox example` packs the examples with what they take from elsewhere (cli/src/example-pack.ts;
+# cli/test/example.test.ts holds this stage to every file the pack reads).
+COPY site/public/design-system site/public/design-system
+COPY site/public/OFL-1.1.txt site/public/favicon.svg site/public/
+COPY infra/cache/limits.json infra/cache/limits.json
+COPY examples examples
 COPY site/src/agent.ts site/src/agent.ts
 COPY sdk/typescript sdk/typescript
 COPY integrations integrations
