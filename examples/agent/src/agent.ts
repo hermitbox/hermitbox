@@ -170,7 +170,10 @@ export class LinuxAgent extends Agent<AgentEnv> {
       )
     if (text.length > limits.promptChars)
       return fail(`Keep a message under ${limits.promptChars} characters.`)
-    if (this.#turning || this.#forking)
+    // A fork sends no `done`, so its refusal is final; an answer ends in one.
+    if (this.#forking)
+      return fail('The agent is being forked. Send it again in a moment.')
+    if (this.#turning)
       return connection.send(
         JSON.stringify({
           t: 'error',

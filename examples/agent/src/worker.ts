@@ -98,8 +98,18 @@ async function makeFork(
   const now = Date.now()
   const admission = await gate(env).admit(id, address, now)
   if (!admission.ok) return json({ error: admission.reason }, 429)
-  const forked = await forkAgent(env, from, id, now)
-  if (!forked.ok) return json({ error: forked.error }, forked.status)
+  // A fork that made no agent doesn't count against the caps.
+  let forked: Awaited<ReturnType<typeof forkAgent>>
+  try {
+    forked = await forkAgent(env, from, id, now)
+  } catch (error) {
+    await gate(env).release(id)
+    throw error
+  }
+  if (!forked.ok) {
+    await gate(env).release(id)
+    return json({ error: forked.error }, forked.status)
+  }
   return json({ id: forked.id, name: forked.name })
 }
 
