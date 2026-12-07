@@ -641,6 +641,10 @@ async function typeIn(text) {
 // ---- boot --------------------------------------------------------------------
 
 async function boot() {
+  // Listening before the first request, so a click while it loads still counts.
+  const clicked = new Promise((click) =>
+    $('go').addEventListener('click', click, { once: true }),
+  )
   try {
     const config = await call('/api/config')
     state.config = config
@@ -662,9 +666,7 @@ async function boot() {
     limitLine(config)
     setState('ready')
     event('one click builds your app')
-    await new Promise((clicked) =>
-      $('go').addEventListener('click', clicked, { once: true }),
-    )
+    await clicked
     $('go').disabled = true
     enter()
     await waits
