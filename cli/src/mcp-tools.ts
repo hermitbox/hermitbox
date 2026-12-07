@@ -55,7 +55,15 @@ async function read(client: Hermitbox, sandbox: string, file: string) {
     )
   return result.text
 }
-export function mcpServer(client: Hermitbox) {
+/**
+ * `localUser`: the server runs as the CLI user's own process (stdio), so it may also use what
+ * that user alone holds, the linked Cloudflare account's databases. A server any key holder can
+ * reach (HTTP) gets only the project's tools, through the public API's own authority.
+ */
+export function mcpServer(
+  client: Hermitbox,
+  options: { localUser?: boolean } = {},
+) {
   const server = new Server(
     { name: 'hermitbox', version: HERMITBOX_VERSION },
     { capabilities: { tools: {}, resources: {} } },
@@ -284,63 +292,65 @@ export function mcpServer(client: Hermitbox) {
       ),
   )
   // Databases in the user's own Cloudflare account, through the link `hermitbox db link
-  // cloudflare` made. Linking takes a Cloudflare token, so it stays a command a person runs:
-  // no tool takes one.
-  const database = z
-    .string()
-    .regex(/^[a-z][a-z0-9-]{0,62}$/)
-    .describe(
-      'A database name: a lowercase letter, then letters, digits or dashes',
+  // cloudflare` made: the user's own authority, so only on a server that runs as that user.
+  // Linking takes a Cloudflare token, so it stays a command a person runs: no tool takes one.
+  if (options.localUser) {
+    const database = z
+      .string()
+      .regex(/^[a-z][a-z0-9-]{0,62}$/)
+      .describe(
+        'A database name: a lowercase letter, then letters, digits or dashes',
+      )
+    const cloud = async (verb: string, args: string[]) =>
+      (await (await import('./db-cloud-verbs.ts')).cloudVerb(verb, args)) ?? {
+        done: true,
+      }
+    registerTool(
+      'cloud_database_list',
+      {
+        description:
+          'List the Postgres databases in the linked Cloudflare account (hermitbox db link cloudflare)',
+        inputSchema: {},
+      },
+      () => answer(() => cloud('ls', [])),
     )
-  const cloud = async (verb: string, args: string[]) =>
-    (await (await import('./db-cloud-verbs.ts')).cloudVerb(verb, args)) ?? {
-      done: true,
-    }
-  registerTool(
-    'cloud_database_list',
-    {
-      description:
-        'List the Postgres databases in the linked Cloudflare account (hermitbox db link cloudflare)',
-      inputSchema: {},
-    },
-    () => answer(() => cloud('ls', [])),
-  )
-  registerTool(
-    'cloud_database_create',
-    {
-      description:
-        'Make an empty development Postgres database (one backend, 128 MB) in the linked Cloudflare account; `hermitbox db bridge <name>` serves it on 127.0.0.1',
-      inputSchema: { name: database },
-    },
-    ({ name }) => answer(() => cloud('create', [name])),
-  )
-  registerTool(
-    'cloud_database_fork',
-    {
-      description:
-        'Copy a database in the linked Cloudflare account into a new one',
-      inputSchema: { from: database, to: database },
-    },
-    ({ from, to }) => answer(() => cloud('fork', [from, to])),
-  )
-  registerTool(
-    'cloud_database_sleep',
-    {
-      description:
-        "Close a Cloudflare database's connections and free its memory; the next connection wakes it",
-      inputSchema: { name: database },
-    },
-    ({ name }) => answer(() => cloud('sleep', [name])),
-  )
-  registerTool(
-    'cloud_database_delete',
-    {
-      description:
-        'Permanently delete a database and its data from the linked Cloudflare account',
-      inputSchema: { name: database },
-    },
-    ({ name }) => answer(() => cloud('rm', [name])),
-  )
+    registerTool(
+      'cloud_database_create',
+      {
+        description:
+          'Make an empty development Postgres database (one backend, 128 MB) in the linked Cloudflare account; `hermitbox db bridge <name>` serves it on 127.0.0.1',
+        inputSchema: { name: database },
+      },
+      ({ name }) => answer(() => cloud('create', [name])),
+    )
+    registerTool(
+      'cloud_database_fork',
+      {
+        description:
+          'Copy a database in the linked Cloudflare account into a new one',
+        inputSchema: { from: database, to: database },
+      },
+      ({ from, to }) => answer(() => cloud('fork', [from, to])),
+    )
+    registerTool(
+      'cloud_database_sleep',
+      {
+        description:
+          "Close a Cloudflare database's connections and free its memory; the next connection wakes it",
+        inputSchema: { name: database },
+      },
+      ({ name }) => answer(() => cloud('sleep', [name])),
+    )
+    registerTool(
+      'cloud_database_delete',
+      {
+        description:
+          'Permanently delete a database and its data from the linked Cloudflare account',
+        inputSchema: { name: database },
+      },
+      ({ name }) => answer(() => cloud('rm', [name])),
+    )
+  }
   registerTool(
     'project_usage',
     { description: 'Read this project’s usage and limits', inputSchema: {} },

@@ -75,7 +75,13 @@ test('reference MCP clients use CLI HTTP and stdio with project authority', asyn
         expect(browser?.inputSchema.properties?.engine).toMatchObject({
           enum: ['chromium', 'lightpanda', 'kitesurf'],
         })
-        expect(tools.tools).toHaveLength(22)
+        // stdio runs as the CLI user, so it also has the five cloud database tools; HTTP, which
+        // any holder of the project key reaches, does not.
+        const local = transport instanceof StdioClientTransport
+        expect(tools.tools).toHaveLength(local ? 22 : 17)
+        expect(
+          tools.tools.some((tool) => tool.name.startsWith('cloud_database_')),
+        ).toBe(local)
         const created = await client.callTool({
           name: 'sandbox_create',
           arguments: { image: 'alpine:3.22' },
@@ -147,6 +153,7 @@ test('cloud database tools refuse with the link command when no account is linke
   const [near, far] = InMemoryTransport.createLinkedPair()
   const server = mcpServer(
     new Hermitbox({ url: 'http://127.0.0.1:1', key: 'k' }),
+    { localUser: true },
   )
   const client = new Client({ name: 'test', version: '1.0.0' })
   try {
@@ -179,5 +186,24 @@ test('cloud database tools refuse with the link command when no account is linke
     process.env.XDG_CONFIG_HOME = before
     if (before === undefined) delete process.env.XDG_CONFIG_HOME
     rmSync(config, { recursive: true, force: true })
+  }
+})
+
+test("a server that is not the local user's has no cloud database tools", async () => {
+  const [near, far] = InMemoryTransport.createLinkedPair()
+  const server = mcpServer(
+    new Hermitbox({ url: 'http://127.0.0.1:1', key: 'k' }),
+  )
+  const client = new Client({ name: 'test', version: '1.0.0' })
+  try {
+    await server.connect(far)
+    await client.connect(near)
+    const names = (await client.listTools()).tools.map((tool) => tool.name)
+    expect(names).toContain('project_usage')
+    expect(names.filter((name) => name.startsWith('cloud_database_'))).toEqual(
+      [],
+    )
+  } finally {
+    await client.close()
   }
 })

@@ -75,7 +75,9 @@ hermitbox db bridge dev
 `bridge` serves the database on 127.0.0.1 for as long as it runs; any Postgres client connects
 there. `ls`, `url`, `fork`, `sleep` and `rm` take `--on cloudflare` too, and `hermitbox mcp` gives
 an agent the same verbs as tools (`cloud_database_list`, `_create`, `_fork`, `_sleep`, `_delete`).
-Linking takes a token, so it stays a command a person runs; no tool takes one.
+These tools are on `hermitbox mcp`'s stdio transport only, where the agent runs as you; its HTTP
+transport, which anyone with the project key reaches, has the project's tools alone. Linking takes
+a token, so it stays a command a person runs; no tool takes one.
 
 - **A token without the permission** is refused, naming the permission and the step that needed
   it. So is an account whose plan takes Workers smaller than this one (it needs Workers Paid),
