@@ -8,8 +8,7 @@
 <meta name="theme-color" content="#0a0a0a">
 <link rel="stylesheet" href="/console.css">
 <style>
-  body { grid-template-rows: auto 1fr auto; }
-  .what { padding: 6px 10px; color: var(--dim); border-bottom: 1px solid var(--line); }
+  body { grid-template-rows: 1fr auto; }
   .screen { overflow-y: auto; padding: 16px; }
   .screen > * { max-width: 88ch; }
   p { margin: 0 0 1em; }
@@ -23,16 +22,54 @@
   button.go:disabled { border-color: var(--line); color: var(--dim); cursor: default; }
   [hidden] { display: none !important; }
   #ts { position: fixed; right: 10px; bottom: 32px; }
+  .status button { all: unset; cursor: pointer; padding: 0 10px; color: var(--dim); margin: 0; border: 0; }
+  .status button:hover, .status a:hover { color: var(--hi); }
+  /* The first screen, laid out as every demo's (two doors, then the Hermitbox line). */
+  .door { min-height: 100%; display: grid; place-content: center; padding: 8px 0; }
+  .screen > .door { max-width: none; }
+  .door > * { max-width: 62ch; margin: 0; }
+  .door > .cli { max-width: 72ch; }
+  .one { color: var(--hi); font-size: 28px; line-height: 1.2; letter-spacing: -0.01em; font-weight: 400; }
+  .two { color: var(--dim); margin-top: 10px; font-size: 14px; }
+  .door .go { margin: 28px 0 0; padding: 9px 22px; font-size: 14px; justify-self: start; }
+  .door .go:not(:disabled):hover, .door .go:focus-visible { background: var(--ok); color: #000; }
+  .door .err { margin-top: 12px; }
+  .or { color: var(--dim); margin-top: 30px; }
+  .cli { margin-top: 8px; border: 1px solid var(--line); padding: 10px 12px; display: grid; grid-template-columns: 1fr auto; gap: 2px 16px; }
+  .cli code { color: var(--fg); white-space: pre; overflow-x: auto; }
+  .cli code::before { content: '$ '; color: var(--dim); }
+  .cli button { all: unset; cursor: pointer; color: var(--dim); grid-row: 1 / span 3; grid-column: 2; align-self: start; }
+  .cli button:hover { color: var(--hi); }
+  .is { margin-top: 30px; color: var(--fg); }
+  .is b { color: var(--hi); font-weight: 400; }
+  .small { margin-top: 18px; color: var(--dim); font-size: 12px; }
+  .small a { color: var(--dim); }
+  #how { padding-top: 24px; }
+  @media (max-width: 640px) {
+    /* The status line keeps the mark, the name and its links. */
+    #s-fill { display: none; }
+    .one { font-size: 24px; }
+    .cli { grid-template-columns: 1fr; }
+    .cli button { grid-row: auto; grid-column: 1; justify-self: end; }
+  }
 </style>
 </head>
 <body>
-<header class="what">What this is: a URL of your own to give your AI agent. A Worker (code Cloudflare runs per request) answers it; behind your URL is a Durable Object (one small server with its own database) running a Linux machine your agent drives. The model is yours.</header>
 <main class="screen">
-<div id="get-panel">
-<p class="hi">Get your own MCP URL</p>
-<p>One click makes a Durable Object for you alone, with a Linux machine running inside it, and gives you a URL that is yours: add it to Claude Code, Cursor, VS Code or any MCP client, and your agent can run commands, read and write files, snapshot, rewind and fork that machine. The machine sleeps into the object's database when no tool uses it and wakes on the next call with its files, memory and processes. It is yours, kept <span id="c-life">a day after your agent last uses it</span>; this page shows your URL again when you come back.</p>
-<p><button type="button" id="get" class="go" disabled>get my MCP URL</button></p>
-<p id="err" class="err"></p>
+<div id="first" class="door">
+  <h1 class="one">A computer for your AI, at one URL.</h1>
+  <p class="two">Paste it into Claude or Cursor. Your agent gets its own Linux, asleep until it's needed.</p>
+  <button type="button" id="get" class="go" disabled>get my URL</button>
+  <p id="err" class="err"></p>
+  <p class="or">or in your terminal, on any Linux:</p>
+  <div class="cli">
+    <code>curl -fsSL https://hbx.sh | sh</code>
+    <code>export PATH="$HOME/.local/bin:$PATH"</code>
+    <code>claude mcp add hermitbox -- "$(command -v hermitbox)" mcp</code>
+    <button type="button" id="copy-cli">copy</button>
+  </div>
+  <p class="is"><b>This is Hermitbox.</b> Install it on your own Linux machine and each of your AI agents gets a computer like this one. It sleeps between tasks, and you can copy it to try again.</p>
+  <p class="small">a demo · <span id="c-life">yours for 24 hours after your agent last uses it, 7 days at most</span> · <a href="#how" id="how-link">how it works</a></p>
 </div>
 
 <div id="mine" hidden>
@@ -54,17 +91,17 @@
 <p><button data-copy="prompt">copy prompt</button></p>
 </div>
 
+<section id="how" hidden>
+<h2>How it works</h2>
+<p>This page runs on Cloudflare. Your URL leads to a Durable Object, a small server with its own database, made for you alone, with a Linux computer inside it. Your agent drives that computer through MCP: it runs commands, reads and writes files, and can snapshot it, rewind it or fork it. When no tool has used it for 20 seconds, the computer saves its memory into the database and stops; the next call wakes it with its files and running programs as they were. This page runs no model; your agent brings its own.</p>
 <h2>The tools</h2>
 <p>The Hermitbox SDK's sandbox tools: <span class="hi">sandbox_run</span>, <span class="hi">sandbox_read</span>, <span class="hi">sandbox_write</span>, <span class="hi">sandbox_snapshot</span>, <span class="hi">sandbox_rewind</span>, <span class="hi">sandbox_fork</span>, <span class="hi">sandbox_sleep</span>, <span class="hi">sandbox_wake</span> and <span class="hi">sandbox_list</span>.</p>
 
 <h2>The same on a machine you own</h2>
 <p class="dim">With Hermitbox on a Linux machine you own, your agent gets sandboxes with real isolation over the same kind of MCP connection:</p>
-<pre># Install Hermitbox, as your own user (no root)
-curl -fsSL https://hbx.sh | sh
-
-# Give Claude Code its sandboxes over MCP
-claude mcp add --transport stdio --scope user \
-  hermitbox -- ~/.local/bin/hermitbox mcp</pre>
+<pre>curl -fsSL https://hbx.sh | sh
+export PATH="$HOME/.local/bin:$PATH"
+claude mcp add hermitbox -- "$(command -v hermitbox)" mcp</pre>
 <p><a href="https://github.com/hermitbox/hermitbox/blob/main/docs/showcases/get-your-own-mcp-url.md">Build this in your own Cloudflare account</a> · <a href="https://github.com/hermitbox/hermitbox/tree/main/examples/mcp">source</a></p>
 
 <h2>Sign in instead</h2>
@@ -73,11 +110,13 @@ claude mcp add --transport stdio --scope user \
 
 <h2>Limits</h2>
 <p id="limits" class="dim"></p>
+</section>
 </main>
 <footer class="status">
   <span class="mark">hermitbox</span>
   <span class="seg">mcp</span>
   <span class="fill" id="s-fill">a Linux machine for your agent</span>
+  <button type="button" id="s-how">how it works</button>
   <a class="seg" href="https://github.com/hermitbox/hermitbox/tree/main/examples/mcp" style="border-right:0">source</a>
 </footer>
 <div id="ts"></div>

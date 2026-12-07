@@ -22,8 +22,24 @@ const day = (ms) =>
 /** How long a URL lives: a day after its last use, a few days in all. */
 const lifetime = `${hours(l.lifetimeMs)} after your agent last uses it, ${l.maxAgeDays} days at most`
 
+/** Shows how it works below the first screen, and scrolls to it. */
+function how(event) {
+  event?.preventDefault()
+  $('how').hidden = false
+  $('how').scrollIntoView({ behavior: 'smooth' })
+}
+$('how-link').onclick = how
+$('s-how').onclick = how
+$('copy-cli').onclick = async () => {
+  const lines = [...document.querySelectorAll('.cli code')]
+    .map((code) => code.textContent)
+    .join('\n')
+  await navigator.clipboard.writeText(lines).catch(() => undefined)
+  $('copy-cli').textContent = 'copied'
+}
+
 $('shared').textContent = config.url
-$('c-life').textContent = lifetime
+$('c-life').textContent = `yours for ${lifetime}`
 $('limits').textContent =
   `Each URL gets one machine (${l.memoryMiB} MiB of memory, ${l.diskBytes / 1048576} MiB of disk, one CPU, no network) and may fork it into ${l.machinesPerSignIn - 1} more. ` +
   `A machine keeps ${l.snapshots} snapshots, runs its kernel at most ${minutes(l.awakeMs)} in all and sleeps after ${Math.round(l.idleMs / 1000)} seconds unused. ` +
@@ -51,7 +67,7 @@ function keep(mine) {
 /** Shows URL `mine.url` and the ways to add it. */
 function show(mine) {
   const url = mine.url
-  $('get-panel').hidden = true
+  $('first').hidden = true
   $('mine').hidden = false
   $('until').textContent = `(${mine.name}, kept ${hours(l.lifetimeMs)} after its last use, until ${day(mine.madeAt + l.maxAgeDays * DAY)} at the latest)`
   $('url').textContent = url
@@ -110,7 +126,7 @@ $('get').onclick = async () => {
   } catch (error) {
     $('err').textContent = error.message
     $('get').disabled = false
-    $('get').textContent = 'get my MCP URL'
+    $('get').textContent = 'get my URL'
   }
 }
 
