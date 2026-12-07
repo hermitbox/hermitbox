@@ -24,6 +24,10 @@ import {
 export type Admission = { ok: true } | { ok: false; reason: string }
 /** A name claimed, with the latest its database may end: its maximum age from now. */
 export type Claim = { ok: true; until: number } | { ok: false; reason: string }
+/** When a visitor's databases end after a use: `idle`, `lifetimeMs` after their last use, for
+ * a database not yet at its maximum age; `last`, when the last of those they hold ends, which
+ * is sooner when even their newest reaches its maximum age first. */
+export type Use = { idle: number; last: number }
 
 async function digest(text: string): Promise<string> {
   const bytes = await crypto.subtle.digest(
@@ -142,7 +146,7 @@ export class Gate extends DurableObject<GateEnv> {
   /** Records a use by the visitor, from the console or over the wire, and says when their
    * databases now end, or undefined for a visitor not admitted or gone. A use a step after the
    * last one moves every database the visitor holds to that end, so none ends before the rest. */
-  async use(visitor: string, now: number): Promise<number | undefined> {
+  async use(visitor: string, now: number): Promise<Use | undefined> {
     this.#forget(now)
     const sql = this.ctx.storage.sql
     const row = sql
@@ -154,7 +158,7 @@ export class Gate extends DurableObject<GateEnv> {
     if (!row) return undefined
     const used = Number(row.used)
     if (used + limits.lifetimeMs <= now) return undefined
-    if (now - used < RENEW_STEP_MS) return this.#end(visitor, used, now)
+    if (now - used < RENEW_STEP_MS) return this.#ends(visitor, used, now)
     const end = now + limits.lifetimeMs
     // Each database moves to that end, or to its maximum age if sooner.
     const held = sql
@@ -192,12 +196,11 @@ export class Gate extends DurableObject<GateEnv> {
         visitor,
       )
       .toArray()[0]
-    return kept ? this.#end(visitor, Number(kept.used), now) : undefined
+    return kept ? this.#ends(visitor, Number(kept.used), now) : undefined
   }
 
-  /** When the last of the visitor's databases ends, given their last use: `lifetimeMs` after it,
-   * or sooner when even their newest database reaches its maximum age first. */
-  #end(visitor: string, used: number, now: number): number {
+  /** The visitor's ends, given their last use (`Use`). */
+  #ends(visitor: string, used: number, now: number): Use {
     const newest = this.ctx.storage.sql
       .exec(
         'SELECT max(at) AS at FROM db WHERE visitor = ? AND at > ?',
@@ -205,10 +208,14 @@ export class Gate extends DurableObject<GateEnv> {
         now - this.#bounds.maxAgeMs,
       )
       .one().at
-    const end = used + limits.lifetimeMs
-    return newest === null
-      ? end
-      : Math.min(end, Number(newest) + this.#bounds.maxAgeMs)
+    const idle = used + limits.lifetimeMs
+    return {
+      idle,
+      last:
+        newest === null
+          ? idle
+          : Math.min(idle, Number(newest) + this.#bounds.maxAgeMs),
+    }
   }
 
   /** The visitor's databases still alive, oldest first. */

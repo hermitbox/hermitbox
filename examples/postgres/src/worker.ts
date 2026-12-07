@@ -106,11 +106,14 @@ async function act(
   visitor: string,
 ): Promise<Response> {
   const now = Date.now()
-  const expiresAt = await gate(env).use(visitor, now)
-  if (expiresAt === undefined)
+  const ends = await gate(env).use(visitor, now)
+  const held: string[] = ends ? await gate(env).databases(visitor, now) : []
+  // A visitor whose databases have all ended, by disuse or by age, is told to get new ones.
+  if (!ends || held.length === 0)
     return refuse('Your databases have ended. Reload for new ones.', 410)
-  const held = await gate(env).databases(visitor, now)
-  // Every call is a use: the gate moved every database the visitor holds to `expiresAt`.
+  const expiresAt = ends.last
+  // Every call is a use: the gate moved every database the visitor holds, and the last ends at
+  // `expiresAt`.
   if (path === '/api/databases')
     return json({ ok: true, databases: held, expiresAt })
   if (path === '/api/conninfo') {
@@ -160,7 +163,7 @@ async function act(
     try {
       const copied = await database(env, visitor, from).fork(
         database(env, visitor, body.to),
-        Math.min(expiresAt, claim.until),
+        Math.min(ends.idle, claim.until),
       )
       await database(env, visitor, body.to).own(visitor)
       return json({ ok: true, ...copied })
