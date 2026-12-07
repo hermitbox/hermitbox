@@ -19,6 +19,7 @@ import { dirname, join } from 'node:path'
 import type { Subprocess } from 'bun'
 import { createScramSha256Data, type ScramSha256Data } from 'pg-gateway'
 import { SECOND_MS } from '../../control/src/durations.ts'
+import { bundleBinary } from '../../deploy/local-layout.ts'
 import type { BackendAnswer, BackendMessage } from './db-backend.ts'
 import { admit, afterAuthentication } from './db-gate.ts'
 import { Names } from './db-names.ts'
@@ -48,11 +49,16 @@ type Awake = {
   dumps: Map<number, () => void>
 }
 
-/** How this program runs itself: the compiled binary alone, or Bun with the entrypoint. */
+/** How this program runs itself. In the release bundle the CLI is started through the
+ * bundle's loader (`bin/hermitbox` runs `lib/ld-linux… hermitbox.real`), so
+ * `process.execPath` is the loader and only the wrapper starts it again with its libraries.
+ * Elsewhere, the compiled binary alone, or Bun with the entrypoint. */
 export function selfCommand() {
-  return Bun.main.startsWith('/$bunfs/')
-    ? [process.execPath]
-    : [process.execPath, Bun.main]
+  const compiled = Bun.main.startsWith('/$bunfs/')
+  return [
+    bundleBinary('hermitbox', process.execPath),
+    ...(compiled || process.env.HERMITBOX_BUNDLE_DIR ? [] : [Bun.main]),
+  ]
 }
 
 type Held = {
