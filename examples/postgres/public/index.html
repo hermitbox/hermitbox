@@ -6,6 +6,7 @@
 <title>hermitbox · postgres</title>
 <meta name="description" content="Postgres in a Cloudflare Durable Object: its pages in the object's SQLite, asleep for free when idle, awake on your next key, forked into a second database beside it.">
 <meta property="og:type" content="website">
+<meta property="og:url" content="https://postgres.hermitbox.dev/">
 <meta property="og:title" content="hermitbox · postgres">
 <meta property="og:description" content="Postgres in a Durable Object: pages in SQLite, sleeps when idle, wakes on your next key, forks beside itself.">
 <meta name="twitter:card" content="summary">
@@ -16,19 +17,39 @@
 <link rel="stylesheet" href="/console.css">
 <style>
   body { grid-template-rows: auto 1fr auto; }
-  .intro { padding: 8px 10px 0; color: var(--dim); }
-  .intro b { color: var(--fg); font-weight: normal; }
-  #term { height: 100%; }
-  #ts { position: fixed; right: 10px; bottom: 32px; }
-  #ts.shown { padding: 6px; background: var(--bg); border: 1px solid var(--line); }
+  .what { padding: 6px 10px; color: var(--dim); border-bottom: 1px solid var(--line); }
   .status button { all: unset; cursor: pointer; padding: 0 10px; color: var(--dim); }
   #s-get { color: var(--fg); }
   .status button:hover, .status a:hover { color: var(--hi); }
+  #term { height: 100%; }
+  .screen { position: relative; }
+  #claim { position: absolute; inset: 0; overflow-y: auto; padding: 16px 14px; background: var(--bg); }
+  #claim[hidden] { display: none; }
+  #claim > * { max-width: 78ch; margin: 0 0 1em; }
+  #claim .hi { color: var(--hi); }
+  #claim .dim { color: var(--dim); }
+  #claim pre { color: var(--fg); border: 1px solid var(--line); padding: 10px 12px; overflow-x: auto; }
+  #claim button { all: unset; cursor: pointer; padding: 3px 14px; border: 1px solid var(--ok); color: var(--ok); }
+  #claim button[hidden] { display: none; }
+  #ts { position: fixed; right: 10px; bottom: 32px; }
+  #ts.shown { padding: 6px; background: var(--bg); border: 1px solid var(--line); }
 </style>
 </head>
 <body>
-<header class="intro"><b>Your own Postgres, made for you as this page opened:</b> PGlite (Postgres 17 in WebAssembly) in a Cloudflare Durable Object, its files in that object's SQLite, asleep when idle. Use it here, or from your machine through a WebSocket bridge. <a href="https://github.com/hermitbox/hermitbox/blob/main/docs/showcases/get-your-own-postgres.md">Build your own</a></header>
-<main class="screen"><div id="term"></div></main>
+<header class="what">What this is: Postgres on Cloudflare. A Worker (code Cloudflare runs per request) serves this page; your database is a Durable Object (one small server with its own SQLite) running PGlite, Postgres 17 built for WebAssembly, its files in that SQLite. It sleeps when idle; you reach it here, or from your own machine over a WebSocket bridge.</header>
+<main class="screen"><div id="term"></div>
+<div id="claim" hidden>
+  <p class="hi">Get your own Postgres</p>
+  <p>One click makes a Durable Object for you alone, with a real Postgres in it (one backend, 128 MB of memory, its files in the object's own database), and opens a SQL console on it. It is yours for <span id="c-life">15 minutes</span>: close the tab and come back to this address, and it is still here, asleep with your data. Type <span class="hi">connect</span> in the console for the one line that reaches it from psql or your app on your own machine.</p>
+  <p><button type="button" id="get">get my database</button></p>
+  <p class="dim">The same in your own Cloudflare account, with Hermitbox:</p>
+<pre>hermitbox db link cloudflare --account &lt;id&gt;
+hermitbox db create dev --on cloudflare
+hermitbox db bridge dev    # prints DATABASE_URL for psql or your app</pre>
+  <p class="dim">and in a sandbox spec, which gets DATABASE_URL:</p>
+<pre>{ "image": "oven/bun:1", "postgres": { "name": "dev", "on": "cloudflare" } }</pre>
+  <p><a href="https://docs.hermitbox.dev/showcases/get-your-own-postgres/">Build this in your own Cloudflare account</a> · <a href="https://github.com/hermitbox/hermitbox/tree/main/examples/postgres">source</a></p>
+</div></main>
 <footer class="status">
   <span class="mark">hermitbox</span>
   <span class="seg" id="s-db">dev</span>

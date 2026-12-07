@@ -22,6 +22,11 @@ let term
 let db = 'dev'
 let databases = []
 let expiresAt = 0
+/** The visitor's id: made on their click, kept in the address (and this browser) to find their
+ * databases again, and sent with every call. */
+let visitor = ''
+const VISITOR = /^[0-9a-f]{32}$/
+const KEPT = 'hermitbox-postgres-visitor'
 let line = ''
 let buffer = ''
 let busy = false
@@ -67,7 +72,10 @@ function redraw() {
 async function call(path, body) {
   const answer = await fetch(`/api/${path}`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
+    headers: {
+      'content-type': 'application/json',
+      ...(visitor ? { 'Hermitbox-Visitor': visitor } : {}),
+    },
     body: JSON.stringify(body ?? {}),
   })
   const result = await answer.json().catch(() => ({
@@ -252,8 +260,7 @@ const INSTALL = 'curl -fsSL https://hbx.sh | sh'
 const GUIDE =
   'https://github.com/hermitbox/hermitbox/blob/main/docs/guides/databases.md'
 /** How to build this same database in your own Cloudflare account. */
-const SHOWCASE =
-  'https://github.com/hermitbox/hermitbox/blob/main/docs/showcases/get-your-own-postgres.md'
+const SHOWCASE = 'https://docs.hermitbox.dev/showcases/get-your-own-postgres/'
 /** The copy-prompt: what a visitor pastes to their coding agent. */
 const AGENT_PROMPT = [
   'Give this project a development Postgres database with Hermitbox.',
@@ -431,20 +438,76 @@ function turnstileToken() {
   })
 }
 
-async function begin() {
-  let t = now()
-  const found = await call('databases')
-  if (found.ok) {
-    databases = found.databases
-    expiresAt = found.expiresAt
-    log('ok', `Found your databases: ${databases.join(', ')}`, took(t))
-    return
+/** Keeps the visitor's id in the address and this browser; none clears both. */
+function remember(id) {
+  visitor = id
+  try {
+    if (id) localStorage.setItem(KEPT, id)
+    else localStorage.removeItem(KEPT)
+  } catch {
+    // Storage blocked: the address still finds the databases.
   }
+  window.history.replaceState(null, '', id ? `#${id}` : location.pathname)
+}
+
+/** The id this address, or this browser, kept; `#new` asks for none. */
+function recalled() {
+  const hash = location.hash.slice(1)
+  if (hash === 'new') return ''
+  if (VISITOR.test(hash)) return hash
+  try {
+    const kept = localStorage.getItem(KEPT) ?? ''
+    return VISITOR.test(kept) ? kept : ''
+  } catch {
+    return ''
+  }
+}
+
+/** Finds the databases a kept id names; false when they have ended. */
+async function resume() {
+  const t = now()
+  const found = await call('databases')
+  if (!found.ok) {
+    remember('')
+    log(
+      'info',
+      'Your databases from this address have ended; get new ones below',
+    )
+    return false
+  }
+  databases = found.databases
+  expiresAt = found.expiresAt
+  log('ok', `Found your databases: ${databases.join(', ')}`, took(t))
+  return true
+}
+
+/** Shows what the visitor gets, and makes it on their click: nothing is made on page load. */
+function offer() {
+  const minutes = Math.round(config.limits.lifetimeMs / 60000)
+  $('c-life').textContent =
+    minutes % 60 === 0 && minutes >= 60
+      ? `${minutes / 60} hour${minutes === 60 ? '' : 's'}`
+      : `${minutes} minute${minutes === 1 ? '' : 's'}`
+  $('claim').hidden = false
+  $('get').focus()
+  return new Promise((resolve, reject) => {
+    $('get').onclick = () => {
+      $('get').hidden = true
+      $('claim').hidden = true
+      term.focus()
+      claim().then(resolve, reject)
+    }
+  })
+}
+
+async function claim() {
+  let t = now()
   const token = await turnstileToken()
   log('ok', 'Checked you are a person (Turnstile)', took(t))
   t = now()
   const started = await call('start', { token })
   if (!started.ok) throw new Error(started.error.message)
+  remember(started.visitor)
   databases = started.databases
   expiresAt = started.expiresAt
   log(
@@ -457,8 +520,17 @@ async function begin() {
   log('info', 'A development database: one backend, 128 MB of memory')
   log(
     'info',
-    `${db} is yours: a Durable Object made for you alone, kept for you until ${new Date(expiresAt).toLocaleTimeString()}; type ${C.hi}connect${C.off} to reach it from your machine`,
+    `${db} is yours: a Durable Object made for you alone, kept for you until ${new Date(expiresAt).toLocaleTimeString()} at this address; type ${C.hi}connect${C.off} to reach it from your machine`,
   )
+}
+
+async function begin() {
+  const kept = recalled()
+  if (kept) {
+    visitor = kept
+    if (await resume()) return
+  }
+  await offer()
 }
 
 async function start() {

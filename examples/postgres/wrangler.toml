@@ -4,7 +4,11 @@
 name = "hermitbox-postgres"
 main = "src/worker.ts"
 compatibility_date = "2026-11-01"
-workers_dev = true
+# Served on postgres.hermitbox.dev alone, not a workers.dev address.
+workers_dev = false
+routes = [
+  { pattern = "postgres.hermitbox.dev", custom_domain = true },
+]
 
 [[rules]]
 type = "CompiledWasm"
@@ -23,7 +27,7 @@ run_worker_first = ["/api/*"]
 
 [vars]
 # The demo's own Turnstile widget; on your account, make one for your
-# workers.dev host, put its site key here and its secret in
+# own host, put its site key here and its secret in
 # `wrangler secret put TURNSTILE_SECRET`. `.dev.vars` overrides it with
 # Turnstile's always-passing test pair for local runs.
 TURNSTILE_SITE_KEY = "0x4AAAAAAGjFfwFXohccJakM"

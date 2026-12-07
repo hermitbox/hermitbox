@@ -1,5 +1,7 @@
 # Postgres in a Durable Object
 
+Live at [postgres.hermitbox.dev](https://postgres.hermitbox.dev).
+
 A real Postgres, one per Cloudflare Durable Object, reached from a console in
 your browser. Its data directory is rows in the object's own SQLite. When
 nobody sends it a statement it sleeps and leaves memory; your next key wakes
@@ -147,8 +149,9 @@ bun run dev                      # prepares PGlite's files, then wrangler dev
 bun run check                    # types; the tests run from the root (integrations/postgres/test)
 ```
 
-To deploy, make a Turnstile widget for your workers.dev host, put its site
-key in `wrangler.toml` in place of the demo's, then:
+To deploy, put your own host in `routes` in `wrangler.toml` in place of
+postgres.hermitbox.dev (it must be a zone in your account), make a Turnstile
+widget for that host, put its site key there in place of the demo's, then:
 
 ```sh
 bunx wrangler secret put TURNSTILE_SECRET

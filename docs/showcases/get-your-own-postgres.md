@@ -21,9 +21,8 @@ statement for two minutes it shuts Postgres down and leaves memory, and Cloudfla
 data stays in the object's SQLite. The next connection wakes it in about half a second, measured on
 Cloudflare. You can have one per pull request and forget the ones nobody opens.
 
-[Try one first](https://github.com/hermitbox/hermitbox/tree/main/examples/postgres): the demo makes
-a database for you in one click, with a SQL console on it and the line that reaches it from your
-machine.
+[Try one first](https://postgres.hermitbox.dev): one click there makes a database for you alone, with
+a SQL console on it and the line that reaches it from your machine.
 
 ## What runs where
 

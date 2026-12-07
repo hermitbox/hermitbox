@@ -2,8 +2,10 @@
 /**
  * The Worker in front of the demo: it serves the console, admits a visitor
  * after a Turnstile check and the gate's limits, and passes each statement,
- * sleep and fork to the database's Durable Object. A visitor is a random id
- * in an HttpOnly cookie; their databases are objects named after it.
+ * sleep and fork to the database's Durable Object. A visitor is a random id,
+ * made on their click and kept in the page's address, so the same address
+ * finds their databases again; it comes in the `Hermitbox-Visitor` header,
+ * never a cookie, and their databases are objects named after it.
  */
 
 import { tokenOf } from '../../../integrations/postgres/src/wire.ts'
@@ -15,7 +17,7 @@ import { limits } from './limits.ts'
 export { Database, Gate }
 
 const SITEVERIFY = 'https://challenges.cloudflare.com/turnstile/v0/siteverify'
-const COOKIE = 'hermitbox-pg'
+const VISITOR_HEADER = 'Hermitbox-Visitor'
 const VISITOR = /^[0-9a-f]{32}$/
 /** A database name: what psql would take unquoted, short. */
 const NAME = /^[a-z][a-z0-9_-]{0,30}$/
@@ -43,12 +45,8 @@ async function verifyTurnstile(env: Env, token: string, address: string) {
 }
 
 function visitorOf(request: Request): string | undefined {
-  const cookie = request.headers.get('Cookie') ?? ''
-  const found = cookie
-    .split(';')
-    .map((part) => part.trim().split('='))
-    .find(([key]) => key === COOKIE)?.[1]
-  return found && VISITOR.test(found) ? found : undefined
+  const found = request.headers.get(VISITOR_HEADER) ?? ''
+  return VISITOR.test(found) ? found : undefined
 }
 
 function database(env: Env, visitor: string, name: string) {
@@ -77,10 +75,7 @@ async function start(request: Request, env: Env): Promise<Response> {
   await gate(env).claim(visitor, FIRST, now)
   const expiresAt = now + limits.lifetimeMs
   await database(env, visitor, FIRST).create(expiresAt)
-  const age = Math.ceil(limits.lifetimeMs / 1000)
-  return json({ ok: true, databases: [FIRST], expiresAt }, 200, {
-    'Set-Cookie': `${COOKIE}=${visitor}; Path=/api; Max-Age=${age}; HttpOnly; Secure; SameSite=Strict`,
-  })
+  return json({ ok: true, visitor, databases: [FIRST], expiresAt })
 }
 
 /** A database object's id, as `DurableObjectId.toString()` writes it. */
@@ -180,7 +175,7 @@ export default {
     if (url.pathname === '/api/wire') return wire(request, env)
     if (url.pathname.startsWith('/api/')) {
       const visitor = visitorOf(request)
-      if (!visitor) return refuse('No databases yet. Reload to start.', 401)
+      if (!visitor) return refuse('No databases yet.', 401)
       if (request.method !== 'POST') return refuse('Use POST.', 405)
       return act(url.pathname, request, env, visitor)
     }
