@@ -216,8 +216,16 @@ export class LinuxAgent extends Agent<AgentEnv> {
     this.#forking = true
     const linux = this.#machine()
     try {
-      // A machine that stopped answering never finishes its snapshot: it is
-      // dropped unsaved, as before a tool call (tools.ts).
+      // An awake machine sleeps first, in a step of its own: a sleep holds
+      // the guest's memory once, like the idle sleep, and the fork's point is
+      // then copied from the sleeping machine's rows, with no memory held.
+      // Snapshotting an awake machine in the same step reset the isolate
+      // (L-122). A machine that stopped answering never finishes either: it
+      // is dropped unsaved, as before a tool call (tools.ts).
+      if (linux.state === 'awake') {
+        const slept = await within(linux.sleep(), limits.wakeMs)
+        if (slept) this.#emit({ t: 'slept', bytes: slept.bytes, idle: false })
+      }
       await within(
         linux.snapshot(point, Date.now(), limits.snapshotsKept),
         limits.wakeMs,
