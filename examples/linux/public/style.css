@@ -102,6 +102,16 @@ body {
 .snap[hidden] {
   display: none;
 }
+/* Each part keeps its row, so the machine takes the header's space once it folds. */
+.snap {
+  grid-row: 1;
+}
+.screen {
+  grid-row: 2;
+}
+.status {
+  grid-row: 3;
+}
 .snap > * {
   max-width: 80ch;
   margin: 0;

@@ -819,11 +819,13 @@ document.addEventListener('visibilitychange', () => {
   }
 })
 
-/** The terminal door's copy button: both lines, as one script. */
+/** The terminal door's copy button: both lines, as one command. */
 function copyLine() {
   const button = $('copy-line')
   button.addEventListener('click', () => {
-    const text = `${$('line-1').textContent} && ${$('line-2').textContent.replace(/^hermitbox /, '~/.local/bin/hermitbox ')}`
+    // A new install is in ~/.local/bin for a user and /usr/local/bin for root,
+    // and the first may not be on PATH yet.
+    const text = `${$('line-1').textContent} && PATH="$HOME/.local/bin:$PATH" ${$('line-2').textContent}`
     navigator.clipboard.writeText(text).then(
       () => {
         button.textContent = 'copied'
