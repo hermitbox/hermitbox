@@ -279,11 +279,12 @@ export async function visitCopy(
         .then((box) => box.setTtl(seen.copyExtendS))
         .catch(() => undefined),
     )
-  // A moment's link left its id for this page to ask for a copy of it.
+  // A moment's link left its id for this page to ask for a copy of it;
+  // until that copy is made, the page and all it loads come from the
+  // shared preview.
   const moment = readMoment(request)
   const copy =
-    serves(seen.copy, visit.wanted) &&
-    !(moment && seen.copy?.moment !== moment && isNavigation(request))
+    serves(seen.copy, visit.wanted) && !(moment && seen.copy?.moment !== moment)
       ? seen.copy
       : undefined
   // A visitor who keeps using their copy keeps their cookie as long.
