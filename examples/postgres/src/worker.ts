@@ -12,7 +12,7 @@ import { tokenOf } from '../../../integrations/postgres/src/wire.ts'
 import { Database } from './database.ts'
 import type { Env } from './env.ts'
 import { Gate } from './gate.ts'
-import { limits } from './limits.ts'
+import { bounds, limits } from './limits.ts'
 
 export { Database, Gate }
 
@@ -74,7 +74,7 @@ async function start(request: Request, env: Env): Promise<Response> {
   if (!admission.ok) return refuse(admission.reason, 429)
   const claimed = await gate(env).claim(visitor, FIRST, now)
   if (!claimed.ok) return refuse(claimed.reason, 503)
-  const expiresAt = now + limits.lifetimeMs
+  const expiresAt = Math.min(now + limits.lifetimeMs, claimed.until)
   await database(env, visitor, FIRST).create(expiresAt)
   await database(env, visitor, FIRST).own(visitor)
   return json({ ok: true, visitor, databases: [FIRST], expiresAt })
@@ -128,9 +128,17 @@ async function act(
   const body = (await request.json().catch(() => ({}))) as Body
   const named = (value: unknown) =>
     typeof value === 'string' && held.includes(value) ? value : undefined
+  // A name the visitor held that is gone: one past its maximum age says so.
+  const missing = async (value: unknown, otherwise: string) => {
+    const why =
+      typeof value === 'string'
+        ? await gate(env).ended(visitor, value, now)
+        : undefined
+    return why ? refuse(why, 409) : refuse(otherwise, 404)
+  }
   if (path === '/api/sql' || path === '/api/sleep' || path === '/api/stats') {
     const db = named(body.db)
-    if (!db) return refuse('No such database.', 404)
+    if (!db) return missing(body.db, 'No such database.')
     const stub = database(env, visitor, db)
     if (path === '/api/sleep')
       return json({ ok: true, ...(await stub.sleep()) })
@@ -141,7 +149,7 @@ async function act(
   }
   if (path === '/api/fork') {
     const from = named(body.from)
-    if (!from) return refuse('No such database to fork.', 404)
+    if (!from) return missing(body.from, 'No such database to fork.')
     if (typeof body.to !== 'string' || !NAME.test(body.to))
       return refuse(
         'A name is a lowercase letter, then letters, digits, - or _.',
@@ -152,7 +160,7 @@ async function act(
     try {
       const copied = await database(env, visitor, from).fork(
         database(env, visitor, body.to),
-        expiresAt,
+        Math.min(expiresAt, claim.until),
       )
       await database(env, visitor, body.to).own(visitor)
       return json({ ok: true, ...copied })
@@ -173,7 +181,10 @@ export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url)
     if (url.pathname === '/api/config')
-      return json({ siteKey: env.TURNSTILE_SITE_KEY, limits })
+      return json({
+        siteKey: env.TURNSTILE_SITE_KEY,
+        limits: { ...limits, maxAgeMs: bounds(env).maxAgeMs },
+      })
     if (url.pathname === '/api/start' && request.method === 'POST')
       return start(request, env)
     if (url.pathname === '/api/wire') return wire(request, env)

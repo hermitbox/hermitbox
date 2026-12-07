@@ -22,7 +22,9 @@ data stays in the object's SQLite. The next connection wakes it in about half a 
 Cloudflare. You can have one per pull request and forget the ones nobody opens.
 
 [Try one first](https://postgres.hermitbox.dev): one click there makes a database for you alone, with
-a SQL console on it and the line that reaches it from your machine.
+a SQL console on it and the line that reaches it from your machine. A demo database is deleted a day
+after you last use it, and lasts at most a week however much you use it; the ones you make in your
+own account below have neither limit.
 
 ## What runs where
 

@@ -50,7 +50,9 @@ const span = (ms) => {
   if (s < 60) return `${s}s`
   if (s < 3600) return `${Math.floor(s / 60)}m ${s % 60}s`
   const m = Math.floor((s % 3600) / 60)
-  return `${Math.floor(s / 3600)}h${m ? ` ${m}m` : ''}`
+  if (s < 86400) return `${Math.floor(s / 3600)}h${m ? ` ${m}m` : ''}`
+  const h = Math.floor((s % 86400) / 3600)
+  return `${Math.floor(s / 86400)}d${h ? ` ${h}h` : ''}`
 }
 
 /** One systemd-style line. */
@@ -254,7 +256,7 @@ function about() {
   )
   log(
     'info',
-    `a visitor's databases are deleted ${span(config.limits.lifetimeMs)} after their last use; idle ones sleep after ${span(config.limits.idleMs)}`,
+    `a visitor's databases are deleted ${span(config.limits.lifetimeMs)} after their last use, and each lasts at most ${span(config.limits.maxAgeMs)}; idle ones sleep after ${span(config.limits.idleMs)}`,
   )
 }
 
@@ -531,7 +533,7 @@ async function claim() {
   log('info', 'A development database: one backend, 128 MB of memory')
   log(
     'info',
-    `${db} is yours: a Durable Object made for you alone, kept for you at this address until ${span(config.limits.lifetimeMs)} after you last use it; type ${C.hi}connect${C.off} to reach it from your machine`,
+    `${db} is yours: a Durable Object made for you alone, kept for you at this address until ${span(config.limits.lifetimeMs)} after you last use it, for at most ${span(config.limits.maxAgeMs)}; type ${C.hi}connect${C.off} to reach it from your machine`,
   )
 }
 

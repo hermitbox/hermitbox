@@ -4,6 +4,7 @@
  * many there may be, and how much one statement may send or return.
  */
 import {
+  DAY_MS as DAY,
   HOUR_MS as HOUR,
   SECOND_MS as SECOND,
 } from '../../../control/src/durations.ts'
@@ -39,15 +40,37 @@ export const INITIAL_MEMORY = 32 * MIB
  * on every statement. */
 export const RENEW_STEP_MS = 60 * SECOND
 
-/** Databases alive at once across every visitor, when the Worker's variable doesn't say: a
- * small, harmless default. */
-export const DEFAULT_LIVE_DATABASES = 20
-/** The Worker's variable that sets it (`wrangler.toml`). */
-export const LIVE_DATABASES_VAR = 'POSTGRES_LIVE_DATABASES' as const
+/** The Worker's variables that bound the demo (`wrangler.toml`), each a positive whole number
+ * set as a secret at deploy; where one is absent or not such a number, a small, harmless default
+ * from `DEFAULTS` holds. */
+export const VARS = {
+  /** Databases alive at once across every visitor. */
+  liveDatabases: 'POSTGRES_LIVE_DATABASES',
+  /** Days a database lives at most from when it was made, however often it is used. */
+  maxAgeDays: 'POSTGRES_MAX_AGE_DAYS',
+  /** Databases alive at once from one address, across its visitors. */
+  addressDatabases: 'POSTGRES_ADDRESS_DATABASES',
+} as const
 
-/** The ceiling on live databases, from the Worker's variables; the default where it is absent
- * or not a positive whole number. */
-export function liveDatabases(vars: Record<string, unknown>): number {
-  const value = Number(vars[LIVE_DATABASES_VAR])
-  return Number.isInteger(value) && value > 0 ? value : DEFAULT_LIVE_DATABASES
+const DEFAULTS: Record<keyof typeof VARS, number> = {
+  liveDatabases: 20,
+  maxAgeDays: 2,
+  addressDatabases: limits.databasesPerVisitor,
+}
+
+export type Bounds = Record<keyof typeof VARS, number> & { maxAgeMs: number }
+
+/** The demo's bounds, from the Worker's variables. */
+export function bounds(vars: object): Bounds {
+  const read = (key: keyof typeof VARS) => {
+    const value = Number((vars as Record<string, unknown>)[VARS[key]])
+    return Number.isInteger(value) && value > 0 ? value : DEFAULTS[key]
+  }
+  const maxAgeDays = read('maxAgeDays')
+  return {
+    liveDatabases: read('liveDatabases'),
+    maxAgeDays,
+    addressDatabases: read('addressDatabases'),
+    maxAgeMs: maxAgeDays * DAY,
+  }
 }

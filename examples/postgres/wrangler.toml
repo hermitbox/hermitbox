@@ -30,8 +30,10 @@ run_worker_first = ["/api/*"]
 # own host, put its site key here and its secret in
 # `wrangler secret put TURNSTILE_SECRET`. `.dev.vars` overrides the pair with
 # Turnstile's always-passing test keys for local runs.
-# How many databases are alive at once across every visitor comes from the
-# secret POSTGRES_LIVE_DATABASES (src/limits.ts), or a small default without it.
+# How many databases are alive at once across every visitor and from one
+# address, and how many days a database lives at most, come from the secrets
+# POSTGRES_LIVE_DATABASES, POSTGRES_ADDRESS_DATABASES and POSTGRES_MAX_AGE_DAYS
+# (src/limits.ts), or small defaults without them.
 TURNSTILE_SITE_KEY = "0x4AAAAAAGjFfwFXohccJakM"
 
 [[durable_objects.bindings]]
