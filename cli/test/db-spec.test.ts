@@ -377,6 +377,22 @@ test("a spec's own entrypoint starts once the bridge listens; none is added wher
   expect(empty.request.entrypoint).toEqual([])
 })
 
+test("a snapshot's or template's processes are named in the spec, never dropped in silence", async () => {
+  for (const from of [{ snapshot: 'snap-1' }, { template: 'tmpl-1' }]) {
+    await expect(
+      resolveSpec({ ...from, postgres: onCloudflare }, find, findCloud),
+    ).rejects.toThrow(`would replace those ${Object.values(from)[0]} starts`)
+    const named = await resolveSpec(
+      { ...from, processes: [], postgres: onCloudflare },
+      find,
+      findCloud,
+    )
+    expect(named.request.processes?.map((p) => p.name)).toEqual([
+      BRIDGE_PROCESS,
+    ])
+  }
+})
+
 test('the entrypoint waits for a listener on 127.0.0.1, and starts anyway once the wait ends', async () => {
   const run = async (command: string[]) => {
     const started = Date.now()

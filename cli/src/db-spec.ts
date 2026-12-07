@@ -163,6 +163,13 @@ export function cloudRequest(
     throw new Error(
       `postgres: ${name} is on Cloudflare at ${host}, and the spec's egress denies ${denied}, which wins over the allow the database needs. Take ${denied} off the deny list.`,
     )
+  // A sandbox made from a snapshot, or from a template's copy, keeps its source's processes only
+  // when the request names none; the bridge would take their place, and the CLI can't read them.
+  const source = request.snapshot ?? request.template
+  if (source && request.processes === undefined)
+    throw new Error(
+      `postgres: ${name} adds its bridge to the spec's processes, which would replace those ${source} starts. List them in the spec's "processes" ([] if it has none), and the bridge is added to them.`,
+    )
   const allow = request.egress?.allow
   return {
     ...request,
