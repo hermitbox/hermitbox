@@ -57,7 +57,8 @@
         <p class="or">or in your terminal, on any Linux:</p>
         <div class="cli">
           <code>curl -fsSL https://hbx.sh | sh</code>
-          <code>~/.local/bin/hermitbox run -- echo hello</code>
+          <code>export PATH="$HOME/.local/bin:$PATH"</code>
+          <code>hermitbox run -- echo hello</code>
           <button type="button" id="copy-cli">copy</button>
         </div>
         <p class="is">
