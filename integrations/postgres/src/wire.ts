@@ -259,7 +259,7 @@ export function messages(bytes: Uint8Array): Uint8Array[] {
 }
 
 /** Joins byte arrays into one. */
-export function concat(parts: Uint8Array[]): Uint8Array {
+export function concat(parts: Uint8Array[]): Uint8Array<ArrayBuffer> {
   const out = new Uint8Array(
     parts.reduce((size, part) => size + part.length, 0),
   )

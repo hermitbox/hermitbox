@@ -5,11 +5,12 @@
  * sleep and fork to the database's Durable Object. A visitor is a random id
  * in an HttpOnly cookie; their databases are objects named after it.
  */
+
+import { tokenOf } from '../../../integrations/postgres/src/wire.ts'
 import { Database } from './database.ts'
 import type { Env } from './env.ts'
 import { Gate } from './gate.ts'
 import { limits } from './limits.ts'
-import { tokenOf } from './wire.ts'
 
 export { Database, Gate }
 

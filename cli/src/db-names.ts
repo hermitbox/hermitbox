@@ -10,13 +10,13 @@
  * portal are left as they are: a client uses them within one Sync.
  *
  * On the way, a COPY FROM STDIN becomes Postgres's own refusal, with the guard the Durable Object
- * backend uses (`examples/postgres/src/wire.ts`): PGlite 0.3.15 hangs on one, and every other
+ * backend uses (`integrations/postgres/src/wire.ts`): PGlite 0.3.15 hangs on one, and every other
  * connection with it.
  *
  * Message layouts are Postgres's (Frontend/Backend Protocol, Message Formats). Not for the
  * backend's answers, which carry no statement names.
  */
-import { guard, Statements } from '../../examples/postgres/src/wire.ts'
+import { guard, Statements } from '../../integrations/postgres/src/wire.ts'
 
 /** Message codes in an untyped startup-phase message, from Postgres's protocol documentation. */
 const SSL_REQUEST = 80877103

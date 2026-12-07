@@ -26,6 +26,8 @@
       "examples/postgres/**",
       "!examples/postgres/.wrangler",
       "!examples/postgres/generated",
+      "!integrations/postgres/generated",
+      "!integrations/postgres/.wrangler",
       "!examples/postgres/public/console.css",
       "examples/browser-worker/**",
       "!examples/browser-worker/.wrangler",

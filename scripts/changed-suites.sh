@@ -128,10 +128,6 @@ else
       biome.json)
         all_docs=false
         reach workspaces ;;
-      # Compiled into the CLI as hermitbox db's COPY guard (cli/src/db-names.ts).
-      examples/postgres/src/wire.ts)
-        all_docs=false
-        reach workspaces acceptance hosts ;;
       # Examples (AI framework and app builder).
       examples/app-builder/*)
         all_docs=false

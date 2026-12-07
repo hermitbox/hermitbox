@@ -72,6 +72,7 @@ COPY cli/package.json cli/package.json
 COPY sdk/typescript/package.json sdk/typescript/package.json
 COPY integrations/rivet/package.json integrations/rivet/package.json
 COPY integrations/celld/package.json integrations/celld/package.json
+COPY integrations/postgres/package.json integrations/postgres/package.json
 RUN bun install --frozen-lockfile
 COPY control control
 COPY edge edge
@@ -79,8 +80,6 @@ COPY cli cli
 # The CLI's brand reads the design system's terminal colours and logo (cli/src/brand.ts).
 COPY site/public/design-system/tokens.css site/public/design-system/tokens.css
 COPY site/src/agent.ts site/src/agent.ts
-# hermitbox db refuses COPY FROM STDIN with the Durable Object backend's guard (cli/src/db-names.ts).
-COPY examples/postgres/src/wire.ts examples/postgres/src/wire.ts
 COPY sdk/typescript sdk/typescript
 COPY integrations integrations
 COPY openapi openapi

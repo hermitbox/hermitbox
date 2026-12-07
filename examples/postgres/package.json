@@ -4,20 +4,17 @@
   "type": "module",
   "license": "Apache-2.0",
   "scripts": {
-    "assets": "bun scripts/assets.ts",
-    "dev": "bun scripts/assets.ts && wrangler dev",
-    "deploy": "bun scripts/assets.ts && wrangler deploy",
-    "check": "bun scripts/assets.ts && tsc -p . && bun test test"
+    "assets": "bun ../../integrations/postgres/scripts/assets.ts",
+    "dev": "bun ../../integrations/postgres/scripts/assets.ts && wrangler dev",
+    "deploy": "bun ../../integrations/postgres/scripts/assets.ts && wrangler deploy",
+    "check": "bun ../../integrations/postgres/scripts/assets.ts && tsc -p ."
   },
   "dependencies": {
-    "@electric-sql/pglite": "0.3.15",
-    "pg-gateway": "0.3.0-beta.4"
+    "@electric-sql/pglite": "0.3.15"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "5.20261127.1",
     "@types/bun": "1.4.5",
-    "@types/pg": "8.23.1",
-    "pg": "8.23.1",
     "typescript": "6.0.3",
     "wrangler": "4.169.0"
   }

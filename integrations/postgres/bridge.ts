@@ -54,7 +54,7 @@ function channel(url: string, token: string) {
   })
   return {
     opened,
-    async send(frame: Uint8Array): Promise<Uint8Array> {
+    async send(frame: Uint8Array<ArrayBuffer>): Promise<Uint8Array> {
       await opened
       if (failure) throw failure
       return new Promise((resolve) => {
