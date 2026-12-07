@@ -5,8 +5,8 @@ description: Sandboxes for your agents and your code, on Linux machines you own.
 
 # Hermitbox
 
-Sandboxes for your agents and your code, on Linux machines you own. Each sandbox is a real
-computer to work in, and one command installs Hermitbox, as your own user.
+Each sandbox is a computer your agent or your code works in, on a Linux machine you own. One
+command installs Hermitbox, as your own user.
 
 ```sh
 curl -fsSL https://hbx.sh | sh
@@ -24,7 +24,7 @@ Then run your first command:
 
 Your agent gets a sandbox where it runs commands, installs packages, keeps files and publishes a
 port with a URL. You can open the same sandbox from your side: a terminal, an SSH session, that
-URL, or a desktop in your browser over noVNC. You can also run the agent itself inside one:
+URL, or a desktop in your browser. You can also run the agent itself inside one:
 `hermitbox create codex` opens Codex in a sandbox, and `hermitbox connect` reattaches later.
 
 ## Who it is for
@@ -43,8 +43,8 @@ URL, or a desktop in your browser over noVNC. You can also run the agent itself 
   Root, Docker and KVM turn on stronger isolation where the host has them; none of them is needed
   to start.
 - **Idle boxes keep their files.** Sleep stops a sandbox's compute and keeps its files. The next
-  command, connection or API call wakes it; a suspended wake measured 27.56 ms at p50 in the
-  [budget checks](reference/tiers.md#paired-budget-checks). A virtual machine can also sleep with
+  command, connection or API call wakes it, in
+  [28 ms at p50](reference/tiers.md#paired-budget-checks). A virtual machine can also sleep with
   its memory, and the same process carries on after a
   [wake of 220 ms at p50](reference/tiers.md#memory-sleep-and-wake).
 - **The same start every time.** Templates and snapshots start each new sandbox in a known state,
@@ -52,7 +52,7 @@ URL, or a desktop in your browser over noVNC. You can also run the agent itself 
   [starter projects](reference/templates.md#starter-projects), and `hermitbox template from <repo>`
   builds a template from a Git repository.
 - **The isolation you asked for, or a clear refusal.** Five tiers, from a confined process to a
-  Firecracker virtual machine with its own kernel, run side by side wherever the host allows
+  virtual machine with its own kernel, run side by side wherever the host allows
   them. A request that names a tier gets it, or a refusal that says what the host is missing.
 - **Every caller.** Agents connect over MCP. Code calls the TypeScript, Python and Rust SDKs, the
   CLI or the HTTP API.

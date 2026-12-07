@@ -28,6 +28,3 @@ export function trail(entries: SidebarEntry[]): string[] {
   }
   return []
 }
-/** Reading time at 200 words a minute, rounded up. */
-export const readingMinutes = (body: string | undefined) =>
-  Math.max(1, Math.ceil((body ?? '').split(/\s+/).filter(Boolean).length / 200))
