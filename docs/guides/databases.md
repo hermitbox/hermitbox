@@ -65,8 +65,10 @@ anything is sent, and the API never sees the field.
   move or a fork, the database answers again with nothing to run. A spec's own `entrypoint` and its
   other `processes` start once the bridge listens, so one that connects at startup (to run
   migrations, say) finds the database there; after 30 seconds without it, each starts anyway and a
-  line on stderr says the bridge isn't listening. Once the sandbox is made, the CLI checks its image
-  for `sh` and for Bun or Node 22 (a global `WebSocket`), and that nothing in it already listens on
+  line on stderr says the bridge isn't listening. A template's `start` command doesn't wait yet:
+  control makes it the entrypoint after the CLI has sent the request, so its first connection can
+  come before the bridge listens. Once the sandbox is made, the CLI checks its image for `sh` and
+  for Bun or Node 22 (a global `WebSocket`), and that nothing in it already listens on
   127.0.0.1:5432, then writes the bridge into its storage and waits until the bridge itself holds
   the port. An image without them (a distroless one has no `sh`), an image with its own listener on
   5432, a spec with `network: none`, `start: false` or an egress deny rule matching the Worker's
