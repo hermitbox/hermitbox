@@ -58,5 +58,10 @@ export async function screenshot(
       message: body?.error?.message ?? `the engine answered ${answer.status}`,
     }
   }
-  return { ok: true, png: new Uint8Array(await answer.arrayBuffer()) }
+  try {
+    return { ok: true, png: new Uint8Array(await answer.arrayBuffer()) }
+  } catch (error) {
+    // The answer started but its body broke off, or ran past the deadline.
+    return { ok: false, message: `the screenshot didn't arrive: ${String(error)}` }
+  }
 }
