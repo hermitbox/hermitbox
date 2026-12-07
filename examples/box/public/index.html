@@ -20,6 +20,8 @@
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/css/xterm.css">
 <link rel="stylesheet" href="/console.css">
 <style>
+  body { grid-template-rows: auto 1fr auto; }
+  .what { padding: 6px 10px; color: var(--dim); border-bottom: 1px solid var(--line); }
   #term { height: 100%; }
   #ts { position: fixed; right: 10px; bottom: 32px; }
   #ts.shown { padding: 6px; background: var(--bg); border: 1px solid var(--line); }
@@ -28,6 +30,7 @@
 </style>
 </head>
 <body>
+<header class="what">What this is: a Linux terminal on Cloudflare. A Worker (code Cloudflare runs per request) serves this page; your machine is a Durable Object (one small server with its own database) running Linux inside it. hbx browse opens pages in a second Worker that runs a browser.</header>
 <main class="screen"><div id="term"></div></main>
 <footer class="status">
   <span class="mark">hermitbox</span>

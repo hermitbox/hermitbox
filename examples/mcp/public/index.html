@@ -8,6 +8,8 @@
 <meta name="theme-color" content="#0a0a0a">
 <link rel="stylesheet" href="/console.css">
 <style>
+  body { grid-template-rows: auto 1fr auto; }
+  .what { padding: 6px 10px; color: var(--dim); border-bottom: 1px solid var(--line); }
   .screen { overflow-y: auto; padding: 16px; }
   .screen > * { max-width: 88ch; }
   p { margin: 0 0 1em; }
@@ -19,6 +21,7 @@
 </style>
 </head>
 <body>
+<header class="what">What this is: one URL you give your own AI agent. A Worker (code Cloudflare runs per request) answers it; each sign-in gets a Durable Object (one small server with its own database) running a Linux machine your agent drives. The model is yours.</header>
 <main class="screen">
 <p class="hi">Hermitbox MCP: a Linux machine for your agent, in one URL.</p>
 <p>Add the URL to any agent that speaks MCP. When it first connects you approve it in your browser, and it gets its own Linux machine inside one Cloudflare Durable Object, with the Hermitbox SDK's sandbox tools: <span class="hi">sandbox_run</span>, <span class="hi">sandbox_read</span>, <span class="hi">sandbox_write</span>, <span class="hi">sandbox_snapshot</span>, <span class="hi">sandbox_rewind</span>, <span class="hi">sandbox_fork</span>, <span class="hi">sandbox_sleep</span>, <span class="hi">sandbox_wake</span> and <span class="hi">sandbox_list</span>. The machine sleeps into SQLite when no tool uses it and wakes on the next call with its files, memory and processes.</p>
