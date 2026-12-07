@@ -155,8 +155,10 @@ function size() {
 }
 function showStatus() {
   const project = state.project
-  $('s-box').textContent = project ? short(project.sandbox) : 'no sandbox'
-  $('s-version').textContent = `v${project?.versions.at(-1)?.n ?? 0}`
+  $('s-box').textContent = project ? short(project.sandbox) : ''
+  $('s-version').textContent = project
+    ? `v${project.versions.at(-1)?.n ?? 0}`
+    : ''
   $('s-size').textContent = state.sample
     ? `${Math.round((state.sample.memoryWorkingSetBytes ?? state.sample.memoryBytes ?? 0) / 1048576)}M of ${size()}`
     : size()
@@ -171,10 +173,7 @@ function preview(project, reload) {
   const pane = $('preview-pane')
   // An app with nothing built yet shows nothing, never the app that was open before it.
   if (!project?.previewUrl || !project.versions.length) {
-    $('preview-title').replaceChildren(
-      span('1:preview', 'hi'),
-      ' waiting for the first build',
-    )
+    $('preview-title').replaceChildren(span('1:preview', 'hi'))
     const empty = document.createElement('div')
     empty.id = 'preview-pane'
     empty.className = 'preview-empty'
@@ -321,7 +320,7 @@ async function make() {
       const status = (await call(`/api/projects/${made.id}`)).status ?? {}
       await attach(
         { ...made, status },
-        `Created sandbox ${short(made.sandbox)} from vite-react with postgres on the ${status.isolation ?? '?'} tier`,
+        `Created sandbox ${short(made.sandbox)} with its own Postgres, on the ${status.isolation ?? '?'} tier`,
       )
       if (!made.required?.length)
         fail(`Not kept off the host: ${made.refused ?? 'refused'}`)
@@ -666,8 +665,6 @@ async function boot() {
       return
     }
     limitLine(config)
-    setState('ready')
-    event('one click builds your app')
     await clicked
     $('go').disabled = true
     enter()

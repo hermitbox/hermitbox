@@ -38,7 +38,7 @@
     </section>
     <section class="how" id="how" aria-label="how it works">
       <h2>how it works</h2>
-      <p>The button makes a Hermitbox sandbox on one server we run, from a Vite and React template with its own Postgres. An agent in the sandbox builds what you ask for, and the right half of the screen shows the app as it changes.</p>
+      <p>The button makes a Hermitbox sandbox on one server we run, from a React app template with its own Postgres database. An agent in the sandbox builds what you ask for, and the right half of the screen shows the app as it changes.</p>
       <p>Each request ends in a snapshot. Type <b>versions</b> to list them, <b>back v1</b> to restore v1 into a fresh sandbox, or <b>fork v1</b> to start a second app from it beside the first. After <b>sleep</b> and <b>wake</b>, the app's files and database are as you left them.</p>
       <p>Without a key, a scripted agent does the building. To use Claude or Codex, type <b>key</b> followed by your Anthropic or OpenAI key. The key stays in that browser tab and goes to the sandbox with each request; we don't store or log it.</p>
       <p>The sandbox can reach the npm registry and the two model APIs and nothing else. Type <b>isolation</b> to try the host, its neighbours and the cloud's metadata service from inside; each attempt is blocked.</p>
@@ -55,18 +55,18 @@
       </div>
     </section>
     <section class="pane" aria-label="preview">
-      <div class="pane-title" id="preview-title"><b>1:preview</b> waiting for the first build</div>
+      <div class="pane-title" id="preview-title"><b>1:preview</b></div>
       <div id="preview-pane" class="preview-empty">nothing built yet</div>
     </section>
   </main>
   <footer class="status">
     <span class="mark">hermitbox</span>
     <span class="seg">build</span>
-    <span class="seg wide" id="s-box">no sandbox</span>
-    <span class="seg" id="s-state">starting</span>
+    <span class="seg wide" id="s-box"></span>
+    <span class="seg" id="s-state"></span>
     <span class="seg wide" id="s-size"></span>
-    <span class="seg wide" id="s-version">v0</span>
-    <span class="fill wide" id="s-event">booting</span>
+    <span class="seg wide" id="s-version"></span>
+    <span class="fill wide" id="s-event"></span>
     <span class="seg wide" id="s-life"></span>
     <button type="button" id="s-help">help</button>
     <a href="https://github.com/hermitbox/hermitbox/tree/main/examples/app-builder" rel="noopener">source</a>

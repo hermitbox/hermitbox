@@ -212,6 +212,7 @@ function event(text) {
 
 function renderStatus() {
   $('panes').dataset.count = String(panes.length)
+  $('hint').hidden = panes.length === 0
   $('windows').textContent = panes
     .map(
       (pane, i) =>
@@ -558,7 +559,6 @@ const VERBS = {
     )
     const box = result.boxes.find((held) => held.id === result.fork)
     pane.line(ok(`Snapshot ${result.snapshot} taken`, result.snapshotMs))
-    pane.line(ok('Leased 1 unit', result.leaseMs))
     pane.line(
       ok(
         `Forked ${box.id} on ${box.about?.isolation}${isolation ? ', as asked' : ', the host’s default'}`,

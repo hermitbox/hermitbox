@@ -204,7 +204,7 @@ export function startAppBuilder(options: AppBuilderOptions = {}) {
     // From here to the reservation nothing waits, so concurrent requests can't all pass the cap.
     if (open.minFreeBytes && freeBytes(builder.store.path) < open.minFreeBytes)
       return refuse(
-        'This server is short of disk; try again in a few minutes',
+        'There is no room for a new app right now; try again in a few minutes',
         StatusCodes.SERVICE_UNAVAILABLE,
       )
     const place = builder.reserve(open.maxProjects)
