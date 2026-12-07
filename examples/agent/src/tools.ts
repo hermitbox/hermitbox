@@ -31,6 +31,15 @@ export function bound(
   }
 }
 
+/** `promise`, or a rejection once `ms` have passed. */
+function within<T>(promise: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`no answer in ${ms} ms`)), ms)
+  })
+  return Promise.race([promise, late]).finally(() => clearTimeout(timer))
+}
+
 /** A machine that woke and didn't answer: the turn ends with this message. */
 export class MachineStuck extends Error {}
 
@@ -42,18 +51,18 @@ export interface Observer {
 
 export function linuxTools(linux: Linux, observe: Observer) {
   const awake = async () => {
-    const wake = await linux.wake()
-    if (wake.how === 'running') return
-    observe.woke(wake)
-    // A woken machine answers at once; one that doesn't (a fork's first
-    // wake, beside other machines in its isolate) is dropped unsaved, so the
-    // next message restores it again, and the answer ends here.
+    // A machine wakes in seconds and then answers at once. One that doesn't
+    // (a fork's first wake, beside other machines in its isolate) is dropped
+    // unsaved, so the next message restores it again, and the answer ends.
     try {
+      const wake = await within(linux.wake(), limits.wakeMs)
+      if (wake.how === 'running') return
+      observe.woke(wake)
       await linux.run(['true'], { timeoutMs: limits.wakeCheckMs })
     } catch {
-      await linux.drop(limits.wakeCheckMs)
+      void linux.drop(limits.wakeCheckMs)
       throw new MachineStuck(
-        `This agent's Linux didn't wake: it gave no answer within ${limits.wakeCheckMs / 1000} s of waking. A fork's first wake can fail like this. Send the message again to retry, or delete the agent.`,
+        `This agent's Linux didn't wake: it gave no answer within ${limits.wakeMs / 1000} s of being woken. A fork's first wake can fail like this. Send the message again to retry, or delete the agent.`,
       )
     }
   }

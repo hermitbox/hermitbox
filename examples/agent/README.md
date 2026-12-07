@@ -38,9 +38,10 @@ agent and its Linux now rather than at its deadline.
 
 A fork's first wake can fail. Its first command wakes its copy of the Linux,
 which can get stuck when other machines are awake in the same isolate (see
-what is rough, below). A woken machine must answer one command within 10
-seconds (`wakeCheckMs`); one that doesn't is stopped unsaved and the answer
-ends with an error event saying the Linux didn't wake. Send the message again
+what is rough, below). A wake must finish within 20 seconds (`wakeMs`)
+and the woken machine answer one command within 10 (`wakeCheckMs`); one that
+doesn't is stopped unsaved and the answer ends with an error event saying the
+Linux didn't wake. Send the message again
 to retry from the same snapshot, or delete the fork. Running forks' work one
 after another, each fork asleep before the next wakes, makes it rarer.
 

@@ -111,6 +111,28 @@ test('a woken machine that gives no answer is dropped and ends the answer', asyn
   await expect(run).rejects.toBeInstanceOf(MachineStuck)
   expect(ran).toEqual([['true']])
   expect(dropped).toEqual([limits.wakeCheckMs])
+})
+
+test('a wake that never finishes ends the answer too', async () => {
+  const linux = {
+    wake: () => new Promise(() => {}),
+    drop: async () => {},
+  } as unknown as Linux
+  const ended: string[] = []
+  const calls = watched(
+    linuxTools(linux, { woke: () => {}, slept: () => {} }),
+    { called: () => {}, returned: () => {}, stuck: (e) => ended.push(e.message) },
+  )
+  const realTimeout = globalThis.setTimeout
+  globalThis.setTimeout = ((f: () => void) => realTimeout(f, 0)) as typeof setTimeout
+  try {
+    await expect(
+      calls.sandbox_run.execute?.({ command: ['ls'] }, options),
+    ).rejects.toBeInstanceOf(MachineStuck)
+  } finally {
+    globalThis.setTimeout = realTimeout
+  }
+  expect(ended[0]).toContain("didn't wake")
   expect(ended[0]).toContain("didn't wake")
   expect(ended[0]).toContain('delete the agent')
 })

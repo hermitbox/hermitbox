@@ -28,10 +28,12 @@ export const limits = {
    */
   idleMs: 5 * SECOND,
   /**
-   * How long a machine just woken has to answer its first command. A
-   * restored machine answers in a second or two; one that doesn't is stuck
-   * (README.md, what is rough), and the answer ends with an error.
+   * How long a wake may take: a restore or a boot takes a few seconds. One
+   * that takes longer is stuck (README.md, what is rough), and the answer
+   * ends with an error.
    */
+  wakeMs: 20 * SECOND,
+  /** How long a machine just woken has to answer its first command. */
   wakeCheckMs: 10 * SECOND,
   /** The longest message a visitor may send the agent. */
   promptChars: 2000,
