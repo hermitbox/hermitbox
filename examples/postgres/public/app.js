@@ -85,7 +85,7 @@ async function call(path, body) {
     ok: false,
     error: { message: `the Worker answered ${answer.status}` },
   }))
-  return result
+  return { ...result, status: answer.status }
 }
 
 /** A result as psql prints one: aligned columns, then the row count. */
@@ -470,7 +470,9 @@ function recalled() {
 async function resume() {
   const t = now()
   const found = await call('databases')
-  if (!found.ok) {
+  // Only the Worker saying they ended (410) forgets the id; any other failure keeps it, so a
+  // reload tries again rather than losing the visitor's databases.
+  if (found.status === 410) {
     remember('')
     log(
       'info',
@@ -478,6 +480,10 @@ async function resume() {
     )
     return false
   }
+  if (!found.ok)
+    throw new Error(
+      `Couldn't reach your databases (${found.error.message}); reload to try again`,
+    )
   // Kept in both places, so the address shown finds them and this browser does next time.
   remember(visitor)
   databases = found.databases
