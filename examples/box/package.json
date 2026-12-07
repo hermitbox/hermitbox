@@ -9,7 +9,7 @@
     "check": "tsc -p . && bun test test"
   },
   "dependencies": {
-    "unkernel": "0.3.0-261202-b033dc7"
+    "unkernel": "https://github.com/hermitbox/unkernel/releases/download/v0.3.0-261202-b033dc7.hermitbox.1/unkernel-0.3.0-261202-b033dc7.hermitbox.1.tgz"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "5.20261127.1",

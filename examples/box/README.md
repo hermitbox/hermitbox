@@ -122,5 +122,9 @@ deleted a day after its last use, its rows included.
 - `public/`: the page.
 
 unkernel is `MIT AND GPL-2.0-only`: its SDK is MIT, its Linux kernel GPL-2.0.
-This example runs the kernel unmodified, as published on npm; its source is
-the unkernel repository.
+This example runs a build from [hermitbox/unkernel](https://github.com/hermitbox/unkernel),
+a fork of unkernel 0.3.0-261202-b033dc7 with one change to its JavaScript: in
+Workers, an idle kernel's short waits use timers alone, never
+`Atomics.waitAsync`, whose rare wake-up there left the kernel stopped. The
+kernel is unmodified. The package is the fork's release `v0.3.0-261202-b033dc7.hermitbox.1`, and its
+source, the kernel's included, is in that repository at the release's commit.
