@@ -121,6 +121,9 @@ function openNeeds(
     ...(body.processes?.length
       ? [nodeSchema['x-hermitbox-processes'].feature]
       : []),
+    ...(body.processes?.some((process) => process.readyPort !== undefined)
+      ? [nodeSchema['x-hermitbox-processes'].readyFeature]
+      : []),
   ]
 }
 

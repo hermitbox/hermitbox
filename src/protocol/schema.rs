@@ -101,6 +101,7 @@ fn document(title: &str, contract: Contract, add: impl FnOnce(&mut SchemaGenerat
         "x-hermitbox-process": {"imageProblem": crate::protocol::PROCESS_IMAGE_PROBLEM,
             "namespaceHelper": hermitbox_agent::process_namespaces::HELPER},
         "x-hermitbox-processes": {"feature": crate::protocol::PROCESSES_FEATURE,
+            "readyFeature": crate::protocol::PROCESS_READY_FEATURE,
             "maxProcesses": hermitbox_agent::spec_processes::MAX_PROCESSES,
             "maxNameBytes": hermitbox_agent::spec_processes::MAX_NAME_BYTES,
             "maxCommandArguments": crate::protocol::validate::MAX_ENTRYPOINT_ARGS,

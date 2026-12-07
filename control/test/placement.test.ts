@@ -656,4 +656,23 @@ test('processes are required of the tier that serves them, by name', () => {
   expect(() =>
     requireWorkloadFeatures({ ...spec, processes: [] }, ['tier-container']),
   ).not.toThrow()
+  // A readyPort is taken only where the tier's agent waits on it.
+  const ready = contract['x-hermitbox-processes'].readyFeature
+  const waiting: RuntimeSpec = {
+    ...spec,
+    processes: [{ name: 'bridge', command: ['bun'], readyPort: 5432 }],
+  }
+  expect(() =>
+    requireWorkloadFeatures(waiting, [
+      'tier-container',
+      `tier-container:${feature}`,
+    ]),
+  ).toThrow(`Node lacks required features: ${ready}`)
+  expect(() =>
+    requireWorkloadFeatures(waiting, [
+      'tier-container',
+      `tier-container:${feature}`,
+      `tier-container:${ready}`,
+    ]),
+  ).not.toThrow()
 })

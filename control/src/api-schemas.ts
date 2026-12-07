@@ -87,6 +87,9 @@ export const makeSchema = z
               .array(z.string().refine((v) => !v.includes('\0')))
               .min(1)
               .max(writes['x-hermitbox-processes'].maxCommandArguments),
+            // The port it listens on, on 127.0.0.1: the entrypoint and the other processes
+            // start once it does. Only tiers announcing process-ready take it.
+            readyPort: z.number().int().min(1).max(65535).optional(),
           })
           .strict(),
       )

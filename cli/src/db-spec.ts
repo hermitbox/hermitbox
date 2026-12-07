@@ -22,7 +22,6 @@
  */
 import { createHmac } from 'node:crypto'
 import type { MakeRequest, Sandbox } from 'hermitbox'
-import { SECOND_MS } from '../../control/src/durations.ts'
 import bridgeSource from '../../integrations/postgres/bridge.bundle.txt' with {
   type: 'text',
 }
@@ -180,61 +179,23 @@ export function cloudRequest(
       HERMITBOX_PG_PASSWORD: password,
       DATABASE_URL: sandboxDatabaseUrl(password),
     },
-    // The spec's own processes start with the bridge, on every boot; each waits for it as the
-    // entrypoint does.
+    // The bridge names its port, so the sandbox's agent starts the entrypoint (a template's
+    // start command among them) and the spec's other processes once it listens.
     processes: [
-      ...(request.processes ?? []).map((process) =>
-        process.command.length
-          ? { ...process, command: afterBridge(process.command) }
-          : process,
-      ),
+      ...(request.processes ?? []),
       bridgeProcess(path, database.wire),
     ],
-    ...(request.entrypoint?.length
-      ? { entrypoint: afterBridge(request.entrypoint) }
-      : {}),
     ...(request.egress && allow && !allow.includes(host)
       ? { egress: { ...request.egress, allow: [...allow, host] } }
       : {}),
   }
 }
 
-/** How long a spec's own entrypoint waits for the bridge before it starts anyway. */
-export const BRIDGE_WAIT_MS = 30 * SECOND_MS
-
-/** The spec's own entrypoint or process, started once the bridge listens: the agent starts the entrypoint
- * before its processes, and the bridge only once its file is written after the sandbox is made, so
- * an entrypoint that connects at startup (migrations, say) would find nothing there and could take
- * the sandbox down with it. It waits on the kernel's own table of listening sockets in the
- * sandbox's network, the one place every tier shows whatever its working directory. The wait is
- * bounded: a bridge that never listens (its runtime gone from the image, a crash at start) leaves a
- * line on stderr, in the sandbox's logs, and the command starts and meets the failure itself. */
-export function afterBridge(
-  entrypoint: readonly string[],
-  port = BRIDGE_PORT,
-  waitMs = BRIDGE_WAIT_MS,
-) {
-  const hex = port.toString(16).toUpperCase().padStart(4, '0')
-  const listening = `0100007F:${hex} 00000000:0000 0A`
-  const tries = Math.ceil(waitMs / BRIDGE_POLL_MS)
-  const seconds = BRIDGE_POLL_MS / SECOND_MS
-  const late =
-    `hermitbox: the database bridge is not listening on 127.0.0.1:${port} ` +
-    `after ${waitMs / SECOND_MS}s; starting anyway`
-  return [
-    'sh',
-    '-c',
-    `i=0; until grep -q '${listening}' /proc/net/tcp 2>/dev/null; do ` +
-      `i=$((i+1)); if [ "$i" -ge ${tries} ]; then echo '${late}' >&2; break; fi; ` +
-      `sleep ${seconds}; done; exec "$@"`,
-    'entrypoint',
-    ...entrypoint,
-  ]
-}
-
 /** The bridge's process: it waits for its file in the sandbox's storage, then runs it with
  * the image's Bun or Node. The sandbox's agent starts it on every boot and again if it ends, so
- * it outlives a wake, a restart, a move or a fork; the file lives where the data does. */
+ * it outlives a wake, a restart, a move or a fork; the file lives where the data does. Its
+ * `readyPort` holds the entrypoint and the spec's other processes until it listens, for at most
+ * 30 seconds, after which they start anyway and the sandbox's logbook says why. */
 export function bridgeProcess(path: string, wire: string) {
   const script = [
     `while [ ! -f "$1" ]; do sleep 1; done`,
@@ -252,6 +213,7 @@ export function bridgeProcess(path: string, wire: string) {
       wire,
       String(BRIDGE_PORT),
     ],
+    readyPort: BRIDGE_PORT,
   }
 }
 

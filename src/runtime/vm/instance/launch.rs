@@ -359,17 +359,16 @@ impl VmRuntime {
                 deadline,
             )
             .await?;
-        if entry
+        let processes = entry
             .spec
             .agent
             .as_ref()
-            .is_some_and(|agent| !agent.processes.is_empty())
-            && bundle.bootstrap().metadata.processes_version
-                < hermitbox_agent::spec_processes::VERSION
-        {
-            return Err(RuntimeError::Unavailable(
-                hermitbox_agent::spec_processes::UNSUPPORTED.into(),
-            ));
+            .map_or(&[][..], |agent| &agent.processes[..]);
+        if let Some(problem) = crate::runtime::spec_processes_problem(
+            processes,
+            bundle.bootstrap().metadata.processes_version,
+        ) {
+            return Err(RuntimeError::Unavailable(problem.into()));
         }
         let mut boot =
             super::guest::boot(&entry.spec, &entry.id, &image, &configuration, (uid, gid))?;

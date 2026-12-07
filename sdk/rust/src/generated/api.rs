@@ -644,6 +644,9 @@ impl std::fmt::Display for ServiceKind {
 pub struct MakeRequestProcesse {
     pub name: String,
     pub command: Vec<String>,
+    #[serde(rename = "readyPort")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ready_port: Option<u16>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]

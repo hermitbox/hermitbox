@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 The Hermitbox Authors
 // SPDX-License-Identifier: AGPL-3.0-only
-// Generated from openapi/node-reads.openapi.json; sha256 2fb3e4e228de9d4855b81f55bd93d777f2b3c017785470501debb4a2c0806d3e.
+// Generated from openapi/node-reads.openapi.json; sha256 9b06352727075d17505c23d49adeac1a2c8dc57f5062268e86786c8ec2352602.
 export type paths = Record<string, never>;
 export type webhooks = Record<string, never>;
 export interface components {
@@ -206,6 +206,13 @@ export interface components {
             command: string[];
             /** @description Lowercase letters, digits and dashes; unique within the spec. */
             name: string;
+            /**
+             * Format: uint16
+             * @description The TCP port it listens on, on 127.0.0.1, once ready: the entrypoint and the spec's other
+             *     processes start once it accepts connections, for at most 30 seconds. Sent only after the
+             *     serving tier announces process-ready.
+             */
+            readyPort?: number | null;
         };
         /** @enum {string} */
         Proto: "tcp" | "udp";

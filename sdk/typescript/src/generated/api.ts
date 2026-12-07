@@ -813,6 +813,7 @@ export interface components {
             processes?: {
                 name: string;
                 command: string[];
+                readyPort?: number;
             }[];
             resources?: {
                 /**
@@ -1003,6 +1004,7 @@ export interface components {
                 processes?: {
                     name: string;
                     command: string[];
+                    readyPort?: number;
                 }[];
                 resources?: {
                     /**
