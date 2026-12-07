@@ -274,9 +274,9 @@ export async function visitCopy(
       cookie = visitorCookie(visitor, limits.keepS)
     }
     const hb = client(env)
-    // A copy of another version: this link wants its own version.
-    if (seen.copy) await release(visit, hb, visitor)
-    const claim = await remote.claim(visitor, version.n)
+    // A copy of another version is replaced by one of this link's version,
+    // once that one is made.
+    const claim = await remote.claim(visitor, version.n, Boolean(seen.copy))
     if (claim.kind === 'wait') return waitForCopy(visit, visitor, shared)
     if (claim.kind === 'have') copy = claim.copy
     else {
@@ -322,6 +322,7 @@ export async function visitCopy(
         )
       }
       placed(visit, given.token)
+      if (seen.copy) await release(visit, hb, visitor)
       await remote.made(visitor, copy, limits)
       if (choice.kind === 'pool')
         ctx.waitUntil(
@@ -436,8 +437,9 @@ async function reserved(
     if (!moment) return shared()
     const fresh = visitor ?? newVisitor()
     const cookie = visitor ? undefined : visitorCookie(fresh, limits.keepS)
-    if (state?.copies?.[fresh]) await release(visit, hb, fresh)
-    const claim = await remote.claim(fresh, -1)
+    // The visitor's copy now, kept until the moment's copy is made.
+    const had = Boolean(state?.copies?.[fresh])
+    const claim = await remote.claim(fresh, -1, had)
     if (claim.kind !== 'make') return redirect('/', cookie)
     const given = await place(visit, hb, true)
     const choice = choose({
@@ -457,6 +459,7 @@ async function reserved(
     try {
       const copy = await make(hb, visit, { ...moment, moment: id }, undefined)
       placed(visit, given.token)
+      if (had) await release(visit, hb, fresh)
       await remote.made(fresh, copy, limits)
     } catch {
       placed(visit, given.token)

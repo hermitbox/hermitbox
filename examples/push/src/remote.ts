@@ -257,11 +257,17 @@ export class Remote extends DurableObject<RemoteEnv> {
 
   /** A visitor's copy, or what to do to give them one: a pooled copy of
    * version `n` (taken from the pool here), a fork, or a wait while
-   * another of their requests makes it. */
-  async claim(visitor: string, n: number, now = Date.now()): Promise<Claim> {
+   * another of their requests makes it. With `replace`, a visitor who has
+   * a copy is given what to make too, and the caller swaps it in. */
+  async claim(
+    visitor: string,
+    n: number,
+    replace = false,
+    now = Date.now(),
+  ): Promise<Claim> {
     const state = await this.#read()
     const copy = state?.copies?.[visitor]
-    if (copy) return { kind: 'have', copy }
+    if (copy && !replace) return { kind: 'have', copy }
     const making = this.#making.get(visitor)
     if (making && making > now - MAKING_MS) return { kind: 'wait' }
     this.#making.set(visitor, now)
