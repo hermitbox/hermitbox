@@ -47,6 +47,8 @@ type GateEnv = {
 
 export class Gate extends DurableObject<GateEnv> {
   readonly #live: number
+  /** Visitors whose renewal is waiting on their databases, kept from `#forget` until it ends. */
+  readonly #renewing = new Map<string, number>()
 
   constructor(ctx: DurableObjectState, env: GateEnv) {
     super(ctx, env)
@@ -72,14 +74,17 @@ export class Gate extends DurableObject<GateEnv> {
     // last use has passed; their database names go with them.
     const counted = now - Math.max(HOUR_MS, limits.perAddressWindowMs)
     const lived = now - limits.lifetimeMs
+    const renewing = JSON.stringify([...this.#renewing.keys()])
     sql.exec(
-      'DELETE FROM visitor WHERE at < ? AND coalesce(used, at) < ?',
+      'DELETE FROM visitor WHERE at < ? AND coalesce(used, at) < ? AND id NOT IN (SELECT value FROM json_each(?))',
       counted,
       lived,
+      renewing,
     )
     sql.exec(
-      'DELETE FROM db WHERE visitor NOT IN (SELECT id FROM visitor WHERE coalesce(used, at) >= ?)',
+      'DELETE FROM db WHERE visitor NOT IN (SELECT id FROM visitor WHERE coalesce(used, at) >= ?) AND visitor NOT IN (SELECT value FROM json_each(?))',
       lived,
+      renewing,
     )
   }
 
@@ -144,12 +149,20 @@ export class Gate extends DurableObject<GateEnv> {
       .exec('SELECT name FROM db WHERE visitor = ?', visitor)
       .toArray()
       .map((name) => String(name.name))
-    await Promise.all(
-      names.map((name) => {
-        const id = this.env.DATABASE.idFromName(`${visitor}/${name}`)
-        return (this.env.DATABASE.get(id) as unknown as Kept).keep(end)
-      }),
-    )
+    // While the databases move, another request may clean up: this visitor is kept from it.
+    this.#renewing.set(visitor, (this.#renewing.get(visitor) ?? 0) + 1)
+    try {
+      await Promise.all(
+        names.map((name) => {
+          const id = this.env.DATABASE.idFromName(`${visitor}/${name}`)
+          return (this.env.DATABASE.get(id) as unknown as Kept).keep(end)
+        }),
+      )
+    } finally {
+      const left = (this.#renewing.get(visitor) ?? 1) - 1
+      if (left > 0) this.#renewing.set(visitor, left)
+      else this.#renewing.delete(visitor)
+    }
     // Recorded only once every database holds the new end: a renewal that failed is tried
     // again by the next use instead of being skipped for a step. Renewals that overlap can
     // finish out of order, so the later use is the one kept.
@@ -160,7 +173,7 @@ export class Gate extends DurableObject<GateEnv> {
         visitor,
       )
       .toArray()[0]
-    return kept ? Number(kept.used) + limits.lifetimeMs : end
+    return kept ? Number(kept.used) + limits.lifetimeMs : undefined
   }
 
   /** The visitor's databases, oldest first. */
