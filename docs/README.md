@@ -63,6 +63,8 @@ Every page of the Hermitbox documentation, grouped as in the sidebar. New here? 
   rebuilds it in your own account.
 - [Get your own Linux on Cloudflare](showcases/get-your-own-linux.md): a Linux terminal per
   visitor in a Durable Object, which sleeps into its own database and wakes on the next key.
+- [Get your own AI agent with a Linux on Cloudflare](showcases/get-your-own-agent.md): an AI agent
+  per user with a Linux of its own that sleeps between turns.
 
 ## Integrations
 

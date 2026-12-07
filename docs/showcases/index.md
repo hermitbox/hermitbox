@@ -15,6 +15,7 @@ and what it costs to run.
 
 | Showcase | What you get | Live demo |
 | --- | --- | --- |
+| [Get your own AI agent with a Linux on Cloudflare](get-your-own-agent.md) | An AI agent per user, with a Linux machine of its own that sleeps between turns and keeps its files and processes | [agent demo](https://hermitbox-agent.cloudflare-c49.workers.dev) |
 | [Get your own Linux on Cloudflare](get-your-own-linux.md) | A Linux machine in a Durable Object, made for one visitor, that sleeps into its own database and wakes on the next key | [box.hermitbox.dev](https://box.hermitbox.dev) |
 
 The demos run on Cloudflare: each visitor's machine is a Durable Object, one small server with its
