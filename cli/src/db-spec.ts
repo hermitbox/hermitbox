@@ -45,6 +45,10 @@ export const BRIDGE_PROCESS = 'postgres-bridge'
 /** Where the bridge lives, relative to the sandbox's storage: the files API writes there, and a
  * spec process starts there on every tier. */
 export const BRIDGE_FILE = '.hermitbox/postgres-bridge.mjs'
+/** Exits 0 where the runtime has the global WebSocket the bridge needs. */
+const HAS_WEBSOCKET = "process.exit(typeof WebSocket === 'function' ? 0 : 1)"
+/** Exits 0 when something already listens on the bridge's port. */
+const LISTENING = `require('net').connect(${BRIDGE_PORT},'127.0.0.1').on('connect',()=>process.exit(0)).on('error',()=>process.exit(1))`
 /** A shell's exit status for a command it can't find (POSIX, Shell Command Language 2.8.2). */
 const NO_COMMAND = 127
 /** How long the bridge has to start listening: the process checks for its file each second. */
@@ -148,8 +152,9 @@ export function bridgeProcess(path: string, wire: string) {
   }
 }
 
-/** Checks the image runs the bridge, before anything is written into the sandbox, then puts the
- * bridge in its storage and waits until it listens. */
+/** Checks the image runs the bridge and its port is free, before anything is written into the
+ * sandbox, then puts the bridge in its storage and waits until the bridge itself holds the port:
+ * its ready marker, written only once it listens, not just any listener on 5432. */
 export async function placeBridge(
   sandbox: Sandbox,
   name: string,
@@ -170,13 +175,32 @@ export async function placeBridge(
     throw new Error(
       `postgres: ${name} needs Bun or Node 22 in the sandbox's image to run its bridge, and ${image} has neither. Add one to the image, or use one that has it (oven/bun, node:22).`,
     )
+  // The bridge speaks to the database over the runtime's own WebSocket, which Node has only from 22.
+  if ((await sandbox.run([runtime, '-e', HAS_WEBSOCKET])).code !== 0)
+    throw new Error(
+      `postgres: ${name}'s bridge needs a global WebSocket, and ${image}'s ${runtime} has none. Use Bun or Node 22 or later (oven/bun, node:22).`,
+    )
+  // Nothing runs the bridge yet, so anything on its port is another program's, which DATABASE_URL
+  // would reach instead of the database.
+  if ((await sandbox.run([runtime, '-e', LISTENING])).code === 0)
+    throw new Error(
+      `postgres: ${name}'s bridge listens on 127.0.0.1:${BRIDGE_PORT}, and something in ${image} already does. Stop it, or leave DATABASE_URL to the bridge.`,
+    )
+  const ready = `${path}.ready`
+  await sandbox.files.delete(ready).catch(() => undefined)
   await sandbox.write(path, bridgeSource)
-  const probe = `require('net').connect(${BRIDGE_PORT},'127.0.0.1').on('connect',()=>process.exit(0)).on('error',()=>process.exit(1))`
   for (let tries = 0; tries < BRIDGE_TRIES; tries++) {
-    if ((await sandbox.run([runtime, '-e', probe])).code === 0) return
+    // The files API resolves the path in the storage, as the process does.
+    if (
+      await sandbox.files.stat(ready).then(
+        () => true,
+        () => false,
+      )
+    )
+      return
     await Bun.sleep(BRIDGE_POLL_MS)
   }
   throw new Error(
-    `postgres: ${name}'s bridge did not start listening on 127.0.0.1:${BRIDGE_PORT} in the sandbox.`,
+    `postgres: ${name}'s bridge did not take 127.0.0.1:${BRIDGE_PORT} in the sandbox; its log is in the sandbox's logs under process:${BRIDGE_PROCESS}.`,
   )
 }

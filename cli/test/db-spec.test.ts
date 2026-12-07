@@ -138,28 +138,67 @@ test('the bridge is a spec process: kept running on every boot, its file in the 
   ])
 })
 
-/** A stand-in sandbox: `run` answers by command, and writes are recorded. `shell` false is an
- * image with no sh, as a distroless one. */
-function sandbox(runtime: string | undefined, shell = true) {
+/** A stand-in sandbox: `run` answers by command, writes are recorded, and the bridge's ready
+ * marker appears once its file is written. `shell` false is an image with no sh, as a distroless
+ * one; `websocket` false a Node before 22; `taken` an image with its own listener on 5432. */
+function sandbox(
+  runtime: string | undefined,
+  { shell = true, websocket = true, taken = false } = {},
+) {
   const wrote: string[] = []
+  const deleted: string[] = []
   const box = {
-    run: async (command: string[]) =>
-      command[0] !== 'sh'
-        ? { stdout: '', code: 0 }
-        : !shell
+    run: async (command: string[]) => {
+      if (command[0] === 'sh')
+        return !shell
           ? { stdout: '', code: 127 }
-          : { stdout: runtime ? `${runtime}\n` : '', code: runtime ? 0 : 1 },
+          : { stdout: runtime ? `${runtime}\n` : '', code: runtime ? 0 : 1 }
+      const script = command[2] ?? ''
+      if (script.includes('WebSocket'))
+        return { stdout: '', code: websocket ? 0 : 1 }
+      if (script.includes('connect('))
+        return { stdout: '', code: taken ? 0 : 1 }
+      return { stdout: '', code: 0 }
+    },
     write: async (path: string) => {
       wrote.push(path)
     },
+    files: {
+      delete: async (path: string) => {
+        deleted.push(path)
+      },
+      stat: async (path: string) => {
+        if (!wrote.some((file) => `${file}.ready` === path))
+          throw new Error('not found')
+        return { size: 6 }
+      },
+    },
   }
-  return { box: box as unknown as Sandbox, wrote }
+  return { box: box as unknown as Sandbox, wrote, deleted }
 }
 
-test("the bridge is written into the storage once the image's runtime is found, and listens", async () => {
-  const { box, wrote } = sandbox('/usr/local/bin/bun')
+test("the bridge is written into the storage once the image's runtime is found, and holds its port", async () => {
+  const { box, wrote, deleted } = sandbox('/usr/local/bin/bun')
   await placeBridge(box, 'dev', 'oven/bun:1', BRIDGE)
   expect(wrote).toEqual([BRIDGE])
+  // A ready marker left by an earlier bridge never stands for this one.
+  expect(deleted).toEqual([`${BRIDGE}.ready`])
+})
+
+test('a Node without a global WebSocket is refused by name before anything is written', async () => {
+  const { box, wrote } = sandbox('/usr/local/bin/node', { websocket: false })
+  await expect(placeBridge(box, 'dev', 'node:18', BRIDGE)).rejects.toThrow(
+    "needs a global WebSocket, and node:18's /usr/local/bin/node has none",
+  )
+  expect(wrote).toEqual([])
+})
+
+test("an image already listening on the bridge's port is refused before anything is written", async () => {
+  const { box, wrote } = sandbox('/usr/local/bin/bun', { taken: true })
+  await expect(placeBridge(box, 'dev', 'postgres:17', BRIDGE)).rejects.toThrow(
+    'and something in postgres:17 already does',
+  )
+  expect(wrote).toEqual([])
 })
 
 test('an image with neither Bun nor Node is refused by name before anything is written', async () => {
@@ -171,7 +210,7 @@ test('an image with neither Bun nor Node is refused by name before anything is w
 })
 
 test('an image with no sh is refused by name, before anything is written', async () => {
-  const { box, wrote } = sandbox('/nodejs/bin/node', false)
+  const { box, wrote } = sandbox('/nodejs/bin/node', { shell: false })
   await expect(
     placeBridge(box, 'dev', 'gcr.io/distroless/nodejs22', BRIDGE),
   ).rejects.toThrow('gcr.io/distroless/nodejs22 has no sh')
