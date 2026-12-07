@@ -324,8 +324,8 @@ class Pane {
       this.line(
         `${bold('Hermitbox Linux')} ${dim(`· Alpine ${facts.alpine} · Linux ${facts.kernel}`)}`,
       )
-      this.line(`Booted in ${seconds} s, in this tab. No server runs it.`)
-      this.line(`Sleep it, rewind it, fork it, share it: type ${bold('help')}.`)
+      this.line(`Booted in ${seconds} s, on your own CPU.`)
+      this.line(`Type ${bold('help')} to sleep, rewind, fork or share it.`)
       this.line()
       await this.openShell(gen)
       // The machine as it booted, for `rewind boot`, once the shell is idle.
@@ -334,6 +334,11 @@ class Pane {
     this.setState('running')
     const seconds = ((now() - started) / 1000).toFixed(2)
     event(`${this.name} ${snapshot ? 'resumed' : 'booted'} in ${seconds} s`)
+    if (this.name === 'm1' && $('booted').textContent === 'Booting…') {
+      $('booted').textContent = snapshot
+        ? `Resumed a shared machine in ${seconds} s.`
+        : `Booted in ${seconds} s.`
+    }
     if (note) this.line(note(now() - started))
     this.term.focus()
   }
@@ -645,7 +650,7 @@ const STAGES = {
 }
 
 const HELP = [
-  `${bold('Hermitbox Linux')}: this machine is a sandbox. What Hermitbox does with it:`,
+  `${bold('Hermitbox Linux')} is a sandbox, and these are the things Hermitbox does with one:`,
   '',
   `  ${bold('hbx sleep')}        stop the kernel and free its memory; your next key wakes it`,
   `  ${bold('snapshot')} [name]  save this moment: memory, processes, files`,
@@ -663,16 +668,16 @@ function about() {
   const u = pins.unkernel
   return [
     `${bold('Hermitbox Linux')} is Alpine ${pins.alpine.release.replace(/^v/, 'from unkernel ')}, set up at boot by this page.`,
-    `The kernel is unkernel ${u.version} (${u.kernel}, compiled to WebAssembly), unmodified;`,
-    'programs are aarch64, run by its JIT. It runs in this tab only, with no network.',
-    'Shared snapshots are stored for 7 days by a small Worker; nothing else leaves the tab.',
+    `The kernel is unkernel ${u.version} (${u.kernel}, compiled to WebAssembly), unmodified,`,
+    'and its JIT runs aarch64 programs. It runs in this tab only, with no network.',
+    'A small Worker keeps shared snapshots for 7 days. Everything else stays in the tab.',
     '',
     `kernel GPL-2.0, SDK MIT     ${location.origin}/vendor/unkernel/LICENSE`,
     `third-party notices        ${location.origin}/vendor/unkernel/THIRD-PARTY.md`,
     `exact source               ${u.source}`,
     `a copy of it               ${location.origin}/source/unkernel-${u.commit}.tar.gz`,
     `this page                  https://github.com/hermitbox/hermitbox/tree/main/examples/linux`,
-    `Hermitbox                  https://hermitbox.dev  (snapshot, fork, sleep and wake for real sandboxes)`,
+    `Hermitbox                  https://hermitbox.dev  (the same verbs, for sandboxes on your own machines)`,
   ].join('\n')
 }
 
@@ -814,7 +819,41 @@ document.addEventListener('visibilitychange', () => {
   }
 })
 
+/** The terminal door's copy button: both lines, as one command. */
+function copyLine() {
+  const button = $('copy-line')
+  button.addEventListener('click', () => {
+    // A new install is in ~/.local/bin for a user and /usr/local/bin for root,
+    // and the first may not be on PATH yet.
+    const text = `${$('line-1').textContent} && PATH="$HOME/.local/bin:$PATH" ${$('line-2').textContent}`
+    navigator.clipboard.writeText(text).then(
+      () => {
+        button.textContent = 'copied'
+        setTimeout(() => {
+          button.textContent = 'copy'
+        }, 1500)
+      },
+      () => {
+        button.textContent = 'select it'
+      },
+    )
+  })
+}
+
+/** The first screen folds away at the visitor's first key in a machine. */
+function foldOnType() {
+  const fold = (event) => {
+    if (!event.target.closest?.('.pane')) return
+    window.removeEventListener('keydown', fold, true)
+    $('snap').hidden = true
+    layout()
+  }
+  window.addEventListener('keydown', fold, true)
+}
+
 async function main() {
+  copyLine()
+  foldOnType()
   const first = new Pane()
   first.focus()
   const t = now()
