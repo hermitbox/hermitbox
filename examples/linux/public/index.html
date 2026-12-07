@@ -20,6 +20,16 @@
   <script type="module" src="/app.js"></script>
 </head>
 <body>
+  <header class="snap">
+    <h1>Your own Linux computer, in this tab.</h1>
+    <p class="twist">Snapshot it in 35 ms, rewind or wake it in under half a second, fork it into a link anyone can open.</p>
+    <div class="door">
+      <span class="door-label">on your own Linux</span>
+      <code id="line">curl -fsSL https://hbx.sh | sh &amp;&amp; ~/.local/bin/hermitbox run -- uname -a</code>
+      <button type="button" id="copy-line">copy</button>
+    </div>
+    <p class="limit">A demo: no network, 512 MiB, one CPU; a shared link lasts 7 days. Chrome or Edge 137+, Firefox 153+, Safari 27+. <a href="https://github.com/hermitbox/hermitbox/tree/main/examples/linux#how-it-works">how it works</a></p>
+  </header>
   <main class="screen" id="panes" aria-label="Machines"></main>
   <footer class="status" aria-live="polite">
     <span class="mark">hermitbox</span>

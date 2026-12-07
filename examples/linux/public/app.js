@@ -814,7 +814,26 @@ document.addEventListener('visibilitychange', () => {
   }
 })
 
+/** The terminal door's copy button. */
+function copyLine() {
+  const button = $('copy-line')
+  button.addEventListener('click', () => {
+    navigator.clipboard.writeText($('line').textContent).then(
+      () => {
+        button.textContent = 'copied'
+        setTimeout(() => {
+          button.textContent = 'copy'
+        }, 1500)
+      },
+      () => {
+        button.textContent = 'select it'
+      },
+    )
+  })
+}
+
 async function main() {
+  copyLine()
   const first = new Pane()
   first.focus()
   const t = now()
