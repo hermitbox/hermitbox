@@ -171,7 +171,7 @@ async function conninfo() {
   if (!answer.ok) return log('fail', answer.error.message)
   log(
     'info',
-    `${db} answers Postgres's wire protocol over a WebSocket. In a sandbox, with examples/postgres there:`,
+    `${db} answers Postgres's wire protocol over a WebSocket. In a sandbox, with this repository's integrations/postgres there and \`bun install\` run in it:`,
   )
   term.write(
     `  ${C.hi}HERMITBOX_PG_TOKEN='${answer.token}' bun bridge.ts '${answer.url}' &${C.off}\r\n`,
