@@ -6,6 +6,9 @@
  * DATABASE_URL and, when the spec has an allowlist, the Worker's host, with nothing else widened. */
 import { expect, test } from 'bun:test'
 import type { Sandbox } from 'hermitbox'
+import bridgeSource from '../../integrations/postgres/bridge.bundle.txt' with {
+  type: 'text',
+}
 import type { DatabaseView } from '../src/db-serve.ts'
 import {
   BRIDGE_FILE,
@@ -172,7 +175,18 @@ test('the bridge is a spec process: kept running on every boot, its file in the 
  * one; `websocket` false a Node before 22; `taken` an image with its own listener on 5432. */
 function sandbox(
   runtime: string | undefined,
-  { shell = true, websocket = true, taken = false } = {},
+  {
+    shell = true,
+    websocket = true,
+    taken = false,
+    placed,
+  }: {
+    shell?: boolean
+    websocket?: boolean
+    taken?: boolean
+    /** A bridge already in the storage and running, as a create retry finds: its file's text. */
+    placed?: string
+  } = {},
 ) {
   const wrote: string[] = []
   const deleted: string[] = []
@@ -192,11 +206,17 @@ function sandbox(
     write: async (path: string) => {
       wrote.push(path)
     },
+    read: async (path: string) => {
+      if (placed === undefined || path !== BRIDGE) throw new Error('not found')
+      return placed
+    },
     files: {
       delete: async (path: string) => {
         deleted.push(path)
       },
       stat: async (path: string) => {
+        if (placed !== undefined && path === `${BRIDGE}.ready`)
+          return { size: 6 }
         if (!wrote.some((file) => `${file}.ready` === path))
           throw new Error('not found')
         return { size: 6 }
@@ -281,4 +301,20 @@ test("an egress rule that denies the database's host is refused, exactly or by w
     findCloud,
   )
   expect(other.request.egress?.allow).toContain(HOST)
+})
+
+test('a create retry finds its bridge in place and running, and leaves it as it is', async () => {
+  // Its own bridge holds 5432, which is no conflict: nothing is written and nothing refused.
+  const { box, wrote, deleted } = sandbox('/usr/local/bin/bun', {
+    taken: true,
+    placed: bridgeSource,
+  })
+  await placeBridge(box, 'dev', 'oven/bun:1', BRIDGE)
+  expect(wrote).toEqual([])
+  expect(deleted).toEqual([])
+  // A file that isn't this bridge is no such thing: the port is then someone else's.
+  const other = sandbox('/usr/local/bin/bun', { taken: true, placed: 'other' })
+  await expect(
+    placeBridge(other.box, 'dev', 'oven/bun:1', BRIDGE),
+  ).rejects.toThrow('already does')
 })

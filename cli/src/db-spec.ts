@@ -219,6 +219,10 @@ export async function placeBridge(
       `postgres: ${name}'s bridge starts under sh with Bun or Node 22, and ${image} has no sh (a distroless image has none). Add a shell to the image, or use one that has it (oven/bun, node:22).`,
     )
   const runtime = found.stdout.trim().split('\n')[0]
+  // A create retried with its idempotency key answers with the sandbox made the first time: its
+  // bridge is already in place and running, which is done, not a port taken by something else.
+  const ready = `${path}.ready`
+  if (await placed(sandbox, path, ready)) return
   if (found.code !== 0 || !runtime)
     throw new Error(
       `postgres: ${name} needs Bun or Node 22 in the sandbox's image to run its bridge, and ${image} has neither. Add one to the image, or use one that has it (oven/bun, node:22).`,
@@ -234,7 +238,6 @@ export async function placeBridge(
     throw new Error(
       `postgres: ${name}'s bridge listens on 127.0.0.1:${BRIDGE_PORT}, and something in ${image} already does. Stop it, or leave DATABASE_URL to the bridge.`,
     )
-  const ready = `${path}.ready`
   await sandbox.files.delete(ready).catch(() => undefined)
   await sandbox.write(path, bridgeSource)
   for (let tries = 0; tries < BRIDGE_TRIES; tries++) {
@@ -251,4 +254,16 @@ export async function placeBridge(
   throw new Error(
     `postgres: ${name}'s bridge did not take 127.0.0.1:${BRIDGE_PORT} in the sandbox; its log is in the sandbox's logs under process:${BRIDGE_PROCESS}.`,
   )
+}
+
+/** Whether this sandbox already has this bridge, running: its file as this CLI ships it, and the
+ * ready marker the bridge writes once it holds its port. */
+async function placed(sandbox: Sandbox, path: string, ready: string) {
+  const marked = await sandbox.files.stat(ready).then(
+    () => true,
+    () => false,
+  )
+  if (!marked) return false
+  const current = await sandbox.read(path).catch(() => undefined)
+  return current === bridgeSource
 }

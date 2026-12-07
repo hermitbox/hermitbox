@@ -171,20 +171,28 @@ async function makeRequest(args: string[]): Promise<Resolved> {
 }
 
 /** Makes the sandbox and does what its spec asked once it exists; a sandbox whose spec could
- * not be met is deleted, and the refusal says so. */
+ * not be met is deleted, and the refusal says so. With an idempotency key the caller named, this
+ * create may be a retry that answered with a sandbox made earlier, so it is left as it is. */
 async function made(
   client: Hermitbox,
   resolved: Resolved,
   options: Partial<Parameters<Hermitbox['sandbox']>[0] & object>,
+  /** Whether the caller named the idempotency key, rather than one made for this call. */
+  named = false,
 ) {
   const box = await client.sandbox({ ...resolved.request, ...options })
   if (!resolved.after) return box
   try {
     await resolved.after(box)
   } catch (error) {
+    const problem = error instanceof Error ? error.message : String(error)
+    if (named)
+      throw new Error(
+        `${problem} Left sandbox ${box.id} as it is, since a create with --idempotency-key may have answered with one made earlier; hermitbox sandbox rm ${box.id} deletes it.`,
+      )
     await box.delete().catch(() => undefined)
     throw new Error(
-      `${error instanceof Error ? error.message : String(error)} Deleted sandbox ${box.id}, which could not have its database.`,
+      `${problem} Deleted sandbox ${box.id}, which could not have its database.`,
     )
   }
   return box
@@ -290,10 +298,15 @@ export async function sandbox(args: string[]): Promise<unknown> {
   if (verb === 'python')
     return (await import('./sandbox-kernel.ts')).python(client, args.slice(1))
   if (verb === 'create')
-    return made(client, await makeRequest(args), {
-      idempotencyKey:
-        sandboxFlag.value(args, '--idempotency-key') ?? crypto.randomUUID(),
-    })
+    return made(
+      client,
+      await makeRequest(args),
+      {
+        idempotencyKey:
+          sandboxFlag.value(args, '--idempotency-key') ?? crypto.randomUUID(),
+      },
+      sandboxFlag.value(args, '--idempotency-key') !== undefined,
+    )
   if (verb === 'ls')
     return (
       await client.sandboxes({
