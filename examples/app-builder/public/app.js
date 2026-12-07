@@ -59,7 +59,7 @@ function note(text) {
 }
 function event(text, cls) {
   $('s-event').textContent = text
-  $('s-event').className = `fill${cls ? ` ${cls}` : ''}`
+  $('s-event').className = `fill wide${cls ? ` ${cls}` : ''}`
 }
 const short = (id) => `hbx-${id.slice(0, 4)}`
 
