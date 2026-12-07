@@ -73,9 +73,11 @@ const sidebar = [
   {
     label: 'Showcases',
     items: [
+      { label: 'All showcases', link: '/showcases/' },
+      { label: 'Get your own Linux', link: '/showcases/get-your-own-linux/' },
       {
-        label: 'Get your own Postgres on Cloudflare',
-        link: '/showcases/postgres-on-cloudflare/',
+        label: 'Get your own Postgres',
+        link: '/showcases/get-your-own-postgres/',
       },
     ],
   },

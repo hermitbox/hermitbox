@@ -10,7 +10,7 @@ It is a development database: one backend (one connection at a time) and
 128 MB of memory for Postgres and its page cache together, a Durable
 Object's whole allowance. To have the same in your own Cloudflare account,
 one per preview or branch, see
-[Get your own Postgres on Cloudflare](../../docs/showcases/postgres-on-cloudflare.md).
+[Get your own Postgres on Cloudflare](../../docs/showcases/get-your-own-postgres.md).
 
 ## The idea in plain words
 
