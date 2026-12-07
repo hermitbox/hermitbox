@@ -106,10 +106,15 @@ function paintPages() {
   }
 }
 
+/** Reads the browser's state; false when it is gone or can't be reached. */
 async function refresh() {
-  const answer = await fetch(`/api/browsers/${id}`)
-  if (!answer.ok) return false
-  state = await answer.json()
+  try {
+    const answer = await fetch(`/api/browsers/${id}`)
+    if (!answer.ok) return false
+    state = await answer.json()
+  } catch {
+    return false
+  }
   paintPages()
   paintStatus()
   return true
@@ -189,14 +194,21 @@ async function create() {
     return false
   }
   const t = performance.now()
-  const answer = await fetch('/api/browsers', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ token }),
-  })
-  const body = await answer.json()
+  let answer
+  let body
+  try {
+    answer = await fetch('/api/browsers', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token }),
+    })
+    body = await answer.json()
+  } catch (error) {
+    note(`The request failed (${error.message}). Try again.`, true)
+    return false
+  }
   if (!answer.ok) {
-    note(body.error, true)
+    note(body.error ?? `The demo answered ${answer.status}. Try again.`, true)
     return false
   }
   id = body.id
