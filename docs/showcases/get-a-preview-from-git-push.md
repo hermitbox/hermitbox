@@ -19,7 +19,7 @@ Hermitbox's own detection (the one `hermitbox template from` uses), starts it in
 Hermitbox host and prints the link while the push is still open. The first push of a repository
 takes under a minute, most of it installing packages. The next push forks the last preview, packages
 included, so it is ready in about 20 s. Every version keeps its own address. A preview with no
-visitors sleeps after five minutes and wakes on the next request, in about 3 s.
+visitors sleeps after five minutes and wakes on the next request, in 3 to 4 s.
 
 [Try it first](https://push.hermitbox.dev): the page gives you a remote name and the push line.
 The first push to a name prints a link to open once, so we know a person is pushing. A demo preview

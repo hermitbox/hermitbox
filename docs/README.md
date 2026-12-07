@@ -69,6 +69,8 @@ Every page of the Hermitbox documentation, grouped as in the sidebar. New here? 
   an MCP URL per user, backed by a Linux machine their own agent drives.
 - [Get your own sandbox on a real server](showcases/get-your-own-sandbox.md): a real Hermitbox
   sandbox per visitor on a server you run, with a terminal in the browser.
+- [Get your own browser on Cloudflare](showcases/get-your-own-browser.md): a web browser per
+  visitor, loading pages in an engine that runs in Workers and keeping their screenshots.
 - [Get your own Postgres on Cloudflare](showcases/get-your-own-postgres.md): a database per
   preview, branch or AI-built app, in your own Cloudflare account, asleep when idle.
 - [Run Linux in your visitor's browser tab](showcases/run-linux-in-a-browser-tab.md): a Linux

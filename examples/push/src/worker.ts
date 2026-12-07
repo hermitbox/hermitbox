@@ -42,6 +42,21 @@ async function missing(env: Env, request: Request, base: string) {
   )
 }
 
+/** What a remote's address answers in a browser, which isn't Git. */
+function remoteHint(remote: string) {
+  return new Response(
+    [
+      'This address is a Git remote. Push a repository to it:',
+      '',
+      `  git push ${remote} main`,
+      '',
+      `The push prints a link to your app, running. ${new URL(remote).origin} has the rest.`,
+      '',
+    ].join('\n'),
+    { headers: { 'content-type': 'text/plain; charset=utf-8' } },
+  )
+}
+
 /** Hop-by-hop and Cloudflare's own headers stay here; the rest go on. */
 const DROPPED = [
   'host',
@@ -200,6 +215,9 @@ export default {
         status: StatusCodes.BAD_REQUEST,
       })
     }
-    return env.ASSETS.fetch(request)
+    const asset = await env.ASSETS.fetch(request)
+    if (asset.status === StatusCodes.NOT_FOUND && path && path.rest === '')
+      return remoteHint(`${url.origin}/${path.name}`)
+    return asset
   },
 } satisfies ExportedHandler<Env>

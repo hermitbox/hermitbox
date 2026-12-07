@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
- * The playground console: a real Hermitbox sandbox's shell filling the tab, opened the moment
- * the page loads, after a boot log of what Hermitbox did and how long each step took. Hermitbox's
+ * The playground console: a real Hermitbox sandbox's shell filling the tab, made when the
+ * visitor presses start, with how long it took. Hermitbox's
  * verbs are a command inside the sandbox, `hermitbox` (or `hb`): it prints a private escape
  * (OSC 7701) that this page catches, runs through the playground's Worker, and answers with
  * `[  OK  ]` lines and the API's times in place of the shell's next prompt. A fork splits the screen
@@ -9,6 +9,8 @@
  *
  * Not for keys: the page talks only to the Worker, which holds the Hermitbox key.
  */
+
+import { size, usageLines } from './usage.js'
 
 const OSC_VERB = 7701
 const ESC = '\x1b['
@@ -77,12 +79,6 @@ function waiting(text) {
 }
 function failed(text) {
   return `[${red('FAILED')}] ${text}`
-}
-/** A size in KiB below a MiB, so a snapshot of a few files does not read as 0.0 MiB. */
-function size(bytes) {
-  return bytes < 1024 * 1024
-    ? `${Math.max(1, Math.round(bytes / 1024))} KiB`
-    : `${(bytes / 1024 / 1024).toFixed(1)} MiB`
 }
 function short(id) {
   return id.length > 14 ? `${id.slice(0, 6)}…${id.slice(-4)}` : id
@@ -600,16 +596,7 @@ const VERBS = {
       pane.line(dim('no usage sample yet; try again in a few seconds'))
       return
     }
-    const value = (number, show) => (number == null ? '-' : show(number))
-    pane.line(
-      `  cpu     ${value(m.cpuSecondsTotal, (n) => `${n.toFixed(2)} s`)} used, limit ${value(m.cpuLimitMillis, (n) => `${n / 1000} cpu`)}`,
-    )
-    pane.line(
-      `  memory  ${value(m.memoryWorkingSetBytes ?? m.memoryBytes, mib)} of ${value(m.memoryLimitBytes, mib)}`,
-    )
-    pane.line(
-      `  pids    ${value(m.pids, String)} of ${value(m.pidsLimit, String)}`,
-    )
+    for (const line of usageLines(m)) pane.line(line)
     pane.line(ok(`Read ${pane.id}'s usage`, result.ms))
   },
 
