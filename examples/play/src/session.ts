@@ -510,6 +510,9 @@ export class PlaySession {
       if (frame.type === 'prompt') {
         if (terminal.opening) return
         if (terminal.agent) {
+          // Told first, so the page steps back onto the empty line the verb's output left
+          // before the shell's newline arrives on the same socket.
+          this.#tell(id, { type: 'play', event: 'enter' })
           terminal.agent.send(
             JSON.stringify(toAgent({ type: 'stdin', data: '\r' })),
           )

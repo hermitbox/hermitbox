@@ -26,7 +26,15 @@ export type AgentFrame =
 
 export type PlayFrame = {
   type: 'play'
-  event: 'woke' | 'slept' | 'waking' | 'closed' | 'replaced' | 'error'
+  event:
+    | 'woke'
+    | 'slept'
+    | 'waking'
+    | 'closed'
+    | 'replaced'
+    | 'error'
+    /** An Enter is on its way to the open shell for a fresh prompt. */
+    | 'enter'
   ms?: number
   message?: string
   /** How a wake came back: `resumed` with its memory, or `booted` from its files. */
