@@ -85,13 +85,15 @@ prints its `DATABASE_URL`, and you connect as you would to a local Postgres:
 ```sh
 curl -fsSL https://hbx.sh | sh
 HERMITBOX_PG_TOKEN='…' hermitbox db bridge --wire 'wss://…/api/wire'
-psql 'postgres://postgres@127.0.0.1:…/postgres'   # the DATABASE_URL it prints
+psql 'postgres://postgres:…@127.0.0.1:…/postgres' # the DATABASE_URL it prints
 ```
 
 The same bridge is `integrations/postgres/bridge.ts`.
 It listens on 127.0.0.1 and answers startup and authentication
-itself with [pg-gateway](https://github.com/supabase-community/pg-gateway)
-(trust: only this machine reaches it). Every message after that
+itself with [pg-gateway](https://github.com/supabase-community/pg-gateway),
+asking for a password made from the database's token (SCRAM-SHA-256), since
+another account on the same machine reaches 127.0.0.1 too; the
+`DATABASE_URL` it prints holds it. Every message after that
 goes to the database over one WebSocket per connection, held until one the
 client waits on (Query, Sync, Flush), so an extended query costs one round
 trip. The token is the database's object id and a secret the object keeps,

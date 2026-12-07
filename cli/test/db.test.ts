@@ -4,9 +4,10 @@
 /** `hermitbox db`'s supervisor end to end on a temporary directory: a database is made, takes
  * connections from a real Postgres client, forks into an independent copy, sleeps when idle, wakes
  * on the next connection and is deleted with its data. */
-import { afterAll, beforeAll, expect, test } from 'bun:test'
+import { afterAll, beforeAll, expect, spyOn, test } from 'bun:test'
 import { existsSync, mkdirSync, mkdtempSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
+import { connect } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { SQL } from 'bun'
@@ -52,7 +53,12 @@ async function query<T>(url: string, run: (sql: SQL) => Promise<T>) {
 
 test('a database takes connections, and a fork is a copy that goes its own way', async () => {
   const dev = await supervisor.create('dev')
-  expect(dev.url).toBe(`postgres://postgres@127.0.0.1:${dev.port}/postgres`)
+  expect(dev.url).toMatch(
+    new RegExp(
+      `^postgres://postgres:[\\w-]{43}@127\\.0\\.0\\.1:${dev.port}/postgres$`,
+    ),
+  )
+  expect(dev).not.toHaveProperty('password')
   expect(dev.state).toBe('asleep')
   await query(dev.url, async (sql) => {
     await sql`CREATE TABLE notes (body text)`
@@ -72,6 +78,95 @@ test('a database takes connections, and a fork is a copy that goes its own way',
     )
   expect(await bodies(dev.url)).toEqual(['first'])
   expect(await bodies(fork.url)).toEqual(['first', 'fork only'])
+})
+
+test('a client without the password is refused before the database wakes', async () => {
+  const dev = await supervisor.sleep('dev')
+  const url = new URL(dev.url)
+  const wrong = new URL(dev.url)
+  wrong.password = 'not-the-password'
+  const none = new URL(dev.url)
+  none.password = ''
+  for (const refused of [wrong, none])
+    await expect(
+      query(refused.toString(), (sql) => sql`SELECT 1`),
+    ).rejects.toThrow()
+  expect(supervisor.get('dev').state).toBe('asleep')
+  expect(url.password).not.toBe('')
+})
+
+test('a client that sends more than a startup before proving the password is cut off', async () => {
+  const { port } = supervisor.get('dev')
+  const closed = await new Promise<boolean>((resolve) => {
+    const socket = connect(port, '127.0.0.1', () => {
+      // A startup that says it is as long as it may be and never ends.
+      const header = new Uint8Array(8)
+      new DataView(header.buffer).setInt32(0, 0x7fffffff)
+      socket.write(header)
+      const filler = new Uint8Array(4096)
+      const timer = setInterval(() => socket.write(filler), 1)
+      socket.on('close', () => {
+        clearInterval(timer)
+        resolve(true)
+      })
+      setTimeout(() => {
+        clearInterval(timer)
+        socket.destroy()
+        resolve(false)
+      }, 5000)
+    })
+    socket.on('error', () => undefined)
+  })
+  expect(closed).toBe(true)
+  expect(supervisor.get('dev').state).toBe('asleep')
+})
+
+test('a flood of packets that are not Postgres is closed without a line in the log', async () => {
+  const { port } = supervisor.get('dev')
+  const logged = spyOn(console, 'error')
+  try {
+    const bad = [
+      Uint8Array.of(0, 0, 0, 4),
+      Uint8Array.of(0, 0, 0, 8, 0, 0xbc, 0x61, 0x4e),
+      Uint8Array.of(0, 0, 0, 16, 4, 0xd2, 0x16, 0x2e, 0, 0, 0, 0, 0, 0, 0, 0),
+    ]
+    const closed = await Promise.all(
+      Array.from(
+        { length: 300 },
+        (_, at) =>
+          new Promise<boolean>((resolve) => {
+            const socket = connect(port, '127.0.0.1', () =>
+              socket.write(bad[at % bad.length] as Uint8Array),
+            )
+            socket.on('error', () => undefined)
+            socket.on('close', () => resolve(true))
+            setTimeout(() => {
+              socket.destroy()
+              resolve(false)
+            }, 5000)
+          }),
+      ),
+    )
+    expect(closed.every(Boolean)).toBe(true)
+    expect(logged).not.toHaveBeenCalled()
+  } finally {
+    logged.mockRestore()
+  }
+  expect(supervisor.get('dev').state).toBe('asleep')
+})
+
+test('a database recorded without a password is given one, once', async () => {
+  const other = mkdtempSync(join(tmpdir(), 'hermitbox-db-old-'))
+  const old: DbPaths = { ...paths, root: other, record: join(other, 'r.json') }
+  mkdirSync(other, { recursive: true })
+  await Bun.write(
+    old.record,
+    JSON.stringify([{ name: 'a', port: 1, createdAt: '', forkOf: null }]),
+  )
+  const [given] = readRecord(old)
+  expect(given.password).toMatch(/^[\w-]{43}$/)
+  expect(readRecord(old)[0].password).toBe(given.password)
+  await rm(other, { recursive: true, force: true })
 })
 
 test('a database sleeps and the next connection wakes it with its data', async () => {
@@ -96,7 +191,9 @@ test('names are checked, taken names refused, and rm deletes the data', async ()
 })
 
 test('a new database takes the first port nothing holds', async () => {
-  const held = [{ name: 'a', port: 54320, createdAt: '', forkOf: null }]
+  const held = [
+    { name: 'a', port: 54320, createdAt: '', forkOf: null, password: 'p' },
+  ]
   expect(await nextPort(held, async (port) => port !== 54321)).toBe(54322)
 })
 
@@ -226,8 +323,14 @@ test('a supervisor that cannot hold every port lets go of the ones it held', asy
   const free = probe.port
   probe.stop(true)
   writeRecord(taken, [
-    { name: 'a', port: free, createdAt: '', forkOf: null },
-    { name: 'b', port: blocker.port, createdAt: '', forkOf: null },
+    { name: 'a', port: free, createdAt: '', forkOf: null, password: 'p' },
+    {
+      name: 'b',
+      port: blocker.port,
+      createdAt: '',
+      forkOf: null,
+      password: 'p',
+    },
   ])
   await expect(
     new Supervisor(taken, 1, ['/bin/false']).start(),

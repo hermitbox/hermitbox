@@ -9,6 +9,7 @@
  * serves any database that speaks the integration's wire (the Postgres demo's, say) with the token
  * from HERMITBOX_PG_TOKEN, and needs no link. Not for local databases (`db.ts`).
  */
+import { createHmac } from 'node:crypto'
 import { listen } from '../../integrations/postgres/bridge.ts'
 import { linked } from './db-cloud.ts'
 import { DB_GUARANTEE } from './db-verbs.ts'
@@ -51,7 +52,13 @@ export async function cloudDatabase(name: string) {
 export async function cloudVerb(verb: string | undefined, rest: string[]) {
   if (verb === 'bridge' && rest.includes('--wire')) {
     const target = wireTarget(rest)
-    return serveBridge(target.url, target.token, target.port, target.url)
+    return serveBridge(
+      target.url,
+      target.token,
+      target.port,
+      (bound) =>
+        `Bridging ${target.url} on 127.0.0.1:${bound} until you stop this (Ctrl-C).`,
+    )
   }
   const cloud = linked()
   const bridgeHint = (name: string) =>
@@ -138,20 +145,28 @@ export function wireTarget(rest: string[], env = process.env) {
   return { url: parsed.toString(), token, port: portOf(others[0]) }
 }
 
-/** Serves one database on 127.0.0.1 until interrupted. */
+/** The password a bridge on this machine asks every client for: derived from the database's
+ * token, so it is the same each time the bridge starts and only a holder of the token can work
+ * it out. Another account on this machine reaches 127.0.0.1 as well. */
+export function hostBridgePassword(token: string) {
+  return createHmac('sha256', token)
+    .update('hermitbox db bridge host password')
+    .digest('base64url')
+}
+
+/** Serves one database on 127.0.0.1 until interrupted; `told` says what it is bridging. */
 async function serveBridge(
   url: string,
   token: string,
   port: number,
-  what: string,
+  told: (port: number) => string,
 ) {
-  const served = await listen(url, token, port)
+  const password = hostBridgePassword(token)
+  const served = await listen(url, token, port, password)
   console.log(
-    `DATABASE_URL=postgres://postgres@127.0.0.1:${served.port}/postgres`,
+    `DATABASE_URL=postgres://postgres:${password}@127.0.0.1:${served.port}/postgres`,
   )
-  console.error(
-    `Bridging ${what} on 127.0.0.1:${served.port} until you stop this (Ctrl-C).`,
-  )
+  console.error(told(served.port))
   await new Promise(() => undefined)
 }
 
@@ -161,12 +176,11 @@ async function bridge(cloud: ReturnType<typeof linked>, rest: string[]) {
   const port = portOf(rest[1])
   const database = await cloud.ask<CloudDatabase>('GET', `/databases/${name}`)
   if (!database.token) throw new Error(`${rest[0]} gave no wire token`)
-  const served = await listen(cloud.wire, database.token, port)
-  console.log(
-    `DATABASE_URL=postgres://postgres@127.0.0.1:${served.port}/postgres`,
+  await serveBridge(
+    cloud.wire,
+    database.token,
+    port,
+    (bound) =>
+      `Bridging ${rest[0]} on 127.0.0.1:${bound} to your Cloudflare account until you stop this (Ctrl-C): ${GUARANTEE}.`,
   )
-  console.error(
-    `Bridging ${rest[0]} on 127.0.0.1:${served.port} to your Cloudflare account until you stop this (Ctrl-C): ${GUARANTEE}.`,
-  )
-  await new Promise(() => undefined)
 }
