@@ -75,6 +75,11 @@ export class Gate extends DurableObject<object> {
     return { ok: true }
   }
 
+  /** Gives back an admission that made no agent (a refused fork). */
+  release(id: string): void {
+    this.ctx.storage.sql.exec('DELETE FROM made WHERE id = ?', id)
+  }
+
   /** Whether the gate made agent `id` and it hasn't reached its lifetime. */
   known(id: string, now: number): boolean {
     return (

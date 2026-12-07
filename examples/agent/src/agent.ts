@@ -20,6 +20,7 @@ import type { Gate } from './gate.ts'
 import { trimmed } from './history.ts'
 import { limits } from './limits.ts'
 import { Linux, type Wake } from './linux/linux.ts'
+import type { PointRow, PointTable } from './linux/points.ts'
 import { bound, linuxTools, watched } from './tools.ts'
 
 /**
@@ -62,6 +63,20 @@ type Event =
   | { t: 'slept'; bytes: number; idle: boolean }
   | { t: 'done'; turnsLeft: number }
   | { t: 'error'; message: string }
+  | { t: 'forked'; from: string }
+  | { t: 'fork'; to: string; ms?: number }
+
+/**
+ * What a fork copies from its parent, besides the Linux's rows. The
+ * conversation and the page's log go as JSON, as they are stored.
+ */
+export interface ForkSource {
+  name: string
+  expiresAt: number
+  turns: number
+  history: string
+  log: string
+}
 
 export interface Status {
   name: string
@@ -84,6 +99,8 @@ export class LinuxAgent extends Agent<AgentEnv> {
   static options = { sendIdentityOnConnect: false }
   #linux: Linux | undefined
   #turning = false
+  /** Set while a fork copies this agent's rows: no answer or second fork meanwhile. */
+  #forking = false
 
   /** The page gets this example's messages only, not the SDK's own. */
   shouldSendProtocolMessages(): boolean {
@@ -153,6 +170,9 @@ export class LinuxAgent extends Agent<AgentEnv> {
       )
     if (text.length > limits.promptChars)
       return fail(`Keep a message under ${limits.promptChars} characters.`)
+    // A fork sends no `done`, so its refusal is final; an answer ends in one.
+    if (this.#forking)
+      return fail('The agent is being forked. Send it again in a moment.')
     if (this.#turning)
       return connection.send(
         JSON.stringify({
@@ -172,6 +192,81 @@ export class LinuxAgent extends Agent<AgentEnv> {
     } finally {
       this.#turning = false
     }
+  }
+
+  /**
+   * Starts a fork: keeps the whole Linux as point `point` (it is left
+   * asleep there) and gives back what the new agent copies. Refused while
+   * this agent answers or another fork copies; `forkDone` ends it.
+   */
+  async forkFrom(point: string): Promise<ForkSource | { error: string }> {
+    const status = this.status()
+    if (!status) return { error: 'no such agent' }
+    if (this.#turning)
+      return { error: 'The agent is answering; fork it after.' }
+    if (this.#forking) return { error: 'The agent is already being forked.' }
+    if (Number(this.#meta('forks') ?? 0) >= limits.forksPerAgent)
+      return { error: `An agent forks at most ${limits.forksPerAgent} times.` }
+    this.#forking = true
+    try {
+      await this.#machine().snapshot(point, Date.now(), limits.snapshotsKept)
+    } catch (error) {
+      this.#forking = false
+      throw error
+    }
+    return {
+      name: status.name,
+      expiresAt: status.expiresAt,
+      turns: Number(this.#meta('turns')),
+      history: JSON.stringify(this.#history()),
+      log: JSON.stringify(this.#log()),
+    }
+  }
+
+  /** One page of point `point`'s rows, for the fork being made. */
+  forkRows(point: string, table: PointTable, after: number) {
+    return this.#machine().pointRows(point, table, after, limits.copyBytes)
+  }
+
+  /** Ends a fork on this side, and tells the page where it went. */
+  forkDone(to: string | null, ms?: number): void {
+    this.#forking = false
+    if (!to) return
+    this.#setMeta('forks', Number(this.#meta('forks') ?? 0) + 1)
+    this.#emit({ t: 'fork', to, ms })
+  }
+
+  /** Makes this agent a fork of `source`; the Worker calls it once. */
+  async becomeFork(
+    name: string,
+    source: ForkSource,
+    now: number,
+  ): Promise<void> {
+    if (this.#meta('expiresAt') !== undefined)
+      throw new Error('this agent exists')
+    this.#setMeta('name', name)
+    this.#setMeta('createdAt', now)
+    this.#setMeta('turns', source.turns)
+    this.#remember(JSON.parse(source.history) as ModelMessage[])
+    for (const event of JSON.parse(source.log) as Event[]) this.#keep(event)
+    this.#keep({ t: 'forked', from: source.name })
+    this.#machine(name)
+    // Scheduled now, not at adopt: a fork that fails half made still goes.
+    await this.schedule(new Date(source.expiresAt), 'expire')
+  }
+
+  /** Adds rows of the point a fork is made from. */
+  putForkRows(point: string, table: PointTable, rows: PointRow[]): void {
+    this.#machine().putPointRows(point, table, rows)
+  }
+
+  /** On a fork, once every row is here: its Linux becomes that point, asleep. */
+  async adoptFork(point: string, expiresAt: number): Promise<void> {
+    const linux = this.#machine()
+    linux.finishPoint(point, Date.now())
+    await linux.rewind(point)
+    // Stored last: an agent with a deadline is a made one.
+    this.#setMeta('expiresAt', expiresAt)
   }
 
   /** Puts the Linux to sleep once nothing has used it for `limits.idleMs`. */

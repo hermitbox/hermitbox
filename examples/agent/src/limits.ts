@@ -21,8 +21,12 @@ export const limits = {
   diskBytes: 128 * MIB,
   /** An agent, its Linux and everything they stored are deleted this long after it was made. */
   lifetimeMs: 15 * MINUTE,
-  /** The Linux sleeps this long after the agent's last tool call. */
-  idleMs: 20 * SECOND,
+  /**
+   * The Linux sleeps this long after the agent's last tool call. Short: the
+   * machines of this demo can share one isolate's 128 MB, so the fewer are
+   * awake at once the better (README.md).
+   */
+  idleMs: 5 * SECOND,
   /** The longest message a visitor may send the agent. */
   promptChars: 2000,
   /** Messages one agent answers over its life. */
@@ -45,6 +49,12 @@ export const limits = {
   tokensPerTurn: 40_000,
   /** The most tokens one model call may write. */
   outputTokens: 1024,
+  /** Snapshots one agent's Linux keeps (a fork takes one); a new one drops the oldest. */
+  snapshotsKept: 3,
+  /** How much of a snapshot's rows one copy step moves into a fork. */
+  copyBytes: 4 * MIB,
+  /** Forks one agent may make over its life. */
+  forksPerAgent: 3,
   /** The conversation the model is given back, as JSON; older turns are dropped. */
   historyBytes: 48 * 1024,
   stepWindowMs: DAY,

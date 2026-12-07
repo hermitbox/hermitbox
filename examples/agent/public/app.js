@@ -274,6 +274,19 @@ function draw(m, live) {
       )
       if (live) setState('asleep')
       break
+    case 'forked':
+      log(
+        'info',
+        `Forked from ${m.from}: its conversation and its Linux, files, memory and processes, from one instant`,
+      )
+      break
+    case 'fork':
+      log(
+        'ok',
+        `Forked into ${m.to}: a new agent with this conversation and a copy of this Linux, which is now asleep`,
+      )
+      if (live) setState('asleep')
+      break
     case 'done':
       if (live) {
         log('ok', 'Answered', since)
