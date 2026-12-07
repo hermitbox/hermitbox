@@ -334,6 +334,11 @@ class Pane {
     this.setState('running')
     const seconds = ((now() - started) / 1000).toFixed(2)
     event(`${this.name} ${snapshot ? 'resumed' : 'booted'} in ${seconds} s`)
+    if (this.name === 'm1' && $('booted').textContent === 'Booting…') {
+      $('booted').textContent = snapshot
+        ? `Resumed a shared machine in ${seconds} s.`
+        : `Booted in ${seconds} s.`
+    }
     if (note) this.line(note(now() - started))
     this.term.focus()
   }
@@ -814,11 +819,12 @@ document.addEventListener('visibilitychange', () => {
   }
 })
 
-/** The terminal door's copy button. */
+/** The terminal door's copy button: both lines, as one script. */
 function copyLine() {
   const button = $('copy-line')
   button.addEventListener('click', () => {
-    navigator.clipboard.writeText($('line').textContent).then(
+    const text = `${$('line-1').textContent} && ${$('line-2').textContent.replace(/^hermitbox /, '~/.local/bin/hermitbox ')}`
+    navigator.clipboard.writeText(text).then(
       () => {
         button.textContent = 'copied'
         setTimeout(() => {
@@ -832,8 +838,20 @@ function copyLine() {
   })
 }
 
+/** The first screen folds away at the visitor's first key in a machine. */
+function foldOnType() {
+  const fold = (event) => {
+    if (!event.target.closest?.('.pane')) return
+    window.removeEventListener('keydown', fold, true)
+    $('snap').hidden = true
+    layout()
+  }
+  window.addEventListener('keydown', fold, true)
+}
+
 async function main() {
   copyLine()
+  foldOnType()
   const first = new Pane()
   first.focus()
   const t = now()
