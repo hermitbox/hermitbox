@@ -87,7 +87,7 @@ async function call(path, body) {
   })
   const result = await answer.json().catch(() => ({
     ok: false,
-    error: { message: `the Worker answered ${answer.status}` },
+    error: { message: `the demo answered ${answer.status}` },
   }))
   return { ...result, status: answer.status }
 }
@@ -125,10 +125,9 @@ async function sql(text, quiet = false) {
     pages = answer.pages
     bytes = answer.bytes
   }
-  if (answer.start === 'made')
-    log('ok', `Made database ${db}: initdb in a Durable Object`, time)
+  if (answer.start === 'made') log('ok', `Made database ${db}`, time)
   else if (answer.start === 'woke')
-    log('ok', `Woke ${db} from ${pages} pages in its SQLite`, time)
+    log('ok', `Woke ${db} with your data, ${pages} pages`, time)
   asleep = false
   if (!answer.ok) {
     const where = answer.error.code
@@ -158,7 +157,7 @@ async function fork(from, to) {
   databases.push(to)
   log(
     'ok',
-    `Forked ${from} into ${to}: ${answer.pages} pages (${mib(answer.bytes)}) copied to a new Durable Object`,
+    `Forked ${from} into ${to}: ${answer.pages} pages (${mib(answer.bytes)}) copied to a new database`,
     took(t),
   )
   db = to
@@ -216,13 +215,12 @@ async function sleep() {
   bytes = answer.bytes
   log(
     'ok',
-    `${db} sleeps: Postgres shut down, ${answer.pages} pages (${mib(answer.bytes)}) kept in SQLite; any key wakes it`,
+    `${db} sleeps: Postgres shut down, ${answer.pages} pages (${mib(answer.bytes)}) kept; any key wakes it`,
     took(t),
   )
 }
 
 function help() {
-  log('info', 'Postgres (PGlite) in one Cloudflare Durable Object per database')
   const rows = [
     ['SQL;', 'runs on the current database; end it with ;'],
     [
@@ -351,7 +349,7 @@ async function enter(text) {
       if (!answer.ok) return log('fail', answer.error.message)
       return log(
         'info',
-        `${db}: ${answer.awake ? 'awake' : 'asleep'}, ${answer.pages} pages (${mib(answer.bytes)}) in SQLite`,
+        `${db}: ${answer.awake ? 'awake' : 'asleep'}, ${answer.pages} pages (${mib(answer.bytes)}) kept`,
       )
     }
     if (!trimmed) return
@@ -365,13 +363,17 @@ async function enter(text) {
 
 function paint() {
   if (!have) return
+  $('s-db').hidden = false
   $('s-db').textContent = db
+  $('s-state').hidden = false
   $('s-state').textContent = busy ? 'running' : asleep ? 'asleep' : 'awake'
-  $('s-pages').textContent = pages ? `${pages} pages` : 'pages -'
-  $('s-size').textContent = bytes ? mib(bytes) : '-'
+  // Sizes show once a query has reported them, never as a placeholder.
+  $('s-pages').hidden = !pages
+  $('s-pages').textContent = `${pages} pages`
+  $('s-size').hidden = !bytes
+  $('s-size').textContent = mib(bytes)
   const left = expiresAt ? ` · deleted in ${span(expiresAt - Date.now())}` : ''
-  $('s-fill').textContent =
-    `${asleep ? 'asleep, any key wakes it' : fillText}${left}`
+  $('s-fill').textContent = `${asleep ? 'any key wakes it' : fillText}${left}`
 }
 
 /** Keys in the order typed: a key that arrives while a statement runs waits for it. */
@@ -434,10 +436,11 @@ function turnstileToken() {
         sitekey: config.siteKey,
         appearance: 'interaction-only',
         callback: resolve,
-        'error-callback': () => reject(new Error('the Turnstile check failed')),
+        'error-callback': () =>
+          reject(new Error('the check that you are a person failed')),
         'before-interactive-callback': () => {
           box.classList.add('shown')
-          log('info', 'Cloudflare asks for a check: bottom right')
+          log('info', 'One check that you are a person: bottom right')
         },
         'after-interactive-callback': () => box.classList.remove('shown'),
       })

@@ -4,14 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
 <title>hermitbox · postgres</title>
-<meta name="description" content="Postgres in a Cloudflare Durable Object: its pages in the object's SQLite, asleep for free when idle, awake on your next key, forked into a second database beside it.">
+<meta name="description" content="Your own Postgres 17. It sleeps when nobody queries it, wakes on your next query, and psql on your laptop reaches it.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://postgres.hermitbox.dev/">
 <meta property="og:title" content="hermitbox · postgres">
-<meta property="og:description" content="Postgres in a Durable Object: pages in SQLite, sleeps when idle, wakes on your next key, forks beside itself.">
+<meta property="og:description" content="Your own Postgres 17. It sleeps when nobody queries it, wakes on your next query, and psql on your laptop reaches it.">
 <meta name="twitter:card" content="summary">
 <meta name="twitter:title" content="hermitbox · postgres">
-<meta name="twitter:description" content="Postgres in a Durable Object: pages in SQLite, sleeps when idle, wakes on your next key, forks beside itself.">
+<meta name="twitter:description" content="Your own Postgres 17. It sleeps when nobody queries it, wakes on your next query, and psql on your laptop reaches it.">
 <meta name="theme-color" content="#0a0a0a">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/css/xterm.css">
 <link rel="stylesheet" href="/console.css">
@@ -74,7 +74,7 @@
   </div>
   <section id="how" hidden>
     <p class="hi">How it works</p>
-    <p>This page runs on Cloudflare. Your database is a Durable Object, a small server with its own SQLite that belongs only to you. It runs PGlite, a build of Postgres 17 for WebAssembly, and keeps its files in that SQLite. It has one backend and 128 MB of memory. When nobody queries it, it sleeps and uses no memory, and your next query wakes it with your data as you left it.</p>
+    <p>Your database is a small server made for you alone (a Cloudflare Durable Object). It runs Postgres 17 built for WebAssembly (PGlite) and keeps its files in the server's own storage. It takes one connection at a time and has 128 MB of memory. When nobody queries it, it sleeps and uses no memory, and your next query wakes it with your data as you left it.</p>
     <p>Once you click, a SQL console opens on the database. Type <span class="hi">connect</span> there to get the one line that reaches it from psql or your app on your laptop, through a WebSocket bridge. If you close the tab and come back to the same address, the database is still yours, asleep, with your data in it.</p>
     <p class="dim">To make the same database in your own Cloudflare account with Hermitbox:</p>
 <pre>hermitbox db link cloudflare --account &lt;id&gt;
@@ -87,12 +87,12 @@ hermitbox db bridge dev    # prints DATABASE_URL for psql or your app</pre>
 </div></main>
 <footer class="status">
   <span class="mark">hermitbox</span>
-  <span class="seg" id="s-db">-</span>
-  <span class="seg" id="s-state">no database</span>
-  <span class="seg wide" id="s-pages">pages -</span>
-  <span class="seg wide" id="s-size">-</span>
+  <span class="seg" id="s-db" hidden></span>
+  <span class="seg" id="s-state" hidden></span>
+  <span class="seg wide" id="s-pages" hidden></span>
+  <span class="seg wide" id="s-size" hidden></span>
   <span class="fill" id="s-fill"></span>
-  <button type="button" id="s-get" title="Built with Hermitbox: the same database on your machine">get hermitbox</button>
+  <button type="button" id="s-get" title="The same database on your own machine">get hermitbox</button>
   <button type="button" class="wide" id="s-copy" title="Copy a prompt for your coding agent">copy prompt</button>
   <button type="button" id="s-help">help</button>
   <a class="seg" href="https://github.com/hermitbox/hermitbox/tree/main/examples/postgres" style="border-right:0">source</a>

@@ -4,14 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>hermitbox · browser</title>
-<meta name="description" content="A web browser in a Cloudflare Durable Object: type an address, watch the page load in a browser engine running in Workers, and find your pages again when you come back.">
+<meta name="description" content="Your own web browser. Type an address and the page opens. Close the tab; your pages are still there for a week.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://browser.hermitbox.dev/">
 <meta property="og:title" content="hermitbox · browser">
-<meta property="og:description" content="A browser of your own in a Durable Object: pages loaded by an engine in Workers, screenshots kept in its SQLite.">
+<meta property="og:description" content="Your own web browser. Type an address and the page opens. Close the tab; your pages are still there for a week.">
 <meta name="twitter:card" content="summary">
 <meta name="twitter:title" content="hermitbox · browser">
-<meta name="twitter:description" content="A browser of your own in a Durable Object: pages loaded by an engine in Workers, screenshots kept in its SQLite.">
+<meta name="twitter:description" content="Your own web browser. Type an address and the page opens. Close the tab; your pages are still there for a week.">
 <meta name="theme-color" content="#0a0a0a">
 <link rel="stylesheet" href="/console.css">
 <style>
@@ -81,8 +81,8 @@
   <button type="submit" id="go" disabled>go</button>
 </form>
 <main class="screen">
-  <section class="view" id="view"><p class="note" id="note">starting</p><img id="shot" alt="" hidden></section>
-  <nav class="pages" id="pages"><p>your pages</p></nav>
+  <section class="view" id="view"><p class="note" id="note"></p><img id="shot" alt="" hidden></section>
+  <nav class="pages" id="pages"></nav>
 </main>
 <div id="first" hidden>
   <div class="door">
@@ -101,8 +101,8 @@
   </div>
   <section id="how" hidden>
     <p class="hi">How it works</p>
-    <p>This page runs on Cloudflare. Your browser is a Durable Object, a small server with its own database, made for you alone. When you type an address, it asks a second Worker to load the page in Kitesurf, a browser engine built for WebAssembly, and stores the screenshot in its database. It keeps your 20 newest pages.</p>
-    <p>Each page runs its scripts in an isolate of its own, which ends when the page is done. Between pages your browser holds nothing in memory, only its rows. The whole demo loads <span id="c-day">500</span> pages a day; after that, it asks you to come back tomorrow.</p>
+    <p>Your browser is a small server with its own database, made for you alone (a Cloudflare Durable Object). When you type an address, a browser engine loads the page and the screenshot goes into that database. It keeps your 20 newest pages.</p>
+    <p>Each page runs its scripts on its own, and they stop when the page is done. Between pages your browser holds nothing in memory, only its rows. The whole demo loads <span id="c-day">500</span> pages a day; after that, it asks you to come back tomorrow.</p>
     <p class="dim">The same with Hermitbox's TypeScript SDK, in a sandbox on a Linux machine you own:</p>
 <pre>import { Hermitbox } from 'hermitbox'
 
@@ -116,9 +116,9 @@ await box.sleep()  // compute stops, files stay</pre>
 <footer class="status">
   <span class="mark">hermitbox</span>
   <span class="seg" id="s-name">browser</span>
-  <span class="seg" id="s-kept">0 pages</span>
-  <span class="seg wide" id="s-day">- left today</span>
-  <span class="fill" id="s-fill">connecting</span>
+  <span class="seg" id="s-kept" hidden></span>
+  <span class="seg wide" id="s-day" hidden></span>
+  <span class="fill" id="s-fill"></span>
   <button type="button" id="s-code">how it works</button>
   <a class="seg" href="https://github.com/hermitbox/hermitbox/tree/main/examples/browser" style="border-right:0">source</a>
 </footer>

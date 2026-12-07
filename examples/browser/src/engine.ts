@@ -45,7 +45,7 @@ export async function screenshot(
       ok: false,
       message: late
         ? `the page didn't finish in ${timeoutMs / 1000} s`
-        : `the engine failed: ${String(error)}`,
+        : `the page didn't load: ${String(error)}`,
     }
   }
   if (!answer.ok) {
@@ -55,7 +55,7 @@ export async function screenshot(
     } | null
     return {
       ok: false,
-      message: body?.error?.message ?? `the engine answered ${answer.status}`,
+      message: body?.error?.message ?? `the page didn't load (error ${answer.status})`,
     }
   }
   try {
