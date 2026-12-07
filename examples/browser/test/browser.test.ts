@@ -102,6 +102,8 @@ test('an address is read as an address bar reads it', () => {
   expect(address(' http://example.com/a ')?.href).toBe('http://example.com/a')
   expect(address('example.com:8080/a')?.href).toBe('https://example.com:8080/a')
   expect(address('ftp://example.com')).toBeNull()
+  expect(address('https://user:secret@example.com/')).toBeNull()
+  expect(address('user@example.com')).toBeNull()
   expect(address('javascript:alert(1)')).toBeNull()
   expect(address('')).toBeNull()
   expect(address(`https://e.com/${'a'.repeat(limits.urlChars)}`)).toBeNull()

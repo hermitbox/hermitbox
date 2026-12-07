@@ -80,7 +80,7 @@ async function visit(
 ): Promise<Response> {
   const body = (await request.json().catch(() => ({}))) as { url?: unknown }
   const url = address(body.url)
-  if (!url) return json({ error: 'Type a web address (http or https).' }, 400)
+  if (!url) return json({ error: 'Type a web address (http or https), with no user name or password in it.' }, 400)
   const loaded = await env.BROWSERS.get(env.BROWSERS.idFromName(id)).visit(
     url.href,
   )
