@@ -84,7 +84,7 @@ function show(mine) {
     `cursor://anysphere.cursor-deeplink/mcp/install?name=hermitbox&config=${btoa(JSON.stringify({ url }))}`
   $('vscode').href =
     `vscode:mcp/install?${encodeURIComponent(JSON.stringify({ name: 'hermitbox', type: 'http', url }))}`
-  $('s-fill').textContent = `${mine.name} · kept ${hours(l.lifetimeMs)} after its last use`
+  $('s-fill').textContent = mine.name
 }
 
 /** The widget of the last attempt: removed before the next, so a retry gets a fresh token. */
