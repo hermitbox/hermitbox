@@ -1,4 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+/** `hermitbox db link cloudflare` and its client against a stand-in for Cloudflare's API: the
+ * migrations and upload form, the refusals that name a missing permission, the link file kept for
+ * its user alone and never written through a link, unlink, link waiting for the Worker to serve,
+ * and the token never shown. Not a live run: that needs a real account and token. */
 import { afterEach, expect, test } from 'bun:test'
 import {
   lstatSync,
