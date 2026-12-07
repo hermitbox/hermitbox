@@ -22,7 +22,14 @@ import { INITIAL_MEMORY, limits } from './limits.ts'
 import { PagesFs, type Store } from './pages.ts'
 import { untar } from './tar.ts'
 import { asWorker, installCompiled } from './wasm.ts'
-import { answer, COPY_IN_REFUSED, isCopyIn, PROTOCOL, tokenOf } from './wire.ts'
+import {
+  answer,
+  COPY_IN_REFUSED,
+  isCopyIn,
+  PROTOCOL,
+  Statements,
+  tokenOf,
+} from './wire.ts'
 
 installCompiled(COMPILED)
 
@@ -43,6 +50,10 @@ function installVector(pg: PGlite) {
     fs.writeFile(path, bytes)
   }
 }
+
+/** What a bridge's WebSocket keeps through hibernation, bounded in size: the backend it began
+ * on and its own statement-name prefix. The statements it prepared are Postgres's to list. */
+type Wire = { backend?: string; prefix: string }
 
 type EmscriptenFs = {
   mkdirTree(path: string): void
@@ -411,6 +422,10 @@ export class Database extends DurableObject<object> {
       })
     const pair = new WebSocketPair()
     this.ctx.acceptWebSocket(pair[1])
+    // Each bridge connection's prepared statements are its own (`Statements`).
+    pair[1].serializeAttachment({
+      prefix: `h${crypto.randomUUID().slice(0, 8)}_`,
+    } satisfies Wire)
     return new Response(null, {
       status: 101,
       webSocket: pair[0],
@@ -430,18 +445,46 @@ export class Database extends DurableObject<object> {
     await this.#exclusive(async () => {
       try {
         await this.#open()
-        const kept = ws.deserializeAttachment() as { backend?: string } | null
-        if (kept?.backend && kept.backend !== this.#backend) {
+        const kept = ws.deserializeAttachment() as Wire
+        if (kept.backend && kept.backend !== this.#backend) {
           ws.close(1012, 'The database restarted; connect again.')
           return
         }
-        if (!kept?.backend) ws.serializeAttachment({ backend: this.#backend })
-        ws.send(await answer(this.#pg as PGlite, new Uint8Array(message)))
+        if (!kept.backend)
+          ws.serializeAttachment({
+            backend: this.#backend,
+            prefix: kept.prefix,
+          } satisfies Wire)
+        ws.send(
+          await answer(
+            this.#pg as PGlite,
+            new Uint8Array(message),
+            new Statements(kept.prefix),
+          ),
+        )
         await this.#schedule()
       } catch (error) {
         const reason = error instanceof Error ? error.message : String(error)
         ws.close(1011, reason.slice(0, 120))
       }
+    })
+  }
+
+  /**
+   * A bridge connection ended. Its statements stay under its own prefix, where nobody can
+   * collide with them, until no connection is left: only then is no client in the middle of an
+   * extended query whose unnamed statement or portal a cleanup would replace, and DEALLOCATE ALL
+   * clears every connection's at once. Sleep clears them too.
+   */
+  async webSocketClose(ws: WebSocket) {
+    const kept = ws.deserializeAttachment() as Wire
+    await this.#exclusive(async () => {
+      if (!this.#pg || !kept.backend || kept.backend !== this.#backend) return
+      const open = this.ctx
+        .getWebSockets()
+        .filter((other) => other !== ws && other.readyState === WebSocket.OPEN)
+      if (open.length === 0)
+        await this.#pg.exec('DEALLOCATE ALL').catch(() => undefined)
     })
   }
 

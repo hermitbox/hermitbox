@@ -31,6 +31,7 @@ const LIST_NOUNS: Record<string, string> = {
   node: 'nodes',
   key: 'keys',
   project: 'projects',
+  db: 'databases',
 }
 const help = helpFor(process.argv.slice(2), styleFor(process.stdout))
 if (help !== undefined) {
@@ -76,17 +77,19 @@ try {
                                 ? await sandbox(args)
                                 : group === 'run'
                                   ? await run(args)
-                                  : group === 'create' ||
-                                      group === 'connect' ||
-                                      group === 'fork'
-                                    ? await (
-                                        await import('./create-agent.ts')
-                                      ).agentCommand(group, args)
-                                    : (() => {
-                                        throw new Error(
-                                          `Unknown command: ${group}. Run 'hermitbox --help' for the commands.`,
-                                        )
-                                      })()
+                                  : group === 'db'
+                                    ? await (await import('./db.ts')).db(args)
+                                    : group === 'create' ||
+                                        group === 'connect' ||
+                                        group === 'fork'
+                                      ? await (
+                                          await import('./create-agent.ts')
+                                        ).agentCommand(group, args)
+                                      : (() => {
+                                          throw new Error(
+                                            `Unknown command: ${group}. Run 'hermitbox --help' for the commands.`,
+                                          )
+                                        })()
   if (result !== undefined) {
     // A list reads as a table at a terminal; anywhere else it stays the JSON scripts parse.
     const style = styleFor(process.stdout)

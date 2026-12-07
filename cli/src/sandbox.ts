@@ -12,6 +12,7 @@ import { TOOL_DEFAULTS } from '../../sdk/typescript/src/generated/tools.ts'
 import { Transport } from '../../sdk/typescript/src/transport.ts'
 import { paint, styleFor } from './brand.ts'
 import { readClientConfig } from './client-config.ts'
+import type { Spec } from './db-spec.ts'
 import { diagnosticFetch } from './http-diagnostics.ts'
 import { quietProgress, stepDuration, streamProgress } from './progress.ts'
 import { copy, terminal } from './sandbox-data.ts'
@@ -154,9 +155,16 @@ type SandboxVerb =
   | (typeof FIELD_VERBS)[number]
 const duration = (value: string) =>
   seconds(/^\d+(?:\.\d+)?$/.test(value) ? Number(value) : (value as Duration))
-function makeRequest(args: string[]): MakeRequest {
+async function makeRequest(args: string[]): Promise<MakeRequest> {
   const spec = request.value(args, '--spec')
-  if (spec) return JSON.parse(readFileSync(spec, 'utf8')) as MakeRequest
+  if (spec) {
+    const { resolveSpec } = await import('./db-spec.ts')
+    const { localDatabase } = await import('./db.ts')
+    return resolveSpec(
+      JSON.parse(readFileSync(spec, 'utf8')) as Spec,
+      localDatabase,
+    )
+  }
   const snapshot = request.value(args, '--from-snapshot')
   if (snapshot) return { snapshot }
   const image = request.value(args, '--image')
@@ -257,7 +265,7 @@ export async function sandbox(args: string[]): Promise<unknown> {
     return (await import('./sandbox-kernel.ts')).python(client, args.slice(1))
   if (verb === 'create')
     return client.sandbox({
-      ...makeRequest(args),
+      ...(await makeRequest(args)),
       idempotencyKey:
         sandboxFlag.value(args, '--idempotency-key') ?? crypto.randomUUID(),
     })
@@ -415,7 +423,7 @@ export async function run(args: string[]) {
     styleFor(process.stderr).live ? streamProgress() : quietProgress
   ).step('Starting a sandbox', 'Started a sandbox')
   const made = await client.sandbox({
-    ...makeRequest(args.slice(0, split)),
+    ...(await makeRequest(args.slice(0, split))),
     idempotencyKey: crypto.randomUUID(),
     entrypoint: [...SDK_DEFAULTS.entrypoint],
   })

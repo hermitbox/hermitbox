@@ -271,25 +271,118 @@ export function concat(parts: Uint8Array[]): Uint8Array {
   return out
 }
 
+/** Message types that name a prepared statement or portal, from Postgres's protocol documentation. */
+const NAMED = {
+  bind: 'B'.charCodeAt(0),
+  describe: 'D'.charCodeAt(0),
+  close: 'C'.charCodeAt(0),
+  execute: 'E'.charCodeAt(0),
+  statement: 'S'.charCodeAt(0),
+} as const
+
+/**
+ * One client connection's own prepared statement and portal names on a backend that every
+ * connection shares. Two clients that both prepare `P0` (Bun's client, pgx and Prisma name
+ * theirs so) would otherwise collide, and a client that reconnects would find its old statements
+ * still there. Every non-empty name is given the connection's prefix; the unnamed statement and
+ * portal are left as they are, since a client uses them within one Sync. `names` holds the
+ * statements prepared and not closed, which the connection's end deallocates (`deallocate`).
+ */
+export class Statements {
+  readonly names: Set<string>
+  constructor(
+    readonly prefix: string,
+    names: Iterable<string> = [],
+  ) {
+    this.names = new Set(names)
+  }
+
+  #name(name: string) {
+    return name === '' ? '' : `${this.prefix}${name}`
+  }
+
+  /** One whole typed message, with its names made this connection's own. */
+  rename(original: Uint8Array): Uint8Array {
+    const type = original[0]
+    const body = original.subarray(HEADER_BYTES)
+    if (type === FRONTEND.parse) {
+      const [name, rest] = cString(body)
+      const renamed = this.#name(name)
+      if (renamed) this.names.add(renamed)
+      return message(type, concat([encodeC(renamed), rest]))
+    }
+    if (type === NAMED.bind) {
+      const [portal, afterPortal] = cString(body)
+      const [statement, rest] = cString(afterPortal)
+      return message(
+        type,
+        concat([
+          encodeC(this.#name(portal)),
+          encodeC(this.#name(statement)),
+          rest,
+        ]),
+      )
+    }
+    if (type === NAMED.describe || type === NAMED.close) {
+      const [name, rest] = cString(body.subarray(1))
+      const renamed = this.#name(name)
+      if (type === NAMED.close && body[0] === NAMED.statement)
+        this.names.delete(renamed)
+      return message(
+        type,
+        concat([body.subarray(0, 1), encodeC(renamed), rest]),
+      )
+    }
+    if (type === NAMED.execute) {
+      const [portal, rest] = cString(body)
+      return message(type, concat([encodeC(this.#name(portal)), rest]))
+    }
+    return original
+  }
+}
+
+/** A NUL-ended string at the start of `bytes`, and what follows it. */
+function cString(bytes: Uint8Array): [string, Uint8Array] {
+  const end = bytes.indexOf(0)
+  if (end < 0) throw new Error('A protocol string has no end')
+  return [
+    new TextDecoder().decode(bytes.subarray(0, end)),
+    bytes.subarray(end + 1),
+  ]
+}
+
+function encodeC(text: string) {
+  return new TextEncoder().encode(`${text}\0`)
+}
+
+/** The SQL that drops a statement a connection left prepared. */
+export function deallocate(name: string) {
+  return `DEALLOCATE "${name.replaceAll('"', '""')}"`
+}
+
 /** What a database needs to answer a frame: PGlite's raw protocol call. */
 export type Backend = {
   execProtocolRaw(message: Uint8Array): Promise<Uint8Array>
 }
 
 /**
- * The backend's answer to one frame. Terminate closes the client's
+ * The backend's answer to one frame, under the connection's own statement
+ * names when `statements` is given. Terminate closes the client's
  * connection only: the database and its one backend stay up.
  */
 export async function answer(
   backend: Backend,
   frame: Uint8Array,
+  statements?: Statements,
 ): Promise<Uint8Array> {
   const out: Uint8Array[] = []
   for (const message of messages(frame)) {
     if (message[0] === FRONTEND.terminate) continue
+    const guarded = guard(message)
+    const sent = statements ? statements.rename(guarded) : guarded
     // A copy: PGlite answers with a view of its own buffer, which the next
     // call writes over.
-    out.push((await backend.execProtocolRaw(guard(message))).slice())
+    out.push((await backend.execProtocolRaw(sent)).slice())
   }
   return concat(out)
 }
