@@ -353,16 +353,16 @@ const HELP = [
   ['<anything else>', 'ask the agent for it; each request ends in a snapshot'],
   ['versions', 'list the snapshots of this app'],
   ['back v2', 'restore v2 into a fresh sandbox'],
-  ['fork v2', 'a second app from v2, next to this one'],
-  ['apps / open hbx-…', 'your apps, and switch to one'],
+  ['fork v2', 'start a second app from v2, next to this one'],
+  ['apps / open hbx-…', 'list your apps, or open one'],
   ['sleep / wake', 'sleep the sandbox now; the preview wakes it too'],
-  ['stats', "the sandbox's cpu, memory, processes, disk"],
-  ['db', "the app's postgres tables"],
-  ['isolation', 'try the host, neighbours and metadata from inside'],
-  ['export', 'the files as a git bundle'],
+  ['stats', "show the sandbox's cpu, memory, processes and disk"],
+  ['db', "show the app's postgres tables"],
+  ['isolation', 'try to reach the host, neighbours and metadata from inside'],
+  ['export', 'download the files as a git bundle'],
   [
     'key sk-… / key clear',
-    'run claude or codex with your key, kept in this tab only',
+    'use claude or codex with your own key, kept in this tab only',
   ],
   ['new', 'start another app'],
   ['clear / about', ''],
@@ -387,11 +387,13 @@ const COMMANDS = {
     $('out').replaceChildren()
   },
   about() {
-    note('hermitbox build: an example app on the Hermitbox SDK, Apache-2.0.')
     note(
-      'the agent runs in a Hermitbox sandbox on this server; Hermitbox is AGPL-3.0.',
+      'hermitbox build is an example app on the Hermitbox SDK, under Apache-2.0.',
     )
-    note('source and how to host it yourself: the source link below.')
+    note(
+      'The agent runs in a Hermitbox sandbox on this server. Hermitbox itself is AGPL-3.0.',
+    )
+    note('The source link below has the code and how to host it yourself.')
   },
   versions() {
     const project = need()
@@ -712,7 +714,7 @@ function banner() {
   print('\u00a0')
   print(
     span('Hermitbox build.', 'hi'),
-    ' An agent builds your app in a sandbox; every request is a snapshot.',
+    ' An agent builds your app in a sandbox, and each request ends in a snapshot.',
   )
   print(span('Type what you want built, or help.', 'dim'))
   print('\u00a0')
