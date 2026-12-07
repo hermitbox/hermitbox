@@ -178,13 +178,15 @@ function turnstileToken() {
   })
 }
 
+/** Makes the visitor's browser; false, with the reason shown, when it can't. */
 async function create() {
   note('checking that you are a person (Turnstile)')
   let token
   try {
     token = await turnstileToken()
   } catch (error) {
-    return note(`${error.message}. Reload to try again.`, true)
+    note(`${error.message}. Try again.`, true)
+    return false
   }
   const t = performance.now()
   const answer = await fetch('/api/browsers', {
@@ -193,7 +195,10 @@ async function create() {
     body: JSON.stringify({ token }),
   })
   const body = await answer.json()
-  if (!answer.ok) return note(body.error, true)
+  if (!answer.ok) {
+    note(body.error, true)
+    return false
+  }
   id = body.id
   remember(id)
   await refresh()
@@ -201,6 +206,7 @@ async function create() {
     `Created Durable Object ${body.name} in ${Math.round(performance.now() - t)} ms; kept ${lifetime()}. Type an address above.`,
   )
   ready()
+  return true
 }
 
 $('s-code').onclick = () => {
@@ -226,8 +232,10 @@ if (recall) {
     note(`That browser is gone (browsers are kept ${lifetime()}); get a new one.`)
   }
 }
-if (!id) {
-  claimed = false
+// Until a browser is made, the claim panel comes back after a refusal, with
+// the reason under it, so the visitor can try again without reloading.
+claimed = Boolean(id)
+while (!claimed) {
   $('claim').hidden = false
   $('get').hidden = false
   $('get').focus()
@@ -235,6 +243,12 @@ if (!id) {
     $('get').onclick = resolve
   })
   $('claim').hidden = true
-  claimed = true
-  await create()
+  claimed = await create()
+  if (!claimed) {
+    const why = $('c-err') ?? document.createElement('p')
+    why.id = 'c-err'
+    why.className = 'err'
+    why.textContent = $('note').textContent
+    $('claim').prepend(why)
+  }
 }
