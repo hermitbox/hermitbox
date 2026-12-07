@@ -33,7 +33,7 @@ export const limits = {
    * ends with an error.
    */
   wakeMs: 20 * SECOND,
-  /** How long a machine just woken has to answer its first command. */
+  /** How long a machine has to answer the `true` asked before each tool call. */
   wakeCheckMs: 10 * SECOND,
   /** The longest message a visitor may send the agent. */
   promptChars: 2000,

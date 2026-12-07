@@ -1,6 +1,7 @@
 /** Tests of the model's tools: the SDK's names and shapes, bounded output, and the wakes they report. */
 import { expect, test } from 'bun:test'
 import { SDK_DEFAULTS } from '../../../sdk/typescript/src/generated/defaults.ts'
+import { PtyError } from 'unkernel/web'
 import { limits } from '../src/limits.ts'
 import type { Linux, Wake } from '../src/linux/linux.ts'
 import { bound, linuxTools, MachineStuck, watched } from '../src/tools.ts'
@@ -62,7 +63,7 @@ test('sandbox_run runs the vector and bounds both streams together', async () =>
     { command: ['sh', '-c', 'yes'] },
     options,
   )) as { stdout: string; stderr: string; truncated: boolean; code: number }
-  expect(ran).toEqual([['sh', '-c', 'yes']])
+  expect(ran).toEqual([['true'], ['sh', '-c', 'yes']])
   expect(out.stdout.length).toBe(SDK_DEFAULTS.fileChunkBytes)
   expect(out.stderr).toBe('')
   expect(out.truncated).toBe(true)
@@ -89,7 +90,7 @@ test('sandbox_sleep reports what it stored', async () => {
   expect(out).toEqual({ id: 'agent-test', state: 'awake' })
 })
 
-test('a woken machine is checked with one command first', async () => {
+test('a machine is checked with one command before each call', async () => {
   const { tools, ran } = fake('', { how: 'restored', evicted: false })
   await tools.sandbox_run.execute?.({ command: ['ls'] }, options)
   expect(ran).toEqual([['true'], ['ls']])
@@ -132,8 +133,8 @@ test('a wake that never finishes ends the answer too', async () => {
   } finally {
     globalThis.setTimeout = realTimeout
   }
-  expect(ended[0]).toContain("didn't wake")
-  expect(ended[0]).toContain("didn't wake")
+  expect(ended[0]).toContain('stopped answering')
+  expect(ended[0]).toContain('stopped answering')
   expect(ended[0]).toContain('delete the agent')
 })
 
@@ -145,4 +146,22 @@ test('calls made together share one wake check and its failure', async () => {
   ])
   expect(both.map((r) => r.status)).toEqual(['rejected', 'rejected'])
   expect(ran).toEqual([['true']])
+})
+
+test('a command whose session never opened ends the answer', async () => {
+  const ran: string[][] = []
+  const linux = {
+    wake: async () => ({ how: 'running', evicted: false }),
+    run: async (argv: string[]) => {
+      ran.push(argv)
+      if (argv[0] === 'true') return { exitCode: 0, stdout: '', stderr: '' }
+      throw new PtyError('ABORTED', 'kwtty: aborted while opening the session')
+    },
+    drop: async () => {},
+  } as unknown as Linux
+  const tools = linuxTools(linux, { woke: () => {}, slept: () => {} })
+  await expect(
+    tools.sandbox_run.execute?.({ command: ['ls'] }, options),
+  ).rejects.toBeInstanceOf(MachineStuck)
+  expect(ran).toEqual([['true'], ['ls']])
 })

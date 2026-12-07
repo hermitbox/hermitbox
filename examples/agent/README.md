@@ -36,14 +36,15 @@ processes), and then each goes on by itself (`src/fork.ts`). The parent is left
 asleep at that instant, as after a snapshot. `DELETE /api/agents/<id>` deletes an
 agent and its Linux now rather than at its deadline.
 
-A fork's first wake can fail. Its first command wakes its copy of the Linux,
-which can get stuck when other machines are awake in the same isolate (see
-what is rough, below). A wake must finish within 20 seconds (`wakeMs`)
-and the woken machine answer one command within 10 (`wakeCheckMs`); one that
-doesn't is stopped unsaved and the answer ends with an error event saying the
-Linux didn't wake. Send the message again
-to retry from the same snapshot, or delete the fork. Running forks' work one
-after another, each fork asleep before the next wakes, makes it rarer.
+A fork's first wake can fail, and a machine can stop answering mid-answer:
+both happen when other machines are awake in the same isolate (see what is
+rough, below). Before each tool call the agent wakes the machine within 20
+seconds (`wakeMs`) and asks it for one `true` within 10 (`wakeCheckMs`); a
+machine that doesn't answer, or whose command never opens its session, is
+stopped unsaved and the answer ends with an error event saying the Linux
+stopped answering. Send the message again to retry from its last sleep, or
+delete the agent. Running forks' work one after another, each fork asleep
+before the next wakes, makes it rarer.
 
 ## Isolation
 
