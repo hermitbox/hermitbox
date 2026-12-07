@@ -37,13 +37,17 @@ export class Database extends PostgresDatabase {
   protected async used(): Promise<void> {
     const now = Date.now()
     if (now - this.#told < RENEW_STEP_MS) return
-    this.#told = now
     const owner = await this.ctx.storage.get<string>('owner')
     if (!owner) return
     const env = this.env as { GATE: DurableObjectNamespace<Gate> }
-    // A renewal that fails leaves the expiry as it was; the statement still ran.
-    await env.GATE.get(env.GATE.idFromName('gate'))
+    // A renewal that fails leaves the expiry as it was and the next statement tries again;
+    // the statement still ran.
+    const renewed = await env.GATE.get(env.GATE.idFromName('gate'))
       .use(owner, now)
-      .catch(() => undefined)
+      .then(
+        () => true,
+        () => false,
+      )
+    if (renewed) this.#told = now
   }
 }
