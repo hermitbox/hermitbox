@@ -43,9 +43,14 @@ pr-42=# \c dev                 switch back
 dev=# sleep                    shut Postgres down; any key wakes it
 dev=# stats                    pages stored, awake or not
 dev=# \l                       your databases
+dev=# hermitbox                the same database on your own machine
+dev=# copy                     a prompt for your coding agent to set that up
 ```
 
-SQL runs when a line ends with `;`, as in psql.
+SQL runs when a line ends with `;`, as in psql. `hermitbox` (or `\q`, or
+the status line's _get hermitbox_) prints the install line and the
+`hermitbox db` commands that make the same kind of database on your own
+machine; the first fork points at it once.
 
 ## Measured on Cloudflare
 

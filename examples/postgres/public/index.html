@@ -19,6 +19,7 @@
   #ts { position: fixed; right: 10px; bottom: 32px; }
   #ts.shown { padding: 6px; background: var(--bg); border: 1px solid var(--line); }
   .status button { all: unset; cursor: pointer; padding: 0 10px; color: var(--dim); }
+  #s-get { color: var(--fg); }
   .status button:hover, .status a:hover { color: var(--hi); }
 </style>
 </head>
@@ -31,6 +32,8 @@
   <span class="seg wide" id="s-pages">pages -</span>
   <span class="seg wide" id="s-size">-</span>
   <span class="fill" id="s-fill">connecting</span>
+  <button type="button" id="s-get" title="Built with Hermitbox: the same database on your machine">get hermitbox</button>
+  <button type="button" class="wide" id="s-copy" title="Copy a prompt for your coding agent">copy prompt</button>
   <button type="button" id="s-help">help</button>
   <a class="seg" href="https://github.com/hermitbox/hermitbox/tree/main/examples/postgres" style="border-right:0">source</a>
 </footer>
