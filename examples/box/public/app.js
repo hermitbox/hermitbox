@@ -254,7 +254,7 @@ async function create() {
 function connect(id) {
   boxId = id
   $('s-help').hidden = false
-  $('s-name').textContent = `${nameOf(id)} · yours`
+  $('s-name').textContent = nameOf(id)
   const t = now()
   // A new machine boots as soon as the object takes the socket: time it from here.
   since = t
@@ -423,7 +423,7 @@ function paint() {
 }
 
 function help() {
-  log('info', 'help')
+  if (!col0) term.write('\r\n')
   term.write(
     `  ${C.hi}hbx help${C.off}    the machine's own verbs: sleep, stats, about\r\n` +
       `  ${C.hi}any key${C.off}     wakes it when it sleeps; its [  OK  ] line says how long that took\r\n` +

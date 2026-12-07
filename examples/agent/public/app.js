@@ -338,7 +338,7 @@ function onMessage(m) {
   if (m.t === 'hello') {
     const first = !status.name
     status = m
-    $('s-name').textContent = `${m.name} · yours`
+    $('s-name').textContent = m.name
     $('s-mem').textContent = `${m.memoryMiB}M`
     $('s-mem').hidden = false
     $('s-turns').hidden = false
