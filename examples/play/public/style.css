@@ -209,3 +209,7 @@
     justify-self: end;
   }
 }
+/* A segment with nothing to say yet takes no room. */
+.status .seg:empty {
+  display: none;
+}
