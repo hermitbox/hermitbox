@@ -24,6 +24,7 @@ export const CORE_E2E = [
   'control/e2e/interpreter-startup.e2e.test.ts',
   'control/e2e/interpreter.e2e.test.ts',
   'control/e2e/native-tools.e2e.test.ts',
+  'control/e2e/processes.e2e.test.ts',
   'control/e2e/provider.e2e.test.ts',
   'control/e2e/public-api.e2e.test.ts',
   'control/e2e/repo-template.e2e.test.ts',

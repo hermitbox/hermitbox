@@ -23,7 +23,9 @@
 //! - `vm.rs`: verified cold-boot VM inputs and compute on eligible KVM hosts.
 
 mod agent_metadata;
-pub(crate) use agent_metadata::{process_ssh_supported, protected as protected_agent};
+pub(crate) use agent_metadata::{
+    process_ssh_supported, protected as protected_agent, query as agent_capabilities,
+};
 pub mod configured;
 pub mod docker;
 pub(crate) mod egress;
@@ -117,6 +119,23 @@ pub(crate) struct AgentBoot {
     pub(crate) agent_port: u16,
     pub(crate) spare_ports: Vec<u16>,
     pub(crate) keep_alive: bool,
+    /// The spec's processes, for the bootstrap's `--processes` (`bootstrap_processes`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) processes: Vec<crate::protocol::ProcessSpec>,
+}
+
+impl AgentBoot {
+    /// `--processes` and its JSON, when the spec names any; nothing otherwise, so a bootstrap
+    /// that predates them is never handed an argument it can't parse.
+    pub(crate) fn bootstrap_processes(&self) -> Vec<String> {
+        if self.processes.is_empty() {
+            return Vec::new();
+        }
+        vec![
+            format!("--{}", hermitbox_agent::spec_processes::ARGUMENT),
+            serde_json::to_string(&self.processes).expect("processes serialize"),
+        ]
+    }
 }
 
 /// Names only for the environment: values may be secrets.
@@ -459,6 +478,18 @@ pub trait ContainerRuntime: Send + Sync + 'static {
     fn is_process(&self) -> bool {
         false
     }
+    /// The `processes` version of the agent inside this tier's guest bootstrap, where the tier
+    /// boots its own (a VM's bundle); `None` where the host's agent executable runs as the
+    /// sandbox's agent and answers for itself. An error (the bundle couldn't be had yet) is no
+    /// answer, and is asked again.
+    async fn guest_processes_version(&self) -> Result<Option<u16>, RuntimeError> {
+        Ok(None)
+    }
+    /// Whether this tier's sandboxes run an agent of their own (`guest_processes_version`)
+    /// rather than the host's agent executable.
+    fn boots_own_agent(&self) -> bool {
+        false
+    }
     async fn native_browser(&self, _binary: &std::path::Path) -> Result<(), RuntimeError> {
         Err(RuntimeError::Other(
             "Native process browser is unavailable on this backend".into(),
@@ -634,6 +665,37 @@ pub(crate) fn format_time(value: OffsetDateTime) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What the node sends after `--processes` is what the agent's bootstrap parses.
+    #[test]
+    fn bootstrap_processes_are_what_the_agent_parses() {
+        let boot = |processes: Vec<crate::protocol::ProcessSpec>| AgentBoot {
+            public_origin: None,
+            binary: PathBuf::from("/agent"),
+            sandbox: "s".into(),
+            epoch: 1,
+            secret_env: String::new(),
+            domain: String::new(),
+            agent_port: hermitbox_agent::contract::AGENT_PORT,
+            spare_ports: Vec::new(),
+            keep_alive: false,
+            processes,
+        };
+        assert!(boot(Vec::new()).bootstrap_processes().is_empty());
+        let process = crate::protocol::ProcessSpec {
+            name: "bridge".into(),
+            command: vec!["bun".into(), "/data/bridge.mjs".into()],
+        };
+        let arguments = boot(vec![process.clone()]).bootstrap_processes();
+        assert_eq!(
+            arguments[0],
+            format!("--{}", hermitbox_agent::spec_processes::ARGUMENT)
+        );
+        let parsed = hermitbox_agent::spec_processes::parse(&arguments[1]).unwrap();
+        assert_eq!(parsed.len(), 1);
+        assert_eq!(parsed[0].name, process.name);
+        assert_eq!(parsed[0].command, process.command);
+    }
 
     #[test]
     fn docker_zero_time_is_none() {

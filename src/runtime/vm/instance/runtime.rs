@@ -399,6 +399,13 @@ impl ContainerRuntime for VmRuntime {
     fn uses_host_ports(&self) -> bool {
         true
     }
+    fn boots_own_agent(&self) -> bool {
+        true
+    }
+    async fn guest_processes_version(&self) -> Result<Option<u16>, RuntimeError> {
+        let bundle = self.bundle().await?;
+        Ok(Some(bundle.bootstrap().metadata.processes_version))
+    }
     fn uses_remote_data(&self) -> bool {
         true
     }

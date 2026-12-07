@@ -594,5 +594,35 @@ listen = "127.0.0.1:0"
                 );
             }
         }
+        // A spec's processes are announced and taken only once the agent reports them; until
+        // then a request naming them is refused by name.
+        let mut announcing: serde_json::Value = serde_json::from_str(&current).unwrap();
+        announcing["processesVersion"] = hermitbox_agent::spec_processes::VERSION.into();
+        for (metadata, taken) in [(current.clone(), false), (announcing.to_string(), true)] {
+            fs::write(&metadata_path, metadata).unwrap();
+            manager.refresh_spec_processes().await;
+            let features = manager.health().await.features;
+            assert_eq!(
+                features
+                    .iter()
+                    .any(|entry| entry == "tier-process:processes"),
+                taken && filesystem,
+            );
+            let outcome = manager
+                .require_spec_processes(manager.runtime.as_ref())
+                .await;
+            match outcome {
+                Ok(()) => assert!(taken),
+                Err(crate::manager::NodeError::Invalid(problems)) => {
+                    assert!(!taken);
+                    assert_eq!(problems[0].field, "processes");
+                    assert_eq!(
+                        problems[0].problem,
+                        hermitbox_agent::spec_processes::UNSUPPORTED
+                    );
+                }
+                Err(other) => panic!("{other:?}"),
+            }
+        }
     }
 }

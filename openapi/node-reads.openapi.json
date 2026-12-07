@@ -426,6 +426,27 @@
         ],
         "type": "object"
       },
+      "ProcessSpec": {
+        "additionalProperties": false,
+        "description": "One of a spec's `processes`: the same JSON the agent's bootstrap takes\n(`hermitbox_agent::spec_processes::SpecProcess`).",
+        "properties": {
+          "command": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "name": {
+            "description": "Lowercase letters, digits and dashes; unique within the spec.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "command"
+        ],
+        "type": "object"
+      },
       "Proto": {
         "enum": [
           "tcp",
@@ -920,6 +941,13 @@
             },
             "type": "array"
           },
+          "processes": {
+            "description": "Commands the sandbox runs beside its entrypoint, started on every boot and again when\none ends. Sent only after the serving tier announces processes.",
+            "items": {
+              "$ref": "#/components/schemas/ProcessSpec"
+            },
+            "type": "array"
+          },
           "requireBrowserSandbox": {
             "description": "Sent only after native-browser-policy is announced; never authorizes disabling a sandbox.",
             "type": [
@@ -1031,6 +1059,14 @@
     "imageProblem": "this host runs the process tier; images are not available",
     "namespaceHelper": "namespaces/bin/bwrap"
   },
+  "x-hermitbox-processes": {
+    "feature": "processes",
+    "maxBytes": 65536,
+    "maxCommandArguments": 64,
+    "maxNameBytes": 32,
+    "maxProcesses": 8,
+    "minSecretMatch": 8
+  },
   "x-hermitbox-resources": {
     "cpuLimitProblem": "CPU ceilings and weights require container isolation",
     "defaultMinMemoryMb": 256,
@@ -1054,7 +1090,8 @@
       "native-ssh",
       "native-fuse-mounts",
       "agent",
-      "wasm-packages"
+      "wasm-packages",
+      "processes"
     ]
   },
   "x-hermitbox-wasm": {

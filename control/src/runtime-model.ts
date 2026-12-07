@@ -44,6 +44,8 @@ export interface RuntimeSpec {
   packages?: readonly string[]
   /** Replaces the image's own entrypoint; absent, the image starts as it was built to. */
   entrypoint?: readonly string[]
+  /** Started by the tier's agent on every boot; sent only to a tier announcing processes. */
+  processes?: import('./wire.ts').WorkloadSpec['processes']
   workdir?: string
   user?: string
   egress?: { allow: string[]; deny?: string[] }

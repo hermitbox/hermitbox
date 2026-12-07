@@ -2836,6 +2836,14 @@
     "imageProblem": "this host runs the process tier; images are not available",
     "namespaceHelper": "namespaces/bin/bwrap"
   },
+  "x-hermitbox-processes": {
+    "feature": "processes",
+    "maxBytes": 65536,
+    "maxCommandArguments": 64,
+    "maxNameBytes": 32,
+    "maxProcesses": 8,
+    "minSecretMatch": 8
+  },
   "x-hermitbox-resources": {
     "cpuLimitProblem": "CPU ceilings and weights require container isolation",
     "defaultMinMemoryMb": 256,
@@ -2859,7 +2867,8 @@
       "native-ssh",
       "native-fuse-mounts",
       "agent",
-      "wasm-packages"
+      "wasm-packages",
+      "processes"
     ]
   },
   "x-hermitbox-wasm": {

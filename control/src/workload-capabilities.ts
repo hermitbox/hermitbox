@@ -39,6 +39,9 @@ export function workloadFeatures(spec: RuntimeSpec): string[] {
     ...(spec.egress !== undefined ? ['egress-hostnames'] : []),
     ...(spec.egressAddresses !== undefined ? ['egress-addresses'] : []),
     ...(spec.packages?.length ? ['wasm-packages'] : []),
+    ...(spec.processes?.length
+      ? [contract['x-hermitbox-processes'].feature]
+      : []),
     ...(spec.network === 'none'
       ? [contract['x-hermitbox-network'].policyFeature]
       : []),

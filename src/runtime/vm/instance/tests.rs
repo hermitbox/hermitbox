@@ -87,6 +87,7 @@ pub(super) fn spec(data: &Path, image: &str) -> ContainerSpec {
             agent_port: hermitbox_agent::contract::AGENT_PORT,
             spare_ports: Vec::new(),
             keep_alive: true,
+            processes: Vec::new(),
         }),
         name: format!("vm-{sandbox}"),
         cgroup_parent: None,

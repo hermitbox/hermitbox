@@ -810,6 +810,10 @@ export interface components {
             template?: string;
             services?: ("postgres" | "redis")[];
             entrypoint?: string[];
+            processes?: {
+                name: string;
+                command: string[];
+            }[];
             resources?: {
                 /**
                  * @description Accept missing memory enforcement only on an engine without its controller. A capable
@@ -996,6 +1000,10 @@ export interface components {
                 template?: string;
                 services?: ("postgres" | "redis")[];
                 entrypoint?: string[];
+                processes?: {
+                    name: string;
+                    command: string[];
+                }[];
                 resources?: {
                     /**
                      * @description Accept missing memory enforcement only on an engine without its controller. A capable
