@@ -464,10 +464,21 @@ export class Linux {
   }
 
 
-  /** Makes a kernel; one made after `drop()` gave up on it is stopped. */
+  /**
+   * Makes a kernel; one made after `drop()` gave up on it is stopped, and one
+   * that fails after it fails as `Dropped`, so the snapshot stays.
+   */
   async #make(options: Parameters<typeof createKernel>[0]): Promise<Kernel> {
     const generation = this.#generation
-    const vm = await createKernel(options)
+    let vm: Kernel
+    try {
+      vm = await createKernel(options)
+    } catch (error) {
+      // A failure after drop() is no failure of this machine's snapshot.
+      if (generation !== this.#generation)
+        throw new Dropped('the machine stopped answering')
+      throw error
+    }
     if (generation !== this.#generation) {
       void vm.stop().catch(() => {})
       throw new Dropped('the machine stopped answering')
