@@ -5,7 +5,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
   <title>hermitbox · linux</title>
-  <meta name="description" content="A Linux machine in your tab that you can put to sleep, wake with a key, rewind, fork into a split and share as a link. No server runs it.">
+  <meta name="description" content="Linux boots in your browser tab, on your own CPU. Put it to sleep, wake it with a key, rewind it, fork it into a split, or share it as a link.">
   <meta property="og:title" content="hermitbox · linux">
   <meta property="og:description" content="Linux in your tab: sleep it, wake it with a key, rewind it, fork it into a split, share it as a link.">
   <meta property="og:image" content="https://linux.hermitbox.dev/og.png">
@@ -22,14 +22,14 @@
 <body>
   <header class="snap" id="snap">
     <h1 class="one">Linux, booted in this tab.</h1>
-    <p class="two">A real kernel in your browser, no server. <span id="booted">Booting…</span></p>
+    <p class="two">The kernel runs in your browser, on your own CPU. <span id="booted">Booting…</span></p>
     <p class="or">or in your terminal, on any Linux:</p>
     <div class="cli">
       <code id="line-1">curl -fsSL https://hbx.sh | sh</code>
       <code id="line-2">hermitbox run -- uname -a</code>
       <button type="button" id="copy-line">copy</button>
     </div>
-    <p class="is"><b>This is Hermitbox.</b> It gives every AI agent a computer like this one, on machines you own: asleep while idle, awake the moment it's called, copied when you want a second try.</p>
+    <p class="is"><b>This is Hermitbox.</b> Install it on your own Linux machine and each of your AI agents gets a computer like this one. It sleeps between tasks, and you can copy it to try again.</p>
     <p class="small">a demo · no network, 512 MiB, one CPU · a shared link lasts 7 days · <a href="https://github.com/hermitbox/hermitbox/tree/main/examples/linux#how-it-works">how it works</a></p>
   </header>
   <main class="screen" id="panes" aria-label="Machines"></main>
