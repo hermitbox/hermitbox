@@ -20,7 +20,8 @@ import { type BrowserEnv, fetchPage, type Page } from './browser.ts'
 import { type Facts, hbx } from './commands.ts'
 import { CHUNK, createDiskTables, SqlDisk, seedDisk } from './disk.ts'
 import { initramfs } from './guest.ts'
-import { limits } from './limits.ts'
+import type { Gate } from './gate.ts'
+import { limits, RENEW_STEP_MS } from './limits.ts'
 import {
   createSnapshotTables,
   dropSnapshot,
@@ -96,6 +97,9 @@ const SCROLLBACK = 32 * 1024
 /** How soon a sleep put off by a running `hbx browse` tries again. */
 const RETRY_SLEEP_MS = SECOND_MS
 
+/** The binding a box tells when it is deleted (`env.ts` has them all). */
+type GateEnv = { GATE: DurableObjectNamespace<Gate> }
+
 export class Box extends DurableObject<object> {
   #vm: Kernel | null = null
   #state: State = 'new'
@@ -137,11 +141,15 @@ export class Box extends DurableObject<object> {
   }
 
   /** Makes the machine: its disk from the kernel's template, and its deadline. */
-  async create(
-    name: string,
-    createdAt: number,
-    expiresAt: number,
-  ): Promise<void> {
+  async create(made: {
+    id: string
+    name: string
+    createdAt: number
+    /** When it is deleted unless it is used: `limits.lifetimeMs` from now. */
+    expiresAt: number
+    /** When it is deleted however often it is used: its maximum age. */
+    maxAt: number
+  }): Promise<void> {
     if (this.#made) throw new Error('this box exists')
     const sql = this.ctx.storage.sql
     sql.exec('CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v)')
@@ -151,11 +159,31 @@ export class Box extends DurableObject<object> {
     if (template === undefined)
       throw new Error('the kernel carries no data disk')
     seedDisk(this.ctx.storage.sql, await readKwsparse(template))
-    this.#setMeta('name', name)
-    this.#setMeta('createdAt', createdAt)
-    this.#setMeta('expiresAt', expiresAt)
+    this.#setMeta('id', made.id)
+    this.#setMeta('name', made.name)
+    this.#setMeta('createdAt', made.createdAt)
+    this.#setMeta('usedAt', made.createdAt)
+    this.#setMeta('maxAt', made.maxAt)
+    this.#setMeta('expiresAt', made.expiresAt)
     this.#made = true
+    await this.ctx.storage.setAlarm(made.expiresAt)
+  }
+
+  /** A use: the visitor opened or typed in the machine. Its deadline moves to
+   * `limits.lifetimeMs` from now, or to its maximum age if sooner, once the
+   * last use is `RENEW_STEP_MS` old. */
+  async #used(): Promise<void> {
+    if (!this.#made || this.#expired) return
+    const now = Date.now()
+    if (now - Number(this.#meta('usedAt') ?? 0) < RENEW_STEP_MS) return
+    const maxAt = Number(this.#meta('maxAt') ?? this.#meta('expiresAt'))
+    const expiresAt = Math.min(now + limits.lifetimeMs, maxAt)
+    this.#setMeta('usedAt', now)
+    if (expiresAt <= Number(this.#meta('expiresAt'))) return
+    this.#setMeta('expiresAt', expiresAt)
     await this.ctx.storage.setAlarm(expiresAt)
+    // Every open page shows the new deadline.
+    this.#broadcast(this.#stateMessage())
   }
 
   async fetch(request: Request): Promise<Response> {
@@ -171,6 +199,7 @@ export class Box extends DurableObject<object> {
         },
       })
     }
+    await this.#used()
     const pair = new WebSocketPair()
     const [client, server] = Object.values(pair)
     this.ctx.acceptWebSocket(server)
@@ -190,6 +219,7 @@ export class Box extends DurableObject<object> {
   ): Promise<void> {
     if (typeof message !== 'string') {
       if (message.byteLength > limits.inputBytes) return
+      await this.#used()
       // A sleep queued behind this wake can take the kernel before this
       // handler resumes; wake again until the key is written, so a keystroke
       // always ends with the box awake.
@@ -231,7 +261,22 @@ export class Box extends DurableObject<object> {
 
   /** The deadline: the machine and everything it stored are deleted. */
   async alarm(): Promise<void> {
+    // A use moved the deadline after this alarm was due.
+    const expiresAt = Number(this.#meta('expiresAt') ?? 0)
+    if (Date.now() < expiresAt) {
+      await this.ctx.storage.setAlarm(expiresAt)
+      return
+    }
+    // From here no use renews it: the deadline has passed, whatever arrives
+    // while the gate is told.
     this.#expired = true
+    // The gate counts it as alive until told; a failure here has the alarm
+    // tried again, before anything is deleted.
+    const id = this.#meta('id')
+    if (typeof id === 'string')
+      await (this.env as GateEnv).GATE.get(
+        (this.env as GateEnv).GATE.idFromName('gate'),
+      ).gone(id)
     clearTimeout(this.#idle)
     // A wake or sleep in flight finishes first, so its kernel is stopped here.
     while (this.#busy) await this.#busy.catch(() => {})

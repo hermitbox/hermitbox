@@ -41,7 +41,14 @@ function mib(bytes: number): string {
 export function span(ms: number): string {
   const s = Math.max(0, Math.round(ms / 1000))
   if (s < 60) return `${s}s`
-  return s % 60 ? `${Math.floor(s / 60)}m ${s % 60}s` : `${Math.floor(s / 60)}m`
+  if (s < 3600)
+    return s % 60
+      ? `${Math.floor(s / 60)}m ${s % 60}s`
+      : `${Math.floor(s / 60)}m`
+  const h = Math.floor(s / 3600)
+  const m = Math.floor((s % 3600) / 60)
+  if (h < 48) return m ? `${h}h ${m}m` : `${h}h`
+  return `${Math.floor(h / 24)}d ${h % 24}h`
 }
 
 function rows(pairs: [string, string][]): string {
