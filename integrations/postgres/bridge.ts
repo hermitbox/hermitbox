@@ -9,8 +9,9 @@
  * The console's `\conninfo` prints both. The token goes to the database in
  * Sec-WebSocket-Protocol, never in the address (`src/wire.ts`), and comes
  * from the environment so it stays out of `ps`. The bridge listens on
- * 127.0.0.1 only and answers startup and authentication itself (pg-gateway,
- * trust: nothing outside the sandbox can reach it). Every message after that
+ * 127.0.0.1 only and answers startup and authentication itself (pg-gateway):
+ * with a password, SCRAM-SHA-256, so a client must know it even if the port is
+ * exposed; without one, trust, for a bridge on the user's own machine. Every message after that
  * goes to the database over one WebSocket per client connection, held until
  * one the client waits on (`src/wire.ts`). No TLS: the WebSocket is TLS.
  *
@@ -18,7 +19,11 @@
  * `SET`, temporary tables and open transactions are shared between them.
  */
 import { createServer, type Socket } from 'node:net'
-import type { PostgresConnection } from 'pg-gateway'
+import {
+  createScramSha256Data,
+  type PostgresConnection,
+  type ScramSha256Data,
+} from 'pg-gateway'
 import { fromNodeSocket } from 'pg-gateway/node'
 import {
   concat,
@@ -71,29 +76,39 @@ function channel(url: string, token: string) {
   }
 }
 
-/** Serves one client connection until it or the database closes. */
-export async function serve(socket: Socket, url: string, token: string) {
-  const database = channel(url, token)
+/** Serves one client connection until it or the database closes. The database's WebSocket opens
+ * only once the client is authenticated, so a client without the password never reaches it. */
+export async function serve(
+  socket: Socket,
+  url: string,
+  token: string,
+  scram?: ScramSha256Data,
+) {
+  let database: ReturnType<typeof channel> | undefined
   let held: Uint8Array[] = []
   let refused = false
   let connection: PostgresConnection | undefined
-  // A refusal is answered at startup (below); this only keeps it from
-  // being an unhandled rejection that could end the bridge.
-  database.opened.catch(() => {
-    refused = true
-  })
-  database.closed.then(() => {
-    if (!refused) socket.destroy()
-  })
-  socket.on('close', () => database.close())
+  socket.on('close', () => database?.close())
   connection = await fromNodeSocket(socket, {
     serverVersion: SERVER_VERSION,
-    auth: { method: 'trust' },
+    auth: scram
+      ? { method: 'scram-sha-256', getScramSha256Data: () => scram }
+      : { method: 'trust' },
     // Before telling the client it is in, the bridge waits for the
     // database's WebSocket. If the database refuses it, the client gets a
     // FATAL ErrorResponse it can show, and this connection alone ends.
-    async onStartup() {
-      const open = await database.opened.then(
+    async onAuthenticated() {
+      const opening = channel(url, token)
+      database = opening
+      // A refusal is answered below; this only keeps it from being an
+      // unhandled rejection that could end the bridge.
+      opening.opened.catch(() => {
+        refused = true
+      })
+      opening.closed.then(() => {
+        if (!refused) socket.destroy()
+      })
+      const open = await opening.opened.then(
         () => true,
         () => false,
       )
@@ -108,7 +123,7 @@ export async function serve(socket: Socket, url: string, token: string) {
     },
     async onMessage(data, { isAuthenticated }) {
       // Startup and authentication are pg-gateway's to answer.
-      if (!isAuthenticated) return
+      if (!isAuthenticated || !database) return
       // Terminate ends this client's connection, not the database: nothing
       // to send, and the client closes its socket next.
       if (data[0] === FRONTEND.terminate) {
@@ -125,9 +140,16 @@ export async function serve(socket: Socket, url: string, token: string) {
 }
 
 /** Listens on 127.0.0.1:`port` (0 for any) and says where. */
-export function listen(url: string, token: string, port = DEFAULT_PORT) {
+export async function listen(
+  url: string,
+  token: string,
+  port = DEFAULT_PORT,
+  password?: string,
+) {
+  // Derived once: every client proves the same password.
+  const scram = password ? await createScramSha256Data(password) : undefined
   const server = createServer((socket) => {
-    serve(socket, url, token).catch((error) => {
+    serve(socket, url, token, scram).catch((error) => {
       console.error(`bridge: ${error.message}`)
       socket.destroy()
     })

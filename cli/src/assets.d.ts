@@ -40,6 +40,11 @@ declare module '*.vue' {
   const text: string
   export default text
 }
+// The Postgres bridge bundled into one file (integrations/postgres/scripts/bridge-bundle.ts).
+declare module '*bridge.bundle.txt' {
+  const text: string
+  export default text
+}
 declare module '*.html.txt' {
   const text: string
   export default text

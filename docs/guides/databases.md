@@ -48,12 +48,40 @@ minutes.
 
 ## In a sandbox
 
-A sandbox spec can name a database: `"postgres": "dev"` in the file `--spec` reads. The CLI
-resolves it before anything is sent, and the API never sees the field. For a database on your
-machine the answer today is a refusal that says why. A sandbox never reaches this host's
-services, whatever its network, because Hermitbox keeps sandboxes off the host, and nothing yet
-carries a database's connections from this host into a sandbox. Use the `DATABASE_URL` from your
-machine until that relay exists.
+A sandbox spec can name a database in the file `--spec` reads. The CLI resolves it before
+anything is sent, and the API never sees the field.
+
+- **`"postgres": "dev"`**, a database on your machine, is refused with the reason. A sandbox never
+  reaches this host's services, whatever its network, because Hermitbox keeps sandboxes off the
+  host, and nothing yet carries a database's connections from this host into a sandbox. Use the
+  `DATABASE_URL` from your machine until that relay exists.
+- **`"postgres": { "name": "dev", "on": "cloudflare" }`**, a database in your linked Cloudflare
+  account, is put in the sandbox. It gets, as secrets (never environment values you can read in the
+  spec), the database's own token, a password of its own that the bridge asks every client for (the
+  same on a create retried with its `--idempotency-key`), and
+  `DATABASE_URL=postgres://postgres:<password>@127.0.0.1:5432/postgres` holding it; and, if the spec
+  has an egress allowlist, the Worker's host added to it. The bridge is one of the sandbox's
+  `processes`, `postgres-bridge`, so its agent starts it on every boot: after a wake, a restart, a
+  move or a fork, the database answers again with nothing to run. A spec's own `entrypoint` and its
+  other `processes` start once the bridge listens, so one that connects at startup (to run
+  migrations, say) finds the database there; after 30 seconds without it, each starts anyway and a
+  line on stderr says the bridge isn't listening. A template's `start` command doesn't wait yet:
+  control makes it the entrypoint after the CLI has sent the request, so its first connection can
+  come before the bridge listens. Once the sandbox is made, the CLI checks its image for `sh` and
+  for Bun or Node 22 (a global `WebSocket`), and that nothing in it already listens on
+  127.0.0.1:5432, then writes the bridge into its storage and waits until the bridge itself holds
+  the port. An image without them (a distroless one has no `sh`), an image with its own listener on
+  5432, a spec with `network: none`, `start: false` or an egress deny rule matching the Worker's
+  host, or one that exposes port 5432 (the bridge's port is never exposed), or one made from a
+  snapshot or a template that doesn't list its `processes` (the bridge would replace those it
+  starts; `[]` says it has none) is refused with the reason, and a sandbox that couldn't get its
+  bridge is deleted, unless the create named an `--idempotency-key`: a retry answers with the
+  sandbox made the first time, so that one is left, and its bridge, already running, is kept. The
+  node must announce `processes` for the sandbox's tier; one that doesn't is refused by name.
+
+```json
+{ "image": "oven/bun:1", "postgres": { "name": "dev", "on": "cloudflare" } }
+```
 
 ## On Cloudflare, in your own account
 
@@ -92,7 +120,7 @@ a token, so it stays a command a person runs; no tool takes one.
   refuses and says which.
 - **Nothing local changes.** Without `--on cloudflare`, every verb is the local one, linked or not.
 
-A sandbox can't name a Cloudflare database in its spec yet; run the bridge where the client is.
+A sandbox spec can name one too (see In a sandbox, above).
 
 ## The rest
 
