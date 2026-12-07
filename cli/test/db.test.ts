@@ -4,7 +4,7 @@
 /** `hermitbox db`'s supervisor end to end on a temporary directory: a database is made, takes
  * connections from a real Postgres client, forks into an independent copy, sleeps when idle, wakes
  * on the next connection and is deleted with its data. */
-import { afterAll, beforeAll, expect, test } from 'bun:test'
+import { afterAll, beforeAll, expect, spyOn, test } from 'bun:test'
 import { existsSync, mkdirSync, mkdtempSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { connect } from 'node:net'
@@ -118,6 +118,40 @@ test('a client that sends more than a startup before proving the password is cut
     socket.on('error', () => undefined)
   })
   expect(closed).toBe(true)
+  expect(supervisor.get('dev').state).toBe('asleep')
+})
+
+test('a flood of packets that are not Postgres is closed without a line in the log', async () => {
+  const { port } = supervisor.get('dev')
+  const logged = spyOn(console, 'error')
+  try {
+    const bad = [
+      Uint8Array.of(0, 0, 0, 4),
+      Uint8Array.of(0, 0, 0, 8, 0, 0xbc, 0x61, 0x4e),
+      Uint8Array.of(0, 0, 0, 16, 4, 0xd2, 0x16, 0x2e, 0, 0, 0, 0, 0, 0, 0, 0),
+    ]
+    const closed = await Promise.all(
+      Array.from(
+        { length: 300 },
+        (_, at) =>
+          new Promise<boolean>((resolve) => {
+            const socket = connect(port, '127.0.0.1', () =>
+              socket.write(bad[at % bad.length] as Uint8Array),
+            )
+            socket.on('error', () => undefined)
+            socket.on('close', () => resolve(true))
+            setTimeout(() => {
+              socket.destroy()
+              resolve(false)
+            }, 5000)
+          }),
+      ),
+    )
+    expect(closed.every(Boolean)).toBe(true)
+    expect(logged).not.toHaveBeenCalled()
+  } finally {
+    logged.mockRestore()
+  }
   expect(supervisor.get('dev').state).toBe('asleep')
 })
 

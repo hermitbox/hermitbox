@@ -1,6 +1,12 @@
 // SPDX-FileCopyrightText: 2026 The Hermitbox Authors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { spawn } from 'node:child_process'
+import { existsSync, mkdirSync, openSync } from 'node:fs'
+import { rm } from 'node:fs/promises'
+import { dirname } from 'node:path'
+import { StatusCodes } from 'http-status-codes'
+import { SECOND_MS } from '../../control/src/durations.ts'
 /**
  * `hermitbox db`: development Postgres databases on this machine, as this user. Each is PGlite
  * (Postgres compiled to WebAssembly) behind a port on 127.0.0.1, run by the supervisor
@@ -9,12 +15,7 @@
  * connection wakes it. A development database: one backend, shared by every connection. Not for
  * the supervisor's own work.
  */
-import { spawn } from 'node:child_process'
-import { existsSync, mkdirSync, openSync } from 'node:fs'
-import { rm } from 'node:fs/promises'
-import { dirname } from 'node:path'
-import { StatusCodes } from 'http-status-codes'
-import { SECOND_MS } from '../../control/src/durations.ts'
+import { bound } from './db-log.ts'
 import {
   Conflict,
   type DatabaseView,
@@ -183,6 +184,8 @@ async function serve(paths: DbPaths) {
     return
   }
   await rm(paths.socket, { force: true })
+  // What a client makes it print stays bounded, and so does the log (`db-log.ts`).
+  bound(paths.log)
   const supervisor = new Supervisor(paths, idleMs())
   try {
     await supervisor.start()

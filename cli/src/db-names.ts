@@ -17,15 +17,16 @@
  * backend's answers, which carry no statement names.
  */
 import {
+  CANCEL_REQUEST,
+  GSSENC_REQUEST,
+  SSL_REQUEST,
+} from '../../integrations/postgres/src/unauthenticated.ts'
+import {
   guard,
   MAX_STARTUP_BYTES,
   Statements,
 } from '../../integrations/postgres/src/wire.ts'
 
-/** Message codes in an untyped startup-phase message, from Postgres's protocol documentation. */
-const SSL_REQUEST = 80877103
-const GSSENC_REQUEST = 80877104
-const CANCEL_REQUEST = 80877102
 /** A typed message's header: its type byte, then its length, which counts itself. */
 const HEADER_BYTES = 5
 const LENGTH_BYTES = 4

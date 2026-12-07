@@ -973,46 +973,6 @@ var BA = class {
   }
 };
 
-// node_modules/.bun/pg-gateway@0.3.0-beta.4/node_modules/pg-gateway/dist/platforms/node/index.js
-import { Duplex as g } from "stream";
-import { X509Certificate as S } from "crypto";
-import { once as d2 } from "events";
-import { Duplex as p2 } from "stream";
-import { TLSSocket as C, createSecureContext as T2 } from "tls";
-async function m2(t) {
-  let e = new S(Buffer.from(t.certificate)), r = Object.fromEntries(e.subject.split(/, ?/).map((o) => o.split("=")));
-  return "CN" in r && r.CN === t.username;
-}
-async function l2(t, e, r = false) {
-  let o = {}, i = await f2(e, r), n = new C(p2.fromWeb(t), { ...i, isServer: true, SNICallback: async (a, u) => {
-    o.serverName = a;
-    let y = await f2(e, r, a);
-    u(null, T2(y));
-  } });
-  await d2(n, "secure"), x2(n);
-  let s = n.getPeerCertificate();
-  return s && "raw" in s && (o.clientCertificate = new Uint8Array(s.raw)), { duplex: p2.toWeb(n), tlsInfo: o };
-}
-async function f2(t, e, r) {
-  let { key: o, cert: i, ca: n, passphrase: s } = typeof t == "function" ? await t(r) : t;
-  return { key: Buffer.from(o), cert: Buffer.from(i), ca: n ? Buffer.from(n) : undefined, passphrase: s, requestCert: e };
-}
-function x2(t) {
-  if (t._requestCert) {
-    let e = t._handle.verifyError();
-    e ? t.authorizationError = e.code : t.authorized = true;
-  }
-}
-async function A(t, e) {
-  return O2(g.toWeb(t), e);
-}
-async function O2(t, e) {
-  let r = { ...e };
-  r?.auth?.method === "cert" && (r.auth.validateCredentials = m2);
-  let o = { upgradeTls: l2 };
-  return new BA(t, e, o);
-}
-
 // integrations/postgres/src/wire.ts
 var PROTOCOL = "hermitbox";
 var TOKEN_PROTOCOL = "hermitbox-token.";
@@ -1080,6 +1040,152 @@ function concat(parts) {
   return out;
 }
 
+// integrations/postgres/src/unauthenticated.ts
+var SSL_REQUEST = 80877103;
+var GSSENC_REQUEST = 80877104;
+var PROTOCOL_3 = 196608;
+var LENGTH_BYTES = 4;
+var UNTYPED_MIN = LENGTH_BYTES * 2;
+var NO_GSSENC = Uint8Array.of(78);
+
+class Unauthenticated {
+  #held = new Uint8Array(0);
+  #total = 0;
+  #started = false;
+  check(chunk) {
+    this.#total += chunk.length;
+    if (this.#total > UNAUTHENTICATED_BYTES)
+      return { ok: false };
+    const bytes = new Uint8Array(this.#held.length + chunk.length);
+    bytes.set(this.#held);
+    bytes.set(chunk, this.#held.length);
+    const pass = [];
+    let reply;
+    let at = 0;
+    for (;; ) {
+      const view = new DataView(bytes.buffer, bytes.byteOffset + at);
+      const left = bytes.length - at;
+      if (!this.#started) {
+        if (left < LENGTH_BYTES)
+          break;
+        const length = view.getInt32(0);
+        if (length < UNTYPED_MIN || length > MAX_STARTUP_BYTES)
+          return { ok: false };
+        if (left < UNTYPED_MIN)
+          break;
+        const code = view.getInt32(LENGTH_BYTES);
+        if (code === GSSENC_REQUEST) {
+          if (length !== UNTYPED_MIN)
+            return { ok: false };
+          reply = NO_GSSENC;
+        } else if (code === SSL_REQUEST) {
+          if (length !== UNTYPED_MIN)
+            return { ok: false };
+        } else if (code !== PROTOCOL_3)
+          return { ok: false };
+        if (left < length)
+          break;
+        const message = bytes.subarray(at, at + length);
+        if (code === PROTOCOL_3) {
+          if (!wellFormedStartup(message))
+            return { ok: false };
+          this.#started = true;
+        }
+        if (code !== GSSENC_REQUEST)
+          pass.push(message);
+        at += length;
+        continue;
+      }
+      if (left < 1 + LENGTH_BYTES)
+        break;
+      if (bytes[at] !== K.Password)
+        return { ok: false };
+      const length = view.getInt32(1);
+      if (length < LENGTH_BYTES)
+        return { ok: false };
+      if (left < 1 + length)
+        break;
+      pass.push(bytes.subarray(at, at + 1 + length));
+      at += 1 + length;
+    }
+    this.#held = bytes.slice(at);
+    const joined = new Uint8Array(pass.reduce((sum, part) => sum + part.length, 0));
+    let to = 0;
+    for (const part of pass) {
+      joined.set(part, to);
+      to += part.length;
+    }
+    return { ok: true, pass: joined, reply };
+  }
+}
+function wellFormedStartup(message) {
+  const body = message.subarray(UNTYPED_MIN);
+  if (body.length === 0 || body[body.length - 1] !== 0)
+    return false;
+  let strings = 0;
+  for (const byte of body.subarray(0, -1))
+    if (byte === 0)
+      strings++;
+  return strings % 2 === 0;
+}
+function guarded(socket, options) {
+  const check = new Unauthenticated;
+  let feed;
+  let released = false;
+  const readable = new ReadableStream({
+    start(controller) {
+      feed = controller;
+    }
+  });
+  const writable = new WritableStream({
+    write(chunk) {
+      if (!released)
+        socket.write(chunk);
+    },
+    close() {
+      if (!released)
+        socket.end();
+    },
+    abort() {
+      if (!released)
+        socket.destroy();
+    }
+  });
+  const connection = new BA({ readable, writable }, options);
+  const received = (chunk) => {
+    if (released)
+      return;
+    if (connection.isAuthenticated) {
+      feed?.enqueue(new Uint8Array(chunk));
+      return;
+    }
+    const checked = check.check(new Uint8Array(chunk));
+    if (!checked.ok) {
+      socket.destroy();
+      return;
+    }
+    if (checked.reply)
+      socket.write(checked.reply);
+    if (checked.pass.length)
+      feed?.enqueue(checked.pass);
+  };
+  socket.on("data", received);
+  socket.once("close", () => {
+    if (!released)
+      feed?.close();
+  });
+  socket.resume();
+  return {
+    connection,
+    release() {
+      released = true;
+      socket.pause();
+      socket.off("data", received);
+      feed?.close();
+    }
+  };
+}
+
 // integrations/postgres/bridge.ts
 var SERVER_VERSION = "17.5";
 var DEFAULT_PORT = 5432;
@@ -1122,7 +1228,7 @@ async function serve(socket, url, token, scram) {
   let refused = false;
   let connection;
   socket.on("close", () => database?.close());
-  const connecting = A(socket, {
+  connection = guarded(socket, {
     serverVersion: SERVER_VERSION,
     auth: scram ? { method: "scram-sha-256", getScramSha256Data: () => scram } : { method: "trust" },
     async onAuthenticated() {
@@ -1160,19 +1266,7 @@ async function serve(socket, url, token, scram) {
       held = [];
       return database.send(frame);
     }
-  });
-  let unauthenticated = 0;
-  const bounded = (chunk) => {
-    if (connection?.isAuthenticated) {
-      socket.off("data", bounded);
-      return;
-    }
-    unauthenticated += chunk.length;
-    if (unauthenticated > UNAUTHENTICATED_BYTES)
-      socket.destroy();
-  };
-  socket.on("data", bounded);
-  connection = await connecting;
+  }).connection;
 }
 async function listen(url, token, port = DEFAULT_PORT, password) {
   const scram = password ? await YI(password) : undefined;

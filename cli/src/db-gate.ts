@@ -17,14 +17,13 @@ import {
   BackendMessageCode,
   type ClientParameters,
   FrontendMessageCode,
-  PostgresConnection,
   type ScramSha256Data,
 } from 'pg-gateway'
-import { UNAUTHENTICATED_BYTES } from '../../integrations/postgres/src/wire.ts'
+import {
+  guarded,
+  PROTOCOL_3,
+} from '../../integrations/postgres/src/unauthenticated.ts'
 
-/** Protocol 3.0, the version every StartupMessage names (Frontend/Backend Protocol, Message
- * Formats: StartupMessage). */
-const PROTOCOL_3 = 196608
 /** A message's length field counts itself. */
 const LENGTH_BYTES = 4
 /** A typed message's header: its type byte, then its length. */
@@ -66,64 +65,28 @@ export function startupMessage(params: ClientParameters): Uint8Array {
   return message
 }
 
-/** Runs the startup and the password exchange on `client`. Resolves with the client's startup
- * message, rebuilt, once the client has proved the password and been sent AuthenticationOk; the
- * client is then paused, and what it sends next waits in its socket for the caller. A client
- * waits for ReadyForQuery before it sends more, so nothing of its is left in the gateway. Never
- * resolves for a client that fails: pg-gateway tells it why and closes it. */
+/** Runs the startup and the password exchange on `client`, through the check on what a client
+ * may send before it is in (`integrations/postgres/src/unauthenticated.ts`). Resolves with the
+ * client's startup message, rebuilt, once the client has proved the password and been sent
+ * AuthenticationOk; the client is then paused, and what it sends next waits in its socket for
+ * the caller. A client waits for ReadyForQuery before it sends more, so nothing of its is left in
+ * the gateway. Never resolves for a client that fails: it is told why, or closed without a word
+ * if what it sent was not Postgres's protocol. */
 export function admit(
   client: Socket,
   scram: ScramSha256Data,
 ): Promise<Uint8Array> {
   return new Promise((resolve) => {
-    let gated = true
-    let feed: ReadableStreamDefaultController<Uint8Array> | undefined
-    const readable = new ReadableStream<Uint8Array>({
-      start(controller) {
-        feed = controller
+    const gate = guarded(client, {
+      auth: { method: 'scram-sha-256', getScramSha256Data: () => scram },
+      // pg-gateway has sent AuthenticationOk and nothing after it. Letting go here keeps its own
+      // ParameterStatus and ReadyForQuery from the client: the backend sends its own.
+      async onAuthenticated(state) {
+        await gate.connection.detach()
+        gate.release()
+        resolve(startupMessage(state.clientParams ?? { user: 'postgres' }))
       },
     })
-    const writable = new WritableStream<Uint8Array>({
-      write(chunk) {
-        if (gated) client.write(chunk)
-      },
-      // A wrong password: pg-gateway has said so and closes its side.
-      close() {
-        if (gated) client.end()
-      },
-    })
-    let unauthenticated = 0
-    const received = (chunk: Buffer) => {
-      if (!gated) return
-      // A client that has proved nothing gets no more of the supervisor's memory than this.
-      unauthenticated += chunk.length
-      if (unauthenticated > UNAUTHENTICATED_BYTES) {
-        client.destroy()
-        return
-      }
-      feed?.enqueue(new Uint8Array(chunk))
-    }
-    client.on('data', received)
-    client.once('close', () => {
-      if (gated) feed?.close()
-    })
-    const connection: PostgresConnection = new PostgresConnection(
-      { readable, writable },
-      {
-        auth: { method: 'scram-sha-256', getScramSha256Data: () => scram },
-        // pg-gateway has sent AuthenticationOk and nothing after it. Letting go here keeps its
-        // own ParameterStatus and ReadyForQuery from the client: the backend sends its own.
-        async onAuthenticated(state) {
-          await connection.detach()
-          gated = false
-          client.pause()
-          client.off('data', received)
-          feed?.close()
-          resolve(startupMessage(state.clientParams ?? { user: 'postgres' }))
-        },
-      },
-    )
-    client.resume()
   })
 }
 
