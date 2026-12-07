@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { SQL } from 'bun'
 import { Names } from '../src/db-names.ts'
-import { Supervisor } from '../src/db-serve.ts'
+import { Supervisor, selfCommand } from '../src/db-serve.ts'
 import {
   checkName,
   type DbPaths,
@@ -414,4 +414,17 @@ test('a large message in many chunks is put together once, quickly', () => {
   expect(out.length).toBe(query.length)
   expect(out[out.length - 3]).toBe('x'.charCodeAt(0))
   expect(performance.now() - started).toBeLessThan(5000)
+})
+
+test('the CLI starts itself through the bundle wrapper, never its loader', () => {
+  const before = process.env.HERMITBOX_BUNDLE_DIR
+  try {
+    process.env.HERMITBOX_BUNDLE_DIR = '/opt/hermitbox/bundle'
+    expect(selfCommand()).toEqual(['/opt/hermitbox/bundle/bin/hermitbox'])
+    delete process.env.HERMITBOX_BUNDLE_DIR
+    expect(selfCommand()).toEqual([process.execPath, Bun.main])
+  } finally {
+    if (before === undefined) delete process.env.HERMITBOX_BUNDLE_DIR
+    else process.env.HERMITBOX_BUNDLE_DIR = before
+  }
 })
