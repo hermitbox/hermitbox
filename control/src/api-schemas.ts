@@ -73,6 +73,28 @@ export const makeSchema = z
       .length(1)
       .optional(),
     entrypoint: z.array(z.string()).optional(),
+    // Commands the sandbox keeps running beside its entrypoint, on every boot; the node
+    // bounds them again and only tiers announcing processes take them.
+    processes: z
+      .array(
+        z
+          .object({
+            name: z
+              .string()
+              .regex(/^[a-z0-9-]+$/)
+              .max(writes['x-hermitbox-processes'].maxNameBytes),
+            command: z
+              .array(z.string().refine((v) => !v.includes('\0')))
+              .min(1)
+              .max(writes['x-hermitbox-processes'].maxCommandArguments),
+          })
+          .strict(),
+      )
+      .max(writes['x-hermitbox-processes'].maxProcesses)
+      .refine((list) => new Set(list.map((p) => p.name)).size === list.length, {
+        error: 'process names are unique',
+      })
+      .optional(),
     resources: resources.optional(),
     units: z.number().int().positive().safe().optional(),
     storage: storage.optional(),

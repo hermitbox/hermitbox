@@ -488,6 +488,7 @@ export class PublicModel {
       user: body.user ?? source?.user,
       egress: body.egress ?? source?.egress,
       egressAddresses,
+      processes: body.processes ?? source?.processes,
       agent: {
         domain: this.domain,
         keepAlive:
@@ -543,6 +544,11 @@ export class PublicModel {
       )
     // Wasm never enforces an egress policy; a process node does only where it announces
     // tier-process:egress-hostnames and egress-addresses (kernel network policy), which placement checks.
+    if (spec.processes?.length && spec.isolation === 'wasm')
+      throw new SandboxError(
+        'unsupported',
+        'processes are unavailable on the wasm tier, which runs no commands',
+      )
     if ((body.egress || body.egressAddresses) && spec.isolation === 'wasm')
       throw new SandboxError(
         'unsupported',

@@ -324,6 +324,21 @@ IPv4-mapped ranges.
 more than 24 ranges on one address, and names the prefix. No request can configure firewall
 readiness or relax host policy.
 
+### Processes
+
+`processes:[{name,command}]` names commands a sandbox keeps running beside its entrypoint. The
+tier's agent starts each one on every boot (a cold wake, a restart, a move, a fork or a restore)
+and starts it again when it ends, waiting from 1 second up to 30 between quick exits. Names are
+unique lowercase letters, digits and dashes; a spec holds at most 8, each command 1 to 64
+arguments, all of them together at most 64 KiB.
+
+A process's command runs from the image: a file it reads goes in the sandbox's storage, written
+there with the files API. Forks and restores keep the processes of the spec they copy.
+
+`processes` is sent only to a tier announcing `tier-<tier>:processes`. A node that doesn't announce
+it, a tier that runs no agent, and an agent that predates processes are each refused by name; wasm
+runs no commands and refuses them.
+
 ## Lifecycle webhooks
 
 A webhook tells your server when a sandbox changes state. `POST /v1/webhooks` takes `url` and

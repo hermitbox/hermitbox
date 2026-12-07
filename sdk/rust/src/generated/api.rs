@@ -641,6 +641,12 @@ impl std::fmt::Display for ServiceKind {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct MakeRequestProcesse {
+    pub name: String,
+    pub command: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct MakeRequestResources {
     #[serde(rename = "allowUnenforcedMemory")]
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -878,6 +884,8 @@ pub struct MakeRequest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub entrypoint: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub processes: Option<Vec<MakeRequestProcesse>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resources: Option<MakeRequestResources>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub units: Option<u64>,
@@ -941,6 +949,7 @@ impl std::fmt::Debug for MakeRequest {
             .field("template", &self.template)
             .field("services", &self.services)
             .field("entrypoint", &self.entrypoint)
+            .field("processes", &self.processes)
             .field("resources", &self.resources)
             .field("units", &self.units)
             .field("storage", &self.storage)

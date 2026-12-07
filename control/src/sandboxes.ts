@@ -183,6 +183,7 @@ export function runtimeSpec(spec: SandboxSpec): RuntimeSpec {
     ...(spec.sparePorts === undefined ? {} : { sparePorts: spec.sparePorts }),
     ...(spec.network === undefined ? {} : { network: spec.network }),
     ...(spec.entrypoint ? { entrypoint: spec.entrypoint } : {}),
+    ...(spec.processes?.length ? { processes: spec.processes } : {}),
     env: spec.env ?? {},
     secrets: spec.secrets ?? {},
     resources:

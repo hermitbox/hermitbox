@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 The Hermitbox Authors
 // SPDX-License-Identifier: AGPL-3.0-only
-// Generated from openapi/node-reads.openapi.json; sha256 db63cd22988d55b843324488c392215ec14a3f8dc0f2bba3ede2cd9bd9d4de7c.
+// Generated from openapi/node-reads.openapi.json; sha256 253882f1cdbee922842ad7c6df107825fa3b48bb1d25759bf2be7631fde181ac.
 export type paths = Record<string, never>;
 export type webhooks = Record<string, never>;
 export interface components {
@@ -197,6 +197,15 @@ export interface components {
             name: string;
             /** @default tcp */
             protocol?: components["schemas"]["Proto"];
+        };
+        /**
+         * @description One of a spec's `processes`: the same JSON the agent's bootstrap takes
+         *     (`hermitbox_agent::spec_processes::SpecProcess`).
+         */
+        ProcessSpec: {
+            command: string[];
+            /** @description Lowercase letters, digits and dashes; unique within the spec. */
+            name: string;
         };
         /** @enum {string} */
         Proto: "tcp" | "udp";
@@ -424,6 +433,11 @@ export interface components {
             packages?: string[];
             /** @default [] */
             ports?: components["schemas"]["PortSpec"][];
+            /**
+             * @description Commands the sandbox runs beside its entrypoint, started on every boot and again when
+             *     one ends. Sent only after the serving tier announces processes.
+             */
+            processes?: components["schemas"]["ProcessSpec"][];
             /** @description Sent only after native-browser-policy is announced; never authorizes disabling a sandbox. */
             requireBrowserSandbox?: boolean | null;
             resources: components["schemas"]["Resources"];
