@@ -12,7 +12,7 @@ import { TOOL_DEFAULTS } from '../../sdk/typescript/src/generated/tools.ts'
 import { Transport } from '../../sdk/typescript/src/transport.ts'
 import { paint, styleFor } from './brand.ts'
 import { readClientConfig } from './client-config.ts'
-import type { Spec } from './db-spec.ts'
+import type { Resolved, Spec } from './db-spec.ts'
 import { diagnosticFetch } from './http-diagnostics.ts'
 import { quietProgress, stepDuration, streamProgress } from './progress.ts'
 import { copy, terminal } from './sandbox-data.ts'
@@ -155,16 +155,40 @@ type SandboxVerb =
   | (typeof FIELD_VERBS)[number]
 const duration = (value: string) =>
   seconds(/^\d+(?:\.\d+)?$/.test(value) ? Number(value) : (value as Duration))
-async function makeRequest(args: string[]): Promise<MakeRequest> {
+/** The request to send, and with `--spec`, what to do in the sandbox once it is made. */
+async function makeRequest(args: string[]): Promise<Resolved> {
   const spec = request.value(args, '--spec')
-  if (spec) {
-    const { resolveSpec } = await import('./db-spec.ts')
-    const { localDatabase } = await import('./db.ts')
-    return resolveSpec(
-      JSON.parse(readFileSync(spec, 'utf8')) as Spec,
-      localDatabase,
+  if (!spec) return { request: await plainRequest(args) }
+  const { resolveSpec } = await import('./db-spec.ts')
+  const { localDatabase } = await import('./db.ts')
+  return resolveSpec(
+    JSON.parse(readFileSync(spec, 'utf8')) as Spec,
+    localDatabase,
+    async (name) => (await import('./db-cloud-verbs.ts')).cloudDatabase(name),
+  )
+}
+
+/** Makes the sandbox and does what its spec asked once it exists; a sandbox whose spec could
+ * not be met is deleted, and the refusal says so. */
+async function made(
+  client: Hermitbox,
+  resolved: Resolved,
+  options: Partial<Parameters<Hermitbox['sandbox']>[0] & object>,
+) {
+  const box = await client.sandbox({ ...resolved.request, ...options })
+  if (!resolved.after) return box
+  try {
+    await resolved.after(box)
+  } catch (error) {
+    await box.delete().catch(() => undefined)
+    throw new Error(
+      `${error instanceof Error ? error.message : String(error)} Deleted sandbox ${box.id}, which could not have its database.`,
     )
   }
+  return box
+}
+
+async function plainRequest(args: string[]): Promise<MakeRequest> {
   const snapshot = request.value(args, '--from-snapshot')
   if (snapshot) return { snapshot }
   const image = request.value(args, '--image')
@@ -264,8 +288,7 @@ export async function sandbox(args: string[]): Promise<unknown> {
   if (verb === 'python')
     return (await import('./sandbox-kernel.ts')).python(client, args.slice(1))
   if (verb === 'create')
-    return client.sandbox({
-      ...(await makeRequest(args)),
+    return made(client, await makeRequest(args), {
       idempotencyKey:
         sandboxFlag.value(args, '--idempotency-key') ?? crypto.randomUUID(),
     })
@@ -422,23 +445,23 @@ export async function run(args: string[]) {
   const starting = (
     styleFor(process.stderr).live ? streamProgress() : quietProgress
   ).step('Starting a sandbox', 'Started a sandbox')
-  const made = await client.sandbox({
-    ...(await makeRequest(args.slice(0, split))),
+  const resolved = await makeRequest(args.slice(0, split))
+  const box = await made(client, resolved, {
     idempotencyKey: crypto.randomUUID(),
     entrypoint: [...SDK_DEFAULTS.entrypoint],
   })
-  starting.done(made.id)
+  starting.done(box.id)
   const started = performance.now()
   try {
     const timeout = runFlag.value(args.slice(0, split), '--timeout')
-    const code = await execCommand(client, made.id, args.slice(split + 1), {
+    const code = await execCommand(client, box.id, args.slice(split + 1), {
       ...(timeout ? { timeout: duration(timeout) } : {}),
       ...(runFlag.has(args.slice(0, split), '--stdin')
         ? { stdin: new Uint8Array(await Bun.stdin.arrayBuffer()) }
         : {}),
     })
     if (runFlag.has(args.slice(0, split), '--snapshot')) {
-      const snapshot = await made.snapshot()
+      const snapshot = await box.snapshot()
       const retained = await snapshot.fork({ start: false })
       await retained.rest()
       const kept = (await retained.snapshots())[0]
@@ -451,7 +474,7 @@ export async function run(args: string[]) {
     process.exitCode = code
     runFooter(code, performance.now() - started)
   } finally {
-    await made.delete()
+    await box.delete()
   }
 }
 /** After the command's own output, on a terminal: how it exited and how long it took. */

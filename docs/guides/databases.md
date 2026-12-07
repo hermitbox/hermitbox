@@ -48,12 +48,24 @@ minutes.
 
 ## In a sandbox
 
-A sandbox spec can name a database: `"postgres": "dev"` in the file `--spec` reads. The CLI
-resolves it before anything is sent, and the API never sees the field. For a database on your
-machine the answer today is a refusal that says why. A sandbox never reaches this host's
-services, whatever its network, because Hermitbox keeps sandboxes off the host, and nothing yet
-carries a database's connections from this host into a sandbox. Use the `DATABASE_URL` from your
-machine until that relay exists.
+A sandbox spec can name a database in the file `--spec` reads. The CLI resolves it before
+anything is sent, and the API never sees the field.
+
+- **`"postgres": "dev"`**, a database on your machine, is refused with the reason. A sandbox never
+  reaches this host's services, whatever its network, because Hermitbox keeps sandboxes off the
+  host, and nothing yet carries a database's connections from this host into a sandbox. Use the
+  `DATABASE_URL` from your machine until that relay exists.
+- **`"postgres": { "name": "dev", "on": "cloudflare" }`**, a database in your linked Cloudflare
+  account, is put in the sandbox. It gets `DATABASE_URL=postgres://postgres@127.0.0.1:5432/postgres`,
+  the database's own token as a secret (never an environment value you can read in the spec), and,
+  if the spec has an egress allowlist, the Worker's host added to it. Once the sandbox is made, the
+  CLI starts a bridge in it with the image's Bun or Node 22. An image with neither, or a spec with
+  `network: none`, is refused with the reason, and a sandbox that couldn't get its bridge is
+  deleted.
+
+```json
+{ "image": "oven/bun:1", "postgres": { "name": "dev", "on": "cloudflare" } }
+```
 
 ## On Cloudflare, in your own account
 
@@ -92,7 +104,7 @@ a token, so it stays a command a person runs; no tool takes one.
   refuses and says which.
 - **Nothing local changes.** Without `--on cloudflare`, every verb is the local one, linked or not.
 
-A sandbox can't name a Cloudflare database in its spec yet; run the bridge where the client is.
+A sandbox spec can name one too (see In a sandbox, above).
 
 ## The rest
 

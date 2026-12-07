@@ -36,6 +36,17 @@ function need(name: string | undefined) {
   return encodeURIComponent(name)
 }
 
+/** One linked database's bridge address and its own token, for a sandbox spec (`db-spec.ts`). */
+export async function cloudDatabase(name: string) {
+  const cloud = linked()
+  const database = await cloud.ask<CloudDatabase>(
+    'GET',
+    `/databases/${encodeURIComponent(name)}`,
+  )
+  if (!database.token) throw new Error(`${name} gave no wire token`)
+  return { wire: cloud.wire, token: database.token }
+}
+
 export async function cloudVerb(verb: string | undefined, rest: string[]) {
   const cloud = linked()
   const bridgeHint = (name: string) =>
