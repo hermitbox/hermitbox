@@ -194,8 +194,9 @@ function expired() {
   ask(false)
 }
 
+/** Reconnects, unless the agent is gone. Only the server knows: a use from
+ * another tab may have moved the deadline. */
 async function retry(id) {
-  if (status.expiresAt && Date.now() >= status.expiresAt) return expired()
   try {
     const answer = await fetch(`/api/agents/${id}`)
     if (answer.status === 404) return expired()
@@ -323,6 +324,11 @@ function draw(m, live) {
 
 function onMessage(m) {
   if (m.t === 'gone') return expired()
+  // A use moved the deadline; not part of the conversation's log.
+  if (m.t === 'deadline') {
+    status.expiresAt = m.expiresAt
+    return
+  }
   if (m.t === 'hello') {
     const first = !status.name
     status = m

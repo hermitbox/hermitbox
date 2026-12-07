@@ -160,7 +160,10 @@ export class LinuxAgent extends Agent<AgentEnv> {
     this.#setMeta('renewedAt', now)
     const maxAt = Number(this.#meta('maxAt') ?? expiresAt)
     const next = Math.min(now + limits.lifetimeMs, maxAt)
-    if (next > expiresAt) this.#setMeta('expiresAt', next)
+    if (next <= expiresAt) return
+    this.#setMeta('expiresAt', next)
+    // Every open page shows the new deadline; it isn't kept in the log.
+    this.broadcast(JSON.stringify({ t: 'deadline', expiresAt: next }))
   }
 
   status(): Status | null {
@@ -180,12 +183,13 @@ export class LinuxAgent extends Agent<AgentEnv> {
   }
 
   onConnect(connection: Connection): void {
+    // Renewed first, so `hello` carries the deadline it moved to.
+    this.#renew()
     const status = this.status()
     if (!status) {
       connection.close(4404, 'no such agent')
       return
     }
-    this.#renew()
     // `busy` and the whole log let a page that reconnects mid-answer catch up.
     connection.send(
       JSON.stringify({
