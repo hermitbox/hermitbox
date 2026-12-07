@@ -17,4 +17,8 @@ export interface Env {
   TURNSTILE_SITE_KEY: string
   /** Turnstile's secret key (`wrangler secret put TURNSTILE_SECRET`). */
   TURNSTILE_SECRET: string
+  /** The demo's bounds (`limits.ts`, `VARS`), set as secrets. */
+  MCP_LIVE_MACHINES?: string
+  MCP_MAX_AGE_DAYS?: string
+  MCP_ADDRESS_MACHINES?: string
 }

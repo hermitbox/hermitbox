@@ -1,7 +1,8 @@
 /**
  * The page: one click makes the visitor's own MCP URL (a sign-in and its
  * machine), shown with the ways to add it to an agent and kept in this
- * browser until it expires. The shared OAuth URL and the limits come from
+ * browser until its maximum age: the URL itself is kept a day after its last
+ * use, which only the server sees. The shared OAuth URL and the limits come from
  * /api/config, so a copy on another account shows its own.
  */
 const $ = (id) => document.getElementById(id)
@@ -10,20 +11,30 @@ const KEY = 'hermitbox-mcp-url'
 const config = await (await fetch('/api/config')).json()
 const l = config.limits
 const minutes = (ms) => `${Math.round(ms / 60000)} minutes`
-const clock = (ms) =>
-  new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+const hours = (ms) => `${Math.round(ms / 3600000)} hours`
+const DAY = 24 * 3600000
+const day = (ms) =>
+  new Date(ms).toLocaleDateString([], {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+  })
+/** How long a URL lives: a day after its last use, a few days in all. */
+const lifetime = `${hours(l.lifetimeMs)} after your agent last uses it, ${l.maxAgeDays} days at most`
 
 $('shared').textContent = config.url
-$('c-life').textContent = minutes(l.lifetimeMs)
+$('c-life').textContent = lifetime
 $('limits').textContent =
   `Each URL gets one machine (${l.memoryMiB} MiB of memory, ${l.diskBytes / 1048576} MiB of disk, one CPU, no network) and may fork it into ${l.machinesPerSignIn - 1} more. ` +
   `A machine keeps ${l.snapshots} snapshots, runs its kernel at most ${minutes(l.awakeMs)} in all and sleeps after ${Math.round(l.idleMs / 1000)} seconds unused. ` +
-  `Everything is deleted ${minutes(l.lifetimeMs)} after it is made. Getting one takes a Turnstile check; the demo makes ${l.signInsPerHour} an hour, ${l.perAddress} per address.`
+  `Everything is kept ${lifetime}, then deleted. Getting one takes a Turnstile check; the demo makes ${l.signInsPerHour} an hour, ${l.perAddress} per address.`
 
 function kept() {
   try {
     const mine = JSON.parse(localStorage.getItem(KEY) ?? 'null')
-    return mine && mine.expiresAt > Date.now() ? mine : null
+    return mine?.madeAt && mine.madeAt + l.maxAgeDays * DAY > Date.now()
+      ? mine
+      : null
   } catch {
     return null
   }
@@ -42,7 +53,7 @@ function show(mine) {
   const url = mine.url
   $('get-panel').hidden = true
   $('mine').hidden = false
-  $('until').textContent = `(${mine.name}, yours until ${clock(mine.expiresAt)})`
+  $('until').textContent = `(${mine.name}, kept ${hours(l.lifetimeMs)} after its last use, until ${day(mine.madeAt + l.maxAgeDays * DAY)} at the latest)`
   $('url').textContent = url
   $('claude').textContent = `claude mcp add --transport http hermitbox ${url}`
   $('json').textContent = JSON.stringify(
@@ -57,7 +68,7 @@ function show(mine) {
     `cursor://anysphere.cursor-deeplink/mcp/install?name=hermitbox&config=${btoa(JSON.stringify({ url }))}`
   $('vscode').href =
     `vscode:mcp/install?${encodeURIComponent(JSON.stringify({ name: 'hermitbox', type: 'http', url }))}`
-  $('s-fill').textContent = `${mine.name} · yours until ${clock(mine.expiresAt)}`
+  $('s-fill').textContent = `${mine.name} · kept ${hours(l.lifetimeMs)} after its last use`
 }
 
 /** The widget of the last attempt: removed before the next, so a retry gets a fresh token. */
@@ -93,8 +104,9 @@ $('get').onclick = async () => {
     })
     const body = await answer.json()
     if (!answer.ok) throw new Error(body.error ?? `${answer.status}`)
-    keep(body)
-    show(body)
+    const made = { ...body, madeAt: Date.now() }
+    keep(made)
+    show(made)
   } catch (error) {
     $('err').textContent = error.message
     $('get').disabled = false
@@ -105,8 +117,31 @@ $('get').onclick = async () => {
 // Clickable only now that the page has its config and the handler.
 $('get').disabled = false
 
+/** Whether the server still has URL `mine`: unused for a day, it is gone
+ * before its maximum age. Unknown (offline) counts as alive. */
+async function alive(mine) {
+  try {
+    const answer = await fetch('/api/urls/alive', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url: mine.url }),
+    })
+    return answer.ok ? (await answer.json()).alive === true : true
+  } catch {
+    return true
+  }
+}
+
 const mine = kept()
-if (mine) show(mine)
+if (mine && (await alive(mine))) show(mine)
+else if (mine) {
+  try {
+    localStorage.removeItem(KEY)
+  } catch {
+    // Storage blocked: nothing was kept.
+  }
+  $('err').textContent = `${mine.name} has ended: it went unused for ${hours(l.lifetimeMs)}. Get a new one.`
+}
 
 for (const button of document.querySelectorAll('[data-copy]')) {
   button.onclick = async () => {

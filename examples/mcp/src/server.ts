@@ -233,7 +233,7 @@ async function fork(
       id,
       name: `${info.name}-fork`,
       owner: signIn.owner,
-      expiresAt: info.expiresAt,
+      expiresAt: admission.until,
       forkOf: { machine: from, snapshot },
     })
     for (const table of Object.keys(POINT_TABLES) as PointTable[]) {
