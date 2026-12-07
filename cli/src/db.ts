@@ -1,12 +1,6 @@
 // SPDX-FileCopyrightText: 2026 The Hermitbox Authors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-import { spawn } from 'node:child_process'
-import { existsSync, mkdirSync, openSync } from 'node:fs'
-import { rm } from 'node:fs/promises'
-import { dirname } from 'node:path'
-import { StatusCodes } from 'http-status-codes'
-import { SECOND_MS } from '../../control/src/durations.ts'
 /**
  * `hermitbox db`: development Postgres databases on this machine, as this user. Each is PGlite
  * (Postgres compiled to WebAssembly) behind a port on 127.0.0.1, run by the supervisor
@@ -15,6 +9,12 @@ import { SECOND_MS } from '../../control/src/durations.ts'
  * connection wakes it. A development database: one backend, shared by every connection. Not for
  * the supervisor's own work.
  */
+import { spawn } from 'node:child_process'
+import { existsSync, mkdirSync, openSync } from 'node:fs'
+import { rm } from 'node:fs/promises'
+import { dirname } from 'node:path'
+import { StatusCodes } from 'http-status-codes'
+import { SECOND_MS } from '../../control/src/durations.ts'
 import { bound } from './db-log.ts'
 import {
   Conflict,
