@@ -72,13 +72,17 @@ function authorized(request: Request, env: Env) {
 }
 
 const catalog = (env: Env) => env.CATALOG.get(env.CATALOG.idFromName('catalog'))
-const database = (env: Env, name: string) =>
-  env.DATABASE.get(env.DATABASE.idFromName(`db/${name}`))
+/**
+ * One generation of a database's object. A name made again gets a new generation and so a new
+ * object: a request that looked up an earlier one reaches only that one, never its successor.
+ */
+const database = (env: Env, name: string, generation: string) =>
+  env.DATABASE.get(env.DATABASE.idFromName(`db/${name}/${generation}`))
 
 async function view(env: Env, name: string) {
   const entry = await catalog(env).get(name)
   if (!entry) return undefined
-  const db = database(env, name)
+  const db = database(env, name, entry.generation)
   return { ...entry, ...(await db.stats()), token: await db.wireToken() }
 }
 
@@ -107,12 +111,12 @@ async function route(request: Request, env: Env): Promise<Response> {
     if (request.method !== 'POST') return refuse('GET or POST', 405)
     const name = String(body.name ?? '')
     if (!NAME.test(name)) return refuse(`Not a database name: ${name}`, 400)
-    if (!(await catalog(env).claim(name, null)))
-      return refuse(`${name} already exists`, 409)
+    const generation = await catalog(env).claim(name, null)
+    if (!generation) return refuse(`${name} already exists`, 409)
     try {
-      await database(env, name).create()
+      await database(env, name, generation).create()
     } catch (error) {
-      await catalog(env).release(name)
+      await catalog(env).release(name, generation)
       throw error
     }
     return json(await view(env, name), 201)
@@ -122,27 +126,29 @@ async function route(request: Request, env: Env): Promise<Response> {
   )
   if (!named) return refuse('Not found', 404)
   const name = named[1] as string
-  if (!(await catalog(env).get(name)))
-    return refuse(`No database called ${name}`, 404)
+  const entry = await catalog(env).get(name)
+  if (!entry) return refuse(`No database called ${name}`, 404)
+  const db = database(env, name, entry.generation)
   if (!named[2] && request.method === 'GET') return json(await view(env, name))
   if (!named[2] && request.method === 'DELETE') {
-    await database(env, name).destroy()
-    await catalog(env).release(name)
+    // Both reach only the generation looked up above: a name made again since is untouched.
+    await db.destroy()
+    await catalog(env).release(name, entry.generation)
     return json({ name, deleted: true })
   }
   if (named[2] === '/sleep' && request.method === 'POST')
-    return json({ name, ...(await database(env, name).sleep()) })
+    return json({ name, ...(await db.sleep()) })
   if (named[2] === '/fork' && request.method === 'POST') {
     const to = String(body.to ?? '')
     if (!NAME.test(to)) return refuse(`Not a database name: ${to}`, 400)
-    if (!(await catalog(env).claim(to, name)))
-      return refuse(`${to} already exists`, 409)
-    const child = database(env, to)
+    const generation = await catalog(env).claim(to, name)
+    if (!generation) return refuse(`${to} already exists`, 409)
+    const child = database(env, to, generation)
     try {
-      await database(env, name).fork(child)
+      await db.fork(child)
     } catch (error) {
       await child.discard().catch(() => undefined)
-      await catalog(env).release(to)
+      await catalog(env).release(to, generation)
       throw error
     }
     return json(await view(env, to), 201)
