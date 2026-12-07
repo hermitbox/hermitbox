@@ -1,0 +1,54 @@
+/** Tests of the gate's caps on agents alive at once, overall and from one address. */
+import { expect, mock, test } from 'bun:test'
+import { DAY_MS } from '../../../control/src/durations.ts'
+import { memorySql } from './sql.ts'
+
+mock.module('cloudflare:workers', () => ({
+  DurableObject: class {
+    ctx: unknown
+    env: unknown
+    constructor(ctx: unknown, env: unknown) {
+      this.ctx = ctx
+      this.env = env
+    }
+  },
+}))
+const { Gate } = await import('../src/gate.ts')
+
+function gate(vars: Record<string, string> = {}) {
+  const ctx = { storage: { sql: memorySql() } }
+  return new Gate(ctx as never, vars)
+}
+
+test('the demo refuses past its agents alive at once, and says why', async () => {
+  const g = gate({ AGENT_LIVE_AGENTS: '2', AGENT_ADDRESS_AGENTS: '5' })
+  expect((await g.admit('a', '1.1.1.1', 0)).ok).toBe(true)
+  expect((await g.admit('b', '2.2.2.2', 0)).ok).toBe(true)
+  expect(await g.admit('c', '3.3.3.3', 0)).toEqual({
+    ok: false,
+    reason: expect.stringContaining('Every agent the demo keeps is taken'),
+  })
+  g.gone('a')
+  expect((await g.admit('c', '3.3.3.3', 0)).ok).toBe(true)
+})
+
+test('one address holds at most its agents alive at once', async () => {
+  const g = gate({ AGENT_ADDRESS_AGENTS: '1' })
+  expect((await g.admit('a', '1.1.1.1', 0)).ok).toBe(true)
+  expect(await g.admit('b', '1.1.1.1', 0)).toEqual({
+    ok: false,
+    reason: expect.stringContaining('This address holds as many agents'),
+  })
+  g.release('a')
+  expect((await g.admit('b', '1.1.1.1', 0)).ok).toBe(true)
+})
+
+test('an agent is known until it is gone or reaches its maximum age', async () => {
+  const g = gate({ AGENT_MAX_AGE_DAYS: '3' })
+  await g.admit('a', '1.1.1.1', 0)
+  await g.admit('b', '2.2.2.2', 0)
+  expect(g.known('a', 3 * DAY_MS - 1)).toBe(true)
+  expect(g.known('a', 3 * DAY_MS)).toBe(false)
+  g.gone('b')
+  expect(g.known('b', 1)).toBe(false)
+})

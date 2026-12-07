@@ -11,4 +11,8 @@ export interface Env {
   TURNSTILE_SITE_KEY: string
   /** Turnstile's secret key (`wrangler secret put TURNSTILE_SECRET`). */
   TURNSTILE_SECRET: string
+  /** The demo's bounds (`limits.ts`, `VARS`), set as secrets. */
+  AGENT_LIVE_AGENTS?: string
+  AGENT_MAX_AGE_DAYS?: string
+  AGENT_ADDRESS_AGENTS?: string
 }

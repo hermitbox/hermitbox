@@ -7,6 +7,7 @@
  * page by page between the two objects, and the new agent becomes that
  * point. Not for the caps (gate.ts) or the routes (worker.ts).
  */
+import type { Made } from './agent.ts'
 import type { Env } from './env.ts'
 import { POINT_TABLES, type PointTable } from './linux/points.ts'
 
@@ -14,12 +15,13 @@ export type Forked =
   | { ok: true; id: string; name: string }
   | { ok: false; status: number; error: string }
 
-/** Forks agent `from` into a new agent `id` the gate has admitted. */
+/** Forks agent `from` into a new agent `id` the gate has admitted, with its
+ * own deadlines. */
 export async function forkAgent(
   env: Env,
   from: string,
   id: string,
-  now: number,
+  deadlines: Pick<Made, 'createdAt' | 'expiresAt' | 'maxAt'>,
 ): Promise<Forked> {
   const source = env.LinuxAgent.get(env.LinuxAgent.idFromName(from))
   const target = env.LinuxAgent.get(env.LinuxAgent.idFromName(id))
@@ -28,7 +30,7 @@ export async function forkAgent(
   const what = await source.forkFrom(point)
   if ('error' in what) return { ok: false, status: 409, error: what.error }
   try {
-    await target.becomeFork(name, what, now)
+    await target.becomeFork({ id, name, ...deadlines }, what)
     for (const table of Object.keys(POINT_TABLES) as PointTable[]) {
       let after = 0
       for (;;) {
@@ -38,7 +40,7 @@ export async function forkAgent(
         if (page.done) break
       }
     }
-    await target.adoptFork(point, what.expiresAt)
+    await target.adoptFork(point, deadlines.expiresAt)
   } catch (error) {
     await source.forkDone(null)
     // The half-made fork isn't a made agent (no deadline stored), and its

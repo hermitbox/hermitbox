@@ -5,7 +5,12 @@ name = "hermitbox-agent"
 main = "src/worker.ts"
 compatibility_date = "2026-11-01"
 compatibility_flags = ["nodejs_compat"]
-workers_dev = true
+# Served on agent.hermitbox.dev alone, not a workers.dev address; on your
+# account, name your own host here, or set workers_dev = true and drop routes.
+workers_dev = false
+routes = [
+  { pattern = "agent.hermitbox.dev", custom_domain = true },
+]
 
 # unkernel's browser build reads import.meta.url once at load to find its own
 # files; the kernel is passed to it as a module instead, so any URL will do.
@@ -29,6 +34,10 @@ run_worker_first = ["/api/*", "/agents/*"]
 # The demo's own Turnstile widget; on your account, put your widget's site key
 # here. `.dev.vars` overrides it with Turnstile's always-passing test key for
 # local runs (README.md).
+# How many agents are alive at once across every visitor and from one address,
+# and how many days an agent lives at most, come from the secrets
+# AGENT_LIVE_AGENTS, AGENT_ADDRESS_AGENTS and AGENT_MAX_AGE_DAYS
+# (src/limits.ts), or small defaults without them.
 TURNSTILE_SITE_KEY = "0x4AAAAAAGjD1qNhdZDVxtFc"
 
 [[durable_objects.bindings]]
