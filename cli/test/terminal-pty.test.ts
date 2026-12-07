@@ -76,7 +76,7 @@ function fakeHost() {
 }
 
 /** The CLI's environment: its own home, and the fake host as its API. */
-function env(port: number) {
+function env(port: number | undefined) {
   const home = mkdtempSync(join(tmpdir(), 'hbx-pty-'))
   return {
     PATH: process.env.PATH ?? '',
