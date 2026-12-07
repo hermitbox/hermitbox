@@ -8,8 +8,10 @@
  * - `"postgres": "dev"` names a database on this machine. It is refused by name: a sandbox never
  *   reaches this host's services, whatever its network.
  * - `"postgres": { "name": "dev", "on": "cloudflare" }` names one in the linked Cloudflare account.
- *   The request gains the database's own token as a sealed secret (`HERMITBOX_PG_TOKEN`), a
- *   `DATABASE_URL` on 127.0.0.1, and the Worker's host in an egress allowlist if the spec has one;
+ *   The request gains, as sealed secrets, the database's own token (`HERMITBOX_PG_TOKEN`), a
+ *   password of its own that the bridge asks every client for (`HERMITBOX_PG_PASSWORD`) and a
+ *   `DATABASE_URL` on 127.0.0.1 holding it, and the Worker's host in an egress allowlist if the
+ *   spec has one;
  *   and a `postgres-bridge` process, which the sandbox's agent keeps running on every boot. Once the
  *   sandbox is made, its image is checked for Bun or Node before anything is written; then the
  *   bridge (`integrations/postgres/bridge.bundle.txt`) goes into its storage, so a wake, restart,
@@ -39,7 +41,17 @@ export type Resolved = {
 
 /** Where the bridge listens in the sandbox, as every Postgres client expects. */
 export const BRIDGE_PORT = 5432
-export const SANDBOX_DATABASE_URL = `postgres://postgres@127.0.0.1:${BRIDGE_PORT}/postgres`
+/** The address a sandbox's clients use: the bridge, with the sandbox's own password. */
+export const sandboxDatabaseUrl = (password: string) =>
+  `postgres://postgres:${password}@127.0.0.1:${BRIDGE_PORT}/postgres`
+/** The secrets a Cloudflare database fills, which a spec can't set itself. */
+const FILLED = ['DATABASE_URL', 'HERMITBOX_PG_TOKEN', 'HERMITBOX_PG_PASSWORD']
+/** A fresh password for a sandbox's bridge: 32 random bytes, URL-safe. */
+export function bridgePassword() {
+  return Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString(
+    'base64url',
+  )
+}
 /** The process that runs the bridge, as the sandbox's spec names it. */
 export const BRIDGE_PROCESS = 'postgres-bridge'
 /** Where the bridge lives, relative to the sandbox's storage: the files API writes there, and a
@@ -92,7 +104,7 @@ export async function resolveSpec(
   const path = BRIDGE_FILE
   const image = request.image ?? 'the default image'
   return {
-    request: cloudRequest(request, name, database, path),
+    request: cloudRequest(request, name, database, path, bridgePassword()),
     after: (sandbox) => placeBridge(sandbox, name, image, path),
   }
 }
@@ -103,6 +115,7 @@ export function cloudRequest(
   name: string,
   database: CloudDatabase,
   path: string,
+  password: string,
 ): MakeRequest {
   const host = new URL(database.wire).host
   if (request.network === 'none')
@@ -110,21 +123,26 @@ export function cloudRequest(
       `postgres: ${name} is on Cloudflare at ${host}, and a sandbox with network: none reaches nothing. Give it network: internet; an egress allowlist may hold just ${host}.`,
     )
   for (const field of [request.env, request.secrets])
-    if (field && ('DATABASE_URL' in field || 'HERMITBOX_PG_TOKEN' in field))
+    if (field && FILLED.some((key) => key in field))
       throw new Error(
-        `postgres: ${name} sets DATABASE_URL and HERMITBOX_PG_TOKEN itself; the spec sets one already.`,
+        `postgres: ${name} sets ${FILLED.join(', ')} itself; the spec sets one already.`,
       )
-  // The bridge admits any client on its port, with the database's token behind it, so that port is
-  // never one the sandbox exposes, to the public or to anyone else.
+  // The bridge asks every client for the sandbox's password; its port still stays unexposed by the
+  // spec, as one more door shut.
   if (request.ports?.some((port) => port.port === BRIDGE_PORT))
     throw new Error(
-      `postgres: ${name}'s bridge serves the database on ${BRIDGE_PORT} inside the sandbox to any client, so the spec can't expose port ${BRIDGE_PORT}. Serve the app on another port.`,
+      `postgres: ${name}'s bridge serves the database on ${BRIDGE_PORT} inside the sandbox, so the spec can't expose port ${BRIDGE_PORT}. Serve the app on another port.`,
     )
   const allow = request.egress?.allow
   return {
     ...request,
-    env: { ...request.env, DATABASE_URL: SANDBOX_DATABASE_URL },
-    secrets: { ...request.secrets, HERMITBOX_PG_TOKEN: database.token },
+    // All three are secrets: sealed by control, never in the spec's env, a label or an argument.
+    secrets: {
+      ...request.secrets,
+      HERMITBOX_PG_TOKEN: database.token,
+      HERMITBOX_PG_PASSWORD: password,
+      DATABASE_URL: sandboxDatabaseUrl(password),
+    },
     processes: [
       ...(request.processes ?? []),
       bridgeProcess(path, database.wire),

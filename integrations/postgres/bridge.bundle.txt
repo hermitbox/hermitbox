@@ -462,6 +462,10 @@ function O(I) {
     B[i] = A.charCodeAt(i);
   return B;
 }
+async function dA(I, A, g, B, i) {
+  let Q = new TextEncoder, C = await crypto.subtle.importKey("raw", Q.encode(I), "PBKDF2", false, ["deriveBits"]);
+  return await crypto.subtle.deriveBits({ name: "PBKDF2", salt: A, iterations: g, hash: i }, C, B * 8);
+}
 async function J(I, A, g) {
   let B = new TextEncoder, i = await crypto.subtle.importKey("raw", I, { name: "HMAC", hash: { name: g } }, false, ["sign"]);
   return await crypto.subtle.sign("HMAC", i, B.encode(A));
@@ -493,6 +497,12 @@ var x = class {
     return this.writer.addInt32(gA.AuthenticationSASLFinal), this.writer.addString(A), this.writer.flush(t.AuthenticationResponse);
   }
 };
+async function YI(I, A = 4096) {
+  let g = new Uint8Array(16);
+  crypto.getRandomValues(g);
+  let B = await dA(I, g, A, 32, "SHA-256"), i = await J(B, "Client Key", "SHA-256"), Q = await IA(i, "SHA-256"), C = await J(B, "Server Key", "SHA-256");
+  return { salt: k(g), iterations: A, storedKey: k(Q), serverKey: k(C) };
+}
 async function zA(I) {
   let { authMessage: A, clientProof: g, storedKey: B } = I, i = O(g), Q = O(B), C = await J(Q, A, "SHA-256"), E = new Uint8Array(C), o = new Uint8Array(i.length);
   for (let h = 0;h < i.length; h++)
@@ -973,7 +983,7 @@ async function m2(t) {
   let e = new S(Buffer.from(t.certificate)), r = Object.fromEntries(e.subject.split(/, ?/).map((o) => o.split("=")));
   return "CN" in r && r.CN === t.username;
 }
-async function l(t, e, r = false) {
+async function l2(t, e, r = false) {
   let o = {}, i = await f2(e, r), n = new C(p2.fromWeb(t), { ...i, isServer: true, SNICallback: async (a, u) => {
     o.serverName = a;
     let y = await f2(e, r, a);
@@ -999,7 +1009,7 @@ async function A(t, e) {
 async function O2(t, e) {
   let r = { ...e };
   r?.auth?.method === "cert" && (r.auth.validateCredentials = m2);
-  let o = { upgradeTls: l };
+  let o = { upgradeTls: l2 };
   return new BA(t, e, o);
 }
 
@@ -1104,7 +1114,7 @@ function channel(url, token) {
     closed: new Promise((resolve) => ws.addEventListener("close", () => resolve()))
   };
 }
-async function serve(socket, url, token) {
+async function serve(socket, url, token, scram) {
   const database = channel(url, token);
   let held = [];
   let refused = false;
@@ -1119,7 +1129,7 @@ async function serve(socket, url, token) {
   socket.on("close", () => database.close());
   connection = await A(socket, {
     serverVersion: SERVER_VERSION,
-    auth: { method: "trust" },
+    auth: scram ? { method: "scram-sha-256", getScramSha256Data: () => scram } : { method: "trust" },
     async onStartup() {
       const open = await database.opened.then(() => true, () => false);
       if (open)
@@ -1148,9 +1158,10 @@ async function serve(socket, url, token) {
     }
   });
 }
-function listen(url, token, port = DEFAULT_PORT) {
+async function listen(url, token, port = DEFAULT_PORT, password) {
+  const scram = password ? await YI(password) : undefined;
   const server = createServer((socket) => {
-    serve(socket, url, token).catch((error) => {
+    serve(socket, url, token, scram).catch((error) => {
       console.error(`bridge: ${error.message}`);
       socket.destroy();
     });
@@ -1171,13 +1182,14 @@ if (false) {}
 var DEFAULT_PORT2 = 5432;
 var [url, port] = process.argv.slice(2);
 var token = process.env.HERMITBOX_PG_TOKEN;
-if (!token || !(url?.startsWith("wss://") || url?.startsWith("ws://"))) {
-  console.error("usage: HERMITBOX_PG_TOKEN='…' hermitbox-pg-bridge.mjs 'wss://…/wire' [port]");
+var password = process.env.HERMITBOX_PG_PASSWORD;
+if (!token || !password || !(url?.startsWith("wss://") || url?.startsWith("ws://"))) {
+  console.error("usage: HERMITBOX_PG_TOKEN='…' HERMITBOX_PG_PASSWORD='…' hermitbox-pg-bridge.mjs 'wss://…/wire' [port]");
   process.exit(2);
 }
-var served = await listen(url, token, port ? Number(port) : DEFAULT_PORT2);
+var served = await listen(url, token, port ? Number(port) : DEFAULT_PORT2, password);
 var self = process.argv[1];
 if (self)
   writeFileSync(`${self}.ready`, `${process.pid}
 `);
-console.log(`bridge: postgres://postgres@127.0.0.1:${served.port}/postgres`);
+console.log(`bridge: listening on 127.0.0.1:${served.port}`);

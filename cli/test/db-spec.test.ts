@@ -15,7 +15,7 @@ import {
   type CloudDatabase,
   placeBridge,
   resolveSpec,
-  SANDBOX_DATABASE_URL,
+  sandboxDatabaseUrl,
 } from '../src/db-spec.ts'
 
 const BRIDGE = BRIDGE_FILE
@@ -80,15 +80,30 @@ test('a Cloudflare database gives the sandbox its token as a secret and a local 
     find,
     findCloud,
   )
+  const password = resolved.request.secrets?.HERMITBOX_PG_PASSWORD ?? ''
+  // 32 random bytes, URL-safe: a password the bridge asks every client for.
+  expect(password).toMatch(/^[A-Za-z0-9_-]{43}$/)
   expect(resolved.request).toEqual({
     image: 'oven/bun:1',
-    env: { APP: 'x', DATABASE_URL: SANDBOX_DATABASE_URL },
-    secrets: { HERMITBOX_PG_TOKEN: cloud.token },
+    env: { APP: 'x' },
+    secrets: {
+      HERMITBOX_PG_TOKEN: cloud.token,
+      HERMITBOX_PG_PASSWORD: password,
+      DATABASE_URL: sandboxDatabaseUrl(password),
+    },
     processes: [bridgeProcess(BRIDGE, cloud.wire)],
   })
   expect(resolved.after).toBeFunction()
-  // The token is a secret, sealed by control, never an environment value.
-  expect(JSON.stringify(resolved.request.env)).not.toContain(cloud.token)
+  // Token, password and the URL holding it are secrets, sealed by control: never in env or argv.
+  const visible = JSON.stringify([
+    resolved.request.env,
+    resolved.request.processes,
+  ])
+  expect(visible).not.toContain(cloud.token)
+  expect(visible).not.toContain(password)
+  // Each sandbox has its own.
+  const again = await resolveSpec({ postgres: onCloudflare }, find, findCloud)
+  expect(again.request.secrets?.HERMITBOX_PG_PASSWORD).not.toBe(password)
 })
 
 test("an egress allowlist gains only the Worker's host; network: none is refused", async () => {
@@ -109,8 +124,10 @@ test("an egress allowlist gains only the Worker's host; network: none is refused
       find,
       findCloud,
     ),
-  ).rejects.toThrow('sets DATABASE_URL and HERMITBOX_PG_TOKEN itself')
-  // The bridge trusts any client, so its port is never exposed, publicly or privately.
+  ).rejects.toThrow(
+    'sets DATABASE_URL, HERMITBOX_PG_TOKEN, HERMITBOX_PG_PASSWORD itself',
+  )
+  // The bridge's port is never exposed by the spec, publicly or privately.
   for (const audience of ['public', 'private'] as const)
     await expect(
       resolveSpec(
