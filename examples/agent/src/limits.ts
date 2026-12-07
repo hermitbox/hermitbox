@@ -19,8 +19,8 @@ export const limits = {
   memoryMiB: 64,
   /** Disk the guest may fill, as stored 4 KiB rows. */
   diskBytes: 128 * MIB,
-  /** An agent, its Linux and everything they stored are deleted this long after it was made. */
-  lifetimeMs: 15 * MINUTE,
+  /** An agent, its Linux and everything they stored are deleted this long after its last use. */
+  lifetimeMs: 24 * HOUR,
   /**
    * The Linux sleeps this long after the agent's last tool call. Short: the
    * machines of this demo can share one isolate's 128 MB, so the fewer are
@@ -67,3 +67,49 @@ export const limits = {
   historyBytes: 48 * 1024,
   stepWindowMs: DAY,
 } as const
+
+/** How far an agent's last use must move before its deadline is moved: not on every message. */
+export const RENEW_STEP_MS = 60 * SECOND
+
+/** The Worker's variables that bound the demo (`wrangler.toml`), each a positive whole number
+ * set as a secret at deploy; where one is absent or not such a number, a small, harmless default
+ * from `DEFAULTS` holds. */
+export const VARS = {
+  /** Agents alive at once across every visitor, forks included. */
+  liveAgents: 'AGENT_LIVE_AGENTS',
+  /** Days an agent lives at most from when it was made, however often it is used. */
+  maxAgeDays: 'AGENT_MAX_AGE_DAYS',
+  /** Agents alive at once from one address, forks included. */
+  addressAgents: 'AGENT_ADDRESS_AGENTS',
+} as const
+
+const DEFAULTS: Record<keyof typeof VARS, number> = {
+  liveAgents: 20,
+  maxAgeDays: 2,
+  addressAgents: 2,
+}
+
+export type Bounds = Record<keyof typeof VARS, number> & { maxAgeMs: number }
+
+/** The demo's bounds, from the Worker's variables. */
+export function bounds(vars: object): Bounds {
+  const read = (key: keyof typeof VARS) => {
+    const value = Number((vars as Record<string, unknown>)[VARS[key]])
+    return Number.isInteger(value) && value > 0 ? value : DEFAULTS[key]
+  }
+  const maxAgeDays = read('maxAgeDays')
+  return {
+    liveAgents: read('liveAgents'),
+    maxAgeDays,
+    addressAgents: read('addressAgents'),
+    maxAgeMs: maxAgeDays * DAY,
+  }
+}
+
+/** When a new agent is deleted unless used, and at the latest (`maxAt`, from the gate). */
+export function deadlines(
+  now: number,
+  maxAt: number,
+): { expiresAt: number; maxAt: number } {
+  return { expiresAt: Math.min(now + limits.lifetimeMs, maxAt), maxAt }
+}

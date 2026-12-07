@@ -6,7 +6,7 @@
 import { routeAgentRequest } from 'agents'
 import type { Env } from './env.ts'
 import { forkAgent } from './fork.ts'
-import { limits } from './limits.ts'
+import { bounds, deadlines, limits } from './limits.ts'
 import { checkIsolation, IsolationRefused } from './linux/linux.ts'
 
 export { LinuxAgent } from './agent.ts'
@@ -75,13 +75,20 @@ async function makeAgent(request: Request, env: Env): Promise<Response> {
   const now = Date.now()
   const admission = await gate(env).admit(id, address, now)
   if (!admission.ok) return json({ error: admission.reason }, 429)
-  const expiresAt = now + limits.lifetimeMs
+  const { expiresAt, maxAt } = deadlines(now, admission.maxAt)
   const name = `agent-${id.slice(0, 4)}`
-  await env.LinuxAgent.get(env.LinuxAgent.idFromName(id)).create(
-    name,
-    now,
-    expiresAt,
-  )
+  try {
+    await env.LinuxAgent.get(env.LinuxAgent.idFromName(id)).create({
+      id,
+      name,
+      createdAt: now,
+      expiresAt,
+      maxAt,
+    })
+  } catch (error) {
+    await gate(env).release(id)
+    throw error
+  }
   return json({ id, name, expiresAt })
 }
 
@@ -101,7 +108,10 @@ async function makeFork(
   // A fork that made no agent doesn't count against the caps.
   let forked: Awaited<ReturnType<typeof forkAgent>>
   try {
-    forked = await forkAgent(env, from, id, now)
+    forked = await forkAgent(env, from, id, {
+      createdAt: now,
+      ...deadlines(now, admission.maxAt),
+    })
   } catch (error) {
     // The half-made fork deletes itself at its deadline.
     await gate(env).release(id)
@@ -120,7 +130,7 @@ async function deleteAgent(env: Env, id: string): Promise<Response> {
   const stub = env.LinuxAgent.get(env.LinuxAgent.idFromName(id))
   if (!(await stub.status())) return json({ error: 'no such agent' }, 404)
   try {
-    await stub.expire()
+    await stub.remove()
   } catch {
     // destroy() ends the object's isolate under the call; the rows are gone.
   }
@@ -131,7 +141,11 @@ export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url)
     if (url.pathname === '/api/config') {
-      return json({ siteKey: env.TURNSTILE_SITE_KEY, limits })
+      const { maxAgeDays } = bounds(env)
+      return json({
+        siteKey: env.TURNSTILE_SITE_KEY,
+        limits: { ...limits, maxAgeDays },
+      })
     }
     if (url.pathname === '/api/agents' && request.method === 'POST') {
       return makeAgent(request, env)

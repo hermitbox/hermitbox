@@ -10,7 +10,7 @@ agent: >-
 
 # Get your own MCP URL with a Linux behind it on Cloudflare
 
-Try it: [the MCP demo](https://hermitbox-mcp.cloudflare-c49.workers.dev). Click **get my MCP URL**,
+Try it: [the MCP demo](https://mcp.hermitbox.dev). Click **get my MCP URL**,
 add it to Claude Code, Cursor or VS Code, and ask your agent to run something there.
 
 ## Who needs this
@@ -62,29 +62,37 @@ with SQLite, and KV for the OAuth URL).
    bunx wrangler kv namespace create OAUTH_KV
    ```
 
-3. In the Cloudflare dashboard, make a Turnstile widget for your hostname and put its site key in
-   `wrangler.toml` as `TURNSTILE_SITE_KEY`, and your Worker's `/mcp` address as `MCP_URL`.
-4. Deploy, then give the Worker the widget's secret key:
+3. In `wrangler.toml`, put your own hostname in `routes` in place of `mcp.hermitbox.dev`, or set
+   `workers_dev = true` and remove `routes` to use your `workers.dev` address, and put that host's
+   `/mcp` address in `MCP_URL`.
+4. In the Cloudflare dashboard, make a Turnstile widget for that hostname and put its site key in
+   `wrangler.toml` as `TURNSTILE_SITE_KEY`.
+5. Deploy, then give the Worker the widget's secret key, and, if you like, your own bounds:
 
    ```sh
    bunx wrangler deploy
    bunx wrangler secret put TURNSTILE_SECRET
+   bunx wrangler secret put MCP_LIVE_MACHINES      # optional, each a whole number
+   bunx wrangler secret put MCP_ADDRESS_MACHINES
+   bunx wrangler secret put MCP_MAX_AGE_DAYS
    ```
 
-5. Open the address `wrangler deploy` printed, click **get my MCP URL**, and add it to your agent:
+6. Open your hostname, click **get my MCP URL**, and add it to your agent:
 
    ```sh
-   claude mcp add --transport http hermitbox https://<your worker>/u/<secret>/mcp
+   claude mcp add --transport http hermitbox https://<your host>/u/<secret>/mcp
    ```
 
 ## Limits and cost
 
-Every limit is in `src/limits.ts`:
+Every limit is in `src/limits.ts`; the maximum age and the counts of live machines are the Worker's
+secrets, with small defaults without them:
 
 | Limit | Value |
 | --- | --- |
 | A machine | 64 MiB of memory, 64 MiB of disk, one CPU, no network; 3 snapshots; 10 minutes of running kernel in all |
-| A URL | At most 4 machines, forks included; everything, the URL included, deleted an hour after it is made |
+| A URL | At most 4 machines, forks included; everything, the URL included, deleted a day after its last use, and at its maximum age (`MCP_MAX_AGE_DAYS`) however often it is used |
+| Alive at once | At most `MCP_LIVE_MACHINES` machines, and `MCP_ADDRESS_MACHINES` from one address, forks included |
 | The whole demo | A Turnstile check, a cap on URLs an hour and per address |
 
 It runs on the Workers paid plan and runs no model: the agent is your user's. An awake machine is
@@ -93,7 +101,7 @@ KV. See Cloudflare's [Durable Objects](https://developers.cloudflare.com/durable
 and [KV](https://developers.cloudflare.com/kv/platform/pricing/) pricing for the rates.
 
 Anyone with a personal URL can use its machine, as with any URL that carries a key: give it only to
-the user it is for, and keep its lifetime short.
+the user it is for, and keep its maximum age short.
 
 ## On a machine you own
 

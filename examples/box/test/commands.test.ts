@@ -83,6 +83,9 @@ test('span reads like a clock', () => {
   expect(span(41_000)).toBe('41s')
   expect(span(362_000)).toBe('6m 2s')
   expect(span(900_000)).toBe('15m')
+  expect(span(86_400_000)).toBe('24h')
+  expect(span(5_400_000)).toBe('1h 30m')
+  expect(span(3 * 86_400_000 + 3_600_000)).toBe('3d 1h')
 })
 
 test('browse prints the page title and text', async () => {

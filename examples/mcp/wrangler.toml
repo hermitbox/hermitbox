@@ -5,7 +5,13 @@ name = "hermitbox-mcp"
 main = "src/worker.ts"
 compatibility_date = "2026-11-01"
 compatibility_flags = ["nodejs_compat", "global_fetch_strictly_public"]
-workers_dev = true
+# Served on mcp.hermitbox.dev alone, not a workers.dev address; on your
+# account, name your own host here and in MCP_URL, or set workers_dev = true
+# and drop routes.
+workers_dev = false
+routes = [
+  { pattern = "mcp.hermitbox.dev", custom_domain = true },
+]
 
 # unkernel's browser build reads import.meta.url once at load to find its own
 # files; the kernel is passed to it as a module instead, so any URL will do.
@@ -25,8 +31,12 @@ run_worker_first = ["/mcp", "/authorize", "/token", "/register", "/api/*", "/.we
 [vars]
 # The address MCP clients connect to; tokens are issued for it alone. On your
 # account, your Worker's address. `.dev.vars` overrides it for local runs.
-MCP_URL = "https://hermitbox-mcp.cloudflare-c49.workers.dev/mcp"
+MCP_URL = "https://mcp.hermitbox.dev/mcp"
 # The demo's own Turnstile widget; on your account, your widget's site key.
+# How many machines are alive at once across every sign-in and from one
+# address, and how many days a sign-in lives at most, come from the secrets
+# MCP_LIVE_MACHINES, MCP_ADDRESS_MACHINES and MCP_MAX_AGE_DAYS
+# (src/limits.ts), or small defaults without them.
 TURNSTILE_SITE_KEY = "0x4AAAAAAGjIzzCGsuXcWO5L"
 
 # The OAuth library's grants, clients and tokens (`wrangler kv namespace create`).
