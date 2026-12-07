@@ -642,25 +642,49 @@ function guarantees(about) {
   )
 }
 
+/** The first screen: what the visitor gets, the button that starts it, and the same in their own
+ * terminal. Nothing is made, and no person check runs, until the click. */
+function offer(config) {
+  const limits = config.limits
+  const minutes = Math.round(limits.lifetimeS / 60)
+  $('limits').textContent = `yours for ${minutes} minutes`
+  $('how-limits').textContent =
+    `Each sandbox has ${limits.memoryMb} MB of memory, ${limits.cpuMillis / 1000} CPU, ${limits.pidsLimit} processes and no network. It is deleted ${minutes} minutes after it starts, or ${Math.max(1, Math.round(limits.abandonS / 60))} minutes after you close this page.`
+  $('first').hidden = false
+  $('copy-cli').onclick = async () => {
+    const lines = [...document.querySelectorAll('.cli code')]
+      .map((code) => code.textContent)
+      .join('\n')
+    await navigator.clipboard.writeText(lines).catch(() => undefined)
+    $('copy-cli').textContent = 'copied'
+  }
+  $('how-link').onclick = (event) => {
+    event.preventDefault()
+    $('how').hidden = false
+    $('how').scrollIntoView({ behavior: 'smooth' })
+  }
+  return new Promise((resolve) => {
+    $('start').onclick = () => {
+      $('first').hidden = true
+      resolve()
+    }
+  })
+}
+
 async function boot() {
   const config = await (await fetch('/api/config')).json()
   machine = `${config.limits.memoryMb}M · ${config.limits.cpuMillis / 1000} cpu · no net`
   const state = await call('state').catch(() => ({ boxes: [] }))
   if (state.boxes.length) return resume(state)
+  await offer(config)
+  const clicked = now()
   const placeholder = new Pane({ id: 'booting', state: 'creating' })
   placeholder.focus()
-  placeholder.line(dim(`hermitbox play · ${location.host}`))
-  placeholder.line()
   try {
-    event('checking you are a person…')
-    let at = now()
-    const token = await personCheck(config.turnstileSiteKey)
-    placeholder.line(ok('Checked you are a person', now() - at))
-    event('creating a sandbox…')
-    at = now()
+    event('starting your sandbox…')
     let started
     for (
-      let check = token;
+      let check = await personCheck(config.turnstileSiteKey);
       ;
       check = await personCheck(config.turnstileSiteKey)
     ) {
@@ -671,49 +695,25 @@ async function boot() {
         if (error.code !== 'full') throw error
         await waitForSlot(placeholder, error.details)
         placeholder.line(ok('A sandbox is free; starting yours'))
-        event('creating a sandbox…')
+        event('starting your sandbox…')
       }
     }
     const box = started.boxes[0]
-    placeholder.line(
-      ok('Leased 1 unit on the playground host', started.leaseMs),
-    )
-    placeholder.line(
-      ok(`Created sandbox ${box.id} from ${started.image}`, started.ms),
-    )
-    placeholder.line(guarantees(box.about))
-    const limits = config.limits
-    placeholder.line(
-      ok(
-        `Limited to ${limits.memoryMb}M, ${limits.cpuMillis / 1000} cpu, ${limits.pidsLimit} processes, network ${limits.network}`,
-      ),
-    )
     expiresAt = started.expiresAt
-    placeholder.line(
-      ok(
-        `Deletes itself at ${clock(expiresAt)}, or ${Math.max(1, Math.round(limits.abandonS / 60))} min after you close this page`,
-      ),
-    )
     placeholder.id = box.id
     placeholder.state = box.state
     placeholder.about = box.about
     placeholder.setLabel()
-    at = now()
     await placeholder.connect()
-    placeholder.line(ok('Attached its terminal', now() - at))
-    placeholder.line()
+    placeholder.line(ok(`Your sandbox ${box.id} is running`, now() - clicked))
     placeholder.line(
-      `${bold('hermitbox play')}: a real sandbox on a real server, yours for 15 minutes.`,
-    )
-    placeholder.line(
-      `Hermitbox's verbs are a command in it: ${bold('hermitbox help')}`,
-    )
-    placeholder.line(
-      dim('try: hermitbox sleep · hermitbox fork --isolation gvisor'),
+      dim(
+        'try: hermitbox sleep, then any key · hermitbox fork · hermitbox help',
+      ),
     )
     placeholder.send({ type: 'stdin', data: '\r' })
     placeholder.term.focus()
-    event(`created ${short(box.id)} in ${took(started.ms)}`)
+    event(`started ${short(box.id)} in ${took(now() - clicked)}`)
     renderStatus()
     renderClock()
   } catch (error) {

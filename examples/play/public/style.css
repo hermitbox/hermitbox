@@ -84,3 +84,128 @@
 .nojs {
   margin: 16px;
 }
+
+/* The first screen, laid out as every demo's: two doors, then the Hermitbox line. It sits over
+   the panes until the visitor starts. */
+.first {
+  grid-row: 1;
+  grid-column: 1;
+  z-index: 3;
+  overflow-y: auto;
+  background: var(--bg);
+  padding: 24px 16px;
+}
+.first[hidden],
+.how[hidden] {
+  display: none;
+}
+.door {
+  min-height: 100%;
+  display: grid;
+  place-content: center;
+}
+.door > *,
+.how > * {
+  max-width: 62ch;
+  margin: 0;
+}
+.one {
+  color: var(--hi);
+  font-size: 28px;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+  font-weight: 400;
+}
+.two {
+  color: var(--dim);
+  margin-top: 10px;
+  font-size: 14px;
+}
+.go {
+  all: unset;
+  cursor: pointer;
+  margin-top: 28px;
+  padding: 9px 22px;
+  border: 1px solid var(--ok);
+  color: var(--ok);
+  font-size: 14px;
+  justify-self: start;
+}
+.go:hover,
+.go:focus-visible {
+  background: var(--ok);
+  color: #000;
+}
+.or {
+  color: var(--dim);
+  margin-top: 30px;
+}
+.cli {
+  margin-top: 8px;
+  border: 1px solid var(--line);
+  padding: 10px 12px;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 2px 16px;
+}
+.cli code {
+  color: var(--fg);
+  white-space: pre;
+  overflow-x: auto;
+}
+.cli code::before {
+  content: "$ ";
+  color: var(--dim);
+}
+.cli button {
+  all: unset;
+  cursor: pointer;
+  color: var(--dim);
+  grid-row: 1 / span 2;
+  grid-column: 2;
+  align-self: start;
+}
+.cli button:hover {
+  color: var(--hi);
+}
+.is {
+  margin-top: 30px;
+  color: var(--fg);
+}
+.is b {
+  color: var(--hi);
+  font-weight: 400;
+}
+.small {
+  margin-top: 18px;
+  color: var(--dim);
+  font-size: 12px;
+}
+.small a {
+  color: var(--dim);
+}
+.how {
+  padding: 40px 0 24px;
+  display: grid;
+  justify-content: center;
+  gap: 1em;
+}
+.how .hi {
+  color: var(--hi);
+}
+.how .dim {
+  color: var(--dim);
+}
+@media (max-width: 640px) {
+  .one {
+    font-size: 24px;
+  }
+  .cli {
+    grid-template-columns: 1fr;
+  }
+  .cli button {
+    grid-row: auto;
+    grid-column: 1;
+    justify-self: end;
+  }
+}
