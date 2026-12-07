@@ -151,9 +151,16 @@ export class Gate extends DurableObject<GateEnv> {
       }),
     )
     // Recorded only once every database holds the new end: a renewal that failed is tried
-    // again by the next use instead of being skipped for a step.
-    sql.exec('UPDATE visitor SET used = ? WHERE id = ?', now, visitor)
-    return end
+    // again by the next use instead of being skipped for a step. Renewals that overlap can
+    // finish out of order, so the later use is the one kept.
+    const kept = sql
+      .exec(
+        'UPDATE visitor SET used = max(coalesce(used, at), ?) WHERE id = ? RETURNING used',
+        now,
+        visitor,
+      )
+      .toArray()[0]
+    return kept ? Number(kept.used) + limits.lifetimeMs : end
   }
 
   /** The visitor's databases, oldest first. */
