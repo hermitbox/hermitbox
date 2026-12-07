@@ -325,8 +325,22 @@ async function pushed(
     if (previous && !last)
       say('the last preview is gone from this host; making a fresh one')
     const allowed = allowedHosts(push.env)
-    const made = last
-      ? await nextPreview(
+    // The place this push's preview runs in, taken at the gate like a
+    // stopped preview's restart, so the two can't take the same one. The
+    // version this push replaces gives its place back.
+    const gate = push.env.GATE.get(push.env.GATE.idFromName('gate'))
+    const running = (await hb.sandboxes({ labels: PREVIEW_LABEL }))
+      .filter((each) => LIVE_STATES.has(each.state) && each.id !== oldest)
+      .map((each) => each.id)
+    const token = await gate.placePreview(running, push.limits)
+    if (!token) {
+      say(
+        `all ${push.limits.live} previews are running right now, so this push made none; it is kept, push again in a few minutes`,
+      )
+      return answer.frames
+    }
+    const made = await (last
+      ? nextPreview(
           hb,
           push.name,
           build,
@@ -337,7 +351,7 @@ async function pushed(
           allowed,
           say,
         )
-      : await firstPreview(
+      : firstPreview(
           hb,
           push.name,
           build,
@@ -347,6 +361,12 @@ async function pushed(
           allowed,
           say,
         )
+    ).catch(async (error) => {
+      await gate.placed(token)
+      throw error
+    })
+    // Held until Hermitbox lists the new preview running.
+    await gate.placed(token, made.sandbox)
     const total = Date.now() - started
     const { n, dropped } = await here.add(
       {

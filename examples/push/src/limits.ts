@@ -1,14 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 /**
- * What the push demo allows, as plain data: how many previews are alive at
- * once, how many pushes one address may make in an hour and everyone in a
- * month, how big a push may be, how big each sandbox is, when it sleeps and
- * how long it lives after its last visit. Each comes from a Worker secret or
+ * What the push demo allows, as plain data: how many previews and copies
+ * run at once, how many pushes one address may make in an hour and everyone
+ * in a month, how big a push may be, how big each sandbox is, when it stops
+ * and how long it lives after its last visit. Each comes from a Worker secret or
  * variable; without one, the small default here holds. A variable can lower
  * the lifetimes, never raise them past a day after the last visit and a
  * week in all.
  *
- * It is not for counting: `gate.ts` holds the counts.
+ * It is not for keeping counts: `gate.ts` holds them, and asks `taken` how
+ * many places are in use.
  */
 import {
   DAY_S,

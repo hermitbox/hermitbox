@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+/** Tests of the push demo's limits: the variables, their ceilings, and the
+ * places a start holds. */
 import { expect, test } from 'bun:test'
 import {
   DEFAULT_LIMITS,
