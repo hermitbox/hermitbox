@@ -193,3 +193,44 @@ test('the pack holds what git has for each example, and nothing it ignores', () 
     )
   }
 })
+
+/** The sources the Dockerfile's `javascript` stage copies, where it compiles the CLI. */
+function javascriptStage() {
+  const sources: string[] = []
+  let inStage = false
+  for (const line of readFileSync(join(root, 'Dockerfile'), 'utf8')
+    .replaceAll('\\\n', ' ')
+    .split('\n')) {
+    if (line.startsWith('FROM ')) inStage = /\bAS javascript$/.test(line.trim())
+    else if (inStage && line.startsWith('COPY ') && !line.includes('--from')) {
+      const words = line.trim().split(/\s+/).slice(1)
+      const target = words.at(-1) as string
+      for (const source of words.slice(0, -1)) {
+        // Each is copied to the same path it has here, so a source names what the stage holds.
+        const kept =
+          target === source ||
+          (target.endsWith('/') &&
+            `${target}${source.split('/').at(-1)}` === source) ||
+          (target === './' && !source.includes('/'))
+        expect(kept, line).toBe(true)
+        sources.push(source)
+      }
+    }
+  }
+  return sources
+}
+
+test('the image build that compiles the CLI copies every file the example pack reads', () => {
+  const sources = javascriptStage()
+  const covered = (path: string) =>
+    sources.some(
+      (source) =>
+        path === source ||
+        path.startsWith(`${source}/`) ||
+        new Bun.Glob(source).match(path),
+    )
+  const read = EXAMPLES.flatMap(({ name, files }) =>
+    files.map(({ path }) => repoPathOf(name, path)),
+  )
+  expect(read.filter((path) => !covered(path))).toEqual([])
+})

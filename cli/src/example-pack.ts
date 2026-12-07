@@ -184,10 +184,13 @@ function pack(name: string): Example {
   /** A reference that leaves the example: a link for prose, a packed path for code. */
   const follow = (file: string, path: string, reference: string) => {
     const target = outside(file, reference, home)
-    if (!target || !(exists(target) || under(vendored, target)))
-      return reference
-    if (file.startsWith(`${home}/`) && file.endsWith('.md'))
-      return `${SOURCE}/${exists(target)?.isDirectory() ? 'tree' : 'blob'}/v${HERMITBOX_VERSION}/${target}`
+    if (!target) return reference
+    // A link is written from its words alone, so a build that holds no docs/ writes the same one.
+    if (file.startsWith(`${home}/`) && file.endsWith('.md')) {
+      const tree = reference.endsWith('/') || !/\.\w+$/.test(target)
+      return `${SOURCE}/${tree ? 'tree' : 'blob'}/v${HERMITBOX_VERSION}/${target}`
+    }
+    if (!(exists(target) || under(vendored, target))) return reference
     if (!CODE.test(file)) return reference
     vendor(target)
     // A packed file keeps its repository path, so its own references stay as they are.
