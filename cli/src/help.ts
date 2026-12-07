@@ -12,7 +12,7 @@ import { SANDBOX_AGENT_TEMPLATE } from '../../integrations/rivet/src/template.ts
 import { SDK_DEFAULTS } from '../../sdk/typescript/src/generated/defaults.ts'
 import { paint, type Style } from './brand.ts'
 import { BUILTIN_TEMPLATES } from './builtin-template.ts'
-import { DB_GUARANTEE, IDLE_MS } from './db-verbs.ts'
+import { DB_GUARANTEE, IDLE_MS, PERMISSION, WORKER_NAME } from './db-verbs.ts'
 import { GIT_VERBS } from './sandbox-field.ts'
 import { LOCAL_PRESETS, PRESETS } from './up-preset.ts'
 import { DEFAULT_KINDS } from './webhook.ts'
@@ -605,12 +605,15 @@ const pages: Record<string, Page> = {
     ],
   },
   db: {
-    summary: `Postgres for development on this machine (${DB_GUARANTEE}).`,
+    summary: `Postgres for development on this machine, or in your own Cloudflare account (${DB_GUARANTEE}).`,
     usage: [
-      'hermitbox db create <name>',
-      'hermitbox db fork <from> <to>',
-      'hermitbox db <url|sleep|rm> <name>',
-      'hermitbox db ls',
+      'hermitbox db create <name> [--on local|cloudflare]',
+      'hermitbox db fork <from> <to> [--on local|cloudflare]',
+      'hermitbox db <url|sleep|rm> <name> [--on local|cloudflare]',
+      'hermitbox db ls [--on local|cloudflare]',
+      'hermitbox db link cloudflare --account <id> [--bundle <file>]',
+      'hermitbox db unlink cloudflare [--delete-worker]',
+      'hermitbox db bridge <name> [port]',
     ],
     sections: [
       [
@@ -623,6 +626,18 @@ const pages: Record<string, Page> = {
           'sleep <name>  Close its connections and free its memory; the next connection wakes it',
           'rm <name>  Delete a database and its data',
           'serve  Run the supervisor in the foreground; the other verbs start it when it is not running',
+          `link cloudflare  Put the ${WORKER_NAME} Worker in your Cloudflare account; the token (${PERMISSION}, that account only) in CLOUDFLARE_API_TOKEN or on standard input`,
+          'unlink cloudflare  Forget the token and key, and say what stays in the account',
+          'bridge <name> [port]  Serve a Cloudflare database on 127.0.0.1 and print its DATABASE_URL',
+        ],
+      ],
+      [
+        'Flags',
+        [
+          '--on <local|cloudflare>  Where the database is (default: local)',
+          '--account <id>  The Cloudflare account to link (or CLOUDFLARE_ACCOUNT_ID)',
+          '--bundle <file>  The Worker bundle to upload (default: the one built in this tree)',
+          '--delete-worker  With unlink: also delete the Worker and every database in it',
         ],
       ],
       [
@@ -630,6 +645,7 @@ const pages: Record<string, Page> = {
         [
           'Each is PGlite (Postgres 17.5 in WebAssembly) on a port on 127.0.0.1, as your own user.',
           `Every connection shares its one backend. With no connection for ${IDLE_MS / MINUTE_MS} minutes it sleeps.`,
+          'On Cloudflare each is a Durable Object in your account, with 128 MB; hermitbox holds its key, and a bridge reaches it.',
         ],
       ],
       [

@@ -28,13 +28,26 @@ export function writeClientConfig(
   config: ClientConfig,
   path = clientConfigPath(),
 ) {
+  return writePrivateFile(
+    path,
+    `${JSON.stringify(parseClientConfig(config))}\n`,
+    'CLI credential',
+  )
+}
+/**
+ * Writes a secret file only its user can read: in a 0700 directory the user owns, through a
+ * uniquely named temporary file opened exclusively and without following a link (mode 0600),
+ * renamed into place, so a link planted at either name is never written through. `what` names
+ * the file in the refusal when the directory is not the user's.
+ */
+export function writePrivateFile(path: string, contents: string, what: string) {
   const directory = dirname(path)
   mkdirSync(directory, { recursive: true, mode: 0o700 })
   const stat = lstatSync(directory)
   if (!stat.isDirectory() || stat.uid !== process.getuid?.())
-    throw new Error('CLI credential directory must belong to its user')
+    throw new Error(`${what} directory must belong to its user`)
   chmodSync(directory, 0o700)
-  const temporary = join(directory, `.client-${crypto.randomUUID()}`)
+  const temporary = join(directory, `.private-${crypto.randomUUID()}`)
   const fd = openSync(
     temporary,
     constants.O_CREAT |
@@ -44,7 +57,7 @@ export function writeClientConfig(
     0o600,
   )
   try {
-    writeFileSync(fd, `${JSON.stringify(parseClientConfig(config))}\n`)
+    writeFileSync(fd, contents)
   } finally {
     closeSync(fd)
   }

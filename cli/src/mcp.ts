@@ -67,6 +67,8 @@ export async function mcp(args: string[]) {
       `Hermitbox MCP listening on http://127.0.0.1:${server.port}/mcp`,
     )
   } else {
-    await mcpServer(client).connect(new StdioServerTransport())
+    await mcpServer(client, { localUser: true }).connect(
+      new StdioServerTransport(),
+    )
   }
 }

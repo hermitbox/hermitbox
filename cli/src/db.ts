@@ -39,7 +39,18 @@ function idleMs(env = process.env) {
 }
 
 export async function db(args: string[]) {
-  const [verb, ...rest] = args
+  const where = place(args)
+  const [verb, ...rest] = where.args
+  if (verb === 'link' || verb === 'unlink') {
+    if (rest[0] !== 'cloudflare')
+      throw new Error(`Usage: hermitbox db ${verb} cloudflare`)
+    const cloud = await import('./db-cloud.ts')
+    return verb === 'link'
+      ? cloud.link(rest.slice(1))
+      : cloud.unlink(rest.slice(1))
+  }
+  if (where.on === 'cloudflare' || verb === 'bridge')
+    return (await import('./db-cloud-verbs.ts')).cloudVerb(verb, rest)
   const paths = dbPaths()
   switch (verb) {
     case 'instance':
@@ -82,7 +93,21 @@ export async function db(args: string[]) {
       return
   }
   const verbs = DB_VERBS.join('|')
-  throw new Error(`Usage: hermitbox db <${verbs}> [name]`)
+  throw new Error(
+    `Usage: hermitbox db <${verbs}> [name] [--on local|cloudflare]`,
+  )
+}
+
+/** Takes `--on <where>` out of the arguments: local (the default) or cloudflare. */
+function place(args: string[]) {
+  const at = args.indexOf('--on')
+  if (at < 0) return { on: 'local', args }
+  const on = args[at + 1]
+  if (on !== 'local' && on !== 'cloudflare')
+    throw new Error(
+      `--on takes local or cloudflare; got ${JSON.stringify(on ?? '')}`,
+    )
+  return { on, args: [...args.slice(0, at), ...args.slice(at + 2)] }
 }
 
 /** The local database called `name`, from the supervisor (started if it is not running). */
