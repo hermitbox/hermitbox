@@ -149,7 +149,13 @@ describe('terminal frames', () => {
     ).toEqual({ type: 'open' })
   })
 
-  test('anything but a keystroke, a size or open is dropped', () => {
+  test('prompt is read on its own, with nothing for the shell', () => {
+    expect(
+      readPageFrame(JSON.stringify({ type: 'prompt', data: 'reboot\r' })),
+    ).toEqual({ type: 'prompt' })
+  })
+
+  test('anything but a keystroke, a size, open or prompt is dropped', () => {
     expect(
       readPageFrame(JSON.stringify({ type: 'signal', signal: 'KILL' })),
     ).toBeUndefined()
