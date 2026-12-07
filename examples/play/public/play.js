@@ -405,9 +405,10 @@ class Pane {
     this.term.write('\r\x1b[2K')
   }
 
-  /** Asks the shell for a fresh prompt below a verb's late result. */
+  /** Asks for a fresh prompt below a verb's late result. The session sends an Enter to an open
+   * shell, or opens the shell again when a snapshot ended it (it prints its own prompt). */
   prompt() {
-    this.send({ type: 'stdin', data: '\r' })
+    this.send({ type: 'prompt' })
   }
 
   /** Resolves once the terminal has drawn what it already received (the command's escape
