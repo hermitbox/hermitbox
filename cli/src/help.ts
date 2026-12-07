@@ -611,7 +611,7 @@ const pages: Record<string, Page> = {
       'hermitbox db fork <from> <to> [--on local|cloudflare]',
       'hermitbox db <url|sleep|rm> <name> [--on local|cloudflare]',
       'hermitbox db ls [--on local|cloudflare]',
-      'hermitbox db link cloudflare --account <id> [--bundle <file>]',
+      'hermitbox db link cloudflare --account <id>',
       'hermitbox db unlink cloudflare [--delete-worker]',
       'hermitbox db bridge <name> [port]',
     ],
@@ -636,7 +636,6 @@ const pages: Record<string, Page> = {
         [
           '--on <local|cloudflare>  Where the database is (default: local)',
           '--account <id>  The Cloudflare account to link (or CLOUDFLARE_ACCOUNT_ID)',
-          '--bundle <file>  The Worker bundle to upload (default: the one built in this tree)',
           '--delete-worker  With unlink: also delete the Worker and every database in it',
         ],
       ],

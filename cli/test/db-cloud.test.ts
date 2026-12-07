@@ -270,7 +270,10 @@ test('link uploads the Worker, turns on workers.dev, keeps the link for its user
   console.error = (line: string) => said.push(line)
   console.log = (line: string) => said.push(line)
   try {
-    await link(['--account', 'acct', '--bundle', bundle], env, 1)
+    await link(['--account', 'acct'], env, 1, async () => ({
+      bytes: new Uint8Array(readFileSync(bundle)),
+      from: 'a test',
+    }))
   } finally {
     globalThis.fetch = real
     console.error = error

@@ -19,6 +19,12 @@ export const RELEASE_FILES = [
  * image; only x86_64 has one, so other machines' manifests leave it out. */
 export const AGENTOS_ASSET = 'agentos.tar.gz'
 export const OPTIONAL_RELEASE_FILES = ['vm-bundle.json', AGENTOS_ASSET] as const
+/** The hermitbox-db Worker that `hermitbox db link cloudflare` uploads to the user's own Cloudflare
+ * account (`integrations/postgres/scripts/bundle.ts`); the same bytes under every machine's name. */
+export const DB_WORKER_ASSET = 'hermitbox-db.bundle'
+/** Files the signed manifest lists for the CLI to fetch when it needs one; a server install never
+ * stages them. A release before one existed simply leaves its row out. */
+export const CLIENT_RELEASE_FILES = [DB_WORKER_ASSET] as const
 /** The manifest's row for the release image's multi-architecture index: the hex of its sha256
  * digest, which names an image in the registry rather than a file in the release. */
 export const RELEASE_IMAGE_ENTRY = 'hermitbox-image.index'
@@ -39,9 +45,11 @@ export function serverManifest(
   const optional = OPTIONAL_RELEASE_FILES.map((name) =>
     releaseAsset(name, arch),
   )
+  const client = CLIENT_RELEASE_FILES.map((name) => releaseAsset(name, arch))
   const names = [
     ...required,
     ...optional.filter((name) => hashes.has(name)),
+    ...client.filter((name) => hashes.has(name)),
     ...(hashes.has(RELEASE_IMAGE_ENTRY) ? [RELEASE_IMAGE_ENTRY] : []),
   ]
   const rows = names.map((name) => {

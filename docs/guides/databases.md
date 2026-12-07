@@ -87,6 +87,9 @@ a token, so it stays a command a person runs; no tool takes one.
 - **`hermitbox db unlink cloudflare`** deletes the stored token and key and says what stays in
   the account: the Worker and every database's data. With `--delete-worker` it deletes the Worker
   and every database first. Either way, revoke the token in Cloudflare if nothing else uses it.
+- **The Worker comes signed.** A released `hermitbox` takes it from its own release and checks the
+  release's signature and the file's sha256 before it uploads anything; if either check fails it
+  refuses and says which.
 - **Nothing local changes.** Without `--on cloudflare`, every verb is the local one, linked or not.
 
 A sandbox can't name a Cloudflare database in its spec yet; run the bridge where the client is.

@@ -8,6 +8,7 @@ import { RELEASE_MACHINES, releaseAsset } from '../src/bundle-release.ts'
 import { HERMITBOX_VERSION } from '../src/generated/release.ts'
 import { releasePrivateKey, signRelease } from '../src/release-signature.ts'
 import {
+  CLIENT_RELEASE_FILES,
   OPTIONAL_RELEASE_FILES,
   RELEASE_FILES,
   RELEASE_IMAGE_ENTRY,
@@ -30,8 +31,8 @@ if (
   )
 const key = releasePrivateKey(readFileSync(privateKey))
 const hashes = new Map<string, string>()
-const optional = OPTIONAL_RELEASE_FILES.filter((file) =>
-  existsSync(join(directory, releaseAsset(file, arch))),
+const optional = [...OPTIONAL_RELEASE_FILES, ...CLIENT_RELEASE_FILES].filter(
+  (file) => existsSync(join(directory, releaseAsset(file, arch))),
 )
 for (const file of [...RELEASE_FILES, ...optional]) {
   const name = releaseAsset(file, arch)
