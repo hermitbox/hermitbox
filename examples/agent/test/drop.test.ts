@@ -136,3 +136,85 @@ test('a restore that fails after it was given up on keeps the snapshot and boots
   expect(linux.usage().snapshotBytes).toBeGreaterThan(0)
   await linux.stop()
 })
+
+test('a rewind given up on while its kernel stops leaves the rows alone', async () => {
+  const sql = memorySql()
+  seedDisk(sql, {
+    size: CHUNK,
+    blockSize: CHUNK,
+    indices: [],
+    block: () => new Uint8Array(CHUNK),
+  })
+  const linux = new Linux(sql, {
+    name: 't',
+    kernel: {} as WebAssembly.Module,
+    memoryMiB: 64,
+    diskBytes: 4096 * 16,
+  })
+  const asleep = {
+    snapshot: async (o: { commit: (s: unknown) => void }) => {
+      o.commit({ version: 1, memory: new Uint8Array(4096).fill(1) })
+    },
+    stop: async () => {},
+  }
+  kernels.push(asleep)
+  await linux.wake()
+  await linux.snapshot('p1', 1, 3)
+  let stop: () => void = () => {}
+  kernels.push({
+    stop: () =>
+      new Promise<void>((done) => {
+        stop = done
+      }),
+  })
+  await linux.wake()
+  const rewinding = linux.rewind('p1')
+  await new Promise((done) => setTimeout(done, 5))
+  await linux.drop(10)
+  await expect(rewinding).rejects.toBeInstanceOf(Dropped)
+  // What the next kernel writes, which the old rewind must not replace.
+  sql.exec('INSERT INTO linux_blocks VALUES (99, ?)', new Uint8Array([7]))
+  stop()
+  await new Promise((done) => setTimeout(done, 5))
+  expect(
+    sql.exec('SELECT i FROM linux_blocks WHERE i = 99').toArray().length,
+  ).toBe(1)
+  await linux.stop()
+})
+
+test('drop stops a stuck snapshot kernel even when a waiting wake makes another', async () => {
+  const sql = memorySql()
+  seedDisk(sql, {
+    size: CHUNK,
+    blockSize: CHUNK,
+    indices: [],
+    block: () => new Uint8Array(CHUNK),
+  })
+  const linux = new Linux(sql, {
+    name: 't',
+    kernel: {} as WebAssembly.Module,
+    memoryMiB: 64,
+    diskBytes: 4096 * 16,
+  })
+  const stops: string[] = []
+  kernels.push({
+    snapshot: () => new Promise(() => {}),
+    stop: async () => {
+      stops.push('stuck')
+    },
+  })
+  await linux.wake()
+  const taking = linux.snapshot('p1', 1, 3)
+  await new Promise((done) => setTimeout(done, 5))
+  kernels.push({
+    stop: async () => {
+      stops.push('new')
+    },
+  })
+  const waiting = linux.wake()
+  await linux.drop(10)
+  await expect(taking).rejects.toBeInstanceOf(Dropped)
+  await waiting.catch(() => {})
+  expect(stops).toContain('stuck')
+  await linux.stop()
+})

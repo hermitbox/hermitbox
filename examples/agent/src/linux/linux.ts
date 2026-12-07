@@ -302,12 +302,16 @@ export class Linux {
         // this point, and nothing is stopped for a rewind that can't happen.
         if (!hasPoint(this.#sql, id)) throw new Error(`no snapshot ${id}`)
         this.#options.admit?.()
+        const generation = this.#generation
         const vm = this.#vm
         this.#vm = null
         if (vm) {
           await vm.stop()
           this.#options.running?.(false)
         }
+        // Given up on while it stopped: another kernel may own the rows now.
+        if (generation !== this.#generation)
+          throw new Dropped('the machine stopped answering')
         restorePoint(this.#sql, id)
         this.#sleptHere = true
       }),
@@ -402,18 +406,24 @@ export class Linux {
     // it is rejected first, and whatever it does once it ends is ignored.
     this.#generation++
     this.#abandon?.(new Dropped('the machine stopped answering'))
-    const stuck = this.#snapshotting
-    this.#snapshotting = null
-    await this.#one(async () => {
-      const vm = this.#vm ?? stuck
-      this.#vm = null
-      if (!vm) return
-      this.#options.running?.(false)
-      await Promise.race([
+    const stopped = (vm: Kernel) =>
+      Promise.race([
         vm.stop().catch(() => {}),
         new Promise((done) => setTimeout(done, ms)),
       ])
+    // The kernel a stuck snapshot took is stopped at once, whichever kernel
+    // a wake waiting behind it makes before this gets the lock.
+    const stuck = this.#snapshotting
+    this.#snapshotting = null
+    const first = stuck ? stopped(stuck) : Promise.resolve()
+    await this.#one(async () => {
+      const vm = this.#vm
+      this.#vm = null
+      if (!vm) return
+      this.#options.running?.(false)
+      await stopped(vm)
     })
+    await first
   }
 
   /**
