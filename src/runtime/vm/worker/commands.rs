@@ -122,7 +122,7 @@ async fn execute(runtime: &dyn ContainerRuntime, command: Command) -> Result<Val
     match command {
         Command::Capabilities => encode(Capabilities::of(runtime)?),
         Command::GuestProcessesVersion => {
-            encode(runtime.guest_processes_version().await.unwrap_or(0))
+            encode(runtime.guest_processes_version().await?.unwrap_or(0))
         }
         Command::Info => encode(runtime.info().await?),
         Command::Limits => encode(runtime.resource_limits().await?),

@@ -480,9 +480,10 @@ pub trait ContainerRuntime: Send + Sync + 'static {
     }
     /// The `processes` version of the agent inside this tier's guest bootstrap, where the tier
     /// boots its own (a VM's bundle); `None` where the host's agent executable runs as the
-    /// sandbox's agent and answers for itself.
-    async fn guest_processes_version(&self) -> Option<u16> {
-        None
+    /// sandbox's agent and answers for itself. An error (the bundle couldn't be had yet) is no
+    /// answer, and is asked again.
+    async fn guest_processes_version(&self) -> Result<Option<u16>, RuntimeError> {
+        Ok(None)
     }
     /// Whether this tier's sandboxes run an agent of their own (`guest_processes_version`)
     /// rather than the host's agent executable.

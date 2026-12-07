@@ -285,10 +285,20 @@ impl Manager {
                 answered = false;
                 continue;
             }
+            // A guest bootstrap that couldn't be had yet (a failed fetch) is no answer.
+            let Ok(guest) = runtime.guest_processes_version().await else {
+                answered = false;
+                continue;
+            };
             if host.is_none() {
-                host = Some(self.spec_processes_capability().await);
+                host = self.spec_processes_capability().await;
             }
-            let capability = match runtime.guest_processes_version().await {
+            // The agent that couldn't be asked (it timed out) is no answer either.
+            let Some(host) = host.clone() else {
+                answered = false;
+                continue;
+            };
+            let capability = match guest {
                 Some(version) if version < hermitbox_agent::spec_processes::VERSION => {
                     crate::capability::Capability::new(
                         crate::capability::State::Off,
@@ -296,7 +306,7 @@ impl Manager {
                         "Update this host's VM bundle with hermitbox",
                     )
                 }
-                _ => host.clone().expect("asked above"),
+                _ => host,
             };
             answers.push((key, capability));
         }
@@ -304,8 +314,9 @@ impl Manager {
         answered
     }
 
-    /// Whether the trusted agent executable starts a spec's processes, asked of it.
-    async fn spec_processes_capability(&self) -> crate::capability::Capability {
+    /// Whether the trusted agent executable starts a spec's processes, asked of it; `None` when
+    /// it could not be asked this time, to be asked again.
+    async fn spec_processes_capability(&self) -> Option<crate::capability::Capability> {
         let binary = self
             .runtime
             .tiers()
@@ -315,22 +326,24 @@ impl Manager {
             .filter_map(|isolation| self.runtime_for(Some(isolation)).ok())
             .find_map(|runtime| self.agent_binary(runtime.as_ref()));
         let Some(binary) = binary else {
-            return crate::capability::Capability::new(
+            return Some(crate::capability::Capability::new(
                 crate::capability::State::Off,
                 "No trusted agent executable",
                 "Install hermitbox's agent on this host",
-            );
+            ));
         };
-        match crate::runtime::agent_capabilities(&binary).await {
-            Some(found) if found.processes_version >= hermitbox_agent::spec_processes::VERSION => {
+        let found = crate::runtime::agent_capabilities(&binary).await?;
+        Some(
+            if found.processes_version >= hermitbox_agent::spec_processes::VERSION {
                 crate::capability::Capability::on("The trusted agent starts a spec's processes")
-            }
-            _ => crate::capability::Capability::new(
-                crate::capability::State::Off,
-                hermitbox_agent::spec_processes::UNSUPPORTED,
-                "Update hermitbox on this host",
-            ),
-        }
+            } else {
+                crate::capability::Capability::new(
+                    crate::capability::State::Off,
+                    hermitbox_agent::spec_processes::UNSUPPORTED,
+                    "Update hermitbox on this host",
+                )
+            },
+        )
     }
 
     pub(crate) async fn refresh_firewall(&self) {
