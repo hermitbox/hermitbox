@@ -47,6 +47,9 @@ import {
 
 type Kernel = Awaited<ReturnType<typeof createKernel>>
 
+/** A wake `drop()` gave up on: the machine keeps its snapshot. */
+export class Dropped extends Error {}
+
 /** The isolation this machine gives: WebAssembly's, in a V8 isolate. */
 export const ISOLATION = 'wasm-linux'
 
@@ -123,6 +126,8 @@ export class Linux {
   #options: LinuxOptions
   #vm: Kernel | null = null
   #busy: Promise<unknown> | null = null
+  /** Rejects the kernel being made, when `drop()` gives up on it. */
+  #abandon: ((error: Dropped) => void) | null = null
   /** Set once this instance has slept: a wake without it came after an eviction. */
   #sleptHere = false
   /** Set by stop(): the machine is being deleted and never wakes again. */
@@ -371,6 +376,9 @@ export class Linux {
    * answer. Its stop is waited for at most `ms`.
    */
   async drop(ms: number): Promise<void> {
+    // A wake that never finishes would hold the lock for good: it is
+    // rejected first, so this and every later call can go on.
+    this.#abandon?.(new Dropped('the machine stopped answering'))
     await this.#one(async () => {
       const vm = this.#vm
       this.#vm = null
@@ -426,6 +434,24 @@ export class Linux {
     }
   }
 
+  /** Makes a kernel, unless `drop()` gives up on it first. */
+  async #make(options: Parameters<typeof createKernel>[0]): Promise<Kernel> {
+    const made = createKernel(options)
+    const dropped = new Promise<never>((_, reject) => {
+      this.#abandon = reject
+    })
+    try {
+      return await Promise.race([made, dropped])
+    } catch (error) {
+      // One that is made after all is stopped.
+      if (error instanceof Dropped)
+        void made.then((vm) => vm.stop()).catch(() => {})
+      throw error
+    } finally {
+      this.#abandon = null
+    }
+  }
+
   async #wake(): Promise<Wake> {
     if (this.#closed) throw new Error('the machine was deleted')
     if (this.#vm) return { how: 'running', evicted: false }
@@ -439,10 +465,12 @@ export class Linux {
     const snapshot = loadSnapshot(this.#sql)
     if (snapshot) {
       try {
-        this.#vm = await createKernel({ ...options, restore: snapshot })
+        this.#vm = await this.#make({ ...options, restore: snapshot })
         this.#options.running?.(true)
         return { how: 'restored', evicted }
       } catch (error) {
+        // Given up on, not failed: the snapshot stays for the next wake.
+        if (error instanceof Dropped) throw error
         console.warn('restore failed; booting', String(error))
         dropSnapshot(this.#sql)
       }
@@ -450,7 +478,7 @@ export class Linux {
     const bundled = bundledBoot(this.#options.kernel).initrd
     if (bundled === undefined)
       throw new Error('the kernel carries no initramfs')
-    this.#vm = await createKernel({
+    this.#vm = await this.#make({
       ...options,
       memoryMiB: this.#options.memoryMiB,
       initrd: initramfs(bundled, this.#options.name),
