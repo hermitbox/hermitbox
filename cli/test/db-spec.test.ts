@@ -6,13 +6,11 @@
  * DATABASE_URL and, when the spec has an allowlist, the Worker's host, with nothing else widened. */
 import { expect, test } from 'bun:test'
 import type { Sandbox } from 'hermitbox'
-import { SECOND_MS } from '../../control/src/durations.ts'
 import bridgeSource from '../../integrations/postgres/bridge.bundle.txt' with {
   type: 'text',
 }
 import type { DatabaseView } from '../src/db-serve.ts'
 import {
-  afterBridge,
   BRIDGE_FILE,
   BRIDGE_PORT,
   BRIDGE_PROCESS,
@@ -167,7 +165,7 @@ test('the bridge is a spec process: kept running on every boot, its file in the 
     findCloud,
   )
   expect(elsewhere.request.processes).toEqual([
-    { name: 'app', command: afterBridge(['bun', 'app.ts']) },
+    { name: 'app', command: ['bun', 'app.ts'] },
     bridgeProcess(BRIDGE_FILE, cloud.wire),
   ])
 })
@@ -355,20 +353,24 @@ test('a stopped sandbox is refused before anything is made, and a failed check i
   )
 })
 
-test("a spec's own entrypoint starts once the bridge listens; none is added where it has none", async () => {
-  const withEntry = await resolveSpec(
-    { entrypoint: ['bun', 'migrate.ts'], postgres: onCloudflare },
+test("the bridge names its port, and the spec's entrypoint and processes are sent as they are", async () => {
+  const resolved = await resolveSpec(
+    {
+      entrypoint: ['bun', 'migrate.ts'],
+      processes: [{ name: 'web', command: ['bun', 'serve.ts'] }],
+      postgres: onCloudflare,
+    },
     find,
     findCloud,
   )
-  const command = withEntry.request.entrypoint ?? []
-  expect(command.slice(0, 2)).toEqual(['sh', '-c'])
-  // 127.0.0.1:5432 listening, as the kernel lists it, then the entrypoint itself.
-  expect(command[2]).toContain('0100007F:1538 00000000:0000 0A')
-  expect(command.slice(-2)).toEqual(['bun', 'migrate.ts'])
+  // The sandbox's agent holds the entrypoint and the other processes until 5432 listens.
+  expect(resolved.request.entrypoint).toEqual(['bun', 'migrate.ts'])
+  const [web, bridge] = resolved.request.processes ?? []
+  expect(web).toEqual({ name: 'web', command: ['bun', 'serve.ts'] })
+  expect(bridge?.name).toBe(BRIDGE_PROCESS)
+  expect(bridge?.readyPort).toBe(BRIDGE_PORT)
   const without = await resolveSpec({ postgres: onCloudflare }, find, findCloud)
   expect(without.request.entrypoint).toBeUndefined()
-  // An empty entrypoint turns the image's off: wrapping it would leave a shell that ends at once.
   const empty = await resolveSpec(
     { entrypoint: [], postgres: onCloudflare },
     find,
@@ -391,51 +393,4 @@ test("a snapshot's or template's processes are named in the spec, never dropped 
       BRIDGE_PROCESS,
     ])
   }
-})
-
-test("a spec's own processes start once the bridge listens, and the bridge itself doesn't wait", async () => {
-  const resolved = await resolveSpec(
-    {
-      processes: [{ name: 'web', command: ['bun', 'serve.ts'] }],
-      postgres: onCloudflare,
-    },
-    find,
-    findCloud,
-  )
-  const [web, bridge] = resolved.request.processes ?? []
-  expect(web?.name).toBe('web')
-  expect(web?.command).toEqual(afterBridge(['bun', 'serve.ts']))
-  expect(bridge?.name).toBe(BRIDGE_PROCESS)
-  expect(bridge?.command.join(' ')).not.toContain('/proc/net/tcp')
-})
-
-test('the entrypoint waits for a listener on 127.0.0.1, and starts anyway once the wait ends', async () => {
-  const run = async (command: string[]) => {
-    const started = Date.now()
-    const child = Bun.spawn(command, { stdout: 'pipe', stderr: 'pipe' })
-    const [out, err] = [
-      await new Response(child.stdout).text(),
-      await new Response(child.stderr).text(),
-    ]
-    await child.exited
-    return { out, err, ms: Date.now() - started }
-  }
-  const listener = Bun.listen({
-    hostname: '127.0.0.1',
-    port: 0,
-    socket: { data() {} },
-  })
-  try {
-    const up = await run(
-      afterBridge(['echo', 'ran'], listener.port, 5 * SECOND_MS),
-    )
-    expect(up.out).toBe('ran\n')
-    expect(up.err).toBe('')
-  } finally {
-    listener.stop(true)
-  }
-  const down = await run(afterBridge(['echo', 'ran'], listener.port, 600))
-  expect(down.out).toBe('ran\n')
-  expect(down.err).toContain('not listening on 127.0.0.1:')
-  expect(down.ms).toBeLessThan(5 * SECOND_MS)
 })

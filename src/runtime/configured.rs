@@ -594,34 +594,64 @@ listen = "127.0.0.1:0"
                 );
             }
         }
-        // A spec's processes are announced and taken only once the agent reports them; until
-        // then a request naming them is refused by name.
-        let mut announcing: serde_json::Value = serde_json::from_str(&current).unwrap();
-        announcing["processesVersion"] = hermitbox_agent::spec_processes::VERSION.into();
-        for (metadata, taken) in [(current.clone(), false), (announcing.to_string(), true)] {
+        // A spec's processes are announced and taken only once the agent reports them, and a
+        // process's readyPort only once it reports that; until then a request naming them is
+        // refused by name.
+        use hermitbox_agent::spec_processes as spec;
+        let reporting = |version: u16| {
+            let mut announcing: serde_json::Value = serde_json::from_str(&current).unwrap();
+            announcing["processesVersion"] = version.into();
+            announcing.to_string()
+        };
+        let plain = vec![crate::protocol::ProcessSpec {
+            name: "web".into(),
+            command: vec!["x".into()],
+            ready_port: None,
+        }];
+        let ready = vec![crate::protocol::ProcessSpec {
+            ready_port: Some(5432),
+            ..plain[0].clone()
+        }];
+        for (metadata, version) in [
+            (current.clone(), 0),
+            (reporting(spec::FIRST_VERSION), spec::FIRST_VERSION),
+            (reporting(spec::READY_VERSION), spec::READY_VERSION),
+        ] {
             fs::write(&metadata_path, metadata).unwrap();
             manager.refresh_spec_processes().await;
             let features = manager.health().await.features;
-            assert_eq!(
-                features
-                    .iter()
-                    .any(|entry| entry == "tier-process:processes"),
-                taken && filesystem,
-            );
-            let outcome = manager
-                .require_spec_processes(manager.runtime.as_ref())
-                .await;
-            match outcome {
-                Ok(()) => assert!(taken),
-                Err(crate::manager::NodeError::Invalid(problems)) => {
-                    assert!(!taken);
-                    assert_eq!(problems[0].field, "processes");
-                    assert_eq!(
-                        problems[0].problem,
-                        hermitbox_agent::spec_processes::UNSUPPORTED
-                    );
+            for (feature, from) in [
+                ("tier-process:processes", spec::FIRST_VERSION),
+                ("tier-process:process-ready", spec::READY_VERSION),
+            ] {
+                assert_eq!(
+                    features.iter().any(|entry| entry == feature),
+                    version >= from && filesystem,
+                    "{feature} at {version}"
+                );
+            }
+            for (processes, from, problem) in [
+                (&plain, spec::FIRST_VERSION, spec::UNSUPPORTED),
+                (&ready, spec::READY_VERSION, spec::READY_UNSUPPORTED),
+            ] {
+                let outcome = manager
+                    .require_spec_processes(manager.runtime.as_ref(), processes)
+                    .await;
+                match outcome {
+                    Ok(()) => assert!(version >= from),
+                    Err(crate::manager::NodeError::Invalid(problems)) => {
+                        assert!(version < from);
+                        assert_eq!(problems[0].field, "processes");
+                        // An agent before any processes says so, whatever the list asks.
+                        let expected = if version < spec::FIRST_VERSION {
+                            spec::UNSUPPORTED
+                        } else {
+                            problem
+                        };
+                        assert_eq!(problems[0].problem, expected);
+                    }
+                    Err(other) => panic!("{other:?}"),
                 }
-                Err(other) => panic!("{other:?}"),
             }
         }
     }

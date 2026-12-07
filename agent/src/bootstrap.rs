@@ -317,11 +317,25 @@ pub async fn serve(
         Some(argument) => crate::spec_processes::parse(argument)?,
         None => Vec::new(),
     };
-    let entrypoint = start_entrypoint(&agent, args.entrypoint, args.entrypoint_cwd.clone())?;
     // A spec process starts in the sandbox's storage, the one directory every tier has, so a
-    // relative path in its command names a file written there with the files API.
-    let supervised =
-        crate::spec_processes::supervise(&agent, processes, &args.data.to_string_lossy());
+    // relative path in its command names a file written there with the files API. Those that
+    // name a readyPort start first, and the entrypoint and the rest once they listen.
+    let storage = args.data.to_string_lossy().into_owned();
+    let (first, rest): (Vec<_>, Vec<_>) = processes
+        .into_iter()
+        .partition(|process| process.ready_port.is_some());
+    let mut supervised = crate::spec_processes::supervise(&agent, first.clone(), &storage);
+    if let Some(signal) = await_ready(&agent, &first, &mut term, &mut interrupt).await {
+        terminate(&agent, signal).await;
+        servers.iter().for_each(|server| server.abort());
+        supervised.iter().for_each(|process| process.abort());
+        return Ok(Completed {
+            code: 0,
+            agent: Some(agent),
+        });
+    }
+    let entrypoint = start_entrypoint(&agent, args.entrypoint, args.entrypoint_cwd.clone())?;
+    supervised.extend(crate::spec_processes::supervise(&agent, rest, &storage));
     let logs = forward_entrypoint(&entrypoint, logbook).await;
     let reaper = spawn_reaper(agent.clone());
     let exited = async {
@@ -362,6 +376,35 @@ pub async fn serve(
         code,
         agent: Some(agent),
     })
+}
+
+/// Waits for the spec processes that name a readyPort to listen, bounded by
+/// `spec_processes::READY_WAIT`; a signal that comes first ends the wait, and is returned.
+async fn await_ready(
+    agent: &Agent,
+    first: &[crate::spec_processes::SpecProcess],
+    term: &mut tokio::signal::unix::Signal,
+    interrupt: &mut tokio::signal::unix::Signal,
+) -> Option<libc::c_int> {
+    if first.is_empty() {
+        return None;
+    }
+    let ready = crate::spec_processes::wait_ready(
+        first,
+        crate::spec_processes::READY_WAIT,
+        |process, port| {
+            agent.logs.append(
+                &format!("process:{}", process.name),
+                crate::logbook::LogStream::Stderr,
+                &crate::spec_processes::not_ready(process, port),
+            )
+        },
+    );
+    tokio::select! {
+        _ = ready => None,
+        _ = term.recv() => Some(libc::SIGTERM),
+        _ = interrupt.recv() => Some(libc::SIGINT),
+    }
 }
 
 async fn prepare_mounts(

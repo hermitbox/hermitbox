@@ -382,6 +382,9 @@ impl WorkloadSpec {
                     format!("a command holds 1 to {MAX_ENTRYPOINT_ARGS} arguments, without NUL"),
                 );
             }
+            if process.ready_port == Some(0) {
+                problems.add("processes", "a readyPort is a port from 1");
+            }
         }
         // A process's arguments are kept with the spec, labels included, so a secret's value never
         // rides in one: the process reads it from its environment. The name is said, never the value.
@@ -728,6 +731,10 @@ mod tests {
             {"name": "a", "command": ["y"]},
         ]);
         assert!(refused(twice, &policy()));
+        let ready =
+            |port: u16| serde_json::json!([{"name": "db", "command": ["x"], "readyPort": port}]);
+        assert!(!refused(ready(5432), &policy()));
+        assert!(refused(ready(0), &policy()));
         let many: Vec<_> = (0..=MAX_PROCESSES)
             .map(|i| serde_json::json!({"name": format!("p{i}"), "command": ["x"]}))
             .collect();

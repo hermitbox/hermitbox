@@ -4,10 +4,13 @@ from collections.abc import Mapping
 from typing import (
     Any,
     TypeVar,
+    Union,
     cast,
 )
 
 from attrs import define as _attrs_define
+
+from ..types import UNSET, Unset
 
 T = TypeVar("T", bound="MakeRequestProcessesItem")
 
@@ -18,15 +21,19 @@ class MakeRequestProcessesItem:
     Attributes:
         name (str):
         command (list[str]):
+        ready_port (Union[Unset, int]):
     """
 
     name: str
     command: list[str]
+    ready_port: Union[Unset, int] = UNSET
 
     def to_dict(self) -> dict[str, Any]:
         name = self.name
 
         command = self.command
+
+        ready_port = self.ready_port
 
         field_dict: dict[str, Any] = {}
 
@@ -36,6 +43,8 @@ class MakeRequestProcessesItem:
                 "command": command,
             }
         )
+        if ready_port is not UNSET:
+            field_dict["readyPort"] = ready_port
 
         return field_dict
 
@@ -46,9 +55,12 @@ class MakeRequestProcessesItem:
 
         command = cast(list[str], d.pop("command"))
 
+        ready_port = d.pop("readyPort", UNSET)
+
         make_request_processes_item = cls(
             name=name,
             command=command,
+            ready_port=ready_port,
         )
 
         return make_request_processes_item
