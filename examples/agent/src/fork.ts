@@ -9,7 +9,11 @@
  */
 import type { Made } from './agent.ts'
 import type { Env } from './env.ts'
+import { limits } from './limits.ts'
 import { POINT_TABLES, type PointTable } from './linux/points.ts'
+
+/** How often a fork asks an awake parent again whether it has slept. */
+const FORK_POLL_MS = 500
 
 export type Forked =
   | { ok: true; id: string; name: string }
@@ -27,7 +31,22 @@ export async function forkAgent(
   const target = env.LinuxAgent.get(env.LinuxAgent.idFromName(id))
   const point = `fork-${id.slice(0, 12)}`
   const name = `agent-${id.slice(0, 4)}`
-  const what = await source.forkFrom(point)
+  // A parent that has just woken from its snapshot asks for a moment (agent.ts).
+  let what = await source.forkFrom(point)
+  for (
+    let waited = 0;
+    'awake' in what && waited < limits.forkWaitMs;
+    waited += FORK_POLL_MS
+  ) {
+    await new Promise((resolve) => setTimeout(resolve, FORK_POLL_MS))
+    what = await source.forkFrom(point)
+  }
+  if ('awake' in what)
+    return {
+      ok: false,
+      status: 409,
+      error: `The agent's Linux has only just woken from its snapshot; fork it again in a few seconds.`,
+    }
   if ('error' in what) return { ok: false, status: 409, error: what.error }
   try {
     await target.becomeFork({ id, name, ...deadlines }, what)

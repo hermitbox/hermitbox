@@ -65,7 +65,7 @@ Hermitbox node.
 
 ## Limits
 
-Each agent's Linux has 64 MB of memory, 128 MB of disk, one CPU and no
+Each agent's Linux has 48 MB of memory, 128 MB of disk, one CPU and no
 network. An agent answers 20 messages, with at most 8 model calls each, and
 is deleted a day after its last use (opening it or sending it a message), and
 at its maximum age however often it is used, with everything it stored. A fork
@@ -85,12 +85,16 @@ is kept within 48 KB, oldest turns dropped first.
 What is rough:
 
 - The demo's agents are Durable Objects of one class, and Cloudflare may run
-  several in one isolate, sharing its 128 MB. Two awake 64 MB machines, or one
+  several in one isolate, sharing its 128 MB. Two awake machines, or one
   awake while another wakes, can go over it, and the isolate is reset: the
   agent's next call boots or restores its Linux again. So a Linux sleeps 5
   seconds after the agent's last tool call. Even so, in 6 of 8 measured runs
   of one agent forked three times, one fork's first wake got stuck, so the
-  demo has no page that runs forks for you.
+  demo has no page that runs forks for you. A fork of an awake agent sleeps
+  its Linux first, but not within 5 seconds of a wake from its snapshot: it
+  waits that out. With the guest at 48 MB, 12 of 14 forks made right after an
+  answer worked; the other 2 were refused after 20 s, naming why, when the
+  guest's sleep waited behind a command still running.
 
 - No JIT: Workers don't compile WebAssembly at run time, so guest programs
   run on unkernel's interpreter. A shell is quick; CPU-heavy programs are slow.
