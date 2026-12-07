@@ -126,3 +126,31 @@ test('the bridge closes a client that breaks the startup, and logs nothing for i
     logged.mockRestore()
   }
 })
+
+test('a client that resets its connection ends its own, not the bridge', async () => {
+  for (const before of [new Uint8Array(0), startup]) {
+    await new Promise<void>((resolve) => {
+      const socket = connect(bridge.port, '127.0.0.1', () => {
+        if (before.length) socket.write(before)
+        setTimeout(() => {
+          socket.resetAndDestroy()
+          resolve()
+        }, 50)
+      })
+      socket.on('error', () => undefined)
+    })
+  }
+  await Bun.sleep(100)
+  // The bridge still answers: a new client gets a password request.
+  const answered = await new Promise<number>((resolve) => {
+    const socket = connect(bridge.port, '127.0.0.1', () =>
+      socket.write(startup),
+    )
+    socket.on('data', (chunk) => {
+      resolve(chunk[0] as number)
+      socket.destroy()
+    })
+    socket.on('error', () => resolve(-1))
+  })
+  expect(answered).toBe('R'.charCodeAt(0))
+})

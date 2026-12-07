@@ -154,6 +154,9 @@ export function guarded(socket: Socket, options: PostgresConnectionOptions) {
     if (checked.pass.length) feed?.enqueue(checked.pass)
   }
   socket.on('data', received)
+  // A client that resets its connection ends it, not the listener: without a listener, the
+  // socket's error would be thrown and take every other client with it.
+  socket.on('error', () => socket.destroy())
   socket.once('close', () => {
     if (!released) feed?.close()
   })

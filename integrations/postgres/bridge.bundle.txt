@@ -1170,6 +1170,7 @@ function guarded(socket, options) {
       feed?.enqueue(checked.pass);
   };
   socket.on("data", received);
+  socket.on("error", () => socket.destroy());
   socket.once("close", () => {
     if (!released)
       feed?.close();
