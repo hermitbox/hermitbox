@@ -35,6 +35,10 @@ export const limits = {
 /** PGlite's starting memory: its module needs 16 MiB, Postgres a little more. */
 export const INITIAL_MEMORY = 32 * MIB
 
+/** How far a visitor's last use must move before it is written and their databases renewed: not
+ * on every statement. */
+export const RENEW_STEP_MS = 60 * SECOND
+
 /** Databases alive at once across every visitor, when the Worker's variable doesn't say: a
  * small, harmless default. */
 export const DEFAULT_LIVE_DATABASES = 20

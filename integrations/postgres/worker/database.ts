@@ -100,13 +100,7 @@ export type Policy = {
   rowsShown: number
   /** PGlite's starting memory: its module needs 16 MiB, Postgres a little more. */
   initialMemory: number
-  /** For a database made with an expiry: each statement moves it to this long after now, so it
-   * ends this long after its last use rather than at a fixed time. */
-  keptAfterUseMs?: number
 }
-
-/** How far an expiry must move before it is written again: not on every statement. */
-const RENEW_STEP_MS = 60_000
 
 /** Pages per fork call: 16 MiB, half of what one RPC message may carry. */
 const FORK_BATCH_PAGES = 2048
@@ -255,14 +249,9 @@ export abstract class PostgresDatabase extends DurableObject<object> {
       throw new Error('This database was deleted while it was being made.')
   }
 
-  /** A statement ran: an expiry kept after use moves to that long from now. */
-  #used() {
-    const kept = this.policy.keptAfterUseMs
-    const expires = this.#meta('expires')
-    if (kept === undefined || expires === undefined) return
-    const next = Date.now() + kept
-    if (next - expires >= RENEW_STEP_MS) this.#setMeta('expires', next)
-  }
+  /** A statement ran, from `run` or over the wire: a Worker whose databases end some time after
+   * their last use moves their expiry here (`keep`). Nothing, by default. */
+  protected async used(): Promise<void> {}
 
   async #schedule() {
     if (!this.#made()) return
@@ -334,7 +323,7 @@ export abstract class PostgresDatabase extends DurableObject<object> {
       const results = await (this.#pg as PGlite).exec(text, {
         rowMode: 'array',
       })
-      this.#used()
+      await this.used()
       await this.#schedule()
       return {
         ok: true,
@@ -537,7 +526,7 @@ export abstract class PostgresDatabase extends DurableObject<object> {
             new Statements(kept.prefix),
           ),
         )
-        this.#used()
+        await this.used()
         await this.#schedule()
       } catch (error) {
         const reason = error instanceof Error ? error.message : String(error)

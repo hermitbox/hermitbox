@@ -12,7 +12,12 @@
  */
 import { DurableObject } from 'cloudflare:workers'
 import { HOUR_MS } from '../../../control/src/durations.ts'
-import { LIVE_DATABASES_VAR, limits, liveDatabases } from './limits.ts'
+import {
+  LIVE_DATABASES_VAR,
+  limits,
+  liveDatabases,
+  RENEW_STEP_MS,
+} from './limits.ts'
 
 export type Admission = { ok: true } | { ok: false; reason: string }
 
@@ -30,8 +35,15 @@ async function digest(text: string): Promise<string> {
 const FULL =
   'Every database is taken right now. Try again later, when one has ended.'
 
-/** The one variable the gate reads (`env.ts` has the Worker's bindings). */
-type GateEnv = { [LIVE_DATABASES_VAR]?: string }
+/** What a database object answers the gate (`database.ts`), named here so the two don't import
+ * each other. */
+type Kept = { keep(expiresAt: number): Promise<void> }
+
+/** What the gate reads of the Worker's bindings (`env.ts` has them all). */
+type GateEnv = {
+  [LIVE_DATABASES_VAR]?: string
+  DATABASE: DurableObjectNamespace
+}
 
 export class Gate extends DurableObject<GateEnv> {
   readonly #live: number
@@ -111,8 +123,9 @@ export class Gate extends DurableObject<GateEnv> {
     return { ok: true }
   }
 
-  /** Records a use by the visitor and says when their databases now end, or undefined for a
-   * visitor not admitted or gone. */
+  /** Records a use by the visitor, from the console or over the wire, and says when their
+   * databases now end, or undefined for a visitor not admitted or gone. A use a step after the
+   * last one moves every database the visitor holds to that end, so none ends before the rest. */
   async use(visitor: string, now: number): Promise<number | undefined> {
     this.#forget(now)
     const sql = this.ctx.storage.sql
@@ -122,9 +135,23 @@ export class Gate extends DurableObject<GateEnv> {
         visitor,
       )
       .toArray()[0]
-    if (!row || Number(row.used) + limits.lifetimeMs <= now) return undefined
+    if (!row) return undefined
+    const used = Number(row.used)
+    if (used + limits.lifetimeMs <= now) return undefined
+    if (now - used < RENEW_STEP_MS) return used + limits.lifetimeMs
     sql.exec('UPDATE visitor SET used = ? WHERE id = ?', now, visitor)
-    return now + limits.lifetimeMs
+    const end = now + limits.lifetimeMs
+    const names = sql
+      .exec('SELECT name FROM db WHERE visitor = ?', visitor)
+      .toArray()
+      .map((name) => String(name.name))
+    await Promise.all(
+      names.map((name) => {
+        const id = this.env.DATABASE.idFromName(`${visitor}/${name}`)
+        return (this.env.DATABASE.get(id) as unknown as Kept).keep(end)
+      }),
+    )
+    return end
   }
 
   /** The visitor's databases, oldest first. */

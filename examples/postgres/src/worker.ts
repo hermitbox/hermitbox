@@ -76,6 +76,7 @@ async function start(request: Request, env: Env): Promise<Response> {
   if (!claimed.ok) return refuse(claimed.reason, 503)
   const expiresAt = now + limits.lifetimeMs
   await database(env, visitor, FIRST).create(expiresAt)
+  await database(env, visitor, FIRST).own(visitor)
   return json({ ok: true, visitor, databases: [FIRST], expiresAt })
 }
 
@@ -109,13 +110,9 @@ async function act(
   if (expiresAt === undefined)
     return refuse('Your databases have ended. Reload for new ones.', 410)
   const held = await gate(env).databases(visitor, now)
-  if (path === '/api/databases') {
-    // Coming back is a use: every database the visitor holds now ends a lifetime from now.
-    await Promise.all(
-      held.map((name) => database(env, visitor, name).keep(expiresAt)),
-    )
+  // Every call is a use: the gate moved every database the visitor holds to `expiresAt`.
+  if (path === '/api/databases')
     return json({ ok: true, databases: held, expiresAt })
-  }
   if (path === '/api/conninfo') {
     const body = (await request.json().catch(() => ({}))) as Body
     const db =
@@ -157,6 +154,7 @@ async function act(
         database(env, visitor, body.to),
         expiresAt,
       )
+      await database(env, visitor, body.to).own(visitor)
       return json({ ok: true, ...copied })
     } catch (error) {
       // What a failed fork copied goes before its name can be taken again.
