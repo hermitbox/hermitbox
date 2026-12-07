@@ -11,7 +11,8 @@
  * It is not for building: `git.ts` builds and tells it what it made.
  */
 import { DurableObject } from 'cloudflare:workers'
-import { Hermitbox } from 'hermitbox'
+import { Hermitbox, HermitboxError } from 'hermitbox'
+import { StatusCodes } from 'http-status-codes'
 import { MINUTE_MS, SECOND_MS } from '../../../control/src/durations.ts'
 import type { Limits } from './limits.ts'
 import { type Update, ZERO_ID } from './pkt.ts'
@@ -381,15 +382,26 @@ export class Remote extends DurableObject<RemoteEnv> {
         state.copyIdleS ?? 0,
         Date.now(),
       )
+      const done: string[] = []
       for (const visitor of stop) {
         const copy = state.copies?.[visitor]
-        if (copy)
-          await hb
-            .sandbox(copy.sandbox, { wake: false })
-            .then((box) => box.stop())
-            .catch(() => undefined)
+        if (!copy) continue
+        const ok = await hb
+          .sandbox(copy.sandbox, { wake: false })
+          .then((box) => box.stop())
+          .then(
+            () => true,
+            // A copy that is already gone needs no stop.
+            (error) =>
+              error instanceof HermitboxError &&
+              error.status === StatusCodes.NOT_FOUND,
+          )
+        if (ok) done.push(visitor)
       }
-      await this.stopped(stop)
+      await this.stopped(done)
+      // A stop Hermitbox refused is tried again in a minute.
+      if (done.length < stop.length)
+        await this.ctx.storage.setAlarm(Date.now() + MINUTE_MS)
       return
     }
     for (const sandbox of [

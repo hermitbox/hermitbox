@@ -372,8 +372,8 @@ export async function snapshotOf(hb: Hermitbox, sandbox: string) {
 }
 
 /** A visitor's own copy of a version: a fork of its snapshot (or of a
- * moment's), the same app on the same port. It has no idle sleep, which
- * would keep its memory: the remote's alarm stops it instead. Made stopped,
+ * moment's), the same app on the same port. Its idle sleep would keep its
+ * memory, so the remote's alarm stops it first. Made stopped,
  * it waits in the pool and costs only its files. */
 export async function copyFrom(
   hb: Hermitbox,
@@ -390,6 +390,9 @@ export async function copyFrom(
     ...running(build, run, allowedHosts),
     labels: { ...COPY_LABEL, [REMOTE_LABEL]: remote },
     units: limits.copyUnits,
+    // A fork keeps its source's idle sleep unless given another, and none
+    // can be cleared: a day's, which the alarm's stop always comes before.
+    idle: limits.keepS,
     ttl: limits.keepS,
     start,
   })
