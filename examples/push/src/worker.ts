@@ -9,13 +9,12 @@
  * It is not for building previews (`preview.ts`) or for the limits' counts
  * (`gate.ts`, `remote.ts`).
  */
-import { HermitboxError } from 'hermitbox'
 import { StatusCodes } from 'http-status-codes'
-import { MINUTE_MS, SECOND_MS } from '../../../control/src/durations.ts'
 import type { Env } from './env.ts'
 import { advertise, type Push, receive, upload } from './git.ts'
 import { readLimits } from './limits.ts'
 import { readPreviewHost, readRemotePath, suggestName } from './names.ts'
+import { forward } from './proxy.ts'
 import { client } from './remote.ts'
 import { isCheckKey, verifyTurnstile } from './turnstile.ts'
 
@@ -58,53 +57,6 @@ function remoteHint(remote: string) {
   )
 }
 
-/** Hop-by-hop and Cloudflare's own headers stay here; the rest go on. */
-const DROPPED = [
-  'host',
-  'cf-connecting-ip',
-  'cf-ipcountry',
-  'cf-ray',
-  'cf-visitor',
-  'x-forwarded-proto',
-  'x-real-ip',
-]
-
-/**
- * Cloudflare's own answers for an origin that reset the connection, refused
- * it or never answered: 520 to 524 in Cloudflare's "Cloudflare 5xx errors"
- * (developers.cloudflare.com/support/troubleshooting/http-status-codes/).
- * A Worker's fetch passes them on when the host's edge resets a request to a
- * preview that is still waking.
- */
-const CLOUDFLARE_ORIGIN_ERRORS = [520, 521, 522, 523, 524]
-
-/** The answers a waking preview gives until its app listens again. */
-const WAKING = new Set<number>([
-  StatusCodes.BAD_GATEWAY,
-  StatusCodes.SERVICE_UNAVAILABLE,
-  StatusCodes.GATEWAY_TIMEOUT,
-  ...CLOUDFLARE_ORIGIN_ERRORS,
-])
-/** How long a request waits for a waking preview, and how often it asks. */
-const WAKE_MS = MINUTE_MS
-const WAKE_POLL_MS = SECOND_MS / 2
-
-/**
- * Whether Hermitbox says a version's sandbox no longer exists. At the edge a
- * deleted sandbox and a waking one answer alike (503), so a request asks
- * once before it waits.
- */
-async function gone(env: Env, version: { sandbox: string }) {
-  try {
-    await client(env).sandbox(version.sandbox, { wake: false })
-    return false
-  } catch (error) {
-    return (
-      error instanceof HermitboxError && error.status === StatusCodes.NOT_FOUND
-    )
-  }
-}
-
 async function preview(
   request: Request,
   env: Env,
@@ -124,40 +76,14 @@ async function preview(
         .then((box) => box.setTtl(extendS))
         .catch(() => undefined),
     )
-  const url = new URL(request.url)
-  const upstream = new URL(url.pathname + url.search, version.origin)
-  const headers = new Headers(request.headers)
-  for (const name of DROPPED) headers.delete(name)
-  const send = () =>
-    fetch(upstream, {
-      method: request.method,
-      headers,
-      body: request.body,
-      redirect: 'manual',
-    })
-  let answer = await send()
-  // A preview that was asleep wakes on this request, and its app takes a
-  // few seconds to listen again: a request that can be sent twice waits for
-  // it here, so the visitor sees the page and never the gap.
-  const repeatable =
-    (request.method === 'GET' || request.method === 'HEAD') &&
-    !request.headers.get('upgrade')
-  // Whether the sandbox is gone is asked beside the first wait, so a wake
-  // isn't held up by the question.
-  let deleted = false
-  if (repeatable && WAKING.has(answer.status))
-    ctx.waitUntil(
-      gone(env, version).then((isGone) => {
-        deleted = isGone
-      }),
-    )
-  const until = Date.now() + WAKE_MS
-  while (repeatable && WAKING.has(answer.status) && Date.now() < until) {
-    await answer.body?.cancel()
-    await scheduler.wait(WAKE_POLL_MS)
-    if (deleted) return missing(env, request, base)
-    answer = await send()
-  }
+  const answer = await forward(
+    request,
+    env,
+    ctx,
+    version.origin,
+    version.sandbox,
+  )
+  if (!answer) return missing(env, request, base)
   // A WebSocket (a dev server's reload channel) is handed over as it is.
   if (answer.webSocket) return answer
   const reply = new Response(answer.body, answer)
