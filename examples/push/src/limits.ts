@@ -137,7 +137,7 @@ export function taken(
     listed.size +
     [...holds.values()].filter(
       (hold) =>
-        hold.sandbox !== freed && (!hold.sandbox || !listed.has(hold.sandbox)),
+        !hold.sandbox || (hold.sandbox !== freed && !listed.has(hold.sandbox)),
     ).length
   )
 }
