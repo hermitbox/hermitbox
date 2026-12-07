@@ -8,8 +8,17 @@ own Cloudflare account, is the showcase
 [Get a preview from git push](https://docs.hermitbox.dev/showcases/get-a-preview-from-git-push/).
 
 Push a repository to `https://push.hermitbox.dev/<name>` and the push prints a link to the app
-running in a Hermitbox sandbox. The next push forks the last preview and gets its own link. A
-preview sleeps when nobody visits and wakes on the next request.
+running in a Hermitbox sandbox. The next push forks the last preview and gets its own link.
+
+Everyone who opens a link gets their own running copy of the app, with its data as the push left
+it. What they change stays theirs. A copy stops after a few minutes without a request, starts again
+on the next one, and is deleted a day after its owner's last visit. "Pass on this moment" saves a
+copy as it is into a new link, and everyone who opens that link gets their own copy of that moment.
+When every copy allowed is running, a visitor gets the shared preview and a sentence saying why.
+
+Every copy starts from the same snapshot, so a secret the app made on its first start, such as a
+session key, is the same in every copy. An app that should keep visitors apart makes its keys when
+each copy starts, or per request.
 
 ```
 git push ──▶ Worker ──▶ Artifacts (the repository)
@@ -18,7 +27,8 @@ git push ──▶ Worker ──▶ Artifacts (the repository)
                 ├── Gate, one Durable Object: pushes per address an hour, and a month in all
                 └── Hermitbox host: a container sandbox per version, forked from the last
 
-<name>-v<n>.push.hermitbox.dev ──▶ the same Worker ──▶ that version's sandbox at the host's edge
+<name>-v<n>.push.hermitbox.dev ──▶ the same Worker ──▶ the visitor's own copy at the host's edge
+                                                     (or that version's shared sandbox)
 ```
 
 - **The push** (`src/git.ts`). The Worker reads the ref updates at the head of the receive-pack
@@ -34,9 +44,17 @@ git push ──▶ Worker ──▶ Artifacts (the repository)
   holds this push's commit, then runs `/data/.push/start.sh`. A later push snapshots the last
   preview and forks it with the new commit in its environment, so `node_modules` and `.venv` come
   with it. Sandboxes reach package registries only.
-- **The address** (`src/worker.ts`). A preview host sends each request to its version's sandbox. A
+- **The address** (`src/worker.ts`, `src/proxy.ts`). A preview host sends each request to the
+  visitor's copy or its version's sandbox. A
   sleeping sandbox wakes on that request, and the Worker holds a GET for up to a minute while the
   app starts listening again. A visit moves the remote's end to a day later.
+- **The copies** (`src/copies.ts`, `src/visitor.ts`). After a push the Worker snapshots the new
+  preview and forks a few copies of it, stopped, ahead of visitors. A browser opening a page without
+  a copy gets one of those, started, or a fresh fork, and a cookie on that preview host alone. Its
+  pages carry a bar with two buttons, which post to `/.hermitbox/moment` and
+  `/.hermitbox/start-over`; the Worker answers those paths itself. A moment's link,
+  `/.hermitbox/moment/<id>`, forks that moment's snapshot for each visitor. The remote's alarm stops
+  a copy nobody used for the idle time, which frees its memory and keeps its files.
 - **The end** (`src/remote.ts`). A remote's alarm deletes its sandboxes, then its repository, then
   itself, a day after its last push or visit and a week after its first push at most.
 

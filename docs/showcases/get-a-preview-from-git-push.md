@@ -37,6 +37,28 @@ remote: preview  https://quiet-otter-4821-v2.push.hermitbox.dev   ready in 17.8 
 remote: newest   https://quiet-otter-4821.push.hermitbox.dev
 ```
 
+## Everyone gets their own copy
+
+Open a preview link and the app you see is yours alone: a copy of that version, with its data as
+the push left it (anything the app keeps on disk, such as a SQLite file or uploads). Add rows, delete
+everything; the next person who opens the link gets a clean copy, not yours. A bar at the bottom of
+each page says so, with two buttons:
+
+- **Pass on this moment** saves your copy as it is now into a new link. Everyone who opens that link
+  gets their own copy of your moment, and what they do to it stays theirs.
+- **Start over** throws your copy away; the next page is a fresh one.
+
+A copy stops after five minutes without a request, which frees its memory and keeps its files, and
+starts again on your next visit. It is deleted a day after your last one. The remote keeps a few
+copies forked and stopped ahead of visitors, so a new visitor waits for a start, not a fork. When
+every copy the host allows is running, a visitor gets the version's shared preview and a sentence
+saying so.
+
+Every copy starts from one snapshot, so a secret the app made on its first start (a session key, a
+random seed in a file) is the same in every copy. An app that must keep visitors apart makes its
+keys when each copy starts. A Postgres or Redis the app expects isn't started for it; SQLite and
+files carry over.
+
 ## What runs where
 
 | Part | Where |
@@ -45,7 +67,8 @@ remote: newest   https://quiet-otter-4821.push.hermitbox.dev
 | Each remote | A Durable Object: whether a person confirmed it, its versions, one push at a time, and when it ends. |
 | The limits | One more Durable Object, counting pushes per address an hour and in all a month. |
 | The app | A container sandbox on your Hermitbox host, from the image Hermitbox picks for the stack, with only package registries for egress. |
-| A preview address | The same Worker, on a wildcard hostname. It sends each request to that version's sandbox at the host's edge, which wakes a sleeping one. |
+| A preview address | The same Worker, on a wildcard hostname. It sends each request to the visitor's own copy, or to that version's shared sandbox, at the host's edge, starting a stopped copy or waking a sleeping preview. |
+| Each visitor's copy | A container sandbox forked from the version's snapshot, labelled `push.demo=copy`, found by a cookie on that preview host alone. |
 
 The Worker holds the Hermitbox key and reads the commit through Artifacts' Workers binding. A visitor
 sees the app and nothing of either.
@@ -114,6 +137,11 @@ Each limit is a Worker variable or secret, and the default in `src/limits.ts` ho
 | `PUSH_KEEP_S` | 86400 | Seconds a remote lasts after its last push or visit, a day at most |
 | `PUSH_CONFIRM_S` | 180 | Seconds a first push waits for its person to open the link |
 | `PUSH_MAX_AGE_S` | 604800 | Seconds a remote lasts from its first push, a week at most |
+| `PUSH_COPIES` | 2 | Visitors' copies running at once, every remote together |
+| `PUSH_COPY_POOL` | 1 | Copies of a remote's newest version kept forked and stopped ahead of visitors |
+| `PUSH_COPIES_PER_ADDRESS` | 5 | Copies one address may make in an hour |
+| `PUSH_COPY_UNITS` | 1 | Each copy's size, in sandbox units |
+| `PUSH_COPY_IDLE_S` | 300 | Seconds without a request before a copy stops |
 
 A preview is made from at most 1000 files and folders. Pushes that make no branch, such as a tag or
 a delete, are refused, and the remote serves no fetches.

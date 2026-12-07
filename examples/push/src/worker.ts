@@ -9,18 +9,28 @@
  * It is not for building previews (`preview.ts`) or for the limits' counts
  * (`gate.ts`, `remote.ts`).
  */
-import { HermitboxError } from 'hermitbox'
 import { StatusCodes } from 'http-status-codes'
-import { MINUTE_MS, SECOND_MS } from '../../../control/src/durations.ts'
+import { visitCopy } from './copies.ts'
 import type { Env } from './env.ts'
 import { advertise, type Push, receive, upload } from './git.ts'
 import { readLimits } from './limits.ts'
-import { readPreviewHost, readRemotePath, suggestName } from './names.ts'
+import {
+  previewUrl,
+  readPreviewHost,
+  readRemotePath,
+  suggestName,
+} from './names.ts'
+import { allowedHosts, COPY_LABEL } from './preview.ts'
+import { forward } from './proxy.ts'
 import { client } from './remote.ts'
 import { isCheckKey, verifyTurnstile } from './turnstile.ts'
 
 export { Gate } from './gate.ts'
 export { Remote } from './remote.ts'
+
+/** The most running copies `/api/copies` reads the memory of. */
+const METERED = 20
+const MB = 1024 * 1024
 
 /** The header our own checks carry the check key in. */
 const CHECK_HEADER = 'x-push-check'
@@ -58,54 +68,8 @@ function remoteHint(remote: string) {
   )
 }
 
-/** Hop-by-hop and Cloudflare's own headers stay here; the rest go on. */
-const DROPPED = [
-  'host',
-  'cf-connecting-ip',
-  'cf-ipcountry',
-  'cf-ray',
-  'cf-visitor',
-  'x-forwarded-proto',
-  'x-real-ip',
-]
-
-/**
- * Cloudflare's own answers for an origin that reset the connection, refused
- * it or never answered: 520 to 524 in Cloudflare's "Cloudflare 5xx errors"
- * (developers.cloudflare.com/support/troubleshooting/http-status-codes/).
- * A Worker's fetch passes them on when the host's edge resets a request to a
- * preview that is still waking.
- */
-const CLOUDFLARE_ORIGIN_ERRORS = [520, 521, 522, 523, 524]
-
-/** The answers a waking preview gives until its app listens again. */
-const WAKING = new Set<number>([
-  StatusCodes.BAD_GATEWAY,
-  StatusCodes.SERVICE_UNAVAILABLE,
-  StatusCodes.GATEWAY_TIMEOUT,
-  ...CLOUDFLARE_ORIGIN_ERRORS,
-])
-/** How long a request waits for a waking preview, and how often it asks. */
-const WAKE_MS = MINUTE_MS
-const WAKE_POLL_MS = SECOND_MS / 2
-
-/**
- * Whether Hermitbox says a version's sandbox no longer exists. At the edge a
- * deleted sandbox and a waking one answer alike (503), so a request asks
- * once before it waits.
- */
-async function gone(env: Env, version: { sandbox: string }) {
-  try {
-    await client(env).sandbox(version.sandbox, { wake: false })
-    return false
-  } catch (error) {
-    return (
-      error instanceof HermitboxError && error.status === StatusCodes.NOT_FOUND
-    )
-  }
-}
-
-async function preview(
+/** The shared preview of a version: every visitor sees the same sandbox. */
+async function sharedPreview(
   request: Request,
   env: Env,
   ctx: ExecutionContext,
@@ -124,45 +88,79 @@ async function preview(
         .then((box) => box.setTtl(extendS))
         .catch(() => undefined),
     )
-  const url = new URL(request.url)
-  const upstream = new URL(url.pathname + url.search, version.origin)
-  const headers = new Headers(request.headers)
-  for (const name of DROPPED) headers.delete(name)
-  const send = () =>
-    fetch(upstream, {
-      method: request.method,
-      headers,
-      body: request.body,
-      redirect: 'manual',
-    })
-  let answer = await send()
-  // A preview that was asleep wakes on this request, and its app takes a
-  // few seconds to listen again: a request that can be sent twice waits for
-  // it here, so the visitor sees the page and never the gap.
-  const repeatable =
-    (request.method === 'GET' || request.method === 'HEAD') &&
-    !request.headers.get('upgrade')
-  // Whether the sandbox is gone is asked beside the first wait, so a wake
-  // isn't held up by the question.
-  let deleted = false
-  if (repeatable && WAKING.has(answer.status))
-    ctx.waitUntil(
-      gone(env, version).then((isGone) => {
-        deleted = isGone
-      }),
-    )
-  const until = Date.now() + WAKE_MS
-  while (repeatable && WAKING.has(answer.status) && Date.now() < until) {
-    await answer.body?.cancel()
-    await scheduler.wait(WAKE_POLL_MS)
-    if (deleted) return missing(env, request, base)
-    answer = await send()
-  }
+  const answer = await forward(
+    request,
+    env,
+    ctx,
+    version.origin,
+    version.sandbox,
+  )
+  if (!answer) return missing(env, request, base)
   // A WebSocket (a dev server's reload channel) is handed over as it is.
   if (answer.webSocket) return answer
   const reply = new Response(answer.body, answer)
   reply.headers.set('x-hermitbox-preview', `${target.name} v${version.n}`)
   return reply
+}
+
+/** A preview host: the visitor's own copy where they have or can get one
+ * (`copies.ts`), the shared preview otherwise. */
+async function preview(
+  request: Request,
+  env: Env,
+  ctx: ExecutionContext,
+  base: string,
+  target: { name: string; version: number },
+  address: string,
+) {
+  const url = new URL(request.url)
+  return visitCopy(
+    {
+      request,
+      env,
+      ctx,
+      limits: readLimits(env),
+      name: target.name,
+      wanted: target.version,
+      allowed: allowedHosts(env),
+      newest: previewUrl(url.protocol, base, target.name),
+      address,
+      checked: await isCheckKey(
+        env.PUSH_CHECK_KEY,
+        request.headers.get(CHECK_HEADER),
+      ),
+    },
+    // A fallback from the Worker's own paths goes to the app's page.
+    (path) =>
+      sharedPreview(
+        path ? new Request(new URL(path, request.url), request) : request,
+        env,
+        ctx,
+        base,
+        target,
+      ),
+  )
+}
+
+/** How many visitors' copies there are, and the memory each running one
+ * uses, read from Hermitbox: what the demo's numbers are measured from. */
+async function copiesNow(env: Env) {
+  const hb = client(env)
+  const copies = await hb.sandboxes({ labels: COPY_LABEL })
+  const live = copies.filter((each) => each.state === 'running')
+  const memoryMb = await Promise.all(
+    live.slice(0, METERED).map(async (each) => {
+      const sample = await each.metrics().catch(() => undefined)
+      const bytes = sample?.metrics?.memoryWorkingSetBytes
+      return typeof bytes === 'number' ? Math.round(bytes / MB) : null
+    }),
+  )
+  return json({
+    running: live.length,
+    made: copies.length,
+    cap: readLimits(env).copies,
+    memoryMb,
+  })
 }
 
 async function confirm(request: Request, env: Env, address: string) {
@@ -201,11 +199,12 @@ export default {
     const base = env.PUSH_HOST ?? url.host
     const address = request.headers.get('cf-connecting-ip') ?? 'local'
     const target = readPreviewHost(url.host, base)
-    if (target) return preview(request, env, ctx, base, target)
+    if (target) return preview(request, env, ctx, base, target, address)
     if (url.host !== base)
       return new Response(null, { status: StatusCodes.NOT_FOUND })
 
     if (url.pathname === '/api/name') return json({ name: suggestName() })
+    if (url.pathname === '/api/copies') return copiesNow(env)
     if (url.pathname === '/api/config')
       return json({ siteKey: env.TURNSTILE_SITE_KEY })
     if (url.pathname === '/api/confirm' && request.method === 'POST')

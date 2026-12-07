@@ -1,0 +1,137 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+/** The pure parts of a visitor's own copy: the cookie, which requests make
+ * a copy, the choice between pool, fork and shared preview, the idle stop
+ * and the bar. */
+import { expect, test } from 'bun:test'
+import { MINUTE_MS, MINUTE_S } from '../../../control/src/durations.ts'
+import {
+  barHtml,
+  barText,
+  type Copy,
+  choose,
+  isNavigation,
+  momentPage,
+  newVisitor,
+  quiet,
+  readVisitor,
+  serves,
+  visitorCookie,
+} from '../src/visitor.ts'
+
+const copy = (over: Partial<Copy> = {}): Copy => ({
+  sandbox: 'sb_1',
+  origin: 'https://a.example',
+  n: 2,
+  commit: 'c0ffee',
+  run: { port: 3000, environment: {} },
+  at: 0,
+  running: true,
+  extendedAt: 0,
+  ...over,
+})
+
+test('a visitor is read back from the cookie it was given', () => {
+  const visitor = newVisitor()
+  const cookie = visitorCookie(visitor, 60).split(';')[0]
+  const request = new Request('https://x.example/', {
+    headers: { cookie: `other=1; ${cookie}` },
+  })
+  expect(readVisitor(request)).toBe(visitor)
+})
+
+test('a cookie that is not one of ours names no visitor', () => {
+  const request = new Request('https://x.example/', {
+    headers: { cookie: 'hermitbox-copy=../../etc' },
+  })
+  expect(readVisitor(request)).toBeUndefined()
+})
+
+test('the cookie stays on its host and out of scripts', () => {
+  const cookie = visitorCookie(newVisitor(), 86400)
+  expect(cookie).toContain('HttpOnly')
+  expect(cookie).toContain('Secure')
+  expect(cookie).not.toContain('Domain=')
+})
+
+test('only a page opened in a browser makes a copy', () => {
+  const page = new Request('https://x.example/', {
+    headers: { 'sec-fetch-mode': 'navigate' },
+  })
+  const image = new Request('https://x.example/a.png', {
+    headers: { 'sec-fetch-mode': 'no-cors', accept: 'text/html' },
+  })
+  const curl = new Request('https://x.example/', {
+    headers: { accept: 'text/html' },
+  })
+  const post = new Request('https://x.example/', {
+    method: 'POST',
+    headers: { 'sec-fetch-mode': 'navigate' },
+  })
+  expect(isNavigation(page)).toBe(true)
+  expect(isNavigation(image)).toBe(false)
+  expect(isNavigation(curl)).toBe(true)
+  expect(isNavigation(post)).toBe(false)
+})
+
+test('the newest link keeps any copy; a version link wants its own', () => {
+  expect(serves(copy({ n: 2 }), 0)).toBe(true)
+  expect(serves(copy({ n: 2 }), 2)).toBe(true)
+  expect(serves(copy({ n: 2 }), 3)).toBe(false)
+  expect(serves(copy({ n: 2, moment: 'm' }), 2)).toBe(false)
+  expect(serves(undefined, 0)).toBe(false)
+})
+
+test('a visitor gets a pooled copy, a fork, or the shared preview', () => {
+  const base = { pool: [], n: 3, copyable: true }
+  const pooled = { sandbox: 'sb_p', origin: 'https://p.example', n: 3 }
+  expect(choose({ ...base, place: 'ok' }).kind).toBe('fork')
+  expect(
+    choose({ ...base, place: 'ok', pool: [{ ...pooled, n: 2 }, pooled] }),
+  ).toEqual({ kind: 'pool', pooled })
+  expect(choose({ ...base, place: 'full' })).toEqual({
+    kind: 'shared',
+    reason: 'full',
+  })
+  expect(choose({ ...base, place: 'address' })).toEqual({
+    kind: 'shared',
+    reason: 'address',
+  })
+  expect(choose({ ...base, place: 'ok', copyable: false })).toEqual({
+    kind: 'shared',
+    reason: 'none',
+  })
+})
+
+test('copies quiet for the idle time stop; the alarm waits for the next', () => {
+  const now = 10 * MINUTE_MS
+  const { stop, next } = quiet(
+    {
+      old: copy({ at: now - 6 * MINUTE_MS }),
+      fresh: copy({ at: now - MINUTE_MS }),
+      stopped: copy({ at: 0, running: false }),
+    },
+    5 * MINUTE_S,
+    now,
+  )
+  expect(stop).toEqual(['old'])
+  expect(next).toBe(now + 4 * MINUTE_MS)
+})
+
+test('the bar says whose copy it is and why a preview is shared', () => {
+  expect(
+    barText({ kind: 'own', others: 41, hours: 24, moment: false }),
+  ).toContain('41 other people have their own')
+  expect(barText({ kind: 'shared', reason: 'full', cap: 8 })).toContain(
+    'All 8 private copies are in use',
+  )
+  const html = barHtml({ kind: 'own', others: 0, hours: 24, moment: true })
+  expect(html).toContain('action="/.hermitbox/moment"')
+  expect(html).toContain('action="/.hermitbox/start-over"')
+  expect(barHtml({ kind: 'shared', reason: 'none', cap: 2 })).not.toContain(
+    '<form',
+  )
+})
+
+test('a moment page escapes its link', () => {
+  expect(momentPage('https://x.example/"><script>')).not.toContain('<script>')
+})

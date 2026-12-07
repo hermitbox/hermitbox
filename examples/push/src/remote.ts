@@ -4,15 +4,20 @@
  * versions (each a preview sandbox and its public address), one push at a
  * time, and when it all ends. Every push and every visit moves that end to
  * a day later, never past the remote's maximum age; its alarm then deletes
- * the sandboxes, the Artifacts repository and itself.
+ * the sandboxes, the Artifacts repository and itself. It also keeps each
+ * visitor's own copy, the copies made ahead of visitors, and the moments
+ * visitors passed on; the same alarm stops copies nobody is using.
  *
  * It is not for building: `git.ts` builds and tells it what it made.
  */
 import { DurableObject } from 'cloudflare:workers'
-import { Hermitbox } from 'hermitbox'
+import { Hermitbox, HermitboxError } from 'hermitbox'
+import { StatusCodes } from 'http-status-codes'
 import { MINUTE_MS, SECOND_MS } from '../../../control/src/durations.ts'
 import type { Limits } from './limits.ts'
 import { type Update, ZERO_ID } from './pkt.ts'
+import type { Run } from './preview.ts'
+import { type Copy, type Moment, type Pooled, quiet } from './visitor.ts'
 
 export type Version = {
   n: number
@@ -24,6 +29,9 @@ export type Version = {
   /** From the push arriving to the preview answering. */
   ms: number
   at: number
+  /** The snapshot visitors' copies are forked from, and how they run. */
+  snapshot?: string
+  run?: Run
 }
 
 export type State = {
@@ -41,12 +49,35 @@ export type State = {
   extendedAt?: number
   /** The refs Artifacts holds for this remote, as pushes left them. */
   refs?: Record<string, string>
+  /** Each visitor's own copy, by the visitor's cookie. */
+  copies?: Record<string, Copy>
+  /** Copies made and stopped ahead of visitors. */
+  pool?: Pooled[]
+  moments?: Record<string, Moment>
+  /** Sandboxes nobody visits any more that a moment still needs. */
+  kept?: string[]
+  /** Seconds a copy runs without a request before the alarm stops it. */
+  copyIdleS?: number
 }
+
+/** The answer to a visitor without a copy that asks for one: the pooled
+ * copy to start, or that it should fork one; `wait` while another request
+ * of the same visitor is already making it. */
+export type Claim =
+  | { kind: 'have'; copy: Copy }
+  | { kind: 'make'; pooled?: Pooled }
+  | { kind: 'wait' }
 
 /** A push that hasn't finished after this is taken as lost. */
 const STALE_BUILD_MS = 20 * MINUTE_MS
 /** How often visits give a preview more time. */
 const EXTEND_EVERY_MS = 10 * MINUTE_MS
+/** How often a visit to a copy is written down; the idle stop is minutes. */
+const TOUCH_EVERY_MS = 30 * SECOND_MS
+/** How long a visitor's copy is taken as being made by another request. */
+const MAKING_MS = MINUTE_MS
+/** The moments a remote keeps; past it the oldest is dropped. */
+const MOMENTS = 20
 
 /** What a remote uses of the Worker's environment; `env.ts`'s `Env` holds it
  * and the rest. */
@@ -80,9 +111,18 @@ export class Remote extends DurableObject<RemoteEnv> {
   async #read() {
     return this.ctx.storage.get<State>('state')
   }
+  /** Copies being made, by visitor, in memory: a second request while one
+   * is making waits for it instead of making another. */
+  #making = new Map<string, number>()
   async #write(state: State) {
     await this.ctx.storage.put('state', state)
-    await this.ctx.storage.setAlarm(state.expiresAt)
+    const now = Date.now()
+    const { stop, next } = quiet(state.copies ?? {}, state.copyIdleS ?? 0, now)
+    // A copy already past its idle time is stopped now, whatever else this
+    // write was for.
+    await this.ctx.storage.setAlarm(
+      stop.length ? now : Math.min(state.expiresAt, next ?? Infinity),
+    )
     return state
   }
   /** The latest a remote may end, from `now`: a day after this use, never
@@ -181,7 +221,7 @@ export class Remote extends DurableObject<RemoteEnv> {
 
   /** A visit to version `n` (0 for the newest): which version it is, and
    * whether its sandbox should be given more time now. */
-  async visit(n: number, limits: Limits, now = Date.now()) {
+  async visit(n: number, limits: Limits, visitor?: string, now = Date.now()) {
     const state = await this.#read()
     if (!state) return
     const version = n
@@ -189,27 +229,193 @@ export class Remote extends DurableObject<RemoteEnv> {
       : state.versions.at(-1)
     if (!version) return { state }
     const extend = !state.extendedAt || state.extendedAt < now - EXTEND_EVERY_MS
+    let changed = extend
     if (extend) {
       state.extendedAt = now
       state.expiresAt = this.#until(state, limits, now)
-      await this.#write(state)
     }
+    const copy = visitor ? state.copies?.[visitor] : undefined
+    let copyExtendS = 0
+    if (copy && copy.at < now - TOUCH_EVERY_MS) {
+      copy.at = now
+      changed = true
+    }
+    if (copy && copy.extendedAt < now - EXTEND_EVERY_MS) {
+      copy.extendedAt = now
+      copyExtendS = limits.keepS
+      changed = true
+    }
+    if (changed) await this.#write(state)
     return {
       state,
       version,
+      copy,
+      copyExtendS,
       extendS: extend ? Math.floor((state.expiresAt - now) / SECOND_MS) : 0,
     }
   }
 
-  /** The remote's end: its sandboxes, its repository, then itself. */
+  /** A visitor's copy, or what to do to give them one: a pooled copy of
+   * version `n` (taken from the pool here), a fork, or a wait while
+   * another of their requests makes it. With `replace`, a visitor who has
+   * a copy is given what to make too, and the caller swaps it in. */
+  async claim(
+    visitor: string,
+    n: number,
+    replace = false,
+    now = Date.now(),
+  ): Promise<Claim> {
+    const state = await this.#read()
+    const copy = state?.copies?.[visitor]
+    if (copy && !replace) return { kind: 'have', copy }
+    const making = this.#making.get(visitor)
+    if (making && making > now - MAKING_MS) return { kind: 'wait' }
+    this.#making.set(visitor, now)
+    if (!state) return { kind: 'make' }
+    const at = (state.pool ?? []).findIndex((each) => each.n === n)
+    if (at < 0) return { kind: 'make' }
+    const [pooled] = (state.pool ?? []).splice(at, 1)
+    await this.#write(state)
+    return { kind: 'make', pooled }
+  }
+
+  /** Records the copy made for a visitor, or that making it failed. */
+  async made(visitor: string, copy: Copy | undefined, limits: Limits) {
+    this.#making.delete(visitor)
+    const state = await this.#read()
+    if (!state || !copy) return
+    state.copies = { ...state.copies, [visitor]: copy }
+    state.copyIdleS = limits.copyIdleS
+    await this.#write(state)
+  }
+
+  /** Marks a stopped copy running again, as the Worker starts it. */
+  async started(visitor: string, now = Date.now()) {
+    const state = await this.#read()
+    const copy = state?.copies?.[visitor]
+    if (!state || !copy) return
+    copy.running = true
+    copy.at = now
+    await this.#write(state)
+  }
+
+  /** Forgets a visitor's copy and gives back the sandbox to delete, or
+   * nothing when a moment still needs it (it is stopped and kept). */
+  async drop(visitor: string) {
+    const state = await this.#read()
+    const copy = state?.copies?.[visitor]
+    if (!state || !copy) return {}
+    delete state.copies?.[visitor]
+    const needed = Object.values(state.moments ?? {}).some(
+      (moment) => moment.sandbox === copy.sandbox,
+    )
+    if (needed) state.kept = [...(state.kept ?? []), copy.sandbox]
+    await this.#write(state)
+    return needed ? { stop: copy.sandbox } : { remove: copy.sandbox }
+  }
+
+  /** Records the snapshot a version's copies are made from, and gives
+   * back the pooled copies of older versions, for the caller to delete. */
+  async copyable(n: number, snapshot: string, run: Run) {
+    const state = await this.#read()
+    const version = state?.versions.find((each) => each.n === n)
+    if (!state || !version) return []
+    version.snapshot = snapshot
+    version.run = run
+    const stale = (state.pool ?? []).filter((each) => each.n !== n)
+    state.pool = (state.pool ?? []).filter((each) => each.n === n)
+    await this.#write(state)
+    return stale
+  }
+
+  /** How many copies of version `n` the pool lacks. */
+  async poolNeeds(n: number, limits: Limits) {
+    const state = await this.#read()
+    if (!state || state.versions.at(-1)?.n !== n) return 0
+    const have = (state.pool ?? []).filter((each) => each.n === n).length
+    return Math.max(0, limits.copyPool - have)
+  }
+
+  /** Adds a made copy to the pool, or says it is no longer wanted (a newer
+   * version came) so the caller deletes it. */
+  async pooled(copy: Pooled) {
+    const state = await this.#read()
+    if (!state || state.versions.at(-1)?.n !== copy.n) return false
+    state.pool = [...(state.pool ?? []), copy]
+    await this.#write(state)
+    return true
+  }
+
+  /** Records a moment and gives back its id, and the snapshot of the
+   * oldest moment when there are too many, for the caller to delete. */
+  async addMoment(moment: Moment) {
+    const state = await this.#read()
+    if (!state) throw new Error('No such remote')
+    const id = crypto.randomUUID().replaceAll('-', '').slice(0, 16)
+    const moments = Object.entries({ ...state.moments, [id]: moment }).sort(
+      (a, b) => a[1].at - b[1].at,
+    )
+    const dropped = moments.splice(0, Math.max(0, moments.length - MOMENTS))
+    state.moments = Object.fromEntries(moments)
+    await this.#write(state)
+    return { id, dropped: dropped.map(([, each]) => each) }
+  }
+
+  async moment(id: string) {
+    return (await this.#read())?.moments?.[id]
+  }
+
+  /** Marks copies stopped once the alarm has stopped them. */
+  async stopped(visitors: string[]) {
+    const state = await this.#read()
+    if (!state) return
+    for (const visitor of visitors) {
+      const copy = state.copies?.[visitor]
+      if (copy) copy.running = false
+    }
+    await this.#write(state)
+  }
+
+  /** Stops the copies nobody is using; at the remote's end, deletes its
+   * sandboxes, its repository, then itself. */
   async alarm() {
     const state = await this.#read()
     if (!state) return
+    const hb = client(this.env)
     if (Date.now() < state.expiresAt) {
-      await this.ctx.storage.setAlarm(state.expiresAt)
+      const { stop } = quiet(
+        state.copies ?? {},
+        state.copyIdleS ?? 0,
+        Date.now(),
+      )
+      const done: string[] = []
+      for (const visitor of stop) {
+        const copy = state.copies?.[visitor]
+        if (!copy) continue
+        const ok = await hb
+          .sandbox(copy.sandbox, { wake: false })
+          .then((box) => box.stop())
+          .then(
+            () => true,
+            // A copy that is already gone needs no stop.
+            (error) =>
+              error instanceof HermitboxError &&
+              error.status === StatusCodes.NOT_FOUND,
+          )
+        if (ok) done.push(visitor)
+      }
+      await this.stopped(done)
+      // A stop Hermitbox refused is tried again in a minute.
+      if (done.length < stop.length)
+        await this.ctx.storage.setAlarm(Date.now() + MINUTE_MS)
       return
     }
-    const hb = client(this.env)
+    for (const sandbox of [
+      ...Object.values(state.copies ?? {}).map((copy) => copy.sandbox),
+      ...(state.pool ?? []).map((pooled) => pooled.sandbox),
+      ...(state.kept ?? []),
+    ])
+      await removeSandbox(hb, sandbox)
     for (const version of state.versions)
       await removeSandbox(hb, version.sandbox)
     await this.env.ARTIFACTS.delete(state.name).catch(() => false)

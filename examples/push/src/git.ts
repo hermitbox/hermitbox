@@ -11,6 +11,7 @@
  */
 import { StatusCodes } from 'http-status-codes'
 import { HOUR_S, MINUTE_S, SECOND_MS } from '../../../control/src/durations.ts'
+import { refill } from './copies.ts'
 import type { Env } from './env.ts'
 import { inferPushed, type Plan } from './infer.ts'
 import type { Limits } from './limits.ts'
@@ -26,10 +27,12 @@ import {
   refusal,
 } from './pkt.ts'
 import {
+  allowedHosts,
   firstPreview,
   nextPreview,
   PREVIEW_LABEL,
   seconds,
+  snapshotOf,
   stillHere,
   ticking,
 } from './preview.ts'
@@ -311,7 +314,7 @@ async function pushed(
       previous && (await stillHere(hb, previous.sandbox)) ? previous : undefined
     if (previous && !last)
       say('the last preview is gone from this host; making a fresh one')
-    const allowed = `.${push.env.PUSH_EDGE_DOMAIN ?? new URL(push.env.HERMITBOX_API_URL).hostname}`
+    const allowed = allowedHosts(push.env)
     const made = last
       ? await nextPreview(
           hb,
@@ -347,13 +350,38 @@ async function pushed(
       push.limits,
     )
     for (const old of dropped) await removeSandbox(hb, old.sandbox)
+    // What each visitor's own copy is forked from. A snapshot restarts the
+    // preview, so it is taken now, before anyone has the link.
+    const copyable = await ticking(
+      say,
+      'saving a copy for visitors',
+      snapshotOf(hb, made.sandbox).then(async (snapshot) => {
+        const version = { port: plan.port, environment: plan.environment }
+        for (const stale of await here.copyable(n, snapshot, version))
+          await removeSandbox(hb, stale.sandbox)
+        return true
+      }),
+    ).catch(() => false)
+    if (copyable) {
+      const newest = (await here.state())?.versions.at(-1)
+      if (newest)
+        push.ctx.waitUntil(
+          refill(push.env, push.name, newest, push.limits, allowed).catch(
+            () => undefined,
+          ),
+        )
+    }
     const hours = Math.round(push.limits.keepS / HOUR_S)
     say('')
     say(
       `preview  ${previewUrl(push.protocol, push.base, push.name, n)}   ready in ${seconds(total)}`,
     )
     say(`newest   ${previewUrl(push.protocol, push.base, push.name)}`)
-    say(`It sleeps when nobody visits and wakes on the next visit.`)
+    say(
+      copyable
+        ? 'Everyone who opens it gets their own copy, data included.'
+        : 'It sleeps when nobody visits and wakes on the next visit.',
+    )
     say(`It ends ${hours} h after the last visit.`)
     say('')
     return answer.frames
