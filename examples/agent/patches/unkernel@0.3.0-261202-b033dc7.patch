@@ -1,5 +1,5 @@
 Two fixes to unkernel's JavaScript (MIT) for its kernel in a Cloudflare Durable Object; the
-kernel (unkernel.wasm, GPL-2.0) is upstream's, unchanged. Tracker AGS.
+kernel (unkernel.wasm, GPL-2.0) is upstream's, unchanged.
 
 1. No Atomics.waitAsync short waits in Workers. There a timed waitAsync almost never settles,
    and when one does, its callback resumes the idle kernel outside the request, where it never
