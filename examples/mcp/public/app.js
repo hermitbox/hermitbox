@@ -102,6 +102,9 @@ $('get').onclick = async () => {
   }
 }
 
+// Clickable only now that the page has its config and the handler.
+$('get').disabled = false
+
 const mine = kept()
 if (mine) show(mine)
 
