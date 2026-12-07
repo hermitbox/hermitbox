@@ -350,6 +350,9 @@ async function pushed(
           push.limits,
           allowed,
           say,
+          // The place now belongs to this sandbox, which Hermitbox lists
+          // as running while it installs.
+          (sandbox) => gate.placed(token, sandbox),
         )
       : firstPreview(
           hb,
@@ -360,13 +363,14 @@ async function pushed(
           push.limits,
           allowed,
           say,
+          // The place now belongs to this sandbox, which Hermitbox lists
+          // as running while it installs.
+          (sandbox) => gate.placed(token, sandbox),
         )
     ).catch(async (error) => {
       await gate.placed(token)
       throw error
     })
-    // Held until Hermitbox lists the new preview running.
-    await gate.placed(token, made.sandbox)
     const total = Date.now() - started
     const { n, dropped } = await here.add(
       {

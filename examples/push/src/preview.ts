@@ -300,6 +300,7 @@ export async function firstPreview(
   limits: Limits,
   allowedHosts: string,
   say: (line: string) => void,
+  onSandbox: (sandbox: string) => Promise<void> = async () => undefined,
 ): Promise<Built> {
   const ms = { sandbox: 0, files: 0, install: 0, ready: 0 }
   let at = Date.now()
@@ -311,6 +312,7 @@ export async function firstPreview(
   ms.sandbox = Date.now() - at
   say(`made a sandbox in ${seconds(ms.sandbox)}`)
   try {
+    await onSandbox(box.id)
     at = Date.now()
     await writeFiles(box, files)
     ms.files = Date.now() - at
@@ -350,6 +352,7 @@ export async function nextPreview(
   limits: Limits,
   allowedHosts: string,
   say: (line: string) => void,
+  onSandbox: (sandbox: string) => Promise<void> = async () => undefined,
 ): Promise<Built> {
   const ms = { sandbox: 0, files: 0, install: 0, ready: 0 }
   let at = Date.now()
@@ -361,6 +364,7 @@ export async function nextPreview(
   ms.sandbox = Date.now() - at
   say(`forked the last preview in ${seconds(ms.sandbox)}, its packages with it`)
   try {
+    await onSandbox(box.id)
     at = Date.now()
     await writeFiles(box, files)
     ms.files = Date.now() - at
