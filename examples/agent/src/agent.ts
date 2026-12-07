@@ -227,7 +227,7 @@ export class LinuxAgent extends Agent<AgentEnv> {
       if (!(error instanceof TimedOut)) throw error
       void linux.drop(limits.wakeCheckMs)
       throw new Error(
-        `This agent's Linux stopped answering while it was snapshotted for the fork, so nothing was made. Send the agent a message (it restores from its last sleep) and fork again, or delete it.`,
+        `This agent's Linux stopped answering while it was snapshotted for the fork. Send the agent a message (it restores from its last sleep) and fork again, or delete it.`,
       )
     }
     return {
