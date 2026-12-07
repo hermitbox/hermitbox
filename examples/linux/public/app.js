@@ -309,6 +309,8 @@ class Pane {
     })
     if (gen !== this.gen) return
     finish()
+    // One measurement of the boot, shown in the banner, the status line and the first screen.
+    let seconds
     const tty = snapshot?.ttys?.[0]
     if (tty) {
       this.pty = await this.vm.attach(tty, { ...this.size(), replay: false })
@@ -319,7 +321,7 @@ class Pane {
       const facts = await setup(this.vm)
       if (gen !== this.gen) return
       this.line(ok('Set up Hermitbox Linux', now() - t))
-      const seconds = ((now() - started) / 1000).toFixed(2)
+      seconds = ((now() - started) / 1000).toFixed(2)
       this.line()
       this.line(
         `${bold('Hermitbox Linux')} ${dim(`· Alpine ${facts.alpine} · Linux ${facts.kernel}`)}`,
@@ -332,7 +334,7 @@ class Pane {
       setTimeout(() => this.checkpoint(gen), 1500)
     }
     this.setState('running')
-    const seconds = ((now() - started) / 1000).toFixed(2)
+    seconds ??= ((now() - started) / 1000).toFixed(2)
     event(`${this.name} ${snapshot ? 'resumed' : 'booted'} in ${seconds} s`)
     if (this.name === 'm1' && $('booted').textContent === 'Booting…') {
       $('booted').textContent = snapshot
@@ -819,13 +821,14 @@ document.addEventListener('visibilitychange', () => {
   }
 })
 
-/** The terminal door's copy button: both lines, as one command. */
+/** The terminal door's copy button: every line, exactly as shown. */
 function copyLine() {
   const button = $('copy-line')
   button.addEventListener('click', () => {
-    // A new install is in ~/.local/bin for a user and /usr/local/bin for root,
-    // and the first may not be on PATH yet.
-    const text = `${$('line-1').textContent} && PATH="$HOME/.local/bin:$PATH" ${$('line-2').textContent}`
+    const lines = [...document.querySelectorAll('.cli code')].map(
+      (code) => code.textContent,
+    )
+    const text = `${lines.join('\n')}\n`
     navigator.clipboard.writeText(text).then(
       () => {
         button.textContent = 'copied'
