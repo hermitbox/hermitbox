@@ -369,7 +369,15 @@ async function makeCopy(
     const until = Date.now() + MAKE_WAIT_MS
     while (Date.now() < until) {
       await scheduler.wait(MAKE_POLL_MS)
-      if ((await remote.state())?.copies?.[visitor]) return { ok: true }
+      const made = (await remote.state())?.copies?.[visitor]
+      // The copy asked for, not one the visitor had before.
+      if (
+        made &&
+        (source.moment
+          ? made.moment === source.moment
+          : made.n === source.n && !made.moment)
+      )
+        return { ok: true }
     }
     return { ok: false, reason: 'full' }
   }

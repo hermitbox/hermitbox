@@ -289,7 +289,8 @@ function hermitboxCopy() {
           // The page the bar is on is this frame's parent, which may
           // itself be framed by another site.
           if (parent === self) location.replace(a.to || '/')
-          else parent.location.replace(a.to || parent.location.href)
+          else if (a.to) parent.location.replace(a.to)
+          else parent.location.reload()
         })
         .catch(function () { say.textContent = 'Your own copy could not be made.' })
     },
