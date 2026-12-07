@@ -24,7 +24,7 @@ import { WORKER_VERSION } from './version.ts'
 const MIB = 1024 * 1024
 const SECOND_MS = 1000
 
-/** A development database: one backend, 128 MB, as the plan says on the page. */
+/** A development database: one backend, 128 MB, as `docs/guides/databases.md` promises. */
 export class Database extends PostgresDatabase {
   protected readonly policy: Policy = {
     idleMs: 120 * SECOND_MS,

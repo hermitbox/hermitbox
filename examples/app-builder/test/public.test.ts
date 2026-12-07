@@ -19,6 +19,22 @@ import {
 } from '../public.ts'
 import { startAppBuilder } from '../serve.ts'
 
+/**
+ * A port nothing holds, from the kernel: the public URL has to name the port before the server
+ * binds it, so the test cannot pass 0, and a port picked at random can already be in use.
+ */
+function freePort() {
+  const probe = Bun.serve({
+    hostname: '127.0.0.1',
+    port: 0,
+    fetch: () => new Response(),
+  })
+  const port = probe.port
+  probe.stop(true)
+  if (port === undefined) throw new Error('The kernel gave no port')
+  return port
+}
+
 test('nothing is limited unless the environment says so', () => {
   expect(limits({})).toEqual({
     turnstile: undefined,
@@ -122,7 +138,7 @@ test('open to anyone, the server refuses a visitor Turnstile failed, past the ca
     },
     sandboxes: async () => [],
   } as unknown as Hermitbox
-  const port = 40000 + Math.floor(Math.random() * 20000)
+  const port = freePort()
   const builder = startAppBuilder({
     hb,
     agent: 'scripted',
@@ -185,7 +201,7 @@ test('apps being made count against the cap, so concurrent requests cannot pass 
     },
     sandboxes: async () => [],
   } as unknown as Hermitbox
-  const port = 40000 + Math.floor(Math.random() * 20000)
+  const port = freePort()
   const builder = startAppBuilder({
     hb,
     agent: 'scripted',

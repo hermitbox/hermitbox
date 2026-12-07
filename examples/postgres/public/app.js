@@ -28,6 +28,8 @@ let busy = false
 let asleep = false
 let fillText = 'starting'
 const history = []
+/** Whether a fork has already pointed at `hermitbox`, which it does once. */
+let pointed = false
 let back = 0
 let pages = 0
 let bytes = 0
@@ -146,6 +148,10 @@ async function fork(from, to) {
   )
   db = to
   log('info', `Now on ${to}; \\c ${from} goes back`)
+  if (!pointed) {
+    pointed = true
+    log('info', `Type ${C.hi}hermitbox${C.off} to do this on your own machine`)
+  }
 }
 
 /** psql's \\dx: installed extensions, by name pattern (* as wildcard). */
@@ -171,7 +177,7 @@ async function conninfo() {
   if (!answer.ok) return log('fail', answer.error.message)
   log(
     'info',
-    `${db} answers Postgres's wire protocol over a WebSocket. In a sandbox, with examples/postgres there:`,
+    `${db} answers Postgres's wire protocol over a WebSocket. In a sandbox, with this repository's integrations/postgres there and \`bun install\` run in it:`,
   )
   term.write(
     `  ${C.hi}HERMITBOX_PG_TOKEN='${answer.token}' bun bridge.ts '${answer.url}' &${C.off}\r\n`,
@@ -214,6 +220,8 @@ function help() {
     ['stats', 'pages stored, awake or not'],
     ['\\conninfo', 'how psql in a sandbox reaches this database (bridge.ts)'],
     ['about', 'what runs here'],
+    ['hermitbox', 'the same database on your own machine'],
+    ['copy', 'copy a prompt for your coding agent to do that'],
   ]
   for (const [verb, what] of rows)
     term.write(`  ${C.hi}${verb.padEnd(14)}${C.off}${what}\r\n`)
@@ -238,6 +246,51 @@ function about() {
   )
 }
 
+/** What this demo is built with, and how to have the same on your own machine. */
+const INSTALL = 'curl -fsSL https://hbx.sh | sh'
+const GUIDE =
+  'https://github.com/hermitbox/hermitbox/blob/main/docs/guides/databases.md'
+/** The copy-prompt: what a visitor pastes to their coding agent. */
+const AGENT_PROMPT = [
+  'Give this project a development Postgres database with Hermitbox.',
+  `Install Hermitbox with \`${INSTALL}\` as my ordinary user, never with sudo.`,
+  "Run `hermitbox db create dev` and put the DATABASE_URL it prints into the project's local environment file, never a committed one.",
+  "Run the project's migrations against it, then tell me the URL and what the migrations did.",
+  `For more, follow ${GUIDE}.`,
+].join('\n')
+
+function hermitbox() {
+  log(
+    'info',
+    `${C.hi}Built with Hermitbox.${C.off} The same database, on your machine:`,
+  )
+  for (const line of [
+    INSTALL,
+    'hermitbox db create dev       # prints DATABASE_URL',
+    'hermitbox db fork dev pr-1    # a copy that goes its own way',
+  ])
+    term.write(`  ${C.hi}${line}${C.off}\r\n`)
+  log(
+    'info',
+    'a development database, as your own user: one backend, sleeps when nothing is connected',
+  )
+  log(
+    'info',
+    `for your coding agent: type ${C.hi}copy${C.off} (or the copy prompt button) for a prompt to paste; the guide: ${GUIDE}`,
+  )
+}
+
+/** Puts the agent prompt on the clipboard and says so in the log. */
+async function copyPrompt() {
+  try {
+    await navigator.clipboard.writeText(AGENT_PROMPT)
+    log('ok', 'Copied the prompt; paste it to your coding agent')
+  } catch {
+    log('info', 'Your browser kept the clipboard closed; the prompt:')
+    for (const line of AGENT_PROMPT.split('\n')) term.write(`  ${line}\r\n`)
+  }
+}
+
 /** One line typed at the prompt. */
 async function enter(text) {
   const trimmed = text.trim()
@@ -245,6 +298,9 @@ async function enter(text) {
     const [verb, ...args] = trimmed.split(/\s+/)
     if (verb === 'help' || verb === '\\?') return help()
     if (verb === 'about') return about()
+    // Only the bare words: `copy (select 1) to stdout;` is SQL.
+    if (['hermitbox', '\\q', 'exit'].includes(trimmed)) return hermitbox()
+    if (trimmed === 'copy') return copyPrompt()
     if (verb === 'sleep') return sleep()
     if (verb === 'fork')
       return fork(args.length > 1 ? args[0] : db, args.at(-1))
@@ -414,6 +470,16 @@ async function start() {
   fit.fit()
   term.focus()
   new ResizeObserver(() => fit.fit()).observe($('term'))
+  $('s-get').onclick = () => {
+    term.write('\r\x1b[2K')
+    hermitbox()
+    redraw()
+  }
+  $('s-copy').onclick = async () => {
+    term.write('\r\x1b[2K')
+    await copyPrompt()
+    redraw()
+  }
   $('s-help').onclick = () => {
     term.write('\r\x1b[2K')
     help()
