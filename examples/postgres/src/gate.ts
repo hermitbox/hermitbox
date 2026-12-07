@@ -139,7 +139,6 @@ export class Gate extends DurableObject<GateEnv> {
     const used = Number(row.used)
     if (used + limits.lifetimeMs <= now) return undefined
     if (now - used < RENEW_STEP_MS) return used + limits.lifetimeMs
-    sql.exec('UPDATE visitor SET used = ? WHERE id = ?', now, visitor)
     const end = now + limits.lifetimeMs
     const names = sql
       .exec('SELECT name FROM db WHERE visitor = ?', visitor)
@@ -151,6 +150,9 @@ export class Gate extends DurableObject<GateEnv> {
         return (this.env.DATABASE.get(id) as unknown as Kept).keep(end)
       }),
     )
+    // Recorded only once every database holds the new end: a renewal that failed is tried
+    // again by the next use instead of being skipped for a step.
+    sql.exec('UPDATE visitor SET used = ? WHERE id = ?', now, visitor)
     return end
   }
 
