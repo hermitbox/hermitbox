@@ -630,7 +630,7 @@ const pages: Record<string, Page> = {
           `link cloudflare  Put the ${WORKER_NAME} Worker in your Cloudflare account; the token (${PERMISSION}, that account only) in CLOUDFLARE_API_TOKEN or on standard input`,
           'unlink cloudflare  Forget the token and key, and say what stays in the account',
           'bridge <name> [port]  Serve a Cloudflare database on 127.0.0.1 and print its DATABASE_URL',
-          'bridge --wire <url> [port]  The same for any database at that wire address (the Postgres demo\'s), its token in HERMITBOX_PG_TOKEN',
+          "bridge --wire <url> [port]  The same for any database at that wire address (the Postgres demo's), its token in HERMITBOX_PG_TOKEN",
         ],
       ],
       [

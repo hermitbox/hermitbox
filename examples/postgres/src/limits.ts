@@ -5,15 +5,14 @@
  */
 import {
   HOUR_MS as HOUR,
-  MINUTE_MS as MINUTE,
   SECOND_MS as SECOND,
 } from '../../../control/src/durations.ts'
 
 const MIB = 1024 * 1024
 
 export const limits = {
-  /** A visitor's databases, and everything they stored, are deleted this long after the first was made. */
-  lifetimeMs: 15 * MINUTE,
+  /** A visitor's databases, and everything they stored, are deleted this long after their last use. */
+  lifetimeMs: 24 * HOUR,
   /** A database nobody sends a statement to is put to sleep after this long. */
   idleMs: 60 * SECOND,
   /** Databases one visitor may hold: the first and its forks. */

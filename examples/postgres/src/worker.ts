@@ -104,12 +104,17 @@ async function act(
   visitor: string,
 ): Promise<Response> {
   const now = Date.now()
-  const expiresAt = await gate(env).expiry(visitor, now)
+  const expiresAt = await gate(env).use(visitor, now)
   if (expiresAt === undefined)
     return refuse('Your databases have ended. Reload for new ones.', 410)
   const held = await gate(env).databases(visitor, now)
-  if (path === '/api/databases')
+  if (path === '/api/databases') {
+    // Coming back is a use: every database the visitor holds now ends a lifetime from now.
+    await Promise.all(
+      held.map((name) => database(env, visitor, name).keep(expiresAt)),
+    )
     return json({ ok: true, databases: held, expiresAt })
+  }
   if (path === '/api/conninfo') {
     const body = (await request.json().catch(() => ({}))) as Body
     const db =

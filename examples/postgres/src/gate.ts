@@ -3,7 +3,8 @@
  * The one Durable Object every visitor and every new database goes through:
  * it caps how many visitors the demo admits in an hour and how many one
  * address may start, and it keeps each visitor's database names, at most
- * `limits.databasesPerVisitor`, until their lifetime ends.
+ * `limits.databasesPerVisitor`, until `limits.lifetimeMs` after the visitor's
+ * last use.
  *
  * It stores a SHA-256 of the address, never the address, and forgets each
  * entry once the window it counts in has passed.
@@ -30,6 +31,13 @@ export class Gate extends DurableObject<object> {
     ctx.storage.sql.exec(
       'CREATE TABLE IF NOT EXISTS visitor (id TEXT PRIMARY KEY, who TEXT NOT NULL, at INTEGER NOT NULL)',
     )
+    // When the visitor last used their databases; a gate made before it was kept has none.
+    const columns = ctx.storage.sql
+      .exec("SELECT name FROM pragma_table_info('visitor')")
+      .toArray()
+      .map((row) => String(row.name))
+    if (!columns.includes('used'))
+      ctx.storage.sql.exec('ALTER TABLE visitor ADD COLUMN used INTEGER')
     ctx.storage.sql.exec(
       'CREATE TABLE IF NOT EXISTS db (visitor TEXT NOT NULL, name TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (visitor, name))',
     )
@@ -37,11 +45,18 @@ export class Gate extends DurableObject<object> {
 
   #forget(now: number) {
     const sql = this.ctx.storage.sql
-    const keep = Math.max(HOUR_MS, limits.perAddressWindowMs, limits.lifetimeMs)
-    sql.exec('DELETE FROM visitor WHERE at < ?', now - keep)
+    // A visitor stays while the address window counts them and until their lifetime after their
+    // last use has passed; their database names go with them.
+    const counted = now - Math.max(HOUR_MS, limits.perAddressWindowMs)
+    const lived = now - limits.lifetimeMs
     sql.exec(
-      'DELETE FROM db WHERE visitor NOT IN (SELECT id FROM visitor WHERE at >= ?)',
-      now - limits.lifetimeMs,
+      'DELETE FROM visitor WHERE at < ? AND coalesce(used, at) < ?',
+      counted,
+      lived,
+    )
+    sql.exec(
+      'DELETE FROM db WHERE visitor NOT IN (SELECT id FROM visitor WHERE coalesce(used, at) >= ?)',
+      lived,
     )
   }
 
@@ -74,19 +89,30 @@ export class Gate extends DurableObject<object> {
         reason:
           'You have started several databases this hour. Try again later.',
       }
-    sql.exec('INSERT INTO visitor VALUES (?, ?, ?)', id, who, now)
+    sql.exec(
+      'INSERT INTO visitor (id, who, at, used) VALUES (?, ?, ?, ?)',
+      id,
+      who,
+      now,
+      now,
+    )
     return { ok: true }
   }
 
-  /** When the visitor's lifetime ends, or undefined for a visitor not admitted or gone. */
-  async expiry(visitor: string, now: number): Promise<number | undefined> {
+  /** Records a use by the visitor and says when their databases now end, or undefined for a
+   * visitor not admitted or gone. */
+  async use(visitor: string, now: number): Promise<number | undefined> {
     this.#forget(now)
-    const row = this.ctx.storage.sql
-      .exec('SELECT at FROM visitor WHERE id = ?', visitor)
+    const sql = this.ctx.storage.sql
+    const row = sql
+      .exec(
+        'SELECT coalesce(used, at) AS used FROM visitor WHERE id = ?',
+        visitor,
+      )
       .toArray()[0]
-    if (!row) return undefined
-    const end = Number(row.at) + limits.lifetimeMs
-    return end > now ? end : undefined
+    if (!row || Number(row.used) + limits.lifetimeMs <= now) return undefined
+    sql.exec('UPDATE visitor SET used = ? WHERE id = ?', now, visitor)
+    return now + limits.lifetimeMs
   }
 
   /** The visitor's databases, oldest first. */

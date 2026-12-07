@@ -109,8 +109,9 @@ many users.
 
 ## Limits
 
-A visitor's databases live 15 minutes from the first, at most 4 of them, each
-storing up to 96 MiB. A statement may be 16 KiB, and a result shows its first
+A visitor's databases, at most 4 of them, each storing up to 96 MiB, are
+deleted 24 hours after the visitor last used them; the page's address finds
+them again until then. A statement may be 16 KiB, and a result shows its first
 100 rows. The demo admits 60 visitors an hour, 5 from one address
 (`src/limits.ts`, `src/gate.ts`).
 
