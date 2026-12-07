@@ -177,7 +177,7 @@ export function cloudRequest(
       ...(request.processes ?? []),
       bridgeProcess(path, database.wire),
     ],
-    ...(request.entrypoint
+    ...(request.entrypoint?.length
       ? { entrypoint: afterBridge(request.entrypoint) }
       : {}),
     ...(request.egress && allow && !allow.includes(host)

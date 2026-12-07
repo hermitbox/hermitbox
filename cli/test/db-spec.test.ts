@@ -368,6 +368,13 @@ test("a spec's own entrypoint starts once the bridge listens; none is added wher
   expect(command.slice(-2)).toEqual(['bun', 'migrate.ts'])
   const without = await resolveSpec({ postgres: onCloudflare }, find, findCloud)
   expect(without.request.entrypoint).toBeUndefined()
+  // An empty entrypoint turns the image's off: wrapping it would leave a shell that ends at once.
+  const empty = await resolveSpec(
+    { entrypoint: [], postgres: onCloudflare },
+    find,
+    findCloud,
+  )
+  expect(empty.request.entrypoint).toEqual([])
 })
 
 test('the entrypoint waits for a listener on 127.0.0.1, and starts anyway once the wait ends', async () => {
