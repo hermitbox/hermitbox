@@ -86,6 +86,23 @@ async function view(env: Env, name: string) {
   return { ...entry, ...(await db.stats()), token: await db.wireToken() }
 }
 
+/** Whether `generation` of `name` left the catalog while it was being made: a delete took it. */
+async function deletedWhileMade(env: Env, name: string, generation: string) {
+  return (await catalog(env).get(name))?.generation !== generation
+}
+
+/** The answer to a create or fork: the new database, unless a delete took it meanwhile. */
+async function made(env: Env, name: string, generation: string) {
+  const gone = () => refuse(`${name} was deleted while it was being made`, 409)
+  try {
+    const shown = await view(env, name)
+    return shown?.generation === generation ? json(shown, 201) : gone()
+  } catch (error) {
+    if (await deletedWhileMade(env, name, generation)) return gone()
+    throw error
+  }
+}
+
 async function route(request: Request, env: Env): Promise<Response> {
   const url = new URL(request.url)
   if (url.pathname === '/wire') {
@@ -116,10 +133,12 @@ async function route(request: Request, env: Env): Promise<Response> {
     try {
       await database(env, name, generation).create()
     } catch (error) {
+      if (await deletedWhileMade(env, name, generation))
+        return refuse(`${name} was deleted while it was being made`, 409)
       await catalog(env).release(name, generation)
       throw error
     }
-    return json(await view(env, name), 201)
+    return made(env, name, generation)
   }
   const named = url.pathname.match(
     /^\/v1\/databases\/([a-z][a-z0-9-]{0,62})(\/fork|\/sleep)?$/,
@@ -147,11 +166,13 @@ async function route(request: Request, env: Env): Promise<Response> {
     try {
       await db.fork(child)
     } catch (error) {
+      if (await deletedWhileMade(env, to, generation))
+        return refuse(`${to} was deleted while it was being made`, 409)
       await child.discard().catch(() => undefined)
       await catalog(env).release(to, generation)
       throw error
     }
-    return json(await view(env, to), 201)
+    return made(env, to, generation)
   }
   return refuse('Not found', 404)
 }
