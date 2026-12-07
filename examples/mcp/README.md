@@ -7,7 +7,7 @@ write files, snapshot the machine, rewind it and fork it. The machine sleeps
 into the object's SQLite when no tool uses it, and the next tool call wakes it
 with its files, memory and running processes.
 
-[The showcase](https://docs.hermitbox.dev/showcases/get-your-own-mcp-url/) rebuilds it in your own
+[The showcase](https://github.com/hermitbox/hermitbox/blob/main/docs/showcases/get-your-own-mcp-url.md) rebuilds it in your own
 Cloudflare account.
 
 ## Add it
