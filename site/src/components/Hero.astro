@@ -10,9 +10,8 @@ const missing = Astro.locals.starlightRoute.id === '404'
 {missing ? (
   <section class="hb-d404" data-hb-scene data-hb-404 data-time="night" data-crabs="0" data-px="4" data-sky="0.5" data-shore="0.68" data-clouds="2" data-seed="3" data-fade-top="page" data-fade-rows="20">
     <div class="hb-d404__card">
-      <span class="hb-status" data-state="stopped"><i class="hb-pip"></i>404 · stopped</span>
-      <h1 id="_top">This box is empty.</h1>
-      <p>The page moved or never existed. Search the docs, or start from the top.</p>
+      <h1 id="_top">Page not found</h1>
+      <p>This page moved or never existed.</p>
       <div class="hb-d404__go"><a class="hb-btn hb-btn--primary hb-btn--sm" href={routePath('index')}>docs home</a><button class="hb-btn hb-btn--secondary hb-btn--sm" type="button" data-open-search-proxy>search</button></div>
     </div>
   </section>

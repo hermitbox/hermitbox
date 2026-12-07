@@ -127,7 +127,7 @@ async fn main() -> hermitbox::Result<()> {
 - **Coding agents:** run Codex or another coding agent inside a box instead of on your laptop,
   with the strongest isolation the host offers (`hermitbox create codex`).
 - **Code interpreter:** a Python kernel that stays warm between calls (`box.python()`).
-- **Browser and desktop:** a browser your agent drives over CDP, or a full desktop you can watch
+- **Browser and desktop:** a browser your agent drives, or a full desktop you can watch
   (`hb.sandbox({ template: 'desktop' })`).
 - **Dev environment from any repo:** point it at a Git repository and get a box with its stack
   ready (`hermitbox template from <repo>`).
@@ -177,15 +177,14 @@ const copy = await snapshot.fork()
 
 ### <img src=".github/assets/crab-desktop.png" width="48" alt=""> Browsers, desktops, Git and more
 
-A box can also run a browser you drive over CDP and an X11 desktop you watch over noVNC. It has
+A box can also run a browser you drive over CDP and a desktop you watch in your browser. It has
 Git, shells, webhooks and events too. See [native tools](docs/guides/browser-and-desktop.md) and
 [the SDK reference](sdk/typescript/README.md).
 
 ## Lifecycle
 
-Every sandbox moves through six states. Sleep stops a box's compute and keeps its files; a
-suspended wake measured 27.56 ms at p50 in the
-[budget checks](docs/reference/tiers.md#paired-budget-checks).
+Every sandbox moves through six states. Sleep stops a box's compute and keeps its files, and the
+next command wakes it in [28 ms at p50](docs/reference/tiers.md#paired-budget-checks).
 
 <p align="center">
   <picture>

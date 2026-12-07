@@ -23,7 +23,7 @@ visitors stops after five minutes, which frees its memory and keeps its files, a
 the next request when the host has room for it.
 
 [Try it first](https://push.hermitbox.dev): the page gives you a remote name and the push line.
-The first push to a name prints a link to open once, so we know a person is pushing. A demo preview
+The first push to a name prints a link to open once, so Hermitbox knows a person is pushing. A demo preview
 ends a day after its last visit, a remote keeps its last three versions, and a remote ends a week
 after its first push however much it is used. The one you build below has the limits you give it.
 

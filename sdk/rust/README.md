@@ -48,9 +48,9 @@ async fn main() -> hermitbox::Result<()> {
 
 - Sandboxes on your own Linux machines, with no hosted service in between.
 - Sleep keeps state. It stops a sandbox's compute and keeps its files, and the next command wakes
-  it. A suspended wake measured 27.56 ms at p50 in our
-  [budget checks](../../docs/reference/tiers.md#paired-budget-checks).
-- Five isolation tiers, from `process` to `vm`, a Firecracker VM with its own kernel. Name one and
+  it, in
+  [28 ms at p50](../../docs/reference/tiers.md#paired-budget-checks).
+- Five isolation tiers, from `process` to `vm`, a virtual machine with its own kernel. Name one and
   you get it, or a refusal that says what is missing.
 - Python and JavaScript kernels, a headless browser, an X11 desktop and SSH on the same handle
   (`sandbox.python()`, `sandbox.browser()`, `sandbox.desktop()`, `sandbox.ssh()`).
