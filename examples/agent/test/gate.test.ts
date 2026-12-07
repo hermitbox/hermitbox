@@ -52,3 +52,20 @@ test('an agent is known until it is gone or reaches its maximum age', async () =
   g.gone('b')
   expect(g.known('b', 1)).toBe(false)
 })
+
+test('an agent keeps the maximum age it was made with', async () => {
+  const ctx = { storage: { sql: memorySql() } }
+  const before = new Gate(ctx as never, { AGENT_MAX_AGE_DAYS: '2' })
+  expect(await before.admit('a', '1.1.1.1', 0)).toEqual({
+    ok: true,
+    maxAt: 2 * DAY_MS,
+  })
+  // The setting lowered: the agent made before still counts until its own.
+  const after = new Gate(ctx as never, {
+    AGENT_MAX_AGE_DAYS: '1',
+    AGENT_LIVE_AGENTS: '1',
+  })
+  expect(after.known('a', DAY_MS + 1)).toBe(true)
+  expect((await after.admit('b', '2.2.2.2', DAY_MS + 1)).ok).toBe(false)
+  expect((await after.admit('b', '2.2.2.2', 2 * DAY_MS)).ok).toBe(true)
+})

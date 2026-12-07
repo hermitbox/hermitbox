@@ -13,7 +13,10 @@ import { DurableObject } from 'cloudflare:workers'
 import { HOUR_MS } from '../../../control/src/durations.ts'
 import { type Bounds, bounds, limits, type VARS } from './limits.ts'
 
-export type Admission = { ok: true } | { ok: false; reason: string }
+/** An admitted agent is deleted at `maxAt` at the latest: its maximum age from now. */
+export type Admission =
+  | { ok: true; maxAt: number }
+  | { ok: false; reason: string }
 export type Reservation =
   | { ok: true; id: number }
   | { ok: false; reason: string }
@@ -48,7 +51,7 @@ export class Gate extends DurableObject<GateEnv> {
       'CREATE TABLE IF NOT EXISTS made (id TEXT PRIMARY KEY, who TEXT NOT NULL, at INTEGER NOT NULL)',
     )
     ctx.storage.sql.exec(
-      'CREATE TABLE IF NOT EXISTS live (id TEXT PRIMARY KEY, who TEXT NOT NULL, at INTEGER NOT NULL)',
+      'CREATE TABLE IF NOT EXISTS live (id TEXT PRIMARY KEY, who TEXT NOT NULL, until INTEGER NOT NULL)',
     )
     ctx.storage.sql.exec(
       'CREATE TABLE IF NOT EXISTS steps (at INTEGER NOT NULL, n INTEGER NOT NULL)',
@@ -66,8 +69,9 @@ export class Gate extends DurableObject<GateEnv> {
     const sql = this.ctx.storage.sql
     const keep = Math.max(HOUR_MS, limits.perAddressWindowMs)
     sql.exec('DELETE FROM made WHERE at < ?', now - keep)
-    // An agent past its maximum age has ended, whether or not it said so.
-    sql.exec('DELETE FROM live WHERE at <= ?', now - this.#bounds.maxAgeMs)
+    // An agent past its maximum age has ended, whether or not it said so:
+    // the age it was made with, should the setting have changed since.
+    sql.exec('DELETE FROM live WHERE until <= ?', now)
     const live = sql.exec('SELECT count(*) AS n FROM live').one().n as number
     if (live >= this.#bounds.liveAgents) return { ok: false, reason: FULL }
     const held = sql
@@ -99,8 +103,9 @@ export class Gate extends DurableObject<GateEnv> {
       }
     }
     sql.exec('INSERT INTO made VALUES (?, ?, ?)', id, who, now)
-    sql.exec('INSERT INTO live VALUES (?, ?, ?)', id, who, now)
-    return { ok: true }
+    const maxAt = now + this.#bounds.maxAgeMs
+    sql.exec('INSERT INTO live VALUES (?, ?, ?)', id, who, maxAt)
+    return { ok: true, maxAt }
   }
 
   /** Gives back an admission that made no agent (a refused fork). */
@@ -119,11 +124,7 @@ export class Gate extends DurableObject<GateEnv> {
   known(id: string, now: number): boolean {
     return (
       this.ctx.storage.sql
-        .exec(
-          'SELECT 1 FROM live WHERE id = ? AND at > ?',
-          id,
-          now - this.#bounds.maxAgeMs,
-        )
+        .exec('SELECT 1 FROM live WHERE id = ? AND until > ?', id, now)
         .toArray().length > 0
     )
   }

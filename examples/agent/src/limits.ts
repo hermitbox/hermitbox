@@ -106,11 +106,10 @@ export function bounds(vars: object): Bounds {
   }
 }
 
-/** When a new agent is deleted unless used, and at the latest: its deadlines from `now`. */
+/** When a new agent is deleted unless used, and at the latest (`maxAt`, from the gate). */
 export function deadlines(
   now: number,
-  b: Bounds,
+  maxAt: number,
 ): { expiresAt: number; maxAt: number } {
-  const maxAt = now + b.maxAgeMs
   return { expiresAt: Math.min(now + limits.lifetimeMs, maxAt), maxAt }
 }

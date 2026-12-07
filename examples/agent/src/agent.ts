@@ -117,6 +117,8 @@ export class LinuxAgent extends Agent<AgentEnv> {
   #turning = false
   /** Set while a fork copies this agent's rows: no answer or second fork meanwhile. */
   #forking = false
+  /** Set once the agent is being deleted: no use renews it after. */
+  #ending = false
 
   /** The page gets this example's messages only, not the SDK's own. */
   shouldSendProtocolMessages(): boolean {
@@ -152,7 +154,7 @@ export class LinuxAgent extends Agent<AgentEnv> {
    */
   #renew(): void {
     const expiresAt = this.#meta('expiresAt')
-    if (typeof expiresAt !== 'number') return
+    if (typeof expiresAt !== 'number' || this.#ending) return
     const now = Date.now()
     if (now - Number(this.#meta('renewedAt') ?? 0) < RENEW_STEP_MS) return
     this.#setMeta('renewedAt', now)
@@ -348,6 +350,7 @@ export class LinuxAgent extends Agent<AgentEnv> {
 
   /** Deletes the agent, its Linux and every row they stored, now. */
   async remove(): Promise<void> {
+    this.#ending = true
     // The gate counts it as alive until told. Told or not, the agent goes:
     // a scheduled call that fails isn't tried again, and the gate stops
     // counting it at its maximum age anyway.

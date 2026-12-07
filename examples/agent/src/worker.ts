@@ -75,7 +75,7 @@ async function makeAgent(request: Request, env: Env): Promise<Response> {
   const now = Date.now()
   const admission = await gate(env).admit(id, address, now)
   if (!admission.ok) return json({ error: admission.reason }, 429)
-  const { expiresAt, maxAt } = deadlines(now, bounds(env))
+  const { expiresAt, maxAt } = deadlines(now, admission.maxAt)
   const name = `agent-${id.slice(0, 4)}`
   try {
     await env.LinuxAgent.get(env.LinuxAgent.idFromName(id)).create({
@@ -110,7 +110,7 @@ async function makeFork(
   try {
     forked = await forkAgent(env, from, id, {
       createdAt: now,
-      ...deadlines(now, bounds(env)),
+      ...deadlines(now, admission.maxAt),
     })
   } catch (error) {
     // The half-made fork deletes itself at its deadline.
