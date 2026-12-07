@@ -7,7 +7,7 @@ import { HERMITBOX_VERSION } from '../../control/src/generated/release.ts'
 import { bootstrapInstall } from './bootstrap-install.ts'
 import { logo, paint, styleFor } from './brand.ts'
 import { type CONFIG_VERBS, readClientConfig } from './client-config.ts'
-import { doctor } from './doctor.ts'
+import { containerAction, doctor } from './doctor.ts'
 import { down } from './down.ts'
 import { helpFor } from './help.ts'
 import { key } from './key.ts'
@@ -76,7 +76,7 @@ try {
                               : group === 'project'
                                 ? await project(args)
                                 : group === 'sandbox'
-                                  ? await sandbox(args)
+                                  ? await sandbox(args, { containerAction })
                                   : group === 'run'
                                     ? await run(args)
                                     : group === 'db'

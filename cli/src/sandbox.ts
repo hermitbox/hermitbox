@@ -279,7 +279,16 @@ export async function execCommand(
     return (await run.result()).code ?? 1
   }
 }
-export async function sandbox(args: string[]): Promise<unknown> {
+/** What `sandbox` is handed by its caller: `main.ts` gives what turns the host's container tier
+ * on, so that this module imports nothing of `doctor.ts`'s (that would close an import cycle). */
+export type SandboxHelpers = {
+  containerAction?: (apiUrl: string) => Promise<string | undefined>
+}
+
+export async function sandbox(
+  args: string[],
+  helpers: SandboxHelpers = {},
+): Promise<unknown> {
   const client = publicClient()
   const [given = 'ls', id, ...rest] = args
   // Typed so that every verb compared below is in a verb list; an unknown one reaches the end.
@@ -304,8 +313,7 @@ export async function sandbox(args: string[]): Promise<unknown> {
       args.slice(1),
       process.stdout,
       (line) => console.error(line),
-      async () =>
-        (await import('./doctor.ts')).containerAction(publicCredentials().url),
+      async () => helpers.containerAction?.(publicCredentials().url),
     )
     return
   }
