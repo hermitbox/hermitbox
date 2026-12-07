@@ -72,6 +72,28 @@ export const DOCTOR_FLAGS = [
 const has = (args: string[], name: (typeof DOCTOR_FLAGS)[number]) =>
   args.includes(name)
 
+/** The hermitboxd whose probe `doctor` reads, or undefined on a host without one. */
+function doctorBinary() {
+  return (
+    probeBinary() ??
+    ['/usr/local/bin/hermitboxd'].find((path) => existsSync(path))
+  )
+}
+
+/** What turns this host's container tier on, in its own probe's words, for a client of an API
+ * on this host; undefined when the API is elsewhere (this host's probe would name the wrong
+ * one), there is no hermitboxd here, or the tier is on. */
+export async function containerAction(apiUrl: string) {
+  const host = new URL(apiUrl).hostname
+  if (!['127.0.0.1', 'localhost', '[::1]', '::1'].includes(host)) return
+  const binary = doctorBinary()
+  if (!binary) return
+  const probe = await hostProbe(binary, process.env, configuredNode())
+  const tier = probe.tiers.container
+  if (tier?.state === 'on') return
+  return tier?.action || probe.capabilities['docker-user']?.action || undefined
+}
+
 export async function doctor(args: string[]) {
   if (has(args, '--fleet') || has(args, '--metrics')) return doctorMetrics(args)
   if (
@@ -83,9 +105,7 @@ export async function doctor(args: string[]) {
     throw new Error(
       'Usage: hermitbox doctor [--fleet | --metrics <url>] [--json | --verbose | --fix]',
     )
-  const binary =
-    probeBinary() ??
-    ['/usr/local/bin/hermitboxd'].find((path) => existsSync(path))
+  const binary = doctorBinary()
   if (!binary)
     throw new Error(
       'hermitboxd is missing; install Hermitbox on this host before running hermitbox doctor',

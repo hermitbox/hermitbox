@@ -11,8 +11,10 @@ const options = { toolCallId: 'c', messages: [], context: {} }
 function fake(
   stdout = '',
   wake: Wake = { how: 'running', evicted: false },
-  stuck = false,
+  stuck: boolean | number = false,
 ) {
+  // `stuck` as a number: that many checks give no answer, then they answer.
+  let stalls = stuck === true ? Number.POSITIVE_INFINITY : Number(stuck)
   const ran: string[][] = []
   const dropped: number[] = []
   const linux = {
@@ -21,7 +23,10 @@ function fake(
     wake: async () => wake,
     run: async (argv: string[], o: { timeoutMs: number }) => {
       ran.push(argv)
-      if (stuck) throw new Error('kwtty: aborted while opening the session')
+      if (argv[0] === 'true' && stalls > 0) {
+        stalls--
+        throw new Error('kwtty: aborted while opening the session')
+      }
       if (argv[0] === 'true') expect(o.timeoutMs).toBe(limits.wakeCheckMs)
       return { exitCode: 0, stdout, stderr: 'warn' }
     },
@@ -36,6 +41,7 @@ function fake(
   const tools = linuxTools(linux, {
     woke: (w) => seen.push(`woke ${w.how}`),
     slept: (b) => seen.push(`slept ${b}`),
+    retried: (seconds) => seen.push(`retried ${seconds}`),
   })
   return { tools, ran, seen, dropped }
 }
@@ -96,7 +102,20 @@ test('a machine is checked with one command before each call', async () => {
   expect(ran).toEqual([['true'], ['ls']])
 })
 
-test('a woken machine that gives no answer is dropped and ends the answer', async () => {
+test('a woken machine that gives no answer once is dropped and woken again', async () => {
+  const { tools, ran, dropped, seen } = fake(
+    'ok',
+    { how: 'restored', evicted: false },
+    1,
+  )
+  const output = await tools.sandbox_run.execute?.({ command: ['ls'] }, options)
+  expect(output).toMatchObject({ code: 0, stdout: 'ok' })
+  expect(ran).toEqual([['true'], ['true'], ['ls']])
+  expect(dropped).toEqual([limits.wakeCheckMs])
+  expect(seen).toContain(`retried ${limits.wakeCheckMs / 1000}`)
+})
+
+test('a woken machine that gives no answer twice is dropped and ends the answer', async () => {
   const { tools, ran, dropped } = fake(
     '',
     { how: 'restored', evicted: false },
@@ -110,8 +129,8 @@ test('a woken machine that gives no answer is dropped and ends the answer', asyn
   })
   const run = calls.sandbox_run.execute?.({ command: ['ls'] }, options)
   await expect(run).rejects.toBeInstanceOf(MachineStuck)
-  expect(ran).toEqual([['true']])
-  expect(dropped).toEqual([limits.wakeCheckMs])
+  expect(ran).toEqual([['true'], ['true']])
+  expect(dropped).toEqual([limits.wakeCheckMs, limits.wakeCheckMs])
 })
 
 test('a wake that never finishes ends the answer too', async () => {
@@ -121,7 +140,7 @@ test('a wake that never finishes ends the answer too', async () => {
   } as unknown as Linux
   const ended: string[] = []
   const calls = watched(
-    linuxTools(linux, { woke: () => {}, slept: () => {} }),
+    linuxTools(linux, { woke: () => {}, slept: () => {}, retried: () => {} }),
     { called: () => {}, returned: () => {}, stuck: (e) => ended.push(e.message) },
   )
   const realTimeout = globalThis.setTimeout
@@ -145,23 +164,95 @@ test('calls made together share one wake check and its failure', async () => {
     tools.sandbox_write.execute?.({ path: '/data/x', text: 'y' }, options),
   ])
   expect(both.map((r) => r.status)).toEqual(['rejected', 'rejected'])
-  expect(ran).toEqual([['true']])
+  expect(ran).toEqual([['true'], ['true']])
 })
 
-test('a command whose session never opened ends the answer', async () => {
+/** A machine whose `ls` is aborted at its limit, and whose checks answer `answers` times. */
+function aborting(answers: number) {
   const ran: string[][] = []
   const linux = {
     wake: async () => ({ how: 'running', evicted: false }),
     run: async (argv: string[]) => {
       ran.push(argv)
-      if (argv[0] === 'true') return { exitCode: 0, stdout: '', stderr: '' }
-      throw new PtyError('ABORTED', 'kwtty: aborted while opening the session')
+      if (argv[0] === 'true' && answers-- > 0)
+        return { exitCode: 0, stdout: '', stderr: '' }
+      throw new PtyError('ABORTED', 'kwtty: aborted')
     },
     drop: async () => {},
   } as unknown as Linux
-  const tools = linuxTools(linux, { woke: () => {}, slept: () => {} })
+  const tools = linuxTools(linux, {
+    woke: () => {},
+    slept: () => {},
+    retried: () => {},
+  })
+  return { tools, ran }
+}
+
+test('a command that runs past its limit is told to the model; the machine is kept', async () => {
+  const { tools, ran } = aborting(2)
+  const run = tools.sandbox_run.execute?.({ command: ['ls'] }, options)
+  await expect(run).rejects.toThrow('ran past')
+  await expect(run).rejects.not.toBeInstanceOf(MachineStuck)
+  expect(ran).toEqual([['true'], ['ls'], ['true']])
+})
+
+test('an aborted command on a machine that gives no answer ends the answer', async () => {
+  const { tools, ran } = aborting(1)
   await expect(
     tools.sandbox_run.execute?.({ command: ['ls'] }, options),
   ).rejects.toBeInstanceOf(MachineStuck)
-  expect(ran).toEqual([['true'], ['ls']])
+  expect(ran).toEqual([['true'], ['ls'], ['true']])
+})
+
+test('a stopped answer starts no tool and reports none', async () => {
+  const { tools, ran } = fake('out')
+  const seen: string[] = []
+  const calls = watched(tools, {
+    called: (_, name) => seen.push(`called ${name}`),
+    returned: (_, name) => seen.push(`returned ${name}`),
+    stuck: () => seen.push('stuck'),
+  })
+  const stop = new AbortController()
+  stop.abort(new Error('the answer took too long'))
+  await expect(
+    calls.sandbox_run.execute?.(
+      { command: ['ls'] },
+      { ...options, abortSignal: stop.signal },
+    ),
+  ).rejects.toThrow('the answer took too long')
+  expect(ran).toEqual([])
+  expect(seen).toEqual([])
+})
+
+test('a write whose answer stops during its wake check writes nothing', async () => {
+  const stop = new AbortController()
+  const written: string[] = []
+  const linux = {
+    name: 'agent-test',
+    state: 'awake',
+    wake: async () => {
+      stop.abort(new Error('the answer took too long'))
+      return { how: 'running', evicted: false }
+    },
+    run: async () => ({ exitCode: 0, stdout: '', stderr: '' }),
+    drop: async () => {},
+    files: {
+      read: async () => '',
+      write: async (path: string) => {
+        written.push(path)
+      },
+    },
+  } as unknown as Linux
+  const tools = linuxTools(linux, {
+    woke: () => {},
+    slept: () => {},
+    retried: () => {},
+  })
+  await expect(
+    tools.sandbox_write.execute?.(
+      { path: '/data/x', text: 'y' },
+      { ...options, abortSignal: stop.signal },
+    ),
+  ).rejects.toThrow('the answer took too long')
+  expect(written).toEqual([])
 })

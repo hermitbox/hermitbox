@@ -37,6 +37,17 @@ export const MAX_MANIFEST_BYTES = 64 * 1024
 export const releaseBase = () =>
   process.env.HERMITBOX_RELEASE_BASE_URL ??
   `https://github.com/hermitbox/hermitbox/releases/download/v${HERMITBOX_VERSION}`
+/** Whether release `candidate` comes after release `current`; both are `major.minor.patch`. */
+export function newerRelease(candidate: string, current: string) {
+  const [next, now] = [candidate, current].map((version) =>
+    version.split('.').map(Number),
+  )
+  for (const [index, part] of (next ?? []).entries()) {
+    const other = now?.[index] ?? 0
+    if (part !== other) return part > other
+  }
+  return false
+}
 export async function selectedRelease(upgrading: boolean, source?: string) {
   if (source || !upgrading || process.env.HERMITBOX_RELEASE_BASE_URL) {
     const file = source && join(source, 'VERSION')

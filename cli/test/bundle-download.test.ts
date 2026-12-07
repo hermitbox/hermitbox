@@ -19,6 +19,7 @@ import {
   DOWNLOAD_ATTEMPTS,
   type DownloadOptions,
   downloadReleaseAsset,
+  newerRelease,
 } from '../src/bundle-download.ts'
 import { quietProgress, streamProgress } from '../src/progress.ts'
 
@@ -432,4 +433,13 @@ test('without a terminal, a step is its name on a line of its own', () => {
     'Unpacking the bundle\n',
     'Downloaded bundle.tar.gz (2.0 MB in 2 s)\n',
   ])
+})
+
+test('a release is newer by its first differing part, compared as numbers', () => {
+  expect(newerRelease('0.3.3', '0.3.2')).toBe(true)
+  expect(newerRelease('0.10.0', '0.9.9')).toBe(true)
+  expect(newerRelease('1.0.0', '0.99.99')).toBe(true)
+  expect(newerRelease('0.3.2', '0.3.2')).toBe(false)
+  expect(newerRelease('0.3.2', '0.3.3')).toBe(false)
+  expect(newerRelease('0.9.9', '0.10.0')).toBe(false)
 })

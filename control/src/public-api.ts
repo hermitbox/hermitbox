@@ -57,6 +57,17 @@ import { one, toDate } from './sql.ts'
 import { prepareStack } from './stack-templates.ts'
 import { Webhooks, webhookSchema } from './webhooks.ts'
 
+/** What a refused request says. A node's refusal keeps the node's own words, which name the
+ * cause (an image it couldn't pull, a capability it lacks); only a failure with none says
+ * that no node could complete it. */
+export function refusalMessage(error: unknown, code: string) {
+  if (error instanceof RuntimeFull) return error.refusal()
+  if (error instanceof SandboxError || error instanceof NodeRefused)
+    return error.message
+  return code === 'no_room'
+    ? 'No node can complete this request'
+    : 'Node refused the operation'
+}
 export function createPublicApi(options: {
   db: Db
   tracing?: RequestTracing
@@ -255,14 +266,7 @@ export function createPublicApi(options: {
       {
         error: {
           code,
-          message:
-            error instanceof RuntimeFull
-              ? error.refusal()
-              : error instanceof SandboxError
-                ? error.message
-                : code === 'no_room'
-                  ? 'No node can complete this request'
-                  : 'Node refused the operation',
+          message: refusalMessage(error, code),
         },
       },
       status,

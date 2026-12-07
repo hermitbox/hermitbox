@@ -281,6 +281,13 @@ function draw(m, live) {
       }
       if (live) setState('awake')
       break
+    case 'retried':
+      log(
+        'info',
+        `Linux gave no answer in ${m.seconds} s: stopped it unsaved and woke it again from its last sleep`,
+      )
+      if (live) setState('asleep')
+      break
     case 'slept':
       log(
         'ok',
@@ -392,6 +399,13 @@ function ask(open) {
   if (open) q.focus()
 }
 
+/** The page's real limits, in a few words, for the first screen's last line. */
+function limitsLine() {
+  const hours = Math.round(config.limits.lifetimeMs / 3600000)
+  const days = config.limits.maxAgeDays
+  return `yours for ${hours} h after your last message, ${days} day${days === 1 ? '' : 's'} at most`
+}
+
 /** Whether this page has an agent: until then the code panel keeps its button. */
 let claimed = true
 
@@ -401,7 +415,23 @@ function start() {
   $('s-code').onclick = () => {
     // The button stays until an agent is made, so the panel never strands a first visit.
     $('get').hidden = claimed
-    $('claim').hidden = !$('claim').hidden
+    // Shown and scrolled to, unless it is already what the visitor sees.
+    const showing = !$('first').hidden && !$('how').hidden
+    $('how').hidden = false
+    $('first').hidden = showing
+    if (!showing) $('how').scrollIntoView({ behavior: 'smooth' })
+  }
+  $('copy-cli').onclick = async () => {
+    const lines = [...document.querySelectorAll('.cli code')]
+      .map((code) => code.textContent)
+      .join('\n')
+    await navigator.clipboard.writeText(lines).catch(() => undefined)
+    $('copy-cli').textContent = 'copied'
+  }
+  $('how-link').onclick = (event) => {
+    event.preventDefault()
+    $('how').hidden = false
+    $('how').scrollIntoView({ behavior: 'smooth' })
   }
   $('ask').onsubmit = (event) => {
     event.preventDefault()
@@ -441,13 +471,13 @@ async function main() {
   }
   claimed = false
   // Nothing is made until the visitor asks for it.
-  $('c-life').textContent = lifetime()
-  $('claim').hidden = false
+  $('limits').textContent = limitsLine()
+  $('first').hidden = false
   $('get').focus()
   await new Promise((resolve) => {
     $('get').onclick = resolve
   })
-  $('claim').hidden = true
+  $('first').hidden = true
   claimed = true
   await create()
 }

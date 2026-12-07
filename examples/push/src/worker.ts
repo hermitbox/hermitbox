@@ -9,6 +9,7 @@
  * It is not for building previews (`preview.ts`) or for the limits' counts
  * (`gate.ts`, `remote.ts`).
  */
+import { HermitboxError } from 'hermitbox'
 import { StatusCodes } from 'http-status-codes'
 import { MINUTE_MS, SECOND_MS } from '../../../control/src/durations.ts'
 import type { Env } from './env.ts'
@@ -88,6 +89,22 @@ const WAKING = new Set<number>([
 const WAKE_MS = MINUTE_MS
 const WAKE_POLL_MS = SECOND_MS / 2
 
+/**
+ * Whether Hermitbox says a version's sandbox no longer exists. At the edge a
+ * deleted sandbox and a waking one answer alike (503), so a request asks
+ * once before it waits.
+ */
+async function gone(env: Env, version: { sandbox: string }) {
+  try {
+    await client(env).sandbox(version.sandbox, { wake: false })
+    return false
+  } catch (error) {
+    return (
+      error instanceof HermitboxError && error.status === StatusCodes.NOT_FOUND
+    )
+  }
+}
+
 async function preview(
   request: Request,
   env: Env,
@@ -125,10 +142,20 @@ async function preview(
   const repeatable =
     (request.method === 'GET' || request.method === 'HEAD') &&
     !request.headers.get('upgrade')
+  // Whether the sandbox is gone is asked beside the first wait, so a wake
+  // isn't held up by the question.
+  let deleted = false
+  if (repeatable && WAKING.has(answer.status))
+    ctx.waitUntil(
+      gone(env, version).then((isGone) => {
+        deleted = isGone
+      }),
+    )
   const until = Date.now() + WAKE_MS
   while (repeatable && WAKING.has(answer.status) && Date.now() < until) {
     await answer.body?.cancel()
     await scheduler.wait(WAKE_POLL_MS)
+    if (deleted) return missing(env, request, base)
     answer = await send()
   }
   // A WebSocket (a dev server's reload channel) is handed over as it is.
