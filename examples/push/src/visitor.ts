@@ -104,8 +104,8 @@ export function choose(options: {
   admitted: boolean
 }): Choice {
   if (!options.copyable) return { kind: 'shared', reason: 'none' }
-  if (!options.admitted) return { kind: 'shared', reason: 'address' }
   if (options.running >= options.cap) return { kind: 'shared', reason: 'full' }
+  if (!options.admitted) return { kind: 'shared', reason: 'address' }
   const pooled = options.pool.find((each) => each.n === options.n)
   return pooled ? { kind: 'pool', pooled } : { kind: 'fork' }
 }

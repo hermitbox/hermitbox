@@ -232,9 +232,10 @@ export async function visitCopy(
     if (claim.kind === 'wait') return waitForCopy(visit, visitor, shared)
     if (claim.kind === 'have') copy = claim.copy
     else {
+      const inUse = await running(hb)
       const choice = choose({
-        running: await running(hb),
-        admitted: await admitted(visit),
+        running: inUse,
+        admitted: inUse < limits.copies && (await admitted(visit)),
         cap: limits.copies,
         pool: claim.pooled ? [claim.pooled] : [],
         n: version.n,
@@ -373,9 +374,10 @@ async function reserved(
     if (state?.copies?.[fresh]) await release(visit, hb, fresh)
     const claim = await remote.claim(fresh, -1)
     if (claim.kind !== 'make') return redirect('/', cookie)
+    const inUse = await running(hb)
     const choice = choose({
-      running: await running(hb),
-      admitted: await admitted(visit),
+      running: inUse,
+      admitted: inUse < limits.copies && (await admitted(visit)),
       cap: limits.copies,
       pool: [],
       n: moment.n,
