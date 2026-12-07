@@ -2,14 +2,19 @@
 /** The reference MCP client exercises both CLI transports against a real control database.
  * Container execution and the sandbox-local MCP endpoint are mandatory CI acceptance cases. */
 import { expect, test } from 'bun:test'
+import { mkdtempSync, realpathSync, rmSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { Hermitbox } from 'hermitbox'
 import { StatusCodes } from 'http-status-codes'
 import { THRESHOLDS } from '../../control/src/health.ts'
 import { publicContext } from '../../control/test/public-context.ts'
 import { mcpHttp } from '../src/mcp.ts'
+import { mcpServer } from '../src/mcp-tools.ts'
 
 test('reference MCP clients use CLI HTTP and stdio with project authority', async () => {
   const c = await publicContext()
@@ -70,7 +75,7 @@ test('reference MCP clients use CLI HTTP and stdio with project authority', asyn
         expect(browser?.inputSchema.properties?.engine).toMatchObject({
           enum: ['chromium', 'lightpanda', 'kitesurf'],
         })
-        expect(tools.tools).toHaveLength(17)
+        expect(tools.tools).toHaveLength(22)
         const created = await client.callTool({
           name: 'sandbox_create',
           arguments: { image: 'alpine:3.22' },
@@ -131,5 +136,48 @@ test('reference MCP clients use CLI HTTP and stdio with project authority', asyn
     http.stop(true)
     api.stop(true)
     await c.close()
+  }
+})
+
+test('cloud database tools refuse with the link command when no account is linked, and none takes a token', async () => {
+  // userPaths keeps the config below home, so the empty config is there too.
+  const config = mkdtempSync(join(realpathSync(homedir()), '.hb-mcp-'))
+  const before = process.env.XDG_CONFIG_HOME
+  process.env.XDG_CONFIG_HOME = config
+  const [near, far] = InMemoryTransport.createLinkedPair()
+  const server = mcpServer(
+    new Hermitbox({ url: 'http://127.0.0.1:1', key: 'k' }),
+  )
+  const client = new Client({ name: 'test', version: '1.0.0' })
+  try {
+    await server.connect(far)
+    await client.connect(near)
+    const tools = (await client.listTools()).tools.filter((tool) =>
+      tool.name.startsWith('cloud_database_'),
+    )
+    expect(tools.map((tool) => tool.name).sort()).toEqual([
+      'cloud_database_create',
+      'cloud_database_delete',
+      'cloud_database_fork',
+      'cloud_database_list',
+      'cloud_database_sleep',
+    ])
+    for (const tool of tools)
+      expect(Object.keys(tool.inputSchema.properties ?? {})).not.toContain(
+        'token',
+      )
+    const listed = await client.callTool({
+      name: 'cloud_database_list',
+      arguments: {},
+    })
+    expect(listed.isError).toBe(true)
+    expect(JSON.stringify(listed.content)).toContain(
+      'hermitbox db link cloudflare',
+    )
+  } finally {
+    await client.close()
+    process.env.XDG_CONFIG_HOME = before
+    if (before === undefined) delete process.env.XDG_CONFIG_HOME
+    rmSync(config, { recursive: true, force: true })
   }
 })

@@ -55,6 +55,40 @@ services, whatever its network, because Hermitbox keeps sandboxes off the host, 
 carries a database's connections from this host into a sandbox. Use the `DATABASE_URL` from your
 machine until that relay exists.
 
+## On Cloudflare, in your own account
+
+The same databases can live in your own Cloudflare account instead, one Durable Object each, so
+they are there when your machine is off. Hermitbox puts one Worker, `hermitbox-db`, in the
+account and keeps its key; it runs nothing of its own there and sees nothing you store.
+
+Make an API token with one permission, **Account › Workers Scripts › Edit**, on that account
+only, then link it. The token is read from `CLOUDFLARE_API_TOKEN` or standard input and never
+printed:
+
+```sh
+hermitbox db link cloudflare --account <account id> < token.txt
+hermitbox db create dev --on cloudflare
+hermitbox db bridge dev
+# DATABASE_URL=postgres://postgres@127.0.0.1:41234/postgres
+```
+
+`bridge` serves the database on 127.0.0.1 for as long as it runs; any Postgres client connects
+there. `ls`, `url`, `fork`, `sleep` and `rm` take `--on cloudflare` too, and `hermitbox mcp` gives
+an agent the same verbs as tools (`cloud_database_list`, `_create`, `_fork`, `_sleep`, `_delete`).
+Linking takes a token, so it stays a command a person runs; no tool takes one.
+
+- **A token without the permission** is refused, naming the permission and the step that needed
+  it. So is an account whose plan takes Workers smaller than this one (it needs Workers Paid),
+  and one with no workers.dev subdomain yet (choose one in the dashboard's Workers & Pages once).
+- **Linking again** uploads the Worker again and makes a new key. The databases stay; a link on
+  another machine stops working until it links again too.
+- **`hermitbox db unlink cloudflare`** deletes the stored token and key and says what stays in
+  the account: the Worker and every database's data. With `--delete-worker` it deletes the Worker
+  and every database first. Either way, revoke the token in Cloudflare if nothing else uses it.
+- **Nothing local changes.** Without `--on cloudflare`, every verb is the local one, linked or not.
+
+A sandbox can't name a Cloudflare database in its spec yet; run the bridge where the client is.
+
 ## The rest
 
 ```sh

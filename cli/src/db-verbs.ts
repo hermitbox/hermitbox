@@ -13,6 +13,16 @@ export const DB_VERBS = [
   'sleep',
   'rm',
   'serve',
+  'link',
+  'unlink',
+  'bridge',
+] as const
+/** The flags the verbs take: where a database is, and what linking Cloudflare needs. */
+export const DB_FLAGS = [
+  '--on',
+  '--account',
+  '--bundle',
+  '--delete-worker',
 ] as const
 /** What the supervisor runs, which no person types. */
 export const DB_INTERNAL_VERBS = ['instance'] as const
@@ -23,3 +33,12 @@ export const DB_GUARANTEE =
 
 /** How long a database waits without a connection before it sleeps, unless the environment says. */
 export const IDLE_MS = 5 * MINUTE_MS
+
+/** The Worker's name in the user's account: always hermitbox-db, so it is plain whose it is. */
+export const WORKER_NAME = 'hermitbox-db'
+/**
+ * The one permission `db link cloudflare` needs of its token: a token with only this, on only the
+ * account it links, uploads the Worker and its Durable Objects, sets its key and turns on its
+ * workers.dev address.
+ */
+export const PERMISSION = 'Account › Workers Scripts › Edit'

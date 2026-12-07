@@ -1,0 +1,337 @@
+// SPDX-FileCopyrightText: 2026 The Hermitbox Authors
+// SPDX-License-Identifier: AGPL-3.0-only
+
+/**
+ * `hermitbox db link cloudflare`: puts the hermitbox-db Worker
+ * (`integrations/postgres/worker/`) in the user's own Cloudflare account through Cloudflare's
+ * API, and keeps what the CLI needs to reach it: the account, the API token, the Worker's
+ * workers.dev address and the key the Worker admits (`HERMITBOX_DB_KEY`), in a file only this
+ * user can read. `unlink` forgets them and says what stays in the account. `Linked` is the
+ * client the `--on cloudflare` verbs use. The token is read from the environment or standard
+ * input and never printed, logged or put in an error. Not for local databases (`db.ts`).
+ */
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
+import { dirname, join } from 'node:path'
+import { StatusCodes } from 'http-status-codes'
+import { SECOND_MS } from '../../control/src/durations.ts'
+import {
+  type BundleWorker,
+  unpack,
+} from '../../integrations/postgres/src/bundle.ts'
+import { PERMISSION, WORKER_NAME } from './db-verbs.ts'
+import { userPaths } from './up-paths.ts'
+
+const API = 'https://api.cloudflare.com/client/v4'
+/** Cloudflare's error code for a request the token may not make. */
+const CF_AUTHENTICATION_ERROR = 10000
+/** Cloudflare's error code for a Worker over the plan's size limit. */
+const CF_SCRIPT_TOO_LARGE = 10027
+/** How long link waits for a new Worker to answer at its workers.dev address. */
+const READY_WAIT_MS = 60 * SECOND_MS
+const READY_POLL_MS = 2 * SECOND_MS
+/** Bytes of randomness in the key the Worker admits. */
+const KEY_BYTES = 32
+
+export type Link = { account: string; token: string; url: string; key: string }
+
+export function linkPath(env = process.env) {
+  return join(userPaths(env).config, 'db-cloudflare.json')
+}
+
+export function readLink(env = process.env): Link | undefined {
+  const path = linkPath(env)
+  if (!existsSync(path)) return undefined
+  return JSON.parse(readFileSync(path, 'utf8')) as Link
+}
+
+export function writeLink(link: Link, env = process.env) {
+  const path = linkPath(env)
+  mkdirSync(dirname(path), { recursive: true, mode: 0o700 })
+  const next = `${path}.next`
+  writeFileSync(next, `${JSON.stringify(link, null, 2)}\n`, { mode: 0o600 })
+  renameSync(next, path)
+}
+
+type CfAnswer<T> = {
+  success: boolean
+  errors?: { code: number; message: string }[]
+  result: T
+}
+
+/** A refusal from Cloudflare, in words that name what to do; never the token. */
+export class CloudflareRefused extends Error {}
+
+/** Cloudflare's API with one token, refusing in words that name the missing permission. */
+export function cloudflare(account: string, token: string, fetcher = fetch) {
+  async function call<T>(what: string, path: string, init: RequestInit = {}) {
+    const response = await fetcher(`${API}${path}`, {
+      ...init,
+      headers: { ...init.headers, Authorization: `Bearer ${token}` },
+    })
+    const answer = (await response.json().catch(() => undefined)) as
+      | CfAnswer<T>
+      | undefined
+    if (response.ok && answer?.success) return answer.result
+    const codes = new Set(answer?.errors?.map((error) => error.code))
+    if (
+      response.status === StatusCodes.FORBIDDEN ||
+      codes.has(CF_AUTHENTICATION_ERROR)
+    )
+      throw new CloudflareRefused(
+        `Cloudflare refused to ${what}: the token lacks ${PERMISSION} on account ${account}. Make a token with that permission on that account and link again.`,
+      )
+    if (codes.has(CF_SCRIPT_TOO_LARGE))
+      throw new CloudflareRefused(
+        `Cloudflare refused to ${what}: the Worker is larger than this account's plan takes. It needs the Workers Paid plan, whose Workers may be larger.`,
+      )
+    const said = answer?.errors?.map((error) => error.message).join('; ')
+    throw new CloudflareRefused(
+      `Cloudflare refused to ${what} (${response.status}${said ? `: ${said}` : ''})`,
+    )
+  }
+  return {
+    /** Whether the token is active, as an account token or as a user token. */
+    async verify() {
+      const as = [`/accounts/${account}/tokens/verify`, '/user/tokens/verify']
+      for (const path of as) {
+        const result = await call<{ status: string }>(
+          'check the token',
+          path,
+        ).catch(() => undefined)
+        if (result) return result.status === 'active'
+      }
+      return false
+    },
+    async migrationTag() {
+      const scripts = await call<{ id: string; migration_tag?: string }[]>(
+        'list the Workers',
+        `/accounts/${account}/workers/scripts`,
+      )
+      return scripts.find((script) => script.id === WORKER_NAME)?.migration_tag
+    },
+    upload(form: FormData) {
+      return call('upload the Worker', script(account), {
+        method: 'PUT',
+        body: form,
+      })
+    },
+    async subdomain() {
+      const result = await call<{ subdomain?: string }>(
+        "read the account's workers.dev subdomain",
+        `/accounts/${account}/workers/subdomain`,
+      ).catch((error) => {
+        if (error.message.includes(PERMISSION)) throw error
+        return { subdomain: undefined }
+      })
+      if (!result.subdomain)
+        throw new CloudflareRefused(
+          `Account ${account} has no workers.dev subdomain yet. Open Workers & Pages in Cloudflare's dashboard once to choose one, then link again.`,
+        )
+      return result.subdomain
+    },
+    enableWorkersDev() {
+      return call(
+        "turn on the Worker's workers.dev address",
+        `${script(account)}/subdomain`,
+        {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ enabled: true, previews_enabled: false }),
+        },
+      )
+    },
+    remove() {
+      return call('delete the Worker', `${script(account)}?force=true`, {
+        method: 'DELETE',
+      })
+    },
+  }
+}
+
+const script = (account: string) =>
+  `/accounts/${account}/workers/scripts/${WORKER_NAME}`
+
+/** The migrations after `tag`, in the step form Cloudflare's upload takes. */
+export function pendingMigrations(worker: BundleWorker, tag?: string) {
+  const at = tag
+    ? worker.migrations.findIndex((migration) => migration.tag === tag)
+    : -1
+  if (tag && at < 0)
+    throw new CloudflareRefused(
+      `The ${WORKER_NAME} Worker in this account has migration ${tag}, which this hermitbox does not know; it may be newer. Upgrade hermitbox, or delete that Worker.`,
+    )
+  const steps = worker.migrations.slice(at + 1)
+  const last = steps.at(-1)
+  if (!last) return undefined
+  return {
+    ...(tag ? { old_tag: tag } : {}),
+    new_tag: last.tag,
+    steps: steps.map(({ tag: _tag, ...step }) => step),
+  }
+}
+
+/** The upload's form: the metadata, then every module with its content type. */
+export function uploadForm(
+  bundle: ReturnType<typeof unpack>,
+  key: string,
+  tag?: string,
+) {
+  const migrations = pendingMigrations(bundle.worker, tag)
+  const metadata = {
+    main_module: bundle.modules[0]?.name,
+    compatibility_date: bundle.worker.compatibility_date,
+    bindings: [
+      ...bundle.worker.durable_objects.bindings.map((binding) => ({
+        type: 'durable_object_namespace',
+        ...binding,
+      })),
+      { type: 'secret_text', name: 'HERMITBOX_DB_KEY', text: key },
+    ],
+    ...(migrations ? { migrations } : {}),
+  }
+  const form = new FormData()
+  form.append(
+    'metadata',
+    new Blob([JSON.stringify(metadata)], { type: 'application/json' }),
+  )
+  for (const module of bundle.modules)
+    form.append(
+      module.name,
+      new File([module.bytes.slice()], module.name, { type: module.type }),
+    )
+  return form
+}
+
+/** Where the bundled Worker is: `--bundle`, or the one `bun run bundle` built in this tree. */
+function bundlePath(given?: string) {
+  const built = join(
+    import.meta.dir,
+    '../../integrations/postgres/generated/hermitbox-db.bundle',
+  )
+  const path = given ?? built
+  if (!existsSync(path))
+    throw new Error(
+      `No ${WORKER_NAME} Worker bundle at ${path}. Build it with \`bun run --cwd integrations/postgres bundle\`, or pass --bundle <file>.`,
+    )
+  return path
+}
+
+/** The token, from CLOUDFLARE_API_TOKEN or standard input; never echoed. */
+async function readToken(env = process.env) {
+  const fromEnv = env.CLOUDFLARE_API_TOKEN?.trim()
+  if (fromEnv) return fromEnv
+  if (process.stdin.isTTY)
+    throw new Error(
+      `Give the token in CLOUDFLARE_API_TOKEN or on standard input (\`hermitbox db link cloudflare --account <id> < token-file\`). It needs ${PERMISSION}, on that account only.`,
+    )
+  const token = (await Bun.stdin.text()).trim()
+  if (!token) throw new Error('Standard input held no token')
+  return token
+}
+
+function option(args: string[], name: string) {
+  const at = args.indexOf(name)
+  return at >= 0 ? args[at + 1] : undefined
+}
+
+export async function link(args: string[], env = process.env) {
+  const account = option(args, '--account') ?? env.CLOUDFLARE_ACCOUNT_ID
+  if (!account)
+    throw new Error(
+      `Usage: hermitbox db link cloudflare --account <account-id> [--bundle <file>]\nThe token, with ${PERMISSION}, comes from CLOUDFLARE_API_TOKEN or standard input.`,
+    )
+  const bundle = unpack(
+    new Uint8Array(
+      await Bun.file(bundlePath(option(args, '--bundle'))).arrayBuffer(),
+    ),
+  )
+  const token = await readToken(env)
+  const api = cloudflare(account, token)
+  if (!(await api.verify()))
+    throw new CloudflareRefused(
+      `Cloudflare says this token is not active. Make one with ${PERMISSION} on account ${account}.`,
+    )
+  const key = Buffer.from(
+    crypto.getRandomValues(new Uint8Array(KEY_BYTES)),
+  ).toString('base64url')
+  const tag = await api.migrationTag()
+  await api.upload(uploadForm(bundle, key, tag))
+  const subdomain = await api.subdomain()
+  await api.enableWorkersDev()
+  const url = `https://${WORKER_NAME}.${subdomain}.workers.dev`
+  writeLink({ account, token, url, key }, env)
+  await ready(url, key)
+  console.error(
+    `Linked: the ${WORKER_NAME} Worker is at ${url}, in account ${account}. hermitbox kept the token (${PERMISSION}) and the Worker's key in ${linkPath(env)}, readable by you alone. Make databases there with \`hermitbox db create <name> --on cloudflare\`.`,
+  )
+}
+
+/** Waits for a new Worker to answer at its workers.dev address, which takes a few seconds. */
+async function ready(url: string, key: string) {
+  const until = Date.now() + READY_WAIT_MS
+  while (Date.now() < until) {
+    const answer = await fetch(`${url}/v1/health`, {
+      headers: { Authorization: `Bearer ${key}` },
+    }).catch(() => undefined)
+    if (answer?.ok) return
+    await Bun.sleep(READY_POLL_MS)
+  }
+  throw new Error(
+    `${url} did not answer within ${READY_WAIT_MS / SECOND_MS} seconds; a new workers.dev address can take a little longer. The link is kept: try \`hermitbox db ls --on cloudflare\` in a minute.`,
+  )
+}
+
+export async function unlink(args: string[], env = process.env) {
+  const linked = readLink(env)
+  if (!linked) {
+    console.error('Nothing is linked: hermitbox holds no Cloudflare token.')
+    return
+  }
+  if (args.includes('--delete-worker')) {
+    await cloudflare(linked.account, linked.token).remove()
+    rmSync(linkPath(env), { force: true })
+    console.error(
+      `Deleted the ${WORKER_NAME} Worker, its Durable Objects and every database in it from account ${linked.account}, and removed the stored token. The token itself still exists in Cloudflare: revoke it there if nothing else uses it.`,
+    )
+    return
+  }
+  rmSync(linkPath(env), { force: true })
+  console.error(
+    `Removed the stored token and key. Left in account ${linked.account}: the ${WORKER_NAME} Worker at ${linked.url}, its Durable Objects and every database's data, which nobody can manage without the key. To remove them, delete the ${WORKER_NAME} Worker in Cloudflare's dashboard (or run \`hermitbox db unlink cloudflare --delete-worker\` while linked). The token itself still exists in Cloudflare: revoke it there if nothing else uses it.`,
+  )
+}
+
+/** The linked Worker's `/v1` API, which the `--on cloudflare` verbs use. */
+export function linked(env = process.env) {
+  const link = readLink(env)
+  if (!link)
+    throw new Error(
+      'No Cloudflare account is linked. Link one with `hermitbox db link cloudflare --account <id>`.',
+    )
+  async function ask<T>(method: string, path: string, body?: unknown) {
+    const response = await fetch(`${link?.url}/v1${path}`, {
+      method,
+      headers: {
+        Authorization: `Bearer ${link?.key}`,
+        ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+      },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    })
+    const value = (await response.json().catch(() => ({}))) as T & {
+      error?: string
+    }
+    if (!response.ok)
+      throw new Error(
+        value.error ?? `${WORKER_NAME} ${path}: ${response.status}`,
+      )
+    return value
+  }
+  return { link, ask, wire: `${link.url.replace(/^https:/, 'wss:')}/wire` }
+}
