@@ -74,6 +74,7 @@ async function fresh(
   engine: BrowserEngine | undefined,
   out: NodeJS.WriteStream,
   say: (line: string) => void,
+  turnOn: () => Promise<string | undefined>,
 ) {
   const name = templateFor(engine)
   const names = (await client.templates()).map(
@@ -97,8 +98,9 @@ async function fresh(
       builtinTemplate(name) as NonNullable<ReturnType<typeof builtinTemplate>>,
     )
   } catch (error) {
+    const action = await turnOn().catch(() => undefined)
     throw new Error(
-      `${refusal.message}. Making the ${name} template failed too: ${error instanceof Error ? error.message : String(error)}`,
+      `${refusal.message}. Making the ${name} template failed too: ${error instanceof Error ? error.message : String(error)}. ${action ?? 'Run `hermitbox doctor` on the host: it says what turns the container tier on.'}`,
     )
   }
   say(`Made the ${name} template; next time it is used at once.`)
@@ -110,10 +112,12 @@ export async function screenshot(
   args: string[],
   out: NodeJS.WriteStream = process.stdout,
   say: (line: string) => void = (line) => console.error(line),
+  /** What turns the host's container tier on, when it can be told. */
+  turnOn: () => Promise<string | undefined> = async () => undefined,
 ) {
   const { id, url, engine } = screenshotArgs(args)
   // A PNG in a terminal is noise: it goes to a file or a pipe.
   if (out.isTTY) throw new Error(`Redirect the PNG to a file. ${usage}`)
-  if (!id) return fresh(client, url, engine, out, say)
+  if (!id) return fresh(client, url, engine, out, say, turnOn)
   await shoot(await client.sandbox(id), url, engine, out)
 }

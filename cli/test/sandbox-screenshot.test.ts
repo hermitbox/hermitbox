@@ -125,18 +125,32 @@ test('a container host with no template yet gets one made, then the page', async
   expect(chunks).toHaveLength(1)
 })
 
-test('a template that cannot be made is refused, naming both reasons', async () => {
+test('a template that cannot be made is refused, naming both reasons and the way on', async () => {
   const asked: string[] = []
+  const action =
+    'Start a Docker-compatible engine: rootless Docker or Podman as this user, or Docker as root with the server preset'
   await expect(
     screenshot(
       fake(asked, { container: true, canMake: false }),
       ['https://example.com'],
       sink([]),
       () => {},
+      async () => action,
     ),
   ).rejects.toThrow(
-    'Use the browser template for this tool. Making the browser template failed too: no container runtime',
+    `Use the browser template for this tool. Making the browser template failed too: no container runtime on this host. ${action}`,
   )
+})
+
+test('without an action from the host, the refusal points at hermitbox doctor', async () => {
+  await expect(
+    screenshot(
+      fake([], { container: true, canMake: false }),
+      ['https://example.com'],
+      sink([]),
+      () => {},
+    ),
+  ).rejects.toThrow('Run `hermitbox doctor` on the host')
 })
 
 test('with an ID it uses that sandbox and keeps it', async () => {

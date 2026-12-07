@@ -302,6 +302,10 @@ export async function sandbox(args: string[]): Promise<unknown> {
     await (await import('./sandbox-screenshot.ts')).screenshot(
       client,
       args.slice(1),
+      process.stdout,
+      (line) => console.error(line),
+      async () =>
+        (await import('./doctor.ts')).containerAction(publicCredentials().url),
     )
     return
   }
