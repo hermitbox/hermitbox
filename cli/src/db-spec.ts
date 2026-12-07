@@ -42,10 +42,9 @@ export const BRIDGE_PORT = 5432
 export const SANDBOX_DATABASE_URL = `postgres://postgres@127.0.0.1:${BRIDGE_PORT}/postgres`
 /** The process that runs the bridge, as the sandbox's spec names it. */
 export const BRIDGE_PROCESS = 'postgres-bridge'
-/** Where the bridge lives inside the sandbox's storage. */
-const BRIDGE_FILE = '.hermitbox/postgres-bridge.mjs'
-/** Control's storage mount path when a request names none (`public-model.ts`). */
-const DEFAULT_MOUNT_PATH = '/data'
+/** Where the bridge lives, relative to the sandbox's storage: the files API writes there, and a
+ * spec process starts there on every tier. */
+export const BRIDGE_FILE = '.hermitbox/postgres-bridge.mjs'
 /** A shell's exit status for a command it can't find (POSIX, Shell Command Language 2.8.2). */
 const NO_COMMAND = 127
 /** How long the bridge has to start listening: the process checks for its file each second. */
@@ -86,7 +85,7 @@ export async function resolveSpec(
       `postgres: ${name} on Cloudflare: ${error instanceof Error ? error.message : String(error)}; make it with hermitbox db create ${name} --on cloudflare`,
     )
   })
-  const path = `${request.storage?.mountPath ?? DEFAULT_MOUNT_PATH}/${BRIDGE_FILE}`
+  const path = BRIDGE_FILE
   const image = request.image ?? 'the default image'
   return {
     request: cloudRequest(request, name, database, path),

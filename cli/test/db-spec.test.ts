@@ -8,6 +8,7 @@ import { expect, test } from 'bun:test'
 import type { Sandbox } from 'hermitbox'
 import type { DatabaseView } from '../src/db-serve.ts'
 import {
+  BRIDGE_FILE,
   BRIDGE_PORT,
   BRIDGE_PROCESS,
   bridgeProcess,
@@ -17,7 +18,7 @@ import {
   SANDBOX_DATABASE_URL,
 } from '../src/db-spec.ts'
 
-const BRIDGE = '/data/.hermitbox/postgres-bridge.mjs'
+const BRIDGE = BRIDGE_FILE
 
 const dev: DatabaseView = {
   name: 'dev',
@@ -121,6 +122,7 @@ test('the bridge is a spec process: kept running on every boot, its file in the 
   ])
   // The token travels as the sandbox's secret, never as an argument.
   expect(JSON.stringify(process)).not.toContain(cloud.token)
+  // The path is relative: the process starts in the storage, wherever a tier mounts it.
   const elsewhere = await resolveSpec(
     {
       storage: { mountPath: '/srv', sizeGb: 1 },
@@ -132,7 +134,7 @@ test('the bridge is a spec process: kept running on every boot, its file in the 
   )
   expect(elsewhere.request.processes).toEqual([
     { name: 'app', command: ['bun', 'app.ts'] },
-    bridgeProcess('/srv/.hermitbox/postgres-bridge.mjs', cloud.wire),
+    bridgeProcess(BRIDGE_FILE, cloud.wire),
   ])
 })
 
