@@ -56,16 +56,21 @@ with SQLite).
    bunx wrangler dev                # http://localhost:8787
    ```
 
-2. In the Cloudflare dashboard, make a Turnstile widget for the hostname you will use (your
-   `workers.dev` address at first) and put its site key in `wrangler.toml` as `TURNSTILE_SITE_KEY`.
-3. Deploy, then give the Worker the widget's secret key:
+2. In `wrangler.toml`, put your own hostname in `routes` in place of `box.hermitbox.dev`, or set
+   `workers_dev = true` and remove `routes` to use your `workers.dev` address.
+3. In the Cloudflare dashboard, make a Turnstile widget for that hostname and put its site key in
+   `wrangler.toml` as `TURNSTILE_SITE_KEY`.
+4. Deploy, then give the Worker the widget's secret key, and, if you like, your own bounds:
 
    ```sh
    bunx wrangler deploy
    bunx wrangler secret put TURNSTILE_SECRET
+   bunx wrangler secret put BOX_LIVE_MACHINES      # optional, each a whole number
+   bunx wrangler secret put BOX_ADDRESS_MACHINES
+   bunx wrangler secret put BOX_MAX_AGE_DAYS
    ```
 
-4. Open the address `wrangler deploy` printed and click **get my Linux**.
+5. Open your hostname and click **get my Linux**.
 
 For `hbx browse` and `hbx shot` (a web page's text or a screenshot from inside the machine), also
 deploy [examples/browser-worker](https://github.com/hermitbox/hermitbox/tree/main/examples/browser-worker)
@@ -73,14 +78,16 @@ and set `BROWSER_SECRET` on both. Without it, a machine works and says it has no
 
 ## Limits and cost
 
-Every limit is in `src/limits.ts`, so you can change them in one place:
+Every limit is in `src/limits.ts`, so you can change them in one place; the maximum age and the
+counts of live machines are the Worker's secrets, with small defaults without them:
 
 | Limit | Value |
 | --- | --- |
 | Memory, disk, CPUs | 48 MiB, 128 MiB, 1, no network |
 | Awake time | 3 minutes of running kernel over a machine's life; sleep doesn't count |
-| Lifetime | Deleted, with its rows, 15 minutes after it is made |
+| Lifetime | Deleted, with its rows, a day after its last use, and at its maximum age (`BOX_MAX_AGE_DAYS`) however often it is used |
 | Who can make one | A Turnstile check, a cap on machines an hour, and a cap per address |
+| Alive at once | At most `BOX_LIVE_MACHINES` machines, and `BOX_ADDRESS_MACHINES` from one address |
 
 It runs on Cloudflare's Workers paid plan. An awake machine is billed as Durable Object duration and
 requests; a sleeping one only as its stored rows (about 2 MB of disk and 20 MB of snapshot). See

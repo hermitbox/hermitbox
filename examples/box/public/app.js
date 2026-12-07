@@ -54,11 +54,33 @@ const nameOf = (id) => `box-${id.slice(0, 4)}`
 function span(ms) {
   const s = Math.max(0, Math.round(ms / 1000))
   if (s < 60) return `${s}s`
-  return s % 60 ? `${Math.floor(s / 60)}m ${s % 60}s` : `${Math.floor(s / 60)}m`
+  if (s < 3600)
+    return s % 60
+      ? `${Math.floor(s / 60)}m ${s % 60}s`
+      : `${Math.floor(s / 60)}m`
+  const h = Math.floor(s / 3600)
+  const m = Math.floor((s % 3600) / 60)
+  if (h < 48) return m ? `${h}h ${m}m` : `${h}h`
+  return `${Math.floor(h / 24)}d ${h % 24}h`
 }
 
+/** A time of day, with its day when it isn't today. */
 function clock(ms) {
-  return new Date(ms).toTimeString().slice(0, 5)
+  const d = new Date(ms)
+  const time = d.toTimeString().slice(0, 5)
+  if (d.toDateString() === new Date().toDateString()) return time
+  const day = d.toLocaleDateString(undefined, {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+  })
+  return `${day} ${time}`
+}
+
+/** How long a machine lives: a day after its last use, a few days in all. */
+function lifetime() {
+  const l = config.limits
+  return `${span(l.lifetimeMs)} after its last use, ${l.maxAgeDays} days at most`
 }
 
 function remember(id) {
@@ -224,7 +246,7 @@ async function create() {
   const l = config.limits
   log(
     'ok',
-    `Created Durable Object ${body.name}: 1 cpu, ${l.memoryMiB} MiB, ${mib(l.diskBytes)} of SQLite disk, ${span(l.lifetimeMs)} to live`,
+    `Created Durable Object ${body.name}: 1 cpu, ${l.memoryMiB} MiB, ${mib(l.diskBytes)} of SQLite disk; kept ${lifetime()}`,
     took(t),
   )
   remember(body.id)
@@ -277,7 +299,7 @@ function connect(id) {
 function expired() {
   log(
     'fail',
-    `${nameOf(boxId)} reached its ${span(config.limits.lifetimeMs)}; it and its SQLite rows are deleted. Reload for a new one.`,
+    `${nameOf(boxId)} has ended (machines are kept ${lifetime()}); it and its SQLite rows are deleted. Reload for a new one.`,
   )
   remember('')
   setState('gone')
@@ -489,14 +511,14 @@ async function start() {
     }
     log(
       'info',
-      `${nameOf(id)} is gone (machines live ${span(config.limits.lifetimeMs)}); get a new one below`,
+      `${nameOf(id)} is gone (machines are kept ${lifetime()}); get a new one below`,
     )
     remember('')
   }
   claimed = false
   // Nothing is made until the visitor asks for it.
   $('c-mem').textContent = config.limits.memoryMiB
-  $('c-life').textContent = span(config.limits.lifetimeMs)
+  $('c-life').textContent = lifetime()
   $('claim').hidden = false
   $('get').focus()
   await new Promise((resolve) => {
