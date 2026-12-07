@@ -4,10 +4,10 @@
  * `import.meta.main`, so `bridge.ts`'s own entry only runs under Bun. Takes the database's
  * WebSocket address and a port; the token comes from HERMITBOX_PG_TOKEN and the password every
  * client must give from HERMITBOX_PG_PASSWORD, never an argument.
- * Once it holds the port it writes `<its own file>.ready`, so whoever started it can tell its
- * listener from another program's on the same port.
+ * It removes `<its own file>.ready` as it starts and writes it, with its pid, once it holds the
+ * port, so whoever started it can tell this run's listener from another program's on that port.
  */
-import { writeFileSync } from 'node:fs'
+import { rmSync, writeFileSync } from 'node:fs'
 import { listen } from './bridge.ts'
 
 const DEFAULT_PORT = 5432
@@ -24,12 +24,15 @@ if (
   )
   process.exit(2)
 }
+// A marker left by an earlier run, before a restart, never stands for this one: it goes first,
+// and comes back only once this run holds the port.
+const self = process.argv[1]
+if (self) rmSync(`${self}.ready`, { force: true })
 const served = await listen(
   url,
   token,
   port ? Number(port) : DEFAULT_PORT,
   password,
 )
-const self = process.argv[1]
 if (self) writeFileSync(`${self}.ready`, `${process.pid}\n`)
 console.log(`bridge: listening on 127.0.0.1:${served.port}`)

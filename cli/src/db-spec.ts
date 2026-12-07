@@ -222,7 +222,7 @@ export async function placeBridge(
   // A create retried with its idempotency key answers with the sandbox made the first time: its
   // bridge is already in place and running, which is done, not a port taken by something else.
   const ready = `${path}.ready`
-  if (await placed(sandbox, path, ready)) return
+  if (runtime && (await placed(sandbox, path, ready, runtime))) return
   if (found.code !== 0 || !runtime)
     throw new Error(
       `postgres: ${name} needs Bun or Node 22 in the sandbox's image to run its bridge, and ${image} has neither. Add one to the image, or use one that has it (oven/bun, node:22).`,
@@ -256,14 +256,20 @@ export async function placeBridge(
   )
 }
 
-/** Whether this sandbox already has this bridge, running: its file as this CLI ships it, and the
- * ready marker the bridge writes once it holds its port. */
-async function placed(sandbox: Sandbox, path: string, ready: string) {
-  const marked = await sandbox.files.stat(ready).then(
-    () => true,
-    () => false,
-  )
-  if (!marked) return false
-  const current = await sandbox.read(path).catch(() => undefined)
-  return current === bridgeSource
+/** Whether this sandbox already has this bridge, running: its file as this CLI ships it, a ready
+ * marker (written by the bridge only once it holds its port, and removed as it starts), and the
+ * process the marker names still alive and still the bridge. What it can't confirm is no. */
+async function placed(
+  sandbox: Sandbox,
+  path: string,
+  ready: string,
+  runtime: string,
+) {
+  const marker = await sandbox.read(ready).catch(() => undefined)
+  const pid = Number(marker?.trim())
+  if (!Number.isSafeInteger(pid) || pid <= 0) return false
+  if ((await sandbox.read(path).catch(() => undefined)) !== bridgeSource)
+    return false
+  const alive = `try{process.kill(${pid},0);process.exit(require('fs').readFileSync('/proc/${pid}/cmdline','utf8').includes(${JSON.stringify(path.split('/').pop())})?0:1)}catch{process.exit(1)}`
+  return (await sandbox.run([runtime, '-e', alive])).code === 0
 }

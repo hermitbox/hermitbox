@@ -25,7 +25,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 */
 // integrations/postgres/bridge-main.ts
-import { writeFileSync } from "node:fs";
+import { rmSync, writeFileSync } from "node:fs";
 
 // integrations/postgres/bridge.ts
 import { createServer } from "node:net";
@@ -1189,8 +1189,10 @@ if (!token || !password || !(url?.startsWith("wss://") || url?.startsWith("ws://
   console.error("usage: HERMITBOX_PG_TOKEN='…' HERMITBOX_PG_PASSWORD='…' hermitbox-pg-bridge.mjs 'wss://…/wire' [port]");
   process.exit(2);
 }
-var served = await listen(url, token, port ? Number(port) : DEFAULT_PORT2, password);
 var self = process.argv[1];
+if (self)
+  rmSync(`${self}.ready`, { force: true });
+var served = await listen(url, token, port ? Number(port) : DEFAULT_PORT2, password);
 if (self)
   writeFileSync(`${self}.ready`, `${process.pid}
 `);

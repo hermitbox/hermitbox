@@ -180,12 +180,15 @@ function sandbox(
     websocket = true,
     taken = false,
     placed,
+    alive = true,
   }: {
     shell?: boolean
     websocket?: boolean
     taken?: boolean
-    /** A bridge already in the storage and running, as a create retry finds: its file's text. */
+    /** A bridge already in the storage, as a create retry finds: its file's text. */
     placed?: string
+    /** Whether the process its ready marker names is still the bridge. */
+    alive?: boolean
   } = {},
 ) {
   const wrote: string[] = []
@@ -197,6 +200,8 @@ function sandbox(
           ? { stdout: '', code: 127 }
           : { stdout: runtime ? `${runtime}\n` : '', code: runtime ? 0 : 1 }
       const script = command[2] ?? ''
+      if (script.includes('process.kill'))
+        return { stdout: '', code: alive ? 0 : 1 }
       if (script.includes('WebSocket'))
         return { stdout: '', code: websocket ? 0 : 1 }
       if (script.includes('connect('))
@@ -207,8 +212,10 @@ function sandbox(
       wrote.push(path)
     },
     read: async (path: string) => {
-      if (placed === undefined || path !== BRIDGE) throw new Error('not found')
-      return placed
+      if (placed === undefined) throw new Error('not found')
+      if (path === `${BRIDGE}.ready`) return '7\n'
+      if (path === BRIDGE) return placed
+      throw new Error('not found')
     },
     files: {
       delete: async (path: string) => {
@@ -317,4 +324,17 @@ test('a create retry finds its bridge in place and running, and leaves it as it 
   await expect(
     placeBridge(other.box, 'dev', 'oven/bun:1', BRIDGE),
   ).rejects.toThrow('already does')
+})
+
+test("a ready marker from an earlier run, whose bridge is gone, doesn't stand for one now", async () => {
+  // After a restart another program may hold 5432; a marker alone must not pass for the bridge.
+  const stale = sandbox('/usr/local/bin/bun', {
+    taken: true,
+    placed: bridgeSource,
+    alive: false,
+  })
+  await expect(
+    placeBridge(stale.box, 'dev', 'oven/bun:1', BRIDGE),
+  ).rejects.toThrow('already does')
+  expect(stale.wrote).toEqual([])
 })
