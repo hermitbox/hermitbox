@@ -107,6 +107,26 @@ pub struct ContainerSpec {
     pub(crate) oom_score_adj: i32,
 }
 
+/// Why an agent that takes `--processes` at `version` can't start these, if it can't: one
+/// before spec processes, or one before a process's `readyPort`.
+pub(crate) fn spec_processes_problem(
+    processes: &[crate::protocol::ProcessSpec],
+    version: u16,
+) -> Option<&'static str> {
+    use hermitbox_agent::spec_processes as spec;
+    if processes.is_empty() {
+        None
+    } else if version < spec::FIRST_VERSION {
+        Some(spec::UNSUPPORTED)
+    } else if version < spec::READY_VERSION
+        && processes.iter().any(|process| process.ready_port.is_some())
+    {
+        Some(spec::READY_UNSUPPORTED)
+    } else {
+        None
+    }
+}
+
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub(crate) struct AgentBoot {
     #[serde(default)]
@@ -685,6 +705,7 @@ mod tests {
         let process = crate::protocol::ProcessSpec {
             name: "bridge".into(),
             command: vec!["bun".into(), "/data/bridge.mjs".into()],
+            ready_port: Some(5432),
         };
         let arguments = boot(vec![process.clone()]).bootstrap_processes();
         assert_eq!(
@@ -695,6 +716,7 @@ mod tests {
         assert_eq!(parsed.len(), 1);
         assert_eq!(parsed[0].name, process.name);
         assert_eq!(parsed[0].command, process.command);
+        assert_eq!(parsed[0].ready_port, process.ready_port);
     }
 
     #[test]

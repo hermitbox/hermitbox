@@ -136,6 +136,11 @@ pub(crate) struct ProcessSpec {
     /// Lowercase letters, digits and dashes; unique within the spec.
     pub(crate) name: String,
     pub(crate) command: Vec<String>,
+    /// The TCP port it listens on, on 127.0.0.1, once ready: the entrypoint and the spec's other
+    /// processes start once it accepts connections, for at most 30 seconds. Sent only after the
+    /// serving tier announces process-ready.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) ready_port: Option<u16>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]

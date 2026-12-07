@@ -77,6 +77,12 @@ impl Manager {
                             .unwrap()
                             .on(&spec_processes_key(tier)),
                 ),
+                (
+                    crate::protocol::PROCESS_READY_FEATURE,
+                    isolation != crate::protocol::Isolation::Wasm
+                        && self.agent_binary(runtime.as_ref()).is_some()
+                        && self.host_probe.lock().unwrap().on(&process_ready_key(tier)),
+                ),
             ] {
                 if available {
                     features.push(format!("tier-{tier}:{feature}"));
@@ -298,25 +304,25 @@ impl Manager {
                 answered = false;
                 continue;
             };
-            let capability = match guest {
-                Some(version) if version < hermitbox_agent::spec_processes::VERSION => {
-                    crate::capability::Capability::new(
-                        crate::capability::State::Off,
-                        hermitbox_agent::spec_processes::UNSUPPORTED,
-                        "Update this host's VM bundle with hermitbox",
-                    )
-                }
-                _ => host,
+            // A tier that boots its own agent answers with its guest's version; any other with
+            // the host's agent executable.
+            let [processes, ready] = match guest {
+                Some(version) => spec_processes_answers(
+                    Some(version),
+                    "Update this host's VM bundle with hermitbox",
+                ),
+                None => host,
             };
-            answers.push((key, capability));
+            answers.push((key, processes));
+            answers.push((process_ready_key(tier), ready));
         }
         self.host_probe.lock().unwrap().capabilities.extend(answers);
         answered
     }
 
-    /// Whether the trusted agent executable starts a spec's processes, asked of it; `None` when
-    /// it could not be asked this time, to be asked again.
-    async fn spec_processes_capability(&self) -> Option<crate::capability::Capability> {
+    /// Whether the trusted agent executable starts a spec's processes, and waits on a process's
+    /// readyPort, asked of it; `None` when it could not be asked this time, to be asked again.
+    async fn spec_processes_capability(&self) -> Option<[crate::capability::Capability; 2]> {
         let binary = self
             .runtime
             .tiers()
@@ -326,24 +332,16 @@ impl Manager {
             .filter_map(|isolation| self.runtime_for(Some(isolation)).ok())
             .find_map(|runtime| self.agent_binary(runtime.as_ref()));
         let Some(binary) = binary else {
-            return Some(crate::capability::Capability::new(
-                crate::capability::State::Off,
-                "No trusted agent executable",
+            return Some(spec_processes_answers(
+                None,
                 "Install hermitbox's agent on this host",
             ));
         };
         let found = crate::runtime::agent_capabilities(&binary).await?;
-        Some(
-            if found.processes_version >= hermitbox_agent::spec_processes::VERSION {
-                crate::capability::Capability::on("The trusted agent starts a spec's processes")
-            } else {
-                crate::capability::Capability::new(
-                    crate::capability::State::Off,
-                    hermitbox_agent::spec_processes::UNSUPPORTED,
-                    "Update hermitbox on this host",
-                )
-            },
-        )
+        Some(spec_processes_answers(
+            Some(found.processes_version),
+            "Update hermitbox on this host",
+        ))
     }
 
     pub(crate) async fn refresh_firewall(&self) {
@@ -647,4 +645,42 @@ fn namespace_capability(
 /// The host probe's record of whether `tier` starts a spec's processes.
 fn spec_processes_key(tier: &str) -> String {
     format!("{}:{tier}", crate::protocol::PROCESSES_FEATURE)
+}
+
+/// The host probe's record of whether `tier` waits on a process's readyPort.
+fn process_ready_key(tier: &str) -> String {
+    format!("{}:{tier}", crate::protocol::PROCESS_READY_FEATURE)
+}
+
+/// What an agent taking `--processes` at `version` answers for spec processes and for a
+/// process's readyPort; `None` is no agent executable at all.
+fn spec_processes_answers(
+    version: Option<u16>,
+    update: &str,
+) -> [crate::capability::Capability; 2] {
+    use crate::capability::{Capability, State};
+    use hermitbox_agent::spec_processes as spec;
+    let Some(version) = version else {
+        let none = Capability::new(State::Off, "No trusted agent executable", update);
+        return [none.clone(), none];
+    };
+    let answer = |from: u16, evidence: &str, problem: &str| {
+        if version >= from {
+            Capability::on(evidence)
+        } else {
+            Capability::new(State::Off, problem, update)
+        }
+    };
+    [
+        answer(
+            spec::FIRST_VERSION,
+            "The trusted agent starts a spec's processes",
+            spec::UNSUPPORTED,
+        ),
+        answer(
+            spec::READY_VERSION,
+            "The trusted agent waits on a process's readyPort",
+            spec::READY_UNSUPPORTED,
+        ),
+    ]
 }

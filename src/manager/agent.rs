@@ -36,6 +36,7 @@ impl Manager {
     pub(crate) async fn require_spec_processes(
         &self,
         runtime: &dyn ContainerRuntime,
+        processes: &[crate::protocol::ProcessSpec],
     ) -> Result<(), NodeError> {
         let refuse = |problem: &str| {
             NodeError::Invalid(vec![FieldError {
@@ -49,10 +50,10 @@ impl Manager {
         let version = crate::runtime::agent_capabilities(&binary)
             .await
             .map_or(0, |capabilities| capabilities.processes_version);
-        if version < hermitbox_agent::spec_processes::VERSION {
-            return Err(refuse(hermitbox_agent::spec_processes::UNSUPPORTED));
+        match crate::runtime::spec_processes_problem(processes, version) {
+            Some(problem) => Err(refuse(problem)),
+            None => Ok(()),
         }
-        Ok(())
     }
 
     pub(super) fn requested_ports(

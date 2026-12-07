@@ -439,6 +439,16 @@
           "name": {
             "description": "Lowercase letters, digits and dashes; unique within the spec.",
             "type": "string"
+          },
+          "readyPort": {
+            "description": "The TCP port it listens on, on 127.0.0.1, once ready: the entrypoint and the spec's other\nprocesses start once it accepts connections, for at most 30 seconds. Sent only after the\nserving tier announces process-ready.",
+            "format": "uint16",
+            "maximum": 65535,
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
           }
         },
         "required": [
@@ -1065,7 +1075,8 @@
     "maxCommandArguments": 64,
     "maxNameBytes": 32,
     "maxProcesses": 8,
-    "minSecretMatch": 8
+    "minSecretMatch": 8,
+    "readyFeature": "process-ready"
   },
   "x-hermitbox-resources": {
     "cpuLimitProblem": "CPU ceilings and weights require container isolation",
@@ -1091,7 +1102,8 @@
       "native-fuse-mounts",
       "agent",
       "wasm-packages",
-      "processes"
+      "processes",
+      "process-ready"
     ]
   },
   "x-hermitbox-wasm": {

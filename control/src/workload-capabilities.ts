@@ -42,6 +42,9 @@ export function workloadFeatures(spec: RuntimeSpec): string[] {
     ...(spec.processes?.length
       ? [contract['x-hermitbox-processes'].feature]
       : []),
+    ...(spec.processes?.some((process) => process.readyPort !== undefined)
+      ? [contract['x-hermitbox-processes'].readyFeature]
+      : []),
     ...(spec.network === 'none'
       ? [contract['x-hermitbox-network'].policyFeature]
       : []),

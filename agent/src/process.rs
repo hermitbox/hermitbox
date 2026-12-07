@@ -302,12 +302,28 @@ struct Entry {
     fingerprint: Vec<u8>,
 }
 
+/// How long a child stays exited before the reaper takes it as an orphan: long past the moment
+/// the agent's own wait on a child it spawned reaps it.
+const ORPHAN_GRACE: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// Whether `pid` has exited and waits to be reaped (state Z in `/proc/<pid>/stat`).
+fn exited_child(pid: i32) -> bool {
+    std::fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|stat| {
+        // The state follows the command name, which is in parentheses and may hold any byte.
+        stat.rsplit_once(')')
+            .and_then(|(_, rest)| rest.split_whitespace().next())
+            == Some("Z")
+    })
+}
+
 pub struct Processes {
     held: Mutex<HashMap<String, Entry>>,
     closed: AtomicBool,
     pub data: PathBuf,
     pub secret_env: String,
     backend: Option<Arc<dyn Backend>>,
+    /// Children the reaper has seen exited but not reaped, and since when (`reap_orphans`).
+    exited: Mutex<HashMap<i32, std::time::Instant>>,
     pub(crate) kernels: crate::kernel_slots::KernelSlots,
     pub(crate) tools: crate::tool_slots::ToolSlots,
 }
@@ -320,6 +336,7 @@ impl Processes {
             data,
             secret_env,
             backend: None,
+            exited: Default::default(),
             kernels: Default::default(),
             tools: Default::default(),
         }
@@ -385,6 +402,13 @@ impl Processes {
         let Ok(tasks) = std::fs::read_dir("/proc/self/task") else {
             return;
         };
+        // A child the agent spawned for itself (a tool's helper, `sshd -T`) is waited on by
+        // whoever spawned it, and taking its exit first would leave that wait with nothing. So
+        // only a child that has stayed exited for ORPHAN_GRACE, which no such wait leaves, is
+        // reaped here: an orphan handed to this PID 1.
+        let now = std::time::Instant::now();
+        let mut exited = self.exited.lock().unwrap();
+        let mut still = HashMap::new();
         for task in tasks.flatten() {
             let Ok(children) = std::fs::read_to_string(task.path().join("children")) else {
                 continue;
@@ -393,15 +417,19 @@ impl Processes {
                 .split_whitespace()
                 .filter_map(|s| s.parse::<i32>().ok())
             {
-                if held.values().any(|e| e.process.pid == pid as u32) {
+                if held.values().any(|e| e.process.pid == pid as u32) || !exited_child(pid) {
                     continue;
                 }
-                if let Some(pid) = rustix::process::Pid::from_raw(pid) {
+                let since = exited.get(&pid).copied().unwrap_or(now);
+                if now.duration_since(since) < ORPHAN_GRACE {
+                    still.insert(pid, since);
+                } else if let Some(pid) = rustix::process::Pid::from_raw(pid) {
                     let _ =
                         rustix::process::waitpid(Some(pid), rustix::process::WaitOptions::NOHANG);
                 }
             }
         }
+        *exited = still;
     }
 
     pub fn start(
@@ -767,5 +795,44 @@ impl Process {
 
     pub async fn guest_finished(&self, code: Option<i32>, timed_out: bool) {
         self.finish(code, timed_out).await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Waits up to a second for `pid` to have exited.
+    fn until_exited(pid: i32) {
+        for _ in 0..100 {
+            if exited_child(pid) {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        panic!("{pid} never exited");
+    }
+
+    #[test]
+    fn a_child_its_spawner_waits_on_keeps_its_exit_and_an_orphan_is_reaped_after_the_grace() {
+        let processes = Processes::new(std::env::temp_dir(), String::new());
+        // Spawned and waited on by its own spawner, as a tool's `sshd -T` is.
+        let mut own = std::process::Command::new("sh")
+            .args(["-c", "exit 3"])
+            .spawn()
+            .unwrap();
+        until_exited(own.id() as i32);
+        processes.reap_orphans();
+        assert_eq!(own.wait().unwrap().code(), Some(3));
+        // Never waited on: taken once it has stayed exited past the grace.
+        let orphan = std::process::Command::new("true").spawn().unwrap();
+        let pid = orphan.id() as i32;
+        std::mem::forget(orphan);
+        until_exited(pid);
+        processes.reap_orphans();
+        assert!(exited_child(pid), "reaped before the grace");
+        std::thread::sleep(ORPHAN_GRACE);
+        processes.reap_orphans();
+        assert!(!exited_child(pid), "still unreaped after the grace");
     }
 }

@@ -2842,7 +2842,8 @@
     "maxCommandArguments": 64,
     "maxNameBytes": 32,
     "maxProcesses": 8,
-    "minSecretMatch": 8
+    "minSecretMatch": 8,
+    "readyFeature": "process-ready"
   },
   "x-hermitbox-resources": {
     "cpuLimitProblem": "CPU ceilings and weights require container isolation",
@@ -2868,7 +2869,8 @@
       "native-fuse-mounts",
       "agent",
       "wasm-packages",
-      "processes"
+      "processes",
+      "process-ready"
     ]
   },
   "x-hermitbox-wasm": {

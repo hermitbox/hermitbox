@@ -78,9 +78,12 @@ pub const TIER_SCOPED_FEATURES: &[&str] = &[
     "agent",
     "wasm-packages",
     PROCESSES_FEATURE,
+    PROCESS_READY_FEATURE,
 ];
 /// A spec's `processes`, started and kept running by the tier's agent at every boot.
 pub const PROCESSES_FEATURE: &str = "processes";
+/// A spec process's `readyPort`, which the tier's agent waits on before the rest starts.
+pub const PROCESS_READY_FEATURE: &str = "process-ready";
 /// A ready tier names the engine serving it as `tier-<tier>:engine-<engine>`.
 pub(crate) const ENGINE_FEATURE_PREFIX: &str = "engine-";
 /// A ready tier says whether its engine runs rootless (`tier-<tier>:rootless`) or rootful.
