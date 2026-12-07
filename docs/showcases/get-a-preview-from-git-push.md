@@ -17,7 +17,7 @@ project and a server per branch that runs all day whether anyone looks or not.
 Here a preview is one `git push`. The remote reads the commit, works out how to run it with
 Hermitbox's own detection (the one `hermitbox template from` uses), starts it in a sandbox on your
 Hermitbox host and prints the link while the push is still open. The first push of a repository
-takes about a minute, most of it installing packages. The next push forks the last preview, packages
+takes under a minute, most of it installing packages. The next push forks the last preview, packages
 included, so it is ready in about 20 s. Every version keeps its own address. A preview with no
 visitors sleeps after five minutes and wakes on the next request, in about 3 s.
 
@@ -29,11 +29,11 @@ after its first push however much it is used. The one you build below has the li
 ```console
 $ git push https://push.hermitbox.dev/quiet-otter-4821 main
 remote: hermitbox: a react app on port 5173
-remote: forked the last preview in 6.4 s, its packages with it
-remote: installed in 6.1 s
-remote: started in 2.2 s
+remote: forked the last preview in 6.9 s, its packages with it
+remote: installed in 5.8 s
+remote: started in 2.3 s
 remote:
-remote: preview  https://quiet-otter-4821-v2.push.hermitbox.dev   ready in 17.0 s
+remote: preview  https://quiet-otter-4821-v2.push.hermitbox.dev   ready in 17.8 s
 remote: newest   https://quiet-otter-4821.push.hermitbox.dev
 ```
 

@@ -53,11 +53,21 @@ const DROPPED = [
   'x-real-ip',
 ]
 
+/**
+ * Cloudflare's own answers for an origin that reset the connection, refused
+ * it or never answered: 520 to 524 in Cloudflare's "Cloudflare 5xx errors"
+ * (developers.cloudflare.com/support/troubleshooting/http-status-codes/).
+ * A Worker's fetch passes them on when the host's edge resets a request to a
+ * preview that is still waking.
+ */
+const CLOUDFLARE_ORIGIN_ERRORS = [520, 521, 522, 523, 524]
+
 /** The answers a waking preview gives until its app listens again. */
 const WAKING = new Set<number>([
   StatusCodes.BAD_GATEWAY,
   StatusCodes.SERVICE_UNAVAILABLE,
   StatusCodes.GATEWAY_TIMEOUT,
+  ...CLOUDFLARE_ORIGIN_ERRORS,
 ])
 /** How long a request waits for a waking preview, and how often it asks. */
 const WAKE_MS = MINUTE_MS
