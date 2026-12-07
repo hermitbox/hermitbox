@@ -1,11 +1,18 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // The first screen: a fresh remote name in the push line, and the copy buttons.
 const push = document.getElementById('push')
+// The remote's address is kept on one line; the line wraps around it.
+const line = (name) => {
+  const remote = document.createElement('span')
+  remote.className = 'remote'
+  remote.textContent = `${location.origin}/${name}`
+  push.replaceChildren('git push ', remote, ' main')
+}
 try {
   const { name } = await (await fetch('/api/name')).json()
-  push.textContent = `git push ${location.origin}/${name} main`
+  line(name)
 } catch {
-  push.textContent = `git push ${location.origin}/your-name main`
+  line('your-name')
 }
 for (const button of document.querySelectorAll('[data-copy]')) {
   button.addEventListener('click', async () => {

@@ -23,7 +23,10 @@
   .cli code::before { content: '$ '; color: var(--dim); }
   .cli button { all: unset; cursor: pointer; color: var(--dim); grid-row: 1 / span 3; grid-column: 2; align-self: start; }
   .door { margin-top: 28px; border-color: var(--ok); }
-  .door code { color: var(--hi); }
+  .door { grid-template-columns: 1fr; }
+  .door code { color: var(--hi); white-space: pre-wrap; }
+  .door .remote { white-space: nowrap; }
+  .door button { grid-row: auto; grid-column: 1; justify-self: end; }
   .door button { color: var(--ok); }
   .cli button:hover { color: var(--hi); }
   .or { color: var(--dim); margin-top: 30px; }
@@ -41,7 +44,7 @@
   <h1 class="one">A live preview of your app.</h1>
   <p class="two">Push your repository here and get a link to it, running. Each push gets its own link, and the next one starts from the last, so it is ready in about 20 s.</p>
   <div class="cli door">
-    <code id="push">git push https://push.hermitbox.dev/your-name main</code>
+    <code id="push">git push <span class="remote">https://push.hermitbox.dev/your-name</span> main</code>
     <button type="button" data-copy="push">copy</button>
   </div>
   <p class="or">or in your terminal, on any Linux, from your repository's folder:</p>
