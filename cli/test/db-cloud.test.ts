@@ -30,7 +30,7 @@ import {
   uploadForm,
   writeLink,
 } from '../src/db-cloud.ts'
-import { shown, wireTarget } from '../src/db-cloud-verbs.ts'
+import { hostBridgePassword, shown, wireTarget } from '../src/db-cloud-verbs.ts'
 import { PERMISSION, WORKER_NAME } from '../src/db-verbs.ts'
 
 const TOKEN = 'cf-token-that-must-never-show'
@@ -352,4 +352,12 @@ test('db bridge --wire takes a wss address, its token from the environment, and 
   // The token is never an argument.
   expect(() => wireTarget(['--wire', wire], {})).toThrow('HERMITBOX_PG_TOKEN')
   expect(() => wireTarget(['--wire', wire, 'x'], env)).toThrow('Not a port')
+})
+
+test("a bridge on this machine asks for a password made from its database's token", () => {
+  const password = hostBridgePassword('token-a')
+  expect(password).toMatch(/^[\w-]{43}$/)
+  // The same each time the bridge starts, and another database's differs.
+  expect(hostBridgePassword('token-a')).toBe(password)
+  expect(hostBridgePassword('token-b')).not.toBe(password)
 })

@@ -95,7 +95,7 @@ secrets, with small defaults without them:
 
 | Limit | Value |
 | --- | --- |
-| The agent's Linux | 64 MiB of memory, 128 MiB of disk, one CPU, no network |
+| The agent's Linux | 48 MiB of memory, 128 MiB of disk, one CPU, no network |
 | An agent | 20 messages of at most 8 model calls each; deleted a day after its last use, and at its maximum age (`AGENT_MAX_AGE_DAYS`) however often it is used |
 | Alive at once | At most `AGENT_LIVE_AGENTS` agents, and `AGENT_ADDRESS_AGENTS` from one address, forks included |
 | The whole demo | A Turnstile check, caps on agents an hour and per address, and a daily budget of model calls and tokens |

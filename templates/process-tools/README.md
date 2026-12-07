@@ -81,7 +81,9 @@ Parts (`process-tools/`):
 - `build.py`: verified assembly, complete notices, addon selection and an ELF symbol audit.
 - `archive_inputs.py`: immutable archive retrieval and payload copying without package hooks.
 - `archive_inputs_test.py`: retrieval against a real loopback server: outages waited out, mirrors tried, wrong pins and bytes refused.
-- `mirrors.json`: other hosts of Debian and GNU archives, safe because every input's digest is checked.
+- `mirrors.json`: other hosts of Debian and GNU archives, and Debian's snapshots, safe because every input's digest is checked.
+- `debian_snapshot.py`: rewrites pinned Debian addresses to snapshot.debian.org, which keeps every version.
+- `debian_snapshot_test.py`: no tracked file pins Debian's own archive, and snapshot gives the committed addresses.
 - `package.py`: unchanged payload packaging and pinned archive/inventory expansion metadata.
 - `package_test.py`: real archive determinism, bounds and inventory-tampering regressions.
 - `sources.py`: separate corresponding-source distribution and runtime notice descriptor.

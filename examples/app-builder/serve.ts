@@ -211,7 +211,7 @@ export function startAppBuilder(options: AppBuilderOptions = {}) {
     if (!place) {
       const soonest = builder.nextFree()
       return refuse(
-        `${open.maxProjects} apps are being built right now, the most this server takes; ${soonest === undefined ? 'try again in a few minutes' : `the next place frees in ${soonest} min`}`,
+        `This server builds ${open.maxProjects} apps at a time and all of them are taken; ${soonest === undefined ? 'try again in a few minutes' : `the next place frees in ${soonest} min`}`,
         StatusCodes.SERVICE_UNAVAILABLE,
       )
     }
