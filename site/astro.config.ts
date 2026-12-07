@@ -75,6 +75,7 @@ const sidebar = [
     items: [
       { label: 'All showcases', link: '/showcases/' },
       { label: 'Get your own Linux', link: '/showcases/get-your-own-linux/' },
+      { label: 'Get your own agent', link: '/showcases/get-your-own-agent/' },
     ],
   },
   {

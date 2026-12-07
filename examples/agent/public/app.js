@@ -313,7 +313,7 @@ function onMessage(m) {
   if (m.t === 'hello') {
     const first = !status.name
     status = m
-    $('s-name').textContent = m.name
+    $('s-name').textContent = `${m.name} · yours`
     $('s-mem').textContent = `${m.memoryMiB}M`
     setState(m.state === 'off' ? 'asleep' : m.state)
     if (first) banner()
@@ -373,8 +373,17 @@ function ask(open) {
   if (open) q.focus()
 }
 
+/** Whether this page has an agent: until then the code panel keeps its button. */
+let claimed = true
+
 function start() {
   setInterval(paint, 1000)
+  // The code panel: shown before an agent is made, and from the status line after.
+  $('s-code').onclick = () => {
+    // The button stays until an agent is made, so the panel never strands a first visit.
+    $('get').hidden = claimed
+    $('claim').hidden = !$('claim').hidden
+  }
   $('ask').onsubmit = (event) => {
     event.preventDefault()
     const text = $('q').value.trim()
@@ -407,10 +416,20 @@ async function main() {
     }
     log(
       'info',
-      `That agent is gone (agents live ${span(config.limits.lifetimeMs)}); making a new one`,
+      `That agent is gone (agents live ${span(config.limits.lifetimeMs)}); get a new one below`,
     )
     remember('')
   }
+  claimed = false
+  // Nothing is made until the visitor asks for it.
+  $('c-life').textContent = span(config.limits.lifetimeMs)
+  $('claim').hidden = false
+  $('get').focus()
+  await new Promise((resolve) => {
+    $('get').onclick = resolve
+  })
+  $('claim').hidden = true
+  claimed = true
   await create()
 }
 

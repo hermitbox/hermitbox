@@ -22,7 +22,7 @@ machine sleeps when the agent does.
 | The tools | `src/tools.ts`: the Hermitbox SDK's sandbox tools, with the same names, descriptions and input shapes (`sandbox_run`, `sandbox_read`, `sandbox_write`, `sandbox_snapshot`, `sandbox_sleep`, `sandbox_wake`), and output bounded as the SDK bounds it. A tool called while the Linux sleeps wakes it first. |
 | Sleep | 5 seconds after the agent's last tool call, or on `sandbox_sleep`, the Linux's memory goes into SQLite and its kernel stops. Nothing is left running, so the object can be evicted. |
 | Wake | The next tool call reads the snapshot back and resumes the kernel. A process started with `&` before the sleep is still running after it. |
-| The page | `public/`: a console that prints a systemd-style line for each step it sees finish (the Turnstile check, the agent made, the Linux booted, every sleep and wake, each answer) with the time the page measured: a Worker's clock stands still while it computes, so it can't time itself. |
+| The page | `public/`: a first visit shows what you get and the Hermitbox code for the same, and makes nothing until **get my agent** is clicked ([the showcase](https://docs.hermitbox.dev/showcases/get-your-own-agent/) rebuilds it in your own account). Then a console that prints a systemd-style line for each step it sees finish (the Turnstile check, the agent made, the Linux booted, every sleep and wake, each answer) with the time the page measured: a Worker's clock stands still while it computes, so it can't time itself. |
 
 Try asking it to start a counter in the background, wait until the status
 line says the Linux is asleep, then ask whether the counter is still going.
