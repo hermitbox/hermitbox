@@ -109,6 +109,9 @@ export class Browser extends DurableObject<BrowserEnv> {
       const started = Date.now()
       const got = await screenshot(this.env, url, limits.pageTimeoutMs)
       const ms = Date.now() - started
+      // The deadline may have deleted the browser while the page loaded.
+      if (this.#expired || !this.#made)
+        return { ok: false, error: 'no such browser' }
       const png =
         got.ok && got.png.byteLength <= limits.pngBytes ? got.png : null
       const error = got.ok
