@@ -26,6 +26,7 @@ if TYPE_CHECKING:
     from ..models.make_request_metadata import MakeRequestMetadata
     from ..models.make_request_mounts_item import MakeRequestMountsItem
     from ..models.make_request_ports_item import MakeRequestPortsItem
+    from ..models.make_request_processes_item import MakeRequestProcessesItem
     from ..models.make_request_resources import MakeRequestResources
     from ..models.make_request_restart import MakeRequestRestart
     from ..models.make_request_secrets import MakeRequestSecrets
@@ -46,6 +47,7 @@ class MakeRequest:
         template (Union[Unset, str]):
         services (Union[Unset, list[MakeRequestServicesItem]]):
         entrypoint (Union[Unset, list[str]]):
+        processes (Union[Unset, list['MakeRequestProcessesItem']]):
         resources (Union[Unset, MakeRequestResources]):
         units (Union[Unset, int]):
         storage (Union[Unset, MakeRequestStorage]):
@@ -79,6 +81,7 @@ class MakeRequest:
     template: Union[Unset, str] = UNSET
     services: Union[Unset, list[MakeRequestServicesItem]] = UNSET
     entrypoint: Union[Unset, list[str]] = UNSET
+    processes: Union[Unset, list["MakeRequestProcessesItem"]] = UNSET
     resources: Union[Unset, "MakeRequestResources"] = UNSET
     units: Union[Unset, int] = UNSET
     storage: Union[Unset, "MakeRequestStorage"] = UNSET
@@ -132,6 +135,13 @@ class MakeRequest:
         entrypoint: Union[Unset, list[str]] = UNSET
         if not isinstance(self.entrypoint, Unset):
             entrypoint = self.entrypoint
+
+        processes: Union[Unset, list[dict[str, Any]]] = UNSET
+        if not isinstance(self.processes, Unset):
+            processes = []
+            for processes_item_data in self.processes:
+                processes_item = processes_item_data.to_dict()
+                processes.append(processes_item)
 
         resources: Union[Unset, dict[str, Any]] = UNSET
         if not isinstance(self.resources, Unset):
@@ -235,6 +245,8 @@ class MakeRequest:
             field_dict["services"] = services
         if entrypoint is not UNSET:
             field_dict["entrypoint"] = entrypoint
+        if processes is not UNSET:
+            field_dict["processes"] = processes
         if resources is not UNSET:
             field_dict["resources"] = resources
         if units is not UNSET:
@@ -295,6 +307,7 @@ class MakeRequest:
         from ..models.make_request_metadata import MakeRequestMetadata
         from ..models.make_request_mounts_item import MakeRequestMountsItem
         from ..models.make_request_ports_item import MakeRequestPortsItem
+        from ..models.make_request_processes_item import MakeRequestProcessesItem
         from ..models.make_request_resources import MakeRequestResources
         from ..models.make_request_restart import MakeRequestRestart
         from ..models.make_request_secrets import MakeRequestSecrets
@@ -324,6 +337,13 @@ class MakeRequest:
             services.append(services_item)
 
         entrypoint = cast(list[str], d.pop("entrypoint", UNSET))
+
+        processes = []
+        _processes = d.pop("processes", UNSET)
+        for processes_item_data in _processes or []:
+            processes_item = MakeRequestProcessesItem.from_dict(processes_item_data)
+
+            processes.append(processes_item)
 
         _resources = d.pop("resources", UNSET)
         resources: Union[Unset, MakeRequestResources]
@@ -451,6 +471,7 @@ class MakeRequest:
             template=template,
             services=services,
             entrypoint=entrypoint,
+            processes=processes,
             resources=resources,
             units=units,
             storage=storage,
