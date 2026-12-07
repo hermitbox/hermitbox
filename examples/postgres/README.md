@@ -34,8 +34,13 @@ about as long as it takes to read its pages.
 
 ## The console
 
-The page opens straight into a database called `dev`, after an invisible
-Turnstile check. Each step prints a `[  OK  ]` line with how long it took,
+The page opens on one screen: what you get, a **get my database** button,
+and the three terminal lines that make the same database on your own Linux
+(`curl -fsSL https://hbx.sh | sh`, `export PATH="$HOME/.local/bin:$PATH"`,
+then `hermitbox db create dev`). Nothing is made until you click. The click runs an invisible
+Turnstile check and opens a console on your database, called `dev`. What
+this page runs on, and how to build it in your own account, is under _how
+it works_. Each step prints a `[  OK  ]` line with how long it took,
 measured in the page (a Worker's clock stands still while it computes):
 
 ```
