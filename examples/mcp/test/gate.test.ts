@@ -108,3 +108,36 @@ test('a fork admitted during a renewal, and a machine that fails it, keep their 
     f2: DAY_MS,
   })
 })
+
+test('a fork left behind by a failed renewal is caught up once the sign-in is at its maximum age', async () => {
+  const { g, kept } = gate({ MCP_MAX_AGE_DAYS: '2' })
+  await g.signIn('m1', 'o1', '1.1.1.1', 0)
+  g.fork('f1', 'o1', undefined, 0)
+  g.ready('f1')
+  let down = true
+  ;(g as unknown as { env: { MACHINE: unknown } }).env.MACHINE = {
+    idFromName: (id: string) => id,
+    get: (id: string) => ({
+      keep: async (_owner: string, until: number) => {
+        if (id === 'f1' && down) throw new Error('unreachable')
+        kept.push([id, until])
+      },
+    }),
+  }
+  // Both move at hour 12; at hour 25 the first machine reaches its maximum
+  // age and the fork fails, left at hour 36.
+  down = false
+  await g.use('o1', 12 * HOUR_MS)
+  down = true
+  await g.use('o1', 25 * HOUR_MS)
+  expect(g.machines('o1', 25 * HOUR_MS).map((m) => m.until)).toEqual([
+    2 * DAY_MS,
+    36 * HOUR_MS,
+  ])
+  down = false
+  await g.use('o1', 26 * HOUR_MS)
+  const deadlines = Object.fromEntries(
+    g.machines('o1', 26 * HOUR_MS).map((m) => [m.id, m.until]),
+  )
+  expect(deadlines).toEqual({ m1: 2 * DAY_MS, f1: 2 * DAY_MS })
+})

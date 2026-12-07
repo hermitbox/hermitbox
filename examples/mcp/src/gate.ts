@@ -151,8 +151,8 @@ export class Gate extends DurableObject<GateEnv> {
    * its machines, its URL and the sign-in move to `limits.lifetimeMs` from
    * now, or to its maximum age if sooner. Each machine is moved before the
    * gate records its new deadline, and only the machines that were: one that
-   * failed, or a fork admitted meanwhile, keeps its deadline until the next
-   * use moves it.
+   * failed, or a fork admitted meanwhile, keeps its deadline until a later
+   * use moves it, even once the first machine is at its maximum age.
    */
   async use(owner: string, now: number): Promise<void> {
     const sql = this.ctx.storage.sql
@@ -169,9 +169,15 @@ export class Gate extends DurableObject<GateEnv> {
       now + limits.lifetimeMs,
       Number(root.max_at ?? root.until),
     )
-    if (until <= Number(root.until)) return
+    // Every machine short of that deadline, the first one included unless it
+    // is there already: one a failed renewal left behind is caught up too.
     const ids = sql
-      .exec('SELECT id FROM made WHERE owner = ? AND until > ?', owner, now)
+      .exec(
+        'SELECT id FROM made WHERE owner = ? AND until > ? AND until < ?',
+        owner,
+        now,
+        until,
+      )
       .toArray()
       .map((row) => String(row.id))
     const moved = await Promise.allSettled(
@@ -189,16 +195,18 @@ export class Gate extends DurableObject<GateEnv> {
       until,
       JSON.stringify(kept),
     )
-    // The sign-in, and its URL, are renewed only with its first machine.
-    if (!kept.includes(String(root.id))) return
+    // The sign-in's use is recorded, and its URL moved, only with its first
+    // machine: a renewal that failed there is tried again by the next use.
+    const rootId = String(root.id)
+    if (ids.includes(rootId) && !kept.includes(rootId)) return
     sql.exec(
-      'UPDATE made SET used = max(coalesce(used, at), ?) WHERE owner = ? AND key IS NULL',
+      'UPDATE made SET used = max(coalesce(used, at), ?) WHERE id = ?',
       now,
-      owner,
+      rootId,
     )
     sql.exec(
-      'UPDATE urls SET until = max(until, ?) WHERE owner = ?',
-      until,
+      'UPDATE urls SET until = max(until, (SELECT until FROM made WHERE id = ?)) WHERE owner = ?',
+      rootId,
       owner,
     )
   }
