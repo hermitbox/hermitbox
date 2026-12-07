@@ -1,0 +1,323 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+/**
+ * A pushed commit, made into a running preview in a Hermitbox sandbox. The
+ * first push of a remote makes a sandbox from the image Hermitbox's detection
+ * chose; each push after it forks the last preview's snapshot, so installed
+ * dependencies come with it, and rewrites the files. Either way the files go
+ * to `/data/repo`, the install runs once, and the app starts when the sandbox's
+ * entrypoint sees the build it waits for.
+ *
+ * It is not for limits, names or Git: the caller has admitted the push and
+ * holds the commit's files.
+ */
+
+import type { Hermitbox, Sandbox } from 'hermitbox'
+import {
+  MINUTE_MS,
+  MINUTE_S,
+  SECOND_MS,
+} from '../../../control/src/durations.ts'
+import type { Plan } from './infer.ts'
+import type { Limits } from './limits.ts'
+
+/** Where the commit's files go, and the folder the sandbox keeps its build
+ * state in (the build it has, the start command, package caches): in the
+ * data directory, which a snapshot keeps, by the names file writes take. */
+const DATA = '/data'
+const REPO_NAME = 'repo'
+const STATE_NAME = '.push'
+const REPO = `${DATA}/${REPO_NAME}`
+const STATE = `${DATA}/${STATE_NAME}`
+
+/** Folders an install fills that a fork keeps, so the next install only adds
+ * what changed. Everything else under `/data/repo` is the commit's. */
+const KEPT = [
+  'node_modules',
+  '.venv',
+  'vendor',
+  'target',
+  '.next',
+  '.nuxt',
+  '.svelte-kit',
+]
+
+/** The package registries a preview may reach while it installs and runs,
+ * and nothing else. */
+export const REGISTRIES = [
+  'registry.npmjs.org',
+  'pypi.org',
+  'files.pythonhosted.org',
+  'proxy.golang.org',
+  'sum.golang.org',
+  'index.crates.io',
+  'static.crates.io',
+  'rubygems.org',
+  'index.rubygems.org',
+  'repo.packagist.org',
+  'repo.maven.apache.org',
+  'api.nuget.org',
+]
+
+/** The longest an install may take. */
+const INSTALL_S = 10 * MINUTE_S
+/** The longest an app may take to answer after its install. */
+const START_MS = 3 * MINUTE_MS
+
+/** The port TLS listens on (RFC 2818), the one an edge answers HTTPS at. */
+const HTTPS_PORT = 443
+
+/** The label every preview sandbox carries, so the live ones can be
+ * counted, and the one naming its remote. */
+export const PREVIEW_LABEL = { 'push.demo': 'preview' }
+const REMOTE_LABEL = 'push.remote'
+
+export type Built = {
+  sandbox: string
+  /** The sandbox's own public address at the host's edge. */
+  origin: string
+  ms: { sandbox: number; files: number; install: number; ready: number }
+}
+
+/** The entrypoint: wait until the build this sandbox was made for is in
+ * place, then run the app's start command from the state folder. A fork
+ * starts with its source's files, so it waits for its own build, not that
+ * one. */
+const ENTRYPOINT = [
+  'sh',
+  '-c',
+  `until [ "$(cat ${STATE}/built 2>/dev/null)" = "$PUSH_BUILD" ]; do sleep 0.2; done; exec sh ${STATE}/start.sh`,
+]
+
+function shellWord(word: string) {
+  return `'${word.replaceAll("'", "'\\''")}'`
+}
+
+/** What every preview sandbox is made with, first or fork. */
+function made(
+  remote: string,
+  build: string,
+  plan: Plan,
+  limits: Limits,
+  allowedHosts: string,
+) {
+  return {
+    labels: { ...PREVIEW_LABEL, [REMOTE_LABEL]: remote },
+    entrypoint: ENTRYPOINT,
+    workdir: DATA,
+    units: limits.units,
+    idle: limits.idleS,
+    ttl: limits.keepS,
+    egress: { allow: REGISTRIES },
+    ports: [
+      {
+        name: 'web',
+        port: plan.port,
+        audience: 'public' as const,
+        front: 'http' as const,
+      },
+    ],
+    env: {
+      HOME: `${STATE}/home`,
+      NPM_CONFIG_CACHE: `${STATE}/npm`,
+      PIP_CACHE_DIR: `${STATE}/pip`,
+      ...plan.environment,
+      PORT: String(plan.port),
+      HOST: '0.0.0.0',
+      // Vite answers only the hosts it knows: the preview's own address.
+      __VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS: allowedHosts,
+      PUSH_BUILD: build,
+    },
+  }
+}
+
+/** The commands that install and start the app, as `template from` runs
+ * them: Python's in a virtual environment of the sandbox's own. */
+function commands(plan: Plan) {
+  const activate = plan.python ? '. /data/.venv/bin/activate && ' : ''
+  const setup = plan.python
+    ? 'test -x /data/.venv/bin/python || python -m venv /data/.venv'
+    : 'true'
+  const workdir = shellWord(plan.workdir ?? REPO)
+  return {
+    install: `${setup} && cd ${REPO} && ${activate}${plan.install ?? 'true'}`,
+    start: `cd ${workdir} && ${activate}exec ${plan.start}`,
+  }
+}
+
+async function writeFiles(box: Sandbox, files: Map<string, Uint8Array>) {
+  const keep = KEPT.map((name) => `! -name ${shellWord(name)}`).join(' ')
+  const clear = await box.run([
+    'sh',
+    '-c',
+    `mkdir -p ${REPO} ${STATE}/home && find ${REPO} -mindepth 1 -maxdepth 1 ${keep} -exec rm -rf {} +`,
+  ])
+  if (clear.code !== 0)
+    throw new Error(`Could not clear the old files: ${clear.stderr}`)
+  const folders = new Set<string>()
+  for (const path of files.keys()) {
+    const slash = path.lastIndexOf('/')
+    if (slash > 0) folders.add(`${REPO}/${path.slice(0, slash)}`)
+  }
+  if (folders.size) {
+    const made = await box.run(['mkdir', '-p', ...folders])
+    if (made.code !== 0)
+      throw new Error(`Could not make folders: ${made.stderr}`)
+  }
+  // A handful at a time: each is one request to the sandbox's agent.
+  const queue = [...files]
+  await Promise.all(
+    Array.from({ length: 8 }, async () => {
+      for (let next = queue.shift(); next; next = queue.shift())
+        await box.write(`${REPO_NAME}/${next[0]}`, next[1])
+    }),
+  )
+}
+
+/** Installs, then lets the entrypoint start the app, and waits until its
+ * port answers through the host's edge. `say` gets one line per step. */
+async function finish(
+  box: Sandbox,
+  build: string,
+  plan: Plan,
+  say: (line: string) => void,
+  ms: Built['ms'],
+) {
+  const { install, start } = commands(plan)
+  let at = Date.now()
+  const installed = await ticking(
+    say,
+    'installing',
+    box.run(['sh', '-c', install], { timeout: INSTALL_S }),
+  )
+  ms.install = Date.now() - at
+  if (installed.code !== 0)
+    throw new Error(
+      `The install failed (${plan.install}):\n${(installed.stderr || installed.stdout).slice(-1500)}`,
+    )
+  say(`installed in ${seconds(ms.install)}`)
+  await box.write(`${STATE_NAME}/start.sh`, `${start}\n`)
+  await box.write(`${STATE_NAME}/built`, build)
+  at = Date.now()
+  const origin = await originOf(box)
+  await answering(origin, START_MS)
+  ms.ready = Date.now() - at
+  say(`started in ${seconds(ms.ready)}`)
+  return origin
+}
+
+/** The sandbox's public address at the edge, for its one port: plain HTTP
+ * on 80, TLS on 443, as the edge says it listens. */
+async function originOf(box: Sandbox) {
+  const [web] = await box.endpoints()
+  if (!web?.hostname) throw new Error('The sandbox has no public address')
+  const url = new URL(`http://${web.hostname}`)
+  if (web.publicPort === HTTPS_PORT) url.protocol = 'https:'
+  else if (web.publicPort) url.port = String(web.publicPort)
+  return url.origin
+}
+
+/** Until the app answers anything but the edge's own "nothing listening". */
+async function answering(origin: string, withinMs: number) {
+  const until = Date.now() + withinMs
+  for (;;) {
+    const response = await fetch(origin, { redirect: 'manual' }).catch(
+      () => undefined,
+    )
+    await response?.body?.cancel()
+    if (response && response.status < 500) return
+    if (Date.now() > until)
+      throw new Error('The app never answered on its port')
+    await new Promise((resolve) => setTimeout(resolve, SECOND_MS / 2))
+  }
+}
+
+/** How often a long step says it is still going, so nothing between Git
+ * and the Worker closes a quiet connection. */
+const TICK_MS = 10 * SECOND_MS
+
+/** Runs `step`, saying every `TICK_MS` that it is still going. */
+export async function ticking<T>(
+  say: (line: string) => void,
+  what: string,
+  step: Promise<T>,
+) {
+  const started = Date.now()
+  const timer = setInterval(
+    () => say(`  ${what} ${seconds(Date.now() - started)}`),
+    TICK_MS,
+  )
+  try {
+    return await step
+  } finally {
+    clearInterval(timer)
+  }
+}
+
+export function seconds(ms: number) {
+  return `${(ms / SECOND_MS).toFixed(1)} s`
+}
+
+/** The first preview of a remote: a sandbox from the detected image. */
+export async function firstPreview(
+  hb: Hermitbox,
+  remote: string,
+  build: string,
+  plan: Plan,
+  files: Map<string, Uint8Array>,
+  limits: Limits,
+  allowedHosts: string,
+  say: (line: string) => void,
+): Promise<Built> {
+  const ms = { sandbox: 0, files: 0, install: 0, ready: 0 }
+  let at = Date.now()
+  const box = await hb.sandbox({
+    image: plan.from,
+    isolation: 'container',
+    ...made(remote, build, plan, limits, allowedHosts),
+  })
+  ms.sandbox = Date.now() - at
+  say(`made a sandbox in ${seconds(ms.sandbox)}`)
+  try {
+    at = Date.now()
+    await writeFiles(box, files)
+    ms.files = Date.now() - at
+    const origin = await finish(box, build, plan, say, ms)
+    return { sandbox: box.id, origin, ms }
+  } catch (error) {
+    await box.delete().catch(() => undefined)
+    throw error
+  }
+}
+
+/** The next preview: a fork of the last one's snapshot, with the new files. */
+export async function nextPreview(
+  hb: Hermitbox,
+  remote: string,
+  build: string,
+  from: string,
+  plan: Plan,
+  files: Map<string, Uint8Array>,
+  limits: Limits,
+  allowedHosts: string,
+  say: (line: string) => void,
+): Promise<Built> {
+  const ms = { sandbox: 0, files: 0, install: 0, ready: 0 }
+  let at = Date.now()
+  const source = await hb.sandbox(from, { wake: false })
+  const snapshot = await source.snapshot()
+  const box = await snapshot.fork(
+    made(remote, build, plan, limits, allowedHosts),
+  )
+  ms.sandbox = Date.now() - at
+  say(`forked the last preview in ${seconds(ms.sandbox)}, its packages with it`)
+  try {
+    at = Date.now()
+    await writeFiles(box, files)
+    ms.files = Date.now() - at
+    const origin = await finish(box, build, plan, say, ms)
+    return { sandbox: box.id, origin, ms }
+  } catch (error) {
+    await box.delete().catch(() => undefined)
+    throw error
+  }
+}

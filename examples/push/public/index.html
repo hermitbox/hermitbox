@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>hermitbox · push</title>
+<meta name="description" content="git push any repository and get a live preview at its own address. It sleeps when nobody visits and wakes on the next visit.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://push.hermitbox.dev/">
+<meta property="og:title" content="hermitbox · push">
+<meta property="og:description" content="git push any repository and get a live preview at its own address.">
+<meta name="twitter:card" content="summary">
+<meta name="theme-color" content="#0a0a0a">
+<link rel="stylesheet" href="/console.css">
+<style>
+  body { grid-template-rows: 1fr auto; }
+  .first { overflow-y: auto; display: grid; place-content: center; padding: 24px 16px; }
+  .first > * { max-width: 62ch; margin: 0; }
+  .one { color: var(--hi); font-size: 28px; line-height: 1.2; letter-spacing: -0.01em; font-weight: 400; }
+  .two { color: var(--dim); margin-top: 10px; font-size: 14px; }
+  .cli { margin-top: 8px; border: 1px solid var(--line); padding: 10px 12px; display: grid; grid-template-columns: 1fr auto; gap: 2px 16px; min-width: 0; }
+  .cli code { color: var(--fg); white-space: pre; overflow-x: auto; min-width: 0; }
+  .cli code::before { content: '$ '; color: var(--dim); }
+  .cli button { all: unset; cursor: pointer; color: var(--dim); grid-row: 1 / span 3; grid-column: 2; align-self: start; }
+  .door { margin-top: 28px; border-color: var(--ok); }
+  .door code { color: var(--hi); }
+  .door button { color: var(--ok); }
+  .cli button:hover { color: var(--hi); }
+  .or { color: var(--dim); margin-top: 30px; }
+  .is { margin-top: 30px; color: var(--fg); }
+  .is b { color: var(--hi); font-weight: 400; }
+  .small { margin-top: 18px; color: var(--dim); font-size: 12px; }
+  .small a { color: var(--dim); }
+  .status a { color: var(--dim); text-decoration: none; padding: 0 10px; }
+  .status a:hover { color: var(--hi); }
+  @media (max-width: 640px) { .one { font-size: 24px; } .cli code { font-size: 12px; } }
+</style>
+</head>
+<body>
+<main class="screen first">
+  <h1 class="one">A live preview of your app.</h1>
+  <p class="two">Push your repository here and get a link to it, running. Each push gets its own link, and the next one starts from the last, so it is ready in about 20 s.</p>
+  <div class="cli door">
+    <code id="push">git push https://push.hermitbox.dev/your-name main</code>
+    <button type="button" data-copy="push">copy</button>
+  </div>
+  <p class="or">or in your terminal, on any Linux, from your repository's folder:</p>
+  <div class="cli">
+    <code id="own1">curl -fsSL https://hbx.sh | sh</code>
+    <code id="own2">export PATH="$HOME/.local/bin:$PATH"</code>
+    <code id="own3">hermitbox template from .</code>
+    <button type="button" data-copy="own1 own2 own3">copy</button>
+  </div>
+  <p class="is"><b>This is Hermitbox.</b> Install it on your own Linux machine and each of your AI agents gets a computer like this one. It sleeps between tasks, and you can copy it to try again.</p>
+  <p class="small">a demo · a preview lasts 24 h after its last visit · <a href="https://docs.hermitbox.dev/showcases/get-a-preview-from-git-push/">how it works</a></p>
+</main>
+<footer class="status">
+  <span class="mark">hermitbox</span><span class="seg">push</span><span class="seg wide">Node, Python, Go, Rust and more</span><span class="fill"></span><a href="https://github.com/hermitbox/hermitbox/tree/main/examples/push">source</a>
+</footer>
+<script src="/app.js" type="module"></script>
+</body>
+</html>

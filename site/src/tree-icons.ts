@@ -138,6 +138,7 @@ export const pageIcons: Record<string, TreeIcon> = {
   'showcases/get-your-own-sandbox': 'box',
   'showcases/get-your-own-browser': 'browser',
   'showcases/get-your-own-postgres': 'cloud',
+  'showcases/run-linux-in-a-browser-tab': 'browser',
   'guides/docker-clients': 'container',
   'guides/add-machines': 'server-plus',
   'guides/operate': 'metrics',

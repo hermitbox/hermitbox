@@ -187,7 +187,14 @@ export async function templateFrom(args: string[]) {
       units,
       workdir: '/data',
       copy: [[tree, 'repo']],
-      env: { ...plan.environment, PORT: String(plan.port), HOST: '0.0.0.0' },
+      // A runtime image's own home can be missing in the sandbox (npm's
+      // cache goes there); /data is there and kept, as for native stacks.
+      env: {
+        HOME: '/data',
+        ...plan.environment,
+        PORT: String(plan.port),
+        HOST: '0.0.0.0',
+      },
       run: [
         ...setup,
         ...(plan.install
