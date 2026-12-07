@@ -71,6 +71,13 @@ const sidebar = [
     ],
   },
   {
+    label: 'Showcases',
+    items: [
+      { label: 'All showcases', link: '/showcases/' },
+      { label: 'Get your own Linux', link: '/showcases/get-your-own-linux/' },
+    ],
+  },
+  {
     label: 'Integrations',
     items: [
       {

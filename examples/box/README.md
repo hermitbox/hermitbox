@@ -33,7 +33,8 @@ This example puts a Linux machine in that shape:
 | The prompt | The kernel's own initramfs, with a small archive appended at boot (`src/guest.ts`): Hermitbox's prompt, the box's name as host name, and the base system's start-up script without its notes. No program of unkernel's is changed. |
 | The terminal | xterm.js in the page, joined to the object by that WebSocket. |
 
-The page opens straight into the machine and prints a systemd-style line for
+A first visit shows what you get and the Hermitbox code for the same, and makes
+nothing until you click **get my Linux**. The page then prints a systemd-style line for
 each step it sees finish: the Turnstile check (invisible unless Cloudflare asks),
 the object made, Linux booted, and every sleep and wake, with how long it took
 and whether the object had really left memory. Those times are measured in the

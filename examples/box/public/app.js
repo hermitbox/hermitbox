@@ -233,7 +233,7 @@ async function create() {
 
 function connect(id) {
   boxId = id
-  $('s-name').textContent = nameOf(id)
+  $('s-name').textContent = `${nameOf(id)} · yours`
   const t = now()
   // A new machine boots as soon as the object takes the socket: time it from here.
   since = t
@@ -410,6 +410,9 @@ function help() {
   term.focus()
 }
 
+/** Whether this page has a machine: until then the code panel keeps its button. */
+let claimed = true
+
 async function start() {
   const small = matchMedia('(max-width: 640px)').matches
   term = new window.Terminal({
@@ -443,6 +446,12 @@ async function start() {
     sendSize()
   }).observe($('term'))
   $('s-help').onclick = help
+  // The code panel: shown before a machine is made, and from the status line after.
+  $('s-code').onclick = () => {
+    // The button stays until a machine is made, so the panel never strands a first visit.
+    $('get').hidden = claimed
+    $('claim').hidden = !$('claim').hidden
+  }
   setInterval(paint, 1000)
 
   term.onData((data) => {
@@ -480,10 +489,22 @@ async function start() {
     }
     log(
       'info',
-      `${nameOf(id)} is gone (machines live ${span(config.limits.lifetimeMs)}); making a new one`,
+      `${nameOf(id)} is gone (machines live ${span(config.limits.lifetimeMs)}); get a new one below`,
     )
     remember('')
   }
+  claimed = false
+  // Nothing is made until the visitor asks for it.
+  $('c-mem').textContent = config.limits.memoryMiB
+  $('c-life').textContent = span(config.limits.lifetimeMs)
+  $('claim').hidden = false
+  $('get').focus()
+  await new Promise((resolve) => {
+    $('get').onclick = resolve
+  })
+  $('claim').hidden = true
+  claimed = true
+  term.focus()
   await create()
 }
 

@@ -57,6 +57,13 @@ Every page of the Hermitbox documentation, grouped as in the sidebar. New here? 
 - [Add machines](guides/add-machines.md): machine providers that add and remove fleet hosts.
 - [Operate a fleet](guides/operate.md): nodes, placement, upgrades and the operator API.
 
+## Showcases
+
+- [Showcases](showcases/index.md): things to build with Hermitbox, each a live demo and a page that
+  rebuilds it in your own account.
+- [Get your own Linux on Cloudflare](showcases/get-your-own-linux.md): a Linux terminal per
+  visitor in a Durable Object, which sleeps into its own database and wakes on the next key.
+
 ## Integrations
 
 ### Agents
