@@ -821,11 +821,14 @@ document.addEventListener('visibilitychange', () => {
   }
 })
 
-/** The terminal door's copy button: both lines, exactly as shown. */
+/** The terminal door's copy button: every line, exactly as shown. */
 function copyLine() {
   const button = $('copy-line')
   button.addEventListener('click', () => {
-    const text = `${$('line-1').textContent}\n${$('line-2').textContent}\n`
+    const lines = [...document.querySelectorAll('.cli code')].map(
+      (code) => code.textContent,
+    )
+    const text = `${lines.join('\n')}\n`
     navigator.clipboard.writeText(text).then(
       () => {
         button.textContent = 'copied'
