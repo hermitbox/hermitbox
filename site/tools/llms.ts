@@ -161,6 +161,7 @@ const sections: Array<[string, (id: string) => boolean]> = [
   ['Get started', (id) => start.includes(id) || id.startsWith('get-started/')],
   ['Concepts', (id) => id.startsWith('concepts/')],
   ['Guides', (id) => id.startsWith('guides/')],
+  ['Showcases', (id) => id.startsWith('showcases/')],
   ['Integrations', (id) => id.startsWith('integrations/')],
   ['Hosting', (id) => id.startsWith('hosting/')],
   ['Reference', () => true],
