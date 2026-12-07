@@ -30,7 +30,7 @@ import {
   uploadForm,
   writeLink,
 } from '../src/db-cloud.ts'
-import { shown } from '../src/db-cloud-verbs.ts'
+import { shown, wireTarget } from '../src/db-cloud-verbs.ts'
 import { PERMISSION, WORKER_NAME } from '../src/db-verbs.ts'
 
 const TOKEN = 'cf-token-that-must-never-show'
@@ -325,4 +325,31 @@ test('a link planted at the link file is never written through, and is not read'
   expect(lstatSync(path).isSymbolicLink()).toBe(false)
   expect(statSync(path).mode & 0o777).toBe(0o600)
   expect(readLink(env)?.account).toBe('a')
+})
+
+test('db bridge --wire takes a wss address, its token from the environment, and a port', () => {
+  const env = { HERMITBOX_PG_TOKEN: 'tok' }
+  const wire = 'wss://postgres.example.workers.dev/api/wire'
+  expect(wireTarget(['--wire', wire], env)).toEqual({
+    url: wire,
+    token: 'tok',
+    port: 0,
+  })
+  expect(wireTarget(['--wire', wire, '6543'], env).port).toBe(6543)
+  // Plain ws:// only to this machine, so the token never crosses a network in the clear.
+  expect(wireTarget(['--wire', 'ws://127.0.0.1:8787/api/wire'], env).url).toBe(
+    'ws://127.0.0.1:8787/api/wire',
+  )
+  for (const refused of [
+    'ws://postgres.example.workers.dev/api/wire',
+    'https://postgres.example.workers.dev/api/wire',
+    'not a url',
+  ])
+    expect(() => wireTarget(['--wire', refused], env)).toThrow(
+      'a wss:// address',
+    )
+  expect(() => wireTarget(['--wire'], env)).toThrow('a wss:// address')
+  // The token is never an argument.
+  expect(() => wireTarget(['--wire', wire], {})).toThrow('HERMITBOX_PG_TOKEN')
+  expect(() => wireTarget(['--wire', wire, 'x'], env)).toThrow('Not a port')
 })

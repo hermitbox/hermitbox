@@ -2,20 +2,22 @@
 /**
  * The Worker in front of the demo: it serves the console, admits a visitor
  * after a Turnstile check and the gate's limits, and passes each statement,
- * sleep and fork to the database's Durable Object. A visitor is a random id
- * in an HttpOnly cookie; their databases are objects named after it.
+ * sleep and fork to the database's Durable Object. A visitor is a random id,
+ * made on their click and kept in the page's address, so the same address
+ * finds their databases again; it comes in the `Hermitbox-Visitor` header,
+ * never a cookie, and their databases are objects named after it.
  */
 
 import { tokenOf } from '../../../integrations/postgres/src/wire.ts'
 import { Database } from './database.ts'
 import type { Env } from './env.ts'
 import { Gate } from './gate.ts'
-import { limits } from './limits.ts'
+import { bounds, limits } from './limits.ts'
 
 export { Database, Gate }
 
 const SITEVERIFY = 'https://challenges.cloudflare.com/turnstile/v0/siteverify'
-const COOKIE = 'hermitbox-pg'
+const VISITOR_HEADER = 'Hermitbox-Visitor'
 const VISITOR = /^[0-9a-f]{32}$/
 /** A database name: what psql would take unquoted, short. */
 const NAME = /^[a-z][a-z0-9_-]{0,30}$/
@@ -43,12 +45,8 @@ async function verifyTurnstile(env: Env, token: string, address: string) {
 }
 
 function visitorOf(request: Request): string | undefined {
-  const cookie = request.headers.get('Cookie') ?? ''
-  const found = cookie
-    .split(';')
-    .map((part) => part.trim().split('='))
-    .find(([key]) => key === COOKIE)?.[1]
-  return found && VISITOR.test(found) ? found : undefined
+  const found = request.headers.get(VISITOR_HEADER) ?? ''
+  return VISITOR.test(found) ? found : undefined
 }
 
 function database(env: Env, visitor: string, name: string) {
@@ -74,13 +72,12 @@ async function start(request: Request, env: Env): Promise<Response> {
   const now = Date.now()
   const admission = await gate(env).admit(visitor, address, now)
   if (!admission.ok) return refuse(admission.reason, 429)
-  await gate(env).claim(visitor, FIRST, now)
-  const expiresAt = now + limits.lifetimeMs
+  const claimed = await gate(env).claim(visitor, FIRST, now)
+  if (!claimed.ok) return refuse(claimed.reason, 503)
+  const expiresAt = Math.min(now + limits.lifetimeMs, claimed.until)
   await database(env, visitor, FIRST).create(expiresAt)
-  const age = Math.ceil(limits.lifetimeMs / 1000)
-  return json({ ok: true, databases: [FIRST], expiresAt }, 200, {
-    'Set-Cookie': `${COOKIE}=${visitor}; Path=/api; Max-Age=${age}; HttpOnly; Secure; SameSite=Strict`,
-  })
+  await database(env, visitor, FIRST).own(visitor)
+  return json({ ok: true, visitor, databases: [FIRST], expiresAt })
 }
 
 /** A database object's id, as `DurableObjectId.toString()` writes it. */
@@ -109,10 +106,14 @@ async function act(
   visitor: string,
 ): Promise<Response> {
   const now = Date.now()
-  const expiresAt = await gate(env).expiry(visitor, now)
-  if (expiresAt === undefined)
+  const ends = await gate(env).use(visitor, now)
+  const held: string[] = ends ? await gate(env).databases(visitor, now) : []
+  // A visitor whose databases have all ended, by disuse or by age, is told to get new ones.
+  if (!ends || held.length === 0)
     return refuse('Your databases have ended. Reload for new ones.', 410)
-  const held = await gate(env).databases(visitor, now)
+  const expiresAt = ends.last
+  // Every call is a use: the gate moved every database the visitor holds, and the last ends at
+  // `expiresAt`.
   if (path === '/api/databases')
     return json({ ok: true, databases: held, expiresAt })
   if (path === '/api/conninfo') {
@@ -130,9 +131,17 @@ async function act(
   const body = (await request.json().catch(() => ({}))) as Body
   const named = (value: unknown) =>
     typeof value === 'string' && held.includes(value) ? value : undefined
+  // A name the visitor held that is gone: one past its maximum age says so.
+  const missing = async (value: unknown, otherwise: string) => {
+    const why =
+      typeof value === 'string'
+        ? await gate(env).ended(visitor, value, now)
+        : undefined
+    return why ? refuse(why, 409) : refuse(otherwise, 404)
+  }
   if (path === '/api/sql' || path === '/api/sleep' || path === '/api/stats') {
     const db = named(body.db)
-    if (!db) return refuse('No such database.', 404)
+    if (!db) return missing(body.db, 'No such database.')
     const stub = database(env, visitor, db)
     if (path === '/api/sleep')
       return json({ ok: true, ...(await stub.sleep()) })
@@ -143,7 +152,7 @@ async function act(
   }
   if (path === '/api/fork') {
     const from = named(body.from)
-    if (!from) return refuse('No such database to fork.', 404)
+    if (!from) return missing(body.from, 'No such database to fork.')
     if (typeof body.to !== 'string' || !NAME.test(body.to))
       return refuse(
         'A name is a lowercase letter, then letters, digits, - or _.',
@@ -154,8 +163,9 @@ async function act(
     try {
       const copied = await database(env, visitor, from).fork(
         database(env, visitor, body.to),
-        expiresAt,
+        Math.min(ends.idle, claim.until),
       )
+      await database(env, visitor, body.to).own(visitor)
       return json({ ok: true, ...copied })
     } catch (error) {
       // What a failed fork copied goes before its name can be taken again.
@@ -174,13 +184,16 @@ export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url)
     if (url.pathname === '/api/config')
-      return json({ siteKey: env.TURNSTILE_SITE_KEY, limits })
+      return json({
+        siteKey: env.TURNSTILE_SITE_KEY,
+        limits: { ...limits, maxAgeMs: bounds(env).maxAgeMs },
+      })
     if (url.pathname === '/api/start' && request.method === 'POST')
       return start(request, env)
     if (url.pathname === '/api/wire') return wire(request, env)
     if (url.pathname.startsWith('/api/')) {
       const visitor = visitorOf(request)
-      if (!visitor) return refuse('No databases yet. Reload to start.', 401)
+      if (!visitor) return refuse('No databases yet.', 401)
       if (request.method !== 'POST') return refuse('Use POST.', 405)
       return act(url.pathname, request, env, visitor)
     }

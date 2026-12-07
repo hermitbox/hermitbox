@@ -80,6 +80,10 @@ const sidebar = [
         label: 'Get your own MCP URL',
         link: '/showcases/get-your-own-mcp-url/',
       },
+      {
+        label: 'Get your own Postgres',
+        link: '/showcases/get-your-own-postgres/',
+      },
     ],
   },
   {

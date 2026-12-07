@@ -5,8 +5,9 @@
  * The `hermitbox db` verbs with `--on cloudflare`, against the hermitbox-db Worker that
  * `db link cloudflare` put in the user's account (`db-cloud.ts`), and `db bridge`, which serves
  * one of its databases on 127.0.0.1 with the integration's bridge for as long as it runs. A
- * database's wire token is the bridge's alone: these verbs never print it. Not for local
- * databases (`db.ts`).
+ * database's wire token is the bridge's alone: these verbs never print it. `db bridge --wire`
+ * serves any database that speaks the integration's wire (the Postgres demo's, say) with the token
+ * from HERMITBOX_PG_TOKEN, and needs no link. Not for local databases (`db.ts`).
  */
 import { listen } from '../../integrations/postgres/bridge.ts'
 import { linked } from './db-cloud.ts'
@@ -48,6 +49,10 @@ export async function cloudDatabase(name: string) {
 }
 
 export async function cloudVerb(verb: string | undefined, rest: string[]) {
+  if (verb === 'bridge' && rest.includes('--wire')) {
+    const target = wireTarget(rest)
+    return serveBridge(target.url, target.token, target.port, target.url)
+  }
   const cloud = linked()
   const bridgeHint = (name: string) =>
     `Reach it with \`hermitbox db bridge ${name}\`, which prints its DATABASE_URL.`
@@ -92,16 +97,68 @@ export async function cloudVerb(verb: string | undefined, rest: string[]) {
       return bridge(cloud, rest)
   }
   throw new Error(
-    'Usage: hermitbox db <create|ls|url|fork|sleep|rm> [name] --on cloudflare, or hermitbox db bridge <name> [port]',
+    'Usage: hermitbox db <create|ls|url|fork|sleep|rm> [name] --on cloudflare, hermitbox db bridge <name> [port], or hermitbox db bridge --wire <wss://…> [port] with its token in the environment',
   )
+}
+
+/** A port argument: 0, or none, for any free one. */
+function portOf(value: string | undefined) {
+  const port = value === undefined ? 0 : Number(value)
+  if (!Number.isInteger(port) || port < 0 || port > 65535)
+    throw new Error(`Not a port: ${value}`)
+  return port
+}
+
+/** `db bridge --wire <url> [port]`: the database's wire address, its token from the
+ * environment (an argument would sit in the shell's history and the process list), and the
+ * port. Only `wss://`, or `ws://` to this machine, so the token never crosses a network in the
+ * clear. */
+export function wireTarget(rest: string[], env = process.env) {
+  const at = rest.indexOf('--wire')
+  const url = rest[at + 1]
+  const others = rest.filter((_, index) => index !== at && index !== at + 1)
+  let parsed: URL | undefined
+  try {
+    parsed = url ? new URL(url) : undefined
+  } catch {
+    parsed = undefined
+  }
+  const local =
+    parsed?.protocol === 'ws:' &&
+    ['127.0.0.1', 'localhost', '[::1]'].includes(parsed.hostname)
+  if (!parsed || !(parsed.protocol === 'wss:' || local))
+    throw new Error(
+      'Usage: hermitbox db bridge --wire wss://…/wire [port]: a wss:// address, or ws:// on this machine',
+    )
+  const token = env.HERMITBOX_PG_TOKEN
+  if (!token)
+    throw new Error(
+      "Set HERMITBOX_PG_TOKEN to the database's wire token: hermitbox db bridge --wire takes it from there, never from an argument.",
+    )
+  return { url: parsed.toString(), token, port: portOf(others[0]) }
+}
+
+/** Serves one database on 127.0.0.1 until interrupted. */
+async function serveBridge(
+  url: string,
+  token: string,
+  port: number,
+  what: string,
+) {
+  const served = await listen(url, token, port)
+  console.log(
+    `DATABASE_URL=postgres://postgres@127.0.0.1:${served.port}/postgres`,
+  )
+  console.error(
+    `Bridging ${what} on 127.0.0.1:${served.port} until you stop this (Ctrl-C).`,
+  )
+  await new Promise(() => undefined)
 }
 
 /** Serves one database on 127.0.0.1 until interrupted. */
 async function bridge(cloud: ReturnType<typeof linked>, rest: string[]) {
   const name = need(rest[0])
-  const port = rest[1] === undefined ? 0 : Number(rest[1])
-  if (!Number.isInteger(port) || port < 0)
-    throw new Error(`Not a port: ${rest[1]}`)
+  const port = portOf(rest[1])
   const database = await cloud.ask<CloudDatabase>('GET', `/databases/${name}`)
   if (!database.token) throw new Error(`${rest[0]} gave no wire token`)
   const served = await listen(cloud.wire, database.token, port)

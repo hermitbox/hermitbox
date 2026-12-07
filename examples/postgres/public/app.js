@@ -22,6 +22,11 @@ let term
 let db = 'dev'
 let databases = []
 let expiresAt = 0
+/** The visitor's id: made on their click, kept in the address (and this browser) to find their
+ * databases again, and sent with every call. */
+let visitor = ''
+const VISITOR = /^[0-9a-f]{32}$/
+const KEPT = 'hermitbox-postgres-visitor'
 let line = ''
 let buffer = ''
 let busy = false
@@ -42,7 +47,12 @@ const took = (t) => {
 const mib = (b) => `${(b / 1048576).toFixed(1)} MiB`
 const span = (ms) => {
   const s = Math.max(0, Math.round(ms / 1000))
-  return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`
+  if (s < 60) return `${s}s`
+  if (s < 3600) return `${Math.floor(s / 60)}m ${s % 60}s`
+  const m = Math.floor((s % 3600) / 60)
+  if (s < 86400) return `${Math.floor(s / 3600)}h${m ? ` ${m}m` : ''}`
+  const h = Math.floor((s % 86400) / 3600)
+  return `${Math.floor(s / 86400)}d${h ? ` ${h}h` : ''}`
 }
 
 /** One systemd-style line. */
@@ -67,14 +77,17 @@ function redraw() {
 async function call(path, body) {
   const answer = await fetch(`/api/${path}`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
+    headers: {
+      'content-type': 'application/json',
+      ...(visitor ? { 'Hermitbox-Visitor': visitor } : {}),
+    },
     body: JSON.stringify(body ?? {}),
   })
   const result = await answer.json().catch(() => ({
     ok: false,
     error: { message: `the Worker answered ${answer.status}` },
   }))
-  return result
+  return { ...result, status: answer.status }
 }
 
 /** A result as psql prints one: aligned columns, then the row count. */
@@ -171,23 +184,24 @@ async function extensions(pattern = '*') {
     log('info', `${name} is here but not installed: CREATE EXTENSION ${name};`)
 }
 
-/** Where a bridge in a sandbox reaches the current database. */
+/** How psql, or an app, on the visitor's own machine reaches the current database: Hermitbox's
+ * bridge serves it on 127.0.0.1 and prints its DATABASE_URL. */
 async function conninfo() {
   const answer = await call('conninfo', { db })
   if (!answer.ok) return log('fail', answer.error.message)
   log(
     'info',
-    `${db} answers Postgres's wire protocol over a WebSocket. In a sandbox, with this repository's integrations/postgres there and \`bun install\` run in it:`,
+    `${db} speaks Postgres's wire over a WebSocket. From your machine:`,
   )
-  term.write(
-    `  ${C.hi}HERMITBOX_PG_TOKEN='${answer.token}' bun bridge.ts '${answer.url}' &${C.off}\r\n`,
-  )
-  term.write(
-    `  ${C.hi}psql postgres://postgres@localhost:5432/postgres${C.off}\r\n`,
-  )
+  for (const line of [
+    INSTALL,
+    `HERMITBOX_PG_TOKEN='${answer.token}' hermitbox db bridge --wire '${answer.url}'`,
+    "psql 'postgres://postgres@127.0.0.1:…/postgres'   # the DATABASE_URL it prints, or your app with it",
+  ])
+    term.write(`  ${C.hi}${line}${C.off}\r\n`)
   log(
     'info',
-    "the token is this database's and ends with it; it travels in a WebSocket header, never in a URL",
+    "the token is this database's alone and ends with it; it travels in a WebSocket header, never in a URL",
   )
 }
 
@@ -218,7 +232,7 @@ function help() {
     ['fork FROM TO', 'copy FROM into a new database TO, beside it'],
     ['sleep', 'shut Postgres down; any key wakes it'],
     ['stats', 'pages stored, awake or not'],
-    ['\\conninfo', 'how psql in a sandbox reaches this database (bridge.ts)'],
+    ['connect', 'psql or your app on your own machine, on this database'],
     ['about', 'what runs here'],
     ['hermitbox', 'the same database on your own machine'],
     ['copy', 'copy a prompt for your coding agent to do that'],
@@ -242,7 +256,7 @@ function about() {
   )
   log(
     'info',
-    `a visitor's databases live ${span(config.limits.lifetimeMs)}; idle ones sleep after ${span(config.limits.idleMs)}`,
+    `a visitor's databases are deleted ${span(config.limits.lifetimeMs)} after their last use, and each lasts at most ${span(config.limits.maxAgeMs)}; idle ones sleep after ${span(config.limits.idleMs)}`,
   )
 }
 
@@ -250,6 +264,8 @@ function about() {
 const INSTALL = 'curl -fsSL https://hbx.sh | sh'
 const GUIDE =
   'https://github.com/hermitbox/hermitbox/blob/main/docs/guides/databases.md'
+/** How to build this same database in your own Cloudflare account. */
+const SHOWCASE = 'https://docs.hermitbox.dev/showcases/get-your-own-postgres/'
 /** The copy-prompt: what a visitor pastes to their coding agent. */
 const AGENT_PROMPT = [
   'Give this project a development Postgres database with Hermitbox.',
@@ -270,6 +286,17 @@ function hermitbox() {
     'hermitbox db fork dev pr-1    # a copy that goes its own way',
   ])
     term.write(`  ${C.hi}${line}${C.off}\r\n`)
+  log('info', 'This same database, in your own Cloudflare account:')
+  for (const line of [
+    'hermitbox db link cloudflare --account <id>',
+    'hermitbox db create dev --on cloudflare',
+    '{ "image": "oven/bun:1", "postgres": { "name": "dev", "on": "cloudflare" } }',
+  ])
+    term.write(`  ${C.hi}${line}${C.off}\r\n`)
+  log(
+    'info',
+    `the last line is a sandbox spec: the sandbox gets DATABASE_URL for dev; how: ${SHOWCASE}`,
+  )
   log(
     'info',
     'a development database, as your own user: one backend, sleeps when nothing is connected',
@@ -316,7 +343,7 @@ async function enter(text) {
       return log('info', `You are now connected to database "${db}"`)
     }
     if (verb === '\\dx') return extensions(args[0])
-    if (verb === '\\conninfo') return conninfo()
+    if (verb === '\\conninfo' || verb === 'connect') return conninfo()
     if (verb === 'stats') {
       const answer = await call('stats', { db })
       if (!answer.ok) return log('fail', answer.error.message)
@@ -416,20 +443,84 @@ function turnstileToken() {
   })
 }
 
-async function begin() {
-  let t = now()
-  const found = await call('databases')
-  if (found.ok) {
-    databases = found.databases
-    expiresAt = found.expiresAt
-    log('ok', `Found your databases: ${databases.join(', ')}`, took(t))
-    return
+/** Keeps the visitor's id in the address and this browser; none clears both. */
+function remember(id) {
+  visitor = id
+  try {
+    if (id) localStorage.setItem(KEPT, id)
+    else localStorage.removeItem(KEPT)
+  } catch {
+    // Storage blocked: the address still finds the databases.
   }
+  window.history.replaceState(null, '', id ? `#${id}` : location.pathname)
+}
+
+/** The id this address, or this browser, kept; `#new` asks for none. */
+function recalled() {
+  const hash = location.hash.slice(1)
+  if (hash === 'new') return ''
+  if (VISITOR.test(hash)) return hash
+  try {
+    const kept = localStorage.getItem(KEPT) ?? ''
+    return VISITOR.test(kept) ? kept : ''
+  } catch {
+    return ''
+  }
+}
+
+/** Finds the databases a kept id names; false when they have ended. */
+async function resume() {
+  const t = now()
+  const found = await call('databases')
+  // Only the Worker saying they ended (410) forgets the id; any other failure keeps it, so a
+  // reload tries again rather than losing the visitor's databases.
+  if (found.status === 410) {
+    remember('')
+    log(
+      'info',
+      'Your databases from this address have ended; get new ones below',
+    )
+    return false
+  }
+  if (!found.ok)
+    throw new Error(
+      `Couldn't reach your databases (${found.error.message}); reload to try again`,
+    )
+  // Kept in both places, so the address shown finds them and this browser does next time.
+  remember(visitor)
+  databases = found.databases
+  expiresAt = found.expiresAt
+  log('ok', `Found your databases: ${databases.join(', ')}`, took(t))
+  return true
+}
+
+/** Shows what the visitor gets, and makes it on their click: nothing is made on page load. */
+function offer() {
+  const minutes = Math.round(config.limits.lifetimeMs / 60000)
+  $('c-life').textContent =
+    minutes % 60 === 0 && minutes >= 60
+      ? `${minutes / 60} hour${minutes === 60 ? '' : 's'}`
+      : `${minutes} minute${minutes === 1 ? '' : 's'}`
+  $('claim').hidden = false
+  $('get').focus()
+  return new Promise((resolve, reject) => {
+    $('get').onclick = () => {
+      $('get').hidden = true
+      $('claim').hidden = true
+      term.focus()
+      claim().then(resolve, reject)
+    }
+  })
+}
+
+async function claim() {
+  let t = now()
   const token = await turnstileToken()
   log('ok', 'Checked you are a person (Turnstile)', took(t))
   t = now()
   const started = await call('start', { token })
   if (!started.ok) throw new Error(started.error.message)
+  remember(started.visitor)
   databases = started.databases
   expiresAt = started.expiresAt
   log(
@@ -440,6 +531,19 @@ async function begin() {
   const answer = await sql('SELECT version()', true)
   if (answer.ok) log('info', answer.results[0].rows[0][0].split(',')[0])
   log('info', 'A development database: one backend, 128 MB of memory')
+  log(
+    'info',
+    `${db} is yours: a Durable Object made for you alone, kept for you at this address until ${span(config.limits.lifetimeMs)} after you last use it, for at most ${span(config.limits.maxAgeMs)}; type ${C.hi}connect${C.off} to reach it from your machine`,
+  )
+}
+
+async function begin() {
+  const kept = recalled()
+  if (kept) {
+    visitor = kept
+    if (await resume()) return
+  }
+  await offer()
 }
 
 async function start() {

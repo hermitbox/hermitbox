@@ -1,5 +1,7 @@
 # Postgres in a Durable Object
 
+Live at [postgres.hermitbox.dev](https://postgres.hermitbox.dev).
+
 A real Postgres, one per Cloudflare Durable Object, reached from a console in
 your browser. Its data directory is rows in the object's own SQLite. When
 nobody sends it a statement it sleeps and leaves memory; your next key wakes
@@ -8,7 +10,9 @@ beside it, for a branch or a preview.
 
 It is a development database: one backend (one connection at a time) and
 128 MB of memory for Postgres and its page cache together, a Durable
-Object's whole allowance.
+Object's whole allowance. To have the same in your own Cloudflare account,
+one per preview or branch, see
+[Get your own Postgres on Cloudflare](../../docs/showcases/get-your-own-postgres.md).
 
 ## The idea in plain words
 
@@ -71,23 +75,23 @@ wall time for each request, and what a client one network hop away saw
 initdb is CPU: about 2.4 s of the 3 s. A fork is mostly waiting: 0.24 s of
 CPU in 1.9 s, as its 29 MiB of pages are written into the new object's SQLite.
 
-## psql in a sandbox
+## psql or your app, on your own machine
 
 Each database also answers Postgres's wire protocol over a WebSocket, so any
-Postgres client can use it. In the console, `\conninfo` prints the address
-and a token; in a sandbox with this repository's `integrations/postgres`
-directory and Bun, run the bridge there with them and connect as you would
-to a local Postgres:
+Postgres client can use it. In the console, `connect` (or `\conninfo`) prints
+the line for it: Hermitbox's bridge serves the database on 127.0.0.1 and
+prints its `DATABASE_URL`, and you connect as you would to a local Postgres:
 
 ```sh
-bun install
-HERMITBOX_PG_TOKEN='…' bun bridge.ts 'wss://…/api/wire' &
-psql postgres://postgres@localhost:5432/postgres
+curl -fsSL https://hbx.sh | sh
+HERMITBOX_PG_TOKEN='…' hermitbox db bridge --wire 'wss://…/api/wire'
+psql 'postgres://postgres@127.0.0.1:…/postgres'   # the DATABASE_URL it prints
 ```
 
-`bridge.ts` listens on 127.0.0.1 and answers startup and authentication
+The same bridge is `integrations/postgres/bridge.ts`.
+It listens on 127.0.0.1 and answers startup and authentication
 itself with [pg-gateway](https://github.com/supabase-community/pg-gateway)
-(trust: nothing outside the sandbox can reach it). Every message after that
+(trust: only this machine reaches it). Every message after that
 goes to the database over one WebSocket per connection, held until one the
 client waits on (Query, Sync, Flush), so an extended query costs one round
 trip. The token is the database's object id and a secret the object keeps,
@@ -105,10 +109,16 @@ many users.
 
 ## Limits
 
-A visitor's databases live 15 minutes from the first, at most 4 of them, each
-storing up to 96 MiB. A statement may be 16 KiB, and a result shows its first
-100 rows. The demo admits 60 visitors an hour, 5 from one address
-(`src/limits.ts`, `src/gate.ts`).
+A visitor's databases, at most 4 of them, each storing up to 96 MiB, are
+deleted 24 hours after the visitor last used them; the page's address finds
+them again until then. A database lives at most `POSTGRES_MAX_AGE_DAYS` days
+from when it was made, however often it is used, and says so when it has
+ended. A statement may be 16 KiB, and a result shows its first 100 rows. The
+demo admits 60 visitors an hour, 5 from one address, and keeps at most
+`POSTGRES_LIVE_DATABASES` databases alive across every visitor and
+`POSTGRES_ADDRESS_DATABASES` from one address; past either a new one waits for
+one to end (`src/limits.ts`, `src/gate.ts`). The three are Worker secrets set
+at deploy; without them small defaults in `src/limits.ts` hold.
 
 What is rough:
 
@@ -145,10 +155,14 @@ bun run dev                      # prepares PGlite's files, then wrangler dev
 bun run check                    # types; the tests run from the root (integrations/postgres/test)
 ```
 
-To deploy, make a Turnstile widget for your workers.dev host, put its site
-key in `wrangler.toml` in place of the demo's, then:
+To deploy, put your own host in `routes` in `wrangler.toml` in place of
+postgres.hermitbox.dev (it must be a zone in your account), make a Turnstile
+widget for that host, put its site key there in place of the demo's, then:
 
 ```sh
 bunx wrangler secret put TURNSTILE_SECRET
+bunx wrangler secret put POSTGRES_LIVE_DATABASES     # optional: databases alive at once
+bunx wrangler secret put POSTGRES_ADDRESS_DATABASES  # optional: ... from one address
+bunx wrangler secret put POSTGRES_MAX_AGE_DAYS       # optional: a database's longest life
 bun run deploy
 ```

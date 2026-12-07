@@ -614,6 +614,7 @@ const pages: Record<string, Page> = {
       'hermitbox db link cloudflare --account <id>',
       'hermitbox db unlink cloudflare [--delete-worker]',
       'hermitbox db bridge <name> [port]',
+      'hermitbox db bridge --wire <wss://…/wire> [port]',
     ],
     sections: [
       [
@@ -629,6 +630,7 @@ const pages: Record<string, Page> = {
           `link cloudflare  Put the ${WORKER_NAME} Worker in your Cloudflare account; the token (${PERMISSION}, that account only) in CLOUDFLARE_API_TOKEN or on standard input`,
           'unlink cloudflare  Forget the token and key, and say what stays in the account',
           'bridge <name> [port]  Serve a Cloudflare database on 127.0.0.1 and print its DATABASE_URL',
+          "bridge --wire <url> [port]  The same for any database at that wire address (the Postgres demo's), its token in HERMITBOX_PG_TOKEN",
         ],
       ],
       [
@@ -637,6 +639,7 @@ const pages: Record<string, Page> = {
           '--on <local|cloudflare>  Where the database is (default: local)',
           '--account <id>  The Cloudflare account to link (or CLOUDFLARE_ACCOUNT_ID)',
           '--delete-worker  With unlink: also delete the Worker and every database in it',
+          "--wire <url>  With bridge: the wss:// address of a database's wire, instead of a linked one",
         ],
       ],
       [

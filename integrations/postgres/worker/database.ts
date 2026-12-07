@@ -190,6 +190,16 @@ export abstract class PostgresDatabase extends DurableObject<object> {
     await this.#schedule()
   }
 
+  /** Moves a database's expiry later, to `expiresAt`, when it ends sooner: its owner came back. */
+  async keep(expiresAt: number): Promise<void> {
+    const expires = this.#meta('expires')
+    if (this.#meta('deleted') === 1 || expires === undefined) return
+    if (expiresAt > expires) {
+      this.#setMeta('expires', expiresAt)
+      await this.#schedule()
+    }
+  }
+
   /** Whether `create` has run. A database made before `made` was kept has only its expiry. */
   #made() {
     return this.#meta('made') === 1 || this.#meta('expires') !== undefined
@@ -238,6 +248,10 @@ export abstract class PostgresDatabase extends DurableObject<object> {
     if (this.#meta('deleted') === 1)
       throw new Error('This database was deleted while it was being made.')
   }
+
+  /** A statement ran, from `run` or over the wire: a Worker whose databases end some time after
+   * their last use moves their expiry here (`keep`). Nothing, by default. */
+  protected async used(): Promise<void> {}
 
   async #schedule() {
     if (!this.#made()) return
@@ -309,6 +323,7 @@ export abstract class PostgresDatabase extends DurableObject<object> {
       const results = await (this.#pg as PGlite).exec(text, {
         rowMode: 'array',
       })
+      await this.used()
       await this.#schedule()
       return {
         ok: true,
@@ -511,6 +526,7 @@ export abstract class PostgresDatabase extends DurableObject<object> {
             new Statements(kept.prefix),
           ),
         )
+        await this.used()
         await this.#schedule()
       } catch (error) {
         const reason = error instanceof Error ? error.message : String(error)
