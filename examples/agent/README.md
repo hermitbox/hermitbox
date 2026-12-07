@@ -20,12 +20,25 @@ machine sleeps when the agent does.
 | The agent | `src/agent.ts`: an `Agent` from the agents SDK. A visitor's message goes to Workers AI with the tools below; the answer, each tool call and its result stream back over the page's WebSocket. |
 | The Linux | `src/linux/`: [unkernel](https://github.com/pithings/unkernel), Linux built for WebAssembly with an aarch64 emulator for programs, in the same object. Its disk is 4 KiB rows in the object's SQLite (`disk.ts`); sleep is a snapshot of its memory in the same database (`snapshot.ts`). `linux.ts` is the one class the agent uses, and it knows nothing about the agent. |
 | The tools | `src/tools.ts`: the Hermitbox SDK's sandbox tools, with the same names, descriptions and input shapes (`sandbox_run`, `sandbox_read`, `sandbox_write`, `sandbox_snapshot`, `sandbox_sleep`, `sandbox_wake`), and output bounded as the SDK bounds it. A tool called while the Linux sleeps wakes it first. |
-| Sleep | 20 seconds after the agent's last tool call, or on `sandbox_sleep`, the Linux's memory goes into SQLite and its kernel stops. Nothing is left running, so the object can be evicted. |
+| Sleep | 5 seconds after the agent's last tool call, or on `sandbox_sleep`, the Linux's memory goes into SQLite and its kernel stops. Nothing is left running, so the object can be evicted. |
 | Wake | The next tool call reads the snapshot back and resumes the kernel. A process started with `&` before the sleep is still running after it. |
 | The page | `public/`: a console that prints a systemd-style line for each step it sees finish (the Turnstile check, the agent made, the Linux booted, every sleep and wake, each answer) with the time the page measured: a Worker's clock stands still while it computes, so it can't time itself. |
 
 Try asking it to start a counter in the background, wait until the status
 line says the Linux is asleep, then ask whether the counter is still going.
+
+## Forks
+
+`POST /api/agents/<id>/fork` makes a new agent from one: it gets the
+conversation, the turns already used, the page's log, and a copy of the Linux
+from one instant (its disk rows and its memory, so its files and running
+processes), and then each goes on by itself (`src/fork.ts`). The parent is left
+asleep at that instant, as after a snapshot. `DELETE /api/agents/<id>` deletes an
+agent and its Linux now rather than at its deadline.
+
+A fork's first command wakes its copy of the Linux, which can get stuck when
+other machines are awake in the same isolate (see what is rough, below), so
+run forks' work one after another, each fork asleep before the next wakes.
 
 ## Isolation
 
@@ -46,7 +59,9 @@ Hermitbox node.
 
 Each agent's Linux has 64 MB of memory, 128 MB of disk, one CPU and no
 network. An agent answers 20 messages, with at most 8 model calls each, and
-is deleted 15 minutes after it is made, with everything it stored. Making one
+is deleted 15 minutes after it is made, with everything it stored. A fork is
+counted as a new agent, keeps its parent's deadline and the turns it had used,
+and an agent forks at most 3 times. Making one
 needs a Turnstile check, and one Durable Object (`src/gate.ts`) caps how many
 agents the demo makes in an hour, how many one address may make, and how many
 model calls and tokens the whole demo spends in a day (`src/limits.ts`). One
@@ -55,6 +70,14 @@ call writes at most 1024 tokens, and the conversation the model is given back
 is kept within 48 KB, oldest turns dropped first.
 
 What is rough:
+
+- The demo's agents are Durable Objects of one class, and Cloudflare may run
+  several in one isolate, sharing its 128 MB. Two awake 64 MB machines, or one
+  awake while another wakes, can go over it, and the isolate is reset: the
+  agent's next call boots or restores its Linux again. So a Linux sleeps 5
+  seconds after the agent's last tool call. Even so, in 6 of 8 measured runs
+  of one agent forked three times, one fork's first wake got stuck, so the
+  demo has no page that runs forks for you.
 
 - No JIT: Workers don't compile WebAssembly at run time, so guest programs
   run on unkernel's interpreter. A shell is quick; CPU-heavy programs are slow.
@@ -95,7 +118,8 @@ Cloudflare account following its README.
 ## Files
 
 - `src/worker.ts`: the page, making agents, and passing each page's WebSocket to its agent.
-- `src/agent.ts`: the Agent: the model, its tools, and the Linux's idle sleep.
+- `src/agent.ts`: the Agent: the model, its tools, the Linux's idle sleep, and its side of a fork.
+- `src/fork.ts`: forking an agent with its Linux.
 - `src/tools.ts`: the SDK's sandbox tools on this Linux.
 - `src/linux/linux.ts`: the Linux machine, its sleep and wake, and the isolation check.
 - `src/linux/disk.ts`: the SQLite block device.

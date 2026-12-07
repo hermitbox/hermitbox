@@ -10,11 +10,10 @@
 import { type Tool, type ToolSet, tool } from 'ai'
 import { z } from 'zod'
 import { SDK_DEFAULTS } from '../../../sdk/typescript/src/generated/defaults.ts'
+import { limits } from './limits.ts'
 import type { Linux, Wake } from './linux/linux.ts'
 
 const RUN_TIMEOUT_MS = SDK_DEFAULTS.runTimeoutSeconds * SDK_DEFAULTS.secondMs
-/** Snapshots one machine keeps; a new one drops the oldest. */
-const SNAPSHOTS_KEPT = 3
 const encoder = new TextEncoder()
 const decoder = new TextDecoder()
 
@@ -107,7 +106,7 @@ export function linuxTools(linux: Linux, observe: Observer) {
         const { id, bytes } = await linux.snapshot(
           `snap-${name}`,
           Date.now(),
-          SNAPSHOTS_KEPT,
+          limits.snapshotsKept,
         )
         if (wasRunning) observe.slept(bytes)
         return { id }
