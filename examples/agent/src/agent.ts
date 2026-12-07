@@ -21,7 +21,13 @@ import { trimmed } from './history.ts'
 import { limits } from './limits.ts'
 import { Linux, type Wake } from './linux/linux.ts'
 import type { PointRow, PointTable } from './linux/points.ts'
-import { bound, linuxTools, watched } from './tools.ts'
+import {
+  bound,
+  linuxTools,
+  TimedOut,
+  watched,
+  within,
+} from './tools.ts'
 
 /**
  * A model on Workers AI that calls tools with well-formed input (compared on
@@ -208,11 +214,21 @@ export class LinuxAgent extends Agent<AgentEnv> {
     if (Number(this.#meta('forks') ?? 0) >= limits.forksPerAgent)
       return { error: `An agent forks at most ${limits.forksPerAgent} times.` }
     this.#forking = true
+    const linux = this.#machine()
     try {
-      await this.#machine().snapshot(point, Date.now(), limits.snapshotsKept)
+      // A machine that stopped answering never finishes its snapshot: it is
+      // dropped unsaved, as before a tool call (tools.ts).
+      await within(
+        linux.snapshot(point, Date.now(), limits.snapshotsKept),
+        limits.wakeMs,
+      )
     } catch (error) {
       this.#forking = false
-      throw error
+      if (!(error instanceof TimedOut)) throw error
+      void linux.drop(limits.wakeCheckMs)
+      throw new Error(
+        `This agent's Linux stopped answering while it was snapshotted for the fork, so nothing was made. Send the agent a message (it restores from its last sleep) and fork again, or delete it.`,
+      )
     }
     return {
       name: status.name,

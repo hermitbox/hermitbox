@@ -32,11 +32,14 @@ export function bound(
   }
 }
 
-/** `promise`, or a rejection once `ms` have passed. */
-function within<T>(promise: Promise<T>, ms: number): Promise<T> {
+/** What `within` rejects with once its time has passed. */
+export class TimedOut extends Error {}
+
+/** `promise`, or a `TimedOut` once `ms` have passed. */
+export function within<T>(promise: Promise<T>, ms: number): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined
   const late = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error(`no answer in ${ms} ms`)), ms)
+    timer = setTimeout(() => reject(new TimedOut(`no answer in ${ms} ms`)), ms)
   })
   return Promise.race([promise, late]).finally(() => clearTimeout(timer))
 }

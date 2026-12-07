@@ -43,8 +43,10 @@ seconds (`wakeMs`) and asks it for one `true` within 10 (`wakeCheckMs`); a
 machine that doesn't answer, or whose command never opens its session, is
 stopped unsaved and the answer ends with an error event saying the Linux
 stopped answering. Send the message again to retry from its last sleep, or
-delete the agent. Running forks' work one after another, each fork asleep
-before the next wakes, makes it rarer.
+delete the agent. A fork whose parent's Linux stopped answering is refused
+the same way, within 20 seconds: `POST …/fork` answers 503 with that error and
+makes nothing. Running forks' work one after another, each fork asleep before
+the next wakes, makes it rarer.
 
 ## Isolation
 
