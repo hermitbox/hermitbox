@@ -1,6 +1,8 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 # The app builder
 
+Type what you want and a coding agent builds it in a Hermitbox sandbox.
+
 Type what you want; a coding agent builds it in a Hermitbox sandbox while you watch. It is an
 example of an app built on Hermitbox's public SDK alone. The page is a console: it makes an app
 the moment it opens and builds a first version, each thing Hermitbox does prints one line with
@@ -47,11 +49,11 @@ Anything that isn't a command is a request to the agent, and each request ends i
 
 ## Run it
 
-On a machine where Hermitbox is installed (`curl -fsSL https://hbx.sh | sh`), from a clone of this
-repository after `bun install`:
+On a machine where Hermitbox is installed (`curl -fsSL https://hbx.sh | sh`), from this directory:
 
 ```sh
-bun examples/app-builder/serve.ts
+bun install
+bun serve.ts
 ```
 
 It prints `http://127.0.0.1:3210/`. The SDK reads the URL and key the installer saved; elsewhere,

@@ -1,5 +1,7 @@
 # A browser in a Worker
 
+A Worker that loads a web page and returns its text or a screenshot.
+
 A Cloudflare Worker that loads one web page at a time and hands back its text or a screenshot,
 with [Kitesurf](https://github.com/cloudflare/kitesurf) as its browser engine. It is for a
 Worker that needs a page read or rendered but has no room for a browser itself, such as the box

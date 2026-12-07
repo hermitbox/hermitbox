@@ -11,6 +11,10 @@ agent: >-
 
 # Get your own Postgres on Cloudflare
 
+The quickest way to get the code of the demo below is the CLI: `hermitbox example postgres` writes
+it into `./postgres`, a project of its own, and prints the commands that run it. The steps on this
+page need no code: `hermitbox db` makes the databases in your account.
+
 Every preview, branch and app an AI builds wants a database of its own. A real one, not a mock, so
 its migrations and queries are the ones that ship. But a database server that runs all day for each
 of them, when most of them are idle most of the day, is a lot of servers to pay for and look after.

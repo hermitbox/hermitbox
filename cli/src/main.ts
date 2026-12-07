@@ -55,41 +55,43 @@ try {
           ? await doctor(args)
           : group === 'webhook'
             ? await (await import('./webhook.ts')).webhook(args)
-            : group === 'templates'
-              ? await (await import('./template.ts')).template(['ls'])
-              : group === 'template'
-                ? await (await import('./template.ts')).template(args)
-                : group === 'mcp'
-                  ? await (await import('./mcp.ts')).mcp(args)
-                  : group === 'up'
-                    ? await up(args)
-                    : group === 'down'
-                      ? await down(args)
-                      : group === 'upgrade'
-                        ? await upgrade(args)
-                        : group === 'node'
-                          ? await node(args)
-                          : group === 'key'
-                            ? await key(args)
-                            : group === 'project'
-                              ? await project(args)
-                              : group === 'sandbox'
-                                ? await sandbox(args)
-                                : group === 'run'
-                                  ? await run(args)
-                                  : group === 'db'
-                                    ? await (await import('./db.ts')).db(args)
-                                    : group === 'create' ||
-                                        group === 'connect' ||
-                                        group === 'fork'
-                                      ? await (
-                                          await import('./create-agent.ts')
-                                        ).agentCommand(group, args)
-                                      : (() => {
-                                          throw new Error(
-                                            `Unknown command: ${group}. Run 'hermitbox --help' for the commands.`,
-                                          )
-                                        })()
+            : group === 'example' || group === 'examples'
+              ? (await import('./example.ts')).example(args)
+              : group === 'templates'
+                ? await (await import('./template.ts')).template(['ls'])
+                : group === 'template'
+                  ? await (await import('./template.ts')).template(args)
+                  : group === 'mcp'
+                    ? await (await import('./mcp.ts')).mcp(args)
+                    : group === 'up'
+                      ? await up(args)
+                      : group === 'down'
+                        ? await down(args)
+                        : group === 'upgrade'
+                          ? await upgrade(args)
+                          : group === 'node'
+                            ? await node(args)
+                            : group === 'key'
+                              ? await key(args)
+                              : group === 'project'
+                                ? await project(args)
+                                : group === 'sandbox'
+                                  ? await sandbox(args)
+                                  : group === 'run'
+                                    ? await run(args)
+                                    : group === 'db'
+                                      ? await (await import('./db.ts')).db(args)
+                                      : group === 'create' ||
+                                          group === 'connect' ||
+                                          group === 'fork'
+                                        ? await (
+                                            await import('./create-agent.ts')
+                                          ).agentCommand(group, args)
+                                        : (() => {
+                                            throw new Error(
+                                              `Unknown command: ${group}. Run 'hermitbox --help' for the commands.`,
+                                            )
+                                          })()
   if (result !== undefined) {
     // A list reads as a table at a terminal; anywhere else it stays the JSON scripts parse.
     const style = styleFor(process.stdout)

@@ -192,7 +192,13 @@ INPUT_SPECS = {
             'edge/src',
             'cli/package.json',
             'cli/src',
-            'site/public/design-system/tokens.css',
+            # The CLI's brand reads the design system, and its example pack (cli/src/example-pack.ts)
+            # packs examples/ with what they take from elsewhere.
+            'site/public/design-system',
+            'site/public/OFL-1.1.txt',
+            'site/public/favicon.svg',
+            'infra/cache/limits.json',
+            'examples',
             'site/src/agent.ts',
             'sdk/typescript/package.json',
             'sdk/typescript/src',
@@ -201,7 +207,7 @@ INPUT_SPECS = {
             'integrations/celld/package.json',
             'integrations/celld/src',
             'integrations/postgres/package.json',
-            'integrations/postgres/src',
+            'integrations/postgres',
             'openapi',
             'sdk/python/pyproject.toml',
             'sdk/rust/Cargo.toml',

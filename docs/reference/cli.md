@@ -6,8 +6,8 @@ description: Every command, option and environment variable of the hermitbox CLI
 # CLI
 
 With `hermitbox` you run a command in a fresh sandbox, open a shell or start a coding agent in one,
-and install and run Hermitbox on your hosts. The installer puts it at `~/.local/bin/hermitbox` for
-the user preset, and at `/usr/local/bin/hermitbox` when it runs as root.
+and install and run Hermitbox on your hosts. The installer puts it in `~/.local/bin` for the user
+preset, and in `/usr/local/bin` when it runs as root.
 
 ```txt
 hermitbox <command> [options]
@@ -502,6 +502,49 @@ hermitbox template create python-interpreter
 ```sh
 hermitbox template build -f hermitbox.template.ts
 ```
+
+### `example`
+
+List the examples, or write one into a directory as a project you can open and run.
+`hermitbox examples` lists them too.
+
+```txt
+hermitbox example
+hermitbox example <name> [<dir>]
+```
+
+| Argument | Default | What it does |
+| --- | --- | --- |
+| `<name>` | None | The example to write. Without it, the command lists each example with what it gives you. |
+| `<dir>` | `./<name>` | Where to write it. It must be new or empty; the command refuses a directory with anything in it. |
+
+The examples are the ones in this release's source, built into the CLI, so writing one needs no
+daemon, no credentials and no network. An example is a project of its own: a file it takes from
+elsewhere in Hermitbox's source, such as `control/src/durations.ts`, is written under `hermitbox/`
+at the same path, and its imports point there. A dependency on the SDK names this release's
+version. After writing, the command prints the commands from the example's README that run it.
+
+```sh
+curl -fsSL https://hbx.sh | sh
+export PATH="$HOME/.local/bin:$PATH"
+hermitbox example postgres
+```
+
+```txt
+Wrote the postgres example from Hermitbox <version> to postgres (<count> files).
+
+Run it:
+  cd postgres
+  bun install
+  cp .dev.vars.example .dev.vars   # Turnstile's test keys
+  bun run dev                      # prepares PGlite's files, then wrangler dev
+  bun run check                    # types
+
+postgres/README.md says more.
+```
+
+The [showcases](../showcases/index.md) explain the larger examples and how to host them in your own
+account.
 
 ## Agents and integrations
 
