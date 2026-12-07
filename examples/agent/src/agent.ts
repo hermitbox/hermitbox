@@ -112,6 +112,35 @@ function show(value: unknown): string {
   return shown.truncated ? `${shown.text}…` : shown.text
 }
 
+/** The AI binding with every call cut after `limits.modelCallMs`, beside any signal of its own. */
+function bounded(ai: Ai): Ai {
+  return new Proxy(ai, {
+    get(target, key, receiver) {
+      if (key !== 'run') return Reflect.get(target, key, receiver)
+      return (
+        model: Parameters<Ai['run']>[0],
+        inputs: Parameters<Ai['run']>[1],
+        options?: Parameters<Ai['run']>[2] & { signal?: AbortSignal },
+      ) => {
+        const limit = AbortSignal.timeout(limits.modelCallMs)
+        const call = target.run(model, inputs, {
+          ...options,
+          signal: options?.signal
+            ? AbortSignal.any([options.signal, limit])
+            : limit,
+        } as Parameters<Ai['run']>[2])
+        // Cut here as well, in case the binding doesn't heed its signal.
+        const cut = new Promise<never>((_, reject) => {
+          limit.addEventListener('abort', () => reject(limit.reason), {
+            once: true,
+          })
+        })
+        return Promise.race([call, cut])
+      }
+    },
+  })
+}
+
 export class LinuxAgent extends Agent<AgentEnv> {
   static options = { sendIdentityOnConnect: false }
   #linux: Linux | undefined
@@ -451,7 +480,7 @@ export class LinuxAgent extends Agent<AgentEnv> {
       // Whole steps, not a token stream: the page shows each call and its
       // result as a line, and a step's words once it is done.
       const result = await generateText({
-        model: createWorkersAI({ binding: this.env.AI })(MODEL),
+        model: createWorkersAI({ binding: bounded(this.env.AI) })(MODEL),
         system: SYSTEM,
         messages: history,
         tools: calls,

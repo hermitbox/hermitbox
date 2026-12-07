@@ -38,6 +38,12 @@ export const limits = {
   wakeMs: 20 * SECOND,
   /** How long a machine has to answer the `true` asked before each tool call. */
   wakeCheckMs: 10 * SECOND,
+  /**
+   * How long one model call may take. A step takes seconds; a call that never
+   * returns once held an answer for minutes (L-143), so it is cut here and
+   * the answer ends with an error.
+   */
+  modelCallMs: 60 * SECOND,
   /** The longest message a visitor may send the agent. */
   promptChars: 2000,
   /** Messages one agent answers over its life. */
