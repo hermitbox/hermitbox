@@ -106,10 +106,12 @@ function paintPages() {
   }
 }
 
-/** Reads the browser's state; false when it is gone or can't be reached. */
+/** Reads the browser's state: true, 'gone' when the demo says it has ended,
+ * or false when it couldn't be reached. */
 async function refresh() {
   try {
     const answer = await fetch(`/api/browsers/${id}`)
+    if (answer.status === 404) return 'gone'
     if (!answer.ok) return false
     state = await answer.json()
   } catch {
@@ -228,25 +230,31 @@ $('s-code').onclick = () => {
 paintStatus()
 $('c-life').textContent = lifetime()
 
+let unreachable = false
 const recall = recalled()
 if (recall) {
   id = recall
-  if (await refresh()) {
+  const found = await refresh()
+  if (found === true) {
     remember(id)
     note(
       `Found your browser ${state.name}: made ${span(Date.now() - state.createdAt)} ago, ${state.visits.length} pages kept. Type an address above.`,
     )
     if (state.visits[0]) show(state.visits[0])
     ready()
-  } else {
+  } else if (found === 'gone') {
     id = ''
     remember('')
     note(`That browser is gone (browsers are kept ${lifetime()}); get a new one.`)
+  } else {
+    // Unreachable is not gone: the id stays, and a reload finds the browser.
+    unreachable = true
+    note('The demo could not be reached. Reload to find your browser.', true)
   }
 }
 // Until a browser is made, the claim panel comes back after a refusal, with
 // the reason under it, so the visitor can try again without reloading.
-claimed = Boolean(id)
+claimed = Boolean(id) || unreachable
 while (!claimed) {
   $('claim').hidden = false
   $('get').hidden = false
