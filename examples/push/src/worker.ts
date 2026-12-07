@@ -142,14 +142,20 @@ async function preview(
   const repeatable =
     (request.method === 'GET' || request.method === 'HEAD') &&
     !request.headers.get('upgrade')
-  if (repeatable && WAKING.has(answer.status) && (await gone(env, version))) {
-    await answer.body?.cancel()
-    return missing(env, request, base)
-  }
+  // Whether the sandbox is gone is asked beside the first wait, so a wake
+  // isn't held up by the question.
+  let deleted = false
+  if (repeatable && WAKING.has(answer.status))
+    ctx.waitUntil(
+      gone(env, version).then((isGone) => {
+        deleted = isGone
+      }),
+    )
   const until = Date.now() + WAKE_MS
   while (repeatable && WAKING.has(answer.status) && Date.now() < until) {
     await answer.body?.cancel()
     await scheduler.wait(WAKE_POLL_MS)
+    if (deleted) return missing(env, request, base)
     answer = await send()
   }
   // A WebSocket (a dev server's reload channel) is handed over as it is.
