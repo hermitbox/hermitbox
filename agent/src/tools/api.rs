@@ -108,13 +108,15 @@ async fn open_browser(
     ))
 }
 /// An open request's options. The body is optional: an earlier client opens the browser with none,
-/// or with JSON `null`, and both mean the defaults.
+/// or with JSON `null`, and both mean the defaults. Anything else goes through axum's own `Json`,
+/// the extractor every other route uses, under the router's body limit, so this route reads
+/// a body no differently from them; its refusal keeps this API's error shape.
 fn browser_open(body: &[u8]) -> Result<BrowserOpen, Failure> {
     if body.is_empty() {
         return Ok(BrowserOpen::default());
     }
-    serde_json::from_slice::<Option<BrowserOpen>>(body)
-        .map(Option::unwrap_or_default)
+    Json::<Option<BrowserOpen>>::from_bytes(body)
+        .map(|Json(open)| open.unwrap_or_default())
         .map_err(|_| super::state::failure("invalid_request", "Invalid browser request"))
 }
 async fn browser_shot(
