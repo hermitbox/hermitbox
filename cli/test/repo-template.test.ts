@@ -7,7 +7,12 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import images from '../../templates/coding-agents/images.json'
 import { finalStage } from '../src/repo-dockerfile.ts'
-import { readRepository, repositoryPreviewCheck } from '../src/repo-template.ts'
+import {
+  readRepository,
+  repositoryPreviewCheck,
+  repositoryStart,
+  VITE_ALLOWED_HOSTS,
+} from '../src/repo-template.ts'
 import * as templates from '../src/template.ts'
 
 test('infer a repository from its devcontainer, Dockerfile and package manifest', async () => {
@@ -96,6 +101,24 @@ test('repository imports pass Vite flags only to a Vite development server', asy
       port: 3000,
       start: 'node server.js',
     })
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('an imported app starts in its folder with the preview host passed to Vite', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'hermitbox-repo-start-'))
+  try {
+    const start = repositoryStart({
+      workdir: root,
+      start: `pwd && printenv ${VITE_ALLOWED_HOSTS}`,
+    } as Parameters<typeof repositoryStart>[0])
+    const host = 'sandbox-5173.preview.example.test'
+    const output = execFileSync('sh', ['-c', start], {
+      env: { PATH: Bun.env.PATH, HERMITBOX_PREVIEW_HOST: host },
+      encoding: 'utf8',
+    })
+    expect(output.trim().split('\n')).toEqual([root, host])
   } finally {
     await rm(root, { recursive: true, force: true })
   }
