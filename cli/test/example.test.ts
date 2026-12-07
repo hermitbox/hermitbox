@@ -280,3 +280,32 @@ test('the pack refuses a symbolic link, naming it, and reads nothing through it'
   symlinkSync(join(outside, '..'), linked)
   expect(() => packExamples(checkout)).toThrow('is a symbolic link')
 })
+
+test("a packed file brings the neighbours it names, and the example's own stay put", () => {
+  const checkout = scratch()
+  const example = join(checkout, 'examples/demo')
+  mkdirSync(join(example, 'src'), { recursive: true })
+  mkdirSync(join(checkout, 'lib'), { recursive: true })
+  writeFileSync(
+    join(example, 'README.md'),
+    '# Demo\n\nA demo.\n\n## Run it\n\n```sh\nls\n```\n',
+  )
+  writeFileSync(
+    join(example, 'src/main.ts'),
+    "import { a } from '../../../lib/a.ts'\nimport { b } from './b.ts'\n",
+  )
+  writeFileSync(join(example, 'src/b.ts'), 'export const b = 1\n')
+  writeFileSync(join(checkout, 'lib/a.ts'), "export { c as a } from './c.ts'\n")
+  writeFileSync(join(checkout, 'lib/c.ts'), 'export const c = 1\n')
+  const [demo] = packExamples(checkout)
+  expect(demo?.files.map(({ path }) => path)).toEqual([
+    'README.md',
+    'hermitbox/lib/a.ts',
+    'hermitbox/lib/c.ts',
+    'src/b.ts',
+    'src/main.ts',
+  ])
+  expect(demo?.files.find(({ path }) => path === 'src/main.ts')?.text).toBe(
+    "import { a } from '../hermitbox/lib/a.ts'\nimport { b } from './b.ts'\n",
+  )
+})

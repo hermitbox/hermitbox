@@ -9,8 +9,8 @@
  * It is not for building: `git.ts` builds and tells it what it made.
  */
 import { DurableObject } from 'cloudflare:workers'
+import { Hermitbox } from 'hermitbox'
 import { MINUTE_MS, SECOND_MS } from '../../../control/src/durations.ts'
-import { Hermitbox } from '../../../sdk/typescript/src/index.ts'
 import type { Env } from './env.ts'
 import type { Limits } from './limits.ts'
 import { type Update, ZERO_ID } from './pkt.ts'

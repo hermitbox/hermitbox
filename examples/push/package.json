@@ -4,7 +4,8 @@
   "type": "module",
   "license": "AGPL-3.0-only",
   "scripts": {
-    "dev": "bun install --cwd ../.. --frozen-lockfile && wrangler dev --no-infer-origin-from-routes",
+    "dev": "wrangler dev --no-infer-origin-from-routes",
+    "deploy": "wrangler deploy",
     "test": "bun test",
     "check": "tsc -p ."
   },
@@ -18,6 +19,7 @@
     "@cloudflare/workers-types": "5.20261127.1",
     "@types/bun": "1.4.5",
     "@types/picomatch": "4.0.2",
+    "hermitbox": "workspace:*",
     "typescript": "6.0.3",
     "wrangler": "4.169.0"
   }

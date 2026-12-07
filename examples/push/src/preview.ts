@@ -10,12 +10,13 @@
  * It is not for limits, names or Git: the caller has admitted the push and
  * holds the commit's files.
  */
+
+import type { Hermitbox, Sandbox } from 'hermitbox'
 import {
   MINUTE_MS,
   MINUTE_S,
   SECOND_MS,
 } from '../../../control/src/durations.ts'
-import type { Hermitbox, Sandbox } from '../../../sdk/typescript/src/index.ts'
 import type { Plan } from './infer.ts'
 import type { Limits } from './limits.ts'
 

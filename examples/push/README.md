@@ -1,6 +1,8 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 # A preview from git push
 
+A Git remote that answers each push with a link to your app running in a Hermitbox sandbox.
+
 Live at [push.hermitbox.dev](https://push.hermitbox.dev). How it works, and how to build it in your
 own Cloudflare account, is the showcase
 [Get a preview from git push](https://docs.hermitbox.dev/showcases/get-a-preview-from-git-push/).
@@ -42,9 +44,16 @@ Every limit is a Worker variable with a small default in `src/limits.ts`; the sh
 
 ## Run it
 
+You need [Bun](https://bun.sh) and a Hermitbox host the Worker can reach. Put its API URL and a
+project key in `.dev.vars`, then push any repository to the local remote from another terminal:
+
 ```sh
-cp .dev.vars.example .dev.vars   # then the API URL and key of your Hermitbox host
+bun install
+cp .dev.vars.example .dev.vars
 bun run dev
+```
+
+```sh
 git push http://localhost:8787/my-app main
 ```
 

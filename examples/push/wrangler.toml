@@ -20,6 +20,10 @@ type = "Text"
 globs = ["**/*.py", "**/*.txt"]
 fallthrough = false
 
+# The SDK from its source, so the Worker needs no build of it first.
+[alias]
+hermitbox = "../../sdk/typescript/src/index.ts"
+
 [assets]
 directory = "public"
 binding = "ASSETS"
