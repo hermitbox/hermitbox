@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+/** The pure parts of a visitor's own copy: the cookie, which requests make
+ * a copy, the choice between pool, fork and shared preview, the idle stop
+ * and the bar. */
 import { expect, test } from 'bun:test'
 import { MINUTE_MS, MINUTE_S } from '../../../control/src/durations.ts'
 import {
