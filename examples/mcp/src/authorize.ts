@@ -49,7 +49,7 @@ function page(body: string, headers = new Headers(), status = 200): Response {
   )
 }
 
-async function verifyTurnstile(
+export async function verifyTurnstile(
   env: Env,
   token: string,
   address: string,

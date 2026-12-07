@@ -1,9 +1,9 @@
 /**
- * The Worker: one remote MCP URL (`/mcp`) behind OAuth. The OAuth library
- * serves discovery, client registration and tokens; `/authorize` is the
- * sign-in page (authorize.ts); `/mcp` builds the MCP server for the
- * sign-in a token carries (server.ts); everything else is the page that
- * says how to add the URL to an agent.
+ * The Worker: personal MCP URLs (`/u/<secret>/mcp`, urls.ts), made by one
+ * click on the page, and one shared URL (`/mcp`) behind OAuth for clients
+ * that sign in. The OAuth library serves discovery, client registration and
+ * tokens; `/authorize` is the sign-in page (authorize.ts); each MCP request
+ * builds the server for its sign-in (server.ts); everything else is the page.
  */
 import { OAuthProvider } from '@cloudflare/workers-oauth-provider'
 import { createMcpHandler } from 'agents/mcp/server'
@@ -11,6 +11,7 @@ import { answerConsent, askConsent } from './authorize.ts'
 import type { Env } from './env.ts'
 import { limits } from './limits.ts'
 import { createServer, type SignIn } from './server.ts'
+import { makeUrl, personalSecret, signInFor } from './urls.ts'
 
 export { Gate } from './gate.ts'
 export { Machine } from './machine.ts'
@@ -32,9 +33,11 @@ const site: ExportedHandler<Env> = {
         ? answerConsent(request, env)
         : askConsent(request, env)
     }
+    if (url.pathname === '/api/urls' && request.method === 'POST')
+      return makeUrl(request, env)
     if (url.pathname === '/api/config')
       return Response.json(
-        { url: env.MCP_URL, limits },
+        { url: env.MCP_URL, siteKey: env.TURNSTILE_SITE_KEY, limits },
         { headers: { 'Cache-Control': 'no-store' } },
       )
     return env.ASSETS.fetch(request)
@@ -42,7 +45,21 @@ const site: ExportedHandler<Env> = {
 }
 
 export default {
-  fetch(request: Request, env: Env, ctx: ExecutionContext) {
+  async fetch(request: Request, env: Env, ctx: ExecutionContext) {
+    // A personal URL carries its own sign-in, so it is served before OAuth.
+    const pathname = new URL(request.url).pathname
+    const secret = personalSecret(pathname)
+    if (secret) {
+      const signIn = await signInFor(env, secret)
+      if (!signIn)
+        return Response.json(
+          { error: 'This URL has expired or never existed. Get a new one on the page.' },
+          { status: 404 },
+        )
+      return createMcpHandler(() => createServer(env, signIn), {
+        route: pathname,
+      })(request, env, ctx)
+    }
     return new OAuthProvider<Env>({
       apiRoute: '/mcp',
       apiHandler: mcp as never,

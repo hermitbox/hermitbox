@@ -1,0 +1,113 @@
+---
+title: Get your own MCP URL with a Linux behind it on Cloudflare
+description: Give each of your users an MCP URL of their own, backed by a Linux machine in a Cloudflare Durable Object, that their own agent (Claude, Cursor, VS Code) drives and that sleeps when unused.
+agent: >-
+  Rebuild Hermitbox's MCP example in my own Cloudflare account, following
+  https://docs.hermitbox.dev/showcases/get-your-own-mcp-url/. Check first that I have Bun and that
+  my account is on the Workers paid plan, ask me for the hostname the Turnstile widget is for, and
+  never print the Turnstile secret key or a personal MCP URL: put secrets in with wrangler secret put.
+---
+
+# Get your own MCP URL with a Linux behind it on Cloudflare
+
+Try it: [the MCP demo](https://hermitbox-mcp.cloudflare-c49.workers.dev). Click **get my MCP URL**,
+add it to Claude Code, Cursor or VS Code, and ask your agent to run something there.
+
+## Who needs this
+
+- **A product whose users bring their own agent.** Each user gets a URL to paste into Claude,
+  Cursor or VS Code, and their agent gets a workspace on your service, separate from every other
+  user's, without your app running a model at all.
+- **Coding workspaces for agents.** An agent can install things, run tests and keep files there
+  between sessions, and snapshot or fork the machine before trying something risky.
+- **Many users, mostly idle.** A machine nobody's agent is using sleeps into its database, so you
+  can give one to everyone.
+
+## How it works
+
+Each URL is backed by one [Durable Object](https://developers.cloudflare.com/durable-objects/), a
+small server Cloudflare runs on demand with its own SQLite database, with a Linux machine inside it
+([unkernel](https://github.com/pithings/unkernel), Linux built for WebAssembly).
+
+| Part | What it is |
+| --- | --- |
+| The Worker | Serves the page and, on the click and a Turnstile check, makes a machine and its URL |
+| Your URL | `/u/<secret>/mcp`: the path carries a 32-byte secret. The Worker keeps only its SHA-256 and logs no request URLs |
+| The MCP server | Built for each request with the [Agents SDK](https://developers.cloudflare.com/agents/)'s stateless handler; everything that lasts is in the machine |
+| The tools | Hermitbox's sandbox tools: `sandbox_run`, `sandbox_read`, `sandbox_write`, `sandbox_snapshot`, `sandbox_rewind`, `sandbox_fork`, `sandbox_sleep`, `sandbox_wake`, `sandbox_list` |
+| Sleep and wake | 20 seconds after the last tool call the machine's memory goes into its database; the next call restores it, processes and all |
+| OAuth | Clients that sign in can use the shared `/mcp` instead, with [workers-oauth-provider](https://github.com/cloudflare/workers-oauth-provider) and an approval page |
+
+The code is [examples/mcp](https://github.com/hermitbox/hermitbox/tree/main/examples/mcp): `src/urls.ts`
+makes a URL, `src/server.ts` is the MCP server, `src/machine.ts` the machine.
+
+## Build it in your account
+
+You need [Bun](https://bun.sh) and a Cloudflare account on the Workers paid plan (Durable Objects
+with SQLite, and KV for the OAuth URL).
+
+1. Get the code and try it locally:
+
+   ```sh
+   git clone https://github.com/hermitbox/hermitbox
+   cd hermitbox/examples/mcp
+   bun install
+   cp .dev.vars.example .dev.vars   # Turnstile's test keys, and the local URL
+   bunx wrangler dev                # http://localhost:8787
+   ```
+
+2. Make a KV namespace for the OAuth URL's grants and put its id in `wrangler.toml`:
+
+   ```sh
+   bunx wrangler kv namespace create OAUTH_KV
+   ```
+
+3. In the Cloudflare dashboard, make a Turnstile widget for your hostname and put its site key in
+   `wrangler.toml` as `TURNSTILE_SITE_KEY`, and your Worker's `/mcp` address as `MCP_URL`.
+4. Deploy, then give the Worker the widget's secret key:
+
+   ```sh
+   bunx wrangler deploy
+   bunx wrangler secret put TURNSTILE_SECRET
+   ```
+
+5. Open the address `wrangler deploy` printed, click **get my MCP URL**, and add it to your agent:
+
+   ```sh
+   claude mcp add --transport http hermitbox https://<your worker>/u/<secret>/mcp
+   ```
+
+## Limits and cost
+
+Every limit is in `src/limits.ts`:
+
+| Limit | Value |
+| --- | --- |
+| A machine | 64 MiB of memory, 64 MiB of disk, one CPU, no network; 3 snapshots; 10 minutes of running kernel in all |
+| A URL | At most 4 machines, forks included; everything, the URL included, deleted an hour after it is made |
+| The whole demo | A Turnstile check, a cap on URLs an hour and per address |
+
+It runs on the Workers paid plan and runs no model: the agent is your user's. An awake machine is
+Durable Object duration and requests, a sleeping one only its stored rows, and the OAuth URL uses
+KV. See Cloudflare's [Durable Objects](https://developers.cloudflare.com/durable-objects/platform/pricing/)
+and [KV](https://developers.cloudflare.com/kv/platform/pricing/) pricing for the rates.
+
+Anyone with a personal URL can use its machine, as with any URL that carries a key: give it only to
+the user it is for, and keep its lifetime short.
+
+## On a machine you own
+
+With Hermitbox on a Linux machine you own, an agent gets sandboxes with real isolation (a process,
+a container, gVisor or a microVM) over MCP:
+
+```sh
+# Install Hermitbox, as your own user (no root)
+curl -fsSL https://hbx.sh | sh
+
+# Give Claude Code its sandboxes over MCP
+claude mcp add --transport stdio --scope user \
+  hermitbox -- ~/.local/bin/hermitbox mcp
+```
+
+[Connect your agent](../get-started/agents.md) has the same for Cursor, VS Code, Codex and any MCP
+client.
