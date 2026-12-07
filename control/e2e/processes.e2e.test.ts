@@ -90,9 +90,9 @@ for (const tier of ['container', 'process'] as const)
     4 * MINUTE_MS,
   )
 
-/** A process listening on 3001 once `go` is written to the storage, naming that port, and one
- * beside it that records on start whether 3001 answered. */
-function waiting(tier: Isolation) {
+/** A process listening on 3001 once `go` is in the storage, naming that port when `ready`, and
+ * one beside it that marks `started` and records whether 3001 answered when it started. */
+function waiting(tier: Isolation, ready: boolean) {
   const listen =
     tier === 'process'
       ? [
@@ -106,12 +106,12 @@ function waiting(tier: Isolation) {
       ? [
           'node',
           '-e',
-          "const fs=require('node:fs');fetch('http://127.0.0.1:3001/go').then(()=>fs.writeFileSync('reached','yes'),()=>fs.writeFileSync('reached','no'));setInterval(()=>{},1e9)",
+          "const fs=require('node:fs');fs.writeFileSync('started','');fetch('http://127.0.0.1:3001/go').then(()=>fs.writeFileSync('reached','yes'),()=>fs.writeFileSync('reached','no'));setInterval(()=>{},1e9)",
         ]
       : [
           'sh',
           '-c',
-          'if wget -qO- http://127.0.0.1:3001/go >/dev/null; then echo -n yes; else echo -n no; fi > reached; exec sleep 3600',
+          ': > started; if wget -qO- http://127.0.0.1:3001/go >/dev/null; then echo -n yes; else echo -n no; fi > reached; exec sleep 3600',
         ]
   return [
     {
@@ -123,10 +123,27 @@ function waiting(tier: Isolation) {
         'db',
         ...listen,
       ],
-      readyPort: 3001,
+      ...(ready ? { readyPort: 3001 } : {}),
     },
     { name: 'client', command: check },
   ]
+}
+
+/** How long a cold wake takes until the agent answers, and until the other process has started,
+ * polled every 25 ms. */
+async function timedWake(
+  c: Awaited<ReturnType<typeof agentDeployment>>,
+  id: string,
+) {
+  const asleep = await c.sdk.sandbox(id)
+  await asleep.files.delete('started')
+  await asleep.rest()
+  const from = performance.now()
+  const box = await c.sdk.sandbox(id)
+  await box.run('true')
+  const answered = performance.now() - from
+  while (!(await box.files.exists('started'))) await Bun.sleep(25)
+  return { answered, started: performance.now() - from }
 }
 
 for (const tier of ['container', 'process'] as const)
@@ -134,30 +151,50 @@ for (const tier of ['container', 'process'] as const)
     `a ${tier} spec process's readyPort holds the rest until it listens`,
     async () => {
       const c = await agentDeployment(tier)
-      let box: Sandbox | undefined
+      const made: Sandbox[] = []
       try {
-        box = await c.sandbox({
+        const box = await c.sandbox({
           image: 'alpine:hermitbox-tls',
           resources: { memoryMb: 256 },
-          processes: waiting(tier),
+          processes: waiting(tier, true),
         })
-        const made = box
+        made.push(box)
         // Nothing listens yet, so the other process hasn't started.
         await Bun.sleep(3 * SECOND_MS)
-        expect(await made.read('reached').catch(() => 'absent')).toBe('absent')
-        await made.write('go', 'go')
+        expect(await box.files.exists('started')).toBe(false)
+        await box.write('go', 'go')
         const reached = await until(
           'the other process starts',
           async () =>
-            (await made.read('reached').catch(() => undefined)) || undefined,
+            (await box.read('reached').catch(() => undefined)) || undefined,
         )
         // It started only once 3001 answered.
         expect(reached).toBe('yes')
+        // What the wait costs a wake: the same pair, with and without the readyPort.
+        const plain = await c.sandbox({
+          image: 'alpine:hermitbox-tls',
+          resources: { memoryMb: 256 },
+          processes: waiting(tier, false),
+        })
+        made.push(plain)
+        await plain.write('go', 'go')
+        await until('the plain pair starts', () =>
+          plain.files.exists('started'),
+        )
+        for (const [label, id] of [
+          ['readyPort', box.id],
+          ['none', plain.id],
+        ] as const) {
+          const { answered, started } = await timedWake(c, id)
+          console.log(
+            `wake timing: tier=${tier} ${label} agent=${Math.round(answered)}ms started=${Math.round(started)}ms`,
+          )
+        }
       } catch (error) {
         deploymentDiagnostics(c.d)
         throw error
       } finally {
-        await box?.delete().catch(() => undefined)
+        await Promise.allSettled(made.map((box) => box.delete()))
         await c.close()
       }
     },

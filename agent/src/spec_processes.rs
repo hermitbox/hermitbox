@@ -26,7 +26,7 @@ pub const READY_VERSION: u16 = 2;
 /// says which process wasn't listening.
 pub const READY_WAIT: Duration = Duration::from_secs(30);
 #[cfg(feature = "server")]
-const READY_POLL: Duration = Duration::from_millis(200);
+const READY_POLL: Duration = Duration::from_millis(25);
 /// The bootstrap argument that carries them.
 pub const ARGUMENT: &str = "processes";
 /// The most a spec names, and the longest a name is; the node refuses more before it boots.
