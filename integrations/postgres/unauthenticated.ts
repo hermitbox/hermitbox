@@ -21,7 +21,7 @@ import {
   PostgresConnection,
   type PostgresConnectionOptions,
 } from 'pg-gateway'
-import { MAX_STARTUP_BYTES, UNAUTHENTICATED_BYTES } from './wire.ts'
+import { MAX_STARTUP_BYTES, UNAUTHENTICATED_BYTES } from './src/wire.ts'
 
 /** Codes an untyped startup-phase message carries after its length (Message Formats:
  * SSLRequest, GSSENCRequest, CancelRequest, StartupMessage's protocol 3.0). */

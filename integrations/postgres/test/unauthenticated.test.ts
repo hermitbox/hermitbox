@@ -4,14 +4,14 @@
 import { afterAll, expect, spyOn, test } from 'bun:test'
 import { connect } from 'node:net'
 import { listen } from '../bridge.ts'
+import { MAX_STARTUP_BYTES, UNAUTHENTICATED_BYTES } from '../src/wire.ts'
 import {
   CANCEL_REQUEST,
   GSSENC_REQUEST,
   PROTOCOL_3,
   SSL_REQUEST,
   Unauthenticated,
-} from '../src/unauthenticated.ts'
-import { MAX_STARTUP_BYTES, UNAUTHENTICATED_BYTES } from '../src/wire.ts'
+} from '../unauthenticated.ts'
 
 /** An untyped startup-phase message: its length, its code, then `body`. */
 function untyped(code: number, body = new Uint8Array(0), length?: number) {

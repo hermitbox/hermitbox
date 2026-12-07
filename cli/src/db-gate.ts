@@ -22,7 +22,7 @@ import {
 import {
   guarded,
   PROTOCOL_3,
-} from '../../integrations/postgres/src/unauthenticated.ts'
+} from '../../integrations/postgres/unauthenticated.ts'
 
 /** A message's length field counts itself. */
 const LENGTH_BYTES = 4
@@ -66,7 +66,7 @@ export function startupMessage(params: ClientParameters): Uint8Array {
 }
 
 /** Runs the startup and the password exchange on `client`, through the check on what a client
- * may send before it is in (`integrations/postgres/src/unauthenticated.ts`). Resolves with the
+ * may send before it is in (`integrations/postgres/unauthenticated.ts`). Resolves with the
  * client's startup message, rebuilt, once the client has proved the password and been sent
  * AuthenticationOk; the client is then paused, and what it sends next waits in its socket for
  * the caller. A client waits for ReadyForQuery before it sends more, so nothing of its is left in

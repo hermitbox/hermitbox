@@ -1040,7 +1040,7 @@ function concat(parts) {
   return out;
 }
 
-// integrations/postgres/src/unauthenticated.ts
+// integrations/postgres/unauthenticated.ts
 var SSL_REQUEST = 80877103;
 var GSSENC_REQUEST = 80877104;
 var PROTOCOL_3 = 196608;

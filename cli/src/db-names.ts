@@ -1,6 +1,11 @@
 // SPDX-FileCopyrightText: 2026 The Hermitbox Authors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import {
+  guard,
+  MAX_STARTUP_BYTES,
+  Statements,
+} from '../../integrations/postgres/src/wire.ts'
 /**
  * Gives each client connection its own prepared statement and portal names. Every connection to a
  * `hermitbox db` database shares its one Postgres backend, where two clients that both prepare
@@ -20,12 +25,7 @@ import {
   CANCEL_REQUEST,
   GSSENC_REQUEST,
   SSL_REQUEST,
-} from '../../integrations/postgres/src/unauthenticated.ts'
-import {
-  guard,
-  MAX_STARTUP_BYTES,
-  Statements,
-} from '../../integrations/postgres/src/wire.ts'
+} from '../../integrations/postgres/unauthenticated.ts'
 
 /** A typed message's header: its type byte, then its length, which counts itself. */
 const HEADER_BYTES = 5

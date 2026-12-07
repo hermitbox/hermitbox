@@ -25,7 +25,6 @@ import {
   type PostgresConnection,
   type ScramSha256Data,
 } from 'pg-gateway'
-import { guarded } from './src/unauthenticated.ts'
 import {
   concat,
   FRONTEND,
@@ -34,6 +33,7 @@ import {
   protocolsFor,
   SENDS_AT,
 } from './src/wire.ts'
+import { guarded } from './unauthenticated.ts'
 
 /** The Postgres version a client is told; the database itself is PGlite 0.3.15's. */
 const SERVER_VERSION = '17.5'
@@ -90,7 +90,7 @@ export async function serve(
   let refused = false
   let connection: PostgresConnection | undefined
   socket.on('close', () => database?.close())
-  // What a client sends before it is in is checked first (`src/unauthenticated.ts`).
+  // What a client sends before it is in is checked first (`unauthenticated.ts`).
   connection = guarded(socket, {
     serverVersion: SERVER_VERSION,
     auth: scram
