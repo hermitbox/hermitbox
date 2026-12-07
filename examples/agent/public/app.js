@@ -408,9 +408,11 @@ function start() {
   $('s-code').onclick = () => {
     // The button stays until an agent is made, so the panel never strands a first visit.
     $('get').hidden = claimed
+    // Shown and scrolled to, unless it is already what the visitor sees.
+    const showing = !$('first').hidden && !$('how').hidden
     $('how').hidden = false
-    $('first').hidden = !$('first').hidden
-    if (!$('first').hidden) $('how').scrollIntoView()
+    $('first').hidden = showing
+    if (!showing) $('how').scrollIntoView({ behavior: 'smooth' })
   }
   $('copy-cli').onclick = async () => {
     const lines = [...document.querySelectorAll('.cli code')]
