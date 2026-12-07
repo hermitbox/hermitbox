@@ -48,7 +48,7 @@ dev=# copy                     a prompt for your coding agent to set that up
 ```
 
 SQL runs when a line ends with `;`, as in psql. `hermitbox` (or `\q`, or
-the status line's *get hermitbox*) prints the install line and the
+the status line's _get hermitbox_) prints the install line and the
 `hermitbox db` commands that make the same kind of database on your own
 machine; the first fork points at it once.
 
