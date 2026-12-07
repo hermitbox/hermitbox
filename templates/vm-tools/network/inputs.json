@@ -138,10 +138,10 @@
   },
   "pasta": {
     "version": "0.0~git20261002.cba3570",
-    "url": "https://deb.debian.org/debian/pool/main/p/passt/passt_0.0~git20261002.cba3570.orig.tar.xz",
+    "url": "https://snapshot.debian.org/archive/debian/20261003T083111Z/pool/main/p/passt/passt_0.0~git20261002.cba3570.orig.tar.xz",
     "bytes": 296352,
     "sha256": "aa75616cc43925f0bd6c05bcfbbaecd77397c03d7bd23591b34ef535be5dfcdc",
     "licence": "GPL-2.0-or-later and BSD-3-Clause; separate executable",
-    "digestSource": "https://deb.debian.org/debian/pool/main/p/passt/passt_0.0~git20261002.cba3570-1.dsc"
+    "digestSource": "https://snapshot.debian.org/archive/debian/20261003T083111Z/pool/main/p/passt/passt_0.0~git20261002.cba3570-1.dsc"
   }
 }
