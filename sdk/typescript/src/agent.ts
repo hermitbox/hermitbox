@@ -549,7 +549,9 @@ export class Terminal {
       this.wake?.()
     })
   }
+  /** A size of 0 isn't sent: the agent refuses it by ending the session (agent/src/pty.rs). */
   resize(cols: number, rows: number) {
+    if (!(cols >= 1 && rows >= 1)) return
     this.socket.send(JSON.stringify({ type: 'resize', cols, rows }))
   }
   signal(signal: string) {
