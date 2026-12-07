@@ -97,6 +97,7 @@ export const SANDBOX_VERBS = [
   'ssh',
   'terminal',
   'browser',
+  'screenshot',
   'cp',
   'logs',
   'events',
@@ -297,6 +298,13 @@ export async function sandbox(args: string[]): Promise<unknown> {
   }
   if (verb === 'python')
     return (await import('./sandbox-kernel.ts')).python(client, args.slice(1))
+  if (verb === 'screenshot') {
+    await (await import('./sandbox-screenshot.ts')).screenshot(
+      client,
+      args.slice(1),
+    )
+    return
+  }
   if (verb === 'create')
     return made(
       client,
