@@ -29,6 +29,7 @@ hermitbox example box       # the Linux showcase's code, in ./box
 | [Get your own Linux on Cloudflare](get-your-own-linux.md) | A Linux machine in a Durable Object, made for one visitor, that sleeps into its own database and wakes on the next key | [box.hermitbox.dev](https://box.hermitbox.dev) | `hermitbox example box` |
 | [Get your own sandbox on a real server](get-your-own-sandbox.md) | A real Hermitbox sandbox per visitor on a server you run, with a terminal in the browser, no internet and a fifteen-minute life | [play.hermitbox.dev](https://play.hermitbox.dev) | `hermitbox example play` |
 | [Get your own Postgres on Cloudflare](get-your-own-postgres.md) | A Postgres database in a Durable Object, made for one visitor, asleep when idle and reachable from your own machine | [postgres.hermitbox.dev](https://postgres.hermitbox.dev) | `hermitbox example postgres` |
+| [Run Linux in your visitor's browser tab](run-linux-in-a-browser-tab.md) | A real Linux kernel in each visitor's own tab, with no server running it, that they can snapshot, rewind, fork and share as a link | [linux.hermitbox.dev](https://linux.hermitbox.dev) | `hermitbox example linux` |
 
 The demos run on Cloudflare: each visitor's machine is a Durable Object, one small server with its
 own database, and the Linux inside it is a WebAssembly kernel. On a Linux machine you own, a

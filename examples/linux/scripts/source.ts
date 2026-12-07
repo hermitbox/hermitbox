@@ -3,19 +3,28 @@
  * Makes the copy of unkernel's source that the page links (GPL-2.0 asks a
  * distributor to offer it): clones the commit `vendor.json` pins, checks the
  * clone is that commit, archives it as `unkernel-<commit>.tar.gz` and, with
- * `--upload`, puts it in the Worker's bucket under `source/`, where
- * `GET /source/<file>` serves it.
+ * `--upload`, puts it under `source/` in the bucket wrangler.toml binds as
+ * SNAPSHOTS, where `GET /source/<file>` serves it.
  *
  *   bun examples/linux/scripts/source.ts [--upload] [directory]
  *
  * Not for the snapshots in the same bucket, which the Worker writes.
  */
-import { mkdirSync, mkdtempSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import pins from '../vendor.json' with { type: 'json' }
 
-const BUCKET = 'hermitbox-linux-snapshots'
+/** The bucket the Worker serves `/source/` from: its SNAPSHOTS binding in wrangler.toml. */
+const BUCKET = (() => {
+  const config = Bun.TOML.parse(
+    readFileSync(join(import.meta.dir, '..', 'wrangler.toml'), 'utf8'),
+  ) as { r2_buckets?: { binding: string; bucket_name: string }[] }
+  const bucket = config.r2_buckets?.find((b) => b.binding === 'SNAPSHOTS')
+  if (!bucket)
+    throw new Error('wrangler.toml has no R2 bucket bound as SNAPSHOTS')
+  return bucket.bucket_name
+})()
 const REPOSITORY = 'https://github.com/pithings/unkernel'
 const upload = process.argv.includes('--upload')
 const out =

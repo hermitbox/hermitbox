@@ -92,6 +92,10 @@ const sidebar = [
         label: 'Get your own Postgres',
         link: '/showcases/get-your-own-postgres/',
       },
+      {
+        label: 'Run Linux in a browser tab',
+        link: '/showcases/run-linux-in-a-browser-tab/',
+      },
     ],
   },
   {
