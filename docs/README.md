@@ -69,6 +69,8 @@ Every page of the Hermitbox documentation, grouped as in the sidebar. New here? 
   an MCP URL per user, backed by a Linux machine their own agent drives.
 - [Get your own Postgres on Cloudflare](showcases/get-your-own-postgres.md): a database per
   preview, branch or AI-built app, in your own Cloudflare account, asleep when idle.
+- [Run Linux in your visitor's browser tab](showcases/run-linux-in-a-browser-tab.md): a Linux
+  kernel in each visitor's own tab, with no server, that they snapshot, rewind, fork and share.
 
 ## Integrations
 
