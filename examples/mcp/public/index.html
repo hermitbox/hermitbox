@@ -20,6 +20,7 @@
   h2 { font: inherit; color: var(--hi); margin: 1.5em 0 .5em; }
   .err { color: var(--err); } .err:empty { display: none; }
   button.go { border-color: var(--ok); color: var(--ok); padding: 3px 14px; }
+  button.go:disabled { border-color: var(--line); color: var(--dim); cursor: default; }
   [hidden] { display: none !important; }
   #ts { position: fixed; right: 10px; bottom: 32px; }
 </style>
@@ -30,7 +31,7 @@
 <div id="get-panel">
 <p class="hi">Get your own MCP URL</p>
 <p>One click makes a Durable Object for you alone, with a Linux machine running inside it, and gives you a URL that is yours: add it to Claude Code, Cursor, VS Code or any MCP client, and your agent can run commands, read and write files, snapshot, rewind and fork that machine. The machine sleeps into the object's database when no tool uses it and wakes on the next call with its files, memory and processes. It is yours for <span id="c-life">an hour</span>; this page shows your URL again when you come back.</p>
-<p><button type="button" id="get" class="go">get my MCP URL</button></p>
+<p><button type="button" id="get" class="go" disabled>get my MCP URL</button></p>
 <p id="err" class="err"></p>
 </div>
 
