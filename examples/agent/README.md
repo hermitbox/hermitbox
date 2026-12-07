@@ -161,4 +161,7 @@ Cloudflare account following its README.
 
 unkernel is `MIT AND GPL-2.0-only`: its SDK is MIT, its Linux kernel GPL-2.0.
 This example runs the kernel unmodified, as published on npm; its source is
-the unkernel repository.
+the unkernel repository. `patches/unkernel@0.3.0-261202-b033dc7.patch` changes
+two lines of its JavaScript (MIT), applied by `bun install`: in Workers an idle
+kernel's waits use timers alone, and at least 1 ms, so the Linux neither stops
+with an interrupt pending nor spins on the CPU. The patch says why in full.

@@ -19,6 +19,9 @@
       },
     },
   },
+  "patchedDependencies": {
+    "unkernel@0.3.0-261202-b033dc7": "patches/unkernel@0.3.0-261202-b033dc7.patch",
+  },
   "packages": {
     "@babel/code-frame": ["@babel/code-frame@8.1.5", "", { "dependencies": { "@babel/helper-validator-identifier": "^8.1.5", "js-tokens": "^10.0.0" } }, "sha512-17l1zOyhEd2QopJWkvr3vhg0r5ocqchm3vGfSYx2ehswZe3TWPwggvv/5YymwNWi5ZXwq/9R/PisbCtQDY9v+A=="],
 
