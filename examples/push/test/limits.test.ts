@@ -2,9 +2,12 @@
 import { expect, test } from 'bun:test'
 import {
   DEFAULT_LIMITS,
+  type Hold,
   MAX_AGE_S,
   MAX_KEEP_S,
   readLimits,
+  STARTING_MS,
+  taken,
   VARS,
 } from '../src/limits.ts'
 
@@ -35,4 +38,18 @@ test('no variable raises the lifetimes past their ceilings', () => {
   expect(limits.keepS).toBe(MAX_KEEP_S)
   expect(limits.maxAgeS).toBe(MAX_AGE_S)
   expect(readLimits({ [VARS.keepS]: '60' }).keepS).toBe(60)
+})
+
+test('a place stays taken from its start until Hermitbox lists it', () => {
+  const holds = new Map<string, Hold>([
+    ['a', { at: 1000 }],
+    ['b', { at: 1000, sandbox: 'sb_b' }],
+    ['old', { at: 1000 - STARTING_MS - 1 }],
+  ])
+  // Still starting (a), started but not listed yet (b): both count.
+  expect(taken(holds, ['sb_x'], 1000)).toBe(3)
+  // Listed once: not counted twice.
+  expect(taken(holds, ['sb_x', 'sb_b'], 1000)).toBe(3)
+  // A hold past its time is dropped.
+  expect(holds.has('old')).toBe(false)
 })

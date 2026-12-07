@@ -10,12 +10,8 @@
  * labelled sandboxes says that (`worker.ts`).
  */
 import { DurableObject } from 'cloudflare:workers'
-import { MINUTE_MS } from '../../../control/src/durations.ts'
-import { ADDRESS_WINDOW_MS, type Limits } from './limits.ts'
+import { ADDRESS_WINDOW_MS, type Hold, type Limits, taken } from './limits.ts'
 import type { Place } from './visitor.ts'
-
-/** How long a place is held for a copy that is starting. */
-const STARTING_MS = 2 * MINUTE_MS
 
 export type Admission = { ok: true } | { ok: false; reason: string }
 
@@ -62,24 +58,25 @@ export class Gate extends DurableObject {
     return { ok: true }
   }
 
-  /** Places being taken by copies still starting, by token: Hermitbox's
-   * count of running copies doesn't have them yet. In memory, since a place
-   * is held for seconds. */
-  #starting = new Map<string, number>()
+  /** Places held for copies and for previews starting again, by token.
+   * A place is held until Hermitbox's own list shows its sandbox running,
+   * or for `STARTING_MS`, so a start that just finished still counts. In
+   * memory, since a place is held for seconds. */
+  #copies = new Map<string, Hold>()
+  #previews = new Map<string, Hold>()
 
-  /** Gives a copy a place to run, all requests in turn: `running` copies
-   * Hermitbox counted plus those still starting must be under the cap, and
+  /** Gives a copy a place to run, all requests in turn: the `running`
+   * copies Hermitbox lists plus the places held must be under the cap, and
    * an `address` (none for a copy starting again, or our own checks) must
    * have room in its hour. The token is handed back to `placed`. */
   async place(
     address: string | undefined,
-    running: number,
+    running: string[],
     limits: Limits,
     now = Date.now(),
   ): Promise<{ place: Place; token?: string }> {
-    for (const [token, at] of this.#starting)
-      if (at < now - STARTING_MS) this.#starting.delete(token)
-    if (running + this.#starting.size >= limits.copies) return { place: 'full' }
+    if (taken(this.#copies, running, now) >= limits.copies)
+      return { place: 'full' }
     if (address) {
       const key = `copy:${await digest(address)}`
       const times = ((await this.ctx.storage.get<number[]>(key)) ?? []).filter(
@@ -90,29 +87,30 @@ export class Gate extends DurableObject {
       await this.ctx.storage.setAlarm(now + ADDRESS_WINDOW_MS)
     }
     const token = crypto.randomUUID()
-    this.#starting.set(token, now)
+    this.#copies.set(token, { at: now })
     return { place: 'ok', token }
   }
 
-  /** Ends a place's hold once its copy or preview runs, or failed to. */
-  async placed(token: string) {
-    this.#starting.delete(token)
-    this.#previews.delete(token)
+  /** Gives a stopped preview a place to start again: the `running`
+   * previews Hermitbox lists plus the places held must be under
+   * `limits.live`. */
+  async placePreview(running: string[], limits: Limits, now = Date.now()) {
+    if (taken(this.#previews, running, now) >= limits.live) return undefined
+    const token = crypto.randomUUID()
+    this.#previews.set(token, { at: now })
+    return token
   }
 
-  /** Previews starting again, held like copies' places. */
-  #previews = new Map<string, number>()
-
-  /** Gives a stopped preview a place to start again: `running` previews
-   * Hermitbox counted plus those still starting must be under
-   * `limits.live`. */
-  async placePreview(running: number, limits: Limits, now = Date.now()) {
-    for (const [token, at] of this.#previews)
-      if (at < now - STARTING_MS) this.#previews.delete(token)
-    if (running + this.#previews.size >= limits.live) return undefined
-    const token = crypto.randomUUID()
-    this.#previews.set(token, now)
-    return token
+  /** Records what a place went to: the sandbox that now runs in it, held
+   * until Hermitbox lists it, or nothing when the start failed, which frees
+   * the place. */
+  async placed(token: string, sandbox?: string) {
+    for (const holds of [this.#copies, this.#previews]) {
+      const hold = holds.get(token)
+      if (!hold) continue
+      if (sandbox) hold.sandbox = sandbox
+      else holds.delete(token)
+    }
   }
 
   /** Forgets address counts whose hour has passed, and past months. */

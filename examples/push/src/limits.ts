@@ -10,7 +10,12 @@
  *
  * It is not for counting: `gate.ts` holds the counts.
  */
-import { DAY_S, HOUR_MS, MINUTE_S } from '../../../control/src/durations.ts'
+import {
+  DAY_S,
+  HOUR_MS,
+  MINUTE_MS,
+  MINUTE_S,
+} from '../../../control/src/durations.ts'
 
 export type Limits = {
   /** Preview sandboxes running at once, every remote together. */
@@ -105,4 +110,28 @@ export function readLimits(vars: object): Limits {
   limits.keepS = Math.min(limits.keepS, MAX_KEEP_S)
   limits.maxAgeS = Math.min(limits.maxAgeS, MAX_AGE_S)
   return limits
+}
+
+/** How long a place is held for a copy or preview that is starting. */
+export const STARTING_MS = 2 * MINUTE_MS
+
+/** A place held for a start: when, and the sandbox once it is known. */
+export type Hold = { at: number; sandbox?: string }
+
+/** Places taken: sandboxes Hermitbox lists as running, plus places held
+ * for starts it doesn't list yet. Holds past `STARTING_MS` are dropped. */
+export function taken(
+  holds: Map<string, Hold>,
+  running: string[],
+  now: number,
+) {
+  for (const [token, hold] of holds)
+    if (hold.at < now - STARTING_MS) holds.delete(token)
+  const listed = new Set(running)
+  return (
+    listed.size +
+    [...holds.values()].filter(
+      (hold) => !hold.sandbox || !listed.has(hold.sandbox),
+    ).length
+  )
 }

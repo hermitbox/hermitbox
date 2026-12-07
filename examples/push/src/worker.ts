@@ -84,21 +84,27 @@ async function startPreview(
   limits: Limits,
 ) {
   const hb = client(env)
-  const running = (await hb.sandboxes({ labels: PREVIEW_LABEL })).filter(
-    (each) => LIVE_STATES.has(each.state),
-  ).length
+  const running = (await hb.sandboxes({ labels: PREVIEW_LABEL }))
+    .filter((each) => LIVE_STATES.has(each.state))
+    .map((each) => each.id)
   const gate = env.GATE.get(env.GATE.idFromName('gate'))
   const token = await gate.placePreview(running, limits)
   if (!token) return false
+  let started = false
   try {
     await (await hb.sandbox(version.sandbox, { wake: false })).start()
     await remote.previewStarted(version.n)
-    return true
+    started = true
   } catch {
-    return false
-  } finally {
-    ctx.waitUntil(gate.placed(token).catch(() => undefined))
+    // Left stopped; the place is freed below.
   }
+  // Its place is held until Hermitbox lists it running.
+  ctx.waitUntil(
+    gate
+      .placed(token, started ? version.sandbox : undefined)
+      .catch(() => undefined),
+  )
+  return started
 }
 
 /** What a stopped preview answers while every place is taken. */

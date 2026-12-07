@@ -268,7 +268,13 @@ async function pushed(
   const live = (await hb.sandboxes({ labels: PREVIEW_LABEL })).filter((each) =>
     LIVE_STATES.has(each.state),
   )
-  const freed = state.versions.length >= push.limits.versions ? 1 : 0
+  // The oldest version, which this push's version replaces, frees a place
+  // only if its preview is running.
+  const oldest =
+    state.versions.length >= push.limits.versions
+      ? state.versions[0]?.sandbox
+      : undefined
+  const freed = live.some((each) => each.id === oldest) ? 1 : 0
   if (live.length - freed >= push.limits.live)
     return refuse(
       `all ${push.limits.live} previews are in use; try again in a while`,
