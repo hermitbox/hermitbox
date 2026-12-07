@@ -1,6 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { afterEach, expect, test } from 'bun:test'
-import { mkdtempSync, realpathSync, rmSync, statSync } from 'node:fs'
+import {
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { StatusCodes } from 'http-status-codes'
@@ -291,4 +301,21 @@ test('link uploads the Worker, turns on workers.dev, keeps the link for its user
   expect(said.join('\n')).toContain(PERMISSION)
   expect(said.join('\n')).not.toContain(TOKEN)
   expect(said.join('\n')).not.toContain(kept?.key ?? 'no key')
+})
+
+test('a link planted at the link file is never written through, and is not read', () => {
+  const dir = mkdtempSync(join(realpathSync(homedir()), '.hb-db-cloud-'))
+  dirs.push(dir)
+  const env = { ...process.env, XDG_CONFIG_HOME: dir }
+  const path = linkPath(env)
+  const target = join(dir, 'elsewhere')
+  writeFileSync(target, 'untouched\n', { mode: 0o644 })
+  mkdirSync(join(dir, 'hermitbox'), { recursive: true, mode: 0o700 })
+  symlinkSync(target, path)
+  expect(() => readLink(env)).toThrow()
+  writeLink({ account: 'a', token: TOKEN, url: 'https://x', key: 'k' }, env)
+  expect(readFileSync(target, 'utf8')).toBe('untouched\n')
+  expect(lstatSync(path).isSymbolicLink()).toBe(false)
+  expect(statSync(path).mode & 0o777).toBe(0o600)
+  expect(readLink(env)?.account).toBe('a')
 })

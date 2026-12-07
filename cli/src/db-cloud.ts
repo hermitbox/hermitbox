@@ -11,20 +11,21 @@
  * input and never printed, logged or put in an error. Not for local databases (`db.ts`).
  */
 import {
+  closeSync,
+  constants,
   existsSync,
-  mkdirSync,
+  openSync,
   readFileSync,
-  renameSync,
   rmSync,
-  writeFileSync,
 } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { join } from 'node:path'
 import { StatusCodes } from 'http-status-codes'
 import { SECOND_MS } from '../../control/src/durations.ts'
 import {
   type BundleWorker,
   unpack,
 } from '../../integrations/postgres/src/bundle.ts'
+import { writePrivateFile } from './client-config.ts'
 import { PERMISSION, WORKER_NAME } from './db-verbs.ts'
 import { userPaths } from './up-paths.ts'
 
@@ -50,18 +51,24 @@ export function linkPath(env = process.env) {
   return join(userPaths(env).config, 'db-cloudflare.json')
 }
 
+/** The stored link, read without following a link planted at its name. */
 export function readLink(env = process.env): Link | undefined {
   const path = linkPath(env)
   if (!existsSync(path)) return undefined
-  return JSON.parse(readFileSync(path, 'utf8')) as Link
+  const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW)
+  try {
+    return JSON.parse(readFileSync(fd, 'utf8')) as Link
+  } finally {
+    closeSync(fd)
+  }
 }
 
 export function writeLink(link: Link, env = process.env) {
-  const path = linkPath(env)
-  mkdirSync(dirname(path), { recursive: true, mode: 0o700 })
-  const next = `${path}.next`
-  writeFileSync(next, `${JSON.stringify(link, null, 2)}\n`, { mode: 0o600 })
-  renameSync(next, path)
+  writePrivateFile(
+    linkPath(env),
+    `${JSON.stringify(link, null, 2)}\n`,
+    'The Cloudflare link',
+  )
 }
 
 type CfAnswer<T> = {
