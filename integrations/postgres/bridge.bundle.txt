@@ -1052,6 +1052,8 @@ var FIELD = {
   message: 77
 };
 var INVALID_AUTHORIZATION = "28000";
+var MAX_STARTUP_BYTES = 1e4;
+var UNAUTHENTICATED_BYTES = 2 * MAX_STARTUP_BYTES;
 function fatal(code, text) {
   const encode = (value) => new TextEncoder().encode(`${value}\x00`);
   const fields = concat([
@@ -1120,7 +1122,7 @@ async function serve(socket, url, token, scram) {
   let refused = false;
   let connection;
   socket.on("close", () => database?.close());
-  connection = await A(socket, {
+  const connecting = A(socket, {
     serverVersion: SERVER_VERSION,
     auth: scram ? { method: "scram-sha-256", getScramSha256Data: () => scram } : { method: "trust" },
     async onAuthenticated() {
@@ -1159,6 +1161,18 @@ async function serve(socket, url, token, scram) {
       return database.send(frame);
     }
   });
+  let unauthenticated = 0;
+  const bounded = (chunk) => {
+    if (connection?.isAuthenticated) {
+      socket.off("data", bounded);
+      return;
+    }
+    unauthenticated += chunk.length;
+    if (unauthenticated > UNAUTHENTICATED_BYTES)
+      socket.destroy();
+  };
+  socket.on("data", bounded);
+  connection = await connecting;
 }
 async function listen(url, token, port = DEFAULT_PORT, password) {
   const scram = password ? await YI(password) : undefined;

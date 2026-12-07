@@ -20,6 +20,7 @@ import {
   PostgresConnection,
   type ScramSha256Data,
 } from 'pg-gateway'
+import { UNAUTHENTICATED_BYTES } from '../../integrations/postgres/src/wire.ts'
 
 /** Protocol 3.0, the version every StartupMessage names (Frontend/Backend Protocol, Message
  * Formats: StartupMessage). */
@@ -91,8 +92,16 @@ export function admit(
         if (gated) client.end()
       },
     })
+    let unauthenticated = 0
     const received = (chunk: Buffer) => {
-      if (gated) feed?.enqueue(new Uint8Array(chunk))
+      if (!gated) return
+      // A client that has proved nothing gets no more of the supervisor's memory than this.
+      unauthenticated += chunk.length
+      if (unauthenticated > UNAUTHENTICATED_BYTES) {
+        client.destroy()
+        return
+      }
+      feed?.enqueue(new Uint8Array(chunk))
     }
     client.on('data', received)
     client.once('close', () => {

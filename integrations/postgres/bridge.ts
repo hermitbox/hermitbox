@@ -33,6 +33,7 @@ import {
   INVALID_AUTHORIZATION,
   protocolsFor,
   SENDS_AT,
+  UNAUTHENTICATED_BYTES,
 } from './src/wire.ts'
 
 /** The Postgres version a client is told; the database itself is PGlite 0.3.15's. */
@@ -90,7 +91,7 @@ export async function serve(
   let refused = false
   let connection: PostgresConnection | undefined
   socket.on('close', () => database?.close())
-  connection = await fromNodeSocket(socket, {
+  const connecting = fromNodeSocket(socket, {
     serverVersion: SERVER_VERSION,
     auth: scram
       ? { method: 'scram-sha-256', getScramSha256Data: () => scram }
@@ -138,6 +139,19 @@ export async function serve(
       return database.send(frame)
     },
   })
+  // A client that has proved nothing gets no more of the bridge's memory than this: the
+  // gateway holds a message until as many bytes as it declares have come.
+  let unauthenticated = 0
+  const bounded = (chunk: Buffer) => {
+    if (connection?.isAuthenticated) {
+      socket.off('data', bounded)
+      return
+    }
+    unauthenticated += chunk.length
+    if (unauthenticated > UNAUTHENTICATED_BYTES) socket.destroy()
+  }
+  socket.on('data', bounded)
+  connection = await connecting
 }
 
 /** Listens on 127.0.0.1:`port` (0 for any) and says where. */

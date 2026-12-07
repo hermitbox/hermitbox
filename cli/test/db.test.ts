@@ -7,6 +7,7 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test'
 import { existsSync, mkdirSync, mkdtempSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
+import { connect } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { SQL } from 'bun'
@@ -92,6 +93,32 @@ test('a client without the password is refused before the database wakes', async
     ).rejects.toThrow()
   expect(supervisor.get('dev').state).toBe('asleep')
   expect(url.password).not.toBe('')
+})
+
+test('a client that sends more than a startup before proving the password is cut off', async () => {
+  const { port } = supervisor.get('dev')
+  const closed = await new Promise<boolean>((resolve) => {
+    const socket = connect(port, '127.0.0.1', () => {
+      // A startup that says it is as long as it may be and never ends.
+      const header = new Uint8Array(8)
+      new DataView(header.buffer).setInt32(0, 0x7fffffff)
+      socket.write(header)
+      const filler = new Uint8Array(4096)
+      const timer = setInterval(() => socket.write(filler), 1)
+      socket.on('close', () => {
+        clearInterval(timer)
+        resolve(true)
+      })
+      setTimeout(() => {
+        clearInterval(timer)
+        socket.destroy()
+        resolve(false)
+      }, 5000)
+    })
+    socket.on('error', () => undefined)
+  })
+  expect(closed).toBe(true)
+  expect(supervisor.get('dev').state).toBe('asleep')
 })
 
 test('a database recorded without a password is given one, once', async () => {
