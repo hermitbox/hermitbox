@@ -110,6 +110,18 @@ test("an egress allowlist gains only the Worker's host; network: none is refused
       findCloud,
     ),
   ).rejects.toThrow('sets DATABASE_URL and HERMITBOX_PG_TOKEN itself')
+  // The bridge trusts any client, so its port is never exposed, publicly or privately.
+  for (const audience of ['public', 'private'] as const)
+    await expect(
+      resolveSpec(
+        {
+          ports: [{ name: 'pg', port: BRIDGE_PORT, audience }],
+          postgres: onCloudflare,
+        },
+        find,
+        findCloud,
+      ),
+    ).rejects.toThrow(`can't expose port ${BRIDGE_PORT}`)
 })
 
 test('the bridge is a spec process: kept running on every boot, its file in the storage', async () => {

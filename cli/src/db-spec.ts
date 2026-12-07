@@ -114,6 +114,12 @@ export function cloudRequest(
       throw new Error(
         `postgres: ${name} sets DATABASE_URL and HERMITBOX_PG_TOKEN itself; the spec sets one already.`,
       )
+  // The bridge admits any client on its port, with the database's token behind it, so that port is
+  // never one the sandbox exposes, to the public or to anyone else.
+  if (request.ports?.some((port) => port.port === BRIDGE_PORT))
+    throw new Error(
+      `postgres: ${name}'s bridge serves the database on ${BRIDGE_PORT} inside the sandbox to any client, so the spec can't expose port ${BRIDGE_PORT}. Serve the app on another port.`,
+    )
   const allow = request.egress?.allow
   return {
     ...request,

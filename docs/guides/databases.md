@@ -64,8 +64,9 @@ anything is sent, and the API never sees the field.
   made, the CLI checks its image for `sh` and for Bun or Node 22 (a global `WebSocket`), and that
   nothing in it already listens on 127.0.0.1:5432, then writes the bridge into its storage and
   waits until the bridge itself holds the port. An image without them (a distroless one has no
-  `sh`), an image with its own listener on 5432, or a spec with `network: none` is refused with
-  the reason, and a sandbox that couldn't get its bridge is deleted. The node must announce `processes` for the sandbox's
+  `sh`), an image with its own listener on 5432, a spec with `network: none`, or one that exposes
+  port 5432 (the bridge lets in any client inside the sandbox, so its port is never exposed) is
+  refused with the reason, and a sandbox that couldn't get its bridge is deleted. The node must announce `processes` for the sandbox's
   tier; one that doesn't is refused by name.
 
 ```json
