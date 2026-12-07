@@ -20,7 +20,7 @@ import { type BrowserEnv, fetchPage, type Page } from './browser.ts'
 import { type Facts, hbx } from './commands.ts'
 import { CHUNK, createDiskTables, SqlDisk, seedDisk } from './disk.ts'
 import { initramfs } from './guest.ts'
-import type { Env } from './env.ts'
+import type { Gate } from './gate.ts'
 import { limits, RENEW_STEP_MS } from './limits.ts'
 import {
   createSnapshotTables,
@@ -96,6 +96,9 @@ class FirstLine {
 const SCROLLBACK = 32 * 1024
 /** How soon a sleep put off by a running `hbx browse` tries again. */
 const RETRY_SLEEP_MS = SECOND_MS
+
+/** The binding a box tells when it is deleted (`env.ts` has them all). */
+type GateEnv = { GATE: DurableObjectNamespace<Gate> }
 
 export class Box extends DurableObject<object> {
   #vm: Kernel | null = null
@@ -271,8 +274,8 @@ export class Box extends DurableObject<object> {
     // tried again, before anything is deleted.
     const id = this.#meta('id')
     if (typeof id === 'string')
-      await (this.env as Env).GATE.get(
-        (this.env as Env).GATE.idFromName('gate'),
+      await (this.env as GateEnv).GATE.get(
+        (this.env as GateEnv).GATE.idFromName('gate'),
       ).gone(id)
     clearTimeout(this.#idle)
     // A wake or sleep in flight finishes first, so its kernel is stopped here.
