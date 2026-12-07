@@ -5,7 +5,8 @@
  * Every call names the sign-in it comes from, and a machine answers only
  * its own sign-in. It sleeps into SQLite `limits.idleMs` after its last
  * call, runs its kernel at most `limits.awakeMs` in all, and deletes itself
- * and every row it stored at its deadline (an alarm). A fork is a machine
+ * and every row it stored at its deadline (an alarm), which the gate moves
+ * when its sign-in is used (`keep`). A fork is a machine
  * like any other, made from a snapshot's rows copied from its parent.
  *
  * Not for OAuth, the gate or the tools' shapes (worker.ts, gate.ts, server.ts).
@@ -57,6 +58,17 @@ export class Machine extends DurableObject<object> {
     await this.ctx.storage.setAlarm(options.expiresAt)
     // Stored last: a machine with an owner is a made one.
     this.#setMeta('owner', options.owner)
+  }
+
+  /** Moves the deadline to `expiresAt`, when that is later: its sign-in was used. */
+  async keep(owner: string, expiresAt: number): Promise<void> {
+    this.#check(owner)
+    if (expiresAt <= Number(this.#meta('expiresAt'))) return
+    this.#setMeta('expiresAt', expiresAt)
+    // The alarm reads the deadline when it runs: one already set before it
+    // finds the machine not yet due and sets itself again.
+    if ((await this.ctx.storage.getAlarm()) === null)
+      await this.ctx.storage.setAlarm(expiresAt)
   }
 
   info(owner: string): MachineInfo {

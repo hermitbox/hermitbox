@@ -9,16 +9,22 @@ import { OAuthProvider } from '@cloudflare/workers-oauth-provider'
 import { createMcpHandler } from 'agents/mcp/server'
 import { answerConsent, askConsent } from './authorize.ts'
 import type { Env } from './env.ts'
-import { limits } from './limits.ts'
+import { bounds, limits } from './limits.ts'
 import { createServer, type SignIn } from './server.ts'
 import { makeUrl, personalSecret, signInFor } from './urls.ts'
 
 export { Gate } from './gate.ts'
 export { Machine } from './machine.ts'
 
+/** A request from sign-in `owner`: its machines, and its URL, are kept a day from now. */
+async function used(env: Env, owner: string): Promise<void> {
+  await env.GATE.get(env.GATE.idFromName('gate')).use(owner, Date.now())
+}
+
 const mcp: ExportedHandler<Env> = {
-  fetch(request, env, ctx) {
+  async fetch(request, env, ctx) {
     const signIn = (ctx as ExecutionContext<SignIn>).props
+    await used(env, signIn.owner)
     return createMcpHandler(() => createServer(env, signIn), {
       route: '/mcp',
     })(request, env, ctx)
@@ -37,7 +43,11 @@ const site: ExportedHandler<Env> = {
       return makeUrl(request, env)
     if (url.pathname === '/api/config')
       return Response.json(
-        { url: env.MCP_URL, siteKey: env.TURNSTILE_SITE_KEY, limits },
+        {
+          url: env.MCP_URL,
+          siteKey: env.TURNSTILE_SITE_KEY,
+          limits: { ...limits, maxAgeDays: bounds(env).maxAgeDays },
+        },
         { headers: { 'Cache-Control': 'no-store' } },
       )
     return env.ASSETS.fetch(request)
@@ -56,6 +66,7 @@ export default {
           { error: 'This URL has expired or never existed. Get a new one on the page.' },
           { status: 404 },
         )
+      await used(env, signIn.owner)
       return createMcpHandler(() => createServer(env, signIn), {
         route: pathname,
       })(request, env, ctx)
@@ -67,8 +78,10 @@ export default {
       authorizeEndpoint: '/authorize',
       tokenEndpoint: '/token',
       clientRegistrationEndpoint: '/register',
+      // A token lasts as long as an unused sign-in; a client refreshes it
+      // while its sign-in is kept, up to its maximum age.
       accessTokenTTL: limits.lifetimeMs / 1000,
-      refreshTokenTTL: limits.lifetimeMs / 1000,
+      refreshTokenTTL: bounds(env).maxAgeMs / 1000,
       resourceMetadata: {
         resource: env.MCP_URL,
         resource_name: 'Hermitbox Linux',

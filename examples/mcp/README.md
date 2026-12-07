@@ -12,17 +12,17 @@ Cloudflare account.
 
 ## Add it
 
-Open the demo's page, `https://hermitbox-mcp.cloudflare-c49.workers.dev`, and click **get my MCP
+Open the demo's page, `https://mcp.hermitbox.dev`, and click **get my MCP
 URL**. The page shows your URL (`…/u/<secret>/mcp`) with one-click installs for Cursor and VS Code,
 the Claude Code command and a config file entry; it shows it again when you come back, until the
-machine is deleted. In Claude Code:
+URL's maximum age. In Claude Code:
 
 ```sh
-claude mcp add --transport http hermitbox https://hermitbox-mcp.cloudflare-c49.workers.dev/u/<secret>/mcp
+claude mcp add --transport http hermitbox https://mcp.hermitbox.dev/u/<secret>/mcp
 ```
 
 Clients that sign in with OAuth can use the shared URL instead,
-`https://hermitbox-mcp.cloudflare-c49.workers.dev/mcp`: it asks you to approve the client in your
+`https://mcp.hermitbox.dev/mcp`: it asks you to approve the client in your
 browser and then gives it a machine of its own.
 
 ## How it works
@@ -59,9 +59,14 @@ one.
 
 Each machine has 64 MB of memory, 64 MB of disk, one CPU and no network, and
 runs its kernel at most 10 minutes in all (sleeping doesn't count). A URL (or
-sign-in) has at most 4 machines, forks included. Everything is deleted an hour
-after it is made, and its URL and tokens stop working then too. The demo makes
-40 an hour, 5 per address (`src/limits.ts`). It runs no model: the agent is yours.
+sign-in) has at most 4 machines, forks included. Everything is deleted a day
+after the URL's (or sign-in's) last use, and at its maximum age however often
+it is used, and its URL and tokens stop working then too. The demo makes 40 an
+hour, 5 per address, and keeps a number of machines alive at once, overall and
+from one address (`src/limits.ts`). The maximum age and the two counts come
+from the Worker's secrets `MCP_MAX_AGE_DAYS`, `MCP_LIVE_MACHINES` and
+`MCP_ADDRESS_MACHINES`, with small defaults without them; a refusal says which
+limit it met. It runs no model: the agent is yours.
 
 What is rough:
 
