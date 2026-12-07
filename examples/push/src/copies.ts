@@ -257,6 +257,15 @@ export async function visitCopy(
         .then((box) => box.setTtl(seen.extendS))
         .catch(() => undefined),
     )
+  // The visitor's copy gets the day the visit recorded, whatever answers.
+  const own = seen.copy
+  if (own && seen.copyExtendS)
+    ctx.waitUntil(
+      client(env)
+        .sandbox(own.sandbox, { wake: false })
+        .then((box) => box.setTtl(seen.copyExtendS))
+        .catch(() => undefined),
+    )
   let copy = serves(seen.copy, visit.wanted) ? seen.copy : undefined
   // A visitor who keeps using their copy keeps their cookie as long.
   let cookie =
@@ -347,13 +356,6 @@ export async function visitCopy(
     placed(visit, given.token)
     await remote.started(visitor as string)
   }
-  if (seen.copyExtendS && copy === seen.copy)
-    ctx.waitUntil(
-      client(env)
-        .sandbox(copy.sandbox, { wake: false })
-        .then((box) => box.setTtl(seen.copyExtendS))
-        .catch(() => undefined),
-    )
   const answer = await forward(request, env, ctx, copy.origin, copy.sandbox)
   if (!answer) {
     // Its lifetime ended: the next visit makes a fresh one.
