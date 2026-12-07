@@ -136,14 +136,17 @@ test('the bridge is a spec process: kept running on every boot, its file in the 
   ])
 })
 
-/** A stand-in sandbox: `run` answers by command, and writes are recorded. */
-function sandbox(runtime: string | undefined) {
+/** A stand-in sandbox: `run` answers by command, and writes are recorded. `shell` false is an
+ * image with no sh, as a distroless one. */
+function sandbox(runtime: string | undefined, shell = true) {
   const wrote: string[] = []
   const box = {
     run: async (command: string[]) =>
-      command[0] === 'sh'
-        ? { stdout: runtime ? `${runtime}\n` : '', code: runtime ? 0 : 1 }
-        : { stdout: '', code: 0 },
+      command[0] !== 'sh'
+        ? { stdout: '', code: 0 }
+        : !shell
+          ? { stdout: '', code: 127 }
+          : { stdout: runtime ? `${runtime}\n` : '', code: runtime ? 0 : 1 },
     write: async (path: string) => {
       wrote.push(path)
     },
@@ -162,5 +165,13 @@ test('an image with neither Bun nor Node is refused by name before anything is w
   await expect(placeBridge(box, 'dev', 'alpine:3.22', BRIDGE)).rejects.toThrow(
     "needs Bun or Node 22 in the sandbox's image to run its bridge, and alpine:3.22 has neither",
   )
+  expect(wrote).toEqual([])
+})
+
+test('an image with no sh is refused by name, before anything is written', async () => {
+  const { box, wrote } = sandbox('/nodejs/bin/node', false)
+  await expect(
+    placeBridge(box, 'dev', 'gcr.io/distroless/nodejs22', BRIDGE),
+  ).rejects.toThrow('gcr.io/distroless/nodejs22 has no sh')
   expect(wrote).toEqual([])
 })

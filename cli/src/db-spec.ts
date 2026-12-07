@@ -46,6 +46,8 @@ export const BRIDGE_PROCESS = 'postgres-bridge'
 const BRIDGE_FILE = '.hermitbox/postgres-bridge.mjs'
 /** Control's storage mount path when a request names none (`public-model.ts`). */
 const DEFAULT_MOUNT_PATH = '/data'
+/** A shell's exit status for a command it can't find (POSIX, Shell Command Language 2.8.2). */
+const NO_COMMAND = 127
 /** How long the bridge has to start listening: the process checks for its file each second. */
 const BRIDGE_TRIES = 50
 const BRIDGE_POLL_MS = 200
@@ -155,11 +157,15 @@ export async function placeBridge(
   image: string,
   path: string,
 ) {
-  const found = await sandbox.run([
-    'sh',
-    '-c',
-    'command -v bun || command -v node',
-  ])
+  // The bridge's process starts under sh, which picks Bun or Node at each boot: the spec names it
+  // before there is a sandbox to look in. A distroless image has no sh at all.
+  const found = await sandbox
+    .run(['sh', '-c', 'command -v bun || command -v node'])
+    .catch(() => null)
+  if (!found || found.code === NO_COMMAND)
+    throw new Error(
+      `postgres: ${name}'s bridge starts under sh with Bun or Node 22, and ${image} has no sh (a distroless image has none). Add a shell to the image, or use one that has it (oven/bun, node:22).`,
+    )
   const runtime = found.stdout.trim().split('\n')[0]
   if (found.code !== 0 || !runtime)
     throw new Error(
