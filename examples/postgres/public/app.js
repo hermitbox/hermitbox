@@ -298,9 +298,9 @@ async function enter(text) {
     const [verb, ...args] = trimmed.split(/\s+/)
     if (verb === 'help' || verb === '\\?') return help()
     if (verb === 'about') return about()
-    if (verb === 'hermitbox' || verb === '\\q' || verb === 'exit')
-      return hermitbox()
-    if (verb === 'copy') return copyPrompt()
+    // Only the bare words: `copy (select 1) to stdout;` is SQL.
+    if (['hermitbox', '\\q', 'exit'].includes(trimmed)) return hermitbox()
+    if (trimmed === 'copy') return copyPrompt()
     if (verb === 'sleep') return sleep()
     if (verb === 'fork')
       return fork(args.length > 1 ? args[0] : db, args.at(-1))
