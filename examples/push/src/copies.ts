@@ -214,8 +214,21 @@ export async function visitCopy(
   const seen = await remote.visit(visit.wanted, limits, visitor)
   if (!seen?.version) return shared()
   const { state, version } = seen
+  // The version's own sandbox is what copies are forked from and the
+  // fallback, so visits keep it as long as they keep the remote.
+  if (seen.extendS)
+    ctx.waitUntil(
+      client(env)
+        .sandbox(version.sandbox, { wake: false })
+        .then((box) => box.setTtl(seen.extendS))
+        .catch(() => undefined),
+    )
   let copy = serves(seen.copy, visit.wanted) ? seen.copy : undefined
-  let cookie: string | undefined
+  // A visitor who keeps using their copy keeps their cookie as long.
+  let cookie =
+    copy && visitor && seen.copyExtendS
+      ? visitorCookie(visitor, limits.keepS)
+      : undefined
   const hours = Math.round(limits.keepS / HOUR_S)
   const others = () =>
     Object.keys(state.copies ?? {}).filter((each) => each !== visitor).length
@@ -277,6 +290,13 @@ export async function visitCopy(
     }
   } else if (!copy.running) {
     const hb = client(env)
+    // A stopped copy starting again takes a place like a new one.
+    if ((await running(hb)) >= limits.copies)
+      return withBar(
+        await shared(),
+        { kind: 'shared', reason: 'full', cap: limits.copies },
+        cookie,
+      )
     await hb
       .sandbox(copy.sandbox, { wake: false })
       .then((box) => box.start())
