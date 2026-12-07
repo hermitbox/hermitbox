@@ -410,6 +410,9 @@ function help() {
   term.focus()
 }
 
+/** Whether this page has a machine: until then the code panel keeps its button. */
+let claimed = true
+
 async function start() {
   const small = matchMedia('(max-width: 640px)').matches
   term = new window.Terminal({
@@ -445,7 +448,8 @@ async function start() {
   $('s-help').onclick = help
   // The code panel: shown before a machine is made, and from the status line after.
   $('s-code').onclick = () => {
-    $('get').hidden = true
+    // The button stays until a machine is made, so the panel never strands a first visit.
+    $('get').hidden = claimed
     $('claim').hidden = !$('claim').hidden
   }
   setInterval(paint, 1000)
@@ -489,6 +493,7 @@ async function start() {
     )
     remember('')
   }
+  claimed = false
   // Nothing is made until the visitor asks for it.
   $('c-mem').textContent = config.limits.memoryMiB
   $('c-life').textContent = span(config.limits.lifetimeMs)
@@ -498,6 +503,7 @@ async function start() {
     $('get').onclick = resolve
   })
   $('claim').hidden = true
+  claimed = true
   term.focus()
   await create()
 }
