@@ -640,6 +640,7 @@ mod tests {
             agent_port: hermitbox_agent::contract::AGENT_PORT,
             spare_ports: Vec::new(),
             keep_alive: true,
+            processes: Vec::new(),
         });
         let id = runtime.create_entry(&spec).unwrap();
         let mut entry = runtime.entry(&id).unwrap();

@@ -428,3 +428,65 @@ test('a request naming no image runs the default image where only an image tier 
     await c.close()
   }
 })
+
+test('public create refuses a secret value in a process argument, naming only the secret', async () => {
+  const c = await publicContext()
+  try {
+    await tiers(c, [...features, 'tier-process:processes'])
+    const before = c.nodes.calls.length
+    const response = await c.request('/sandboxes', 'POST', {
+      isolation: 'process',
+      secrets: { PG_TOKEN: 's3cret-token-value' },
+      processes: [
+        { name: 'bridge', command: ['run', '--token=s3cret-token-value'] },
+      ],
+    })
+    const body = JSON.stringify(await response.json())
+    expect(response.status).toBeGreaterThanOrEqual(StatusCodes.BAD_REQUEST)
+    expect(body).toContain('secret PG_TOKEN')
+    expect(body).not.toContain('s3cret-token-value')
+    expect(c.nodes.calls).toHaveLength(before)
+  } finally {
+    await c.close()
+  }
+})
+
+test('public create refuses processes on the wasm tier, which runs no commands', async () => {
+  const c = await publicContext()
+  try {
+    await tiers(c, features)
+    const before = c.nodes.calls.length
+    const response = await c.request('/sandboxes', 'POST', {
+      isolation: 'wasm',
+      processes: [{ name: 'web', command: ['node', 'server.js'] }],
+    })
+    expect(response.status).toBeGreaterThanOrEqual(StatusCodes.BAD_REQUEST)
+    expect(JSON.stringify(await response.json())).toContain(
+      'processes are unavailable on the wasm tier',
+    )
+    expect(c.nodes.calls).toHaveLength(before)
+  } finally {
+    await c.close()
+  }
+})
+
+test('an open tier choice for processes takes only a tier announcing them', async () => {
+  const c = await publicContext()
+  try {
+    await tiers(c, features)
+    const before = c.nodes.calls.length
+    const processes = [{ name: 'web', command: ['node', 'server.js'] }]
+    const refused = await c.request('/sandboxes', 'POST', { processes })
+    expect(refused.status).toBeGreaterThanOrEqual(StatusCodes.BAD_REQUEST)
+    expect(JSON.stringify(await refused.json())).toContain(
+      'with required features: processes',
+    )
+    expect(c.nodes.calls).toHaveLength(before)
+    await tiers(c, [...features, 'tier-process:processes'])
+    const made = await c.request('/sandboxes', 'POST', { processes })
+    expect(made.status).toBe(StatusCodes.CREATED)
+    expect((await made.json()).isolation).toBe('process')
+  } finally {
+    await c.close()
+  }
+})

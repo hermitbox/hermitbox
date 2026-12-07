@@ -32,6 +32,29 @@ impl Manager {
         )
     }
 
+    /// Refuses a spec's `processes` by name where this tier's agent can't start them.
+    pub(crate) async fn require_spec_processes(
+        &self,
+        runtime: &dyn ContainerRuntime,
+    ) -> Result<(), NodeError> {
+        let refuse = |problem: &str| {
+            NodeError::Invalid(vec![FieldError {
+                field: "processes".into(),
+                problem: problem.into(),
+            }])
+        };
+        let binary = self
+            .agent_binary(runtime)
+            .ok_or_else(|| refuse("processes: this tier runs no trusted hermitbox agent"))?;
+        let version = crate::runtime::agent_capabilities(&binary)
+            .await
+            .map_or(0, |capabilities| capabilities.processes_version);
+        if version < hermitbox_agent::spec_processes::VERSION {
+            return Err(refuse(hermitbox_agent::spec_processes::UNSUPPORTED));
+        }
+        Ok(())
+    }
+
     pub(super) fn requested_ports(
         &self,
         spec: &WorkloadSpec,
@@ -111,6 +134,7 @@ impl Manager {
                 agent_port,
                 spare_ports,
                 keep_alive: spec.agent.as_ref().is_some_and(|a| a.keep_alive),
+                processes: spec.processes.clone(),
             },
             encoded,
         )))

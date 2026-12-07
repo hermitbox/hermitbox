@@ -632,6 +632,7 @@ int main(void) {{
             agent_port: 8090,
             spare_ports: Vec::new(),
             keep_alive: false,
+            processes: Vec::new(),
             public_origin: None,
         });
         let error = runtime.create(&legacy).await.unwrap_err();

@@ -625,3 +625,35 @@ test('requireWorkloadFeatures grants private-network to offline process sandboxe
     ]),
   ).toThrow('private-network')
 })
+
+test('processes are required of the tier that serves them, by name', () => {
+  const feature = contract['x-hermitbox-processes'].feature
+  const spec: RuntimeSpec = {
+    image: 'alpine:3.22',
+    isolation: 'container',
+    processes: [{ name: 'bridge', command: ['bun', '/data/bridge.mjs'] }],
+    env: {},
+    secrets: {},
+    resources: { memoryMb: 512 },
+    storage: { sizeGb: 1, mountPath: '/workspace' },
+    ports: [],
+    stop: { signal: 'SIGTERM', timeoutSeconds: 5 },
+    labels: {},
+  }
+  expect(() =>
+    requireWorkloadFeatures(spec, [
+      'tier-container',
+      `tier-container:${feature}`,
+    ]),
+  ).not.toThrow()
+  expect(() =>
+    requireWorkloadFeatures(spec, [
+      'tier-container',
+      'tier-process',
+      `tier-process:${feature}`,
+    ]),
+  ).toThrow(`Node lacks required features: ${feature}`)
+  expect(() =>
+    requireWorkloadFeatures({ ...spec, processes: [] }, ['tier-container']),
+  ).not.toThrow()
+})

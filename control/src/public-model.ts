@@ -110,6 +110,46 @@ function checkCpu(spec: SandboxSpec) {
   }
 }
 
+/** What an open tier choice needs of a tier; it skips one that can't run the request's
+ * processes, wasm among them. */
+function openNeeds(
+  body: Partial<Pick<Make, 'network' | 'requiredTools' | 'processes'>>,
+) {
+  return [
+    ...networkNeeds(body),
+    ...toolFeatures(body.requiredTools),
+    ...(body.processes?.length
+      ? [nodeSchema['x-hermitbox-processes'].feature]
+      : []),
+  ]
+}
+
+/** A spec's processes run only where commands do, and no argument holds a secret's value:
+ * arguments are kept with the spec where secrets are not. The node refuses the same
+ * (`minSecretMatch`); the refusal names the secret, never its value. */
+function checkProcesses(spec: SandboxSpec) {
+  const shortest = nodeSchema['x-hermitbox-processes'].minSecretMatch
+  const args = spec.processes?.flatMap((p) => p.command) ?? []
+  const leaked = Object.entries(spec.secrets ?? {}).find(
+    ([, value]) =>
+      value !== '' &&
+      args.some(
+        (arg) =>
+          arg === value || (value.length >= shortest && arg.includes(value)),
+      ),
+  )?.[0]
+  if (leaked)
+    throw new SandboxError(
+      'invalid_request',
+      `processes: an argument holds the value of secret ${leaked}; a process reads it from its environment instead`,
+    )
+  if (spec.processes?.length && spec.isolation === 'wasm')
+    throw new SandboxError(
+      'unsupported',
+      'processes are unavailable on the wasm tier, which runs no commands',
+    )
+}
+
 export class PublicModel {
   prepareStack?: StackPreparation
   mounts?: NativeMounts
@@ -133,7 +173,10 @@ export class PublicModel {
     region?: string,
     only?: string,
     body: Partial<
-      Pick<Make, 'network' | 'image' | 'packages' | 'requiredTools'>
+      Pick<
+        Make,
+        'network' | 'image' | 'packages' | 'requiredTools' | 'processes'
+      >
     > = {},
     withImage = true,
   ): Promise<{ isolation: Isolation; image?: string }> {
@@ -144,7 +187,7 @@ export class PublicModel {
         (body.image ? startsFromImage(tier) : !startsFromImage(tier)) &&
         (!body.packages?.length || tier === 'wasm'),
     )
-    const needs = [...networkNeeds(body), ...toolFeatures(body.requiredTools)]
+    const needs = openNeeds(body)
     const tier = await this.boxes.engine.isolationChoice.firstIsolation(
       this.db,
       order,
@@ -488,6 +531,7 @@ export class PublicModel {
       user: body.user ?? source?.user,
       egress: body.egress ?? source?.egress,
       egressAddresses,
+      processes: body.processes ?? source?.processes,
       agent: {
         domain: this.domain,
         keepAlive:
@@ -543,6 +587,7 @@ export class PublicModel {
       )
     // Wasm never enforces an egress policy; a process node does only where it announces
     // tier-process:egress-hostnames and egress-addresses (kernel network policy), which placement checks.
+    checkProcesses(spec)
     if ((body.egress || body.egressAddresses) && spec.isolation === 'wasm')
       throw new SandboxError(
         'unsupported',

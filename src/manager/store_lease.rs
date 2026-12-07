@@ -67,6 +67,16 @@ impl Manager {
                     "wasm-packages",
                     isolation == crate::protocol::Isolation::Wasm,
                 ),
+                (
+                    crate::protocol::PROCESSES_FEATURE,
+                    isolation != crate::protocol::Isolation::Wasm
+                        && self.agent_binary(runtime.as_ref()).is_some()
+                        && self
+                            .host_probe
+                            .lock()
+                            .unwrap()
+                            .on(&spec_processes_key(tier)),
+                ),
             ] {
                 if available {
                     features.push(format!("tier-{tier}:{feature}"));
@@ -228,6 +238,112 @@ impl Manager {
             );
         }
         *self.host_probe.lock().unwrap() = report;
+    }
+
+    /// Asks each ready tier's agent again whether it starts a spec's processes (`features`):
+    /// the host's agent executable, or, for a tier that boots its own agent, its guest bootstrap.
+    pub async fn refresh_spec_processes(&self) {
+        self.ask_spec_processes(true, false).await;
+    }
+
+    /// Asks the tiers that have not yet answered whether they start a spec's processes, and says
+    /// whether every tier this host serves has now answered. A tier answers once it is ready; a
+    /// tier that boots its own agent (a VM's guest bootstrap, whose bundle may first have to be
+    /// fetched) answers only when `guests` is set. Until a tier has answered, it announces no
+    /// processes, so placement is only ever conservative.
+    pub async fn answer_spec_processes(&self, guests: bool) -> bool {
+        self.ask_spec_processes(guests, true).await
+    }
+
+    async fn ask_spec_processes(&self, guests: bool, only_unanswered: bool) -> bool {
+        let mut host = None;
+        let mut answers = Vec::new();
+        let mut answered = true;
+        for tier in self.runtime.tiers() {
+            let Some(isolation) = crate::protocol::Isolation::from_name(tier) else {
+                continue;
+            };
+            if isolation == crate::protocol::Isolation::Wasm {
+                continue;
+            }
+            let key = spec_processes_key(tier);
+            if only_unanswered
+                && self
+                    .host_probe
+                    .lock()
+                    .unwrap()
+                    .capabilities
+                    .contains_key(&key)
+            {
+                continue;
+            }
+            let Ok(runtime) = self.runtime_for(Some(isolation)) else {
+                answered = false;
+                continue;
+            };
+            if !self.runtime.tier_ready(tier) || (runtime.boots_own_agent() && !guests) {
+                answered = false;
+                continue;
+            }
+            // A guest bootstrap that couldn't be had yet (a failed fetch) is no answer.
+            let Ok(guest) = runtime.guest_processes_version().await else {
+                answered = false;
+                continue;
+            };
+            if host.is_none() {
+                host = self.spec_processes_capability().await;
+            }
+            // The agent that couldn't be asked (it timed out) is no answer either.
+            let Some(host) = host.clone() else {
+                answered = false;
+                continue;
+            };
+            let capability = match guest {
+                Some(version) if version < hermitbox_agent::spec_processes::VERSION => {
+                    crate::capability::Capability::new(
+                        crate::capability::State::Off,
+                        hermitbox_agent::spec_processes::UNSUPPORTED,
+                        "Update this host's VM bundle with hermitbox",
+                    )
+                }
+                _ => host,
+            };
+            answers.push((key, capability));
+        }
+        self.host_probe.lock().unwrap().capabilities.extend(answers);
+        answered
+    }
+
+    /// Whether the trusted agent executable starts a spec's processes, asked of it; `None` when
+    /// it could not be asked this time, to be asked again.
+    async fn spec_processes_capability(&self) -> Option<crate::capability::Capability> {
+        let binary = self
+            .runtime
+            .tiers()
+            .into_iter()
+            .filter_map(crate::protocol::Isolation::from_name)
+            .filter(|isolation| *isolation != crate::protocol::Isolation::Wasm)
+            .filter_map(|isolation| self.runtime_for(Some(isolation)).ok())
+            .find_map(|runtime| self.agent_binary(runtime.as_ref()));
+        let Some(binary) = binary else {
+            return Some(crate::capability::Capability::new(
+                crate::capability::State::Off,
+                "No trusted agent executable",
+                "Install hermitbox's agent on this host",
+            ));
+        };
+        let found = crate::runtime::agent_capabilities(&binary).await?;
+        Some(
+            if found.processes_version >= hermitbox_agent::spec_processes::VERSION {
+                crate::capability::Capability::on("The trusted agent starts a spec's processes")
+            } else {
+                crate::capability::Capability::new(
+                    crate::capability::State::Off,
+                    hermitbox_agent::spec_processes::UNSUPPORTED,
+                    "Update hermitbox on this host",
+                )
+            },
+        )
     }
 
     pub(crate) async fn refresh_firewall(&self) {
@@ -526,4 +642,9 @@ fn namespace_capability(
             "Install a release whose agent is protected",
         ),
     }
+}
+
+/// The host probe's record of whether `tier` starts a spec's processes.
+fn spec_processes_key(tier: &str) -> String {
+    format!("{}:{tier}", crate::protocol::PROCESSES_FEATURE)
 }

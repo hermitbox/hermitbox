@@ -359,6 +359,18 @@ impl VmRuntime {
                 deadline,
             )
             .await?;
+        if entry
+            .spec
+            .agent
+            .as_ref()
+            .is_some_and(|agent| !agent.processes.is_empty())
+            && bundle.bootstrap().metadata.processes_version
+                < hermitbox_agent::spec_processes::VERSION
+        {
+            return Err(RuntimeError::Unavailable(
+                hermitbox_agent::spec_processes::UNSUPPORTED.into(),
+            ));
+        }
         let mut boot =
             super::guest::boot(&entry.spec, &entry.id, &image, &configuration, (uid, gid))?;
         boot.network = network.as_ref().map(network::Network::guest).transpose()?;

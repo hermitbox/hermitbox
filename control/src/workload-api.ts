@@ -122,6 +122,13 @@ function toWorkloadSpec(
       ? { egressAddresses: spec.egressAddresses }
       : {}),
     ...(spec.entrypoint ? { entrypoint: [...spec.entrypoint] } : {}),
+    ...(nodeFeature(
+      features,
+      nodeSchema['x-hermitbox-processes'].feature,
+      spec.isolation,
+    ) && spec.processes?.length
+      ? { processes: spec.processes.map((p) => ({ ...p })) }
+      : {}),
     env: { ...spec.env },
     secrets: { ...spec.secrets },
     resources: {

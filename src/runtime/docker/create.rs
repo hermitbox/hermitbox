@@ -292,6 +292,7 @@ async fn agent_entrypoint(
         if agent.keep_alive {
             entrypoint.push("--keep-alive".into());
         }
+        entrypoint.extend(agent.bootstrap_processes());
         if !original.is_empty() {
             entrypoint.push("--".into());
             entrypoint.extend(original);

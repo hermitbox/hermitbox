@@ -345,6 +345,7 @@ impl ProcessRuntime {
         if agent.keep_alive || spec.entrypoint.is_none() {
             command.arg("--keep-alive");
         }
+        command.args(agent.bootstrap_processes());
         if !agent.keep_alive
             && let Some(argv) = &spec.entrypoint
         {

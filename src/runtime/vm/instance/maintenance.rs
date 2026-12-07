@@ -104,7 +104,12 @@ impl VmRuntime {
                 deadline,
             )
             .await?;
-        let mut boot = guest::boot(&entry.spec, &entry.id, &image, &configuration, (uid, gid))?;
+        // A files-only boot runs no entrypoint, so it starts none of the spec's processes either.
+        let mut spec = entry.spec.clone();
+        if let Some(agent) = spec.agent.as_mut() {
+            agent.processes.clear();
+        }
+        let mut boot = guest::boot(&spec, &entry.id, &image, &configuration, (uid, gid))?;
         boot.arguments.push(format!(
             "--{}",
             hermitbox_agent::bootstrap_capabilities::VM_FILES_ARGUMENT

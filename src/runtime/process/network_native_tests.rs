@@ -114,6 +114,7 @@ impl Fixture {
             agent_port: hermitbox_agent::contract::AGENT_PORT,
             spare_ports: Vec::new(),
             keep_alive: true,
+            processes: Vec::new(),
         });
         runtime.create_entry(&spec).unwrap();
         let entry = runtime.entry(&spec.name).unwrap();

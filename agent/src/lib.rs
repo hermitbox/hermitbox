@@ -45,6 +45,7 @@
 //! - `fuse_namespace.rs`: host-approved nested namespaces and mount-only capabilities.
 //! - `tools.rs`: established desktop, browser, SSH and object-store adapters.
 //! - `shells.rs`: serialized persistent pipe shells with exact stream markers.
+//! - `spec_processes.rs`: the processes a spec names, started on every boot and again when one ends.
 //! - `file_search.rs`: confined bounded searches and archive transfers.
 //! - `ports.rs`: preallocated forward slots.
 //! - `main.rs`: PID 1 bootstrap and embedded shell.
@@ -161,6 +162,7 @@ pub mod field_process;
 mod file_search;
 #[cfg(feature = "server")]
 pub mod shells;
+pub mod spec_processes;
 
 #[cfg(feature = "server")]
 pub mod shell_state;

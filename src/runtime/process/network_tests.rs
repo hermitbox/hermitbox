@@ -74,6 +74,7 @@ async fn process_launch_requires_the_agents_reuse_port_filter_only_with_kernel_n
         agent_port: hermitbox_agent::contract::AGENT_PORT,
         spare_ports: Vec::new(),
         keep_alive: true,
+        processes: Vec::new(),
     });
     // Metadata omits browser support, so even an admitted agent stops before binding or spawning.
     spec.require_browser_sandbox = Some(true);
@@ -275,6 +276,7 @@ fn an_empty_dedicated_uid_cannot_retire_a_child_before_its_uid_drop() {
         agent_port: hermitbox_agent::contract::AGENT_PORT,
         spare_ports: Vec::new(),
         keep_alive: true,
+        processes: Vec::new(),
     });
     assert!(
         !runtime.legacy_pending(&entry),

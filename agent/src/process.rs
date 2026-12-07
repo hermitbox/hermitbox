@@ -351,6 +351,11 @@ impl Processes {
         self.closed.store(true, Ordering::Release);
     }
 
+    /// Whether `close` has stopped new processes: the sandbox is going down.
+    pub fn is_closed(&self) -> bool {
+        self.closed.load(Ordering::Acquire)
+    }
+
     pub fn list(&self) -> Vec<View> {
         self.held
             .lock()
