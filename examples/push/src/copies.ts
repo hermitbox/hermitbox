@@ -207,7 +207,7 @@ export async function refill(
   }
 }
 
-/** The answer, with the bar at the end of an HTML page's body. */
+/** The answer, with the bar at the end of an HTML page. */
 function withBar(answer: Response, bar: Bar, cookie?: string) {
   const reply = new Response(answer.body, answer)
   if (cookie) reply.headers.append('set-cookie', cookie)
@@ -215,10 +215,12 @@ function withBar(answer: Response, bar: Bar, cookie?: string) {
   reply.headers.set('cache-control', 'private, no-store')
   if (!(reply.headers.get('content-type') ?? '').includes('text/html'))
     return reply
+  // At the document's end, which every page has, where a closing body tag
+  // is optional; a browser puts what follows the page into its body.
   return new HTMLRewriter()
-    .on('body', {
-      element(body) {
-        body.append(barHtml(bar), { html: true })
+    .onDocument({
+      end(end) {
+        end.append(barHtml(bar), { html: true })
       },
     })
     .transform(reply)
