@@ -62,16 +62,17 @@ anything is sent, and the API never sees the field.
   `DATABASE_URL=postgres://postgres:<password>@127.0.0.1:5432/postgres` holding it; and, if the spec
   has an egress allowlist, the Worker's host added to it. The bridge is one of the sandbox's
   `processes`, `postgres-bridge`, so its agent starts it on every boot: after a wake, a restart, a
-  move or a fork, the database answers again with nothing to run. Once the sandbox is made, the CLI
-  checks its image for `sh` and for Bun or Node 22 (a global `WebSocket`), and that nothing in it
-  already listens on 127.0.0.1:5432, then writes the bridge into its storage and waits until the
-  bridge itself holds the port. An image without them (a distroless one has no `sh`), an image with
-  its own listener on 5432, a spec with `network: none`, `start: false` or an egress deny rule
-  matching the Worker's host, or one that exposes port 5432 (the bridge's port is never exposed) is
-  refused with the reason, and a sandbox that couldn't get its bridge is deleted, unless the create
-  named an `--idempotency-key`: a retry answers with the sandbox made the first time, so that one is
-  left, and its bridge, already running, is kept. The node must announce `processes` for the
-  sandbox's tier; one that doesn't is refused by name.
+  move or a fork, the database answers again with nothing to run. A spec's own `entrypoint` starts
+  once the bridge listens, so one that connects at startup (to run migrations, say) finds the
+  database there. Once the sandbox is made, the CLI checks its image for `sh` and for Bun or Node 22
+  (a global `WebSocket`), and that nothing in it already listens on 127.0.0.1:5432, then writes the
+  bridge into its storage and waits until the bridge itself holds the port. An image without them (a
+  distroless one has no `sh`), an image with its own listener on 5432, a spec with `network: none`,
+  `start: false` or an egress deny rule matching the Worker's host, or one that exposes port 5432
+  (the bridge's port is never exposed) is refused with the reason, and a sandbox that couldn't get
+  its bridge is deleted, unless the create named an `--idempotency-key`: a retry answers with the
+  sandbox made the first time, so that one is left, and its bridge, already running, is kept. The
+  node must announce `processes` for the sandbox's tier; one that doesn't is refused by name.
 
 ```json
 { "image": "oven/bun:1", "postgres": { "name": "dev", "on": "cloudflare" } }

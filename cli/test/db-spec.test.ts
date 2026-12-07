@@ -352,3 +352,18 @@ test('a stopped sandbox is refused before anything is made, and a failed check i
     "couldn't be checked in the sandbox: the sandbox is not running",
   )
 })
+
+test("a spec's own entrypoint starts once the bridge listens; none is added where it has none", async () => {
+  const withEntry = await resolveSpec(
+    { entrypoint: ['bun', 'migrate.ts'], postgres: onCloudflare },
+    find,
+    findCloud,
+  )
+  const command = withEntry.request.entrypoint ?? []
+  expect(command.slice(0, 2)).toEqual(['sh', '-c'])
+  // 127.0.0.1:5432 listening, as the kernel lists it, then the entrypoint itself.
+  expect(command[2]).toContain('0100007F:1538 00000000:0000 0A')
+  expect(command.slice(-2)).toEqual(['bun', 'migrate.ts'])
+  const without = await resolveSpec({ postgres: onCloudflare }, find, findCloud)
+  expect(without.request.entrypoint).toBeUndefined()
+})
