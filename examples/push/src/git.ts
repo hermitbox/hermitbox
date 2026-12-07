@@ -30,6 +30,7 @@ import {
   nextPreview,
   PREVIEW_LABEL,
   seconds,
+  stillHere,
   ticking,
 } from './preview.ts'
 import { client, removeSandbox } from './remote.ts'
@@ -305,7 +306,11 @@ async function pushed(
     }
     say(`hermitbox: a ${plan.stack} app on port ${plan.port}`)
     const build = branch.new
-    const last = (await here.state())?.versions.at(-1)
+    const previous = (await here.state())?.versions.at(-1)
+    const last =
+      previous && (await stillHere(hb, previous.sandbox)) ? previous : undefined
+    if (previous && !last)
+      say('the last preview is gone from this host; making a fresh one')
     const allowed = `.${push.env.PUSH_EDGE_DOMAIN ?? new URL(push.env.HERMITBOX_API_URL).hostname}`
     const made = last
       ? await nextPreview(
