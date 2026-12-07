@@ -67,6 +67,7 @@ type Event =
       snapshotBytes: number
     }
   | { t: 'slept'; bytes: number; idle: boolean }
+  | { t: 'retried'; seconds: number }
   | { t: 'done'; turnsLeft: number }
   | { t: 'error'; message: string }
   | { t: 'forked'; from: string }
@@ -351,8 +352,17 @@ export class LinuxAgent extends Agent<AgentEnv> {
       await this.schedule(Math.ceil(left / 1000), 'idle')
       return
     }
-    const slept = await this.#machine().sleep()
-    if (slept) this.#emit({ t: 'slept', bytes: slept.bytes, idle: true })
+    // A guest that stopped being run never finishes its sleep, and the sleep
+    // holds the machine: every wake waited behind it (L-143, 233 s once). It
+    // is dropped unsaved instead, and the next command restores the last sleep.
+    const linux = this.#machine()
+    try {
+      const slept = await within(linux.sleep(), limits.wakeMs)
+      if (slept) this.#emit({ t: 'slept', bytes: slept.bytes, idle: true })
+    } catch (error) {
+      if (!(error instanceof TimedOut)) throw error
+      await linux.drop(limits.wakeCheckMs)
+    }
   }
 
   /**
@@ -411,6 +421,7 @@ export class LinuxAgent extends Agent<AgentEnv> {
         })
       },
       slept: (bytes) => this.#emit({ t: 'slept', bytes, idle: false }),
+      retried: (seconds) => this.#emit({ t: 'retried', seconds }),
     })
     const history = this.#history()
     history.push({ role: 'user', content: text })

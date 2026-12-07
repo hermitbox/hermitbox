@@ -50,6 +50,8 @@ export class MachineStuck extends Error {}
 /** What the tools tell the page about the machine as they use it. */
 export interface Observer {
   woke(wake: Wake): void
+  /** The machine gave no answer within `seconds` and is woken once more. */
+  retried(seconds: number): void
   slept(bytes: number): void
 }
 
@@ -62,8 +64,10 @@ export function linuxTools(linux: Linux, observe: Observer) {
   }
   // Before each tool call the machine is woken if it sleeps and asked for
   // one `true`, which a working machine answers in milliseconds. One that
-  // doesn't is dropped unsaved, so the next message restores it again, and
-  // the answer ends. Calls made together share one check and its failure,
+  // doesn't is dropped unsaved and woken once more, which restores it from
+  // its last sleep: the guest sometimes stops being run at all, its CPU
+  // time near zero (L-143), and a fresh restore answers. A second failure
+  // ends the answer. Calls made together share one check and its failure,
   // so none starts on a machine that didn't answer.
   let checking: Promise<void> | null = null
   const awake = () => {
@@ -72,16 +76,26 @@ export function linuxTools(linux: Linux, observe: Observer) {
     })
     return checking
   }
-  const check = async () => {
+  /** Seconds waited before the machine failed to answer, or null when it did. */
+  const attempt = async (): Promise<number | null> => {
     let wait = limits.wakeMs
     try {
       const wake = await within(linux.wake(), limits.wakeMs)
       if (wake.how !== 'running') observe.woke(wake)
       wait = limits.wakeCheckMs
       await linux.run(['true'], { timeoutMs: limits.wakeCheckMs })
+      return null
     } catch {
-      throw stuck(wait / 1000)
+      return wait / 1000
     }
+  }
+  const check = async () => {
+    const first = await attempt()
+    if (first === null) return
+    await linux.drop(limits.wakeCheckMs)
+    observe.retried(first)
+    const second = await attempt()
+    if (second !== null) throw stuck(second)
   }
   // A command whose session never opened means the same, after its wait.
   const answered = async <T>(work: Promise<T>): Promise<T> => {

@@ -281,6 +281,13 @@ function draw(m, live) {
       }
       if (live) setState('awake')
       break
+    case 'retried':
+      log(
+        'info',
+        `Linux gave no answer in ${m.seconds} s: stopped it unsaved and woke it again from its last sleep`,
+      )
+      if (live) setState('asleep')
+      break
     case 'slept':
       log(
         'ok',
