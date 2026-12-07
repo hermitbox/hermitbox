@@ -120,7 +120,7 @@ export function hbx(
     if (verb === 'sleep') {
       // After the command exits, so the snapshot holds no half-run hbx.
       setTimeout(sleep, 250)
-      return `sleeping: memory goes into SQLite, then the kernel stops. Any key wakes it.\n`
+      return `sleeping: memory goes to disk, then the kernel stops. Any key wakes it.\n`
     }
     if (verb === 'stats') {
       const f = facts()

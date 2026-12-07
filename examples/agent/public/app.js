@@ -14,7 +14,7 @@ const KEY = 'hermitbox-agent'
 let config
 let ws
 let status = {}
-let state = 'starting'
+let state = ''
 let busy = false
 /** Events of the agent's log this page has drawn. */
 let drawn = 0
@@ -119,10 +119,10 @@ function turnstileToken() {
         sitekey: config.siteKey,
         appearance: 'interaction-only',
         callback: resolve,
-        'error-callback': () => reject(new Error('the Turnstile check failed')),
+        'error-callback': () => reject(new Error('the check that you are a person failed')),
         'before-interactive-callback': () => {
           box.classList.add('shown')
-          log('info', 'Cloudflare asks for a check: bottom right')
+          log('info', 'One check that you are a person: bottom right')
         },
         'after-interactive-callback': () => {
           box.classList.remove('shown')
@@ -142,7 +142,6 @@ async function create() {
     log('fail', `${error.message}. Reload to try again.`)
     return setState('gone')
   }
-  log('ok', 'Passed Turnstile, invisibly', took(t))
   t = now()
   const answer = await fetch('/api/agents', {
     method: 'POST',
@@ -157,7 +156,7 @@ async function create() {
   const l = config.limits
   log(
     'ok',
-    `Created Agent ${body.name}: one Durable Object with a Linux disk of ${mib(l.diskBytes)} in its SQLite; kept ${lifetime()}`,
+    `Made your agent ${body.name}: its own Linux with ${mib(l.diskBytes)} of disk; kept ${lifetime()}`,
     took(t),
   )
   remember(body.id)
@@ -170,7 +169,7 @@ function connect(id) {
   ws = new WebSocket(`${scheme}://${location.host}/agents/linux-agent/${id}`)
   ws.onopen = () => {
     if (!reconnecting)
-      log('ok', 'Opened a hibernatable WebSocket to the agent', took(t))
+      log('ok', 'Connected to your agent', took(t))
   }
   ws.onmessage = (event) => {
     if (typeof event.data === 'string') onMessage(JSON.parse(event.data))
@@ -187,7 +186,7 @@ function connect(id) {
 function expired() {
   log(
     'fail',
-    `${status.name ?? 'The agent'} has ended (agents are kept ${lifetime()}); it, its Linux and their SQLite rows are deleted. Reload for a new one.`,
+    `${status.name ?? 'The agent'} has ended (agents are kept ${lifetime()}); it, its Linux and its files are deleted. Reload for a new one.`,
   )
   remember('')
   setState('gone')
@@ -208,10 +207,10 @@ async function retry(id) {
 
 function banner() {
   const lines = [
-    [`hi`, 'Hermitbox agent.'],
+    [`hi`, 'Your agent.'],
     [
       'say',
-      ` A Cloudflare Agent on Workers AI with its own Linux 7.3.4 in the same Durable Object. Its tools are the Hermitbox SDK's: sandbox_run, sandbox_read, sandbox_write, sandbox_snapshot, sandbox_sleep, sandbox_wake.`,
+      ` It has its own Linux 7.3.4 computer and runs commands there to answer you.`,
     ],
   ]
   const p = add('div', 'say')
@@ -225,7 +224,7 @@ function banner() {
   add(
     'div',
     'info',
-    `${span(status.idleMs)} after its last tool call the Linux sleeps into SQLite and the object may leave memory; the next tool call wakes it with its files and processes. Try: "start a counter in the background", wait, then "is it still counting?"`,
+    `${span(status.idleMs)} after its last command the Linux sleeps; the next command wakes it with its files and running programs. Try: "start a counter in the background", wait, then "is it still counting?"`,
   )
 }
 
@@ -266,16 +265,16 @@ function draw(m, live) {
       if (m.how === 'booted') {
         log(
           'ok',
-          `Booted Linux 7.3.4 in the agent's Durable Object, ${status.memoryMiB} MiB`,
+          `Booted the agent's Linux 7.3.4, ${status.memoryMiB} MiB`,
           since,
         )
       } else {
         const where = m.evicted
-          ? 'the object had left memory and was started again'
-          : 'the object was still in memory'
+          ? "it had left the server's memory and was started again"
+          : "it was still in the server's memory"
         log(
           'ok',
-          `Woke Linux on a tool call: restored ${mib(m.snapshotBytes)} from SQLite; ${where}`,
+          `Woke Linux on the agent's command: restored ${mib(m.snapshotBytes)} of memory from disk; ${where}`,
           since,
         )
       }
@@ -291,7 +290,7 @@ function draw(m, live) {
     case 'slept':
       log(
         'ok',
-        `Linux slept${m.idle ? ` after ${span(status.idleMs)} unused` : ''}: ${mib(m.bytes)} of memory into SQLite, kernel stopped; nothing runs now`,
+        `Linux slept${m.idle ? ` after ${span(status.idleMs)} unused` : ''}: saved ${mib(m.bytes)} of memory to disk; nothing runs now`,
       )
       if (live) setState('asleep')
       break
@@ -341,6 +340,8 @@ function onMessage(m) {
     status = m
     $('s-name').textContent = `${m.name} · yours`
     $('s-mem').textContent = `${m.memoryMiB}M`
+    $('s-mem').hidden = false
+    $('s-turns').hidden = false
     setState(m.state === 'off' ? 'asleep' : m.state)
     if (first) banner()
     // Events this page hasn't drawn: all of them at first, those missed while
@@ -369,6 +370,7 @@ const TONE = { awake: 'ok', gone: 'err', offline: 'err', thinking: 'warn' }
 function setState(next) {
   state = next
   const el = $('s-state')
+  el.hidden = false
   el.textContent = next
   el.className = `seg ${TONE[next] ?? ''}`
   paint()
@@ -381,9 +383,9 @@ function paint() {
   let fill = null
   if (busy) fill = 'the agent is answering'
   else if (state === 'awake' && usedAt) {
-    fill = `Linux sleeps in ${span(status.idleMs - (t - usedAt))} unless a tool uses it`
+    fill = `Linux sleeps in ${span(status.idleMs - (t - usedAt))} unless the agent uses it`
   } else if (state === 'asleep' && status.expiresAt) {
-    fill = `Linux asleep in SQLite; the next tool call wakes it · deleted in ${span(status.expiresAt - t)}`
+    fill = `Linux asleep; the agent's next command wakes it · deleted in ${span(status.expiresAt - t)}`
   }
   if (fill) $('s-fill').textContent = fill
 }
