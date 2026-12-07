@@ -23,6 +23,7 @@ hermitbox example box       # the Linux showcase's code, in ./box
 
 | Showcase | What you get | Live demo | Code |
 | --- | --- | --- | --- |
+| [Get a preview from git push](get-a-preview-from-git-push.md) | A Git remote that answers each push with a link to the app running, every version at its own address, asleep when nobody visits | [push.hermitbox.dev](https://push.hermitbox.dev) | `hermitbox example push` |
 | [Get your own AI app builder](get-your-own-app-builder.md) | A page where someone says what app they want and an agent builds it in a sandbox with a live preview, a snapshot per request and its own Postgres, on your own server | [build.hermitbox.dev](https://build.hermitbox.dev) | `hermitbox example app-builder` |
 | [Get your own AI agent with a Linux on Cloudflare](get-your-own-agent.md) | An AI agent per user, with a Linux machine of its own that sleeps between turns and keeps its files and processes | [agent demo](https://agent.hermitbox.dev) | `hermitbox example agent` |
 | [Get your own MCP URL with a Linux behind it](get-your-own-mcp-url.md) | An MCP URL per user, backed by a Linux machine their own agent drives, that sleeps when unused | [MCP demo](https://mcp.hermitbox.dev) | `hermitbox example mcp` |
@@ -35,3 +36,6 @@ The demos run on Cloudflare: each visitor's machine is a Durable Object, one sma
 own database, and the Linux inside it is a WebAssembly kernel. On a Linux machine you own, a
 Hermitbox sandbox gives the same verbs (sleep, wake, snapshot, fork) with real isolation tiers;
 each page shows those lines too.
+
+The push demo is the other way round: its Git remote and preview addresses run on Cloudflare, and
+each preview runs in a sandbox on a Hermitbox host.

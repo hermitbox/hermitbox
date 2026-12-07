@@ -41,6 +41,9 @@ let root = REPOSITORY
 const ALWAYS_IGNORED = ['node_modules', '.wrangler', '.dev.vars', '.git']
 /** A relative path written in a file: one or more `../` and what follows. */
 const RELATIVE = /(?<![\w./-])((?:\.\.\/)+[\w@.-]*(?:\/[\w@.-]+)*\/?)/g
+/** A path relative to its own file's directory, `./` and what follows: in a packed file it names
+ * a neighbour the packed file needs too. */
+const SIBLING = /(?<![\w./-])(\.\/[\w@.-]+(?:\/[\w@.-]+)*)/g
 /** Files whose relative paths are code to follow, not prose. */
 const CODE = /\.(ts|tsx|js|mjs|cjs|json|jsonc|toml|sh)$/
 
@@ -226,6 +229,11 @@ function pack(name: string): Example {
     let written = contents.replace(RELATIVE, (reference: string) =>
       follow(file, path, reference),
     )
+    // A packed file's own neighbours come with it; the example's own stay where they are.
+    if (!file.startsWith(`${home}/`))
+      written = written.replace(SIBLING, (reference: string) =>
+        follow(file, path, reference),
+      )
     if (posix.basename(path) === 'package.json') {
       written = written.replace(
         /"hermitbox": "workspace:\*"/g,

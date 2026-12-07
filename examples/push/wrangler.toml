@@ -1,0 +1,57 @@
+# The push demo: `git push https://push.hermitbox.dev/<name> main` and get a live preview.
+# Artifacts keeps each remote's repository; Hermitbox runs each preview; two Durable Objects
+# keep the remotes and the limits. Secrets, set with `wrangler secret put`: HERMITBOX_API_KEY,
+# TURNSTILE_SECRET and, for our own checks, PUSH_CHECK_KEY. The limits (PUSH_LIVE and the rest,
+# in src/limits.ts) are optional secrets; without them the small defaults there apply.
+name = "hermitbox-push"
+main = "src/worker.ts"
+compatibility_date = "2026-11-01"
+compatibility_flags = ["nodejs_compat"]
+# Served on push.hermitbox.dev and the previews under it alone, not a workers.dev address.
+workers_dev = false
+routes = [
+  { pattern = "push.hermitbox.dev", custom_domain = true },
+  { pattern = "*.push.hermitbox.dev/*", zone_name = "hermitbox.dev" },
+]
+
+# The stack templates Hermitbox's detection imports carry their files as text.
+[[rules]]
+type = "Text"
+globs = ["**/*.py", "**/*.txt"]
+fallthrough = false
+
+# The SDK from its source, so the Worker needs no build of it first.
+[alias]
+hermitbox = "../../sdk/typescript/src/index.ts"
+
+[assets]
+directory = "public"
+binding = "ASSETS"
+run_worker_first = true
+
+[vars]
+# The demo's own Turnstile widget and the Hermitbox host its previews run on. On your account,
+# put your widget's site key and your host's API address here; `.dev.vars` overrides them.
+TURNSTILE_SITE_KEY = "1x00000000000000000000AA"
+HERMITBOX_API_URL = "https://2-31-211-159.sslip.io"
+PUSH_HOST = "push.hermitbox.dev"
+
+[[artifacts]]
+binding = "ARTIFACTS"
+namespace = "hermitbox-push"
+remote = false
+
+[[durable_objects.bindings]]
+name = "REMOTE"
+class_name = "Remote"
+
+[[durable_objects.bindings]]
+name = "GATE"
+class_name = "Gate"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Remote", "Gate"]
+
+[observability]
+enabled = true

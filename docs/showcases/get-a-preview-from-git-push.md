@@ -1,0 +1,130 @@
+---
+title: Get a preview from git push
+description: A Git remote that answers every push with a link to the app running, each version at its own address, asleep when nobody visits.
+agent: >-
+  Read https://docs.hermitbox.dev/showcases/get-a-preview-from-git-push/ and set up the push preview
+  example from hermitbox/hermitbox's examples/push in my Cloudflare account, against my Hermitbox
+  host. Ask me for the hostname to use, and put the Hermitbox key and the Turnstile secret in Worker
+  secrets with wrangler, never in a file. Tell me the push line when it answers.
+---
+
+# Get a preview from git push
+
+Someone reviewing a change wants to click through it running. An AI agent that built an app wants to
+show the person what it made. A preview usually takes a CI pipeline, a hosting account for each
+project and a server per branch that runs all day whether anyone looks or not.
+
+Here a preview is one `git push`. The remote reads the commit, works out how to run it with
+Hermitbox's own detection (the one `hermitbox template from` uses), starts it in a sandbox on your
+Hermitbox host and prints the link while the push is still open. The first push of a repository
+takes about a minute, most of it installing packages. The next push forks the last preview, packages
+included, so it is ready in about 20 s. Every version keeps its own address. A preview with no
+visitors sleeps after five minutes and wakes on the next request, in about 3 s.
+
+[Try it first](https://push.hermitbox.dev): the page gives you a remote name and the push line.
+The first push to a name prints a link to open once, so we know a person is pushing. A demo preview
+ends a day after its last visit, a remote keeps its last three versions, and a remote ends a week
+after its first push however much it is used. The one you build below has the limits you give it.
+
+```console
+$ git push https://push.hermitbox.dev/quiet-otter-4821 main
+remote: hermitbox: a react app on port 5173
+remote: forked the last preview in 6.4 s, its packages with it
+remote: installed in 6.1 s
+remote: started in 2.2 s
+remote:
+remote: preview  https://quiet-otter-4821-v2.push.hermitbox.dev   ready in 17.0 s
+remote: newest   https://quiet-otter-4821.push.hermitbox.dev
+```
+
+## What runs where
+
+| Part | Where |
+| --- | --- |
+| The Git remote | A Cloudflare Worker. It reads the branch a push moves, checks the limits and hands the push to [Cloudflare Artifacts](https://developers.cloudflare.com/artifacts/), which stores the repository. |
+| Each remote | A Durable Object: whether a person confirmed it, its versions, one push at a time, and when it ends. |
+| The limits | One more Durable Object, counting pushes per address an hour and in all a month. |
+| The app | A container sandbox on your Hermitbox host, from the image Hermitbox picks for the stack, with only package registries for egress. |
+| A preview address | The same Worker, on a wildcard hostname. It sends each request to that version's sandbox at the host's edge, which wakes a sleeping one. |
+
+The Worker holds the Hermitbox key and reads the commit through Artifacts' Workers binding. A visitor
+sees the app and nothing of either.
+
+## Build it
+
+You need a Cloudflare account on the Workers Paid plan (Artifacts runs there), a domain on it, and
+Hermitbox on a Linux server the Worker can reach.
+
+1. Install Hermitbox on the server ([Hermitbox on a server](../hosting/server.md) has the details),
+   and keep the API URL and project key it prints:
+
+   ```sh
+   curl -fsSL https://hbx.sh | sh
+   export PATH="$HOME/.local/bin:$PATH"
+   hermitbox run -- echo ready
+   ```
+
+2. Get the example on your own machine:
+
+   ```sh
+   git clone https://github.com/hermitbox/hermitbox
+   cd hermitbox/examples/push
+   bun install
+   ```
+
+3. In `wrangler.toml`, put your hostname in `PUSH_HOST` and in both `routes` (the host itself and
+   `*.` under it), and your host's API URL in `HERMITBOX_API_URL`. A wildcard hostname needs a
+   certificate that covers it: an advanced certificate for `<host>` and `*.<host>`, under SSL/TLS ›
+   Edge Certificates, and a proxied DNS record for `*.<host>`.
+
+4. Make a Turnstile widget for your hostname, put its site key in `TURNSTILE_SITE_KEY`, and give the
+   Worker its secrets:
+
+   ```sh
+   bunx wrangler secret put HERMITBOX_API_KEY
+   bunx wrangler secret put TURNSTILE_SECRET
+   bunx wrangler deploy
+   ```
+
+   Artifacts makes the `hermitbox-push` namespace with the first repository.
+
+5. Push a repository to it:
+
+   ```sh
+   git push https://<host>/my-app main
+   ```
+
+To try it without deploying, copy `.dev.vars.example` to `.dev.vars`, fill in the API URL and key,
+run `bun run dev` and push to `http://localhost:8787/my-app`. Previews then answer at
+`http://my-app-v1.localhost:8787`.
+
+## Limits
+
+Each limit is a Worker variable or secret, and the default in `src/limits.ts` holds without one.
+
+| Variable | Default | What it limits |
+| --- | --- | --- |
+| `PUSH_LIVE` | 3 | Previews alive at once, every remote together |
+| `PUSH_PER_ADDRESS` | 3 | Pushes from one address in an hour |
+| `PUSH_MONTHLY` | 1000 | Pushes from everyone in a calendar month |
+| `PUSH_VERSIONS` | 3 | Versions one remote keeps; the oldest goes first |
+| `PUSH_MAX_BYTES` | 16 MiB | The size of one push |
+| `PUSH_UNITS` | 2 | Each preview's size, in sandbox units |
+| `PUSH_IDLE_S` | 300 | Seconds without a request before a preview sleeps |
+| `PUSH_KEEP_S` | 86400 | Seconds a remote lasts after its last push or visit, a day at most |
+| `PUSH_CONFIRM_S` | 180 | Seconds a first push waits for its person to open the link |
+| `PUSH_MAX_AGE_S` | 604800 | Seconds a remote lasts from its first push, a week at most |
+
+A preview is made from at most 1000 files and folders. Pushes that make no branch, such as a tag or
+a delete, are refused, and the remote serves no fetches.
+
+## What it costs
+
+Cloudflare bills the Worker, the Durable Objects and Artifacts on your account, at
+[Workers pricing](https://developers.cloudflare.com/workers/platform/pricing/) and
+[Artifacts pricing](https://developers.cloudflare.com/artifacts/platform/pricing/). A push is a few
+Artifacts operations plus one for every hundred files it reads, so `PUSH_MONTHLY` bounds the month.
+The sandboxes run on your own server; one that sleeps holds its disk and no CPU. Hermitbox adds
+nothing.
+
+The code is [examples/push](https://github.com/hermitbox/hermitbox/tree/main/examples/push).
